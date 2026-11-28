@@ -82,9 +82,10 @@ export async function museVideoStatus(token: string, taskId: string): Promise<{ 
   if (!res.ok || j?.ok === false) return { status: 'ERROR', error: j?.error || 'Gagal cek status' }
   const row = j?.data || {}
   const status = String(row.status || '').toUpperCase()
+  const pesanError = row.error?.message || row.error
   return {
     status,
     url: status === 'SUCCEEDED' || status === 'COMPLETED' ? (row.url || row.video_url || row.result?.url || row.output?.url) : undefined,
-    error: row.error?.message || row.error,
+    ...(pesanError ? { error: pesanError } : {}),
   }
 }
