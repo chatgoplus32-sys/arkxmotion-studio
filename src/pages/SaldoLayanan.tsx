@@ -10,7 +10,7 @@ import { fetchPosbotWallet } from '@/lib/posbotWallet'
 import { fetchRunninghubWallet } from '@/lib/runninghubWallet'
 import { cn } from '@/lib/utils'
 import {
-  ArrowUpRight, Bot, Clapperboard, Coins, Loader2, RefreshCw, Sparkles, Wallet, Zap,
+  ArrowUpRight, Bot, Clapperboard, Coins, Loader2, RefreshCw, Wallet, Zap,
 } from 'lucide-react'
 
 type ServiceKey = 'createpulse' | 'muse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub'
@@ -34,14 +34,6 @@ const SERVICES: ServiceDef[] = [
     href: '/topup/createpulse',
     icon: <Zap className="h-4 w-4" />,
     accent: 'border-sky-500/25 bg-sky-500/10 text-sky-400',
-  },
-  {
-    key: 'muse',
-    label: 'MuseAI',
-    desc: 'Chat, gambar & video via muse.ai.',
-    href: '/topup/muse',
-    icon: <Sparkles className="h-4 w-4" />,
-    accent: 'border-pink-500/25 bg-pink-500/10 text-pink-400',
   },
   {
     key: 'nexabot',

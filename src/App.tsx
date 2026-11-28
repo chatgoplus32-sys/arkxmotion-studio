@@ -65,8 +65,6 @@ const MetadataCleanerPage = lazyWithRetry(() => import('@/pages/MetadataCleaner'
 const AdminNotificationsPage = lazyWithRetry(() => import('@/pages/AdminNotifications'))
 const QueuePage = lazyWithRetry(() => import('@/pages/Queue'))
 const CreatePulseTopupPage = lazyWithRetry(() => import('@/pages/CreatePulseTopup'))
-const MusePage = lazyWithRetry(() => import('@/pages/Muse'))
-const MuseTopupPage = lazyWithRetry(() => import('@/pages/MuseTopup'))
 const NexaBotTopupPage = lazyWithRetry(() => import('@/pages/NexaBotTopup'))
 const AddonAkunPage = lazyWithRetry(() => import('@/pages/AddonAkun'))
 const AffiliateToolsPage = lazyWithRetry(() => import('@/pages/AffiliateTools'))
@@ -274,8 +272,8 @@ export default function App() {
                         <Route path="/manage/routing" element={<RoutingProviderPage />} />
                         <Route path="/settings" element={<SettingsPage />} />
                         <Route path="/topup/createpulse" element={<CreatePulseTopupPage />} />
-                        <Route path="/generate/muse" element={<MusePage />} />
-                        <Route path="/topup/muse" element={<MuseTopupPage />} />
+                        <Route path="/generate/muse" element={<Navigate to="/dashboard" replace />} />
+                        <Route path="/topup/muse" element={<Navigate to="/saldo" replace />} />
                         <Route path="/topup/nexabot" element={<NexaBotTopupPage />} />
                         <Route path="/addon-akun" element={<AddonAkunPage />} />
                         <Route path="/tools/affiliate" element={<AffiliateToolsPage />} />

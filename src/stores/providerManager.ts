@@ -11,7 +11,7 @@ export const HIDDEN_PROVIDERS: ProviderId[] = []
  * yang masih membutuhkan API key/token milik member.
  */
 export const SERVER_MANAGED_PROVIDERS: ProviderId[] = [
-  'nexabot', 'seavi', 'posbot', 'runninghub', 'muse',
+  'nexabot', 'seavi', 'posbot', 'runninghub',
 ]
 
 export interface ProviderKey {
