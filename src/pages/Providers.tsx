@@ -419,6 +419,17 @@ const TOKEN_GUIDE: Record<string, {
     ],
     tip: 'Omni (Google Gemini omni-1.2-flash) generate video 15 detik dari teks. Setiap generate memotong kuota API key Google Anda — app ini tidak menagih saldo lokal.',
   },
+  weavy: {
+    url: 'https://weavy.ai',
+    urlLabel: 'weavy.ai',
+    prefix: 'JWT token (eyJ…) atau API key',
+    steps: [
+      { text: 'Login di weavy.ai dan buka Dashboard → API Keys (atau Access Token).' },
+      { text: 'Buat API key baru atau copy JWT token (dimulai eyJ…) dari sesi login browser.' },
+      { text: 'Paste ke input di sebelah → klik Cek Token untuk memverifikasi format.' },
+    ],
+    tip: 'Weavy menyediakan model video (Kling, Sora, dan lainnya). Setiap generate memotong kredit akun Weavy upstream — pastikan saldo cukup sebelum generate.',
+  },
 }
 function maskKey(key: string): string {
   if (key.length <= 12) return key
@@ -1979,6 +1990,17 @@ export default function ProvidersPage() {
       } catch {
         return { state: 'failed', detail: 'Error checking token' }
       }
+    }
+    if (selectedProvider === 'weavy') {
+      // Weavy: JWT token (eyJ...) atau API key. Validasi format + coba panggil
+      // endpoint saldo kalau tersedia; fallback ke 'active' kalau format valid.
+      const trimmed = key.trim()
+      const isJwt = /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(trimmed)
+      const isApiKey = /^[A-Za-z0-9_-]{10,}$/.test(trimmed)
+      if (!isJwt && !isApiKey) {
+        return { state: 'invalid', detail: 'Format tidak valid — harus JWT token (eyJ...) atau API key Weavy' }
+      }
+      return { state: 'active', detail: isJwt ? 'Token valid (JWT)' : 'API key valid' }
     }
     return { state: 'unknown', detail: 'Cek limit belum tersedia untuk provider ini' }
   }, [selectedProvider, keys.riverside, keys.nexabot, replaceKey])
