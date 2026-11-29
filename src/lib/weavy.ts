@@ -30,13 +30,47 @@ interface RelayResponse {
   error?: string
 }
 
-/** Kirim request ke content script ekstensi di tab app.weavy.ai via bridge. */
-function weavyRelay(opts: RelayOptions): Promise<RelayResponse> {
+/** Cek apakah ekstensi Weavy terpasang & bridge aktif (jawab <2 detik). */
+function weavyExtensionPing(): Promise<{ installed: boolean; version?: string }> {
   return new Promise((resolve) => {
-    if (typeof window === 'undefined') {
-      resolve({ ok: false, error: 'Relay hanya bisa dijalankan di browser' })
-      return
+    if (typeof window === 'undefined') { resolve({ installed: false }); return }
+    let done = false
+    const finish = (r: { installed: boolean; version?: string }) => {
+      if (done) return
+      done = true
+      window.removeEventListener('message', onMessage)
+      clearTimeout(timer)
+      resolve(r)
     }
+    const onMessage = (e: MessageEvent) => {
+      if (e.source !== window) return
+      if (e.data?.type === 'ARKX_WEAVY_PONG') finish({ installed: true, version: e.data.version })
+    }
+    window.addEventListener('message', onMessage)
+    const timer = setTimeout(() => finish({ installed: false }), 2000)
+    window.postMessage({ type: 'ARKX_WEAVY_PING' }, '*')
+  })
+}
+
+let pingCache: { at: number; result: { installed: boolean; version?: string } } | null = null
+async function ensureWeavyExtension(): Promise<{ installed: boolean; version?: string; error?: string }> {
+  if (pingCache && Date.now() - pingCache.at < 10000) return pingCache.result
+  const result = await weavyExtensionPing()
+  pingCache = { at: Date.now(), result }
+  if (!result.installed) {
+    return {
+      installed: false,
+      error: 'Ekstensi "ARKXMotion — Weavy" belum terpasang / tidak aktif. Install v1.4.0 dari halaman Plugins, aktifkan, lalu reload halaman ini.',
+    }
+  }
+  return result
+}
+
+/** Kirim request ke content script ekstensi di tab app.weavy.ai via bridge. */
+async function weavyRelay(opts: RelayOptions): Promise<RelayResponse> {
+  const ext = await ensureWeavyExtension()
+  if (!ext.installed) return { ok: false, error: ext.error }
+  return new Promise((resolve) => {
     const id = `wvrelay_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
     const timeout = opts.timeoutMs || RELAY_TIMEOUT_MS
     let done = false
@@ -53,7 +87,10 @@ function weavyRelay(opts: RelayOptions): Promise<RelayResponse> {
       if (d && d.type === 'ARKX_WEAVY_RELAY_RESULT' && d.id === id) finish(d.result || { ok: false, error: 'Relay kosong' })
     }
     window.addEventListener('message', onMessage)
-    const timer = setTimeout(() => finish({ ok: false, error: 'Relay Weavy timeout — pastikan ekstensi ARKXMotion — Weavy v1.3 terpasang & aktif' }), timeout)
+    const timer = setTimeout(() => finish({
+      ok: false,
+      error: 'Weavy tidak merespons — tong aktifkan ekstensi & coba lagi. (timeout ' + Math.round(timeout / 1000) + 's)',
+    }), timeout)
     window.postMessage({
       type: 'ARKX_WEAVY_RELAY',
       id,
@@ -64,6 +101,7 @@ function weavyRelay(opts: RelayOptions): Promise<RelayResponse> {
         authToken: opts.authToken,
         body: opts.body,
         headers: opts.headers,
+        timeoutMs: timeout,
       },
     }, '*')
   })

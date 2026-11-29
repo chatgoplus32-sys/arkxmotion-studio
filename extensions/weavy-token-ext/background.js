@@ -122,6 +122,7 @@ async function handleRelay(payload) {
   const access = await resolveAccessToken(payload.authToken);
   if (!access) return { ok: false, error: 'Token Weavy expired — buka app.weavy.ai lalu grab token baru lewat ekstensi' };
   const opts = { path: payload.path, method: payload.method, body: payload.body, headers: payload.headers, timeoutMs: payload.timeoutMs };
+  console.log('[weavy-relay]', opts.method || 'GET', opts.path, 'timeout', opts.timeoutMs || 'default');
   // 1) Coba LANGSUNG dari background (cepat, tanpa tab)
   let res = await fetchDirect(access, opts);
   if (res.ok) return res;
