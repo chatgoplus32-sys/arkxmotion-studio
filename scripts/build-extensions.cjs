@@ -13,6 +13,7 @@ const JSZip = require('jszip');
 const OUTPUT_DIR = path.resolve(__dirname, '..', 'public', 'downloads');
 const ORIG_DIR = path.resolve(__dirname, '..', '..', 'jwt-extractor-extension');
 const NEXABOT_EXT_DIR = path.resolve(__dirname, '..', 'extensions', 'nexabot-token-ext');
+const WEAVY_EXT_DIR = path.resolve(__dirname, '..', 'extensions', 'weavy-token-ext');
 
 // Opsional: build satu provider saja, mis. `node scripts/build-extensions.cjs nexabot`
 const only = (process.argv[2] || '').trim().toLowerCase()
@@ -87,7 +88,7 @@ function buildMV3(id, name, icon, color, description, manifest, background, cont
 async function buildFromDir(targetId, sourceDir, manifestName, manifestDesc, iconColor, opts = {}) {
   const zip = new JSZip()
   const folder = zip.folder(targetId)
-  const files = ['manifest.json', 'background.js', 'content.js', 'popup.html', 'popup.js']
+  const files = ['manifest.json', 'background.js', 'content.js', 'bridge.js', 'popup.html', 'popup.js']
   for (const file of files) {
     const filePath = path.join(sourceDir, file)
     if (!fs.existsSync(filePath)) continue
@@ -440,12 +441,21 @@ async function main() {
       '#00D4AA', { label: '[MV3 — cookie session]' });
   }
 
-  console.log(`\n✅ Built ${only ? `only '${only}'` : `${builds.length + 3} extensions`} in public/downloads/\n`);
+  // Build Weavy (token grab + relay generate via tab app.weavy.ai)
+  if (want('weavy')) {
+    console.log('📦 Weavy...');
+    await buildFromDir('weavy', WEAVY_EXT_DIR, 'ARKXMotion — Weavy',
+      'Auto-grab & sync token + relay generate dari app.weavy.ai (bypass Cloudflare)',
+      '#0ea5e9', { label: '[MV3 — token + relay]' });
+  }
+
+  console.log(`\n✅ Built ${only ? `only '${only}'` : `${builds.length + 4} extensions`} in public/downloads/\n`);
   console.log('  📄 leonardo-extension.zip  — MV3, auto-sync');
   console.log('  📄 oneover-extension.zip   — MV3, auto-sync');
   console.log('  📄 roboneo-extension.zip   — MV3, auto-sync');
   console.log('  📄 framia-extension.zip    — MV2, original code');
   console.log('  📄 nexabot-extension.zip   — MV3, cookie session (HttpOnly)');
+  console.log('  📄 weavy-extension.zip     — MV3, token + relay generate');
   console.log(`\n  ⚙️  Sync URL: ${ARKX_CONFIG.API_URL}`);
 }
 

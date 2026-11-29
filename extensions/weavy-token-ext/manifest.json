@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "ARKXMotion — Weavy",
+  "description": "Auto-grab token + relay generate dari app.weavy.ai (bypass Cloudflare)",
+  "version": "1.2.0",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "scripting",
+    "tabs"
+  ],
+  "host_permissions": [
+    "*://app.weavy.ai/*",
+    "https://api.weavy.ai/*",
+    "https://securetoken.googleapis.com/*",
+    "https://arkxmotion-studio.win/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Grab Weavy Token",
+    "default_icon": {
+      "16": "icon.png",
+      "48": "icon.png",
+      "128": "icon.png"
+    }
+  },
+  "icons": {
+    "16": "icon.png",
+    "48": "icon.png",
+    "128": "icon.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://app.weavy.ai/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://arkxmotion-studio.win/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

@@ -20,6 +20,7 @@ import { getSeaviSpec, generateWithSeavi, buildSeaviPayload } from '@/lib/seavi'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { getPosbotSpec, generateWithPosbot, buildPosbotPayload, formatPosbotRupiah } from '@/lib/posbot'
 import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
+import { submitWeavyMotion, pollWeavyMotion, isWeavyTokenError } from '@/lib/weavy'
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet } from '@/lib/posbotWallet'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
@@ -1009,6 +1010,108 @@ export default function MotionPage() {
             },
           },
         )
+
+        const okCount = rotation.ok ? (rotation.result ?? 0) : 0
+        if (okCount > 0) successRef.current = true
+        if (rotation.ok) {
+          addLog(okCount > 0 ? `Selesai — ${okCount} video` : 'Tidak ada video yang berhasil', okCount > 0 ? 'success' : 'error')
+          if (logId) {
+            if (okCount > 0) logGenerationComplete(logId, { status: 'completed', duration_ms: Date.now() - startTime })
+            else logGenerationFailed(logId, 'Tidak ada video yang berhasil', Date.now() - startTime)
+          }
+        } else {
+          addLog(`Generation failed: ${rotation.error}`, 'error')
+          if (logId) logGenerationFailed(logId, rotation.error || 'Unknown error', Date.now() - startTime)
+        }
+        return
+      }
+
+      if (provider === 'weavy') {
+        // Weavy lewat relay ekstensi Chrome (tab app.weavy.ai) — API Weavy
+        // di-blok dari datacenter & CORS, jadi fetch harus dari page Weavy.
+        const model = modelKey.replace(/^wv:/, '') === 'kling-v3-pro'
+          ? 'fal-ai/kling-video/v2.6/pro/motion-control'
+          : modelKey.replace(/^wv:/, '') === 'kling-v3-std'
+            ? 'fal-ai/kling-video/v2.6/standard/motion-control'
+            : modelKey.replace(/^wv:/, '') === 'kling-v2-6-pro'
+              ? 'fal-ai/kling-video/v2.6/pro/motion-control'
+              : 'fal-ai/kling-video/v2.6/standard/motion-control'
+
+        // Upload semua slot sekali (gambar + video referensi) ke Catbox.
+        const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
+        let uploadNo = 0
+        for (const slot of filledSlots) {
+          uploadNo++
+          updateSlotStatus(slot.id, 'uploading img...')
+          const normImg = await normalizeImage(slot.image!, (msg) => addLog(`#${uploadNo} ${msg}`))
+          const imageUrl = await uploadToCatbox(normImg, 'image', (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          addLog(`#${uploadNo} ✅ Gambar ✓ ${imageUrl.slice(0, 60)}...`, 'success')
+          updateSlotStatus(slot.id, 'uploading vid...')
+          const compVid = await compressVideo(slot.video!, 4, (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          const videoUrl = await uploadToCatbox(compVid, 'video', (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          addLog(`#${uploadNo} ✅ Video ✓ ${videoUrl.slice(0, 60)}...`, 'success')
+          prepared.push({ slot, n: uploadNo, imageUrl, videoUrl })
+        }
+
+        const rotation = await withTokenRotation<number>('weavy', async (apiKey) => {
+          let okCount = 0
+          for (const { slot, n, imageUrl, videoUrl } of prepared) {
+            let taskId = ''
+            try {
+              updateSlotStatus(slot.id, 'processing', 'mengirim via relay...')
+              const sub = await submitWeavyMotion({
+                token: apiKey, model, imageUrl, videoUrl,
+                prompt: finalPrompt, negativePrompt: negativePrompt || undefined,
+                duration: 5, aspectRatio: '9:16',
+                onLog: (msg) => addLog(`#${n} ${msg}`),
+              })
+              if (!sub.ok || !sub.batchId) throw new Error(sub.error || 'Gagal submit ke Weavy')
+              taskId = sub.batchId
+              addActiveTask({
+                id: `weavy-${taskId}`, taskId, roomId: '', nodeId: '',
+                token: apiKey.slice(0, 50), model: currentModel.label,
+                prompt: finalPrompt || '(no prompt)', startedAt: Date.now(), page: 'motion',
+              })
+              updateSlotStatus(slot.id, 'processing', 'polling...')
+              const resultUrl = await pollWeavyMotion(apiKey, taskId, (msg, pct) => {
+                updateSlotStatus(slot.id, 'processing', `${msg} ${pct}%`)
+                addLog(`#${n} ${msg} ${pct}%`)
+                setProgress(Math.round(((okCount + pct / 100) / prepared.length) * 100))
+              })
+              const voiced = await restoreMotionAudio(resultUrl, slot.video, {
+                log: (m: string, level?: string) => addLog(`#${n} ${m}`, level as any),
+                status: (text: string) => updateSlotStatus(slot.id, 'processing', text),
+              })
+              const finalUrl = voiced.url
+              updateSlotStatus(slot.id, 'done')
+              addLog(`#${n} ✅ Selesai ✓ ${finalUrl.slice(0, 60)}...`, 'success')
+              const rid = `weavy-${Date.now()}-${n}`
+              addResult({ id: rid, url: finalUrl, prompt: finalPrompt || '(motion control)', date: new Date().toISOString(), page: 'motion', provider: 'weavy', model: currentModel.label })
+              if (!voiced.selfHosted) persistResultToR2(rid, finalUrl)
+              okCount++
+              setProgress(Math.round((okCount / prepared.length) * 100))
+            } catch (slotErr: any) {
+              if (taskId) removeActiveTask(`weavy-${taskId}`)
+              updateSlotStatus(slot.id, 'error', slotErr?.message || 'Gagal')
+              addLog(`#${n} ❌ ${slotErr?.message || 'Gagal'}`, 'error')
+              if (isWeavyTokenError(slotErr?.message || '') || detectTokenError('weavy', slotErr)) throw slotErr
+            }
+          }
+          return okCount
+        }, {
+          requiredCredits: currentModel.cr * filledSlots.length,
+          onKeySwitch: (from, to, attempt) => addLog(`🔄 Token invalid! Switch key #${attempt}: "${from.name}" → "${to.name}"`, 'warn'),
+          onError: (err, key) => { if (isWeavyTokenError(err?.message || '')) addLog(`Key "${key.name}" bermasalah: ${err.message}`, 'warn') },
+        })
 
         const okCount = rotation.ok ? (rotation.result ?? 0) : 0
         if (okCount > 0) successRef.current = true
