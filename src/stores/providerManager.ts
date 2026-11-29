@@ -3,7 +3,9 @@ import type { RHTokenWallet } from '@/lib/runninghub'
 
 export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni'
 
-export const HIDDEN_PROVIDERS: ProviderId[] = []
+// MuseAI disembunyikan sementara dari UI member (menu, landing & Providers).
+// Kode backend/page tetap ada supaya bisa diaktifkan lagi dengan menghapus 'muse'.
+export const HIDDEN_PROVIDERS: ProviderId[] = ['muse']
 
 /**
  * Member TIDAK mengelola kredensial — semuanya dipegang server dan diisi admin
