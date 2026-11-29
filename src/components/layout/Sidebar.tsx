@@ -50,7 +50,6 @@ import {
   MailPlus,
   Share2,
   ListOrdered,
-  Server,
   ChevronsLeft,
   ChevronsRight,
   ChevronRight,
@@ -139,8 +138,6 @@ export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
   const lastNotifiedRef = useRef(0)
 
   const isPro = user?.role === 'admin' || user?.plan === 'pro'
-  const host = typeof window === 'undefined' ? 'arkxmotion-studio.win' : window.location.hostname
-  const musangAdminUrl = `http://${host === 'localhost' || host === '127.0.0.1' ? 'localhost' : host}:18610/admin`
 
   const toolsNav = toolsNavBase.map((item) => {
     // Badge unread auto-sync token (Providers) — realtime, hilang saat dibuka
@@ -206,8 +203,6 @@ export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
     { label: 'System Settings', href: '/admin/settings', icon: <SlidersHorizontal className="h-4 w-4" /> },
     { label: 'System Health', href: '/admin/health', icon: <Activity className="h-4 w-4" /> },
     { label: 'Notifications', href: '/admin/notifications', icon: <Bell className="h-4 w-4" /> },
-    // Pintas ke server MusangAPI (pengelolaan akun muse.ai) di port 18610.
-    { label: 'MusangAPI', href: musangAdminUrl, icon: <Server className="h-4 w-4" /> },
   ]
 
   const allNavItems = useMemo(() => [...mainNav, ...createNav, ...audioNav, ...enhanceNav, ...posbotNav, ...toolsNav, ...adminNav], [toolsNav, adminNav])
