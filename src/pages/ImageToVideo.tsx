@@ -57,6 +57,7 @@ import { formatRp } from '@/lib/payment'
 import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
 import { runNexabotJobWithSessionFallback } from './image-to-video/nexabotSessionFallback'
 import { runWithNexabotThrottleRetry, NexabotResultError, NEXADANCE_PROMPT_MAX } from '@/lib/nexabot'
+import { isProviderCardReady } from '@/lib/providerReadiness'
 
 // Voice default untuk mode Voice Over NexaBot — salah satu nama dari daftar
 // voice resmi NexaBot (GET /api/v1/modes → voices).
@@ -3327,10 +3328,9 @@ export default function ImageToVideoPage() {
             const providerModels = PROVIDER_MODELS[pid] || []
             const hint = I2V_PROVIDER_HINTS[pid]
             const isActive = provider === pid
-            const ready = pid === 'createpulse'
-              || (keys[pid] || []).some((k) => k.status !== 'invalid' && k.status !== 'expired')
-              || (pid === 'nexabot' && nexabotServerReady)
-              || (pid === 'seavi' && seaviServerReady)
+            const ready = isProviderCardReady({
+              pid, keys, nexabotServerReady, seaviServerReady, posbotServerReady,
+            })
 
             return (
               <button
@@ -3405,8 +3405,8 @@ export default function ImageToVideoPage() {
             )}
           </div>
           <div>
-            Status: <b className={provider === 'createpulse' || hasActiveKey || pakaiKunciServer ? 'text-emerald-500' : 'text-amber-500'}>
-              {provider === 'createpulse' || hasActiveKey || pakaiKunciServer ? 'Siap dipakai' : 'Perlu API key'}
+            Status: <b className={provider === 'createpulse' || hasActiveKey || serverKeyReady ? 'text-emerald-500' : 'text-amber-500'}>
+              {provider === 'createpulse' || hasActiveKey || serverKeyReady ? 'Siap dipakai' : 'Perlu API key'}
             </b>
           </div>
           <button
