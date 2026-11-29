@@ -1,4 +1,9 @@
-@import "tailwindcss";
+/* Batasi pemindaian kelas ke source aplikasi. Tanpa ini Tailwind memindai
+   seluruh file di root proyek, sehingga file sisa/asing di VPS bisa mengubah
+   CSS produksi dan hash asetnya. */
+@import "tailwindcss" source(none);
+@source "../index.html";
+@source "./**/*.{ts,tsx}";
 
 select, select option {
   color-scheme: dark;

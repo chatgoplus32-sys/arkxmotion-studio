@@ -12,7 +12,7 @@ import { useToastStore } from '@/stores/toastStore'
 import {
   Video, Image, Zap, Wand2, ArrowRight, Music,
   BarChart3, Target, Clock3, Coins, RefreshCw, Loader2,
-  CheckCircle2, XCircle, Gauge, ChevronRight, TrendingUp,
+  CheckCircle2, XCircle, Gauge, ChevronRight,
   Play, Crown, Sparkles, Gift, Headphones, ArrowUpRight, Scissors,
   MessageCircle, ArrowUp, BookOpen, Shield, FolderOpen,
   Send, X
@@ -198,16 +198,18 @@ export default function DashboardPage() {
   }, [runHealth])
 
   const healthSummary = useMemo(() => {
-    let online = 0, busy = 0, down = 0
-    const allProviders = [...HEALTH_PROVIDERS, 'wavespeed']
-    allProviders.forEach((p) => {
-      const h = health[p]
-      if (!h) return
-      if (h.status === 'online') online++
-      else if (h.status === 'busy') busy++
-      else if (h.status === 'down') down++
-    })
-    return { online, busy, down, total: allProviders.length }
+    // Hitung hanya provider yang hasil pengeceannya benar-benar tersedia —
+    // memakai jumlah semua provider membuat narasi "3/9 online" saat 6
+    // di antaranya belum dicek sama sekali.
+    const checked = Object.values(health)
+    const count = (status: string) => checked.filter((h) => h.status === status).length
+    return {
+      online: count('online'),
+      busy: count('busy'),
+      down: count('down'),
+      nokey: count('nokey'),
+      total: checked.length,
+    }
   }, [health])
 
   const hasData = (genStats?.totalGenerates || 0) > 0
@@ -315,7 +317,7 @@ export default function DashboardPage() {
         {[
           { label: 'Credits Terpakai', value: genStats?.totalCredits || 0, icon: Coins, text: 'text-amber-400', grad: 'from-amber-500/15 to-yellow-500/5', border: 'border-amber-400/20' },
           { label: 'Paket Aktif', value: planName, isText: true, icon: Crown, text: 'text-purple-300', grad: 'from-[#7B2FFF]/20 to-[#8B5CF6]/5', border: 'border-purple-400/25' },
-          { label: 'Total Generate', value: genStats?.totalGenerates || 0, icon: Video, text: 'text-cyan-300', grad: 'from-cyan-500/15 to-blue-500/5', border: 'border-cyan-400/20', trend: true },
+          { label: 'Total Generate', value: genStats?.totalGenerates || 0, icon: Video, text: 'text-cyan-300', grad: 'from-cyan-500/15 to-blue-500/5', border: 'border-cyan-400/20' },
           { label: 'Success Rate', value: genStats?.successRate || 0, suffix: '%', icon: Target, text: 'text-emerald-400', grad: 'from-emerald-500/15 to-teal-500/5', border: 'border-emerald-400/20' },
         ].map((c, i) => (
           <div key={c.label} className={`relative overflow-hidden rounded-2xl border ${c.border} bg-gradient-to-br ${c.grad} p-3.5 sm:p-4 transition hover:-translate-y-0.5`} style={{ animationDelay: `${i * 50}ms` }}>
@@ -328,7 +330,6 @@ export default function DashboardPage() {
                 </div>
               </div>
             </div>
-            {c.trend && hasData && <div className="absolute right-3 top-3 inline-flex items-center gap-0.5 rounded-full border border-emerald-400/25 bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-400"><TrendingUp className="h-2.5 w-2.5" /> +{Math.round((genStats?.successRate || 0) * 0.2 + 1)}%</div>}
           </div>
         ))}
       </div>
@@ -417,7 +418,7 @@ export default function DashboardPage() {
                   <>
                     <div className="flex items-end justify-between">
                       <div><div className="text-2xl font-black text-white"><AnimatedCounter value={genStats.totalGenerates} /></div><div className="text-[9px] font-bold uppercase tracking-widest text-white/40">Total Generate</div></div>
-                      {hasData && <div className="text-right text-emerald-400"><span className="flex items-center justify-end gap-0.5 text-sm font-black"><TrendingUp className="h-4 w-4" />+{Math.max(genStats.successRate - 70, 1).toFixed(0)}%</span><span className="text-[9px] text-white/35">Success rate</span></div>}
+                      {hasData && <div className="text-right text-emerald-400"><span className="block text-sm font-black">{genStats.successRate}%</span><span className="text-[9px] text-white/35">Tingkat sukses</span></div>}
                     </div>
                     <MiniBarChart data={genStats.generatesByDay} maxBars={10} />
                     <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/5 pt-3 text-center">
@@ -442,6 +443,7 @@ export default function DashboardPage() {
                     <span className="hidden items-center gap-1.5 sm:flex text-[10px]"><span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.6)]" /><span className="font-bold text-emerald-400">{healthSummary.online}</span></span>
                     <span className="hidden items-center gap-1.5 sm:flex text-[10px]"><span className="h-2 w-2 rounded-full bg-amber-400" /><span className="font-bold text-amber-400">{healthSummary.busy}</span></span>
                     <span className="hidden items-center gap-1.5 sm:flex text-[10px]"><span className="h-2 w-2 rounded-full bg-red-400" /><span className="font-bold text-red-400">{healthSummary.down}</span></span>
+                    <span className="hidden items-center gap-1.5 sm:flex text-[10px]"><span className="h-2 w-2 rounded-full bg-white/25" /><span className="font-bold text-white/45">{healthSummary.nokey}</span></span>
                     <button onClick={runHealth} disabled={healthLoading} className="h-7 w-7 grid place-items-center rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] transition disabled:opacity-50">{healthLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}</button>
                   </div>
                 </CardTitle>

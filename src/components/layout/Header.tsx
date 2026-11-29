@@ -1,5 +1,5 @@
 import { ReactNode } from 'react'
-import { PanelLeftClose, PanelLeft, Search } from 'lucide-react'
+import { PanelLeftClose, PanelLeft, Search, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { NotificationPanel } from '@/components/ui/NotificationPanel'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
@@ -14,6 +14,10 @@ interface HeaderProps {
   onToggleSidebar?: () => void
 }
 
+const SHORTCUT_LABEL = /Mac|iPhone|iPad/i.test(
+  typeof navigator === 'undefined' ? '' : navigator.userAgent
+) ? '⌘K' : 'Ctrl K'
+
 export function Header({ title, subtitle, actions, collapsed, onToggleSidebar }: HeaderProps) {
   return (
     <header className="app-header sticky top-0 z-30 flex h-14 items-center border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:px-6 lg:px-8">
@@ -27,6 +31,14 @@ export function Header({ title, subtitle, actions, collapsed, onToggleSidebar }:
         >
           {collapsed ? <PanelLeft className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
         </Button>
+
+        {/* Saat sidebar tersembunyi di layar kecil, header yang menyimpan identitas brand. */}
+        <span className="flex items-center gap-2 lg:hidden">
+          <span className="arkx-brand-mark grid h-7 w-7 shrink-0 place-items-center rounded-[9px] text-[#050510]">
+            <Sparkles className="h-3.5 w-3.5" />
+          </span>
+          <span className="brand-text brand-wordmark text-[11px] font-black text-white/90">ARKXMOTION</span>
+        </span>
 
         {title && (
           <div className="flex-1 min-w-0">
@@ -44,11 +56,11 @@ export function Header({ title, subtitle, actions, collapsed, onToggleSidebar }:
           <button
             onClick={() => window.dispatchEvent(new CustomEvent('arkx:open-palette'))}
             className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs text-white/40 transition hover:border-cyan-400/30 hover:text-cyan-300"
-            aria-label="Buka command palette (Ctrl K)"
+            aria-label={`Buka command palette (${SHORTCUT_LABEL})`}
           >
             <Search className="h-3.5 w-3.5" />
             <span className="hidden md:inline">Cari tools…</span>
-            <kbd className="hidden rounded border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9px] md:inline">⌘K</kbd>
+            <kbd className="hidden rounded border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9px] md:inline">{SHORTCUT_LABEL}</kbd>
           </button>
           <ThemeToggle />
           <NotificationPanel />
