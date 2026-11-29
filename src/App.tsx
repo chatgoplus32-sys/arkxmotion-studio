@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { Sidebar, Header } from '@/components/layout'
 import { KeepAliveRoutes } from '@/components/layout/KeepAliveRoutes'
@@ -114,6 +114,31 @@ export default function App() {
   }
   const addToast = useToastStore((s) => s.addToast)
   const startX = useRef(0)
+  const sidebarWrapperRef = useRef<HTMLDivElement>(null)
+  const [isMobileViewport, setIsMobileViewport] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches
+  )
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1023px)')
+    const onChange = () => setIsMobileViewport(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  // Drawer mobile: pindahkan fokus ke menu saat dibuka, kembalikan ke tombol
+  // toggle saat ditutup. Di desktop sidebar tetap interaktif walau "collapsed".
+  useEffect(() => {
+    if (!isMobileViewport) return
+    const wrapper = sidebarWrapperRef.current
+    if (!sidebarCollapsed) {
+      wrapper?.querySelector<HTMLElement>('a[href], button:not([disabled])')?.focus()
+      return
+    }
+    if (wrapper?.contains(document.activeElement)) {
+      document.querySelector<HTMLElement>('button[aria-controls="main-sidebar"]')?.focus()
+    }
+  }, [sidebarCollapsed, isMobileViewport])
 
   // Riverside: auto-refresh JWT session yang mendekati expired (hanya untuk
   // key bertipe refresh-token / AMf-; JWT session murni di-refresh oleh
@@ -198,18 +223,30 @@ export default function App() {
     }
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar() }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        const el = document.activeElement as HTMLElement | null
-        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return
-        e.preventDefault()
-        if (window.location.pathname !== '/command') window.location.assign('/command')
+      // Drawer mobile: Escape menutup, Tab tidak boleh keluar ke halaman di baliknya.
+      if (isMobileViewport && !sidebarCollapsed) {
+        if (e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
+          e.preventDefault()
+          toggleSidebar()
+        }
+        if (e.key === 'Tab') {
+          const nodes = sidebarWrapperRef.current?.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+          if (nodes?.length) {
+            const first = nodes[0]
+            const last = nodes[nodes.length - 1]
+            if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+            else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+          }
+        }
       }
     }
     window.addEventListener('touchstart', onStart as any, { passive: true })
     window.addEventListener('touchmove', onMove as any, { passive: true })
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('touchstart', onStart as any); window.removeEventListener('touchmove', onMove as any); window.removeEventListener('keydown', onKey) }
-  }, [sidebarCollapsed, toggleSidebar])
+  }, [sidebarCollapsed, toggleSidebar, isMobileViewport])
 
   return (
     <ErrorBoundary>
@@ -237,6 +274,9 @@ export default function App() {
                 )}
                 <div
                   id="main-sidebar"
+                  ref={sidebarWrapperRef}
+                  aria-hidden={isMobileViewport && sidebarCollapsed ? true : undefined}
+                  inert={isMobileViewport && sidebarCollapsed}
                   className={cn(
                     'fixed lg:sticky top-0 z-50 h-screen transition-transform duration-300 lg:translate-x-0',
                     sidebarCollapsed ? '-translate-x-full' : 'translate-x-0'

@@ -92,6 +92,8 @@ export default function CommandPalette() {
   const [selected, setSelected] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const returnFocusRef = useRef<HTMLElement | null>(null)
 
   const isAdmin = user?.role === 'admin'
   const isPro = isAdmin || user?.plan === 'pro'
@@ -131,6 +133,16 @@ export default function CommandPalette() {
         setOpen(o => !o)
       } else if (e.key === 'Escape') {
         setOpen(false)
+      } else if (e.key === 'Tab' && open) {
+        const nodes = panelRef.current?.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input, a[href], [tabindex]:not([tabindex="-1"])'
+        )
+        if (nodes?.length) {
+          const first = nodes[0]
+          const last = nodes[nodes.length - 1]
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+        }
       }
     }
     const onOpen = () => setOpen(true)
@@ -144,10 +156,15 @@ export default function CommandPalette() {
 
   useEffect(() => {
     if (open) {
+      returnFocusRef.current = document.activeElement as HTMLElement | null
       setQuery('')
       setSelected(0)
       setTimeout(() => inputRef.current?.focus(), 30)
+      return
     }
+    const prev = returnFocusRef.current
+    if (prev?.isConnected) prev.focus()
+    returnFocusRef.current = null
   }, [open])
 
   useEffect(() => { setSelected(0) }, [query])
@@ -179,7 +196,7 @@ export default function CommandPalette() {
   return (
     <div className="fixed inset-0 z-[90] flex items-start justify-center px-4 pt-[12vh]" role="dialog" aria-modal="true" aria-label="Command palette">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setOpen(false)} />
-      <div className="relative w-full max-w-[640px] overflow-hidden rounded-2xl border border-cyan-400/20 bg-[#0B1526]/95 shadow-[0_0_60px_rgba(0,168,255,0.25)] backdrop-blur-xl">
+      <div ref={panelRef} className="relative w-full max-w-[640px] overflow-hidden rounded-2xl border border-cyan-400/20 bg-[#0B1526]/95 shadow-[0_0_60px_rgba(0,168,255,0.25)] backdrop-blur-xl">
         {/* Search input */}
         <div className="flex items-center gap-3 border-b border-white/5 px-4">
           <Search className="h-5 w-5 text-cyan-300" />

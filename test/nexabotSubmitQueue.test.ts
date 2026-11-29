@@ -105,9 +105,10 @@ test('lane concurrency 1: pemanggil kedua menunggu, tidak jalan bersamaan', asyn
   const first = await acquireNexabotSubmitSlot(lane, cfg())
   assert.ok(first)
   assert.equal(first.position, 0, 'yang pertama tidak mengantre')
-  // Bukan 0 persis: acquire tetap satu putaran event loop, dan timer bisa
-  // meleset beberapa ms di mesin yang sibuk.
-  assert.ok(first.waitMs <= 12, `pemanggil pertama menunggu ${first.waitMs}ms`)
+  // Jangan menguji durasi wall-clock (bisa meleset puluhan ms saat mesin sibuk).
+  // Yang dijamin kontraknya: pemanggil pertama tidak masuk antrean sama sekali.
+  assert.ok(Number.isFinite(first.waitMs), 'waitMs harus berupa angka')
+  assert.deepEqual(nexabotSubmitLaneStats(lane), { active: 1, waiting: 0 })
 
   let pemanggilKeduaSelesai = false
   const kedua = acquireNexabotSubmitSlot(lane, cfg({ maxWaitMs: 5000 })).then((slot) => {
