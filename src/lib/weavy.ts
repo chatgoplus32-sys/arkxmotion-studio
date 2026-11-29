@@ -1,17 +1,17 @@
-// Weavy API client via Chrome extension relay.
+// Weavy API client — jalur utama: relay same-origin backend `/api/public/weavy`.
 //
-// Weavy (api.weavy.ai) mem-blok SEMUA IP datacenter (VPS, Cloudflare Worker,
-// proxy publik) lewat Cloudflare WAF, dan fetch langsung dari origin
-// arkxmotion-studio.win kena CORS. Satu-satunya jalur yang bisa tembus adalah
-// tab app.weavy.ai di browser member (IP residential + sudah lolos CF challenge
-// + punya cookie cf_clearance). Ekstensi "ARKXMotion — Weavy" menjembatani:
+// api.weavy.ai mem-blok IP datacenter dan CORS-nya hanya mengizinkan
+// https://app.weavy.ai, jadi browser TIDAK fetch langsung ke sana. Browser
+// memanggil backend kita; backend yang meneruskan lewat proxy residential
+// dengan token dari header Authorization.
 //
-//   page (weavy.ts) --postMessage--> bridge.js (di arkxmotion-studio.win)
-//     --chrome.runtime--> background.js --tabs.sendMessage--> content.js
-//     (di app.weavy.ai) --fetch same-origin--> api.weavy.ai --> balik lagi
+// Fallback HANYA saat backend balas `weavy_proxy_unconfigured` (503): request
+// dicoba lewat jalur ekstensi Chrome lama (postMessage → bridge → content
+// script di tab app.weavy.ai). Ekstensi bukan syarat utama.
 //
 // Token bisa JWT access_token (eyJ...) atau Firebase refresh_token (AMf-vB...).
 
+const RELAY_ENDPOINT = '/api/public/weavy'
 const RELAY_TIMEOUT_MS = 180000 // generate bisa lama (execute + upload)
 
 interface RelayOptions {
@@ -66,8 +66,68 @@ async function ensureWeavyExtension(): Promise<{ installed: boolean; version?: s
   return result
 }
 
-/** Kirim request ke content script ekstensi di tab app.weavy.ai via bridge. */
+interface BackendRelayResult extends RelayResponse {
+  code?: string
+}
+
+/** Kirim request ke relay backend same-origin (tanpa CORS, tanpa IP datacenter). */
+async function backendRelay(opts: RelayOptions): Promise<BackendRelayResult> {
+  const method = opts.method || 'GET'
+  const timeout = opts.timeoutMs || RELAY_TIMEOUT_MS
+  const url = `${RELAY_ENDPOINT}?path=${encodeURIComponent(opts.path)}`
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(opts.headers || {}),
+        Authorization: `Bearer ${opts.authToken}`,
+      },
+      ...(method === 'POST' ? { body: JSON.stringify(opts.body ?? {}) } : {}),
+      signal: AbortSignal.timeout(timeout),
+    })
+    if (res.status === 404) {
+      return { ok: false, status: 404, error: 'Relay Weavy belum aktif di server.' }
+    }
+    const payload: any = await res.json().catch(() => null)
+    if (!payload || typeof payload !== 'object') {
+      return { ok: false, status: res.status, error: `Relay Weavy gagal (HTTP ${res.status}).` }
+    }
+    const code = typeof payload.code === 'string' ? payload.code : undefined
+    if (payload.ok === true) {
+      return { ok: true, status: payload.status ?? res.status, data: payload.data }
+    }
+    let error = typeof payload.error === 'string' && payload.error
+      ? payload.error
+      : `Relay Weavy gagal (HTTP ${payload.status ?? res.status}).`
+    if (code === 'weavy_token_missing') error = 'Token Weavy belum tersedia — perbarui token Weavy.'
+    if (code === 'weavy_token_expired') error = 'Token Weavy expired — perbarui token Weavy.'
+    return { ok: false, status: payload.status ?? res.status, data: payload.data, error, code }
+  } catch (err: any) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      return { ok: false, error: `Relay Weavy tidak merespons (timeout ${Math.round(timeout / 1000)}s).` }
+    }
+    return { ok: false, error: 'Relay Weavy belum aktif di server atau tidak dapat dihubungi.' }
+  }
+}
+
+/** Relay utama backend; ekstensi dipakai hanya bila proxy backend belum diset. */
 async function weavyRelay(opts: RelayOptions): Promise<RelayResponse> {
+  const backend = await backendRelay(opts)
+  if (backend.code !== 'weavy_proxy_unconfigured') {
+    return { ok: backend.ok, status: backend.status, data: backend.data, error: backend.error }
+  }
+  const fallback = await weavyExtensionRelay(opts)
+  if (fallback.ok) return fallback
+  return {
+    ok: false,
+    status: backend.status,
+    error: 'Relay Weavy belum aktif di server — hubungi admin untuk mengaktifkannya. (Fallback ekstensi tidak tersedia.)',
+  }
+}
+
+/** Fallback lama: content script ekstensi di tab app.weavy.ai via bridge. */
+async function weavyExtensionRelay(opts: RelayOptions): Promise<RelayResponse> {
   const ext = await ensureWeavyExtension()
   if (!ext.installed) return { ok: false, error: ext.error }
   return new Promise((resolve) => {
@@ -89,7 +149,7 @@ async function weavyRelay(opts: RelayOptions): Promise<RelayResponse> {
     window.addEventListener('message', onMessage)
     const timer = setTimeout(() => finish({
       ok: false,
-      error: 'Weavy tidak merespons — tong aktifkan ekstensi & coba lagi. (timeout ' + Math.round(timeout / 1000) + 's)',
+      error: 'Relay ekstensi Weavy tidak merespons (timeout ' + Math.round(timeout / 1000) + 's).',
     }), timeout)
     window.postMessage({
       type: 'ARKX_WEAVY_RELAY',
@@ -123,7 +183,7 @@ function isRefreshToken(token: string): boolean {
   return !isJwt && token.trim().length > 40
 }
 
-/** Cek saldo kredit Weavy lewat relay ekstensi (cepat: maks 2 request). */
+/** Cek saldo kredit Weavy lewat relay backend (cepat: maks 2 request). */
 export async function checkWeavyBalance(token: string): Promise<{
   ok: boolean
   balance: number | null
@@ -139,9 +199,9 @@ export async function checkWeavyBalance(token: string): Promise<{
     const res = await weavyRelay({ path, authToken: trimmed, timeoutMs: 8000 })
     if (!res.ok) {
       if (/expired|refresh/i.test(res.error || '')) {
-        return { ok: false, balance: null, error: 'Token Weavy expired — buka app.weavy.ai lalu grab token baru via ekstensi Weavy' }
+        return { ok: false, balance: null, error: 'Token Weavy expired — perbarui token Weavy lalu coba lagi' }
       }
-      // Error relay/ekstensi bersifat global — langsung laporkan, jangan coba
+      // Error relay bersifat global — langsung laporkan, jangan coba
       // endpoint lain (semuanya pasti gagal lewat jalur yang sama).
       return { ok: false, balance: null, error: res.error || 'Relay Weavy tidak merespons' }
     }
@@ -221,7 +281,7 @@ export async function submitWeavyMotion(params: WeavyMotionParams): Promise<Weav
       },
     },
   ]
-  onLog?.(`Mengirim ke Weavy (${model}) via relay ekstensi...`)
+  onLog?.(`Mengirim ke Weavy (${model}) via relay server...`)
   const res = await weavyRelay({
     path: '/v1/batches/recipes/execute',
     method: 'POST',
