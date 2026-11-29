@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui'
 import { useProviderManager } from '@/stores/providerManager'
 import { useAuthStore } from '@/stores/authStore'
 import { calculateStats, DashboardStats } from '@/lib/stats'
+import { getResults, getLogs, type LogEntry } from '@/lib/backgroundTasks'
 import { adminWhatsappLink } from '@/lib/payment'
 import { checkAllProviderHealth, HEALTH_PROVIDERS, ProviderHealth } from '@/lib/providerHealth'
 import { getAppAuthToken } from '@/lib/cdn'
@@ -15,7 +16,7 @@ import {
   CheckCircle2, XCircle, Gauge, ChevronRight,
   Play, Crown, Sparkles, Gift, Headphones, ArrowUpRight, Scissors,
   MessageCircle, ArrowUp, BookOpen, Shield, FolderOpen,
-  Send, X
+  Send, X, Lock
 } from 'lucide-react'
 
 const STATUS_META: Record<string, { dot: string; label: string; text: string }> = {
@@ -72,20 +73,61 @@ function MiniBarChart({ data, maxBars = 7 }: { data: Array<{ date: string; count
 
 interface RecentActivity { id: string; type: string; title: string; time: string; status: 'done' | 'error'; url?: string }
 
+/** Format lama log adalah "HH:MM:SS", bukan tanggal yang bisa diparsing. */
+function logTimeToIso(log: LogEntry): string {
+  if (log.at) return new Date(log.at).toISOString()
+  const match = /^(\d{2}):(\d{2}):(\d{2})$/.exec(log.time || '')
+  if (match) {
+    const d = new Date()
+    d.setHours(Number(match[1]), Number(match[2]), Number(match[3]), 0)
+    return d.toISOString()
+  }
+  return log.time
+}
+
 function getRecentActivity(): RecentActivity[] {
   const items: RecentActivity[] = []
+  const seen = new Set<string>()
+
+  // Sumber kanonik: sama dengan halaman /hasil dan calculateStats().
+  getResults().slice(0, 8).forEach((r) => {
+    const id = `result:${r.id}`
+    if (seen.has(id)) return
+    seen.add(id)
+    items.push({
+      id,
+      type: r.page,
+      title: r.prompt?.trim() || r.model || r.page,
+      time: r.date,
+      status: 'done',
+      url: r.url,
+    })
+  })
+
   try {
     const gallery = JSON.parse(localStorage.getItem('arkxmotion.upscaler.gallery') || '[]')
-    gallery.slice(0, 5).forEach((g: any) => items.push({ id: g.id, type: 'upscaler', title: `Upscale: ${g.sourceName || 'image'}`, time: g.createdAt, status: 'done', url: g.url }))
+    gallery.slice(0, 5).forEach((g: any) => {
+      const id = `upscale:${g.id || g.url || g.createdAt}`
+      if (seen.has(id)) return
+      seen.add(id)
+      items.push({ id, type: 'upscaler', title: `Upscale: ${g.sourceName || 'image'}`, time: g.createdAt, status: 'done', url: g.url })
+    })
   } catch (e) { console.warn('[Dashboard] Failed to load upscaler gallery:', e) }
-  try {
-    const raw = localStorage.getItem('arkxmotion.bg_logs')
-    if (raw) {
-      const logs = JSON.parse(raw)
-      logs.slice(-5).reverse().forEach((l: any) => items.push({ id: l.time + l.msg, type: 'background', title: l.msg, time: l.time, status: l.level === 'error' ? 'error' : 'done' }))
-    }
-  } catch (e) { console.warn('[Dashboard] Failed to load background logs:', e) }
-  return items.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime()).slice(0, 8)
+
+  getLogs().slice(-5).reverse().forEach((l, idx) => {
+    const id = `log:${l.at ?? l.time}:${idx}`
+    if (seen.has(id)) return
+    seen.add(id)
+    items.push({ id, type: 'background', title: l.msg, time: logTimeToIso(l), status: l.level === 'error' ? 'error' : 'done' })
+  })
+
+  return items.sort((a, b) => {
+    const ta = new Date(a.time).getTime()
+    const tb = new Date(b.time).getTime()
+    if (Number.isNaN(ta)) return 1
+    if (Number.isNaN(tb)) return -1
+    return tb - ta
+  }).slice(0, 8)
 }
 
 const QUICK_TOOLS = [
@@ -248,7 +290,13 @@ export default function DashboardPage() {
           <p className="mt-1.5 text-[13px] text-cyan-100/55">Mau lanjut proyek terakhir, atau bikin yang baru?</p>
 
           {activity[0] && (
-            <button onClick={() => navigate('/hasil')} className="mt-4 flex w-full items-center gap-3 rounded-2xl border border-cyan-400/20 bg-white/[0.04] p-3 text-left transition hover:border-cyan-400/40 hover:bg-white/[0.07]">
+            <button onClick={() => {
+              const latest = activity[0]
+              if (!latest?.url) return navigate('/hasil')
+              if (/^https?:\/\//i.test(latest.url)) return window.open(latest.url, '_blank', 'noopener,noreferrer')
+              if (latest.url.startsWith('/')) return navigate(latest.url)
+              navigate('/hasil')
+            }} className="mt-4 flex w-full items-center gap-3 rounded-2xl border border-cyan-400/20 bg-white/[0.04] p-3 text-left transition hover:border-cyan-400/40 hover:bg-white/[0.07]">
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#00A8FF] to-[#00D4FF] text-black"><Play className="h-4 w-4" fill="currentColor" /></span>
               <span className="min-w-0">
                 <span className="block text-[9px] font-black uppercase tracking-[0.16em] text-cyan-300">Lanjutkan</span>
@@ -410,7 +458,7 @@ export default function DashboardPage() {
                 <CardTitle className="flex items-center gap-2.5">
                   <span className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-[#7B2FFF]/30 to-purple-600/20 text-purple-300"><BarChart3 className="h-4 w-4" /></span>
                   <span className="font-bold text-sm">Statistik Generate</span>
-                  <span className="ml-auto text-[10px] font-mono text-white/30">30 hari terakhir</span>
+                  <span className="ml-auto text-[10px] font-mono text-white/30">10 hari terakhir</span>
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -428,7 +476,7 @@ export default function DashboardPage() {
                     </div>
                   </>
                 ) : (
-                  <div className="py-8 text-center"><BarChart3 className="mx-auto h-8 w-8 text-white/15" /><p className="mt-2 text-xs font-medium text-white/35">Belum ada data 30 hari terakhir</p></div>
+                  <div className="py-8 text-center"><BarChart3 className="mx-auto h-8 w-8 text-white/15" /><p className="mt-2 text-xs font-medium text-white/35">Belum ada data 10 hari terakhir</p></div>
                 )}
               </CardContent>
             </Card>
@@ -485,17 +533,28 @@ export default function DashboardPage() {
             <div className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-[#7B2FFF]/25 blur-2xl" />
             <div className="relative flex items-center justify-between">
               <div className="flex items-center gap-2"><Crown className="h-4 w-4 text-yellow-400" fill="currentColor" /><span className="text-[10px] font-black uppercase tracking-[0.2em] text-yellow-400/90">Paket Saya</span></div>
-              <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-400">Aktif</span>
+              <span className={isPro
+                ? 'rounded-full border border-emerald-400/25 bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-400'
+                : 'rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[9px] font-bold text-white/50'}>{isPro ? 'Aktif' : 'Belum Upgrade'}</span>
             </div>
             <div className="relative mt-3">
               <div className="text-lg font-black leading-tight text-white">{planName}</div>
               <div className="text-[11px] text-purple-300/60">{isPro ? 'Generasi Unlimited · Akses fitur premium terbuka' : 'Upgrade ke Pro untuk akses tanpa batas'}</div>
-              <ul className="mt-3 space-y-1.5 text-[11px] text-purple-100/70">
-                <li className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400" /> Generate Tanpa Batas</li>
-                <li className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400" /> Akses Semua Model Premium</li>
-                <li className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400" /> Prioritas & Kualitas 4K</li>
-                <li className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400" /> Prioritas Server</li>
-              </ul>
+              {isPro ? (
+                <ul className="mt-3 space-y-1.5 text-[11px] text-purple-100/70">
+                  <li className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400" /> Generate Tanpa Batas</li>
+                  <li className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400" /> Akses Semua Model Premium</li>
+                  <li className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400" /> Prioritas & Kualitas 4K</li>
+                  <li className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400" /> Prioritas Server</li>
+                </ul>
+              ) : (
+                <ul className="mt-3 space-y-1.5 text-[11px] text-white/45">
+                  <li className="flex items-center gap-1.5"><Lock className="h-3 w-3" /> Generate terbatas</li>
+                  <li className="flex items-center gap-1.5"><Lock className="h-3 w-3" /> Model premium terkunci</li>
+                  <li className="flex items-center gap-1.5"><Lock className="h-3 w-3" /> Kualitas standar</li>
+                  <li className="flex items-center gap-1.5"><Lock className="h-3 w-3" /> Antrean regular</li>
+                </ul>
+              )}
               {!isPro && <button onClick={() => navigate('/upgrade-pro')} className="mt-4 w-full rounded-xl bg-gradient-to-r from-[#7B2FFF] to-[#B44DFF] px-4 py-2 text-xs font-bold text-white shadow-[0_0_24px_rgba(123,47,255,0.5)] transition hover:-translate-y-0.5">Upgrade Sekarang</button>}
             </div>
           </div>

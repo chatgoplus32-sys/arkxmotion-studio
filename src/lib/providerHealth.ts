@@ -1,8 +1,9 @@
 import { getGalleri5AuthHeaders } from '@/lib/galleri5'
 
 // Konstanta Google Omni (dulu di lib/omni.ts yang sudah dihapus).
-const OMNI_API_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions'
-const OMNI_MODEL = 'gemini-omni-1.2-flash'
+// Probe HANYA membaca daftar model — jangan pernah memanggil /interactions
+// untuk health check: request itu bisa memicu job video 15 detik berbayar.
+const OMNI_MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1'
 import { appAuthHeaders } from '@/lib/nexabot'
 import {
   checkRunningHubBalance,
@@ -264,10 +265,9 @@ async function checkSeavi(): Promise<ProviderHealth> {
   }
 }
 
-// ─── Omni (Google Gemini 15s video) ───────────────────────────────────────
-// Probe via POST ke endpoint interaksi Google. Tanpa API key → nokey.
-// Dengan API key (termasuk palsu): 401/403 = upstream hidup (key perlu diperbarui),
-// 2xx = online, 5xx = degraded. Tidak auto-retry (request potensi billable).
+// ─── Omni (Google Gemini) ────────────────────────────────────────────────
+// Probe read-only: daftar model via GET. Tidak membuat task generate dan
+// tidak memakai kuota video. 401/403 = key perlu diperbarui, 5xx = degraded.
 async function checkOmni(): Promise<ProviderHealth> {
   const token = firstValidKey('omni')
   if (!token) {
@@ -277,23 +277,14 @@ async function checkOmni(): Promise<ProviderHealth> {
     const start = Date.now()
     const ac = new AbortController()
     const tid = setTimeout(() => ac.abort(), 10000)
-    const res = await fetch(OMNI_API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': token,
-      },
-      body: JSON.stringify({
-        model: OMNI_MODEL,
-        input: 'health check',
-        response_format: { type: 'video', duration: '15s', aspect_ratio: '16:9', resolution: '720p', delivery: 'uri' },
-        store: false,
-      }),
+    const res = await fetch(OMNI_MODELS_URL, {
+      method: 'GET',
+      headers: { 'x-goog-api-key': token },
       signal: ac.signal,
     })
     clearTimeout(tid)
     const latencyMs = Date.now() - start
-    if (res.ok) return { provider: 'omni', status: 'online', latencyMs, detail: 'API OK', checkedAt: Date.now() }
+    if (res.ok) return { provider: 'omni', status: 'online', latencyMs, detail: 'API OK · probe baca saja', checkedAt: Date.now() }
     if (res.status === 401 || res.status === 403) {
       return { provider: 'omni', status: 'online', latencyMs, detail: 'API OK · key perlu diperbarui', checkedAt: Date.now() }
     }

@@ -1,4 +1,4 @@
-import { getResults, CompletedResult } from '@/lib/backgroundTasks'
+import { getResults, getLifetimeCounters, CompletedResult } from '@/lib/backgroundTasks'
 
 export interface DashboardStats {
   totalGenerates: number
@@ -13,27 +13,21 @@ export interface DashboardStats {
   successRate: number
 }
 
-function getFailedCount(): number {
-  try {
-    const logs = JSON.parse(localStorage.getItem('arkxmotion_bg_logs') || '[]')
-    return logs.filter((l: any) => l.level === 'error' && l.msg.includes('Error:')).length
-  } catch {
-    return 0
-  }
-}
-
 function getDateKey(dateStr: string): string {
   const d = new Date(dateStr)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 export function calculateStats(): DashboardStats {
+  //Populasi yang sama untuk semua angka ringkasan: counter seumur hidup.
+  // `results` dibatasi 50 entri dan hanya dipakai untuk grafik/top model.
   const results = getResults()
-  const failedCount = getFailedCount()
+  const lifetime = getLifetimeCounters()
 
-  const totalGenerates = results.length + failedCount
-  const successfulGenerates = results.length
-  const totalCredits = results.reduce((sum, r) => sum + (r.credits || 0), 0)
+  const totalGenerates = lifetime.success + lifetime.failure
+  const successfulGenerates = lifetime.success
+  const failedGenerates = lifetime.failure
+  const totalCredits = lifetime.credits
 
   const durations = results.filter((r) => r.duration && r.duration > 0).map((r) => r.duration!)
   const avgDurationSec = durations.length > 0 ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length) : 0
@@ -77,7 +71,7 @@ export function calculateStats(): DashboardStats {
   return {
     totalGenerates,
     successfulGenerates,
-    failedGenerates: failedCount,
+    failedGenerates,
     totalCredits,
     avgDurationSec,
     topModels,

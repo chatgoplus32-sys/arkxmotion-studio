@@ -8,6 +8,45 @@ import { notifyResultReady } from '@/lib/notify'
 const ACTIVE_KEY = 'arkxmotion_active_tasks'
 const RESULTS_KEY = 'arkxmotion_results'
 const LOGS_KEY = 'arkxmotion_bg_logs'
+const COUNTERS_KEY = 'arkxmotion_stats_counters'
+
+/**
+ * Angka seumur hidup tidak boleh dihitung dari `arkxmotion_results`, karena
+ * array itu sengaja dibatasi 50 entri. Tanpa counter ini, kredit dan success
+ * rate berhenti bertambah setelah generate ke-50.
+ */
+export interface LifetimeCounters {
+  success: number
+  failure: number
+  credits: number
+}
+
+function readCounters(): LifetimeCounters {
+  const raw = localStorage.getItem(COUNTERS_KEY)
+  if (raw) {
+    try {
+      const c = JSON.parse(raw)
+      if (c && Number.isFinite(c.success) && Number.isFinite(c.failure) && Number.isFinite(c.credits)) return c
+    } catch { /* fallback di bawah */ }
+  }
+  // Data lama belum punya counter — seed sekali dari sumber yang tersedia.
+  const seeded: LifetimeCounters = {
+    success: getResults().length,
+    failure: getLogs().filter((l) => l.level === 'error' && l.msg.includes('Error:')).length,
+    credits: getResults().reduce((sum, r) => sum + (r.credits || 0), 0),
+  }
+  writeJson(COUNTERS_KEY, seeded)
+  return seeded
+}
+
+export function getLifetimeCounters(): LifetimeCounters { return readCounters() }
+
+function bumpCounter(kind: 'success' | 'failure', credits = 0) {
+  const c = readCounters()
+  c[kind] += 1
+  if (kind === 'success') c.credits += credits || 0
+  writeJson(COUNTERS_KEY, c)
+}
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'success'
 
@@ -125,7 +164,10 @@ export interface CompletedResult {
 }
 
 export interface LogEntry {
+  /** Dipakai UI log sebagai "HH:MM:SS" (kompatibel dengan data lama). */
   time: string
+  /** Timestamp epoch untuk sorting & "x menit lalu" — `time` bukan tanggal valid. */
+  at?: number
   msg: string
   level: LogLevel
   provider?: string
@@ -258,6 +300,7 @@ export function addResult(result: CompletedResult, options?: { notify?: boolean 
   }
 
   r.unshift(clean); saveResults(r)
+  bumpCounter('success', clean.credits || 0)
 
   // Hasil baru harus langsung terlihat di panel Generasi header — listener
   // hanya mendengarkan event ini, bukan perubahan localStorage.
@@ -265,7 +308,10 @@ export function addResult(result: CompletedResult, options?: { notify?: boolean 
   if (options?.notify !== false) notifyResultReady(clean)
 }
 
-export function clearResults() { localStorage.removeItem(RESULTS_KEY) }
+export function clearResults() {
+  localStorage.removeItem(RESULTS_KEY)
+  localStorage.removeItem(COUNTERS_KEY)
+}
 
 // ── Resume yang gagal ──────────────────────────────────────────────────────
 // Job yang dilanjutkan setelah tab ditutup bisa gagal (kunci server ditolak,
@@ -347,8 +393,9 @@ export function addBgLog(msg: string, level: LogLevel = 'info', provider?: strin
   const logs = getLogs()
   const now = new Date()
   const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`
-  logs.push({ time, msg, level, provider, step })
+  logs.push({ time, at: now.getTime(), msg, level, provider, step })
   writeJson(LOGS_KEY, logs.slice(-300))
+  if (level === 'error' && msg.includes('Error:')) bumpCounter('failure')
 }
 
 export function clearLogs() { localStorage.removeItem(LOGS_KEY) }
@@ -357,6 +404,7 @@ export function clearAllTasks() {
   localStorage.removeItem(ACTIVE_KEY)
   localStorage.removeItem(RESULTS_KEY)
   localStorage.removeItem(LOGS_KEY)
+  localStorage.removeItem(COUNTERS_KEY)
 }
 
 const _controllers = new Map<string, AbortController>()
