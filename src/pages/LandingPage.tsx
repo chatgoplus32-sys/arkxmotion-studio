@@ -311,6 +311,19 @@ function FilmStrip({ className = '' }: { className?: string }) {
 export default function LandingPage() {
   const [openFaq, setOpenFaq] = useState<number | null>(0)
   const [mobileMenu, setMobileMenu] = useState(false)
+
+  // Escape menutup menu, dan menu tidak boleh tetap terbuka saat resize ke desktop.
+  useEffect(() => {
+    if (!mobileMenu) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMobileMenu(false) }
+    const onResize = () => { if (window.innerWidth >= 1024) setMobileMenu(false) }
+    document.addEventListener('keydown', onKey)
+    window.addEventListener('resize', onResize)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [mobileMenu])
   const [aktif, setAktif] = useState('beranda')
   // Kalau endpoint harga tidak bisa diakses, bagian ini cukup tidak tampil.
   const [providerPrices, setProviderPrices] = useState<ProviderPrices | null>(null)
@@ -449,14 +462,20 @@ export default function LandingPage() {
               <span className="hidden sm:inline">Daftar Sekarang</span>
               <span className="sm:hidden">Daftar</span>
             </Link>
-            <button onClick={() => setMobileMenu(!mobileMenu)} aria-label="Menu navigasi" className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 lg:hidden">
+            <button
+              onClick={() => setMobileMenu(!mobileMenu)}
+              aria-label={mobileMenu ? 'Tutup menu navigasi' : 'Buka menu navigasi'}
+              aria-expanded={mobileMenu}
+              aria-controls="mobile-nav"
+              className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 lg:hidden"
+            >
               {mobileMenu ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
           </div>
         </div>
 
         {mobileMenu && (
-          <div className="border-t border-cyan-400/10 bg-[#050816]/95 px-5 py-4 backdrop-blur-2xl lg:hidden">
+          <div id="mobile-nav" className="border-t border-cyan-400/10 bg-[#050816]/95 px-5 py-4 backdrop-blur-2xl lg:hidden">
             <div className="grid grid-cols-2 gap-1">
               {NAV.map((n) => (
                 <a key={n.id} href={`#${n.id}`} onClick={() => setMobileMenu(false)} className="rounded-xl px-3 py-2.5 text-sm text-white/75 transition hover:bg-cyan-400/10 hover:text-white">
