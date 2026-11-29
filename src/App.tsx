@@ -5,6 +5,7 @@ import { KeepAliveRoutes } from '@/components/layout/KeepAliveRoutes'
 import CommandPalette from '@/components/layout/CommandPalette'
 import { useAppStore, useAuthStore } from '@/stores'
 import { cn } from '@/lib/utils'
+import { getRouteInfo } from '@/lib/routeMeta'
 import ProtectedRoute from '@/components/auth/ProtectedRoute'
 import ProRoute from '@/components/auth/ProRoute'
 import { ToastContainer } from '@/components/ui/Toast'
@@ -16,7 +17,6 @@ import { useToastStore } from '@/stores/toastStore'
 import { isRiversideJwtNearExpiry, refreshRiversideJwt } from '@/lib/riverside'
 import { pollAutoSyncQueues } from '@/lib/tokenAutoSync'
 import { startNexabotSessionMonitor } from '@/lib/nexabotSessionMonitor'
-import { getRouteInfo } from '@/lib/routeMeta'
 
 import LandingPage from '@/pages/LandingPage'
 import LoginPage from '@/pages/Login'
@@ -82,6 +82,8 @@ const MetadataCleanerPage = lazyWithRetry(() => import('@/pages/MetadataCleaner'
 const AdminNotificationsPage = lazyWithRetry(() => import('@/pages/AdminNotifications'))
 const QueuePage = lazyWithRetry(() => import('@/pages/Queue'))
 const CreatePulseTopupPage = lazyWithRetry(() => import('@/pages/CreatePulseTopup'))
+const MusePage = lazyWithRetry(() => import('@/pages/Muse'))
+const MuseTopupPage = lazyWithRetry(() => import('@/pages/MuseTopup'))
 const NexaBotTopupPage = lazyWithRetry(() => import('@/pages/NexaBotTopup'))
 const AddonAkunPage = lazyWithRetry(() => import('@/pages/AddonAkun'))
 const AffiliateToolsPage = lazyWithRetry(() => import('@/pages/AffiliateTools'))
@@ -198,6 +200,12 @@ export default function App() {
     }
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar() }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        const el = document.activeElement as HTMLElement | null
+        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return
+        e.preventDefault()
+        if (window.location.pathname !== '/command') window.location.assign('/command')
+      }
     }
     window.addEventListener('touchstart', onStart as any, { passive: true })
     window.addEventListener('touchmove', onMove as any, { passive: true })
@@ -221,10 +229,11 @@ export default function App() {
           path="/*"
           element={
             <ProtectedRoute>
-              <div className="flex min-h-screen bg-background">
+              <div className="relative flex min-h-screen bg-background">
+                <div className="grid-glow pointer-events-none fixed inset-0 opacity-70" aria-hidden />
                 {!sidebarCollapsed && (
                   <div
-                    className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+                    className="fixed inset-0 z-40 bg-black/60 backdrop-blur-[2px] lg:hidden"
                     onClick={toggleSidebar}
                   />
                 )}
@@ -237,11 +246,11 @@ export default function App() {
                 >
                   <Sidebar collapsed={sidebarCollapsed} onClose={closeMobileSidebar} />
                 </div>
-                <div className="flex-1 flex flex-col min-w-0">
+                <div className="relative z-10 flex min-w-0 flex-1 flex-col">
                   <AppHeader />
                   <CommandPalette />
-                  <main className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
-                    <div className="mx-auto w-full max-w-[1520px]">
+                  <main className="relative flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
+                    <div className="mx-auto w-full max-w-[1600px]">
                     <KeepAliveRoutes>
                         <Route path="/dashboard" element={<DashboardPage />} />
                         <Route path="/hasil" element={<AssetsPage />} />
@@ -283,8 +292,8 @@ export default function App() {
                         <Route path="/manage/routing" element={<RoutingProviderPage />} />
                         <Route path="/settings" element={<SettingsPage />} />
                         <Route path="/topup/createpulse" element={<CreatePulseTopupPage />} />
-                        <Route path="/generate/muse" element={<Navigate to="/dashboard" replace />} />
-                        <Route path="/topup/muse" element={<Navigate to="/saldo" replace />} />
+                        <Route path="/generate/muse" element={<MusePage />} />
+                        <Route path="/topup/muse" element={<MuseTopupPage />} />
                         <Route path="/topup/nexabot" element={<NexaBotTopupPage />} />
                         <Route path="/addon-akun" element={<AddonAkunPage />} />
                         <Route path="/tools/affiliate" element={<AffiliateToolsPage />} />
@@ -292,6 +301,7 @@ export default function App() {
                         <Route path="/topup/posbot" element={<PosBotTopupPage />} />
                         <Route path="/topup/runninghub" element={<RunningHubTopupPage />} />
                         <Route path="/topup/manual" element={<ManualTopupPage />} />
+                        {/* Token Bank belum aktif: tautan lama diarahkan ke Saldo Layanan. */}
                         <Route path="/beli-token" element={<Navigate to="/saldo" replace />} />
                         <Route path="/plugins" element={<PluginsPage />} />
 

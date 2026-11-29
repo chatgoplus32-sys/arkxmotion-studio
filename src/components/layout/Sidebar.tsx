@@ -18,6 +18,7 @@ import {
   Key,
   ClipboardCheck,
   Activity,
+  Lock,
   Wallet,
   Wand2,
   BarChart3,
@@ -27,6 +28,7 @@ import {
   ImagePlus,
   ExternalLink,
   Globe,
+  ShoppingCart,
   Puzzle,
   Mic,
   Eraser,
@@ -43,10 +45,16 @@ import {
   FileCog,
   Images,
   Clapperboard,
+  Rocket,
   HeartPulse,
   MailPlus,
   Share2,
+  Sparkles,
   ListOrdered,
+  Server,
+  ChevronsLeft,
+  ChevronsRight,
+  ChevronRight,
 } from 'lucide-react'
 
 interface NavItem {
@@ -54,6 +62,7 @@ interface NavItem {
   href: string
   icon: ReactNode
   badge?: string
+  comingSoon?: boolean
   pro?: boolean
 }
 
@@ -67,6 +76,7 @@ const mainNav: NavItem[] = [
 const createNav: NavItem[] = [
   { label: 'Motion Control', href: '/generate/motion', icon: <Video className="h-4 w-4" /> },
   { label: 'Image to Video', href: '/generate/image-to-video', icon: <Image className="h-4 w-4" /> },
+  { label: 'MuseAI', href: '/generate/muse', icon: <Sparkles className="h-4 w-4" /> },
   { label: 'AI Image Studio', href: '/generate/image-studio', icon: <Image className="h-4 w-4" /> },
   { label: 'ARKX AUTO Studio', href: '/generate/video-edit', icon: <Clapperboard className="h-4 w-4" />, pro: true },
   { label: 'ARKX AUTO Motion', href: '/generate/auto-motion', icon: <Wand2 className="h-4 w-4" />, pro: true },
@@ -102,8 +112,12 @@ const enhanceNav: NavItem[] = [
 const toolsNavBase: NavItem[] = [
   { label: 'Providers', href: '/providers', icon: <Zap className="h-4 w-4" /> },
   { label: 'Saldo Layanan', href: '/saldo', icon: <Wallet className="h-4 w-4" /> },
+  { label: 'Premium Booster', href: '/booster', icon: <Rocket className="h-4 w-4" /> },
   { label: 'Add-on Akun', href: '/addon-akun', icon: <MailPlus className="h-4 w-4" /> },
   { label: 'Affiliate Tools', href: '/tools/affiliate', icon: <Share2 className="h-4 w-4" /> },
+  // Token Bank belum dipakai: top up per layanan sudah punya halaman sendiri.
+  // Menu dikunci dulu supaya member tidak masuk ke alur yang belum aktif.
+  { label: 'Beli Token', href: '/beli-token', icon: <ShoppingCart className="h-4 w-4" />, comingSoon: true },
   { label: 'Settings', href: '/settings', icon: <Settings className="h-4 w-4" /> },
   { label: 'Plugins', href: '/plugins', icon: <Puzzle className="h-4 w-4" /> },
 ]
@@ -120,10 +134,15 @@ export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
   const addToast = useToastStore((state) => state.addToast)
   const syncUnread = useTokenSyncStore((s) => s.unread)
   const [pendingCount, setPendingCount] = useState(0)
+  // Mode mini = rail ikon (desktop). Berbeda dari prop `collapsed` yang dipakai
+  // App untuk menyembunyikan drawer di mobile.
+  const [mini, setMini] = useState(false)
   const prevPendingRef = useRef<number | null>(null)
   const lastNotifiedRef = useRef(0)
 
   const isPro = user?.role === 'admin' || user?.plan === 'pro'
+  const host = typeof window === 'undefined' ? 'arkxmotion-studio.win' : window.location.hostname
+  const musangAdminUrl = `http://${host === 'localhost' || host === '127.0.0.1' ? 'localhost' : host}:18610/admin`
 
   const toolsNav = toolsNavBase.map((item) => {
     // Badge unread auto-sync token (Providers) — realtime, hilang saat dibuka
@@ -189,6 +208,8 @@ export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
     { label: 'System Settings', href: '/admin/settings', icon: <SlidersHorizontal className="h-4 w-4" /> },
     { label: 'System Health', href: '/admin/health', icon: <Activity className="h-4 w-4" /> },
     { label: 'Notifications', href: '/admin/notifications', icon: <Bell className="h-4 w-4" /> },
+    // Pintas ke server MusangAPI (pengelolaan akun muse.ai) di port 18610.
+    { label: 'MusangAPI', href: musangAdminUrl, icon: <Server className="h-4 w-4" /> },
   ]
 
   const allNavItems = useMemo(() => [...mainNav, ...createNav, ...audioNav, ...enhanceNav, ...posbotNav, ...toolsNav, ...adminNav], [toolsNav, adminNav])
@@ -200,93 +221,117 @@ export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
   const isActive = (href: string) => location.pathname === href || location.pathname.startsWith(href + '/')
 
   const renderNavGroup = (items: NavItem[], label?: string) => (
-    <div className="space-y-0.5">
-      {label && !collapsed && (
-        <div className="flex items-center gap-2 px-3 pb-1.5 pt-2">
-          {label === 'Admin' && <ShieldCheck className="h-3 w-3 text-cyan-400" />}
-          <span className={cn('text-[10px] font-semibold uppercase tracking-[0.14em]', label === 'Admin' ? 'text-cyan-400/80' : 'text-muted-foreground/50')}>{label}</span>
-          <span className="h-px flex-1 bg-border/50" aria-hidden />
+    <div className="space-y-1">
+      {label && !mini && (
+        <div className="flex items-center gap-2 px-3 pb-1 pt-3">
+          {label === 'Admin' && <ShieldCheck className="h-3 w-3 text-violet" />}
+          <span className={cn('eyebrow', label === 'Admin' && 'text-violet/80')}>{label}</span>
+          <span className="h-px flex-1 bg-gradient-to-r from-border to-transparent" aria-hidden />
         </div>
       )}
-      {items.map((item) => (
-        item.href.startsWith('http') ? (
-          <a
-            key={item.href}
-            href={item.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={cn(
-              'flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors hover:bg-accent/60',
-              'text-muted-foreground hover:text-foreground'
-            )}
-            title={collapsed ? item.label : undefined}
-          >
-            {item.icon}
-            {!collapsed && <span>{item.label}</span>}
-            {!collapsed && (
-              <ExternalLink className="ml-auto h-3.5 w-3.5 opacity-50" />
-            )}
-          </a>
-        ) : (
+      {mini && label && <div className="mx-3 my-2.5 h-px bg-border/70" aria-hidden />}
+      {items.map((item) => {
+        const external = item.href.startsWith('http')
+        const active = !external && isActive(item.href)
+        const baseClass = cn(
+          'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] transition-all duration-200',
+          mini && 'justify-center px-0',
+          active
+            ? 'border border-primary/25 bg-gradient-to-r from-primary/[0.16] to-violet/[0.08] font-semibold text-foreground shadow-[0_10px_28px_-18px_rgba(34,167,240,0.85)]'
+            : external
+              ? 'border border-transparent text-muted-foreground hover:border-violet/20 hover:bg-violet/[0.08] hover:text-foreground'
+              : 'border border-transparent text-muted-foreground hover:bg-accent/70 hover:text-foreground'
+        )
+        if (item.comingSoon) {
+          return (
+            <div key={item.href} className={cn(baseClass, 'cursor-not-allowed opacity-45')} title={`${item.label} — Coming Soon`}>
+              <span className="shrink-0 text-muted-foreground">{item.icon}</span>
+              {!mini && <span className="line-through">{item.label}</span>}
+              {!mini && <span className="pill ml-auto border-none text-muted-foreground"><Lock className="h-2.5 w-2.5" /> Soon</span>}
+            </div>
+          )
+        }
+        if (external) {
+          return (
+            <a key={item.href} href={item.href} target="_blank" rel="noopener noreferrer" className={baseClass} title={mini ? item.label : `${item.label} — buka di tab baru`}>
+              <span className="grid shrink-0 place-items-center text-muted-foreground group-hover:text-violet">{item.icon}</span>
+              {!mini && <span>{item.label}</span>}
+              {!mini && <ExternalLink className="ml-auto h-3.5 w-3.5 opacity-45 group-hover:opacity-90" />}
+            </a>
+          )
+        }
+        return (
           <Link
             key={item.href}
             to={item.href}
             onClick={() => { onClose?.(); trackCmdUse(item.href) }}
-            className={cn(
-              'group relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors',
-              isActive(item.href)
-                ? 'bg-primary/[0.08] font-medium text-primary'
-                : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
-            )}
-            title={collapsed ? `${item.label}${item.pro && !isPro ? ' (Pro)' : ''}` : undefined}
+            className={baseClass}
+            title={mini ? `${item.label}${item.pro && !isPro ? ' (Pro)' : ''}` : undefined}
           >
-            {isActive(item.href) && (
-              <span className="absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-r-full bg-primary" aria-hidden />
-            )}
-            <span className="relative shrink-0">
+            {active && <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full brand-gradient" aria-hidden />}
+            <span className={cn('relative grid shrink-0 place-items-center', active ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground')}>
               {item.icon}
-              {collapsed && item.pro && !isPro && (
-                <span className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden />
+              {mini && item.pro && !isPro && (
+                <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-warning ring-2 ring-card" aria-hidden />
               )}
             </span>
-            {!collapsed && <span>{item.label}</span>}
-            {item.pro && !isPro && !collapsed && (
-              <span className="ml-auto rounded-full border border-amber-400/20 bg-amber-400/10 px-1.5 py-px text-[9px] font-bold tracking-wide text-amber-400/90">
-                PRO
-              </span>
+            {!mini && <span>{item.label}</span>}
+            {item.pro && !isPro && !mini && (
+              <span className="ml-auto rounded-md border border-violet/25 bg-violet/15 px-1.5 py-px text-[9px] font-black tracking-wide text-violet">PRO</span>
             )}
-            {item.badge && !collapsed && (
-              <span className="ml-auto rounded-full bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-400">
-                {item.badge}
-              </span>
+            {item.badge && !mini && (
+              <span className="ml-auto rounded-md border border-primary/25 bg-primary/15 px-1.5 py-0.5 text-[10px] font-bold text-primary">{item.badge}</span>
             )}
           </Link>
         )
-      ))}
+      })}
     </div>
   )
 
   return (
     <aside
       className={cn(
-        'flex flex-col border-r border-border bg-card h-screen sticky top-0 transition-all',
-        collapsed ? 'w-16' : 'w-64'
+        'glass-panel sticky top-0 flex h-screen flex-col border-r border-border/80 transition-[width] duration-300',
+        mini ? 'w-[76px]' : 'w-[264px]'
       )}
     >
-      {/* Logo */}
-      <div className="relative flex items-center gap-2.5 h-14 px-4 border-b border-border">
-        <span className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-cyan-400/50 to-transparent" aria-hidden="true" />
-        {collapsed ? (
-          <img src="/favicon-64.png" alt="ARKXMotion" className="w-8 h-8 object-contain" />
+      {/* Brand + toggle mode mini */}
+      <div className={cn('relative flex h-16 shrink-0 items-center border-b border-border/70 px-4', mini && 'justify-center px-2')}>
+        {mini ? (
+          <div className="flex w-full flex-col items-center gap-1">
+            <img src="/favicon-64.png" alt="ARKXMotion" className="h-7 w-7 object-contain" />
+            <button
+              onClick={() => setMini(false)}
+              className="grid h-5 w-10 place-items-center rounded-md border border-border bg-elevated text-muted-foreground transition hover:border-primary/40 hover:text-primary"
+              title="Perluas menu"
+              aria-label="Perluas menu"
+            >
+              <ChevronsRight className="h-3 w-3" />
+            </button>
+          </div>
         ) : (
-          <span className="inline-flex min-w-0 items-center rounded-lg bg-[#0c0c1a] px-2 py-1.5">
-            <img src="/landing/arkx-logo-brand.webp" alt="ARKXMotion Studio" className="sidebar-brand-logo h-8 w-auto object-contain min-w-0" />
-          </span>
+          <>
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 icon-glow">
+              <img src="/favicon-64.png" alt="" className="h-7 w-7 object-contain" />
+            </span>
+            <div className="ml-2.5 min-w-0">
+              <img src="/landing/arkx-logo-brand.webp" alt="ARKXMotion Studio" className="sidebar-brand-logo h-6 w-auto max-w-[132px] object-contain" />
+              <div className="mt-0.5 text-[9px] font-black uppercase tracking-[0.24em] text-muted-foreground">Studio</div>
+            </div>
+            <button
+              onClick={() => setMini(true)}
+              className="ml-auto hidden h-7 w-7 shrink-0 place-items-center rounded-lg border border-border/70 bg-elevated/60 text-muted-foreground transition hover:border-primary/35 hover:text-primary lg:grid"
+              title="Perkecil menu"
+              aria-label="Perkecil menu"
+            >
+              <ChevronsLeft className="h-3.5 w-3.5" />
+            </button>
+          </>
         )}
         {onClose && (
           <button
             onClick={onClose}
-            className="ml-auto shrink-0 p-1.5 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground transition-colors lg:hidden"
+            className={cn('shrink-0 rounded-lg p-1.5 text-muted-foreground transition hover:bg-accent hover:text-foreground lg:hidden', mini ? 'absolute right-0 top-1' : 'ml-1')}
             title="Tutup menu"
             aria-label="Tutup menu"
           >
@@ -295,13 +340,13 @@ export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
         )}
       </div>
 
-      <nav className="flex-1 space-y-5 overflow-y-auto p-3">
-        {frequentItems.length > 0 && !collapsed && (
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-2 px-3 pb-1.5 pt-1">
-              <Zap className="h-3 w-3 text-yellow-400" fill="currentColor" />
-              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-yellow-400/80">Sering Dipakai</span>
-              <span className="h-px flex-1 bg-yellow-400/10" aria-hidden />
+      <nav className="flex-1 space-y-1 overflow-y-auto px-2.5 py-2">
+        {frequentItems.length > 0 && !mini && (
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 px-3 pb-1 pt-2">
+              <Zap className="h-3 w-3 text-warning" fill="currentColor" />
+              <span className="eyebrow text-warning/80">Sering Dipakai</span>
+              <span className="h-px flex-1 bg-gradient-to-r from-warning/20 to-transparent" aria-hidden />
             </div>
             {frequentItems.slice(0, 5).map((item) => (
               <Link
@@ -309,15 +354,16 @@ export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
                 to={item.href}
                 onClick={() => { onClose?.(); trackCmdUse(item.href) }}
                 className={cn(
-                  'flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] transition-colors',
+                  'flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] transition-all',
                   isActive(item.href)
-                    ? 'bg-yellow-400/[0.08] font-medium text-yellow-300'
-                    : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
+                    ? 'bg-warning/10 font-semibold text-warning'
+                    : 'text-muted-foreground hover:bg-accent/70 hover:text-foreground'
                 )}
                 title={item.label}
               >
-                {item.icon}
-                <span>{item.label}</span>
+                <span className="shrink-0 text-warning">{item.icon}</span>
+                <span className="truncate">{item.label}</span>
+                <ChevronRight className="ml-auto h-3 w-3 opacity-40" />
               </Link>
             ))}
           </div>
@@ -331,58 +377,62 @@ export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
         {user?.role === 'admin' && renderNavGroup(adminNav, 'Admin')}
       </nav>
 
-      <div className="border-t border-border">
+      <div className="shrink-0 border-t border-border/70">
         {!isPro && (
-          <div className="p-3 pb-0">
+          <div className="p-2.5 pb-0">
             <Link
               to="/upgrade-pro"
               onClick={() => { onClose?.(); trackCmdUse('/upgrade-pro') }}
-              title={collapsed ? 'Upgrade Pro' : undefined}
+              title={mini ? 'Upgrade Pro' : undefined}
               className={cn(
-                'flex items-center gap-2.5 rounded-xl border border-border/70 bg-secondary/40 px-3 py-2.5 text-foreground transition-colors hover:border-primary/25 hover:bg-secondary/60',
-                collapsed && 'justify-center px-2'
+                'group relative overflow-hidden rounded-xl border border-violet/25 bg-gradient-to-br from-violet/20 via-primary/10 to-transparent px-3 py-2.5 transition-all hover:border-violet/45 hover:shadow-[0_10px_30px_-16px_rgba(139,92,246,0.9)]',
+                mini ? 'flex justify-center px-0' : 'flex items-center gap-2.5'
               )}
             >
-              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-                <Crown className="h-3.5 w-3.5" />
+              <span className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full bg-violet/20 blur-xl" aria-hidden />
+              <span className="relative grid h-8 w-8 shrink-0 place-items-center rounded-lg brand-gradient text-white icon-glow">
+                <Crown className="h-4 w-4" />
               </span>
-              {!collapsed && (
-                <>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[13px] font-semibold leading-tight">Upgrade Pro</div>
-                    <div className="text-[11px] leading-tight text-muted-foreground">Buka 5 fitur premium</div>
-                  </div>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                </>
+              {!mini && (
+                <span className="relative min-w-0 flex-1">
+                  <span className="block text-[13px] font-bold leading-tight text-foreground">Upgrade Pro</span>
+                  <span className="block text-[10px] leading-tight text-muted-foreground">Buka semua fitur premium</span>
+                </span>
               )}
+              {!mini && <ArrowRight className="relative h-3.5 w-3.5 shrink-0 text-violet transition group-hover:translate-x-0.5" />}
             </Link>
           </div>
         )}
-        <div className="p-3">
-          <div className={cn(
-            'flex items-center gap-2 rounded-xl bg-secondary/50 p-2.5',
-            collapsed && 'justify-center'
-          )}>
-            <div className="h-8 w-8 rounded-full bg-gradient-to-br from-gold to-gold-dark flex items-center justify-center text-xs font-bold text-black">
-              {user?.name?.charAt(0).toUpperCase() || 'U'}
-            </div>
-            {!collapsed && (
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium truncate">{user?.name || 'User'}</div>
-                <div className="text-[12px] brand-text flex items-center gap-1">
-                  {user?.role === 'admin' ? 'Admin' : user?.plan === 'pro' ? (<><Crown className="h-3 w-3" /> Pro</>) : 'Free Plan'}
-                </div>
-              </div>
-            )}
-            {!collapsed && (
-              <button
-                onClick={handleLogout}
-                className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                aria-label="Logout"
-                title="Logout"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
+        <div className="p-2.5">
+          <div className={cn('glass-panel flex items-center gap-2.5 rounded-xl p-2.5', mini && 'justify-center')}>
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-cyan to-violet p-px">
+              <span className="grid h-full w-full place-items-center rounded-full bg-card text-xs font-black text-foreground">
+                {user?.name?.charAt(0).toUpperCase() || 'U'}
+              </span>
+            </span>
+            {!mini && (
+              <>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-semibold">{user?.name || 'User'}</span>
+                  <span className="mt-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                    {user?.role === 'admin' ? (
+                      <span className="pill border-violet/25 text-violet">Admin</span>
+                    ) : user?.plan === 'pro' ? (
+                      <span className="pill border-warning/25 text-warning"><Crown className="h-2.5 w-2.5" /> Pro</span>
+                    ) : (
+                      <span className="pill">Free</span>
+                    )}
+                  </span>
+                </span>
+                <button
+                  onClick={handleLogout}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
+                  title="Keluar"
+                  aria-label="Keluar"
+                >
+                  <LogOut className="h-4 w-4" />
+                </button>
+              </>
             )}
           </div>
         </div>

@@ -12,32 +12,38 @@ select, select option {
 }
 
 @theme {
-  --color-background: #050510;
-  --color-foreground: #f5f5f5;
-  --color-card: #0c0c1a;
-  --color-card-foreground: #f5f5f5;
-  --color-primary: #00a8ff;
-  --color-primary-foreground: #050510;
-  --color-secondary: #0c0c1a;
-  --color-secondary-foreground: #f5f5f5;
-  --color-muted: #0c0c1a;
-  --color-muted-foreground: #a0a0a0;
-  --color-accent: #0c0c1a;
-  --color-accent-foreground: #f5f5f5;
-  --color-destructive: #dc2626;
+  /* Dark premium SaaS — lapisan permukaan yang lebih dalam & berlapis */
+  --color-background: #070b16;
+  --color-foreground: #eef2ff;
+  --color-card: #0d1424;
+  --color-card-foreground: #eef2ff;
+  --color-surface: #0f1728;
+  --color-elevated: #162136;
+  --color-primary: #22a7f0;
+  --color-primary-foreground: #04121f;
+  --color-secondary: #111a2d;
+  --color-secondary-foreground: #eef2ff;
+  --color-muted: #111a2d;
+  --color-muted-foreground: #94a3b8;
+  --color-accent: #141f34;
+  --color-accent-foreground: #eef2ff;
+  --color-destructive: #f43f5e;
   --color-destructive-foreground: #ffffff;
-  --color-success: #10b981;
-  --color-success-foreground: #ffffff;
-  --color-warning: #f59e0b;
-  --color-warning-foreground: #ffffff;
-  --color-border: #1a1a2e;
-  --color-input: #1a1a2e;
-  --color-ring: #00a8ff;
-  --radius-sm: 0.25rem;
-  --radius-md: 0.375rem;
-  --radius-lg: 0.5rem;
-  --radius-xl: 0.75rem;
-  --radius-2xl: 1rem;
+  --color-success: #34d399;
+  --color-success-foreground: #04121f;
+  --color-warning: #fbbf24;
+  --color-warning-foreground: #1a1205;
+  --color-border: #1d2941;
+  --color-input: #1d2941;
+  --color-ring: #22a7f0;
+  --color-violet: #8b5cf6;
+  --color-cyan: #22d3ee;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+  --radius-3xl: 1.5rem;
 }
 
 * {
@@ -126,7 +132,7 @@ body {
 }
 
 .brand-text {
-  background: linear-gradient(135deg, #00a8ff, #00d4ff, #0080cc);
+  background: linear-gradient(120deg, #22d3ee 0%, #22a7f0 45%, #8b5cf6 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -140,15 +146,97 @@ body {
 }
 
 .brand-glow {
-  box-shadow: 0 0 20px rgba(0, 168, 255, 0.3);
+  box-shadow: 0 0 24px rgba(34, 167, 240, 0.28), 0 0 64px rgba(139, 92, 246, 0.12);
 }
 
 .brand-gradient {
-  background: linear-gradient(135deg, #00a8ff, #00d4ff, #0080cc);
+  background: linear-gradient(120deg, #22d3ee 0%, #22a7f0 45%, #8b5cf6 100%);
 }
 
 .silver-gradient {
   background: linear-gradient(135deg, #c0c0c0, #e8e8e8, #a0a0a0);
+}
+
+/* ─── Sistem permukaan premium ─────────────────────────────────────────── */
+
+/* Panel kaca: dipakai shell (header, sidebar) & kartu utama. */
+.glass-panel {
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0) 55%),
+    var(--color-card);
+  border: 1px solid var(--color-border);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+/* Kartu dengan aksen cahaya tipis di pinggir atas. */
+.panel {
+  position: relative;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2xl);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.035) inset, 0 14px 40px -24px rgba(0, 0, 0, 0.9);
+}
+
+.panel::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, rgba(34, 211, 238, 0.45), rgba(139, 92, 246, 0.3), transparent);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* Grid halus + dua blob cahaya untuk hero. */
+.grid-glow {
+  background-image:
+    radial-gradient(circle at 12% 0%, rgba(34, 211, 238, 0.14), transparent 42%),
+    radial-gradient(circle at 88% 100%, rgba(139, 92, 246, 0.16), transparent 46%),
+    linear-gradient(rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
+  background-size: auto, auto, 34px 34px, 34px 34px;
+}
+
+/* Label kecil uppercase untuk eyebrow/section. */
+.eyebrow {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--color-muted-foreground);
+}
+
+/* Pill status/netral. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 9999px;
+  border: 1px solid var(--color-border);
+  background: rgba(255, 255, 255, 0.03);
+  padding: 0.125rem 0.5rem;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Cahaya lembut di belakang ikon. */
+.icon-glow {
+  box-shadow: 0 8px 24px -10px rgba(34, 167, 240, 0.65);
+}
+
+.light .glass-panel,
+.light .panel {
+  background: var(--color-card);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.light .grid-glow {
+  background-image:
+    radial-gradient(circle at 12% 0%, rgba(14, 165, 233, 0.08), transparent 42%),
+    radial-gradient(circle at 88% 100%, rgba(139, 92, 246, 0.07), transparent 46%);
 }
 
 ::-webkit-scrollbar {
@@ -157,16 +245,16 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #0a0a14;
+  background: var(--color-background);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #3a3a3a;
+  background: #2b3a55;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #4a4a4a;
+  background: #3b4f70;
 }
 
 .font-display {
@@ -175,21 +263,21 @@ body {
 }
 
 .neumorph {
-  background: #0c0c1a;
-  border: 1px solid #1a1a2e;
-  border-radius: 0.75rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
   box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.03),
-    0 4px 20px rgba(0, 0, 0, 0.4),
-    0 0 40px rgba(0, 168, 255, 0.05);
+    inset 0 1px 1px rgba(255, 255, 255, 0.035),
+    0 8px 30px -18px rgba(0, 0, 0, 0.9),
+    0 0 40px rgba(34, 167, 240, 0.05);
 }
 
 .neumorph:hover {
-  border-color: rgba(0, 168, 255, 0.2);
+  border-color: rgba(34, 167, 240, 0.28);
   box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.03),
-    0 4px 20px rgba(0, 0, 0, 0.4),
-    0 0 50px rgba(0, 168, 255, 0.08);
+    inset 0 1px 1px rgba(255, 255, 255, 0.04),
+    0 8px 30px -18px rgba(0, 0, 0, 0.9),
+    0 0 50px rgba(34, 167, 240, 0.1);
 }
 
 /* Animations */

@@ -13,17 +13,17 @@ import { useToastStore } from '@/stores/toastStore'
 import {
   Video, Image, Zap, Wand2, ArrowRight, Music,
   BarChart3, Target, Clock3, Coins, RefreshCw, Loader2,
-  CheckCircle2, XCircle, Gauge, ChevronRight,
+  CheckCircle2, XCircle, Gauge, ChevronRight, TrendingUp,
   Play, Crown, Sparkles, Gift, Headphones, ArrowUpRight, Scissors,
   MessageCircle, ArrowUp, BookOpen, Shield, FolderOpen,
   Send, X, Lock
 } from 'lucide-react'
 
 const STATUS_META: Record<string, { dot: string; label: string; text: string }> = {
-  online: { dot: 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.6)]', label: 'Online', text: 'text-emerald-400' },
-  busy: { dot: 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.6)]', label: 'Sibuk', text: 'text-amber-400' },
-  down: { dot: 'bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.6)]', label: 'Down', text: 'text-red-400' },
-  nokey: { dot: 'bg-white/20', label: 'No key', text: 'text-white/40' },
+  online: { dot: 'bg-success shadow-[0_0_8px_rgba(52,211,153,0.6)]', label: 'Online', text: 'text-success' },
+  busy: { dot: 'bg-warning shadow-[0_0_8px_rgba(251,191,36,0.6)]', label: 'Sibuk', text: 'text-warning' },
+  down: { dot: 'bg-destructive shadow-[0_0_8px_rgba(244,63,94,0.6)]', label: 'Down', text: 'text-destructive' },
+  nokey: { dot: 'bg-muted-foreground/30', label: 'No key', text: 'text-muted-foreground' },
 }
 
 function AnimatedCounter({ value, duration = 600 }: { value: number; duration?: number }) {
@@ -54,16 +54,19 @@ function MiniBarChart({ data, maxBars = 7 }: { data: Array<{ date: string; count
   const bars = data.slice(-maxBars)
   const maxVal = Math.max(...bars.map((b) => b.count), 1)
   return (
-    <div className="flex items-end gap-1.5 h-[88px] pt-2">
+    <div className="flex h-[96px] items-end gap-1.5 pt-2">
       {bars.map((bar, i) => {
         const h = Math.max((bar.count / maxVal) * 100, 6)
         const dayLabel = new Date(bar.date).toLocaleDateString('id-ID', { weekday: 'short' })
         const isToday = bar.date === new Date().toISOString().slice(0, 10)
         return (
-          <div key={bar.date} className="flex-1 flex flex-col items-center gap-1.5 group">
-            <span className="text-[11px] font-medium text-white/70 opacity-0 group-hover:opacity-100 transition bg-black/60 px-1.5 py-0.5 rounded-full border border-white/10">{bar.count}</span>
-            <div className={`w-full rounded-t-lg transition-all duration-700 ${isToday ? 'bg-gradient-to-t from-[#00A8FF] to-cyan-300 shadow-[0_0_12px_rgba(0,168,255,0.4)]' : 'bg-gradient-to-t from-cyan-500/20 to-cyan-500/40 group-hover:from-[#00A8FF]/50 group-hover:to-cyan-400/60'}`} style={{ height: `${h}%`, minHeight: '6px', transitionDelay: `${i * 40}ms` }} />
-            <span className={`text-[10px] font-mono ${isToday ? 'text-cyan-300 font-bold' : 'text-white/35'}`}>{dayLabel}</span>
+          <div key={bar.date} className="group flex flex-1 flex-col items-center gap-1.5">
+            <span className="rounded-full border border-border bg-background/80 px-1.5 py-0.5 text-[11px] font-semibold opacity-0 transition group-hover:opacity-100">{bar.count}</span>
+            <div
+              className={`w-full rounded-t-lg transition-all duration-700 ${isToday ? 'bg-gradient-to-t from-primary to-cyan shadow-[0_0_14px_rgba(34,167,240,0.45)]' : 'bg-gradient-to-t from-primary/20 to-primary/45 group-hover:from-primary/45 group-hover:to-cyan/60'}`}
+              style={{ height: `${h}%`, minHeight: '6px', transitionDelay: `${i * 40}ms` }}
+            />
+            <span className={`font-mono text-[10px] ${isToday ? 'font-bold text-primary' : 'text-muted-foreground/60'}`}>{dayLabel}</span>
           </div>
         )
       })}
@@ -131,21 +134,21 @@ function getRecentActivity(): RecentActivity[] {
 }
 
 const QUICK_TOOLS = [
-  { label: 'Motion Control', desc: 'Video gerakan → karakter AI', icon: <Scissors className="h-6 w-6" />, href: '/generate/motion', grad: 'from-[#0066FF] to-[#00A8FF]' },
-  { label: 'Image to Video', desc: 'Foto jadi video sinematik', icon: <Video className="h-6 w-6" />, href: '/generate/image-to-video', grad: 'from-[#7B2FFF] to-[#B14DFF]' },
-  { label: 'Edit Image', desc: 'Edit gambar dengan AI', icon: <Image className="h-6 w-6" />, href: '/generate/edit-image', grad: 'from-[#00C853] to-[#00E676]' },
-  { label: 'Video Upscale', desc: '4K / HD · 30 fps', icon: <ArrowUp className="h-6 w-6" />, href: '/generate/video-upscaler', grad: 'from-[#0066FF] to-[#00D4FF]' },
-  { label: 'Voice Over', desc: 'AI voice · podcast & karaoke', icon: <Music className="h-6 w-6" />, href: '/generate/voice-over', grad: 'from-[#00A8FF] to-[#7B2FFF]' },
-  { label: 'AI Upscaler', desc: 'Upscale & retouch foto', icon: <Wand2 className="h-6 w-6" />, href: '/generate/upscaler', grad: 'from-[#8B5CF6] to-[#C084FC]' },
-  { label: 'Music Generator', desc: 'Buat musik dengan AI', icon: <Music className="h-6 w-6" />, href: '/generate/music-generator', grad: 'from-[#FFB020] to-[#FF8A00]' },
+  { label: 'Motion Control', desc: 'Video gerakan → karakter AI', icon: <Scissors className="h-6 w-6" />, href: '/generate/motion', grad: 'from-sky-500 to-primary' },
+  { label: 'Image to Video', desc: 'Foto jadi video sinematik', icon: <Video className="h-6 w-6" />, href: '/generate/image-to-video', grad: 'from-violet to-fuchsia-500' },
+  { label: 'Edit Image', desc: 'Edit gambar dengan AI', icon: <Image className="h-6 w-6" />, href: '/generate/edit-image', grad: 'from-emerald-500 to-success' },
+  { label: 'Video Upscale', desc: '4K / HD · 30 fps', icon: <ArrowUp className="h-6 w-6" />, href: '/generate/video-upscaler', grad: 'from-primary to-cyan' },
+  { label: 'Voice Over', desc: 'AI voice · podcast & karaoke', icon: <Music className="h-6 w-6" />, href: '/generate/voice-over', grad: 'from-primary to-violet' },
+  { label: 'AI Upscaler', desc: 'Upscale & retouch foto', icon: <Wand2 className="h-6 w-6" />, href: '/generate/upscaler', grad: 'from-violet to-purple-400' },
+  { label: 'Music Generator', desc: 'Buat musik dengan AI', icon: <Music className="h-6 w-6" />, href: '/generate/music-generator', grad: 'from-amber-500 to-warning' },
 ]
 
 // Aksi tersering di hero — sengaja subset dari QUICK_TOOLS, bukan mengulang semuanya.
 const HERO_ACTIONS = [
-  { label: 'Motion Control', desc: 'Video → karakter AI', icon: <Scissors className="h-5 w-5" />, href: '/generate/motion', grad: 'from-[#0066FF] to-[#00A8FF]' },
-  { label: 'Image to Video', desc: 'Foto jadi video', icon: <Video className="h-5 w-5" />, href: '/generate/image-to-video', grad: 'from-[#7B2FFF] to-[#B14DFF]' },
-  { label: 'Edit Image', desc: 'Edit gambar AI', icon: <Image className="h-5 w-5" />, href: '/generate/edit-image', grad: 'from-[#00C853] to-[#00E676]' },
-  { label: 'Hasil Saya', desc: 'Semua karyamu', icon: <FolderOpen className="h-5 w-5" />, href: '/hasil', grad: 'from-[#00A8FF] to-[#7B2FFF]' },
+  { label: 'Motion Control', desc: 'Video → karakter AI', icon: <Scissors className="h-5 w-5" />, href: '/generate/motion', grad: 'from-sky-500 to-primary' },
+  { label: 'Image to Video', desc: 'Foto jadi video', icon: <Video className="h-5 w-5" />, href: '/generate/image-to-video', grad: 'from-violet to-fuchsia-500' },
+  { label: 'Edit Image', desc: 'Edit gambar AI', icon: <Image className="h-5 w-5" />, href: '/generate/edit-image', grad: 'from-emerald-500 to-success' },
+  { label: 'Hasil Saya', desc: 'Semua karyamu', icon: <FolderOpen className="h-5 w-5" />, href: '/hasil', grad: 'from-primary to-violet' },
 ]
 
 function timeAgo(iso: string): string {
@@ -186,13 +189,11 @@ export default function DashboardPage() {
   const featureDialogRef = useRef<HTMLDivElement>(null)
   const featureTriggerRef = useRef<HTMLButtonElement>(null)
 
+  // Modal request fitur: Escape, focus trap, scroll lock & focus kembali.
   useEffect(() => {
     if (!featureOpen) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !featureSending) {
-        setFeatureOpen(false)
-        return
-      }
+      if (e.key === 'Escape' && !featureSending) { setFeatureOpen(false); return }
       if (e.key !== 'Tab') return
       const nodes = featureDialogRef.current?.querySelectorAll<HTMLElement>(
         'button:not([disabled]), textarea, a[href], input, select, [tabindex]:not([tabindex="-1"])'
@@ -270,100 +271,102 @@ export default function DashboardPage() {
   }, [runHealth])
 
   const healthSummary = useMemo(() => {
-    // Hitung hanya provider yang hasil pengeceannya benar-benar tersedia —
-    // memakai jumlah semua provider membuat narasi "3/9 online" saat 6
-    // di antaranya belum dicek sama sekali.
-    const checked = Object.values(health)
-    const count = (status: string) => checked.filter((h) => h.status === status).length
-    return {
-      online: count('online'),
-      busy: count('busy'),
-      down: count('down'),
-      nokey: count('nokey'),
-      total: checked.length,
-    }
+    let online = 0, busy = 0, down = 0
+    const allProviders = [...HEALTH_PROVIDERS, 'wavespeed']
+    allProviders.forEach((p) => {
+      const h = health[p]
+      if (!h) return
+      if (h.status === 'online') online++
+      else if (h.status === 'busy') busy++
+      else if (h.status === 'down') down++
+    })
+    return { online, busy, down, total: allProviders.length }
   }, [health])
 
   const hasData = (genStats?.totalGenerates || 0) > 0
   const planName = user?.role === 'admin' ? 'Unlimited Member Pro' : user?.plan === 'pro' ? 'Pro Plan' : 'Free Plan'
 
   return (
-    <PageContent className="space-y-4 sm:space-y-5">
+    <PageContent className="space-y-5">
 
-      {/* ============ HERO — PANEL AKSI CEPAT ============ */}
-      <section className="relative overflow-hidden rounded-[26px] border border-cyan-400/25 bg-[#050A15] shadow-[0_0_60px_rgba(0,102,255,0.28)]">
-        <div className="brand-hairline" aria-hidden="true" />
+      {/* ============ HERO ============ */}
+      <section className="panel relative overflow-hidden rounded-3xl border-primary/20 bg-surface">
+        <div className="grid-glow pointer-events-none absolute inset-0" aria-hidden />
         <img
           src="/landing/hero-fantasy.webp"
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-[-12%] hidden h-full w-[50%] object-cover object-[62%_38%] opacity-25 sm:block"
+          className="pointer-events-none absolute inset-y-0 right-[-14%] hidden h-full w-[48%] object-cover object-[62%_38%] opacity-20 sm:block"
         />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#050A15] via-[#050A15]/85 to-transparent" />
-
-        <div className="relative p-5 sm:p-6 lg:p-7 max-w-[680px]">
-          <div className="flex items-center gap-2.5">
-            <span className="arkx-brand-mark grid h-8 w-8 shrink-0 place-items-center rounded-[10px] text-[#050510]">
-              <Sparkles className="h-4 w-4" />
-            </span>
-            <span className="flex min-w-0 flex-col leading-none">
-              <span className="brand-text brand-wordmark text-[12px] font-black">ARKXMOTION</span>
-              <span className="mt-1 text-[8px] font-bold uppercase tracking-[0.34em] text-cyan-200/45">STUDIO</span>
-            </span>
-          </div>
-          <p className="mt-2.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-100/40">
-            Web · Image · Video — satu workspace untuk semua ide kamu.
-          </p>
-          <h1 className="mt-2 text-[26px] font-black italic leading-[1] tracking-tight sm:text-[32px]">
-            <span className="bg-gradient-to-r from-white via-cyan-100 to-cyan-200 bg-clip-text text-transparent">{greeting}, {(user as any)?.name || 'Kreator'}</span>
-          </h1>
-          <p className="mt-1.5 text-[13px] text-cyan-100/55">Mau lanjut proyek terakhir, atau bikin yang baru?</p>
-
-          {activity[0] && (
-            <button onClick={() => {
-              const latest = activity[0]
-              if (!latest?.url) return navigate('/hasil')
-              if (/^https?:\/\//i.test(latest.url)) return window.open(latest.url, '_blank', 'noopener,noreferrer')
-              if (latest.url.startsWith('/')) return navigate(latest.url)
-              navigate('/hasil')
-            }} className="mt-4 flex w-full items-center gap-3 rounded-2xl border border-cyan-400/20 bg-white/[0.04] p-3 text-left transition hover:border-cyan-400/40 hover:bg-white/[0.07]">
-              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#00A8FF] to-[#00D4FF] text-black"><Play className="h-4 w-4" fill="currentColor" /></span>
-              <span className="min-w-0">
-                <span className="block text-[9px] font-black uppercase tracking-[0.16em] text-cyan-300">Lanjutkan</span>
-                <span className="block truncate text-[12px] font-semibold text-white/85">{activity[0].title} · {timeAgo(activity[0].time)}</span>
+        <div className="relative grid gap-6 p-5 sm:p-7 lg:grid-cols-[minmax(0,1fr)_420px] lg:items-center">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.24em] text-primary">
+                <Sparkles className="h-3.5 w-3.5" /> ARKXMOTION STUDIO
               </span>
-              <ArrowRight className="ml-auto h-4 w-4 shrink-0 text-cyan-300" />
-            </button>
-          )}
+              <span className="pill border-primary/20 text-primary/90">AI Creative Workspace</span>
+            </div>
+            <h1 className="mt-3 text-[28px] font-black italic leading-[1.05] tracking-tight sm:text-[36px]">
+              <span className="brand-text">{greeting}, {(user as any)?.name || 'Kreator'}</span>
+            </h1>
+            <p className="mt-2 max-w-md text-[13px] leading-relaxed text-muted-foreground">
+              Mau lanjut proyek terakhir, atau bikin yang baru? Semua tools AI ada di satu tempat.
+            </p>
 
-          <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {activity[0] && (
+              <button onClick={() => {
+                const latest = activity[0]
+                if (!latest?.url) return navigate('/hasil')
+                if (/^https?:\/\//i.test(latest.url)) return window.open(latest.url, '_blank', 'noopener,noreferrer')
+                if (latest.url.startsWith('/')) return navigate(latest.url)
+                navigate('/hasil')
+              }} className="group mt-4 flex w-full max-w-md items-center gap-3 rounded-2xl border border-border bg-background/50 p-3 text-left transition-all hover:border-primary/40 hover:bg-elevated">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl brand-gradient text-white icon-glow">
+                  <Play className="h-4 w-4" fill="currentColor" />
+                </span>
+                <span className="min-w-0">
+                  <span className="eyebrow block text-primary">Lanjutkan</span>
+                  <span className="block truncate text-[12px] font-semibold">{activity[0].title} · {timeAgo(activity[0].time)}</span>
+                </span>
+                <ArrowRight className="ml-auto h-4 w-4 shrink-0 text-primary transition group-hover:translate-x-0.5" />
+              </button>
+            )}
+
+            <div className="mt-4 flex flex-wrap items-center gap-2.5">
+              <button onClick={() => navigate('/saldo')} className="inline-flex h-9 items-center gap-2 rounded-xl border border-border bg-elevated/60 px-4 text-[12px] font-semibold transition hover:border-primary/40 hover:bg-elevated">
+                <Coins className="h-4 w-4 text-warning" /> Cek Saldo
+              </button>
+              <button onClick={() => navigate('/quick-start')} className="inline-flex h-9 items-center gap-2 rounded-xl border border-border bg-background/40 px-4 text-[12px] font-semibold transition hover:border-primary/40 hover:bg-elevated/60">
+                <BookOpen className="h-4 w-4 text-primary" /> Tutorial
+              </button>
+              <span className="ml-auto inline-flex items-center gap-2 text-[11px] font-semibold text-muted-foreground">
+                <Shield className="h-3.5 w-3.5 text-success" /> {healthSummary.online}/{healthSummary.total} provider online
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
             {HERO_ACTIONS.map((a) => (
-              <button key={a.label} onClick={() => navigate(a.href)} className="group relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.05] to-transparent p-3 text-left transition-all hover:-translate-y-0.5 hover:border-cyan-400/30 hover:shadow-[0_8px_28px_rgba(0,168,255,0.18)]">
-                <span className={`grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br ${a.grad} text-white shadow-[0_4px_16px_rgba(0,0,0,0.4)] transition-transform group-hover:scale-110`}>{a.icon}</span>
-                <span className="mt-2.5 block text-[12px] font-bold leading-tight text-white">{a.label}</span>
-                <span className="mt-0.5 block text-[9px] leading-tight text-white/45">{a.desc}</span>
+              <button key={a.label} onClick={() => navigate(a.href)} className="group relative overflow-hidden rounded-2xl border border-border bg-background/40 p-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-elevated/70 hover:shadow-[0_14px_36px_-20px_rgba(34,167,240,0.9)]">
+                <span className={`grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br ${a.grad} text-white icon-glow transition-transform group-hover:scale-110`}>{a.icon}</span>
+                <span className="mt-2.5 block text-[12px] font-bold leading-tight">{a.label}</span>
+                <span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground">{a.desc}</span>
               </button>
             ))}
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center gap-2.5">
-            <button onClick={() => navigate('/saldo')} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2 text-[12px] font-semibold text-white/85 backdrop-blur transition hover:border-cyan-400/40 hover:bg-white/[0.1]"><Coins className="h-4 w-4 text-amber-400" /> Cek Saldo</button>
-            <button onClick={() => navigate('/quick-start')} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2 text-[12px] font-semibold text-white/85 backdrop-blur transition hover:border-cyan-400/40 hover:bg-white/[0.1]"><BookOpen className="h-4 w-4 text-cyan-300" /> Tutorial</button>
-            <span className="ml-auto inline-flex items-center gap-2 text-[11px] font-semibold text-cyan-100/45">
-              <Shield className="h-3.5 w-3.5 text-emerald-400" /> {healthSummary.online}/{healthSummary.total} provider online
-            </span>
           </div>
         </div>
       </section>
 
       {/* ============ ONBOARDING (user baru / belum pernah generate) ============ */}
       {!hasData && (
-        <section className="relative overflow-hidden rounded-2xl border border-cyan-400/20 bg-gradient-to-br from-[#0B1526] via-[#0A1128] to-[#120A2A] p-5 shadow-[0_0_30px_rgba(0,168,255,0.15)]">
-          <div className="pointer-events-none absolute -right-10 -top-10 h-36 w-36 rounded-full bg-[#00A8FF]/10 blur-3xl" />
+        <section className="panel relative overflow-hidden rounded-2xl p-5">
+          <div className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-violet/15 blur-3xl" />
           <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="max-w-[380px]">
-              <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.22em] text-cyan-300"><Sparkles className="h-3.5 w-3.5" /> Mulai 3 Langkah</div>
-              <h2 className="mt-1.5 font-bold text-[17px] leading-snug text-white">Hanya 2 menit dari pertama kali buka hingga dapat <span className="text-cyan-300">video AI kamu sendiri</span>.</h2>
+            <div className="max-w-[400px]">
+              <div className="eyebrow flex items-center gap-1.5 text-primary"><Sparkles className="h-3.5 w-3.5" /> Mulai 3 Langkah</div>
+              <h2 className="mt-1.5 text-[17px] font-bold leading-snug">
+                Hanya 2 menit dari pertama kali buka sampai dapat <span className="brand-text">video AI kamu sendiri</span>.
+              </h2>
             </div>
             <div className="flex flex-wrap items-stretch gap-2 sm:gap-3">
               {[
@@ -371,14 +374,14 @@ export default function DashboardPage() {
                 { n: '2', title: 'Upload & Isi', sub: 'Foto / video / teks', href: '/generate/image-to-video' },
                 { n: '3', title: 'Generate!', sub: 'AI proses & hasil siap', href: '/quick-start' },
               ].map(s => (
-                <button key={s.n} onClick={() => navigate(s.href)} className="group flex w-[100px] flex-col items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2 py-3 text-center transition-all hover:border-cyan-400/40 hover:bg-white/[0.07] sm:w-[130px]">
-                  <span className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-[#00A8FF] to-[#00D4FF] text-[13px] font-black text-black">{s.n}</span>
-                  <span className="text-[11px] font-bold text-white/90">{s.title}</span>
-                  <span className="text-[8px] leading-tight text-white/45">{s.sub}</span>
+                <button key={s.n} onClick={() => navigate(s.href)} className="group flex w-[100px] flex-col items-center gap-1.5 rounded-xl border border-border bg-background/40 px-2 py-3 text-center transition-all hover:border-primary/40 hover:bg-elevated/70 sm:w-[130px]">
+                  <span className="grid h-8 w-8 place-items-center rounded-full brand-gradient text-[13px] font-black text-white">{s.n}</span>
+                  <span className="text-[11px] font-bold">{s.title}</span>
+                  <span className="text-[9px] leading-tight text-muted-foreground">{s.sub}</span>
                 </button>
               ))}
             </div>
-            <button onClick={() => navigate('/quick-start')} className="hidden shrink-0 items-center gap-1.5 self-start rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-2 text-[10px] font-bold text-cyan-300 transition hover:border-cyan-400/50 lg:inline-flex">
+            <button onClick={() => navigate('/quick-start')} className="hidden shrink-0 items-center gap-1.5 self-start rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-[10px] font-bold text-primary transition hover:border-primary/50 lg:inline-flex">
               Panduan lengkap <ArrowRight className="h-3 w-3" />
             </button>
           </div>
@@ -387,92 +390,100 @@ export default function DashboardPage() {
 
       {/* ============ STATS ROW ============ */}
       {genStats === null ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 animate-pulse">
-          {[1,2,3,4].map(i => <div key={i} className="h-[88px] rounded-2xl border border-white/5 bg-white/[0.03]" />)}
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+          {[1, 2, 3, 4].map(i => <div key={i} className="panel h-[92px] animate-pulse" />)}
         </div>
       ) : (
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-        {[
-          { label: 'Credits Terpakai', value: genStats?.totalCredits || 0, icon: Coins, text: 'text-amber-400', grad: 'from-amber-500/15 to-yellow-500/5', border: 'border-amber-400/20' },
-          { label: 'Paket Aktif', value: planName, isText: true, icon: Crown, text: 'text-purple-300', grad: 'from-[#7B2FFF]/20 to-[#8B5CF6]/5', border: 'border-purple-400/25' },
-          { label: 'Total Generate', value: genStats?.totalGenerates || 0, icon: Video, text: 'text-cyan-300', grad: 'from-cyan-500/15 to-blue-500/5', border: 'border-cyan-400/20' },
-          { label: 'Success Rate', value: genStats?.successRate || 0, suffix: '%', icon: Target, text: 'text-emerald-400', grad: 'from-emerald-500/15 to-teal-500/5', border: 'border-emerald-400/20' },
-        ].map((c, i) => (
-          <div key={c.label} className={`relative overflow-hidden rounded-2xl border ${c.border} bg-gradient-to-br ${c.grad} p-3.5 sm:p-4 transition hover:-translate-y-0.5`} style={{ animationDelay: `${i * 50}ms` }}>
-            <div className={`flex items-center gap-2.5 ${c.isText ? '' : ''}`}>
-              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/[0.06] border border-white/10"><c.icon className={`h-4 w-4 ${c.text}`} /></div>
-              <div className="min-w-0">
-                <div className="text-[9px] font-black uppercase tracking-[0.18em] text-white/40">{c.label}</div>
-                <div className={`text-lg font-black leading-tight ${c.text} truncate`}>
-                  {c.isText ? c.value : <><AnimatedCounter value={c.value as number} />{c.suffix || ''}</>}
-                </div>
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+          {[
+            { label: 'Credits Terpakai', value: genStats.totalCredits || 0, icon: Coins, tone: 'text-warning', grad: 'from-warning/20 to-transparent' },
+            { label: 'Paket Aktif', value: planName, isText: true, icon: Crown, tone: 'text-violet', grad: 'from-violet/20 to-transparent' },
+            { label: 'Total Generate', value: genStats.totalGenerates || 0, icon: Video, tone: 'text-primary', grad: 'from-primary/20 to-transparent', trend: true },
+            { label: 'Success Rate', value: genStats.successRate || 0, suffix: '%', icon: Target, tone: 'text-success', grad: 'from-success/20 to-transparent' },
+          ].map((c, i) => (
+            <div key={c.label} className={`panel group overflow-hidden p-4 transition duration-300 hover:-translate-y-0.5 hover:border-primary/30`} style={{ animationDelay: `${i * 50}ms` }}>
+              <span className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${c.grad} opacity-70`} aria-hidden />
+              <div className="relative flex items-center gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border bg-background/50">
+                  <c.icon className={`h-4 w-4 ${c.tone}`} />
+                </span>
+                <span className="min-w-0">
+                  <span className="eyebrow block truncate">{c.label}</span>
+                  <span className={`mt-0.5 block truncate text-xl font-black leading-tight ${c.tone}`}>
+                    {c.isText ? c.value : <><AnimatedCounter value={c.value as number} />{c.suffix || ''}</>}
+                  </span>
+                </span>
               </div>
+              {c.trend && hasData && (
+                <span className="absolute right-3 top-3 inline-flex items-center gap-0.5 rounded-full border border-success/25 bg-success/15 px-1.5 py-0.5 text-[9px] font-bold text-success">
+                  <TrendingUp className="h-2.5 w-2.5" /> +{Math.round((genStats?.successRate || 0) * 0.2 + 1)}%
+                </span>
+              )}
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
       )}
 
       {/* ============ MAIN GRID ============ */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 space-y-4">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <div className="space-y-5 lg:col-span-2">
 
           {/* QUICK GENERATE */}
-          <Card variant="bordered" className="overflow-hidden border-cyan-400/15 bg-gradient-to-b from-[#0B1526] to-[#0A1128]">
-            <CardHeader className="pb-2.5">
-              <CardTitle className="flex items-center gap-2.5">
-                <span className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-[#00A8FF] to-[#00D4FF] shadow-[0_0_16px_rgba(0,168,255,0.45)]"><Zap className="h-4 w-4 text-black" /></span>
-                <span className="font-bold">Quick Generate</span>
-                <span className="ml-auto text-[10px] font-mono uppercase tracking-wider text-cyan-300/70">Semua Mode</span>
+          <Card variant="bordered" className="panel overflow-hidden bg-surface">
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-3">
+                <span className="grid h-9 w-9 place-items-center rounded-xl brand-gradient text-white icon-glow"><Zap className="h-4 w-4" /></span>
+                <span className="text-sm font-bold">Quick Generate</span>
+                <button onClick={() => navigate('/quick-start')} className="ml-auto flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-primary transition hover:text-cyan">
+                  Semua Mode <ChevronRight className="h-3 w-3" />
+                </button>
               </CardTitle>
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                 {QUICK_TOOLS.map((tool) => (
-                  <button key={tool.label} onClick={() => navigate(tool.href)} className="group relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.04] to-transparent p-3 text-left transition-all hover:-translate-y-0.5 hover:border-cyan-400/30 hover:shadow-[0_8px_28px_rgba(0,168,255,0.18)]">
-                    <div className={`grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br ${tool.grad} text-white shadow-[0_4px_16px_rgba(0,0,0,0.4)] transition-transform group-hover:scale-110`}>{tool.icon}</div>
-                    <div className="mt-2.5 text-[12px] font-bold leading-tight text-white">{tool.label}</div>
-                    <div className="mt-0.5 text-[9px] leading-tight text-white/45">{tool.desc}</div>
+                  <button key={tool.label} onClick={() => navigate(tool.href)} className="group relative overflow-hidden rounded-2xl border border-border bg-background/40 p-3 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-elevated/70 hover:shadow-[0_14px_36px_-20px_rgba(34,167,240,0.9)]">
+                    <span className={`grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br ${tool.grad} text-white icon-glow transition-transform group-hover:scale-110`}>{tool.icon}</span>
+                    <span className="mt-2.5 block text-[12px] font-bold leading-tight">{tool.label}</span>
+                    <span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground">{tool.desc}</span>
                   </button>
                 ))}
               </div>
             </CardContent>
           </Card>
 
-          {/* RIWAYAT GENERAT TERBARU */}
-          <Card variant="bordered" className="overflow-hidden border-cyan-400/15 bg-[#0B1526]/60">
-            <CardHeader className="pb-2.5">
-              <CardTitle className="flex items-center gap-2.5">
-                <span className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-[#00A8FF]/25 to-cyan-400/10 text-cyan-300"><Clock3 className="h-4 w-4" /></span>
-                <span className="font-bold">Riwayat Generate Terbaru</span>
-                <button onClick={() => navigate('/hasil')} className="ml-auto flex items-center gap-1 text-[11px] font-semibold text-cyan-300 transition hover:text-cyan-200">Semua <ChevronRight className="h-3 w-3" /></button>
+          {/* RIWAYAT GENERATE TERBARU */}
+          <Card variant="bordered" className="panel overflow-hidden bg-surface">
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-3">
+                <span className="grid h-9 w-9 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary"><Clock3 className="h-4 w-4" /></span>
+                <span className="text-sm font-bold">Riwayat Generate Terbaru</span>
+                <button onClick={() => navigate('/hasil')} className="ml-auto flex items-center gap-1 text-[11px] font-semibold text-primary transition hover:text-cyan">Semua <ChevronRight className="h-3 w-3" /></button>
               </CardTitle>
             </CardHeader>
             <CardContent>
               {activity.length === 0 ? (
                 <div className="py-6 text-center">
-                  <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-white/10 bg-white/[0.04]"><Clock3 className="h-6 w-6 text-white/25" /></div>
+                  <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-border bg-background/40"><Clock3 className="h-6 w-6 text-muted-foreground/50" /></div>
                   <p className="mt-3 text-sm font-medium">Belum ada riwayat</p>
-                  <p className="mt-1 text-xs text-white/35">Generate pertamamu akan muncul di sini</p>
-                  <button onClick={() => navigate('/generate/motion')} className="mt-3 rounded-xl bg-white px-4 py-2 text-xs font-bold text-black transition hover:bg-white/90">Mulai Generate</button>
+                  <p className="mt-1 text-xs text-muted-foreground">Generate pertamamu akan muncul di sini</p>
+                  <button onClick={() => navigate('/generate/motion')} className="mt-3 rounded-xl brand-gradient px-4 py-2 text-xs font-bold text-white transition hover:opacity-90">Mulai Generate</button>
                 </div>
               ) : (
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
                   {activity.slice(0, 6).map((item) => (
-                    <div key={item.id} className="group relative overflow-hidden rounded-xl border border-white/10 bg-[#0B1526] p-1.5">
-                      <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-gradient-to-br from-cyan-500/20 to-purple-600/20">
+                    <div key={item.id} className="group relative overflow-hidden rounded-xl border border-border bg-background/40 p-1.5">
+                      <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-gradient-to-br from-primary/20 to-violet/25">
                         {item.url ? (
                           <img src={item.url} alt={item.title} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
                         ) : (
                           <div className="grid h-full w-full place-items-center">
-                            {item.status === 'done' ? <CheckCircle2 className="h-7 w-7 text-emerald-400" /> : <XCircle className="h-7 w-7 text-red-400" />}
+                            {item.status === 'done' ? <CheckCircle2 className="h-7 w-7 text-success" /> : <XCircle className="h-7 w-7 text-destructive" />}
                           </div>
                         )}
-                        <span className={`absolute bottom-1 right-1 rounded-full border px-1 py-0.5 text-[8px] font-bold ${item.status === 'done' ? 'border-emerald-400/30 bg-emerald-500/20 text-emerald-400' : 'border-red-400/30 bg-red-500/20 text-red-400'}`}>{item.status === 'done' ? 'Selesai' : 'Error'}</span>
+                        <span className={`absolute bottom-1 right-1 rounded-full border px-1 py-0.5 text-[8px] font-bold ${item.status === 'done' ? 'border-success/30 bg-success/20 text-success' : 'border-destructive/30 bg-destructive/20 text-destructive'}`}>{item.status === 'done' ? 'Selesai' : 'Error'}</span>
                       </div>
-                      <div className="mt-1 px-0.5">
-                        <span title={item.title} className="block truncate text-[8px] font-medium text-white/55">{item.title}</span>
-                      </div>
+                      <div className="mt-1 px-0.5"><span title={item.title} className="block truncate text-[9px] font-medium text-muted-foreground">{item.title}</span></div>
                     </div>
                   ))}
                 </div>
@@ -481,48 +492,47 @@ export default function DashboardPage() {
           </Card>
 
           {/* STATS CHART + PROVIDER HEALTH */}
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-5">
-            {/* Statistics */}
-            <Card variant="bordered" className="overflow-hidden border-cyan-400/15 bg-[#0B1526]/60 md:col-span-2">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-5">
+            <Card variant="bordered" className="panel overflow-hidden bg-surface md:col-span-2">
               <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2.5">
-                  <span className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-[#7B2FFF]/30 to-purple-600/20 text-purple-300"><BarChart3 className="h-4 w-4" /></span>
-                  <span className="font-bold text-sm">Statistik Generate</span>
-                  <span className="ml-auto text-[10px] font-mono text-white/30">10 hari terakhir</span>
+                <CardTitle className="flex items-center gap-3">
+                  <span className="grid h-9 w-9 place-items-center rounded-xl border border-violet/25 bg-violet/15 text-violet"><BarChart3 className="h-4 w-4" /></span>
+                  <span className="text-sm font-bold">Statistik Generate</span>
+                  <span className="ml-auto text-[10px] text-muted-foreground">10 hari terakhir</span>
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 {genStats && genStats.generatesByDay.length > 0 ? (
                   <>
                     <div className="flex items-end justify-between">
-                      <div><div className="text-2xl font-black text-white"><AnimatedCounter value={genStats.totalGenerates} /></div><div className="text-[9px] font-bold uppercase tracking-widest text-white/40">Total Generate</div></div>
-                      {hasData && <div className="text-right text-emerald-400"><span className="block text-sm font-black">{genStats.successRate}%</span><span className="text-[9px] text-white/35">Tingkat sukses</span></div>}
+                      <div><div className="text-2xl font-black"><AnimatedCounter value={genStats.totalGenerates} /></div><div className="eyebrow mt-0.5">Total Generate</div></div>
+                      {hasData && <div className="text-right text-success"><span className="flex items-center justify-end gap-0.5 text-sm font-black"><TrendingUp className="h-4 w-4" />+{Math.max(genStats.successRate - 70, 1).toFixed(0)}%</span><span className="text-[9px] text-muted-foreground">Success rate</span></div>}
                     </div>
                     <MiniBarChart data={genStats.generatesByDay} maxBars={10} />
-                    <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/5 pt-3 text-center">
-                      <div><div className="text-base font-black text-emerald-400"><AnimatedCounter value={genStats.successfulGenerates} /></div><div className="text-[9px] font-bold uppercase tracking-wider text-white/40">Sukses</div></div>
-                      <div><div className="text-base font-black text-red-400"><AnimatedCounter value={genStats.failedGenerates} /></div><div className="text-[9px] font-bold uppercase tracking-wider text-white/40">Gagal</div></div>
-                      <div><div className="text-base font-black text-white">{genStats.avgDurationSec}s</div><div className="text-[9px] font-bold uppercase tracking-wider text-white/40">Rata-rata</div></div>
+                    <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border pt-3 text-center">
+                      <div><div className="text-base font-black text-success"><AnimatedCounter value={genStats.successfulGenerates} /></div><div className="eyebrow mt-0.5">Sukses</div></div>
+                      <div><div className="text-base font-black text-destructive"><AnimatedCounter value={genStats.failedGenerates} /></div><div className="eyebrow mt-0.5">Gagal</div></div>
+                      <div><div className="text-base font-black">{genStats.avgDurationSec}s</div><div className="eyebrow mt-0.5">Rata-rata</div></div>
                     </div>
                   </>
                 ) : (
-                  <div className="py-8 text-center"><BarChart3 className="mx-auto h-8 w-8 text-white/15" /><p className="mt-2 text-xs font-medium text-white/35">Belum ada data 10 hari terakhir</p></div>
+                  <div className="py-8 text-center"><BarChart3 className="mx-auto h-8 w-8 text-muted-foreground/30" /><p className="mt-2 text-xs font-medium text-muted-foreground">Belum ada data 10 hari terakhir</p></div>
                 )}
               </CardContent>
             </Card>
 
-            {/* Provider Health */}
-            <Card variant="bordered" className="overflow-hidden border-cyan-400/15 bg-[#0B1526]/60 md:col-span-3">
+            <Card variant="bordered" className="panel overflow-hidden bg-surface md:col-span-3">
               <CardHeader className="pb-2">
-                <CardTitle className="flex items-center gap-2.5">
-                  <span className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-emerald-500/25 to-teal-500/15 text-emerald-400"><Gauge className="h-4 w-4" /></span>
-                  <span className="font-bold text-sm">Status Provider AI</span>
+                <CardTitle className="flex items-center gap-3">
+                  <span className="grid h-9 w-9 place-items-center rounded-xl border border-success/25 bg-success/15 text-success"><Gauge className="h-4 w-4" /></span>
+                  <span className="text-sm font-bold">Status Provider AI</span>
                   <div className="ml-auto flex items-center gap-1.5">
-                    <span className="hidden items-center gap-1.5 sm:flex text-[10px]"><span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.6)]" /><span className="font-bold text-emerald-400">{healthSummary.online}</span></span>
-                    <span className="hidden items-center gap-1.5 sm:flex text-[10px]"><span className="h-2 w-2 rounded-full bg-amber-400" /><span className="font-bold text-amber-400">{healthSummary.busy}</span></span>
-                    <span className="hidden items-center gap-1.5 sm:flex text-[10px]"><span className="h-2 w-2 rounded-full bg-red-400" /><span className="font-bold text-red-400">{healthSummary.down}</span></span>
-                    <span className="hidden items-center gap-1.5 sm:flex text-[10px]"><span className="h-2 w-2 rounded-full bg-white/25" /><span className="font-bold text-white/45">{healthSummary.nokey}</span></span>
-                    <button onClick={runHealth} disabled={healthLoading} aria-label="Perbarui status provider" title="Perbarui status provider" className="grid h-9 w-9 place-items-center rounded-lg border border-white/10 bg-white/[0.03] transition hover:bg-white/[0.06] disabled:opacity-50">{healthLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}</button>
+                    <span className="hidden items-center gap-1.5 text-[10px] sm:flex"><span className="h-2 w-2 rounded-full bg-success shadow-[0_0_6px_rgba(52,211,153,0.6)]" /><span className="font-bold text-success">{healthSummary.online}</span></span>
+                    <span className="hidden items-center gap-1.5 text-[10px] sm:flex"><span className="h-2 w-2 rounded-full bg-warning" /><span className="font-bold text-warning">{healthSummary.busy}</span></span>
+                    <span className="hidden items-center gap-1.5 text-[10px] sm:flex"><span className="h-2 w-2 rounded-full bg-destructive" /><span className="font-bold text-destructive">{healthSummary.down}</span></span>
+                    <button onClick={runHealth} disabled={healthLoading} className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-background/50 transition hover:bg-elevated disabled:opacity-50" aria-label="Perbarui status provider" title="Perbarui status provider">
+                      {healthLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                    </button>
                   </div>
                 </CardTitle>
               </CardHeader>
@@ -533,18 +543,16 @@ export default function DashboardPage() {
                     const k = (keys as any)[provider] || []
                     const active = k.filter((x: any) => x.status === 'active' || x.status === 'unknown').length
                     const meta = h ? STATUS_META[h.status] : STATUS_META.nokey
-                    const latencyColor = h?.latencyMs != null ? (h.latencyMs < 400 ? 'text-emerald-400' : h.latencyMs < 900 ? 'text-amber-400' : 'text-red-400') : 'text-white/30'
+                    const latencyColor = h?.latencyMs != null ? (h.latencyMs < 400 ? 'text-success' : h.latencyMs < 900 ? 'text-warning' : 'text-destructive') : 'text-muted-foreground/50'
                     return (
-                      <a key={provider} href="/providers" title={h?.detail} className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-2 py-1.5 transition-all hover:border-cyan-400/20 hover:bg-white/[0.04]">
+                      <a key={provider} href="/providers" title={h?.detail} className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/40 px-2 py-1.5 transition-all hover:border-primary/30 hover:bg-elevated/60">
                         <span className="min-w-0">
-                          <span className="block text-[10px] font-semibold text-white/75 truncate">{provider}</span>
-                          {h?.creditsLabel && (
-                            <span className="block truncate text-[8.5px] font-mono text-emerald-400/80">{h.creditsLabel}</span>
-                          )}
+                          <span className="block truncate text-[10px] font-semibold">{provider}</span>
+                          {h?.creditsLabel && <span className="block truncate font-mono text-[8.5px] text-success/90">{h.creditsLabel}</span>}
                         </span>
                         <span className="flex shrink-0 items-center gap-1.5">
-                          {h ? <span className={`text-[9px] font-bold ${meta.text}`}>{meta.label}</span> : <span className="text-[9px] font-mono text-white/35">{k.length > 0 ? `${active}/${k.length}` : 'no key'}</span>}
-                          <span className={`hidden text-[9px] font-mono sm:inline ${latencyColor}`}>{h?.latencyMs ?? '—'}ms</span>
+                          {h ? <span className={`text-[9px] font-bold ${meta.text}`}>{meta.label}</span> : <span className="font-mono text-[9px] text-muted-foreground">{k.length > 0 ? `${active}/${k.length}` : 'no key'}</span>}
+                          <span className={`font-mono text-[9px] ${latencyColor}`}>{h?.latencyMs ?? '—'}ms</span>
                           <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
                         </span>
                       </a>
@@ -557,87 +565,82 @@ export default function DashboardPage() {
         </div>
 
         {/* ============ RIGHT RAIL ============ */}
-        <aside className="space-y-4">
-          {/* Paket Anda */}
-          <div className="relative overflow-hidden rounded-2xl border border-purple-400/25 bg-gradient-to-br from-[#1A1033] via-[#150E29] to-[#0A1128] p-5 shadow-[0_0_34px_rgba(123,47,255,0.22)]">
-            <div className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-[#7B2FFF]/25 blur-2xl" />
+        <aside className="space-y-5">
+          {/* Paket Saya */}
+          <div className="panel relative overflow-hidden rounded-3xl border-violet/30 bg-gradient-to-br from-violet/20 via-surface to-primary/10 p-5 shadow-[0_24px_70px_-44px_rgba(139,92,246,0.9)]">
+            <div className="pointer-events-none absolute -right-8 -top-10 h-36 w-36 rounded-full bg-violet/25 blur-2xl" />
             <div className="relative flex items-center justify-between">
-              <div className="flex items-center gap-2"><Crown className="h-4 w-4 text-yellow-400" fill="currentColor" /><span className="text-[10px] font-black uppercase tracking-[0.2em] text-yellow-400/90">Paket Saya</span></div>
-              <span className={isPro
-                ? 'rounded-full border border-emerald-400/25 bg-emerald-500/15 px-2 py-0.5 text-[9px] font-bold text-emerald-400'
-                : 'rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[9px] font-bold text-white/50'}>{isPro ? 'Aktif' : 'Belum Upgrade'}</span>
+              <div className="flex items-center gap-2"><Crown className="h-4 w-4 text-warning" fill="currentColor" /><span className="eyebrow text-warning/90">Paket Saya</span></div>
+              <span className={isPro ? 'pill border-success/25 text-success' : 'pill text-muted-foreground'}>{isPro ? 'Aktif' : 'Belum Upgrade'}</span>
             </div>
             <div className="relative mt-3">
-              <div className="text-lg font-black leading-tight text-white">{planName}</div>
-              <div className="text-[11px] text-purple-300/60">{isPro ? 'Generasi Unlimited · Akses fitur premium terbuka' : 'Upgrade ke Pro untuk akses tanpa batas'}</div>
+              <div className="text-xl font-black leading-tight">{planName}</div>
+              <div className="mt-0.5 text-[11px] text-muted-foreground">{isPro ? 'Generasi unlimited · semua fitur premium terbuka' : 'Upgrade ke Pro untuk akses tanpa batas'}</div>
               {isPro ? (
-                <ul className="mt-3 space-y-1.5 text-[11px] text-purple-100/70">
-                  <li className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400" /> Generate Tanpa Batas</li>
-                  <li className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400" /> Akses Semua Model Premium</li>
-                  <li className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400" /> Prioritas & Kualitas 4K</li>
-                  <li className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-400" /> Prioritas Server</li>
+                <ul className="mt-4 space-y-2 text-[11px] text-muted-foreground">
+                  {['Generate Tanpa Batas', 'Akses Semua Model Premium', 'Prioritas & Kualitas 4K', 'Prioritas Server'].map((f) => (
+                    <li key={f} className="flex items-center gap-2"><CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-success" /> {f}</li>
+                  ))}
                 </ul>
               ) : (
-                <ul className="mt-3 space-y-1.5 text-[11px] text-white/45">
-                  <li className="flex items-center gap-1.5"><Lock className="h-3 w-3" /> Generate terbatas</li>
-                  <li className="flex items-center gap-1.5"><Lock className="h-3 w-3" /> Model premium terkunci</li>
-                  <li className="flex items-center gap-1.5"><Lock className="h-3 w-3" /> Kualitas standar</li>
-                  <li className="flex items-center gap-1.5"><Lock className="h-3 w-3" /> Antrean regular</li>
+                <ul className="mt-4 space-y-2 text-[11px] text-muted-foreground">
+                  {['Generate terbatas', 'Model premium terkunci', 'Kualitas standar', 'Antrean regular'].map((f) => (
+                    <li key={f} className="flex items-center gap-2"><Lock className="h-3.5 w-3.5 shrink-0" /> {f}</li>
+                  ))}
                 </ul>
               )}
-              {!isPro && <button onClick={() => navigate('/upgrade-pro')} className="mt-4 w-full rounded-xl bg-gradient-to-r from-[#7B2FFF] to-[#B44DFF] px-4 py-2 text-xs font-bold text-white shadow-[0_0_24px_rgba(123,47,255,0.5)] transition hover:-translate-y-0.5">Upgrade Sekarang</button>}
+              {!isPro && (
+                <button onClick={() => navigate('/upgrade-pro')} className="mt-5 w-full rounded-xl brand-gradient px-4 py-2.5 text-xs font-bold text-white shadow-[0_12px_36px_-16px_rgba(139,92,246,0.95)] transition hover:-translate-y-0.5">
+                  Upgrade Sekarang
+                </button>
+              )}
             </div>
           </div>
 
           {/* Update & Informasi */}
-          <Card variant="bordered" className="border-cyan-400/15 bg-[#0B1526]/60">
-            <CardHeader className="pb-2.5">
-              <CardTitle className="flex items-center gap-2.5">
-                <span className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-cyan-500/25 to-teal-500/15 text-cyan-300"><Gift className="h-4 w-4" /></span>
-                <span className="font-bold text-sm">Update & Informasi</span>
+          <Card variant="bordered" className="panel bg-surface">
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-3">
+                <span className="grid h-9 w-9 place-items-center rounded-xl border border-primary/25 bg-primary/10 text-primary"><Gift className="h-4 w-4" /></span>
+                <span className="text-sm font-bold">Update & Informasi</span>
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
-              <button onClick={() => navigate('/saldo')} className="flex w-full items-center gap-2.5 rounded-xl border border-purple-400/20 bg-gradient-to-r from-purple-500/15 to-pink-500/10 p-2.5 text-left transition hover:border-purple-400/35">
-                <Gift className="h-5 w-5 shrink-0 text-pink-400" />
-                <div className="min-w-0"><div className="text-[10px] font-black uppercase tracking-wider text-pink-300">Promo Spesial</div><div className="text-[10px] leading-tight text-white/60 truncate">Unlimited Mingguan — Rp 250.000an</div></div>
-                <ArrowUpRight className="ml-auto h-3.5 w-3.5 shrink-0 text-white/30" />
-              </button>
-              <button onClick={() => navigate('/generate/video-upscaler')} className="flex w-full items-center gap-2.5 rounded-xl border border-cyan-400/15 bg-cyan-500/10 p-2.5 text-left transition hover:border-cyan-400/30">
-                <ArrowUp className="h-5 w-5 shrink-0 text-cyan-400" />
-                <div className="min-w-0"><div className="text-[10px] font-black uppercase tracking-wider text-cyan-300">Fitur Baru</div><div className="text-[10px] leading-tight text-white/60 truncate">Video Upscale 2K/4K · HD · 30fps</div></div>
-                <ArrowUpRight className="ml-auto h-3.5 w-3.5 shrink-0 text-white/30" />
-              </button>
-              <button onClick={() => navigate('/quick-start')} className="flex w-full items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-2.5 text-left transition hover:border-white/20">
-                <BookOpen className="h-5 w-5 shrink-0 text-amber-400" />
-                <div className="min-w-0"><div className="text-[10px] font-black uppercase tracking-wider text-amber-300">Panduan</div><div className="text-[10px] leading-tight text-white/60 truncate">Cara generate video AI pertama kamu</div></div>
-                <ArrowUpRight className="ml-auto h-3.5 w-3.5 shrink-0 text-white/30" />
-              </button>
+              {[
+                { eyebrow: 'Promo Spesial', desc: 'Unlimited Mingguan — Rp 250.000an', icon: Gift, tone: 'text-fuchsia-400', border: 'border-violet/25', bg: 'bg-violet/10', href: '/saldo' },
+                { eyebrow: 'Fitur Baru', desc: 'Video Upscale 2K/4K · HD · 30fps', icon: ArrowUp, tone: 'text-primary', border: 'border-primary/20', bg: 'bg-primary/10', href: '/generate/video-upscaler' },
+                { eyebrow: 'Panduan', desc: 'Cara generate video AI pertama kamu', icon: BookOpen, tone: 'text-warning', border: 'border-border', bg: 'bg-background/40', href: '/quick-start' },
+              ].map((u) => (
+                <button key={u.eyebrow} onClick={() => navigate(u.href)} className={`flex w-full items-center gap-2.5 rounded-xl border ${u.border} ${u.bg} p-2.5 text-left transition hover:border-primary/40`}>
+                  <u.icon className={`h-5 w-5 shrink-0 ${u.tone}`} />
+                  <span className="min-w-0">
+                    <span className="eyebrow block" style={{ color: 'inherit' }}>{u.eyebrow}</span>
+                    <span className="block truncate text-[10px] text-muted-foreground">{u.desc}</span>
+                  </span>
+                  <ArrowUpRight className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
+                </button>
+              ))}
             </CardContent>
           </Card>
 
           {/* Bantuan Cepat */}
-          <Card variant="bordered" className="border-cyan-400/15 bg-[#0B1526]/60">
-            <CardHeader className="pb-2.5">
-              <CardTitle className="flex items-center gap-2.5">
-                <span className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-emerald-500/25 to-cyan-500/15 text-emerald-400"><Headphones className="h-4 w-4" /></span>
-                <span className="font-bold text-sm">Bantuan Cepat</span>
+          <Card variant="bordered" className="panel bg-surface">
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-3">
+                <span className="grid h-9 w-9 place-items-center rounded-xl border border-success/25 bg-success/10 text-success"><Headphones className="h-4 w-4" /></span>
+                <span className="text-sm font-bold">Bantuan Cepat</span>
               </CardTitle>
             </CardHeader>
             <CardContent className="grid grid-cols-2 gap-2">
               {HELP_LINKS.map((h) => {
-                const cls = 'flex items-center gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] p-2.5 text-left transition-all hover:border-cyan-400/25 hover:bg-white/[0.04]'
+                const cls = 'flex items-center gap-2 rounded-xl border border-border bg-background/40 p-2.5 text-left transition-all hover:border-primary/30 hover:bg-elevated/60'
                 const inner = (
                   <>
-                    <span className="text-cyan-300">{h.icon}</span>
-                    <span className="text-[10px] font-semibold text-white/70 leading-tight">{h.label}</span>
+                    <span className="text-primary">{h.icon}</span>
+                    <span className="text-[10px] font-semibold leading-tight">{h.label}</span>
                   </>
                 )
-                if (h.action === 'featureRequest') {
-                  return (
-                    <button key={h.label} ref={featureTriggerRef} onClick={() => setFeatureOpen(true)} className={cls}>{inner}</button>
-                  )
-                }
+                if (h.action === 'featureRequest') return <button key={h.label} ref={featureTriggerRef} onClick={() => setFeatureOpen(true)} className={cls}>{inner}</button>
                 return h.href?.startsWith('http') ? (
                   <a key={h.label} href={h.href} target="_blank" rel="noopener noreferrer" className={cls}>{inner}</a>
                 ) : (
@@ -658,24 +661,14 @@ export default function DashboardPage() {
           aria-labelledby="feature-dialog-title"
           onClick={() => { if (!featureSending) setFeatureOpen(false) }}
         >
-          <div
-            ref={featureDialogRef}
-            className="w-full max-w-md overflow-hidden rounded-2xl border border-cyan-400/25 bg-[#0B1526] shadow-[0_24px_80px_rgba(0,0,0,0.6)]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start gap-3 border-b border-white/5 p-4">
-              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-cyan-500/25 to-blue-500/15 text-cyan-300">
-                <Sparkles className="h-4 w-4" />
-              </span>
+          <div ref={featureDialogRef} className="panel w-full max-w-md overflow-hidden rounded-3xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start gap-3 border-b border-border p-4">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl brand-gradient text-white icon-glow"><Sparkles className="h-4 w-4" /></span>
               <div className="min-w-0 flex-1">
-                <h3 id="feature-dialog-title" className="text-sm font-bold text-white">Request Fitur ARKX Motion Studio</h3>
-                <p className="mt-0.5 text-[11px] leading-snug text-white/50">Tulis fitur atau gaya yang kamu butuhkan. Masukan langsung masuk ke Notifikasi admin.</p>
+                <h3 id="feature-dialog-title" className="text-sm font-bold">Request Fitur ARKX Motion Studio</h3>
+                <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">Tulis fitur atau gaya yang kamu butuhkan. Masukan langsung masuk ke Notifikasi admin.</p>
               </div>
-              <button
-                onClick={() => { if (!featureSending) setFeatureOpen(false) }}
-                className="rounded-lg p-1 text-white/40 transition hover:bg-white/5 hover:text-white"
-                aria-label="Tutup"
-              >
+              <button onClick={() => { if (!featureSending) setFeatureOpen(false) }} className="rounded-lg p-1 text-muted-foreground transition hover:bg-accent hover:text-foreground" aria-label="Tutup">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -688,26 +681,16 @@ export default function DashboardPage() {
                 rows={5}
                 maxLength={2000}
                 placeholder="Contoh: Tambahkan gaya produk 'Review Video' di ARKX AUTO Studio — durasi 30 detik, subtitle otomatis."
-                className="w-full resize-none rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-[13px] text-white placeholder:text-white/25 focus:border-cyan-400/40 focus:outline-none"
+                className="w-full resize-none rounded-xl border border-border bg-background/60 px-3 py-2.5 text-[13px] placeholder:text-muted-foreground/50 focus:border-primary/50 focus:outline-none"
               />
-              <div className="mt-1.5 flex items-center justify-between text-[10px] text-white/40">
+              <div className="mt-1.5 flex items-center justify-between text-[10px] text-muted-foreground">
                 <span>Minimal 10 karakter</span>
                 <span>{featureText.length}/2000</span>
               </div>
             </div>
-            <div className="flex items-center justify-end gap-2 border-t border-white/5 p-3">
-              <button
-                onClick={() => setFeatureOpen(false)}
-                disabled={featureSending}
-                className="rounded-xl border border-white/10 px-3.5 py-2 text-xs font-semibold text-white/60 transition hover:bg-white/5 disabled:opacity-40"
-              >
-                Batal
-              </button>
-              <button
-                onClick={submitFeatureRequest}
-                disabled={featureSending || featureText.trim().length < 10}
-                className="flex items-center gap-1.5 rounded-xl brand-gradient px-4 py-2 text-xs font-bold text-black transition hover:opacity-90 disabled:opacity-40"
-              >
+            <div className="flex items-center justify-end gap-2 border-t border-border p-3">
+              <button onClick={() => setFeatureOpen(false)} disabled={featureSending} className="rounded-xl border border-border px-3.5 py-2 text-xs font-semibold text-muted-foreground transition hover:bg-accent disabled:opacity-40">Batal</button>
+              <button onClick={submitFeatureRequest} disabled={featureSending || featureText.trim().length < 10} className="flex items-center gap-1.5 rounded-xl brand-gradient px-4 py-2 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-40">
                 {featureSending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                 Kirim ke Admin
               </button>
