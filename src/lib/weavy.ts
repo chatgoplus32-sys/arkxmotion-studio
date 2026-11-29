@@ -53,7 +53,7 @@ function weavyRelay(opts: RelayOptions): Promise<RelayResponse> {
       if (d && d.type === 'ARKX_WEAVY_RELAY_RESULT' && d.id === id) finish(d.result || { ok: false, error: 'Relay kosong' })
     }
     window.addEventListener('message', onMessage)
-    const timer = setTimeout(() => finish({ ok: false, error: 'Relay Weavy timeout — pastikan ekstensi terpasang & tab app.weavy.ai terbuka' }), timeout)
+    const timer = setTimeout(() => finish({ ok: false, error: 'Relay Weavy timeout — pastikan ekstensi ARKXMotion — Weavy v1.3 terpasang & aktif' }), timeout)
     window.postMessage({
       type: 'ARKX_WEAVY_RELAY',
       id,
@@ -100,7 +100,7 @@ export async function checkWeavyBalance(token: string): Promise<{
     const res = await weavyRelay({ path, authToken: trimmed, timeoutMs: 20000 })
     if (!res.ok) {
       if (/expired|refresh/i.test(res.error || '')) {
-        return { ok: false, balance: null, error: 'Token Weavy expired — buka app.weavy.ai lalu grab token baru via ekstensi' }
+        return { ok: false, balance: null, error: 'Token Weavy expired — buka app.weavy.ai lalu grab token baru via ekstensi Weavy' }
       }
       continue
     }
