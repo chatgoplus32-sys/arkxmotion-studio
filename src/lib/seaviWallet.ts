@@ -21,13 +21,13 @@ export interface SeaviPackage {
  * yang benar-benar ditagih selalu harga dari server.
  */
 export const SEAVI_PACKAGE_FALLBACKS: SeaviPackage[] = [
-  { slug: 'seavi_2', label: '2 Token', price: 4000, tokens: 2 },
-  { slug: 'seavi_3', label: '3 Token', price: 6000, tokens: 3 },
-  { slug: 'seavi_4', label: '4 Token', price: 8000, tokens: 4 },
-  { slug: 'seavi_5', label: '5 Token', price: 10000, tokens: 5 },
-  { slug: 'seavi_10', label: '10 Token', price: 20000, tokens: 10 },
-  { slug: 'seavi_25', label: '25 Token', price: 50000, tokens: 25 },
-  { slug: 'seavi_50', label: '50 Token', price: 100000, tokens: 50 },
+  { slug: 'seavi_2', label: '2 Token', price: 3400, tokens: 2 },
+  { slug: 'seavi_3', label: '3 Token', price: 5100, tokens: 3 },
+  { slug: 'seavi_4', label: '4 Token', price: 6800, tokens: 4 },
+  { slug: 'seavi_5', label: '5 Token', price: 8500, tokens: 5 },
+  { slug: 'seavi_10', label: '10 Token', price: 17000, tokens: 10 },
+  { slug: 'seavi_25', label: '25 Token', price: 42500, tokens: 25 },
+  { slug: 'seavi_50', label: '50 Token', price: 85000, tokens: 50 },
 ]
 
 export interface SeaviWallet {
@@ -62,8 +62,8 @@ export async function fetchSeaviWallet(token: string): Promise<SeaviWallet | nul
     return {
       balance,
       tokens: balance,
-      min_topup: data.min_topup ?? 4000,
-      token_price: data.token_price ?? 2000,
+      min_topup: data.min_topup ?? 3400,
+      token_price: data.token_price ?? 1700,
       packages,
       server_key: data.server_key && typeof data.server_key === 'object'
         ? { available: !!data.server_key.available, reason: data.server_key.reason }

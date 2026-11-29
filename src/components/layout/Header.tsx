@@ -1,5 +1,4 @@
 import { ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
 import { PanelLeftClose, PanelLeft, Search, ChevronRight, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { NotificationPanel } from '@/components/ui/NotificationPanel'
@@ -16,45 +15,11 @@ interface HeaderProps {
   onToggleSidebar?: () => void
 }
 
-const SEGMENT_LABELS: Record<string, string> = {
-  dashboard: 'Dashboard',
-  hasil: 'Hasil',
-  queue: 'Antrean',
-  saldo: 'Saldo',
-  'quick-start': 'Panduan',
-  command: 'Command Center',
-  generate: 'Studio',
-  tools: 'Tools',
-  admin: 'Admin',
-  settings: 'Pengaturan',
-  providers: 'Providers',
-  topup: 'Top Up',
-  plugins: 'Plugins',
-  booster: 'Booster',
-  'addon-akun': 'Add-on Akun',
-  upgrade: 'Upgrade',
-}
-
-function prettySegment(segment: string): string {
-  if (SEGMENT_LABELS[segment]) return SEGMENT_LABELS[segment]
-  return segment
-    .split('-')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ')
-}
-
 const SHORTCUT_LABEL = /Mac|iPhone|iPad/i.test(
   typeof navigator === 'undefined' ? '' : navigator.userAgent
 ) ? '⌘K' : 'Ctrl K'
 
 export function Header({ title, section, subtitle, actions, collapsed, onToggleSidebar }: HeaderProps) {
-  const { pathname } = useLocation()
-  const segments = pathname.split('/').filter(Boolean).slice(0, 3)
-  const crumbs = segments.map((segment) => ({
-    label: prettySegment(segment),
-    last: segment === segments[segments.length - 1],
-  }))
-
   return (
     <header className="glass-panel sticky top-0 z-30 h-16 shrink-0 border-b border-border/70 backdrop-blur-xl">
       <span className="brand-gradient absolute inset-x-0 top-0 h-px opacity-40" aria-hidden />
@@ -95,20 +60,8 @@ export function Header({ title, section, subtitle, actions, collapsed, onToggleS
             </div>
           </>
         ) : (
-          <>
-            <nav aria-label="Breadcrumb" className="hidden min-w-0 flex-1 items-center gap-1.5 text-xs md:flex">
-              <span className="shrink-0 font-semibold text-muted-foreground">Workspace</span>
-              {crumbs.map((crumb, index) => (
-                <span key={`${crumb.label}-${index}`} className="flex min-w-0 items-center gap-1.5">
-                  <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground/50" />
-                  <span className={crumb.last ? 'truncate font-semibold text-foreground' : 'truncate text-muted-foreground'}>
-                    {crumb.label}
-                  </span>
-                </span>
-              ))}
-            </nav>
-            <div className="flex-1 md:hidden" />
-          </>
+          // AppHeader selalu mengirim title dari routeMeta; ini cuma fallback.
+          <div className="flex-1" />
         )}
 
         <div className="flex items-center gap-1 sm:gap-2">

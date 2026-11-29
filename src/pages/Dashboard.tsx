@@ -13,7 +13,7 @@ import { useToastStore } from '@/stores/toastStore'
 import {
   Video, Image, Zap, Wand2, ArrowRight, Music,
   BarChart3, Target, Clock3, Coins, RefreshCw, Loader2,
-  CheckCircle2, XCircle, Gauge, ChevronRight, TrendingUp,
+  CheckCircle2, XCircle, Gauge, ChevronRight,
   Play, Crown, Sparkles, Gift, Headphones, ArrowUpRight, Scissors,
   MessageCircle, ArrowUp, BookOpen, Shield, FolderOpen,
   Send, X, Lock
@@ -188,12 +188,16 @@ export default function DashboardPage() {
   const [featureSending, setFeatureSending] = useState(false)
   const featureDialogRef = useRef<HTMLDivElement>(null)
   const featureTriggerRef = useRef<HTMLButtonElement>(null)
+  const sendingRef = useRef(featureSending)
+  sendingRef.current = featureSending
 
   // Modal request fitur: Escape, focus trap, scroll lock & focus kembali.
+  // Status submit dibaca lewat ref agar perubahan state tidak memicu cleanup
+  // (dulu fokus lompat ke tombol pembuka saat loading).
   useEffect(() => {
     if (!featureOpen) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !featureSending) { setFeatureOpen(false); return }
+      if (e.key === 'Escape' && !sendingRef.current) { setFeatureOpen(false); return }
       if (e.key !== 'Tab') return
       const nodes = featureDialogRef.current?.querySelectorAll<HTMLElement>(
         'button:not([disabled]), textarea, a[href], input, select, [tabindex]:not([tabindex="-1"])'
@@ -213,7 +217,7 @@ export default function DashboardPage() {
       document.body.style.overflow = prevOverflow
       trigger?.focus()
     }
-  }, [featureOpen, featureSending])
+  }, [featureOpen])
 
   const greeting = useMemo(() => {
     const h = new Date().getHours()
@@ -272,7 +276,8 @@ export default function DashboardPage() {
 
   const healthSummary = useMemo(() => {
     let online = 0, busy = 0, down = 0
-    const allProviders = [...HEALTH_PROVIDERS, 'wavespeed']
+    // wavespeed tidak punya probe live — jangan dihitung sebagai provider online.
+    const allProviders = HEALTH_PROVIDERS
     allProviders.forEach((p) => {
       const h = health[p]
       if (!h) return
@@ -398,7 +403,7 @@ export default function DashboardPage() {
           {[
             { label: 'Credits Terpakai', value: genStats.totalCredits || 0, icon: Coins, tone: 'text-warning', grad: 'from-warning/20 to-transparent' },
             { label: 'Paket Aktif', value: planName, isText: true, icon: Crown, tone: 'text-violet', grad: 'from-violet/20 to-transparent' },
-            { label: 'Total Generate', value: genStats.totalGenerates || 0, icon: Video, tone: 'text-primary', grad: 'from-primary/20 to-transparent', trend: true },
+            { label: 'Total Generate', value: genStats.totalGenerates || 0, icon: Video, tone: 'text-primary', grad: 'from-primary/20 to-transparent' },
             { label: 'Success Rate', value: genStats.successRate || 0, suffix: '%', icon: Target, tone: 'text-success', grad: 'from-success/20 to-transparent' },
           ].map((c, i) => (
             <div key={c.label} className={`panel group overflow-hidden p-4 transition duration-300 hover:-translate-y-0.5 hover:border-primary/30`} style={{ animationDelay: `${i * 50}ms` }}>
@@ -414,11 +419,6 @@ export default function DashboardPage() {
                   </span>
                 </span>
               </div>
-              {c.trend && hasData && (
-                <span className="absolute right-3 top-3 inline-flex items-center gap-0.5 rounded-full border border-success/25 bg-success/15 px-1.5 py-0.5 text-[9px] font-bold text-success">
-                  <TrendingUp className="h-2.5 w-2.5" /> +{Math.round((genStats?.successRate || 0) * 0.2 + 1)}%
-                </span>
-              )}
             </div>
           ))}
         </div>
@@ -498,7 +498,7 @@ export default function DashboardPage() {
                 <CardTitle className="flex items-center gap-3">
                   <span className="grid h-9 w-9 place-items-center rounded-xl border border-violet/25 bg-violet/15 text-violet"><BarChart3 className="h-4 w-4" /></span>
                   <span className="text-sm font-bold">Statistik Generate</span>
-                  <span className="ml-auto text-[10px] text-muted-foreground">10 hari terakhir</span>
+                  <span className="ml-auto text-[10px] text-muted-foreground">14 hari terakhir</span>
                 </CardTitle>
               </CardHeader>
               <CardContent>
@@ -506,7 +506,7 @@ export default function DashboardPage() {
                   <>
                     <div className="flex items-end justify-between">
                       <div><div className="text-2xl font-black"><AnimatedCounter value={genStats.totalGenerates} /></div><div className="eyebrow mt-0.5">Total Generate</div></div>
-                      {hasData && <div className="text-right text-success"><span className="flex items-center justify-end gap-0.5 text-sm font-black"><TrendingUp className="h-4 w-4" />+{Math.max(genStats.successRate - 70, 1).toFixed(0)}%</span><span className="text-[9px] text-muted-foreground">Success rate</span></div>}
+                      {hasData && <div className="text-right text-success"><span className="text-sm font-black">{genStats.successRate}%</span><span className="block text-[9px] text-muted-foreground">Success rate</span></div>}
                     </div>
                     <MiniBarChart data={genStats.generatesByDay} maxBars={10} />
                     <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border pt-3 text-center">
@@ -516,7 +516,7 @@ export default function DashboardPage() {
                     </div>
                   </>
                 ) : (
-                  <div className="py-8 text-center"><BarChart3 className="mx-auto h-8 w-8 text-muted-foreground/30" /><p className="mt-2 text-xs font-medium text-muted-foreground">Belum ada data 10 hari terakhir</p></div>
+                  <div className="py-8 text-center"><BarChart3 className="mx-auto h-8 w-8 text-muted-foreground/30" /><p className="mt-2 text-xs font-medium text-muted-foreground">Belum ada data 14 hari terakhir</p></div>
                 )}
               </CardContent>
             </Card>
@@ -538,7 +538,7 @@ export default function DashboardPage() {
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-2 gap-1.5">
-                  {[...HEALTH_PROVIDERS, 'wavespeed'].slice(0, 11).map((provider) => {
+                  {HEALTH_PROVIDERS.map((provider) => {
                     const h = health[provider]
                     const k = (keys as any)[provider] || []
                     const active = k.filter((x: any) => x.status === 'active' || x.status === 'unknown').length
@@ -607,7 +607,7 @@ export default function DashboardPage() {
             </CardHeader>
             <CardContent className="space-y-2">
               {[
-                { eyebrow: 'Promo Spesial', desc: 'Unlimited Mingguan — Rp 250.000an', icon: Gift, tone: 'text-fuchsia-400', border: 'border-violet/25', bg: 'bg-violet/10', href: '/saldo' },
+                { eyebrow: 'Promo Spesial', desc: 'Paket Unlimited & top up saldo tersedia', icon: Gift, tone: 'text-fuchsia-400', border: 'border-violet/25', bg: 'bg-violet/10', href: '/saldo' },
                 { eyebrow: 'Fitur Baru', desc: 'Video Upscale 2K/4K · HD · 30fps', icon: ArrowUp, tone: 'text-primary', border: 'border-primary/20', bg: 'bg-primary/10', href: '/generate/video-upscaler' },
                 { eyebrow: 'Panduan', desc: 'Cara generate video AI pertama kamu', icon: BookOpen, tone: 'text-warning', border: 'border-border', bg: 'bg-background/40', href: '/quick-start' },
               ].map((u) => (

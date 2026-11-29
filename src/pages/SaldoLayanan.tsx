@@ -13,7 +13,7 @@ import {
   ArrowUpRight, Bot, Clapperboard, Coins, Loader2, RefreshCw, Wallet, Zap,
 } from 'lucide-react'
 
-type ServiceKey = 'createpulse' | 'muse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub'
+type ServiceKey = 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub'
 
 interface ServiceDef {
   key: ServiceKey
@@ -91,7 +91,6 @@ interface ServiceState {
 
 const EMPTY_STATE: Record<ServiceKey, ServiceState> = {
   createpulse: { amount: null, unit: 'Rp', unitPrice: null, note: null },
-  muse: { amount: null, unit: 'Rp', unitPrice: null, note: null },
   nexabot: { amount: null, unit: 'Rp', unitPrice: null, note: null },
   seavi: { amount: null, unit: 'token', unitPrice: null, note: null },
   posbot: { amount: null, unit: 'Rp', unitPrice: null, note: null },
@@ -110,15 +109,6 @@ async function fetchCreatePulseBalance(token: string): Promise<number | null> {
   } catch {
     return null
   }
-}
-
-async function fetchMuseBalance(token: string): Promise<number | null> {
-  try {
-    const res = await fetch('/api/muse/balance', { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) })
-    if (!res.ok) return null
-    const data = await res.json()
-    return typeof data?.balance === 'number' ? data.balance : null
-  } catch { return null }
 }
 
 interface ProviderBalance {
@@ -197,7 +187,6 @@ export default function SaldoLayananPage() {
           provider: true,
           unavailable: saldo?.createpulse?.error ?? gagal,
         },
-        muse: { amount: null, unit: 'Rp', unitPrice: null, note: null },
         nexabot: {
           amount: nb?.credits ?? null,
           unit: 'kredit',
@@ -247,9 +236,8 @@ export default function SaldoLayananPage() {
       return
     }
 
-    const [createpulse, muse, nexabot, seavi, posbot, runninghub] = await Promise.all([
+    const [createpulse, nexabot, seavi, posbot, runninghub] = await Promise.all([
       fetchCreatePulseBalance(token),
-      fetchMuseBalance(token),
       fetchNexabotWallet(token),
       fetchSeaviWallet(token),
       fetchPosbotWallet(token),
@@ -271,7 +259,6 @@ export default function SaldoLayananPage() {
       : null
     setServices({
       createpulse: { amount: createpulse, unit: 'Rp', unitPrice: null, note: null },
-      muse: { amount: muse, unit: 'Rp', unitPrice: null, note: null },
       nexabot: {
         amount: nexabot?.balance ?? null,
         unit: 'Rp',
@@ -288,7 +275,7 @@ export default function SaldoLayananPage() {
       seavi: {
         amount: seavi?.tokens ?? null,
         unit: 'token',
-        unitPrice: seavi?.token_price ?? 2000,
+        unitPrice: seavi?.token_price ?? 1700,
         note: null,
       },
       posbot: {
@@ -368,7 +355,7 @@ export default function SaldoLayananPage() {
             const sub = state.detail
               ? state.detail
               : state.unit === 'token' && state.amount !== null
-                ? `≈ ${formatRp(state.amount * (state.unitPrice ?? 2000))} · ${formatRp(state.unitPrice ?? 2000)}/token`
+                ? `≈ ${formatRp(state.amount * (state.unitPrice ?? 1700))} · ${formatRp(state.unitPrice ?? 1700)}/token`
                 : (service.key === 'nexabot' || service.key === 'runninghub') && state.unitPrice !== null
                   ? `${formatRp(state.unitPrice)}/generate`
                   : service.desc

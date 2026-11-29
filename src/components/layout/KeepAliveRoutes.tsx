@@ -17,7 +17,7 @@ const KEEP_ALIVE_PATHS = new Set<string>([
 
 // Batas halaman yang disimpan agar memori tidak membengkak. Halaman yang
 // sedang punya task berjalan tidak pernah dibuang.
-const MAX_CACHED_TABS = 6
+const MAX_CACHED_TABS = 12
 
 interface Tab {
   path: string
@@ -56,22 +56,21 @@ export function KeepAliveRoutes({ children }: { children: ReactNode }) {
   const cached = KEEP_ALIVE_PATHS.has(path)
   const [tabs, setTabs] = useState<Tab[]>(() => (cached ? [{ path, location }] : []))
 
-  if (cached && !tabs.some((t) => t.path === path)) {
-    setTabs((prev) => [...prev, { path, location }])
-  }
-
-  // Tab yang baru dikunjungi pindah ke urutan terakhir supaya eviksi LRU
-  // membuang halaman yang paling lama tidak dibuka.
+  // Tambah tab baru & pindahkan tab yang dikunjungi ke urutan terakhir supaya
+  // eviksi LRU membuang halaman paling lama dibuka. Dipanggil di effect — bukan
+  // saat render (setState saat render bisa memicu infinite loop / warning React).
   useEffect(() => {
     setTabs((prev) => {
-      const idx = prev.findIndex((t) => t.path === path)
-      if (idx < 0 || idx === prev.length - 1) return prev
+      const exists = prev.findIndex((t) => t.path === path)
+      if (!cached) return exists >= 0 ? prev.filter((_, i) => i !== exists) : prev
+      if (exists < 0) return [...prev, { path, location }]
+      if (exists === prev.length - 1) return prev
       const next = [...prev]
-      const [tab] = next.splice(idx, 1)
+      const [tab] = next.splice(exists, 1)
       next.push(tab)
       return next
     })
-  }, [path])
+  }, [path, cached])
 
   const runningPaths = new Set(
     getActiveTasks().map((task) => GENERATION_PAGE_PATH[task.page]).filter(Boolean)

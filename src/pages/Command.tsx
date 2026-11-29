@@ -91,7 +91,7 @@ export default function CommandPage() {
           <div>
             <div className="inline-flex items-center gap-2 text-[11px] font-mono tracking-[0.18em] uppercase text-blue-300/80"><CommandIcon className="h-3.5 w-3.5" /> Command Center</div>
             <h1 className="mt-2 text-[26px] font-black tracking-tight">Apa yang mau kamu buat?</h1>
-            <p className="text-sm text-white/50">Ketik natural language — AI routing ke workflow yang tepat. <span className="hidden sm:inline font-mono text-xs px-1.5 py-0.5 rounded bg-white/5 border border-white/10">⌘K</span> untuk fokus.</p>
+            <p className="text-sm text-white/50">Ketik natural language — AI routing ke workflow yang tepat. Tekan <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-white/5 border border-white/10">Ctrl/⌘ + K</span> untuk buka Command Palette.</p>
           </div>
           <div className="hidden md:flex items-center gap-2 text-xs text-white/30"><Clock className="h-3.5 w-3.5" /> {history.length} history</div>
         </div>

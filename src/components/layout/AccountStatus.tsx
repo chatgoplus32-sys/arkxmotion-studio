@@ -33,7 +33,7 @@ const INITIAL_WALLETS: WalletAmounts = {
   seavi: null,
   posbot: null,
   runninghub: null,
-  tokenPrice: 2000,
+  tokenPrice: 1700,
 }
 
 function num(value: unknown): number | null {
@@ -109,7 +109,7 @@ export function AccountStatus() {
       seavi: num(sv?.tokens) ?? num(sv?.balance),
       posbot: num(pb?.balance),
       runninghub: num(rh?.balance),
-      tokenPrice: num(sv?.token_price) ?? 2000,
+      tokenPrice: num(sv?.token_price) ?? 1700,
     }
     const anyKnown = [next.createpulse, next.nexabot, next.seavi, next.posbot, next.runninghub].some((v) => v !== null)
     lastLoadRef.current = Date.now()
@@ -241,7 +241,7 @@ export function AccountStatus() {
                     {planLabel}
                   </span>
                   <span className="text-[10px] text-muted-foreground">
-                    {isAdmin ? 'Akses admin penuh' : isPro ? (proSince ? `Pro sejak ${proSince}` : 'Semua fitur Pro aktif') : '5 fitur premium terkunci'}
+                    {isAdmin ? 'Akses admin penuh' : isPro ? (proSince ? `Pro sejak ${proSince}` : 'Semua fitur Pro aktif') : '6 fitur premium terkunci'}
                   </span>
                 </div>
               </div>
@@ -263,7 +263,7 @@ export function AccountStatus() {
               >
                 <span className="flex items-center gap-1.5">
                   <Crown className="h-3.5 w-3.5" />
-                  Buka 5 fitur premium
+                  Buka 6 fitur premium
                 </span>
                 <ArrowUpRight className="h-3.5 w-3.5" />
               </Link>

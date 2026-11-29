@@ -121,7 +121,11 @@ export default function App() {
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 1023px)')
-    const onChange = () => setIsMobileViewport(mq.matches)
+    const onChange = () => {
+      setIsMobileViewport(mq.matches)
+      // Jaga state sidebar tetap relevan saat resize desktop ↔ mobile.
+      useAppStore.getState().setSidebarCollapsed(mq.matches)
+    }
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
   }, [])
@@ -222,6 +226,8 @@ export default function App() {
       if (!sidebarCollapsed && dx < -72 && startX.current < 300) toggleSidebar()
     }
     const onKey = (e: KeyboardEvent) => {
+      // Ctrl/⌘+K ditangani CommandPalette saja. Handler lama di sini juga
+      // mengarahkan ke /command → palette terbuka + full reload sekaligus.
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar() }
       // Drawer mobile: Escape menutup, Tab tidak boleh keluar ke halaman di baliknya.
       if (isMobileViewport && !sidebarCollapsed) {
@@ -282,7 +288,7 @@ export default function App() {
                     sidebarCollapsed ? '-translate-x-full' : 'translate-x-0'
                   )}
                 >
-                  <Sidebar collapsed={sidebarCollapsed} onClose={closeMobileSidebar} />
+                  <Sidebar collapsed={sidebarCollapsed} onToggleMini={toggleSidebar} onClose={closeMobileSidebar} />
                 </div>
                 <div className="relative z-10 flex min-w-0 flex-1 flex-col">
                   <AppHeader />
@@ -341,7 +347,6 @@ export default function App() {
                         <Route path="/topup/runninghub" element={<RunningHubTopupPage />} />
                         <Route path="/topup/manual" element={<ManualTopupPage />} />
                         {/* Token Bank belum aktif: tautan lama diarahkan ke Saldo Layanan. */}
-                        <Route path="/beli-token" element={<Navigate to="/saldo" replace />} />
                         <Route path="/plugins" element={<PluginsPage />} />
 
                         <Route path="/tools/second-brain" element={<SecondBrainPage />} />

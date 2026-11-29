@@ -28,7 +28,6 @@ import {
   ImagePlus,
   ExternalLink,
   Globe,
-  ShoppingCart,
   Puzzle,
   Mic,
   Eraser,
@@ -45,7 +44,6 @@ import {
   FileCog,
   Images,
   Clapperboard,
-  Rocket,
   HeartPulse,
   MailPlus,
   Share2,
@@ -53,6 +51,15 @@ import {
   ChevronsLeft,
   ChevronsRight,
   ChevronRight,
+  BookOpen,
+  Layers,
+  MessageCircle,
+  Film,
+  Sparkles,
+  Brain,
+  Scissors,
+  GitBranch,
+  Gauge,
 } from 'lucide-react'
 
 interface NavItem {
@@ -69,6 +76,7 @@ const mainNav: NavItem[] = [
   { label: 'Hasil', href: '/hasil', icon: <Images className="h-4 w-4" /> },
   // Antrean generasi (NexaBot/PosBot): job yang masih berjalan, selesai, gagal.
   { label: 'Antrean', href: '/queue', icon: <ListOrdered className="h-4 w-4" /> },
+  { label: 'Panduan Mulai', href: '/quick-start', icon: <BookOpen className="h-4 w-4" /> },
 ]
 
 const createNav: NavItem[] = [
@@ -81,6 +89,13 @@ const createNav: NavItem[] = [
   { label: 'Edit Image', href: '/generate/edit-image', icon: <ImagePlus className="h-4 w-4" /> },
   { label: 'Virtual Try-On', href: '/generate/virtual-tryon', icon: <Shirt className="h-4 w-4" /> },
   { label: 'Travel Photo', href: '/generate/travel-photo', icon: <Globe className="h-4 w-4" /> },
+  { label: 'Bulk Fashion', href: '/generate/bulk-fashion', icon: <Layers className="h-4 w-4" /> },
+  { label: 'Image Generator', href: '/generate/image', icon: <ImagePlus className="h-4 w-4" /> },
+  { label: 'Dola Chat', href: '/generate/dola-chat', icon: <MessageCircle className="h-4 w-4" /> },
+  { label: 'H3 Image to Video', href: '/generate/h3-i2v', icon: <Film className="h-4 w-4" /> },
+  { label: 'UGC Studio', href: '/generate/ugc', icon: <Globe className="h-4 w-4" /> },
+  { label: 'UGC Storyboard', href: '/generate/ugc-storyboard', icon: <Layers className="h-4 w-4" /> },
+  { label: 'UGC Pro', href: '/generate/ugc-pro', icon: <Sparkles className="h-4 w-4" />, pro: true },
 ]
 
 const audioNav: NavItem[] = [
@@ -104,36 +119,36 @@ const enhanceNav: NavItem[] = [
   { label: 'Metadata Cleaner', href: '/tools/metadata-cleaner', icon: <FileCog className="h-4 w-4" /> },
 ]
 
-// Top up per layanan diakses dari panel saldo di header, halaman Saldo
-// Layanan, dan halaman Beli Token.
+// Top up per layanan diakses dari panel saldo di header & halaman Saldo Layanan.
+// Premium Booster dan Token Bank tidak dijual → menu mati dihapus.
 const toolsNavBase: NavItem[] = [
   { label: 'Providers', href: '/providers', icon: <Zap className="h-4 w-4" /> },
   { label: 'Saldo Layanan', href: '/saldo', icon: <Wallet className="h-4 w-4" /> },
-  { label: 'Premium Booster', href: '/booster', icon: <Rocket className="h-4 w-4" /> },
   { label: 'Add-on Akun', href: '/addon-akun', icon: <MailPlus className="h-4 w-4" /> },
   { label: 'Affiliate Tools', href: '/tools/affiliate', icon: <Share2 className="h-4 w-4" /> },
-  // Token Bank belum dipakai: top up per layanan sudah punya halaman sendiri.
-  // Menu dikunci dulu supaya member tidak masuk ke alur yang belum aktif.
-  { label: 'Beli Token', href: '/beli-token', icon: <ShoppingCart className="h-4 w-4" />, comingSoon: true },
+  { label: 'Routing Provider', href: '/manage/routing', icon: <GitBranch className="h-4 w-4" /> },
+  { label: 'Second Brain', href: '/tools/second-brain', icon: <Brain className="h-4 w-4" /> },
+  { label: 'Clip Genius', href: '/tools/clip-genius', icon: <Scissors className="h-4 w-4" /> },
   { label: 'Settings', href: '/settings', icon: <Settings className="h-4 w-4" /> },
   { label: 'Plugins', href: '/plugins', icon: <Puzzle className="h-4 w-4" /> },
 ]
 
 interface SidebarProps {
   collapsed?: boolean
+  onToggleMini?: () => void
   onClose?: () => void
 }
 
-export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
+export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarProps) {
   const location = useLocation()
   const navigate = useNavigate()
   const { user, token, logout } = useAuthStore()
   const addToast = useToastStore((state) => state.addToast)
   const syncUnread = useTokenSyncStore((s) => s.unread)
   const [pendingCount, setPendingCount] = useState(0)
-  // Mode mini = rail ikon (desktop). Berbeda dari prop `collapsed` yang dipakai
-  // App untuk menyembunyikan drawer di mobile.
-  const [mini, setMini] = useState(false)
+  // Satu state untuk dua tampilan: drawer tersembunyi di mobile, rail ikon
+  // (mini) di desktop. Dulu ada state lokal terpisah yang tidak sinkron.
+  const mini = collapsed
   const prevPendingRef = useRef<number | null>(null)
   const lastNotifiedRef = useRef(0)
 
@@ -202,6 +217,7 @@ export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
     { label: 'Affiliate', href: '/admin/affiliate', icon: <Share2 className="h-4 w-4" /> },
     { label: 'System Settings', href: '/admin/settings', icon: <SlidersHorizontal className="h-4 w-4" /> },
     { label: 'System Health', href: '/admin/health', icon: <Activity className="h-4 w-4" /> },
+    { label: 'Provider Status', href: '/admin/status', icon: <Gauge className="h-4 w-4" /> },
     { label: 'Notifications', href: '/admin/notifications', icon: <Bell className="h-4 w-4" /> },
   ]
 
@@ -295,7 +311,7 @@ export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
           <div className="flex w-full flex-col items-center gap-1">
             <img src="/favicon-64.png" alt="ARKXMotion" className="h-7 w-7 object-contain" />
             <button
-              onClick={() => setMini(false)}
+              onClick={() => onToggleMini?.()}
               className="grid h-5 w-10 place-items-center rounded-md border border-border bg-elevated text-muted-foreground transition hover:border-primary/40 hover:text-primary"
               title="Perluas menu"
               aria-label="Perluas menu"
@@ -313,7 +329,7 @@ export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
               <div className="mt-0.5 text-[9px] font-black uppercase tracking-[0.24em] text-muted-foreground">Studio</div>
             </div>
             <button
-              onClick={() => setMini(true)}
+              onClick={() => onToggleMini?.()}
               className="ml-auto hidden h-7 w-7 shrink-0 place-items-center rounded-lg border border-border/70 bg-elevated/60 text-muted-foreground transition hover:border-primary/35 hover:text-primary lg:grid"
               title="Perkecil menu"
               aria-label="Perkecil menu"

@@ -43,9 +43,8 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
   createpulse: [
     { value: 'cp:dreamina-seedance-2.0', label: 'Seedance 2.0 Fast', cr: 22, provider: 'createpulse', apiModel: 'dreamina-seedance-2.0' },
   ],
-  muse: [
-    { value: 'ms:muse-video', label: 'Muse Video — s/d 30s (MuseAI)', cr: 1500, provider: 'muse', apiModel: 'muse-video' },
-  ],
+  // MuseAI disembunyikan sementara — katalog model dikosongkan (tipe tetap ada).
+  muse: [],
   weavy: [],
   framia: [
     { value: 'framia:gemini-omni-flash', label: 'Gemini Omni Flash (Framia)', cr: 20, provider: 'framia' },
@@ -392,18 +391,7 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
     ],
   },
   weavy: {},
-  muse: {
-    'ms:muse-video': [
-      { value: 'd5', label: '5 detik', mult: 1, duration: 5 },
-      { value: 'd10', label: '10 detik', mult: 1, duration: 10 },
-      { value: 'd15', label: '15 detik', mult: 1, duration: 15 },
-      { value: 'd30', label: '30 detik', mult: 1, duration: 30 },
-    ],
-    default: [
-      { value: 'd10', label: '10 detik', mult: 1, duration: 10 },
-      { value: 'd30', label: '30 detik', mult: 1, duration: 30 },
-    ],
-  },
+  muse: {},
   framia: {
     'framia:gemini-omni-flash': [
       { value: '720p-10s', label: '720p · 10s', mult: 2, duration: 10, resolution: '720p', cr: 45 },

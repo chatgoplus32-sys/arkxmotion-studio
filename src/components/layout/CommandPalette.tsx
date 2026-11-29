@@ -27,6 +27,7 @@ interface CmdItem {
 const COMMANDS: CmdItem[] = [
   { id: 'dashboard', label: 'Dashboard', keywords: ['dashboard','beranda','home','statistik'], route: '/dashboard', icon: LayoutDashboard, group: 'Navigasi' },
   { id: 'quick-start', label: 'Quick Start', keywords: ['start','mulai','panduan','belajar'], route: '/quick-start', icon: Rocket, group: 'Navigasi' },
+  { id: 'command', label: 'Command Center', keywords: ['command','shortcut','keyboard','perintah'], route: '/command', icon: CommandIcon, group: 'Navigasi' },
   { id: 'hasil', label: 'Hasil Generate', keywords: ['hasil','gallery','assets','media','output'], route: '/hasil', icon: FileText, group: 'Navigasi' },
   { id: 'saldo', label: 'Top Up & Saldo', keywords: ['topup','saldo','kredit','token','isi'], route: '/saldo', icon: CreditCard, group: 'Navigasi' },
   { id: 'queue', label: 'Antrean Generate', keywords: ['antrean','queue','job','antrian','proses'], route: '/queue', icon: ListOrdered, group: 'Navigasi' },
@@ -57,7 +58,7 @@ const COMMANDS: CmdItem[] = [
   { id: 'h3-music-avatar', label: 'H3 Music Avatar', keywords: ['h3','avatar','musik','lagu'], route: '/generate/h3-music-avatar', icon: AudioLines, group: 'Generate', proOnly: true },
   { id: 'clone-voice', label: 'Clone Voice', keywords: ['clone','voice','suara','vokal'], route: '/generate/clone-voice', icon: Mic, group: 'Generate' },
   { id: 'dola-chat', label: 'Dola Chat', keywords: ['dola','chat','obrolan','tanya'], route: '/generate/dola-chat', icon: Sparkles, group: 'Generate' },
-  { id: 'auto-motion', label: 'ARKX AUTO Motion', keywords: ['auto','motion','animasi','gerakan'], route: '/generate/auto-motion', icon: Wand2, group: 'Generate' },
+  { id: 'auto-motion', label: 'ARKX AUTO Motion', keywords: ['auto','motion','animasi','gerakan'], route: '/generate/auto-motion', icon: Wand2, group: 'Generate', proOnly: true },
   { id: 'video-edit', label: 'ARKX AUTO Studio', keywords: ['auto','studio','edit','video'], route: '/generate/video-edit', icon: Clapperboard, group: 'Generate', proOnly: true },
   { id: 'arkx-health', label: 'ARKX Health Animasi', keywords: ['health','animasi','kesehatan','video'], route: '/generate/arkx-health', icon: HeartPulse, group: 'Generate', proOnly: true },
   { id: 'topup-createpulse', label: 'Top Up CreatePulse', keywords: ['topup','createpulse','saldo'], route: '/topup/createpulse', icon: CreditCard, group: 'Top Up' },
@@ -67,12 +68,15 @@ const COMMANDS: CmdItem[] = [
   { id: 'topup-runninghub', label: 'Top Up RunningHub', keywords: ['topup','runninghub','saldo'], route: '/topup/runninghub', icon: Wallet, group: 'Top Up' },
   { id: 'topup-manual', label: 'Top Up Manual', keywords: ['topup','manual','transfer','qris'], route: '/topup/manual', icon: CreditCard, group: 'Top Up' },
   { id: 'providers', label: 'Providers & API Keys', keywords: ['provider','api','key','token','balance'], route: '/providers', icon: Upload, group: 'Manajemen' },
-  { id: 'routing', label: 'Smart Routing', keywords: ['routing','route','auto','termurah'], route: '/manage/routing', icon: Route, group: 'Manajemen' },
+  { id: 'routing', label: 'Routing Provider', keywords: ['routing','route','auto','termurah'], route: '/manage/routing', icon: Route, group: 'Manajemen' },
+  { id: 'second-brain', label: 'Second Brain', keywords: ['brain','catatan','knowledge','notebook'], route: '/tools/second-brain', icon: FileText, group: 'Manajemen' },
+  { id: 'clip-genius', label: 'Clip Genius', keywords: ['clip','edit','video','genspark'], route: '/tools/clip-genius', icon: Scissors, group: 'Manajemen' },
   { id: 'settings', label: 'Settings', keywords: ['setting','pengaturan','config'], route: '/settings', icon: Settings, group: 'Manajemen' },
   { id: 'admin-users', label: 'Admin · User Management', keywords: ['admin','user','approve','member'], route: '/admin/users', icon: Users, group: 'Admin', adminOnly: true },
   { id: 'admin-analytics', label: 'Admin · Usage Analytics', keywords: ['admin','analytics','statistik','usage'], route: '/admin/analytics', icon: BarChart3, group: 'Admin', adminOnly: true },
   { id: 'admin-activity', label: 'Admin · Activity Feed', keywords: ['admin','activity','log','history'], route: '/admin/activity', icon: Activity, group: 'Admin', adminOnly: true },
   { id: 'admin-health', label: 'Admin · System Health', keywords: ['admin','health','server','cpu','ram'], route: '/admin/health', icon: Activity, group: 'Admin', adminOnly: true },
+  { id: 'admin-status', label: 'Admin · Provider Status', keywords: ['admin','provider','status','maintenance'], route: '/admin/status', icon: Activity, group: 'Admin', adminOnly: true },
   { id: 'admin-credits', label: 'Admin · Credit Management', keywords: ['admin','credit','token','balance'], route: '/admin/credits', icon: Coins, group: 'Admin', adminOnly: true },
   { id: 'admin-membership', label: 'Admin · Membership', keywords: ['admin','membership','pro','paket'], route: '/admin/membership', icon: Users, group: 'Admin', adminOnly: true },
   { id: 'admin-tokens', label: 'Admin · Upload Token', keywords: ['admin','token','upload','key'], route: '/admin/tokens', icon: KeyRound, group: 'Admin', adminOnly: true },
@@ -159,8 +163,14 @@ export default function CommandPalette() {
       returnFocusRef.current = document.activeElement as HTMLElement | null
       setQuery('')
       setSelected(0)
-      setTimeout(() => inputRef.current?.focus(), 30)
-      return
+      // Kunci scroll halaman saat palette terbuka (focus trap ditangani di onKey).
+      const prevOverflow = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+      const timer = window.setTimeout(() => inputRef.current?.focus(), 30)
+      return () => {
+        window.clearTimeout(timer)
+        document.body.style.overflow = prevOverflow
+      }
     }
     const prev = returnFocusRef.current
     if (prev?.isConnected) prev.focus()
@@ -208,6 +218,8 @@ export default function CommandPalette() {
             placeholder="Cari tools, halaman, atau menu… (mis. ‘motion’)"
             className="h-14 flex-1 bg-transparent text-[15px] text-white placeholder-white/30 outline-none"
             aria-label="Cari perintah"
+            aria-controls="arkx-command-list"
+            aria-activedescendant={filtered[selected] ? `cmd-${filtered[selected].id}` : undefined}
           />
           <kbd className="hidden rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-[10px] font-mono text-white/40 sm:block">ESC</kbd>
           <button onClick={() => setOpen(false)} className="rounded-lg p-1.5 text-white/40 hover:bg-white/[0.06] hover:text-white" aria-label="Tutup">
@@ -216,7 +228,7 @@ export default function CommandPalette() {
         </div>
 
         {/* Results */}
-        <div ref={listRef} className="max-h-[52vh] overflow-y-auto p-2">
+        <div ref={listRef} id="arkx-command-list" role="listbox" className="max-h-[52vh] overflow-y-auto p-2">
           {filtered.length === 0 ? (
             <div className="py-8 text-center text-sm text-white/35">Tidak ada hasil untuk “{query}”</div>
           ) : (
@@ -231,6 +243,9 @@ export default function CommandPalette() {
                   return (
                     <button
                       key={cmd.id}
+                      id={`cmd-${cmd.id}`}
+                      role="option"
+                      aria-selected={active}
                       data-index={idx}
                       onClick={() => runCommand(cmd)}
                       onMouseEnter={() => setSelected(idx)}
