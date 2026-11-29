@@ -438,7 +438,7 @@ export default function TextToImagePage() {
       <PageHeader
         eyebrow="Generate"
         title="Image"
-        highlight="Gallery"
+        highlight="Generator"
         desc="Buat gambar dari teks/prompt menggunakan AI Leonardo. Pilih model dan pengaturan yang diinginkan."
       />
 
