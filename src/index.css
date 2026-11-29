@@ -240,3 +240,43 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── Identitas brand ARKXMOTION (dark neon) ───────────────────────────── */
+@keyframes arkx-shimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+.brand-hairline {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, #00a8ff, #00d4ff, #8b5cf6, #00a8ff);
+  background-size: 200% 100%;
+  animation: arkx-shimmer 8s linear infinite;
+  opacity: 0.9;
+}
+
+.arkx-brand-mark {
+  background: linear-gradient(135deg, #00a8ff, #00d4ff 55%, #8b5cf6);
+  box-shadow: 0 0 18px rgba(0, 168, 255, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.app-header::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(0, 168, 255, 0.55), rgba(139, 92, 246, 0.4), transparent);
+  pointer-events: none;
+}
+
+.brand-wordmark {
+  letter-spacing: 0.18em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brand-hairline { animation: none; }
+}

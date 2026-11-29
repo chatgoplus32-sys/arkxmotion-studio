@@ -218,6 +218,7 @@ export default function DashboardPage() {
 
       {/* ============ HERO — PANEL AKSI CEPAT ============ */}
       <section className="relative overflow-hidden rounded-[26px] border border-cyan-400/25 bg-[#050A15] shadow-[0_0_60px_rgba(0,102,255,0.28)]">
+        <div className="brand-hairline" aria-hidden="true" />
         <img
           src="/landing/hero-fantasy.webp"
           alt=""
@@ -227,9 +228,18 @@ export default function DashboardPage() {
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#050A15] via-[#050A15]/85 to-transparent" />
 
         <div className="relative p-5 sm:p-6 lg:p-7 max-w-[680px]">
-          <div className="flex items-center gap-2 text-[11px] font-black uppercase tracking-[0.24em] text-cyan-300">
-            <Sparkles className="h-3.5 w-3.5" /> ARKXMOTION STUDIO
+          <div className="flex items-center gap-2.5">
+            <span className="arkx-brand-mark grid h-8 w-8 shrink-0 place-items-center rounded-[10px] text-[#050510]">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <span className="flex min-w-0 flex-col leading-none">
+              <span className="brand-text brand-wordmark text-[12px] font-black">ARKXMOTION</span>
+              <span className="mt-1 text-[8px] font-bold uppercase tracking-[0.34em] text-cyan-200/45">STUDIO</span>
+            </span>
           </div>
+          <p className="mt-2.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-cyan-100/40">
+            Web · Image · Video — satu workspace untuk semua ide kamu.
+          </p>
           <h1 className="mt-2 text-[26px] font-black italic leading-[1] tracking-tight sm:text-[32px]">
             <span className="bg-gradient-to-r from-white via-cyan-100 to-cyan-200 bg-clip-text text-transparent">{greeting}, {(user as any)?.name || 'Kreator'}</span>
           </h1>

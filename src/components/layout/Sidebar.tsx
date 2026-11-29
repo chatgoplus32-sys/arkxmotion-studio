@@ -274,7 +274,8 @@ export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
       )}
     >
       {/* Logo */}
-      <div className="flex items-center gap-2.5 h-14 px-4 border-b border-border">
+      <div className="relative flex items-center gap-2.5 h-14 px-4 border-b border-border">
+        <span className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-cyan-400/50 to-transparent" aria-hidden="true" />
         {collapsed ? (
           <img src="/favicon-64.png" alt="ARKXMotion" className="w-8 h-8 object-contain" />
         ) : (

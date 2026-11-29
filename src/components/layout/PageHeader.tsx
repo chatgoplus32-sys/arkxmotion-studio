@@ -21,15 +21,18 @@ const PageHeader = forwardRef<HTMLDivElement, PageHeaderProps>(
         )}
         {...props}
       >
-        {/* Dekorasi gradient blob */}
+        {/* Identitas brand + dekorasi gradient */}
+        <div className="brand-hairline" aria-hidden="true" />
         <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-[#00A8FF]/10 blur-3xl" />
         <div className="pointer-events-none absolute -left-10 bottom-0 h-32 w-32 rounded-full bg-[#8B5CF6]/10 blur-3xl" />
 
         <div className="relative min-w-0">
           {eyebrow && (
-            <div className="mb-2 flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.22em] text-cyan-300/80">
-              <Sparkles className="h-3 w-3" />
-              {eyebrow}
+            <div className="mb-2 flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.22em]">
+              <span className="arkx-brand-mark grid h-4 w-4 shrink-0 place-items-center rounded-[5px] text-[#050510]">
+                <Sparkles className="h-2.5 w-2.5" />
+              </span>
+              <span className="brand-text">{eyebrow}</span>
             </div>
           )}
           <h1 className="font-display text-[24px] font-black italic leading-[1.1] tracking-tight md:text-[30px]">

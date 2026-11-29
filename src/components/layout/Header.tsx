@@ -16,7 +16,7 @@ interface HeaderProps {
 
 export function Header({ title, subtitle, actions, collapsed, onToggleSidebar }: HeaderProps) {
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:px-6 lg:px-8">
+    <header className="app-header sticky top-0 z-30 flex h-14 items-center border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:px-6 lg:px-8">
       <div className="mx-auto flex h-full w-full max-w-[1520px] items-center gap-2 sm:gap-4">
         <Button
           variant="ghost"
