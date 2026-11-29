@@ -116,8 +116,13 @@ jobs:
             print('   .env diperbarui (nilai tidak dicetak)')
             PYENV
 
-            echo "📦 Memasang dependencies..."
-            npm install
+            echo "📦 Memasang dependencies (npm ci — lockfile adalah sumber kebenaran)..."
+            # `npm install` mempertahankan versi lama di node_modules VPS, sehingga
+            # build produksi bisa menyimpang dari lockfile (mis. Tailwind versi
+            # lama menghasilkan hash CSS berbeda). `npm ci` membersihkan dan
+            # memasang persis sesuai package-lock.json. Gagal di sini = deploy
+            # dibatalkan sebelum restart, jadi versi lama tetap melayani.
+            npm ci
 
             echo "🔎 Gerbang 1 — identifier tak terdefinisi..."
             node scripts/check-undefined.mjs

@@ -360,7 +360,9 @@ print('\n✅ Files uploaded!')
 
 # Restart server
 print('\n🔄 Restarting server...')
-stdin, stdout, stderr = c.exec_command(f'cd {REMOTE_DIR} && npm install --production=false 2>&1 | tail -5', timeout=120)
+# `npm ci` memasang persis sesuai lockfile (sama seperti workflow GitHub Actions),
+# supaya build VPS tidak menyimpang dari build lokal karena node_modules lama.
+stdin, stdout, stderr = c.exec_command(f'cd {REMOTE_DIR} && npm ci --include=dev 2>&1 | tail -5', timeout=180)
 out = stdout.read().decode('utf-8', errors='replace')
 print(out)
 
