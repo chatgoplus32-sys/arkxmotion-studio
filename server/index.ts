@@ -3,6 +3,7 @@
 // membuat nilainya terbaca. Penjelasan lengkap ada di server/env.ts.
 import './env.js'
 
+import { execFileSync } from 'child_process'
 import { fileURLToPath } from 'url'
 import path from 'path'
 import express from 'express'
@@ -214,6 +215,30 @@ app.get("/api/health/live", (_req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString(), uptime: process.uptime() })
 })
 
+// Versi yang sedang dilayani — dipakai untuk membedakan "frontend baru,
+// backend lama" tanpa harus masuk VPS dan membaca log deploy.
+const DEPLOY_SHA = (() => {
+  try {
+    return execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+      cwd: process.cwd(), encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+  } catch {
+    return process.env.DEPLOY_SHA || 'unknown'
+  }
+})()
+
+app.get("/api/health/deploy", (_req, res) => {
+  const uptime = process.uptime()
+  res.json({
+    status: "ok",
+    commit: DEPLOY_SHA,
+    startedAt: new Date(Date.now() - uptime * 1000).toISOString(),
+    uptime,
+    pid: process.pid,
+    nodeEnv: process.env.NODE_ENV || 'development',
+  })
+})
+
 app.get("/api/health", async (_req, res) => {
   try {
     const health = await checkHealth()
@@ -258,6 +283,19 @@ app.get('/api/admin/public/maintenance', (_req, res) => {
 // rute ini mati justru di lingkungan yang paling membutuhkannya — dan hanya di
 // production, karena di dev catch-all itu tidak dipasang.
 app.get("/api/backup/status", authenticateToken, requireAdmin, (_req, res) => {
+  res.json(getBackupStatus())
+})
+
+// Diagnostik lokal untuk gerbang deploy: endpoint admin di atas butuh token,
+// sehingga skrip di VPS selalu mendapat 401. Varian ini HANYA bisa dipanggil
+// dari loopback dan tanpa header proxy (script curl langsung di VPS).
+app.get("/api/backup/status/local", (req, res) => {
+  const ip = req.ip || req.socket.remoteAddress || ''
+  const loopback = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1'
+  if (!loopback || req.headers['x-forwarded-for']) {
+    res.status(403).json({ error: 'Local only' })
+    return
+  }
   res.json(getBackupStatus())
 })
 

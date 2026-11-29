@@ -53,7 +53,7 @@ newest_snapshot() {
 sebab_backup() {
   echo ""
   echo "--- status backup saat ini ---"
-  curl -s --max-time 10 "$BASE_URL/api/backup/status" 2>/dev/null || echo "(tidak bisa menghubungi $BASE_URL/api/backup/status)"
+  curl -s --max-time 10 "$BASE_URL/api/backup/status/local" 2>/dev/null || echo "(tidak bisa menghubungi $BASE_URL/api/backup/status/local)"
   echo ""
   echo "--- 5 berkas terbaru di $BACKUP_DIR ---"
   local f

@@ -25,7 +25,7 @@ const ROOT = path.join(__dirname, '..')
 const GATE = path.join(ROOT, 'scripts', 'check-prod-env.sh')
 
 const server = http.createServer((req, res) => {
-  if (req.url === '/api/backup/status') {
+  if (req.url === '/api/backup/status' || req.url === '/api/backup/status/local') {
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ startup: { outcome: 'not-run', reason: 'NODE_ENV=(tidak diset)' } }))
     return

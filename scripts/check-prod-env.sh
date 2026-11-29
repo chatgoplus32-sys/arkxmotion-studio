@@ -62,8 +62,8 @@ diagnosis() {
     echo "   (ecosystem.config.cjs tidak ditemukan di $(pwd))"
   fi
   echo ""
-  echo "--- laporan aplikasi sendiri: $BASE_URL/api/backup/status ---"
-  curl -s --max-time 10 "$BASE_URL/api/backup/status" 2>/dev/null \
+  echo "--- laporan aplikasi sendiri: $BASE_URL/api/backup/status/local ---"
+  curl -s --max-time 10 "$BASE_URL/api/backup/status/local" 2>/dev/null \
     || echo "   (tidak bisa menghubungi $BASE_URL)"
   echo ""
   echo "Perbaikannya: jalankan restart lewat berkas yang mendeklarasikannya —"

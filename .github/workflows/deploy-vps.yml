@@ -167,9 +167,33 @@ jobs:
             # mengirim konfigurasi MENTAH ke daemon, dan daemon tidak bisa
             # me-resolve script relatif di dalamnya — 17 Sep 2026 seluruh /api
             # produksi 502 dan tidak pulih sendiri karena itu.
+            # PID yang MEMEGANG port 6000 — bukan PID yang dilaporkan pm2.
+            # Ini akar masalah 29 Nov 2026: pm2 start sukses, tapi proses lama
+            # tetap menyimpan port, sehingga health menjawab dari kode basi.
+            port_pid() {
+              if command -v fuser >/dev/null 2>&1; then
+                fuser -n tcp 6000 2>/dev/null | tr -d ' '
+              elif command -v ss >/dev/null 2>&1; then
+                ss -ltnp 2>/dev/null | grep ':6000 ' | sed -n 's/.*pid=\([0-9]*\).*/\1/p' | head -1
+              fi
+            }
+            OLD_PID="$(port_pid)"
+
             pm2 delete arkxmotion >/dev/null 2>&1 || true
             pm2 start ecosystem.config.cjs
             pm2 save
+
+            NEW_PID="$(port_pid)"
+            if [ -n "$OLD_PID" ] && [ "$NEW_PID" = "$OLD_PID" ]; then
+              echo "⚠️  Port 6000 masih dipegang proses lama ($OLD_PID) — paksa lepas & start ulang"
+              kill -9 "$OLD_PID" 2>/dev/null || true
+              sleep 1
+              pm2 delete arkxmotion >/dev/null 2>&1 || true
+              pm2 start ecosystem.config.cjs
+              pm2 save
+              NEW_PID="$(port_pid)"
+            fi
+            echo "   PID port 6000: ${OLD_PID:-(kosong)} -> ${NEW_PID:-(kosong)}"
 
             # Jangan tinggalkan produksi mati: kalau setelah itu server tetap
             # tidak menjawab, nyalakan langsung dengan environment eksplisit.
@@ -208,3 +232,15 @@ jobs:
             fi
 
             echo "✅ Deploy selesai pada $(date)"
+
+      - name: Notifikasi kegagalan deploy
+        if: failure()
+        run: |
+          if [ -z "${{ secrets.DEPLOY_WEBHOOK_URL }}" ]; then
+            echo "DEPLOY_WEBHOOK_URL belum diset — notifikasi dilewati."
+            exit 0
+          fi
+          echo "Mengirim notifikasi kegagalan deploy..."
+          curl -sS --max-time 15 -X POST -H 'Content-Type: application/json' \
+            -d '{"text":"❌ Deploy ARKXMotion gagal: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}' \
+            "${{ secrets.DEPLOY_WEBHOOK_URL }}"

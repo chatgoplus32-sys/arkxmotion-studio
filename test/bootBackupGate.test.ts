@@ -37,7 +37,7 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({ status: 'ok', timestamp: new Date().toISOString(), uptime }))
     return
   }
-  if (req.url === '/api/backup/status') {
+  if (req.url === '/api/backup/status' || req.url === '/api/backup/status/local') {
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ local: { count: 1 }, r2: {}, scheduler: {} }))
     return
