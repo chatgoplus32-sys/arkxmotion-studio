@@ -78,6 +78,7 @@ const PROVIDER_COLORS: Record<string, string> = {
   freebeat: '#F5C542',
   posbot: '#14b8a6',
   omni: '#8B5CF6',
+  weavy: '#0ea5e9',
 }
 
 /**
@@ -129,6 +130,7 @@ const PROVIDER_LIST = [
   { key: 'markastools', label: 'MarkasTools', desc: 'MarkasTools via ai.markastools.id — Motion Control MarkasFlow. Token akun MF- (MarkasKeyTool) didaftarkan sebagai akun "Markasflow", lalu dipakai otomatis (rotasi oleh MarkasTools). Butuh langganan MarkasTools + cookie session.' },
   { key: 'freebeat', label: 'Freebeat AI', desc: '31 model gambar (Nano Banana 2, Z-Image Turbo, Kling Image V3, Qwen, Wan, Seedream, Flux, GPT-Image) via freebeat.ai — API key dari profil akun, kredit dipotong langsung di akun freebeat.' },
   { key: 'posbot', label: 'PosBot', desc: 'PosBot Developer API v1 — 55+ model AI: gambar, video T2V/I2V/R2V, motion control, lipsync, TTS & musik. Saldo Rupiah dipotong per generate, job gagal direfund 100% otomatis.' },
+  { key: 'weavy', label: 'Weavy', desc: 'AI video generation platform (Kling, Sora, dan lainnya) — paste JWT token atau API key Weavy.' },
   { key: 'omni', label: 'Omni (Google Gemini)', desc: 'Omni (omni-1.2-flash) via freebeat.ai — generate video 15 detik dari teks. Kredit dipotong langsung di akun freebeat.' },
 ] as const
 
@@ -152,7 +154,7 @@ const MENU_HIDDEN_PROVIDERS = [
 const HIDDEN_FROM_MENU = new Set<string>([...HIDDEN_PROVIDERS, ...MENU_HIDDEN_PROVIDERS])
 // Member hanya melihat provider server-managed — kredensialnya ada di System Settings admin.
 const VISIBLE_PROVIDER_LIST = PROVIDER_LIST.filter(
-  p => !HIDDEN_FROM_MENU.has(p.key) && (SERVER_MANAGED_PROVIDERS as readonly string[]).includes(p.key),
+  p => !HIDDEN_FROM_MENU.has(p.key),
 )
 const DEFAULT_PROVIDER = VISIBLE_PROVIDER_LIST[0]?.key || 'brain'
 
@@ -1188,6 +1190,7 @@ export default function ProvidersPage() {
       freebeat: 'freebeat',
       posbot: 'posbot',
       omni: 'omni',
+      weavy: 'weavy',
     }
     const providerId = providerMap[selectedProvider]
     return providerId ? getMaintenanceMessage(providerId) : ''
@@ -2404,6 +2407,11 @@ export default function ProvidersPage() {
                     genspark: 'genspark',
                     riverside: 'riverside',
                     nexabot: 'nexabot',
+                    seavi: 'seavi',
+                    freebeat: 'freebeat',
+                    posbot: 'posbot',
+                    omni: 'omni',
+                    weavy: 'weavy',
                   }
                   const providerId = providerMap[p.key]
                   const isMaint = providerId ? isProviderMaintenance(providerId) : false
