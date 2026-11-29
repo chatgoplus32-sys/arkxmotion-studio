@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../vercel-types.ts'
 
 const MAGNIFIC_API = 'https://api.magnific.com'
 

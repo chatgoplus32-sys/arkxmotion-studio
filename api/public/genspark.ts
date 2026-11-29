@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../vercel-types.ts'
 
 const GENSPARK_BASE = 'https://www.genspark.ai'
 

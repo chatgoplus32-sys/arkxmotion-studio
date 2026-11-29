@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../vercel-types.ts'
 
 const CREATOMATE_BASE = 'https://api.creatomate.com/v1'
 

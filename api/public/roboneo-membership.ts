@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../vercel-types.ts'
 
 const PROXY_URL = 'https://roboneo-proxy.chatgoplus32.workers.dev'
 const TRACKING_TOKEN = process.env.ROBONEO_TRACKING_TOKEN || '45C30555F10E49629098A75F95828DA6'

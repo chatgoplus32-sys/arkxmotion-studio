@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from './vercel-types.ts'
 import jwt from 'jsonwebtoken'
 import { neon } from '@neondatabase/serverless'
 import { CREATEPULSE_MIN_TOPUP, getCreatepulseCharge } from '../shared/pricing.js'

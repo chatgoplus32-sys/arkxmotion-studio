@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from './vercel-types.ts'
 import jwt from 'jsonwebtoken'
 import crypto from 'crypto'
 import { neon } from '@neondatabase/serverless'

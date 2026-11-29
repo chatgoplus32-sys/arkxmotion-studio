@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../vercel-types.ts'
 import formidable from 'formidable'
 import type { IncomingMessage } from 'http'
 import fs from 'fs'

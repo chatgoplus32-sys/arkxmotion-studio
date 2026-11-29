@@ -10,7 +10,7 @@
 // Varian ber-scope (Premium Booster) membebaskan keluarga model tertentu —
 // lihat isBoosterModelName di shared/pricing.ts — dan bukan sisanya; keputusan
 // itu dibuat server lewat daftar slug, bukan dari klaim klien.
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from './vercel-types.ts'
 import jwt from 'jsonwebtoken'
 import { neon } from '@neondatabase/serverless'
 import {

@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../vercel-types.ts'
 import { callCreatepulseUpstream } from '../../shared/createpulseUpstream.js'
 
 // ─── Proxy CreatePulse (versi Vercel) ───────────────────────────────────────

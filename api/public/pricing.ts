@@ -2,7 +2,7 @@
 // Cermin dari server/routes/publicPricing.ts. Tanpa autentikasi dan tanpa
 // menulis apa pun ke DB: kalau `app_settings` belum ada, harga NexaBot jatuh ke
 // default dari shared/pricing.ts (bukan error).
-import type { VercelRequest, VercelResponse } from '@vercel/node'
+import type { VercelRequest, VercelResponse } from '../vercel-types.ts'
 import { neon } from '@neondatabase/serverless'
 import {
   CREATEPULSE_MIN_TOPUP,
