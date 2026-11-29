@@ -1,5 +1,5 @@
 import { ReactNode } from 'react'
-import { PanelLeftClose, PanelLeft, Search, Sparkles } from 'lucide-react'
+import { PanelLeftClose, PanelLeft, Search, Sparkles, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { NotificationPanel } from '@/components/ui/NotificationPanel'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
@@ -8,6 +8,7 @@ import { AccountStatus } from './AccountStatus'
 
 interface HeaderProps {
   title?: string
+  section?: string
   subtitle?: string
   actions?: ReactNode
   collapsed?: boolean
@@ -18,16 +19,18 @@ const SHORTCUT_LABEL = /Mac|iPhone|iPad/i.test(
   typeof navigator === 'undefined' ? '' : navigator.userAgent
 ) ? '⌘K' : 'Ctrl K'
 
-export function Header({ title, subtitle, actions, collapsed, onToggleSidebar }: HeaderProps) {
+export function Header({ title, section, subtitle, actions, collapsed, onToggleSidebar }: HeaderProps) {
   return (
     <header className="app-header sticky top-0 z-30 flex h-14 items-center border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:px-6 lg:px-8">
       <div className="mx-auto flex h-full w-full max-w-[1520px] items-center gap-2 sm:gap-4">
         <Button
           variant="ghost"
           size="icon"
-          className="shrink-0 lg:hidden"
+          className="shrink-0"
           onClick={onToggleSidebar}
           aria-label={collapsed ? 'Buka menu' : 'Tutup menu'}
+          aria-expanded={!collapsed}
+          aria-controls="main-sidebar"
         >
           {collapsed ? <PanelLeft className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
         </Button>
@@ -40,16 +43,25 @@ export function Header({ title, subtitle, actions, collapsed, onToggleSidebar }:
           <span className="brand-text brand-wordmark hidden text-[11px] font-black text-white/90 sm:inline">ARKXMOTION</span>
         </span>
 
-        {title && (
-          <div className="flex-1 min-w-0">
-            <h1 className="text-base font-semibold truncate">{title}</h1>
-            {subtitle && (
-              <p className="text-xs text-muted-foreground truncate">{subtitle}</p>
-            )}
-          </div>
+        {title ? (
+          <>
+            {/* Di HP judul tetap berada di PageHeader halaman masing-masing. */}
+            <div className="flex-1 lg:hidden" />
+            <div className="hidden min-w-0 flex-1 lg:block">
+              {section && (
+                <nav aria-label="Breadcrumb" className="mb-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+                  <span>{section}</span>
+                  <ChevronRight className="h-3 w-3" aria-hidden />
+                  <span className="text-foreground/70">{title}</span>
+                </nav>
+              )}
+              <div className="truncate text-sm font-semibold">{title}</div>
+              {subtitle && <p className="truncate text-xs text-muted-foreground">{subtitle}</p>}
+            </div>
+          </>
+        ) : (
+          <div className="flex-1" />
         )}
-
-        {!title && <div className="flex-1" />}
 
         <div className="flex items-center gap-1 sm:gap-2">
           {actions}

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { Sidebar, Header } from '@/components/layout'
 import { KeepAliveRoutes } from '@/components/layout/KeepAliveRoutes'
 import CommandPalette from '@/components/layout/CommandPalette'
@@ -16,6 +16,7 @@ import { useToastStore } from '@/stores/toastStore'
 import { isRiversideJwtNearExpiry, refreshRiversideJwt } from '@/lib/riverside'
 import { pollAutoSyncQueues } from '@/lib/tokenAutoSync'
 import { startNexabotSessionMonitor } from '@/lib/nexabotSessionMonitor'
+import { getRouteInfo } from '@/lib/routeMeta'
 
 import LandingPage from '@/pages/LandingPage'
 import LoginPage from '@/pages/Login'
@@ -24,6 +25,22 @@ import RegisterStatusPage from '@/pages/RegisterStatus'
 import ForgotPasswordPage from '@/pages/ForgotPassword'
 import ResetPasswordPage from '@/pages/ResetPassword'
 import RouteMeta from '@/components/seo/RouteMeta'
+import NotFoundPage from '@/pages/NotFound'
+
+/** Header sadar-route — harus dirender di dalam <Router>. */
+function AppHeader() {
+  const { sidebarCollapsed, toggleSidebar } = useAppStore()
+  const { pathname } = useLocation()
+  const info = getRouteInfo(pathname)
+  return (
+    <Header
+      collapsed={sidebarCollapsed}
+      onToggleSidebar={toggleSidebar}
+      title={info.label}
+      section={info.section}
+    />
+  )
+}
 
 const DashboardPage = lazyWithRetry(() => import('@/pages/Dashboard'))
 const AssetsPage = lazyWithRetry(() => import('@/pages/Assets'))
@@ -181,12 +198,6 @@ export default function App() {
     }
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar() }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        const el = document.activeElement as HTMLElement | null
-        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return
-        e.preventDefault()
-        if (window.location.pathname !== '/command') window.location.assign('/command')
-      }
     }
     window.addEventListener('touchstart', onStart as any, { passive: true })
     window.addEventListener('touchmove', onMove as any, { passive: true })
@@ -217,17 +228,17 @@ export default function App() {
                     onClick={toggleSidebar}
                   />
                 )}
-                <div className={cn(
-                  'fixed lg:sticky top-0 z-50 h-screen transition-transform duration-300 lg:translate-x-0',
-                  sidebarCollapsed ? '-translate-x-full' : 'translate-x-0'
-                )}>
-                  <Sidebar collapsed={false} onClose={closeMobileSidebar} />
+                <div
+                  id="main-sidebar"
+                  className={cn(
+                    'fixed lg:sticky top-0 z-50 h-screen transition-transform duration-300 lg:translate-x-0',
+                    sidebarCollapsed ? '-translate-x-full' : 'translate-x-0'
+                  )}
+                >
+                  <Sidebar collapsed={sidebarCollapsed} onClose={closeMobileSidebar} />
                 </div>
                 <div className="flex-1 flex flex-col min-w-0">
-                  <Header
-                    collapsed={sidebarCollapsed}
-                    onToggleSidebar={toggleSidebar}
-                  />
+                  <AppHeader />
                   <CommandPalette />
                   <main className="flex-1 overflow-auto p-4 sm:p-6 lg:p-8">
                     <div className="mx-auto w-full max-w-[1520px]">
@@ -299,6 +310,7 @@ export default function App() {
                         <Route path="/admin/settings" element={<AdminSystemSettingsPage />} />
                         <Route path="/admin/health" element={<AdminSystemHealthPage />} />
                         <Route path="/admin/notifications" element={<AdminNotificationsPage />} />
+                        <Route path="*" element={<NotFoundPage />} />
                     </KeepAliveRoutes>
                     </div>
                   </main>

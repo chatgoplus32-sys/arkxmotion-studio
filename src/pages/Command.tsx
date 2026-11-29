@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo } from 'react'
+import { useState, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PageContent } from '@/components/layout'
 import { Card, CardContent } from '@/components/ui'
@@ -46,15 +46,6 @@ export default function CommandPage() {
     const q = filter.toLowerCase()
     return workflows.filter(w => w.label.toLowerCase().includes(q) || w.keywords.some(k=>q.includes(k)) || w.description.toLowerCase().includes(q))
   }, [filter])
-
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); textareaRef.current?.focus() }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); }
-    }
-    window.addEventListener('keydown', h)
-    return () => window.removeEventListener('keydown', h)
-  }, [])
 
   const analyzePrompt = (text: string) => {
     const lower = text.toLowerCase()

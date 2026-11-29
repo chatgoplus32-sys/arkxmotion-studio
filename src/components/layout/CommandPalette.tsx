@@ -91,6 +91,9 @@ export default function CommandPalette() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        const el = document.activeElement as HTMLElement | null
+        const typing = el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
+        if (typing && !open) return
         e.preventDefault()
         setOpen(o => !o)
       } else if (e.key === 'Escape') {
@@ -104,7 +107,7 @@ export default function CommandPalette() {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('arkx:open-palette', onOpen)
     }
-  }, [])
+  }, [open])
 
   useEffect(() => {
     if (open) {
