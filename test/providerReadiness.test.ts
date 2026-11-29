@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { isProviderCardReady } from '../src/lib/providerReadiness.js'
+import { isProviderCardReady, providerStatusLabel } from '../src/lib/providerReadiness.js'
 
 const keysKosong = {} as any
 
@@ -27,4 +27,23 @@ test('provider lain tidak berubah', () => {
   assert.equal(isProviderCardReady(input({ pid: 'nexabot', nexabotServerReady: true })), true)
   assert.equal(isProviderCardReady(input({ pid: 'seavi', seaviServerReady: true })), true)
   assert.equal(isProviderCardReady(input({ pid: 'roboneo' })), false)
+})
+
+test('member dengan saldo PosBot kosong diberi label perlu saldo, bukan perlu API key', () => {
+  assert.equal(
+    providerStatusLabel({ ready: false, serverReason: 'Saldo PosBot kosong — top up dulu, atau pakai API key PosBot milik Anda sendiri' }),
+    'Perlu saldo',
+  )
+})
+
+test('kunci server belum diatur admin diberi label belum tersedia', () => {
+  assert.equal(
+    providerStatusLabel({ ready: false, serverReason: 'Kunci PosBot milik server belum diatur admin' }),
+    'Belum tersedia',
+  )
+})
+
+test('tanpa alasan dari server, label lama tetap dipakai', () => {
+  assert.equal(providerStatusLabel({ ready: false, serverReason: null }), 'Perlu API key')
+  assert.equal(providerStatusLabel({ ready: true }), 'Siap dipakai')
 })

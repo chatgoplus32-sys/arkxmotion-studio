@@ -21,3 +21,15 @@ export function isProviderCardReady(input: ProviderCardReadiness): boolean {
     || (pid === 'seavi' && input.seaviServerReady)
     || (pid === 'posbot' && input.posbotServerReady)
 }
+
+/** Label status kartu: bedakan "belum ada saldo" dengan "belum ada API key". */
+export function providerStatusLabel(input: {
+  ready: boolean
+  serverReason?: string | null
+}): string {
+  if (input.ready) return 'Siap dipakai'
+  const reason = (input.serverReason || '').toLowerCase()
+  if (reason.includes('belum diatur admin')) return 'Belum tersedia'
+  if (/kosong|top up|saldo/.test(reason)) return 'Perlu saldo'
+  return 'Perlu API key'
+}

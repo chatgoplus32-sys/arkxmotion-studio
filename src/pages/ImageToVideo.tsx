@@ -57,7 +57,7 @@ import { formatRp } from '@/lib/payment'
 import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
 import { runNexabotJobWithSessionFallback } from './image-to-video/nexabotSessionFallback'
 import { runWithNexabotThrottleRetry, NexabotResultError, NEXADANCE_PROMPT_MAX } from '@/lib/nexabot'
-import { isProviderCardReady } from '@/lib/providerReadiness'
+import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadiness'
 
 // Voice default untuk mode Voice Over NexaBot — salah satu nama dari daftar
 // voice resmi NexaBot (GET /api/v1/modes → voices).
@@ -131,6 +131,8 @@ export default function ImageToVideoPage() {
   const seaviChargeIdRef = useRef<number | null>(null)
   // Kelayakan kunci server PosBot — dihitung relay, dikirim lewat /balance.
   const [posbotServerReady, setPosbotServerReady] = useState(false)
+  // Alasan bila belum memenuhi syarat (mis. saldo kosong) — dipakai untuk label kartu.
+  const [posbotServerReason, setPosbotServerReason] = useState<string | null>(null)
   // Saldo Rupiah wallet PosBot user. Null = belum dimuat / tamu.
   const [posbotWallet, setPosbotWallet] = useState<PosbotWallet | null>(null)
   // batch_id + usage_id potongan PosBot yang masih bisa di-refund bila gagal.
@@ -607,6 +609,11 @@ export default function ImageToVideoPage() {
   // wallet belum termuat/basi. Relay yang memutuskan kelayakan (saldo/admin)
   // dan mengembalikan pesan yang jelas bila kunci server belum diatur.
   const pakaiKunciServer = (SERVER_MANAGED_PROVIDERS as readonly string[]).includes(provider)
+  const summaryReady = provider === 'createpulse' || hasActiveKey || serverKeyReady
+  const summaryReason = provider === 'posbot'
+    ? posbotServerReason
+    : provider === 'nexabot' ? nbWallet?.server_key?.reason : null
+  const summaryLabel = providerStatusLabel({ ready: summaryReady, serverReason: summaryReason })
 
   const isVeoI2V = provider === 'firefly' && model.includes('veo') && !!imgFile
 
@@ -704,7 +711,10 @@ export default function ImageToVideoPage() {
     // dipakai" tidak baru muncul setelah diklik.
     fetchNexabotWallet(authToken).then((w) => { if (w) setNbWallet(w) }).catch(() => {})
     fetchSeaviWallet(authToken).then((w) => setSeaviServerReady(!!w?.server_key?.available)).catch(() => {})
-    fetchPosbotWallet(authToken).then((w) => setPosbotServerReady(!!w?.server_key?.available)).catch(() => {})
+    fetchPosbotWallet(authToken).then((w) => {
+      setPosbotServerReady(!!w?.server_key?.available)
+      setPosbotServerReason(w?.server_key?.reason || null)
+    }).catch(() => {})
   }, [provider, authToken])
 
   useEffect(() => {
@@ -3317,7 +3327,7 @@ export default function ImageToVideoPage() {
           <span className="text-base leading-none">💡</span>
           <p className="text-xs leading-relaxed text-muted-foreground">
             <b className="text-foreground">Baru pertama kali?</b> Pilih <b className="text-foreground">💜 CreatePulse</b> — sudah diatur admin, jadi tidak perlu API key.
-            <b className="text-foreground"> NexaBot</b> dan <b className="text-foreground">Seavi Labs</b> juga bisa dipakai tanpa API key kalau saldo/token layanan itu sudah diisi.
+            <b className="text-foreground"> NexaBot</b>, <b className="text-foreground">Seavi Labs</b>, dan <b className="text-foreground">PosBot</b> juga bisa dipakai tanpa API key kalau saldo/token layanan itu sudah diisi.
             Layanan lain perlu API key yang ditambahkan di menu <Link to="/providers" className="font-medium text-primary hover:underline">Providers</Link>.
           </p>
         </div>
@@ -3331,6 +3341,8 @@ export default function ImageToVideoPage() {
             const ready = isProviderCardReady({
               pid, keys, nexabotServerReady, seaviServerReady, posbotServerReady,
             })
+            const statusReason = pid === 'posbot' ? posbotServerReason : null
+            const statusLabel = providerStatusLabel({ ready, serverReason: statusReason })
 
             return (
               <button
@@ -3373,7 +3385,7 @@ export default function ImageToVideoPage() {
                       : 'border-amber-500/20 bg-amber-500/10 text-amber-500'
                   }`}>
                     <span className={`h-1.5 w-1.5 rounded-full ${ready ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                    {ready ? 'Siap dipakai' : 'Perlu API key'}
+                    <span title={statusReason || undefined}>{statusLabel}</span>
                   </span>
                 </div>
                 {nexabotPill && pid === 'nexabot' && !nexabotPill.text.includes('pay-as-you-go') && (
@@ -3405,8 +3417,11 @@ export default function ImageToVideoPage() {
             )}
           </div>
           <div>
-            Status: <b className={provider === 'createpulse' || hasActiveKey || serverKeyReady ? 'text-emerald-500' : 'text-amber-500'}>
-              {provider === 'createpulse' || hasActiveKey || serverKeyReady ? 'Siap dipakai' : 'Perlu API key'}
+            Status: <b
+              className={summaryReady ? 'text-emerald-500' : 'text-amber-500'}
+              title={summaryReason || undefined}
+            >
+              {summaryLabel}
             </b>
           </div>
           <button
