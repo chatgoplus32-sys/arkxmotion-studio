@@ -3,9 +3,15 @@ import type { RHTokenWallet } from '@/lib/runninghub'
 
 export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni'
 
-// MuseAI disembunyikan sementara dari UI member (menu, landing & Providers).
-// Kode backend/page tetap ada supaya bisa diaktifkan lagi dengan menghapus 'muse'.
-export const HIDDEN_PROVIDERS: ProviderId[] = ['muse']
+// Provider yang disembunyikan sementara dari UI member (menu, landing & Providers).
+// Kode backend/page & token tersimpan tetap ada supaya bisa diaktifkan lagi
+// dengan menghapus id dari daftar ini.
+// - muse    : disembunyikan sementara
+// - weavy   : API di-blok Cloudflare WAF dari semua IP server & CORS dari browser,
+//             generate tidak bisa tanpa ekstensi → disembunyikan sampai ada jalur
+//             server-side yang bisa tembus (pola clarify.ai butuh egress khusus).
+// - freebeat: disembunyikan sementara dari UI member.
+export const HIDDEN_PROVIDERS: ProviderId[] = ['muse', 'weavy', 'freebeat']
 
 /**
  * Member TIDAK mengelola kredensial — semuanya dipegang server dan diisi admin

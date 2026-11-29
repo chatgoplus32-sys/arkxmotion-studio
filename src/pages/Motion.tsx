@@ -125,7 +125,7 @@ const PROVIDERS = {
 }
 
 // Provider yang tersedia di halaman Motion Control.
-const MOTION_PROVIDER_IDS = ['runninghub', 'seavi', 'posbot', 'weavy'] as const
+const MOTION_PROVIDER_IDS = ['runninghub', 'seavi', 'posbot'] as const
 type MotionProviderId = (typeof MOTION_PROVIDER_IDS)[number]
 
 const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: string; note: string; recommended?: boolean }> = {
@@ -145,11 +145,6 @@ const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: st
     tagline: 'Bayar pakai saldo Rupiah PosBot',
     note: 'Mode V2V: 1 video referensi (maks 30 dtk, ≥340×340) + 1 gambar karakter. Perlu API key pb_live_… dari bot Telegram PosBot → menu Developer API. Saldo dipotong Rupiah per generate, job gagal direfund 100% otomatis. Suara video referensi ditempel ulang di browser karena model motion tidak membawa audio.',
   },
-  weavy: {
-    name: 'Weavy',
-    tagline: 'Bayar pakai kredit Weavy',
-    note: 'Butuh JWT token atau API key Weavy. Input di halaman Providers.',
-  },
 }
 
 // Default model tiap provider: pilih yang paling murah, bukan yang pertama di daftar.
@@ -157,7 +152,6 @@ const MOTION_RECOMMENDED_MODEL: Record<MotionProviderId, string> = {
   runninghub: 'rh:std:2.6',
   seavi: 'sv:motion_control_v3_server19_15dtk',
   posbot: 'pb:motion_control_std',
-  weavy: 'wv:kling-v3-std',
 }
 
 // Aksi charge yang dipakai tiap key RunningHub di menu ini — harga efektifnya
