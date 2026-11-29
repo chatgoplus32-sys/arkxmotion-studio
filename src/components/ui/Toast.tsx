@@ -40,19 +40,21 @@ function ToastItem({ toast, onRemove }: { toast: { id: number; type: keyof typeo
 
   return (
     <div
+      role="status"
       className={cn(
         'flex items-center gap-3 px-4 py-3 rounded-lg border backdrop-blur-sm duration-300',
         exiting ? 'animate-slide-out opacity-0' : 'animate-in slide-in-from-right-full',
         styles[toast.type]
       )}
     >
-      {icons[toast.type]}
+      <span aria-hidden="true">{icons[toast.type]}</span>
       <span className="text-sm font-medium flex-1">{toast.message}</span>
       <button
         onClick={handleRemove}
-        className="p-0.5 rounded hover:bg-white/10 transition-colors"
+        aria-label="Tutup notifikasi"
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors hover:bg-white/10"
       >
-        <X className="h-3.5 w-3.5" />
+        <X className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
     </div>
   )
@@ -64,7 +66,11 @@ export function ToastContainer() {
   if (toasts.length === 0) return null
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm">
+    <div
+      aria-live="polite"
+      aria-atomic="false"
+      className="safe-bottom fixed bottom-4 right-4 z-[60] flex max-h-[70dvh] max-w-sm flex-col gap-2 overflow-y-auto pr-1"
+    >
       {toasts.map((toast) => (
         <ToastItem key={toast.id} toast={toast} onRemove={removeToast} />
       ))}

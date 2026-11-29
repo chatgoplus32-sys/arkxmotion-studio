@@ -216,7 +216,7 @@ export function AccountStatus() {
         <div
           role="dialog"
           aria-label="Status akun dan saldo"
-          className="fixed inset-x-3 top-16 z-50 overflow-hidden rounded-xl border border-border bg-card shadow-2xl animate-fade-in sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[340px]"
+          className="fixed inset-x-3 top-[3.75rem] z-[70] max-h-[calc(100dvh-5rem)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-card shadow-2xl animate-fade-in sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:max-h-none sm:w-[340px]"
         >
           <div className="relative overflow-hidden border-b border-border p-4">
             <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-primary/10 via-transparent to-transparent" />
@@ -279,7 +279,7 @@ export function AccountStatus() {
                 disabled={loading || refreshing}
                 aria-label="Muat ulang saldo"
                 title="Muat ulang saldo"
-                className="rounded-lg p-1 text-muted-foreground transition hover:bg-accent hover:text-foreground disabled:opacity-60"
+                className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-foreground disabled:opacity-60"
               >
                 <RefreshCw className={cn('h-3.5 w-3.5', (loading || refreshing) && 'animate-spin')} />
               </button>

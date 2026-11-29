@@ -183,6 +183,36 @@ export default function DashboardPage() {
   const [featureOpen, setFeatureOpen] = useState(false)
   const [featureText, setFeatureText] = useState('')
   const [featureSending, setFeatureSending] = useState(false)
+  const featureDialogRef = useRef<HTMLDivElement>(null)
+  const featureTriggerRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!featureOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !featureSending) {
+        setFeatureOpen(false)
+        return
+      }
+      if (e.key !== 'Tab') return
+      const nodes = featureDialogRef.current?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), textarea, a[href], input, select, [tabindex]:not([tabindex="-1"])'
+      )
+      if (!nodes?.length) return
+      const first = nodes[0]
+      const last = nodes[nodes.length - 1]
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+    }
+    const trigger = featureTriggerRef.current
+    document.addEventListener('keydown', onKey)
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prevOverflow
+      trigger?.focus()
+    }
+  }, [featureOpen, featureSending])
 
   const greeting = useMemo(() => {
     const h = new Date().getHours()
@@ -441,7 +471,7 @@ export default function DashboardPage() {
                         <span className={`absolute bottom-1 right-1 rounded-full border px-1 py-0.5 text-[8px] font-bold ${item.status === 'done' ? 'border-emerald-400/30 bg-emerald-500/20 text-emerald-400' : 'border-red-400/30 bg-red-500/20 text-red-400'}`}>{item.status === 'done' ? 'Selesai' : 'Error'}</span>
                       </div>
                       <div className="mt-1 px-0.5">
-                        <span className="block truncate text-[8px] font-medium text-white/55">{item.title}</span>
+                        <span title={item.title} className="block truncate text-[8px] font-medium text-white/55">{item.title}</span>
                       </div>
                     </div>
                   ))}
@@ -492,7 +522,7 @@ export default function DashboardPage() {
                     <span className="hidden items-center gap-1.5 sm:flex text-[10px]"><span className="h-2 w-2 rounded-full bg-amber-400" /><span className="font-bold text-amber-400">{healthSummary.busy}</span></span>
                     <span className="hidden items-center gap-1.5 sm:flex text-[10px]"><span className="h-2 w-2 rounded-full bg-red-400" /><span className="font-bold text-red-400">{healthSummary.down}</span></span>
                     <span className="hidden items-center gap-1.5 sm:flex text-[10px]"><span className="h-2 w-2 rounded-full bg-white/25" /><span className="font-bold text-white/45">{healthSummary.nokey}</span></span>
-                    <button onClick={runHealth} disabled={healthLoading} className="h-7 w-7 grid place-items-center rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/[0.06] transition disabled:opacity-50">{healthLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}</button>
+                    <button onClick={runHealth} disabled={healthLoading} aria-label="Perbarui status provider" title="Perbarui status provider" className="grid h-9 w-9 place-items-center rounded-lg border border-white/10 bg-white/[0.03] transition hover:bg-white/[0.06] disabled:opacity-50">{healthLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}</button>
                   </div>
                 </CardTitle>
               </CardHeader>
@@ -605,7 +635,7 @@ export default function DashboardPage() {
                 )
                 if (h.action === 'featureRequest') {
                   return (
-                    <button key={h.label} onClick={() => setFeatureOpen(true)} className={cls}>{inner}</button>
+                    <button key={h.label} ref={featureTriggerRef} onClick={() => setFeatureOpen(true)} className={cls}>{inner}</button>
                   )
                 }
                 return h.href?.startsWith('http') ? (
@@ -625,11 +655,11 @@ export default function DashboardPage() {
           className="fixed inset-0 z-[80] flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center"
           role="dialog"
           aria-modal="true"
-          aria-label="Request fitur ARKX Motion Studio"
+          aria-labelledby="feature-dialog-title"
           onClick={() => { if (!featureSending) setFeatureOpen(false) }}
-          onKeyDown={(e) => { if (e.key === 'Escape' && !featureSending) setFeatureOpen(false) }}
         >
           <div
+            ref={featureDialogRef}
             className="w-full max-w-md overflow-hidden rounded-2xl border border-cyan-400/25 bg-[#0B1526] shadow-[0_24px_80px_rgba(0,0,0,0.6)]"
             onClick={(e) => e.stopPropagation()}
           >
@@ -638,7 +668,7 @@ export default function DashboardPage() {
                 <Sparkles className="h-4 w-4" />
               </span>
               <div className="min-w-0 flex-1">
-                <h3 className="text-sm font-bold text-white">Request Fitur ARKX Motion Studio</h3>
+                <h3 id="feature-dialog-title" className="text-sm font-bold text-white">Request Fitur ARKX Motion Studio</h3>
                 <p className="mt-0.5 text-[11px] leading-snug text-white/50">Tulis fitur atau gaya yang kamu butuhkan. Masukan langsung masuk ke Notifikasi admin.</p>
               </div>
               <button
@@ -652,6 +682,7 @@ export default function DashboardPage() {
             <div className="p-4">
               <textarea
                 autoFocus
+                aria-label="Deskripsi fitur yang diminta"
                 value={featureText}
                 onChange={(e) => setFeatureText(e.target.value)}
                 rows={5}

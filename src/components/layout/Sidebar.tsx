@@ -377,7 +377,8 @@ export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
             {!collapsed && (
               <button
                 onClick={handleLogout}
-                className="p-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground transition-colors"
+                className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                aria-label="Logout"
                 title="Logout"
               >
                 <LogOut className="h-4 w-4" />

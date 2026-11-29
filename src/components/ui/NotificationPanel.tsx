@@ -81,6 +81,7 @@ export function NotificationPanel() {
   const [isOpen, setIsOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<'server' | 'local'>('server')
   const panelRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
 
   // Notifikasi server via store bersama (polling 30 detik + refresh-on-401
   // dikelola store; panel ini hanya menampilkan + menandai dibaca).
@@ -130,6 +131,18 @@ export function NotificationPanel() {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
+  useEffect(() => {
+    if (!isOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false)
+        buttonRef.current?.focus()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [isOpen])
+
   // Badge count: server unread + local toasts
   const totalBadge = serverUnread + localNotifs.length
 
@@ -137,9 +150,11 @@ export function NotificationPanel() {
     <div className="relative" ref={panelRef}>
       {/* Bell Button */}
       <button
+        ref={buttonRef}
         onClick={() => setIsOpen(!isOpen)}
         aria-label="Notifikasi"
         aria-expanded={isOpen}
+        aria-haspopup="dialog"
         className={cn(
           'relative flex h-9 w-9 items-center justify-center rounded-lg transition-colors',
           isOpen ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'
@@ -155,7 +170,11 @@ export function NotificationPanel() {
 
       {/* Dropdown Panel — di HP menempel ke tepi layar; di desktop tetap dropdown */}
       {isOpen && (
-        <div className="fixed inset-x-2 top-[3.75rem] z-[70] flex max-h-[calc(100dvh-5rem)] w-auto flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl animate-fade-in sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:max-h-none sm:w-[360px] sm:z-50">
+        <div
+          role="dialog"
+          aria-label="Notifikasi"
+          className="fixed inset-x-2 top-[3.75rem] z-[70] flex max-h-[calc(100dvh-5rem)] w-auto flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl animate-fade-in sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:max-h-none sm:w-[360px]"
+        >
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-border">
             <h3 className="font-semibold text-sm">Notifikasi</h3>
@@ -163,7 +182,7 @@ export function NotificationPanel() {
               {serverUnread > 0 && (
                 <button
                   onClick={() => markAllRead()}
-                  className="p-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground transition"
+                  className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-foreground"
                   title="Tandai semua dibaca"
                 >
                   <CheckCheck className="h-3.5 w-3.5" />
@@ -171,14 +190,14 @@ export function NotificationPanel() {
               )}
               <button
                 onClick={() => void fetchServerNotifs()}
-                className="p-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground transition"
+                className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-foreground"
                 title="Refresh"
               >
                 <RefreshCw className={cn('h-3.5 w-3.5', serverLoading && 'animate-spin')} />
               </button>
               <button
                 onClick={() => setIsOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground transition"
+                className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-foreground"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -186,8 +205,10 @@ export function NotificationPanel() {
           </div>
 
           {/* Tab Toggle */}
-          <div className="flex border-b border-border">
+          <div className="flex border-b border-border" role="tablist" aria-label="Jenis notifikasi">
             <button
+              role="tab"
+              aria-selected={activeTab === 'server'}
               onClick={() => setActiveTab('server')}
               className={cn(
                 'flex-1 py-2 text-xs font-medium transition relative',
@@ -203,6 +224,8 @@ export function NotificationPanel() {
               {activeTab === 'server' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary" />}
             </button>
             <button
+              role="tab"
+              aria-selected={activeTab === 'local'}
               onClick={() => setActiveTab('local')}
               className={cn(
                 'flex-1 py-2 text-xs font-medium transition relative',
@@ -233,7 +256,10 @@ export function NotificationPanel() {
                   {serverNotifs.map((n) => (
                     <div
                       key={n.id}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => bukaNotifikasi(n)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); bukaNotifikasi(n) } }}
                       className={cn(
                         'flex items-start gap-3 px-4 py-3 border-b border-border/50 transition cursor-pointer hover:bg-accent/30',
                         !n.read && 'bg-primary/5'
@@ -244,7 +270,7 @@ export function NotificationPanel() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5 mb-0.5">
-                          <span className={cn('text-xs font-medium truncate', !n.read ? 'text-foreground' : 'text-muted-foreground')}>
+                          <span title={n.title} className={cn('text-xs font-medium truncate', !n.read ? 'text-foreground' : 'text-muted-foreground')}>
                             {n.title}
                           </span>
                           {!n.read && <span className="h-1.5 w-1.5 rounded-full bg-primary shrink-0" />}
@@ -267,16 +293,19 @@ export function NotificationPanel() {
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="text-[12px] font-medium text-muted-foreground">Toast Notifications</span>
                   <button
+                    role="switch"
+                    aria-checked={preferences.enabled}
+                    aria-label="Aktifkan notifikasi"
                     onClick={toggleNotifications}
                     className={cn(
-                      'relative w-8 h-4.5 rounded-full transition-colors',
+                      'relative h-6 w-11 rounded-full transition-colors',
                       preferences.enabled ? 'bg-primary' : 'bg-secondary'
                     )}
                   >
                     <span
                       className={cn(
-                        'absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full bg-white transition-transform',
-                        preferences.enabled && 'translate-x-3.5'
+                        'absolute left-1 top-1 h-4 w-4 rounded-full bg-white transition-transform',
+                        preferences.enabled && 'translate-x-5'
                       )}
                     />
                   </button>
@@ -286,9 +315,10 @@ export function NotificationPanel() {
                     {(['success', 'error', 'info', 'warning'] as const).map((type) => (
                       <button
                         key={type}
+                        aria-pressed={preferences[type]}
                         onClick={() => toggleNotificationType(type)}
                         className={cn(
-                          'flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[11px] font-medium border transition',
+                          'flex min-h-8 items-center gap-0.5 rounded border px-2 py-1 text-[11px] font-medium transition',
                           preferences[type] ? 'border-current opacity-100' : 'border-transparent opacity-40'
                         )}
                       >
@@ -310,7 +340,7 @@ export function NotificationPanel() {
                   <>
                     <div className="flex items-center justify-between px-4 py-2">
                       <span className="text-[12px] text-muted-foreground">{localNotifs.length} notifikasi</span>
-                      <button onClick={clearNotifications} className="text-[12px] text-destructive hover:underline">
+                      <button onClick={clearNotifications} className="rounded-lg px-2 py-1.5 text-[12px] font-medium text-destructive transition hover:bg-destructive/10 hover:underline">
                         Hapus semua
                       </button>
                     </div>

@@ -285,3 +285,41 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .brand-hairline { animation: none; }
 }
+
+/* ── Aksesibilitas & layar kecil ──────────────────────────────────────── */
+
+/* Fokus keyboard harus selalu terlihat, termasuk pada tombol buatan. */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+html { overflow-x: hidden; }
+
+.safe-bottom { padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); }
+
+/* Teks pendukung alpha rendah terlalu redup di mode gelap… */
+.dark .text-white\/30,
+.dark .text-white\/35 { color: rgba(255, 255, 255, 0.58) !important; }
+.dark .text-white\/40,
+.dark .text-white\/45 { color: rgba(255, 255, 255, 0.68) !important; }
+
+/* …dan putih-di-putih di mode terang. */
+.light .text-white\/30,
+.light .text-white\/35,
+.light .text-white\/40,
+.light .text-white\/45,
+.light .text-white\/50,
+.light .text-white\/55,
+.light .text-white\/60,
+.light .text-white\/70,
+.light .text-cyan-100\/40,
+.light .text-cyan-200\/45,
+.light .text-cyan-300\/70,
+.light .text-purple-100\/70,
+.light .text-purple-300\/60 { color: #4b5563 !important; }

@@ -210,7 +210,7 @@ export function GenerationIndicator() {
         <div
           role="dialog"
           aria-label="Aktivitas generasi"
-          className="fixed inset-x-3 top-16 z-50 overflow-hidden rounded-xl border border-border bg-card shadow-2xl animate-fade-in sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[360px]"
+          className="fixed inset-x-3 top-[3.75rem] z-[70] max-h-[calc(100dvh-5rem)] overflow-hidden rounded-xl border border-border bg-card shadow-2xl animate-fade-in sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:max-h-none sm:w-[360px]"
         >
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
             <div className="flex items-center gap-2">
@@ -230,13 +230,13 @@ export function GenerationIndicator() {
             <button
               onClick={() => { setOpen(false); buttonRef.current?.focus() }}
               aria-label="Tutup"
-              className="rounded-lg p-1.5 text-muted-foreground transition hover:bg-accent hover:text-foreground"
+              className="grid h-8 w-8 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-foreground"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          <div className="max-h-[420px] overflow-y-auto">
+          <div className="max-h-[calc(100dvh-13rem)] overflow-y-auto overscroll-contain sm:max-h-[420px]">
             {running > 0 && (
               <section>
                 <p className="px-4 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">

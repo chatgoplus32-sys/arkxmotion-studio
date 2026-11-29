@@ -144,7 +144,7 @@ export default function CommandPalette() {
   let globalIndex = -1
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div className="fixed inset-0 z-[90] flex items-start justify-center px-4 pt-[12vh]" role="dialog" aria-modal="true" aria-label="Command palette">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setOpen(false)} />
       <div className="relative w-full max-w-[640px] overflow-hidden rounded-2xl border border-cyan-400/20 bg-[#0B1526]/95 shadow-[0_0_60px_rgba(0,168,255,0.25)] backdrop-blur-xl">
         {/* Search input */}
