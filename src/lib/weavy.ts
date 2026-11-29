@@ -85,7 +85,7 @@ function isRefreshToken(token: string): boolean {
   return !isJwt && token.trim().length > 40
 }
 
-/** Cek saldo kredit Weavy lewat relay ekstensi. */
+/** Cek saldo kredit Weavy lewat relay ekstensi (cepat: maks 2 request). */
 export async function checkWeavyBalance(token: string): Promise<{
   ok: boolean
   balance: number | null
@@ -94,15 +94,18 @@ export async function checkWeavyBalance(token: string): Promise<{
 }> {
   const trimmed = String(token || '').trim()
   if (!trimmed) return { ok: false, balance: null, error: 'Token kosong' }
-  const endpoints = ['/v1/workspaces', '/v1/credits', '/v1/user/credits', '/v1/user/balance']
-  let email: string | undefined
-  for (const path of endpoints) {
-    const res = await weavyRelay({ path, authToken: trimmed, timeoutMs: 20000 })
+  const email = extractEmailFromJwt(trimmed) || undefined
+  // /v1/workspaces adalah sumber kredit utama Weavy; /v1/credits cadangan.
+  // Dua endpoint saja + timeout pendek supaya "Cek Limit & Status" tidak lama.
+  for (const path of ['/v1/workspaces', '/v1/credits']) {
+    const res = await weavyRelay({ path, authToken: trimmed, timeoutMs: 8000 })
     if (!res.ok) {
       if (/expired|refresh/i.test(res.error || '')) {
         return { ok: false, balance: null, error: 'Token Weavy expired — buka app.weavy.ai lalu grab token baru via ekstensi Weavy' }
       }
-      continue
+      // Error relay/ekstensi bersifat global — langsung laporkan, jangan coba
+      // endpoint lain (semuanya pasti gagal lewat jalur yang sama).
+      return { ok: false, balance: null, error: res.error || 'Relay Weavy tidak merespons' }
     }
     const d = res.data
     const list = Array.isArray(d) ? d : (d?.workspaces || d)
@@ -110,18 +113,9 @@ export async function checkWeavyBalance(token: string): Promise<{
     const v = ws?.credits ?? d?.credits ?? d?.balance ?? d?.totalCredits
       ?? d?.creditsRemaining ?? d?.quota ?? d?.usage?.credits ?? d?.plan?.credits
       ?? d?.data?.credits ?? d?.user?.credits ?? null
-    email = extractEmailFromJwt(trimmed) || undefined
     if (typeof v === 'number') return { ok: true, balance: v, email }
-    // workspaces tanpa angka kredit → token valid, lanjut endpoint lain
   }
-  // Semua endpoint gagal/tanpa angka → cek apakah relay & token hidup lewat
-  // endpoint ringan; kalau relay error, laporkan; kalau tidak, token dianggap
-  // valid dengan saldo belum terbaca.
-  const probe = await weavyRelay({ path: '/v1/workspaces', authToken: trimmed, timeoutMs: 20000 })
-  if (!probe.ok) {
-    return { ok: false, balance: null, error: probe.error || 'Ekstensi Weavy tidak merespons' }
-  }
-  return { ok: true, balance: null, email: extractEmailFromJwt(trimmed) || undefined }
+  return { ok: true, balance: null, email }
 }
 
 // ── Generation ─────────────────────────────────────────────────────────────

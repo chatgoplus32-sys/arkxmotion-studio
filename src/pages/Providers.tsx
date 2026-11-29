@@ -1998,7 +1998,15 @@ export default function ProvidersPage() {
       try {
         const { checkWeavyBalance } = await import('@/lib/weavy')
         const result = await checkWeavyBalance(key)
-        if (!result.ok) return { state: 'invalid', detail: result.error || 'Token Weavy tidak valid' }
+        if (!result.ok) {
+          const err = result.error || 'Token Weavy tidak valid'
+          // Error relay/ekstensi bersifat global — tandai 'failed' (bukan 'invalid')
+          // supaya handleCheckAll bisa berhenti lebih awal untuk sisa token.
+          if (/relay|ekstensi|extension|timeout|cloudflare|challenge|tidak merespons/i.test(err)) {
+            return { state: 'failed', detail: err }
+          }
+          return { state: 'invalid', detail: err }
+        }
         const bal = result.balance
         const who = result.email ? ` (${result.email})` : ''
         if (typeof bal === 'number') {
@@ -2228,7 +2236,18 @@ export default function ProvidersPage() {
 
     // Run checks in parallel batches
     let completed = 0
+    let weavyGlobalError: string | null = null
     for (let i = 0; i < savedKeys.length; i += concurrency) {
+      // Weavy: kalau relay/ekstensi gagal, semua token pasti gagal lewat jalur
+      // yang sama — hentikan sisa pengecekan supaya tidak menunggu berurutan.
+      if (selectedProvider === 'weavy' && weavyGlobalError) {
+        for (let j = i; j < savedKeys.length; j++) {
+          newStatusMap[savedKeys[j]] = { state: 'failed', detail: weavyGlobalError }
+        }
+        completed = savedKeys.length
+        setStatusMap({ ...newStatusMap })
+        break
+      }
       const batch = savedKeys.slice(i, i + concurrency)
       const results = await Promise.allSettled(
         batch.map(async (key) => {
@@ -2236,6 +2255,13 @@ export default function ProvidersPage() {
           return { key, result }
         })
       )
+      if (selectedProvider === 'weavy' && !weavyGlobalError) {
+        const fatal = results.find(
+          (r) => r.status === 'fulfilled' && r.value.result.state === 'failed'
+            && /relay|ekstensi|extension|timeout|cloudflare|challenge|tidak merespons/i.test(r.value.result.detail || '')
+        )
+        if (fatal && fatal.status === 'fulfilled') weavyGlobalError = fatal.value.result.detail || 'Relay Weavy gagal'
+      }
       for (const r of results) {
         if (r.status === 'fulfilled') {
           newStatusMap[r.value.key] = r.value.result
