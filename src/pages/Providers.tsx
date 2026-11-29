@@ -1992,15 +1992,26 @@ export default function ProvidersPage() {
       }
     }
     if (selectedProvider === 'weavy') {
-      // Weavy: JWT token (eyJ...) atau API key. Validasi format + coba panggil
-      // endpoint saldo kalau tersedia; fallback ke 'active' kalau format valid.
-      const trimmed = key.trim()
-      const isJwt = /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(trimmed)
-      const isApiKey = /^[A-Za-z0-9_-]{10,}$/.test(trimmed)
-      if (!isJwt && !isApiKey) {
-        return { state: 'invalid', detail: 'Format tidak valid — harus JWT token (eyJ...) atau API key Weavy' }
+      // Weavy mem-blok IP datacenter (VPS) via Cloudflare WAF, jadi saldo dicek
+      // dari browser member. Token JWT dipakai langsung; refresh token (AMf-…)
+      // di-refresh ke id_token dulu.
+      try {
+        const { checkWeavyBalance } = await import('@/lib/weavy')
+        const result = await checkWeavyBalance(key)
+        if (!result.ok) return { state: 'invalid', detail: result.error || 'Token Weavy tidak valid' }
+        const bal = result.balance
+        const who = result.email ? ` (${result.email})` : ''
+        if (typeof bal === 'number') {
+          return bal > 0
+            ? { state: 'active', balance: bal, email: result.email, detail: `Credits: ${bal}${who}` }
+            : { state: 'empty', balance: 0, email: result.email, detail: `Credits: 0 — habis${who}` }
+        }
+        // Token valid tapi endpoint saldo tidak terbaca (Cloudflare) — key tetap
+        // aktif, saldo akan muncul setelah cek berikutnya.
+        return { state: 'active', email: result.email, detail: `Token valid${who} — saldo belum terbaca, coba lagi` }
+      } catch (err: any) {
+        return { state: 'failed', detail: err?.message || 'Error checking Weavy token' }
       }
-      return { state: 'active', detail: isJwt ? 'Token valid (JWT)' : 'API key valid' }
     }
     return { state: 'unknown', detail: 'Cek limit belum tersedia untuk provider ini' }
   }, [selectedProvider, keys.riverside, keys.nexabot, replaceKey])

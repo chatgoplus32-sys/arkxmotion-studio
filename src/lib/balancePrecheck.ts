@@ -423,6 +423,25 @@ export async function refreshProviderBalance(
     return { ok: true, balance: bal }
   }
 
+  if (provider === 'weavy') {
+    const { checkWeavyBalance } = await import('@/lib/weavy')
+    const keys = store.keys.weavy || []
+    const key = keys.find((k) => k.status !== 'invalid' && k.status !== 'expired') || keys[0]
+    if (!key) return { ok: false, error: 'Tidak ada token Weavy di Providers.' }
+    try {
+      const res = await checkWeavyBalance(key.key)
+      if (!res.ok) return { ok: false, error: res.error || 'Token Weavy tidak valid' }
+      const bal = res.balance
+      if (bal != null) {
+        store.updateKeyStatus('weavy', key.id, bal > 0 ? 'active' : 'empty', bal, res.email || key.email)
+        window.dispatchEvent(new Event('aatools:keys-changed'))
+      }
+      return { ok: true, balance: bal, email: res.email }
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Gagal cek saldo Weavy' }
+    }
+  }
+
   if (provider === 'galleri5') {
     const keys = store.keys.galleri5 || []
     const key = keys.find((k) => k.status !== 'invalid' && k.status !== 'expired') || keys[0]
