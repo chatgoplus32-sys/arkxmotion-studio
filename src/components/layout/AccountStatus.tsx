@@ -189,7 +189,7 @@ export function AccountStatus() {
         aria-haspopup="dialog"
         title={allKnown ? `${planLabel} · Total saldo ${formatRp(total)}` : `Status akun ${planLabel}`}
         className={cn(
-          'flex h-9 items-center gap-2 rounded-lg px-2.5 transition-colors',
+          'flex h-9 items-center gap-1.5 rounded-lg px-1.5 transition-colors sm:gap-2 sm:px-2.5',
           isPro ? 'text-amber-400 hover:bg-amber-400/10' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
           open && 'bg-accent',
         )}
@@ -205,9 +205,11 @@ export function AccountStatus() {
           ) : (
             <Wallet className="h-3.5 w-3.5 text-muted-foreground" />
           )}
-          <span className="font-mono text-xs font-medium tabular-nums text-foreground">{chipAmount}</span>
+          {/* Di HP angka saldo disembunyikan (panel berisi detail lengkap) agar
+              baris aksi header tidak meluber di lebar ~360px. */}
+          <span className="hidden font-mono text-xs font-medium tabular-nums text-foreground sm:inline">{chipAmount}</span>
         </span>
-        <ChevronDown className={cn('h-3.5 w-3.5 text-muted-foreground transition-transform', open && 'rotate-180')} />
+        <ChevronDown className={cn('hidden h-3.5 w-3.5 text-muted-foreground transition-transform sm:block', open && 'rotate-180')} />
       </button>
 
       {open && (

@@ -37,7 +37,7 @@ export function Header({ title, subtitle, actions, collapsed, onToggleSidebar }:
           <span className="arkx-brand-mark grid h-7 w-7 shrink-0 place-items-center rounded-[9px] text-[#050510]">
             <Sparkles className="h-3.5 w-3.5" />
           </span>
-          <span className="brand-text brand-wordmark text-[11px] font-black text-white/90">ARKXMOTION</span>
+          <span className="brand-text brand-wordmark hidden text-[11px] font-black text-white/90 sm:inline">ARKXMOTION</span>
         </span>
 
         {title && (
@@ -51,11 +51,11 @@ export function Header({ title, subtitle, actions, collapsed, onToggleSidebar }:
 
         {!title && <div className="flex-1" />}
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1 sm:gap-2">
           {actions}
           <button
             onClick={() => window.dispatchEvent(new CustomEvent('arkx:open-palette'))}
-            className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs text-white/40 transition hover:border-cyan-400/30 hover:text-cyan-300"
+            className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-2 py-1.5 text-xs text-white/40 transition hover:border-cyan-400/30 hover:text-cyan-300 sm:px-3"
             aria-label={`Buka command palette (${SHORTCUT_LABEL})`}
           >
             <Search className="h-3.5 w-3.5" />

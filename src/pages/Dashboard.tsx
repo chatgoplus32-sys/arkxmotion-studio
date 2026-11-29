@@ -466,7 +466,7 @@ export default function DashboardPage() {
                         </span>
                         <span className="flex shrink-0 items-center gap-1.5">
                           {h ? <span className={`text-[9px] font-bold ${meta.text}`}>{meta.label}</span> : <span className="text-[9px] font-mono text-white/35">{k.length > 0 ? `${active}/${k.length}` : 'no key'}</span>}
-                          <span className={`text-[9px] font-mono ${latencyColor}`}>{h?.latencyMs ?? '—'}ms</span>
+                          <span className={`hidden text-[9px] font-mono sm:inline ${latencyColor}`}>{h?.latencyMs ?? '—'}ms</span>
                           <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
                         </span>
                       </a>
