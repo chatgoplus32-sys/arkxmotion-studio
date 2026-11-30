@@ -66,7 +66,6 @@ const COMMANDS: CmdItem[] = [
   { id: 'admin-analytics', label: 'Admin · Usage Analytics', keywords: ['admin','analytics','statistik','usage'], route: '/admin/analytics', icon: BarChart3, group: 'Admin', adminOnly: true },
   { id: 'admin-activity', label: 'Admin · Activity Feed', keywords: ['admin','activity','log','history'], route: '/admin/activity', icon: Activity, group: 'Admin', adminOnly: true },
   { id: 'admin-health', label: 'Admin · System Health', keywords: ['admin','health','server','cpu','ram'], route: '/admin/health', icon: Activity, group: 'Admin', adminOnly: true },
-  { id: 'admin-status', label: 'Admin · Provider Status', keywords: ['admin','provider','status','maintenance'], route: '/admin/status', icon: Activity, group: 'Admin', adminOnly: true },
   { id: 'admin-credits', label: 'Admin · Credit Management', keywords: ['admin','credit','token','balance'], route: '/admin/credits', icon: Coins, group: 'Admin', adminOnly: true },
   { id: 'admin-membership', label: 'Admin · Membership', keywords: ['admin','membership','pro','paket'], route: '/admin/membership', icon: Users, group: 'Admin', adminOnly: true },
   { id: 'admin-tokens', label: 'Admin · Upload Token', keywords: ['admin','token','upload','key'], route: '/admin/tokens', icon: KeyRound, group: 'Admin', adminOnly: true },
