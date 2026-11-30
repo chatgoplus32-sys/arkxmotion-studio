@@ -52,9 +52,6 @@ import {
   ChevronsRight,
   ChevronRight,
   BookOpen,
-  Brain,
-  Scissors,
-  GitBranch,
   Gauge,
 } from 'lucide-react'
 
@@ -115,9 +112,6 @@ const toolsNavBase: NavItem[] = [
   { label: 'Saldo Layanan', href: '/saldo', icon: <Wallet className="h-4 w-4" /> },
   { label: 'Add-on Akun', href: '/addon-akun', icon: <MailPlus className="h-4 w-4" /> },
   { label: 'Affiliate Tools', href: '/tools/affiliate', icon: <Share2 className="h-4 w-4" /> },
-  { label: 'Routing Provider', href: '/manage/routing', icon: <GitBranch className="h-4 w-4" /> },
-  { label: 'Second Brain', href: '/tools/second-brain', icon: <Brain className="h-4 w-4" /> },
-  { label: 'Clip Genius', href: '/tools/clip-genius', icon: <Scissors className="h-4 w-4" /> },
   { label: 'Settings', href: '/settings', icon: <Settings className="h-4 w-4" /> },
   { label: 'Plugins', href: '/plugins', icon: <Puzzle className="h-4 w-4" /> },
 ]

@@ -3,8 +3,8 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from '@/stores/authStore'
 import {
   LayoutDashboard, Video, Image, AudioLines, Wand2,
-  Music, Mic, Upload, Route, Settings, Search,
-  Command as CommandIcon, X, ChevronRight, Scissors, Waves,
+  Music, Mic, Upload, Settings, Search,
+  Command as CommandIcon, X, ChevronRight, Waves,
   BarChart3, Activity, Users, Coins, CreditCard, FileText, Rocket,
   ListOrdered, MailPlus, Share2, FileCog, Eraser, Shirt, Globe, HeartPulse,
   Clapperboard, Wallet, KeyRound, ClipboardCheck, Bell, SlidersHorizontal, Puzzle,
@@ -61,9 +61,6 @@ const COMMANDS: CmdItem[] = [
   { id: 'topup-runninghub', label: 'Top Up RunningHub', keywords: ['topup','runninghub','saldo'], route: '/topup/runninghub', icon: Wallet, group: 'Top Up' },
   { id: 'topup-manual', label: 'Top Up Manual', keywords: ['topup','manual','transfer','qris'], route: '/topup/manual', icon: CreditCard, group: 'Top Up' },
   { id: 'providers', label: 'Providers & API Keys', keywords: ['provider','api','key','token','balance'], route: '/providers', icon: Upload, group: 'Manajemen' },
-  { id: 'routing', label: 'Routing Provider', keywords: ['routing','route','auto','termurah'], route: '/manage/routing', icon: Route, group: 'Manajemen' },
-  { id: 'second-brain', label: 'Second Brain', keywords: ['brain','catatan','knowledge','notebook'], route: '/tools/second-brain', icon: FileText, group: 'Manajemen' },
-  { id: 'clip-genius', label: 'Clip Genius', keywords: ['clip','edit','video','genspark'], route: '/tools/clip-genius', icon: Scissors, group: 'Manajemen' },
   { id: 'settings', label: 'Settings', keywords: ['setting','pengaturan','config'], route: '/settings', icon: Settings, group: 'Manajemen' },
   { id: 'admin-users', label: 'Admin · User Management', keywords: ['admin','user','approve','member'], route: '/admin/users', icon: Users, group: 'Admin', adminOnly: true },
   { id: 'admin-analytics', label: 'Admin · Usage Analytics', keywords: ['admin','analytics','statistik','usage'], route: '/admin/analytics', icon: BarChart3, group: 'Admin', adminOnly: true },
