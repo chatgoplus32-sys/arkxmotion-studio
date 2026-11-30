@@ -48,6 +48,9 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
     env:
       VELIANPAY_BASE_URL: ${{ secrets.VELIANPAY_BASE_URL }}
       VELIANPAY_API_KEY: ${{ secrets.VELIANPAY_API_KEY }}
@@ -243,4 +246,17 @@ jobs:
           echo "Mengirim notifikasi kegagalan deploy..."
           curl -sS --max-time 15 -X POST -H 'Content-Type: application/json' \
             -d '{"text":"❌ Deploy ARKXMotion gagal: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}' \
-            "${{ secrets.DEPLOY_WEBHOOK_URL }}"
+            "${{ secrets.DEPLOY_WEBHOOK_URL }}" ||
+            echo "Webhook gagal — lanjut ke notifikasi issue."
+
+      - name: Notifikasi issue saat deploy gagal
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHA="$(printf '%s' '${{ github.sha }}' | cut -c1-7)"
+          BODY="$(printf 'Deploy gagal untuk commit `%s`.\n\nCek log: %s/%s/actions/runs/%s' \
+            "$SHA" '${{ github.server_url }}' '${{ github.repository }}' '${{ github.run_id }}')"
+          gh issue create --repo '${{ github.repository }}' \
+            --title "❌ Deploy gagal — $SHA" \
+            --body "$BODY"

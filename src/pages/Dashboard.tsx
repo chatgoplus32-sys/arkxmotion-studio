@@ -219,13 +219,19 @@ export default function DashboardPage() {
     }
   }, [featureOpen])
 
+  // Sapaan harus mengikuti waktu setempat walau tab dibiarkan terbuka berjam-jam.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const greeting = useMemo(() => {
-    const h = new Date().getHours()
+    const h = new Date(now).getHours()
     if (h < 11) return 'Selamat pagi'
     if (h < 15) return 'Selamat siang'
     if (h < 19) return 'Selamat sore'
     return 'Selamat malam'
-  }, [])
+  }, [now])
 
   const runHealth = useCallback(async () => {
     setHealthLoading(true)
