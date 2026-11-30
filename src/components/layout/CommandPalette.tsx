@@ -5,7 +5,7 @@ import {
   LayoutDashboard, Video, Image, AudioLines, Wand2,
   Music, Mic, Upload, Settings, Search,
   Command as CommandIcon, X, ChevronRight, Waves,
-  BarChart3, Activity, Users, Coins, CreditCard, FileText, Rocket,
+  BarChart3, Activity, Users, Coins, CreditCard, FileText,
   ListOrdered, MailPlus, Share2, FileCog, Eraser, Shirt, Globe, HeartPulse,
   Clapperboard, Wallet, KeyRound, ClipboardCheck, Bell, SlidersHorizontal, Puzzle,
   type LucideIcon,
@@ -26,7 +26,6 @@ interface CmdItem {
 
 const COMMANDS: CmdItem[] = [
   { id: 'dashboard', label: 'Dashboard', keywords: ['dashboard','beranda','home','statistik'], route: '/dashboard', icon: LayoutDashboard, group: 'Navigasi' },
-  { id: 'quick-start', label: 'Quick Start', keywords: ['start','mulai','panduan','belajar'], route: '/quick-start', icon: Rocket, group: 'Navigasi' },
   { id: 'command', label: 'Command Center', keywords: ['command','shortcut','keyboard','perintah'], route: '/command', icon: CommandIcon, group: 'Navigasi' },
   { id: 'hasil', label: 'Hasil Generate', keywords: ['hasil','gallery','assets','media','output'], route: '/hasil', icon: FileText, group: 'Navigasi' },
   { id: 'saldo', label: 'Top Up & Saldo', keywords: ['topup','saldo','kredit','token','isi'], route: '/saldo', icon: CreditCard, group: 'Navigasi' },

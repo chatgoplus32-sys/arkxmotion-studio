@@ -26,6 +26,7 @@ const HIDDEN = [
   { label: 'Second Brain', href: '/tools/second-brain' },
   { label: 'Clip Genius', href: '/tools/clip-genius' },
   { label: 'Provider Status', href: '/admin/status' },
+  { label: 'Panduan Mulai', href: '/quick-start' },
 ] as const
 
 test('menu yang sudah dihapus tidak boleh muncul lagi di sidebar', () => {
