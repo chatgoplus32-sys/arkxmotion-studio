@@ -41,8 +41,6 @@ const PAGE_LABEL: Record<string, string> = {
   motion: 'Motion Control',
   'song-cover': 'AI Song Cover',
   'h3-music-avatar': 'H3 Music Avatar',
-  'bulk-fashion': 'Bulk Fashion',
-  ugc: 'UGC Studio',
 }
 
 const rp = (n: number) => `Rp ${n.toLocaleString('id-ID')}`
@@ -155,32 +153,11 @@ const features: FeatureItem[] = [
     to: '/generate/image-to-video',
   },
   {
-    title: 'Bulk Fashion',
-    desc: '1 model + 100 outfit = 100 video sekaligus. CSV upload, parallel engine.',
-    icon: 'M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4',
-    gradient: 'from-emerald-500/20 to-teal-500/10',
-    to: '/generate/bulk-fashion',
-  },
-  {
     title: 'AI Upscaler',
     desc: 'Upscale 4K + enhance detail dengan Magnific, Leonardo & Topaz.',
     icon: 'M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z M10 10a3 3 0 106 0 3 3 0 00-6 0z',
     gradient: 'from-cyan-500/20 to-blue-500/10',
     to: '/generate/upscaler',
-  },
-  {
-    title: 'Smart Routing',
-    desc: 'Auto pilih provider termurah & tercepat. Balance real-time, fallback otomatis.',
-    icon: 'M13 10V3L4 14h7v7l9-11h-7z',
-    gradient: 'from-blue-500/20 to-yellow-500/10',
-    to: '/manage/routing',
-  },
-  {
-    title: 'UGC Studio',
-    desc: 'Product photography ke UGC video siap jual. Shopee, Tokopedia, Tiktok ready.',
-    icon: 'M15 12a3 3 0 11-6 0 3 3 0 016 0z M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z',
-    gradient: 'from-pink-500/20 to-rose-500/10',
-    to: '/generate/ugc',
   },
   {
     title: 'Virtual Try-On',
@@ -221,13 +198,6 @@ const features: FeatureItem[] = [
     gradient: 'from-teal-500/20 to-emerald-500/10',
     to: '/generate/watermark-remover',
   },
-  {
-    title: 'Clip & Highlight',
-    desc: 'Potong video panjang jadi klip pendek, plus Second Brain untuk riset konten.',
-    icon: 'M8 6v12l8-6-8-6zM4 4h16v16H4z',
-    gradient: 'from-orange-500/20 to-amber-500/10',
-    to: '/tools/clip-genius',
-  },
 ]
 
 const steps = [
@@ -263,7 +233,7 @@ const buildPricing = (p: MemberPricing): PricingPlan[] => [
     was: p.originalFee > p.fee ? rp(p.originalFee) : undefined,
     saving: p.originalFee > p.fee ? `Hemat ${rp(p.originalFee - p.fee)}` : undefined,
     sub: 'sekali bayar · permanen',
-    features: ['Semua fitur AI terbuka', 'Motion, I2V, UGC & bulk fashion', 'Virtual Try-On, AI Music, Voice Over, ARKX AUTO Studio & ARKX AUTO Motion', 'Semua provider & smart routing', 'Support WA 1 jam', 'Token generate dibayar terpisah'],
+    features: ['Semua fitur AI terbuka', 'Motion, I2V & image editing', 'Virtual Try-On, AI Music, Voice Over, ARKX AUTO Studio & ARKX AUTO Motion', 'Semua provider & routing otomatis', 'Support WA 1 jam', 'Token generate dibayar terpisah'],
     cta: 'Daftar Pro',
     highlight: true,
     to: '/register',
@@ -289,9 +259,8 @@ const buildPricing = (p: MemberPricing): PricingPlan[] => [
 ]
 
 const buildFaqs = (p: MemberPricing) => [
-  { q: 'Apa itu ARKXMotion Studio?', a: `Platform all-in-one untuk generate video AI. Satu dashboard untuk akses ${PROVIDER_COUNT} provider — Roboneo, RunningHub, CreatePulse, NexaBot, Seavi, Freebeat AI, G5 AI Studio, Leonardo, OneOver, Framia, Magnific, Wavespeed, Shotstack, Creatomate dan lainnya — dengan token rotation & smart routing otomatis.` },
+  { q: 'Apa itu ARKXMotion Studio?', a: `Platform all-in-one untuk generate video AI. Satu dashboard untuk akses ${PROVIDER_COUNT} provider — Roboneo, RunningHub, CreatePulse, NexaBot, Seavi, Freebeat AI, G5 AI Studio, Leonardo, OneOver, Framia, Magnific, Wavespeed, Shotstack, Creatomate dan lainnya — dengan token rotation & routing otomatis.` },
   { q: 'Bagaimana sistem token & credits?', a: 'Saldo CreatePulse, NexaBot, dan Seavi diisi lewat halaman Saldo Layanan. Provider lain (Roboneo, Framia, dll.) memakai kunci milikmu sendiri — top up-nya diajukan lewat Top Up Manual dan terverifikasi otomatis begitu pembayaran masuk. Sistem cek balance realtime sebelum generate dan auto-fallback ke kunci/token lain jika habis atau error.' },
-  { q: 'Apakah bisa bulk generate?', a: 'Bisa. Bulk Fashion mendukung 1 karakter + ratusan outfit sekaligus, parallel processing. Cocok untuk katalog fashion & UGC massal.' },
   { q: 'Apakah ada watermark?', a: 'ARKXMotion Studio tidak menambahkan watermark ke hasil generate. Tool Watermark Remover juga tersedia untuk video dari sumber lain - termasuk fitur Pro.' },
   { q: `Saya sudah punya akun, apa tetap bayar ${rp(p.fee)}?`, a: `Tidak. Harga join ${rp(p.fee)} untuk pendaftar baru. Member lama cukup upgrade ${rp(p.proFee)} sekali bayar untuk membuka ARKX AUTO Studio, ARKX AUTO Motion, Gemini Tools, AI Song Cover, dan H3 Music Avatar — fitur AI lainnya tetap terbuka tanpa upgrade. Biaya token generate tetap terpisah sesuai pemakaian.` },
   { q: 'Apa saja yang terbuka setelah jadi Pro?', a: 'Pendaftar baru yang join Pro langsung mendapat semua fitur AI. Member lama yang upgrade membuka lima fitur premium: ARKX AUTO Studio, ARKX AUTO Motion, Gemini Tools, AI Song Cover, dan H3 Music Avatar. Sekali bayar, tanpa biaya bulanan.' },
@@ -940,9 +909,9 @@ export default function LandingPage() {
               <Rocket className="h-[18px] w-[18px]" />
               Gabung Saluran via WhatsApp
             </a>
-            <p className="mt-3 text-[11px] text-white/55">
+            <p className="mt-3 break-all text-[11px] text-white/55">
               Ikuti saluran ARKXMOTION STUDIO di WhatsApp:{' '}
-              <a href={WA_COMMUNITY_URL} target="_blank" rel="noopener noreferrer" className="text-cyan-300 hover:underline">
+              <a href={WA_COMMUNITY_URL} target="_blank" rel="noopener noreferrer" className="break-all text-cyan-300 hover:underline">
                 whatsapp.com/channel/0029Vb9HqCB3wtb4NTdsId1U
               </a>
             </p>
@@ -1004,12 +973,12 @@ export default function LandingPage() {
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Chat admin di WhatsApp (tab baru)"
-        className={`fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full bg-[#25D366] py-3 pl-4 pr-5 font-semibold text-white shadow-[0_8px_28px_rgba(37,211,102,0.45)] transition-all duration-300 hover:scale-105 hover:bg-[#20bd5a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25D366] sm:bottom-6 sm:right-6 ${showWaFab ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'}`}
+        className={`fixed bottom-5 right-5 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] font-semibold text-white shadow-[0_8px_28px_rgba(37,211,102,0.45)] transition-all duration-300 hover:scale-105 hover:bg-[#20bd5a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25D366] sm:bottom-6 sm:right-6 sm:h-auto sm:w-auto sm:gap-2 sm:py-3 sm:pl-4 sm:pr-5 ${showWaFab ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'}`}
       >
         <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true">
           <path d="M12.04 2a9.9 9.9 0 0 0-8.51 14.93L2 22l5.22-1.49A9.9 9.9 0 1 0 12.04 2Zm0 1.8a8.1 8.1 0 1 1-4.13 15.06l-.3-.18-3.1.89.9-3.02-.2-.31A8.1 8.1 0 0 1 12.04 3.8Zm-3.1 4.06c-.17 0-.45.06-.68.31-.24.24-.9.88-.9 2.14 0 1.25.91 2.46 1.04 2.63.13.17 1.79 2.86 4.45 3.89 2.19.85 2.63.7 3.1.65.48-.04 1.53-.63 1.75-1.23.21-.61.21-1.13.15-1.24-.06-.11-.24-.17-.5-.3-.26-.13-1.53-.76-1.77-.85-.24-.09-.41-.13-.59.13-.17.26-.68.85-.83 1.02-.15.18-.31.2-.57.07-.26-.13-1.1-.4-2.1-1.29-.77-.69-1.29-1.54-1.44-1.8-.15-.26-.02-.4.11-.53.11-.11.26-.3.39-.46.13-.15.17-.26.26-.44.09-.17.04-.33-.02-.46-.07-.13-.59-1.4-.81-1.92-.2-.48-.4-.42-.57-.43h-.47Z" />
         </svg>
-        Chat Admin
+        <span className="hidden sm:inline">Chat Admin</span>
       </a>
     </div>
   )

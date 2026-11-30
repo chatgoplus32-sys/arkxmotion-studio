@@ -7,6 +7,7 @@ import path from 'node:path'
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SIDEBAR = readFileSync(path.join(ROOT, 'src/components/layout/Sidebar.tsx'), 'utf8')
 const PALETTE = readFileSync(path.join(ROOT, 'src/components/layout/CommandPalette.tsx'), 'utf8')
+const LANDING = readFileSync(path.join(ROOT, 'src/pages/LandingPage.tsx'), 'utf8')
 
 /**
  * Menu yang sudah dihapus atas permintaan operator. Guard ini mencegah commit
@@ -49,6 +50,19 @@ test('menu yang sudah dihapus tidak boleh muncul lagi di command palette', () =>
     assert.ok(
       !PALETTE.includes(`route: '${item.href}'`),
       `Command palette masih memuat rute "${item.href}"`,
+    )
+  }
+})
+
+test('landing page tidak boleh mempromosikan fitur yang sudah dihapus', () => {
+  for (const item of HIDDEN) {
+    assert.ok(
+      !LANDING.includes(`title: '${item.label}'`),
+      `Landing masih mempromosikan "${item.label}"`,
+    )
+    assert.ok(
+      !LANDING.includes(`to: '${item.href}'`),
+      `Landing masih menautkan "${item.href}"`,
     )
   }
 })
