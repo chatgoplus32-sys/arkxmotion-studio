@@ -5,7 +5,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui'
 import { useProviderManager } from '@/stores/providerManager'
 import { useAuthStore } from '@/stores/authStore'
 import { calculateStats, DashboardStats } from '@/lib/stats'
-import { getResults } from '@/lib/backgroundTasks'
+import { getResults, GENERATION_PAGE_KIND, type GenerationPage } from '@/lib/backgroundTasks'
+import { activityTitle } from '@/lib/activityTitle'
 import { adminWhatsappLink } from '@/lib/payment'
 import { checkAllProviderHealth, HEALTH_PROVIDERS, ProviderHealth } from '@/lib/providerHealth'
 import { getAppAuthToken } from '@/lib/cdn'
@@ -13,7 +14,7 @@ import { useToastStore } from '@/stores/toastStore'
 import {
   Video, Image, Zap, Wand2, ArrowRight, Music,
   BarChart3, Target, Clock3, Coins, RefreshCw, Loader2,
-  CheckCircle2, XCircle, Gauge, ChevronRight,
+  CheckCircle2, Gauge, ChevronRight,
   Play, Crown, Sparkles, Gift, Headphones, ArrowUpRight, Scissors,
   MessageCircle, ArrowUp, BookOpen, Shield, FolderOpen,
   Send, X, Lock
@@ -76,6 +77,37 @@ function MiniBarChart({ data, maxBars = 7 }: { data: Array<{ date: string; count
 
 interface RecentActivity { id: string; type: string; title: string; time: string; status: 'done' | 'error'; url?: string }
 
+/** Thumbnail dengan fallback saat URL hasil sudah mati (blob/expired). */
+function HistoryThumb({ item }: { item: RecentActivity }) {
+  const [failed, setFailed] = useState(false)
+  const kind = GENERATION_PAGE_KIND[item.type as GenerationPage] || 'video'
+  const Icon = kind === 'audio' ? Music : kind === 'image' ? Image : Video
+
+  return (
+    <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-gradient-to-br from-primary/20 to-violet/25">
+      {item.url && !failed ? (
+        <img
+          src={item.url}
+          alt=""
+          loading="lazy"
+          onError={() => setFailed(true)}
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+        />
+      ) : (
+        <div className="grid h-full w-full place-items-center px-2 text-center">
+          <div className="flex flex-col items-center gap-1 text-muted-foreground">
+            <Icon className="h-7 w-7" aria-hidden />
+            <span className="line-clamp-2 text-[9px] leading-tight">{item.title}</span>
+          </div>
+        </div>
+      )}
+      <span className={`absolute bottom-1 right-1 rounded-full border px-1.5 py-0.5 text-[9px] font-bold ${item.status === 'done' ? 'border-success/30 bg-success/20 text-success' : 'border-destructive/30 bg-destructive/20 text-destructive'}`}>
+        {item.status === 'done' ? 'Selesai' : 'Error'}
+      </span>
+    </div>
+  )
+}
+
 function getRecentActivity(): RecentActivity[] {
   const items: RecentActivity[] = []
   const seen = new Set<string>()
@@ -88,7 +120,7 @@ function getRecentActivity(): RecentActivity[] {
     items.push({
       id,
       type: r.page,
-      title: r.prompt?.trim() || r.model || r.page,
+      title: activityTitle(r),
       time: r.date,
       status: 'done',
       url: r.url,
@@ -471,18 +503,7 @@ export default function DashboardPage() {
                       aria-label={`Buka hasil: ${item.title}`}
                       className="group relative overflow-hidden rounded-xl border border-border bg-background/40 p-1.5 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                     >
-                      <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-gradient-to-br from-primary/20 to-violet/25">
-                        {item.url ? (
-                          <img src={item.url} alt={item.title} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
-                        ) : (
-                          <div className="grid h-full w-full place-items-center">
-                            {item.status === 'done' ? <CheckCircle2 className="h-7 w-7 text-success" /> : <XCircle className="h-7 w-7 text-destructive" />}
-                          </div>
-                        )}
-                        <span className={`absolute bottom-1 right-1 rounded-full border px-1.5 py-0.5 text-[9px] font-bold ${item.status === 'done' ? 'border-success/30 bg-success/20 text-success' : 'border-destructive/30 bg-destructive/20 text-destructive'}`}>
-                          {item.status === 'done' ? 'Selesai' : 'Error'}
-                        </span>
-                      </div>
+                      <HistoryThumb item={item} />
                       <div className="mt-1.5 px-0.5">
                         <span className="block truncate text-[10px] font-medium">{item.title}</span>
                         <span className="mt-0.5 block text-[9px] text-muted-foreground">{timeAgo(item.time)}</span>
