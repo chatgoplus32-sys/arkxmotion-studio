@@ -17,7 +17,7 @@
   function postIfChanged(t) {
     if (!t || t === lastPosted || t.length < 20) return;
     lastPosted = t;
-    window.postMessage({ type: 'ARKX_TOKEN', provider: provider, token: t }, '*');
+    window.postMessage({ type: 'ARKX_TOKEN', provider: provider, token: t }, location.origin);
   }
   async function grabFromIndexedDB() {
     try {

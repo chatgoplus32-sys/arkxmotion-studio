@@ -13,7 +13,7 @@
 
     // Deteksi cepat: ekstensi aktif atau tidak
     if (d.type === 'ARKX_WEAVY_PING') {
-      window.postMessage({ type: 'ARKX_WEAVY_PONG', version: VERSION }, '*');
+      window.postMessage({ type: 'ARKX_WEAVY_PONG', version: VERSION }, location.origin);
       return;
     }
 
@@ -23,7 +23,7 @@
           type: 'ARKX_WEAVY_RELAY_RESULT',
           id: d.id,
           result: res || { ok: false, error: 'Ekstensi tidak merespons' }
-        }, '*');
+        }, location.origin);
       });
     }
   });

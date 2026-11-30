@@ -99,3 +99,20 @@ dalam skrip deploy.
 `deploy_vps.py` tetap dipakai kalau perubahan menyentuh kode server (`server/**`),
 karena skrip itu ikut mengunggah sumber dan melakukan deploy penuh. Untuk
 perubahan frontend saja, `deploy_dist.py` lebih cepat dan dijamin bersih.
+
+### Konfigurasi nginx tidak ikut ter-deploy
+
+Workflow GitHub Actions dan kedua skrip di atas hanya menyalin `dist/`, `server/`,
+dan berkas konfigurasi aplikasi. Perubahan pada `nginx/arkxmotion-studio.conf`
+**tidak** otomatis terpasang di VPS. Setelah mengubahnya, pasang manual:
+
+```bash
+# salin file ke VPS, lalu di VPS:
+sudo cp /path/arkxmotion-studio.conf /etc/nginx/sites-available/arkxmotion-studio
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Verifikasi dengan `curl -I https://arkxmotion-studio.win/` — harus ada
+`Strict-Transport-Security`, `Content-Security-Policy`, `Referrer-Policy`, dan
+`Permissions-Policy`. URL yang tidak dikenal juga harus mengembalikan status
+404 (bukan 200).

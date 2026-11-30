@@ -239,10 +239,26 @@ app.get("/api/health/deploy", (_req, res) => {
   })
 })
 
+// Pemeriksaan mendalam menyentuh banyak upstream dan bisa memakan detik.
+// Cache hasilnya sebentar supaya monitoring/polling tidak membanjiri mereka.
+const HEALTH_CACHE_MS = 15_000
+let healthCache: { at: number; value: any } | null = null
+let healthInFlight: Promise<any> | null = null
+
 app.get("/api/health", async (_req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=15')
+  const fresh = healthCache && Date.now() - healthCache.at < HEALTH_CACHE_MS
+  if (fresh) {
+    res.json(healthCache!.value)
+    return
+  }
   try {
-    const health = await checkHealth()
-    res.json(health)
+    if (!healthInFlight) {
+      healthInFlight = checkHealth()
+        .then((value) => { healthCache = { at: Date.now(), value }; return value })
+        .finally(() => { healthInFlight = null })
+    }
+    res.json(await healthInFlight)
   } catch {
     res.json({ status: "ok", timestamp: new Date().toISOString(), uptime: process.uptime() })
   }
