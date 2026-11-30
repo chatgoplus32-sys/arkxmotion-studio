@@ -7,11 +7,12 @@ export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runni
 // Kode backend/page & token tersimpan tetap ada supaya bisa diaktifkan lagi
 // dengan menghapus id dari daftar ini.
 // - muse    : disembunyikan sementara
-// - weavy   : API di-blok Cloudflare WAF dari semua IP server & CORS dari browser,
-//             generate tidak bisa tanpa ekstensi → disembunyikan sampai ada jalur
-//             server-side yang bisa tembus (pola clarify.ai butuh egress khusus).
+// - weavy   : AKTIF lagi — generate sekarang lewat relay server same-origin
+//             (`/api/public/weavy`) dengan egress proxy, jadi tidak perlu ekstensi
+//             Chrome dan tidak kena CORS. Kalau relay dinonaktifkan di server,
+//             kembalikan 'weavy' ke daftar ini.
 // - freebeat: disembunyikan sementara dari UI member.
-export const HIDDEN_PROVIDERS: ProviderId[] = ['muse', 'weavy', 'freebeat']
+export const HIDDEN_PROVIDERS: ProviderId[] = ['muse', 'freebeat']
 
 /**
  * Member TIDAK mengelola kredensial — semuanya dipegang server dan diisi admin

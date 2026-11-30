@@ -1061,7 +1061,7 @@ export default function MotionPage() {
           for (const { slot, n, imageUrl, videoUrl } of prepared) {
             let taskId = ''
             try {
-              updateSlotStatus(slot.id, 'processing', 'mengirim via relay...')
+              updateSlotStatus(slot.id, 'processing', 'mengirim via relay server...')
               const sub = await submitWeavyMotion({
                 token: apiKey, model, imageUrl, videoUrl,
                 prompt: finalPrompt, negativePrompt: negativePrompt || undefined,
