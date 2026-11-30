@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PageContent } from '@/components/layout'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui'
+import { Card, CardContent, CardHeader, CardTitle, MaintenanceBanner } from '@/components/ui'
 import { useProviderManager } from '@/stores/providerManager'
 import { useAuthStore } from '@/stores/authStore'
 import { calculateStats, DashboardStats } from '@/lib/stats'
@@ -181,7 +181,7 @@ export default function DashboardPage() {
   const [genStats, setGenStats] = useState<DashboardStats | null>(null)
   const [health, setHealth] = useState<Record<string, ProviderHealth>>({})
   const [healthLoading, setHealthLoading] = useState(true)
-  const [, setHealthAt] = useState<number | null>(null)
+  const [healthAt, setHealthAt] = useState<number | null>(null)
   const addToast = useToastStore((s) => s.addToast)
   const [featureOpen, setFeatureOpen] = useState(false)
   const [featureText, setFeatureText] = useState('')
@@ -293,6 +293,7 @@ export default function DashboardPage() {
 
   return (
     <PageContent className="space-y-5">
+      <MaintenanceBanner />
 
       {/* ============ HERO ============ */}
       <section className="panel relative overflow-hidden rounded-3xl border-primary/20 bg-surface">
@@ -526,6 +527,11 @@ export default function DashboardPage() {
                 <CardTitle className="flex items-center gap-3">
                   <span className="grid h-9 w-9 place-items-center rounded-xl border border-success/25 bg-success/15 text-success"><Gauge className="h-4 w-4" /></span>
                   <span className="text-sm font-bold">Status Provider AI</span>
+                  {healthAt && (
+                    <span className="hidden text-[10px] text-muted-foreground md:inline" title={new Date(healthAt).toLocaleString('id-ID')}>
+                      · diperbarui {timeAgo(new Date(healthAt).toISOString())}
+                    </span>
+                  )}
                   <div className="ml-auto flex items-center gap-1.5">
                     <span className="hidden items-center gap-1.5 text-[10px] sm:flex"><span className="h-2 w-2 rounded-full bg-success shadow-[0_0_6px_rgba(52,211,153,0.6)]" /><span className="font-bold text-success">{healthSummary.online}</span></span>
                     <span className="hidden items-center gap-1.5 text-[10px] sm:flex"><span className="h-2 w-2 rounded-full bg-warning" /><span className="font-bold text-warning">{healthSummary.busy}</span></span>

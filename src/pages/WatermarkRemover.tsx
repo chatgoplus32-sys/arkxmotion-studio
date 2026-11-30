@@ -203,7 +203,7 @@ export default function WatermarkRemoverPage() {
   const runGeminiVideo = useCallback(async (
     f: File,
     initialPlan: GeminiFramePlan,
-    dims: { width: number; height: number },
+    _dims: { width: number; height: number },
   ) => {
     const p0 = initialPlan.position
     addToast(`🔬 Exact: region ${p0.width}×${p0.height} @ (${p0.x},${p0.y}) + inpaint AI`, 'info')

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { PageHeader, PageContent } from '@/components/layout'
 import { Section, Button, Badge } from '@/components/ui'
 import { useAuthStore } from '@/stores/authStore'
@@ -21,7 +21,7 @@ export default function MuseTopupPage() {
   const [velianpay, setVelianpay] = useState<{ checkout_url?: string; payable_amount?: number; qris_image?: string } | null>(null)
   const [retrying, setRetrying] = useState(false)
   const [step, setStep] = useState<'select' | 'pay'>('select')
-  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+  const headers = useMemo(() => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }), [token])
 
   const load = useCallback(async () => {
     if (!token) return
@@ -32,7 +32,7 @@ export default function MuseTopupPage() {
       ])
       setBalance(b.balance || 0); setTopups(t.topups || [])
     } catch { /* ignore */ }
-  }, [token])
+  }, [token, headers])
 
   useEffect(() => { void load() }, [load])
   const pending = topups.some((t) => t.status === 'pending')

@@ -14,7 +14,6 @@ import {
   Zap,
   Timer,
   AlertCircle,
-  Waves,
   Sparkles,
   Bot,
   Radio,

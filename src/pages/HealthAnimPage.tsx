@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import {
   downloadNexabotResult,
@@ -314,7 +314,7 @@ const HealthAnimTool = () => {
     setAiSettingsOpen(false);
   };
   // Status kunci server (terbuka) — dipakai untuk menampilkan aktif/belum di Pengaturan AI & tombol API Key.
-  const loadAiStatus = async () => {
+  const loadAiStatus = useCallback(async () => {
     try {
       const r = await fetch('/api/public/studio-ai/status', { cache: 'no-store' });
       const d = await r.json().catch(() => null);
@@ -330,8 +330,8 @@ const HealthAnimTool = () => {
       if (d?.ok && Number.isFinite(Number(d?.used))) setAiUsed(Number(d.used));
       if (Number.isFinite(Number(d?.dailyCap))) setAiDailyCap(Number(d.dailyCap));
     } catch { /* usage opsional */ }
-  };
-  useEffect(() => { loadAiStatus(); }, [authToken]);
+  }, [authToken]);
+  useEffect(() => { void loadAiStatus(); }, [loadAiStatus]);
   // Bersihkan key lama dari sesi tab (era sebelum kunci server) supaya tidak menggantung di browser pengguna.
   useEffect(() => { try { sessionStorage.removeItem('arkxHealthApiKey'); sessionStorage.removeItem('arkxHealthModel'); } catch {} }, []);
   

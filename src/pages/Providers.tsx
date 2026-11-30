@@ -4,7 +4,6 @@ import { PageHeader, PageContent } from '@/components/layout'
 import { Button, Input, Textarea } from '@/components/ui'
 import {
   Check,
-  XCircle,
   Plus,
   Trash2,
   Eye,
@@ -20,7 +19,7 @@ import {
   Wallet,
   Gift,
 } from 'lucide-react'
-import { useProviderManager, ProviderId, HIDDEN_PROVIDERS, RUNNINGHUB_SERVER_MANAGED_KEY, SERVER_MANAGED_PROVIDERS } from '@/stores/providerManager'
+import { useProviderManager, ProviderId, HIDDEN_PROVIDERS, RUNNINGHUB_SERVER_MANAGED_KEY } from '@/stores/providerManager'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { syncCreditsToDbAsAdmin } from '@/lib/tokenAutoSync'
@@ -1113,7 +1112,6 @@ export default function ProvidersPage() {
   // Pool Summary tetap menampilkan angka setelah reload tanpa cek ulang.
   const [rhCredit, setRhCredit] = useState<RhCreditSnapshot | null>(() => readRhCreditSnapshot())
   const [tokenBankOpen, setTokenBankOpen] = useState(false)
-  const [editingBalanceIdx, setEditingBalanceIdx] = useState<number | null>(null)
   const [claimingKey, setClaimingKey] = useState<string | null>(null)
   const [claimingAll, setClaimingAll] = useState(false)
   // Klaim harian otomatis di server: statusnya hidup di DB server, bukan
@@ -1125,7 +1123,6 @@ export default function ProvidersPage() {
   const [mtBulkText, setMtBulkText] = useState('')
   const addToast = useToastStore((s) => s.addToast)
   const [, setRhUsageTick] = useState(0)
-  const [editingBalanceVal, setEditingBalanceVal] = useState('')
 
   const currentConfig = PROVIDER_LIST.find(p => p.key === selectedProvider)
   const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
@@ -2022,7 +2019,7 @@ export default function ProvidersPage() {
       }
     }
     return { state: 'unknown', detail: 'Cek limit belum tersedia untuk provider ini' }
-  }, [selectedProvider, keys.riverside, keys.nexabot, replaceKey])
+  }, [selectedProvider, keys.riverside, keys.nexabot, keys.markastools, replaceKey])
   checkKeyRef.current = handleCheckKey
   /**
    * Klaim hadiah harian RunningHub (30 poin) untuk satu access token, lalu
@@ -2808,14 +2805,12 @@ export default function ProvidersPage() {
                     const keyObj = keys[selectedProvider as ProviderId]?.[i]
                     const status = statusMap[key]
                     const state = status?.state || keyObj?.status || 'unknown'
-                    const balance = status?.balance ?? keyObj?.balance
                     const email = status?.email ?? keyObj?.email
                     const detail = status?.detail || keyObj?.creditDetail
                       || (email ? `${email}${keyObj?.balance != null ? ` · ${keyObj.balance} cr` : ''}` : null)
                     const creditTitle = keyObj?.creditCheckedAt
                       ? `Cek terakhir: ${new Date(keyObj.creditCheckedAt).toLocaleString('id-ID')}`
                       : undefined
-                    const isEditing = editingBalanceIdx === i
                     const isActive = state === 'active'
                     const isEmpty = state === 'empty'
                     const dotColor = isEmpty ? 'bg-red-500' : isActive ? 'bg-green-500' : state === 'checking' ? 'bg-yellow-500 animate-pulse' : 'bg-gray-500'

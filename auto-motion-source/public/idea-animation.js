@@ -81,7 +81,7 @@ Memahami label makanan, ukuran porsi, dan kebiasaan harian membantu kita membuat
     glitch: { box: [.08,.18,.82,'left',.15,.38,.70,.40,.80,.86,.075], motion: 'glitch', tag: 'fragment' },
   });
   const formats = { vertical: [1080, 1920], horizontal: [1920, 1080], square: [1080, 1080] };
-  let mode = 'idea';
+  let _mode = 'idea';
   let scenes = [];
   let duration = 0;
   let playing = false;
@@ -153,9 +153,9 @@ Memahami label makanan, ukuran porsi, dan kebiasaan harian membantu kita membuat
     });
   }
 
-  function splitText(text) { return window.AutoMotionNarrative.splitText(text); }
+  function _splitText(text) { return window.AutoMotionNarrative.splitText(text); }
 
-  function focusWords(text) { return window.AutoMotionNarrative.focusWords(text); }
+  function _focusWords(text) { return window.AutoMotionNarrative.focusWords(text); }
 
   function buildScenes(text) {
     return window.AutoMotionNarrative.buildScenes(text, $('Pace').value);
@@ -165,7 +165,7 @@ Memahami label makanan, ukuran porsi, dan kebiasaan harian membantu kita membuat
     duration = window.AutoMotionNarrative.syncTimings(scenes, voiceBuffer?.duration || 0);
   }
 
-  function totalDuration() {
+  function _totalDuration() {
     return scenes.reduce((sum, scene) => sum + scene.duration, 0);
   }
 
@@ -253,7 +253,7 @@ Memahami label makanan, ukuran porsi, dan kebiasaan harian membantu kita membuat
     const s = width / 1080;
     const step = Math.max(32 * s, width * .055);
     const line = (x1, y1, x2, y2, color = style.a, weight = 1) => { ctx.strokeStyle = color; ctx.lineWidth = Math.max(1, weight * s); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
-    const circle = (x, y, r, color = style.a, fill = false) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = color; ctx.strokeStyle = color; fill ? ctx.fill() : ctx.stroke(); };
+    const circle = (x, y, r, color = style.a, fill = false) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = color; ctx.strokeStyle = color; if (fill) ctx.fill(); else ctx.stroke(); };
     ctx.save();
     ctx.globalAlpha = .11;
     switch (style.pattern) {
@@ -293,11 +293,11 @@ Memahami label makanan, ukuran porsi, dan kebiasaan harian membantu kita membuat
     ctx.restore();
   }
 
-  function drawDirectionMotif(style, scene, time, width, height, progress) {
+  function drawDirectionMotif(style, scene, time, width, height, _progress) {
     const s = width / 1080;
     const line = (x1, y1, x2, y2, color = style.a, weight = 2) => { ctx.strokeStyle = color; ctx.lineWidth = Math.max(1, weight * s); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
-    const circle = (x, y, r, color = style.a, fill = false) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = color; ctx.strokeStyle = color; fill ? ctx.fill() : ctx.stroke(); };
-    const panel = (x, y, w, h, color = style.a, radius = 0) => { ctx.fillStyle = color; if (radius) roundRect(ctx, x, y, w, h, radius); else ctx.beginPath(), ctx.rect(x, y, w, h); ctx.fill(); };
+    const circle = (x, y, r, color = style.a, fill = false) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = color; ctx.strokeStyle = color; if (fill) ctx.fill(); else ctx.stroke(); };
+    const panel = (x, y, w, h, color = style.a, radius = 0) => { ctx.fillStyle = color; if (radius) roundRect(ctx, x, y, w, h, radius); else { ctx.beginPath(); ctx.rect(x, y, w, h); } ctx.fill(); };
     ctx.save();
     ctx.globalAlpha = .34;
     switch (style.id) {
@@ -308,7 +308,7 @@ Memahami label makanan, ukuran porsi, dan kebiasaan harian membantu kita membuat
       case 'paper': for (let i = 0; i < 4; i++) { ctx.fillStyle = i % 2 ? `${style.b}75` : `${style.a}75`; ctx.beginPath(); ctx.moveTo(width*(.69+i*.018),height*(.17+i*.035)); ctx.lineTo(width*(.96-i*.018),height*(.12+i*.09)); ctx.lineTo(width*(.89-i*.012),height*(.32+i*.06)); ctx.lineTo(width*(.65+i*.02),height*(.29+i*.04)); ctx.closePath(); ctx.fill(); } break;
       case 'retro': panel(width * .04, height * .08, width * .92, height * .83, `${style.a}22`, width * .018); for (let i = 0; i < 6; i++) line(width * .07, height * (.76 + i * .018), width * .32, height * (.76 + i * .018), i % 2 ? style.a : style.b, 1); break;
       case 'minimal': line(width * .83, height * .12, width * .83, height * .88, style.a, .8); circle(width * .83, height * .12, width * .006, style.b, true); break;
-      case 'pop': { const cx = width * .84, cy = height * .28; ctx.beginPath(); for (let i = 0; i < 20; i++) { const a = i * Math.PI / 10, r = width * (i % 2 ? .075 : .12); const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.closePath(); ctx.fillStyle = `${style.a}99`; ctx.fill(); circle(cx, cy, width * .027, style.b, true); break; }
+      case 'pop': { const cx = width * .84, cy = height * .28; ctx.beginPath(); for (let i = 0; i < 20; i++) { const a = i * Math.PI / 10, r = width * (i % 2 ? .075 : .12); const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); } ctx.closePath(); ctx.fillStyle = `${style.a}99`; ctx.fill(); circle(cx, cy, width * .027, style.b, true); break; }
       case 'data': for (let i = 0; i < 3; i++) { ctx.strokeStyle = `${style.a}aa`; ctx.lineWidth = 1.5 * s; roundRect(ctx, width * (.57 + i * .11), height * (.24 + (i % 2) * .06), width * .095, height * .09, width * .008); ctx.stroke(); } for (let i = 0; i < 7; i++) circle(width * (.60 + i * .038), height * .42, width * .003, i % 2 ? style.a : style.b, true); break;
       case 'botanical': for (let side of [0, 1]) for (let i = 0; i < 6; i++) { const x = width * (side ? .94 : .06), y = height * (.2 + i * .095); line(x, y + height * .05, x + (side ? -1 : 1) * width * .035, y, style.a, 1.5); ctx.save(); ctx.translate(x + (side ? -1 : 1) * width * .02, y + height * .02); ctx.rotate(side ? .6 : -.6); ctx.beginPath(); ctx.ellipse(0, 0, width * .014, height * .028, 0, 0, Math.PI * 2); ctx.strokeStyle = style.b; ctx.stroke(); ctx.restore(); } break;
       case 'luxe': for (let i = 0; i < 3; i++) { ctx.strokeStyle = `${style.a}b0`; ctx.lineWidth = (1 + i * .55) * s; ctx.strokeRect(width * (.07 + i * .012), height * (.09 + i * .012), width * (.86 - i * .024), height * (.82 - i * .024)); } for (let x of [.16,.84]) { line(width*x,height*.16,width*.5,height*.21,style.a,1); line(width*.5,height*.21,width*x,height*.16+height*.06,style.a,1); } break;
@@ -426,7 +426,7 @@ Memahami label makanan, ukuran porsi, dan kebiasaan harian membantu kita membuat
     const progress = Math.max(0, Math.min(1, local / Math.max(.01, scene.duration)));
     const margin = width * .085;
     const isVertical = height > width * 1.1;
-    const isSquare = Math.abs(width - height) < 3;
+    const _isSquare = Math.abs(width - height) < 3;
     drawBackground(style, safeTime, width, height);
     drawDirectionMotif(style, scene, safeTime, width, height, progress);
 
@@ -553,7 +553,7 @@ Memahami label makanan, ukuran porsi, dan kebiasaan harian membantu kita membuat
   }
 
   function updateMode(next) {
-    mode = next;
+    _mode = next;
     $('IdeaTab').classList.toggle('active', next === 'idea');
     $('ScriptTab').classList.toggle('active', next === 'script');
     $('IdeaTab').setAttribute('aria-selected', String(next === 'idea'));
@@ -654,7 +654,7 @@ Memahami label makanan, ukuran porsi, dan kebiasaan harian membantu kita membuat
         gain.gain.value = Number($('VoiceVolume').value);
         exportAudioSource.connect(gain).connect(destination);
         tracks.push(...exportAudioStream.getAudioTracks());
-      } catch (error) {
+      } catch {
         videoStream.getTracks().forEach((track) => track.stop());
         cleanupExport();
         showToast('Audio tidak dapat disiapkan untuk ekspor. Coba berkas audio lain.');
@@ -692,7 +692,7 @@ Memahami label makanan, ukuran porsi, dan kebiasaan harian membantu kita membuat
         else setTimeout(() => { if (recorder.state !== 'inactive') recorder.stop(); }, 120);
       };
       draw();
-    } catch (error) {
+    } catch {
       videoStream.getTracks().forEach((track) => track.stop());
       cleanupExport(); showToast('Browser tidak dapat memulai ekspor WebM.');
     }
@@ -730,7 +730,7 @@ Memahami label makanan, ukuran porsi, dan kebiasaan harian membantu kita membuat
       $('ExportNote').textContent = `Ekspor WebM akan menyertakan VO (${formatTime(voiceBuffer.duration)}), dengan volume yang kamu atur.`;
       showToast('Voice-over siap dan akan disertakan di ekspor.');
       return true;
-    } catch (error) {
+    } catch {
       showToast('Audio gagal dibaca. Coba berkas WAV, MP3, M4A, atau OGG.');
       return false;
     }
@@ -825,7 +825,7 @@ Memahami label makanan, ukuran porsi, dan kebiasaan harian membantu kita membuat
       const ready = await addVoice(new File([blob], `auto-motion-vo-${voice.toLowerCase()}.wav`, { type: 'audio/wav' }));
       if (!ready) throw new Error('audio-decode');
       ttsStatus(`Voice-over ${voice} siap. Putar audio, unduh WAV, atau ekspor video dengan VO.`, 'success');
-    } catch (error) {
+    } catch {
       const message = error.name === 'AbortError' ? 'Pembuatan VO melewati batas waktu. Silakan coba kembali.' : error.message === 'audio-decode' ? 'Audio diterima, tetapi browser belum dapat membacanya. Coba kembali.' : 'Layanan TTS tidak dapat dihubungi. Kamu tetap bisa mengimpor rekaman VO sendiri.';
       ttsStatus(message, 'error'); showToast(message);
     } finally {

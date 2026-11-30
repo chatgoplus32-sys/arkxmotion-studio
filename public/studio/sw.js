@@ -34,7 +34,7 @@ const SCOPE = self.registration.scope
 const EXT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com', 'storage.googleapis.com', 'cdn.jsdelivr.net']
 
 async function addQuietly(cache, url) {
-  try { await cache.add(new Request(url, { cache: 'reload' })) } catch (_) { /* 404 tidak mematikan install */ }
+  try { await cache.add(new Request(url, { cache: 'reload' })) } catch { /* 404 tidak mematikan install */ }
 }
 
 /** Baca index.html dan kumpulkan aset ber-hash yang dirujuknya (JS, gambar, css). */
@@ -50,7 +50,7 @@ async function discoverAssets() {
     while ((m = attr.exec(html))) found.add(m[1])
     while ((m = cssUrl.exec(html))) found.add(m[2])
     return [...found].map((u) => new URL(u.replace(/^\.\//, ''), INDEX_URL).href)
-  } catch (_) {
+  } catch {
     return []
   }
 }

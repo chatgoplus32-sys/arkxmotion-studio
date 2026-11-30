@@ -118,11 +118,6 @@ function extractEmailFromJwt(token: string): string | null {
   }
 }
 
-function isRefreshToken(token: string): boolean {
-  const isJwt = /^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token.trim())
-  return !isJwt && token.trim().length > 40
-}
-
 /** Cek saldo kredit Weavy lewat relay ekstensi (cepat: maks 2 request). */
 export async function checkWeavyBalance(token: string): Promise<{
   ok: boolean
@@ -185,7 +180,7 @@ export async function submitWeavyMotion(params: WeavyMotionParams): Promise<Weav
     token, model, imageUrl, videoUrl, prompt = '', negativePrompt = '',
     duration = 5, aspectRatio = '9:16', onLog,
   } = params
-  const nodeData: Record<string, any> = {
+  const _nodeData: Record<string, any> = {
     image_url: imageUrl,
     video_url: videoUrl,
     prompt,

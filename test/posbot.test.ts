@@ -429,7 +429,7 @@ test('submit: job_code diekstrak dari respons datar & bersarang', async () => {
     (url, init) => {
       assert.match(url, /\/api\/public\/posbot\?path=generate$/)
       assert.equal(init?.method, 'POST')
-      assert.equal((init?.headers as Record<string, string>).Authorization, 'Bearer pb_live_test1234')
+      assert.equal(((init?.headers ?? {}) as Record<string, string>).Authorization, 'Bearer pb_live_test1234')
       return { status: 200, body: { success: true, job_code: 'job_abc123' } }
     },
     async () => {

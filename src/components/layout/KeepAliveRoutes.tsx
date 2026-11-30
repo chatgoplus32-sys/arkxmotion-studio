@@ -70,7 +70,7 @@ export function KeepAliveRoutes({ children }: { children: ReactNode }) {
       next.push(tab)
       return next
     })
-  }, [path, cached])
+  }, [path, cached, location])
 
   const runningPaths = new Set(
     getActiveTasks().map((task) => GENERATION_PAGE_PATH[task.page]).filter(Boolean)

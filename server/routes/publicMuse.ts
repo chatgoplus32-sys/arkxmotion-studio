@@ -15,7 +15,7 @@ router.all('/', authenticateToken, async (req: AuthRequest, res: Response) => {
   const action = String(req.query.action || req.body?.action || 'chat')
   try {
     if (action === 'chat') {
-      const { messages, model, stream, max_tokens } = req.body || {}
+      const { messages, model, max_tokens } = req.body || {}
       if (!Array.isArray(messages) || messages.length === 0) {
         return res.status(400).json({ ok: false, error: 'messages wajib diisi' })
       }

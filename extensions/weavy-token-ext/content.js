@@ -46,7 +46,7 @@
         }
         idb.close();
       }
-    } catch (e) {}
+    } catch {}
   }
   function checkStorage() {
     for (var i = 0; i < localStorage.length; i++) {
@@ -57,20 +57,20 @@
       try {
         var parsed = JSON.parse(val);
         if (parsed && parsed.access_token) return parsed.access_token;
-      } catch (e) {
+      } catch {
         if (val.indexOf('eyJ') === 0) return val;
       }
     }
     return null;
   }
   function rescan() {
-    try { postIfChanged(checkStorage()); } catch (e) {}
+    try { postIfChanged(checkStorage()); } catch {}
     grabFromIndexedDB();
     try {
       fetch('/api/auth/session').then(function (r) { return r.json(); }).then(function (data) {
         postIfChanged(data && (data.accessToken || data.access_token || (data.session && data.session.access_token)));
       }).catch(function () {});
-    } catch (e) {}
+    } catch {}
   }
   rescan();
   setInterval(rescan, 45000);
@@ -98,7 +98,7 @@
       if (!r.ok) return null;
       const d = await r.json().catch(function () { return {}; });
       return d.id_token || null;
-    } catch (e) { return null; }
+    } catch { return null; }
   }
 
   function resolveAccessToken(token) {
@@ -130,7 +130,7 @@
         const r = await fetch(WEAVY_API + path, opts);
         const text = await r.text();
         let data;
-        try { data = JSON.parse(text); } catch (e) { data = text; }
+        try { data = JSON.parse(text); } catch { data = text; }
         if (!r.ok) {
           sendResponse({ id: id, ok: false, status: r.status, error: (data && data.error) || (typeof data === 'string' ? data.slice(0, 300) : 'HTTP ' + r.status), data: data });
           return;

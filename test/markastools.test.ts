@@ -52,7 +52,7 @@ test('checkMarkastoolsSession: cookie kosong → error lokal tanpa fetch', async
 test('checkMarkastoolsSession: GET /api/me dengan header X-Markastools-Cookie', async () => {
   globalThis.fetch = (async (input: any, init?: any) => {
     calls.push(String(input))
-    assert.equal((init?.headers as Record<string, string>)['X-Markastools-Cookie'], COOKIE)
+    assert.equal(((init?.headers ?? {}) as Record<string, string>)['X-Markastools-Cookie'], COOKIE)
     return jsonResponse({ ok: true, user: { id: 7, name: 'Budi', email: 'budi@example.id' } })
   }) as typeof fetch
 

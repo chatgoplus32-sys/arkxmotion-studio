@@ -59,7 +59,7 @@ async function refreshToken(refreshToken) {
     if (!r.ok) return null;
     const d = await r.json().catch(() => ({}));
     return d.id_token || null;
-  } catch (e) { return null; }
+  } catch { return null; }
 }
 
 async function resolveAccessToken(token) {
@@ -93,7 +93,7 @@ async function fetchDirect(accessToken, opts) {
   const isHtml = /^\s*<(!doctype|html)/i.test(text);
   if (isHtml) return { ok: false, status: r.status, error: 'Cloudflare challenge dari Weavy — coba lagi beberapa saat' };
   let data;
-  try { data = JSON.parse(text); } catch (e) { data = text; }
+  try { data = JSON.parse(text); } catch { data = text; }
   if (!r.ok) {
     return { ok: false, status: r.status, error: (data && data.error) || (typeof data === 'string' ? data.slice(0, 200) : 'HTTP ' + r.status), data };
   }
@@ -101,12 +101,12 @@ async function fetchDirect(accessToken, opts) {
 }
 
 /** Fallback: relay lewat content script di tab app.weavy.ai (sudah punya cf_clearance). */
-async function fetchViaTab(payload, accessToken) {
+async function fetchViaTab(payload, _accessToken) {
   const tabs = await chrome.tabs.query({ url: '*://app.weavy.ai/*' });
   if (!tabs.length) return { ok: false, error: 'Background kena Cloudflare challenge & tidak ada tab app.weavy.ai untuk fallback. Buka app.weavy.ai lalu login.' };
   const tab = tabs[0];
   try { await chrome.tabs.sendMessage(tab.id, { type: 'PING_RELAY' }); }
-  catch (e) { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] }); }
+  catch { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] }); }
   return new Promise((resolve) => {
     chrome.tabs.sendMessage(tab.id, {
       type: 'WEAVY_RELAY_EXEC', id: payload.id, path: payload.path,
@@ -138,7 +138,7 @@ async function syncToken(provider, token) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ provider, token, source: 'extension' }),
     });
-  } catch (e) {}
+  } catch {}
 }
 
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {

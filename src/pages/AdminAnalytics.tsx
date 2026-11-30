@@ -11,7 +11,6 @@ import {
   RefreshCw,
   Activity,
   Download,
-  Waves,
   Sparkles,
   Bot,
   Radio,

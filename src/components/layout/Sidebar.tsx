@@ -1,4 +1,4 @@
-import { ReactNode, useState, useEffect, useRef, useMemo } from 'react'
+import { ReactNode, useState, useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { trackCmdUse, topFrequent } from '@/lib/cmdUsage'
@@ -221,11 +221,9 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
     { label: 'Notifications', href: '/admin/notifications', icon: <Bell className="h-4 w-4" /> },
   ]
 
-  const allNavItems = useMemo(() => [...mainNav, ...createNav, ...audioNav, ...enhanceNav, ...posbotNav, ...toolsNav, ...adminNav], [toolsNav, adminNav])
-  const frequentItems = useMemo(() => {
-    const byHref = new Map(allNavItems.map((i) => [i.href, i]))
-    return topFrequent(6).map((href) => byHref.get(href)).filter(Boolean) as NavItem[]
-  }, [allNavItems, location.pathname])
+  const allNavItems = [...mainNav, ...createNav, ...audioNav, ...enhanceNav, ...posbotNav, ...toolsNav, ...adminNav]
+  const byHref = new Map(allNavItems.map((i) => [i.href, i]))
+  const frequentItems = topFrequent(6).map((href) => byHref.get(href)).filter(Boolean) as NavItem[]
 
   const isActive = (href: string) => location.pathname === href || location.pathname.startsWith(href + '/')
 

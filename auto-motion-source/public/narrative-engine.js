@@ -121,7 +121,7 @@
   }
 
   const ease = (value) => { const p = Math.max(0, Math.min(1, value)); return 1 - Math.pow(1 - p, 3); };
-  const roundedRect = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); };
+  const roundedRect = (ctx, x, y, w, h, r) => { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); };
   function label(ctx, text, x, y, size, color, align = 'center', font = 'Inter, sans-serif') {
     ctx.fillStyle = color; ctx.font = `700 ${size}px ${font}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.fillText(String(text).toUpperCase(), x, y, 800);
   }
@@ -131,7 +131,7 @@
     ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - width * 2.6 * Math.cos(angle - .55), y2 - width * 2.6 * Math.sin(angle - .55)); ctx.lineTo(x2 - width * 2.6 * Math.cos(angle + .55), y2 - width * 2.6 * Math.sin(angle + .55)); ctx.closePath(); ctx.fill();
   }
   function node(ctx, x, y, r, color, fill = true) {
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = color; ctx.strokeStyle = color; fill ? ctx.fill() : ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = color; ctx.strokeStyle = color; if (fill) ctx.fill(); else ctx.stroke();
   }
   function heart(ctx, x, y, size, color) {
     ctx.save(); ctx.translate(x, y); ctx.scale(size / 100, size / 100); ctx.beginPath(); ctx.moveTo(0, 32); ctx.bezierCurveTo(-74, -15, -45, -65, 0, -28); ctx.bezierCurveTo(45, -65, 74, -15, 0, 32); ctx.closePath(); ctx.fillStyle = color; ctx.fill(); ctx.restore();

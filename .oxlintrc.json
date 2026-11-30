@@ -3,7 +3,8 @@
   "plugins": ["react", "typescript", "oxc"],
   "ignorePatterns": [
     "public/studio/assets/**",
-    "auto-motion-source/public/app.js"
+    "auto-motion-source/public/app.js",
+    "auto-motion-source/remotion-source/**"
   ],
   "rules": {
     "react/rules-of-hooks": "error",
