@@ -52,10 +52,6 @@ import {
   ChevronsRight,
   ChevronRight,
   BookOpen,
-  Layers,
-  MessageCircle,
-  Film,
-  Sparkles,
   Brain,
   Scissors,
   GitBranch,
@@ -89,13 +85,6 @@ const createNav: NavItem[] = [
   { label: 'Edit Image', href: '/generate/edit-image', icon: <ImagePlus className="h-4 w-4" /> },
   { label: 'Virtual Try-On', href: '/generate/virtual-tryon', icon: <Shirt className="h-4 w-4" /> },
   { label: 'Travel Photo', href: '/generate/travel-photo', icon: <Globe className="h-4 w-4" /> },
-  { label: 'Bulk Fashion', href: '/generate/bulk-fashion', icon: <Layers className="h-4 w-4" /> },
-  { label: 'Image Generator', href: '/generate/image', icon: <ImagePlus className="h-4 w-4" /> },
-  { label: 'Dola Chat', href: '/generate/dola-chat', icon: <MessageCircle className="h-4 w-4" /> },
-  { label: 'H3 Image to Video', href: '/generate/h3-i2v', icon: <Film className="h-4 w-4" /> },
-  { label: 'UGC Studio', href: '/generate/ugc', icon: <Globe className="h-4 w-4" /> },
-  { label: 'UGC Storyboard', href: '/generate/ugc-storyboard', icon: <Layers className="h-4 w-4" /> },
-  { label: 'UGC Pro', href: '/generate/ugc-pro', icon: <Sparkles className="h-4 w-4" />, pro: true },
 ]
 
 const audioNav: NavItem[] = [
