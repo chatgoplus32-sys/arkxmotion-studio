@@ -103,6 +103,13 @@ function buildUpstreamUrl(rawPath: unknown): string | null {
     return null
   }
 
+  // Kontrak: `?path` wajib relatif DENGAN slash awal (`/v1/...`). Tanpa ini
+  // `v1/credits` dan `/v1/credits` jadi dua bentuk untuk arti yang sama.
+  if (!path.startsWith('/')) {
+    lastPathError = 'weavy_path_invalid'
+    return null
+  }
+
   // Slash/backslash/persen ter-encode selalu ditolak. Path Weavy yang sah
   // (`/v1/workspaces`, `/v1/batches/<id>/status`) tak pernah butuh `%2F`;
   // mengizinkannya cuma membuka jalan SSRF lewat dekode berlapis (`%252F`).
@@ -222,9 +229,17 @@ async function refreshFirebaseToken(refreshToken: string, apiKey: string): Promi
 }
 
 // ── Util ─────────────────────────────────────────────────────────────────
-/** Buang kredensial URL (`http://user:pass@host` → `http://***@host`). */
-function redact(text: string): string {
-  return String(text).replace(/\/\/[^/@\s]+@/g, '//***@')
+/**
+ * Buang kredensial dari pesan error sebelum ditulis ke log: userinfo URL
+ * (`http://user:pass@host` → `http://***@host`), token `Bearer <...>`, dan
+ * sisa JWT (`eyJ...`). Berlapis supaya pesan fetch dari sumber tak terduga
+ * tidak bisa membocorkan token.
+ */
+export function redact(text: string): string {
+  return String(text)
+    .replace(/Bearer\s+\S+/gi, 'Bearer ***')
+    .replace(/eyJ[^\s]*/g, '***')
+    .replace(/\/\/[^/@\s]+@/g, '//***@')
 }
 
 function bodyOf(req: Request): { body: unknown; source: Record<string, unknown> } {

@@ -21,7 +21,7 @@ import { ProxyAgent } from 'undici'
 
 process.env.JWT_SECRET = 'weavy-test-jwt-secret'
 
-const { default: publicWeavyRoutes, looksLikeJwt, looksLikeRefreshToken } = await import(
+const { default: publicWeavyRoutes, looksLikeJwt, looksLikeRefreshToken, redact } = await import(
   '../server/routes/publicWeavy.js'
 )
 
@@ -199,6 +199,25 @@ test('path kosong → 400 weavy_path_missing', async () => {
   assert.equal(r.status, 400)
   assert.equal(r.json.code, 'weavy_path_missing')
   assert.equal(calls.length, 0)
+})
+
+test('path tanpa slash awal → 400 weavy_path_invalid (satu bentuk saja)', async () => {
+  setProxy(PROXY_A)
+  for (const p of ['v1/credits', 'v1%2Fcredits', 'v1\\credits']) {
+    calls.length = 0
+    const r = await call({ path: p, weavyToken: WEAVY_JWT })
+    assert.equal(r.status, 400, `path ${p} harus ditolak`)
+    assert.equal(r.json.code, 'weavy_path_invalid', `path ${p} harus weavy_path_invalid`)
+    assert.equal(calls.length, 0, `path ${p} tidak boleh menghasilkan fetch`)
+  }
+})
+
+test('redact() membuang Bearer, sisa JWT, dan userinfo proxy', () => {
+  const teks = 'fetch failed http://u:p@127.0.0.1:9 Bearer eyJhbGciOi.abc.def'
+  const hasil = redact(teks)
+  assert.ok(!hasil.includes('eyJ'), 'JWT tidak boleh tertinggal di log')
+  assert.ok(!hasil.includes('u:p@'), 'userinfo proxy tidak boleh tertinggal di log')
+  assert.match(hasil, /127\.0\.0\.1:9/, 'bagian pesan yang berguna tetap ada')
 })
 
 test('(5) refresh token → Google tanpa proxy, id_token dipakai ke Weavy', async () => {
