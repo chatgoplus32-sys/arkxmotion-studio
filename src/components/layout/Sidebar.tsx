@@ -52,7 +52,6 @@ import {
   ChevronsRight,
   ChevronRight,
   BookOpen,
-  Gauge,
 } from 'lucide-react'
 
 interface NavItem {
@@ -200,7 +199,6 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
     { label: 'Affiliate', href: '/admin/affiliate', icon: <Share2 className="h-4 w-4" /> },
     { label: 'System Settings', href: '/admin/settings', icon: <SlidersHorizontal className="h-4 w-4" /> },
     { label: 'System Health', href: '/admin/health', icon: <Activity className="h-4 w-4" /> },
-    { label: 'Provider Status', href: '/admin/status', icon: <Gauge className="h-4 w-4" /> },
     { label: 'Notifications', href: '/admin/notifications', icon: <Bell className="h-4 w-4" /> },
   ]
 
