@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { PageContent } from '@/components/layout'
-import { Card, CardContent, CardHeader, CardTitle, MaintenanceBanner } from '@/components/ui'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui'
 import { useProviderManager } from '@/stores/providerManager'
 import { useAuthStore } from '@/stores/authStore'
 import { calculateStats, DashboardStats } from '@/lib/stats'
@@ -293,7 +293,6 @@ export default function DashboardPage() {
 
   return (
     <PageContent className="space-y-5">
-      <MaintenanceBanner />
 
       {/* ============ HERO ============ */}
       <section className="panel relative overflow-hidden rounded-3xl border-primary/20 bg-surface">
