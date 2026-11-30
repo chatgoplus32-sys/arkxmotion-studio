@@ -12,13 +12,16 @@ import { userIdFromToken } from '../lib/appToken.js'
  * browser di arkxmotion-studio.win tidak bisa memanggilnya langsung. Frontend
  * memanggil rute same-origin ini, server yang meneruskan.
  *
- * Auth: token ARKX (`Authorization: Bearer <arkx-token>`, access token 15 menit)
- * diverifikasi di sini dengan `userIdFromToken`. Alasannya: kredensial ke Weavy
- * (token per member) dikirim terpisah di header `X-Weavy-Token`, jadi slot
- * `Authorization` bebas dipakai identitas app — sama seperti relay provider lain
- * (`X-App-Token` di RunningHub) yang memisahkan identitas member dari kredensial
- * provider. Identitas dipakai untuk log per-member; relay tetap passthrough,
- * tidak memakai kredensial server.
+ * Kontrak kredensial mengikuti konvensi relay provider lain di repo (lihat
+ * `server/lib/providerRelay.ts`): `Authorization: Bearer <token>` berisi
+ * KREDENSIAL PROVIDER (token akun Weavy milik member) dan diteruskan apa
+ * adanya, sedangkan `X-App-Token: <JWT ARKX>` berisi identitas app untuk log.
+ * Ini juga persis yang dikirim frontend (`src/lib/weavy.ts`). Header
+ * `X-Weavy-Token` tetap diterima sebagai alias bila ada pemanggil lama.
+ *
+ * Relay tetap passthrough (tidak memakai kredensial server), jadi identitas
+ * member bersifat opsional untuk log — sama seperti jalur `kind: 'client'` di
+ * `decideCredential`.
  *
  * Cakupan endpoint sengaja path-agnostik: spesifikasi api.txt belum ada, jadi
  * rute ini meneruskan path apa pun di bawah `https://api.weavy.ai` TANPA
@@ -160,10 +163,22 @@ function buildUpstreamUrl(rawPath: unknown): string | null {
 }
 
 // ── Token ────────────────────────────────────────────────────────────────
+/**
+ * Token Weavy dari KREDENSIAL PROVIDER di `Authorization: Bearer`, sesuai
+ * konvensi relay lain (`Authorization` = kunci provider). `X-Weavy-Token`
+ * diterima sebagai alias. `Authorization` non-Bearer dianggap token mentah.
+ */
 function tokenFrom(req: Request): string {
-  // `Authorization` dipakai token ARKX (identitas app), jadi token Weavy HANYA
-  // dibaca dari header sendiri — kalau tidak, JWT ARKX akan ikut terkirim ke Weavy.
-  return String(req.headers['x-weavy-token'] || '').trim()
+  const alias = String(req.headers['x-weavy-token'] || '').trim()
+  if (alias) return alias
+  const auth = String(req.headers.authorization || '')
+  return auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : auth.trim()
+}
+
+/** Identitas member ARKX dari `X-App-Token`; hanya untuk log, boleh kosong. */
+function memberIdFrom(req: Request): number | null {
+  const h = req.headers['x-app-token']
+  return userIdFromToken(Array.isArray(h) ? h[0] : h)
 }
 
 /** JWT Firebase selalu diawali `eyJ` (base64url dari `{"`). */
@@ -232,20 +247,11 @@ router.all('/', async (req: Request, res: Response) => {
 
   const { source } = bodyOf(req)
 
-  // 1. Identitas member (token ARKX). Relay ini tidak memakai kredensial server,
-  //    jadi tanpa identitas tidak ada yang boleh diteruskan.
-  const authHeader = String(req.headers.authorization || '')
-  const arkx = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : ''
-  const userId = userIdFromToken(arkx || req.headers['x-app-token'] as string | undefined)
-  if (!userId) {
-    return res.status(401).json({
-      ok: false,
-      code: 'auth_required',
-      error: 'Login diperlukan: kirim token ARKX di header Authorization: Bearer <token>.',
-    })
-  }
+  // Identitas member bersifat opsional (client-key passthrough). Tidak dipakai
+  // untuk menolak; hanya memperkaya log.
+  const userId = memberIdFrom(req)
 
-  // 2. Path wajib & harus di bawah api.weavy.ai.
+  // 1. Path wajib & harus di bawah api.weavy.ai.
   const upstream = buildUpstreamUrl(req.query.path)
   if (!upstream) {
     if (lastPathError === 'weavy_path_missing') {
@@ -262,7 +268,7 @@ router.all('/', async (req: Request, res: Response) => {
     })
   }
 
-  // 3. Egress: tanpa proxy jangan coba langsung — hasilnya cuma 403 CF dan
+  // 2. Egress: tanpa proxy jangan coba langsung — hasilnya cuma 403 CF dan
   //    antrean request sia-sia.
   const dispatcher = nextDispatcher()
   if (!dispatcher) {
@@ -274,13 +280,13 @@ router.all('/', async (req: Request, res: Response) => {
     })
   }
 
-  // 4. Token Weavy: JWT langsung dipakai, refresh token ditukar dulu.
+  // 3. Token Weavy: JWT langsung dipakai, refresh token ditukar dulu.
   let token = tokenFrom(req)
   if (!token) {
     return res.status(401).json({
       ok: false,
       code: 'weavy_token_missing',
-      error: 'Token Weavy belum diisi (header X-Weavy-Token).',
+      error: 'Token Weavy belum diisi (Authorization: Bearer <token Weavy>).',
     })
   }
   if (!looksLikeJwt(token)) {
@@ -303,7 +309,7 @@ router.all('/', async (req: Request, res: Response) => {
   }
 
   const target = new URL(upstream)
-  // 5. Teruskan ke Weavy lewat proxy residential.
+  // 4. Teruskan ke Weavy lewat proxy residential.
   try {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${token}`,
@@ -335,11 +341,11 @@ router.all('/', async (req: Request, res: Response) => {
     const pesan =
       (data && typeof data === 'object' && ((data as any).error || (data as any).message)) ||
       `Upstream Weavy membalas HTTP ${r.status}`
-    console.warn(`[weavy-relay] user=${userId} ${req.method} ${target.pathname} → HTTP ${r.status}`)
+    console.warn(`[weavy-relay] user=${userId ?? 'anon'} ${req.method} ${target.pathname} → HTTP ${r.status}`)
     return res.status(r.status).json({ ok: false, status: r.status, error: pesan, data })
   } catch (err: any) {
     const pesan = redact(describeFetchError(err))
-    console.error(`[weavy-relay] user=${userId} ${req.method} ${target.pathname} gagal: ${pesan}`)
+    console.error(`[weavy-relay] user=${userId ?? 'anon'} ${req.method} ${target.pathname} gagal: ${pesan}`)
     return res.status(502).json({ ok: false, status: 502, code: 'weavy_upstream_error', error: pesan, data: null })
   }
 })

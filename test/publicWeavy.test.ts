@@ -72,8 +72,11 @@ after(() => {
 type CallOpts = {
   path?: string
   method?: string
-  arkx?: string | null
+  /** Identitas ARKX → `X-App-Token` (opsional). */
+  appToken?: string | null
+  /** Kredensial Weavy → `Authorization` (default) atau `X-Weavy-Token`. */
   weavyToken?: string | null
+  tokenHeader?: 'authorization' | 'x-weavy-token'
   body?: unknown
   headers?: Record<string, string>
 }
@@ -81,8 +84,11 @@ type CallOpts = {
 async function call(o: CallOpts = {}): Promise<{ status: number; json: any; raw: string }> {
   const q = o.path === undefined ? '' : `?path=${encodeURIComponent(o.path)}`
   const headers: Record<string, string> = { ...(o.headers || {}) }
-  if (o.arkx !== null) headers.authorization = `Bearer ${o.arkx ?? ARKX}`
-  if (o.weavyToken) headers['x-weavy-token'] = o.weavyToken
+  if (o.appToken) headers['x-app-token'] = o.appToken
+  if (o.weavyToken) {
+    const h = o.tokenHeader ?? 'authorization'
+    headers[h] = h === 'authorization' ? `Bearer ${o.weavyToken}` : o.weavyToken
+  }
   const init: RequestInit = { method: o.method || 'GET', headers }
   if (o.body !== undefined) {
     headers['content-type'] = 'application/json'
@@ -106,13 +112,19 @@ test('token helper: JWT vs refresh token', () => {
   assert.equal(looksLikeRefreshToken(WEAVY_JWT), false)
 })
 
-test('tanpa token ARKX → 401 auth_required, tanpa fetch', async () => {
+test('alias X-Weavy-Token tetap didukung, identitas app tidak diteruskan ke Weavy', async () => {
   setProxy(PROXY_A)
   calls.length = 0
-  const r = await call({ path: '/v1/credits', arkx: null, weavyToken: WEAVY_JWT })
-  assert.equal(r.status, 401)
-  assert.equal(r.json.code, 'auth_required')
-  assert.equal(calls.length, 0)
+  responder = () => Response.json({ credits: 1 }, { status: 200 })
+  const r = await call({
+    path: '/v1/credits',
+    weavyToken: WEAVY_JWT,
+    tokenHeader: 'x-weavy-token',
+    appToken: ARKX,
+  })
+  assert.equal(r.status, 200)
+  assert.equal(calls[0].init.headers.Authorization, `Bearer ${WEAVY_JWT}`)
+  assert.ok(!('x-app-token' in calls[0].init.headers), 'identitas ARKX tidak boleh ikut ke Weavy')
 })
 
 test('(1) tanpa WEAVY_PROXY_URL(S) → 503 weavy_proxy_unconfigured, 0 fetch keluar', async () => {
