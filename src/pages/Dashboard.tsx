@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui'
 import { useProviderManager } from '@/stores/providerManager'
 import { useAuthStore } from '@/stores/authStore'
 import { calculateStats, DashboardStats } from '@/lib/stats'
-import { getResults, getLogs, type LogEntry } from '@/lib/backgroundTasks'
+import { getResults } from '@/lib/backgroundTasks'
 import { adminWhatsappLink } from '@/lib/payment'
 import { checkAllProviderHealth, HEALTH_PROVIDERS, ProviderHealth } from '@/lib/providerHealth'
 import { getAppAuthToken } from '@/lib/cdn'
@@ -76,18 +76,6 @@ function MiniBarChart({ data, maxBars = 7 }: { data: Array<{ date: string; count
 
 interface RecentActivity { id: string; type: string; title: string; time: string; status: 'done' | 'error'; url?: string }
 
-/** Format lama log adalah "HH:MM:SS", bukan tanggal yang bisa diparsing. */
-function logTimeToIso(log: LogEntry): string {
-  if (log.at) return new Date(log.at).toISOString()
-  const match = /^(\d{2}):(\d{2}):(\d{2})$/.exec(log.time || '')
-  if (match) {
-    const d = new Date()
-    d.setHours(Number(match[1]), Number(match[2]), Number(match[3]), 0)
-    return d.toISOString()
-  }
-  return log.time
-}
-
 function getRecentActivity(): RecentActivity[] {
   const items: RecentActivity[] = []
   const seen = new Set<string>()
@@ -116,13 +104,6 @@ function getRecentActivity(): RecentActivity[] {
       items.push({ id, type: 'upscaler', title: `Upscale: ${g.sourceName || 'image'}`, time: g.createdAt, status: 'done', url: g.url })
     })
   } catch (e) { console.warn('[Dashboard] Failed to load upscaler gallery:', e) }
-
-  getLogs().slice(-5).reverse().forEach((l, idx) => {
-    const id = `log:${l.at ?? l.time}:${idx}`
-    if (seen.has(id)) return
-    seen.add(id)
-    items.push({ id, type: 'background', title: l.msg, time: logTimeToIso(l), status: l.level === 'error' ? 'error' : 'done' })
-  })
 
   return items.sort((a, b) => {
     const ta = new Date(a.time).getTime()
@@ -297,6 +278,16 @@ export default function DashboardPage() {
   const hasData = (genStats?.totalGenerates || 0) > 0
   const planName = user?.role === 'admin' ? 'Unlimited Member Pro' : user?.plan === 'pro' ? 'Pro Plan' : 'Free Plan'
 
+  const openActivity = (item: RecentActivity) => {
+    if (!item.url) return navigate('/hasil')
+    if (/^(https?:|blob:)/i.test(item.url)) {
+      window.open(item.url, '_blank', 'noopener,noreferrer')
+      return
+    }
+    if (item.url.startsWith('/')) return navigate(item.url)
+    navigate('/hasil')
+  }
+
   return (
     <PageContent className="space-y-5">
 
@@ -325,13 +316,7 @@ export default function DashboardPage() {
             </p>
 
             {activity[0] && (
-              <button onClick={() => {
-                const latest = activity[0]
-                if (!latest?.url) return navigate('/hasil')
-                if (/^https?:\/\//i.test(latest.url)) return window.open(latest.url, '_blank', 'noopener,noreferrer')
-                if (latest.url.startsWith('/')) return navigate(latest.url)
-                navigate('/hasil')
-              }} className="group mt-4 flex w-full max-w-md items-center gap-3 rounded-2xl border border-border bg-background/50 p-3 text-left transition-all hover:border-primary/40 hover:bg-elevated">
+              <button onClick={() => openActivity(activity[0])} className="group mt-4 flex w-full max-w-md items-center gap-3 rounded-2xl border border-border bg-background/50 p-3 text-left transition-all hover:border-primary/40 hover:bg-elevated">
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl brand-gradient text-white icon-glow">
                   <Play className="h-4 w-4" fill="currentColor" />
                 </span>
@@ -464,7 +449,7 @@ export default function DashboardPage() {
               <CardTitle className="flex items-center gap-3">
                 <span className="grid h-9 w-9 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary"><Clock3 className="h-4 w-4" /></span>
                 <span className="text-sm font-bold">Riwayat Generate Terbaru</span>
-                <button onClick={() => navigate('/hasil')} className="ml-auto flex items-center gap-1 text-[11px] font-semibold text-primary transition hover:text-cyan">Semua <ChevronRight className="h-3 w-3" /></button>
+                <button onClick={() => navigate('/hasil')} className="ml-auto flex min-h-8 items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-primary transition hover:bg-primary/10 hover:text-cyan">Semua <ChevronRight className="h-3 w-3" /></button>
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -476,9 +461,16 @@ export default function DashboardPage() {
                   <button onClick={() => navigate('/generate/motion')} className="mt-3 rounded-xl brand-gradient px-4 py-2 text-xs font-bold text-white transition hover:opacity-90">Mulai Generate</button>
                 </div>
               ) : (
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
                   {activity.slice(0, 6).map((item) => (
-                    <div key={item.id} className="group relative overflow-hidden rounded-xl border border-border bg-background/40 p-1.5">
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => openActivity(item)}
+                      title={item.title}
+                      aria-label={`Buka hasil: ${item.title}`}
+                      className="group relative overflow-hidden rounded-xl border border-border bg-background/40 p-1.5 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-elevated focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+                    >
                       <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-gradient-to-br from-primary/20 to-violet/25">
                         {item.url ? (
                           <img src={item.url} alt={item.title} loading="lazy" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
@@ -487,10 +479,15 @@ export default function DashboardPage() {
                             {item.status === 'done' ? <CheckCircle2 className="h-7 w-7 text-success" /> : <XCircle className="h-7 w-7 text-destructive" />}
                           </div>
                         )}
-                        <span className={`absolute bottom-1 right-1 rounded-full border px-1 py-0.5 text-[8px] font-bold ${item.status === 'done' ? 'border-success/30 bg-success/20 text-success' : 'border-destructive/30 bg-destructive/20 text-destructive'}`}>{item.status === 'done' ? 'Selesai' : 'Error'}</span>
+                        <span className={`absolute bottom-1 right-1 rounded-full border px-1.5 py-0.5 text-[9px] font-bold ${item.status === 'done' ? 'border-success/30 bg-success/20 text-success' : 'border-destructive/30 bg-destructive/20 text-destructive'}`}>
+                          {item.status === 'done' ? 'Selesai' : 'Error'}
+                        </span>
                       </div>
-                      <div className="mt-1 px-0.5"><span title={item.title} className="block truncate text-[9px] font-medium text-muted-foreground">{item.title}</span></div>
-                    </div>
+                      <div className="mt-1.5 px-0.5">
+                        <span className="block truncate text-[10px] font-medium">{item.title}</span>
+                        <span className="mt-0.5 block text-[9px] text-muted-foreground">{timeAgo(item.time)}</span>
+                      </div>
+                    </button>
                   ))}
                 </div>
               )}
