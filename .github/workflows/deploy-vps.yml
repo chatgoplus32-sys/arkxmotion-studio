@@ -137,7 +137,11 @@ jobs:
             fi
 
             echo "🔨 Membangun frontend..."
-            npm run build
+            # Lewati `tsc -b` di VPS: pemeriksaan tipe sudah dijamin gate lokal
+            # sebelum push, dan menjalankannya di sini pernah membuat build kena
+            # OOM (exit 137) pada 30 Nov 2026. VPS hanya butuh dist/.
+            npx vite build
+            node scripts/update-sitemap.mjs
 
             echo "🔎 Verifikasi build frontend (anti-stale)..."
             # Fitur Talking Photo sudah dihapus — gerbang spesifik label dilepas.
