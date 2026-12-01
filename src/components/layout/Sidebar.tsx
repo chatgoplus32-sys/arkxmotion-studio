@@ -51,7 +51,6 @@ import {
   ChevronsLeft,
   ChevronsRight,
   ChevronRight,
-  Sparkles,
 } from 'lucide-react'
 
 interface NavItem {
@@ -80,7 +79,6 @@ const createNav: NavItem[] = [
   { label: 'Edit Image', href: '/generate/edit-image', icon: <ImagePlus className="h-4 w-4" /> },
   { label: 'Virtual Try-On', href: '/generate/virtual-tryon', icon: <Shirt className="h-4 w-4" /> },
   { label: 'Travel Photo', href: '/generate/travel-photo', icon: <Globe className="h-4 w-4" /> },
-  { label: 'ProjectBrights', href: '/generate/projectbrights', icon: <Sparkles className="h-4 w-4" /> },
 ]
 
 const audioNav: NavItem[] = [
@@ -200,7 +198,6 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
     { label: 'System Settings', href: '/admin/settings', icon: <SlidersHorizontal className="h-4 w-4" /> },
     { label: 'System Health', href: '/admin/health', icon: <Activity className="h-4 w-4" /> },
     { label: 'Notifications', href: '/admin/notifications', icon: <Bell className="h-4 w-4" /> },
-    { label: 'ProjectBrights', href: '/admin/projectbrights', icon: <Sparkles className="h-4 w-4" /> },
   ]
 
   const allNavItems = [...mainNav, ...createNav, ...audioNav, ...enhanceNav, ...posbotNav, ...toolsNav, ...adminNav]

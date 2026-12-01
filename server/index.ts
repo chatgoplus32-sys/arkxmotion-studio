@@ -41,7 +41,6 @@ import publicPricingRoutes from './routes/publicPricing.js'
 import publicStatsRoutes from './routes/publicStats.js'
 import publicCreatepulseRoutes from './routes/publicCreatepulse.js'
 import publicMaintenanceRoutes from './routes/publicMaintenance.js'
-import projectBrightsRoutes, { adminRouter as projectBrightsAdminRouter } from './routes/projectBrights.js'
 import publicUploadCatboxRoutes from './routes/publicUploadCatbox.js'
 import publicLeonardoRoutes from './routes/publicLeonardo.js'
 import publicMagnificRoutes from './routes/publicMagnific.js'
@@ -168,8 +167,6 @@ app.use('/api/public/stats', publicStatsRoutes)
 app.use('/api/public/createpulse', publicCreatepulseRoutes)
 app.use('/api/public/muse', publicMuseRoutes)
 app.use('/api/public/maintenance', publicMaintenanceRoutes)
-app.use('/api/projectbrights', projectBrightsRoutes)
-app.use('/api/admin/projectbrights', projectBrightsAdminRouter)
 app.use('/api/public/leonardo', publicLeonardoRoutes)
 app.use('/api/public/magnific', publicMagnificRoutes)
 app.use('/api/public/galleri5', publicGalleri5Routes)
