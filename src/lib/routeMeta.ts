@@ -54,6 +54,8 @@ const LABELS: Record<string, [string, string]> = {
   '/generate/h3-i2v': ['H3 Image to Video', 'Buat'],
   '/generate/h3-music-avatar': ['H3 Music Avatar', 'Buat'],
   '/generate/arkx-health': ['ARKX Health Animasi', 'Buat'],
+  '/generate/projectbrights': ['ProjectBrights', 'Buat'],
+  '/admin/projectbrights': ['ProjectBrights', 'Admin'],
   '/generate/video-edit': ['ARKX AUTO Studio', 'Buat'],
   '/generate/auto-motion': ['ARKX AUTO Motion', 'Buat'],
   '/generate/edit-video-auto-motion': ['Auto Motion (Gemini)', 'Buat'],

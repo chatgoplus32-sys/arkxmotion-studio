@@ -71,6 +71,8 @@ const AdminCreditManagementPage = lazyWithRetry(() => import('@/pages/AdminCredi
 const AdminAffiliatePage = lazyWithRetry(() => import('@/pages/AdminAffiliate'))
 const AdminSystemSettingsPage = lazyWithRetry(() => import('@/pages/AdminSystemSettings'))
 const AdminSystemHealthPage = lazyWithRetry(() => import('@/pages/AdminSystemHealth'))
+const AdminProjectBrightsPage = lazyWithRetry(() => import('@/pages/AdminProjectBrights'))
+const ProjectBrightsPage = lazyWithRetry(() => import('@/pages/ProjectBrights'))
 const SecondBrainPage = lazyWithRetry(() => import('@/pages/SecondBrain'))
 const ClipGeniusPage = lazyWithRetry(() => import('@/pages/ClipGenius'))
 const StudioRedirectPage = lazyWithRetry(() => import('@/pages/StudioRedirect'))
@@ -364,6 +366,8 @@ export default function App() {
                         <Route path="/admin/settings" element={<AdminSystemSettingsPage />} />
                         <Route path="/admin/health" element={<AdminSystemHealthPage />} />
                         <Route path="/admin/notifications" element={<AdminNotificationsPage />} />
+                        <Route path="/admin/projectbrights" element={<AdminProjectBrightsPage />} />
+                        <Route path="/generate/projectbrights" element={<ProjectBrightsPage />} />
                         <Route path="*" element={<NotFoundPage />} />
                     </KeepAliveRoutes>
                     </div>
