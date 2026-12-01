@@ -44,6 +44,7 @@ import publicMaintenanceRoutes from './routes/publicMaintenance.js'
 import publicUploadCatboxRoutes from './routes/publicUploadCatbox.js'
 import publicLeonardoRoutes from './routes/publicLeonardo.js'
 import publicMagnificRoutes from './routes/publicMagnific.js'
+import publicEmixKieRoutes from './routes/publicEmixKie.js'
 import publicGalleri5Routes from './routes/publicGalleri5.js'
 import publicValidateMediaRoutes from './routes/publicValidateMedia.js'
 import publicRoboneoRoutes from './routes/publicRoboneo.js'
@@ -169,6 +170,7 @@ app.use('/api/public/muse', publicMuseRoutes)
 app.use('/api/public/maintenance', publicMaintenanceRoutes)
 app.use('/api/public/leonardo', publicLeonardoRoutes)
 app.use('/api/public/magnific', publicMagnificRoutes)
+app.use('/api/public/emixkie', publicEmixKieRoutes)
 app.use('/api/public/galleri5', publicGalleri5Routes)
 app.use('/api/public/validate-media', publicValidateMediaRoutes)
 app.use('/api/public/roboneo', publicRoboneoRoutes)

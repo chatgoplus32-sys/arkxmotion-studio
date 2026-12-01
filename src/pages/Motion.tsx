@@ -16,6 +16,7 @@ import { formatRp } from '@/lib/payment'
 import { getMarkastoolsCookies, runMarkasMotionControl, MARKAS_MOTION_MODELS } from '@/lib/markastools'
 import { getGalleri5AuthHeaders, submitGalleri5MotionControl, pollGalleri5MotionControl, isGalleri5ModelRestricted, getGalleri5ErrorMessage, GALLERI5_MOTION_MODELS, runGalleri5WithRotation } from '@/lib/galleri5'
 import { getMagnificApiKey, submitMagnificMotion, pollMagnificMotion, type MagnificMotionModel } from '@/lib/magnific'
+import { EMIX_KIE_MODELS, getEmixKieKey, saveEmixKieKey, submitEmixKieTask, pollEmixKieTask, type EmixKieProvider } from '@/lib/emixKie'
 import { getSeaviSpec, generateWithSeavi, buildSeaviPayload } from '@/lib/seavi'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { getPosbotSpec, generateWithPosbot, buildPosbotPayload, formatPosbotRupiah } from '@/lib/posbot'
@@ -122,10 +123,12 @@ const PROVIDERS = {
     { key: 'wv:kling-v2-6-pro', label: 'Kling V2.6 Pro (Weavy)', cr: 56 },
     { key: 'wv:kling-v2-6-std', label: 'Kling V2.6 Standard (Weavy)', cr: 21 },
   ]},
+  emix: { name: 'Emix AI', models: EMIX_KIE_MODELS.filter(m => m.provider === 'emix').map(m => ({ key: m.key, label: m.label, cr: m.cr })) },
+  kie: { name: 'Kie AI', models: EMIX_KIE_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })) },
 }
 
 // Provider yang tersedia di halaman Motion Control.
-const MOTION_PROVIDER_IDS = ['runninghub', 'seavi', 'posbot'] as const
+const MOTION_PROVIDER_IDS = ['runninghub', 'seavi', 'posbot', 'emix', 'kie'] as const
 type MotionProviderId = (typeof MOTION_PROVIDER_IDS)[number]
 
 const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: string; note: string; recommended?: boolean }> = {
@@ -145,6 +148,16 @@ const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: st
     tagline: 'Bayar pakai saldo Rupiah PosBot',
     note: 'Mode V2V: 1 video referensi (maks 30 dtk, ≥340×340) + 1 gambar karakter. Perlu API key pb_live_… dari bot Telegram PosBot → menu Developer API. Saldo dipotong Rupiah per generate, job gagal direfund 100% otomatis. Suara video referensi ditempel ulang di browser karena model motion tidak membawa audio.',
   },
+  emix: {
+    name: 'Emix AI',
+    tagline: 'Bayar langsung lewat API key Emix AI',
+    note: 'Kling 3.0 Motion Control via API resmi Emix AI. Masukkan API key milikmu di bawah — kunci dikirim lewat proxy server aplikasi, tidak disimpan di server.',
+  },
+  kie: {
+    name: 'Kie AI',
+    tagline: 'Bayar langsung lewat API key Kie AI',
+    note: 'Kling 2.6 Motion Control via API resmi Kie AI. Masukkan API key milikmu di bawah — kunci dikirim lewat proxy server aplikasi, tidak disimpan di server.',
+  },
 }
 
 // Default model tiap provider: pilih yang paling murah, bukan yang pertama di daftar.
@@ -152,6 +165,8 @@ const MOTION_RECOMMENDED_MODEL: Record<MotionProviderId, string> = {
   runninghub: 'rh:std:2.6',
   seavi: 'sv:motion_control_v3_server19_15dtk',
   posbot: 'pb:motion_control_std',
+  emix: 'emix:kling-3.0-motion',
+  kie: 'kie:kling-2.6-motion',
 }
 
 // Aksi charge yang dipakai tiap key RunningHub di menu ini — harga efektifnya
@@ -271,6 +286,8 @@ export default function MotionPage() {
   const [safetyChecker, setSafetyChecker] = useLocalStorage('motion.safetyChecker', false)
   const [enhanceIdentity, setEnhanceIdentity] = useLocalStorage('motion.enhanceIdentity', false)
   const [autoTrim, setAutoTrim] = useLocalStorage('motion.autoTrim', true)
+  const [emixKey, setEmixKey] = useState(() => getEmixKieKey('emix'))
+  const [kieKey, setKieKey] = useState(() => getEmixKieKey('kie'))
   const [ultraFps, setUltraFps] = useLocalStorage('motion.ultraHdFps', 60)
   const [ultraSteps, setUltraSteps] = useLocalStorage('motion.ultraHdSteps', 4)
   const [ultraMaxFrames, setUltraMaxFrames] = useLocalStorage('motion.ultraHdMaxFrames', 120)
@@ -1601,6 +1618,90 @@ export default function MotionPage() {
               addLog(`#${slotNum} Error: ${err.message}`, 'error')
               return false
             }
+          } else if ((provider === 'emix' || provider === 'kie') && slot.image && slot.video) {
+            try {
+              const spec = EMIX_KIE_MODELS.find((m) => m.key === modelKey)
+              if (!spec) throw new Error('Model Emix/Kie tidak dikenal')
+
+              const apiKey = spec.provider === 'emix' ? emixKey : kieKey
+              if (!apiKey) throw new Error(`Belum ada API key ${spec.provider === 'emix' ? 'Emix AI' : 'Kie AI'} — isi di bawah tombol Generate`)
+
+              let imageUrl = slot.imageUrl || ''
+              if (!imageUrl) {
+                updateSlotStatus(slot.id, 'uploading img...')
+                const normalized = await normalizeImage(slot.image, (msg, pct) => {
+                  updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
+                  addLog(`#${slotNum} ${msg}`)
+                })
+                imageUrl = await uploadToCatbox(normalized, 'image', (msg, pct) => {
+                  updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
+                  addLog(`#${slotNum} ${msg}`)
+                })
+                updateSlot(slot.id, { imageUrl })
+              }
+
+              let videoUrl = slot.videoUrl || ''
+              if (!videoUrl) {
+                updateSlotStatus(slot.id, 'uploading vid...')
+                const compressed = await compressVideo(slot.video, 4, (msg, pct) => {
+                  updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+                  addLog(`#${slotNum} ${msg}`)
+                })
+                videoUrl = await uploadToCatbox(compressed, 'video', (msg, pct) => {
+                  updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+                  addLog(`#${slotNum} ${msg}`)
+                })
+                updateSlot(slot.id, { videoUrl })
+              }
+
+              updateSlotStatus(slot.id, 'processing', 'submitting...')
+              addLog(`#${slotNum} Submit ke ${spec.label}...`)
+              const taskId = await submitEmixKieTask({
+                provider: spec.provider,
+                apiKey,
+                model: spec.model,
+                imageUrl,
+                videoUrl,
+                prompt: finalPrompt || undefined,
+              })
+              addLog(`#${slotNum} Task: ${taskId.slice(0, 24)}...`)
+
+              updateSlotStatus(slot.id, 'processing', 'polling...')
+              let resultUrl = ''
+              for (let attempt = 0; attempt < 90; attempt++) {
+                const status = await pollEmixKieTask(spec.provider, apiKey, taskId)
+                if (status.state === 'success') { resultUrl = status.videoUrl || ''; break }
+                if (status.state === 'fail') throw new Error(status.error || 'Tugas gagal di penyedia')
+                if (attempt % 6 === 0) addLog(`#${slotNum} Status: ${status.state}`)
+                await new Promise((resolve) => setTimeout(resolve, 5000))
+              }
+              if (!resultUrl) throw new Error('Timeout menunggu hasil dari penyedia')
+
+              updateSlotStatus(slot.id, 'processing', 'memulihkan audio...')
+              const voiced = await restoreMotionAudio(resultUrl, slot.video, {
+                log: (m: string, level?: string) => addLog(`#${slotNum} ${m}`, level as any),
+                status: (text: string) => updateSlotStatus(slot.id, 'processing', text),
+              })
+              updateSlotStatus(slot.id, 'done')
+              addLog(`#${slotNum} ✅ Selesai ✓ ${voiced.url.slice(0, 60)}...`, 'success')
+
+              const rid = `${spec.provider}-${taskId}`
+              addResult({
+                id: rid,
+                url: voiced.url,
+                prompt: finalPrompt || '(motion control)',
+                date: new Date().toISOString(),
+                page: 'motion',
+                provider: spec.provider,
+                model: spec.label,
+              })
+              if (!voiced.selfHosted) persistResultToR2(rid, voiced.url)
+              return true
+            } catch (err: any) {
+              updateSlotStatus(slot.id, 'error', err.message)
+              addLog(`#${slotNum} Error: ${err.message}`, 'error')
+              return false
+            }
           } else if (isFramia) {
             throw new Error('Provider aktif Framia. Gunakan Generate → Framia untuk menjalankan node/canvas Framia secara langsung.')
           } else if (provider === 'runninghub' && slot.image && slot.video) {
@@ -2820,6 +2921,31 @@ export default function MotionPage() {
                 </label>
               )}
 
+              {(provider === 'emix' || provider === 'kie') && (
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-foreground/85">
+                    API key {provider === 'emix' ? 'Emix AI' : 'Kie AI'}
+                  </span>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={provider === 'emix' ? emixKey : kieKey}
+                    onChange={(e) => {
+                      const value = e.target.value
+                      const target: EmixKieProvider = provider === 'emix' ? 'emix' : 'kie'
+                      if (target === 'emix') setEmixKey(value)
+                      else setKieKey(value)
+                      saveEmixKieKey(target, value)
+                    }}
+                    placeholder={provider === 'emix' ? 'Tempel API key Emix AI' : 'Tempel API key Kie AI'}
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none transition focus:border-primary/50"
+                  />
+                  <span className="block text-[11px] text-muted-foreground">
+                    Kunci disimpan di browser dan dikirim lewat proxy server aplikasi. Tagihan mengikuti akun penyedia.
+                  </span>
+                </label>
+              )}
+
 <Button
                 onClick={handleGenerate}
                 disabled={filledSlots === 0 || generating}
@@ -2875,6 +3001,8 @@ export default function MotionPage() {
                     <>Total: <span className="text-foreground font-mono font-semibold">{formatRp(rhTotalCost)}</span> ({filledSlots} × {formatRp(rhCurrentCost)}/generate)</>
                   ) : provider === 'markastools' ? (
                     <>Total: <span className="text-foreground font-mono font-semibold">{filledSlots}</span> video (bayar lewat langganan MarkasTools)</>
+                  ) : provider === 'emix' || provider === 'kie' ? (
+                    <>Total: <span className="text-foreground font-mono font-semibold">{filledSlots}</span> video (bayar lewat API key {provider === 'emix' ? 'Emix AI' : 'Kie AI'})</>
                   ) : (
                     <>Total: <span className="text-foreground font-mono font-semibold">{totalCredits.toLocaleString()}</span> credits ({filledSlots} × {currentModel.cr})</>
                   )}
@@ -2903,7 +3031,7 @@ export default function MotionPage() {
                   >
                     <Coins className="h-3 w-3" /> {posbotBalance == null ? '…' : formatPosbotRupiah(posbotBalance)}
                   </span>
-                ) : provider !== 'seavi' && provider !== 'posbot' ? (
+                ) : provider !== 'seavi' && provider !== 'posbot' && provider !== 'emix' && provider !== 'kie' ? (
                   <BalanceBadge provider={provider} required={totalCredits} />
                 ) : null}
               </div>

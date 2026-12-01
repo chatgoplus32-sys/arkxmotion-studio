@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { RHTokenWallet } from '@/lib/runninghub'
 
-export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni'
+export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni' | 'emix' | 'kie'
 
 // Provider yang disembunyikan sementara dari UI member (menu, landing & Providers).
 // Kode backend/page & token tersimpan tetap ada supaya bisa diaktifkan lagi
@@ -298,6 +298,26 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
     minCredits: 0,
     supportsBalance: false,
   },
+  emix: {
+    id: 'emix',
+    name: 'Emix AI',
+    icon: '✨',
+    description: 'AI video generation — Kling 3.0 Motion Control',
+    keyPlaceholder: 'Paste your Emix AI API key...',
+    keyFormat: 'API key',
+    minCredits: 0,
+    supportsBalance: false,
+  },
+  kie: {
+    id: 'kie',
+    name: 'Kie AI',
+    icon: '🎬',
+    description: 'AI video generation — Kling 2.6 Motion Control',
+    keyPlaceholder: 'Paste your Kie AI API key...',
+    keyFormat: 'API key',
+    minCredits: 0,
+    supportsBalance: false,
+  },
 }
 
 function getDefaultMaintenance(): Record<ProviderId, MaintenanceInfo> {
@@ -325,7 +345,9 @@ function getDefaultMaintenance(): Record<ProviderId, MaintenanceInfo> {
     markastools: { isMaintenance: false, message: '' },
     freebeat: { isMaintenance: false, message: '' },
     posbot: { isMaintenance: false, message: '' },
-  omni: { isMaintenance: false, message: '' },
+    omni: { isMaintenance: false, message: '' },
+    emix: { isMaintenance: false, message: '' },
+    kie: { isMaintenance: false, message: '' },
   }
 }
 
@@ -445,6 +467,8 @@ function loadKeysFromStorage(): Record<ProviderId, ProviderKey[]> {
     freebeat: [],
     posbot: [],
     omni: [],
+    emix: [],
+    kie: [],
   }
   const validIds = Object.keys(defaults) as string[]
 

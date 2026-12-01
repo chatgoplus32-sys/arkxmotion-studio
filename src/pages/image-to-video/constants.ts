@@ -212,6 +212,8 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     { value: 'pb:minimax_h3_r2v', label: 'MiniMax H3 R2V HD · 15 dtk', cr: 2500, provider: 'posbot', apiModel: 'minimax_h3_r2v' },
   ],
   omni: [],
+  emix: [],
+  kie: [],
 }
 
 export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: string; label: string; mult: number; duration: number; cr?: number; resolution?: string; sound?: string; sizeTier?: string }>>> = {
@@ -755,6 +757,8 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
   // Belum ada model RunningHub di halaman ini (app H3 VLOG sudah dihapus di RunningHub).
   runninghub: {},
   omni: {},
+  emix: {},
+  kie: {},
 }
 
 // Cermin harga CreatePulse bawaan. UI TIDAK memakai ini secara langsung

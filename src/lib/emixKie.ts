@@ -1,0 +1,122 @@
+/**
+ * Emix AI & Kie AI — Motion Control.
+ *
+ * Endpoint terverifikasi dari dokumentasi resmi Kie AI dan implementasi rujukan:
+ *   Emix: https://api.emix.ai/api/v1/client/tasks
+ *   Kie : https://api.kie.ai/api/v1/jobs/createTask
+ * Kunci API milik member disimpan lokal di browser dan dikirim ke proxy server
+ * milik aplikasi sebelum diteruskan ke penyedia (tidak pernah ke komponen lain).
+ */
+export type EmixKieProvider = 'emix' | 'kie'
+
+const STORAGE_KEY = 'arkxmotion.emixkie.keys'
+const PROXY = '/api/public/emixkie'
+
+export interface EmixKieModel {
+  key: string
+  label: string
+  provider: EmixKieProvider
+  model: string
+  cr: number
+}
+
+/** Hanya model yang benar-benar terdokumentasi / terlihat di implementasi rujukan. */
+export const EMIX_KIE_MODELS: EmixKieModel[] = [
+  { key: 'emix:kling-3.0-motion', label: 'Kling 3.0 Motion Control (Emix AI)', provider: 'emix', model: 'kling-3.0/motion-control', cr: 84 },
+  { key: 'kie:kling-2.6-motion', label: 'Kling 2.6 Motion Control (Kie AI)', provider: 'kie', model: 'kling-2.6/motion-control', cr: 56 },
+]
+
+function readKeys(): Record<EmixKieProvider, string> {
+  if (typeof window === 'undefined') return { emix: '', kie: '' }
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')
+    return { emix: String(parsed.emix || ''), kie: String(parsed.kie || '') }
+  } catch {
+    return { emix: '', kie: '' }
+  }
+}
+
+export function getEmixKieKey(provider: EmixKieProvider): string {
+  return readKeys()[provider].trim()
+}
+
+export function saveEmixKieKey(provider: EmixKieProvider, key: string): void {
+  const keys = readKeys()
+  keys[provider] = key.trim()
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(keys))
+}
+
+async function proxy(action: string, params: Record<string, unknown>): Promise<any> {
+  const res = await fetch(PROXY, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, ...params }),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok || data?.ok === false) throw new Error(data?.error || `Proxy ${res.status}`)
+  return data.data
+}
+
+export interface EmixKieSubmitInput {
+  provider: EmixKieProvider
+  apiKey: string
+  model: string
+  imageUrl: string
+  videoUrl: string
+  prompt?: string
+}
+
+export async function submitEmixKieTask(input: EmixKieSubmitInput): Promise<string> {
+  const data = await proxy('submit', {
+    provider: input.provider,
+    apiKey: input.apiKey,
+    payload: {
+      model: input.model,
+      input: {
+        prompt: (input.prompt || '').slice(0, 2500),
+        input_urls: [input.imageUrl],
+        video_urls: [input.videoUrl],
+        mode: '720p',
+        character_orientation: 'video',
+      },
+    },
+  })
+  const taskId = data?.taskId || data?.task_id || data?.id
+  if (!taskId) throw new Error('Penyedia tidak mengembalikan Task ID')
+  return String(taskId)
+}
+
+export interface EmixKieStatus {
+  state: 'waiting' | 'generating' | 'success' | 'fail'
+  videoUrl?: string
+  error?: string
+}
+
+export async function pollEmixKieTask(
+  provider: EmixKieProvider,
+  apiKey: string,
+  taskId: string,
+): Promise<EmixKieStatus> {
+  const data = await proxy('status', { provider, apiKey, taskId })
+  const d = data?.data || data || {}
+  const raw = String(d.state || d.status || '').toLowerCase()
+  let state: EmixKieStatus['state'] = 'waiting'
+  if (['success', 'succeeded', 'completed', 'done', 'first_success'].includes(raw)) state = 'success'
+  else if (['fail', 'failed', 'error', 'cancelled', 'canceled', 'create_task_failed'].includes(raw)) state = 'fail'
+  else if (['generating', 'processing', 'running', 'in_progress', 'text_success'].includes(raw)) state = 'generating'
+
+  let videoUrl = ''
+  if (d.resultJson) {
+    try {
+      const parsed = typeof d.resultJson === 'string' ? JSON.parse(d.resultJson) : d.resultJson
+      videoUrl = parsed?.resultUrls?.[0] || parsed?.video_url || parsed?.url || ''
+    } catch { /* abaikan */ }
+  }
+  if (!videoUrl) videoUrl = d.resultUrls?.[0] || d.videoUrl || d.video_url || d.output?.video_url || ''
+
+  return {
+    state,
+    videoUrl: videoUrl || undefined,
+    error: state === 'fail' ? String(d.failMsg || d.error || d.msg || 'Tugas gagal') : undefined,
+  }
+}
