@@ -11,6 +11,25 @@ export type EmixKieProvider = 'emix' | 'kie'
 
 const STORAGE_KEY = 'arkxmotion.emixkie.keys'
 const PROXY = '/api/public/emixkie'
+const KIE_UPLOAD_URL = 'https://kieai.redpandaai.co/api/file-stream-upload'
+
+/** Upload file ke host Kie AI — URL hasil upload yang diterima API generate mereka. */
+export async function uploadFileToKie(file: File, apiKey: string, folder: string): Promise<string> {
+  const fd = new FormData()
+  fd.append('file', file)
+  fd.append('uploadPath', folder)
+  const res = await fetch(KIE_UPLOAD_URL, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}` },
+    body: fd,
+  })
+  const json: any = await res.json().catch(() => null)
+  const url = String(json?.data?.downloadUrl || '')
+  if (!res.ok || json?.code !== 200 || !url) {
+    throw new Error(json?.msg || `Gagal upload file ke Kie AI (HTTP ${res.status})`)
+  }
+  return url
+}
 
 export interface EmixKieModel {
   key: string

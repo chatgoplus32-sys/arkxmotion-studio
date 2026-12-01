@@ -16,7 +16,7 @@ import { formatRp } from '@/lib/payment'
 import { getMarkastoolsCookies, runMarkasMotionControl, MARKAS_MOTION_MODELS } from '@/lib/markastools'
 import { getGalleri5AuthHeaders, submitGalleri5MotionControl, pollGalleri5MotionControl, isGalleri5ModelRestricted, getGalleri5ErrorMessage, GALLERI5_MOTION_MODELS, runGalleri5WithRotation } from '@/lib/galleri5'
 import { getMagnificApiKey, submitMagnificMotion, pollMagnificMotion, type MagnificMotionModel } from '@/lib/magnific'
-import { EMIX_KIE_MODELS, getEmixKieKey, saveEmixKieKey, submitEmixKieTask, pollEmixKieTask, type EmixKieProvider } from '@/lib/emixKie'
+import { EMIX_KIE_MODELS, getEmixKieKey, saveEmixKieKey, submitEmixKieTask, pollEmixKieTask, uploadFileToKie, type EmixKieProvider } from '@/lib/emixKie'
 import { getSeaviSpec, generateWithSeavi, buildSeaviPayload } from '@/lib/seavi'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { getPosbotSpec, generateWithPosbot, buildPosbotPayload, formatPosbotRupiah } from '@/lib/posbot'
@@ -1633,10 +1633,14 @@ export default function MotionPage() {
                   updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
                   addLog(`#${slotNum} ${msg}`)
                 })
-                imageUrl = await uploadToCatbox(normalized, 'image', (msg, pct) => {
-                  updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
-                  addLog(`#${slotNum} ${msg}`)
-                })
+                imageUrl = spec.provider === 'kie'
+                  ? await uploadFileToKie(normalized, apiKey, 'chatgoplus32/motion/images')
+                  : await uploadToCatbox(normalized, 'image', (msg, pct) => {
+                      updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
+                      addLog(`#${slotNum} ${msg}`)
+                    })
+                if (!/^https?:\/\//i.test(imageUrl)) throw new Error('URL gambar tidak valid untuk penyedia')
+                addLog(`#${slotNum} Gambar: ${imageUrl.slice(0, 80)}...`)
                 updateSlot(slot.id, { imageUrl })
               }
 
@@ -1647,10 +1651,14 @@ export default function MotionPage() {
                   updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
                   addLog(`#${slotNum} ${msg}`)
                 })
-                videoUrl = await uploadToCatbox(compressed, 'video', (msg, pct) => {
-                  updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
-                  addLog(`#${slotNum} ${msg}`)
-                })
+                videoUrl = spec.provider === 'kie'
+                  ? await uploadFileToKie(compressed, apiKey, 'chatgoplus32/motion/videos')
+                  : await uploadToCatbox(compressed, 'video', (msg, pct) => {
+                      updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+                      addLog(`#${slotNum} ${msg}`)
+                    })
+                if (!/^https?:\/\//i.test(videoUrl)) throw new Error('URL video tidak valid untuk penyedia')
+                addLog(`#${slotNum} Video: ${videoUrl.slice(0, 80)}...`)
                 updateSlot(slot.id, { videoUrl })
               }
 
