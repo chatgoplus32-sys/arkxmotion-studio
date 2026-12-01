@@ -16,7 +16,7 @@ import { formatRp } from '@/lib/payment'
 import { getMarkastoolsCookies, runMarkasMotionControl, MARKAS_MOTION_MODELS } from '@/lib/markastools'
 import { getGalleri5AuthHeaders, submitGalleri5MotionControl, pollGalleri5MotionControl, isGalleri5ModelRestricted, getGalleri5ErrorMessage, GALLERI5_MOTION_MODELS, runGalleri5WithRotation } from '@/lib/galleri5'
 import { getMagnificApiKey, submitMagnificMotion, pollMagnificMotion, type MagnificMotionModel } from '@/lib/magnific'
-import { EMIX_KIE_MODELS, getEmixKieKey, saveEmixKieKey, submitEmixKieTask, pollEmixKieTask, uploadFileToKie, type EmixKieProvider } from '@/lib/emixKie'
+import { EMIX_KIE_MODELS, getEmixKieKey, submitEmixKieTask, pollEmixKieTask, uploadFileToKie } from '@/lib/emixKie'
 import { getSeaviSpec, generateWithSeavi, buildSeaviPayload } from '@/lib/seavi'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { getPosbotSpec, generateWithPosbot, buildPosbotPayload, formatPosbotRupiah } from '@/lib/posbot'
@@ -286,8 +286,6 @@ export default function MotionPage() {
   const [safetyChecker, setSafetyChecker] = useLocalStorage('motion.safetyChecker', false)
   const [enhanceIdentity, setEnhanceIdentity] = useLocalStorage('motion.enhanceIdentity', false)
   const [autoTrim, setAutoTrim] = useLocalStorage('motion.autoTrim', true)
-  const [emixKey, setEmixKey] = useState(() => getEmixKieKey('emix'))
-  const [kieKey, setKieKey] = useState(() => getEmixKieKey('kie'))
   const [ultraFps, setUltraFps] = useLocalStorage('motion.ultraHdFps', 60)
   const [ultraSteps, setUltraSteps] = useLocalStorage('motion.ultraHdSteps', 4)
   const [ultraMaxFrames, setUltraMaxFrames] = useLocalStorage('motion.ultraHdMaxFrames', 120)
@@ -1623,12 +1621,13 @@ export default function MotionPage() {
               const spec = EMIX_KIE_MODELS.find((m) => m.key === modelKey)
               if (!spec) throw new Error('Model Emix/Kie tidak dikenal')
 
-              const apiKey = spec.provider === 'emix' ? emixKey : kieKey
+              const apiKey = getEmixKieKey(spec.provider)
               if (!apiKey) throw new Error(`Belum ada API key ${spec.provider === 'emix' ? 'Emix AI' : 'Kie AI'} — isi di bawah tombol Generate`)
 
               let imageUrl = slot.imageUrl || ''
               if (!imageUrl) {
                 updateSlotStatus(slot.id, 'uploading img...')
+                addLog(`#${slotNum} Upload gambar ke ${spec.provider === 'kie' ? 'Kie AI' : 'host gambar'}...`)
                 const normalized = await normalizeImage(slot.image, (msg, pct) => {
                   updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
                   addLog(`#${slotNum} ${msg}`)
@@ -1647,6 +1646,7 @@ export default function MotionPage() {
               let videoUrl = slot.videoUrl || ''
               if (!videoUrl) {
                 updateSlotStatus(slot.id, 'uploading vid...')
+                addLog(`#${slotNum} Upload video ke ${spec.provider === 'kie' ? 'Kie AI' : 'host video'}...`)
                 const compressed = await compressVideo(slot.video, 4, (msg, pct) => {
                   updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
                   addLog(`#${slotNum} ${msg}`)
@@ -2930,28 +2930,9 @@ export default function MotionPage() {
               )}
 
               {(provider === 'emix' || provider === 'kie') && (
-                <label className="block space-y-1.5">
-                  <span className="text-xs font-semibold text-foreground/85">
-                    API key {provider === 'emix' ? 'Emix AI' : 'Kie AI'}
-                  </span>
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    value={provider === 'emix' ? emixKey : kieKey}
-                    onChange={(e) => {
-                      const value = e.target.value
-                      const target: EmixKieProvider = provider === 'emix' ? 'emix' : 'kie'
-                      if (target === 'emix') setEmixKey(value)
-                      else setKieKey(value)
-                      saveEmixKieKey(target, value)
-                    }}
-                    placeholder={provider === 'emix' ? 'Tempel API key Emix AI' : 'Tempel API key Kie AI'}
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none transition focus:border-primary/50"
-                  />
-                  <span className="block text-[11px] text-muted-foreground">
-                    Kunci disimpan di browser dan dikirim lewat proxy server aplikasi. Tagihan mengikuti akun penyedia.
-                  </span>
-                </label>
+                <p className="text-[11px] text-muted-foreground">
+                  API key {provider === 'emix' ? 'Emix AI' : 'Kie AI'} diambil dari menu <Link to="/providers" className="text-primary hover:underline">Kelola Token</Link>. Tagihan mengikuti akun penyedia.
+                </p>
               )}
 
 <Button
