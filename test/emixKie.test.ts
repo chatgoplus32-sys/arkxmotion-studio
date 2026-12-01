@@ -5,7 +5,12 @@ import { EMIX_KIE_MODELS } from '../src/lib/emixKie.js'
 test('hanya model motion control yang terverifikasi yang tersedia', () => {
   assert.deepEqual(
     EMIX_KIE_MODELS.map((m) => m.key).sort(),
-    ['emix:kling-3.0-motion', 'kie:kling-2.6-motion'],
+    [
+      'emix:kling-2.6-motion',
+      'emix:kling-3.0-motion',
+      'kie:kling-2.6-motion',
+      'kie:kling-3.0-motion',
+    ],
   )
 })
 

@@ -23,6 +23,8 @@ export interface EmixKieModel {
 /** Hanya model yang benar-benar terdokumentasi / terlihat di implementasi rujukan. */
 export const EMIX_KIE_MODELS: EmixKieModel[] = [
   { key: 'emix:kling-3.0-motion', label: 'Kling 3.0 Motion Control (Emix AI)', provider: 'emix', model: 'kling-3.0/motion-control', cr: 84 },
+  { key: 'emix:kling-2.6-motion', label: 'Kling 2.6 Motion Control (Emix AI)', provider: 'emix', model: 'kling-2.6/motion-control', cr: 56 },
+  { key: 'kie:kling-3.0-motion', label: 'Kling 3.0 Motion Control (Kie AI)', provider: 'kie', model: 'kling-3.0/motion-control', cr: 84 },
   { key: 'kie:kling-2.6-motion', label: 'Kling 2.6 Motion Control (Kie AI)', provider: 'kie', model: 'kling-2.6/motion-control', cr: 56 },
 ]
 
@@ -36,14 +38,36 @@ function readKeys(): Record<EmixKieProvider, string> {
   }
 }
 
+function getProviderManagerKey(provider: EmixKieProvider): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    const parsed = JSON.parse(localStorage.getItem('arkxmotion.providers') || '{}')
+    const list = parsed[provider] || []
+    const active = list.find((k: any) => k.status === 'active' || k.status === 'unknown')
+    return String(active?.key || list[0]?.key || '').trim()
+  } catch {
+    return ''
+  }
+}
+
 export function getEmixKieKey(provider: EmixKieProvider): string {
-  return readKeys()[provider].trim()
+  return readKeys()[provider].trim() || getProviderManagerKey(provider)
 }
 
 export function saveEmixKieKey(provider: EmixKieProvider, key: string): void {
+  const value = key.trim()
   const keys = readKeys()
-  keys[provider] = key.trim()
+  keys[provider] = value
   localStorage.setItem(STORAGE_KEY, JSON.stringify(keys))
+
+  // Juga daftarkan ke Kelola Token supaya key terlihat & bisa dihapus dari sana.
+  if (value) {
+    void import('@/stores/providerManager').then(({ useProviderManager }) => {
+      const store = useProviderManager.getState()
+      const existing = store.keys[provider] || []
+      if (!existing.some((k) => k.key === value)) store.addKey(provider, value, 'Motion Control')
+    }).catch(() => { /* abaikan: storage utama sudah tersimpan */ })
+  }
 }
 
 async function proxy(action: string, params: Record<string, unknown>): Promise<any> {
