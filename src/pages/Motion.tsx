@@ -1622,9 +1622,10 @@ export default function MotionPage() {
               if (!spec) throw new Error('Model Emix/Kie tidak dikenal')
 
               const apiKey = getEmixKieKey(spec.provider)
-              if (!apiKey) throw new Error(`Belum ada API key ${spec.provider === 'emix' ? 'Emix AI' : 'Kie AI'} — isi di bawah tombol Generate`)
+              if (!apiKey) throw new Error(`Belum ada API key ${spec.provider === 'emix' ? 'Emix AI' : 'Kie AI'} — isi di menu Kelola Token`)
 
-              let imageUrl = slot.imageUrl || ''
+              // Kie menolak URL host pihak ketiga — upload ulang tiap generate.
+              let imageUrl = spec.provider === 'kie' ? '' : (slot.imageUrl || '')
               if (!imageUrl) {
                 updateSlotStatus(slot.id, 'uploading img...')
                 addLog(`#${slotNum} Upload gambar ke ${spec.provider === 'kie' ? 'Kie AI' : 'host gambar'}...`)
@@ -1643,7 +1644,7 @@ export default function MotionPage() {
                 updateSlot(slot.id, { imageUrl })
               }
 
-              let videoUrl = slot.videoUrl || ''
+              let videoUrl = spec.provider === 'kie' ? '' : (slot.videoUrl || '')
               if (!videoUrl) {
                 updateSlotStatus(slot.id, 'uploading vid...')
                 addLog(`#${slotNum} Upload video ke ${spec.provider === 'kie' ? 'Kie AI' : 'host video'}...`)
