@@ -54,6 +54,7 @@ import { NEXABOT_CHECK_TIMEOUT_MS } from '@/lib/nexabot-constants'
 import { fetchSeaviBalance } from '@/lib/seavi'
 import { fetchPosbotBalance } from '@/lib/posbot'
 import { fetchFreebeatCredits } from '@/lib/freebeat'
+import { checkEmixKieKey } from '@/lib/emixKie'
 import { refreshNexabotSessionMonitor } from '@/lib/nexabotSessionMonitor'
 import { NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { checkGalleri5Balance, isGalleri5TokenError } from '@/lib/galleri5'
@@ -1453,6 +1454,22 @@ export default function ProvidersPage() {
   }, [savedKeys, keys, selectedProvider, removeKey])
 
   const handleCheckKey = useCallback(async (key: string) => {
+    if (selectedProvider === 'emix' || selectedProvider === 'kie') {
+      const result = await checkEmixKieKey(selectedProvider, key)
+      if (!result.ok) {
+        const detail = result.error || 'Gagal cek kunci'
+        const invalid = /401|403|invalid|tidak valid|terlalu pendek/i.test(detail)
+        return { state: invalid ? 'invalid' : 'unknown', detail }
+      }
+      const detail = result.balance == null
+        ? (selectedProvider === 'emix' ? 'Kunci valid — siap generate' : 'Kunci valid')
+        : `Sisa kredit: ${result.balance}`
+      return {
+        state: 'active',
+        balance: typeof result.balance === 'number' ? result.balance : undefined,
+        detail,
+      }
+    }
     if (selectedProvider === 'freebeat') {
       try {
         const result = await fetchFreebeatCredits(key)

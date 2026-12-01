@@ -81,6 +81,25 @@ async function proxy(action: string, params: Record<string, unknown>): Promise<a
   return data.data
 }
 
+export interface EmixKieCreditResult {
+  ok: boolean
+  balance?: number | string | null
+  error?: string
+}
+
+/** Cek koneksi & sisa kredit. Kie punya endpoint credit; Emix memakai ping-check. */
+export async function checkEmixKieKey(provider: EmixKieProvider, apiKey: string): Promise<EmixKieCreditResult> {
+  try {
+    const data = await proxy('credit', { provider, apiKey })
+    const balance = typeof data === 'number' || typeof data === 'string'
+      ? data
+      : data?.balance ?? data?.credit ?? data?.credits ?? data?.remaining ?? null
+    return { ok: true, balance }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Gagal cek kunci' }
+  }
+}
+
 export interface EmixKieSubmitInput {
   provider: EmixKieProvider
   apiKey: string

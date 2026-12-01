@@ -13,10 +13,12 @@ const PROVIDERS = {
   emix: {
     create: 'https://api.emix.ai/api/v1/client/tasks',
     status: (id: string) => `https://api.emix.ai/api/v1/client/tasks/${encodeURIComponent(id)}`,
+    credit: 'https://api.emix.ai/api/v1/client/tasks/ping-check',
   },
   kie: {
     create: 'https://api.kie.ai/api/v1/jobs/createTask',
     status: (id: string) => `https://api.kie.ai/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(id)}`,
+    credit: 'https://api.kie.ai/api/v1/chat/credit',
   },
 } as const
 
@@ -55,6 +57,19 @@ router.post('/', async (req: Request, res: Response) => {
         return res.status(200).json({ ok: false, error: errorOf(data, upstream.status), data })
       }
       return res.json({ ok: true, data: data?.data || data })
+    }
+
+    if (action === 'credit') {
+      const upstream = await fetch(p.credit, {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(30_000),
+      })
+      const data: any = await upstream.json().catch(() => null)
+      if (!upstream.ok || (data?.code && data.code !== 200)) {
+        return res.status(200).json({ ok: false, error: errorOf(data, upstream.status), data })
+      }
+      return res.json({ ok: true, data: data?.data ?? data, code: data?.code ?? 200 })
     }
 
     if (action === 'status') {
