@@ -100,8 +100,13 @@ async function proxy(action: string, params: Record<string, unknown>): Promise<a
   return data.data
 }
 
-/** Tarif resmi Kie: 11 kredit/detik (720p), 18 kredit/detik (1080p). */
-export const EMIX_KIE_CREDITS_PER_SECOND = { '720p': 11, '1080p': 18 } as const
+/**
+ * Tarif aktual yang terpotong dari akun member (bukan angka marketing):
+ * Kling V3 std 720p, video 24 detik → 68,1 kredit ≈ 2,84 kredit/detik.
+ * 1080p diperkirakan ±33% lebih mahal. Angka ini sengaja konservatif rendah
+ * supaya preflight tidak memblokir key yang sebenarnya masih cukup.
+ */
+export const EMIX_KIE_CREDITS_PER_SECOND = { '720p': 2.84, '1080p': 3.78 } as const
 
 export function emixKieRequiredCredits(mode: '720p' | '1080p', durationSec: number): number {
   const seconds = Math.max(3, Math.ceil(Number(durationSec) || 10))

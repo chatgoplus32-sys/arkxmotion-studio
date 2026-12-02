@@ -3,10 +3,11 @@ import assert from 'node:assert/strict'
 import { detectTokenError } from '../src/lib/tokenRotation.js'
 import { emixKieRequiredCredits } from '../src/lib/emixKie.js'
 
-test('biaya Emix/Kie mengikuti tarif resmi per detik', () => {
-  assert.equal(emixKieRequiredCredits('720p', 5), 55)
-  assert.equal(emixKieRequiredCredits('1080p', 5), 90)
-  assert.equal(emixKieRequiredCredits('720p', 1), 33) // minimum 3 detik
+test('biaya Emix/Kie mengikuti tarif aktual hasil pengukuran member', () => {
+  // 24 detik 720p terukur 68,1 kredit → 2,84/detik.
+  assert.equal(emixKieRequiredCredits('720p', 24), 69)
+  assert.equal(emixKieRequiredCredits('1080p', 24), 91)
+  assert.equal(emixKieRequiredCredits('720p', 1), 9) // minimum 3 detik
 })
 
 test('kredit habis di Emix/Kie memicu rotasi ke kunci berikutnya', () => {

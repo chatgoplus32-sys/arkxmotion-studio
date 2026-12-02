@@ -2782,7 +2782,7 @@ export default function MotionPage() {
               {(provider === 'emix' || provider === 'kie') && (
                 <>
                   <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-[11px] text-muted-foreground">
-                    Tarif Kie: 11 kredit/detik (720p) · 18 kredit/detik (1080p), minimum 3 detik. Saldo diambil dari akun penyedia — cek tiap key di Kelola Token.
+                    Estimasi tarif: ±2,84 kredit/detik (720p) · ±3,78 (1080p), minimum 3 detik. Angka aktual bisa berbeda; saldo diambil dari akun penyedia — cek tiap key di Kelola Token.
                   </p>
                   <div>
                     <Label>Kualitas / Resolusi Video</Label>
