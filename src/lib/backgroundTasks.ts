@@ -69,6 +69,7 @@ export type GenerationPage =
   | 'clone-voice'
   | 'music-generator'
   | 'music-studio'
+  | 'suno-music'
   | 'image-studio'
   | 'text-to-image'
   | 'ugc'
@@ -94,6 +95,7 @@ export const GENERATION_PAGE_KIND: Record<GenerationPage, GenerationKind> = {
   'clone-voice': 'audio',
   'music-generator': 'audio',
   'music-studio': 'audio',
+  'suno-music': 'audio',
   'image-studio': 'image',
   'text-to-image': 'image',
   ugc: 'image',
@@ -123,6 +125,7 @@ export const GENERATION_PAGE_PATH: Record<GenerationPage, string> = {
   'clone-voice': '/generate/clone-voice',
   'music-generator': '/generate/music-generator',
   'music-studio': '/generate/music-studio',
+  'suno-music': '/generate/suno-music',
   'image-studio': '/generate/image-studio',
   'text-to-image': '/generate/image',
   ugc: '/generate/ugc',

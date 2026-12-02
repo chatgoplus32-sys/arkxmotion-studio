@@ -43,7 +43,9 @@ router.post('/', async (req: Request, res: Response) => {
 
   try {
     if (action === 'submit') {
-      if (!payload?.model || !Array.isArray(payload?.input?.input_urls) || !Array.isArray(payload?.input?.video_urls)) {
+      const isMotion = Array.isArray(payload?.input?.input_urls) && Array.isArray(payload?.input?.video_urls)
+      const isMusic = String(payload?.model || '').startsWith('ai-music-api/') && !!payload?.input && typeof payload.input === 'object'
+      if (!payload?.model || (!isMotion && !isMusic)) {
         return res.status(400).json({ ok: false, error: 'Payload generate tidak lengkap' })
       }
       const upstream = await fetch(p.create, {

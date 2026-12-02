@@ -88,6 +88,7 @@ const audioNav: NavItem[] = [
   { label: 'Clone Voice', href: '/generate/clone-voice', icon: <Mic className="h-4 w-4" /> },
   { label: 'Music Generator', href: '/generate/music-generator', icon: <Music className="h-4 w-4" /> },
   { label: 'AI Music Studio', href: '/generate/music-studio', icon: <AudioLines className="h-4 w-4" /> },
+  { label: 'Suno Music', href: '/generate/suno-music', icon: <AudioLines className="h-4 w-4" /> },
 ]
 
 const posbotNav: NavItem[] = [

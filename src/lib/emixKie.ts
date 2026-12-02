@@ -89,7 +89,7 @@ export function saveEmixKieKey(provider: EmixKieProvider, key: string): void {
   }
 }
 
-async function proxy(action: string, params: Record<string, unknown>): Promise<any> {
+export async function proxyEmixKie(action: string, params: Record<string, unknown>): Promise<any> {
   const res = await fetch(PROXY, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -132,7 +132,7 @@ export interface EmixKieCreditResult {
 /** Cek koneksi & sisa kredit. Kie punya endpoint credit; Emix memakai ping-check. */
 export async function checkEmixKieKey(provider: EmixKieProvider, apiKey: string): Promise<EmixKieCreditResult> {
   try {
-    const data = await proxy('credit', { provider, apiKey })
+    const data = await proxyEmixKie('credit', { provider, apiKey })
     const balance = typeof data === 'number' || typeof data === 'string'
       ? data
       : data?.balance ?? data?.credit ?? data?.credits ?? data?.remaining ?? null
@@ -168,7 +168,7 @@ export async function submitEmixKieTask(input: EmixKieSubmitInput): Promise<stri
   if (input.model.includes('3.0')) {
     payload.input.background_source = input.backgroundSource || 'input_image'
   }
-  const data = await proxy('submit', {
+  const data = await proxyEmixKie('submit', {
     provider: input.provider,
     apiKey: input.apiKey,
     payload,
@@ -189,7 +189,7 @@ export async function pollEmixKieTask(
   apiKey: string,
   taskId: string,
 ): Promise<EmixKieStatus> {
-  const data = await proxy('status', { provider, apiKey, taskId })
+  const data = await proxyEmixKie('status', { provider, apiKey, taskId })
   const d = data?.data || data || {}
   const raw = String(d.state || d.status || '').toLowerCase()
   let state: EmixKieStatus['state'] = 'waiting'

@@ -44,6 +44,7 @@ const PAGE_LABELS: Record<string, string> = {
   'clone-voice': 'Clone Voice',
   'music-generator': 'Music Generator',
   'music-studio': 'AI Music Studio',
+  'suno-music': 'Suno Music',
   'image-studio': 'AI Image Studio',
   'text-to-image': 'Text to Image',
   ugc: 'UGC',

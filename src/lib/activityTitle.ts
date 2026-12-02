@@ -13,6 +13,7 @@ const PAGE_LABELS: Record<string, string> = {
   'clone-voice': 'Clone Voice',
   'music-generator': 'Music Generator',
   'music-studio': 'AI Music Studio',
+  'suno-music': 'Suno Music',
   'bulk-fashion': 'Bulk Fashion',
   ugc: 'UGC Studio',
 }

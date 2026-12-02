@@ -42,6 +42,7 @@ const COMMANDS: CmdItem[] = [
   { id: 'voice-over', label: 'Voice Over', keywords: ['vo','voice','tts','suara'], route: '/generate/voice-over', icon: Mic, group: 'Generate' },
   { id: 'music-generator', label: 'Music Generator', keywords: ['music','musik','lagu','score'], route: '/generate/music-generator', icon: AudioLines, group: 'Generate' },
   { id: 'music-studio', label: 'AI Music Studio', keywords: ['music','musik','lagu','suno','mureka','studio'], route: '/generate/music-studio', icon: AudioLines, group: 'Generate' },
+  { id: 'suno-music', label: 'Suno Music', keywords: ['suno','music','musik','lagu','emix','kie'], route: '/generate/suno-music', icon: AudioLines, group: 'Generate' },
   { id: 'upscale-video', label: 'Upscale Video (PosBot)', keywords: ['upscale','enhance','4k','video','perbesar','posbot'], route: '/generate/upscale-video', icon: Waves, group: 'Generate' },
   { id: 'image-studio', label: 'AI Image Studio', keywords: ['image','gambar','nano banana','seedream','flux','qwen','imagen','studio'], route: '/generate/image-studio', icon: Image, group: 'Generate' },
   { id: 'edit-image', label: 'Edit Image', keywords: ['edit','gambar','foto','retouch'], route: '/generate/edit-image', icon: Image, group: 'Generate' },
