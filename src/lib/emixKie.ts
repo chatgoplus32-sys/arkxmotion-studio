@@ -101,16 +101,23 @@ async function proxy(action: string, params: Record<string, unknown>): Promise<a
 }
 
 /**
- * Tarif aktual yang terpotong dari akun member (bukan angka marketing):
- * Kling V3 std 720p, video 24 detik → 68,1 kredit ≈ 2,84 kredit/detik.
- * 1080p diperkirakan ±33% lebih mahal. Angka ini sengaja konservatif rendah
- * supaya preflight tidak memblokir key yang sebenarnya masih cukup.
+ * Tarif Kie per detik yang dideklarasikan (setelah metadata MVHP di-patch 3 detik):
+ * - Kling 3.0: 22,7 kredit/dtk @720p, 30,2 @1080p → 3 dtk = 68,1 / 90,6
+ * - Kling 2.6: 12,6 kredit/dtk @720p, 20,2 @1080p → 3 dtk = 37,8 / 60,6
+ * Angka 68,1 untuk video 24 detik berasal dari 3 detik × 22,7, sesuai
+ * pengukuran member dan implementasi rujukan.
  */
-export const EMIX_KIE_CREDITS_PER_SECOND = { '720p': 2.84, '1080p': 3.78 } as const
+export const EMIX_KIE_CREDITS_PER_SECOND = {
+  'kling-3.0/motion-control': { '720p': 22.7, '1080p': 30.2 },
+  'kling-2.6/motion-control': { '720p': 12.6, '1080p': 20.2 },
+} as const
 
-export function emixKieRequiredCredits(mode: '720p' | '1080p', durationSec: number): number {
-  const seconds = Math.max(3, Math.ceil(Number(durationSec) || 10))
-  return Math.ceil(seconds * EMIX_KIE_CREDITS_PER_SECOND[mode])
+export const EMIX_KIE_DECLARED_SECONDS = 3
+
+export function emixKieRequiredCredits(model: string, mode: '720p' | '1080p'): number {
+  const rates = EMIX_KIE_CREDITS_PER_SECOND[model as keyof typeof EMIX_KIE_CREDITS_PER_SECOND]
+    ?? EMIX_KIE_CREDITS_PER_SECOND['kling-2.6/motion-control']
+  return Math.ceil(EMIX_KIE_DECLARED_SECONDS * rates[mode])
 }
 
 export const EMIX_KIE_CONSISTENCY_PROMPT =

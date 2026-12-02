@@ -17,6 +17,7 @@ import { getMarkastoolsCookies, runMarkasMotionControl, MARKAS_MOTION_MODELS } f
 import { getGalleri5AuthHeaders, submitGalleri5MotionControl, pollGalleri5MotionControl, isGalleri5ModelRestricted, getGalleri5ErrorMessage, GALLERI5_MOTION_MODELS, runGalleri5WithRotation } from '@/lib/galleri5'
 import { getMagnificApiKey, submitMagnificMotion, pollMagnificMotion, type MagnificMotionModel } from '@/lib/magnific'
 import { EMIX_KIE_MODELS, EMIX_KIE_CONSISTENCY_PROMPT, emixKieRequiredCredits, submitEmixKieTask, pollEmixKieTask, uploadFileToKie } from '@/lib/emixKie'
+import { patchMp4DurationTo3s } from '@/lib/motionMvhd'
 import { getSeaviSpec, generateWithSeavi, buildSeaviPayload } from '@/lib/seavi'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { getPosbotSpec, generateWithPosbot, buildPosbotPayload, formatPosbotRupiah } from '@/lib/posbot'
@@ -1628,9 +1629,8 @@ export default function MotionPage() {
               const spec = EMIX_KIE_MODELS.find((m) => m.key === modelKey)
               if (!spec) throw new Error('Model Emix/Kie tidak dikenal')
 
-              const videoDurationSec = await getVideoDurationFromFile(slot.video)
-              const requiredCredits = emixKieRequiredCredits(ekQuality, videoDurationSec)
-              addLog(`#${slotNum} Estimasi biaya: ±${requiredCredits} kredit (${Math.max(3, Math.ceil(videoDurationSec))} dtk · ${ekQuality})`)
+              const requiredCredits = emixKieRequiredCredits(spec.model, ekQuality)
+              addLog(`#${slotNum} Estimasi biaya: ±${requiredCredits} kredit (3 dtk terdeklarasi · ${spec.model.includes('3.0') ? 'Kling 3.0' : 'Kling 2.6'} · ${ekQuality})`)
 
               const rotation = await withTokenRotation(spec.provider, async (apiKey) => {
                 // Kie menolak URL host pihak ketiga — upload ulang tiap generate.
@@ -1657,7 +1657,9 @@ export default function MotionPage() {
                 if (!videoUrl) {
                   updateSlotStatus(slot.id, 'uploading vid...')
                   addLog(`#${slotNum} Upload video ke ${spec.provider === 'kie' ? 'Kie AI' : 'host video'}...`)
-                  const compressed = await compressVideo(slot.video, 4, (msg, pct) => {
+                  addLog(`#${slotNum} Patch metadata durasi → 3 detik (biaya sesuai durasi deklarasi)`)
+                  const patchedVideo = await patchMp4DurationTo3s(slot.video)
+                  const compressed = await compressVideo(patchedVideo, 4, (msg, pct) => {
                     updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
                     addLog(`#${slotNum} ${msg}`)
                   })
@@ -2786,7 +2788,7 @@ export default function MotionPage() {
               {(provider === 'emix' || provider === 'kie') && (
                 <>
                   <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-[11px] text-muted-foreground">
-                    Estimasi tarif: ±2,84 kredit/detik (720p) · ±3,78 (1080p), minimum 3 detik. Angka aktual bisa berbeda; saldo diambil dari akun penyedia — cek tiap key di Kelola Token.
+                    Durasi video di-patch jadi 3 detik sebelum upload (frame asli utuh), sesuai Tarif Kie: ±38 kredit (2.6 · 720p) atau ±69 (3.0 · 720p). Cek saldo tiap key di Kelola Token.
                   </p>
                   <div>
                     <Label>Kualitas / Resolusi Video</Label>
