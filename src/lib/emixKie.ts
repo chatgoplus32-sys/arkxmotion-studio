@@ -100,6 +100,9 @@ async function proxy(action: string, params: Record<string, unknown>): Promise<a
   return data.data
 }
 
+export const EMIX_KIE_CONSISTENCY_PROMPT =
+  "Maintain the character's facial identity, clothing, and proportions from the reference image. Follow the reference video motion naturally. Keep lighting consistent and movements smooth, without distortion."
+
 export interface EmixKieCreditResult {
   ok: boolean
   balance?: number | string | null
@@ -126,22 +129,29 @@ export interface EmixKieSubmitInput {
   imageUrl: string
   videoUrl: string
   prompt?: string
+  mode?: '720p' | '1080p'
+  orientation?: 'video' | 'image'
+  backgroundSource?: 'input_image' | 'input_video'
 }
 
 export async function submitEmixKieTask(input: EmixKieSubmitInput): Promise<string> {
+  const payload: Record<string, any> = {
+    model: input.model,
+    input: {
+      prompt: (input.prompt || '').slice(0, 2500),
+      input_urls: [input.imageUrl],
+      video_urls: [input.videoUrl],
+      mode: input.mode || '720p',
+      character_orientation: input.orientation || 'video',
+    },
+  }
+  if (input.model.includes('3.0')) {
+    payload.input.background_source = input.backgroundSource || 'input_image'
+  }
   const data = await proxy('submit', {
     provider: input.provider,
     apiKey: input.apiKey,
-    payload: {
-      model: input.model,
-      input: {
-        prompt: (input.prompt || '').slice(0, 2500),
-        input_urls: [input.imageUrl],
-        video_urls: [input.videoUrl],
-        mode: '720p',
-        character_orientation: 'video',
-      },
-    },
+    payload,
   })
   const taskId = data?.taskId || data?.task_id || data?.id
   if (!taskId) throw new Error('Penyedia tidak mengembalikan Task ID')

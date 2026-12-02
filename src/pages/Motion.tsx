@@ -16,7 +16,7 @@ import { formatRp } from '@/lib/payment'
 import { getMarkastoolsCookies, runMarkasMotionControl, MARKAS_MOTION_MODELS } from '@/lib/markastools'
 import { getGalleri5AuthHeaders, submitGalleri5MotionControl, pollGalleri5MotionControl, isGalleri5ModelRestricted, getGalleri5ErrorMessage, GALLERI5_MOTION_MODELS, runGalleri5WithRotation } from '@/lib/galleri5'
 import { getMagnificApiKey, submitMagnificMotion, pollMagnificMotion, type MagnificMotionModel } from '@/lib/magnific'
-import { EMIX_KIE_MODELS, getEmixKieKey, submitEmixKieTask, pollEmixKieTask, uploadFileToKie } from '@/lib/emixKie'
+import { EMIX_KIE_MODELS, EMIX_KIE_CONSISTENCY_PROMPT, getEmixKieKey, submitEmixKieTask, pollEmixKieTask, uploadFileToKie } from '@/lib/emixKie'
 import { getSeaviSpec, generateWithSeavi, buildSeaviPayload } from '@/lib/seavi'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { getPosbotSpec, generateWithPosbot, buildPosbotPayload, formatPosbotRupiah } from '@/lib/posbot'
@@ -282,6 +282,8 @@ export default function MotionPage() {
   const [prompt, setPrompt] = useLocalStorage('motion.prompt', '')
   const [negativePrompt, setNegativePrompt] = useLocalStorage('motion.negativePrompt', '')
   const [keepSound, setKeepSound] = useLocalStorage('motion.keepSound', true)
+  const [ekQuality, setEkQuality] = useLocalStorage<'720p' | '1080p'>('motion.emixkie.quality', '720p')
+  const [ekBackground, setEkBackground] = useLocalStorage<'input_image' | 'input_video'>('motion.emixkie.background', 'input_image')
   const [adaptMotion, setAdaptMotion] = useLocalStorage('motion.adaptMotion', false)
   const [safetyChecker, setSafetyChecker] = useLocalStorage('motion.safetyChecker', false)
   const [enhanceIdentity, setEnhanceIdentity] = useLocalStorage('motion.enhanceIdentity', false)
@@ -1672,6 +1674,9 @@ export default function MotionPage() {
                 imageUrl,
                 videoUrl,
                 prompt: finalPrompt || undefined,
+                mode: ekQuality,
+                orientation,
+                backgroundSource: ekBackground,
               })
               addLog(`#${slotNum} Task: ${taskId.slice(0, 24)}...`)
 
@@ -1686,25 +1691,29 @@ export default function MotionPage() {
               }
               if (!resultUrl) throw new Error('Timeout menunggu hasil dari penyedia')
 
-              updateSlotStatus(slot.id, 'processing', 'memulihkan audio...')
-              const voiced = await restoreMotionAudio(resultUrl, slot.video, {
-                log: (m: string, level?: string) => addLog(`#${slotNum} ${m}`, level as any),
-                status: (text: string) => updateSlotStatus(slot.id, 'processing', text),
-              })
-              updateSlotStatus(slot.id, 'done')
-              addLog(`#${slotNum} ✅ Selesai ✓ ${voiced.url.slice(0, 60)}...`, 'success')
-
               const rid = `${spec.provider}-${taskId}`
+              let finalUrl = resultUrl
+              if (keepSound) {
+                updateSlotStatus(slot.id, 'processing', 'memulihkan audio...')
+                const voiced = await restoreMotionAudio(resultUrl, slot.video, {
+                  log: (m: string, level?: string) => addLog(`#${slotNum} ${m}`, level as any),
+                  status: (text: string) => updateSlotStatus(slot.id, 'processing', text),
+                })
+                finalUrl = voiced.url
+                if (!voiced.selfHosted) persistResultToR2(rid, voiced.url)
+              }
+              updateSlotStatus(slot.id, 'done')
+              addLog(`#${slotNum} ✅ Selesai ✓ ${finalUrl.slice(0, 60)}...`, 'success')
+
               addResult({
                 id: rid,
-                url: voiced.url,
+                url: finalUrl,
                 prompt: finalPrompt || '(motion control)',
                 date: new Date().toISOString(),
                 page: 'motion',
                 provider: spec.provider,
                 model: spec.label,
               })
-              if (!voiced.selfHosted) persistResultToR2(rid, voiced.url)
               return true
             } catch (err: any) {
               updateSlotStatus(slot.id, 'error', err.message)
@@ -2752,6 +2761,33 @@ export default function MotionPage() {
                 />
               </div>
 
+              {(provider === 'emix' || provider === 'kie') && (
+                <>
+                  <div>
+                    <Label>Kualitas / Resolusi Video</Label>
+                    <Select
+                      value={ekQuality}
+                      onChange={(e) => setEkQuality(e.target.value as '720p' | '1080p')}
+                      options={[
+                        { value: '720p', label: '720p STD' },
+                        { value: '1080p', label: '1080p PRO' },
+                      ]}
+                    />
+                  </div>
+                  <div>
+                    <Label>Background</Label>
+                    <Select
+                      value={ekBackground}
+                      onChange={(e) => setEkBackground(e.target.value as 'input_image' | 'input_video')}
+                      options={[
+                        { value: 'input_image', label: 'Dari gambar karakter' },
+                        { value: 'input_video', label: 'Dari video referensi' },
+                      ]}
+                    />
+                  </div>
+                </>
+              )}
+
               <MaintenanceBanner providerId={provider} />
 
               {provider !== 'seavi' && provider !== 'posbot' && (
@@ -2771,7 +2807,18 @@ export default function MotionPage() {
               {modelKey !== 'rh:wf:kontrol-gerakan' && (
                 <>
                   <div>
-                    <Label>Prompt (opsional)</Label>
+                    <div className="flex items-center justify-between gap-2">
+                      <Label>Prompt (opsional)</Label>
+                      {(provider === 'emix' || provider === 'kie') && (
+                        <button
+                          type="button"
+                          onClick={() => setPrompt(EMIX_KIE_CONSISTENCY_PROMPT)}
+                          className="text-[11px] font-medium text-primary hover:underline"
+                        >
+                          ✨ Prompt konsistensi
+                        </button>
+                      )}
+                    </div>
                     <Textarea
                       value={prompt}
                       onChange={(e) => setPrompt(e.target.value)}
