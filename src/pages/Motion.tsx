@@ -1657,15 +1657,16 @@ export default function MotionPage() {
                 if (!videoUrl) {
                   updateSlotStatus(slot.id, 'uploading vid...')
                   addLog(`#${slotNum} Upload video ke ${spec.provider === 'kie' ? 'Kie AI' : 'host video'}...`)
-                  addLog(`#${slotNum} Patch metadata durasi → 3 detik (biaya sesuai durasi deklarasi)`)
-                  const patchedVideo = await patchMp4DurationTo3s(slot.video)
-                  const compressed = await compressVideo(patchedVideo, 4, (msg, pct) => {
+                  const compressed = await compressVideo(slot.video, 4, (msg, pct) => {
                     updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
                     addLog(`#${slotNum} ${msg}`)
                   })
+                  // Patch setelah kompresi: FFmpeg menulis ulang durasi asli, jadi patch sebelum kompresi bisa hilang.
+                  addLog(`#${slotNum} Patch metadata durasi → 3 detik (biaya sesuai durasi deklarasi)`)
+                  const patchedVideo = await patchMp4DurationTo3s(compressed)
                   videoUrl = spec.provider === 'kie'
-                    ? await uploadFileToKie(compressed, apiKey, 'chatgoplus32/motion/videos')
-                    : await uploadToCatbox(compressed, 'video', (msg, pct) => {
+                    ? await uploadFileToKie(patchedVideo, apiKey, 'chatgoplus32/motion/videos')
+                    : await uploadToCatbox(patchedVideo, 'video', (msg, pct) => {
                         updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
                         addLog(`#${slotNum} ${msg}`)
                       })
