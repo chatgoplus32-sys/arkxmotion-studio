@@ -25,7 +25,7 @@ import { submitWeavyMotion, pollWeavyMotion, isWeavyTokenError } from '@/lib/wea
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet } from '@/lib/posbotWallet'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
-import { withTokenRotation, detectTokenError } from '@/lib/tokenRotation'
+import { withTokenRotation, detectTokenError, EMIX_KIE_REQUIRED_CREDITS } from '@/lib/tokenRotation'
 import { removeResult, clearResults, getActiveTasks, getLogs, getResults, addBgLog, addActiveTask, addResult, clearLogs, removeActiveTask, persistResultToR2, markTaskActivelyPolled } from '@/lib/backgroundTasks'
 import { startBackgroundPolling } from '@/lib/backgroundTasks'
 import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '@/lib/generationLog'
@@ -47,6 +47,11 @@ import {
   Coins,
   Key,
 } from 'lucide-react'
+
+function maskKey(key: string): string {
+  const k = String(key || '')
+  return k.length > 10 ? `${k.slice(0, 6)}…${k.slice(-4)}` : (k ? '••••' : '(kosong)')
+}
 
 const PROVIDERS = {
   wavespeed: { name: 'Wavespeed', models: [
@@ -1690,8 +1695,9 @@ export default function MotionPage() {
                 if (!resultUrl) throw new Error('Timeout menunggu hasil dari penyedia')
                 return { resultUrl, taskId }
               }, {
-                onKeySwitch: (from, to, attempt) => addLog(`🔄 Ganti kunci #${attempt}: "${from.name}" → "${to.name}"`, 'warn'),
-                onError: (err, key) => addLog(`Kunci "${key.name}" gagal: ${err?.message || err}`, 'warn'),
+                requiredCredits: EMIX_KIE_REQUIRED_CREDITS,
+                onKeySwitch: (from, to, attempt) => addLog(`🔄 Ganti kunci #${attempt}: "${from.name}" (${maskKey(from.key)}) → "${to.name}" (${maskKey(to.key)})`, 'warn'),
+                onError: (err, key) => addLog(`Kunci "${key.name}" (${maskKey(key.key)}) gagal: ${err?.message || err}`, 'warn'),
               })
               if (!rotation.ok || !rotation.result) throw new Error(rotation.error || 'Semua kunci gagal')
               const { resultUrl, taskId } = rotation.result
@@ -2768,6 +2774,9 @@ export default function MotionPage() {
 
               {(provider === 'emix' || provider === 'kie') && (
                 <>
+                  <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-[11px] text-muted-foreground">
+                    Estimasi biaya ±{EMIX_KIE_REQUIRED_CREDITS} kredit/video, diambil dari saldo akun penyedia. Cek saldo tiap key di menu Kelola Token.
+                  </p>
                   <div>
                     <Label>Kualitas / Resolusi Video</Label>
                     <Select

@@ -3,6 +3,7 @@ import { checkRoboneoBalance, isRoboneoBalanceError, isRoboneoRotatableError, is
 import { fetchLeonardoBalance } from '@/lib/leonardo'
 import { checkOneOverBalance, extractOneOverUserId, resolveOneOverAccessToken } from '@/lib/oneover'
 import { isNexabotRotatableError } from '@/lib/nexabot'
+import { checkEmixKieKey } from '@/lib/emixKie'
 import { SERVER_KEY, serverKeyEntry } from '@/lib/providerServerKey'
 
 const TOKEN_ERROR_PATTERNS = [
@@ -13,6 +14,9 @@ const TOKEN_ERROR_PATTERNS = [
 ]
 
 const HTTP_AUTH_ERROR_CODES = [401, 403]
+
+/** Biaya aktual per video sesuai contoh callback resmi Kie (creditsConsumed: 1.23). */
+export const EMIX_KIE_REQUIRED_CREDITS = 1.23
 
 export function isTokenError(error: any): boolean {
   if (!error) return false
@@ -243,6 +247,25 @@ export async function withTokenRotation<T>(
        } catch (err: any) {
          console.log(`[token-rotation] ${provider} balance check failed for "${nextKey.name}": ${err.message}, proceeding anyway`)
        }
+      } else if (provider === 'emix' || provider === 'kie') {
+        try {
+          const credit = await checkEmixKieKey(provider, nextKey.key)
+          if (credit.ok && typeof credit.balance === 'number') {
+            const required = opts?.requiredCredits ?? EMIX_KIE_REQUIRED_CREDITS
+            if (credit.balance < required) {
+              useProviderManager.getState().updateKeyStatus(resolvedProvider, nextKey.id, 'empty', credit.balance)
+              lastError = new Error(`Kunci ${nextKey.name} kredit ${credit.balance} < ${required}`)
+              opts?.onError?.(lastError, nextKey)
+              console.log(`[token-rotation] ${provider} key "${nextKey.name}" saldo ${credit.balance} < ${required}. Skip...`)
+              continue
+            }
+            useProviderManager.getState().updateKeyStatus(resolvedProvider, nextKey.id, 'active', credit.balance)
+          } else {
+            useProviderManager.getState().updateKeyStatus(resolvedProvider, nextKey.id, 'unknown')
+          }
+        } catch (err: any) {
+          console.log(`[token-rotation] ${provider} cek kredit "${nextKey.name}" gagal: ${err.message}, tetap dicoba`)
+        }
       } else if (provider === 'oneover') {
       try {
         const accessToken = await resolveOneOverAccessToken(nextKey.key)
@@ -338,9 +361,14 @@ export async function withTokenRotation<T>(
           }
         } else if (provider === 'emix' || provider === 'kie') {
           const errMsg = (err.message || '').toLowerCase()
+          let freshBalance: number | null = null
+          try {
+            const fresh = await checkEmixKieKey(provider, nextKey.key)
+            if (fresh.ok && typeof fresh.balance === 'number') freshBalance = fresh.balance
+          } catch { /* abaikan */ }
           if (/insufficient|not enough|balance|credit|quota|top.?up|402/.test(errMsg)) {
-            useProviderManager.getState().updateKeyStatus(resolvedProvider, nextKey.id, 'empty', 0)
-            console.log(`[token-rotation] ${provider} key "${nextKey.name}" kredit habis (${err.message}). Marking empty, trying next...`)
+            useProviderManager.getState().updateKeyStatus(resolvedProvider, nextKey.id, 'empty', freshBalance ?? 0)
+            console.log(`[token-rotation] ${provider} key "${nextKey.name}" kredit habis (saldo kini ${freshBalance ?? '?'}). Marking empty, trying next...`)
           } else if (/401|403|unauthor|forbidden|invalid|expired/.test(errMsg)) {
             useProviderManager.getState().updateKeyStatus(resolvedProvider, nextKey.id, 'invalid')
             console.log(`[token-rotation] ${provider} key "${nextKey.name}" invalid (${err.message}). Trying next...`)

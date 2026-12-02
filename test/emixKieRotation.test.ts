@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { detectTokenError } from '../src/lib/tokenRotation.js'
+import { detectTokenError, EMIX_KIE_REQUIRED_CREDITS } from '../src/lib/tokenRotation.js'
+
+test('biaya minimum Emix/Kie mengikuti contoh callback resmi Kie', () => {
+  assert.equal(EMIX_KIE_REQUIRED_CREDITS, 1.23)
+})
 
 test('kredit habis di Emix/Kie memicu rotasi ke kunci berikutnya', () => {
   for (const provider of ['emix', 'kie'] as const) {
