@@ -1700,6 +1700,10 @@ export default function MotionPage() {
                 return { resultUrl, taskId }
               }, {
                 requiredCredits,
+                onKeyChecked: (key, balance) => addLog(
+                  `#${slotNum} Saldo "${key.name}" (${maskKey(key.key)}): ${balance == null ? 'tidak terbaca' : `${balance} kredit`}`,
+                  'info',
+                ),
                 onKeySwitch: (from, to, attempt) => addLog(`🔄 Ganti kunci #${attempt}: "${from.name}" (${maskKey(from.key)}) → "${to.name}" (${maskKey(to.key)})`, 'warn'),
                 onError: (err, key) => addLog(`Kunci "${key.name}" (${maskKey(key.key)}) gagal: ${err?.message || err}`, 'warn'),
               })

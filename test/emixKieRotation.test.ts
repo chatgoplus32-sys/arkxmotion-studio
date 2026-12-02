@@ -25,6 +25,7 @@ test('error auth Emix/Kie juga memicu rotasi', () => {
   }
 })
 
-test('error network tidak ikut mematikan kunci', () => {
-  assert.equal(detectTokenError('kie', new Error('Timeout menunggu hasil')), false)
+test('error network ikut rotasi agar key lain bisa dicoba', () => {
+  assert.equal(detectTokenError('kie', new Error('Failed to fetch')), true)
+  assert.equal(detectTokenError('kie', new Error('NetworkError')), true)
 })

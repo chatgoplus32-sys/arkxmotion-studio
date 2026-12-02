@@ -75,7 +75,7 @@ export function detectTokenError(provider: ProviderId, error: any): boolean {
     case 'runninghub': return /saldo|kuota|not_enough_power|insufficient|balance|power|coin|414|1002|1003|806|apikey_user_not_found|tidak dikenali|invalid.*key|key.*invalid|expired|401|403|unauthorized|forbidden|queue.limit|421|concurren|top up/i.test(String(error?.message || error))
     case 'seavi': return /401|403|unauthorized|forbidden|invalid.*key|key.*invalid|api.*key|expired/i.test(String(error?.message || error))
     case 'emix':
-    case 'kie': return /insufficient|not enough|balance|credit|quota|top.?up|402|401|403|unauthor|forbidden|invalid.*key|key.*invalid|expired|api.?key/i.test(String(error?.message || error))
+    case 'kie': return /insufficient|not enough|balance|credit|quota|top.?up|402|401|403|unauthor|forbidden|invalid.*key|key.*invalid|expired|api.?key|fetch failed|failed to fetch|network|timeout|econnreset/i.test(String(error?.message || error))
     // Saldo Rupiah habis juga alasan rotasi: kunci lain mungkin masih berisi.
     case 'posbot': return /401|403|unauthor|forbidden|invalid.*key|key.*invalid|expired|saldo|balance|insufficient|tidak cukup/i.test(String(error?.message || error))
     // Termasuk kegagalan cookie sesi (jalur Unlimited): error eksplisit dari
@@ -116,6 +116,8 @@ export async function withTokenRotation<T>(
     requiredCredits?: number
     onKeySwitch?: (from: ProviderKey, to: ProviderKey, attempt: number) => void
     onError?: (error: any, key: ProviderKey) => void
+    /** Dipanggil setelah pengecekan saldo preflight (Emix/Kie). */
+    onKeyChecked?: (key: ProviderKey, balance: number | null) => void
     /**
      * Kalau member tidak punya API key sendiri, jalankan satu percobaan lewat
      * relay dengan kunci server. Relay yang memutuskan kelayakannya (top
@@ -251,6 +253,7 @@ export async function withTokenRotation<T>(
         try {
           const credit = await checkEmixKieKey(provider, nextKey.key)
           if (credit.ok && typeof credit.balance === 'number') {
+            opts?.onKeyChecked?.(nextKey, credit.balance)
             const required = opts?.requiredCredits ?? EMIX_KIE_REQUIRED_CREDITS
             if (credit.balance < required) {
               useProviderManager.getState().updateKeyStatus(resolvedProvider, nextKey.id, 'empty', credit.balance)
@@ -261,9 +264,11 @@ export async function withTokenRotation<T>(
             }
             useProviderManager.getState().updateKeyStatus(resolvedProvider, nextKey.id, 'active', credit.balance)
           } else {
+            opts?.onKeyChecked?.(nextKey, null)
             useProviderManager.getState().updateKeyStatus(resolvedProvider, nextKey.id, 'unknown')
           }
         } catch (err: any) {
+          opts?.onKeyChecked?.(nextKey, null)
           console.log(`[token-rotation] ${provider} cek kredit "${nextKey.name}" gagal: ${err.message}, tetap dicoba`)
         }
       } else if (provider === 'oneover') {
