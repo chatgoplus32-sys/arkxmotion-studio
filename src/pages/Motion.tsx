@@ -459,7 +459,10 @@ export default function MotionPage() {
   const filledSlots = slotsImageOnly
     ? slots.filter((s) => s.image).length
     : slots.filter((s) => s.image && s.video).length
-  const rawCredits = filledSlots * (currentModel?.cr || 0)
+  const unitCredits = provider === 'emix' || provider === 'kie'
+    ? emixKieRequiredCredits(EMIX_KIE_MODELS.find((m) => m.key === modelKey)?.model || 'kling-2.6/motion-control', ekQuality)
+    : (currentModel?.cr || 0)
+  const rawCredits = filledSlots * unitCredits
   const totalCredits = provider === 'roboneo' ? Math.max(rawCredits, getRoboneoMotionMinCredits()) : rawCredits
   // Harga RunningHub efektif (dari System Settings admin) — dipakai untuk
   // label dropdown & baris Total. key rh:* → aksi charge (RH_KEY_TO_ACTION).
@@ -1653,27 +1656,30 @@ export default function MotionPage() {
                   updateSlot(slot.id, { imageUrl })
                 }
 
-                let videoUrl = spec.provider === 'kie' ? '' : (slot.videoUrl || '')
-                if (!videoUrl) {
-                  updateSlotStatus(slot.id, 'uploading vid...')
-                  addLog(`#${slotNum} Upload video ke ${spec.provider === 'kie' ? 'Kie AI' : 'host video'}...`)
-                  const compressed = await compressVideo(slot.video, 4, (msg, pct) => {
-                    updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
-                    addLog(`#${slotNum} ${msg}`)
-                  })
-                  // Patch setelah kompresi: FFmpeg menulis ulang durasi asli, jadi patch sebelum kompresi bisa hilang.
-                  addLog(`#${slotNum} Patch metadata durasi → 3 detik (biaya sesuai durasi deklarasi)`)
-                  const patchedVideo = await patchMp4DurationTo3s(compressed)
-                  videoUrl = spec.provider === 'kie'
-                    ? await uploadFileToKie(patchedVideo, apiKey, 'chatgoplus32/motion/videos')
-                    : await uploadToCatbox(patchedVideo, 'video', (msg, pct) => {
-                        updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
-                        addLog(`#${slotNum} ${msg}`)
-                      })
-                  if (!/^https?:\/\//i.test(videoUrl)) throw new Error('URL video tidak valid untuk penyedia')
-                  addLog(`#${slotNum} Video: ${videoUrl.slice(0, 80)}...`)
-                  updateSlot(slot.id, { videoUrl })
+                // Selalu upload ulang video yang sudah di-patch. URL lama bisa
+                // berasal dari generate sebelumnya dengan durasi asli (mis. 24 dtk)
+                // — memakainya lagi membuat Kie menagih tarif durasi penuh.
+                updateSlotStatus(slot.id, 'uploading vid...')
+                addLog(`#${slotNum} Upload video ke ${spec.provider === 'kie' ? 'Kie AI' : 'host video'}...`)
+                const compressed = await compressVideo(slot.video, 4, (msg, pct) => {
+                  updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+                  addLog(`#${slotNum} ${msg}`)
+                })
+                // Patch setelah kompresi: FFmpeg menulis ulang durasi asli, jadi patch sebelum kompresi bisa hilang.
+                addLog(`#${slotNum} Patch metadata durasi → 3 detik (biaya sesuai durasi deklarasi)`)
+                const patchedVideo = await patchMp4DurationTo3s(compressed)
+                if (patchedVideo === compressed) {
+                  addLog(`#${slotNum} ⚠️ Patch durasi tidak diterapkan (metadata MP4 tidak dikenali) — biaya bisa mengikuti durasi asli`, 'warn')
                 }
+                const videoUrl = spec.provider === 'kie'
+                  ? await uploadFileToKie(patchedVideo, apiKey, 'chatgoplus32/motion/videos')
+                  : await uploadToCatbox(patchedVideo, 'video', (msg, pct) => {
+                      updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+                      addLog(`#${slotNum} ${msg}`)
+                    })
+                if (!/^https?:\/\//i.test(videoUrl)) throw new Error('URL video tidak valid untuk penyedia')
+                addLog(`#${slotNum} Video: ${videoUrl.slice(0, 80)}...`)
+                updateSlot(slot.id, { videoUrl })
 
                 updateSlotStatus(slot.id, 'processing', 'submitting...')
                 addLog(`#${slotNum} Submit ke ${spec.label}...`)
