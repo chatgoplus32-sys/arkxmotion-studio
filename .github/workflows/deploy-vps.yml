@@ -47,7 +47,7 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
       issues: write
@@ -73,7 +73,11 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           password: ${{ secrets.VPS_PASSWORD }}
           envs: VELIANPAY_BASE_URL,VELIANPAY_API_KEY,VELIANPAY_ENABLED,VELIANPAY_CALLBACK_URL,VELIANPAY_WEBHOOK_SECRET,SMTP_HOST,SMTP_PORT,SMTP_USER,SMTP_PASS,SMTP_SECURE,MAIL_FROM,APP_URL
-          command_timeout: 12m
+          # Gerbang 1 (check-undefined.mjs) menyisir ratusan file dan di VPS
+          # butuh ~8,5 menit; bersama npm ci + seluruh suite test total bisa
+          # melewati 12 menit. 12m memotong deploy di tengah test (30 Nov &
+          # 2 Des 2026), jadi naikkan ke 20m. Timeout job (15m) juga dinaikkan.
+          command_timeout: 20m
           script: |
             set -e
             cd /opt/arkxmotion-studio
