@@ -11,8 +11,12 @@ export type SunoModel = typeof SUNO_MODELS[number]
 
 export type SunoMode = 'simple' | 'custom' | 'cover'
 
-/** Suno belum punya endpoint biaya publik — preflight hanya memastikan kunci terbaca. */
-export const SUNO_MIN_CREDITS = 0
+/**
+ * Suno belum punya endpoint biaya publik. Observasi lapangan: saldo 11,9 kredit
+ * ditolak "Credits insufficient", saldo 42,2 kredit berhasil submit. Minimum 20
+ * dipakai supaya key yang jelas kurang dilewati sebelum upload audio.
+ */
+export const SUNO_MIN_CREDITS = 20
 
 export interface SunoGenerateInput {
   provider: EmixKieProvider

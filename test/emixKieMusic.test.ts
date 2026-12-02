@@ -82,6 +82,6 @@ test('ekstraksi trek dari resultJson Kie', () => {
   assert.equal(tracks[1]?.audioUrl, 'https://cdn.example/2.mp3')
 })
 
-test('preflight Suno tidak memblokir saldo kecil', () => {
-  assert.equal(SUNO_MIN_CREDITS, 0)
+test('preflight Suno melewati key dengan saldo jelas kurang', () => {
+  assert.equal(SUNO_MIN_CREDITS, 20)
 })
