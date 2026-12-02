@@ -16,7 +16,7 @@ import { formatRp } from '@/lib/payment'
 import { getMarkastoolsCookies, runMarkasMotionControl, MARKAS_MOTION_MODELS } from '@/lib/markastools'
 import { getGalleri5AuthHeaders, submitGalleri5MotionControl, pollGalleri5MotionControl, isGalleri5ModelRestricted, getGalleri5ErrorMessage, GALLERI5_MOTION_MODELS, runGalleri5WithRotation } from '@/lib/galleri5'
 import { getMagnificApiKey, submitMagnificMotion, pollMagnificMotion, type MagnificMotionModel } from '@/lib/magnific'
-import { EMIX_KIE_MODELS, EMIX_KIE_CONSISTENCY_PROMPT, submitEmixKieTask, pollEmixKieTask, uploadFileToKie } from '@/lib/emixKie'
+import { EMIX_KIE_MODELS, EMIX_KIE_CONSISTENCY_PROMPT, emixKieRequiredCredits, submitEmixKieTask, pollEmixKieTask, uploadFileToKie } from '@/lib/emixKie'
 import { getSeaviSpec, generateWithSeavi, buildSeaviPayload } from '@/lib/seavi'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { getPosbotSpec, generateWithPosbot, buildPosbotPayload, formatPosbotRupiah } from '@/lib/posbot'
@@ -25,7 +25,7 @@ import { submitWeavyMotion, pollWeavyMotion, isWeavyTokenError } from '@/lib/wea
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet } from '@/lib/posbotWallet'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
-import { withTokenRotation, detectTokenError, EMIX_KIE_REQUIRED_CREDITS } from '@/lib/tokenRotation'
+import { withTokenRotation, detectTokenError } from '@/lib/tokenRotation'
 import { removeResult, clearResults, getActiveTasks, getLogs, getResults, addBgLog, addActiveTask, addResult, clearLogs, removeActiveTask, persistResultToR2, markTaskActivelyPolled } from '@/lib/backgroundTasks'
 import { startBackgroundPolling } from '@/lib/backgroundTasks'
 import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '@/lib/generationLog'
@@ -1628,6 +1628,10 @@ export default function MotionPage() {
               const spec = EMIX_KIE_MODELS.find((m) => m.key === modelKey)
               if (!spec) throw new Error('Model Emix/Kie tidak dikenal')
 
+              const videoDurationSec = await getVideoDurationFromFile(slot.video)
+              const requiredCredits = emixKieRequiredCredits(ekQuality, videoDurationSec)
+              addLog(`#${slotNum} Estimasi biaya: ±${requiredCredits} kredit (${Math.max(3, Math.ceil(videoDurationSec))} dtk · ${ekQuality})`)
+
               const rotation = await withTokenRotation(spec.provider, async (apiKey) => {
                 // Kie menolak URL host pihak ketiga — upload ulang tiap generate.
                 let imageUrl = spec.provider === 'kie' ? '' : (slot.imageUrl || '')
@@ -1695,7 +1699,7 @@ export default function MotionPage() {
                 if (!resultUrl) throw new Error('Timeout menunggu hasil dari penyedia')
                 return { resultUrl, taskId }
               }, {
-                requiredCredits: EMIX_KIE_REQUIRED_CREDITS,
+                requiredCredits,
                 onKeySwitch: (from, to, attempt) => addLog(`🔄 Ganti kunci #${attempt}: "${from.name}" (${maskKey(from.key)}) → "${to.name}" (${maskKey(to.key)})`, 'warn'),
                 onError: (err, key) => addLog(`Kunci "${key.name}" (${maskKey(key.key)}) gagal: ${err?.message || err}`, 'warn'),
               })
@@ -2475,7 +2479,10 @@ export default function MotionPage() {
       const successCount = rotation.result?.completedCount ?? 0
       const failCount = rotation.result?.failCount ?? 0
       if (rotation.triedKeys > 1) {
-        addLog(`✅ Used key: ${rotation.usedKey?.name} (after ${rotation.triedKeys} keys tried)`, 'success')
+        addLog(
+          `🔑 Key terakhir dipakai: ${rotation.usedKey?.name} (${rotation.triedKeys} key dicoba${failCount > 0 ? ' · ada slot gagal' : ''})`,
+          failCount > 0 ? 'warn' : 'success',
+        )
       }
       if (failCount > 0 && successCount > 0) {
         addLog(`Selesai — ${successCount} sukses · ${failCount} gagal`, 'warn')
@@ -2775,7 +2782,7 @@ export default function MotionPage() {
               {(provider === 'emix' || provider === 'kie') && (
                 <>
                   <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-[11px] text-muted-foreground">
-                    Estimasi biaya ±{EMIX_KIE_REQUIRED_CREDITS} kredit/video, diambil dari saldo akun penyedia. Cek saldo tiap key di menu Kelola Token.
+                    Tarif Kie: 11 kredit/detik (720p) · 18 kredit/detik (1080p), minimum 3 detik. Saldo diambil dari akun penyedia — cek tiap key di Kelola Token.
                   </p>
                   <div>
                     <Label>Kualitas / Resolusi Video</Label>

@@ -3,7 +3,7 @@ import { checkRoboneoBalance, isRoboneoBalanceError, isRoboneoRotatableError, is
 import { fetchLeonardoBalance } from '@/lib/leonardo'
 import { checkOneOverBalance, extractOneOverUserId, resolveOneOverAccessToken } from '@/lib/oneover'
 import { isNexabotRotatableError } from '@/lib/nexabot'
-import { checkEmixKieKey } from '@/lib/emixKie'
+import { checkEmixKieKey, emixKieRequiredCredits } from '@/lib/emixKie'
 import { SERVER_KEY, serverKeyEntry } from '@/lib/providerServerKey'
 
 const TOKEN_ERROR_PATTERNS = [
@@ -15,8 +15,8 @@ const TOKEN_ERROR_PATTERNS = [
 
 const HTTP_AUTH_ERROR_CODES = [401, 403]
 
-/** Biaya aktual per video sesuai contoh callback resmi Kie (creditsConsumed: 1.23). */
-export const EMIX_KIE_REQUIRED_CREDITS = 1.23
+/** Fallback bila caller tidak mengirim requiredCredits: video 10 detik 720p. */
+export const EMIX_KIE_REQUIRED_CREDITS = emixKieRequiredCredits('720p', 10)
 
 export function isTokenError(error: any): boolean {
   if (!error) return false

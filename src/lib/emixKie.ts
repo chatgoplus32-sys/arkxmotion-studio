@@ -100,6 +100,14 @@ async function proxy(action: string, params: Record<string, unknown>): Promise<a
   return data.data
 }
 
+/** Tarif resmi Kie: 11 kredit/detik (720p), 18 kredit/detik (1080p). */
+export const EMIX_KIE_CREDITS_PER_SECOND = { '720p': 11, '1080p': 18 } as const
+
+export function emixKieRequiredCredits(mode: '720p' | '1080p', durationSec: number): number {
+  const seconds = Math.max(3, Math.ceil(Number(durationSec) || 10))
+  return Math.ceil(seconds * EMIX_KIE_CREDITS_PER_SECOND[mode])
+}
+
 export const EMIX_KIE_CONSISTENCY_PROMPT =
   "Maintain the character's facial identity, clothing, and proportions from the reference image. Follow the reference video motion naturally. Keep lighting consistent and movements smooth, without distortion."
 

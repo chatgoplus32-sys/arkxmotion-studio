@@ -1,9 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { detectTokenError, EMIX_KIE_REQUIRED_CREDITS } from '../src/lib/tokenRotation.js'
+import { detectTokenError } from '../src/lib/tokenRotation.js'
+import { emixKieRequiredCredits } from '../src/lib/emixKie.js'
 
-test('biaya minimum Emix/Kie mengikuti contoh callback resmi Kie', () => {
-  assert.equal(EMIX_KIE_REQUIRED_CREDITS, 1.23)
+test('biaya Emix/Kie mengikuti tarif resmi per detik', () => {
+  assert.equal(emixKieRequiredCredits('720p', 5), 55)
+  assert.equal(emixKieRequiredCredits('1080p', 5), 90)
+  assert.equal(emixKieRequiredCredits('720p', 1), 33) // minimum 3 detik
 })
 
 test('kredit habis di Emix/Kie memicu rotasi ke kunci berikutnya', () => {
