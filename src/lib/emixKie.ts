@@ -13,8 +13,18 @@ const STORAGE_KEY = 'arkxmotion.emixkie.keys'
 const PROXY = '/api/public/emixkie'
 const KIE_UPLOAD_URL = 'https://kieai.redpandaai.co/api/file-stream-upload'
 
-/** Upload file ke host Kie AI — URL hasil upload yang diterima API generate mereka. */
-export async function uploadFileToKie(file: File, apiKey: string, folder: string): Promise<string> {
+/** Baca file jadi base64 tanpa prefix `data:`. */
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || '').replace(/^data:[^;]*;base64,/, ''))
+    reader.onerror = () => reject(reader.error || new Error('Gagal membaca file'))
+    reader.readAsDataURL(file)
+  })
+}
+
+/** Cadangan: upload langsung dari browser ke host Kie (jalur lama). */
+async function uploadFileToKieDirect(file: File, apiKey: string, folder: string): Promise<string> {
   const fd = new FormData()
   fd.append('file', file)
   fd.append('uploadPath', folder)
@@ -29,6 +39,49 @@ export async function uploadFileToKie(file: File, apiKey: string, folder: string
     throw new Error(json?.msg || `Gagal upload file ke Kie AI (HTTP ${res.status})`)
   }
   return url
+}
+
+/**
+ * Upload file ke host Kie AI — URL hasil upload yang diterima API generate mereka.
+ *
+ * Jalur utama lewat proxy server (`/api/public/emixkie`, action `upload`):
+ * banyak jaringan browser tidak menjangkau `kieai.redpandaai.co` langsung,
+ * sehingga fetch browser melempar "Failed to fetch" dan memicu rotasi semua
+ * key tanpa hasil. Kalau proxy sendiri tidak terjangkau (502/jaringan),
+ * jalur langsung dari browser dipakai sebagai cadangan.
+ */
+export async function uploadFileToKie(file: File, apiKey: string, folder: string): Promise<string> {
+  let directFallback = false
+  let proxyError = ''
+  try {
+    const res = await fetch(PROXY, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'upload',
+        provider: 'kie',
+        apiKey,
+        folder,
+        fileName: file.name || 'file.bin',
+        mimeType: file.type || 'application/octet-stream',
+        dataBase64: await fileToBase64(file),
+      }),
+    })
+    const json: any = await res.json().catch(() => null)
+    const url = String(json?.data?.downloadUrl || '')
+    if (res.ok && json?.ok && url) return url
+    // 502 = server sendiri gagal menjangkau penyedia → coba jalur langsung.
+    // Selain itu (400 validasi / penolakan penyedia) langsung lempar supaya
+    // rotasi key tetap menangani kasus auth.
+    if (res.status === 502) directFallback = true
+    else proxyError = String(json?.error || `Gagal upload file ke Kie AI (HTTP ${res.status})`)
+  } catch {
+    // Proxy tidak terjangkau sama sekali → coba jalur langsung.
+    directFallback = true
+  }
+
+  if (directFallback) return uploadFileToKieDirect(file, apiKey, folder)
+  throw new Error(proxyError || 'Gagal upload file ke Kie AI')
 }
 
 /**
