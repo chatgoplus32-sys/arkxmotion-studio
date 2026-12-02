@@ -16,7 +16,7 @@ import { formatRp } from '@/lib/payment'
 import { getMarkastoolsCookies, runMarkasMotionControl, MARKAS_MOTION_MODELS } from '@/lib/markastools'
 import { getGalleri5AuthHeaders, submitGalleri5MotionControl, pollGalleri5MotionControl, isGalleri5ModelRestricted, getGalleri5ErrorMessage, GALLERI5_MOTION_MODELS, runGalleri5WithRotation } from '@/lib/galleri5'
 import { getMagnificApiKey, submitMagnificMotion, pollMagnificMotion, type MagnificMotionModel } from '@/lib/magnific'
-import { EMIX_KIE_MODELS, EMIX_KIE_CONSISTENCY_PROMPT, getEmixKieKey, submitEmixKieTask, pollEmixKieTask, uploadFileToKie } from '@/lib/emixKie'
+import { EMIX_KIE_MODELS, EMIX_KIE_CONSISTENCY_PROMPT, submitEmixKieTask, pollEmixKieTask, uploadFileToKie } from '@/lib/emixKie'
 import { getSeaviSpec, generateWithSeavi, buildSeaviPayload } from '@/lib/seavi'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { getPosbotSpec, generateWithPosbot, buildPosbotPayload, formatPosbotRupiah } from '@/lib/posbot'
@@ -1623,73 +1623,78 @@ export default function MotionPage() {
               const spec = EMIX_KIE_MODELS.find((m) => m.key === modelKey)
               if (!spec) throw new Error('Model Emix/Kie tidak dikenal')
 
-              const apiKey = getEmixKieKey(spec.provider)
-              if (!apiKey) throw new Error(`Belum ada API key ${spec.provider === 'emix' ? 'Emix AI' : 'Kie AI'} — isi di menu Kelola Token`)
+              const rotation = await withTokenRotation(spec.provider, async (apiKey) => {
+                // Kie menolak URL host pihak ketiga — upload ulang tiap generate.
+                let imageUrl = spec.provider === 'kie' ? '' : (slot.imageUrl || '')
+                if (!imageUrl) {
+                  updateSlotStatus(slot.id, 'uploading img...')
+                  addLog(`#${slotNum} Upload gambar ke ${spec.provider === 'kie' ? 'Kie AI' : 'host gambar'}...`)
+                  const normalized = await normalizeImage(slot.image, (msg, pct) => {
+                    updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
+                    addLog(`#${slotNum} ${msg}`)
+                  })
+                  imageUrl = spec.provider === 'kie'
+                    ? await uploadFileToKie(normalized, apiKey, 'chatgoplus32/motion/images')
+                    : await uploadToCatbox(normalized, 'image', (msg, pct) => {
+                        updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
+                        addLog(`#${slotNum} ${msg}`)
+                      })
+                  if (!/^https?:\/\//i.test(imageUrl)) throw new Error('URL gambar tidak valid untuk penyedia')
+                  addLog(`#${slotNum} Gambar: ${imageUrl.slice(0, 80)}...`)
+                  updateSlot(slot.id, { imageUrl })
+                }
 
-              // Kie menolak URL host pihak ketiga — upload ulang tiap generate.
-              let imageUrl = spec.provider === 'kie' ? '' : (slot.imageUrl || '')
-              if (!imageUrl) {
-                updateSlotStatus(slot.id, 'uploading img...')
-                addLog(`#${slotNum} Upload gambar ke ${spec.provider === 'kie' ? 'Kie AI' : 'host gambar'}...`)
-                const normalized = await normalizeImage(slot.image, (msg, pct) => {
-                  updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
-                  addLog(`#${slotNum} ${msg}`)
+                let videoUrl = spec.provider === 'kie' ? '' : (slot.videoUrl || '')
+                if (!videoUrl) {
+                  updateSlotStatus(slot.id, 'uploading vid...')
+                  addLog(`#${slotNum} Upload video ke ${spec.provider === 'kie' ? 'Kie AI' : 'host video'}...`)
+                  const compressed = await compressVideo(slot.video, 4, (msg, pct) => {
+                    updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+                    addLog(`#${slotNum} ${msg}`)
+                  })
+                  videoUrl = spec.provider === 'kie'
+                    ? await uploadFileToKie(compressed, apiKey, 'chatgoplus32/motion/videos')
+                    : await uploadToCatbox(compressed, 'video', (msg, pct) => {
+                        updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+                        addLog(`#${slotNum} ${msg}`)
+                      })
+                  if (!/^https?:\/\//i.test(videoUrl)) throw new Error('URL video tidak valid untuk penyedia')
+                  addLog(`#${slotNum} Video: ${videoUrl.slice(0, 80)}...`)
+                  updateSlot(slot.id, { videoUrl })
+                }
+
+                updateSlotStatus(slot.id, 'processing', 'submitting...')
+                addLog(`#${slotNum} Submit ke ${spec.label}...`)
+                const taskId = await submitEmixKieTask({
+                  provider: spec.provider,
+                  apiKey,
+                  model: spec.model,
+                  imageUrl,
+                  videoUrl,
+                  prompt: finalPrompt || undefined,
+                  mode: ekQuality,
+                  orientation,
+                  backgroundSource: ekBackground,
                 })
-                imageUrl = spec.provider === 'kie'
-                  ? await uploadFileToKie(normalized, apiKey, 'chatgoplus32/motion/images')
-                  : await uploadToCatbox(normalized, 'image', (msg, pct) => {
-                      updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
-                      addLog(`#${slotNum} ${msg}`)
-                    })
-                if (!/^https?:\/\//i.test(imageUrl)) throw new Error('URL gambar tidak valid untuk penyedia')
-                addLog(`#${slotNum} Gambar: ${imageUrl.slice(0, 80)}...`)
-                updateSlot(slot.id, { imageUrl })
-              }
+                addLog(`#${slotNum} Task: ${taskId.slice(0, 24)}...`)
 
-              let videoUrl = spec.provider === 'kie' ? '' : (slot.videoUrl || '')
-              if (!videoUrl) {
-                updateSlotStatus(slot.id, 'uploading vid...')
-                addLog(`#${slotNum} Upload video ke ${spec.provider === 'kie' ? 'Kie AI' : 'host video'}...`)
-                const compressed = await compressVideo(slot.video, 4, (msg, pct) => {
-                  updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
-                  addLog(`#${slotNum} ${msg}`)
-                })
-                videoUrl = spec.provider === 'kie'
-                  ? await uploadFileToKie(compressed, apiKey, 'chatgoplus32/motion/videos')
-                  : await uploadToCatbox(compressed, 'video', (msg, pct) => {
-                      updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
-                      addLog(`#${slotNum} ${msg}`)
-                    })
-                if (!/^https?:\/\//i.test(videoUrl)) throw new Error('URL video tidak valid untuk penyedia')
-                addLog(`#${slotNum} Video: ${videoUrl.slice(0, 80)}...`)
-                updateSlot(slot.id, { videoUrl })
-              }
-
-              updateSlotStatus(slot.id, 'processing', 'submitting...')
-              addLog(`#${slotNum} Submit ke ${spec.label}...`)
-              const taskId = await submitEmixKieTask({
-                provider: spec.provider,
-                apiKey,
-                model: spec.model,
-                imageUrl,
-                videoUrl,
-                prompt: finalPrompt || undefined,
-                mode: ekQuality,
-                orientation,
-                backgroundSource: ekBackground,
+                updateSlotStatus(slot.id, 'processing', 'polling...')
+                let resultUrl = ''
+                for (let attempt = 0; attempt < 90; attempt++) {
+                  const status = await pollEmixKieTask(spec.provider, apiKey, taskId)
+                  if (status.state === 'success') { resultUrl = status.videoUrl || ''; break }
+                  if (status.state === 'fail') throw new Error(status.error || 'Tugas gagal di penyedia')
+                  if (attempt % 6 === 0) addLog(`#${slotNum} Status: ${status.state}`)
+                  await new Promise((resolve) => setTimeout(resolve, 5000))
+                }
+                if (!resultUrl) throw new Error('Timeout menunggu hasil dari penyedia')
+                return { resultUrl, taskId }
+              }, {
+                onKeySwitch: (from, to, attempt) => addLog(`🔄 Ganti kunci #${attempt}: "${from.name}" → "${to.name}"`, 'warn'),
+                onError: (err, key) => addLog(`Kunci "${key.name}" gagal: ${err?.message || err}`, 'warn'),
               })
-              addLog(`#${slotNum} Task: ${taskId.slice(0, 24)}...`)
-
-              updateSlotStatus(slot.id, 'processing', 'polling...')
-              let resultUrl = ''
-              for (let attempt = 0; attempt < 90; attempt++) {
-                const status = await pollEmixKieTask(spec.provider, apiKey, taskId)
-                if (status.state === 'success') { resultUrl = status.videoUrl || ''; break }
-                if (status.state === 'fail') throw new Error(status.error || 'Tugas gagal di penyedia')
-                if (attempt % 6 === 0) addLog(`#${slotNum} Status: ${status.state}`)
-                await new Promise((resolve) => setTimeout(resolve, 5000))
-              }
-              if (!resultUrl) throw new Error('Timeout menunggu hasil dari penyedia')
+              if (!rotation.ok || !rotation.result) throw new Error(rotation.error || 'Semua kunci gagal')
+              const { resultUrl, taskId } = rotation.result
 
               const rid = `${spec.provider}-${taskId}`
               let finalUrl = resultUrl
