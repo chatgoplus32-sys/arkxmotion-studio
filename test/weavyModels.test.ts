@@ -8,11 +8,12 @@ import {
   weavyUpstreamModel,
 } from '../src/lib/weavyModels.js'
 
-test('katalog Weavy mengikuti aa2gen: 3 model motion control dengan kode dan tarif tetap', () => {
+test('katalog Weavy: 3 model aa2gen + Kling 3.0 Pro (dirghi-studio)', () => {
   assert.deepEqual(WEAVY_MOTION_MODELS.map((m) => [m.code, m.credits]), [
     ['wvmc26', 68],
     ['wvmc26p', 109],
     ['wvmc30s', 123],
+    ['wvmc30p', 180],
   ])
   for (const m of WEAVY_MOTION_MODELS) {
     assert.match(m.upstreamModel, /^fal-ai\/kling-video\/v[23]\.\d\/(standard|pro)\/motion-control$/)
@@ -26,6 +27,7 @@ test('key dropdown wv:* dipetakan ke kode aa2gen & id node upstream', () => {
   assert.equal(weavyUpstreamModel('wv:wvmc26'), 'fal-ai/kling-video/v2.6/standard/motion-control')
   assert.equal(weavyUpstreamModel('wv:wvmc26p'), 'fal-ai/kling-video/v2.6/pro/motion-control')
   assert.equal(weavyUpstreamModel('wv:wvmc30s'), 'fal-ai/kling-video/v3.0/standard/motion-control')
+  assert.equal(weavyUpstreamModel('wv:wvmc30p'), 'fal-ai/kling-video/v3.0/pro/motion-control')
   // fallback model pertama untuk key tak dikenal
   assert.equal(weavyUpstreamModel('wv:lama'), 'fal-ai/kling-video/v2.6/standard/motion-control')
 })
@@ -34,6 +36,7 @@ test('tarif per slot memakai kredit aa2gen (bukan tarif lama 21–84)', () => {
   assert.equal(weavyRequiredCredits('wv:wvmc26'), 68)
   assert.equal(weavyRequiredCredits('wv:wvmc26p'), 109)
   assert.equal(weavyRequiredCredits('wv:wvmc30s'), 123)
+  assert.equal(weavyRequiredCredits('wv:wvmc30p'), 180)
   assert.equal(weavyRequiredCredits(''), 68)
 })
 

@@ -174,7 +174,7 @@ const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: st
   weavy: {
     name: 'Weavy',
     tagline: 'Kredit Weavy · relay server (tanpa ekstensi)',
-    note: 'Kling Motion Control via api.weavy.ai. Pilihan: V2.6 Standard 68, V2.6 Pro 109, V3.0 123 kredit (katalog aa2gen). Tambahkan refresh token Weavy di Kelola Token.',
+    note: 'Kling Motion Control via api.weavy.ai. Model: V2.6 Std 68, V2.6 Pro 109, V3.0 Std 123 (aa2gen) + V3.0 Pro ±180 kredit (estimasi, katalog dirghi-studio). Tambahkan refresh token Weavy di Kelola Token.',
     recommended: true,
   },
 }
@@ -227,7 +227,8 @@ const SIMPLE_MODEL_LABELS: Record<string, string> = {
   'pb:kling_30_pro': 'Kling 3.0 Pro · maks 30 detik',
   'wv:wvmc26': 'KLING V2.6 STANDARD · Weavy',
   'wv:wvmc26p': 'KLING V2.6 PRO · Weavy',
-  'wv:wvmc30s': 'KLING V3.0 · Weavy',
+  'wv:wvmc30s': 'KLING V3.0 STANDARD · Weavy',
+  'wv:wvmc30p': 'KLING V3.0 PRO · Weavy',
 }
 
 /** Terapkan override harga admin ke daftar model Seavi/PosBot di menu ini. */

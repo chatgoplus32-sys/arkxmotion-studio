@@ -36,9 +36,21 @@ export const WEAVY_MOTION_MODELS: WeavyMotionModel[] = [
   },
   {
     code: 'wvmc30s',
-    label: 'KLING V3.0 (Weavy)',
+    label: 'KLING V3.0 STANDARD (Weavy)',
     upstreamModel: 'fal-ai/kling-video/v3.0/standard/motion-control',
     credits: 123,
+    minSeconds: 3,
+    maxSeconds: 30,
+  },
+  {
+    // Model Kling 3.0 Pro MC dari katalog creator.dirghi-studio.web.id
+    // (model-statuses: engine weavy, active). Tarif upstream belum terukur —
+    // pakai estimasi konservatif 180 kredit, bukan angka pasti seperti 3 model
+    // pertama yang berasal dari tarif terukur aa2gen.
+    code: 'wvmc30p',
+    label: 'KLING V3.0 PRO (Weavy)',
+    upstreamModel: 'fal-ai/kling-video/v3.0/pro/motion-control',
+    credits: 180,
     minSeconds: 3,
     maxSeconds: 30,
   },
