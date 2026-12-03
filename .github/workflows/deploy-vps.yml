@@ -159,7 +159,15 @@ jobs:
             free -h || true
 
             LOCK_HASH=$(sha256sum package-lock.json | cut -d' ' -f1)
-            if [ -f node_modules/.deploy-lock-hash ] && [ "$(cat node_modules/.deploy-lock-hash)" = "$LOCK_HASH" ] && npm ls --depth=0 >/dev/null 2>&1; then
+            # `npm ls` hanya memeriksa VERSI, tidak memeriksa file. npm ci yang
+            # dibunuh OOM menyisakan node_modules setengah hilang (3 Des 2026:
+            # tsx/dist/preflight.cjs tidak ada) sehingga seluruh test gagal.
+            # Cek file kritis juga sebelum memutuskan melewati npm ci.
+            NODE_MODULES_SEHAT=1
+            for f in node_modules/tsx/dist/preflight.cjs node_modules/.bin/tsx node_modules/vite/package.json node_modules/express/package.json; do
+              [ -f "$f" ] || NODE_MODULES_SEHAT=0
+            done
+            if [ -f node_modules/.deploy-lock-hash ] && [ "$(cat node_modules/.deploy-lock-hash)" = "$LOCK_HASH" ] && [ "$NODE_MODULES_SEHAT" = 1 ] && npm ls --depth=0 >/dev/null 2>&1; then
               echo "♻️  node_modules sudah cocok dengan lockfile — npm ci dilewati (hemat RAM)"
             else
               # --prefer-offline memakai cache npm di VPS (puncak memori lebih rendah).
