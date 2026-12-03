@@ -19,6 +19,11 @@ import express from 'express'
 import jwt from 'jsonwebtoken'
 import { ProxyAgent } from 'undici'
 
+// Test ini menguji jalur relay LANGSUNG. Mode bridge (bookmarklet) dipakai
+// saat runtime produksi, tapi kalau env-nya menyala di proses test, request
+// akan mengantre 120 detik dan test gagal — matikan secara eksplisit.
+process.env.WEAVY_BRIDGE_MODE = '0'
+
 process.env.JWT_SECRET = 'weavy-test-jwt-secret'
 
 const { default: publicWeavyRoutes, looksLikeJwt, looksLikeRefreshToken, redact } = await import(
