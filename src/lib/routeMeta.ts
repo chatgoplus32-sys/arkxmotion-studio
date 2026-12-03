@@ -30,6 +30,7 @@ const LABELS: Record<string, [string, string]> = {
   '/tools/gemini-tools': ['Gemini Tools', 'Sempurnakan'],
   '/tools/second-brain': ['Second Brain', 'Lainnya'],
   '/tools/clip-genius': ['Clip Genius', 'Lainnya'],
+  '/tools/clipper': ['Clipper', 'Lainnya'],
   '/tools/weavy-bridge': ['Weavy Bridge', 'Lainnya'],
   '/manage/routing': ['Routing Provider', 'Pengaturan'],
   '/generate/motion': ['Motion Control', 'Buat'],
@@ -79,6 +80,7 @@ const LABELS: Record<string, [string, string]> = {
   '/topup/seavi': ['Top Up Seavi', 'Top Up'],
   '/topup/posbot': ['Top Up PosBot', 'Top Up'],
   '/topup/runninghub': ['Top Up RunningHub', 'Top Up'],
+  '/topup/clipper': ['Top Up Clipper', 'Top Up'],
   '/topup/manual': ['Top Up Manual', 'Top Up'],
 }
 

@@ -1,0 +1,289 @@
+// ─── Klien relay Clipper (cuplik.online) ────────────────────────────────────
+// Frontend TIDAK pernah melihat kunci cuplik: semua panggilan lewat relay
+// same-origin `/api/public/clipper` (auth sesi user, dipasangkan kunci master
+// di server). Analisis `POST /plans` gratis; render memotong saldo Clipper /
+// jatah Unlimited Harian di server. Bentuk respons mengikuti relay apa adanya:
+// - plan   → { id, object, status, statusUrl } lalu polling GET /plans/:id
+// - render → { id, object, status, candidateId, charged, statusUrl }
+// - batch  → { object:'list', data:[render], errors:[{candidateId,error}] }
+// Dipakai halaman /tools/clipper.
+
+const API = '/api/public/clipper'
+
+export type ClipperPlanStatus = 'queued' | 'running' | 'done' | 'error'
+export type ClipperRenderStatus = 'queued' | 'running' | 'done' | 'failed'
+
+export interface ClipperVideoInfo {
+  title?: string
+  author?: string
+  durationSeconds?: number
+  thumbnailUrl?: string
+}
+
+export interface ClipperCandidate {
+  id: string
+  title: string
+  hook?: string
+  reason?: string
+  startSeconds?: number
+  endSeconds?: number
+  durationSeconds?: number
+  score?: number
+  thumbnailUrl?: string
+  transcriptExcerpt?: string
+}
+
+export interface ClipperPlan {
+  id: string
+  object?: string
+  status: ClipperPlanStatus
+  progress?: number
+  step?: string
+  message?: string
+  error?: string | null
+  errorCode?: string | null
+  video?: ClipperVideoInfo
+  candidates?: ClipperCandidate[]
+  createdAt?: string
+}
+
+export interface ClipperRender {
+  id: string
+  object?: string
+  planId?: string
+  candidateId?: string
+  title?: string
+  status: ClipperRenderStatus
+  progress?: number
+  error?: string | null
+  durationSeconds?: number
+  width?: number
+  height?: number
+  videoUrl?: string
+  downloadUrl?: string
+  thumbnailUrl?: string
+  expiresAt?: string
+  /** Biaya yang dipotong dari saldo Clipper (0 bila gratis/Unlimited/refund). */
+  charged?: number
+  refunded?: boolean
+  createdAt?: string
+}
+
+export interface ClipperBatchError {
+  candidateId: string
+  error?: { code?: string; message?: string }
+}
+
+export interface ClipperBatchResult {
+  object?: string
+  data?: ClipperRender[]
+  errors?: ClipperBatchError[]
+}
+
+export interface ClipperAnalyzeInput {
+  url: string
+  targetClips?: number
+  minSeconds?: number
+  maxSeconds?: number
+  categories?: string | string[]
+  contentType?: string
+}
+
+const PLAN_FIELDS = ['url', 'targetClips', 'minSeconds', 'maxSeconds', 'categories', 'contentType'] as const
+
+function pick(obj: ClipperAnalyzeInput): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  const src = obj as unknown as Record<string, unknown>
+  for (const key of PLAN_FIELDS) {
+    const value = src[key]
+    if (value !== undefined && value !== null && value !== '') out[key] = value
+  }
+  return out
+}
+
+/** Error relay Clipper dengan kode stabil dari server/upstream. */
+export class ClipperApiError extends Error {
+  status: number
+  code?: string
+  retryAfter?: number
+  balance?: number
+  required?: number
+  clipPrice?: number
+
+  constructor(message: string, opts: { status: number; code?: string; retryAfter?: number; balance?: number; required?: number; clipPrice?: number }) {
+    super(message)
+    this.name = 'ClipperApiError'
+    this.status = opts.status
+    this.code = opts.code
+    this.retryAfter = opts.retryAfter
+    this.balance = opts.balance
+    this.required = opts.required
+    this.clipPrice = opts.clipPrice
+  }
+}
+
+function authHeaders(token: string): Record<string, string> {
+  return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+}
+
+async function relay<T>(token: string, path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(`${API}${path}`, {
+      method: init?.method || 'GET',
+      headers: authHeaders(token),
+      body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+    })
+  } catch {
+    throw new ClipperApiError('Tidak bisa menghubungi server Clipper. Periksa koneksimu lalu coba lagi.', { status: 0, code: 'network_error' })
+  }
+
+  const retryAfter = Number(res.headers.get('Retry-After')) || undefined
+  const text = await res.text()
+  let data: any = null
+  try { data = text ? JSON.parse(text) : null } catch { /* biarkan null */ }
+
+  if (!res.ok) {
+    const code: string | undefined = data?.code || data?.error?.code
+    const message: string =
+      (typeof data?.error === 'string' ? data.error : undefined) ||
+      data?.error?.message ||
+      data?.message ||
+      'Terjadi kesalahan pada layanan Clipper'
+    throw new ClipperApiError(message, {
+      status: res.status,
+      code,
+      retryAfter,
+      balance: typeof data?.balance === 'number' ? data.balance : undefined,
+      required: typeof data?.required === 'number' ? data.required : undefined,
+      clipPrice: typeof data?.clip_price === 'number' ? data.clip_price : undefined,
+    })
+  }
+  return data as T
+}
+
+/** Pesan Indonesia siap tampil untuk error relay Clipper. */
+export function clipperErrorMessage(err: unknown): string {
+  if (err instanceof ClipperApiError) {
+    if (err.status === 0) return err.message
+    switch (err.code) {
+      case 'clipper_key_missing':
+        return 'Layanan Clipper sedang belum siap (kunci server belum diatur admin).'
+      case 'clipper_insufficient_balance':
+        return 'Saldo Clipper tidak cukup untuk render klip ini.'
+      case 'clipper_account_balance':
+        return 'Layanan Clipper sedang sibuk (saldo akun server kosong). Coba lagi nanti atau hubungi admin.'
+      case 'clipper_unreachable':
+        return 'Gagal menghubungi Clipper. Coba lagi sebentar lagi.'
+      case 'rate_limited':
+      case 'too_many_active':
+        return err.retryAfter
+          ? `Terlalu banyak permintaan, tunggu ${err.retryAfter} detik lalu coba lagi.`
+          : 'Terlalu banyak permintaan, tunggu beberapa detik lalu coba lagi.'
+      case 'source_unsupported':
+        return 'Link ini bukan video dari platform yang didukung. Pakai link YouTube, TikTok, Instagram, Facebook, atau Threads.'
+      case 'source_blocked':
+        return 'Video tidak bisa diakses (privat, dihapus, atau minta login). Coba video publik lain.'
+      case 'render_failed':
+        return 'Render gagal — saldo otomatis dikembalikan.'
+      case 'invalid_request':
+        return err.message || 'Permintaan tidak valid.'
+      default:
+        return err.message
+    }
+  }
+  if (err instanceof DOMException && err.name === 'AbortError') return 'Dibatalkan.'
+  return err instanceof Error ? err.message : 'Terjadi kesalahan pada layanan Clipper'
+}
+
+/** Analisis link video (GRATIS) — hasil awal masih `queued`; poll dengan getClipperPlan. */
+export function analyzeClipperVideo(token: string, input: ClipperAnalyzeInput): Promise<ClipperPlan> {
+  return relay<ClipperPlan>(token, '/plans', { method: 'POST', body: pick(input) })
+}
+
+export function getClipperPlan(token: string, id: string): Promise<ClipperPlan> {
+  return relay<ClipperPlan>(token, `/plans/${encodeURIComponent(id)}`)
+}
+
+export function renderClipperClip(token: string, planId: string, candidateId: string): Promise<ClipperRender> {
+  return relay<ClipperRender>(token, '/renders', { method: 'POST', body: { planId, candidateId } })
+}
+
+export function renderClipperBatch(token: string, planId: string, candidateIds: string[]): Promise<ClipperBatchResult> {
+  return relay<ClipperBatchResult>(token, '/renders/batch', { method: 'POST', body: { planId, candidateIds } })
+}
+
+export function getClipperRender(token: string, id: string): Promise<ClipperRender> {
+  return relay<ClipperRender>(token, `/renders/${encodeURIComponent(id)}`)
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException('aborted', 'AbortError'))
+    const t = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(t)
+      reject(new DOMException('aborted', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+export interface PollOptions {
+  signal?: AbortSignal
+  intervalMs?: number
+  /** Dipanggil tiap hasil poll (untuk progress bar). */
+  onUpdate?: (value: any) => void
+}
+
+/** Poll plan sampai `done`/`error`. Menghormati Retry-After saat 429. */
+export async function pollClipperPlan(token: string, id: string, opts: PollOptions = {}): Promise<ClipperPlan> {
+  const interval = opts.intervalMs ?? 3000
+  for (;;) {
+    if (opts.signal?.aborted) throw new DOMException('aborted', 'AbortError')
+    try {
+      const plan = await getClipperPlan(token, id)
+      opts.onUpdate?.(plan)
+      if (plan.status === 'done' || plan.status === 'error') return plan
+      await sleep(interval, opts.signal)
+    } catch (err) {
+      if (err instanceof ClipperApiError && (err.status === 429 || err.status >= 500)) {
+        await sleep(Math.max(interval, (err.retryAfter ?? 3) * 1000), opts.signal)
+        continue
+      }
+      throw err
+    }
+  }
+}
+
+/** Poll render sampai `done`/`failed`. Menghormati Retry-After saat 429. */
+export async function pollClipperRender(token: string, id: string, opts: PollOptions = {}): Promise<ClipperRender> {
+  const interval = opts.intervalMs ?? 3000
+  for (;;) {
+    if (opts.signal?.aborted) throw new DOMException('aborted', 'AbortError')
+    try {
+      const render = await getClipperRender(token, id)
+      opts.onUpdate?.(render)
+      if (render.status === 'done' || render.status === 'failed') return render
+      await sleep(interval, opts.signal)
+    } catch (err) {
+      if (err instanceof ClipperApiError && (err.status === 429 || err.status >= 500)) {
+        await sleep(Math.max(interval, (err.retryAfter ?? 3) * 1000), opts.signal)
+        continue
+      }
+      throw err
+    }
+  }
+}
+
+// ─── Unduhan video ─────────────────────────────────────────────────────────
+// Link cuplik bertanda tangan + kedaluwarsa; `downloadUrl` sudah memaksa
+// Content-Disposition: attachment. Kalau hanya ada `videoUrl`, tempel `download=1`.
+export function clipperDownloadUrl(render: Pick<ClipperRender, 'videoUrl' | 'downloadUrl'>): string | undefined {
+  if (render.downloadUrl) return render.downloadUrl
+  if (!render.videoUrl) return undefined
+  return render.videoUrl.includes('?') ? `${render.videoUrl}&download=1` : `${render.videoUrl}?download=1`
+}

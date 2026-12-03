@@ -77,6 +77,7 @@ const PROVIDER_COLORS: Record<string, string> = {
   markastools: '#7fd3ff',
   freebeat: '#F5C542',
   posbot: '#14b8a6',
+  clipper: '#f59e0b',
   omni: '#8B5CF6',
   weavy: '#0ea5e9',
 }
@@ -108,6 +109,7 @@ function topupCta(provider: string): { route: string; label: string } {  if (pro
   if (provider === 'seavi') return { route: '/topup/seavi', label: 'Topup Seavi' }
   if (provider === 'posbot') return { route: '/topup/posbot', label: 'Topup PosBot' }
   if (provider === 'runninghub') return { route: '/topup/runninghub', label: 'Topup RunningHub' }
+  if (provider === 'clipper') return { route: '/topup/clipper', label: 'Topup Clipper' }
   if (provider === 'nexabot') return { route: '/topup/nexabot', label: 'Topup NexaBot' }
   return { route: `/topup/manual?provider=${encodeURIComponent(provider)}`, label: 'Topup Manual' }
 }
@@ -117,6 +119,7 @@ const PROVIDER_LIST = [
   { key: 'wavespeed', label: 'Wavespeed', desc: 'Provider alternatif — cek balance via api.wavespeed.ai/api/v3/balance.' },
   { key: 'roboneo', label: 'Roboneo', desc: 'AI video generation via Roboneo (Meitu) — Seedance 2.0, Kling 3.0, Wan 2.6, Sora 2, VEO 3.0, Happy Horse, Google Omni.' },
   { key: 'runninghub', label: 'RunningHub', desc: 'RunningHub AI apps & workflows — MiniMax H3 VLOG, UGC Storyboard, Try-On, dll.' },
+  { key: 'clipper', label: 'Clipper', desc: 'Clipper by cuplik.online — potong klip viral dari link YouTube, TikTok, IG, FB, atau Threads. Analisis gratis, render dipotong dari saldo Clipper / Unlimited Harian. Kunci server, tanpa API key sendiri.' },
   { key: 'framia', label: 'Framia', desc: 'Canvas workflow (Converge AI) — semua node & recipe: image, video, avatar, garment, storyboard.' },
   { key: 'leonardo', label: 'Leonardo.ai', desc: 'app.leonardo.ai via Cognito Bearer JWT — Text-to-Image (Phoenix, Diffusion XL, Kino, Anime, Vision).' },
   { key: 'createpulse', label: 'CreatePulse', desc: 'Video generation (Seedance 2.0 FAST) via createpulse.online — pakai API key sendiri.' },
@@ -160,11 +163,12 @@ const VISIBLE_PROVIDER_LIST = PROVIDER_LIST.filter(
 )
 const DEFAULT_PROVIDER = VISIBLE_PROVIDER_LIST[0]?.key || 'brain'
 
-const SERVER_KEY_PROVIDERS: Record<string, { label: string; route: string; cost: string }> = {
+const SERVER_KEY_PROVIDERS: Record<string, { label: string; route: string; cost: string; toolRoute?: string; toolLabel?: string }> = {
   nexabot: { label: 'NexaBot', route: '/topup/nexabot', cost: '' },
   seavi: { label: 'Seavi', route: '/topup/seavi', cost: 'Biaya tiap generate dipotong dari saldo Seavi sesuai model yang dipilih.' },
   posbot: { label: 'PosBot', route: '/topup/posbot', cost: 'Biaya tiap generate dipotong dari saldo PosBot sesuai model yang dipilih; job gagal direfund otomatis.' },
   runninghub: { label: 'RunningHub', route: '/topup/runninghub', cost: 'Biaya per generate dipotong dari saldo RunningHub — tarif terbaru tampil di halaman Top Up.' },
+  clipper: { label: 'Clipper', route: '/topup/clipper', cost: 'Analisis link gratis. Tiap render klip dipotong dari saldo Clipper (Rp 1.500/klip) atau gratis selama Paket Unlimited Harian aktif; render gagal direfund otomatis.', toolRoute: '/tools/clipper', toolLabel: 'Buka Tool Clipper' },
 }
 
 const TOKEN_GUIDE: Record<string, {
@@ -1178,6 +1182,7 @@ export default function ProvidersPage() {
       freebeat: 'freebeat',
       posbot: 'posbot',
       omni: 'omni',
+      clipper: 'clipper',
     }
     const providerId = providerMap[selectedProvider]
     return providerId ? isProviderMaintenance(providerId) : false
@@ -1201,6 +1206,7 @@ export default function ProvidersPage() {
       freebeat: 'freebeat',
       posbot: 'posbot',
       omni: 'omni',
+      clipper: 'clipper',
       weavy: 'weavy',
     }
     const providerId = providerMap[selectedProvider]
@@ -2486,6 +2492,7 @@ export default function ProvidersPage() {
                     freebeat: 'freebeat',
                     posbot: 'posbot',
                     omni: 'omni',
+                    clipper: 'clipper',
                     weavy: 'weavy',
                   }
                   const providerId = providerMap[p.key]
@@ -2594,6 +2601,9 @@ export default function ProvidersPage() {
                 <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 space-y-2">
                   <div className="text-sm font-semibold text-emerald-300 flex items-center gap-2">
                     <Check className="h-4 w-4" /> Tidak perlu API key / token {memberServerKey.label}
+                    <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-400">
+                      Server-Managed
+                    </span>
                   </div>
                   {memberNexabot ? (
                     <p className="text-xs text-[#a0a0a0] leading-relaxed">
@@ -2608,12 +2618,22 @@ export default function ProvidersPage() {
                       lalu langsung generate. {memberServerKey.cost}
                     </p>
                   )}
-                  <button
-                    onClick={() => navigate(memberServerKey.route)}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition"
-                  >
-                    <Wallet className="h-3.5 w-3.5" /> Top Up {memberServerKey.label}
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      onClick={() => navigate(memberServerKey.route)}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20 transition"
+                    >
+                      <Wallet className="h-3.5 w-3.5" /> Top Up {memberServerKey.label}
+                    </button>
+                    {memberServerKey.toolRoute && (
+                      <button
+                        onClick={() => navigate(memberServerKey.toolRoute!)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#00a8ff]/40 bg-[#00a8ff]/10 px-3 py-1.5 text-xs font-semibold text-[#00d4ff] hover:bg-[#00a8ff]/20 transition"
+                      >
+                        {memberServerKey.toolLabel || 'Buka Tool'} <ExternalLink className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <>
