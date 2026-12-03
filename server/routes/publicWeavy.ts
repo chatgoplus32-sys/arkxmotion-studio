@@ -360,8 +360,22 @@ router.all('/', async (req: Request, res: Response) => {
     return res.status(r.status).json({ ok: false, status: r.status, error: pesan, data })
   } catch (err: any) {
     const pesan = redact(describeFetchError(err))
-    console.error(`[weavy-relay] user=${userId ?? 'anon'} ${req.method} ${target.pathname} gagal: ${pesan}`)
-    return res.status(502).json({ ok: false, status: 502, code: 'weavy_upstream_error', error: pesan, data: null })
+    // Diagnosa boundary relay→proxy. Token/proxy credentials tidak pernah
+    // ikut: redact() membuang Bearer, JWT, dan userinfo URL.
+    const diagnosa = {
+      name: String(err?.name || ''),
+      code: String(err?.code || err?.cause?.code || ''),
+      cause: err?.cause ? redact(String(err.cause?.message || '')) : '',
+    }
+    console.error(`[weavy-relay] user=${userId ?? 'anon'} ${req.method} ${target.pathname} gagal: ${pesan}`, diagnosa)
+    return res.status(502).json({
+      ok: false,
+      status: 502,
+      code: 'weavy_upstream_error',
+      error: pesan,
+      diagnostic: diagnosa,
+      data: null,
+    })
   }
 })
 

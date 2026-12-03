@@ -24,7 +24,15 @@
 
 const RELAY_ENDPOINT = '/api/public/weavy'
 const RELAY_TIMEOUT_MS = 180000 // generate bisa lama (execute + upload)
-const BALANCE_TIMEOUT_MS = 8000 // "Cek Limit & Status" harus cepat
+/**
+ * Cek saldo lewat relay butuh lebih lama dari dugaan awal: token AMf-...
+ * ditukar dulu ke JWT di securetoken.googleapis.com, lalu relay memanggil
+ * /v1/workspaces (dan /v1/credits sebagai cadangan) lewat proxy residential.
+ * Timeout 8 detik (3 Des 2026) memutus fetch di browser dengan
+ * UND_ERR_ABORTED untuk SEMUA token, walaupun relaynya sehat. Relay sendiri
+ * membatasi tiap request upstream 30 detik, jadi 45 detik di browser aman.
+ */
+const BALANCE_TIMEOUT_MS = 45000
 
 const MSG_PROXY_UNCONFIGURED = 'Relay Weavy belum aktif di server (proxy belum diset)'
 const MSG_TOKEN_MISSING = 'Token Weavy belum diisi'
