@@ -66,6 +66,7 @@ const RESULTS_PAGE_SOURCE: Record<CompletedResult['page'], string> = {
   'music-generator': 'Music Generator',
   'music-studio': 'AI Music Studio',
   'suno-music': 'Suno Music',
+  'auto-content': 'Auto Content',
   'image-studio': 'AI Image Studio',
   'text-to-image': 'Image Generator',
   ugc: 'Product UGC',

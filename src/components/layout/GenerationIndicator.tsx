@@ -33,6 +33,7 @@ const PAGE_META: Record<ActiveTask['page'], { href: string; label: string; icon:
   'music-generator': { href: '/generate/music-generator', label: 'Music Generator', icon: Music },
   'music-studio': { href: '/generate/music-studio', label: 'AI Music Studio', icon: Music },
   'suno-music': { href: '/generate/suno-music', label: 'Suno Music', icon: Music },
+  'auto-content': { href: '/generate/auto-content', label: 'Auto Content', icon: Sparkles },
   'image-studio': { href: '/generate/image-studio', label: 'AI Image Studio', icon: ImageIcon },
   'text-to-image': { href: '/generate/image', label: 'Image Generator', icon: ImageIcon },
   ugc: { href: '/generate/ugc', label: 'Product UGC', icon: Images },

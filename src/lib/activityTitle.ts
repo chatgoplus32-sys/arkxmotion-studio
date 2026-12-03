@@ -14,6 +14,7 @@ const PAGE_LABELS: Record<string, string> = {
   'music-generator': 'Music Generator',
   'music-studio': 'AI Music Studio',
   'suno-music': 'Suno Music',
+  'auto-content': 'Auto Content',
   'bulk-fashion': 'Bulk Fashion',
   ugc: 'UGC Studio',
 }

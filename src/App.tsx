@@ -102,6 +102,7 @@ const MusicGeneratorPage = lazyWithRetry(() => import('@/pages/MusicGenerator'))
 const UpscaleVideoPage = lazyWithRetry(() => import('@/pages/UpscaleVideo'))
 const MusicStudioPage = lazyWithRetry(() => import('@/pages/MusicStudio'))
 const SunoMusicPage = lazyWithRetry(() => import('@/pages/SunoMusic'))
+const AutoContentPage = lazyWithRetry(() => import('@/pages/AutoContent'))
 const ImageStudioPage = lazyWithRetry(() => import('@/pages/ImageStudio'))
 const H3MusicAvatarPage = lazyWithRetry(() => import('@/pages/H3MusicAvatar'))
 
@@ -323,6 +324,7 @@ export default function App() {
                         <Route path="/generate/music-generator" element={<MusicGeneratorPage />} />
                         <Route path="/generate/music-studio" element={<MusicStudioPage />} />
                         <Route path="/generate/suno-music" element={<SunoMusicPage />} />
+                        <Route path="/generate/auto-content" element={<AutoContentPage />} />
                         <Route path="/generate/upscale-video" element={<UpscaleVideoPage />} />
                         <Route path="/generate/image-studio" element={<ImageStudioPage />} />
                         <Route path="/generate/ugc" element={<UGCPage />} />
