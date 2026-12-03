@@ -236,7 +236,24 @@ jobs:
             pm2 start ecosystem.config.cjs
             pm2 save
 
-            NEW_PID="$(port_pid)"
+            # Tunggu proses baru benar-benar bind port & menjawab. Boot via tsx
+            # butuh ±3 detik; pengecekan instan (3 Des 2026) melihat NEW_PID
+            # kosong, memicu emergency start dobel → "Script already launched"
+            # dan deploy ditandai gagal padahal server baru sudah melayani.
+            wait_ready() {
+              for _ in $(seq 1 30); do
+                local pid
+                pid="$(port_pid)"
+                if [ -n "$pid" ] && [ "$pid" != "${1:-}" ] && curl -sf --max-time 3 "http://127.0.0.1:6000/api/health/live" >/dev/null; then
+                  echo "$pid"
+                  return 0
+                fi
+                sleep 1
+              done
+              port_pid
+              return 1
+            }
+            NEW_PID="$(wait_ready "$OLD_PID" || true)"
             if [ -n "$OLD_PID" ] && [ "$NEW_PID" = "$OLD_PID" ]; then
               echo "⚠️  Port 6000 masih dipegang proses lama ($OLD_PID) — paksa lepas & start ulang"
               kill -9 "$OLD_PID" 2>/dev/null || true
@@ -244,17 +261,23 @@ jobs:
               pm2 delete arkxmotion >/dev/null 2>&1 || true
               pm2 start ecosystem.config.cjs
               pm2 save
-              NEW_PID="$(port_pid)"
+              NEW_PID="$(wait_ready "$OLD_PID" || true)"
             fi
             echo "   PID port 6000: ${OLD_PID:-(kosong)} -> ${NEW_PID:-(kosong)}"
 
-            # Jangan tinggalkan produksi mati: kalau setelah itu server tetap
-            # tidak menjawab, nyalakan langsung dengan environment eksplisit.
+            # Jangan tinggalkan produksi mati: kalau setelah penantian server
+            # tetap tidak menjawab, nyalakan langsung dengan env eksplisit.
             if ! curl -sf --max-time 10 "http://127.0.0.1:6000/api/health/live" >/dev/null; then
-              echo "⚠️  Server belum menjawab — mencoba jalur darurat (tsx langsung)..."
+              echo "⚠️  Server belum menjawab setelah penantian — jalur darurat (tsx langsung)..."
               pm2 delete arkxmotion >/dev/null 2>&1 || true
-              NODE_ENV=production PORT=6000 pm2 start "$(pwd)/node_modules/.bin/tsx" --name arkxmotion -- server/index.ts
+              # -f: pm2 menganggap script yang sama masih terdaftar walaupun
+              # aplikasinya sudah di-delete (kasus 3 Des 2026).
+              NODE_ENV=production PORT=6000 pm2 start -f "$(pwd)/node_modules/.bin/tsx" --name arkxmotion -- server/index.ts
               pm2 save
+              for _ in $(seq 1 15); do
+                curl -sf --max-time 3 "http://127.0.0.1:6000/api/health/live" >/dev/null && break
+                sleep 1
+              done
             fi
 
             # github.event.inputs (bukan inputs.*) supaya ekspresinya sah juga
