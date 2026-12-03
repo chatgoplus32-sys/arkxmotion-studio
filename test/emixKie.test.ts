@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { EMIX_KIE_MODELS, emixKieRequiredCredits } from '../src/lib/emixKie.js'
+import { EMIX_KIE_MODELS, emixKieRequiredCredits, pollEmixKieTask } from '../src/lib/emixKie.js'
 
 test('hanya model motion control yang terverifikasi yang tersedia', () => {
   assert.deepEqual(
@@ -32,4 +32,47 @@ test('biaya label dropdown sama dengan preflight dan rotasi (satu sumber kebenar
   const kie3 = EMIX_KIE_MODELS.find((m) => m.key === 'kie:kling-3.0-motion')
   assert.equal(emix3?.cr, 69)
   assert.equal(kie3?.cr, 69)
+})
+
+test('pollEmixKieTask: 502 sesaat saat polling tidak menggagalkan job yang masih waiting', async () => {
+  const originalFetch = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = (async () => {
+    calls += 1
+    // Dua respons pertama = edge/proxy 502 saat server sedang restart (3 Des 2026).
+    if (calls <= 2) return new Response('', { status: 502 })
+    return new Response(JSON.stringify({
+      ok: true,
+      data: { state: 'success', resultUrls: ['https://cdn.example/hasil.mp4'] },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+  try {
+    const result = await pollEmixKieTask('kie', 'key-test', 'task-123')
+    assert.equal(result.state, 'success')
+    assert.equal(result.videoUrl, 'https://cdn.example/hasil.mp4')
+    assert.equal(calls, 3, '502 sesaat harus diulang, bukan langsung menggagalkan job')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('pollEmixKieTask: error auth/validasi langsung dilempar tanpa retry', async () => {
+  const originalFetch = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = (async () => {
+    calls += 1
+    return new Response(JSON.stringify({ ok: false, error: 'API key tidak valid' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }) as typeof fetch
+  try {
+    await assert.rejects(
+      pollEmixKieTask('kie', 'key-buruk', 'task-123'),
+      /API key tidak valid/,
+    )
+    assert.equal(calls, 1, 'error auth harus segera memicu rotasi key, tidak dibungkus retry')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })

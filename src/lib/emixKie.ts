@@ -250,12 +250,40 @@ export interface EmixKieStatus {
   error?: string
 }
 
+/**
+ * Kegagalan infrastruktur sesaat, BUKAN kesalahan key/akun. Contoh nyata
+ * (3 Des 2026): /api/public/emixkie menjawab 502 saat server VPS di-restart
+ * oleh deploy, sementara task Kie masih berjalan normal di upstream.
+ * Error seperti ini tidak bisa disembuhkan dengan rotasi key — harus diulang
+ * di tempat yang sama. Error auth/validasi sengaja TIDAK masuk supaya rotasi
+ * key tetap bekerja seperti sebelum-sebelumnya.
+ */
+function isTransientProxyError(err: unknown): boolean {
+  return /proxy 5\d\d|fetch failed|failed to fetch|network|timeout|econnreset|socket hang up/i
+    .test(String((err as any)?.message ?? err))
+}
+
+async function proxyStatusWithRetry(params: Record<string, unknown>, attempts = 4): Promise<any> {
+  let last: unknown
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      return await proxyEmixKie('status', params)
+    } catch (err) {
+      last = err
+      // Jendela total ±6 detik — cukup untuk gap restart PM2 saat deploy.
+      if (i + 1 >= attempts || !isTransientProxyError(err)) throw err
+      await new Promise((resolve) => setTimeout(resolve, 1000 * (i + 1)))
+    }
+  }
+  throw last
+}
+
 export async function pollEmixKieTask(
   provider: EmixKieProvider,
   apiKey: string,
   taskId: string,
 ): Promise<EmixKieStatus> {
-  const data = await proxyEmixKie('status', { provider, apiKey, taskId })
+  const data = await proxyStatusWithRetry({ provider, apiKey, taskId })
   const d = data?.data || data || {}
   const raw = String(d.state || d.status || '').toLowerCase()
   let state: EmixKieStatus['state'] = 'waiting'
