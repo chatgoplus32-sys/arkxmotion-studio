@@ -11,7 +11,7 @@ export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runni
 //             generate tidak bisa tanpa ekstensi → disembunyikan sampai ada jalur
 //             server-side yang bisa tembus (pola clarify.ai butuh egress khusus).
 // - freebeat: disembunyikan sementara dari UI member.
-export const HIDDEN_PROVIDERS: ProviderId[] = ['muse', 'weavy', 'freebeat']
+export const HIDDEN_PROVIDERS: ProviderId[] = ['muse', 'freebeat']
 
 /**
  * Member TIDAK mengelola kredensial — semuanya dipegang server dan diisi admin

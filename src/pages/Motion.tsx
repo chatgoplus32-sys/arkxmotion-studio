@@ -23,6 +23,7 @@ import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/se
 import { getPosbotSpec, generateWithPosbot, buildPosbotPayload, formatPosbotRupiah } from '@/lib/posbot'
 import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
 import { submitWeavyMotion, pollWeavyMotion, isWeavyTokenError } from '@/lib/weavy'
+import { WEAVY_MOTION_MODELS, WEAVY_MOTION_PROMPT, weavyUpstreamModel } from '@/lib/weavyModels'
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet } from '@/lib/posbotWallet'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
@@ -123,12 +124,11 @@ const PROVIDERS = {
   // MarkasTools: dibayar lewat langganan MarkasTools (Rp 60rb/bulan) jadi cr = 0.
   // Token MF- didaftarkan sebagai akun "Markasflow" di MarkasTools (rotasi otomatis).
   markastools: { name: 'MarkasTools', models: MARKAS_MOTION_MODELS.map(m => ({ key: m.key, label: m.label, cr: m.cr })) },
-  weavy: { name: 'Weavy', models: [
-    { key: 'wv:kling-v3-pro', label: 'Kling V3 Pro (Weavy)', cr: 84 },
-    { key: 'wv:kling-v3-std', label: 'Kling V3 Standard (Weavy)', cr: 63 },
-    { key: 'wv:kling-v2-6-pro', label: 'Kling V2.6 Pro (Weavy)', cr: 56 },
-    { key: 'wv:kling-v2-6-std', label: 'Kling V2.6 Standard (Weavy)', cr: 21 },
-  ]},
+  weavy: { name: 'Weavy', models: WEAVY_MOTION_MODELS.map((m) => ({
+    key: `wv:${m.code}`,
+    label: m.label,
+    cr: m.credits,
+  })) },
   emix: { name: 'Emix AI', models: EMIX_KIE_MODELS.filter(m => m.provider === 'emix').map(m => ({ key: m.key, label: m.label, cr: m.cr })) },
   kie: { name: 'Kie AI', models: EMIX_KIE_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })) },
 }
@@ -211,10 +211,9 @@ const SIMPLE_MODEL_LABELS: Record<string, string> = {
   'pb:betamotion_1080p_max': 'BetaMotion 1080p Max',
   'pb:kling_30_std': 'Kling 3.0 Std · maks 30 detik',
   'pb:kling_30_pro': 'Kling 3.0 Pro · maks 30 detik',
-  'wv:kling-v3-pro': 'Kling V3 Pro · Weavy',
-  'wv:kling-v3-std': 'Kling V3 Standard · Weavy',
-  'wv:kling-v2-6-pro': 'Kling V2.6 Pro · Weavy',
-  'wv:kling-v2-6-std': 'Kling V2.6 Standard · Weavy',
+  'wv:wvmc26': 'KLING V2.6 STANDARD · Weavy',
+  'wv:wvmc26p': 'KLING V2.6 PRO · Weavy',
+  'wv:wvmc30s': 'KLING V3.0 · Weavy',
 }
 
 /** Terapkan override harga admin ke daftar model Seavi/PosBot di menu ini. */
@@ -1047,15 +1046,9 @@ export default function MotionPage() {
       }
 
       if (provider === 'weavy') {
-        // Weavy lewat relay ekstensi Chrome (tab app.weavy.ai) — API Weavy
-        // di-blok dari datacenter & CORS, jadi fetch harus dari page Weavy.
-        const model = modelKey.replace(/^wv:/, '') === 'kling-v3-pro'
-          ? 'fal-ai/kling-video/v2.6/pro/motion-control'
-          : modelKey.replace(/^wv:/, '') === 'kling-v3-std'
-            ? 'fal-ai/kling-video/v2.6/standard/motion-control'
-            : modelKey.replace(/^wv:/, '') === 'kling-v2-6-pro'
-              ? 'fal-ai/kling-video/v2.6/pro/motion-control'
-              : 'fal-ai/kling-video/v2.6/standard/motion-control'
+        // Weavy lewat relay server same-origin (/api/public/weavy) — tanpa
+        // ekstensi Chrome. Kode wvmc26/wvmc26p/wvmc30s mengikuti aa2gen.my.id.
+        const model = weavyUpstreamModel(modelKey)
 
         // Upload semua slot sekali (gambar + video referensi) ke Catbox.
         const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
@@ -1090,7 +1083,7 @@ export default function MotionPage() {
               updateSlotStatus(slot.id, 'processing', 'mengirim via relay...')
               const sub = await submitWeavyMotion({
                 token: apiKey, model, imageUrl, videoUrl,
-                prompt: finalPrompt, negativePrompt: negativePrompt || undefined,
+                prompt: finalPrompt || WEAVY_MOTION_PROMPT, negativePrompt: negativePrompt || undefined,
                 duration: 5, aspectRatio: '9:16',
                 onLog: (msg) => addLog(`#${n} ${msg}`),
               })

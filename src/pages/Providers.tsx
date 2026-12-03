@@ -430,7 +430,7 @@ const TOKEN_GUIDE: Record<string, {
       { text: 'Buat API key baru atau copy JWT token (dimulai eyJ…) dari sesi login browser.' },
       { text: 'Paste ke input di sebelah → klik Cek Token untuk memverifikasi format.' },
     ],
-    tip: 'Weavy menyediakan model video (Kling motion control). Generate lewat relay ekstensi "ARKXMotion — Weavy" — install ekstensi, grab token, lalu generate LANGSUNG (tanpa perlu tab Weavy dibuka). Setiap generate memotong kredit akun Weavy upstream.',
+    tip: 'Weavy menyediakan model video (Kling motion control). Generate lewat relay server same-origin (/api/public/weavy) — tidak perlu ekstensi: tempel refresh token Weavy (AMf-...) atau JWT (eyJ...) di sini, lalu generate langsung. Setiap generate memotong kredit akun Weavy upstream.',
   },
 }
 function maskKey(key: string): string {
