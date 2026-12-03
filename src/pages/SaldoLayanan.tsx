@@ -8,12 +8,13 @@ import { fetchNexabotWallet, nexabotRemainingLabel, type NexabotUnlimited } from
 import { fetchSeaviWallet } from '@/lib/seaviWallet'
 import { fetchPosbotWallet } from '@/lib/posbotWallet'
 import { fetchRunninghubWallet } from '@/lib/runninghubWallet'
+import { fetchClipperWallet, formatClipperWib } from '@/lib/clipperWallet'
 import { cn } from '@/lib/utils'
 import {
-  ArrowUpRight, Bot, Clapperboard, Coins, Loader2, RefreshCw, Wallet, Zap,
+  ArrowUpRight, Bot, Clapperboard, Coins, Loader2, RefreshCw, Scissors, Wallet, Zap,
 } from 'lucide-react'
 
-type ServiceKey = 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub'
+type ServiceKey = 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper'
 
 interface ServiceDef {
   key: ServiceKey
@@ -67,6 +68,14 @@ const SERVICES: ServiceDef[] = [
     icon: <Clapperboard className="h-4 w-4" />,
     accent: 'border-orange-500/25 bg-orange-500/10 text-orange-400',
   },
+  {
+    key: 'clipper',
+    label: 'Clipper',
+    desc: 'Saldo Rupiah Clipper by cuplik.online — potong per klip; ada paket Unlimited harian.',
+    href: '/topup/clipper',
+    icon: <Scissors className="h-4 w-4" />,
+    accent: 'border-rose-500/25 bg-rose-500/10 text-rose-400',
+  },
 ]
 
 type Satuan = 'Rp' | 'token' | 'kredit'
@@ -95,6 +104,7 @@ const EMPTY_STATE: Record<ServiceKey, ServiceState> = {
   seavi: { amount: null, unit: 'token', unitPrice: null, note: null },
   posbot: { amount: null, unit: 'Rp', unitPrice: null, note: null },
   runninghub: { amount: null, unit: 'Rp', unitPrice: null, note: null },
+  clipper: { amount: null, unit: 'Rp', unitPrice: null, note: null },
 }
 
 async function fetchCreatePulseBalance(token: string): Promise<number | null> {
@@ -229,6 +239,15 @@ export default function SaldoLayananPage() {
           detail: 'Generate member memakai pool token master operator (auto-rotate).',
           unavailable: 'Kelola di Sistem → Token Master RunningHub',
         },
+        clipper: {
+          amount: null,
+          unit: 'Rp',
+          unitPrice: null,
+          note: null,
+          provider: true,
+          detail: 'Saldo Rupiah Clipper member (cuplik.online) dibaca dari wallet internal.',
+          unavailable: 'Kelola di Sistem → Kunci Server Clipper',
+        },
       })
       setUpdatedAt(Date.now())
       setLoading(false)
@@ -236,12 +255,13 @@ export default function SaldoLayananPage() {
       return
     }
 
-    const [createpulse, nexabot, seavi, posbot, runninghub] = await Promise.all([
+    const [createpulse, nexabot, seavi, posbot, runninghub, clipper] = await Promise.all([
       fetchCreatePulseBalance(token),
       fetchNexabotWallet(token),
       fetchSeaviWallet(token),
       fetchPosbotWallet(token),
       fetchRunninghubWallet(token),
+      fetchClipperWallet(token),
     ])
     if (requestId !== requestRef.current) return
 
@@ -290,6 +310,14 @@ export default function SaldoLayananPage() {
         unitPrice: runninghub?.charge ?? 2500,
         note: null,
       },
+      clipper: {
+        amount: clipper?.balance ?? null,
+        unit: 'Rp',
+        unitPrice: null,
+        note: clipper?.unlimited?.active
+          ? `Unlimited aktif s/d ${formatClipperWib(clipper.unlimited.expires_at)}`
+          : null,
+      },
     })
     setUpdatedAt(Date.now())
     setLoading(false)
@@ -326,7 +354,7 @@ export default function SaldoLayananPage() {
         highlight="Layanan"
         desc={isAdmin
           ? 'Akun admin — angka dibaca langsung dari penyedia, bukan dari dompet internal.'
-          : 'Lima dompet terpisah — saldo tiap layanan tidak digabung.'}
+          : 'Enam dompet terpisah — saldo tiap layanan tidak digabung.'}
       />
 
       <Section
@@ -346,7 +374,7 @@ export default function SaldoLayananPage() {
           </button>
         }
       >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           {SERVICES.map((service) => {
             const state = services[service.key]
             // `unknown` = gagal memuat. Angka yang memang tidak tersedia dari
@@ -443,8 +471,8 @@ export default function SaldoLayananPage() {
         <div className="mt-4 flex flex-col gap-2 rounded-xl bg-secondary/50 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[11px] leading-relaxed text-muted-foreground">
             {isAdmin
-              ? 'Akun admin: Seavi dan NexaBot dibaca langsung dari penyedia; PosBot dibaca dari /balance bila kunci induknya sudah diatur (Sistem → Kunci Server PosBot), dan selama belum diatur memakai angka dari dashboard Anda; CreatePulse belum punya endpoint saldo di integrasi kita. Dompet member tidak berubah.'
-              : 'Saldo CreatePulse, NexaBot, PosBot, dan RunningHub dalam Rupiah; Seavi dalam token. Tiap layanan punya dompet sendiri, jadi saldo tidak bisa dipindah atau dijumlahkan.'}
+              ? 'Akun admin: Seavi dan NexaBot dibaca langsung dari penyedia; PosBot dibaca dari /balance bila kunci induknya sudah diatur (Sistem → Kunci Server PosBot), dan selama belum diatur memakai angka dari dashboard Anda; CreatePulse belum punya endpoint saldo di integrasi kita. Clipper memakai wallet internal member — kunci servernya diatur di Sistem → Kunci Server Clipper. Dompet member tidak berubah.'
+              : 'Saldo CreatePulse, NexaBot, PosBot, RunningHub, dan Clipper dalam Rupiah; Seavi dalam token. Tiap layanan punya dompet sendiri, jadi saldo tidak bisa dipindah atau dijumlahkan.'}
           </p>
           <span className="shrink-0 text-[10px] text-muted-foreground">
             {allFailed
