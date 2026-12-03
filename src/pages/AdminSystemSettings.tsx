@@ -212,7 +212,7 @@ function ProviderServerKeySection({
   token,
   addToast,
 }: {
-  provider: 'seavi' | 'posbot'
+  provider: 'seavi' | 'posbot' | 'clipper'
   label: string
   token: string | null
   addToast: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void
@@ -2693,6 +2693,8 @@ export default function AdminSystemSettings() {
         <ProviderServerKeySection provider="seavi" label="Seavi Labs" token={token} addToast={addToast} />
 
         <ProviderServerKeySection provider="posbot" label="PosBot" token={token} addToast={addToast} />
+
+        <ProviderServerKeySection provider="clipper" label="Clipper" token={token} addToast={addToast} />
 
         <MuseCredentialsSection token={token} addToast={addToast} />
 
