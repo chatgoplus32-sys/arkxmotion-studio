@@ -649,3 +649,43 @@ export const RUNNINGHUB_CHARGE = 2500
 export function getRunninghubCharge(_model?: string): number {
   return RUNNINGHUB_CHARGE
 }
+
+// ── Clipper (cuplik.online) ────────────────────────────────────────────────
+// Tool potong klip dari link video. Analisis (`/plans`) selalu GRATIS; yang
+// dibayar hanya render (`/renders`, Rp200/klip di sisi akun cuplik milik
+// operator). Member membayar dari saldo Clipper sendiri (Rp per klip) atau
+// memakai Paket Unlimited Harian. Saldo ini TERPISAH dari wallet provider lain.
+export const CLIPPER_MIN_TOPUP = 10000
+export const CLIPPER_TOPUP_MAX = 5000000
+export const CLIPPER_TOPUP_PRESETS = [25000, 50000, 100000, 250000, 500000, 1000000] as const
+
+/** Tarif default per klip (Rp) — admin bisa mengubahnya (providerPricing). */
+export const CLIPPER_CLIP_PRICE = 1500
+
+export interface ClipperUnlimitedPackage {
+  slug: string
+  label: string
+  /** Harga bayar (Rp). */
+  price: number
+  /** Masa berlaku (hari). */
+  days: number
+  /** Jumlah klip gratis per hari selama paket aktif. */
+  dailyQuota: number
+}
+
+/** Paket unlimited harian Clipper (v1 hanya satu varian). */
+export const CLIPPER_UNLIMITED_DAILY: ClipperUnlimitedPackage = {
+  slug: 'clipper_unlimited_daily',
+  label: 'Unlimited Clipper 1 hari',
+  price: 15000,
+  days: 1,
+  dailyQuota: 20,
+}
+
+export const CLIPPER_UNLIMITED_PACKAGES: ClipperUnlimitedPackage[] = [CLIPPER_UNLIMITED_DAILY]
+
+/** Paket unlimited menurut slug; undefined kalau slug tidak dikenal. */
+export function findClipperUnlimitedPackage(slug?: string | null): ClipperUnlimitedPackage | undefined {
+  if (!slug) return undefined
+  return CLIPPER_UNLIMITED_PACKAGES.find((plan) => plan.slug === slug)
+}

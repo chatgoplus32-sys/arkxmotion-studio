@@ -34,11 +34,12 @@ import {
   CREATEPULSE_DEFAULT_PRICE,
   MUSE_MODEL_PRICES,
   MUSE_DEFAULT_PRICE,
+  CLIPPER_CLIP_PRICE,
 } from '../../shared/pricing.js'
 
-export type ProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse'
+export type ProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse' | 'clipper'
 
-export const PROVIDER_IDS: ProviderId[] = ['seavi', 'posbot', 'runninghub', 'createpulse', 'muse']
+export const PROVIDER_IDS: ProviderId[] = ['seavi', 'posbot', 'runninghub', 'createpulse', 'muse', 'clipper']
 
 interface ProviderPriceConfig {
   flat?: number | null
@@ -56,6 +57,7 @@ const LIMITS: Record<ProviderId, { min: number; max: number }> = {
   runninghub: { min: 1, max: 10_000_000 }, // Rp
   createpulse: { min: 1, max: 10_000_000 }, // Rp
   muse: { min: 1, max: 10_000_000 }, // Rp
+  clipper: { min: 1, max: 10_000_000 }, // Rp per klip
 }
 
 const SPECS: Record<
@@ -69,6 +71,9 @@ const SPECS: Record<
   runninghub: { kind: 'model', default: RUNNINGHUB_CHARGE, models: RUNNINGHUB_MODEL_PRICES },
   createpulse: { kind: 'model', default: CREATEPULSE_DEFAULT_PRICE, models: CREATEPULSE_MODEL_PRICES },
   muse: { kind: 'model', default: MUSE_DEFAULT_PRICE, models: MUSE_MODEL_PRICES },
+  // Clipper: tarif flat per klip (Rp). Tidak ada katalog model — semua render
+  // memakai `default` yang bisa diubah admin.
+  clipper: { kind: 'model', default: CLIPPER_CLIP_PRICE, models: {} },
 }
 
 const MAX_MODELS = 2000
