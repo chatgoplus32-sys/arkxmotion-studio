@@ -47,7 +47,7 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     permissions:
       contents: read
       issues: write
@@ -76,8 +76,10 @@ jobs:
           # Gerbang 1 (check-undefined.mjs) menyisir ratusan file dan di VPS
           # butuh ~8,5 menit; bersama npm ci + seluruh suite test total bisa
           # melewati 12 menit. 12m memotong deploy di tengah test (30 Nov &
-          # 2 Des 2026), jadi naikkan ke 20m. Timeout job (15m) juga dinaikkan.
-          command_timeout: 20m
+          # 2 Des 2026), jadi naikkan ke 20m. 20m lalu terpotong lagi saat
+          # npm ci butuh retry + swap (OOM killer 2 Des 2026), jadi 30m.
+          # Timeout job (25m) ikut dinaikkan ke 35m.
+          command_timeout: 30m
           script: |
             set -e
             cd /opt/arkxmotion-studio
@@ -129,7 +131,42 @@ jobs:
             # lama menghasilkan hash CSS berbeda). `npm ci` membersihkan dan
             # memasang persis sesuai package-lock.json. Gagal di sini = deploy
             # dibatalkan sebelum restart, jadi versi lama tetap melayani.
-            npm ci
+
+            # --- Daya tahan OOM (2 Des 2026) ---
+            # npm ci dibunuh OOM killer kernel (exit 137) dua kali berturut,
+            # padahal deploy sebelumnya sukses. Puncak memori ekstraksi paket
+            # melebihi RAM+swap VPS. Diagnostik dulu, lalu pastikan ada swap.
+            echo "🧯 Memori sebelum npm ci:"
+            free -h || true
+            ps aux --sort=-%mem | head -8 || true
+            if [ "$(id -u)" = "0" ]; then
+              if [ -z "$(swapon --show --noheadings 2>/dev/null)" ]; then
+                echo "   Belum ada swap — membuat swapfile 4G..."
+                fallocate -l 4G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=4096 status=none
+                chmod 600 /swapfile
+                mkswap /swapfile >/dev/null
+                swapon /swapfile
+                grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+              fi
+              swapon --show || true
+              # Lepas page-cache supaya ada ruang bagi ekstraksi paket.
+              sync
+              echo 3 > /proc/sys/vm/drop_caches
+              free -h || true
+            fi
+
+            # --prefer-offline memakai cache npm di VPS (hangat dari deploy
+            # sebelumnya): lebih cepat dan puncak memori lebih rendah. Kalau
+            # OOM killer tetap membunuh, bersihkan cache & coba sekali lagi.
+            if ! npm ci --no-audit --no-fund --prefer-offline; then
+              echo "⚠️  npm ci gagal (kemungkinan OOM) — bersihkan page-cache, coba lagi..."
+              if [ "$(id -u)" = "0" ]; then
+                sync
+                echo 3 > /proc/sys/vm/drop_caches
+              fi
+              sleep 5
+              npm ci --no-audit --no-fund --prefer-offline
+            fi
 
             echo "🔎 Gerbang 1 — identifier tak terdefinisi..."
             node scripts/check-undefined.mjs
