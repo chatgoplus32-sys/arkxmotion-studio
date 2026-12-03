@@ -37,6 +37,7 @@ import generationJobsRoutes from './routes/generationJobs.js'
 import notificationsRoutes from './routes/notifications.js'
 import { startQueueWorker } from './lib/queueWorker.js'
 import runninghubWalletRoutes from './routes/runninghubWallet.js'
+import clipperWalletRoutes from './routes/clipperWallet.js'
 import publicPricingRoutes from './routes/publicPricing.js'
 import publicStatsRoutes from './routes/publicStats.js'
 import publicCreatepulseRoutes from './routes/publicCreatepulse.js'
@@ -55,6 +56,7 @@ import publicImageProxyRoutes from './routes/publicImageProxy.js'
 import publicFramiaRoutes from './routes/publicFramia.js'
 import publicSeaviRoutes from './routes/publicSeavi.js'
 import publicPosbotRoutes from './routes/publicPosbot.js'
+import publicClipperRoutes from './routes/publicClipper.js'
 import publicWeavyRoutes from './routes/publicWeavy.js'
 import publicWeavyBridgeRoutes from './routes/publicWeavyBridge.js'
 import publicShotstackRoutes from './routes/publicShotstack.js'
@@ -193,6 +195,7 @@ app.use('/api/public/freebeat', publicFreebeatRoutes)
 app.use('/api/public/genspark-upload', publicGensparkUploadRoutes)
 app.use('/api/public/runninghub/watermark-clean', publicRunninghubWatermarkRoutes)
 app.use('/api/public/runninghub', publicRunninghubRoutes)
+app.use('/api/public/clipper', publicClipperRoutes)
 app.use('/api/public/r2-upload', publicR2UploadRoutes)
 // Storage fallback disk (dipakai bila kredensial R2 belum di-set di VPS):
 // file hasil generator dilayani dari folder upload di disk via /api path
@@ -208,6 +211,7 @@ app.use('/api/posbot', posbotWalletRoutes)
 app.use('/api/generation-jobs', generationJobsRoutes)
 app.use('/api/notifications', notificationsRoutes)
 app.use('/api/runninghub-wallet', runninghubWalletRoutes)
+app.use('/api/clipper-wallet', clipperWalletRoutes)
 app.use('/api/runninghub', runninghubDailyClaimRoutes)
 app.use('/api/chatgpt', chatgptRoutes)
 app.use('/api/dola', publicDolaRoutes)

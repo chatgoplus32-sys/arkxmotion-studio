@@ -19,6 +19,7 @@
 import db from '../db.js'
 import { alertInfo } from './alerts.js'
 import { activateUnlimitedTopup } from './unlimitedActivation.js'
+import { activateClipperUnlimited } from './clipperDb.js'
 import { approveMembershipPaymentRow, approveProPaymentRow, approveAddonPaymentRow } from './membershipActivation.js'
 
 // ── Registry tabel top-up yang bisa diverifikasi ──────────────────────────
@@ -40,6 +41,8 @@ export const QRIS_TABLES: QrisTable[] = [
   { table: 'seavi_topup', label: 'Top-up Seavi', mode: 'credit', balanceTable: 'seavi_balance', creditColumn: 'tokens' },
   { table: 'posbot_topup', label: 'Top-up PosBot', mode: 'credit', balanceTable: 'posbot_balance', creditColumn: 'amount' },
   { table: 'runninghub_topup', label: 'Top-up RunningHub', mode: 'credit', balanceTable: 'runninghub_balance', creditColumn: 'amount' },
+  // Clipper: kind='balance' → kredit saldo; kind='unlimited' → aktivasi paket harian.
+  { table: 'clipper_topup', label: 'Top-up Clipper', mode: 'credit', balanceTable: 'clipper_balance', creditColumn: 'amount' },
   // Pembayaran member (join Pro) & upgrade Pro — aktivasi akun, bukan saldo.
   { table: 'membership_payments', label: 'Pembayaran Member (Join Pro)', mode: 'manual' },
   { table: 'pro_payments', label: 'Upgrade Pro', mode: 'manual' },
@@ -248,6 +251,9 @@ function handleRow(
   if (t.table === 'nexabot_topup' && row.kind === 'unlimited') {
     return activateUnlimitedRef(t, row, paid, ref)
   }
+  if (t.table === 'clipper_topup' && row.kind === 'unlimited') {
+    return activateClipperRef(t, row, paid, ref)
+  }
   if (t.table === 'token_orders') return confirmTokenBankBulk(row, paid, ref)
   if (t.mode === 'credit') return approveCredit(t, row, paid, ref)
   return approveManual(t, row, paid, ref)
@@ -276,6 +282,47 @@ function activateUnlimitedRef(
     null,
   )
   alertInfo('Paket Unlimited aktif otomatis', {
+    tabel: t.table,
+    id: String(row.id),
+    paket: act.name,
+    aktif_sampai: act.expires_at || '-',
+  })
+  logPaymentVerify({
+    source: ref.source || 'email',
+    refTable: t.table,
+    refId: row.id,
+    amount: paid,
+    action: 'auto_activated',
+    emailFrom: ref.from,
+    emailSubject: ref.subject,
+    detail: `Paket ${act.name} aktif sampai ${act.expires_at}`,
+  })
+  return { action: 'auto_activated', table: t.table, id: row.id, detail: `Paket ${act.name} aktif sampai ${act.expires_at}` }
+}
+
+/** Aktivasi Paket Unlimited Clipper otomatis saat pembayaran terverifikasi. */
+function activateClipperRef(
+  t: QrisTable,
+  row: PendingRow,
+  paid: number,
+  ref: IncomingRef,
+): { action: string; table: string; id: number; detail: string } {
+  const act = activateClipperUnlimited(row, `Aktif otomatis (${ref.source || 'email'}) — pembayaran Rp ${Math.round(paid).toLocaleString('id-ID')}`)
+  insertNotification(
+    'Paket Unlimited Clipper Aktif ✅',
+    `Paket ${act.name} aktif sampai ${act.expires_at || '-'} (${act.days_left} hari). Selamat menikmati!`,
+    'success',
+    'users',
+    row.user_id,
+  )
+  insertNotification(
+    '💰 Paket Unlimited Clipper Aktif (auto)',
+    `${t.label} #${row.id} — Paket ${act.name} aktif sampai ${act.expires_at || '-'}. Pembayaran Rp ${Math.round(paid).toLocaleString('id-ID')} terverifikasi otomatis.`,
+    'success',
+    'admins',
+    null,
+  )
+  alertInfo('Paket Unlimited Clipper aktif otomatis', {
     tabel: t.table,
     id: String(row.id),
     paket: act.name,

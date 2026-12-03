@@ -2,6 +2,9 @@ import { Router, Response } from 'express'
 import db from '../db.js'
 import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth.js'
 import { activateUnlimitedTopup } from '../lib/unlimitedActivation.js'
+import { activateClipperUnlimited, ensureClipperTables } from '../lib/clipperDb.js'
+
+ensureClipperTables()
 
 const router = Router()
 
@@ -19,6 +22,8 @@ const WALLETS = {
   posbot: { topup: 'posbot_topup', balance: 'posbot_balance', credit: 'amount' },
   // RunningHub: saldo Rupiah, tarif flat per generate (pool token master operator).
   runninghub: { topup: 'runninghub_topup', balance: 'runninghub_balance', credit: 'amount' },
+  // Clipper: saldo Rupiah untuk potong klip (kind='unlimited' = paket harian).
+  clipper: { topup: 'clipper_topup', balance: 'clipper_balance', credit: 'amount' },
 } as const
 type WalletKey = keyof typeof WALLETS
 
@@ -73,11 +78,14 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
     // saldo. Logika identik dengan aktivasi otomatis via VelianPay — satu
     // sumber kebenaran di server/lib/unlimitedActivation.ts.
     if (topup.kind === 'unlimited') {
-      const act = activateUnlimitedTopup(topup, admin_note || '')
+      const isClipper = w.topup === 'clipper_topup'
+      const act = isClipper
+        ? activateClipperUnlimited(topup, admin_note || '')
+        : activateUnlimitedTopup(topup, admin_note || '')
       const balance = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number } | undefined
       try {
         db.prepare("INSERT INTO notifications (title, message, type, target, user_id) VALUES (?, ?, 'success', 'users', ?)").run(
-          'Paket Unlimited Aktif ✅',
+          isClipper ? 'Paket Unlimited Clipper Aktif ✅' : 'Paket Unlimited Aktif ✅',
           `Paket ${act.name} aktif sampai ${act.expires_at || '-'} (${act.days_left} hari). Selamat menikmati!`,
           topup.user_id,
         )
@@ -165,7 +173,7 @@ router.post('/inject', authenticateToken, requireAdmin, (req: AuthRequest, res: 
   try {
     const providerKey = String(req.body?.provider || '')
     if (!(providerKey in WALLETS)) {
-      return res.status(400).json({ error: 'Provider ini tidak punya saldo layanan — yang bisa di-inject hanya CreatePulse / NexaBot / PosBot / RunningHub (Rp) atau Seavi (token).' })
+      return res.status(400).json({ error: 'Provider ini tidak punya saldo layanan — yang bisa di-inject hanya CreatePulse / NexaBot / PosBot / RunningHub / Clipper (Rp) atau Seavi (token).' })
     }
     const w = WALLETS[providerKey as WalletKey]
     const isSeavi = providerKey === 'seavi'

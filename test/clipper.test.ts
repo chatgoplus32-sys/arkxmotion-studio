@@ -1,0 +1,372 @@
+// ─── Test fitur Clipper: wallet + relay ke cuplik (Express + SQLite) ────────
+// Yang paling mahal kalau salah: server memotong saldo member SENDIRI saat
+// render, mengembalikannya kalau upstream menolak/gagal, dan kuota paket
+// unlimited harian dikembalikan saat refund. Upstream cuplik di-stub lewat
+// globalThis.fetch supaya tidak ada render berbayar ke akun produksi.
+import test, { after, before, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { AddressInfo } from 'node:net'
+import { fileURLToPath } from 'node:url'
+import express from 'express'
+import jwt from 'jsonwebtoken'
+import {
+  CLIPPER_CLIP_PRICE,
+  CLIPPER_MIN_TOPUP,
+  CLIPPER_TOPUP_MAX,
+  CLIPPER_UNLIMITED_DAILY,
+} from '../shared/pricing.js'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const DB_PATH = path.join(__dirname, '..', 'data', 'test-clipper.db')
+for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })
+process.env.ARKXMOTION_DB_PATH = DB_PATH
+const JWT_SECRET = 'test-secret-clipper'
+process.env.JWT_SECRET = JWT_SECRET
+process.env.CUPLIK_API_KEY = 'cpk_live_test_key'
+delete process.env.CUPLIK_BASE
+
+const db = (await import('../server/db.js')).default as any
+const clipperWalletRoutes = (await import('../server/routes/clipperWallet.js')).default
+const publicClipperRoutes = (await import('../server/routes/publicClipper.js')).default
+const adminTopupRoutes = (await import('../server/routes/adminTopup.js')).default
+
+const USER_ID = 1
+const ADMIN_ID = 2
+const userToken = jwt.sign({ id: USER_ID, email: 'user@test.local', role: 'user' }, JWT_SECRET)
+const adminToken = jwt.sign({ id: ADMIN_ID, email: 'admin@test.local', role: 'admin' }, JWT_SECRET)
+
+const app = express()
+app.use(express.json())
+app.use('/api/clipper-wallet', clipperWalletRoutes)
+app.use('/api/public/clipper', publicClipperRoutes)
+app.use('/api/admin/topup', adminTopupRoutes)
+
+let server: ReturnType<typeof app.listen>
+let base = ''
+
+// ── Stub upstream ──────────────────────────────────────────────────────────
+const originalFetch = globalThis.fetch
+let calls: Array<{ url: string; method: string; headers: any; body: any }> = []
+let queue: Array<() => Response> = []
+
+function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } })
+}
+const enqueue = (body: unknown, status = 200, headers: Record<string, string> = {}) => queue.push(() => jsonResponse(body, status, headers))
+
+before(async () => {
+  server = app.listen(0)
+  await new Promise((resolve) => server.once('listening', resolve))
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+
+  db.prepare("INSERT INTO users (id, email, password, name, role, approved) VALUES (?, ?, 'x', 'User Uji', 'user', 1)").run(USER_ID, 'user@test.local')
+  db.prepare("INSERT INTO users (id, email, password, name, role, approved) VALUES (?, ?, 'x', 'Admin Uji', 'admin', 1)").run(ADMIN_ID, 'admin@test.local')
+
+  globalThis.fetch = (async (input: any, init?: any) => {
+    calls.push({ url: String(input), method: init?.method || 'GET', headers: init?.headers || {}, body: init?.body ?? null })
+    const next = queue.shift()
+    if (!next) throw new Error(`fetch tak terduga ke-${calls.length}: ${input}`)
+    return next()
+  }) as typeof fetch
+})
+
+beforeEach(() => {
+  calls = []
+  queue = []
+  for (const t of ['clipper_topup', 'clipper_usage', 'clipper_balance', 'clipper_unlimited', 'clipper_unlimited_usage']) {
+    db.prepare(`DELETE FROM ${t}`).run()
+  }
+  db.prepare("DELETE FROM app_settings WHERE key = 'clipper_master_api_key'").run()
+})
+
+after(async () => {
+  globalThis.fetch = originalFetch
+  await new Promise((resolve) => server.close(resolve))
+  try { db.close() } catch { /* sudah tertutup */ }
+  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })
+})
+
+async function api(method: string, path: string, opts: { body?: unknown; token?: string } = {}) {
+  const res = await originalFetch(`${base}${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}) },
+    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+  })
+  const text = await res.text()
+  let body: any
+  try { body = text ? JSON.parse(text) : undefined } catch { body = text }
+  return { status: res.status, headers: res.headers, body }
+}
+
+function setBalance(amount: number, userId = USER_ID) {
+  db.prepare(`
+    INSERT INTO clipper_balance (user_id, balance) VALUES (?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET balance = excluded.balance
+  `).run(userId, amount)
+}
+function getBalance(): number {
+  return (db.prepare('SELECT balance FROM clipper_balance WHERE user_id = ?').get(USER_ID) as { balance: number } | undefined)?.balance ?? 0
+}
+function unlimitedRow(): any {
+  return db.prepare('SELECT * FROM clipper_unlimited WHERE user_id = ?').get(USER_ID)
+}
+
+// ── Wallet ─────────────────────────────────────────────────────────────────
+test('POST /topup: nominal tidak valid / di bawah minimum / di atas maksimum ditolak', async () => {
+  assert.equal((await api('POST', '/api/clipper-wallet/topup', { token: userToken, body: { amount: 0 } })).status, 400)
+  const low = await api('POST', '/api/clipper-wallet/topup', { token: userToken, body: { amount: CLIPPER_MIN_TOPUP - 1 } })
+  assert.equal(low.status, 400)
+  assert.match(low.body.error, /Minimal/)
+  const high = await api('POST', '/api/clipper-wallet/topup', { token: userToken, body: { amount: CLIPPER_TOPUP_MAX + 1 } })
+  assert.equal(high.status, 400)
+  assert.match(high.body.error, /Maksimal/)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM clipper_topup').get().n, 0)
+})
+
+test('GET /balance: tarif klip, presets, status unlimited, dan server_key', async () => {
+  setBalance(1000)
+  const { status, body } = await api('GET', '/api/clipper-wallet/balance', { token: userToken })
+  assert.equal(status, 200)
+  assert.equal(body.balance, 1000)
+  assert.equal(body.clip_price, CLIPPER_CLIP_PRICE)
+  assert.equal(body.min_topup, CLIPPER_MIN_TOPUP)
+  assert.equal(body.unlimited.active, false)
+  assert.equal(body.server_key.available, true)
+  assert.ok(Array.isArray(body.packages))
+  assert.equal(body.unlimited_packages[0].slug, 'clipper_unlimited_daily')
+})
+
+test('POST /topup saldo: baris pending tersimpan (user_id = pengguna)', async () => {
+  const { status, body } = await api('POST', '/api/clipper-wallet/topup', { token: userToken, body: { amount: 50000 } })
+  assert.equal(status, 201)
+  assert.equal(body.topup.kind, 'balance')
+  assert.equal(body.topup.status, 'pending')
+  assert.equal(body.topup.amount, 50000)
+  // velianpay null saat belum dikonfigurasi — invoice menyusul, bukan error.
+  assert.ok(body.topup.id)
+})
+
+test('POST /topup unlimited + approve admin: paket aktif dengan kuota harian', async () => {
+  const submit = await api('POST', '/api/clipper-wallet/topup', {
+    token: userToken,
+    body: { kind: 'unlimited', package_slug: CLIPPER_UNLIMITED_DAILY.slug },
+  })
+  assert.equal(submit.status, 201)
+  assert.equal(submit.body.topup.kind, 'unlimited')
+  assert.equal(submit.body.topup.days, CLIPPER_UNLIMITED_DAILY.days)
+  assert.equal(submit.body.topup.amount, CLIPPER_UNLIMITED_DAILY.price)
+
+  const approve = await api('PATCH', '/api/admin/topup/approve', {
+    token: adminToken,
+    body: { provider: 'clipper', id: submit.body.topup.id },
+  })
+  assert.equal(approve.status, 200)
+  assert.equal(approve.body.unlimited.active, true)
+
+  const unlim = await api('GET', '/api/clipper-wallet/unlimited', { token: userToken })
+  assert.equal(unlim.status, 200)
+  assert.equal(unlim.body.unlimited.active, true)
+  assert.equal(unlim.body.unlimited.daily_quota, CLIPPER_UNLIMITED_DAILY.dailyQuota)
+  assert.equal(unlim.body.unlimited.used_today, 0)
+  assert.ok(unlim.body.unlimited.remaining_today === CLIPPER_UNLIMITED_DAILY.dailyQuota)
+})
+
+test('unlimited dibeli lagi saat aktif → masa berlaku MENUMPUK dari expiry terJAUH', async () => {
+  const again = async () => {
+    const s = await api('POST', '/api/clipper-wallet/topup', {
+      token: userToken,
+      body: { kind: 'unlimited', package_slug: CLIPPER_UNLIMITED_DAILY.slug },
+    })
+    await api('PATCH', '/api/admin/topup/approve', { token: adminToken, body: { provider: 'clipper', id: s.body.topup.id } })
+  }
+  await again()
+  await again()
+  const end = new Date(String(unlimitedRow().expires_at).replace(' ', 'T') + 'Z').getTime()
+  const daysFromNow = (end - Date.now()) / 86400000
+  assert.ok(daysFromNow > 1.9 && daysFromNow <= 2.01, `expiry harus ~2 hari, dapat ${daysFromNow}`)
+})
+
+test('POST /topup unlimited dengan slug tak dikenal ditolak', async () => {
+  const { status } = await api('POST', '/api/clipper-wallet/topup', {
+    token: userToken,
+    body: { kind: 'unlimited', package_slug: 'clipper_ngawur' },
+  })
+  assert.equal(status, 400)
+})
+
+// ── Relay ──────────────────────────────────────────────────────────────────
+const PLAN_BODY = { url: 'https://www.tiktok.com/@a/video/123', targetClips: 3, callbackUrl: 'https://evil.example/hook' }
+
+test('POST /plans: gratis, whitelist field, kunci server tidak bocor ke respons', async () => {
+  enqueue({ id: 'p_1', object: 'plan', status: 'queued', statusUrl: 'https://cuplik.online/api/v1/plans/p_1' }, 202)
+  const res = await api('POST', '/api/public/clipper/plans', { token: userToken, body: PLAN_BODY })
+  assert.equal(res.status, 202)
+  assert.equal(res.body.id, 'p_1')
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].url, 'https://cuplik.online/api/v1/plans')
+  assert.equal(calls[0].headers.Authorization, 'Bearer cpk_live_test_key')
+  // callbackUrl tidak boleh diteruskan (webhook v1 tidak dipakai).
+  assert.equal(JSON.parse(String(calls[0].body)).callbackUrl, undefined)
+  assert.equal(getBalance(), 0)
+})
+
+test('POST /plans tanpa url → 400, tidak menyentuh upstream', async () => {
+  const res = await api('POST', '/api/public/clipper/plans', { token: userToken, body: { targetClips: 3 } })
+  assert.equal(res.status, 400)
+  assert.equal(calls.length, 0)
+})
+
+test('POST /renders: potong saldo, catat id render, charged = tarif kita', async () => {
+  setBalance(50000)
+  enqueue({ id: 'r_1', object: 'render', status: 'queued', candidateId: 'c1', charged: 200, statusUrl: 'https://cuplik.online/api/v1/renders/r_1' }, 202)
+  const res = await api('POST', '/api/public/clipper/renders', { token: userToken, body: { planId: 'p_1', candidateId: 'c1' } })
+  assert.equal(res.status, 202)
+  assert.equal(res.body.charged, CLIPPER_CLIP_PRICE)
+  assert.equal(getBalance(), 50000 - CLIPPER_CLIP_PRICE)
+  const usage = db.prepare("SELECT * FROM clipper_usage WHERE user_id = ? AND ref_id = 'r_1'").get(USER_ID) as any
+  assert.equal(usage.amount, CLIPPER_CLIP_PRICE)
+  assert.equal(usage.status, 'used')
+})
+
+test('POST /renders: saldo kurang → 400 dan tidak menyentuh upstream', async () => {
+  setBalance(CLIPPER_CLIP_PRICE - 1)
+  const res = await api('POST', '/api/public/clipper/renders', { token: userToken, body: { planId: 'p_1', candidateId: 'c1' } })
+  assert.equal(res.status, 400)
+  assert.equal(res.body.code, 'clipper_insufficient_balance')
+  assert.equal(res.body.required, CLIPPER_CLIP_PRICE)
+  assert.equal(calls.length, 0)
+  assert.equal(getBalance(), CLIPPER_CLIP_PRICE - 1)
+})
+
+test('POST /renders: upstream menolak (400) → saldo direfund, error diteruskan', async () => {
+  setBalance(50000)
+  enqueue({ error: { code: 'plan_not_ready', message: 'Plan belum selesai.' } }, 400)
+  const res = await api('POST', '/api/public/clipper/renders', { token: userToken, body: { planId: 'p_1', candidateId: 'c1' } })
+  assert.equal(res.status, 400)
+  assert.equal(res.body.error.code, 'plan_not_ready')
+  assert.equal(getBalance(), 50000, 'saldo harus kembali penuh')
+  assert.equal((db.prepare("SELECT status FROM clipper_usage WHERE user_id = ?").get(USER_ID) as any).status, 'refunded')
+})
+
+test('POST /renders: 402 akun cuplik (insufficient_balance) → 502 ramah + refund', async () => {
+  setBalance(50000)
+  enqueue({ error: { code: 'insufficient_balance', message: 'Saldo tidak cukup.', needed: 600, balance: 400 } }, 402)
+  const res = await api('POST', '/api/public/clipper/renders', { token: userToken, body: { planId: 'p_1', candidateId: 'c1' } })
+  assert.equal(res.status, 502)
+  assert.equal(res.body.code, 'clipper_account_balance')
+  assert.equal(getBalance(), 50000)
+})
+
+test('POST /renders: 500 upstream dengan detail internal → pesan generik Indonesia (bukan bocor) + refund', async () => {
+  setBalance(50000)
+  const internal = 'TypeError: Cannot read properties of undefined (reading "plan") at /srv/cuplik/app.js:42'
+  enqueue({ error: { message: internal }, stack: internal }, 500)
+  const res = await api('POST', '/api/public/clipper/renders', { token: userToken, body: { planId: 'p_1', candidateId: 'boom1' } })
+  assert.equal(res.status, 502)
+  assert.equal(res.body.code, 'clipper_upstream_error')
+  assert.equal(res.body.error, 'Layanan Clipper sedang bermasalah, coba lagi.')
+  assert.doesNotMatch(JSON.stringify(res.body), /TypeError|stack|app\.js/)
+  assert.equal(getBalance(), 50000, 'gangguan upstream tetap direfund')
+})
+
+test('POST /renders: error 4xx tak terstruktur juga disaring jadi pesan generik', async () => {
+  setBalance(50000)
+  enqueue('Internal error: rute tidak ada', 400)
+  const res = await api('POST', '/api/public/clipper/renders', { token: userToken, body: { planId: 'p_1', candidateId: 'c1' } })
+  assert.equal(res.status, 400)
+  assert.equal(res.body.code, 'clipper_upstream_error')
+  assert.doesNotMatch(JSON.stringify(res.body), /rute tidak ada/)
+  assert.equal(getBalance(), 50000)
+})
+
+test('POST /renders: 429 meneruskan Retry-After + refund', async () => {
+  setBalance(50000)
+  enqueue({ error: { code: 'rate_limited', message: 'Terlalu banyak permintaan.' } }, 429, { 'Retry-After': '20' })
+  const res = await api('POST', '/api/public/clipper/renders', { token: userToken, body: { planId: 'p_1', candidateId: 'c1' } })
+  assert.equal(res.status, 429)
+  assert.equal(res.headers.get('retry-after'), '20')
+  assert.equal(getBalance(), 50000)
+})
+
+test('unlimited aktif: render gratis sampai kuota harian, lalu charge normal', async () => {
+  // Aktifkan paket langsung lewat DB (approve sudah diuji di atas).
+  setBalance(0)
+  db.prepare("INSERT INTO clipper_unlimited (user_id, expires_at, daily_quota) VALUES (?, datetime('now', '+1 day'), ?)").run(USER_ID, CLIPPER_UNLIMITED_DAILY.dailyQuota)
+
+  enqueue({ id: 'r_u1', status: 'queued', candidateId: 'c1', charged: 200 }, 202)
+  const gratis = await api('POST', '/api/public/clipper/renders', { token: userToken, body: { planId: 'p_1', candidateId: 'c1' } })
+  assert.equal(gratis.status, 202)
+  assert.equal(gratis.body.charged, 0)
+  assert.equal(getBalance(), 0)
+  assert.equal((db.prepare('SELECT clips FROM clipper_unlimited_usage WHERE user_id = ?').get(USER_ID) as any).clips, 1)
+
+  // Habiskan kuota.
+  db.prepare('UPDATE clipper_unlimited_usage SET clips = ? WHERE user_id = ?').run(CLIPPER_UNLIMITED_DAILY.dailyQuota, USER_ID)
+  setBalance(10000)
+  enqueue({ id: 'r_u2', status: 'queued', candidateId: 'c2', charged: 200 }, 202)
+  const bayar = await api('POST', '/api/public/clipper/renders', { token: userToken, body: { planId: 'p_1', candidateId: 'c2' } })
+  assert.equal(bayar.status, 202)
+  assert.equal(bayar.body.charged, CLIPPER_CLIP_PRICE)
+  assert.equal(getBalance(), 10000 - CLIPPER_CLIP_PRICE)
+})
+
+test('GET /renders/:id status failed → refund member sekali saja', async () => {
+  setBalance(50000)
+  enqueue({ id: 'r_9', status: 'queued', candidateId: 'c1', charged: 200 }, 202)
+  await api('POST', '/api/public/clipper/renders', { token: userToken, body: { planId: 'p_1', candidateId: 'c1' } })
+  assert.equal(getBalance(), 50000 - CLIPPER_CLIP_PRICE)
+
+  enqueue({ id: 'r_9', status: 'failed', error: 'gagal', charged: 0, refunded: true }, 200)
+  const failed = await api('GET', '/api/public/clipper/renders/r_9', { token: userToken })
+  assert.equal(failed.status, 200)
+  assert.equal(failed.body.refunded, true)
+  assert.equal(failed.body.charged, 0)
+  assert.equal(getBalance(), 50000)
+
+  // Polling lagi tidak boleh menambah saldo dua kali.
+  enqueue({ id: 'r_9', status: 'failed', error: 'gagal', charged: 0, refunded: true }, 200)
+  await api('GET', '/api/public/clipper/renders/r_9', { token: userToken })
+  assert.equal(getBalance(), 50000)
+})
+
+test('POST /renders/batch: yang sukses dibayar, yang gagal direfund', async () => {
+  setBalance(50000)
+  enqueue({
+    object: 'list',
+    data: [{ id: 'r_b1', status: 'queued', candidateId: 'c1', charged: 200 }],
+    errors: [{ candidateId: 'c2', error: { code: 'too_many_active', message: 'Maks 15 klip.' } }],
+  }, 202)
+  const res = await api('POST', '/api/public/clipper/renders/batch', { token: userToken, body: { planId: 'p_1', candidateIds: ['c1', 'c2'] } })
+  assert.equal(res.status, 202)
+  assert.equal(res.body.data.length, 1)
+  assert.equal(res.body.data[0].charged, CLIPPER_CLIP_PRICE)
+  assert.equal(getBalance(), 50000 - CLIPPER_CLIP_PRICE, 'hanya satu klip yang benar-benar dibayar')
+  const refunded = db.prepare("SELECT COUNT(*) AS n FROM clipper_usage WHERE user_id = ? AND status = 'refunded'").get(USER_ID) as any
+  assert.equal(refunded.n, 1)
+})
+
+test('GET /renders/:id tidak valid → 400 tanpa upstream', async () => {
+  const res = await api('GET', '/api/public/clipper/renders/..%2F..%2Fme', { token: userToken })
+  assert.equal(res.status, 400)
+  assert.equal(calls.length, 0)
+})
+
+test('tanpa kunci server → 503 dan tidak memanggil upstream', async () => {
+  const saved = process.env.CUPLIK_API_KEY
+  process.env.CUPLIK_API_KEY = ''
+  try {
+    const res = await api('POST', '/api/public/clipper/plans', { token: userToken, body: PLAN_BODY })
+    assert.equal(res.status, 503)
+    assert.equal(res.body.code, 'clipper_key_missing')
+    assert.equal(calls.length, 0)
+  } finally {
+    process.env.CUPLIK_API_KEY = saved
+  }
+})
+
+test('relay butuh login', async () => {
+  const res = await api('POST', '/api/public/clipper/plans', { body: PLAN_BODY })
+  assert.equal(res.status, 401)
+})

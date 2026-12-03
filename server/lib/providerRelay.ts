@@ -28,6 +28,9 @@ const CONSUMING_PATH: Record<ServerKeyProvider, RegExp> = {
   // RunningHub memakai body {action}, bukan subpath — klasifikasi consuming
   // dilakukan di relay-nya sendiri (rhActionConsuming), jadi pola ini tidak dipakai.
   runninghub: /^$/,
+  // Clipper memakai relay sendiri (authenticateToken + master key), bukan
+  // jalur kredensial providerRelay — pola ini tidak dipakai.
+  clipper: /^$/,
 }
 
 export function isConsumingRequest(provider: ServerKeyProvider, method: string, subpath: string): boolean {

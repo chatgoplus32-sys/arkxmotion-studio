@@ -214,6 +214,7 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
   omni: [],
   emix: [],
   kie: [],
+  clipper: [],
 }
 
 export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: string; label: string; mult: number; duration: number; cr?: number; resolution?: string; sound?: string; sizeTier?: string }>>> = {
@@ -759,6 +760,7 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
   omni: {},
   emix: {},
   kie: {},
+  clipper: {},
 }
 
 // Cermin harga CreatePulse bawaan. UI TIDAK memakai ini secara langsung

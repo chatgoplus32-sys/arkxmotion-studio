@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { RHTokenWallet } from '@/lib/runninghub'
 
-export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni' | 'emix' | 'kie'
+export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni' | 'emix' | 'kie' | 'clipper'
 
 // Provider yang disembunyikan sementara dari UI member (menu, landing & Providers).
 // Kode backend/page & token tersimpan tetap ada supaya bisa diaktifkan lagi
@@ -22,7 +22,7 @@ export const HIDDEN_PROVIDERS: ProviderId[] = ['muse', 'freebeat', 'weavy']
  * yang masih membutuhkan API key/token milik member.
  */
 export const SERVER_MANAGED_PROVIDERS: ProviderId[] = [
-  'nexabot', 'seavi', 'posbot', 'runninghub',
+  'nexabot', 'seavi', 'posbot', 'runninghub', 'clipper',
 ]
 
 export interface ProviderKey {
@@ -109,6 +109,16 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
     keyPlaceholder: 'Paste your CreatePulse API key...',
     keyFormat: 'API key',
     minCredits: 10,
+    supportsBalance: true,
+  },
+  clipper: {
+    id: 'clipper',
+    name: 'Clipper',
+    icon: '✂️',
+    description: 'Clipper by cuplik.online — potong klip dari link video',
+    keyPlaceholder: 'Paste API key cuplik (cpk_live_…)',
+    keyFormat: 'API key cuplik (cpk_live_…)',
+    minCredits: 0,
     supportsBalance: true,
   },
   weavy: {
@@ -351,6 +361,7 @@ function getDefaultMaintenance(): Record<ProviderId, MaintenanceInfo> {
     omni: { isMaintenance: false, message: '' },
     emix: { isMaintenance: false, message: '' },
     kie: { isMaintenance: false, message: '' },
+    clipper: { isMaintenance: false, message: '' },
   }
 }
 
@@ -472,6 +483,7 @@ function loadKeysFromStorage(): Record<ProviderId, ProviderKey[]> {
     omni: [],
     emix: [],
     kie: [],
+    clipper: [],
   }
   const validIds = Object.keys(defaults) as string[]
 

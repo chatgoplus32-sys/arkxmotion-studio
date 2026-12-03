@@ -25,6 +25,7 @@ import {
   PROVIDER_IDS,
   type ProviderId,
 } from '../lib/providerPricing.js'
+import { ensureClipperTables } from '../lib/clipperDb.js'
 import {
   MASTER_KEY_SETTING,
   checkMasterKey,
@@ -118,6 +119,11 @@ const hapusUserBesertaData = db.transaction((userId: string) => {
     'runninghub_balance',
     'runninghub_topup',
     'runninghub_usage',
+    'clipper_balance',
+    'clipper_topup',
+    'clipper_usage',
+    'clipper_unlimited',
+    'clipper_unlimited_usage',
     'generation_logs',
     'membership_payments',
     'pro_payments',
@@ -139,6 +145,10 @@ const hapusUserBesertaData = db.transaction((userId: string) => {
 })
 
 const router = Router()
+
+// Hapus user menyentuh tabel Clipper; pastikan tabelnya ada walau rute Clipper
+// belum pernah dimuat pada proses ini.
+ensureClipperTables()
 
 interface UserRow {
   id: number

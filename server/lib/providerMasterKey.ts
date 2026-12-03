@@ -24,7 +24,7 @@ import db from '../db.js'
  * tanpa menyentuh VPS.
  */
 
-export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub'
+export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub' | 'clipper'
 
 interface ProviderSpec {
   label: string
@@ -38,6 +38,8 @@ interface ProviderSpec {
   envKey: string
   balanceTable: string
   usageTable: string
+  /** Kolom biaya di `usageTable` — default 'cost'. Clipper memakai 'amount'. */
+  usageAmountColumn?: string
 }
 
 export const PROVIDER_SPECS: Record<ServerKeyProvider, ProviderSpec> = {
@@ -68,6 +70,17 @@ export const PROVIDER_SPECS: Record<ServerKeyProvider, ProviderSpec> = {
     envKey: 'RUNNINGHUB_ACCESS_TOKEN',
     balanceTable: 'runninghub_balance',
     usageTable: 'runninghub_usage',
+  },
+  clipper: {
+    label: 'Clipper',
+    msgName: 'Clipper',
+    unit: 'saldo',
+    keyNoun: 'API key cuplik',
+    settingKey: 'clipper_master_api_key',
+    envKey: 'CUPLIK_API_KEY',
+    balanceTable: 'clipper_balance',
+    usageTable: 'clipper_usage',
+    usageAmountColumn: 'amount',
   },
 }
 
@@ -151,10 +164,11 @@ export function balanceOf(provider: ServerKeyProvider, userId: number): number {
  */
 export function hasRecentPaidUsage(provider: ServerKeyProvider, userId: number, withinMinutes = 15): boolean {
   const menit = Math.max(1, Math.floor(withinMinutes))
+  const kolom = PROVIDER_SPECS[provider].usageAmountColumn || 'cost'
   const row = db
     .prepare(
       `SELECT 1 FROM ${PROVIDER_SPECS[provider].usageTable}
-       WHERE user_id = ? AND status = 'used' AND cost > 0
+       WHERE user_id = ? AND status = 'used' AND ${kolom} > 0
          AND created_at >= datetime('now', ?)
        LIMIT 1`,
     )
@@ -213,10 +227,12 @@ const KOSONG: MasterKeyCheck = { ok: false, valid: false, status: null }
 
 const SEAVI_BASE = (process.env.SEAVI_BASE || 'https://api.seavilabs.site/v1').replace(/\/+$/, '')
 const POSBOT_BASE = (process.env.POSBOT_BASE || 'https://api.posbot.web.id/api/v1').replace(/\/+$/, '')
+const CLIPPER_BASE = (process.env.CUPLIK_BASE || 'https://cuplik.online/api/v1').replace(/\/+$/, '')
 
 function probeRequest(provider: ServerKeyProvider, kunci: string): { url: string; headers: Record<string, string> } {
   const headers = { Authorization: `Bearer ${kunci}`, Accept: 'application/json' }
   if (provider === 'posbot') return { url: `${POSBOT_BASE}/balance`, headers }
+  if (provider === 'clipper') return { url: `${CLIPPER_BASE}/me`, headers }
   return { url: `${SEAVI_BASE}/balance`, headers }
 }
 
@@ -228,6 +244,10 @@ function ringkasanAkun(provider: ServerKeyProvider, raw: any): string | undefine
   if (typeof raw.token_used === 'number') bagian.push(`terpakai ${raw.token_used} token`)
   if (provider === 'posbot' && typeof raw.saldo_generate === 'number') {
     bagian.push(`sisa Rp ${raw.saldo_generate.toLocaleString('id-ID')}`)
+  }
+  // Clipper: `GET /me` menjawab saldo akun cuplik (Rupiah) + harga per render.
+  if (provider === 'clipper' && typeof raw.balance === 'number') {
+    bagian.push(`saldo akun cuplik Rp ${raw.balance.toLocaleString('id-ID')}`)
   }
   return bagian.length ? bagian.join(' · ') : undefined
 }
