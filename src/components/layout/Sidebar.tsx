@@ -114,6 +114,7 @@ const toolsNavBase: NavItem[] = [
   { label: 'Affiliate Tools', href: '/tools/affiliate', icon: <Share2 className="h-4 w-4" /> },
   { label: 'Settings', href: '/settings', icon: <Settings className="h-4 w-4" /> },
   { label: 'Plugins', href: '/plugins', icon: <Puzzle className="h-4 w-4" /> },
+  { label: 'Weavy Bridge', href: '/tools/weavy-bridge', icon: <Globe className="h-4 w-4" /> },
 ]
 
 interface SidebarProps {

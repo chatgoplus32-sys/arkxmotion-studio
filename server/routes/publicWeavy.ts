@@ -3,6 +3,7 @@ import type { Request, Response } from 'express'
 import { ProxyAgent, type Dispatcher } from 'undici'
 import { describeFetchError, fetchWithTimeout } from '../lib/fetchTimeout.js'
 import { userIdFromToken } from '../lib/appToken.js'
+import { enqueueBridge } from '../lib/weavyBridge.js'
 
 /**
  * Relay server-side Weavy — pengganti jalur ekstensi Chrome.
@@ -323,8 +324,36 @@ router.all('/', async (req: Request, res: Response) => {
     token = refreshed
   }
 
+  // 4a. MODE JEMBATAN BROWSER — dipakai karena semua egress server (VPS, proxy
+  // residential, Cloudflare) diblok WAF api.weavy.ai (403 HTML). Request
+  // diantre, bookmarklet di tab app.weavy.ai milik member yang mengambil &
+  // menjalankan fetch same-origin, lalu mengirim hasilnya ke /result.
+  if (process.env.WEAVY_BRIDGE_MODE === '1') {
+    const path = String(req.query.path || '')
+    const { firebaseApiKey: _kunci, ...payload } = source
+    const hasil = await enqueueBridge({
+      userId,
+      path,
+      method: req.method,
+      body: req.method === 'GET' || req.method === 'HEAD' ? null : payload,
+      token,
+      timeoutMs: 120_000,
+    })
+    console.log(`[weavy-bridge] ${userId ?? 'anon'} ${req.method} ${path} → ${hasil.status}`)
+    if (!hasil.ok) {
+      return res.status(hasil.status).json({
+        ok: false,
+        status: hasil.status,
+        code: 'weavy_bridge_error',
+        error: hasil.error || 'Jembatan Weavy gagal',
+        data: hasil.data,
+      })
+    }
+    return res.status(hasil.status).json({ ok: true, status: hasil.status, data: hasil.data })
+  }
+
   const target = new URL(upstream)
-  // 4. Teruskan ke Weavy lewat proxy residential.
+  // 4b. Teruskan ke Weavy lewat proxy residential.
   try {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${token}`,

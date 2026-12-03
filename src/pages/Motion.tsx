@@ -2805,6 +2805,11 @@ export default function MotionPage() {
                     .sort((a, b) => Number(b.key === recommendedModelKey) - Number(a.key === recommendedModelKey))
                     .map((m) => ({ value: m.key, label: motionModelLabel(provider as MotionProviderId, m, rhPricing) }))}
                 />
+                {provider === 'weavy' && (
+                  <p className="mt-2 rounded-lg border border-yellow-500/20 bg-yellow-500/10 px-3 py-2 text-[11px] text-yellow-500">
+                    ⚠️ Butuh <a href="/tools/weavy-bridge" className="font-semibold underline">Weavy Bridge</a> — pasang bookmarklet di tab <code>app.weavy.ai</code> yang sudah login, lalu biarkan tab itu terbuka saat generate.
+                  </p>
+                )}
               </div>
 
               {(provider === 'emix' || provider === 'kie') && (
