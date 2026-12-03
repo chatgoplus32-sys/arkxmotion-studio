@@ -34,7 +34,6 @@ const COMMANDS: CmdItem[] = [
   { id: 'addon', label: 'Add-on Akun', keywords: ['addon','tambah','akun','member'], route: '/addon-akun', icon: MailPlus, group: 'Navigasi' },
   { id: 'affiliate', label: 'Affiliate Tools', keywords: ['afiliasi','affiliate','referral','komisi'], route: '/tools/affiliate', icon: Share2, group: 'Navigasi' },
   { id: 'metadata', label: 'Metadata Cleaner', keywords: ['metadata','exif','hapus','bersihkan'], route: '/tools/metadata-cleaner', icon: FileCog, group: 'Navigasi' },
-  { id: 'weavy-bridge', label: 'Weavy Bridge', keywords: ['weavy','bridge','jembatan','token','limit'], route: '/tools/weavy-bridge', icon: Globe, group: 'Navigasi' },
   { id: 'plugins', label: 'Plugins', keywords: ['plugin','ekstensi','extension'], route: '/plugins', icon: Puzzle, group: 'Navigasi' },
   { id: 'motion', label: 'Motion Control', keywords: ['motion','dance','gerakan','transfer'], route: '/generate/motion', icon: Video, group: 'Generate' },
   { id: 'image-to-video', label: 'Image to Video', keywords: ['image','gambar','animate','foto'], route: '/generate/image-to-video', icon: Image, group: 'Generate' },

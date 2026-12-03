@@ -11,7 +11,10 @@ export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runni
 //             generate tidak bisa tanpa ekstensi → disembunyikan sampai ada jalur
 //             server-side yang bisa tembus (pola clarify.ai butuh egress khusus).
 // - freebeat: disembunyikan sementara dari UI member.
-export const HIDDEN_PROVIDERS: ProviderId[] = ['muse', 'freebeat']
+// - weavy   : disembunyikan sementara (3 Des 2026). Semua egress server ke
+//             api.weavy.ai diblok WAF; jembatan browser sudah dibangun tapi
+//             belum distabilkan untuk member. Kode & token tersimpan tetap ada.
+export const HIDDEN_PROVIDERS: ProviderId[] = ['muse', 'freebeat', 'weavy']
 
 /**
  * Member TIDAK mengelola kredensial — semuanya dipegang server dan diisi admin

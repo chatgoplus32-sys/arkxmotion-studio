@@ -141,7 +141,9 @@ const PROVIDERS = {
 }
 
 // Provider yang tersedia di halaman Motion Control.
-const MOTION_PROVIDER_IDS = ['runninghub', 'seavi', 'posbot', 'emix', 'kie', 'weavy'] as const
+// Weavy sengaja tidak masuk daftar untuk sementara — lihat catatan di
+// providerManager.ts (HIDDEN_PROVIDERS). Kode jalur Weavy tetap ada.
+const MOTION_PROVIDER_IDS = ['runninghub', 'seavi', 'posbot', 'emix', 'kie'] as const
 type MotionProviderId = (typeof MOTION_PROVIDER_IDS)[number]
 
 const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: string; note: string; recommended?: boolean }> = {
@@ -171,12 +173,6 @@ const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: st
     tagline: 'Bayar langsung lewat API key Kie AI',
     note: 'Kling Motion Control via API resmi Kie AI. Model "Aa2gen" memakai tarif flat 68 kredit. Kunci dikirim lewat proxy server aplikasi, tidak disimpan di server.',
   },
-  weavy: {
-    name: 'Weavy',
-    tagline: 'Kredit Weavy · relay server (tanpa ekstensi)',
-    note: 'Kling Motion Control via api.weavy.ai. Model: V2.6 Std 68, V2.6 Pro 109, V3.0 Std 123 (aa2gen) + V3.0 Pro ±180 kredit (estimasi, katalog dirghi-studio). Tambahkan refresh token Weavy di Kelola Token.',
-    recommended: true,
-  },
 }
 
 // Default model tiap provider: pilih yang paling murah, bukan yang pertama di daftar.
@@ -186,7 +182,6 @@ const MOTION_RECOMMENDED_MODEL: Record<MotionProviderId, string> = {
   posbot: 'pb:motion_control_std',
   emix: 'emix:kling-3.0-motion',
   kie: 'kie:kling-2.6-motion',
-  weavy: 'wv:wvmc26',
 }
 
 // Aksi charge yang dipakai tiap key RunningHub di menu ini — harga efektifnya
@@ -2805,11 +2800,6 @@ export default function MotionPage() {
                     .sort((a, b) => Number(b.key === recommendedModelKey) - Number(a.key === recommendedModelKey))
                     .map((m) => ({ value: m.key, label: motionModelLabel(provider as MotionProviderId, m, rhPricing) }))}
                 />
-                {provider === 'weavy' && (
-                  <p className="mt-2 rounded-lg border border-yellow-500/20 bg-yellow-500/10 px-3 py-2 text-[11px] text-yellow-500">
-                    ⚠️ Butuh <a href="/tools/weavy-bridge" className="font-semibold underline">Weavy Bridge</a> — pasang bookmarklet di tab <code>app.weavy.ai</code> yang sudah login, lalu biarkan tab itu terbuka saat generate.
-                  </p>
-                )}
               </div>
 
               {(provider === 'emix' || provider === 'kie') && (
