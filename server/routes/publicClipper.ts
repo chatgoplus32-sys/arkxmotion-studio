@@ -81,7 +81,28 @@ async function callCuplik(
   return { status: r.status, ok: r.ok, data, headers: r.headers }
 }
 
-/** Kirim respons upstream apa adanya; 402 akun ARKX dipetakan ke pesan ramah. */
+/**
+ * Pesan generik untuk gangguan upstream. Detail asli (stack/pesan internal
+ * cuplik) hanya boleh masuk log server — kalau diteruskan apa adanya, member
+ * melihat isi internal penyedia (temuan QA: upstream 500 bocor mentah).
+ */
+const UPSTREAM_ERROR = 'Layanan Clipper sedang bermasalah, coba lagi.'
+
+/**
+ * Kode error 4xx terstruktur (`error.code` / `code`) berasal dari cuplik dan
+ * aman diteruskan: itu error validasi/domain yang memang perlu dibaca member.
+ * Bentuk tak dikenal (string mentah, HTML, tanpa kode) tidak diteruskan.
+ */
+function structuredErrorCode(data: any): string | null {
+  const code = data?.error?.code ?? data?.code
+  return typeof code === 'string' && code ? code : null
+}
+
+/**
+ * Kirim respons upstream. Yang diteruskan apa adanya hanya sukses dan error
+ * 4xx terstruktur dari cuplik; 402 akun ARKX dipetakan ke pesan ramah, dan
+ * 5xx/error tak dikenal disaring jadi pesan Indonesia generik (detail di log).
+ */
 function sendUpstream(res: Response, r: UpstreamResult, override?: Record<string, unknown>): Response {
   const ra = r.headers.get('retry-after')
   if (ra) res.setHeader('Retry-After', ra)
@@ -92,6 +113,15 @@ function sendUpstream(res: Response, r: UpstreamResult, override?: Record<string
       error: 'Saldo akun Clipper (ARKX) sedang kosong — hubungi admin.',
       code: 'clipper_account_balance',
     })
+  }
+
+  // Gangguan server upstream atau error yang bentuknya tidak dikenali: jangan
+  // bocorkan isinya ke klien. Detail asli cukup di log (tanpa kunci rahasia).
+  if (!r.ok && (r.status >= 500 || !structuredErrorCode(r.data))) {
+    console.error(`[clipper-proxy] upstream HTTP ${r.status} ditutup ke pesan generik:`, JSON.stringify(r.data).slice(0, 400))
+    return res
+      .status(r.status >= 500 ? 502 : r.status)
+      .json({ error: UPSTREAM_ERROR, code: 'clipper_upstream_error' })
   }
 
   const body = override && r.data && typeof r.data === 'object' ? { ...r.data, ...override } : override ?? r.data

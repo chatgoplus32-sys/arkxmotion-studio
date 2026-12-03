@@ -259,6 +259,28 @@ test('POST /renders: 402 akun cuplik (insufficient_balance) → 502 ramah + refu
   assert.equal(getBalance(), 50000)
 })
 
+test('POST /renders: 500 upstream dengan detail internal → pesan generik Indonesia (bukan bocor) + refund', async () => {
+  setBalance(50000)
+  const internal = 'TypeError: Cannot read properties of undefined (reading "plan") at /srv/cuplik/app.js:42'
+  enqueue({ error: { message: internal }, stack: internal }, 500)
+  const res = await api('POST', '/api/public/clipper/renders', { token: userToken, body: { planId: 'p_1', candidateId: 'boom1' } })
+  assert.equal(res.status, 502)
+  assert.equal(res.body.code, 'clipper_upstream_error')
+  assert.equal(res.body.error, 'Layanan Clipper sedang bermasalah, coba lagi.')
+  assert.doesNotMatch(JSON.stringify(res.body), /TypeError|stack|app\.js/)
+  assert.equal(getBalance(), 50000, 'gangguan upstream tetap direfund')
+})
+
+test('POST /renders: error 4xx tak terstruktur juga disaring jadi pesan generik', async () => {
+  setBalance(50000)
+  enqueue('Internal error: rute tidak ada', 400)
+  const res = await api('POST', '/api/public/clipper/renders', { token: userToken, body: { planId: 'p_1', candidateId: 'c1' } })
+  assert.equal(res.status, 400)
+  assert.equal(res.body.code, 'clipper_upstream_error')
+  assert.doesNotMatch(JSON.stringify(res.body), /rute tidak ada/)
+  assert.equal(getBalance(), 50000)
+})
+
 test('POST /renders: 429 meneruskan Retry-After + refund', async () => {
   setBalance(50000)
   enqueue({ error: { code: 'rate_limited', message: 'Terlalu banyak permintaan.' } }, 429, { 'Retry-After': '20' })
