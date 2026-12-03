@@ -24,6 +24,7 @@ import { getPosbotSpec, generateWithPosbot, buildPosbotPayload, formatPosbotRupi
 import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
 import { submitWeavyMotion, pollWeavyMotion, isWeavyTokenError } from '@/lib/weavy'
 import { WEAVY_MOTION_MODELS, WEAVY_MOTION_PROMPT, weavyUpstreamModel } from '@/lib/weavyModels'
+import { AA2_MOTION_MODELS, aa2MotionCredits, aa2MotionPrompt } from '@/lib/aa2Motion'
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet } from '@/lib/posbotWallet'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
@@ -129,12 +130,18 @@ const PROVIDERS = {
     label: m.label,
     cr: m.credits,
   })) },
-  emix: { name: 'Emix AI', models: EMIX_KIE_MODELS.filter(m => m.provider === 'emix').map(m => ({ key: m.key, label: m.label, cr: m.cr })) },
-  kie: { name: 'Kie AI', models: EMIX_KIE_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })) },
+  emix: { name: 'Emix AI', models: [
+    ...EMIX_KIE_MODELS.filter(m => m.provider === 'emix').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
+    ...AA2_MOTION_MODELS.filter(m => m.provider === 'emix').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
+  ] },
+  kie: { name: 'Kie AI', models: [
+    ...EMIX_KIE_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
+    ...AA2_MOTION_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
+  ] },
 }
 
 // Provider yang tersedia di halaman Motion Control.
-const MOTION_PROVIDER_IDS = ['runninghub', 'seavi', 'posbot', 'emix', 'kie'] as const
+const MOTION_PROVIDER_IDS = ['runninghub', 'seavi', 'posbot', 'emix', 'kie', 'weavy'] as const
 type MotionProviderId = (typeof MOTION_PROVIDER_IDS)[number]
 
 const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: string; note: string; recommended?: boolean }> = {
@@ -157,12 +164,18 @@ const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: st
   emix: {
     name: 'Emix AI',
     tagline: 'Bayar langsung lewat API key Emix AI',
-    note: 'Kling 3.0 Motion Control via API resmi Emix AI. Masukkan API key milikmu di bawah — kunci dikirim lewat proxy server aplikasi, tidak disimpan di server.',
+    note: 'Kling 3.0 Motion Control via API resmi Emix AI. Model "Aa2gen" memakai tarif flat 60 kredit. Kunci dikirim lewat proxy server aplikasi, tidak disimpan di server.',
   },
   kie: {
     name: 'Kie AI',
     tagline: 'Bayar langsung lewat API key Kie AI',
-    note: 'Kling 2.6 Motion Control via API resmi Kie AI. Masukkan API key milikmu di bawah — kunci dikirim lewat proxy server aplikasi, tidak disimpan di server.',
+    note: 'Kling Motion Control via API resmi Kie AI. Model "Aa2gen" memakai tarif flat 68 kredit. Kunci dikirim lewat proxy server aplikasi, tidak disimpan di server.',
+  },
+  weavy: {
+    name: 'Weavy',
+    tagline: 'Kredit Weavy · relay server (tanpa ekstensi)',
+    note: 'Kling Motion Control via api.weavy.ai. Pilihan: V2.6 Standard 68, V2.6 Pro 109, V3.0 123 kredit (katalog aa2gen). Tambahkan refresh token Weavy di Kelola Token.',
+    recommended: true,
   },
 }
 
@@ -173,6 +186,7 @@ const MOTION_RECOMMENDED_MODEL: Record<MotionProviderId, string> = {
   posbot: 'pb:motion_control_std',
   emix: 'emix:kling-3.0-motion',
   kie: 'kie:kling-2.6-motion',
+  weavy: 'wv:wvmc26',
 }
 
 // Aksi charge yang dipakai tiap key RunningHub di menu ini — harga efektifnya
@@ -458,8 +472,11 @@ export default function MotionPage() {
   const filledSlots = slotsImageOnly
     ? slots.filter((s) => s.image).length
     : slots.filter((s) => s.image && s.video).length
+  // Model "Aa2gen" memakai tarif FLAT (68 KIE / 60 Emix) — model generik
+  // tetap memakai tarif per detik yang sudah ada.
   const unitCredits = provider === 'emix' || provider === 'kie'
-    ? emixKieRequiredCredits(EMIX_KIE_MODELS.find((m) => m.key === modelKey)?.model || 'kling-2.6/motion-control', ekQuality)
+    ? (aa2MotionCredits(modelKey)
+      ?? emixKieRequiredCredits(EMIX_KIE_MODELS.find((m) => m.key === modelKey)?.model || 'kling-2.6/motion-control', ekQuality))
     : (currentModel?.cr || 0)
   const rawCredits = filledSlots * unitCredits
   const totalCredits = provider === 'roboneo' ? Math.max(rawCredits, getRoboneoMotionMinCredits()) : rawCredits
@@ -1623,10 +1640,14 @@ export default function MotionPage() {
           } else if ((provider === 'emix' || provider === 'kie') && slot.image && slot.video) {
             try {
               const spec = EMIX_KIE_MODELS.find((m) => m.key === modelKey)
+                ?? AA2_MOTION_MODELS.find((m) => m.key === modelKey)
               if (!spec) throw new Error('Model Emix/Kie tidak dikenal')
 
-              const requiredCredits = emixKieRequiredCredits(spec.model, ekQuality)
-              addLog(`#${slotNum} Estimasi biaya: ±${requiredCredits} kredit (3 dtk terdeklarasi · ${spec.model.includes('3.0') ? 'Kling 3.0' : 'Kling 2.6'} · ${ekQuality})`)
+              const flat = aa2MotionCredits(modelKey)
+              const requiredCredits = flat ?? emixKieRequiredCredits(spec.model, ekQuality)
+              addLog(`#${slotNum} Estimasi biaya: ±${requiredCredits} kredit (${
+                flat ? 'tarif flat Aa2gen' : `3 dtk terdeklarasi · ${spec.model.includes('3.0') ? 'Kling 3.0' : 'Kling 2.6'}`
+              } · ${ekQuality})`)
 
               const rotation = await withTokenRotation(spec.provider, async (apiKey) => {
                 // Kie menolak URL host pihak ketiga — upload ulang tiap generate.
@@ -1682,7 +1703,7 @@ export default function MotionPage() {
                   model: spec.model,
                   imageUrl,
                   videoUrl,
-                  prompt: finalPrompt || undefined,
+                  prompt: aa2MotionPrompt(finalPrompt) || undefined,
                   mode: ekQuality,
                   orientation,
                   backgroundSource: ekBackground,
@@ -2788,7 +2809,7 @@ export default function MotionPage() {
               {(provider === 'emix' || provider === 'kie') && (
                 <>
                   <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-[11px] text-muted-foreground">
-                    Durasi video di-patch jadi 3 detik sebelum upload (frame asli utuh), sesuai Tarif Kie: ±38 kredit (2.6 · 720p) atau ±69 (3.0 · 720p). Cek saldo tiap key di Kelola Token.
+                    Durasi video di-patch jadi 3 detik sebelum upload (frame asli utuh). Tarif generik: ±38 kredit (2.6 · 720p) atau ±69 (3.0 · 720p). Model "Aa2gen": flat 68 (KIE) / 60 (Emix). Cek saldo tiap key di Kelola Token.
                   </p>
                   <div>
                     <Label>Kualitas / Resolusi Video</Label>
