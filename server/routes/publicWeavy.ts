@@ -333,16 +333,7 @@ router.all('/', async (req: Request, res: Response) => {
       'User-Agent': BROWSER_UA,
       Accept: 'application/json',
     }
-    // redirect:'manual' — kalau Weavy mengarahkan ke host/challenge lain,
-    // kita ingin melihat 3xx + Location, bukan mengikuti redirect lalu
-    // koneksinya diputus proxy (UND_ERR_ABORTED pada token berbentuk JWT).
-    const init: any = {
-      method: req.method,
-      headers,
-      dispatcher,
-      redirect: 'manual',
-      timeoutMs: UPSTREAM_TIMEOUT_MS,
-    }
+    const init: any = { method: req.method, headers, dispatcher, timeoutMs: UPSTREAM_TIMEOUT_MS }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       headers['Content-Type'] = 'application/json'
       const { firebaseApiKey: _kunci, ...payload } = source
@@ -350,17 +341,6 @@ router.all('/', async (req: Request, res: Response) => {
     }
 
     const r = await fetchWithTimeout(target.toString(), init)
-    if (r.status >= 300 && r.status < 400) {
-      const lokasi = redact(String(r.headers.get('location') || ''))
-      console.warn(`[weavy-relay] redirect ${r.status} ${target.pathname} → ${lokasi}`)
-      return res.status(r.status).json({
-        ok: false,
-        status: r.status,
-        code: 'weavy_redirect',
-        error: `Weavy mengalihkan ke host lain (${r.status})`,
-        location: lokasi,
-      })
-    }
     const text = await r.text()
     let data: unknown
     try {
