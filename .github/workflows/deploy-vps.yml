@@ -126,46 +126,51 @@ jobs:
             PYENV
 
             echo "📦 Memasang dependencies (npm ci — lockfile adalah sumber kebenaran)..."
-            # `npm install` mempertahankan versi lama di node_modules VPS, sehingga
-            # build produksi bisa menyimpang dari lockfile (mis. Tailwind versi
-            # lama menghasilkan hash CSS berbeda). `npm ci` membersihkan dan
-            # memasang persis sesuai package-lock.json. Gagal di sini = deploy
-            # dibatalkan sebelum restart, jadi versi lama tetap melayani.
-
-            # --- Daya tahan OOM (2 Des 2026) ---
-            # npm ci dibunuh OOM killer kernel (exit 137) dua kali berturut,
-            # padahal deploy sebelumnya sukses. Puncak memori ekstraksi paket
-            # melebihi RAM+swap VPS. Diagnostik dulu, lalu pastikan ada swap.
+            # --- Daya tahan OOM (3 Des 2026) ---
+            # Deploy 2 Des gagal 2×: SSH user BUKAN root sehingga blok swap lama
+            # (syarat id -u = 0) tidak pernah jalan — log menunjukkan Swap: 0B —
+            # dan npm ci dibunuh OOM killer (exit 137) dua kali. VPS cuma 1,9Gi
+            # RAM dengan 1,4Gi terpakai. Strategi baru, tidak bergantung root:
+            #  1. coba swap & drop_caches via sudo -n bila tersedia;
+            #  2. lewati npm ci bila node_modules sehat & hash lockfile sama
+            #     (commit fitur baru tidak mengubah dependensi — ini jalur normal);
+            #  3. npm ci, dengan fallback npm install inkremental bila OOM;
+            #  4. verifikasi pohon dependensi sebelum lanjut ke build.
             echo "🧯 Memori sebelum npm ci:"
             free -h || true
             ps aux --sort=-%mem | head -8 || true
-            if [ "$(id -u)" = "0" ]; then
-              if [ -z "$(swapon --show --noheadings 2>/dev/null)" ]; then
-                echo "   Belum ada swap — membuat swapfile 4G..."
-                fallocate -l 4G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=4096 status=none
-                chmod 600 /swapfile
-                mkswap /swapfile >/dev/null
-                swapon /swapfile
-                grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
-              fi
-              swapon --show || true
-              # Lepas page-cache supaya ada ruang bagi ekstraksi paket.
-              sync
-              echo 3 > /proc/sys/vm/drop_caches
-              free -h || true
-            fi
 
-            # --prefer-offline memakai cache npm di VPS (hangat dari deploy
-            # sebelumnya): lebih cepat dan puncak memori lebih rendah. Kalau
-            # OOM killer tetap membunuh, bersihkan cache & coba sekali lagi.
-            if ! npm ci --no-audit --no-fund --prefer-offline; then
-              echo "⚠️  npm ci gagal (kemungkinan OOM) — bersihkan page-cache, coba lagi..."
-              if [ "$(id -u)" = "0" ]; then
-                sync
-                echo 3 > /proc/sys/vm/drop_caches
+            SUDO=''
+            if [ "$(id -u)" != "0" ] && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+              SUDO='sudo -n'
+            fi
+            if [ -z "$(swapon --show --noheadings 2>/dev/null)" ] && [ -n "$SUDO" ]; then
+              echo "   Belum ada swap — membuat swapfile 4G lewat sudo..."
+              $SUDO sh -c 'fallocate -l 4G /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=4096 status=none; chmod 600 /swapfile; mkswap /swapfile >/dev/null 2>&1; swapon /swapfile 2>/dev/null; grep -q "^/swapfile" /etc/fstab || echo "/swapfile none swap sw 0 0" >> /etc/fstab' || true
+            fi
+            swapon --show || true
+            if [ -n "$SUDO" ]; then
+              $SUDO sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches' || true
+            fi
+            free -h || true
+
+            LOCK_HASH=$(sha256sum package-lock.json | cut -d' ' -f1)
+            if [ -f node_modules/.deploy-lock-hash ] && [ "$(cat node_modules/.deploy-lock-hash)" = "$LOCK_HASH" ] && npm ls --depth=0 >/dev/null 2>&1; then
+              echo "♻️  node_modules sudah cocok dengan lockfile — npm ci dilewati (hemat RAM)"
+            else
+              # --prefer-offline memakai cache npm di VPS (puncak memori lebih rendah).
+              if ! npm ci --no-audit --no-fund --prefer-offline; then
+                echo "⚠️  npm ci gagal (kemungkinan OOM) — fallback npm install inkremental..."
+                if [ -n "$SUDO" ]; then $SUDO sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches' || true; fi
+                sleep 5
+                npm_config_maxsockets=3 npm install --no-audit --no-fund --prefer-offline
+                npm prune --no-audit --no-fund >/dev/null 2>&1 || true
               fi
-              sleep 5
-              npm ci --no-audit --no-fund --prefer-offline
+              if ! npm ls --depth=0 >/dev/null 2>&1; then
+                echo "❌ node_modules tidak lengkap / tidak cocok dengan lockfile — deploy dibatalkan"
+                exit 1
+              fi
+              echo "$LOCK_HASH" > node_modules/.deploy-lock-hash
             fi
 
             echo "🔎 Gerbang 1 — identifier tak terdefinisi..."
