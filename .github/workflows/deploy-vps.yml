@@ -64,6 +64,7 @@ jobs:
       SMTP_SECURE: ${{ secrets.SMTP_SECURE }}
       MAIL_FROM: ${{ secrets.MAIL_FROM }}
       APP_URL: ${{ secrets.APP_URL }}
+      WEAVY_PROXY_URL: ${{ secrets.WEAVY_PROXY_URL }}
 
     steps:
       - name: Deploy ke VPS via SSH
@@ -72,7 +73,7 @@ jobs:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           password: ${{ secrets.VPS_PASSWORD }}
-          envs: VELIANPAY_BASE_URL,VELIANPAY_API_KEY,VELIANPAY_ENABLED,VELIANPAY_CALLBACK_URL,VELIANPAY_WEBHOOK_SECRET,SMTP_HOST,SMTP_PORT,SMTP_USER,SMTP_PASS,SMTP_SECURE,MAIL_FROM,APP_URL
+          envs: VELIANPAY_BASE_URL,VELIANPAY_API_KEY,VELIANPAY_ENABLED,VELIANPAY_CALLBACK_URL,VELIANPAY_WEBHOOK_SECRET,SMTP_HOST,SMTP_PORT,SMTP_USER,SMTP_PASS,SMTP_SECURE,MAIL_FROM,APP_URL,WEAVY_PROXY_URL
           # Gerbang 1 (check-undefined.mjs) menyisir ratusan file dan di VPS
           # butuh ~8,5 menit; bersama npm ci + seluruh suite test total bisa
           # melewati 12 menit. 12m memotong deploy di tengah test (30 Nov &
@@ -110,12 +111,13 @@ jobs:
 
             # Kredensial VelianPay disimpan sebagai GitHub Secrets dan ditulis
             # ke .env VPS (gitignored) — tidak pernah masuk repo / log.
-            echo "🔐 Menyelaraskan kredensial VelianPay..."
+            echo "🔐 Menyelaraskan kredensial dari GitHub Secrets..."
             python3 - <<'PYENV'
             import os
             p = '/opt/arkxmotion-studio/.env'
             keys = ('VELIANPAY_BASE_URL', 'VELIANPAY_API_KEY', 'VELIANPAY_ENABLED',
-                    'VELIANPAY_CALLBACK_URL', 'VELIANPAY_WEBHOOK_SECRET')
+                    'VELIANPAY_CALLBACK_URL', 'VELIANPAY_WEBHOOK_SECRET',
+                    'WEAVY_PROXY_URL')
             lines = open(p).read().splitlines() if os.path.exists(p) else []
             lines = [l for l in lines if l.split('=', 1)[0].strip() not in keys]
             for k in keys:
