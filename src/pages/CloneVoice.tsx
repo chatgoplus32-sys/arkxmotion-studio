@@ -3,6 +3,7 @@ import { PageHeader, PageContent } from '@/components/layout'
 import { Section, Button, Label } from '@/components/ui'
 import {
   Loader2, Mic, Square, Upload, Copy, CheckCircle2, AlertCircle, Trash2, Volume2, RefreshCw,
+  Play, SlidersHorizontal,
 } from 'lucide-react'
 import { useToastStore } from '@/stores/toastStore'
 import { useAuthStore } from '@/stores/authStore'
@@ -10,11 +11,26 @@ import { startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
 import {
   submitNexabotVoiceClone,
   submitNexabotElevenLabs,
-  fetchNexabotVoices,
+  fetchNexabotVoiceLibrary,
+  deleteNexabotVoice,
   getNexabotApiKey,
   getNexabotCookies,
   type NexabotVoiceOption,
 } from '@/lib/nexabot'
+import {
+  VOICE_MODELS,
+  DEFAULT_VOICE_SETTINGS,
+  EMPTY_VOICE_FILTER,
+  applyVoiceDefaults,
+  filterVoices,
+  languageForModel,
+  voiceFacets,
+  voiceLanguageLabel,
+  voiceModel,
+  type VoiceFacets,
+  type VoiceFilter,
+  type VoiceSettings,
+} from '@/lib/voiceGenerator'
 import {
   chargeNexabotWallet,
   refundNexabotWallet,
@@ -25,12 +41,16 @@ import {
 } from '@/lib/nexabotWallet'
 
 // ── Clone Voice + ElevenLabs (nexabot.id) ───────────────────────────────────
-// Kontrak nyata halaman nexabot.id/voice-generator (dibaca dari bundle-nya):
-//   POST /api/generators/voice/clone  → multipart: files, name, gender
-//   POST /api/generators/voice        → JSON: { text, speakerId, languageCode: 'id-ID', speed }
-//   GET  /api/generators/voices       → { voices: [{ id, name, provider }] }
+// Kontrak halaman nexabot.id/voice-generator (bundle live 3 Des 2026):
+//   POST   /api/generators/voice/clone → multipart: files, name, gender
+//   POST   /api/generators/voice       → JSON: { text, speakerId, languageCode:'id-id',
+//                                               model, style, stability, similarityBoost,
+//                                               speed, pitch }
+//   GET    /api/generators/voices      → { voices: [...metadata lengkap], facets }
+//   DELETE /api/generators/voices/:id  → hapus voice hasil clone
 // Clone membalas `{ ok, voice: { id, name, provider } }`; voice itu langsung
-// dipakai sebagai `speakerId` untuk generate TTS.
+// dipakai sebagai `speakerId` untuk generate TTS. Model, bahasa, dan lima
+// pengaturan ekspresi mengikuti metadata voice/defaultModel/defaults-nya.
 const MAX_BYTES = 10 * 1024 * 1024
 const MIN_SECONDS = 15
 const MAX_SECONDS = 60
@@ -67,9 +87,11 @@ function bacaClonedTersimpan(cloned: NexabotVoiceOption[]): NexabotVoiceOption[]
     const tambahan = tersimpan
       .filter((v: any) => v && v.id && !sudahAda.has(String(v.id)))
       .map((v: any) => ({
+        ...v,
         id: String(v.id),
         name: String(v.name || 'Cloned Voice'),
         provider: String(v.provider || 'elevenlabs'),
+        isCloned: true,
       }))
     return [...tambahan, ...cloned]
   } catch {
@@ -80,7 +102,7 @@ function bacaClonedTersimpan(cloned: NexabotVoiceOption[]): NexabotVoiceOption[]
 function simpanClonedVoice(voice: NexabotVoiceOption) {
   try {
     const lama = bacaClonedTersimpan([])
-    const baru = [voice, ...lama.filter((v) => v.id !== voice.id)].slice(0, 40)
+    const baru = [{ ...voice, isCloned: true }, ...lama.filter((v) => v.id !== voice.id)].slice(0, 40)
     localStorage.setItem(CLONED_KEY, JSON.stringify(baru))
   } catch {
     // localStorage penuh/diblokir: daftar tetap jalan tanpa simpanan.
@@ -167,7 +189,14 @@ export default function CloneVoicePage() {
   const [voicesError, setVoicesError] = useState<string | null>(null)
   const [voicesLoading, setVoicesLoading] = useState(false)
   const [speakerId, setSpeakerId] = useState('')
-  const [voiceQuery, setVoiceQuery] = useState('')
+  const [filter, setFilter] = useState<VoiceFilter>(EMPTY_VOICE_FILTER)
+  const [facets, setFacets] = useState<VoiceFacets | null>(null)
+  const [playingId, setPlayingId] = useState('')
+  const [deletingId, setDeletingId] = useState('')
+
+  const [model, setModel] = useState('eleven_v4')
+  const [language, setLanguage] = useState('id-id')
+  const [settings, setSettings] = useState<VoiceSettings>(DEFAULT_VOICE_SETTINGS)
 
   const [elText, setElText] = useState('')
   const [elLoading, setElLoading] = useState(false)
@@ -179,8 +208,10 @@ export default function CloneVoicePage() {
   const timerRef = useRef<number | null>(null)
   const chargeRef = useRef<number | null>(null)
   const coveredRef = useRef(false)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
 
   const isAdmin = user?.role === 'admin'
+  const inputClass = 'w-full px-3 py-2 rounded-lg bg-surface-secondary border border-border text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50'
   const price = wallet?.price ?? NEXABOT_PRICE_FALLBACK
   const covered = !!wallet?.unlimited?.active || coveredRef.current
 
@@ -231,15 +262,17 @@ export default function CloneVoicePage() {
     setVoicesError(null)
     try {
       const auth = await buildAuth()
-      const list = await fetchNexabotVoices(auth)
+      const { voices: list, facets: f } = await fetchNexabotVoiceLibrary(auth)
       const gabung = bacaClonedTersimpan(list)
       setVoices(gabung)
+      setFacets(voiceFacets(gabung, f))
       setSpeakerId((prev) => prev || gabung[0]?.id || '')
     } catch (err: any) {
       // Daftar suara tidak mengunci pemakaian Clone Voice: tampilkan sebabnya
       // dan tetap sisakan voice hasil clone yang tersimpan di browser.
       const tersimpan = bacaClonedTersimpan([])
       setVoices(tersimpan)
+      setFacets(voiceFacets(tersimpan, null))
       if (tersimpan[0]) setSpeakerId((prev) => prev || tersimpan[0].id)
       setVoicesError(err?.message || 'Daftar suara tidak bisa dimuat')
     } finally {
@@ -256,13 +289,60 @@ export default function CloneVoicePage() {
 
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl) }, [previewUrl])
   useEffect(() => () => { if (timerRef.current) window.clearInterval(timerRef.current) }, [])
+  useEffect(() => () => { audioRef.current?.pause() }, [])
 
-  const voiceOptions = useMemo(() => {
-    const cari = voiceQuery.trim().toLowerCase()
-    return cari ? voices.filter((v) => voiceLabel(v).toLowerCase().includes(cari)) : voices
-  }, [voices, voiceQuery])
-
+  const opsiFilter = useMemo(() => voiceFacets(voices, facets), [voices, facets])
+  const voiceOptions = useMemo(() => filterVoices(voices, filter), [voices, filter])
   const selectedVoice = voices.find((v) => v.id === speakerId)
+  const modelLanguages = voiceModel(model)?.languages || []
+
+  const setFilterField = (key: keyof VoiceFilter, value: string) => {
+    setFilter((prev) => ({ ...prev, [key]: value }))
+  }
+
+  /** Sama seperti halaman NexaBot: voice membawa default model/settings/bahasa. */
+  const pilihVoice = (v: NexabotVoiceOption) => {
+    setSpeakerId(v.id)
+    const next = applyVoiceDefaults(v, language)
+    setModel(next.model)
+    setSettings(next.settings)
+    setLanguage(next.language)
+  }
+
+  const gantiModel = (id: string) => {
+    setModel(id)
+    setLanguage(languageForModel(id, language))
+  }
+
+  const putarSample = (v: NexabotVoiceOption) => {
+    if (!v.sample) return
+    if (playingId === v.id) {
+      audioRef.current?.pause()
+      setPlayingId('')
+      return
+    }
+    if (!audioRef.current) audioRef.current = new Audio()
+    audioRef.current.src = v.sample
+    audioRef.current.onended = () => setPlayingId('')
+    void audioRef.current.play().then(() => setPlayingId(v.id)).catch(() => setPlayingId(''))
+  }
+
+  const hapusVoice = async (v: NexabotVoiceOption) => {
+    if (!window.confirm(`Hapus voice clone "${v.name}"?`)) return
+    setDeletingId(v.id)
+    try {
+      await deleteNexabotVoice(v.id, await buildAuth())
+      const tersimpan = bacaClonedTersimpan([]).filter((x) => x.id !== v.id)
+      try { localStorage.setItem(CLONED_KEY, JSON.stringify(tersimpan)) } catch { /* abaikan */ }
+      setVoices((prev) => prev.filter((x) => x.id !== v.id))
+      if (speakerId === v.id) setSpeakerId('')
+      addToast('Voice clone dihapus', 'success')
+    } catch (err: any) {
+      addToast(`⚠️ ${err?.message || 'Gagal menghapus voice'}`, 'error')
+    } finally {
+      setDeletingId('')
+    }
+  }
 
   const applyFile = async (f: File) => {
     setError(null)
@@ -389,8 +469,14 @@ export default function CloneVoicePage() {
       simpanClonedVoice(voice)
       addLog(`[3/3] ✅ Voice dibuat ✓ id=${voice.id || '-'}`, 'success')
       setCloned(voice)
-      setVoices((prev) => [{ ...voice }, ...prev.filter((v) => v.id !== voice.id)])
-      if (voice.id) setSpeakerId(voice.id)
+      setVoices((prev) => [{ ...voice, isCloned: true }, ...prev.filter((v) => v.id !== voice.id)])
+      if (voice.id) {
+        const next = applyVoiceDefaults(voice as NexabotVoiceOption, language)
+        setSpeakerId(voice.id)
+        setModel(next.model)
+        setSettings(next.settings)
+        setLanguage(next.language)
+      }
       addToast('Clone Voice selesai!', 'success')
       setStatusMsg('')
     } catch (err: any) {
@@ -443,7 +529,9 @@ export default function CloneVoicePage() {
       const url = await submitNexabotElevenLabs({
         speakerId,
         text: elText.trim(),
-        languageCode: 'id-ID',
+        languageCode: language,
+        model,
+        ...settings,
       }, auth)
       setElUrl(url)
       addLog('✅ Suara ElevenLabs selesai', 'success')
@@ -590,7 +678,9 @@ export default function CloneVoicePage() {
             <span className="px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-medium">
               {selectedVoice ? voiceLabel(selectedVoice) : 'belum ada suara dipilih'}
             </span>
-            <span className="text-[11px] text-muted-foreground">0,02 kredit per generate · {voices.length} suara</span>
+            <span className="text-[11px] text-muted-foreground">
+              {voiceModel(model)?.label || model} · {voices.length} suara
+            </span>
             <Button variant="ghost" onClick={loadVoices} disabled={voicesLoading || !authToken}>
               {voicesLoading ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <RefreshCw className="h-4 w-4 mr-1" />}
               Muat ulang
@@ -603,42 +693,168 @@ export default function CloneVoicePage() {
             </div>
           )}
 
-          <div className="mb-3">
-            <Label className="mb-2 block">Pilih suara</Label>
-            <input
-              value={voiceQuery}
-              onChange={(e) => setVoiceQuery(e.target.value)}
-              placeholder="Cari voice (mis. Marco, Jada, MiniMax)..."
-              className="w-full px-3 py-2 rounded-lg bg-surface-secondary border border-border text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50"
-            />
-            {/* Daftar kustom: popup <select> bawaan browser selalu putih. */}
-            <div className="mt-2 max-h-56 overflow-auto rounded-lg border border-border bg-surface-secondary">
-              {voiceOptions.length === 0 ? (
-                <div className="px-3 py-2 text-xs text-muted-foreground">
-                  {voicesLoading
-                    ? 'Memuat daftar suara...'
-                    : voicesError
-                      ? 'Daftar kosong — lihat pesan kuning di atas.'
-                      : 'Tidak ada voice cocok'}
-                </div>
-              ) : (
-                voiceOptions.map((v) => (
+          {/* Pustaka suara: scope, cari, filter gender/umur/karakter/skenario */}
+          <div className="mb-4 rounded-lg border border-border bg-surface-secondary/40 p-3">
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <div className="flex gap-1">
+                {(['library', 'mine'] as const).map((s) => (
                   <button
-                    key={`${v.id}-${v.name}`}
+                    key={s}
                     type="button"
-                    onClick={() => setSpeakerId(v.id)}
-                    className={`w-full text-left px-3 py-2 text-xs transition-colors ${
-                      speakerId === v.id
-                        ? 'bg-primary text-primary-foreground font-semibold'
-                        : 'text-foreground hover:bg-background'
+                    onClick={() => setFilterField('scope', s)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                      filter.scope === s
+                        ? 'bg-primary text-primary-foreground'
+                        : 'bg-surface-secondary text-muted-foreground hover:text-foreground'
                     }`}
                   >
-                    {voiceLabel(v)}
+                    {s === 'library' ? 'Semua suara' : 'Voice saya'}
                   </button>
-                ))
-              )}
+                ))}
+              </div>
+              <input
+                value={filter.query}
+                onChange={(e) => setFilterField('query', e.target.value)}
+                placeholder="Cari nama, karakter, skenario…"
+                className={`${inputClass} flex-1 min-w-[180px] !py-1.5 text-xs`}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mb-2">
+              {([
+                ['gender', 'Gender', opsiFilter.genders],
+                ['age', 'Umur', opsiFilter.ages],
+                ['character', 'Karakter', opsiFilter.characters],
+                ['scenario', 'Skenario', opsiFilter.scenarios],
+              ] as const).map(([key, label, options]) => (
+                <div key={key}>
+                  <Label className="mb-1 block text-[11px]">{label}</Label>
+                  <select
+                    value={filter[key]}
+                    onChange={(e) => setFilterField(key, e.target.value)}
+                    className={`${inputClass} !py-1.5 text-xs`}
+                  >
+                    <option value="">Semua</option>
+                    {options.map((o) => <option key={o} value={o}>{o}</option>)}
+                  </select>
+                </div>
+              ))}
+            </div>
+
+            {modelLanguages.length > 0 && !modelLanguages.includes(language) && (
+              <p className="mb-2 text-[11px] text-yellow-500">
+                ⚠️ Model aktif tidak mendukung bahasa ini — ganti model di panel pengaturan.
+              </p>
+            )}
+
+            <div className="max-h-60 overflow-auto rounded-lg border border-border bg-surface-secondary">
+              {voiceOptions.length === 0 ? (
+                <div className="px-3 py-6 text-center text-xs text-muted-foreground">
+                  {voicesLoading
+                    ? 'Memuat daftar suara...'
+                    : filter.scope === 'mine'
+                      ? 'Belum ada voice hasil clone.'
+                      : 'Tidak ada voice yang cocok dengan filter.'}
+                </div>
+              ) : voiceOptions.map((v) => (
+                <div
+                  key={`${v.id}-${v.name}`}
+                  className={`flex items-center gap-2 border-b border-border/50 px-2 py-1.5 ${
+                    speakerId === v.id ? 'bg-primary/10' : ''
+                  }`}
+                >
+                  <button type="button" onClick={() => pilihVoice(v)} className="min-w-0 flex-1 text-left">
+                    <span className="block truncate text-xs font-medium">{v.name}</span>
+                    <span className="block truncate text-[10px] text-muted-foreground">
+                      {[
+                        v.provider,
+                        v.gender,
+                        v.style,
+                        v.ages?.[0],
+                        ...(v.languages || []).slice(0, 2).map(voiceLanguageLabel),
+                      ].filter(Boolean).join(' · ')}
+                    </span>
+                  </button>
+                  {v.isCloned && (
+                    <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] uppercase text-primary">cloned</span>
+                  )}
+                  {v.sample && (
+                    <button
+                      type="button"
+                      onClick={() => putarSample(v)}
+                      className="shrink-0 rounded p-1 text-muted-foreground hover:text-primary"
+                      title={playingId === v.id ? 'Stop sample' : 'Dengarkan sample'}
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                  {v.isCloned && (
+                    <button
+                      type="button"
+                      onClick={() => void hapusVoice(v)}
+                      disabled={deletingId === v.id}
+                      className="shrink-0 rounded p-1 text-muted-foreground hover:text-red-500 disabled:opacity-50"
+                      title="Hapus voice clone"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
+
+          {/* Model & ekspresi — sama seperti panel "Model & expression" NexaBot */}
+          <details className="mb-4 rounded-lg border border-border bg-surface-secondary/40">
+            <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground">
+              <SlidersHorizontal className="mr-1 inline h-3.5 w-3.5" /> Model &amp; ekspresi
+            </summary>
+            <div className="space-y-3 px-3 pb-3">
+              <div>
+                <Label className="mb-1 block">Model</Label>
+                <select value={model} onChange={(e) => gantiModel(e.target.value)} className={inputClass}>
+                  {VOICE_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>{m.label} — {m.hint}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <Label className="mb-1 block">Bahasa output</Label>
+                <select value={language} onChange={(e) => setLanguage(e.target.value)} className={inputClass}>
+                  {modelLanguages.map((code) => (
+                    <option key={code} value={code}>{voiceLanguageLabel(code)}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                {([
+                  ['style', 'Style / expression', 0, 1, 0.05],
+                  ['stability', 'Stability', 0, 1, 0.05],
+                  ['similarityBoost', 'Clarity (similarity)', 0, 1, 0.05],
+                  ['speed', 'Speed', 0.7, 1.2, 0.05],
+                  ['pitch', 'Pitch', -12, 12, 1],
+                ] as const)
+                  .filter(([key]) => (selectedVoice?.features ? selectedVoice.features[key] !== false : true))
+                  .map(([key, label, min, max, step]) => (
+                    <label key={key} className="block">
+                      <span className="mb-1 flex justify-between text-[11px] text-muted-foreground">
+                        <span>{label}</span><span className="tabular-nums">{settings[key].toFixed(2)}</span>
+                      </span>
+                      <input
+                        type="range"
+                        min={min}
+                        max={max}
+                        step={step}
+                        value={settings[key]}
+                        onChange={(e) => setSettings((prev) => ({ ...prev, [key]: Number(e.target.value) } as VoiceSettings))}
+                        className="h-5 w-full cursor-pointer accent-primary"
+                      />
+                    </label>
+                  ))}
+              </div>
+              <p className="text-[10px] text-muted-foreground">Beberapa suara mengabaikan pengaturan yang tidak mereka dukung.</p>
+            </div>
+          </details>
 
           <textarea
             value={elText}

@@ -1028,7 +1028,30 @@ router.get('/voices', async (req: Request, res: Response) => {
   const pesan = `Daftar suara upstream menolak (HTTP ${statusTerakhir || 502}): ${teksTerakhir.slice(0, 160)}`
   if (kirimCadangan(pesan)) return
   return res.status(statusTerakhir || 502).json({ ok: false, error: pesan })
-})// Teks → suara ElevenLabs (0,02 kredit upstream; tarif lokal Rp 30).
+})
+
+// Hapus voice hasil clone: DELETE /api/generators/voices/:id (bundle live).
+router.delete('/voices/:id', async (req: Request, res: Response) => {
+  const auth = resolveUpstreamAuth(req, { membuatJob: true })
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key / X-Nexabot-Cookie header' })
+  }
+  const id = String(req.params.id || '').trim()
+  if (!id) return res.status(400).json({ ok: false, error: 'Voice ID wajib diisi' })
+
+  const hasil = await relayUpstream(res, 'generic', `${NEXABOT_BASE}/api/generators/voices/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { ...auth.headers, 'Accept': 'application/json' },
+  }, {
+    kredensialServer: auth.credential?.source === 'master',
+    credential: auth.credential,
+    accountId: auth.accountId,
+    cadangan: auth.cadangan,
+  })
+  if (hasil) return res.status(200).json({ ok: true })
+})
+
+// Teks → suara ElevenLabs (0,02 kredit upstream; tarif lokal Rp 30).
 router.post('/elevenlabs', async (req: Request, res: Response) => {
   const auth = resolveUpstreamAuth(req, { membuatJob: true })
   if (auth.antrean) {
@@ -1056,6 +1079,10 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
   }
 
   console.log(`[nexabot-local] POST /api/generators/voice (speaker: ${speakerId.slice(0, 40)}, ${teks.length} karakter)`)
+  // Kontrak bundle nexabot.id/voice-generator (3 Des 2026): model + lima
+  // pengaturan ekspresi ikut dikirim ke upstream, bahasa memakai kode `id-id`.
+  const angka = (v: any, fallback: number): number =>
+    typeof v === 'number' && Number.isFinite(v) ? v : fallback
   const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/generators/voice`, {
     method: 'POST',
     headers: {
@@ -1066,8 +1093,13 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
     body: JSON.stringify({
       text: teks,
       speakerId,
-      languageCode: body.languageCode || 'id-ID',
-      speed: typeof body.speed === 'number' ? body.speed : 1,
+      languageCode: String(body.languageCode || 'id-id'),
+      model: String(body.model || 'eleven_v4'),
+      style: angka(body.style, 0.35),
+      stability: angka(body.stability, 0.5),
+      similarityBoost: angka(body.similarityBoost, 0.75),
+      speed: angka(body.speed, 1),
+      pitch: angka(body.pitch, 0),
     }),
   }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, accountId: auth.accountId, cadangan: auth.cadangan })
   lepasReservasi(auth.accountId)
