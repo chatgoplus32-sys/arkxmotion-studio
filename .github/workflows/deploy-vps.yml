@@ -44,6 +44,15 @@ on:
         type: boolean
         default: false
 
+# Dua merge berdekatan bisa memicu dua run deploy nyaris bersamaan; keduanya
+# menyentuh repo VPS yang sama (git fetch/reset) sehingga saling menabrak
+# ("incorrect old value provided"). Antrikan per grup dan JANGAN batalkan run
+# yang sedang jalan — deploy yang terputus di tengah bisa meninggalkan proses
+# produksi separuh jalan.
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
