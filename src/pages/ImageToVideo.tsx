@@ -57,6 +57,7 @@ import { formatRp } from '@/lib/payment'
 import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
 import { runNexabotJobWithSessionFallback } from './image-to-video/nexabotSessionFallback'
 import { runWithNexabotThrottleRetry, NexabotResultError, NEXADANCE_PROMPT_MAX } from '@/lib/nexabot'
+import { nbMaxImages, nbValidateMedia } from '@/lib/nexabotMediaRules'
 import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadiness'
 
 // Voice default untuk mode Voice Over NexaBot — salah satu nama dari daftar
@@ -762,10 +763,11 @@ export default function ImageToVideoPage() {
 
   const handleRefChange = (files: FileList | null) => {
     if (!files) return
-    const newFiles = Array.from(files).slice(0, 4 - refFiles.length)
+    // 6 = 5 gambar ingredient (i2v) + 1 video referensi (r2v/extend).
+    const newFiles = Array.from(files).slice(0, 6 - refFiles.length)
     if (newFiles.length > 0) {
-      setRefFiles((prev) => [...prev, ...newFiles].slice(0, 4))
-      setRefUrls((prev) => [...prev, ...newFiles.map((f) => URL.createObjectURL(f))].slice(0, 4))
+      setRefFiles((prev) => [...prev, ...newFiles].slice(0, 6))
+      setRefUrls((prev) => [...prev, ...newFiles.map((f) => URL.createObjectURL(f))].slice(0, 6))
     }
   }
 
@@ -798,11 +800,11 @@ export default function ImageToVideoPage() {
     })
   }
 
-  // NexaBot: ganti kumpulan gambar input (sfv = 1, i2v = 1-3).
+  // NexaBot: ganti kumpulan gambar input (sfv = 1, i2v = 1-5).
   // Video referensi (r2v) dipertahankan — urutan refFiles selalu [gambar…, video?].
   const handleNbImagesChange = (files: FileList | null) => {
     if (!files || files.length === 0) return
-    const max = isNbI2V ? 3 : 1
+    const max = nbMaxImages(isNbI2V ? 'i2v' : 'sfv')
     const imgs = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, max)
     if (imgs.length === 0) return
     const video = refFiles.find((f) => f.type.startsWith('video/')) || null
@@ -1157,9 +1159,8 @@ export default function ImageToVideoPage() {
       const nbMode = currentModel?.apiModel
       const nbImages = [imgFile, startFrameFile, ...refFiles].filter((f): f is File => !!f && f.type.startsWith('image/'))
       const nbVideo = refFiles.find((f) => f.type.startsWith('video/'))
-      if (nbMode === 'sfv' && nbImages.length === 0) return 'Start Frame to Video butuh minimal 1 gambar input'
-      if (nbMode === 'i2v' && nbImages.length === 0) return 'Image to Video butuh minimal 1 gambar input'
-      if (nbMode === 'r2v' && !nbVideo) return 'Reference to Video butuh 1 video referensi'
+      const nbMediaErr = nbValidateMedia(nbMode, nbImages.length, nbVideo ? 1 : 0)
+      if (nbMediaErr) return nbMediaErr
       if (nbMode === 'nexadance') {
         // NexaDance 3.0 tidak menerima media sama sekali (mode t2v saja, update
         // 10 Nov 2026), tapi prompt dibatasi 2000 karakter oleh upstream — tolak
@@ -2639,15 +2640,16 @@ export default function ImageToVideoPage() {
 
             // NexaBot: mode = jenis yang dipilih user. Validasi media ketat
             // sesuai docs (media salah = job gagal di upstream setelah antre):
-            //   t2v tanpa media · sfv 1 gambar · i2v 1-3 gambar
+            //   t2v tanpa media · sfv 1 gambar · i2v 1-5 gambar
             //   r2v video:1 + gambar opsional 0-1 · extend 1 video (mp4)
             type NbMode = import('@/lib/nexabot').NexabotMode
             const nbMode: NbMode = (apiModel as NbMode) || 't2v'
             if (nbMode === 'sfv' && imageFiles.length !== 1) {
               throw new Error('Start Frame to Video butuh tepat 1 gambar — upload dulu di panel input.')
             }
-            if (nbMode === 'i2v' && (imageFiles.length < 1 || imageFiles.length > 3)) {
-              throw new Error('Ingredients to Video butuh 1-3 gambar.')
+            if (nbMode === 'i2v') {
+              const errMedia = nbValidateMedia(nbMode, imageFiles.length, 0)
+              if (errMedia) throw new Error(errMedia)
             }
             if (nbMode === 'r2v' && !videoFile) {
               throw new Error('Reference Video to Video butuh 1 video referensi — upload dulu di panel input.')
@@ -2657,7 +2659,7 @@ export default function ImageToVideoPage() {
             }
 
             // Media (base64 data URI) dibatasi sesuai aturan tiap mode:
-            //   sfv = 1 gambar start frame · i2v = 1-3 gambar
+            //   sfv = 1 gambar start frame · i2v = 1-5 gambar
             //   r2v = media[0]=video + 1 gambar opsional (Omni Flash 1.2)
             //   extend = 1 video sumber (mp4) · t2v = tanpa media
             const media: string[] = []
@@ -2668,7 +2670,7 @@ export default function ImageToVideoPage() {
               if (nbMode === 'sfv') {
                 if (imageFiles[0]) media.push(await fileToBase64(await compressForApi(imageFiles[0])))
               } else if (nbMode === 'i2v') {
-                for (const f of imageFiles.slice(0, 3)) {
+                for (const f of imageFiles.slice(0, nbMaxImages('i2v'))) {
                   media.push(await fileToBase64(await compressForApi(f)))
                 }
               } else if (nbMode === 'r2v') {
@@ -3711,7 +3713,7 @@ export default function ImageToVideoPage() {
                 isNbT2V ? 'Text to Video — tanpa input media'
                 : isNbNexadance ? `NexaDance 3.0 — tanpa input media (t2v saja)`
                 : isNbSFV ? 'Start Frame to Video — 1 gambar wajib'
-                : isNbI2V ? 'Ingredients to Video — 1-3 gambar'
+                : isNbI2V ? 'Ingredients to Video — 1-5 gambar'
                 : 'Reference Video to Video — 1 video (wajib) + 1 gambar (opsional)'
               }>
                 {!isNbT2V && !isNbNexadance && (
@@ -3739,7 +3741,7 @@ export default function ImageToVideoPage() {
                         <div>
                           <div className="text-3xl">🖼️</div>
                           <div className="text-sm mt-1">{isNbR2V ? 'Gambar pendamping (opsional)' : 'Tap atau tarik gambar (wajib)'}</div>
-                          <div className="text-[11px] text-muted-foreground">{isNbI2V ? '1-3 gambar · JPG / PNG / WEBP' : 'JPG / PNG / WEBP'}</div>
+                          <div className="text-[11px] text-muted-foreground">{isNbI2V ? '1-5 gambar · JPG / PNG / WEBP' : 'JPG / PNG / WEBP'}</div>
                         </div>
                       </button>
                     )}

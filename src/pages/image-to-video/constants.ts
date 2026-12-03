@@ -156,7 +156,7 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     // = omni_flash, jadi lima mode di bawah memakai model itu.
     { value: 'nb:t2v', label: '✍️ Text to Video — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 't2v' },
     { value: 'nb:sfv', label: '🖼️ Start Frame to Video — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 'sfv' },
-    { value: 'nb:i2v', label: '🧩 Ingredients to Video (1-3 img) — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 'i2v' },
+    { value: 'nb:i2v', label: '🧩 Ingredients to Video (1-5 img) — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 'i2v' },
     { value: 'nb:r2v', label: '🎬 Reference Video to Video — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 'r2v' },
     { value: 'nb:extend', label: '⏩ Extend Video (1 video) — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 'extend' },
     // NexaDance 3.0: disubmit lewat endpoint yang sama dengan model lain
