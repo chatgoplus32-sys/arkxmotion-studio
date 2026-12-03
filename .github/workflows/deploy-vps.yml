@@ -189,9 +189,7 @@ jobs:
             node scripts/check-undefined.mjs
 
             echo "🧪 Gerbang 1b — seluruh suite test..."
-            # Mode bridge dipakai server saat runtime, tapi test relay publicWeavy
-            # menguji jalur langsung — matikan hanya untuk proses test ini.
-            if ! WEAVY_BRIDGE_MODE=0 npm test; then
+            if ! npm test; then
               echo "❌ Deploy DIBATALKAN — ada test yang gagal. Versi lama tetap jalan."
               exit 1
             fi
