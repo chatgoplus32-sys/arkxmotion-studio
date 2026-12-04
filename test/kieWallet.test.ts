@@ -527,3 +527,115 @@ test('relay kunci server tanpa login ditolak 401', async () => {
   })
   assert.equal(res.status, 401)
 })
+
+// ─── Tombol "Migrasi Semua" ────────────────────────────────────────────────
+
+function ensureUser(id: number) {
+  db.prepare("INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (?, ?, 'x', ?, 'user', 1)")
+    .run(id, `user${id}@test.local`, `User ${id}`)
+}
+
+test('migrate-preview + migrate-all: semua user bersaldo > 0 pindah 1:1, RunningHub di-nol-kan', async () => {
+  for (const id of [3, 4, 5]) ensureUser(id)
+  db.prepare('INSERT INTO runninghub_balance (user_id, balance) VALUES (?, 10000)').run(3)
+  db.prepare('INSERT INTO runninghub_balance (user_id, balance) VALUES (?, 25000)').run(4)
+  db.prepare('INSERT INTO runninghub_balance (user_id, balance) VALUES (?, 0)').run(5)
+
+  const preview = await api('GET', '/api/kie-wallet/migrate-preview', { token: adminToken })
+  assert.equal(preview.status, 200)
+  assert.equal(preview.data.preview.toMigrateCount, 2)
+  assert.equal(preview.data.preview.toMigrateTotal, 35000)
+  assert.equal(preview.data.preview.alreadyMigratedCount, 0)
+  assert.equal(preview.data.preview.zeroBalanceCount, 1)
+  assert.equal(preview.data.preview.remainingRunninghubTotal, 35000)
+
+  const res = await api('POST', '/api/kie-wallet/migrate-all', { token: adminToken, body: {} })
+  assert.equal(res.status, 200)
+  assert.equal(res.data.migratedCount, 2)
+  assert.equal(res.data.totalMigrated, 35000)
+  assert.equal(res.data.processedCount, 2)
+  assert.equal(res.data.remainingCount, 0)
+  assert.equal(res.data.hasMore, false)
+  assert.deepEqual(res.data.errors, [])
+
+  const kie3 = db.prepare('SELECT balance FROM kie_balance WHERE user_id = ?').get(3) as { balance: number }
+  const kie4 = db.prepare('SELECT balance FROM kie_balance WHERE user_id = ?').get(4) as { balance: number }
+  assert.equal(kie3.balance, 10000)
+  assert.equal(kie4.balance, 25000)
+  const rh = db.prepare('SELECT COALESCE(SUM(balance), 0) AS t FROM runninghub_balance').get() as { t: number }
+  assert.equal(rh.t, 0)
+  const audit = db.prepare('SELECT COUNT(*) AS c FROM kie_balance_migrations').get() as { c: number }
+  assert.equal(audit.c, 2)
+
+  // Panggilan kedua: tidak ada lagi yang dimigrasi.
+  const res2 = await api('POST', '/api/kie-wallet/migrate-all', { token: adminToken, body: {} })
+  assert.equal(res2.data.migratedCount, 0)
+  assert.equal(res2.data.remainingCount, 0)
+  assert.equal(res2.data.hasMore, false)
+  const audit2 = db.prepare('SELECT COUNT(*) AS c FROM kie_balance_migrations').get() as { c: number }
+  assert.equal(audit2.c, 2)
+})
+
+test('migrate-all: user yang sudah dimigrasi dilewati tanpa dobel; saldo 0 dilewati', async () => {
+  for (const id of [3, 4, 5]) ensureUser(id)
+  db.prepare('INSERT INTO runninghub_balance (user_id, balance) VALUES (?, 20000)').run(3)
+  db.prepare('INSERT INTO runninghub_balance (user_id, balance) VALUES (?, 15000)').run(4)
+  db.prepare('INSERT INTO runninghub_balance (user_id, balance) VALUES (?, 0)').run(5)
+
+  const satu = await api('POST', '/api/kie-wallet/migrate', { token: adminToken, body: { user_id: 3 } })
+  assert.equal(satu.data.results[0].migrated, true)
+
+  const preview = await api('GET', '/api/kie-wallet/migrate-preview', { token: adminToken })
+  assert.equal(preview.data.preview.toMigrateCount, 1)
+  assert.equal(preview.data.preview.toMigrateTotal, 15000)
+  assert.equal(preview.data.preview.alreadyMigratedCount, 1)
+  assert.equal(preview.data.preview.zeroBalanceCount, 1)
+
+  const res = await api('POST', '/api/kie-wallet/migrate-all', { token: adminToken, body: {} })
+  assert.equal(res.data.migratedCount, 1)
+  assert.equal(res.data.totalMigrated, 15000)
+  assert.equal(res.data.skippedAlready, 1)
+  assert.equal(res.data.skippedZero, 1)
+  assert.equal(res.data.remainingCount, 0)
+  assert.equal(res.data.hasMore, false)
+
+  const kie3 = db.prepare('SELECT balance FROM kie_balance WHERE user_id = ?').get(3) as { balance: number }
+  const kie4 = db.prepare('SELECT balance FROM kie_balance WHERE user_id = ?').get(4) as { balance: number }
+  assert.equal(kie3.balance, 20000) // tidak dobel
+  assert.equal(kie4.balance, 15000)
+  const audit3 = db.prepare('SELECT COUNT(*) AS c FROM kie_balance_migrations WHERE user_id = ?').get(3) as { c: number }
+  assert.equal(audit3.c, 1)
+})
+
+test('migrate-all & migrate-preview ditolak untuk non-admin (403)', async () => {
+  const all = await api('POST', '/api/kie-wallet/migrate-all', { token: userToken, body: {} })
+  assert.equal(all.status, 403)
+  const preview = await api('GET', '/api/kie-wallet/migrate-preview', { token: userToken })
+  assert.equal(preview.status, 403)
+})
+
+test('migrate-all memproses per batch maks 100 dan melaporkan sisa', async () => {
+  for (let id = 10; id < 115; id++) {
+    ensureUser(id)
+    db.prepare('INSERT INTO runninghub_balance (user_id, balance) VALUES (?, 1000)').run(id)
+  }
+
+  const batch1 = await api('POST', '/api/kie-wallet/migrate-all', { token: adminToken, body: {} })
+  assert.equal(batch1.status, 200)
+  assert.equal(batch1.data.migratedCount, 100)
+  assert.equal(batch1.data.totalMigrated, 100000)
+  assert.equal(batch1.data.remainingCount, 5)
+  assert.equal(batch1.data.hasMore, true)
+
+  const batch2 = await api('POST', '/api/kie-wallet/migrate-all', { token: adminToken, body: {} })
+  assert.equal(batch2.data.migratedCount, 5)
+  assert.equal(batch2.data.totalMigrated, 5000)
+  assert.equal(batch2.data.remainingCount, 0)
+  assert.equal(batch2.data.hasMore, false)
+
+  const total = db.prepare('SELECT COALESCE(SUM(balance), 0) AS t FROM kie_balance WHERE user_id BETWEEN 10 AND 114').get() as { t: number }
+  assert.equal(total.t, 105000)
+  const preview = await api('GET', '/api/kie-wallet/migrate-preview', { token: adminToken })
+  assert.equal(preview.data.preview.toMigrateCount, 0)
+  assert.equal(preview.data.preview.remainingRunninghubTotal, 0)
+})

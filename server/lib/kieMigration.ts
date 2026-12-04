@@ -7,7 +7,9 @@
 //   - wallet Kie dalam Rupiah;
 //   - saldo RunningHub DI-NOL-KAN setelah migrasi.
 // Migrasi ini HANYA dijalankan admin lewat POST /api/kie-wallet/migrate
-// (bukan otomatis saat deploy, bukan saat server boot). Fungsinya di sini
+// (per user / daftar user) atau POST /api/kie-wallet/migrate-all (semua
+// member bersaldo, per batch — lihat migrateAllRunningHubToKie di bawah).
+// Bukan otomatis saat deploy, bukan saat server boot. Fungsinya di sini
 // murni logika + transaksi supaya bisa dites dengan SQLite sementara.
 //
 // Jaminan:
@@ -104,6 +106,129 @@ export function migrateRunningHubToKie(userId: number, adminId: number | null, n
     }
   })()
   return hasil
+}
+
+export interface KieMigrationPreview {
+  /** Member dengan saldo RunningHub > 0 yang belum pernah dimigrasi. */
+  toMigrateCount: number
+  /** Total Rupiah yang akan dipindahkan (1:1). */
+  toMigrateTotal: number
+  /** Member yang sudah punya baris audit 'completed' (sudah diproses, dilewati). */
+  alreadyMigratedCount: number
+  /** Baris saldo RunningHub 0 yang belum pernah dimigrasi (dilewati). */
+  zeroBalanceCount: number
+  /** Total saldo RunningHub semua member saat ini (sebelum migrasi). */
+  remainingRunninghubTotal: number
+}
+
+const MIGRATED_SQL = `EXISTS (
+  SELECT 1 FROM kie_balance_migrations m
+  WHERE m.user_id = b.user_id AND m.status = 'completed'
+)`
+
+/** Pratinjau migrasi semua: berapa member & berapa Rupiah yang akan pindah. */
+export function getKieMigrationPreview(): KieMigrationPreview {
+  const toMigrate = db.prepare(`
+    SELECT COUNT(*) AS c, COALESCE(SUM(b.balance), 0) AS t
+    FROM runninghub_balance b
+    JOIN users u ON u.id = b.user_id
+    WHERE b.balance > 0 AND NOT ${MIGRATED_SQL}
+  `).get() as { c: number; t: number }
+  const already = db.prepare(`
+    SELECT COUNT(*) AS c FROM kie_balance_migrations WHERE status = 'completed'
+  `).get() as { c: number }
+  const zero = db.prepare(`
+    SELECT COUNT(*) AS c
+    FROM runninghub_balance b
+    WHERE b.balance <= 0 AND NOT ${MIGRATED_SQL}
+  `).get() as { c: number }
+  const remaining = db.prepare(`
+    SELECT COALESCE(SUM(balance), 0) AS t FROM runninghub_balance
+  `).get() as { t: number }
+  return {
+    toMigrateCount: Number(toMigrate.c) || 0,
+    toMigrateTotal: Number(toMigrate.t) || 0,
+    alreadyMigratedCount: Number(already.c) || 0,
+    zeroBalanceCount: Number(zero.c) || 0,
+    remainingRunninghubTotal: Number(remaining.t) || 0,
+  }
+}
+
+export interface KieMigrateAllSummary {
+  /** Member yang saldonya benar-benar dipindahkan pada panggilan ini. */
+  migratedCount: number
+  /** Total Rupiah yang dipindahkan pada panggilan ini. */
+  totalMigrated: number
+  /** Member yang sudah dimigrasi sebelumnya (dilewati, dari pratinjau). */
+  skippedAlready: number
+  /** Baris saldo RunningHub 0 (dilewati, dari pratinjau). */
+  skippedZero: number
+  /** Per user yang gagal (user lain tetap diproses). */
+  errors: Array<{ userId: number; error: string }>
+  /** Jumlah kandidat yang diproses pada panggilan ini. */
+  processedCount: number
+  /** Member yang masih menunggu dimigrasi setelah panggilan ini. */
+  remainingCount: number
+  /** true bila masih ada yang menunggu — panggil lagi untuk batch berikut. */
+  hasMore: boolean
+}
+
+/** Satu batch migrasi semua (maks 100 member per panggilan). */
+export const KIE_MIGRATE_ALL_BATCH = 100
+
+/**
+ * Migrasi semua member bersaldo RunningHub > 0 yang belum pernah dimigrasi.
+ * Dibatasi satu batch per panggilan supaya satu request tidak menggantung
+ * terlalu lama bila member sangat banyak — pemanggil mengulang sampai
+ * `hasMore` false. Per user memakai migrateRunningHubToKie, jadi jaminan
+ * yang sama berlaku (1:1, transaksional per user, idempotent, RunningHub
+ * di-nol-kan, teraudit). Satu user gagal tidak membatalkan user lain.
+ */
+export function migrateAllRunningHubToKie(
+  adminId: number | null,
+  note = '',
+  limit = KIE_MIGRATE_ALL_BATCH,
+): KieMigrateAllSummary {
+  const batchLimit = Math.max(1, Math.min(KIE_MIGRATE_ALL_BATCH, Math.round(Number(limit) || KIE_MIGRATE_ALL_BATCH)))
+  const preview = getKieMigrationPreview()
+  const candidates = db.prepare(`
+    SELECT b.user_id AS user_id, b.balance AS balance
+    FROM runninghub_balance b
+    JOIN users u ON u.id = b.user_id
+    WHERE b.balance > 0 AND NOT ${MIGRATED_SQL}
+    ORDER BY b.user_id ASC
+    LIMIT ?
+  `).all(batchLimit) as Array<{ user_id: number; balance: number }>
+
+  let migratedCount = 0
+  let totalMigrated = 0
+  let skippedAlready = 0
+  const errors: Array<{ userId: number; error: string }> = []
+
+  for (const c of candidates) {
+    try {
+      const hasil = migrateRunningHubToKie(Number(c.user_id), adminId, note)
+      if (hasil.already) skippedAlready += 1
+      else if (hasil.migrated) {
+        migratedCount += 1
+        totalMigrated += hasil.kieAmount
+      }
+    } catch (err: any) {
+      errors.push({ userId: Number(c.user_id), error: err?.message || 'Migrasi gagal' })
+    }
+  }
+
+  const remaining = getKieMigrationPreview()
+  return {
+    migratedCount,
+    totalMigrated,
+    skippedAlready: preview.alreadyMigratedCount + skippedAlready,
+    skippedZero: preview.zeroBalanceCount,
+    errors,
+    processedCount: candidates.length,
+    remainingCount: remaining.toMigrateCount,
+    hasMore: remaining.toMigrateCount > 0,
+  }
 }
 
 /** Daftar audit migrasi (terbaru dulu) untuk halaman/endpoint admin. */

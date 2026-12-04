@@ -11,7 +11,7 @@ import { isAdminUser, keyEligibility } from '../lib/providerMasterKey.js'
 import { nextUniqueCode } from '../lib/qrisPayment.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
-import { listKieMigrations, migrateRunningHubToKie } from '../lib/kieMigration.js'
+import { getKieMigrationPreview, KIE_MIGRATE_ALL_BATCH, listKieMigrations, migrateAllRunningHubToKie, migrateRunningHubToKie } from '../lib/kieMigration.js'
 
 const router = Router()
 
@@ -205,6 +205,34 @@ router.post('/migrate', authenticateToken, requireAdmin, (req: AuthRequest, res:
     res.json({ ok: true, results })
   } catch (error) {
     console.error('Kie migrate error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// ─── Pratinjau + migrasi semua (admin only) ──────────────────────────────
+// Preview dipakai tombol "Migrasi Semua" di AdminTopup (tab Kie) supaya
+// admin melihat angka sebelum menekan tombol. Migrate-all memproses maks
+// 100 member per panggilan dan melaporkan sisa — UI mengulang sampai
+// hasMore false, jadi satu request tidak pernah menggantung lama.
+router.get('/migrate-preview', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
+  try {
+    res.json({ ok: true, preview: getKieMigrationPreview() })
+  } catch (error) {
+    console.error('Kie migrate preview error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/migrate-all', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
+  try {
+    const adminId = req.user?.id ?? null
+    const note = String(req.body?.note || '').trim().slice(0, 300)
+    const limit = Number(req.body?.limit) || KIE_MIGRATE_ALL_BATCH
+    const summary = migrateAllRunningHubToKie(adminId, note, limit)
+    console.log(`[kie-migrate-all] admin #${adminId} batch:`, JSON.stringify(summary))
+    res.json({ ok: true, ...summary })
+  } catch (error) {
+    console.error('Kie migrate-all error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
