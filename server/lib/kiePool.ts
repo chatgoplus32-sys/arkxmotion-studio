@@ -223,15 +223,21 @@ export function kiePoolCandidates(): KiePoolCandidate[] {
   return [...out.slice(mulai), ...out.slice(0, mulai)]
 }
 
-/** Ambil satu kandidat berdasarkan id (afinitas task). Null kalau tak layak. */
-export function kiePoolTokenById(id: number): KiePoolCandidate | null {
+/**
+ * Ambil satu kandidat berdasarkan id (afinitas task). Null kalau tak layak.
+ * `allowUnusable` dipakai untuk polling status: sebuah task terikat akun
+ * token pembuatnya, jadi polling harus memakai token itu walau pool sedang
+ * menandainya cooldown/rejected — polling tidak memakai kredit, dan memakai
+ * token lain hanya menghasilkan "task tidak ditemukan" yang menyesatkan.
+ */
+export function kiePoolTokenById(id: number, opts?: { allowUnusable?: boolean }): KiePoolCandidate | null {
   if (id === 0) {
     const env = envToken()
-    if (!env || envHealth.rejected) return null
+    if (!env || (envHealth.rejected && !opts?.allowUnusable)) return null
     return { id: 0, token: env, kind: 'key', label: 'Token env' }
   }
   const r = db.prepare('SELECT * FROM kie_master_token WHERE id = ?').get(id) as (KiePoolRow & { token: string }) | undefined
-  if (!r || r.status === 'rejected') return null
+  if (!r || (r.status === 'rejected' && !opts?.allowUnusable)) return null
   return { id: r.id, token: r.token, kind: 'key', label: r.label || `Token #${r.id}`, credit: r.credit_balance }
 }
 
@@ -275,6 +281,9 @@ export function kiePoolRecordCheck(id: number, hasil: { ok: boolean; creditBalan
   if (id === 0) {
     if (hasil.rejected) envHealth.rejected = true
     else if (hasil.ok) { envHealth.rejected = false; envHealth.cooldownUntil = 0 }
+    else if (typeof hasil.creditBalance === 'number' && hasil.creditBalance <= 0) {
+      envHealth.cooldownUntil = now + COOLDOWN_SALDO_MS
+    }
     envHealth.lastError = String(hasil.message || '').slice(0, 300)
     return
   }
@@ -284,19 +293,95 @@ export function kiePoolRecordCheck(id: number, hasil: { ok: boolean; creditBalan
     return
   }
   if (hasil.ok) {
-    db.prepare(
-      "UPDATE kie_master_token SET status = 'active', cooldown_until = 0, last_error = '', credit_balance = ?, credit_checked_at = ?, updated_at = ? WHERE id = ?",
-    ).run(hasil.creditBalance ?? null, now, now, id)
+    // Kredit 0 = token sudah habis: masuk cooldown 1 jam seperti token yang
+    // gagal submit karena saldo, supaya kiePoolCandidates() melewatinya
+    // (dan ringkasan "Siap pakai" tidak menghitungnya). Setelah cooldown
+    // lewat token ikut lagi — kalau operator sudah top up, generate jalan;
+    // kalau belum, submit berikutnya menandainya lagi.
+    if (typeof hasil.creditBalance === 'number' && hasil.creditBalance <= 0) {
+      db.prepare(
+        "UPDATE kie_master_token SET status = 'cooldown', cooldown_until = ?, last_error = ?, credit_balance = ?, credit_checked_at = ?, updated_at = ? WHERE id = ?",
+      ).run(now + COOLDOWN_SALDO_MS, 'Kredit Kie AI habis (0) — top up akun Kie lalu Cek lagi', hasil.creditBalance, now, now, id)
+      return
+    }
+    if (typeof hasil.creditBalance === 'number') {
+      db.prepare(
+        "UPDATE kie_master_token SET status = 'active', cooldown_until = 0, last_error = '', credit_balance = ?, credit_checked_at = ?, updated_at = ? WHERE id = ?",
+      ).run(hasil.creditBalance, now, now, id)
+    } else {
+      // Probe OK tapi angka kredit tidak terbaca: jangan timpa snapshot lama
+      // dengan null — biarkan nilai terakhir tetap tampil di System Setting.
+      db.prepare(
+        "UPDATE kie_master_token SET status = 'active', cooldown_until = 0, last_error = '', updated_at = ? WHERE id = ?",
+      ).run(now, id)
+    }
   } else {
+    // Probe gagal TAPI kredit terbaca 0 (mis. Kie menjawab 402): token sudah
+    // habis — masuk cooldown dan simpan snapshot 0 supaya System Setting
+    // menampilkan angkanya, bukan '—'.
+    if (typeof hasil.creditBalance === 'number' && hasil.creditBalance <= 0) {
+      db.prepare(
+        "UPDATE kie_master_token SET status = 'cooldown', cooldown_until = ?, last_error = ?, credit_balance = ?, credit_checked_at = ?, updated_at = ? WHERE id = ?",
+      ).run(now + COOLDOWN_SALDO_MS, String(hasil.message || '').slice(0, 300), hasil.creditBalance, now, now, id)
+      return
+    }
     db.prepare('UPDATE kie_master_token SET last_error = ?, updated_at = ? WHERE id = ?')
       .run(String(hasil.message || '').slice(0, 300), now, id)
   }
 }
 
 /**
+ * Baca sisa kredit dari respons Kie.
+ *
+ * Format resmi (docs.kie.ai, Common API): `GET /api/v1/chat/credit`
+ * mengembalikan `{"code":200,"msg":"success","data":100.5}` — `data` adalah
+ * ANGKA mentah, bukan objek. Kode lama hanya membaca field objek
+ * (`balance`/`credit`/...) dari `data`, jadi angka itu tidak pernah ketemu
+ * dan credit_balance selalu null → System Setting menampilkan '—'.
+ * Fungsi ini menangani angka mentah, string numerik, maupun objek.
+ */
+export function parseKieCreditBalance(data: unknown): number | null {
+  const asNumber = (v: unknown): number | null => {
+    if (typeof v === 'number' && Number.isFinite(v)) return v
+    if (typeof v === 'string' && v.trim() !== '') {
+      const n = Number(v.trim())
+      if (Number.isFinite(n)) return n
+    }
+    return null
+  }
+  if (data == null) return null
+  const direct = asNumber(data)
+  if (direct !== null) return direct
+  if (typeof data === 'object') {
+    const d = (data as any)?.data ?? data
+    const fromData = asNumber(d)
+    if (fromData !== null) return fromData
+    if (d && typeof d === 'object') {
+      for (const f of ['balance', 'credit', 'credits', 'remaining', 'remainingCredits', 'creditBalance', 'availableCredits']) {
+        const num = asNumber(d[f])
+        if (num !== null) return num
+      }
+    }
+  }
+  return null
+}
+
+/** Kode bisnis Kie dari body respons (angka), kalau ada. */
+export function kieBodyCode(data: unknown): number | null {
+  const raw = (data as any)?.code
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw
+  if (typeof raw === 'string' && /^\d+$/.test(raw.trim())) return Number(raw.trim())
+  return null
+}
+
+/**
  * Probe satu token ke endpoint kredit Kie. Dipakai tombol Cek / Cek Semua di
  * System Setting. 401/403 = token ditolak permanen; selain itu gangguan
  * sementara (token belum tentu salah).
+ *
+ * Kie mengembalikan error sebagai HTTP 200 + kode di body
+ * (`{"code":401,...}`, `{"code":402,...}` — lihat docs.kie.ai), jadi kode
+ * body harus diperiksa, bukan hanya status HTTP.
  */
 export async function kieProbePoolToken(
   token: string,
@@ -310,18 +395,19 @@ export async function kieProbePoolToken(
       signal: AbortSignal.timeout(20_000),
     })
     const data: any = await res.json().catch(() => null)
-    if (res.status === 401 || res.status === 403) {
+    const code = kieBodyCode(data)
+    const effStatus = code ?? res.status
+    if (effStatus === 401 || effStatus === 403) {
       return { ok: false, creditBalance: null, rejected: true, message: 'Token ditolak Kie AI (401/403) — ganti token baru' }
     }
-    if (!res.ok || (data && (data.code !== undefined && data.code !== 200 && data.code !== '200'))) {
-      return { ok: false, creditBalance: null, rejected: false, message: `Kie AI tidak membalas OK (HTTP ${res.status}) — coba lagi` }
+    if (effStatus === 402) {
+      return { ok: false, creditBalance: 0, rejected: false, message: 'Kredit Kie AI habis (402) — top up akun Kie lalu Cek lagi' }
     }
-    const d = data?.data && typeof data.data === 'object' ? data.data : data
-    let credit: number | null = null
-    for (const f of ['balance', 'credit', 'credits', 'remaining']) {
-      const num = Number(d?.[f])
-      if (Number.isFinite(num)) { credit = num; break }
+    if (!res.ok || (code !== null && code !== 200)) {
+      const msg = String(data?.msg || data?.error || '')
+      return { ok: false, creditBalance: null, rejected: false, message: msg ? `Kie AI: ${msg}` : `Kie AI tidak membalas OK (HTTP ${res.status}) — coba lagi` }
     }
+    const credit = parseKieCreditBalance(data)
     return { ok: true, creditBalance: credit, rejected: false, message: credit !== null ? `Token valid · sisa ${credit} kredit Kie` : 'Token valid' }
   } catch (err: any) {
     return { ok: false, creditBalance: null, rejected: false, message: `Gagal terhubung ke Kie AI: ${err?.message || err}` }

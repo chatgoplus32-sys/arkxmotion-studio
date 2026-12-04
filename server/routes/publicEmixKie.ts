@@ -5,6 +5,7 @@ import { isAdminUser, keyEligibility } from '../lib/providerMasterKey.js'
 import { claimChargeTicket, noteChargeTicketJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
 import {
+  kieBodyCode,
   kiePoolCandidates,
   kiePoolMarkFailure,
   kiePoolMarkSuccess,
@@ -69,11 +70,29 @@ function kieTokenForRead(taskId?: string): KiePoolCandidate | null {
   if (taskId) {
     const id = kieTaskTokenId(taskId)
     if (id !== null) {
-      const tetap = kiePoolTokenById(id)
+      // Polling tidak memakai kredit: pakai token pembuat task walau pool
+      // sedang menandainya cooldown/rejected. Token lain tidak mengenal
+      // task ini — fallback ke token lain hanya menghasilkan error yang
+      // menyesatkan ("task tidak ditemukan") untuk job yang sebenarnya sehat.
+      const tetap = kiePoolTokenById(id, { allowUnusable: true })
       if (tetap) return tetap
     }
   }
   return kiePoolCandidates()[0] ?? null
+}
+
+/**
+ * Status efektif panggilan upstream. Kie mengembalikan error sebagai
+ * HTTP 200 + kode di body (`{"code":402,"msg":"Insufficient credits"}` —
+ * docs.kie.ai), jadi klasifikasi kegagalan (invalid / saldo habis / rate
+ * limit / validasi) harus memakai kode body bila ada, bukan status HTTP.
+ */
+function effectiveStatus(data: any, httpStatus: number): number {
+  return kieBodyCode(data) ?? httpStatus
+}
+
+function isCreditErrorMessage(msg: string): boolean {
+  return /insufficient|not enough|balance|credit|quota|top.?up|402/i.test(msg)
 }
 
 router.post('/', async (req: Request, res: Response) => {
@@ -182,7 +201,7 @@ router.post('/', async (req: Request, res: Response) => {
       const data: any = await upstream.json().catch(() => null)
       const url = String(data?.data?.downloadUrl || '')
       if (!upstream.ok || (data?.code && data.code !== 200) || !url) {
-        if (isServerKey && poolToken && (upstream.status === 401 || upstream.status === 403)) {
+        if (isServerKey && poolToken && [401, 403].includes(effectiveStatus(data, upstream.status))) {
           kiePoolMarkFailure(poolToken.id, 'invalid', errorOf(data, upstream.status))
         }
         return res.status(200).json({ ok: false, error: errorOf(data, upstream.status), data })
@@ -215,8 +234,12 @@ router.post('/', async (req: Request, res: Response) => {
       }
 
       // Jalur kunci server: coba token pool bergilir sampai ada yang diterima.
-      // Token yang ditolak (401/403) atau kehabisan kredit dilewati; token
-      // sehat yang menerima job dicatat afinitasnya untuk polling.
+      // Token yang ditolak (401/403) atau kehabisan kredit (402 / pesan
+      // insufficient credit) ditandai lalu dilewati ke token berikutnya;
+      // token sehat yang menerima job dicatat afinitasnya untuk polling.
+      // Satu generate = satu tiket /deduct: rotasi di dalam loop ini tidak
+      // memotong saldo dua kali, dan bila SEMUA token habis/ditolak, saldo
+      // dikembalikan penuh (refundServerTicket di bawah).
       const candidates = kiePoolCandidates()
       if (candidates.length === 0) {
         refundServerTicket()
@@ -241,7 +264,8 @@ router.post('/', async (req: Request, res: Response) => {
           break
         }
         const data: any = await upstream.json().catch(() => null)
-        if (upstream.ok && (!data?.code || data.code === 200)) {
+        const bodyCode = kieBodyCode(data)
+        if (upstream.ok && (bodyCode === null || bodyCode === 200)) {
           kiePoolMarkSuccess(cand.id)
           const task = data?.data?.taskId || data?.data?.task_id || data?.data?.id || data?.taskId
           if (task) kieRememberTaskToken(String(task), cand.id)
@@ -253,22 +277,27 @@ router.post('/', async (req: Request, res: Response) => {
         lastError = errorOf(data, upstream.status)
         lastData = data
         const msg = String(data?.msg || data?.error || lastError)
-        if (upstream.status === 401 || upstream.status === 403 || /invalid|unauthor|expired|api.?key/i.test(msg)) {
+        // Kie mengembalikan error sebagai HTTP 200 + kode di body, jadi
+        // klasifikasi memakai status efektif (kode body bila ada).
+        const eff = effectiveStatus(data, upstream.status)
+        if (eff === 401 || eff === 403 || /invalid|unauthor|expired|api.?key/i.test(msg)) {
           kiePoolMarkFailure(cand.id, 'invalid', msg)
           continue
         }
-        if (/insufficient|not enough|balance|credit|quota|top.?up|402/i.test(msg)) {
+        if (eff === 402 || isCreditErrorMessage(msg)) {
+          // Kredit token ini habis → cooldown 1 jam, pindah ke token berikut.
           kiePoolMarkFailure(cand.id, 'saldo', msg)
           continue
         }
-        if ([400, 402, 404, 409, 422].includes(upstream.status)) {
-          // Ditolak sebelum job dibuat — kembalikan saldo, jangan coba token lain.
-          refundServerTicket()
-          return res.status(200).json({ ok: false, error: lastError, data })
-        }
-        if (upstream.status === 429) {
+        if (eff === 429) {
           kiePoolMarkFailure(cand.id, 'rate', msg)
           continue
+        }
+        if (eff >= 400 && eff < 500) {
+          // Ditolak sebelum job dibuat (validasi/payload) — kembalikan saldo,
+          // jangan coba token lain (token lain akan ditolak dengan cara sama).
+          refundServerTicket()
+          return res.status(200).json({ ok: false, error: lastError, data })
         }
         // 5xx / lainnya: ambigu (job bisa saja terbentuk) — berhenti, tiket
         // tetap terpakai; klien bisa refund lewat /api/kie-wallet/refund.
@@ -290,7 +319,7 @@ router.post('/', async (req: Request, res: Response) => {
       })
       const data: any = await upstream.json().catch(() => null)
       if (!upstream.ok || (data?.code && data.code !== 200)) {
-        if (isServerKey && poolToken && (upstream.status === 401 || upstream.status === 403)) {
+        if (isServerKey && poolToken && [401, 403].includes(effectiveStatus(data, upstream.status))) {
           kiePoolMarkFailure(poolToken.id, 'invalid', errorOf(data, upstream.status))
         }
         return res.status(200).json({ ok: false, error: errorOf(data, upstream.status), data })
@@ -310,7 +339,7 @@ router.post('/', async (req: Request, res: Response) => {
       })
       const data: any = await upstream.json().catch(() => null)
       if (!upstream.ok || (data?.code && data.code !== 200)) {
-        if (isServerKey && poolToken && (upstream.status === 401 || upstream.status === 403)) {
+        if (isServerKey && poolToken && [401, 403].includes(effectiveStatus(data, upstream.status))) {
           kiePoolMarkFailure(poolToken.id, 'invalid', errorOf(data, upstream.status))
         }
         return res.status(200).json({ ok: false, error: errorOf(data, upstream.status), data })

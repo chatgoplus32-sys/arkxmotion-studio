@@ -8,6 +8,11 @@
 //      nilai token tidak pernah keluar lewat API admin;
 //   5. relay /api/public/emixkie dengan sentinel kunci server: submit memakai
 //      token pool + tiket /deduct, polling memakai token yang sama (afinitas).
+//   6. probe credit Kie (data angka mentah docs.kie.ai) tersimpan & tampil di
+//      System Setting; token credit 0 → cooldown & dilewati kandidat.
+//   7. auto rotate saat generate: token credit habis saat submit (402 body)
+//      → pindah token berikut, deduct sekali; semua token habis → gagal jelas
+//      + refund; dua submit berurutan memakai token pertama yang berbeda.
 import test, { after, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -30,7 +35,7 @@ const kieWalletRoutes = (await import('../server/routes/kieWallet.js')).default
 const adminTopupRoutes = (await import('../server/routes/adminTopup.js')).default
 const adminRoutes = (await import('../server/routes/admin.js')).default
 const publicEmixKieRoutes = (await import('../server/routes/publicEmixKie.js')).default
-const { kiePoolAddBulk, kiePoolCandidates, kiePoolTokenById } = await import('../server/lib/kiePool.js')
+const { kiePoolAddBulk, kiePoolCandidates, kiePoolTokenById, parseKieCreditBalance } = await import('../server/lib/kiePool.js')
 const { providerUnitCharge } = await import('../server/lib/providerPricing.js')
 
 const USER_ID = 1
@@ -300,6 +305,220 @@ test('relay kunci server: submit memakai token pool + tiket deduct, status memak
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+test('parseKieCreditBalance: data angka mentah, objek, string', () => {
+  // Format resmi Kie (docs.kie.ai): {"code":200,"data":100.5} — data ANGKA.
+  assert.equal(parseKieCreditBalance({ code: 200, msg: 'success', data: 100.5 }), 100.5)
+  assert.equal(parseKieCreditBalance({ code: 200, data: { balance: 42 } }), 42)
+  assert.equal(parseKieCreditBalance({ code: 200, data: { credits: 7 } }), 7)
+  assert.equal(parseKieCreditBalance({ code: 200, data: '12.5' }), 12.5)
+  assert.equal(parseKieCreditBalance({ code: 200, data: null }), null)
+  assert.equal(parseKieCreditBalance(50), 50)
+  assert.equal(parseKieCreditBalance(null), null)
+})
+
+/** Mock fetch upstream Kie; request ke server lokal diteruskan ke fetch asli. */
+function mockKieFetch(handler: (url: string, init: any) => Response | null) {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (input: any, init: any) => {
+    const url = String(input)
+    if (url.startsWith(base)) return originalFetch(input, init)
+    const res = handler(url, init)
+    if (res) return res
+    return new Response(JSON.stringify({ code: 404, msg: 'not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+  return () => { globalThis.fetch = originalFetch }
+}
+
+function jsonRes(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+const SUBMIT_BODY = {
+  action: 'submit', provider: 'kie', apiKey: '__arkxmotion_server_key__',
+  payload: { model: 'kling-2.6/motion-control', input: { input_urls: ['https://x/img.jpg'], video_urls: ['https://x/vid.mp4'] } },
+}
+
+async function deductSatuSlot() {
+  const deduct = await api('POST', '/api/kie-wallet/deduct', {
+    token: userToken,
+    body: { model: 'kie:kling-2.6-motion', quantity: 1 },
+  })
+  assert.equal(deduct.status, 200)
+  return deduct.data.usage_id as number
+}
+
+test('probe credit Kie: data angka mentah tersimpan & tampil di GET pool', async () => {
+  kiePoolAddBulk('probe-token-1\nprobe-token-2', 'Probe uji')
+  const list0 = await api('GET', '/api/admin/kie/pool', { token: adminToken })
+  assert.equal(list0.data.tokens.length, 2)
+  const [t1, t2] = list0.data.tokens
+  assert.equal(t1.credit_balance, null)
+
+  const restore = mockKieFetch((url, init) => {
+    if (!url.includes('/chat/credit')) return null
+    const auth = String(init?.headers?.Authorization || '')
+    const credit = auth.includes('probe-token-1') ? 100.5 : { balance: 42 }
+    return jsonRes({ code: 200, msg: 'success', data: credit })
+  })
+  try {
+    const c1 = await api('POST', `/api/admin/kie/pool/${t1.id}/check`, { token: adminToken })
+    assert.equal(c1.status, 200)
+    assert.equal(c1.data.check.ok, true)
+    assert.equal(c1.data.check.creditBalance, 100.5)
+    const c2 = await api('POST', `/api/admin/kie/pool/${t2.id}/check`, { token: adminToken })
+    assert.equal(c2.data.check.creditBalance, 42)
+  } finally { restore() }
+
+  const list = await api('GET', '/api/admin/kie/pool', { token: adminToken })
+  const byId = new Map<number, any>(list.data.tokens.map((t: any) => [t.id, t] as [number, any]))
+  assert.equal(byId.get(t1.id).credit_balance, 100.5)
+  assert.ok(byId.get(t1.id).credit_checked_at)
+  assert.equal(byId.get(t2.id).credit_balance, 42)
+  assert.ok(byId.get(t2.id).credit_checked_at)
+  assert.ok(!JSON.stringify(list.data).includes('probe-token-1'))
+  assert.ok(!JSON.stringify(list.data).includes('probe-token-2'))
+})
+
+test('probe credit 0 → token cooldown & dilewati kandidat; body code 401 → rejected', async () => {
+  kiePoolAddBulk('habis-token\njelek-token', 'Probe uji')
+  const list0 = await api('GET', '/api/admin/kie/pool', { token: adminToken })
+  const [t1, t2] = list0.data.tokens
+
+  const restore = mockKieFetch((url, init) => {
+    if (!url.includes('/chat/credit')) return null
+    const auth = String(init?.headers?.Authorization || '')
+    if (auth.includes('habis-token')) return jsonRes({ code: 200, msg: 'success', data: 0 })
+    // Kie mengembalikan error sebagai HTTP 200 + kode di body.
+    return jsonRes({ code: 401, msg: 'Unauthorized' })
+  })
+  try {
+    const c1 = await api('POST', `/api/admin/kie/pool/${t1.id}/check`, { token: adminToken })
+    assert.equal(c1.data.check.ok, true)
+    assert.equal(c1.data.check.creditBalance, 0)
+    const c2 = await api('POST', `/api/admin/kie/pool/${t2.id}/check`, { token: adminToken })
+    assert.equal(c2.data.check.ok, false)
+    assert.equal(c2.data.check.rejected, true)
+  } finally { restore() }
+
+  const row1 = db.prepare('SELECT * FROM kie_master_token WHERE id = ?').get(t1.id) as any
+  assert.equal(row1.status, 'cooldown')
+  assert.ok(row1.cooldown_until > Date.now())
+  assert.equal(row1.credit_balance, 0)
+  const row2 = db.prepare('SELECT * FROM kie_master_token WHERE id = ?').get(t2.id) as any
+  assert.equal(row2.status, 'rejected')
+  const kandidat = kiePoolCandidates()
+  assert.ok(!kandidat.some((k) => k.token === 'habis-token'))
+  assert.ok(!kandidat.some((k) => k.token === 'jelek-token'))
+})
+
+test('auto rotate saat submit: token pertama credit habis (402 body) → token kedua berhasil, deduct sekali', async () => {
+  kiePoolAddBulk('rot-token-1\nrot-token-2', 'Rotasi uji')
+  db.prepare('INSERT INTO kie_balance (user_id, balance) VALUES (?, 25000)').run(USER_ID)
+
+  const calls: string[] = []
+  const restore = mockKieFetch((url, init) => {
+    if (url.includes('/jobs/createTask')) {
+      const auth = String(init?.headers?.Authorization || '')
+      calls.push(auth)
+      // Percobaan pertama (token apa pun yang dipilih round-robin) ditolak
+      // Kie dengan HTTP 200 + code 402 — format error resmi Kie.
+      if (calls.length === 1) return jsonRes({ code: 402, msg: 'Insufficient credits' })
+      return jsonRes({ code: 200, data: { taskId: 'kie-task-rot' } })
+    }
+    if (url.includes('/jobs/recordInfo')) {
+      return jsonRes({ code: 200, data: { state: 'success', resultUrls: ['https://cdn.example/hasil.mp4'] } })
+    }
+    return null
+  })
+  try {
+    const usageId = await deductSatuSlot()
+    const submit = await api('POST', '/api/public/emixkie', {
+      headers: { 'X-App-Token': userToken, 'X-Provider-Charge': String(usageId) },
+      body: SUBMIT_BODY,
+    })
+    assert.equal(submit.status, 200)
+    assert.equal(submit.data.ok, true)
+    assert.equal(submit.data.data.taskId, 'kie-task-rot')
+    assert.equal(calls.length, 2)
+    assert.notEqual(calls[0], calls[1])
+
+    // Token pertama ditandai saldo habis (cooldown 1 jam); token kedua
+    // dicatat sebagai afinitas task.
+    const tokenPertama = calls[0].replace('Bearer ', '')
+    const tokenKedua = calls[1].replace('Bearer ', '')
+    const row1 = db.prepare('SELECT * FROM kie_master_token WHERE token = ?').get(tokenPertama) as any
+    assert.equal(row1.status, 'cooldown')
+    assert.ok(row1.cooldown_until > Date.now())
+    const affinity = db.prepare('SELECT * FROM kie_task_token WHERE task_id = ?').get('kie-task-rot') as any
+    const row2 = db.prepare('SELECT * FROM kie_master_token WHERE token = ?').get(tokenKedua) as any
+    assert.equal(affinity.token_id, row2.id)
+
+    // Deduct tepat sekali untuk generate yang berhasil.
+    const bal = await api('GET', '/api/kie-wallet/balance', { token: userToken })
+    assert.equal(bal.data.balance, 23500)
+
+    // Polling memakai token kedua (yang berhasil submit), bukan token pertama.
+    const status = await api('POST', '/api/public/emixkie', {
+      headers: { 'X-App-Token': userToken },
+      body: { action: 'status', provider: 'kie', apiKey: '__arkxmotion_server_key__', taskId: 'kie-task-rot' },
+    })
+    assert.equal(status.status, 200)
+    assert.equal(status.data.ok, true)
+  } finally { restore() }
+})
+
+test('auto rotate round-robin: dua submit berurutan memakai token pertama yang berbeda', async () => {
+  kiePoolAddBulk('rr-token-1\nrr-token-2', 'RR uji')
+  db.prepare('INSERT INTO kie_balance (user_id, balance) VALUES (?, 25000)').run(USER_ID)
+
+  const firstAuths: string[] = []
+  const restore = mockKieFetch((url, init) => {
+    if (url.includes('/jobs/createTask')) {
+      firstAuths.push(String(init?.headers?.Authorization || ''))
+      return jsonRes({ code: 200, data: { taskId: `kie-task-rr-${firstAuths.length}` } })
+    }
+    return null
+  })
+  try {
+    for (let i = 0; i < 2; i++) {
+      const usageId = await deductSatuSlot()
+      const submit = await api('POST', '/api/public/emixkie', {
+        headers: { 'X-App-Token': userToken, 'X-Provider-Charge': String(usageId) },
+        body: SUBMIT_BODY,
+      })
+      assert.equal(submit.data.ok, true)
+    }
+    assert.equal(firstAuths.length, 2)
+    assert.notEqual(firstAuths[0], firstAuths[1])
+  } finally { restore() }
+})
+
+test('semua token credit habis → generate gagal jelas + saldo dikembalikan', async () => {
+  kiePoolAddBulk('kering-1\nkering-2', 'Kering uji')
+  db.prepare('INSERT INTO kie_balance (user_id, balance) VALUES (?, 25000)').run(USER_ID)
+
+  const restore = mockKieFetch((url) => {
+    if (url.includes('/jobs/createTask')) return jsonRes({ code: 402, msg: 'Insufficient credits' })
+    return null
+  })
+  try {
+    const usageId = await deductSatuSlot()
+    const submit = await api('POST', '/api/public/emixkie', {
+      headers: { 'X-App-Token': userToken, 'X-Provider-Charge': String(usageId) },
+      body: SUBMIT_BODY,
+    })
+    assert.equal(submit.status, 200)
+    assert.equal(submit.data.ok, false)
+    assert.match(String(submit.data.error || ''), /credit/i)
+    // Saldo kembali utuh: deduct 1500 lalu refund otomatis karena semua
+    // token ditolak sebelum ada job yang terbentuk.
+    const bal = await api('GET', '/api/kie-wallet/balance', { token: userToken })
+    assert.equal(bal.data.balance, 25000)
+    const rows = db.prepare("SELECT status FROM kie_master_token WHERE status = 'cooldown'").all() as any[]
+    assert.equal(rows.length, 2)
+  } finally { restore() }
 })
 
 test('relay kunci server tanpa login ditolak 401', async () => {
