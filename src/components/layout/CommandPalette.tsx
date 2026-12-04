@@ -8,7 +8,7 @@ import {
   Command as CommandIcon, X, ChevronRight, Waves,
   BarChart3, Activity, Users, Coins, CreditCard, FileText,
   ListOrdered, MailPlus, Share2, FileCog, Eraser, Shirt, Globe, HeartPulse,
-  Clapperboard, Wallet, KeyRound, ClipboardCheck, Bell, SlidersHorizontal, Puzzle,
+  Clapperboard, Wallet, KeyRound, ClipboardCheck, Bell, SlidersHorizontal, Puzzle, Scissors,
   type LucideIcon,
 } from 'lucide-react'
 import { trackCmdUse, topFrequent } from '@/lib/cmdUsage'
@@ -34,6 +34,8 @@ const COMMANDS: CmdItem[] = [
   { id: 'addon', label: 'Add-on Akun', keywords: ['addon','tambah','akun','member'], route: '/addon-akun', icon: MailPlus, group: 'Navigasi' },
   { id: 'affiliate', label: 'Affiliate Tools', keywords: ['afiliasi','affiliate','referral','komisi'], route: '/tools/affiliate', icon: Share2, group: 'Navigasi' },
   { id: 'metadata', label: 'Metadata Cleaner', keywords: ['metadata','exif','hapus','bersihkan'], route: '/tools/metadata-cleaner', icon: FileCog, group: 'Navigasi' },
+  { id: 'clipper', label: 'Clipper', keywords: ['clipper','cuplik','klip','shorts','reels','potong','youtube'], route: '/tools/clipper', icon: Scissors, group: 'Navigasi' },
+  { id: 'clipper-topup', label: 'Top Up Clipper', keywords: ['topup','clipper','cuplik','saldo','unlimited','isi'], route: '/topup/clipper', icon: Wallet, group: 'Navigasi' },
   { id: 'plugins', label: 'Plugins', keywords: ['plugin','ekstensi','extension'], route: '/plugins', icon: Puzzle, group: 'Navigasi' },
   { id: 'motion', label: 'Motion Control', keywords: ['motion','dance','gerakan','transfer'], route: '/generate/motion', icon: Video, group: 'Generate' },
   { id: 'image-to-video', label: 'Image to Video', keywords: ['image','gambar','animate','foto'], route: '/generate/image-to-video', icon: Image, group: 'Generate' },
