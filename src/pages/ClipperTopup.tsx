@@ -21,7 +21,7 @@ export default function ClipperTopupPage() {
   const addToast = useToastStore((s) => s.addToast)
 
   const [balance, setBalance] = useState(0)
-  const [clipPrice, setClipPrice] = useState(1500)
+  const [clipPrice, setClipPrice] = useState(700)
   const [presets, setPresets] = useState<number[]>(CLIPPER_PRESET_FALLBACKS)
   const [minTopup, setMinTopup] = useState(CLIPPER_MIN_TOPUP_FALLBACK)
   const [maxTopup, setMaxTopup] = useState(CLIPPER_MAX_TOPUP_FALLBACK)

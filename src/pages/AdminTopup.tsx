@@ -83,13 +83,13 @@ export default function AdminTopupPage() {
   const [actionLoading, setActionLoading] = useState<number | null>(null)
   // Wallet mana yang sedang dibuka: CreatePulse (Rp), NexaBot (Rp), Seavi (token),
   // atau manual untuk provider tanpa dompet (Roboneo/Framia, dll.).
-  const [provider, setProvider] = useState<'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'manual'>('createpulse')
+  const [provider, setProvider] = useState<'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'manual'>('createpulse')
 
   // Inject saldo langsung (promo) — hanya dompet member yang punya saldo.
   const [users, setUsers] = useState<{ id: number; email: string; name: string | null }[]>([])
   const [injUserFilter, setInjUserFilter] = useState('')
   const [injUserId, setInjUserId] = useState('')
-  const [injProvider, setInjProvider] = useState<'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub'>('createpulse')
+  const [injProvider, setInjProvider] = useState<'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper'>('createpulse')
   const [injAmount, setInjAmount] = useState('')
   const [injNote, setInjNote] = useState('')
   const [injBalance, setInjBalance] = useState<number | null>(null)
@@ -360,11 +360,11 @@ export default function AdminTopupPage() {
       <PageHeader
         eyebrow="Admin"
         title="Approval Top Up"
-        highlight={provider === 'manual' ? 'Manual' : provider === 'nexabot' ? 'NexaBot' : provider === 'seavi' ? 'Seavi' : provider === 'posbot' ? 'PosBot' : provider === 'runninghub' ? 'RunningHub' : 'CreatePulse'}
+        highlight={provider === 'manual' ? 'Manual' : provider === 'nexabot' ? 'NexaBot' : provider === 'seavi' ? 'Seavi' : provider === 'posbot' ? 'PosBot' : provider === 'runninghub' ? 'RunningHub' : provider === 'clipper' ? 'Clipper' : 'CreatePulse'}
         desc="Setujui atau tolak topup saldo member"
       />
 
-      <Section title="Inject Saldo Promo" sub="Kredit saldo layanan member langsung di luar alur top-up. Hanya CreatePulse / NexaBot / PosBot / RunningHub (Rp) & Seavi (token) yang punya dompet member.">
+      <Section title="Inject Saldo Promo" sub="Kredit saldo layanan member langsung di luar alur top-up. Hanya CreatePulse / NexaBot / PosBot / RunningHub / Clipper (Rp) & Seavi (token) yang punya dompet member.">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <Label className="mb-1 block">Cari member</Label>
@@ -390,13 +390,14 @@ export default function AdminTopupPage() {
             <Label className="mb-1 block">Provider</Label>
             <Select
               value={injProvider}
-              onChange={(e) => setInjProvider(e.target.value as 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub')}
+              onChange={(e) => setInjProvider(e.target.value as 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper')}
               options={[
                 { value: 'createpulse', label: 'CreatePulse (Rp)' },
                 { value: 'nexabot', label: 'NexaBot (Rp)' },
                 { value: 'seavi', label: 'Seavi (token)' },
                 { value: 'posbot', label: 'PosBot (Rp)' },
                 { value: 'runninghub', label: 'RunningHub (Rp)' },
+                { value: 'clipper', label: 'Clipper (Rp)' },
               ]}
             />
           </div>
@@ -424,7 +425,7 @@ export default function AdminTopupPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
           <div className="text-sm text-muted-foreground">
             {injUserId ? (
-              <>Saldo {injIsToken ? 'Seavi' : injProvider === 'nexabot' ? 'NexaBot' : injProvider === 'posbot' ? 'PosBot' : injProvider === 'runninghub' ? 'RunningHub' : 'CreatePulse'} saat ini: <b className="text-foreground">{injBalanceLabel}</b></>
+              <>Saldo {injIsToken ? 'Seavi' : injProvider === 'nexabot' ? 'NexaBot' : injProvider === 'posbot' ? 'PosBot' : injProvider === 'runninghub' ? 'RunningHub' : injProvider === 'clipper' ? 'Clipper' : 'CreatePulse'} saat ini: <b className="text-foreground">{injBalanceLabel}</b></>
             ) : (
               'Pilih member untuk melihat saldo saat ini.'
             )}
@@ -587,6 +588,13 @@ export default function AdminTopupPage() {
           onClick={() => setProvider('runninghub')}
         >
           RunningHub
+        </Button>
+        <Button
+          size="sm"
+          variant={provider === 'clipper' ? 'default' : 'outline'}
+          onClick={() => setProvider('clipper')}
+        >
+          Clipper
         </Button>
         <Button
           size="sm"

@@ -6,7 +6,7 @@ import { CLIPPER_UNLIMITED_FALLBACK, type ClipperWallet } from '../src/lib/clipp
 function wallet(overrides: Partial<ClipperWallet> = {}): ClipperWallet {
   return {
     balance: 50000,
-    clip_price: 1500,
+    clip_price: 700,
     presets: [25000, 50000],
     min_topup: 10000,
     max_topup: 5000000,
@@ -44,7 +44,7 @@ test('saldo & unlimited ditampilkan sebagai limit', () => {
   assert.equal(biasa.state, 'active')
   assert.equal(biasa.balance, 50000)
   assert.match(biasa.detail, /Rp 50\.000/)
-  assert.match(biasa.detail, /Rp 1\.500\/klip/)
+  assert.match(biasa.detail, /Rp 700\/klip/)
 
   const unlimited = clipperLimitFromWallet(wallet({
     unlimited: { active: true, expires_at: null, daily_quota: 20, used_today: 5, remaining_today: 15 },

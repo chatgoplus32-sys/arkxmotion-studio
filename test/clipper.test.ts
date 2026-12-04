@@ -13,6 +13,7 @@ import express from 'express'
 import jwt from 'jsonwebtoken'
 import {
   CLIPPER_CLIP_PRICE,
+  CLIPPER_SERVER_CLIP_PRICE,
   CLIPPER_MIN_TOPUP,
   CLIPPER_TOPUP_MAX,
   CLIPPER_UNLIMITED_DAILY,
@@ -364,6 +365,47 @@ test('tanpa kunci server → 503 dan tidak memanggil upstream', async () => {
   } finally {
     process.env.CUPLIK_API_KEY = saved
   }
+})
+
+test('tarif member Rp700 dan admin Rp200 per klip', () => {
+  assert.equal(CLIPPER_CLIP_PRICE, 700)
+  assert.equal(CLIPPER_SERVER_CLIP_PRICE, 200)
+})
+
+test('GET /balance: admin melihat tarif server Rp200 (bukan tarif member)', async () => {
+  const member = await api('GET', '/api/clipper-wallet/balance', { token: userToken })
+  assert.equal(member.body.clip_price, CLIPPER_CLIP_PRICE)
+  assert.equal(member.body.server_billed, false)
+
+  const admin = await api('GET', '/api/clipper-wallet/balance', { token: adminToken })
+  assert.equal(admin.status, 200)
+  assert.equal(admin.body.clip_price, CLIPPER_SERVER_CLIP_PRICE)
+  assert.equal(admin.body.server_billed, true)
+})
+
+test('admin render: Rp200 dari saldo server, wallet member tidak dipotong', async () => {
+  setBalance(50000, ADMIN_ID)
+  enqueue({ id: 'r_admin1', status: 'queued', candidateId: 'c_admin', charged: 200 }, 202)
+  const res = await api('POST', '/api/public/clipper/renders', { token: adminToken, body: { planId: 'p_1', candidateId: 'c_admin' } })
+  assert.equal(res.status, 202)
+  assert.equal(res.body.charged, CLIPPER_SERVER_CLIP_PRICE)
+  assert.equal((db.prepare('SELECT balance FROM clipper_balance WHERE user_id = ?').get(ADMIN_ID) as any).balance, 50000)
+  const usage = db.prepare("SELECT amount, note FROM clipper_usage WHERE user_id = ? AND kind = 'render'").get(ADMIN_ID) as any
+  assert.equal(usage.amount, CLIPPER_SERVER_CLIP_PRICE)
+  assert.equal(usage.note, 'server')
+})
+
+test('admin render gagal → refund server tidak mengkredit saldo member', async () => {
+  enqueue({ id: 'r_admin2', status: 'queued', candidateId: 'c_admin2', charged: 200 }, 202)
+  await api('POST', '/api/public/clipper/renders', { token: adminToken, body: { planId: 'p_1', candidateId: 'c_admin2' } })
+  enqueue({ id: 'r_admin2', status: 'failed', error: 'gagal', charged: 0, refunded: true }, 200)
+  const res = await api('GET', '/api/public/clipper/renders/r_admin2', { token: adminToken })
+  assert.equal(res.status, 200)
+  assert.equal(res.body.refunded, true)
+  assert.equal(res.body.charged, 0)
+  const usage = db.prepare("SELECT status, amount FROM clipper_usage WHERE user_id = ? AND ref_id = 'r_admin2'").get(ADMIN_ID) as any
+  assert.equal(usage.status, 'refunded')
+  assert.equal(usage.amount, CLIPPER_SERVER_CLIP_PRICE, 'jejak biaya server tetap tercatat')
 })
 
 test('relay butuh login', async () => {

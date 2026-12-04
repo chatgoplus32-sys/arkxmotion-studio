@@ -16,10 +16,12 @@ import {
   CLIPPER_MIN_TOPUP,
   CLIPPER_TOPUP_MAX,
   CLIPPER_TOPUP_PRESETS,
+  CLIPPER_SERVER_CLIP_PRICE,
   CLIPPER_UNLIMITED_PACKAGES,
   findClipperUnlimitedPackage,
 } from '../../shared/pricing.js'
 import { providerUnitCharge } from '../lib/providerPricing.js'
+import { isAdminUser } from '../lib/providerMasterKey.js'
 import { keyEligibility } from '../lib/providerMasterKey.js'
 import { nextUniqueCode } from '../lib/qrisPayment.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
@@ -42,9 +44,11 @@ router.get('/balance', authenticateToken, (req: AuthRequest, res: Response) => {
     // UI apa adanya, bukan ditebak dari saldo di browser.
     const kunciServer = keyEligibility('clipper', walletUserId)
 
+    const adminBilled = isAdminUser(userId)
     res.json({
       balance,
-      clip_price: providerUnitCharge('clipper'),
+      clip_price: adminBilled ? CLIPPER_SERVER_CLIP_PRICE : providerUnitCharge('clipper'),
+      server_billed: adminBilled,
       packages: CLIPPER_TOPUP_PRESETS,
       presets: CLIPPER_TOPUP_PRESETS,
       min_topup: CLIPPER_MIN_TOPUP,

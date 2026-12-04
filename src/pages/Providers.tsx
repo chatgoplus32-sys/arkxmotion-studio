@@ -170,7 +170,7 @@ const SERVER_KEY_PROVIDERS: Record<string, { label: string; route: string; cost:
   seavi: { label: 'Seavi', route: '/topup/seavi', cost: 'Biaya tiap generate dipotong dari saldo Seavi sesuai model yang dipilih.' },
   posbot: { label: 'PosBot', route: '/topup/posbot', cost: 'Biaya tiap generate dipotong dari saldo PosBot sesuai model yang dipilih; job gagal direfund otomatis.' },
   runninghub: { label: 'RunningHub', route: '/topup/runninghub', cost: 'Biaya per generate dipotong dari saldo RunningHub — tarif terbaru tampil di halaman Top Up.' },
-  clipper: { label: 'Clipper', route: '/topup/clipper', cost: 'Analisis link gratis. Tiap render klip dipotong dari saldo Clipper (Rp 1.500/klip) atau gratis selama Paket Unlimited Harian aktif; render gagal direfund otomatis.', toolRoute: '/tools/clipper', toolLabel: 'Buka Tool Clipper' },
+  clipper: { label: 'Clipper', route: '/topup/clipper', cost: 'Analisis link gratis. Tiap render klip dipotong Rp 700/klip dari saldo Clipper member atau gratis selama Paket Unlimited Harian aktif. Admin memakai saldo server Rp 200/klip. Render gagal direfund otomatis.', toolRoute: '/tools/clipper', toolLabel: 'Buka Tool Clipper' },
 }
 
 const TOKEN_GUIDE: Record<string, {

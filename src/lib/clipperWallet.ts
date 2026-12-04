@@ -34,6 +34,8 @@ export interface ClipperWallet {
   unlimited: ClipperUnlimitedStatus
   unlimited_packages: ClipperUnlimitedPackage[]
   server_key: { available: boolean; reason?: string }
+  /** Admin: biaya Rp200/klip ditanggung akun Cuplik server, bukan wallet member. */
+  server_billed?: boolean
 }
 
 export interface ClipperTopup {
@@ -81,7 +83,7 @@ function authHeaders(token: string): Record<string, string> {
 function normalizeWallet(data: any): ClipperWallet {
   return {
     balance: Number(data?.balance) || 0,
-    clip_price: Number(data?.clip_price) || 1500,
+    clip_price: Number(data?.clip_price) || 700,
     presets: Array.isArray(data?.presets) && data.presets.length > 0 ? data.presets.map(Number) : CLIPPER_PRESET_FALLBACKS,
     min_topup: Number(data?.min_topup) || CLIPPER_MIN_TOPUP_FALLBACK,
     max_topup: Number(data?.max_topup) || CLIPPER_MAX_TOPUP_FALLBACK,
@@ -101,6 +103,7 @@ function normalizeWallet(data: any): ClipperWallet {
     server_key: data?.server_key
       ? { available: !!data.server_key.available, reason: data.server_key.reason }
       : { available: false, reason: undefined },
+    server_billed: !!data?.server_billed,
   }
 }
 

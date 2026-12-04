@@ -207,6 +207,8 @@ function RenderResultCard({ render, onRecreate }: { render: ClipperRender; onRec
 }
 
 export default function ClipperToolPage() {
+  const user = useAuthStore((s) => s.user)
+  const isAdmin = user?.role === 'admin'
   const token = useAuthStore((s) => s.token)
   const { wallet, loading: walletLoading, reload: reloadWallet } = useClipperWallet()
 
@@ -230,11 +232,13 @@ export default function ClipperToolPage() {
   const abortRef = useRef<AbortController | null>(null)
   useEffect(() => () => abortRef.current?.abort(), [])
 
-  const clipPrice = wallet?.clip_price ?? 1500
+  const clipPrice = wallet?.clip_price ?? 700
   const unlimited = wallet?.unlimited
-  const unlimitedFree = !!unlimited?.active && (unlimited.remaining_today ?? 0) > 0
+  // Admin memakai saldo server (Rp200/klip) — paket Unlimited member tidak berlaku.
+  const unlimitedFree = !isAdmin && !!unlimited?.active && (unlimited.remaining_today ?? 0) > 0
   const unlimitedExhausted = !!unlimited?.active && (unlimited.remaining_today ?? 0) <= 0
   const balance = wallet?.balance ?? 0
+  const serverBilled = isAdmin || !!wallet?.server_billed
 
   // Kunci server benar-benar belum diatur admin (bukan sekadar saldo member 0).
   const serverKeyBlocked = !!wallet && !wallet.server_key.available && /belum diatur admin/i.test(wallet.server_key.reason || '')
@@ -246,7 +250,7 @@ export default function ClipperToolPage() {
     [unlimitedFree, clipPrice],
   )
   const totalCost = renderAmount(selectedCount)
-  const saldoKurang = !unlimitedFree && selectedCount > 0 && balance < totalCost
+  const saldoKurang = !serverBilled && !unlimitedFree && selectedCount > 0 && balance < totalCost
   const canRender = !serverKeyBlocked && selectedCount > 0 && !saldoKurang && !analyzing
 
   const candidates = plan?.candidates ?? []
@@ -398,15 +402,17 @@ export default function ClipperToolPage() {
             <Wallet className="h-5 w-5 text-primary" />
           </div>
           <div>
-            <div className="text-xs text-muted-foreground">Saldo Clipper</div>
-            <div className="text-xl font-bold tabular-nums">{walletLoading ? '—' : formatRp(balance)}</div>
+            <div className="text-xs text-muted-foreground">{serverBilled ? 'Saldo server Cuplik' : 'Saldo Clipper'}</div>
+            <div className="text-xl font-bold tabular-nums">{walletLoading ? '—' : serverBilled ? 'Server-Managed' : formatRp(balance)}</div>
             <div className="text-[11px] text-muted-foreground tabular-nums">
-              {unlimitedFree ? 'Gratis (Unlimited)' : `${formatRp(clipPrice)}/klip`}
+              {serverBilled ? `${formatRp(clipPrice)}/klip dari saldo server` : unlimitedFree ? 'Gratis (Unlimited)' : `${formatRp(clipPrice)}/klip`}
             </div>
           </div>
         </div>
         <div className="flex flex-col items-start gap-2 sm:items-end">
-          {unlimited?.active ? (
+          {serverBilled ? (
+            <Badge variant="secondary" className="tabular-nums">Server · {formatRp(clipPrice)}/klip</Badge>
+          ) : unlimited?.active ? (
             <>
               <Badge variant="success" className="tabular-nums">
                 <InfinityIcon className="mr-1 h-3 w-3" /> Unlimited Aktif · Sisa {unlimited.remaining_today}/{unlimited.daily_quota} klip hari ini
@@ -416,9 +422,11 @@ export default function ClipperToolPage() {
           ) : (
             <Badge variant="secondary" className="tabular-nums">Reguler · {formatRp(clipPrice)}/klip</Badge>
           )}
-          <Link to="/topup/clipper">
-            <Button variant="outline" size="sm" className="min-h-[40px]">Top Up / Unlimited →</Button>
-          </Link>
+          {!serverBilled && (
+            <Link to="/topup/clipper">
+              <Button variant="outline" size="sm" className="min-h-[40px]">Top Up / Unlimited →</Button>
+            </Link>
+          )}
         </div>
       </div>
 

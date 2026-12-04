@@ -14,7 +14,7 @@
 import { Router, Response } from 'express'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { describeFetchError, fetchWithProviderRetry } from '../lib/fetchTimeout.js'
-import { masterKey } from '../lib/providerMasterKey.js'
+import { masterKey, isAdminUser } from '../lib/providerMasterKey.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { ensureClipperTables } from '../lib/clipperDb.js'
 import {
@@ -203,10 +203,11 @@ router.post('/renders', authenticateToken, async (req: AuthRequest, res: Respons
     return res.status(400).json({ error: 'planId dan candidateId wajib diisi', code: 'invalid_request' })
   }
 
-  const walletUserId = walletUserIdFor(userId)
+  const adminBilled = isAdminUser(userId)
+  const walletUserId = adminBilled ? userId : walletUserIdFor(userId)
   let reserved
   try {
-    reserved = reserveClipperRenders(walletUserId, [candidateId])
+    reserved = reserveClipperRenders(walletUserId, [candidateId], { serverBilled: adminBilled })
   } catch (err) {
     if (err instanceof ClipperInsufficientFunds) return insufficient(res, err)
     throw err
@@ -248,10 +249,11 @@ router.post('/renders/batch', authenticateToken, async (req: AuthRequest, res: R
     return res.status(400).json({ error: 'Maksimal 15 klip per batch', code: 'invalid_request' })
   }
 
-  const walletUserId = walletUserIdFor(userId)
+  const adminBilled = isAdminUser(userId)
+  const walletUserId = adminBilled ? userId : walletUserIdFor(userId)
   let reserved
   try {
-    reserved = reserveClipperRenders(walletUserId, candidateIds)
+    reserved = reserveClipperRenders(walletUserId, candidateIds, { serverBilled: adminBilled })
   } catch (err) {
     if (err instanceof ClipperInsufficientFunds) return insufficient(res, err)
     throw err
@@ -323,7 +325,8 @@ router.get('/renders/:id', authenticateToken, async (req: AuthRequest, res: Resp
   const id = idParam(req.params.id)
   if (!id) return res.status(400).json({ error: 'id render tidak valid', code: 'invalid_request' })
 
-  const walletUserId = walletUserIdFor(userId)
+  // Admin memakai user_id sendiri (saldo server), member mengikuti wallet add-on.
+  const walletUserId = isAdminUser(userId) ? userId : walletUserIdFor(userId)
   let r: UpstreamResult
   try {
     r = await callCuplik(kunci, `/renders/${id}`, { method: 'GET', consuming: false })

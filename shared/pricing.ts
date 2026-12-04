@@ -659,8 +659,14 @@ export const CLIPPER_MIN_TOPUP = 10000
 export const CLIPPER_TOPUP_MAX = 5000000
 export const CLIPPER_TOPUP_PRESETS = [25000, 50000, 100000, 250000, 500000, 1000000] as const
 
-/** Tarif default per klip (Rp) — admin bisa mengubahnya (providerPricing). */
-export const CLIPPER_CLIP_PRICE = 1500
+/**
+ * Tarif default per klip untuk MEMBER (Rp) — admin bisa mengubahnya lewat
+ * providerPricing. Admin tidak memakai tarif ini: generate admin langsung
+ * memakai saldo akun Cuplik server sebesar CLIPPER_SERVER_CLIP_PRICE.
+ */
+export const CLIPPER_CLIP_PRICE = 700
+/** Biaya upstream per klip yang ditanggung akun Cuplik server (Rp). */
+export const CLIPPER_SERVER_CLIP_PRICE = 200
 
 export interface ClipperUnlimitedPackage {
   slug: string

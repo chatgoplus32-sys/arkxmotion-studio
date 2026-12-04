@@ -12,6 +12,7 @@
 import db from '../db.js'
 import { providerUnitCharge } from './providerPricing.js'
 import { ensureClipperTables, clipperDayKey, unlimitedUsageDay } from './clipperDb.js'
+import { CLIPPER_SERVER_CLIP_PRICE } from '../../shared/pricing.js'
 
 /** Saldo tidak cukup untuk jumlah klip yang diminta. */
 export class ClipperInsufficientFunds extends Error {
@@ -29,11 +30,18 @@ export interface ReservedClip {
   usageId: number
   cost: number
   unlimited: boolean
+  /** true = biaya ditanggung saldo server (admin), bukan wallet member. */
+  serverBilled: boolean
 }
 
 /** Tarif satu klip (Rp), minimal 1 supaya tidak pernah gratis karena salah set. */
 export function clipperClipPrice(): number {
   return Math.max(1, Math.round(providerUnitCharge('clipper')))
+}
+
+/** Tarif klip admin: langsung memotong saldo akun Cuplik server. */
+export function clipperServerClipPrice(): number {
+  return Math.max(1, Math.round(CLIPPER_SERVER_CLIP_PRICE))
 }
 
 function ensureBalanceRow(userId: number): number {
@@ -51,13 +59,18 @@ function ensureBalanceRow(userId: number): number {
  * transaksi dibatalkan (tidak ada potongan separuh) dan melempar
  * `ClipperInsufficientFunds`.
  */
-export function reserveClipperRenders(userId: number, refIds: string[]): ReservedClip[] {
+export function reserveClipperRenders(
+  userId: number,
+  refIds: string[],
+  opts: { serverBilled?: boolean } = {},
+): ReservedClip[] {
   ensureClipperTables()
-  const price = clipperClipPrice()
+  const serverBilled = !!opts.serverBilled
+  const price = serverBilled ? clipperServerClipPrice() : clipperClipPrice()
   const day = clipperDayKey()
 
   return db.transaction(() => {
-    let balance = ensureBalanceRow(userId)
+    let balance = serverBilled ? Number.MAX_SAFE_INTEGER : ensureBalanceRow(userId)
 
     const unlim = db.prepare('SELECT expires_at, daily_quota FROM clipper_unlimited WHERE user_id = ?').get(userId) as
       | { expires_at: string | null; daily_quota: number }
@@ -65,7 +78,7 @@ export function reserveClipperRenders(userId: number, refIds: string[]): Reserve
     const end = unlim?.expires_at ? new Date(String(unlim.expires_at).replace(' ', 'T') + 'Z').getTime() : 0
     const quota = Number(unlim?.daily_quota) || 0
     let usedToday = (db.prepare('SELECT clips FROM clipper_unlimited_usage WHERE user_id = ? AND day = ?').get(userId, day) as { clips: number } | undefined)?.clips || 0
-    const unlimitedAktif = Number.isFinite(end) && end > Date.now() && quota > 0
+    const unlimitedAktif = !serverBilled && Number.isFinite(end) && end > Date.now() && quota > 0
 
     const reserved: ReservedClip[] = []
     for (const refId of refIds) {
@@ -79,16 +92,18 @@ export function reserveClipperRenders(userId: number, refIds: string[]): Reserve
           INSERT INTO clipper_unlimited_usage (user_id, day, clips) VALUES (?, ?, 1)
           ON CONFLICT(user_id, day) DO UPDATE SET clips = clips + 1
         `).run(userId, day)
-      } else {
+      } else if (!serverBilled) {
         if (balance < price) throw new ClipperInsufficientFunds(balance, price)
         balance -= price
         db.prepare('UPDATE clipper_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(price, userId)
       }
-      const note = unlimited ? `unlimited:${day}` : 'render'
+      // Admin: biaya Rp200 ditanggung akun Cuplik server (upstream sudah
+      // memotongnya). Tidak ada saldo/unlimited member yang disentuh.
+      const note = serverBilled ? 'server' : unlimited ? `unlimited:${day}` : 'render'
       const ins = db.prepare(
         'INSERT INTO clipper_usage (user_id, kind, ref_id, amount, status, note) VALUES (?, ?, ?, ?, ?, ?)'
       ).run(userId, 'render', refId, cost, 'used', note)
-      reserved.push({ usageId: Number(ins.lastInsertRowid), cost, unlimited })
+      reserved.push({ usageId: Number(ins.lastInsertRowid), cost, unlimited, serverBilled })
     }
     return reserved
   })()
@@ -110,6 +125,12 @@ export function refundClipperUsage(userId: number, usageId: number): boolean {
       | undefined
     if (!u || u.status !== 'used') return false
 
+    if (String(u.note || '') === 'server') {
+      // Admin: upstream yang mengembalikan Rp200 ke akun Cuplik server. Tidak
+      // ada potongan wallet member, jadi jangan mengkredit saldo siapa pun.
+      db.prepare("UPDATE clipper_usage SET status = 'refunded' WHERE id = ?").run(usageId)
+      return true
+    }
     if (Number(u.amount) > 0) {
       db.prepare('UPDATE clipper_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(Number(u.amount), userId)
     } else {
