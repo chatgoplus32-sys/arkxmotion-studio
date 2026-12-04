@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { useProviderManager, ProviderId, PROVIDER_CONFIGS, HIDDEN_PROVIDERS, RUNNINGHUB_SERVER_MANAGED_KEY } from '@/stores/providerManager'
 import { fetchClipperWallet } from '@/lib/clipperWallet'
+import { clipperLimitFromMasterCheck, clipperLimitFromWallet } from '@/lib/clipperLimit'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { syncCreditsToDbAsAdmin } from '@/lib/tokenAutoSync'
@@ -1478,6 +1479,34 @@ export default function ProvidersPage() {
   }, [savedKeys, keys, selectedProvider, removeKey])
 
   const handleCheckKey = useCallback(async (key: string) => {
+    if (selectedProvider === 'clipper') {
+      // Clipper = provider server-managed. Kunci Cuplik tidak dipakai per
+      // member, jadi yang dicek adalah kunci server (admin) + saldo/unlimited
+      // wallet — bukan key yang diketik di kolom Kelola Token.
+      if (!token) return { state: 'failed', detail: 'Login dulu untuk cek saldo Clipper' }
+      try {
+        let masterCheck: ReturnType<typeof clipperLimitFromMasterCheck> | null = null
+        if (isAdmin) {
+          const res = await fetch('/api/admin/clipper/master-key/check', {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+          })
+          const data = await res.json().catch(() => ({}))
+          if (!res.ok) return { state: 'failed', detail: data.error || 'Gagal cek kunci server Clipper' }
+          masterCheck = clipperLimitFromMasterCheck(data.check)
+          if (masterCheck.state === 'failed' || masterCheck.state === 'invalid') return masterCheck
+        }
+        const wallet = await fetchClipperWallet(token)
+        const limit = clipperLimitFromWallet(wallet)
+        if (!masterCheck) return limit
+        return {
+          ...limit,
+          detail: `${masterCheck.detail} · ${limit.detail}`,
+        }
+      } catch (err: any) {
+        return { state: 'failed', detail: err?.message || 'Gagal cek saldo Clipper' }
+      }
+    }
     if (selectedProvider === 'emix' || selectedProvider === 'kie') {
       const result = await checkEmixKieKey(selectedProvider, key)
       if (!result.ok) {
@@ -2062,7 +2091,7 @@ export default function ProvidersPage() {
       }
     }
     return { state: 'unknown', detail: 'Cek limit belum tersedia untuk provider ini' }
-  }, [selectedProvider, keys.riverside, keys.nexabot, keys.markastools, replaceKey])
+  }, [selectedProvider, keys.riverside, keys.nexabot, keys.markastools, replaceKey, isAdmin, token])
   checkKeyRef.current = handleCheckKey
   /**
    * Klaim hadiah harian RunningHub (30 poin) untuk satu access token, lalu
@@ -2259,6 +2288,34 @@ export default function ProvidersPage() {
   }, [rhAutoClaimBusy, addToast])
 
   const handleCheckAll = useCallback(async () => {
+    // Clipper server-managed: tidak ada key di Kelola Token, jadi cek langsung
+    // kunci server + saldo/unlimited wallet tanpa bergantung pada savedKeys.
+    if (selectedProvider === 'clipper') {
+      if (!token) {
+        addToast('Login dulu untuk cek saldo Clipper.', 'warning')
+        return
+      }
+      setChecking(true)
+      try {
+        const hasil = await handleCheckKey('')
+        setStatusMap({ clipper: hasil })
+        setSummaryPayload({
+          title: 'Ringkasan Cek Clipper',
+          rows: [
+            { label: 'Status', value: hasil.state, tone: hasil.state === 'active' ? 'ok' : hasil.state === 'empty' ? 'warn' : 'bad' },
+            { label: 'Keterangan', value: hasil.detail },
+          ],
+          footer: 'Clipper memakai kunci server milik server — diatur di Settings → Kunci Server Clipper. Saldo & Unlimited Harian dibaca dari wallet Clipper Anda; analisis link gratis, render Rp1.500/klip atau gratis saat Unlimited aktif.',
+          link: { href: '/topup/clipper', label: 'Top Up / Unlimited Clipper' },
+        })
+        addToast(hasil.detail, hasil.state === 'active' ? 'success' : hasil.state === 'empty' ? 'warning' : 'error')
+      } catch (err: any) {
+        addToast(err?.message || 'Gagal cek saldo Clipper', 'error')
+      } finally {
+        setChecking(false)
+      }
+      return
+    }
     if (savedKeys.length === 0) return
     setChecking(true)
     const newStatusMap: typeof statusMap = {}
@@ -2435,7 +2492,7 @@ export default function ProvidersPage() {
         ? { href: 'https://www.runninghub.ai/vip-rights', label: 'Buka paket RunningHub — hasil tanpa watermark' }
         : undefined,
     })
-  }, [savedKeys, selectedProvider, handleCheckKey, currentConfig, keys, updateKeyStatus, setKeyCreditDetail])
+  }, [savedKeys, selectedProvider, handleCheckKey, currentConfig, keys, updateKeyStatus, setKeyCreditDetail, token, addToast])
 
   const topup = topupCta(selectedProvider)
 
@@ -2692,7 +2749,7 @@ export default function ProvidersPage() {
                 </Button>
                   </>
                 )}
-                <Button variant="outline" onClick={handleCheckAll} disabled={checking || savedKeys.length === 0} className="border-[#2a2a2a] bg-[#1a1a1a] text-[#f5f5f5] hover:bg-[#2a2a2a] hover:border-[#00a8ff]/50">
+                <Button variant="outline" onClick={handleCheckAll} disabled={checking || (savedKeys.length === 0 && selectedProvider !== 'clipper')} className="border-[#2a2a2a] bg-[#1a1a1a] text-[#f5f5f5] hover:bg-[#2a2a2a] hover:border-[#00a8ff]/50">
                   {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                   Cek Limit & Status
                 </Button>
