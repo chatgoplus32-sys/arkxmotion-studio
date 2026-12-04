@@ -85,12 +85,34 @@ export interface ClipperAnalyzeInput {
   targetClips?: number
   minSeconds?: number
   maxSeconds?: number
-  categories?: string | string[]
+  /** Selalu array string (maks 10) saat dikirim — lihat normalizeStringList. */
+  categories?: string[]
   contentType?: string
   /** Instruksi/topik untuk AI, mis. "fokus ke momen X", "lewati sponsor". */
   topic?: string
-  /** Kata kunci tambahan untuk AI (boleh string dipisah koma atau array). */
-  keywords?: string | string[]
+  /** Kata kunci tambahan untuk AI (selalu array string, maks 10). */
+  keywords?: string[]
+}
+
+/**
+ * Normalisasi daftar string untuk upstream: string dipisah koma, array
+ * dipakai apa adanya, tiap item di-trim, yang kosong dibuang, duplikat
+ * dihapus, dan hasilnya dibatasi maks 10. Mengembalikan undefined bila
+ * tidak ada item yang tersisa, supaya field itu tidak dikirim sama sekali
+ * (upstream menolak categories sebagai string dan sebagai array kosong).
+ */
+export function normalizeStringList(value: unknown, max = 10): string[] | undefined {
+  const rawItems: unknown[] = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of rawItems) {
+    const item = String(raw ?? '').trim()
+    if (!item || seen.has(item)) continue
+    seen.add(item)
+    out.push(item)
+    if (out.length >= max) break
+  }
+  return out.length ? out : undefined
 }
 
 /** Opsi render yang diteruskan ke upstream lewat relay server. Nilai yang
@@ -136,7 +158,15 @@ function pick(obj: ClipperAnalyzeInput): Record<string, unknown> {
   const src = obj as unknown as Record<string, unknown>
   for (const key of PLAN_FIELDS) {
     const value = src[key]
-    if (value !== undefined && value !== null && value !== '') out[key] = value
+    if (value === undefined || value === null || value === '') continue
+    // categories/keywords harus array string (maks 10) — normalisasi di
+    // sini supaya string "a, b" dari UI lama tidak lolos ke relay/server.
+    if (key === 'categories' || key === 'keywords') {
+      const normalized = normalizeStringList(value)
+      if (normalized) out[key] = normalized
+      continue
+    }
+    out[key] = value
   }
   return out
 }

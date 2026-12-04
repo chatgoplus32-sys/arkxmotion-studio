@@ -13,6 +13,7 @@ import {
   analyzeClipperVideo, getClipperPlan, listClipperPlans, listClipperRenders,
   pollClipperPlan, renderClipperClip, renderClipperBatch,
   pollClipperRender, clipperErrorMessage, clipperDownloadUrl, ClipperApiError,
+  normalizeStringList,
   type ClipperPlan, type ClipperCandidate, type ClipperRender, type ClipperRenderOptions,
 } from '@/lib/clipper'
 import { useClipperWallet, formatClipperWib } from '@/lib/clipperWallet'
@@ -485,9 +486,11 @@ export default function ClipperToolPage() {
         minSeconds: minSeconds ? Number(minSeconds) : undefined,
         maxSeconds: maxSeconds ? Number(maxSeconds) : undefined,
         contentType: contentType || undefined,
-        categories: categories.trim() || undefined,
+        // Kategori diketik bebas dipisah koma di UI, tapi upstream hanya
+        // menerima array string (maks 10) — kirim sebagai array, bukan string.
+        categories: normalizeStringList(categories),
         topic: topic.trim() || undefined,
-        keywords: categories.trim() || undefined,
+        keywords: normalizeStringList(categories),
       })
       setPlan(created)
       const final = await pollClipperPlan(token, created.id, {

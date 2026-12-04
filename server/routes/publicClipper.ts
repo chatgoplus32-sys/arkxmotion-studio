@@ -36,10 +36,41 @@ const ID_RE = /^[A-Za-z0-9_-]{1,64}$/
 const PLAN_FIELDS = ['url', 'targetClips', 'minSeconds', 'maxSeconds', 'categories', 'contentType', 'topic', 'keywords'] as const
 const RENDER_FIELDS = ['layout', 'aspect', 'captions', 'captionStyle', 'hook', 'effects', 'background', 'backgroundAssetId', 'logoAssetId', 'logo', 'contentType', 'startSeconds', 'endSeconds'] as const
 
+/**
+ * Normalisasi daftar string untuk upstream: string dipisah koma, array
+ * dipakai apa adanya, tiap item di-trim, yang kosong dibuang, duplikat
+ * dihapus, dan hasilnya dibatasi maks 10. Mengembalikan undefined bila
+ * tidak ada item yang tersisa, supaya field itu tidak dikirim sama sekali.
+ * Upstream menolak categories sebagai string ("categories harus array
+ * string (maks 10)"), jadi normalisasi ini adalah pertahanan terakhir
+ * untuk klien lama / panggilan langsung yang masih mengirim string.
+ */
+function normalizeStringList(value: unknown, max = 10): string[] | undefined {
+  const rawItems: unknown[] = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : []
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of rawItems) {
+    const item = String(raw ?? '').trim()
+    if (!item || seen.has(item)) continue
+    seen.add(item)
+    out.push(item)
+    if (out.length >= max) break
+  }
+  return out.length ? out : undefined
+}
+
 function pick(obj: any, keys: readonly string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   if (!obj || typeof obj !== 'object') return out
-  for (const k of keys) if (obj[k] !== undefined) out[k] = obj[k]
+  for (const k of keys) {
+    if (obj[k] === undefined) continue
+    if (k === 'categories' || k === 'keywords') {
+      const normalized = normalizeStringList(obj[k])
+      if (normalized) out[k] = normalized
+      continue
+    }
+    out[k] = obj[k]
+  }
   return out
 }
 

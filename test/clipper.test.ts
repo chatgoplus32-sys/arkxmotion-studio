@@ -18,6 +18,7 @@ import {
   CLIPPER_TOPUP_MAX,
   CLIPPER_UNLIMITED_DAILY,
 } from '../shared/pricing.js'
+import { normalizeStringList } from '../src/lib/clipper.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DB_PATH = path.join(__dirname, '..', 'data', 'test-clipper.db')
@@ -113,6 +114,15 @@ function getBalance(): number {
 function unlimitedRow(): any {
   return db.prepare('SELECT * FROM clipper_unlimited WHERE user_id = ?').get(USER_ID)
 }
+
+test('normalizeStringList (klien): string dipisah koma, duplikat dibuang, maks 10, kosong jadi undefined', () => {
+  assert.deepEqual(normalizeStringList('Podcast, Edukasi, Gaming'), ['Podcast', 'Edukasi', 'Gaming'])
+  assert.deepEqual(normalizeStringList('A, B, A, , C'), ['A', 'B', 'C'])
+  assert.deepEqual(normalizeStringList(['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L']), ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'])
+  assert.equal(normalizeStringList('  , , '), undefined)
+  assert.equal(normalizeStringList(''), undefined)
+  assert.equal(normalizeStringList(undefined), undefined)
+})
 
 // ── Wallet ─────────────────────────────────────────────────────────────────
 test('POST /topup: nominal tidak valid / di bawah minimum / di atas maksimum ditolak', async () => {
@@ -223,8 +233,61 @@ test('POST /plans: topic + keywords diteruskan ke upstream', async () => {
   assert.equal(res.body.id, 'p_topic')
   const sent = JSON.parse(String(calls[0].body))
   assert.equal(sent.topic, 'Fokus ke momen paling lucu, lewati sponsor.')
-  assert.equal(sent.keywords, 'lucu, viral')
+  // keywords string dipisah koma harus dinormalisasi jadi array string.
+  assert.deepEqual(sent.keywords, ['lucu', 'viral'])
   assert.equal(sent.callbackUrl, undefined)
+})
+
+test('POST /plans: categories string "Podcast, Edukasi, Gaming" menjadi array 3 string', async () => {
+  enqueue({ id: 'p_cat', object: 'plan', status: 'queued', statusUrl: 'https://cuplik.online/api/v1/plans/p_cat' }, 202)
+  const res = await api('POST', '/api/public/clipper/plans', {
+    token: userToken,
+    body: { ...PLAN_BODY, categories: 'Podcast, Edukasi, Gaming', keywords: 'Podcast, Edukasi, Gaming' },
+  })
+  assert.equal(res.status, 202)
+  const sent = JSON.parse(String(calls[0].body))
+  assert.deepEqual(sent.categories, ['Podcast', 'Edukasi', 'Gaming'])
+  assert.deepEqual(sent.keywords, ['Podcast', 'Edukasi', 'Gaming'])
+})
+
+test('POST /plans: categories lebih dari 10 dipotong jadi 10, duplikat dan kosong dibuang', async () => {
+  enqueue({ id: 'p_cat10', object: 'plan', status: 'queued', statusUrl: 'https://cuplik.online/api/v1/plans/p_cat10' }, 202)
+  const res = await api('POST', '/api/public/clipper/plans', {
+    token: userToken,
+    body: {
+      ...PLAN_BODY,
+      categories: 'A, B, A, , C, D, E, F, G, H, I, J, K, L',
+      keywords: 'A, B, A, , C, D, E, F, G, H, I, J, K, L',
+    },
+  })
+  assert.equal(res.status, 202)
+  const sent = JSON.parse(String(calls[0].body))
+  assert.deepEqual(sent.categories, ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'])
+  assert.deepEqual(sent.keywords, ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'])
+})
+
+test('POST /plans: categories/keywords kosong tidak dikirim ke upstream', async () => {
+  enqueue({ id: 'p_cat0', object: 'plan', status: 'queued', statusUrl: 'https://cuplik.online/api/v1/plans/p_cat0' }, 202)
+  const res = await api('POST', '/api/public/clipper/plans', {
+    token: userToken,
+    body: { ...PLAN_BODY, categories: '  , , ', keywords: '' },
+  })
+  assert.equal(res.status, 202)
+  const sent = JSON.parse(String(calls[0].body))
+  assert.equal(sent.categories, undefined)
+  assert.equal(sent.keywords, undefined)
+})
+
+test('POST /plans: categories array yang sudah benar tetap dipertahankan', async () => {
+  enqueue({ id: 'p_catarr', object: 'plan', status: 'queued', statusUrl: 'https://cuplik.online/api/v1/plans/p_catarr' }, 202)
+  const res = await api('POST', '/api/public/clipper/plans', {
+    token: userToken,
+    body: { ...PLAN_BODY, categories: ['Podcast', 'Edukasi'], keywords: ['viral'] },
+  })
+  assert.equal(res.status, 202)
+  const sent = JSON.parse(String(calls[0].body))
+  assert.deepEqual(sent.categories, ['Podcast', 'Edukasi'])
+  assert.deepEqual(sent.keywords, ['viral'])
 })
 
 test('POST /renders: opsi render (layout/aspect/captions/captionStyle/hook/trim) diteruskan', async () => {
