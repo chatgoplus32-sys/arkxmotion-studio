@@ -22,8 +22,9 @@ tanpa pernah melihat API key provider karena kunci Cuplik dikelola server.
 2. Halaman `/tools/clipper` menjadi wizard 3 langkah yang jelas:
    - **Langkah 1 — Link Video**: input link + preferensi analisis.
    - **Langkah 2 — Pilih Momen**: kandidat dengan skor/cuplikan + panel
-     **Tampilan** (render options).
-   - **Langkah 3 — Export & Hasil**: video, download, cover AI, masa berlaku.
+     **Tampilan** (render options). Tidak ada tombol render di langkah ini.
+   - **Langkah 3 — Export & Hasil**: tombol **Export** yang menjalankan render
+     satu/batch, lalu video, download, cover AI, dan masa berlaku.
 3. Semua field yang dikirim ke `POST /plans`, `POST /renders`, dan
    `POST /renders/batch` mengikuti dokumentasi resmi (nama, tipe, batas).
 4. Tetap mempertahankan kebijakan harga yang sudah diputuskan user:
@@ -117,8 +118,12 @@ dipecah menjadi komponen lokal (Stepper, panel opsi, kartu hasil).
   - Opsi lanjutan opsional `backgroundAssetId`, `logoAssetId`, dan `logo`
     (position/size/opacity) hanya bila user memiliki ID aset dari dashboard
     Cuplik; beri catatan bahwa upload via API belum tersedia.
-- Opsi dikirim saat render satu maupun batch. Helper murni (misalnya
-  `buildClipperRenderBody`) dipakai supaya bisa ditest tanpa UI.
+- Langkah 2 hanya menyiapkan `selectedIds` dan konfigurasi Tampilan; tombol
+  render/Export tidak ada di langkah ini.
+- Konfigurasi Tampilan dan kandidat terpilih dibawa ke Langkah 3 melalui
+  state komponen (bukan dihitung ulang).
+- Helper murni (misalnya `buildClipperRenderBody`) dipakai supaya bisa ditest
+  tanpa UI.
 - Admin tetap memakai tarif server Rp200; panel Unlimited disembunyikan.
 
 ### Langkah 3 — Export & Hasil
