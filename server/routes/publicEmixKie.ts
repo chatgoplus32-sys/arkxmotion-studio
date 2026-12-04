@@ -1,10 +1,24 @@
 import { Router, type Request, type Response } from 'express'
+import { userIdFromToken } from '../lib/appToken.js'
+import { walletUserIdFor } from '../lib/effectiveWallet.js'
+import { isAdminUser, keyEligibility } from '../lib/providerMasterKey.js'
+import { claimChargeTicket, noteChargeTicketJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { autoRefundUsage } from '../lib/autoRefund.js'
+import {
+  kiePoolCandidates,
+  kiePoolMarkFailure,
+  kiePoolMarkSuccess,
+  kiePoolTokenById,
+  kieRememberTaskToken,
+  kieTaskTokenId,
+  type KiePoolCandidate,
+} from '../lib/kiePool.js'
 
 const router = Router()
 router.use((_req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-App-Token, X-Provider-Charge')
   if (_req.method === 'OPTIONS') return res.status(200).end()
   next()
 })
@@ -15,6 +29,9 @@ router.use((_req, res, next) => {
  * sementara jalur proxy untuk credit/submit/status selalu stabil.
  */
 const KIE_UPLOAD_URL = 'https://kieai.redpandaai.co/api/file-stream-upload'
+
+/** Penanda "pakai token server" — sama dengan src/lib/providerServerKey.ts. */
+const SERVER_KEY_SENTINEL = '__arkxmotion_server_key__'
 
 const PROVIDERS = {
   emix: {
@@ -37,6 +54,28 @@ function errorOf(data: any, httpStatus: number): string {
   return `Penyedia API mengembalikan HTTP ${httpStatus}`
 }
 
+function appUserId(req: Request): number | null {
+  const h = req.headers['x-app-token']
+  return userIdFromToken(Array.isArray(h) ? h[0] : h)
+}
+
+function chargeIdOf(req: Request): unknown {
+  const h = req.headers['x-provider-charge']
+  return Array.isArray(h) ? h[0] : h
+}
+
+/** Token pool Kie untuk request baca/upload: afinitas task dulu, lalu round-robin. */
+function kieTokenForRead(taskId?: string): KiePoolCandidate | null {
+  if (taskId) {
+    const id = kieTaskTokenId(taskId)
+    if (id !== null) {
+      const tetap = kiePoolTokenById(id)
+      if (tetap) return tetap
+    }
+  }
+  return kiePoolCandidates()[0] ?? null
+}
+
 router.post('/', async (req: Request, res: Response) => {
   const { action, provider, apiKey, payload, taskId, folder, fileName, mimeType, dataBase64 } = req.body || {}
   if (!apiKey || typeof apiKey !== 'string') {
@@ -45,8 +84,70 @@ router.post('/', async (req: Request, res: Response) => {
   if (provider !== 'emix' && provider !== 'kie') {
     return res.status(400).json({ ok: false, error: 'Provider tidak dikenal' })
   }
+
+  // ── Jalur kunci server (Kie AI saja) ───────────────────────────────────
+  // Klien mengirim apiKey = sentinel + header X-App-Token (JWT app) dan,
+  // untuk submit, X-Provider-Charge (usage_id dari /api/kie-wallet/deduct).
+  // Relay memasang token dari pool Kie; nilai token tidak pernah sampai ke
+  // browser. Jalur kunci member (Emix & Kie) di bawah tetap tanpa auth,
+  // seperti sebelumnya.
+  const isServerKey = apiKey === SERVER_KEY_SENTINEL
+  let serverUserId: number | null = null
+  let serverWalletUserId: number | null = null
+  let serverUsageId: number | null = null
+  let serverAdmin = false
+
+  if (isServerKey) {
+    if (provider !== 'kie') {
+      return res.status(400).json({ ok: false, error: 'Kunci server hanya tersedia untuk provider Kie AI' })
+    }
+    serverUserId = appUserId(req)
+    if (!serverUserId) {
+      return res.status(401).json({ ok: false, error: 'Kunci server Kie AI hanya untuk member yang login' })
+    }
+    serverWalletUserId = walletUserIdFor(serverUserId)
+    const izin = keyEligibility('kie', serverWalletUserId)
+    if (!izin.ok) return res.status(402).json({ ok: false, error: izin.reason })
+    serverAdmin = isAdminUser(serverUserId)
+
+    // Submit = membuat job (memakai kredit upstream): wajib membawa tiket
+    // pembayaran, kecuali admin yang tidak dipotong. Baca/upload/status
+    // cukup identitas + kelayakan di atas.
+    if (action === 'submit' && !serverAdmin) {
+      const cek = claimChargeTicket('kie', serverWalletUserId, chargeIdOf(req))
+      if (!cek.ok) {
+        return res.status(402).json({ ok: false, error: cek.reason || 'Pembayaran generate ini belum terverifikasi.' })
+      }
+      serverUsageId = cek.usageId ?? null
+    }
+  }
+
+  // Token efektif untuk panggilan upstream ini.
+  let poolToken: KiePoolCandidate | null = null
+  const resolvePoolToken = (): KiePoolCandidate | null => {
+    if (!isServerKey) return null
+    if (action === 'status') return kieTokenForRead(typeof taskId === 'string' ? taskId : undefined)
+    return kiePoolCandidates()[0] ?? null
+  }
+  if (isServerKey && action !== 'submit') {
+    poolToken = resolvePoolToken()
+    if (!poolToken) {
+      return res.status(400).json({ ok: false, error: 'Token master Kie AI belum diatur admin — top up tidak bisa dipakai dulu' })
+    }
+  }
+  const effectiveKey = isServerKey ? (poolToken?.token ?? '') : apiKey
+  const headers = { Authorization: `Bearer ${effectiveKey}`, 'Content-Type': 'application/json' }
   const p = PROVIDERS[provider as ProviderId]
-  const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }
+
+  /** Upstream menolak sebelum job dibuat → tiket dilepas & saldo dikembalikan. */
+  const refundServerTicket = () => {
+    if (serverUsageId == null) return
+    releaseChargeTicket('kie', serverUsageId)
+    const hasil = autoRefundUsage('kie_usage', 'kie_balance', serverUsageId)
+    if (hasil.refunded) {
+      console.warn(`[emixkie] submit Kie ditolak upstream — saldo dikembalikan otomatis: Rp ${hasil.amount}`)
+    }
+  }
 
   try {
     if (action === 'upload') {
@@ -74,15 +175,19 @@ router.post('/', async (req: Request, res: Response) => {
       // oleh FormData agar boundary-nya benar.
       const upstream = await fetch(KIE_UPLOAD_URL, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}` },
+        headers: { Authorization: `Bearer ${effectiveKey}` },
         body: fd,
         signal: AbortSignal.timeout(180_000),
       })
       const data: any = await upstream.json().catch(() => null)
       const url = String(data?.data?.downloadUrl || '')
       if (!upstream.ok || (data?.code && data.code !== 200) || !url) {
+        if (isServerKey && poolToken && (upstream.status === 401 || upstream.status === 403)) {
+          kiePoolMarkFailure(poolToken.id, 'invalid', errorOf(data, upstream.status))
+        }
         return res.status(200).json({ ok: false, error: errorOf(data, upstream.status), data })
       }
+      if (isServerKey && poolToken) kiePoolMarkSuccess(poolToken.id)
       return res.json({ ok: true, data: { downloadUrl: url } })
     }
 
@@ -90,19 +195,91 @@ router.post('/', async (req: Request, res: Response) => {
       const isMotion = Array.isArray(payload?.input?.input_urls) && Array.isArray(payload?.input?.video_urls)
       const isMusic = String(payload?.model || '').startsWith('ai-music-api/') && !!payload?.input && typeof payload.input === 'object'
       if (!payload?.model || (!isMotion && !isMusic)) {
+        refundServerTicket()
         return res.status(400).json({ ok: false, error: 'Payload generate tidak lengkap' })
       }
-      const upstream = await fetch(p.create, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(120_000),
-      })
-      const data: any = await upstream.json().catch(() => null)
-      if (!upstream.ok || (data?.code && data.code !== 200)) {
-        return res.status(200).json({ ok: false, error: errorOf(data, upstream.status), data })
+
+      // Jalur kunci member: satu kali percobaan seperti sebelumnya.
+      if (!isServerKey) {
+        const upstream = await fetch(p.create, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(120_000),
+        })
+        const data: any = await upstream.json().catch(() => null)
+        if (!upstream.ok || (data?.code && data.code !== 200)) {
+          return res.status(200).json({ ok: false, error: errorOf(data, upstream.status), data })
+        }
+        return res.json({ ok: true, data: data?.data || data })
       }
-      return res.json({ ok: true, data: data?.data || data })
+
+      // Jalur kunci server: coba token pool bergilir sampai ada yang diterima.
+      // Token yang ditolak (401/403) atau kehabisan kredit dilewati; token
+      // sehat yang menerima job dicatat afinitasnya untuk polling.
+      const candidates = kiePoolCandidates()
+      if (candidates.length === 0) {
+        refundServerTicket()
+        return res.status(400).json({ ok: false, error: 'Token master Kie AI belum diatur admin — top up tidak bisa dipakai dulu' })
+      }
+      let lastError = 'Semua token Kie AI gagal'
+      let lastData: any = null
+      // true = semua kandidat dicoba & ditolak karena kredensial/kredit
+      // (bukan berhenti di tengah karena 5xx ambigu) — kalau true, saldo
+      // dikembalikan karena jelas tidak ada job yang terbentuk.
+      let triedAll = true
+      for (const cand of candidates) {
+        const upstream: globalThis.Response | null = await fetch(p.create, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${cand.token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(120_000),
+        }).catch(() => null)
+        if (!upstream) {
+          lastError = 'Gagal menghubungi Kie AI'
+          triedAll = false
+          break
+        }
+        const data: any = await upstream.json().catch(() => null)
+        if (upstream.ok && (!data?.code || data.code === 200)) {
+          kiePoolMarkSuccess(cand.id)
+          const task = data?.data?.taskId || data?.data?.task_id || data?.data?.id || data?.taskId
+          if (task) kieRememberTaskToken(String(task), cand.id)
+          if (serverUsageId != null) {
+            noteChargeTicketJob('kie', serverUsageId, task ? String(task) : null)
+          }
+          return res.json({ ok: true, data: data?.data || data })
+        }
+        lastError = errorOf(data, upstream.status)
+        lastData = data
+        const msg = String(data?.msg || data?.error || lastError)
+        if (upstream.status === 401 || upstream.status === 403 || /invalid|unauthor|expired|api.?key/i.test(msg)) {
+          kiePoolMarkFailure(cand.id, 'invalid', msg)
+          continue
+        }
+        if (/insufficient|not enough|balance|credit|quota|top.?up|402/i.test(msg)) {
+          kiePoolMarkFailure(cand.id, 'saldo', msg)
+          continue
+        }
+        if ([400, 402, 404, 409, 422].includes(upstream.status)) {
+          // Ditolak sebelum job dibuat — kembalikan saldo, jangan coba token lain.
+          refundServerTicket()
+          return res.status(200).json({ ok: false, error: lastError, data })
+        }
+        if (upstream.status === 429) {
+          kiePoolMarkFailure(cand.id, 'rate', msg)
+          continue
+        }
+        // 5xx / lainnya: ambigu (job bisa saja terbentuk) — berhenti, tiket
+        // tetap terpakai; klien bisa refund lewat /api/kie-wallet/refund.
+        triedAll = false
+        break
+      }
+      if (serverUsageId != null && triedAll) {
+        // Semua token ditolak karena kredensial/kredit — bukan job yang terbentuk.
+        refundServerTicket()
+      }
+      return res.status(200).json({ ok: false, error: lastError, data: lastData })
     }
 
     if (action === 'credit') {
@@ -113,8 +290,12 @@ router.post('/', async (req: Request, res: Response) => {
       })
       const data: any = await upstream.json().catch(() => null)
       if (!upstream.ok || (data?.code && data.code !== 200)) {
+        if (isServerKey && poolToken && (upstream.status === 401 || upstream.status === 403)) {
+          kiePoolMarkFailure(poolToken.id, 'invalid', errorOf(data, upstream.status))
+        }
         return res.status(200).json({ ok: false, error: errorOf(data, upstream.status), data })
       }
+      if (isServerKey && poolToken) kiePoolMarkSuccess(poolToken.id)
       return res.json({ ok: true, data: data?.data ?? data, code: data?.code ?? 200 })
     }
 
@@ -129,11 +310,16 @@ router.post('/', async (req: Request, res: Response) => {
       })
       const data: any = await upstream.json().catch(() => null)
       if (!upstream.ok || (data?.code && data.code !== 200)) {
+        if (isServerKey && poolToken && (upstream.status === 401 || upstream.status === 403)) {
+          kiePoolMarkFailure(poolToken.id, 'invalid', errorOf(data, upstream.status))
+        }
         return res.status(200).json({ ok: false, error: errorOf(data, upstream.status), data })
       }
+      if (isServerKey && poolToken) kiePoolMarkSuccess(poolToken.id)
       return res.json({ ok: true, data: data?.data || data })
     }
 
+    refundServerTicket()
     return res.status(400).json({ ok: false, error: `Action tidak dikenal: ${action}` })
   } catch (err: any) {
     console.error(`[emixkie] ${provider}/${action} gagal:`, err?.message || err)

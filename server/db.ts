@@ -550,6 +550,107 @@ db.exec(`
   )
 `)
 
+// ─── Wallet Kie AI (Rupiah, mesin sama dengan RunningHub) ─────────────────
+// Member top up Rp, generate Motion Control memotong tarif flat
+// (shared/pricing.ts, default Rp 2.500/generate), relay memasang token master
+// operator dari pool kie_master_token. RunningHub KOID: saldo member
+// RunningHub dimigrasi ke sini 1:1 Rupiah (server/lib/kieMigration.ts) dan
+// saldo RunningHub di-nol-kan setelah migrasi.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS kie_balance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER UNIQUE NOT NULL,
+    balance INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS kie_topup (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+    proof_note TEXT NOT NULL DEFAULT '',
+    admin_note TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS kie_usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    cost INTEGER NOT NULL,
+    units INTEGER NOT NULL DEFAULT 1,
+    batch_id TEXT,
+    status TEXT NOT NULL DEFAULT 'used' CHECK(status IN ('used', 'refunded')),
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+
+// ─── Pool token master Kie AI (milik operator) ────────────────────────────
+// Meniru runninghub_master_token, TANPA kolom klaim harian RunningHub
+// (points_balance / last_claim_day): Kie AI tidak punya klaim harian.
+// credit_balance = snapshot kredit Kie terakhir dari probe /chat/credit
+// (null = belum pernah dicek). Token TIDAK PERNAH dikembalikan ke browser.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS kie_master_token (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    label TEXT NOT NULL DEFAULT '',
+    token TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL DEFAULT 'key' CHECK(kind IN ('key')),
+    account TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'cooldown', 'rejected')),
+    cooldown_until INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT NOT NULL DEFAULT '',
+    last_used_at INTEGER,
+    credit_balance REAL,
+    credit_checked_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )
+`)
+
+// Afinitas task → token pool Kie: polling status Kie harus memakai token yang
+// sama dengan submit (task terikat akun pembuatnya). token_id 0 = token env
+// KIE_MASTER_API_KEY (entri implisit).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS kie_task_token (
+    task_id TEXT PRIMARY KEY,
+    token_id INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )
+`)
+
+// ─── Audit migrasi saldo RunningHub → Kie AI ─────────────────────────────
+// Satu baris per user yang dimigrasi (idempotency_key = `rh2kie:<user_id>`).
+// Migrasi JANGAN pernah dijalankan dua kali untuk user yang sama: endpoint
+// /api/kie-wallet/migrate menolak user yang sudah punya baris 'completed'.
+// Saldo sumber di-nol-kan di transaksi yang sama dengan pengkreditan Kie.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS kie_balance_migrations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    runninghub_amount INTEGER NOT NULL,
+    kie_amount INTEGER NOT NULL,
+    rate TEXT NOT NULL DEFAULT '1:1',
+    status TEXT NOT NULL DEFAULT 'completed' CHECK(status IN ('completed', 'failed')),
+    admin_id INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_kie_migrations_user ON kie_balance_migrations(user_id)')
+
 // ─── Tiket pembayaran relay Seavi ─────────────────────────────────────────
 // Relay menyuntikkan kunci server, jadi ia harus bisa membuktikan bahwa job
 // ini sudah dibayar lewat /deduct. `max_jobs`/`used_jobs` membatasi jumlah job
@@ -747,6 +848,7 @@ for (const tableName of [
   'seavi_topup',
   'posbot_topup',
   'runninghub_topup',
+  'kie_topup',
   'membership_payments',
   'pro_payments',
   'account_addon_payments',

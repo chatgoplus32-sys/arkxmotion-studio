@@ -24,7 +24,7 @@ import db from '../db.js'
  * tanpa menyentuh VPS.
  */
 
-export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub' | 'clipper'
+export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie'
 
 interface ProviderSpec {
   label: string
@@ -82,6 +82,19 @@ export const PROVIDER_SPECS: Record<ServerKeyProvider, ProviderSpec> = {
     usageTable: 'clipper_usage',
     usageAmountColumn: 'amount',
   },
+  kie: {
+    label: 'Kie AI',
+    msgName: 'Kie AI',
+    unit: 'saldo',
+    keyNoun: 'API key Kie AI',
+    // settingKey/envKey dipakai sebagai fallback token tunggal; jalur utama
+    // Kie adalah POOL token (kie_master_token) seperti RunningHub — lihat
+    // masterKey() di bawah dan server/lib/kiePool.ts.
+    settingKey: 'kie_master_api_key',
+    envKey: 'KIE_MASTER_API_KEY',
+    balanceTable: 'kie_balance',
+    usageTable: 'kie_usage',
+  },
 }
 
 export function providerLabel(provider: ServerKeyProvider): string {
@@ -110,13 +123,14 @@ function storedMasterKey(provider: ServerKeyProvider): string | null {
 /** Kunci efektif: dashboard dulu, lalu env, atau null kalau tidak diatur. */
 export function masterKey(provider: ServerKeyProvider): string | null {
   const tunggal = storedMasterKey(provider) || (process.env[PROVIDER_SPECS[provider].envKey] || '').trim() || null
-  if (tunggal || provider !== 'runninghub') return tunggal
-  // RunningHub: kredensial server adalah POOL token master. Untuk gerbang
-  // kelayakan cukup tahu "ada token yang belum ditolak permanen" — pemilihan
-  // token per submit dilakukan relay (rotasi + cooldown).
+  if (tunggal || (provider !== 'runninghub' && provider !== 'kie')) return tunggal
+  // RunningHub & Kie AI: kredensial server adalah POOL token master. Untuk
+  // gerbang kelayakan cukup tahu "ada token yang belum ditolak permanen" —
+  // pemilihan token per submit dilakukan relay (rotasi + cooldown).
+  const tabelPool = provider === 'kie' ? 'kie_master_token' : 'runninghub_master_token'
   try {
     const row = db
-      .prepare("SELECT token FROM runninghub_master_token WHERE status != 'rejected' ORDER BY id LIMIT 1")
+      .prepare(`SELECT token FROM ${tabelPool} WHERE status != 'rejected' ORDER BY id LIMIT 1`)
       .get() as { token: string } | undefined
     return row?.token || null
   } catch {
@@ -133,10 +147,25 @@ export interface MasterKeyStatus {
 export function masterKeyStatus(provider: ServerKeyProvider): MasterKeyStatus {
   const dariDb = storedMasterKey(provider)
   const dariEnv = (process.env[PROVIDER_SPECS[provider].envKey] || '').trim()
-  return {
-    configured: !!(dariDb || dariEnv),
-    source: dariDb ? 'database' : dariEnv ? 'env' : 'none',
+  if (dariDb || dariEnv) {
+    return {
+      configured: true,
+      source: dariDb ? 'database' : 'env',
+    }
   }
+  // Pool token juga dihitung sebagai "diatur" untuk RunningHub & Kie AI.
+  if (provider === 'runninghub' || provider === 'kie') {
+    const tabelPool = provider === 'kie' ? 'kie_master_token' : 'runninghub_master_token'
+    try {
+      const row = db
+        .prepare(`SELECT 1 FROM ${tabelPool} WHERE status != 'rejected' LIMIT 1`)
+        .get() as { 1?: number } | undefined
+      if (row) return { configured: true, source: 'database' }
+    } catch {
+      // tabel belum ada (DB lama) → anggap belum diatur
+    }
+  }
+  return { configured: false, source: 'none' }
 }
 
 export function isAdminUser(userId: number): boolean {
@@ -228,11 +257,13 @@ const KOSONG: MasterKeyCheck = { ok: false, valid: false, status: null }
 const SEAVI_BASE = (process.env.SEAVI_BASE || 'https://api.seavilabs.site/v1').replace(/\/+$/, '')
 const POSBOT_BASE = (process.env.POSBOT_BASE || 'https://api.posbot.web.id/api/v1').replace(/\/+$/, '')
 const CLIPPER_BASE = (process.env.CUPLIK_BASE || 'https://cuplik.online/api/v1').replace(/\/+$/, '')
+const KIE_CREDIT_URL = 'https://api.kie.ai/api/v1/chat/credit'
 
 function probeRequest(provider: ServerKeyProvider, kunci: string): { url: string; headers: Record<string, string> } {
   const headers = { Authorization: `Bearer ${kunci}`, Accept: 'application/json' }
   if (provider === 'posbot') return { url: `${POSBOT_BASE}/balance`, headers }
   if (provider === 'clipper') return { url: `${CLIPPER_BASE}/me`, headers }
+  if (provider === 'kie') return { url: KIE_CREDIT_URL, headers }
   return { url: `${SEAVI_BASE}/balance`, headers }
 }
 
@@ -248,6 +279,17 @@ function ringkasanAkun(provider: ServerKeyProvider, raw: any): string | undefine
   // Clipper: `GET /me` menjawab saldo akun cuplik (Rupiah) + harga per render.
   if (provider === 'clipper' && typeof raw.balance === 'number') {
     bagian.push(`saldo akun cuplik Rp ${raw.balance.toLocaleString('id-ID')}`)
+  }
+  // Kie AI: `GET /chat/credit` menjawab sisa kredit akun (bentuk field
+  // bervariasi: balance/credit/credits/remaining, kadang di dalam `data`).
+  if (provider === 'kie') {
+    const d = raw?.data && typeof raw.data === 'object' ? raw.data : raw
+    for (const f of ['balance', 'credit', 'credits', 'remaining']) {
+      if (typeof d?.[f] === 'number') {
+        bagian.push(`sisa ${d[f]} kredit Kie`)
+        break
+      }
+    }
   }
   return bagian.length ? bagian.join(' · ') : undefined
 }

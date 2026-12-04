@@ -31,6 +31,10 @@ const CONSUMING_PATH: Record<ServerKeyProvider, RegExp> = {
   // Clipper memakai relay sendiri (authenticateToken + master key), bukan
   // jalur kredensial providerRelay — pola ini tidak dipakai.
   clipper: /^$/,
+  // Kie AI memakai relay sendiri (server/routes/publicEmixKie.ts, action
+  // submit/upload/status/credit) — pola ini tidak dipakai di sini, tapi
+  // entri harus ada supaya tipe ServerKeyProvider lengkap.
+  kie: /^$/,
 }
 
 export function isConsumingRequest(provider: ServerKeyProvider, method: string, subpath: string): boolean {

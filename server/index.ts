@@ -37,6 +37,7 @@ import generationJobsRoutes from './routes/generationJobs.js'
 import notificationsRoutes from './routes/notifications.js'
 import { startQueueWorker } from './lib/queueWorker.js'
 import runninghubWalletRoutes from './routes/runninghubWallet.js'
+import kieWalletRoutes from './routes/kieWallet.js'
 import clipperWalletRoutes from './routes/clipperWallet.js'
 import publicPricingRoutes from './routes/publicPricing.js'
 import publicStatsRoutes from './routes/publicStats.js'
@@ -211,6 +212,7 @@ app.use('/api/posbot', posbotWalletRoutes)
 app.use('/api/generation-jobs', generationJobsRoutes)
 app.use('/api/notifications', notificationsRoutes)
 app.use('/api/runninghub-wallet', runninghubWalletRoutes)
+app.use('/api/kie-wallet', kieWalletRoutes)
 app.use('/api/clipper-wallet', clipperWalletRoutes)
 app.use('/api/runninghub', runninghubDailyClaimRoutes)
 app.use('/api/chatgpt', chatgptRoutes)

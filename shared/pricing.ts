@@ -650,6 +650,52 @@ export function getRunninghubCharge(_model?: string): number {
   return RUNNINGHUB_CHARGE
 }
 
+// ── Kie AI ─────────────────────────────────────────────────────────────────
+// Wallet Rupiah per member, mesinnya sama dengan RunningHub: saldo di server,
+// dipotong per generate, relay memasang token master milik operator dari pool
+// (auto-rotate) lewat tiket pembayaran. RunningHub KOID, jadi saldo member
+// RunningHub dimigrasi ke sini 1:1 Rupiah (lihat server/lib/kieMigration.ts).
+//
+// HARGA — DIKONFIRMASI JAMES 2026-12-04: flat Rp 1.500/generate untuk
+// semua model Motion Control Kie. Harga ini bisa diubah admin lewat Harga Token & Wallet
+// (app_settings `provider_pricing`) tanpa deploy. TIDAK ADA kurs Rp↔kredit
+// Kie di sini: tarif upstream Kie (kredit/detik, lihat src/lib/emixKie.ts)
+// sengaja tidak dipetakan ke Rupiah — member membayar tarif flat Rupiah di
+// atas, operator menanggung selisih biaya kredit upstream.
+
+/** Minimal top up saldo Kie AI (Rp), sama dengan provider lain. */
+export const KIE_MIN_TOPUP = 10000
+
+/** Batas atas satu pengajuan top up Kie AI (Rp). */
+export const KIE_TOPUP_MAX = 5000000
+
+/** Nominal cepat yang ditawarkan di halaman Top Up Kie AI. */
+export const KIE_TOPUP_PRESETS = [25000, 50000, 100000, 250000, 500000, 1000000] as const
+
+/**
+ * Katalog harga per model Kie AI (Motion Control) — diedit admin lewat menu
+ * Harga Token & Wallet. Kunci = id model setelah prefix `kie:` dibuang
+ * (providerUnitCharge memakai idModel yang sama). Default: Rp 1.500/generate
+ * untuk semua model Motion Control Kie.
+ */
+export const KIE_MODEL_PRICES: Record<string, number> = {
+  // Kling Motion Control via api.kie.ai
+  'kling-3.0-motion': 1500,
+  'kling-2.6-motion': 1500,
+  // Aa2gen (KLING V3.0 KIE) — tarif flat 68 kredit di upstream, di sini
+  // tetap dipotong tarif flat Rupiah yang sama supaya saldo hasil migrasi
+  // 1:1 tidak berubah.
+  'aa2-motion': 1500,
+}
+
+/** Tarif default Rp per generate Kie AI (dipakai untuk model yang tidak tercantum). */
+export const KIE_CHARGE = 1500
+
+/** Biaya satu generate Kie AI dalam Rupiah (model tidak dikenali → tarif default). */
+export function getKieCharge(_model?: string): number {
+  return KIE_CHARGE
+}
+
 // ── Clipper (cuplik.online) ────────────────────────────────────────────────
 // Tool potong klip dari link video. Analisis (`/plans`) selalu GRATIS; yang
 // dibayar hanya render (`/renders`, Rp200/klip di sisi akun cuplik milik

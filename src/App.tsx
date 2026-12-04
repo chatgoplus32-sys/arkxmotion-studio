@@ -88,6 +88,7 @@ const AffiliateToolsPage = lazyWithRetry(() => import('@/pages/AffiliateTools'))
 const SeaviTopupPage = lazyWithRetry(() => import('@/pages/SeaviTopup'))
 const PosBotTopupPage = lazyWithRetry(() => import('@/pages/PosBotTopup'))
 const RunningHubTopupPage = lazyWithRetry(() => import('@/pages/RunningHubTopup'))
+const KieTopupPage = lazyWithRetry(() => import('@/pages/KieTopup'))
 const ClipperToolPage = lazyWithRetry(() => import('@/pages/ClipperTool'))
 const ClipperTopupPage = lazyWithRetry(() => import('@/pages/ClipperTopup'))
 const ManualTopupPage = lazyWithRetry(() => import('@/pages/ManualTopup'))
@@ -353,6 +354,7 @@ export default function App() {
                         <Route path="/topup/seavi" element={<SeaviTopupPage />} />
                         <Route path="/topup/posbot" element={<PosBotTopupPage />} />
                         <Route path="/topup/runninghub" element={<RunningHubTopupPage />} />
+                        <Route path="/topup/kie" element={<KieTopupPage />} />
                         <Route path="/tools/clipper" element={<ClipperToolPage />} />
                         <Route path="/dashboard/clipping" element={<ClipperToolPage />} />
                         <Route path="/topup/clipper" element={<ClipperTopupPage />} />

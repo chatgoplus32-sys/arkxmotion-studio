@@ -62,7 +62,7 @@ const toPackageForm = (packages?: NexabotPackage[]): NexabotPackageForm[] =>
     days: String(p.days),
   }))
 
-type PpProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse'
+type PpProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse' | 'kie'
 
 /** Cermin respons `GET /api/admin/provider-pricing` (lib/providerPricing.ts). */
 interface PpEffective {
@@ -121,6 +121,7 @@ const PP_PROVIDERS: { id: PpProviderId; name: string; desc: string; unit: string
   { id: 'runninghub', name: 'RunningHub', desc: 'Harga per model (per fitur) — bisa diedit satu per satu, berlaku langsung', unit: 'Rp' },
   { id: 'createpulse', name: 'CreatePulse', desc: 'Tarif per generate', unit: 'Rp' },
   { id: 'muse', name: 'MuseAI', desc: 'Tarif chat / gambar / video', unit: 'Rp' },
+  { id: 'kie', name: 'Kie AI', desc: 'Tarif per generate Motion Control (Kling 2.6/3.0 & Aa2gen)', unit: 'Rp' },
 ]
 
 const PP_FORM_KOSONG: PpFormState = { flat: '', default: '', models: {} }
@@ -131,6 +132,7 @@ const ppFormAwal: Record<PpProviderId, PpFormState> = {
   runninghub: { ...PP_FORM_KOSONG },
   createpulse: { ...PP_FORM_KOSONG },
   muse: { ...PP_FORM_KOSONG },
+  kie: { ...PP_FORM_KOSONG },
 }
 
 const ppFormDari = (e?: PpEffective): PpFormState => e
@@ -1388,6 +1390,555 @@ function RunningHubPoolSection({
             berjalan di latar belakang server (±2–4 detik per token — 1.000 token ± 40–70 menit), tahan restart:
             daftar "Klaim" tetap utuh walau halaman ditutup. Token yang ditolak permanen (invalid/dicabut) tidak
             dipakai lagi sampai dihapus dan diganti baru.
+          </div>
+        </div>
+      </div>
+    </Section>
+  )
+}
+
+// ─── Pool token master Kie AI ───────────────────────────────────────────────
+// Meniru pool RunningHub, TANPA klaim harian: Kie AI tidak punya klaim poin.
+// Snapshot kredit per token (credit_balance) menggantikan snapshot poin.
+
+interface KiePoolSummaryView {
+  total: number
+  usable: number
+  active: number
+  cooldown: number
+  rejected: number
+  envConfigured: boolean
+  max: number
+}
+
+interface KiePoolTokenView {
+  id: number
+  label: string
+  kind: 'key'
+  account: string
+  status: 'active' | 'cooldown' | 'rejected'
+  cooldown_until: number
+  last_error: string
+  last_used_at: number | null
+  credit_balance: number | null
+  credit_checked_at: number | null
+}
+
+interface KieCheckView {
+  ok: boolean
+  transient?: boolean
+  text: string
+  detail?: string
+}
+
+function kiePoolCheckView(check: { ok: boolean; rejected: boolean; message: string }): KieCheckView {
+  if (check.ok) return { ok: true, text: 'Token diterima', detail: check.message }
+  if (check.rejected) return { ok: false, text: 'Token ditolak permanen', detail: check.message }
+  return { ok: false, transient: true, text: 'Cek gagal sementara', detail: check.message }
+}
+
+function KiePoolSection({
+  token,
+  addToast,
+}: {
+  token: string | null
+  addToast: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void
+}) {
+  const [summary, setSummary] = useState<KiePoolSummaryView | null>(null)
+  const [tokens, setTokens] = useState<KiePoolTokenView[]>([])
+  const [bulk, setBulk] = useState('')
+  const [label, setLabel] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [checkingId, setCheckingId] = useState<number | null>(null)
+  const [checkingAll, setCheckingAll] = useState(false)
+  const [deletingId, setDeletingId] = useState<number | null>(null)
+  const [checks, setChecks] = useState<Record<number, KieCheckView>>({})
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editLabel, setEditLabel] = useState('')
+  const [query, setQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'cooldown' | 'rejected'>('all')
+  const [page, setPage] = useState(0)
+  const [clearingAll, setClearingAll] = useState(false)
+  const [clearingRejected, setClearingRejected] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const auth = useCallback(() => ({ Authorization: `Bearer ${token}` }), [token])
+
+  const apply = (data: any) => {
+    if (data.summary) setSummary(data.summary as KiePoolSummaryView)
+    if (Array.isArray(data.tokens)) setTokens(data.tokens as KiePoolTokenView[])
+  }
+
+  const fetchPool = useCallback(async () => {
+    if (!token) return
+    setLoading(true)
+    try {
+      const res = await fetch('/api/admin/kie/pool', { headers: auth() })
+      if (!res.ok) return
+      apply(await res.json())
+    } catch { /* biarkan daftar lama kalau request gagal */ } finally {
+      setLoading(false)
+    }
+  }, [token, auth])
+
+  useEffect(() => { fetchPool() }, [fetchPool])
+
+  const PAGE_SIZE = 25
+  const q = query.trim().toLowerCase()
+  const filteredTokens = tokens.filter((t) => {
+    if (statusFilter !== 'all' && t.status !== statusFilter) return false
+    if (!q) return true
+    return [t.label, t.account, 'api key']
+      .join(' ')
+      .toLowerCase()
+      .includes(q)
+  })
+  const totalPages = Math.max(1, Math.ceil(filteredTokens.length / PAGE_SIZE))
+  const safePage = Math.min(page, totalPages - 1)
+  const pageTokens = filteredTokens.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE)
+
+  useEffect(() => { setPage(0) }, [query, statusFilter])
+
+  const handleBulkFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.currentTarget.value = ''
+    if (!file) return
+    if (file.size > 10 * 1024 * 1024) {
+      addToast('File terlalu besar (maks 10 MB)', 'warning')
+      return
+    }
+    try {
+      const text = await file.text()
+      setBulk((prev) => (prev.trim() ? `${prev.trim()}\n${text}` : text))
+      addToast(`Isi "${file.name}" dimuat ke kolom — cek lalu klik Tambah Token`, 'info')
+    } catch {
+      addToast('Gagal membaca file', 'error')
+    }
+  }
+
+  const handleClearAll = async () => {
+    if (!token || clearingAll) return
+    const n = tokens.length
+    if (n === 0) { addToast('Pool sudah kosong', 'info'); return }
+    if (!window.confirm(`Hapus SEMUA ${n} token dari pool?`)) return
+    if (!window.confirm('Konfirmasi terakhir: semua token dihapus permanen dan tidak bisa dikembalikan. Lanjutkan?')) return
+    setClearingAll(true)
+    try {
+      const res = await fetch('/api/admin/kie/pool/clear-all', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...auth() },
+        body: JSON.stringify({ confirm: 'HAPUS-SEMUA-TOKEN' }),
+      })
+      const data = await res.json()
+      if (res.ok) {
+        addToast(`${data.deleted ?? n} token dihapus`, 'success')
+        setChecks({})
+        apply(data)
+      } else {
+        addToast(data.error || 'Gagal menghapus semua token', 'error')
+      }
+    } catch {
+      addToast('Gagal menghapus semua token', 'error')
+    } finally {
+      setClearingAll(false)
+    }
+  }
+
+  const handleClearRejected = async () => {
+    if (!token || clearingRejected) return
+    const n = tokens.filter((t) => t.status === 'rejected').length
+    if (n === 0) { addToast('Tidak ada token ditolak', 'info'); return }
+    if (!window.confirm(`Hapus ${n} token yang ditolak permanen?`)) return
+    setClearingRejected(true)
+    try {
+      const res = await fetch('/api/admin/kie/pool/clear-rejected', { method: 'POST', headers: auth() })
+      const data = await res.json()
+      if (res.ok) {
+        addToast(`${data.deleted ?? n} token ditolak dihapus`, 'success')
+        setChecks({})
+        apply(data)
+      } else {
+        addToast(data.error || 'Gagal menghapus token ditolak', 'error')
+      }
+    } catch {
+      addToast('Gagal menghapus token ditolak', 'error')
+    } finally {
+      setClearingRejected(false)
+    }
+  }
+
+  const handleAdd = async () => {
+    if (!token || saving || !bulk.trim()) return
+    setSaving(true)
+    try {
+      const res = await fetch('/api/admin/kie/pool', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...auth() },
+        body: JSON.stringify({ tokens: bulk, label: label.trim() }),
+      })
+      const data = await res.json()
+      if (res.ok) {
+        addToast(`+${data.added ?? 0} token ditambahkan (duplikat ${data.skipped ?? 0}, invalid ${data.invalid ?? 0})`, 'success')
+        setBulk('')
+        setLabel('')
+        apply(data)
+      } else {
+        addToast(data.error || 'Gagal menambah token', 'error')
+      }
+    } catch {
+      addToast('Gagal menambah token', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDelete = async (t: KiePoolTokenView) => {
+    if (!token || deletingId !== null) return
+    if (!window.confirm(`Hapus token "${t.label}" dari pool? Generate tidak lagi diarahkan ke token ini.`)) return
+    setDeletingId(t.id)
+    try {
+      const res = await fetch(`/api/admin/kie/pool/${t.id}`, { method: 'DELETE', headers: auth() })
+      const data = await res.json()
+      if (res.ok) {
+        addToast(`Token "${t.label}" dihapus`, 'success')
+        apply(data)
+        setChecks((prev) => { const n = { ...prev }; delete n[t.id]; return n })
+      } else {
+        addToast(data.error || 'Gagal menghapus token', 'error')
+      }
+    } catch {
+      addToast('Gagal menghapus token', 'error')
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  const handleCheck = async (id: number) => {
+    if (!token || checkingId !== null) return
+    setCheckingId(id)
+    try {
+      const res = await fetch(`/api/admin/kie/pool/${id}/check`, { method: 'POST', headers: auth() })
+      const data = await res.json()
+      if (res.ok && data.check) {
+        setChecks((prev) => ({ ...prev, [id]: kiePoolCheckView(data.check) }))
+        apply(data)
+      } else {
+        addToast(data.error || 'Gagal memeriksa token', 'error')
+      }
+    } catch {
+      addToast('Gagal memeriksa token', 'error')
+    } finally {
+      setCheckingId(null)
+    }
+  }
+
+  const handleCheckAll = async () => {
+    if (!token || checkingAll) return
+    setCheckingAll(true)
+    try {
+      const res = await fetch('/api/admin/kie/pool/check-all', { method: 'POST', headers: auth() })
+      const data = await res.json()
+      if (res.ok) {
+        const results = (data.results || {}) as Record<string, { ok: boolean; message: string }>
+        setChecks((prev) => {
+          const next = { ...prev }
+          for (const key of Object.keys(results)) {
+            const r = results[key]
+            next[Number(key)] = { ok: r.ok, transient: !r.ok, text: r.ok ? 'Token diterima' : 'Cek gagal', detail: r.message }
+          }
+          return next
+        })
+        apply(data)
+        addToast(`${data.checked ?? 0} token diperiksa`, 'success')
+      } else {
+        addToast(data.error || 'Gagal memeriksa semua token', 'error')
+      }
+    } catch {
+      addToast('Gagal memeriksa semua token', 'error')
+    } finally {
+      setCheckingAll(false)
+    }
+  }
+
+  const handleSaveLabel = async (id: number) => {
+    if (!token) return
+    try {
+      const res = await fetch(`/api/admin/kie/pool/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', ...auth() },
+        body: JSON.stringify({ label: editLabel.trim() }),
+      })
+      const data = await res.json()
+      if (res.ok) {
+        apply(data)
+        setEditingId(null)
+        addToast('Label disimpan', 'success')
+      } else {
+        addToast(data.error || 'Gagal menyimpan label', 'error')
+      }
+    } catch {
+      addToast('Gagal menyimpan label', 'error')
+    }
+  }
+
+  const fmtKredit = (n: number) => String(Math.round(n * 100) / 100)
+  const cekLalu = (ms: number) => {
+    const menit = Math.max(0, Math.floor((Date.now() - ms) / 60000))
+    if (menit < 1) return 'baru saja'
+    if (menit < 60) return `${menit} mnt lalu`
+    const jam = Math.floor(menit / 60)
+    return jam < 24 ? `${jam} jam lalu` : `${Math.floor(jam / 24)} hari lalu`
+  }
+  const busy = checkingId !== null || checkingAll || deletingId !== null
+
+  const statusBadge = (t: KiePoolTokenView) => {
+    if (t.status === 'rejected') {
+      return <span className="rounded-full border border-red-500/30 bg-red-500/10 px-2 py-0.5 text-[10px] text-red-400">Ditolak</span>
+    }
+    if (t.status === 'cooldown' && t.cooldown_until > Date.now()) {
+      const mins = Math.max(1, Math.ceil((t.cooldown_until - Date.now()) / 60000))
+      return <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-400">Cooldown {mins}m</span>
+    }
+    return <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-400">Aktif</span>
+  }
+
+  const checkBanner = (id: number) => {
+    const hasil = checks[id]
+    if (!hasil) return null
+    return (
+      <div
+        className={`mt-2 rounded-lg border px-3 py-1.5 text-[11px] leading-relaxed ${
+          hasil.ok
+            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+            : hasil.transient
+              ? 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+              : 'border-red-500/30 bg-red-500/10 text-red-300'
+        }`}
+      >
+        <span className="font-medium">{hasil.text}</span>
+        {hasil.detail && <span className="ml-2 opacity-80">{hasil.detail}</span>}
+      </div>
+    )
+  }
+
+  return (
+    <Section
+      title="Token Master Kie AI"
+      sub="Pool token operator — auto-rotate. Member top up saldo Kie AI lalu generate Motion Control tanpa token sendiri"
+    >
+      <div className="rounded-xl border border-border bg-card/40 p-4">
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5">
+            Total <b className="text-foreground">{summary?.total ?? 0}</b>/{summary?.max ?? 100}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-emerald-400">
+            <CheckCircle className="h-3 w-3" /> Siap pakai {summary?.usable ?? 0}
+          </span>
+          {(summary?.cooldown ?? 0) > 0 && (
+            <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-amber-400">Cooldown {summary?.cooldown}</span>
+          )}
+          {(summary?.rejected ?? 0) > 0 && (
+            <span className="rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-0.5 text-red-400">Ditolak {summary?.rejected}</span>
+          )}
+          <span className={`rounded-full border px-2.5 py-0.5 ${summary?.envConfigured ? 'border-sky-500/30 bg-sky-500/10 text-sky-400' : 'border-border bg-card text-muted-foreground'}`}>
+            Token .env {summary?.envConfigured ? 'aktif' : 'tidak ada'}
+          </span>
+        </div>
+
+        <p className="mt-2 text-[12px] text-muted-foreground leading-relaxed">
+          Relay memilih token sehat secara bergilir (round-robin). Kredit habis / kena rate → cooldown sementara;
+          token invalid → ditolak permanen. Nilai token tidak pernah ditampilkan lagi dan tidak pernah dikirim ke browser.
+        </p>
+
+        {loading && tokens.length === 0 ? (
+          <div className="mt-3 text-[12px] text-muted-foreground">Memuat pool token…</div>
+        ) : tokens.length === 0 && !summary?.envConfigured ? (
+          <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-300">
+            Belum ada token master. Tempel API key Kie AI di bawah supaya member bisa generate memakai saldo.
+          </div>
+        ) : (
+          <>
+          {tokens.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+              <div className="relative min-w-[160px] flex-1">
+                <Search className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Cari label / akun…"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="w-full rounded-lg border border-border bg-card py-1.5 pl-7 pr-2 text-xs"
+                />
+              </div>
+              <span className="flex flex-wrap items-center gap-1">
+                {([
+                  ['all', 'Semua', tokens.length],
+                  ['active', 'Siap', tokens.filter((t) => t.status === 'active').length],
+                  ['cooldown', 'Cooldown', tokens.filter((t) => t.status === 'cooldown' && t.cooldown_until > Date.now()).length],
+                  ['rejected', 'Ditolak', tokens.filter((t) => t.status === 'rejected').length],
+                ] as Array<[typeof statusFilter, string, number]>).map(([id, label, n]) => (
+                  <button
+                    key={id}
+                    onClick={() => setStatusFilter(id)}
+                    className={`rounded-full border px-2 py-1 text-[10px] transition-colors ${statusFilter === id ? 'border-primary bg-primary/15 text-primary' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}
+                  >
+                    {label} <b className="font-mono">{n}</b>
+                  </button>
+                ))}
+              </span>
+              <span className="w-full text-right text-[10px] text-muted-foreground">
+                {filteredTokens.length} token · halaman {safePage + 1}/{totalPages}
+              </span>
+            </div>
+          )}
+          <ul className="mt-3 divide-y divide-border/60 rounded-lg border border-border">
+            {summary?.envConfigured && (
+              <li className="px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-medium">Token .env</span>
+                  <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-400">KIE_MASTER_API_KEY</span>
+                  <span className="ml-auto">
+                    <Button size="sm" variant="outline" onClick={() => handleCheck(0)} disabled={busy}>
+                      <Activity className={`h-3.5 w-3.5 mr-1.5 ${checkingId === 0 ? 'animate-pulse' : ''}`} />
+                      {checkingId === 0 ? 'Memeriksa...' : 'Cek'}
+                    </Button>
+                  </span>
+                </div>
+                {checkBanner(0)}
+              </li>
+            )}
+            {pageTokens.map((t) => (
+              <li key={t.id} className="px-2.5 py-1.5">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {editingId === t.id ? (
+                    <span className="flex items-center gap-1.5">
+                      <input
+                        value={editLabel}
+                        onChange={(e) => setEditLabel(e.target.value)}
+                        maxLength={40}
+                        autoFocus
+                        className="px-2 py-1 rounded-lg border border-border bg-card text-sm"
+                      />
+                      <Button size="sm" onClick={() => handleSaveLabel(t.id)}>Simpan</Button>
+                      <Button size="sm" variant="outline" onClick={() => setEditingId(null)}>Batal</Button>
+                    </span>
+                  ) : (
+                    <span className="text-[12px] font-medium">{t.label}</span>
+                  )}
+                  <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-1.5 py-0.5 text-[9px] text-muted-foreground">
+                    <KeyRound className="h-3 w-3" />
+                    'Key'
+                  </span>
+                  <span className="font-mono text-[10px] text-muted-foreground">{t.account}</span>
+                  {statusBadge(t)}
+                  <span className="ml-auto flex items-center gap-1">
+                    <Button size="sm" variant="outline" className="!px-2 !py-1 !text-[10px]" onClick={() => handleCheck(t.id)} disabled={busy} title="Cek token">
+                      <Activity className={`h-3 w-3 mr-1 ${checkingId === t.id ? 'animate-pulse' : ''}`} />
+                      {checkingId === t.id ? '...' : 'Cek'}
+                    </Button>
+                    {editingId !== t.id && (
+                      <Button size="sm" variant="outline" className="!px-2 !py-1 !text-[10px]" onClick={() => { setEditingId(t.id); setEditLabel(t.label) }} disabled={busy} title="Ubah label">
+                        Label
+                      </Button>
+                    )}
+                    <Button size="sm" variant="outline" className="!px-2 !py-1 !text-[10px]" onClick={() => handleDelete(t)} disabled={busy} title="Hapus token">
+                      <Trash2 className="h-3 w-3 mr-1" />
+                      {deletingId === t.id ? '...' : 'Hapus'}
+                    </Button>
+                  </span>
+                </div>
+
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
+                  <span>Kredit <b className="text-foreground font-mono">{t.credit_balance != null ? fmtKredit(t.credit_balance) : '—'}</b>{t.credit_checked_at && <span className="opacity-70"> · {cekLalu(t.credit_checked_at)}</span>}</span>
+                  {t.last_used_at && <span>Dipakai {cekLalu(t.last_used_at)}</span>}
+                </div>
+                {t.last_error && (
+                  <div className="mt-0.5 truncate text-[10px] text-red-400/90" title={t.last_error}>{t.last_error}</div>
+                )}
+                {checkBanner(t.id)}
+              </li>
+            ))}
+          </ul>
+          </>
+        )}
+        {totalPages > 1 && (
+          <div className="mt-2 flex items-center justify-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => setPage((p) => Math.max(0, p - 1))} disabled={safePage === 0}>
+              Sebelumnya
+            </Button>
+            <span className="text-[11px] text-muted-foreground">{safePage + 1} / {totalPages}</span>
+            <Button size="sm" variant="outline" onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))} disabled={safePage >= totalPages - 1}>
+              Berikutnya
+            </Button>
+          </div>
+        )}
+
+        <div className="mt-4 border-t border-border/60 pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[12px] font-medium">Tambah token (bulk)</div>
+            <div className="flex items-center gap-1.5">
+              <Button size="sm" variant="outline" className="!py-1.5 !text-[11px]" onClick={() => fileInputRef.current?.click()}>
+                <Upload className="h-3.5 w-3.5 mr-1.5" />
+                Upload file (.txt)
+              </Button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".txt,.csv,.log,text/plain"
+                className="hidden"
+                onChange={handleBulkFile}
+              />
+            </div>
+          </div>
+          <textarea
+            value={bulk}
+            onChange={(e) => setBulk(e.target.value)}
+            placeholder={'Tempel banyak token sekaligus — satu per baris, atau dipisah koma/titik koma.\nAPI key Kie AI (api.kie.ai) — satu token per baris.'}
+            rows={4}
+            autoComplete="off"
+            spellCheck={false}
+            className="mt-2 w-full px-3 py-2 rounded-lg border border-border bg-card text-sm font-mono resize-y"
+          />
+          <input
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="Label batch (opsional, mis. Akun operator A)"
+            autoComplete="off"
+            maxLength={40}
+            className="mt-2 w-full px-3 py-2 rounded-lg border border-border bg-card text-sm"
+          />
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={handleAdd} disabled={saving || !bulk.trim()}>
+              <Zap className={`h-4 w-4 mr-2 ${saving ? 'animate-pulse' : ''}`} />
+              {saving ? 'Menyimpan...' : 'Tambah Token'}
+            </Button>
+            <Button size="sm" variant="outline" onClick={handleCheckAll} disabled={busy || (tokens.length === 0 && !summary?.envConfigured)}>
+              <Activity className={`h-4 w-4 mr-2 ${checkingAll ? 'animate-pulse' : ''}`} />
+              {checkingAll ? 'Memeriksa semua...' : 'Cek Semua'}
+            </Button>
+            <Button size="sm" variant="outline" onClick={fetchPool} disabled={loading}>
+              <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-pulse' : ''}`} />
+              Muat Ulang
+            </Button>
+            <Button size="sm" variant="outline" onClick={handleClearRejected} disabled={busy || clearingRejected || tokens.filter((t) => t.status === 'rejected').length === 0}>
+              <Trash2 className={`h-4 w-4 mr-2 ${clearingRejected ? 'animate-pulse' : ''}`} />
+              {clearingRejected ? 'Menghapus...' : `Hapus Ditolak (${tokens.filter((t) => t.status === 'rejected').length})`}
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleClearAll}
+              disabled={clearingAll || tokens.length === 0}
+              className="bg-red-600 text-white hover:bg-red-700 border-transparent"
+            >
+              <Trash2 className={`h-4 w-4 mr-2 ${clearingAll ? 'animate-pulse' : ''}`} />
+              {clearingAll ? 'Menghapus semua...' : `Hapus Semua (${tokens.length})`}
+            </Button>
+          </div>
+          <div className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
+            Duplikat otomatis dilewati. Maksimal {summary?.max ?? 1000} token. Token yang ditolak permanen (invalid/dicabut) tidak
+            dipakai lagi sampai dihapus dan diganti baru. Kebenaaran token dicek lewat endpoint kredit Kie saat Cek / Cek Semua.
           </div>
         </div>
       </div>
@@ -2699,6 +3250,8 @@ export default function AdminSystemSettings() {
         <MuseCredentialsSection token={token} addToast={addToast} />
 
         <RunningHubPoolSection token={token} addToast={addToast} />
+
+        <KiePoolSection token={token} addToast={addToast} />
 
         {/* Save Button */}
         <div className="flex items-center gap-3 mt-6">

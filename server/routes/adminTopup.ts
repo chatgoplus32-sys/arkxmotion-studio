@@ -22,6 +22,8 @@ const WALLETS = {
   posbot: { topup: 'posbot_topup', balance: 'posbot_balance', credit: 'amount' },
   // RunningHub: saldo Rupiah, tarif flat per generate (pool token master operator).
   runninghub: { topup: 'runninghub_topup', balance: 'runninghub_balance', credit: 'amount' },
+  // Kie AI: saldo Rupiah, tarif flat per generate Motion Control (pool token master operator).
+  kie: { topup: 'kie_topup', balance: 'kie_balance', credit: 'amount' },
   // Clipper: saldo Rupiah untuk potong klip (kind='unlimited' = paket harian).
   clipper: { topup: 'clipper_topup', balance: 'clipper_balance', credit: 'amount' },
 } as const
@@ -173,7 +175,7 @@ router.post('/inject', authenticateToken, requireAdmin, (req: AuthRequest, res: 
   try {
     const providerKey = String(req.body?.provider || '')
     if (!(providerKey in WALLETS)) {
-      return res.status(400).json({ error: 'Provider ini tidak punya saldo layanan — yang bisa di-inject hanya CreatePulse / NexaBot / PosBot / RunningHub / Clipper (Rp) atau Seavi (token).' })
+      return res.status(400).json({ error: 'Provider ini tidak punya saldo layanan — yang bisa di-inject hanya CreatePulse / NexaBot / PosBot / RunningHub / Clipper / Kie AI (Rp) atau Seavi (token).' })
     }
     const w = WALLETS[providerKey as WalletKey]
     const isSeavi = providerKey === 'seavi'

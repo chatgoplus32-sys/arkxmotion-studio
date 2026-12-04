@@ -138,7 +138,7 @@ const PROVIDER_LIST = [
   { key: 'weavy', label: 'Weavy', desc: 'AI video generation platform (Kling, Sora, dan lainnya) — paste JWT token atau API key Weavy.' },
   { key: 'omni', label: 'Omni (Google Gemini)', desc: 'Omni (omni-1.2-flash) via freebeat.ai — generate video 15 detik dari teks. Kredit dipotong langsung di akun freebeat.' },
   { key: 'emix', label: 'Emix AI', desc: 'Kling 3.0 & 2.6 Motion Control via api.emix.ai — API key milik member, tagihan mengikuti akun Emix AI.' },
-  { key: 'kie', label: 'Kie AI', desc: 'Kling 3.0 & 2.6 Motion Control via api.kie.ai — API key milik member, tagihan mengikuti akun Kie AI.' },
+  { key: 'kie', label: 'Kie AI', desc: 'Kling 3.0 & 2.6 Motion Control via api.kie.ai — top up saldo Kie AI lalu generate pakai token master dari pool operator, atau pakai API key milik member (tagihan mengikuti akun Kie AI).' },
 ] as const
 
 const MENU_HIDDEN_PROVIDERS = [

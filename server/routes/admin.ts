@@ -84,6 +84,18 @@ import {
 } from '../lib/runninghubPool.js'
 import { rhProbePoolToken } from './publicRunninghub.js'
 import { rhPoolClaimProgress, runPoolDailyClaim } from '../lib/runninghubDailyClaim.js'
+import {
+  kiePoolAddBulk,
+  kiePoolDelete,
+  kiePoolDeleteAll,
+  kiePoolDeleteRejected,
+  kiePoolList,
+  kiePoolRecordCheck,
+  kiePoolSetLabel,
+  kiePoolSummary,
+  kiePoolTokenById,
+  kieProbePoolToken,
+} from '../lib/kiePool.js'
 
 /**
  * Hapus member beserta seluruh data yang terikat kepadanya — satu transaksi.
@@ -119,6 +131,10 @@ const hapusUserBesertaData = db.transaction((userId: string) => {
     'runninghub_balance',
     'runninghub_topup',
     'runninghub_usage',
+    'kie_balance',
+    'kie_topup',
+    'kie_usage',
+    'kie_balance_migrations',
     'clipper_balance',
     'clipper_topup',
     'clipper_usage',
@@ -903,6 +919,127 @@ router.post('/runninghub/pool/claim-all', authenticateToken, requireAdmin, (_req
     res.json({ ok: true, started: true, claimProgress: rhPoolClaimProgress(), summary: rhPoolSummary(), tokens: rhPoolList() })
   } catch (error: any) {
     console.error('[admin-rh-pool] claim-all error:', error?.message || error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// ─── Pool token master Kie AI ─────────────────────────────────────────────
+//
+// Meniru pool RunningHub (bulk + upload .txt di System Setting), TANPA klaim
+// poin harian. Admin menempel banyak API key Kie; relay merotasinya untuk
+// member yang top up saldo Kie. Nilai token TIDAK PERNAH dikirim balik ke
+// browser — daftar hanya memuat status, label, dan snapshot kredit.
+
+router.get('/kie/pool', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
+  try {
+    res.json({ ok: true, summary: kiePoolSummary(), tokens: kiePoolList() })
+  } catch (error) {
+    console.error('[admin-kie-pool] get error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/kie/pool', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
+  try {
+    const hasil = kiePoolAddBulk(req.body?.tokens, req.body?.label)
+    console.log(`[admin-kie-pool] tambah: +${hasil.added} (skip ${hasil.skipped}, invalid ${hasil.invalid})`)
+    res.json({ ok: true, ...hasil, summary: kiePoolSummary(), tokens: kiePoolList() })
+  } catch (error) {
+    console.error('[admin-kie-pool] add error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.patch('/kie/pool/:id', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id)
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID token tidak valid' })
+    const ok = kiePoolSetLabel(id, String(req.body?.label ?? ''))
+    if (!ok) return res.status(404).json({ error: 'Token tidak ditemukan' })
+    res.json({ ok: true, tokens: kiePoolList() })
+  } catch (error) {
+    console.error('[admin-kie-pool] label error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.delete('/kie/pool/:id', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id)
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID token tidak valid' })
+    const ok = kiePoolDelete(id)
+    if (!ok) return res.status(404).json({ error: 'Token tidak ditemukan' })
+    console.log(`[admin-kie-pool] hapus token #${id}`)
+    res.json({ ok: true, summary: kiePoolSummary(), tokens: kiePoolList() })
+  } catch (error) {
+    console.error('[admin-kie-pool] delete error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// Hapus SEMUA token pool (bulk). Konfirmasi ganda: `confirm` harus berisi
+// 'HAPUS-SEMUA-TOKEN' — mencegah klik tidak sengaja.
+router.post('/kie/pool/clear-all', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
+  try {
+    const confirm = (req.body as any)?.confirm
+    if (confirm !== 'HAPUS-SEMUA-TOKEN') {
+      return res.status(400).json({ error: 'Konfirmasi tidak cocok. Token tidak dihapus.' })
+    }
+    const deleted = kiePoolDeleteAll()
+    console.log(`[admin-kie-pool] hapus SEMUA token (${deleted} baris)`)
+    res.json({ ok: true, deleted, summary: kiePoolSummary(), tokens: kiePoolList() })
+  } catch (error) {
+    console.error('[admin-kie-pool] clear-all error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// Hapus hanya token yang ditolak permanen (bulk).
+router.post('/kie/pool/clear-rejected', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
+  try {
+    const deleted = kiePoolDeleteRejected()
+    console.log(`[admin-kie-pool] hapus ${deleted} token ditolak`)
+    res.json({ ok: true, deleted, summary: kiePoolSummary(), tokens: kiePoolList() })
+  } catch (error) {
+    console.error('[admin-kie-pool] clear-rejected error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/kie/pool/:id/check', authenticateToken, requireAdmin, async (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id)
+    if (!Number.isInteger(id) || id < 0) return res.status(400).json({ error: 'ID token tidak valid' })
+    const kandidat = kiePoolTokenById(id)
+    if (!kandidat) return res.status(404).json({ error: 'Token tidak ditemukan / sudah ditolak permanen' })
+    const hasil = await kieProbePoolToken(kandidat.token)
+    kiePoolRecordCheck(id, { ok: hasil.ok, creditBalance: hasil.creditBalance, message: hasil.message, rejected: hasil.rejected })
+    res.json({ ok: true, check: hasil, summary: kiePoolSummary(), tokens: kiePoolList() })
+  } catch (error: any) {
+    console.error('[admin-kie-pool] check error:', error?.message || error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// Cek semua token sekaligus (paralel terbatas supaya tidak membanjiri upstream).
+router.post('/kie/pool/check-all', authenticateToken, requireAdmin, async (_req: AuthRequest, res: Response) => {
+  try {
+    const ids = [0, ...kiePoolList().map((t) => t.id)]
+    const hasilPerId: Record<number, { ok: boolean; message: string }> = {}
+    const CONCURRENCY = 5
+    for (let i = 0; i < ids.length; i += CONCURRENCY) {
+      const batch = ids.slice(i, i + CONCURRENCY)
+      await Promise.all(batch.map(async (id) => {
+        const kandidat = kiePoolTokenById(id)
+        if (!kandidat) { hasilPerId[id] = { ok: false, message: 'Token tidak tersedia' }; return }
+        const hasil = await kieProbePoolToken(kandidat.token)
+        kiePoolRecordCheck(id, { ok: hasil.ok, creditBalance: hasil.creditBalance, message: hasil.message, rejected: hasil.rejected })
+        hasilPerId[id] = { ok: hasil.ok, message: hasil.message }
+      }))
+    }
+    res.json({ ok: true, checked: ids.length, results: hasilPerId, summary: kiePoolSummary(), tokens: kiePoolList() })
+  } catch (error: any) {
+    console.error('[admin-kie-pool] check-all error:', error?.message || error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

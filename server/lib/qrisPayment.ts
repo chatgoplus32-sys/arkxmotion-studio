@@ -41,6 +41,7 @@ export const QRIS_TABLES: QrisTable[] = [
   { table: 'seavi_topup', label: 'Top-up Seavi', mode: 'credit', balanceTable: 'seavi_balance', creditColumn: 'tokens' },
   { table: 'posbot_topup', label: 'Top-up PosBot', mode: 'credit', balanceTable: 'posbot_balance', creditColumn: 'amount' },
   { table: 'runninghub_topup', label: 'Top-up RunningHub', mode: 'credit', balanceTable: 'runninghub_balance', creditColumn: 'amount' },
+  { table: 'kie_topup', label: 'Top-up Kie AI', mode: 'credit', balanceTable: 'kie_balance', creditColumn: 'amount' },
   // Clipper: kind='balance' → kredit saldo; kind='unlimited' → aktivasi paket harian.
   { table: 'clipper_topup', label: 'Top-up Clipper', mode: 'credit', balanceTable: 'clipper_balance', creditColumn: 'amount' },
   // Pembayaran member (join Pro) & upgrade Pro — aktivasi akun, bukan saldo.

@@ -106,7 +106,7 @@ export interface RotateResult<T> {
  * `allowServerKey` tetap bisa menimpa). Relay yang memutuskan kelayakannya
  * (saldo cukup / admin) dan menolak dengan pesan yang bisa dibaca.
  */
-const SERVER_KEY_PROVIDERS = new Set<ProviderId>(['runninghub'])
+const SERVER_KEY_PROVIDERS = new Set<ProviderId>(['runninghub', 'kie'])
 
 export async function withTokenRotation<T>(
   provider: ProviderId,
@@ -138,7 +138,7 @@ export async function withTokenRotation<T>(
     // Kunci server hanya dipakai kalau member tidak punya kunci sama sekali:
     // mencampurnya dengan rotasi kunci member akan menghabiskan jatah tiket
     // pembayaran untuk percobaan yang tidak perlu.
-    const synthetic: ProviderKey = provider === 'seavi'
+    const synthetic: ProviderKey = provider === 'seavi' || provider === 'kie'
       ? serverKeyEntry(provider)
       : { id: `server-key:${provider}`, key: SERVER_KEY, name: `Kunci server ${provider}`, status: 'active' }
     try {

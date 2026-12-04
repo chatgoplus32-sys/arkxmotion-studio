@@ -63,6 +63,33 @@ export async function precheckProviderBalance(
       }
       return { ok: false, error: 'Login dulu untuk memakai saldo RunningHub, atau tambahkan API key RunningHub di halaman Providers.' }
     }
+    case 'kie': {
+      // Seperti RunningHub: tanpa key sendiri bukan jalan buntu — relay
+      // memasang token master dari pool admin untuk member yang sudah top up
+      // saldo Kie AI (atau admin). Kelayakan diputuskan server lewat wallet.
+      // minCredits (kredit Kie upstream) sengaja TIDAK dibandingkan dengan
+      // saldo Rupiah member — potongan Rupiah terjadi di alur generate.
+      const keys = useProviderManager.getState().keys.kie || []
+      if (keys.length > 0) return { ok: true }
+      if (opts.authToken) {
+        try {
+          const { fetchKieWallet } = await import('@/lib/kieWallet')
+          const wallet = await fetchKieWallet(opts.authToken)
+          if (wallet?.server_key?.available) return { ok: true }
+          return {
+            ok: false,
+            balance: wallet?.balance ?? null,
+            error: wallet?.server_key?.reason
+              || 'Top up saldo Kie AI dulu (halaman Top Up Kie AI), atau tambahkan API key Kie AI di Providers.',
+          }
+        } catch {
+          // Wallet tak terbaca (jaringan) → biarkan alur generate memutuskan;
+          // potongan saldo di sana punya pesan error yang jelas.
+          return { ok: true }
+        }
+      }
+      return { ok: false, error: 'Login dulu untuk memakai saldo Kie AI, atau tambahkan API key Kie AI di halaman Providers.' }
+    }
     case 'seavi':
       return precheckSeaviBalance(minCredits, { authToken: opts.authToken, isAdmin: opts.isAdmin })
     case 'posbot':

@@ -152,6 +152,7 @@ const SEED_EXTRA: Record<string, Record<string, string | number>> = {
   posbot_topup: { amount: 45000 },
   runninghub_topup: { amount: 36000 },
   clipper_topup: { amount: 15000, kind: 'balance' },
+  kie_topup: { amount: 36000 },
   membership_payments: { amount: 250000 },
   pro_payments: { amount: 150000 },
   account_addon_payments: { amount: 100000 },

@@ -1,0 +1,353 @@
+// ─── Pool token master Kie AI (milik operator) ────────────────────────────
+// Meniru server/lib/runninghubPool.ts, TANPA fitur khusus RunningHub:
+//  - tanpa klaim harian (Kie AI tidak punya klaim poin);
+//  - tanpa klasifikasi JWT vs API key — format token Kie tidak ada di repo,
+//    jadi token apa pun tanpa spasi diterima dan kebenarannya divalidasi
+//    lewat probe GET https://api.kie.ai/api/v1/chat/credit saat Cek/Cek Semua.
+// Aturan main (sama seperti RunningHub):
+//  - token TIDAK PERNAH keluar dari modul ini menuju browser (hanya status);
+//  - saldo habis → cooldown 1 jam, bukan rejected: kredit bisa terisi lagi
+//    lewat top up operator;
+//  - token ditolak (401/403) → rejected permanen sampai admin mengganti;
+//  - env KIE_MASTER_API_KEY adalah entri implisit id 0 (tidak bisa dihapus);
+//  - task terikat token pembuatnya → afinitas task→token disimpan di DB supaya
+//    polling status tetap memakai token yang benar walau server restart.
+import db from '../db.js'
+
+export const KIE_POOL_MAX = (() => {
+  const raw = Number.parseInt(process.env.KIE_POOL_MAX ?? '', 10)
+  if (Number.isFinite(raw) && raw > 0) return Math.min(raw, 5000)
+  return 1000
+})()
+
+/** Saldo kredit habis: tunggu top up operator, jangan dibuang. */
+const COOLDOWN_SALDO_MS = 60 * 60 * 1000
+/** Batas concurrent / rate limit upstream: sebentar saja. */
+const COOLDOWN_RATE_MS = 2 * 60 * 1000
+
+export const KIE_CREDIT_URL = 'https://api.kie.ai/api/v1/chat/credit'
+
+export type KiePoolFailureKind = 'saldo' | 'invalid' | 'rate'
+
+export interface KiePoolRow {
+  id: number
+  label: string
+  kind: 'key'
+  account: string
+  status: 'active' | 'cooldown' | 'rejected'
+  cooldown_until: number
+  last_error: string
+  last_used_at: number | null
+  credit_balance: number | null
+  credit_checked_at: number | null
+  created_at: number
+  updated_at: number
+}
+
+/** Kandidat untuk relay — membawa nilai token, HANYA dipakai di server. */
+export interface KiePoolCandidate {
+  id: number
+  token: string
+  kind: 'key'
+  label: string
+  /** Sisa kredit Kie terakhir yang diketahui (null = belum pernah dicek). */
+  credit?: number | null
+}
+
+function normalizeToken(raw: unknown): string {
+  return String(raw ?? '')
+    .trim()
+    .replace(/^[•*`'"\s-]+|[•*`'"\s-]+$/g, '')
+    .replace(/^Bearer\s+/i, '')
+    .trim()
+}
+
+/**
+ * Token Kie diterima apa adanya selama tidak mengandung spasi — tidak ada
+ * format resmi di repo yang bisa dipakai untuk mengklasifikasi. Validasi
+ * kebenaran dilakukan probe /chat/credit (kieProbePoolToken), bukan di sini.
+ */
+function isValidToken(token: string): boolean {
+  return !!token && !/\s/.test(token)
+}
+
+function envToken(): string {
+  return normalizeToken(process.env.KIE_MASTER_API_KEY)
+}
+
+// Kesehatan token env tidak punya baris DB — disimpan di proses.
+const envHealth = { cooldownUntil: 0, rejected: false, lastError: '' }
+
+/** Daftar untuk admin: tanpa nilai token. */
+export function kiePoolList(): KiePoolRow[] {
+  const rows = db
+    .prepare('SELECT * FROM kie_master_token ORDER BY id')
+    .all() as Array<KiePoolRow & { token: string }>
+  return rows.map((r) => ({
+    id: r.id,
+    label: r.label,
+    kind: r.kind,
+    account: r.account,
+    status: r.status,
+    cooldown_until: r.cooldown_until,
+    last_error: r.last_error,
+    last_used_at: r.last_used_at,
+    credit_balance: r.credit_balance,
+    credit_checked_at: r.credit_checked_at,
+    created_at: r.created_at,
+    updated_at: r.updated_at,
+  }))
+}
+
+export function kiePoolSummary() {
+  const rows = kiePoolList()
+  const now = Date.now()
+  const usable = rows.filter((r) => r.status !== 'rejected' && r.cooldown_until <= now).length
+  return {
+    total: rows.length + (envToken() ? 1 : 0),
+    usable: usable + (envToken() && !envHealth.rejected && envHealth.cooldownUntil <= now ? 1 : 0),
+    active: rows.filter((r) => r.status === 'active').length,
+    cooldown: rows.filter((r) => r.status === 'cooldown' && r.cooldown_until > now).length,
+    rejected: rows.filter((r) => r.status === 'rejected').length,
+    envConfigured: !!envToken(),
+    max: KIE_POOL_MAX,
+  }
+}
+
+/**
+ * Tambah banyak token sekaligus (satu per baris / dipisah koma/titik koma).
+ * Duplikat dilewati, token kosong/berspasi ditolak. Mengembalikan jumlah
+ * added/skipped/invalid tanpa pernah memantulkan nilai token.
+ */
+export function kiePoolAddBulk(raw: unknown, label = ''): { added: number; skipped: number; invalid: number } {
+  const items = Array.isArray(raw)
+    ? raw
+    : String(raw ?? '').split(/[\n,;]+/)
+  const bersihLabel = String(label || '').trim().slice(0, 80)
+  const existing = new Set(
+    (db.prepare('SELECT token FROM kie_master_token').all() as { token: string }[]).map((r) => r.token),
+  )
+  const env = envToken()
+  if (env) existing.add(env)
+
+  let added = 0
+  let skipped = 0
+  let invalid = 0
+  const now = Date.now()
+  const insert = db.prepare(
+    `INSERT INTO kie_master_token
+     (label, token, kind, account, status, created_at, updated_at)
+     VALUES (?, ?, 'key', '', 'active', ?, ?)`,
+  )
+  const tx = db.transaction(() => {
+    for (const item of items) {
+      const token = normalizeToken(item)
+      if (!token) continue
+      if (!isValidToken(token)) { invalid += 1; continue }
+      if (existing.has(token)) { skipped += 1; continue }
+      const total = (db.prepare('SELECT COUNT(*) AS n FROM kie_master_token').get() as { n: number }).n
+      if (total >= KIE_POOL_MAX) break
+      insert.run(bersihLabel, token, now, now)
+      existing.add(token)
+      added += 1
+    }
+  })
+  tx()
+  return { added, skipped, invalid }
+}
+
+export function kiePoolDelete(id: number): boolean {
+  const tx = db.transaction(() => {
+    const res = db.prepare('DELETE FROM kie_master_token WHERE id = ?').run(id)
+    db.prepare('DELETE FROM kie_task_token WHERE token_id = ?').run(id)
+    return res.changes > 0
+  })
+  return tx()
+}
+
+/** Hapus SEMUA token pool (bulk). Mengembalikan jumlah yang dihapus. */
+export function kiePoolDeleteAll(): number {
+  const tx = db.transaction(() => {
+    const res = db.prepare('DELETE FROM kie_master_token').run()
+    db.prepare('DELETE FROM kie_task_token').run()
+    return res.changes
+  })
+  return tx()
+}
+
+/** Hapus hanya token yang ditolak permanen (bulk). Mengembalikan jumlah dihapus. */
+export function kiePoolDeleteRejected(): number {
+  const tx = db.transaction(() => {
+    const ids = (db.prepare("SELECT id FROM kie_master_token WHERE status = 'rejected'").all() as { id: number }[]).map((r) => r.id)
+    for (const id of ids) {
+      db.prepare('DELETE FROM kie_master_token WHERE id = ?').run(id)
+      db.prepare('DELETE FROM kie_task_token WHERE token_id = ?').run(id)
+    }
+    return ids.length
+  })
+  return tx()
+}
+
+export function kiePoolSetLabel(id: number, label: string): boolean {
+  const res = db.prepare('UPDATE kie_master_token SET label = ?, updated_at = ? WHERE id = ?')
+    .run(String(label || '').trim().slice(0, 80), Date.now(), id)
+  return res.changes > 0
+}
+
+let cursor = 0
+
+/**
+ * Kandidat token yang layak dicoba SEKARANG, urut round-robin mulai setelah
+ * token yang terakhir dipakai. Token env ikut sebagai id 0. Token rejected
+ * tidak ikut; cooldown yang sudah lewat ikut lagi.
+ */
+export function kiePoolCandidates(): KiePoolCandidate[] {
+  const now = Date.now()
+  const out: KiePoolCandidate[] = []
+
+  const env = envToken()
+  if (env && !envHealth.rejected && envHealth.cooldownUntil <= now) {
+    out.push({ id: 0, token: env, kind: 'key', label: 'Token env', credit: null })
+  }
+
+  const rows = db
+    .prepare("SELECT * FROM kie_master_token WHERE status != 'rejected' AND cooldown_until <= ? ORDER BY id")
+    .all(now) as Array<KiePoolRow & { token: string }>
+  for (const r of rows) {
+    out.push({ id: r.id, token: r.token, kind: 'key', label: r.label || `Token #${r.id}`, credit: r.credit_balance })
+  }
+
+  if (out.length === 0) return out
+  const mulai = cursor % out.length
+  cursor = (cursor + 1) % Math.max(1, out.length)
+  return [...out.slice(mulai), ...out.slice(0, mulai)]
+}
+
+/** Ambil satu kandidat berdasarkan id (afinitas task). Null kalau tak layak. */
+export function kiePoolTokenById(id: number): KiePoolCandidate | null {
+  if (id === 0) {
+    const env = envToken()
+    if (!env || envHealth.rejected) return null
+    return { id: 0, token: env, kind: 'key', label: 'Token env' }
+  }
+  const r = db.prepare('SELECT * FROM kie_master_token WHERE id = ?').get(id) as (KiePoolRow & { token: string }) | undefined
+  if (!r || r.status === 'rejected') return null
+  return { id: r.id, token: r.token, kind: 'key', label: r.label || `Token #${r.id}`, credit: r.credit_balance }
+}
+
+export function kiePoolMarkSuccess(id: number): void {
+  const now = Date.now()
+  if (id === 0) {
+    envHealth.cooldownUntil = 0
+    envHealth.rejected = false
+    envHealth.lastError = ''
+    return
+  }
+  db.prepare(
+    "UPDATE kie_master_token SET status = 'active', cooldown_until = 0, last_error = '', last_used_at = ?, updated_at = ? WHERE id = ?",
+  ).run(now, now, id)
+}
+
+export function kiePoolMarkFailure(id: number, kind: KiePoolFailureKind, message: string): void {
+  const now = Date.now()
+  const pesan = String(message || '').slice(0, 300)
+  if (id === 0) {
+    if (kind === 'invalid') envHealth.rejected = true
+    else envHealth.cooldownUntil = now + (kind === 'saldo' ? COOLDOWN_SALDO_MS : COOLDOWN_RATE_MS)
+    envHealth.lastError = pesan
+    return
+  }
+  if (kind === 'invalid') {
+    db.prepare(
+      "UPDATE kie_master_token SET status = 'rejected', last_error = ?, updated_at = ? WHERE id = ?",
+    ).run(pesan, now, id)
+    return
+  }
+  const until = now + (kind === 'saldo' ? COOLDOWN_SALDO_MS : COOLDOWN_RATE_MS)
+  db.prepare(
+    "UPDATE kie_master_token SET status = 'cooldown', cooldown_until = ?, last_error = ?, updated_at = ? WHERE id = ?",
+  ).run(until, pesan, now, id)
+}
+
+/** Hasil "Cek" admin: snapshot kredit + status token. */
+export function kiePoolRecordCheck(id: number, hasil: { ok: boolean; creditBalance?: number | null; message?: string; rejected?: boolean }): void {
+  const now = Date.now()
+  if (id === 0) {
+    if (hasil.rejected) envHealth.rejected = true
+    else if (hasil.ok) { envHealth.rejected = false; envHealth.cooldownUntil = 0 }
+    envHealth.lastError = String(hasil.message || '').slice(0, 300)
+    return
+  }
+  if (hasil.rejected) {
+    db.prepare("UPDATE kie_master_token SET status = 'rejected', last_error = ?, updated_at = ? WHERE id = ?")
+      .run(String(hasil.message || '').slice(0, 300), now, id)
+    return
+  }
+  if (hasil.ok) {
+    db.prepare(
+      "UPDATE kie_master_token SET status = 'active', cooldown_until = 0, last_error = '', credit_balance = ?, credit_checked_at = ?, updated_at = ? WHERE id = ?",
+    ).run(hasil.creditBalance ?? null, now, now, id)
+  } else {
+    db.prepare('UPDATE kie_master_token SET last_error = ?, updated_at = ? WHERE id = ?')
+      .run(String(hasil.message || '').slice(0, 300), now, id)
+  }
+}
+
+/**
+ * Probe satu token ke endpoint kredit Kie. Dipakai tombol Cek / Cek Semua di
+ * System Setting. 401/403 = token ditolak permanen; selain itu gangguan
+ * sementara (token belum tentu salah).
+ */
+export async function kieProbePoolToken(
+  token: string,
+): Promise<{ ok: boolean; creditBalance: number | null; rejected: boolean; message: string }> {
+  const bersih = normalizeToken(token)
+  if (!bersih) return { ok: false, creditBalance: null, rejected: false, message: 'Token kosong' }
+  try {
+    const res = await fetch(KIE_CREDIT_URL, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${bersih}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(20_000),
+    })
+    const data: any = await res.json().catch(() => null)
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, creditBalance: null, rejected: true, message: 'Token ditolak Kie AI (401/403) — ganti token baru' }
+    }
+    if (!res.ok || (data && (data.code !== undefined && data.code !== 200 && data.code !== '200'))) {
+      return { ok: false, creditBalance: null, rejected: false, message: `Kie AI tidak membalas OK (HTTP ${res.status}) — coba lagi` }
+    }
+    const d = data?.data && typeof data.data === 'object' ? data.data : data
+    let credit: number | null = null
+    for (const f of ['balance', 'credit', 'credits', 'remaining']) {
+      const num = Number(d?.[f])
+      if (Number.isFinite(num)) { credit = num; break }
+    }
+    return { ok: true, creditBalance: credit, rejected: false, message: credit !== null ? `Token valid · sisa ${credit} kredit Kie` : 'Token valid' }
+  } catch (err: any) {
+    return { ok: false, creditBalance: null, rejected: false, message: `Gagal terhubung ke Kie AI: ${err?.message || err}` }
+  }
+}
+
+// ── Afinitas task → token ─────────────────────────────────────────────────
+export function kieRememberTaskToken(taskId: string, tokenId: number): void {
+  if (!taskId) return
+  try {
+    db.prepare(
+      'INSERT INTO kie_task_token (task_id, token_id, created_at) VALUES (?, ?, ?) ON CONFLICT(task_id) DO UPDATE SET token_id = excluded.token_id',
+    ).run(String(taskId).slice(0, 200), tokenId, Date.now())
+    // Pangkas baris tua supaya tabel tidak tumbuh tanpa batas.
+    db.prepare('DELETE FROM kie_task_token WHERE created_at < ?').run(Date.now() - 7 * 24 * 60 * 60 * 1000)
+  } catch (err) {
+    console.error('[kie-pool] gagal menyimpan afinitas task:', err)
+  }
+}
+
+export function kieTaskTokenId(taskId: string): number | null {
+  if (!taskId) return null
+  try {
+    const row = db.prepare('SELECT token_id FROM kie_task_token WHERE task_id = ?').get(String(taskId)) as { token_id: number } | undefined
+    return row ? row.token_id : null
+  } catch {
+    return null
+  }
+}

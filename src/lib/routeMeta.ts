@@ -81,6 +81,7 @@ const LABELS: Record<string, [string, string]> = {
   '/topup/seavi': ['Top Up Seavi', 'Top Up'],
   '/topup/posbot': ['Top Up PosBot', 'Top Up'],
   '/topup/runninghub': ['Top Up RunningHub', 'Top Up'],
+  '/topup/kie': ['Top Up Kie AI', 'Top Up'],
   '/topup/clipper': ['Top Up Clipper', 'Top Up'],
   '/topup/manual': ['Top Up Manual', 'Top Up'],
 }
