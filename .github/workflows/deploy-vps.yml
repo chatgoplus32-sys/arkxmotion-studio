@@ -185,6 +185,17 @@ jobs:
               echo "$LOCK_HASH" > node_modules/.deploy-lock-hash
             fi
 
+            echo "🧹 Ruang disk sebelum test & build..."
+            df -h . /tmp || true
+            du -sh node_modules data data/backups uploads "$HOME/.npm" 2>/dev/null || true
+            # Test yang gagal/terpotong menyisakan DB sementara di data/ dan /tmp.
+            # Bersihkan HANYA artefak test — bukan DB produksi / data member.
+            find data -maxdepth 1 -type f \( -name 'test-*.db' -o -name 'test-*.db-wal' -o -name 'test-*.db-shm' \) -mmin +30 -delete 2>/dev/null || true
+            find /tmp -maxdepth 1 -type f -name 'arkxmotion-*' -mmin +30 -delete 2>/dev/null || true
+            npm cache clean --force >/dev/null 2>&1 || true
+            pm2 flush arkxmotion >/dev/null 2>&1 || true
+            df -h . || true
+
             echo "🔎 Gerbang 1 — identifier tak terdefinisi..."
             node scripts/check-undefined.mjs
 
