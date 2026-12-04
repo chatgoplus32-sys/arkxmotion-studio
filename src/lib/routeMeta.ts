@@ -31,6 +31,7 @@ const LABELS: Record<string, [string, string]> = {
   '/tools/second-brain': ['Second Brain', 'Lainnya'],
   '/tools/clip-genius': ['Clip Genius', 'Lainnya'],
   '/tools/clipper': ['Clipper', 'Lainnya'],
+  '/dashboard/clipping': ['Clipper', 'Lainnya'],
   '/tools/weavy-bridge': ['Weavy Bridge', 'Lainnya'],
   '/manage/routing': ['Routing Provider', 'Pengaturan'],
   '/generate/motion': ['Motion Control', 'Buat'],

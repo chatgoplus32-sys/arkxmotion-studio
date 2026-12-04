@@ -34,7 +34,7 @@ const UPSTREAM = () => (process.env.CUPLIK_BASE || 'https://cuplik.online/api/v1
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/
 const PLAN_FIELDS = ['url', 'targetClips', 'minSeconds', 'maxSeconds', 'categories', 'contentType', 'topic', 'keywords'] as const
-const RENDER_FIELDS = ['layout', 'aspect', 'captions', 'captionStyle', 'hook', 'effects', 'background', 'backgroundAssetId', 'logoAssetId', 'logo', 'contentType'] as const
+const RENDER_FIELDS = ['layout', 'aspect', 'captions', 'captionStyle', 'hook', 'effects', 'background', 'backgroundAssetId', 'logoAssetId', 'logo', 'contentType', 'startSeconds', 'endSeconds'] as const
 
 function pick(obj: any, keys: readonly string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {}

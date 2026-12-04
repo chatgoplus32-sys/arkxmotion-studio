@@ -213,6 +213,76 @@ test('POST /plans: gratis, whitelist field, kunci server tidak bocor ke respons'
   assert.equal(getBalance(), 0)
 })
 
+test('POST /plans: topic + keywords diteruskan ke upstream', async () => {
+  enqueue({ id: 'p_topic', object: 'plan', status: 'queued', statusUrl: 'https://cuplik.online/api/v1/plans/p_topic' }, 202)
+  const res = await api('POST', '/api/public/clipper/plans', {
+    token: userToken,
+    body: { ...PLAN_BODY, topic: 'Fokus ke momen paling lucu, lewati sponsor.', keywords: 'lucu, viral' },
+  })
+  assert.equal(res.status, 202)
+  assert.equal(res.body.id, 'p_topic')
+  const sent = JSON.parse(String(calls[0].body))
+  assert.equal(sent.topic, 'Fokus ke momen paling lucu, lewati sponsor.')
+  assert.equal(sent.keywords, 'lucu, viral')
+  assert.equal(sent.callbackUrl, undefined)
+})
+
+test('POST /renders: opsi render (layout/aspect/captions/captionStyle/hook/trim) diteruskan', async () => {
+  setBalance(50000)
+  enqueue({ id: 'r_opt', object: 'render', status: 'queued', candidateId: 'c1', charged: 200 }, 202)
+  const res = await api('POST', '/api/public/clipper/renders', {
+    token: userToken,
+    body: {
+      planId: 'p_1', candidateId: 'c1',
+      layout: 'face-tracking', aspect: '9:16', captions: true, captionStyle: 'bangers',
+      hook: 'Momen paling lucu!', startSeconds: 12, endSeconds: 45,
+    },
+  })
+  assert.equal(res.status, 202)
+  assert.equal(res.body.charged, CLIPPER_CLIP_PRICE)
+  const sent = JSON.parse(String(calls[0].body))
+  assert.equal(sent.layout, 'face-tracking')
+  assert.equal(sent.aspect, '9:16')
+  assert.equal(sent.captions, true)
+  assert.equal(sent.captionStyle, 'bangers')
+  assert.equal(sent.hook, 'Momen paling lucu!')
+  assert.equal(sent.startSeconds, 12)
+  assert.equal(sent.endSeconds, 45)
+  assert.equal(getBalance(), 50000 - CLIPPER_CLIP_PRICE)
+})
+
+test('POST /renders/batch: opsi render diteruskan ke upstream', async () => {
+  setBalance(50000)
+  enqueue({
+    object: 'list',
+    data: [{ id: 'r_b2', status: 'queued', candidateId: 'c1', charged: 200 }],
+    errors: [],
+  }, 202)
+  const res = await api('POST', '/api/public/clipper/renders/batch', {
+    token: userToken,
+    body: { planId: 'p_1', candidateIds: ['c1'], layout: 'center', captions: false, captionStyle: 'minimal' },
+  })
+  assert.equal(res.status, 202)
+  const sent = JSON.parse(String(calls[0].body))
+  assert.equal(sent.layout, 'center')
+  assert.equal(sent.captions, false)
+  assert.equal(sent.captionStyle, 'minimal')
+})
+
+test('GET /plans dan GET /renders: riwayat diteruskan dari upstream', async () => {
+  enqueue({ object: 'list', data: [{ id: 'p_1', status: 'done', candidates: [{ id: 'c1' }] }] }, 200)
+  const plans = await api('GET', '/api/public/clipper/plans?limit=10', { token: userToken })
+  assert.equal(plans.status, 200)
+  assert.equal(plans.body.data[0].id, 'p_1')
+  assert.equal(calls[0].url, 'https://cuplik.online/api/v1/plans?limit=10')
+
+  enqueue({ object: 'list', data: [{ id: 'r_1', status: 'done', candidateId: 'c1' }] }, 200)
+  const renders = await api('GET', '/api/public/clipper/renders?limit=10', { token: userToken })
+  assert.equal(renders.status, 200)
+  assert.equal(renders.body.data[0].id, 'r_1')
+  assert.equal(calls[1].url, 'https://cuplik.online/api/v1/renders?limit=10')
+})
+
 test('POST /plans tanpa url → 400, tidak menyentuh upstream', async () => {
   const res = await api('POST', '/api/public/clipper/plans', { token: userToken, body: { targetClips: 3 } })
   assert.equal(res.status, 400)

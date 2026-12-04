@@ -6,7 +6,7 @@
 // - plan   → { id, object, status, statusUrl } lalu polling GET /plans/:id
 // - render → { id, object, status, candidateId, charged, statusUrl }
 // - batch  → { object:'list', data:[render], errors:[{candidateId,error}] }
-// Dipakai halaman /tools/clipper.
+// Dipakai halaman /tools/clipper dan alias /dashboard/clipping.
 
 const API = '/api/public/clipper'
 
@@ -87,9 +87,49 @@ export interface ClipperAnalyzeInput {
   maxSeconds?: number
   categories?: string | string[]
   contentType?: string
+  /** Instruksi/topik untuk AI, mis. "fokus ke momen X", "lewati sponsor". */
+  topic?: string
+  /** Kata kunci tambahan untuk AI (boleh string dipisah koma atau array). */
+  keywords?: string | string[]
 }
 
-const PLAN_FIELDS = ['url', 'targetClips', 'minSeconds', 'maxSeconds', 'categories', 'contentType'] as const
+/** Opsi render yang diteruskan ke upstream lewat relay server. Nilai yang
+ *  tidak diisi tidak dikirim, supaya perilaku lama tetap berlaku. */
+export interface ClipperRenderOptions {
+  layout?: string
+  aspect?: string
+  captions?: boolean
+  captionStyle?: string
+  hook?: string
+  effects?: string | string[]
+  background?: string
+  backgroundAssetId?: string
+  logoAssetId?: string
+  logo?: string
+  contentType?: string
+  /** Trim sederhana per kandidat (detik, dalam rentang kandidat). */
+  startSeconds?: number
+  endSeconds?: number
+}
+
+const PLAN_FIELDS = ['url', 'targetClips', 'minSeconds', 'maxSeconds', 'categories', 'contentType', 'topic', 'keywords'] as const
+
+const RENDER_FIELDS = [
+  'layout', 'aspect', 'captions', 'captionStyle', 'hook', 'effects',
+  'background', 'backgroundAssetId', 'logoAssetId', 'logo', 'contentType',
+  'startSeconds', 'endSeconds',
+] as const
+
+function pickRenderOptions(options?: ClipperRenderOptions): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  if (!options) return out
+  const src = options as unknown as Record<string, unknown>
+  for (const key of RENDER_FIELDS) {
+    const value = src[key]
+    if (value !== undefined && value !== null && value !== '') out[key] = value
+  }
+  return out
+}
 
 function pick(obj: ClipperAnalyzeInput): Record<string, unknown> {
   const out: Record<string, unknown> = {}
@@ -205,16 +245,40 @@ export function getClipperPlan(token: string, id: string): Promise<ClipperPlan> 
   return relay<ClipperPlan>(token, `/plans/${encodeURIComponent(id)}`)
 }
 
-export function renderClipperClip(token: string, planId: string, candidateId: string): Promise<ClipperRender> {
-  return relay<ClipperRender>(token, '/renders', { method: 'POST', body: { planId, candidateId } })
+export function renderClipperClip(token: string, planId: string, candidateId: string, options?: ClipperRenderOptions): Promise<ClipperRender> {
+  return relay<ClipperRender>(token, '/renders', { method: 'POST', body: { planId, candidateId, ...pickRenderOptions(options) } })
 }
 
-export function renderClipperBatch(token: string, planId: string, candidateIds: string[]): Promise<ClipperBatchResult> {
-  return relay<ClipperBatchResult>(token, '/renders/batch', { method: 'POST', body: { planId, candidateIds } })
+export function renderClipperBatch(token: string, planId: string, candidateIds: string[], options?: ClipperRenderOptions): Promise<ClipperBatchResult> {
+  return relay<ClipperBatchResult>(token, '/renders/batch', { method: 'POST', body: { planId, candidateIds, ...pickRenderOptions(options) } })
 }
 
 export function getClipperRender(token: string, id: string): Promise<ClipperRender> {
   return relay<ClipperRender>(token, `/renders/${encodeURIComponent(id)}`)
+}
+
+/** Bentuk daftar upstream: `{ object: 'list', data: [...] }` atau array polos. */
+function normalizeList<T>(res: unknown): T[] {
+  if (Array.isArray(res)) return res as T[]
+  if (res && typeof res === 'object' && Array.isArray((res as { data?: unknown }).data)) {
+    return (res as { data: T[] }).data
+  }
+  return []
+}
+
+/** Riwayat plan analisis (GET /plans) — dipakai seksi Riwayat agar hasil
+ *  tetap tampil setelah refresh. */
+export async function listClipperPlans(token: string, limit = 10): Promise<ClipperPlan[]> {
+  const res = await relay<unknown>(token, `/plans?limit=${limit}`)
+  return normalizeList<ClipperPlan>(res)
+}
+
+/** Riwayat render (GET /renders), opsional difilter satu plan. */
+export async function listClipperRenders(token: string, planId?: string, limit = 10): Promise<ClipperRender[]> {
+  const params = new URLSearchParams({ limit: String(limit) })
+  if (planId) params.set('planId', planId)
+  const res = await relay<unknown>(token, `/renders?${params.toString()}`)
+  return normalizeList<ClipperRender>(res)
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {

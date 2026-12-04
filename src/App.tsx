@@ -354,6 +354,7 @@ export default function App() {
                         <Route path="/topup/posbot" element={<PosBotTopupPage />} />
                         <Route path="/topup/runninghub" element={<RunningHubTopupPage />} />
                         <Route path="/tools/clipper" element={<ClipperToolPage />} />
+                        <Route path="/dashboard/clipping" element={<ClipperToolPage />} />
                         <Route path="/topup/clipper" element={<ClipperTopupPage />} />
                         <Route path="/topup/manual" element={<ManualTopupPage />} />
                         {/* Token Bank belum aktif: tautan lama diarahkan ke Saldo Layanan. */}
