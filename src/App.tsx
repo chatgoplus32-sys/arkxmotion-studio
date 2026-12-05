@@ -24,6 +24,8 @@ import RegisterPage from '@/pages/Register'
 import RegisterStatusPage from '@/pages/RegisterStatus'
 import ForgotPasswordPage from '@/pages/ForgotPassword'
 import ResetPasswordPage from '@/pages/ResetPassword'
+import TermsPage from '@/pages/TermsPage'
+import PrivacyPage from '@/pages/PrivacyPage'
 import RouteMeta from '@/components/seo/RouteMeta'
 import NotFoundPage from '@/pages/NotFound'
 
@@ -294,6 +296,8 @@ export default function App() {
         <Route path="/register-status" element={<RegisterStatusPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
         <Route
           path="/*"
           element={

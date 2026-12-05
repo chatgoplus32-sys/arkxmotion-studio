@@ -11,11 +11,22 @@
  */
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
+import { PROVIDER_CONFIGS, HIDDEN_PROVIDERS } from '@/stores/providerManager'
 
 interface RouteMeta {
   title: string
   description: string
 }
+
+/**
+ * Jumlah provider yang benar-benar terhubung — sama dengan hitungan di
+ * LandingPage (PROVIDER_COUNT). Dulu angka ini ditulis manual ("20") dan
+ * basi begitu provider bertambah.
+ */
+const SUSPENDED_PROVIDERS = new Set(['markastools'])
+const PROVIDER_COUNT = Object.values(PROVIDER_CONFIGS).filter(
+  (p) => !SUSPENDED_PROVIDERS.has(p.id) && !HIDDEN_PROVIDERS.includes(p.id),
+).length
 
 /** Route publik yang boleh diindeks. */
 const PUBLIC_META: Record<string, RouteMeta> = {
@@ -26,7 +37,7 @@ const PUBLIC_META: Record<string, RouteMeta> = {
   },
   '/login': {
     title: 'Login — ARKXMotion Studio',
-    description: 'Masuk ke ARKXMotion Studio untuk mulai generate video AI dari 20 provider dalam satu dashboard.',
+    description: `Masuk ke ARKXMotion Studio untuk mulai generate video AI dari ${PROVIDER_COUNT} provider dalam satu dashboard.`,
   },
   '/register': {
     title: 'Daftar Pro — ARKXMotion Studio',
@@ -43,6 +54,14 @@ const PUBLIC_META: Record<string, RouteMeta> = {
   '/reset-password': {
     title: 'Reset Password — ARKXMotion Studio',
     description: 'Buat password baru untuk akun ARKXMotion Studio Anda.',
+  },
+  '/terms': {
+    title: 'Syarat Layanan — ARKXMotion Studio',
+    description: 'Syarat Layanan ARKXMotion Studio: membership Pro sekali bayar, token generate terpisah, dan top up via QRIS.',
+  },
+  '/privacy': {
+    title: 'Kebijakan Privasi — ARKXMotion Studio',
+    description: 'Kebijakan Privasi ARKXMotion Studio: data akun, kunci API provider, dan pembayaran yang kami kumpulkan.',
   },
 }
 
