@@ -53,7 +53,7 @@ export async function precheckProviderBalance(
             ok: false,
             balance: wallet?.balance ?? null,
             error: wallet?.server_key?.reason
-              || 'Top up saldo RunningHub dulu (halaman Top Up RunningHub), atau tambahkan API key RunningHub di Providers.',
+              || 'Top up saldo Kie AI dulu (halaman Top Up Kie AI) — provider RunningHub sudah tidak aktif, atau tambahkan API key RunningHub di Providers.',
           }
         } catch {
           // Wallet tak terbaca (jaringan) → biarkan alur generate memutuskan;

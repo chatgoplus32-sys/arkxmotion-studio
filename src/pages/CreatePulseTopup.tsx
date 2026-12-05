@@ -6,7 +6,7 @@ import { useToastStore } from '@/stores/toastStore'
 import { Wallet, Clock, CheckCircle, XCircle, ExternalLink } from 'lucide-react'
 import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/payment'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
-import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
+import { QrisPanel, VelianpayCheckoutButton, PaidCheckButton } from '@/components/QrisPayment'
 
 const NOMINALS = [10000, 15000, 20000, 25000, 50000, 100000]
 const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up saldo')
@@ -211,6 +211,7 @@ export default function CreatePulseTopupPage() {
           sub="Klik Bayar → checkout VelianPay, nominal TEPAT & terverifikasi otomatis"
         >
           <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
+          <PaidCheckButton token={token} onChecked={() => { void fetchBalance(); void fetchTopups() }} />
 
           {!(velianpay?.checkout_url || velianpay?.qris_image) && (
             <QrisPanel

@@ -87,7 +87,7 @@ export default function VideoUpscalerPage() {
 
   const runWorkflow = async () => {
     if (!apiKey && !rhServerReady) {
-      addToast('⚠️ Top up saldo RunningHub dulu, atau tambahkan RunningHub API key di Providers.', 'warning')
+      addToast('⚠️ Provider RunningHub sudah tidak aktif — top up saldo Kie AI dulu, atau tambahkan RunningHub API key di Providers.', 'warning')
       return
     }
     if (!videoFile) {
@@ -216,7 +216,7 @@ export default function VideoUpscalerPage() {
 
       {!apiKey && !rhServerReady && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm">
-          ⚠️ Top up saldo RunningHub dulu (halaman <strong>Top Up RunningHub</strong>), atau tambahkan RunningHub API key di <strong>Providers</strong> untuk menggunakan fitur ini.
+          ⚠️ Provider RunningHub sudah tidak aktif — top up saldo Kie AI dulu (halaman <strong>Top Up Kie AI</strong>), atau tambahkan RunningHub API key di <strong>Providers</strong> untuk menggunakan fitur ini.
         </div>
       )}
 

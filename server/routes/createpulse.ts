@@ -56,7 +56,7 @@ router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response)
     })
 
     const topup = db.prepare('SELECT * FROM createpulse_topup WHERE id = ?').get(refId)
-    res.status(201).json({ topup, velianpay, message: 'Topup request submitted, waiting admin approval' })
+    res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS VelianPay, saldo masuk otomatis saat lunas' })
   } catch (error) {
     console.error('Topup error:', error)
     res.status(500).json({ error: 'Internal server error' })

@@ -63,6 +63,16 @@ function refTableLiterals(): Map<string, string[]> {
     for (const m of src.matchAll(/refTable:\s*['"]([A-Za-z0-9_]+)['"]/g)) {
       map.set(m[1], [...(map.get(m[1]) || []), rel(file)])
     }
+    // Wiring kedua yang sama nyatanya: peta WALLETS admin (approve/reject/
+    // inject per provider) memakai `topup: '..._topup'`. Ini penting untuk
+    // tabel yang produksinya sudah ditutup tapi konsumsinya masih jalan —
+    // mis. runninghub_topup: pengajuan top up baru ditutup (provider KOID),
+    // tapi baris pending lama tetap di-approve otomatis (poll/webhook) dan
+    // admin tetap bisa approve/inject lewat WALLETS. Tanpa pengecualian ini
+    // segel akan salah menuduh entri registry yang masih hidup sebagai mati.
+    for (const m of src.matchAll(/topup:\s*['"]([A-Za-z0-9_]+)['"]/g)) {
+      map.set(m[1], [...(map.get(m[1]) || []), rel(file)])
+    }
   }
   return map
 }

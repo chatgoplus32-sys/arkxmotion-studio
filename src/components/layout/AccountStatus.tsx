@@ -13,7 +13,7 @@ const WALLET_ROWS = [
   { key: 'nexabot', label: 'NexaBot', href: '/topup/nexabot' },
   { key: 'seavi', label: 'Seavi', href: '/topup/seavi' },
   { key: 'posbot', label: 'PosBot', href: '/topup/posbot' },
-  { key: 'runninghub', label: 'RunningHub', href: '/topup/runninghub' },
+  { key: 'kie', label: 'Kie AI', href: '/topup/kie' },
 ] as const
 
 type WalletKey = (typeof WALLET_ROWS)[number]['key']
@@ -23,7 +23,7 @@ interface WalletAmounts {
   nexabot: number | null
   seavi: number | null
   posbot: number | null
-  runninghub: number | null
+  kie: number | null
   tokenPrice: number
 }
 
@@ -32,7 +32,7 @@ const INITIAL_WALLETS: WalletAmounts = {
   nexabot: null,
   seavi: null,
   posbot: null,
-  runninghub: null,
+  kie: null,
   tokenPrice: 1700,
 }
 
@@ -94,12 +94,12 @@ export function AccountStatus() {
     if (silent) setRefreshing(true)
     else setLoading(true)
 
-    const [cp, nb, sv, pb, rh] = await Promise.all([
+    const [cp, nb, sv, pb, kie] = await Promise.all([
       getJson('/api/createpulse/balance', token),
       getJson('/api/nexabot/balance', token),
       getJson('/api/seavi/balance', token),
       getJson('/api/posbot/balance', token),
-      getJson('/api/runninghub-wallet/balance', token),
+      getJson('/api/kie-wallet/balance', token),
     ])
     if (requestId !== requestRef.current) return
 
@@ -108,10 +108,10 @@ export function AccountStatus() {
       nexabot: num(nb?.balance),
       seavi: num(sv?.tokens) ?? num(sv?.balance),
       posbot: num(pb?.balance),
-      runninghub: num(rh?.balance),
+      kie: num(kie?.balance),
       tokenPrice: num(sv?.token_price) ?? 1700,
     }
-    const anyKnown = [next.createpulse, next.nexabot, next.seavi, next.posbot, next.runninghub].some((v) => v !== null)
+    const anyKnown = [next.createpulse, next.nexabot, next.seavi, next.posbot, next.kie].some((v) => v !== null)
     lastLoadRef.current = Date.now()
     setWallets(next)
     setError(!anyKnown)
@@ -168,9 +168,9 @@ export function AccountStatus() {
   const proSince = formatProSince(user?.proSince)
   const initial = user?.name?.trim().charAt(0).toUpperCase() || user?.email?.charAt(0).toUpperCase() || 'U'
 
-  const known = [wallets.createpulse, wallets.nexabot, wallets.seavi, wallets.posbot, wallets.runninghub]
+  const known = [wallets.createpulse, wallets.nexabot, wallets.seavi, wallets.posbot, wallets.kie]
   const allKnown = known.every((v) => v !== null)
-  const total = (wallets.createpulse ?? 0) + (wallets.nexabot ?? 0) + (wallets.seavi ?? 0) * wallets.tokenPrice + (wallets.posbot ?? 0) + (wallets.runninghub ?? 0)
+  const total = (wallets.createpulse ?? 0) + (wallets.nexabot ?? 0) + (wallets.seavi ?? 0) * wallets.tokenPrice + (wallets.posbot ?? 0) + (wallets.kie ?? 0)
   const chipAmount = loading ? 'Saldo' : allKnown ? compactRp(total) : '—'
 
   const toggle = () => {

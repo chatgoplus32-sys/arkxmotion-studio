@@ -52,6 +52,16 @@ router.post('/request', authenticateToken, async (req: AuthRequest, res: Respons
     if (!PROVIDER_PATTERN.test(provider)) {
       return res.status(400).json({ error: 'Provider tidak valid' })
     }
+    // Top up RunningHub DITUTUP SEMENTARA (provider KOID/mati, keputusan
+    // James 2026-12-05) — jalur manual pun tidak boleh dipakai untuk
+    // mengajukan RunningHub baru. Saldo lama dimigrasi ke Kie AI.
+    if (provider === 'runninghub') {
+      return res.status(410).json({
+        error:
+          'Top up RunningHub dihentikan sementara — provider RunningHub sudah tidak aktif (KOID). ' +
+          'Saldo RunningHub kamu yang lama dimigrasi ke Kie AI; top up Kie AI di /topup/kie.',
+      })
+    }
     if (!Number.isFinite(amount) || amount < MANUAL_TOPUP_MIN || amount > MANUAL_TOPUP_MAX) {
       return res.status(400).json({
         error: `Nominal harus Rp ${MANUAL_TOPUP_MIN.toLocaleString('id-ID')}–Rp ${MANUAL_TOPUP_MAX.toLocaleString('id-ID')}`,

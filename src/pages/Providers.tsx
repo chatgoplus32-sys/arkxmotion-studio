@@ -110,7 +110,7 @@ function extractMfTokens(text: string): string[] {
 function topupCta(provider: string): { route: string; label: string } {  if (provider === 'createpulse') return { route: '/topup/createpulse', label: 'Topup CreatePulse' }
   if (provider === 'seavi') return { route: '/topup/seavi', label: 'Topup Seavi' }
   if (provider === 'posbot') return { route: '/topup/posbot', label: 'Topup PosBot' }
-  if (provider === 'runninghub') return { route: '/topup/runninghub', label: 'Topup RunningHub' }
+  if (provider === 'runninghub') return { route: '/topup/kie', label: 'Top Up Kie AI (pengganti RunningHub)' }
   if (provider === 'clipper') return { route: '/topup/clipper', label: 'Topup Clipper' }
   if (provider === 'nexabot') return { route: '/topup/nexabot', label: 'Topup NexaBot' }
   return { route: `/topup/manual?provider=${encodeURIComponent(provider)}`, label: 'Topup Manual' }
@@ -120,7 +120,7 @@ const PROVIDER_LIST = [
   { key: 'brain', label: 'Brain (Gemini)', desc: 'Dipakai Produk Storyboard & Naratif Video Maker. Multi-key auto-rotate saat kena limit/429.' },
   { key: 'wavespeed', label: 'Wavespeed', desc: 'Provider alternatif — cek balance via api.wavespeed.ai/api/v3/balance.' },
   { key: 'roboneo', label: 'Roboneo', desc: 'AI video generation via Roboneo (Meitu) — Seedance 2.0, Kling 3.0, Wan 2.6, Sora 2, VEO 3.0, Happy Horse, Google Omni.' },
-  { key: 'runninghub', label: 'RunningHub', desc: 'RunningHub AI apps & workflows — MiniMax H3 VLOG, UGC Storyboard, Try-On, dll.' },
+  { key: 'runninghub', label: 'RunningHub', desc: 'RunningHub AI apps & workflows — MiniMax H3 VLOG, UGC Storyboard, Try-On, dll. Provider sudah tidak aktif (KOID): top up ditutup sementara, saldo lama dimigrasi ke Kie AI.' },
   { key: 'clipper', label: 'Clipper', desc: 'Clipper by cuplik.online — potong klip viral dari link YouTube, TikTok, IG, FB, atau Threads. Analisis gratis, render dipotong dari saldo Clipper / Unlimited Harian. Kunci server, tanpa API key sendiri.' },
   { key: 'framia', label: 'Framia', desc: 'Canvas workflow (Converge AI) — semua node & recipe: image, video, avatar, garment, storyboard.' },
   { key: 'leonardo', label: 'Leonardo.ai', desc: 'app.leonardo.ai via Cognito Bearer JWT — Text-to-Image (Phoenix, Diffusion XL, Kino, Anime, Vision).' },
@@ -169,7 +169,7 @@ const SERVER_KEY_PROVIDERS: Record<string, { label: string; route: string; cost:
   nexabot: { label: 'NexaBot', route: '/topup/nexabot', cost: '' },
   seavi: { label: 'Seavi', route: '/topup/seavi', cost: 'Biaya tiap generate dipotong dari saldo Seavi sesuai model yang dipilih.' },
   posbot: { label: 'PosBot', route: '/topup/posbot', cost: 'Biaya tiap generate dipotong dari saldo PosBot sesuai model yang dipilih; job gagal direfund otomatis.' },
-  runninghub: { label: 'RunningHub', route: '/topup/runninghub', cost: 'Biaya per generate dipotong dari saldo RunningHub — tarif terbaru tampil di halaman Top Up.' },
+  runninghub: { label: 'RunningHub', route: '/topup/kie', cost: 'Top up RunningHub dihentikan sementara — provider sudah tidak aktif (KOID). Saldo lama dimigrasi ke Kie AI; top up & generate dilanjutkan di Kie AI (Rp 1.500/generate).' },
   clipper: { label: 'Clipper', route: '/topup/clipper', cost: 'Analisis link gratis. Tiap render klip dipotong Rp 700/klip dari saldo Clipper member atau gratis selama Paket Unlimited Harian aktif. Admin memakai saldo server Rp 200/klip. Render gagal direfund otomatis.', toolRoute: '/tools/clipper', toolLabel: 'Buka Tool Clipper' },
 }
 

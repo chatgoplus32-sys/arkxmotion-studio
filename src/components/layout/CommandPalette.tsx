@@ -62,7 +62,7 @@ const COMMANDS: CmdItem[] = [
   { id: 'topup-nexabot', label: 'Top Up NexaBot', keywords: ['topup','nexabot','saldo'], route: '/topup/nexabot', icon: Wallet, group: 'Top Up' },
   { id: 'topup-seavi', label: 'Top Up Seavi', keywords: ['topup','seavi','token','saldo'], route: '/topup/seavi', icon: Coins, group: 'Top Up' },
   { id: 'topup-posbot', label: 'Top Up PosBot', keywords: ['topup','posbot','saldo'], route: '/topup/posbot', icon: CreditCard, group: 'Top Up' },
-  { id: 'topup-runninghub', label: 'Top Up RunningHub', keywords: ['topup','runninghub','saldo'], route: '/topup/runninghub', icon: Wallet, group: 'Top Up' },
+  { id: 'topup-kie', label: 'Top Up Kie AI', keywords: ['topup','kie','saldo','runninghub'], route: '/topup/kie', icon: Wallet, group: 'Top Up' },
   { id: 'topup-manual', label: 'Top Up Manual', keywords: ['topup','manual','transfer','qris'], route: '/topup/manual', icon: CreditCard, group: 'Top Up' },
   { id: 'providers', label: 'Providers & API Keys', keywords: ['provider','api','key','token','balance'], route: '/providers', icon: Upload, group: 'Manajemen' },
   { id: 'settings', label: 'Settings', keywords: ['setting','pengaturan','config'], route: '/settings', icon: Settings, group: 'Manajemen' },

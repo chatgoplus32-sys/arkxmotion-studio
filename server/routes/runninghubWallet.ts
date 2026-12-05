@@ -8,8 +8,6 @@ import {
 } from '../../shared/pricing.js'
 import { providerUnitCharge } from '../lib/providerPricing.js'
 import { isAdminUser, keyEligibility } from '../lib/providerMasterKey.js'
-import { nextUniqueCode } from '../lib/qrisPayment.js'
-import { createVelianpayPayment } from '../lib/velianpay.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 
 const router = Router()
@@ -44,40 +42,18 @@ router.get('/balance', authenticateToken, (req: AuthRequest, res: Response) => {
   }
 })
 
-router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response) => {
-  try {
-    const userId = req.user?.id
-    if (!userId) return res.status(401).json({ error: 'Unauthorized' })
-
-    const { amount, proof_note } = req.body
-    const topupAmount = Math.round(Number(amount))
-    if (!Number.isInteger(topupAmount) || topupAmount < RUNNINGHUB_MIN_TOPUP) {
-      return res.status(400).json({ error: `Minimal topup Rp ${RUNNINGHUB_MIN_TOPUP.toLocaleString('id-ID')}` })
-    }
-    if (topupAmount > RUNNINGHUB_TOPUP_MAX) {
-      return res.status(400).json({ error: `Maksimal topup Rp ${RUNNINGHUB_TOPUP_MAX.toLocaleString('id-ID')}` })
-    }
-
-    const { unique_code, amount_total } = nextUniqueCode(topupAmount)
-    const result = db.prepare(
-      'INSERT INTO runninghub_topup (user_id, amount, unique_code, amount_total, proof_note, status) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(userId, topupAmount, unique_code, amount_total, proof_note || '', 'pending')
-    const refId = Number(result.lastInsertRowid)
-
-    const velianpay = await createVelianpayPayment({
-      refTable: 'runninghub_topup',
-      refId,
-      userId,
-      baseAmount: topupAmount,
-      description: `Top up RunningHub — user #${userId}`,
-    })
-
-    const topup = db.prepare('SELECT * FROM runninghub_topup WHERE id = ?').get(refId)
-    res.status(201).json({ topup, velianpay, message: 'Topup request submitted, waiting payment verification' })
-  } catch (error) {
-    console.error('Runninghub topup error:', error)
-    res.status(500).json({ error: 'Internal server error' })
-  }
+// Top up RunningHub DITUTUP SEMENTARA (provider KOID/mati, keputusan James
+// 2026-12-05). Sengaja 410 Gone, bukan 404: klien lama langsung tahu alurnya
+// ditutup dan diarahkan ke Kie AI. Saldo yang sudah ada, riwayat top up,
+// /deduct, /refund, dan migrasi ke Kie AI TIDAK disentuh — hanya pengajuan
+// top up BARU yang ditolak. Top up lama yang masih pending tetap bisa
+// auto-approve lewat QRIS_TABLES (runninghub_topup tetap terdaftar di sana).
+router.post('/topup', authenticateToken, (_req: AuthRequest, res: Response) => {
+  return res.status(410).json({
+    error:
+      'Top up RunningHub dihentikan sementara — provider RunningHub sudah tidak aktif (KOID). ' +
+      'Saldo RunningHub kamu yang lama dimigrasi ke Kie AI; top up Kie AI di /topup/kie.',
+  })
 })
 
 router.get('/topups/mine', authenticateToken, (req: AuthRequest, res: Response) => {

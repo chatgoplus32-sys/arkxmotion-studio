@@ -7,7 +7,6 @@ import { formatRp } from '@/lib/payment'
 import { fetchNexabotWallet, nexabotRemainingLabel, type NexabotUnlimited } from '@/lib/nexabotWallet'
 import { fetchSeaviWallet } from '@/lib/seaviWallet'
 import { fetchPosbotWallet } from '@/lib/posbotWallet'
-import { fetchRunninghubWallet } from '@/lib/runninghubWallet'
 import { fetchKieWallet } from '@/lib/kieWallet'
 import { fetchClipperWallet, formatClipperWib } from '@/lib/clipperWallet'
 import { cn } from '@/lib/utils'
@@ -15,7 +14,7 @@ import {
   ArrowUpRight, Bot, Clapperboard, Coins, Loader2, RefreshCw, Scissors, Wallet, Zap,
 } from 'lucide-react'
 
-type ServiceKey = 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie'
+type ServiceKey = 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'clipper' | 'kie'
 
 interface ServiceDef {
   key: ServiceKey
@@ -62,14 +61,6 @@ const SERVICES: ServiceDef[] = [
     accent: 'border-teal-500/25 bg-teal-500/10 text-teal-400',
   },
   {
-    key: 'runninghub',
-    label: 'RunningHub',
-    desc: 'Saldo Rupiah RunningHub — dipotong per generate sesuai harga model di System Settings.',
-    href: '/topup/runninghub',
-    icon: <Clapperboard className="h-4 w-4" />,
-    accent: 'border-orange-500/25 bg-orange-500/10 text-orange-400',
-  },
-  {
     key: 'kie',
     label: 'Kie AI',
     desc: 'Saldo Rupiah Kie AI — Motion Control Kling 2.6/3.0 & Aa2gen, dipotong per generate.',
@@ -112,7 +103,6 @@ const EMPTY_STATE: Record<ServiceKey, ServiceState> = {
   nexabot: { amount: null, unit: 'Rp', unitPrice: null, note: null },
   seavi: { amount: null, unit: 'token', unitPrice: null, note: null },
   posbot: { amount: null, unit: 'Rp', unitPrice: null, note: null },
-  runninghub: { amount: null, unit: 'Rp', unitPrice: null, note: null },
   clipper: { amount: null, unit: 'Rp', unitPrice: null, note: null },
   kie: { amount: null, unit: 'Rp', unitPrice: null, note: null },
 }
@@ -240,15 +230,6 @@ export default function SaldoLayananPage() {
             : 'Angka dari dashboard PosBot — kunci induk PosBot belum diatur di panel admin',
           unavailable: pb?.error ?? gagal,
         },
-        runninghub: {
-          amount: null,
-          unit: 'Rp',
-          unitPrice: null,
-          note: null,
-          provider: true,
-          detail: 'Generate member memakai pool token master operator (auto-rotate).',
-          unavailable: 'Kelola di Sistem → Token Master RunningHub',
-        },
         kie: {
           amount: null,
           unit: 'Rp',
@@ -274,12 +255,11 @@ export default function SaldoLayananPage() {
       return
     }
 
-    const [createpulse, nexabot, seavi, posbot, runninghub, clipper, kie] = await Promise.all([
+    const [createpulse, nexabot, seavi, posbot, clipper, kie] = await Promise.all([
       fetchCreatePulseBalance(token),
       fetchNexabotWallet(token),
       fetchSeaviWallet(token),
       fetchPosbotWallet(token),
-      fetchRunninghubWallet(token),
       fetchClipperWallet(token),
       fetchKieWallet(token),
     ])
@@ -324,16 +304,10 @@ export default function SaldoLayananPage() {
         unitPrice: null,
         note: null,
       },
-      runninghub: {
-        amount: runninghub?.balance ?? null,
-        unit: 'Rp',
-        unitPrice: runninghub?.charge ?? 2500,
-        note: null,
-      },
       kie: {
         amount: kie?.balance ?? null,
         unit: 'Rp',
-        unitPrice: kie?.charge ?? 2500,
+        unitPrice: kie?.charge ?? 1500,
         note: null,
       },
       clipper: {
@@ -380,8 +354,22 @@ export default function SaldoLayananPage() {
         highlight="Layanan"
         desc={isAdmin
           ? 'Akun admin — angka dibaca langsung dari penyedia, bukan dari dompet internal.'
-          : 'Tujuh dompet terpisah — saldo tiap layanan tidak digabung.'}
+          : 'Enam dompet terpisah — saldo tiap layanan tidak digabung.'}
       />
+
+      {!isAdmin && (
+        <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm leading-relaxed">
+          <b className="text-amber-400">Top up RunningHub dihentikan sementara</b>
+          <span className="text-muted-foreground">
+            {' '}— provider RunningHub sudah tidak aktif (KOID). Saldo RunningHub kamu yang lama
+            dimigrasi 1:1 Rupiah ke saldo Kie AI, jadi top up dan generate Motion Control
+            dilanjutkan di Kie AI (Rp 1.500/generate).
+          </span>{' '}
+          <Link to="/topup/kie" className="font-semibold text-primary hover:underline">
+            Top Up Kie AI →
+          </Link>
+        </div>
+      )}
 
       <Section
         title="💳 Saldo Layanan"
@@ -410,7 +398,7 @@ export default function SaldoLayananPage() {
               ? state.detail
               : state.unit === 'token' && state.amount !== null
                 ? `≈ ${formatRp(state.amount * (state.unitPrice ?? 1700))} · ${formatRp(state.unitPrice ?? 1700)}/token`
-                : (service.key === 'nexabot' || service.key === 'runninghub' || service.key === 'kie') && state.unitPrice !== null
+                : (service.key === 'nexabot' || service.key === 'kie') && state.unitPrice !== null
                   ? `${formatRp(state.unitPrice)}/generate`
                   : service.desc
 
@@ -498,7 +486,7 @@ export default function SaldoLayananPage() {
           <p className="text-[11px] leading-relaxed text-muted-foreground">
             {isAdmin
               ? 'Akun admin: Seavi dan NexaBot dibaca langsung dari penyedia; PosBot dibaca dari /balance bila kunci induknya sudah diatur (Sistem → Kunci Server PosBot), dan selama belum diatur memakai angka dari dashboard Anda; CreatePulse belum punya endpoint saldo di integrasi kita. Clipper memakai wallet internal member — kunci servernya diatur di Sistem → Kunci Server Clipper. Dompet member tidak berubah.'
-              : 'Saldo CreatePulse, NexaBot, PosBot, RunningHub, Kie AI, dan Clipper dalam Rupiah; Seavi dalam token. Tiap layanan punya dompet sendiri, jadi saldo tidak bisa dipindah atau dijumlahkan.'}
+              : 'Saldo CreatePulse, NexaBot, PosBot, Kie AI, dan Clipper dalam Rupiah; Seavi dalam token. Tiap layanan punya dompet sendiri, jadi saldo tidak bisa dipindah atau dijumlahkan.'}
           </p>
           <span className="shrink-0 text-[10px] text-muted-foreground">
             {allFailed

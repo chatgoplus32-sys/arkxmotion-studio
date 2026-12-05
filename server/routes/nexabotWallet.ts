@@ -311,7 +311,7 @@ router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response)
     })
 
     const topup = db.prepare('SELECT * FROM nexabot_topup WHERE id = ?').get(refId)
-    res.status(201).json({ topup, velianpay, message: 'Topup request submitted, waiting admin approval' })
+    res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS VelianPay, saldo masuk otomatis saat lunas' })
   } catch (error) {
     console.error('NexaBot topup error:', error)
     res.status(500).json({ error: 'Internal server error' })
@@ -390,7 +390,7 @@ router.post('/package', authenticateToken, async (req: AuthRequest, res: Respons
     })
 
     const pkg = db.prepare('SELECT * FROM nexabot_topup WHERE id = ?').get(refId)
-    res.status(201).json({ package: pkg, velianpay, message: `Pembelian paket ${plan.label} dikirim, menunggu approval admin` })
+    res.status(201).json({ package: pkg, velianpay, message: `Pembelian paket ${plan.label} dikirim — bayar QRIS VelianPay, paket aktif otomatis saat lunas` })
   } catch (error) {
     console.error('NexaBot package error:', error)
     res.status(500).json({ error: 'Internal server error' })

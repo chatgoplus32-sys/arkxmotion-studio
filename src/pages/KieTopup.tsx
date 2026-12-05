@@ -5,7 +5,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { Wallet, Clock, CheckCircle, XCircle, ExternalLink } from 'lucide-react'
 import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/payment'
-import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
+import { QrisPanel, VelianpayCheckoutButton, PaidCheckButton } from '@/components/QrisPayment'
 import { fetchKieWallet, KIE_PRESET_FALLBACKS } from '@/lib/kieWallet'
 
 const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up saldo Kie AI')
@@ -26,7 +26,7 @@ export default function KieTopupPage() {
   const { token } = useAuthStore()
   const addToast = useToastStore((s) => s.addToast)
   const [balance, setBalance] = useState(0)
-  const [charge, setCharge] = useState(2500)
+  const [charge, setCharge] = useState(1500)
   const [presets, setPresets] = useState<number[]>(KIE_PRESET_FALLBACKS)
   const [minTopup, setMinTopup] = useState(10000)
   const [maxTopup, setMaxTopup] = useState(5000000)
@@ -54,7 +54,7 @@ export default function KieTopupPage() {
       const w = await fetchKieWallet(token)
       if (w) {
         setBalance(w.balance)
-        setCharge(w.charge ?? 2500)
+        setCharge(w.charge ?? 1500)
         setPresets(w.presets.length > 0 ? w.presets : KIE_PRESET_FALLBACKS)
         setMinTopup(w.min_topup)
         setMaxTopup(w.max_topup)
@@ -240,6 +240,7 @@ export default function KieTopupPage() {
           sub="Klik Bayar → checkout VelianPay, nominal TEPAT & terverifikasi otomatis"
         >
           <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
+          <PaidCheckButton token={token} onChecked={() => { void fetchWallet(); void fetchTopups() }} />
 
           {!(velianpay?.checkout_url || velianpay?.qris_image) && (
             <QrisPanel

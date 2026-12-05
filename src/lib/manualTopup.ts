@@ -29,7 +29,9 @@ export interface ManualTopupRequest {
 export const MANUAL_PROVIDERS = [
   { key: 'roboneo', label: 'Roboneo' },
   { key: 'framia', label: 'Framia' },
-  { key: 'runninghub', label: 'RunningHub' },
+  // RunningHub DITUTUP SEMENTARA (provider KOID/mati, keputusan James
+  // 2026-12-05) — jangan ditambahkan lagi ke daftar ini selama provider
+  // mati; saldo lama dimigrasi ke Kie AI.
   { key: 'galleri5', label: 'G5 AI Studio' },
   { key: 'leonardo', label: 'Leonardo.ai' },
   { key: 'oneover', label: 'OneOver' },

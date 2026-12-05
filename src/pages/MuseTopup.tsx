@@ -4,7 +4,7 @@ import { Section, Button, Badge } from '@/components/ui'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { formatRp, recreateVelianpayQris } from '@/lib/payment'
-import { VelianpayCheckoutButton, QrisPanel } from '@/components/QrisPayment'
+import { VelianpayCheckoutButton, QrisPanel, PaidCheckButton } from '@/components/QrisPayment'
 import { MUSE_MIN_TOPUP } from '@/lib/muse'
 import { Wallet, CheckCircle, XCircle, Clock } from 'lucide-react'
 
@@ -92,6 +92,7 @@ export default function MuseTopupPage() {
       {step === 'pay' && (
         <Section title="Bayar via QRIS VelianPay" sub="Klik Bayar → checkout, saldo otomatis masuk saat lunas">
           <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
+          <PaidCheckButton token={token} onChecked={() => { void load() }} />
           {!(velianpay?.checkout_url || velianpay?.qris_image) && <QrisPanel exactAmount={submitted?.amount_total ?? undefined} onRetry={retry} retrying={retrying} />}
           <Button variant="outline" className="mt-3" onClick={() => setStep('select')}>Kembali</Button>
         </Section>
