@@ -53,15 +53,10 @@ export interface WatermarkRect {
   height: number
 }
 
-/** Jalur yang benar-benar menghasilkan file keluaran. */
-export type CleanupVia = 'engine' | 'gemini-exact' | 'seam-area'
-
-/** Nama jalur untuk toast — dipakai semua tempat yang membersihkan video. */
-export function cleanupPathLabel(via: CleanupVia): string {
-  if (via === 'engine') return 'mesin AI resmi (deteksi + denoise FDnCNN)'
-  if (via === 'gemini-exact') return 'pola Gemini/Veo exact per-frame'
-  return 'area watermark kanan-bawah'
-}
+// Label jalur tinggal di modul kecil tanpa dependensi berat supaya halaman
+// yang hanya butuh label tidak ikut menarik chunk 1 MB mesin watermark.
+import type { CleanupVia } from './watermark-labels'
+export { cleanupPathLabel, type CleanupVia } from './watermark-labels'
 
 export interface CleanupProgress {
   (stage: string, pct: number): void

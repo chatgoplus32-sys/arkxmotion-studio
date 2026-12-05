@@ -10,12 +10,10 @@ import {
 import { getResults, removeResult, updateResult, persistResultToR2, GENERATION_PAGE_KIND, type CompletedResult } from '@/lib/backgroundTasks'
 import { downloadExternalViaProxy } from '@/lib/downloadExternal'
 import { restoreMotionAudio } from '@/lib/motionAudio'
-import {
-  autoRemoveWatermarkFromVideo,
-  cleanVideoWatermarkWithEngine,
-  cleanupPathLabel,
-  type CleanupVia,
-} from '@/lib/auto-watermark'
+// Label jalur dari modul kecil (tanpa dependensi berat). Mesin watermark
+// (chunk ~1 MB) diimpor dinamis di dalam handler klik, bukan saat halaman
+// dimuat — galeri tidak butuh mesin itu sampai member menekan tombolnya.
+import { cleanupPathLabel, type CleanupVia } from '@/lib/watermark-labels'
 import { isLowConfidenceRejection } from '@/lib/watermark-engine'
 import { useToastStore } from '@/stores/toastStore'
 import { cn } from '@/lib/utils'
@@ -491,10 +489,13 @@ export default function AssetsPage() {
     wmAbort.current = controller
     const mark = (stage: string, pct: number) => setWmJob({ key: asset.key, stage, pct: Math.round(pct) })
     mark('Mengunduh video…', 0)
+    // Unduh chunk mesin watermark paralel dengan unduhan video sumber.
+    const watermarkMod = import('@/lib/auto-watermark')
     try {
       const blob = await fetchAssetBlob(asset)
       if (blob.size < 1024) throw new Error('Video sumber kosong')
       const file = new File([blob], downloadName(asset), { type: blob.type || 'video/mp4' })
+      const { autoRemoveWatermarkFromVideo } = await watermarkMod
       const result = await autoRemoveWatermarkFromVideo(file, {
         onProgress: mark,
         onNotice: (message, tone) => addToast(message, tone),
@@ -531,9 +532,11 @@ export default function AssetsPage() {
     wmAbort.current = controller
     const mark = (stage: string, pct: number) => setWmJob({ key: asset.key, stage, pct: Math.round(pct) })
     mark('Mengunduh video…', 0)
+    const watermarkMod = import('@/lib/auto-watermark')
     try {
       const blob = await fetchAssetBlob(asset)
       const file = new File([blob], downloadName(asset), { type: blob.type || 'video/mp4' })
+      const { cleanVideoWatermarkWithEngine } = await watermarkMod
       const result = await cleanVideoWatermarkWithEngine(file, {
         allowLowConfidence: true,
         onProgress: mark,

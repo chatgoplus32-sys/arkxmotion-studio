@@ -35,11 +35,10 @@ import type { CompletedResult } from '@/lib/backgroundTasks'
 import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '@/lib/generationLog'
 import { isNotificationDeliveryReady, setNotificationsEnabled, requestNotificationPermission, promptForNotificationsIfNeeded, notifyGenerationComplete } from '@/lib/notify'
 import { uploadToCdn } from '@/lib/cdn'
-import {
-  autoRemoveWatermarkFromVideo,
-  cleanVideoWatermarkWithEngine,
-  cleanupPathLabel,
-} from '@/lib/auto-watermark'
+// Label jalur dari modul kecil (tanpa dependensi berat). Mesin watermark
+// (chunk ~1 MB) diimpor dinamis di dalam handler klik, bukan saat halaman
+// dimuat — halaman tidak butuh mesin itu sampai member menekan tombolnya.
+import { cleanupPathLabel } from '@/lib/watermark-labels'
 import { isLowConfidenceRejection } from '@/lib/watermark-engine'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
 import type { NexabotSessionInfo } from '@/lib/nexabot'
@@ -312,12 +311,15 @@ export default function ImageToVideoPage() {
     const setStage = (stage: string, pct: number) =>
       setWmBusy((prev) => ({ ...prev, [item.id]: { pct: Math.round(pct), stage } }))
     setStage('Mengunduh video…', 0)
+    // Unduh chunk mesin watermark paralel dengan unduhan video sumber.
+    const watermarkMod = import('@/lib/auto-watermark')
     try {
       const blob = await fetchItemVideo(item.url)
       if (blob.size < 1024) throw new Error('Gagal mengunduh video sumber')
 
       const nameHint = nameHintFor(item.prompt)
       const file = new File([blob], `${nameHint}.mp4`, { type: blob.type || 'video/mp4' })
+      const { autoRemoveWatermarkFromVideo } = await watermarkMod
       const { blob: clean, frames, via, engineRefused } = await autoRemoveWatermarkFromVideo(file, {
         onProgress: setStage,
         onNotice: (message, tone) => addToast(message, tone),
@@ -341,10 +343,12 @@ export default function ImageToVideoPage() {
     const setStage = (stage: string, pct: number) =>
       setWmBusy((prev) => ({ ...prev, [item.id]: { pct: Math.round(pct), stage } }))
     setStage('Mengunduh video…', 0)
+    const watermarkMod = import('@/lib/auto-watermark')
     try {
       const blob = await fetchItemVideo(item.url)
       const nameHint = nameHintFor(item.prompt)
       const file = new File([blob], `${nameHint}.mp4`, { type: blob.type || 'video/mp4' })
+      const { cleanVideoWatermarkWithEngine } = await watermarkMod
       const { blob: clean, frames } = await cleanVideoWatermarkWithEngine(file, { allowLowConfidence: true, onProgress: setStage })
       downloadCleanVideo(clean, nameHint)
       addToast(`🧽 Mesin AI memaksa ekspor (${frames ?? 0} frame) — video diunduh`, 'success')
