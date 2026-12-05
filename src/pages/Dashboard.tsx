@@ -293,8 +293,14 @@ export default function DashboardPage() {
     return () => clearInterval(interval)
   }, [runHealth])
 
+  // Ringkasan dihitung dari SATU sumber yang sama dengan daftar provider
+  // di bawah (state `health` dari checkAllProviderHealth) — bukan dari
+  // jumlah key. 'nokey' dihitung juga: ringkasan yang hanya menampilkan
+  // Online/Sibuk/Down menyembunyikan provider tanpa kunci (dulu "3 Online,
+  // 0 Sibuk, 0 Down" padahal 8 dari 11 tanpa key). `checked` false sebelum
+  // probe pertama selesai — jangan tampilkan "0/11" saat masih memeriksa.
   const healthSummary = useMemo(() => {
-    let online = 0, busy = 0, down = 0
+    let online = 0, busy = 0, down = 0, nokey = 0
     // wavespeed tidak punya probe live — jangan dihitung sebagai provider online.
     const allProviders = HEALTH_PROVIDERS
     allProviders.forEach((p) => {
@@ -303,8 +309,9 @@ export default function DashboardPage() {
       if (h.status === 'online') online++
       else if (h.status === 'busy') busy++
       else if (h.status === 'down') down++
+      else if (h.status === 'nokey') nokey++
     })
-    return { online, busy, down, total: allProviders.length }
+    return { online, busy, down, nokey, total: allProviders.length, checked: Object.keys(health).length > 0 }
   }, [health])
 
   const hasData = (genStats?.totalGenerates || 0) > 0
@@ -368,7 +375,7 @@ export default function DashboardPage() {
                 <BookOpen className="h-4 w-4 text-primary" /> Tutorial
               </button>
               <span className="ml-auto inline-flex items-center gap-2 text-[11px] font-semibold text-muted-foreground">
-                <Shield className="h-3.5 w-3.5 text-success" /> {healthSummary.online}/{healthSummary.total} provider online
+                <Shield className="h-3.5 w-3.5 text-success" /> {healthLoading && !healthSummary.checked ? 'Memeriksa status provider…' : `${healthSummary.online}/${healthSummary.total} provider online`}
               </span>
             </div>
           </div>
@@ -556,9 +563,10 @@ export default function DashboardPage() {
                     </span>
                   )}
                   <div className="ml-auto flex items-center gap-1.5">
-                    <span className="hidden items-center gap-1.5 text-[10px] sm:flex"><span className="h-2 w-2 rounded-full bg-success shadow-[0_0_6px_rgba(52,211,153,0.6)]" /><span className="font-bold text-success">{healthSummary.online}</span></span>
-                    <span className="hidden items-center gap-1.5 text-[10px] sm:flex"><span className="h-2 w-2 rounded-full bg-warning" /><span className="font-bold text-warning">{healthSummary.busy}</span></span>
-                    <span className="hidden items-center gap-1.5 text-[10px] sm:flex"><span className="h-2 w-2 rounded-full bg-destructive" /><span className="font-bold text-destructive">{healthSummary.down}</span></span>
+                    <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="Online"><span className="h-2 w-2 rounded-full bg-success shadow-[0_0_6px_rgba(52,211,153,0.6)]" /><span className="font-bold text-success">{healthSummary.online}</span></span>
+                    <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="Sibuk"><span className="h-2 w-2 rounded-full bg-warning" /><span className="font-bold text-warning">{healthSummary.busy}</span></span>
+                    <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="Down"><span className="h-2 w-2 rounded-full bg-destructive" /><span className="font-bold text-destructive">{healthSummary.down}</span></span>
+                    <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="No key — provider tanpa API key"><span className="h-2 w-2 rounded-full bg-muted-foreground/50" /><span className="font-bold text-muted-foreground">{healthSummary.nokey}</span></span>
                     <button onClick={runHealth} disabled={healthLoading} className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-background/50 transition hover:bg-elevated disabled:opacity-50" aria-label="Perbarui status provider" title="Perbarui status provider">
                       {healthLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                     </button>
