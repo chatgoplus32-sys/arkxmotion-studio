@@ -89,6 +89,22 @@ test('FAB WhatsApp: disembunyikan saat footer terlihat', () => {
   assert.ok(LANDING.includes('showWaFab && !footerVisible'), 'FAB tidak memeriksa footerVisible')
 })
 
+// Sisa temuan mobile: FAB menutupi tombol CTA penutup (full-width di HP)
+// dan tepi kartu saat menggulir — sembunyikan juga saat CTA terlihat dan
+// selama visitor aktif menggulir.
+test('FAB WhatsApp: disembunyikan saat closing CTA terlihat', () => {
+  assert.ok(LANDING.includes('id="closing-cta"'), 'closing CTA tidak punya id closing-cta')
+  assert.ok(LANDING.includes('ctaVisible'), 'state ctaVisible tidak ditemukan')
+  assert.ok(LANDING.includes('!ctaVisible'), 'FAB tidak memeriksa ctaVisible')
+  assert.ok(LANDING.includes("getElementById('closing-cta')"), 'observer tidak mengamati closing CTA')
+})
+
+test('FAB WhatsApp: disembunyikan selama visitor aktif menggulir', () => {
+  assert.ok(LANDING.includes('scrolling'), 'state scrolling tidak ditemukan')
+  assert.ok(LANDING.includes('!scrolling'), 'FAB tidak memeriksa scrolling')
+  assert.ok(LANDING.includes('setTimeout(() => setScrolling(false), 700)'), 'debounce tampil lagi setelah guliran berhenti tidak ditemukan')
+})
+
 // 5. Angka provider konsisten dan dihitung dari PROVIDER_CONFIGS (23).
 test('jumlah provider: tidak ada lagi angka basi "20 provider" / "8 provider"', () => {
   assert.ok(!INDEX_HTML.includes('20 provider'), 'index.html masih menyebut 20 provider')

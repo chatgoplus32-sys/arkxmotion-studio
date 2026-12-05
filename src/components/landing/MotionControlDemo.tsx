@@ -31,15 +31,28 @@ export default function MotionControlDemo() {
   const [progress, setProgress] = useState(0)
   const [pos, setPos] = useState(50)
   const [playing, setPlaying] = useState(false)
+  // Video gagal dimuat/diputar (file rusak, jaringan gagal): jangan tampilkan
+  // kotak hitam di sisi "After" — tampilkan foto referensi penuh + pesan jujur.
+  const [videoFailed, setVideoFailed] = useState(false)
   /**
    * src video baru dipasang setelah demo masuk viewport. Sebelumnya <video>
    * langsung menunjuk /demo/motion-after.mp4 dengan preload="auto" — file
    * 510 KB ikut terunduh untuk SEMUA visitor, termasuk yang tidak pernah
    * menggulir ke section ini.
+   *
+   * Awas: dulu video memakai preload yang melarang unduhan apa pun, sehingga
+   * video duduk tanpa src lalu tanpa data sampai play() dipanggil — di status
+   * belum termuat itu browser melaporkannya di struktur halaman sebagai
+   * "Tidak dapat memutar media" (temuan audit mobile). Karena itu preload
+   * diubah ke "metadata": begitu src dipasang, browser langsung mengunduh
+   * metadata (file pakai faststart, moov di depan) dan video keluar dari
+   * status tidak dapat diputar.
    */
   const [videoSrc, setVideoSrc] = useState<string | null>(null)
 
   const ready = progress >= 100
+  // Slider Before/After hanya aktif kalau video benar-benar bisa diputar.
+  const canCompare = ready && !videoFailed
 
   useEffect(() => {
     const el = cardRef.current
@@ -80,14 +93,21 @@ export default function MotionControlDemo() {
   }, [inView])
 
   useEffect(() => {
+    // Pasang src lewat React tidak selalu memicu fetch di semua browser
+    // (terutama WebView HP) — panggil load() eksplisit supaya metadata
+    // langsung diunduh begitu src ada.
+    if (videoSrc) videoRef.current?.load()
+  }, [videoSrc])
+
+  useEffect(() => {
     const video = videoRef.current
     if (!video) return
-    if (ready && inView) {
+    if (ready && inView && !videoFailed) {
       void video.play().catch(() => {})
     } else {
       video.pause()
     }
-  }, [ready, inView])
+  }, [ready, inView, videoFailed])
 
   const updatePos = (clientX: number) => {
     const stage = stageRef.current
@@ -97,7 +117,7 @@ export default function MotionControlDemo() {
   }
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!ready) return
+    if (!canCompare) return
     draggingRef.current = true
     event.currentTarget.setPointerCapture(event.pointerId)
     updatePos(event.clientX)
@@ -156,18 +176,18 @@ export default function MotionControlDemo() {
             ref={stageRef}
             role="group"
             aria-label="Demo sebelum dan sesudah Motion Control — geser untuk membandingkan"
-            tabIndex={ready ? 0 : -1}
+            tabIndex={canCompare ? 0 : -1}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={endDrag}
             onPointerCancel={endDrag}
             onKeyDown={(event) => {
-              if (!ready) return
+              if (!canCompare) return
               if (event.key === 'ArrowLeft') setPos((value) => Math.max(0, value - 4))
               if (event.key === 'ArrowRight') setPos((value) => Math.min(100, value + 4))
             }}
             className="relative aspect-[3/4] w-full select-none overflow-hidden rounded-2xl border border-white/10 bg-black outline-none focus-visible:ring-2 focus-visible:ring-[#00a8ff]/60"
-            style={{ touchAction: 'pan-y', cursor: ready ? 'ew-resize' : 'default' }}
+            style={{ touchAction: 'pan-y', cursor: canCompare ? 'ew-resize' : 'default' }}
           >
             <video
               ref={videoRef}
@@ -176,7 +196,9 @@ export default function MotionControlDemo() {
               muted
               loop
               playsInline
-              preload="none"
+              preload="metadata"
+              aria-label="Video demo hasil Motion Control (5 detik)"
+              onError={() => setVideoFailed(true)}
               onPlay={() => setPlaying(true)}
               onPause={() => setPlaying(false)}
               className="absolute inset-0 h-full w-full object-cover"
@@ -188,7 +210,7 @@ export default function MotionControlDemo() {
               height={1000}
               loading="lazy"
               className="pointer-events-none absolute inset-0 h-full w-full object-cover"
-              style={{ clipPath: ready ? `inset(0 ${100 - pos}% 0 0)` : 'inset(0 0 0 0)' }}
+              style={{ clipPath: canCompare ? `inset(0 ${100 - pos}% 0 0)` : 'inset(0 0 0 0)' }}
             />
 
             {!ready && (
@@ -231,7 +253,7 @@ export default function MotionControlDemo() {
               </div>
             )}
 
-            {ready && (
+            {canCompare && (
               <>
                 <span className="absolute left-2 top-2 rounded-full border border-white/15 bg-black/55 px-2 py-0.5 text-[9px] sm:text-[10px] font-semibold text-white/80 backdrop-blur">
                   Before
@@ -325,9 +347,11 @@ export default function MotionControlDemo() {
           </ol>
 
           <p className="mt-3 rounded-xl border border-white/[0.06] bg-white/[0.025] px-2.5 py-2 text-[10px] leading-relaxed text-white/60">
-            {ready
-              ? 'Video siap — geser garis untuk bandingkan foto & hasilnya.'
-              : 'Simulasi alur render. Di dashboard prosesnya real dan bisa ditinggal.'}
+            {videoFailed
+              ? 'Video demo tidak dapat dimuat di perangkat ini — simulasi alur di atas tetap jalan.'
+              : ready
+                ? 'Video siap — geser garis untuk bandingkan foto & hasilnya.'
+                : 'Simulasi alur render. Di dashboard prosesnya real dan bisa ditinggal.'}
           </p>
         </div>
       </div>

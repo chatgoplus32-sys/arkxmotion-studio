@@ -323,26 +323,48 @@ export default function LandingPage() {
   // CTA WhatsApp mengambang baru muncul setelah visitor melewati hero supaya
   // tidak menutupi CTA utama saat first impression.
   const [showWaFab, setShowWaFab] = useState(false)
-  // Sembunyikan juga saat footer terlihat — tombol fixed di pojok kanan bawah
-  // sebelumnya menutupi tautan footer.
+  // Sembunyikan juga saat footer ATAU closing CTA terlihat — tombol fixed di
+  // pojok kanan bawah sebelumnya menutupi tautan footer dan tombol CTA
+  // penutup (full-width di HP, jadi tepinya tertutup tombol ini).
   const [footerVisible, setFooterVisible] = useState(false)
+  const [ctaVisible, setCtaVisible] = useState(false)
+  // Sembunyikan selama visitor aktif menggulir — di HP tombol ini sempat
+  // menutupi tepi kartu demo dan galeri saat menggulir; muncul lagi 700 ms
+  // setelah guliran berhenti.
+  const [scrolling, setScrolling] = useState(false)
 
   useEffect(() => {
     const footer = document.getElementById('site-footer')
-    if (!footer) return
+    const cta = document.getElementById('closing-cta')
+    const targets = [footer, cta].filter((el): el is HTMLElement => el !== null)
+    if (targets.length === 0) return
     const observer = new IntersectionObserver(
-      ([entry]) => setFooterVisible(entry.isIntersecting),
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.target.id === 'site-footer') setFooterVisible(entry.isIntersecting)
+          if (entry.target.id === 'closing-cta') setCtaVisible(entry.isIntersecting)
+        }
+      },
       { rootMargin: '0px 0px -8px 0px' },
     )
-    observer.observe(footer)
+    targets.forEach((el) => observer.observe(el))
     return () => observer.disconnect()
   }, [])
 
   useEffect(() => {
-    const onScroll = () => setShowWaFab(window.scrollY > 600)
+    let timer: number | undefined
+    const onScroll = () => {
+      setShowWaFab(window.scrollY > 600)
+      setScrolling(true)
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setScrolling(false), 700)
+    }
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.clearTimeout(timer)
+    }
   }, [])
 
   // FAQPage JSON-LD: pertanyaan & jawaban diambil dari daftar faqs yang sama
@@ -967,7 +989,7 @@ export default function LandingPage() {
       {/* Banner ini dulu di tengah halaman (tepat setelah value props) sehingga
           halaman berakhir mendadak di FAQ tanpa ajakan penutup. Sekarang jadi
           closing CTA terakhir sebelum footer. */}
-      <section className="px-5 py-10 sm:px-6 sm:py-14">
+      <section id="closing-cta" className="px-5 py-10 sm:px-6 sm:py-14">
         <div className="relative mx-auto max-w-[1240px] overflow-hidden rounded-[26px] border border-cyan-400/35 bg-gradient-to-br from-[#0A1128] via-[#0b1430] to-[#120a2a] p-6 shadow-[0_0_54px_rgba(0,102,255,0.22)] sm:p-9">
           <div className="pointer-events-none absolute inset-x-0 -top-2 opacity-25"><FilmStrip /></div>
           <div className="pointer-events-none absolute inset-x-0 -bottom-2 opacity-25"><FilmStrip /></div>
@@ -1043,7 +1065,7 @@ export default function LandingPage() {
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Chat admin di WhatsApp (tab baru)"
-        className={`fixed bottom-5 right-5 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] font-semibold text-white shadow-[0_8px_28px_rgba(37,211,102,0.45)] transition-all duration-300 hover:scale-105 hover:bg-[#20bd5a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25D366] sm:bottom-6 sm:right-6 sm:h-auto sm:w-auto sm:gap-2 sm:py-3 sm:pl-4 sm:pr-5 ${showWaFab && !footerVisible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'}`}
+        className={`fixed bottom-5 right-5 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] font-semibold text-white shadow-[0_8px_28px_rgba(37,211,102,0.45)] transition-all duration-300 hover:scale-105 hover:bg-[#20bd5a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25D366] sm:bottom-6 sm:right-6 sm:h-auto sm:w-auto sm:gap-2 sm:py-3 sm:pl-4 sm:pr-5 ${showWaFab && !footerVisible && !ctaVisible && !scrolling ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'}`}
       >
         <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true">
           <path d="M12.04 2a9.9 9.9 0 0 0-8.51 14.93L2 22l5.22-1.49A9.9 9.9 0 1 0 12.04 2Zm0 1.8a8.1 8.1 0 1 1-4.13 15.06l-.3-.18-3.1.89.9-3.02-.2-.31A8.1 8.1 0 0 1 12.04 3.8Zm-3.1 4.06c-.17 0-.45.06-.68.31-.24.24-.9.88-.9 2.14 0 1.25.91 2.46 1.04 2.63.13.17 1.79 2.86 4.45 3.89 2.19.85 2.63.7 3.1.65.48-.04 1.53-.63 1.75-1.23.21-.61.21-1.13.15-1.24-.06-.11-.24-.17-.5-.3-.26-.13-1.53-.76-1.77-.85-.24-.09-.41-.13-.59.13-.17.26-.68.85-.83 1.02-.15.18-.31.2-.57.07-.26-.13-1.1-.4-2.1-1.29-.77-.69-1.29-1.54-1.44-1.8-.15-.26-.02-.4.11-.53.11-.11.26-.3.39-.46.13-.15.17-.26.26-.44.09-.17.04-.33-.02-.46-.07-.13-.59-1.4-.81-1.92-.2-.48-.4-.42-.57-.43h-.47Z" />
