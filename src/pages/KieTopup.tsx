@@ -125,19 +125,16 @@ export default function KieTopupPage() {
   }
 
   const handleTopup = () => submitTopup(proofNote)
-  // Baris pengajuan sudah dibuat di handleTopup. Tombol "Sudah Bayar/Transfer"
-  // hanya menandai user sudah membayar lalu pindah ke layar konfirmasi —
-  // POST kedua di sini hanya membuat baris pending dobel.
-  const handleConfirmTransfer = () => {
-    setStep('confirm')
-    fetchTopups()
-    fetchWallet()
-  }
 
   // Status baris yang sedang dibayar, dilihat ulang dari daftar terbaru
   // (di-update polling) supaya layar konfirmasi ikut berubah saat lunas.
   const statusDiajukan = submitted ? topups.find((t) => t.id === submitted.id)?.status ?? submitted.status : null
   const lunas = statusDiajukan === 'approved'
+
+  // Lunas terdeteksi polling (tanpa klik apa pun) → pindah otomatis ke layar konfirmasi.
+  useEffect(() => {
+    if (lunas && step === 'pay') setStep('confirm')
+  }, [lunas, step])
 
   // Checkout VelianPay gagal dibuat (jaringan/API)? Siapkan ulang untuk baris
   // yang sama — tanpa mengajukan top up baru dan tanpa QRIS statis lama.
@@ -261,14 +258,9 @@ export default function KieTopupPage() {
             />
           </div>
 
-          <div className="flex gap-3">
-            <Button variant="outline" onClick={() => setStep('select')} className="flex-1">
-              Kembali
-            </Button>
-            <Button onClick={handleConfirmTransfer} disabled={loading} className="flex-1">
-              {loading ? 'Mengirim...' : 'Sudah Bayar'}
-            </Button>
-          </div>
+          <Button variant="outline" onClick={() => setStep('select')} className="w-full">
+            Kembali
+          </Button>
 
           <div className="mt-4 text-center">
             <a

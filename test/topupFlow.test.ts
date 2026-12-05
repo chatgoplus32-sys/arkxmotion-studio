@@ -200,3 +200,28 @@ test('tidak ada lagi tombol cek pembayaran member (PaidCheckButton / check-mine)
   const kie = src('src/pages/KieTopup.tsx')
   assert.ok(kie.includes('Verifikasi berjalan otomatis'), 'petunjuk auto-approve hilang dari KieTopup')
 })
+
+test('tidak ada lagi tombol "Sudah Bayar" di pay step — lunas pindah otomatis ke confirm', () => {
+  for (const f of [
+    'SeaviTopup',
+    'PosBotTopup',
+    'KieTopup',
+    'ClipperTopup',
+    'CreatePulseTopup',
+  ]) {
+    const s = src(`src/pages/${f}.tsx`)
+    assert.ok(!s.includes('handleConfirmTransfer'), `${f} masih memakai handleConfirmTransfer`)
+    assert.ok(!s.includes('Sudah Bayar'), `${f} masih menampilkan tombol "Sudah Bayar" di pay step`)
+    // Begitu polling melihat baris approved, halaman pindah sendiri ke confirm.
+    assert.ok(s.includes("if (lunas && step === 'pay') setStep('confirm')"), `${f} tidak punya transisi otomatis pay → confirm saat lunas`)
+    // Tombol "Kembali" (navigasi) dan layar confirm tetap ada.
+    assert.ok(s.includes('Kembali'), `${f} kehilangan tombol Kembali`)
+    assert.ok(s.includes("step === 'confirm'"), `${f} kehilangan layar confirm`)
+  }
+  // NexaBot & Muse memang tidak pernah punya tombol ini: submit langsung ke
+  // confirm (NexaBot) atau pay step hanya berisi Kembali (Muse).
+  assert.ok(!src('src/pages/NexaBotTopup.tsx').includes('Sudah Bayar'), 'NexaBotTopup menampilkan "Sudah Bayar"')
+  assert.ok(!src('src/pages/MuseTopup.tsx').includes('Sudah Bayar'), 'MuseTopup menampilkan "Sudah Bayar"')
+  // Alur lain yang sengaja dipertahankan: konfirmasi manual UpgradePro.
+  assert.ok(src('src/pages/UpgradePro.tsx').includes('Kirim Konfirmasi'), 'tombol konfirmasi UpgradePro ikut terhapus')
+})
