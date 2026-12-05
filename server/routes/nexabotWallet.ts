@@ -8,7 +8,7 @@
 //    paket aktif, /deduct tidak memotong saldo sama sekali (tetap dicatat
 //    sebagai usage Rp 0);
 //  - varian `unlimited_seedance_daily` ber-scope 'booster' (Premium Booster):
-//    membebaskan NexaDance 3.0 + Omni Flash 1.2 + GPT Image. Audio (`music`,
+//    membebaskan Omni Flash 1.2 + Omni Lama 10s + GPT Image. Audio (`music`,
 //    `tts`) dan mode lain tetap dipotong per generate, dan status `unlimited`
 //    di /balance sengaja TIDAK ikut menyala supaya UI tidak menjanjikan gratis
 //    yang tidak ada; status Booster sendiri ada di `booster_unlimited`.
@@ -38,7 +38,7 @@ import {
   NEXABOT_PRICING_SETTING_KEYS,
   findNexabotPackage,
   isBoosterModelName,
-  isNexadanceModelName,
+  isRemovedNexabotModelName,
   parseNexabotPricing,
   validateNexabotPackageValue,
   validateNexabotPricing,
@@ -47,7 +47,6 @@ import {
   type NexabotPricingField,
 } from '../../shared/pricing.js'
 import { serverAccounts, serverCookieEligible, serverKeyEligible } from '../lib/nexabotAccounts.js'
-import { nexadanceQuota, nexadanceQuotaMessage } from '../lib/nexabotQuota.js'
 import { nextUniqueCode } from '../lib/qrisPayment.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
 import { clearNexabotLanes } from '../../shared/nexabotProxy.js'
@@ -177,8 +176,8 @@ function getActivePackage(userId: number, hanyaSemuaMode = true): PackageRow | u
 
 /**
  * Paket yang membebaskan satu generate untuk model ini.
- * Premium Booster (scope 'booster') hanya membebaskan NexaDance 3.0, Omni Flash
- * 1.2, dan GPT Image; mode lain (music, tts) tetap butuh paket semua-mode.
+ * Premium Booster (scope 'booster') hanya membebaskan Omni Flash 1.2,
+ * Omni Lama 10s, dan GPT Image; mode lain (music, tts) tetap butuh paket semua-mode.
  */
 function getActivePackageForModel(userId: number, model?: string): PackageRow | undefined {
   return getActivePackage(userId, !isBoosterModelName(model))
@@ -220,7 +219,7 @@ router.get('/balance', authenticateToken, (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user?.id
     if (!userId) return res.status(401).json({ error: 'Unauthorized' })
-    // Akun add-on dengan mode 'parent' membaca saldo/paket/kuota akun utama.
+    // Akun add-on dengan mode 'parent' membaca saldo/paket akun utama.
     const walletUserId = walletUserIdFor(userId)
 
     const balance = ensureBalanceRow(walletUserId)
@@ -272,10 +271,6 @@ router.get('/balance', authenticateToken, (req: AuthRequest, res: Response) => {
         days: pricing.unlimitedDays,
       },
       packages: pricing.packages,
-      // Sisa jatah NexaDance hari ini (WIB). Dihitung dari usage yang sudah
-      // tercatat, jadi UI menampilkan angka otoritatif server — bukan tebakan
-      // yang bisa basi setelah halaman dibuka.
-      nexadance_quota: nexadanceQuota(walletUserId),
     })
   } catch (error) {
     console.error('NexaBot balance error:', error)
@@ -337,8 +332,8 @@ router.post('/package', authenticateToken, async (req: AuthRequest, res: Respons
       })
     }
 
-    // Booster bisa ditutup sementara lewat flag bersama (mis. kalau NexaDance
-    // sedang mati di provider). Ditolak di sini, bukan hanya di UI: pengajuan
+    // Booster bisa ditutup sementara lewat flag bersama. Ditolak di sini,
+    // bukan hanya di UI: pengajuan
     // lewat API langsung pun tidak boleh membuat member membayar janji yang
     // belum bisa dipenuhi.
     if (plan.scope === 'booster' && NEXABOT_BOOSTER_COMING_SOON) {
@@ -425,37 +420,22 @@ router.post('/deduct', authenticateToken, (req: AuthRequest, res: Response) => {
     const { model, batch_id } = req.body
     const balance = ensureBalanceRow(walletUserId)
 
-    // Paket Unlimited aktif → generate gratis. Usage tetap dicatat (cost 0)
-    // supaya jumlah generate per user tetap terlihat di riwayat/statistik.
-    // Untuk Seedance/Omni/GPT Image, Premium Booster juga dihitung; untuk
-    // music/tts paket itu sengaja diabaikan server, bukan klien.
-    const pkg = getActivePackageForModel(walletUserId, model)
-
-    // NexaDance 3.0 = model paket: member tanpa paket (Unlimited/Premium
-    // Booster) tidak boleh menagih saldo untuk generate NexaDance — saldo
-    // NexaBot hanya berlaku untuk Omni Flash 1.2 (dan model Omni lain).
-    // Admin tidak lewat sini (klien skip charge untuk admin).
-    if (/^(nexadance|seedance)/.test(String(model || '').toLowerCase()) && !pkg) {
+    // Model lama yang sudah dihapus: tolak sebelum paket/saldo disentuh supaya
+    // klien lama tidak membayar untuk generate yang tidak akan pernah jalan.
+    if (isRemovedNexabotModelName(model)) {
       return res.status(400).json({
-        error: 'NexaDance 3.0 hanya untuk member dengan Paket aktif (Premium Booster / Unlimited) — saldo NexaBot hanya berlaku untuk Omni Flash 1.2.',
+        error: 'Model video NexaBot tersebut sudah dihapus. Pilih Omni Flash 1.2 atau Omni Lama 10s.',
         balance,
         packages: getNexabotPricing().packages,
       })
     }
-    // Kuota harian NexaDance: paket membebaskan saldo rupiah member, tapi tiap
-    // video tetap menagih 0,2 kredit akun NexaBot milik operator. Batas ini
-    // mencegah satu member menghabiskan kredit server dalam sehari.
-    if (pkg && isNexadanceModelName(model)) {
-      const kuota = nexadanceQuota(walletUserId)
-      if (kuota.habis) {
-        return res.status(429).json({
-          error: nexadanceQuotaMessage(kuota),
-          quota: kuota,
-          balance,
-          packages: getNexabotPricing().packages,
-        })
-      }
-    }
+
+    // Paket Unlimited aktif → generate gratis. Usage tetap dicatat (cost 0)
+    // supaya jumlah generate per user tetap terlihat di riwayat/statistik.
+    // Untuk Omni/GPT Image, Premium Booster juga dihitung; untuk music/tts
+    // paket itu sengaja diabaikan server, bukan klien.
+    const pkg = getActivePackageForModel(walletUserId, model)
+
     const gratisBooster = isBoosterModelName(model)
     const pricing = getNexabotPricing()
     // Model berharga khusus (mis. ElevenLabs 0,02 kredit) memakai tarifnya sendiri.

@@ -393,7 +393,7 @@ test('POST /topup: nominal di bawah minimum ditolak', async () => {
 
 // ── Premium Booster (slug 'unlimited_seedance_daily', scope 'booster') ──────
 // Uang yang dipertaruhkan di sini: paket Rp 15.000/hari hanya boleh
-// menggratiskan NexaDance 3.0 + Omni Flash 1.2 + GPT Image. Music dan tts harus
+// menggratiskan Omni Flash 1.2 + Omni Lama 10s + GPT Image. Music dan tts harus
 // tetap terpotong, dan keputusannya harus dibuat server — bukan oleh klaim klien.
 
 test('POST /package slug Booster ditutup: 503 + alasan, tanpa baris pengajuan', async () => {
@@ -426,19 +426,20 @@ test('pengajuan pending dihitung per kelas: pending Booster tidak memblokir Bula
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM nexabot_topup WHERE package_slug = 'unlimited_seedance_daily'").get().n, 1)
 })
 
-test('pass Booster aktif: NexaDance + Omni + GPT Image gratis, music/tts tetap terpotong', async () => {
+test('pass Booster aktif: Omni + GPT Image gratis, music/tts tetap terpotong', async () => {
   setBalance(1000)
   giveApprovedPackage({ slug: 'unlimited_seedance_daily', days: 1, expiresInDays: 1 })
 
-  const gratis = await api('POST', '/api/nexabot/deduct', { token: userToken, body: { model: 'nexadance' } })
-  assert.equal(gratis.status, 200)
-  assert.equal(gratis.body.deducted, 0, 'Seedance 2.5 harus gratis')
-  assert.equal(gratis.body.unlimited, true)
-  assert.ok(gratis.body.usage_id, 'usage tetap dicatat supaya tiket charge bisa dipakai')
+  // Model yang sudah dihapus ditolak sebelum saldo/paket disentuh.
+  const usageSebelum = db.prepare('SELECT COUNT(*) AS n FROM nexabot_usage').get().n
+  const terhapus = await api('POST', '/api/nexabot/deduct', { token: userToken, body: { model: 'nexadance' } })
+  assert.equal(terhapus.status, 400)
+  assert.match(terhapus.body.error, /sudah dihapus/)
   assert.equal(getBalance(), 1000)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM nexabot_usage').get().n, usageSebelum)
 
-  // Tiga keluarga yang dijanjikan halaman Booster — semua harus gratis.
-  for (const model of ['seedance-2.5', 't2v', 'sfv', 'i2v', 'r2v', 'extend', 'gpt-image', 'img', 'nb:r2v']) {
+  // Keluarga yang dijanjikan halaman Booster — semua harus gratis.
+  for (const model of ['t2v', 'sfv', 'i2v', 'r2v', 'extend', 'gpt-image', 'img', 'nb:r2v']) {
     const tagih = await api('POST', '/api/nexabot/deduct', { token: userToken, body: { model } })
     assert.equal(tagih.status, 200, `${model} harus dilayani`)
     assert.equal(tagih.body.deducted, 0, `${model} dibebaskan Booster`)
@@ -496,7 +497,7 @@ test('pass Booster saja: /balance tidak mengaku Unlimited, dan music tidak ditaw
   assert.doesNotMatch(ditagih.body.error, /Booster/, 'Booster tidak menolong music — jangan ditawarkan')
 
   // Untuk keluarga Booster, justru paket itu jalan keluarnya.
-  for (const model of ['seedance', 'r2v', 'gpt-image']) {
+  for (const model of ['r2v', 'gpt-image']) {
     const hasil = await api('POST', '/api/nexabot/deduct', { token: userToken, body: { model } })
     assert.equal(hasil.status, 200, `${model} gratis walau saldo 0`)
   }

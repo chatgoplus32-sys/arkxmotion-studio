@@ -54,7 +54,11 @@ beforeEach(() => {
   queue = []
   globalThis.fetch = (async (input: any, init?: any) => {
     calls.push(String(input))
-    bodies.push(init?.body ? JSON.parse(String(init.body)) : null)
+    if (!init?.body) bodies.push(null)
+    else if (typeof init.body === 'string') {
+      try { bodies.push(JSON.parse(init.body)) } catch { bodies.push(init.body) }
+    } else if (init.body instanceof Uint8Array) bodies.push(Buffer.from(init.body).toString('latin1'))
+    else bodies.push(init.body)
     const next = queue.shift()
     if (!next) throw new Error(`fetch dipanggil ke-${calls.length} tanpa langkah berikutnya`)
     return next()
@@ -272,7 +276,7 @@ test('/generate: model default (omni_flash) tidak mengirim field model ke web', 
 test('/submit: model di luar daftar ditolak 400 SEBELUM memanggil upstream', async () => {
   const res = await post('/api/public/nexabot/submit', { mode: 't2v', prompt: 'x', model: 'omni' }, { 'X-Api-Key': 'nxb_test' })
   assert.equal(res.status, 400)
-  assert.match(res.body.error, /omni_flash, nexadance, atau omni_lama/)
+  assert.match(res.body.error, /omni_flash atau omni_lama/)
   assert.equal(calls.length, 0, 'upstream tidak boleh dipanggil — tidak ada kredit terpakai')
 })
 
@@ -440,87 +444,117 @@ test('/gpt-image/:id/download: ?download=1 → attachment', async () => {
   assert.match(res.headers.get('content-disposition') || '', /attachment; filename="nexabot-gpt-image-abc\.png"/)
 })
 
-// ── NexaDance 3.0: model video lewat endpoint yang sama dengan model lain ──
-// Kontrak upstream (update 10 Nov 2026): POST /api/v1/api dengan model
-// 'nexadance', mode t2v SAJA (start frame tidak lagi diterima), durasi wajib 20,
-// ratio 1|2, biaya 0,2 kredit. Status & unduhan di /api/v1/jobs/:id — endpoint
-// lama /api/v1/alt-video/* sudah tidak ada di dokumentasi.
-test('/nexadance: prompt & durasi diteruskan lewat /api/v1/api, media dibuang', async () => {
-  queue.push(() => jsonResponse({
-    ok: true,
-    job_id: 'nd-1',
-    status: 'queued',
-    mode: 't2v',
-    model: 'nexadance',
-    duration: 20,
-    credit_cost: 0.2,
-    credit_balance: 1.3,
-  }, 202))
-
-  const res = await post('/api/public/nexabot/nexadance', {
-    prompt: 'ombak senja',
-    duration: 20,
-    ratio: 2,
-    media: ['data:image/png;base64,AAA', 'data:image/png;base64,BBB'],
-  }, { 'X-Api-Key': 'nxb_test' })
-
-  assert.equal(res.status, 202)
-  assert.equal(res.body.job_id, 'nd-1')
-  assert.equal(res.body.credit_cost, 0.2)
-  assert.match(calls[0], /\/api\/v1\/api$/)
-  assert.deepEqual(bodies[0], {
-    model: 'nexadance',
-    mode: 't2v',
-    prompt: 'ombak senja',
-    duration: 20,
-    ratio: 2,
-  }, 'NexaDance 3.0 hanya mode t2v — media tidak boleh diteruskan ke upstream')
-})
-
-test('/nexadance: tanpa media tetap mode t2v + model nexadance', async () => {
-  queue.push(() => jsonResponse({ ok: true, job_id: 'nd-2', status: 'queued' }, 202))
-
-  const res = await post('/api/public/nexabot/nexadance', {
-    prompt: 'kota malam',
-    duration: 20,
-    ratio: 1,
-  }, { 'X-Api-Key': 'nxb_test' })
-
-  assert.equal(res.status, 202)
-  assert.equal(bodies[0].model, 'nexadance')
-  assert.equal(bodies[0].mode, 't2v')
-  assert.equal(bodies[0].duration, 20)
-  assert.equal(bodies[0].media, undefined)
-})
-
-test('/nexadance: durasi selain 20 detik ditolak sebelum memanggil upstream', async () => {
-  const res = await post('/api/public/nexabot/nexadance', { prompt: 'x', duration: 15 }, { 'X-Api-Key': 'nxb_test' })
-  assert.equal(res.status, 400)
-  assert.match(res.body.error, /20 detik/)
-  assert.equal(calls.length, 0, 'upstream tidak boleh dipanggil — tidak ada kredit terpakai')
-})
-
-test('/nexadance: tanpa kredensial → 400', async () => {
-  const res = await post('/api/public/nexabot/nexadance', { prompt: 'x', duration: 20 })
-  assert.equal(res.status, 400)
+// ── Model lama terhapus + Voice API v1 ─────────────────────────────────────
+test('/nexadance: rute lama sudah dihapus dan tidak memanggil upstream', async () => {
+  const res = await originalFetch(`${base}/api/public/nexabot/nexadance`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Api-Key': 'nxb_test' },
+    body: JSON.stringify({ prompt: 'x', duration: 20 }),
+  })
+  assert.equal(res.status, 404)
   assert.equal(calls.length, 0)
 })
 
-test('/nexadance/:id: status dibaca dari endpoint jobs standar', async () => {
-  queue.push(() => jsonResponse({ ok: true, job: { id: 'nd-1', status: 'processing', progress: 40 } }))
-  const res = await get('/api/public/nexabot/nexadance/nd-1', { 'X-Api-Key': 'nxb_test' })
-  assert.equal(res.status, 200)
-  assert.equal(res.body.job.status, 'processing')
-  assert.match(calls[0], /\/api\/v1\/jobs\/nd-1$/)
+test('/submit: model lama terhapus ditolak sebelum memanggil upstream', async () => {
+  const res = await post('/api/public/nexabot/submit', {
+    mode: 't2v',
+    prompt: 'x',
+    model: 'nexadance',
+  }, { 'X-Api-Key': 'nxb_test' })
+  assert.equal(res.status, 400)
+  assert.match(res.body.error, /omni_flash atau omni_lama/)
+  assert.equal(calls.length, 0)
 })
 
-test('/nexadance/:id/download: video di-stream utuh', async () => {
-  const mp4 = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70])
-  queue.push(() => new Response(mp4, { status: 200, headers: { 'Content-Type': 'video/mp4', 'Content-Length': '8' } }))
+test('/voices: API key memakai GET /api/v1/voices', async () => {
+  queue.push(() => jsonResponse({
+    ok: true,
+    voices: [{ voice_id: 'voice-1', label: 'Suara Satu' }],
+  }))
 
-  const res = await originalFetch(`${base}/api/public/nexabot/nexadance/nd-1/download`, { headers: { 'X-Api-Key': 'nxb_test' } })
+  const res = await get('/api/public/nexabot/voices', { 'X-Api-Key': 'nxb_test' })
+
   assert.equal(res.status, 200)
-  assert.equal(res.headers.get('content-type'), 'video/mp4')
-  assert.deepEqual(Array.from(new Uint8Array(await res.arrayBuffer())), Array.from(mp4))
-  assert.match(calls[0], /\/api\/v1\/jobs\/nd-1\/download$/)
+  assert.equal(res.body.voices[0].voice_id, 'voice-1')
+  assert.match(calls[0], /\/api\/v1\/voices$/)
+})
+
+test('/elevenlabs: API key memakai POST /api/v1/voice dan timestamps diteruskan', async () => {
+  queue.push(() => jsonResponse({
+    ok: true,
+    kind: 'audio',
+    url: 'https://cdn.example/voice.wav',
+    timestamps: [{ text: 'Halo', start: 0 }, { text: 'dunia', start: 0.4 }],
+    voice_id: 'voice-1',
+    credit_cost: 0.02,
+    credit_balance: 9.98,
+  }))
+
+  const res = await post('/api/public/nexabot/elevenlabs', {
+    text: 'Halo dunia',
+    speakerId: 'voice-1',
+    languageCode: 'id-id',
+    model: 'eleven_v4',
+    style: 0.35,
+    stability: 0.5,
+    similarityBoost: 0.75,
+    speed: 1.1,
+    pitch: 0,
+  }, { 'X-Api-Key': 'nxb_test' })
+
+  assert.equal(res.status, 200)
+  assert.equal(res.body.timestamps.length, 2)
+  assert.match(calls[0], /\/api\/v1\/voice$/)
+  assert.deepEqual(bodies[0], {
+    text: 'Halo dunia',
+    voice_id: 'voice-1',
+    language_code: 'id-ID',
+    speed: 1.1,
+  })
+})
+
+test('/elevenlabs: cookie sesi tetap memakai endpoint web + pengaturan ekspresi', async () => {
+  queue.push(() => jsonResponse({ ok: true, url: 'https://cdn.example/voice.wav' }))
+
+  const res = await post('/api/public/nexabot/elevenlabs', {
+    text: 'Halo dunia',
+    speakerId: 'voice-1',
+    languageCode: 'id-id',
+    model: 'eleven_v4',
+    style: 0.35,
+    stability: 0.5,
+    similarityBoost: 0.75,
+    speed: 1,
+    pitch: 0,
+  }, { 'X-Nexabot-Cookie': 'session=abc' })
+
+  assert.equal(res.status, 200)
+  assert.match(calls[0], /\/api\/generators\/voice$/)
+  assert.equal(bodies[0].speakerId, 'voice-1')
+  assert.equal(bodies[0].model, 'eleven_v4')
+  assert.equal(bodies[0].stability, 0.5)
+})
+
+test('/voice-clone: API key memakai /api/v1/voice/clone dengan field file', async () => {
+  queue.push(() => jsonResponse({
+    ok: true,
+    voice: { voice_id: 'clone-1', label: 'Suara Clone' },
+  }))
+  const fd = new FormData()
+  fd.append('files', new Blob(['audio'], { type: 'audio/wav' }), 'sample.wav')
+  fd.append('name', 'Suara Clone')
+  fd.append('gender', 'female')
+
+  const res = await originalFetch(`${base}/api/public/nexabot/voice-clone`, {
+    method: 'POST',
+    headers: { 'X-Api-Key': 'nxb_test' },
+    body: fd,
+  })
+  const body = await res.json()
+
+  assert.equal(res.status, 200)
+  assert.equal(body.voice.voice_id, 'clone-1')
+  assert.match(calls[0], /\/api\/v1\/voice\/clone$/)
+  assert.match(String(bodies[0]), /name="file"/)
+  assert.doesNotMatch(String(bodies[0]), /name="files"/)
 })

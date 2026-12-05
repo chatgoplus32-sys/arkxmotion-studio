@@ -56,7 +56,7 @@ export interface NexabotPackagePlan {
   /**
    * Bagian mana dari tagihan yang dibebaskan paket ini.
    *  - 'all'     : semua mode NexaBot (Mingguan/Bulanan/Tahunan);
-   *  - 'booster' : NexaDance 3.0 + Omni Flash 1.2 + GPT Image — lihat
+   *  - 'booster' : Omni Flash 1.2 + Omni Lama 10s + GPT Image — lihat
    *                `isBoosterModelName()`. Mode lain (music, tts) tetap
    *                Rp/generate.
    *
@@ -106,9 +106,9 @@ export const NEXABOT_PACKAGES: NexabotPackagePlan[] = [
     daysKey: 'nexabot_unlimited_yearly_days',
   },
   {
-    // Premium Booster: satu hari tanpa potongan untuk tiga keluarga generate
-    // paling laris — NexaDance 3.0 (upstream 0,2 kredit/video, 20 detik 720p),
-    // Omni Flash 1.2 (0,3 kredit/video), dan GPT Image (0,1 kredit/gambar).
+    // Premium Booster: satu hari tanpa potongan untuk keluarga generate
+    // visual — Omni Flash 1.2 (0,3 kredit/video), Omni Lama 10s, dan
+    // GPT Image (0,1 kredit/gambar).
     // Dinamai dari halaman tempat paket ini dijual, bukan dari satu model saja.
     //
     // slug sengaja TETAP `unlimited_seedance_daily` walaupun cakupanisnya sudah
@@ -126,7 +126,7 @@ export const NEXABOT_PACKAGES: NexabotPackagePlan[] = [
   },
 ]
 
-/** Slug paket Booster (NexaDance + Omni + GPT Image), bukan Unlimited semua mode. */
+/** Slug paket Booster (Omni + GPT Image), bukan Unlimited semua mode. */
 export const NEXABOT_BOOSTER_SLUGS: string[] = NEXABOT_PACKAGES
   .filter((plan) => plan.scope === 'booster')
   .map((plan) => plan.slug)
@@ -136,8 +136,6 @@ export const NEXABOT_BOOSTER_SLUGS: string[] = NEXABOT_PACKAGES
  * paket ini tidak dijual — pengajuan pembelian ditolak server, bukan sekadar
  * tombol yang dimatikan di UI.
  *
- * 3 Nov 2026: tetap ditutup karena Seedance 2.5 — model yang membuat paket ini
- * ada — sudah tidak tersedia di provider (jalur generate-nya kini NexaDance 3.0).
  * Pemegang Booster yang masih aktif tidak terpengaruh. Untuk membuka penjualan:
  * ubah ke `false` di sini + cerminnya di src/lib/nexabotWallet.ts. Halaman
  * Booster/topup/landing ikut sendiri karena membaca flag ini.
@@ -146,7 +144,7 @@ export const NEXABOT_BOOSTER_COMING_SOON = true
 
 /** Pesan yang dipakai UI dan penolakan server — satu teks, jangan bercabang. */
 export const NEXABOT_BOOSTER_COMING_SOON_NOTE =
-  'Premium Booster sedang tidak dijual — Seedance 2.5 sudah tidak ada di provider. ' +
+  'Premium Booster sedang tidak dijual. ' +
   'Paket Unlimited semua mode tetap bisa dibeli.'
 
 /**
@@ -176,14 +174,11 @@ export function isScopedPackage(slug: string | null | undefined): boolean {
 }
 
 /**
- * Apakah nama model yang dikirim ke /deduct adalah job NexaDance 3.0?
- * Klien NexaBot mengirim `apiModel` dari katalog halaman ('nexadance'); pola
- * longgar supaya varian nama ('nexadance_3_0', 'nb:nexadance') tetap kena.
- *
- * 'seedance' sengaja tetap dikenali: baris usage lama (sebelum rebrand) harus
- * masih dihitung sebagai jatah harian yang sama, bukan jatah baru.
+ * Apakah nama model ini model video NexaBot lama yang sudah dihapus?
+ * Dipakai /deduct untuk menolak klien lama sebelum saldo/paket disentuh.
+ * Riwayat usage lama tidak diubah.
  */
-export function isNexadanceModelName(model: string | null | undefined): boolean {
+export function isRemovedNexabotModelName(model: string | null | undefined): boolean {
   return /nexadance|seedance/i.test(String(model || ''))
 }
 
@@ -198,8 +193,8 @@ export const NEXABOT_OMNI_MODELS = ['t2v', 'sfv', 'i2v', 'r2v', 'extend']
 export const NEXABOT_IMAGE_MODELS = ['gpt-image', 'img']
 
 /**
- * Apakah model ini dibebaskan Premium Booster? Tiga keluarga: NexaDance 3.0,
- * Omni Flash 1.2, dan GPT Image.
+ * Apakah model ini dibebaskan Premium Booster? Keluarga visual: Omni
+ * Flash 1.2, Omni Lama 10s (mode t2v/sfv), dan GPT Image.
  *
  * Audio (`music`, `tts`) sengaja TIDAK ikut — Booster dijual sebagai paket
  * visual dan halaman Top Up menyebut batas itu apa adanya. Daftarnya juga harus
@@ -208,7 +203,6 @@ export const NEXABOT_IMAGE_MODELS = ['gpt-image', 'img']
  */
 export function isBoosterModelName(model: string | null | undefined): boolean {
   const mentah = String(model || '').toLowerCase()
-  if (isNexadanceModelName(mentah)) return true
   // Klien lama ada yang mengirim 'nb:r2v'; pakai nama telanjangnya.
   const inti = mentah.includes(':') ? (mentah.split(':').pop() || '') : mentah
   return NEXABOT_OMNI_MODELS.includes(inti) || NEXABOT_IMAGE_MODELS.includes(inti)

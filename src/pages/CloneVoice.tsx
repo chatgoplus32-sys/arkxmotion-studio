@@ -10,7 +10,9 @@ import { useAuthStore } from '@/stores/authStore'
 import { startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
 import {
   submitNexabotVoiceClone,
-  submitNexabotElevenLabs,
+  submitNexabotElevenLabsResult,
+  nexabotTimestampsToSrt,
+  type NexabotVoiceTimestamp,
   fetchNexabotVoiceLibrary,
   deleteNexabotVoice,
   getNexabotApiKey,
@@ -201,6 +203,7 @@ export default function CloneVoicePage() {
   const [elText, setElText] = useState('')
   const [elLoading, setElLoading] = useState(false)
   const [elUrl, setElUrl] = useState<string | null>(null)
+  const [elTimestamps, setElTimestamps] = useState<NexabotVoiceTimestamp[]>([])
 
   const inputRef = useRef<HTMLInputElement>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
@@ -505,6 +508,7 @@ export default function CloneVoicePage() {
     setElLoading(true)
     setError(null)
     setElUrl(null)
+    setElTimestamps([])
     let usageId: number | null = null
     const taskId = startGenerationTask({
       page: 'clone-voice',
@@ -526,15 +530,22 @@ export default function CloneVoicePage() {
       const auth = await buildAuth()
       if (auth.master) addLog('📡 Diproses lewat server', 'info')
       addLog(`🚀 Generate ElevenLabs (${selectedVoice ? voiceLabel(selectedVoice) : speakerId})...`, 'info')
-      const url = await submitNexabotElevenLabs({
+      const hasil = await submitNexabotElevenLabsResult({
         speakerId,
         text: elText.trim(),
         languageCode: language,
         model,
         ...settings,
       }, auth)
-      setElUrl(url)
+      setElUrl(hasil.url)
+      setElTimestamps(hasil.timestamps)
       addLog('✅ Suara ElevenLabs selesai', 'success')
+      if (hasil.timestamps.length > 0) {
+        addLog(`🕒 ${hasil.timestamps.length} timestamp kata diterima — SRT siap disalin/diunduh`, 'info')
+      }
+      if (hasil.creditCost != null) {
+        addLog(`💳 Kredit upstream: ${hasil.creditCost}${hasil.creditBalance != null ? ` · sisa ${hasil.creditBalance}` : ''}`, 'info')
+      }
       addToast('Generate ElevenLabs selesai!', 'success')
     } catch (err: any) {
       setError(err.message)
@@ -869,6 +880,34 @@ export default function CloneVoicePage() {
             </Button>
             {elUrl && <audio src={elUrl} controls className="w-full sm:w-80" />}
           </div>
+          {elTimestamps.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>{elTimestamps.length} timestamp kata untuk subtitle.</span>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  navigator.clipboard?.writeText(nexabotTimestampsToSrt(elTimestamps))
+                  addToast('SRT disalin', 'success')
+                }}
+              >
+                <Copy className="h-4 w-4 mr-1" /> Salin SRT
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  const blob = new Blob([nexabotTimestampsToSrt(elTimestamps)], { type: 'text/plain;charset=utf-8' })
+                  const url = URL.createObjectURL(blob)
+                  const a = document.createElement('a')
+                  a.href = url
+                  a.download = 'nexabot-voice.srt'
+                  a.click()
+                  URL.revokeObjectURL(url)
+                }}
+              >
+                Unduh SRT
+              </Button>
+            </div>
+          )}
         </Section>
       </div>
 

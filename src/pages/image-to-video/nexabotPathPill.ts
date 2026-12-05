@@ -12,7 +12,7 @@ import { NEXABOT_PRICE_FALLBACK } from '../../lib/nexabotWallet'
  *  - session cookie login nexabot.id → web /api/v1/generate, paket Unlimited
  *    tidak dipotong kredit;
  *  - API key nxb_… → /api/v1/api, selalu pay-as-you-go (0,3 cr/video Omni
- *    Flash 1.2, 0,2 cr NexaDance 3.0, 0,15 cr request non-video).
+ *    Flash 1.2, 0,2 cr Omni Lama 10s, 0,15 cr request non-video).
  *
  * Dipisah ke modul sendiri supaya logikanya bisa diuji tanpa merender halaman
  * (halaman itu menarik banyak store yang menyentuh localStorage).
@@ -54,7 +54,7 @@ export function nexabotPathPill(
       text: '🔑 API key · pay-as-you-go',
       className: `${BASE_CLASS} text-amber-400`,
       title:
-        'Belum ada cookie session. Generate lewat /api/v1/api dan NexaBot memotong 0,3 cr/video (Omni Flash 1.2), 0,2 cr/video (NexaDance 3.0), 0,15 cr/request (non-video). ' +
+        'Belum ada cookie session. Generate lewat /api/v1/api dan NexaBot memotong 0,3 cr/video (Omni Flash 1.2), 0,2 cr/video (Omni Lama 10s), 0,15 cr/request (non-video). ' +
         'Tambahkan session di Providers → NexaBot (atau lewat extension) untuk memakai paket Unlimited.',
     }
   }

@@ -741,8 +741,8 @@ export interface NexabotSubmitParams {
   /**
    * Durasi video dalam detik — mode Google Vids t2v/sfv/i2v/extend
    * (docs nexabot.id/api-docs: default 15 detik, rentang 1–60).
-   * Diabaikan untuk mode lain (r2v mengikuti video sumber, omni/nexadance
-   * berdurasi tetap 10/20 detik di upstream).
+   * Diabaikan untuk mode lain (r2v mengikuti video sumber, Omni Lama
+   * berdurasi tetap 10 detik di upstream).
    */
   duration?: number
   /**
@@ -753,12 +753,11 @@ export interface NexabotSubmitParams {
    */
   telegramId?: string
   /**
-   * Id model video upstream (update 10 Nov 2026): 'omni_flash' | 'nexadance' |
-   * 'omni_lama'. OPSIONAL — untuk mode video upstream memakai default
-   * `omni_flash` (Omni Flash 1.2), jadi jalur umum tidak perlu mengirimnya.
-   * Field ini dipakai Omni Lama 10s (`omni_lama`) dari katalog Image to Video;
-   * NexaDance memakai fungsi submitnya sendiri (`model: 'nexadance'`).
-   * Nilai 'omni_flash' tidak pernah ikut dikirim (sama dengan default).
+   * Id model video upstream: 'omni_flash' | 'omni_lama'. OPSIONAL — untuk
+   * mode video upstream memakai default `omni_flash` (Omni Flash 1.2), jadi
+   * jalur umum tidak perlu mengirimnya. Field ini dipakai Omni Lama 10s
+   * (`omni_lama`) dari katalog Image to Video. Nilai 'omni_flash' tidak
+   * pernah ikut dikirim (sama dengan default).
    */
   model?: string
 }
@@ -771,6 +770,11 @@ export interface NexabotSubmitResult {
   creditCost?: number
   creditBalance?: number
   estSeconds?: number
+  model?: string
+  modelLabel?: string
+  resolution?: string | number
+  duration?: number
+  unlimited?: boolean
   error?: string
 }
 
@@ -810,7 +814,7 @@ export async function submitNexabot(
   }
   // Durasi video (detik) — mode Google Vids t2v/sfv/i2v/extend saja; docs
   // nexabot.id/api-docs: default 15 detik, rentang 1–60. r2v mengikuti
-  // durasi video sumber dan omni/nexadance berdurasi tetap di upstream.
+  // durasi video sumber dan Omni Lama berdurasi tetap di upstream.
   if (params.duration !== undefined && ['t2v', 'sfv', 'i2v', 'extend'].includes(params.mode)) {
     body.duration = Math.min(60, Math.max(1, Math.round(params.duration)))
   }
@@ -818,15 +822,13 @@ export async function submitNexabot(
   // sudah ditentukan oleh cookie login.
   if (params.telegramId && !session) body.telegram_id = params.telegramId
   // `model` hanya dikirim kalau BUKAN default upstream (`omni_flash`) — lima
-  // mode Omni Flash cukup jalan tanpa field ini (update 10 Nov 2026). Yang
-  // mengirim nilai non-default: Omni Lama 10s ('omni_lama') dari katalog
-  // Image to Video. NexaDance punya jalur submit sendiri yang selalu mengirim
-  // `model: 'nexadance'`.
+  // mode Omni Flash cukup jalan tanpa field ini. Yang mengirim nilai
+  // non-default: Omni Lama 10s ('omni_lama') dari katalog Image to Video.
   if (params.model && params.model !== 'omni_flash') body.model = params.model
 
   // Mode session → endpoint web /generate (menghormati paket Unlimited).
   // Mode API key → /submit (pay-as-you-go: 0,3 cr/video Omni Flash 1.2,
-  // 0,2 cr NexaDance 3.0, 0,15 cr request non-video).
+  // 0,2 cr Omni Lama 10s, 0,15 cr request non-video).
   const endpoint = session ? `${NEXABOT_BASE}/generate` : `${NEXABOT_BASE}/submit`
   console.log(`[nexabot] Submit ${params.mode} via ${session ? 'session(cookie)' : 'api-key'}: ${params.prompt.slice(0, 50)}...`)
 
@@ -934,6 +936,11 @@ export async function submitNexabot(
       creditCost: data.credit_cost,
       creditBalance: data.credit_balance,
       estSeconds: data.est_seconds,
+      model: data.model,
+      modelLabel: data.model_label,
+      resolution: data.resolution,
+      duration: data.duration,
+      unlimited: data.unlimited,
     }
   }
 }
@@ -1751,200 +1758,16 @@ export async function downloadNexabotGptImage(
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// NEXADANCE 3.0 (POST /api/v1/api dengan model=nexadance) — 20 detik, 720p
+// CLONE VOICE + ELEVENLABS
 // ═══════════════════════════════════════════════════════════════════
 //
-// Update upstream 10 November 2026: model video dipecah menjadi tiga —
-// `omni_flash` (Omni Flash 1.2), `nexadance` (NexaDance 3.0), dan `omni_lama`
-// (Omni Lama 10s). Semua disubmit lewat endpoint yang sama (`/api/v1/api`)
-// dengan parameter `model`; endpoint lama `/api/v1/alt-video/*` tidak lagi
-// ada di dokumentasi.
-//
-// NexaDance 3.0 sekarang: mode t2v SAJA (start frame tidak lagi diterima),
-// durasi tetap 20 detik dengan audio, resolusi selalu 720p, dan biaya 0,2
-// kredit per video (sebelum update 0,5). Paket Unlimited web NexaBot tidak
-// berlaku — hanya plan "API Unlimited" yang membebaskan generate video.
-//
-// Hasil upstream hanya bertahan 30 menit setelah selesai, jadi alur normal
-// langsung menyimpan ke CDN lewat /nexadance/:id/save seperti job video lain.
-
-/** Durasi satu-satunya yang diterima upstream. */
-export type NexabotNexadanceDuration = 20
-/** 1 = 16:9 landscape, 2 = 9:16 portrait. */
-export type NexabotNexadanceRatio = 1 | 2
-
-/** Batas prompt yang diterima upstream. */
-export const NEXADANCE_PROMPT_MAX = 2000
-
-/** Id model di katalog NexaBot (update 10 Nov 2026; id lama 'nexadance_3_0'). */
-export const NEXADANCE_MODEL_ID = 'nexadance'
-
-export interface NexabotNexadanceParams {
-  prompt: string
-  duration: NexabotNexadanceDuration
-  ratio?: NexabotNexadanceRatio
-}
-
-export interface NexabotNexadanceSubmitResult {
-  ok: boolean
-  jobId?: string
-  status?: string
-  /** 0,2 pada jalur kredit; 0 hanya bila plan API Unlimited berlaku. */
-  creditCost?: number
-  creditBalance?: number
-  queuePosition?: number
-  etaSeconds?: number
-  error?: string
-}
-
-export function nexabotNexadanceStatusPath(jobId: string): string {
-  return `/nexadance/${encodeURIComponent(jobId)}`
-}
-
-export function nexabotNexadanceDownloadPath(jobId: string): string {
-  return `/nexadance/${encodeURIComponent(jobId)}/download`
-}
-
-export function nexabotNexadanceSavePath(jobId: string): string {
-  return `/nexadance/${encodeURIComponent(jobId)}/save`
-}
-
-export async function submitNexabotNexadance(
-  params: NexabotNexadanceParams,
-  authOverride?: NexabotAuth | string,
-  opts: NexabotRetryOptions = {}
-): Promise<NexabotNexadanceSubmitResult> {
-  const {
-    maxAttempts = NEXABOT_SUBMIT_RETRY.attempts,
-    baseMs = NEXABOT_SUBMIT_RETRY.baseMs,
-    maxMs = NEXABOT_SUBMIT_RETRY.maxMs,
-    budgetMs = NEXABOT_SUBMIT_RETRY.budgetMs,
-    queueBudgetMs = NEXABOT_SUBMIT_RETRY.queueBudgetMs,
-    random,
-    onRetry,
-  } = opts
-  const mulai = Date.now()
-  const auth = fillAuthFromStorage(normalizeAuth(authOverride))
-  const { apiKey, cookies } = normalizeValues(auth)
-  const session = !!cookies
-  if (!apiKey && !cookies && !auth.master) {
-    throw new Error('NexaBot: tidak ada API key / cookie session yang valid — cek format di halaman Providers')
-  }
-
-  const body: Record<string, any> = {
-    // Semua model video lewat endpoint yang sama; model dipilih lewat `model`
-    // (omni_flash / nexadance / omni_lama). NexaDance hanya punya mode t2v.
-    model: NEXADANCE_MODEL_ID,
-    mode: 't2v',
-    prompt: params.prompt.slice(0, NEXADANCE_PROMPT_MAX),
-    duration: 20,
-    ratio: params.ratio === 2 ? 2 : 1,
-  }
-
-  console.log(`[nexabot] NexaDance 3.0 submit (20s, ratio ${body.ratio})`)
-
-  const attempts = Math.max(1, maxAttempts)
-  // 429 dari antrean relay diulang selama anggaran antreannya masih ada.
-  let attempt = 0
-  let identitasDiperbarui = 0
-  while (true) {
-    attempt++
-    const res = await fetch(`${NEXABOT_BASE}/nexadance`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders(auth),
-        ...(await appAuthHeadersFresh()),
-      },
-      body: JSON.stringify(body),
-    })
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '')
-      // Yang ditolak relay adalah SESI APP kita (access token 15 menit mati —
-      // tab yang dibekukan browser tidak menjalankan tick perpanjangan sesi di
-      // App.tsx), bukan kunci NexaBot. Segarkan sesi, lalu ulangi request ini.
-      if (isNexabotRelayIdentityError(res.status, errText)) {
-        if (identitasDiperbarui < MAKS_ULANG_IDENTITAS && (await segarkanSesiApp())) {
-          identitasDiperbarui++
-          continue
-        }
-        throw new NexabotAppSessionError(
-          'Sesi app kedaluwarsa — login ulang lalu generate lagi. Kunci NexaBot Anda tidak bermasalah, jadi jangan ganti API key.',
-        )
-      }
-      if (res.status === 401 || res.status === 403) {
-        if (auth.master) {
-          throw new Error(jsonErrorMessage(errText) || `NexaBot: kunci server ditolak (HTTP ${res.status})`)
-        }
-        throw new Error(session
-          ? 'NexaBot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru'
-          : 'NexaBot: API key tidak valid')
-      }
-      if (res.status === 402) {
-        if (auth.master) throw new Error(jsonErrorMessage(errText) || 'NexaBot: pembayaran generate belum terverifikasi server')
-        throw new Error('NexaBot: Kredit tidak cukup (NexaDance 3.0 perlu 0.2 per video)')
-      }
-      if (res.status === 503) {
-        const waitSeconds = parseNexabotThrottleSeconds(errText)
-        if (waitSeconds != null) throw new NexabotThrottleError(waitSeconds)
-      }
-      if (res.status === 429) {
-        const keputusan = nexabotSubmit429Decision({
-          attempt,
-          attempts,
-          retryAfterHeader: res.headers.get('retry-after'),
-          errText,
-          antrianSendiri: isAntreanRelay(errText),
-          sisaBudgetMs: budgetMs - (Date.now() - mulai),
-          sisaQueueBudgetMs: queueBudgetMs - (Date.now() - mulai),
-          sudahMenungguMs: Date.now() - mulai,
-          opts: { baseMs, maxMs, random },
-        })
-        if (keputusan.ulang) {
-          onRetry?.({ attempt, status: res.status, delayMs: keputusan.delayMs, message: keputusan.message })
-          console.warn(`[nexabot] NexaDance ${res.status} (${keputusan.message}) — coba lagi dalam ${Math.round(keputusan.delayMs / 1000)}s`)
-          await sleep(keputusan.delayMs)
-          continue
-        }
-        throw new Error(keputusan.akhir || `NexaBot: ${keputusan.message}`)
-      }
-
-      if (auth.master) {
-        throw new Error(jsonErrorMessage(errText) || `NexaBot HTTP ${res.status}: ${errText.slice(0, 200)}`)
-      }
-      throw new Error(`NexaBot HTTP ${res.status}: ${errText.slice(0, 200)}`)
-    }
-
-    const data = await res.json()
-    const jobId = data.job_id || data.id
-    if (!data.ok || !jobId) {
-      throw new Error(data.error || 'NexaBot: submit NexaDance 3.0 gagal')
-    }
-    return {
-      ok: true,
-      jobId,
-      status: data.status,
-      // Respons submit 202 mengirim `credit_cost` (0,2 untuk NexaDance);
-      // `price` dipakai sebagai cadangan kalau upstream masih mengirimnya.
-      creditCost: data.credit_cost ?? data.price,
-      creditBalance: data.credit_balance,
-      queuePosition: data.queue_position,
-      etaSeconds: data.eta_seconds,
-    }
-  }
-}
-
-
-// ═══════════════════════════════════════════════════════════════════
-// CLONE VOICE + ELEVENLABS (kontrak nexabot.id/voice-generator)
-// ═══════════════════════════════════════════════════════════════════
-//
-// Kontrak dibaca dari bundle halaman upstream (11 Nov 2026):
-//   GET  /api/generators/voices      → { voices: [{ id, name, provider }] }
-//   POST /api/generators/voice/clone → multipart: files, name, gender
-//   POST /api/generators/voice       → { text, speakerId, languageCode, speed }
-// Relay kita meneruskan ke path itu lewat /api/public/nexabot/*.
+// Cookie sesi memakai kontrak web nexabot.id/voice-generator (metadata voice
+// lengkap + pengaturan ekspresi). API key memakai API resmi v1:
+//   GET  /api/v1/voices      → { voices: [{ voice_id, ... }] }
+//   POST /api/v1/voice/clone → multipart: file, name, gender
+//   POST /api/v1/voice       → { text, voice_id, language_code, speed }
+// Relay memilih jalur dari jenis kredensial; klien tetap memakai
+// /api/public/nexabot/*.
 
 export interface NexabotVoiceOption {
   id: string
@@ -2000,7 +1823,7 @@ function bacaIdVoice(v: any): string {
 
 function bacaNamaVoice(v: any, cadangan: string): string {
   if (!v || typeof v !== 'object') return cadangan
-  const label = String(v.displayName || v.display_name || '').trim()
+  const label = String(v.displayName || v.display_name || v.label || v.title || '').trim()
   if (label) return label
   const nama = String(v.name || '').trim()
   if (nama && nama !== bacaIdVoice(v)) return nama
@@ -2015,7 +1838,7 @@ function voiceDariUpstream(v: any): NexabotVoiceOption {
     typeof x === 'number' && Number.isFinite(x) ? x : undefined
   const hasil: NexabotVoiceOption = {
     id: bacaIdVoice(v),
-    name: bacaNamaVoice(v, String(v?.name || '')),
+    name: bacaNamaVoice(v, String(v?.name || v?.label || v?.title || '')),
     provider: String(v.provider || 'ElevenLabs'),
   }
   if (v.gender) hasil.gender = String(v.gender)
@@ -2145,6 +1968,64 @@ export async function submitNexabotVoiceClone(
   }
 }
 
+export interface NexabotVoiceTimestamp {
+  text: string
+  start: number
+  end?: number
+}
+
+export interface NexabotElevenLabsResult {
+  url: string
+  timestamps: NexabotVoiceTimestamp[]
+  voiceId?: string
+  creditCost?: number
+  creditBalance?: number
+}
+
+/** Normalisasi timestamp kata dari respons voice API v1 / web. */
+export function parseNexabotVoiceTimestamps(value: unknown): NexabotVoiceTimestamp[] {
+  if (!Array.isArray(value)) return []
+  const hasil: NexabotVoiceTimestamp[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const row = item as Record<string, unknown>
+    const text = String(row.text ?? row.word ?? '').trim()
+    const start = Number(row.start ?? row.start_time ?? row.startTime)
+    const endRaw = row.end ?? row.end_time ?? row.endTime
+    const end = endRaw == null ? undefined : Number(endRaw)
+    if (!text || !Number.isFinite(start) || start < 0) continue
+    hasil.push({
+      text,
+      start,
+      ...(end != null && Number.isFinite(end) && end > start ? { end } : {}),
+    })
+  }
+  return hasil.sort((a, b) => a.start - b.start)
+}
+
+function formatSrtTime(seconds: number): string {
+  const totalMs = Math.max(0, Math.round(seconds * 1000))
+  const ms = totalMs % 1000
+  const totalSeconds = Math.floor(totalMs / 1000)
+  const detik = totalSeconds % 60
+  const menit = Math.floor(totalSeconds / 60) % 60
+  const jam = Math.floor(totalSeconds / 3600)
+  return `${String(jam).padStart(2, '0')}:${String(menit).padStart(2, '0')}:${String(detik).padStart(2, '0')},${String(ms).padStart(3, '0')}`
+}
+
+/** Timestamp kata → SRT, satu kata per cue. */
+export function nexabotTimestampsToSrt(timestamps: NexabotVoiceTimestamp[]): string {
+  return timestamps.map((item, index) => {
+    const next = timestamps[index + 1]
+    const end = item.end && item.end > item.start
+      ? item.end
+      : next && next.start > item.start
+        ? next.start
+        : item.start + 0.4
+    return `${index + 1}\n${formatSrtTime(item.start)} --> ${formatSrtTime(end)}\n${item.text}`
+  }).join('\n\n') + (timestamps.length ? '\n' : '')
+}
+
 export interface NexabotElevenLabsParams {
   text: string
   /** Id voice upstream (hasil clone atau dari daftar /voices). */
@@ -2161,10 +2042,10 @@ export interface NexabotElevenLabsParams {
 }
 
 /** Teks → suara ElevenLabs. Mengembalikan URL audio hasil. */
-export async function submitNexabotElevenLabs(
+export async function submitNexabotElevenLabsResult(
   params: NexabotElevenLabsParams,
   authOverride?: NexabotAuth | string,
-): Promise<string> {
+): Promise<NexabotElevenLabsResult> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const res = await fetch(`${NEXABOT_BASE}/elevenlabs`, {
     method: 'POST',
@@ -2197,7 +2078,25 @@ export async function submitNexabotElevenLabs(
   const hasil = data.result || data
   const url = String(hasil.audioUrl || hasil.audio_url || hasil.url || '')
   if (!url) throw new Error('Generate ElevenLabs selesai tanpa URL audio')
-  return url
+  return {
+    url,
+    timestamps: parseNexabotVoiceTimestamps(hasil.timestamps ?? data.timestamps),
+    voiceId: String(hasil.voice_id || hasil.voiceId || data.voice_id || data.voiceId || '') || undefined,
+    creditCost: typeof (hasil.credit_cost ?? data.credit_cost) === 'number'
+      ? (hasil.credit_cost ?? data.credit_cost)
+      : undefined,
+    creditBalance: typeof (hasil.credit_balance ?? data.credit_balance) === 'number'
+      ? (hasil.credit_balance ?? data.credit_balance)
+      : undefined,
+  }
+}
+
+/** Teks → suara ElevenLabs. Mengembalikan URL audio hasil. */
+export async function submitNexabotElevenLabs(
+  params: NexabotElevenLabsParams,
+  authOverride?: NexabotAuth | string,
+): Promise<string> {
+  return (await submitNexabotElevenLabsResult(params, authOverride)).url
 }
 
 /** Hapus voice hasil clone — DELETE /api/generators/voices/:id di upstream. */
