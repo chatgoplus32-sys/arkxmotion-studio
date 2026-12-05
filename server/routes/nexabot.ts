@@ -40,9 +40,7 @@ import {
   releaseChargeTicket,
   reserveChargeTicket,
 } from '../lib/nexabotChargeTicket.js'
-import { hasActiveUnlimited } from '../lib/nexabotMasterKey.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
-import { nexadanceQuota, nexadanceQuotaMessage } from '../lib/nexabotQuota.js'
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
@@ -51,20 +49,6 @@ const router = Router()
 // Bisa diarahkan ke host lain: tes menembak upstream tiruan, dan operator bisa
 // memakainya untuk staging. Tanpa env, perilakunya sama seperti sebelumnya.
 const NEXABOT_BASE = (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
-
-/**
- * Id model video premium NexaBot (rebrand dari Seedance 2.5).
- *
- * Update upstream 10 November 2026: model video dipecah jadi tiga —
- * `omni_flash` (Omni Flash 1.2), `nexadance` (NexaDance 3.0), dan
- * `omni_lama` (Omni Lama 10s). Id lama `nexadance_3_0` dan `omni` sudah tidak
- * berlaku. Semua model video kini disubmit lewat endpoint yang sama
- * (`POST /api/v1/api`) dengan parameter `model`.
- *
- * Durasi, resolusi, dan harga ditentukan upstream: 20 detik, 720p, 0,2 kredit
- * per video (sebelum update 0,5).
- */
-const NEXADANCE_MODEL = 'nexadance'
 
 /** Hasil relay yang dilihat rute: status + body mentah + kredensial terpakai. */
 interface RelayHasil {
@@ -112,7 +96,7 @@ async function relayUpstream(
       headers: Record<string, string>
       credential: ResolvedCredential
       url?: string
-      body?: string
+      body?: string | Uint8Array<ArrayBuffer>
       /** Akun pemilik kredensial cadangan, untuk afinitas job. */
       accountId?: string
     }
@@ -146,7 +130,7 @@ async function relayUpstream(
     }
   }
 
-  const kirim = (tambahan?: Record<string, string>, alamat = url, badan?: string) =>
+  const kirim = (tambahan?: Record<string, string>, alamat = url, badan?: string | Uint8Array<ArrayBuffer>) =>
     fetchNexabotUpstream(
       alamat,
       {
@@ -261,7 +245,7 @@ async function relayUpstream(
           // Hanya rute yang memotong saldo yang boleh menjanjikan refund.
           error:
             'Akses NexaBot milik server ditolak penyedia (bukan kredensial Anda). ' +
-            (action === 'submit' || action === 'gpt-image' || action === 'nexadance' || action === 'image'
+            (action === 'submit' || action === 'gpt-image' || action === 'image'
               ? 'Saldo yang terpotong dikembalikan otomatis — hubungi admin.'
               : 'Coba lagi nanti; bila berulang, hubungi admin.'),
         })
@@ -457,8 +441,7 @@ function bolehBacaDenganKunciInduk(req: Request): { ok: boolean; reason: string 
  * `kunciSaja` membalik urutan itu untuk endpoint yang MENOLAK sesi web
  * (/api/v1/api, /api/v1/api/credit): cookie di sana dijawab 401 "API key tidak
  * valid", jadi memakainya lebih dulu berarti setiap request membayar satu 401
- * plus satu percobaan ulang. NexaDance 3.0 ikut di sini: jalurnya kini
- * /api/v1/api (update 10 Nov 2026), bukan endpoint alt-video lagi.
+ * plus satu percobaan ulang.
  */
 function kredensialAkun(
   akun: ServerAccount,
@@ -837,7 +820,7 @@ interface TiketHasil {
   reason?: string
 }
 
-function tiketServer(req: Request, auth: ResolvedUpstreamAuth, route: 'submit' | 'gpt-image' | 'nexadance' | 'image'): TiketHasil {
+function tiketServer(req: Request, auth: ResolvedUpstreamAuth, route: 'submit' | 'gpt-image' | 'image'): TiketHasil {
   const sumber = auth.credential?.source
   if (sumber !== 'master' && sumber !== 'client-master') return { ok: true, usageId: null }
 
@@ -944,10 +927,15 @@ router.use((req: Request, _res: Response, next) => {
 })
 
 // ── Health check ──
-// ── Voice generator (kontrak nexabot.id/voice-generator) ──
-// Clone  : POST /api/generators/voice/clone  (multipart: files, name, gender)
-// TTS    : POST /api/generators/voice        ({ text, speakerId, languageCode, speed })
-// Daftar : GET  /api/generators/voices
+// ── Voice generator ──
+// Cookie sesi memakai kontrak web nexabot.id/voice-generator:
+//   Clone  : POST /api/generators/voice/clone  (multipart: files, name, gender)
+//   TTS    : POST /api/generators/voice        ({ text, speakerId, languageCode, ... })
+//   Daftar : GET  /api/generators/voices
+// API key memakai API resmi v1:
+//   Clone  : POST /api/v1/voice/clone          (multipart: file, name, gender)
+//   TTS    : POST /api/v1/voice                ({ text, voice_id, language_code, speed })
+//   Daftar : GET  /api/v1/voices
 // Clone & TTS mengonsumsi kredit, daftar voice read-only.
 
 // Daftar voice upstream butuh SESI WEB (cookie). Bila sesi kedaluwarsa ia
@@ -991,7 +979,7 @@ router.get('/voices', async (req: Request, res: Response) => {
   // /api/generators/voices menolak API key ("Harus login lewat web."), jadi
   // sesi web milik server dicoba lebih dulu — daftar voice bersifat global,
   // tidak terikat akun member. Kredensial klien tetap dicoba sesudahnya.
-  const kandidat: { label: string; headers: Record<string, string> }[] = []
+  const kandidat: { label: string; headers: Record<string, string>; url: string }[] = []
   const cookieServer = (() => {
     try {
       return serverAccounts().find((a) => a.cookie)?.cookie || null
@@ -999,17 +987,35 @@ router.get('/voices', async (req: Request, res: Response) => {
       return null
     }
   })()
-  if (cookieServer) kandidat.push({ label: 'cookie server', headers: sessionHeaders(cookieServer) })
-  kandidat.push({ label: 'kredensial klien', headers: { ...auth.headers, 'Accept': 'application/json' } })
+  if (cookieServer) {
+    kandidat.push({
+      label: 'cookie server',
+      headers: sessionHeaders(cookieServer),
+      url: `${NEXABOT_BASE}/api/generators/voices`,
+    })
+  }
+  kandidat.push({
+    label: 'kredensial klien',
+    headers: { ...auth.headers, 'Accept': 'application/json' },
+    url: auth.credential?.kind === 'api-key'
+      ? `${NEXABOT_BASE}/api/v1/voices`
+      : `${NEXABOT_BASE}/api/generators/voices`,
+  })
   if (auth.cadangan) {
-    kandidat.push({ label: 'kredensial cadangan', headers: { ...auth.cadangan.headers, 'Accept': 'application/json' } })
+    kandidat.push({
+      label: 'kredensial cadangan',
+      headers: { ...auth.cadangan.headers, 'Accept': 'application/json' },
+      url: auth.cadangan.credential.kind === 'api-key'
+        ? `${NEXABOT_BASE}/api/v1/voices`
+        : `${NEXABOT_BASE}/api/generators/voices`,
+    })
   }
 
   let statusTerakhir = 0
   let teksTerakhir = ''
   for (const k of kandidat) {
     try {
-      const r = await fetch(`${NEXABOT_BASE}/api/generators/voices`, { method: 'GET', headers: k.headers })
+      const r = await fetch(k.url, { method: 'GET', headers: k.headers })
       const teks = await r.text()
       statusTerakhir = r.status
       teksTerakhir = teks
@@ -1078,30 +1084,53 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
     return res.status(400).json({ ok: false, error: 'speakerId wajib diisi (pilih suara dulu)' })
   }
 
-  console.log(`[nexabot-local] POST /api/generators/voice (speaker: ${speakerId.slice(0, 40)}, ${teks.length} karakter)`)
-  // Kontrak bundle nexabot.id/voice-generator (3 Des 2026): model + lima
-  // pengaturan ekspresi ikut dikirim ke upstream, bahasa memakai kode `id-id`.
   const angka = (v: any, fallback: number): number =>
     typeof v === 'number' && Number.isFinite(v) ? v : fallback
-  const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/generators/voice`, {
+  const bahasaWeb = String(body.languageCode || 'id-id')
+  const bahasaApi = bahasaWeb.replace(/-([a-z]{2})$/i, (_m, wilayah: string) => `-${wilayah.toUpperCase()}`)
+  const jalurVoice = (kind: 'cookie' | 'api-key') => kind === 'api-key'
+    ? {
+        url: `${NEXABOT_BASE}/api/v1/voice`,
+        body: JSON.stringify({
+          text: teks,
+          voice_id: speakerId,
+          language_code: bahasaApi,
+          speed: angka(body.speed, 1),
+        }),
+      }
+    : {
+        url: `${NEXABOT_BASE}/api/generators/voice`,
+        body: JSON.stringify({
+          text: teks,
+          speakerId,
+          languageCode: bahasaWeb,
+          model: String(body.model || 'eleven_v4'),
+          style: angka(body.style, 0.35),
+          stability: angka(body.stability, 0.5),
+          similarityBoost: angka(body.similarityBoost, 0.75),
+          speed: angka(body.speed, 1),
+          pitch: angka(body.pitch, 0),
+        }),
+      }
+  const jalurUtama = jalurVoice(auth.credential?.kind === 'api-key' ? 'api-key' : 'cookie')
+  console.log(`[nexabot-local] POST ${new URL(jalurUtama.url).pathname} (speaker: ${speakerId.slice(0, 40)}, ${teks.length} karakter)`)
+  const hasil = await relayUpstream(res, 'submit', jalurUtama.url, {
     method: 'POST',
     headers: {
       ...auth.headers,
       'Content-Type': 'application/json',
       'Accept': 'application/json',
     },
-    body: JSON.stringify({
-      text: teks,
-      speakerId,
-      languageCode: String(body.languageCode || 'id-id'),
-      model: String(body.model || 'eleven_v4'),
-      style: angka(body.style, 0.35),
-      stability: angka(body.stability, 0.5),
-      similarityBoost: angka(body.similarityBoost, 0.75),
-      speed: angka(body.speed, 1),
-      pitch: angka(body.pitch, 0),
-    }),
-  }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, accountId: auth.accountId, cadangan: auth.cadangan })
+    body: jalurUtama.body,
+  }, {
+    kredensialServer: auth.credential?.source === 'master',
+    credential: auth.credential,
+    accountId: auth.accountId,
+    cadangan: auth.cadangan && {
+      ...auth.cadangan,
+      ...jalurVoice(auth.cadangan.credential.kind),
+    },
+  })
   lepasReservasi(auth.accountId)
   if (hasil) {
     if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
@@ -1138,16 +1167,33 @@ router.post('/voice-clone', raw({ type: () => true, limit: '30mb' }), async (req
     return res.status(400).json({ ok: false, error: 'Body multipart kosong (file sample audio wajib)' })
   }
 
-  console.log(`[nexabot-local] POST /api/generators/voice/clone (${req.body.length} byte)`)
-  const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/generators/voice/clone`, {
+  const bodyWeb: Uint8Array<ArrayBuffer> = Uint8Array.from(req.body)
+  const bodyApi: Uint8Array<ArrayBuffer> = Uint8Array.from(Buffer.from(
+    req.body.toString('latin1').replaceAll('name="files"', 'name="file"'),
+    'latin1',
+  ))
+  const jalurClone = (kind: 'cookie' | 'api-key') => kind === 'api-key'
+    ? { url: `${NEXABOT_BASE}/api/v1/voice/clone`, body: bodyApi }
+    : { url: `${NEXABOT_BASE}/api/generators/voice/clone`, body: bodyWeb }
+  const jalurUtama = jalurClone(auth.credential?.kind === 'api-key' ? 'api-key' : 'cookie')
+  console.log(`[nexabot-local] POST ${new URL(jalurUtama.url).pathname} (${req.body.length} byte)`)
+  const hasil = await relayUpstream(res, 'submit', jalurUtama.url, {
     method: 'POST',
     headers: {
       ...auth.headers,
       'Content-Type': String(req.headers['content-type'] || 'multipart/form-data'),
       'Accept': 'application/json',
     },
-    body: new Uint8Array(req.body),
-  }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, accountId: auth.accountId, cadangan: auth.cadangan })
+    body: jalurUtama.body,
+  }, {
+    kredensialServer: auth.credential?.source === 'master',
+    credential: auth.credential,
+    accountId: auth.accountId,
+    cadangan: auth.cadangan && {
+      ...auth.cadangan,
+      ...jalurClone(auth.cadangan.credential.kind),
+    },
+  })
   lepasReservasi(auth.accountId)
   if (hasil) {
     if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
@@ -1240,7 +1286,7 @@ router.post('/submit', async (req: Request, res: Response) => {
   const body = req.body
   // Kredensial cookie (milik klien atau sesi server) harus lewat jalur web
   // /api/v1/generate supaya paket Unlimited dihormati; endpoint API selalu
-  // pay-as-you-go (0,3 cr/video Omni Flash 1.2, 0,2 cr NexaDance 3.0).
+  // pay-as-you-go (0,3 cr/video Omni Flash 1.2, 0,2 cr Omni Lama 10s).
   const pakaiSesi = auth.credential?.kind === 'cookie'
   const upstreamPath = pakaiSesi ? '/api/v1/generate' : '/api/v1/api'
   console.log(`[nexabot-local] POST ${upstreamPath} (mode: ${body.mode}${pakaiSesi ? ', sesi cookie' : ''})`)
@@ -1259,7 +1305,7 @@ router.post('/submit', async (req: Request, res: Response) => {
   // nexabot.id/api-docs: default 15 detik, rentang 1–60).
   if (body.duration !== undefined) upstreamBody.duration = body.duration
   // telegram_id = "user id for credit billing" (docs NexaBot) — menentukan
-  // akun mana yang ditagih (0,3 cr/video Omni Flash 1.2, 0,2 cr NexaDance 3.0).
+  // akun mana yang ditagih (0,3 cr/video Omni Flash 1.2, 0,2 cr Omni Lama 10s).
   if (body.telegram_id) upstreamBody.telegram_id = body.telegram_id
   // Model non-default diteruskan dengan id yang dikenal JALURnya: web
   // (/api/v1/generate) memakai id internal (omni_lama → vertex_omni_flash —
@@ -1779,8 +1825,7 @@ function pesanErrorUpstream(errText: string, status: number): string | null {
 /**
  * Teruskan unduhan hasil upstream ke klien (streaming).
  *
- * Dipakai rute video biasa (`/download/:id`) dan NexaDance
- * (`/nexadance/:id/download`) — bentuk respons keduanya sama: bisa JSON error
+ * Dipakai rute video biasa (`/download/:id`) — bentuk responsnya bisa JSON error
  * atau biner file, dan job yang berhasil diunduh berarti lane akun boleh lepas.
  */
 async function streamHasilJob(
@@ -1980,187 +2025,6 @@ async function simpanHasilJob(
 router.post('/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')
   await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/jobs/${jobId}/download`)
-})
-
-// ── NexaDance 3.0 (20 detik, 720p, audio) ───────────────────────────────
-// Update upstream 10 November 2026: NexaDance bukan lagi model terpisah dengan
-// endpoint sendiri — sekarang dia salah satu dari tiga model video dan
-// disubmit lewat endpoint yang sama seperti model lain (`POST /api/v1/api`)
-// dengan `model: 'nexadance'`. Endpoint lama `/api/v1/alt-video/*` tidak lagi
-// ada di dokumentasi, dan status/unduh kini lewat `/api/v1/jobs/:id`.
-//
-// Kontrak baru: mode t2v SAJA (start frame tidak lagi diterima), durasi tetap
-// 20 detik, resolusi selalu 720p, biaya 0,2 kredit per video.
-router.post('/nexadance', async (req: Request, res: Response) => {
-  const gateUserId = userIdFromRequest(req)
-  const auth = resolveUpstreamAuth(req, { membuatJob: true, kunciSaja: true })
-  if (auth.antrean) {
-    return res.status(429).json({
-      ok: false,
-      queued: true,
-      retry_after_seconds: 30,
-      error: auth.error,
-    })
-  }
-  if (Object.keys(auth.headers).length === 0) {
-    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
-  }
-  // Gate paket hanya untuk generate yang dibayar kredensial SERVER: di situ
-  // kredit operator (0,2/video) yang terbakar, jadi NexaDance 3.0 harus paket
-  // aktif (Premium Booster / Unlimited) — admin bebas karena kreditornya sendiri.
-  // Member yang menempel API key pribadi membayar kreditnya sendiri, jadi tidak
-  // ikut digerbangi di sini; aturan produknya tetap ditegakkan /deduct supaya
-  // UI/alur biasa tidak bisa dilewati dari browser.
-  const pakaiKredensialServer = auth.credential?.source === 'master' || auth.credential?.source === 'client-master'
-  if (pakaiKredensialServer) {
-    // Paket dibaca dari wallet pemilik (akun utama untuk akun add-on mode
-    // 'parent') - sama seperti /deduct yang menagih wallet itu.
-    const walletUserId = gateUserId ? walletUserIdFor(gateUserId) : null
-    const berhakNexadance = !!walletUserId && (isAdminUser(gateUserId) || hasActiveUnlimited(walletUserId))
-    if (!berhakNexadance) {
-      return res.status(403).json({
-        ok: false,
-        error: 'NexaDance 3.0 hanya untuk member dengan Paket Premium Booster/Unlimited aktif — saldo NexaBot hanya berlaku untuk Omni Flash 1.2.',
-      })
-    }
-  }
-  // Kuota harian hanya berlaku saat kredensial server yang dipakai: di situlah
-  // kredit operator (0,2/video) benar-benar terbakar. Member yang menempel API
-  // key sendiri tidak dibatasi. Ditegakkan juga di /deduct supaya klien berhenti
-  // sebelum submit; di sini supaya tidak bisa dilewati dari browser.
-  if (pakaiKredensialServer && gateUserId && !isAdminUser(gateUserId)) {
-    // Kuota dihitung dari `nexabot_usage` yang ditulis /deduct pada wallet
-    // pemilik, jadi akun add-on harus membaca wallet yang sama.
-    const kuota = nexadanceQuota(walletUserIdFor(gateUserId))
-    if (kuota.habis) {
-      return res.status(429).json({ ok: false, error: nexadanceQuotaMessage(kuota), quota: kuota })
-    }
-  }
-  const tiket = tiketServer(req, auth, 'nexadance')
-  if (!tiket.ok) {
-    lepasReservasi(auth.accountId)
-    return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
-  }
-
-  const body = req.body
-  const durasi = body?.duration == null ? 20 : Number(body.duration)
-  if (!body?.prompt || String(body.prompt).trim().length === 0) {
-    lepasReservasi(auth.accountId)
-    if (tiket.usageId) {
-      releaseChargeTicket(tiket.usageId)
-      // Validasi pra-job: tidak pernah membuat job — kembalikan saldonya.
-      autoRefundUsage('nexabot_usage', 'nexabot_balance', tiket.usageId)
-    }
-    return res.status(400).json({ ok: false, error: 'NexaDance 3.0 butuh prompt' })
-  }
-  if (durasi !== 20) {
-    lepasReservasi(auth.accountId)
-    if (tiket.usageId) {
-      releaseChargeTicket(tiket.usageId)
-      autoRefundUsage('nexabot_usage', 'nexabot_balance', tiket.usageId)
-    }
-    return res.status(400).json({ ok: false, error: 'Durasi NexaDance 3.0 hanya 20 detik' })
-  }
-  // Upstream hanya menerima ratio angka: 1 = 16:9, 2 = 9:16.
-  const ratio = body.ratio === 2 || body.ratio === '9:16' ? 2 : 1
-  // Update 10 Nov 2026: NexaDance 3.0 hanya punya mode t2v — start frame tidak
-  // lagi diterima upstream. Media yang masih terkirim (bundle lama di cache
-  // browser) dibuang dengan peringatan, bukan diteruskan: job tetap jalan.
-  const media = Array.isArray(body.media) ? body.media : []
-  if (media.length > 0) {
-    console.warn('[nexabot-local] NexaDance 3.0 tidak menerima start frame lagi (mode t2v saja) — media dibuang')
-  }
-  console.log(`[nexabot-local] POST /api/v1/api (NexaDance 3.0, ${durasi}s, ratio ${ratio})`)
-
-  const upstreamBody: Record<string, any> = {
-    // Semua model video kini lewat endpoint yang sama; model yang dipilih lewat
-    // parameter `model` (omni_flash / nexadance / omni_lama).
-    model: NEXADANCE_MODEL,
-    mode: 't2v',
-    prompt: String(body.prompt).slice(0, 2000),
-    duration: 20,
-    ratio,
-  }
-  if (body.telegram_id) upstreamBody.telegram_id = body.telegram_id
-
-  // Tanpa retry, sama alasannya dengan /submit: job & kredit 0,2 tidak boleh ganda.
-  const hasil = await relayUpstream(res, 'nexadance', `${NEXABOT_BASE}/api/v1/api`, {
-    method: 'POST',
-    headers: {
-      ...auth.headers,
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-    },
-    body: JSON.stringify(upstreamBody),
-  }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, accountId: auth.accountId, cadangan: auth.cadangan })
-  lepasReservasi(auth.accountId)
-  if (hasil) {
-    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
-    if (!hasil.antreanPenuh) recordUpstreamUsage({
-      req,
-      route: 'nexadance',
-      statusCode: hasil.status,
-      bodyText: hasil.text,
-      credential:
-        auth.kredensialKlien && hasil.credential === auth.credential
-          ? auth.kredensialKlien
-          : hasil.credential,
-    })
-  }
-})
-
-// ── Poll status NexaDance 3.0 (read-only) ──
-router.get('/nexadance/:id', async (req: Request, res: Response) => {
-  const jobId = String(req.params.id || '')
-  const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId, kunciSaja: true })
-  if (Object.keys(auth.headers).length === 0) {
-    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key / X-Nexabot-Cookie header' })
-  }
-  if (!jobId) {
-    return res.status(400).json({ ok: false, error: 'Missing job id' })
-  }
-
-  const idPath = encodeURIComponent(jobId)
-  console.log(`[nexabot-local] GET /api/v1/jobs/${idPath} (NexaDance 3.0)`)
-  const hasil = await relayUpstream(res, 'job', `${NEXABOT_BASE}/api/v1/jobs/${idPath}`, {
-    method: 'GET',
-    headers: {
-      ...auth.headers,
-      'Accept': 'application/json',
-    },
-  }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
-  // Afinitas akun tetap disimpan setelah job selesai: unduhan terjadi belakangan.
-  if (hasil && hasil.status === 404) lupakanAkunJob(jobId)
-})
-
-// ── Download hasil NexaDance 3.0 ──
-router.get('/nexadance/:id/download', async (req: Request, res: Response) => {
-  const jobId = String(req.params.id || '')
-  const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId, kunciSaja: true })
-  if (Object.keys(auth.headers).length === 0) {
-    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key / X-Nexabot-Cookie header' })
-  }
-  if (!jobId) {
-    return res.status(400).json({ ok: false, error: 'Missing job id' })
-  }
-
-  const idPath = encodeURIComponent(jobId)
-  await streamHasilJob(
-    res,
-    jobId,
-    `${NEXABOT_BASE}/api/v1/jobs/${idPath}/download`,
-    `nexabot-nexadance-${jobId}.mp4`,
-    auth.headers,
-  )
-})
-
-// ── Simpan hasil NexaDance 3.0 permanen (sisi server) ──
-router.post('/nexadance/:id/save', authenticateToken, async (req: AuthRequest, res: Response) => {
-  const jobId = String(req.params.id || '')
-  const idPath = encodeURIComponent(jobId)
-  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/jobs/${idPath}/download`, {
-    kunciSaja: true,
-  })
 })
 
 // ── Daftar mode/model yang tersedia ─────────────────────────────────────

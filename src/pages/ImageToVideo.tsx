@@ -55,7 +55,7 @@ import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
 import { formatRp } from '@/lib/payment'
 import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
 import { runNexabotJobWithSessionFallback } from './image-to-video/nexabotSessionFallback'
-import { runWithNexabotThrottleRetry, NexabotResultError, NEXADANCE_PROMPT_MAX } from '@/lib/nexabot'
+import { runWithNexabotThrottleRetry, NexabotResultError } from '@/lib/nexabot'
 import { nbMaxImages, nbValidateMedia } from '@/lib/nexabotMediaRules'
 import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadiness'
 
@@ -545,13 +545,10 @@ export default function ImageToVideoPage() {
   const isNbSFV = isNb && nbApiModel === 'sfv'
   const isNbI2V = isNb && nbApiModel === 'i2v'
   const isNbR2V = isNb && nbApiModel === 'r2v'
-  // NexaDance 3.0: model video khusus (POST /api/v1/api, model=nexadance) —
-  // 20 detik 720p dengan audio, 0,2 kredit per video, mode t2v saja.
-  const isNbNexadance = isNb && nbApiModel === 'nexadance'
   const isNbOmniFlash = isNbR2V
   // Apakah generate mode ini sedang bebas potongan saldo? Unlimited reguler
-  // membebaskan semua mode; Premium Booster membebaskan NexaDance 3.0 + Omni
-  // Flash 1.1 (t2v/sfv/i2v/r2v/extend) + GPT Image — lihat halaman Booster.
+  // membebaskan semua mode; Premium Booster membebaskan Omni Flash 1.2
+  // (t2v/sfv/i2v/r2v/extend), Omni Lama 10s, dan GPT Image.
   // Server tetap satu-satunya yang memotong saldo; flag ini hanya mencegah UI
   // menolak job yang sebenarnya gratis (saldo 0 + pass aktif).
   const nbFreeForCurrentMode = isNb && nexabotFreeForModel(nbWallet, nbApiModel)
@@ -591,10 +588,10 @@ export default function ImageToVideoPage() {
 
   const totalCredits = currentModel ? (currentQuality?.cr ?? Math.round(currentModel.cr * (currentQuality?.mult || 1))) : 0
   // NexaBot: tampilkan kredit sebagai desimal (0.3 cr Omni Flash 1.2 / 0.2 cr
-  // NexaDance), bukan bulatkan ke 0
+  // Omni Lama 10s), bukan bulatkan ke 0
   const displayCredits = provider === 'nexabot' ? (totalCredits || 0.3) : totalCredits
   // Mode yang sudah dibebaskan paket JANGAN menampilkan harga kredit upstream
-  // (mis. 0,2 cr NexaDance): itu biaya akun server, bukan tagihan member. Tanpa
+  // (mis. 0,2 cr Omni Lama): itu biaya akun server, bukan tagihan member. Tanpa
   // ini user membaca "Est. Cost 0.2 cr" padahal saldo rupiahnya tidak tersentuh.
   const nbCostLabel = provider === 'nexabot'
     ? (nbFreeForCurrentMode ? 'Rp 0 · gratis' : `${displayCredits} cr`)
@@ -1110,10 +1107,10 @@ export default function ImageToVideoPage() {
     // NexaBot: paket aktif untuk mode ini = gratis, jadi cek saldo hanya saat tidak aktif.
     if (provider === 'nexabot' && user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK))
       // Booster sedang tidak dijual: jangan mengarahkan member ke paket yang
-      // tombolnya mati. Paket Unlimited semua mode tetap mencakup NexaDance 3.0.
+      // tombolnya mati. Paket Unlimited semua mode tetap mencakup Omni + GPT Image.
       return NEXABOT_BOOSTER_COMING_SOON
-        ? `Saldo NexaBot tidak cukup (${formatRp(nbWallet?.balance ?? 0)}). Top up saldo (untuk Omni Flash 1.2) atau ambil Paket Unlimited semua mode — NexaDance 3.0, Omni, dan GPT Image gratis — di halaman Top Up NexaBot.`
-        : `Saldo NexaBot tidak cukup (${formatRp(nbWallet?.balance ?? 0)}). Top up saldo atau ambil Premium Booster Rp 15.000/hari — NexaDance 3.0, Omni, dan GPT Image unlimited — di halaman Booster.`
+        ? `Saldo NexaBot tidak cukup (${formatRp(nbWallet?.balance ?? 0)}). Top up saldo (untuk Omni Flash 1.2) atau ambil Paket Unlimited semua mode — Omni dan GPT Image gratis — di halaman Top Up NexaBot.`
+        : `Saldo NexaBot tidak cukup (${formatRp(nbWallet?.balance ?? 0)}). Top up saldo atau ambil Premium Booster Rp 15.000/hari — Omni dan GPT Image unlimited — di halaman Booster.`
     // Seavi: wallet token internal (deduct saat generate). Tamu tanpa login
     // tetap bisa memakai key sendiri tanpa potongan internal.
     if (provider === 'seavi' && seaviSpec && user?.role !== 'admin' && authToken && (seaviTokens ?? 0) < seaviSpec.tokens)
@@ -1165,14 +1162,6 @@ export default function ImageToVideoPage() {
       const nbVideo = refFiles.find((f) => f.type.startsWith('video/'))
       const nbMediaErr = nbValidateMedia(nbMode, nbImages.length, nbVideo ? 1 : 0)
       if (nbMediaErr) return nbMediaErr
-      if (nbMode === 'nexadance') {
-        // NexaDance 3.0 tidak menerima media sama sekali (mode t2v saja, update
-        // 10 Nov 2026), tapi prompt dibatasi 2000 karakter oleh upstream — tolak
-        // sebelum submit supaya tidak memotong prompt user diam-diam.
-        if (prompt.trim().length > NEXADANCE_PROMPT_MAX) {
-          return `Prompt NexaDance 3.0 maksimal ${NEXADANCE_PROMPT_MAX} karakter (sekarang ${prompt.trim().length}).`
-        }
-      }
     }
     return null
   }
@@ -2542,7 +2531,7 @@ export default function ImageToVideoPage() {
           throw new Error(rotation.error || 'Generation failed')
         }
       } else if (provider === 'nexabot') {
-        // ─── NexaBot: REST API (tiga model video, default omni_flash) ───
+        // ─── NexaBot: REST API (dua model video, default omni_flash) ───
         addLog(`[1/3] 🚀 Menyiapkan generate NexaBot...`, 'info', 'nexabot')
         setStatus((s) => ({ ...s, text: 'Menyiapkan...', pct: 5 }))
 
@@ -2553,16 +2542,6 @@ export default function ImageToVideoPage() {
         // `gratisKarenaPaket` juga menentukan jalur kredensial di bawah: generate
         // yang ditanggung paket dibayar kunci server, bukan API key pribadi member.
         let gratisKarenaPaket = false
-        // NexaDance 3.0 = model paket: member biasa tanpa paket ditolak di muka,
-        // WALAU saldo NexaBot cukup — saldo hanya berlaku untuk Omni Flash 1.2.
-        // Gate otoritatif tetap di /deduct + relay (tidak bisa dilewati browser).
-        const nbApiModel = currentModel?.apiModel || 't2v'
-        if (nbApiModel === 'nexadance' && currentUser?.role !== 'admin' && nbWallet
-          && !(nbWallet?.unlimited?.active || nbWallet?.booster_unlimited?.active)) {
-          const pesan = 'NexaDance 3.0 hanya untuk member dengan Paket aktif (Premium Booster / Unlimited) — saldo NexaBot hanya berlaku untuk Omni Flash 1.2.'
-          addLog(`❌ ${pesan}`, 'error', 'nexabot')
-          throw new Error(pesan)
-        }
         if (authToken && currentUser?.role !== 'admin') {
           const charge = await chargeNexabotWallet(authToken, currentModel?.apiModel || 't2v')
           nbChargeRef.current = charge.usageId
@@ -2598,8 +2577,6 @@ export default function ImageToVideoPage() {
 
             const {
               submitNexabot, pollNexabotJob, downloadNexabotResult, saveNexabotResult,
-              submitNexabotNexadance,
-              nexabotNexadanceStatusPath, nexabotNexadanceDownloadPath, nexabotNexadanceSavePath,
             } = await import('@/lib/nexabot')
             const { fileToBase64 } = await import('@/lib/oneover')
             // NexaBot tidak punya parameter `model` di API-nya — yang menentukan hasil
@@ -2707,8 +2684,6 @@ export default function ImageToVideoPage() {
                 }
                 media.push(await fileToBase64(srcVideo))
               }
-              // NexaDance 3.0: TIDAK ada media — mode t2v saja (update 10 Nov
-              // 2026, start frame tidak lagi diterima upstream).
             }
             // Jalur session → API key dengan pemulihan otomatis: kalau cookie
             // Unlimited kedaluwarsa di tengah job, helper mencoba ambil ulang
@@ -2717,97 +2692,53 @@ export default function ImageToVideoPage() {
             // lengkap dengan notifikasi toast + log.
             return await runNexabotJobWithSessionFallback<string>(
               async (auth, via) => {
-                // NexaDance 3.0 disubmit lewat endpoint yang sama dengan mode
-                // lain (POST /api/v1/api) tapi dengan body khusus: model
-                // 'nexadance', mode t2v, durasi 20 detik.
-                const isNexadance = apiModel === 'nexadance'
                 addLog(`[2/3] 🚀 Submitting to NexaBot ${apiModel}${nbDuration ? ` · ${nbDuration} detik` : ''} via ${via}...`, 'info', 'nexabot')
                 setStatus((s) => ({ ...s, text: `Submit NexaBot ${apiModel}...`, pct: 15 }))
 
                 let jobId = ''
-                if (isNexadance) {
-                  // Durasi dikunci upstream: satu-satunya nilai yang diterima 20 detik.
-                  const duration: import('@/lib/nexabot').NexabotNexadanceDuration = 20
-                  // Upstream: ratio 1 = 16:9, 2 = 9:16 (tidak ada 1:1).
-                  const nexadanceRatio: import('@/lib/nexabot').NexabotNexadanceRatio =
-                    ratio === '9:16' ? 2 : 1
-                  const submit = await runWithNexabotThrottleRetry(() => submitNexabotNexadance({
-                    prompt: prompt.trim(),
-                    duration,
-                    ratio: nexadanceRatio,
-                  }, auth, {
-                    onRetry: ({ attempt, status, delayMs, message }) => {
-                      const detik = Math.ceil(delayMs / 1000)
-                      addLog(`⏳ ${message} (HTTP ${status}) — submit diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
-                      setStatus((s) => ({ ...s, text: `Mengantre di NexaBot — ${detik}s...`, pct: 15 }))
-                    },
-                  }), {
-                    onThrottle: (waitSeconds) => {
-                      addLog(`⏳ Server gambar NexaBot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn', 'nexabot')
-                      setStatus((s) => ({ ...s, text: `Server gambar sibuk — menunggu ${waitSeconds}s (otomatis)...`, pct: 10 }))
-                    },
-                  })
-                  if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot submit NexaDance gagal')
-                  jobId = submit.jobId
-                  const biaya = submit.creditCost != null ? `${submit.creditCost} cr` : '0,2 cr'
-                  // Biaya ini kredit akun NexaBot (upstream), bukan saldo rupiah
-                  // member — sebutkan siapa yang menanggung supaya tidak terbaca
-                  // sebagai potongan saldo.
-                  const penanggung = gratisKarenaPaket ? ' kredit server — gratis untukmu' : ' kredit upstream'
-                  addLog(`✅ NexaDance 3.0 ${duration}s dibuat ✓ id=${jobId.slice(0, 20)}... (${biaya}${penanggung}${submit.queuePosition ? ` · antrean #${submit.queuePosition}` : ''})`, 'success', 'nexabot')
-                  addLog(`⏳ Job NexaDance masuk antrean upstream — hasil hanya bertahan 30 menit setelah selesai, jadi otomatis disimpan ke CDN.`, 'info', 'nexabot')
-                } else {
-                  const submit = await runWithNexabotThrottleRetry(() => submitNexabot({
-                    mode: nbMode,
-                    prompt: prompt.trim(),
-                    ratio: ratioParam,
-                    aspect: aspectParam,
-                    resolution: nbResolution,
-                    duration: nbDuration,
-                    voice: apiModel === 'tts' ? NEXABOT_DEFAULT_VOICE : undefined,
-                    media: media.length > 0 ? media : undefined,
-                    // Model non-default (Omni Lama 10s → 'omni_lama'); undefined
-                    // untuk Omni Flash sehingga upstream memakai defaultnya.
-                    model: currentModel?.upstreamModel,
-                    // Billing NexaBot mengikuti telegram_id (kalau diisi di halaman Providers).
-                    // Di mode session field ini diabaikan — akun ditentukan oleh cookie.
-                    telegramId: keyInfo?.telegramId,
-                  }, auth, {
-                    // 429 diulang otomatis: upstream menolak TANPA membuat job, dan
-                    // 429 dari antrean relay berarti giliran member lain sedang
-                    // jalan — keduanya aman, jadi user tinggal menunggu.
-                    onRetry: ({ attempt, status, delayMs, message }) => {
-                      const detik = Math.ceil(delayMs / 1000)
-                      addLog(`⏳ ${message} (HTTP ${status}) — submit diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
-                      setStatus((s) => ({ ...s, text: `Mengantre di NexaBot — ${detik}s...`, pct: 15 }))
-                    },
-                  }), {
-                    // 503 throttle upstream: tunggu sesuai anjuran lalu submit
-                    // ulang otomatis — user tidak perlu klik ulang (klik ulang
-                    // justru memperbesar window throttle).
-                    onThrottle: (waitSeconds) => {
-                      addLog(`⏳ Server gambar NexaBot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn', 'nexabot')
-                      setStatus((s) => ({ ...s, text: `Server gambar sibuk — menunggu ${waitSeconds}s (otomatis)...`, pct: 10 }))
-                    },
-                  })
-                  if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot submit gagal')
-                  jobId = submit.jobId
-                  addLog(`✅ Task created ✓ id=${jobId.slice(0, 20)}...`, 'success', 'nexabot')
-                }
+                const submit = await runWithNexabotThrottleRetry(() => submitNexabot({
+                  mode: nbMode,
+                  prompt: prompt.trim(),
+                  ratio: ratioParam,
+                  aspect: aspectParam,
+                  resolution: nbResolution,
+                  duration: nbDuration,
+                  voice: apiModel === 'tts' ? NEXABOT_DEFAULT_VOICE : undefined,
+                  media: media.length > 0 ? media : undefined,
+                  // Model non-default (Omni Lama 10s → 'omni_lama'); undefined
+                  // untuk Omni Flash sehingga upstream memakai defaultnya.
+                  model: currentModel?.upstreamModel,
+                  // Billing NexaBot mengikuti telegram_id (kalau diisi di halaman Providers).
+                  // Di mode session field ini diabaikan — akun ditentukan oleh cookie.
+                  telegramId: keyInfo?.telegramId,
+                }, auth, {
+                  // 429 diulang otomatis: upstream menolak TANPA membuat job, dan
+                  // 429 dari antrean relay berarti giliran member lain sedang
+                  // jalan — keduanya aman, jadi user tinggal menunggu.
+                  onRetry: ({ attempt, status, delayMs, message }) => {
+                    const detik = Math.ceil(delayMs / 1000)
+                    addLog(`⏳ ${message} (HTTP ${status}) — submit diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
+                    setStatus((s) => ({ ...s, text: `Mengantre di NexaBot — ${detik}s...`, pct: 15 }))
+                  },
+                }), {
+                  // 503 throttle upstream: tunggu sesuai anjuran lalu submit
+                  // ulang otomatis — user tidak perlu klik ulang (klik ulang
+                  // justru memperbesar window throttle).
+                  onThrottle: (waitSeconds) => {
+                    addLog(`⏳ Server gambar NexaBot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn', 'nexabot')
+                    setStatus((s) => ({ ...s, text: `Server gambar sibuk — menunggu ${waitSeconds}s (otomatis)...`, pct: 10 }))
+                  },
+                })
+                if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot submit gagal')
+                jobId = submit.jobId
+                addLog(`✅ Task created ✓ id=${jobId.slice(0, 20)}...`, 'success', 'nexabot')
                 setStatus((s) => ({ ...s, text: 'Memproses di NexaBot...', pct: 30 }))
 
-                const hasilName = `nexabot-${isNexadance ? 'nexadance-' : ''}${jobId}.mp4`
+                const hasilName = `nexabot-${jobId}.mp4`
                 await pollNexabotJob(jobId, auth, (msg) => {
                   addLog(msg, 'debug', 'nexabot')
                   setStatus((s) => ({ ...s, text: msg, pct: Math.min((s.pct || 0) + 5, 85) }))
                 }, {
-                  path: isNexadance ? nexabotNexadanceStatusPath(jobId) : undefined,
-                  // NexaDance 3.0 masuk antrean batch upstream — video 20
-                  // detik bisa saja jadi > 6 menit, jadi anggaran poll default (120
-                  // percobaan ≈ 6 menit) kerap habis sebelum job selesai, padahal
-                  // upstream masih status processing. Untuk NexaDance anggarannya
-                  // dinaikkan: 400 percobaan, ikut anggaran 20 menit maxTotalMs.
-                  ...(isNexadance ? { maxAttempts: 400 } : {}),
                   // Poll status itu read-only, jadi hiccup upstream (proxy 504
                   // / rate limit) ditunggu dengan backoff, bukan menggagalkan job.
                   onRetry: ({ status, delayMs, message }) => {
@@ -2819,10 +2750,7 @@ export default function ImageToVideoPage() {
 
                 setStatus((s) => ({ ...s, pct: 90, text: 'Menyimpan hasil...' }))
                 addLog(`[3/3] 📤 Menyimpan hasil permanen ke CDN...`, 'info', 'nexabot')
-                const saved = await saveNexabotResult(
-                  jobId, auth, hasilName,
-                  isNexadance ? nexabotNexadanceSavePath(jobId) : undefined,
-                )
+                const saved = await saveNexabotResult(jobId, auth, hasilName)
                 if (saved.ok && saved.url) {
                   setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
                   addLog(`[3/3] 📤 Hasil tersimpan permanen ✓`, 'success', 'nexabot')
@@ -2831,10 +2759,7 @@ export default function ImageToVideoPage() {
                 }
                 addLog(`[3/3] ⚠️ Simpan di server gagal (${saved.error}) — fallback unduh + unggah...`, 'warn', 'nexabot')
 
-                const dl = await downloadNexabotResult(
-                  jobId, auth,
-                  isNexadance ? nexabotNexadanceDownloadPath(jobId) : undefined,
-                )
+                const dl = await downloadNexabotResult(jobId, auth)
                 if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'NexaBot download gagal')
 
                 let finalUrl = dl.url
@@ -3288,8 +3213,8 @@ export default function ImageToVideoPage() {
        seaviChargeIdRef.current = null
        posbotChargeRef.current = null
        posbotChargeIdRef.current = null
-       // Jatah NexaDance berubah setiap generate: baca ulang dari server supaya
-       // angka "sisa" di panel tidak tertinggal satu video.
+       // Saldo/status paket berubah setiap generate: baca ulang dari server
+       // supaya panel tidak menampilkan angka lama.
        if (provider === 'nexabot' && authToken) {
          const segar = await fetchNexabotWallet(authToken).catch(() => null)
          if (segar) setNbWallet(segar)
@@ -3507,14 +3432,6 @@ export default function ImageToVideoPage() {
                 <div>Failed generations: <b className="text-emerald-500">auto-refunded</b></div>
               )}
             </div>
-            {isNbNexadance && nbWallet?.nexadance_quota && user?.role !== 'admin' && (
-              <div className={`mt-2 text-[11px] ${nbWallet.nexadance_quota.habis ? 'text-destructive' : 'text-muted-foreground'}`}>
-                NexaDance hari ini: <b className="text-foreground">{nbWallet.nexadance_quota.used}/{nbWallet.nexadance_quota.limit}</b>
-                {nbWallet.nexadance_quota.habis
-                  ? ' — jatah habis, terbuka lagi besok 00.00 WIB'
-                  : ` — sisa ${nbWallet.nexadance_quota.remaining} video`}
-              </div>
-            )}
             {user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK) && (
               <div className="mt-2 text-[11px]">
                 <a href="/topup/nexabot" className="text-primary hover:underline font-medium">
@@ -3715,12 +3632,11 @@ export default function ImageToVideoPage() {
               /* NexaBot: input mengikuti 4 jenis video-generator */
               <Section title="🖼️ Gambar / Video Input" sub={
                 isNbT2V ? 'Text to Video — tanpa input media'
-                : isNbNexadance ? `NexaDance 3.0 — tanpa input media (t2v saja)`
                 : isNbSFV ? 'Start Frame to Video — 1 gambar wajib'
                 : isNbI2V ? 'Ingredients to Video — 1-5 gambar'
                 : 'Reference Video to Video — 1 video (wajib) + 1 gambar (opsional)'
               }>
-                {!isNbT2V && !isNbNexadance && (
+                {!isNbT2V && (
                   <>
                     <input ref={inputRef} type="file" accept="image/*" multiple={isNbI2V} hidden onChange={(e) => handleNbImagesChange(e.target.files)} />
                     {nbImageUrls.length > 0 ? (
@@ -3771,11 +3687,11 @@ export default function ImageToVideoPage() {
                     )}
                   </div>
                 )}
-                {(isNbT2V || isNbNexadance) && (
+                {isNbT2V && (
                   <div className="aspect-[9/16] rounded-2xl border border-dashed border-border/60 bg-card/20 grid place-items-center text-center px-4">
                     <div>
-                      <div className="text-3xl">{isNbNexadance ? '🎬' : '✍️'}</div>
-                      <div className="text-sm mt-1 text-muted-foreground">{isNbNexadance ? 'NexaDance 3.0 — cukup tulis prompt' : 'Text to Video — cukup tulis prompt'}</div>
+                      <div className="text-3xl">✍️</div>
+                      <div className="text-sm mt-1 text-muted-foreground">Text to Video — cukup tulis prompt</div>
                       <div className="text-[11px] text-muted-foreground">Tidak ada input media</div>
                     </div>
                   </div>
@@ -3986,7 +3902,7 @@ export default function ImageToVideoPage() {
                     />
                   </div>
                   <div>
-                    <Label>{isNb && !isNbNexadance ? 'Resolusi' : 'Durasi'}</Label>
+                    <Label>{isNb ? 'Resolusi' : 'Durasi'}</Label>
                     <Select
                       value={quality}
                       onChange={(e) => setQuality(e.target.value)}

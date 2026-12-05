@@ -5,7 +5,7 @@
  *  - cookie session login nexabot.id → web /api/v1/generate, akun Unlimited
  *    tidak dipotong kredit;
  *  - API key nxb_… → /api/v1/api, selalu pay-as-you-go (0,3 cr/video Omni
- *    Flash 1.2, 0,2 cr NexaDance 3.0, 0,15 cr request non-video).
+ *    Flash 1.2, 0,2 cr Omni Lama 10s, 0,15 cr request non-video).
  *
  * Cookie session bisa mati di tengah job (job NexaBot bisa berjalan menit-an).
  * Dulu itu langsung menggagalkan generate. Sekarang:
@@ -193,13 +193,13 @@ export async function runNexabotJobWithSessionFallback<T>(
     }
 
     hooks.log(
-      '💳 Beralih ke API key NexaBot — pay-as-you-go 0,3 cr/video Omni Flash 1.2 (0,2 cr untuk NexaDance 3.0; job baru dibuat ulang, job sesi lama ditinggalkan)',
+      '💳 Beralih ke API key NexaBot — pay-as-you-go 0,3 cr/video Omni Flash 1.2 (0,2 cr untuk Omni Lama 10s; job baru dibuat ulang, job sesi lama ditinggalkan)',
       'warn',
       'nexabot'
     )
-    hooks.notify('💳 Beralih ke API key NexaBot (pay-as-you-go 0,3 cr/video; NexaDance 3.0 0,2 cr) karena sesi Unlimited kedaluwarsa', 'warning')
+    hooks.notify('💳 Beralih ke API key NexaBot (pay-as-you-go 0,3 cr/video; Omni Lama 10s 0,2 cr) karena sesi Unlimited kedaluwarsa', 'warning')
     sendNotification('💳 NexaBot beralih ke API key', {
-      body: 'Sesi Unlimited kedaluwarsa; generate dilanjutkan lewat API key pay-as-you-go (0,3 cr/video Omni Flash 1.2, NexaDance 3.0 0,2 cr).',
+      body: 'Sesi Unlimited kedaluwarsa; generate dilanjutkan lewat API key pay-as-you-go (0,3 cr/video Omni Flash 1.2, Omni Lama 10s 0,2 cr).',
     })
     return run({ apiKey }, 'API key (fallback pay-as-you-go)')
   }

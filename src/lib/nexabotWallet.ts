@@ -47,7 +47,7 @@ export const NEXABOT_PACKAGE_FALLBACKS: NexabotPackage[] = [
 ]
 
 /**
- * Slug paket Booster — membebaskan NexaDance 3.0 + Omni Flash 1.2 + GPT Image,
+ * Slug paket Booster — membebaskan Omni Flash 1.2 + Omni Lama 10s + GPT Image,
  * bukan music/tts. Server punya daftar yang sama (derived dari scope katalog)
  * dan itulah yang menentukan tagihan; klien hanya perlu ini untuk menulis label
  * yang jujur.
@@ -65,7 +65,7 @@ export function isBoosterPackage(slug: string | null | undefined): boolean {
 /**
  * Cermin daftar server (shared/pricing.ts): mode yang dibebaskan Premium
  * Booster. `model` di sini adalah string yang sama dengan yang dikirim ke
- * /deduct — 'nexadance', lima mode Omni, atau 'gpt-image'/'img'. UI memakainya
+ * /deduct — lima mode Omni atau 'gpt-image'/'img'. UI memakainya
  * untuk menampilkan badge di mode yang tepat; yang menagih tetap server.
  */
 export const NEXABOT_BOOSTER_OMNI_MODELS = ['t2v', 'sfv', 'i2v', 'r2v', 'extend']
@@ -73,13 +73,12 @@ export const NEXABOT_BOOSTER_IMAGE_MODELS = ['gpt-image', 'img']
 
 export function isBoosterModelName(model: string | null | undefined): boolean {
   const mentah = String(model || '').toLowerCase()
-  if (/nexadance|seedance/.test(mentah)) return true
   const inti = mentah.includes(':') ? (mentah.split(':').pop() || '') : mentah
   return NEXABOT_BOOSTER_OMNI_MODELS.includes(inti) || NEXABOT_BOOSTER_IMAGE_MODELS.includes(inti)
 }
 
-/** Empat keluarga yang dibebaskan Booster — satu sumber untuk semua copy UI. */
-export const NEXABOT_BOOSTER_COVERAGE = ['NexaDance 3.0', 'Omni Flash 1.2', 'Omni Lama 10s', 'GPT Image 2.5']
+/** Keluarga yang dibebaskan Booster — satu sumber untuk semua copy UI. */
+export const NEXABOT_BOOSTER_COVERAGE = ['Omni Flash 1.2', 'Omni Lama 10s', 'GPT Image 2.5']
 
 /**
  * Cermin `shared/pricing.ts` (NEXABOT_BOOSTER_COMING_SOON): penjualan Booster
@@ -90,7 +89,7 @@ export const NEXABOT_BOOSTER_COVERAGE = ['NexaDance 3.0', 'Omni Flash 1.2', 'Omn
 export const NEXABOT_BOOSTER_COMING_SOON = true
 
 export const NEXABOT_BOOSTER_COMING_SOON_NOTE =
-  'Premium Booster sedang tidak dijual — Seedance 2.5 sudah tidak ada di provider. ' +
+  'Premium Booster sedang tidak dijual. ' +
   'Paket Unlimited semua mode tetap bisa dibeli.'
 
 /**
@@ -163,19 +162,6 @@ export interface NexabotWallet {
   package: NexabotPackage
   /** Semua varian paket yang bisa dipilih user. */
   packages: NexabotPackage[]
-  /**
-   * Sisa jatah NexaDance 3.0 hari ini (hari WIB). Ada karena paket membebaskan
-   * rupiah member tetapi setiap video tetap menagih kredit akun NexaBot server;
-   * relay menolak video ke-6 dst, jadi UI perlu bisa menampilkannya lebih dulu.
-   */
-  nexadance_quota?: NexabotNexadanceQuota
-}
-
-export interface NexabotNexadanceQuota {
-  limit: number
-  used: number
-  remaining: number
-  habis: boolean
 }
 
 export interface NexabotServerKey {
@@ -244,9 +230,6 @@ export async function fetchNexabotWallet(token: string): Promise<NexabotWallet |
       },
       package: packages[0],
       packages,
-      // Build server lama belum mengirim kuota; biarkan undefined dan UI
-      // menampilkan status tanpa baris kuota.
-      nexadance_quota: data.nexadance_quota || undefined,
     }
   } catch {
     return null

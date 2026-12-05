@@ -60,7 +60,7 @@ export default function NexaBotTopupPage() {
   const packages = wallet?.packages?.length ? wallet.packages : NEXABOT_PACKAGE_FALLBACKS
   const pkg = packages.find((p) => p.slug === selectedSlug) || packages[0]
   const unlimited = wallet?.unlimited
-  // Premium Booster (ber-scope) membebaskan NexaDance 3.0 + Omni + GPT Image;
+  // Premium Booster (ber-scope) membebaskan Omni + GPT Image;
   // server yang memutus tagihan, halaman ini hanya memisahkan label & antrian
   // per kelas.
   const paketSemuaMode = packages.filter((p) => !isBoosterPackage(p.slug))
@@ -219,7 +219,7 @@ export default function NexaBotTopupPage() {
         eyebrow="NexaBot"
         title="Top Up &"
         highlight="Paket"
-        desc={`Saldo ${formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate, atau Unlimited semua mode mulai ${formatRp(hargaUnlimitedMulai)}${paketBooster.length ? ` — Premium Booster (NexaDance 3.0 + Omni + GPT Image) ${formatRp(paketBooster[0].price)}/hari` : ''}`}
+        desc={`Saldo ${formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate, atau Unlimited semua mode mulai ${formatRp(hargaUnlimitedMulai)}${paketBooster.length ? ` — Premium Booster (Omni + GPT Image) ${formatRp(paketBooster[0].price)}/hari` : ''}`}
       />
 
       {/* Saldo + status paket */}
@@ -256,14 +256,14 @@ export default function NexaBotTopupPage() {
         )}
         {!unlimited?.active && boosterPass?.active && (
           <div className="mt-2 text-[11px] text-emerald-500">
-            Premium Booster berlaku sampai {formatDate(boosterPass.expires_at)} — NexaDance 3.0, Omni Flash 1.2 &amp; GPT Image gratis,
+            Premium Booster berlaku sampai {formatDate(boosterPass.expires_at)} — Omni Flash 1.2 &amp; GPT Image gratis,
             music/tts tetap memotong {formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate.
           </div>
         )}
       </div>
 
       {/* Paket Unlimited — semua varian dari server, bisa dipilih user */}
-      <Section title="Paket Unlimited" sub="Pilih masa berlaku — paket reguler membebaskan semua mode, Premium Booster membebaskan NexaDance 3.0 + Omni + GPT Image">
+      <Section title="Paket Unlimited" sub="Pilih masa berlaku — paket reguler membebaskan semua mode, Premium Booster membebaskan Omni + GPT Image">
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {packages.map((p) => {
             const selected = p.slug === pkg.slug
@@ -283,7 +283,7 @@ export default function NexaBotTopupPage() {
                 </div>
                 <div className="mt-2 text-2xl font-bold text-primary">{formatRp(p.price)}</div>
                 <div className="text-[11px] text-muted-foreground">
-                  {booster ? 'NexaDance 3.0 + Omni + GPT Image' : 'Semua mode NexaBot'}
+                  {booster ? 'Omni + GPT Image' : 'Semua mode NexaBot'}
                   {' · '}≈ {formatRp(Math.round(p.price / Math.max(1, p.days)))}/hari
                 </div>
                 <div className={`mt-2 text-[11px] font-medium ${booster && NEXABOT_BOOSTER_COMING_SOON ? 'text-amber-500' : selected ? 'text-primary' : 'text-transparent'}`}>
@@ -305,7 +305,7 @@ export default function NexaBotTopupPage() {
               <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
                 {sedangBooster ? (
                   <>
-                    <li>• NexaDance 3.0, Omni Flash 1.2 &amp; GPT Image tanpa batas selama masa berlaku</li>
+                    <li>• Omni Flash 1.2 &amp; GPT Image tanpa batas selama masa berlaku</li>
                     <li>• Music dan TTS tetap {formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate dari saldo</li>
                     <li>• Bisa dipakai bersamaan dengan Paket Unlimited reguler</li>
                   </>
@@ -458,7 +458,7 @@ export default function NexaBotTopupPage() {
                   ? 'Pembayaran terverifikasi otomatis — paket sudah aktif dan siap dipakai.'
                   : 'Pembayaran terverifikasi otomatis dan saldo sudah ditambahkan — siap dipakai generate.'
                 : mode === 'package'
-                  ? `Paket ${namaPaketIni} aktif setelah pembayaran terdeteksi (verifikasi otomatis).${sedangBooster ? ' NexaDance 3.0, Omni Flash 1.2 & GPT Image gratis; music/tts tetap memotong saldo.' : ''}`
+                  ? `Paket ${namaPaketIni} aktif setelah pembayaran terdeteksi (verifikasi otomatis).${sedangBooster ? ' Omni Flash 1.2 & GPT Image gratis; music/tts tetap memotong saldo.' : ''}`
                   : 'Saldo masuk otomatis beberapa menit setelah transfer kamu terdeteksi. Halaman ini refresh otomatis.'}
               <br />Kalau sudah lebih dari 15 menit belum masuk, hubungi admin via WhatsApp.
             </div>

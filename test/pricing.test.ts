@@ -23,7 +23,7 @@ import {
   findNexabotPackage,
   findSeaviPackage,
   getSeaviCharge,
-  isNexadanceModelName,
+  isRemovedNexabotModelName,
   isBoosterPackage,
   isBoosterModelName,
   nexabotPackageName,
@@ -118,26 +118,26 @@ test('katalog: Premium Booster = Rp 15.000 / 1 hari, scope booster', () => {
   assert.equal(isBoosterPackage(undefined), false)
   assert.equal(isBoosterPackage('unlimited_monthly'), false)
 
-  // 'seedance*' tetap dikenali: baris usage lama sebelum rebrand harus masuk
-  // jatah harian yang sama, bukan dianggap jatah baru.
+  // Model lama yang sudah dihapus tetap dikenali supaya /deduct bisa menolak
+  // klien lama sebelum saldo/paket disentuh.
   for (const model of ['nexadance', 'nexadance_3_0', 'nb:nexadance', 'NEXADANCE', 'seedance', 'seedance-2.5', 'nb:seedance']) {
-    assert.equal(isNexadanceModelName(model), true, `${model} harus dikenali sebagai NexaDance`)
+    assert.equal(isRemovedNexabotModelName(model), true, `${model} harus dikenali sebagai model terhapus`)
   }
   for (const model of ['t2v', 'i2v', 'r2v', 'sfv', 'extend', 'music', '', undefined, null]) {
-    assert.equal(isNexadanceModelName(model), false, `${model} bukan NexaDance`)
+    assert.equal(isRemovedNexabotModelName(model), false, `${model} bukan model terhapus`)
   }
 })
 
-test('Booster membebaskan tiga keluarga: NexaDance 3.0, Omni Flash 1.2, GPT Image', () => {
+test('Booster membebaskan Omni Flash 1.2, Omni Lama 10s, dan GPT Image', () => {
   assert.deepEqual(NEXABOT_OMNI_MODELS, ['t2v', 'sfv', 'i2v', 'r2v', 'extend'])
   assert.deepEqual(NEXABOT_IMAGE_MODELS, ['gpt-image', 'img'])
 
-  const gratis = ['nexadance', 'nexadance_3_0', 'seedance', 'seedance-2.5', 't2v', 'sfv', 'i2v', 'r2v', 'extend', 'gpt-image', 'img', 'nb:r2v', 'NB:GPT-IMAGE', 'NexaDance']
+  const gratis = ['t2v', 'sfv', 'i2v', 'r2v', 'extend', 'gpt-image', 'img', 'nb:r2v', 'NB:GPT-IMAGE']
   for (const model of gratis) {
     assert.equal(isBoosterModelName(model), true, `${model} harus dibebaskan Booster`)
   }
   // Audio sengaja tidak ikut — Booster dijual sebagai paket visual.
-  const tetapBayar = ['music', 'tts', '', 'unknown-mode', undefined, null]
+  const tetapBayar = ['nexadance', 'seedance', 'music', 'tts', '', 'unknown-mode', undefined, null]
   for (const model of tetapBayar) {
     assert.equal(isBoosterModelName(model), false, `${model} tidak boleh dibebaskan Booster`)
   }

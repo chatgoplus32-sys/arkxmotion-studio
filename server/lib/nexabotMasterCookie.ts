@@ -13,8 +13,8 @@ import {
  *
  * Bedanya dengan kunci induk
  * --------------------------
- * API key selalu pay-as-you-go (0,3 cr/video Omni Flash 1.2, 0,2 cr NexaDance
- * 3.0) walau akunnya punya paket Unlimited. Hanya cookie login web yang
+ * API key selalu pay-as-you-go (0,3 cr/video Omni Flash 1.2, 0,2 cr Omni
+ * Lama 10s) walau akunnya punya paket Unlimited. Hanya cookie login web yang
  * dihormati paket Unlimited — generate
  * lewat /api/v1/generate tidak memotong kredit. Karena itu operator bisa
  * menyimpan SATU cookie sesi di server, dan member dengan Paket Unlimited aktif
