@@ -142,3 +142,33 @@ test('mode narasi bebas: tombol video terkunci sebelum scene dibuat', () => {
   assert.ok(PAGE.includes('Buat Narasi & Prompt dulu untuk membuat video'), 'label tombol video mode narasi tidak ditemukan')
   assert.ok(PAGE.includes("omniMode === 'topik' && omniScenes.length > 0"), 'tombol 1 video dari ide harusnya hanya di mode topik')
 })
+
+// 14. Gaya "Sinematik Realistis" (2026-12-05): tampilan film live-action
+// sinematik — BUKAN dokumenter dan BUKAN animasi/render 3D. Harus dibedakan
+// dengan jelas dari "Dokumenter Sinematik" (dokumenter faktual) dan dari
+// "Realistic 3D" (render 3D realistis).
+test('gaya sinematik realistis: ada di daftar pemilih gaya', () => {
+  assert.ok(PAGE.includes('value="Sinematik Realistis"'), 'gaya Sinematik Realistis tidak ada di daftar')
+  assert.ok(PAGE.includes('Sinematik Realistis · live-action film'), 'label gaya harus membedakannya sebagai live-action film')
+  // Default tetap Pixar-style; gaya baru tidak menggantikan gaya lama.
+  assert.ok(PAGE.includes("useState('Microscopic 3D Pixar-style')"), 'default gaya berubah')
+  assert.ok(PAGE.includes('value="Dokumenter Sinematik"'), 'gaya Dokumenter Sinematik hilang')
+  assert.ok(PAGE.includes('value="Realistic 3D"'), 'gaya Realistic 3D hilang')
+})
+
+test('gaya sinematik realistis: deskripsi membedakan dari dokumenter dan 3D', () => {
+  // Konstanta arahan gaya harus memuat penanda film live-action sinematik…
+  for (const penanda of ['Live-action cinematic film look', 'dramatic cinematic lighting', 'shallow depth of field', 'creamy bokeh', 'slow dolly', 'filmic color grade', 'film grain']) {
+    assert.ok(PAGE.includes(penanda), `arahan Sinematik Realistis tidak menyebut "${penanda}"`)
+  }
+  // …dan menegaskan BUKAN animasi 3D dan BUKAN dokumenter.
+  assert.ok(PAGE.includes('not 3D animation and not documentary'), 'arahan harus menegaskan bukan animasi 3D dan bukan dokumenter')
+})
+
+test('gaya sinematik realistis: arahan masuk ke prompt AI dan video_prompt saat dipilih', () => {
+  assert.ok(PAGE.includes('SINEMATIK_REALISTIS_DIRECTION'), 'konstanta arahan Sinematik Realistis tidak ditemukan')
+  assert.ok(NARASI_FN.includes("globalPromptStyle === 'Sinematik Realistis'"), 'arahan tidak dikondisikan ke gaya yang dipilih')
+  assert.ok(NARASI_FN.includes('SINEMATIK_REALISTIS_DIRECTION'), 'konstanta arahan tidak dipakai di fungsi mode narasi')
+  // Penempelan deterministik ke video_prompt, dengan guard anti-duplikasi.
+  assert.ok(NARASI_FN.includes("!vp.includes('shallow depth of field')"), 'penempelan deterministik tidak menghindari duplikasi')
+})
