@@ -355,6 +355,81 @@ export async function muxReferenceAudioFFmpeg(
 }
 
 /**
+ * Argumen penggantian track audio untuk satu scene Narasi Bebas.
+ *
+ * Audio TTS dipadatkan hanya bila lebih panjang dari scene, lalu diberi
+ * silence sampai tepat `seconds`. Dengan begitu semua scene hasil mux punya
+ * durasi audio yang sama dan batas scene tidak bergeser saat digabung.
+ */
+export function replaceAudioArgs(
+  resultName: string,
+  audioName: string,
+  outName: string,
+  seconds: number = 15,
+  audioSeconds?: number | null,
+): string[] {
+  const target = Number.isFinite(seconds) && seconds > 0 ? seconds : 15
+  const tempo = audioSeconds && audioSeconds > target
+    ? Math.min(audioSeconds / target, 1.5)
+    : 1
+  const filters = ['aresample=48000']
+  if (tempo > 1.001) filters.push(`atempo=${tempo.toFixed(4)}`)
+  filters.push(`apad=whole_dur=${target.toFixed(3)}`, `atrim=0:${target.toFixed(3)}`, 'asetpts=N/SR/TB')
+
+  return [
+    '-i', resultName,
+    '-i', audioName,
+    '-map', '0:v:0',
+    '-map', '1:a:0',
+    '-c:v', 'copy',
+    '-af', filters.join(','),
+    '-c:a', 'aac',
+    '-b:a', '128k',
+    '-t', target.toFixed(3),
+    '-movflags', '+faststart',
+    outName,
+  ]
+}
+
+/**
+ * Ganti seluruh audio video dengan voice-over TTS yang sama untuk semua
+ * scene. Video di-copy tanpa re-encode; hanya audio yang diproses.
+ */
+export async function replaceVideoAudioFFmpeg(
+  result: File,
+  audio: File,
+  seconds: number = 15,
+  onProgress?: (msg: string, pct?: number) => void,
+): Promise<File> {
+  const ffmpeg = await getFFmpeg()
+  const stamp = Date.now()
+  const inVideo = `voice_video_${stamp}.mp4`
+  const audioExt = (audio.name.split('.').pop() || 'wav').toLowerCase()
+  const inAudio = `voice_audio_${stamp}.${audioExt}`
+  const outName = `voice_out_${stamp}.mp4`
+  const audioSeconds = await getAudioDuration(audio).catch(() => null)
+
+  await ffmpeg.writeFile(inVideo, await fetchFile(result))
+  await ffmpeg.writeFile(inAudio, await fetchFile(audio))
+  try {
+    onProgress?.('Menempel suara narator tetap...', 40)
+    const code = await ffmpeg.exec(replaceAudioArgs(inVideo, inAudio, outName, seconds, audioSeconds))
+    if (code !== 0) throw new Error(`ffmpeg penggantian audio gagal (kode ${code})`)
+    const data = await ffmpeg.readFile(outName)
+    const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
+    if (bytes.byteLength < 1024) throw new Error('hasil penggantian audio terlalu kecil — dianggap gagal')
+    const buf = new ArrayBuffer(bytes.byteLength)
+    new Uint8Array(buf).set(bytes)
+    onProgress?.(`Suara narator menempel — ${formatSize(bytes.byteLength)}`, 100)
+    return new File([buf], result.name.replace(/\.[^.]+$/, '_voice.mp4'), { type: 'video/mp4' })
+  } finally {
+    await ffmpeg.deleteFile(inVideo).catch(() => {})
+    await ffmpeg.deleteFile(inAudio).catch(() => {})
+    await ffmpeg.deleteFile(outName).catch(() => {})
+  }
+}
+
+/**
  * Ambil file dari URL hasil (dipakai untuk mux). CDN hasil Seavi mengirim
  * `Access-Control-Allow-Origin: *`, jadi fetch browser dimungkinkan.
  */

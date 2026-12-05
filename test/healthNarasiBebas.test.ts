@@ -69,11 +69,14 @@ test('mode narasi bebas: struktur Hook → langkah-langkah → Penutup, jumlah i
   assert.ok(NARASI_FN.includes("index === omniSceneCount - 1 ? 'Penutup' : 'Langkah'"), 'role scene terakhir harus Penutup')
 })
 
-// 7. Hasil masuk pipeline yang sama: potong voiceover + susun prompt video.
+// 7. Hasil masuk pipeline scene yang sama, tetapi prompt videonya tanpa
+// suara bawaan model. Narator ditambahkan terpisah dengan voice tetap.
 test('mode narasi bebas: hasil memakai pipeline scene yang sama', () => {
   assert.ok(NARASI_FN.includes('setOmniScenes(scenes.slice(0, omniSceneCount).map'), 'hasil tidak masuk ke omniScenes')
   assert.ok(NARASI_FN.includes('potongVoiceoverOmni(String(scene?.voiceover'), 'voiceover tidak dipotong ke 33 kata')
-  assert.ok(NARASI_FN.includes('susunPromptVideoOmni('), 'prompt video tidak disusun lewat helper yang sama')
+  assert.ok(NARASI_FN.includes('susunPromptVideoNarasiBebas(vp)'), 'prompt Narasi Bebas harus tanpa suara bawaan model')
+  assert.ok(!NARASI_FN.includes('susunPromptVideoOmni(vp, vo)'), 'prompt Narasi Bebas tidak boleh meminta suara dari model video')
+  assert.ok(NARASI_FN.includes("setOmniScenesSource('narasi')"), 'sumber scene Narasi Bebas tidak ditandai')
   assert.ok(NARASI_FN.includes('setOmniTema('), 'tema terdeteksi tidak disimpan untuk ditampilkan')
   assert.ok(PAGE.includes('Tema terdeteksi:'), 'tema terdeteksi tidak ditampilkan di UI hasil')
 })
@@ -171,4 +174,25 @@ test('gaya sinematik realistis: arahan masuk ke prompt AI dan video_prompt saat 
   assert.ok(NARASI_FN.includes('SINEMATIK_REALISTIS_DIRECTION'), 'konstanta arahan tidak dipakai di fungsi mode narasi')
   // Penempelan deterministik ke video_prompt, dengan guard anti-duplikasi.
   assert.ok(NARASI_FN.includes("!vp.includes('shallow depth of field')"), 'penempelan deterministik tidak menghindari duplikasi')
+})
+
+// 15. Suara narator Narasi Bebas harus tetap dan natural. Tipe suara tidak
+// boleh diserahkan ke model video per scene karena identitasnya berubah.
+test('mode narasi bebas: satu suara natural yang sama untuk semua scene', () => {
+  assert.ok(PAGE.includes('id="omni-narasi-voice"'), 'pemilih suara narator tetap tidak ditemukan')
+  assert.ok(PAGE.includes('Suara Narator Tetap'), 'label suara narator tetap tidak ditemukan')
+  assert.ok(PAGE.includes('Satu suara natural ini dipakai untuk semua scene'), 'penjelasan konsistensi suara tidak ditemukan')
+  assert.ok(PAGE.includes("fetch('/api/tts'"), 'voice-over tetap tidak memakai endpoint TTS server')
+  assert.ok(PAGE.includes("delivery: 'natural'"), 'delivery voice-over harus natural')
+  assert.ok(PAGE.includes('buatVoiceoverNarasi(scene.voiceover, voiceTetap)'), 'semua scene harus memakai voice tetap yang sama')
+  assert.ok(PAGE.includes('omniBatchVoiceRef.current = voiceBatch'), 'voice batch tidak dikunci saat batch dimulai')
+  assert.ok(PAGE.includes('replaceVideoAudioFFmpeg('), 'audio bawaan video tidak diganti dengan voice-over tetap')
+  assert.ok(PAGE.includes('susunPromptVideoNarasiBebas(scene.video_prompt)'), 'prompt batch Narasi Bebas harus tanpa suara bawaan model')
+})
+
+test('mode narasi bebas: TTS disiapkan sebelum saldo video dipotong', () => {
+  const loopAt = PAGE.indexOf('const runOmniBatchLoop')
+  const ttsAt = PAGE.indexOf('buatVoiceoverNarasi(scene.voiceover, voiceTetap)', loopAt)
+  const videoAt = PAGE.indexOf('const hasil = await runOmniBatchScene', loopAt)
+  assert.ok(loopAt > 0 && ttsAt > loopAt && videoAt > ttsAt, 'TTS harus disiapkan sebelum generate video berbayar')
 })

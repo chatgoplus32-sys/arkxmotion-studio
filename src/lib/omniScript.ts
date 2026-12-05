@@ -10,6 +10,31 @@ export const OMNI_DURATION_SECONDS = 15
 /** ~150 kata/menit → 15 detik ≈ 37 kata; 33 kata memberi ruang jeda & napas. */
 export const MAKS_KATA_VOICEOVER = 33
 
+/**
+ * Pilihan suara tetap untuk Narasi Bebas.
+ *
+ * Video tiap scene dibuat oleh job NexaBot yang terpisah. Bila suara
+ * diserahkan ke model video, identitas narator bisa berubah antar-scene
+ * walaupun prompt-nya sama. Karena itu Narasi Bebas memakai satu voice TTS
+ * yang sama untuk semua scene, lalu track audio hasil video diganti.
+ * Nilai `id` harus tetap termasuk daftar yang diterima endpoint /api/tts.
+ */
+export const NARASI_VOICE_OPTIONS = [
+  { id: 'Achernar', label: 'Achernar · lembut' },
+  { id: 'Kore', label: 'Kore · tegas & jelas' },
+  { id: 'Sulafat', label: 'Sulafat · hangat' },
+  { id: 'Puck', label: 'Puck · ceria' },
+  { id: 'Charon', label: 'Charon · tenang & informatif' },
+] as const
+
+export type NarasiVoiceId = (typeof NARASI_VOICE_OPTIONS)[number]['id']
+
+export const DEFAULT_NARASI_VOICE: NarasiVoiceId = 'Achernar'
+
+export function isNarasiVoiceId(value: unknown): value is NarasiVoiceId {
+  return NARASI_VOICE_OPTIONS.some((option) => option.id === value)
+}
+
 export function hitungKataOmni(teks: string): number {
   return String(teks || '').trim().split(/\s+/).filter(Boolean).length
 }
@@ -46,5 +71,31 @@ export function susunPromptVideoOmni(
       `A voiceover narrates in Indonesian (Bahasa Indonesia), warm and friendly tone, saying exactly: "${vo}". No English speech.`,
     )
   }
+  return bagian.filter(Boolean).join('\n')
+}
+
+/**
+ * Prompt video Narasi Bebas tanpa suara bawaan model.
+ *
+ * Narator ditambahkan terpisah dengan satu voice TTS yang sama untuk semua
+ * scene. Instruksi voiceover lama dibuang supaya model video tidak membuat
+ * suara lain yang identitasnya berubah-ubah. Fungsi ini idempoten.
+ */
+export function susunPromptVideoNarasiBebas(
+  prompt: string,
+  durasiDetik: number = OMNI_DURATION_SECONDS,
+): string {
+  const dasar = String(prompt || '')
+    .split(/\r?\n/)
+    .filter((baris) => !/\bvoiceover\b/i.test(baris))
+    .filter((baris) => !/no spoken dialogue/i.test(baris))
+    .join('\n')
+    .trim()
+  const durasi = `Duration: exactly ${durasiDetik} seconds.`
+  const adaDurasi = new RegExp(`duration[^\\n]*${durasiDetik}`, 'i').test(dasar)
+  const bagian = [adaDurasi ? dasar : `${dasar}\n${durasi}`.trim()]
+  bagian.push(
+    'Audio direction: no spoken dialogue, no narration, no voiceover, and no singing in the generated video. Use only soft ambient sound effects and gentle background music; the fixed narrator voice will be added separately.',
+  )
   return bagian.filter(Boolean).join('\n')
 }

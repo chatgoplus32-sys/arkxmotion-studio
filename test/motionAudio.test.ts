@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { hasAudioStream, muxAudioArgs, parseDurationSeconds } from '../src/lib/ffmpeg-compress.ts'
+import { hasAudioStream, muxAudioArgs, parseDurationSeconds, replaceAudioArgs } from '../src/lib/ffmpeg-compress.ts'
 
 const VIDEO_ONLY = [
   'Input #0, mov,mp4,m4a,3gp,3g2,mj2, from "motion_result.mp4":',
@@ -62,4 +62,17 @@ test('muxAudioArgs: tanpa durasi hasil tetap valid (tanpa -t)', () => {
   assert.equal(args.includes('-t'), false)
   assert.equal(args.includes('-shortest'), false)
   assert.deepEqual(args.slice(0, 6), ['-i', 'v.mp4', '-i', 'a.mp4', '-map', '0:v:0'])
+})
+
+test('replaceAudioArgs: voice-over pendek diberi silence sampai tepat 15 detik', () => {
+  const args = replaceAudioArgs('scene.mp4', 'voice.wav', 'out.mp4', 15, 11.5)
+  assert.deepEqual(args.slice(0, 6), ['-i', 'scene.mp4', '-i', 'voice.wav', '-map', '0:v:0'])
+  assert.ok(args.includes('aresample=48000,apad=whole_dur=15.000,atrim=0:15.000,asetpts=N/SR/TB'))
+  assert.equal(args.some((arg) => arg.includes('atempo=')), false)
+  assert.deepEqual(args.slice(-4), ['-t', '15.000', '-movflags', '+faststart', 'out.mp4'].slice(-4))
+})
+
+test('replaceAudioArgs: voice-over kepanjangan dipercepat seperlunya, bukan dipotong kasar', () => {
+  const args = replaceAudioArgs('scene.mp4', 'voice.wav', 'out.mp4', 15, 18)
+  assert.ok(args.includes('aresample=48000,atempo=1.2000,apad=whole_dur=15.000,atrim=0:15.000,asetpts=N/SR/TB'))
 })

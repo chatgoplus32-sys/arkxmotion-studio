@@ -4,7 +4,11 @@ import {
   hitungKataOmni,
   potongVoiceoverOmni,
   susunPromptVideoOmni,
+  susunPromptVideoNarasiBebas,
   MAKS_KATA_VOICEOVER,
+  NARASI_VOICE_OPTIONS,
+  DEFAULT_NARASI_VOICE,
+  isNarasiVoiceId,
 } from '../src/lib/omniScript.js'
 
 test('hitung kata mengabaikan spasi berlebih', () => {
@@ -45,4 +49,24 @@ test('voiceover kosong tidak menyisipkan instruksi', () => {
   const prompt = susunPromptVideoOmni('Close up organ.', '')
   assert.doesNotMatch(prompt, /voiceover narrates/i)
   assert.match(prompt, /Duration: exactly 15 seconds/)
+})
+
+test('prompt Narasi Bebas membuang suara bawaan model dan idempoten', () => {
+  const lama = [
+    'A warm animated village at sunrise, cinematic camera movement.',
+    'A voiceover narrates in Indonesian, saying exactly: "Suara lama yang berubah-ubah."',
+  ].join('\n')
+  const sekali = susunPromptVideoNarasiBebas(lama)
+  assert.doesNotMatch(sekali, /Suara lama/)
+  assert.match(sekali, /no spoken dialogue, no narration, no voiceover/)
+  assert.match(sekali, /fixed narrator voice will be added separately/)
+  assert.match(sekali, /Duration: exactly 15 seconds/)
+  assert.equal(susunPromptVideoNarasiBebas(sekali), sekali)
+})
+
+test('pilihan suara Narasi Bebas valid dan default termasuk daftar', () => {
+  const ids = NARASI_VOICE_OPTIONS.map((option) => option.id)
+  assert.equal(new Set(ids).size, ids.length)
+  assert.ok(isNarasiVoiceId(DEFAULT_NARASI_VOICE))
+  assert.equal(isNarasiVoiceId('SuaraTidakAda'), false)
 })

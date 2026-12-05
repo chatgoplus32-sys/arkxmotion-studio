@@ -15,9 +15,18 @@ import {
 import { chargeNexabotWallet, refundNexabotWallet } from '@/lib/nexabotWallet';
 import { startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks';
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback';
-import { concatVideosFFmpeg } from '@/lib/ffmpeg-compress';
+import { concatVideosFFmpeg, replaceVideoAudioFFmpeg } from '@/lib/ffmpeg-compress';
 import { fetchVideoFile } from '@/lib/videoChunks';
-import { potongVoiceoverOmni, susunPromptVideoOmni, MAKS_KATA_VOICEOVER } from '@/lib/omniScript';
+import {
+  potongVoiceoverOmni,
+  susunPromptVideoOmni,
+  susunPromptVideoNarasiBebas,
+  MAKS_KATA_VOICEOVER,
+  NARASI_VOICE_OPTIONS,
+  DEFAULT_NARASI_VOICE,
+  isNarasiVoiceId,
+  type NarasiVoiceId,
+} from '@/lib/omniScript';
 import { useAuthStore } from '@/stores/authStore';
 import { Lightbulb, FileText, Image as ImageIcon, Sparkles, Loader2, Check, Copy, X, ArrowRight, ArrowLeft, PlayCircle, List, Trash2, AlertCircle, Video, ScanSearch, Upload, ShoppingBag, Plus, Zap, ImagePlay, KeyRound, Lock } from 'lucide-react';
 
@@ -355,7 +364,24 @@ const HealthAnimTool = () => {
   const [omniMode, setOmniMode] = useState<'topik' | 'narasi'>('topik');
   const [omniNarasi, setOmniNarasi] = useState('');
   const [omniTema, setOmniTema] = useState('');
+  // Satu voice TTS yang sama dipakai untuk semua scene Narasi Bebas. Audio
+  // bawaan model video diganti supaya identitas narator tidak berubah.
+  const [omniNarasiVoice, setOmniNarasiVoice] = useState<NarasiVoiceId>(() => {
+    try {
+      const tersimpan = localStorage.getItem('arkxHealthNarasiVoice');
+      return isNarasiVoiceId(tersimpan) ? tersimpan : DEFAULT_NARASI_VOICE;
+    } catch {
+      return DEFAULT_NARASI_VOICE;
+    }
+  });
+  const pilihOmniNarasiVoice = (voice: NarasiVoiceId) => {
+    setOmniNarasiVoice(voice);
+    try { localStorage.setItem('arkxHealthNarasiVoice', voice); } catch {}
+  };
   const [omniScenes, setOmniScenes] = useState<{ scene: number; role: string; voiceover: string; visual: string; video_prompt: string }[]>([]);
+  // Sumber scene yang sedang tampil. Ini penting bila user berpindah tab mode
+  // setelah scene dibuat: perlakuan suara mengikuti asal scene, bukan tab aktif.
+  const [omniScenesSource, setOmniScenesSource] = useState<'topik' | 'narasi' | null>(null);
   const [loadingScenes, setLoadingScenes] = useState(false);
   const [omniVideo, setOmniVideo] = useState<{ url: string; interactionId: string; aspectRatio: string } | null>(null);
   const [loadingOmni, setLoadingOmni] = useState(false);
@@ -375,6 +401,17 @@ const HealthAnimTool = () => {
   const [omniBatchStatus, setOmniBatchStatus] = useState('');
   const [omniMerged, setOmniMerged] = useState<{ url: string; scenes: number } | null>(null);
   const mergedVideoUrlRef = useRef('');
+  // Voice dikunci saat batch Narasi Bebas dimulai. Retry scene gagal memakai
+  // voice yang sama walaupun pilihan di UI sempat diganti setelah batch jalan.
+  const [omniBatchVoice, setOmniBatchVoice] = useState<NarasiVoiceId | null>(null);
+  const omniBatchVoiceRef = useRef<NarasiVoiceId | null>(null);
+  const narasiVoiceCacheRef = useRef(new Map<string, File>());
+  const omniBatchObjectUrlsRef = useRef(new Set<string>());
+  const lupakanObjectUrlBatch = (url?: string) => {
+    if (!url || !omniBatchObjectUrlsRef.current.has(url)) return;
+    URL.revokeObjectURL(url);
+    omniBatchObjectUrlsRef.current.delete(url);
+  };
   const clearOmniVideo = () => {
     if (omniVideoUrl.current) URL.revokeObjectURL(omniVideoUrl.current);
     omniVideoUrl.current = '';
@@ -386,12 +423,24 @@ const HealthAnimTool = () => {
     setOmniMerged(null);
   };
   const clearOmniBatch = () => {
+    omniBatchObjectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    omniBatchObjectUrlsRef.current.clear();
+    omniBatchVoiceRef.current = null;
+    setOmniBatchVoice(null);
     setOmniBatch([]);
     setOmniBatchStatus('');
     clearOmniMerged();
   };
-  const clearOmniScenes = () => setOmniScenes([]);
-  useEffect(() => () => { if (omniVideoUrl.current) URL.revokeObjectURL(omniVideoUrl.current); if (mergedVideoUrlRef.current) URL.revokeObjectURL(mergedVideoUrlRef.current); }, []);
+  const clearOmniScenes = () => {
+    setOmniScenes([]);
+    setOmniScenesSource(null);
+  };
+  useEffect(() => () => {
+    if (omniVideoUrl.current) URL.revokeObjectURL(omniVideoUrl.current);
+    if (mergedVideoUrlRef.current) URL.revokeObjectURL(mergedVideoUrlRef.current);
+    omniBatchObjectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    omniBatchObjectUrlsRef.current.clear();
+  }, []);
 
   // Global Style Selection for Affiliate & Custom
   const [globalPromptStyle, setGlobalPromptStyle] = useState('Microscopic 3D Pixar-style');
@@ -985,26 +1034,128 @@ const HealthAnimTool = () => {
   const buildOmniVideoPromptWithVoice = (prompt: string, voiceover: string) =>
     susunPromptVideoOmni(prompt, potongVoiceoverOmni(voiceover));
 
+  /**
+   * Buat voice-over Narasi Bebas dari endpoint TTS server yang sudah ada.
+   * Voice dan delivery selalu sama untuk semua scene; hasilnya di-cache agar
+   * retry scene tidak memanggil TTS lagi untuk teks yang sama.
+   */
+  const buatVoiceoverNarasi = async (teks: string, voice: NarasiVoiceId): Promise<File> => {
+    const bersih = potongVoiceoverOmni(teks);
+    if (!bersih) throw new Error('Teks voiceover scene kosong.');
+    const kunciCache = `${voice}\nnatural\n${bersih}`;
+    const tersimpan = narasiVoiceCacheRef.current.get(kunciCache);
+    if (tersimpan) return tersimpan;
+
+    const respons = await fetch('/api/tts', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: bersih, voice, delivery: 'natural' }),
+    });
+    if (!respons.ok) {
+      const data = await respons.json().catch(() => null);
+      const kode = String(data?.error || '');
+      if (respons.status === 401) throw new Error('Sesi login berakhir. Login ulang lalu coba lagi.');
+      if (respons.status === 403) throw new Error('Voice-over tetap hanya tersedia untuk member Pro/admin.');
+      if (respons.status === 429 || kode === 'tts_quota' || kode === 'rate_limited') {
+        throw new Error('Kuota voice-over sedang penuh. Tunggu sebentar lalu ulangi scene yang gagal.');
+      }
+      if (respons.status === 503 || kode === 'tts_not_configured') {
+        throw new Error('Kunci Gemini server untuk voice-over belum diisi admin.');
+      }
+      throw new Error('Voice-over tetap gagal dibuat. Coba lagi sebentar lagi.');
+    }
+
+    const blob = await respons.blob();
+    if (!blob.size) throw new Error('Voice-over tetap kosong.');
+    const berkas = new File([blob], `narasi-${voice.toLowerCase()}.wav`, { type: blob.type || 'audio/wav' });
+    narasiVoiceCacheRef.current.set(kunciCache, berkas);
+    return berkas;
+  };
+
   // Loop berurutan atas index scene yang diminta; gabung otomatis bila SEMUA
   // scene berhasil (termasuk hasil retry). State di-update papan ke papan.
+  //
+  // Khusus Narasi Bebas, voice-over TTS disiapkan SEBELUM video dibuat. Jadi
+  // bila TTS gagal/kuota habis, saldo video belum terpotong. Semua scene
+  // memakai voice + delivery natural yang sama, lalu audio bawaan tiap video
+  // diganti dengan TTS tersebut.
   const runOmniBatchLoop = async (indexes: number[], base: OmniBatchScene[]) => {
     const total = omniScenes.length;
     const next = base.map(b => ({ ...b }));
+    const pakaiSuaraTetap = omniScenesSource === 'narasi';
+    const voiceTetap = pakaiSuaraTetap
+      ? (omniBatchVoiceRef.current || omniNarasiVoice)
+      : null;
+    if (voiceTetap) {
+      omniBatchVoiceRef.current = voiceTetap;
+      setOmniBatchVoice(voiceTetap);
+    }
+    const audioScene = new Map<number, File>();
     const taskId = startGenerationTask({
       page: 'arkx-health',
       model: 'Omni Flash 1.2 (video per scene)',
-      prompt: omniIdea.trim(),
+      prompt: pakaiSuaraTetap ? (omniTema || omniNarasi.trim().slice(0, 200)) : omniIdea.trim(),
       provider: 'nexabot',
     });
     try {
+      if (pakaiSuaraTetap && voiceTetap) {
+        for (const i of indexes) {
+          const scene = omniScenes[i];
+          if (!scene) continue;
+          next[i] = { ...next[i], status: 'running', error: undefined };
+          setOmniBatch([...next]);
+          setOmniBatchStatus(`Scene ${i + 1}/${total}: menyiapkan suara narator tetap (${voiceTetap}, natural)…`);
+          try {
+            audioScene.set(i, await buatVoiceoverNarasi(scene.voiceover, voiceTetap));
+            next[i] = { ...next[i], status: 'idle', error: undefined };
+          } catch (e: any) {
+            next[i] = {
+              ...next[i],
+              status: 'error',
+              error: e?.message || 'Voice-over tetap gagal dibuat.',
+            };
+          }
+          setOmniBatch([...next]);
+        }
+      }
+
       for (const i of indexes) {
         const scene = omniScenes[i];
         if (!scene) continue;
+        if (pakaiSuaraTetap && !audioScene.has(i)) continue;
         next[i] = { ...next[i], status: 'running', error: undefined };
         setOmniBatch([...next]);
         try {
-          const { url, jobId } = await runOmniBatchScene(buildOmniVideoPromptWithVoice(scene.video_prompt, scene.voiceover), (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`));
-          next[i] = { ...next[i], status: 'done', url, jobId, error: undefined };
+          const promptVideo = pakaiSuaraTetap
+            ? susunPromptVideoNarasiBebas(scene.video_prompt)
+            : buildOmniVideoPromptWithVoice(scene.video_prompt, scene.voiceover);
+          const hasil = await runOmniBatchScene(
+            promptVideo,
+            (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
+          );
+          let url = hasil.url;
+          if (pakaiSuaraTetap) {
+            setOmniBatchStatus(`Scene ${i + 1}/${total}: menempel suara narator tetap…`);
+            try {
+              const berkasVideo = await fetchVideoFile(url, `scene_${i + 1}.mp4`);
+              const berkasBersuara = await replaceVideoAudioFFmpeg(
+                berkasVideo,
+                audioScene.get(i) as File,
+                15,
+                (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
+              );
+              const urlBersuara = URL.createObjectURL(berkasBersuara);
+              omniBatchObjectUrlsRef.current.add(urlBersuara);
+              lupakanObjectUrlBatch(next[i].url);
+              url = urlBersuara;
+            } catch (e: any) {
+              // Video berbayar sudah jadi dan tersimpan; jangan buang hasilnya
+              // hanya karena mux lokal gagal. Beri tahu user apa adanya.
+              setAppError(`Video scene ${i + 1} berhasil dibuat, tetapi suara narator tetap gagal ditempel (${e?.message || e}). Hasil scene itu masih memakai audio bawaan video.`);
+            }
+          }
+          next[i] = { ...next[i], status: 'done', url, jobId: hasil.jobId, error: undefined };
         } catch (e: any) {
           next[i] = { ...next[i], status: 'error', error: e?.message || 'Gagal membuat video.' };
         }
@@ -1030,6 +1181,11 @@ const HealthAnimTool = () => {
     setLoadingOmniBatch(true);
     setAppError('');
     clearOmniMerged();
+    omniBatchObjectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    omniBatchObjectUrlsRef.current.clear();
+    const voiceBatch = omniScenesSource === 'narasi' ? omniNarasiVoice : null;
+    omniBatchVoiceRef.current = voiceBatch;
+    setOmniBatchVoice(voiceBatch);
     setOmniBatch(omniScenes.map((s) => ({ scene: s.scene, role: s.role, status: 'idle' as const })));
     const base = omniScenes.map((s) => ({ scene: s.scene, role: s.role, status: 'idle' as const }));
     await runOmniBatchLoop(omniScenes.map((_, i) => i), base);
@@ -1058,6 +1214,7 @@ const HealthAnimTool = () => {
     setAppError('');
     if (fits) {
       setOmniScenes(src.map(mapScene));
+      setOmniScenesSource('topik');
       setOmniIdea((affiliateProductDesc || 'Konten affiliate').slice(0, 200));
       setOmniAspectRatio('9:16');
       setOmniBatchStatus('');
@@ -1109,6 +1266,7 @@ Produk: ${affiliateProductDesc || 'produk kesehatan'}`;
       const scenes = Array.isArray(parsed?.scenes) ? parsed.scenes : [];
       if (!scenes.length) throw new Error('Gemini tidak mengembalikan scene. Coba lagi atau ganti materi.');
       setOmniScenes(scenes.slice(0, target).map(mapScene));
+      setOmniScenesSource('topik');
       setOmniIdea((affiliateProductDesc || 'Konten affiliate').slice(0, 200));
       setOmniAspectRatio('9:16');
       setOmniBatchStatus('');
@@ -1194,6 +1352,7 @@ ATURAN MUTLAK:
           video_prompt: susunPromptVideoOmni(String(scene?.video_prompt || ''), vo)
         };
       }));
+      setOmniScenesSource('topik');
     } catch (error: any) {
       handleApiError(error, 'Gagal membuat narasi dan prompt scene.');
     } finally {
@@ -1261,9 +1420,9 @@ ATURAN MUTLAK:
 3. Deteksi tema narasi dan tulis di field tema (contoh: "Proses penyaringan air", "Pemulihan tubuh", "Dongeng Si Kancil"). Gaya bahasa, latar visual, dan karakter menyesuaikan tema yang terdeteksi — jangan dipaksa ke tema kesehatan.
 4. voiceover: SELALU Bahasa Indonesia (BUKAN Bahasa Inggris), 20-${MAKS_KATA_VOICEOVER} kata, maksimal 2 kalimat pendek — harus muat dibacakan dalam 15 detik dengan jeda natural. Voiceover menceritakan isi narasi, bukan membaca ulang narasi kata per kata.
 5. visual: deskripsi visual scene dalam Bahasa Indonesia, sesuai latar dan isi narasi.
-6. video_prompt: prompt sinematik BAHASA INGGRIS, satu paragraf, WAJIB menyebut gaya animasi "${globalPromptStyle}", kamera, gerakan kamera, lighting, dan durasi TEPAT 15 detik. JANGAN menulis instruksi voiceover — sistem akan menambahkannya otomatis dengan teks voiceover yang sama persis.
+6. video_prompt: prompt sinematik BAHASA INGGRIS, satu paragraf, WAJIB menyebut gaya animasi "${globalPromptStyle}", kamera, gerakan kamera, lighting, dan durasi TEPAT 15 detik. JANGAN menulis instruksi voiceover atau dialog — sistem menambahkan satu suara narator tetap yang sama untuk semua scene secara terpisah.
 7. Aturan anti-overclaim medis (tanpa diagnosis, janji kesembuhan, atau klaim kesehatan berlebihan) HANYA berlaku bila tema yang terdeteksi adalah kesehatan. Untuk tema lain, ikuti fakta isi narasi dan jangan menambah klaim yang tidak ada di narasi.`;
-      const systemInstruction = `Anda penulis skrip video vertikal serba tema. Output JSON sesuai skema. Deteksi tema narasi dan tulis di field tema. Narasi HANYA Bahasa Indonesia, maksimal ${MAKS_KATA_VOICEOVER} kata per scene agar pas 15 detik. Prompt video Bahasa Inggris dan WAJIB menyebut gaya animasi yang diminta. JANGAN menulis instruksi voiceover di video_prompt — sistem yang menambahkannya.`;
+      const systemInstruction = `Anda penulis skrip video vertikal serba tema. Output JSON sesuai skema. Deteksi tema narasi dan tulis di field tema. Narasi HANYA Bahasa Indonesia, maksimal ${MAKS_KATA_VOICEOVER} kata per scene agar pas 15 detik. Prompt video Bahasa Inggris dan WAJIB menyebut gaya animasi yang diminta. JANGAN menulis instruksi voiceover atau dialog di video_prompt — sistem menambahkan satu suara narator tetap secara terpisah.`;
       const schema = {
         type: Type.OBJECT,
         properties: {
@@ -1315,9 +1474,12 @@ ATURAN MUTLAK:
           role: String(scene?.role || (index === 0 ? 'Hook' : index === omniSceneCount - 1 ? 'Penutup' : 'Langkah')),
           voiceover: vo,
           visual: String(scene?.visual || ''),
-          video_prompt: susunPromptVideoOmni(vp, vo)
+          // Video dibuat tanpa suara bawaan model; narator tetap ditambahkan
+          // dari TTS yang sama untuk semua scene saat batch video berjalan.
+          video_prompt: susunPromptVideoNarasiBebas(vp)
         };
       }));
+      setOmniScenesSource('narasi');
     } catch (error: any) {
       handleApiError(error, 'Gagal membuat narasi dan prompt scene dari narasimu.');
     } finally {
@@ -1828,6 +1990,21 @@ ATURAN MUTLAK:
                         <p className="text-[11px] text-slate-400 leading-relaxed">AI mendeteksi temanya otomatis dan memecahnya jadi Hook → langkah-langkah → penutup. Tema apa pun bisa — proses, tutorial, cerita, edukasi, bukan cuma kesehatan.</p>
                         <span className="shrink-0 text-[11px] font-bold text-slate-400">{omniNarasi.length}/{MAKS_NARASI_BEBAS} karakter</span>
                       </div>
+                      <div className="mt-4">
+                        <label htmlFor="omni-narasi-voice" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Suara Narator Tetap</label>
+                        <select
+                          id="omni-narasi-voice"
+                          value={omniNarasiVoice}
+                          onChange={e => pilihOmniNarasiVoice(e.target.value as NarasiVoiceId)}
+                          disabled={loadingOmni || loadingOmniBatch || mergingBatch}
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-bold focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 cursor-pointer"
+                        >
+                          {NARASI_VOICE_OPTIONS.map(option => (
+                            <option key={option.id} value={option.id}>{option.label} · natural</option>
+                          ))}
+                        </select>
+                        <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Satu suara natural ini dipakai untuk semua scene. Audio bawaan tiap video diganti agar tipe suaranya tidak berubah-ubah.</p>
+                      </div>
                     </div>
                   ) : (
                     <div className="mb-5">
@@ -1909,8 +2086,8 @@ ATURAN MUTLAK:
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
                     <div>
                       <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Check className="w-5 h-5 text-emerald-600" /> {omniScenes.length} scene siap dicopy</h3>
-                      <p className="text-xs text-slate-500 mt-1">Copy narasi &amp; prompt, lalu generate videonya di ARKX Studio dengan NexaBot.</p>
-                      <p className="text-xs text-slate-500 mt-1">Gaya animasi: <strong className="text-slate-800">{globalPromptStyle}</strong>{omniMode === 'narasi' && omniTema ? <> · Tema terdeteksi: <strong className="text-slate-800">{omniTema}</strong></> : null}</p>
+                      <p className="text-xs text-slate-500 mt-1">{omniScenesSource === 'narasi' ? 'Prompt video sengaja tanpa suara bawaan model; suara narator tetap ditambahkan otomatis saat video dibuat dari halaman ini.' : 'Copy narasi & prompt, lalu generate videonya di ARKX Studio dengan NexaBot.'}</p>
+                      <p className="text-xs text-slate-500 mt-1">Gaya animasi: <strong className="text-slate-800">{globalPromptStyle}</strong>{omniScenesSource === 'narasi' && omniTema ? <> · Tema terdeteksi: <strong className="text-slate-800">{omniTema}</strong></> : null}{omniScenesSource === 'narasi' ? <> · Suara narator tetap: <strong className="text-slate-800">{omniNarasiVoice} · natural</strong></> : null}</p>
                     </div>
                     <CopyButton
                       text={omniScenes.map(s2 => `Scene ${s2.scene} (${s2.role} · 15 detik)\nNarasi: ${s2.voiceover}\nVisual: ${s2.visual}\nVideo Prompt: ${s2.video_prompt}`).join('\n\n---\n\n')}
@@ -1955,7 +2132,7 @@ ATURAN MUTLAK:
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
                     <div>
                       <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Video className="w-5 h-5 text-indigo-600" /> Video {omniBatch.length} scene → 1 video</h3>
-                      <p className="text-xs text-slate-500 mt-1">{omniBatch.length} scene · {omniBatch.length * 15} detik bila digabung · 1 video = 1 potongan saldo NexaBot · gagal = otomatis kembali.</p>
+                      <p className="text-xs text-slate-500 mt-1">{omniBatch.length} scene · {omniBatch.length * 15} detik bila digabung · 1 video = 1 potongan saldo NexaBot · gagal = otomatis kembali.{omniBatchVoice ? <> Suara narator tetap: <strong className="text-slate-800">{omniBatchVoice} · natural</strong> untuk semua scene.</> : null}</p>
                     </div>
                   </div>
                   <div className="grid gap-2 mb-4">
@@ -2019,10 +2196,10 @@ ATURAN MUTLAK:
                   <section role="dialog" aria-modal="true" aria-labelledby="omni-confirm-title" aria-describedby="omni-confirm-note" className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
                     <div className="flex items-start justify-between gap-4 mb-4"><h3 id="omni-confirm-title" className="text-xl font-bold text-slate-900">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-slate-500 hover:bg-slate-100"><X className="w-5 h-5" /></button></div>
                     <p id="omni-confirm-note" className="text-sm text-slate-600 leading-relaxed mb-5">{omniConfirmMode === 'batch'
-                      ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat NexaBot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya dipotong dari <strong>saldo NexaBot</strong> Anda <strong>per video</strong> (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal.</>
+                      ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat NexaBot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya dipotong dari <strong>saldo NexaBot</strong> Anda <strong>per video</strong> (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal.{omniScenesSource === 'narasi' ? <> Voice-over memakai <strong>satu suara natural yang sama ({omniNarasiVoice})</strong> untuk semua scene dan memakai kuota AI harian per scene; tidak ada potongan saldo NexaBot tambahan untuk suara.</> : null}</>
                       : <>Anda akan membuat <strong>satu video 15 detik</strong> lewat NexaBot. Biaya dipotong dari <strong>saldo NexaBot</strong> Anda (gratis bila paket Unlimited aktif) dan dikembalikan otomatis bila gagal.</>}
                     </p>
-                    <dl className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-slate-500">Model</dt><dd className="font-bold text-slate-800 text-xs">NexaBot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Output</dt><dd className="font-bold text-slate-800">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * 15} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Format</dt><dd className="font-bold text-slate-800">{omniAspectRatio} · 720p</dd></div></dl>
+                    <dl className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-slate-500">Model</dt><dd className="font-bold text-slate-800 text-xs">NexaBot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Output</dt><dd className="font-bold text-slate-800">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * 15} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Format</dt><dd className="font-bold text-slate-800">{omniAspectRatio} · 720p</dd></div>{omniConfirmMode === 'batch' && omniScenesSource === 'narasi' ? <div className="flex justify-between gap-3"><dt className="text-slate-500">Suara narator</dt><dd className="font-bold text-slate-800">{omniNarasiVoice} · natural · tetap</dd></div> : null}</dl>
                     <p className="text-xs text-slate-500 leading-relaxed mb-6">Topik dikirim ke NexaBot memakai kunci server. Tidak ada permintaan sebelum Anda menekan tombol lanjut di bawah, dan submit tidak diulang otomatis setelah job terbentuk.</p>
                     <div className="flex flex-col sm:flex-row gap-3"><button onClick={() => setOmniConfirmOpen(false)} className="px-4 py-3 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-bold">Batal</button><button onClick={() => omniConfirmMode === 'batch' ? confirmOmniBatch() : confirmOmniFlash()} className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">{omniConfirmMode === 'batch' ? `Lanjutkan · Buat ${omniScenes.length} Scene` : 'Lanjutkan · Buat 15 Detik'}</button></div>
                   </section>
