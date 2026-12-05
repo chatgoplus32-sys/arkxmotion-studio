@@ -6,14 +6,10 @@ import App from './App.tsx'
 // Restore dead blob URLs from IndexedDB BEFORE React renders.
 // After a page reload, all blob: URLs are dead. This replaces them
 // with fresh blob URLs by loading video data from IndexedDB.
-import { restoreIdbVideos, startBackgroundPolling } from '@/lib/backgroundTasks'
+import { restoreIdbVideos, getActiveTasks } from '@/lib/backgroundTasks'
 import { startGenerationJobRecovery } from '@/lib/jobTracking'
 
 restoreIdbVideos().then(() => {
-  // Task yang bisa dilanjutkan (RunningHub/Roboneo menyimpan taskId + token di
-  // localStorage) langsung dipoll lagi setelah reload, tanpa menunggu user
-  // membuka halaman generatornya. Task ephemeral sudah dibuang oleh restore.
-  startBackgroundPolling()
   // Lanjutkan job NexaBot/PosBot yang tertinggal dari sesi sebelumnya (tab
   // ditutup saat generate). Hasilnya masuk ke panel generasi & galeri.
   void startGenerationJobRecovery()
@@ -43,4 +39,16 @@ restoreIdbVideos().then(() => {
       <App />
     </StrictMode>,
   )
+
+  // Resume polling background (RunningHub/Roboneo) HANYA setelah first paint,
+  // dan hanya bila ada task yang bisa dilanjutkan (task ephemeral sudah dibuang
+  // oleh restore di atas). Modul polling + klien provider-nya tidak lagi masuk
+  // bundle awal — dulu main.tsx menarik backgroundTasks → tokenRotation →
+  // roboneo/leonardo/oneover/nexabot/emixKie secara statis sebelum React
+  // sempat render.
+  if (getActiveTasks().some((t) => !t.ephemeral)) {
+    void import('@/lib/backgroundPolling')
+      .then((m) => m.startBackgroundPolling())
+      .catch(() => {})
+  }
 })

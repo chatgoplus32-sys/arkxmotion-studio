@@ -1,6 +1,6 @@
 import { ReactNode } from 'react'
 import { PanelLeftClose, PanelLeft, Search, ChevronRight, Sparkles } from 'lucide-react'
-import { Button } from '@/components/ui'
+import { Button } from '@/components/ui/Button'
 import { NotificationPanel } from '@/components/ui/NotificationPanel'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
 import { GenerationIndicator } from './GenerationIndicator'

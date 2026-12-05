@@ -1,16 +1,13 @@
-import { getGalleri5AuthHeaders } from '@/lib/galleri5'
+// Klien provider (galleri5/nexabot/runninghub) HANYA di-import dinamis di
+// dalam probe yang membutuhkannya — modul ini dipakai halaman Dashboard &
+// Providers, dan import statisnya dulu menarik klien-klien itu ke chunk
+// bersama shell.
+import type { RHTokenWallet } from '@/lib/runninghub'
 
 // Konstanta Google Omni (dulu di lib/omni.ts yang sudah dihapus).
 // Probe HANYA membaca daftar model — jangan pernah memanggil /interactions
 // untuk health check: request itu bisa memicu job video 15 detik berbayar.
 const OMNI_MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1'
-import { appAuthHeaders } from '@/lib/nexabot'
-import {
-  checkRunningHubBalance,
-  formatRhWalletCompact,
-  saveRhCreditSnapshot,
-  type RHTokenWallet,
-} from '@/lib/runninghub'
 import { useProviderManager, RUNNINGHUB_SERVER_MANAGED_KEY } from '@/stores/providerManager'
 
 export type ProviderHealthStatus = 'online' | 'busy' | 'down' | 'nokey'
@@ -80,6 +77,7 @@ async function checkGalleri5(): Promise<ProviderHealth> {
     return { provider: 'galleri5', status: 'nokey', detail: 'Tidak ada token', checkedAt: Date.now() }
   }
   try {
+    const { getGalleri5AuthHeaders } = await import('@/lib/galleri5')
     const headers = await getGalleri5AuthHeaders(undefined, 0)
     if (!headers) {
       return { provider: 'galleri5', status: 'down', detail: 'Gagal resolve auth', checkedAt: Date.now() }
@@ -222,6 +220,7 @@ async function checkNexabot(): Promise<ProviderHealth> {
   }
   const token = entry.key
   try {
+    const { appAuthHeaders } = await import('@/lib/nexabot')
     const { latencyMs, res } = await probe('/api/public/nexabot/credit', {
       method: 'GET',
       headers: { 'X-Api-Key': token, ...appAuthHeaders() },
@@ -306,6 +305,7 @@ async function checkRunningHub(): Promise<ProviderHealth> {
   // menyuntikkan token server, jadi probe tanpa key (server yang menentukan).
   const userKey = keys.find((k) => k.key && k.key !== RUNNINGHUB_SERVER_MANAGED_KEY) || null
 
+  const { checkRunningHubBalance, formatRhWalletCompact, saveRhCreditSnapshot } = await import('@/lib/runninghub')
   try {
     let source: 'user' | 'server' = userKey ? 'user' : 'server'
     let res = await checkRunningHubBalance(userKey?.key || '')

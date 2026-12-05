@@ -26,11 +26,11 @@ import {
   addBgLog,
   addResult,
   persistResultToR2,
-  startBackgroundPolling,
   removeResult,
   clearLogs,
   clearResults,
 } from '@/lib/backgroundTasks'
+import { startBackgroundPolling } from '@/lib/backgroundPolling'
 import type { CompletedResult } from '@/lib/backgroundTasks'
 import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '@/lib/generationLog'
 import { isNotificationDeliveryReady, setNotificationsEnabled, requestNotificationPermission, promptForNotificationsIfNeeded, notifyGenerationComplete } from '@/lib/notify'

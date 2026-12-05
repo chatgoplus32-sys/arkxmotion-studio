@@ -1928,29 +1928,17 @@ export async function pollRoboneoT2V(
   return pollRoboneoI2V(accessToken, taskId, roomId, onProgress, timeoutMs, signal, nodeId)
 }
 
-export function isRoboneoSafetyError(msg: string): boolean {
-  return /safety review|risk control|risk con|content review|moderation|原图审核不过|审核不通过|审核不过|code["'=:\s]+10025|error_code["'=:\s]+10025/i.test(msg)
-}
-
-export function isRoboneoCredentialError(msg: string): boolean {
-  return !isRoboneoSafetyError(msg) && /token error|invalid token|access-token.*(?:expired|invalid)|auth(?:entication)? failed|please log in|not logged in|unauth(?:orized)?|\b401\b|\b403\b/i.test(msg)
-}
-
-export function isRoboneoBalanceError(msg: string): boolean {
-  return !isRoboneoSafetyError(msg) && /insufficient|credit\/quota habis|credit.*(?:empty|exhausted|habis)|balance.*(?:low|empty|insufficient|habis)|tidak cukup|tidak mencukupi|saldo.*kurang|kurang.*saldo|CHARGE_FAILED|charge.?failed|payment.?required|余额不足|余额不够|积分不足|账户余额|欠费/i.test(msg)
-}
-
-export function isRoboneoTokenError(msg: string): boolean {
-  return isRoboneoCredentialError(msg) || isRoboneoBalanceError(msg)
-}
-
-export function isRoboneoRotatableError(msg: string): boolean {
-  return isRoboneoCredentialError(msg) || isRoboneoBalanceError(msg)
-}
-
-export function isRoboneoBusyError(msg: string): boolean {
-  return /busy|sibuk|try again|later|overload|capacity|queue|系统繁忙|请稍后|拥挤/i.test(msg)
-}
+// Predikat error murni tinggal di lib/providerErrorPatterns.ts supaya modul
+// yang hanya butuh klasifikasi error tidak menarik seluruh klien Roboneo ke
+// bundle awal. Re-export di sini supaya import lama tetap jalan.
+export {
+  isRoboneoSafetyError,
+  isRoboneoCredentialError,
+  isRoboneoBalanceError,
+  isRoboneoTokenError,
+  isRoboneoRotatableError,
+  isRoboneoBusyError,
+} from './providerErrorPatterns'
 
 const ROBONEO_MOTION_MIN_CREDITS_KEY = 'arkxmotion.roboneo.motionMinCredits'
 const DEFAULT_MOTION_MIN_CREDITS = 85

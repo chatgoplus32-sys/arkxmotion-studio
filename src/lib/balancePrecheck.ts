@@ -1,5 +1,6 @@
-import { checkRoboneoBalance } from '@/lib/roboneo'
-import { getGalleri5AuthHeaders, checkGalleri5Balance } from '@/lib/galleri5'
+// Klien provider (roboneo/galleri5/dll.) HANYA di-import dinamis di fungsi
+// yang membutuhkannya — modul ini sempat menarik roboneo+galleri5 ke bundle
+// awal lewat BalanceBadge → barrel components/ui.
 import { useProviderManager } from '@/stores/providerManager'
 
 export interface BalancePrecheckResult {
@@ -138,6 +139,7 @@ export async function precheckRoboneoBalance(minCredits: number): Promise<Balanc
     .sort((a, b) => (b.balance ?? 0) - (a.balance ?? 0))
 
   let bestBalance: number | null = null
+  const { checkRoboneoBalance } = await import('@/lib/roboneo')
   for (const k of candidates) {
     try {
       const res = await checkRoboneoBalance(k.key)
@@ -211,6 +213,7 @@ export async function precheckOneOverBalance(minCredits: number): Promise<Balanc
  * hanya mengembalikan headers bila ada key dengan balance cukup.
  */
 export async function precheckGalleri5Balance(minCredits: number): Promise<BalancePrecheckResult> {
+  const { getGalleri5AuthHeaders } = await import('@/lib/galleri5')
   const headers = await getGalleri5AuthHeaders(undefined, minCredits)
   if (headers) return { ok: true }
   return {
@@ -423,6 +426,7 @@ export async function refreshProviderBalance(
     const keys = store.keys.roboneo || []
     const key = keys.find((k) => k.status !== 'invalid' && k.status !== 'expired') || keys[0]
     if (!key) return { ok: false, error: 'Tidak ada token Roboneo di Providers.' }
+    const { checkRoboneoBalance } = await import('@/lib/roboneo')
     const res = await checkRoboneoBalance(key.key)
     if (!res.ok) return { ok: false, error: res.error || 'Gagal cek saldo Roboneo' }
     const bal = res.balance
@@ -474,6 +478,7 @@ export async function refreshProviderBalance(
     const key = keys.find((k) => k.status !== 'invalid' && k.status !== 'expired') || keys[0]
     if (!key) return { ok: false, error: 'Tidak ada token G5 AI Studio di Providers.' }
     try {
+      const { getGalleri5AuthHeaders, checkGalleri5Balance } = await import('@/lib/galleri5')
       // Tanpa tokenKey → pilih key aktif dari localStorage (aman setelah token di-rotate)
       const headers = await getGalleri5AuthHeaders(undefined, 0)
       if (!headers) return { ok: false, error: 'Gagal resolve auth G5 AI Studio.' }

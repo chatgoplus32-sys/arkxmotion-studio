@@ -6,8 +6,6 @@ import { useAuthStore } from '@/stores/authStore'
 import { useProviderManager } from '@/stores/providerManager'
 import {
   getActiveTasks,
-  forceStopTask,
-  forceStopAllTasks,
   clearResults,
   clearLogs,
   clearAllTasks,
@@ -17,6 +15,7 @@ import {
   type CompletedResult,
   type LogEntry,
 } from '@/lib/backgroundTasks'
+import { forceStopTask, forceStopAllTasks } from '@/lib/backgroundPolling'
 import { useToastStore } from '@/stores/toastStore'
 import { logAudit, getAuditLog, clearAuditLog } from '@/lib/auditLog'
 import { useTheme, type ThemePreference } from '@/lib/theme'

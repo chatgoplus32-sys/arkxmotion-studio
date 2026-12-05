@@ -142,22 +142,10 @@ export function isNexabotRelayIdentityError(status: number | null | undefined, t
 /** Berapa kali satu request boleh diulang setelah sesi app diperbarui. */
 const MAKS_ULANG_IDENTITAS = 3
 
-/**
- * Apakah kegagalan ini alasan untuk mencoba kunci NexaBot berikutnya?
- *
- * Dipakai tokenRotation. Dua kelas error dikecualikan karena kuncinya terbukti
- * sehat: hasil yang gagal diunduh/simpan (job-nya sudah selesai dengan kunci
- * itu) dan sesi APP yang kedaluwarsa di tengah job. Merotasi keduanya berarti
- * mengirim job baru di atas job yang sudah dibayar — kredit terpotong dua kali
- * dan videonya ditinggalkan.
- */
-export function isNexabotRotatableError(error: unknown): boolean {
-  const name = (error as any)?.name
-  if (name === 'NexabotResultError' || name === 'NexabotAppSessionError') return false
-  return /unauthorized|forbidden|invalid.*key|key.*invalid|expired|401|403|api.*key|cookie|session|kedaluwarsa|login|bukan JSON/i.test(
-    String((error as any)?.message || error),
-  )
-}
+// Predikat error murni tinggal di lib/providerErrorPatterns.ts supaya modul
+// yang hanya butuh klasifikasi error tidak menarik seluruh klien NexaBot ke
+// bundle awal. Re-export di sini supaya import lama tetap jalan.
+export { isNexabotRotatableError } from './providerErrorPatterns'
 
 /**
  * Sesi app mati di tengah job.

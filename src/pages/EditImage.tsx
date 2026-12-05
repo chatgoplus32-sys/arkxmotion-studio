@@ -16,7 +16,8 @@ import { chargeSeaviWallet, refundSeaviWallet, fetchSeaviWallet } from '@/lib/se
 import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRemainingLabel, nexabotFreeForModel, nexabotPreferServerKey, NEXABOT_PRICE_FALLBACK, type NexabotWallet } from '@/lib/nexabotWallet'
 import { formatRp } from '@/lib/payment'
 import { normalizeImage } from '@/lib/roboneo'
-import { addBgLog, getLogs, addResult, removeResult, startBackgroundPolling, persistResultToR2, clearLogs as clearBgLogs, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
+import { addBgLog, getLogs, addResult, removeResult, persistResultToR2, clearLogs as clearBgLogs, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
+import { startBackgroundPolling } from '@/lib/backgroundPolling'
 import { loadVideoBlob } from '@/lib/videoStorage'
 
 type EditProvider = 'riverside' | 'nexabot' | 'runninghub' | 'seavi' | 'freebeat'

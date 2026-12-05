@@ -14,9 +14,9 @@ import { lazyWithRetry } from '@/lib/lazyWithRetry'
 import { initChunkErrorInterceptor } from '@/lib/chunkInterceptor'
 import { useProviderManager } from '@/stores/providerManager'
 import { useToastStore } from '@/stores/toastStore'
-import { isRiversideJwtNearExpiry, refreshRiversideJwt } from '@/lib/riverside'
-import { pollAutoSyncQueues } from '@/lib/tokenAutoSync'
-import { startNexabotSessionMonitor } from '@/lib/nexabotSessionMonitor'
+// Riverside / tokenAutoSync / nexabotSessionMonitor TIDAK di-import statis:
+// ketiganya menarik klien provider (nexabot, riverside, dsb.) ke bundle awal.
+// Masing-masing di-import dinamis di dalam useEffect di bawah, setelah mount.
 
 import LandingPage from '@/pages/LandingPage'
 import LoginPage from '@/pages/Login'
@@ -153,17 +153,26 @@ export default function App() {
   // Riverside: auto-refresh JWT session yang mendekati expired (hanya untuk
   // key bertipe refresh-token / AMf-; JWT session murni di-refresh oleh
   // extension keep-alive lewat auto-sync di bawah, jadi di sini dilewati).
+  // Modul riverside di-import dinamis dan HANYA bila ada key Riverside yang
+  // punya refreshToken — tanpa itu chunk-nya tidak pernah diunduh.
   useEffect(() => {
+    let cancelled = false
     const refreshExpiring = async () => {
       const pm = useProviderManager.getState()
       const keys = pm.keys.riverside || []
-      for (const k of keys) {
-        if (k.status === 'invalid' || k.status === 'expired') continue
+      const refreshable = keys.filter(
+        (k) => k.refreshToken && k.status !== 'invalid' && k.status !== 'expired'
+      )
+      if (refreshable.length === 0) return
+      const { isRiversideJwtNearExpiry, refreshRiversideJwt } = await import('@/lib/riverside')
+      if (cancelled) return
+      for (const k of refreshable) {
         if (!isRiversideJwtNearExpiry(k.key)) continue
         // Tanpa refresh token tersimpan, serahkan ke auto-sync extension
         // (token baru masuk antrian tiap ±4 menit) — jangan warn spam.
         if (!k.refreshToken) continue
         const result = await refreshRiversideJwt(k.key, k.refreshToken)
+        if (cancelled) return
         if (result.ok && result.token) {
           pm.replaceKey('riverside', k.id, result.token, k.refreshToken)
           addToast('🔄 Token Riverside auto-refresh berhasil', 'success')
@@ -176,7 +185,7 @@ export default function App() {
     // Jalankan sekali saat app load, lalu tiap 30 detik (lebih cepat dari 60)
     refreshExpiring()
     const timer = setInterval(refreshExpiring, 30000)
-    return () => clearInterval(timer)
+    return () => { cancelled = true; clearInterval(timer) }
   }, [addToast])
 
   // Auto-sync extension→app untuk provider token pendek (Riverside, Roboneo,
@@ -184,9 +193,14 @@ export default function App() {
   // app polling tiap 10 detik: token baru otomatis mengganti key yang expired,
   // LALU LANGSUNG menjalankan Cek Limit & Status untuk key tsb (balance &
   // pool summary segar), plus toast + badge sidebar + riwayat pergantian.
+  // Modul tokenAutoSync di-import dinamis setelah mount (dan dilewati bila
+  // belum login — poller-nya memang langsung return tanpa token).
   useEffect(() => {
     let cancelled = false
     const run = async () => {
+      if (cancelled) return
+      if (!useAuthStore.getState().token) return
+      const { pollAutoSyncQueues } = await import('@/lib/tokenAutoSync')
       if (cancelled) return
       await pollAutoSyncQueues()
     }
@@ -220,9 +234,17 @@ export default function App() {
   // NexaBot bisa berjalan menit-an, dan sesi yang mati di tengah job memaksa
   // fallback ke API key pay-as-you-go (0,3 cr/video Omni Flash 1.2). Probe tiap
   // 5 menit + langsung saat cookie baru masuk dari extension (`aatools:keys-changed`).
+  // Modul monitor (+ klien nexabot di baliknya) di-import dinamis setelah mount.
   useEffect(() => {
-    const stop = startNexabotSessionMonitor()
-    return stop
+    let cancelled = false
+    let stop: (() => void) | undefined
+    void import('@/lib/nexabotSessionMonitor')
+      .then((m) => {
+        if (cancelled) return
+        stop = m.startNexabotSessionMonitor()
+      })
+      .catch(() => {})
+    return () => { cancelled = true; stop?.() }
   }, [])
   useEffect(() => {
     const onStart = (e: TouchEvent) => { startX.current = e.touches[0].clientX }
