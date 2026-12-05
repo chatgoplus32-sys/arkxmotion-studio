@@ -93,9 +93,9 @@ test('dashboard: Quick Generate tetap menjadi satu-satunya blok shortcut', () =>
   }
 })
 
-test('kartu ringkasan sejajar: baris nilai setinggi tetap, nama paket lebih kecil', () => {
-  assert.ok(DASHBOARD.includes('h-7 items-center'), 'Baris nilai kartu ringkasan tidak setinggi tetap')
-  assert.ok(DASHBOARD.includes("c.isText ? 'text-[15px]'"), 'Nilai teks (nama paket) tidak memakai ukuran lebih kecil')
+test('kartu ringkasan sejajar: baris nilai setinggi minimal tetap, nama paket lebih kecil', () => {
+  assert.ok(DASHBOARD.includes('min-h-7 items-center'), 'Baris nilai kartu ringkasan tidak setinggi minimal tetap')
+  assert.ok(DASHBOARD.includes("c.isText ? 'text-sm sm:text-[15px]'"), 'Nilai teks (nama paket) tidak memakai ukuran lebih kecil')
 })
 
 test('routeMeta sejalan dengan sidebar (label & grup)', () => {

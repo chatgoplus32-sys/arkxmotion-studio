@@ -398,7 +398,7 @@ export default function DashboardPage() {
       {/* ============ STATS ROW ============ */}
       {genStats === null ? (
         <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
-          {[1, 2, 3, 4].map(i => <div key={i} className="panel h-[92px] animate-pulse" />)}
+          {[1, 2, 3, 4].map(i => <div key={i} className="panel h-[110px] animate-pulse sm:h-[92px]" />)}
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
@@ -408,18 +408,28 @@ export default function DashboardPage() {
             { label: 'Total Generate', value: genStats.totalGenerates || 0, icon: Video, tone: 'text-primary', grad: 'from-primary/20 to-transparent' },
             { label: 'Success Rate', value: genStats.successRate || 0, suffix: '%', icon: Target, tone: 'text-success', grad: 'from-success/20 to-transparent' },
           ].map((c, i) => (
-            <div key={c.label} className={`panel group overflow-hidden p-4 transition duration-300 hover:-translate-y-0.5 hover:border-primary/30`} style={{ animationDelay: `${i * 50}ms` }}>
+            <div key={c.label} className={`panel group overflow-hidden p-3 transition duration-300 hover:-translate-y-0.5 hover:border-primary/30 sm:p-4`} style={{ animationDelay: `${i * 50}ms` }}>
               <span className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${c.grad} opacity-70`} aria-hidden />
-              <div className="relative flex items-center gap-3">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-border bg-background/50">
+              {/* Di layar HP kartu hanya ~174px lebar; layout horizontal lama
+                  (ikon 40px + gap + padding) menyisakan ~90px untuk teks,
+                  sehingga label "CREDITS TERPAKAI" dan nilai "Unlimited
+                  Member Pro" terpotong elipsis ("CREDITS T…", "Unlimited
+                  M…"). Di bawah sm isi kartu ditumpuk vertikal agar teks
+                  memakai lebar penuh kartu; mulai sm kembali horizontal
+                  seperti semula. Tanpa pemotongan elipsis: label/nilai yang
+                  panjang membungkus ke baris berikut, bukan hilang. */}
+              <div className="relative flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-background/50 sm:h-10 sm:w-10">
                   <c.icon className={`h-4 w-4 ${c.tone}`} />
                 </span>
-                <span className="min-w-0">
-                  <span className="eyebrow block truncate">{c.label}</span>
-                  {/* Baris nilai setinggi tetap (h-7) agar keempat kartu sejajar;
-                      nilai teks (nama paket) memakai ukuran lebih kecil supaya
-                      muat satu baris, bukan membungkus/menggeser kartu. */}
-                  <span className={`mt-0.5 flex h-7 items-center truncate font-black leading-tight ${c.isText ? 'text-[15px]' : 'text-xl'} ${c.tone}`}>
+                <span className="w-full min-w-0">
+                  <span className="eyebrow block">{c.label}</span>
+                  {/* Baris nilai setinggi minimal tetap (min-h-7) agar keempat
+                      kartu sejajar di desktop; min-h (bukan h) supaya nilai
+                      yang membungkus dua baris di HP tidak terpotong.
+                      Nilai teks (nama paket) memakai ukuran lebih kecil
+                      supaya muat satu baris. */}
+                  <span className={`mt-0.5 flex min-h-7 items-center break-words font-black leading-tight ${c.isText ? 'text-sm sm:text-[15px]' : 'text-xl'} ${c.tone}`}>
                     {c.isText ? c.value : <><AnimatedCounter value={c.value as number} />{c.suffix || ''}</>}
                   </span>
                 </span>
