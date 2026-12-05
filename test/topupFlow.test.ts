@@ -2,9 +2,11 @@
 //   1. Top up RunningHub DITUTUP: POST /topup → 410, tidak ada baris baru;
 //      jalur manual provider-topup juga menolak runninghub (410). Saldo,
 //      riwayat, /deduct & /refund tetap jalan (GET /balance 200).
-//   2. Member bisa cek pembayaran sendiri: POST /api/payments/check-mine
-//      (auth, throttle 30 detik) memicu poll VelianPay yang sama dengan
-//      webhook/poller — baris lunas milik member ikut ter-approve.
+//   2. Tombol cek manual member DIHAPUS (James, 2026-12-05): tidak ada lagi
+//      POST /api/payments/check-mine maupun komponen PaidCheckButton —
+//      alurnya murni scan QRIS lalu tunggu auto-approve (webhook VelianPay
+//      + poller server + auto-refresh halaman tiap 8 detik). Segel di bawah
+//      mengunci penghapusan itu.
 //   3. Segel statis: RunningHub tidak ada lagi di daftar top up member
 //      (SaldoLayanan, MANUAL_PROVIDERS, halaman top up), halaman
 //      /topup/runninghub menampilkan pengumuman penutupan, dan tidak ada
@@ -137,47 +139,6 @@ test('jalur manual provider-topup juga menolak runninghub (410), roboneo tetap j
   assert.equal(ok.body.request.provider, 'roboneo')
 })
 
-// ── Tombol cek pembayaran member ────────────────────────────────────────────
-
-test('check-mine butuh login; tanpa pengajuan pending langsung dijawab tanpa poll', async () => {
-  const anon = await api('POST', '/api/payments/check-mine', {})
-  assert.equal(anon.status, 401)
-
-  const res = await api('POST', '/api/payments/check-mine', { token: userToken(1) })
-  assert.equal(res.status, 200, JSON.stringify(res.body))
-  assert.equal(res.body.hasPending, false)
-  assert.equal(res.body.approvedMine, 0)
-})
-
-test('check-mine di-throttle 30 detik per member', async () => {
-  const first = await api('POST', '/api/payments/check-mine', { token: userToken(2) })
-  assert.equal(first.status, 200)
-  const second = await api('POST', '/api/payments/check-mine', { token: userToken(2) })
-  assert.equal(second.status, 429, JSON.stringify(second.body))
-  assert.match(String(second.body.error || ''), /Terlalu sering/i)
-})
-
-test('check-mine meng-approve top up lunas milik member (saldo masuk)', async () => {
-  const userId = 3
-  db.prepare(
-    "INSERT INTO runninghub_topup (user_id, amount, unique_code, amount_total, proof_note, status) VALUES (?, ?, ?, ?, '', 'pending')",
-  ).run(userId, 25000, 137, 25137)
-  const row = db.prepare('SELECT id FROM runninghub_topup WHERE user_id = ?').get(userId) as { id: number }
-  db.prepare(
-    "INSERT INTO velianpay_payment (order_id, payment_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount, status) VALUES (?, ?, 'runninghub_topup', ?, ?, 25000, 137, 25137, 'pending')",
-  ).run('VP-TEST-1', 'PAY-TEST-1', row.id, userId)
-
-  const res = await api('POST', '/api/payments/check-mine', { token: userToken(userId) })
-  assert.equal(res.status, 200, JSON.stringify(res.body))
-  assert.equal(res.body.paid, 1)
-  assert.equal(res.body.approvedMine, 1)
-
-  const topup = db.prepare('SELECT status FROM runninghub_topup WHERE id = ?').get(row.id) as { status: string }
-  assert.equal(topup.status, 'approved')
-  const bal = db.prepare('SELECT balance FROM runninghub_balance WHERE user_id = ?').get(userId) as { balance: number }
-  assert.equal(bal.balance, 25137)
-})
-
 // ── Segel statis: RunningHub hilang dari alur top up member ────────────────
 
 const ROOT = path.join(__dirname, '..')
@@ -218,7 +179,7 @@ test('tidak ada lagi pesan "waiting admin approval" di respons top up dompet', (
   }
 })
 
-test('semua halaman top up dompet memakai tombol cek pembayaran member', () => {
+test('tidak ada lagi tombol cek pembayaran member (PaidCheckButton / check-mine)', () => {
   for (const f of [
     'NexaBotTopup',
     'SeaviTopup',
@@ -229,6 +190,13 @@ test('semua halaman top up dompet memakai tombol cek pembayaran member', () => {
     'MuseTopup',
   ]) {
     const s = src(`src/pages/${f}.tsx`)
-    assert.ok(s.includes('PaidCheckButton'), `${f} belum memakai PaidCheckButton`)
+    assert.ok(!s.includes('PaidCheckButton'), `${f} masih memakai PaidCheckButton`)
   }
+  assert.ok(!src('src/components/QrisPayment.tsx').includes('PaidCheckButton'), 'PaidCheckButton masih ada di QrisPayment.tsx')
+  assert.ok(!src('src/components/QrisPayment.tsx').includes('check-mine'), 'QrisPayment.tsx masih merujuk check-mine')
+  assert.ok(!src('server/routes/payments.ts').includes('check-mine'), 'endpoint check-mine masih ada di server/routes/payments.ts')
+  assert.ok(!src('server/routes/payments.ts').includes('CHECK_MINE_THROTTLE_MS'), 'throttle check-mine masih ada')
+  // Petunjuk auto-approve tetap ada: member cukup scan QRIS lalu menunggu.
+  const kie = src('src/pages/KieTopup.tsx')
+  assert.ok(kie.includes('Verifikasi berjalan otomatis'), 'petunjuk auto-approve hilang dari KieTopup')
 })

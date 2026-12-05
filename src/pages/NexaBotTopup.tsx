@@ -5,7 +5,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { Wallet, Clock, CheckCircle, XCircle, ExternalLink, Sparkles, Zap } from 'lucide-react'
 import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/payment'
-import { QrisPanel, VelianpayCheckoutButton, PaidCheckButton } from '@/components/QrisPayment'
+import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
 import {
   fetchNexabotWallet,
   nexabotPackageName,
@@ -436,7 +436,6 @@ export default function NexaBotTopupPage() {
           {submitted && !lunas && (
             <>
               <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
-          <PaidCheckButton token={token} onChecked={() => { fetchBalance(); fetchTopups() }} />
               {!(velianpay?.checkout_url || velianpay?.qris_image) && (
                 <QrisPanel
                   amountLabel={`${mode === 'package' ? `${pkg.label}` : 'Top up saldo'} · ${formatRp(submitted.amount)}`}

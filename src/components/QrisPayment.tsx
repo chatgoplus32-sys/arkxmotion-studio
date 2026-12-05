@@ -1,7 +1,5 @@
-import { useState } from 'react'
-import { ExternalLink, ArrowUpRight, QrCode, RefreshCw, MessageCircle, BadgeCheck } from 'lucide-react'
+import { ExternalLink, ArrowUpRight, QrCode, RefreshCw, MessageCircle } from 'lucide-react'
 import { adminWhatsappLink } from '@/lib/payment'
-import { useToastStore } from '@/stores/toastStore'
 
 /**
  * Panel bayar VelianPay.
@@ -56,70 +54,6 @@ export function VelianpayCheckoutButton({ url, payable, image }: { url?: string 
         </span>
       </div>
     </div>
-  )
-}
-
-/**
- * Tombol "Saya sudah bayar — cek sekarang" untuk halaman top up.
- *
- * Selama ini tombol "Sudah Bayar" di halaman top up cuma pindah layar —
- * member tidak punya cara memicu verifikasi; satu-satunya pemicu manual
- * adalah `/api/payments/check-now` (admin-only). Tombol ini memanggil
- * `POST /api/payments/check-mine` (member, throttle 30 detik) yang
- * menjalankan mesin poll VelianPay yang sama dengan webhook/poller, lalu
- * me-refresh daftar top up & saldo lewat `onChecked` supaya layar ikut
- * berubah saat saldo masuk. Tidak pernah mengkredit apa pun sendiri.
- */
-export function PaidCheckButton({
-  token,
-  onChecked,
-}: {
-  token: string | null | undefined
-  /** Dipanggil setelah cek selesai — halaman me-refresh top up & saldo. */
-  onChecked?: () => void
-}) {
-  const addToast = useToastStore((s) => s.addToast)
-  const [checking, setChecking] = useState(false)
-
-  const handleCheck = async () => {
-    if (!token || checking) return
-    setChecking(true)
-    try {
-      const res = await fetch('/api/payments/check-mine', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      })
-      const data = await res.json().catch(() => ({} as any))
-      if (res.status === 429) {
-        addToast(data.error || 'Terlalu sering — coba lagi sebentar lagi', 'error')
-      } else if (!res.ok) {
-        addToast(data.error || 'Gagal mengecek pembayaran', 'error')
-      } else if (data.approvedMine > 0) {
-        addToast(`Saldo masuk! ${data.approvedMine} pembayaran terverifikasi.`, 'success')
-      } else if (data.paid > 0) {
-        addToast('Pembayaran terverifikasi — saldo sedang masuk, cek riwayat di bawah.', 'success')
-      } else if (!data.hasPending) {
-        addToast('Tidak ada pengajuan top up yang menunggu.', 'info')
-      } else {
-        addToast('Belum terdeteksi lunas — kalau baru saja bayar, coba lagi sebentar lagi.', 'info')
-      }
-    } catch {
-      addToast('Network error — coba lagi', 'error')
-    }
-    setChecking(false)
-    onChecked?.()
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={handleCheck}
-      disabled={!token || checking}
-      className="mb-4 flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm font-semibold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
-    >
-      <BadgeCheck className={`h-4 w-4 ${checking ? 'animate-pulse' : ''}`} />
-      {checking ? 'Mengecek pembayaran…' : 'Saya sudah bayar — cek sekarang'}
-    </button>
   )
 }
 

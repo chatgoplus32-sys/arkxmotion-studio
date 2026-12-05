@@ -6,7 +6,7 @@ import { useToastStore } from '@/stores/toastStore'
 import { Wallet, Clock, CheckCircle, XCircle, ExternalLink } from 'lucide-react'
 import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/payment'
 import { usePosbotPricing, posbotPriceRange, posbotImageRange } from '@/lib/posbotPricing'
-import { QrisPanel, VelianpayCheckoutButton, PaidCheckButton } from '@/components/QrisPayment'
+import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
 import { fetchPosbotWallet, POSBOT_PRESET_FALLBACKS } from '@/lib/posbotWallet'
 
 const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up saldo PosBot')
@@ -243,7 +243,6 @@ export default function PosBotTopupPage() {
           sub="Klik Bayar → checkout VelianPay, nominal TEPAT & terverifikasi otomatis"
         >
           <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
-          <PaidCheckButton token={token} onChecked={() => { void fetchWallet(); void fetchTopups() }} />
 
           {!(velianpay?.checkout_url || velianpay?.qris_image) && (
             <QrisPanel

@@ -5,7 +5,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { Wallet, Clock, CheckCircle, XCircle, ExternalLink } from 'lucide-react'
 import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/payment'
-import { QrisPanel, VelianpayCheckoutButton, PaidCheckButton } from '@/components/QrisPayment'
+import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
 import { fetchKieWallet, KIE_PRESET_FALLBACKS } from '@/lib/kieWallet'
 
 const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up saldo Kie AI')
@@ -240,7 +240,6 @@ export default function KieTopupPage() {
           sub="Klik Bayar → checkout VelianPay, nominal TEPAT & terverifikasi otomatis"
         >
           <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
-          <PaidCheckButton token={token} onChecked={() => { void fetchWallet(); void fetchTopups() }} />
 
           {!(velianpay?.checkout_url || velianpay?.qris_image) && (
             <QrisPanel

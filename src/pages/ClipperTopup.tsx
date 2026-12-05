@@ -6,7 +6,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { Wallet, Clock, CheckCircle, XCircle, ExternalLink, Infinity as InfinityIcon, Sparkles } from 'lucide-react'
 import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/payment'
-import { QrisPanel, VelianpayCheckoutButton, PaidCheckButton } from '@/components/QrisPayment'
+import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
 import {
   fetchClipperWallet, fetchClipperTopups, submitClipperTopup, formatClipperWib,
   CLIPPER_PRESET_FALLBACKS, CLIPPER_MIN_TOPUP_FALLBACK, CLIPPER_MAX_TOPUP_FALLBACK, CLIPPER_UNLIMITED_FALLBACK,
@@ -260,7 +260,6 @@ export default function ClipperTopupPage() {
       {step === 'pay' && (
         <Section title="Pembayaran via QRIS VelianPay" sub="Nominal TEPAT & terverifikasi otomatis">
           <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
-          <PaidCheckButton token={token} onChecked={() => { void fetchWallet(); void fetchTopups() }} />
 
           {!(velianpay?.checkout_url || velianpay?.qris_image) && (
             <QrisPanel
