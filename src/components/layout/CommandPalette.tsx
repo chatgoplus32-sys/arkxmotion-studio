@@ -39,7 +39,7 @@ const COMMANDS: CmdItem[] = [
   { id: 'plugins', label: 'Plugins', keywords: ['plugin','ekstensi','extension'], route: '/plugins', icon: Puzzle, group: 'Navigasi' },
   { id: 'motion', label: 'Motion Control', keywords: ['motion','dance','gerakan','transfer'], route: '/generate/motion', icon: Video, group: 'Generate' },
   { id: 'image-to-video', label: 'Image to Video', keywords: ['image','gambar','animate','foto'], route: '/generate/image-to-video', icon: Image, group: 'Generate' },
-  { id: 'video-upscale', label: 'Video Upscale', keywords: ['upscale','4k','hd','video'], route: '/generate/video-upscaler', icon: Waves, group: 'Generate' },
+  { id: 'video-upscale', label: 'Video Upscale (RunningHub)', keywords: ['upscale','4k','hd','video','runninghub'], route: '/generate/video-upscaler', icon: Waves, group: 'Generate' },
   { id: 'upscaler', label: 'AI Upscaler', keywords: ['upscale','enhance','4k','foto'], route: '/generate/upscaler', icon: Wand2, group: 'Generate' },
   { id: 'song-cover', label: 'AI Song Cover', keywords: ['song','cover','musik','lagu'], route: '/generate/song-cover', icon: Music, group: 'Generate', proOnly: true },
   { id: 'voice-over', label: 'Voice Over', keywords: ['vo','voice','tts','suara'], route: '/generate/voice-over', icon: Mic, group: 'Generate' },

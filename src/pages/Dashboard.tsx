@@ -16,7 +16,7 @@ import {
   BarChart3, Target, Clock3, Coins, RefreshCw, Loader2,
   CheckCircle2, Gauge, ChevronRight,
   Play, Crown, Sparkles, Gift, Headphones, ArrowUpRight, Scissors,
-  MessageCircle, ArrowUp, BookOpen, Shield, FolderOpen,
+  MessageCircle, ArrowUp, BookOpen, Shield,
   Send, X, Lock
 } from 'lucide-react'
 
@@ -154,14 +154,6 @@ const QUICK_TOOLS = [
   { label: 'Voice Over', desc: 'AI voice · podcast & karaoke', icon: <Music className="h-6 w-6" />, href: '/generate/voice-over', grad: 'from-primary to-violet' },
   { label: 'AI Upscaler', desc: 'Upscale & retouch foto', icon: <Wand2 className="h-6 w-6" />, href: '/generate/upscaler', grad: 'from-violet to-purple-400' },
   { label: 'Music Generator', desc: 'Buat musik dengan AI', icon: <Music className="h-6 w-6" />, href: '/generate/music-generator', grad: 'from-amber-500 to-warning' },
-]
-
-// Aksi tersering di hero — sengaja subset dari QUICK_TOOLS, bukan mengulang semuanya.
-const HERO_ACTIONS = [
-  { label: 'Motion Control', desc: 'Video → karakter AI', icon: <Scissors className="h-5 w-5" />, href: '/generate/motion', grad: 'from-sky-500 to-primary' },
-  { label: 'Image to Video', desc: 'Foto jadi video', icon: <Video className="h-5 w-5" />, href: '/generate/image-to-video', grad: 'from-violet to-fuchsia-500' },
-  { label: 'Edit Image', desc: 'Edit gambar AI', icon: <Image className="h-5 w-5" />, href: '/generate/edit-image', grad: 'from-emerald-500 to-success' },
-  { label: 'Hasil Saya', desc: 'Semua karyamu', icon: <FolderOpen className="h-5 w-5" />, href: '/hasil', grad: 'from-primary to-violet' },
 ]
 
 function timeAgo(iso: string): string {
@@ -339,7 +331,7 @@ export default function DashboardPage() {
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 right-[-14%] hidden h-full w-[48%] object-cover object-[62%_38%] opacity-20 sm:block"
         />
-        <div className="relative grid gap-6 p-5 sm:p-7 lg:grid-cols-[minmax(0,1fr)_420px] lg:items-center">
+        <div className="relative p-5 sm:p-7">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.24em] text-primary">
@@ -379,45 +371,25 @@ export default function DashboardPage() {
               </span>
             </div>
           </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            {HERO_ACTIONS.map((a) => (
-              <button key={a.label} onClick={() => navigate(a.href)} className="group relative overflow-hidden rounded-2xl border border-border bg-background/40 p-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-elevated/70 hover:shadow-[0_14px_36px_-20px_rgba(34,167,240,0.9)]">
-                <span className={`grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br ${a.grad} text-white icon-glow transition-transform group-hover:scale-110`}>{a.icon}</span>
-                <span className="mt-2.5 block text-[12px] font-bold leading-tight">{a.label}</span>
-                <span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground">{a.desc}</span>
-              </button>
-            ))}
-          </div>
         </div>
       </section>
 
       {/* ============ ONBOARDING (user baru / belum pernah generate) ============ */}
+      {/* Dulu 3 kartu langkah yang menautkan ulang tool yang sama dengan
+          Quick Generate di bawah — sekarang satu banner ramping yang hanya
+          mengarah ke /quick-start. Isi panduannya tetap ada di sana. */}
       {!hasData && (
         <section className="panel relative overflow-hidden rounded-2xl p-5">
           <div className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-violet/15 blur-3xl" />
-          <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="max-w-[400px]">
-              <div className="eyebrow flex items-center gap-1.5 text-primary"><Sparkles className="h-3.5 w-3.5" /> Mulai 3 Langkah</div>
-              <h2 className="mt-1.5 text-[17px] font-bold leading-snug">
-                Hanya 2 menit dari pertama kali buka sampai dapat <span className="brand-text">video AI kamu sendiri</span>.
+          <div className="relative flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <div className="eyebrow flex items-center gap-1.5 text-primary"><Sparkles className="h-3.5 w-3.5" /> Baru di sini?</div>
+              <h2 className="mt-1.5 text-[15px] font-bold leading-snug">
+                Ikuti panduan 3 langkah — dari pertama buka sampai dapat <span className="brand-text">video AI kamu sendiri</span> dalam 2 menit.
               </h2>
             </div>
-            <div className="flex flex-wrap items-stretch gap-2 sm:gap-3">
-              {[
-                { n: '1', title: 'Pilih Tool', sub: 'Motion · Image · Bulk', href: '/generate/motion' },
-                { n: '2', title: 'Upload & Isi', sub: 'Foto / video / teks', href: '/generate/image-to-video' },
-                { n: '3', title: 'Generate!', sub: 'AI proses & hasil siap', href: '/quick-start' },
-              ].map(s => (
-                <button key={s.n} onClick={() => navigate(s.href)} className="group flex w-[100px] flex-col items-center gap-1.5 rounded-xl border border-border bg-background/40 px-2 py-3 text-center transition-all hover:border-primary/40 hover:bg-elevated/70 sm:w-[130px]">
-                  <span className="grid h-8 w-8 place-items-center rounded-full brand-gradient text-[13px] font-black text-white">{s.n}</span>
-                  <span className="text-[11px] font-bold">{s.title}</span>
-                  <span className="text-[9px] leading-tight text-muted-foreground">{s.sub}</span>
-                </button>
-              ))}
-            </div>
-            <button onClick={() => navigate('/quick-start')} className="hidden shrink-0 items-center gap-1.5 self-start rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-[10px] font-bold text-primary transition hover:border-primary/50 lg:inline-flex">
-              Panduan lengkap <ArrowRight className="h-3 w-3" />
+            <button onClick={() => navigate('/quick-start')} className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-[11px] font-bold text-primary transition hover:border-primary/50 sm:self-center">
+              Lihat Panduan 3 Langkah <ArrowRight className="h-3 w-3" />
             </button>
           </div>
         </section>
@@ -444,7 +416,10 @@ export default function DashboardPage() {
                 </span>
                 <span className="min-w-0">
                   <span className="eyebrow block truncate">{c.label}</span>
-                  <span className={`mt-0.5 block truncate text-xl font-black leading-tight ${c.tone}`}>
+                  {/* Baris nilai setinggi tetap (h-7) agar keempat kartu sejajar;
+                      nilai teks (nama paket) memakai ukuran lebih kecil supaya
+                      muat satu baris, bukan membungkus/menggeser kartu. */}
+                  <span className={`mt-0.5 flex h-7 items-center truncate font-black leading-tight ${c.isText ? 'text-[15px]' : 'text-xl'} ${c.tone}`}>
                     {c.isText ? c.value : <><AnimatedCounter value={c.value as number} />{c.suffix || ''}</>}
                   </span>
                 </span>
