@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { hasAudioStream, muxAudioArgs, parseDurationSeconds, replaceAudioArgs } from '../src/lib/ffmpeg-compress.ts'
+import { hasAudioStream, jadwalSubtitle, muxAudioArgs, parseDurationSeconds, pecahSubtitle, replaceAudioArgs, replaceAudioSubtitleArgs } from '../src/lib/ffmpeg-compress.ts'
 
 const VIDEO_ONLY = [
   'Input #0, mov,mp4,m4a,3gp,3g2,mj2, from "motion_result.mp4":',
@@ -75,4 +75,29 @@ test('replaceAudioArgs: voice-over pendek diberi silence sampai tepat 15 detik',
 test('replaceAudioArgs: voice-over kepanjangan dipercepat seperlunya, bukan dipotong kasar', () => {
   const args = replaceAudioArgs('scene.mp4', 'voice.wav', 'out.mp4', 15, 18)
   assert.ok(args.includes('aresample=48000,atempo=1.2000,apad=whole_dur=15.000,atrim=0:15.000,asetpts=N/SR/TB'))
+})
+
+test('subtitle: voiceover dipecah pendek dan dijadwalkan proporsional', () => {
+  const teks = 'Air kotor disaring berlapis lapis sampai akhirnya jernih dan aman untuk diminum setiap hari'
+  const potongan = pecahSubtitle(teks)
+  assert.ok(potongan.length >= 2)
+  assert.ok(potongan.every((t) => t.split(' ').length <= 6))
+  const jadwal = jadwalSubtitle(teks, 12)
+  assert.equal(jadwal[0].mulai, 0)
+  assert.equal(jadwal[jadwal.length - 1].selesai, 12)
+  for (let i = 1; i < jadwal.length; i++) assert.equal(jadwal[i].mulai, jadwal[i - 1].selesai)
+  assert.deepEqual(jadwalSubtitle('', 12), [])
+})
+
+test('replaceAudioSubtitleArgs: overlay PNG per potongan + audio tetap 15 detik', () => {
+  const jadwal = jadwalSubtitle('Halo dunia ini contoh subtitle otomatis untuk video', 10)
+  const nama = jadwal.map((_, i) => `sub_${i}.png`)
+  const args = replaceAudioSubtitleArgs('scene.mp4', 'voice.wav', nama, jadwal, 'out.mp4', 15, 10)
+  assert.deepEqual(args.slice(0, 4), ['-i', 'scene.mp4', '-i', 'voice.wav'])
+  for (const n of nama) assert.ok(args.includes(n))
+  const filter = args[args.indexOf('-filter_complex') + 1]
+  assert.ok(filter.includes("overlay=0:H-h:enable='between(t,0.000,"))
+  assert.ok(filter.includes('[vout]'))
+  assert.ok(filter.includes('apad=whole_dur=15.000'))
+  assert.ok(args.includes('libx264'))
 })

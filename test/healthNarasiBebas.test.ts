@@ -196,3 +196,10 @@ test('mode narasi bebas: TTS disiapkan sebelum saldo video dipotong', () => {
   const videoAt = PAGE.indexOf('const hasil = await runOmniBatchScene', loopAt)
   assert.ok(loopAt > 0 && ttsAt > loopAt && videoAt > ttsAt, 'TTS harus disiapkan sebelum generate video berbayar')
 })
+
+test('mode narasi bebas: preview suara dan subtitle otomatis tersedia', () => {
+  assert.ok(PAGE.includes('Dengar contoh suara'), 'tombol preview suara tidak ditemukan')
+  assert.ok(PAGE.includes('dengarPreviewVoice'), 'handler preview suara tidak ditemukan')
+  assert.ok(PAGE.includes('Subtitle otomatis'), 'toggle subtitle otomatis tidak ditemukan')
+  assert.ok(PAGE.includes('omniSubtitle ? { subtitleText:'), 'subtitle tidak diteruskan ke penempel audio')
+})

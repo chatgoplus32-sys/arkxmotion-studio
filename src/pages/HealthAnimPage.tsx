@@ -378,6 +378,18 @@ const HealthAnimTool = () => {
     setOmniNarasiVoice(voice);
     try { localStorage.setItem('arkxHealthNarasiVoice', voice); } catch {}
   };
+  // Preview suara: dengar contoh narator terpilih sebelum generate.
+  const [loadingPreviewVoice, setLoadingPreviewVoice] = useState(false);
+  const [previewVoiceUrl, setPreviewVoiceUrl] = useState('');
+  const previewVoiceUrlRef = useRef('');
+  // Subtitle otomatis dibakar ke tiap scene Narasi Bebas (bisa dimatikan).
+  const [omniSubtitle, setOmniSubtitle] = useState<boolean>(() => {
+    try { return localStorage.getItem('arkxHealthNarasiSubtitle') !== '0'; } catch { return true; }
+  });
+  const pilihOmniSubtitle = (aktif: boolean) => {
+    setOmniSubtitle(aktif);
+    try { localStorage.setItem('arkxHealthNarasiSubtitle', aktif ? '1' : '0'); } catch {}
+  };
   const [omniScenes, setOmniScenes] = useState<{ scene: number; role: string; voiceover: string; visual: string; video_prompt: string }[]>([]);
   // Sumber scene yang sedang tampil. Ini penting bila user berpindah tab mode
   // setelah scene dibuat: perlakuan suara mengikuti asal scene, bukan tab aktif.
@@ -1073,6 +1085,27 @@ const HealthAnimTool = () => {
     return berkas;
   };
 
+  /** Putar contoh suara narator terpilih (memakai cache TTS yang sama). */
+  const dengarPreviewVoice = async () => {
+    if (loadingPreviewVoice) return;
+    setLoadingPreviewVoice(true);
+    setAppError('');
+    try {
+      const berkas = await buatVoiceoverNarasi(
+        `Halo, ini contoh suara ${omniNarasiVoice}. Suara ini akan dipakai tetap untuk semua scene narasi kamu.`,
+        omniNarasiVoice,
+      );
+      if (previewVoiceUrlRef.current) URL.revokeObjectURL(previewVoiceUrlRef.current);
+      const url = URL.createObjectURL(berkas);
+      previewVoiceUrlRef.current = url;
+      setPreviewVoiceUrl(url);
+    } catch (e: any) {
+      setAppError(e?.message || 'Preview suara gagal dibuat.');
+    } finally {
+      setLoadingPreviewVoice(false);
+    }
+  };
+
   // Loop berurutan atas index scene yang diminta; gabung otomatis bila SEMUA
   // scene berhasil (termasuk hasil retry). State di-update papan ke papan.
   //
@@ -1144,6 +1177,7 @@ const HealthAnimTool = () => {
                 audioScene.get(i) as File,
                 15,
                 (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
+                omniSubtitle ? { subtitleText: potongVoiceoverOmni(scene.voiceover) } : undefined,
               );
               const urlBersuara = URL.createObjectURL(berkasBersuara);
               omniBatchObjectUrlsRef.current.add(urlBersuara);
@@ -2004,6 +2038,20 @@ ATURAN MUTLAK:
                           ))}
                         </select>
                         <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Satu suara natural ini dipakai untuk semua scene. Audio bawaan tiap video diganti agar tipe suaranya tidak berubah-ubah.</p>
+                        <div className="mt-3 flex flex-wrap items-center gap-3">
+                          <button type="button" onClick={dengarPreviewVoice} disabled={loadingPreviewVoice || loadingOmni || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">
+                            {loadingPreviewVoice ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlayCircle className="w-4 h-4" />}
+                            {loadingPreviewVoice ? 'Membuat contoh suara…' : `Dengar contoh suara ${omniNarasiVoice}`}
+                          </button>
+                          {previewVoiceUrl ? <audio key={previewVoiceUrl} src={previewVoiceUrl} controls autoPlay className="h-10 max-w-full" /> : null}
+                        </div>
+                        <label className="mt-4 flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 cursor-pointer">
+                          <input type="checkbox" checked={omniSubtitle} onChange={e => pilihOmniSubtitle(e.target.checked)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="mt-0.5 h-5 w-5 shrink-0 accent-indigo-600" />
+                          <span>
+                            <span className="block text-sm font-bold text-slate-800">Subtitle otomatis</span>
+                            <span className="block text-[11px] text-slate-500 leading-relaxed mt-0.5">Teks voice-over tiap scene dibakar ke video dan tampil bergantian mengikuti narasi. Matikan bila ingin video bersih tanpa teks.</span>
+                          </span>
+                        </label>
                       </div>
                     </div>
                   ) : (
