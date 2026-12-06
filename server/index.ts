@@ -76,7 +76,7 @@ import watermarkEngineRoutes from './routes/watermarkEngine.js'
 import { UPLOAD_DIR, DISK_FILE_BASE, UPLOAD_RETENTION_DAYS, pruneOldUploads, freeDiskBytes, mediaStorageMode } from './lib/mediaStorage.js'
 import publicAutoClipRoutes from './routes/publicAutoClip.js'
 import publicFireflyRoutes from './routes/publicFirefly.js'
-import autoMotionTtsRoutes from './routes/autoMotionTts.js'
+import ttsRoutes from './routes/tts.js'
 import publicTiktokRoutes from './routes/publicTiktok.js'
 import { backupOnStartup, noteStartupBackupDisabled } from './backup.js'
 import { startBackupScheduler, getBackupStatus, runBackup } from './lib/backupR2.js'
@@ -229,9 +229,9 @@ app.use('/api/clipper-wallet', clipperWalletRoutes)
 app.use('/api/runninghub', runninghubDailyClaimRoutes)
 app.use('/api/chatgpt', chatgptRoutes)
 app.use('/api/public/autoclip', publicAutoClipRoutes)
-// Gemini TTS untuk /auto-motion/ (Explainer Studio). Halaman statis memanggil
-// same-origin /api/tts & /api/tts/status; gerbang Pro via cookie arkx_session.
-app.use('/api', autoMotionTtsRoutes)
+// Gemini TTS same-origin /api/tts & /api/tts/status (dipakai ARKX Animasi);
+// gerbang Pro via cookie arkx_session.
+app.use('/api', ttsRoutes)
 
 // Liveness probe must stay fast and independent of dependency/upstream checks.
 app.get("/api/health/live", (_req, res) => {
@@ -348,7 +348,7 @@ if (isProd && fs.existsSync(FRONTEND_DIR)) {
   // Gerbang Pro: aplikasi studio (konten premium) hanya untuk member Pro.
   // sw.js & manifest.json khusus PWA dilayani DI DALAM gerbang (bukan publik).
   // Tanpa ini berkas statis bisa di-Save Page As tanpa akun.
-  for (const dir of ['studio', 'auto-motion']) {
+  for (const dir of ['studio']) {
     app.use(
       `/${dir}`,
       requireProPage,

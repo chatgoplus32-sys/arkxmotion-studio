@@ -1,5 +1,5 @@
 /**
- * Gerbang halaman statis berlisensi (ARKX AUTO Studio & ARKX AUTO Motion).
+ * Gerbang halaman statis berlisensi (ARKX AUTO Studio).
  *
  * Halaman aplikasi penuh itu sebelumnya disajikan sebagai berkas publik —
  * siapa pun bisa Unduh/Save Page As tanpa akun. Gate ini memastikan hanya
@@ -50,7 +50,7 @@ a.sub{display:block;margin-top:14px;color:#5F6676;font-size:12px;text-decoration
 <body>
 <div class="card">
   <h1>Fitur Pro</h1>
-  <p>ARKX AUTO Studio &amp; ARKX AUTO Motion khusus member Pro. Upgrade sekali bayar untuk membuka kedua studio itu (dan Gemini Tools, AI Song Cover, H3 Music Avatar) — permanen.</p>
+  <p>ARKX AUTO Studio khusus member Pro. Upgrade sekali bayar untuk membuka studio itu (dan Gemini Tools, AI Song Cover, H3 Music Avatar) — permanen.</p>
   <a class="btn" href="/upgrade-pro">Upgrade ke Pro</a>
   <a class="sub" href="/login">Ganti akun</a>
 </div>

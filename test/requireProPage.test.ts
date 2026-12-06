@@ -1,4 +1,4 @@
-// Gerbang Pro untuk /studio/ & /auto-motion/ — berkas aplikasi penuh bukan
+// Gerbang Pro untuk /studio/ — berkas aplikasi penuh bukan
 // untuk umum. Diuji: tanpa cookie, non-Pro, Pro/admin, token yang dicabut
 // (logout/rotasi), dan token palsu — semua harus ditolak kecuali Pro/admin.
 import test from 'node:test'

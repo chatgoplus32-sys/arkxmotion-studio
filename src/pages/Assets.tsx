@@ -70,7 +70,6 @@ const RESULTS_PAGE_SOURCE: Record<CompletedResult['page'], string> = {
   'upscale-video': 'Upscale Video',
   'arkx-health': 'ARKX Animasi',
   'affiliate-automation': 'ARKX Affiliate Automation',
-  'auto-motion-v2': 'ARKX AUTO Motion V2',
   clipper: 'AI Video Clipper',
   'watermark-remover': 'Watermark Remover',
   'metadata-cleaner': 'Metadata Cleaner',

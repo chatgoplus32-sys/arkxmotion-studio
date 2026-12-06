@@ -22,3 +22,27 @@ test('enam fitur tersembunyi dihapus total: halaman, route, kode eksklusif', () 
   assert.ok(!baca('src/lib/genspark-tools.ts').includes('secondBrainAction'))
   assert.ok(!baca('server/index.ts').includes('publicDola'))
 })
+
+test('ARKX AUTO Motion lama + V2 dihapus total: halaman, route, berkas statis', () => {
+  for (const f of [
+    'src/pages/AutoMotionRedirect.tsx', 'src/pages/AutoMotionV2.tsx',
+    'src/lib/autoMotionV2.ts', 'test/autoMotionV2.test.ts',
+    'public/auto-motion/index.html', 'public/auto-motion',
+    'server/routes/autoMotionTts.ts',
+  ]) assert.ok(!ada(f), `${f} harus sudah dihapus`)
+  const app = baca('src/App.tsx')
+  for (const route of ['/generate/auto-motion', '/generate/auto-motion-v2']) {
+    assert.ok(!app.includes(`path="${route}"`), `route ${route} harus hilang`)
+  }
+  for (const f of [
+    'src/components/layout/Sidebar.tsx', 'src/components/layout/CommandPalette.tsx',
+    'src/lib/routeMeta.ts', 'src/lib/backgroundTasks.ts',
+    'src/components/layout/GenerationIndicator.tsx', 'src/pages/Assets.tsx', 'src/pages/Queue.tsx',
+    'src/components/auth/ProRoute.tsx', 'src/pages/UpgradePro.tsx', 'src/pages/LandingPage.tsx',
+    'src/pages/AdminMembership.tsx', 'server/index.ts', 'server/middleware/requireProPage.ts',
+  ]) assert.ok(!baca(f).includes('ARKX AUTO Motion'), `${f} tidak boleh menyebut ARKX AUTO Motion`)
+  assert.ok(!baca('server/index.ts').includes("'auto-motion'"), 'static auto-motion harus hilang dari server')
+  // Yang dipertahankan: tab GeminiTools dan endpoint TTS untuk ARKX Animasi.
+  assert.ok(app.includes('path="/generate/edit-video-auto-motion"'), 'tab GeminiTools harus tetap ada')
+  assert.ok(ada('server/routes/tts.ts'), 'endpoint /api/tts harus tetap ada')
+})
