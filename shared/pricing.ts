@@ -228,6 +228,10 @@ export const NEXABOT_PRICING_DEFAULTS = {
  */
 export const NEXABOT_MODEL_PRICES: Record<string, number> = {
   elevenlabs: 30,
+  // Veo 3.1 (endpoint /api/v1/veo, 0,05 kredit upstream): Rp100/generate
+  // keputusan operator 6 Des 2026.
+  veo_t2v: 100,
+  veo_i2v: 100,
 }
 
 /** Harga satu generate untuk model tertentu; fallback = tarif standar. */

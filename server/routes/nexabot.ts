@@ -2027,6 +2027,121 @@ router.post('/save/:id', authenticateToken, async (req: AuthRequest, res: Respon
   await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/jobs/${jobId}/download`)
 })
 
+// ── Veo 3.1 (endpoint khusus /api/v1/veo, docs 11 Nov 2026) ──
+// Mode t2v/i2v (1-3 gambar), durasi 4/6/8 detik, rasio 16:9/9:16, audio
+// native. Biaya upstream 0,05 kredit atau gratis dengan paket Veo Unlimited;
+// harga member Rp100/generate (shared/pricing.ts). Endpoint ini khusus API
+// key — sesi cookie tidak diterima upstream, jadi resolusi kredensial memakai
+// kunciSaja.
+router.post('/veo', async (req: Request, res: Response) => {
+  const body = req.body ?? {}
+  const mode = body.mode
+  if (mode !== 't2v' && mode !== 'i2v') {
+    return res.status(400).json({ ok: false, error: 'Mode Veo 3.1 harus t2v atau i2v.' })
+  }
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+  if (!prompt || prompt.length > 1500) {
+    return res.status(400).json({ ok: false, error: 'Prompt Veo 3.1 wajib diisi, maks 1500 karakter.' })
+  }
+  const duration = body.duration === undefined ? 8 : Number(body.duration)
+  if (![4, 6, 8].includes(duration)) {
+    return res.status(400).json({ ok: false, error: 'Durasi Veo 3.1 harus 4, 6, atau 8 detik.' })
+  }
+  const ratio = body.ratio === undefined ? 1 : Number(body.ratio)
+  if (![1, 2].includes(ratio)) {
+    return res.status(400).json({ ok: false, error: 'Rasio Veo 3.1 harus 1 (16:9) atau 2 (9:16).' })
+  }
+  const media = Array.isArray(body.media) ? body.media : []
+  if (mode === 'i2v' && (media.length < 1 || media.length > 3)) {
+    return res.status(400).json({ ok: false, error: 'Veo 3.1 i2v butuh 1-3 gambar referensi.' })
+  }
+
+  const auth = resolveUpstreamAuth(req, { membuatJob: true, kunciSaja: true })
+  if (auth.antrean) {
+    return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
+  }
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Veo 3.1 butuh API key NexaBot (sesi cookie tidak diterima).' })
+  }
+  const tiket = tiketServer(req, auth, 'submit')
+  if (!tiket.ok) {
+    lepasReservasi(auth.accountId)
+    return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
+  }
+
+  const upstreamBody: Record<string, any> = { mode, prompt, duration, ratio }
+  if (mode === 'i2v') upstreamBody.media = media
+  console.log(`[nexabot-local] POST /api/v1/veo (mode: ${mode}, ${duration}s)`)
+  const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/v1/veo`, {
+    method: 'POST',
+    headers: { ...auth.headers, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify(upstreamBody),
+  }, {
+    kredensialServer: auth.credential?.source === 'master',
+    credential: auth.credential,
+    accountId: auth.accountId,
+    cadangan: auth.cadangan && {
+      ...auth.cadangan,
+      url: `${NEXABOT_BASE}/api/v1/veo`,
+      body: JSON.stringify(upstreamBody),
+    },
+  })
+  lepasReservasi(auth.accountId)
+  if (hasil) {
+    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    if (!hasil.antreanPenuh) recordUpstreamUsage({
+      req,
+      route: 'veo',
+      statusCode: hasil.status,
+      bodyText: hasil.text,
+      credential: auth.kredensialKlien && hasil.credential === auth.credential
+        ? auth.kredensialKlien
+        : hasil.credential,
+    })
+  }
+})
+
+router.get('/veo/job/:id', async (req: Request, res: Response) => {
+  const jobId = String(req.params.id || '')
+  const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId, kunciSaja: true })
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
+  }
+  if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
+  const hasil = await relayUpstream(res, 'job', `${NEXABOT_BASE}/api/v1/veo/jobs/${jobId}`, {
+    method: 'GET',
+    headers: { ...auth.headers, 'Accept': 'application/json' },
+  }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
+  if (!hasil) return
+  if (hasil.status === 404) {
+    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job veo ${jobId} hilang (404) — kunci lane dilepas`)
+    lupakanAkunJob(jobId)
+    return
+  }
+  if (hasil.status >= 200 && hasil.status < 300) {
+    if (isNexabotJobFinishedText(hasil.text)) {
+      if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job veo ${jobId} selesai — kunci lane dilepas`)
+    } else {
+      touchNexabotJob(jobId)
+    }
+  }
+})
+
+router.get('/veo/download/:id', async (req: Request, res: Response) => {
+  const jobId = String(req.params.id || '')
+  const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId, kunciSaja: true })
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
+  }
+  if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
+  await streamHasilJob(res, jobId, `${NEXABOT_BASE}/api/v1/veo/jobs/${jobId}/download`, `nexabot-veo-${jobId}.mp4`, auth.headers)
+})
+
+router.post('/veo/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
+  const jobId = String(req.params.id || '')
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/veo/jobs/${jobId}/download`, { kunciSaja: true })
+})
+
 // ── Daftar mode/model yang tersedia ─────────────────────────────────────
 router.get('/modes', async (req: Request, res: Response) => {
   const auth = resolveUpstreamAuth(req, { bacaSaja: true })

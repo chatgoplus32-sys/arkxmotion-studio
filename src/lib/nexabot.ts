@@ -945,6 +945,70 @@ export async function submitNexabot(
   }
 }
 
+/**
+ * Submit Veo 3.1 (endpoint khusus /api/v1/veo lewat relay /veo).
+ * Mode t2v/i2v (1-3 gambar), durasi 4/6/8 detik, rasio 1=16:9 / 2=9:16.
+ * Khusus API key / kunci server — sesi cookie tidak diterima upstream.
+ * 429 (slot paket penuh / jeda 5 detik) aman diulang: belum ada job.
+ */
+export async function submitNexabotVeo(
+  params: { mode: 't2v' | 'i2v'; prompt: string; duration?: number; ratio?: number; media?: string[] },
+  authOverride?: NexabotAuth | string,
+  opts: NexabotRetryOptions = {}
+): Promise<NexabotSubmitResult> {
+  const auth = fillAuthFromStorage(normalizeAuth(authOverride))
+  const { apiKey, cookies } = normalizeValues(auth)
+  if (!apiKey && !auth.master) {
+    throw new Error(cookies
+      ? 'Veo 3.1 butuh API key NexaBot — sesi cookie tidak diterima. Tambahkan API key di halaman Providers atau top up saldo NexaBot.'
+      : 'NexaBot: tidak ada API key yang valid — cek halaman Providers')
+  }
+  const body: Record<string, any> = {
+    mode: params.mode,
+    prompt: params.prompt,
+    duration: params.duration ?? 8,
+    ratio: params.ratio ?? 1,
+  }
+  if (params.media?.length) body.media = params.media
+
+  const maxAttempts = Math.max(1, opts.maxAttempts ?? 6)
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(`${NEXABOT_BASE}/veo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders(auth), ...(await appAuthHeadersFresh()) },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '')
+      if (res.status === 429 && attempt < maxAttempts) {
+        const retryAfter = Number(res.headers.get('retry-after'))
+        const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 5000
+        opts.onRetry?.({ attempt, status: 429, delayMs, message: jsonErrorMessage(errText) || 'slot Veo penuh / jeda submit' })
+        await sleep(delayMs)
+        continue
+      }
+      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || 'NexaBot: kredit tidak cukup untuk Veo 3.1 (perlu 0,05 kredit atau paket Veo Unlimited)')
+      if (res.status === 503) throw new Error(jsonErrorMessage(errText) || 'Veo 3.1 sedang tidak tersedia di NexaBot — coba lagi nanti, saldo tidak terpotong.')
+      throw new Error(jsonErrorMessage(errText) || `NexaBot Veo HTTP ${res.status}: ${errText.slice(0, 200)}`)
+    }
+    const data = await res.json()
+    if (!data.ok) throw new Error(data.error || 'NexaBot Veo: submit gagal')
+    return {
+      ok: true,
+      jobId: data.job_id,
+      status: data.status,
+      downloadUrl: data.download_url,
+      creditCost: data.credit_cost,
+      creditBalance: data.credit_balance,
+      estSeconds: data.est_seconds,
+      model: data.model,
+      modelLabel: data.model_label,
+      duration: data.duration,
+      unlimited: data.unlimited,
+    }
+  }
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // THROTTLE UPSTREAM (HTTP 503 "Server gambar sedang dibatasi upstream")
 // ═══════════════════════════════════════════════════════════════════

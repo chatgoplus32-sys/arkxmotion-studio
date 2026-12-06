@@ -568,7 +568,8 @@ export default function ImageToVideoPage() {
   const SD26_MAX_IMAGES = 5
   const isNbT2V = isNb && nbApiModel === 't2v'
   const isNbSFV = isNb && nbApiModel === 'sfv'
-  const isNbI2V = isNb && nbApiModel === 'i2v'
+  const isNbI2V = isNb && (nbApiModel === 'i2v' || nbApiModel === 'veo_i2v')
+  const isNbVeo = isNb && (nbApiModel === 'veo_t2v' || nbApiModel === 'veo_i2v')
   const isNbR2V = isNb && nbApiModel === 'r2v'
   const isNbOmniFlash = isNbR2V
   // Apakah generate mode ini sedang bebas potongan saldo? Unlimited reguler
@@ -863,7 +864,7 @@ export default function ImageToVideoPage() {
   // Video referensi (r2v) dipertahankan — urutan refFiles selalu [gambar…, video?].
   const handleNbImagesChange = (files: FileList | null) => {
     if (!files || files.length === 0) return
-    const max = nbMaxImages(isNbI2V ? 'i2v' : 'sfv')
+    const max = nbMaxImages(isNbVeo ? 'veo_i2v' : isNbI2V ? 'i2v' : 'sfv')
     const imgs = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, max)
     if (imgs.length === 0) return
     const video = refFiles.find((f) => f.type.startsWith('video/')) || null
@@ -2769,7 +2770,7 @@ export default function ImageToVideoPage() {
             }
 
             const {
-              submitNexabot, pollNexabotJob, downloadNexabotResult, saveNexabotResult,
+              submitNexabot, submitNexabotVeo, pollNexabotJob, downloadNexabotResult, saveNexabotResult,
             } = await import('@/lib/nexabot')
             const { fileToBase64 } = await import('@/lib/oneover')
             // NexaBot tidak punya parameter `model` di API-nya — yang menentukan hasil
@@ -2784,7 +2785,7 @@ export default function ImageToVideoPage() {
               if (ratio === '1:1') aspectParam = 1
               else if (ratio === '16:9') aspectParam = 2
               else if (ratio === '9:16') aspectParam = 5
-            } else if (apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend') {
+            } else if (apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v') {
               if (ratio === '16:9') ratioParam = 1
               else if (ratio === '9:16') ratioParam = 2
             } else if (apiModel === 'r2v') {
@@ -2799,7 +2800,7 @@ export default function ImageToVideoPage() {
             // Durasi video dari dropdown kualitas — mode Google Vids
             // t2v/sfv/i2v/extend (docs nexabot.id/api-docs: default 15 detik,
             // rentang 1–60). r2v mengikuti video sumber, jadi tidak dikirim.
-            const nbDuration = apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend'
+            const nbDuration = apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
               ? (Number(currentQuality?.duration) > 0 ? Number(currentQuality.duration) : 15)
               : undefined
 
@@ -2821,8 +2822,8 @@ export default function ImageToVideoPage() {
             if (nbMode === 'sfv' && imageFiles.length !== 1) {
               throw new Error('Start Frame to Video butuh tepat 1 gambar — upload dulu di panel input.')
             }
-            if (nbMode === 'i2v') {
-              const errMedia = nbValidateMedia(nbMode, imageFiles.length, 0)
+            if (nbMode === 'i2v' || (apiModel as string) === 'veo_i2v') {
+              const errMedia = nbValidateMedia(apiModel, imageFiles.length, 0)
               if (errMedia) throw new Error(errMedia)
             }
             if (nbMode === 'r2v' && !videoFile) {
@@ -2843,8 +2844,8 @@ export default function ImageToVideoPage() {
               const { compressForApi } = await import('@/lib/nexabot')
               if (nbMode === 'sfv') {
                 if (imageFiles[0]) media.push(await fileToBase64(await compressForApi(imageFiles[0])))
-              } else if (nbMode === 'i2v') {
-                for (const f of imageFiles.slice(0, nbMaxImages('i2v'))) {
+              } else if (nbMode === 'i2v' || (apiModel as string) === 'veo_i2v') {
+                for (const f of imageFiles.slice(0, nbMaxImages(apiModel))) {
                   media.push(await fileToBase64(await compressForApi(f)))
                 }
               } else if (nbMode === 'r2v') {
@@ -2889,7 +2890,22 @@ export default function ImageToVideoPage() {
                 setStatus((s) => ({ ...s, text: `Submit NexaBot ${apiModel}...`, pct: 15 }))
 
                 let jobId = ''
-                const submit = await runWithNexabotThrottleRetry(() => submitNexabot({
+                const isVeo = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
+                const submit = isVeo
+                  ? await submitNexabotVeo({
+                      mode: apiModel === 'veo_i2v' ? 'i2v' : 't2v',
+                      prompt: prompt.trim(),
+                      duration: nbDuration,
+                      ratio: ratioParam,
+                      media: media.length > 0 ? media : undefined,
+                    }, auth, {
+                      onRetry: ({ attempt, delayMs, message }) => {
+                        const detik = Math.ceil(delayMs / 1000)
+                        addLog(`⏳ ${message} — submit Veo diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
+                        setStatus((s) => ({ ...s, text: `Mengantre di Veo 3.1 — ${detik}s...`, pct: 15 }))
+                      },
+                    })
+                  : await runWithNexabotThrottleRetry(() => submitNexabot({
                   mode: nbMode,
                   prompt: prompt.trim(),
                   ratio: ratioParam,
@@ -2932,6 +2948,7 @@ export default function ImageToVideoPage() {
                   addLog(msg, 'debug', 'nexabot')
                   setStatus((s) => ({ ...s, text: msg, pct: Math.min((s.pct || 0) + 5, 85) }))
                 }, {
+                  path: isVeo ? `/veo/job/${jobId}` : undefined,
                   // Poll status itu read-only, jadi hiccup upstream (proxy 504
                   // / rate limit) ditunggu dengan backoff, bukan menggagalkan job.
                   onRetry: ({ status, delayMs, message }) => {
@@ -2943,7 +2960,7 @@ export default function ImageToVideoPage() {
 
                 setStatus((s) => ({ ...s, pct: 90, text: 'Menyimpan hasil...' }))
                 addLog(`[3/3] 📤 Menyimpan hasil permanen ke CDN...`, 'info', 'nexabot')
-                const saved = await saveNexabotResult(jobId, auth, hasilName)
+                const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : undefined)
                 if (saved.ok && saved.url) {
                   setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
                   addLog(`[3/3] 📤 Hasil tersimpan permanen ✓`, 'success', 'nexabot')
@@ -2952,7 +2969,7 @@ export default function ImageToVideoPage() {
                 }
                 addLog(`[3/3] ⚠️ Simpan di server gagal (${saved.error}) — fallback unduh + unggah...`, 'warn', 'nexabot')
 
-                const dl = await downloadNexabotResult(jobId, auth)
+                const dl = await downloadNexabotResult(jobId, auth, isVeo ? `/veo/download/${jobId}` : undefined)
                 if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'NexaBot download gagal')
 
                 let finalUrl = dl.url
@@ -3944,12 +3961,13 @@ export default function ImageToVideoPage() {
             ) : isNb ? (
               /* NexaBot: input mengikuti 4 jenis video-generator */
               <Section title="🖼️ Gambar / Video Input" sub={
-                isNbT2V ? 'Text to Video — tanpa input media'
+                isNbVeo ? (nbApiModel === 'veo_i2v' ? 'Veo 3.1 Image to Video — 1-3 gambar' : 'Veo 3.1 Text to Video — tanpa input media')
+                : isNbT2V ? 'Text to Video — tanpa input media'
                 : isNbSFV ? 'Start Frame to Video — 1 gambar wajib'
                 : isNbI2V ? 'Ingredients to Video — 1-5 gambar'
                 : 'Reference Video to Video — 1 video (wajib) + 1 gambar (opsional)'
               }>
-                {!isNbT2V && (
+                {!isNbT2V && nbApiModel !== 'veo_t2v' && (
                   <>
                     <input ref={inputRef} type="file" accept="image/*" multiple={isNbI2V} hidden onChange={(e) => handleNbImagesChange(e.target.files)} />
                     {nbImageUrls.length > 0 ? (
