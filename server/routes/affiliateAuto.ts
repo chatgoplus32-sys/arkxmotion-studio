@@ -13,6 +13,18 @@ const router = Router()
 
 export const MARKETPLACES = ['shopee', 'tokopedia', 'tiktok', 'lazada', 'lainnya'] as const
 
+/** Gaya konten yang diizinkan — cermin STYLES di src/pages/AffiliateAutomation.tsx. */
+export const AFFILIATE_STYLES = [
+  'UGC Product', 'Product Demo', 'Product Review', 'Unboxing',
+  'Listicle', 'Comparison', 'Problem Solution', 'Storytelling',
+] as const
+
+/** Cek domain dengan endsWith (bukan includes) supaya shopee.evil.com atau
+ *  myshopee-x.com tidak ikut terdeteksi sebagai Shopee. */
+function hostMilik(host: string, ...domain: string[]): boolean {
+  return domain.some((d) => host === d || host.endsWith(`.${d}`))
+}
+
 export function deteksiMarketplace(url: string): string {
   let host = ''
   try {
@@ -21,10 +33,10 @@ export function deteksiMarketplace(url: string): string {
     return 'lainnya'
   }
   // Termasuk shortlink resmi: s.shopee.co.id, shp.ee, tokopedia.link.
-  if (host.includes('shopee') || host === 'shp.ee' || host.endsWith('.shp.ee')) return 'shopee'
-  if (host.includes('tokopedia') || host === 'tokopedia.link') return 'tokopedia'
-  if (host.includes('tiktok')) return 'tiktok'
-  if (host.includes('lazada')) return 'lazada'
+  if (hostMilik(host, 'shopee.co.id', 'shp.ee')) return 'shopee'
+  if (hostMilik(host, 'tokopedia.com', 'tokopedia.link')) return 'tokopedia'
+  if (hostMilik(host, 'tiktok.com')) return 'tiktok'
+  if (hostMilik(host, 'lazada.co.id', 'lazada.com')) return 'lazada'
   return 'lainnya'
 }
 
@@ -37,8 +49,38 @@ export function urlValid(url: string): boolean {
   }
 }
 
+/** URL gambar harus https (bukan http) supaya tidak mixed-content dan tidak
+ *  merender URL arbitrer sebagai <img>/<video>. */
+export function httpsUrlValid(url: string): boolean {
+  try {
+    return new URL(url).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 export function characterImageValid(url: string): boolean {
-  return url === '' || urlValid(url)
+  return url === '' || httpsUrlValid(url)
+}
+
+/** Varian `generating` dianggap macet kalau tidak ada kabar lebih dari ini —
+ *  polling NexaBot maksimal ~20 menit, jadi 30 menit sudah aman. */
+export const STALE_GENERATING_MINUTES = 30
+
+/** Kembalikan varian `generating` milik user yang sudah kedaluwarsa ke
+ *  `failed` supaya campaign tidak macet selamanya dan bisa di-retry bulk.
+ *  Dipakai di endpoint baca (summary/varian) — jam server yang dipakai,
+ *  bukan jam browser, supaya konsisten. */
+export function pulihkanVarianMacet(userId: number): number {
+  const info = db.prepare(
+    `UPDATE affiliate_auto_variant
+     SET status = 'failed',
+         error = 'Generate terhenti (tab ditutup / koneksi putus) — silakan Retry.',
+         updated_at = CURRENT_TIMESTAMP
+     WHERE user_id = ? AND status = 'generating'
+       AND updated_at < datetime('now', '-' || ? || ' minutes')`,
+  ).run(userId, STALE_GENERATING_MINUTES)
+  return info.changes
 }
 
 export function countValid(count: unknown): number | null {
@@ -53,6 +95,18 @@ const idValid = (v: unknown) => {
   return Number.isInteger(n) && n > 0 ? n : null
 }
 
+/** Validasi isi varian script; kembalikan pesan error yang menyebut varian
+ *  ke berapa, atau null kalau semua lengkap. */
+export function varianScriptError(variants: any[]): string | null {
+  for (let i = 0; i < variants.length; i++) {
+    const v = variants[i] || {}
+    if (!teks(v.hook, 500)) return `Varian ke-${i + 1}: hook wajib diisi`
+    if (!teks(v.script, 3000)) return `Varian ke-${i + 1}: script wajib diisi`
+    if (!teks(v.video_prompt, 3000)) return `Varian ke-${i + 1}: video_prompt wajib diisi`
+  }
+  return null
+}
+
 function produkMilik(userId: number, id: number) {
   return db.prepare('SELECT * FROM affiliate_auto_product WHERE id = ? AND user_id = ?').get(id, userId) as any
 }
@@ -63,6 +117,7 @@ function campaignMilik(userId: number, id: number) {
 // ── Ringkasan dashboard ──────────────────────────────────────────────────
 router.get('/summary', authenticateToken, (req: AuthRequest, res: Response) => {
   const userId = req.user!.id
+  pulihkanVarianMacet(userId)
   const hitung = (sql: string) => (db.prepare(sql).get(userId) as { n: number }).n
   res.json({
     products: hitung('SELECT COUNT(*) n FROM affiliate_auto_product WHERE user_id = ?'),
@@ -90,8 +145,9 @@ router.post('/products', authenticateToken, (req: AuthRequest, res: Response) =>
   const affiliateUrl = teks(req.body?.affiliate_url, 2000)
   if (affiliateUrl && !urlValid(affiliateUrl)) return res.status(400).json({ error: 'URL affiliate harus http/https yang valid' })
   const imageUrl = teks(req.body?.image_url, 2000)
-  if (imageUrl && !urlValid(imageUrl)) return res.status(400).json({ error: 'URL gambar harus http/https yang valid' })
-  const marketplace = MARKETPLACES.includes(req.body?.marketplace) ? req.body.marketplace : deteksiMarketplace(url)
+  if (imageUrl && !httpsUrlValid(imageUrl)) return res.status(400).json({ error: 'URL gambar produk harus https yang valid' })
+  // Marketplace selalu dihitung server dari URL — klien tidak boleh meng-override.
+  const marketplace = deteksiMarketplace(url)
   const info = db.prepare(
     `INSERT INTO affiliate_auto_product (user_id, url, marketplace, name, description, price, image_url, category, affiliate_url)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -110,7 +166,7 @@ router.patch('/products/:id', authenticateToken, (req: AuthRequest, res: Respons
   const affiliateUrl = req.body?.affiliate_url === undefined ? milik.affiliate_url : teks(req.body.affiliate_url, 2000)
   if (!urlValid(url)) return res.status(400).json({ error: 'URL produk harus http/https yang valid' })
   if (!name) return res.status(400).json({ error: 'Nama produk wajib diisi' })
-  if (imageUrl && !urlValid(imageUrl)) return res.status(400).json({ error: 'URL gambar harus http/https yang valid' })
+  if (imageUrl && !httpsUrlValid(imageUrl)) return res.status(400).json({ error: 'URL gambar produk harus https yang valid' })
   if (affiliateUrl && !urlValid(affiliateUrl)) return res.status(400).json({ error: 'URL affiliate harus http/https yang valid' })
   db.prepare(
     `UPDATE affiliate_auto_product SET
@@ -138,10 +194,10 @@ router.delete('/products/:id', authenticateToken, (req: AuthRequest, res: Respon
 router.get('/campaigns', authenticateToken, (req: AuthRequest, res: Response) => {
   const rows = db.prepare(
     `SELECT c.*, p.name AS product_name, p.image_url AS product_image_url,
-            (SELECT COUNT(*) FROM affiliate_auto_variant v WHERE v.campaign_id = c.id) AS variant_count
+            (SELECT COUNT(*) FROM affiliate_auto_variant v WHERE v.campaign_id = c.id AND v.user_id = ?) AS variant_count
      FROM affiliate_auto_campaign c JOIN affiliate_auto_product p ON p.id = c.product_id
      WHERE c.user_id = ? ORDER BY c.id DESC LIMIT 200`,
-  ).all(req.user!.id)
+  ).all(req.user!.id, req.user!.id)
   res.json({ campaigns: rows })
 })
 
@@ -151,12 +207,19 @@ router.post('/campaigns', authenticateToken, (req: AuthRequest, res: Response) =
   if (!productId || !produkMilik(req.user!.id, productId)) return res.status(400).json({ error: 'Produk tidak ditemukan' })
   if (!name) return res.status(400).json({ error: 'Nama campaign wajib diisi' })
   const characterImageUrl = teks(req.body?.character_image_url, 2000)
-  if (!characterImageValid(characterImageUrl)) return res.status(400).json({ error: 'URL foto karakter harus http/https yang valid' })
+  if (!characterImageValid(characterImageUrl)) return res.status(400).json({ error: 'URL foto karakter harus https yang valid' })
+  const style = teks(req.body?.style, 100) || 'UGC Product'
+  if (!(AFFILIATE_STYLES as readonly string[]).includes(style)) {
+    return res.status(400).json({ error: `Gaya konten tidak valid (pilih: ${AFFILIATE_STYLES.join(', ')})` })
+  }
+  // Field `voice` dihapus dari alur ini: tidak pernah ada input-nya di UI
+  // dan tidak pernah bisa diubah lewat PATCH. Kolom DB dibiarkan (default '')
+  // supaya migrasi tidak diperlukan.
   const info = db.prepare(
-    `INSERT INTO affiliate_auto_campaign (user_id, product_id, name, audience, language, style, character_note, character_image_url, voice)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO affiliate_auto_campaign (user_id, product_id, name, audience, language, style, character_note, character_image_url)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(req.user!.id, productId, name, teks(req.body?.audience, 500), teks(req.body?.language, 50) || 'Indonesia',
-    teks(req.body?.style, 100) || 'UGC Product', teks(req.body?.character_note, 500), characterImageUrl, teks(req.body?.voice, 100))
+    style, teks(req.body?.character_note, 500), characterImageUrl)
   res.status(201).json({ campaign: campaignMilik(req.user!.id, Number(info.lastInsertRowid)) })
 })
 
@@ -166,7 +229,7 @@ router.patch('/campaigns/:id', authenticateToken, (req: AuthRequest, res: Respon
   if (!milik) return res.status(404).json({ error: 'Campaign tidak ditemukan' })
   const characterImageUrl = req.body?.character_image_url === undefined
     ? milik.character_image_url : teks(req.body.character_image_url, 2000)
-  if (!characterImageValid(characterImageUrl)) return res.status(400).json({ error: 'URL foto karakter harus http/https yang valid' })
+  if (!characterImageValid(characterImageUrl)) return res.status(400).json({ error: 'URL foto karakter harus https yang valid' })
   db.prepare(
     `UPDATE affiliate_auto_campaign SET character_note = ?, character_image_url = ?, updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND user_id = ?`,
@@ -187,6 +250,7 @@ router.delete('/campaigns/:id', authenticateToken, (req: AuthRequest, res: Respo
 router.get('/campaigns/:id/variants', authenticateToken, (req: AuthRequest, res: Response) => {
   const id = idValid(req.params.id)
   if (!id || !campaignMilik(req.user!.id, id)) return res.status(404).json({ error: 'Campaign tidak ditemukan' })
+  pulihkanVarianMacet(req.user!.id)
   const rows = db.prepare(
     'SELECT * FROM affiliate_auto_variant WHERE campaign_id = ? AND user_id = ? ORDER BY id ASC LIMIT 500',
   ).all(id, req.user!.id)
@@ -203,6 +267,10 @@ router.post('/campaigns/:id/scripts', authenticateToken, (req: AuthRequest, res:
   const variants = Array.isArray(req.body?.variants) ? req.body.variants : null
   if (!variants || variants.length === 0) return res.status(400).json({ error: 'Varian script kosong' })
   if (variants.length > count) return res.status(400).json({ error: 'Jumlah varian melebihi count' })
+  // Varian kosong (hasil AI yang tidak lengkap) ditolak di sini, bukan
+  // disimpan sebagai draft lalu menghabiskan generate di antrean.
+  const tidakLengkap = varianScriptError(variants)
+  if (tidakLengkap) return res.status(400).json({ error: tidakLengkap })
   const insert = db.prepare(
     `INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, script, cta, caption, hashtags, video_prompt, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft')`,
@@ -222,16 +290,25 @@ router.post('/campaigns/:id/scripts', authenticateToken, (req: AuthRequest, res:
   res.status(201).json({ variants: rows })
 })
 
-const STATUS_VARIAN = ['draft', 'queued', 'generating', 'done', 'failed']
+/** Status yang boleh ditulis klien lewat PATCH. `generating`/`done` hanya
+ *  ditulis server lewat endpoint /start dan /complete di bawah, supaya
+ *  status "Selesai" tidak bisa dipalsukan dari klien dan `result_url` tidak
+ *  bisa diisi URL sembarangan. */
+const STATUS_VARIAN_KLIEN = ['draft', 'queued', 'failed']
 router.patch('/variants/:id', authenticateToken, (req: AuthRequest, res: Response) => {
   const id = idValid(req.params.id)
   const milik = id && db.prepare('SELECT * FROM affiliate_auto_variant WHERE id = ? AND user_id = ?').get(id, req.user!.id) as any
   if (!milik) return res.status(404).json({ error: 'Varian tidak ditemukan' })
+  if (req.body?.result_url !== undefined) {
+    return res.status(400).json({ error: 'result_url hanya ditulis lewat jalur generate (endpoint /complete)' })
+  }
   const status = req.body?.status === undefined ? milik.status : String(req.body.status)
-  if (!STATUS_VARIAN.includes(status)) return res.status(400).json({ error: 'Status varian tidak valid' })
+  if (!STATUS_VARIAN_KLIEN.includes(status)) {
+    return res.status(400).json({ error: "Status varian tidak valid (klien hanya boleh draft/queued/failed; 'done' dan 'generating' ditulis server)" })
+  }
   db.prepare(
     `UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ?, caption = ?, hashtags = ?,
-       video_prompt = ?, status = ?, result_url = ?, error = ?, updated_at = CURRENT_TIMESTAMP
+       video_prompt = ?, status = ?, error = ?, updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND user_id = ?`,
   ).run(
     req.body?.hook === undefined ? milik.hook : teks(req.body.hook, 500),
@@ -241,12 +318,72 @@ router.patch('/variants/:id', authenticateToken, (req: AuthRequest, res: Respons
     req.body?.hashtags === undefined ? milik.hashtags : teks(req.body.hashtags, 1000),
     req.body?.video_prompt === undefined ? milik.video_prompt : teks(req.body.video_prompt, 3000),
     status,
-    req.body?.result_url === undefined ? milik.result_url : teks(req.body.result_url, 2000),
     req.body?.error === undefined ? milik.error : teks(req.body.error, 1000),
     id, req.user!.id,
   )
   const row = db.prepare('SELECT * FROM affiliate_auto_variant WHERE id = ? AND user_id = ?').get(id, req.user!.id)
   res.json({ variant: row })
+})
+
+function varianMilik(userId: number, id: number) {
+  return db.prepare('SELECT * FROM affiliate_auto_variant WHERE id = ? AND user_id = ?').get(id, userId) as any
+}
+
+/** Tandai varian mulai digenerate (-> generating). `done` boleh di-start
+ *  lagi (generate ulang); hanya `generating` yang ditolak supaya tidak
+ *  ada dua generate untuk varian yang sama. */
+router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Response) => {
+  const id = idValid(req.params.id)
+  const milik = id ? varianMilik(req.user!.id, id) : null
+  if (!milik) return res.status(404).json({ error: 'Varian tidak ditemukan' })
+  if (milik.status === 'generating') {
+    return res.status(400).json({ error: 'Varian sedang digenerate' })
+  }
+  db.prepare(
+    "UPDATE affiliate_auto_variant SET status = 'generating', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+  ).run(id, req.user!.id)
+  res.json({ variant: varianMilik(req.user!.id, id) })
+})
+
+/** URL hasil yang diizinkan untuk menandai varian selesai: file hasil yang
+ *  disimpan server (R2 publik / file disk lewat /api/public/r2-file), atau
+ *  blob: lokal sebagai fallback unduhan di browser (preview saja, bukan URL
+ *  server). http:, javascript:, data:, dan host lain ditolak. */
+const R2_PUBLIC_HOST = (() => {
+  try { return new URL(process.env.R2_PUBLIC_URL || '').hostname.toLowerCase() } catch { return '' }
+})()
+export function resultUrlValid(url: string): boolean {
+  if (!url) return false
+  if (url.startsWith('blob:')) return true
+  if (url.startsWith('/api/public/r2-file/')) return true
+  try {
+    const u = new URL(url)
+    if (u.protocol !== 'https:') return false
+    const host = u.hostname.toLowerCase()
+    if (host.endsWith('.r2.dev')) return true
+    if (R2_PUBLIC_HOST && host === R2_PUBLIC_HOST) return true
+    return false
+  } catch {
+    return false
+  }
+}
+
+/** Tandai varian selesai (generating -> done) beserta URL hasil videonya. */
+router.post('/variants/:id/complete', authenticateToken, (req: AuthRequest, res: Response) => {
+  const id = idValid(req.params.id)
+  const milik = id ? varianMilik(req.user!.id, id) : null
+  if (!milik) return res.status(404).json({ error: 'Varian tidak ditemukan' })
+  if (milik.status !== 'generating') {
+    return res.status(400).json({ error: 'Hanya varian yang sedang digenerate yang bisa ditandai selesai' })
+  }
+  const resultUrl = teks(req.body?.result_url, 2000)
+  if (!resultUrlValid(resultUrl)) {
+    return res.status(400).json({ error: 'URL hasil video tidak valid (harus URL R2/CDN server atau file hasil generate)' })
+  }
+  db.prepare(
+    "UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+  ).run(resultUrl, id, req.user!.id)
+  res.json({ variant: varianMilik(req.user!.id, id) })
 })
 
 router.delete('/variants/:id', authenticateToken, (req: AuthRequest, res: Response) => {

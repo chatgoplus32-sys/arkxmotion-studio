@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { PageHeader, PageContent } from '@/components/layout'
 import { Section, Button, Badge, Input, Label } from '@/components/ui'
 import { useAuthStore } from '@/stores/authStore'
@@ -7,12 +7,12 @@ import {
   downloadNexabotResult, pollNexabotJob, runWithNexabotThrottleRetry,
   saveNexabotResult, submitNexabot, compressForApi,
 } from '@/lib/nexabot'
-import { chargeNexabotWallet, refundNexabotWallet, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
+import { chargeNexabotWallet, refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, validasiDaftarVarian } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
-import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, Sparkles, Trash2, Video } from 'lucide-react'
+import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateCcw, Sparkles, Trash2, Video, X } from 'lucide-react'
 
 // ARKX Affiliate Automation (MVP): link produk -> campaign -> varian script
 // (Gemini via relay studio-ai, pola HealthAnimPage) -> generate video per
@@ -20,8 +20,8 @@ import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, Sparkle
 // ARKX Animasi). Tanpa scraping marketplace; data produk diisi manual.
 
 interface Product { id: number; url: string; marketplace: string; name: string; description: string; price: string; image_url: string; category: string; affiliate_url: string }
-interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; voice: string; product_name?: string; product_image_url?: string; variant_count?: number }
-interface Variant { id: number; campaign_id: number; hook: string; script: string; cta: string; caption: string; hashtags: string; video_prompt: string; status: string; result_url: string; error: string }
+interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; product_name?: string; product_image_url?: string; variant_count?: number }
+interface Variant { id: number; campaign_id: number; hook: string; script: string; cta: string; caption: string; hashtags: string; video_prompt: string; status: string; result_url: string; error: string; updated_at?: string }
 interface Summary { products: number; campaigns: number; variants: number; done: number; failed: number; generating: number }
 
 const STYLES = ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']
@@ -40,9 +40,16 @@ export default function AffiliateAutomationPage() {
   const [status, setStatus] = useState('')
   const [count, setCount] = useState(5)
   const [produk, setProduk] = useState({ url: '', name: '', description: '', price: '', image_url: '', category: '', affiliate_url: '' })
-  const [campaign, setCampaign] = useState({ product_id: '', name: '', audience: '', language: 'Indonesia', style: 'UGC Product', character_note: '', character_image_url: '', voice: '' })
+  const [campaign, setCampaign] = useState({ product_id: '', name: '', audience: '', language: 'Indonesia', style: 'UGC Product', character_note: '', character_image_url: '' })
   const [antrean, setAntrean] = useState<{ selesai: number; total: number } | null>(null)
   const [logAntrean, setLogAntrean] = useState<string[]>([])
+
+  // P0-1: satu sumber kebenaran untuk "sedang sibuk" yang tidak bisa basi.
+  // `busy` (state) hanya untuk render tombol; semua guard memakai busyRef
+  // supaya finally dari satu aksi tidak bisa menghapus flag aksi lain yang
+  // sudah jalan (dulu: upload/simpan bisa menutup flag antrean).
+  const busyRef = useRef('')
+  const aturBusy = useCallback((v: string) => { busyRef.current = v; setBusy(v) }, [])
 
   const api = useCallback(async (path: string, init?: RequestInit) => {
     const res = await fetch(`/api/affiliate-auto${path}`, {
@@ -75,32 +82,82 @@ export default function AffiliateAutomationPage() {
   // bisa gagal diambil browser (CORS/hotlink) saat generate.
   const uploadFoto = async (file: File | undefined, terapkan: (url: string) => void) => {
     if (!file) return
+    if (busyRef.current) { toast('Tunggu proses yang sedang berjalan selesai dulu', 'error'); return }
     if (!file.type.startsWith('image/')) { toast('File harus gambar', 'error'); return }
     if (file.size > 10 * 1024 * 1024) { toast('Foto maksimal 10MB', 'error'); return }
-    setBusy('upload')
+    aturBusy('upload')
     try {
-      const hasil = await uploadBlobToCdn(file, `affiliate-${Date.now()}-${file.name}`)
+      // Kompres dulu (maks 768px) supaya upload ke R2 lebih cepat; kalau
+      // kompres gagal, pakai file aslinya.
+      const untukUpload = await compressForApi(file).catch(() => file)
+      const namaAman = sanitasiNamaFile(untukUpload.name)
+      const hasil = await uploadBlobToCdn(untukUpload, `affiliate-${Date.now()}-${namaAman}`, (pct) => {
+        setStatus(`Upload foto… ${pct}%`)
+      })
       if (!hasil.ok || !hasil.url) throw new Error(hasil.error || 'Upload foto gagal')
       terapkan(hasil.url)
       toast('Foto terupload', 'success')
-    } catch (e: any) { toast(e.message || 'Upload foto gagal', 'error') } finally { setBusy('') }
+    } catch (e: any) { toast(e.message || 'Upload foto gagal', 'error') } finally { aturBusy(''); setStatus('') }
   }
 
   const simpanProduk = async () => {
-    setBusy('produk')
+    if (busyRef.current) return
+    aturBusy('produk')
     try {
       await api('/products', { method: 'POST', body: JSON.stringify(produk) })
       setProduk({ url: '', name: '', description: '', price: '', image_url: '', category: '', affiliate_url: '' })
       toast('Produk tersimpan', 'success'); await muat()
-    } catch (e: any) { toast(e.message, 'error') } finally { setBusy('') }
+    } catch (e: any) { toast(e.message, 'error') } finally { aturBusy('') }
   }
 
   const simpanCampaign = async () => {
-    setBusy('campaign')
+    if (busyRef.current) return
+    aturBusy('campaign')
     try {
       const data = await api('/campaigns', { method: 'POST', body: JSON.stringify({ ...campaign, product_id: Number(campaign.product_id) }) })
       toast('Campaign tersimpan', 'success'); await muat(); await muatVarian(data.campaign.id)
-    } catch (e: any) { toast(e.message, 'error') } finally { setBusy('') }
+    } catch (e: any) { toast(e.message, 'error') } finally { aturBusy('') }
+  }
+
+  // Hapus produk + konfirmasi: cascade DB menghapus semua campaign dan
+  // variannya, jadi jumlah yang ikut terhapus harus disebut dulu.
+  const hapusProduk = async (p: Product) => {
+    if (busyRef.current) return
+    const camps = campaigns.filter((c) => c.product_id === p.id)
+    const jumlahVarian = camps.reduce((s, c) => s + (c.variant_count ?? 0), 0)
+    const lanjut = window.confirm(
+      `Hapus produk "${p.name}"?\nIni juga menghapus ${camps.length} campaign dan ${jumlahVarian} varian yang ikut terhapus (tidak bisa dikembalikan).`,
+    )
+    if (!lanjut) return
+    try {
+      await api(`/products/${p.id}`, { method: 'DELETE' })
+      if (campaignId && camps.some((c) => c.id === campaignId)) { setCampaignId(null); setVariants([]) }
+      toast('Produk dihapus', 'success'); await muat()
+    } catch (e: any) { toast(e.message || 'Gagal menghapus produk', 'error') }
+  }
+
+  const hapusCampaign = async (c: Campaign) => {
+    if (busyRef.current) return
+    const lanjut = window.confirm(
+      `Hapus campaign "${c.name}"?\nIni juga menghapus ${c.variant_count ?? 0} varian di dalamnya (tidak bisa dikembalikan).`,
+    )
+    if (!lanjut) return
+    try {
+      await api(`/campaigns/${c.id}`, { method: 'DELETE' })
+      if (campaignId === c.id) { setCampaignId(null); setVariants([]) }
+      toast('Campaign dihapus', 'success'); await muat()
+    } catch (e: any) { toast(e.message || 'Gagal menghapus campaign', 'error') }
+  }
+
+  const hapusVarian = async (v: Variant) => {
+    if (busyRef.current) return
+    const lanjut = window.confirm(`Hapus varian "${v.hook || `#${v.id}`}"? Tindakan ini tidak bisa dikembalikan.`)
+    if (!lanjut) return
+    try {
+      await api(`/variants/${v.id}`, { method: 'DELETE' })
+      setVariants((rows) => rows.filter((r) => r.id !== v.id))
+      toast('Varian dihapus', 'success'); await muat()
+    } catch (e: any) { toast(e.message || 'Gagal menghapus varian', 'error') }
   }
 
   // Campaign/produk yang sudah ada (mis. parfum yang kemarin dites) bisa
@@ -124,9 +181,9 @@ export default function AffiliateAutomationPage() {
   const generateScript = async () => {
     const camp = campaigns.find((c) => c.id === campaignId)
     const prod = products.find((p) => p.id === camp?.product_id)
-    if (!camp || !prod || !token) return
+    if (!camp || !prod || !token || busyRef.current) return
     const jumlah = Math.min(30, Math.max(1, Math.floor(count) || 1))
-    setBusy('script'); setStatus(`Membuat ${jumlah} varian script…`)
+    aturBusy('script'); setStatus(`Membuat ${jumlah} varian script…`)
     try {
       const schema = {
         type: 'OBJECT',
@@ -168,11 +225,15 @@ export default function AffiliateAutomationPage() {
       const parsed = JSON.parse(teks)
       const daftar = (Array.isArray(parsed.variants) ? parsed.variants : []).slice(0, jumlah)
       if (!daftar.length) throw new Error('AI tidak mengembalikan varian')
+      // Tolak varian kosong sebelum disimpan — server juga menolaknya, tapi
+      // pesan di sini menyebut varian ke berapa supaya langsung ketahuan.
+      const tidakLengkap = validasiDaftarVarian(daftar)
+      if (tidakLengkap) throw new Error(`Hasil AI tidak lengkap — ${tidakLengkap}. Coba generate ulang.`)
       await api(`/campaigns/${camp.id}/scripts`, { method: 'POST', body: JSON.stringify({ count: jumlah, style: camp.style, variants: daftar }) })
       toast(`${daftar.length} varian script tersimpan`, 'success')
       await muat(); await muatVarian(camp.id)
     } catch (e: any) { toast(e.message || 'Generate script gagal', 'error') }
-    finally { setBusy(''); setStatus('') }
+    finally { aturBusy(''); setStatus('') }
   }
 
   const patchVarian = async (v: Variant, patch: Partial<Variant>) => {
@@ -181,37 +242,64 @@ export default function AffiliateAutomationPage() {
     return data.variant as Variant
   }
 
-  // Foto referensi -> ingredient i2v (data URI). Gagal ambil (CORS/dll)
-  // mengembalikan undefined; pemanggil memakai foto yang berhasil saja.
-  const mediaFoto = async (imageUrl: string): Promise<string | undefined> => {
-    if (!imageUrl) return undefined
+  // Edit varian (onBlur) dengan await + toast: sebelumnya gagal PATCH diam-diam
+  // dan tampilan tetap menunjukkan teks baru sampai refresh berikutnya.
+  const simpanEditVarian = async (v: Variant, patch: Partial<Variant>) => {
     try {
-      const res = await fetch(imageUrl)
-      if (!res.ok) return undefined
+      await patchVarian(v, patch)
+    } catch (e: any) {
+      toast(`Gagal menyimpan edit varian: ${e?.message || 'coba lagi'}`, 'error')
+      // Kembalikan tampilan ke data server supaya tidak menyesatkan.
+      if (campaignId) await muatVarian(campaignId)
+    }
+  }
+
+  // Foto referensi -> ingredient i2v (data URI). Gagal ambil (CORS/dll)
+  // mengembalikan alasan gagal supaya pemanggil bisa memberi tahu user —
+  // sebelumnya gagal diam-diam dan video dibuat tanpa referensi (t2v).
+  const mediaFoto = async (imageUrl: string, label: string): Promise<{ media?: string; gagal?: string }> => {
+    if (!imageUrl) return {}
+    try {
+      const res = await fetch(imageUrl, { signal: AbortSignal.timeout(15000) })
+      if (!res.ok) return { gagal: `${label} gagal diambil (HTTP ${res.status})` }
+      const tipe = res.headers.get('content-type') || ''
+      if (tipe && !tipe.startsWith('image/')) return { gagal: `${label} bukan gambar (${tipe})` }
       const blob = await res.blob()
+      if (blob.size > 10 * 1024 * 1024) return { gagal: `${label} terlalu besar (${(blob.size / 1024 / 1024).toFixed(1)}MB)` }
       const file = new File([blob], 'referensi.jpg', { type: blob.type || 'image/jpeg' })
       const kecil = await compressForApi(file)
       const buf = await kecil.arrayBuffer()
       let bin = ''
       new Uint8Array(buf).forEach((b) => { bin += String.fromCharCode(b) })
-      return `data:image/jpeg;base64,${btoa(bin)}`
-    } catch { return undefined }
+      return { media: `data:image/jpeg;base64,${btoa(bin)}` }
+    } catch (e: any) {
+      if (e?.name === 'TimeoutError') return { gagal: `${label} timeout saat diambil (15 detik)` }
+      return { gagal: `${label} gagal diambil (${e?.message || 'CORS/URL tidak bisa diakses'})` }
+    }
   }
 
   // Siapkan media referensi sekali per antrean: [karakter, produk].
   const siapkanMedia = async (camp?: Campaign, prod?: Product) => {
     const [karakter, produkFoto] = await Promise.all([
-      mediaFoto(camp?.character_image_url || ''),
-      mediaFoto(prod?.image_url || ''),
+      mediaFoto(camp?.character_image_url || '', 'Foto karakter'),
+      mediaFoto(prod?.image_url || '', 'Foto produk'),
     ])
-    return { karakter, produk: produkFoto, media: urutanMediaAffiliate({ karakter, produk: produkFoto }) }
+    const gagal = [karakter.gagal, produkFoto.gagal].filter(Boolean) as string[]
+    return { karakter: karakter.media, produk: produkFoto.media, gagal, media: urutanMediaAffiliate({ karakter: karakter.media, produk: produkFoto.media }) }
   }
 
   // Inti generate satu varian: pola charge/submit/poll/save persis ARKX
   // Animasi. Melempar error; pemanggil yang mengelola busy/task/antrean.
+  // Status ditulis lewat endpoint /start dan /complete (bukan PATCH) supaya
+  // server yang menegakkan transisi draft -> generating -> done.
+  // P1-1: End Task dicek di tiap checkpoint (sebelum charge, setelah poll,
+  // sebelum save) — fetch NexaBot yang sedang berjalan tidak bisa di-abort
+  // dari lib bersama (src/lib/nexabot.ts), jadi stop diproses begitu tahap
+  // itu selesai dan saldo di-refund lewat catch di bawah.
   const generateSatuVarian = async (
     v: Variant,
     ref: { karakter?: string; produk?: string; media: string[] },
+    taskId?: string,
   ): Promise<string> => {
     if (!token) throw new Error('Sesi berakhir — login ulang')
     const camp = campaigns.find((c) => c.id === v.campaign_id)
@@ -219,8 +307,11 @@ export default function AffiliateAutomationPage() {
     const admin = user?.role === 'admin'
     let tiket: number | null = null
     try {
-      await patchVarian(v, { status: 'generating', error: '' })
+      throwIfGenerationStopped(taskId)
+      const mulai = await api(`/variants/${v.id}/start`, { method: 'POST' })
+      setVariants((rows) => rows.map((r) => (r.id === v.id ? mulai.variant : r)))
       if (!admin) {
+        throwIfGenerationStopped(taskId)
         setStatus('Memotong saldo NexaBot…')
         const potong = await chargeNexabotWallet(token, ref.media.length ? 'i2v' : 't2v')
         tiket = potong.usageId ?? null
@@ -249,6 +340,7 @@ export default function AffiliateAutomationPage() {
           await pollNexabotJob(submit.jobId, auth, (msg) => setStatus(msg), {
             onRetry: ({ message, delayMs }) => setStatus(`${message} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s…`),
           })
+          throwIfGenerationStopped(taskId)
           setStatus('Menyimpan video ke server…')
           const saved = await saveNexabotResult(submit.jobId, auth, `affiliate-auto-${submit.jobId}.mp4`)
           if (saved.ok && saved.url) return saved.url
@@ -258,7 +350,9 @@ export default function AffiliateAutomationPage() {
         },
         { master: true, ticket: tiket, hooks: { log: (m, l) => console.log('[affiliate-auto]', l || 'info', m), notify: () => {} } },
       )
-      await patchVarian(v, { status: 'done', result_url: url, error: '' })
+      throwIfGenerationStopped(taskId)
+      const selesai = await api(`/variants/${v.id}/complete`, { method: 'POST', body: JSON.stringify({ result_url: url }) })
+      setVariants((rows) => rows.map((r) => (r.id === v.id ? selesai.variant : r)))
       return url
     } catch (e: any) {
       if (tiket != null && !admin) await refundNexabotWallet(token, tiket).catch(() => null)
@@ -268,18 +362,22 @@ export default function AffiliateAutomationPage() {
   }
 
   const generateVideo = async (v: Variant) => {
-    if (!token || busy) return
+    if (!token || busyRef.current) return
     const camp = campaigns.find((c) => c.id === v.campaign_id)
     const prod = products.find((p) => p.id === camp?.product_id)
-    setBusy(`video-${v.id}`)
+    aturBusy(`video-${v.id}`)
     const taskId = startGenerationTask({ page: 'affiliate-automation', model: 'Omni Flash 1.2', prompt: v.hook || v.video_prompt, provider: 'nexabot' })
     try {
       const ref = await siapkanMedia(camp, prod)
-      await generateSatuVarian(v, ref)
+      if (ref.gagal.length) toast(`Generate lanjut tanpa referensi: ${ref.gagal.join('; ')}`, 'error')
+      throwIfGenerationStopped(taskId)
+      await generateSatuVarian(v, ref, taskId)
       toast('Video varian selesai', 'success'); await muat()
     } catch (e: any) {
-      toast(e?.message || 'Generate video gagal', 'error'); await muat()
-    } finally { removeActiveTask(taskId); setBusy(''); setStatus('') }
+      if (e instanceof GenerationStoppedError) toast(e.message, 'error')
+      else toast(e?.message || 'Generate video gagal', 'error')
+      await muat()
+    } finally { removeActiveTask(taskId); aturBusy(''); setStatus('') }
   }
 
   // Antrean bulk: semua varian belum selesai digenerate BERURUTAN otomatis
@@ -288,34 +386,54 @@ export default function AffiliateAutomationPage() {
   // membatalkan (background task + keep-alive); stop paksa hanya lewat
   // Settings -> End Task, dicek antar varian.
   const generateSemuaAntrean = async () => {
-    if (!token || busy || !campaignId) return
+    if (!token || busyRef.current || !campaignId) return
     const camp = campaigns.find((c) => c.id === campaignId)
     const prod = products.find((p) => p.id === camp?.product_id)
     const antre = varianAntrean(variants)
     if (!antre.length) { toast('Tidak ada varian yang perlu digenerate', 'success'); return }
     const admin = user?.role === 'admin'
-    const estimasi = antre.length * NEXABOT_PRICE_FALLBACK
+    // P2-1: estimasi jujur — kalau paket Unlimited/Booster menanggung mode
+    // ini, biayanya Rp0 (server memang tidak memotong; dulu angka estimasi
+    // tetap tampil walau gratis).
+    const wallet = admin ? null : await fetchNexabotWallet(token).catch(() => null)
+    const gratis = !!wallet && nexabotFreeForModel(wallet, 'i2v')
+    const estimasi = antre.length * (wallet?.price ?? NEXABOT_PRICE_FALLBACK)
     const lanjut = window.confirm(
       `Generate ${antre.length} varian berurutan dalam antrean?\n` +
-      (admin ? 'Mode admin: tanpa potong saldo.' : `Estimasi biaya: ${antre.length} x Rp${NEXABOT_PRICE_FALLBACK.toLocaleString('id-ID')} = Rp${estimasi.toLocaleString('id-ID')} (paket Unlimited gratis bila aktif).`),
+      (admin
+        ? 'Mode admin: tanpa potong saldo.'
+        : gratis
+          ? 'Estimasi biaya: Rp0 (paket Unlimited aktif menanggung generate ini).'
+          : `Estimasi biaya: ${antre.length} x Rp${(wallet?.price ?? NEXABOT_PRICE_FALLBACK).toLocaleString('id-ID')} = Rp${estimasi.toLocaleString('id-ID')} (paket Unlimited gratis bila aktif).`),
     )
     if (!lanjut) return
-    setBusy('antrean'); setLogAntrean([])
+    aturBusy('antrean'); setLogAntrean([])
     setAntrean({ selesai: 0, total: antre.length })
     const taskId = startGenerationTask({ page: 'affiliate-automation', model: 'Omni Flash 1.2', prompt: `Antrean ${antre.length} varian affiliate`, provider: 'nexabot' })
     const catat = (baris: string) => setLogAntrean((rows) => [...rows, baris])
     let berhasil = 0
     try {
       const ref = await siapkanMedia(camp, prod)
+      if (ref.gagal.length) catat(`Foto referensi gagal: ${ref.gagal.join('; ')} — generate lanjut tanpa referensi itu`)
       catat(ref.media.length
         ? `Foto referensi: ${[ref.karakter && 'karakter', ref.produk && 'produk'].filter(Boolean).join(' + ')}`
         : 'Tanpa foto referensi (t2v) — upload foto produk/karakter agar lebih konsisten')
       for (let i = 0; i < antre.length; i++) {
         throwIfGenerationStopped(taskId)
+        // Refresh daftar sebelum tiap varian: varian yang sudah selesai atau
+        // dihapus di tengah antrean dilewati, bukan digenerate ulang.
+        const segar = await api(`/campaigns/${campaignId}/variants`).catch(() => null)
+        if (segar?.variants) {
+          setVariants(segar.variants)
+          const barisBaru = (segar.variants as Variant[]).find((r) => r.id === antre[i].id)
+          if (!barisBaru) { catat(`[${i + 1}/${antre.length}] Dilewati: varian sudah dihapus`); setAntrean({ selesai: i + 1, total: antre.length }); continue }
+          if (barisBaru.status === 'done') { catat(`[${i + 1}/${antre.length}] Dilewati: varian sudah selesai`); berhasil++; setAntrean({ selesai: i + 1, total: antre.length }); continue }
+          antre[i] = barisBaru
+        }
         const v = antre[i]
         catat(`[${i + 1}/${antre.length}] Generate varian: ${v.hook || v.id}…`)
         try {
-          await generateSatuVarian(v, ref)
+          await generateSatuVarian(v, ref, taskId)
           berhasil++
           catat(`[${i + 1}/${antre.length}] Selesai ✓`)
         } catch (e: any) {
@@ -329,10 +447,12 @@ export default function AffiliateAutomationPage() {
       catat(e instanceof GenerationStoppedError ? 'Antrean dihentikan paksa lewat Settings (End Task).' : `Antrean berhenti: ${e?.message || e}`)
       toast(e?.message || 'Antrean berhenti', 'error')
     } finally {
-      removeActiveTask(taskId); setBusy(''); setStatus('')
+      removeActiveTask(taskId); aturBusy(''); setStatus('')
       await muat(); if (campaignId) await muatVarian(campaignId)
     }
   }
+
+  const tutupAntrean = () => { setAntrean(null); setLogAntrean([]) }
 
   const salin = async (teks: string) => {
     await navigator.clipboard.writeText(teks).catch(() => {})
@@ -365,21 +485,21 @@ export default function AffiliateAutomationPage() {
           <div><Label>URL gambar produk</Label><Input value={produk.image_url} onChange={(e) => setProduk({ ...produk, image_url: e.target.value })} />
             <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-primary">
               <ImagePlus className="h-4 w-4" /> Upload foto produk (disarankan, lebih konsisten)
-              <input type="file" accept="image/*" className="hidden" disabled={busy === 'upload'}
+              <input type="file" accept="image/*" className="hidden" disabled={!!busy}
                 onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => setProduk((prev) => ({ ...prev, image_url: url }))); e.target.value = '' }} />
             </label></div>
           <div><Label>URL affiliate</Label><Input value={produk.affiliate_url} onChange={(e) => setProduk({ ...produk, affiliate_url: e.target.value })} /></div>
         </div>
         {produk.image_url && <img src={produk.image_url} alt="Preview produk" className="mt-3 h-28 rounded-lg object-cover" />}
         <p className="text-xs text-muted-foreground mt-2">Data diisi manual — sistem tidak mengambil data dari marketplace. Marketplace terdeteksi dari domain URL.</p>
-        <Button className="mt-3" onClick={simpanProduk} disabled={busy === 'produk'}><Plus className="h-4 w-4" /> Simpan produk</Button>
+        <Button className="mt-3" onClick={simpanProduk} disabled={!!busy}><Plus className="h-4 w-4" /> Simpan produk</Button>
         <div className="mt-4 space-y-2">
           {products.map((p) => (
             <div key={p.id} className="flex items-center gap-3 rounded-lg border border-border p-2">
               {p.image_url && <img src={p.image_url} alt="" className="h-10 w-10 rounded object-cover" />}
               <div className="flex-1 min-w-0"><div className="text-sm font-medium truncate">{p.name}</div>
                 <div className="text-xs text-muted-foreground truncate">{p.marketplace} · {p.price || '-'} · {p.url}</div></div>
-              <Button variant="ghost" size="sm" onClick={async () => { await api(`/products/${p.id}`, { method: 'DELETE' }); await muat() }}><Trash2 className="h-4 w-4" /></Button>
+              <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void hapusProduk(p)}><Trash2 className="h-4 w-4" /></Button>
             </div>
           ))}
         </div>
@@ -403,22 +523,24 @@ export default function AffiliateAutomationPage() {
           <div><Label>Foto karakter (model)</Label>
             <label className="mt-1 inline-flex cursor-pointer items-center gap-2 text-xs text-primary">
               <ImagePlus className="h-4 w-4" /> Upload foto karakter
-              <input type="file" accept="image/*" className="hidden" disabled={busy === 'upload'}
+              <input type="file" accept="image/*" className="hidden" disabled={!!busy}
                 onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => setCampaign((prev) => ({ ...prev, character_image_url: url }))); e.target.value = '' }} />
             </label>
             {campaign.character_image_url && <img src={campaign.character_image_url} alt="Preview karakter" className="mt-2 h-28 rounded-lg object-cover" />}
             <p className="text-xs text-muted-foreground mt-1">Foto karakter + foto produk dipakai sebagai referensi agar wajah dan kemasan produk konsisten di semua varian.</p>
           </div>
         </div>
-        <Button className="mt-3" onClick={simpanCampaign} disabled={busy === 'campaign'}><Plus className="h-4 w-4" /> Simpan campaign</Button>
+        <Button className="mt-3" onClick={simpanCampaign} disabled={!!busy}><Plus className="h-4 w-4" /> Simpan campaign</Button>
         <div className="mt-4 space-y-2">
           {campaigns.map((c) => (
-            <button key={c.id} onClick={() => muatVarian(c.id)}
-              className={`w-full text-left rounded-lg border p-3 ${campaignId === c.id ? 'border-primary' : 'border-border'}`}>
-              {c.character_image_url && <img src={c.character_image_url} alt="" className="mr-2 inline h-8 w-8 rounded object-cover align-middle" />}
-              <span className="text-sm font-medium">{c.name}</span>
-              <span className="text-xs text-muted-foreground"> · {c.product_name} · {c.style} · {c.variant_count ?? 0} varian</span>
-            </button>
+            <div key={c.id} className={`flex items-center gap-2 rounded-lg border p-3 ${campaignId === c.id ? 'border-primary' : 'border-border'}`}>
+              <button className="flex-1 text-left min-w-0" disabled={!!busy} onClick={() => muatVarian(c.id)}>
+                {c.character_image_url && <img src={c.character_image_url} alt="" className="mr-2 inline h-8 w-8 rounded object-cover align-middle" />}
+                <span className="text-sm font-medium">{c.name}</span>
+                <span className="text-xs text-muted-foreground"> · {c.product_name} · {c.style} · {c.variant_count ?? 0} varian</span>
+              </button>
+              <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void hapusCampaign(c)}><Trash2 className="h-4 w-4" /></Button>
+            </div>
           ))}
         </div>
       </Section>
@@ -437,7 +559,7 @@ export default function AffiliateAutomationPage() {
                   : <p className="mt-2 text-xs text-muted-foreground">Belum ada foto produk — hasil bisa kurang konsisten.</p>}
                 <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-primary">
                   <ImagePlus className="h-4 w-4" /> {prod?.image_url ? 'Ganti foto produk' : 'Upload foto produk'}
-                  <input type="file" accept="image/*" className="hidden" disabled={busy === 'upload'}
+                  <input type="file" accept="image/*" className="hidden" disabled={!!busy}
                     onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => { void gantiFotoTerpilih('produk', url) }); e.target.value = '' }} />
                 </label>
               </div>
@@ -448,7 +570,7 @@ export default function AffiliateAutomationPage() {
                   : <p className="mt-2 text-xs text-muted-foreground">Belum ada foto karakter/model.</p>}
                 <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-primary">
                   <ImagePlus className="h-4 w-4" /> {camp.character_image_url ? 'Ganti foto karakter' : 'Upload foto karakter'}
-                  <input type="file" accept="image/*" className="hidden" disabled={busy === 'upload'}
+                  <input type="file" accept="image/*" className="hidden" disabled={!!busy}
                     onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => { void gantiFotoTerpilih('karakter', url) }); e.target.value = '' }} />
                 </label>
               </div>
@@ -459,7 +581,7 @@ export default function AffiliateAutomationPage() {
         <div className="flex flex-wrap items-end gap-3 mb-4">
           <div><Label>Jumlah varian (1-30)</Label>
             <Input type="number" min={1} max={30} value={count} onChange={(e) => setCount(Number(e.target.value))} className="w-28" /></div>
-          <Button onClick={generateScript} disabled={!campaignId || busy === 'script'}>
+          <Button onClick={generateScript} disabled={!campaignId || !!busy}>
             {busy === 'script' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Generate script AI
           </Button>
           {!campaignId && <span className="text-xs text-muted-foreground">Pilih campaign dulu.</span>}
@@ -472,7 +594,12 @@ export default function AffiliateAutomationPage() {
         </div>
         {antrean && (
           <div className="mb-4 rounded-xl border border-border p-3">
-            <p className="text-sm font-medium">Antrean generate: {antrean.selesai}/{antrean.total} selesai</p>
+            <div className="flex items-center gap-2">
+              <p className="text-sm font-medium flex-1">Antrean generate: {antrean.selesai}/{antrean.total} selesai</p>
+              {!busy && (
+                <Button size="sm" variant="ghost" onClick={tutupAntrean}><X className="h-4 w-4" /> Tutup</Button>
+              )}
+            </div>
             <div className="mt-2 h-2 rounded bg-secondary">
               <div className="h-2 rounded bg-primary transition-all" style={{ width: `${antrean.total ? (antrean.selesai / antrean.total) * 100 : 0}%` }} />
             </div>
@@ -492,13 +619,19 @@ export default function AffiliateAutomationPage() {
                 <Badge>{v.status}</Badge>
                 <span className="flex-1" />
                 <Button size="sm" variant="ghost" onClick={() => salin(`${v.caption}\n\n${v.hashtags}`)}><Copy className="h-4 w-4" /> Caption</Button>
+                {(v.status === 'failed' || v.status === 'generating') && (
+                  <Button size="sm" variant="ghost" onClick={() => generateVideo(v)} disabled={!!busy}>
+                    <RotateCcw className="h-4 w-4" /> Retry
+                  </Button>
+                )}
                 <Button size="sm" onClick={() => generateVideo(v)} disabled={!!busy}>
                   {busy === `video-${v.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Video className="h-4 w-4" />} Generate video
                 </Button>
+                <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => void hapusVarian(v)}><Trash2 className="h-4 w-4" /></Button>
               </div>
-              <div><Label>Hook</Label><Input defaultValue={v.hook} onBlur={(e) => e.target.value !== v.hook && patchVarian(v, { hook: e.target.value })} /></div>
-              <div><Label>Script voiceover</Label><textarea className={inputCls} rows={2} defaultValue={v.script} onBlur={(e) => e.target.value !== v.script && patchVarian(v, { script: e.target.value })} /></div>
-              <div><Label>Caption</Label><textarea className={inputCls} rows={2} defaultValue={v.caption} onBlur={(e) => e.target.value !== v.caption && patchVarian(v, { caption: e.target.value })} /></div>
+              <div><Label>Hook</Label><Input defaultValue={v.hook} disabled={!!busy} onBlur={(e) => e.target.value !== v.hook && void simpanEditVarian(v, { hook: e.target.value })} /></div>
+              <div><Label>Script voiceover</Label><textarea className={inputCls} rows={2} defaultValue={v.script} disabled={!!busy} onBlur={(e) => e.target.value !== v.script && void simpanEditVarian(v, { script: e.target.value })} /></div>
+              <div><Label>Caption</Label><textarea className={inputCls} rows={2} defaultValue={v.caption} disabled={!!busy} onBlur={(e) => e.target.value !== v.caption && void simpanEditVarian(v, { caption: e.target.value })} /></div>
               <p className="text-xs text-muted-foreground">{v.hashtags}</p>
               {v.error && <p className="text-xs text-destructive">{v.error}</p>}
               {v.result_url && (
