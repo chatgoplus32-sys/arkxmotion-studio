@@ -1655,4 +1655,59 @@ db.exec(`
 `)
 db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_idempotency_created ON arkx_api_idempotency(created_at)')
 
+
+// ── ARKX Affiliate Automation (MVP) ─────────────────────────────────────
+// Produk/campaign/varian video affiliate per user. Terpisah total dari
+// affiliate referral/komisi (affiliate_accounts dst). Semua query route
+// wajib scoped user_id.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS affiliate_auto_product (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    marketplace TEXT NOT NULL DEFAULT 'lainnya',
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    price TEXT NOT NULL DEFAULT '',
+    image_url TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '',
+    affiliate_url TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS affiliate_auto_campaign (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES affiliate_auto_product(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    audience TEXT NOT NULL DEFAULT '',
+    language TEXT NOT NULL DEFAULT 'Indonesia',
+    style TEXT NOT NULL DEFAULT 'UGC Product',
+    character_note TEXT NOT NULL DEFAULT '',
+    voice TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS affiliate_auto_variant (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    campaign_id INTEGER NOT NULL REFERENCES affiliate_auto_campaign(id) ON DELETE CASCADE,
+    hook TEXT NOT NULL DEFAULT '',
+    script TEXT NOT NULL DEFAULT '',
+    cta TEXT NOT NULL DEFAULT '',
+    caption TEXT NOT NULL DEFAULT '',
+    hashtags TEXT NOT NULL DEFAULT '',
+    video_prompt TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','queued','generating','done','failed')),
+    result_url TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_affiliate_auto_product_user ON affiliate_auto_product(user_id);
+  CREATE INDEX IF NOT EXISTS idx_affiliate_auto_campaign_user ON affiliate_auto_campaign(user_id);
+  CREATE INDEX IF NOT EXISTS idx_affiliate_auto_variant_user ON affiliate_auto_variant(user_id);
+  CREATE INDEX IF NOT EXISTS idx_affiliate_auto_variant_campaign ON affiliate_auto_variant(campaign_id);
+`)
+
 export default db

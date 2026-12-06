@@ -38,6 +38,7 @@ const PAGE_META: Record<ActiveTask['page'], { href: string; label: string; icon:
   'video-edit': { href: '/generate/video-edit', label: 'ARKX AUTO Studio', icon: Clapperboard },
   'upscale-video': { href: '/generate/upscale-video', label: 'Upscale Video', icon: Clapperboard },
   'arkx-health': { href: '/generate/arkx-health', label: 'ARKX Animasi', icon: Film },
+  'affiliate-automation': { href: '/generate/affiliate-automation', label: 'ARKX Affiliate Automation', icon: Film },
   clipper: { href: '/tools/clipper', label: 'AI Video Clipper', icon: Clapperboard },
   'watermark-remover': { href: '/generate/watermark-remover', label: 'Watermark Remover', icon: Wand2 },
   'metadata-cleaner': { href: '/tools/metadata-cleaner', label: 'Metadata Cleaner', icon: Layers },

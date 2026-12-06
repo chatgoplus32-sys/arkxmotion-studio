@@ -7,7 +7,7 @@ import {
   Mic, Upload, Settings, Search,
   Command as CommandIcon, X, ChevronRight, Waves,
   BarChart3, Activity, Users, Coins, CreditCard, FileText,
-  ListOrdered, MailPlus, Share2, FileCog, Eraser, Shirt, Globe, HeartPulse,
+  ListOrdered, MailPlus, Share2, FileCog, Eraser, Shirt, Globe, HeartPulse, Megaphone,
   Clapperboard, Wallet, KeyRound, ClipboardCheck, Bell, SlidersHorizontal, Puzzle, Scissors,
   type LucideIcon,
 } from 'lucide-react'
@@ -55,6 +55,7 @@ const COMMANDS: CmdItem[] = [
   { id: 'auto-motion', label: 'ARKX AUTO Motion', keywords: ['auto','motion','animasi','gerakan'], route: '/generate/auto-motion', icon: Wand2, group: 'Generate', proOnly: true },
   { id: 'video-edit', label: 'ARKX AUTO Studio', keywords: ['auto','studio','edit','video'], route: '/generate/video-edit', icon: Clapperboard, group: 'Generate', proOnly: true },
   { id: 'arkx-health', label: 'ARKX Animasi', keywords: ['health','animasi','kesehatan','video'], route: '/generate/arkx-health', icon: HeartPulse, group: 'Generate', proOnly: true },
+  { id: 'affiliate-automation', label: 'ARKX Affiliate Automation', keywords: ['affiliate','produk','campaign','shopee','tokopedia','tiktok','video promosi'], route: '/generate/affiliate-automation', icon: Megaphone, group: 'Generate', proOnly: true },
   { id: 'topup-createpulse', label: 'Top Up CreatePulse', keywords: ['topup','createpulse','saldo'], route: '/topup/createpulse', icon: CreditCard, group: 'Top Up' },
   { id: 'topup-nexabot', label: 'Top Up NexaBot', keywords: ['topup','nexabot','saldo'], route: '/topup/nexabot', icon: Wallet, group: 'Top Up' },
   { id: 'topup-seavi', label: 'Top Up Seavi', keywords: ['topup','seavi','token','saldo'], route: '/topup/seavi', icon: Coins, group: 'Top Up' },
