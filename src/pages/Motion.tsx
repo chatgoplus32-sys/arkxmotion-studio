@@ -153,10 +153,13 @@ const PROVIDERS = {
 // Provider yang tersedia di halaman Motion Control.
 // Weavy sengaja tidak masuk daftar untuk sementara — lihat catatan di
 // providerManager.ts (HIDDEN_PROVIDERS). Kode jalur Weavy tetap ada.
-const MOTION_PROVIDER_IDS = ['runninghub', 'seavi', 'posbot', 'emix', 'kie', 'dirghi'] as const
+// RunningHub disembunyikan sementara karena provider-nya KOID; kode, saldo,
+// dan migrasi tetap utuh — kembalikan 'runninghub' ke daftar ini untuk
+// menampilkannya lagi.
+const MOTION_PROVIDER_IDS = ['dirghi', 'kie', 'seavi', 'posbot', 'emix'] as const
 type MotionProviderId = (typeof MOTION_PROVIDER_IDS)[number]
 
-const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: string; note: string; recommended?: boolean }> = {
+const MOTION_PROVIDER_INFO: Record<MotionProviderId | 'runninghub', { name: string; tagline: string; note: string; recommended?: boolean }> = {
   runninghub: {
     name: 'RunningHub',
     tagline: 'Harga per generate sesuai System Settings',
@@ -191,7 +194,7 @@ const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: st
 }
 
 // Default model tiap provider: pilih yang paling murah, bukan yang pertama di daftar.
-const MOTION_RECOMMENDED_MODEL: Record<MotionProviderId, string> = {
+const MOTION_RECOMMENDED_MODEL: Record<MotionProviderId | 'runninghub', string> = {
   runninghub: 'rh:std:2.6',
   seavi: 'sv:motion_control_v3_server19_15dtk',
   posbot: 'pb:motion_control_std',
@@ -270,7 +273,7 @@ function motionModelLabel(
     ? `${model.cr} token`
     : providerId === 'posbot' || providerId === 'dirghi'
       ? formatRp(model.cr)
-      : providerId === 'runninghub'
+      : (providerId as string) === 'runninghub'
         ? `${formatRp(rhPrice)}/generate`
         : providerId === 'kie'
           ? `${formatRp(kiePrice ?? 1500)}/generate`
@@ -309,13 +312,13 @@ function createSlot(): Slot {
 }
 
 export default function MotionPage() {
-  const [provider, setProvider] = useLocalStorage<ProviderId>('motion.provider', 'runninghub')
+  const [provider, setProvider] = useLocalStorage<ProviderId>('motion.provider', 'dirghi')
   const rhPricing = useRunninghubPricing()
   // Harga Seavi/PosBot efektif dari System Settings (cache /api/public/pricing,
   // 60 detik) — tersedia lewat useEffect sekali; re-render otomatis saat data masuk.
   useProviderPricing()
   const addToast = useToastStore((s) => s.addToast)
-  const [modelKey, setModelKey] = useLocalStorage('motion.modelKey', MOTION_RECOMMENDED_MODEL.runninghub)
+  const [modelKey, setModelKey] = useLocalStorage('motion.modelKey', MOTION_RECOMMENDED_MODEL.dirghi)
   const [orientation, setOrientation] = useLocalStorage<'video' | 'image'>('motion.orientation', 'video')
   const [prompt, setPrompt] = useLocalStorage('motion.prompt', '')
   const [negativePrompt, setNegativePrompt] = useLocalStorage('motion.negativePrompt', '')
@@ -419,14 +422,14 @@ export default function MotionPage() {
 
   useEffect(() => {
     fetchMaintenance()
-    // Member lama bisa masih menyimpan provider di luar daftar (mis. provider
-    // yang sudah dihapus), jadi arahkan balik ke RunningHub dan pastikan model
-    // yang dipilih ikut cocok.
+    // Member lama bisa masih menyimpan provider di luar daftar (mis.
+    // RunningHub yang disembunyikan sementara), jadi arahkan ke Dirghi dan
+    // pastikan model yang dipilih ikut cocok.
     const allowed = MOTION_PROVIDER_IDS as readonly string[]
     const p = PROVIDERS[provider as keyof typeof PROVIDERS]
     if (!allowed.includes(provider) || !p || p.models.length === 0) {
-      setProvider('runninghub')
-      setModelKey(MOTION_RECOMMENDED_MODEL.runninghub)
+      setProvider('dirghi')
+      setModelKey(MOTION_RECOMMENDED_MODEL.dirghi)
       return
     }
     if (!p.models.some((m) => m.key === modelKey)) {
@@ -511,7 +514,7 @@ export default function MotionPage() {
     return () => { if (elapsedRef.current) clearInterval(elapsedRef.current) }
   }, [generating])
 
-  const currentProviderRaw = PROVIDERS[provider as keyof typeof PROVIDERS] || PROVIDERS.runninghub
+  const currentProviderRaw = (MOTION_PROVIDER_IDS as readonly string[]).includes(provider) ? (PROVIDERS[provider as keyof typeof PROVIDERS] || PROVIDERS.dirghi) : PROVIDERS.dirghi
   const currentProvider = { ...currentProviderRaw, models: withEffectivePrices(provider, currentProviderRaw.models) }
   const recommendedModelKey = MOTION_RECOMMENDED_MODEL[provider as MotionProviderId] || ''
   const currentModel = currentProvider.models.find((m) => m.key === modelKey) || currentProvider.models[0]
@@ -2930,7 +2933,7 @@ export default function MotionPage() {
                         ? `Mulai ${formatRp(minPrice)} / video`
                         : (id as string) === 'markastools'
                           ? 'Langganan MarkasTools'
-                          : id === 'runninghub'
+                          : (id as string) === 'runninghub'
                           ? `Mulai ${formatRp(Math.min(...Object.values(rhPricing.models), rhPricing.defaultCharge))} / video`
                           : `Mulai ${minPrice} kredit / video`
                     return (
