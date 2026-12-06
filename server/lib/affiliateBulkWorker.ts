@@ -1,0 +1,888 @@
+// ─── Worker antrean bulk Affiliate Automation (server-side) ───────────────
+//
+// Dulu antrean bulk jalan di browser (loop di AffiliateAutomation.tsx):
+// tab ditutup → antrean mati, varian macet di `generating`, saldo sudah
+// terpotong tanpa video. Sekarang antrean jalan di sini: satu baris
+// `affiliate_auto_bulk_run` per run, diproses berurutan varian demi varian
+// oleh loop in-process (pola yang sama dengan server/lib/queueWorker.ts:
+// guard sekali-jalan, jeda awal, setInterval .unref()).
+//
+// Alur satu varian (sama persis dengan jalur frontend, hanya lokasinya pindah):
+//   1. klaim varian — cap video harian (P1-6) dicek + dicatat di /start yang
+//      sama, status -> `generating`;
+//   2. potong wallet (kecuali admin) lewat potongSaldoNexabotServer —
+//      pemotongan yang sama dengan POST /deduct, usage_id disimpan di run
+//      supaya resume bisa me-refund;
+//   3. cek kelayakan kunci server (memberMayUseMasterKey + underDailyCap,
+//      aturan yang sama dengan relay) — tanpa ini, worker bisa memakai
+//      kredensial pool operator untuk member yang tidak berhak;
+//   4. submit ke NexaBot pool server (submitNexabotOmni — kredensial pool
+//      operator, BUKAN cookie sesi pribadi member yang hanya ada di browser);
+//   5. poll sampai selesai/gagal (maks 20 menit, seperti polling frontend),
+//      lalu unduh hasil dan simpan ke R2/disk (storeMedia), dan tandai varian
+//      `done` dengan result_url yang sama validasinya dengan /complete.
+//   Satu varian gagal TIDAK menghentikan antrean; saldo varian gagal
+//   di-refund (autoRefundUsage, idempoten).
+//
+// Keputusan desain (ringkas; detail di PR):
+//   - RESTART: tidak ada status 'interrupted'. Run yang masih 'running'
+//     saat server restart DILANJUTKAN tick berikutnya dari state DB:
+//     varian yang sedang `generating` + ada upstream job id -> poll job itu
+//     lagi (bukan submit ulang); tanpa job id -> varian ditandai gagal +
+//     refund (job-nya tidak bisa dilacak lagi, dan user bisa Retry).
+//     Varian yang sudah `done` tidak pernah diproses ulang.
+//   - STOP: kooperatif. Tombol berhenti mengubah run jadi 'stopping'; loop
+//     mengeceknya tiap poll (15 detik) dan antar varian. Varian yang sedang
+//     in-flight DITANDAI GAGAL + SALDO DIREFUND — bukan dibiarkan selesai —
+//     karena user yang menekan berhenti tidak mau menunggu sampai 20 menit
+//     dan tidak mau membayar video yang tidak dimintanya lagi. Varian yang
+//     sudah selesai tetap `done`.
+//   - Submit AMBIGU (timeout/5xx — job mungkin sudah terbentuk tapi id-nya
+//     tidak diketahui): refund, varian gagal. Video yang mungkin terbentuk
+//     tidak bisa diambil tanpa job id, jadi menahan uang user lebih buruk
+//     daripada me-refund dan membiarkan Retry.
+//   - SATU antrean aktif per campaign dijaga UNIQUE INDEX parsial di DB
+//     (bukan hanya di memori), jadi dua tab / dua proses tidak bisa
+//     menjalankan antrean yang sama bersamaan.
+//   - Batas umur run 12 jam: run yang lebih tua dari itu dihentikan sebagai
+//     'failed' supaya tidak menggantung selamanya kalau upstream macet.
+import db from '../db.js'
+import {
+  submitNexabotOmni,
+  fetchNexabotOmniStatus,
+  fetchNexabotOmniDownload,
+  validateOmniFlashPayload,
+  type NexabotSubmitResult,
+  type NexabotStatusResult,
+} from './arkxNexabot.js'
+import { potongSaldoNexabotServer } from '../routes/nexabotWallet.js'
+import { autoRefundUsage } from './autoRefund.js'
+import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
+import { createNotification } from './notifications.js'
+import {
+  batasVideoError,
+  catatVideoHariIni,
+  resultUrlValid,
+  STALE_GENERATING_MINUTES,
+} from '../routes/affiliateAuto.js'
+import { isAdminUser } from './nexabotChargeTicket.js'
+import { memberMayUseMasterKey, underDailyCap } from './nexabotMasterKey.js'
+
+/** Jeda antar poll status NexaBot (frontend memakai backoff 3-15 detik). */
+export const BULK_JEDA_POLL_MS = 15_000
+/** Batas poll satu varian — sama dengan polling frontend (20 menit). */
+export const BULK_MAKS_POLL_MS = 20 * 60 * 1000
+/** Batas umur satu run sebelum dihentikan paksa. */
+export const BULK_MAKS_RUN_MS = 12 * 60 * 60 * 1000
+/** Jeda tick worker yang mengecek run aktif. */
+export const BULK_TICK_MS = 30_000
+/** Foto referensi diambil server; tanpa kompres canvas, jadi dibatasi 3 MB
+ *  per gambar (dua gambar -> ~8 juta karakter base64, masih di bawah batas
+ *  total 10 juta karakter validasi Omni Flash). */
+export const BULK_MAKS_MEDIA_BYTES = 3 * 1024 * 1024
+/** Hasil video yang diunduh dari NexaBot dibatasi seperti relay /save. */
+export const BULK_MAKS_HASIL_BYTES = 200 * 1024 * 1024
+/** Log run disimpan sebagai JSON array; dibatasi supaya baris tidak membengkak. */
+export const BULK_MAKS_LOG_BARIS = 200
+
+const tidurNyata = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+export interface BulkRunRow {
+  id: number
+  user_id: number
+  campaign_id: number
+  status: 'running' | 'stopping' | 'done' | 'stopped' | 'failed'
+  total: number
+  selesai: number
+  berhasil: number
+  gagal: number
+  current_variant_id: number | null
+  current_upstream_job_id: string
+  current_upstream_account_id: string
+  current_usage_id: number | null
+  log: string
+  error: string
+  created_at: string
+  updated_at: string
+}
+
+/** Baris run + log yang sudah diparse, untuk endpoint status & frontend. */
+export type BulkRunTampil = Omit<BulkRunRow, 'log'> & { log_lines: string[] }
+
+export interface VarianBulk {
+  id: number
+  user_id: number
+  campaign_id: number
+  hook: string
+  script: string
+  video_prompt: string
+  status: string
+  result_url: string
+  error: string
+  updated_at?: string
+}
+
+export class BulkRunAktifError extends Error {}
+/** Cap video harian habis di tengah run — run berakhir 'done', sisa varian tidak disentuh. */
+export class BulkCapHabisError extends Error {}
+/** Run diminta berhenti — loop menyelesaikan administrasi lalu berhenti. */
+export class BulkBerhentiError extends Error {}
+
+export function bacaBulkRunUntukKlien(run: BulkRunRow): BulkRunTampil {
+  let logLines: string[] = []
+  try {
+    const parsed: unknown = JSON.parse(run.log || '[]')
+    if (Array.isArray(parsed)) logLines = parsed.filter((x): x is string => typeof x === 'string')
+  } catch { /* log rusak -> tampilkan kosong */ }
+  const { log: _log, ...rest } = run
+  return { ...rest, log_lines: logLines }
+}
+
+export function ambilBulkRun(id: number): BulkRunRow | null {
+  return (db.prepare('SELECT * FROM affiliate_auto_bulk_run WHERE id = ?').get(id) as BulkRunRow | undefined) ?? null
+}
+
+export function ambilBulkRunAktifCampaign(campaignId: number, userId: number): BulkRunRow | null {
+  return (db.prepare(
+    `SELECT * FROM affiliate_auto_bulk_run
+     WHERE campaign_id = ? AND user_id = ? AND status IN ('running', 'stopping')
+     ORDER BY id DESC LIMIT 1`,
+  ).get(campaignId, userId) as BulkRunRow | undefined) ?? null
+}
+
+export function ambilBulkRunTerakhirCampaign(campaignId: number, userId: number): BulkRunRow | null {
+  return (db.prepare(
+    `SELECT * FROM affiliate_auto_bulk_run
+     WHERE campaign_id = ? AND user_id = ? ORDER BY id DESC LIMIT 1`,
+  ).get(campaignId, userId) as BulkRunRow | undefined) ?? null
+}
+
+/** Buat run baru. Lempar BulkRunAktifError kalau masih ada antrean aktif
+ *  untuk campaign ini (UNIQUE INDEX parsial di DB). */
+export function buatBulkRun(userId: number, campaignId: number, total: number): BulkRunRow {
+  try {
+    const info = db.prepare(
+      `INSERT INTO affiliate_auto_bulk_run (user_id, campaign_id, status, total)
+       VALUES (?, ?, 'running', ?)`,
+    ).run(userId, campaignId, total)
+    const run = ambilBulkRun(Number(info.lastInsertRowid))
+    if (!run) throw new Error('Gagal membuat antrean bulk')
+    return run
+  } catch (e: any) {
+    if (String(e?.message || '').includes('UNIQUE constraint')) {
+      throw new BulkRunAktifError('Antrean masih berjalan untuk campaign ini. Tunggu selesai atau hentikan dulu.')
+    }
+    throw e
+  }
+}
+
+/** Minta run berhenti: 'running' -> 'stopping'. Loop yang melihat status ini
+ *  menyelesaikan varian yang sedang jalan (gagal + refund) lalu berhenti. */
+export function mintaBerhentiBulkRun(id: number, userId: number): BulkRunRow | null {
+  const info = db.prepare(
+    `UPDATE affiliate_auto_bulk_run SET status = 'stopping', updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND user_id = ? AND status IN ('running', 'stopping')`,
+  ).run(id, userId)
+  if (info.changes === 0) return null
+  return ambilBulkRun(id)
+}
+
+export function tambahLogBulkRun(id: number, baris: string): void {
+  const run = ambilBulkRun(id)
+  if (!run) return
+  let lines: string[] = []
+  try {
+    const parsed: unknown = JSON.parse(run.log || '[]')
+    if (Array.isArray(parsed)) lines = parsed.filter((x): x is string => typeof x === 'string')
+  } catch { /* mulai dari kosong */ }
+  lines.push(baris.slice(0, 300))
+  if (lines.length > BULK_MAKS_LOG_BARIS) lines = lines.slice(-BULK_MAKS_LOG_BARIS)
+  db.prepare(
+    'UPDATE affiliate_auto_bulk_run SET log = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+  ).run(JSON.stringify(lines), id)
+}
+
+function simpanCurrent(
+  id: number,
+  fields: Partial<Pick<BulkRunRow, 'current_variant_id' | 'current_upstream_job_id' | 'current_upstream_account_id' | 'current_usage_id'>>,
+): void {
+  const run = ambilBulkRun(id)
+  if (!run) return
+  db.prepare(
+    `UPDATE affiliate_auto_bulk_run
+     SET current_variant_id = ?, current_upstream_job_id = ?, current_upstream_account_id = ?,
+         current_usage_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+  ).run(
+    fields.current_variant_id !== undefined ? fields.current_variant_id : run.current_variant_id,
+    fields.current_upstream_job_id !== undefined ? fields.current_upstream_job_id : run.current_upstream_job_id,
+    fields.current_upstream_account_id !== undefined ? fields.current_upstream_account_id : run.current_upstream_account_id,
+    fields.current_usage_id !== undefined ? fields.current_usage_id : run.current_usage_id,
+    id,
+  )
+}
+
+/** Heartbeat: sentuh updated_at supaya tick tahu loop masih hidup. */
+function sentuhBulkRun(id: number): void {
+  db.prepare('UPDATE affiliate_auto_bulk_run SET updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(id)
+}
+
+function hitungBulkRun(id: number, hasil: 'selesai' | 'gagal' | 'dilewati'): void {
+  db.prepare(
+    `UPDATE affiliate_auto_bulk_run
+     SET selesai = selesai + 1,
+         berhasil = berhasil + ?,
+         gagal = gagal + ?,
+         updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+  ).run(hasil === 'selesai' ? 1 : 0, hasil === 'gagal' ? 1 : 0, id)
+}
+
+/** Parse datetime SQLite (YYYY-MM-DD HH:MM:SS, UTC) jadi epoch ms. */
+function parseWaktuDb(waktu?: string): number | null {
+  if (!waktu) return null
+  const ms = Date.parse(waktu.replace(' ', 'T') + 'Z')
+  return Number.isFinite(ms) ? ms : null
+}
+
+/**
+ * Varian yang masuk antrean bulk — cerminan server dari `varianAntrean`
+ * (src/lib/affiliateAuto.ts): semua yang belum selesai; `generating` yang
+ * sudah kedaluwarsa ikut antre (dianggap macet, akan di-retry); `generating`
+ * yang masih segar tidak disentuh. Paritas dijaga test.
+ */
+export function pilihVarianBulkRun<T extends { status: string; updated_at?: string }>(
+  variants: T[],
+  sekarang: Date = new Date(),
+): T[] {
+  return variants.filter((v) => {
+    if (v.status === 'done') return false
+    if (v.status !== 'generating') return true
+    const mulai = parseWaktuDb(v.updated_at)
+    if (mulai === null) return false
+    return sekarang.getTime() - mulai > STALE_GENERATING_MINUTES * 60 * 1000
+  })
+}
+
+/**
+ * Prompt video yang mengunci konsistensi terhadap foto referensi — salinan
+ * server dari `promptKonsistensiAffiliate` (src/lib/affiliateAuto.ts).
+ * Server tidak mengimpor lib frontend; paritas dijaga test.
+ */
+export function promptKonsistensiAffiliateServer(opts: {
+  videoPrompt: string
+  script: string
+  namaProduk: string
+  deskripsiProduk?: string
+  catatanKarakter?: string
+  adaKarakter: boolean
+  adaProduk: boolean
+}): string {
+  const baris: string[] = [opts.videoPrompt.trim()]
+  if (opts.adaKarakter && opts.adaProduk) {
+    baris.push(
+      'CONSISTENCY: The person in the video must be exactly the same person as in the FIRST reference photo — same face, hairstyle, skin tone, and outfit. ' +
+      'The product must be exactly the same product as in the SECOND reference photo — same bottle/packaging shape, label, logo, and colors. ' +
+      'Do not redesign, replace, or morph the product; keep it clearly visible and unchanged in every frame.',
+    )
+  } else if (opts.adaKarakter) {
+    baris.push(
+      'CONSISTENCY: The person in the video must be exactly the same person as in the reference photo — same face, hairstyle, skin tone, and outfit in every frame.',
+    )
+  } else if (opts.adaProduk) {
+    baris.push(
+      'CONSISTENCY: The product must be exactly the same product as in the reference photo — same bottle/packaging shape, label, logo, and colors. ' +
+      'Do not redesign, replace, or morph the product; keep it clearly visible and unchanged in every frame.',
+    )
+  }
+  baris.push(`Product: ${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`)
+  if (opts.catatanKarakter) baris.push(`Character note: ${opts.catatanKarakter}`)
+  baris.push(`Voiceover script (spoken naturally): "${opts.script}"`)
+  return baris.filter(Boolean).join('\n')
+}
+
+/** Ambil satu foto referensi (URL https) jadi data URI base64 untuk i2v.
+ *  Gagal (CORS/timeout/bukan gambar/terlalu besar) -> { gagal } supaya
+ *  generate lanjut tanpa referensi itu, seperti mediaFoto di frontend. */
+export async function ambilMediaReferensi(
+  url: string,
+  label: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<{ media?: string; gagal?: string }> {
+  if (!url) return {}
+  try {
+    const res = await fetchFn(url, { signal: AbortSignal.timeout(15000) })
+    if (!res.ok) return { gagal: `${label} gagal diambil (HTTP ${res.status})` }
+    const tipe = res.headers.get('content-type') || ''
+    if (tipe && !tipe.startsWith('image/')) return { gagal: `${label} bukan gambar (${tipe})` }
+    const buf = Buffer.from(await res.arrayBuffer())
+    if (buf.length > BULK_MAKS_MEDIA_BYTES) {
+      return { gagal: `${label} terlalu besar (${(buf.length / 1024 / 1024).toFixed(1)}MB, maks 3MB)` }
+    }
+    const mime = tipe.split(';')[0].trim() || 'image/jpeg'
+    return { media: `data:${mime};base64,${buf.toString('base64')}` }
+  } catch (e: any) {
+    if (e?.name === 'TimeoutError') return { gagal: `${label} timeout saat diambil (15 detik)` }
+    return { gagal: `${label} gagal diambil (${e?.message || 'tidak bisa diakses'})` }
+  }
+}
+
+// ── Dependensi (bisa diganti stub di test) ──────────────────────────────────
+
+export interface BulkDeps {
+  /** Potong wallet; kembalikan usageId untuk refund bila generate gagal. */
+  potongSaldo: (userId: number, model: string) => { ok: true; usageId: number } | { ok: false; error: string }
+  refund: (usageId: number | null | undefined) => void
+  submit: (payload: Record<string, unknown>) => Promise<NexabotSubmitResult>
+  pollStatus: (taskId: string, accountId: string) => Promise<NexabotStatusResult>
+  /** Unduh hasil video upstream (streaming); null bila upstream menolak. */
+  unduh: (taskId: string, accountId: string) => Promise<Response | null>
+  /** Simpan buffer video ke R2/disk; kembalikan URL publik permanen. */
+  simpan: (buf: Buffer, nama: string) => Promise<string>
+  ambilMedia: (url: string, label: string) => Promise<{ media?: string; gagal?: string }>
+  /** Kelayakan memakai kredensial pool server (aturan yang sama dengan relay). */
+  cekKelayakanKunci: (userId: number) => { ok: boolean; reason: string }
+  tidur: (ms: number) => Promise<void>
+  jedaPollMs: number
+  maksPollMs: number
+}
+
+async function simpanHasilDefault(buf: Buffer, _nama: string): Promise<string> {
+  const stored = await storeMedia(buf, { ext: 'mp4', mimeType: 'video/mp4', prefix: 'affiliate-auto' })
+  return stored.cdnUrl ?? `${DISK_FILE_BASE}/${stored.key}`
+}
+
+export function buatDepsDefault(): BulkDeps {
+  return {
+    // CATATAN: cek hasil discriminated union di file ini memakai
+    // `x.ok === false`, bukan `!x.ok` — tsconfig proyek (strict: false,
+    // TS 6.0) tidak bisa me-narrow `!x.ok` ke cabang false, jadi
+    // `x.error` dianggap tidak ada. Jangan disederhanakan kembali.
+    potongSaldo: (userId, model) => {
+      const hasil = potongSaldoNexabotServer(userId, model)
+      if (hasil.ok === false) return { ok: false, error: hasil.error }
+      return { ok: true, usageId: hasil.hasil.usageId }
+    },
+    refund: (usageId) => { autoRefundUsage('nexabot_usage', 'nexabot_balance', usageId) },
+    submit: (payload) => submitNexabotOmni(payload),
+    pollStatus: (taskId, accountId) => fetchNexabotOmniStatus(taskId, accountId),
+    unduh: (taskId, accountId) => fetchNexabotOmniDownload(taskId, accountId),
+    simpan: simpanHasilDefault,
+    ambilMedia: (url, label) => ambilMediaReferensi(url, label),
+    cekKelayakanKunci: (userId) => {
+      const layak = memberMayUseMasterKey(userId)
+      if (!layak.ok) return layak
+      return underDailyCap(userId)
+    },
+    tidur: tidurNyata,
+    jedaPollMs: BULK_JEDA_POLL_MS,
+    maksPollMs: BULK_MAKS_POLL_MS,
+  }
+}
+
+// ── Transisi varian (cermin endpoint /start dan /complete) ─────────────────
+
+function ambilVarian(id: number, userId: number): VarianBulk | null {
+  return (db.prepare('SELECT * FROM affiliate_auto_variant WHERE id = ? AND user_id = ?').get(id, userId) as VarianBulk | undefined) ?? null
+}
+
+/**
+ * Klaim varian untuk digenerate: cap video harian dicek + dicatat, status ->
+ * `generating`. Satu transaksi supaya cek dan catat tidak bisa disalip.
+ * Sama aturannya dengan POST /variants/:id/start (boleh generate ulang varian
+ * `done`; hanya `generating` yang ditolak).
+ */
+export function klaimVarianBulk(userId: number, variantId: number): { ok: true } | { ok: false; error: string; capHabis?: boolean } {
+  return db.transaction(() => {
+    const batas = batasVideoError(userId)
+    if (batas) return { ok: false as const, error: batas.error, capHabis: true as const }
+    const info = db.prepare(
+      `UPDATE affiliate_auto_variant SET status = 'generating', error = '', updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND user_id = ? AND status != 'generating'`,
+    ).run(variantId, userId)
+    if (info.changes === 0) {
+      return { ok: false as const, error: 'Varian sedang digenerate atau tidak ditemukan' }
+    }
+    catatVideoHariIni(userId)
+    return { ok: true as const }
+  })()
+}
+
+function gagalkanVarian(variantId: number, userId: number, error: string): void {
+  db.prepare(
+    `UPDATE affiliate_auto_variant SET status = 'failed', error = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND user_id = ?`,
+  ).run(error.slice(0, 500), variantId, userId)
+}
+
+function selesaikanVarian(variantId: number, userId: number, resultUrl: string): boolean {
+  if (!resultUrlValid(resultUrl)) return false
+  const info = db.prepare(
+    `UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = '', updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND user_id = ? AND status = 'generating'`,
+  ).run(resultUrl, variantId, userId)
+  return info.changes > 0
+}
+
+/** Baca body Response jadi Buffer dengan batas ukuran (cermin relay /save). */
+async function bacaBufferTerbatas(res: Response, maksBytes = BULK_MAKS_HASIL_BYTES): Promise<Buffer> {
+  if (!res.body) throw new Error('NexaBot tidak mengirim data')
+  const reader = res.body.getReader()
+  const chunks: Buffer[] = []
+  let total = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > maksBytes) {
+      await reader.cancel().catch(() => {})
+      throw new Error('Hasil video terlalu besar untuk disimpan (maks 200 MB)')
+    }
+    chunks.push(Buffer.from(value))
+  }
+  if (total === 0) throw new Error('Hasil video kosong')
+  return Buffer.concat(chunks)
+}
+
+// ── Satu varian ─────────────────────────────────────────────────────────────
+
+export interface MediaBulk {
+  karakter?: string
+  produk?: string
+  /** [karakter, produk] yang berhasil diambil — urutan i2v. */
+  media: string[]
+}
+
+/** Siapkan foto referensi sekali per run (bukan per varian). */
+export async function siapkanMediaBulk(
+  campaign: { character_image_url: string },
+  product: { image_url: string },
+  deps: BulkDeps,
+): Promise<MediaBulk & { gagal: string[] }> {
+  const [karakter, produkFoto] = await Promise.all([
+    deps.ambilMedia(campaign.character_image_url || '', 'Foto karakter'),
+    deps.ambilMedia(product.image_url || '', 'Foto produk'),
+  ])
+  const gagal = [karakter.gagal, produkFoto.gagal].filter((g): g is string => !!g)
+  const media = [karakter.media, produkFoto.media].filter((m): m is string => !!m)
+  return { karakter: karakter.media, produk: produkFoto.media, media, gagal }
+}
+
+function runMintaBerhenti(runId: number): boolean {
+  const run = ambilBulkRun(runId)
+  return !!run && run.status === 'stopping'
+}
+
+/**
+ * Proses satu varian sampai selesai/gagal/dilewati.
+ *
+ * Dilewati = varian sedang digenerate pihak lain (tab lain / generate
+ * satuan) dan masih segar — jangan disentuh, antrean lanjut.
+ * Lempar BulkCapHabisError kalau cap harian habis (run berakhir),
+ * BulkBerhentiError kalau user menekan berhenti di tengah varian.
+ */
+export async function prosesSatuVarianBulk(
+  runId: number,
+  variant: VarianBulk,
+  media: MediaBulk,
+  campaign: { name: string; character_note: string },
+  product: { name: string; description: string },
+  deps: BulkDeps,
+): Promise<'selesai' | 'gagal' | 'dilewati'> {
+  const run = ambilBulkRun(runId)
+  if (!run) throw new Error(`Bulk run ${runId} tidak ditemukan`)
+  const userId = run.user_id
+  const admin = isAdminUser(userId)
+  const label = variant.hook || `#${variant.id}`
+
+  // ── Resume: varian ini sudah `generating` dengan job upstream yang
+  //    dicatat run ini (loop mati sebelum selesai / server restart).
+  //    Langsung poll job itu — JANGAN klaim ulang, potong ulang, atau submit
+  //    ulang (akan menagih dobel dan membuat job ganda).
+  const diResume = variant.status === 'generating'
+    && run.current_variant_id === variant.id
+    && !!run.current_upstream_job_id
+  let usageId: number | null = run.current_usage_id ?? null
+  let jobId = run.current_upstream_job_id || ''
+  let accountId = run.current_upstream_account_id || ''
+
+  if (!diResume) {
+    // Varian `generating` yang bukan milik run ini: segar -> dilewati
+    // (generate satuan di tab lain); kedaluwarsa -> reset ke failed dulu
+    // supaya bisa diklaim ulang (aturan yang sama dengan pulihkanVarianMacet).
+    // Varian MILIK run ini (loop sebelumnya mati sebelum job id tercatat):
+    // tidak ada yang benar-benar menggenerate-nya sekarang — refund
+    // potongan yang tersimpan (kalau ada), reset, lalu klaim ulang.
+    // Tanpa ini, uang potongan itu tidak pernah kembali.
+    if (variant.status === 'generating') {
+      const milikRunIni = run.current_variant_id === variant.id
+      if (milikRunIni) {
+        if (!run.current_upstream_job_id && run.current_usage_id) {
+          deps.refund(run.current_usage_id)
+          simpanCurrent(runId, { current_usage_id: null })
+        }
+        gagalkanVarian(variant.id, userId, 'Generate sebelumnya terhenti — dicoba ulang oleh antrean.')
+      } else {
+        const mulai = parseWaktuDb(variant.updated_at)
+        const kedaluwarsa = mulai !== null && Date.now() - mulai > STALE_GENERATING_MINUTES * 60 * 1000
+        if (!kedaluwarsa) {
+          tambahLogBulkRun(runId, `Dilewati: ${label} — sedang digenerate di tempat lain`)
+          return 'dilewati'
+        }
+        gagalkanVarian(variant.id, userId, 'Generate sebelumnya macet — dicoba ulang oleh antrean.')
+      }
+    }
+    const klaim = klaimVarianBulk(userId, variant.id)
+    if (klaim.ok === false) {
+      if (klaim.capHabis) throw new BulkCapHabisError(klaim.error)
+      tambahLogBulkRun(runId, `Dilewati: ${label} — ${klaim.error}`)
+      return 'dilewati'
+    }
+    simpanCurrent(runId, { current_variant_id: variant.id, current_upstream_job_id: '', current_upstream_account_id: '', current_usage_id: null })
+
+    // ── Wallet (kecuali admin — sama seperti generate satuan).
+    if (!admin) {
+      const potong = deps.potongSaldo(userId, media.media.length ? 'i2v' : 't2v')
+      if (potong.ok === false) {
+        gagalkanVarian(variant.id, userId, potong.error)
+        tambahLogBulkRun(runId, `Gagal: ${label} — ${potong.error}`)
+        return 'gagal'
+      }
+      usageId = potong.usageId
+      simpanCurrent(runId, { current_usage_id: usageId })
+
+      // ── Kelayakan kunci server (aturan yang sama dengan relay).
+      const layak = deps.cekKelayakanKunci(userId)
+      if (!layak.ok) {
+        deps.refund(usageId)
+        gagalkanVarian(variant.id, userId, layak.reason)
+        tambahLogBulkRun(runId, `Gagal: ${label} — ${layak.reason}`)
+        return 'gagal'
+      }
+    }
+
+    // ── Submit ke NexaBot pool server.
+    const prompt = promptKonsistensiAffiliateServer({
+      videoPrompt: variant.video_prompt,
+      script: variant.script,
+      namaProduk: product.name || 'produk',
+      deskripsiProduk: product.description,
+      catatanKarakter: campaign.character_note,
+      adaKarakter: !!media.karakter,
+      adaProduk: !!media.produk,
+    })
+    const validasi = validateOmniFlashPayload({
+      mode: media.media.length ? 'i2v' : 't2v',
+      prompt,
+      aspect_ratio: '9:16',
+      resolution: 720,
+      duration: 15,
+      ...(media.media.length ? { media: media.media } : {}),
+    })
+    if (validasi.ok === false) {
+      deps.refund(usageId)
+      gagalkanVarian(variant.id, userId, validasi.error)
+      tambahLogBulkRun(runId, `Gagal: ${label} — ${validasi.error}`)
+      return 'gagal'
+    }
+    const submit = await deps.submit(validasi.payload)
+    if (submit.ok === false) {
+      // Gagal pasti maupun ambigu: refund. Pada kasus ambigu job id tidak
+      // diketahui sehingga videonya tidak bisa diambil lagi; menahan uang
+      // user lebih buruk daripada refund + Retry.
+      deps.refund(usageId)
+      gagalkanVarian(variant.id, userId, `NexaBot: ${submit.error}`)
+      tambahLogBulkRun(runId, `Gagal: ${label} — ${submit.error}`)
+      return 'gagal'
+    }
+    jobId = submit.upstreamTaskId
+    accountId = submit.accountId
+    simpanCurrent(runId, { current_upstream_job_id: jobId, current_upstream_account_id: accountId })
+
+    // Submit yang langsung selesai (hasil sinkron) — tanpa poll.
+    if (submit.completed && submit.resultUrl) {
+      const ok = selesaikanVarian(variant.id, userId, submit.resultUrl)
+      if (ok) {
+        tambahLogBulkRun(runId, `Selesai: ${label}`)
+        return 'selesai'
+      }
+      deps.refund(usageId)
+      gagalkanVarian(variant.id, userId, 'Varian berubah di tengah generate — hasil tersimpan tapi status tidak bisa ditulis.')
+      return 'gagal'
+    }
+  }
+
+  // ── Poll sampai selesai/gagal/timeout (juga dipakai jalur resume).
+  const mulaiPoll = Date.now()
+  while (true) {
+    if (runMintaBerhenti(runId)) {
+      deps.refund(usageId)
+      gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan dan saldo direfund.')
+      tambahLogBulkRun(runId, `Dihentikan: ${label} — saldo direfund`)
+      throw new BulkBerhentiError('Antrean dihentikan')
+    }
+    let status: NexabotStatusResult
+    try {
+      status = await deps.pollStatus(jobId, accountId)
+    } catch (e: any) {
+      // Poll gagal (jaringan/timeout) — bukan vonis atas job; coba lagi tick berikut.
+      console.warn(`[affiliate-bulk] poll ${jobId} gagal:`, e?.message || e)
+      status = { state: 'unknown' }
+    }
+    if (status.state === 'success') {
+      try {
+        const res = await deps.unduh(jobId, accountId)
+        if (!res) throw new Error('Hasil video tidak bisa diunduh dari NexaBot.')
+        const buf = await bacaBufferTerbatas(res)
+        const url = await deps.simpan(buf, `affiliate-auto-${jobId}.mp4`)
+        if (!selesaikanVarian(variant.id, userId, url)) {
+          throw new Error(`URL hasil tidak valid atau varian berubah di tengah generate (job ${jobId}).`)
+        }
+        tambahLogBulkRun(runId, `Selesai: ${label}`)
+        return 'selesai'
+      } catch (e: any) {
+        deps.refund(usageId)
+        gagalkanVarian(variant.id, userId, String(e?.message || e).slice(0, 500))
+        tambahLogBulkRun(runId, `Gagal: ${label} — ${String(e?.message || e).slice(0, 160)} (job ${jobId})`)
+        return 'gagal'
+      }
+    }
+    if (status.state === 'failed') {
+      deps.refund(usageId)
+      gagalkanVarian(variant.id, userId, `NexaBot: ${status.error || 'render gagal'}`)
+      tambahLogBulkRun(runId, `Gagal: ${label} — ${status.error || 'render gagal'} (job ${jobId})`)
+      return 'gagal'
+    }
+    // 'processing' / 'unknown' — tunggu.
+    if (Date.now() - mulaiPoll > deps.maksPollMs) {
+      deps.refund(usageId)
+      gagalkanVarian(variant.id, userId, `NexaBot polling timeout (${Math.round(deps.maksPollMs / 60000)} menit) — cek status job ${jobId} di nexabot.id, lalu coba lagi.`)
+      tambahLogBulkRun(runId, `Gagal: ${label} — polling timeout (job ${jobId})`)
+      return 'gagal'
+    }
+    sentuhBulkRun(runId)
+    await deps.tidur(deps.jedaPollMs)
+  }
+}
+
+// ── Loop run ────────────────────────────────────────────────────────────────
+
+function akhiriBulkRun(id: number, status: 'done' | 'stopped' | 'failed', error: string): void {
+  const run = ambilBulkRun(id)
+  if (!run) return
+  db.prepare(
+    `UPDATE affiliate_auto_bulk_run
+     SET status = ?, error = ?,
+         current_variant_id = NULL, current_upstream_job_id = '', current_upstream_account_id = '', current_usage_id = NULL,
+         updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+  ).run(status, error.slice(0, 500), id)
+  const akhir = ambilBulkRun(id)
+  if (!akhir) return
+  try {
+    const campaign = db.prepare('SELECT name FROM affiliate_auto_campaign WHERE id = ?').get(run.campaign_id) as { name?: string } | undefined
+    const nama = campaign?.name || `campaign #${run.campaign_id}`
+    const judul = status === 'done' ? 'Antrean bulk selesai' : status === 'stopped' ? 'Antrean bulk dihentikan' : 'Antrean bulk gagal'
+    const tipe = status === 'done' ? 'success' : status === 'stopped' ? 'info' : 'error'
+    createNotification({
+      userId: run.user_id,
+      type: tipe,
+      title: judul,
+      message: `Affiliate Automation · ${nama} — ${akhir.berhasil}/${akhir.total} video berhasil, ${akhir.gagal} gagal.${error ? ` ${error}` : ''}`,
+      link: '/generate/affiliate-automation',
+    })
+  } catch (err) {
+    console.error('[affiliate-bulk] notifikasi akhir run gagal:', (err as Error)?.message || err)
+  }
+}
+
+/**
+ * Satu putaran penuh run: siapkan media sekali, lalu proses varian berurutan.
+ * Dipanggil dari loop terdaftar (jalankanBulkRun) atau langsung di test.
+ * Idempoten terhadap restart: varian `done` dilewati, varian `generating`
+ * milik run ini dilanjutkan polling-nya (lihat prosesSatuVarianBulk).
+ */
+export async function prosesBulkRun(runId: number, deps: BulkDeps): Promise<void> {
+  let run = ambilBulkRun(runId)
+  if (!run) return
+  if (run.status === 'done' || run.status === 'stopped' || run.status === 'failed') return
+
+  const umurMs = Date.now() - (parseWaktuDb(run.created_at) ?? Date.now())
+  if (umurMs > BULK_MAKS_RUN_MS) {
+    akhiriBulkRun(runId, 'failed', 'Antrean melebihi batas 12 jam — dihentikan otomatis. Sisa varian bisa dijalankan lagi.')
+    return
+  }
+
+  const campaign = db.prepare('SELECT * FROM affiliate_auto_campaign WHERE id = ? AND user_id = ?').get(run.campaign_id, run.user_id) as any
+  if (!campaign) {
+    akhiriBulkRun(runId, 'failed', 'Campaign sudah dihapus — antrean dihentikan.')
+    return
+  }
+  const product = db.prepare('SELECT * FROM affiliate_auto_product WHERE id = ? AND user_id = ?').get(campaign.product_id, run.user_id) as any
+  if (!product) {
+    akhiriBulkRun(runId, 'failed', 'Produk campaign sudah dihapus — antrean dihentikan.')
+    return
+  }
+
+  // Foto referensi sekali per run (sama seperti frontend).
+  let media: MediaBulk & { gagal: string[] }
+  try {
+    media = await siapkanMediaBulk(campaign, product, deps)
+  } catch (e: any) {
+    media = { media: [], gagal: [`Foto referensi gagal disiapkan (${e?.message || e})`] }
+  }
+  run = ambilBulkRun(runId) ?? run
+  if (media.gagal.length) tambahLogBulkRun(runId, `Foto referensi gagal: ${media.gagal.join('; ')} — generate lanjut tanpa referensi itu`)
+  else if (media.media.length) tambahLogBulkRun(runId, 'Foto referensi: ' + [media.karakter && 'karakter', media.produk && 'produk'].filter(Boolean).join(' + '))
+  else tambahLogBulkRun(runId, 'Tanpa foto referensi (t2v) — upload foto produk/karakter agar lebih konsisten')
+  if (run.status === 'stopping') {
+    akhiriBulkRun(runId, 'stopped', 'Antrean dihentikan sebelum varian pertama.')
+    return
+  }
+
+  const semuaVarian = db.prepare(
+    'SELECT * FROM affiliate_auto_variant WHERE campaign_id = ? AND user_id = ? ORDER BY id ASC',
+  ).all(run.campaign_id, run.user_id) as VarianBulk[]
+  const antrean = pilihVarianBulkRun(semuaVarian)
+
+  // Resume dulu varian yang sedang `generating` milik run ini (kalau ada):
+  // ia tidak masuk `antrean` karena statusnya masih segar.
+  const idBerjalan = run.current_variant_id
+  if (idBerjalan) {
+    const berjalan = semuaVarian.find((v) => v.id === idBerjalan)
+    if (berjalan && berjalan.status === 'generating') {
+      const hasil = await prosesVarianDenganAkhir(runId, berjalan, media, campaign, product, deps)
+      if (hasil === 'berhenti' || hasil === 'cap-habis') return
+    } else {
+      // Varian sudah selesai/gagal/dihapus saat loop mati — bersihkan penanda.
+      simpanCurrent(runId, { current_variant_id: null, current_upstream_job_id: '', current_upstream_account_id: '', current_usage_id: null })
+    }
+  }
+
+  for (let i = 0; i < antrean.length; i++) {
+    // Varian yang sedang berjalan sudah ditangani cabang resume di atas —
+    // jangan proses (dan hitung) dua kali.
+    if (antrean[i].id === idBerjalan) continue
+    run = ambilBulkRun(runId)
+    if (!run || run.status === 'done' || run.status === 'stopped' || run.status === 'failed') return
+    if (run.status === 'stopping') {
+      akhiriBulkRun(runId, 'stopped', 'Antrean dihentikan.')
+      return
+    }
+    if (Date.now() - (parseWaktuDb(run.created_at) ?? Date.now()) > BULK_MAKS_RUN_MS) {
+      akhiriBulkRun(runId, 'failed', 'Antrean melebihi batas 12 jam — dihentikan otomatis. Sisa varian bisa dijalankan lagi.')
+      return
+    }
+    // Refresh tiap varian: yang sudah selesai/dihapus di tengah jalan dilewati.
+    const segar = ambilVarian(antrean[i].id, run.user_id)
+    if (!segar) {
+      tambahLogBulkRun(runId, `Dilewati: varian sudah dihapus`)
+      hitungBulkRun(runId, 'dilewati')
+      continue
+    }
+    if (segar.status === 'done') {
+      tambahLogBulkRun(runId, `Dilewati: ${segar.hook || `#${segar.id}`} — sudah selesai`)
+      hitungBulkRun(runId, 'dilewati')
+      continue
+    }
+    const hasil = await prosesVarianDenganAkhir(runId, segar, media, campaign, product, deps)
+    if (hasil === 'berhenti' || hasil === 'cap-habis') return
+  }
+
+  akhiriBulkRun(runId, 'done', '')
+}
+
+/**
+ * Proses satu varian + hitung + log. Kembalikan 'berhenti' / 'cap-habis'
+ * bila run harus berakhir, selain itu 'lanjut'.
+ */
+async function prosesVarianDenganAkhir(
+  runId: number,
+  variant: VarianBulk,
+  media: MediaBulk,
+  campaign: { name: string; character_note: string },
+  product: { name: string; description: string },
+  deps: BulkDeps,
+): Promise<'lanjut' | 'berhenti' | 'cap-habis'> {
+  try {
+    const hasil = await prosesSatuVarianBulk(runId, variant, media, campaign, product, deps)
+    hitungBulkRun(runId, hasil)
+    return 'lanjut'
+  } catch (e: any) {
+    if (e instanceof BulkBerhentiError) {
+      // Varian yang sedang jalan sudah ditandai gagal + refund di
+      // prosesSatuVarianBulk — hitung supaya progres tidak menggantung.
+      hitungBulkRun(runId, 'gagal')
+      akhiriBulkRun(runId, 'stopped', 'Antrean dihentikan.')
+      return 'berhenti'
+    }
+    if (e instanceof BulkCapHabisError) {
+      tambahLogBulkRun(runId, `Berhenti: ${e.message} — sisa varian bisa dilanjutkan besok.`)
+      akhiriBulkRun(runId, 'done', e.message)
+      return 'cap-habis'
+    }
+    // Error tak terduga di satu varian (mis. DB) — jangan matikan antrean.
+    console.error('[affiliate-bulk] varian gagal tak terduga:', variant.id, e?.message || e)
+    try {
+      gagalkanVarian(variant.id, ambilBulkRun(runId)?.user_id ?? 0, `Error worker: ${String(e?.message || e).slice(0, 200)}`)
+    } catch { /* varian mungkin sudah dihapus */ }
+    tambahLogBulkRun(runId, `Gagal: ${variant.hook || `#${variant.id}`} — error worker, lanjut varian berikutnya`)
+    hitungBulkRun(runId, 'gagal')
+    return 'lanjut'
+  }
+}
+
+// ── Scheduler (pola queueWorker) ────────────────────────────────────────────
+
+const loopAktif = new Set<number>()
+let schedulerStarted = false
+let sedangBerjalan = false
+
+/** Jalankan loop untuk run ini kalau belum ada loop aktif di proses ini. */
+export function jalankanBulkRun(runId: number, deps: BulkDeps = buatDepsDefault()): void {
+  if (loopAktif.has(runId)) return
+  loopAktif.add(runId)
+  void prosesBulkRun(runId, deps)
+    .catch((err) => {
+      console.error(`[affiliate-bulk] run ${runId} crash:`, (err as Error)?.message || err)
+      try {
+        akhiriBulkRun(runId, 'failed', `Worker berhenti tak terduga: ${String((err as Error)?.message || err).slice(0, 200)}`)
+      } catch { /* abaikan — run mungkin sudah dihapus */ }
+    })
+    .finally(() => { loopAktif.delete(runId) })
+}
+
+/** Satu tick: spawn loop untuk run aktif yang belum jalan di proses ini.
+ *  Ini juga yang melanjutkan run setelah server restart. */
+export function jalankanTickBulkSekali(deps: BulkDeps = buatDepsDefault()): void {
+  const aktif = db.prepare(
+    `SELECT id FROM affiliate_auto_bulk_run WHERE status IN ('running', 'stopping') ORDER BY id ASC`,
+  ).all() as { id: number }[]
+  for (const row of aktif) {
+    if (!loopAktif.has(row.id)) jalankanBulkRun(row.id, deps)
+  }
+}
+
+/**
+ * Scheduler in-process — pola yang sama dengan startQueueWorker: guard
+ * sekali-jalan, jeda awal supaya boot tidak langsung dihujani request
+ * upstream, interval .unref() supaya tidak menahan proses.
+ * Tidak ada gerbang env: antrean yang tertinggal harus dilanjutkan di semua
+ * environment, kalau tidak run 'running' akan memblokir bulk-start berikutnya
+ * (UNIQUE INDEX) selamanya.
+ */
+export function startAffiliateBulkWorker(): void {
+  if (schedulerStarted) return
+  schedulerStarted = true
+  const tick = () => {
+    if (sedangBerjalan) return
+    sedangBerjalan = true
+    try {
+      jalankanTickBulkSekali()
+    } catch (err) {
+      console.error('[affiliate-bulk] tick gagal:', (err as Error)?.message || err)
+    } finally {
+      sedangBerjalan = false
+    }
+  }
+  setTimeout(() => { tick() }, 15_000).unref()
+  setInterval(() => { tick() }, BULK_TICK_MS).unref()
+  console.log(`[affiliate-bulk] worker aktif — cek antrean tiap ${Math.round(BULK_TICK_MS / 1000)} detik.`)
+}

@@ -1,6 +1,16 @@
 import { Router, Response } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
+import {
+  bacaBulkRunUntukKlien,
+  buatBulkRun,
+  ambilBulkRunAktifCampaign,
+  ambilBulkRunTerakhirCampaign,
+  mintaBerhentiBulkRun,
+  jalankanBulkRun,
+  pilihVarianBulkRun,
+  BulkRunAktifError,
+} from '../lib/affiliateBulkWorker.js'
 
 // ARKX Affiliate Automation (MVP): produk -> campaign -> varian script/video.
 // Terpisah dari affiliate referral/komisi (/api/affiliate). Tanpa scraping
@@ -520,6 +530,49 @@ router.delete('/variants/:id', authenticateToken, (req: AuthRequest, res: Respon
   const info = db.prepare('DELETE FROM affiliate_auto_variant WHERE id = ? AND user_id = ?').run(id, req.user!.id)
   if (!info.changes) return res.status(404).json({ error: 'Varian tidak ditemukan' })
   res.json({ ok: true })
+})
+
+// ── Antrean bulk server-side ───────────────────────────────────────────────
+// Dulu antrean bulk jalan di browser (loop di AffiliateAutomation.tsx) dan
+// mati begitu tab ditutup. Sekarang antrean jalan di worker server
+// (affiliateBulkWorker): mulai di sini, progres dipoll lewat GET /bulk,
+// berhenti lewat POST /bulk-stop. Satu antrean aktif per campaign.
+router.post('/campaigns/:id/bulk-start', authenticateToken, (req: AuthRequest, res: Response) => {
+  const id = idValid(req.params.id)
+  if (!id || !campaignMilik(req.user!.id, id)) return res.status(404).json({ error: 'Campaign tidak ditemukan' })
+  try {
+    const semua = db.prepare(
+      'SELECT * FROM affiliate_auto_variant WHERE campaign_id = ? AND user_id = ? ORDER BY id ASC',
+    ).all(id, req.user!.id) as any[]
+    const antrean = pilihVarianBulkRun(semua)
+    if (!antrean.length) return res.status(400).json({ error: 'Tidak ada varian yang perlu digenerate' })
+    const run = buatBulkRun(req.user!.id, id, antrean.length)
+    // Loop jalan lepas dari request ini — respons tidak menunggu antrean selesai.
+    jalankanBulkRun(run.id)
+    res.status(201).json({ run: bacaBulkRunUntukKlien(run) })
+  } catch (e: any) {
+    if (e instanceof BulkRunAktifError) return res.status(409).json({ error: e.message })
+    console.error('[affiliate-auto] bulk-start gagal:', e)
+    res.status(500).json({ error: 'Gagal memulai antrean bulk' })
+  }
+})
+
+/** Status antrean: yang aktif kalau ada, kalau tidak run terakhir campaign ini. */
+router.get('/campaigns/:id/bulk', authenticateToken, (req: AuthRequest, res: Response) => {
+  const id = idValid(req.params.id)
+  if (!id || !campaignMilik(req.user!.id, id)) return res.status(404).json({ error: 'Campaign tidak ditemukan' })
+  const run = ambilBulkRunAktifCampaign(id, req.user!.id) ?? ambilBulkRunTerakhirCampaign(id, req.user!.id)
+  res.json({ run: run ? bacaBulkRunUntukKlien(run) : null })
+})
+
+router.post('/campaigns/:id/bulk-stop', authenticateToken, (req: AuthRequest, res: Response) => {
+  const id = idValid(req.params.id)
+  if (!id || !campaignMilik(req.user!.id, id)) return res.status(404).json({ error: 'Campaign tidak ditemukan' })
+  const aktif = ambilBulkRunAktifCampaign(id, req.user!.id)
+  if (!aktif) return res.status(400).json({ error: 'Tidak ada antrean yang sedang berjalan' })
+  const run = mintaBerhentiBulkRun(aktif.id, req.user!.id)
+  if (!run) return res.status(400).json({ error: 'Tidak ada antrean yang sedang berjalan' })
+  res.json({ run: bacaBulkRunUntukKlien(run) })
 })
 
 export default router

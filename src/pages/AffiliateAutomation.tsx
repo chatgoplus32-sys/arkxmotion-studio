@@ -22,6 +22,7 @@ import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateC
 interface Product { id: number; url: string; marketplace: string; name: string; description: string; price: string; image_url: string; category: string; affiliate_url: string }
 interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; product_name?: string; product_image_url?: string; variant_count?: number }
 interface Variant { id: number; campaign_id: number; hook: string; script: string; cta: string; caption: string; hashtags: string; video_prompt: string; status: string; result_url: string; error: string; updated_at?: string }
+interface BulkRun { id: number; status: string; total: number; selesai: number; berhasil: number; gagal: number; log_lines: string[]; error: string }
 interface Summary { products: number; campaigns: number; variants: number; done: number; failed: number; generating: number }
 
 const STYLES = ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']
@@ -43,6 +44,16 @@ export default function AffiliateAutomationPage() {
   const [campaign, setCampaign] = useState({ product_id: '', name: '', audience: '', language: 'Indonesia', style: 'UGC Product', character_note: '', character_image_url: '' })
   const [antrean, setAntrean] = useState<{ selesai: number; total: number } | null>(null)
   const [logAntrean, setLogAntrean] = useState<string[]>([])
+  const [bulkRun, setBulkRun] = useState<BulkRun | null>(null)
+  // Poll status antrean server (3 detik). Interval disimpan di ref supaya
+  // bisa dihentikan saat ganti campaign / unmount; guard cegah dua cek
+  // bersamaan kalau request sebelumnya belum kembali.
+  const bulkPollRef = useRef<number | null>(null)
+  const bulkCekJalan = useRef(false)
+  const hentikanPollBulk = useCallback(() => {
+    if (bulkPollRef.current !== null) { window.clearInterval(bulkPollRef.current); bulkPollRef.current = null }
+  }, [])
+  useEffect(() => () => hentikanPollBulk(), [hentikanPollBulk])
 
   // URL blob: sementara per varian — HANYA untuk unduh manual di sesi ini.
   // Terisi kalau video berhasil digenerate tapi gagal disimpan ke server
@@ -86,11 +97,58 @@ export default function AffiliateAutomationPage() {
 
   useEffect(() => { void muat() }, [muat])
 
+  // Poll status antrean server tiap 3 detik sampai terminal (done/stopped/
+  // failed). Satu cek yang gagal (mis. jaringan putus sebentar) tidak
+  // menghentikan polling — tick berikut mencoba lagi.
+  const mulaiPollBulk = useCallback((id: number) => {
+    hentikanPollBulk()
+    const cek = async () => {
+      if (bulkCekJalan.current) return
+      bulkCekJalan.current = true
+      try {
+        const data = await api(`/campaigns/${id}/bulk`)
+        const run = (data.run ?? null) as BulkRun | null
+        if (!run) { hentikanPollBulk(); setBulkRun(null); return }
+        setBulkRun(run)
+        setAntrean({ selesai: run.selesai, total: run.total })
+        setLogAntrean(run.log_lines)
+        if (run.status === 'done' || run.status === 'stopped' || run.status === 'failed') {
+          hentikanPollBulk()
+          aturBusy(''); setStatus('')
+          if (run.status === 'done') toast(`Antrean selesai: ${run.berhasil}/${run.total} video berhasil${run.error ? ` — ${run.error}` : ''}`, run.berhasil ? 'success' : 'error')
+          else if (run.status === 'stopped') toast('Antrean dihentikan', 'success')
+          else toast(run.error || 'Antrean gagal', 'error')
+          await muat()
+          try { setVariants((await api(`/campaigns/${id}/variants`)).variants) } catch { /* abaikan */ }
+        }
+      } catch { /* coba lagi tick berikut */ }
+      finally { bulkCekJalan.current = false }
+    }
+    void cek()
+    bulkPollRef.current = window.setInterval(() => { void cek() }, 3000)
+  }, [api, aturBusy, hentikanPollBulk, muat, toast])
+
   const muatVarian = useCallback(async (id: number) => {
     setCampaignId(id)
+    hentikanPollBulk()
     try { setVariants((await api(`/campaigns/${id}/variants`)).variants) }
     catch (e: any) { toast(e.message, 'error') }
-  }, [api, toast])
+    // Antrean server yang masih jalan: lanjutkan tampilan progresnya —
+    // tab di-refresh pun progres tidak hilang.
+    try {
+      const data = await api(`/campaigns/${id}/bulk`)
+      const run = (data.run ?? null) as BulkRun | null
+      setBulkRun(run)
+      if (run) { setAntrean({ selesai: run.selesai, total: run.total }); setLogAntrean(run.log_lines) }
+      if (run && (run.status === 'running' || run.status === 'stopping')) {
+        aturBusy('antrean')
+        mulaiPollBulk(id)
+      } else if (busyRef.current === 'antrean') {
+        // Pindah dari campaign yang antreannya sudah selesai di tempat lain.
+        aturBusy('')
+      }
+    } catch { /* status antrean gagal dibaca — varian tetap tampil */ }
+  }, [api, toast, aturBusy, hentikanPollBulk, mulaiPollBulk])
 
   // Upload foto (produk/karakter) ke storage permanen ARKX; URL hasilnya
   // disimpan di form. Upload file lebih akurat daripada URL eksternal yang
@@ -412,15 +470,11 @@ export default function AffiliateAutomationPage() {
     } finally { removeActiveTask(taskId); aturBusy(''); setStatus('') }
   }
 
-  // Antrean bulk: semua varian belum selesai digenerate BERURUTAN otomatis
-  // (satu selesai, lanjut berikutnya) — bukan paralel, menghormati lane
-  // NexaBot. Satu gagal tidak menghentikan antrean. Pindah menu tidak
-  // membatalkan (background task + keep-alive); stop paksa hanya lewat
-  // Settings -> End Task, dicek antar varian.
+  // Antrean bulk SERVER: browser hanya memulai + mem-poll progres. Tab boleh
+  // ditutup — worker server tetap jalan sampai selesai, dan progresnya bisa
+  // dilihat lagi saat halaman dibuka (muatVarian melanjutkan polling).
   const generateSemuaAntrean = async () => {
     if (!token || busyRef.current || !campaignId) return
-    const camp = campaigns.find((c) => c.id === campaignId)
-    const prod = products.find((p) => p.id === camp?.product_id)
     const antre = varianAntrean(variants)
     if (!antre.length) { toast('Tidak ada varian yang perlu digenerate', 'success'); return }
     const admin = user?.role === 'admin'
@@ -431,7 +485,8 @@ export default function AffiliateAutomationPage() {
     const gratis = !!wallet && nexabotFreeForModel(wallet, 'i2v')
     const estimasi = antre.length * (wallet?.price ?? NEXABOT_PRICE_FALLBACK)
     const lanjut = window.confirm(
-      `Generate ${antre.length} varian berurutan dalam antrean?\n` +
+      `Generate ${antre.length} varian berurutan di server?\n` +
+      'Antrean tetap jalan walau tab ditutup; progresnya bisa dilihat lagi di sini.\n' +
       (admin
         ? 'Mode admin: tanpa potong saldo.'
         : gratis
@@ -439,52 +494,31 @@ export default function AffiliateAutomationPage() {
           : `Estimasi biaya: ${antre.length} x Rp${(wallet?.price ?? NEXABOT_PRICE_FALLBACK).toLocaleString('id-ID')} = Rp${estimasi.toLocaleString('id-ID')} (paket Unlimited gratis bila aktif).`),
     )
     if (!lanjut) return
-    aturBusy('antrean'); setLogAntrean([])
-    setAntrean({ selesai: 0, total: antre.length })
-    const taskId = startGenerationTask({ page: 'affiliate-automation', model: 'Omni Flash 1.2', prompt: `Antrean ${antre.length} varian affiliate`, provider: 'nexabot' })
-    const catat = (baris: string) => setLogAntrean((rows) => [...rows, baris])
-    let berhasil = 0
+    aturBusy('antrean'); setLogAntrean([]); setAntrean({ selesai: 0, total: antre.length })
     try {
-      const ref = await siapkanMedia(camp, prod)
-      if (ref.gagal.length) catat(`Foto referensi gagal: ${ref.gagal.join('; ')} — generate lanjut tanpa referensi itu`)
-      catat(ref.media.length
-        ? `Foto referensi: ${[ref.karakter && 'karakter', ref.produk && 'produk'].filter(Boolean).join(' + ')}`
-        : 'Tanpa foto referensi (t2v) — upload foto produk/karakter agar lebih konsisten')
-      for (let i = 0; i < antre.length; i++) {
-        throwIfGenerationStopped(taskId)
-        // Refresh daftar sebelum tiap varian: varian yang sudah selesai atau
-        // dihapus di tengah antrean dilewati, bukan digenerate ulang.
-        const segar = await api(`/campaigns/${campaignId}/variants`).catch(() => null)
-        if (segar?.variants) {
-          setVariants(segar.variants)
-          const barisBaru = (segar.variants as Variant[]).find((r) => r.id === antre[i].id)
-          if (!barisBaru) { catat(`[${i + 1}/${antre.length}] Dilewati: varian sudah dihapus`); setAntrean({ selesai: i + 1, total: antre.length }); continue }
-          if (barisBaru.status === 'done') { catat(`[${i + 1}/${antre.length}] Dilewati: varian sudah selesai`); berhasil++; setAntrean({ selesai: i + 1, total: antre.length }); continue }
-          antre[i] = barisBaru
-        }
-        const v = antre[i]
-        catat(`[${i + 1}/${antre.length}] Generate varian: ${v.hook || v.id}…`)
-        try {
-          await generateSatuVarian(v, ref, taskId)
-          berhasil++
-          catat(`[${i + 1}/${antre.length}] Selesai ✓`)
-        } catch (e: any) {
-          if (e instanceof GenerationStoppedError) throw e
-          catat(`[${i + 1}/${antre.length}] Gagal: ${String(e?.message || e).slice(0, 160)} — lanjut varian berikutnya`)
-        }
-        setAntrean({ selesai: i + 1, total: antre.length })
-      }
-      toast(`Antrean selesai: ${berhasil}/${antre.length} video berhasil`, berhasil ? 'success' : 'error')
+      const data = await api(`/campaigns/${campaignId}/bulk-start`, { method: 'POST' })
+      setBulkRun(data.run)
+      toast('Antrean bulk dimulai di server', 'success')
+      mulaiPollBulk(campaignId)
     } catch (e: any) {
-      catat(e instanceof GenerationStoppedError ? 'Antrean dihentikan paksa lewat Settings (End Task).' : `Antrean berhenti: ${e?.message || e}`)
-      toast(e?.message || 'Antrean berhenti', 'error')
-    } finally {
-      removeActiveTask(taskId); aturBusy(''); setStatus('')
-      await muat(); if (campaignId) await muatVarian(campaignId)
+      toast(e.message || 'Gagal memulai antrean bulk', 'error')
+      aturBusy(''); setAntrean(null)
     }
   }
 
-  const tutupAntrean = () => { setAntrean(null); setLogAntrean([]) }
+  // Berhenti kooperatif: server menyelesaikan administrasi varian yang
+  // sedang jalan (gagal + refund), lalu antrean berhenti. Varian yang sudah
+  // selesai tetap tersimpan.
+  const hentikanAntrean = async () => {
+    if (!campaignId) return
+    try {
+      const data = await api(`/campaigns/${campaignId}/bulk-stop`, { method: 'POST' })
+      setBulkRun(data.run)
+      toast('Antrean akan berhenti — varian yang sedang jalan dibatalkan dan saldonya direfund', 'success')
+    } catch (e: any) { toast(e.message || 'Gagal menghentikan antrean', 'error') }
+  }
+
+  const tutupAntrean = () => { setAntrean(null); setLogAntrean([]); setBulkRun(null) }
 
   const salin = async (teks: string) => {
     await navigator.clipboard.writeText(teks).catch(() => {})
@@ -628,6 +662,12 @@ export default function AffiliateAutomationPage() {
           <div className="mb-4 rounded-xl border border-border p-3">
             <div className="flex items-center gap-2">
               <p className="text-sm font-medium flex-1">Antrean generate: {antrean.selesai}/{antrean.total} selesai</p>
+              {bulkRun && (bulkRun.status === 'running' || bulkRun.status === 'stopping') && (
+                <Button size="sm" variant="ghost" onClick={hentikanAntrean} disabled={bulkRun.status === 'stopping'}>
+                  {bulkRun.status === 'stopping' ? <Loader2 className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}
+                  {bulkRun.status === 'stopping' ? 'Menghentikan…' : 'Berhenti'}
+                </Button>
+              )}
               {!busy && (
                 <Button size="sm" variant="ghost" onClick={tutupAntrean}><X className="h-4 w-4" /> Tutup</Button>
               )}
@@ -640,7 +680,7 @@ export default function AffiliateAutomationPage() {
                 {logAntrean.map((baris, i) => <p key={i}>{baris}</p>)}
               </div>
             )}
-            <p className="text-xs text-muted-foreground mt-2">Berjalan berurutan otomatis; pindah menu tidak membatalkan. Stop paksa hanya lewat Settings → End Task.</p>
+            <p className="text-xs text-muted-foreground mt-2">Berjalan di server — aman menutup tab; progres tersimpan dan bisa dilihat lagi. Berhenti membatalkan varian yang sedang jalan (saldo direfund).</p>
           </div>
         )}
         <div className="space-y-3">
