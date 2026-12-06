@@ -6,6 +6,7 @@
 //
 // Upstream di-stub lewat globalThis.fetch; jeda retry dikecilkan via env
 // NEXABOT_PROXY_RETRY_* supaya test tidak menunggu setengah detik.
+import { bersihkanTempDb } from './helpers/tempDb.js'
 import test, { after, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
@@ -71,6 +72,7 @@ after(async () => {
   delete process.env.NEXABOT_PROXY_RETRY_MAX_MS
   delete process.env.NEXABOT_PROXY_RETRY_MAX_RETRY_AFTER_MS
   await new Promise((resolve) => server.close(resolve))
+  bersihkanTempDb()
 })
 
 // Klien test memakai fetch ASLI yang disimpan di awal — globalThis.fetch sudah

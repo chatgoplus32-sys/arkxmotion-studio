@@ -6,6 +6,7 @@
 //     tidak bisa dipakai lagi sampai user paste ulang.
 //  2. Key yang ditempel sebagai "Bearer …" / header apiKey: … / cURL ditolak.
 //  3. Kode 806 (APIKEY_USER_NOT_FOUND) tampil mentah tanpa petunjuk.
+import { bersihkanTempDb } from './helpers/tempDb.js'
 import test, { after, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
@@ -68,6 +69,7 @@ after(() => {
   else process.env.RUNNINGHUB_ACCESS_TOKEN = savedAccessTokenEnv
   globalThis.fetch = originalFetch
   server?.close()
+  bersihkanTempDb()
 })
 
 async function checkBalance(apiKey: string) {
