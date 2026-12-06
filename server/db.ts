@@ -1709,6 +1709,17 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_affiliate_auto_campaign_user ON affiliate_auto_campaign(user_id);
   CREATE INDEX IF NOT EXISTS idx_affiliate_auto_variant_user ON affiliate_auto_variant(user_id);
   CREATE INDEX IF NOT EXISTS idx_affiliate_auto_variant_campaign ON affiliate_auto_variant(campaign_id);
+  -- Hitung pemakaian harian (P1-6): berapa video yang mulai digenerate user
+  -- per hari (jam server, date('now') = UTC). Satu baris per user/hari/jenis;
+  -- script harian tidak perlu tabel ini karena bisa dihitung dari
+  -- affiliate_auto_variant.created_at.
+  CREATE TABLE IF NOT EXISTS affiliate_auto_daily_usage (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    hari TEXT NOT NULL,
+    jenis TEXT NOT NULL CHECK(jenis IN ('video')),
+    jumlah INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, hari, jenis)
+  );
 `)
 // Foto karakter per campaign (upgrade konsistensi): DB lama belum punya kolomnya.
 const kolomCampaign = db.prepare('PRAGMA table_info(affiliate_auto_campaign)').all() as { name: string }[]
