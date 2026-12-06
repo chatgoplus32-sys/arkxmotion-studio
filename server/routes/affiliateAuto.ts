@@ -114,6 +114,114 @@ function campaignMilik(userId: number, id: number) {
   return db.prepare('SELECT * FROM affiliate_auto_campaign WHERE id = ? AND user_id = ?').get(id, userId) as any
 }
 
+// ── Batas P1-6 (disetujui user 2026-12-07) ──────────────────────────────
+// Ditegakkan di server; frontend hanya menampilkan pesan error lewat toast.
+export const MAKS_PRODUK_PER_USER = 50
+export const MAKS_CAMPAIGN_PER_PRODUK = 10
+export const MAKS_SCRIPT_PER_HARI = 20
+export const MAKS_VIDEO_PER_HARI = 30
+
+/** Parameter query yang tidak mengubah produknya — dibuang saat membandingkan
+ *  URL produk supaya link yang sama dengan embel-embel tracking berbeda
+ *  tetap ketahuan duplikat. */
+const PARAM_TRACKING = new Set([
+  'fbclid', 'gclid', 'gbraid', 'wbraid', 'dclid', 'msclkid', 'yclid',
+  'mc_cid', 'mc_eid', 'igshid', 'spm', 'affiliate_id', 'aff_id', 'aff_sub',
+  'vero_id', 'vero_conv', 'srsltid',
+])
+
+/** Normalisasi URL produk untuk dedup: host lowercase tanpa `www.`,
+ *  protokol disamakan ke https:, fragment dan trailing slash dibuang,
+ *  parameter tracking dibuang, sisa parameter diurutkan. */
+export function normalisasiUrlProduk(url: string): string {
+  try {
+    const u = new URL(url)
+    let host = u.hostname.toLowerCase()
+    if (host.startsWith('www.')) host = host.slice(4)
+    const simpan = [...new Set(u.searchParams.keys())]
+      .filter((k) => !k.toLowerCase().startsWith('utm_') && !PARAM_TRACKING.has(k.toLowerCase()))
+      .sort()
+    const query = new URLSearchParams()
+    for (const k of simpan) for (const v of u.searchParams.getAll(k)) query.append(k, v)
+    const path = u.pathname.replace(/\/+$/, '')
+    const q = query.toString()
+    return `https://${host}${path}${q ? `?${q}` : ''}`
+  } catch {
+    return url.trim().toLowerCase()
+  }
+}
+
+function hitungProduk(userId: number): number {
+  return (db.prepare('SELECT COUNT(*) n FROM affiliate_auto_product WHERE user_id = ?').get(userId) as { n: number }).n
+}
+
+/** Produk milik user dengan URL yang sama setelah normalisasi, atau null.
+ *  Maks 50 produk/user jadi pemindaian ini murah; produk lama (sebelum
+ *  normalisasi ada) ikut tercakup karena URL tersimpannya dinormalisasi
+ *  juga saat dibandingkan. */
+export function produkDuplikat(userId: number, url: string, kecualiId?: number): any | null {
+  const norm = normalisasiUrlProduk(url)
+  const rows = db.prepare('SELECT * FROM affiliate_auto_product WHERE user_id = ?').all(userId) as any[]
+  return rows.find((r) => r.id !== kecualiId && normalisasiUrlProduk(r.url) === norm) ?? null
+}
+
+export type BatasError = { status: number; error: string }
+
+/** Cek batas produk sebelum tambah: jumlah (429) dan duplikat (400). */
+export function batasProdukError(userId: number, url: string): BatasError | null {
+  if (hitungProduk(userId) >= MAKS_PRODUK_PER_USER) {
+    return { status: 429, error: `Batas produk tercapai (maks ${MAKS_PRODUK_PER_USER} produk per akun). Hapus produk yang tidak dipakai dulu.` }
+  }
+  if (produkDuplikat(userId, url)) {
+    return { status: 400, error: 'Produk ini sudah ada (URL yang sama sudah terdaftar).' }
+  }
+  return null
+}
+
+/** Cek batas campaign per produk (429 kalau penuh). */
+export function batasCampaignError(userId: number, productId: number): BatasError | null {
+  const n = (db.prepare('SELECT COUNT(*) n FROM affiliate_auto_campaign WHERE user_id = ? AND product_id = ?').get(userId, productId) as { n: number }).n
+  if (n >= MAKS_CAMPAIGN_PER_PRODUK) {
+    return { status: 429, error: `Batas campaign tercapai (maks ${MAKS_CAMPAIGN_PER_PRODUK} campaign per produk).` }
+  }
+  return null
+}
+
+/** Jumlah varian script yang dibuat user hari ini (jam server). */
+export function hitungScriptHariIni(userId: number): number {
+  return (db.prepare("SELECT COUNT(*) n FROM affiliate_auto_variant WHERE user_id = ? AND date(created_at) = date('now')").get(userId) as { n: number }).n
+}
+
+/** Cek batas generate script harian (429 kalau jumlah baru melewati batas). */
+export function batasScriptError(userId: number, jumlahBaru: number): BatasError | null {
+  if (hitungScriptHariIni(userId) + jumlahBaru > MAKS_SCRIPT_PER_HARI) {
+    return { status: 429, error: `Batas generate script harian tercapai (maks ${MAKS_SCRIPT_PER_HARI} varian per hari). Coba lagi besok.` }
+  }
+  return null
+}
+
+/** Jumlah video yang mulai digenerate user hari ini (jam server). */
+export function hitungVideoHariIni(userId: number): number {
+  const row = db.prepare("SELECT jumlah FROM affiliate_auto_daily_usage WHERE user_id = ? AND hari = date('now') AND jenis = 'video'").get(userId) as any
+  return row?.jumlah ?? 0
+}
+
+export function catatVideoHariIni(userId: number): void {
+  db.prepare(
+    `INSERT INTO affiliate_auto_daily_usage (user_id, hari, jenis, jumlah)
+     VALUES (?, date('now'), 'video', 1)
+     ON CONFLICT(user_id, hari, jenis) DO UPDATE SET jumlah = jumlah + 1`,
+  ).run(userId)
+}
+
+/** Cek batas generate video harian (429 kalau sudah penuh). */
+export function batasVideoError(userId: number): BatasError | null {
+  if (hitungVideoHariIni(userId) >= MAKS_VIDEO_PER_HARI) {
+    return { status: 429, error: `Batas generate video harian tercapai (maks ${MAKS_VIDEO_PER_HARI} video per hari). Coba lagi besok.` }
+  }
+  return null
+}
+
 // ── Ringkasan dashboard ──────────────────────────────────────────────────
 router.get('/summary', authenticateToken, (req: AuthRequest, res: Response) => {
   const userId = req.user!.id
@@ -146,6 +254,9 @@ router.post('/products', authenticateToken, (req: AuthRequest, res: Response) =>
   if (affiliateUrl && !urlValid(affiliateUrl)) return res.status(400).json({ error: 'URL affiliate harus http/https yang valid' })
   const imageUrl = teks(req.body?.image_url, 2000)
   if (imageUrl && !httpsUrlValid(imageUrl)) return res.status(400).json({ error: 'URL gambar produk harus https yang valid' })
+  // P1-6: batas jumlah produk dan dedup URL (setelah normalisasi).
+  const batas = batasProdukError(req.user!.id, url)
+  if (batas) return res.status(batas.status).json({ error: batas.error })
   // Marketplace selalu dihitung server dari URL — klien tidak boleh meng-override.
   const marketplace = deteksiMarketplace(url)
   const info = db.prepare(
@@ -168,6 +279,10 @@ router.patch('/products/:id', authenticateToken, (req: AuthRequest, res: Respons
   if (!name) return res.status(400).json({ error: 'Nama produk wajib diisi' })
   if (imageUrl && !httpsUrlValid(imageUrl)) return res.status(400).json({ error: 'URL gambar produk harus https yang valid' })
   if (affiliateUrl && !urlValid(affiliateUrl)) return res.status(400).json({ error: 'URL affiliate harus http/https yang valid' })
+  // P1-6: dedup juga berlaku saat URL produk diubah (kecuali terhadap dirinya sendiri).
+  if (normalisasiUrlProduk(url) !== normalisasiUrlProduk(milik.url) && produkDuplikat(req.user!.id, url, id)) {
+    return res.status(400).json({ error: 'Produk ini sudah ada (URL yang sama sudah terdaftar).' })
+  }
   db.prepare(
     `UPDATE affiliate_auto_product SET
        url = ?, name = ?, description = ?, price = ?, image_url = ?, category = ?,
@@ -206,6 +321,9 @@ router.post('/campaigns', authenticateToken, (req: AuthRequest, res: Response) =
   const name = teks(req.body?.name, 300)
   if (!productId || !produkMilik(req.user!.id, productId)) return res.status(400).json({ error: 'Produk tidak ditemukan' })
   if (!name) return res.status(400).json({ error: 'Nama campaign wajib diisi' })
+  // P1-6: batas campaign per produk.
+  const batasCampaign = batasCampaignError(req.user!.id, productId)
+  if (batasCampaign) return res.status(batasCampaign.status).json({ error: batasCampaign.error })
   const characterImageUrl = teks(req.body?.character_image_url, 2000)
   if (!characterImageValid(characterImageUrl)) return res.status(400).json({ error: 'URL foto karakter harus https yang valid' })
   const style = teks(req.body?.style, 100) || 'UGC Product'
@@ -271,6 +389,9 @@ router.post('/campaigns/:id/scripts', authenticateToken, (req: AuthRequest, res:
   // disimpan sebagai draft lalu menghabiskan generate di antrean.
   const tidakLengkap = varianScriptError(variants)
   if (tidakLengkap) return res.status(400).json({ error: tidakLengkap })
+  // P1-6: batas generate script harian (dihitung dari varian yang dibuat hari ini).
+  const batasScript = batasScriptError(req.user!.id, variants.length)
+  if (batasScript) return res.status(batasScript.status).json({ error: batasScript.error })
   const insert = db.prepare(
     `INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, script, cta, caption, hashtags, video_prompt, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft')`,
@@ -339,6 +460,12 @@ router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Re
   if (milik.status === 'generating') {
     return res.status(400).json({ error: 'Varian sedang digenerate' })
   }
+  // P1-6: batas generate video harian — dicek di sini (sebelum charge
+  // wallet di frontend) dan dicatat bersamaan dengan perubahan status.
+  // Tanpa await di antara cek dan catat, jadi tidak ada celah race.
+  const batasVideo = batasVideoError(req.user!.id)
+  if (batasVideo) return res.status(batasVideo.status).json({ error: batasVideo.error })
+  catatVideoHariIni(req.user!.id)
   db.prepare(
     "UPDATE affiliate_auto_variant SET status = 'generating', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
   ).run(id, req.user!.id)

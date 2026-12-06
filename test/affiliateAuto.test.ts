@@ -3,7 +3,7 @@ import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
-import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES } from '../server/routes/affiliateAuto.ts'
+import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
 import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, validasiDaftarVarian, varianScriptTidakLengkap } from '../src/lib/affiliateAuto.ts'
 
 after(() => bersihkanTempDb())
@@ -249,4 +249,127 @@ test('foto campaign lama bisa diganti tanpa membuat ulang script', () => {
   assert.match(halaman, /gantiFotoTerpilih/)
   // PATCH produk parsial tidak menghapus field lain yang tidak dikirim.
   assert.match(baca('server/routes/affiliateAuto.ts'), /req\.body\?\.description === undefined \? milik\.description/)
+})
+
+// ── P1-6: rate-limit dan dedup produk ────────────────────────────────────
+
+function buatUserBatas(email: string) {
+  return Number(db.prepare("INSERT INTO users (email, password, name) VALUES (?, 'x', 'U')").run(email).lastInsertRowid)
+}
+function buatProdukBatas(userId: number, url: string) {
+  return Number(db.prepare(
+    "INSERT INTO affiliate_auto_product (user_id, url, marketplace, name) VALUES (?, ?, 'shopee', 'Produk')",
+  ).run(userId, url).lastInsertRowid)
+}
+function buatCampaignBatas(userId: number, productId: number, nama = 'Campaign') {
+  return Number(db.prepare(
+    "INSERT INTO affiliate_auto_campaign (user_id, product_id, name) VALUES (?, ?, ?)",
+  ).run(userId, productId, nama).lastInsertRowid)
+}
+function buatVarianBatas(userId: number, campaignId: number, hook = 'H') {
+  return Number(db.prepare(
+    "INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, status) VALUES (?, ?, ?, 'draft')",
+  ).run(userId, campaignId, hook).lastInsertRowid)
+}
+
+test('normalisasi URL produk untuk dedup', () => {
+  const dasar = 'https://shopee.co.id/produk-x'
+  assert.equal(normalisasiUrlProduk('https://www.shopee.co.id/produk-x/'), dasar)
+  assert.equal(normalisasiUrlProduk('http://shopee.co.id/produk-x?utm_source=ig&utm_medium=cpc'), dasar)
+  assert.equal(normalisasiUrlProduk('https://shopee.co.id/produk-x?affiliate_id=123&foo=1#ulasan'), 'https://shopee.co.id/produk-x?foo=1')
+  assert.equal(normalisasiUrlProduk('https://shopee.co.id/produk-x?b=2&a=1'), 'https://shopee.co.id/produk-x?a=1&b=2')
+  assert.equal(normalisasiUrlProduk('https://SHOPEE.CO.ID/Produk-X'), 'https://shopee.co.id/Produk-X')
+  assert.equal(normalisasiUrlProduk('  HTTPS://Tokopedia.com/Toko/X?fbclid=abc '), 'https://tokopedia.com/Toko/X')
+  assert.notEqual(normalisasiUrlProduk('https://shopee.co.id/produk-y'), dasar)
+  assert.notEqual(normalisasiUrlProduk('https://shopee.co.id/produk-x?v=1'), dasar)
+  assert.equal(normalisasiUrlProduk('bukan url'), 'bukan url')
+})
+
+test('dedup produk dan batas 50 produk per user', () => {
+  assert.equal(MAKS_PRODUK_PER_USER, 50)
+  const u = buatUserBatas('dedup@test.local')
+  const p1 = buatProdukBatas(u, 'https://shopee.co.id/produk-x?utm_source=ig')
+  // URL sama dengan embel-embel tracking berbeda tetap duplikat.
+  assert.equal(produkDuplikat(u, 'https://www.shopee.co.id/produk-x/?affiliate_id=9')?.id, p1)
+  assert.equal(produkDuplikat(u, 'https://shopee.co.id/produk-lain'), null)
+  // Kecuali terhadap dirinya sendiri (jalur PATCH).
+  assert.equal(produkDuplikat(u, 'https://shopee.co.id/produk-x', p1), null)
+  // Produk ke-50 masih boleh, ke-51 ditolak 429.
+  assert.equal(batasProdukError(u, 'https://shopee.co.id/produk-baru'), null)
+  for (let i = 0; i < 49; i++) buatProdukBatas(u, `https://shopee.co.id/produk-${i}`)
+  assert.equal(batasProdukError(u, 'https://shopee.co.id/produk-baru')?.status, 429)
+  assert.match(batasProdukError(u, 'https://shopee.co.id/produk-baru')?.error || '', /maks 50 produk/)
+  // User lain tidak terpengaruh dan tidak kena dedup produk user pertama.
+  const u2 = buatUserBatas('dedup2@test.local')
+  assert.equal(batasProdukError(u2, 'https://shopee.co.id/produk-x'), null)
+})
+
+test('batas 10 campaign per produk', () => {
+  assert.equal(MAKS_CAMPAIGN_PER_PRODUK, 10)
+  const u = buatUserBatas('camp@test.local')
+  const p = buatProdukBatas(u, 'https://tokopedia.com/toko/x')
+  assert.equal(batasCampaignError(u, p), null)
+  for (let i = 0; i < 10; i++) buatCampaignBatas(u, p, `C${i}`)
+  assert.equal(batasCampaignError(u, p)?.status, 429)
+  assert.match(batasCampaignError(u, p)?.error || '', /maks 10 campaign/)
+  // Produk lain tidak terpengaruh.
+  const p2 = buatProdukBatas(u, 'https://tokopedia.com/toko/y')
+  assert.equal(batasCampaignError(u, p2), null)
+})
+
+test('batas 20 script per hari dihitung dari varian hari ini', () => {
+  assert.equal(MAKS_SCRIPT_PER_HARI, 20)
+  const u = buatUserBatas('script@test.local')
+  const p = buatProdukBatas(u, 'https://shopee.co.id/x')
+  const c = buatCampaignBatas(u, p)
+  assert.equal(hitungScriptHariIni(u), 0)
+  assert.equal(batasScriptError(u, 20), null)
+  assert.equal(batasScriptError(u, 21)?.status, 429)
+  for (let i = 0; i < 19; i++) buatVarianBatas(u, c, `H${i}`)
+  assert.equal(hitungScriptHariIni(u), 19)
+  assert.equal(batasScriptError(u, 1), null)
+  assert.equal(batasScriptError(u, 2)?.status, 429)
+  assert.match(batasScriptError(u, 2)?.error || '', /maks 20 varian per hari/)
+  // Varian kemarin tidak dihitung.
+  db.prepare("UPDATE affiliate_auto_variant SET created_at = datetime('now', '-1 day') WHERE user_id = ?").run(u)
+  assert.equal(hitungScriptHariIni(u), 0)
+  assert.equal(batasScriptError(u, 20), null)
+})
+
+test('batas 30 video per hari dicatat di tabel pemakaian harian', () => {
+  assert.equal(MAKS_VIDEO_PER_HARI, 30)
+  const u = buatUserBatas('video@test.local')
+  assert.equal(hitungVideoHariIni(u), 0)
+  assert.equal(batasVideoError(u), null)
+  for (let i = 0; i < 29; i++) catatVideoHariIni(u)
+  assert.equal(hitungVideoHariIni(u), 29)
+  assert.equal(batasVideoError(u), null)
+  catatVideoHariIni(u)
+  assert.equal(hitungVideoHariIni(u), 30)
+  assert.equal(batasVideoError(u)?.status, 429)
+  assert.match(batasVideoError(u)?.error || '', /maks 30 video per hari/)
+  // User lain tidak terpengaruh.
+  const u2 = buatUserBatas('video2@test.local')
+  assert.equal(batasVideoError(u2), null)
+})
+
+test('route menegakkan batas P1-6 di server', () => {
+  const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  const route = baca('server/routes/affiliateAuto.ts')
+  assert.match(route, /MAKS_PRODUK_PER_USER = 50/)
+  assert.match(route, /MAKS_CAMPAIGN_PER_PRODUK = 10/)
+  assert.match(route, /MAKS_SCRIPT_PER_HARI = 20/)
+  assert.match(route, /MAKS_VIDEO_PER_HARI = 30/)
+  assert.match(route, /batasProdukError\(req\.user!\.id, url\)/)
+  assert.match(route, /produkDuplikat\(req\.user!\.id, url, id\)/)
+  assert.match(route, /batasCampaignError\(req\.user!\.id, productId\)/)
+  assert.match(route, /batasScriptError\(req\.user!\.id, variants\.length\)/)
+  assert.match(route, /batasVideoError\(req\.user!\.id\)/)
+  assert.match(route, /catatVideoHariIni\(req\.user!\.id\)/)
+  // Batas video dicek di /start sebelum status diubah ke generating —
+  // frontend memotong saldo setelah /start berhasil, jadi yang ke-31
+  // ditolak sebelum charge wallet.
+  const mulai = route.slice(route.indexOf("router.post('/variants/:id/start'"))
+  assert.ok(mulai.indexOf('batasVideoError') < mulai.indexOf("status = 'generating'"))
+  assert.match(baca('server/db.ts'), /affiliate_auto_daily_usage/)
 })
