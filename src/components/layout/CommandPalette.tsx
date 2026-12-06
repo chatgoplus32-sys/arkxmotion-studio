@@ -53,6 +53,7 @@ const COMMANDS: CmdItem[] = [
   { id: 'watermark-remover', label: 'Watermark Remover', keywords: ['watermark','hapus','tanda air','logo'], route: '/generate/watermark-remover', icon: Eraser, group: 'Generate' },
   { id: 'clone-voice', label: 'Clone Voice', keywords: ['clone','voice','suara','vokal'], route: '/generate/clone-voice', icon: Mic, group: 'Generate' },
   { id: 'auto-motion', label: 'ARKX AUTO Motion', keywords: ['auto','motion','animasi','gerakan'], route: '/generate/auto-motion', icon: Wand2, group: 'Generate', proOnly: true },
+  { id: 'auto-motion-v2', label: 'ARKX AUTO Motion V2', keywords: ['auto','motion','v2','produk','render','gaya'], route: '/generate/auto-motion-v2', icon: Wand2, group: 'Generate', proOnly: true },
   { id: 'video-edit', label: 'ARKX AUTO Studio', keywords: ['auto','studio','edit','video'], route: '/generate/video-edit', icon: Clapperboard, group: 'Generate', proOnly: true },
   { id: 'arkx-health', label: 'ARKX Animasi', keywords: ['health','animasi','kesehatan','video'], route: '/generate/arkx-health', icon: HeartPulse, group: 'Generate', proOnly: true },
   { id: 'affiliate-automation', label: 'ARKX Affiliate Automation', keywords: ['affiliate','produk','campaign','shopee','tokopedia','tiktok','video promosi'], route: '/generate/affiliate-automation', icon: Megaphone, group: 'Generate', proOnly: true },

@@ -50,6 +50,7 @@ const PAGE_LABELS: Record<string, string> = {
   'upscale-video': 'Upscale Video',
   'arkx-health': 'ARKX Animasi',
   'affiliate-automation': 'ARKX Affiliate Automation',
+  'auto-motion-v2': 'ARKX AUTO Motion V2',
 }
 
 const STATUS_LABEL: Record<JobStatus, string> = {

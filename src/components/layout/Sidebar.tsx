@@ -82,6 +82,7 @@ const createNav: NavItem[] = [
   { label: 'AI Image Studio', href: '/generate/image-studio', icon: <Image className="h-4 w-4" /> },
   { label: 'ARKX AUTO Studio', href: '/generate/video-edit', icon: <Clapperboard className="h-4 w-4" />, pro: true },
   { label: 'ARKX AUTO Motion', href: '/generate/auto-motion', icon: <Wand2 className="h-4 w-4" />, pro: true },
+  { label: 'ARKX AUTO Motion V2', href: '/generate/auto-motion-v2', icon: <Wand2 className="h-4 w-4" />, pro: true },
   { label: 'ARKX Animasi', href: '/generate/arkx-health', icon: <HeartPulse className="h-4 w-4" />, pro: true },
   { label: 'ARKX Affiliate Automation', href: '/generate/affiliate-automation', icon: <Megaphone className="h-4 w-4" />, pro: true },
   { label: 'Edit Image', href: '/generate/edit-image', icon: <ImagePlus className="h-4 w-4" /> },
