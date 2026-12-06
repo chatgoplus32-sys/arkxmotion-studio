@@ -75,7 +75,6 @@ export type GenerationPage =
   | 'upscale-video'
   | 'arkx-health'
   | 'affiliate-automation'
-  | 'auto-motion-v2'
   | 'clipper'
   | 'watermark-remover'
   | 'metadata-cleaner'
@@ -104,7 +103,6 @@ export const GENERATION_PAGE_KIND: Record<GenerationPage, GenerationKind> = {
   'upscale-video': 'video',
   'arkx-health': 'video',
   'affiliate-automation': 'video',
-  'auto-motion-v2': 'video',
   clipper: 'video',
   'watermark-remover': 'video',
   'metadata-cleaner': 'video',
@@ -137,7 +135,6 @@ export const GENERATION_PAGE_PATH: Record<GenerationPage, string> = {
   'upscale-video': '/generate/upscale-video',
   'arkx-health': '/generate/arkx-health',
   'affiliate-automation': '/generate/affiliate-automation',
-  'auto-motion-v2': '/generate/auto-motion-v2',
   clipper: '/tools/clipper',
   'watermark-remover': '/generate/watermark-remover',
   'metadata-cleaner': '/tools/metadata-cleaner',

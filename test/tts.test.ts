@@ -1,4 +1,4 @@
-// ─── Gemini TTS /auto-motion/ (Explainer Studio) ─────────────────────────────
+// ─── Gemini TTS /api/tts (ARKX Animasi) ─────────────────────────────────────
 // Kontrak yang diuji: status tidak membocorkan kunci; POST tanpa cookie Pro
 // ditolak; member non-Pro 403; validasi suara/gaya; WAV dikembalikan apa adanya
 // dan pemakaian tercatat; batas 6 permintaan / 10 menit per user dihormati.
@@ -12,7 +12,7 @@ import express from 'express'
 import jwt from 'jsonwebtoken'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const DB_PATH = path.join(__dirname, '..', 'data', 'test-auto-motion-tts.db')
+const DB_PATH = path.join(__dirname, '..', 'data', 'test-tts.db')
 
 for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })
 process.env.ARKXMOTION_DB_PATH = DB_PATH
@@ -21,7 +21,7 @@ process.env.JWT_REFRESH_SECRET = 'test-refresh-tts'
 delete process.env.GEMINI_API_KEY
 
 const db = (await import('../server/db.js')).default as any
-const ttsRoutes = (await import('../server/routes/autoMotionTts.js')).default
+const ttsRoutes = (await import('../server/routes/tts.js')).default
 
 const REFRESH_SECRET = 'test-refresh-tts'
 const FREE_ID = 21

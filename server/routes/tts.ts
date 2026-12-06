@@ -1,17 +1,12 @@
-// ─── Gemini TTS untuk ARKX AUTO Motion (Explainer Studio) ───────────────────
-// Halaman statis /auto-motion/ memanggil endpoint same-origin ini untuk membuat
-// voice-over Gemini (naskah dikirim ke server HANYA saat pengguna menekan
-// "Buat voice-over"). Kunci memakai gerbang yang sama dengan AI Studio:
-// app_settings 'studio_gemini_key' dengan cadangan env GEMINI_API_KEY, dan
-// pencatatan pemakaian di studio_ai_usage (ikut batas harian AI Studio).
+// ─── Gemini TTS same-origin (/api/tts) ──────────────────────────────────────
+// Dipakai ARKX Animasi untuk voice-over Gemini (naskah dikirim ke server
+// hanya saat pengguna menekan tombol buat suara). Kunci memakai gerbang yang
+// sama dengan AI Studio: app_settings 'studio_gemini_key' dengan cadangan
+// env GEMINI_API_KEY, dan pencatatan pemakaian di studio_ai_usage (ikut
+// batas harian AI Studio).
 //
-// Port dari worker.mjs paket source (auto-motion-source/worker.mjs) ke Express,
-// dengan dua penyesuaian:
-//   1. Gerbang akses memakai cookie httpOnly `arkx_session` (refresh JWT) +
-//      plan Pro/admin — sama seperti requireProPage, tapi jawaban JSON.
-//   2. Tidak ada pemeriksaan Origin yang ketat: halaman dilayani same-origin
-//      di belakang gate; klien tidak mengirim header Origin yang bisa dipercaya
-//      di semua browser.
+// Gerbang akses memakai cookie httpOnly `arkx_session` (refresh JWT) +
+// plan Pro/admin — sama seperti requireProPage, tapi jawaban JSON.
 import { Router, Request, Response } from 'express'
 import jwt from 'jsonwebtoken'
 import db from '../db.js'
@@ -255,7 +250,7 @@ router.post('/tts', async (req, res: Response) => {
     res.setHeader('Content-Length', String(bytes.byteLength))
     res.setHeader('Cache-Control', 'no-store, private')
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Content-Disposition', 'inline; filename="arkx-auto-motion-voice-over.wav"')
+    res.setHeader('Content-Disposition', 'inline; filename="arkx-voice-over.wav"')
     res.send(Buffer.from(bytes))
   } catch {
     return jsonError(res, 502, 'tts_format_invalid')

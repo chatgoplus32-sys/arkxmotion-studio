@@ -197,7 +197,7 @@ const features: FeatureItem[] = [
     desc: 'Edit video, UGC Pro dan auto-motion dalam satu studio AI (Gemini Tools).',
     icon: 'M11 3H4a1 1 0 00-1 1v16a1 1 0 001 1h16a1 1 0 001-1v-7M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z',
     gradient: 'from-cyan-500/20 to-blue-500/10',
-    to: '/generate/auto-motion',
+    to: '/generate/video-edit',
     pro: true,
   },
   {
@@ -244,7 +244,7 @@ const buildPricing = (p: MemberPricing): PricingPlan[] => [
     was: p.originalFee > p.fee ? rp(p.originalFee) : undefined,
     saving: p.originalFee > p.fee ? `Hemat ${rp(p.originalFee - p.fee)}` : undefined,
     sub: 'sekali bayar · permanen',
-    features: ['Semua fitur AI terbuka', 'Motion, I2V & image editing', 'Virtual Try-On, AI Music, Voice Over, ARKX AUTO Studio & ARKX AUTO Motion', 'Semua provider & routing otomatis', 'Support WA 1 jam', 'Token generate dibayar terpisah'],
+    features: ['Semua fitur AI terbuka', 'Motion, I2V & image editing', 'Virtual Try-On, AI Music, Voice Over & ARKX AUTO Studio', 'Semua provider & routing otomatis', 'Support WA 1 jam', 'Token generate dibayar terpisah'],
     cta: 'Daftar Pro',
     highlight: true,
     to: '/register',
@@ -253,7 +253,7 @@ const buildPricing = (p: MemberPricing): PricingPlan[] => [
     name: 'Upgrade Member Lama',
     price: rp(p.proFee),
     sub: 'upgrade sekali bayar · permanen',
-    features: ['Khusus akun yang sudah terdaftar', 'Buka ARKX AUTO Studio, ARKX AUTO Motion, Gemini Tools, AI Song Cover & H3 Music Avatar', 'Fitur AI lain tetap terbuka', 'Sekali bayar · permanen', 'Token generate dibayar terpisah'],
+    features: ['Khusus akun yang sudah terdaftar', 'Buka ARKX AUTO Studio, Gemini Tools, AI Song Cover & H3 Music Avatar', 'Fitur AI lain tetap terbuka', 'Sekali bayar · permanen', 'Token generate dibayar terpisah'],
     cta: 'Login & Upgrade',
     highlight: false,
     to: '/login',
@@ -273,8 +273,8 @@ const buildFaqs = (p: MemberPricing) => [
   { q: 'Apa itu ARKXMotion Studio?', a: `Platform all-in-one untuk generate video AI. Satu dashboard untuk akses ${PROVIDER_COUNT} provider — Dirghi Studio, Kie AI, Clipper, Roboneo, CreatePulse, NexaBot, Seavi, PosBot, G5 AI Studio, Leonardo, OneOver, Framia, Magnific, Wavespeed, Shotstack, Creatomate dan lainnya — dengan token rotation & routing otomatis.` },
   { q: 'Bagaimana sistem token & credits?', a: 'Saldo CreatePulse, NexaBot, Seavi, PosBot, Kie AI, Dirghi Studio, dan Clipper diisi lewat halaman Saldo Layanan dengan QRIS dan terverifikasi otomatis begitu pembayaran masuk. Provider lain (Roboneo, Framia, dll.) memakai kunci milikmu sendiri. Sistem cek balance realtime sebelum generate dan auto-fallback ke kunci/token lain jika habis atau error.' },
   { q: 'Apakah ada watermark?', a: 'ARKXMotion Studio tidak menambahkan watermark ke hasil generate. Tool Watermark Remover juga tersedia untuk video dari sumber lain.' },
-  { q: `Saya sudah punya akun, apa tetap bayar ${rp(p.fee)}?`, a: `Tidak. Harga join ${rp(p.fee)} untuk pendaftar baru. Member lama cukup upgrade ${rp(p.proFee)} sekali bayar untuk membuka ARKX AUTO Studio, ARKX AUTO Motion, ARKX Animasi, dan Gemini Tools — fitur AI lainnya tetap terbuka tanpa upgrade. Biaya token generate tetap terpisah sesuai pemakaian.` },
-  { q: 'Apa saja yang terbuka setelah jadi Pro?', a: 'Pendaftar baru yang join Pro langsung mendapat semua fitur AI. Member lama yang upgrade membuka empat fitur premium: ARKX AUTO Studio, ARKX AUTO Motion, ARKX Animasi, dan Gemini Tools. Sekali bayar, tanpa biaya bulanan.' },
+  { q: `Saya sudah punya akun, apa tetap bayar ${rp(p.fee)}?`, a: `Tidak. Harga join ${rp(p.fee)} untuk pendaftar baru. Member lama cukup upgrade ${rp(p.proFee)} sekali bayar untuk membuka ARKX AUTO Studio, ARKX Animasi, dan Gemini Tools — fitur AI lainnya tetap terbuka tanpa upgrade. Biaya token generate tetap terpisah sesuai pemakaian.` },
+  { q: 'Apa saja yang terbuka setelah jadi Pro?', a: 'Pendaftar baru yang join Pro langsung mendapat semua fitur AI. Member lama yang upgrade membuka tiga fitur premium: ARKX AUTO Studio, ARKX Animasi, dan Gemini Tools. Sekali bayar, tanpa biaya bulanan.' },
 ]
 
 /** Pita film dekoratif — perforasi berulang, dipakai di banner CTA bawah. */

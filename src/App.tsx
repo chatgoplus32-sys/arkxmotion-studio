@@ -72,8 +72,6 @@ const AdminSystemSettingsPage = lazyWithRetry(() => import('@/pages/AdminSystemS
 const AdminSystemHealthPage = lazyWithRetry(() => import('@/pages/AdminSystemHealth'))
 const ClipGeniusPage = lazyWithRetry(() => import('@/pages/ClipGenius'))
 const StudioRedirectPage = lazyWithRetry(() => import('@/pages/StudioRedirect'))
-const AutoMotionRedirectPage = lazyWithRetry(() => import('@/pages/AutoMotionRedirect'))
-const AutoMotionV2Page = lazyWithRetry(() => import('@/pages/AutoMotionV2'))
 const HealthAnimPage = lazyWithRetry(() => import('@/pages/HealthAnimPage'))
 const AffiliateAutomationPage = lazyWithRetry(() => import('@/pages/AffiliateAutomation'))
 const GeminiToolsPage = lazyWithRetry(() => import('@/pages/GeminiTools'))
@@ -373,9 +371,7 @@ export default function App() {
                         <Route path="/generate/upscaler" element={<UpscalerPage />} />
                         <Route path="/generate/image-to-video" element={<ImageToVideoPage />} />
                         <Route path="/generate/video-edit" element={<ProRoute><StudioRedirectPage /></ProRoute>} />
-                         <Route path="/generate/auto-motion" element={<ProRoute><AutoMotionRedirectPage /></ProRoute>} />
-                        <Route path="/generate/auto-motion-v2" element={<ProRoute><AutoMotionV2Page /></ProRoute>} />
-                        <Route path="/generate/arkx-health" element={<ProRoute><HealthAnimPage /></ProRoute>} />
+                         <Route path="/generate/arkx-health" element={<ProRoute><HealthAnimPage /></ProRoute>} />
                         <Route path="/generate/affiliate-automation" element={<ProRoute><AffiliateAutomationPage /></ProRoute>} />
                         <Route path="/generate/image" element={<TextToVideoPage />} />
                         <Route path="/generate/edit-image" element={<EditImagePage />} />
