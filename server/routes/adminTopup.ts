@@ -25,6 +25,8 @@ const WALLETS = {
   // Kie AI: saldo Rupiah, tarif flat per generate Motion Control (pool token master operator).
   kie: { topup: 'kie_topup', balance: 'kie_balance', credit: 'amount' },
   dirghi: { topup: 'dirghi_topup', balance: 'dirghi_balance', credit: 'amount' },
+  // ARKX API reseller: saldo Rupiah partner portal.
+  arkxapi: { topup: 'arkx_api_topup', balance: 'arkx_api_balance', credit: 'amount' },
   // Clipper: saldo Rupiah untuk potong klip (kind='unlimited' = paket harian).
   clipper: { topup: 'clipper_topup', balance: 'clipper_balance', credit: 'amount' },
 } as const

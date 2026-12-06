@@ -164,6 +164,7 @@ const SEED_EXTRA: Record<string, Record<string, string | number>> = {
   clipper_topup: { amount: 15000, kind: 'balance' },
   kie_topup: { amount: 36000 },
   dirghi_topup: { amount: 41000 },
+  arkx_api_topup: { amount: 50000 },
   membership_payments: { amount: 250000 },
   pro_payments: { amount: 150000 },
   account_addon_payments: { amount: 100000 },

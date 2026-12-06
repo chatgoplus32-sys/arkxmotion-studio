@@ -43,6 +43,8 @@ export const QRIS_TABLES: QrisTable[] = [
   { table: 'runninghub_topup', label: 'Top-up RunningHub', mode: 'credit', balanceTable: 'runninghub_balance', creditColumn: 'amount' },
   { table: 'kie_topup', label: 'Top-up Kie AI', mode: 'credit', balanceTable: 'kie_balance', creditColumn: 'amount' },
   { table: 'dirghi_topup', label: 'Top-up Dirghi Studio', mode: 'credit', balanceTable: 'dirghi_balance', creditColumn: 'amount' },
+  // ARKX API reseller: saldo Rupiah partner portal.
+  { table: 'arkx_api_topup', label: 'Top-up ARKX API', mode: 'credit', balanceTable: 'arkx_api_balance', creditColumn: 'amount' },
   // Clipper: kind='balance' → kredit saldo; kind='unlimited' → aktivasi paket harian.
   { table: 'clipper_topup', label: 'Top-up Clipper', mode: 'credit', balanceTable: 'clipper_balance', creditColumn: 'amount' },
   // Pembayaran member (join Pro) & upgrade Pro — aktivasi akun, bukan saldo.
@@ -375,6 +377,15 @@ function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: Incomin
       db.prepare(`INSERT INTO ${t.balanceTable} (user_id, balance) VALUES (?, ?)`).run(row.user_id, credit)
     } else {
       db.prepare(`UPDATE ${t.balanceTable} SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`).run(credit, row.user_id)
+    }
+    // Ledger ARKX API reseller: top-up tercatat sejajar charge/refund.
+    if (t.table === 'arkx_api_topup') {
+      const after = db.prepare('SELECT balance FROM arkx_api_balance WHERE user_id = ?').get(row.user_id) as { balance: number }
+      const partner = db.prepare('SELECT id FROM arkx_api_partner WHERE user_id = ?').get(row.user_id) as { id: number } | undefined
+      db.prepare(
+        `INSERT INTO arkx_api_ledger (user_id, partner_id, topup_id, delta, balance_after, reason)
+         VALUES (?, ?, ?, ?, ?, 'topup')`,
+      ).run(row.user_id, partner?.id ?? null, row.id, credit, after.balance)
     }
   })()
 

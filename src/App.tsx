@@ -92,6 +92,10 @@ const PosBotTopupPage = lazyWithRetry(() => import('@/pages/PosBotTopup'))
 const RunningHubTopupPage = lazyWithRetry(() => import('@/pages/RunningHubTopup'))
 const KieTopupPage = lazyWithRetry(() => import('@/pages/KieTopup'))
 const DirghiTopupPage = lazyWithRetry(() => import('@/pages/DirghiTopup'))
+const PortalPage = lazyWithRetry(() => import('@/pages/Portal'))
+const PortalDocsPage = lazyWithRetry(() => import('@/pages/PortalDocs'))
+const PortalDashboardPage = lazyWithRetry(() => import('@/pages/PortalDashboard'))
+const AdminApiPartnersPage = lazyWithRetry(() => import('@/pages/AdminApiPartners'))
 const ClipperToolPage = lazyWithRetry(() => import('@/pages/ClipperTool'))
 const ClipperTopupPage = lazyWithRetry(() => import('@/pages/ClipperTopup'))
 const ManualTopupPage = lazyWithRetry(() => import('@/pages/ManualTopup'))
@@ -297,6 +301,9 @@ export default function App() {
         <Route path="/register-status" element={<RegisterStatusPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/portal" element={<PortalPage />} />
+        <Route path="/portal/docs" element={<PortalDocsPage />} />
+        <Route path="/docs" element={<PortalDocsPage />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route
@@ -383,6 +390,7 @@ export default function App() {
                         <Route path="/topup/runninghub" element={<RunningHubTopupPage />} />
                         <Route path="/topup/kie" element={<KieTopupPage />} />
                         <Route path="/topup/dirghi" element={<DirghiTopupPage />} />
+                        <Route path="/portal/dashboard" element={<PortalDashboardPage />} />
                         <Route path="/tools/clipper" element={<ClipperToolPage />} />
                         <Route path="/dashboard/clipping" element={<ClipperToolPage />} />
                         <Route path="/topup/clipper" element={<ClipperTopupPage />} />
@@ -398,6 +406,7 @@ export default function App() {
                         <Route path="/admin/orders" element={<AdminOrderTokensPage />} />
                         <Route path="/admin/status" element={<AdminProviderStatusPage />} />
                         <Route path="/admin/topup" element={<AdminTopupPage />} />
+                        <Route path="/admin/api-partners" element={<AdminApiPartnersPage />} />
                         <Route path="/admin/analytics" element={<AdminAnalyticsPage />} />
                         <Route path="/admin/activity" element={<AdminActivityPage />} />
                         <Route path="/admin/credits" element={<AdminCreditManagementPage />} />

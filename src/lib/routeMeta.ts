@@ -68,6 +68,8 @@ const LABELS: Record<string, [string, string]> = {
   '/admin/tokens': ['Upload Token', 'Admin'],
   '/admin/orders': ['Order Token', 'Admin'],
   '/admin/topup': ['Approval TopUp', 'Admin'],
+  '/admin/api-partners': ['Partner ARKX API', 'Admin'],
+  '/portal/dashboard': ['Dashboard Partner ARKX API', 'Lainnya'],
   '/admin/analytics': ['Usage Analytics', 'Admin'],
   '/admin/activity': ['Activity Feed', 'Admin'],
   '/admin/credits': ['Credit Management', 'Admin'],

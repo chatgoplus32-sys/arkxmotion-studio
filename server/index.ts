@@ -39,6 +39,7 @@ import { startQueueWorker } from './lib/queueWorker.js'
 import runninghubWalletRoutes from './routes/runninghubWallet.js'
 import kieWalletRoutes from './routes/kieWallet.js'
 import dirghiWalletRoutes from './routes/dirghiWallet.js'
+import arkxApiRoutes, { arkxApiExternalRoutes } from './routes/arkxApi.js'
 import clipperWalletRoutes from './routes/clipperWallet.js'
 import publicPricingRoutes from './routes/publicPricing.js'
 import publicStatsRoutes from './routes/publicStats.js'
@@ -121,6 +122,11 @@ const allowedOrigins = [
 // repo. Harus sebelum cors(): browser mengirim Origin untuk setiap import ES
 // module, dan gerbang CORS API akan menjatuhkannya jadi 500 di mesin ONNX.
 app.use('/api/public/watermark-engine', watermarkEngineRoutes)
+
+// API eksternal reseller (/api/v1): dipanggil server/browser partner dari
+// origin mereka sendiri, jadi harus sebelum gerbang CORS global. Router ini
+// memasang CORS + JSON parser sendiri; auth tetap API key arkx-live-*.
+app.use('/api/v1', arkxApiExternalRoutes)
 
 app.use(cors({
   origin: (origin, callback) => {
@@ -217,6 +223,7 @@ app.use('/api/notifications', notificationsRoutes)
 app.use('/api/runninghub-wallet', runninghubWalletRoutes)
 app.use('/api/kie-wallet', kieWalletRoutes)
 app.use('/api/dirghi-wallet', dirghiWalletRoutes)
+app.use('/api/arkx-api', arkxApiRoutes)
 app.use('/api/clipper-wallet', clipperWalletRoutes)
 app.use('/api/runninghub', runninghubDailyClaimRoutes)
 app.use('/api/chatgpt', chatgptRoutes)

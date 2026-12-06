@@ -1218,4 +1218,125 @@ db.exec(`
 db.exec('CREATE INDEX IF NOT EXISTS idx_affiliate_withdrawals_user ON affiliate_withdrawals(user_id, created_at DESC)')
 db.exec("CREATE INDEX IF NOT EXISTS idx_affiliate_withdrawals_status ON affiliate_withdrawals(status, created_at)")
 
+// ── ARKX API reseller (portal partner) ─────────────────────────────────────
+// Satu wallet Rupiah untuk reseller yang memanggil API ARKX dari bot/web
+// mereka sendiri. Partner diajukan member yang sudah login dan disetujui
+// admin secara manual; API key hanya disimpan sebagai hash SHA-256 (plaintext
+// ditampilkan sekali saat dibuat, tidak pernah disimpan/dilog).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_partner (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER UNIQUE NOT NULL,
+    platform_type TEXT NOT NULL DEFAULT '',
+    estimated_renders_per_day TEXT NOT NULL DEFAULT '',
+    platform_name TEXT NOT NULL DEFAULT '',
+    platform_url TEXT NOT NULL DEFAULT '',
+    pic_contact TEXT NOT NULL DEFAULT '',
+    integration_plan TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected', 'suspended')),
+    admin_note TEXT NOT NULL DEFAULT '',
+    reviewed_by INTEGER,
+    reviewed_at DATETIME,
+    concurrent_limit INTEGER NOT NULL DEFAULT 2,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_partner_status ON arkx_api_partner(status, created_at)')
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_key (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    partner_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    key_hash TEXT UNIQUE NOT NULL,
+    prefix TEXT NOT NULL DEFAULT 'arkx-live-',
+    last4 TEXT NOT NULL DEFAULT '',
+    revoked_at DATETIME,
+    last_used_at DATETIME,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_key_partner ON arkx_api_key(partner_id, created_at DESC)')
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_balance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER UNIQUE NOT NULL,
+    balance INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+
+// Kolom QRIS (unique_code/amount_total/paid_*/pay_ref) langsung di CREATE
+// TABLE supaya tabel ini bisa ikut mesin auto-approve yang sama dengan
+// wallet provider lain (server/lib/qrisPayment.ts, velianpay.ts).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_topup (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+    proof_note TEXT NOT NULL DEFAULT '',
+    admin_note TEXT NOT NULL DEFAULT '',
+    unique_code INTEGER,
+    amount_total INTEGER,
+    paid_amount INTEGER,
+    paid_at DATETIME,
+    pay_ref TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_user ON arkx_api_topup(user_id, created_at DESC)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_amount_total ON arkx_api_topup(amount_total, status)')
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_task (
+    id TEXT PRIMARY KEY,
+    partner_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    api_key_id INTEGER,
+    model TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'processing' CHECK(status IN ('processing', 'success', 'failed')),
+    upstream_task_id TEXT NOT NULL DEFAULT '',
+    result_url TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    charge_amount INTEGER NOT NULL DEFAULT 0,
+    charged INTEGER NOT NULL DEFAULT 0,
+    refunded INTEGER NOT NULL DEFAULT 0,
+    idempotency_key TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_task_partner ON arkx_api_task(partner_id, created_at DESC)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_task_status ON arkx_api_task(partner_id, status)')
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_arkx_api_task_idempotency ON arkx_api_task(partner_id, idempotency_key)')
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    partner_id INTEGER,
+    task_id TEXT,
+    topup_id INTEGER,
+    delta INTEGER NOT NULL,
+    balance_after INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL CHECK(reason IN ('topup', 'charge', 'refund')),
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_ledger_user ON arkx_api_ledger(user_id, created_at DESC)')
+
 export default db
