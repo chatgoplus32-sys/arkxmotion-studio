@@ -237,6 +237,12 @@ export function portalRegister(body: Record<string, unknown>) {
 export function portalLogin(identifier: string, password: string) {
   return portalAuthPost('/portal/login', { identifier, password })
 }
+export function portalForgotPassword(email: string) {
+  return portalAuthPost('/portal/forgot-password', { email }, false)
+}
+export function portalResetPassword(token: string, password: string) {
+  return portalAuthPost('/portal/reset-password', { token, password }, false)
+}
 export async function portalLogout() {
   const refreshToken = getPortalRefreshToken()
   clearPortalTokens()

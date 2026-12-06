@@ -1263,6 +1263,14 @@ db.exec(`
     FOREIGN KEY (account_id) REFERENCES arkx_api_account(id)
   )
 `)
+const arkxAccountColumns = db.prepare('PRAGMA table_info(arkx_api_account)').all() as { name: string }[]
+if (!arkxAccountColumns.some(c => c.name === 'reset_token_hash')) {
+  db.exec('ALTER TABLE arkx_api_account ADD COLUMN reset_token_hash TEXT')
+}
+if (!arkxAccountColumns.some(c => c.name === 'reset_expires')) {
+  db.exec('ALTER TABLE arkx_api_account ADD COLUMN reset_expires DATETIME')
+}
+
 db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_partner_status ON arkx_api_partner(status, created_at)')
 
 db.exec(`

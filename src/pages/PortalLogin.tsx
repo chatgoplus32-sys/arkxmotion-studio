@@ -59,6 +59,12 @@ export default function PortalLoginPage() {
             Masuk
           </Button>
           <p className="text-center text-sm text-muted-foreground">
+            Lupa password?{' '}
+            <Link to="/portal/forgot-password" className="font-semibold text-primary underline">
+              Reset password portal
+            </Link>
+          </p>
+          <p className="text-center text-sm text-muted-foreground">
             Belum punya akun portal?{' '}
             <Link to="/portal/register" className="font-semibold text-primary underline">
               Daftar sebagai reseller API

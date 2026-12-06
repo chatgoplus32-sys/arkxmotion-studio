@@ -97,6 +97,8 @@ const PortalDocsPage = lazyWithRetry(() => import('@/pages/PortalDocs'))
 const PortalDashboardPage = lazyWithRetry(() => import('@/pages/PortalDashboard'))
 const PortalLoginPage = lazyWithRetry(() => import('@/pages/PortalLogin'))
 const PortalRegisterPage = lazyWithRetry(() => import('@/pages/PortalRegister'))
+const PortalForgotPasswordPage = lazyWithRetry(() => import('@/pages/PortalForgotPassword'))
+const PortalResetPasswordPage = lazyWithRetry(() => import('@/pages/PortalResetPassword'))
 const AdminApiPartnersPage = lazyWithRetry(() => import('@/pages/AdminApiPartners'))
 const ClipperToolPage = lazyWithRetry(() => import('@/pages/ClipperTool'))
 const ClipperTopupPage = lazyWithRetry(() => import('@/pages/ClipperTopup'))
@@ -309,6 +311,8 @@ export default function App() {
         <Route path="/portal/docs" element={<PortalDocsPage />} />
         <Route path="/portal/login" element={<PortalLoginPage />} />
         <Route path="/portal/register" element={<PortalRegisterPage />} />
+        <Route path="/portal/forgot-password" element={<PortalForgotPasswordPage />} />
+        <Route path="/portal/reset-password" element={<PortalResetPasswordPage />} />
         <Route path="/portal/dashboard" element={<PortalDashboardPage />} />
         <Route path="/docs" element={<PortalDocsPage />} />
         <Route path="/terms" element={<TermsPage />} />

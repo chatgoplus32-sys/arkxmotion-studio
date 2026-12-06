@@ -24,6 +24,7 @@ import jwt from 'jsonwebtoken'
 import express, { type NextFunction, type Request, type Response as ExpressResponse } from 'express'
 import db from '../db.js'
 import { authenticateToken, requireAdmin } from '../middleware/auth.js'
+import { sendEmail, appUrl, allowDevMailLink } from '../mailer.js'
 import { nextUniqueCode } from '../lib/qrisPayment.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
 import { masterKey } from '../lib/providerMasterKey.js'
@@ -211,6 +212,8 @@ interface PortalAccountRow {
   name: string
   refresh_token_hash: string | null
   refresh_expires: string | null
+  reset_token_hash?: string | null
+  reset_expires?: string | null
   created_at: string
 }
 
@@ -455,6 +458,72 @@ router.post('/portal/login', async (req, res) => {
     partner: partner ? publicPartner(partner) : null,
     ...issuePortalTokens(account),
   })
+})
+
+// Lupa password portal: respons selalu sama agar email tidak bisa ditebak
+// ada/tidak. Token reset disimpan sebagai hash SHA-256, berlaku 15 menit.
+router.post('/portal/forgot-password', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase()
+  if (!email) return structuredError(res, 400, 'VALIDATION_ERROR', 'Email wajib diisi.')
+  const ip = clientIp(req)
+  const attemptKey = `portal-reset:${email}`
+  db.prepare("DELETE FROM login_attempts WHERE created_at < datetime('now', '-15 minutes')").run()
+  const attempts = db.prepare(
+    "SELECT COUNT(*) AS c FROM login_attempts WHERE ip = ? AND email = ? AND created_at >= datetime('now', '-15 minutes')",
+  ).get(ip, attemptKey) as { c: number }
+  if (attempts.c >= 5) {
+    return structuredError(res, 429, 'RATE_LIMITED', 'Terlalu banyak permintaan reset (5/15 menit). Coba lagi nanti.')
+  }
+  db.prepare('INSERT INTO login_attempts (ip, email) VALUES (?, ?)').run(ip, attemptKey)
+  const account = db.prepare('SELECT * FROM arkx_api_account WHERE email = ? COLLATE NOCASE')
+    .get(email) as PortalAccountRow | undefined
+  if (!account) return res.json({ success: true })
+  const token = crypto.randomBytes(32).toString('hex')
+  const expires = new Date(Date.now() + 15 * 60 * 1000).toISOString()
+  db.prepare('UPDATE arkx_api_account SET reset_token_hash = ?, reset_expires = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+    .run(hashRefreshToken(token), expires, account.id)
+  const link = `${appUrl()}/portal/reset-password?token=${token}`
+  let sent = false
+  try {
+    const result = await sendEmail({
+      to: account.email,
+      subject: 'Reset Password Portal API — ARKXMotion Studio',
+      text: `Halo ${account.name || account.username},\n\nKlik link berikut untuk mereset password akun portal API kamu:\n${link}\n\nLink berlaku 15 menit.\n— ARKXMotion Studio`,
+      html: `<p>Halo <b>${account.name || account.username}</b>,</p><p>Klik tombol di bawah untuk mereset password akun portal API kamu:</p><p><a href="${link}" style="background:#E5A93B;color:#000;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Reset Password Portal</a></p><p>Atau buka link ini: <a href="${link}">${link}</a></p><p>Link berlaku 15 menit.</p>`,
+    })
+    sent = result.sent
+  } catch (err: any) {
+    console.error('Portal reset email error:', err.message)
+  }
+  const devResetLink = !sent && allowDevMailLink() ? link : null
+  const supportLink = sent
+    ? null
+    : `https://wa.me/6285156207924?text=${encodeURIComponent(`Halo admin, saya belum menerima email reset password portal API untuk ${email}. Mohon bantu reset akun saya.`)}`
+  res.json({ success: true, sent, ...(devResetLink ? { devResetLink } : {}), ...(supportLink ? { supportLink } : {}) })
+})
+
+router.post('/portal/reset-password', async (req, res) => {
+  const token = String(req.body?.token || '')
+  const password = String(req.body?.password || '')
+  if (!token || !password) {
+    return structuredError(res, 400, 'VALIDATION_ERROR', 'Token dan password wajib diisi.')
+  }
+  if (password.length < 8) {
+    return structuredError(res, 400, 'VALIDATION_ERROR', 'Password minimal 8 karakter.')
+  }
+  const account = db.prepare('SELECT * FROM arkx_api_account WHERE reset_token_hash = ?')
+    .get(hashRefreshToken(token)) as PortalAccountRow | undefined
+  if (!account) return structuredError(res, 400, 'INVALID_TOKEN', 'Token reset tidak valid.')
+  const expires = account.reset_expires ? new Date(account.reset_expires).getTime() : 0
+  if (Date.now() > expires) {
+    return structuredError(res, 400, 'INVALID_TOKEN', 'Token reset sudah kedaluwarsa. Minta ulang link baru.')
+  }
+  const hashed = await bcrypt.hash(password, 10)
+  // Reset juga mencabut refresh token: semua sesi portal lama keluar.
+  db.prepare(
+    'UPDATE arkx_api_account SET password = ?, reset_token_hash = NULL, reset_expires = NULL, refresh_token_hash = NULL, refresh_expires = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+  ).run(hashed, account.id)
+  res.json({ success: true, message: 'Password berhasil direset. Silakan masuk.' })
 })
 
 router.post('/portal/refresh', (req, res) => {

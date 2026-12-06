@@ -422,3 +422,59 @@ test('login throttling tidak bisa dihindari dengan memalsukan entri awal XFF', a
   })
   assert.equal(otherIp.status, 200)
 })
+
+test('lupa password portal: token hash, reset mengganti password dan mencabut sesi', async () => {
+  const registered = await call('POST', '/api/arkx-api/portal/register', {
+    body: { ...registerBody, username: 'reseller4', email: 'reseller4@test.local', platformName: 'Bot Empat' },
+    headers: { 'X-Forwarded-For': '203.0.113.44' },
+  })
+  assert.equal(registered.status, 201)
+  const refreshLama = registered.data.refreshToken
+  assert.ok(refreshLama)
+
+  // Email tak dikenal: respons sama, tidak membocorkan keberadaan akun.
+  const unknown = await call('POST', '/api/arkx-api/portal/forgot-password', {
+    body: { email: 'tidak-ada@test.local' },
+  })
+  assert.equal(unknown.status, 200)
+  assert.equal(unknown.data.success, true)
+
+  const forgot = await call('POST', '/api/arkx-api/portal/forgot-password', {
+    body: { email: 'reseller4@test.local' },
+  })
+  assert.equal(forgot.status, 200)
+  const row = db.prepare('SELECT reset_token_hash, reset_expires FROM arkx_api_account WHERE email = ?')
+    .get('reseller4@test.local') as any
+  assert.ok(row.reset_token_hash, 'hash token reset tersimpan')
+  assert.ok(new Date(row.reset_expires).getTime() > Date.now(), 'token belum kedaluwarsa')
+
+  // Token salah ditolak.
+  const wrong = await call('POST', '/api/arkx-api/portal/reset-password', {
+    body: { token: 'token-salah', password: 'password-baru-123' },
+  })
+  assert.equal(wrong.status, 400)
+
+  // Pasang token yang diketahui hash-nya untuk menguji jalur sukses.
+  const crypto = await import('node:crypto')
+  const knownToken = 'token-reset-uji-portal'
+  db.prepare('UPDATE arkx_api_account SET reset_token_hash = ? WHERE email = ?')
+    .run(crypto.createHash('sha256').update(knownToken, 'utf8').digest('hex'), 'reseller4@test.local')
+  const reset = await call('POST', '/api/arkx-api/portal/reset-password', {
+    body: { token: knownToken, password: 'password-baru-123' },
+  })
+  assert.equal(reset.status, 200)
+
+  // Password lama gagal, password baru berhasil, refresh lama dicabut.
+  const oldLogin = await call('POST', '/api/arkx-api/portal/login', {
+    body: { identifier: 'reseller4', password: registerBody.password },
+  })
+  assert.equal(oldLogin.status, 401)
+  const newLogin = await call('POST', '/api/arkx-api/portal/login', {
+    body: { identifier: 'reseller4', password: 'password-baru-123' },
+  })
+  assert.equal(newLogin.status, 200)
+  const refresh = await call('POST', '/api/arkx-api/portal/refresh', {
+    body: { refreshToken: refreshLama },
+  })
+  assert.equal(refresh.status, 401, 'refresh token lama harus dicabut setelah reset')
+})
