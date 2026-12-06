@@ -971,7 +971,7 @@ export async function submitNexabotVeo(
   }
   if (params.media?.length) body.media = params.media
 
-  const maxAttempts = Math.max(1, opts.maxAttempts ?? 6)
+  const maxAttempts = Math.max(1, opts.maxAttempts ?? 24)
   for (let attempt = 1; ; attempt++) {
     const res = await fetch(`${NEXABOT_BASE}/veo`, {
       method: 'POST',

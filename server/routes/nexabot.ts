@@ -645,6 +645,10 @@ function pilihAkunServer(
     }
   }
   if (!cadangan && !adaYangBebasReservasi) {
+    // Tidak ada akun yang punya kredensial untuk jalur ini (mis. kunciSaja
+    // tapi pool cookie-only) bukan "semua sibuk": kembalikan akun pertama
+    // supaya authDariAkun memberi pesan yang benar, bukan antrean palsu.
+    if (!urut.some((akun) => kredensialAkun(akun, opts))) return urut[0] ?? null
     console.warn('[nexabot-local] semua akun server sedang dipesan submit lain — jawab antrean')
     return null
   }
@@ -2030,9 +2034,20 @@ router.post('/save/:id', authenticateToken, async (req: AuthRequest, res: Respon
 // ── Veo 3.1 (endpoint khusus /api/v1/veo, docs 11 Nov 2026) ──
 // Mode t2v/i2v (1-3 gambar), durasi 4/6/8 detik, rasio 16:9/9:16, audio
 // native. Biaya upstream 0,05 kredit atau gratis dengan paket Veo Unlimited;
-// harga member Rp100/generate (shared/pricing.ts). Endpoint ini khusus API
-// key — sesi cookie tidak diterima upstream, jadi resolusi kredensial memakai
-// kunciSaja.
+// harga member Rp100/generate (shared/pricing.ts). Docs menyebut API key;
+// pool server yang cookie-only tetap dicoba lewat sesinya (lihat veoAuth).
+/**
+ * Kredensial untuk Veo 3.1: API key didahulukan (kontrak docs), tetapi akun
+ * server yang hanya punya sesi cookie tetap dicoba lewat sesi itu — pool
+ * operator umumnya cookie-only (Omni jalan lewat sesi), dan memaksa
+ * kunciSaja membuat semua akun terlihat "sibuk" padahal tidak ada API key.
+ */
+function veoAuth(req: Request, opts: { membuatJob?: boolean; bacaSaja?: boolean; jobId?: string }): ResolvedUpstreamAuth {
+  const adaKunci = serverAccounts().some((a) => !!a.apiKey)
+  const kunciKlien = typeof req.headers['x-api-key'] === 'string' && req.headers['x-api-key'].trim()
+  return resolveUpstreamAuth(req, { ...opts, kunciSaja: adaKunci || !!kunciKlien })
+}
+
 router.post('/veo', async (req: Request, res: Response) => {
   const body = req.body ?? {}
   const mode = body.mode
@@ -2056,7 +2071,7 @@ router.post('/veo', async (req: Request, res: Response) => {
     return res.status(400).json({ ok: false, error: 'Veo 3.1 i2v butuh 1-3 gambar referensi.' })
   }
 
-  const auth = resolveUpstreamAuth(req, { membuatJob: true, kunciSaja: true })
+  const auth = veoAuth(req, { membuatJob: true })
   if (auth.antrean) {
     return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
   }
@@ -2103,7 +2118,7 @@ router.post('/veo', async (req: Request, res: Response) => {
 
 router.get('/veo/job/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
-  const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId, kunciSaja: true })
+  const auth = veoAuth(req, { bacaSaja: true, jobId })
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
@@ -2129,7 +2144,7 @@ router.get('/veo/job/:id', async (req: Request, res: Response) => {
 
 router.get('/veo/download/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
-  const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId, kunciSaja: true })
+  const auth = veoAuth(req, { bacaSaja: true, jobId })
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
@@ -2139,7 +2154,7 @@ router.get('/veo/download/:id', async (req: Request, res: Response) => {
 
 router.post('/veo/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')
-  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/veo/jobs/${jobId}/download`, { kunciSaja: true })
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/veo/jobs/${jobId}/download`, { kunciSaja: serverAccounts().some((a) => !!a.apiKey) })
 })
 
 // ── Daftar mode/model yang tersedia ─────────────────────────────────────
