@@ -112,7 +112,7 @@ export default function UpscalerPage() {
   const { token: authToken, user } = useAuthStore()
   const [nbWallet, setNbWallet] = useState<NexabotWallet | null>(null)
 
-  const [provider, setProvider] = useState<'magnific' | 'leonardo' | 'runninghub' | 'nexabot'>('runninghub')
+  const [provider, setProvider] = useState<'magnific' | 'leonardo' | 'runninghub' | 'nexabot'>('nexabot')
   const [mode, setMode] = useState<'upscale' | 'enhance'>('upscale')
   const [rows, setRows] = useState<ImageRow[]>([])
   const [running, setRunning] = useState(false)
@@ -638,7 +638,7 @@ export default function UpscalerPage() {
                   onChange={e => setProvider(e.target.value as any)}
                   disabled={running}
                   options={[
-                    { value: 'runninghub', label: 'AI Photo Enhancer (RunningHub)' },
+                    // Opsi RunningHub disembunyikan sementara: provider KOID.
                     { value: 'nexabot', label: 'AI Enhance via GPT Image 2.5 (NexaBot)' },
                   ].filter(o => (SERVER_MANAGED_PROVIDERS as readonly string[]).includes(o.value))}
                 />

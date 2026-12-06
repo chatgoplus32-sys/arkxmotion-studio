@@ -34,7 +34,7 @@ const SEAVI_IMAGE_UI_MODELS = [
 
 const PROVIDER_OPTIONS: Array<{ value: EditProvider; label: string; icon: string }> = [
   { value: 'nexabot', label: 'NexaBot (GPT Image)', icon: '🔮' },
-  { value: 'runninghub', label: 'RunningHub (Kontext)', icon: '🖌️' },
+  // Opsi RunningHub disembunyikan sementara: provider KOID.
   { value: 'seavi', label: 'Seavi Labs', icon: '🌌' },
 ].filter(o => (SERVER_MANAGED_PROVIDERS as readonly string[]).includes(o.value)) as Array<{ value: EditProvider; label: string; icon: string }>
 

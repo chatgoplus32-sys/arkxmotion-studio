@@ -150,7 +150,7 @@ const QUICK_TOOLS = [
   { label: 'Motion Control', desc: 'Video gerakan → karakter AI', icon: <Scissors className="h-6 w-6" />, href: '/generate/motion', grad: 'from-sky-500 to-primary' },
   { label: 'Image to Video', desc: 'Foto jadi video sinematik', icon: <Video className="h-6 w-6" />, href: '/generate/image-to-video', grad: 'from-violet to-fuchsia-500' },
   { label: 'Edit Image', desc: 'Edit gambar dengan AI', icon: <Image className="h-6 w-6" />, href: '/generate/edit-image', grad: 'from-emerald-500 to-success' },
-  { label: 'Video Upscale', desc: '4K / HD · 30 fps', icon: <ArrowUp className="h-6 w-6" />, href: '/generate/video-upscaler', grad: 'from-primary to-cyan' },
+  { label: 'Video Upscale', desc: '4K / HD · 30 fps', icon: <ArrowUp className="h-6 w-6" />, href: '/generate/upscale-video', grad: 'from-primary to-cyan' },
   { label: 'Voice Over', desc: 'AI voice · podcast & karaoke', icon: <Music className="h-6 w-6" />, href: '/generate/voice-over', grad: 'from-primary to-violet' },
   { label: 'AI Upscaler', desc: 'Upscale & retouch foto', icon: <Wand2 className="h-6 w-6" />, href: '/generate/upscaler', grad: 'from-violet to-purple-400' },
   { label: 'Music Generator', desc: 'Buat musik dengan AI', icon: <Music className="h-6 w-6" />, href: '/generate/music-generator', grad: 'from-amber-500 to-warning' },
@@ -630,7 +630,7 @@ export default function DashboardPage() {
             <CardContent className="space-y-2">
               {[
                 { eyebrow: 'Promo Spesial', desc: 'Paket Unlimited & top up saldo tersedia', icon: Gift, tone: 'text-fuchsia-400', border: 'border-violet/25', bg: 'bg-violet/10', href: '/saldo' },
-                { eyebrow: 'Fitur Baru', desc: 'Video Upscale 2K/4K · HD · 30fps', icon: ArrowUp, tone: 'text-primary', border: 'border-primary/20', bg: 'bg-primary/10', href: '/generate/video-upscaler' },
+                { eyebrow: 'Fitur Baru', desc: 'Video Upscale 2K/4K · HD · 30fps', icon: ArrowUp, tone: 'text-primary', border: 'border-primary/20', bg: 'bg-primary/10', href: '/generate/upscale-video' },
                 { eyebrow: 'Panduan', desc: 'Cara generate video AI pertama kamu', icon: BookOpen, tone: 'text-warning', border: 'border-border', bg: 'bg-background/40', href: '/quick-start' },
               ].map((u) => (
                 <button key={u.eyebrow} onClick={() => navigate(u.href)} className={`flex w-full items-center gap-2.5 rounded-xl border ${u.border} ${u.bg} p-2.5 text-left transition hover:border-primary/40`}>

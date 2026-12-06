@@ -39,8 +39,6 @@ import {
   Crown,
   X,
   ArrowRight,
-  Disc3,
-  AudioLines,
   Gem,
   FileCog,
   Images,
@@ -54,7 +52,6 @@ import {
   ChevronsRight,
   ChevronRight,
   ChevronDown,
-  Waves,
   Banknote,
   History,
   Users,
@@ -93,8 +90,7 @@ const createNav: NavItem[] = [
 ]
 
 const audioNav: NavItem[] = [
-  { label: 'AI Song Cover', href: '/generate/song-cover', icon: <Disc3 className="h-4 w-4" />, pro: true },
-  { label: 'H3 Music Avatar', href: '/generate/h3-music-avatar', icon: <AudioLines className="h-4 w-4" />, pro: true },
+  // AI Song Cover & H3 Music Avatar disembunyikan sementara: hanya RunningHub (KOID).
   { label: 'Voice Over', href: '/generate/voice-over', icon: <Volume2 className="h-4 w-4" /> },
   { label: 'Clone Voice', href: '/generate/clone-voice', icon: <Mic className="h-4 w-4" /> },
   { label: 'Music Generator', href: '/generate/music-generator', icon: <Music className="h-4 w-4" /> },
@@ -108,7 +104,7 @@ const audioNav: NavItem[] = [
 // bukan dua label nyaris identik ("Video Upscaler" vs "Upscale Video").
 const enhanceNav: NavItem[] = [
   { label: 'Watermark Remover', href: '/generate/watermark-remover', icon: <Eraser className="h-4 w-4" /> },
-  { label: 'Video Upscale (RunningHub)', href: '/generate/video-upscaler', icon: <Waves className="h-4 w-4" /> },
+  // Video Upscale (RunningHub) disembunyikan sementara: provider KOID, pakai PosBot.
   { label: 'Upscale Video (PosBot)', href: '/generate/upscale-video', icon: <ArrowUpFromLine className="h-4 w-4" /> },
   { label: 'AI Upscaler', href: '/generate/upscaler', icon: <Wand2 className="h-4 w-4" /> },
   { label: 'Gemini Tools', href: '/tools/gemini-tools', icon: <Gem className="h-4 w-4" />, pro: true },

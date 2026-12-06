@@ -72,7 +72,7 @@ export default function TravelPhotoPage() {
   const [progress, setProgress] = useState(0)
   const [history, setHistory] = useState<HistoryItem[]>([])
   const [logs, setLogs] = useState<LogEntry[]>([])
-  const [provider, setProvider] = useState<'runninghub' | 'nexabot'>('runninghub')
+  const [provider, setProvider] = useState<'runninghub' | 'nexabot'>('nexabot')
   const { token: authToken, user } = useAuthStore()
   const [nbWallet, setNbWallet] = useState<NexabotWallet | null>(null)
   const nbChargeRef = useRef<number | null>(null)
@@ -391,7 +391,7 @@ export default function TravelPhotoPage() {
     <PageContent>
       <PageHeader
         title="🌍 Qwen AI Travel Photography"
-        desc="Ubah 1 foto karakter menjadi berbagai foto perjalanan realistis di beragam destinasi. RunningHub (Qwen) atau NexaBot GPT Image 2.5."
+        desc="Ubah 1 foto karakter menjadi berbagai foto perjalanan realistis di beragam destinasi via NexaBot GPT Image 2.5."
       />
 
       {/* Feature badges */}
@@ -404,10 +404,7 @@ export default function TravelPhotoPage() {
       <div className="mb-4">
         <Label className="mb-2 block">Provider</Label>
         <div className="flex gap-2 max-w-md">
-          <button
-            onClick={() => setProvider('runninghub')}
-            className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${provider === 'runninghub' ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}
-          >⚙️ RunningHub</button>
+          {/* Tombol RunningHub disembunyikan sementara: provider KOID. */}
           <button
             onClick={() => setProvider('nexabot')}
             className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${provider === 'nexabot' ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}

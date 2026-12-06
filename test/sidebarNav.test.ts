@@ -46,9 +46,9 @@ test('grup satu item "PosBot AI" sudah dibubarkan', () => {
   assert.ok(!SIDEBAR.includes('renderNavGroup(posbotNav'), 'Sidebar masih merender grup posbotNav')
 })
 
-test('dua tool upscale video dibedakan lewat nama provider', () => {
+test('upscale video PosBot tampil, RunningHub disembunyikan sementara (KOID)', () => {
   for (const src of [SIDEBAR, PALETTE]) {
-    assert.ok(src.includes('Video Upscale (RunningHub)'), 'Label "Video Upscale (RunningHub)" hilang')
+    assert.ok(!src.includes("label: 'Video Upscale (RunningHub)'"), 'Menu Video Upscale RunningHub harus disembunyikan')
     assert.ok(src.includes('Upscale Video (PosBot)'), 'Label "Upscale Video (PosBot)" hilang')
   }
   assert.ok(!SIDEBAR.includes("label: 'Video Upscaler'"), 'Label ambigu "Video Upscaler" masih ada di sidebar')
