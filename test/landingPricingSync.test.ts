@@ -13,7 +13,7 @@ test('landing tidak menjual RunningHub/Freebeat dan angka provider sinkron', () 
   assert.ok(!landing.includes('Seavi, Freebeat AI'), 'FAQ tidak boleh menyebut Freebeat')
   assert.ok(landing.includes('Dirghi Studio, Kie AI, Clipper'), 'FAQ harus menyebut provider wallet baru')
   assert.ok(!landing.includes('tutup tab tetap jalan'), 'klaim tutup tab berlebihan harus hilang')
-  assert.ok(baca('index.html').includes('22 provider'), 'meta description harus 22 provider')
+  assert.ok(baca('index.html').includes('23 provider'), 'meta description harus 23 provider')
 })
 
 test('pricing publik memuat Kie/Clipper, RunningHub ditandai tutup, Booster disaring', () => {
