@@ -346,15 +346,16 @@ router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Re
 })
 
 /** URL hasil yang diizinkan untuk menandai varian selesai: file hasil yang
- *  disimpan server (R2 publik / file disk lewat /api/public/r2-file), atau
- *  blob: lokal sebagai fallback unduhan di browser (preview saja, bukan URL
- *  server). http:, javascript:, data:, dan host lain ditolak. */
+ *  disimpan server (R2 publik / file disk lewat /api/public/r2-file).
+ *  URL `blob:` DITOLAK — itu hanya hidup di tab browser yang mengunduhnya;
+ *  kalau disimpan sebagai `result_url`, videonya hilang begitu tab
+ *  ditutup/di-refresh padahal varian sudah berstatus `done`.
+ *  http:, javascript:, data:, dan host lain juga ditolak. */
 const R2_PUBLIC_HOST = (() => {
   try { return new URL(process.env.R2_PUBLIC_URL || '').hostname.toLowerCase() } catch { return '' }
 })()
 export function resultUrlValid(url: string): boolean {
   if (!url) return false
-  if (url.startsWith('blob:')) return true
   if (url.startsWith('/api/public/r2-file/')) return true
   try {
     const u = new URL(url)
@@ -378,7 +379,7 @@ router.post('/variants/:id/complete', authenticateToken, (req: AuthRequest, res:
   }
   const resultUrl = teks(req.body?.result_url, 2000)
   if (!resultUrlValid(resultUrl)) {
-    return res.status(400).json({ error: 'URL hasil video tidak valid (harus URL R2/CDN server atau file hasil generate)' })
+    return res.status(400).json({ error: 'URL hasil video tidak valid (harus URL R2/CDN server; URL blob: sementara tidak bisa disimpan sebagai hasil)' })
   }
   db.prepare(
     "UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",

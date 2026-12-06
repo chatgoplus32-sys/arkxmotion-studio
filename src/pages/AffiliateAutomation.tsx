@@ -44,6 +44,21 @@ export default function AffiliateAutomationPage() {
   const [antrean, setAntrean] = useState<{ selesai: number; total: number } | null>(null)
   const [logAntrean, setLogAntrean] = useState<string[]>([])
 
+  // URL blob: sementara per varian — HANYA untuk unduh manual di sesi ini.
+  // Terisi kalau video berhasil digenerate tapi gagal disimpan ke server
+  // (saveNexabotResult gagal): varian ditandai `failed`, bukan `done`,
+  // dan user masih bisa menyimpan videonya sendiri sebelum menutup tab.
+  const [unduhanSementara, setUnduhanSementara] = useState<Record<number, { url: string; nama: string }>>({})
+  const hapusUnduhanSementara = useCallback((varianId: number) => {
+    setUnduhanSementara((prev) => {
+      if (!prev[varianId]) return prev
+      URL.revokeObjectURL(prev[varianId].url)
+      const sisa = { ...prev }
+      delete sisa[varianId]
+      return sisa
+    })
+  }, [])
+
   // P0-1: satu sumber kebenaran untuk "sedang sibuk" yang tidak bisa basi.
   // `busy` (state) hanya untuk render tombol; semua guard memakai busyRef
   // supaya finally dari satu aksi tidak bisa menghapus flag aksi lain yang
@@ -155,6 +170,7 @@ export default function AffiliateAutomationPage() {
     if (!lanjut) return
     try {
       await api(`/variants/${v.id}`, { method: 'DELETE' })
+      hapusUnduhanSementara(v.id)
       setVariants((rows) => rows.filter((r) => r.id !== v.id))
       toast('Varian dihapus', 'success'); await muat()
     } catch (e: any) { toast(e.message || 'Gagal menghapus varian', 'error') }
@@ -346,13 +362,29 @@ export default function AffiliateAutomationPage() {
           if (saved.ok && saved.url) return saved.url
           const unduh = await downloadNexabotResult(submit.jobId, auth)
           if (!unduh.ok || !unduh.url) throw new Error(unduh.error || 'Hasil video tidak bisa diunduh.')
-          return unduh.url
+          const urlUnduh = unduh.url
+          if (urlUnduh.startsWith('blob:')) {
+            // Hasil hanya tersedia sebagai URL blob: lokal — tidak bisa
+            // jadi result_url persisten (hilang saat tab ditutup), jadi
+            // JANGAN panggil /complete dengan URL ini. Simpan di state
+            // sesi supaya user masih bisa unduh manual, lalu lempar error:
+            // catch di bawah menandai varian `failed` (tidak macet di
+            // `generating`) dan saldo di-refund seperti kegagalan lain.
+            setUnduhanSementara((prev) => {
+              const lama = prev[v.id]
+              if (lama) URL.revokeObjectURL(lama.url)
+              return { ...prev, [v.id]: { url: urlUnduh, nama: `affiliate-auto-${submit.jobId}.mp4` } }
+            })
+            throw new Error('Video berhasil digenerate tapi tidak tersimpan ke server (simpan ke R2/CDN gagal). Unduh manual lewat tautan di bawah sebelum menutup tab, lalu coba Retry.')
+          }
+          return urlUnduh
         },
         { master: true, ticket: tiket, hooks: { log: (m, l) => console.log('[affiliate-auto]', l || 'info', m), notify: () => {} } },
       )
       throwIfGenerationStopped(taskId)
       const selesai = await api(`/variants/${v.id}/complete`, { method: 'POST', body: JSON.stringify({ result_url: url }) })
       setVariants((rows) => rows.map((r) => (r.id === v.id ? selesai.variant : r)))
+      hapusUnduhanSementara(v.id)
       return url
     } catch (e: any) {
       if (tiket != null && !admin) await refundNexabotWallet(token, tiket).catch(() => null)
@@ -634,6 +666,15 @@ export default function AffiliateAutomationPage() {
               <div><Label>Caption</Label><textarea className={inputCls} rows={2} defaultValue={v.caption} disabled={!!busy} onBlur={(e) => e.target.value !== v.caption && void simpanEditVarian(v, { caption: e.target.value })} /></div>
               <p className="text-xs text-muted-foreground">{v.hashtags}</p>
               {v.error && <p className="text-xs text-destructive">{v.error}</p>}
+              {unduhanSementara[v.id] && (
+                <div className="space-y-1 rounded-lg border border-dashed border-border p-2">
+                  <p className="text-xs text-muted-foreground">Video berhasil digenerate tapi tidak tersimpan ke server. Unduh manual sebelum menutup tab — tautan ini hilang setelah refresh.</p>
+                  <a href={unduhanSementara[v.id].url} download={unduhanSementara[v.id].nama}
+                    className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm font-medium">
+                    <Download className="h-4 w-4" /> Unduh video (sementara)
+                  </a>
+                </div>
+              )}
               {v.result_url && (
                 <div className="space-y-2">
                   <video src={v.result_url} controls className="max-h-80 rounded-lg" />
