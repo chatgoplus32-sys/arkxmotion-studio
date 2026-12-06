@@ -54,7 +54,63 @@ export function promptKonsistensiAffiliate(opts: {
   return baris.filter(Boolean).join('\n')
 }
 
-/** Varian yang masuk antrean bulk: semua yang belum selesai. */
-export function varianAntrean<T extends { status: string }>(variants: T[]): T[] {
-  return variants.filter((v) => v.status !== 'done' && v.status !== 'generating')
+/** Varian `generating` dianggap macet kalau lebih tua dari ini (menit). */
+export const STALE_GENERATING_MINUTES = 30
+
+/** Parse datetime SQLite (YYYY-MM-DD HH:MM:SS, UTC) jadi epoch ms. */
+function parseWaktuDb(waktu?: string): number | null {
+  if (!waktu) return null
+  const ms = Date.parse(waktu.replace(' ', 'T') + 'Z')
+  return Number.isFinite(ms) ? ms : null
+}
+
+/**
+ * Varian yang masuk antrean bulk: semua yang belum selesai. Varian
+ * `generating` yang sudah kedaluwarsa ikut antre (dianggap macet dan akan
+ * di-retry); `generating` yang masih segar tidak disentuh supaya tidak
+ * jalan ganda dengan generate yang sedang berlangsung.
+ */
+export function varianAntrean<T extends { status: string; updated_at?: string }>(
+  variants: T[],
+  sekarang: Date = new Date(),
+): T[] {
+  return variants.filter((v) => {
+    if (v.status === 'done') return false
+    if (v.status !== 'generating') return true
+    const mulai = parseWaktuDb(v.updated_at)
+    if (mulai === null) return false
+    return sekarang.getTime() - mulai > STALE_GENERATING_MINUTES * 60 * 1000
+  })
+}
+
+/** Sanitasi nama file upload: buang karakter yang tidak aman untuk nama file. */
+export function sanitasiNamaFile(nama: string): string {
+  const bersih = nama.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/_+/g, '_')
+  return bersih || 'foto.jpg'
+}
+
+export interface VarianScriptInput {
+  hook?: unknown
+  script?: unknown
+  video_prompt?: unknown
+}
+
+/**
+ * Validasi satu varian script (hasil AI atau edit manual). Kembalikan nama
+ * field pertama yang kosong, atau null kalau lengkap.
+ */
+export function varianScriptTidakLengkap(v: VarianScriptInput): 'hook' | 'script' | 'video_prompt' | null {
+  if (!String(v.hook ?? '').trim()) return 'hook'
+  if (!String(v.script ?? '').trim()) return 'script'
+  if (!String(v.video_prompt ?? '').trim()) return 'video_prompt'
+  return null
+}
+
+/** Validasi daftar varian; kembalikan pesan error yang menyebut varian ke berapa. */
+export function validasiDaftarVarian(variants: VarianScriptInput[]): string | null {
+  for (let i = 0; i < variants.length; i++) {
+    const kurang = varianScriptTidakLengkap(variants[i] || {})
+    if (kurang) return `Varian ke-${i + 1}: ${kurang} wajib diisi`
+  }
+  return null
 }

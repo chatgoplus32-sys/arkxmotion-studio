@@ -3,8 +3,8 @@ import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
-import { deteksiMarketplace, urlValid, countValid, characterImageValid } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean } from '../src/lib/affiliateAuto.ts'
+import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES } from '../server/routes/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, validasiDaftarVarian, varianScriptTidakLengkap } from '../src/lib/affiliateAuto.ts'
 
 after(() => bersihkanTempDb())
 
@@ -18,6 +18,42 @@ test('deteksi marketplace dari domain', () => {
   assert.equal(deteksiMarketplace('https://tokopedia.link/abc'), 'tokopedia')
   assert.equal(deteksiMarketplace('https://contoh.com/produk'), 'lainnya')
   assert.equal(deteksiMarketplace('bukan url'), 'lainnya')
+})
+
+test('deteksi marketplace tidak tertipu domain mirip', () => {
+  assert.equal(deteksiMarketplace('https://shopee.evil.com/x'), 'lainnya')
+  assert.equal(deteksiMarketplace('https://myshopee-x.com/x'), 'lainnya')
+  assert.equal(deteksiMarketplace('https://faketokopedia.com/x'), 'lainnya')
+  assert.equal(deteksiMarketplace('https://notlazada.co.id.evil.com/x'), 'lainnya')
+  assert.equal(deteksiMarketplace('https://www.tiktok.com/@toko'), 'tiktok')
+})
+
+test('gaya campaign di-whitelist server sesuai frontend', () => {
+  assert.deepEqual([...AFFILIATE_STYLES], [
+    'UGC Product', 'Product Demo', 'Product Review', 'Unboxing',
+    'Listicle', 'Comparison', 'Problem Solution', 'Storytelling',
+  ])
+  const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  for (const gaya of AFFILIATE_STYLES) assert.ok(halaman.includes(`'${gaya}'`), `STYLES frontend harus memuat ${gaya}`)
+})
+
+test('URL gambar/karakter wajib https', () => {
+  assert.equal(httpsUrlValid('https://cdn.contoh.com/x.jpg'), true)
+  assert.equal(httpsUrlValid('http://cdn.contoh.com/x.jpg'), false)
+  assert.equal(httpsUrlValid('javascript:alert(1)'), false)
+  assert.equal(characterImageValid('https://cdn.contoh.com/yogi.jpg'), true)
+  assert.equal(characterImageValid('http://cdn.contoh.com/yogi.jpg'), false)
+  assert.equal(characterImageValid(''), true)
+})
+
+test('result_url selesai hanya dari sumber yang diizinkan', () => {
+  assert.equal(resultUrlValid('https://bucket.abc123.r2.dev/video.mp4'), true)
+  assert.equal(resultUrlValid('/api/public/r2-file/abc.mp4'), true)
+  assert.equal(resultUrlValid('blob:https://arkxmotion-studio.win/abc'), true)
+  assert.equal(resultUrlValid('http://bucket.abc123.r2.dev/video.mp4'), false)
+  assert.equal(resultUrlValid('https://evil.com/video.mp4'), false)
+  assert.equal(resultUrlValid('javascript:alert(1)'), false)
+  assert.equal(resultUrlValid(''), false)
 })
 
 test('validasi URL hanya http/https', () => {
@@ -104,6 +140,94 @@ test('antrean bulk hanya varian belum selesai', () => {
   assert.deepEqual(varianAntrean(rows).map((r) => r.status), ['draft', 'failed', 'queued'])
 })
 
+
+test('varian generating macet dipulihkan ke failed setelah 30 menit', () => {
+  const u = db.prepare("INSERT INTO users (email, password, name) VALUES ('macet@test.local', 'x', 'Macet')").run().lastInsertRowid
+  const p = db.prepare(
+    "INSERT INTO affiliate_auto_product (user_id, url, marketplace, name) VALUES (?, 'https://shopee.co.id/x', 'shopee', 'Produk')",
+  ).run(u).lastInsertRowid
+  const c = db.prepare(
+    "INSERT INTO affiliate_auto_campaign (user_id, product_id, name) VALUES (?, ?, 'Campaign')",
+  ).run(u, p).lastInsertRowid
+  const macet = db.prepare(
+    "INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, status) VALUES (?, ?, 'Macet', 'generating')",
+  ).run(u, c).lastInsertRowid
+  const segar = db.prepare(
+    "INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, status) VALUES (?, ?, 'Segar', 'generating')",
+  ).run(u, c).lastInsertRowid
+  db.prepare("UPDATE affiliate_auto_variant SET updated_at = datetime('now', '-31 minutes') WHERE id = ?").run(macet)
+  assert.equal(pulihkanVarianMacet(Number(u)), 1)
+  const barisMacet = db.prepare('SELECT status, error FROM affiliate_auto_variant WHERE id = ?').get(macet) as any
+  assert.equal(barisMacet.status, 'failed')
+  assert.match(barisMacet.error, /Retry/)
+  assert.equal((db.prepare('SELECT status FROM affiliate_auto_variant WHERE id = ?').get(segar) as any).status, 'generating')
+  // Idempotent: pemulihan kedua tidak mengubah apa pun.
+  assert.equal(pulihkanVarianMacet(Number(u)), 0)
+})
+
+test('antrean bulk menyertakan generating yang sudah kedaluwarsa', () => {
+  const lama = new Date(Date.now() - 31 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19)
+  const baru = new Date().toISOString().replace('T', ' ').slice(0, 19)
+  const rows = [
+    { status: 'draft' },
+    { status: 'done' },
+    { status: 'generating' },
+    { status: 'generating', updated_at: lama },
+    { status: 'generating', updated_at: baru },
+    { status: 'failed' },
+  ]
+  assert.deepEqual(varianAntrean(rows).map((r) => r.status), ['draft', 'generating', 'failed'])
+})
+
+test('PATCH varian tidak boleh menulis done/generating/result_url; ada endpoint start/complete', () => {
+  const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  const route = baca('server/routes/affiliateAuto.ts')
+  assert.match(route, /STATUS_VARIAN_KLIEN = \['draft', 'queued', 'failed'\]/)
+  assert.match(route, /result_url hanya ditulis lewat jalur generate/)
+  assert.match(route, /router\.post\('\/variants\/:id\/start'/)
+  assert.match(route, /router\.post\('\/variants\/:id\/complete'/)
+  assert.match(route, /Hanya varian yang sedang digenerate yang bisa ditandai selesai/)
+  const halaman = baca('src/pages/AffiliateAutomation.tsx')
+  assert.match(halaman, /\/variants\/\$\{v\.id\}\/start/)
+  assert.match(halaman, /\/variants\/\$\{v\.id\}\/complete/)
+  assert.doesNotMatch(halaman, /patchVarian\(v, \{ status: 'generating'/)
+  assert.doesNotMatch(halaman, /patchVarian\(v, \{ status: 'done'/)
+})
+
+test('varian script kosong ditolak dengan menyebut nomor varian', () => {
+  const lengkap = { hook: 'H', script: 'S', video_prompt: 'V' }
+  assert.equal(varianScriptError([lengkap]), null)
+  assert.equal(varianScriptError([lengkap, { hook: '', script: 'S', video_prompt: 'V' }]), 'Varian ke-2: hook wajib diisi')
+  assert.equal(varianScriptError([{ hook: 'H', script: '  ', video_prompt: 'V' }]), 'Varian ke-1: script wajib diisi')
+  assert.equal(varianScriptError([lengkap, lengkap, { hook: 'H', script: 'S' }]), 'Varian ke-3: video_prompt wajib diisi')
+  assert.equal(varianScriptTidakLengkap({ hook: 'H', script: 'S', video_prompt: 'V' }), null)
+  assert.equal(varianScriptTidakLengkap({ hook: 'H', script: 'S' }), 'video_prompt')
+  assert.equal(validasiDaftarVarian([lengkap, { hook: 'H', script: '', video_prompt: 'V' }]), 'Varian ke-2: script wajib diisi')
+})
+
+test('nama file upload disanitasi', () => {
+  assert.equal(sanitasiNamaFile('foto produk (1).jpg'), 'foto_produk_1_.jpg')
+  assert.equal(sanitasiNamaFile('parfum-fyne.jpg'), 'parfum-fyne.jpg')
+})
+
+test('halaman memakai guard busy berbasis ref dan tombol hapus/retry ada', () => {
+  const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  const halaman = baca('src/pages/AffiliateAutomation.tsx')
+  assert.match(halaman, /busyRef/)
+  assert.match(halaman, /aturBusy\('antrean'\)/)
+  assert.match(halaman, /hapusProduk/)
+  assert.match(halaman, /hapusCampaign/)
+  assert.match(halaman, /hapusVarian/)
+  assert.match(halaman, /Retry/)
+  assert.match(halaman, /tutupAntrean/)
+  assert.match(halaman, /throwIfGenerationStopped\(taskId\)/)
+  assert.match(halaman, /simpanEditVarian/)
+  assert.match(halaman, /AbortSignal\.timeout\(15000\)/)
+  // Marketplace tidak lagi bisa di-override klien di POST produk.
+  const route = baca('server/routes/affiliateAuto.ts')
+  assert.doesNotMatch(route, /MARKETPLACES\.includes\(req\.body\?\.marketplace\)/)
+  assert.match(route, /Marketplace selalu dihitung server dari URL/)
+})
 
 test('foto campaign lama bisa diganti tanpa membuat ulang script', () => {
   const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
