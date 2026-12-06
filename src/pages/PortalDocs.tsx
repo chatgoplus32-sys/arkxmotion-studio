@@ -16,8 +16,14 @@ function Code({ children }: { children: string }) {
 
 export default function PortalDocsPage() {
   const [models, setModels] = useState<ArkxApiModel[]>([])
+  const [topup, setTopup] = useState({ minTopup: 0, firstTopupMin: 0, firstTopupDeduction: 0 })
   useEffect(() => {
-    fetchArkxCatalogue().then((c) => setModels(c.models)).catch(() => {})
+    fetchArkxCatalogue()
+      .then((c) => {
+        setModels(c.models)
+        setTopup({ minTopup: c.minTopup, firstTopupMin: c.firstTopupMin, firstTopupDeduction: c.firstTopupDeduction })
+      })
+      .catch(() => {})
   }, [])
   const exampleModel = models[0]?.id || 'kling_2.6_std'
 
@@ -77,6 +83,17 @@ export default function PortalDocsPage() {
               </tbody>
             </table>
           </div>
+        </section>
+
+        <section>
+          <h2 className="mb-2 text-xl font-black">Saldo & Top Up</h2>
+          <p className="text-muted-foreground">
+            Top up pertama minimal <b>{formatRp(topup.firstTopupMin)}</b> dan saldo yang masuk{' '}
+            <b>{formatRp(topup.firstTopupMin - topup.firstTopupDeduction)}</b> (nominal dikurangi{' '}
+            {formatRp(topup.firstTopupDeduction)}; top up pertama di atas itu saldo masuknya nominal dikurangi{' '}
+            {formatRp(topup.firstTopupDeduction)}). Top up berikutnya normal, minimal {formatRp(topup.minTopup)} dan
+            saldo masuk penuh sesuai nominal terbayar. Slot bersamaan Motion Control minimal 12.
+          </p>
         </section>
 
         <section>

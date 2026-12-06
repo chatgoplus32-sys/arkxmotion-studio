@@ -11,6 +11,7 @@
 import crypto from 'crypto'
 import db from '../db.js'
 import {
+  ARKX_API_FIRST_TOPUP_DEDUCTION,
   ARKX_API_KEY_PREFIX,
   ARKX_API_MODELS,
   findArkxApiModel,
@@ -114,6 +115,41 @@ export function ensureArkxApiBalanceForPartner(partner: Pick<ArkxPartnerRow, 'id
     balance: number
   }
   return row.balance
+}
+
+/** True bila partner belum pernah punya top up approved (top up pertama). */
+export function arkxApiIsFirstTopup(partnerId: number | null, userId: number | null, excludeTopupId?: number): boolean {
+  const row = db.prepare(
+    `SELECT COUNT(*) AS n FROM arkx_api_topup
+      WHERE status = 'approved'
+        AND (? IS NULL OR id <> ?)
+        AND ((? IS NOT NULL AND partner_id = ?) OR (? IS NOT NULL AND user_id = ?))`,
+  ).get(excludeTopupId ?? null, excludeTopupId ?? null, partnerId, partnerId, userId, userId) as { n: number }
+  return row.n === 0
+}
+
+/**
+ * Kredit saldo untuk satu top up ARKX API, ditentukan saat approval:
+ * top up pertama yang approved dipotong Rp50rb dari nominal dasar
+ * (150rb -> saldo 100rb, 200rb -> 150rb; kode unik tidak ikut dikredit),
+ * top up berikutnya dikredit penuh sesuai nominal terbayar.
+ * Pending ganda aman: semua pengajuan sebelum ada yang approved wajib
+ * >= Rp150rb di endpoint pembuatan, dan hanya approval pertama yang
+ * kena potongan.
+ */
+export function arkxApiTopupCredit(row: {
+  id: number
+  partner_id: number | null
+  user_id: number | null
+  amount: number
+  amount_total?: number | null
+}, paidAmount?: number): { credit: number; isFirst: boolean } {
+  const partnerId = row.partner_id ?? (row.user_id ? partnerForUser(row.user_id)?.id ?? null : null)
+  const isFirst = arkxApiIsFirstTopup(partnerId, row.user_id, row.id)
+  const credit = isFirst
+    ? Math.max(0, Number(row.amount || 0) - ARKX_API_FIRST_TOPUP_DEDUCTION)
+    : Number(paidAmount ?? row.amount_total ?? row.amount) || 0
+  return { credit, isFirst }
 }
 
 export function ensureArkxApiBalance(userId: number): number {

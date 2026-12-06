@@ -26,6 +26,7 @@ const { arkxApiExternalRoutes } = await import('../server/routes/arkxApi.js')
 const { checkArkxRateLimit, hashArkxApiKey, refundArkxApiTask, resetArkxRateLimitsForTest } =
   await import('../server/lib/arkxApi.js')
 const { QRIS_TABLES, approveTopupRef } = await import('../server/lib/qrisPayment.js')
+const adminTopupRoutes = (await import('../server/routes/adminTopup.js')).default
 
 // Stub upstream: hanya host upstream.test yang dicegat, sisanya fetch asli
 // ke server test lokal.
@@ -67,6 +68,7 @@ const app = express()
 app.use('/api/v1', arkxApiExternalRoutes)
 app.use(express.json())
 app.use('/api/arkx-api', arkxApiRoutes)
+app.use('/api/admin/topup', adminTopupRoutes)
 let server: ReturnType<typeof app.listen>
 let base = ''
 
@@ -148,6 +150,7 @@ test('approval gate: pending tidak bisa buat key / top up', async () => {
   const applied = await call('POST', '/api/arkx-api/apply', { token: partnerToken, body: applyBody })
   assert.equal(applied.status, 201)
   assert.equal(applied.data.partner.status, 'pending')
+  assert.equal(applied.data.partner.concurrentLimit, 12, 'partner baru default 12 slot')
   partnerId = applied.data.partner.id
 
   const key = await call('POST', '/api/arkx-api/keys', { token: partnerToken, body: { name: 'bot' } })
@@ -165,6 +168,7 @@ test('admin approve → buat key: plaintext sekali, DB hanya hash', async () => 
   })
   assert.equal(approved.status, 200)
   assert.equal(approved.data.partner.status, 'approved')
+  assert.equal(approved.data.partner.concurrentLimit, 12, 'admin set 2 harus di-clamp ke minimum 12')
 
   const created = await call('POST', '/api/arkx-api/keys', { token: partnerToken, body: { name: 'bot' } })
   assert.equal(created.status, 201)
@@ -215,23 +219,55 @@ test('saldo kurang & model tak dikenal ditolak sebelum upstream', async () => {
   assert.equal(upstreamCalls, before, 'upstream tidak boleh dipanggil')
 })
 
-test('top up QRIS: baris pending + auto-approve kredit tepat sekali', async () => {
+test('top up pertama min 150rb saldo 100rb, berikutnya normal, pending ganda aman', async () => {
   assert.ok(QRIS_TABLES.some((t) => t.table === 'arkx_api_topup' && t.balanceTable === 'arkx_api_balance'))
-  const topup = await call('POST', '/api/arkx-api/topup', { token: partnerToken, body: { amount: 50000 } })
+  const tooSmall = await call('POST', '/api/arkx-api/topup', { token: partnerToken, body: { amount: 50000 } })
+  assert.equal(tooSmall.status, 400)
+  assert.match(tooSmall.data.error, /Top up pertama minimum Rp150\.000.*saldo masuk Rp100\.000/)
+
+  const topup = await call('POST', '/api/arkx-api/topup', { token: partnerToken, body: { amount: 150000 } })
   assert.equal(topup.status, 201)
+  assert.equal(topup.data.isFirstTopup, true)
+  assert.equal(topup.data.creditAmount, 100000)
   const row = topup.data.topup
   assert.equal(row.status, 'pending')
-  assert.ok(row.amount_total > 50000)
+  assert.ok(row.amount_total > 150000)
+
+  // Pending kedua sebelum ada yang approved juga wajib >= 150rb.
+  const secondPending = await call('POST', '/api/arkx-api/topup', { token: partnerToken, body: { amount: 150000 } })
+  assert.equal(secondPending.status, 201)
+  const dodge = await call('POST', '/api/arkx-api/topup', { token: partnerToken, body: { amount: 10000 } })
+  assert.equal(dodge.status, 400)
 
   const approved = approveTopupRef('arkx_api_topup', row.id, row.amount_total, { source: 'test' } as any)
   assert.equal(approved.action, 'auto_approved')
   const again = approveTopupRef('arkx_api_topup', row.id, row.amount_total, { source: 'test' } as any)
   assert.equal(again.action, 'already_approved')
 
-  const balance = await call('GET', '/api/v1/user/balance', { apiKey })
-  assert.equal(balance.data.balance, row.amount_total)
-  const ledger = db.prepare("SELECT COUNT(*) AS n FROM arkx_api_ledger WHERE reason = 'topup'").get()
-  assert.equal(ledger.n, 1)
+  let balance = await call('GET', '/api/v1/user/balance', { apiKey })
+  assert.equal(balance.data.balance, 100000, 'top up pertama 150rb harus kredit tepat 100rb sekali')
+  let ledger = db.prepare("SELECT delta FROM arkx_api_ledger WHERE reason = 'topup' ORDER BY id").all()
+  assert.deepEqual(ledger.map((r: any) => r.delta), [100000])
+
+  // Pending kedua yang dibuat sebelum approval pertama kini normal penuh
+  // (approve manual admin), bukan kena potongan lagi.
+  const manual = await call('PATCH', '/api/admin/topup/approve', {
+    token: adminToken,
+    body: { provider: 'arkxapi', id: secondPending.data.topup.id },
+  })
+  assert.equal(manual.status, 200)
+  balance = await call('GET', '/api/v1/user/balance', { apiKey })
+  assert.equal(balance.data.balance, 100000 + secondPending.data.topup.amount_total)
+  ledger = db.prepare("SELECT delta FROM arkx_api_ledger WHERE reason = 'topup' ORDER BY id").all()
+  assert.deepEqual(ledger.map((r: any) => r.delta), [100000, secondPending.data.topup.amount_total])
+
+  // Top up berikutnya 10rb normal.
+  const next = await call('POST', '/api/arkx-api/topup', { token: partnerToken, body: { amount: 10000 } })
+  assert.equal(next.status, 201)
+  assert.equal(next.data.isFirstTopup, false)
+  approveTopupRef('arkx_api_topup', next.data.topup.id, next.data.topup.amount_total, { source: 'test' } as any)
+  balance = await call('GET', '/api/v1/user/balance', { apiKey })
+  assert.equal(balance.data.balance, 100000 + secondPending.data.topup.amount_total + next.data.topup.amount_total)
 })
 
 test('generate sukses: potong tepat sekali, idempotency replay gratis', async () => {
@@ -322,7 +358,7 @@ test('concurrent limit: slot penuh ditolak tanpa potong saldo', async () => {
   const balanceFinal = (await call('GET', '/api/v1/user/balance', { apiKey })).data.balance
   assert.equal(balanceFinal, balanceBefore + 1500)
   upstreamStatus = 'processing'
-  db.prepare('UPDATE arkx_api_partner SET concurrent_limit = 2 WHERE id = ?').run(partnerId)
+  db.prepare('UPDATE arkx_api_partner SET concurrent_limit = 12 WHERE id = ?').run(partnerId)
 })
 
 test('rate limit per partner', () => {
@@ -333,6 +369,28 @@ test('rate limit per partner', () => {
   assert.equal(blocked.ok, false)
   assert.ok(blocked.retryAfterSeconds >= 1)
   resetArkxRateLimitsForTest()
+})
+
+test('approve manual top up pertama: 150rb kredit 100rb tepat sekali', async () => {
+  const topup = await call('POST', '/api/arkx-api/topup', { token: otherToken, body: { amount: 150000 } })
+  assert.equal(topup.status, 201)
+  const manual = await call('PATCH', '/api/admin/topup/approve', {
+    token: adminToken,
+    body: { provider: 'arkxapi', id: topup.data.topup.id },
+  })
+  assert.equal(manual.status, 200)
+  assert.equal(manual.data.balance, 100000)
+  const again = await call('PATCH', '/api/admin/topup/approve', {
+    token: adminToken,
+    body: { provider: 'arkxapi', id: topup.data.topup.id },
+  })
+  assert.equal(again.status, 404)
+  const balance = await call('GET', '/api/v1/user/balance', { apiKey: otherApiKey })
+  assert.equal(balance.data.balance, 100000)
+  const ledger = db.prepare(
+    "SELECT delta FROM arkx_api_ledger WHERE topup_id = ? AND reason = 'topup'",
+  ).all(topup.data.topup.id)
+  assert.deepEqual(ledger.map((r: any) => r.delta), [100000])
 })
 
 test('key dicabut & partner ditangguhkan ditolak', async () => {

@@ -16,7 +16,9 @@ import PortalLayout from './PortalLayout'
 export default function PortalPage() {
   const addToast = useToastStore((s) => s.addToast)
   const [models, setModels] = useState<ArkxApiModel[]>([])
-  const [minTopup, setMinTopup] = useState(10000)
+  const [minTopup, setMinTopup] = useState(0)
+  const [firstTopupMin, setFirstTopupMin] = useState(0)
+  const [firstTopupDeduction, setFirstTopupDeduction] = useState(0)
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('Semua')
   const [partner, setPartner] = useState<ArkxPartner | null>(null)
@@ -27,6 +29,8 @@ export default function PortalPage() {
       .then((c) => {
         setModels(c.models)
         setMinTopup(c.minTopup)
+        setFirstTopupMin(c.firstTopupMin)
+        setFirstTopupDeduction(c.firstTopupDeduction)
       })
       .catch(() => addToast('Katalog gagal dimuat, coba muat ulang halaman.', 'error'))
   }, [addToast])
@@ -57,7 +61,8 @@ export default function PortalPage() {
           Portal reseller ini berdiri sendiri — daftar dengan akun portal khusus API, tanpa perlu akun
           member. Satu API key, satu saldo Rupiah, top up QRIS yang terverifikasi otomatis, dan refund
           otomatis bila render gagal{cheapest ? <> — mulai {formatRp(cheapest)}/generate</> : null},
-          top up mulai {formatRp(minTopup)}.
+          top up pertama minimal {formatRp(firstTopupMin)} dengan saldo masuk {formatRp(firstTopupMin - firstTopupDeduction)},
+          top up berikutnya mulai {formatRp(minTopup)}.
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
           {loggedIn ? (
@@ -88,7 +93,7 @@ export default function PortalPage() {
         <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {[
             { icon: <KeyRound className="h-5 w-5" />, title: 'API key sendiri', body: 'Prefix arkx-live-, bisa dibuat, dirotasi, dan dicabut dari dashboard portal.' },
-            { icon: <Wallet className="h-5 w-5" />, title: 'Saldo Rupiah + QRIS', body: 'Scan QRIS, saldo masuk otomatis. Tidak ada tombol konfirmasi manual.' },
+            { icon: <Wallet className="h-5 w-5" />, title: 'Saldo Rupiah + QRIS', body: `Top up pertama minimal ${formatRp(firstTopupMin)}, saldo masuk ${formatRp(firstTopupMin - firstTopupDeduction)}. Berikutnya mulai ${formatRp(minTopup)}, saldo masuk penuh.` },
             { icon: <ShieldCheck className="h-5 w-5" />, title: 'Refund otomatis', body: 'Generate yang ditolak atau render gagal mengembalikan saldo tepat sekali.' },
           ].map((f) => (
             <div key={f.title} className="rounded-2xl border border-border bg-card p-5">

@@ -21,6 +21,7 @@ import { alertInfo } from './alerts.js'
 import { activateUnlimitedTopup } from './unlimitedActivation.js'
 import { activateClipperUnlimited } from './clipperDb.js'
 import { approveMembershipPaymentRow, approveProPaymentRow, approveAddonPaymentRow } from './membershipActivation.js'
+import { arkxApiTopupCredit } from './arkxApi.js'
 
 // ── Registry tabel top-up yang bisa diverifikasi ──────────────────────────
 interface QrisTable {
@@ -363,7 +364,7 @@ export function approveTopupRef(
 function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: IncomingRef): { action: string; table: string; id: number; detail: string } {
   // Kredit yang diterima = apa yang benar-benar masuk (termasuk kode unik).
   // Seavi dikredit dalam TOKEN (kolom tokens), bukan rupiah.
-  const credit = t.creditColumn === 'tokens' ? Number(row?.tokens) || 0 : paid
+  let credit = t.creditColumn === 'tokens' ? Number(row?.tokens) || 0 : paid
   db.transaction(() => {
     db.prepare(
       `UPDATE ${t.table}
@@ -373,6 +374,11 @@ function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: Incomin
     ).run(paid, (ref.subject || ref.from || '').slice(0, 300), 'Terverifikasi otomatis via email notifikasi', row.id)
 
     if (t.table === 'arkx_api_topup') {
+      // Top up pertama approved: saldo = nominal dasar - Rp50rb; berikutnya penuh.
+      const arkxCredit = arkxApiTopupCredit(row as any, paid)
+      credit = arkxCredit.credit
+      db.prepare('UPDATE arkx_api_topup SET credit_amount = ?, is_first_topup = ? WHERE id = ?')
+        .run(credit, arkxCredit.isFirst ? 1 : 0, row.id)
       // Wallet ARKX API dimiliki partner; akun portal tidak punya user_id.
       // Baris lama (partner_id kosong, user_id terisi) tetap dikredit ke
       // baris saldo user_id-nya dan ditautkan ke partner bila ada.

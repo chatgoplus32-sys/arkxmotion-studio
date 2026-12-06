@@ -106,7 +106,7 @@ export default function AdminApiPartnersPage() {
                   <Input placeholder="Catatan admin (opsional)" value={notes[p.id] || ''} onChange={(e) => setNotes({ ...notes, [p.id]: e.target.value })} />
                 </div>
                 <div className="w-full sm:w-40">
-                  <Input inputMode="numeric" placeholder={`Slot (skrg ${p.concurrent_limit})`} value={limits[p.id] || ''} onChange={(e) => setLimits({ ...limits, [p.id]: e.target.value.replace(/[^0-9]/g, '') })} />
+                  <Input inputMode="numeric" placeholder={`Slot min 12 (skrg ${p.concurrent_limit})`} value={limits[p.id] || ''} onChange={(e) => setLimits({ ...limits, [p.id]: e.target.value.replace(/[^0-9]/g, '') })} />
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">

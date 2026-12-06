@@ -1256,7 +1256,7 @@ db.exec(`
     admin_note TEXT NOT NULL DEFAULT '',
     reviewed_by INTEGER,
     reviewed_at DATETIME,
-    concurrent_limit INTEGER NOT NULL DEFAULT 2,
+    concurrent_limit INTEGER NOT NULL DEFAULT 12,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id),
@@ -1305,6 +1305,8 @@ db.exec(`
     partner_id INTEGER,
     user_id INTEGER,
     amount INTEGER NOT NULL,
+    credit_amount INTEGER,
+    is_first_topup INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
     proof_note TEXT NOT NULL DEFAULT '',
     admin_note TEXT NOT NULL DEFAULT '',
@@ -1390,7 +1392,7 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_ledger_user ON arkx_api_ledger(
             admin_note TEXT NOT NULL DEFAULT '',
             reviewed_by INTEGER,
             reviewed_at DATETIME,
-            concurrent_limit INTEGER NOT NULL DEFAULT 2,
+            concurrent_limit INTEGER NOT NULL DEFAULT 12,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (user_id) REFERENCES users(id),
@@ -1522,6 +1524,18 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_ledger_user ON arkx_api_ledger(
     db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_task_status ON arkx_api_task(partner_id, status)')
     db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_arkx_api_task_idempotency ON arkx_api_task(partner_id, idempotency_key)')
     db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_ledger_user ON arkx_api_ledger(user_id, created_at DESC)')
+  }
+}
+// Slot bersamaan Motion Control minimal 12: partner lama di bawah 12
+// dinaikkan, yang sudah di atas 12 dipertahankan. Idempotent tiap init.
+db.exec('UPDATE arkx_api_partner SET concurrent_limit = 12 WHERE concurrent_limit < 12')
+{
+  const topupCols = db.prepare('PRAGMA table_info(arkx_api_topup)').all() as { name: string }[]
+  if (!topupCols.some((c) => c.name === 'credit_amount')) {
+    db.exec('ALTER TABLE arkx_api_topup ADD COLUMN credit_amount INTEGER')
+  }
+  if (!topupCols.some((c) => c.name === 'is_first_topup')) {
+    db.exec('ALTER TABLE arkx_api_topup ADD COLUMN is_first_topup INTEGER NOT NULL DEFAULT 0')
   }
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_partner ON arkx_api_topup(partner_id, created_at DESC)')

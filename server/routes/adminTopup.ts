@@ -3,6 +3,7 @@ import db from '../db.js'
 import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth.js'
 import { activateUnlimitedTopup } from '../lib/unlimitedActivation.js'
 import { activateClipperUnlimited, ensureClipperTables } from '../lib/clipperDb.js'
+import { arkxApiTopupCredit } from '../lib/arkxApi.js'
 
 ensureClipperTables()
 
@@ -123,17 +124,23 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
       })
     }
 
-    db.prepare(`UPDATE ${w.topup} SET status = 'approved', admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(admin_note || '', id)
+    const approvedInfo = db.prepare(`UPDATE ${w.topup} SET status = 'approved', admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'`).run(admin_note || '', id)
+    if (approvedInfo.changes === 0) return res.status(404).json({ error: 'Pending topup not found' })
 
     // Seavi dikredit dalam token (`tokens`), wallet lain dalam Rupiah. Kalau
     // pembayaran dengan kode unik, user membayar amount_total (nominal + kode);
     // itulah yang dikredit supaya nominal yang masuk = saldo yang masuk.
-    const credit =
+    let credit =
       w.credit === 'tokens'
         ? Number((topup as any)[w.credit]) || 0
         : Number((topup as any).amount_total) || Number((topup as any)[w.credit]) || 0
     let updated: { balance: number }
     if (w.topup === 'arkx_api_topup') {
+      // Aturan sama dengan auto-approve: pertama approved -Rp50rb, berikutnya penuh.
+      const arkxCredit = arkxApiTopupCredit(topup, credit)
+      credit = arkxCredit.credit
+      db.prepare('UPDATE arkx_api_topup SET credit_amount = ?, is_first_topup = ? WHERE id = ?')
+        .run(credit, arkxCredit.isFirst ? 1 : 0, id)
       // Wallet dimiliki partner; akun portal tidak punya user_id.
       const partner = topup.partner_id
         ? (db.prepare('SELECT id, user_id FROM arkx_api_partner WHERE id = ?').get(topup.partner_id) as { id: number; user_id: number | null } | undefined)
@@ -158,6 +165,10 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
       updated = partner
         ? (db.prepare('SELECT balance FROM arkx_api_balance WHERE partner_id = ?').get(partner.id) as { balance: number })
         : (db.prepare('SELECT balance FROM arkx_api_balance WHERE user_id = ?').get(topup.user_id) as { balance: number })
+      db.prepare(
+        `INSERT INTO arkx_api_ledger (user_id, partner_id, topup_id, delta, balance_after, reason)
+         VALUES (?, ?, ?, ?, ?, 'topup')`,
+      ).run(topup.user_id ?? partner?.user_id ?? null, partner?.id ?? null, id, credit, updated.balance)
     } else {
       const bal = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number } | undefined
       if (!bal) {
@@ -171,7 +182,7 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
       try {
         db.prepare("INSERT INTO notifications (title, message, type, target, user_id) VALUES (?, ?, 'success', 'users', ?)").run(
           'Topup Disetujui — Saldo Masuk ✅',
-          `Topup kamu senilai Rp ${Number(topup.paid_amount ?? topup.amount_total ?? topup.amount ?? 0).toLocaleString('id-ID')} disetujui. Saldo sudah masuk ke akun kamu.`,
+          `Topup kamu disetujui. Saldo Rp ${credit.toLocaleString('id-ID')} sudah masuk ke akun kamu.`,
           topup.user_id,
         )
       } catch (e) { console.warn('[adminTopup] Gagal kirim notifikasi topup:', e) }

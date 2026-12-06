@@ -14,7 +14,7 @@ export default function PortalDashboardPage() {
   const hasSession = Boolean(getPortalToken() || memberToken)
   const addToast = useToastStore((s) => s.addToast)
   const [me, setMe] = useState<ArkxMe | null>(null)
-  const [amount, setAmount] = useState(50000)
+  const [amount, setAmount] = useState(150000)
   const [customAmount, setCustomAmount] = useState('')
   const [topupLoading, setTopupLoading] = useState(false)
   const [qris, setQris] = useState<{ checkoutUrl?: string; payableAmount?: number; qrisImage?: string; amountTotal?: number } | null>(null)
@@ -214,6 +214,11 @@ export default function PortalDashboardPage() {
             </div>
 
             <Section title="Top Up Saldo (QRIS)" sub="Scan QRIS lalu tunggu — pembayaran terverifikasi dan saldo masuk otomatis, tanpa tombol konfirmasi.">
+              <p className="mb-3 rounded-xl border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+                {me.isFirstTopup
+                  ? <>Top up pertama minimal <b>{formatRp(me.firstTopupMin)}</b>, saldo masuk <b>{formatRp(me.firstTopupMin - me.firstTopupDeduction)}</b> (nominal dikurangi {formatRp(me.firstTopupDeduction)}). Top up berikutnya normal, minimal {formatRp(10000)} dan saldo masuk penuh.</>
+                  : <>Top up berikutnya normal: minimal {formatRp(me.minTopup)}, saldo masuk penuh sesuai nominal terbayar.</>}
+              </p>
               <div className="mb-3 flex flex-wrap gap-2">
                 {me.topupPresets.map((preset) => (
                   <button
@@ -343,7 +348,7 @@ export default function PortalDashboardPage() {
                   <ul className="space-y-1 text-sm">
                     {me.topups.map((t) => (
                       <li key={t.id} className="flex justify-between gap-3 border-b border-border/60 py-1">
-                        <span>{formatRp(t.amount_total || t.amount)}<span className="ml-2 text-xs text-muted-foreground">{new Date(t.created_at).toLocaleString('id-ID')}</span></span>
+                        <span>bayar {formatRp(t.amount_total || t.amount)}{t.credit_amount != null ? <> · saldo masuk {formatRp(t.credit_amount)}</> : null}{t.is_first_topup ? ' · top up pertama' : ''}<span className="ml-2 text-xs text-muted-foreground">{new Date(t.created_at).toLocaleString('id-ID')}</span></span>
                         <Badge variant={t.status === 'approved' ? 'success' : t.status === 'rejected' ? 'destructive' : 'warning'}>{t.status}</Badge>
                       </li>
                     ))}

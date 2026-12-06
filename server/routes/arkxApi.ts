@@ -29,7 +29,12 @@ import { fetchWithProviderRetry } from '../lib/fetchTimeout.js'
 import { validateDirghiPayload } from './publicDirghi.js'
 import {
   ARKX_API_ESTIMATED_RENDERS,
+  ARKX_API_FIRST_TOPUP_DEDUCTION,
+  ARKX_API_FIRST_TOPUP_MIN,
+  ARKX_API_FIRST_TOPUP_PRESETS,
   ARKX_API_GENERATE_RATE_LIMIT_PER_MINUTE,
+  ARKX_API_MAX_CONCURRENT_LIMIT,
+  ARKX_API_MIN_CONCURRENT_LIMIT,
   ARKX_API_MIN_TOPUP,
   ARKX_API_PLATFORM_TYPES,
   ARKX_API_RATE_LIMIT_PER_MINUTE,
@@ -39,6 +44,7 @@ import {
 } from '../../shared/arkxApi.js'
 import {
   activeTaskCount,
+  arkxApiIsFirstTopup,
   arkxApiCatalogue,
   arkxApiPrice,
   arkxTaskForPartner,
@@ -231,6 +237,8 @@ router.get('/catalogue', (_req, res) => {
     success: true,
     currency: 'IDR',
     minTopup: ARKX_API_MIN_TOPUP,
+    firstTopupMin: ARKX_API_FIRST_TOPUP_MIN,
+    firstTopupDeduction: ARKX_API_FIRST_TOPUP_DEDUCTION,
     topupPresets: [...ARKX_API_TOPUP_PRESETS],
     models: arkxApiCatalogue().map((m) => ({
       id: m.id,
@@ -410,6 +418,7 @@ router.get('/me', authenticatePartner, (req: ArkxIdentityRequest, res) => {
         'SELECT id, task_id, topup_id, delta, balance_after, reason, created_at FROM arkx_api_ledger WHERE partner_id = ? ORDER BY created_at DESC, id DESC LIMIT 50',
       ).all(partner.id)
     : []
+  const isFirstTopup = partner ? arkxApiIsFirstTopup(partner.id, partner.user_id) : true
   res.json({
     success: true,
     identity: identity.type,
@@ -421,8 +430,11 @@ router.get('/me', authenticatePartner, (req: ArkxIdentityRequest, res) => {
     tasks,
     topups,
     ledger,
-    minTopup: ARKX_API_MIN_TOPUP,
-    topupPresets: [...ARKX_API_TOPUP_PRESETS],
+    isFirstTopup,
+    firstTopupMin: ARKX_API_FIRST_TOPUP_MIN,
+    firstTopupDeduction: ARKX_API_FIRST_TOPUP_DEDUCTION,
+    minTopup: isFirstTopup ? ARKX_API_FIRST_TOPUP_MIN : ARKX_API_MIN_TOPUP,
+    topupPresets: isFirstTopup ? [...ARKX_API_FIRST_TOPUP_PRESETS] : [...ARKX_API_TOPUP_PRESETS],
   })
 })
 
@@ -551,17 +563,30 @@ router.post('/topup', authenticatePartner, async (req: ArkxIdentityRequest, res)
   const partner = requireApprovedPartner(req, res)
   if (!partner) return
   const amount = Math.floor(Number(req.body?.amount))
-  if (!Number.isFinite(amount) || amount < ARKX_API_MIN_TOPUP) {
-    return structuredError(res, 400, 'VALIDATION_ERROR', `Top up minimum Rp${ARKX_API_MIN_TOPUP.toLocaleString('id-ID')}.`)
+  // Selama belum ada top up approved, semua pengajuan adalah calon top up
+  // pertama dan wajib >= Rp150rb — pending ganda tidak bisa menghindari
+  // aturan ini, dan potongan Rp50rb hanya kena approval pertama.
+  const isFirstTopup = arkxApiIsFirstTopup(partner.id, partner.user_id)
+  const minTopup = isFirstTopup ? ARKX_API_FIRST_TOPUP_MIN : ARKX_API_MIN_TOPUP
+  if (!Number.isFinite(amount) || amount < minTopup) {
+    return structuredError(
+      res,
+      400,
+      'VALIDATION_ERROR',
+      isFirstTopup
+        ? `Top up pertama minimum Rp${ARKX_API_FIRST_TOPUP_MIN.toLocaleString('id-ID')}, saldo masuk Rp${(ARKX_API_FIRST_TOPUP_MIN - ARKX_API_FIRST_TOPUP_DEDUCTION).toLocaleString('id-ID')} (nominal dikurangi Rp${ARKX_API_FIRST_TOPUP_DEDUCTION.toLocaleString('id-ID')}). Top up berikutnya minimum Rp${ARKX_API_MIN_TOPUP.toLocaleString('id-ID')} dan saldo masuk penuh.`
+        : `Top up minimum Rp${ARKX_API_MIN_TOPUP.toLocaleString('id-ID')}.`,
+    )
   }
   if (amount > ARKX_API_TOPUP_MAX) {
     return structuredError(res, 400, 'VALIDATION_ERROR', `Top up maksimum Rp${ARKX_API_TOPUP_MAX.toLocaleString('id-ID')}.`)
   }
   ensureArkxApiBalanceForPartner(partner)
   const { unique_code, amount_total } = nextUniqueCode(amount)
+  const creditAmount = isFirstTopup ? amount - ARKX_API_FIRST_TOPUP_DEDUCTION : amount_total
   const info = db.prepare(
-    'INSERT INTO arkx_api_topup (partner_id, user_id, amount, unique_code, amount_total) VALUES (?, ?, ?, ?, ?)',
-  ).run(partner.id, partner.user_id, amount, unique_code, amount_total)
+    'INSERT INTO arkx_api_topup (partner_id, user_id, amount, credit_amount, is_first_topup, unique_code, amount_total) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  ).run(partner.id, partner.user_id, amount, creditAmount, isFirstTopup ? 1 : 0, unique_code, amount_total)
   const topupId = Number(info.lastInsertRowid)
   const velianpay = await createVelianpayPayment({
     refTable: 'arkx_api_topup',
@@ -574,6 +599,8 @@ router.post('/topup', authenticatePartner, async (req: ArkxIdentityRequest, res)
   const topup = db.prepare('SELECT * FROM arkx_api_topup WHERE id = ?').get(topupId)
   res.status(201).json({
     success: true,
+    isFirstTopup,
+    creditAmount,
     topup,
     qris: velianpay
       ? {
@@ -622,10 +649,11 @@ router.post('/admin/partners/:id/:action', authenticateToken, requireAdmin, (req
   if (!partner) return structuredError(res, 404, 'PARTNER_NOT_FOUND', 'Partner tidak ditemukan.')
   const adminNote = String(req.body?.adminNote || '').trim().slice(0, 500)
   const concurrentLimitRaw = Math.floor(Number(req.body?.concurrentLimit))
+  // Slot Motion Control minimal 12; admin boleh menaikkan sampai 20.
   const concurrentLimit =
-    Number.isFinite(concurrentLimitRaw) && concurrentLimitRaw >= 1 && concurrentLimitRaw <= 20
-      ? concurrentLimitRaw
-      : partner.concurrent_limit
+    Number.isFinite(concurrentLimitRaw) && concurrentLimitRaw >= 1
+      ? Math.min(ARKX_API_MAX_CONCURRENT_LIMIT, Math.max(ARKX_API_MIN_CONCURRENT_LIMIT, concurrentLimitRaw))
+      : Math.max(ARKX_API_MIN_CONCURRENT_LIMIT, partner.concurrent_limit)
   db.prepare(
     `UPDATE arkx_api_partner
         SET status = ?, admin_note = ?, concurrent_limit = ?, reviewed_by = ?,

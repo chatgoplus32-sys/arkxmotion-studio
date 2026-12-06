@@ -228,6 +228,7 @@ test('migrasi skema lama: partner member + saldo dipertahankan, wallet ke partne
   assert.equal(partner.user_id, 2)
   assert.equal(partner.account_id, null)
   assert.equal(partner.status, 'approved')
+  assert.equal(partner.concurrent_limit, 12, 'partner lama 2 slot dinaikkan ke minimum 12 saat migrasi/init')
   const balance = db.prepare('SELECT * FROM arkx_api_balance WHERE partner_id = 1').get()
   assert.equal(balance.balance, 7000)
   assert.equal(balance.user_id, 2)
@@ -245,6 +246,7 @@ test('register portal tanpa akun member: pending, belum bisa key/topup', async (
   assert.equal(registered.status, 201)
   assert.equal(registered.data.account.username, 'reseller1')
   assert.equal(registered.data.partner.status, 'pending')
+  assert.equal(registered.data.partner.concurrentLimit, 12, 'partner portal baru default 12 slot')
   assert.ok(registered.data.token)
   portalToken = registered.data.token
   portalRefresh = registered.data.refreshToken
@@ -328,14 +330,18 @@ test('admin melihat akun portal dan approve membuka key/topup/generate', async (
   })
   assert.equal(approved.status, 200)
   assert.equal(approved.data.partner.status, 'approved')
+  assert.equal(approved.data.partner.concurrentLimit, 12, 'admin set 2 harus di-clamp ke minimum 12')
 
   const created = await call('POST', '/api/arkx-api/keys', { token: portalToken, body: { name: 'bot' } })
   assert.equal(created.status, 201)
   apiKey = created.data.key.apiKey
   assert.ok(apiKey.startsWith('arkx-live-'))
 
-  const topup = await call('POST', '/api/arkx-api/topup', { token: portalToken, body: { amount: 50000 } })
+  const tooSmall = await call('POST', '/api/arkx-api/topup', { token: portalToken, body: { amount: 50000 } })
+  assert.equal(tooSmall.status, 400)
+  const topup = await call('POST', '/api/arkx-api/topup', { token: portalToken, body: { amount: 150000 } })
   assert.equal(topup.status, 201)
+  assert.equal(topup.data.creditAmount, 100000)
   assert.equal(topup.data.topup.partner_id, portalPartnerId)
   assert.equal(topup.data.topup.user_id, null)
   const auto = approveTopupRef('arkx_api_topup', topup.data.topup.id, topup.data.topup.amount_total, { source: 'test' } as any)
@@ -343,7 +349,7 @@ test('admin melihat akun portal dan approve membuka key/topup/generate', async (
 
   const balance = await call('GET', '/api/v1/user/balance', { apiKey })
   assert.equal(balance.status, 200)
-  assert.equal(balance.data.balance, topup.data.topup.amount_total)
+  assert.equal(balance.data.balance, 100000, 'top up pertama portal 150rb kredit 100rb')
 
   const generated = await call('POST', '/api/v1/video/generate', { apiKey, body: generateBody })
   assert.equal(generated.status, 202)

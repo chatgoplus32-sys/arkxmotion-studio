@@ -164,7 +164,7 @@ const SEED_EXTRA: Record<string, Record<string, string | number>> = {
   clipper_topup: { amount: 15000, kind: 'balance' },
   kie_topup: { amount: 36000 },
   dirghi_topup: { amount: 41000 },
-  arkx_api_topup: { amount: 50000 },
+  arkx_api_topup: { amount: 150000 },
   membership_payments: { amount: 250000 },
   pro_payments: { amount: 150000 },
   account_addon_payments: { amount: 100000 },
@@ -265,7 +265,7 @@ QRIS_TABLES.forEach((t, i) => {
       }
       assert.ok(p.period_end, 'periode add-on 30 hari terisi otomatis')
     } else if (t.mode === 'credit') {
-      const credit = t.creditColumn === 'tokens' ? Number(extra.tokens) || 0 : seeded.payable
+      const credit = t.table === 'arkx_api_topup' ? 100000 : t.creditColumn === 'tokens' ? Number(extra.tokens) || 0 : seeded.payable
       assert.ok(t.balanceTable)
       assert.equal(
         balanceOf(t.balanceTable, userId),
@@ -291,7 +291,7 @@ QRIS_TABLES.forEach((t, i) => {
     const again = await pollVelianpayPayments()
     assert.equal(again.paid, 0, 'pembayaran lunas tidak dipilih poller lagi')
     if (t.mode === 'credit' && t.balanceTable) {
-      const credit = t.creditColumn === 'tokens' ? Number(extra.tokens) || 0 : seeded.payable
+      const credit = t.table === 'arkx_api_topup' ? 100000 : t.creditColumn === 'tokens' ? Number(extra.tokens) || 0 : seeded.payable
       assert.equal(balanceOf(t.balanceTable, userId), credit, 'saldo tidak dobel')
     }
   })

@@ -11,9 +11,15 @@
 // katalog ini sampai jalur reseller teruji.
 
 export const ARKX_API_MIN_TOPUP = 10000
+/** Top up pertama reseller: bayar minimal Rp150rb, saldo masuk nominal - Rp50rb. */
+export const ARKX_API_FIRST_TOPUP_MIN = 150000
+export const ARKX_API_FIRST_TOPUP_DEDUCTION = 50000
 export const ARKX_API_TOPUP_MAX = 5000000
-export const ARKX_API_TOPUP_PRESETS = [10000, 25000, 50000, 100000, 250000, 500000] as const
-export const ARKX_API_DEFAULT_CONCURRENT_LIMIT = 2
+export const ARKX_API_TOPUP_PRESETS = [10000, 25000, 50000, 100000, 150000, 250000, 500000] as const
+export const ARKX_API_FIRST_TOPUP_PRESETS = [150000, 250000, 500000] as const
+export const ARKX_API_MIN_CONCURRENT_LIMIT = 12
+export const ARKX_API_DEFAULT_CONCURRENT_LIMIT = 12
+export const ARKX_API_MAX_CONCURRENT_LIMIT = 20
 export const ARKX_API_RATE_LIMIT_PER_MINUTE = 120
 export const ARKX_API_GENERATE_RATE_LIMIT_PER_MINUTE = 30
 export const ARKX_API_KEY_PREFIX = 'arkx-live-'

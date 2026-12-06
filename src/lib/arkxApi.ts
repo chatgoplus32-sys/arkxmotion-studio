@@ -16,6 +16,8 @@ export interface ArkxApiModel {
 export interface ArkxCatalogue {
   models: ArkxApiModel[]
   minTopup: number
+  firstTopupMin: number
+  firstTopupDeduction: number
   topupPresets: number[]
 }
 
@@ -26,6 +28,8 @@ export async function fetchArkxCatalogue(): Promise<ArkxCatalogue> {
   return {
     models: data.models,
     minTopup: data.minTopup ?? 10000,
+    firstTopupMin: data.firstTopupMin ?? 150000,
+    firstTopupDeduction: data.firstTopupDeduction ?? 50000,
     topupPresets: data.topupPresets ?? [10000, 25000, 50000, 100000],
   }
 }
@@ -68,6 +72,8 @@ export interface ArkxTask {
 export interface ArkxTopup {
   id: number
   amount: number
+  credit_amount?: number | null
+  is_first_topup?: number
   status: 'pending' | 'approved' | 'rejected'
   unique_code?: number | null
   amount_total?: number | null
@@ -100,6 +106,9 @@ export interface ArkxMe {
   tasks: ArkxTask[]
   topups: ArkxTopup[]
   ledger: ArkxLedgerRow[]
+  isFirstTopup: boolean
+  firstTopupMin: number
+  firstTopupDeduction: number
   minTopup: number
   topupPresets: number[]
 }
