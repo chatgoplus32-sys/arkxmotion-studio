@@ -49,12 +49,9 @@ const AssetsPage = lazyWithRetry(() => import('@/pages/Assets'))
 const CommandPage = lazyWithRetry(() => import('@/pages/Command'))
 const QuickStartPage = lazyWithRetry(() => import('@/pages/QuickStart'))
 const TravelPhotoPage = lazyWithRetry(() => import('@/pages/TravelPhoto'))
-const DolaChatPage = lazyWithRetry(() => import('@/pages/DolaChat'))
 const MotionPage = lazyWithRetry(() => import('@/pages/Motion'))
-const BulkFashionPage = lazyWithRetry(() => import('@/pages/BulkFashion'))
 const ImageToVideoPage = lazyWithRetry(() => import('@/pages/ImageToVideo'))
 const UpscalerPage = lazyWithRetry(() => import('@/pages/Upscaler'))
-const UGCPage = lazyWithRetry(() => import('@/pages/UGC'))
 const UGCStoryboardPage = lazyWithRetry(() => import('@/pages/UGCStoryboard'))
 const TextToVideoPage = lazyWithRetry(() => import('@/pages/TextToVideo'))
 const EditImagePage = lazyWithRetry(() => import('@/pages/EditImage'))
@@ -73,7 +70,6 @@ const AdminCreditManagementPage = lazyWithRetry(() => import('@/pages/AdminCredi
 const AdminAffiliatePage = lazyWithRetry(() => import('@/pages/AdminAffiliate'))
 const AdminSystemSettingsPage = lazyWithRetry(() => import('@/pages/AdminSystemSettings'))
 const AdminSystemHealthPage = lazyWithRetry(() => import('@/pages/AdminSystemHealth'))
-const SecondBrainPage = lazyWithRetry(() => import('@/pages/SecondBrain'))
 const ClipGeniusPage = lazyWithRetry(() => import('@/pages/ClipGenius'))
 const StudioRedirectPage = lazyWithRetry(() => import('@/pages/StudioRedirect'))
 const AutoMotionRedirectPage = lazyWithRetry(() => import('@/pages/AutoMotionRedirect'))
@@ -106,7 +102,6 @@ const ManualTopupPage = lazyWithRetry(() => import('@/pages/ManualTopup'))
 const SaldoLayananPage = lazyWithRetry(() => import('@/pages/SaldoLayanan'))
 const PluginsPage = lazyWithRetry(() => import('@/pages/Plugins'))
 const VirtualTryOnPage = lazyWithRetry(() => import('@/pages/VirtualTryOn'))
-const H3ImageToVideoPage = lazyWithRetry(() => import('@/pages/H3ImageToVideo'))
 const WatermarkRemoverPage = lazyWithRetry(() => import('@/pages/WatermarkRemover'))
 const VideoUpscalerPage = lazyWithRetry(() => import('@/pages/VideoUpscaler'))
 const SongCoverPage = lazyWithRetry(() => import('@/pages/SongCover'))
@@ -117,7 +112,6 @@ const UpscaleVideoPage = lazyWithRetry(() => import('@/pages/UpscaleVideo'))
 const MusicStudioPage = lazyWithRetry(() => import('@/pages/MusicStudio'))
 const SunoMusicPage = lazyWithRetry(() => import('@/pages/SunoMusic'))
 const AutoContentPage = lazyWithRetry(() => import('@/pages/AutoContent'))
-const WeavyBridgePage = lazyWithRetry(() => import('@/pages/WeavyBridge'))
 const ImageStudioPage = lazyWithRetry(() => import('@/pages/ImageStudio'))
 const H3MusicAvatarPage = lazyWithRetry(() => import('@/pages/H3MusicAvatar'))
 
@@ -354,11 +348,8 @@ export default function App() {
                         <Route path="/quick-start" element={<QuickStartPage />} />
                         <Route path="/command" element={<CommandPage />} />
                         <Route path="/generate/motion" element={<MotionPage />} />
-                        <Route path="/generate/bulk-fashion" element={<BulkFashionPage />} />
                         <Route path="/generate/virtual-tryon" element={<VirtualTryOnPage />} />
                         <Route path="/generate/travel-photo" element={<TravelPhotoPage />} />
-                        <Route path="/generate/dola-chat" element={<DolaChatPage />} />
-                        <Route path="/generate/h3-i2v" element={<H3ImageToVideoPage />} />
                         <Route path="/generate/h3-music-avatar" element={<ProRoute><H3MusicAvatarPage /></ProRoute>} />
                         <Route path="/generate/watermark-remover" element={<WatermarkRemoverPage />} />
                         <Route path="/generate/video-upscaler" element={<VideoUpscalerPage />} />
@@ -374,10 +365,8 @@ export default function App() {
                         <Route path="/generate/music-studio" element={<MusicStudioPage />} />
                         <Route path="/generate/suno-music" element={<SunoMusicPage />} />
                         <Route path="/generate/auto-content" element={<AutoContentPage />} />
-                        <Route path="/tools/weavy-bridge" element={<WeavyBridgePage />} />
                         <Route path="/generate/upscale-video" element={<UpscaleVideoPage />} />
                         <Route path="/generate/image-studio" element={<ImageStudioPage />} />
-                        <Route path="/generate/ugc" element={<UGCPage />} />
                         <Route path="/generate/ugc-storyboard" element={<UGCStoryboardPage />} />
                         <Route path="/generate/upscaler" element={<UpscalerPage />} />
                         <Route path="/generate/image-to-video" element={<ImageToVideoPage />} />
@@ -408,7 +397,6 @@ export default function App() {
                         {/* Token Bank belum aktif: tautan lama diarahkan ke Saldo Layanan. */}
                         <Route path="/plugins" element={<PluginsPage />} />
 
-                        <Route path="/tools/second-brain" element={<SecondBrainPage />} />
                         <Route path="/tools/clip-genius" element={<ClipGeniusPage />} />
                         <Route path="/admin/users" element={<AdminUsersPage />} />
                         <Route path="/admin/membership" element={<AdminMembershipPage />} />

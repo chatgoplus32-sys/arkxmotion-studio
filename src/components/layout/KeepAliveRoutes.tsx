@@ -14,7 +14,6 @@ const KEEP_ALIVE_PATHS = new Set<string>([
   '/generate/ugc-pro',
   '/tools/gemini-tools',
   '/dashboard/clipping',
-  '/tools/weavy-bridge',
   '/tools/affiliate',
   '/hasil',
 ])

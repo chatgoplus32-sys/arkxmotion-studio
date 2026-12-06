@@ -58,10 +58,8 @@ export type GenerationPage =
   | 'edit-image'
   | 'song-cover'
   | 'video-upscaler'
-  | 'bulk-fashion'
   | 'virtual-tryon'
   | 'travel-photo'
-  | 'h3-i2v'
   | 'h3-music-avatar'
   | 'ugc-storyboard'
   | 'voice-over'
@@ -72,13 +70,11 @@ export type GenerationPage =
   | 'auto-content'
   | 'image-studio'
   | 'text-to-image'
-  | 'ugc'
   | 'clip-genius'
   | 'video-edit'
   | 'upscale-video'
   | 'arkx-health'
   | 'clipper'
-  | 'dola-chat'
   | 'watermark-remover'
   | 'metadata-cleaner'
 
@@ -89,10 +85,8 @@ export const GENERATION_PAGE_KIND: Record<GenerationPage, GenerationKind> = {
   'edit-image': 'image',
   'song-cover': 'audio',
   'video-upscaler': 'video',
-  'bulk-fashion': 'image',
   'virtual-tryon': 'image',
   'travel-photo': 'image',
-  'h3-i2v': 'video',
   'h3-music-avatar': 'video',
   'ugc-storyboard': 'video',
   'voice-over': 'audio',
@@ -103,13 +97,11 @@ export const GENERATION_PAGE_KIND: Record<GenerationPage, GenerationKind> = {
   'auto-content': 'video',
   'image-studio': 'image',
   'text-to-image': 'image',
-  ugc: 'image',
   'video-edit': 'video',
   'clip-genius': 'video',
   'upscale-video': 'video',
   'arkx-health': 'video',
   clipper: 'video',
-  'dola-chat': 'video',
   'watermark-remover': 'video',
   'metadata-cleaner': 'video',
 }
@@ -124,10 +116,8 @@ export const GENERATION_PAGE_PATH: Record<GenerationPage, string> = {
   'edit-image': '/generate/edit-image',
   'song-cover': '/generate/song-cover',
   'video-upscaler': '/generate/video-upscaler',
-  'bulk-fashion': '/generate/bulk-fashion',
   'virtual-tryon': '/generate/virtual-tryon',
   'travel-photo': '/generate/travel-photo',
-  'h3-i2v': '/generate/h3-i2v',
   'h3-music-avatar': '/generate/h3-music-avatar',
   'ugc-storyboard': '/generate/ugc-storyboard',
   'voice-over': '/generate/voice-over',
@@ -138,13 +128,11 @@ export const GENERATION_PAGE_PATH: Record<GenerationPage, string> = {
   'auto-content': '/generate/auto-content',
   'image-studio': '/generate/image-studio',
   'text-to-image': '/generate/image',
-  ugc: '/generate/ugc',
   'clip-genius': '/tools/clip-genius',
   'video-edit': '/generate/video-edit',
   'upscale-video': '/generate/upscale-video',
   'arkx-health': '/generate/arkx-health',
   clipper: '/tools/clipper',
-  'dola-chat': '/generate/dola-chat',
   'watermark-remover': '/generate/watermark-remover',
   'metadata-cleaner': '/tools/metadata-cleaner',
 }

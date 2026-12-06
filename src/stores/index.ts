@@ -11,7 +11,6 @@ export {
 export { useMotionStore, type MotionSlot, type MotionResult } from './motionStore'
 export { useNaratifStore, type NaratifScene, type NaratifMaterial } from './naratifStore'
 export { useStoryboardStore, type StoryboardRow, type StoryboardResult } from './storyboardStore'
-export { useBulkFashionStore, type BulkFashionResult } from './bulkFashionStore'
 export { useImageToVideoStore } from './imageToVideoStore'
 export { useAuthStore } from './authStore'
 export { useNotificationStore, type NotifikasiServer as NotificationItem } from './notificationStore'
