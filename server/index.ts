@@ -82,7 +82,6 @@ import { backupOnStartup, noteStartupBackupDisabled } from './backup.js'
 import { startBackupScheduler, getBackupStatus, runBackup } from './lib/backupR2.js'
 import { authenticateToken, requireAdmin } from './middleware/auth.js'
 import chatgptRoutes from './routes/chatgpt.js'
-import publicDolaRoutes from './routes/publicDola.js'
 import markastoolsRoutes from './routes/markastools.js'
 import featureRequestRoutes from './routes/featureRequests.js'
 import runninghubDailyClaimRoutes from './routes/runninghubDailyClaim.js'
@@ -227,7 +226,6 @@ app.use('/api/arkx-api', arkxApiRoutes)
 app.use('/api/clipper-wallet', clipperWalletRoutes)
 app.use('/api/runninghub', runninghubDailyClaimRoutes)
 app.use('/api/chatgpt', chatgptRoutes)
-app.use('/api/dola', publicDolaRoutes)
 app.use('/api/public/autoclip', publicAutoClipRoutes)
 // Gemini TTS untuk /auto-motion/ (Explainer Studio). Halaman statis memanggil
 // same-origin /api/tts & /api/tts/status; gerbang Pro via cookie arkx_session.

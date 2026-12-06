@@ -74,10 +74,10 @@ test('forceStopAll meng-abort semua proses terdaftar', () => {
   assert.equal(api.getActiveTasks().length, 0)
 })
 
-test('semua halaman generate terdaftar keep-alive, termasuk clipper/dola', () => {
+test('semua halaman generate terdaftar keep-alive, termasuk clipper', () => {
   const keep = read('src/components/layout/KeepAliveRoutes.tsx')
   const tasks = read('src/lib/backgroundTasks.ts')
-  for (const p of ['/tools/clipper', '/dashboard/clipping', '/generate/dola-chat', '/tools/weavy-bridge', '/hasil']) {
+  for (const p of ['/tools/clipper', '/dashboard/clipping', '/hasil']) {
     assert.ok(keep.includes(`'${p}'`) || tasks.includes(`'${p}'`), `${p} harus keep-alive`)
   }
   assert.match(keep, /arkxmotion-tasks-changed/, 'eviksi mengikuti perubahan task')
@@ -88,7 +88,7 @@ test('tidak ada abort saat unmount / tombol stop di halaman generate', () => {
   for (const f of ['src/pages/ClipperTool.tsx', 'src/pages/Assets.tsx']) {
     assert.ok(!read(f).includes('useEffect(() => () =>') || !/useEffect\(\(\) => \(\) => .*abort/.test(read(f)), `${f} tidak boleh abort saat unmount`)
   }
-  for (const f of ['src/pages/BulkFashion.tsx', 'src/pages/UGC.tsx', 'src/pages/WatermarkRemover.tsx']) {
+  for (const f of ['src/pages/WatermarkRemover.tsx']) {
     assert.ok(!read(f).includes('onClick={handleStop}'), `${f} stop hanya lewat Settings`)
     assert.ok(!read(f).includes('engineAbort.current?.abort()} variant'), `${f} stop hanya lewat Settings`)
   }
