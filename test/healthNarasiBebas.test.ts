@@ -203,3 +203,11 @@ test('mode narasi bebas: preview suara dan subtitle otomatis tersedia', () => {
   assert.ok(PAGE.includes('Subtitle otomatis'), 'toggle subtitle otomatis tidak ditemukan')
   assert.ok(PAGE.includes('omniSubtitle ? { subtitleText:'), 'subtitle tidak diteruskan ke penempel audio')
 })
+
+test('mode narasi bebas: foto karakter konsisten memakai i2v ingredient', () => {
+  assert.ok(PAGE.includes('Foto Karakter Konsisten'), 'upload foto karakter tidak ditemukan')
+  assert.ok(PAGE.includes("mode: karakterMedia ? 'i2v' : 't2v'"), 'scene berkarakter harus memakai mode i2v')
+  assert.ok(PAGE.includes('media: [karakterMedia]'), 'foto karakter tidak dikirim sebagai media')
+  assert.ok(PAGE.includes('pastikanKarakterKonsisten(promptDasar)'), 'instruksi konsistensi karakter tidak ditempel ke prompt')
+  assert.ok(PAGE.includes("chargeNexabotWallet(token, karakterMedia ? 'i2v' : 't2v')"), 'potongan saldo harus mengikuti mode i2v')
+})

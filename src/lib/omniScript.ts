@@ -124,3 +124,18 @@ export function susunPromptVideoNarasiBebas(
   )
   return bagian.filter(Boolean).join('\n')
 }
+
+/**
+ * Instruksi karakter konsisten untuk mode i2v (ingredient) NexaBot:
+ * foto referensi yang sama dikirim di semua scene, prompt menegaskan
+ * wajah, rambut, dan pakaian karakter tidak berubah antar-scene.
+ * Idempoten — aman dipanggil berulang pada prompt yang sama.
+ */
+export const INSTRUKSI_KARAKTER_KONSISTEN =
+  'Character consistency: the main character must be exactly the same person/character as in the reference image in every scene — same face, same hairstyle, same outfit and colors. Do not change, replace, or redesign the character; only the action, pose, camera, and background follow the scene description.'
+
+export function pastikanKarakterKonsisten(prompt: string): string {
+  const dasar = String(prompt || '').trim()
+  if (/character consistency: the main character must be exactly/i.test(dasar)) return dasar
+  return dasar ? `${dasar}\n${INSTRUKSI_KARAKTER_KONSISTEN}` : INSTRUKSI_KARAKTER_KONSISTEN
+}

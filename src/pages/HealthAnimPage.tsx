@@ -10,7 +10,8 @@ import {
   pollNexabotJob,
   runWithNexabotThrottleRetry,
   saveNexabotResult,
-  submitNexabot
+  submitNexabot,
+  compressForApi
 } from '@/lib/nexabot';
 import { chargeNexabotWallet, refundNexabotWallet } from '@/lib/nexabotWallet';
 import { startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks';
@@ -21,6 +22,7 @@ import {
   potongVoiceoverOmni,
   susunPromptVideoOmni,
   susunPromptVideoNarasiBebas,
+  pastikanKarakterKonsisten,
   MAKS_KATA_VOICEOVER,
   NARASI_VOICE_OPTIONS,
   DEFAULT_NARASI_VOICE,
@@ -389,6 +391,27 @@ const HealthAnimTool = () => {
   const pilihOmniSubtitle = (aktif: boolean) => {
     setOmniSubtitle(aktif);
     try { localStorage.setItem('arkxHealthNarasiSubtitle', aktif ? '1' : '0'); } catch {}
+  };
+  // Foto karakter referensi (opsional): dikirim sebagai ingredient i2v yang
+  // sama ke semua scene agar wajah/pakaian karakter konsisten.
+  const [omniKarakterFoto, setOmniKarakterFoto] = useState<File | null>(null);
+  const [omniKarakterPreview, setOmniKarakterPreview] = useState('');
+  const omniKarakterPreviewRef = useRef('');
+  const omniKarakterMediaRef = useRef<{ file: File; dataUri: string } | null>(null);
+  const pilihOmniKarakterFoto = (file: File | null) => {
+    if (file && !file.type.startsWith('image/')) {
+      setAppError('Foto karakter harus berupa gambar.');
+      return;
+    }
+    if (file && file.size > 10 * 1024 * 1024) {
+      setAppError('Foto karakter maksimal 10MB.');
+      return;
+    }
+    if (omniKarakterPreviewRef.current) URL.revokeObjectURL(omniKarakterPreviewRef.current);
+    omniKarakterPreviewRef.current = file ? URL.createObjectURL(file) : '';
+    omniKarakterMediaRef.current = null;
+    setOmniKarakterFoto(file);
+    setOmniKarakterPreview(omniKarakterPreviewRef.current);
   };
   const [omniScenes, setOmniScenes] = useState<{ scene: number; role: string; voiceover: string; visual: string; video_prompt: string }[]>([]);
   // Sumber scene yang sedang tampil. Ini penting bila user berpindah tab mode
@@ -937,7 +960,7 @@ const HealthAnimTool = () => {
 
   // Satu job video dari sebuah prompt scene (charge → submit → poll → save).
   // Mengurus saldonya sendiri: di-refund bila gagal.
-  const runOmniBatchScene = async (videoPrompt: string, onStatus: (msg: string) => void): Promise<{ url: string; jobId: string }> => {
+  const runOmniBatchScene = async (videoPrompt: string, onStatus: (msg: string) => void, karakterMedia?: string): Promise<{ url: string; jobId: string }> => {
     const token = authToken;
     if (!token) throw new Error('Login dulu untuk membuat video dengan saldo NexaBot.');
     const admin = authUser?.role === 'admin';
@@ -946,7 +969,7 @@ const HealthAnimTool = () => {
     try {
       if (!admin) {
         onStatus('Memotong saldo NexaBot…');
-        const potong = await chargeNexabotWallet(token, 't2v');
+        const potong = await chargeNexabotWallet(token, karakterMedia ? 'i2v' : 't2v');
         tiketPotong = potong.usageId ?? null;
       }
       const url = await runNexabotJobWithSessionFallback<string>(
@@ -956,13 +979,17 @@ const HealthAnimTool = () => {
             () =>
               submitNexabot(
                 {
-                  mode: 't2v',
+                  // Ada foto karakter → i2v ingredient agar karakter sama di
+                  // semua scene (Omni Lama tidak mendukung i2v, jadi jalur
+                  // karakter selalu Omni Flash).
+                  mode: karakterMedia ? 'i2v' : 't2v',
                   prompt: videoPrompt,
                   // Upstream: ratio 1 = 16:9, 2 = 9:16.
                   ratio: omniAspectRatio === '9:16' ? 2 : 1,
                   resolution: 720,
                   duration: 15,
-                  ...(omniBatchModel === 'omni_lama' ? { model: 'omni_lama' } : {})
+                  ...(karakterMedia ? { media: [karakterMedia] } : {}),
+                  ...(!karakterMedia && omniBatchModel === 'omni_lama' ? { model: 'omni_lama' } : {})
                 },
                 auth,
                 {
@@ -1125,6 +1152,25 @@ const HealthAnimTool = () => {
       setOmniBatchVoice(voiceTetap);
     }
     const audioScene = new Map<number, File>();
+    // Foto karakter disiapkan (kompres + base64) sekali sebelum scene pertama
+    // dipotong saldonya; gagal di sini = belum ada potongan.
+    let karakterMedia: string | undefined;
+    if (pakaiSuaraTetap && omniKarakterFoto) {
+      try {
+        if (omniKarakterMediaRef.current?.file === omniKarakterFoto) {
+          karakterMedia = omniKarakterMediaRef.current.dataUri;
+        } else {
+          setOmniBatchStatus('Menyiapkan foto karakter referensi…');
+          // fileToBase64 lokal membuang prefix data URI; media NexaBot butuh data URI utuh.
+          karakterMedia = `data:image/jpeg;base64,${await fileToBase64(await compressForApi(omniKarakterFoto))}`;
+          omniKarakterMediaRef.current = { file: omniKarakterFoto, dataUri: karakterMedia };
+        }
+      } catch (e: any) {
+        setAppError(`Foto karakter gagal disiapkan (${e?.message || e}). Hapus foto karakter atau coba foto lain.`);
+        setLoadingOmniBatch(false);
+        return;
+      }
+    }
     const taskId = startGenerationTask({
       page: 'arkx-health',
       model: 'Omni Flash 1.2 (video per scene)',
@@ -1160,12 +1206,14 @@ const HealthAnimTool = () => {
         next[i] = { ...next[i], status: 'running', error: undefined };
         setOmniBatch([...next]);
         try {
-          const promptVideo = pakaiSuaraTetap
+          const promptDasar = pakaiSuaraTetap
             ? susunPromptVideoNarasiBebas(scene.video_prompt)
             : buildOmniVideoPromptWithVoice(scene.video_prompt, scene.voiceover);
+          const promptVideo = karakterMedia ? pastikanKarakterKonsisten(promptDasar) : promptDasar;
           const hasil = await runOmniBatchScene(
             promptVideo,
             (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
+            karakterMedia,
           );
           let url = hasil.url;
           if (pakaiSuaraTetap) {
@@ -2052,6 +2100,28 @@ ATURAN MUTLAK:
                             <span className="block text-[11px] text-slate-500 leading-relaxed mt-0.5">Teks voice-over tiap scene dibakar ke video dan tampil bergantian mengikuti narasi. Matikan bila ingin video bersih tanpa teks.</span>
                           </span>
                         </label>
+                        <div className="mt-4">
+                          <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Foto Karakter Konsisten (opsional)</span>
+                          {omniKarakterFoto ? (
+                            <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                              <img src={omniKarakterPreview} alt="Foto karakter referensi" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-bold text-slate-800">{omniKarakterFoto.name}</p>
+                                <p className="text-[11px] text-slate-500 leading-relaxed">Karakter ini dipakai sama di semua scene (wajah, rambut, pakaian).</p>
+                              </div>
+                              <button type="button" onClick={() => pilihOmniKarakterFoto(null)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Hapus</button>
+                            </div>
+                          ) : (
+                            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-indigo-300">
+                              <Upload className="h-5 w-5 shrink-0 text-slate-400" />
+                              <span>
+                                <span className="block text-sm font-bold text-slate-800">Upload foto karakter</span>
+                                <span className="block text-[11px] text-slate-500 leading-relaxed">Satu foto wajah/karakter jelas. Semua scene memakai karakter yang sama. Tanpa foto, karakter dibuat bebas oleh AI.</span>
+                              </span>
+                              <input type="file" accept="image/*" className="hidden" disabled={loadingOmni || loadingOmniBatch || mergingBatch} onChange={e => pilihOmniKarakterFoto(e.target.files?.[0] || null)} />
+                            </label>
+                          )}
+                        </div>
                       </div>
                     </div>
                   ) : (

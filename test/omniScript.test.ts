@@ -9,6 +9,7 @@ import {
   NARASI_VOICE_OPTIONS,
   DEFAULT_NARASI_VOICE,
   isNarasiVoiceId,
+  pastikanKarakterKonsisten,
 } from '../src/lib/omniScript.js'
 
 test('hitung kata mengabaikan spasi berlebih', () => {
@@ -73,4 +74,11 @@ test('pilihan suara Narasi Bebas valid dan default termasuk daftar', () => {
   }
   assert.ok(isNarasiVoiceId(DEFAULT_NARASI_VOICE))
   assert.equal(isNarasiVoiceId('SuaraTidakAda'), false)
+})
+
+test('karakter konsisten: instruksi ditempel sekali dan idempoten', () => {
+  const sekali = pastikanKarakterKonsisten('A character walks in a garden.')
+  assert.match(sekali, /Character consistency: the main character must be exactly/)
+  assert.match(sekali, /same face, same hairstyle, same outfit/)
+  assert.equal(pastikanKarakterKonsisten(sekali), sekali)
 })
