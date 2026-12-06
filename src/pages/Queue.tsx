@@ -71,6 +71,7 @@ const STATUS_STYLE: Record<JobStatus, string> = {
 const PROVIDER_LABEL: Record<string, string> = {
   nexabot: 'NexaBot',
   posbot: 'PosBot',
+  dirghi: 'Dirghi Studio',
 }
 
 const FILTERS: { key: JobStatus | 'semua'; label: string }[] = [

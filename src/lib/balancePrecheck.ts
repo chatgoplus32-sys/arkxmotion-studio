@@ -95,6 +95,8 @@ export async function precheckProviderBalance(
       return precheckSeaviBalance(minCredits, { authToken: opts.authToken, isAdmin: opts.isAdmin })
     case 'posbot':
       return precheckPosbotBalance(minCredits, { authToken: opts.authToken, isAdmin: opts.isAdmin })
+    case 'dirghi':
+      return precheckDirghiBalance(minCredits, { authToken: opts.authToken, isAdmin: opts.isAdmin })
     case 'createpulse': {
       if (opts.isCpAdmin) return { ok: true }
       const balance = opts.cpBalance
@@ -391,6 +393,28 @@ export async function precheckPosbotBalance(
   }
 }
 
+export async function precheckDirghiBalance(
+  minIdr: number,
+  opts: { authToken?: string; isAdmin?: boolean } = {},
+): Promise<BalancePrecheckResult> {
+  if (opts.isAdmin) return { ok: true }
+  if (!opts.authToken) return { ok: false, error: 'Login lalu top up saldo Dirghi Studio untuk generate.' }
+  try {
+    const { fetchDirghiWallet } = await import('@/lib/dirghiWallet')
+    const wallet = await fetchDirghiWallet(opts.authToken)
+    if (!wallet) return { ok: true }
+    if (!wallet.server_key?.available) {
+      return { ok: false, balance: wallet.balance, error: wallet.server_key?.reason || 'Top up saldo Dirghi Studio dulu.' }
+    }
+    if (wallet.balance < minIdr) {
+      return { ok: false, balance: wallet.balance, error: `Saldo Dirghi tidak cukup: butuh Rp ${minIdr.toLocaleString('id-ID')}, saldo Rp ${wallet.balance.toLocaleString('id-ID')}. Top up dulu.` }
+    }
+    return { ok: true, balance: wallet.balance }
+  } catch {
+    return { ok: true }
+  }
+}
+
 /**
  * Refresh saldo dari API provider (bukan dari cache localStorage) dan tulis
  * hasilnya kembali ke storage arkxmotion.providers. Dipakai badge saldo
@@ -401,6 +425,13 @@ export async function refreshProviderBalance(
   opts: { authToken?: string } = {}
 ): Promise<BalancePrecheckResult & { email?: string }> {
   const store = useProviderManager.getState()
+
+  if (provider === 'dirghi') {
+    const { fetchDirghiWallet } = await import('@/lib/dirghiWallet')
+    const wallet = opts.authToken ? await fetchDirghiWallet(opts.authToken) : null
+    if (wallet) return { ok: true, balance: wallet.balance ?? 0 }
+    return { ok: false, error: 'Login lalu top up saldo Dirghi Studio untuk generate.' }
+  }
 
   if (provider === 'posbot') {
     const keys = store.keys.posbot || []

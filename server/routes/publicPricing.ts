@@ -17,6 +17,9 @@ import {
   POSBOT_TOPUP_PRESETS,
   RUNNINGHUB_MIN_TOPUP,
   MUSE_MIN_TOPUP,
+  DIRGHI_MIN_TOPUP,
+  DIRGHI_TOPUP_MAX,
+  DIRGHI_TOPUP_PRESETS,
 } from '../../shared/pricing.js'
 import { getNexabotPricing } from './nexabotWallet.js'
 import { getProviderPricing } from '../lib/providerPricing.js'
@@ -33,6 +36,7 @@ export function buildPublicPricing() {
   const runninghub = getProviderPricing('runninghub')
   const createpulse = getProviderPricing('createpulse')
   const muse = getProviderPricing('muse')
+  const dirghi = getProviderPricing('dirghi')
 
   const createpulseModels = { ...createpulse.catalog }
   const museModels = { ...muse.catalog }
@@ -90,6 +94,15 @@ export function buildPublicPricing() {
         presets: [...POSBOT_TOPUP_PRESETS],
         price_range: posbotRange,
         models: posbotModels,
+      },
+      dirghi: {
+        name: 'Dirghi Studio',
+        min_topup: DIRGHI_MIN_TOPUP,
+        max_topup: DIRGHI_TOPUP_MAX,
+        default_charge: dirghi.default,
+        presets: [...DIRGHI_TOPUP_PRESETS],
+        price_range: rentang([dirghi.default ?? 1, ...Object.values(dirghi.catalog)]),
+        models: { ...dirghi.catalog },
       },
       runninghub: {
         name: 'RunningHub',

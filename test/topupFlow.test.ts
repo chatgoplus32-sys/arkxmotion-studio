@@ -185,6 +185,7 @@ test('tidak ada lagi tombol cek pembayaran member (PaidCheckButton / check-mine)
     'SeaviTopup',
     'PosBotTopup',
     'KieTopup',
+    'DirghiTopup',
     'ClipperTopup',
     'CreatePulseTopup',
     'MuseTopup',
@@ -206,6 +207,7 @@ test('tidak ada lagi tombol "Sudah Bayar" di pay step — lunas pindah otomatis 
     'SeaviTopup',
     'PosBotTopup',
     'KieTopup',
+    'DirghiTopup',
     'ClipperTopup',
     'CreatePulseTopup',
   ]) {

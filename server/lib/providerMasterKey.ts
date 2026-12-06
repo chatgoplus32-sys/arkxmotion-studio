@@ -24,7 +24,7 @@ import db from '../db.js'
  * tanpa menyentuh VPS.
  */
 
-export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie'
+export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi'
 
 interface ProviderSpec {
   label: string
@@ -94,6 +94,16 @@ export const PROVIDER_SPECS: Record<ServerKeyProvider, ProviderSpec> = {
     envKey: 'KIE_MASTER_API_KEY',
     balanceTable: 'kie_balance',
     usageTable: 'kie_usage',
+  },
+  dirghi: {
+    label: 'Dirghi Studio',
+    msgName: 'Dirghi',
+    unit: 'saldo',
+    keyNoun: 'API key Dirghi',
+    settingKey: 'dirghi_master_api_key',
+    envKey: 'DIRGHI_MASTER_API_KEY',
+    balanceTable: 'dirghi_balance',
+    usageTable: 'dirghi_usage',
   },
 }
 
@@ -258,12 +268,14 @@ const SEAVI_BASE = (process.env.SEAVI_BASE || 'https://api.seavilabs.site/v1').r
 const POSBOT_BASE = (process.env.POSBOT_BASE || 'https://api.posbot.web.id/api/v1').replace(/\/+$/, '')
 const CLIPPER_BASE = (process.env.CUPLIK_BASE || 'https://cuplik.online/api/v1').replace(/\/+$/, '')
 const KIE_CREDIT_URL = 'https://api.kie.ai/api/v1/chat/credit'
+const DIRGHI_BASE = (process.env.DIRGHI_BASE || 'https://dirghi-studio.web.id').replace(/\/+$/, '')
 
 function probeRequest(provider: ServerKeyProvider, kunci: string): { url: string; headers: Record<string, string> } {
   const headers = { Authorization: `Bearer ${kunci}`, Accept: 'application/json' }
   if (provider === 'posbot') return { url: `${POSBOT_BASE}/balance`, headers }
   if (provider === 'clipper') return { url: `${CLIPPER_BASE}/me`, headers }
   if (provider === 'kie') return { url: KIE_CREDIT_URL, headers }
+  if (provider === 'dirghi') return { url: `${DIRGHI_BASE}/api/v1/user/balance`, headers }
   return { url: `${SEAVI_BASE}/balance`, headers }
 }
 
@@ -282,6 +294,12 @@ function ringkasanAkun(provider: ServerKeyProvider, raw: any): string | undefine
   }
   // Kie AI: `GET /chat/credit` menjawab sisa kredit akun (bentuk field
   // bervariasi: balance/credit/credits/remaining, kadang di dalam `data`).
+  if (provider === 'dirghi') {
+    const credits = typeof raw.credits === 'number' ? raw.credits : raw.credits_balance
+    if (typeof credits === 'number') bagian.push(`sisa ${credits} kredit Dirghi`)
+    if (typeof raw.max_concurrent === 'number') bagian.push(`maks ${raw.max_concurrent} job bersamaan`)
+    if (typeof raw.active_jobs === 'number') bagian.push(`${raw.active_jobs} job aktif`)
+  }
   if (provider === 'kie') {
     const d = raw?.data && typeof raw.data === 'object' ? raw.data : raw
     for (const f of ['balance', 'credit', 'credits', 'remaining']) {

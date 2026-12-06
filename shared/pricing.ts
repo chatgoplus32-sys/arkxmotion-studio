@@ -735,3 +735,87 @@ export function findClipperUnlimitedPackage(slug?: string | null): ClipperUnlimi
   if (!slug) return undefined
   return CLIPPER_UNLIMITED_PACKAGES.find((plan) => plan.slug === slug)
 }
+
+// ── Dirghi Studio ──────────────────────────────────────────────────────────
+// Wallet Rupiah server-managed. Hanya 14 model Ready yang boleh tampil dan
+// diteruskan relay; model Offline sengaja tidak ada di katalog ini. Motion
+// Control flat Rp1.500/generate. Non-Motion mengikuti tarif kredit provider
+// × Rp1.000/kredit (revisi James 2026-12-06).
+export const DIRGHI_MIN_TOPUP = 10000
+export const DIRGHI_TOPUP_MAX = 5000000
+export const DIRGHI_TOPUP_PRESETS = [10000, 25000, 50000, 100000, 250000, 500000] as const
+export const DIRGHI_CREDIT_PRICE = 1000
+export const DIRGHI_MOTION_PRICE = 1500
+export const DIRGHI_DEFAULT_CHARGE = 1500
+
+export const DIRGHI_READY_MODELS = [
+  'kling_2.6_std',
+  'kling_2.6_pro',
+  'kling_3.0_mc_std',
+  'kling_3.0_mc_pro',
+  'grok_imagine',
+  'wan_3.0_480p_30s',
+  'wan_3.0_720p_20s',
+  'wan_3.0_prime_720p_14s',
+  'wan_3.0_prime_480p_29s',
+  'wan_3.0',
+  'minimax_h3_480p',
+  'minimax_h3_768p',
+  'minimax_h3_1080p',
+  'wan_3.0_ref',
+] as const
+
+export type DirghiReadyModel = (typeof DIRGHI_READY_MODELS)[number]
+
+export const DIRGHI_MODEL_CREDITS: Record<DirghiReadyModel, number> = {
+  'kling_2.6_std': 1.2,
+  'kling_2.6_pro': 2,
+  'kling_3.0_mc_std': 2,
+  'kling_3.0_mc_pro': 2,
+  grok_imagine: 2,
+  'wan_3.0_480p_30s': 3.5,
+  'wan_3.0_720p_20s': 3.5,
+  'wan_3.0_prime_720p_14s': 3.5,
+  'wan_3.0_prime_480p_29s': 3.5,
+  'wan_3.0': 3,
+  minimax_h3_480p: 1,
+  minimax_h3_768p: 1.5,
+  minimax_h3_1080p: 2,
+  'wan_3.0_ref': 3.5,
+}
+
+export const DIRGHI_MODEL_PRICES: Record<DirghiReadyModel, number> = {
+  'kling_2.6_std': DIRGHI_MOTION_PRICE,
+  'kling_2.6_pro': DIRGHI_MOTION_PRICE,
+  'kling_3.0_mc_std': DIRGHI_MOTION_PRICE,
+  'kling_3.0_mc_pro': DIRGHI_MOTION_PRICE,
+  grok_imagine: 2000,
+  'wan_3.0_480p_30s': 3500,
+  'wan_3.0_720p_20s': 3500,
+  'wan_3.0_prime_720p_14s': 3500,
+  'wan_3.0_prime_480p_29s': 3500,
+  'wan_3.0': 3000,
+  minimax_h3_480p: 1000,
+  minimax_h3_768p: 1500,
+  minimax_h3_1080p: 2000,
+  'wan_3.0_ref': 3500,
+}
+
+export function normalizeDirghiModel(model: string | null | undefined): string {
+  const raw = String(model || '').trim()
+  return raw.includes(':') ? (raw.split(':').pop() || raw) : raw
+}
+
+export function isDirghiReadyModel(model: string | null | undefined): model is DirghiReadyModel {
+  return (DIRGHI_READY_MODELS as readonly string[]).includes(normalizeDirghiModel(model))
+}
+
+export function getDirghiCharge(model?: string): number {
+  const id = normalizeDirghiModel(model)
+  return isDirghiReadyModel(id) ? DIRGHI_MODEL_PRICES[id] : DIRGHI_DEFAULT_CHARGE
+}
+
+export function getDirghiPriceRange(): { min: number; max: number } {
+  const values = Object.values(DIRGHI_MODEL_PRICES)
+  return { min: Math.min(...values), max: Math.max(...values) }
+}

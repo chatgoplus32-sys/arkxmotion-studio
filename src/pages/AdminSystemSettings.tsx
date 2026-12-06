@@ -62,7 +62,7 @@ const toPackageForm = (packages?: NexabotPackage[]): NexabotPackageForm[] =>
     days: String(p.days),
   }))
 
-type PpProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse' | 'kie'
+type PpProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse' | 'kie' | 'dirghi'
 
 /** Cermin respons `GET /api/admin/provider-pricing` (lib/providerPricing.ts). */
 interface PpEffective {
@@ -122,6 +122,7 @@ const PP_PROVIDERS: { id: PpProviderId; name: string; desc: string; unit: string
   { id: 'createpulse', name: 'CreatePulse', desc: 'Tarif per generate', unit: 'Rp' },
   { id: 'muse', name: 'MuseAI', desc: 'Tarif chat / gambar / video', unit: 'Rp' },
   { id: 'kie', name: 'Kie AI', desc: 'Tarif per generate Motion Control (Kling 2.6/3.0 & Aa2gen)', unit: 'Rp' },
+  { id: 'dirghi', name: 'Dirghi Studio', desc: 'Motion Rp1.500 flat; non-Motion tarif kredit × Rp1.000', unit: 'Rp' },
 ]
 
 const PP_FORM_KOSONG: PpFormState = { flat: '', default: '', models: {} }
@@ -133,6 +134,7 @@ const ppFormAwal: Record<PpProviderId, PpFormState> = {
   createpulse: { ...PP_FORM_KOSONG },
   muse: { ...PP_FORM_KOSONG },
   kie: { ...PP_FORM_KOSONG },
+  dirghi: { ...PP_FORM_KOSONG },
 }
 
 const ppFormDari = (e?: PpEffective): PpFormState => e
@@ -214,7 +216,7 @@ function ProviderServerKeySection({
   token,
   addToast,
 }: {
-  provider: 'seavi' | 'posbot' | 'clipper'
+  provider: 'seavi' | 'posbot' | 'clipper' | 'dirghi'
   label: string
   token: string | null
   addToast: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void
@@ -3246,6 +3248,7 @@ export default function AdminSystemSettings() {
         <ProviderServerKeySection provider="posbot" label="PosBot" token={token} addToast={addToast} />
 
         <ProviderServerKeySection provider="clipper" label="Clipper" token={token} addToast={addToast} />
+        <ProviderServerKeySection provider="dirghi" label="Dirghi Studio" token={token} addToast={addToast} />
 
         <MuseCredentialsSection token={token} addToast={addToast} />
 

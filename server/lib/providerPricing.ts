@@ -37,11 +37,13 @@ import {
   MUSE_MODEL_PRICES,
   MUSE_DEFAULT_PRICE,
   CLIPPER_CLIP_PRICE,
+  DIRGHI_MODEL_PRICES,
+  DIRGHI_DEFAULT_CHARGE,
 } from '../../shared/pricing.js'
 
-export type ProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse' | 'clipper' | 'kie'
+export type ProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse' | 'clipper' | 'kie' | 'dirghi'
 
-export const PROVIDER_IDS: ProviderId[] = ['seavi', 'posbot', 'runninghub', 'createpulse', 'muse', 'clipper', 'kie']
+export const PROVIDER_IDS: ProviderId[] = ['seavi', 'posbot', 'runninghub', 'createpulse', 'muse', 'clipper', 'kie', 'dirghi']
 
 interface ProviderPriceConfig {
   flat?: number | null
@@ -61,6 +63,7 @@ const LIMITS: Record<ProviderId, { min: number; max: number }> = {
   muse: { min: 1, max: 10_000_000 }, // Rp
   clipper: { min: 1, max: 10_000_000 }, // Rp per klip
   kie: { min: 1, max: 10_000_000 }, // Rp per generate Motion Control
+  dirghi: { min: 1, max: 10_000_000 }, // Rp per generate
 }
 
 const SPECS: Record<
@@ -82,6 +85,7 @@ const SPECS: Record<
   // lihat shared/pricing.ts); admin bisa mengubah satu-satu di Harga Token
   // & Wallet.
   kie: { kind: 'model', default: KIE_CHARGE, models: KIE_MODEL_PRICES },
+  dirghi: { kind: 'model', default: DIRGHI_DEFAULT_CHARGE, models: DIRGHI_MODEL_PRICES },
 }
 
 const MAX_MODELS = 2000

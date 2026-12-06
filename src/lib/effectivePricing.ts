@@ -10,7 +10,7 @@
 // jangan menebak harga, pakai fallback kode apa adanya.
 import { useEffect, useState } from 'react'
 
-export type EffProvider = 'seavi' | 'posbot' | 'runninghub' | 'createpulse'
+export type EffProvider = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'dirghi'
 
 export interface ProviderEffective {
   models: Record<string, number>
@@ -30,6 +30,7 @@ const EMPTY: Record<EffProvider, ProviderEffective> = {
   posbot: { models: {}, defaultCharge: 1000 },
   runninghub: { models: {}, defaultCharge: 2500 },
   createpulse: { models: {}, defaultCharge: 1500 },
+  dirghi: { models: {}, defaultCharge: 1500 },
 }
 
 const ambilNomor = (v: unknown, fallback: number): number => {
@@ -62,6 +63,7 @@ export function refreshEffectivePricing(): Promise<Record<EffProvider, ProviderE
         posbot: parseProvider(providers.posbot, EMPTY.posbot),
         runninghub: parseProvider(providers.runninghub, EMPTY.runninghub),
         createpulse: parseProvider(providers.createpulse, EMPTY.createpulse),
+        dirghi: parseProvider(providers.dirghi, EMPTY.dirghi),
       }
       cache = { at: Date.now(), data }
       return data

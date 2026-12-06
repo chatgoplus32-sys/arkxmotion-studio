@@ -16,7 +16,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 const router = Router()
 router.use(authenticateToken)
 
-const PROVIDERS = new Set(['nexabot', 'posbot'])
+const PROVIDERS = new Set(['nexabot', 'posbot', 'dirghi'])
 /** Job lebih tua dari ini dianggap basi dan tidak ditawarkan untuk resume. */
 export const RESUME_MAX_AGE_MS = 24 * 60 * 60 * 1000
 /**

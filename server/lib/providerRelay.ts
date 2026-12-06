@@ -35,6 +35,7 @@ const CONSUMING_PATH: Record<ServerKeyProvider, RegExp> = {
   // submit/upload/status/credit) — pola ini tidak dipakai di sini, tapi
   // entri harus ada supaya tipe ServerKeyProvider lengkap.
   kie: /^$/,
+  dirghi: /^video\/generate\/?$/,
 }
 
 export function isConsumingRequest(provider: ServerKeyProvider, method: string, subpath: string): boolean {

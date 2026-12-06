@@ -27,6 +27,8 @@ import { WEAVY_MOTION_MODELS, WEAVY_MOTION_PROMPT, weavyUpstreamModel } from '@/
 import { AA2_MOTION_MODELS, aa2MotionCredits, aa2MotionPrompt } from '@/lib/aa2Motion'
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet } from '@/lib/posbotWallet'
 import { fetchKieWallet, chargeKieWallet, refundKieWallet } from '@/lib/kieWallet'
+import { getDirghiSpec, buildDirghiPayload, submitDirghiGeneration, pollDirghiStatus, fetchDirghiBalance, DirghiJobFailed, DirghiSubmitError, DirghiMonitoringInterrupted } from '@/lib/dirghi'
+import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet } from '@/lib/dirghiWallet'
 import { isServerKey } from '@/lib/providerServerKey'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
@@ -140,12 +142,18 @@ const PROVIDERS = {
     ...EMIX_KIE_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
     ...AA2_MOTION_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
   ] },
+  dirghi: { name: 'Dirghi Studio', models: [
+    { key: 'dg:kling_2.6_std', label: 'Kling MC 2.6 Standard · 720p · 30 dtk (Dirghi)', cr: 1500 },
+    { key: 'dg:kling_2.6_pro', label: 'Kling MC 2.6 Pro · 1080p · 30 dtk (Dirghi)', cr: 1500 },
+    { key: 'dg:kling_3.0_mc_std', label: 'Kling MC 3.0 Standard · 720p · 30 dtk (Dirghi)', cr: 1500 },
+    { key: 'dg:kling_3.0_mc_pro', label: 'Kling MC 3.0 Pro · 1080p · 30 dtk (Dirghi)', cr: 1500 },
+  ] },
 }
 
 // Provider yang tersedia di halaman Motion Control.
 // Weavy sengaja tidak masuk daftar untuk sementara — lihat catatan di
 // providerManager.ts (HIDDEN_PROVIDERS). Kode jalur Weavy tetap ada.
-const MOTION_PROVIDER_IDS = ['runninghub', 'seavi', 'posbot', 'emix', 'kie'] as const
+const MOTION_PROVIDER_IDS = ['runninghub', 'seavi', 'posbot', 'emix', 'kie', 'dirghi'] as const
 type MotionProviderId = (typeof MOTION_PROVIDER_IDS)[number]
 
 const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: string; note: string; recommended?: boolean }> = {
@@ -175,6 +183,11 @@ const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: st
     tagline: 'Bayar pakai saldo Rupiah Kie AI',
     note: 'Tanpa API key — top up saldo Kie AI (Rp 1.500/generate, harga bisa diubah admin di System Settings) dan generate pakai token master Kie dari pool operator. Kalau punya API key Kie AI sendiri, tetap bisa dipakai dan tagihan mengikuti akun Kie itu.',
   },
+  dirghi: {
+    name: 'Dirghi Studio',
+    tagline: 'Bayar pakai saldo Rupiah Dirghi',
+    note: 'Server-managed — tanpa API key member. Top up saldo Dirghi, lalu generate Motion Control Rp 1.500/generate dari foto karakter + video referensi. Job gagal terminal direfund; hasil dipakai apa adanya dari Dirghi.',
+  },
 }
 
 // Default model tiap provider: pilih yang paling murah, bukan yang pertama di daftar.
@@ -184,6 +197,7 @@ const MOTION_RECOMMENDED_MODEL: Record<MotionProviderId, string> = {
   posbot: 'pb:motion_control_std',
   emix: 'emix:kling-3.0-motion',
   kie: 'kie:kling-2.6-motion',
+  dirghi: 'dg:kling_3.0_mc_std',
 }
 
 // Aksi charge yang dipakai tiap key RunningHub di menu ini — harga efektifnya
@@ -226,13 +240,17 @@ const SIMPLE_MODEL_LABELS: Record<string, string> = {
   'wv:wvmc26p': 'KLING V2.6 PRO · Weavy',
   'wv:wvmc30s': 'KLING V3.0 STANDARD · Weavy',
   'wv:wvmc30p': 'KLING V3.0 PRO · Weavy',
+  'dg:kling_2.6_std': 'Kling MC 2.6 Standard · 720p · 30 detik',
+  'dg:kling_2.6_pro': 'Kling MC 2.6 Pro · 1080p · 30 detik',
+  'dg:kling_3.0_mc_std': 'Kling MC 3.0 Standard · 720p · 30 detik',
+  'dg:kling_3.0_mc_pro': 'Kling MC 3.0 Pro · 1080p · 30 detik',
 }
 
 /** Terapkan override harga admin ke daftar model Seavi/PosBot di menu ini. */
 function withEffectivePrices<M extends { key: string; cr: number }>(providerId: string, models: M[]): M[] {
-  if (providerId !== 'seavi' && providerId !== 'posbot') return models
+  if (providerId !== 'seavi' && providerId !== 'posbot' && providerId !== 'dirghi') return models
   return models.map((m) => {
-    const ov = overrideFor(providerId as 'seavi' | 'posbot', m.key.split(':')[1])
+    const ov = overrideFor(providerId as 'seavi' | 'posbot' | 'dirghi', m.key.split(':')[1])
     return ov == null ? m : { ...m, cr: ov }
   })
 }
@@ -250,8 +268,8 @@ function motionModelLabel(
     : 2500
   const price = providerId === 'seavi'
     ? `${model.cr} token`
-    : providerId === 'posbot'
-      ? formatPosbotRupiah(model.cr)
+    : providerId === 'posbot' || providerId === 'dirghi'
+      ? formatRp(model.cr)
       : providerId === 'runninghub'
         ? `${formatRp(rhPrice)}/generate`
         : providerId === 'kie'
@@ -343,6 +361,8 @@ export default function MotionPage() {
   const [posbotBalance, setPosbotBalance] = useState<number | null>(null)
   // Saldo Rupiah wallet Kie AI user (deduct per slot saat generate lewat token server).
   const [kieWallet, setKieWallet] = useState<{ balance: number; charge?: number } | null>(null)
+  const [dirghiBalance, setDirghiBalance] = useState<number | null>(null)
+  const [dirghiServerReason, setDirghiServerReason] = useState<string | null>(null)
 
   const { fetchMaintenance } = useProviderManager()
 
@@ -382,6 +402,18 @@ export default function MotionPage() {
     fetchKieWallet(authToken)
       .then((w) => { if (alive && w) setKieWallet({ balance: w.balance, charge: w.charge }) })
       .catch(() => {})
+    return () => { alive = false }
+  }, [provider, authToken])
+
+  useEffect(() => {
+    if (provider !== 'dirghi') { setDirghiBalance(null); setDirghiServerReason(null); return }
+    if (!authToken) return
+    let alive = true
+    fetchDirghiWallet(authToken).then((w) => {
+      if (!alive || !w) return
+      setDirghiBalance(w.balance)
+      setDirghiServerReason(w.server_key?.reason || null)
+    }).catch(() => {})
     return () => { alive = false }
   }, [provider, authToken])
 
@@ -808,6 +840,116 @@ export default function MotionPage() {
     }
 
     try {
+      if (provider === 'dirghi') {
+        const spec = getDirghiSpec(modelKey.replace(/^dg:/, ''))
+        if (!spec || spec.category !== 'motion') throw new Error('Model Dirghi Motion tidak dikenal')
+        if (!authToken) throw new Error('Login dulu untuk memakai Dirghi Studio (server-managed, tanpa API key member).')
+        if (finalPrompt.length > spec.promptMax) throw new Error(`Prompt maksimal ${spec.promptMax} karakter (saat ini ${finalPrompt.length})`)
+
+        // Hormati concurrency upstream sebisa mungkin: slot diproses
+        // berurutan, dan sebelum batch cek active/max. 429 tetap ditangani
+        // client dengan retry tiket yang sama sebelum task terbentuk.
+        const upstream = await fetchDirghiBalance().catch(() => null)
+        if (upstream?.ok && upstream.maxConcurrent && (upstream.activeJobs ?? 0) >= upstream.maxConcurrent) {
+          addLog(`⏳ Antrean Dirghi penuh (${upstream.activeJobs}/${upstream.maxConcurrent}); submit tetap dicoba berurutan dan 429 akan di-retry aman.`, 'warn')
+        }
+
+        const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
+        let uploadNo = 0
+        for (const slot of filledSlots) {
+          uploadNo++
+          updateSlotStatus(slot.id, 'uploading img...')
+          const normImg = await normalizeImage(slot.image!, (msg) => addLog(`#${uploadNo} ${msg}`))
+          const imageUrl = await uploadToCatbox(normImg, 'image', (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          addLog(`#${uploadNo} ✅ Gambar ✓`, 'success')
+          updateSlotStatus(slot.id, 'uploading vid...')
+          const compVid = await compressVideo(slot.video!, 4, (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          const videoUrl = await uploadToCatbox(compVid, 'video', (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          addLog(`#${uploadNo} ✅ Video ✓`, 'success')
+          prepared.push({ slot, n: uploadNo, imageUrl, videoUrl })
+        }
+
+        buildDirghiPayload(spec, {
+          imageUrls: [prepared[0].imageUrl], videoUrls: [prepared[0].videoUrl], prompt: finalPrompt,
+        })
+
+        let okCount = 0
+        let unresolvedCount = 0
+        for (const item of prepared) {
+          const { slot, n, imageUrl, videoUrl } = item
+          let batchId: string | null = null
+          let chargeId: number | null = null
+          try {
+            const payload = buildDirghiPayload(spec, {
+              imageUrls: [imageUrl], videoUrls: [videoUrl], prompt: finalPrompt,
+            })
+            if (authRole !== 'admin') {
+              const charge = await chargeDirghiWallet(authToken, spec.id, 1)
+              batchId = charge.batchId
+              chargeId = charge.usageId ?? null
+              setDirghiBalance(charge.balance)
+              addLog(`💰 #${n} ${formatRp(charge.deducted)} dipotong · sisa ${formatRp(charge.balance)}`, 'info')
+            }
+            updateSlotStatus(slot.id, 'processing', 'Mengirim ke Dirghi Studio...')
+            const submitted = await submitDirghiGeneration(payload, chargeId)
+            const taskId = submitted.taskId
+            addLog(`#${n} ✅ Job Dirghi dibuat ✓ ${taskId}`, 'success')
+            const { url } = await pollDirghiStatus(taskId, {
+              onLog: (msg, level) => addLog(`#${n} ${msg}`, level as any),
+              onStatus: (text, pct) => updateSlotStatus(slot.id, 'processing', `${text} ${Math.round(pct || 0)}%`),
+            })
+            updateSlotStatus(slot.id, 'done')
+            addLog(`#${n} ✅ Selesai ✓`, 'success')
+            okCount++
+            const rid = `dirghi-mc-${taskId}`
+            addResult({
+              id: rid, url, prompt: finalPrompt || '(motion control)', date: new Date().toISOString(),
+              page: 'motion', provider: 'dirghi', model: spec.label,
+            })
+            persistResultToR2(rid, url)
+            setProgress(Math.round(((okCount + unresolvedCount) / prepared.length) * 100))
+          } catch (slotErr: any) {
+            const refundable = slotErr instanceof DirghiJobFailed ||
+              (slotErr instanceof DirghiSubmitError && slotErr.beforeTask)
+            const unresolved = slotErr instanceof DirghiMonitoringInterrupted ||
+              (slotErr instanceof DirghiSubmitError && !slotErr.beforeTask)
+            if (refundable && batchId && authToken) {
+              const refunded = await refundDirghiWallet(authToken, { batch_id: batchId })
+              if (refunded != null) {
+                setDirghiBalance(refunded)
+                addLog(`💸 #${n} saldo Dirghi dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn')
+              }
+            }
+            if (unresolved) {
+              unresolvedCount++
+              updateSlotStatus(slot.id, 'error', 'Belum jelas — jangan generate ulang slot ini')
+              addLog(`#${n} ⚠️ ${slotErr?.message || 'Hasil Dirghi belum jelas'} Saldo tidak di-refund dan slot tidak di-submit ulang.`, 'warn')
+            } else {
+              updateSlotStatus(slot.id, 'error', slotErr?.message || 'Gagal')
+              addLog(`#${n} ❌ ${slotErr?.message || 'Gagal'}`, 'error')
+            }
+          }
+        }
+        if (okCount > 0) successRef.current = true
+        addLog(okCount > 0 ? `Selesai — ${okCount} video${unresolvedCount ? ` · ${unresolvedCount} belum jelas` : ''}` : 'Tidak ada video yang berhasil', okCount > 0 ? 'success' : 'error')
+        if (logId) {
+          if (okCount > 0) logGenerationComplete(logId, { status: 'completed', duration_ms: Date.now() - startTime })
+          else logGenerationFailed(logId, unresolvedCount ? 'Job Dirghi belum jelas hasilnya' : 'Tidak ada video yang berhasil', Date.now() - startTime)
+        }
+        const segar = await fetchDirghiWallet(authToken).catch(() => null)
+        if (segar) { setDirghiBalance(segar.balance); setDirghiServerReason(segar.server_key?.reason || null) }
+        return
+      }
+
       if (provider === 'posbot') {
         const spec = getPosbotSpec(modelKey.replace(/^pb:/, ''))
         if (!spec) throw new Error('Model PosBot tidak dikenal')
@@ -2784,8 +2926,8 @@ export default function MotionPage() {
                     const minPrice = Math.min(...withEffectivePrices(id, PROVIDERS[id].models).map((m) => m.cr))
                     const priceLine = id === 'seavi'
                       ? `Mulai ${minPrice} token / video`
-                      : id === 'posbot'
-                        ? `Mulai ${formatPosbotRupiah(minPrice)} / video`
+                      : id === 'posbot' || id === 'dirghi'
+                        ? `Mulai ${formatRp(minPrice)} / video`
                         : (id as string) === 'markastools'
                           ? 'Langganan MarkasTools'
                           : id === 'runninghub'
@@ -2807,7 +2949,7 @@ export default function MotionPage() {
                           <span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg ${
                             isActive ? 'bg-primary/20 text-primary' : 'bg-card text-muted-foreground'
                           }`}>
-                            {id === 'seavi' || id === 'posbot'
+                            {id === 'seavi' || id === 'posbot' || id === 'dirghi'
                               ? <Coins className="h-4 w-4" />
                               : <Zap className="h-4 w-4" />}
                           </span>
@@ -2879,7 +3021,7 @@ export default function MotionPage() {
 
               <MaintenanceBanner providerId={provider} />
 
-              {provider !== 'seavi' && provider !== 'posbot' && (
+              {provider !== 'seavi' && provider !== 'posbot' && provider !== 'dirghi' && (
                 <div>
                   <Label>Character Orientation</Label>
                   <Select
@@ -2916,7 +3058,7 @@ export default function MotionPage() {
                     />
                   </div>
 
-                  {provider !== 'seavi' && (
+                  {provider !== 'seavi' && provider !== 'dirghi' && (
                     <div>
                       <Label>Negative Prompt (opsional)</Label>
                       <Textarea
@@ -2930,7 +3072,7 @@ export default function MotionPage() {
                 </>
               )}
 
-              {provider !== 'seavi' && provider !== 'posbot' && (
+              {provider !== 'seavi' && provider !== 'posbot' && provider !== 'dirghi' && (
               <label className="flex items-center gap-2.5 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -3076,6 +3218,12 @@ export default function MotionPage() {
                   Saldo Kie AI dipakai dari wallet <Link to="/topup/kie" className="text-primary hover:underline">Top Up Kie AI</Link> — generate memakai token master dari pool operator. Kalau punya API key Kie AI sendiri di menu <Link to="/providers" className="text-primary hover:underline">Kelola Token</Link>, tagihan mengikuti akun Kie itu dan saldo tidak dipotong.
                 </p>
               )}
+              {provider === 'dirghi' && (
+                <p className="text-[11px] text-muted-foreground">
+                  Saldo Dirghi dipakai dari wallet <Link to="/topup/dirghi" className="text-primary hover:underline">Top Up Dirghi</Link> — server-managed, tanpa API key member. Motion Control {formatRp(currentModel.cr)}/generate.
+                  {dirghiServerReason ? <span className="block mt-1 text-amber-500">{dirghiServerReason}</span> : null}
+                </p>
+              )}
 
 <Button
                 onClick={handleGenerate}
@@ -3126,8 +3274,8 @@ export default function MotionPage() {
                 <span>
                   {provider === 'seavi' ? (
                     <>Total: <span className="text-foreground font-mono font-semibold">{totalCredits.toLocaleString()}</span> token ({filledSlots} × {currentModel.cr} token)</>
-                  ) : provider === 'posbot' ? (
-                    <>Total: <span className="text-foreground font-mono font-semibold">{formatPosbotRupiah(totalCredits)}</span> ({filledSlots} × {formatPosbotRupiah(currentModel.cr)})</>
+                  ) : provider === 'posbot' || provider === 'dirghi' ? (
+                    <>Total: <span className="text-foreground font-mono font-semibold">{formatRp(totalCredits)}</span> ({filledSlots} × {formatRp(currentModel.cr)})</>
                   ) : provider === 'runninghub' ? (
                     <>Total: <span className="text-foreground font-mono font-semibold">{formatRp(rhTotalCost)}</span> ({filledSlots} × {formatRp(rhCurrentCost)}/generate)</>
                   ) : provider === 'markastools' ? (
@@ -3164,6 +3312,10 @@ export default function MotionPage() {
                   >
                     <Coins className="h-3 w-3" /> {posbotBalance == null ? '…' : formatPosbotRupiah(posbotBalance)}
                   </span>
+                ) : provider === 'dirghi' && authRole !== 'admin' ? (
+                  <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${(dirghiBalance ?? 0) >= totalCredits ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400' : 'border-red-500/40 bg-red-500/10 text-red-400'}`}>
+                    <Coins className="h-3 w-3" /> {dirghiBalance == null ? '…' : formatRp(dirghiBalance)}
+                  </span>
                 ) : provider === 'kie' && authRole !== 'admin' ? (
                   <span
                     className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${
@@ -3174,7 +3326,7 @@ export default function MotionPage() {
                   >
                     <Coins className="h-3 w-3" /> {kieWallet == null ? '…' : formatRp(kieWallet.balance)}
                   </span>
-                ) : provider !== 'seavi' && provider !== 'posbot' && provider !== 'emix' && provider !== 'kie' ? (
+                ) : provider !== 'seavi' && provider !== 'posbot' && provider !== 'emix' && provider !== 'kie' && provider !== 'dirghi' ? (
                   <BalanceBadge provider={provider} required={totalCredits} />
                 ) : null}
               </div>
@@ -3191,6 +3343,11 @@ export default function MotionPage() {
               {provider === 'kie' && authRole !== 'admin' && authToken && (kieWallet?.balance ?? 0) < kieTotalCost && (
                 <Link to="/topup/kie" className="text-center text-[11px] font-medium text-primary hover:underline">
                   Top Up Saldo Kie AI →
+                </Link>
+              )}
+              {provider === 'dirghi' && authRole !== 'admin' && authToken && (dirghiBalance ?? 0) < totalCredits && (
+                <Link to="/topup/dirghi" className="text-center text-[11px] font-medium text-primary hover:underline">
+                  Top Up Saldo Dirghi →
                 </Link>
               )}
             </div>

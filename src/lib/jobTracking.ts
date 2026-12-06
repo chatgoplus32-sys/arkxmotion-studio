@@ -53,7 +53,7 @@ function halamanSekarang(): GenerationPage | '' {
 
 /** Catat job supaya bisa dilanjutkan dari tab/perangkat lain. Best-effort. */
 export async function trackGenerationJob(input: {
-  provider: 'nexabot' | 'posbot'
+  provider: 'nexabot' | 'posbot' | 'dirghi'
   jobId: string
   prompt?: string
   /**
@@ -89,7 +89,7 @@ export async function trackGenerationJob(input: {
 
 /** Tandai job selesai (beserta URL hasil) atau gagal. Best-effort. */
 export async function finishGenerationJob(input: {
-  provider: 'nexabot' | 'posbot'
+  provider: 'nexabot' | 'posbot' | 'dirghi'
   jobId: string
   status: 'done' | 'failed' | 'pending'
   resultUrl?: string
@@ -97,7 +97,7 @@ export async function finishGenerationJob(input: {
 }): Promise<void> {
   aktif.delete(keyOf(input.provider, input.jobId))
   // Job selesai → pasangan potongan (kalau ada) tidak lagi diperlukan.
-  clearResumeCharge(input.provider === 'posbot' ? 'posbot' : 'nexabot', input.jobId)
+  clearResumeCharge(input.provider, input.jobId)
   try {
     await apiFetch(`/${input.provider}/${input.jobId}`, {
       method: 'PATCH',
@@ -124,7 +124,8 @@ async function klaim(provider: string, jobId: string): Promise<boolean> {
 /** Kembalikan saldo potongan yang dipasangkan ke job ini (jalur resume gagal). */
 async function refundResumeCharge(provider: string, jobId: string): Promise<void> {
   const isPos = provider === 'posbot'
-  const charged = takeResumeCharge(isPos ? 'posbot' : 'nexabot', jobId)
+  const isDirghi = provider === 'dirghi'
+  const charged = takeResumeCharge(isDirghi ? 'dirghi' : isPos ? 'posbot' : 'nexabot', jobId)
   if (!charged) return
   const token = tokenSekarang()
   if (!token) return
@@ -136,7 +137,7 @@ async function refundResumeCharge(provider: string, jobId: string): Promise<void
   if (!body) return
 
   try {
-    await fetch(`/api/${isPos ? 'posbot' : 'nexabot'}/refund`, {
+    await fetch(isDirghi ? '/api/dirghi-wallet/refund' : `/api/${isPos ? 'posbot' : 'nexabot'}/refund`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
@@ -169,7 +170,7 @@ export async function resumePendingGenerationJobs(): Promise<void> {
     const taskId = page in GENERATION_PAGE_PATH
       ? startGenerationTask({
           page,
-          model: `${job.provider === 'posbot' ? 'PosBot' : 'NexaBot'} · lanjut`,
+          model: `${job.provider === 'posbot' ? 'PosBot' : job.provider === 'dirghi' ? 'Dirghi Studio' : 'NexaBot'} · lanjut`,
           prompt: job.prompt || '',
           provider: job.provider,
         })
@@ -185,6 +186,11 @@ export async function resumePendingGenerationJobs(): Promise<void> {
         if (!saved.ok || !saved.url) throw new Error(saved.error || 'Hasil tidak bisa disimpan')
         dismissResumeFailure(job.job_id)
         tambahHasil(job, saved.url)
+      } else if (job.provider === 'dirghi') {
+        const { pollDirghiStatus } = await import('@/lib/dirghi')
+        const { url } = await pollDirghiStatus(job.job_id, { maxTotalMs: 15 * 60 * 1000 })
+        dismissResumeFailure(job.job_id)
+        tambahHasil(job, url)
       } else if (job.provider === 'posbot') {
         const { pollPosbotStatus } = await import('@/lib/posbot')
         // Kunci server: relay yang memasang kunci PosBot milik operator, klien
@@ -205,6 +211,7 @@ export async function resumePendingGenerationJobs(): Promise<void> {
       const terminal =
         err?.name === 'NexabotJobFailed' ||
         err?.name === 'PosbotJobFailed' ||
+        err?.name === 'DirghiJobFailed' ||
         jobNotFound
       const pesan = terminal
         ? (err?.message || 'Job gagal')
@@ -226,7 +233,7 @@ export async function resumePendingGenerationJobs(): Promise<void> {
         })
       }
       await finishGenerationJob({
-        provider: job.provider === 'posbot' ? 'posbot' : 'nexabot',
+        provider: job.provider === 'posbot' || job.provider === 'dirghi' ? job.provider : 'nexabot',
         jobId: job.job_id,
         status: terminal ? 'failed' : 'pending',
         error: pesan,
@@ -257,5 +264,6 @@ function tambahHasil(job: any, url: string) {
     prompt: job.prompt || '',
     date: new Date().toISOString(),
     page: (job.page || 'video-edit') as GenerationPage,
+    provider: job.provider,
   })
 }

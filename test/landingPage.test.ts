@@ -105,7 +105,7 @@ test('FAB WhatsApp: disembunyikan selama visitor aktif menggulir', () => {
   assert.ok(LANDING.includes('setTimeout(() => setScrolling(false), 700)'), 'debounce tampil lagi setelah guliran berhenti tidak ditemukan')
 })
 
-// 5. Angka provider konsisten dan dihitung dari PROVIDER_CONFIGS (23).
+// 5. Angka provider konsisten dan dihitung dari PROVIDER_CONFIGS (24).
 test('jumlah provider: tidak ada lagi angka basi "20 provider" / "8 provider"', () => {
   assert.ok(!INDEX_HTML.includes('20 provider'), 'index.html masih menyebut 20 provider')
   assert.ok(!ROUTE_META.includes('20 provider'), 'RouteMeta masih menyebut 20 provider')

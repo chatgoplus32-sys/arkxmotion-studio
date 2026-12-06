@@ -444,6 +444,29 @@ async function checkPosbot(): Promise<ProviderHealth> {
   }
 }
 
+async function checkDirghi(): Promise<ProviderHealth> {
+  const appToken = typeof window === 'undefined' ? null : localStorage.getItem('arkxmotion_token')
+  if (!appToken) {
+    return { provider: 'dirghi', status: 'nokey', detail: 'Login untuk memakai saldo Dirghi', checkedAt: Date.now() }
+  }
+  try {
+    const { latencyMs, res } = await probe('/api/public/dirghi/balance', {
+      method: 'GET',
+      headers: { 'X-App-Token': appToken },
+    })
+    const json = await res.json().catch(() => null)
+    if (res.ok && json?.success === true) {
+      const max = Number(json.max_concurrent)
+      const active = Number(json.active_jobs)
+      const label = Number.isFinite(max) && max > 0 ? `Antrean ${Number.isFinite(active) ? active : 0}/${max}` : 'Server aktif'
+      return { provider: 'dirghi', status: 'online', latencyMs, detail: label, creditsLabel: label, checkedAt: Date.now() }
+    }
+    return { provider: 'dirghi', status: 'down', latencyMs, detail: json?.error || `HTTP ${res.status}`, checkedAt: Date.now() }
+  } catch (err: any) {
+    return { provider: 'dirghi', status: 'down', detail: err?.message || 'Tidak terhubung', checkedAt: Date.now() }
+  }
+}
+
 const CHECKERS: Record<string, () => Promise<ProviderHealth>> = {
   runninghub: checkRunningHub,
   roboneo: checkRoboneo,
@@ -456,6 +479,7 @@ const CHECKERS: Record<string, () => Promise<ProviderHealth>> = {
   omni: checkOmni,
   seavi: checkSeavi,
   posbot: checkPosbot,
+  dirghi: checkDirghi,
 }
 
 /** Provider yang punya probe live. Lainnya (mis. wavespeed) ditampilkan via status key. */

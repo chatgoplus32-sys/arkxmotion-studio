@@ -55,6 +55,7 @@ import { parseNexabotCookieInput, parseNexabotApiKeyInput } from '@/lib/nexabot'
 import { NEXABOT_CHECK_TIMEOUT_MS } from '@/lib/nexabot-constants'
 import { fetchSeaviBalance } from '@/lib/seavi'
 import { fetchPosbotBalance } from '@/lib/posbot'
+import { fetchDirghiBalance } from '@/lib/dirghi'
 import { fetchFreebeatCredits } from '@/lib/freebeat'
 import { checkEmixKieKey } from '@/lib/emixKie'
 import { refreshNexabotSessionMonitor } from '@/lib/nexabotSessionMonitor'
@@ -79,6 +80,7 @@ const PROVIDER_COLORS: Record<string, string> = {
   markastools: '#7fd3ff',
   freebeat: '#F5C542',
   posbot: '#14b8a6',
+  dirghi: '#d946ef',
   clipper: '#f59e0b',
   omni: '#8B5CF6',
   weavy: '#0ea5e9',
@@ -110,6 +112,7 @@ function extractMfTokens(text: string): string[] {
 function topupCta(provider: string): { route: string; label: string } {  if (provider === 'createpulse') return { route: '/topup/createpulse', label: 'Topup CreatePulse' }
   if (provider === 'seavi') return { route: '/topup/seavi', label: 'Topup Seavi' }
   if (provider === 'posbot') return { route: '/topup/posbot', label: 'Topup PosBot' }
+  if (provider === 'dirghi') return { route: '/topup/dirghi', label: 'Topup Dirghi Studio' }
   if (provider === 'runninghub') return { route: '/topup/kie', label: 'Top Up Kie AI (pengganti RunningHub)' }
   if (provider === 'clipper') return { route: '/topup/clipper', label: 'Topup Clipper' }
   if (provider === 'nexabot') return { route: '/topup/nexabot', label: 'Topup NexaBot' }
@@ -138,6 +141,7 @@ const PROVIDER_LIST = [
   { key: 'weavy', label: 'Weavy', desc: 'AI video generation platform (Kling, Sora, dan lainnya) — paste JWT token atau API key Weavy.' },
   { key: 'omni', label: 'Omni (Google Gemini)', desc: 'Omni (omni-1.2-flash) via freebeat.ai — generate video 15 detik dari teks. Kredit dipotong langsung di akun freebeat.' },
   { key: 'emix', label: 'Emix AI', desc: 'Kling 3.0 & 2.6 Motion Control via api.emix.ai — API key milik member, tagihan mengikuti akun Emix AI.' },
+  { key: 'dirghi', label: 'Dirghi Studio', desc: 'Kling Motion Control, Grok, Wan 3.0, Wan Ref, dan MiniMax H3 — hanya model Ready. API key diatur admin; member top up saldo Rupiah.' },
   { key: 'kie', label: 'Kie AI', desc: 'Kling 3.0 & 2.6 Motion Control via api.kie.ai — top up saldo Kie AI lalu generate pakai token master dari pool operator, atau pakai API key milik member (tagihan mengikuti akun Kie AI).' },
 ] as const
 
@@ -170,6 +174,7 @@ const SERVER_KEY_PROVIDERS: Record<string, { label: string; route: string; cost:
   seavi: { label: 'Seavi', route: '/topup/seavi', cost: 'Biaya tiap generate dipotong dari saldo Seavi sesuai model yang dipilih.' },
   posbot: { label: 'PosBot', route: '/topup/posbot', cost: 'Biaya tiap generate dipotong dari saldo PosBot sesuai model yang dipilih; job gagal direfund otomatis.' },
   runninghub: { label: 'RunningHub', route: '/topup/kie', cost: 'Top up RunningHub dihentikan sementara — provider sudah tidak aktif (KOID). Saldo lama dimigrasi ke Kie AI; top up & generate dilanjutkan di Kie AI (Rp 1.500/generate).' },
+  dirghi: { label: 'Dirghi Studio', route: '/topup/dirghi', cost: 'Motion Control Rp1.500/generate; model lain mengikuti tarif kredit provider × Rp1.000. Job gagal direfund otomatis.' },
   clipper: { label: 'Clipper', route: '/topup/clipper', cost: 'Analisis link gratis. Tiap render klip dipotong Rp 700/klip dari saldo Clipper member atau gratis selama Paket Unlimited Harian aktif. Admin memakai saldo server Rp 200/klip. Render gagal direfund otomatis.', toolRoute: '/tools/clipper', toolLabel: 'Buka Tool Clipper' },
 }
 
@@ -1202,6 +1207,7 @@ export default function ProvidersPage() {
       posbot: 'posbot',
       omni: 'omni',
       clipper: 'clipper',
+      dirghi: 'dirghi',
     }
     const providerId = providerMap[selectedProvider]
     return providerId ? isProviderMaintenance(providerId) : false
@@ -1226,6 +1232,7 @@ export default function ProvidersPage() {
       posbot: 'posbot',
       omni: 'omni',
       clipper: 'clipper',
+      dirghi: 'dirghi',
       weavy: 'weavy',
     }
     const providerId = providerMap[selectedProvider]
@@ -2060,6 +2067,19 @@ export default function ProvidersPage() {
         return { state: 'failed', detail: 'Error checking token' }
       }
     }
+    if (selectedProvider === 'dirghi') {
+      try {
+        const result = await fetchDirghiBalance()
+        if (result.ok) {
+          return result.creditsAvailable === false
+            ? { state: 'empty', balance: 0, detail: 'Kredit server Dirghi habis — hubungi admin' }
+            : { state: 'active', detail: 'Server Dirghi aktif' }
+        }
+        return { state: 'unknown', detail: result.error || 'Gagal cek saldo Dirghi Studio' }
+      } catch {
+        return { state: 'failed', detail: 'Error checking Dirghi Studio' }
+      }
+    }
     if (selectedProvider === 'weavy') {
       // Weavy mem-blok IP datacenter (VPS) via Cloudflare WAF, jadi saldo dicek
       // dari browser member. Token JWT dipakai langsung; refresh token (AMf-…)
@@ -2568,6 +2588,7 @@ export default function ProvidersPage() {
                     posbot: 'posbot',
                     omni: 'omni',
                     clipper: 'clipper',
+                    dirghi: 'dirghi',
                     weavy: 'weavy',
                   }
                   const providerId = providerMap[p.key]

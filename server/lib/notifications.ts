@@ -59,6 +59,7 @@ export interface JobUntukNotifikasi {
 const LABEL_PROVIDER: Record<string, string> = {
   nexabot: 'NexaBot',
   posbot: 'PosBot',
+  dirghi: 'Dirghi Studio',
 }
 
 function labelProvider(provider: string): string {

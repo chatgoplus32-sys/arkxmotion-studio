@@ -1,5 +1,6 @@
 import type { ProviderId } from '@/stores/providerManager'
 import { LEONARDO_VIDEO_MODELS } from '@/lib/leonardo-video'
+import { dirghiModelsByCategory } from '@/lib/dirghi'
 
 export interface ModelOption {
   value: string
@@ -210,6 +211,13 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
   emix: [],
   kie: [],
   clipper: [],
+  dirghi: dirghiModelsByCategory('video').map((m) => ({
+    value: `dg:${m.id}`,
+    label: `${m.label} (Dirghi)`,
+    cr: m.price,
+    provider: 'dirghi' as ProviderId,
+    apiModel: m.id,
+  })),
 }
 
 export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: string; label: string; mult: number; duration: number; cr?: number; resolution?: string; sound?: string; sizeTier?: string }>>> = {
@@ -750,6 +758,17 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
   emix: {},
   kie: {},
   clipper: {},
+  dirghi: Object.fromEntries(dirghiModelsByCategory('video').map((m) => [
+    `dg:${m.id}`,
+    (m.durations?.length ? m.durations : [Number.parseInt(m.durationLabel) || 15]).map((duration) => ({
+      value: m.durations?.length ? `d${duration}` : 'fixed',
+      label: `${duration} detik · ${m.resolution} · Rp ${m.price.toLocaleString('id-ID')}`,
+      mult: 1,
+      duration,
+      cr: m.price,
+      resolution: m.resolution,
+    })),
+  ])),
 }
 
 // Cermin harga CreatePulse bawaan. UI TIDAK memakai ini secara langsung
@@ -797,6 +816,7 @@ export const MODEL_RATIO_RESTRICTIONS: Record<string, string[]> = {
   // Wan 3 HD: hanya 9:16 / 16:9
   wan3_hd_15s: ['16:9', '9:16'],
   wan3_hd_30s: ['16:9', '9:16'],
+  ...Object.fromEntries(dirghiModelsByCategory('video').map((m) => [m.id, ['9:16', '16:9']])),
 }
 
 export const TEMPLATES = [

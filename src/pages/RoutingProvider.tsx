@@ -46,9 +46,9 @@ const SEMUA_WORKFLOW_CONFIGS: WorkflowConfig[] = [
     description: 'Kontrol gerakan video dengan AI — Kling 2.6, Seedance',
     category: 'motion',
     icon: <Film className="h-4 w-4" />,
-    providers: ['runninghub', 'seavi', 'posbot'],
+    providers: ['runninghub', 'seavi', 'posbot', 'dirghi'],
     defaultProvider: 'runninghub',
-    fallbackProviders: ['seavi', 'posbot'],
+    fallbackProviders: ['seavi', 'posbot', 'dirghi'],
   },
   {
     id: 'narrative-video',
@@ -77,9 +77,9 @@ const SEMUA_WORKFLOW_CONFIGS: WorkflowConfig[] = [
     description: 'Ubah gambar statis menjadi video bergerak',
     category: 'video',
     icon: <Video className="h-4 w-4" />,
-    providers: ['roboneo', 'framia', 'createpulse', 'leonardo'],
+    providers: ['roboneo', 'framia', 'createpulse', 'leonardo', 'dirghi'],
     defaultProvider: 'createpulse',
-    fallbackProviders: ['roboneo', 'framia', 'createpulse'],
+    fallbackProviders: ['roboneo', 'framia', 'createpulse', 'dirghi'],
   },
 
   {

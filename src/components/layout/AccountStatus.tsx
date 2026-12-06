@@ -14,6 +14,7 @@ const WALLET_ROWS = [
   { key: 'seavi', label: 'Seavi', href: '/topup/seavi' },
   { key: 'posbot', label: 'PosBot', href: '/topup/posbot' },
   { key: 'kie', label: 'Kie AI', href: '/topup/kie' },
+  { key: 'dirghi', label: 'Dirghi Studio', href: '/topup/dirghi' },
 ] as const
 
 type WalletKey = (typeof WALLET_ROWS)[number]['key']
@@ -24,6 +25,7 @@ interface WalletAmounts {
   seavi: number | null
   posbot: number | null
   kie: number | null
+  dirghi: number | null
   tokenPrice: number
 }
 
@@ -33,6 +35,7 @@ const INITIAL_WALLETS: WalletAmounts = {
   seavi: null,
   posbot: null,
   kie: null,
+  dirghi: null,
   tokenPrice: 1700,
 }
 
@@ -94,12 +97,13 @@ export function AccountStatus() {
     if (silent) setRefreshing(true)
     else setLoading(true)
 
-    const [cp, nb, sv, pb, kie] = await Promise.all([
+    const [cp, nb, sv, pb, kie, dirghi] = await Promise.all([
       getJson('/api/createpulse/balance', token),
       getJson('/api/nexabot/balance', token),
       getJson('/api/seavi/balance', token),
       getJson('/api/posbot/balance', token),
       getJson('/api/kie-wallet/balance', token),
+      getJson('/api/dirghi-wallet/balance', token),
     ])
     if (requestId !== requestRef.current) return
 
@@ -109,9 +113,10 @@ export function AccountStatus() {
       seavi: num(sv?.tokens) ?? num(sv?.balance),
       posbot: num(pb?.balance),
       kie: num(kie?.balance),
+      dirghi: num(dirghi?.balance),
       tokenPrice: num(sv?.token_price) ?? 1700,
     }
-    const anyKnown = [next.createpulse, next.nexabot, next.seavi, next.posbot, next.kie].some((v) => v !== null)
+    const anyKnown = [next.createpulse, next.nexabot, next.seavi, next.posbot, next.kie, next.dirghi].some((v) => v !== null)
     lastLoadRef.current = Date.now()
     setWallets(next)
     setError(!anyKnown)
@@ -168,9 +173,9 @@ export function AccountStatus() {
   const proSince = formatProSince(user?.proSince)
   const initial = user?.name?.trim().charAt(0).toUpperCase() || user?.email?.charAt(0).toUpperCase() || 'U'
 
-  const known = [wallets.createpulse, wallets.nexabot, wallets.seavi, wallets.posbot, wallets.kie]
+  const known = [wallets.createpulse, wallets.nexabot, wallets.seavi, wallets.posbot, wallets.kie, wallets.dirghi]
   const allKnown = known.every((v) => v !== null)
-  const total = (wallets.createpulse ?? 0) + (wallets.nexabot ?? 0) + (wallets.seavi ?? 0) * wallets.tokenPrice + (wallets.posbot ?? 0) + (wallets.kie ?? 0)
+  const total = (wallets.createpulse ?? 0) + (wallets.nexabot ?? 0) + (wallets.seavi ?? 0) * wallets.tokenPrice + (wallets.posbot ?? 0) + (wallets.kie ?? 0) + (wallets.dirghi ?? 0)
   const chipAmount = loading ? 'Saldo' : allKnown ? compactRp(total) : '—'
 
   const toggle = () => {

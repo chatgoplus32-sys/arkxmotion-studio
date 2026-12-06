@@ -35,6 +35,7 @@
 import db from '../db.js'
 import { serverAccounts, type ServerAccount } from './nexabotAccounts.js'
 import { masterKey } from './providerMasterKey.js'
+import { autoRefundUsage } from './autoRefund.js'
 import { buatNotifikasiJob, pruneOldNotifications } from './notifications.js'
 import {
   CLAIM_TTL_MS,
@@ -46,6 +47,7 @@ import { isNexabotJobFinishedText } from '../../shared/nexabotProxy.js'
 
 const NEXABOT_BASE = (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
 const POSBOT_BASE = (process.env.POSBOT_BASE || 'https://api.posbot.web.id/api/v1').replace(/\/+$/, '')
+const DIRGHI_BASE = (process.env.DIRGHI_BASE || 'https://dirghi-studio.web.id').replace(/\/+$/, '')
 
 /** User-Agent yang dipakai relay untuk sesi cookie NexaBot (salin dari server/routes/nexabot.ts). */
 const NEXABOT_BROWSER_UA =
@@ -141,6 +143,41 @@ export function petakanStatusPosbot(data: unknown): PollHasil {
   }
   if (!status) return { keadaan: 'sementara' }
   return { keadaan: 'berjalan' }
+}
+
+export function petakanStatusDirghi(data: unknown): PollHasil {
+  if (!data || typeof data !== 'object') return { keadaan: 'sementara' }
+  const j = data as { status?: unknown; success?: unknown; video_url?: unknown; download_url?: unknown; error?: unknown; code?: unknown }
+  const status = typeof j.status === 'string' ? j.status.trim().toLowerCase() : ''
+  if (status === 'success' && j.success === true) {
+    const url = j.video_url || j.download_url
+    return { keadaan: 'selesai', resultUrl: typeof url === 'string' ? url : null }
+  }
+  if (status === 'failed') {
+    const pesan = typeof j.error === 'string' ? j.error : (j.error as { message?: unknown } | null)?.message
+    return { keadaan: 'gagal', error: typeof pesan === 'string' && pesan ? `Dirghi: ${pesan}` : `Dirghi: job gagal${j.code ? ` (${String(j.code)})` : ''}` }
+  }
+  if (!status) return { keadaan: 'sementara' }
+  return { keadaan: 'berjalan' }
+}
+
+export async function pollDirghiJob(jobId: string, fetchFn: typeof fetch = fetch): Promise<PollHasil> {
+  const kunci = masterKey('dirghi')
+  if (!kunci) return { keadaan: 'tidak-tersedia' }
+  try {
+    const res = await fetchFn(`${DIRGHI_BASE}/api/v1/video/status/${encodeURIComponent(jobId)}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${kunci}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(POLL_TIMEOUT_POSBOT_MS),
+    })
+    if (res.status === 404) return { keadaan: 'tidak-ditemukan' }
+    if (res.status === 401 || res.status === 403) return { keadaan: 'tidak-tersedia' }
+    if (res.status === 429 || res.status >= 500) return { keadaan: 'sementara' }
+    if (!res.ok) return { keadaan: 'sementara' }
+    return petakanStatusDirghi(await res.json().catch(() => null))
+  } catch {
+    return { keadaan: 'sementara' }
+  }
 }
 
 /**
@@ -248,6 +285,7 @@ export async function pollPosbotJob(
 async function pollUpstream(job: GenerationJobRow, fetchFn: typeof fetch): Promise<PollHasil> {
   if (job.provider === 'nexabot') return pollNexabotJob(job.job_id, fetchFn)
   if (job.provider === 'posbot') return pollPosbotJob(job.job_id, fetchFn)
+  if (job.provider === 'dirghi') return pollDirghiJob(job.job_id, fetchFn)
   return { keadaan: 'sementara' }
 }
 
@@ -267,7 +305,7 @@ export function pilihJobUntukPoll(now = Date.now()): GenerationJobRow[] {
        WHERE status IN ('pending', 'processing')
          AND credential_source = 'server'
          AND server_poll = 1
-         AND provider IN ('nexabot', 'posbot')
+         AND provider IN ('nexabot', 'posbot', 'dirghi')
          AND updated_at > ?
          AND (
            (status = 'pending' AND updated_at <= ?)
@@ -302,6 +340,10 @@ function terapkanTerminal(
       )
       .run(status, resultUrl ?? job.result_url, error.slice(0, 300), now, job.id)
     if (ubah.changes === 0) return false
+    if (job.provider === 'dirghi' && status === 'failed') {
+      const owner = db.prepare('SELECT usage_id FROM dirghi_task_owner WHERE task_id = ?').get(job.job_id) as { usage_id?: number } | undefined
+      autoRefundUsage('dirghi_usage', 'dirghi_balance', owner?.usage_id)
+    }
     const klaim = db
       .prepare(`UPDATE generation_job SET notified_at = ? WHERE id = ? AND notified_at IS NULL`)
       .run(now, job.id)

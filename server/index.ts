@@ -38,6 +38,7 @@ import notificationsRoutes from './routes/notifications.js'
 import { startQueueWorker } from './lib/queueWorker.js'
 import runninghubWalletRoutes from './routes/runninghubWallet.js'
 import kieWalletRoutes from './routes/kieWallet.js'
+import dirghiWalletRoutes from './routes/dirghiWallet.js'
 import clipperWalletRoutes from './routes/clipperWallet.js'
 import publicPricingRoutes from './routes/publicPricing.js'
 import publicStatsRoutes from './routes/publicStats.js'
@@ -57,6 +58,7 @@ import publicImageProxyRoutes from './routes/publicImageProxy.js'
 import publicFramiaRoutes from './routes/publicFramia.js'
 import publicSeaviRoutes from './routes/publicSeavi.js'
 import publicPosbotRoutes from './routes/publicPosbot.js'
+import publicDirghiRoutes from './routes/publicDirghi.js'
 import publicClipperRoutes from './routes/publicClipper.js'
 import publicWeavyRoutes from './routes/publicWeavy.js'
 import publicWeavyBridgeRoutes from './routes/publicWeavyBridge.js'
@@ -186,6 +188,7 @@ app.use('/api/public/proxy-image', publicImageProxyRoutes)
 app.use('/api/public/framia', publicFramiaRoutes)
 app.use('/api/public/seavi', publicSeaviRoutes)
 app.use('/api/public/posbot', publicPosbotRoutes)
+app.use('/api/public/dirghi', publicDirghiRoutes)
 app.use('/api/public/weavy', publicWeavyRoutes)
 app.use('/api/public/weavy-bridge', publicWeavyBridgeRoutes)
 app.use('/api/public/shotstack', publicShotstackRoutes)
@@ -213,6 +216,7 @@ app.use('/api/generation-jobs', generationJobsRoutes)
 app.use('/api/notifications', notificationsRoutes)
 app.use('/api/runninghub-wallet', runninghubWalletRoutes)
 app.use('/api/kie-wallet', kieWalletRoutes)
+app.use('/api/dirghi-wallet', dirghiWalletRoutes)
 app.use('/api/clipper-wallet', clipperWalletRoutes)
 app.use('/api/runninghub', runninghubDailyClaimRoutes)
 app.use('/api/chatgpt', chatgptRoutes)

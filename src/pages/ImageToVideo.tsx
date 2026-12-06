@@ -9,6 +9,7 @@ import { useProviderManager, PROVIDER_CONFIGS, ProviderId, SERVER_MANAGED_PROVID
 import { getSeaviSpec, generateWithSeavi, fetchSeaviBalance, buildSeaviPayload } from '@/lib/seavi'
 import { downloadExternalViaProxy } from '@/lib/downloadExternal'
 import { buildPosbotPayload, getPosbotSpec, submitPosbotGeneration, pollPosbotStatus, PosbotJobFailed, POSBOT_MODE_LABELS, posbotModeSummary } from '@/lib/posbot'
+import { buildDirghiPayload, getDirghiSpec, submitDirghiGeneration, pollDirghiStatus, DirghiJobFailed, DirghiSubmitError } from '@/lib/dirghi'
 import { useToastStore } from '@/stores/toastStore'
 import { useAuthStore } from '@/stores/authStore'
 import { uploadToCatbox, submitRoboneoI2V, pollRoboneoI2V, checkRoboneoBalance, uploadImageForRoboneo,
@@ -50,6 +51,7 @@ import { nexabotPathPill } from './image-to-video/nexabotPathPill'
 import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRemainingLabel, nexabotFreeForModel, nexabotPreferServerKey, NEXABOT_PRICE_FALLBACK, NEXABOT_BOOSTER_COMING_SOON, type NexabotWallet } from '@/lib/nexabotWallet'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet, type PosbotWallet } from '@/lib/posbotWallet'
+import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet, type DirghiWallet } from '@/lib/dirghiWallet'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
 import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
 import { formatRp } from '@/lib/payment'
@@ -64,7 +66,7 @@ import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadines
 const NEXABOT_DEFAULT_VOICE = 'Achernar'
 
 // Provider yang tampil di halaman Image to Video.
-const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot']
+const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi']
 
 // Bahasa sehari-hari untuk pemilih provider — hindari istilah model/keys mentah.
 const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommended?: boolean }>> = {
@@ -73,6 +75,7 @@ const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommen
   runninghub: { tagline: 'Workflow populer: Seedance dan MiniMax H3 — bayar pakai saldo app (top up) atau API key sendiri.' },
   seavi: { tagline: 'Image to video & multimodal — tanpa API key kalau token Seavi sudah diisi.' },
   posbot: { tagline: 'Bayar pakai saldo Rupiah PosBot — 29 model video (T2V · I2V · SFV · F2F · R2V/V2V), API key pb_live_… dari bot Telegram.' },
+  dirghi: { tagline: 'Server-managed — top up saldo Rupiah Dirghi, tanpa API key member. 10 model Ready: Grok, Wan 3.0, Wan Ref, dan MiniMax H3.' },
 }
 
 export default function ImageToVideoPage() {
@@ -146,6 +149,16 @@ export default function ImageToVideoPage() {
   } | null>(null)
   const [posbotUnresolved, setPosbotUnresolved] = useState(false)
   const posbotStartingRef = useRef(false)
+  const [dirghiServerReady, setDirghiServerReady] = useState(false)
+  const [dirghiServerReason, setDirghiServerReason] = useState<string | null>(null)
+  const [dirghiWallet, setDirghiWallet] = useState<DirghiWallet | null>(null)
+  const dirghiChargeRef = useRef<string | null>(null)
+  const dirghiChargeIdRef = useRef<number | null>(null)
+  const dirghiRecoveryRef = useRef<{ taskId: string; run: () => Promise<void>; fail: (error: Error) => Promise<void> } | null>(null)
+  const [dirghiUnresolved, setDirghiUnresolved] = useState(false)
+  const [dirghiAmbiguous, setDirghiAmbiguous] = useState(false)
+  const dirghiAmbiguousRef = useRef(false)
+  const dirghiStartingRef = useRef(false)
 
   const [imgUrl, setImgUrl] = useState<string | null>(null)
   const [imgFile, setImgFile] = useState<File | null>(null)
@@ -171,6 +184,7 @@ export default function ImageToVideoPage() {
   const [quality, setQuality] = useState('std')
   // PosBot: mode aktif (t2v/i2v/sfv/f2f/r2v) untuk model yang mendukung >1 mode.
   const [posbotMode, setPosbotMode] = useState('')
+  const [dirghiMode, setDirghiMode] = useState('')
   const [tplIdx, setTplIdx] = useState(0)
   const [prompt, setPrompt] = useState('')
   const [results, setResults] = useState<string[]>(() => {
@@ -502,10 +516,10 @@ export default function ImageToVideoPage() {
   // angka di menu model ikut berubah tanpa reload.
   const models = useMemo(() => {
     const base = PROVIDER_MODELS[provider] || []
-    if (provider !== 'posbot' && provider !== 'seavi') return base
+    if (provider !== 'posbot' && provider !== 'seavi' && provider !== 'dirghi') return base
     return base.map((m) => {
       const id = m.apiModel || m.value.split(':')[1] || m.value
-      const ov = overrideFor(provider as 'posbot' | 'seavi', id)
+      const ov = overrideFor(provider as 'posbot' | 'seavi' | 'dirghi', id)
       return ov == null ? m : { ...m, cr: ov }
     })
     // priceTick memicu recompute dari cache terbaru
@@ -530,6 +544,14 @@ export default function ImageToVideoPage() {
     ? (posbotSpec.imageMode === 'none' ? 0 : posbotSpec.imageMin ?? (posbotSpec.imageMode === 'single' ? 1 : 0))
     : 0
   const posbotVideoOk = !!posbotSpec && posbotSpec.videoMode !== 'none'
+  const isDirghi = provider === 'dirghi'
+  const dirghiSpec = isDirghi && currentModel ? getDirghiSpec(currentModel.apiModel || model.replace(/^dg:/, '')) : undefined
+  const dirghiModeSpec = dirghiSpec?.modes.find((m) => m.id === dirghiMode) || dirghiSpec?.modes[0]
+  const dirghiImageMin = dirghiModeSpec?.imageMin ?? 0
+  const dirghiImageMax = dirghiModeSpec?.imageMax ?? 0
+  const dirghiVideoMax = !dirghiModeSpec || dirghiModeSpec.video === 'none' ? 0 : dirghiModeSpec.videoMax ?? 1
+  const dirghiVideoRequired = dirghiModeSpec?.video === 'required'
+  const dirghiVideoUrls = refFiles.flatMap((f, i) => f.type.startsWith('video/') ? [refUrls[i]] : [])
   const seaviImageMax = seaviSpec ? (seaviSpec.imageMode === 'none' ? 0 : seaviSpec.imageMode === 'single' ? 1 : seaviSpec.imageMax ?? 0) : 0
   const seaviVideoMode = seaviSpec ? seaviSpec.videoMode : 'none'
   const nbApiModel = isNb ? (currentModel?.apiModel || 't2v') : ''
@@ -607,13 +629,14 @@ export default function ImageToVideoPage() {
   const serverKeyReady = (provider === 'nexabot' && nexabotServerReady)
     || (provider === 'seavi' && seaviServerReady)
     || (provider === 'posbot' && posbotServerReady)
+    || (provider === 'dirghi' && dirghiServerReady)
   // Kredensial ALL server-managed: UI tidak boleh memblokir hanya karena flag
   // wallet belum termuat/basi. Relay yang memutuskan kelayakan (saldo/admin)
   // dan mengembalikan pesan yang jelas bila kunci server belum diatur.
   const pakaiKunciServer = (SERVER_MANAGED_PROVIDERS as readonly string[]).includes(provider)
   const summaryReady = provider === 'createpulse' || hasActiveKey || serverKeyReady
-  const summaryReason = provider === 'posbot'
-    ? posbotServerReason
+  const summaryReason = provider === 'posbot' ? posbotServerReason
+    : provider === 'dirghi' ? dirghiServerReason
     : provider === 'nexabot' ? nbWallet?.server_key?.reason : null
   const summaryLabel = providerStatusLabel({ ready: summaryReady, serverReason: summaryReason })
 
@@ -690,6 +713,23 @@ export default function ImageToVideoPage() {
   }, [isPosbot, posbotSpec])
 
   useEffect(() => {
+    if (!isDirghi || !dirghiSpec) return
+    const activeMode = dirghiSpec.modes.find((m) => m.id === dirghiMode) || dirghiSpec.modes[0]
+    if (!activeMode) return
+    if (dirghiMode !== activeMode.id) setDirghiMode(activeMode.id)
+    const videoMax = activeMode.video === 'none' ? 0 : activeMode.videoMax ?? 1
+    const kept = [
+      ...refFiles.filter((f) => f.type.startsWith('image/')).slice(0, activeMode.imageMax),
+      ...refFiles.filter((f) => f.type.startsWith('video/')).slice(0, videoMax),
+    ]
+    if (kept.length !== refFiles.length || kept.some((f, i) => f !== refFiles[i])) {
+      setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+      setRefFiles(kept)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDirghi, dirghiSpec, dirghiMode])
+
+  useEffect(() => {
     if (qualityOptions.length > 0 && !qualityOptions.find((q) => q.value === quality)) {
       setQuality(qualityOptions[0].value)
     }
@@ -717,6 +757,11 @@ export default function ImageToVideoPage() {
       setPosbotServerReady(!!w?.server_key?.available)
       setPosbotServerReason(w?.server_key?.reason || null)
     }).catch(() => {})
+    fetchDirghiWallet(authToken).then((w) => {
+      setDirghiServerReady(!!w?.server_key?.available)
+      setDirghiServerReason(w?.server_key?.reason || null)
+      if (w) setDirghiWallet(w)
+    }).catch(() => {})
   }, [provider, authToken])
 
   useEffect(() => {
@@ -727,6 +772,16 @@ export default function ImageToVideoPage() {
   useEffect(() => {
     if (provider !== 'posbot' || !authToken) { if (provider !== 'posbot') setPosbotWallet(null); return }
     fetchPosbotWallet(authToken).then((w) => { if (w) setPosbotWallet(w) }).catch(() => {})
+  }, [provider, authToken])
+
+  useEffect(() => {
+    if (provider !== 'dirghi' || !authToken) return
+    fetchDirghiWallet(authToken).then((w) => {
+      if (!w) return
+      setDirghiWallet(w)
+      setDirghiServerReady(!!w.server_key?.available)
+      setDirghiServerReason(w.server_key?.reason || null)
+    }).catch(() => {})
   }, [provider, authToken])
 
   const handleFileChange = (files: FileList | null) => {
@@ -893,6 +948,28 @@ export default function ImageToVideoPage() {
     const mergedUrls = merged.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f))
     setRefFiles([...merged, ...nonImgs])
     setRefUrls([...mergedUrls, ...nonImgUrls])
+  }
+
+  const handleDirghiImagesChange = (files: FileList | null) => {
+    if (!files?.length || dirghiImageMax <= 0) return
+    const incoming = Array.from(files).filter((f) => f.type.startsWith('image/'))
+    if (!incoming.length) return
+    const videos = refFiles.filter((f) => f.type.startsWith('video/'))
+    const merged = [...refFiles.filter((f) => f.type.startsWith('image/')), ...incoming].slice(0, dirghiImageMax)
+    const kept = [...merged, ...videos]
+    setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+    setRefFiles(kept)
+  }
+
+  const handleDirghiVideosChange = (files: FileList | null) => {
+    if (!files?.length || dirghiVideoMax <= 0) return
+    const incoming = Array.from(files).filter((f) => f.type.startsWith('video/'))
+    if (!incoming.length) return
+    const images = refFiles.filter((f) => f.type.startsWith('image/'))
+    const merged = [...refFiles.filter((f) => f.type.startsWith('video/')), ...incoming].slice(0, dirghiVideoMax)
+    const kept = [...images, ...merged]
+    setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+    setRefFiles(kept)
   }
 
   const refreshGallery = () => {
@@ -1100,7 +1177,7 @@ export default function ImageToVideoPage() {
   }
 
   const validateGenerate = (): string | null => {
-    if (!prompt.trim()) return 'Prompt harus diisi'
+    if (provider !== 'dirghi' && !prompt.trim()) return 'Prompt harus diisi'
     if (!hasActiveKey && !pakaiKunciServer && provider !== 'roboneo' && provider !== 'createpulse')
       return `Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider].name}`
     if (provider === 'createpulse' && user?.role !== 'admin' && cpBalance < cpCost(currentModel?.apiModel)) return 'Saldo CreatePulse tidak cukup. Top up minimal Rp 10.000'
@@ -1151,6 +1228,22 @@ export default function ImageToVideoPage() {
         return `Saldo PosBot tidak cukup (${formatRp(posbotWallet?.balance ?? 0)}, butuh ${formatRp(posbotSpec.price)}). Top up di halaman Top Up PosBot.`
       }
     }
+    if (provider === 'dirghi') {
+      if (!authToken) return 'Login dulu untuk memakai Dirghi Studio (server-managed, tanpa API key member).'
+      if (dirghiAmbiguousRef.current) return 'Submit Dirghi sebelumnya belum jelas hasilnya. Jangan generate ulang dulu — hubungi admin agar task/saldo dicek.'
+      if (!dirghiSpec || !dirghiModeSpec) return 'Model Dirghi tidak dikenal'
+      try {
+        buildDirghiPayload(dirghiSpec, {
+          mode: dirghiModeSpec.id,
+          imageUrls: refFiles.filter((f) => f.type.startsWith('image/')).map((_, i) => `https://example.com/dirghi-image-${i}.jpg`),
+          videoUrls: refFiles.filter((f) => f.type.startsWith('video/')).map((_, i) => `https://example.com/dirghi-video-${i}.mp4`),
+          prompt: prompt.trim(), aspectRatio: ratio, duration: currentQuality?.duration,
+        })
+      } catch (e: any) { return e?.message || 'Media input tidak sesuai model Dirghi' }
+      if (user?.role !== 'admin' && dirghiWallet && dirghiWallet.balance < dirghiSpec.price) {
+        return `Saldo Dirghi tidak cukup (${formatRp(dirghiWallet.balance)}, butuh ${formatRp(dirghiSpec.price)}). Top up di halaman Top Up Dirghi.`
+      }
+    }
     if (provider === 'runninghub' && isRhSeedance26) {
       if (sd26Files.length === 0) return 'Seedance 2.6 Storyboard membutuhkan minimal 1 gambar referensi'
     } else if (provider === 'runninghub' && !imgFile) return isRhSeedance
@@ -1193,13 +1286,35 @@ export default function ImageToVideoPage() {
     }
   }
 
+  const showDirghiInterruption = (err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err)
+    setStatus((s) => ({ ...s, show: true, text: `Pengecekan terhenti: ${message}` }))
+    addLog(`Pengecekan terhenti; job Dirghi tetap dapat dilanjutkan tanpa submit ulang: ${message}`, 'warn', 'dirghi')
+  }
+
+  const resumeDirghi = async () => {
+    const recovery = dirghiRecoveryRef.current
+    if (!recovery || generatingRef.current) return
+    generatingRef.current = true
+    setGenerating(true)
+    setStatus((s) => ({ ...s, show: true, text: `Mengecek job Dirghi ${recovery.taskId}...` }))
+    try { await recovery.run() } catch (err) {
+      if (err instanceof DirghiJobFailed) {
+        await recovery.fail(err)
+        dirghiRecoveryRef.current = null
+        setDirghiUnresolved(false)
+        setStatus((s) => ({ ...s, text: err.message }))
+      } else showDirghiInterruption(err)
+    } finally { generatingRef.current = false; setGenerating(false) }
+  }
+
   const handleGenerate = async () => {
-    if (posbotRecoveryRef.current || generatingRef.current || posbotStartingRef.current) return
+    if (posbotRecoveryRef.current || dirghiRecoveryRef.current || generatingRef.current || posbotStartingRef.current || dirghiStartingRef.current) return
     if (provider === 'posbot') posbotStartingRef.current = true
-    try {
-      await generateNew()
-    } finally {
+    if (provider === 'dirghi') dirghiStartingRef.current = true
+    try { await generateNew() } finally {
       posbotStartingRef.current = false
+      dirghiStartingRef.current = false
     }
   }
 
@@ -1757,6 +1872,79 @@ export default function ImageToVideoPage() {
           },
         }
         setPosbotUnresolved(true)
+        await monitorAndSave()
+      } else if (provider === 'dirghi') {
+        if (!dirghiSpec || !dirghiModeSpec) throw new Error('Model Dirghi tidak dikenal')
+        if (!authToken) throw new Error('Login dulu untuk memakai Dirghi Studio')
+        const spec = dirghiSpec
+        addLog(`[1/3] 🖼️ Menyiapkan media Dirghi...`, 'info', 'dirghi')
+        const dirghiImageUrls: string[] = []
+        for (const f of refFiles.filter((x) => x.type.startsWith('image/'))) {
+          dirghiImageUrls.push(await uploadToCatbox(f))
+          addLog(`[1/3] ✅ Foto terunggah ✓`, 'success', 'dirghi')
+        }
+        const dirghiUploadedVideoUrls: string[] = []
+        for (const f of refFiles.filter((x) => x.type.startsWith('video/'))) {
+          dirghiUploadedVideoUrls.push(await uploadToCatbox(f))
+          addLog(`[1/3] ✅ Video referensi terunggah ✓`, 'success', 'dirghi')
+        }
+        let payload: ReturnType<typeof buildDirghiPayload>
+        try {
+          payload = buildDirghiPayload(spec, {
+            mode: dirghiModeSpec.id, imageUrls: dirghiImageUrls, videoUrls: dirghiUploadedVideoUrls,
+            prompt: prompt.trim(), aspectRatio: ratio, duration: currentQuality?.duration,
+          })
+        } catch (e: any) { throw new Error(e?.message || 'Media input tidak sesuai model Dirghi') }
+        if (user?.role !== 'admin') {
+          if (dirghiWallet && dirghiWallet.balance < spec.price) {
+            throw new Error(`Saldo Dirghi tidak cukup (${formatRp(dirghiWallet.balance)}, butuh ${formatRp(spec.price)}). Top up di halaman Top Up Dirghi.`)
+          }
+          addLog(`[1/3] 💰 Memotong ${formatRp(spec.price)} saldo Dirghi...`, 'info', 'dirghi')
+          const charge = await chargeDirghiWallet(authToken, spec.id, 1)
+          dirghiChargeRef.current = charge.batchId
+          dirghiChargeIdRef.current = charge.usageId ?? null
+          setDirghiWallet((w) => (w ? { ...w, balance: charge.balance } : w))
+          addLog(`[1/3] ✅ Saldo terpotong ✓ sisa ${formatRp(charge.balance)}`, 'success', 'dirghi')
+        } else addLog(`[1/3] ⚡ Admin mode — skip potongan saldo`, 'info', 'dirghi')
+        addLog(`[2/3] 🚀 Submit ${spec.label}...`, 'info', 'dirghi')
+        const submitted = await submitDirghiGeneration(payload, dirghiChargeIdRef.current)
+        const taskId = submitted.taskId
+        const chargeBatch = dirghiChargeRef.current
+        const chargeId = dirghiChargeIdRef.current
+        const rid = `dirghi-${taskId}`
+        addLog(`[2/3] ✅ Job Dirghi dibuat ✓ ${taskId}`, 'success', 'dirghi')
+        const monitorAndSave = async () => {
+          const { url: videoUrl } = await pollDirghiStatus(taskId, {
+            onLog: (msg, level) => addLog(msg, level as any, 'dirghi'),
+            onStatus: (text, pct) => setStatus((s) => ({ ...s, pct, text: `[Dirghi] ${text}` })),
+          })
+          setResults((prev) => prev.includes(videoUrl) ? prev : [videoUrl, ...prev])
+          addResult({
+            id: rid, url: videoUrl, prompt: prompt.trim() || '(no prompt)', date: new Date().toISOString(),
+            page: 'image-to-video', provider: 'dirghi', model: currentModel?.label || model,
+            ratio, duration: currentQuality?.duration, credits: totalCredits,
+          }, { notify: false })
+          persistResultToR2(rid, videoUrl)
+          refreshGallery()
+          successRef.current = true
+          setStatus((s) => ({ ...s, pct: 100, text: 'Selesai!' }))
+          notifyGenerationComplete(currentModel?.label || model, 'Dirghi Studio')
+          if (logId) logGenerationComplete(logId, { status: 'completed', result_url: videoUrl, duration_ms: Date.now() - startTime })
+          dirghiRecoveryRef.current = null
+          setDirghiUnresolved(false)
+        }
+        dirghiRecoveryRef.current = {
+          taskId, run: monitorAndSave,
+          fail: async (error) => {
+            if (chargeBatch && authToken) {
+              const refunded = await refundDirghiWallet(authToken, { batch_id: chargeBatch })
+              if (refunded != null) setDirghiWallet((w) => w ? { ...w, balance: refunded } : w)
+            }
+            if (logId) logGenerationFailed(logId, error.message, Date.now() - startTime)
+            addLog(`Job Dirghi ${taskId} gagal (usage ${chargeId ?? 'admin'}): ${error.message}`, 'error', 'dirghi')
+          },
+        }
+        setDirghiUnresolved(true)
         await monitorAndSave()
       } else if (provider === 'framia') {
         addLog(`[1/2] 🖼️ Preparing image...`, 'info', 'framia')
@@ -3157,6 +3345,20 @@ export default function ImageToVideoPage() {
         }
       }
       } catch (err: any) {
+        if (provider === 'dirghi' && dirghiRecoveryRef.current) {
+          if (!(err instanceof DirghiJobFailed)) { showDirghiInterruption(err); return }
+          dirghiRecoveryRef.current = null
+          setDirghiUnresolved(false)
+        }
+        if (provider === 'dirghi' && err instanceof DirghiSubmitError && !err.beforeTask) {
+          dirghiAmbiguousRef.current = true
+          setDirghiAmbiguous(true)
+          setDirghiUnresolved(true)
+          addLog(`⚠️ Submit Dirghi belum jelas hasilnya; saldo tidak di-refund dan generate ulang diblokir agar tidak dobel: ${err.message}`, 'warn', 'dirghi')
+          addToast('Submit Dirghi belum jelas hasilnya. Jangan generate ulang dulu — hubungi admin.', 'error')
+          setStatus((s) => ({ ...s, show: true, pct: 100, text: 'Submit Dirghi belum jelas hasilnya — jangan generate ulang dulu.' }))
+          return
+        }
         if (provider === 'posbot' && posbotRecoveryRef.current) {
           if (!(err instanceof PosbotJobFailed)) {
             showPosbotInterruption(err)
@@ -3196,6 +3398,17 @@ export default function ImageToVideoPage() {
             setPosbotWallet((w) => (w ? { ...w, balance: refunded } : w))
           }
         }
+        if (provider === 'dirghi' && dirghiChargeRef.current && authToken &&
+          (err instanceof DirghiJobFailed || (err instanceof DirghiSubmitError && err.beforeTask))) {
+          const batch = dirghiChargeRef.current
+          dirghiChargeRef.current = null
+          dirghiChargeIdRef.current = null
+          const refunded = await refundDirghiWallet(authToken, { batch_id: batch })
+          if (refunded != null) {
+            addLog(`💸 Saldo Dirghi dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn', 'dirghi')
+            setDirghiWallet((w) => (w ? { ...w, balance: refunded } : w))
+          }
+        }
        addLog(`❌ Error: ${err.message}`, 'error', provider)
        addToast(`Generate gagal: ${err.message}`, 'error')
        if (logId) logGenerationFailed(logId, err.message, Date.now() - startTime)
@@ -3213,11 +3426,23 @@ export default function ImageToVideoPage() {
        seaviChargeIdRef.current = null
        posbotChargeRef.current = null
        posbotChargeIdRef.current = null
+       if (!dirghiAmbiguousRef.current) {
+         dirghiChargeRef.current = null
+         dirghiChargeIdRef.current = null
+       }
        // Saldo/status paket berubah setiap generate: baca ulang dari server
        // supaya panel tidak menampilkan angka lama.
        if (provider === 'nexabot' && authToken) {
          const segar = await fetchNexabotWallet(authToken).catch(() => null)
          if (segar) setNbWallet(segar)
+       }
+       if (provider === 'dirghi' && authToken) {
+         const segar = await fetchDirghiWallet(authToken).catch(() => null)
+         if (segar) {
+           setDirghiWallet(segar)
+           setDirghiServerReady(!!segar.server_key?.available)
+           setDirghiServerReason(segar.server_key?.reason || null)
+         }
        }
       setCompressDialog(null)
       const wasGenerating = generatingRef.current
@@ -3228,7 +3453,7 @@ export default function ImageToVideoPage() {
         setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200)
       }
       setTimeout(() => {
-        if (!posbotRecoveryRef.current && !generatingRef.current) setStatus((s) => ({ ...s, show: false }))
+        if (!posbotRecoveryRef.current && !dirghiRecoveryRef.current && !dirghiAmbiguousRef.current && !generatingRef.current) setStatus((s) => ({ ...s, show: false }))
       }, 3000)
     }
   }
@@ -3258,7 +3483,7 @@ export default function ImageToVideoPage() {
           <span className="text-base leading-none">💡</span>
           <p className="text-xs leading-relaxed text-muted-foreground">
             <b className="text-foreground">Baru pertama kali?</b> Pilih <b className="text-foreground">💜 CreatePulse</b> — sudah diatur admin, jadi tidak perlu API key.
-            <b className="text-foreground"> NexaBot</b>, <b className="text-foreground">Seavi Labs</b>, dan <b className="text-foreground">PosBot</b> juga bisa dipakai tanpa API key kalau saldo/token layanan itu sudah diisi.
+            <b className="text-foreground"> NexaBot</b>, <b className="text-foreground">Seavi Labs</b>,  <b className="text-foreground">PosBot</b>, dan <b className="text-foreground">Dirghi Studio</b> juga bisa dipakai tanpa API key kalau saldo/token layanan itu sudah diisi.
             Layanan lain perlu API key yang ditambahkan di menu <Link to="/providers" className="font-medium text-primary hover:underline">Providers</Link>.
           </p>
         </div>
@@ -3270,9 +3495,9 @@ export default function ImageToVideoPage() {
             const hint = I2V_PROVIDER_HINTS[pid]
             const isActive = provider === pid
             const ready = isProviderCardReady({
-              pid, keys, nexabotServerReady, seaviServerReady, posbotServerReady,
+              pid, keys, nexabotServerReady, seaviServerReady, posbotServerReady, dirghiServerReady,
             })
-            const statusReason = pid === 'posbot' ? posbotServerReason : null
+            const statusReason = pid === 'posbot' ? posbotServerReason : pid === 'dirghi' ? dirghiServerReason : null
             const statusLabel = providerStatusLabel({ ready, serverReason: statusReason })
 
             return (
@@ -3546,6 +3771,89 @@ export default function ImageToVideoPage() {
                     )}
                   </div>
                 </div>
+              </Section>
+            ) : isDirghi ? (
+              <Section
+                title="🖼️ Media Input Dirghi Studio"
+                sub={`${dirghiModeSpec?.label || 'Video'} · ${dirghiImageMax === 0 ? 'tanpa foto' : `${dirghiImageMin}-${dirghiImageMax} foto`}${dirghiVideoMax > 0 ? ` · ${dirghiVideoRequired ? '1' : `0-${dirghiVideoMax}`} video referensi` : ''} · saldo ${formatRp(dirghiWallet?.balance ?? 0)}`}
+              >
+                {dirghiSpec && dirghiSpec.modes.length > 1 && (
+                  <div className="mb-3">
+                    <Label>Mode MiniMax H3</Label>
+                    <Select
+                      value={dirghiModeSpec?.id || ''}
+                      onChange={(e) => setDirghiMode(e.target.value)}
+                      options={dirghiSpec.modes.map((m) => ({ value: m.id, label: m.label }))}
+                    />
+                    <div className="text-[11px] text-muted-foreground mt-1.5">
+                      Tag prompt: @Image1, @Video1, @First Frame, @Last Frame.
+                    </div>
+                  </div>
+                )}
+                {dirghiImageMax > 0 ? (
+                  <>
+                    <input ref={inputRef} type="file" accept="image/*" multiple={dirghiImageMax > 1} hidden onChange={(e) => { handleDirghiImagesChange(e.target.files); e.target.value = '' }} />
+                    {nbImageUrls.length > 0 ? (
+                      <div className="grid grid-cols-3 gap-2">
+                        {nbImageUrls.map((u, i) => (
+                          <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-border">
+                            <img src={u} alt={`foto ${i + 1}`} className="w-full h-full object-cover" />
+                            <button onClick={() => removeNbImage(i)} aria-label="Hapus foto" className="absolute top-1 right-1 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                          </div>
+                        ))}
+                        {nbImageUrls.length < dirghiImageMax && (
+                          <button onClick={() => inputRef.current?.click()} className="aspect-square rounded-xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center">
+                            <div><div className="text-2xl">➕</div><div className="text-[10px] mt-0.5">Tambah ({nbImageUrls.length}/{dirghiImageMax})</div></div>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <button onClick={() => inputRef.current?.click()} className="w-full aspect-[9/16] rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">
+                        <div>
+                          <div className="text-3xl">🖼️</div>
+                          <div className="text-sm mt-1">Tap untuk upload foto {dirghiImageMin > 0 ? '(wajib)' : '(opsional)'}</div>
+                          <div className="text-[11px] text-muted-foreground">{dirghiImageMin}-{dirghiImageMax} foto · JPG / PNG / WEBP</div>
+                        </div>
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div className="aspect-[9/16] rounded-2xl border border-dashed border-border/60 bg-card/20 grid place-items-center text-center px-4">
+                    <div><div className="text-3xl">✍️</div><div className="text-sm mt-1 text-muted-foreground">Mode ini tanpa foto</div></div>
+                  </div>
+                )}
+                {dirghiVideoMax > 0 && (
+                  <div className="mt-3">
+                    <input ref={videoRefInputRef} type="file" accept="video/*" multiple={dirghiVideoMax > 1} hidden onChange={(e) => { handleDirghiVideosChange(e.target.files); e.target.value = '' }} />
+                    <div className="text-[11px] text-muted-foreground mb-1.5">
+                      🎬 Video Referensi ({dirghiVideoRequired ? 'wajib 1' : `opsional, maks ${dirghiVideoMax}`})
+                    </div>
+                    {dirghiVideoUrls.length > 0 ? (
+                      <div className="grid grid-cols-1 gap-2">
+                        {dirghiVideoUrls.map((u, i) => (
+                          <div key={i} className="relative aspect-video rounded-2xl overflow-hidden border border-border">
+                            <video src={u} className="w-full h-full object-cover" controls />
+                            <button onClick={() => removeRef(nbImageUrls.length + i)} aria-label="Hapus video" className="absolute top-2 right-2 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                          </div>
+                        ))}
+                        {dirghiVideoUrls.length < dirghiVideoMax && (
+                          <button onClick={() => videoRefInputRef.current?.click()} className="w-full rounded-xl border border-dashed border-border/80 bg-card/30 py-3 text-xs hover:border-primary/60 transition">
+                            Tambah video ({dirghiVideoUrls.length}/{dirghiVideoMax})
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <button onClick={() => videoRefInputRef.current?.click()} className="w-full aspect-video rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">
+                        <div><div className="text-3xl">🎬</div><div className="text-sm mt-1">Tap untuk upload <b>video referensi</b></div><div className="text-[11px] text-muted-foreground">MP4 / WEBM / MOV</div></div>
+                      </button>
+                    )}
+                  </div>
+                )}
+                <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span>Saldo Dirghi: <b className="text-foreground">{formatRp(dirghiWallet?.balance ?? 0)}</b></span>
+                  <Link to="/topup/dirghi" className="font-medium text-primary hover:underline">Top Up Dirghi →</Link>
+                </div>
+                {dirghiServerReason && <div className="mt-2 text-[11px] text-amber-500">{dirghiServerReason}</div>}
               </Section>
             ) : isPosbot ? (
               /* PosBot: input mengikuti matriks mode model (T2V/I2V/SFV/F2F/R2V/V2V) */
@@ -3873,7 +4181,7 @@ export default function ImageToVideoPage() {
                         value: m.value,
                         label: provider === 'createpulse'
                           ? `${m.label} — Rp ${cpCost(m.apiModel).toLocaleString('id-ID')}`
-                          : provider === 'posbot'
+                          : provider === 'posbot' || provider === 'dirghi'
                             ? `${m.label} — Rp ${m.cr.toLocaleString('id-ID')}`
                             : provider === 'runninghub'
                               ? `${m.label} — ${formatRp(rhModelPrice(rhPricing, m.apiModel === 'seedance2' ? 'submit-seedance2' : m.apiModel === 'seedance26' ? 'submit-seedance2.6' : 'submit-h3-i2v'))}/generate`
@@ -3882,6 +4190,14 @@ export default function ImageToVideoPage() {
                               : `${m.label} — ${m.cr === 0 ? 'kuota' : '$' + (m.cr / 1000).toFixed(3)}`,
                       }))}
                     />
+                    {isDirghi && dirghiSpec && dirghiModeSpec && (
+                      <div className="text-[11px] text-muted-foreground mt-1.5">
+                        Mode <span className="text-foreground font-medium">{dirghiModeSpec.label}</span>
+                        {` · ${dirghiImageMin}-${dirghiImageMax} foto`}
+                        {dirghiVideoMax > 0 ? ` · video referensi ${dirghiVideoRequired ? 'wajib' : 'opsional'}` : ''}
+                        {` · prompt maks ${dirghiSpec.promptMax.toLocaleString('id-ID')} karakter`}
+                      </div>
+                    )}
                     {isPosbot && posbotSpec && (
                       <div className="text-[11px] text-muted-foreground mt-1.5">
                         Mode <span className="text-foreground font-medium">{posbotModeSummary(posbotSpec)}</span>
@@ -3940,7 +4256,7 @@ export default function ImageToVideoPage() {
             <div className="flex items-center gap-3 mt-4 flex-wrap">
               <Button
                 onClick={() => setShowPreview(true)}
-                disabled={!prompt.trim() || generating || posbotUnresolved}
+                disabled={(provider !== 'dirghi' && !prompt.trim()) || generating || posbotUnresolved || dirghiUnresolved}
               >
                 {generating ? (
                   <>
@@ -3955,7 +4271,7 @@ export default function ImageToVideoPage() {
                 )}
               </Button>
               <div className="text-xs text-muted-foreground">
-                Est. Cost: <b className="text-foreground font-mono">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'runninghub' ? formatRp(rhCost) : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</b>
+                Est. Cost: <b className="text-foreground font-mono">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' || provider === 'dirghi' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'runninghub' ? formatRp(rhCost) : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</b>
                 {provider !== 'createpulse' && <BalanceBadge provider={provider} required={totalCredits} />}
               </div>
               {!hasActiveKey && provider !== 'createpulse' && !pakaiKunciServer && (
@@ -3985,7 +4301,15 @@ export default function ImageToVideoPage() {
                      Lanjutkan pengecekan — tanpa generate ulang
                    </Button>
                  )}
-                 {!posbotUnresolved && !generating && status.pct === 100 && results.length > 0 && (
+                 {dirghiUnresolved && dirghiRecoveryRef.current && (
+                   <Button size="sm" className="w-full mt-3" disabled={generating} onClick={resumeDirghi}>
+                     Lanjutkan pengecekan Dirghi — tanpa generate ulang
+                   </Button>
+                 )}
+                 {dirghiAmbiguous && (
+                   <div className="mt-3 text-xs text-amber-500">Submit Dirghi belum jelas hasilnya. Generate ulang diblokir agar tidak dobel; hubungi admin untuk cek task/saldo.</div>
+                 )}
+                 {!posbotUnresolved && !dirghiUnresolved && !generating && status.pct === 100 && results.length > 0 && (
                    <Button
                      size="sm"
                      className="w-full mt-3"
@@ -4056,7 +4380,7 @@ export default function ImageToVideoPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Est. Cost</span>
-                  <span className="font-medium text-primary">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</span>
+                  <span className="font-medium text-primary">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' || provider === 'dirghi' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</span>
                 </div>
               </div>
 
