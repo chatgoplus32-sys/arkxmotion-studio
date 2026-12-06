@@ -33,6 +33,9 @@ interface ProviderPrices {
     min_topup: number
     packages?: { slug: string; label: string; price: number; tokens?: number }[]
   }
+  dirghi?: { name: string; min_topup: number; price_range: { min: number; max: number } }
+  kie?: { name: string; min_topup: number; flat_generate: number }
+  clipper?: { name: string; min_topup: number; price_per_clip: number }
 }
 
 /** Nama halaman di log → label yang dibaca manusia. */
@@ -81,7 +84,8 @@ const NAV = [
  * langganan dulu sebelum bisa dipakai) — lihat MENU_HIDDEN_PROVIDERS di
  * src/pages/Providers.tsx. Hapus dari sini kalau MarkasTools dihidupkan lagi.
  */
-const SUSPENDED_PROVIDERS = new Set(['markastools'])
+// RunningHub KOID: dikeluarkan dari hitungan/marquee landing sampai hidup lagi.
+const SUSPENDED_PROVIDERS = new Set(['markastools', 'runninghub'])
 
 /** Warna titik tiap provider (diputar sesuai urutan agar tetap konsisten). */
 const PROVIDER_DOTS = [
@@ -256,7 +260,7 @@ const buildPricing = (p: MemberPricing): PricingPlan[] => [
   },
   {
     name: 'Token Generate',
-    price: 'Mulai Rp 10.000',
+    price: 'Mulai Rp 3.400',
     sub: 'top up sesuai pemakaian',
     features: ['Token tiap provider terpisah', 'Cek balance real-time', 'Auto-fallback saat token habis', 'Top up via QRIS'],
     cta: 'Lihat Harga Provider',
@@ -266,11 +270,11 @@ const buildPricing = (p: MemberPricing): PricingPlan[] => [
 ]
 
 const buildFaqs = (p: MemberPricing) => [
-  { q: 'Apa itu ARKXMotion Studio?', a: `Platform all-in-one untuk generate video AI. Satu dashboard untuk akses ${PROVIDER_COUNT} provider — Roboneo, RunningHub, CreatePulse, NexaBot, Seavi, Freebeat AI, G5 AI Studio, Leonardo, OneOver, Framia, Magnific, Wavespeed, Shotstack, Creatomate dan lainnya — dengan token rotation & routing otomatis.` },
-  { q: 'Bagaimana sistem token & credits?', a: 'Saldo CreatePulse, NexaBot, dan Seavi diisi lewat halaman Saldo Layanan. Provider lain (Roboneo, Framia, dll.) memakai kunci milikmu sendiri — top up-nya diajukan lewat Top Up Manual dan terverifikasi otomatis begitu pembayaran masuk. Sistem cek balance realtime sebelum generate dan auto-fallback ke kunci/token lain jika habis atau error.' },
-  { q: 'Apakah ada watermark?', a: 'ARKXMotion Studio tidak menambahkan watermark ke hasil generate. Tool Watermark Remover juga tersedia untuk video dari sumber lain - termasuk fitur Pro.' },
-  { q: `Saya sudah punya akun, apa tetap bayar ${rp(p.fee)}?`, a: `Tidak. Harga join ${rp(p.fee)} untuk pendaftar baru. Member lama cukup upgrade ${rp(p.proFee)} sekali bayar untuk membuka ARKX AUTO Studio, ARKX AUTO Motion, Gemini Tools, AI Song Cover, dan H3 Music Avatar — fitur AI lainnya tetap terbuka tanpa upgrade. Biaya token generate tetap terpisah sesuai pemakaian.` },
-  { q: 'Apa saja yang terbuka setelah jadi Pro?', a: 'Pendaftar baru yang join Pro langsung mendapat semua fitur AI. Member lama yang upgrade membuka lima fitur premium: ARKX AUTO Studio, ARKX AUTO Motion, Gemini Tools, AI Song Cover, dan H3 Music Avatar. Sekali bayar, tanpa biaya bulanan.' },
+  { q: 'Apa itu ARKXMotion Studio?', a: `Platform all-in-one untuk generate video AI. Satu dashboard untuk akses ${PROVIDER_COUNT} provider — Dirghi Studio, Kie AI, Clipper, Roboneo, CreatePulse, NexaBot, Seavi, PosBot, G5 AI Studio, Leonardo, OneOver, Framia, Magnific, Wavespeed, Shotstack, Creatomate dan lainnya — dengan token rotation & routing otomatis.` },
+  { q: 'Bagaimana sistem token & credits?', a: 'Saldo CreatePulse, NexaBot, Seavi, PosBot, Kie AI, Dirghi Studio, dan Clipper diisi lewat halaman Saldo Layanan dengan QRIS dan terverifikasi otomatis begitu pembayaran masuk. Provider lain (Roboneo, Framia, dll.) memakai kunci milikmu sendiri. Sistem cek balance realtime sebelum generate dan auto-fallback ke kunci/token lain jika habis atau error.' },
+  { q: 'Apakah ada watermark?', a: 'ARKXMotion Studio tidak menambahkan watermark ke hasil generate. Tool Watermark Remover juga tersedia untuk video dari sumber lain.' },
+  { q: `Saya sudah punya akun, apa tetap bayar ${rp(p.fee)}?`, a: `Tidak. Harga join ${rp(p.fee)} untuk pendaftar baru. Member lama cukup upgrade ${rp(p.proFee)} sekali bayar untuk membuka ARKX AUTO Studio, ARKX AUTO Motion, ARKX Health Animasi, dan Gemini Tools — fitur AI lainnya tetap terbuka tanpa upgrade. Biaya token generate tetap terpisah sesuai pemakaian.` },
+  { q: 'Apa saja yang terbuka setelah jadi Pro?', a: 'Pendaftar baru yang join Pro langsung mendapat semua fitur AI. Member lama yang upgrade membuka empat fitur premium: ARKX AUTO Studio, ARKX AUTO Motion, ARKX Health Animasi, dan Gemini Tools. Sekali bayar, tanpa biaya bulanan.' },
 ]
 
 /** Pita film dekoratif — perforasi berulang, dipakai di banner CTA bawah. */
@@ -784,7 +788,7 @@ export default function LandingPage() {
               <h3 className="text-[18px] font-bold sm:text-[22px]">Untuk kreator yang butuh cepat — bukan ribet</h3>
               <p className="mt-2 text-[13px] leading-relaxed text-white/55 sm:text-sm">Template workflow siap pakai, history & gallery terpusat, download sekali klik. Fokus ke ide, biar sistem urus teknis.</p>
               <ul className="mt-5 space-y-2.5 text-[13px] sm:text-sm">
-                {['Kling V3 Pro, Wan & RoboNeo — pilih sesuai budget', 'Background polling — tutup tab tetap jalan', 'Auto retry & fallback provider', 'Gallery + logs + credits ter-track rapi'].map((t) => (
+                {['Kling V3 Pro, Wan & RoboNeo — pilih sesuai budget', 'Background polling — pindah menu/tab proses tetap jalan', 'Auto retry & fallback provider', 'Gallery + logs + credits ter-track rapi'].map((t) => (
                   <li key={t} className="flex items-center gap-2.5 text-white/70">
                     <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-cyan-400/25 bg-cyan-400/10 text-[11px] text-cyan-300">✓</span>{t}
                   </li>
@@ -889,6 +893,36 @@ export default function LandingPage() {
                       <span className="text-[11px] font-normal text-white/65"> /token</span>
                     </div>
                     <div className="text-[11px] text-white/65">1 token dipakai per generate · min top up {rp(providerPrices.seavi.min_topup)}</div>
+                  </div>
+                )}
+                {providerPrices.dirghi && (
+                  <div className="rounded-xl border border-white/10 bg-black/25 p-4">
+                    <div className="text-[13px] font-semibold text-white/80">{providerPrices.dirghi.name}</div>
+                    <div className="mt-1 text-[18px] font-black tracking-tight">
+                      {rp(providerPrices.dirghi.price_range.min)} – {rp(providerPrices.dirghi.price_range.max)}
+                      <span className="text-[11px] font-normal text-white/65"> /generate</span>
+                    </div>
+                    <div className="text-[11px] text-white/65">Motion Control & image-to-video · min top up {rp(providerPrices.dirghi.min_topup)}</div>
+                  </div>
+                )}
+                {providerPrices.kie && (
+                  <div className="rounded-xl border border-white/10 bg-black/25 p-4">
+                    <div className="text-[13px] font-semibold text-white/80">{providerPrices.kie.name}</div>
+                    <div className="mt-1 text-[18px] font-black tracking-tight">
+                      {rp(providerPrices.kie.flat_generate)}
+                      <span className="text-[11px] font-normal text-white/65"> /generate</span>
+                    </div>
+                    <div className="text-[11px] text-white/65">Motion Control semua model · min top up {rp(providerPrices.kie.min_topup)}</div>
+                  </div>
+                )}
+                {providerPrices.clipper && (
+                  <div className="rounded-xl border border-white/10 bg-black/25 p-4">
+                    <div className="text-[13px] font-semibold text-white/80">{providerPrices.clipper.name}</div>
+                    <div className="mt-1 text-[18px] font-black tracking-tight">
+                      {rp(providerPrices.clipper.price_per_clip)}
+                      <span className="text-[11px] font-normal text-white/65"> /clip</span>
+                    </div>
+                    <div className="text-[11px] text-white/65">Potong video panjang jadi clip · min top up {rp(providerPrices.clipper.min_topup)}</div>
                   </div>
                 )}
               </div>

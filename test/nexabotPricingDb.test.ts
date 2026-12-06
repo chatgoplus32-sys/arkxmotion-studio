@@ -125,7 +125,10 @@ test('/api/public/pricing (Express) memakai harga yang disimpan admin', () => {
   assert.equal(body.ok, true)
   assert.equal(body.currency, 'IDR')
   assert.equal(nexabot.price_per_generate, 750)
-  assert.deepEqual(nexabot.packages, getNexabotPricing().packages)
+  assert.deepEqual(
+    nexabot.packages,
+    getNexabotPricing().packages.filter((pkg: any) => pkg.slug !== 'unlimited_seedance_daily'),
+  )
   assert.equal(nexabot.package.slug, 'unlimited_weekly')
   assert.equal(nexabot.package.price, getNexabotPricing().unlimitedPrice)
   assert.equal(nexabot.package.days, getNexabotPricing().unlimitedDays)

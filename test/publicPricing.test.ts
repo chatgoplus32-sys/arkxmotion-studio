@@ -103,7 +103,10 @@ test('respons NexaBot: harga per generate, min topup, varian utama & semua varia
   assert.equal(nexabot.package.days, NEXABOT_PACKAGES[0].days)
 
   // `packages` = semua varian, bentuknya sama dengan hasil parsing shared.
-  assert.deepEqual(nexabot.packages, parseNexabotPricing({}).packages)
+  assert.deepEqual(
+    nexabot.packages,
+    parseNexabotPricing({}).packages.filter((pkg: any) => pkg.slug !== 'unlimited_seedance_daily'),
+  )
   for (const pkg of nexabot.packages) {
     assert.equal(typeof pkg.slug, 'string')
     assert.ok(pkg.slug.length > 0)
@@ -178,6 +181,10 @@ test('DATABASE_URL rusak → tetap 200 dengan default, bukan 500', async () => {
   const capture = await callQuietly('GET')
 
   assert.equal(capture.statusCode, 200)
-  assert.deepEqual(capture.body.providers.nexabot.packages, parseNexabotPricing({}).packages)
+  // Booster belum dijual: disaring dari pricing publik.
+  assert.deepEqual(
+    capture.body.providers.nexabot.packages,
+    parseNexabotPricing({}).packages.filter((pkg: any) => pkg.slug !== 'unlimited_seedance_daily'),
+  )
   assert.equal(capture.body.providers.nexabot.price_per_generate, 150)
 })
