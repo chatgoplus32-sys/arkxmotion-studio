@@ -1,14 +1,13 @@
 // ─── Katalog ARKX API (reseller) — SATU sumber kebenaran ────────────────────
 // Portal (/portal), docs (/portal/docs), dashboard, dan API eksternal
 // (/api/v1/*) semuanya membaca katalog ini lewat endpoint
-// GET /api/arkx-api/catalogue. Harga efektif dihitung server dari
-// providerUnitCharge('dirghi', model) (bisa diubah admin di Harga Token &
-// Wallet); angka di sini adalah harga dasar/asumsi awal Rp1.500/generate
-// Motion Control, sama dengan harga member saat ini.
-//
-// MVP hanya mengekspos model Motion Control Dirghi yang sudah terbukti live
-// di ARKX. Model lain (termasuk model Ready non-Motion) sengaja TIDAK ada di
-// katalog ini sampai jalur reseller teruji.
+// GET /api/arkx-api/catalogue. Harga reseller khusus portal ini
+// (keputusan James 2026-12-06): Motion Control Standard Rp1.500/generate,
+// Pro Rp2.500/generate, Omni Flash NexaBot Rp500/generate. Fitur NexaBot
+// lain mengikuti harga katalog member ARKX yang berlaku (default
+// Rp150/generate, ElevenLabs Rp30/generate) dan dihitung server. Paket
+// unlimited NexaBot reseller Rp25.000/7 hari mencakup semua fitur NexaBot,
+// bukan Motion Control.
 
 export const ARKX_API_MIN_TOPUP = 10000
 /** Top up pertama reseller: bayar minimal Rp150rb, saldo masuk nominal - Rp50rb. */
@@ -24,14 +23,45 @@ export const ARKX_API_RATE_LIMIT_PER_MINUTE = 120
 export const ARKX_API_GENERATE_RATE_LIMIT_PER_MINUTE = 30
 export const ARKX_API_KEY_PREFIX = 'arkx-live-'
 
+export const ARKX_API_OMNI_FLASH_PRICE = 500
+export const ARKX_API_OMNI_FLASH_MODES = ['t2v', 'sfv', 'i2v', 'r2v', 'extend'] as const
+export type ArkxApiOmniFlashMode = (typeof ARKX_API_OMNI_FLASH_MODES)[number]
+export const ARKX_API_OMNI_LAMA_MODES = ['t2v', 'sfv'] as const
+/** Paket unlimited semua fitur NexaBot untuk reseller (bukan Motion Control). */
+export const ARKX_API_NEXABOT_UNLIMITED_PRICE = 25000
+export const ARKX_API_NEXABOT_UNLIMITED_DAYS = 7
+/** Model gambar premium NexaBot yang didukung server ARKX (/api/v1/image). */
+export const ARKX_API_NEXABOT_IMAGE_MODELS = [
+  'nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana',
+  'gpt_image_2', 'gpt_image_2_5_flare', 'gpt_image_2_5_sunburst',
+  'mai_image_26_flash', 'mai_image_26', 'mai_image_25', 'mai_image_25_pro',
+] as const
+/** Voice TTS NexaBot (mode tts) yang dikenal ARKX. */
+export const ARKX_API_NEXABOT_TTS_VOICES = [
+  'Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe',
+  'Callirrhoe', 'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux',
+  'Iapetus', 'Kore', 'Laomedeia', 'Leda', 'Orus', 'Puck', 'Pulcherrima',
+  'Rasalgethi', 'Sadachbia', 'Sadaltager', 'Schedar', 'Sulafat', 'Umbriel',
+  'Vindemiatrix', 'Zephyr', 'Zubenelgenubi',
+] as const
+export const ARKX_API_ELEVENLABS_MODELS = [
+  'eleven_v4', 'eleven_v3', 'eleven_multilingual_v2', 'eleven_turbo_v2_5', 'eleven_turbo_v2',
+] as const
+
 export interface ArkxApiModel {
   id: string
   label: string
-  category: 'Motion Control'
+  category: 'Motion Control' | 'NexaBot Video' | 'NexaBot Gambar' | 'NexaBot Audio' | 'NexaBot Voice'
+  provider: 'dirghi' | 'nexabot'
+  kind: 'video' | 'image' | 'audio' | 'voice'
   resolution: string
   maxDurationSeconds: number
   aspectRatios: string[]
-  /** Harga dasar Rupiah per generate; harga efektif bisa dioverride admin. */
+  /** Mode generate yang diterima model ini, bila ada. */
+  modes?: readonly string[]
+  /** Pilihan sub-model/voice yang diterima, bila ada. */
+  options?: readonly string[]
+  /** Harga dasar Rupiah per generate; fitur NexaBot non-Omni dihitung server dari harga member berlaku. */
   basePrice: number
   status: 'ready'
 }
@@ -41,6 +71,8 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
     id: 'kling_2.6_std',
     label: 'Kling MC 2.6 Standard',
     category: 'Motion Control',
+    provider: 'dirghi',
+    kind: 'video',
     resolution: '720p',
     maxDurationSeconds: 30,
     aspectRatios: ['9:16', '16:9'],
@@ -51,16 +83,20 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
     id: 'kling_2.6_pro',
     label: 'Kling MC 2.6 Pro',
     category: 'Motion Control',
+    provider: 'dirghi',
+    kind: 'video',
     resolution: '1080p',
     maxDurationSeconds: 30,
     aspectRatios: ['9:16', '16:9'],
-    basePrice: 1500,
+    basePrice: 2500,
     status: 'ready',
   },
   {
     id: 'kling_3.0_mc_std',
     label: 'Kling MC 3.0 Standard',
     category: 'Motion Control',
+    provider: 'dirghi',
+    kind: 'video',
     resolution: '720p',
     maxDurationSeconds: 30,
     aspectRatios: ['9:16', '16:9'],
@@ -71,10 +107,117 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
     id: 'kling_3.0_mc_pro',
     label: 'Kling MC 3.0 Pro',
     category: 'Motion Control',
+    provider: 'dirghi',
+    kind: 'video',
     resolution: '1080p',
     maxDurationSeconds: 30,
     aspectRatios: ['9:16', '16:9'],
-    basePrice: 1500,
+    basePrice: 2500,
+    status: 'ready',
+  },
+  {
+    id: 'omni_flash',
+    label: 'Omni Flash 1.2 (NexaBot)',
+    category: 'NexaBot Video',
+    provider: 'nexabot',
+    kind: 'video',
+    resolution: '720p/1080p',
+    // Durasi t2v/sfv/i2v/extend 1-60 detik (default 15); r2v mengikuti
+    // video sumber. Lihat validasi server + docs portal.
+    maxDurationSeconds: 60,
+    aspectRatios: ['9:16', '16:9'],
+    modes: ARKX_API_OMNI_FLASH_MODES,
+    basePrice: ARKX_API_OMNI_FLASH_PRICE,
+    status: 'ready',
+  },
+  {
+    id: 'omni_lama',
+    label: 'Omni Lama 10s (NexaBot)',
+    category: 'NexaBot Video',
+    provider: 'nexabot',
+    kind: 'video',
+    resolution: '720p/1080p',
+    maxDurationSeconds: 10,
+    aspectRatios: ['9:16', '16:9'],
+    modes: ARKX_API_OMNI_LAMA_MODES,
+    basePrice: 150,
+    status: 'ready',
+  },
+  {
+    id: 'nexabot_image',
+    label: 'Image Generator Premium (NexaBot)',
+    category: 'NexaBot Gambar',
+    provider: 'nexabot',
+    kind: 'image',
+    resolution: '0.5K-4K (model tertentu)',
+    maxDurationSeconds: 0,
+    aspectRatios: ['auto', '21:9', '16:9', '3:2', '4:3', '5:4', '1:1', '4:5', '3:4', '2:3', '9:16'],
+    options: ARKX_API_NEXABOT_IMAGE_MODELS,
+    basePrice: 150,
+    status: 'ready',
+  },
+  {
+    id: 'nexabot_gpt_image',
+    label: 'GPT Image (NexaBot)',
+    category: 'NexaBot Gambar',
+    provider: 'nexabot',
+    kind: 'image',
+    resolution: '-',
+    maxDurationSeconds: 0,
+    aspectRatios: ['1:1', '16:9', '9:16'],
+    basePrice: 150,
+    status: 'ready',
+  },
+  {
+    id: 'nexabot_music',
+    label: 'Music Generator (NexaBot)',
+    category: 'NexaBot Audio',
+    provider: 'nexabot',
+    kind: 'audio',
+    resolution: '-',
+    maxDurationSeconds: 0,
+    aspectRatios: [],
+    modes: ['music'],
+    basePrice: 150,
+    status: 'ready',
+  },
+  {
+    id: 'nexabot_tts',
+    label: 'Voice Over / TTS (NexaBot)',
+    category: 'NexaBot Audio',
+    provider: 'nexabot',
+    kind: 'audio',
+    resolution: '-',
+    maxDurationSeconds: 0,
+    aspectRatios: [],
+    modes: ['tts'],
+    options: ARKX_API_NEXABOT_TTS_VOICES,
+    basePrice: 150,
+    status: 'ready',
+  },
+  {
+    id: 'nexabot_elevenlabs',
+    label: 'ElevenLabs TTS (NexaBot)',
+    category: 'NexaBot Voice',
+    provider: 'nexabot',
+    kind: 'audio',
+    resolution: '-',
+    maxDurationSeconds: 0,
+    aspectRatios: [],
+    options: ARKX_API_ELEVENLABS_MODELS,
+    basePrice: 30,
+    status: 'ready',
+  },
+  {
+    id: 'nexabot_voice_clone',
+    label: 'Clone Voice (NexaBot)',
+    category: 'NexaBot Voice',
+    provider: 'nexabot',
+    kind: 'voice',
+    resolution: '-',
+    maxDurationSeconds: 0,
+    aspectRatios: [],
+    basePrice: 150,
     status: 'ready',
   },
 ]

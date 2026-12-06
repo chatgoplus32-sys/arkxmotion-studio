@@ -19,6 +19,8 @@ export default function PortalPage() {
   const [minTopup, setMinTopup] = useState(0)
   const [firstTopupMin, setFirstTopupMin] = useState(0)
   const [firstTopupDeduction, setFirstTopupDeduction] = useState(0)
+  const [packagePrice, setPackagePrice] = useState(25000)
+  const [packageDays, setPackageDays] = useState(7)
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('Semua')
   const [partner, setPartner] = useState<ArkxPartner | null>(null)
@@ -31,6 +33,8 @@ export default function PortalPage() {
         setMinTopup(c.minTopup)
         setFirstTopupMin(c.firstTopupMin)
         setFirstTopupDeduction(c.firstTopupDeduction)
+        setPackagePrice(c.nexabotUnlimitedPackage.price)
+        setPackageDays(c.nexabotUnlimitedPackage.days)
       })
       .catch(() => addToast('Katalog gagal dimuat, coba muat ulang halaman.', 'error'))
   }, [addToast])
@@ -55,13 +59,15 @@ export default function PortalPage() {
       <section className="mb-12">
         <Badge className="mb-4">Untuk pemilik bot & web generator AI</Badge>
         <h1 className="max-w-3xl text-3xl font-black leading-tight sm:text-5xl">
-          API Motion Control untuk platform kamu, bayar per generate dalam Rupiah.
+          API Motion Control & semua fitur NexaBot untuk platform kamu, bayar Rupiah per generate atau unlimited mingguan.
         </h1>
         <p className="mt-4 max-w-2xl text-muted-foreground">
           Portal reseller ini berdiri sendiri — daftar dengan akun portal khusus API, tanpa perlu akun
           member. Satu API key, satu saldo Rupiah, top up QRIS yang terverifikasi otomatis, dan refund
-          otomatis bila render gagal{cheapest ? <> — mulai {formatRp(cheapest)}/generate</> : null},
-          top up pertama minimal {formatRp(firstTopupMin)} dengan saldo masuk {formatRp(firstTopupMin - firstTopupDeduction)},
+          otomatis bila render gagal{cheapest ? <> — mulai {formatRp(cheapest)}/generate</> : null}.
+          Paket unlimited {formatRp(packagePrice)}/{packageDays} hari mencakup semua fitur NexaBot
+          (Omni Flash/Lama, gambar, musik, TTS, ElevenLabs, clone voice); Motion Control tetap per generate.
+          Top up pertama minimal {formatRp(firstTopupMin)} dengan saldo masuk {formatRp(firstTopupMin - firstTopupDeduction)},
           top up berikutnya mulai {formatRp(minTopup)}.
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
@@ -137,8 +143,10 @@ export default function PortalPage() {
               <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
                 <span>{m.category}</span>
                 <span>{m.resolution}</span>
-                <span>maks {m.maxDurationSeconds} dtk</span>
-                <span>{m.aspectRatios.join(' / ')}</span>
+                {m.maxDurationSeconds > 0 && <span>maks {m.maxDurationSeconds} dtk</span>}
+                {m.aspectRatios.length > 0 && <span>{m.aspectRatios.join(' / ')}</span>}
+                {m.modes?.length ? <span>mode {m.modes.join(', ')}</span> : null}
+                {m.provider === 'nexabot' && <span>termasuk paket unlimited</span>}
               </div>
               <div className="mt-4 flex items-center gap-1 text-lg font-black">
                 <Zap className="h-4 w-4 text-primary" /> {formatRp(m.price)}

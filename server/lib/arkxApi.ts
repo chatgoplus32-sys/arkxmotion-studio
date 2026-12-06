@@ -2,9 +2,11 @@
  * Inti ARKX API reseller: katalog efektif, API key (hash saja), wallet
  * Rupiah, charge/refund tepat sekali, rate limit per partner.
  *
- * Uang: satu wallet Rupiah (arkx_api_balance), harga per generate mengikuti
- * harga efektif Dirghi Motion Control (providerUnitCharge) — asumsi awal
- * Rp1.500/generate, bisa diubah admin di Harga Token & Wallet.
+ * Uang: satu wallet Rupiah (arkx_api_balance). Harga reseller khusus
+ * portal: Motion Control Standard Rp1.500, Pro Rp2.500, Omni Flash NexaBot
+ * Rp500 per generate; fitur NexaBot lain mengikuti harga member ARKX yang
+ * berlaku. Paket unlimited NexaBot Rp25.000/7 hari membuat semua fitur
+ * NexaBot Rp0 selama aktif (Motion Control tetap per generate).
  * Plaintext API key tidak pernah disimpan atau dilog; yang disimpan hanya
  * hash SHA-256 + prefix + 4 karakter terakhir untuk tampilan.
  */
@@ -14,24 +16,120 @@ import {
   ARKX_API_FIRST_TOPUP_DEDUCTION,
   ARKX_API_KEY_PREFIX,
   ARKX_API_MODELS,
+  ARKX_API_NEXABOT_UNLIMITED_DAYS,
+  ARKX_API_NEXABOT_UNLIMITED_PRICE,
   findArkxApiModel,
   type ArkxApiModel,
 } from '../../shared/arkxApi.js'
-import { providerUnitCharge } from './providerPricing.js'
+import {
+  NEXABOT_PRICING_SETTING_KEYS,
+  nexabotPriceForModel,
+  parseNexabotPricing,
+} from '../../shared/pricing.js'
 
 export interface ArkxApiCatalogueItem extends ArkxApiModel {
   /** Harga efektif Rupiah per generate (override admin bila ada). */
   price: number
 }
 
+function effectiveNexabotMemberPrice(): number {
+  const keys = NEXABOT_PRICING_SETTING_KEYS
+  const rows = db.prepare(
+    `SELECT key, value FROM app_settings WHERE key IN (${keys.map(() => '?').join(', ')})`,
+  ).all(...keys) as { key: string; value: string }[]
+  const settings: Record<string, string> = {}
+  for (const row of rows) settings[row.key] = row.value
+  return parseNexabotPricing(settings).price
+}
+
 export function arkxApiCatalogue(): ArkxApiCatalogueItem[] {
-  return ARKX_API_MODELS.map((m) => ({ ...m, price: providerUnitCharge('dirghi', m.id) }))
+  return ARKX_API_MODELS.map((m) => ({ ...m, price: arkxApiPrice(m.id) ?? m.basePrice }))
 }
 
 export function arkxApiPrice(modelId: string): number | null {
   const model = findArkxApiModel(modelId)
   if (!model) return null
-  return providerUnitCharge('dirghi', model.id)
+  // Motion Control + Omni Flash: harga reseller flat dari katalog bersama,
+  // sengaja tidak memakai providerUnitCharge/harga member.
+  if (model.provider === 'dirghi' || model.id === 'omni_flash') return model.basePrice
+  // Fitur NexaBot lain: harga katalog member ARKX yang berlaku
+  // (default Rp150, ElevenLabs Rp30).
+  return nexabotPriceForModel(
+    model.id === 'nexabot_elevenlabs' ? 'elevenlabs' : model.id,
+    effectiveNexabotMemberPrice(),
+  )
+}
+
+// ── Paket unlimited NexaBot reseller ────────────────────────────────────────
+export interface ArkxNexabotPackageRow {
+  id: number
+  partner_id: number
+  user_id: number | null
+  amount: number
+  days: number
+  started_at: string
+  expires_at: string
+  created_at: string
+}
+
+export function arkxNexabotPackageForPartner(partnerId: number): ArkxNexabotPackageRow | undefined {
+  return db.prepare(
+    'SELECT * FROM arkx_api_package WHERE partner_id = ? ORDER BY datetime(expires_at) DESC, id DESC LIMIT 1',
+  ).get(partnerId) as ArkxNexabotPackageRow | undefined
+}
+
+export function arkxNexabotPackageActive(partnerId: number, now = new Date()): ArkxNexabotPackageRow | null {
+  const row = arkxNexabotPackageForPartner(partnerId)
+  if (!row) return null
+  return new Date(row.expires_at).getTime() > now.getTime() ? row : null
+}
+
+export function arkxNexabotPackagePayload(partnerId: number) {
+  const row = arkxNexabotPackageForPartner(partnerId)
+  const active = !!row && new Date(row.expires_at).getTime() > Date.now()
+  return {
+    active,
+    price: ARKX_API_NEXABOT_UNLIMITED_PRICE,
+    days: ARKX_API_NEXABOT_UNLIMITED_DAYS,
+    expiresAt: row?.expires_at || null,
+    scope: 'nexabot',
+  }
+}
+
+/**
+ * Beli/perpanjang paket dari saldo wallet: potong tepat sekali + ledger.
+ * Beli lagi saat aktif memperpanjang 7 hari dari expiry aktif; bila sudah
+ * kedaluwarsa, 7 hari dari sekarang. Null bila saldo tidak cukup.
+ */
+export function buyArkxNexabotPackage(partner: ArkxPartnerRow): {
+  balance: number
+  expiresAt: string
+  extended: boolean
+} | null {
+  const run = db.transaction(() => {
+    ensureArkxApiBalanceForPartner(partner)
+    const deducted = db.prepare(
+      'UPDATE arkx_api_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE partner_id = ? AND balance >= ?',
+    ).run(ARKX_API_NEXABOT_UNLIMITED_PRICE, partner.id, ARKX_API_NEXABOT_UNLIMITED_PRICE)
+    if (deducted.changes === 0) return null
+    const now = new Date()
+    const current = arkxNexabotPackageForPartner(partner.id)
+    const currentExpiry = current ? new Date(current.expires_at).getTime() : 0
+    const extended = currentExpiry > now.getTime()
+    const base = extended ? currentExpiry : now.getTime()
+    const expiresAt = new Date(base + ARKX_API_NEXABOT_UNLIMITED_DAYS * 24 * 60 * 60 * 1000).toISOString()
+    db.prepare(
+      `INSERT INTO arkx_api_package (partner_id, user_id, amount, days, started_at, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(partner.id, partner.user_id, ARKX_API_NEXABOT_UNLIMITED_PRICE, ARKX_API_NEXABOT_UNLIMITED_DAYS, now.toISOString(), expiresAt)
+    const balance = ensureArkxApiBalanceForPartner(partner)
+    db.prepare(
+      `INSERT INTO arkx_api_ledger (user_id, partner_id, delta, balance_after, reason)
+       VALUES (?, ?, ?, ?, 'package_purchase')`,
+    ).run(partner.user_id, partner.id, -ARKX_API_NEXABOT_UNLIMITED_PRICE, balance)
+    return { balance, expiresAt, extended }
+  })
+  return run()
 }
 
 export function hashArkxApiKey(plaintext: string): string {
@@ -239,9 +337,14 @@ export interface ArkxTaskRow {
   user_id: number | null
   api_key_id: number | null
   model: string
+  provider: string
   status: 'processing' | 'success' | 'failed'
   upstream_task_id: string
+  upstream_account_id: string
+  upstream_kind: string
   result_url: string
+  result_data: string
+  package_covered: number
   error: string
   charge_amount: number
   charged: number
@@ -260,6 +363,9 @@ export function chargeArkxApiTask(opts: {
   partner: ArkxPartnerRow
   apiKeyId: number
   model: string
+  provider?: string
+  upstreamKind?: string
+  packageCovered?: boolean
   price: number
   idempotencyKey?: string | null
 }): ArkxTaskRow | null {
@@ -271,22 +377,32 @@ export function chargeArkxApiTask(opts: {
     if (deducted.changes === 0) return null
     db.prepare(
       `INSERT INTO arkx_api_task
-         (id, partner_id, user_id, api_key_id, model, status, charge_amount, charged, refunded, idempotency_key)
-       VALUES (?, ?, ?, ?, ?, 'processing', ?, 1, 0, ?)`,
+         (id, partner_id, user_id, api_key_id, model, provider, upstream_kind, package_covered, status, charge_amount, charged, refunded, idempotency_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'processing', ?, 1, 0, ?)`,
     ).run(
       opts.taskId,
       opts.partner.id,
       opts.partner.user_id,
       opts.apiKeyId,
       opts.model,
+      opts.provider || 'dirghi',
+      opts.upstreamKind || '',
+      opts.packageCovered ? 1 : 0,
       opts.price,
       opts.idempotencyKey || null,
     )
     const balanceAfter = ensureArkxApiBalanceForPartner(opts.partner)
     db.prepare(
       `INSERT INTO arkx_api_ledger (user_id, partner_id, task_id, delta, balance_after, reason)
-       VALUES (?, ?, ?, ?, ?, 'charge')`,
-    ).run(opts.partner.user_id, opts.partner.id, opts.taskId, -opts.price, balanceAfter)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(
+      opts.partner.user_id,
+      opts.partner.id,
+      opts.taskId,
+      -opts.price,
+      balanceAfter,
+      opts.packageCovered ? 'package_charge' : 'charge',
+    )
     return db.prepare('SELECT * FROM arkx_api_task WHERE id = ?').get(opts.taskId) as ArkxTaskRow
   })
   return run()
@@ -302,6 +418,14 @@ export function refundArkxApiTask(taskId: string, errorMessage: string): boolean
       | ArkxTaskRow
       | undefined
     if (!task || !task.charged || task.refunded) return false
+    if (task.charge_amount <= 0) {
+      // Tercakup paket unlimited: tidak ada uang yang perlu dikembalikan.
+      const changed = db.prepare(
+        `UPDATE arkx_api_task SET status = 'failed', error = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND status = 'processing'`,
+      ).run(errorMessage.slice(0, 500), taskId)
+      return changed.changes > 0
+    }
     const changed = db.prepare(
       `UPDATE arkx_api_task
           SET status = 'failed', refunded = 1, error = ?, updated_at = CURRENT_TIMESTAMP

@@ -1331,9 +1331,14 @@ db.exec(`
     user_id INTEGER,
     api_key_id INTEGER,
     model TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'dirghi',
     status TEXT NOT NULL DEFAULT 'processing' CHECK(status IN ('processing', 'success', 'failed')),
     upstream_task_id TEXT NOT NULL DEFAULT '',
+    upstream_account_id TEXT NOT NULL DEFAULT '',
+    upstream_kind TEXT NOT NULL DEFAULT '',
     result_url TEXT NOT NULL DEFAULT '',
+    result_data TEXT NOT NULL DEFAULT '',
+    package_covered INTEGER NOT NULL DEFAULT 0,
     error TEXT NOT NULL DEFAULT '',
     charge_amount INTEGER NOT NULL DEFAULT 0,
     charged INTEGER NOT NULL DEFAULT 0,
@@ -1358,12 +1363,29 @@ db.exec(`
     topup_id INTEGER,
     delta INTEGER NOT NULL,
     balance_after INTEGER NOT NULL DEFAULT 0,
-    reason TEXT NOT NULL CHECK(reason IN ('topup', 'charge', 'refund')),
+    reason TEXT NOT NULL CHECK(reason IN ('topup', 'charge', 'refund', 'package_purchase', 'package_charge', 'admin_adjustment', 'package_grant')),
+    note TEXT NOT NULL DEFAULT '',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id)
   )
 `)
 db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_ledger_user ON arkx_api_ledger(user_id, created_at DESC)')
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_package (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    partner_id INTEGER NOT NULL,
+    user_id INTEGER,
+    amount INTEGER NOT NULL,
+    days INTEGER NOT NULL,
+    started_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_package_partner ON arkx_api_package(partner_id, expires_at DESC)')
 
 // Migrasi portal mandiri untuk DB yang sudah punya tabel arkx_api_* bentuk
 // lama (semua terikat user_id NOT NULL ke member): rebuild enam tabel supaya
@@ -1504,7 +1526,7 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_ledger_user ON arkx_api_ledger(
             topup_id INTEGER,
             delta INTEGER NOT NULL,
             balance_after INTEGER NOT NULL DEFAULT 0,
-            reason TEXT NOT NULL CHECK(reason IN ('topup', 'charge', 'refund')),
+            reason TEXT NOT NULL CHECK(reason IN ('topup', 'charge', 'refund', 'package_purchase', 'package_charge', 'admin_adjustment', 'package_grant')),
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (user_id) REFERENCES users(id)
           );
@@ -1536,6 +1558,67 @@ db.exec('UPDATE arkx_api_partner SET concurrent_limit = 12 WHERE concurrent_limi
   }
   if (!topupCols.some((c) => c.name === 'is_first_topup')) {
     db.exec('ALTER TABLE arkx_api_topup ADD COLUMN is_first_topup INTEGER NOT NULL DEFAULT 0')
+  }
+}
+{
+  // Provider + akun upstream per task reseller (Omni Flash NexaBot butuh
+  // afinitas akun untuk polling; task lama = Dirghi).
+  const taskCols = db.prepare('PRAGMA table_info(arkx_api_task)').all() as { name: string }[]
+  if (!taskCols.some((c) => c.name === 'provider')) {
+    db.exec("ALTER TABLE arkx_api_task ADD COLUMN provider TEXT NOT NULL DEFAULT 'dirghi'")
+  }
+  if (!taskCols.some((c) => c.name === 'upstream_account_id')) {
+    db.exec("ALTER TABLE arkx_api_task ADD COLUMN upstream_account_id TEXT NOT NULL DEFAULT ''")
+  }
+  if (!taskCols.some((c) => c.name === 'upstream_kind')) {
+    db.exec("ALTER TABLE arkx_api_task ADD COLUMN upstream_kind TEXT NOT NULL DEFAULT ''")
+  }
+  if (!taskCols.some((c) => c.name === 'result_data')) {
+    db.exec("ALTER TABLE arkx_api_task ADD COLUMN result_data TEXT NOT NULL DEFAULT ''")
+  }
+  if (!taskCols.some((c) => c.name === 'package_covered')) {
+    db.exec('ALTER TABLE arkx_api_task ADD COLUMN package_covered INTEGER NOT NULL DEFAULT 0')
+  }
+}
+{
+  // Ledger lama hanya mengenal topup/charge/refund; paket unlimited reseller
+  // butuh reason sendiri. Rebuild sekali bila CHECK lama masih terpasang.
+  const ledgerSql = (db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'arkx_api_ledger'",
+  ).get() as { sql: string } | undefined)?.sql || ''
+  if (ledgerSql && !ledgerSql.includes('admin_adjustment')) {
+    db.pragma('foreign_keys = OFF')
+    try {
+      db.transaction(() => {
+        db.exec(`
+          CREATE TABLE arkx_api_ledger_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            partner_id INTEGER,
+            task_id TEXT,
+            topup_id INTEGER,
+            delta INTEGER NOT NULL,
+            balance_after INTEGER NOT NULL DEFAULT 0,
+            reason TEXT NOT NULL CHECK(reason IN ('topup', 'charge', 'refund', 'package_purchase', 'package_charge', 'admin_adjustment', 'package_grant')),
+    note TEXT NOT NULL DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+          );
+          INSERT INTO arkx_api_ledger_new (id, user_id, partner_id, task_id, topup_id, delta, balance_after, reason, created_at)
+            SELECT id, user_id, partner_id, task_id, topup_id, delta, balance_after, reason, created_at FROM arkx_api_ledger;
+          DROP TABLE arkx_api_ledger;
+          ALTER TABLE arkx_api_ledger_new RENAME TO arkx_api_ledger;
+        `)
+      })()
+    } finally {
+      db.pragma('foreign_keys = ON')
+    }
+  }
+}
+{
+  const ledgerCols = db.prepare('PRAGMA table_info(arkx_api_ledger)').all() as { name: string }[]
+  if (!ledgerCols.some((c) => c.name === 'note')) {
+    db.exec("ALTER TABLE arkx_api_ledger ADD COLUMN note TEXT NOT NULL DEFAULT ''")
   }
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_partner ON arkx_api_topup(partner_id, created_at DESC)')

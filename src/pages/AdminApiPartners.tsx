@@ -24,10 +24,41 @@ interface PartnerRow {
   admin_note: string
   concurrent_limit: number
   balance: number
+  nexabot_package_expires_at: string | null
   created_at: string
 }
 
 const FILTERS = ['', 'pending', 'approved', 'rejected', 'suspended']
+
+interface AdminSummary {
+  partnersByStatus: Record<string, number>
+  partnersTotal: number
+  activePackages: number
+  topupRevenue: number
+  topupCredited: number
+  topupsApproved: number
+  packageRevenue: number
+  packagePurchases: number
+  walletOutstanding: number
+  usageSummary: Record<'today' | 'last7Days' | 'last30Days', { tasks: number; spend: number; success: number; failed: number }>
+  tasksTotal: number
+  spendTotal: number
+  failuresTotal: number
+  refundsTotal: number
+  refundAmountTotal: number
+}
+
+interface PartnerDetail {
+  partner: PartnerRow & Record<string, any>
+  nexabotPackage: { active: boolean; expiresAt: string | null; price: number; days: number }
+  activeTasks: number
+  usageSummary: AdminSummary['usageSummary']
+  usageByModel: { model: string; tasks: number; spend: number }[]
+  keys: { id: number; name: string; prefix: string; last4: string; revoked_at: string | null; last_used_at: string | null }[]
+  tasks: any[]
+  topups: any[]
+  ledger: any[]
+}
 
 export default function AdminApiPartnersPage() {
   const { token } = useAuthStore()
@@ -36,20 +67,33 @@ export default function AdminApiPartnersPage() {
   const [filter, setFilter] = useState('pending')
   const [notes, setNotes] = useState<Record<number, string>>({})
   const [limits, setLimits] = useState<Record<number, string>>({})
+  const [summary, setSummary] = useState<AdminSummary | null>(null)
+  const [search, setSearch] = useState('')
+  const [detail, setDetail] = useState<PartnerDetail | null>(null)
+  const [detailLoading, setDetailLoading] = useState<number | null>(null)
+  const [adjust, setAdjust] = useState<Record<number, { amount: string; reason: string }>>({})
 
   const load = useCallback(async () => {
     if (!token) return
     try {
-      const data = await arkxFetch(token, `/admin/partners${filter ? `?status=${filter}` : ''}`)
+      const params = new URLSearchParams()
+      if (filter) params.set('status', filter)
+      if (search.trim()) params.set('q', search.trim())
+      const [data, summaryData] = await Promise.all([
+        arkxFetch(token, `/admin/partners${params.toString() ? `?${params}` : ''}`),
+        arkxFetch(token, '/admin/summary'),
+      ])
       setPartners(data.partners || [])
+      setSummary(summaryData)
     } catch (e: any) {
       addToast(e?.message || 'Daftar partner gagal dimuat.', 'error')
     }
-  }, [token, filter, addToast])
+  }, [token, filter, search, addToast])
 
   useEffect(() => {
-    load()
-  }, [load])
+    const timer = setTimeout(load, search ? 350 : 0)
+    return () => clearTimeout(timer)
+  }, [load, search])
 
   const act = async (id: number, action: 'approve' | 'reject' | 'suspend') => {
     if (!token) return
@@ -68,10 +112,96 @@ export default function AdminApiPartnersPage() {
     }
   }
 
+  const loadDetail = async (id: number) => {
+    if (!token) return
+    if (detail?.partner.id === id) {
+      setDetail(null)
+      return
+    }
+    setDetailLoading(id)
+    try {
+      setDetail(await arkxFetch(token, `/admin/partners/${id}`))
+    } catch (e: any) {
+      addToast(e?.message || 'Detail partner gagal dimuat.', 'error')
+    } finally {
+      setDetailLoading(null)
+    }
+  }
+
+  const adjustBalance = async (id: number) => {
+    if (!token) return
+    const form = adjust[id] || { amount: '', reason: '' }
+    const amount = parseInt(form.amount, 10)
+    if (!Number.isInteger(amount) || amount === 0 || form.reason.trim().length < 3) {
+      addToast('Isi nominal penyesuaian (boleh negatif) dan alasan audit.', 'error')
+      return
+    }
+    try {
+      const data = await arkxFetch(token, `/admin/partners/${id}/balance-adjust`, {
+        method: 'POST',
+        body: JSON.stringify({ amount, reason: form.reason.trim() }),
+      })
+      addToast(`Saldo disesuaikan. Saldo sekarang ${formatRp(data.balance)}.`, 'success')
+      setAdjust({ ...adjust, [id]: { amount: '', reason: '' } })
+      load()
+      if (detail?.partner.id === id) setDetail(await arkxFetch(token, `/admin/partners/${id}`))
+    } catch (e: any) {
+      addToast(e?.message || 'Penyesuaian saldo gagal.', 'error')
+    }
+  }
+
+  const packageAction = async (id: number, action: 'grant' | 'revoke') => {
+    if (!token) return
+    try {
+      await arkxFetch(token, `/admin/partners/${id}/package`, {
+        method: 'POST',
+        body: JSON.stringify(action === 'grant' ? { action, days: 7 } : { action }),
+      })
+      addToast(action === 'grant' ? 'Paket unlimited NexaBot diberikan/diperpanjang 7 hari.' : 'Paket unlimited NexaBot dicabut.', 'success')
+      load()
+      if (detail?.partner.id === id) setDetail(await arkxFetch(token, `/admin/partners/${id}`))
+    } catch (e: any) {
+      addToast(e?.message || 'Aksi paket gagal.', 'error')
+    }
+  }
+
+  const revokeKey = async (partnerId: number, keyId: number) => {
+    if (!token) return
+    try {
+      await arkxFetch(token, `/admin/partners/${partnerId}/keys/${keyId}/revoke`, { method: 'POST', body: '{}' })
+      addToast('API key partner dicabut.', 'success')
+      setDetail(await arkxFetch(token, `/admin/partners/${partnerId}`))
+    } catch (e: any) {
+      addToast(e?.message || 'Cabut key gagal.', 'error')
+    }
+  }
+
   return (
     <>
-      <PageHeader eyebrow="Admin" title="Partner ARKX API" desc="Tinjau pengajuan reseller, setujui/tolak/tangguhkan, atur slot bersamaan." />
+      <PageHeader eyebrow="Admin" title="Partner ARKX API" desc="Overview reseller, tinjau pengajuan, atur slot, saldo, dan paket unlimited NexaBot." />
       <PageContent>
+        {summary && (
+          <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              ['Partner', `${summary.partnersTotal} (pending ${summary.partnersByStatus.pending || 0} · approved ${summary.partnersByStatus.approved || 0} · rejected ${summary.partnersByStatus.rejected || 0} · suspended ${summary.partnersByStatus.suspended || 0})`],
+              ['Paket unlimited aktif', String(summary.activePackages)],
+              ['Pendapatan top up', `${formatRp(summary.topupRevenue)} (${summary.topupsApproved} approved, kredit ${formatRp(summary.topupCredited)})`],
+              ['Pendapatan paket', `${formatRp(summary.packageRevenue)} (${summary.packagePurchases} pembelian)`],
+              ['Saldo wallet outstanding', formatRp(summary.walletOutstanding)],
+              ['Task hari ini / 7d / 30d', `${summary.usageSummary.today.tasks} / ${summary.usageSummary.last7Days.tasks} / ${summary.usageSummary.last30Days.tasks}`],
+              ['Belanja total', `${formatRp(summary.spendTotal)} dari ${summary.tasksTotal} task`],
+              ['Gagal / refund', `${summary.failuresTotal} gagal · ${summary.refundsTotal} refund (${formatRp(summary.refundAmountTotal)})`],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-2xl border border-border bg-card p-4">
+                <div className="text-xs text-muted-foreground">{label}</div>
+                <div className="mt-1 font-bold">{value}</div>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="mb-4">
+          <Input placeholder="Cari platform, username, email, PIC…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        </div>
         <div className="mb-4 flex flex-wrap gap-2">
           {FILTERS.map((f) => (
             <button
@@ -98,6 +228,14 @@ export default function AdminApiPartnersPage() {
                 <div><span className="text-muted-foreground">PIC:</span> {p.pic_contact}</div>
                 <div><span className="text-muted-foreground">Saldo API:</span> {formatRp(p.balance)}</div>
                 <div><span className="text-muted-foreground">Slot bersamaan:</span> {p.concurrent_limit}</div>
+                <div>
+                  <span className="text-muted-foreground">Paket unlimited NexaBot:</span>{' '}
+                  {p.nexabot_package_expires_at && new Date(p.nexabot_package_expires_at).getTime() > Date.now()
+                    ? <>aktif sampai {new Date(p.nexabot_package_expires_at).toLocaleString('id-ID')}</>
+                    : p.nexabot_package_expires_at
+                      ? <>kedaluwarsa {new Date(p.nexabot_package_expires_at).toLocaleString('id-ID')}</>
+                      : 'belum pernah beli'}
+                </div>
                 {p.integration_plan && <div className="sm:col-span-2"><span className="text-muted-foreground">Rencana integrasi:</span> {p.integration_plan}</div>}
                 {p.admin_note && <div className="sm:col-span-2"><span className="text-muted-foreground">Catatan admin:</span> {p.admin_note}</div>}
               </div>
@@ -113,7 +251,105 @@ export default function AdminApiPartnersPage() {
                 {p.status !== 'approved' && <Button size="sm" onClick={() => act(p.id, 'approve')}>Setujui</Button>}
                 {p.status === 'pending' && <Button size="sm" variant="destructive" onClick={() => act(p.id, 'reject')}>Tolak</Button>}
                 {p.status === 'approved' && <Button size="sm" variant="destructive" onClick={() => act(p.id, 'suspend')}>Tangguhkan</Button>}
+                <Button size="sm" variant="outline" loading={detailLoading === p.id} onClick={() => loadDetail(p.id)}>
+                  {detail?.partner.id === p.id ? 'Tutup Detail' : 'Lihat Detail'}
+                </Button>
               </div>
+              {detail?.partner.id === p.id && (
+                <div className="mt-5 space-y-5 border-t border-border pt-5">
+                  <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
+                    <div>Task aktif: <b>{detail.activeTasks} / {p.concurrent_limit}</b></div>
+                    <div>Usage 30 hari: <b>{detail.usageSummary.last30Days.tasks} task · {formatRp(detail.usageSummary.last30Days.spend)}</b></div>
+                    <div>Paket: <b>{detail.nexabotPackage.active ? `aktif s/d ${detail.nexabotPackage.expiresAt ? new Date(detail.nexabotPackage.expiresAt).toLocaleString('id-ID') : '-'}` : 'tidak aktif'}</b></div>
+                  </div>
+                  {!!detail.usageByModel.length && (
+                    <p className="text-xs text-muted-foreground">
+                      Per model 30 hari: {detail.usageByModel.map((row) => `${row.model} ${row.tasks} task/${formatRp(row.spend)}`).join(' · ')}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" variant="outline" onClick={() => packageAction(p.id, 'grant')}>Grant/Perpanjang Paket 7 Hari</Button>
+                    <Button size="sm" variant="destructive" onClick={() => packageAction(p.id, 'revoke')}>Cabut Paket</Button>
+                  </div>
+                  <div>
+                    <h3 className="mb-2 font-bold">Penyesuaian Saldo Manual</h3>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <div className="sm:w-44">
+                        <Input
+                          placeholder="Nominal (+/-)"
+                          value={adjust[p.id]?.amount || ''}
+                          onChange={(e) => setAdjust({ ...adjust, [p.id]: { amount: e.target.value.replace(/[^0-9-]/g, ''), reason: adjust[p.id]?.reason || '' } })}
+                        />
+                      </div>
+                      <div className="flex-1">
+                        <Input
+                          placeholder="Alasan audit (wajib)"
+                          value={adjust[p.id]?.reason || ''}
+                          onChange={(e) => setAdjust({ ...adjust, [p.id]: { amount: adjust[p.id]?.amount || '', reason: e.target.value } })}
+                        />
+                      </div>
+                      <Button size="sm" onClick={() => adjustBalance(p.id)}>Terapkan</Button>
+                    </div>
+                  </div>
+                  <div>
+                    <h3 className="mb-2 font-bold">API Key (masked)</h3>
+                    <ul className="space-y-1 text-sm">
+                      {detail.keys.map((k) => (
+                        <li key={k.id} className="flex flex-wrap items-center gap-2">
+                          <code>{k.prefix}…{k.last4}</code><span className="text-muted-foreground">{k.name || 'tanpa nama'}</span>
+                          {k.revoked_at ? <Badge variant="destructive">dicabut</Badge> : <Badge variant="success">aktif</Badge>}
+                          {!k.revoked_at && <Button size="sm" variant="destructive" onClick={() => revokeKey(p.id, k.id)}>Cabut</Button>}
+                        </li>
+                      ))}
+                      {detail.keys.length === 0 && <li className="text-muted-foreground">Belum ada API key.</li>}
+                    </ul>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <h3 className="mb-2 font-bold">Task Terakhir</h3>
+                    <table className="w-full min-w-[560px] text-left text-sm">
+                      <thead><tr className="text-muted-foreground"><th className="p-2">Task</th><th className="p-2">Model</th><th className="p-2">Status</th><th className="p-2">Biaya</th><th className="p-2">Waktu</th></tr></thead>
+                      <tbody>
+                        {detail.tasks.map((t) => (
+                          <tr key={t.task_id} className="border-t border-border">
+                            <td className="max-w-[180px] truncate p-2"><code className="text-xs">{t.task_id}</code></td>
+                            <td className="p-2">{t.model}</td>
+                            <td className="p-2">{t.status}{t.package_covered ? ' · paket' : ''}{t.refunded ? ' · refund' : ''}</td>
+                            <td className="p-2">{formatRp(t.charge_amount)}</td>
+                            <td className="p-2 text-muted-foreground">{new Date(t.created_at).toLocaleString('id-ID')}</td>
+                          </tr>
+                        ))}
+                        {detail.tasks.length === 0 && <tr><td className="p-2 text-muted-foreground" colSpan={5}>Belum ada task.</td></tr>}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                    <div>
+                      <h3 className="mb-2 font-bold">Top Up Terakhir</h3>
+                      <ul className="space-y-1 text-sm">
+                        {detail.topups.map((t) => (
+                          <li key={t.id} className="flex justify-between gap-3 border-b border-border/60 py-1">
+                            <span>{formatRp(t.amount_total || t.amount)} · {t.status}</span>
+                            <span className="text-xs text-muted-foreground">{new Date(t.created_at).toLocaleString('id-ID')}</span>
+                          </li>
+                        ))}
+                        {detail.topups.length === 0 && <li className="text-muted-foreground">Belum ada top up.</li>}
+                      </ul>
+                    </div>
+                    <div>
+                      <h3 className="mb-2 font-bold">Ledger Terakhir</h3>
+                      <ul className="space-y-1 text-sm">
+                        {detail.ledger.map((row) => (
+                          <li key={row.id} className="flex justify-between gap-3 border-b border-border/60 py-1">
+                            <span>{String(row.reason).replaceAll('_', ' ')}{row.note ? <span className="ml-2 text-xs text-muted-foreground">{row.note}</span> : null}</span>
+                            <span>{row.delta >= 0 ? '+' : ''}{formatRp(row.delta)}</span>
+                          </li>
+                        ))}
+                        {detail.ledger.length === 0 && <li className="text-muted-foreground">Belum ada ledger.</li>}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              )}
             </Section>
           ))}
           {partners.length === 0 && <p className="text-sm text-muted-foreground">Tidak ada partner dengan status ini.</p>}

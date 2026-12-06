@@ -6,11 +6,23 @@ export interface ArkxApiModel {
   id: string
   label: string
   category: string
+  provider?: string
+  kind?: string
   resolution: string
   maxDurationSeconds: number
   aspectRatios: string[]
+  modes?: string[]
+  options?: string[]
   price: number
   status: string
+}
+
+export interface ArkxNexabotPackage {
+  active: boolean
+  price: number
+  days: number
+  expiresAt: string | null
+  scope?: string
 }
 
 export interface ArkxCatalogue {
@@ -19,6 +31,7 @@ export interface ArkxCatalogue {
   firstTopupMin: number
   firstTopupDeduction: number
   topupPresets: number[]
+  nexabotUnlimitedPackage: { price: number; days: number; scope: string }
 }
 
 export async function fetchArkxCatalogue(): Promise<ArkxCatalogue> {
@@ -31,6 +44,7 @@ export async function fetchArkxCatalogue(): Promise<ArkxCatalogue> {
     firstTopupMin: data.firstTopupMin ?? 150000,
     firstTopupDeduction: data.firstTopupDeduction ?? 50000,
     topupPresets: data.topupPresets ?? [10000, 25000, 50000, 100000],
+    nexabotUnlimitedPackage: data.nexabotUnlimitedPackage ?? { price: 25000, days: 7, scope: 'nexabot' },
   }
 }
 
@@ -63,8 +77,11 @@ export interface ArkxTask {
   model: string
   status: 'processing' | 'success' | 'failed'
   result_url: string | null
+  result?: Record<string, unknown> | null
+  download_url?: string | null
   error: string | null
   charge_amount: number
+  package_covered?: boolean
   refunded: boolean
   created_at: string
 }
@@ -86,7 +103,8 @@ export interface ArkxLedgerRow {
   topup_id: number | null
   delta: number
   balance_after: number
-  reason: 'topup' | 'charge' | 'refund'
+  reason: string
+  note?: string
   created_at: string
 }
 
@@ -97,11 +115,32 @@ export interface ArkxPortalAccount {
   name: string
 }
 
+export interface ArkxUsageWindow {
+  tasks: number
+  spend: number
+  success: number
+  failed: number
+}
+export interface ArkxUsageSummary {
+  today: ArkxUsageWindow
+  last7Days: ArkxUsageWindow
+  last30Days: ArkxUsageWindow
+}
+export interface ArkxUsageByModel {
+  model: string
+  tasks: number
+  spend: number
+}
+
 export interface ArkxMe {
   identity?: 'portal' | 'member'
   account?: ArkxPortalAccount | null
   partner: ArkxPartner | null
   balance: number
+  nexabotPackage?: ArkxNexabotPackage | null
+  activeTasks?: number
+  usageSummary?: ArkxUsageSummary | null
+  usageByModel?: ArkxUsageByModel[]
   keys: ArkxApiKeyRow[]
   tasks: ArkxTask[]
   topups: ArkxTopup[]

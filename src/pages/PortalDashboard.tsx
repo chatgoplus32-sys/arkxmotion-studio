@@ -5,7 +5,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { formatRp } from '@/lib/payment'
 import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
-import { arkxPartnerFetch, getPortalToken, PORTAL_ESTIMATES, PORTAL_PLATFORM_TYPES, type ArkxMe } from '@/lib/arkxApi'
+import { arkxPartnerFetch, fetchArkxCatalogue, getPortalToken, PORTAL_ESTIMATES, PORTAL_PLATFORM_TYPES, type ArkxApiModel, type ArkxMe } from '@/lib/arkxApi'
 import PortalLayout from './PortalLayout'
 import { KeyRound, RefreshCw, Trash2, Wallet } from 'lucide-react'
 
@@ -21,6 +21,12 @@ export default function PortalDashboardPage() {
   const [keyName, setKeyName] = useState('')
   const [newKey, setNewKey] = useState<string | null>(null)
   const [keyLoading, setKeyLoading] = useState(false)
+  const [packageLoading, setPackageLoading] = useState(false)
+  const [models, setModels] = useState<ArkxApiModel[]>([])
+
+  useEffect(() => {
+    fetchArkxCatalogue().then((c) => setModels(c.models)).catch(() => {})
+  }, [])
 
   const load = useCallback(async () => {
     if (!hasSession) return
@@ -91,6 +97,28 @@ export default function PortalDashboardPage() {
     }
   }
 
+  const buyPackage = async () => {
+    if (!hasSession || !me?.nexabotPackage) return
+    setPackageLoading(true)
+    try {
+      const data = await arkxPartnerFetch('/package/nexabot-unlimited', {
+        method: 'POST',
+        body: '{}',
+      }, memberToken)
+      addToast(
+        data.extended
+          ? 'Paket unlimited NexaBot diperpanjang 7 hari dari expiry aktif.'
+          : 'Paket unlimited NexaBot aktif 7 hari. Semua fitur NexaBot Rp0 selama paket aktif.',
+        'success',
+      )
+      load()
+    } catch (e: any) {
+      addToast(e?.message || 'Pembelian paket gagal.', 'error')
+    } finally {
+      setPackageLoading(false)
+    }
+  }
+
   const revokeKey = async (id: number) => {
     if (!hasSession) return
     try {
@@ -132,8 +160,9 @@ export default function PortalDashboardPage() {
         <div className="text-xs font-bold uppercase tracking-wide text-primary">ARKX API</div>
         <h1 className="text-3xl font-black">Dashboard Partner</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Saldo Rupiah, API key, dan riwayat generate untuk bot/web kamu.
-          {me?.account ? <> Masuk sebagai <b>{me.account.username}</b>.</> : null}
+          Saldo Rupiah, API key, paket unlimited NexaBot, dan riwayat generate untuk bot/web kamu.
+          {me?.account ? <> Masuk sebagai <b>{me.account.username}</b> ({me.account.email}).</> : null}{' '}
+          <Link to="/portal/docs" className="font-semibold text-primary underline">Dokumentasi API</Link>
         </p>
       </div>
       <div>
@@ -197,7 +226,7 @@ export default function PortalDashboardPage() {
           </Section>
         ) : (
           <div className="space-y-6">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-2xl border border-border bg-card p-5">
                 <div className="flex items-center gap-2 text-sm text-muted-foreground"><Wallet className="h-4 w-4" /> Saldo ARKX API</div>
                 <div className="mt-1 text-2xl font-black">{formatRp(me.balance)}</div>
@@ -209,9 +238,84 @@ export default function PortalDashboardPage() {
               </div>
               <div className="rounded-2xl border border-border bg-card p-5">
                 <div className="text-sm text-muted-foreground">Slot bersamaan</div>
-                <div className="mt-1 text-2xl font-black">{partner.concurrentLimit}</div>
+                <div className="mt-1 text-2xl font-black">{me.activeTasks ?? 0} / {partner.concurrentLimit}</div>
+                <div className="text-xs text-muted-foreground">task aktif / slot (Motion Control min 12)</div>
+              </div>
+              <div className="rounded-2xl border border-border bg-card p-5">
+                <div className="text-sm text-muted-foreground">Status akun & top up</div>
+                <div className="mt-1"><Badge variant="success">{partner.status}</Badge></div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  {me.isFirstTopup
+                    ? `Top up pertama belum dilakukan (min ${formatRp(me.firstTopupMin)}, saldo masuk ${formatRp(me.firstTopupMin - me.firstTopupDeduction)})`
+                    : 'Top up pertama selesai; top up berikutnya normal'}
+                </div>
               </div>
             </div>
+
+            {me.usageSummary && (
+              <Section title="Ringkasan Usage" sub="Jumlah task dan belanja saldo (task refund tidak dihitung belanja).">
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[520px] text-left text-sm">
+                    <thead><tr className="text-muted-foreground"><th className="p-2">Periode</th><th className="p-2">Task</th><th className="p-2">Sukses</th><th className="p-2">Gagal</th><th className="p-2">Belanja</th></tr></thead>
+                    <tbody>
+                      {([
+                        ['Hari ini', me.usageSummary.today],
+                        ['7 hari terakhir', me.usageSummary.last7Days],
+                        ['30 hari terakhir', me.usageSummary.last30Days],
+                      ] as const).map(([label, w]) => (
+                        <tr key={label} className="border-t border-border">
+                          <td className="p-2 font-medium">{label}</td>
+                          <td className="p-2">{w.tasks}</td>
+                          <td className="p-2">{w.success}</td>
+                          <td className="p-2">{w.failed}</td>
+                          <td className="p-2">{formatRp(w.spend)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {!!me.usageByModel?.length && (
+                  <ul className="mt-3 space-y-1 text-sm">
+                    {me.usageByModel.map((row) => (
+                      <li key={row.model} className="flex flex-wrap justify-between gap-3 border-b border-border/60 py-1">
+                        <span><code className="text-xs">{row.model}</code> · {row.tasks} task (30 hari)</span>
+                        <span>{formatRp(row.spend)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Section>
+            )}
+
+            {me.nexabotPackage && (
+              <Section
+                title="Paket Unlimited NexaBot"
+                sub={`Semua fitur NexaBot Rp0/generate selama paket aktif. Motion Control tetap per generate. Harga ${formatRp(me.nexabotPackage.price)} / ${me.nexabotPackage.days} hari, dibayar dari saldo wallet.`}
+              >
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-sm text-muted-foreground">
+                    {me.nexabotPackage.active && me.nexabotPackage.expiresAt
+                      ? <>Status <Badge variant="success">aktif</Badge> sampai <b>{new Date(me.nexabotPackage.expiresAt).toLocaleString('id-ID')}</b>. Beli lagi untuk memperpanjang 7 hari dari expiry ini.</>
+                      : <>Status <Badge>tidak aktif</Badge>. Setelah kedaluwarsa, harga per generate NexaBot berlaku lagi otomatis.</>}
+                  </p>
+                  <Button loading={packageLoading} onClick={buyPackage}>
+                    {me.nexabotPackage.active ? 'Perpanjang' : 'Beli'} {formatRp(me.nexabotPackage.price)}
+                  </Button>
+                </div>
+              </Section>
+            )}
+
+            <Section title="Model & Harga" sub="Harga per generate dari katalog server yang sama dengan portal, docs, dan API.">
+              <ul className="space-y-1 text-sm">
+                {models.map((m) => (
+                  <li key={m.id} className="flex flex-wrap justify-between gap-3 border-b border-border/60 py-1">
+                    <span>{m.label} <code className="text-xs text-muted-foreground">{m.id}</code>{m.modes?.length ? <span className="text-muted-foreground"> · mode {m.modes.join(', ')}</span> : null}{m.provider === 'nexabot' && me.nexabotPackage?.active ? <span className="text-emerald-500"> · Rp0 dengan paket aktif</span> : null}</span>
+                    <b>{formatRp(m.price)}/generate</b>
+                  </li>
+                ))}
+                {models.length === 0 && <li className="text-muted-foreground">Memuat katalog…</li>}
+              </ul>
+            </Section>
 
             <Section title="Top Up Saldo (QRIS)" sub="Scan QRIS lalu tunggu — pembayaran terverifikasi dan saldo masuk otomatis, tanpa tombol konfirmasi.">
               <p className="mb-3 rounded-xl border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
@@ -317,7 +421,9 @@ export default function PortalDashboardPage() {
                         <td className="p-2">
                           <Badge variant={t.status === 'success' ? 'success' : t.status === 'failed' ? 'destructive' : 'warning'}>{t.status}</Badge>
                           {t.refunded && <span className="ml-1 text-xs text-muted-foreground">refund</span>}
+                          {t.package_covered && <span className="ml-1 text-xs text-emerald-500">paket unlimited</span>}
                           {t.result_url && <a className="ml-2 text-primary underline" href={t.result_url} target="_blank" rel="noreferrer">hasil</a>}
+                          {typeof t.result?.voice_id === 'string' && <span className="ml-2 text-xs text-muted-foreground">voice_id: {t.result.voice_id}</span>}
                         </td>
                         <td className="p-2">{formatRp(t.charge_amount)}</td>
                         <td className="p-2 text-muted-foreground">{new Date(t.created_at).toLocaleString('id-ID')}</td>
@@ -336,7 +442,7 @@ export default function PortalDashboardPage() {
                   <ul className="space-y-1 text-sm">
                     {me.ledger.map((row) => (
                       <li key={row.id} className="flex justify-between gap-3 border-b border-border/60 py-1">
-                        <span className="capitalize">{row.reason}<span className="ml-2 text-xs text-muted-foreground">{new Date(row.created_at).toLocaleString('id-ID')}</span></span>
+                        <span>{row.reason.replaceAll('_', ' ')}{row.note ? <span className="ml-2 text-xs text-muted-foreground">{row.note}</span> : null}<span className="ml-2 text-xs text-muted-foreground">{new Date(row.created_at).toLocaleString('id-ID')}</span></span>
                         <span className={row.delta >= 0 ? 'text-emerald-500' : ''}>{row.delta >= 0 ? '+' : ''}{formatRp(row.delta)}</span>
                       </li>
                     ))}
