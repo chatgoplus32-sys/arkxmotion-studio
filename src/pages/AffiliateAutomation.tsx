@@ -7,10 +7,12 @@ import {
   downloadNexabotResult, pollNexabotJob, runWithNexabotThrottleRetry,
   saveNexabotResult, submitNexabot, compressForApi,
 } from '@/lib/nexabot'
-import { chargeNexabotWallet, refundNexabotWallet } from '@/lib/nexabotWallet'
-import { startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
+import { chargeNexabotWallet, refundNexabotWallet, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
+import { uploadBlobToCdn } from '@/lib/cdn'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean } from '@/lib/affiliateAuto'
+import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
-import { Copy, Loader2, Megaphone, Plus, Sparkles, Trash2, Video } from 'lucide-react'
+import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, Sparkles, Trash2, Video } from 'lucide-react'
 
 // ARKX Affiliate Automation (MVP): link produk -> campaign -> varian script
 // (Gemini via relay studio-ai, pola HealthAnimPage) -> generate video per
@@ -18,7 +20,7 @@ import { Copy, Loader2, Megaphone, Plus, Sparkles, Trash2, Video } from 'lucide-
 // ARKX Animasi). Tanpa scraping marketplace; data produk diisi manual.
 
 interface Product { id: number; url: string; marketplace: string; name: string; description: string; price: string; image_url: string; category: string; affiliate_url: string }
-interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; voice: string; product_name?: string; product_image_url?: string; variant_count?: number }
+interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; voice: string; product_name?: string; product_image_url?: string; variant_count?: number }
 interface Variant { id: number; campaign_id: number; hook: string; script: string; cta: string; caption: string; hashtags: string; video_prompt: string; status: string; result_url: string; error: string }
 interface Summary { products: number; campaigns: number; variants: number; done: number; failed: number; generating: number }
 
@@ -38,7 +40,9 @@ export default function AffiliateAutomationPage() {
   const [status, setStatus] = useState('')
   const [count, setCount] = useState(5)
   const [produk, setProduk] = useState({ url: '', name: '', description: '', price: '', image_url: '', category: '', affiliate_url: '' })
-  const [campaign, setCampaign] = useState({ product_id: '', name: '', audience: '', language: 'Indonesia', style: 'UGC Product', character_note: '', voice: '' })
+  const [campaign, setCampaign] = useState({ product_id: '', name: '', audience: '', language: 'Indonesia', style: 'UGC Product', character_note: '', character_image_url: '', voice: '' })
+  const [antrean, setAntrean] = useState<{ selesai: number; total: number } | null>(null)
+  const [logAntrean, setLogAntrean] = useState<string[]>([])
 
   const api = useCallback(async (path: string, init?: RequestInit) => {
     const res = await fetch(`/api/affiliate-auto${path}`, {
@@ -66,6 +70,22 @@ export default function AffiliateAutomationPage() {
     catch (e: any) { toast(e.message, 'error') }
   }, [api, toast])
 
+  // Upload foto (produk/karakter) ke storage permanen ARKX; URL hasilnya
+  // disimpan di form. Upload file lebih akurat daripada URL eksternal yang
+  // bisa gagal diambil browser (CORS/hotlink) saat generate.
+  const uploadFoto = async (file: File | undefined, terapkan: (url: string) => void) => {
+    if (!file) return
+    if (!file.type.startsWith('image/')) { toast('File harus gambar', 'error'); return }
+    if (file.size > 10 * 1024 * 1024) { toast('Foto maksimal 10MB', 'error'); return }
+    setBusy('upload')
+    try {
+      const hasil = await uploadBlobToCdn(file, `affiliate-${Date.now()}-${file.name}`)
+      if (!hasil.ok || !hasil.url) throw new Error(hasil.error || 'Upload foto gagal')
+      terapkan(hasil.url)
+      toast('Foto terupload', 'success')
+    } catch (e: any) { toast(e.message || 'Upload foto gagal', 'error') } finally { setBusy('') }
+  }
+
   const simpanProduk = async () => {
     setBusy('produk')
     try {
@@ -81,6 +101,23 @@ export default function AffiliateAutomationPage() {
       const data = await api('/campaigns', { method: 'POST', body: JSON.stringify({ ...campaign, product_id: Number(campaign.product_id) }) })
       toast('Campaign tersimpan', 'success'); await muat(); await muatVarian(data.campaign.id)
     } catch (e: any) { toast(e.message, 'error') } finally { setBusy('') }
+  }
+
+  // Campaign/produk yang sudah ada (mis. parfum yang kemarin dites) bisa
+  // diganti fotonya langsung dari campaign terpilih, tanpa membuat ulang
+  // produk/campaign/script yang sudah jadi.
+  const gantiFotoTerpilih = async (jenis: 'produk' | 'karakter', url: string) => {
+    const camp = campaigns.find((c) => c.id === campaignId)
+    if (!camp) return
+    try {
+      if (jenis === 'produk') {
+        await api(`/products/${camp.product_id}`, { method: 'PATCH', body: JSON.stringify({ image_url: url }) })
+      } else {
+        await api(`/campaigns/${camp.id}`, { method: 'PATCH', body: JSON.stringify({ character_image_url: url }) })
+      }
+      toast(jenis === 'produk' ? 'Foto produk campaign diperbarui' : 'Foto karakter campaign diperbarui', 'success')
+      await muat()
+    } catch (e: any) { toast(e.message || 'Gagal memperbarui foto', 'error') }
   }
 
   // Script bulk via Gemini relay yang sama dengan ARKX Animasi.
@@ -144,14 +181,15 @@ export default function AffiliateAutomationPage() {
     return data.variant as Variant
   }
 
-  // Foto produk -> ingredient i2v (data URI). Gagal ambil (CORS/dll) -> t2v.
-  const mediaProduk = async (imageUrl: string): Promise<string | undefined> => {
+  // Foto referensi -> ingredient i2v (data URI). Gagal ambil (CORS/dll)
+  // mengembalikan undefined; pemanggil memakai foto yang berhasil saja.
+  const mediaFoto = async (imageUrl: string): Promise<string | undefined> => {
     if (!imageUrl) return undefined
     try {
       const res = await fetch(imageUrl)
       if (!res.ok) return undefined
       const blob = await res.blob()
-      const file = new File([blob], 'produk.jpg', { type: blob.type || 'image/jpeg' })
+      const file = new File([blob], 'referensi.jpg', { type: blob.type || 'image/jpeg' })
       const kecil = await compressForApi(file)
       const buf = await kecil.arrayBuffer()
       let bin = ''
@@ -160,34 +198,52 @@ export default function AffiliateAutomationPage() {
     } catch { return undefined }
   }
 
-  // Generate satu varian: pola charge/submit/poll/save persis ARKX Animasi.
-  const generateVideo = async (v: Variant) => {
-    if (!token || busy) return
+  // Siapkan media referensi sekali per antrean: [karakter, produk].
+  const siapkanMedia = async (camp?: Campaign, prod?: Product) => {
+    const [karakter, produkFoto] = await Promise.all([
+      mediaFoto(camp?.character_image_url || ''),
+      mediaFoto(prod?.image_url || ''),
+    ])
+    return { karakter, produk: produkFoto, media: urutanMediaAffiliate({ karakter, produk: produkFoto }) }
+  }
+
+  // Inti generate satu varian: pola charge/submit/poll/save persis ARKX
+  // Animasi. Melempar error; pemanggil yang mengelola busy/task/antrean.
+  const generateSatuVarian = async (
+    v: Variant,
+    ref: { karakter?: string; produk?: string; media: string[] },
+  ): Promise<string> => {
+    if (!token) throw new Error('Sesi berakhir — login ulang')
     const camp = campaigns.find((c) => c.id === v.campaign_id)
     const prod = products.find((p) => p.id === camp?.product_id)
     const admin = user?.role === 'admin'
-    setBusy(`video-${v.id}`)
-    const taskId = startGenerationTask({ page: 'affiliate-automation', model: 'Omni Flash 1.2', prompt: v.hook || v.video_prompt, provider: 'nexabot' })
     let tiket: number | null = null
     try {
       await patchVarian(v, { status: 'generating', error: '' })
-      const media = await mediaProduk(prod?.image_url || '')
       if (!admin) {
         setStatus('Memotong saldo NexaBot…')
-        const potong = await chargeNexabotWallet(token, media ? 'i2v' : 't2v')
+        const potong = await chargeNexabotWallet(token, ref.media.length ? 'i2v' : 't2v')
         tiket = potong.usageId ?? null
       }
-      const promptVideo = `${v.video_prompt}\nVoiceover script (spoken naturally): "${v.script}"`
+      const promptVideo = promptKonsistensiAffiliate({
+        videoPrompt: v.video_prompt,
+        script: v.script,
+        namaProduk: prod?.name || 'produk',
+        deskripsiProduk: prod?.description,
+        catatanKarakter: camp?.character_note,
+        adaKarakter: !!ref.karakter,
+        adaProduk: !!ref.produk,
+      })
       const url = await runNexabotJobWithSessionFallback<string>(
         async (auth, via) => {
           setStatus(`Mengirim video ke NexaBot (${via})…`)
           const submit = await runWithNexabotThrottleRetry(
             () => submitNexabot(
-              { mode: media ? 'i2v' : 't2v', prompt: promptVideo, ratio: 2, resolution: 720, duration: 15, ...(media ? { media: [media] } : {}) },
+              { mode: ref.media.length ? 'i2v' : 't2v', prompt: promptVideo, ratio: 2, resolution: 720, duration: 15, ...(ref.media.length ? { media: ref.media } : {}) },
               auth,
               { onRetry: ({ message, delayMs }) => setStatus(`${message} — submit diulang dalam ${Math.ceil(delayMs / 1000)}s…`) },
             ),
-            { onThrottle: (s) => setStatus(`Server NexaBot dibatasi upstream — menunggu ${s}s…`) },
+            { onThrottle: (detik) => setStatus(`Server NexaBot dibatasi upstream — menunggu ${detik}s…`) },
           )
           if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot gagal membuat job video.')
           await pollNexabotJob(submit.jobId, auth, (msg) => setStatus(msg), {
@@ -203,12 +259,79 @@ export default function AffiliateAutomationPage() {
         { master: true, ticket: tiket, hooks: { log: (m, l) => console.log('[affiliate-auto]', l || 'info', m), notify: () => {} } },
       )
       await patchVarian(v, { status: 'done', result_url: url, error: '' })
-      toast('Video varian selesai', 'success'); await muat()
+      return url
     } catch (e: any) {
       if (tiket != null && !admin) await refundNexabotWallet(token, tiket).catch(() => null)
       await patchVarian(v, { status: 'failed', error: String(e?.message || e).slice(0, 500) }).catch(() => {})
+      throw e
+    }
+  }
+
+  const generateVideo = async (v: Variant) => {
+    if (!token || busy) return
+    const camp = campaigns.find((c) => c.id === v.campaign_id)
+    const prod = products.find((p) => p.id === camp?.product_id)
+    setBusy(`video-${v.id}`)
+    const taskId = startGenerationTask({ page: 'affiliate-automation', model: 'Omni Flash 1.2', prompt: v.hook || v.video_prompt, provider: 'nexabot' })
+    try {
+      const ref = await siapkanMedia(camp, prod)
+      await generateSatuVarian(v, ref)
+      toast('Video varian selesai', 'success'); await muat()
+    } catch (e: any) {
       toast(e?.message || 'Generate video gagal', 'error'); await muat()
     } finally { removeActiveTask(taskId); setBusy(''); setStatus('') }
+  }
+
+  // Antrean bulk: semua varian belum selesai digenerate BERURUTAN otomatis
+  // (satu selesai, lanjut berikutnya) — bukan paralel, menghormati lane
+  // NexaBot. Satu gagal tidak menghentikan antrean. Pindah menu tidak
+  // membatalkan (background task + keep-alive); stop paksa hanya lewat
+  // Settings -> End Task, dicek antar varian.
+  const generateSemuaAntrean = async () => {
+    if (!token || busy || !campaignId) return
+    const camp = campaigns.find((c) => c.id === campaignId)
+    const prod = products.find((p) => p.id === camp?.product_id)
+    const antre = varianAntrean(variants)
+    if (!antre.length) { toast('Tidak ada varian yang perlu digenerate', 'success'); return }
+    const admin = user?.role === 'admin'
+    const estimasi = antre.length * NEXABOT_PRICE_FALLBACK
+    const lanjut = window.confirm(
+      `Generate ${antre.length} varian berurutan dalam antrean?\n` +
+      (admin ? 'Mode admin: tanpa potong saldo.' : `Estimasi biaya: ${antre.length} x Rp${NEXABOT_PRICE_FALLBACK.toLocaleString('id-ID')} = Rp${estimasi.toLocaleString('id-ID')} (paket Unlimited gratis bila aktif).`),
+    )
+    if (!lanjut) return
+    setBusy('antrean'); setLogAntrean([])
+    setAntrean({ selesai: 0, total: antre.length })
+    const taskId = startGenerationTask({ page: 'affiliate-automation', model: 'Omni Flash 1.2', prompt: `Antrean ${antre.length} varian affiliate`, provider: 'nexabot' })
+    const catat = (baris: string) => setLogAntrean((rows) => [...rows, baris])
+    let berhasil = 0
+    try {
+      const ref = await siapkanMedia(camp, prod)
+      catat(ref.media.length
+        ? `Foto referensi: ${[ref.karakter && 'karakter', ref.produk && 'produk'].filter(Boolean).join(' + ')}`
+        : 'Tanpa foto referensi (t2v) — upload foto produk/karakter agar lebih konsisten')
+      for (let i = 0; i < antre.length; i++) {
+        throwIfGenerationStopped(taskId)
+        const v = antre[i]
+        catat(`[${i + 1}/${antre.length}] Generate varian: ${v.hook || v.id}…`)
+        try {
+          await generateSatuVarian(v, ref)
+          berhasil++
+          catat(`[${i + 1}/${antre.length}] Selesai ✓`)
+        } catch (e: any) {
+          if (e instanceof GenerationStoppedError) throw e
+          catat(`[${i + 1}/${antre.length}] Gagal: ${String(e?.message || e).slice(0, 160)} — lanjut varian berikutnya`)
+        }
+        setAntrean({ selesai: i + 1, total: antre.length })
+      }
+      toast(`Antrean selesai: ${berhasil}/${antre.length} video berhasil`, berhasil ? 'success' : 'error')
+    } catch (e: any) {
+      catat(e instanceof GenerationStoppedError ? 'Antrean dihentikan paksa lewat Settings (End Task).' : `Antrean berhenti: ${e?.message || e}`)
+      toast(e?.message || 'Antrean berhenti', 'error')
+    } finally {
+      removeActiveTask(taskId); setBusy(''); setStatus('')
+      await muat(); if (campaignId) await muatVarian(campaignId)
+    }
   }
 
   const salin = async (teks: string) => {
@@ -239,7 +362,12 @@ export default function AffiliateAutomationPage() {
           <div className="sm:col-span-2"><Label>Deskripsi</Label><textarea className={inputCls} rows={2} value={produk.description} onChange={(e) => setProduk({ ...produk, description: e.target.value })} /></div>
           <div><Label>Harga</Label><Input value={produk.price} onChange={(e) => setProduk({ ...produk, price: e.target.value })} placeholder="Rp99.000" /></div>
           <div><Label>Kategori</Label><Input value={produk.category} onChange={(e) => setProduk({ ...produk, category: e.target.value })} /></div>
-          <div><Label>URL gambar produk</Label><Input value={produk.image_url} onChange={(e) => setProduk({ ...produk, image_url: e.target.value })} /></div>
+          <div><Label>URL gambar produk</Label><Input value={produk.image_url} onChange={(e) => setProduk({ ...produk, image_url: e.target.value })} />
+            <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-primary">
+              <ImagePlus className="h-4 w-4" /> Upload foto produk (disarankan, lebih konsisten)
+              <input type="file" accept="image/*" className="hidden" disabled={busy === 'upload'}
+                onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => setProduk((prev) => ({ ...prev, image_url: url }))); e.target.value = '' }} />
+            </label></div>
           <div><Label>URL affiliate</Label><Input value={produk.affiliate_url} onChange={(e) => setProduk({ ...produk, affiliate_url: e.target.value })} /></div>
         </div>
         {produk.image_url && <img src={produk.image_url} alt="Preview produk" className="mt-3 h-28 rounded-lg object-cover" />}
@@ -271,13 +399,23 @@ export default function AffiliateAutomationPage() {
               {STYLES.map((s) => <option key={s}>{s}</option>)}
             </select></div>
           <div><Label>Bahasa</Label><Input value={campaign.language} onChange={(e) => setCampaign({ ...campaign, language: e.target.value })} /></div>
-          <div><Label>Catatan karakter</Label><Input value={campaign.character_note} onChange={(e) => setCampaign({ ...campaign, character_note: e.target.value })} /></div>
+          <div><Label>Catatan karakter</Label><Input value={campaign.character_note} onChange={(e) => setCampaign({ ...campaign, character_note: e.target.value })} placeholder="mis. model Yogi, pria 30an" /></div>
+          <div><Label>Foto karakter (model)</Label>
+            <label className="mt-1 inline-flex cursor-pointer items-center gap-2 text-xs text-primary">
+              <ImagePlus className="h-4 w-4" /> Upload foto karakter
+              <input type="file" accept="image/*" className="hidden" disabled={busy === 'upload'}
+                onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => setCampaign((prev) => ({ ...prev, character_image_url: url }))); e.target.value = '' }} />
+            </label>
+            {campaign.character_image_url && <img src={campaign.character_image_url} alt="Preview karakter" className="mt-2 h-28 rounded-lg object-cover" />}
+            <p className="text-xs text-muted-foreground mt-1">Foto karakter + foto produk dipakai sebagai referensi agar wajah dan kemasan produk konsisten di semua varian.</p>
+          </div>
         </div>
         <Button className="mt-3" onClick={simpanCampaign} disabled={busy === 'campaign'}><Plus className="h-4 w-4" /> Simpan campaign</Button>
         <div className="mt-4 space-y-2">
           {campaigns.map((c) => (
             <button key={c.id} onClick={() => muatVarian(c.id)}
               className={`w-full text-left rounded-lg border p-3 ${campaignId === c.id ? 'border-primary' : 'border-border'}`}>
+              {c.character_image_url && <img src={c.character_image_url} alt="" className="mr-2 inline h-8 w-8 rounded object-cover align-middle" />}
               <span className="text-sm font-medium">{c.name}</span>
               <span className="text-xs text-muted-foreground"> · {c.product_name} · {c.style} · {c.variant_count ?? 0} varian</span>
             </button>
@@ -286,6 +424,38 @@ export default function AffiliateAutomationPage() {
       </Section>
 
       <Section title="3. Varian script & video">
+        {campaignId && (() => {
+          const camp = campaigns.find((c) => c.id === campaignId)
+          const prod = products.find((p) => p.id === camp?.product_id)
+          if (!camp) return null
+          return (
+            <div className="mb-4 grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-2">
+              <div>
+                <Label>Foto produk campaign ini</Label>
+                {prod?.image_url
+                  ? <img src={prod.image_url} alt="Foto produk terpilih" className="mt-2 h-28 rounded-lg object-cover" />
+                  : <p className="mt-2 text-xs text-muted-foreground">Belum ada foto produk — hasil bisa kurang konsisten.</p>}
+                <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-primary">
+                  <ImagePlus className="h-4 w-4" /> {prod?.image_url ? 'Ganti foto produk' : 'Upload foto produk'}
+                  <input type="file" accept="image/*" className="hidden" disabled={busy === 'upload'}
+                    onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => { void gantiFotoTerpilih('produk', url) }); e.target.value = '' }} />
+                </label>
+              </div>
+              <div>
+                <Label>Foto karakter campaign ini</Label>
+                {camp.character_image_url
+                  ? <img src={camp.character_image_url} alt="Foto karakter terpilih" className="mt-2 h-28 rounded-lg object-cover" />
+                  : <p className="mt-2 text-xs text-muted-foreground">Belum ada foto karakter/model.</p>}
+                <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-primary">
+                  <ImagePlus className="h-4 w-4" /> {camp.character_image_url ? 'Ganti foto karakter' : 'Upload foto karakter'}
+                  <input type="file" accept="image/*" className="hidden" disabled={busy === 'upload'}
+                    onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => { void gantiFotoTerpilih('karakter', url) }); e.target.value = '' }} />
+                </label>
+              </div>
+              <p className="text-xs text-muted-foreground sm:col-span-2">Foto bisa diganti tanpa membuat ulang campaign atau script yang sudah ada.</p>
+            </div>
+          )
+        })()}
         <div className="flex flex-wrap items-end gap-3 mb-4">
           <div><Label>Jumlah varian (1-30)</Label>
             <Input type="number" min={1} max={30} value={count} onChange={(e) => setCount(Number(e.target.value))} className="w-28" /></div>
@@ -293,7 +463,27 @@ export default function AffiliateAutomationPage() {
             {busy === 'script' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Generate script AI
           </Button>
           {!campaignId && <span className="text-xs text-muted-foreground">Pilih campaign dulu.</span>}
+          {campaignId && varianAntrean(variants).length > 0 && (
+            <Button onClick={generateSemuaAntrean} disabled={!!busy}>
+              {busy === 'antrean' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListVideo className="h-4 w-4" />}
+              Generate semua varian (antrean {varianAntrean(variants).length})
+            </Button>
+          )}
         </div>
+        {antrean && (
+          <div className="mb-4 rounded-xl border border-border p-3">
+            <p className="text-sm font-medium">Antrean generate: {antrean.selesai}/{antrean.total} selesai</p>
+            <div className="mt-2 h-2 rounded bg-secondary">
+              <div className="h-2 rounded bg-primary transition-all" style={{ width: `${antrean.total ? (antrean.selesai / antrean.total) * 100 : 0}%` }} />
+            </div>
+            {logAntrean.length > 0 && (
+              <div className="mt-2 max-h-40 overflow-y-auto text-xs text-muted-foreground space-y-1">
+                {logAntrean.map((baris, i) => <p key={i}>{baris}</p>)}
+              </div>
+            )}
+            <p className="text-xs text-muted-foreground mt-2">Berjalan berurutan otomatis; pindah menu tidak membatalkan. Stop paksa hanya lewat Settings → End Task.</p>
+          </div>
+        )}
         <div className="space-y-3">
           {variants.map((v, i) => (
             <div key={v.id} className="rounded-xl border border-border p-3 space-y-2">
@@ -311,7 +501,15 @@ export default function AffiliateAutomationPage() {
               <div><Label>Caption</Label><textarea className={inputCls} rows={2} defaultValue={v.caption} onBlur={(e) => e.target.value !== v.caption && patchVarian(v, { caption: e.target.value })} /></div>
               <p className="text-xs text-muted-foreground">{v.hashtags}</p>
               {v.error && <p className="text-xs text-destructive">{v.error}</p>}
-              {v.result_url && <video src={v.result_url} controls className="max-h-80 rounded-lg" />}
+              {v.result_url && (
+                <div className="space-y-2">
+                  <video src={v.result_url} controls className="max-h-80 rounded-lg" />
+                  <a href={v.result_url} download target="_blank" rel="noreferrer"
+                    className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm font-medium">
+                    <Download className="h-4 w-4" /> Download video
+                  </a>
+                </div>
+              )}
             </div>
           ))}
           {campaignId && variants.length === 0 && <p className="text-sm text-muted-foreground">Belum ada varian. Generate script AI untuk mulai.</p>}

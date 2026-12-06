@@ -1684,6 +1684,7 @@ db.exec(`
     language TEXT NOT NULL DEFAULT 'Indonesia',
     style TEXT NOT NULL DEFAULT 'UGC Product',
     character_note TEXT NOT NULL DEFAULT '',
+    character_image_url TEXT NOT NULL DEFAULT '',
     voice TEXT NOT NULL DEFAULT '',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -1709,5 +1710,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_affiliate_auto_variant_user ON affiliate_auto_variant(user_id);
   CREATE INDEX IF NOT EXISTS idx_affiliate_auto_variant_campaign ON affiliate_auto_variant(campaign_id);
 `)
+// Foto karakter per campaign (upgrade konsistensi): DB lama belum punya kolomnya.
+const kolomCampaign = db.prepare('PRAGMA table_info(affiliate_auto_campaign)').all() as { name: string }[]
+if (!kolomCampaign.some((c) => c.name === 'character_image_url')) {
+  db.exec("ALTER TABLE affiliate_auto_campaign ADD COLUMN character_image_url TEXT NOT NULL DEFAULT ''")
+}
 
 export default db
