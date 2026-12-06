@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Link, Navigate } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { Section, Button, Badge, Input, Select, Textarea } from '@/components/ui'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { formatRp } from '@/lib/payment'
 import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
-import { arkxPartnerFetch, fetchArkxCatalogue, getPortalToken, PORTAL_ESTIMATES, PORTAL_PLATFORM_TYPES, type ArkxApiModel, type ArkxMe } from '@/lib/arkxApi'
+import { arkxPartnerFetch, clearPortalTokens, createIdempotencyKey, fetchArkxCatalogue, getPortalToken, isArkxAuthError, PORTAL_ESTIMATES, PORTAL_PLATFORM_TYPES, type ArkxApiModel, type ArkxMe } from '@/lib/arkxApi'
 import PortalLayout from './PortalLayout'
 import { KeyRound, RefreshCw, Trash2, Wallet } from 'lucide-react'
 
 export default function PortalDashboardPage() {
+  const navigate = useNavigate()
   const { token: memberToken } = useAuthStore()
   const hasSession = Boolean(getPortalToken() || memberToken)
   const addToast = useToastStore((s) => s.addToast)
@@ -22,20 +23,52 @@ export default function PortalDashboardPage() {
   const [newKey, setNewKey] = useState<string | null>(null)
   const [keyLoading, setKeyLoading] = useState(false)
   const [packageLoading, setPackageLoading] = useState(false)
+  const [revokingKeyId, setRevokingKeyId] = useState<number | null>(null)
+  const [rotatingKeyId, setRotatingKeyId] = useState<number | null>(null)
   const [models, setModels] = useState<ArkxApiModel[]>([])
+  const [modelsError, setModelsError] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const meLoadedRef = useRef(false)
+  // Guard in-flight sinkron: klik ganda sebelum state loading ter-render
+  // tidak mengirim request kedua.
+  const inFlightRef = useRef<Set<string>>(new Set())
+  const runGuarded = useCallback(async (group: string, fn: () => Promise<void>) => {
+    if (inFlightRef.current.has(group)) return
+    inFlightRef.current.add(group)
+    try {
+      await fn()
+    } finally {
+      inFlightRef.current.delete(group)
+    }
+  }, [])
 
   useEffect(() => {
-    fetchArkxCatalogue().then((c) => setModels(c.models)).catch(() => {})
+    fetchArkxCatalogue()
+      .then((c) => { setModels(c.models); setModelsError(false) })
+      .catch(() => setModelsError(true))
   }, [])
 
   const load = useCallback(async () => {
     if (!hasSession) return
     try {
-      setMe(await arkxPartnerFetch('/me', {}, memberToken))
+      const data = await arkxPartnerFetch('/me', {}, memberToken)
+      meLoadedRef.current = true
+      setLoadError(null)
+      setMe(data)
     } catch (e: any) {
-      addToast(e?.message || 'Dashboard gagal dimuat.', 'error')
+      if (isArkxAuthError(e)) {
+        // Sesi tidak valid/kedaluwarsa dan refresh gagal: jangan macet di
+        // "Memuat…" — bersihkan sesi portal dan kembali ke login.
+        clearPortalTokens()
+        navigate('/portal/login', { replace: true })
+        return
+      }
+      const message = e?.message || 'Dashboard gagal dimuat.'
+      // Polling yang gagal tidak mengosongkan dashboard yang sudah tampil.
+      if (meLoadedRef.current) addToast(message, 'error')
+      else setLoadError(message)
     }
-  }, [hasSession, memberToken, addToast])
+  }, [hasSession, memberToken, addToast, navigate])
 
   useEffect(() => {
     load()
@@ -52,83 +85,95 @@ export default function PortalDashboardPage() {
   const approved = partner?.status === 'approved'
   const effectiveAmount = customAmount ? parseInt(customAmount, 10) : amount
 
-  const submitTopup = async () => {
-    if (!hasSession || !me) return
-    if (!Number.isInteger(effectiveAmount) || effectiveAmount < me.minTopup) {
-      addToast(`Minimal top up ${formatRp(me.minTopup)}`, 'error')
-      return
-    }
-    setTopupLoading(true)
-    try {
-      const data = await arkxPartnerFetch('/topup', {
-        method: 'POST',
-        body: JSON.stringify({ amount: effectiveAmount }),
-      }, memberToken)
-      setQris({
-        checkoutUrl: data.qris?.checkoutUrl,
-        payableAmount: data.qris?.payableAmount,
-        qrisImage: data.qris?.qrisImage,
-        amountTotal: data.topup?.amount_total,
-      })
-      addToast('Scan QRIS untuk membayar — saldo masuk otomatis setelah terverifikasi.', 'success')
-      load()
-    } catch (e: any) {
-      addToast(e?.message || 'Top up gagal diajukan.', 'error')
-    } finally {
-      setTopupLoading(false)
-    }
-  }
+  const submitTopup = () =>
+    runGuarded('topup', async () => {
+      if (!hasSession || !me) return
+      if (!Number.isInteger(effectiveAmount) || effectiveAmount < me.minTopup) {
+        addToast(`Minimal top up ${formatRp(me.minTopup)}`, 'error')
+        return
+      }
+      setTopupLoading(true)
+      try {
+        const data = await arkxPartnerFetch('/topup', {
+          method: 'POST',
+          headers: { 'Idempotency-Key': createIdempotencyKey() },
+          body: JSON.stringify({ amount: effectiveAmount }),
+        }, memberToken)
+        setQris({
+          checkoutUrl: data.qris?.checkoutUrl,
+          payableAmount: data.qris?.payableAmount,
+          qrisImage: data.qris?.qrisImage,
+          amountTotal: data.topup?.amount_total,
+        })
+        addToast('Scan QRIS untuk membayar — saldo masuk otomatis setelah terverifikasi.', 'success')
+        load()
+      } catch (e: any) {
+        addToast(e?.message || 'Top up gagal diajukan.', 'error')
+      } finally {
+        setTopupLoading(false)
+      }
+    })
 
-  const createKey = async (rotateId?: number) => {
-    if (!hasSession) return
-    setKeyLoading(true)
-    try {
-      const data = rotateId
-        ? await arkxPartnerFetch(`/keys/${rotateId}/rotate`, { method: 'POST', body: '{}' }, memberToken)
-        : await arkxPartnerFetch('/keys', { method: 'POST', body: JSON.stringify({ name: keyName }) }, memberToken)
-      setNewKey(data.key.apiKey)
-      setKeyName('')
-      addToast('API key dibuat. Simpan sekarang — hanya ditampilkan sekali.', 'success')
-      load()
-    } catch (e: any) {
-      addToast(e?.message || 'API key gagal dibuat.', 'error')
-    } finally {
-      setKeyLoading(false)
-    }
-  }
+  const createKey = (rotateId?: number) =>
+    runGuarded('key', async () => {
+      if (!hasSession) return
+      setKeyLoading(true)
+      if (rotateId) setRotatingKeyId(rotateId)
+      try {
+        const headers = { 'Idempotency-Key': createIdempotencyKey() }
+        const data = rotateId
+          ? await arkxPartnerFetch(`/keys/${rotateId}/rotate`, { method: 'POST', headers, body: '{}' }, memberToken)
+          : await arkxPartnerFetch('/keys', { method: 'POST', headers, body: JSON.stringify({ name: keyName }) }, memberToken)
+        setNewKey(data.key.apiKey)
+        setKeyName('')
+        addToast('API key dibuat. Simpan sekarang — hanya ditampilkan sekali.', 'success')
+        load()
+      } catch (e: any) {
+        addToast(e?.message || 'API key gagal dibuat.', 'error')
+      } finally {
+        setKeyLoading(false)
+        setRotatingKeyId(null)
+      }
+    })
 
-  const buyPackage = async () => {
-    if (!hasSession || !me?.nexabotPackage) return
-    setPackageLoading(true)
-    try {
-      const data = await arkxPartnerFetch('/package/nexabot-unlimited', {
-        method: 'POST',
-        body: '{}',
-      }, memberToken)
-      addToast(
-        data.extended
-          ? 'Paket unlimited NexaBot diperpanjang 7 hari dari expiry aktif.'
-          : 'Paket unlimited NexaBot aktif 7 hari. Semua fitur NexaBot Rp0 selama paket aktif.',
-        'success',
-      )
-      load()
-    } catch (e: any) {
-      addToast(e?.message || 'Pembelian paket gagal.', 'error')
-    } finally {
-      setPackageLoading(false)
-    }
-  }
+  const buyPackage = () =>
+    runGuarded('package', async () => {
+      if (!hasSession || !me?.nexabotPackage) return
+      setPackageLoading(true)
+      try {
+        const data = await arkxPartnerFetch('/package/nexabot-unlimited', {
+          method: 'POST',
+          headers: { 'Idempotency-Key': createIdempotencyKey() },
+          body: '{}',
+        }, memberToken)
+        addToast(
+          data.extended
+            ? 'Paket unlimited NexaBot diperpanjang 7 hari dari expiry aktif.'
+            : 'Paket unlimited NexaBot aktif 7 hari. Semua fitur NexaBot Rp0 selama paket aktif.',
+          'success',
+        )
+        load()
+      } catch (e: any) {
+        addToast(e?.message || 'Pembelian paket gagal.', 'error')
+      } finally {
+        setPackageLoading(false)
+      }
+    })
 
-  const revokeKey = async (id: number) => {
-    if (!hasSession) return
-    try {
-      await arkxPartnerFetch(`/keys/${id}/revoke`, { method: 'POST', body: '{}' }, memberToken)
-      addToast('API key dicabut.', 'success')
-      load()
-    } catch (e: any) {
-      addToast(e?.message || 'API key gagal dicabut.', 'error')
-    }
-  }
+  const revokeKey = (id: number) =>
+    runGuarded(`revoke-key:${id}`, async () => {
+      if (!hasSession) return
+      setRevokingKeyId(id)
+      try {
+        await arkxPartnerFetch(`/keys/${id}/revoke`, { method: 'POST', body: '{}' }, memberToken)
+        addToast('API key dicabut.', 'success')
+        load()
+      } catch (e: any) {
+        addToast(e?.message || 'API key gagal dicabut.', 'error')
+      } finally {
+        setRevokingKeyId(null)
+      }
+    })
 
   const [reapply, setReapply] = useState({
     platformType: PORTAL_PLATFORM_TYPES[0],
@@ -139,18 +184,19 @@ export default function PortalDashboardPage() {
     integrationPlan: '',
   })
   const [reapplyLoading, setReapplyLoading] = useState(false)
-  const submitReapply = async () => {
-    setReapplyLoading(true)
-    try {
-      await arkxPartnerFetch('/apply', { method: 'POST', body: JSON.stringify(reapply) }, memberToken)
-      addToast('Pengajuan baru terkirim. Admin akan meninjau lagi.', 'success')
-      load()
-    } catch (e: any) {
-      addToast(e?.message || 'Pengajuan gagal dikirim.', 'error')
-    } finally {
-      setReapplyLoading(false)
-    }
-  }
+  const submitReapply = () =>
+    runGuarded('reapply', async () => {
+      setReapplyLoading(true)
+      try {
+        await arkxPartnerFetch('/apply', { method: 'POST', body: JSON.stringify(reapply) }, memberToken)
+        addToast('Pengajuan baru terkirim. Admin akan meninjau lagi.', 'success')
+        load()
+      } catch (e: any) {
+        addToast(e?.message || 'Pengajuan gagal dikirim.', 'error')
+      } finally {
+        setReapplyLoading(false)
+      }
+    })
 
   if (!hasSession) return <Navigate to="/portal/login" replace />
 
@@ -167,7 +213,17 @@ export default function PortalDashboardPage() {
       </div>
       <div>
         {!me ? (
-          <p className="text-sm text-muted-foreground">Memuat…</p>
+          loadError ? (
+            <Section title="Dashboard gagal dimuat">
+              <p className="mb-4 text-sm text-muted-foreground">{loadError}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={() => { setLoadError(null); load() }}>Coba Lagi</Button>
+                <Link to="/portal/login" className="rounded-xl border border-border px-5 py-3 font-semibold">Masuk Ulang</Link>
+              </div>
+            </Section>
+          ) : (
+            <p className="text-sm text-muted-foreground">Memuat…</p>
+          )
         ) : !partner ? (
           <Section title="Belum jadi partner">
             <p className="mb-4 text-sm text-muted-foreground">
@@ -313,7 +369,7 @@ export default function PortalDashboardPage() {
                     <b>{formatRp(m.price)}/generate</b>
                   </li>
                 ))}
-                {models.length === 0 && <li className="text-muted-foreground">Memuat katalog…</li>}
+                {models.length === 0 && <li className="text-muted-foreground">{modelsError ? 'Katalog gagal dimuat — muat ulang halaman untuk melihat harga.' : 'Memuat katalog…'}</li>}
               </ul>
             </Section>
 
@@ -343,7 +399,7 @@ export default function PortalDashboardPage() {
                     onChange={(e) => setCustomAmount(e.target.value.replace(/[^0-9]/g, ''))}
                   />
                 </div>
-                <Button loading={topupLoading} onClick={submitTopup}>Buat QRIS {formatRp(effectiveAmount || 0)}</Button>
+                <Button loading={topupLoading} onClick={submitTopup}>Buat QRIS{Number.isInteger(effectiveAmount) && effectiveAmount > 0 ? ` ${formatRp(effectiveAmount)}` : ''}</Button>
               </div>
               {qris && (
                 <div className="mt-4">
@@ -380,7 +436,7 @@ export default function PortalDashboardPage() {
                 <div className="flex-1">
                   <Input placeholder="Nama key (mis. bot-telegram)" value={keyName} onChange={(e) => setKeyName(e.target.value)} />
                 </div>
-                <Button loading={keyLoading} onClick={() => createKey()}>
+                <Button loading={keyLoading && rotatingKeyId === null} disabled={keyLoading || revokingKeyId !== null} onClick={() => createKey()}>
                   <KeyRound className="mr-1 h-4 w-4" /> Buat API Key
                 </Button>
               </div>
@@ -395,10 +451,10 @@ export default function PortalDashboardPage() {
                     </span>
                     {!k.revoked_at && (
                       <span className="ml-auto flex gap-2">
-                        <Button size="sm" variant="outline" onClick={() => createKey(k.id)}>
+                        <Button size="sm" variant="outline" loading={rotatingKeyId === k.id} disabled={keyLoading || revokingKeyId !== null} onClick={() => createKey(k.id)}>
                           <RefreshCw className="mr-1 h-3 w-3" /> Rotasi
                         </Button>
-                        <Button size="sm" variant="destructive" onClick={() => revokeKey(k.id)}>
+                        <Button size="sm" variant="destructive" loading={revokingKeyId === k.id} disabled={keyLoading || (revokingKeyId !== null && revokingKeyId !== k.id)} onClick={() => revokeKey(k.id)}>
                           <Trash2 className="mr-1 h-3 w-3" /> Cabut
                         </Button>
                       </span>

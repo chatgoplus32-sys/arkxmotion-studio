@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatRp } from '@/lib/payment'
 import { fetchArkxCatalogue, type ArkxApiModel } from '@/lib/arkxApi'
@@ -16,17 +16,23 @@ function Code({ children }: { children: string }) {
 
 export default function PortalDocsPage() {
   const [models, setModels] = useState<ArkxApiModel[]>([])
-  const [topup, setTopup] = useState({ minTopup: 0, firstTopupMin: 0, firstTopupDeduction: 0 })
-  const [pkg, setPkg] = useState({ price: 25000, days: 7 })
-  useEffect(() => {
+  // Null sampai katalog benar-benar termuat: jangan pernah menampilkan Rp0
+  // atau harga tebakan saat loading/error.
+  const [topup, setTopup] = useState<{ minTopup: number; firstTopupMin: number; firstTopupDeduction: number } | null>(null)
+  const [pkg, setPkg] = useState<{ price: number; days: number } | null>(null)
+  const [catalogueState, setCatalogueState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const loadCatalogue = useCallback(() => {
+    setCatalogueState('loading')
     fetchArkxCatalogue()
       .then((c) => {
         setModels(c.models)
         setTopup({ minTopup: c.minTopup, firstTopupMin: c.firstTopupMin, firstTopupDeduction: c.firstTopupDeduction })
         setPkg(c.nexabotUnlimitedPackage)
+        setCatalogueState('ready')
       })
-      .catch(() => {})
+      .catch(() => setCatalogueState('error'))
   }, [])
+  useEffect(() => { loadCatalogue() }, [loadCatalogue])
   const exampleModel = models[0]?.id || 'kling_2.6_std'
 
   return (
@@ -58,8 +64,8 @@ export default function PortalDocsPage() {
             Daftar ini dibaca dari katalog yang sama dengan portal dan API, jadi harga yang kamu lihat adalah
             harga yang dipotong. Kamu juga bisa mengambilnya lewat <code>GET /api/v1/models</code>.
           </p>
-          <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[560px] text-left">
+          <div className="max-w-full overflow-x-auto rounded-xl border border-border" role="region" aria-label="Tabel model dan harga (geser horizontal bila sempit)" tabIndex={0}>
+            <table className="w-full min-w-[720px] text-left">
               <thead className="bg-muted/50">
                 <tr>
                   <th className="p-3">Model</th>
@@ -80,7 +86,13 @@ export default function PortalDocsPage() {
                   </tr>
                 ))}
                 {models.length === 0 && (
-                  <tr><td className="p-3 text-muted-foreground" colSpan={5}>Memuat katalog…</td></tr>
+                  <tr>
+                    <td className="p-3 text-muted-foreground" colSpan={5}>
+                      {catalogueState === 'error' ? (
+                        <>Katalog gagal dimuat, harga belum bisa ditampilkan. <button type="button" className="font-semibold text-primary underline" onClick={loadCatalogue}>Coba lagi</button></>
+                      ) : 'Memuat katalog…'}
+                    </td>
+                  </tr>
                 )}
               </tbody>
             </table>
@@ -89,6 +101,14 @@ export default function PortalDocsPage() {
 
         <section>
           <h2 className="mb-2 text-xl font-black">Saldo & Top Up</h2>
+          {!topup || !pkg ? (
+            <p className="text-muted-foreground">
+              {catalogueState === 'error' ? (
+                <>Nominal top up dan harga paket gagal dimuat. <button type="button" className="font-semibold text-primary underline" onClick={loadCatalogue}>Coba lagi</button></>
+              ) : 'Memuat nominal top up dan harga paket…'}
+            </p>
+          ) : (
+          <>
           <p className="text-muted-foreground">
             Top up pertama minimal <b>{formatRp(topup.firstTopupMin)}</b> dan saldo yang masuk{' '}
             <b>{formatRp(topup.firstTopupMin - topup.firstTopupDeduction)}</b> (nominal dikurangi{' '}
@@ -105,6 +125,8 @@ export default function PortalDocsPage() {
             Motion Control <b>tidak</b> termasuk paket dan tetap per generate.
             Status paket juga ada di <code>GET /api/v1/user/balance</code>.
           </p>
+          </>
+          )}
         </section>
 
         <section>

@@ -24,7 +24,7 @@ delete process.env.VELIANPAY_API_KEY
 const db = (await import('../server/db.js')).default as any
 const arkxApiRoutes = (await import('../server/routes/arkxApi.js')).default
 const { arkxApiExternalRoutes } = await import('../server/routes/arkxApi.js')
-const { checkArkxRateLimit, hashArkxApiKey, refundArkxApiTask, resetArkxRateLimitsForTest } =
+const { checkArkxRateLimit, hashArkxApiKey, reapStaleArkxApiTasks, refundArkxApiTask, resetArkxRateLimitsForTest } =
   await import('../server/lib/arkxApi.js')
 const { QRIS_TABLES, approveTopupRef } = await import('../server/lib/qrisPayment.js')
 const adminTopupRoutes = (await import('../server/routes/adminTopup.js')).default
@@ -33,11 +33,11 @@ const adminTopupRoutes = (await import('../server/routes/adminTopup.js')).defaul
 // ke server test lokal.
 const realFetch = globalThis.fetch
 let upstreamCalls = 0
-let upstreamMode: 'success' | 'reject' = 'success'
-let upstreamStatus: 'processing' | 'success' | 'failed' = 'processing'
+let upstreamMode: 'success' | 'reject' | 'ambiguous500' | 'ambiguous2xx' = 'success'
+let upstreamStatus: 'processing' | 'success' | 'failed' | 'completed_with_error' | 'success_no_url' | 'unknown' = 'processing'
 let nexabotCalls = 0
-let nexabotMode: 'success' | 'reject' = 'success'
-let nexabotStatus: 'processing' | 'done' | 'failed' = 'processing'
+let nexabotMode: 'success' | 'reject' | 'ambiguous500' | 'ambiguous2xx' = 'success'
+let nexabotStatus: 'processing' | 'done' | 'failed' | 'completed_with_error' | 'unknown' = 'processing'
 let lastNexabotBody: any = null
 let lastNexabotHeaders: any = null
 let lastCloneForm: Record<string, string> = {}
@@ -46,6 +46,12 @@ globalThis.fetch = (async (input: any, init?: any) => {
   if (url.startsWith('http://upstream.test/')) {
     upstreamCalls += 1
     if (url.includes('/video/generate')) {
+      if (upstreamMode === 'ambiguous500') {
+        return new Response(JSON.stringify({ error: 'boom' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (upstreamMode === 'ambiguous2xx') {
+        return new Response(JSON.stringify({ hello: 'world' }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
       if (upstreamMode === 'reject') {
         return new Response(JSON.stringify({ success: false, status: 'error', message: 'Media tidak valid' }), {
           status: 200,
@@ -63,7 +69,13 @@ globalThis.fetch = (async (input: any, init?: any) => {
           ? { success: true, status: 'success', video_url: 'https://example.com/hasil.mp4' }
           : upstreamStatus === 'failed'
             ? { success: false, status: 'failed', error: 'Render gagal di mesin' }
-            : { success: true, status: 'processing' }
+            : upstreamStatus === 'completed_with_error'
+              ? { success: false, status: 'completed_with_error', error: 'Selesai dengan error' }
+              : upstreamStatus === 'success_no_url'
+                ? { success: true, status: 'success' }
+                : upstreamStatus === 'unknown'
+                  ? { success: true, status: 'mystery' }
+                  : { success: true, status: 'processing' }
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
     }
     return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
@@ -142,6 +154,12 @@ globalThis.fetch = (async (input: any, init?: any) => {
     if (url.includes('/api/v1/api') || url.includes('/api/v1/generate')) {
       lastNexabotBody = JSON.parse(String(init?.body || '{}'))
       lastNexabotHeaders = init?.headers || {}
+      if (nexabotMode === 'ambiguous500') {
+        return new Response(JSON.stringify({ ok: false, error: 'boom' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (nexabotMode === 'ambiguous2xx') {
+        return new Response(JSON.stringify({ ok: true, hello: 'world' }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
       if (nexabotMode === 'reject') {
         return new Response(JSON.stringify({ ok: false, error: 'Media ditolak upstream' }), {
           status: 400,
@@ -165,7 +183,11 @@ globalThis.fetch = (async (input: any, init?: any) => {
           ? { id: 'nb', status: 'done' }
           : nexabotStatus === 'failed'
             ? { id: 'nb', status: 'failed', error: 'Render Omni gagal' }
-            : { id: 'nb', status: 'processing' }
+            : nexabotStatus === 'completed_with_error'
+              ? { id: 'nb', status: 'completed_with_error', error: 'Selesai dengan error' }
+              : nexabotStatus === 'unknown'
+                ? { id: 'nb', status: 'mystery' }
+                : { id: 'nb', status: 'processing' }
       return new Response(JSON.stringify({ ok: true, job }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -1017,4 +1039,237 @@ test('key dicabut & partner ditangguhkan ditolak', async () => {
   await call('POST', `/api/arkx-api/admin/partners/${partnerId}/approve`, { token: adminToken, body: {} })
   const restored = await call('GET', '/api/v1/user/balance', { apiKey })
   assert.equal(restored.status, 200)
+})
+
+test('idempotency portal/admin: key, rotate, topup, paket, adjust, grant/revoke tidak dobel', async () => {
+  const balanceNow = async () => (await call('GET', '/api/v1/user/balance', { apiKey })).data.balance
+
+  // Buat key: replay masked, tanpa plaintext, tanpa key kedua.
+  const keyCount = () => db.prepare('SELECT COUNT(*) AS n FROM arkx_api_key WHERE partner_id = ?').get(partnerId).n
+  const keysBefore = keyCount()
+  const created = await call('POST', '/api/arkx-api/keys', {
+    token: partnerToken, body: { name: 'idem' }, headers: { 'Idempotency-Key': 'key-1' },
+  })
+  assert.equal(created.status, 201)
+  assert.ok(created.data.key.apiKey)
+  const keyReplay = await call('POST', '/api/arkx-api/keys', {
+    token: partnerToken, body: { name: 'idem' }, headers: { 'Idempotency-Key': 'key-1' },
+  })
+  assert.equal(keyReplay.status, 201)
+  assert.equal(keyReplay.data.idempotentReplay, true)
+  assert.equal(keyReplay.data.key.id, created.data.key.id)
+  assert.equal(keyReplay.data.key.apiKey, null)
+  assert.equal(keyCount(), keysBefore + 1)
+  const stored = db.prepare('SELECT response_json FROM arkx_api_idempotency').all()
+    .map((r: any) => r.response_json).join(' ')
+  assert.ok(!stored.includes(created.data.key.apiKey), 'plaintext tidak boleh tersimpan di catatan idempotency')
+
+  // Rotate: replay tidak membuat key ketiga / mencabut lagi.
+  const rotated = await call('POST', `/api/arkx-api/keys/${created.data.key.id}/rotate`, {
+    token: partnerToken, body: {}, headers: { 'Idempotency-Key': 'rotate-1' },
+  })
+  assert.equal(rotated.status, 201)
+  const rotateReplay = await call('POST', `/api/arkx-api/keys/${created.data.key.id}/rotate`, {
+    token: partnerToken, body: {}, headers: { 'Idempotency-Key': 'rotate-1' },
+  })
+  assert.equal(rotateReplay.data.key.id, rotated.data.key.id)
+  assert.equal(rotateReplay.data.key.apiKey, null)
+  assert.equal(keyCount(), keysBefore + 2)
+
+  // Top up: replay baris sama; cap 3 pending; replay tetap lolos cap.
+  db.prepare("UPDATE arkx_api_topup SET status = 'rejected' WHERE partner_id = ? AND status = 'pending'").run(partnerId)
+  const topup = await call('POST', '/api/arkx-api/topup', {
+    token: partnerToken, body: { amount: 10000 }, headers: { 'Idempotency-Key': 'topup-1' },
+  })
+  assert.equal(topup.status, 201)
+  const topupReplay = await call('POST', '/api/arkx-api/topup', {
+    token: partnerToken, body: { amount: 10000 }, headers: { 'Idempotency-Key': 'topup-1' },
+  })
+  assert.equal(topupReplay.data.topup.id, topup.data.topup.id)
+  assert.equal(topupReplay.data.idempotentReplay, true)
+  await call('POST', '/api/arkx-api/topup', { token: partnerToken, body: { amount: 10000 } })
+  await call('POST', '/api/arkx-api/topup', { token: partnerToken, body: { amount: 10000 } })
+  const capped = await call('POST', '/api/arkx-api/topup', { token: partnerToken, body: { amount: 10000 } })
+  assert.equal(capped.status, 429)
+  assert.equal(capped.data.code, 'TOO_MANY_PENDING_TOPUPS')
+  const replayAtCap = await call('POST', '/api/arkx-api/topup', {
+    token: partnerToken, body: { amount: 10000 }, headers: { 'Idempotency-Key': 'topup-1' },
+  })
+  assert.equal(replayAtCap.status, 201)
+  assert.equal(replayAtCap.data.topup.id, topup.data.topup.id)
+  db.prepare("UPDATE arkx_api_topup SET status = 'rejected' WHERE partner_id = ? AND status = 'pending'").run(partnerId)
+
+  // Paket: potong Rp25rb tepat sekali.
+  db.prepare("UPDATE arkx_api_package SET expires_at = datetime('now', '-1 hour') WHERE partner_id = ?").run(partnerId)
+  const beforePackage = await balanceNow()
+  const bought = await call('POST', '/api/arkx-api/package/nexabot-unlimited', {
+    token: partnerToken, body: {}, headers: { 'Idempotency-Key': 'package-1' },
+  })
+  assert.equal(bought.status, 201)
+  const packageReplay = await call('POST', '/api/arkx-api/package/nexabot-unlimited', {
+    token: partnerToken, body: {}, headers: { 'Idempotency-Key': 'package-1' },
+  })
+  assert.equal(packageReplay.data.nexabotPackage.expiresAt, bought.data.nexabotPackage.expiresAt)
+  assert.equal(beforePackage - await balanceNow(), 25000)
+  db.prepare("UPDATE arkx_api_package SET expires_at = datetime('now', '-1 hour') WHERE partner_id = ?").run(partnerId)
+
+  // Admin adjust + grant/revoke: efek tepat sekali per kunci.
+  const beforeAdjust = await balanceNow()
+  const adjusted = await call('POST', `/api/arkx-api/admin/partners/${partnerId}/balance-adjust`, {
+    token: adminToken, body: { amount: 5000, reason: 'idem adjust' }, headers: { 'Idempotency-Key': 'adjust-1' },
+  })
+  const adjustReplay = await call('POST', `/api/arkx-api/admin/partners/${partnerId}/balance-adjust`, {
+    token: adminToken, body: { amount: 5000, reason: 'idem adjust' }, headers: { 'Idempotency-Key': 'adjust-1' },
+  })
+  assert.equal(adjustReplay.data.balance, adjusted.data.balance)
+  assert.equal(await balanceNow(), beforeAdjust + 5000)
+
+  const grantLedger = () => db.prepare(
+    "SELECT COUNT(*) AS n FROM arkx_api_ledger WHERE partner_id = ? AND reason = 'package_grant'",
+  ).get(partnerId).n
+  const ledgerBefore = grantLedger()
+  const granted = await call('POST', `/api/arkx-api/admin/partners/${partnerId}/package`, {
+    token: adminToken, body: { action: 'grant', days: 7 }, headers: { 'Idempotency-Key': 'grant-1' },
+  })
+  const grantReplay = await call('POST', `/api/arkx-api/admin/partners/${partnerId}/package`, {
+    token: adminToken, body: { action: 'grant', days: 7 }, headers: { 'Idempotency-Key': 'grant-1' },
+  })
+  assert.equal(grantReplay.data.nexabotPackage.expiresAt, granted.data.nexabotPackage.expiresAt)
+  assert.equal(grantLedger(), ledgerBefore + 1)
+  await call('POST', `/api/arkx-api/admin/partners/${partnerId}/package`, {
+    token: adminToken, body: { action: 'revoke' }, headers: { 'Idempotency-Key': 'revoke-1' },
+  })
+  const revokeReplay = await call('POST', `/api/arkx-api/admin/partners/${partnerId}/package`, {
+    token: adminToken, body: { action: 'revoke' }, headers: { 'Idempotency-Key': 'revoke-1' },
+  })
+  assert.equal(revokeReplay.data.idempotentReplay, true)
+  assert.equal(grantLedger(), ledgerBefore + 2)
+})
+
+test('isolasi voice clone: clone orang lain ditolak sebelum charge, preset + clone sendiri boleh', async () => {
+  const balanceNow = async () => (await call('GET', '/api/v1/user/balance', { apiKey })).data.balance
+  // Clone sendiri (baru) lalu pakai sebagai speaker.
+  const clone = await call('POST', '/api/v1/video/generate', {
+    apiKey,
+    body: {
+      model: 'nexabot_voice_clone', name: 'Brand Lagi', gender: 'female',
+      audio: `data:audio/wav;base64,${Buffer.from('sample-audio').toString('base64')}`,
+    },
+  })
+  assert.equal(clone.status, 202)
+  assert.equal(clone.data.result.voice_id, 'clone-voice-123456')
+
+  const before = await balanceNow()
+  const own = await call('POST', '/api/v1/video/generate', {
+    apiKey, body: { model: 'nexabot_elevenlabs', text: 'halo', speaker_id: 'clone-voice-123456' },
+  })
+  assert.equal(own.status, 202)
+  assert.equal(before - await balanceNow(), 30)
+
+  const beforeReject = await balanceNow()
+  const other = await call('POST', '/api/v1/video/generate', {
+    apiKey, body: { model: 'nexabot_elevenlabs', text: 'halo', speaker_id: 'clone-orang-lain' },
+  })
+  assert.equal(other.status, 403)
+  assert.equal(other.data.code, 'VOICE_NOT_ALLOWED')
+  assert.equal(await balanceNow(), beforeReject, 'tidak boleh ada charge untuk voice orang lain')
+
+  const unknown = await call('POST', '/api/v1/video/generate', {
+    apiKey, body: { model: 'nexabot_elevenlabs', text: 'halo', speaker_id: 'tidak-ada-voice-ini' },
+  })
+  assert.equal(unknown.status, 403)
+  assert.equal(await balanceNow(), beforeReject)
+})
+
+test('submit ambiguous Dirghi/NexaBot: tetap processing tanpa refund, reaper refund tepat sekali', async () => {
+  const balanceNow = async () => (await call('GET', '/api/v1/user/balance', { apiKey })).data.balance
+  const before = await balanceNow()
+  upstreamMode = 'ambiguous500'
+  const ambiguous = await call('POST', '/api/v1/video/generate', { apiKey, body: generateBody })
+  upstreamMode = 'success'
+  assert.equal(ambiguous.status, 202)
+  assert.equal(ambiguous.data.status, 'processing')
+  assert.equal(ambiguous.data.code, 'SUBMIT_AMBIGUOUS')
+  assert.ok(ambiguous.data.status_detail)
+  assert.equal(ambiguous.data.refunded, false)
+  assert.equal(before - await balanceNow(), 1500, 'charge ditahan, belum direfund')
+
+  // Basi (crash-after-charge tanpa upstream id): status memicu reaper.
+  db.prepare("UPDATE arkx_api_task SET created_at = datetime('now', '-3 hours') WHERE id = ?").run(ambiguous.data.task_id)
+  const reaped = await call('GET', `/api/v1/video/status/${ambiguous.data.task_id}`, { apiKey })
+  assert.equal(reaped.data.status, 'failed')
+  assert.equal(reaped.data.refunded, true)
+  assert.equal(await balanceNow(), before)
+  assert.equal(reapStaleArkxApiTasks({ partnerId }).reaped, 0, 'refund tepat sekali')
+
+  const beforeNb = await balanceNow()
+  nexabotMode = 'ambiguous2xx'
+  const ambiguousNb = await call('POST', '/api/v1/video/generate', {
+    apiKey, body: { model: 'omni_flash', mode: 't2v', prompt: 'ambiguous' },
+  })
+  nexabotMode = 'success'
+  assert.equal(ambiguousNb.status, 202)
+  assert.equal(ambiguousNb.data.status, 'processing')
+  assert.equal(ambiguousNb.data.refunded, false)
+  assert.equal(beforeNb - await balanceNow(), 500)
+  db.prepare("UPDATE arkx_api_task SET created_at = datetime('now', '-3 hours') WHERE id = ?").run(ambiguousNb.data.task_id)
+  const result = reapStaleArkxApiTasks({ partnerId })
+  assert.deepEqual(result.taskIds, [ambiguousNb.data.task_id])
+  assert.equal(await balanceNow(), beforeNb)
+})
+
+test('completed_with_error, sukses tanpa URL sesudah grace, status tak dikenal', async () => {
+  const balanceNow = async () => (await call('GET', '/api/v1/user/balance', { apiKey })).data.balance
+
+  const beforeNb = await balanceNow()
+  const omni = await call('POST', '/api/v1/video/generate', {
+    apiKey, body: { model: 'omni_flash', mode: 't2v', prompt: 'cwe' },
+  })
+  assert.equal(omni.status, 202)
+  nexabotStatus = 'completed_with_error'
+  const cwe = await call('GET', `/api/v1/video/status/${omni.data.task_id}`, { apiKey })
+  nexabotStatus = 'processing'
+  assert.equal(cwe.data.status, 'failed')
+  assert.equal(cwe.data.refunded, true)
+  assert.equal(await balanceNow(), beforeNb)
+
+  const beforeDirghi = await balanceNow()
+  const motion = await call('POST', '/api/v1/video/generate', { apiKey, body: generateBody })
+  assert.equal(motion.status, 202)
+  upstreamStatus = 'success_no_url'
+  const grace = await call('GET', `/api/v1/video/status/${motion.data.task_id}`, { apiKey })
+  assert.equal(grace.data.status, 'processing')
+  assert.ok(grace.data.status_detail)
+  db.prepare("UPDATE arkx_api_task SET created_at = datetime('now', '-31 minutes') WHERE id = ?").run(motion.data.task_id)
+  const afterGrace = await call('GET', `/api/v1/video/status/${motion.data.task_id}`, { apiKey })
+  assert.equal(afterGrace.data.status, 'failed')
+  assert.equal(afterGrace.data.refunded, true)
+  assert.equal(await balanceNow(), beforeDirghi)
+
+  const unknownTask = await call('POST', '/api/v1/video/generate', { apiKey, body: generateBody })
+  upstreamStatus = 'unknown'
+  const unknown = await call('GET', `/api/v1/video/status/${unknownTask.data.task_id}`, { apiKey })
+  assert.equal(unknown.data.status, 'processing', 'status tak dikenal tetap processing sampai reaper')
+  upstreamStatus = 'failed'
+  const cleaned = await call('GET', `/api/v1/video/status/${unknownTask.data.task_id}`, { apiKey })
+  upstreamStatus = 'processing'
+  assert.equal(cleaned.data.status, 'failed')
+})
+
+test('reaper: task paket Rp0 basi gagal dan slot bebas, tepat sekali', async () => {
+  const staleId = 'arkx_test_stale_package'
+  db.prepare(
+    `INSERT INTO arkx_api_task
+       (id, partner_id, user_id, model, provider, status, charge_amount, charged, refunded, package_covered, created_at)
+     VALUES (?, ?, 2, 'omni_flash', 'nexabot', 'processing', 0, 1, 0, 1, datetime('now', '-3 hours'))`,
+  ).run(staleId, partnerId)
+  const activeBefore = db.prepare(
+    "SELECT COUNT(*) AS n FROM arkx_api_task WHERE partner_id = ? AND status = 'processing'",
+  ).get(partnerId).n
+  // Balance endpoint memicu reaper oportunistik partner ini.
+  const after = await call('GET', '/api/v1/user/balance', { apiKey })
+  assert.equal(after.data.active_tasks, activeBefore - 1)
+  const row = db.prepare('SELECT status, refunded FROM arkx_api_task WHERE id = ?').get(staleId)
+  assert.equal(row.status, 'failed')
+  assert.equal(reapStaleArkxApiTasks({ partnerId }).reaped, 0)
 })

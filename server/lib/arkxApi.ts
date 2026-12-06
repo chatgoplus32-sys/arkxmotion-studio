@@ -324,6 +324,180 @@ export function resetArkxRateLimitsForTest(): void {
   rateBuckets.clear()
 }
 
+// ── Idempotency mutasi portal/admin ─────────────────────────────────────────
+// Klien mengirim header Idempotency-Key; retry dengan aktor+endpoint+kunci
+// yang sama mengembalikan respons asli tanpa mengulang efek (key baru, baris
+// top up, potongan paket, adjust saldo, grant/revoke). Respons tersimpan
+// tidak pernah memuat plaintext API key (di-scrub rekursif sebagai jaring
+// pengaman; pemanggil key juga hanya menyimpan bentuk masked).
+export interface ArkxIdempotentOutcome {
+  status: number
+  body: Record<string, unknown>
+  /** Bentuk yang disimpan untuk replay bila beda dari respons pertama. */
+  storedBody?: Record<string, unknown>
+}
+
+function hashIdempotencyKey(key: string): string {
+  return crypto.createHash('sha256').update(key, 'utf8').digest('hex')
+}
+
+function scrubPlaintextKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(scrubPlaintextKeys)
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = k === 'apiKey' || k === 'api_key' ? null : scrubPlaintextKeys(v)
+    }
+    return out
+  }
+  return value
+}
+
+export function findArkxIdempotentReplay(
+  actorKey: string,
+  endpoint: string,
+  idempotencyKey: string | null,
+): ArkxIdempotentOutcome | null {
+  if (!idempotencyKey) return null
+  const row = db.prepare(
+    `SELECT response_status, response_json FROM arkx_api_idempotency
+      WHERE actor_key = ? AND endpoint = ? AND idempotency_key_hash = ?`,
+  ).get(actorKey, endpoint, hashIdempotencyKey(idempotencyKey)) as
+    | { response_status: number; response_json: string }
+    | undefined
+  if (!row) return null
+  let body: Record<string, unknown>
+  try {
+    body = JSON.parse(row.response_json) as Record<string, unknown>
+  } catch {
+    body = { success: true }
+  }
+  return {
+    status: row.response_status,
+    body: { ...body, idempotentReplay: true, idempotent_replay: true },
+  }
+}
+
+export function storeArkxIdempotentResponse(
+  actorKey: string,
+  endpoint: string,
+  idempotencyKey: string | null,
+  outcome: ArkxIdempotentOutcome,
+): void {
+  if (!idempotencyKey) return
+  db.prepare(
+    `INSERT INTO arkx_api_idempotency
+       (actor_key, endpoint, idempotency_key_hash, response_status, response_json)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run(
+    actorKey,
+    endpoint,
+    hashIdempotencyKey(idempotencyKey),
+    outcome.status,
+    JSON.stringify(scrubPlaintextKeys(outcome.storedBody ?? outcome.body)),
+  )
+}
+
+export function updateArkxIdempotentResponse(
+  actorKey: string,
+  endpoint: string,
+  idempotencyKey: string | null,
+  outcome: ArkxIdempotentOutcome,
+): void {
+  if (!idempotencyKey) return
+  db.prepare(
+    `UPDATE arkx_api_idempotency
+        SET response_status = ?, response_json = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE actor_key = ? AND endpoint = ? AND idempotency_key_hash = ?`,
+  ).run(
+    outcome.status,
+    JSON.stringify(scrubPlaintextKeys(outcome.storedBody ?? outcome.body)),
+    actorKey,
+    endpoint,
+    hashIdempotencyKey(idempotencyKey),
+  )
+}
+
+/**
+ * Jalankan mutasi sinkron + simpan catatan idempotency dalam SATU transaksi:
+ * efek dan catatannya commit/rollback bersama, jadi crash di tengah tidak
+ * menyisakan efek tanpa catatan (atau sebaliknya). `execute` mengembalikan
+ * null untuk kegagalan tanpa efek (mis. saldo kurang) — kegagalan tidak
+ * disimpan, retry sesudah kondisi berubah boleh berhasil.
+ */
+export function executeArkxIdempotent(
+  actorKey: string,
+  endpoint: string,
+  idempotencyKey: string | null,
+  execute: () => ArkxIdempotentOutcome | null,
+): { replay: boolean; outcome: ArkxIdempotentOutcome | null } {
+  // Selalu transaksional, juga tanpa kunci (efek multi-baris tetap atomik).
+  const run = db.transaction((): { replay: boolean; outcome: ArkxIdempotentOutcome | null } => {
+    const existing = findArkxIdempotentReplay(actorKey, endpoint, idempotencyKey)
+    if (existing) return { replay: true, outcome: existing }
+    const outcome = execute()
+    if (outcome) storeArkxIdempotentResponse(actorKey, endpoint, idempotencyKey, outcome)
+    return { replay: false, outcome }
+  })
+  return run()
+}
+
+// ── IP klien untuk throttle portal ──────────────────────────────────────────
+// Tidak ada trust proxy: Express req.ip = alamat socket. Di belakang nginx
+// lokal, socket adalah loopback/private dan nginx MENAMBAHKAN IP asli di
+// EKOR X-Forwarded-For; entri awal bisa dipalsukan klien. Jadi: hanya bila
+// socket loopback/private, pakai entri TERAKHIR XFF; selain itu abaikan XFF
+// dan pakai alamat socket.
+function normalizeIp(ip: string): string {
+  const trimmed = String(ip || '').trim().toLowerCase()
+  return trimmed.startsWith('::ffff:') ? trimmed.slice('::ffff:'.length) : trimmed
+}
+
+function isLoopbackOrPrivateIp(rawIp: string): boolean {
+  const ip = normalizeIp(rawIp)
+  if (ip === '::1') return true
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip)
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])]
+    if ([a, b, Number(v4[3]), Number(v4[4])].some((n) => n > 255)) return false
+    return (
+      a === 127 ||
+      a === 10 ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 169 && b === 254)
+    )
+  }
+  // IPv6 loopback/ULA/link-local.
+  return ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe8') ||
+    ip.startsWith('fe9') || ip.startsWith('fea') || ip.startsWith('feb')
+}
+
+function looksLikeIp(value: string): boolean {
+  const ip = normalizeIp(value)
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+    return ip.split('.').every((part) => Number(part) <= 255)
+  }
+  return /^[0-9a-f:]+$/i.test(ip) && ip.includes(':')
+}
+
+export function resolveArkxClientIp(
+  remoteAddress: string | null | undefined,
+  forwardedFor: string | string[] | null | undefined,
+): string {
+  const remote = normalizeIp(String(remoteAddress || ''))
+  if (!remote) return 'unknown'
+  if (forwardedFor && isLoopbackOrPrivateIp(remote)) {
+    const entries = String(Array.isArray(forwardedFor) ? forwardedFor.join(',') : forwardedFor)
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+    const last = entries[entries.length - 1]
+    if (last && looksLikeIp(last)) return normalizeIp(last)
+  }
+  return remote
+}
+
 export function activeTaskCount(partnerId: number): number {
   const row = db.prepare(
     "SELECT COUNT(*) AS n FROM arkx_api_task WHERE partner_id = ? AND status = 'processing'",
@@ -429,7 +603,7 @@ export function refundArkxApiTask(taskId: string, errorMessage: string): boolean
     const changed = db.prepare(
       `UPDATE arkx_api_task
           SET status = 'failed', refunded = 1, error = ?, updated_at = CURRENT_TIMESTAMP
-        WHERE id = ? AND charged = 1 AND refunded = 0`,
+        WHERE id = ? AND status = 'processing' AND charged = 1 AND refunded = 0`,
     ).run(errorMessage.slice(0, 500), taskId)
     if (changed.changes === 0) return false
     const partner = partnerById(task.partner_id)
@@ -451,4 +625,53 @@ export function arkxTaskForPartner(taskId: string, partnerId: number): ArkxTaskR
   return db.prepare('SELECT * FROM arkx_api_task WHERE id = ? AND partner_id = ?').get(taskId, partnerId) as
     | ArkxTaskRow
     | undefined
+}
+
+// ── Reaper task processing basi ─────────────────────────────────────────────
+// Render normal selesai dalam hitungan menit (Motion Control/Omni paling
+// lama puluhan menit saat antre). Task yang masih 'processing' setelah 2 jam
+// dianggap hilang: job upstream tidak ditemukan, status tak dikenal terus,
+// sukses tanpa URL hasil, atau crash sesudah charge sebelum upstream id
+// tersimpan. Reaper menandainya failed + refund tepat sekali (termasuk task
+// paket Rp0) sehingga slot bersamaan bebas lagi. Dipanggil oportunistik dari
+// route saldo/generate/status dan interval di modul route.
+export const ARKX_TASK_STALE_MS = 2 * 60 * 60 * 1000
+/** Upstream mengaku sukses tapi URL hasil belum muncul: beri grace ini. */
+export const ARKX_SUCCESS_WITHOUT_URL_GRACE_MS = 30 * 60 * 1000
+
+export function reapStaleArkxApiTasks(opts: {
+  now?: Date | number
+  maxAgeMs?: number
+  partnerId?: number
+  limit?: number
+} = {}): { reaped: number; taskIds: string[] } {
+  const nowMs = opts.now instanceof Date ? opts.now.getTime() : (opts.now ?? Date.now())
+  const maxAgeMs = opts.maxAgeMs ?? ARKX_TASK_STALE_MS
+  const cutoffIso = new Date(nowMs - maxAgeMs).toISOString()
+  const limit = Math.min(500, Math.max(1, Math.floor(opts.limit ?? 100)))
+  const rows = db.prepare(
+    `SELECT id FROM arkx_api_task
+      WHERE status = 'processing'
+        AND datetime(created_at) <= datetime(?)
+        ${opts.partnerId != null ? 'AND partner_id = ?' : ''}
+      ORDER BY created_at ASC
+      LIMIT ?`,
+  ).all(...(opts.partnerId != null ? [cutoffIso, opts.partnerId, limit] : [cutoffIso, limit])) as { id: string }[]
+  const taskIds: string[] = []
+  for (const row of rows) {
+    const message =
+      'Task melewati batas waktu pemrosesan dan dianggap gagal. Saldo direfund bila ada potongan.'
+    let changed = refundArkxApiTask(row.id, message)
+    if (!changed) {
+      // Task tanpa charge tercatat (charged=0) tetap harus gagal supaya
+      // slot bebas; guard status membuat ini tepat sekali.
+      const info = db.prepare(
+        `UPDATE arkx_api_task SET status = 'failed', error = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND status = 'processing'`,
+      ).run(message, row.id)
+      changed = info.changes > 0
+    }
+    if (changed) taskIds.push(row.id)
+  }
+  return { reaped: taskIds.length, taskIds }
 }

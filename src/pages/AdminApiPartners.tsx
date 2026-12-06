@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { PageHeader, PageContent } from '@/components/layout'
 import { Section, Button, Badge, Input } from '@/components/ui'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { formatRp } from '@/lib/payment'
-import { arkxFetch } from '@/lib/arkxApi'
+import { arkxFetch, createIdempotencyKey } from '@/lib/arkxApi'
 
 interface PartnerRow {
   id: number
@@ -64,7 +64,7 @@ export default function AdminApiPartnersPage() {
   const { token } = useAuthStore()
   const addToast = useToastStore((s) => s.addToast)
   const [partners, setPartners] = useState<PartnerRow[]>([])
-  const [filter, setFilter] = useState('pending')
+  const [filter, setFilter] = useState('')
   const [notes, setNotes] = useState<Record<number, string>>({})
   const [limits, setLimits] = useState<Record<number, string>>({})
   const [summary, setSummary] = useState<AdminSummary | null>(null)
@@ -72,6 +72,21 @@ export default function AdminApiPartnersPage() {
   const [detail, setDetail] = useState<PartnerDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState<number | null>(null)
   const [adjust, setAdjust] = useState<Record<number, { amount: string; reason: string }>>({})
+  // Guard in-flight sinkron (ref) + state untuk disabled/loading. Klik ganda
+  // sebelum render berikutnya pun tidak mengirim request kedua.
+  const inFlightRef = useRef<Set<string>>(new Set())
+  const [busy, setBusy] = useState<Record<string, boolean>>({})
+  const runGuarded = useCallback(async (group: string, busyKey: string, fn: () => Promise<void>) => {
+    if (inFlightRef.current.has(group)) return
+    inFlightRef.current.add(group)
+    setBusy((prev) => ({ ...prev, [busyKey]: true }))
+    try {
+      await fn()
+    } finally {
+      inFlightRef.current.delete(group)
+      setBusy((prev) => ({ ...prev, [busyKey]: false }))
+    }
+  }, [])
 
   const load = useCallback(async () => {
     if (!token) return
@@ -83,7 +98,15 @@ export default function AdminApiPartnersPage() {
         arkxFetch(token, `/admin/partners${params.toString() ? `?${params}` : ''}`),
         arkxFetch(token, '/admin/summary'),
       ])
-      setPartners(data.partners || [])
+      const rows: PartnerRow[] = data.partners || []
+      setPartners(rows)
+      // Inisialisasi catatan dari admin_note sekali; editan admin yang belum
+      // dikirim tidak ditimpa reload berikutnya.
+      setNotes((prev) => {
+        const next = { ...prev }
+        for (const row of rows) if (!(row.id in next)) next[row.id] = row.admin_note || ''
+        return next
+      })
       setSummary(summaryData)
     } catch (e: any) {
       addToast(e?.message || 'Daftar partner gagal dimuat.', 'error')
@@ -95,22 +118,23 @@ export default function AdminApiPartnersPage() {
     return () => clearTimeout(timer)
   }, [load, search])
 
-  const act = async (id: number, action: 'approve' | 'reject' | 'suspend') => {
-    if (!token) return
-    try {
-      await arkxFetch(token, `/admin/partners/${id}/${action}`, {
-        method: 'POST',
-        body: JSON.stringify({
-          adminNote: notes[id] || '',
-          concurrentLimit: limits[id] ? parseInt(limits[id], 10) : undefined,
-        }),
-      })
-      addToast(`Partner ${action === 'approve' ? 'disetujui' : action === 'reject' ? 'ditolak' : 'ditangguhkan'}.`, 'success')
-      load()
-    } catch (e: any) {
-      addToast(e?.message || 'Aksi gagal.', 'error')
-    }
-  }
+  const act = (id: number, action: 'approve' | 'reject' | 'suspend') =>
+    runGuarded(`status:${id}`, `status:${id}:${action}`, async () => {
+      if (!token) return
+      try {
+        await arkxFetch(token, `/admin/partners/${id}/${action}`, {
+          method: 'POST',
+          body: JSON.stringify({
+            adminNote: notes[id] || '',
+            concurrentLimit: limits[id] ? parseInt(limits[id], 10) : undefined,
+          }),
+        })
+        addToast(`Partner ${action === 'approve' ? 'disetujui' : action === 'reject' ? 'ditolak' : 'ditangguhkan'}.`, 'success')
+        load()
+      } catch (e: any) {
+        addToast(e?.message || 'Aksi gagal.', 'error')
+      }
+    })
 
   const loadDetail = async (id: number) => {
     if (!token) return
@@ -128,53 +152,59 @@ export default function AdminApiPartnersPage() {
     }
   }
 
-  const adjustBalance = async (id: number) => {
-    if (!token) return
-    const form = adjust[id] || { amount: '', reason: '' }
-    const amount = parseInt(form.amount, 10)
-    if (!Number.isInteger(amount) || amount === 0 || form.reason.trim().length < 3) {
-      addToast('Isi nominal penyesuaian (boleh negatif) dan alasan audit.', 'error')
-      return
-    }
-    try {
-      const data = await arkxFetch(token, `/admin/partners/${id}/balance-adjust`, {
-        method: 'POST',
-        body: JSON.stringify({ amount, reason: form.reason.trim() }),
-      })
-      addToast(`Saldo disesuaikan. Saldo sekarang ${formatRp(data.balance)}.`, 'success')
-      setAdjust({ ...adjust, [id]: { amount: '', reason: '' } })
-      load()
-      if (detail?.partner.id === id) setDetail(await arkxFetch(token, `/admin/partners/${id}`))
-    } catch (e: any) {
-      addToast(e?.message || 'Penyesuaian saldo gagal.', 'error')
-    }
-  }
+  const adjustBalance = (id: number) =>
+    runGuarded(`balance:${id}`, `balance:${id}`, async () => {
+      if (!token) return
+      const form = adjust[id] || { amount: '', reason: '' }
+      const amount = parseInt(form.amount, 10)
+      if (!Number.isInteger(amount) || amount === 0 || form.reason.trim().length < 3) {
+        addToast('Isi nominal penyesuaian (boleh negatif) dan alasan audit.', 'error')
+        return
+      }
+      try {
+        // Kunci baru per niat; klik ganda saat in-flight tidak mengirim lagi.
+        const data = await arkxFetch(token, `/admin/partners/${id}/balance-adjust`, {
+          method: 'POST',
+          headers: { 'Idempotency-Key': createIdempotencyKey() },
+          body: JSON.stringify({ amount, reason: form.reason.trim() }),
+        })
+        addToast(`Saldo disesuaikan. Saldo sekarang ${formatRp(data.balance)}.`, 'success')
+        setAdjust((prev) => ({ ...prev, [id]: { amount: '', reason: '' } }))
+        load()
+        if (detail?.partner.id === id) setDetail(await arkxFetch(token, `/admin/partners/${id}`))
+      } catch (e: any) {
+        addToast(e?.message || 'Penyesuaian saldo gagal.', 'error')
+      }
+    })
 
-  const packageAction = async (id: number, action: 'grant' | 'revoke') => {
-    if (!token) return
-    try {
-      await arkxFetch(token, `/admin/partners/${id}/package`, {
-        method: 'POST',
-        body: JSON.stringify(action === 'grant' ? { action, days: 7 } : { action }),
-      })
-      addToast(action === 'grant' ? 'Paket unlimited NexaBot diberikan/diperpanjang 7 hari.' : 'Paket unlimited NexaBot dicabut.', 'success')
-      load()
-      if (detail?.partner.id === id) setDetail(await arkxFetch(token, `/admin/partners/${id}`))
-    } catch (e: any) {
-      addToast(e?.message || 'Aksi paket gagal.', 'error')
-    }
-  }
+  const packageAction = (id: number, action: 'grant' | 'revoke') =>
+    runGuarded(`package:${id}`, `package:${id}:${action}`, async () => {
+      if (!token) return
+      try {
+        await arkxFetch(token, `/admin/partners/${id}/package`, {
+          method: 'POST',
+          headers: { 'Idempotency-Key': createIdempotencyKey() },
+          body: JSON.stringify(action === 'grant' ? { action, days: 7 } : { action }),
+        })
+        addToast(action === 'grant' ? 'Paket unlimited NexaBot diberikan/diperpanjang 7 hari.' : 'Paket unlimited NexaBot dicabut.', 'success')
+        load()
+        if (detail?.partner.id === id) setDetail(await arkxFetch(token, `/admin/partners/${id}`))
+      } catch (e: any) {
+        addToast(e?.message || 'Aksi paket gagal.', 'error')
+      }
+    })
 
-  const revokeKey = async (partnerId: number, keyId: number) => {
-    if (!token) return
-    try {
-      await arkxFetch(token, `/admin/partners/${partnerId}/keys/${keyId}/revoke`, { method: 'POST', body: '{}' })
-      addToast('API key partner dicabut.', 'success')
-      setDetail(await arkxFetch(token, `/admin/partners/${partnerId}`))
-    } catch (e: any) {
-      addToast(e?.message || 'Cabut key gagal.', 'error')
-    }
-  }
+  const revokeKey = (partnerId: number, keyId: number) =>
+    runGuarded(`revoke-key:${keyId}`, `revoke-key:${keyId}`, async () => {
+      if (!token) return
+      try {
+        await arkxFetch(token, `/admin/partners/${partnerId}/keys/${keyId}/revoke`, { method: 'POST', body: '{}' })
+        addToast('API key partner dicabut.', 'success')
+        setDetail(await arkxFetch(token, `/admin/partners/${partnerId}`))
+      } catch (e: any) {
+        addToast(e?.message || 'Cabut key gagal.', 'error')
+      }
+    })
 
   return (
     <>
@@ -241,16 +271,16 @@ export default function AdminApiPartnersPage() {
               </div>
               <div className="mt-4 flex flex-col gap-3 sm:flex-row">
                 <div className="flex-1">
-                  <Input placeholder="Catatan admin (opsional)" value={notes[p.id] || ''} onChange={(e) => setNotes({ ...notes, [p.id]: e.target.value })} />
+                  <Input placeholder="Catatan admin (opsional)" value={notes[p.id] ?? p.admin_note ?? ''} onChange={(e) => setNotes({ ...notes, [p.id]: e.target.value })} />
                 </div>
                 <div className="w-full sm:w-40">
                   <Input inputMode="numeric" placeholder={`Slot min 12 (skrg ${p.concurrent_limit})`} value={limits[p.id] || ''} onChange={(e) => setLimits({ ...limits, [p.id]: e.target.value.replace(/[^0-9]/g, '') })} />
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
-                {p.status !== 'approved' && <Button size="sm" onClick={() => act(p.id, 'approve')}>Setujui</Button>}
-                {p.status === 'pending' && <Button size="sm" variant="destructive" onClick={() => act(p.id, 'reject')}>Tolak</Button>}
-                {p.status === 'approved' && <Button size="sm" variant="destructive" onClick={() => act(p.id, 'suspend')}>Tangguhkan</Button>}
+                {p.status !== 'approved' && <Button size="sm" loading={!!busy[`status:${p.id}:approve`]} disabled={!!busy[`status:${p.id}:reject`] || !!busy[`status:${p.id}:suspend`]} onClick={() => act(p.id, 'approve')}>Setujui</Button>}
+                {p.status === 'pending' && <Button size="sm" variant="destructive" loading={!!busy[`status:${p.id}:reject`]} disabled={!!busy[`status:${p.id}:approve`]} onClick={() => act(p.id, 'reject')}>Tolak</Button>}
+                {p.status === 'approved' && <Button size="sm" variant="destructive" loading={!!busy[`status:${p.id}:suspend`]} disabled={!!busy[`status:${p.id}:approve`]} onClick={() => act(p.id, 'suspend')}>Tangguhkan</Button>}
                 <Button size="sm" variant="outline" loading={detailLoading === p.id} onClick={() => loadDetail(p.id)}>
                   {detail?.partner.id === p.id ? 'Tutup Detail' : 'Lihat Detail'}
                 </Button>
@@ -268,8 +298,8 @@ export default function AdminApiPartnersPage() {
                     </p>
                   )}
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" onClick={() => packageAction(p.id, 'grant')}>Grant/Perpanjang Paket 7 Hari</Button>
-                    <Button size="sm" variant="destructive" onClick={() => packageAction(p.id, 'revoke')}>Cabut Paket</Button>
+                    <Button size="sm" variant="outline" loading={!!busy[`package:${p.id}:grant`]} disabled={!!busy[`package:${p.id}:revoke`]} onClick={() => packageAction(p.id, 'grant')}>Grant/Perpanjang Paket 7 Hari</Button>
+                    <Button size="sm" variant="destructive" loading={!!busy[`package:${p.id}:revoke`]} disabled={!!busy[`package:${p.id}:grant`]} onClick={() => packageAction(p.id, 'revoke')}>Cabut Paket</Button>
                   </div>
                   <div>
                     <h3 className="mb-2 font-bold">Penyesuaian Saldo Manual</h3>
@@ -288,7 +318,7 @@ export default function AdminApiPartnersPage() {
                           onChange={(e) => setAdjust({ ...adjust, [p.id]: { amount: adjust[p.id]?.amount || '', reason: e.target.value } })}
                         />
                       </div>
-                      <Button size="sm" onClick={() => adjustBalance(p.id)}>Terapkan</Button>
+                      <Button size="sm" loading={!!busy[`balance:${p.id}`]} onClick={() => adjustBalance(p.id)}>Terapkan</Button>
                     </div>
                   </div>
                   <div>
@@ -298,7 +328,7 @@ export default function AdminApiPartnersPage() {
                         <li key={k.id} className="flex flex-wrap items-center gap-2">
                           <code>{k.prefix}…{k.last4}</code><span className="text-muted-foreground">{k.name || 'tanpa nama'}</span>
                           {k.revoked_at ? <Badge variant="destructive">dicabut</Badge> : <Badge variant="success">aktif</Badge>}
-                          {!k.revoked_at && <Button size="sm" variant="destructive" onClick={() => revokeKey(p.id, k.id)}>Cabut</Button>}
+                          {!k.revoked_at && <Button size="sm" variant="destructive" loading={!!busy[`revoke-key:${k.id}`]} onClick={() => revokeKey(p.id, k.id)}>Cabut</Button>}
                         </li>
                       ))}
                       {detail.keys.length === 0 && <li className="text-muted-foreground">Belum ada API key.</li>}

@@ -89,8 +89,14 @@ export function nextUniqueCode(amount: number): { unique_code: number; amount_to
     const total = amount + code
     if (!isTaken(total)) return { unique_code: code, amount_total: total }
   }
-  // Nyaris mustahil terjadi; tetap kembalikan kode supaya alur tidak putus.
-  return { unique_code: 100, amount_total: amount + 100 }
+  // Semua 900 kode untuk nominal ini sedang dipakai baris pending. JANGAN
+  // mengembalikan amount_total duplikat diam-diam: dua baris pending dengan
+  // nominal sama membuat pencocokan pembayaran ambigu (yang salah bisa
+  // ter-approve). Gagal keras supaya pengajuan ditolak dan bisa dicoba lagi
+  // setelah baris pending lama kedaluwarsa/diproses.
+  throw new Error(
+    `Kode unik QRIS habis untuk nominal ${amount}: semua amount_total ${amount + 100}-${amount + 999} masih dipakai baris pending. Coba lagi nanti.`,
+  )
 }
 
 // ── Log audit ─────────────────────────────────────────────────────────────
@@ -365,13 +371,18 @@ function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: Incomin
   // Kredit yang diterima = apa yang benar-benar masuk (termasuk kode unik).
   // Seavi dikredit dalam TOKEN (kolom tokens), bukan rupiah.
   let credit = t.creditColumn === 'tokens' ? Number(row?.tokens) || 0 : paid
-  db.transaction(() => {
-    db.prepare(
+  // Klaim kondisional pending -> approved DI DALAM transaksi yang sama dengan
+  // kredit saldo + ledger: hanya pemenang klaim (changes === 1) yang boleh
+  // mengkredit. Baris yang sudah approved (retry/race) tidak dikredit ulang,
+  // dan kegagalan di tengah me-rollback status maupun saldo sekaligus.
+  const claimed = db.transaction((): boolean => {
+    const info = db.prepare(
       `UPDATE ${t.table}
           SET status = 'approved', paid_amount = ?, paid_at = CURRENT_TIMESTAMP,
               pay_ref = ?, admin_note = ?, updated_at = CURRENT_TIMESTAMP
         WHERE id = ? AND status = 'pending'`,
     ).run(paid, (ref.subject || ref.from || '').slice(0, 300), 'Terverifikasi otomatis via email notifikasi', row.id)
+    if (info.changes === 0) return false
 
     if (t.table === 'arkx_api_topup') {
       // Top up pertama approved: saldo = nominal dasar - Rp50rb; berikutnya penuh.
@@ -417,7 +428,12 @@ function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: Incomin
         db.prepare(`UPDATE ${t.balanceTable} SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`).run(credit, row.user_id)
       }
     }
+    return true
   })()
+
+  if (!claimed) {
+    return { action: 'already_approved', table: t.table, id: row.id, detail: 'Sudah disetujui; tidak dikredit ulang' }
+  }
 
   const unit = t.creditColumn === 'tokens' ? 'token' : 'Rupiah'
   if (row.user_id) {
@@ -462,12 +478,15 @@ function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: Incomin
  * notifikasi admin memberi tahu.
  */
 function approveManual(t: QrisTable, row: PendingRow, paid: number, ref: IncomingRef): { action: string; table: string; id: number; detail: string } {
-  db.prepare(
+  const info = db.prepare(
     `UPDATE ${t.table}
         SET status = 'approved', paid_amount = ?, paid_at = CURRENT_TIMESTAMP,
             pay_ref = ?, admin_note = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND status = 'pending'`,
   ).run(paid, (ref.subject || ref.from || '').slice(0, 300), `Pembayaran terverifikasi via ${ref.source || 'email'} — auto-approved`, row.id)
+  if (info.changes === 0) {
+    return { action: 'already_approved', table: t.table, id: row.id, detail: 'Sudah disetujui; tidak diproses ulang' }
+  }
 
   insertNotification(
     'Pembayaran Diterima ✅',

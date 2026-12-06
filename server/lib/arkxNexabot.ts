@@ -450,7 +450,20 @@ export type NexabotSubmitResult =
       resultUrl?: string
       resultData?: Record<string, unknown>
     }
-  | { ok: false; status: number; code: string; error: string; retryAfterSeconds?: number }
+  | {
+      ok: false
+      status: number
+      code: string
+      error: string
+      retryAfterSeconds?: number
+      /**
+       * True bila submit MUNGKIN sudah diterima upstream (timeout/koneksi
+       * putus, 5xx/408, atau 2xx tak dikenal tanpa id/hasil): pemanggil
+       * TIDAK boleh refund langsung dan tidak boleh mencoba kandidat lain,
+       * task tetap processing sampai poll/reaper memutuskan.
+       */
+      ambiguous?: boolean
+    }
 
 function safeUpstreamMessage(data: any, fallback: string): string {
   const message = String(data?.error || data?.message || data?.job?.error?.message || data?.job?.error || '').trim()
@@ -707,14 +720,31 @@ export async function submitNexabotFeature(validated: ValidatedNexabot): Promise
         response = result.response
         text = await response.text()
       } catch {
-        return { ok: false, status: 502, code: 'UPSTREAM_UNAVAILABLE', error: 'Mesin NexaBot tidak terjangkau. Saldo direfund.' }
+        // Timeout/koneksi putus sesudah request terkirim: job mungkin sudah
+        // terbentuk di upstream. Ambiguous — jangan refund, jangan coba
+        // kandidat lain (bisa dobel job), task tetap processing.
+        return {
+          ok: false, status: 502, code: 'SUBMIT_AMBIGUOUS', ambiguous: true,
+          error: 'Submit ke mesin NexaBot belum terkonfirmasi (koneksi terputus). Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
+        }
       }
       let data: any = null
       try { data = JSON.parse(text) } catch { /* body bukan JSON */ }
       if (response.status >= 200 && response.status < 300 && data?.ok !== false) {
         const parsed = parseSubmitSuccess(request.kind, data, candidate)
         if (parsed) return parsed
-        return { ok: false, status: 502, code: 'GENERATE_REJECTED', error: 'Respons mesin NexaBot tidak lengkap. Saldo direfund.' }
+        // 2xx tapi bentuk tak dikenal / tanpa id-hasil: mungkin diterima.
+        return {
+          ok: false, status: 502, code: 'SUBMIT_AMBIGUOUS', ambiguous: true,
+          error: 'Respons mesin NexaBot tidak lengkap sehingga penerimaan submit belum terkonfirmasi. Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
+        }
+      }
+      if (response.status >= 500 || response.status === 408) {
+        // 5xx/408 bisa terjadi sesudah job dibuat: ambiguous, berhenti di sini.
+        return {
+          ok: false, status: 502, code: 'SUBMIT_AMBIGUOUS', ambiguous: true,
+          error: 'Mesin NexaBot mengembalikan error server sehingga penerimaan submit belum terkonfirmasi. Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
+        }
       }
       if (response.status === 429 || isNexabotUpstreamBusyText(text)) {
         markNexabotLaneCooldown(candidate.laneKey)
@@ -725,6 +755,7 @@ export async function submitNexabotFeature(validated: ValidatedNexabot): Promise
         sawAuthReject = true
         continue
       }
+      // Sisa 4xx / ok:false eksplisit = penolakan pasti sebelum job dibuat.
       return {
         ok: false,
         status: 502,
@@ -803,7 +834,7 @@ export async function fetchNexabotStatus(
       ).trim()
       return { state: 'success', resultUrl: /^https?:\/\//i.test(resultUrl) ? resultUrl : '' }
     }
-    if (['failed', 'error', 'cancelled', 'canceled'].includes(status)) {
+    if (['failed', 'error', 'cancelled', 'canceled', 'completed_with_error'].includes(status)) {
       markNexabotJobFinished(upstreamTaskId)
       return {
         state: 'failed',

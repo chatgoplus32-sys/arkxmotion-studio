@@ -33,14 +33,25 @@ const WALLETS = {
 } as const
 type WalletKey = keyof typeof WALLETS
 
-function resolveWallet(value: unknown): (typeof WALLETS)[WalletKey] {
-  const key = String(value || 'createpulse')
-  return key in WALLETS ? WALLETS[key as WalletKey] : WALLETS.createpulse
+/**
+ * Provider wajib eksplisit dan ada di whitelist. Provider tak dikenal (atau
+ * kosong) TIDAK PERNAH jatuh ke CreatePulse — salah ketik provider tidak
+ * boleh meng-approve/mengredit wallet yang salah; pemanggil menjawab 400.
+ */
+function resolveWallet(value: unknown): { key: WalletKey; wallet: (typeof WALLETS)[WalletKey] } | null {
+  if (typeof value !== 'string' || !(value in WALLETS)) return null
+  const key = value as WalletKey
+  return { key, wallet: WALLETS[key] }
 }
+
+const UNKNOWN_PROVIDER_ERROR =
+  'Provider tidak dikenal — wajib salah satu dari: ' + Object.keys(WALLETS).join(', ') + '.'
 
 router.get('/pending', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
-    const w = resolveWallet(req.query.provider)
+    const resolved = resolveWallet(req.query.provider)
+    if (!resolved) return res.status(400).json({ error: UNKNOWN_PROVIDER_ERROR })
+    const w = resolved.wallet
     const topups = w.topup === 'arkx_api_topup'
       ? db.prepare(`
           SELECT t.*, COALESCE(u.email, a.email) AS email,
@@ -59,7 +70,7 @@ router.get('/pending', authenticateToken, requireAdmin, (req: AuthRequest, res: 
           WHERE t.status = 'pending'
           ORDER BY t.created_at ASC
         `).all()
-    res.json({ topups, provider: req.query.provider || 'createpulse' })
+    res.json({ topups, provider: resolved.key })
   } catch (error) {
     console.error('List pending topups error:', error)
     res.status(500).json({ error: 'Internal server error' })
@@ -68,7 +79,9 @@ router.get('/pending', authenticateToken, requireAdmin, (req: AuthRequest, res: 
 
 router.get('/all', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
-    const w = resolveWallet(req.query.provider)
+    const resolved = resolveWallet(req.query.provider)
+    if (!resolved) return res.status(400).json({ error: UNKNOWN_PROVIDER_ERROR })
+    const w = resolved.wallet
     const topups = w.topup === 'arkx_api_topup'
       ? db.prepare(`
           SELECT t.*, COALESCE(u.email, a.email) AS email,
@@ -85,7 +98,7 @@ router.get('/all', authenticateToken, requireAdmin, (req: AuthRequest, res: Resp
           JOIN users u ON t.user_id = u.id
           ORDER BY t.created_at DESC
         `).all()
-    res.json({ topups, provider: req.query.provider || 'createpulse' })
+    res.json({ topups, provider: resolved.key })
   } catch (error) {
     console.error('List all topups error:', error)
     res.status(500).json({ error: 'Internal server error' })
@@ -94,100 +107,130 @@ router.get('/all', authenticateToken, requireAdmin, (req: AuthRequest, res: Resp
 
 router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
-    const w = resolveWallet(req.body?.provider)
+    const resolved = resolveWallet(req.body?.provider)
+    if (!resolved) return res.status(400).json({ error: UNKNOWN_PROVIDER_ERROR })
+    const w = resolved.wallet
     const { id, admin_note } = req.body
     if (!id) return res.status(400).json({ error: 'Topup id required' })
 
-    const topup = db.prepare(`SELECT * FROM ${w.topup} WHERE id = ? AND status = ?`).get(id, 'pending') as any
-    if (!topup) return res.status(404).json({ error: 'Pending topup not found' })
+    // SATU transaksi untuk seluruh approve: klaim status pending -> approved
+    // (update kondisional), kredit saldo, dan ledger (arkxapi) commit atau
+    // rollback bersama. Crash/gagal di tengah tidak meninggalkan baris
+    // approved tanpa saldo, dan retry tidak bisa mengkredit dua kali karena
+    // baris yang sudah approved tidak lagi memenuhi syarat status='pending'.
+    type ApproveResult =
+      | { kind: 'not_found' }
+      | { kind: 'unlimited'; topup: any; isClipper: boolean; act: { name: string; expires_at: string | null; days_left: number }; balance: number }
+      | { kind: 'credit'; topup: any; credit: number; balance: number }
 
-    // Paket Unlimited NexaBot: approve = aktifkan masa berlaku, BUKAN menambah
-    // saldo. Logika identik dengan aktivasi otomatis via VelianPay — satu
-    // sumber kebenaran di server/lib/unlimitedActivation.ts.
-    if (topup.kind === 'unlimited') {
-      const isClipper = w.topup === 'clipper_topup'
-      const act = isClipper
-        ? activateClipperUnlimited(topup, admin_note || '')
-        : activateUnlimitedTopup(topup, admin_note || '')
-      const balance = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number } | undefined
+    const result = db.transaction((): ApproveResult => {
+      const topup = db.prepare(`SELECT * FROM ${w.topup} WHERE id = ? AND status = ?`).get(id, 'pending') as any
+      if (!topup) return { kind: 'not_found' }
+
+      // Paket Unlimited: approve = aktifkan masa berlaku, BUKAN menambah
+      // saldo. Aktivasi ikut transaksi ini (transaksi bersarang clipper
+      // menjadi savepoint) supaya status + masa berlaku atomik.
+      if (topup.kind === 'unlimited') {
+        const claimed = db.prepare(
+          `UPDATE ${w.topup} SET status = 'approved', admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'`,
+        ).run(admin_note || '', id)
+        if (claimed.changes === 0) return { kind: 'not_found' }
+        const isClipper = w.topup === 'clipper_topup'
+        const act = isClipper
+          ? activateClipperUnlimited(topup, admin_note || '')
+          : activateUnlimitedTopup(topup, admin_note || '')
+        const balance = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number } | undefined
+        return { kind: 'unlimited', topup, isClipper, act, balance: balance?.balance || 0 }
+      }
+
+      const approvedInfo = db.prepare(`UPDATE ${w.topup} SET status = 'approved', admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'`).run(admin_note || '', id)
+      if (approvedInfo.changes === 0) return { kind: 'not_found' }
+
+      // Seavi dikredit dalam token (`tokens`), wallet lain dalam Rupiah. Kalau
+      // pembayaran dengan kode unik, user membayar amount_total (nominal + kode);
+      // itulah yang dikredit supaya nominal yang masuk = saldo yang masuk.
+      let credit =
+        w.credit === 'tokens'
+          ? Number((topup as any)[w.credit]) || 0
+          : Number((topup as any).amount_total) || Number((topup as any)[w.credit]) || 0
+      let updated: { balance: number }
+      if (w.topup === 'arkx_api_topup') {
+        // Aturan sama dengan auto-approve: pertama approved -Rp50rb, berikutnya penuh.
+        // Dihitung di dalam transaksi setelah klaim status; baris ini sendiri
+        // dikecualikan dari hitungan "sudah ada approved" oleh helper.
+        const arkxCredit = arkxApiTopupCredit(topup, credit)
+        credit = arkxCredit.credit
+        db.prepare('UPDATE arkx_api_topup SET credit_amount = ?, is_first_topup = ? WHERE id = ?')
+          .run(credit, arkxCredit.isFirst ? 1 : 0, id)
+        // Wallet dimiliki partner; akun portal tidak punya user_id.
+        const partner = topup.partner_id
+          ? (db.prepare('SELECT id, user_id FROM arkx_api_partner WHERE id = ?').get(topup.partner_id) as { id: number; user_id: number | null } | undefined)
+          : topup.user_id
+            ? (db.prepare('SELECT id, user_id FROM arkx_api_partner WHERE user_id = ?').get(topup.user_id) as { id: number; user_id: number | null } | undefined)
+            : undefined
+        const bal = partner
+          ? (db.prepare('SELECT id FROM arkx_api_balance WHERE partner_id = ?').get(partner.id) as { id: number } | undefined)
+          : undefined
+        const legacyBal = !bal && topup.user_id
+          ? (db.prepare('SELECT id FROM arkx_api_balance WHERE user_id = ?').get(topup.user_id) as { id: number } | undefined)
+          : undefined
+        if (bal) {
+          db.prepare('UPDATE arkx_api_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(credit, bal.id)
+        } else if (legacyBal) {
+          db.prepare('UPDATE arkx_api_balance SET balance = balance + ?, partner_id = COALESCE(partner_id, ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+            .run(credit, partner?.id ?? null, legacyBal.id)
+        } else {
+          db.prepare('INSERT INTO arkx_api_balance (partner_id, user_id, balance) VALUES (?, ?, ?)')
+            .run(partner?.id ?? null, topup.user_id ?? partner?.user_id ?? null, credit)
+        }
+        updated = partner
+          ? (db.prepare('SELECT balance FROM arkx_api_balance WHERE partner_id = ?').get(partner.id) as { balance: number })
+          : (db.prepare('SELECT balance FROM arkx_api_balance WHERE user_id = ?').get(topup.user_id) as { balance: number })
+        db.prepare(
+          `INSERT INTO arkx_api_ledger (user_id, partner_id, topup_id, delta, balance_after, reason)
+           VALUES (?, ?, ?, ?, ?, 'topup')`,
+        ).run(topup.user_id ?? partner?.user_id ?? null, partner?.id ?? null, id, credit, updated.balance)
+      } else {
+        const bal = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number } | undefined
+        if (!bal) {
+          db.prepare(`INSERT INTO ${w.balance} (user_id, balance) VALUES (?, ?)`).run(topup.user_id, credit)
+        } else {
+          db.prepare(`UPDATE ${w.balance} SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`).run(credit, topup.user_id)
+        }
+        updated = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number }
+      }
+      return { kind: 'credit', topup, credit, balance: updated.balance }
+    })()
+
+    if (result.kind === 'not_found') return res.status(404).json({ error: 'Pending topup not found' })
+
+    // Notifikasi di luar transaksi: gagal notifikasi tidak boleh membatalkan
+    // approve yang sudah commit.
+    if (result.kind === 'unlimited') {
       try {
         db.prepare("INSERT INTO notifications (title, message, type, target, user_id) VALUES (?, ?, 'success', 'users', ?)").run(
-          isClipper ? 'Paket Unlimited Clipper Aktif ✅' : 'Paket Unlimited Aktif ✅',
-          `Paket ${act.name} aktif sampai ${act.expires_at || '-'} (${act.days_left} hari). Selamat menikmati!`,
-          topup.user_id,
+          result.isClipper ? 'Paket Unlimited Clipper Aktif ✅' : 'Paket Unlimited Aktif ✅',
+          `Paket ${result.act.name} aktif sampai ${result.act.expires_at || '-'} (${result.act.days_left} hari). Selamat menikmati!`,
+          result.topup.user_id,
         )
       } catch (e) { console.warn('[adminTopup] Gagal kirim notifikasi paket:', e) }
       return res.json({
-        message: `Paket ${act.name} aktif sampai ${act.expires_at || '-'}`,
-        balance: balance?.balance || 0,
-        unlimited: { active: true, expires_at: act.expires_at, days_left: act.days_left },
+        message: `Paket ${result.act.name} aktif sampai ${result.act.expires_at || '-'}`,
+        balance: result.balance,
+        unlimited: { active: true, expires_at: result.act.expires_at, days_left: result.act.days_left },
       })
     }
 
-    const approvedInfo = db.prepare(`UPDATE ${w.topup} SET status = 'approved', admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'`).run(admin_note || '', id)
-    if (approvedInfo.changes === 0) return res.status(404).json({ error: 'Pending topup not found' })
-
-    // Seavi dikredit dalam token (`tokens`), wallet lain dalam Rupiah. Kalau
-    // pembayaran dengan kode unik, user membayar amount_total (nominal + kode);
-    // itulah yang dikredit supaya nominal yang masuk = saldo yang masuk.
-    let credit =
-      w.credit === 'tokens'
-        ? Number((topup as any)[w.credit]) || 0
-        : Number((topup as any).amount_total) || Number((topup as any)[w.credit]) || 0
-    let updated: { balance: number }
-    if (w.topup === 'arkx_api_topup') {
-      // Aturan sama dengan auto-approve: pertama approved -Rp50rb, berikutnya penuh.
-      const arkxCredit = arkxApiTopupCredit(topup, credit)
-      credit = arkxCredit.credit
-      db.prepare('UPDATE arkx_api_topup SET credit_amount = ?, is_first_topup = ? WHERE id = ?')
-        .run(credit, arkxCredit.isFirst ? 1 : 0, id)
-      // Wallet dimiliki partner; akun portal tidak punya user_id.
-      const partner = topup.partner_id
-        ? (db.prepare('SELECT id, user_id FROM arkx_api_partner WHERE id = ?').get(topup.partner_id) as { id: number; user_id: number | null } | undefined)
-        : topup.user_id
-          ? (db.prepare('SELECT id, user_id FROM arkx_api_partner WHERE user_id = ?').get(topup.user_id) as { id: number; user_id: number | null } | undefined)
-          : undefined
-      const bal = partner
-        ? (db.prepare('SELECT id FROM arkx_api_balance WHERE partner_id = ?').get(partner.id) as { id: number } | undefined)
-        : undefined
-      const legacyBal = !bal && topup.user_id
-        ? (db.prepare('SELECT id FROM arkx_api_balance WHERE user_id = ?').get(topup.user_id) as { id: number } | undefined)
-        : undefined
-      if (bal) {
-        db.prepare('UPDATE arkx_api_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(credit, bal.id)
-      } else if (legacyBal) {
-        db.prepare('UPDATE arkx_api_balance SET balance = balance + ?, partner_id = COALESCE(partner_id, ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?')
-          .run(credit, partner?.id ?? null, legacyBal.id)
-      } else {
-        db.prepare('INSERT INTO arkx_api_balance (partner_id, user_id, balance) VALUES (?, ?, ?)')
-          .run(partner?.id ?? null, topup.user_id ?? partner?.user_id ?? null, credit)
-      }
-      updated = partner
-        ? (db.prepare('SELECT balance FROM arkx_api_balance WHERE partner_id = ?').get(partner.id) as { balance: number })
-        : (db.prepare('SELECT balance FROM arkx_api_balance WHERE user_id = ?').get(topup.user_id) as { balance: number })
-      db.prepare(
-        `INSERT INTO arkx_api_ledger (user_id, partner_id, topup_id, delta, balance_after, reason)
-         VALUES (?, ?, ?, ?, ?, 'topup')`,
-      ).run(topup.user_id ?? partner?.user_id ?? null, partner?.id ?? null, id, credit, updated.balance)
-    } else {
-      const bal = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number } | undefined
-      if (!bal) {
-        db.prepare(`INSERT INTO ${w.balance} (user_id, balance) VALUES (?, ?)`).run(topup.user_id, credit)
-      } else {
-        db.prepare(`UPDATE ${w.balance} SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`).run(credit, topup.user_id)
-      }
-      updated = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number }
-    }
-    if (topup.user_id) {
+    if (result.topup.user_id) {
       try {
         db.prepare("INSERT INTO notifications (title, message, type, target, user_id) VALUES (?, ?, 'success', 'users', ?)").run(
           'Topup Disetujui — Saldo Masuk ✅',
-          `Topup kamu disetujui. Saldo Rp ${credit.toLocaleString('id-ID')} sudah masuk ke akun kamu.`,
-          topup.user_id,
+          `Topup kamu disetujui. Saldo Rp ${result.credit.toLocaleString('id-ID')} sudah masuk ke akun kamu.`,
+          result.topup.user_id,
         )
       } catch (e) { console.warn('[adminTopup] Gagal kirim notifikasi topup:', e) }
     }
-    res.json({ message: 'Topup approved', balance: updated.balance })
+    res.json({ message: 'Topup approved', balance: result.balance })
   } catch (error) {
     console.error('Approve topup error:', error)
     res.status(500).json({ error: 'Internal server error' })
@@ -196,14 +239,17 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
 
 router.patch('/reject', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
-    const w = resolveWallet(req.body?.provider)
+    const resolved = resolveWallet(req.body?.provider)
+    if (!resolved) return res.status(400).json({ error: UNKNOWN_PROVIDER_ERROR })
+    const w = resolved.wallet
     const { id, admin_note } = req.body
     if (!id) return res.status(400).json({ error: 'Topup id required' })
 
     const topup = db.prepare(`SELECT * FROM ${w.topup} WHERE id = ? AND status = ?`).get(id, 'pending') as any
     if (!topup) return res.status(404).json({ error: 'Pending topup not found' })
 
-    db.prepare(`UPDATE ${w.topup} SET status = 'rejected', admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(admin_note || '', id)
+    const rejected = db.prepare(`UPDATE ${w.topup} SET status = 'rejected', admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'`).run(admin_note || '', id)
+    if (rejected.changes === 0) return res.status(404).json({ error: 'Pending topup not found' })
 
     res.json({ message: 'Topup rejected' })
   } catch (error) {
@@ -214,7 +260,9 @@ router.patch('/reject', authenticateToken, requireAdmin, (req: AuthRequest, res:
 
 router.get('/balance/:userId', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
-    const w = resolveWallet(req.query.provider)
+    const resolved = resolveWallet(req.query.provider)
+    if (!resolved) return res.status(400).json({ error: UNKNOWN_PROVIDER_ERROR })
+    const w = resolved.wallet
     const userId = parseInt(String(req.params.userId), 10)
     let bal = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(userId) as { balance: number } | undefined
     if (!bal) bal = { balance: 0 }
@@ -238,6 +286,17 @@ const INJECT_MAX_TOKENS = 100_000
 router.post('/inject', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
     const providerKey = String(req.body?.provider || '')
+    // ARKX API sengaja TIDAK bisa di-inject lewat sini: inject membuat baris
+    // arkx_api_topup 'approved' tanpa ledger dan — karena baris approved
+    // pertama menentukan aturan top up pertama (150rb -> saldo 100rb) —
+    // bisa dipakai melewati potongan Rp50rb itu. Penyesuaian saldo partner
+    // yang sah lewat balance-adjust (tercatat di ledger sebagai
+    // admin_adjustment dan tidak menyentuh status top up pertama).
+    if (providerKey === 'arkxapi') {
+      return res.status(400).json({
+        error: 'Inject saldo ARKX API tidak diizinkan lewat endpoint ini — gunakan penyesuaian saldo partner (Admin API Partners → balance-adjust) agar tercatat di ledger dan aturan top up pertama tetap berlaku.',
+      })
+    }
     if (!(providerKey in WALLETS)) {
       return res.status(400).json({ error: 'Provider ini tidak punya saldo layanan — yang bisa di-inject hanya CreatePulse / NexaBot / PosBot / RunningHub / Clipper / Kie AI / Dirghi Studio (Rp) atau Seavi (token).' })
     }

@@ -34,10 +34,38 @@ export interface ArkxCatalogue {
   nexabotUnlimitedPackage: { price: number; days: number; scope: string }
 }
 
+export type ArkxApiError = Error & { status?: number; code?: string }
+
+export function arkxApiError(message: string, status?: number, code?: string): ArkxApiError {
+  const err = new Error(message) as ArkxApiError
+  if (status !== undefined) err.status = status
+  if (code !== undefined) err.code = code
+  return err
+}
+
+/** True hanya untuk error HTTP 401 (bukan network/5xx/lainnya). */
+export function isArkxAuthError(e: unknown): boolean {
+  return typeof e === 'object' && e !== null && (e as ArkxApiError).status === 401
+}
+
+/** Kunci idempotensi baru per niat pengguna (klik ulang saat in-flight dijaga pemanggil). */
+export function createIdempotencyKey(): string {
+  const c = globalThis.crypto
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID()
+  if (c && typeof c.getRandomValues === 'function') {
+    const bytes = c.getRandomValues(new Uint8Array(16))
+    bytes[6] = (bytes[6] & 0x0f) | 0x40
+    bytes[8] = (bytes[8] & 0x3f) | 0x80
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  }
+  return `idem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
+}
+
 export async function fetchArkxCatalogue(): Promise<ArkxCatalogue> {
   const res = await fetch('/api/arkx-api/catalogue')
   const data = await res.json().catch(() => null)
-  if (!res.ok || !data?.models) throw new Error(data?.error || 'Katalog gagal dimuat')
+  if (!res.ok || !data?.models) throw arkxApiError(data?.error || 'Katalog gagal dimuat', res.status, data?.code)
   return {
     models: data.models,
     minTopup: data.minTopup ?? 10000,
@@ -162,7 +190,7 @@ export async function arkxFetch(token: string, path: string, init: RequestInit =
     },
   })
   const data = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(data?.error || `Permintaan gagal (${res.status})`)
+  if (!res.ok) throw arkxApiError(data?.error || `Permintaan gagal (${res.status})`, res.status, data?.code)
   return data
 }
 
@@ -191,15 +219,15 @@ export function clearPortalTokens() {
   } catch { /* abaikan */ }
 }
 
-async function portalAuthPost(path: string, body: unknown): Promise<any> {
+async function portalAuthPost(path: string, body: unknown, saveTokens = true): Promise<any> {
   const res = await fetch(`/api/arkx-api${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
   const data = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(data?.error || `Permintaan gagal (${res.status})`)
-  if (data?.token && data?.refreshToken) savePortalTokens(data.token, data.refreshToken)
+  if (!res.ok) throw arkxApiError(data?.error || `Permintaan gagal (${res.status})`, res.status, data?.code)
+  if (saveTokens && data?.token && data?.refreshToken) savePortalTokens(data.token, data.refreshToken)
   return data
 }
 
@@ -222,16 +250,33 @@ export async function portalLogout() {
   } catch { /* sesi lokal sudah dibersihkan */ }
 }
 
-async function refreshPortalSession(): Promise<string | null> {
+// Single-flight: semua pemanggil konkuren berbagi satu promise refresh yang sama,
+// supaya rotasi refresh token tidak saling membatalkan.
+let portalRefreshInFlight: Promise<string | null> | null = null
+
+export function refreshPortalSession(): Promise<string | null> {
+  if (portalRefreshInFlight) return portalRefreshInFlight
   const refreshToken = getPortalRefreshToken()
-  if (!refreshToken) return null
-  try {
-    const data = await portalAuthPost('/portal/refresh', { refreshToken })
-    return data?.token || null
-  } catch {
-    clearPortalTokens()
-    return null
-  }
+  if (!refreshToken) return Promise.resolve(null)
+  portalRefreshInFlight = (async () => {
+    try {
+      const data = await portalAuthPost('/portal/refresh', { refreshToken }, false)
+      if (!data?.token) return null
+      // Pasangan token yang lebih baru (mis. login ulang) atau logout yang
+      // terjadi selama refresh tidak boleh ditimpa hasil refresh lama ini.
+      if (getPortalRefreshToken() !== refreshToken) return getPortalToken()
+      if (data.refreshToken) savePortalTokens(data.token, data.refreshToken)
+      return data.token
+    } catch {
+      // Hanya bersihkan bila token yang gagal masih token tersimpan saat ini;
+      // pasangan yang lebih baru yang disimpan di tengah jalan harus utuh.
+      if (getPortalRefreshToken() === refreshToken) clearPortalTokens()
+      return null
+    } finally {
+      portalRefreshInFlight = null
+    }
+  })()
+  return portalRefreshInFlight
 }
 
 /**
@@ -241,11 +286,13 @@ async function refreshPortalSession(): Promise<string | null> {
 export async function arkxPartnerFetch(path: string, init: RequestInit = {}, memberToken?: string | null): Promise<any> {
   const portalToken = getPortalToken()
   const token = portalToken || memberToken
-  if (!token) throw new Error('Belum masuk ke portal API.')
+  if (!token) throw arkxApiError('Belum masuk ke portal API.', 401)
   try {
     return await arkxFetch(token, path, init)
   } catch (e: any) {
-    if (!portalToken) throw e
+    // Hanya 401 yang boleh di-refresh + di-replay sekali. Error network/5xx/
+    // lainnya tidak pernah di-replay (request mungkin sudah sampai server).
+    if (!portalToken || !isArkxAuthError(e)) throw e
     const fresh = await refreshPortalSession()
     if (!fresh) throw e
     return arkxFetch(fresh, path, init)

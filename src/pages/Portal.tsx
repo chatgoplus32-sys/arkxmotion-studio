@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Input, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
@@ -16,17 +16,20 @@ import PortalLayout from './PortalLayout'
 export default function PortalPage() {
   const addToast = useToastStore((s) => s.addToast)
   const [models, setModels] = useState<ArkxApiModel[]>([])
-  const [minTopup, setMinTopup] = useState(0)
-  const [firstTopupMin, setFirstTopupMin] = useState(0)
-  const [firstTopupDeduction, setFirstTopupDeduction] = useState(0)
-  const [packagePrice, setPackagePrice] = useState(25000)
-  const [packageDays, setPackageDays] = useState(7)
+  // Null sampai katalog termuat: jangan tampilkan Rp0/harga tebakan saat loading/error.
+  const [minTopup, setMinTopup] = useState<number | null>(null)
+  const [firstTopupMin, setFirstTopupMin] = useState<number | null>(null)
+  const [firstTopupDeduction, setFirstTopupDeduction] = useState<number | null>(null)
+  const [packagePrice, setPackagePrice] = useState<number | null>(null)
+  const [packageDays, setPackageDays] = useState<number | null>(null)
+  const [catalogueState, setCatalogueState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('Semua')
   const [partner, setPartner] = useState<ArkxPartner | null>(null)
   const loggedIn = Boolean(getPortalToken())
 
-  useEffect(() => {
+  const loadCatalogue = useCallback(() => {
+    setCatalogueState('loading')
     fetchArkxCatalogue()
       .then((c) => {
         setModels(c.models)
@@ -35,9 +38,15 @@ export default function PortalPage() {
         setFirstTopupDeduction(c.firstTopupDeduction)
         setPackagePrice(c.nexabotUnlimitedPackage.price)
         setPackageDays(c.nexabotUnlimitedPackage.days)
+        setCatalogueState('ready')
       })
-      .catch(() => addToast('Katalog gagal dimuat, coba muat ulang halaman.', 'error'))
+      .catch(() => {
+        setCatalogueState('error')
+        addToast('Katalog gagal dimuat, coba muat ulang halaman.', 'error')
+      })
   }, [addToast])
+  useEffect(() => { loadCatalogue() }, [loadCatalogue])
+  const catalogueReady = catalogueState === 'ready' && minTopup !== null && firstTopupMin !== null && firstTopupDeduction !== null && packagePrice !== null && packageDays !== null
 
   useEffect(() => {
     if (!loggedIn) return
@@ -65,10 +74,16 @@ export default function PortalPage() {
           Portal reseller ini berdiri sendiri — daftar dengan akun portal khusus API, tanpa perlu akun
           member. Satu API key, satu saldo Rupiah, top up QRIS yang terverifikasi otomatis, dan refund
           otomatis bila render gagal{cheapest ? <> — mulai {formatRp(cheapest)}/generate</> : null}.
-          Paket unlimited {formatRp(packagePrice)}/{packageDays} hari mencakup semua fitur NexaBot
-          (Omni Flash/Lama, gambar, musik, TTS, ElevenLabs, clone voice); Motion Control tetap per generate.
-          Top up pertama minimal {formatRp(firstTopupMin)} dengan saldo masuk {formatRp(firstTopupMin - firstTopupDeduction)},
-          top up berikutnya mulai {formatRp(minTopup)}.
+          {catalogueReady ? (
+            <> Paket unlimited {formatRp(packagePrice)}/{packageDays} hari mencakup semua fitur NexaBot
+            (Omni Flash/Lama, gambar, musik, TTS, ElevenLabs, clone voice); Motion Control tetap per generate.
+            Top up pertama minimal {formatRp(firstTopupMin)} dengan saldo masuk {formatRp(firstTopupMin - firstTopupDeduction)},
+            top up berikutnya mulai {formatRp(minTopup)}.</>
+          ) : catalogueState === 'error' ? (
+            <> Harga paket dan nominal top up gagal dimuat. <button type="button" className="font-semibold text-primary underline" onClick={loadCatalogue}>Coba lagi</button></>
+          ) : (
+            <> Memuat harga paket dan nominal top up…</>
+          )}
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
           {loggedIn ? (
@@ -99,7 +114,7 @@ export default function PortalPage() {
         <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-3">
           {[
             { icon: <KeyRound className="h-5 w-5" />, title: 'API key sendiri', body: 'Prefix arkx-live-, bisa dibuat, dirotasi, dan dicabut dari dashboard portal.' },
-            { icon: <Wallet className="h-5 w-5" />, title: 'Saldo Rupiah + QRIS', body: `Top up pertama minimal ${formatRp(firstTopupMin)}, saldo masuk ${formatRp(firstTopupMin - firstTopupDeduction)}. Berikutnya mulai ${formatRp(minTopup)}, saldo masuk penuh.` },
+            { icon: <Wallet className="h-5 w-5" />, title: 'Saldo Rupiah + QRIS', body: catalogueReady ? `Top up pertama minimal ${formatRp(firstTopupMin)}, saldo masuk ${formatRp(firstTopupMin - firstTopupDeduction)}. Berikutnya mulai ${formatRp(minTopup)}, saldo masuk penuh.` : catalogueState === 'error' ? 'Nominal top up gagal dimuat — coba muat ulang katalog.' : 'Memuat nominal top up…' },
             { icon: <ShieldCheck className="h-5 w-5" />, title: 'Refund otomatis', body: 'Generate yang ditolak atau render gagal mengembalikan saldo tepat sekali.' },
           ].map((f) => (
             <div key={f.title} className="rounded-2xl border border-border bg-card p-5">
@@ -154,7 +169,13 @@ export default function PortalPage() {
               </div>
             </article>
           ))}
-          {visible.length === 0 && <p className="text-sm text-muted-foreground">Tidak ada model yang cocok.</p>}
+          {visible.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              {catalogueState === 'loading' ? 'Memuat katalog…' : catalogueState === 'error' ? (
+                <>Katalog gagal dimuat. <button type="button" className="font-semibold text-primary underline" onClick={loadCatalogue}>Coba lagi</button></>
+              ) : 'Tidak ada model yang cocok.'}
+            </p>
+          )}
         </div>
       </section>
 

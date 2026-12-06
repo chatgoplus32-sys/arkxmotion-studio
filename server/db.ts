@@ -1623,5 +1623,28 @@ db.exec('UPDATE arkx_api_partner SET concurrent_limit = 12 WHERE concurrent_limi
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_partner ON arkx_api_topup(partner_id, created_at DESC)')
 db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_ledger_partner ON arkx_api_ledger(partner_id, created_at DESC)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_task_processing_age ON arkx_api_task(status, created_at)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_partner_status ON arkx_api_topup(partner_id, status)')
+
+// Idempotency server-side untuk mutasi portal/admin (buat/rotate key, top up,
+// beli paket, adjust saldo, grant/revoke paket). Respons yang disimpan TIDAK
+// pernah memuat plaintext API key: replay pembuatan key hanya mengembalikan
+// info masked (id/prefix/last4). Kunci idempotency disimpan sebagai hash
+// SHA-256. Unik per aktor+endpoint+kunci supaya retry tidak mengulang efek
+// uang/key/paket.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_idempotency (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_key TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    idempotency_key_hash TEXT NOT NULL,
+    response_status INTEGER NOT NULL,
+    response_json TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(actor_key, endpoint, idempotency_key_hash)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_idempotency_created ON arkx_api_idempotency(created_at)')
 
 export default db

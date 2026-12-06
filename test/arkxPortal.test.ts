@@ -139,6 +139,7 @@ const arkxApiRoutes = (await import('../server/routes/arkxApi.js')).default
 const { arkxApiExternalRoutes } = await import('../server/routes/arkxApi.js')
 const authRoutes = (await import('../server/routes/auth.js')).default
 const { approveTopupRef } = await import('../server/lib/qrisPayment.js')
+const { resolveArkxClientIp } = await import('../server/lib/arkxApi.js')
 
 const realFetch = globalThis.fetch
 let upstreamCalls = 0
@@ -187,9 +188,9 @@ after(async () => {
 async function call(
   method: string,
   pathName: string,
-  opts: { token?: string; apiKey?: string; body?: unknown } = {},
+  opts: { token?: string; apiKey?: string; body?: unknown; headers?: Record<string, string> } = {},
 ) {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(opts.headers || {}) }
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`
   if (opts.apiKey) headers.Authorization = `Bearer ${opts.apiKey}`
   const res = await realFetch(`${base}${pathName}`, {
@@ -382,4 +383,42 @@ test('login throttling: 5 gagal lalu 429', async () => {
     body: { identifier: 'reseller2', password: registerBody.password },
   })
   assert.equal(blocked.status, 429)
+})
+
+test('client IP throttle: XFF entri terakhir hanya dari socket loopback/private', () => {
+  // Di belakang nginx lokal: entri awal bisa dipalsukan, entri terakhir asli.
+  assert.equal(resolveArkxClientIp('127.0.0.1', '1.2.3.4, 203.0.113.9'), '203.0.113.9')
+  assert.equal(resolveArkxClientIp('::ffff:127.0.0.1', '1.2.3.4, 203.0.113.9'), '203.0.113.9')
+  assert.equal(resolveArkxClientIp('172.17.0.1', '203.0.113.9'), '203.0.113.9')
+  assert.equal(resolveArkxClientIp('192.168.1.1', '203.0.113.9'), '203.0.113.9')
+  // Socket publik: XFF diabaikan total.
+  assert.equal(resolveArkxClientIp('198.51.100.7', '1.2.3.4'), '198.51.100.7')
+  // Tanpa socket / XFF rusak: jangan percaya header.
+  assert.equal(resolveArkxClientIp('', '1.2.3.4'), 'unknown')
+  assert.equal(resolveArkxClientIp('127.0.0.1', 'bukan-ip'), '127.0.0.1')
+  assert.equal(resolveArkxClientIp('127.0.0.1', undefined), '127.0.0.1')
+})
+
+test('login throttling tidak bisa dihindari dengan memalsukan entri awal XFF', async () => {
+  const registered = await call('POST', '/api/arkx-api/portal/register', {
+    body: { ...registerBody, username: 'reseller3', email: 'reseller3@test.local', platformName: 'Bot Tiga' },
+  })
+  assert.equal(registered.status, 201)
+  for (let i = 0; i < 5; i += 1) {
+    const wrong = await call('POST', '/api/arkx-api/portal/login', {
+      body: { identifier: 'reseller3', password: 'salah-terus' },
+      headers: { 'X-Forwarded-For': `10.0.0.${i + 1}, 203.0.113.9` },
+    })
+    assert.equal(wrong.status, 401)
+  }
+  const blocked = await call('POST', '/api/arkx-api/portal/login', {
+    body: { identifier: 'reseller3', password: registerBody.password },
+    headers: { 'X-Forwarded-For': '9.9.9.9, 203.0.113.9' },
+  })
+  assert.equal(blocked.status, 429, 'entri XFF pertama yang berganti tidak mereset throttle')
+  const otherIp = await call('POST', '/api/arkx-api/portal/login', {
+    body: { identifier: 'reseller3', password: registerBody.password },
+    headers: { 'X-Forwarded-For': '9.9.9.9, 203.0.113.10' },
+  })
+  assert.equal(otherIp.status, 200)
 })

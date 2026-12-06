@@ -56,6 +56,7 @@ import {
   findArkxApiModel,
 } from '../../shared/arkxApi.js'
 import {
+  ARKX_SUCCESS_WITHOUT_URL_GRACE_MS,
   activeTaskCount,
   arkxApiIsFirstTopup,
   arkxApiCatalogue,
@@ -67,11 +68,17 @@ import {
   authenticateArkxApiKey,
   chargeArkxApiTask,
   checkArkxRateLimit,
+  executeArkxIdempotent,
+  findArkxIdempotentReplay,
   ensureArkxApiBalanceForPartner,
   generateArkxApiKey,
   partnerForAccount,
   partnerForUser,
+  reapStaleArkxApiTasks,
   refundArkxApiTask,
+  resolveArkxClientIp,
+  storeArkxIdempotentResponse,
+  updateArkxIdempotentResponse,
   type ArkxKeyAuth,
   type ArkxPartnerRow,
   type ArkxTaskRow,
@@ -132,6 +139,8 @@ function publicTask(t: ArkxTaskRow) {
     result: t.status === 'success' ? publicTaskResult(t) : null,
     download_url: taskHasDownload(t) ? `/api/v1/video/download/${t.id}` : null,
     error: t.status === 'failed' ? t.error || 'Generate gagal.' : null,
+    // Detail jujur saat processing (mis. submit ambiguous / sukses tanpa URL).
+    status_detail: t.status === 'processing' && t.error ? t.error : null,
     charge_amount: t.charge_amount,
     package_covered: t.package_covered === 1,
     refunded: t.refunded === 1,
@@ -231,12 +240,17 @@ function issuePortalTokens(account: PortalAccountRow) {
 }
 
 function clientIp(req: Request): string {
-  const fwd = req.headers?.['x-forwarded-for']
-  if (fwd) {
-    const first = String(fwd).split(',')[0].trim()
-    if (first) return first
-  }
-  return (req as any).ip || 'unknown'
+  // Tanpa trust proxy: alamat socket adalah satu-satunya sumber tepercaya.
+  // XFF hanya dipakai (entri terakhir, yang ditambahkan nginx lokal) bila
+  // socket loopback/private — lihat resolveArkxClientIp.
+  const remote = (req as any).socket?.remoteAddress || (req as any).connection?.remoteAddress || ''
+  return resolveArkxClientIp(remote, req.headers?.['x-forwarded-for'])
+}
+
+function idempotencyKeyOf(req: Request): string | null {
+  const raw = req.headers?.['idempotency-key']
+  const value = String(Array.isArray(raw) ? raw[0] : raw || '').trim().slice(0, 200)
+  return value || null
 }
 
 // Identitas dashboard: sesi portal ATAU sesi member lama. Keduanya memetakan
@@ -593,21 +607,32 @@ router.post('/keys', authenticatePartner, (req: ArkxIdentityRequest, res) => {
   const partner = requireApprovedPartner(req, res)
   if (!partner) return
   const name = String(req.body?.name || '').trim().slice(0, 80)
-  const generated = generateArkxApiKey()
-  const info = db.prepare(
-    'INSERT INTO arkx_api_key (partner_id, user_id, name, key_hash, prefix, last4) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(partner.id, partner.user_id, name, generated.keyHash, generated.prefix, generated.last4)
-  // Plaintext hanya ada di respons ini, sekali. Tidak disimpan/dilog.
-  res.status(201).json({
-    success: true,
-    key: {
-      id: Number(info.lastInsertRowid),
-      name,
-      prefix: generated.prefix,
-      last4: generated.last4,
-      apiKey: generated.plaintext,
+  // Idempotency: retry tidak membuat key kedua. Replay hanya info masked —
+  // plaintext tidak pernah disimpan, jadi tidak bisa ditampilkan ulang.
+  const { outcome } = executeArkxIdempotent(
+    `partner:${partner.id}`,
+    'POST /keys',
+    idempotencyKeyOf(req),
+    () => {
+      const generated = generateArkxApiKey()
+      const info = db.prepare(
+        'INSERT INTO arkx_api_key (partner_id, user_id, name, key_hash, prefix, last4) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(partner.id, partner.user_id, name, generated.keyHash, generated.prefix, generated.last4)
+      const keyInfo = {
+        id: Number(info.lastInsertRowid),
+        name,
+        prefix: generated.prefix,
+        last4: generated.last4,
+      }
+      return {
+        status: 201,
+        // Plaintext hanya ada di respons pertama ini, sekali.
+        body: { success: true, key: { ...keyInfo, apiKey: generated.plaintext } },
+        storedBody: { success: true, key: { ...keyInfo, apiKey: null } },
+      }
     },
-  })
+  )
+  res.status(outcome!.status).json(outcome!.body)
 })
 
 router.post('/keys/:id/rotate', authenticatePartner, (req: ArkxIdentityRequest, res) => {
@@ -618,24 +643,32 @@ router.post('/keys/:id/rotate', authenticatePartner, (req: ArkxIdentityRequest, 
     partner.id,
   ) as { id: number; name: string; revoked_at: string | null } | undefined
   if (!old) return structuredError(res, 404, 'KEY_NOT_FOUND', 'API key tidak ditemukan.')
-  const generated = generateArkxApiKey()
-  const rotate = db.transaction(() => {
-    db.prepare('UPDATE arkx_api_key SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND revoked_at IS NULL').run(old.id)
-    return db.prepare(
-      'INSERT INTO arkx_api_key (partner_id, user_id, name, key_hash, prefix, last4) VALUES (?, ?, ?, ?, ?, ?)',
-    ).run(partner.id, partner.user_id, old.name, generated.keyHash, generated.prefix, generated.last4)
-  })
-  const info = rotate()
-  res.status(201).json({
-    success: true,
-    key: {
-      id: Number(info.lastInsertRowid),
-      name: old.name,
-      prefix: generated.prefix,
-      last4: generated.last4,
-      apiKey: generated.plaintext,
+  // Endpoint idempotency memuat id key lama: retry rotate yang sama tidak
+  // mencabut/membuat key lagi; replay masked tanpa plaintext.
+  const { outcome } = executeArkxIdempotent(
+    `partner:${partner.id}`,
+    `POST /keys/${old.id}/rotate`,
+    idempotencyKeyOf(req),
+    () => {
+      const generated = generateArkxApiKey()
+      db.prepare('UPDATE arkx_api_key SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND revoked_at IS NULL').run(old.id)
+      const info = db.prepare(
+        'INSERT INTO arkx_api_key (partner_id, user_id, name, key_hash, prefix, last4) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(partner.id, partner.user_id, old.name, generated.keyHash, generated.prefix, generated.last4)
+      const keyInfo = {
+        id: Number(info.lastInsertRowid),
+        name: old.name,
+        prefix: generated.prefix,
+        last4: generated.last4,
+      }
+      return {
+        status: 201,
+        body: { success: true, key: { ...keyInfo, apiKey: generated.plaintext } },
+        storedBody: { success: true, key: { ...keyInfo, apiKey: null } },
+      }
     },
-  })
+  )
+  res.status(outcome!.status).json(outcome!.body)
 })
 
 router.post('/keys/:id/revoke', authenticatePartner, (req: ArkxIdentityRequest, res) => {
@@ -651,9 +684,14 @@ router.post('/keys/:id/revoke', authenticatePartner, (req: ArkxIdentityRequest, 
   res.json({ success: true })
 })
 
+export const ARKX_MAX_PENDING_TOPUPS = 3
+
 router.post('/topup', authenticatePartner, async (req: ArkxIdentityRequest, res) => {
   const partner = requireApprovedPartner(req, res)
   if (!partner) return
+  const idemKey = idempotencyKeyOf(req)
+  const replay = findArkxIdempotentReplay(`partner:${partner.id}`, 'POST /topup', idemKey)
+  if (replay) return res.status(replay.status).json(replay.body)
   const amount = Math.floor(Number(req.body?.amount))
   // Selama belum ada top up approved, semua pengajuan adalah calon top up
   // pertama dan wajib >= Rp150rb — pending ganda tidak bisa menghindari
@@ -673,26 +711,51 @@ router.post('/topup', authenticatePartner, async (req: ArkxIdentityRequest, res)
   if (amount > ARKX_API_TOPUP_MAX) {
     return structuredError(res, 400, 'VALIDATION_ERROR', `Top up maksimum Rp${ARKX_API_TOPUP_MAX.toLocaleString('id-ID')}.`)
   }
-  ensureArkxApiBalanceForPartner(partner)
-  const { unique_code, amount_total } = nextUniqueCode(amount)
-  const creditAmount = isFirstTopup ? amount - ARKX_API_FIRST_TOPUP_DEDUCTION : amount_total
-  const info = db.prepare(
-    'INSERT INTO arkx_api_topup (partner_id, user_id, amount, credit_amount, is_first_topup, unique_code, amount_total) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  ).run(partner.id, partner.user_id, amount, creditAmount, isFirstTopup ? 1 : 0, unique_code, amount_total)
-  const topupId = Number(info.lastInsertRowid)
+  // Cap pending + insert baris + catatan idempotency (provisional) dalam satu
+  // transaksi: retry bersamaan tidak bisa lolos cap atau membuat baris ganda.
+  const created = db.transaction((): { topupId: number; creditAmount: number } | { capExceeded: true } | { replayStatus: number; replayBody: Record<string, unknown> } => {
+    const again = findArkxIdempotentReplay(`partner:${partner.id}`, 'POST /topup', idemKey)
+    if (again) return { replayStatus: again.status, replayBody: again.body }
+    const pending = db.prepare(
+      "SELECT COUNT(*) AS n FROM arkx_api_topup WHERE partner_id = ? AND status = 'pending'",
+    ).get(partner.id) as { n: number }
+    if (pending.n >= ARKX_MAX_PENDING_TOPUPS) return { capExceeded: true }
+    ensureArkxApiBalanceForPartner(partner)
+    const { unique_code, amount_total } = nextUniqueCode(amount)
+    const creditAmount = isFirstTopup ? amount - ARKX_API_FIRST_TOPUP_DEDUCTION : amount_total
+    const info = db.prepare(
+      'INSERT INTO arkx_api_topup (partner_id, user_id, amount, credit_amount, is_first_topup, unique_code, amount_total) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).run(partner.id, partner.user_id, amount, creditAmount, isFirstTopup ? 1 : 0, unique_code, amount_total)
+    const topupId = Number(info.lastInsertRowid)
+    const topup = db.prepare('SELECT * FROM arkx_api_topup WHERE id = ?').get(topupId)
+    storeArkxIdempotentResponse(`partner:${partner.id}`, 'POST /topup', idemKey, {
+      status: 201,
+      body: { success: true, isFirstTopup, creditAmount, topup, qris: null },
+    })
+    return { topupId, creditAmount }
+  })()
+  if ('replayStatus' in created) return res.status(created.replayStatus).json(created.replayBody)
+  if ('capExceeded' in created) {
+    return structuredError(
+      res,
+      429,
+      'TOO_MANY_PENDING_TOPUPS',
+      `Maksimal ${ARKX_MAX_PENDING_TOPUPS} top up pending. Selesaikan atau tunggu salah satu diproses dulu.`,
+    )
+  }
   const velianpay = await createVelianpayPayment({
     refTable: 'arkx_api_topup',
-    refId: topupId,
+    refId: created.topupId,
     // velianpay_payment.user_id NOT NULL tanpa FK; 0 = akun portal non-member.
     userId: partner.user_id ?? 0,
     baseAmount: amount,
     description: 'Top up saldo ARKX API',
   })
-  const topup = db.prepare('SELECT * FROM arkx_api_topup WHERE id = ?').get(topupId)
-  res.status(201).json({
+  const topup = db.prepare('SELECT * FROM arkx_api_topup WHERE id = ?').get(created.topupId)
+  const body = {
     success: true,
     isFirstTopup,
-    creditAmount,
+    creditAmount: created.creditAmount,
     topup,
     qris: velianpay
       ? {
@@ -702,7 +765,10 @@ router.post('/topup', authenticatePartner, async (req: ArkxIdentityRequest, res)
           qrisImage: velianpay.qris_image,
         }
       : null,
-  })
+  }
+  // Perbarui catatan replay dengan respons final (termasuk QRIS).
+  updateArkxIdempotentResponse(`partner:${partner.id}`, 'POST /topup', idemKey, { status: 201, body })
+  res.status(201).json(body)
 })
 
 router.get('/topups/mine', authenticatePartner, (req: ArkxIdentityRequest, res) => {
@@ -716,8 +782,25 @@ router.get('/topups/mine', authenticatePartner, (req: ArkxIdentityRequest, res) 
 router.post('/package/nexabot-unlimited', authenticatePartner, (req: ArkxIdentityRequest, res) => {
   const partner = requireApprovedPartner(req, res)
   if (!partner) return
-  const bought = buyArkxNexabotPackage(partner)
-  if (!bought) {
+  const { outcome } = executeArkxIdempotent(
+    `partner:${partner.id}`,
+    'POST /package/nexabot-unlimited',
+    idempotencyKeyOf(req),
+    () => {
+      const bought = buyArkxNexabotPackage(partner)
+      if (!bought) return null
+      return {
+        status: 201,
+        body: {
+          success: true,
+          balance: bought.balance,
+          extended: bought.extended,
+          nexabotPackage: arkxNexabotPackagePayload(partner.id),
+        },
+      }
+    },
+  )
+  if (!outcome) {
     return structuredError(
       res,
       402,
@@ -725,12 +808,7 @@ router.post('/package/nexabot-unlimited', authenticatePartner, (req: ArkxIdentit
       `Saldo tidak cukup untuk paket unlimited NexaBot (${ARKX_API_NEXABOT_UNLIMITED_PRICE.toLocaleString('id-ID')} rupiah / ${ARKX_API_NEXABOT_UNLIMITED_DAYS} hari). Top up saldo dulu lewat dashboard.`,
     )
   }
-  res.status(201).json({
-    success: true,
-    balance: bought.balance,
-    extended: bought.extended,
-    nexabotPackage: arkxNexabotPackagePayload(partner.id),
-  })
+  res.status(outcome.status).json(outcome.body)
 })
 
 // ── Admin review ─────────────────────────────────────────────────────────────
@@ -837,6 +915,10 @@ router.post('/admin/partners/:id/balance-adjust', authenticateToken, requireAdmi
     | ArkxPartnerRow
     | undefined
   if (!partner) return structuredError(res, 404, 'PARTNER_NOT_FOUND', 'Partner tidak ditemukan.')
+  const actor = `admin:${(req as any).user.id}`
+  const endpoint = `POST /admin/partners/${partner.id}/balance-adjust`
+  const replay = findArkxIdempotentReplay(actor, endpoint, idempotencyKeyOf(req))
+  if (replay) return res.status(replay.status).json(replay.body)
   const amount = Math.floor(Number(req.body?.amount))
   const reason = String(req.body?.reason || '').trim().slice(0, 500)
   if (!Number.isFinite(amount) || amount === 0 || Math.abs(amount) > 5000000) {
@@ -845,7 +927,7 @@ router.post('/admin/partners/:id/balance-adjust', authenticateToken, requireAdmi
   if (reason.length < 3) {
     return structuredError(res, 400, 'VALIDATION_ERROR', 'Alasan penyesuaian wajib diisi untuk audit.')
   }
-  const result = db.transaction((): { balance: number } | null => {
+  const { outcome } = executeArkxIdempotent(actor, endpoint, idempotencyKeyOf(req), () => {
     ensureArkxApiBalanceForPartner(partner)
     const updated = db.prepare(
       `UPDATE arkx_api_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP
@@ -857,12 +939,12 @@ router.post('/admin/partners/:id/balance-adjust', authenticateToken, requireAdmi
       `INSERT INTO arkx_api_ledger (user_id, partner_id, delta, balance_after, reason, note)
        VALUES (?, ?, ?, ?, 'admin_adjustment', ?)`,
     ).run(partner.user_id, partner.id, amount, balance, reason)
-    return { balance }
-  })()
-  if (!result) {
+    return { status: 200, body: { success: true, balance } }
+  })
+  if (!outcome) {
     return structuredError(res, 400, 'VALIDATION_ERROR', 'Penyesuaian membuat saldo negatif. Kurangi nominalnya.')
   }
-  res.json({ success: true, balance: result.balance })
+  res.status(outcome.status).json(outcome.body)
 })
 
 router.post('/admin/partners/:id/package', authenticateToken, requireAdmin, (req, res) => {
@@ -870,46 +952,50 @@ router.post('/admin/partners/:id/package', authenticateToken, requireAdmin, (req
     | ArkxPartnerRow
     | undefined
   if (!partner) return structuredError(res, 404, 'PARTNER_NOT_FOUND', 'Partner tidak ditemukan.')
+  const actor = `admin:${(req as any).user.id}`
+  const endpoint = `POST /admin/partners/${partner.id}/package`
+  const replay = findArkxIdempotentReplay(actor, endpoint, idempotencyKeyOf(req))
+  if (replay) return res.status(replay.status).json(replay.body)
   const action = String(req.body?.action || '')
   if (!['grant', 'extend', 'revoke'].includes(action)) {
     return structuredError(res, 400, 'VALIDATION_ERROR', 'Aksi paket harus grant, extend, atau revoke.')
   }
-  if (action === 'revoke') {
-    const nowIso = new Date().toISOString()
-    db.transaction(() => {
+  if (action !== 'revoke') {
+    const daysCheck = Math.floor(Number(req.body?.days ?? ARKX_API_NEXABOT_UNLIMITED_DAYS))
+    if (!Number.isFinite(daysCheck) || daysCheck < 1 || daysCheck > 365) {
+      return structuredError(res, 400, 'VALIDATION_ERROR', 'Durasi paket grant harus 1-365 hari.')
+    }
+  }
+  const { outcome } = executeArkxIdempotent(actor, endpoint, idempotencyKeyOf(req), () => {
+    if (action === 'revoke') {
+      const nowIso = new Date().toISOString()
       db.prepare(
         "UPDATE arkx_api_package SET expires_at = ? WHERE partner_id = ? AND datetime(expires_at) > datetime('now')",
       ).run(nowIso, partner.id)
-      ensureArkxApiBalanceForPartner(partner)
       const balance = ensureArkxApiBalanceForPartner(partner)
       db.prepare(
         `INSERT INTO arkx_api_ledger (user_id, partner_id, delta, balance_after, reason, note)
          VALUES (?, ?, 0, ?, 'package_grant', 'Paket unlimited NexaBot dicabut admin')`,
       ).run(partner.user_id, partner.id, balance)
-    })()
-    return res.json({ success: true, nexabotPackage: arkxNexabotPackagePayload(partner.id) })
-  }
-  const days = Math.floor(Number(req.body?.days ?? ARKX_API_NEXABOT_UNLIMITED_DAYS))
-  if (!Number.isFinite(days) || days < 1 || days > 365) {
-    return structuredError(res, 400, 'VALIDATION_ERROR', 'Durasi paket grant harus 1-365 hari.')
-  }
-  const now = new Date()
-  const current = arkxNexabotPackageActive(partner.id, now)
-  const base = current ? new Date(current.expires_at).getTime() : now.getTime()
-  const expiresAt = new Date(base + days * 24 * 60 * 60 * 1000).toISOString()
-  db.transaction(() => {
-    db.prepare(
-      `INSERT INTO arkx_api_package (partner_id, user_id, amount, days, started_at, expires_at)
-       VALUES (?, ?, 0, ?, ?, ?)`,
-    ).run(partner.id, partner.user_id, days, now.toISOString(), expiresAt)
-    ensureArkxApiBalanceForPartner(partner)
-    const balance = ensureArkxApiBalanceForPartner(partner)
-    db.prepare(
-      `INSERT INTO arkx_api_ledger (user_id, partner_id, delta, balance_after, reason, note)
-       VALUES (?, ?, 0, ?, 'package_grant', ?)`,
-    ).run(partner.user_id, partner.id, balance, `Paket unlimited NexaBot diberikan admin ${days} hari`)
-  })()
-  res.json({ success: true, nexabotPackage: arkxNexabotPackagePayload(partner.id) })
+    } else {
+      const days = Math.floor(Number(req.body?.days ?? ARKX_API_NEXABOT_UNLIMITED_DAYS))
+      const now = new Date()
+      const current = arkxNexabotPackageActive(partner.id, now)
+      const base = current ? new Date(current.expires_at).getTime() : now.getTime()
+      const expiresAt = new Date(base + days * 24 * 60 * 60 * 1000).toISOString()
+      db.prepare(
+        `INSERT INTO arkx_api_package (partner_id, user_id, amount, days, started_at, expires_at)
+         VALUES (?, ?, 0, ?, ?, ?)`,
+      ).run(partner.id, partner.user_id, days, now.toISOString(), expiresAt)
+      const balance = ensureArkxApiBalanceForPartner(partner)
+      db.prepare(
+        `INSERT INTO arkx_api_ledger (user_id, partner_id, delta, balance_after, reason, note)
+         VALUES (?, ?, 0, ?, 'package_grant', ?)`,
+      ).run(partner.user_id, partner.id, balance, `Paket unlimited NexaBot diberikan admin ${days} hari`)
+    }
+    return { status: 200, body: { success: true, nexabotPackage: arkxNexabotPackagePayload(partner.id) } }
+  })
+  res.status(outcome!.status).json(outcome!.body)
 })
 
 router.post('/admin/partners/:id/keys/:keyId/revoke', authenticateToken, requireAdmin, (req, res) => {
@@ -1056,6 +1142,7 @@ arkxApiExternalRoutes.get('/models', externalAuth, (_req, res) => {
 
 arkxApiExternalRoutes.get('/user/balance', externalAuth, (req: ArkxExternalRequest, res) => {
   const auth = req.arkxAuth!
+  reapStaleArkxApiTasks({ partnerId: auth.partner.id })
   res.json({
     success: true,
     balance: ensureArkxApiBalanceForPartner(auth.partner),
@@ -1072,11 +1159,12 @@ function upstreamBase(): string {
 
 async function submitUpstream(payload: Record<string, unknown>): Promise<
   | { ok: true; upstreamTaskId: string }
-  | { ok: false; status: number; code: string; error: string }
+  | { ok: false; status: number; code: string; error: string; ambiguous?: boolean }
 > {
   const key = masterKey('dirghi')
   if (!key) {
-    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Model sedang tidak tersedia. Saldo tidak dipotong.' }
+    // Belum ada request terkirim: penolakan pasti, refund aman.
+    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Model sedang tidak tersedia. Saldo direfund.' }
   }
   let upstreamRes: Response
   let data: any
@@ -1092,7 +1180,11 @@ async function submitUpstream(payload: Record<string, unknown>): Promise<
     )
     data = await upstreamRes.json().catch(() => null)
   } catch {
-    return { ok: false, status: 502, code: 'UPSTREAM_UNAVAILABLE', error: 'Mesin render tidak terjangkau. Saldo direfund.' }
+    // Timeout/koneksi putus: task mungkin sudah dibuat upstream.
+    return {
+      ok: false, status: 502, code: 'SUBMIT_AMBIGUOUS', ambiguous: true,
+      error: 'Submit ke mesin render belum terkonfirmasi (koneksi terputus). Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
+    }
   }
   const upstreamTaskId =
     data?.task_id ?? data?.taskId ?? data?.job_id ?? data?.id ??
@@ -1104,8 +1196,20 @@ async function submitUpstream(payload: Record<string, unknown>): Promise<
   if (upstreamRes.status >= 200 && upstreamRes.status < 300 && accepted && upstreamTaskId) {
     return { ok: true, upstreamTaskId: String(upstreamTaskId) }
   }
-  // Penolakan eksplisit sebelum task dibuat (termasuk HTTP 200 success:false)
-  // dan kegagalan lain tanpa task_id: refund, pesan aman tanpa detail operator.
+  const explicitReject =
+    data?.success === false || data?.data?.success === false ||
+    ['failed', 'error', 'failure', 'rejected', 'cancelled', 'canceled', 'completed_with_error'].includes(statusText)
+  const definiteHttpReject =
+    upstreamRes.status >= 400 && upstreamRes.status < 500 && upstreamRes.status !== 408
+  if (!explicitReject && !definiteHttpReject) {
+    // 5xx/408 atau 2xx tak dikenal/tanpa task_id: mungkin diterima upstream.
+    return {
+      ok: false, status: 502, code: 'SUBMIT_AMBIGUOUS', ambiguous: true,
+      error: 'Respons mesin render tidak lengkap sehingga penerimaan submit belum terkonfirmasi. Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
+    }
+  }
+  // Penolakan eksplisit sebelum task dibuat (termasuk HTTP 200 success:false):
+  // refund, pesan aman tanpa detail operator.
   const hint = String(data?.hint || data?.data?.hint || '').trim()
   const message = String(data?.message || data?.error || data?.data?.message || data?.data?.error || '').trim()
   const safeMessage = /saldo|balance|api key|unauthorized|kredit/i.test(message)
@@ -1119,8 +1223,26 @@ async function submitUpstream(payload: Record<string, unknown>): Promise<
   }
 }
 
+// Kepemilikan voice clone tercatat di task clone sukses partner ini
+// (result_data.voice_id, penanda deleted sesudah hapus). Preset = voice
+// upstream dengan isCloned === false, sama seperti filter daftar voice.
+function ownVoiceIds(partnerId: number): Set<string> {
+  const rows = db.prepare(
+    "SELECT result_data FROM arkx_api_task WHERE partner_id = ? AND model = 'nexabot_voice_clone' AND status = 'success'",
+  ).all(partnerId) as { result_data: string }[]
+  const ids = new Set<string>()
+  for (const row of rows) {
+    try {
+      const parsed = JSON.parse(row.result_data || '{}')
+      if (parsed.voice_id && !parsed.deleted) ids.add(String(parsed.voice_id))
+    } catch { /* abaikan baris rusak */ }
+  }
+  return ids
+}
+
 arkxApiExternalRoutes.post('/video/generate', externalAuth, async (req: ArkxExternalRequest, res) => {
   const auth = req.arkxAuth!
+  reapStaleArkxApiTasks({ partnerId: auth.partner.id })
   const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
   const modelId = String(body.model || '').trim()
   const model = findArkxApiModel(modelId)
@@ -1148,6 +1270,28 @@ arkxApiExternalRoutes.post('/video/generate', externalAuth, async (req: ArkxExte
       'SELECT * FROM arkx_api_task WHERE partner_id = ? AND idempotency_key = ?',
     ).get(auth.partner.id, idempotencyKey) as ArkxTaskRow | undefined
     if (existing) return res.json({ success: true, ...publicTask(existing), idempotent_replay: true })
+  }
+
+  // Isolasi voice clone: speaker_id ElevenLabs harus clone milik partner ini
+  // atau preset upstream. Dicek SEBELUM charge; gagal tertutup bila daftar
+  // preset tidak bisa diverifikasi.
+  if (model.id === 'nexabot_elevenlabs' && nexabot) {
+    const speakerId = String(nexabot.payload.speaker_id || '')
+    if (!ownVoiceIds(auth.partner.id).has(speakerId)) {
+      const voices = await listNexabotVoices()
+      if (!voices) {
+        return structuredError(res, 503, 'MODEL_UNAVAILABLE', 'Daftar voice sedang tidak tersedia. Saldo tidak dipotong.')
+      }
+      const preset = voices.find((v) => v.id === speakerId && v.isCloned === false)
+      if (!preset) {
+        return structuredError(
+          res,
+          403,
+          'VOICE_NOT_ALLOWED',
+          'speaker_id harus voice preset atau voice clone milik partner ini. Lihat GET /api/v1/nexabot/voices. Saldo tidak dipotong.',
+        )
+      }
+    }
   }
 
   const generateLimit = checkArkxRateLimit(
@@ -1199,6 +1343,16 @@ arkxApiExternalRoutes.post('/video/generate', externalAuth, async (req: ArkxExte
   const submitted = model.provider === 'nexabot' && nexabot
     ? await submitNexabotFeature(nexabot)
     : await submitUpstream(payload)
+  if (submitted.ok === false && submitted.ambiguous) {
+    // Submit mungkin diterima upstream: JANGAN refund dan jangan anggap
+    // gagal. Task tetap processing (slot terpakai) dengan detail jujur;
+    // poll/reaper yang memutuskan hasil akhir + refund bila basi.
+    db.prepare(
+      "UPDATE arkx_api_task SET error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'processing'",
+    ).run(submitted.error.slice(0, 500), taskId)
+    const pending = arkxTaskForPartner(taskId, auth.partner.id)!
+    return res.status(202).json({ success: true, ...publicTask(pending), code: 'SUBMIT_AMBIGUOUS' })
+  }
   if (submitted.ok === false) {
     refundArkxApiTask(taskId, submitted.error)
     if ('retryAfterSeconds' in submitted && submitted.retryAfterSeconds) {
@@ -1227,18 +1381,36 @@ arkxApiExternalRoutes.post('/video/generate', externalAuth, async (req: ArkxExte
   res.status(202).json({ success: true, ...publicTask(updated) })
 })
 
-async function refreshTaskFromUpstream(task: ArkxTaskRow): Promise<ArkxTaskRow> {
+function taskAgeMs(task: ArkxTaskRow): number {
+  const raw = String(task.created_at || '')
+  const parsed = Date.parse(raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`)
+  return Number.isFinite(parsed) ? Date.now() - parsed : 0
+}
+
+function setTaskStatusDetail(task: ArkxTaskRow, detail: string): void {
+  if (task.error === detail) return
+  db.prepare(
+    "UPDATE arkx_api_task SET error = ? WHERE id = ? AND status = 'processing'",
+  ).run(detail.slice(0, 500), task.id)
+}
+
+async function refreshTaskFromUpstreamInner(task: ArkxTaskRow): Promise<ArkxTaskRow> {
   if (task.status !== 'processing' || !task.upstream_task_id) return task
   if (task.provider === 'nexabot') {
     const status = await fetchNexabotStatus(task.upstream_kind || 'job', task.upstream_task_id, task.upstream_account_id || '')
     if (status.state === 'success') {
+      // Sukses NexaBot tanpa result_url tetap bisa diunduh lewat job id.
       db.prepare(
-        `UPDATE arkx_api_task SET status = 'success', result_url = ?, updated_at = CURRENT_TIMESTAMP
+        `UPDATE arkx_api_task SET status = 'success', result_url = ?, error = '', updated_at = CURRENT_TIMESTAMP
           WHERE id = ? AND status = 'processing'`,
       ).run(status.resultUrl, task.id)
     } else if (status.state === 'failed') {
+      // Termasuk completed_with_error (dipetakan failed di arkxNexabot).
       refundArkxApiTask(task.id, status.error)
+    } else if (status.state === 'unknown' && !task.error) {
+      setTaskStatusDetail(task, 'Job upstream belum ditemukan/terkonfirmasi. Task tetap diproses; saldo akan direfund otomatis bila melewati batas waktu.')
     }
+    // Status tak dikenal: tetap processing sampai reaper.
     return db.prepare('SELECT * FROM arkx_api_task WHERE id = ?').get(task.id) as ArkxTaskRow
   }
   const key = masterKey('dirghi')
@@ -1251,7 +1423,12 @@ async function refreshTaskFromUpstream(task: ArkxTaskRow): Promise<ArkxTaskRow> 
       { consuming: false, label: 'arkx-api-status' },
     )
     data = await upstreamRes.json().catch(() => null)
-    if (!upstreamRes.ok || !data) return task
+    if (!upstreamRes.ok || !data) {
+      if (upstreamRes.status === 404 && !task.error) {
+        setTaskStatusDetail(task, 'Job upstream belum ditemukan. Task tetap diproses; saldo akan direfund otomatis bila melewati batas waktu.')
+      }
+      return db.prepare('SELECT * FROM arkx_api_task WHERE id = ?').get(task.id) as ArkxTaskRow
+    }
   } catch {
     return task
   }
@@ -1260,16 +1437,37 @@ async function refreshTaskFromUpstream(task: ArkxTaskRow): Promise<ArkxTaskRow> 
     data?.video_url || data?.download_url || data?.result_url ||
     data?.data?.video_url || data?.data?.download_url || data?.data?.result_url || '',
   ).trim()
-  if ((statusText === 'success' || data?.success === true) && resultUrl) {
+  const upstreamSuccess =
+    ['success', 'done', 'completed', 'succeeded'].includes(statusText) || data?.success === true
+  if (upstreamSuccess && resultUrl) {
     db.prepare(
-      `UPDATE arkx_api_task SET status = 'success', result_url = ?, updated_at = CURRENT_TIMESTAMP
+      `UPDATE arkx_api_task SET status = 'success', result_url = ?, error = '', updated_at = CURRENT_TIMESTAMP
         WHERE id = ? AND status = 'processing'`,
     ).run(resultUrl, task.id)
-  } else if (['failed', 'error', 'failure'].includes(statusText)) {
+  } else if (['failed', 'error', 'failure', 'cancelled', 'canceled', 'completed_with_error'].includes(statusText)) {
     const message = String(data?.error || data?.message || data?.data?.error || 'Render gagal. Saldo direfund.')
     refundArkxApiTask(task.id, /saldo|balance|api key/i.test(message) ? 'Render gagal. Saldo direfund.' : message)
+  } else if (upstreamSuccess && !resultUrl) {
+    // Sukses tanpa URL: beri grace untuk URL muncul, lalu gagal+refund.
+    if (taskAgeMs(task) > ARKX_SUCCESS_WITHOUT_URL_GRACE_MS) {
+      refundArkxApiTask(task.id, 'Mesin render melaporkan sukses tanpa URL hasil. Saldo direfund.')
+    } else {
+      setTaskStatusDetail(task, 'Mesin render melaporkan selesai tetapi URL hasil belum tersedia. Task tetap diproses.')
+    }
   }
+  // Status lain/tak dikenal: tetap processing sampai reaper.
   return db.prepare('SELECT * FROM arkx_api_task WHERE id = ?').get(task.id) as ArkxTaskRow
+}
+
+async function refreshTaskFromUpstream(task: ArkxTaskRow): Promise<ArkxTaskRow> {
+  const refreshed = await refreshTaskFromUpstreamInner(task)
+  if (refreshed.status === 'processing') {
+    // Kesempatan terakhir upstream sudah diberikan di atas; yang masih basi
+    // sesudah itu gagal+refund tepat sekali dan slot bebas.
+    reapStaleArkxApiTasks({ partnerId: refreshed.partner_id })
+    return db.prepare('SELECT * FROM arkx_api_task WHERE id = ?').get(refreshed.id) as ArkxTaskRow
+  }
+  return refreshed
 }
 
 arkxApiExternalRoutes.get('/video/status/:taskId', externalAuth, async (req: ArkxExternalRequest, res) => {
@@ -1357,16 +1555,7 @@ arkxApiExternalRoutes.get('/nexabot/voices', externalAuth, async (req: ArkxExter
   if (!voices) {
     return structuredError(res, 503, 'MODEL_UNAVAILABLE', 'Daftar voice sedang tidak tersedia.')
   }
-  const ownRows = db.prepare(
-    "SELECT result_data FROM arkx_api_task WHERE partner_id = ? AND model = 'nexabot_voice_clone' AND status = 'success'",
-  ).all(auth.partner.id) as { result_data: string }[]
-  const ownIds = new Set<string>()
-  for (const row of ownRows) {
-    try {
-      const parsed = JSON.parse(row.result_data || '{}')
-      if (parsed.voice_id && !parsed.deleted) ownIds.add(String(parsed.voice_id))
-    } catch { /* abaikan */ }
-  }
+  const ownIds = ownVoiceIds(auth.partner.id)
   const visible = voices
     .filter((v) => v.isCloned === false || ownIds.has(v.id))
     .map((v) => ({ ...v, is_cloned: ownIds.has(v.id) ? true : v.isCloned === true }))
@@ -1401,3 +1590,17 @@ arkxApiExternalRoutes.delete('/nexabot/voices/:voiceId', externalAuth, async (re
   } catch { /* penanda lokal gagal tidak membatalkan hapus upstream */ }
   res.json({ success: true, deleted: true, voice_id: voiceId })
 })
+
+// Reaper berkala (selain oportunistik di saldo/generate/status): task basi
+// gagal+refund tepat sekali walau partner tidak pernah polling lagi.
+const reaperGlobal = globalThis as { __arkxApiReaper?: ReturnType<typeof setInterval> }
+if (!reaperGlobal.__arkxApiReaper) {
+  reaperGlobal.__arkxApiReaper = setInterval(() => {
+    try {
+      reapStaleArkxApiTasks()
+    } catch {
+      // Reaper gagal tidak boleh menjatuhkan proses; siklus berikut mencoba lagi.
+    }
+  }, 10 * 60 * 1000)
+  reaperGlobal.__arkxApiReaper.unref?.()
+}
