@@ -68,7 +68,7 @@ const RESULTS_PAGE_SOURCE: Record<CompletedResult['page'], string> = {
   'clip-genius': 'Clip Genius',
   'video-edit': 'ARKX AUTO Studio',
   'upscale-video': 'Upscale Video',
-  'arkx-health': 'ARKX Health Animasi',
+  'arkx-health': 'ARKX Animasi',
   clipper: 'AI Video Clipper',
   'watermark-remover': 'Watermark Remover',
   'metadata-cleaner': 'Metadata Cleaner',

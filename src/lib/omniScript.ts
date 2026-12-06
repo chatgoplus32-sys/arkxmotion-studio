@@ -1,7 +1,7 @@
 /**
  * Aturan skrip/narasi untuk video Omni 15 detik per scene.
  *
- * Dipakai ARKX Health Animasi supaya panjang voiceover SELALU muat diucapkan
+ * Dipakai ARKX Animasi supaya panjang voiceover SELALU muat diucapkan
  * dalam satu video 15 detik, dan instruksi voiceover di prompt video tidak
  * dobel / tidak beda teks dengan field voiceover yang ditampilkan ke user.
  */

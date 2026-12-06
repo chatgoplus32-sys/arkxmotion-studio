@@ -8,7 +8,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PAGE = readFileSync(path.join(ROOT, 'src/pages/HealthAnimPage.tsx'), 'utf8')
 
 /**
- * Mode Narasi Bebas di ARKX Health Animasi (2026-12-05): tempel narasi apa
+ * Mode Narasi Bebas di ARKX Animasi (2026-12-05): tempel narasi apa
  * pun → AI deteksi tema & pecah jadi Hook → langkah-langkah → Penutup.
  * Guard source-level supaya perilaku baru tidak hilang diam-diam; mode
  * topik (kesehatan) yang sudah ada tidak boleh berubah perilakunya.

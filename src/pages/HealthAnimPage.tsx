@@ -1895,7 +1895,7 @@ ATURAN MUTLAK:
             <div className="ml-1 flex items-center gap-2.5">
               <div aria-hidden="true" className="brand-globe" />
               <div className="leading-tight">
-                <h1 className="text-sm font-extrabold tracking-tight text-slate-900">ARKX Health Animasi</h1>
+                <h1 className="text-sm font-extrabold tracking-tight text-slate-900">ARKX Animasi</h1>
                 <div className="hidden text-[11px] font-medium text-slate-500 sm:block">Riset ide · animasi · prompt video</div>
               </div>
             </div>

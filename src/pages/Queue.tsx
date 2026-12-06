@@ -48,7 +48,7 @@ const PAGE_LABELS: Record<string, string> = {
   'video-edit': 'ARKX AUTO Studio',
   'clip-genius': 'Clip Genius',
   'upscale-video': 'Upscale Video',
-  'arkx-health': 'ARKX Health Animasi',
+  'arkx-health': 'ARKX Animasi',
 }
 
 const STATUS_LABEL: Record<JobStatus, string> = {

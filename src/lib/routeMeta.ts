@@ -53,7 +53,7 @@ const LABELS: Record<string, [string, string]> = {
   '/generate/suno-music': ['Suno Music', 'Audio'],
   '/generate/auto-content': ['Auto Content', 'Buat'],
   '/generate/h3-music-avatar': ['H3 Music Avatar', 'Audio'],
-  '/generate/arkx-health': ['ARKX Health Animasi', 'Buat'],
+  '/generate/arkx-health': ['ARKX Animasi', 'Buat'],
   '/generate/video-edit': ['ARKX AUTO Studio', 'Buat'],
   '/generate/auto-motion': ['ARKX AUTO Motion', 'Buat'],
   '/generate/edit-video-auto-motion': ['Auto Motion (Gemini)', 'Buat'],
