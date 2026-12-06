@@ -101,3 +101,25 @@ test('replaceAudioSubtitleArgs: overlay PNG per potongan + audio tetap 15 detik'
   assert.ok(filter.includes('apad=whole_dur=15.000'))
   assert.ok(args.includes('libx264'))
 })
+
+test('musik latar: dicampur pelan di bawah narator dengan fade', () => {
+  const args = replaceAudioArgs('scene.mp4', 'voice.wav', 'out.mp4', 15, 11, { name: 'musik.mp3', volume: 0.15 })
+  assert.ok(args.includes('-stream_loop'))
+  assert.ok(args.includes('musik.mp3'))
+  const filter = args[args.indexOf('-filter_complex') + 1]
+  assert.ok(filter.includes('volume=0.150'))
+  assert.ok(filter.includes('afade=t=in'))
+  assert.ok(filter.includes('afade=t=out'))
+  assert.ok(filter.includes('amix=inputs=2:duration=first'))
+  assert.ok(args.includes('copy'), 'video tetap di-copy tanpa subtitle')
+})
+
+test('musik latar + subtitle: input musik setelah PNG subtitle', () => {
+  const jadwal = jadwalSubtitle('Halo dunia ini contoh subtitle', 8)
+  const nama = jadwal.map((_, i) => `sub_${i}.png`)
+  const args = replaceAudioSubtitleArgs('scene.mp4', 'voice.wav', nama, jadwal, 'out.mp4', 15, 8, { name: 'musik.mp3', volume: 0.2 })
+  const filter = args[args.indexOf('-filter_complex') + 1]
+  assert.ok(filter.includes(`[${2 + nama.length}:a]`), 'index input musik harus setelah subtitle')
+  assert.ok(filter.includes('amix=inputs=2'))
+  assert.ok(args.indexOf('musik.mp3') > args.indexOf(nama[nama.length - 1]))
+})

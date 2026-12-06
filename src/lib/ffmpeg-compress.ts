@@ -361,12 +361,27 @@ export async function muxReferenceAudioFFmpeg(
  * silence sampai tepat `seconds`. Dengan begitu semua scene hasil mux punya
  * durasi audio yang sama dan batas scene tidak bergeser saat digabung.
  */
+export interface MusikLatar {
+  /** Nama file musik di filesystem ffmpeg. */
+  name: string
+  /** Volume musik 0..1 di bawah narator (default 0.15). */
+  volume?: number
+}
+
+/** Rantai filter musik latar: loop, potong sepanjang scene, fade in/out. */
+function filterMusikLatar(indexInput: number, target: number, volume?: number): string {
+  const vol = Math.min(0.6, Math.max(0.01, Number.isFinite(volume) ? Number(volume) : 0.15))
+  const fadeOutMulai = Math.max(0, target - 1.5)
+  return `[${indexInput}:a]aresample=48000,atrim=0:${target.toFixed(3)},asetpts=N/SR/TB,volume=${vol.toFixed(3)},afade=t=in:st=0:d=0.8,afade=t=out:st=${fadeOutMulai.toFixed(3)}:d=1.5[musik]`
+}
+
 export function replaceAudioArgs(
   resultName: string,
   audioName: string,
   outName: string,
   seconds: number = 15,
   audioSeconds?: number | null,
+  musik?: MusikLatar | null,
 ): string[] {
   const target = Number.isFinite(seconds) && seconds > 0 ? seconds : 15
   const tempo = audioSeconds && audioSeconds > target
@@ -375,6 +390,24 @@ export function replaceAudioArgs(
   const filters = ['aresample=48000']
   if (tempo > 1.001) filters.push(`atempo=${tempo.toFixed(4)}`)
   filters.push(`apad=whole_dur=${target.toFixed(3)}`, `atrim=0:${target.toFixed(3)}`, 'asetpts=N/SR/TB')
+
+  if (musik) {
+    return [
+      '-i', resultName,
+      '-i', audioName,
+      '-stream_loop', '-1', '-i', musik.name,
+      '-filter_complex',
+      `[1:a]${filters.join(',')}[narator];${filterMusikLatar(2, target, musik.volume)};[narator][musik]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]`,
+      '-map', '0:v:0',
+      '-map', '[aout]',
+      '-c:v', 'copy',
+      '-c:a', 'aac',
+      '-b:a', '128k',
+      '-t', target.toFixed(3),
+      '-movflags', '+faststart',
+      outName,
+    ]
+  }
 
   return [
     '-i', resultName,
@@ -434,6 +467,7 @@ export function replaceAudioSubtitleArgs(
   outName: string,
   seconds: number = 15,
   audioSeconds?: number | null,
+  musik?: MusikLatar | null,
 ): string[] {
   const target = Number.isFinite(seconds) && seconds > 0 ? seconds : 15
   const tempo = audioSeconds && audioSeconds > target
@@ -452,10 +486,17 @@ export function replaceAudioSubtitleArgs(
     )
     labelMasuk = labelKeluar
   })
-  rantai.push(`[1:a]${audioFilters.join(',')}[aout]`)
+  if (musik) {
+    rantai.push(`[1:a]${audioFilters.join(',')}[narator]`)
+    rantai.push(filterMusikLatar(2 + subtitleNames.length, target, musik.volume))
+    rantai.push('[narator][musik]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]')
+  } else {
+    rantai.push(`[1:a]${audioFilters.join(',')}[aout]`)
+  }
 
   const args = ['-i', resultName, '-i', audioName]
   for (const nama of subtitleNames) args.push('-i', nama)
+  if (musik) args.push('-stream_loop', '-1', '-i', musik.name)
   args.push(
     '-filter_complex', rantai.join(';'),
     '-map', '[vout]',
@@ -565,7 +606,7 @@ export async function replaceVideoAudioFFmpeg(
   audio: File,
   seconds: number = 15,
   onProgress?: (msg: string, pct?: number) => void,
-  options?: { subtitleText?: string },
+  options?: { subtitleText?: string; musicFile?: File | null; musicVolume?: number },
 ): Promise<File> {
   const ffmpeg = await getFFmpeg()
   const stamp = Date.now()
@@ -578,8 +619,16 @@ export async function replaceVideoAudioFFmpeg(
   await ffmpeg.writeFile(inVideo, await fetchFile(result))
   await ffmpeg.writeFile(inAudio, await fetchFile(audio))
   const subtitleNames: string[] = []
+  let musik: MusikLatar | null = null
+  let inMusik = ''
   try {
-    let args = replaceAudioArgs(inVideo, inAudio, outName, seconds, audioSeconds)
+    if (options?.musicFile) {
+      const musikExt = (options.musicFile.name.split('.').pop() || 'mp3').toLowerCase()
+      inMusik = `musik_latar_${stamp}.${musikExt}`
+      await ffmpeg.writeFile(inMusik, await fetchFile(options.musicFile))
+      musik = { name: inMusik, volume: options.musicVolume }
+    }
+    let args = replaceAudioArgs(inVideo, inAudio, outName, seconds, audioSeconds, musik)
     const teksSubtitle = String(options?.subtitleText || '').trim()
     if (teksSubtitle) {
       // Subtitle dibakar ke video (overlay PNG). Bila langkah ini gagal,
@@ -600,7 +649,7 @@ export async function replaceVideoAudioFFmpeg(
           subtitleNames.push(nama)
         }
         args = replaceAudioSubtitleArgs(
-          inVideo, inAudio, subtitleNames, jadwal, outName, seconds, audioSeconds,
+          inVideo, inAudio, subtitleNames, jadwal, outName, seconds, audioSeconds, musik,
         )
       }
     }
@@ -619,6 +668,7 @@ export async function replaceVideoAudioFFmpeg(
     await ffmpeg.deleteFile(inAudio).catch(() => {})
     await ffmpeg.deleteFile(outName).catch(() => {})
     for (const nama of subtitleNames) await ffmpeg.deleteFile(nama).catch(() => {})
+    if (inMusik) await ffmpeg.deleteFile(inMusik).catch(() => {})
   }
 }
 

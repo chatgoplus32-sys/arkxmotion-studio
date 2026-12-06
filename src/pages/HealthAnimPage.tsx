@@ -398,6 +398,25 @@ const HealthAnimTool = () => {
   const [omniKarakterPreview, setOmniKarakterPreview] = useState('');
   const omniKarakterPreviewRef = useRef('');
   const omniKarakterMediaRef = useRef<{ file: File; dataUri: string } | null>(null);
+  // Musik latar (opsional): file audio milik user, dicampur pelan di bawah
+  // narator tiap scene dengan fade in/out.
+  const [omniMusik, setOmniMusik] = useState<File | null>(null);
+  const [omniMusikVolume, setOmniMusikVolume] = useState(15);
+  const pilihOmniMusik = (file: File | null) => {
+    if (file && !file.type.startsWith('audio/')) {
+      setAppError('Musik latar harus berupa file audio (mp3/wav/m4a).');
+      return;
+    }
+    if (file && file.size > 20 * 1024 * 1024) {
+      setAppError('Musik latar maksimal 20MB.');
+      return;
+    }
+    setOmniMusik(file);
+  };
+  // Caption + hashtag siap posting, dibuat AI dari narasi/scene.
+  const [omniCaption, setOmniCaption] = useState<{ judul: string; caption: string; hashtags: string[] } | null>(null);
+  const [loadingCaption, setLoadingCaption] = useState(false);
+  const [captionTersalin, setCaptionTersalin] = useState(false);
   const pilihOmniKarakterFoto = (file: File | null) => {
     if (file && !file.type.startsWith('image/')) {
       setAppError('Foto karakter harus berupa gambar.');
@@ -1133,6 +1152,67 @@ const HealthAnimTool = () => {
     }
   };
 
+  /** Buat judul + caption + hashtag siap posting dari narasi/scene. */
+  const buatCaptionHashtag = async () => {
+    if (loadingCaption) return;
+    const bahan = omniScenes.length
+      ? omniScenes.map((sc) => sc.voiceover).join(' ')
+      : (omniNarasi.trim() || omniIdea.trim());
+    if (!bahan) {
+      setAppError('Buat narasi/scene dulu, baru caption bisa dibuat.');
+      return;
+    }
+    setLoadingCaption(true);
+    setAppError('');
+    setCaptionTersalin(false);
+    try {
+      const prompt = `Buat paket posting media sosial Bahasa Indonesia untuk video pendek berikut.
+Tema: ${omniTema || 'umum'}
+Isi narasi: ${bahan.slice(0, 1500)}
+
+Aturan:
+- judul: maksimal 8 kata, menarik, tanpa clickbait berlebihan dan tanpa klaim kesehatan berlebihan.
+- caption: 2-3 kalimat singkat yang mengajak menonton sampai habis dan berinteraksi (komentar/simpan/bagikan), nada santai.
+- hashtags: 8-12 hashtag relevan Bahasa Indonesia/Inggris campuran, tanpa spasi, diawali tanda pagar.`;
+      const schema = {
+        type: Type.OBJECT,
+        properties: {
+          judul: { type: Type.STRING },
+          caption: { type: Type.STRING },
+          hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+        },
+        required: ['judul', 'caption', 'hashtags'],
+      };
+      const parsed = await callGeminiAPI(prompt, 'Kamu penulis caption media sosial Bahasa Indonesia. Output JSON sesuai skema.', schema);
+      const hashtags = (Array.isArray(parsed?.hashtags) ? parsed.hashtags : [])
+        .map((h: any) => String(h || '').trim().replace(/\s+/g, ''))
+        .filter(Boolean)
+        .map((h: string) => (h.startsWith('#') ? h : `#${h}`))
+        .slice(0, 12);
+      setOmniCaption({
+        judul: String(parsed?.judul || '').trim(),
+        caption: String(parsed?.caption || '').trim(),
+        hashtags,
+      });
+    } catch (e: any) {
+      handleApiError(e, 'Caption gagal dibuat.');
+    } finally {
+      setLoadingCaption(false);
+    }
+  };
+
+  const salinCaption = async () => {
+    if (!omniCaption) return;
+    const teks = [omniCaption.judul, omniCaption.caption, omniCaption.hashtags.join(' ')]
+      .filter(Boolean).join('\n\n');
+    try {
+      await navigator.clipboard.writeText(teks);
+      setCaptionTersalin(true);
+    } catch {
+      setAppError('Gagal menyalin caption. Salin manual dari teks di bawah.');
+    }
+  };
+
   // Loop berurutan atas index scene yang diminta; gabung otomatis bila SEMUA
   // scene berhasil (termasuk hasil retry). State di-update papan ke papan.
   //
@@ -1225,7 +1305,10 @@ const HealthAnimTool = () => {
                 audioScene.get(i) as File,
                 15,
                 (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
-                omniSubtitle ? { subtitleText: potongVoiceoverOmni(scene.voiceover) } : undefined,
+                {
+                  ...(omniSubtitle ? { subtitleText: potongVoiceoverOmni(scene.voiceover) } : {}),
+                  ...(omniMusik ? { musicFile: omniMusik, musicVolume: omniMusikVolume / 100 } : {}),
+                },
               );
               const urlBersuara = URL.createObjectURL(berkasBersuara);
               omniBatchObjectUrlsRef.current.add(urlBersuara);
@@ -2122,6 +2205,33 @@ ATURAN MUTLAK:
                             </label>
                           )}
                         </div>
+                        <div className="mt-4">
+                          <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Musik Latar (opsional)</span>
+                          {omniMusik ? (
+                            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                              <div className="flex items-center gap-3">
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-sm font-bold text-slate-800">{omniMusik.name}</p>
+                                  <p className="text-[11px] text-slate-500 leading-relaxed">Dicampur pelan di bawah narator tiap scene, fade in/out otomatis.</p>
+                                </div>
+                                <button type="button" onClick={() => pilihOmniMusik(null)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Hapus</button>
+                              </div>
+                              <label className="mt-3 flex items-center gap-3 text-xs font-bold text-slate-600">
+                                Volume musik {omniMusikVolume}%
+                                <input type="range" min={5} max={40} step={1} value={omniMusikVolume} onChange={e => setOmniMusikVolume(Number(e.target.value))} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="flex-1 accent-indigo-600" />
+                              </label>
+                            </div>
+                          ) : (
+                            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-indigo-300">
+                              <Upload className="h-5 w-5 shrink-0 text-slate-400" />
+                              <span>
+                                <span className="block text-sm font-bold text-slate-800">Upload musik latar</span>
+                                <span className="block text-[11px] text-slate-500 leading-relaxed">File audio milikmu (mp3/wav, maks 20MB). Musik di-loop dan dicampur pelan di bawah suara narator.</span>
+                              </span>
+                              <input type="file" accept="audio/*" className="hidden" disabled={loadingOmni || loadingOmniBatch || mergingBatch} onChange={e => pilihOmniMusik(e.target.files?.[0] || null)} />
+                            </label>
+                          )}
+                        </div>
                       </div>
                     </div>
                   ) : (
@@ -2298,6 +2408,28 @@ ATURAN MUTLAK:
                       <p className="text-[11px] text-emerald-800/80 mt-2">Hasil gabungan tersimpan sementara di memori browser — unduh sebelum menutup tab.</p>
                     </div>
                   )}
+                  <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <p className="text-sm font-bold text-slate-800">Caption + Hashtag siap posting</p>
+                      <button type="button" onClick={buatCaptionHashtag} disabled={loadingCaption} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">
+                        {loadingCaption ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                        {loadingCaption ? 'Membuat caption…' : omniCaption ? 'Buat ulang caption' : 'Buat caption + hashtag'}
+                      </button>
+                    </div>
+                    {omniCaption ? (
+                      <div className="mt-3 rounded-xl border border-slate-200 bg-white p-4">
+                        {omniCaption.judul ? <p className="text-sm font-extrabold text-slate-900">{omniCaption.judul}</p> : null}
+                        {omniCaption.caption ? <p className="mt-1.5 text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">{omniCaption.caption}</p> : null}
+                        {omniCaption.hashtags.length ? <p className="mt-2 text-sm font-medium text-indigo-600 leading-relaxed">{omniCaption.hashtags.join(' ')}</p> : null}
+                        <button type="button" onClick={salinCaption} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700">
+                          {captionTersalin ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                          {captionTersalin ? 'Tersalin' : 'Salin caption'}
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-[11px] text-slate-500 leading-relaxed">Judul, caption, dan hashtag dibuat AI dari narasi video ini, tinggal salin saat posting.</p>
+                    )}
+                  </div>
                 </section>}
 
                 {omniVideo && <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Hasil video Omni Flash">

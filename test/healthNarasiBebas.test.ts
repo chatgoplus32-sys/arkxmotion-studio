@@ -211,3 +211,11 @@ test('mode narasi bebas: foto karakter konsisten memakai i2v ingredient', () => 
   assert.ok(PAGE.includes('pastikanKarakterKonsisten(promptDasar)'), 'instruksi konsistensi karakter tidak ditempel ke prompt')
   assert.ok(PAGE.includes("chargeNexabotWallet(token, karakterMedia ? 'i2v' : 't2v')"), 'potongan saldo harus mengikuti mode i2v')
 })
+
+test('mode narasi bebas: musik latar dan caption hashtag tersedia', () => {
+  assert.ok(PAGE.includes('Musik Latar (opsional)'), 'upload musik latar tidak ditemukan')
+  assert.ok(PAGE.includes('musicFile: omniMusik'), 'musik tidak diteruskan ke penempel audio')
+  assert.ok(PAGE.includes('Caption + Hashtag siap posting'), 'panel caption tidak ditemukan')
+  assert.ok(PAGE.includes('buatCaptionHashtag'), 'handler caption tidak ditemukan')
+  assert.ok(PAGE.includes('Salin caption'), 'tombol salin caption tidak ditemukan')
+})
