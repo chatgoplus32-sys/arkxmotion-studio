@@ -1758,4 +1758,65 @@ if (!kolomCampaign.some((c) => c.name === 'character_image_url')) {
   db.exec("ALTER TABLE affiliate_auto_campaign ADD COLUMN character_image_url TEXT NOT NULL DEFAULT ''")
 }
 
+// ── MAAM — Multi-Agent Account Manager (port web, Fase 1) ────────────────
+// Diadaptasi dari aryarifki/MAAM (Apache-2.0) dan
+// ldjx7/multi-agent-account-manager (Apache-2.0).
+// Fase 1 hanya menyimpan record akun placeholder TANPA cookie/token asli:
+// auth_state 'unknown', quota_text NULL, sampai layanan validasi sesi ada.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS maam_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider_id TEXT NOT NULL,
+    uuid TEXT NOT NULL,
+    alias TEXT NOT NULL DEFAULT '',
+    auto_alias INTEGER NOT NULL DEFAULT 0,
+    proxy_url TEXT,
+    proxy_via_relay INTEGER NOT NULL DEFAULT 0,
+    proxy_pool_id TEXT, proxy_pool_node_id TEXT,
+    timezone TEXT, avatar_url TEXT,
+    quota_text TEXT, quota_percent REAL, quota_detail TEXT,
+    auth_state TEXT NOT NULL DEFAULT 'unknown' CHECK(auth_state IN ('unknown','authenticated','logged_out')),
+    cookie_expires_at_ms INTEGER, cookie_session_only INTEGER NOT NULL DEFAULT 0,
+    lightweight_chat INTEGER NOT NULL DEFAULT 0,
+    cue_agents TEXT,
+    active_cue_agent_uid TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, provider_id, uuid)
+  );
+  CREATE INDEX IF NOT EXISTS idx_maam_accounts_user ON maam_accounts(user_id);
+  CREATE INDEX IF NOT EXISTS idx_maam_accounts_provider ON maam_accounts(user_id, provider_id);
+
+  CREATE TABLE IF NOT EXISTS maam_custom_providers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider_id TEXT NOT NULL,
+    name TEXT NOT NULL, short_name TEXT NOT NULL DEFAULT '',
+    entry_url TEXT NOT NULL, allowed_hosts TEXT NOT NULL DEFAULT '[]',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, provider_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS maam_settings (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    settings_json TEXT NOT NULL DEFAULT '{}',
+    selected_provider_id TEXT NOT NULL DEFAULT 'muse',
+    active_provider_id TEXT, active_uuid TEXT,
+    theme_mode TEXT NOT NULL DEFAULT 'system',
+    language TEXT NOT NULL DEFAULT 'id',
+    ui_zoom_percent INTEGER NOT NULL DEFAULT 100,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+`)
+
+// P1-7: kolom proxy_display (string tampilan proxy ter-masking, diisi saat
+// write) supaya snapshot tidak menjalankan PBKDF2 120k per akun per request.
+// Akun lama tanpa kolom ini tetap dibaca lewat fallback dekripsi di maam.ts.
+const kolomMaamAccounts = db.prepare('PRAGMA table_info(maam_accounts)').all() as { name: string }[]
+if (!kolomMaamAccounts.some((c) => c.name === 'proxy_display')) {
+  db.exec('ALTER TABLE maam_accounts ADD COLUMN proxy_display TEXT')
+}
+
 export default db
