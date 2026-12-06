@@ -67,6 +67,10 @@ test('prompt Narasi Bebas membuang suara bawaan model dan idempoten', () => {
 test('pilihan suara Narasi Bebas valid dan default termasuk daftar', () => {
   const ids = NARASI_VOICE_OPTIONS.map((option) => option.id)
   assert.equal(new Set(ids).size, ids.length)
+  assert.equal(ids.length, 30, 'semua suara Gemini TTS tersedia agar tidak bosan')
+  for (const id of ['Achernar', 'Kore', 'Zephyr', 'Fenrir', 'Sadaltager']) {
+    assert.ok(isNarasiVoiceId(id), `${id} harus bisa dipilih`)
+  }
   assert.ok(isNarasiVoiceId(DEFAULT_NARASI_VOICE))
   assert.equal(isNarasiVoiceId('SuaraTidakAda'), false)
 })
