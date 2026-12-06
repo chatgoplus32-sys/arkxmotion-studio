@@ -20,8 +20,9 @@ export function deteksiMarketplace(url: string): string {
   } catch {
     return 'lainnya'
   }
-  if (host.includes('shopee')) return 'shopee'
-  if (host.includes('tokopedia')) return 'tokopedia'
+  // Termasuk shortlink resmi: s.shopee.co.id, shp.ee, tokopedia.link.
+  if (host.includes('shopee') || host === 'shp.ee' || host.endsWith('.shp.ee')) return 'shopee'
+  if (host.includes('tokopedia') || host === 'tokopedia.link') return 'tokopedia'
   if (host.includes('tiktok')) return 'tiktok'
   if (host.includes('lazada')) return 'lazada'
   return 'lainnya'
