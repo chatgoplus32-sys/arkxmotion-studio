@@ -224,6 +224,21 @@ export async function pollNexabotJob(
         signal: AbortSignal.timeout(POLL_TIMEOUT_NEXABOT_MS),
       })
       if (res.status === 404) {
+        // Job Veo 3.1 hidup di endpoint sendiri; 404 di /jobs bukan berarti
+        // job hilang. Coba jalur Veo dengan akun yang sama sebelum menyerah.
+        try {
+          const veo = await fetchFn(`${NEXABOT_BASE}/api/v1/veo/jobs/${encodeURIComponent(jobId)}`, {
+            method: 'GET',
+            headers: { ...headers, Accept: 'application/json' },
+            signal: AbortSignal.timeout(POLL_TIMEOUT_NEXABOT_MS),
+          })
+          if (veo.ok) {
+            const teksVeo = await veo.text().catch(() => '')
+            const keadaanVeo = petakanStatusNexabot(teksVeo)
+            if (keadaanVeo === 'gagal') return { keadaan: 'gagal', error: 'NexaBot Veo: status failed' }
+            return { keadaan: keadaanVeo }
+          }
+        } catch { /* jatuh ke hitungan miss di bawah */ }
         lihat404 = true
         continue
       }

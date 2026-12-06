@@ -1199,6 +1199,7 @@ export async function pollNexabotJob(
   let transientStreak = 0
   let delayMs = baseMs
   let lastStatus = ''
+  let lastProgress = ''
 
   /** Satu kegagalan transient: tunggu lalu lanjut, atau menyerah kalau kebanyakan. */
   const retryLater = (info: { status: number | null; message: string; retryAfterHeader?: string | null }) => {
@@ -1222,7 +1223,7 @@ export async function pollNexabotJob(
 
   while (attempt < attempts) {
     if (attempt > 0) {
-      onProgress?.(`Polling Nexabot ${attempt + 1}/${attempts} (${Math.round((Date.now() - startedAt) / 1000)}s)...`)
+      onProgress?.(`Polling Nexabot ${attempt + 1}/${attempts} (${Math.round((Date.now() - startedAt) / 1000)}s)${lastStatus ? ` — ${lastStatus}${lastProgress ? `/${lastProgress}` : ''}` : ''}...`)
       await sleep(delayMs)
     }
     attempt++
@@ -1304,6 +1305,7 @@ export async function pollNexabotJob(
     transientStreak = 0
     delayMs = nexabotRetryDelayMs({ attempt: 1, opts: { baseMs, maxMs, random } })
 
+    lastProgress = typeof (job as any).progress === 'string' ? (job as any).progress : ''
     if (job.status !== lastStatus) {
       lastStatus = job.status
       console.log(`[nexabot] Poll ${attempt}: status=${job.status}${job.progress ? ` ${job.progress}` : ''}`)

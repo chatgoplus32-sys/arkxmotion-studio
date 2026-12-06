@@ -2949,6 +2949,9 @@ export default function ImageToVideoPage() {
                   setStatus((s) => ({ ...s, text: msg, pct: Math.min((s.pct || 0) + 5, 85) }))
                 }, {
                   path: isVeo ? `/veo/job/${jobId}` : undefined,
+                  // Veo bisa antre jauh lebih lama dari estimasi 75 detik docs;
+                  // 120 poll (~9 menit) terbukti timeout saat job masih jalan.
+                  ...(isVeo ? { maxAttempts: 300, maxTotalMs: 30 * 60 * 1000 } : {}),
                   // Poll status itu read-only, jadi hiccup upstream (proxy 504
                   // / rate limit) ditunggu dengan backoff, bukan menggagalkan job.
                   onRetry: ({ status, delayMs, message }) => {
