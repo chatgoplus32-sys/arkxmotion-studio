@@ -2,9 +2,10 @@
  * ARKX API reseller — portal partner + API eksternal.
  *
  * Dua router:
- * - default export `arkxApiRoutes` di /api/arkx-api: katalog publik, pengajuan
- *   partner (member login), dashboard partner (saldo/topup QRIS/API key/
- *   riwayat), dan review admin.
+ * - default export `arkxApiRoutes` di /api/arkx-api: katalog publik, akun
+ *   portal mandiri (register/login terpisah dari member), dashboard partner
+ *   (saldo/topup QRIS/API key/riwayat), dan review admin. Partner member lama
+ *   tetap bisa memakai dashboard dengan sesi member.
  * - `arkxApiExternalRoutes` di /api/v1: API untuk bot/web reseller, auth
  *   Bearer/X-API-Key arkx-live-*, saldo Rupiah, generate async Motion
  *   Control, status, result, download.
@@ -16,6 +17,8 @@
  * atau render gagal.
  */
 import crypto from 'crypto'
+import bcrypt from 'bcryptjs'
+import jwt from 'jsonwebtoken'
 import express, { type NextFunction, type Request, type Response as ExpressResponse } from 'express'
 import db from '../db.js'
 import { authenticateToken, requireAdmin } from '../middleware/auth.js'
@@ -42,8 +45,9 @@ import {
   authenticateArkxApiKey,
   chargeArkxApiTask,
   checkArkxRateLimit,
-  ensureArkxApiBalance,
+  ensureArkxApiBalanceForPartner,
   generateArkxApiKey,
+  partnerForAccount,
   partnerForUser,
   refundArkxApiTask,
   type ArkxKeyAuth,
@@ -86,7 +90,140 @@ function publicTask(t: ArkxTaskRow) {
   }
 }
 
-// ── Router member/admin/publik ──────────────────────────────────────────────
+// ── Akun portal mandiri (terpisah dari member) ──────────────────────────────
+// Token portal ditandatangani secret turunan BERBEDA dari JWT member dan
+// membawa claim kind='arkx_portal', jadi token portal ditolak route member
+// (authenticateToken) dan token member ditolak sebagai sesi portal.
+// Password bcrypt cost 10, sama dengan auth member. Refresh token disimpan
+// sebagai hash SHA-256 dan dirotasi tiap refresh.
+function portalJwtSecret(): string {
+  const base = process.env.ARKX_PORTAL_JWT_SECRET || process.env.JWT_SECRET
+  if (!base) throw new Error('JWT_SECRET env var is required')
+  return process.env.ARKX_PORTAL_JWT_SECRET ? base : `${base}-arkx-portal`
+}
+function portalRefreshSecret(): string {
+  return `${portalJwtSecret()}-refresh`
+}
+const PORTAL_ACCESS_EXPIRES = '15m'
+const PORTAL_REFRESH_EXPIRES = '7d'
+// Hash dummy supaya login username tak dikenal tetap membayar biaya bcrypt.
+const DUMMY_BCRYPT_HASH = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy'
+
+interface PortalAccountRow {
+  id: number
+  username: string
+  email: string
+  password: string
+  name: string
+  refresh_token_hash: string | null
+  refresh_expires: string | null
+  created_at: string
+}
+
+function publicAccount(a: PortalAccountRow) {
+  return { id: a.id, username: a.username, email: a.email, name: a.name }
+}
+
+function hashRefreshToken(token: string): string {
+  return crypto.createHash('sha256').update(token, 'utf8').digest('hex')
+}
+
+function issuePortalTokens(account: PortalAccountRow) {
+  const token = jwt.sign(
+    { sub: account.id, kind: 'arkx_portal', username: account.username, email: account.email },
+    portalJwtSecret(),
+    { expiresIn: PORTAL_ACCESS_EXPIRES, jwtid: crypto.randomUUID() },
+  )
+  const refreshToken = jwt.sign(
+    { sub: account.id, kind: 'arkx_portal_refresh' },
+    portalRefreshSecret(),
+    { expiresIn: PORTAL_REFRESH_EXPIRES, jwtid: crypto.randomUUID() },
+  )
+  const refreshExpires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+  db.prepare('UPDATE arkx_api_account SET refresh_token_hash = ?, refresh_expires = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+    .run(hashRefreshToken(refreshToken), refreshExpires, account.id)
+  return { token, refreshToken }
+}
+
+function clientIp(req: Request): string {
+  const fwd = req.headers?.['x-forwarded-for']
+  if (fwd) {
+    const first = String(fwd).split(',')[0].trim()
+    if (first) return first
+  }
+  return (req as any).ip || 'unknown'
+}
+
+// Identitas dashboard: sesi portal ATAU sesi member lama. Keduanya memetakan
+// ke satu baris partner; tidak ada jalur portal -> member.
+interface ArkxIdentity {
+  type: 'portal' | 'member'
+  account?: PortalAccountRow
+  userId?: number
+}
+interface ArkxIdentityRequest extends Request {
+  arkxIdentity?: ArkxIdentity
+}
+
+function authenticatePartner(req: ArkxIdentityRequest, res: ExpressResponse, next: NextFunction) {
+  const authHeader = req.headers['authorization']
+  const token = authHeader && authHeader.split(' ')[1]
+  if (!token) return res.status(401).json({ success: false, code: 'TOKEN_REQUIRED', error: 'Access token required' })
+  // 1) Sesi portal.
+  try {
+    const decoded = jwt.verify(token, portalJwtSecret()) as unknown as { sub: number; kind: string }
+    if (decoded.kind === 'arkx_portal') {
+      const account = db.prepare('SELECT * FROM arkx_api_account WHERE id = ?').get(decoded.sub) as
+        | PortalAccountRow
+        | undefined
+      if (!account) return res.status(401).json({ success: false, code: 'INVALID_TOKEN', error: 'Invalid or expired token' })
+      req.arkxIdentity = { type: 'portal', account }
+      return next()
+    }
+  } catch {
+    // Bukan token portal; coba sesi member di bawah.
+  }
+  // 2) Sesi member lama (partner yang terhubung ke users).
+  try {
+    const secret = process.env.JWT_SECRET
+    if (!secret) throw new Error('JWT_SECRET env var is required')
+    const decoded = jwt.verify(token, secret) as { id: number; kind?: string }
+    if (decoded.kind === 'arkx_portal' || decoded.kind === 'arkx_portal_refresh' || !decoded.id) {
+      return res.status(401).json({ success: false, code: 'INVALID_TOKEN', error: 'Invalid or expired token' })
+    }
+    ;(req as any).user = decoded
+    req.arkxIdentity = { type: 'member', userId: decoded.id }
+    return next()
+  } catch {
+    return res.status(401).json({ success: false, code: 'INVALID_TOKEN', error: 'Invalid or expired token' })
+  }
+}
+
+function identityPartner(req: ArkxIdentityRequest): ArkxPartnerRow | undefined {
+  const identity = req.arkxIdentity!
+  return identity.type === 'portal'
+    ? partnerForAccount(identity.account!.id)
+    : partnerForUser(identity.userId!)
+}
+
+function validateApplication(body: any): { error: string } | { fields: {
+  platformType: string; estimated: string; platformName: string; platformUrl: string; picContact: string; integrationPlan: string
+} } {
+  const platformType = String(body?.platformType || '').trim()
+  const estimated = String(body?.estimatedRendersPerDay || '').trim()
+  const platformName = String(body?.platformName || '').trim().slice(0, 120)
+  const platformUrl = String(body?.platformUrl || '').trim().slice(0, 300)
+  const picContact = String(body?.picContact || '').trim().slice(0, 120)
+  const integrationPlan = String(body?.integrationPlan || '').trim().slice(0, 2000)
+  if (!(ARKX_API_PLATFORM_TYPES as readonly string[]).includes(platformType)) return { error: 'Jenis platform tidak valid.' }
+  if (!(ARKX_API_ESTIMATED_RENDERS as readonly string[]).includes(estimated)) return { error: 'Estimasi render per hari tidak valid.' }
+  if (platformName.length < 2) return { error: 'Nama bot/web wajib diisi.' }
+  if (!platformUrl) return { error: 'Link/handle bot atau web wajib diisi.' }
+  if (picContact.length < 3) return { error: 'Kontak PIC (Telegram/WhatsApp) wajib diisi.' }
+  return { fields: { platformType, estimated, platformName, platformUrl, picContact, integrationPlan } }
+}
+
+// ── Router portal/admin/publik ──────────────────────────────────────────────
 const router = express.Router()
 
 router.get('/catalogue', (_req, res) => {
@@ -108,10 +245,154 @@ router.get('/catalogue', (_req, res) => {
   })
 })
 
-router.get('/me', authenticateToken, (req, res) => {
-  const userId = (req as any).user.id as number
-  const partner = partnerForUser(userId)
-  const balance = partner ? ensureArkxApiBalance(userId) : 0
+// Register akun portal + pengajuan partner sekaligus. Akun langsung bisa
+// login untuk melihat status, tapi key/topup/generate menunggu approval admin.
+router.post('/portal/register', async (req, res) => {
+  const username = String(req.body?.username || '').trim()
+  const email = String(req.body?.email || '').trim().toLowerCase()
+  const password = String(req.body?.password || '')
+  const name = String(req.body?.name || '').trim().slice(0, 80)
+  if (!/^[a-zA-Z0-9_.-]{3,32}$/.test(username)) {
+    return structuredError(res, 400, 'VALIDATION_ERROR', 'Username 3-32 karakter: huruf, angka, titik, strip, atau underscore.')
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return structuredError(res, 400, 'VALIDATION_ERROR', 'Email tidak valid.')
+  }
+  if (password.length < 8 || password.length > 128) {
+    return structuredError(res, 400, 'VALIDATION_ERROR', 'Password minimal 8 karakter.')
+  }
+  const application = validateApplication(req.body)
+  if ('error' in application) return structuredError(res, 400, 'VALIDATION_ERROR', application.error)
+
+  const ip = clientIp(req)
+  db.prepare("DELETE FROM register_attempts WHERE created_at < datetime('now', '-1 hour')").run()
+  const attempts = db.prepare(
+    "SELECT COUNT(*) AS c FROM register_attempts WHERE ip = ? AND created_at >= datetime('now', '-1 hour')",
+  ).get(ip) as { c: number }
+  if (attempts.c >= 5) {
+    return structuredError(res, 429, 'RATE_LIMITED', 'Terlalu banyak percobaan daftar dari IP ini (maks 5/jam). Coba lagi nanti.')
+  }
+  db.prepare('INSERT INTO register_attempts (ip) VALUES (?)').run(ip)
+
+  const duplicate = db.prepare(
+    'SELECT id FROM arkx_api_account WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE',
+  ).get(username, email)
+  if (duplicate) {
+    return structuredError(res, 409, 'ACCOUNT_EXISTS', 'Username atau email sudah terdaftar di portal API. Silakan masuk.')
+  }
+
+  const hashedPassword = await bcrypt.hash(password, 10)
+  const f = application.fields
+  const created = db.transaction(() => {
+    const accountInfo = db.prepare(
+      'INSERT INTO arkx_api_account (username, email, password, name) VALUES (?, ?, ?, ?)',
+    ).run(username, email, hashedPassword, name)
+    const accountId = Number(accountInfo.lastInsertRowid)
+    const partnerInfo = db.prepare(
+      `INSERT INTO arkx_api_partner
+         (account_id, platform_type, estimated_renders_per_day, platform_name, platform_url, pic_contact, integration_plan, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
+    ).run(accountId, f.platformType, f.estimated, f.platformName, f.platformUrl, f.picContact, f.integrationPlan)
+    const partnerId = Number(partnerInfo.lastInsertRowid)
+    db.prepare('INSERT OR IGNORE INTO arkx_api_balance (partner_id, balance) VALUES (?, 0)').run(partnerId)
+    return { accountId, partnerId }
+  })()
+  try {
+    db.prepare("INSERT INTO notifications (title, message, type, target) VALUES (?, ?, 'info', 'admins')").run(
+      'Pengajuan Partner ARKX API Baru',
+      `${f.platformName} (${username}) mengajukan akun portal API reseller. Tinjau di Admin > Partner ARKX API.`,
+    )
+  } catch {
+    // Notifikasi gagal tidak boleh menggagalkan pendaftaran.
+  }
+  const account = db.prepare('SELECT * FROM arkx_api_account WHERE id = ?').get(created.accountId) as PortalAccountRow
+  const partner = partnerForAccount(created.accountId)!
+  res.status(201).json({
+    success: true,
+    account: publicAccount(account),
+    partner: publicPartner(partner),
+    ...issuePortalTokens(account),
+  })
+})
+
+router.post('/portal/login', async (req, res) => {
+  const identifier = String(req.body?.identifier || req.body?.username || req.body?.email || '').trim().toLowerCase()
+  const password = String(req.body?.password || '')
+  if (!identifier || !password) {
+    return structuredError(res, 400, 'VALIDATION_ERROR', 'Username/email dan password wajib diisi.')
+  }
+  const ip = clientIp(req)
+  const attemptKey = `portal:${identifier}`
+  db.prepare("DELETE FROM login_attempts WHERE created_at < datetime('now', '-15 minutes')").run()
+  const failures = db.prepare(
+    "SELECT COUNT(*) AS c FROM login_attempts WHERE ip = ? AND email = ? AND created_at >= datetime('now', '-15 minutes')",
+  ).get(ip, attemptKey) as { c: number }
+  if (failures.c >= 5) {
+    return structuredError(res, 429, 'RATE_LIMITED', 'Terlalu banyak percobaan login (5/15 menit). Coba lagi nanti.')
+  }
+  const account = db.prepare(
+    'SELECT * FROM arkx_api_account WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE',
+  ).get(identifier, identifier) as PortalAccountRow | undefined
+  const valid = await bcrypt.compare(password, account?.password || DUMMY_BCRYPT_HASH)
+  if (!account || !valid) {
+    db.prepare('INSERT INTO login_attempts (ip, email) VALUES (?, ?)').run(ip, attemptKey)
+    return structuredError(res, 401, 'INVALID_CREDENTIALS', 'Username/email atau password salah.')
+  }
+  const partner = partnerForAccount(account.id)
+  res.json({
+    success: true,
+    account: publicAccount(account),
+    partner: partner ? publicPartner(partner) : null,
+    ...issuePortalTokens(account),
+  })
+})
+
+router.post('/portal/refresh', (req, res) => {
+  const refreshToken = String(req.body?.refreshToken || '')
+  if (!refreshToken) return structuredError(res, 400, 'VALIDATION_ERROR', 'Refresh token wajib diisi.')
+  let payload: { sub: number; kind: string }
+  try {
+    payload = jwt.verify(refreshToken, portalRefreshSecret()) as unknown as { sub: number; kind: string }
+  } catch {
+    return structuredError(res, 401, 'INVALID_TOKEN', 'Refresh token tidak valid atau kedaluwarsa.')
+  }
+  if (payload.kind !== 'arkx_portal_refresh') {
+    return structuredError(res, 401, 'INVALID_TOKEN', 'Refresh token tidak valid.')
+  }
+  const account = db.prepare('SELECT * FROM arkx_api_account WHERE id = ?').get(payload.sub) as
+    | PortalAccountRow
+    | undefined
+  if (
+    !account ||
+    !account.refresh_token_hash ||
+    account.refresh_token_hash !== hashRefreshToken(refreshToken) ||
+    (account.refresh_expires && new Date(account.refresh_expires).getTime() < Date.now())
+  ) {
+    return structuredError(res, 401, 'INVALID_TOKEN', 'Refresh token tidak valid atau kedaluwarsa.')
+  }
+  res.json({ success: true, account: publicAccount(account), ...issuePortalTokens(account) })
+})
+
+router.post('/portal/logout', (req, res) => {
+  const refreshToken = String(req.body?.refreshToken || '')
+  if (refreshToken) {
+    try {
+      const payload = jwt.verify(refreshToken, portalRefreshSecret()) as unknown as { sub: number; kind: string }
+      if (payload.kind === 'arkx_portal_refresh') {
+        db.prepare('UPDATE arkx_api_account SET refresh_token_hash = NULL, refresh_expires = NULL WHERE id = ? AND refresh_token_hash = ?')
+          .run(payload.sub, hashRefreshToken(refreshToken))
+      }
+    } catch {
+      // Logout tetap berhasil walau token sudah tidak valid.
+    }
+  }
+  res.json({ success: true })
+})
+
+router.get('/me', authenticatePartner, (req: ArkxIdentityRequest, res) => {
+  const identity = req.arkxIdentity!
+  const partner = identityPartner(req)
+  const balance = partner ? ensureArkxApiBalanceForPartner(partner) : 0
   const keys = partner
     ? db.prepare(
         `SELECT id, name, prefix, last4, revoked_at, last_used_at, created_at
@@ -121,14 +402,18 @@ router.get('/me', authenticateToken, (req, res) => {
   const tasks = partner
     ? (db.prepare('SELECT * FROM arkx_api_task WHERE partner_id = ? ORDER BY created_at DESC LIMIT 50').all(partner.id) as ArkxTaskRow[]).map(publicTask)
     : []
-  const topups = db.prepare(
-    'SELECT * FROM arkx_api_topup WHERE user_id = ? ORDER BY created_at DESC LIMIT 20',
-  ).all(userId)
-  const ledger = db.prepare(
-    'SELECT id, task_id, topup_id, delta, balance_after, reason, created_at FROM arkx_api_ledger WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 50',
-  ).all(userId)
+  const topups = partner
+    ? db.prepare('SELECT * FROM arkx_api_topup WHERE partner_id = ? ORDER BY created_at DESC LIMIT 20').all(partner.id)
+    : []
+  const ledger = partner
+    ? db.prepare(
+        'SELECT id, task_id, topup_id, delta, balance_after, reason, created_at FROM arkx_api_ledger WHERE partner_id = ? ORDER BY created_at DESC, id DESC LIMIT 50',
+      ).all(partner.id)
+    : []
   res.json({
     success: true,
+    identity: identity.type,
+    account: identity.type === 'portal' ? publicAccount(identity.account!) : null,
     partner: partner ? publicPartner(partner) : null,
     balance,
     currency: 'IDR',
@@ -141,32 +426,12 @@ router.get('/me', authenticateToken, (req, res) => {
   })
 })
 
-router.post('/apply', authenticateToken, (req, res) => {
-  const userId = (req as any).user.id as number
-  const platformType = String(req.body?.platformType || '').trim()
-  const estimated = String(req.body?.estimatedRendersPerDay || '').trim()
-  const platformName = String(req.body?.platformName || '').trim().slice(0, 120)
-  const platformUrl = String(req.body?.platformUrl || '').trim().slice(0, 300)
-  const picContact = String(req.body?.picContact || '').trim().slice(0, 120)
-  const integrationPlan = String(req.body?.integrationPlan || '').trim().slice(0, 2000)
-
-  if (!(ARKX_API_PLATFORM_TYPES as readonly string[]).includes(platformType)) {
-    return structuredError(res, 400, 'VALIDATION_ERROR', 'Jenis platform tidak valid.')
-  }
-  if (!(ARKX_API_ESTIMATED_RENDERS as readonly string[]).includes(estimated)) {
-    return structuredError(res, 400, 'VALIDATION_ERROR', 'Estimasi render per hari tidak valid.')
-  }
-  if (platformName.length < 2) {
-    return structuredError(res, 400, 'VALIDATION_ERROR', 'Nama bot/web wajib diisi.')
-  }
-  if (!platformUrl) {
-    return structuredError(res, 400, 'VALIDATION_ERROR', 'Link/handle bot atau web wajib diisi.')
-  }
-  if (picContact.length < 3) {
-    return structuredError(res, 400, 'VALIDATION_ERROR', 'Kontak PIC (Telegram/WhatsApp) wajib diisi.')
-  }
-
-  const existing = partnerForUser(userId)
+router.post('/apply', authenticatePartner, (req: ArkxIdentityRequest, res) => {
+  const identity = req.arkxIdentity!
+  const application = validateApplication(req.body)
+  if ('error' in application) return structuredError(res, 400, 'VALIDATION_ERROR', application.error)
+  const f = application.fields
+  const existing = identityPartner(req)
   if (existing && existing.status === 'approved') {
     return structuredError(res, 409, 'ALREADY_APPROVED', 'Akun partner kamu sudah disetujui.')
   }
@@ -179,23 +444,28 @@ router.post('/apply', authenticateToken, (req, res) => {
           SET platform_type = ?, estimated_renders_per_day = ?, platform_name = ?,
               platform_url = ?, pic_contact = ?, integration_plan = ?,
               status = 'pending', admin_note = '', updated_at = CURRENT_TIMESTAMP
-        WHERE user_id = ?`,
-    ).run(platformType, estimated, platformName, platformUrl, picContact, integrationPlan, userId)
+        WHERE id = ?`,
+    ).run(f.platformType, f.estimated, f.platformName, f.platformUrl, f.picContact, f.integrationPlan, existing.id)
+  } else if (identity.type === 'portal') {
+    db.prepare(
+      `INSERT INTO arkx_api_partner
+         (account_id, platform_type, estimated_renders_per_day, platform_name, platform_url, pic_contact, integration_plan, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
+    ).run(identity.account!.id, f.platformType, f.estimated, f.platformName, f.platformUrl, f.picContact, f.integrationPlan)
   } else {
     db.prepare(
       `INSERT INTO arkx_api_partner
          (user_id, platform_type, estimated_renders_per_day, platform_name, platform_url, pic_contact, integration_plan, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
-    ).run(userId, platformType, estimated, platformName, platformUrl, picContact, integrationPlan)
-    ensureArkxApiBalance(userId)
+    ).run(identity.userId!, f.platformType, f.estimated, f.platformName, f.platformUrl, f.picContact, f.integrationPlan)
   }
-  const partner = partnerForUser(userId)!
+  const partner = identityPartner(req)!
+  ensureArkxApiBalanceForPartner(partner)
   res.status(existing ? 200 : 201).json({ success: true, partner: publicPartner(partner) })
 })
 
-function requireApprovedPartner(req: Request, res: ExpressResponse): ArkxPartnerRow | null {
-  const userId = (req as any).user.id as number
-  const partner = partnerForUser(userId)
+function requireApprovedPartner(req: ArkxIdentityRequest, res: ExpressResponse): ArkxPartnerRow | null {
+  const partner = identityPartner(req)
   if (!partner) {
     structuredError(res, 403, 'PARTNER_NOT_APPLIED', 'Ajukan akun partner dulu lewat portal.')
     return null
@@ -215,7 +485,7 @@ function requireApprovedPartner(req: Request, res: ExpressResponse): ArkxPartner
   return partner
 }
 
-router.post('/keys', authenticateToken, (req, res) => {
+router.post('/keys', authenticatePartner, (req: ArkxIdentityRequest, res) => {
   const partner = requireApprovedPartner(req, res)
   if (!partner) return
   const name = String(req.body?.name || '').trim().slice(0, 80)
@@ -236,7 +506,7 @@ router.post('/keys', authenticateToken, (req, res) => {
   })
 })
 
-router.post('/keys/:id/rotate', authenticateToken, (req, res) => {
+router.post('/keys/:id/rotate', authenticatePartner, (req: ArkxIdentityRequest, res) => {
   const partner = requireApprovedPartner(req, res)
   if (!partner) return
   const old = db.prepare('SELECT * FROM arkx_api_key WHERE id = ? AND partner_id = ?').get(
@@ -264,8 +534,8 @@ router.post('/keys/:id/rotate', authenticateToken, (req, res) => {
   })
 })
 
-router.post('/keys/:id/revoke', authenticateToken, (req, res) => {
-  const partner = partnerForUser((req as any).user.id as number)
+router.post('/keys/:id/revoke', authenticatePartner, (req: ArkxIdentityRequest, res) => {
+  const partner = identityPartner(req)
   if (!partner) return structuredError(res, 404, 'KEY_NOT_FOUND', 'API key tidak ditemukan.')
   const info = db.prepare(
     'UPDATE arkx_api_key SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND partner_id = ? AND revoked_at IS NULL',
@@ -277,7 +547,7 @@ router.post('/keys/:id/revoke', authenticateToken, (req, res) => {
   res.json({ success: true })
 })
 
-router.post('/topup', authenticateToken, async (req, res) => {
+router.post('/topup', authenticatePartner, async (req: ArkxIdentityRequest, res) => {
   const partner = requireApprovedPartner(req, res)
   if (!partner) return
   const amount = Math.floor(Number(req.body?.amount))
@@ -287,16 +557,17 @@ router.post('/topup', authenticateToken, async (req, res) => {
   if (amount > ARKX_API_TOPUP_MAX) {
     return structuredError(res, 400, 'VALIDATION_ERROR', `Top up maksimum Rp${ARKX_API_TOPUP_MAX.toLocaleString('id-ID')}.`)
   }
-  ensureArkxApiBalance(partner.user_id)
+  ensureArkxApiBalanceForPartner(partner)
   const { unique_code, amount_total } = nextUniqueCode(amount)
   const info = db.prepare(
-    'INSERT INTO arkx_api_topup (user_id, amount, unique_code, amount_total) VALUES (?, ?, ?, ?)',
-  ).run(partner.user_id, amount, unique_code, amount_total)
+    'INSERT INTO arkx_api_topup (partner_id, user_id, amount, unique_code, amount_total) VALUES (?, ?, ?, ?, ?)',
+  ).run(partner.id, partner.user_id, amount, unique_code, amount_total)
   const topupId = Number(info.lastInsertRowid)
   const velianpay = await createVelianpayPayment({
     refTable: 'arkx_api_topup',
     refId: topupId,
-    userId: partner.user_id,
+    // velianpay_payment.user_id NOT NULL tanpa FK; 0 = akun portal non-member.
+    userId: partner.user_id ?? 0,
     baseAmount: amount,
     description: 'Top up saldo ARKX API',
   })
@@ -315,34 +586,29 @@ router.post('/topup', authenticateToken, async (req, res) => {
   })
 })
 
-router.get('/topups/mine', authenticateToken, (req, res) => {
-  const userId = (req as any).user.id as number
-  const topups = db.prepare(
-    'SELECT * FROM arkx_api_topup WHERE user_id = ? ORDER BY created_at DESC LIMIT 20',
-  ).all(userId)
-  res.json({ success: true, topups, balance: ensureArkxApiBalance(userId) })
+router.get('/topups/mine', authenticatePartner, (req: ArkxIdentityRequest, res) => {
+  const partner = identityPartner(req)
+  const topups = partner
+    ? db.prepare('SELECT * FROM arkx_api_topup WHERE partner_id = ? ORDER BY created_at DESC LIMIT 20').all(partner.id)
+    : []
+  res.json({ success: true, topups, balance: partner ? ensureArkxApiBalanceForPartner(partner) : 0 })
 })
 
 // ── Admin review ─────────────────────────────────────────────────────────────
 router.get('/admin/partners', authenticateToken, requireAdmin, (req, res) => {
   const status = String(req.query.status || '').trim()
+  const baseSql = `SELECT p.*,
+                u.email AS user_email, u.name AS user_name,
+                a.username AS account_username, a.email AS account_email, a.name AS account_name,
+                CASE WHEN p.account_id IS NOT NULL THEN 'portal' ELSE 'member' END AS source,
+                COALESCE(b.balance, 0) AS balance
+           FROM arkx_api_partner p
+           LEFT JOIN users u ON u.id = p.user_id
+           LEFT JOIN arkx_api_account a ON a.id = p.account_id
+           LEFT JOIN arkx_api_balance b ON b.partner_id = p.id`
   const rows = status
-    ? db.prepare(
-        `SELECT p.*, u.email AS user_email, u.name AS user_name,
-                COALESCE(b.balance, 0) AS balance
-           FROM arkx_api_partner p
-           JOIN users u ON u.id = p.user_id
-           LEFT JOIN arkx_api_balance b ON b.user_id = p.user_id
-          WHERE p.status = ? ORDER BY p.created_at DESC`,
-      ).all(status)
-    : db.prepare(
-        `SELECT p.*, u.email AS user_email, u.name AS user_name,
-                COALESCE(b.balance, 0) AS balance
-           FROM arkx_api_partner p
-           JOIN users u ON u.id = p.user_id
-           LEFT JOIN arkx_api_balance b ON b.user_id = p.user_id
-          ORDER BY p.created_at DESC`,
-      ).all()
+    ? db.prepare(`${baseSql} WHERE p.status = ? ORDER BY p.created_at DESC`).all(status)
+    : db.prepare(`${baseSql} ORDER BY p.created_at DESC`).all()
   res.json({ success: true, partners: rows })
 })
 
@@ -366,18 +632,19 @@ router.post('/admin/partners/:id/:action', authenticateToken, requireAdmin, (req
             reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?`,
   ).run(nextStatus, adminNote, concurrentLimit, (req as any).user.id, partner.id)
-  ensureArkxApiBalance(partner.user_id)
-  try {
-    db.prepare('INSERT INTO notifications (user_id, title, body, type) VALUES (?, ?, ?, ?)').run(
-      partner.user_id,
-      nextStatus === 'approved' ? 'Akun partner ARKX API disetujui' : 'Status akun partner ARKX API berubah',
-      nextStatus === 'approved'
-        ? 'Kamu bisa membuat API key dan top up saldo di Portal ARKX API.'
-        : `Status partner: ${nextStatus}.${adminNote ? ` Catatan admin: ${adminNote}` : ''}`,
-      'arkx_api',
-    )
-  } catch {
-    // Notifikasi gagal tidak boleh menggagalkan review admin.
+  ensureArkxApiBalanceForPartner(partner)
+  if (partner.user_id) {
+    try {
+      db.prepare("INSERT INTO notifications (title, message, type, target, user_id) VALUES (?, ?, 'info', 'users', ?)").run(
+        nextStatus === 'approved' ? 'Akun partner ARKX API disetujui' : 'Status akun partner ARKX API berubah',
+        nextStatus === 'approved'
+          ? 'Kamu bisa membuat API key dan top up saldo di Portal ARKX API.'
+          : `Status partner: ${nextStatus}.${adminNote ? ` Catatan admin: ${adminNote}` : ''}`,
+        partner.user_id,
+      )
+    } catch {
+      // Notifikasi gagal tidak boleh menggagalkan review admin.
+    }
   }
   const updated = db.prepare('SELECT * FROM arkx_api_partner WHERE id = ?').get(partner.id) as ArkxPartnerRow
   res.json({ success: true, partner: publicPartner(updated) })
@@ -438,7 +705,7 @@ arkxApiExternalRoutes.get('/user/balance', externalAuth, (req: ArkxExternalReque
   const auth = req.arkxAuth!
   res.json({
     success: true,
-    balance: ensureArkxApiBalance(auth.userId),
+    balance: ensureArkxApiBalanceForPartner(auth.partner),
     currency: 'IDR',
     concurrent_limit: auth.partner.concurrent_limit,
     active_tasks: activeTaskCount(auth.partner.id),

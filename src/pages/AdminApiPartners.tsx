@@ -8,8 +8,12 @@ import { arkxFetch } from '@/lib/arkxApi'
 
 interface PartnerRow {
   id: number
-  user_email: string
-  user_name: string
+  source: 'portal' | 'member'
+  user_email: string | null
+  user_name: string | null
+  account_username: string | null
+  account_email: string | null
+  account_name: string | null
   platform_type: string
   estimated_renders_per_day: string
   platform_name: string
@@ -83,7 +87,12 @@ export default function AdminApiPartnersPage() {
           {partners.map((p) => (
             <Section key={p.id} title={p.platform_name} sub={`${p.platform_type} · estimasi ${p.estimated_renders_per_day} render/hari`}>
               <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-                <div><span className="text-muted-foreground">Member:</span> {p.user_name} ({p.user_email})</div>
+                <div>
+                  <span className="text-muted-foreground">{p.source === 'portal' ? 'Akun portal:' : 'Member:'}</span>{' '}
+                  {p.source === 'portal'
+                    ? `${p.account_name || p.account_username} (@${p.account_username}, ${p.account_email})`
+                    : `${p.user_name} (${p.user_email})`}
+                </div>
                 <div><span className="text-muted-foreground">Status:</span> <Badge>{p.status}</Badge></div>
                 <div className="break-all"><span className="text-muted-foreground">Platform:</span> {p.platform_url}</div>
                 <div><span className="text-muted-foreground">PIC:</span> {p.pic_contact}</div>

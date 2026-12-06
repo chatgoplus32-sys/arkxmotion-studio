@@ -1220,13 +1220,32 @@ db.exec("CREATE INDEX IF NOT EXISTS idx_affiliate_withdrawals_status ON affiliat
 
 // ── ARKX API reseller (portal partner) ─────────────────────────────────────
 // Satu wallet Rupiah untuk reseller yang memanggil API ARKX dari bot/web
-// mereka sendiri. Partner diajukan member yang sudah login dan disetujui
-// admin secara manual; API key hanya disimpan sebagai hash SHA-256 (plaintext
-// ditampilkan sekali saat dibuat, tidak pernah disimpan/dilog).
+// mereka sendiri. Portal punya akun register/login SENDIRI
+// (arkx_api_account), terpisah dari akun member `users` — kredensial portal
+// tidak bisa masuk situs member. Partner lama yang terhubung ke member
+// (user_id terisi, account_id kosong) tetap bekerja. Persetujuan manual oleh
+// admin; API key hanya disimpan sebagai hash SHA-256 (plaintext ditampilkan
+// sekali saat dibuat, tidak pernah disimpan/dilog). Wallet dimiliki partner
+// (partner_id), bukan member, supaya reseller non-member tetap bisa top up.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_account (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+    email TEXT UNIQUE NOT NULL COLLATE NOCASE,
+    password TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    refresh_token_hash TEXT,
+    refresh_expires DATETIME,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )
+`)
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS arkx_api_partner (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER UNIQUE NOT NULL,
+    user_id INTEGER UNIQUE,
+    account_id INTEGER UNIQUE,
     platform_type TEXT NOT NULL DEFAULT '',
     estimated_renders_per_day TEXT NOT NULL DEFAULT '',
     platform_name TEXT NOT NULL DEFAULT '',
@@ -1240,7 +1259,8 @@ db.exec(`
     concurrent_limit INTEGER NOT NULL DEFAULT 2,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id)
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    FOREIGN KEY (account_id) REFERENCES arkx_api_account(id)
   )
 `)
 db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_partner_status ON arkx_api_partner(status, created_at)')
@@ -1249,7 +1269,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS arkx_api_key (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     partner_id INTEGER NOT NULL,
-    user_id INTEGER NOT NULL,
+    user_id INTEGER,
     name TEXT NOT NULL DEFAULT '',
     key_hash TEXT UNIQUE NOT NULL,
     prefix TEXT NOT NULL DEFAULT 'arkx-live-',
@@ -1266,10 +1286,12 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_key_partner ON arkx_api_key(par
 db.exec(`
   CREATE TABLE IF NOT EXISTS arkx_api_balance (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER UNIQUE NOT NULL,
+    partner_id INTEGER UNIQUE,
+    user_id INTEGER UNIQUE,
     balance INTEGER NOT NULL DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
     FOREIGN KEY (user_id) REFERENCES users(id)
   )
 `)
@@ -1280,7 +1302,8 @@ db.exec(`
 db.exec(`
   CREATE TABLE IF NOT EXISTS arkx_api_topup (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
+    partner_id INTEGER,
+    user_id INTEGER,
     amount INTEGER NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
     proof_note TEXT NOT NULL DEFAULT '',
@@ -1292,6 +1315,7 @@ db.exec(`
     pay_ref TEXT NOT NULL DEFAULT '',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
     FOREIGN KEY (user_id) REFERENCES users(id)
   )
 `)
@@ -1302,7 +1326,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS arkx_api_task (
     id TEXT PRIMARY KEY,
     partner_id INTEGER NOT NULL,
-    user_id INTEGER NOT NULL,
+    user_id INTEGER,
     api_key_id INTEGER,
     model TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'processing' CHECK(status IN ('processing', 'success', 'failed')),
@@ -1326,7 +1350,7 @@ db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_arkx_api_task_idempotency ON arkx
 db.exec(`
   CREATE TABLE IF NOT EXISTS arkx_api_ledger (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id INTEGER NOT NULL,
+    user_id INTEGER,
     partner_id INTEGER,
     task_id TEXT,
     topup_id INTEGER,
@@ -1338,5 +1362,169 @@ db.exec(`
   )
 `)
 db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_ledger_user ON arkx_api_ledger(user_id, created_at DESC)')
+
+// Migrasi portal mandiri untuk DB yang sudah punya tabel arkx_api_* bentuk
+// lama (semua terikat user_id NOT NULL ke member): rebuild enam tabel supaya
+// partner bisa dimiliki akun portal (account_id) tanpa member, dan wallet
+// dimiliki partner_id. Data lama dipertahankan; partner_id di-backfill dari
+// partner yang user_id-nya sama. Idempotent: hanya jalan bila kolom
+// account_id belum ada.
+{
+  const partnerCols = db.prepare('PRAGMA table_info(arkx_api_partner)').all() as { name: string }[]
+  if (!partnerCols.some((c) => c.name === 'account_id')) {
+    db.pragma('foreign_keys = OFF')
+    try {
+      db.transaction(() => {
+        db.exec(`
+          CREATE TABLE arkx_api_partner_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER UNIQUE,
+            account_id INTEGER UNIQUE,
+            platform_type TEXT NOT NULL DEFAULT '',
+            estimated_renders_per_day TEXT NOT NULL DEFAULT '',
+            platform_name TEXT NOT NULL DEFAULT '',
+            platform_url TEXT NOT NULL DEFAULT '',
+            pic_contact TEXT NOT NULL DEFAULT '',
+            integration_plan TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected', 'suspended')),
+            admin_note TEXT NOT NULL DEFAULT '',
+            reviewed_by INTEGER,
+            reviewed_at DATETIME,
+            concurrent_limit INTEGER NOT NULL DEFAULT 2,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id),
+            FOREIGN KEY (account_id) REFERENCES arkx_api_account(id)
+          );
+          INSERT INTO arkx_api_partner_new
+            (id, user_id, platform_type, estimated_renders_per_day, platform_name, platform_url,
+             pic_contact, integration_plan, status, admin_note, reviewed_by, reviewed_at,
+             concurrent_limit, created_at, updated_at)
+          SELECT id, user_id, platform_type, estimated_renders_per_day, platform_name, platform_url,
+                 pic_contact, integration_plan, status, admin_note, reviewed_by, reviewed_at,
+                 concurrent_limit, created_at, updated_at
+            FROM arkx_api_partner;
+          DROP TABLE arkx_api_partner;
+          ALTER TABLE arkx_api_partner_new RENAME TO arkx_api_partner;
+
+          CREATE TABLE arkx_api_key_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            partner_id INTEGER NOT NULL,
+            user_id INTEGER,
+            name TEXT NOT NULL DEFAULT '',
+            key_hash TEXT UNIQUE NOT NULL,
+            prefix TEXT NOT NULL DEFAULT 'arkx-live-',
+            last4 TEXT NOT NULL DEFAULT '',
+            revoked_at DATETIME,
+            last_used_at DATETIME,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+            FOREIGN KEY (user_id) REFERENCES users(id)
+          );
+          INSERT INTO arkx_api_key_new SELECT * FROM arkx_api_key;
+          DROP TABLE arkx_api_key;
+          ALTER TABLE arkx_api_key_new RENAME TO arkx_api_key;
+
+          CREATE TABLE arkx_api_balance_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            partner_id INTEGER UNIQUE,
+            user_id INTEGER UNIQUE,
+            balance INTEGER NOT NULL DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+            FOREIGN KEY (user_id) REFERENCES users(id)
+          );
+          INSERT INTO arkx_api_balance_new (id, partner_id, user_id, balance, created_at, updated_at)
+          SELECT b.id, p.id, b.user_id, b.balance, b.created_at, b.updated_at
+            FROM arkx_api_balance b
+            LEFT JOIN arkx_api_partner p ON p.user_id = b.user_id;
+          DROP TABLE arkx_api_balance;
+          ALTER TABLE arkx_api_balance_new RENAME TO arkx_api_balance;
+
+          CREATE TABLE arkx_api_topup_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            partner_id INTEGER,
+            user_id INTEGER,
+            amount INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+            proof_note TEXT NOT NULL DEFAULT '',
+            admin_note TEXT NOT NULL DEFAULT '',
+            unique_code INTEGER,
+            amount_total INTEGER,
+            paid_amount INTEGER,
+            paid_at DATETIME,
+            pay_ref TEXT NOT NULL DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+            FOREIGN KEY (user_id) REFERENCES users(id)
+          );
+          INSERT INTO arkx_api_topup_new
+            (id, partner_id, user_id, amount, status, proof_note, admin_note, unique_code,
+             amount_total, paid_amount, paid_at, pay_ref, created_at, updated_at)
+          SELECT t.id, p.id, t.user_id, t.amount, t.status, t.proof_note, t.admin_note,
+                 t.unique_code, t.amount_total, t.paid_amount, t.paid_at, t.pay_ref,
+                 t.created_at, t.updated_at
+            FROM arkx_api_topup t
+            LEFT JOIN arkx_api_partner p ON p.user_id = t.user_id;
+          DROP TABLE arkx_api_topup;
+          ALTER TABLE arkx_api_topup_new RENAME TO arkx_api_topup;
+
+          CREATE TABLE arkx_api_task_new (
+            id TEXT PRIMARY KEY,
+            partner_id INTEGER NOT NULL,
+            user_id INTEGER,
+            api_key_id INTEGER,
+            model TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'processing' CHECK(status IN ('processing', 'success', 'failed')),
+            upstream_task_id TEXT NOT NULL DEFAULT '',
+            result_url TEXT NOT NULL DEFAULT '',
+            error TEXT NOT NULL DEFAULT '',
+            charge_amount INTEGER NOT NULL DEFAULT 0,
+            charged INTEGER NOT NULL DEFAULT 0,
+            refunded INTEGER NOT NULL DEFAULT 0,
+            idempotency_key TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+            FOREIGN KEY (user_id) REFERENCES users(id)
+          );
+          INSERT INTO arkx_api_task_new SELECT * FROM arkx_api_task;
+          DROP TABLE arkx_api_task;
+          ALTER TABLE arkx_api_task_new RENAME TO arkx_api_task;
+
+          CREATE TABLE arkx_api_ledger_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            partner_id INTEGER,
+            task_id TEXT,
+            topup_id INTEGER,
+            delta INTEGER NOT NULL,
+            balance_after INTEGER NOT NULL DEFAULT 0,
+            reason TEXT NOT NULL CHECK(reason IN ('topup', 'charge', 'refund')),
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+          );
+          INSERT INTO arkx_api_ledger_new SELECT * FROM arkx_api_ledger;
+          DROP TABLE arkx_api_ledger;
+          ALTER TABLE arkx_api_ledger_new RENAME TO arkx_api_ledger;
+        `)
+      })()
+    } finally {
+      db.pragma('foreign_keys = ON')
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_partner_status ON arkx_api_partner(status, created_at)')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_key_partner ON arkx_api_key(partner_id, created_at DESC)')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_user ON arkx_api_topup(user_id, created_at DESC)')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_amount_total ON arkx_api_topup(amount_total, status)')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_task_partner ON arkx_api_task(partner_id, created_at DESC)')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_task_status ON arkx_api_task(partner_id, status)')
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_arkx_api_task_idempotency ON arkx_api_task(partner_id, idempotency_key)')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_ledger_user ON arkx_api_ledger(user_id, created_at DESC)')
+  }
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_partner ON arkx_api_topup(partner_id, created_at DESC)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_ledger_partner ON arkx_api_ledger(partner_id, created_at DESC)')
 
 export default db

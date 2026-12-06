@@ -95,6 +95,8 @@ const DirghiTopupPage = lazyWithRetry(() => import('@/pages/DirghiTopup'))
 const PortalPage = lazyWithRetry(() => import('@/pages/Portal'))
 const PortalDocsPage = lazyWithRetry(() => import('@/pages/PortalDocs'))
 const PortalDashboardPage = lazyWithRetry(() => import('@/pages/PortalDashboard'))
+const PortalLoginPage = lazyWithRetry(() => import('@/pages/PortalLogin'))
+const PortalRegisterPage = lazyWithRetry(() => import('@/pages/PortalRegister'))
 const AdminApiPartnersPage = lazyWithRetry(() => import('@/pages/AdminApiPartners'))
 const ClipperToolPage = lazyWithRetry(() => import('@/pages/ClipperTool'))
 const ClipperTopupPage = lazyWithRetry(() => import('@/pages/ClipperTopup'))
@@ -301,8 +303,13 @@ export default function App() {
         <Route path="/register-status" element={<RegisterStatusPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        {/* Portal API reseller berdiri sendiri: register/login/dashboard
+            portal di luar shell member, siap diarahkan ke domain sendiri. */}
         <Route path="/portal" element={<PortalPage />} />
         <Route path="/portal/docs" element={<PortalDocsPage />} />
+        <Route path="/portal/login" element={<PortalLoginPage />} />
+        <Route path="/portal/register" element={<PortalRegisterPage />} />
+        <Route path="/portal/dashboard" element={<PortalDashboardPage />} />
         <Route path="/docs" element={<PortalDocsPage />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
@@ -390,7 +397,6 @@ export default function App() {
                         <Route path="/topup/runninghub" element={<RunningHubTopupPage />} />
                         <Route path="/topup/kie" element={<KieTopupPage />} />
                         <Route path="/topup/dirghi" element={<DirghiTopupPage />} />
-                        <Route path="/portal/dashboard" element={<PortalDashboardPage />} />
                         <Route path="/tools/clipper" element={<ClipperToolPage />} />
                         <Route path="/dashboard/clipping" element={<ClipperToolPage />} />
                         <Route path="/topup/clipper" element={<ClipperTopupPage />} />

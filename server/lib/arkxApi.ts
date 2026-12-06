@@ -50,7 +50,10 @@ export function generateArkxApiKey(): { plaintext: string; keyHash: string; pref
 
 export interface ArkxPartnerRow {
   id: number
-  user_id: number
+  /** Member lama yang terhubung; null untuk akun portal mandiri. */
+  user_id: number | null
+  /** Akun portal mandiri; null untuk partner member lama. */
+  account_id: number | null
   platform_type: string
   estimated_renders_per_day: string
   platform_name: string
@@ -72,6 +75,47 @@ export function partnerForUser(userId: number): ArkxPartnerRow | undefined {
     | undefined
 }
 
+export function partnerForAccount(accountId: number): ArkxPartnerRow | undefined {
+  return db.prepare('SELECT * FROM arkx_api_partner WHERE account_id = ?').get(accountId) as
+    | ArkxPartnerRow
+    | undefined
+}
+
+export function partnerById(partnerId: number): ArkxPartnerRow | undefined {
+  return db.prepare('SELECT * FROM arkx_api_partner WHERE id = ?').get(partnerId) as
+    | ArkxPartnerRow
+    | undefined
+}
+
+/**
+ * Saldo dimiliki partner (bukan member), supaya reseller akun portal tanpa
+ * akun member tetap punya wallet. Baris lama yang hanya punya user_id
+ * ditautkan ke partner saat pertama disentuh.
+ */
+export function ensureArkxApiBalanceForPartner(partner: Pick<ArkxPartnerRow, 'id' | 'user_id'>): number {
+  const byPartner = db.prepare('SELECT balance FROM arkx_api_balance WHERE partner_id = ?').get(partner.id) as
+    | { balance: number }
+    | undefined
+  if (byPartner) return byPartner.balance
+  if (partner.user_id) {
+    const legacy = db.prepare('SELECT id, balance FROM arkx_api_balance WHERE user_id = ?').get(partner.user_id) as
+      | { id: number; balance: number }
+      | undefined
+    if (legacy) {
+      db.prepare('UPDATE arkx_api_balance SET partner_id = ? WHERE id = ? AND partner_id IS NULL').run(partner.id, legacy.id)
+      return legacy.balance
+    }
+  }
+  db.prepare('INSERT OR IGNORE INTO arkx_api_balance (partner_id, user_id, balance) VALUES (?, ?, 0)').run(
+    partner.id,
+    partner.user_id,
+  )
+  const row = db.prepare('SELECT balance FROM arkx_api_balance WHERE partner_id = ?').get(partner.id) as {
+    balance: number
+  }
+  return row.balance
+}
+
 export function ensureArkxApiBalance(userId: number): number {
   db.prepare('INSERT OR IGNORE INTO arkx_api_balance (user_id, balance) VALUES (?, 0)').run(userId)
   const row = db.prepare('SELECT balance FROM arkx_api_balance WHERE user_id = ?').get(userId) as {
@@ -83,7 +127,7 @@ export function ensureArkxApiBalance(userId: number): number {
 export interface ArkxKeyAuth {
   partner: ArkxPartnerRow
   apiKeyId: number
-  userId: number
+  userId: number | null
 }
 
 export type ArkxKeyAuthResult =
@@ -156,7 +200,7 @@ export function activeTaskCount(partnerId: number): number {
 export interface ArkxTaskRow {
   id: string
   partner_id: number
-  user_id: number
+  user_id: number | null
   api_key_id: number | null
   model: string
   status: 'processing' | 'success' | 'failed'
@@ -184,10 +228,10 @@ export function chargeArkxApiTask(opts: {
   idempotencyKey?: string | null
 }): ArkxTaskRow | null {
   const run = db.transaction((): ArkxTaskRow | null => {
-    ensureArkxApiBalance(opts.partner.user_id)
+    ensureArkxApiBalanceForPartner(opts.partner)
     const deducted = db.prepare(
-      'UPDATE arkx_api_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND balance >= ?',
-    ).run(opts.price, opts.partner.user_id, opts.price)
+      'UPDATE arkx_api_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE partner_id = ? AND balance >= ?',
+    ).run(opts.price, opts.partner.id, opts.price)
     if (deducted.changes === 0) return null
     db.prepare(
       `INSERT INTO arkx_api_task
@@ -202,7 +246,7 @@ export function chargeArkxApiTask(opts: {
       opts.price,
       opts.idempotencyKey || null,
     )
-    const balanceAfter = ensureArkxApiBalance(opts.partner.user_id)
+    const balanceAfter = ensureArkxApiBalanceForPartner(opts.partner)
     db.prepare(
       `INSERT INTO arkx_api_ledger (user_id, partner_id, task_id, delta, balance_after, reason)
        VALUES (?, ?, ?, ?, ?, 'charge')`,
@@ -228,11 +272,12 @@ export function refundArkxApiTask(taskId: string, errorMessage: string): boolean
         WHERE id = ? AND charged = 1 AND refunded = 0`,
     ).run(errorMessage.slice(0, 500), taskId)
     if (changed.changes === 0) return false
-    ensureArkxApiBalance(task.user_id)
+    const partner = partnerById(task.partner_id)
+    if (partner) ensureArkxApiBalanceForPartner(partner)
     db.prepare(
-      'UPDATE arkx_api_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?',
-    ).run(task.charge_amount, task.user_id)
-    const balanceAfter = ensureArkxApiBalance(task.user_id)
+      'UPDATE arkx_api_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE partner_id = ?',
+    ).run(task.charge_amount, task.partner_id)
+    const balanceAfter = partner ? ensureArkxApiBalanceForPartner(partner) : 0
     db.prepare(
       `INSERT INTO arkx_api_ledger (user_id, partner_id, task_id, delta, balance_after, reason)
        VALUES (?, ?, ?, ?, ?, 'refund')`,

@@ -372,31 +372,57 @@ function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: Incomin
         WHERE id = ? AND status = 'pending'`,
     ).run(paid, (ref.subject || ref.from || '').slice(0, 300), 'Terverifikasi otomatis via email notifikasi', row.id)
 
-    const bal = db.prepare(`SELECT balance FROM ${t.balanceTable} WHERE user_id = ?`).get(row.user_id) as { balance: number } | undefined
-    if (!bal) {
-      db.prepare(`INSERT INTO ${t.balanceTable} (user_id, balance) VALUES (?, ?)`).run(row.user_id, credit)
-    } else {
-      db.prepare(`UPDATE ${t.balanceTable} SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`).run(credit, row.user_id)
-    }
-    // Ledger ARKX API reseller: top-up tercatat sejajar charge/refund.
     if (t.table === 'arkx_api_topup') {
-      const after = db.prepare('SELECT balance FROM arkx_api_balance WHERE user_id = ?').get(row.user_id) as { balance: number }
-      const partner = db.prepare('SELECT id FROM arkx_api_partner WHERE user_id = ?').get(row.user_id) as { id: number } | undefined
+      // Wallet ARKX API dimiliki partner; akun portal tidak punya user_id.
+      // Baris lama (partner_id kosong, user_id terisi) tetap dikredit ke
+      // baris saldo user_id-nya dan ditautkan ke partner bila ada.
+      const partner = row.partner_id
+        ? (db.prepare('SELECT id, user_id FROM arkx_api_partner WHERE id = ?').get(row.partner_id) as { id: number; user_id: number | null } | undefined)
+        : row.user_id
+          ? (db.prepare('SELECT id, user_id FROM arkx_api_partner WHERE user_id = ?').get(row.user_id) as { id: number; user_id: number | null } | undefined)
+          : undefined
+      const bal = partner
+        ? (db.prepare('SELECT id FROM arkx_api_balance WHERE partner_id = ?').get(partner.id) as { id: number } | undefined)
+        : undefined
+      const legacyBal = !bal && row.user_id
+        ? (db.prepare('SELECT id FROM arkx_api_balance WHERE user_id = ?').get(row.user_id) as { id: number } | undefined)
+        : undefined
+      if (bal) {
+        db.prepare('UPDATE arkx_api_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(credit, bal.id)
+      } else if (legacyBal) {
+        db.prepare('UPDATE arkx_api_balance SET balance = balance + ?, partner_id = COALESCE(partner_id, ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+          .run(credit, partner?.id ?? null, legacyBal.id)
+      } else {
+        db.prepare('INSERT INTO arkx_api_balance (partner_id, user_id, balance) VALUES (?, ?, ?)')
+          .run(partner?.id ?? null, row.user_id ?? partner?.user_id ?? null, credit)
+      }
+      const after = partner
+        ? (db.prepare('SELECT balance FROM arkx_api_balance WHERE partner_id = ?').get(partner.id) as { balance: number })
+        : (db.prepare('SELECT balance FROM arkx_api_balance WHERE user_id = ?').get(row.user_id) as { balance: number })
       db.prepare(
         `INSERT INTO arkx_api_ledger (user_id, partner_id, topup_id, delta, balance_after, reason)
          VALUES (?, ?, ?, ?, ?, 'topup')`,
-      ).run(row.user_id, partner?.id ?? null, row.id, credit, after.balance)
+      ).run(row.user_id ?? partner?.user_id ?? null, partner?.id ?? null, row.id, credit, after.balance)
+    } else {
+      const bal = db.prepare(`SELECT balance FROM ${t.balanceTable} WHERE user_id = ?`).get(row.user_id) as { balance: number } | undefined
+      if (!bal) {
+        db.prepare(`INSERT INTO ${t.balanceTable} (user_id, balance) VALUES (?, ?)`).run(row.user_id, credit)
+      } else {
+        db.prepare(`UPDATE ${t.balanceTable} SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`).run(credit, row.user_id)
+      }
     }
   })()
 
   const unit = t.creditColumn === 'tokens' ? 'token' : 'Rupiah'
-  insertNotification(
-    'Pembayaran Masuk — Saldo Dikredit ✅',
-    `${t.label} Rp ${paid.toLocaleString('id-ID')} terverifikasi otomatis. ${credit.toLocaleString('id-ID')} ${unit} sudah masuk ke saldo kamu.`,
-    'success',
-    'users',
-    row.user_id,
-  )
+  if (row.user_id) {
+    insertNotification(
+      'Pembayaran Masuk — Saldo Dikredit ✅',
+      `${t.label} Rp ${paid.toLocaleString('id-ID')} terverifikasi otomatis. ${credit.toLocaleString('id-ID')} ${unit} sudah masuk ke saldo kamu.`,
+      'success',
+      'users',
+      row.user_id,
+    )
+  }
   insertNotification(
     '💰 Pembayaran QRIS Masuk (auto)',
     `${t.label} #${row.id} — Rp ${paid.toLocaleString('id-ID')} terverifikasi via email, saldo member sudah dikredit otomatis.`,

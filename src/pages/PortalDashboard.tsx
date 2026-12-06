@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { PageHeader, PageContent } from '@/components/layout'
-import { Section, Button, Badge, Input } from '@/components/ui'
+import { Link, Navigate } from 'react-router-dom'
+import { Section, Button, Badge, Input, Select, Textarea } from '@/components/ui'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { formatRp } from '@/lib/payment'
 import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
-import { arkxFetch, type ArkxMe } from '@/lib/arkxApi'
+import { arkxPartnerFetch, getPortalToken, PORTAL_ESTIMATES, PORTAL_PLATFORM_TYPES, type ArkxMe } from '@/lib/arkxApi'
+import PortalLayout from './PortalLayout'
 import { KeyRound, RefreshCw, Trash2, Wallet } from 'lucide-react'
 
 export default function PortalDashboardPage() {
-  const { token } = useAuthStore()
+  const { token: memberToken } = useAuthStore()
+  const hasSession = Boolean(getPortalToken() || memberToken)
   const addToast = useToastStore((s) => s.addToast)
   const [me, setMe] = useState<ArkxMe | null>(null)
   const [amount, setAmount] = useState(50000)
@@ -22,13 +23,13 @@ export default function PortalDashboardPage() {
   const [keyLoading, setKeyLoading] = useState(false)
 
   const load = useCallback(async () => {
-    if (!token) return
+    if (!hasSession) return
     try {
-      setMe(await arkxFetch(token, '/me'))
+      setMe(await arkxPartnerFetch('/me', {}, memberToken))
     } catch (e: any) {
       addToast(e?.message || 'Dashboard gagal dimuat.', 'error')
     }
-  }, [token, addToast])
+  }, [hasSession, memberToken, addToast])
 
   useEffect(() => {
     load()
@@ -46,17 +47,17 @@ export default function PortalDashboardPage() {
   const effectiveAmount = customAmount ? parseInt(customAmount, 10) : amount
 
   const submitTopup = async () => {
-    if (!token || !me) return
+    if (!hasSession || !me) return
     if (!Number.isInteger(effectiveAmount) || effectiveAmount < me.minTopup) {
       addToast(`Minimal top up ${formatRp(me.minTopup)}`, 'error')
       return
     }
     setTopupLoading(true)
     try {
-      const data = await arkxFetch(token, '/topup', {
+      const data = await arkxPartnerFetch('/topup', {
         method: 'POST',
         body: JSON.stringify({ amount: effectiveAmount }),
-      })
+      }, memberToken)
       setQris({
         checkoutUrl: data.qris?.checkoutUrl,
         payableAmount: data.qris?.payableAmount,
@@ -73,12 +74,12 @@ export default function PortalDashboardPage() {
   }
 
   const createKey = async (rotateId?: number) => {
-    if (!token) return
+    if (!hasSession) return
     setKeyLoading(true)
     try {
       const data = rotateId
-        ? await arkxFetch(token, `/keys/${rotateId}/rotate`, { method: 'POST', body: '{}' })
-        : await arkxFetch(token, '/keys', { method: 'POST', body: JSON.stringify({ name: keyName }) })
+        ? await arkxPartnerFetch(`/keys/${rotateId}/rotate`, { method: 'POST', body: '{}' }, memberToken)
+        : await arkxPartnerFetch('/keys', { method: 'POST', body: JSON.stringify({ name: keyName }) }, memberToken)
       setNewKey(data.key.apiKey)
       setKeyName('')
       addToast('API key dibuat. Simpan sekarang — hanya ditampilkan sekali.', 'success')
@@ -91,9 +92,9 @@ export default function PortalDashboardPage() {
   }
 
   const revokeKey = async (id: number) => {
-    if (!token) return
+    if (!hasSession) return
     try {
-      await arkxFetch(token, `/keys/${id}/revoke`, { method: 'POST', body: '{}' })
+      await arkxPartnerFetch(`/keys/${id}/revoke`, { method: 'POST', body: '{}' }, memberToken)
       addToast('API key dicabut.', 'success')
       load()
     } catch (e: any) {
@@ -101,15 +102,41 @@ export default function PortalDashboardPage() {
     }
   }
 
+  const [reapply, setReapply] = useState({
+    platformType: PORTAL_PLATFORM_TYPES[0],
+    estimatedRendersPerDay: PORTAL_ESTIMATES[0],
+    platformName: '',
+    platformUrl: '',
+    picContact: '',
+    integrationPlan: '',
+  })
+  const [reapplyLoading, setReapplyLoading] = useState(false)
+  const submitReapply = async () => {
+    setReapplyLoading(true)
+    try {
+      await arkxPartnerFetch('/apply', { method: 'POST', body: JSON.stringify(reapply) }, memberToken)
+      addToast('Pengajuan baru terkirim. Admin akan meninjau lagi.', 'success')
+      load()
+    } catch (e: any) {
+      addToast(e?.message || 'Pengajuan gagal dikirim.', 'error')
+    } finally {
+      setReapplyLoading(false)
+    }
+  }
+
+  if (!hasSession) return <Navigate to="/portal/login" replace />
+
   return (
-    <>
-      <PageHeader
-        eyebrow="ARKX API"
-        title="Dashboard Partner"
-        desc="Saldo Rupiah, API key, dan riwayat generate untuk bot/web kamu."
-        actions={<Link to="/portal/docs" className="rounded-lg border border-border px-3 py-2 text-sm">Docs API</Link>}
-      />
-      <PageContent>
+    <PortalLayout wide>
+      <div className="mb-8">
+        <div className="text-xs font-bold uppercase tracking-wide text-primary">ARKX API</div>
+        <h1 className="text-3xl font-black">Dashboard Partner</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Saldo Rupiah, API key, dan riwayat generate untuk bot/web kamu.
+          {me?.account ? <> Masuk sebagai <b>{me.account.username}</b>.</> : null}
+        </p>
+      </div>
+      <div>
         {!me ? (
           <p className="text-sm text-muted-foreground">Memuat…</p>
         ) : !partner ? (
@@ -117,7 +144,7 @@ export default function PortalDashboardPage() {
             <p className="mb-4 text-sm text-muted-foreground">
               Ajukan akun partner dulu lewat portal. Setelah disetujui admin, dashboard ini aktif.
             </p>
-            <Link to="/portal" className="rounded-xl bg-primary px-5 py-3 font-semibold text-primary-foreground">Ajukan di Portal</Link>
+            <Link to="/portal/register" className="rounded-xl bg-primary px-5 py-3 font-semibold text-primary-foreground">Daftar di Portal</Link>
           </Section>
         ) : !approved ? (
           <Section title="Status pengajuan">
@@ -126,7 +153,46 @@ export default function PortalDashboardPage() {
               {partner.adminNote ? <> — catatan admin: {partner.adminNote}</> : null}
             </p>
             {partner.status === 'pending' && (
-              <p className="mt-2 text-sm text-muted-foreground">Admin sedang meninjau platform kamu. Kamu akan diberi tahu lewat notifikasi.</p>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Admin sedang meninjau platform kamu. API key dan top up aktif setelah pengajuan disetujui.
+              </p>
+            )}
+            {partner.status === 'suspended' && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                Akun partner ditangguhkan admin. API key tidak bisa dipakai sampai diaktifkan lagi — hubungi admin ARKX.
+              </p>
+            )}
+            {partner.status === 'rejected' && (
+              <div className="mt-4">
+                <p className="mb-3 text-sm text-muted-foreground">Perbarui data platform lalu kirim pengajuan lagi:</p>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <label className="text-sm font-medium">
+                    Jenis platform
+                    <Select className="mt-1" value={reapply.platformType} onChange={(e) => setReapply({ ...reapply, platformType: e.target.value })} options={PORTAL_PLATFORM_TYPES.map((x) => ({ value: x, label: x }))} />
+                  </label>
+                  <label className="text-sm font-medium">
+                    Estimasi render / hari
+                    <Select className="mt-1" value={reapply.estimatedRendersPerDay} onChange={(e) => setReapply({ ...reapply, estimatedRendersPerDay: e.target.value })} options={PORTAL_ESTIMATES.map((x) => ({ value: x, label: `${x} render` }))} />
+                  </label>
+                  <label className="text-sm font-medium">
+                    Nama bot / web
+                    <Input className="mt-1" value={reapply.platformName} onChange={(e) => setReapply({ ...reapply, platformName: e.target.value })} />
+                  </label>
+                  <label className="text-sm font-medium">
+                    Link / handle bot atau web
+                    <Input className="mt-1" value={reapply.platformUrl} onChange={(e) => setReapply({ ...reapply, platformUrl: e.target.value })} />
+                  </label>
+                  <label className="text-sm font-medium sm:col-span-2">
+                    Kontak PIC (Telegram / WhatsApp)
+                    <Input className="mt-1" value={reapply.picContact} onChange={(e) => setReapply({ ...reapply, picContact: e.target.value })} />
+                  </label>
+                  <label className="text-sm font-medium sm:col-span-2">
+                    Rencana integrasi (opsional)
+                    <Textarea className="mt-1" value={reapply.integrationPlan} onChange={(e) => setReapply({ ...reapply, integrationPlan: e.target.value })} />
+                  </label>
+                </div>
+                <Button className="mt-4" loading={reapplyLoading} onClick={submitReapply}>Kirim Pengajuan Lagi</Button>
+              </div>
             )}
           </Section>
         ) : (
@@ -288,7 +354,7 @@ export default function PortalDashboardPage() {
             </Section>
           </div>
         )}
-      </PageContent>
-    </>
+      </div>
+    </PortalLayout>
   )
 }

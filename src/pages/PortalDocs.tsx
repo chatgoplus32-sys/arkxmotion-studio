@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatRp } from '@/lib/payment'
 import { fetchArkxCatalogue, type ArkxApiModel } from '@/lib/arkxApi'
+import PortalLayout from './PortalLayout'
 
 const BASE = 'https://arkxmotion-studio.win'
 
@@ -21,21 +22,14 @@ export default function PortalDocsPage() {
   const exampleModel = models[0]?.id || 'kling_2.6_std'
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 sm:py-12">
-      <header className="mb-8 flex flex-wrap items-center justify-between gap-3">
-        <div className="text-lg font-black">ARKX MOTION <span className="text-primary">API Docs</span></div>
-        <nav className="flex gap-2 text-sm">
-          <Link to="/portal" className="rounded-lg border border-border px-3 py-2 hover:bg-muted">Portal</Link>
-          <Link to="/portal/dashboard" className="rounded-lg border border-border px-3 py-2 hover:bg-muted">Dashboard Partner</Link>
-        </nav>
-      </header>
+    <PortalLayout>
 
       <div className="space-y-10 text-sm leading-relaxed">
         <section>
           <h1 className="mb-2 text-3xl font-black">Dokumentasi ARKX API</h1>
           <p className="text-muted-foreground">
             API Motion Control asinkron untuk bot dan web generator. Semua harga dalam Rupiah per generate.
-            Ajukan akun partner di <Link className="text-primary underline" to="/portal">portal</Link>, buat API key
+            Daftar akun portal di <Link className="text-primary underline" to="/portal/register">portal reseller</Link>, buat API key
             setelah disetujui, top up saldo lewat QRIS, lalu panggil endpoint di bawah.
           </p>
         </section>
@@ -151,6 +145,6 @@ curl -L ${BASE}/api/v1/video/download/arkx_TASK_ID \\
           </ul>
         </section>
       </div>
-    </div>
+    </PortalLayout>
   )
 }

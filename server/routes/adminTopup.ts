@@ -40,13 +40,24 @@ function resolveWallet(value: unknown): (typeof WALLETS)[WalletKey] {
 router.get('/pending', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
     const w = resolveWallet(req.query.provider)
-    const topups = db.prepare(`
-      SELECT t.*, u.email, u.name as user_name
-      FROM ${w.topup} t
-      JOIN users u ON t.user_id = u.id
-      WHERE t.status = 'pending'
-      ORDER BY t.created_at ASC
-    `).all()
+    const topups = w.topup === 'arkx_api_topup'
+      ? db.prepare(`
+          SELECT t.*, COALESCE(u.email, a.email) AS email,
+                 COALESCE(u.name, a.username, p.platform_name) AS user_name
+          FROM arkx_api_topup t
+          LEFT JOIN users u ON t.user_id = u.id
+          LEFT JOIN arkx_api_partner p ON p.id = t.partner_id
+          LEFT JOIN arkx_api_account a ON a.id = p.account_id
+          WHERE t.status = 'pending'
+          ORDER BY t.created_at ASC
+        `).all()
+      : db.prepare(`
+          SELECT t.*, u.email, u.name as user_name
+          FROM ${w.topup} t
+          JOIN users u ON t.user_id = u.id
+          WHERE t.status = 'pending'
+          ORDER BY t.created_at ASC
+        `).all()
     res.json({ topups, provider: req.query.provider || 'createpulse' })
   } catch (error) {
     console.error('List pending topups error:', error)
@@ -57,12 +68,22 @@ router.get('/pending', authenticateToken, requireAdmin, (req: AuthRequest, res: 
 router.get('/all', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
     const w = resolveWallet(req.query.provider)
-    const topups = db.prepare(`
-      SELECT t.*, u.email, u.name as user_name
-      FROM ${w.topup} t
-      JOIN users u ON t.user_id = u.id
-      ORDER BY t.created_at DESC
-    `).all()
+    const topups = w.topup === 'arkx_api_topup'
+      ? db.prepare(`
+          SELECT t.*, COALESCE(u.email, a.email) AS email,
+                 COALESCE(u.name, a.username, p.platform_name) AS user_name
+          FROM arkx_api_topup t
+          LEFT JOIN users u ON t.user_id = u.id
+          LEFT JOIN arkx_api_partner p ON p.id = t.partner_id
+          LEFT JOIN arkx_api_account a ON a.id = p.account_id
+          ORDER BY t.created_at DESC
+        `).all()
+      : db.prepare(`
+          SELECT t.*, u.email, u.name as user_name
+          FROM ${w.topup} t
+          JOIN users u ON t.user_id = u.id
+          ORDER BY t.created_at DESC
+        `).all()
     res.json({ topups, provider: req.query.provider || 'createpulse' })
   } catch (error) {
     console.error('List all topups error:', error)
@@ -111,21 +132,50 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
       w.credit === 'tokens'
         ? Number((topup as any)[w.credit]) || 0
         : Number((topup as any).amount_total) || Number((topup as any)[w.credit]) || 0
-    let bal = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number } | undefined
-    if (!bal) {
-      db.prepare(`INSERT INTO ${w.balance} (user_id, balance) VALUES (?, ?)`).run(topup.user_id, credit)
+    let updated: { balance: number }
+    if (w.topup === 'arkx_api_topup') {
+      // Wallet dimiliki partner; akun portal tidak punya user_id.
+      const partner = topup.partner_id
+        ? (db.prepare('SELECT id, user_id FROM arkx_api_partner WHERE id = ?').get(topup.partner_id) as { id: number; user_id: number | null } | undefined)
+        : topup.user_id
+          ? (db.prepare('SELECT id, user_id FROM arkx_api_partner WHERE user_id = ?').get(topup.user_id) as { id: number; user_id: number | null } | undefined)
+          : undefined
+      const bal = partner
+        ? (db.prepare('SELECT id FROM arkx_api_balance WHERE partner_id = ?').get(partner.id) as { id: number } | undefined)
+        : undefined
+      const legacyBal = !bal && topup.user_id
+        ? (db.prepare('SELECT id FROM arkx_api_balance WHERE user_id = ?').get(topup.user_id) as { id: number } | undefined)
+        : undefined
+      if (bal) {
+        db.prepare('UPDATE arkx_api_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(credit, bal.id)
+      } else if (legacyBal) {
+        db.prepare('UPDATE arkx_api_balance SET balance = balance + ?, partner_id = COALESCE(partner_id, ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+          .run(credit, partner?.id ?? null, legacyBal.id)
+      } else {
+        db.prepare('INSERT INTO arkx_api_balance (partner_id, user_id, balance) VALUES (?, ?, ?)')
+          .run(partner?.id ?? null, topup.user_id ?? partner?.user_id ?? null, credit)
+      }
+      updated = partner
+        ? (db.prepare('SELECT balance FROM arkx_api_balance WHERE partner_id = ?').get(partner.id) as { balance: number })
+        : (db.prepare('SELECT balance FROM arkx_api_balance WHERE user_id = ?').get(topup.user_id) as { balance: number })
     } else {
-      db.prepare(`UPDATE ${w.balance} SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`).run(credit, topup.user_id)
+      const bal = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number } | undefined
+      if (!bal) {
+        db.prepare(`INSERT INTO ${w.balance} (user_id, balance) VALUES (?, ?)`).run(topup.user_id, credit)
+      } else {
+        db.prepare(`UPDATE ${w.balance} SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`).run(credit, topup.user_id)
+      }
+      updated = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number }
     }
-
-    const updated = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number }
-    try {
-      db.prepare("INSERT INTO notifications (title, message, type, target, user_id) VALUES (?, ?, 'success', 'users', ?)").run(
-        'Topup Disetujui — Saldo Masuk ✅',
-        `Topup kamu senilai Rp ${Number(topup.paid_amount ?? topup.amount_total ?? topup.amount ?? 0).toLocaleString('id-ID')} disetujui. Saldo sudah masuk ke akun kamu.`,
-        topup.user_id,
-      )
-    } catch (e) { console.warn('[adminTopup] Gagal kirim notifikasi topup:', e) }
+    if (topup.user_id) {
+      try {
+        db.prepare("INSERT INTO notifications (title, message, type, target, user_id) VALUES (?, ?, 'success', 'users', ?)").run(
+          'Topup Disetujui — Saldo Masuk ✅',
+          `Topup kamu senilai Rp ${Number(topup.paid_amount ?? topup.amount_total ?? topup.amount ?? 0).toLocaleString('id-ID')} disetujui. Saldo sudah masuk ke akun kamu.`,
+          topup.user_id,
+        )
+      } catch (e) { console.warn('[adminTopup] Gagal kirim notifikasi topup:', e) }
+    }
     res.json({ message: 'Topup approved', balance: updated.balance })
   } catch (error) {
     console.error('Approve topup error:', error)

@@ -84,7 +84,16 @@ export interface ArkxLedgerRow {
   created_at: string
 }
 
+export interface ArkxPortalAccount {
+  id: number
+  username: string
+  email: string
+  name: string
+}
+
 export interface ArkxMe {
+  identity?: 'portal' | 'member'
+  account?: ArkxPortalAccount | null
   partner: ArkxPartner | null
   balance: number
   keys: ArkxApiKeyRow[]
@@ -108,3 +117,99 @@ export async function arkxFetch(token: string, path: string, init: RequestInit =
   if (!res.ok) throw new Error(data?.error || `Permintaan gagal (${res.status})`)
   return data
 }
+
+// ── Sesi portal mandiri (terpisah dari sesi member) ─────────────────────────
+// Token portal disimpan dengan kunci sendiri dan tidak pernah dipakai untuk
+// route member; server juga menolaknya di sana (secret berbeda).
+const PORTAL_TOKEN_KEY = 'arkx_portal_token'
+const PORTAL_REFRESH_KEY = 'arkx_portal_refresh'
+
+export function getPortalToken(): string | null {
+  try { return localStorage.getItem(PORTAL_TOKEN_KEY) } catch { return null }
+}
+export function getPortalRefreshToken(): string | null {
+  try { return localStorage.getItem(PORTAL_REFRESH_KEY) } catch { return null }
+}
+export function savePortalTokens(token: string, refreshToken: string) {
+  try {
+    localStorage.setItem(PORTAL_TOKEN_KEY, token)
+    localStorage.setItem(PORTAL_REFRESH_KEY, refreshToken)
+  } catch { /* storage tidak tersedia */ }
+}
+export function clearPortalTokens() {
+  try {
+    localStorage.removeItem(PORTAL_TOKEN_KEY)
+    localStorage.removeItem(PORTAL_REFRESH_KEY)
+  } catch { /* abaikan */ }
+}
+
+async function portalAuthPost(path: string, body: unknown): Promise<any> {
+  const res = await fetch(`/api/arkx-api${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.error || `Permintaan gagal (${res.status})`)
+  if (data?.token && data?.refreshToken) savePortalTokens(data.token, data.refreshToken)
+  return data
+}
+
+export function portalRegister(body: Record<string, unknown>) {
+  return portalAuthPost('/portal/register', body)
+}
+export function portalLogin(identifier: string, password: string) {
+  return portalAuthPost('/portal/login', { identifier, password })
+}
+export async function portalLogout() {
+  const refreshToken = getPortalRefreshToken()
+  clearPortalTokens()
+  if (!refreshToken) return
+  try {
+    await fetch('/api/arkx-api/portal/logout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    })
+  } catch { /* sesi lokal sudah dibersihkan */ }
+}
+
+async function refreshPortalSession(): Promise<string | null> {
+  const refreshToken = getPortalRefreshToken()
+  if (!refreshToken) return null
+  try {
+    const data = await portalAuthPost('/portal/refresh', { refreshToken })
+    return data?.token || null
+  } catch {
+    clearPortalTokens()
+    return null
+  }
+}
+
+/**
+ * Fetch dashboard portal: pakai token portal (refresh sekali bila kedaluwarsa),
+ * atau token member lama sebagai fallback untuk partner yang terhubung member.
+ */
+export async function arkxPartnerFetch(path: string, init: RequestInit = {}, memberToken?: string | null): Promise<any> {
+  const portalToken = getPortalToken()
+  const token = portalToken || memberToken
+  if (!token) throw new Error('Belum masuk ke portal API.')
+  try {
+    return await arkxFetch(token, path, init)
+  } catch (e: any) {
+    if (!portalToken) throw e
+    const fresh = await refreshPortalSession()
+    if (!fresh) throw e
+    return arkxFetch(fresh, path, init)
+  }
+}
+
+export const PORTAL_PLATFORM_TYPES = [
+  'Bot Telegram',
+  'Web SaaS/Generator',
+  'Bot Discord/WhatsApp',
+  'Mobile App',
+  'Otomasi Sistem/API',
+  'Lainnya',
+]
+export const PORTAL_ESTIMATES = ['10-50', '50-200', '>200']
