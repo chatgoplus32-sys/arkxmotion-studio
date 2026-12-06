@@ -339,6 +339,28 @@ export async function uploadToCatbox(file: File, kind?: string, onProgress?: (ms
   const ordered = isSmall ? uploaders : uploaders.filter(([n]) => n !== 'Server')
 
   const errors: string[] = []
+
+  // Jalur utama: penyimpanan ARKX sendiri (R2 bila terkonfigurasi, disk VPS
+  // bila tidak). Host eksternal (Uguu/x0.at/Catbox) pernah gagal semua dari
+  // VPS sehingga generate berhenti sebelum submit ke provider; URL hasil
+  // simpan sendiri publik dan bisa diambil provider. Butuh login — tanpa
+  // sesi, lanjut ke host eksternal seperti sebelumnya.
+  try {
+    onProgress?.(`Upload via Server ARKX (${sizeStr})...`)
+    const { uploadBlobToCdn } = await import('./cdn')
+    const hasil = await uploadBlobToCdn(file, file.name || 'upload.bin', (pct) => {
+      onProgress?.(`Server ARKX ${pct}%`, pct)
+    })
+    if (!hasil.ok || !hasil.url) throw Error(hasil.error || 'upload Server ARKX gagal')
+    if (kind) await validateMedia(hasil.url, kind)
+    console.log('[upload] success via Server ARKX')
+    onProgress?.('Upload selesai via Server ARKX')
+    return hasil.url
+  } catch (e: any) {
+    errors.push(`Server ARKX: ${e.message}`)
+    console.warn(`[upload] Server ARKX failed: ${e.message}`)
+    onProgress?.(`Server ARKX gagal: ${e.message}`)
+  }
   for (const [name, uploader] of ordered) {
     try {
       console.log(`[upload] trying ${name} (${sizeStr}, kind=${kind || 'unknown'})...`)
