@@ -13,6 +13,10 @@ const KEEP_ALIVE_PATHS = new Set<string>([
   '/generate/edit-video-auto-motion',
   '/generate/ugc-pro',
   '/tools/gemini-tools',
+  '/dashboard/clipping',
+  '/tools/weavy-bridge',
+  '/tools/affiliate',
+  '/hasil',
 ])
 
 // Batas halaman yang disimpan agar memori tidak membengkak. Halaman yang
@@ -72,9 +76,22 @@ export function KeepAliveRoutes({ children }: { children: ReactNode }) {
     })
   }, [path, cached, location])
 
+  // Ikuti perubahan daftar task: halaman yang baru mendaftarkan task saat
+  // tersembunyi (mis. setelah submit upstream) langsung terlindungi dari
+  // eviksi, tanpa menunggu navigasi berikutnya.
+  const [, setTaskTick] = useState(0)
+  useEffect(() => {
+    const onChange = () => setTaskTick((n) => n + 1)
+    window.addEventListener('arkxmotion-tasks-changed', onChange)
+    return () => window.removeEventListener('arkxmotion-tasks-changed', onChange)
+  }, [])
+
   const runningPaths = new Set(
     getActiveTasks().map((task) => GENERATION_PAGE_PATH[task.page]).filter(Boolean)
   )
+  // Alias rute Clipper berbagi halaman yang sama.
+  if (runningPaths.has('/tools/clipper')) runningPaths.add('/dashboard/clipping')
+  if (runningPaths.has('/generate/watermark-remover')) runningPaths.add('/hasil')
   const protectedTabs = tabs.filter((t) => t.path === path || runningPaths.has(t.path))
   const rest = tabs.filter((t) => !protectedTabs.includes(t))
   const freeSlots = Math.max(0, MAX_CACHED_TABS - protectedTabs.length)

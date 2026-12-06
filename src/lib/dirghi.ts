@@ -298,6 +298,8 @@ export interface DirghiPollOptions {
   intervalMs?: number
   maxTotalMs?: number
   maxAttempts?: number
+  /** Abort hanya dari Settings → End Task; pindah tab/menu tidak meng-abort. */
+  signal?: AbortSignal
 }
 
 export type DirghiStatusVerdict =
@@ -338,16 +340,20 @@ export async function pollDirghiStatus(taskId: string, opts: DirghiPollOptions =
   }
   let transient = 0
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (opts.signal?.aborted) throw new Error('Dihentikan paksa lewat Settings (End Task)')
     if (attempt > 1) await sleep(intervalMs)
+    if (opts.signal?.aborted) throw new Error('Dihentikan paksa lewat Settings (End Task)')
     if (Date.now() - started > maxTotalMs) break
     let res: Response
     let data: any
     try {
       res = await fetch(`${DIRGHI_PROXY}/status/${encodeURIComponent(taskId)}`, {
         headers: relayAuthHeaders(SERVER_KEY),
+        signal: opts.signal,
       })
       data = await res.json().catch(() => null)
     } catch (err: any) {
+      if (opts.signal?.aborted) throw new Error('Dihentikan paksa lewat Settings (End Task)')
       transient++
       opts.onLog?.(`Poll Dirghi #${attempt}: ${err?.message || 'koneksi terputus'}`, 'warn')
       if (transient >= 8) break

@@ -14,6 +14,8 @@ import {
   removeActiveTask,
   addResult,
   addBgLog,
+  forceStopGenerationTask,
+  forceStopAllGenerationTasks,
   type ActiveTask,
 } from '@/lib/backgroundTasks'
 import { detectTokenError } from '@/lib/tokenRotation'
@@ -37,34 +39,20 @@ export function forceStopTask(taskId: string): boolean {
     _active.delete(taskId)
     const timeout = _pollTimeouts.get(taskId)
     if (timeout) { clearTimeout(timeout); _pollTimeouts.delete(taskId) }
-    removeActiveTask(taskId)
-    addBgLog(`⛔ Force stopped task: ${taskId.slice(0, 20)}...`, 'error')
-    window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
-    return true
   }
-  removeActiveTask(taskId)
-  window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
-  return false
+  // Abort juga loop generate di halaman (registry backgroundTasks) — bukan
+  // hanya polling resume. Ini satu-satunya jalur stop paksa (Settings).
+  return forceStopGenerationTask(taskId) || !!ctrl
 }
 
 export function forceStopAllTasks(): number {
-  let count = 0
-  for (const [, ctrl] of _controllers) {
-    ctrl.abort()
-    count++
-  }
+  for (const [, ctrl] of _controllers) ctrl.abort()
   _controllers.clear()
   _active.clear()
   for (const [, timeout] of _pollTimeouts) { clearTimeout(timeout) }
   _pollTimeouts.clear()
-  const tasks = getActiveTasks()
-  for (const t of tasks) {
-    addBgLog(`⛔ Force stopped task: ${t.model} (${t.taskId.slice(0, 20)}...)`, 'error')
-  }
-  localStorage.removeItem(ACTIVE_KEY)
-  addBgLog(`⛔ All tasks force stopped (${count} active)`, 'error')
-  window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
-  return count
+  // Abort semua loop generate di halaman + kosongkan daftar aktif.
+  return forceStopAllGenerationTasks()
 }
 
 /** Mark a task as actively polled so startBackgroundPolling() won't start a duplicate poll. */

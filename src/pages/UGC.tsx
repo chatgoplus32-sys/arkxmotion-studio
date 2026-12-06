@@ -5,10 +5,10 @@ import { useToastStore } from '@/stores/toastStore'
 import { useAuthStore } from '@/stores/authStore'
 import { logAudit } from '@/lib/auditLog'
 import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '@/lib/generationLog'
-import { addResult, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
+import { addResult, startGenerationTask, removeActiveTask, getGenerationSignal } from '@/lib/backgroundTasks'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
 import {
-  Rocket, X, Plus, Square,
+  Rocket, X, Plus,
 } from 'lucide-react'
 
 const PRODUCT_TYPES = [
@@ -166,6 +166,7 @@ export default function UGCPage() {
 
     const controller = new AbortController()
     abortRef.current = controller
+    getGenerationSignal(trackId)?.addEventListener('abort', () => controller.abort(), { once: true })
 
     try {
       const { generateBulkFashion } = await import('@/lib/bulk-fashion')
@@ -238,12 +239,6 @@ export default function UGCPage() {
     }
   }
 
-  const handleStop = () => {
-    abortRef.current?.abort()
-    setGenerating(false)
-    setStatus((prev) => ({ ...prev, text: '⏹️ Dihentikan', pct: 100 }))
-    addLog('Dihentikan oleh user', 'warn')
-  }
 
   const handleDownloadSingle = async (url: string, filename: string) => {
     try {
@@ -377,9 +372,7 @@ export default function UGCPage() {
             </div>
             <div className="flex items-center gap-3 mt-4">
               {generating ? (
-                <button onClick={handleStop} className="inline-flex items-center gap-2 rounded-xl bg-destructive/90 hover:bg-destructive text-destructive-foreground px-4 py-2 text-sm font-medium shadow">
-                  <Square className="h-4 w-4 fill-current" /> Stop
-                </button>
+                <span className="text-xs text-muted-foreground">Berjalan sampai selesai walau pindah menu/tab. Stop paksa: Settings → End Task.</span>
               ) : (
                 <Button onClick={handleGenerate} disabled={products.length === 0}>
                   <Rocket className="h-4 w-4" /> Generate ({products.length})

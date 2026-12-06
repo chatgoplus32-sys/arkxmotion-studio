@@ -12,6 +12,7 @@ import {
   type DolaConversation,
   type DolaMessage,
 } from '@/lib/dola'
+import { startGenerationTask, removeActiveTask, throwIfGenerationStopped } from '@/lib/backgroundTasks'
 
 export default function DolaChatPage() {
   const addToast = useToastStore((s) => s.addToast)
@@ -81,9 +82,10 @@ export default function DolaChatPage() {
     setInput('')
     setMessages((prev) => [...prev, { role: 'user', content: userMsg }])
     setLoading(true)
-
+    const taskId = startGenerationTask({ page: 'dola-chat', model: 'Dola Chat', prompt: userMsg, provider: 'dola' })
     try {
       const reply = await sendDolaMessage(activeConv, userMsg)
+      throwIfGenerationStopped(taskId)
       if (reply) {
         setMessages((prev) => [...prev, { role: 'assistant', content: reply }])
       } else {
@@ -94,6 +96,7 @@ export default function DolaChatPage() {
       addToast(`❌ ${e.message}`, 'error')
       setMessages((prev) => [...prev, { role: 'assistant', content: `Error: ${e.message}` }])
     } finally {
+      removeActiveTask(taskId)
       setLoading(false)
       inputRef.current?.focus()
     }

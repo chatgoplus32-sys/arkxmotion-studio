@@ -30,6 +30,9 @@ import {
   removeResult,
   clearLogs,
   clearResults,
+  registerGenerationController,
+  throwIfGenerationStopped,
+  isGenerationStopped,
 } from '@/lib/backgroundTasks'
 import { startBackgroundPolling } from '@/lib/backgroundPolling'
 import type { CompletedResult } from '@/lib/backgroundTasks'
@@ -1382,13 +1385,13 @@ export default function ImageToVideoPage() {
 
     let activeTaskId: string | null = null
 
-    // Provider di bawah ini mendaftarkan task sendiri (lengkap dengan data
-    // resume). Sisanya butuh task sesi agar panel Generasi menampilkan
-    // "Sedang berjalan" selama proses — sebelumnya panel kosong total.
-    const SELF_TRACKED = new Set(['roboneo', 'galleri5', 'runninghub'])
+    // Task sesi SELALU dibuat sejak awal: melindungi halaman dari eviksi
+    // keep-alive, indikator konsisten, dan pegangan End Task di Settings.
+    // Pindah menu/tab tidak menghentikan proses.
     let ephemeralTaskId: string | null = null
-    if (!SELF_TRACKED.has(provider)) {
+    {
       ephemeralTaskId = `i2v-live-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+      registerGenerationController(ephemeralTaskId)
       addActiveTask({
         id: ephemeralTaskId,
         taskId: ephemeralTaskId,
@@ -1413,6 +1416,7 @@ export default function ImageToVideoPage() {
     }, 1000)
 
     try {
+      throwIfGenerationStopped(ephemeralTaskId)
       if (provider === 'createpulse') {
         const rotation = await withTokenRotation<string>(
           'createpulse',
@@ -1915,6 +1919,7 @@ export default function ImageToVideoPage() {
         addLog(`[2/3] ✅ Job Dirghi dibuat ✓ ${taskId}`, 'success', 'dirghi')
         const monitorAndSave = async () => {
           const { url: videoUrl } = await pollDirghiStatus(taskId, {
+            signal: registerGenerationController(ephemeralTaskId!),
             onLog: (msg, level) => addLog(msg, level as any, 'dirghi'),
             onStatus: (text, pct) => setStatus((s) => ({ ...s, pct, text: `[Dirghi] ${text}` })),
           })
@@ -3378,7 +3383,7 @@ export default function ImageToVideoPage() {
           }
         }
         // Seavi: kembalikan token yang sudah dipotong untuk generate ini.
-        if (provider === 'seavi' && seaviChargeRef.current && authToken) {
+        if (provider === 'seavi' && seaviChargeRef.current && authToken && !isGenerationStopped(ephemeralTaskId)) {
           const batch = seaviChargeRef.current
           seaviChargeRef.current = null
           const refunded = await refundSeaviWallet(authToken, { batch_id: batch })
@@ -3389,7 +3394,7 @@ export default function ImageToVideoPage() {
         }
         // PosBot: kembalikan saldo Rupiah yang dipotong aplikasi bila generate
         // gagal. (Upstream PosBot juga me-refund saldo_gross miliknya sendiri.)
-        if (provider === 'posbot' && posbotChargeRef.current && authToken) {
+        if (provider === 'posbot' && posbotChargeRef.current && authToken && !isGenerationStopped(ephemeralTaskId)) {
           const batch = posbotChargeRef.current
           posbotChargeRef.current = null
           const refunded = await refundPosbotWallet(authToken, { batch_id: batch })

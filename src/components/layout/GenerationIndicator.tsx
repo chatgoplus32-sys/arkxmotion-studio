@@ -41,6 +41,10 @@ const PAGE_META: Record<ActiveTask['page'], { href: string; label: string; icon:
   'video-edit': { href: '/generate/video-edit', label: 'ARKX AUTO Studio', icon: Clapperboard },
   'upscale-video': { href: '/generate/upscale-video', label: 'Upscale Video', icon: Clapperboard },
   'arkx-health': { href: '/generate/arkx-health', label: 'ARKX Health Animasi', icon: Film },
+  clipper: { href: '/tools/clipper', label: 'AI Video Clipper', icon: Clapperboard },
+  'dola-chat': { href: '/generate/dola-chat', label: 'Dola Chat', icon: Sparkles },
+  'watermark-remover': { href: '/generate/watermark-remover', label: 'Watermark Remover', icon: Wand2 },
+  'metadata-cleaner': { href: '/tools/metadata-cleaner', label: 'Metadata Cleaner', icon: Layers },
 }
 const FALLBACK_PAGE = { href: '/dashboard', label: 'Generasi', icon: Sparkles }
 

@@ -12,6 +12,7 @@ import {
   addResult as addGenerationResult,
   startGenerationTask,
   removeActiveTask,
+  getGenerationSignal,
 } from '@/lib/backgroundTasks'
 import {
   BULK_FASHION_PROVIDERS,
@@ -28,7 +29,6 @@ import {
   Download,
   X,
   Plus,
-  Square,
   Check,
   Repeat,
   Zap,
@@ -319,6 +319,7 @@ export default function BulkFashionPage() {
 
     const controller = new AbortController()
     abortRef.current = controller
+    getGenerationSignal(trackId)?.addEventListener('abort', () => controller.abort(), { once: true })
 
     try {
       const resultUrls = await generateBulkFashion({
@@ -405,12 +406,6 @@ export default function BulkFashionPage() {
     }
   }
 
-  const handleStop = () => {
-    abortRef.current?.abort()
-    setGenerating(false)
-    setStatus({ text: '⏹️ Dihentikan oleh user', pct: 100 })
-    addLog('⏹️ Dihentikan oleh user', 'warn')
-  }
 
   // ─── Template handlers ──────────────────────────────────────────────────
   const handleSaveTemplate = (name: string, body: string) => {
@@ -674,12 +669,7 @@ export default function BulkFashionPage() {
 
         <div className="flex items-center gap-3 mt-5 flex-wrap">
           {generating ? (
-            <button
-              onClick={handleStop}
-              className="inline-flex items-center gap-2 rounded-xl bg-destructive/90 hover:bg-destructive text-destructive-foreground px-4 py-2 text-sm font-medium shadow"
-            >
-              <Square className="h-4 w-4 fill-current" /> Stop Generate
-            </button>
+            <span className="text-xs text-muted-foreground">Berjalan sampai selesai walau pindah menu/tab. Stop paksa: Settings → End Task.</span>
           ) : (
             <Button onClick={handleGenerate} disabled={!charFile || outfitFiles.length === 0}>
               <Rocket className="h-4 w-4" /> Generate

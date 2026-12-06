@@ -33,7 +33,7 @@ import { isServerKey } from '@/lib/providerServerKey'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
 import { withTokenRotation, detectTokenError } from '@/lib/tokenRotation'
-import { removeResult, clearResults, getActiveTasks, getLogs, getResults, addBgLog, addActiveTask, addResult, clearLogs, removeActiveTask, persistResultToR2 } from '@/lib/backgroundTasks'
+import { removeResult, clearResults, getActiveTasks, getLogs, getResults, addBgLog, addActiveTask, addResult, clearLogs, removeActiveTask, persistResultToR2, registerGenerationController, throwIfGenerationStopped, isGenerationStopped } from '@/lib/backgroundTasks'
 import { markTaskActivelyPolled, startBackgroundPolling } from '@/lib/backgroundPolling'
 import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '@/lib/generationLog'
 import { useAuthStore } from '@/stores/authStore'
@@ -822,12 +822,14 @@ export default function MotionPage() {
       slot_count: filledSlots.length,
     }) : null
 
-    // Provider berikut sudah punya task sendiri; sisanya diberi task sesi
-    // supaya panel Generasi menampilkan "Sedang berjalan" selama proses.
-    const SELF_TRACKED = new Set(['roboneo', 'runninghub', 'galleri5', 'genspark', 'markastools'])
+    // Task sesi SELALU dibuat sejak awal (termasuk fase upload, sebelum task
+    // upstream ada): melindungi halaman dari eviksi keep-alive, menampilkan
+    // indikator, dan menjadi pegangan End Task di Settings. Pindah menu/tab
+    // tidak menghentikan proses; hanya End Task yang meng-abort.
     let ephemeralTaskId: string | null = null
-    if (!SELF_TRACKED.has(provider)) {
+    {
       ephemeralTaskId = `motion-live-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+      registerGenerationController(ephemeralTaskId)
       addActiveTask({
         id: ephemeralTaskId,
         taskId: ephemeralTaskId,
@@ -860,6 +862,7 @@ export default function MotionPage() {
         const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
         let uploadNo = 0
         for (const slot of filledSlots) {
+          throwIfGenerationStopped(ephemeralTaskId)
           uploadNo++
           updateSlotStatus(slot.id, 'uploading img...')
           const normImg = await normalizeImage(slot.image!, (msg) => addLog(`#${uploadNo} ${msg}`))
@@ -888,6 +891,7 @@ export default function MotionPage() {
         let okCount = 0
         let unresolvedCount = 0
         for (const item of prepared) {
+          throwIfGenerationStopped(ephemeralTaskId)
           const { slot, n, imageUrl, videoUrl } = item
           let batchId: string | null = null
           let chargeId: number | null = null
@@ -907,6 +911,7 @@ export default function MotionPage() {
             const taskId = submitted.taskId
             addLog(`#${n} ✅ Job Dirghi dibuat ✓ ${taskId}`, 'success')
             const { url } = await pollDirghiStatus(taskId, {
+              signal: registerGenerationController(ephemeralTaskId!),
               onLog: (msg, level) => addLog(`#${n} ${msg}`, level as any),
               onStatus: (text, pct) => updateSlotStatus(slot.id, 'processing', `${text} ${Math.round(pct || 0)}%`),
             })
@@ -961,6 +966,7 @@ export default function MotionPage() {
         const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
         let uploadNo = 0
         for (const slot of filledSlots) {
+          throwIfGenerationStopped(ephemeralTaskId)
           uploadNo++
           updateSlotStatus(slot.id, 'uploading img...')
           const normImg = await normalizeImage(slot.image!, (msg) => addLog(`#${uploadNo} ${msg}`))
@@ -999,6 +1005,7 @@ export default function MotionPage() {
             addLog(`🔑 Trying key: ${keyInfo.name || keyInfo.id}`)
             let okCount = 0
             for (const item of prepared) {
+              throwIfGenerationStopped(ephemeralTaskId)
               const { slot, n, imageUrl, videoUrl } = item
               let batchId: string | null = null
               let chargeId: number | null = null
@@ -1098,6 +1105,7 @@ export default function MotionPage() {
         const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
         let uploadNo = 0
         for (const slot of filledSlots) {
+          throwIfGenerationStopped(ephemeralTaskId)
           uploadNo++
           updateSlotStatus(slot.id, 'uploading img...')
           const normImg = await normalizeImage(slot.image!, (msg) => addLog(`#${uploadNo} ${msg}`))
@@ -1134,6 +1142,7 @@ export default function MotionPage() {
             addLog(`🔑 Trying key: ${keyInfo.name || keyInfo.id}`)
             let okCount = 0
             for (const item of prepared) {
+              throwIfGenerationStopped(ephemeralTaskId)
               const { slot, n, imageUrl, videoUrl } = item
               let batchId: string | null = null
               let chargeId: number | null = null
@@ -1235,6 +1244,7 @@ export default function MotionPage() {
         const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
         let uploadNo = 0
         for (const slot of filledSlots) {
+          throwIfGenerationStopped(ephemeralTaskId)
           uploadNo++
           updateSlotStatus(slot.id, 'uploading img...')
           const normImg = await normalizeImage(slot.image!, (msg) => addLog(`#${uploadNo} ${msg}`))
@@ -2744,7 +2754,7 @@ export default function MotionPage() {
       if (logId) logGenerationFailed(logId, genErr.message, Date.now() - startTime)
     } finally {
       if (ephemeralTaskId) removeActiveTask(ephemeralTaskId)
-      if (generatingRef.current && successRef.current) {
+      if (generatingRef.current && successRef.current && !isGenerationStopped(ephemeralTaskId)) {
         addToast(`Generate selesai: ${currentProvider.name} · ${currentModel.label}`, 'success')
       }
       setGenerating(false)

@@ -17,6 +17,7 @@ import {
   type ClipperPlan, type ClipperCandidate, type ClipperRender, type ClipperRenderOptions,
 } from '@/lib/clipper'
 import { useClipperWallet, formatClipperWib } from '@/lib/clipperWallet'
+import { startGenerationTask, removeActiveTask, getGenerationSignal } from '@/lib/backgroundTasks'
 
 const CONTENT_TYPES = [
   { value: '', label: 'Otomatis (deteksi AI)' },
@@ -355,8 +356,8 @@ export default function ClipperToolPage() {
   const [batchedCandidates, setBatchedCandidates] = useState<string[]>([])
   const [renderNotice, setRenderNotice] = useState<string | null>(null)
 
-  const abortRef = useRef<AbortController | null>(null)
-  useEffect(() => () => abortRef.current?.abort(), [])
+  // TIDAK abort saat unmount/pindah menu: proses harus jalan sampai selesai.
+  // Satu-satunya stop paksa adalah Settings → End Task (registry signal).
 
   const loadHistory = useCallback(async () => {
     if (!token) return
@@ -439,12 +440,12 @@ export default function ClipperToolPage() {
   }, [])
 
   const trackRender = useCallback(
-    async (initial: ClipperRender) => {
+    async (initial: ClipperRender, signal?: AbortSignal) => {
       pushRender(initial)
       if (initial.candidateId) setCandidateRender((prev) => ({ ...prev, [initial.candidateId!]: initial.id }))
       try {
         const final = await pollClipperRender(token!, initial.id, {
-          signal: abortRef.current?.signal,
+          signal,
           onUpdate: (r) => pushRender(r),
         })
         pushRender(final)
@@ -467,8 +468,7 @@ export default function ClipperToolPage() {
       setError('Tempel link video dulu (YouTube, TikTok, IG, FB, atau Threads).')
       return
     }
-    abortRef.current?.abort()
-    abortRef.current = new AbortController()
+    const taskId = startGenerationTask({ page: 'clipper', model: 'Clipper analisis', provider: 'clipper' })
     setAnalyzing(true)
     setError(null)
     setPlan(null)
@@ -494,7 +494,7 @@ export default function ClipperToolPage() {
       })
       setPlan(created)
       const final = await pollClipperPlan(token, created.id, {
-        signal: abortRef.current.signal,
+        signal: getGenerationSignal(taskId),
         onUpdate: (p) => setPlan(p),
       })
       setPlan(final)
@@ -503,6 +503,8 @@ export default function ClipperToolPage() {
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return
       setError(clipperErrorMessage(err))
+    } finally {
+      removeActiveTask(taskId)
     }
     setAnalyzing(false)
   }, [token, url, targetClips, minSeconds, maxSeconds, contentType, categories, topic, loadHistory])
@@ -531,17 +533,19 @@ export default function ClipperToolPage() {
       if (!token || !plan || serverKeyBlocked) return
       setRenderNotice(null)
       setError(null)
-      abortRef.current = abortRef.current ?? new AbortController()
+      const taskId = startGenerationTask({ page: 'clipper', model: 'Clipper render', provider: 'clipper' })
       try {
         const created = await renderClipperClip(token, plan.id, candidate.id, {
           ...baseRenderOptions(candidate.hook),
           ...(trim ?? {}),
         })
-        await trackRender({ ...created, candidateId: candidate.id })
+        await trackRender({ ...created, candidateId: candidate.id }, getGenerationSignal(taskId))
       } catch (err) {
         const message = clipperErrorMessage(err)
         setRenderNotice(message)
         if (err instanceof ClipperApiError && err.code === 'clipper_insufficient_balance') reloadWallet()
+      } finally {
+        removeActiveTask(taskId)
       }
     },
     [token, plan, serverKeyBlocked, trackRender, reloadWallet, baseRenderOptions],
@@ -551,7 +555,7 @@ export default function ClipperToolPage() {
     if (!token || !plan || selectedIds.length === 0) return
     setRenderNotice(null)
     setError(null)
-    abortRef.current = abortRef.current ?? new AbortController()
+    const taskId = startGenerationTask({ page: 'clipper', model: 'Clipper render batch', provider: 'clipper' })
     const ids = selectedIds
     setBatchedCandidates(ids)
     try {
@@ -561,6 +565,7 @@ export default function ClipperToolPage() {
         const first = result.errors?.[0]?.error
         setRenderNotice(first?.message || first?.code ? clipperErrorMessage(new ClipperApiError(first?.message || '', { status: 400, code: first?.code })) : 'Tidak ada klip yang berhasil dimulai.')
         reloadWallet()
+        removeActiveTask(taskId)
         return
       }
       for (const r of done) pushRender(r)
@@ -571,10 +576,12 @@ export default function ClipperToolPage() {
         setRenderNotice(`${result.errors!.length} klip gagal dimulai — saldo otomatis dikembalikan.`)
       }
       setSelected(new Set())
-      await Promise.all(done.map((r) => trackRender(r)))
+      await Promise.all(done.map((r) => trackRender(r, getGenerationSignal(taskId))))
     } catch (err) {
       setRenderNotice(clipperErrorMessage(err))
       if (err instanceof ClipperApiError && err.code === 'clipper_insufficient_balance') reloadWallet()
+    } finally {
+      removeActiveTask(taskId)
     }
   }, [token, plan, selectedIds, pushRender, trackRender, reloadWallet, baseRenderOptions])
 

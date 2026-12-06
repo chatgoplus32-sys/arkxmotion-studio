@@ -77,6 +77,10 @@ export type GenerationPage =
   | 'video-edit'
   | 'upscale-video'
   | 'arkx-health'
+  | 'clipper'
+  | 'dola-chat'
+  | 'watermark-remover'
+  | 'metadata-cleaner'
 
 export const GENERATION_PAGE_KIND: Record<GenerationPage, GenerationKind> = {
   motion: 'video',
@@ -104,6 +108,10 @@ export const GENERATION_PAGE_KIND: Record<GenerationPage, GenerationKind> = {
   'clip-genius': 'video',
   'upscale-video': 'video',
   'arkx-health': 'video',
+  clipper: 'video',
+  'dola-chat': 'video',
+  'watermark-remover': 'video',
+  'metadata-cleaner': 'video',
 }
 
 // Rute halaman untuk tiap jenis generasi. Dipakai header (tautan panel
@@ -135,6 +143,10 @@ export const GENERATION_PAGE_PATH: Record<GenerationPage, string> = {
   'video-edit': '/generate/video-edit',
   'upscale-video': '/generate/upscale-video',
   'arkx-health': '/generate/arkx-health',
+  clipper: '/tools/clipper',
+  'dola-chat': '/generate/dola-chat',
+  'watermark-remover': '/generate/watermark-remover',
+  'metadata-cleaner': '/tools/metadata-cleaner',
 }
 
 export interface ActiveTask {
@@ -196,6 +208,83 @@ export function addActiveTask(task: ActiveTask) {
   window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
 }
 
+// ── Registry abort proses generate di halaman ─────────────────────────────
+// Satu-satunya jalur stop paksa adalah Settings → End Task. Pindah menu/tab
+// TIDAK meng-abort apa pun: halaman tetap mount (keep-alive) dan controller
+// di sini hanya di-abort oleh forceStopGenerationTask(All).
+const _generationControllers = new Map<string, AbortController>()
+const _stoppedGenerations = new Set<string>()
+
+export class GenerationStoppedError extends Error {
+  constructor() {
+    super('Dihentikan paksa lewat Settings (End Task)')
+    this.name = 'GenerationStoppedError'
+  }
+}
+
+export function registerGenerationController(taskId: string): AbortSignal {
+  let ctrl = _generationControllers.get(taskId)
+  if (!ctrl) {
+    ctrl = new AbortController()
+    _generationControllers.set(taskId, ctrl)
+    if (_stoppedGenerations.has(taskId)) ctrl.abort()
+  }
+  return ctrl.signal
+}
+
+export function getGenerationSignal(taskId: string | null | undefined): AbortSignal | undefined {
+  if (!taskId) return undefined
+  return registerGenerationController(taskId)
+}
+
+export function isGenerationStopped(taskId: string | null | undefined): boolean {
+  return !!taskId && (_stoppedGenerations.has(taskId) || !!_generationControllers.get(taskId)?.signal.aborted)
+}
+
+export function throwIfGenerationStopped(taskId: string | null | undefined): void {
+  if (isGenerationStopped(taskId)) throw new GenerationStoppedError()
+}
+
+/** End Task: abort proses terdaftar + hapus dari daftar aktif. */
+export function forceStopGenerationTask(taskId: string): boolean {
+  const ctrl = _generationControllers.get(taskId)
+  const tasks = getActiveTasks()
+  const listed = tasks.some((t) => t.taskId === taskId)
+  _stoppedGenerations.add(taskId)
+  if (ctrl && !ctrl.signal.aborted) ctrl.abort()
+  // Entri task upstream (resume) dan entri sesi halaman adalah proses yang
+  // sama; End Task pada salah satunya harus menghentikan loop halaman itu.
+  const page = tasks.find((t) => t.taskId === taskId)?.page
+  if (page) {
+    for (const t of tasks) {
+      if (t.page !== page || t.taskId === taskId) continue
+      _stoppedGenerations.add(t.taskId)
+      const c = _generationControllers.get(t.taskId)
+      if (c && !c.signal.aborted) c.abort()
+    }
+  }
+  saveActiveTasks(getActiveTasks().filter((t) => t.taskId !== taskId))
+  addBgLog(`⛔ End Task: proses ${taskId.slice(0, 24)} dihentikan paksa`, 'error')
+  window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
+  return !!ctrl || listed
+}
+
+export function forceStopAllGenerationTasks(): number {
+  const ids = new Set<string>([
+    ..._generationControllers.keys(),
+    ...getActiveTasks().map((t) => t.taskId),
+  ])
+  for (const id of ids) {
+    _stoppedGenerations.add(id)
+    const ctrl = _generationControllers.get(id)
+    if (ctrl && !ctrl.signal.aborted) ctrl.abort()
+  }
+  saveActiveTasks([])
+  if (ids.size) addBgLog(`⛔ End Task: ${ids.size} proses dihentikan paksa`, 'error')
+  window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
+  return ids.size
+}
+
 /**
  * Daftarkan proses generasi halaman mana pun ke panel header. Task ini
  * "ephemeral": hanya penanda sesi berjalan, tidak di-resume setelah reload.
@@ -220,11 +309,14 @@ export function startGenerationTask(input: {
     provider: input.provider,
     ephemeral: true,
   })
+  registerGenerationController(taskId)
   return taskId
 }
 
 export function removeActiveTask(taskId: string) {
   saveActiveTasks(getActiveTasks().filter((t) => t.taskId !== taskId))
+  _generationControllers.delete(taskId)
+  _stoppedGenerations.delete(taskId)
   window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
 }
 
