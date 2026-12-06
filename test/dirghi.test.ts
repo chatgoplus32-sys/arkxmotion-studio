@@ -219,6 +219,15 @@ test('parser balance/submit/status dan error mapping', () => {
     () => parseDirghiSubmit(429, { code: 'CONCURRENCY_LIMIT_REACHED', error: 'penuh' }),
     (err: unknown) => err instanceof DirghiSubmitError && err.beforeTask && err.status === 429,
   )
+  assert.deepEqual(
+    parseDirghiSubmit(200, { status: 'processing', data: { task_id: 'DS-2' } }),
+    { taskId: 'DS-2' },
+  )
+  assert.throws(
+    () => parseDirghiSubmit(200, { status: 'error', success: false, message: 'URL video tidak bisa diakses' }),
+    (err: unknown) => err instanceof DirghiSubmitError && err.beforeTask &&
+      err.message === 'URL video tidak bisa diakses',
+  )
   assert.throws(
     () => parseDirghiSubmit(502, { error: 'gateway' }),
     (err: unknown) => err instanceof DirghiSubmitError && !err.beforeTask,

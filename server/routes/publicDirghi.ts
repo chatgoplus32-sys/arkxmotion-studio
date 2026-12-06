@@ -271,15 +271,33 @@ router.post('/generate', async (req: Request, res: Response) => {
       body: JSON.stringify(valid.payload),
     }, true)
     settleTicket('dirghi', keputusan.usageId, response.status, text)
-    if (response.ok && data?.success === true && data?.task_id && userId) {
-      db.prepare('INSERT OR REPLACE INTO dirghi_task_owner (task_id, user_id, usage_id) VALUES (?, ?, ?)')
-        .run(String(data.task_id), userId, keputusan.usageId)
+    const taskIdUpstream = data?.task_id ?? data?.taskId ?? data?.job_id ?? data?.id ??
+      data?.data?.task_id ?? data?.data?.taskId ?? data?.data?.job_id ?? data?.data?.id
+    const statusUpstream = String(data?.status || data?.data?.status || '').toLowerCase()
+    const diterimaUpstream = data?.success === true || data?.data?.success === true ||
+      ['success', 'processing', 'queued', 'pending'].includes(statusUpstream)
+    if (!(response.ok && diterimaUpstream && taskIdUpstream)) {
+      // Catat bentuk penolakan upstream tanpa kredensial/saldo operator agar
+      // kegagalan seperti HTTP 200 tanpa task_id bisa didiagnosis dari log.
+      console.warn('[dirghi-proxy] submit ditolak:', JSON.stringify({
+        http: response.status,
+        status: data?.status ?? data?.data?.status,
+        success: data?.success ?? data?.data?.success,
+        code: data?.code ?? data?.data?.code,
+        error: typeof data?.error === 'string' ? data.error.slice(0, 300) : data?.error?.message,
+        message: typeof data?.message === 'string' ? data.message.slice(0, 300) : undefined,
+        hint: typeof data?.hint === 'string' ? data.hint.slice(0, 300) : undefined,
+      }))
     }
-    if (response.ok && data?.success === true && data?.task_id) {
+    if (response.ok && diterimaUpstream && taskIdUpstream && userId) {
+      db.prepare('INSERT OR REPLACE INTO dirghi_task_owner (task_id, user_id, usage_id) VALUES (?, ?, ?)')
+        .run(String(taskIdUpstream), userId, keputusan.usageId)
+    }
+    if (response.ok && diterimaUpstream && taskIdUpstream) {
       return res.status(response.status).json({
         status: 'success',
         success: true,
-        task_id: String(data.task_id),
+        task_id: String(taskIdUpstream),
         model: valid.payload.model,
         message: 'Permintaan render video diterima dan sedang diproses.',
       })

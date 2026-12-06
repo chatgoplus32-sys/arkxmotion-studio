@@ -224,7 +224,8 @@ export class DirghiMonitoringInterrupted extends Error {
 
 export function dirghiErrorMessage(status: number, data: any): string {
   const code = String(data?.code || '')
-  const upstream = typeof data?.error === 'string' ? data.error : data?.error?.message
+  const upstream = typeof data?.error === 'string' ? data.error
+    : data?.error?.message || data?.message || data?.hint || data?.data?.error || data?.data?.message
   if (code === 'INVALID_API_KEY' || status === 401) return upstream || 'Akses Dirghi Studio milik server ditolak — hubungi admin.'
   if (code === 'ACCOUNT_SUSPENDED' || status === 403) return upstream || 'Akun Dirghi Studio milik server ditangguhkan — hubungi admin.'
   if (code === 'INSUFFICIENT_CREDITS' || status === 402) return upstream || 'Kredit Dirghi Studio milik server tidak cukup — hubungi admin.'
@@ -238,13 +239,22 @@ export interface DirghiSubmitResult {
 }
 
 export function parseDirghiSubmit(status: number, data: any): DirghiSubmitResult {
-  if (status >= 200 && status < 300 && data?.success === true && data?.task_id) {
-    return {
-      taskId: String(data.task_id),
-    }
+  const taskId = data?.task_id ?? data?.taskId ?? data?.job_id ?? data?.id ??
+    data?.data?.task_id ?? data?.data?.taskId ?? data?.data?.job_id ?? data?.data?.id
+  const statusText = String(data?.status || data?.data?.status || '').toLowerCase()
+  const diterima = data?.success === true || data?.data?.success === true ||
+    ['success', 'processing', 'queued', 'pending'].includes(statusText)
+  if (status >= 200 && status < 300 && diterima && taskId) {
+    return { taskId: String(taskId) }
   }
-  const code = data?.code ? String(data.code) : undefined
-  const beforeTask = [400, 401, 402, 403, 404, 409, 422, 429].includes(status)
+  const code = data?.code || data?.data?.code ? String(data?.code || data?.data?.code) : undefined
+  // Dirghi bisa menolak dengan HTTP 200 + status error/success false. Itu
+  // penolakan eksplisit sebelum task dibuat, jadi saldo aman di-refund dan
+  // pesan upstream (message/hint) harus tampil, bukan "Dirghi HTTP 200".
+  const ditolakEksplisit = data?.success === false || data?.data?.success === false ||
+    ['error', 'failed', 'failure'].includes(statusText) || !!code
+  const beforeTask = ditolakEksplisit ||
+    [400, 401, 402, 403, 404, 409, 422, 429].includes(status)
   throw new DirghiSubmitError(status, dirghiErrorMessage(status, data), code, beforeTask)
 }
 

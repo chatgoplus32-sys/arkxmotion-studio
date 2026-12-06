@@ -133,6 +133,18 @@ function jobIdDari(bodyText: string): string | null {
 function menolakSebelumJob(status: number, bodyText: string): boolean {
   if (status === 429) return false
   if ([400, 401, 402, 403, 404, 409, 422].includes(status)) return true
+  if (status >= 200 && status < 300) {
+    // Sebagian provider (Dirghi) menolak dengan HTTP 200 + success:false /
+    // status error. Tanpa task id, itu penolakan sebelum job dibuat.
+    try {
+      const data = JSON.parse(bodyText)
+      const statusText = String(data?.status || data?.data?.status || '').toLowerCase()
+      return !jobIdDari(bodyText) && (data?.success === false || data?.data?.success === false ||
+        ['error', 'failed', 'failure'].includes(statusText))
+    } catch {
+      return false
+    }
+  }
   return status === 503 && /coba lagi dalam|try again/i.test(bodyText)
 }
 
