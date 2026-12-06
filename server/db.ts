@@ -1720,6 +1720,37 @@ db.exec(`
     jumlah INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, hari, jenis)
   );
+  -- Antrean bulk yang diproses SERVER (bukan browser): satu baris per run.
+  -- status: running (loop aktif / menunggu tick), stopping (user minta
+  -- berhenti — loop menyelesaikan varian yang sedang jalan lalu berhenti),
+  -- done, stopped, failed. Tidak ada status 'interrupted': kalau server
+  -- restart, tick berikutnya MELANJUTKAN run dari varian terakhir (bukan
+  -- menandainya gagal); lihat affiliateBulkWorker. Kolom current_*
+  -- menyimpan varian/job yang sedang diproses supaya resume setelah restart
+  -- bisa melanjutkan polling job upstream yang sama, bukan submit ulang
+  -- (dan menagih dobel).
+  CREATE TABLE IF NOT EXISTS affiliate_auto_bulk_run (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    campaign_id INTEGER NOT NULL REFERENCES affiliate_auto_campaign(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'running' CHECK(status IN ('running','stopping','done','stopped','failed')),
+    total INTEGER NOT NULL DEFAULT 0,
+    selesai INTEGER NOT NULL DEFAULT 0,
+    berhasil INTEGER NOT NULL DEFAULT 0,
+    gagal INTEGER NOT NULL DEFAULT 0,
+    current_variant_id INTEGER,
+    current_upstream_job_id TEXT NOT NULL DEFAULT '',
+    current_upstream_account_id TEXT NOT NULL DEFAULT '',
+    current_usage_id INTEGER,
+    log TEXT NOT NULL DEFAULT '[]',
+    error TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  -- Satu antrean aktif per campaign (guard ala P0-1 di level DB).
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_auto_bulk_run_aktif
+    ON affiliate_auto_bulk_run(campaign_id) WHERE status IN ('running', 'stopping');
+  CREATE INDEX IF NOT EXISTS idx_affiliate_auto_bulk_run_user ON affiliate_auto_bulk_run(user_id);
 `)
 // Foto karakter per campaign (upgrade konsistensi): DB lama belum punya kolomnya.
 const kolomCampaign = db.prepare('PRAGMA table_info(affiliate_auto_campaign)').all() as { name: string }[]

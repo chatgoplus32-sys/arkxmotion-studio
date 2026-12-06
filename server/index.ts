@@ -36,6 +36,7 @@ import posbotWalletRoutes from './routes/posbotWallet.js'
 import generationJobsRoutes from './routes/generationJobs.js'
 import notificationsRoutes from './routes/notifications.js'
 import { startQueueWorker } from './lib/queueWorker.js'
+import { startAffiliateBulkWorker } from './lib/affiliateBulkWorker.js'
 import runninghubWalletRoutes from './routes/runninghubWallet.js'
 import kieWalletRoutes from './routes/kieWallet.js'
 import dirghiWalletRoutes from './routes/dirghiWallet.js'
@@ -491,6 +492,12 @@ startRunningHubDailyClaimScheduler()
 // dimatikan dengan QUEUE_WORKER=0. Job berkunci pribadi TIDAK dipoll worker
 // (kuncinya hanya ada di browser) — statusnya dilanjutkan alur resume klien.
 startQueueWorker()
+
+// Worker antrean bulk Affiliate Automation: memproses run `running`/
+// `stopping` di server (bukan browser) dan melanjutkan run yang tertinggal
+// setelah server restart. Tanpa gerbang env — run yang tertinggal harus
+// dilanjutkan di semua environment.
+startAffiliateBulkWorker()
 
 // Verifikasi otomatis pembayaran QRIS manual lewat email notifikasi bank.
 // Nonaktif (hanya mencetak catatan) kalau PAYMENT_IMAP_* belum diisi.

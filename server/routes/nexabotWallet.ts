@@ -411,64 +411,113 @@ router.get('/topups/mine', authenticateToken, (req: AuthRequest, res: Response) 
   }
 })
 
+export interface PotongSaldoHasil {
+  balance: number
+  deducted: number
+  usageId: number
+  unlimited: boolean
+  expiresAt: string | null
+}
+
+export type PotongSaldo =
+  | { ok: true; hasil: PotongSaldoHasil }
+  | { ok: false; error: string; balance: number; required?: number; packages: NexabotPricing['packages'] }
+
+/**
+ * Potong saldo NexaBot untuk satu generate — versi server-side dari
+ * POST /deduct, dipakai worker antrean bulk (tidak ada request HTTP di sana).
+ * Logika HARUS sama dengan route: paket Unlimited → gratis tapi tetap dicatat
+ * usage Rp 0; saldo kurang / model dihapus → gagal TANPA menyentuh saldo.
+ * Kembalikan union, bukan throw, supaya route bisa membalas 400 dengan
+ * `balance` + `packages` persis seperti sebelumnya.
+ */
+export function potongSaldoNexabotServer(
+  userId: number,
+  model?: string,
+  batchId?: string,
+): PotongSaldo {
+  const walletUserId = walletUserIdFor(userId)
+  const balance = ensureBalanceRow(walletUserId)
+
+  // Model lama yang sudah dihapus: tolak sebelum paket/saldo disentuh supaya
+  // klien lama tidak membayar untuk generate yang tidak akan pernah jalan.
+  if (isRemovedNexabotModelName(model)) {
+    return {
+      ok: false,
+      error: 'Model video NexaBot tersebut sudah dihapus. Pilih Omni Flash 1.2 atau Omni Lama 10s.',
+      balance,
+      packages: getNexabotPricing().packages,
+    }
+  }
+
+  // Paket Unlimited aktif → generate gratis. Usage tetap dicatat (cost 0)
+  // supaya jumlah generate per user tetap terlihat di riwayat/statistik.
+  // Untuk Omni/GPT Image, Premium Booster juga dihitung; untuk music/tts
+  // paket itu sengaja diabaikan server, bukan klien.
+  const pkg = getActivePackageForModel(walletUserId, model)
+
+  const gratisBooster = isBoosterModelName(model)
+  const pricing = getNexabotPricing()
+  // Model berharga khusus (mis. ElevenLabs 0,02 kredit) memakai tarifnya sendiri.
+  const cost = pkg ? 0 : nexabotPriceForModel(model, pricing.price)
+
+  if (balance < cost) {
+    // Varian termurah yang MEMBEBASKAN MODE INI disebut supaya user punya
+    // jalan keluar paling ringan. Booster tidak ditawarkan untuk music/tts —
+    // ia tidak akan menggratiskan mode itu.
+    const kandidat = pricing.packages.filter((p) => gratisBooster || !NEXABOT_SCOPED_SLUGS.includes(p.slug))
+    const daftar = kandidat.length ? kandidat : pricing.packages
+    const entry = daftar.reduce((a, b) => (b.price < a.price ? b : a), daftar[0])
+    return {
+      ok: false,
+      error: `Saldo NexaBot tidak cukup (Rp ${balance.toLocaleString('id-ID')}). Butuh Rp ${cost.toLocaleString('id-ID')} — top up dulu atau ambil Paket ${entry.label} Rp ${entry.price.toLocaleString('id-ID')} / ${entry.days} hari.`,
+      balance,
+      required: cost,
+      packages: pricing.packages,
+    }
+  }
+
+  if (cost > 0) {
+    db.prepare('UPDATE nexabot_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(cost, walletUserId)
+  }
+  const insert = db.prepare('INSERT INTO nexabot_usage (user_id, model, cost, batch_id, status) VALUES (?, ?, ?, ?, ?)')
+    .run(walletUserId, model || '', cost, batchId || '', 'used')
+
+  const updated = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(walletUserId) as { balance: number }
+  return {
+    ok: true,
+    hasil: {
+      balance: updated.balance,
+      deducted: cost,
+      usageId: Number(insert.lastInsertRowid),
+      unlimited: !!pkg,
+      expiresAt: pkg?.expires_at || null,
+    },
+  }
+}
+
 router.post('/deduct', authenticateToken, (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user?.id
     if (!userId) return res.status(401).json({ error: 'Unauthorized' })
-    const walletUserId = walletUserIdFor(userId)
 
-    const { model, batch_id } = req.body
-    const balance = ensureBalanceRow(walletUserId)
-
-    // Model lama yang sudah dihapus: tolak sebelum paket/saldo disentuh supaya
-    // klien lama tidak membayar untuk generate yang tidak akan pernah jalan.
-    if (isRemovedNexabotModelName(model)) {
+    const { model, batch_id } = req.body ?? {}
+    const potong = potongSaldoNexabotServer(userId, model, batch_id)
+    // (lihat catatan di affiliateBulkWorker: `=== false`, bukan `!x.ok`.)
+    if (potong.ok === false) {
       return res.status(400).json({
-        error: 'Model video NexaBot tersebut sudah dihapus. Pilih Omni Flash 1.2 atau Omni Lama 10s.',
-        balance,
-        packages: getNexabotPricing().packages,
+        error: potong.error,
+        balance: potong.balance,
+        ...(potong.required !== undefined ? { required: potong.required } : {}),
+        packages: potong.packages,
       })
     }
-
-    // Paket Unlimited aktif → generate gratis. Usage tetap dicatat (cost 0)
-    // supaya jumlah generate per user tetap terlihat di riwayat/statistik.
-    // Untuk Omni/GPT Image, Premium Booster juga dihitung; untuk music/tts
-    // paket itu sengaja diabaikan server, bukan klien.
-    const pkg = getActivePackageForModel(walletUserId, model)
-
-    const gratisBooster = isBoosterModelName(model)
-    const pricing = getNexabotPricing()
-    // Model berharga khusus (mis. ElevenLabs 0,02 kredit) memakai tarifnya sendiri.
-    const cost = pkg ? 0 : nexabotPriceForModel(model, pricing.price)
-
-    if (balance < cost) {
-      // Varian termurah yang MEMBEBASKAN MODE INI disebut supaya user punya
-      // jalan keluar paling ringan. Booster tidak ditawarkan untuk music/tts —
-      // ia tidak akan menggratiskan mode itu.
-      const kandidat = pricing.packages.filter((p) => gratisBooster || !NEXABOT_SCOPED_SLUGS.includes(p.slug))
-      const daftar = kandidat.length ? kandidat : pricing.packages
-      const entry = daftar.reduce((a, b) => (b.price < a.price ? b : a), daftar[0])
-      return res.status(400).json({
-        error: `Saldo NexaBot tidak cukup (Rp ${balance.toLocaleString('id-ID')}). Butuh Rp ${cost.toLocaleString('id-ID')} — top up dulu atau ambil Paket ${entry.label} Rp ${entry.price.toLocaleString('id-ID')} / ${entry.days} hari.`,
-        balance,
-        required: cost,
-        packages: pricing.packages,
-      })
-    }
-
-    if (cost > 0) {
-      db.prepare('UPDATE nexabot_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(cost, walletUserId)
-    }
-    const insert = db.prepare('INSERT INTO nexabot_usage (user_id, model, cost, batch_id, status) VALUES (?, ?, ?, ?, ?)')
-      .run(walletUserId, model || '', cost, batch_id || '', 'used')
-
-    const updated = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(walletUserId) as { balance: number }
     res.json({
-      balance: updated.balance,
-      deducted: cost,
-      usage_id: Number(insert.lastInsertRowid),
-      unlimited: !!pkg,
-      expires_at: pkg?.expires_at || null,
+      balance: potong.hasil.balance,
+      deducted: potong.hasil.deducted,
+      usage_id: potong.hasil.usageId,
+      unlimited: potong.hasil.unlimited,
+      expires_at: potong.hasil.expiresAt,
     })
   } catch (error) {
     console.error('NexaBot deduct error:', error)
