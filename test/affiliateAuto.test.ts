@@ -49,7 +49,10 @@ test('URL gambar/karakter wajib https', () => {
 test('result_url selesai hanya dari sumber yang diizinkan', () => {
   assert.equal(resultUrlValid('https://bucket.abc123.r2.dev/video.mp4'), true)
   assert.equal(resultUrlValid('/api/public/r2-file/abc.mp4'), true)
-  assert.equal(resultUrlValid('blob:https://arkxmotion-studio.win/abc'), true)
+  // URL blob: DITOLAK — hanya hidup di tab browser yang mengunduhnya;
+  // varian tidak boleh ditandai done dengan URL yang hilang saat refresh.
+  assert.equal(resultUrlValid('blob:https://arkxmotion-studio.win/abc'), false)
+  assert.equal(resultUrlValid('blob:https://arkxmotion-studio.win/abc-def'), false)
   assert.equal(resultUrlValid('http://bucket.abc123.r2.dev/video.mp4'), false)
   assert.equal(resultUrlValid('https://evil.com/video.mp4'), false)
   assert.equal(resultUrlValid('javascript:alert(1)'), false)
@@ -187,11 +190,20 @@ test('PATCH varian tidak boleh menulis done/generating/result_url; ada endpoint 
   assert.match(route, /router\.post\('\/variants\/:id\/start'/)
   assert.match(route, /router\.post\('\/variants\/:id\/complete'/)
   assert.match(route, /Hanya varian yang sedang digenerate yang bisa ditandai selesai/)
+  // /complete menolak blob: — validator tidak lagi punya cabang blob:.
+  assert.doesNotMatch(route, /if \(url\.startsWith\('blob:'\)\) return true/)
+  assert.match(route, /`blob:` DITOLAK/)
   const halaman = baca('src/pages/AffiliateAutomation.tsx')
   assert.match(halaman, /\/variants\/\$\{v\.id\}\/start/)
   assert.match(halaman, /\/variants\/\$\{v\.id\}\/complete/)
   assert.doesNotMatch(halaman, /patchVarian\(v, \{ status: 'generating'/)
   assert.doesNotMatch(halaman, /patchVarian\(v, \{ status: 'done'/)
+  // Fallback blob: tidak dikirim ke /complete — disimpan sebagai unduhan
+  // sementara di sesi ini, varian gagal (catch menandai failed).
+  assert.match(halaman, /urlUnduh\.startsWith\('blob:'\)/)
+  assert.match(halaman, /unduhanSementara/)
+  assert.match(halaman, /tidak tersimpan ke server/)
+  assert.match(halaman, /Unduh video \(sementara\)/)
 })
 
 test('varian script kosong ditolak dengan menyebut nomor varian', () => {
