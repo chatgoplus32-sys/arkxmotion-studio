@@ -421,6 +421,22 @@ test('/image: referensi diteruskan sebagai `images`, bukan `reference_images`', 
   assert.equal(bodies[0].reference_images, undefined, 'nama param lama tidak boleh ikut terkirim')
 })
 
+test('/image: nano_banana_pro_2_1 diterima; aspect 21:9 dijepit ke auto (enum dokumen)', async () => {
+  queue.push(() => jsonResponse({ ok: true, image: { url: 'https://cdn.nexabot.id/x.png' }, model: 'nano_banana_pro_2_1', credit_cost: 0.5, balance: 24.25 }))
+  const res = await post('/api/public/nexabot/image', {
+    prompt: 'Buat pakai kacamata',
+    model: 'nano_banana_pro_2_1',
+    aspect: '21:9',
+    reference_images: ['data:image/png;base64,AAA'],
+  }, { 'X-Api-Key': 'nxb_test' })
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.equal(calls.length, 1)
+  assert.equal(bodies[0].model, 'nano_banana_pro_2_1')
+  assert.equal(bodies[0].aspect, 'auto', '21:9 di luar enum dokumen Pro 2.1')
+  assert.equal(bodies[0].resolution, undefined, 'Pro 2.1 tanpa resolution')
+  assert.deepEqual(bodies[0].images, ['data:image/png;base64,AAA'])
+})
+
 test('/image: pool cookie-only → 400 jelas (endpoint ini butuh API key)', async () => {
   // Membuktikan rute memakai kunciSaja: pool tanpa API key harus ditolak di
   // relay dengan pesan yang benar — bukan cookie diteruskan lalu 401 upstream.

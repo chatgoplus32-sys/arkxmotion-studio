@@ -90,9 +90,9 @@ test('routing edit: cookie → generator web, API key/master → /image sinkron,
   assert.equal(nexabotImageEditRoute({ master: true, ticket: 42 }, 0), 'legacy-job')
 })
 
-test('edit ber-referensi via /image sinkron membawa reference_images (bukan media)', async () => {
+test('edit ber-referensi via /image sinkron dipetakan ke nano_banana_pro_2_1', async () => {
   langkah = [
-    { status: 200, body: { ok: true, url: 'https://cdn.nexabot.id/x.png', model: 'nano_banana_2', credit_cost: 0.1, credit_balance: 9.9 } },
+    { status: 200, body: { ok: true, url: 'https://cdn.nexabot.id/x.png', model: 'nano_banana_pro_2_1', credit_cost: 0.5, credit_balance: 9.9 } },
   ]
   const promptEdit = augmentNexabotImageEditPrompt('pakai kacamata', 2)
   const hasil = await generateNexabotImageResilient({
@@ -110,7 +110,29 @@ test('edit ber-referensi via /image sinkron membawa reference_images (bukan medi
   assert.deepEqual(calls[0].body.reference_images, [REF_1, REF_2])
   assert.equal(calls[0].body.media, undefined)
   assert.equal(calls[0].body.prompt, promptEdit, 'prompt teraugmentasi dikirim apa adanya')
-  assert.equal(calls[0].body.model, 'nano_banana_2')
+  assert.equal(calls[0].body.model, 'nano_banana_pro_2_1', 'model yang dipilih dipetakan ke Pro 2.1 (dokumen resmi)')
+  assert.equal(calls[0].body.aspect, '9:16', '9:16 ada di enum dokumen Pro 2.1')
+  assert.equal(calls[0].body.resolution, undefined, 'Pro 2.1 tidak memakai resolution')
+})
+
+test('edit ber-referensi: model gpt/mai pun dipetakan ke Pro 2.1; aspect di luar enum dijepit ke auto', async () => {
+  langkah = [
+    { status: 200, body: { ok: true, url: 'https://cdn.nexabot.id/x.png', model: 'nano_banana_pro_2_1', credit_cost: 0.5, credit_balance: 9.9 } },
+  ]
+  const hasil = await generateNexabotImageResilient({
+    prompt: augmentNexabotImageEditPrompt('pakai kacamata', 1),
+    model: 'gpt_image_2_5_sunburst',
+    aspect: '21:9',
+    imageSize: 'square',
+    references: [REF_1],
+  }, 'nxb_kunci')
+
+  assert.equal(hasil.ok, true)
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].url, /\/image$/)
+  assert.equal(calls[0].body.model, 'nano_banana_pro_2_1', 'model apa pun dipetakan ke Pro 2.1')
+  assert.equal(calls[0].body.aspect, 'auto', '21:9 di luar enum dokumen Pro 2.1 → auto')
+  assert.equal(calls[0].body.image_size, undefined, 'Pro 2.1 keluarga nano, bukan image_size')
 })
 
 test('edit ber-referensi sesi cookie via generator web membawa refs + aspect', async () => {

@@ -1638,6 +1638,8 @@ router.post('/generators-image', async (req: Request, res: Response) => {
 //   - nano_banana_2 / _lite / pro / nano: `aspect` (auto, 21:9, 16:9, 3:2, 4:3,
 //     5:4, 1:1, 4:5, 3:4, 2:3, 9:16; nano_banana_2 tambah 4:1, 1:4, 8:1, 1:8).
 //     `resolution` 0.5K/1K/2K/4K HANYA nano_banana_2 & nano_banana_pro.
+//   - nano_banana_pro_2_1: `aspect` HANYA enum dokumen resmi Des 2026 (auto,
+//     1:1, 16:9, 9:16, 4:5, 5:4, 3:2, 2:3), tanpa `resolution`.
 //   - gpt_image_2* / mai_image_*: `image_size` (landscape_4_3 [default],
 //     landscape_16_9, square_hd, square, portrait_4_3, portrait_16_9, auto).
 //   `reference_images`: data URI atau URL https, maksimum 10.
@@ -1645,10 +1647,12 @@ router.post('/generators-image', async (req: Request, res: Response) => {
 //   penguncian lane setelah respons diterima.
 const NEXABOT_PREMIUM_IMAGE_MODELS = new Set([
   'nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana',
+  'nano_banana_pro_2_1',
   'gpt_image_2', 'gpt_image_2_5_flare', 'gpt_image_2_5_sunburst',
   'mai_image_26_flash', 'mai_image_26', 'mai_image_25', 'mai_image_25_pro',
 ])
-const NANO_IMAGE_MODELS = new Set(['nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana'])
+const NANO_IMAGE_MODELS = new Set(['nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana', 'nano_banana_pro_2_1'])
+const NANO_PRO21_ASPECTS = ['auto', '1:1', '16:9', '9:16', '4:5', '5:4', '3:2', '2:3']
 const RESOLUTION_MODELS = new Set(['nano_banana_2', 'nano_banana_pro'])
 const NANO_ASPECTS_STANDARD = ['auto', '21:9', '16:9', '3:2', '4:3', '5:4', '1:1', '4:5', '3:4', '2:3', '9:16']
 const NANO2_EXTRA_ASPECTS = ['4:1', '1:4', '8:1', '1:8']
@@ -1693,7 +1697,7 @@ router.post('/image', async (req: Request, res: Response) => {
     lepasReservasi(auth.accountId)
     return res.status(400).json({
       ok: false,
-      error: `Model gambar tidak valid: ${JSON.stringify(modelRaw)}. Pilih salah satu dari 11 model premium (nano_banana_2, nano_banana_2_lite, nano_banana_pro, nano_banana, gpt_image_2, gpt_image_2_5_flare, gpt_image_2_5_sunburst, mai_image_26_flash, mai_image_26, mai_image_25, mai_image_25_pro).`,
+      error: `Model gambar tidak valid: ${JSON.stringify(modelRaw)}. Pilih salah satu dari 12 model premium (nano_banana_2, nano_banana_2_lite, nano_banana_pro, nano_banana, nano_banana_pro_2_1, gpt_image_2, gpt_image_2_5_flare, gpt_image_2_5_sunburst, mai_image_26_flash, mai_image_26, mai_image_25, mai_image_25_pro).`,
     })
   }
 
@@ -1701,10 +1705,14 @@ router.post('/image', async (req: Request, res: Response) => {
   const upstreamBody: Record<string, unknown> = { prompt, model: modelRaw }
   if (isNano) {
     const aspectEnum = new Set(
-      modelRaw === 'nano_banana_2' ? [...NANO_ASPECTS_STANDARD, ...NANO2_EXTRA_ASPECTS] : NANO_ASPECTS_STANDARD,
+      modelRaw === 'nano_banana_2'
+        ? [...NANO_ASPECTS_STANDARD, ...NANO2_EXTRA_ASPECTS]
+        : modelRaw === 'nano_banana_pro_2_1'
+          ? NANO_PRO21_ASPECTS
+          : NANO_ASPECTS_STANDARD,
     )
     upstreamBody.aspect =
-      typeof body.aspect === 'string' && aspectEnum.has(body.aspect) ? body.aspect : (modelRaw === 'nano_banana_2' ? 'auto' : '1:1')
+      typeof body.aspect === 'string' && aspectEnum.has(body.aspect) ? body.aspect : (modelRaw === 'nano_banana_2' || modelRaw === 'nano_banana_pro_2_1' ? 'auto' : '1:1')
     if (RESOLUTION_MODELS.has(modelRaw)) {
       upstreamBody.resolution =
         typeof body.resolution === 'string' && RESOLUTION_ENUM.has(body.resolution) ? body.resolution : '1K'

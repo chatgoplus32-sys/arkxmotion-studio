@@ -57,7 +57,9 @@ const RIVERSIDE_IMAGE_MODELS: ImageModelOption[] = [
 ]
 
 // Katalog image nexabot.id (16 Nov 2026, sinkron /api/v1/image — semua 0,1 kredit).
-const NB_NANO_MODELS: string[] = ['nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana']
+const NB_NANO_MODELS: string[] = ['nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana', 'nano_banana_pro_2_1']
+/** Enum aspect resmi POST /api/v1/image untuk Nano Banana Pro 2.1 (dokumen resmi Des 2026). */
+const NB_ASPECTS_PRO21 = ['auto', '1:1', '16:9', '9:16', '4:5', '5:4', '3:2', '2:3']
 const NB_NANO_NANO2: string[] = ['nano_banana_2']
 const NB_ASPECTS_STANDARD = ['auto', '21:9', '16:9', '3:2', '4:3', '5:4', '1:1', '4:5', '3:4', '2:3', '9:16']
 const NB_ASPECTS_NANO2 = [...NB_ASPECTS_STANDARD, '4:1', '1:4', '8:1', '1:8']
@@ -76,6 +78,9 @@ const NEXABOT_IMAGE_MODELS: ImageModelOption[] = [
   { value: 'nb:nano_banana_2', label: 'Nano Banana 2 (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_2' },
   { value: 'nb:nano_banana_2_lite', label: 'Nano Banana 2 Lite (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_2_lite' },
   { value: 'nb:nano_banana_pro', label: 'Nano Banana Pro (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_pro' },
+  // Nano Banana Pro 2.1: mesin resmi POST /api/v1/image (dokumen resmi Des
+  // 2026) — edit ber-referensi kuncinya model ini.
+  { value: 'nb:nano_banana_pro_2_1', label: 'Nano Banana Pro 2.1 (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_pro_2_1' },
   { value: 'nb:nano_banana', label: 'Nano Banana (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana' },
   { value: 'nb:gpt_image_2', label: 'GPT Image 2 (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2' },
   { value: 'nb:gpt_image_2_5_flare', label: 'GPT Image 2.5 Flare (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2_5_flare' },
@@ -195,7 +200,7 @@ export default function EditImagePage() {
     setFreebeatAspect('')
     const nm = NEXABOT_IMAGE_MODELS.find((m) => m.value === v)
     const up = nm?.upstreamModel || ''
-    setNbAspect(up === 'nano_banana_2' ? 'auto' : '1:1')
+    setNbAspect(up === 'nano_banana_2' || up === 'nano_banana_pro_2_1' ? 'auto' : '1:1')
     setNbResolution('1K')
     setNbImageSize('landscape_4_3')
   }
@@ -215,7 +220,7 @@ export default function EditImagePage() {
   const nbUpstream = currentModel?.upstreamModel || ''
   const nbIsNano = isGpt25 && NB_NANO_MODELS.includes(nbUpstream)
   const nbHasResolution = nbIsNano && (nbUpstream === 'nano_banana_2' || nbUpstream === 'nano_banana_pro')
-  const nbAspectOptions = NB_NANO_NANO2.includes(nbUpstream) ? NB_ASPECTS_NANO2 : NB_ASPECTS_STANDARD
+  const nbAspectOptions = NB_NANO_NANO2.includes(nbUpstream) ? NB_ASPECTS_NANO2 : nbUpstream === 'nano_banana_pro_2_1' ? NB_ASPECTS_PRO21 : NB_ASPECTS_STANDARD
   const isSeavi = provider === 'seavi'
   useProviderPricing() // refetch cache effective pricing; getSeaviSpec membaca override admin
   const seaviSpec = isSeavi && currentModel ? getSeaviSpec((currentModel as any).apiModel || '') : undefined
@@ -460,20 +465,22 @@ export default function EditImagePage() {
 
   /**
    * Edit gambar NexaBot BER-REFERENSI lewat jalur yang terbukti membawa
-   * referensi ke upstream: /api/v1/image (`reference_images`) atau endpoint
-   * web /api/generators/image (`refs`) — dipilih dari kredensial (lihat
-   * nexabotImageEditRoute). Jalur job /generate mode=img TIDAK dipakai di
-   * sini: `media`-nya tidak terbukti dipakai upstream sebagai referensi, dan
-   * prompt mentah tanpa penjaga identitas membuat hasilnya jadi karakter lain.
-   * Prompt diaugmentasi penjaga identitas; billing tetap satu tiket yang sama
-   * (auth membawa ticket dari /deduct) dan refund saat gagal tetap jalan
-   * lewat catch handleGenerate. Catatan: jalur generator web selalu memakai
-   * Nano Banana Pro 2.1 (model yang dipilih tidak dikirim ke sana).
+   * referensi ke upstream: /api/v1/image (referensi sebagai `images`) atau
+   * endpoint web /api/generators/image (`refs`) — dipilih dari kredensial
+   * (lihat nexabotImageEditRoute). Jalur job /generate mode=img TIDAK dipakai
+   * di sini: `media`-nya tidak terbukti dipakai upstream sebagai referensi,
+   * dan prompt mentah tanpa penjaga identitas membuat hasilnya jadi karakter
+   * lain. Prompt diaugmentasi penjaga identitas; billing tetap satu tiket
+   * yang sama (auth membawa ticket dari /deduct) dan refund saat gagal tetap
+   * jalan lewat catch handleGenerate. Catatan: kedua jalur selalu memakai
+   * Nano Banana Pro 2.1 — generator web memang begitu, dan /image sinkron
+   * dipetakan ke nano_banana_pro_2_1 di generateNexabotImageResilient
+   * (dokumen resmi Des 2026).
    */
   const runNexabotReferenceEdit = async (
     lib: any,
     auth: any,
-    opts: { label: string; model?: string; aspect?: string; resolution?: string; imageSize?: string },
+    opts: { model?: string; aspect?: string; resolution?: string; imageSize?: string },
   ) => {
     const references: string[] = []
     for (const f of refFiles) {
@@ -488,7 +495,7 @@ export default function EditImagePage() {
     const promptEdit = lib.augmentNexabotImageEditPrompt(prompt.trim(), references.length)
     const route = lib.nexabotImageEditRoute(auth, references.length)
     const jalur = route === 'generators-image' ? 'generator web' : '/image sinkron'
-    addLog(`[1/3] Edit ${opts.label} (${references.length} referensi) via ${jalur}...`, 'info')
+    addLog(`[1/3] Edit Nano Banana Pro 2.1 (${references.length} referensi) via ${jalur}...`, 'info')
     const hasil = await lib.runWithNexabotThrottleRetry(() => (route === 'generators-image'
       ? lib.generateNexabotGeneratorsImage({ prompt: promptEdit, model: opts.model, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth)
       : lib.generateNexabotImageResilient({ prompt: promptEdit, model: opts.model, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth, { onLog: (m: string) => addLog(m, 'debug') })), {
@@ -508,7 +515,7 @@ export default function EditImagePage() {
     // lagi dibuang diam-diam. Tanpa referensi, jalur job lama tidak berubah.
     let finalUrl: string
     if (refFiles.length) {
-      const hasil = await runNexabotReferenceEdit(lib, auth, { label: currentModel.label })
+      const hasil = await runNexabotReferenceEdit(lib, auth, {})
       finalUrl = hasil.url
       addLog(`   ✓ Selesai!`, 'success')
     } else {
@@ -595,7 +602,6 @@ export default function EditImagePage() {
 
     if (refFiles.length) {
       const hasil = await runNexabotReferenceEdit(lib, auth, {
-        label: `${currentModel.label} (${sizeLabel}${nbHasResolution ? `, ${nbResolution}` : ''})`,
         model: currentModel?.upstreamModel,
         aspect: nbIsNano ? nbAspect : undefined,
         resolution: nbHasResolution ? nbResolution : undefined,

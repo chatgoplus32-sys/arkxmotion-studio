@@ -33,6 +33,7 @@ export const ARKX_API_NEXABOT_UNLIMITED_DAYS = 7
 /** Model gambar premium NexaBot yang didukung server ARKX (/api/v1/image). */
 export const ARKX_API_NEXABOT_IMAGE_MODELS = [
   'nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana',
+  'nano_banana_pro_2_1',
   'gpt_image_2', 'gpt_image_2_5_flare', 'gpt_image_2_5_sunburst',
   'mai_image_26_flash', 'mai_image_26', 'mai_image_25', 'mai_image_25_pro',
 ] as const
