@@ -244,3 +244,30 @@ test('mode dracin: dialog v2 — narasi ditolak/di-perbaiki deterministik, bukan
   assert.ok(PAGE.includes('Menyusun dialog dan prompt'), 'status loading Dracin harus menyebut dialog, bukan narasi')
   assert.ok(DRACIN_SCENES_FN.includes('apakahNarasiDracin(String(parsed?.cliffhanger'), 'cliffhanger narasi harus diganti dialog scene terakhir')
 })
+
+// 14. Voice over Dracin lewat NexaBot TTS (2026-12-08): Gemini HANYA
+// untuk skrip/prompt/tokoh; voice over Dracin tidak boleh lagi lewat
+// /api/tts (Gemini TTS, kuota 40/hari dipakai bersama skrip — 6 panggilan
+// TTS per episode = 15% kuota). Batch Dracin memakai
+// buatVoiceoverDracinNexabot (mode 'tts', suara tokoh, saldo NexaBot,
+// refund bila gagal, TANPA fallback ke /api/tts); Narasi Bebas tetap
+// /api/tts lewat buatVoiceoverNarasi. Prompt Dracin menegaskan dialog
+// diteruskan ke lip sync NexaBot, bukan narator Google (lihat
+// PENEGASAN_LIPSYNC_NEXABOT_DRACIN di test/dracinTts.test.ts).
+test('mode dracin: voice over lewat NexaBot TTS, bukan /api/tts', () => {
+  const batchAt = PAGE.indexOf('const runOmniBatchLoop')
+  const confirmAt = PAGE.indexOf('const confirmOmniBatch')
+  assert.ok(batchAt > 0 && confirmAt > batchAt, 'fungsi runOmniBatchLoop / confirmOmniBatch tidak ditemukan')
+  const BATCH = PAGE.slice(batchAt, confirmAt)
+  assert.ok(PAGE.includes("import { buatVoiceoverDracinNexabot } from '@/lib/dracinTts'"), 'halaman harus mengimpor helper TTS NexaBot Dracin')
+  assert.ok(BATCH.includes('buatVoiceoverDracinNexabot('), 'batch harus memakai helper TTS NexaBot untuk Dracin')
+  assert.ok(BATCH.includes("omniScenesSource === 'dracin'"), 'batch harus membedakan Dracin dari Narasi Bebas')
+  assert.ok(BATCH.includes('buatVoiceoverNarasi(scene.voiceover, voiceScene)'), 'Narasi Bebas harus tetap memakai /api/tts')
+  // Dracin tidak boleh memanggil buatVoiceoverNarasi (Google): satu-satunya
+  // pemanggilan itu di batch adalah cabang non-Dracin (ternary else).
+  const pemakaianNarasi = [...BATCH.matchAll(/buatVoiceoverNarasi\(scene\.voiceover, voiceScene\)/g)]
+  assert.equal(pemakaianNarasi.length, 1, 'buatVoiceoverNarasi hanya boleh dipakai sekali di batch (cabang Narasi Bebas)')
+  assert.ok(BATCH.includes('tokoh (${voiceScene}, NexaBot)'), 'status batch Dracin harus menyebut NexaBot')
+  assert.ok(BATCH.includes('Voice over NexaBot gagal dibuat.'), 'pesan gagal Dracin harus menyebut NexaBot, bukan kuota Google')
+  assert.ok(PAGE.includes('kuota Google tidak dipakai untuk voice over Dracin'), 'UI harus jujur soal biaya TTS Dracin')
+})
