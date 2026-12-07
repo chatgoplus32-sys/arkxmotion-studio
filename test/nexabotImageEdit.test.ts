@@ -1,0 +1,175 @@
+// ─── Edit gambar NexaBot ber-referensi ───────────────────────────────────────
+// Bug: edit dengan foto referensi lewat jalur job /generate mode=img
+// menghasilkan karakter BERBEDA — `media` di sana tidak terbukti dipakai
+// upstream sebagai referensi, dan prompt mentah ("pakai kacamata") tidak
+// memerintahkan model mempertahankan wajah di foto referensi.
+//
+// Yang dijaga:
+//  - edit ber-referensi memakai jalur yang membawa referensi di field yang
+//    benar: /image sinkron (`reference_images`) atau job /gpt-image
+//    (`references`) — bukan `media` milik /generate;
+//  - prompt edit ber-referensi mengandung instruksi jaga identitas, dalam
+//    bahasa prompt pengguna, tanpa mengubah perintah aslinya;
+//  - text-to-image tanpa referensi tidak berubah (jalur job lama, prompt
+//    mentah, tanpa `media`);
+//  - fallback mesin sinkron mati tetap membawa referensi yang sama.
+import test, { afterEach, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  augmentNexabotImageEditPrompt,
+  generateNexabotGptImageJob,
+  generateNexabotImageResilient,
+  nexabotImageEditRoute,
+  submitNexabot,
+} from '../src/lib/nexabot.js'
+
+const originalFetch = globalThis.fetch
+const originalObjectURL = (URL as any).createObjectURL
+
+let langkah: Array<{ status?: number; body?: unknown; contentType?: string }> = []
+let calls: { url: string; body: any; headers: any }[] = []
+
+const REF_1 = 'data:image/jpeg;base64,/9j/AAAA'
+const REF_2 = 'data:image/png;base64,iVBORw=='
+
+beforeEach(() => {
+  langkah = []
+  calls = []
+  ;(URL as any).createObjectURL = (blob: Blob) => `blob:uji-${(blob as any).size}`
+  globalThis.fetch = (async (input: any, init: any) => {
+    calls.push({ url: String(input), body: init?.body ? JSON.parse(init.body) : undefined, headers: init?.headers || {} })
+    const next = langkah.shift()
+    if (!next) throw new Error(`fetch dipanggil ke-${calls.length} tanpa langkah berikutnya`)
+    const payload = next.body == null ? undefined : (typeof next.body === 'string' ? next.body : JSON.stringify(next.body))
+    const headers: Record<string, string> = {}
+    if (next.contentType) headers['Content-Type'] = next.contentType
+    return new Response(payload, { status: next.status ?? 200, headers })
+  }) as typeof fetch
+})
+
+afterEach(() => {
+  globalThis.fetch = originalFetch
+  ;(URL as any).createObjectURL = originalObjectURL
+})
+
+const pollCepat = { baseMs: 1, maxMs: 2, random: () => 0.5, maxTotalMs: 5_000 }
+
+test('augmentasi prompt: Indonesia → instruksi jaga identitas Bahasa Indonesia', () => {
+  const hasil = augmentNexabotImageEditPrompt('pakai kacamata', 1)
+  assert.match(hasil, /Pertahankan wajah, identitas, dan penampilan orang pada foto referensi persis seperti aslinya/)
+  assert.match(hasil, /jangan mengubah orangnya menjadi orang lain/)
+  assert.ok(hasil.endsWith('pakai kacamata'), 'perintah asli dipertahankan utuh di akhir')
+})
+
+test('augmentasi prompt: Inggris → instruksi jaga identitas Bahasa Inggris; >1 ref jamak', () => {
+  const hasil = augmentNexabotImageEditPrompt('make him wear glasses', 2)
+  assert.match(hasil, /Keep the face, identity, and appearance of the person in the reference photos exactly as they are/)
+  assert.match(hasil, /do not turn them into a different person/)
+  assert.ok(hasil.endsWith('make him wear glasses'))
+
+  const satu = augmentNexabotImageEditPrompt('make him wear glasses', 1)
+  assert.match(satu, /reference photo exactly/)
+})
+
+test('augmentasi prompt: tanpa referensi prompt tidak diubah', () => {
+  assert.equal(augmentNexabotImageEditPrompt('pakai kacamata', 0), 'pakai kacamata')
+  assert.equal(augmentNexabotImageEditPrompt('  pakai kacamata  ', 0), '  pakai kacamata  ')
+})
+
+test('routing edit: cookie → job gpt-image, API key/master → /image sinkron, tanpa ref → job lama', () => {
+  assert.equal(nexabotImageEditRoute({ cookies: 'session=abc' }, 2), 'gpt-image-job')
+  assert.equal(nexabotImageEditRoute({ apiKey: 'nxb_kunci', cookies: 'session=abc' }, 1), 'gpt-image-job', 'cookie menang atas API key (authHeaders juga begitu)')
+  assert.equal(nexabotImageEditRoute({ apiKey: 'nxb_kunci' }, 1), 'image-sync')
+  assert.equal(nexabotImageEditRoute({ master: true, ticket: 42 }, 3), 'image-sync')
+  assert.equal(nexabotImageEditRoute({ apiKey: 'nxb_kunci' }, 0), 'legacy-job')
+  assert.equal(nexabotImageEditRoute({ cookies: 'session=abc' }, 0), 'legacy-job')
+  assert.equal(nexabotImageEditRoute({ master: true, ticket: 42 }, 0), 'legacy-job')
+})
+
+test('edit ber-referensi via /image sinkron membawa reference_images (bukan media)', async () => {
+  langkah = [
+    { status: 200, body: { ok: true, url: 'https://cdn.nexabot.id/x.png', model: 'nano_banana_2', credit_cost: 0.1, credit_balance: 9.9 } },
+  ]
+  const promptEdit = augmentNexabotImageEditPrompt('pakai kacamata', 2)
+  const hasil = await generateNexabotImageResilient({
+    prompt: promptEdit,
+    model: 'nano_banana_2',
+    aspect: '9:16',
+    resolution: '1K',
+    references: [REF_1, REF_2],
+  }, 'nxb_kunci')
+
+  assert.equal(hasil.ok, true)
+  assert.equal(hasil.url, 'https://cdn.nexabot.id/x.png')
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].url, /\/image$/)
+  assert.deepEqual(calls[0].body.reference_images, [REF_1, REF_2])
+  assert.equal(calls[0].body.media, undefined)
+  assert.equal(calls[0].body.prompt, promptEdit, 'prompt teraugmentasi dikirim apa adanya')
+  assert.equal(calls[0].body.model, 'nano_banana_2')
+})
+
+test('edit ber-referensi sesi cookie via job gpt-image membawa references + model', async () => {
+  langkah = [
+    { status: 200, body: { ok: true, id: 'gj-1', cost: 0.1, credit_balance: 9.9 } },
+    { status: 200, body: { ok: true, job: { status: 'completed', images: [{ url: '/api/v1/gpt-image/gj-1/download?index=0' }] } } },
+    { status: 200, body: 'PNGPNG', contentType: 'image/png' },
+  ]
+  const promptEdit = augmentNexabotImageEditPrompt('pakai kacamata', 1)
+  const hasil = await generateNexabotGptImageJob({
+    prompt: promptEdit,
+    model: 'nano_banana_2',
+    aspect: '9:16',
+    references: [REF_1],
+  }, { cookies: 'session=abc' }, { poll: pollCepat })
+
+  assert.equal(hasil.ok, true)
+  assert.equal(hasil.viaGptImageJob, true)
+  assert.match(hasil.url, /^blob:/)
+  assert.equal(calls.length, 3)
+  assert.match(calls[0].url, /\/gpt-image$/)
+  assert.deepEqual(calls[0].body.references, [REF_1])
+  assert.equal(calls[0].body.reference_images, undefined)
+  assert.equal(calls[0].body.media, undefined)
+  assert.equal(calls[0].body.model, 'nano_banana_2')
+  assert.equal(calls[0].body.prompt, promptEdit)
+  assert.equal(calls[0].headers['X-Nexabot-Cookie'], 'session=abc', 'cookie sesi diteruskan ke relay')
+})
+
+test('text-to-image tanpa referensi tidak berubah: job lama, prompt mentah, tanpa media', async () => {
+  langkah = [
+    { status: 200, body: { ok: true, job_id: 'job-1', status: 'queued', credit_cost: 0.1 } },
+  ]
+  const hasil = await submitNexabot({ mode: 'img', prompt: 'kucing oren petugas pajak' }, 'nxb_kunci')
+
+  assert.equal(hasil.ok, true)
+  assert.equal(hasil.jobId, 'job-1')
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].url, /\/submit$/)
+  assert.equal(calls[0].body.mode, 'img')
+  assert.equal(calls[0].body.prompt, 'kucing oren petugas pajak')
+  assert.equal(calls[0].body.media, undefined)
+  assert.equal(calls[0].body.reference_images, undefined)
+  assert.equal(calls[0].body.references, undefined)
+})
+
+test('fallback mesin sinkron mati tetap membawa referensi + model yang sama', async () => {
+  langkah = [
+    { status: 502, body: { ok: false, error: 'image engine initialization failed (401).', refunded: true } },
+    { status: 200, body: { ok: true, id: 'gj-2', cost: 0.1, credit_balance: 9.9 } },
+    { status: 200, body: { ok: true, job: { status: 'completed', images: [{ url: '/api/v1/gpt-image/gj-2/download?index=0' }] } } },
+    { status: 200, body: 'PNGPNG', contentType: 'image/png' },
+  ]
+  const hasil = await generateNexabotImageResilient({
+    prompt: augmentNexabotImageEditPrompt('pakai kacamata', 2),
+    model: 'nano_banana_2',
+    aspect: '9:16',
+    references: [REF_1, REF_2],
+  }, 'nxb_kunci', { poll: pollCepat })
+
+  assert.equal(hasil.ok, true)
+  assert.equal(hasil.viaJobFallback, true)
+  assert.match(calls[1].url, /\/gpt-image$/)
+  assert.deepEqual(calls[1].body.references, [REF_1, REF_2], 'referensi ikut ke jalur fallback')
+  assert.equal(calls[1].body.model, 'nano_banana_2')
+})

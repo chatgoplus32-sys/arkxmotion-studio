@@ -409,7 +409,7 @@ export default function EditImagePage() {
     addLog(`🚀 Mulai generate gambar`, 'info')
     addLog(`   Provider: ${PROVIDER_LABEL[provider]}`, 'debug')
     addLog(`   Model: ${currentModel.label}`, 'debug')
-    addLog(`   Mode: ${isSeavi ? (refFiles.length ? `Edit + ${refFiles.length} referensi` : 'Text to Image') : provider === 'nexabot' ? (refFiles.length ? `Text to Image + ${refFiles.length} referensi` : 'Text to Image') : isFreebeat ? (imgFile ? 'Edit Gambar' : 'Text to Image') : (imgFile ? 'Edit Gambar + Prompt' : 'Text to Image')}`, 'debug')
+    addLog(`   Mode: ${isSeavi ? (refFiles.length ? `Edit + ${refFiles.length} referensi` : 'Text to Image') : provider === 'nexabot' ? (refFiles.length ? `Edit + ${refFiles.length} referensi` : 'Text to Image') : isFreebeat ? (imgFile ? 'Edit Gambar' : 'Text to Image') : (imgFile ? 'Edit Gambar + Prompt' : 'Text to Image')}`, 'debug')
     addLog(`   Prompt: "${prompt.trim().slice(0, 80)}${prompt.trim().length > 80 ? '...' : ''}"`, 'debug')
 
     try {
@@ -458,43 +458,95 @@ export default function EditImagePage() {
     }
   }
 
+  /**
+   * Edit gambar NexaBot BER-REFERENSI lewat jalur yang terbukti membawa
+   * referensi ke upstream: /api/v1/image (`reference_images`) atau jalur job
+   * /api/v1/gpt-image (`references`) — dipilih dari kredensial (lihat
+   * nexabotImageEditRoute). Jalur job /generate mode=img TIDAK dipakai di
+   * sini: `media`-nya tidak terbukti dipakai upstream sebagai referensi, dan
+   * prompt mentah tanpa penjaga identitas membuat hasilnya jadi karakter lain.
+   * Prompt diaugmentasi penjaga identitas; billing tetap satu tiket yang sama
+   * (auth membawa ticket dari /deduct) dan refund saat gagal tetap jalan
+   * lewat catch handleGenerate.
+   */
+  const runNexabotReferenceEdit = async (
+    lib: any,
+    auth: any,
+    opts: { label: string; model?: string; aspect?: string; resolution?: string; imageSize?: string },
+  ) => {
+    const references: string[] = []
+    for (const f of refFiles) {
+      const small = await lib.compressForApi(f, 1024, 0.72)
+      references.push(await new Promise<string>((resolve, reject) => {
+        const r = new FileReader()
+        r.onload = () => resolve(String(r.result))
+        r.onerror = () => reject(new Error('Gagal membaca file referensi'))
+        r.readAsDataURL(small)
+      }))
+    }
+    const promptEdit = lib.augmentNexabotImageEditPrompt(prompt.trim(), references.length)
+    const route = lib.nexabotImageEditRoute(auth, references.length)
+    const jalur = route === 'gpt-image-job' ? 'GPT Image job' : '/image sinkron'
+    addLog(`[1/3] Edit ${opts.label} (${references.length} referensi) via ${jalur}...`, 'info')
+    const hasil = await lib.runWithNexabotThrottleRetry(() => (route === 'gpt-image-job'
+      ? lib.generateNexabotGptImageJob({ prompt: promptEdit, model: opts.model, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth, { onLog: (m: string) => addLog(m, 'debug') })
+      : lib.generateNexabotImageResilient({ prompt: promptEdit, model: opts.model, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth, { onLog: (m: string) => addLog(m, 'debug') })), {
+      onThrottle: (waitSeconds: number) => {
+        addLog(`Antrean generate NexaBot penuh — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
+      },
+    })
+    return hasil
+  }
+
   const handleGenerateNexabot = async () => {
-    const { submitNexabot, pollNexabotJob, downloadNexabotResult } = await import('@/lib/nexabot')
+    const lib = await import('@/lib/nexabot')
     const auth = await buildNexabotAuth()
 
-    addLog(`[1/3] 📤 Submit job ke NexaBot (text to image)...`, 'info')
-    const result = await submitNexabot({
-      mode: 'img',
-      prompt: prompt.trim(),
-    }, auth)
+    // Model lama nb:img tidak punya upstreamModel; bila ada referensi, pakai
+    // jalur referensi (model default Nano Banana 2) supaya referensi tidak
+    // lagi dibuang diam-diam. Tanpa referensi, jalur job lama tidak berubah.
+    let finalUrl: string
+    if (refFiles.length) {
+      const hasil = await runNexabotReferenceEdit(lib, auth, { label: currentModel.label })
+      finalUrl = hasil.url
+      addLog(`   ✓ Selesai!`, 'success')
+    } else {
+      const { submitNexabot, pollNexabotJob, downloadNexabotResult } = lib
+      addLog(`[1/3] 📤 Submit job ke NexaBot (text to image)...`, 'info')
+      const result = await submitNexabot({
+        mode: 'img',
+        prompt: prompt.trim(),
+      }, auth)
 
-    if (!result.ok || !result.jobId) {
-      throw new Error(result.error || 'Submit gagal')
+      if (!result.ok || !result.jobId) {
+        throw new Error(result.error || 'Submit gagal')
+      }
+
+      addLog(`   ✓ Job ID: ${result.jobId}`, 'success')
+      if (result.creditCost) addLog(`   💰 Biaya: 0.1 kredit (image)`, 'debug')
+
+      addLog(`[2/3] ⏳ Polling status...`, 'info')
+      const job = await pollNexabotJob(result.jobId, auth, (msg) => {
+        addLog(`   ${msg}`, 'debug')
+      })
+
+      if (job.status === 'failed') {
+        throw new Error(job.error || 'Job gagal')
+      }
+      addLog(`   ✓ Status: ${job.status}`, 'success')
+
+      addLog(`[3/3] 📥 Download hasil...`, 'info')
+      const dlResult = await downloadNexabotResult(result.jobId, auth)
+      if (!dlResult.ok || !dlResult.url) {
+        throw new Error(dlResult.error || 'Download gagal')
+      }
+      addLog(`   ✓ Selesai!`, 'success')
+      finalUrl = dlResult.url
     }
-
-    addLog(`   ✓ Job ID: ${result.jobId}`, 'success')
-    if (result.creditCost) addLog(`   💰 Biaya: 0.1 kredit (image)`, 'debug')
-
-    addLog(`[2/3] ⏳ Polling status...`, 'info')
-    const job = await pollNexabotJob(result.jobId, auth, (msg) => {
-      addLog(`   ${msg}`, 'debug')
-    })
-
-    if (job.status === 'failed') {
-      throw new Error(job.error || 'Job gagal')
-    }
-    addLog(`   ✓ Status: ${job.status}`, 'success')
-
-    addLog(`[3/3] 📥 Download hasil...`, 'info')
-    const dlResult = await downloadNexabotResult(result.jobId, auth)
-    if (!dlResult.ok || !dlResult.url) {
-      throw new Error(dlResult.error || 'Download gagal')
-    }
-    addLog(`   ✓ Selesai!`, 'success')
 
     const item: GalleryItem = {
       id: `editimg-${Date.now()}`,
-      url: dlResult.url,
+      url: finalUrl,
       prompt: prompt.trim(),
       provider: 'nexabot',
       model: currentModel.label,
@@ -520,67 +572,80 @@ export default function EditImagePage() {
   }
 
   const handleGenerateGpt25 = async () => {
-    // Endpoint sinkron /api/v1/image HANYA menerima API key — cookie sesi (jalur
-    // Unlimited milik server/member) ditolak 401 "API key tidak valid". Pakai
-    // jalur job /api/v1/generate mode=img lewat submitNexabot + poll + download:
-    // endpoint web itu menghormati paket Unlimited (mode_type: unlimited, 0 kredit).
-    const { submitNexabot, pollNexabotJob, downloadNexabotResult, compressForApi, runWithNexabotThrottleRetry } = await import('@/lib/nexabot')
+    // Edit BER-REFERENSI tidak lagi lewat jalur job /api/v1/generate mode=img:
+    // `media` di sana tidak terbukti dipakai upstream sebagai referensi, dan
+    // prompt mentah membuat hasilnya jadi karakter berbeda (lihat
+    // runNexabotReferenceEdit). Text-to-image murni tetap memakai jalur job
+    // lama yang sudah bagus. Catatan soal /image sinkron: upstream memang
+    // menolak cookie di sana (401) — tapi lewat RELAY, member tanpa kredensial
+    // sendiri dilayani kunci API pool server (+ tiket), dan member bersesi
+    // cookie dialihkan ke jalur job /gpt-image yang menerima cookie.
+    const lib = await import('@/lib/nexabot')
     const auth = await buildNexabotAuth()
 
     const sizeLabel = nbIsNano
       ? nbAspect
       : NB_IMAGE_SIZES.find((s) => s.v === nbImageSize)?.label ?? nbImageSize
-    addLog(`[1/3] Submit ${currentModel.label} (${sizeLabel}${nbHasResolution ? `, ${nbResolution}` : ''}${refFiles.length ? `, ${refFiles.length} referensi` : ''}) via jalur job Unlimited...`, 'info')
 
-    // Referensi dipadatkan jadi data URI lalu dikirim lewat `media` (didukung
-    // submitNexabot → /api/v1/generate), bukan `reference_images` milik /image.
-    const references: string[] = []
-    for (const f of refFiles) {
-      const small = await compressForApi(f, 1024, 0.72)
-      references.push(await new Promise<string>((resolve, reject) => {
-        const r = new FileReader()
-        r.onload = () => resolve(String(r.result))
-        r.onerror = () => reject(new Error('Gagal membaca file referensi'))
-        r.readAsDataURL(small)
-      }))
+    let finalUrl: string
+    let creditCost: number | undefined
+    let creditBalance: number | undefined
+
+    if (refFiles.length) {
+      const hasil = await runNexabotReferenceEdit(lib, auth, {
+        label: `${currentModel.label} (${sizeLabel}${nbHasResolution ? `, ${nbResolution}` : ''})`,
+        model: currentModel?.upstreamModel,
+        aspect: nbIsNano ? nbAspect : undefined,
+        resolution: nbHasResolution ? nbResolution : undefined,
+        imageSize: nbIsNano ? undefined : nbImageSize,
+      })
+      finalUrl = hasil.url
+      creditCost = hasil.creditCost
+      creditBalance = hasil.creditBalance
+      addLog(`   ✓ Selesai (model ${hasil.model ?? currentModel?.upstreamModel ?? 'default'}${hasil.viaJobFallback ? ' — via fallback job' : ''})`, 'success')
+    } else {
+      const { submitNexabot, pollNexabotJob, downloadNexabotResult, runWithNexabotThrottleRetry } = lib
+      addLog(`[1/3] Submit ${currentModel.label} (${sizeLabel}${nbHasResolution ? `, ${nbResolution}` : ''}) via jalur job Unlimited...`, 'info')
+      const submitted = await runWithNexabotThrottleRetry(() => submitNexabot({
+        mode: 'img',
+        prompt: prompt.trim(),
+        model: currentModel?.upstreamModel,
+        aspect: nbIsNano
+          ? (/^(1:1|4:5|5:4)$/.test(nbAspect) ? 1 : /^(9:16|3:4|2:3|1:4|1:8)$/.test(nbAspect) ? 5 : 2)
+          : undefined,
+      }, auth), {
+        onThrottle: (waitSeconds) => {
+          addLog(`Antrean generate NexaBot penuh — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
+        },
+      })
+
+      if (!submitted.ok || !submitted.jobId) {
+        throw new Error(submitted.error || 'Submit gambar gagal')
+      }
+      addLog(`   ✓ Job ID: ${submitted.jobId}`, 'success')
+
+      addLog(`[2/3] Polling status...`, 'info')
+      const job = await pollNexabotJob(submitted.jobId, auth, (msg) => addLog(`   ${msg}`, 'debug'))
+      if (job.status === 'failed') throw new Error(job.error || 'Job gambar gagal')
+      addLog(`   ✓ Status: ${job.status}`, 'success')
+
+      addLog(`[3/3] Download hasil...`, 'info')
+      const dlResult = await downloadNexabotResult(submitted.jobId, auth)
+      if (!dlResult.ok || !dlResult.url) throw new Error(dlResult.error || 'Download gambar gagal')
+      finalUrl = dlResult.url
+      creditCost = submitted.creditCost
+      creditBalance = submitted.creditBalance
+      addLog(`   ✓ Selesai (model ${currentModel?.upstreamModel ?? 'default'})`, 'success')
     }
 
-    const submitted = await runWithNexabotThrottleRetry(() => submitNexabot({
-      mode: 'img',
-      prompt: prompt.trim(),
-      model: currentModel?.upstreamModel,
-      aspect: nbIsNano
-        ? (/^(1:1|4:5|5:4)$/.test(nbAspect) ? 1 : /^(9:16|3:4|2:3|1:4|1:8)$/.test(nbAspect) ? 5 : 2)
-        : undefined,
-      media: references.length ? references : undefined,
-    }, auth), {
-      onThrottle: (waitSeconds) => {
-        addLog(`Antrean generate NexaBot penuh — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
-      },
-    })
-
-    if (!submitted.ok || !submitted.jobId) {
-      throw new Error(submitted.error || 'Submit gambar gagal')
+    if (!finalUrl.startsWith('blob:')) {
+      try {
+        const dl = await fetch(finalUrl)
+        if (dl.ok) finalUrl = URL.createObjectURL(await dl.blob())
+      } catch { /* pakai URL upstream kalau unduhan gagal */ }
     }
-    addLog(`   ✓ Job ID: ${submitted.jobId}`, 'success')
 
-    addLog(`[2/3] Polling status...`, 'info')
-    const job = await pollNexabotJob(submitted.jobId, auth, (msg) => addLog(`   ${msg}`, 'debug'))
-    if (job.status === 'failed') throw new Error(job.error || 'Job gambar gagal')
-    addLog(`   ✓ Status: ${job.status}`, 'success')
-
-    addLog(`[3/3] Download hasil...`, 'info')
-    const dlResult = await downloadNexabotResult(submitted.jobId, auth)
-    if (!dlResult.ok || !dlResult.url) throw new Error(dlResult.error || 'Download gambar gagal')
-
-    let finalUrl = dlResult.url
-    try {
-      const dl = await fetch(dlResult.url)
-      if (dl.ok) finalUrl = URL.createObjectURL(await dl.blob())
-    } catch { /* pakai URL upstream kalau unduhan gagal */ }
-
-    addLog(`   ✓ Selesai (model ${currentModel?.upstreamModel ?? 'default'})`, 'success')
-    addLog(`   Biaya: ${submitted.creditCost ?? 0.1} kredit${submitted.creditBalance != null ? ` — sisa saldo ${submitted.creditBalance}` : ''}`, 'debug')
+    addLog(`   Biaya: ${creditCost ?? 0.1} kredit${creditBalance != null ? ` — sisa saldo ${creditBalance}` : ''}`, 'debug')
 
     const item: GalleryItem = {
       id: `editimg-${Date.now()}`,
