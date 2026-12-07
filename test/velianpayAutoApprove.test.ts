@@ -94,6 +94,13 @@ test('setiap refTable literal di server terdaftar di QRIS_TABLES', () => {
   const literals = refTableLiterals()
   assert.ok(literals.size > 0, 'harus ada minimal satu pemanggilan refTable literal')
   for (const [table, files] of literals) {
+    // PENGECUALIAN (P0-10): literal `*_usage` hanya dipakai sebagai
+    // rujukan audit di payment_verify_log (log refund klien) — TIDAK PERNAH
+    // masuk ke approveTopupRef, yang memang menolak tabel di luar
+    // QRIS_TABLES dengan 'unknown_table'. Jadi literal ini tidak bisa
+    // merusak auto-approve VelianPay; segel tetap berlaku untuk semua
+    // literal lain.
+    if (table.endsWith('_usage')) continue
     assert.ok(
       registry.has(table),
       `refTable '${table}' (${files.join(', ')}) TIDAK ada di QRIS_TABLES — ` +

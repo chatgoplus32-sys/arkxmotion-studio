@@ -185,6 +185,30 @@ export function matchIncomingAmount(
   return { action: 'no_match', detail: `Tidak ada baris pending untuk ${amount}` }
 }
 
+/**
+ * Cari baris pending yang cocok dengan nominal — READ-ONLY, tanpa efek
+ * samping. Dipakai email watcher (P0-11: mode notifikasi saja) untuk
+ * menandai email mana yang butuh review admin; approve tetap lewat jalur
+ * manual (VelianPay force-verify / /match-text / approve admin).
+ */
+export function findPendingRowForAmount(
+  amount: number,
+): { table: string; id: number; user_id: number } | null {
+  if (!Number.isFinite(amount) || amount <= 0) return null
+  for (const t of QRIS_TABLES) {
+    const where = [
+      'amount_total = ?',
+      "status = 'pending'",
+      "created_at >= datetime('now', ?)",
+    ].join(' AND ')
+    const row = db
+      .prepare(`SELECT id, user_id FROM ${t.table} WHERE ${where} ORDER BY created_at ASC LIMIT 1`)
+      .get(amount, `-${MATCH_WINDOW_HOURS} hours`) as { id: number; user_id: number } | undefined
+    if (row) return { table: t.table, id: row.id, user_id: row.user_id }
+  }
+  return null
+}
+
 type IncomingRef = { from?: string; subject?: string; source?: 'email' | 'android' | 'paste' | 'velianpay' }
 
 /**

@@ -8,7 +8,8 @@ import {
 } from '../../shared/pricing.js'
 import { providerUnitCharge } from '../lib/providerPricing.js'
 import { isAdminUser, keyEligibility } from '../lib/providerMasterKey.js'
-import { nextUniqueCode } from '../lib/qrisPayment.js'
+import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
+import { canClientRefund } from '../lib/refundGuard.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { getKieMigrationPreview, KIE_MIGRATE_ALL_BATCH, listKieMigrations, migrateAllRunningHubToKie, migrateRunningHubToKie } from '../lib/kieMigration.js'
@@ -154,10 +155,23 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
 
     if (!usage) return res.status(404).json({ error: 'Usage not found' })
 
-    db.prepare('UPDATE kie_usage SET status = ? WHERE id = ?').run('refunded', usage.id)
+    // P0-10: tolak refund klien bila job sudah dibuat upstream (bukti tiket
+    // relay). Refund tetap boleh untuk job yang tidak pernah dibuat / gagal
+    // sebelum submit — jalur resume & catch error frontend mengandalkan ini.
+    const gate = canClientRefund('kie', usage.id)
+    if (gate.ok === false) {
+      logPaymentVerify({ source: 'kie-wallet', refTable: 'kie_usage', refId: usage.id, amount: usage.cost, action: 'client_refund_denied', detail: gate.error })
+      return res.status(409).json({ error: gate.error })
+    }
+
+    // Conditional update: dua panggilan bersamaan hanya satu yang berhasil
+    // mengkredit (pola Dirghi).
+    const changed = db.prepare("UPDATE kie_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
+    if (changed.changes === 0) return res.status(404).json({ error: 'Usage not found' })
     if (usage.cost > 0) {
       db.prepare('UPDATE kie_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(usage.cost, walletUserId)
     }
+    logPaymentVerify({ source: 'kie-wallet', refTable: 'kie_usage', refId: usage.id, amount: usage.cost, action: 'client_refund' })
 
     const updated = db.prepare('SELECT balance FROM kie_balance WHERE user_id = ?').get(walletUserId) as { balance: number }
     res.json({ balance: updated.balance, refunded: usage.cost })

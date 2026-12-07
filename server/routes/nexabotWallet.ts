@@ -47,7 +47,8 @@ import {
   type NexabotPricingField,
 } from '../../shared/pricing.js'
 import { serverAccounts, serverCookieEligible, serverKeyEligible } from '../lib/nexabotAccounts.js'
-import { nextUniqueCode } from '../lib/qrisPayment.js'
+import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
+import { canClientRefund } from '../lib/refundGuard.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
 import { clearNexabotLanes } from '../../shared/nexabotProxy.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
@@ -547,6 +548,15 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
 
     if (!usage) return res.status(404).json({ error: 'Usage not found' })
 
+    // P0-10: tolak refund klien bila job sudah dibuat upstream (bukti tiket
+    // relay). Refund tetap boleh untuk job yang tidak pernah dibuat / gagal
+    // sebelum submit — jalur resume & catch error frontend mengandalkan ini.
+    const gate = canClientRefund('nexabot', usage.id)
+    if (gate.ok === false) {
+      logPaymentVerify({ source: 'nexabot-wallet', refTable: 'nexabot_usage', refId: usage.id, amount: usage.cost, action: 'client_refund_denied', detail: gate.error })
+      return res.status(409).json({ error: gate.error })
+    }
+
     // Usage ber-cost 0 (paket Unlimited) tidak mengembalikan uang apa pun, jadi
     // jendela ini tidak berlaku — menandainya refunded hanya merapikan riwayat.
     if (usage.cost > 0 && usage.age_ms > NEXABOT_REFUND_WINDOW_MS) {
@@ -556,12 +566,16 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
       })
     }
 
-    db.prepare('UPDATE nexabot_usage SET status = ? WHERE id = ?').run('refunded', usage.id)
+    // Conditional update: dua panggilan bersamaan hanya satu yang berhasil
+    // mengkredit (pola Dirghi).
+    const changed = db.prepare("UPDATE nexabot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
+    if (changed.changes === 0) return res.status(404).json({ error: 'Usage not found' })
     // Usage dari paket Unlimited ber-cost 0 → tidak ada yang perlu dikembalikan,
     // tapi tetap ditandai refunded supaya tidak dihitung sebagai generate sukses.
     if (usage.cost > 0) {
       db.prepare('UPDATE nexabot_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(usage.cost, walletUserId)
     }
+    logPaymentVerify({ source: 'nexabot-wallet', refTable: 'nexabot_usage', refId: usage.id, amount: usage.cost, action: 'client_refund' })
 
     const updated = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(walletUserId) as { balance: number }
     res.json({ balance: updated.balance, refunded: usage.cost })
