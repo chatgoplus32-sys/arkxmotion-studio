@@ -145,6 +145,9 @@ jobs:
               sshpass -p "$OLD_PASS" scp -P 22 -o StrictHostKeyChecking=no "$OLD_USER@$OLD_HOST:/opt/arkxmotion-studio/data/arkxmotion.db" "$APP_DIR/data/arkxmotion.db" || echo "DB TIDAK TERSALIN — aplikasi akan mulai dengan DB kosong."
             fi
             ls -la "$APP_DIR/.env" "$APP_DIR/data/arkxmotion.db" || true
+            echo "--- isi .env hasil salinan (hanya NAMA kunci + jumlah, TANPA nilai) ---"
+            echo ".env: $(wc -c < "$APP_DIR/.env") byte, $(grep -c '^[A-Za-z_0-9]*=' "$APP_DIR/.env" || true) variabel"
+            cut -d= -f1 "$APP_DIR/.env" | tr '\n' ' '; echo ""
             echo "--- cek integritas DB (gagal = berhenti, jangan lanjut) ---"
             if [ ! -f "$APP_DIR/data/arkxmotion.db" ]; then
               echo "❌ File database tidak ada setelah disalin dari VPS lama."
