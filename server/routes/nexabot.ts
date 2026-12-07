@@ -447,9 +447,10 @@ function bolehBacaDenganKunciInduk(req: Request): { ok: boolean; reason: string 
  * sebagai cadangan.
  *
  * `kunciSaja` membalik urutan itu untuk endpoint yang MENOLAK sesi web
- * (/api/v1/api, /api/v1/api/credit): cookie di sana dijawab 401 "API key tidak
- * valid", jadi memakainya lebih dulu berarti setiap request membayar satu 401
- * plus satu percobaan ulang.
+ * (/api/v1/api, /api/v1/api/credit, /api/v1/image — dokumen resmi NexaBot:
+ * /image hanya menerima `x-api-key` / `Authorization: Bearer`): cookie di
+ * sana dijawab 401 "API key tidak valid", jadi memakainya lebih dulu berarti
+ * setiap request membayar satu 401 plus satu percobaan ulang.
  */
 function kredensialAkun(
   akun: ServerAccount,
@@ -1655,7 +1656,10 @@ const RESOLUTION_ENUM = new Set(['0.5K', '1K', '2K', '4K'])
 const IMAGE_SIZE_ENUM = new Set(['landscape_4_3', 'landscape_16_9', 'square_hd', 'square', 'portrait_4_3', 'portrait_16_9', 'auto'])
 
 router.post('/image', async (req: Request, res: Response) => {
-  const auth = resolveUpstreamAuth(req, { membuatJob: true })
+  // Dokumen resmi NexaBot: /api/v1/image HANYA menerima API key
+  // (x-api-key / Bearer) — sesi cookie dijawab 401 "API key tidak valid".
+  // Tanpa kunciSaja, relay mengirim cookie pool lebih dulu dan selalu 401.
+  const auth = resolveUpstreamAuth(req, { membuatJob: true, kunciSaja: true })
   if (auth.antrean) {
     return res.status(429).json({
       ok: false,
@@ -1710,7 +1714,8 @@ router.post('/image', async (req: Request, res: Response) => {
       typeof body.image_size === 'string' && IMAGE_SIZE_ENUM.has(body.image_size) ? body.image_size : 'landscape_4_3'
   }
 
-  // `references` (nama lama klien) juga diterima, dipetakan ke dokumentasi.
+  // `references` (nama lama klien) juga diterima, dipetakan ke dokumentasi:
+  // upstream resmi memakai `images` (alias `refs`) — BUKAN `reference_images`.
   const rawRefs = Array.isArray(body.reference_images) ? body.reference_images : (Array.isArray(body.references) ? body.references : [])
   const refs: string[] = []
   for (const ref of rawRefs) {
@@ -1720,7 +1725,7 @@ router.post('/image', async (req: Request, res: Response) => {
     const isHttps = /^https:\/\/\S+$/i.test(ref) && ref.length <= 4096
     if (isDataUri || isHttps) refs.push(ref)
   }
-  if (refs.length) upstreamBody.reference_images = refs
+  if (refs.length) upstreamBody.images = refs
 
   console.log(`[nexabot-local] POST /api/v1/image (model: ${modelRaw}, refs: ${refs.length})`)
 
