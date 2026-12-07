@@ -10,7 +10,57 @@ import {
   DEFAULT_NARASI_VOICE,
   isNarasiVoiceId,
   pastikanKarakterKonsisten,
+  MAKS_TOKOH_DRACIN,
+  MIN_TOKOH_DRACIN,
+  MAKS_JUDUL_DRACIN,
+  GAYA_DRACIN,
+  MAKS_ARAH_LANJUTAN,
+  DRACIN_BIBLE_KEY,
+  DRACIN_HISTORY_KEY,
+  buatBibleDracinKosong,
+  buatTokohDracinKosong,
+  cariSuaraDracinBelumDipakai,
+  validasiDracinBible,
+  parseDracinBible,
+  parseDracinHistory,
+  susunBibleTeks,
+  tempelBibleKePromptVideo,
+  pastikanGayaDracin,
+  peranDracinUntukJumlah,
+  peranDracinLanjutan,
+  potongArahLanjutan,
+  potongRingkasanEpisode,
+  satuKalimat,
+  ringkasEpisodeUntukContinue,
+  susunKonteksContinue,
+  suaraUntukSpeakerDracin,
+  type DracinBible,
+  type DracinEpisode,
+  type DracinHistory,
 } from '../src/lib/omniScript.js'
+
+const bibleContoh = (): DracinBible => ({
+  judul: 'Cinta di Balik Kontrak',
+  logline: 'CEO dingin menikah kontrak dengan gadis miskin, lalu jatuh cinta sungguhan.',
+  trope: 'CEO dingin + gadis miskin',
+  tokoh: [
+    { nama: 'Arka', peran: 'CEO dingin', umur: '28 tahun', penampilan: 'Rambut hitam rapi, mata tajam, tinggi 185 cm', pakaianKhas: 'Setelan jas abu gelap', sifat: 'Dingin tapi perhatian', suara: 'Kore' },
+    { nama: 'Nara', peran: 'Gadis miskin', umur: '24 tahun', penampilan: 'Rambut panjang cokelat, mata besar, tinggi 165 cm', pakaianKhas: 'Blus putih dan rok krem', sifat: 'Ceria dan keras kepala', suara: 'Leda' },
+  ],
+  narator: 'Achernar',
+})
+
+const episodeContoh = (nomor: number, judul = 'Cinta di Balik Kontrak'): DracinEpisode => ({
+  episode: nomor,
+  judul,
+  logline: 'CEO dingin menikah kontrak dengan gadis miskin.',
+  ringkasan: `Episode ${nomor}: Arka dan Nara semakin dekat. Rahasia masa lalu mulai terungkap.`,
+  cliffhanger: 'Pintu terbuka, dan sosok dari masa lalu Arka berdiri di ambang.',
+  scenes: [
+    { scene: 1, role: 'Hook', speaker: 'Narator', voice: 'Achernar', voiceover: 'Malam itu, kontrak itu hampir terbakar.', visual: 'Ruang kerja mewah di malam hari.', video_prompt: 'A luxurious office at night, cinematic camera movement.' },
+    { scene: 2, role: 'Pertemuan', speaker: 'Nara', voice: 'Leda', voiceover: 'Kau tidak bisa terus mengatur hidupku, Arka.', visual: 'Nara menatap Arka di lobi kantor.', video_prompt: 'A young woman confronts a CEO in a lobby.' },
+  ],
+})
 
 test('hitung kata mengabaikan spasi berlebih', () => {
   assert.equal(hitungKataOmni('  Halo   teman  semua '), 3)
@@ -81,4 +131,187 @@ test('karakter konsisten: instruksi ditempel sekali dan idempoten', () => {
   assert.match(sekali, /Character consistency: the main character must be exactly/)
   assert.match(sekali, /same face, same hairstyle, same outfit/)
   assert.equal(pastikanKarakterKonsisten(sekali), sekali)
+})
+
+// ============================================================================
+// MODE DRACIN
+// ============================================================================
+
+test('dracin: konstanta dan kunci localStorage', () => {
+  assert.equal(MIN_TOKOH_DRACIN, 2)
+  assert.equal(MAKS_TOKOH_DRACIN, 3)
+  assert.equal(MAKS_JUDUL_DRACIN, 5)
+  assert.equal(GAYA_DRACIN, 'Dracin Sinematik')
+  assert.equal(MAKS_ARAH_LANJUTAN, 300)
+  assert.equal(DRACIN_BIBLE_KEY, 'arkxHealthDracinBible')
+  assert.equal(DRACIN_HISTORY_KEY, 'arkxHealthDracinHistory')
+})
+
+test('dracin: bible kosong berisi 2 tokoh dengan suara berbeda dari narator', () => {
+  const bible = buatBibleDracinKosong()
+  assert.equal(bible.tokoh.length, 2)
+  assert.equal(bible.narator, DEFAULT_NARASI_VOICE)
+  const suara = [bible.narator, ...bible.tokoh.map((t) => t.suara)]
+  assert.equal(new Set(suara).size, suara.length)
+  assert.equal(validasiDracinBible(bible).ok, false, 'bible kosong belum valid untuk generate')
+  assert.equal(buatTokohDracinKosong('Kore').suara, 'Kore')
+  assert.equal(cariSuaraDracinBelumDipakai(['Achernar', 'Kore']), 'Sulafat')
+})
+
+test('dracin: validasi bible menolak tokoh kurang/lebih dan suara dobel', () => {
+  const bible = bibleContoh()
+  assert.deepEqual(validasiDracinBible(bible), { ok: true, masalah: [] })
+
+  const kurang = { ...bible, tokoh: bible.tokoh.slice(0, 1) }
+  assert.equal(validasiDracinBible(kurang).ok, false)
+
+  const lebih = { ...bible, tokoh: [...bible.tokoh, buatTokohDracinKosong('Fenrir'), buatTokohDracinKosong('Zephyr')] }
+  assert.equal(validasiDracinBible(lebih).ok, false)
+
+  const suaraSama = { ...bible, tokoh: bible.tokoh.map((t) => ({ ...t, suara: 'Kore' as const })) }
+  const hasilSama = validasiDracinBible(suaraSama)
+  assert.equal(hasilSama.ok, false)
+  assert.ok(hasilSama.masalah.some((m) => /beda suara/.test(m)))
+
+  const suaraNaratorSama = { ...bible, narator: 'Kore' as const }
+  assert.equal(validasiDracinBible(suaraNaratorSama).ok, false)
+
+  const suaraTidakValid = { ...bible, tokoh: bible.tokoh.map((t, i) => (i === 0 ? { ...t, suara: 'SuaraTidakAda' } : t)) }
+  assert.equal(validasiDracinBible(suaraTidakValid as never).ok, false)
+
+  const tanpaJudul = { ...bible, judul: '' }
+  assert.equal(validasiDracinBible(tanpaJudul).ok, false)
+  assert.equal(validasiDracinBible(null).ok, false)
+  assert.equal(validasiDracinBible('bukan bible').ok, false)
+})
+
+test('dracin: parse bible dari storage memperbaiki suara tidak valid/dobel', () => {
+  const rusak = { ...bibleContoh(), tokoh: bibleContoh().tokoh.map((t) => ({ ...t, suara: 'SuaraTidakAda' })), narator: 'JugaTidakAda' }
+  const hasil = parseDracinBible(rusak as never)
+  assert.ok(hasil)
+  assert.ok(isNarasiVoiceId(hasil!.narator))
+  const suara = [hasil!.narator, ...hasil!.tokoh.map((t) => t.suara)]
+  assert.equal(new Set(suara).size, suara.length)
+  assert.equal(parseDracinBible(null), null)
+  assert.equal(parseDracinBible({ ...bibleContoh(), tokoh: [] }), null)
+})
+
+test('dracin: susunBibleTeks deterministik dan memuat semua tokoh', () => {
+  const bible = bibleContoh()
+  const sekali = susunBibleTeks(bible)
+  assert.equal(sekali, susunBibleTeks(bible))
+  assert.match(sekali, /Cinta di Balik Kontrak/)
+  assert.match(sekali, /Tokoh 1: Arka \(CEO dingin, 28 tahun\)/)
+  assert.match(sekali, /Tokoh 2: Nara \(Gadis miskin, 24 tahun\)/)
+  assert.match(sekali, /Setelan jas abu gelap/)
+})
+
+test('dracin: tempel bible ke prompt video idempoten dan tidak terbuang oleh Narasi Bebas', () => {
+  const bibleTeks = susunBibleTeks(bibleContoh())
+  const prompt = 'A CEO walks into a lobby, cinematic camera movement.'
+  const sekali = tempelBibleKePromptVideo(prompt, bibleTeks)
+  assert.match(sekali, /Use ONLY these character descriptions verbatim/)
+  assert.ok(sekali.includes(bibleTeks))
+  assert.equal(tempelBibleKePromptVideo(sekali, bibleTeks), sekali)
+  // Bible bukan baris voiceover — susunPromptVideoNarasiBebas tidak boleh membuangnya.
+  const tanpaSuara = susunPromptVideoNarasiBebas(sekali)
+  assert.ok(tanpaSuara.includes(bibleTeks), 'bible tidak boleh hilang saat prompt dibersihkan dari suara')
+  assert.equal(tempelBibleKePromptVideo('', bibleTeks), `${bibleTeks}\nUse ONLY these character descriptions verbatim. Do not change, rename, redesign, or swap any character.`)
+})
+
+test('dracin: pastikanGayaDracin menambah gaya bila belum disebut', () => {
+  assert.equal(pastikanGayaDracin(''), 'Dracin Sinematik animation.')
+  assert.equal(pastikanGayaDracin('Dracin Sinematik animation. A lobby.'), 'Dracin Sinematik animation. A lobby.')
+  assert.match(pastikanGayaDracin('A lobby, cinematic.'), /^Dracin Sinematik animation\. A lobby/)
+})
+
+test('dracin: peran scene berurutan untuk 3/4/6 scene dan lanjutan selalu 6', () => {
+  assert.deepEqual(peranDracinUntukJumlah(6), ['Hook', 'Pertemuan', 'Konflik', 'Salah Paham', 'Pengakuan', 'Cliffhanger'])
+  assert.deepEqual(peranDracinUntukJumlah(4), ['Hook', 'Pertemuan', 'Konflik', 'Cliffhanger'])
+  assert.deepEqual(peranDracinUntukJumlah(3), ['Hook', 'Konflik', 'Cliffhanger'])
+  assert.equal(peranDracinUntukJumlah(6)[5], 'Cliffhanger')
+  assert.deepEqual(peranDracinLanjutan(), [
+    'Hook (dari cliffhanger sebelumnya)',
+    'Perkembangan',
+    'Konflik Baru',
+    'Salah Paham / Pengungkapan',
+    'Pengakuan / Keputusan',
+    'Cliffhanger Baru',
+  ])
+})
+
+test('dracin: arah lanjutan dibatasi 300 karakter di batas kata', () => {
+  assert.equal(potongArahLanjutan(''), '')
+  assert.equal(potongArahLanjutan('fokus ke rahasia'), 'fokus ke rahasia')
+  const panjang = `kata ${'panjang '.repeat(60)}akhir`
+  const hasil = potongArahLanjutan(panjang)
+  assert.ok(hasil.length <= MAKS_ARAH_LANJUTAN)
+  assert.ok(!hasil.endsWith('pan'), 'tidak boleh terpotong di tengah kata')
+})
+
+test('dracin: ringkasan episode dipotong 600 karakter dan satu kalimat diambil', () => {
+  assert.equal(potongRingkasanEpisode('pendek'), 'pendek')
+  const panjang = 'kata '.repeat(200).trim()
+  assert.ok(potongRingkasanEpisode(panjang).length <= 601)
+  assert.equal(satuKalimat('Kalimat pertama. Kalimat kedua!'), 'Kalimat pertama.')
+  assert.equal(satuKalimat(''), '')
+})
+
+test('dracin: suara scene mengikuti pembicara, fallback ke narator', () => {
+  const bible = bibleContoh()
+  assert.equal(suaraUntukSpeakerDracin(bible, 'Arka'), 'Kore')
+  assert.equal(suaraUntukSpeakerDracin(bible, 'Nara'), 'Leda')
+  assert.equal(suaraUntukSpeakerDracin(bible, 'Narator'), 'Achernar')
+  assert.equal(suaraUntukSpeakerDracin(bible, 'TokohTidakAda'), 'Achernar')
+  assert.equal(suaraUntukSpeakerDracin(bible, undefined), 'Achernar')
+})
+
+test('dracin: konteks continue memuat cliffhanger terakhir, bukan semua voiceover lama', () => {
+  const bible = bibleContoh()
+  const history: DracinHistory = {
+    judul: bible.judul,
+    logline: bible.logline,
+    bible,
+    episode: [1, 2, 3, 4, 5].map((n) => episodeContoh(n)),
+  }
+  const konteks = susunKonteksContinue(history)
+  assert.equal(konteks, susunKonteksContinue(history), 'konteks harus deterministik')
+  assert.ok(konteks.includes(bible.judul))
+  assert.ok(konteks.includes(susunBibleTeks(bible)))
+  // Cliffhanger episode terakhir harus ada; voiceover episode lama tidak dikirim lengkap.
+  assert.ok(konteks.includes('sosok dari masa lalu Arka berdiri di ambang'))
+  assert.ok(konteks.includes('Ep 5 - Cinta di Balik Kontrak'))
+  assert.ok(konteks.includes('Ringkasan episode lama'), 'episode lama diringkas satu kalimat')
+  assert.ok(konteks.includes('Jangan mengulang plot'), 'larangan mengulang plot harus ada')
+  assert.ok(konteks.includes('Jangan mengubah judul/logline'), 'larangan mengubah judul harus ada')
+  // Episode lama hanya 1 kalimat ringkasan, bukan ringkasan lengkapnya.
+  assert.ok(!konteks.includes('Episode 1: Arka dan Nara semakin dekat. Rahasia masa lalu mulai terungkap.'), 'ringkasan lengkap episode lama tidak boleh dikirim')
+})
+
+test('dracin: konteks continue memakai arah lanjutan bila diisi', () => {
+  const history: DracinHistory = { judul: 'Cinta di Balik Kontrak', logline: 'Logline.', bible: bibleContoh(), episode: [episodeContoh(1)] }
+  const konteks = susunKonteksContinue(history, 'fokus ke rahasia masa lalu Arka')
+  assert.ok(konteks.includes('fokus ke rahasia masa lalu Arka'))
+  assert.ok(!susunKonteksContinue(history).includes('Instruksi user'), 'tanpa arah, tidak ada bagian instruksi user')
+})
+
+test('dracin: parse riwayat membuang episode berjudul lain', () => {
+  const history: DracinHistory = {
+    judul: 'Cinta di Balik Kontrak',
+    logline: 'Logline.',
+    bible: bibleContoh(),
+    episode: [episodeContoh(1), episodeContoh(2, 'Judul Lain')],
+  }
+  const hasil = parseDracinHistory(history)
+  assert.ok(hasil)
+  assert.equal(hasil!.episode.length, 1)
+  assert.equal(hasil!.episode[0].episode, 1)
+  assert.equal(parseDracinHistory(null), null)
+  assert.equal(parseDracinHistory({ ...history, judul: '' }), null)
+})
+
+test('dracin: ringkas episode memuat nomor, judul, dan cliffhanger', () => {
+  const ringkas = ringkasEpisodeUntukContinue(episodeContoh(2))
+  assert.ok(ringkas.startsWith('Ep 2 - Cinta di Balik Kontrak:'))
+  assert.ok(ringkas.includes('sosok dari masa lalu Arka'))
 })

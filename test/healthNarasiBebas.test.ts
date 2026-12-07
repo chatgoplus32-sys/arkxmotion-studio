@@ -26,8 +26,10 @@ const NARASI_FN = PAGE.slice(narasiAt, affiliateAt)
 const TOPIK_FN = PAGE.slice(topikAt, narasiAt)
 
 // 1. Mode baru ada, default-nya tetap mode topik (mode lama tidak berubah).
+// (Diperbarui 2026-12-07: union mode bertambah 'dracin' — lihat
+// test/healthDracin.test.ts. Default tetap 'topik'.)
 test('mode narasi bebas: ada toggle mode, default tetap topik', () => {
-  assert.ok(PAGE.includes("useState<'topik' | 'narasi'>('topik')"), 'default mode harus topik')
+  assert.ok(PAGE.includes("useState<'topik' | 'narasi' | 'dracin'>('topik')"), 'default mode harus topik')
   assert.ok(PAGE.includes('Narasi Bebas'), 'label mode Narasi Bebas tidak ditemukan')
   assert.ok(PAGE.includes('Tema apa pun · tempel narasi'), 'penanda tema apa pun tidak ditemukan')
   assert.ok(PAGE.includes('aria-label="Mode pembuatan scene"'), 'radiogroup mode tidak ditemukan')
@@ -140,8 +142,10 @@ test('gaya remotion: bukan render sungguhan — komentar batasan harus ada', () 
 })
 
 // 13. Tombol video di mode narasi tidak bisa dipakai sebelum scene dibuat.
+// (Diperbarui 2026-12-07: kunci yang sama berlaku untuk mode Dracin —
+ // lihat test/healthDracin.test.ts.)
 test('mode narasi bebas: tombol video terkunci sebelum scene dibuat', () => {
-  assert.ok(PAGE.includes("omniMode === 'narasi' ? true : !omniIdea.trim()"), 'tombol video tidak dikunci di mode narasi tanpa scene')
+  assert.ok(PAGE.includes("(omniMode === 'narasi' || omniMode === 'dracin') ? true : !omniIdea.trim()"), 'tombol video tidak dikunci di mode narasi/dracin tanpa scene')
   assert.ok(PAGE.includes('Buat Narasi & Prompt dulu untuk membuat video'), 'label tombol video mode narasi tidak ditemukan')
   assert.ok(PAGE.includes("omniMode === 'topik' && omniScenes.length > 0"), 'tombol 1 video dari ide harusnya hanya di mode topik')
 })
@@ -184,7 +188,9 @@ test('mode narasi bebas: satu suara natural yang sama untuk semua scene', () => 
   assert.ok(PAGE.includes('Satu suara natural ini dipakai untuk semua scene'), 'penjelasan konsistensi suara tidak ditemukan')
   assert.ok(PAGE.includes("fetch('/api/tts'"), 'voice-over tetap tidak memakai endpoint TTS server')
   assert.ok(PAGE.includes("delivery: 'natural'"), 'delivery voice-over harus natural')
-  assert.ok(PAGE.includes('buatVoiceoverNarasi(scene.voiceover, voiceTetap)'), 'semua scene harus memakai voice tetap yang sama')
+  // (Diperbarui 2026-12-07: suara per scene kini lewat voiceScene — narasi
+  // memakai voice tetap yang sama, Dracin memakai suara pembicara.)
+  assert.ok(PAGE.includes('buatVoiceoverNarasi(scene.voiceover, voiceScene)'), 'semua scene harus memakai voice yang dikunci saat batch')
   assert.ok(PAGE.includes('omniBatchVoiceRef.current = voiceBatch'), 'voice batch tidak dikunci saat batch dimulai')
   assert.ok(PAGE.includes('replaceVideoAudioFFmpeg('), 'audio bawaan video tidak diganti dengan voice-over tetap')
   assert.ok(PAGE.includes('susunPromptVideoNarasiBebas(scene.video_prompt)'), 'prompt batch Narasi Bebas harus tanpa suara bawaan model')
@@ -192,7 +198,7 @@ test('mode narasi bebas: satu suara natural yang sama untuk semua scene', () => 
 
 test('mode narasi bebas: TTS disiapkan sebelum saldo video dipotong', () => {
   const loopAt = PAGE.indexOf('const runOmniBatchLoop')
-  const ttsAt = PAGE.indexOf('buatVoiceoverNarasi(scene.voiceover, voiceTetap)', loopAt)
+  const ttsAt = PAGE.indexOf('buatVoiceoverNarasi(scene.voiceover, voiceScene)', loopAt)
   const videoAt = PAGE.indexOf('const hasil = await runOmniBatchScene', loopAt)
   assert.ok(loopAt > 0 && ttsAt > loopAt && videoAt > ttsAt, 'TTS harus disiapkan sebelum generate video berbayar')
 })

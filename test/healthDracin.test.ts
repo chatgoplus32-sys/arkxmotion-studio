@@ -1,0 +1,134 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+const PAGE = readFileSync(path.join(ROOT, 'src/pages/HealthAnimPage.tsx'), 'utf8')
+
+/**
+ * Mode Dracin di ARKX Animasi (2026-12-07): Narasi Bebas versi drama Cina
+ * Indonesia — 5 ide judul (pilih 1, dikunci), Character Bible 2-3 tokoh,
+ * narasi maks 6 scene x 15 detik = 90 detik per episode, bisa continue ke
+ * episode berikutnya dengan judul + karakter yang sama. Guard source-level
+ * supaya perilaku baru tidak hilang diam-diam; mode topik dan narasi yang
+ * sudah ada tidak boleh berubah perilakunya. Tidak ada browser di sini —
+ * generate video sungguhan tetap tugas manual setelah deploy.
+ */
+
+// Potongan sumber per fungsi, supaya assert tidak salah sasaran.
+const petakanAt = PAGE.indexOf('const petakanSceneDracin')
+const dracinJudulAt = PAGE.indexOf('const generateDracinJudul')
+const dracinScenesAt = PAGE.indexOf('const generateDracinScenes')
+const dracinContinueAt = PAGE.indexOf('const generateDracinContinue')
+const affiliateAt = PAGE.indexOf('const generateAffiliateIdeas')
+assert.ok(petakanAt > 0 && dracinJudulAt > petakanAt, 'fungsi petakanSceneDracin tidak ditemukan')
+assert.ok(dracinJudulAt > 0 && dracinScenesAt > dracinJudulAt, 'fungsi generateDracinJudul tidak ditemukan')
+assert.ok(dracinContinueAt > dracinScenesAt && affiliateAt > dracinContinueAt, 'fungsi generateDracinContinue tidak ditemukan')
+const DRACIN_PETAKAN_FN = PAGE.slice(petakanAt, dracinJudulAt)
+const DRACIN_JUDUL_FN = PAGE.slice(dracinJudulAt, dracinScenesAt)
+const DRACIN_SCENES_FN = PAGE.slice(dracinScenesAt, dracinContinueAt)
+const CONTINUE_FN = PAGE.slice(dracinContinueAt, affiliateAt)
+
+// 1. Mode ketiga ada, default-nya tetap mode topik (mode lama tidak berubah).
+test('mode dracin: ada mode ketiga, default tetap topik', () => {
+  assert.ok(PAGE.includes("useState<'topik' | 'narasi' | 'dracin'>('topik')"), 'mode harus topik | narasi | dracin, default topik')
+  assert.ok(PAGE.includes('Dracin'), 'label mode Dracin tidak ditemukan')
+  assert.ok(PAGE.includes('Drama Cina Indo · judul + karakter'), 'penanda Dracin tidak ditemukan')
+  assert.ok(PAGE.includes('pilihModeDracin'), 'handler masuk mode Dracin tidak ditemukan')
+})
+
+// 2. Ide judul: tepat 5, pilih 1, judul dikunci, validasi trope kosong dulu.
+test('mode dracin: ide judul tepat 5, pilih 1, judul dikunci', () => {
+  assert.ok(DRACIN_JUDUL_FN.includes('MAKS_JUDUL_DRACIN'), 'jumlah ide judul harus memakai konstanta')
+  assert.ok(DRACIN_JUDUL_FN.includes('TEPAT ${MAKS_JUDUL_DRACIN} ide'), 'AI harus diminta tepat 5 ide')
+  assert.ok(PAGE.includes('Minta 5 Ide Judul'), 'tombol minta ide judul tidak ditemukan')
+  assert.ok(PAGE.includes('Pilih judul ini'), 'tombol pilih judul tidak ditemukan')
+  assert.ok(PAGE.includes('Judul dikunci:'), 'judul terpilih tidak ditandai terkunci')
+  assert.ok(PAGE.includes('Ganti judul / seri baru'), 'tombol seri baru tidak ditemukan')
+  assert.ok(DRACIN_JUDUL_FN.includes('if (!trope || loadingDracinJudul)'), 'guard trope kosong tidak ditemukan')
+  assert.ok(DRACIN_JUDUL_FN.includes("setAppError('Isi dulu tema/trope dracin-nya"), 'pesan penolakan trope kosong tidak ditemukan')
+  assert.ok(DRACIN_JUDUL_FN.indexOf("setAppError('Isi dulu tema/trope dracin-nya") < DRACIN_JUDUL_FN.indexOf('callGeminiAPI'), 'validasi harus sebelum pemanggilan AI')
+})
+
+// 3. Character Bible: 2-3 tokoh, tiap tokoh punya suara, suara harus beda,
+// bible dipersist ke localStorage.
+test('mode dracin: bible 2-3 tokoh, tiap tokoh punya suara, persist', () => {
+  assert.ok(PAGE.includes('Character Bible'), 'label Character Bible tidak ditemukan')
+  assert.ok(PAGE.includes('Tambah tokoh ke-3'), 'tombol tambah tokoh tidak ditemukan')
+  assert.ok(PAGE.includes('Suara tokoh'), 'pemilih suara tokoh tidak ditemukan')
+  assert.ok(PAGE.includes('Suara tiap tokoh harus beda'), 'aturan suara beda tidak dijelaskan')
+  assert.ok(PAGE.includes('Suara Narator Tetap'), 'pemilih suara narator Dracin tidak ditemukan')
+  assert.ok(PAGE.includes('id="dracin-narator"'), 'dropdown narator Dracin tidak ditemukan')
+  assert.ok(PAGE.includes('DRACIN_BIBLE_KEY'), 'key persistensi bible tidak dipakai')
+  assert.ok(PAGE.includes('validasiDracinBible(dracinBible)'), 'validasi bible sebelum generate tidak ditemukan')
+  assert.ok(PAGE.includes('susunBibleTeks(dracinBible)'), 'bible tidak disusun jadi teks kanonis')
+})
+
+// 4. Narasi Ep 1: maks 6 scene x 15 detik, role dracin berurutan, speaker
+// dari bible/narator, voiceover dipotong 33 kata, bible ditempel verbatim,
+// prompt tanpa suara bawaan model.
+test('mode dracin: narasi maks 6 scene, role berurutan, speaker + suara per tokoh', () => {
+  assert.ok(DRACIN_SCENES_FN.includes('peranDracinUntukJumlah(omniSceneCount)'), 'role scene harus mengikuti helper Dracin')
+  assert.ok(DRACIN_PETAKAN_FN.includes('potongVoiceoverOmni(String(scene?.voiceover'), 'voiceover tidak dipotong ke 33 kata')
+  assert.ok(DRACIN_PETAKAN_FN.includes('suaraUntukSpeakerDracin(bible, speaker)'), 'suara scene tidak mengikuti pembicara')
+  assert.ok(DRACIN_PETAKAN_FN.includes('tempelBibleKePromptVideo(vp, bibleTeks)'), 'bible tidak ditempel verbatim ke video_prompt')
+  assert.ok(DRACIN_PETAKAN_FN.includes('susunPromptVideoNarasiBebas(vp)'), 'prompt Dracin harus tanpa suara bawaan model')
+  assert.ok(DRACIN_SCENES_FN.includes("setOmniScenesSource('dracin')"), 'sumber scene Dracin tidak ditandai')
+  assert.ok(PAGE.includes('Buat Narasi Dracin & Prompt'), 'tombol buat narasi Dracin tidak ditemukan')
+  assert.ok(PAGE.includes("omniMode === 'dracin' ? generateDracinScenes : generateOmniScenes"), 'tombol utama tidak memanggil generateDracinScenes di mode Dracin')
+  assert.ok(PAGE.includes('Judul Dracin:'), 'judul Dracin tidak ditampilkan di ringkasan hasil scene')
+})
+
+// 5. Gaya Dracin Sinematik ada di daftar dan ditempel deterministik.
+test('mode dracin: gaya Dracin Sinematik ada dan ditempel deterministik', () => {
+  assert.ok(PAGE.includes('value="Dracin Sinematik"'), 'gaya Dracin Sinematik tidak ada di daftar')
+  assert.ok(PAGE.includes('Dracin Sinematik · drama Cina, live-action sinematik'), 'label gaya harus membedakannya sebagai drama Cina')
+  assert.ok(PAGE.includes('DRACIN_SINEMATIK_DIRECTION'), 'konstanta arahan Dracin Sinematik tidak ditemukan')
+  assert.ok(PAGE.includes('Chinese drama (C-drama) pacing'), 'arahan framing dracin tidak ditemukan')
+  assert.ok(DRACIN_PETAKAN_FN.includes("!vp.includes('Chinese drama (C-drama) pacing')"), 'penempelan deterministik tidak menghindari duplikasi')
+  assert.ok(DRACIN_PETAKAN_FN.includes('pastikanGayaDracin(vp)'), 'jaminan gaya Dracin di video_prompt tidak ditemukan')
+})
+
+// 6. Foto referensi: 1 foto per batch (jujur) — tidak ada pengiriman 2 foto.
+test('mode dracin: foto referensi gabungan 1 foto per batch, tanpa klaim multi-foto', () => {
+  assert.ok(PAGE.includes('Foto Referensi Gabungan'), 'label foto gabungan tidak ditemukan')
+  assert.ok(PAGE.includes('1 foto per batch'), 'batasan 1 foto per batch tidak ditulis jujur di UI')
+  assert.ok(PAGE.includes('NexaBot i2v di halaman ini hanya memakai 1 foto referensi per batch'), 'penjelasan batasan i2v tidak ditemukan')
+  assert.ok(!PAGE.includes('media: [karakterMedia,'), 'kode tidak boleh mengirim 2 foto sekaligus ke NexaBot')
+  assert.ok(PAGE.includes('media: [karakterMedia]'), 'foto tetap dikirim sebagai 1 ingredient i2v')
+  assert.ok(PAGE.includes('pastikanKarakterKonsisten(promptDasar)'), 'instruksi konsistensi karakter tidak ditempel ke prompt')
+})
+
+// 7. Continue episode: tombol ada, hanya muncul di mode Dracin, konteks
+// continue lengkap, episode lanjutan selalu 6 scene, riwayat dipersist,
+// judul/bible tidak di-reset saat continue.
+test('mode dracin: tombol Lanjut Episode Berikutnya hanya di mode Dracin', () => {
+  assert.ok(PAGE.includes('Lanjut Episode Berikutnya'), 'tombol continue tidak ditemukan')
+  assert.ok(PAGE.includes("omniScenesSource === 'dracin' && omniScenes.length > 0"), 'panel continue harus hanya muncul bila scene Dracin ada')
+  assert.ok(PAGE.includes('Lanjut Episode Berikutnya (Ep ${dracinEpisode + 1} · 6 scene · 90 detik)'), 'label tombol continue harus menyebut episode + 6 scene + 90 detik')
+  assert.ok(PAGE.includes('Arah Lanjutan (opsional)'), 'input arah lanjutan tidak ditemukan')
+  assert.ok(PAGE.includes('Episode baru = 6 potongan saldo NexaBot'), 'biaya episode lanjutan tidak dijelaskan')
+  assert.ok(PAGE.includes('Video episode sebelumnya tidak tersimpan di sini'), 'batasan video episode lama tidak dijelaskan')
+})
+
+test('mode dracin: continue memakai konteks ringkasan + cliffhanger, selalu 6 scene', () => {
+  assert.ok(CONTINUE_FN.includes('susunKonteksContinue'), 'konteks continue tidak dibangun dari riwayat')
+  assert.ok(CONTINUE_FN.includes('peranDracinLanjutan()'), 'role episode lanjutan harus dari helper')
+  assert.ok(CONTINUE_FN.includes('setOmniSceneCount(6)'), 'episode lanjutan harus selalu 6 scene')
+  assert.ok(CONTINUE_FN.includes('setDracinEpisode(episodeBerikutnya)'), 'nomor episode tidak dinaikkan')
+  assert.ok(CONTINUE_FN.includes('simpanDracinHistory(historyBaru)'), 'riwayat episode baru tidak disimpan')
+  assert.ok(PAGE.includes('DRACIN_HISTORY_KEY'), 'key persistensi riwayat tidak dipakai')
+  assert.ok(!CONTINUE_FN.includes('setDracinBible'), 'continue tidak boleh mengubah bible')
+  assert.ok(!CONTINUE_FN.includes('mulaiSeriDracinBaru'), 'continue tidak boleh mereset seri')
+  assert.ok(!CONTINUE_FN.includes('setDracinJudulTerkunci'), 'continue tidak boleh mengubah kunci judul')
+})
+
+// 8. Mode topik/narasi tidak berubah perilakunya.
+test('mode dracin: mode topik dan narasi tetap ada dan tidak berubah', () => {
+  assert.ok(PAGE.includes("setOmniScenesSource('narasi')"), 'sumber scene Narasi Bebas hilang')
+  assert.ok(PAGE.includes('const generateOmniScenesFromNarasi'), 'fungsi Narasi Bebas hilang')
+  assert.ok(PAGE.includes('const generateOmniScenes = async'), 'fungsi mode topik hilang')
+  assert.ok(PAGE.includes('Buat Narasi & Prompt dulu untuk membuat video'), 'label tombol video mode narasi hilang')
+})
