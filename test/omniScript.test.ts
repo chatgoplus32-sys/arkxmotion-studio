@@ -39,6 +39,13 @@ import {
   apakahNarasiDracin,
   CONTOH_DIALOG_DRACIN,
   validasiDialogDracin,
+  MAKS_KATA_DIALOG_DRACIN,
+  MIN_KATA_DIALOG_DRACIN,
+  SUARA_DRACIN_PEREMPUAN,
+  SUARA_DRACIN_LAKI_LAKI,
+  genderSuaraDracin,
+  suaraDracinUntukGender,
+  tebakGenderTokohDracin,
   tokohDracinTerisi,
   validasiNamaTokohDracin,
   parseTokohDracinOtomatis,
@@ -214,7 +221,7 @@ test('dracin: susunBibleTeks deterministik dan memuat semua tokoh', () => {
   assert.equal(sekali, susunBibleTeks(bible))
   assert.match(sekali, /Cinta di Balik Kontrak/)
   assert.match(sekali, /Tokoh 1: Arka \(CEO dingin, 28 tahun\)/)
-  assert.match(sekali, /Tokoh 2: Nara \(Gadis miskin, 24 tahun\)/)
+  assert.match(sekali, /Tokoh 2: Nara \(perempuan, Gadis miskin, 24 tahun\)/, 'gender tokoh ikut ditulis di bible teks')
   assert.match(sekali, /Setelan jas abu gelap/)
 })
 
@@ -532,4 +539,137 @@ test('dracin dialog: validasiDialogDracin menandai Narator, narasi, dan 1 tokoh 
 test('dracin dialog: konteks continue melarang narasi penjelasan', () => {
   const history: DracinHistory = { judul: 'Cinta di Balik Kontrak', logline: 'Logline.', bible: bibleContoh(), episode: [episodeContoh(1)] }
   assert.ok(susunKonteksContinue(history).includes('dialog langsung tokoh, bukan narasi'), 'larangan narasi harus ada di konteks continue')
+})
+
+// ============================================================================
+// SUARA DRACIN PER GENDER + MITIGASI LIP SYNC OPSI A (2026-12-08)
+// Isabella: tokoh cewek suara cewek, tokoh cowok suara cowok — jangan
+// acak. Akar masalah: bible tidak punya field gender, default suara
+// Kore/Sulafat (keduanya cewek) sehingga tokoh cowok otomatis bersuara
+// cewek. Pemetaan gender suara di bawah JUJUR: Google tidak memberi
+// label gender resmi — ini persepsi yang dilaporkan luas (lihat
+// omniScript.ts). Mitigasi lip sync: dialog 35-45 kata supaya suara
+// mengisi ~13-14 detik scene, BUKAN lip sync sungguhan.
+// ============================================================================
+
+test('dracin suara gender: pemetaan 14 perempuan + 16 laki-laki menutupi semua 30 suara, tanpa dobel', () => {
+  assert.equal(SUARA_DRACIN_PEREMPUAN.length, 14, 'suara perempuan harus 14')
+  assert.equal(SUARA_DRACIN_LAKI_LAKI.length, 16, 'suara laki-laki harus 16')
+  const semua = [...SUARA_DRACIN_PEREMPUAN, ...SUARA_DRACIN_LAKI_LAKI]
+  assert.equal(new Set(semua).size, 30, 'tidak ada suara yang masuk dua daftar')
+  for (const option of NARASI_VOICE_OPTIONS) {
+    assert.ok(semua.includes(option.id), `suara ${option.id} harus masuk salah satu daftar gender`)
+  }
+  assert.equal(genderSuaraDracin('Achernar'), 'perempuan')
+  assert.equal(genderSuaraDracin('Kore'), 'perempuan')
+  assert.equal(genderSuaraDracin('Sulafat'), 'perempuan')
+  assert.equal(genderSuaraDracin('Puck'), 'laki-laki')
+  assert.equal(genderSuaraDracin('Charon'), 'laki-laki')
+  assert.equal(genderSuaraDracin('TidakAda'), null, 'suara tidak dikenal = null')
+})
+
+test('dracin suara gender: cari suara pertama gender itu yang belum dipakai', () => {
+  assert.equal(suaraDracinUntukGender('perempuan', []), 'Achernar')
+  assert.equal(suaraDracinUntukGender('laki-laki', []), 'Achird')
+  assert.equal(suaraDracinUntukGender('perempuan', ['Achernar']), 'Aoede', 'suara yang sudah dipakai dilewati')
+  assert.equal(suaraDracinUntukGender('laki-laki', ['Achird', 'Algenib']), 'Algieba')
+  assert.equal(cariSuaraDracinBelumDipakai([], 'perempuan'), 'Achernar', 'cari suara memakai gender bila diberikan')
+  assert.equal(cariSuaraDracinBelumDipakai(['Achernar', 'Kore'], 'perempuan'), 'Aoede')
+  assert.equal(cariSuaraDracinBelumDipakai(['Achernar']), 'Kore', 'tanpa gender, perilaku lama dipertahankan')
+})
+
+test('dracin suara gender: tebak gender dari peran/penampilan, jangan menebak bila tidak ada petunjuk', () => {
+  assert.equal(tebakGenderTokohDracin({ peran: 'Gadis miskin' }), 'perempuan')
+  assert.equal(tebakGenderTokohDracin({ peran: 'CEO wanita' }), 'perempuan')
+  assert.equal(tebakGenderTokohDracin({ penampilan: 'Rambut panjang, ibu dua anak' }), 'perempuan')
+  assert.equal(tebakGenderTokohDracin({ peran: 'Pria tampan' }), 'laki-laki')
+  assert.equal(tebakGenderTokohDracin({ peran: 'Ayah yang tegas' }), 'laki-laki')
+  assert.equal(tebakGenderTokohDracin({ gender: 'laki-laki', peran: 'Gadis miskin' }), 'laki-laki', 'gender eksplisit menang atas tebakan')
+  assert.equal(tebakGenderTokohDracin({ peran: 'CEO dingin' }), null, 'CEO dingin tanpa petunjuk = tidak diketahui, jangan ditebak')
+  assert.equal(tebakGenderTokohDracin({ peran: 'Sahabat lama' }), null)
+  assert.equal(tebakGenderTokohDracin({ nama: 'Arka' }), null, 'nama saja bukan petunjuk gender')
+})
+
+test('dracin suara gender: validasi bible menandai suara yang tidak cocok gender tokoh', () => {
+  const bible = bibleContoh()
+  bible.tokoh[0].gender = 'laki-laki'
+  bible.tokoh[0].suara = 'Puck'
+  bible.tokoh[1].gender = 'perempuan'
+  const lolos = validasiDracinBible(bible)
+  assert.equal(lolos.ok, true, 'suara sesuai gender harus lolos')
+  bible.tokoh[0].suara = 'Kore'
+  const gagal = validasiDracinBible(bible)
+  assert.equal(gagal.ok, false)
+  assert.ok(gagal.masalah.some((m) => m.includes('Tokoh 1') && m.includes('tidak cocok')), 'masalah harus menyebut suara tidak cocok gender')
+  const tanpaGender = bibleContoh()
+  assert.equal(validasiDracinBible(tanpaGender).ok, true, 'bible lama tanpa gender tetap lolos bila suaranya valid')
+})
+
+test('dracin suara gender: parse bible lama memperbaiki suara yang tidak cocok gender', () => {
+  // Bible lama dari storage: tokoh cowok (peran "Pria tampan") bersuara
+  // Kore (cewek) — persis bug di video Isabella. Parse harus mengganti
+  // suaranya ke suara laki-laki, tanpa membuang data tokoh lain.
+  const lama = {
+    judul: 'Cinta di Balik Kontrak',
+    logline: 'Logline.',
+    trope: '',
+    tokoh: [
+      { nama: 'Arka', peran: 'Pria tampan', umur: '28 tahun', penampilan: 'Tinggi', pakaianKhas: 'Jas', sifat: 'Dingin', suara: 'Kore' },
+      { nama: 'Nara', peran: 'Gadis miskin', umur: '24 tahun', penampilan: 'Rambut panjang', pakaianKhas: 'Blus', sifat: 'Ceria', suara: 'Leda' },
+    ],
+    narator: 'Achernar',
+  }
+  const hasil = parseDracinBible(lama)
+  assert.ok(hasil, 'bible lama harus tetap bisa dimuat')
+  assert.equal(genderSuaraDracin(hasil!.tokoh[0].suara), 'laki-laki', 'suara tokoh cowok harus diganti ke suara laki-laki')
+  assert.equal(hasil!.tokoh[0].nama, 'Arka', 'nama tokoh tidak boleh berubah saat suara diganti')
+  assert.equal(hasil!.tokoh[1].suara, 'Leda', 'suara tokoh cewek yang sudah cocok dipertahankan')
+  assert.equal(hasil!.tokoh[0].gender, 'laki-laki', 'gender tebakan ikut tersimpan')
+  // Bible lama tanpa petunjuk gender: suara dipertahankan apa adanya.
+  const tanpaPetunjuk = { ...lama, tokoh: [{ ...lama.tokoh[0], peran: 'CEO dingin', suara: 'Kore' }, lama.tokoh[1]] }
+  assert.equal(parseDracinBible(tanpaPetunjuk)!.tokoh[0].suara, 'Kore', 'tanpa petunjuk gender, suara lama dipertahankan')
+})
+
+test('dracin suara gender: parse tokoh otomatis memakai gender Gemini + suara sesuai gender', () => {
+  const mentah = [
+    { nama: 'Bimo', peran: 'CEO dingin', umur: '30 tahun', penampilan: 'Rambut hitam rapi', pakaianKhas: 'Jas hitam', sifat: 'Dingin', gender: 'laki-laki' },
+    { nama: 'Sinta', peran: 'Gadis miskin', umur: '25 tahun', penampilan: 'Rambut panjang', pakaianKhas: 'Blus putih', sifat: 'Ceria', gender: 'perempuan' },
+  ]
+  // Bible contoh: slot 1 bersuara Kore (cewek) — tidak cocok untuk Bimo
+  // (laki-laki), jadi harus diganti; slot 2 Leda (cewek) cocok untuk Sinta.
+  const hasil = parseTokohDracinOtomatis(mentah, bibleContoh())
+  assert.ok(hasil, 'tokoh lengkap dengan gender harus ter-parse')
+  assert.equal(genderSuaraDracin(hasil![0].suara), 'laki-laki', 'tokoh laki-laki harus bersuara laki-laki')
+  assert.notEqual(hasil![0].suara, 'Kore', 'suara slot yang tidak cocok gender harus diganti')
+  assert.equal(hasil![1].suara, 'Leda', 'suara slot yang cocok gender dipertahankan')
+  assert.equal(hasil![0].gender, 'laki-laki')
+  assert.equal(hasil![1].gender, 'perempuan')
+  // Tanpa gender dari Gemini: ditebak dari peran.
+  const tanpaGender = [
+    { nama: 'Bimo', peran: 'Pria tampan', umur: '30 tahun', penampilan: 'Rambut hitam rapi', pakaianKhas: 'Jas hitam', sifat: 'Dingin' },
+    { nama: 'Sinta', peran: 'Gadis miskin', umur: '25 tahun', penampilan: 'Rambut panjang', pakaianKhas: 'Blus putih', sifat: 'Ceria' },
+  ]
+  const hasilTebak = parseTokohDracinOtomatis(tanpaGender, bibleContoh())
+  assert.ok(hasilTebak)
+  assert.equal(genderSuaraDracin(hasilTebak![0].suara), 'laki-laki', 'tanpa gender dari Gemini, peran "Pria tampan" ditebak laki-laki')
+  assert.equal(hasilTebak![1].suara, 'Leda')
+})
+
+test('dracin suara gender: bible teks memuat gender supaya Gemini konsisten', () => {
+  const bible = bibleContoh()
+  bible.tokoh[0].gender = 'laki-laki'
+  bible.tokoh[1].gender = 'perempuan'
+  const teks = susunBibleTeks(bible)
+  assert.ok(teks.includes('Arka (laki-laki,'), 'bible teks harus menyebut gender Arka')
+  assert.ok(teks.includes('Nara (perempuan,'), 'bible teks harus menyebut gender Nara')
+})
+
+test('dracin lip sync mitigasi A: anggaran kata dialog 35-45 supaya suara mengisi scene', () => {
+  assert.equal(MIN_KATA_DIALOG_DRACIN, 35)
+  assert.equal(MAKS_KATA_DIALOG_DRACIN, 45)
+  assert.ok(MAKS_KATA_DIALOG_DRACIN > MAKS_KATA_VOICEOVER, 'dialog Dracin harus lebih panjang dari narasi 33 kata')
+  const panjang = Array.from({ length: 50 }, (_, i) => `kata${i + 1}`).join(' ')
+  assert.equal(potongVoiceoverOmni(panjang, MAKS_KATA_DIALOG_DRACIN).split(/\s+/).length, 45, 'dialog dipotong di 45 kata')
+  assert.equal(potongVoiceoverOmni(panjang).split(/\s+/).length, 33, 'default narasi tetap 33 kata')
+  assert.ok(CONTOH_DIALOG_DRACIN.includes('SUARA MENGIKUTI GENDER TOKOH'), 'penegasan suara per gender harus ada di contoh dialog')
 })

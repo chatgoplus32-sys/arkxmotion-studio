@@ -24,6 +24,8 @@ import {
   susunPromptVideoNarasiBebas,
   pastikanKarakterKonsisten,
   MAKS_KATA_VOICEOVER,
+  MAKS_KATA_DIALOG_DRACIN,
+  MIN_KATA_DIALOG_DRACIN,
   NARASI_VOICE_OPTIONS,
   DEFAULT_NARASI_VOICE,
   isNarasiVoiceId,
@@ -50,6 +52,9 @@ import {
   potongRingkasanEpisode,
   susunKonteksContinue,
   suaraUntukSpeakerDracin,
+  genderSuaraDracin,
+  suaraDracinUntukGender,
+  tebakGenderTokohDracin,
   seimbangkanPembicaraDracin,
   apakahNarasiDracin,
   CONTOH_DIALOG_DRACIN,
@@ -512,6 +517,28 @@ const HealthAnimTool = () => {
   const dracinNamaAwalEditRef = useRef<Record<number, string>>({});
   const ubahTokohDracin = (index: number, field: keyof DracinTokoh, value: string) => {
     setDracinKonfirmasiGantiTokoh(false);
+    // Gender diubah: bila suara tokoh lama tidak cocok gender baru,
+    // suaranya diganti otomatis ke suara gender baru yang belum dipakai
+    // (cewek = suara cewek, cowok = suara cowok) — jangan biarkan tokoh
+    // cowok bersuara cewek hanya karena gendernya diganti manual.
+    if (field === 'gender') {
+      const genderBaru = value === 'perempuan' || value === 'laki-laki' ? value : null;
+      if (!genderBaru) return;
+      const tokohLama = dracinBible.tokoh[index];
+      if (!tokohLama || tokohLama.gender === genderBaru) return;
+      const dipakai = [dracinBible.narator, ...dracinBible.tokoh.filter((_, i) => i !== index).map((t) => t.suara)];
+      const suaraBaru = genderSuaraDracin(tokohLama.suara) === genderBaru
+        ? tokohLama.suara
+        : suaraDracinUntukGender(genderBaru, dipakai);
+      setDracinBible((prev) => ({
+        ...prev,
+        tokoh: prev.tokoh.map((t, i) => (i === index ? { ...t, gender: genderBaru, suara: suaraBaru } : t)),
+      }));
+      if (suaraBaru !== tokohLama.suara) {
+        setDracinTokohOtomatisPesan(`Gender Tokoh ${index + 1} diubah ke ${genderBaru} — suaranya diganti ke ${suaraBaru} supaya sesuai gender.`);
+      }
+      return;
+    }
     setDracinBible((prev) => ({
       ...prev,
       tokoh: prev.tokoh.map((t, i) => (i === index ? { ...t, [field]: field === 'suara' ? (isNarasiVoiceId(value) ? value : t.suara) : value } : t)),
@@ -1528,6 +1555,11 @@ Aturan:
           try {
             // Dracin: voice over lewat NexaBot TTS (saldo NexaBot, bukan
             // kuota Google). Narasi Bebas: tetap /api/tts (Gemini).
+            // Gender tokoh diteruskan supaya suara yang tidak cocok
+            // gender diganti SEBELUM charge (lihat dracinTts.ts).
+            const tokohScene = dracin
+              ? dracinBible.tokoh.find((t) => t.nama.trim().toLowerCase() === String(scene.speaker || '').trim().toLowerCase())
+              : undefined;
             audioScene.set(i, dracin
               ? await buatVoiceoverDracinNexabot(
                 scene.voiceover,
@@ -1536,6 +1568,7 @@ Aturan:
                 authUser?.role === 'admin',
                 {},
                 (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
+                tokohScene ? tebakGenderTokohDracin(tokohScene) : null,
               )
               : await buatVoiceoverNarasi(scene.voiceover, voiceScene));
             next[i] = { ...next[i], status: 'idle', error: undefined };
@@ -1582,12 +1615,16 @@ Aturan:
                 15,
                 (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
                 {
-                  // Dracin: subtitle yang dibakar = dialog + nama pembicara
-                  // ("Arka: Kamu lagi di mana?"), supaya jelas siapa yang
-                  // berbicara — seperti subtitle drama. Mode lain tetap
-                  // teks voiceover saja.
-                  ...(omniSubtitle ? { subtitleText: omniScenesSource === 'dracin' && scene.speaker ? `${scene.speaker}: ${potongVoiceoverOmni(scene.voiceover)}` : potongVoiceoverOmni(scene.voiceover) } : {}),
+                  // Dracin: subtitle TIDAK PERNAH dibakar (Isabella,
+                  // 2026-12-08 — subtitle diedit manual sendiri). Narasi
+                  // Bebas tetap memakai teks voiceover bila checkbox aktif.
+                  ...(omniSubtitle && omniScenesSource !== 'dracin' ? { subtitleText: potongVoiceoverOmni(scene.voiceover) } : {}),
                   ...(omniMusik ? { musicFile: omniMusik, musicVolume: omniMusikVolume / 100 } : {}),
+                  // Mitigasi lip sync opsi A (Dracin saja): audio yang
+                  // lebih pendek dari 15 detik diperlambat ringan (maks
+                  // 15%) supaya mengisi scene, bukan berhenti lalu
+                  // hening panjang. BUKAN lip sync sungguhan.
+                  ...(omniScenesSource === 'dracin' ? { renggangkanSuara: true } : {}),
                 },
               );
               const urlBersuara = URL.createObjectURL(berkasBersuara);
@@ -1963,7 +2000,7 @@ ATURAN MUTLAK:
   const petakanSceneDracin = (scenesMentah: any[], peran: string[], bible: DracinBible) => {
     const bibleTeks = susunBibleTeks(bible);
     const mentah = scenesMentah.slice(0, peran.length).map((scene: any, index: number) => {
-      const vo = potongVoiceoverOmni(String(scene?.voiceover || ''));
+      const vo = potongVoiceoverOmni(String(scene?.voiceover || ''), MAKS_KATA_DIALOG_DRACIN);
       let vp = String(scene?.video_prompt || '').trim();
       if (globalPromptStyle === GAYA_DRACIN) {
         vp = pastikanGayaDracin(vp);
@@ -2015,7 +2052,7 @@ ${CONTOH_DIALOG_DRACIN}
 
 ATURAN WAJIB:
 1. Setiap voiceover hasil perbaikan HARUS dialog langsung yang diucapkan pembicara kepada lawan bicaranya (orang pertama/kedua: "Aku...", "Kamu...", pertanyaan, atau perintah) — BUKAN narasi orang ketiga, BUKAN deskripsi adegan.
-2. Bahasa Indonesia, 20-${MAKS_KATA_VOICEOVER} kata, maksimal 2 kalimat pendek.
+2. Bahasa Indonesia, ${MIN_KATA_DIALOG_DRACIN}-${MAKS_KATA_DIALOG_DRACIN} kata, maksimal 2 kalimat pendek — dialog harus cukup panjang untuk mengisi hampir 15 detik scene (beri jeda natural antar kalimat, jangan menumpuk semua kata di awal).
 3. Kembalikan HANYA voiceover pengganti untuk scene yang tercantum, dengan nomor scene yang sama persis.`;
     const systemInstruction = 'Anda penulis DIALOG drama Cina (dracin) versi Indonesia. Tulis HANYA dialog langsung yang diucapkan tokoh itu sendiri kepada lawan bicaranya — BUKAN narasi penjelasan, BUKAN dongeng. Output JSON sesuai skema.';
     const schema = {
@@ -2040,7 +2077,7 @@ ATURAN WAJIB:
     for (const item of Array.isArray(parsed?.perbaikan) ? parsed.perbaikan : []) {
       const target = hasil.find((s) => s.scene === Number(item?.scene));
       const teks = String(item?.voiceover || '').trim();
-      if (target && teks) target.voiceover = potongVoiceoverOmni(teks);
+      if (target && teks) target.voiceover = potongVoiceoverOmni(teks, MAKS_KATA_DIALOG_DRACIN);
     }
     const masih = hasil.filter((s) => apakahNarasiDracin(s.voiceover, bible));
     if (masih.length > 0) {
@@ -2139,7 +2176,7 @@ Logline: ${bible.logline}
 Tema/trope: ${bible.trope || '-'}
 
 ATURAN WAJIB:
-1. TEPAT ${jumlah} tokoh, masing-masing lengkap: nama, peran, umur, penampilan, pakaian khas, sifat.
+1. TEPAT ${jumlah} tokoh, masing-masing lengkap: nama, peran, umur, penampilan, pakaian khas, sifat, DAN gender ('perempuan' atau 'laki-laki', sesuai nama/peran/penampilan yang kamu buat — gender ini menentukan suara tokoh: cewek memakai suara cewek, cowok memakai suara cowok, jadi jangan salah).
 2. Nama harus nama orang Indonesia yang terasa dracin (boleh nama Tionghoa-Indonesia), 1-2 kata, maks 40 karakter. Tiap tokoh beda nama, jangan pakai nama generik seperti "Tokoh 1" atau nama yang sama dengan tokoh serial terkenal.
 3. Peran mengikuti trope/logline (misal CEO dingin, gadis miskin, sahabat, antagonis) — jangan peran yang tidak ada hubungannya dengan logline.
 4. Penampilan: rambut, mata, tinggi. Pakaian khas: satu setelan yang langsung dikenali. Sifat: singkat, 1 kalimat.
@@ -2159,8 +2196,9 @@ ATURAN WAJIB:
                 penampilan: { type: Type.STRING },
                 pakaianKhas: { type: Type.STRING },
                 sifat: { type: Type.STRING },
+                gender: { type: Type.STRING, enum: ['perempuan', 'laki-laki'] },
               },
-              required: ['nama', 'peran', 'umur', 'penampilan', 'pakaianKhas', 'sifat'],
+              required: ['nama', 'peran', 'umur', 'penampilan', 'pakaianKhas', 'sifat', 'gender'],
             },
           },
         },
@@ -2225,11 +2263,11 @@ ATURAN MUTLAK:
 1. Tepat ${omniSceneCount} scene, bernomor 1 sampai ${omniSceneCount}.
 2. Role scene BERURUTAN: ${peran.join(' -> ')}. Scene 1 = HOOK yang menghentikan scroll. Scene terakhir = CLIFFHANGER yang membuat penonton menunggu episode berikutnya.
 3. Jangan ubah nama, peran, umur, penampilan, pakaian, sifat, atau suara tokoh. Jangan menambah tokoh utama baru tanpa diminta.
-4. voiceover: DIALOG LANGSUNG yang diucapkan tokoh yang berbicara — BUKAN narasi penjelasan, BUKAN dongeng. Tiap scene punya speaker yang WAJIB nama tokoh dari bible (ejaan sama persis dengan bible; DILARANG "Narator"). Dialog Bahasa Indonesia, 20-${MAKS_KATA_VOICEOVER} kata, maksimal 2 kalimat pendek yang natural seperti drama sungguhan (contoh: "Kamu lagi di mana?" / "Iya, saya lagi di sini."). DILARANG keras kalimat narasi orang ketiga ("Dia pergi ke kantor...", "Mereka pun berpisah...", "Keesokan harinya...") dan dilarang mendeskripsikan adegan di voiceover — deskripsi adegan hanya di visual/video_prompt. Pembicara harus bergantian antar scene sebisa mungkin (A-B-A-B...), jangan semua scene 1 tokoh yang sama.
+4. voiceover: DIALOG LANGSUNG yang diucapkan tokoh yang berbicara — BUKAN narasi penjelasan, BUKAN dongeng. Tiap scene punya speaker yang WAJIB nama tokoh dari bible (ejaan sama persis dengan bible; DILARANG "Narator"). Dialog Bahasa Indonesia, ${MIN_KATA_DIALOG_DRACIN}-${MAKS_KATA_DIALOG_DRACIN} kata, maksimal 2 kalimat pendek yang natural seperti drama sungguhan (contoh: "Kamu lagi di mana?" / "Iya, saya lagi di sini.") — dialog harus cukup panjang untuk mengisi hampir 15 detik scene (beri jeda natural antar kalimat, jangan menumpuk semua kata di awal). DILARANG keras kalimat narasi orang ketiga ("Dia pergi ke kantor...", "Mereka pun berpisah...", "Keesokan harinya...") dan dilarang mendeskripsikan adegan di voiceover — deskripsi adegan hanya di visual/video_prompt. Pembicara harus bergantian antar scene sebisa mungkin (A-B-A-B...), jangan semua scene 1 tokoh yang sama.
 5. visual: deskripsi visual scene dalam Bahasa Indonesia, sesuai latar dan isi; wajib menyebut tokoh yang tampil di scene itu dengan nama + pakaian khasnya (bukan "pria itu" saja).
 6. video_prompt: prompt sinematik BAHASA INGGRIS, satu paragraf, WAJIB menyebut gaya animasi "${globalPromptStyle}", kamera, gerakan kamera, lighting, dan durasi TEPAT 15 detik. JANGAN menulis instruksi voiceover atau dialog — sistem menambahkan suara tokoh yang berbicara untuk tiap scene secara terpisah.
 7. ringkasan: ringkas cerita episode ini dalam Bahasa Indonesia (maks 600 karakter). cliffhanger: kalimat DIALOG terakhir episode ini (sama dengan voiceover scene terakhir).`;
-      const systemInstruction = `Anda penulis DIALOG drama Cina (dracin) versi Indonesia. Output JSON sesuai skema. Ikuti Character Bible kata-per-kata; jangan ubah tokoh. Setiap voiceover adalah DIALOG LANGSUNG yang diucapkan tokoh itu sendiri — BUKAN narasi penjelasan, BUKAN dongeng. Bahasa Indonesia, maksimal ${MAKS_KATA_VOICEOVER} kata per scene agar pas 15 detik. Speaker WAJIB nama tokoh dari bible; DILARANG "Narator". Prompt video Bahasa Inggris dan WAJIB menyebut gaya animasi yang diminta. JANGAN menulis instruksi voiceover atau dialog di video_prompt — sistem menambahkan suara tokoh yang berbicara secara terpisah.`;
+      const systemInstruction = `Anda penulis DIALOG drama Cina (dracin) versi Indonesia. Output JSON sesuai skema. Ikuti Character Bible kata-per-kata; jangan ubah tokoh. Setiap voiceover adalah DIALOG LANGSUNG yang diucapkan tokoh itu sendiri — BUKAN narasi penjelasan, BUKAN dongeng. Bahasa Indonesia, ${MIN_KATA_DIALOG_DRACIN}-${MAKS_KATA_DIALOG_DRACIN} kata per scene agar pas 15 detik. Speaker WAJIB nama tokoh dari bible; DILARANG "Narator". Prompt video Bahasa Inggris dan WAJIB menyebut gaya animasi yang diminta. JANGAN menulis instruksi voiceover atau dialog di video_prompt — sistem menambahkan suara tokoh yang berbicara secara terpisah.`;
       const schema = {
         type: Type.OBJECT,
         properties: {
@@ -2347,11 +2385,11 @@ ATURAN MUTLAK:
 1. Tepat ${jumlahScene} scene, bernomor 1 sampai ${jumlahScene}.
 2. Role scene BERURUTAN: ${peran.join(' -> ')}. Scene 1 = HOOK yang melanjutkan cliffhanger episode sebelumnya. Scene terakhir = CLIFFHANGER BARU yang membuat penonton menunggu episode berikutnya.
 3. Jangan mengulang plot/scene yang sudah ada. Jangan mengubah nama, peran, umur, penampilan, pakaian, sifat, atau hubungan tokoh. Jangan menambah tokoh utama baru tanpa diminta.
-4. voiceover: DIALOG LANGSUNG yang diucapkan tokoh yang berbicara — BUKAN narasi penjelasan, BUKAN dongeng. Tiap scene punya speaker yang WAJIB nama tokoh dari bible (ejaan sama persis dengan bible; DILARANG "Narator"). Dialog Bahasa Indonesia, 20-${MAKS_KATA_VOICEOVER} kata, maksimal 2 kalimat pendek yang natural seperti drama sungguhan (contoh: "Kamu lagi di mana?" / "Iya, saya lagi di sini."). DILARANG keras kalimat narasi orang ketiga ("Dia pergi ke kantor...", "Mereka pun berpisah...", "Keesokan harinya...") dan dilarang mendeskripsikan adegan di voiceover — deskripsi adegan hanya di visual/video_prompt. Pembicara harus bergantian antar scene sebisa mungkin (A-B-A-B...), jangan semua scene 1 tokoh yang sama.
+4. voiceover: DIALOG LANGSUNG yang diucapkan tokoh yang berbicara — BUKAN narasi penjelasan, BUKAN dongeng. Tiap scene punya speaker yang WAJIB nama tokoh dari bible (ejaan sama persis dengan bible; DILARANG "Narator"). Dialog Bahasa Indonesia, ${MIN_KATA_DIALOG_DRACIN}-${MAKS_KATA_DIALOG_DRACIN} kata, maksimal 2 kalimat pendek yang natural seperti drama sungguhan (contoh: "Kamu lagi di mana?" / "Iya, saya lagi di sini.") — dialog harus cukup panjang untuk mengisi hampir 15 detik scene (beri jeda natural antar kalimat, jangan menumpuk semua kata di awal). DILARANG keras kalimat narasi orang ketiga ("Dia pergi ke kantor...", "Mereka pun berpisah...", "Keesokan harinya...") dan dilarang mendeskripsikan adegan di voiceover — deskripsi adegan hanya di visual/video_prompt. Pembicara harus bergantian antar scene sebisa mungkin (A-B-A-B...), jangan semua scene 1 tokoh yang sama.
 5. visual: deskripsi visual scene dalam Bahasa Indonesia; wajib menyebut tokoh yang tampil dengan nama + pakaian khasnya.
 6. video_prompt: prompt sinematik BAHASA INGGRIS, satu paragraf, WAJIB menyebut gaya animasi "${globalPromptStyle}", kamera, gerakan kamera, lighting, dan durasi TEPAT 15 detik. JANGAN menulis instruksi voiceover atau dialog.
 7. ringkasan: ringkas cerita episode baru ini dalam Bahasa Indonesia (maks 600 karakter). cliffhanger: kalimat DIALOG terakhir episode baru ini (sama dengan voiceover scene terakhir).`;
-      const systemInstruction = `Anda penulis DIALOG drama Cina (dracin) versi Indonesia. Output JSON sesuai skema. Lanjutkan cerita dari konteks yang diberikan; jangan mengulang plot dan jangan mengubah tokoh atau judul. Setiap voiceover adalah DIALOG LANGSUNG yang diucapkan tokoh itu sendiri — BUKAN narasi penjelasan, BUKAN dongeng. Bahasa Indonesia, maksimal ${MAKS_KATA_VOICEOVER} kata per scene. Speaker WAJIB nama tokoh dari bible; DILARANG "Narator". Prompt video Bahasa Inggris dan WAJIB menyebut gaya animasi yang diminta.`;
+      const systemInstruction = `Anda penulis DIALOG drama Cina (dracin) versi Indonesia. Output JSON sesuai skema. Lanjutkan cerita dari konteks yang diberikan; jangan mengulang plot dan jangan mengubah tokoh atau judul. Setiap voiceover adalah DIALOG LANGSUNG yang diucapkan tokoh itu sendiri — BUKAN narasi penjelasan, BUKAN dongeng. Bahasa Indonesia, ${MIN_KATA_DIALOG_DRACIN}-${MAKS_KATA_DIALOG_DRACIN} kata per scene. Speaker WAJIB nama tokoh dari bible; DILARANG "Narator". Prompt video Bahasa Inggris dan WAJIB menyebut gaya animasi yang diminta.`;
       const schema = {
         type: Type.OBJECT,
         properties: {
@@ -3125,9 +3163,18 @@ ATURAN MUTLAK:
                                   <input type="text" value={tokoh.umur} maxLength={20} onChange={e => ubahTokohDracin(idx, 'umur', e.target.value)} disabled={loadingScenes} placeholder="Contoh: 28 tahun" className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
                                 </div>
                                 <div>
+                                  <label className="block text-[11px] font-bold text-slate-500 mb-1">Gender</label>
+                                  <select value={tokoh.gender ?? ''} onChange={e => ubahTokohDracin(idx, 'gender', e.target.value)} disabled={loadingScenes} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-100 cursor-pointer">
+                                    <option value="">Belum diketahui</option>
+                                    <option value="perempuan">Perempuan</option>
+                                    <option value="laki-laki">Laki-laki</option>
+                                  </select>
+                                  <p className="text-[11px] text-slate-400 mt-1">Suara tokoh mengikuti gender — cewek suara cewek, cowok suara cowok.</p>
+                                </div>
+                                <div>
                                   <label className="block text-[11px] font-bold text-slate-500 mb-1">Suara tokoh</label>
                                   <select value={tokoh.suara} onChange={e => ubahTokohDracin(idx, 'suara', e.target.value)} disabled={loadingScenes} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-100 cursor-pointer">
-                                    {NARASI_VOICE_OPTIONS.map(option => (
+                                    {NARASI_VOICE_OPTIONS.filter((option) => option.id === tokoh.suara || !tokoh.gender || genderSuaraDracin(option.id) === tokoh.gender).map(option => (
                                       <option key={option.id} value={option.id}>{option.label}</option>
                                     ))}
                                   </select>
@@ -3194,13 +3241,10 @@ ATURAN MUTLAK:
                           </label>
                         )}
                       </div>
-                      <label className="mt-4 flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 cursor-pointer">
-                        <input type="checkbox" checked={omniSubtitle} onChange={e => pilihOmniSubtitle(e.target.checked)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="mt-0.5 h-5 w-5 shrink-0 accent-indigo-600" />
-                        <span>
-                          <span className="block text-sm font-bold text-slate-800">Subtitle otomatis</span>
-                          <span className="block text-[11px] text-slate-500 leading-relaxed mt-0.5">Teks voice-over tiap scene dibakar ke video dan tampil bergantian mengikuti narasi. Matikan bila ingin video bersih tanpa teks.</span>
-                        </span>
-                      </label>
+                      <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                        <span className="block text-sm font-bold text-slate-800">Subtitle otomatis: mati untuk Dracin</span>
+                        <span className="block text-[11px] text-slate-500 leading-relaxed mt-0.5">Video Dracin tidak dibakar subtitle — edit subtitle manual sendiri. (Narasi Bebas tetap bisa pakai subtitle otomatis.)</span>
+                      </div>
                       <div className="mt-4">
                         <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Musik Latar (opsional)</span>
                         {omniMusik ? (
@@ -3470,7 +3514,7 @@ ATURAN MUTLAK:
                   <section role="dialog" aria-modal="true" aria-labelledby="omni-confirm-title" aria-describedby="omni-confirm-note" className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
                     <div className="flex items-start justify-between gap-4 mb-4"><h3 id="omni-confirm-title" className="text-xl font-bold text-slate-900">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-slate-500 hover:bg-slate-100"><X className="w-5 h-5" /></button></div>
                     <p id="omni-confirm-note" className="text-sm text-slate-600 leading-relaxed mb-5">{omniConfirmMode === 'batch'
-                      ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat NexaBot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya dipotong dari <strong>saldo NexaBot</strong> Anda <strong>per video</strong> (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal.{omniScenesSource === 'narasi' ? <> Voice-over memakai <strong>satu suara natural yang sama ({omniNarasiVoice})</strong> untuk semua scene dan memakai kuota AI harian per scene; tidak ada potongan saldo NexaBot tambahan untuk suara.</> : omniScenesSource === 'dracin' ? <> Dialog tiap scene dibacakan suara tokoh yang berbicara ({dracinBible.tokoh.map((t) => `${t.nama}: ${t.suara}`).join(', ')}) — tanpa narator — dan memakai kuota AI harian per scene; tidak ada potongan saldo NexaBot tambahan untuk suara.</> : null}</>
+                      ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat NexaBot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya dipotong dari <strong>saldo NexaBot</strong> Anda <strong>per video</strong> (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal.{omniScenesSource === 'narasi' ? <> Voice-over memakai <strong>satu suara natural yang sama ({omniNarasiVoice})</strong> untuk semua scene dan memakai kuota AI harian per scene; tidak ada potongan saldo NexaBot tambahan untuk suara.</> : omniScenesSource === 'dracin' ? <> Dialog tiap scene dibacakan suara tokoh yang berbicara ({dracinBible.tokoh.map((t) => `${t.nama}: ${t.suara}`).join(', ')}) — tanpa narator — lewat NexaBot TTS: 1 potongan saldo NexaBot per scene untuk suara, di luar potongan video.</> : null}</>
                       : <>Anda akan membuat <strong>satu video 15 detik</strong> lewat NexaBot. Biaya dipotong dari <strong>saldo NexaBot</strong> Anda (gratis bila paket Unlimited aktif) dan dikembalikan otomatis bila gagal.</>}
                     </p>
                     <dl className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-slate-500">Model</dt><dd className="font-bold text-slate-800 text-xs">NexaBot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Output</dt><dd className="font-bold text-slate-800">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * 15} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Format</dt><dd className="font-bold text-slate-800">{omniAspectRatio} · 720p</dd></div>{omniConfirmMode === 'batch' && omniScenesSource === 'narasi' ? <div className="flex justify-between gap-3"><dt className="text-slate-500">Suara narator</dt><dd className="font-bold text-slate-800">{omniNarasiVoice} · natural · tetap</dd></div> : null}{omniConfirmMode === 'batch' && omniScenesSource === 'dracin' ? <div className="flex justify-between gap-3"><dt className="text-slate-500">Dialog dracin</dt><dd className="font-bold text-slate-800">{dracinBible.tokoh.map((t) => `${t.nama}: ${t.suara}`).join(' · ')} · tanpa narator</dd></div> : null}</dl>

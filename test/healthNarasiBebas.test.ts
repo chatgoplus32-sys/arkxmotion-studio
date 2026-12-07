@@ -207,7 +207,7 @@ test('mode narasi bebas: preview suara dan subtitle otomatis tersedia', () => {
   assert.ok(PAGE.includes('Dengar contoh suara'), 'tombol preview suara tidak ditemukan')
   assert.ok(PAGE.includes('dengarPreviewVoice'), 'handler preview suara tidak ditemukan')
   assert.ok(PAGE.includes('Subtitle otomatis'), 'toggle subtitle otomatis tidak ditemukan')
-  assert.ok(PAGE.includes('omniSubtitle ? { subtitleText:'), 'subtitle tidak diteruskan ke penempel audio')
+  assert.ok(PAGE.includes("omniSubtitle && omniScenesSource !== 'dracin' ? { subtitleText:"), 'subtitle tidak diteruskan ke penempel audio (Narasi Bebas; Dracin sengaja dimatikan)')
 })
 
 test('mode narasi bebas: foto karakter konsisten memakai i2v ingredient', () => {

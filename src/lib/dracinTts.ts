@@ -32,7 +32,14 @@ import {
   submitNexabot,
 } from './nexabot.js';
 import { chargeNexabotWallet, refundNexabotWallet, type NexabotCharge } from './nexabotWallet.js';
-import { potongVoiceoverOmni, type NarasiVoiceId } from './omniScript.js';
+import {
+  genderSuaraDracin,
+  MAKS_KATA_DIALOG_DRACIN,
+  potongVoiceoverOmni,
+  suaraDracinUntukGender,
+  type GenderTokohDracin,
+  type NarasiVoiceId,
+} from './omniScript.js';
 
 /** Jalankan satu job TTS NexaBot sampai dapat URL audio (MP3). */
 export type JalankanJobTtsNexabot = (
@@ -127,6 +134,14 @@ export function bersihkanCacheVoiceoverDracin(): void {
  * terpotong dikembalikan dan error dilempar dengan pesan jelas — TIDAK
  * ADA fallback ke /api/tts (Google). Narasi Bebas tetap memakai
  * /api/tts lewat buatVoiceoverNarasi di halaman; helper ini Dracin saja.
+ *
+ * Suara mengikuti gender (2026-12-08): bila gender tokoh diketahui dan
+ * suara yang diminta tidak cocok gender itu (misal tokoh cowok bersuara
+ * Kore), suara diganti otomatis ke suara gender yang benar SEBELUM
+ * charge — supaya tidak ada saldo terbuang untuk suara yang salah.
+ * Dialog dipotong 45 kata (MAKS_KATA_DIALOG_DRACIN), bukan 33 — supaya
+ * suara mengisi ~13-14 detik dari 15 detik scene (mitigasi lip sync
+ * opsi A: ekor bisu menyusut; BUKAN lip sync sungguhan).
  */
 export async function buatVoiceoverDracinNexabot(
   teks: string,
@@ -135,11 +150,17 @@ export async function buatVoiceoverDracinNexabot(
   isAdmin: boolean,
   deps: DracinTtsDeps = {},
   onStatus?: (msg: string) => void,
+  gender?: GenderTokohDracin | null,
 ): Promise<File> {
-  const bersih = potongVoiceoverOmni(teks);
+  const bersih = potongVoiceoverOmni(teks, MAKS_KATA_DIALOG_DRACIN);
   if (!bersih) throw new Error('Teks voiceover scene kosong.');
   if (!token) throw new Error('Login dulu untuk membuat suara tokoh dengan saldo NexaBot.');
-  const kunciCache = `${voice}\n${bersih}`;
+  // Ganti suara SEBELUM charge: suara yang tidak cocok gender tokoh
+  // tidak boleh sampai memotong saldo.
+  const genderSuara = genderSuaraDracin(voice);
+  const voiceAkhir: NarasiVoiceId =
+    gender && genderSuara && genderSuara !== gender ? suaraDracinUntukGender(gender) : voice;
+  const kunciCache = `${voiceAkhir}\n${bersih}`;
   const tersimpan = cacheSuaraDracin.get(kunciCache);
   if (tersimpan) return tersimpan;
 
@@ -154,10 +175,10 @@ export async function buatVoiceoverDracinNexabot(
       const potong = await chargeSaldo(token, 'tts');
       tiket = potong.usageId ?? null;
     }
-    const urlAudio = await jalankanJobTts(bersih, voice, tiket, onStatus);
+    const urlAudio = await jalankanJobTts(bersih, voiceAkhir, tiket, onStatus);
     const blob = await ambilAudio(urlAudio);
     if (!blob.size) throw new Error('Voice over NexaBot kosong.');
-    const berkas = new File([blob], `dracin-${voice.toLowerCase()}.mp3`, { type: blob.type || 'audio/mpeg' });
+    const berkas = new File([blob], `dracin-${voiceAkhir.toLowerCase()}.mp3`, { type: blob.type || 'audio/mpeg' });
     cacheSuaraDracin.set(kunciCache, berkas);
     return berkas;
   } catch (e: unknown) {

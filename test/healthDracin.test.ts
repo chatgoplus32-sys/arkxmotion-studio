@@ -271,3 +271,44 @@ test('mode dracin: voice over lewat NexaBot TTS, bukan /api/tts', () => {
   assert.ok(BATCH.includes('Voice over NexaBot gagal dibuat.'), 'pesan gagal Dracin harus menyebut NexaBot, bukan kuota Google')
   assert.ok(PAGE.includes('kuota Google tidak dipakai untuk voice over Dracin'), 'UI harus jujur soal biaya TTS Dracin')
 })
+
+// 15. Suara Dracin per gender + subtitle mati + mitigasi lip sync opsi A
+// (2026-12-08). Isabella: tokoh cewek suara cewek, tokoh cowok suara
+// cowok; subtitle Dracin dimatikan (edit manual sendiri); lip sync
+// belum mulus karena dialog ≤33 kata hanya ~10 detik lalu hening.
+// Perbaikan: gender di bible + Gemini wajib kembalikan gender saat
+// auto-fill + dropdown gender di form + voice over diganti sebelum
+// charge bila tidak cocok gender; Dracin tidak pernah membakar
+// subtitle; dialog 35-45 kata + audio diperlambat ringan (renggangkan
+// Suara) supaya mengisi scene. BUKAN lip sync sungguhan — itu hanya
+// lewat PosBot (opsi B, tidak dipilih).
+test('mode dracin: suara mengikuti gender tokoh, subtitle mati, dialog 35-45 kata', () => {
+  const batchAt = PAGE.indexOf('const runOmniBatchLoop')
+  const confirmAt = PAGE.indexOf('const confirmOmniBatch')
+  assert.ok(batchAt > 0 && confirmAt > batchAt, 'fungsi runOmniBatchLoop / confirmOmniBatch tidak ditemukan')
+  const BATCH = PAGE.slice(batchAt, confirmAt)
+  // Gender: prompt auto-fill + skema Gemini wajib mengembalikan gender.
+  assert.ok(DRACIN_TOKOH_FN.includes('gender'), 'prompt auto-fill tokoh harus meminta gender')
+  assert.ok(DRACIN_TOKOH_FN.includes("enum: ['perempuan', 'laki-laki']"), 'skema Gemini harus membatasi gender ke perempuan/laki-laki')
+  assert.ok(DRACIN_TOKOH_FN.includes("'gender'"), 'skema Gemini harus mewajibkan field gender')
+  // Form tokoh: dropdown gender + suara difilter sesuai gender.
+  assert.ok(PAGE.includes('Gender'), 'form tokoh harus punya dropdown Gender')
+  assert.ok(PAGE.includes('Suara tokoh mengikuti gender'), 'form harus menjelaskan suara mengikuti gender')
+  assert.ok(PAGE.includes('genderSuaraDracin(option.id) === tokoh.gender'), 'dropdown suara harus difilter sesuai gender tokoh')
+  // Batch: gender tokoh diteruskan ke TTS NexaBot (ganti suara sebelum charge).
+  assert.ok(BATCH.includes('tebakGenderTokohDracin(tokohScene)'), 'batch harus meneruskan gender tokoh pembicara ke TTS')
+  // Subtitle Dracin mati: tidak ada subtitleText untuk Dracin, apa pun
+  // isi checkbox; panel Dracin menampilkan keterangan, bukan checkbox.
+  assert.ok(BATCH.includes("omniScenesSource !== 'dracin'"), 'subtitle hanya boleh dibakar bila bukan Dracin')
+  assert.ok(PAGE.includes('Subtitle otomatis: mati untuk Dracin'), 'panel Dracin harus menyatakan subtitle mati')
+  assert.ok(PAGE.includes('edit subtitle manual sendiri'), 'panel harus menyebut subtitle diedit manual')
+  // Dialog 35-45 kata di semua prompt Dracin (Ep 1, continue, perbaikan).
+  assert.ok(DRACIN_SCENES_FN.includes('MAKS_KATA_DIALOG_DRACIN'), 'prompt Ep 1 harus memakai anggaran kata dialog Dracin')
+  assert.ok(CONTINUE_FN.includes('MAKS_KATA_DIALOG_DRACIN'), 'prompt continue harus memakai anggaran kata dialog Dracin')
+  assert.ok(PAGE.includes('MIN_KATA_DIALOG_DRACIN'), 'prompt harus memakai batas bawah kata dialog')
+  // Mitigasi lip sync: audio Dracin direnggangkan supaya mengisi scene.
+  assert.ok(BATCH.includes('renggangkanSuara: true'), 'batch Dracin harus merenggangkan audio supaya mengisi scene')
+  // Narasi Bebas tidak disentuh: checkbox + subtitle + /api/tts tetap ada.
+  assert.ok(PAGE.includes('Subtitle otomatis'), 'checkbox subtitle Narasi Bebas harus tetap ada')
+  assert.ok(BATCH.includes('buatVoiceoverNarasi(scene.voiceover, voiceScene)'), 'Narasi Bebas harus tetap memakai /api/tts')
+})
