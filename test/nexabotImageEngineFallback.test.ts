@@ -1,14 +1,17 @@
-// ─── Fallback mesin /api/v1/image mati → jalur job /api/v1/gpt-image ────────
+// ─── Fallback mesin /api/v1/image mati → endpoint web /api/generators/image ─
 // Kejadian nyata 16 Nov 2026: nexabot.id menjawab HTTP 502
 // {"error":"image engine initialization failed (401).","refunded":true} untuk
-// model non-GPT (nano_banana_2 dkk.) di endpoint sinkron /api/v1/image, sementara
-// mesin job /api/v1/gpt-image (dipakai halaman webnya) tetap hidup dan menerima
-// semua model lewat field `model`.
+// model non-GPT (nano_banana_2 dkk.) di endpoint sinkron /api/v1/image.
+// Fallback dulunya jalur job /api/v1/gpt-image — endpoint itu SUDAH MATI
+// upstream (404 halaman HTML, Des 2026). Penggantinya endpoint web
+// /api/generators/image (nexabot.id/image-generator): sinkron, menerima
+// sesi cookie, membawa `refs`, selalu memakai Nano Banana Pro 2.1.
 //
 // Yang dijaga:
 //  - error NON-mesin (throttle, sesi app, auth) TIDAK memicu fallback;
-//  - fallback memakai model & rasio yang sama (rasio dipetakan ke enum angka);
-//  - model yang ditolak mesin job diulang tanpa `model` (default GPT Image 2.5).
+//  - fallback memakai referensi & rasio yang sama;
+//  - model yang diminta TIDAK dikirim ke generator web (endpointnya tidak
+//    menerima field model) — hasil tetap mencatat model yang diminta.
 import test, { afterEach, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { generateNexabotImageResilient, isNexabotImageEngineError } from '../src/lib/nexabot.js'
@@ -42,17 +45,13 @@ afterEach(() => {
 
 const pollCepat = { baseMs: 1, maxMs: 2, random: () => 0.5, maxTotalMs: 5_000 }
 
-test('mesin sinkron mati (502 engine init) → otomatis beralih ke jalur job gpt-image', async () => {
+test('mesin sinkron mati (502 engine init) → otomatis beralih ke generator web', async () => {
   const log: string[] = []
   langkah = [
     // 1) POST /image: mesin sinkron gagal init (kejadian nyata).
     { status: 502, body: { ok: false, error: 'image engine initialization failed (401).', refunded: true } },
-    // 2) POST /gpt-image: submit job dengan model yang sama.
-    { status: 200, body: { ok: true, id: 'gptjob-1', cost: 0.1, credit_balance: 9.9 } },
-    // 3) Poll: langsung selesai.
-    { status: 200, body: { ok: true, job: { status: 'completed', images: [{ url: '/api/v1/gpt-image/gptjob-1/download?index=0' }] } } },
-    // 4) Download: byte gambar.
-    { status: 200, body: 'PNGPNG', contentType: 'image/png' },
+    // 2) POST /generators-image: sinkron, langsung berisi url akhir.
+    { status: 200, body: { ok: true, image: { id: 'img-9', url: 'https://cdn.nexabot.id/e.png' }, free: false, credit_cost: 0.5, credit_balance: 9.9 } },
   ]
 
   const hasil = await generateNexabotImageResilient({
@@ -64,29 +63,27 @@ test('mesin sinkron mati (502 engine init) → otomatis beralih ke jalur job gpt
 
   assert.equal(hasil.ok, true)
   assert.equal(hasil.viaJobFallback, true, 'hasil ditandai berasal dari fallback')
+  assert.equal(hasil.viaGeneratorsImage, true)
   assert.equal(hasil.model, 'nano_banana_2')
-  assert.equal(hasil.creditCost, 0.1)
+  assert.equal(hasil.creditCost, 0.5)
   assert.equal(hasil.creditBalance, 9.9)
-  assert.match(hasil.url, /^blob:/, 'hasil diunduh sebagai blob (URL butuh kredensial)')
+  assert.equal(hasil.url, 'https://cdn.nexabot.id/e.png', 'url akhir dipakai langsung (sinkron, bukan blob)')
 
-  // Submit fallback: model dipertahankan, rasio 9:16 → enum 5, resolution dihilangkan
-  // (mesin job tidak menerima field itu).
-  assert.match(calls[1].url, /\/gpt-image$/)
-  assert.equal(calls[1].body.model, 'nano_banana_2')
-  assert.equal(calls[1].body.aspect, 5)
+  // Submit fallback: referensi & rasio sama; model & resolution TIDAK dikirim
+  // (generator web tidak menerima field itu — selalu Nano Banana Pro 2.1).
+  assert.equal(calls.length, 2)
+  assert.match(calls[1].url, /\/generators-image$/)
+  assert.equal(calls[1].body.model, undefined)
   assert.equal(calls[1].body.resolution, undefined)
-  assert.match(calls[3].url, /\/gpt-image\/gptjob-1\/download/)
+  assert.equal(calls[1].body.aspect, '9:16')
 
   assert.ok(log.some((m) => m.includes('Mesin /api/v1/image mati')), 'fallback diumumkan di log')
 })
 
-test('model ditolak mesin job → diulang tanpa model (default GPT Image 2.5)', async () => {
+test('model yang diminta tidak dikirim ke generator web (endpoint tanpa field model)', async () => {
   langkah = [
     { status: 502, body: { ok: false, error: 'image engine initialization failed (401).', refunded: true } },
-    { status: 400, body: { ok: false, error: 'model tidak dikenal' } },
-    { status: 200, body: { ok: true, id: 'gptjob-2', cost: 0.1 } },
-    { status: 200, body: { ok: true, job: { status: 'completed', images: [{ url: '/api/v1/gpt-image/gptjob-2/download?index=0' }] } } },
-    { status: 200, body: 'PNGPNG', contentType: 'image/png' },
+    { status: 200, body: { ok: true, image: { id: 'img-10', url: 'https://cdn.nexabot.id/f.png' }, free: false, credit_cost: 0.5 } },
   ]
 
   const hasil = await generateNexabotImageResilient({
@@ -96,9 +93,10 @@ test('model ditolak mesin job → diulang tanpa model (default GPT Image 2.5)', 
   }, 'nxb_kunci', { poll: pollCepat })
 
   assert.equal(hasil.ok, true)
-  assert.equal(calls[1].body.model, 'nano_banana_2_lite', 'percobaan pertama memakai model diminta')
-  assert.equal(calls[2].body.model, undefined, 'percobaan kedua tanpa model = default upstream')
-  assert.equal(calls[2].body.aspect, 1, 'rasio 1:1 tetap dipetakan ke enum 1')
+  assert.equal(hasil.model, 'nano_banana_2_lite', 'hasil tetap mencatat model yang diminta')
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].body.model, undefined, 'tidak ada field model di request generator web')
+  assert.equal(calls[1].body.aspect, '1:1', 'rasio tetap dikirim apa adanya')
 })
 
 test('error non-mesin tidak memicu fallback (throttle & auth diteruskan)', async () => {

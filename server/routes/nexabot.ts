@@ -245,7 +245,7 @@ async function relayUpstream(
           // Hanya rute yang memotong saldo yang boleh menjanjikan refund.
           error:
             'Akses NexaBot milik server ditolak penyedia (bukan kredensial Anda). ' +
-            (action === 'submit' || action === 'gpt-image' || action === 'image'
+            (action === 'submit' || action === 'gpt-image' || action === 'generators-image' || action === 'image'
               ? 'Saldo yang terpotong dikembalikan otomatis — hubungi admin.'
               : 'Coba lagi nanti; bila berulang, hubungi admin.'),
         })
@@ -1508,6 +1508,102 @@ router.post('/gpt-image', async (req: Request, res: Response) => {
     if (!hasil.antreanPenuh) recordUpstreamUsage({
       req,
       route: 'gpt-image',
+      statusCode: hasil.status,
+      bodyText: hasil.text,
+      credential:
+        auth.kredensialKlien && hasil.credential === auth.credential
+          ? auth.kredensialKlien
+          : hasil.credential,
+    })
+  }
+})
+
+// ── Image Generator web (nexabot.id/image-generator) ────────────────────────
+// PENGGANTI /api/v1/gpt-image yang SUDAH MATI upstream (Des 2026: POST ke sana
+// menjawab 404 halaman HTML Next.js, begitu pula halaman /gpt-image-nya).
+// Kontrak upstream dibaca langsung dari bundle halaman web-nya:
+//   POST /api/generators/image {prompt, refs, aspect, use_unlimited}
+//     → 200 {ok, image:{id, url}, free, credit_cost}
+// Sinkron seperti /api/v1/image (≈10–60 detik), url akhir langsung. Endpoint
+// web ini memakai sesi cookie (bukan API key) — persis yang dipakai halaman
+// web-nya sendiri — jadi relay mengirim kredensial pool cookie-first seperti
+// /submit. Model TIDAK dikirim: dengan referensi, halaman web selalu memakai
+// Nano Banana Pro 2.1 ("flow"); biaya 0,5 cr (atau gratis bila Unlimited).
+const GENERATORS_IMAGE_ASPECTS = new Set(['auto', '1:1', '16:9', '9:16', '4:5', '5:4', '3:2', '2:3'])
+
+router.post('/generators-image', async (req: Request, res: Response) => {
+  const auth = resolveUpstreamAuth(req, { membuatJob: true })
+  if (auth.antrean) {
+    return res.status(429).json({
+      ok: false,
+      queued: true,
+      retry_after_seconds: 30,
+      error: auth.error,
+    })
+  }
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
+  }
+  // Tiket 'image': biaya gambar yang sama seperti /image sinkron.
+  const tiket = tiketServer(req, auth, 'image')
+  if (!tiket.ok) {
+    lepasReservasi(auth.accountId)
+    return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
+  }
+
+  const body = (req.body ?? {}) as Record<string, unknown>
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+  if (!prompt) {
+    lepasReservasi(auth.accountId)
+    return res.status(400).json({ ok: false, error: 'prompt wajib diisi' })
+  }
+  if (prompt.length > 3000) {
+    lepasReservasi(auth.accountId)
+    return res.status(400).json({ ok: false, error: 'prompt maksimum 3000 karakter' })
+  }
+
+  // `references` (nama klien ARKX) atau `refs` (nama halaman web) — sama-sama
+  // data URI / URL https, maksimum 10 seperti halaman web-nya.
+  const rawRefs = Array.isArray(body.references) ? body.references : (Array.isArray(body.refs) ? body.refs : [])
+  const refs: string[] = []
+  for (const ref of rawRefs) {
+    if (refs.length >= 10) break
+    if (typeof ref !== 'string' || !ref) continue
+    const isDataUri = /^data:image\/(png|jpe?g|webp);base64,[a-z0-9+/=\r\n]+$/i.test(ref) && ref.length <= 15_000_000
+    const isHttps = /^https:\/\/\S+$/i.test(ref) && ref.length <= 4096
+    if (isDataUri || isHttps) refs.push(ref)
+  }
+
+  const aspect =
+    typeof body.aspect === 'string' && GENERATORS_IMAGE_ASPECTS.has(body.aspect) ? body.aspect : 'auto'
+
+  console.log(`[nexabot-local] POST /api/generators/image (refs: ${refs.length}, aspect: ${aspect})`)
+
+  // use_unlimited mengikuti halaman web (default true): sesi cookie pool
+  // adalah akun Unlimited; kredensial API key tidak memakai jalur ini.
+  const upstreamBody: Record<string, unknown> = {
+    prompt,
+    refs,
+    aspect,
+    use_unlimited: auth.credential?.kind === 'cookie',
+  }
+
+  // Sinkron: tidak ada job_id; respons berisi image.url akhir.
+  const hasil = await relayUpstream(res, 'generators-image', `${NEXABOT_BASE}/api/generators/image`, {
+    method: 'POST',
+    headers: {
+      ...auth.headers,
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    },
+    body: JSON.stringify(upstreamBody),
+  }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, accountId: auth.accountId, cadangan: auth.cadangan })
+  lepasReservasi(auth.accountId)
+  if (hasil) {
+    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    if (!hasil.antreanPenuh) recordUpstreamUsage({
+      req,
+      route: 'generators-image',
       statusCode: hasil.status,
       bodyText: hasil.text,
       credential:

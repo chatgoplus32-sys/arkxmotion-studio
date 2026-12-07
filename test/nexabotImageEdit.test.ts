@@ -6,8 +6,9 @@
 //
 // Yang dijaga:
 //  - edit ber-referensi memakai jalur yang membawa referensi di field yang
-//    benar: /image sinkron (`reference_images`) atau job /gpt-image
-//    (`references`) — bukan `media` milik /generate;
+//    benar: /image sinkron (`reference_images`) atau endpoint web
+//    /generators-image (`references`) — bukan `media` milik /generate;
+//    jalur job /api/v1/gpt-image sudah mati upstream (404 HTML, Des 2026);
 //  - prompt edit ber-referensi mengandung instruksi jaga identitas, dalam
 //    bahasa prompt pengguna, tanpa mengubah perintah aslinya;
 //  - text-to-image tanpa referensi tidak berubah (jalur job lama, prompt
@@ -17,7 +18,7 @@ import test, { afterEach, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   augmentNexabotImageEditPrompt,
-  generateNexabotGptImageJob,
+  generateNexabotGeneratorsImage,
   generateNexabotImageResilient,
   isNexabotCredentialRejection,
   nexabotImageEditRoute,
@@ -79,9 +80,9 @@ test('augmentasi prompt: tanpa referensi prompt tidak diubah', () => {
   assert.equal(augmentNexabotImageEditPrompt('  pakai kacamata  ', 0), '  pakai kacamata  ')
 })
 
-test('routing edit: cookie → job gpt-image, API key/master → /image sinkron, tanpa ref → job lama', () => {
-  assert.equal(nexabotImageEditRoute({ cookies: 'session=abc' }, 2), 'gpt-image-job')
-  assert.equal(nexabotImageEditRoute({ apiKey: 'nxb_kunci', cookies: 'session=abc' }, 1), 'gpt-image-job', 'cookie menang atas API key (authHeaders juga begitu)')
+test('routing edit: cookie → generator web, API key/master → /image sinkron, tanpa ref → job lama', () => {
+  assert.equal(nexabotImageEditRoute({ cookies: 'session=abc' }, 2), 'generators-image')
+  assert.equal(nexabotImageEditRoute({ apiKey: 'nxb_kunci', cookies: 'session=abc' }, 1), 'generators-image', 'cookie menang atas API key (authHeaders juga begitu)')
   assert.equal(nexabotImageEditRoute({ apiKey: 'nxb_kunci' }, 1), 'image-sync')
   assert.equal(nexabotImageEditRoute({ master: true, ticket: 42 }, 3), 'image-sync')
   assert.equal(nexabotImageEditRoute({ apiKey: 'nxb_kunci' }, 0), 'legacy-job')
@@ -112,29 +113,27 @@ test('edit ber-referensi via /image sinkron membawa reference_images (bukan medi
   assert.equal(calls[0].body.model, 'nano_banana_2')
 })
 
-test('edit ber-referensi sesi cookie via job gpt-image membawa references + model', async () => {
+test('edit ber-referensi sesi cookie via generator web membawa refs + aspect', async () => {
   langkah = [
-    { status: 200, body: { ok: true, id: 'gj-1', cost: 0.1, credit_balance: 9.9 } },
-    { status: 200, body: { ok: true, job: { status: 'completed', images: [{ url: '/api/v1/gpt-image/gj-1/download?index=0' }] } } },
-    { status: 200, body: 'PNGPNG', contentType: 'image/png' },
+    { status: 200, body: { ok: true, image: { id: 'img-1', url: 'https://cdn.nexabot.id/y.png' }, free: false, credit_cost: 0.5 } },
   ]
   const promptEdit = augmentNexabotImageEditPrompt('pakai kacamata', 1)
-  const hasil = await generateNexabotGptImageJob({
+  const hasil = await generateNexabotGeneratorsImage({
     prompt: promptEdit,
     model: 'nano_banana_2',
     aspect: '9:16',
     references: [REF_1],
-  }, { cookies: 'session=abc' }, { poll: pollCepat })
+  }, { cookies: 'session=abc' })
 
   assert.equal(hasil.ok, true)
-  assert.equal(hasil.viaGptImageJob, true)
-  assert.match(hasil.url, /^blob:/)
-  assert.equal(calls.length, 3)
-  assert.match(calls[0].url, /\/gpt-image$/)
+  assert.equal(hasil.viaGeneratorsImage, true)
+  assert.equal(hasil.url, 'https://cdn.nexabot.id/y.png')
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].url, /\/generators-image$/)
   assert.deepEqual(calls[0].body.references, [REF_1])
   assert.equal(calls[0].body.reference_images, undefined)
   assert.equal(calls[0].body.media, undefined)
-  assert.equal(calls[0].body.model, 'nano_banana_2')
+  assert.equal(calls[0].body.aspect, '9:16')
   assert.equal(calls[0].body.prompt, promptEdit)
   assert.equal(calls[0].headers['X-Nexabot-Cookie'], 'session=abc', 'cookie sesi diteruskan ke relay')
 })
@@ -159,9 +158,7 @@ test('text-to-image tanpa referensi tidak berubah: job lama, prompt mentah, tanp
 test('fallback mesin sinkron mati tetap membawa referensi + model yang sama', async () => {
   langkah = [
     { status: 502, body: { ok: false, error: 'image engine initialization failed (401).', refunded: true } },
-    { status: 200, body: { ok: true, id: 'gj-2', cost: 0.1, credit_balance: 9.9 } },
-    { status: 200, body: { ok: true, job: { status: 'completed', images: [{ url: '/api/v1/gpt-image/gj-2/download?index=0' }] } } },
-    { status: 200, body: 'PNGPNG', contentType: 'image/png' },
+    { status: 200, body: { ok: true, image: { id: 'img-2', url: 'https://cdn.nexabot.id/z.png' }, free: false, credit_cost: 0.5 } },
   ]
   const hasil = await generateNexabotImageResilient({
     prompt: augmentNexabotImageEditPrompt('pakai kacamata', 2),
@@ -172,17 +169,17 @@ test('fallback mesin sinkron mati tetap membawa referensi + model yang sama', as
 
   assert.equal(hasil.ok, true)
   assert.equal(hasil.viaJobFallback, true)
-  assert.match(calls[1].url, /\/gpt-image$/)
+  assert.equal(hasil.viaGeneratorsImage, true)
+  assert.equal(hasil.url, 'https://cdn.nexabot.id/z.png')
+  assert.equal(calls.length, 2)
+  assert.match(calls[1].url, /\/generators-image$/)
   assert.deepEqual(calls[1].body.references, [REF_1, REF_2], 'referensi ikut ke jalur fallback')
-  assert.equal(calls[1].body.model, 'nano_banana_2')
 })
 
-test('/image 401 kunci server → fallback job gpt-image berhasil, tiket sama dipakai ulang', async () => {
+test('/image 401 kunci server → fallback generator web berhasil, tiket sama dipakai ulang', async () => {
   langkah = [
     { status: 401, body: { ok: false, error: 'Akses NexaBot milik server ditolak penyedia (bukan kredensial Anda). Saldo yang terpotong dikembalikan otomatis — hubungi admin.' } },
-    { status: 200, body: { ok: true, id: 'gj-3', cost: 0.1, credit_balance: 9.9 } },
-    { status: 200, body: { ok: true, job: { status: 'completed', images: [{ url: '/api/v1/gpt-image/gj-3/download?index=0' }] } } },
-    { status: 200, body: 'PNGPNG', contentType: 'image/png' },
+    { status: 200, body: { ok: true, image: { id: 'img-3', url: 'https://cdn.nexabot.id/w.png' }, free: false, credit_cost: 0.5 } },
   ]
   const hasil = await generateNexabotImageResilient({
     prompt: augmentNexabotImageEditPrompt('Buat pakai kacamata', 1),
@@ -194,17 +191,18 @@ test('/image 401 kunci server → fallback job gpt-image berhasil, tiket sama di
 
   assert.equal(hasil.ok, true)
   assert.equal(hasil.viaJobFallback, true)
-  assert.match(hasil.url, /^blob:/)
-  assert.equal(calls.length, 4)
+  assert.equal(hasil.viaGeneratorsImage, true)
+  assert.equal(hasil.url, 'https://cdn.nexabot.id/w.png')
+  assert.equal(calls.length, 2)
   assert.match(calls[0].url, /\/image$/)
   assert.equal(calls[0].headers['X-Nexabot-Charge'], '42')
-  assert.match(calls[1].url, /\/gpt-image$/)
+  assert.match(calls[1].url, /\/generators-image$/)
   assert.deepEqual(calls[1].body.references, [REF_1])
-  assert.equal(calls[1].body.model, 'nano_banana_2')
+  assert.equal(calls[1].body.aspect, 'auto')
   assert.equal(calls[1].headers['X-Nexabot-Charge'], '42', 'tiket sama dipakai ulang di fallback')
 })
 
-test('/image 401 kunci server + job juga 401 → error dilempar, tanpa panggilan ketiga', async () => {
+test('/image 401 kunci server + generator web juga 401 → error dilempar, tanpa panggilan ketiga', async () => {
   const body401 = { ok: false, error: 'Akses NexaBot milik server ditolak penyedia (bukan kredensial Anda). Saldo yang terpotong dikembalikan otomatis — hubungi admin.' }
   langkah = [
     { status: 401, body: body401 },
@@ -221,6 +219,27 @@ test('/image 401 kunci server + job juga 401 → error dilempar, tanpa panggilan
     /ditolak penyedia/,
   )
   assert.equal(calls.length, 2)
+})
+
+test('generator web menjawab halaman HTML (404) → pesan bersih, tanpa HTML mentah', async () => {
+  langkah = [
+    { status: 404, body: '<!DOCTYPE html><html lang="en"><head><title>404</title></head><body>Not found</body></html>', contentType: 'text/html; charset=utf-8' },
+  ]
+  await assert.rejects(
+    generateNexabotGeneratorsImage({
+      prompt: augmentNexabotImageEditPrompt('Buat pakai kacamata', 1),
+      model: 'nano_banana_2',
+      aspect: 'auto',
+      references: [REF_1],
+    }, { master: true, ticket: 42 }),
+    (err: any) => {
+      assert.match(err.message, /halaman error \(HTTP 404\)/)
+      assert.doesNotMatch(err.message, /<!DOCTYPE|<html/)
+      return true
+    },
+  )
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].url, /\/generators-image$/)
 })
 
 test('sesi app mati → AppSessionError, tanpa fallback', async () => {

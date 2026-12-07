@@ -28,6 +28,7 @@ export type NexabotProxyAction =
   | 'submit'
   | 'generate'
   | 'gpt-image'
+  | 'generators-image'
   | 'image'
   | 'download'
   | 'generic'
@@ -66,7 +67,13 @@ export const NEXABOT_PROXY_POLICY: Record<NexabotProxyAction, NexabotProxyPolicy
   generate: { timeoutMs: 180_000, attempts: 1, label: 'generate via session' },
   // GPT Image 2.5 (nexabot.id/gpt-image): sekali jalan seperti submit —
   // respons hilang berarti job mungkin sudah terbentuk dan 0,1 cr terpotong.
+  // CATATAN Des 2026: endpoint upstream /api/v1/gpt-image SUDAH MATI (404
+  // halaman HTML) — rute ini dipertahankan hanya untuk job lama/polling.
   'gpt-image': { timeoutMs: 180_000, attempts: 1, label: 'generate GPT Image' },
+  // Image Generator web (nexabot.id/image-generator → /api/generators/image):
+  // pengganti /api/v1/gpt-image untuk edit ber-referensi. Sinkron seperti
+  // /api/v1/image (≈10–60 detik), satu percobaan.
+  'generators-image': { timeoutMs: 300_000, attempts: 1, label: 'generate gambar (web)' },
   // /api/v1/image (dokumentasi publik, sinkron): menunggu sampai gambar jadi
   // (≈10–60 detik, tulis HTTP timeout ≥ 5 menit). Satu percobaan — request
   // sudah memotong 0,1 cr di sisi upstream saat gambar jadi.
@@ -754,7 +761,7 @@ export function nexabotErrorCause(err: any): string {
  * mungkin sudah terbentuk, jadi jangan menyarankan "coba lagi" begitu saja.
  */
 export function isNexabotNonIdempotentAction(action: NexabotProxyAction): boolean {
-  return action === 'submit' || action === 'generate' || action === 'gpt-image' || action === 'image'
+  return action === 'submit' || action === 'generate' || action === 'gpt-image' || action === 'generators-image' || action === 'image'
 }
 
 /**
@@ -767,9 +774,10 @@ export function isNexabotNonIdempotentAction(action: NexabotProxyAction): boolea
  */
 export function nexabotErrorAdvice(action: NexabotProxyAction): string {
   if (!isNexabotNonIdempotentAction(action)) return 'coba lagi'
-  // Biaya per aksi: GPT Image 0,1 cr, Omni Flash 1.2 0,3 cr/video,
-  // sisanya (non-video) 0,15 cr.
-  const biaya = action === 'gpt-image' || action === 'image' ? '0,1 cr'
+  // Biaya per aksi: GPT Image 0,1 cr, generator web 0,5 cr, Omni Flash 1.2
+  // 0,3 cr/video, sisanya (non-video) 0,15 cr.
+  const biaya = action === 'generators-image' ? '0,5 cr'
+    : action === 'gpt-image' || action === 'image' ? '0,1 cr'
     : action === 'submit' ? '0,3 cr/video Omni Flash 1.2 (0,15 cr non-video)'
     : '0,15 cr'
   return `Respons NexaBot hilang — job MUNGKIN sudah terbentuk, jadi cek dulu di nexabot.id/riwayat; ulangi hanya kalau kamu yakin belum ada job, karena kredit ${biaya} bisa terpotong dua kali.`

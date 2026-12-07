@@ -66,6 +66,19 @@ function jsonErrorMessage(text: string): string | null {
   }
 }
 
+/**
+ * Upstream kadang menjawab halaman HTML (404/5xx Next.js) — jangan lempar
+ * HTML mentah ke log/user. Pesan JSON upstream tetap dipakai bila ada.
+ */
+function sanitizeNexabotHttpError(status: number, errText: string): string {
+  const pesan = jsonErrorMessage(errText)
+  if (pesan) return pesan
+  if (/^\s*<!doctype html|^\s*<html/i.test(errText)) {
+    return `NexaBot: upstream mengembalikan halaman error (HTTP ${status}) — endpoint mungkin berubah, hubungi admin`
+  }
+  return `NexaBot HTTP ${status}: ${errText.slice(0, 200)}`
+}
+
 function getStoredProviderKey(provider: string): string | null {
   if (typeof window === 'undefined') return null
   try {
@@ -2248,6 +2261,8 @@ export interface NexabotImageResult {
   viaJobFallback?: boolean
   /** Hasil berasal dari jalur job /api/v1/gpt-image langsung (bukan sinkron). */
   viaGptImageJob?: boolean
+  /** Hasil berasal dari endpoint web /api/generators/image (pengganti gpt-image). */
+  viaGeneratorsImage?: boolean
 }
 
 const NANO_ASPECTS_SET = (model: string): readonly string[] =>
@@ -2283,20 +2298,23 @@ export function augmentNexabotImageEditPrompt(prompt: string, refCount: number):
  *
  * - Tanpa referensi → 'legacy-job': jalur job /generate mode=img yang lama
  *   (text-to-image sudah bagus di sana, jangan diubah).
- * - Referensi + sesi cookie sendiri → 'gpt-image-job': endpoint sinkron
- *   /api/v1/image menolak cookie upstream (401), sedangkan jalur job
- *   /api/v1/gpt-image menerima cookie dan membawa `references`.
+ * - Referensi + sesi cookie sendiri → 'generators-image': endpoint sinkron
+ *   /api/v1/image menolak cookie upstream (401), sedangkan endpoint web
+ *   /api/generators/image (dipakai halaman nexabot.id/image-generator)
+ *   menerima cookie dan membawa `refs`.
  * - Referensi + API key sendiri / kunci server → 'image-sync': /api/v1/image
  *   dengan `reference_images` (kunci server disuntikkan relay dari pool).
+ *   Bila /image menolak kredensial, generateNexabotImageResilient beralih
+ *   ke 'generators-image' sebagai fallback.
  */
-export type NexabotImageEditRoute = 'image-sync' | 'gpt-image-job' | 'legacy-job'
+export type NexabotImageEditRoute = 'image-sync' | 'generators-image' | 'legacy-job'
 
 export function nexabotImageEditRoute(
   auth: { apiKey?: string | null; cookies?: string | null; master?: boolean; ticket?: number | string | null },
   refCount: number,
 ): NexabotImageEditRoute {
   if (refCount <= 0) return 'legacy-job'
-  if (auth.cookies && !auth.master) return 'gpt-image-job'
+  if (auth.cookies && !auth.master) return 'generators-image'
   return 'image-sync'
 }
 
@@ -2391,17 +2409,23 @@ export async function generateNexabotImage(
 }
 
 // ═══════════════════════════════════════════════════════════════
-// FALLBACK — mesin /api/v1/image mati → jalur job /api/v1/gpt-image
+// FALLBACK — mesin /api/v1/image mati / menolak kredensial → endpoint web
+// /api/generators/image (nexabot.id/image-generator)
 //
 // 16 Nov 2026: endpoint sinkron /api/v1/image menjawab HTTP 502
 // {"error":"image engine initialization failed (401).","refunded":true} untuk
 // model non-GPT (nano_banana*, mai_image*) — mesin per-model di sisi
-// nexabot.id gagal init dan kredit di-refund upstream. Mesin job
-// /api/v1/gpt-image (dipakai halaman web nexabot.id) hidup dan menerima
-// seluruh 11 model lewat field `model`. Fungsi ini mencoba jalur sinkron
-// dulu, lalu otomatis beralih ke jalur job saat mesinnya mati, dan
-// mengembalikan bentuk NexabotImageResult yang sama supaya pemanggil
-// (EditImage dkk.) tidak perlu berubah.
+// nexabot.id gagal init dan kredit di-refund upstream.
+// Des 2026: /api/v1/image juga menolak kredensial server pool (401 — pool
+// tampaknya cookie-only, bukan API key), dan jalur job /api/v1/gpt-image
+// yang dulu dipakai sebagai fallback SUDAH MATI upstream (404 halaman HTML).
+// Penggantinya adalah endpoint web /api/generators/image (dibaca dari bundle
+// halaman image-generator): sinkron, menerima sesi cookie, membawa `refs`.
+// Fungsi ini mencoba jalur sinkron dulu, lalu otomatis beralih ke sana saat
+// mesinnya mati atau kredensial ditolak, dan mengembalikan bentuk
+// NexabotImageResult yang sama supaya pemanggil (EditImage dkk.) tidak perlu
+// berubah. Model yang diminta TIDAK dipakai di jalur fallback: endpoint web
+// selalu memakai Nano Banana Pro 2.1 saat ada referensi.
 // ═══════════════════════════════════════════════════════════════
 
 /** Kegagalan mesin gambar di sisi upstream — BUKAN masalah kredensial kita. */
@@ -2515,7 +2539,91 @@ export async function generateNexabotGptImageJob(
 }
 
 /**
- * generateNexabotImage + fallback otomatis ke jalur job /api/v1/gpt-image
+ * Edit gambar ber-referensi lewat endpoint web NexaBot /api/generators/image
+ * (kontrak dibaca dari bundle halaman nexabot.id/image-generator, Des 2026):
+ * POST {prompt, refs, aspect, use_unlimited} → {ok, image:{id, url}, credit_cost}.
+ * Sinkron seperti /api/v1/image dan mengembalikan url akhir yang sama
+ * bentuknya, tapi menerima sesi cookie (jalur web) — inilah pengganti
+ * /api/v1/gpt-image yang sudah mati upstream (404 halaman HTML).
+ * Model yang diminta TIDAK dikirim: endpoint ini selalu memakai Nano Banana
+ * Pro 2.1 ("flow") saat ada referensi.
+ */
+export async function generateNexabotGeneratorsImage(
+  params: NexabotImageParams,
+  authOverride?: NexabotAuth | string,
+): Promise<NexabotImageResult> {
+  const auth = fillAuthFromStorage(normalizeAuth(authOverride))
+  const { apiKey, cookies } = normalizeValues(auth)
+  if (!apiKey && !cookies && !auth.master) {
+    throw new Error('NexaBot: tidak ada API key / cookie session yang valid — cek format di halaman Providers')
+  }
+
+  const referensi = (params.references || []).slice(0, 10)
+  const aspect = params.aspect || 'auto'
+  console.log(`[nexabot] Generators Image submit (refs: ${referensi.length}, aspect: ${aspect})`)
+
+  const res = await fetch(`${NEXABOT_BASE}/generators-image`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders(auth),
+      ...(await appAuthHeadersFresh()),
+    },
+    body: JSON.stringify({ prompt: params.prompt, references: referensi, aspect }),
+    signal: AbortSignal.timeout(300_000),
+  })
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '')
+    // Yang ditolak relay adalah SESI APP kita, bukan kunci NexaBot — segarkan, ulangi.
+    if (isNexabotRelayIdentityError(res.status, errText)) {
+      if (await segarkanSesiApp()) {
+        return generateNexabotGeneratorsImage(params, authOverride)
+      }
+      throw new NexabotAppSessionError(
+        'Sesi app kedaluwarsa — login ulang lalu generate lagi. Kunci NexaBot Anda tidak bermasalah, jadi jangan ganti API key.',
+      )
+    }
+    if (res.status === 401 || res.status === 403) {
+      if (auth.master) throw new Error(jsonErrorMessage(errText) || `NexaBot: kunci server ditolak (HTTP ${res.status})`)
+      throw new Error(cookies
+        ? 'NexaBot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru'
+        : 'NexaBot: API key tidak valid')
+    }
+    if (res.status === 402) {
+      if (auth.master) throw new Error(jsonErrorMessage(errText) || 'NexaBot: pembayaran generate belum terverifikasi server')
+      throw new Error('NexaBot: Kredit tidak cukup (perlu 0.1)')
+    }
+    if (res.status === 429) {
+      const errJson = (() => { try { return JSON.parse(errText) } catch { return null } })()
+      if (errJson?.queued) {
+        throw new NexabotThrottleError(Number(errJson?.retry_after_seconds) || 30)
+      }
+      throw new Error('NexaBot: terlalu banyak permintaan — coba lagi sebentar lagi')
+    }
+    if (res.status === 503) {
+      throw new Error('NexaBot: mesin gambar sedang penuh')
+    }
+    throw new Error(sanitizeNexabotHttpError(res.status, errText))
+  }
+
+  const data = await res.json()
+  const url = data?.image?.url || data?.url
+  if (data?.ok === false || !url) {
+    throw new Error(data?.error || 'NexaBot: generate gambar gagal')
+  }
+  return {
+    ok: true,
+    url: String(url),
+    model: params.model || 'nano_banana_2',
+    creditCost: data.credit_cost,
+    creditBalance: data.credit_balance,
+    viaGeneratorsImage: true,
+  }
+}
+
+/**
+ * generateNexabotImage + fallback otomatis ke endpoint web /api/generators/image
  * ketika mesin sinkron /api/v1/image mati (HTTP 5xx "image engine
  * initialization failed") ATAU menolak kredensial (HTTP 401/403 — kunci
  * server ditolak, API key tidak valid, cookie kedaluwarsa). Throttle & sesi
@@ -2536,15 +2644,16 @@ export async function generateNexabotImageResilient(
     const kredensialDitolak = isNexabotCredentialRejection(err?.message)
     if (!mesinMati && !kredensialDitolak) throw err
 
-    const model = params.model || 'nano_banana_2'
     // Tiket/deduksi yang sama dipakai ulang secara sah di jalur fallback
-    // (authOverride yang sama diteruskan ke generateNexabotGptImageJob) —
+    // (authOverride yang sama diteruskan ke generateNexabotGeneratorsImage) —
     // tidak ada potongan kedua; refund saat gagal tetap jalan di pemanggil.
+    // Model yang diminta tidak dipakai di jalur web (selalu Nano Banana
+    // Pro 2.1) — ditulis jujur di log supaya tidak dikira model tetap.
     onLog?.(mesinMati
-      ? `⚠️ Mesin /api/v1/image mati (${String(err?.message || '').slice(0, 90)}) — beralih ke jalur job GPT Image (model tetap ${model})...`
-      : `⚠️ /api/v1/image menolak kredensial (${String(err?.message || '').slice(0, 90)}) — beralih ke jalur job GPT Image (model tetap ${model})...`)
+      ? `⚠️ Mesin /api/v1/image mati (${String(err?.message || '').slice(0, 90)}) — beralih ke generator web (Nano Banana Pro 2.1)...`
+      : `⚠️ /api/v1/image menolak kredensial (${String(err?.message || '').slice(0, 90)}) — beralih ke generator web (Nano Banana Pro 2.1)...`)
 
-    const hasil = await generateNexabotGptImageJob(params, authOverride, opts)
+    const hasil = await generateNexabotGeneratorsImage(params, authOverride)
     return { ...hasil, viaJobFallback: true }
   }
 }
