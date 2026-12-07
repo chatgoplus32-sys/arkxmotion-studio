@@ -224,6 +224,32 @@ test('/image 401 kunci server → fallback generator web berhasil, tiket sama di
   assert.equal(calls[1].headers['X-Nexabot-Charge'], '42', 'tiket sama dipakai ulang di fallback')
 })
 
+test('/image 400 tidak punya API key → fallback generator web (sesi cookie) berhasil', async () => {
+  // Kejadian nyata 8 Des 2026: pool server tidak punya API key, relay menjawab
+  // 400 jelas — edit harus beralih ke generator web yang memakai sesi cookie,
+  // bukan gagal langsung.
+  langkah = [
+    { status: 400, body: { ok: false, error: 'Akun server NexaBot tidak punya API key (endpoint ini menolak sesi cookie)' } },
+    { status: 200, body: { ok: true, image: { id: 'img-4', url: 'https://cdn.nexabot.id/v.png' }, free: false, credit_cost: 0.5 } },
+  ]
+  const hasil = await generateNexabotImageResilient({
+    prompt: augmentNexabotImageEditPrompt('Buat pakai kacamata', 1),
+    model: 'nano_banana_2',
+    aspect: 'auto',
+    references: [REF_1],
+  }, { master: true, ticket: 42 }, { poll: pollCepat })
+
+  assert.equal(hasil.ok, true)
+  assert.equal(hasil.viaJobFallback, true)
+  assert.equal(hasil.viaGeneratorsImage, true)
+  assert.equal(hasil.url, 'https://cdn.nexabot.id/v.png')
+  assert.equal(calls.length, 2)
+  assert.match(calls[0].url, /\/image$/)
+  assert.match(calls[1].url, /\/generators-image$/)
+  assert.deepEqual(calls[1].body.references, [REF_1])
+  assert.equal(calls[1].headers['X-Nexabot-Charge'], '42', 'tiket sama dipakai ulang di fallback')
+})
+
 test('/image 401 kunci server + generator web juga 401 → error dilempar, tanpa panggilan ketiga', async () => {
   const body401 = { ok: false, error: 'Akses NexaBot milik server ditolak penyedia (bukan kredensial Anda). Saldo yang terpotong dikembalikan otomatis — hubungi admin.' }
   langkah = [
@@ -316,11 +342,12 @@ test('throttle 429 → ThrottleError, tanpa fallback', async () => {
   assert.equal(calls.length, 1)
 })
 
-test('isNexabotCredentialRejection: cocok untuk keempat pola 401/403, bukan untuk 402/503/mesin', () => {
+test('isNexabotCredentialRejection: cocok untuk kelima pola, bukan untuk 402/503/mesin', () => {
   assert.equal(isNexabotCredentialRejection('NexaBot: kunci server ditolak (HTTP 401)'), true)
   assert.equal(isNexabotCredentialRejection('Akses NexaBot milik server ditolak penyedia (bukan kredensial Anda).'), true)
   assert.equal(isNexabotCredentialRejection('NexaBot: API key tidak valid'), true)
   assert.equal(isNexabotCredentialRejection('NexaBot: session cookie kedaluwarsa — login ulang di nexabot.id'), true)
+  assert.equal(isNexabotCredentialRejection('NexaBot HTTP 400: {"ok":false,"error":"Akun server NexaBot tidak punya API key (endpoint ini menolak sesi cookie)"}'), true)
   assert.equal(isNexabotCredentialRejection('NexaBot: Kredit tidak cukup (perlu 0.1)'), false)
   assert.equal(isNexabotCredentialRejection('NexaBot: mesin gambar sedang penuh'), false)
   assert.equal(isNexabotCredentialRejection('image engine initialization failed (401).'), false)
