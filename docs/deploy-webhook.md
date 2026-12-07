@@ -6,6 +6,27 @@ memicu webhook GitHub → endpoint deploy di VPS baru → endpoint menarik
 kode, lalu deploy. Endpoint itu dipasang dan dikelola di luar repo ini
 (oleh OpenCode saat migrasi).
 
+## Skrip webhook draf di repo sudah dihapus (7 Des 2026)
+
+`scripts/deploy-webhook.sh` dihapus dari repo (perbaikan P0-2 audit
+7 Des 2026). File itu draf yang tidak pernah dipakai: tidak ada yang
+mereferensikannya di repo — tidak ada di nginx, `ecosystem.config.cjs`,
+`package.json`, maupun workflow — dan sebagai server HTTP ia tidak bisa
+jalan (membaca request dari stdin tanpa `nc`/`socat`). Selain itu
+verifikasinya salah (mencari field `secret` di body, padahal GitHub
+mengirim HMAC `X-Hub-Signature-256`), ia tidak menjalankan satu pun
+gerbang di bawah, memakai `pm2 restart` yang dilarang di kontrak ini,
+dan lock file-nya bisa nyangkut sehingga deploy berikutnya 409
+selamanya. Endpoint yang live di VPS dipasang di luar repo dan tidak
+terpengaruh penghapusan ini.
+
+Jangan menghidupkan lagi skrip webhook dari repo ini. Kalau endpoint
+live suatu saat perlu diganti, tulis endpoint baru (di luar repo) yang
+memenuhi kontrak di bawah — auth HMAC `X-Hub-Signature-256` dengan
+secret dari environment (bukan hardcode), semua gerbang sebelum restart,
+`pm2 delete + pm2 start ecosystem.config.cjs`, `set -e`, dan lock
+dengan timeout.
+
 ## Kontrak yang wajib dipenuhi endpoint
 
 Gerbang-gerbang ini dulu hidup di `deploy-vps.yml`. Pindah ke webhook
