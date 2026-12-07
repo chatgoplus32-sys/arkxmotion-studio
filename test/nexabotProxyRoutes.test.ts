@@ -6,7 +6,28 @@
 //
 // Upstream di-stub lewat globalThis.fetch; jeda retry dikecilkan via env
 // NEXABOT_PROXY_RETRY_* supaya test tidak menunggu setengah detik.
-import { bersihkanTempDb } from './helpers/tempDb.js'
+import { bersihkanTempDb, TEST_DB_PATH } from './helpers/tempDb.js'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import jwt from 'jsonwebtoken'
+
+// JWT app untuk test yang memakai pool server (hanya member login yang boleh).
+process.env.JWT_SECRET = 'uji-rahasia-image-key-20261208'
+const JWT_SECRET = process.env.JWT_SECRET as string
+
+const requireRepo = createRequire(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'))
+const Database = requireRepo('better-sqlite3') as new (file: string) => any
+
+/** Tulis langsung ke DB test (dipakai untuk menyusun pool server). */
+function jalankanSql(sql: string, ...args: unknown[]) {
+  const db = new Database(TEST_DB_PATH)
+  try {
+    return db.prepare(sql).run(...args)
+  } finally {
+    db.close()
+  }
+}
 import test, { after, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
@@ -378,6 +399,51 @@ test('/gpt-image: 429 upstream diteruskan tanpa membuat job', async () => {
   const res = await post('/api/public/nexabot/gpt-image', { prompt: 'x' }, { 'X-Api-Key': 'nxb_test' })
   assert.equal(res.status, 429)
   assert.equal(calls.length, 1, '429 tidak diulang di proxy')
+})
+
+// ── /image (dokumen resmi NexaBot: API key saja + param `images`) ────────────
+// Regresi Des 2026: relay mengirim sesi cookie pool ke /api/v1/image (401
+// "API key tidak valid") dan referensi sebagai `reference_images` — dua-duanya
+// tidak sesuai dokumen resmi, jadi edit ber-referensi tidak pernah berhasil.
+test('/image: referensi diteruskan sebagai `images`, bukan `reference_images`', async () => {
+  queue.push(() => jsonResponse({ ok: true, image: { url: 'https://cdn.nexabot.id/x.png' }, model: 'nano_banana_pro_2_1', credit_cost: 0.5, balance: 24.25 }))
+  const res = await post('/api/public/nexabot/image', {
+    prompt: 'Buat pakai kacamata',
+    model: 'nano_banana_2',
+    aspect: 'auto',
+    reference_images: ['data:image/png;base64,AAA'],
+  }, { 'X-Api-Key': 'nxb_test' })
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.equal(res.body.image.url, 'https://cdn.nexabot.id/x.png')
+  assert.equal(calls.length, 1)
+  assert.match(calls[0], /\/api\/v1\/image$/)
+  assert.deepEqual(bodies[0].images, ['data:image/png;base64,AAA'])
+  assert.equal(bodies[0].reference_images, undefined, 'nama param lama tidak boleh ikut terkirim')
+})
+
+test('/image: pool cookie-only → 400 jelas (endpoint ini butuh API key)', async () => {
+  // Membuktikan rute memakai kunciSaja: pool tanpa API key harus ditolak di
+  // relay dengan pesan yang benar — bukan cookie diteruskan lalu 401 upstream.
+  // Pool server hanya boleh dipakai member yang login (app JWT admin).
+  jalankanSql(
+    `INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (?, ?, 'x', 'uji', ?, 1)`,
+    9001, 'admin-uji@example.com', 'admin',
+  )
+  jalankanSql(
+    `INSERT INTO app_settings (key, value) VALUES ('nexabot_master_cookie', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    'nexabot_session=sesi-server-uji.abc',
+  )
+  try {
+    const token = jwt.sign({ id: 9001, role: 'admin' }, JWT_SECRET)
+    const res = await post('/api/public/nexabot/image', { prompt: 'x', model: 'nano_banana_2' }, { Authorization: `Bearer ${token}` })
+    assert.equal(res.status, 400)
+    assert.match(String(res.body.error), /tidak punya API key/)
+    assert.equal(calls.length, 0, 'upstream tidak pernah dipanggil')
+  } finally {
+    jalankanSql(`DELETE FROM app_settings WHERE key = 'nexabot_master_cookie'`)
+    jalankanSql(`DELETE FROM users WHERE id = 9001`)
+  }
 })
 
 test('/gpt-image/:id: status job diteruskan', async () => {
