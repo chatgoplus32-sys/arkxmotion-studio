@@ -10,7 +10,8 @@ import {
 } from '../../shared/pricing.js'
 import { providerUnitCharge } from '../lib/providerPricing.js'
 import { keyEligibility } from '../lib/providerMasterKey.js'
-import { nextUniqueCode } from '../lib/qrisPayment.js'
+import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
+import { canClientRefund } from '../lib/refundGuard.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 
@@ -136,12 +137,21 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
         .get(walletUserId, model) as { id: number; cost: number } | undefined
     }
     if (!usage) return res.status(404).json({ error: 'Usage not found' })
+    // P0-10: tolak refund klien bila job sudah dibuat upstream (bukti tiket
+    // relay). Refund tetap boleh untuk job yang tidak pernah dibuat / gagal
+    // sebelum submit — jalur resume & catch error frontend mengandalkan ini.
+    const gate = canClientRefund('dirghi', usage.id)
+    if (gate.ok === false) {
+      logPaymentVerify({ source: 'dirghi-wallet', refTable: 'dirghi_usage', refId: usage.id, amount: usage.cost, action: 'client_refund_denied', detail: gate.error })
+      return res.status(409).json({ error: gate.error })
+    }
     // Conditional update makes refund idempotent under concurrent calls.
     const changed = db.prepare("UPDATE dirghi_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
     if (changed.changes === 0) return res.status(404).json({ error: 'Usage not found' })
     ensureBalance(walletUserId)
     db.prepare('UPDATE dirghi_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
       .run(usage.cost, walletUserId)
+    logPaymentVerify({ source: 'dirghi-wallet', refTable: 'dirghi_usage', refId: usage.id, amount: usage.cost, action: 'client_refund' })
     res.json({ balance: ensureBalance(walletUserId), refunded: usage.cost })
   } catch (error) {
     console.error('Dirghi refund error:', error)

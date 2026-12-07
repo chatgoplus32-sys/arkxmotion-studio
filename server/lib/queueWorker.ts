@@ -359,6 +359,20 @@ function terapkanTerminal(
       const owner = db.prepare('SELECT usage_id FROM dirghi_task_owner WHERE task_id = ?').get(job.job_id) as { usage_id?: number } | undefined
       autoRefundUsage('dirghi_usage', 'dirghi_balance', owner?.usage_id)
     }
+    // P0-10: refund otomatis juga untuk NexaBot/PosBot kunci-server yang gagal
+    // terminal saat dipoll worker (sebelumnya hanya jalur resume klien yang
+    // mengembalikannya — dan jalur itu kini DITOLAK gate refund bila tiketnya
+    // sudah consumed, jadi worker HARUS mengembalikan di sini). Tautan
+    // usage↔job ditulis relay di tiket saat submit diterima upstream
+    // (pola yang sama seperti dirghi_task_owner). Tanpa pasangan → no-op.
+    if (job.provider === 'nexabot' && status === 'failed') {
+      const ticket = db.prepare('SELECT usage_id FROM nexabot_charge_ticket WHERE job_id = ?').get(job.job_id) as { usage_id?: number } | undefined
+      autoRefundUsage('nexabot_usage', 'nexabot_balance', ticket?.usage_id)
+    }
+    if (job.provider === 'posbot' && status === 'failed') {
+      const ticket = db.prepare("SELECT usage_id FROM provider_charge_ticket WHERE provider = 'posbot' AND last_job_id = ?").get(job.job_id) as { usage_id?: number } | undefined
+      autoRefundUsage('posbot_usage', 'posbot_balance', ticket?.usage_id)
+    }
     const klaim = db
       .prepare(`UPDATE generation_job SET notified_at = ? WHERE id = ? AND notified_at IS NULL`)
       .run(now, job.id)

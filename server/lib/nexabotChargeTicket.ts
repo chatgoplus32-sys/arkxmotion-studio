@@ -28,7 +28,7 @@ export const CHARGE_TICKET_TTL_MS = 30 * 60 * 1000
  * dan itu melepas reservasi). Menahannya lebih lama hanya menyisakan tiket
  * yang tidak bisa dipakai padahal tidak pernah menghasilkan job.
  */
-const RESERVATION_TTL_MS = 2 * 60 * 1000
+export const RESERVATION_TTL_MS = 2 * 60 * 1000
 
 export interface TicketCheck {
   ok: boolean

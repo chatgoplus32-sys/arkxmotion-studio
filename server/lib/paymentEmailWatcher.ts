@@ -1,10 +1,27 @@
 /**
  * Pemantau email notifikasi bank/e-wallet untuk verifikasi pembayaran QRIS.
  *
+ * MODE NOTIFIKASI SAJA (P0-11): watcher TIDAK PERNAH meng-approve
+ * pembayaran dari email. Email yang cocok dengan baris pending hanya
+ * dicatat di payment_verify_log (action `email_match_review`) + notifikasi
+ * admin; approve tetap lewat jalur yang punya bukti kuat: poll API VelianPay
+ * (tahu persis baris mana yang dibayar), /match-text admin, atau approve
+ * admin manual.
+ *
+ * Alasan: email tidak punya bukti pengirim — `From` bisa dipalsukan siapa
+ * saja (tanpa validasi DKIM), dan satu-satunya "bukti" lama hanyalah nominal
+ * (amount_total) yang justru terlihat member di halaman top-up-nya sendiri.
+ * Siapa pun yang tahu alamat inbox + nominal pending-nya bisa mengirim email
+ * "Transfer berhasil Rp 50.137" dan mendapat saldo/Pro/token gratis.
+ * Allowlist pengirim bank TIDAK dipakai sebagai gantinya: alur sah di sini
+ * adalah user MENERUSKAN notifikasi bank, jadi From-nya alamat user sendiri
+ * (bukan domain bank) — allowlist domain bank justru memblokir alur sah,
+ * sementara From tetap gampang dipalsukan tanpa DKIM.
+ *
  * Alur: inbox menerima email notifikasi transfer masuk (user meneruskan
  * notifikasi dari bank/e-wallet ke inbox ini) → watcher membaca pesan BELUM
- * dibaca tiap 5 menit → ekstrak nominal → `matchIncomingAmount` mencocokkan
- * ke baris top-up pending lewat kode unik → saldo dikredit / ditandai lunas.
+ * dibaca tiap 5 menit → ekstrak nominal → cocokkan ke baris top-up pending
+ * (read-only) → catat + beri tahu admin.
  *
  * Konfigurasi (.env):
  *   PAYMENT_IMAP_HOST     imap.gmail.com / outlook.office365.com / dll
@@ -20,12 +37,61 @@
 import { ImapFlow } from 'imapflow'
 import { simpleParser } from 'mailparser'
 import db from '../db.js'
-import { extractAmounts, matchIncomingAmount, logPaymentVerify } from './qrisPayment.js'
+import { extractAmounts, findPendingRowForAmount, logPaymentVerify } from './qrisPayment.js'
 import { alertWarn } from './alerts.js'
 
 const POLL_MS = 5 * 60 * 1000
 /** Email yang tidak mirip notifikasi transaksi diabaikan (promo dsb.). */
 const TRANSACTION_RE = /transfer|transaksi|pembayaran|mutasi|masuk|debit|diterima|berhasil|qris|top-?up|payment|received|credited/i
+
+export type PaymentEmailDecision = 'ignore' | 'no_amount' | 'review'
+
+/**
+ * Keputusan per pesan — fungsi murni (tanpa I/O) supaya bisa diuji unit.
+ * 'review' = email mirip notifikasi transaksi + ada nominal → butuh review
+ * admin (TIDAK otomatis approve). Pengirim TIDAK dipercaya: From bisa
+ * dipalsukan, jadi keputusan ini sengaja tidak membedakan pengirim.
+ */
+export function evaluatePaymentEmailMessage(input: {
+  from: string
+  fromName?: string
+  subject: string
+  text?: string
+  html?: string
+}): { decision: PaymentEmailDecision; amounts: number[] } {
+  const haystack = `${input.subject} ${input.fromName || ''} ${input.from}`
+  if (!TRANSACTION_RE.test(haystack)) return { decision: 'ignore', amounts: [] }
+  const body = [input.subject, input.text || '', stripHtml(input.html || '')].join('\n')
+  const amounts = extractAmounts(body)
+  if (!amounts.length) return { decision: 'no_amount', amounts: [] }
+  return { decision: 'review', amounts }
+}
+
+/** Notifikasi in-app untuk admin (kolom sama seperti qrisPayment.insertNotification). */
+function notifyAdmins(title: string, message: string): void {
+  try {
+    db.prepare('INSERT INTO notifications (title, message, type, target, user_id) VALUES (?, ?, ?, ?, ?)').run(
+      title, message, 'warning', 'admins', null,
+    )
+  } catch (e) {
+    console.warn('[payment-email] Gagal menulis notifikasi admin:', e)
+  }
+}
+
+/**
+ * Klien IMAP minimal yang dipakai watcher — ImapFlow asli memenuhinya secara
+ * struktural; test menyuntikkan klien palsu lewat opts.createClient.
+ */
+export interface ImapClientLike {
+  connect(): Promise<void>
+  getMailboxLock(mailbox: string): Promise<{ release(): void }>
+  fetch(
+    query: { seen: boolean },
+    opts: { envelope: boolean; source: boolean; uid: boolean },
+  ): AsyncIterable<{ uid: number; source?: unknown }>
+  messageFlagsAdd(uid: number, flags: string[], opts: { uid: boolean }): Promise<unknown>
+  logout(): Promise<void>
+}
 
 interface PaymentImapConfig {
   host: string
@@ -71,6 +137,10 @@ export function getSetting(key: string): string {
 export interface PaymentEmailStatus {
   ready: boolean
   enabled: boolean
+  /** Mode watcher: 'notify_only' — email tidak pernah meng-approve (P0-11). */
+  mode: 'notify_only'
+  /** Selalu false: auto-approve lewat email dimatikan (P0-11). */
+  auto_approve: false
   host: string
   user: string
   last_check_at: string
@@ -84,6 +154,8 @@ export function getPaymentEmailStatus(): PaymentEmailStatus {
   return {
     ready: paymentEmailReady(),
     enabled: c.enabled,
+    mode: 'notify_only',
+    auto_approve: false,
     host: c.host,
     user: c.user,
     last_check_at: getSetting('payment_email_last_check'),
@@ -103,8 +175,11 @@ export interface CheckResult {
   error?: string
 }
 
-/** Satu kali siklus: baca pesan belum-dibaca, cocokkan, tandai \Seen. */
-export async function checkPaymentEmailOnce(): Promise<CheckResult> {
+/** Satu kali siklus: baca pesan belum-dibaca, cocokkan (read-only), tandai \Seen. */
+export async function checkPaymentEmailOnce(opts?: {
+  /** Suntikkan klien IMAP palsu (test). Default: ImapFlow asli. */
+  createClient?: (config: { host: string; port: number; secure: boolean; user: string; pass: string }) => ImapClientLike
+}): Promise<CheckResult> {
   const result: CheckResult = { checked: 0, matched: 0, skipped: 0 }
   if (!paymentEmailReady()) {
     result.error = 'Email verifikasi belum dikonfigurasi (PAYMENT_IMAP_*)'
@@ -116,14 +191,18 @@ export async function checkPaymentEmailOnce(): Promise<CheckResult> {
   }
   running = true
   const c = paymentImapConfig()
-  const client = new ImapFlow({
-    host: c.host,
-    port: c.port,
-    secure: c.secure,
-    auth: { user: c.user, pass: c.pass },
-    logger: false,
-    tls: { rejectUnauthorized: false },
-  })
+  // P1-17: verifikasi sertifikat TLS IMAP diaktifkan (default). Jangan
+  // kembalikan penonaktifan verifikasi sertifikat — MITM di jalur IMAP
+  // bisa menyuntikkan email palsu.
+  const client: ImapClientLike = opts?.createClient
+    ? opts.createClient({ host: c.host, port: c.port, secure: c.secure, user: c.user, pass: c.pass })
+    : new ImapFlow({
+        host: c.host,
+        port: c.port,
+        secure: c.secure,
+        auth: { user: c.user, pass: c.pass },
+        logger: false,
+      })
 
   try {
     await client.connect()
@@ -133,14 +212,24 @@ export async function checkPaymentEmailOnce(): Promise<CheckResult> {
       for await (const msg of client.fetch({ seen: false }, { envelope: true, source: true, uid: true })) {
         result.checked++
         try {
-          const parsed = await simpleParser(msg.source)
+          // source: true diminta di fetch di atas, jadi isinya selalu ada;
+          // cast ini mendokumentasikan kontrak itu (gagal parse tetap
+          // ditangkap catch di bawah).
+          const parsed = await simpleParser(msg.source as Buffer)
           const subject = parsed.subject || ''
           const from = typeof parsed.from?.value?.[0]?.address === 'string' ? String(parsed.from.value[0].address) : ''
           const fromName = parsed.from?.value?.[0]?.name || ''
-          const body = [subject, parsed.text || '', stripHtml(parsed.html || '')].join('\n')
+
+          const { decision, amounts } = evaluatePaymentEmailMessage({
+            from,
+            fromName,
+            subject,
+            text: parsed.text || '',
+            html: parsed.html || '',
+          })
 
           // Bukan notifikasi transaksi (promo/newsletter) → lewati.
-          if (!TRANSACTION_RE.test(`${subject} ${fromName} ${from}`)) {
+          if (decision === 'ignore') {
             result.skipped++
             logPaymentVerify({
               action: 'ignored_sender',
@@ -148,27 +237,50 @@ export async function checkPaymentEmailOnce(): Promise<CheckResult> {
               emailSubject: subject,
               detail: 'Bukan email notifikasi transaksi',
             })
+          } else if (decision === 'no_amount') {
+            result.skipped++
+            logPaymentVerify({
+              action: 'no_amount',
+              emailFrom: from,
+              emailSubject: subject,
+              detail: 'Tidak ada nominal terdeteksi di email',
+            })
           } else {
-            const amounts = extractAmounts(body)
-            if (!amounts.length) {
-              result.skipped++
+            // P0-11: HANYA cocokkan (read-only) untuk review admin — jangan
+            // pernah approve dari email. Nominal terbesar dulu: nominal
+            // utama transfer biasanya yang paling besar; nominal kecil
+            // (biaya) tidak boleh mengambil baris orang lain lebih dulu.
+            let candidate: { table: string; id: number; user_id: number } | null = null
+            let candidateAmount = 0
+            for (const amount of [...amounts].sort((a, b) => b - a)) {
+              const row = findPendingRowForAmount(amount)
+              if (row) { candidate = row; candidateAmount = amount; break }
+            }
+            if (candidate) {
+              result.matched++
               logPaymentVerify({
-                action: 'no_amount',
+                source: 'email',
+                refTable: candidate.table,
+                refId: candidate.id,
+                amount: candidateAmount,
+                action: 'email_match_review',
                 emailFrom: from,
                 emailSubject: subject,
-                detail: 'Tidak ada nominal terdeteksi di email',
+                detail: `Email cocok dengan ${candidate.table}#${candidate.id} (user ${candidate.user_id}) Rp ${candidateAmount.toLocaleString('id-ID')} — MENUNGGU approve admin, tidak otomatis dikredit.`,
               })
+              notifyAdmins(
+                'Pembayaran masuk via email — butuh review',
+                `Email dari ${from || '(pengirim tidak dikenal)'} ("${subject.slice(0, 80)}") cocok dengan ${candidate.table}#${candidate.id} Rp ${candidateAmount.toLocaleString('id-ID')}. Verifikasi & approve manual di panel admin (VelianPay / match-text).`,
+              )
             } else {
-              // Cocokkan dari nominal terbesar dulu — nominal utama transfer
-              // biasanya yang paling besar; nominal kecil (biaya) tidak boleh
-              // mengambil baris orang lain lebih dulu.
-              for (const amount of amounts.sort((a, b) => b - a)) {
-                const r = matchIncomingAmount(amount, { from, subject })
-                if (r.action !== 'no_match') {
-                  result.matched++
-                  break // satu email = satu pembayaran
-                }
-              }
+              logPaymentVerify({
+                source: 'email',
+                amount: Math.max(...amounts),
+                action: 'email_no_match',
+                emailFrom: from,
+                emailSubject: subject,
+                detail: 'Tidak ada baris pending yang cocok — tidak ada saldo yang dikredit',
+              })
             }
           }
         } catch (e: any) {
@@ -185,7 +297,7 @@ export async function checkPaymentEmailOnce(): Promise<CheckResult> {
 
     setSetting('payment_email_last_check', new Date().toISOString())
     setSetting('payment_email_last_error', '')
-    setSetting('payment_email_last_result', `checked=${result.checked} matched=${result.matched} skipped=${result.skipped}`)
+    setSetting('payment_email_last_result', `checked=${result.checked} matched=${result.matched} (butuh review admin) skipped=${result.skipped}`)
     if (result.checked > 0) {
       const total = Number(getSetting('payment_email_processed') || 0) + result.checked
       setSetting('payment_email_processed', String(total))
@@ -210,10 +322,10 @@ function stripHtml(html: string): string {
 /** Jadwal poll internal — dipanggil dari server/index.ts saat boot. */
 export function startPaymentEmailWatcher(): () => void {
   if (!paymentEmailReady()) {
-    console.log('[payment-email] Nonaktif — isi PAYMENT_IMAP_* di .env untuk mengaktifkan verifikasi otomatis.')
+    console.log('[payment-email] Nonaktif — isi PAYMENT_IMAP_* di .env untuk mengaktifkan pemantau email.')
     return () => {}
   }
-  console.log(`[payment-email] Aktif — memantau ${(process.env.PAYMENT_IMAP_USER || '').trim()} tiap ${POLL_MS / 60000} menit.`)
+  console.log(`[payment-email] Aktif (mode notifikasi saja — email tidak pernah meng-approve; approve tetap manual/VelianPay) — memantau ${(process.env.PAYMENT_IMAP_USER || '').trim()} tiap ${POLL_MS / 60000} menit.`)
   const timer = setInterval(() => {
     checkPaymentEmailOnce().catch((e) => console.warn('[payment-email] Siklus gagal:', e))
   }, POLL_MS)
