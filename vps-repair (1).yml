@@ -1,0 +1,109 @@
+# ============================================================
+# VPS Repair — pemulihan darurat produksi (manual saja)
+#
+# Dipakai saat situs tidak merespons sama sekali (7 Des 2026:
+# health/homepage/login timeout, server tidak mengirim balasan).
+# Langkah: diagnosa → rollback kode ke commit sehat terakhir
+# (PR #50, 1f6b590 — terakhir kali deploy sukses dan situs sehat)
+# → perbaiki node_modules bila rusak → restart pm2 → verifikasi.
+#
+# CARA PAKAI: upload file ini ke branch main dengan pesan commit
+# mengandung "[skip ci]" (supaya tidak memicu Deploy to VPS),
+# lalu jalankan manual dari tab Actions → VPS Repair → Run workflow.
+# Workflow ini TIDAK berjalan otomatis; hanya manual.
+# ============================================================
+name: VPS Repair
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'diagnose = hanya diagnosa, repair = diagnosa + rollback + restart'
+        type: choice
+        options: [repair, diagnose]
+        default: repair
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Diagnosa & perbaiki VPS via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          command_timeout: 20m
+          script: |
+            set -e
+            cd /opt/arkxmotion-studio
+
+            echo "=== DIAGNOSA [$(date +%H:%M:%S)] ==="
+            echo "--- pm2 status ---"
+            pm2 status || echo "(pm2 status gagal)"
+            echo "--- proses di port 6000 ---"
+            (command -v ss >/dev/null 2>&1 && ss -ltnp 2>/dev/null | grep ':6000 ' || echo "(tidak ada yang listen di 6000)") || true
+            echo "--- health lokal ---"
+            curl -s --max-time 5 http://127.0.0.1:6000/api/health/live || echo "HEALTH LOKAL: TIDAK MENJAWAB"
+            echo "--- memori & disk ---"
+            free -h || true
+            df -h . || true
+            echo "--- checkout sekarang ---"
+            git log --oneline -1
+            echo "--- log pm2 (40 baris terakhir) ---"
+            pm2 logs arkxmotion --lines 40 --nostream || true
+
+            if [ "${{ github.event.inputs.mode }}" = "diagnose" ]; then
+              echo "Mode diagnose saja — tidak ada perubahan."
+              exit 0
+            fi
+
+            echo "=== ROLLBACK [$(date +%H:%M:%S)] ==="
+            echo "Kode di disk sekarang belum pernah live dengan sehat (PR #51/#52/#56)."
+            echo "Kembalikan ke commit sehat terakhir: PR #50 (1f6b590)."
+            git fetch --prune origin main
+            git reset --hard 1f6b590
+            echo "HEAD: $(git log --oneline -1)"
+
+            echo "=== node_modules [$(date +%H:%M:%S)] ==="
+            LOCK_HASH=$(sha256sum package-lock.json | cut -d' ' -f1)
+            NODE_MODULES_SEHAT=1
+            for f in node_modules/tsx/dist/preflight.cjs node_modules/.bin/tsx node_modules/vite/package.json node_modules/express/package.json; do
+              [ -f "$f" ] || NODE_MODULES_SEHAT=0
+            done
+            if [ -f node_modules/.deploy-lock-hash ] && [ "$(cat node_modules/.deploy-lock-hash)" = "$LOCK_HASH" ] && [ "$NODE_MODULES_SEHAT" = 1 ] && npm ls --depth=0 >/dev/null 2>&1; then
+              echo "node_modules sehat — npm ci dilewati"
+            else
+              echo "node_modules TIDAK sehat (rusak/hilang) — install ulang (dibatasi 9 menit)..."
+              if ! timeout 540 npm ci --no-audit --no-fund --prefer-offline; then
+                echo "npm ci gagal/timeout — fallback npm install inkremental..."
+                npm_config_maxsockets=3 timeout 540 npm install --no-audit --no-fund --prefer-offline || true
+              fi
+              if ! npm ls --depth=0 >/dev/null 2>&1; then
+                echo "❌ node_modules tetap tidak lengkap — perbaikan GAGAL di tahap ini."
+                exit 1
+              fi
+              echo "$LOCK_HASH" > node_modules/.deploy-lock-hash
+              echo "node_modules pulih."
+            fi
+
+            echo "=== RESTART [$(date +%H:%M:%S)] ==="
+            pm2 delete arkxmotion >/dev/null 2>&1 || true
+            pm2 start ecosystem.config.cjs
+            pm2 save
+            echo "Menunggu health menjawab (maks 60 detik)..."
+            for _ in $(seq 1 60); do
+              if curl -sf --max-time 3 "http://127.0.0.1:6000/api/health/live" >/dev/null; then
+                echo "✅ Server menjawab health check."
+                curl -s --max-time 5 "http://127.0.0.1:6000/api/health/live" || true
+                echo ""
+                echo "✅ PERBAIKAN SELESAI pada $(date) — produksi kembali di kode PR #50."
+                exit 0
+              fi
+              sleep 1
+            done
+            echo "❌ Server tetap tidak menjawab setelah restart."
+            echo "--- log pm2 setelah restart ---"
+            pm2 logs arkxmotion --lines 60 --nostream || true
+            exit 1
