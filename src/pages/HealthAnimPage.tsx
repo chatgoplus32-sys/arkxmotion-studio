@@ -50,6 +50,11 @@ import {
   potongRingkasanEpisode,
   susunKonteksContinue,
   suaraUntukSpeakerDracin,
+  tokohDracinTerisi,
+  validasiNamaTokohDracin,
+  parseTokohDracinOtomatis,
+  gantiNamaTokohDiScene,
+  gantiNamaTokohDiHistory,
   type DracinBible,
   type DracinEpisode,
   type DracinHistory,
@@ -491,11 +496,56 @@ const HealthAnimTool = () => {
   }, [dracinBible]);
   const [dracinTampilkanMasalah, setDracinTampilkanMasalah] = useState(false);
   const dracinMasalah = validasiDracinBible(dracinBible).masalah;
+  // Tokoh Otomatis: Gemini mengisi bible dari judul (prefill, tetap bisa
+  // diedit). Tombol acak-ulang memakai konfirmasi dua langkah bila tokoh
+  // sudah terisi, supaya tidak menimpa input user diam-diam.
+  const [loadingDracinTokoh, setLoadingDracinTokoh] = useState(false);
+  const [dracinTokohOtomatisPesan, setDracinTokohOtomatisPesan] = useState('');
+  const [dracinKonfirmasiGantiTokoh, setDracinKonfirmasiGantiTokoh] = useState(false);
+  // Nama tokoh saat mulai diedit (dicatat di onFocus) — dipakai di onBlur
+  // untuk merambatkan ganti nama ke scene + riwayat episode.
+  const dracinNamaAwalEditRef = useRef<Record<number, string>>({});
   const ubahTokohDracin = (index: number, field: keyof DracinTokoh, value: string) => {
+    setDracinKonfirmasiGantiTokoh(false);
     setDracinBible((prev) => ({
       ...prev,
       tokoh: prev.tokoh.map((t, i) => (i === index ? { ...t, [field]: field === 'suara' ? (isNarasiVoiceId(value) ? value : t.suara) : value } : t)),
     }));
+  };
+  const mulaiEditNamaTokohDracin = (index: number) => {
+    dracinNamaAwalEditRef.current = { ...dracinNamaAwalEditRef.current, [index]: dracinBible.tokoh[index]?.nama || '' };
+  };
+  /**
+   * Ganti nama selesai (onBlur): nama baru harus valid — kosong/duplikat/
+   * "Narator" ditolak dengan pesan jelas (nilai ketikan tetap tampil, tidak
+   * dibatalkan diam-diam). Bila valid, nama lama diganti di mana-mana:
+   * scene yang tampil, riwayat episode (bible + ringkasan + cliffhanger),
+   * kunci suara batch yang terkunci, dan caption lama dibuang (stale).
+   * Scene berikutnya otomatis memakai nama baru karena bible adalah
+   * sumber kebenaran untuk prompt Gemini dan video_prompt.
+   */
+  const selesaikanGantiNamaTokohDracin = (index: number) => {
+    const namaLama = dracinNamaAwalEditRef.current[index] || '';
+    const namaBaru = (dracinBible.tokoh[index]?.nama || '').trim();
+    if (!namaLama || !namaBaru || namaLama.toLowerCase() === namaBaru.toLowerCase()) return;
+    const galat = validasiNamaTokohDracin(dracinBible, index, namaBaru);
+    if (galat) {
+      setAppError(galat);
+      setDracinTampilkanMasalah(true);
+      return;
+    }
+    if (omniScenesSource === 'dracin') {
+      setOmniScenes((prev) => prev.map((s) => gantiNamaTokohDiScene(s, namaLama, namaBaru)));
+    }
+    if (dracinHistory) {
+      simpanDracinHistory(gantiNamaTokohDiHistory(dracinHistory, namaLama, namaBaru));
+    }
+    if (dracinBatchVoicesRef.current && dracinBatchVoicesRef.current.perTokoh[namaLama]) {
+      const { [namaLama]: suaraLama, ...sisa } = dracinBatchVoicesRef.current.perTokoh;
+      dracinBatchVoicesRef.current = { ...dracinBatchVoicesRef.current, perTokoh: { ...sisa, [namaBaru]: suaraLama } };
+    }
+    setOmniCaption(null);
+    setAppError('');
   };
   const tambahTokohDracin = () => {
     setDracinBible((prev) => {
@@ -511,9 +561,16 @@ const HealthAnimTool = () => {
     });
   };
   const pilihDracinJudul = (ide: { judul: string; logline: string; alasan: string }) => {
-    setDracinBible((prev) => ({ ...prev, judul: ide.judul.trim(), logline: ide.logline.trim() }));
+    const bibleBaru: DracinBible = { ...dracinBible, judul: ide.judul.trim(), logline: ide.logline.trim() };
+    setDracinBible(bibleBaru);
     setDracinJudulTerkunci(true);
     setDracinTampilkanMasalah(false);
+    // Tokoh Otomatis: bila user belum isi tokoh apa pun, langsung isi dari
+    // judul yang dipilih. Bila sudah ada input manual, JANGAN timpa — user
+    // bisa tekan "Isi Tokoh Otomatis" sendiri (dengan konfirmasi).
+    if (!tokohDracinTerisi(dracinBible)) {
+      void generateDracinTokoh(bibleBaru);
+    }
   };
   // Riwayat episode Dracin (persist localStorage, key terpisah dari bible).
   const [dracinHistory, setDracinHistory] = useState<DracinHistory | null>(() => {
@@ -572,6 +629,8 @@ const HealthAnimTool = () => {
     setDracinArahLanjutan('');
     setDracinSeriBaruPakaiBible(false);
     setDracinTampilkanMasalah(false);
+    setDracinTokohOtomatisPesan('');
+    setDracinKonfirmasiGantiTokoh(false);
     clearOmniScenes();
     clearOmniBatch();
     clearOmniVideo();
@@ -1936,6 +1995,87 @@ ATURAN WAJIB:
     }
   };
 
+  // === Tokoh Otomatis: Gemini mengisi Character Bible dari judul + logline
+  // yang sudah dikunci. Ini PREFILL — user tetap bisa edit tiap field,
+  // hapus/ganti satu tokoh, atau acak ulang. Judul/logline TIDAK diubah di
+  // sini. Suara tidak diminta dari Gemini (parse memakai suara slot bible).
+  const generateDracinTokoh = async (bibleOverride?: DracinBible) => {
+    if (loadingDracinTokoh || loadingScenes) return;
+    const bible = bibleOverride ?? dracinBible;
+    if (!bible.judul.trim() || !bible.logline.trim()) {
+      setAppError('Pilih dulu judul Dracin-nya — tokoh otomatis dibuat dari judul + logline.');
+      return;
+    }
+    if (dracinHistory) {
+      setAppError('Tokoh sudah dikunci setelah Episode 1 dibuat — ganti tokoh lewat seri baru.');
+      return;
+    }
+    setAppError('');
+    if (aiServer.configured === false) {
+      setAiSettingsOpen(true);
+      setAppError('Kunci Gemini server belum diisi admin. Hubungi admin — fitur generasi belum bisa dipakai.');
+      return;
+    }
+    setLoadingDracinTokoh(true);
+    setDracinKonfirmasiGantiTokoh(false);
+    try {
+      const jumlah = bible.tokoh.length;
+      const prompt = `Buatkan TEPAT ${jumlah} tokoh utama drama Cina (dracin) versi Indonesia untuk judul berikut.
+Judul: "${bible.judul}"
+Logline: ${bible.logline}
+Tema/trope: ${bible.trope || '-'}
+
+ATURAN WAJIB:
+1. TEPAT ${jumlah} tokoh, masing-masing lengkap: nama, peran, umur, penampilan, pakaian khas, sifat.
+2. Nama harus nama orang Indonesia yang terasa dracin (boleh nama Tionghoa-Indonesia), 1-2 kata, maks 40 karakter. Tiap tokoh beda nama, jangan pakai nama generik seperti "Tokoh 1" atau nama yang sama dengan tokoh serial terkenal.
+3. Peran mengikuti trope/logline (misal CEO dingin, gadis miskin, sahabat, antagonis) — jangan peran yang tidak ada hubungannya dengan logline.
+4. Penampilan: rambut, mata, tinggi. Pakaian khas: satu setelan yang langsung dikenali. Sifat: singkat, 1 kalimat.
+5. Semua teks Bahasa Indonesia.`;
+      const systemInstruction = 'Anda penulis karakter drama Cina versi Indonesia. Output JSON sesuai skema. Semua teks Bahasa Indonesia.';
+      const schema = {
+        type: Type.OBJECT,
+        properties: {
+          tokoh: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                nama: { type: Type.STRING },
+                peran: { type: Type.STRING },
+                umur: { type: Type.STRING },
+                penampilan: { type: Type.STRING },
+                pakaianKhas: { type: Type.STRING },
+                sifat: { type: Type.STRING },
+              },
+              required: ['nama', 'peran', 'umur', 'penampilan', 'pakaianKhas', 'sifat'],
+            },
+          },
+        },
+        required: ['tokoh'],
+      };
+      const parsed = await callGeminiAPI(prompt, systemInstruction, schema);
+      const tokohBaru = parseTokohDracinOtomatis(parsed?.tokoh, bible);
+      if (!tokohBaru) throw new Error('Gemini mengembalikan tokoh yang tidak lengkap atau namanya duplikat. Coba generate ulang tokoh.');
+      setDracinBible((prev) => ({ ...prev, tokoh: tokohBaru }));
+      setDracinTokohOtomatisPesan('Tokoh diisi otomatis dari judul — silakan edit nama atau detailnya kalau ada yang kurang pas.');
+    } catch (e: any) {
+      handleApiError(e, 'Gagal membuat tokoh Dracin otomatis.');
+    } finally {
+      setLoadingDracinTokoh(false);
+    }
+  };
+
+  // Tombol "Isi Tokoh Otomatis" / "Acak Ulang Tokoh": bila tokoh sudah
+  // terisi, klik pertama hanya mempersenjatai konfirmasi (label berubah),
+  // klik kedua baru generate. Bila tokoh masih kosong, langsung generate.
+  const mintaGenerateUlangTokoh = () => {
+    if (tokohDracinTerisi(dracinBible) && !dracinKonfirmasiGantiTokoh) {
+      setDracinKonfirmasiGantiTokoh(true);
+      return;
+    }
+    void generateDracinTokoh();
+  };
+
   const generateDracinScenes = async () => {
     if (loadingScenes) return;
     setAppError('');
@@ -2783,6 +2923,19 @@ ATURAN MUTLAK:
                       <div className="mb-5">
                         <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Langkah 2 — Karakter (Character Bible)</span>
                         <p className="text-[11px] text-slate-400 leading-relaxed mb-3">Isi {MIN_TOKOH_DRACIN}–{MAKS_TOKOH_DRACIN} tokoh utama. Bible ini disimpan di browser dan dipakai ulang di episode berikutnya — karakter tetap sama.</p>
+                        <div className="flex flex-wrap items-center gap-3 mb-3">
+                          <button type="button" onClick={mintaGenerateUlangTokoh} disabled={loadingDracinTokoh || loadingScenes || !dracinJudulTerkunci || !!dracinHistory} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white px-4 py-2.5 text-xs font-bold transition-colors">
+                            {loadingDracinTokoh ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                            {loadingDracinTokoh ? 'Membuat tokoh…' : tokohDracinTerisi(dracinBible) ? (dracinKonfirmasiGantiTokoh ? 'Yakin ganti semua tokoh?' : 'Acak Ulang Tokoh') : 'Isi Tokoh Otomatis'}
+                          </button>
+                          <p className="text-[11px] text-slate-400 leading-relaxed">{!dracinJudulTerkunci ? 'Pilih judul dulu — tokoh otomatis dibuat dari judul.' : dracinHistory ? 'Tokoh dikunci setelah Episode 1 dibuat — ganti tokoh lewat seri baru.' : 'Tokoh dibuat otomatis dari judul, tetap bisa diedit satu-satu.'}</p>
+                        </div>
+                        {dracinKonfirmasiGantiTokoh && (
+                          <p className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">Tokoh yang sudah diisi akan diganti semua dengan tokoh baru dari Gemini. Judul tidak berubah — klik sekali lagi untuk lanjut.</p>
+                        )}
+                        {dracinTokohOtomatisPesan && (
+                          <p className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mb-3">{dracinTokohOtomatisPesan}</p>
+                        )}
                         <div className="grid gap-3">
                           {dracinBible.tokoh.map((tokoh, idx) => (
                             <div key={idx} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -2795,7 +2948,8 @@ ATURAN MUTLAK:
                               <div className="grid sm:grid-cols-2 gap-3">
                                 <div>
                                   <label className="block text-[11px] font-bold text-slate-500 mb-1">Nama</label>
-                                  <input type="text" value={tokoh.nama} maxLength={40} onChange={e => ubahTokohDracin(idx, 'nama', e.target.value)} disabled={loadingScenes} placeholder="Contoh: Arka" className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
+                                  <input type="text" value={tokoh.nama} maxLength={40} onChange={e => ubahTokohDracin(idx, 'nama', e.target.value)} onFocus={() => mulaiEditNamaTokohDracin(idx)} onBlur={() => selesaikanGantiNamaTokohDracin(idx)} disabled={loadingScenes} placeholder="Contoh: Arka" className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
+                                  <p className="text-[11px] text-slate-400 mt-1">Nama bisa diganti kapan saja — scene, voiceover, dan episode berikutnya ikut memakai nama baru.</p>
                                 </div>
                                 <div>
                                   <label className="block text-[11px] font-bold text-slate-500 mb-1">Peran</label>

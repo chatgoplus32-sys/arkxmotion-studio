@@ -20,16 +20,26 @@ const PAGE = readFileSync(path.join(ROOT, 'src/pages/HealthAnimPage.tsx'), 'utf8
 // Potongan sumber per fungsi, supaya assert tidak salah sasaran.
 const petakanAt = PAGE.indexOf('const petakanSceneDracin')
 const dracinJudulAt = PAGE.indexOf('const generateDracinJudul')
+const dracinTokohAt = PAGE.indexOf('const generateDracinTokoh')
 const dracinScenesAt = PAGE.indexOf('const generateDracinScenes')
 const dracinContinueAt = PAGE.indexOf('const generateDracinContinue')
 const affiliateAt = PAGE.indexOf('const generateAffiliateIdeas')
 assert.ok(petakanAt > 0 && dracinJudulAt > petakanAt, 'fungsi petakanSceneDracin tidak ditemukan')
-assert.ok(dracinJudulAt > 0 && dracinScenesAt > dracinJudulAt, 'fungsi generateDracinJudul tidak ditemukan')
+assert.ok(dracinJudulAt > 0 && dracinTokohAt > dracinJudulAt, 'fungsi generateDracinTokoh tidak ditemukan')
+assert.ok(dracinTokohAt > 0 && dracinScenesAt > dracinTokohAt, 'fungsi generateDracinScenes tidak ditemukan')
 assert.ok(dracinContinueAt > dracinScenesAt && affiliateAt > dracinContinueAt, 'fungsi generateDracinContinue tidak ditemukan')
 const DRACIN_PETAKAN_FN = PAGE.slice(petakanAt, dracinJudulAt)
-const DRACIN_JUDUL_FN = PAGE.slice(dracinJudulAt, dracinScenesAt)
+const DRACIN_JUDUL_FN = PAGE.slice(dracinJudulAt, dracinTokohAt)
+const DRACIN_TOKOH_FN = PAGE.slice(dracinTokohAt, dracinScenesAt)
 const DRACIN_SCENES_FN = PAGE.slice(dracinScenesAt, dracinContinueAt)
 const CONTINUE_FN = PAGE.slice(dracinContinueAt, affiliateAt)
+// Potongan handler pilih judul + ganti nama (di dekat state Dracin).
+const pilihJudulAt = PAGE.indexOf('const pilihDracinJudul')
+const selesaikanNamaAt = PAGE.indexOf('const selesaikanGantiNamaTokohDracin')
+assert.ok(pilihJudulAt > 0, 'fungsi pilihDracinJudul tidak ditemukan')
+assert.ok(selesaikanNamaAt > 0, 'fungsi selesaikanGantiNamaTokohDracin tidak ditemukan')
+const PILIH_JUDUL_FN = PAGE.slice(pilihJudulAt, PAGE.indexOf('// Riwayat episode Dracin', pilihJudulAt))
+const SELESAIKAN_NAMA_FN = PAGE.slice(selesaikanNamaAt, PAGE.indexOf('const tambahTokohDracin', selesaikanNamaAt))
 
 // 1. Mode ketiga ada, default-nya tetap mode topik (mode lama tidak berubah).
 test('mode dracin: ada mode ketiga, default tetap topik', () => {
@@ -131,4 +141,36 @@ test('mode dracin: mode topik dan narasi tetap ada dan tidak berubah', () => {
   assert.ok(PAGE.includes('const generateOmniScenesFromNarasi'), 'fungsi Narasi Bebas hilang')
   assert.ok(PAGE.includes('const generateOmniScenes = async'), 'fungsi mode topik hilang')
   assert.ok(PAGE.includes('Buat Narasi & Prompt dulu untuk membuat video'), 'label tombol video mode narasi hilang')
+})
+
+// 9. Tokoh Otomatis (2026-12-07): begitu judul dipilih dan bible masih
+// kosong, Gemini mengisi tokoh dari judul + logline. Bila user sudah isi
+// manual, tidak ditimpa diam-diam — ada tombol isi/acak-ulang dengan
+// konfirmasi dua langkah, dan judul tidak pernah diubah di sini.
+test('mode dracin: tokoh otomatis terisi saat pilih judul bila bible masih kosong', () => {
+  assert.ok(PILIH_JUDUL_FN.includes('generateDracinTokoh'), 'pilih judul harus memicu isi tokoh otomatis')
+  assert.ok(PILIH_JUDUL_FN.includes('tokohDracinTerisi'), 'isi otomatis hanya bila bible masih kosong')
+  assert.ok(DRACIN_TOKOH_FN.includes('parseTokohDracinOtomatis'), 'tokoh otomatis harus di-parse lewat helper')
+  assert.ok(DRACIN_TOKOH_FN.includes('TEPAT ${jumlah} tokoh'), 'AI harus diminta tepat sejumlah slot tokoh')
+  assert.ok(DRACIN_TOKOH_FN.includes('setDracinBible'), 'tokoh hasil generate harus masuk ke bible')
+  assert.ok(!DRACIN_TOKOH_FN.includes('setDracinJudulTerkunci'), 'generate tokoh tidak boleh mengubah kunci judul')
+  assert.ok(!DRACIN_TOKOH_FN.includes('mulaiSeriDracinBaru'), 'generate tokoh tidak boleh mereset seri')
+  assert.ok(PAGE.includes('Isi Tokoh Otomatis'), 'tombol isi tokoh otomatis tidak ditemukan')
+  assert.ok(PAGE.includes('Acak Ulang Tokoh'), 'tombol acak ulang tokoh tidak ditemukan')
+  assert.ok(PAGE.includes('dracinKonfirmasiGantiTokoh'), 'konfirmasi dua langkah sebelum menimpa tokoh tidak ditemukan')
+  assert.ok(PAGE.includes('Yakin ganti semua tokoh?'), 'label konfirmasi ganti tokoh tidak ditemukan')
+  assert.ok(PAGE.includes('Tokoh diisi otomatis dari judul'), 'pesan prefill tokoh otomatis tidak ditemukan')
+})
+
+// 10. Ganti nama (2026-12-07): nama tokoh bisa diedit bebas; saat edit
+// selesai (onBlur), nama baru divalidasi dengan pesan jelas dan merambat
+// ke scene + riwayat episode, bukan hanya ke bible.
+test('mode dracin: ganti nama tokoh bisa diedit dan merambat ke scene + riwayat', () => {
+  assert.ok(PAGE.includes('onFocus={() => mulaiEditNamaTokohDracin(idx)}'), 'input nama harus mencatat nama awal saat fokus')
+  assert.ok(PAGE.includes('onBlur={() => selesaikanGantiNamaTokohDracin(idx)}'), 'input nama harus menyelesaikan ganti nama saat blur')
+  assert.ok(PAGE.includes('Nama bisa diganti kapan saja'), 'petunjuk nama bisa diganti tidak ditemukan')
+  assert.ok(SELESAIKAN_NAMA_FN.includes('validasiNamaTokohDracin'), 'ganti nama harus divalidasi dengan pesan jelas')
+  assert.ok(SELESAIKAN_NAMA_FN.includes('gantiNamaTokohDiScene'), 'ganti nama harus merambat ke scene yang tampil')
+  assert.ok(SELESAIKAN_NAMA_FN.includes('gantiNamaTokohDiHistory'), 'ganti nama harus merambat ke riwayat episode')
+  assert.ok(SELESAIKAN_NAMA_FN.includes('setAppError(galat)'), 'nama tidak valid harus menampilkan pesan galat')
 })

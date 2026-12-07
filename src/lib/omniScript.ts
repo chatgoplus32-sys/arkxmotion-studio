@@ -239,6 +239,7 @@ export function validasiDracinBible(bible: unknown): { ok: boolean; masalah: str
     masalah.push(`Isi ${MIN_TOKOH_DRACIN}-${MAKS_TOKOH_DRACIN} tokoh utama.`)
   } else {
     const dipakai: string[] = []
+    const namaDipakai: string[] = []
     b.tokoh.forEach((t, i) => {
       const label = `Tokoh ${i + 1}`
       if (!t || typeof t !== 'object') {
@@ -246,6 +247,13 @@ export function validasiDracinBible(bible: unknown): { ok: boolean; masalah: str
         return
       }
       if (!String(t.nama || '').trim()) masalah.push(`${label}: nama belum diisi.`)
+      else if (String(t.nama).trim().toLowerCase() === 'narator') {
+        masalah.push(`${label}: namanya tidak boleh 'Narator'.`)
+      } else if (namaDipakai.includes(String(t.nama).trim().toLowerCase())) {
+        masalah.push(`${label}: namanya sama dengan tokoh lain - tiap tokoh harus beda nama.`)
+      } else {
+        namaDipakai.push(String(t.nama).trim().toLowerCase())
+      }
       if (!String(t.peran || '').trim()) masalah.push(`${label}: peran belum diisi.`)
       if (!String(t.penampilan || '').trim()) masalah.push(`${label}: penampilan belum diisi.`)
       if (!String(t.pakaianKhas || '').trim()) masalah.push(`${label}: pakaian khas belum diisi.`)
@@ -497,4 +505,148 @@ export function suaraUntukSpeakerDracin(bible: DracinBible, speaker?: string): N
     if (tokoh) return tokoh.suara
   }
   return bible.narator
+}
+
+// ============================================================================
+// TOKOH OTOMATIS + GANTI NAMA — mode Dracin (2026-12-07)
+// Tokoh diisi Gemini dari judul/logline (prefill, tetap bisa diedit), dan
+// nama tokoh bisa diganti kapan saja — ganti nama merambat ke scene,
+// voiceover, dan riwayat episode, bukan hanya ke bible.
+// ============================================================================
+
+/** Batas panjang field tokoh — sama dengan maxLength input form di halaman. */
+export const MAKS_NAMA_TOKOH = 40
+export const MAKS_PERAN_TOKOH = 60
+export const MAKS_UMUR_TOKOH = 20
+export const MAKS_PENAMPILAN_TOKOH = 200
+export const MAKS_PAKAIAN_TOKOH = 120
+export const MAKS_SIFAT_TOKOH = 120
+
+/** True bila ada satu saja field tokoh yang sudah diisi (input manual). */
+export function tokohDracinTerisi(bible: DracinBible): boolean {
+  return bible.tokoh.some((t) =>
+    [t.nama, t.peran, t.umur, t.penampilan, t.pakaianKhas, t.sifat].some((v) => String(v || '').trim()),
+  )
+}
+
+/**
+ * Validasi satu nama baru untuk tokoh ke-`index`: tidak boleh kosong,
+ * tidak boleh "Narator" (nama itu dipakai suara narator), tidak boleh
+ * sama dengan tokoh lain. Kembalikan pesan galat yang jelas, atau null
+ * bila nama boleh dipakai. Pesan dipakai langsung di UI — jangan pernah
+ * menolak edit nama diam-diam.
+ */
+export function validasiNamaTokohDracin(bible: DracinBible, index: number, namaBaru: string): string | null {
+  const nama = String(namaBaru || '').trim()
+  if (!nama) return 'Nama tokoh tidak boleh kosong.'
+  if (nama.toLowerCase() === 'narator') return "Nama tokoh tidak boleh 'Narator' — nama itu dipakai untuk suara narator."
+  const duplikat = bible.tokoh.findIndex(
+    (t, i) => i !== index && t.nama.trim().toLowerCase() === nama.toLowerCase(),
+  )
+  if (duplikat >= 0) return `Nama '${nama}' sudah dipakai Tokoh ${duplikat + 1} — tiap tokoh harus beda nama.`
+  return null
+}
+
+/**
+ * Parse hasil JSON Gemini menjadi daftar tokoh otomatis. Syarat ketat:
+ * jumlah tokoh harus SAMA dengan jumlah slot di bible (generate ulang
+ * tidak boleh menambah/mengurangi slot), tiap tokoh lengkap (nama, peran,
+ * umur, penampilan, pakaian khas, sifat), nama tidak duplikat dan bukan
+ * "Narator". Suara TIDAK diminta dari Gemini — tiap slot memakai suara
+ * yang sudah ada di bible bila masih valid dan unik, kalau tidak suara
+ * unik berikutnya (narator selalu dikecualikan). Kembalikan null bila
+ * ada yang tidak memenuhi syarat, supaya halaman bisa meminta generate
+ * ulang, bukan memakai tokoh setengah jadi.
+ */
+export function parseTokohDracinOtomatis(value: unknown, bible: DracinBible): DracinTokoh[] | null {
+  if (!Array.isArray(value)) return null
+  const mentah = value as Array<Partial<DracinTokoh>>
+  if (mentah.length !== bible.tokoh.length) return null
+  if (mentah.length < MIN_TOKOH_DRACIN || mentah.length > MAKS_TOKOH_DRACIN) return null
+  const dipakaiSuara: string[] = [bible.narator]
+  const namaDipakai = new Set<string>()
+  const tokoh: DracinTokoh[] = []
+  for (let i = 0; i < mentah.length; i++) {
+    const m = mentah[i]
+    if (!m || typeof m !== 'object') return null
+    const ambil = (v: unknown, maks: number): string => String(v || '').trim().slice(0, maks)
+    const nama = ambil(m.nama, MAKS_NAMA_TOKOH)
+    const peran = ambil(m.peran, MAKS_PERAN_TOKOH)
+    const umur = ambil(m.umur, MAKS_UMUR_TOKOH)
+    const penampilan = ambil(m.penampilan, MAKS_PENAMPILAN_TOKOH)
+    const pakaianKhas = ambil(m.pakaianKhas, MAKS_PAKAIAN_TOKOH)
+    const sifat = ambil(m.sifat, MAKS_SIFAT_TOKOH)
+    if (!nama || !peran || !umur || !penampilan || !pakaianKhas || !sifat) return null
+    if (nama.toLowerCase() === 'narator') return null
+    if (namaDipakai.has(nama.toLowerCase())) return null
+    namaDipakai.add(nama.toLowerCase())
+    const suaraSlot = bible.tokoh[i]?.suara
+    const suara =
+      isNarasiVoiceId(suaraSlot) && !dipakaiSuara.includes(suaraSlot)
+        ? suaraSlot
+        : cariSuaraDracinBelumDipakai(dipakaiSuara)
+    dipakaiSuara.push(suara)
+    tokoh.push({ nama, peran, umur, penampilan, pakaianKhas, sifat, suara })
+  }
+  return tokoh
+}
+
+/** Ganti nama tokoh di dalam satu teks — hanya kata utuh (bukan substring). */
+export function gantiNamaDiTeks(teks: string, namaLama: string, namaBaru: string): string {
+  const lama = String(namaLama || '').trim()
+  const baru = String(namaBaru || '').trim()
+  if (!lama || !baru || lama.toLowerCase() === baru.toLowerCase()) return String(teks || '')
+  const pola = new RegExp(`\\b${lama.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi')
+  return String(teks || '').replace(pola, baru)
+}
+
+/**
+ * Ganti nama tokoh di satu scene: field speaker diganti bila itu tokoh
+ * tersebut, voiceover/visual/video_prompt diganti kata-per-kata. Suara
+ * scene TIDAK berubah — suara terikat ke slot tokoh, bukan ke nama.
+ */
+export function gantiNamaTokohDiScene<
+  T extends { speaker?: string; voiceover: string; visual: string; video_prompt: string },
+>(scene: T, namaLama: string, namaBaru: string): T {
+  const lama = String(namaLama || '').trim()
+  const baru = String(namaBaru || '').trim()
+  if (!lama || !baru || lama.toLowerCase() === baru.toLowerCase()) return scene
+  return {
+    ...scene,
+    speaker:
+      scene.speaker && scene.speaker.trim().toLowerCase() === lama.toLowerCase() ? baru : scene.speaker,
+    voiceover: gantiNamaDiTeks(scene.voiceover, lama, baru),
+    visual: gantiNamaDiTeks(scene.visual, lama, baru),
+    video_prompt: gantiNamaDiTeks(scene.video_prompt, lama, baru),
+  }
+}
+
+/** Ganti nama tokoh di satu episode: scene + ringkasan + cliffhanger. */
+export function gantiNamaTokohDiEpisode(episode: DracinEpisode, namaLama: string, namaBaru: string): DracinEpisode {
+  return {
+    ...episode,
+    ringkasan: gantiNamaDiTeks(episode.ringkasan, namaLama, namaBaru),
+    cliffhanger: gantiNamaDiTeks(episode.cliffhanger, namaLama, namaBaru),
+    scenes: episode.scenes.map((s) => gantiNamaTokohDiScene(s, namaLama, namaBaru)),
+  }
+}
+
+/**
+ * Ganti nama tokoh di seluruh riwayat: bible yang tersimpan di riwayat
+ * ikut diganti, begitu juga semua episode. Judul/logline tidak disentuh.
+ */
+export function gantiNamaTokohDiHistory(history: DracinHistory, namaLama: string, namaBaru: string): DracinHistory {
+  const lama = String(namaLama || '').trim()
+  const baru = String(namaBaru || '').trim()
+  if (!lama || !baru || lama.toLowerCase() === baru.toLowerCase()) return history
+  return {
+    ...history,
+    bible: {
+      ...history.bible,
+      tokoh: history.bible.tokoh.map((t) =>
+        t.nama.trim().toLowerCase() === lama.toLowerCase() ? { ...t, nama: baru } : t,
+      ),
+    },
+    episode: history.episode.map((ep) => gantiNamaTokohDiEpisode(ep, lama, baru)),
+  }
 }
