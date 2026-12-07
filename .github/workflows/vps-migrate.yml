@@ -164,6 +164,22 @@ jobs:
             npm ci --no-audit --no-fund --prefer-offline
             npm run build
 
+            echo "--- tes modul native (gagal = berhenti, jangan lanjut) ---"
+            node -e "console.log('node ok')" || { echo "❌ Node sendiri gagal jalan."; exit 1; }
+            if node -e "require('better-sqlite3'); console.log('better-sqlite3 OK')"; then
+              echo "better-sqlite3 OK."
+            else
+              echo "⚠️ better-sqlite3 gagal dimuat — coba rebuild dari source..."
+              npm rebuild better-sqlite3
+              node -e "require('better-sqlite3'); console.log('better-sqlite3 OK setelah rebuild')" || { echo "❌ better-sqlite3 tetap gagal dimuat — modul native tidak cocok dengan Node di VPS ini."; exit 1; }
+            fi
+            if timeout 10 node_modules/.bin/tsx -e "console.log('tsx ok')"; then
+              echo "tsx OK."
+            else
+              echo "❌ tsx gagal jalan (kemungkinan binary esbuild rusak)."
+              exit 1
+            fi
+
             echo "--- nginx sementara (HTTP saja, untuk certbot nanti) ---"
             cat > /etc/nginx/sites-available/arkxmotion-studio <<'EOF'
             server {
@@ -220,12 +236,15 @@ jobs:
             echo "--- memori & OOM killer ---"
             free -h || true
             dmesg -T 2>/dev/null | grep -iE 'oom|killed process' | tail -5 || echo "(tidak ada jejak OOM di dmesg)"
+            echo "--- jejak segfault di kernel log (menyebut file .node/library yang rusak) ---"
+            dmesg -T 2>/dev/null | grep -i segfault | tail -5 || true
             echo "--- apa yang mendengarkan di port 6000 ---"
             (ss -ltnp 2>/dev/null | grep ':6000 ' || echo "(tidak ada yang listen di 6000)") || true
             echo "--- jalankan aplikasi di foreground 20 detik (menangkap error crash yang sebenarnya) ---"
             pm2 stop arkxmotion >/dev/null 2>&1 || true
-            timeout 20 node_modules/.bin/tsx server/index.ts > /tmp/foreground.log 2>&1; FG_EXIT=$?
-            echo "foreground exit code: $FG_EXIT (124 = aplikasi tetap jalan 20 detik tanpa crash; 1 = crash — lihat log di bawah)"
+            FG_EXIT=0
+            timeout 20 node_modules/.bin/tsx server/index.ts > /tmp/foreground.log 2>&1 || FG_EXIT=$?
+            echo "foreground exit code: $FG_EXIT (124 = aplikasi tetap jalan 20 detik tanpa crash; 139 = segmentation fault; 1 = crash — lihat log di bawah)"
             cat /tmp/foreground.log || true
             echo "--- log pm2 (60 baris terakhir) ---"
             pm2 logs arkxmotion --lines 60 --nostream || true
