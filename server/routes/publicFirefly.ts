@@ -1,14 +1,19 @@
 import { Router, Request, Response } from 'express'
+import { authenticateToken } from '../middleware/auth.js'
+import { isAllowedFireflyUrl, isSafeFireflyPath } from '../lib/ssrfGuard.js'
 
 // Proxy Firefly (Adobe).
 //
-// Ini dulu hidup di stack Vercel (api/public/firefly.ts) yang kini mati, jadi di
-// produksi VPS jalan ini menjawab 404 dan tombol "Cek saldo Firefly" selalu gagal.
-// Dipindahkan apa adanya: dua mode, alur, dan bentuk respons yang sama seperti
-// versi lamanya supaya frontend tidak perlu berubah.
-//
 //   GET  ?path=<endpoint>  → teruskan ke /v1/<endpoint> dengan header auth klien
 //   POST { url, method, body, headers, pollMode } → teruskan request apa adanya
+//
+// Keamanan (P0 audit animasi 7 Des 2026): mode POST dulu meneruskan URL apa
+// pun dari pemanggil ke `fetch(url)` tanpa auth — SSRF penuh, termasuk ke
+// layanan internal di 127.0.0.1. Sekarang POST wajib login member
+// (`authenticateToken`) dan URL dikunci ke host Adobe saja. Mode GET tidak
+// butuh auth member karena header `Authorization`-nya membawa token Adobe
+// milik pemanggil sendiri — tapi host-nya sudah dikunci ke firefly.adobe.io
+// dan `path` divalidasi supaya tidak bisa keluar dari `/v1/`.
 const router = Router()
 
 const FIREFLY_API = 'https://firefly.adobe.io'
@@ -21,7 +26,7 @@ function header(req: Request, name: string): string {
 // Mode 1: balance / endpoint GET sederhana.
 router.get('/', async (req: Request, res: Response) => {
   const path = typeof req.query.path === 'string' ? req.query.path : ''
-  if (!path) return res.status(400).json({ ok: false, error: 'Missing url or path' })
+  if (!path || !isSafeFireflyPath(path)) return res.status(400).json({ ok: false, error: 'Missing url or path' })
 
   const authHeader = header(req, 'authorization')
   const apiKey = header(req, 'x-api-key')
@@ -50,8 +55,12 @@ router.get('/', async (req: Request, res: Response) => {
   }
 })
 
-// Mode 2: generate/poll — request diteruskan apa adanya ke URL yang dikirim klien.
-router.post('/', async (req: Request, res: Response) => {
+// Mode 2: generate/poll — request diteruskan ke URL Adobe yang diizinkan.
+// Wajib login member (SSRF): tanpa auth, siapa pun bisa menyuruh VPS fetch
+// URL internal. `url` dikunci ke host Adobe; method hanya GET/POST; header
+// kustom dari body TIDAK lagi digabung (tidak dipakai frontend, dan bisa
+// menimpa header Authorization/Origin yang diset server).
+router.post('/', authenticateToken, async (req: Request, res: Response) => {
   const token = header(req, 'x-firefly-token')
   const apiKey = header(req, 'x-firefly-api-key')
   const account = header(req, 'x-firefly-account')
@@ -59,10 +68,19 @@ router.post('/', async (req: Request, res: Response) => {
   const nonce = header(req, 'x-firefly-nonce')
   const arpSession = header(req, 'x-firefly-arp')
 
-  const { url, method, body, headers: customHeaders, pollMode } = req.body || {}
+  const { url, method, body, pollMode } = req.body || {}
 
   if (!url) {
     return res.status(400).json({ ok: false, error: 'Missing url or path' })
+  }
+
+  const upstreamMethod = (method || 'POST').toUpperCase()
+  if (upstreamMethod !== 'GET' && upstreamMethod !== 'POST') {
+    return res.status(400).json({ ok: false, error: 'Method not allowed' })
+  }
+
+  if (!isAllowedFireflyUrl(url)) {
+    return res.status(403).json({ ok: false, error: 'URL target tidak diizinkan (hanya host Adobe)' })
   }
 
   try {
@@ -88,13 +106,14 @@ router.post('/', async (req: Request, res: Response) => {
       fetchHeaders['sec-fetch-mode'] = 'cors'
       fetchHeaders['sec-fetch-dest'] = 'empty'
     }
-    if (customHeaders) Object.assign(fetchHeaders, customHeaders)
+    // Header kustom dari body sengaja TIDAK digabung: tidak dipakai frontend,
+    // dan bisa menimpa Authorization/Origin yang diset server.
 
     const fetchOpts: RequestInit = {
-      method: method || 'POST',
+      method: upstreamMethod,
       headers: fetchHeaders,
     }
-    if (body && method !== 'GET') {
+    if (body && upstreamMethod !== 'GET') {
       if (body.base64Body && body.binaryContentType) {
         fetchOpts.body = Buffer.from(body.base64Body, 'base64')
         fetchHeaders['content-type'] = body.binaryContentType
@@ -106,7 +125,7 @@ router.post('/', async (req: Request, res: Response) => {
 
     const r = await fetch(url, fetchOpts)
     const text = await r.text()
-    console.log(`[firefly-proxy] ${isPoll ? 'POLL' : 'SUBMIT'} ${method || 'POST'} ${url} → ${r.status}`)
+    console.log(`[firefly-proxy] ${isPoll ? 'POLL' : 'SUBMIT'} ${upstreamMethod} ${url} → ${r.status}`)
 
     let data: any
     try { data = JSON.parse(text) } catch { data = { raw: text } }

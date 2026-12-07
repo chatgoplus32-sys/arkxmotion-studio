@@ -11,6 +11,7 @@ import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { claimChargeTicket, noteChargeTicketJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
 import { rhBuildRunBody, rhRunOptions } from '../lib/runninghubOpenApi.js'
+import { isAllowedCleanVideoUrl, isSafeTaskId } from '../lib/ssrfGuard.js'
 import {
   rhPoolCandidates,
   rhPoolMarkFailure,
@@ -56,6 +57,14 @@ if (!existsSync(WATERMARK_OUTPUT_DIR)) {
  * promise yang sama (menghindari race pada file raw berbagi).
  */
 async function cleanRunninghubWatermark(videoUrl: string, taskId: string): Promise<string | null> {
+  // Allowlist yang sama dengan route HTTP /clean (P0 audit animasi 7 Des
+  // 2026): URL hasil query task datang dari upstream, tapi jangan percaya
+  // begitu saja — kalau host/taskId tidak lolos, lewati pembersihan dan
+  // pemanggil memakai URL asli (fail-open ke video ber-watermark).
+  if (!isAllowedCleanVideoUrl(videoUrl) || !isSafeTaskId(taskId)) {
+    console.warn(`[watermark-clean] Lewati: URL/taskId tidak lolos allowlist (taskId=${taskId})`)
+    return null
+  }
   // File bersih sudah ada → tidak perlu proses ulang sama sekali.
   const cleanPath = join(WATERMARK_OUTPUT_DIR, `clean_${taskId}.mp4`)
   if (existsSync(cleanPath)) return cleanPath

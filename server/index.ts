@@ -215,8 +215,7 @@ app.use('/api/public/r2-upload', publicR2UploadRoutes)
 // file hasil generator dilayani dari folder upload di disk via /api path
 // (nginx hanya me-proxy /api/* ke express; path lain menjawab file frontend).
 app.use(DISK_FILE_BASE, express.static(UPLOAD_DIR, { maxAge: '30d', immutable: true }))
-// Dua ini dulu hanya ada di stack Vercel yang kini mati (api/public/*), sehingga
-// di produksi VPS keduanya menjawab 404 walau frontend masih memanggilnya.
+// Firefly + TikTok-download hidup di VPS (dulu hanya ada di stack Vercel).
 app.use('/api/public/firefly', publicFireflyRoutes)
 app.use('/api/public/tiktok-download', publicTiktokRoutes)
 app.use('/api/nexabot', nexabotWalletRoutes)
