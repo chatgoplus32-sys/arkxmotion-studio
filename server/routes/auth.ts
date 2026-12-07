@@ -7,6 +7,7 @@ import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { sendEmail, appUrl, allowDevMailLink } from '../mailer.js'
 import { findAddonProvisioning } from '../lib/effectiveWallet.js'
+import { resolveArkxClientIp } from '../lib/arkxApi.js'
 import { assignReferralCode, resolveReferralCode } from '../lib/affiliate.js'
 const ADMIN_WHATSAPP = '6285156207924'
 const adminWhatsappLink = (message: string) =>
@@ -123,13 +124,15 @@ function devLinkOrNull(link: string | null): string | null {
 
 const REGISTER_LIMIT_PER_HOUR = 5
 
+// P0-8: JANGAN ambil entri pertama X-Forwarded-For — itu bisa dipalsukan
+// klien dan membuat rate limit login/register tidak pernah kena.
+// Tanpa trust proxy, alamat socket adalah satu-satunya sumber tepercaya.
+// XFF hanya dipakai (entri TERAKHIR, yang ditambahkan nginx lokal) bila
+// socket loopback/private — pola yang sama dengan clientIp portal
+// (server/routes/arkxApi.ts) via resolveArkxClientIp.
 function clientIp(req: any): string {
-  const fwd = req.headers?.['x-forwarded-for']
-  if (fwd) {
-    const first = String(fwd).split(',')[0].trim()
-    if (first) return first
-  }
-  return req.ip || 'unknown'
+  const remote = req.socket?.remoteAddress || req.connection?.remoteAddress || ''
+  return resolveArkxClientIp(remote, req.headers?.['x-forwarded-for'])
 }
 
 router.post('/register', async (req, res: Response) => {
