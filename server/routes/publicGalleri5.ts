@@ -1,4 +1,6 @@
-import { Router, Request, Response } from 'express'
+import { Router, Response } from 'express'
+import { authenticateToken, AuthRequest } from '../middleware/auth.js'
+import { fetchExternalMedia, UploadError } from '../lib/uploadGuards.js'
 
 const router = Router()
 const G5_BACKEND = 'https://aistudio-backend.calmdesert-ca599847.centralindia.azurecontainerapps.io'
@@ -54,10 +56,15 @@ function buildHeaders(authHeaders: Record<string, string>, orgId?: string | null
   return h
 }
 
-router.post('/', (req: Request, res: Response) => {
+// P0-5 audit 7 Des 2026: semua aksi wajib login (authenticateToken) dan aksi
+// `upload` tidak lagi fetch fileUrl mentah — fetchExternalMedia memblokir IP
+// privat (DNS resolve + cek tiap redirect), membatasi 200 MB, dan hanya
+// menerima media (video/audio/gambar). Dulu: tanpa auth, URL apa pun
+// di-fetch lalu seluruh isinya di-buffer ke RAM (SSRF + OOM).
+router.post('/', authenticateToken, (req: AuthRequest, res: Response) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
 
   if (req.method === 'OPTIONS') return res.status(200).end()
 
@@ -126,27 +133,27 @@ router.post('/', (req: Request, res: Response) => {
       if (action === 'upload') {
         const authHeaders = parseAuthHeaders(body.authHeaders)
         const { fileUrl, fileName, contentType, orgId } = body
-        if (!fileUrl) return res.status(400).json({ ok: false, error: 'Missing fileUrl' })
+        if (!fileUrl) return res.status(200).json({ ok: false, error: 'Missing fileUrl' })
 
-        let fileRes = await fetchWithRetry(fileUrl, { signal: AbortSignal.timeout(60000), redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0' } }, 2, 2000)
-        if (!fileRes.ok) return res.status(200).json({ ok: false, error: `Download gagal: HTTP ${fileRes.status}` })
-
-        const ct = fileRes.headers.get('content-type') || ''
-        if (ct.includes('text/html')) {
-          const html = await fileRes.text().catch(() => '')
-          const dlMatch = html.match(/href="(https:\/\/tmpfiles\.org\/dl\/[^"]+)"/i)
-          if (dlMatch) {
-            fileRes = await fetchWithRetry(dlMatch[1], { signal: AbortSignal.timeout(60000), redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0' } }, 2, 2000)
-            if (!fileRes.ok) return res.status(200).json({ ok: false, error: `Download gagal: HTTP ${fileRes.status}` })
-          } else return res.status(200).json({ ok: false, error: 'Download gagal: URL mengembalikan HTML' })
+        // fetchExternalMedia: tolak URL internal (SSRF), ikuti redirect hanya
+        // ke host aman, batas 200 MB, tolak bukan-media (termasuk halaman HTML
+        // seperti tmpfiles.org — link file langsung tetap didukung).
+        let media: { buffer: Buffer; mimeType: string; ext: string }
+        try {
+          media = await fetchExternalMedia(fileUrl)
+        } catch (err: any) {
+          if (err instanceof UploadError) {
+            return res.status(200).json({ ok: false, error: err.message })
+          }
+          throw err
         }
 
-        const fileBuffer = Buffer.from(await fileRes.arrayBuffer())
-        const ext = fileName?.split('.').pop() || 'jpg'
+        const fileBuffer = media.buffer
+        const ext = fileName?.split('.').pop() || media.ext
         const headers = buildHeaders(authHeaders, orgId)
         delete headers['Content-Type']
         const formData = new FormData()
-        formData.append('file', new Blob([fileBuffer], { type: contentType || fileRes.headers.get('content-type') || 'image/jpeg' }), fileName || `upload.${ext}`)
+        formData.append('file', new Blob([new Uint8Array(fileBuffer)], { type: contentType || media.mimeType }), fileName || `upload.${ext}`)
         const uploadRes = await fetchWithRetry(`${G5_BACKEND}/api/v1/file-upload`, { method: 'POST', headers, body: formData, signal: AbortSignal.timeout(120000) }, 2, 2000)
         const text = await uploadRes.text()
         let data: any = null
