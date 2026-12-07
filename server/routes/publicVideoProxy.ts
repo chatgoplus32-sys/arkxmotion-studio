@@ -1,9 +1,152 @@
-import { Router, Request, Response } from 'express'
+import { Router, Request, Response, NextFunction } from 'express'
+import jwt from 'jsonwebtoken'
 import { contentDispositionFilename } from '../../shared/downloadName.js'
+import { assertSafeSourceUrl, UploadError } from '../lib/uploadGuards.js'
+import db from '../db.js'
 
 const router = Router()
 
-router.get('/', async (req: Request, res: Response) => {
+// Keamanan (P0-6 audit penuh 7 Des 2026): proxy ini dulu tanpa auth, cek
+// hostname cuma regex string, dan `redirect: 'follow'` tanpa validasi ulang
+// — domain penyerang yang resolve ke 127.0.0.1/169.254.169.254 lolos, begitu
+// juga redirect 302 ke IP privat. Sekarang:
+//   • Wajib login member: Bearer access token ATAU cookie httpOnly
+//     `arkx_session` (refresh JWT, pola yang sama dengan tts.ts). Jalur
+//     cookie sengaja dipertahankan supaya pemakaian sebagai `<video src>`
+//     dan unduhan lewat anchor (`downloadExternalViaProxy`) tetap jalan —
+//     keduanya tidak bisa mengirim header Authorization, tapi browser
+//     otomatis mengirim cookie same-origin.
+//   • URL awal + SETIAP hop redirect divalidasi `assertSafeSourceUrl`
+//     (resolve DNS + tolak IP privat, maks 3 redirect).
+//   • Rate limit per user + batas byte stream supaya satu URL tidak
+//     dipakai membanjiri VPS.
+const REFRESH_SECRET =
+  process.env.JWT_REFRESH_SECRET || (process.env.JWT_SECRET || '') + '-refresh'
+
+const PROXY_TIMEOUT_MS = 55_000
+const MAX_REDIRECTS = 3
+const MAX_PROXY_BYTES = 500 * 1024 * 1024
+const RATE_WINDOW_MS = 10 * 60 * 1000
+const RATE_LIMIT = 120
+const rateBuckets = new Map<number, { start: number; count: number }>()
+
+interface ProxyAuthRequest extends Request {
+  user?: { id: number; email: string; role: string }
+}
+
+function parseCookies(req: Request): Record<string, string> {
+  const out: Record<string, string> = {}
+  const raw = req.headers.cookie
+  if (typeof raw !== 'string') return out
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=')
+    if (idx < 0) continue
+    const k = part.slice(0, idx).trim()
+    const v = part.slice(idx + 1).trim()
+    if (k) {
+      try { out[k] = decodeURIComponent(v) } catch { out[k] = v }
+    }
+  }
+  return out
+}
+
+/** Login member lewat Bearer access token atau cookie refresh `arkx_session`. */
+function authenticateVideoProxy(req: ProxyAuthRequest, res: Response, next: NextFunction) {
+  const authHeader = req.headers['authorization']
+  const bearer = authHeader && authHeader.split(' ')[1]
+  if (bearer) {
+    try {
+      const secret = process.env.JWT_SECRET
+      if (!secret) throw new Error('JWT_SECRET env var is required')
+      req.user = jwt.verify(bearer, secret) as { id: number; email: string; role: string }
+      return next()
+    } catch {
+      return res.status(401).json({ ok: false, error: 'Access token required' })
+    }
+  }
+
+  const raw = parseCookies(req)['arkx_session']
+  if (!raw) return res.status(401).json({ ok: false, error: 'Access token required' })
+  try {
+    const payload = jwt.verify(raw, REFRESH_SECRET) as { kind?: string; id?: number; email?: string }
+    if (payload.kind !== 'refresh' || !payload.id) {
+      return res.status(401).json({ ok: false, error: 'Access token required' })
+    }
+    const row = db
+      .prepare('SELECT email, role, refresh_token FROM users WHERE id = ?')
+      .get(payload.id) as { email?: string; role?: string; refresh_token?: string } | undefined
+    if (!row || row.refresh_token !== raw) {
+      return res.status(401).json({ ok: false, error: 'Access token required' })
+    }
+    req.user = { id: payload.id, email: row.email || payload.email || '', role: row.role || 'member' }
+    return next()
+  } catch {
+    return res.status(401).json({ ok: false, error: 'Access token required' })
+  }
+}
+
+function rateLimitVideoProxy(req: ProxyAuthRequest, res: Response, next: NextFunction) {
+  const userId = req.user?.id
+  if (!userId) return res.status(401).json({ ok: false, error: 'Access token required' })
+  const now = Date.now()
+  const prior = rateBuckets.get(userId)
+  if (!prior || now - prior.start >= RATE_WINDOW_MS) {
+    rateBuckets.set(userId, { start: now, count: 1 })
+    return next()
+  }
+  if (prior.count >= RATE_LIMIT) {
+    return res.status(429).json({ ok: false, error: 'Terlalu banyak permintaan video-proxy — coba lagi sebentar lagi' })
+  }
+  prior.count += 1
+  if (rateBuckets.size > 3000) {
+    for (const [k, v] of rateBuckets) {
+      if (now - v.start >= RATE_WINDOW_MS) rateBuckets.delete(k)
+      if (rateBuckets.size <= 2500) break
+    }
+  }
+  return next()
+}
+
+/** Petakan error validasi URL ke status: tujuan terlarang → 403, lainnya ikut UploadError. */
+function ssrfStatus(err: unknown): number {
+  if (err instanceof UploadError) {
+    if (err.status === 400 && /tidak diizinkan/i.test(err.message)) return 403
+    return err.status
+  }
+  return 502
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+
+/**
+ * Fetch dengan validasi SSRF di tiap hop: URL awal dan setiap target
+ * redirect harus lolos `assertSafeSourceUrl` (DNS resolve + tolak IP
+ * privat). Mengembalikan respons final.
+ */
+async function fetchValidated(
+  startUrl: string,
+  upstreamHeaders: Record<string, string>,
+): Promise<globalThis.Response> {
+  let current = await assertSafeSourceUrl(startUrl)
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const res = await fetch(current, {
+      headers: upstreamHeaders,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
+    })
+    if (REDIRECT_STATUSES.has(res.status)) {
+      const location = res.headers.get('location')
+      if (!location) throw new UploadError(502, 'Upstream mengembalikan redirect tanpa tujuan')
+      if (hop === MAX_REDIRECTS) throw new UploadError(400, 'Terlalu banyak redirect')
+      current = await assertSafeSourceUrl(new URL(location, current).toString())
+      continue
+    }
+    return res
+  }
+  throw new UploadError(400, 'Terlalu banyak redirect')
+}
+
+router.get('/', authenticateVideoProxy, rateLimitVideoProxy, async (req: ProxyAuthRequest, res: Response) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', '*')
@@ -18,20 +161,15 @@ router.get('/', async (req: Request, res: Response) => {
   const downloadName = typeof req.query.name === 'string' ? req.query.name : ''
 
   try {
-    const parsed = new URL(url)
-    const hostname = parsed.hostname.toLowerCase()
-    const isPrivate = [/^localhost$/, /^127\./, /^10\./, /^172\.(1[6-9]|2\d|3[01])\./, /^192\.168\./, /^169\.254\./, /^0\./, /^::1$/, /^fc00:/i, /^fe80:/i, /^ff00:/i].some(re => re.test(hostname))
-    if (isPrivate) return res.status(403).json({ ok: false, error: 'Requests to internal/private addresses are not allowed' })
-  } catch { return res.status(400).json({ ok: false, error: 'Invalid URL format' }) }
+    // Validasi awal (hostname/IP + DNS resolve) sebelum fetch apa pun.
+    // Rewrite `localhost` → createpulse.online yang lama dihapus: URL
+    // localhost adalah SSRF, bukan alamat CDN yang sah.
+    const initial = await assertSafeSourceUrl(url)
 
-  let targetUrl = url
-  if (/^https?:\/\/localhost:\d+/i.test(url)) targetUrl = url.replace(/^https?:\/\/localhost:\d+/i, 'https://createpulse.online')
+    const isMeitu = /meitudata\.com/i.test(initial.hostname)
+    const isCatbox = /catbox\.moe|litter\.box|files\.catbox/i.test(initial.hostname)
+    const isLeonardo = /cdn\.leonardo\.ai|cloud\.leonardo\.ai/i.test(initial.hostname)
 
-  const isMeitu = /meitudata\.com/i.test(targetUrl)
-  const isCatbox = /catbox\.moe|litter\.box|files\.catbox/i.test(targetUrl)
-  const isLeonardo = /cdn\.leonardo\.ai|cloud\.leonardo\.ai/i.test(targetUrl)
-
-  try {
     const upstreamHeaders: Record<string, string> = {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       'Accept': '*/*',
@@ -41,10 +179,7 @@ router.get('/', async (req: Request, res: Response) => {
     if (isLeonardo) { upstreamHeaders['Referer'] = 'https://app.leonardo.ai/'; upstreamHeaders['Origin'] = 'https://app.leonardo.ai' }
     if (req.headers.range) upstreamHeaders['Range'] = req.headers.range
 
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 55000)
-    const upstream = await fetch(targetUrl, { headers: upstreamHeaders, redirect: 'follow', signal: controller.signal })
-    clearTimeout(timeout)
+    const upstream = await fetchValidated(url, upstreamHeaders)
 
     if (!upstream.ok && upstream.status !== 206) {
       const errText = await upstream.text().catch(() => `Upstream: ${upstream.status}`)
@@ -59,6 +194,7 @@ router.get('/', async (req: Request, res: Response) => {
       : 'video/mp4'
 
     res.setHeader('Content-Type', resolvedType)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
     if (contentLength) res.setHeader('Content-Length', contentLength)
     if (contentRange) res.setHeader('Content-Range', contentRange)
     if (upstream.status === 206) res.setHeader('Content-Range', contentRange || `bytes 0-/${contentLength || '?'}`)
@@ -74,10 +210,18 @@ router.get('/', async (req: Request, res: Response) => {
 
     const sendStatus = upstream.status === 206 ? 206 : 200
     const reader = body.getReader()
+    let streamed = 0
     try {
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
+        streamed += value.byteLength
+        if (streamed > MAX_PROXY_BYTES) {
+          // Upstream mengirim lebih dari batas: hentikan stream (respons
+          // terpotong, bukan error — header sudah terkirim).
+          await reader.cancel().catch(() => {})
+          break
+        }
         if (!res.headersSent) res.statusCode = sendStatus
         const ok = res.write(value)
         if (!ok) await new Promise<void>((resolve) => res.once('drain', () => resolve()))
@@ -93,7 +237,9 @@ router.get('/', async (req: Request, res: Response) => {
       return
     }
     console.error('[video-proxy] error:', err.message)
-    if (!res.headersSent) return res.status(502).json({ ok: false, error: err.message?.slice(0, 500) || 'Proxy error' })
+    if (!res.headersSent) {
+      return res.status(ssrfStatus(err)).json({ ok: false, error: 'Proxy error' })
+    }
   }
 })
 

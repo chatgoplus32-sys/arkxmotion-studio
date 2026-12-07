@@ -11,7 +11,7 @@ import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { claimChargeTicket, noteChargeTicketJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
 import { rhBuildRunBody, rhRunOptions } from '../lib/runninghubOpenApi.js'
-import { isAllowedCleanVideoUrl, isSafeTaskId } from '../lib/ssrfGuard.js'
+import { assertAllowedCleanVideoUrl, isSafeTaskId } from '../lib/ssrfGuard.js'
 import {
   rhPoolCandidates,
   rhPoolMarkFailure,
@@ -61,7 +61,16 @@ async function cleanRunninghubWatermark(videoUrl: string, taskId: string): Promi
   // 2026): URL hasil query task datang dari upstream, tapi jangan percaya
   // begitu saja — kalau host/taskId tidak lolos, lewati pembersihan dan
   // pemanggil memakai URL asli (fail-open ke video ber-watermark).
-  if (!isAllowedCleanVideoUrl(videoUrl) || !isSafeTaskId(taskId)) {
+  // DNS resolve ikut divalidasi (P0-6 audit penuh 7 Des 2026): cek hostname
+  // saja rentan DNS rebinding.
+  let cleanUrlOk = false
+  try {
+    await assertAllowedCleanVideoUrl(videoUrl)
+    cleanUrlOk = true
+  } catch {
+    cleanUrlOk = false
+  }
+  if (!cleanUrlOk || !isSafeTaskId(taskId)) {
     console.warn(`[watermark-clean] Lewati: URL/taskId tidak lolos allowlist (taskId=${taskId})`)
     return null
   }
