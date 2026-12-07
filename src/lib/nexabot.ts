@@ -2246,10 +2246,59 @@ export interface NexabotImageResult {
   creditBalance?: number
   /** Hasil berasal dari fallback jalur job /api/v1/gpt-image (mesin sinkron mati). */
   viaJobFallback?: boolean
+  /** Hasil berasal dari jalur job /api/v1/gpt-image langsung (bukan sinkron). */
+  viaGptImageJob?: boolean
 }
 
 const NANO_ASPECTS_SET = (model: string): readonly string[] =>
   model === 'nano_banana_2' ? [...NANO_ASPECTS_STANDARD, ...NANO2_EXTRA_ASPECTS] : NANO_ASPECTS_STANDARD
+
+/**
+ * Augmentasi prompt edit gambar ber-referensi: perintahkan model menjaga
+ * identitas orang di foto referensi.
+ *
+ * Kenapa perlu: prompt mentah ("pakai kacamata") tidak memberi tahu model
+ * bahwa wajah di foto referensi harus dipertahankan — model bebas
+ * mengimajinasikan ulang orangnya dan hasilnya jadi karakter berbeda.
+ * Instruksi memakai bahasa prompt pengguna (Indonesia bila terdeteksi kata
+ * Indonesia, Inggris bila tidak) dan TIDAK mengubah perintah aslinya — hanya
+ * menambahkan penjaga identitas di depannya. Tanpa referensi prompt
+ * dikembalikan apa adanya.
+ */
+export function augmentNexabotImageEditPrompt(prompt: string, refCount: number): string {
+  const teks = prompt.trim()
+  if (refCount <= 0 || !teks) return prompt
+  const jamakId = refCount > 1 ? 'foto-foto referensi' : 'foto referensi'
+  const jamakEn = refCount > 1 ? 'reference photos' : 'reference photo'
+  const indonesia =
+    /\b(pakai|tambahkan|tambah|ubah|ganti|jadikan|buatkan|bikin|dengan|seorang|pria|wanita|laki-laki|perempuan|foto|wajah|rambut|kacamata|baju|topi|senyum|berdiri|duduk|tolong|jangan|tetap|persis|aslinya|orang|anak|bayi|kakek|nenek)\b/i.test(teks)
+  if (indonesia) {
+    return `Pertahankan wajah, identitas, dan penampilan orang pada ${jamakId} persis seperti aslinya. Hanya ubah sesuai perintah berikut dan jangan mengubah orangnya menjadi orang lain: ${teks}`
+  }
+  return `Keep the face, identity, and appearance of the person in the ${jamakEn} exactly as they are. Only change what the following instruction asks for, and do not turn them into a different person: ${teks}`
+}
+
+/**
+ * Jalur edit gambar NexaBot berdasarkan kredensial & ada-tidaknya referensi.
+ *
+ * - Tanpa referensi → 'legacy-job': jalur job /generate mode=img yang lama
+ *   (text-to-image sudah bagus di sana, jangan diubah).
+ * - Referensi + sesi cookie sendiri → 'gpt-image-job': endpoint sinkron
+ *   /api/v1/image menolak cookie upstream (401), sedangkan jalur job
+ *   /api/v1/gpt-image menerima cookie dan membawa `references`.
+ * - Referensi + API key sendiri / kunci server → 'image-sync': /api/v1/image
+ *   dengan `reference_images` (kunci server disuntikkan relay dari pool).
+ */
+export type NexabotImageEditRoute = 'image-sync' | 'gpt-image-job' | 'legacy-job'
+
+export function nexabotImageEditRoute(
+  auth: { apiKey?: string | null; cookies?: string | null; master?: boolean; ticket?: number | string | null },
+  refCount: number,
+): NexabotImageEditRoute {
+  if (refCount <= 0) return 'legacy-job'
+  if (auth.cookies && !auth.master) return 'gpt-image-job'
+  return 'image-sync'
+}
 
 export async function generateNexabotImage(
   params: NexabotImageParams,
@@ -2384,6 +2433,74 @@ export interface NexabotImageResilientOptions {
 }
 
 /**
+ * Jalur job /api/v1/gpt-image untuk edit gambar ber-referensi (dipakai halaman
+ * web nexabot.id): submit {prompt, aspect, references, model?} → poll → unduh
+ * sebagai blob. Menerima cookie sesi, API key, maupun kunci server (tiket).
+ * Dipakai langsung untuk sesi cookie (yang tidak bisa memakai /image sinkron)
+ * dan sebagai fallback generateNexabotImageResilient saat mesin sinkron mati.
+ */
+export async function generateNexabotGptImageJob(
+  params: NexabotImageParams,
+  authOverride?: NexabotAuth | string,
+  opts: NexabotImageResilientOptions = {},
+): Promise<NexabotImageResult> {
+  const onLog = opts.onLog
+  const model = params.model || 'nano_banana_2'
+  const referensi = (params.references || []).slice(0, GPT_IMAGE_REFERENCES_MAX)
+  const isNano = nexabotImageFamily(model) === 'nano'
+  const jalankan = async (modelDipakai?: string): Promise<{ job: NexabotGptImageJob; submit: NexabotGptImageSubmitResult }> => {
+    const submit = await submitNexabotGptImage({
+      prompt: params.prompt,
+      aspect: nexabotAspectToGptImage(isNano ? params.aspect : undefined, isNano ? undefined : params.imageSize),
+      references: referensi,
+      ...(modelDipakai ? { model: modelDipakai } : {}),
+    }, authOverride)
+    if (!submit.ok || !submit.id) {
+      throw new Error(submit.error || 'NexaBot: submit job GPT Image gagal')
+    }
+    const job = await pollNexabotGptImage(submit.id, authOverride, (msg) => onLog?.(`   ${msg}`), opts.poll)
+    if (job.status !== 'completed') {
+      throw new Error('NexaBot: job GPT Image tidak selesai')
+    }
+    return { job, submit }
+  }
+
+  let hasil: { job: NexabotGptImageJob; submit: NexabotGptImageSubmitResult }
+  try {
+    hasil = await jalankan(model)
+  } catch (errSubmit: any) {
+    // Auth/throttle/mesin job yang juga mati → tidak ada yang bisa diselamatkan.
+    if (errSubmit instanceof NexabotAppSessionError || errSubmit instanceof NexabotThrottleError) throw errSubmit
+    const pesan = String(errSubmit?.message || '')
+    if (isNexabotImageEngineError(pesan)) throw errSubmit
+    if (/cookie kedaluwarsa|API key tidak valid/i.test(pesan)) throw errSubmit
+    // Model tertentu mungkin belum didukung mesin job — ulang tanpa `model`
+    // (upstream memakai default GPT Image 2.5) supaya tetap ada hasil.
+    onLog?.(`⚠️ Model ${model} ditolak mesin job (${pesan.slice(0, 90)}) — memakai default GPT Image 2.5...`)
+    hasil = await jalankan(undefined)
+  }
+
+  const urlJob = hasil.job.images?.[0]?.url
+  if (!urlJob) {
+    throw new Error('NexaBot: job GPT Image tidak menghasilkan gambar')
+  }
+  // URL hasil butuh kredensial (lihat gptImageDownloadUrl) — unduh sebagai
+  // blob di sini, pemanggil menerima blob: URL yang siap dipakai <img>.
+  const dl = await downloadNexabotGptImage(urlJob, authOverride)
+  if (!dl.ok || !dl.blob) {
+    throw new Error(dl.error || 'NexaBot: gagal mengunduh hasil GPT Image')
+  }
+  return {
+    ok: true,
+    url: URL.createObjectURL(dl.blob),
+    model,
+    creditCost: hasil.submit.cost,
+    creditBalance: hasil.submit.creditBalance,
+    viaGptImageJob: true,
+  }
+}
+
+/**
  * generateNexabotImage + fallback otomatis ke jalur job /api/v1/gpt-image
  * ketika mesin sinkron /api/v1/image mati (HTTP 5xx "image engine
  * initialization failed"). Throttle & sesi app diteruskan apa adanya supaya
@@ -2404,57 +2521,7 @@ export async function generateNexabotImageResilient(
     const model = params.model || 'nano_banana_2'
     onLog?.(`⚠️ Mesin /api/v1/image mati (${String(err?.message || '').slice(0, 90)}) — beralih ke jalur job GPT Image (model tetap ${model})...`)
 
-    const referensi = (params.references || []).slice(0, GPT_IMAGE_REFERENCES_MAX)
-    const isNano = nexabotImageFamily(model) === 'nano'
-    const jalankan = async (modelDipakai?: string): Promise<{ job: NexabotGptImageJob; submit: NexabotGptImageSubmitResult }> => {
-      const submit = await submitNexabotGptImage({
-        prompt: params.prompt,
-        aspect: nexabotAspectToGptImage(isNano ? params.aspect : undefined, isNano ? undefined : params.imageSize),
-        references: referensi,
-        ...(modelDipakai ? { model: modelDipakai } : {}),
-      }, authOverride)
-      if (!submit.ok || !submit.id) {
-        throw new Error(submit.error || 'NexaBot: fallback jalur job GPT Image gagal submit')
-      }
-      const job = await pollNexabotGptImage(submit.id, authOverride, (msg) => onLog?.(`   ${msg}`), opts.poll)
-      if (job.status !== 'completed') {
-        throw new Error('NexaBot: fallback jalur job GPT Image tidak selesai')
-      }
-      return { job, submit }
-    }
-
-    let hasil: { job: NexabotGptImageJob; submit: NexabotGptImageSubmitResult }
-    try {
-      hasil = await jalankan(model)
-    } catch (errSubmit: any) {
-      // Auth/throttle/mesin job yang juga mati → tidak ada yang bisa diselamatkan.
-      if (errSubmit instanceof NexabotAppSessionError || errSubmit instanceof NexabotThrottleError) throw errSubmit
-      const pesan = String(errSubmit?.message || '')
-      if (isNexabotImageEngineError(pesan)) throw errSubmit
-      if (/cookie kedaluwarsa|API key tidak valid/i.test(pesan)) throw errSubmit
-      // Model tertentu mungkin belum didukung mesin job — ulang tanpa `model`
-      // (upstream memakai default GPT Image 2.5) supaya tetap ada hasil.
-      onLog?.(`⚠️ Model ${model} ditolak mesin job (${pesan.slice(0, 90)}) — memakai default GPT Image 2.5...`)
-      hasil = await jalankan(undefined)
-    }
-
-    const urlJob = hasil.job.images?.[0]?.url
-    if (!urlJob) {
-      throw new Error('NexaBot: fallback jalur job GPT Image tidak menghasilkan gambar')
-    }
-    // URL hasil butuh kredensial (lihat gptImageDownloadUrl) — unduh sebagai
-    // blob di sini, pemanggil menerima blob: URL yang siap dipakai <img>.
-    const dl = await downloadNexabotGptImage(urlJob, authOverride)
-    if (!dl.ok || !dl.blob) {
-      throw new Error(dl.error || 'NexaBot: gagal mengunduh hasil fallback GPT Image')
-    }
-    return {
-      ok: true,
-      url: URL.createObjectURL(dl.blob),
-      model,
-      creditCost: hasil.submit.cost,
-      creditBalance: hasil.submit.creditBalance,
-      viaJobFallback: true,
-    }
+    const hasil = await generateNexabotGptImageJob(params, authOverride, opts)
+    return { ...hasil, viaJobFallback: true }
   }
 }
