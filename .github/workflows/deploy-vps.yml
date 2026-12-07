@@ -72,6 +72,10 @@ jobs:
       SMTP_SECURE: ${{ secrets.SMTP_SECURE }}
       MAIL_FROM: ${{ secrets.MAIL_FROM }}
       APP_URL: ${{ secrets.APP_URL }}
+      # Auth tidak bisa login kalau JWT_SECRET hilang/ter-rotate: login/me
+      # menjawab 500 "Internal server error" sementara smoke test lama tetap hijau.
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      JWT_REFRESH_SECRET: ${{ secrets.JWT_REFRESH_SECRET }}
       WEAVY_PROXY_URL: ${{ secrets.WEAVY_PROXY_URL }}
       WEAVY_FIREBASE_API_KEY: ${{ secrets.WEAVY_FIREBASE_API_KEY }}
       WEAVY_BRIDGE_MODE: "1"
@@ -91,7 +95,7 @@ jobs:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           password: ${{ secrets.VPS_PASSWORD }}
-          envs: VELIANPAY_BASE_URL,VELIANPAY_API_KEY,VELIANPAY_ENABLED,VELIANPAY_CALLBACK_URL,VELIANPAY_WEBHOOK_SECRET,SMTP_HOST,SMTP_PORT,SMTP_USER,SMTP_PASS,SMTP_SECURE,MAIL_FROM,APP_URL,WEAVY_PROXY_URL,WEAVY_FIREBASE_API_KEY,WEAVY_BRIDGE_MODE
+          envs: VELIANPAY_BASE_URL,VELIANPAY_API_KEY,VELIANPAY_ENABLED,VELIANPAY_CALLBACK_URL,VELIANPAY_WEBHOOK_SECRET,SMTP_HOST,SMTP_PORT,SMTP_USER,SMTP_PASS,SMTP_SECURE,MAIL_FROM,APP_URL,JWT_SECRET,JWT_REFRESH_SECRET,WEAVY_PROXY_URL,WEAVY_FIREBASE_API_KEY,WEAVY_BRIDGE_MODE
           # Riwayat: 12m memotong deploy di tengah test (30 Nov & 2 Des
           # 2026) → 20m; 20m terpotong saat npm ci butuh retry + swap
           # (OOM killer 2 Des 2026) → 30m. 30m pun habis 3× di PR #51/#52
@@ -142,6 +146,53 @@ jobs:
             os.chmod(p, 0o600)
             print('   .env diperbarui (nilai tidak dicetak)')
             PYENV
+
+            # JWT_SECRET & APP_URL harus ada di .env VPS. Nilai GitHub Secret
+            # yang kosong TIDAK boleh menimpa nilai yang sudah ada (itu akan
+            # menginvalidasi semua token & mengirim link reset ke localhost).
+            python3 - <<'PYJWT'
+            import os, sys
+            p = '/opt/arkxmotion-studio/.env'
+            lines = open(p).read().splitlines() if os.path.exists(p) else []
+            pairs = []
+            for line in lines:
+                key, sep, value = line.partition('=')
+                if sep and key.strip():
+                    pairs.append((key.strip(), value))
+                else:
+                    pairs.append((None, line))
+            stored = {k: v for k, v in pairs if k}
+
+            def resolve(key, required=False):
+                value = os.environ.get(key, '').strip() or stored.get(key, '').strip()
+                if required and not value:
+                    print('   ❌ %s tidak ada di GitHub Secrets maupun .env VPS — deploy dibatalkan' % key)
+                    sys.exit(1)
+                return value
+
+            jwt_secret = resolve('JWT_SECRET', required=True)
+            refresh_secret = resolve('JWT_REFRESH_SECRET') or (jwt_secret + '-refresh')
+            app_url = resolve('APP_URL') or 'https://arkxmotion-studio.win'
+            values = {
+                'JWT_SECRET': jwt_secret,
+                'JWT_REFRESH_SECRET': refresh_secret,
+                'APP_URL': app_url,
+            }
+            out = []
+            seen = set()
+            for key, value in pairs:
+                if key in values:
+                    out.append('%s=%s' % (key, values[key]))
+                    seen.add(key)
+                else:
+                    out.append(value)
+            for key, value in values.items():
+                if key not in seen:
+                    out.append('%s=%s' % (key, value))
+            open(p, 'w').write('\n'.join(out) + '\n')
+            os.chmod(p, 0o600)
+            print('   ✓ JWT_SECRET / JWT_REFRESH_SECRET / APP_URL siap (nilai tidak dicetak)')
+            PYJWT
 
             echo "📦 Memasang dependencies (npm ci — lockfile adalah sumber kebenaran)..."
             # --- Daya tahan OOM (3 Des 2026) ---
