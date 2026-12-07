@@ -460,14 +460,15 @@ export default function EditImagePage() {
 
   /**
    * Edit gambar NexaBot BER-REFERENSI lewat jalur yang terbukti membawa
-   * referensi ke upstream: /api/v1/image (`reference_images`) atau jalur job
-   * /api/v1/gpt-image (`references`) — dipilih dari kredensial (lihat
+   * referensi ke upstream: /api/v1/image (`reference_images`) atau endpoint
+   * web /api/generators/image (`refs`) — dipilih dari kredensial (lihat
    * nexabotImageEditRoute). Jalur job /generate mode=img TIDAK dipakai di
    * sini: `media`-nya tidak terbukti dipakai upstream sebagai referensi, dan
    * prompt mentah tanpa penjaga identitas membuat hasilnya jadi karakter lain.
    * Prompt diaugmentasi penjaga identitas; billing tetap satu tiket yang sama
    * (auth membawa ticket dari /deduct) dan refund saat gagal tetap jalan
-   * lewat catch handleGenerate.
+   * lewat catch handleGenerate. Catatan: jalur generator web selalu memakai
+   * Nano Banana Pro 2.1 (model yang dipilih tidak dikirim ke sana).
    */
   const runNexabotReferenceEdit = async (
     lib: any,
@@ -486,10 +487,10 @@ export default function EditImagePage() {
     }
     const promptEdit = lib.augmentNexabotImageEditPrompt(prompt.trim(), references.length)
     const route = lib.nexabotImageEditRoute(auth, references.length)
-    const jalur = route === 'gpt-image-job' ? 'GPT Image job' : '/image sinkron'
+    const jalur = route === 'generators-image' ? 'generator web' : '/image sinkron'
     addLog(`[1/3] Edit ${opts.label} (${references.length} referensi) via ${jalur}...`, 'info')
-    const hasil = await lib.runWithNexabotThrottleRetry(() => (route === 'gpt-image-job'
-      ? lib.generateNexabotGptImageJob({ prompt: promptEdit, model: opts.model, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth, { onLog: (m: string) => addLog(m, 'debug') })
+    const hasil = await lib.runWithNexabotThrottleRetry(() => (route === 'generators-image'
+      ? lib.generateNexabotGeneratorsImage({ prompt: promptEdit, model: opts.model, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth)
       : lib.generateNexabotImageResilient({ prompt: promptEdit, model: opts.model, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth, { onLog: (m: string) => addLog(m, 'debug') })), {
       onThrottle: (waitSeconds: number) => {
         addLog(`Antrean generate NexaBot penuh — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
@@ -579,7 +580,8 @@ export default function EditImagePage() {
     // lama yang sudah bagus. Catatan soal /image sinkron: upstream memang
     // menolak cookie di sana (401) — tapi lewat RELAY, member tanpa kredensial
     // sendiri dilayani kunci API pool server (+ tiket), dan member bersesi
-    // cookie dialihkan ke jalur job /gpt-image yang menerima cookie.
+    // cookie dialihkan ke generator web /api/generators/image yang menerima
+    // cookie. Jalur job /api/v1/gpt-image sudah mati upstream (404).
     const lib = await import('@/lib/nexabot')
     const auth = await buildNexabotAuth()
 
@@ -602,7 +604,7 @@ export default function EditImagePage() {
       finalUrl = hasil.url
       creditCost = hasil.creditCost
       creditBalance = hasil.creditBalance
-      addLog(`   ✓ Selesai (model ${hasil.model ?? currentModel?.upstreamModel ?? 'default'}${hasil.viaJobFallback ? ' — via fallback job' : ''})`, 'success')
+      addLog(`   ✓ Selesai (model ${hasil.model ?? currentModel?.upstreamModel ?? 'default'}${hasil.viaGeneratorsImage ? ' — via generator web (Nano Banana Pro 2.1)' : hasil.viaJobFallback ? ' — via fallback job' : ''})`, 'success')
     } else {
       const { submitNexabot, pollNexabotJob, downloadNexabotResult, runWithNexabotThrottleRetry } = lib
       addLog(`[1/3] Submit ${currentModel.label} (${sizeLabel}${nbHasResolution ? `, ${nbResolution}` : ''}) via jalur job Unlimited...`, 'info')
