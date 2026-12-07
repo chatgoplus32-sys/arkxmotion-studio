@@ -73,6 +73,12 @@ function jsonErrorMessage(text: string): string | null {
 function sanitizeNexabotHttpError(status: number, errText: string): string {
   const pesan = jsonErrorMessage(errText)
   if (pesan) return pesan
+  // 524 = Cloudflare timeout: origin NexaBot terlalu lama membalas (insiden
+  // Des 2026: 8 menit lalu "NexaBot HTTP 524: " tanpa isi). Jangan tampilkan
+  // kode kosong ke user — jelaskan dan suruh coba lagi.
+  if (status === 524) {
+    return 'NexaBot: server NexaBot timeout (HTTP 524) — generate terlalu lama, coba lagi sebentar lagi'
+  }
   if (/^\s*<!doctype html|^\s*<html/i.test(errText)) {
     return `NexaBot: upstream mengembalikan halaman error (HTTP ${status}) — endpoint mungkin berubah, hubungi admin`
   }

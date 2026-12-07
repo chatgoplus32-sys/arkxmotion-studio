@@ -72,7 +72,9 @@ export const NEXABOT_PROXY_POLICY: Record<NexabotProxyAction, NexabotProxyPolicy
   'gpt-image': { timeoutMs: 180_000, attempts: 1, label: 'generate GPT Image' },
   // Image Generator web (nexabot.id/image-generator → /api/generators/image):
   // pengganti /api/v1/gpt-image untuk edit ber-referensi. Sinkron seperti
-  // /api/v1/image (≈10–60 detik), satu percobaan.
+  // /api/v1/image (≈10–60 detik), default satu percobaan — pengulangan hanya
+  // lewat override per request di rute relay untuk sesi cookie Unlimited
+  // (biaya upstream 0, jadi tidak bisa potong dua kali; insiden 524 Des 2026).
   'generators-image': { timeoutMs: 300_000, attempts: 1, label: 'generate gambar (web)' },
   // /api/v1/image (dokumentasi publik, sinkron): menunggu sampai gambar jadi
   // (≈10–60 detik, tulis HTTP timeout ≥ 5 menit). Satu percobaan — request

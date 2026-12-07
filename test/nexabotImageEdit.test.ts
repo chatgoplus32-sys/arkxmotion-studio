@@ -242,6 +242,28 @@ test('generator web menjawab halaman HTML (404) → pesan bersih, tanpa HTML men
   assert.match(calls[0].url, /\/generators-image$/)
 })
 
+test('generator web timeout 524 (body kosong) → pesan jelas, bukan "NexaBot HTTP 524: "', async () => {
+  langkah = [
+    { status: 524, body: '' },
+  ]
+  await assert.rejects(
+    generateNexabotGeneratorsImage({
+      prompt: augmentNexabotImageEditPrompt('Buat pakai kacamata', 1),
+      model: 'nano_banana_2',
+      aspect: 'auto',
+      references: [REF_1],
+    }, { master: true, ticket: 42 }),
+    (err: any) => {
+      assert.match(err.message, /server NexaBot timeout \(HTTP 524\)/)
+      assert.match(err.message, /coba lagi/)
+      assert.doesNotMatch(err.message, /NexaBot HTTP 524: $/)
+      return true
+    },
+  )
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].url, /\/generators-image$/)
+})
+
 test('sesi app mati → AppSessionError, tanpa fallback', async () => {
   langkah = [
     { status: 401, body: { ok: false, error: 'Login dulu untuk memakai NexaBot' } },
