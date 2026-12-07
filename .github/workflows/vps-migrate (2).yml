@@ -1,0 +1,232 @@
+# ============================================================
+# VPS Migrate — pindah ARKX ke VPS baru (manual saja)
+#
+# Prasyarat (dibuat dulu di GitHub repo → Settings → Secrets
+# and variables → Actions):
+#   VPS_NEW_HOST     = IP VPS baru (191.222.39.241)
+#   VPS_NEW_USER     = root
+#   VPS_NEW_PASSWORD = password root VPS baru
+#   VPS_NEW_PORT     = 20106
+# Secrets lama (VPS_HOST / VPS_USER / VPS_PASSWORD) tetap menunjuk
+# ke VPS LAMA dan dipakai untuk menyalin .env + database.
+#
+# CARA PAKAI: upload file ini ke branch main dengan pesan commit
+# mengandung "[skip ci]" (supaya tidak memicu Deploy to VPS),
+# lalu jalankan manual dari tab Actions → VPS Migrate:
+#   1. phase=setup  → siapkan VPS baru, salin .env + DB dari VPS
+#      lama, nyalakan aplikasi, verifikasi health lokal.
+#   2. Pindahkan DNS (record A arkxmotion-studio.win + www) ke
+#      IP VPS baru, tunggu propagasi.
+#   3. phase=ssl    → pasang sertifikat HTTPS + konfigurasi nginx
+#      asli, verifikasi https://arkxmotion-studio.win.
+#   4. Setelah HTTPS OK: update secrets VPS_HOST/VPS_USER/
+#      VPS_PASSWORD (+ VPS_PORT=20106) ke VPS baru dan upload
+#      deploy-vps.yml yang sudah ada `port:`-nya — deploy
+#      berikutnya baru mengarah ke VPS baru.
+# Workflow ini TIDAK berjalan otomatis; hanya manual.
+# ============================================================
+name: VPS Migrate
+
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: 'setup = siapkan VPS baru + salin .env & DB + nyalakan app; ssl = pasang HTTPS (setelah DNS pindah)'
+        type: choice
+        options: [setup, ssl]
+        default: setup
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Migrasi via SSH ke VPS baru
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_NEW_HOST }}
+          username: ${{ secrets.VPS_NEW_USER }}
+          password: ${{ secrets.VPS_NEW_PASSWORD }}
+          port: ${{ secrets.VPS_NEW_PORT }}
+          command_timeout: 40m
+          script: |
+            set -e
+            DOMAIN="arkxmotion-studio.win"
+            APP_DIR="/opt/arkxmotion-studio"
+            OLD_HOST="${{ secrets.VPS_HOST }}"
+            OLD_USER="${{ secrets.VPS_USER }}"
+            OLD_PASS="${{ secrets.VPS_PASSWORD }}"
+
+            # ---------------- FASE SSL ----------------
+            if [ "${{ github.event.inputs.phase }}" = "ssl" ]; then
+              echo "=== FASE SSL [$(date +%H:%M:%S)] ==="
+              echo "--- cek DNS ---"
+              RESOLVED=$(getent hosts "$DOMAIN" | awk '{print $1}' | head -1)
+              echo "DNS $DOMAIN -> $RESOLVED (VPS baru: ${{ secrets.VPS_NEW_HOST }})"
+              if [ "$RESOLVED" != "${{ secrets.VPS_NEW_HOST }}" ]; then
+                echo "❌ DNS belum mengarah ke VPS baru."
+                echo "Pindahkan dulu record A $DOMAIN (+ www) ke ${{ secrets.VPS_NEW_HOST }}, tunggu propagasi, lalu jalankan lagi phase=ssl."
+                exit 1
+              fi
+              echo "--- certbot ---"
+              certbot certonly --webroot \
+                -w /var/www/certbot \
+                -d "$DOMAIN" -d "www.$DOMAIN" \
+                --email "admin@$DOMAIN" --agree-tos --non-interactive
+              echo "--- lengkapi file SSL nginx bila belum ada ---"
+              if [ ! -f /etc/letsencrypt/options-ssl-nginx.conf ]; then
+                cat > /etc/letsencrypt/options-ssl-nginx.conf <<'EOF'
+            # This file contains important security parameters. If you modify this file
+            # manually, Certbot will be unable to automatically update it in the future.
+            ssl_session_cache shared:le_nginx_SSL:10m;
+            ssl_session_timeout 1440m;
+            ssl_session_tickets off;
+            ssl_protocols TLSv1.2 TLSv1.3;
+            ssl_prefer_server_ciphers off;
+            ssl_ciphers "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384:DHE-RSA-CHACHA20-POLY1305";
+            EOF
+                echo "options-ssl-nginx.conf dibuat."
+              fi
+              if [ ! -f /etc/letsencrypt/ssl-dhparams.pem ]; then
+                openssl dhparam -out /etc/letsencrypt/ssl-dhparams.pem 2048
+                echo "ssl-dhparams.pem dibuat."
+              fi
+              echo "--- pasang konfigurasi nginx asli ---"
+              cp "$APP_DIR/nginx/arkxmotion-studio.conf" /etc/nginx/sites-available/arkxmotion-studio
+              nginx -t
+              systemctl reload nginx
+              echo "0 0,12 * * * root certbot renew --quiet --post-hook 'systemctl reload nginx'" > /etc/cron.d/certbot-renew
+              echo "--- verifikasi HTTPS ---"
+              curl -sk --max-time 10 "https://$DOMAIN/api/health/live" && echo "" && echo "✅ HTTPS OK — MIGRASI SELESAI pada $(date)."
+              exit 0
+            fi
+
+            # ---------------- FASE SETUP ----------------
+            echo "=== FASE SETUP VPS BARU [$(date +%H:%M:%S)] ==="
+
+            echo "--- diagnosa VPS lama ($OLD_HOST) ---"
+            sshpass -p "$OLD_PASS" ssh -p 22 -o StrictHostKeyChecking=no "$OLD_USER@$OLD_HOST" \
+              "echo '--- pm2 ---'; pm2 status 2>&1 | head -20; echo '--- port mendengarkan ---'; (ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null) | head -30; echo '--- service di port 3000 ---'; (ss -ltnp 2>/dev/null | grep ':3000 ' || echo '(tidak ada yang listen di 3000)'); echo '--- .env & DB ---'; ls -la /opt/arkxmotion-studio/.env /opt/arkxmotion-studio/data/arkxmotion.db 2>&1" || echo "(diagnosa VPS lama gagal — lanjut, salinan .env/DB akan dicoba di bawah)"
+
+            echo "--- paket sistem ---"
+            apt update -y
+            apt install -y curl git build-essential nginx certbot python3-certbot-nginx sshpass sqlite3
+
+            echo "--- Node.js 20 ---"
+            if ! command -v node >/dev/null 2>&1; then
+              curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+              apt install -y nodejs
+            fi
+            echo "Node: $(node -v) | npm: $(npm -v)"
+
+            echo "--- PM2 ---"
+            npm install -g pm2
+            pm2 startup systemd -u root --hp /root || true
+
+            echo "--- clone aplikasi ---"
+            if [ -d "$APP_DIR/.git" ]; then
+              cd "$APP_DIR" && git fetch --prune origin main && git reset --hard origin/main
+            else
+              rm -rf "$APP_DIR"
+              git clone https://github.com/chatgoplus32-sys/arkxmotion-studio.git "$APP_DIR"
+              cd "$APP_DIR"
+            fi
+            mkdir -p "$APP_DIR/data" "$APP_DIR/logs" /var/www/certbot
+
+            echo "--- salin .env & DB dari VPS lama ---"
+            sshpass -p "$OLD_PASS" scp -P 22 -o StrictHostKeyChecking=no "$OLD_USER@$OLD_HOST:/opt/arkxmotion-studio/.env" "$APP_DIR/.env"
+            echo ".env tersalin."
+            sshpass -p "$OLD_PASS" ssh -p 22 -o StrictHostKeyChecking=no "$OLD_USER@$OLD_HOST" \
+              "sqlite3 /opt/arkxmotion-studio/data/arkxmotion.db \".backup '/tmp/arkxmotion-backup.db'\" && echo BACKUP-OK || echo BACKUP-GAGAL" || true
+            if sshpass -p "$OLD_PASS" scp -P 22 -o StrictHostKeyChecking=no "$OLD_USER@$OLD_HOST:/tmp/arkxmotion-backup.db" "$APP_DIR/data/arkxmotion.db"; then
+              echo "DB tersalin dari backup konsisten."
+            else
+              echo "PERINGATAN: backup DB gagal — salin file DB langsung (risiko inkonsistensi kecil, aplikasi lama mungkin sedang menulis)."
+              sshpass -p "$OLD_PASS" scp -P 22 -o StrictHostKeyChecking=no "$OLD_USER@$OLD_HOST:/opt/arkxmotion-studio/data/arkxmotion.db" "$APP_DIR/data/arkxmotion.db" || echo "DB TIDAK TERSALIN — aplikasi akan mulai dengan DB kosong."
+            fi
+            ls -la "$APP_DIR/.env" "$APP_DIR/data/arkxmotion.db" || true
+            echo "--- cek integritas DB (gagal = berhenti, jangan lanjut) ---"
+            if [ ! -f "$APP_DIR/data/arkxmotion.db" ]; then
+              echo "❌ File database tidak ada setelah disalin dari VPS lama."
+              echo "Periksa koneksi ke VPS lama dan ulangi workflow ini."
+              exit 1
+            fi
+            if ! sqlite3 "$APP_DIR/data/arkxmotion.db" "PRAGMA integrity_check;" | grep -q '^ok$'; then
+              echo "❌ Database hasil salinan KORUP (integrity_check gagal)."
+              echo "Jangan lanjut — aplikasi akan crash-loop. Perbaiki dengan menyalin ulang DB dari VPS lama (atau mulai dengan DB kosong bila data lama sudah tidak dibutuhkan), lalu ulangi workflow ini."
+              exit 1
+            fi
+            echo "DB OK (integrity_check ok)."
+            grep -c '^MAAM_ENCRYPTION_KEY=[0-9a-f]\{64\}$' "$APP_DIR/.env" || echo "PERINGATAN: MAAM_ENCRYPTION_KEY tidak ditemukan di .env."
+
+            echo "--- npm ci + build [$(date +%H:%M:%S)] ---"
+            cd "$APP_DIR"
+            npm ci --no-audit --no-fund --prefer-offline
+            npm run build
+
+            echo "--- nginx sementara (HTTP saja, untuk certbot nanti) ---"
+            cat > /etc/nginx/sites-available/arkxmotion-studio <<'EOF'
+            server {
+                listen 80;
+                server_name arkxmotion-studio.win www.arkxmotion-studio.win;
+                location /.well-known/acme-challenge/ {
+                    root /var/www/certbot;
+                }
+                location / {
+                    proxy_pass http://127.0.0.1:6000;
+                    proxy_http_version 1.1;
+                    proxy_set_header Host $host;
+                    proxy_set_header X-Real-IP $remote_addr;
+                    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                    proxy_set_header X-Forwarded-Proto $scheme;
+                }
+            }
+            EOF
+            ln -sf /etc/nginx/sites-available/arkxmotion-studio /etc/nginx/sites-enabled/
+            rm -f /etc/nginx/sites-enabled/default
+            nginx -t
+            systemctl restart nginx
+            systemctl enable nginx
+
+            echo "--- firewall (buka 20106 DULU sebelum enable!) ---"
+            if command -v ufw >/dev/null 2>&1; then
+              ufw allow 'Nginx Full' || true
+              ufw allow 20106/tcp || true
+              ufw allow ssh || true
+              ufw --force enable || true
+            fi
+
+            echo "--- nyalakan aplikasi ---"
+            pm2 delete arkxmotion >/dev/null 2>&1 || true
+            pm2 start ecosystem.config.cjs
+            pm2 save
+
+            echo "--- verifikasi health lokal (maks 60 detik) ---"
+            for _ in $(seq 1 60); do
+              if curl -sf --max-time 3 "http://127.0.0.1:6000/api/health/live" >/dev/null; then
+                echo "✅ Aplikasi menjawab health check lokal."
+                curl -s --max-time 5 "http://127.0.0.1:6000/api/health/live" || true
+                echo ""
+                echo "✅ FASE SETUP SELESAI pada $(date) — VPS baru siap."
+                echo "Langkah berikut: pindahkan DNS (record A $DOMAIN + www) ke ${{ secrets.VPS_NEW_HOST }}, tunggu propagasi, lalu jalankan workflow ini lagi dengan phase=ssl."
+                exit 0
+              fi
+              sleep 1
+            done
+            echo "❌ Aplikasi tidak menjawab health check."
+            echo "--- DIAGNOSA LANJUTAN ---"
+            echo "--- pm2 describe (berapa kali restart + exit code) ---"
+            pm2 describe arkxmotion || true
+            echo "--- memori & OOM killer ---"
+            free -h || true
+            dmesg -T 2>/dev/null | grep -iE 'oom|killed process' | tail -5 || echo "(tidak ada jejak OOM di dmesg)"
+            echo "--- apa yang mendengarkan di port 6000 ---"
+            (ss -ltnp 2>/dev/null | grep ':6000 ' || echo "(tidak ada yang listen di 6000)") || true
+            echo "--- jalankan aplikasi di foreground 20 detik (menangkap error crash yang sebenarnya) ---"
+            pm2 stop arkxmotion >/dev/null 2>&1 || true
+            timeout 20 node_modules/.bin/tsx server/index.ts > /tmp/foreground.log 2>&1; FG_EXIT=$?
+            echo "foreground exit code: $FG_EXIT (124 = aplikasi tetap jalan 20 detik tanpa crash; 1 = crash — lihat log di bawah)"
+            cat /tmp/foreground.log || true
+            echo "--- log pm2 (60 baris terakhir) ---"
+            pm2 logs arkxmotion --lines 60 --nostream || true
+            exit 1
