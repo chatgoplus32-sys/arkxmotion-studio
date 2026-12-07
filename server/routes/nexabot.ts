@@ -26,6 +26,7 @@ import {
   nexabotWebModelId,
   touchNexabotJob,
   type NexabotProxyAction,
+  type NexabotProxyPolicy,
   type NexabotSubmitSlot,
 } from '../../shared/nexabotProxy.js'
 import {
@@ -102,6 +103,12 @@ async function relayUpstream(
     }
     /** Akun pool yang dipakai; job yang lahir dicatat milik akun ini. */
     accountId?: string
+    /**
+     * Override kebijakan proxy per request (mis. attempts). Default tabel
+     * tetap 1 percobaan untuk aksi yang memotong kredit — override hanya
+     * dipakai bila pengulangan dijamin tidak memotong dua kali.
+     */
+    policy?: Partial<NexabotProxyPolicy>
   } = {},
 ): Promise<RelayHasil | null> {
   const { label } = NEXABOT_PROXY_POLICY[action]
@@ -140,6 +147,7 @@ async function relayUpstream(
       },
       {
         action,
+        policy: opts.policy,
         onRetry: ({ attempt, status, delayMs, message }) =>
           console.warn(
             `[nexabot-local] ${action} percobaan ${attempt} gagal (${message}${status ? ` HTTP ${status}` : ''}) — coba lagi dalam ${delayMs}ms`,
@@ -1589,6 +1597,12 @@ router.post('/generators-image', async (req: Request, res: Response) => {
   }
 
   // Sinkron: tidak ada job_id; respons berisi image.url akhir.
+  // Insiden Des 2026: upstream menjawab 524 (Cloudflare timeout — origin
+  // NexaBot lambat) dan tidak ada retry, jadi generate gagal setelah 8 menit.
+  // Sesi cookie = akun Unlimited (use_unlimited: true, biaya upstream 0),
+  // jadi satu pengulangan saat 5xx transient TIDAK bisa memotong dua kali.
+  // Kredensial API key tetap 1 percobaan (sama seperti /image) supaya tidak
+  // ada risiko potongan ganda di sisi NexaBot.
   const hasil = await relayUpstream(res, 'generators-image', `${NEXABOT_BASE}/api/generators/image`, {
     method: 'POST',
     headers: {
@@ -1597,7 +1611,7 @@ router.post('/generators-image', async (req: Request, res: Response) => {
       'Accept': 'application/json',
     },
     body: JSON.stringify(upstreamBody),
-  }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, accountId: auth.accountId, cadangan: auth.cadangan })
+  }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, accountId: auth.accountId, cadangan: auth.cadangan, policy: auth.credential?.kind === 'cookie' ? { attempts: 2 } : undefined })
   lepasReservasi(auth.accountId)
   if (hasil) {
     if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)

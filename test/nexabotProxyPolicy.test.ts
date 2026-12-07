@@ -64,7 +64,7 @@ test('policy: read-only boleh diulang, submit/generate tidak', () => {
   for (const action of ['credit', 'session', 'job', 'modes'] as const) {
     assert.ok(NEXABOT_PROXY_POLICY[action].attempts > 1, `${action} harus retryable`)
   }
-  for (const action of ['submit', 'generate', 'gpt-image', 'download', 'generic'] as const) {
+  for (const action of ['submit', 'generate', 'gpt-image', 'generators-image', 'image', 'download', 'generic'] as const) {
     assert.equal(NEXABOT_PROXY_POLICY[action].attempts, 1, `${action} tidak boleh diulang`)
   }
   // Timeout dibedakan per jenis request: poll status jauh lebih pendek daripada submit.
@@ -204,8 +204,50 @@ test('4xx non-transient tidak diulang (sesi mati / key salah)', async () => {
   assert.deepEqual(sleeps, [])
 })
 
-test('submit tanpa retry: satu panggilan walau timeout', async () => {
-  const { fetchImpl, calls } = fakeFetch([() => { throw timeoutError() }])
+// ── Retry 524 generators-image (insiden Des 2026) ─────────────────────────
+// Upstream menjawab 524 (Cloudflare timeout) lalu tidak ada retry — generate
+// gagal setelah 8 menit. Default tabel tetap 1 percobaan (aksi memotong
+// kredit); pengulangan hanya lewat override per request di rute relay untuk
+// sesi cookie Unlimited (biaya upstream 0, jadi tidak bisa potong dua kali).
+test('generators-image: override attempts 2 — 524 diulang sekali lalu sukses', async () => {
+  const { fetchImpl, calls } = fakeFetch([
+    () => jsonResponse({ ok: false }, 524),
+    () => jsonResponse({ ok: true, image: { id: 'img-1', url: 'https://cdn.nexabot.id/x.png' } }),
+  ])
+  const sleeps: number[] = []
+
+  const { response, attempts } = await fetchNexabotUpstream('https://nexabot.id/api/generators/image', {}, {
+    action: 'generators-image',
+    policy: { attempts: 2 },
+    fetchImpl,
+    sleep: async (ms) => { sleeps.push(ms) },
+    random: () => 0.5,
+  })
+
+  assert.equal(response.status, 200)
+  assert.equal(attempts, 2)
+  assert.equal(calls.length, 2)
+  assert.deepEqual(sleeps, [NEXABOT_PROXY_RETRY.baseMs], 'jeda backoff dasar sebelum percobaan kedua')
+})
+
+test('generators-image: tanpa override tetap 1 percobaan — 524 diteruskan', async () => {
+  const { fetchImpl, calls } = fakeFetch([() => jsonResponse({ ok: false }, 524)])
+  const sleeps: number[] = []
+
+  const { response, attempts } = await fetchNexabotUpstream('https://nexabot.id/api/generators/image', {}, {
+    action: 'generators-image',
+    fetchImpl,
+    sleep: async (ms) => { sleeps.push(ms) },
+    random: () => 0.5,
+  })
+
+  assert.equal(response.status, 524)
+  assert.equal(attempts, 1)
+  assert.equal(calls.length, 1)
+  assert.deepEqual(sleeps, [])
+})
+
+test('submit tanpa retry: satu panggilan walau timeout', async () => {  const { fetchImpl, calls } = fakeFetch([() => { throw timeoutError() }])
 
   await assert.rejects(
     () => fetchNexabotUpstream('https://nexabot.id/api', {}, { action: 'submit', fetchImpl, sleep: async () => {} }),
