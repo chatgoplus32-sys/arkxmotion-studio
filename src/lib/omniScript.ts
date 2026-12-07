@@ -492,19 +492,128 @@ export function susunKonteksContinue(history: DracinHistory, arahLanjutan = ''):
   const arah = potongArahLanjutan(arahLanjutan)
   if (arah) bagian.push(`Instruksi user untuk episode ini (di atas cliffhanger): ${arah}`)
   bagian.push(
-    'Larangan: Jangan mengulang plot/scene yang sudah ada. Jangan mengubah nama/sifat/hubungan tokoh. Jangan menyelesaikan konflik utama di episode ini kecuali arah lanjutan memintanya - episode harus berakhir dengan cliffhanger baru. Jangan mengubah judul/logline.',
+    'Larangan: Jangan mengulang plot/scene yang sudah ada. Jangan mengubah nama/sifat/hubungan tokoh. Jangan menyelesaikan konflik utama di episode ini kecuali arah lanjutan memintanya - episode harus berakhir dengan cliffhanger baru. Jangan mengubah judul/logline. Semua voiceover harus dialog langsung tokoh, bukan narasi penjelasan.',
   )
   return bagian.join('\n\n')
 }
 
-/** Suara TTS untuk sebuah scene: suara tokoh yang berbicara, atau narator. */
+/** Suara TTS untuk sebuah scene Dracin: suara tokoh yang berbicara.
+ * Dracin itu drama dialog — narator TIDAK dipakai untuk scene apa pun.
+ * Speaker yang tidak dikenal / bukan tokoh (termasuk 'Narator' dari data
+ * lama) jatuh ke suara tokoh pertama, bukan ke suara narator. */
 export function suaraUntukSpeakerDracin(bible: DracinBible, speaker?: string): NarasiVoiceId {
   const nama = String(speaker || '').trim().toLowerCase()
   if (nama && nama !== 'narator') {
     const tokoh = bible.tokoh.find((t) => t.nama.trim().toLowerCase() === nama)
     if (tokoh) return tokoh.suara
   }
-  return bible.narator
+  return bible.tokoh[0]?.suara ?? bible.narator
+}
+
+/**
+ * Apakah sebuah voiceover terdengar seperti narasi penjelasan orang
+ * ketiga, bukan dialog yang diucapkan tokoh? Heuristik, bukan parser
+ * bahasa: kalimat narasi biasanya diawali kata ganti orang ketiga /
+ * penanda waktu ("Dia pergi...", "Malam itu, ...") atau diawali nama
+ * tokoh diikuti kata kerja ("Arka menatap Nara.") — sedangkan dialog
+ * menyapa nama itu dengan koma ("Arka, kamu di mana?") atau memakai
+ * kata ganti orang pertama/kedua ("Aku...", "Kamu lagi di mana?").
+ * Dipakai validasi dialog Dracin (dan test), bukan untuk menolak hasil
+ * Gemini secara diam-diam — perbaikan isi dialog adalah tugas prompt.
+ */
+const AWAL_NARASI_DRACIN =
+  /^(dia|ia|mereka|keesokan|kemudian|lalu|setelah itu|saat itu|malam itu|pagi itu|hari itu|sementara itu|akhirnya|tiba-tiba)\b/i
+
+export function apakahNarasiDracin(voiceover: string, bible?: DracinBible): boolean {
+  const teks = String(voiceover || '').trim()
+  if (!teks) return false
+  if (AWAL_NARASI_DRACIN.test(teks)) return true
+  if (bible) {
+    for (const t of bible.tokoh) {
+      const nama = String(t.nama || '').trim()
+      if (!nama) continue
+      const lolos = nama.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      // Nama + kata kerja langsung sesudahnya = narasi ("Arka pergi...").
+      // Nama + koma/tanya/seru = vokatif dialog ("Arka, kamu di mana?").
+      if (new RegExp(`^${lolos}\\s+[^,?!]`, 'i').test(teks)) return true
+    }
+  }
+  return false
+}
+
+/** Kanonisasi nama pembicara ke ejaan di bible; null bila bukan tokoh. */
+export function kanonisasiSpeakerDracin(speaker: unknown, bible: DracinBible): string | null {
+  const nama = String(speaker || '').trim()
+  if (!nama || nama.toLowerCase() === 'narator') return null
+  const tokoh = bible.tokoh.find((t) => t.nama.trim().toLowerCase() === nama.toLowerCase())
+  return tokoh ? tokoh.nama : null
+}
+
+/**
+ * Perbaiki pembicara semua scene Dracin: tidak ada 'Narator', tidak ada
+ * nama di luar bible, dan pembicara bergantian antar scene sebisa
+ * mungkin (A-B-A-B...) — 1 scene = 1 tokoh yang berbicara. Pembicara
+ * valid yang berbeda dari scene sebelumnya dipertahankan; pembicara yang
+ * tidak valid / sama dengan scene sebelumnya diganti tokoh berikutnya
+ * dalam urutan bible. Deterministik.
+ */
+export function seimbangkanPembicaraDracin<T extends { speaker?: string }>(
+  scenes: T[],
+  bible: DracinBible,
+): T[] {
+  const namaTokoh = bible.tokoh.map((t) => String(t.nama || '').trim()).filter(Boolean)
+  if (namaTokoh.length === 0) return scenes
+  let sebelum: string | null = null
+  return scenes.map((scene) => {
+    const kanonis = kanonisasiSpeakerDracin(scene.speaker, bible)
+    let pilih: string
+    if (kanonis && kanonis !== sebelum) {
+      pilih = kanonis
+    } else {
+      const mulai = sebelum ? namaTokoh.findIndex((n) => n.toLowerCase() === sebelum!.toLowerCase()) + 1 : 0
+      pilih = namaTokoh[((mulai % namaTokoh.length) + namaTokoh.length) % namaTokoh.length]
+    }
+    sebelum = pilih
+    return { ...scene, speaker: pilih }
+  })
+}
+
+/**
+ * Validasi dialog satu episode Dracin: tiap scene harus dibicarakan
+ * tokoh dari bible (bukan Narator), voiceover harus dialog langsung
+ * (bukan narasi penjelasan), pembicara harus bergantian (tidak semua
+ * scene 1 tokoh yang sama), dan suara scene harus suara pembicaranya.
+ * Kembalikan daftar masalah (kosong = lolos). Dipakai test dan sebagai
+ * jaring pengaman hasil Gemini — perbaikan pembicara dilakukan
+ * seimbangkanPembicaraDracin, bukan di sini.
+ */
+export function validasiDialogDracin(
+  scenes: Array<{ speaker?: string; voice?: NarasiVoiceId; voiceover: string }>,
+  bible: DracinBible,
+): string[] {
+  const masalah: string[] = []
+  if (!Array.isArray(scenes) || scenes.length === 0) return ['Belum ada scene Dracin.']
+  scenes.forEach((scene, i) => {
+    const label = `Scene ${i + 1}`
+    const kanonis = kanonisasiSpeakerDracin(scene.speaker, bible)
+    if (!kanonis) {
+      masalah.push(`${label}: pembicara harus nama tokoh dari bible, bukan 'Narator'.`)
+    } else if (scene.voice && scene.voice !== suaraUntukSpeakerDracin(bible, kanonis)) {
+      masalah.push(`${label}: suara scene bukan suara ${kanonis}.`)
+    }
+    const vo = String(scene.voiceover || '').trim()
+    if (!vo) masalah.push(`${label}: dialog kosong.`)
+    else if (apakahNarasiDracin(vo, bible)) {
+      masalah.push(`${label}: voiceover masih narasi penjelasan, bukan dialog tokoh ("${vo.slice(0, 60)}").`)
+    }
+  })
+  if (bible.tokoh.length > 1 && scenes.length > 1) {
+    const pembicara = scenes.map((s) => kanonisasiSpeakerDracin(s.speaker, bible))
+    if (pembicara.every((p) => p && p === pembicara[0])) {
+      masalah.push('Semua scene dibicarakan 1 tokoh yang sama — pembicara harus bergantian.')
+    }
+  }
+  return masalah
 }
 
 // ============================================================================
