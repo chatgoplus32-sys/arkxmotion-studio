@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express'
 import { authenticateToken } from '../middleware/auth.js'
-import { isAllowedFireflyUrl, isSafeFireflyPath } from '../lib/ssrfGuard.js'
+import { assertAllowedFireflyUrl, isSafeFireflyPath } from '../lib/ssrfGuard.js'
 
 // Proxy Firefly (Adobe).
 //
@@ -79,7 +79,11 @@ router.post('/', authenticateToken, async (req: Request, res: Response) => {
     return res.status(400).json({ ok: false, error: 'Method not allowed' })
   }
 
-  if (!isAllowedFireflyUrl(url)) {
+  // Allowlist host Adobe + DNS resolve harus publik (P0-6 audit penuh 7 Des
+  // 2026): cek hostname saja rentan DNS rebinding.
+  try {
+    await assertAllowedFireflyUrl(url)
+  } catch {
     return res.status(403).json({ ok: false, error: 'URL target tidak diizinkan (hanya host Adobe)' })
   }
 

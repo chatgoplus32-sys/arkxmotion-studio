@@ -240,6 +240,14 @@ export async function uploadToCatbox(file: File, kind?: string, onProgress?: (ms
   // jatuh ke host eksternal yang POST-nya sering diblokir CORS dari browser.
   const MAX_SERVER_PROXY = 48 * 1024 * 1024
 
+  // Upload Catbox lewat VPS wajib login member (P0-7 audit penuh 7 Des
+  // 2026): token diambil + di-refresh dulu seperti jalur R2 (`cdn.ts`),
+  // lalu dikirim sebagai Bearer di XHR/fetch. Tanpa sesi yang valid server
+  // menjawab 401 dan uploader ini gagal — pemanggil lanjut ke host
+  // berikutnya seperti biasa.
+  const { getAppAuthToken } = await import('./cdn')
+  const catboxToken = await getAppAuthToken()
+
   function xhrUpload(name: string, url: string, formData: FormData, extractUrl: (res: string, status: number) => string): Promise<string> {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest()
@@ -259,6 +267,7 @@ export async function uploadToCatbox(file: File, kind?: string, onProgress?: (ms
       }
 
       xhr.open('POST', url)
+      if (catboxToken) xhr.setRequestHeader('Authorization', `Bearer ${catboxToken}`)
       xhr.timeout = 480000
 
       xhr.upload.onloadstart = () => startStallTimer()
@@ -1623,13 +1632,19 @@ export async function pollRoboneoI2V(
         if (/meitudata\.com/i.test(videoUrl)) {
           try {
             onProgress?.('Re-uploading to permanent storage...', 98)
+            // Kedua relay VPS di sini wajib login member (P0-6/P0-7 audit
+            // penuh 7 Des 2026): video-proxy menerima Bearer atau cookie
+            // sesi, upload-catbox wajib Bearer.
+            const { getAppAuthToken } = await import('./cdn')
+            const reuploadToken = await getAppAuthToken()
+            const authHeaders = reuploadToken ? { Authorization: `Bearer ${reuploadToken}` } : {}
             const proxyUrl = `/api/public/video-proxy?url=${encodeURIComponent(videoUrl)}`
-            const videoRes = await fetch(proxyUrl)
+            const videoRes = await fetch(proxyUrl, { headers: authHeaders })
             if (videoRes.ok) {
               const blob = await videoRes.blob()
               const fd = new FormData()
               fd.append('file', new File([blob], 'video.mp4', { type: 'video/mp4' }))
-              const uploadRes = await fetch('/api/public/upload-catbox', { method: 'POST', body: fd })
+              const uploadRes = await fetch('/api/public/upload-catbox', { method: 'POST', body: fd, headers: authHeaders })
               const uploadData = await uploadRes.json().catch(() => ({})) as any
               if (uploadData?.url) {
                 console.log(`[roboneo] re-uploaded to permanent: ${uploadData.url}`)

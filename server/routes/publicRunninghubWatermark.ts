@@ -4,7 +4,7 @@ import { join, resolve, sep } from 'path'
 import { existsSync, mkdirSync, statSync } from 'fs'
 import { authenticateToken } from '../middleware/auth.js'
 import {
-  isAllowedCleanVideoUrl,
+  assertAllowedCleanVideoUrl,
   isSafeTaskId,
   MAX_CONCURRENT_CLEANS,
 } from '../lib/ssrfGuard.js'
@@ -53,7 +53,11 @@ router.post('/clean', authenticateToken, async (req: Request, res: Response) => 
       return res.status(400).json({ ok: false, error: 'Missing videoUrl' })
     }
 
-    if (!isAllowedCleanVideoUrl(videoUrl)) {
+    // Allowlist CDN RunningHub + DNS resolve harus publik (P0-6 audit penuh
+    // 7 Des 2026): cek hostname saja rentan DNS rebinding.
+    try {
+      await assertAllowedCleanVideoUrl(videoUrl)
+    } catch {
       return res.status(403).json({ ok: false, error: 'videoUrl tidak diizinkan (hanya CDN RunningHub)' })
     }
 
