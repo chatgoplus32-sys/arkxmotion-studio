@@ -51,6 +51,8 @@ import {
   susunKonteksContinue,
   suaraUntukSpeakerDracin,
   seimbangkanPembicaraDracin,
+  apakahNarasiDracin,
+  CONTOH_DIALOG_DRACIN,
   tokohDracinTerisi,
   validasiNamaTokohDracin,
   parseTokohDracinOtomatis,
@@ -59,6 +61,7 @@ import {
   type DracinBible,
   type DracinEpisode,
   type DracinHistory,
+  type DracinScene,
   type DracinTokoh,
 } from '@/lib/omniScript';
 import { useAuthStore } from '@/stores/authStore';
@@ -1965,6 +1968,67 @@ ATURAN MUTLAK:
     }));
   };
 
+  // Perbaiki dialog Dracin SETELAH Gemini mengembalikan scene: validasi
+  // apakahNarasiDracin/validasiDialogDracin di PR #75 hanya ada di
+  // omniScript + test — TIDAK PERNAH dipanggil di halaman ini — jadi
+  // voiceover narasi lolos mentah-mentah ke TTS dan terdengar seperti
+  // dongeng yang dibacakan, padahal speaker-nya sudah dibetulkan jadi
+  // nama tokoh. Di sini penegakannya deterministik: scene yang masih
+  // narasi ditulis ulang Gemini (satu panggilan perbaikan untuk semua
+  // scene bermasalah, dengan contoh dialog benar/salah); kalau setelah
+  // perbaikan masih ada yang narasi, generasi GAGAL dengan pesan jelas
+  // — narasi tidak boleh lolos diam-diam ke video. Dipanggil
+  // generateDracinScenes dan generateDracinContinue, SEBELUM scene
+  // ditampilkan / video dibuat (belum ada saldo yang terpotong di sini).
+  const perbaikiDialogDracin = async <T extends DracinScene>(scenes: T[], bible: DracinBible): Promise<T[]> => {
+    const bermasalah = scenes.filter((s) => apakahNarasiDracin(s.voiceover, bible));
+    if (bermasalah.length === 0) return scenes;
+    const lawan = (speaker: string) => bible.tokoh.find((t) => t.nama !== speaker)?.nama ?? '';
+    const daftar = bermasalah
+      .map((s) => `Scene ${s.scene} (${s.role}) — yang berbicara: ${s.speaker || '(tidak ada)'} kepada ${lawan(s.speaker || '') || '(lawan bicara)'} — visual: ${s.visual || '-'}\nNarasi yang SALAH: "${s.voiceover}"`)
+      .join('\n\n');
+    const prompt = `Tulis ulang voiceover scene Dracin berikut menjadi DIALOG LANGSUNG yang diucapkan tokoh yang berbicara kepada lawan bicaranya. Hanya ganti voiceover-nya — jangan ubah speaker, role, atau visual scene.
+
+${daftar}
+
+${CONTOH_DIALOG_DRACIN}
+
+ATURAN WAJIB:
+1. Setiap voiceover hasil perbaikan HARUS dialog langsung yang diucapkan pembicara kepada lawan bicaranya (orang pertama/kedua: "Aku...", "Kamu...", pertanyaan, atau perintah) — BUKAN narasi orang ketiga, BUKAN deskripsi adegan.
+2. Bahasa Indonesia, 20-${MAKS_KATA_VOICEOVER} kata, maksimal 2 kalimat pendek.
+3. Kembalikan HANYA voiceover pengganti untuk scene yang tercantum, dengan nomor scene yang sama persis.`;
+    const systemInstruction = 'Anda penulis DIALOG drama Cina (dracin) versi Indonesia. Tulis HANYA dialog langsung yang diucapkan tokoh itu sendiri kepada lawan bicaranya — BUKAN narasi penjelasan, BUKAN dongeng. Output JSON sesuai skema.';
+    const schema = {
+      type: Type.OBJECT,
+      properties: {
+        perbaikan: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              scene: { type: Type.NUMBER },
+              voiceover: { type: Type.STRING },
+            },
+            required: ['scene', 'voiceover'],
+          },
+        },
+      },
+      required: ['perbaikan'],
+    };
+    const parsed = await callGeminiAPI(prompt, systemInstruction, schema);
+    const hasil = scenes.map((s) => ({ ...s }));
+    for (const item of Array.isArray(parsed?.perbaikan) ? parsed.perbaikan : []) {
+      const target = hasil.find((s) => s.scene === Number(item?.scene));
+      const teks = String(item?.voiceover || '').trim();
+      if (target && teks) target.voiceover = potongVoiceoverOmni(teks);
+    }
+    const masih = hasil.filter((s) => apakahNarasiDracin(s.voiceover, bible));
+    if (masih.length > 0) {
+      throw new Error(`Scene ${masih.map((s) => s.scene).join(', ')} masih berbentuk narasi setelah diperbaiki — tekan "Buat Dialog Dracin" lagi untuk coba ulang.`);
+    }
+    return hasil;
+  };
+
   const generateDracinJudul = async () => {
     const trope = dracinTrope.trim();
     if (!trope || loadingDracinJudul) {
@@ -2128,12 +2192,14 @@ ATURAN WAJIB:
     setOmniStatus('0 detik');
     const detak = setInterval(() => setOmniStatus(`${Math.round((Date.now() - mulai) / 1000)} detik`), 1000);
     try {
-      const prompt = `Buat narasi drama Cina (dracin) versi Indonesia menjadi TEPAT ${omniSceneCount} scene untuk video vertikal berdurasi 15 detik per scene.
+      const prompt = `Buat skrip dialog drama Cina (dracin) versi Indonesia menjadi TEPAT ${omniSceneCount} scene untuk video vertikal berdurasi 15 detik per scene.
 ${bibleTeks}
 Gaya animasi yang dipilih: ${globalPromptStyle}
 ${globalPromptStyle === GAYA_DRACIN ? `Arahan gaya untuk Dracin Sinematik: ${DRACIN_SINEMATIK_DIRECTION}` : ''}
 Teknik hook untuk scene 1: ${omniHookTechnique}
 Rasio video target: ${omniAspectRatio}
+
+${CONTOH_DIALOG_DRACIN}
 
 ATURAN MUTLAK:
 1. Tepat ${omniSceneCount} scene, bernomor 1 sampai ${omniSceneCount}.
@@ -2172,9 +2238,15 @@ ATURAN MUTLAK:
       const parsed = await callGeminiAPI(prompt, systemInstruction, schema);
       const scenesMentah = Array.isArray(parsed?.scenes) ? parsed.scenes : [];
       if (!scenesMentah.length) throw new Error('Gemini tidak mengembalikan scene. Coba lagi atau lengkapi bible-nya.');
-      const scenes = petakanSceneDracin(scenesMentah, peran, bible);
+      let scenes = petakanSceneDracin(scenesMentah, peran, bible);
+      scenes = await perbaikiDialogDracin(scenes, bible);
       const ringkasan = potongRingkasanEpisode(String(parsed?.ringkasan || scenes.map((s) => s.voiceover).join(' ')));
-      const cliffhanger = String(parsed?.cliffhanger || scenes[scenes.length - 1]?.voiceover || '').trim();
+      // Cliffhanger = dialog terakhir. Kalau cliffhanger dari Gemini
+      // masih narasi, pakai dialog scene terakhir — jangan biarkan
+      // narasi lolos lewat field cliffhanger.
+      const cliffhanger = !apakahNarasiDracin(String(parsed?.cliffhanger || ''), bible) && String(parsed?.cliffhanger || '').trim()
+        ? String(parsed?.cliffhanger || '').trim()
+        : scenes[scenes.length - 1]?.voiceover || '';
       const episodeBaru: DracinEpisode = {
         episode: 1,
         judul: bible.judul,
@@ -2192,7 +2264,7 @@ ATURAN MUTLAK:
       // Ep 1 memulai riwayat baru untuk judul ini (menimpa riwayat lama).
       simpanDracinHistory({ judul: bible.judul, logline: bible.logline, bible, episode: [episodeBaru] });
     } catch (error: any) {
-      handleApiError(error, 'Gagal membuat narasi Dracin.');
+      handleApiError(error, 'Gagal membuat dialog Dracin.');
     } finally {
       clearInterval(detak);
       setOmniStatus('');
@@ -2249,6 +2321,8 @@ ${globalPromptStyle === GAYA_DRACIN ? `Arahan gaya untuk Dracin Sinematik: ${DRA
 Teknik hook untuk scene 1: ${omniHookTechnique}
 Rasio video target: ${omniAspectRatio}
 
+${CONTOH_DIALOG_DRACIN}
+
 ATURAN MUTLAK:
 1. Tepat ${jumlahScene} scene, bernomor 1 sampai ${jumlahScene}.
 2. Role scene BERURUTAN: ${peran.join(' -> ')}. Scene 1 = HOOK yang melanjutkan cliffhanger episode sebelumnya. Scene terakhir = CLIFFHANGER BARU yang membuat penonton menunggu episode berikutnya.
@@ -2286,9 +2360,13 @@ ATURAN MUTLAK:
       const parsed = await callGeminiAPI(prompt, systemInstruction, schema);
       const scenesMentah = Array.isArray(parsed?.scenes) ? parsed.scenes : [];
       if (!scenesMentah.length) throw new Error('Gemini tidak mengembalikan scene lanjutan. Coba lagi.');
-      const scenes = petakanSceneDracin(scenesMentah, peran, bible);
+      let scenes = petakanSceneDracin(scenesMentah, peran, bible);
+      scenes = await perbaikiDialogDracin(scenes, bible);
       const ringkasan = potongRingkasanEpisode(String(parsed?.ringkasan || scenes.map((s) => s.voiceover).join(' ')));
-      const cliffhanger = String(parsed?.cliffhanger || scenes[scenes.length - 1]?.voiceover || '').trim();
+      // Cliffhanger = dialog terakhir (lihat generateDracinScenes).
+      const cliffhanger = !apakahNarasiDracin(String(parsed?.cliffhanger || ''), bible) && String(parsed?.cliffhanger || '').trim()
+        ? String(parsed?.cliffhanger || '').trim()
+        : scenes[scenes.length - 1]?.voiceover || '';
       const episodeBaru: DracinEpisode = {
         episode: episodeBerikutnya,
         judul: dracinHistory.judul,
@@ -3205,7 +3283,7 @@ ATURAN MUTLAK:
                   </div>
                 </div>
 
-                {loadingScenes && <div role="status" aria-live="polite" className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{loadingDracinContinue ? `Membuat Episode ${dracinEpisode + 1} dari cliffhanger Episode ${dracinEpisode} — cerita nyambung, bukan seri baru.` : `Menyusun narasi dan prompt ${omniSceneCount} scene…`} <span className="font-semibold text-indigo-600">{omniStatus}</span></p><p className="text-xs mt-2 leading-relaxed">{loadingDracinContinue ? 'Judul dan karakter tetap sama; tiap scene adalah dialog yang dibicarakan tokohnya. Setelah scene jadi, buat videonya per scene seperti biasa.' : 'Hanya narasi dan prompt yang dibuat di sini; setelah jadi, tekan tombol video di atas — setiap scene dibuat jadi 1 video (15 detik, NexaBot) lalu digabung otomatis jadi satu video (N × 15 detik) via ffmpeg.'}</p></div>}
+                {loadingScenes && <div role="status" aria-live="polite" className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{loadingDracinContinue ? `Membuat Episode ${dracinEpisode + 1} dari cliffhanger Episode ${dracinEpisode} — cerita nyambung, bukan seri baru.` : omniMode === 'dracin' ? `Menyusun dialog dan prompt ${omniSceneCount} scene…` : `Menyusun narasi dan prompt ${omniSceneCount} scene…`} <span className="font-semibold text-indigo-600">{omniStatus}</span></p><p className="text-xs mt-2 leading-relaxed">{loadingDracinContinue ? 'Judul dan karakter tetap sama; tiap scene adalah dialog yang dibicarakan tokohnya. Setelah scene jadi, buat videonya per scene seperti biasa.' : omniMode === 'dracin' ? 'Hanya dialog dan prompt yang dibuat di sini; setelah jadi, tekan tombol video di atas — setiap scene dibuat jadi 1 video (15 detik, NexaBot) lalu digabung otomatis jadi satu video (N × 15 detik) via ffmpeg.' : 'Hanya narasi dan prompt yang dibuat di sini; setelah jadi, tekan tombol video di atas — setiap scene dibuat jadi 1 video (15 detik, NexaBot) lalu digabung otomatis jadi satu video (N × 15 detik) via ffmpeg.'}</p></div>}
 
                 {omniScenes.length > 0 && <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Narasi dan prompt per scene">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">

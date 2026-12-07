@@ -492,7 +492,8 @@ export function susunKonteksContinue(history: DracinHistory, arahLanjutan = ''):
   const arah = potongArahLanjutan(arahLanjutan)
   if (arah) bagian.push(`Instruksi user untuk episode ini (di atas cliffhanger): ${arah}`)
   bagian.push(
-    'Larangan: Jangan mengulang plot/scene yang sudah ada. Jangan mengubah nama/sifat/hubungan tokoh. Jangan menyelesaikan konflik utama di episode ini kecuali arah lanjutan memintanya - episode harus berakhir dengan cliffhanger baru. Jangan mengubah judul/logline. Semua voiceover harus dialog langsung tokoh, bukan narasi penjelasan.',
+    'Larangan: Jangan mengulang plot/scene yang sudah ada. Jangan mengubah nama/sifat/hubungan tokoh. Jangan menyelesaikan konflik utama di episode ini kecuali arah lanjutan memintanya - episode harus berakhir dengan cliffhanger baru. Jangan mengubah judul/logline. Semua voiceover harus dialog langsung tokoh, bukan narasi penjelasan.\n' +
+      CONTOH_DIALOG_DRACIN,
   )
   return bagian.join('\n\n')
 }
@@ -511,28 +512,65 @@ export function suaraUntukSpeakerDracin(bible: DracinBible, speaker?: string): N
 }
 
 /**
+ * Contoh few-shot dialog Dracin: pola yang BENAR dan yang DILARANG.
+ * Dipakai prompt Gemini (episode pertama + continue + perbaikan dialog)
+ * dan konteks continue — satu sumber kebenaran supaya contohnya tidak
+ * berbeda-beda antar jalur. Bukan teks yang ditampilkan ke user.
+ */
+export const CONTOH_DIALOG_DRACIN = `CONTOH DIALOG YANG BENAR — pakai pola ini (ucapan langsung tokoh kepada lawan bicaranya):
+- Arka: "Kamu lagi di mana? Aku sudah menunggumu dari tadi."
+- Nara: "Iya, saya lagi di sini. Maaf, aku terjebak macet."
+- Nara: "Kau tidak bisa terus mengatur hidupku, Arka."
+- Arka: "Jangan pergi. Dengarkan aku dulu."
+CONTOH NARASI YANG DILARANG — JANGAN PERNAH tulis seperti ini:
+- "Arka pergi ke kantor tanpa pamit."
+- "Mereka pun berpisah malam itu."
+- "Keesokan harinya, kontrak itu terbakar."
+- "Suatu hari, Nara bertemu Arka di sebuah kafe."
+- "Arka adalah CEO muda yang dingin dan berkuasa."
+UJI SETIAP VOICEOVER: bisakah kalimat ini diucapkan langsung oleh pembicara kepada lawan bicaranya? Kalau tidak bisa — kalau kalimatnya menceritakan adegan dari luar — itu narasi, dan DILARANG.`
+
+/**
  * Apakah sebuah voiceover terdengar seperti narasi penjelasan orang
  * ketiga, bukan dialog yang diucapkan tokoh? Heuristik, bukan parser
  * bahasa: kalimat narasi biasanya diawali kata ganti orang ketiga /
- * penanda waktu ("Dia pergi...", "Malam itu, ...") atau diawali nama
- * tokoh diikuti kata kerja ("Arka menatap Nara.") — sedangkan dialog
- * menyapa nama itu dengan koma ("Arka, kamu di mana?") atau memakai
- * kata ganti orang pertama/kedua ("Aku...", "Kamu lagi di mana?").
- * Dipakai validasi dialog Dracin (dan test), bukan untuk menolak hasil
- * Gemini secara diam-diam — perbaikan isi dialog adalah tugas prompt.
+ * penanda waktu ("Dia pergi...", "Malam itu, ...", "Suatu hari, ...")
+ * atau diawali nama tokoh diikuti kata kerja / kata "adalah" / koma
+ * non-vokatif ("Arka menatap Nara.", "Arka adalah CEO...", "Nara,
+ * gadis miskin itu, ...") — sedangkan dialog menyapa nama itu dengan
+ * koma + kata sapaan ("Arka, kamu di mana?"), bertanya ("Kamu lagi
+ * di mana?"), atau memakai kata ganti orang pertama/kedua ("Aku...",
+ * "Kamu..."). Kalimat pertama yang berupa pertanyaan selalu dianggap
+ * dialog. Kalimat orang pertama ("Aku tidak akan menyerah.") sengaja
+ * TIDAK ditandai — itu masih ucapan langsung yang bisa diucapkan tokoh.
+ * Dipakai validasi dialog Dracin (dan test) DAN ditegakkan di halaman:
+ * perbaikiDialogDracin menolak/menulis ulang voiceover yang lolos
+ * deteksi ini — narasi tidak boleh lolos diam-diam ke TTS/video.
  */
+// Awal kalimat yang menandai penceritaan orang ketiga / dongeng.
 const AWAL_NARASI_DRACIN =
-  /^(dia|ia|mereka|keesokan|kemudian|lalu|setelah itu|saat itu|malam itu|pagi itu|hari itu|sementara itu|akhirnya|tiba-tiba)\b/i
+  /^(dia|ia|mereka|keesokan|kemudian|lalu|setelah itu|saat itu|malam itu|pagi itu|hari itu|sementara itu|akhirnya|tiba-tiba|suatu hari|di sebuah|di suatu|di tengah|pada suatu|pada hari|tanpa sadar|dengan hati|dengan perlahan|dengan cepat|dengan tenang|dengan gugup)\b/i
+
+// Kata sapaan / perintah sesudah "Nama," — itu vokatif dialog, bukan narasi.
+const SETELAH_KOMA_DIALOG = /^(kamu|kau|kalian|anda|tolong|jangan|maaf|dengar|lihat|hei|sayang|baik|tidak|ya|iya)\b/i
 
 export function apakahNarasiDracin(voiceover: string, bible?: DracinBible): boolean {
   const teks = String(voiceover || '').trim()
   if (!teks) return false
+  // Kalimat pertama berupa pertanyaan = ucapan langsung, bukan narasi
+  // ("Kamu lagi di mana?", "Lalu kenapa?", "Dia di mana?").
+  if (/^[^\n.!?]*\?/.test(teks)) return false
   if (AWAL_NARASI_DRACIN.test(teks)) return true
   if (bible) {
     for (const t of bible.tokoh) {
       const nama = String(t.nama || '').trim()
       if (!nama) continue
       const lolos = nama.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      // "Nama adalah/merupakan ..." = deskripsi tokoh, bukan dialog.
+      if (new RegExp(`^${lolos}\\s+(adalah|merupakan)\\b`, 'i').test(teks)) return true
+      // "Nama, gadis miskin itu, ..." = narasi; "Nama, kamu di mana?" = dialog.
+      const koma = teks.match(new RegExp(`^${lolos},\\s*(\\S+)`, 'i'))
+      if (koma && !SETELAH_KOMA_DIALOG.test(koma[1])) return true
       // Nama + kata kerja langsung sesudahnya = narasi ("Arka pergi...").
       // Nama + koma/tanya/seru = vokatif dialog ("Arka, kamu di mana?").
       if (new RegExp(`^${lolos}\\s+[^,?!]`, 'i').test(teks)) return true
