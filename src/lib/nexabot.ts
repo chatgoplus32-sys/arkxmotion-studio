@@ -2461,9 +2461,14 @@ export function isNexabotImageEngineError(message: string | undefined | null): b
  * (lihat isNexabotImageEngineError) dan BUKAN saldo habis (402): jalur job
  * /api/v1/gpt-image menerima cookie maupun API key, jadi fallback ke sana
  * masih layak dicoba sekali.
+ *
+ * Termasuk 400 relay "tidak punya API key": pool server tidak punya API key
+ * sama sekali, jadi /api/v1/image tidak bisa dipakai — fallback ke generator
+ * web (sesi cookie) adalah satu-satunya jalan. Tanpa ini, edit ber-referensi
+ * gagal langsung padahal cookie pool tersedia.
  */
 export function isNexabotCredentialRejection(message: string | undefined | null): boolean {
-  return !!message && /kunci server ditolak|ditolak penyedia|API key tidak valid|cookie kedaluwarsa/i.test(message)
+  return !!message && /kunci server ditolak|ditolak penyedia|API key tidak valid|cookie kedaluwarsa|tidak punya API key/i.test(message)
 }
 
 /**
