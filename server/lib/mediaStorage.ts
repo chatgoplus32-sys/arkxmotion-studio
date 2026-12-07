@@ -12,6 +12,14 @@ const R2_PUBLIC_URL = process.env.R2_PUBLIC_URL || ''
 export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads')
 
 /**
+ * Folder hasil pembersihan watermark RunningHub. Dipangkas retention yang sama
+ * dengan uploads/ (P1-2 audit animasi) — sebelumnya tidak pernah dibersihkan
+ * dan menumpuk tanpa batas. Bisa diarahkan lewat env untuk tes.
+ */
+export const WATERMARK_CLEANED_DIR =
+  process.env.WATERMARK_CLEANED_DIR || path.join(process.cwd(), 'data', 'watermark_cleaned')
+
+/**
  * Umur maksimal file hasil generate di disk (hari). 0 = retention mati.
  * Tanpa R2, uploads/ adalah satu-satunya tempat hasil video disimpan, jadi
  * tanpa pemangkasan disk VPS penuh dalam hitungan hari — dan saat disk penuh
@@ -75,9 +83,10 @@ export function freeDiskBytes(dir = UPLOAD_DIR): number | null {
 
 /**
  * Hapus file hasil generate yang lebih tua dari `maxAgeDays`.
- * Hanya file biasa di dalam UPLOAD_DIR — symlink dan subfolder aneh dilewati.
+ * Hanya file biasa di dalam UPLOAD_DIR (+ folder tambahan di `extraDirs`,
+ * mis. folder watermark_cleaned) — symlink dan subfolder aneh dilewati.
  */
-export function pruneOldUploads(maxAgeDays = UPLOAD_RETENTION_DAYS): {
+export function pruneOldUploads(maxAgeDays = UPLOAD_RETENTION_DAYS, extraDirs: string[] = []): {
   deleted: number
   bytes: number
   failed: number
@@ -110,7 +119,10 @@ export function pruneOldUploads(maxAgeDays = UPLOAD_RETENTION_DAYS): {
     }
   }
 
-  try { jelajah(UPLOAD_DIR) } catch (err: any) {
+  try {
+    jelajah(UPLOAD_DIR)
+    for (const dir of extraDirs) jelajah(dir)
+  } catch (err: any) {
     console.error('[media-storage] prune gagal:', err?.message || err)
   }
   return hasil

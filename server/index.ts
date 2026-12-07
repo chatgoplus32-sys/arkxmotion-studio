@@ -74,7 +74,7 @@ import publicRunninghubRoutes from './routes/publicRunninghub.js'
 import publicRunninghubWatermarkRoutes from './routes/publicRunninghubWatermark.js'
 import publicR2UploadRoutes from './routes/publicR2Upload.js'
 import watermarkEngineRoutes from './routes/watermarkEngine.js'
-import { UPLOAD_DIR, DISK_FILE_BASE, UPLOAD_RETENTION_DAYS, pruneOldUploads, freeDiskBytes, mediaStorageMode } from './lib/mediaStorage.js'
+import { UPLOAD_DIR, DISK_FILE_BASE, UPLOAD_RETENTION_DAYS, WATERMARK_CLEANED_DIR, pruneOldUploads, freeDiskBytes, mediaStorageMode } from './lib/mediaStorage.js'
 import publicAutoClipRoutes from './routes/publicAutoClip.js'
 import publicFireflyRoutes from './routes/publicFirefly.js'
 import ttsRoutes from './routes/tts.js'
@@ -87,6 +87,7 @@ import markastoolsRoutes from './routes/markastools.js'
 import featureRequestRoutes from './routes/featureRequests.js'
 import runninghubDailyClaimRoutes from './routes/runninghubDailyClaim.js'
 import { startRunningHubDailyClaimScheduler } from './lib/runninghubDailyClaim.js'
+import { startStuckChargeSweeper } from './lib/stuckChargeSweeper.js'
 import paymentsRoutes from './routes/payments.js'
 import { startPaymentEmailWatcher } from './lib/paymentEmailWatcher.js'
 import paymentIngestRoutes from './routes/paymentIngest.js'
@@ -470,11 +471,12 @@ if (autoBackupEnabled) {
 // start (langsung membebaskan ruang) lalu tiap 6 jam.
 if (UPLOAD_RETENTION_DAYS > 0) {
   const jalankanRetention = () => {
-    const hasil = pruneOldUploads(UPLOAD_RETENTION_DAYS)
+    const hasil = pruneOldUploads(UPLOAD_RETENTION_DAYS, [WATERMARK_CLEANED_DIR])
     if (hasil.deleted || hasil.failed) {
       console.log(
         `[retention] hapus ${hasil.deleted} file > ${UPLOAD_RETENTION_DAYS} hari ` +
-        `(${(hasil.bytes / 1073741824).toFixed(2)} GB)${hasil.failed ? `, ${hasil.failed} gagal` : ''}; ` +
+        `(${(hasil.bytes / 1073741824).toFixed(2)} GB)${hasil.failed ? `, ${hasil.failed} gagal` : ''} ` +
+        `dari uploads/ + data/watermark_cleaned; ` +
         `sisa disk ${Math.round((freeDiskBytes() ?? 0) / 1048576)}MB`,
       )
     }
@@ -482,6 +484,10 @@ if (UPLOAD_RETENTION_DAYS > 0) {
   jalankanRetention()
   setInterval(jalankanRetention, 6 * 60 * 60 * 1000).unref()
 }
+
+// Sweeper tiket charge Seavi/RunningHub yang macet (P1-1): refund saldo yang
+// hangus karena tab ditutup di tengah generate. Jalan seiring retention.
+startStuckChargeSweeper()
 
 // Klaim hadiah harian RunningHub untuk token yang didaftarkan pengguna.
 // Default aktif di production; status per hari disimpan di DB sehingga restart
