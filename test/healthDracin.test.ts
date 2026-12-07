@@ -77,16 +77,16 @@ test('mode dracin: bible 2-3 tokoh, tiap tokoh punya suara, persist', () => {
 })
 
 // 4. Narasi Ep 1: maks 6 scene x 15 detik, role dracin berurutan, speaker
-// dari bible/narator, voiceover dipotong 33 kata, bible ditempel verbatim,
-// prompt tanpa suara bawaan model.
+// dari bible saja (dialog, tanpa narator), voiceover dipotong 33 kata,
+// bible ditempel verbatim, prompt tanpa suara bawaan model.
 test('mode dracin: narasi maks 6 scene, role berurutan, speaker + suara per tokoh', () => {
   assert.ok(DRACIN_SCENES_FN.includes('peranDracinUntukJumlah(omniSceneCount)'), 'role scene harus mengikuti helper Dracin')
   assert.ok(DRACIN_PETAKAN_FN.includes('potongVoiceoverOmni(String(scene?.voiceover'), 'voiceover tidak dipotong ke 33 kata')
-  assert.ok(DRACIN_PETAKAN_FN.includes('suaraUntukSpeakerDracin(bible, speaker)'), 'suara scene tidak mengikuti pembicara')
+  assert.ok(DRACIN_PETAKAN_FN.includes('suaraUntukSpeakerDracin(bible, s.speaker)'), 'suara scene tidak mengikuti pembicara hasil penyeimbangan')
   assert.ok(DRACIN_PETAKAN_FN.includes('tempelBibleKePromptVideo(vp, bibleTeks)'), 'bible tidak ditempel verbatim ke video_prompt')
   assert.ok(DRACIN_PETAKAN_FN.includes('susunPromptVideoNarasiBebas(vp)'), 'prompt Dracin harus tanpa suara bawaan model')
   assert.ok(DRACIN_SCENES_FN.includes("setOmniScenesSource('dracin')"), 'sumber scene Dracin tidak ditandai')
-  assert.ok(PAGE.includes('Buat Narasi Dracin & Prompt'), 'tombol buat narasi Dracin tidak ditemukan')
+  assert.ok(PAGE.includes('Buat Dialog Dracin & Prompt'), 'tombol buat dialog Dracin tidak ditemukan')
   assert.ok(PAGE.includes("omniMode === 'dracin' ? generateDracinScenes : generateOmniScenes"), 'tombol utama tidak memanggil generateDracinScenes di mode Dracin')
   assert.ok(PAGE.includes('Judul Dracin:'), 'judul Dracin tidak ditampilkan di ringkasan hasil scene')
 })
@@ -173,4 +173,47 @@ test('mode dracin: ganti nama tokoh bisa diedit dan merambat ke scene + riwayat'
   assert.ok(SELESAIKAN_NAMA_FN.includes('gantiNamaTokohDiScene'), 'ganti nama harus merambat ke scene yang tampil')
   assert.ok(SELESAIKAN_NAMA_FN.includes('gantiNamaTokohDiHistory'), 'ganti nama harus merambat ke riwayat episode')
   assert.ok(SELESAIKAN_NAMA_FN.includes('setAppError(galat)'), 'nama tidak valid harus menampilkan pesan galat')
+})
+
+// 11. Dialog Dracin (2026-12-08): drama dialog antar tokoh, bukan narasi
+// penjelasan. Prompt melarang Narator dan narasi orang ketiga; petakan
+// scene memperbaiki pembicara ke tokoh bible dan bergantian; batch tidak
+// pernah jatuh ke suara narator; UI menampilkan Dialog, bukan Narasi.
+test('mode dracin: dialog per tokoh, Narator dilarang di prompt dan di petakan', () => {
+  const batchAt = PAGE.indexOf('const runOmniBatchLoop')
+  const confirmAt = PAGE.indexOf('const confirmOmniBatch')
+  assert.ok(batchAt > 0 && confirmAt > batchAt, 'fungsi runOmniBatchLoop / confirmOmniBatch tidak ditemukan')
+  const BATCH_FN = PAGE.slice(batchAt, confirmAt)
+  assert.ok(DRACIN_SCENES_FN.includes('DIALOG LANGSUNG'), 'prompt Ep 1 harus meminta dialog langsung')
+  assert.ok(DRACIN_SCENES_FN.includes('DILARANG "Narator"'), 'prompt Ep 1 harus melarang speaker Narator')
+  assert.ok(DRACIN_SCENES_FN.includes('Kamu lagi di mana?'), 'prompt Ep 1 harus mencontohkan dialog')
+  assert.ok(DRACIN_SCENES_FN.includes('bergantian antar scene'), 'prompt Ep 1 harus meminta pembicara bergantian')
+  assert.ok(CONTINUE_FN.includes('DIALOG LANGSUNG'), 'prompt continue harus meminta dialog langsung')
+  assert.ok(CONTINUE_FN.includes('DILARANG "Narator"'), 'prompt continue harus melarang speaker Narator')
+  assert.ok(DRACIN_PETAKAN_FN.includes('seimbangkanPembicaraDracin(mentah, bible)'), 'petakan harus menyeimbangkan pembicara')
+  assert.ok(!DRACIN_PETAKAN_FN.includes("|| 'Narator'"), 'petakan tidak boleh default ke Narator')
+  assert.ok(BATCH_FN.includes('dracinBible.tokoh[0]?.suara'), 'batch Dracin harus jatuh ke tokoh pertama, bukan narator')
+  assert.ok(!BATCH_FN.includes('terkunci.narator'), 'batch Dracin tidak boleh memakai suara narator terkunci')
+  assert.ok(PAGE.includes('Dialog per tokoh, tanpa narator'), 'ringkasan scene harus menyebut dialog tanpa narator')
+  assert.ok(PAGE.includes("omniScenesSource === 'dracin' ? 'Dialog' : 'Narasi'"), 'label copy scene Dracin harus Dialog')
+  assert.ok(PAGE.includes('dialog scene Dracin memakai suara tokoh yang berbicara, bukan narator'), 'catatan narator cadangan harus menjelaskan dialog')
+  assert.ok(PAGE.includes('Dialog tiap scene dibacakan suara tokoh yang berbicara'), 'dialog konfirmasi video harus menyebut dialog per tokoh')
+})
+
+// 12. Auto-lanjut episode (2026-12-08): panel continue hanya muncul
+// setelah video gabung selesai + episode punya ringkasan/cliffhanger;
+// toggle "Lanjutkan cerita ke Episode N+1 otomatis" begitu dinyalakan
+// langsung membuat episode berikutnya dari cliffhanger, maksimal 1
+// episode otomatis per nyala — episode berikutnya butuh aksi user lagi.
+test('mode dracin: panel continue butuh video gabung + ringkasan/cliffhanger, ada toggle auto-lanjut', () => {
+  assert.ok(PAGE.includes('omniMerged && dracinBisaLanjut'), 'panel continue harus mensyaratkan video gabung + bisa lanjut')
+  assert.ok(PAGE.includes('dracinBisaLanjut'), 'gate ringkasan + cliffhanger tidak ditemukan')
+  assert.ok(PAGE.includes('Lanjutkan cerita ke Episode'), 'toggle auto-lanjut tidak ditemukan')
+  assert.ok(PAGE.includes('aktifkanAutoLanjutDracin'), 'handler toggle auto-lanjut tidak ditemukan')
+  assert.ok(PAGE.includes('dracinAutoLanjutUntukRef'), 'penanda 1 episode otomatis per toggle tidak ditemukan')
+  assert.ok(PAGE.includes('Hanya 1 episode otomatis per nyala'), 'batasan 1 episode otomatis tidak dijelaskan di UI')
+  assert.ok(PAGE.includes('Membuat Episode ${dracinEpisode + 1} dari cliffhanger Episode ${dracinEpisode}'), 'status continue harus menyebut cliffhanger episode sebelumnya')
+  assert.ok(CONTINUE_FN.includes('Promise<boolean>'), 'continue harus mengembalikan berhasil/gagal untuk toggle')
+  assert.ok(CONTINUE_FN.includes('dracinBisaLanjut'), 'continue harus menolak bila episode tak punya ringkasan/cliffhanger')
+  assert.ok(CONTINUE_FN.includes('setDracinAutoLanjut(false)'), 'toggle harus dimatikan setelah continue jalan')
 })

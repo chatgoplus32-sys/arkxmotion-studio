@@ -34,6 +34,10 @@ import {
   ringkasEpisodeUntukContinue,
   susunKonteksContinue,
   suaraUntukSpeakerDracin,
+  kanonisasiSpeakerDracin,
+  seimbangkanPembicaraDracin,
+  apakahNarasiDracin,
+  validasiDialogDracin,
   tokohDracinTerisi,
   validasiNamaTokohDracin,
   parseTokohDracinOtomatis,
@@ -64,7 +68,7 @@ const episodeContoh = (nomor: number, judul = 'Cinta di Balik Kontrak'): DracinE
   ringkasan: `Episode ${nomor}: Arka dan Nara semakin dekat. Rahasia masa lalu mulai terungkap.`,
   cliffhanger: 'Pintu terbuka, dan sosok dari masa lalu Arka berdiri di ambang.',
   scenes: [
-    { scene: 1, role: 'Hook', speaker: 'Narator', voice: 'Achernar', voiceover: 'Malam itu, kontrak itu hampir terbakar.', visual: 'Ruang kerja mewah di malam hari.', video_prompt: 'A luxurious office at night, cinematic camera movement.' },
+    { scene: 1, role: 'Hook', speaker: 'Arka', voice: 'Kore', voiceover: 'Kamu lagi di mana? Aku sudah menunggumu sejak tadi.', visual: 'Arka menelepon di ruang kerja mewah pada malam hari.', video_prompt: 'A CEO calls someone on the phone in a luxurious office at night.' },
     { scene: 2, role: 'Pertemuan', speaker: 'Nara', voice: 'Leda', voiceover: 'Kau tidak bisa terus mengatur hidupku, Arka.', visual: 'Nara menatap Arka di lobi kantor.', video_prompt: 'A young woman confronts a CEO in a lobby.' },
   ],
 })
@@ -264,13 +268,13 @@ test('dracin: ringkasan episode dipotong 600 karakter dan satu kalimat diambil',
   assert.equal(satuKalimat(''), '')
 })
 
-test('dracin: suara scene mengikuti pembicara, fallback ke narator', () => {
+test('dracin dialog: suara scene mengikuti pembicara, fallback ke tokoh pertama (bukan narator)', () => {
   const bible = bibleContoh()
   assert.equal(suaraUntukSpeakerDracin(bible, 'Arka'), 'Kore')
   assert.equal(suaraUntukSpeakerDracin(bible, 'Nara'), 'Leda')
-  assert.equal(suaraUntukSpeakerDracin(bible, 'Narator'), 'Achernar')
-  assert.equal(suaraUntukSpeakerDracin(bible, 'TokohTidakAda'), 'Achernar')
-  assert.equal(suaraUntukSpeakerDracin(bible, undefined), 'Achernar')
+  assert.equal(suaraUntukSpeakerDracin(bible, 'Narator'), 'Kore', 'Narator tidak dipakai — jatuh ke tokoh pertama')
+  assert.equal(suaraUntukSpeakerDracin(bible, 'TokohTidakAda'), 'Kore', 'pembicara tak dikenal jatuh ke tokoh pertama')
+  assert.equal(suaraUntukSpeakerDracin(bible, undefined), 'Kore', 'tanpa pembicara jatuh ke tokoh pertama')
 })
 
 test('dracin: konteks continue memuat cliffhanger terakhir, bukan semua voiceover lama', () => {
@@ -425,4 +429,80 @@ test('dracin ganti nama: riwayat ikut ganti bible + episode, judul tetap', () =>
   const episodeSaja = gantiNamaTokohDiEpisode(episodeContoh(1), 'Arka', 'Bimo')
   assert.equal(episodeSaja.ringkasan.includes('Bimo'), true, 'rename per episode ikut mengubah ringkasan')
   assert.equal(episodeSaja.cliffhanger.includes('Bimo'), true, 'rename per episode ikut mengubah cliffhanger')
+})
+
+// --- Dialog Dracin (2026-12-08): drama dialog antar tokoh, bukan narasi ---
+// Tiap scene WAJIB dibicarakan nama tokoh dari bible (tidak ada Narator),
+// voiceover adalah dialog langsung tokoh itu, dan pembicara bergantian.
+
+test('dracin dialog: kanonisasi speaker menolak Narator dan nama di luar bible', () => {
+  const bible = bibleContoh()
+  assert.equal(kanonisasiSpeakerDracin('Arka', bible), 'Arka')
+  assert.equal(kanonisasiSpeakerDracin('arka', bible), 'Arka', 'ejaan dikembalikan ke bible')
+  assert.equal(kanonisasiSpeakerDracin('Nara', bible), 'Nara')
+  assert.equal(kanonisasiSpeakerDracin('Narator', bible), null, 'Narator bukan pembicara Dracin')
+  assert.equal(kanonisasiSpeakerDracin('TokohTidakAda', bible), null)
+  assert.equal(kanonisasiSpeakerDracin('', bible), null)
+  assert.equal(kanonisasiSpeakerDracin(undefined, bible), null)
+})
+
+test('dracin dialog: pembicara diseimbangkan — Narator/tak dikenal diganti, bergantian A-B', () => {
+  const bible = bibleContoh()
+  const buat = (speaker: string | undefined) => ({ speaker, voiceover: 'Kamu lagi di mana?' })
+  // Narator di scene pertama diganti tokoh pertama.
+  assert.deepEqual(
+    seimbangkanPembicaraDracin([buat('Narator'), buat('Nara')], bible).map((s) => s.speaker),
+    ['Arka', 'Nara'],
+  )
+  // Nama di luar bible diganti tokoh yang bukan pembicara sebelumnya.
+  assert.deepEqual(
+    seimbangkanPembicaraDracin([buat('Arka'), buat('SiapaIni'), buat('Nara')], bible).map((s) => s.speaker),
+    ['Arka', 'Nara', 'Arka'],
+  )
+  // Enam scene yang semuanya 1 tokoh dipaksa bergantian.
+  assert.deepEqual(
+    seimbangkanPembicaraDracin(Array.from({ length: 6 }, () => buat('Arka')), bible).map((s) => s.speaker),
+    ['Arka', 'Nara', 'Arka', 'Nara', 'Arka', 'Nara'],
+  )
+  // Pembicara valid yang sudah bergantian dipertahankan apa adanya.
+  assert.deepEqual(
+    seimbangkanPembicaraDracin([buat('Nara'), buat('Arka'), buat('Nara')], bible).map((s) => s.speaker),
+    ['Nara', 'Arka', 'Nara'],
+  )
+})
+
+test('dracin dialog: apakahNarasiDracin membedakan dialog dan narasi penjelasan', () => {
+  const bible = bibleContoh()
+  assert.equal(apakahNarasiDracin('Kamu lagi di mana?', bible), false)
+  assert.equal(apakahNarasiDracin('Iya, saya lagi di sini.', bible), false)
+  assert.equal(apakahNarasiDracin('Kau tidak bisa terus mengatur hidupku, Arka.', bible), false)
+  assert.equal(apakahNarasiDracin('Arka, kamu di mana?', bible), false, 'nama + koma = vokatif dialog')
+  assert.equal(apakahNarasiDracin('Dia pergi ke kantor tanpa pamit.', bible), true)
+  assert.equal(apakahNarasiDracin('Mereka pun berpisah malam itu.', bible), true)
+  assert.equal(apakahNarasiDracin('Keesokan harinya, kontrak itu terbakar.', bible), true)
+  assert.equal(apakahNarasiDracin('Arka menatap Nara dengan dingin.', bible), true, 'nama + kata kerja = narasi orang ketiga')
+  assert.equal(apakahNarasiDracin('', bible), false, 'teks kosong bukan narasi')
+})
+
+test('dracin dialog: validasiDialogDracin menandai Narator, narasi, dan 1 tokoh terus', () => {
+  const bible = bibleContoh()
+  const dialog = [
+    { speaker: 'Arka', voice: 'Kore' as const, voiceover: 'Kamu lagi di mana?' },
+    { speaker: 'Nara', voice: 'Leda' as const, voiceover: 'Iya, saya lagi di sini.' },
+  ]
+  assert.deepEqual(validasiDialogDracin(dialog, bible), [], 'dialog A-B yang benar harus lolos')
+  const narator = [{ speaker: 'Narator', voice: 'Achernar' as const, voiceover: 'Kamu lagi di mana?' }]
+  assert.ok(validasiDialogDracin(narator, bible).some((m) => m.includes('Narator')), 'speaker Narator harus ditandai')
+  const narasi = [{ speaker: 'Arka', voice: 'Kore' as const, voiceover: 'Dia pergi ke kantor tanpa pamit.' }]
+  assert.ok(validasiDialogDracin(narasi, bible).some((m) => m.includes('narasi')), 'voiceover narasi harus ditandai')
+  const satuTokoh = Array.from({ length: 6 }, () => ({ speaker: 'Arka', voice: 'Kore' as const, voiceover: 'Aku di sini.' }))
+  assert.ok(validasiDialogDracin(satuTokoh, bible).some((m) => m.includes('bergantian')), '6 scene 1 tokoh harus ditandai')
+  const suaraSalah = [{ speaker: 'Arka', voice: 'Leda' as const, voiceover: 'Kamu lagi di mana?' }]
+  assert.ok(validasiDialogDracin(suaraSalah, bible).some((m) => m.includes('suara')), 'suara bukan suara pembicara harus ditandai')
+  assert.ok(validasiDialogDracin([], bible).length > 0, 'tanpa scene harus ditandai')
+})
+
+test('dracin dialog: konteks continue melarang narasi penjelasan', () => {
+  const history: DracinHistory = { judul: 'Cinta di Balik Kontrak', logline: 'Logline.', bible: bibleContoh(), episode: [episodeContoh(1)] }
+  assert.ok(susunKonteksContinue(history).includes('dialog langsung tokoh, bukan narasi'), 'larangan narasi harus ada di konteks continue')
 })
