@@ -7,7 +7,8 @@ import {
   downloadNexabotResult, pollNexabotJob, runWithNexabotThrottleRetry,
   saveNexabotResult, submitNexabot, compressForApi,
 } from '@/lib/nexabot'
-import { chargeNexabotWallet, refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
+import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
+import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
 import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, validasiDaftarVarian } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
@@ -366,7 +367,11 @@ export default function AffiliateAutomationPage() {
   // Animasi. Melempar error; pemanggil yang mengelola busy/task/antrean.
   // Status ditulis lewat endpoint /start dan /complete (bukan PATCH) supaya
   // server yang menegakkan transisi draft -> generating -> done.
-  // P1-1: End Task dicek di tiap checkpoint (sebelum charge, setelah poll,
+  // P1-2: saldo dipotong SERVER di /start (dulu browser memotong sesudah
+  // /start — charge gagal = kuota hangus). Tiket submit diambil dari
+  // respons /start (`usage_id`); kalau generate gagal di tengah jalan,
+  // catch di bawah tetap me-refund tiket itu seperti sebelumnya.
+  // P1-1: End Task dicek di tiap checkpoint (sebelum /start, setelah poll,
   // sebelum save) — fetch NexaBot yang sedang berjalan tidak bisa di-abort
   // dari lib bersama (src/lib/nexabot.ts), jadi stop diproses begitu tahap
   // itu selesai dan saldo di-refund lewat catch di bawah.
@@ -379,16 +384,18 @@ export default function AffiliateAutomationPage() {
     const camp = campaigns.find((c) => c.id === v.campaign_id)
     const prod = products.find((p) => p.id === camp?.product_id)
     const admin = user?.role === 'admin'
+    const model = ref.media.length ? 'i2v' : 't2v'
     let tiket: number | null = null
     try {
       throwIfGenerationStopped(taskId)
-      const mulai = await api(`/variants/${v.id}/start`, { method: 'POST' })
+      const mulai = await api(`/variants/${v.id}/start`, { method: 'POST', body: JSON.stringify({ model }) })
       setVariants((rows) => rows.map((r) => (r.id === v.id ? mulai.variant : r)))
-      if (!admin) {
-        throwIfGenerationStopped(taskId)
-        setStatus('Memotong saldo NexaBot…')
-        const potong = await chargeNexabotWallet(token, ref.media.length ? 'i2v' : 't2v')
-        tiket = potong.usageId ?? null
+      if (!admin && typeof mulai.usage_id === 'number' && mulai.usage_id > 0) {
+        tiket = mulai.usage_id
+        // Jaring pengaman resume (dulu didaftarkan chargeNexabotWallet):
+        // kalau tab ditutup sebelum job selesai, potongan ini tetap bisa
+        // di-refund saat aplikasi dibuka lagi.
+        rememberPendingCharge('nexabot', { usageId: tiket, model })
       }
       const promptVideo = promptKonsistensiAffiliate({
         videoPrompt: v.video_prompt,
@@ -404,7 +411,7 @@ export default function AffiliateAutomationPage() {
           setStatus(`Mengirim video ke NexaBot (${via})…`)
           const submit = await runWithNexabotThrottleRetry(
             () => submitNexabot(
-              { mode: ref.media.length ? 'i2v' : 't2v', prompt: promptVideo, ratio: 2, resolution: 720, duration: 15, ...(ref.media.length ? { media: ref.media } : {}) },
+              { mode: model, prompt: promptVideo, ratio: 2, resolution: 720, duration: 15, ...(ref.media.length ? { media: ref.media } : {}) },
               auth,
               { onRetry: ({ message, delayMs }) => setStatus(`${message} — submit diulang dalam ${Math.ceil(delayMs / 1000)}s…`) },
             ),

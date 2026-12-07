@@ -1709,14 +1709,17 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_affiliate_auto_campaign_user ON affiliate_auto_campaign(user_id);
   CREATE INDEX IF NOT EXISTS idx_affiliate_auto_variant_user ON affiliate_auto_variant(user_id);
   CREATE INDEX IF NOT EXISTS idx_affiliate_auto_variant_campaign ON affiliate_auto_variant(campaign_id);
-  -- Hitung pemakaian harian (P1-6): berapa video yang mulai digenerate user
-  -- per hari (jam server, date('now') = UTC). Satu baris per user/hari/jenis;
-  -- script harian tidak perlu tabel ini karena bisa dihitung dari
-  -- affiliate_auto_variant.created_at.
+  -- Hitung pemakaian harian (P1-6): berapa video yang mulai digenerate dan
+  -- berapa script yang dibuat user per hari (jam server, date('now') = UTC).
+  -- Satu baris per user/hari/jenis. Script DULU dihitung dari
+  -- affiliate_auto_variant.created_at, tapi itu bisa diakali: hapus varian
+  -- lalu buat lagi dan hitungannya kembali 0 (P1-1, audit 7 Des 2026).
+  -- Karena itu pembuatan script dicatat di sini juga — menghapus varian
+  -- tidak mengembalikan kuota.
   CREATE TABLE IF NOT EXISTS affiliate_auto_daily_usage (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     hari TEXT NOT NULL,
-    jenis TEXT NOT NULL CHECK(jenis IN ('video')),
+    jenis TEXT NOT NULL CHECK(jenis IN ('video', 'script')),
     jumlah INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, hari, jenis)
   );
@@ -1756,6 +1759,40 @@ db.exec(`
 const kolomCampaign = db.prepare('PRAGMA table_info(affiliate_auto_campaign)').all() as { name: string }[]
 if (!kolomCampaign.some((c) => c.name === 'character_image_url')) {
   db.exec("ALTER TABLE affiliate_auto_campaign ADD COLUMN character_image_url TEXT NOT NULL DEFAULT ''")
+}
+
+// Migrasi P1-1 (audit 7 Des 2026): tabel affiliate_auto_daily_usage di DB
+// lama punya CHECK(jenis IN ('video')) yang menolak baris 'script', dan
+// CREATE TABLE IF NOT EXISTS di atas tidak mengubah tabel yang sudah ada.
+// Rebuild tabelnya dengan CHECK yang dilebarkan; data dipertahankan
+// (INSERT ... SELECT). Idempotent: hanya jalan bila SQL tabel belum
+// menyebut 'script'.
+{
+  const baris = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'affiliate_auto_daily_usage'",
+  ).get() as { sql?: string } | undefined
+  if (baris?.sql && !baris.sql.includes("'script'")) {
+    db.pragma('foreign_keys = OFF')
+    try {
+      db.transaction(() => {
+        db.exec(`
+          CREATE TABLE affiliate_auto_daily_usage_new (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            hari TEXT NOT NULL,
+            jenis TEXT NOT NULL CHECK(jenis IN ('video', 'script')),
+            jumlah INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (user_id, hari, jenis)
+          );
+          INSERT INTO affiliate_auto_daily_usage_new (user_id, hari, jenis, jumlah)
+          SELECT user_id, hari, jenis, jumlah FROM affiliate_auto_daily_usage;
+          DROP TABLE affiliate_auto_daily_usage;
+          ALTER TABLE affiliate_auto_daily_usage_new RENAME TO affiliate_auto_daily_usage;
+        `)
+      })()
+    } finally {
+      db.pragma('foreign_keys = ON')
+    }
+  }
 }
 
 // ── MAAM — Multi-Agent Account Manager (port web, Fase 1) ────────────────
