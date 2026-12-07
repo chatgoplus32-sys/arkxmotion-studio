@@ -19,7 +19,10 @@ import {
   augmentNexabotImageEditPrompt,
   generateNexabotGptImageJob,
   generateNexabotImageResilient,
+  isNexabotCredentialRejection,
   nexabotImageEditRoute,
+  NexabotAppSessionError,
+  NexabotThrottleError,
   submitNexabot,
 } from '../src/lib/nexabot.js'
 
@@ -172,4 +175,92 @@ test('fallback mesin sinkron mati tetap membawa referensi + model yang sama', as
   assert.match(calls[1].url, /\/gpt-image$/)
   assert.deepEqual(calls[1].body.references, [REF_1, REF_2], 'referensi ikut ke jalur fallback')
   assert.equal(calls[1].body.model, 'nano_banana_2')
+})
+
+test('/image 401 kunci server → fallback job gpt-image berhasil, tiket sama dipakai ulang', async () => {
+  langkah = [
+    { status: 401, body: { ok: false, error: 'Akses NexaBot milik server ditolak penyedia (bukan kredensial Anda). Saldo yang terpotong dikembalikan otomatis — hubungi admin.' } },
+    { status: 200, body: { ok: true, id: 'gj-3', cost: 0.1, credit_balance: 9.9 } },
+    { status: 200, body: { ok: true, job: { status: 'completed', images: [{ url: '/api/v1/gpt-image/gj-3/download?index=0' }] } } },
+    { status: 200, body: 'PNGPNG', contentType: 'image/png' },
+  ]
+  const hasil = await generateNexabotImageResilient({
+    prompt: augmentNexabotImageEditPrompt('Buat pakai kacamata', 1),
+    model: 'nano_banana_2',
+    aspect: 'auto',
+    resolution: '1K',
+    references: [REF_1],
+  }, { master: true, ticket: 42 }, { poll: pollCepat })
+
+  assert.equal(hasil.ok, true)
+  assert.equal(hasil.viaJobFallback, true)
+  assert.match(hasil.url, /^blob:/)
+  assert.equal(calls.length, 4)
+  assert.match(calls[0].url, /\/image$/)
+  assert.equal(calls[0].headers['X-Nexabot-Charge'], '42')
+  assert.match(calls[1].url, /\/gpt-image$/)
+  assert.deepEqual(calls[1].body.references, [REF_1])
+  assert.equal(calls[1].body.model, 'nano_banana_2')
+  assert.equal(calls[1].headers['X-Nexabot-Charge'], '42', 'tiket sama dipakai ulang di fallback')
+})
+
+test('/image 401 kunci server + job juga 401 → error dilempar, tanpa panggilan ketiga', async () => {
+  const body401 = { ok: false, error: 'Akses NexaBot milik server ditolak penyedia (bukan kredensial Anda). Saldo yang terpotong dikembalikan otomatis — hubungi admin.' }
+  langkah = [
+    { status: 401, body: body401 },
+    { status: 401, body: body401 },
+  ]
+  await assert.rejects(
+    generateNexabotImageResilient({
+      prompt: augmentNexabotImageEditPrompt('Buat pakai kacamata', 1),
+      model: 'nano_banana_2',
+      aspect: 'auto',
+      resolution: '1K',
+      references: [REF_1],
+    }, { master: true, ticket: 42 }, { poll: pollCepat }),
+    /ditolak penyedia/,
+  )
+  assert.equal(calls.length, 2)
+})
+
+test('sesi app mati → AppSessionError, tanpa fallback', async () => {
+  langkah = [
+    { status: 401, body: { ok: false, error: 'Login dulu untuk memakai NexaBot' } },
+  ]
+  await assert.rejects(
+    generateNexabotImageResilient({
+      prompt: augmentNexabotImageEditPrompt('Buat pakai kacamata', 1),
+      model: 'nano_banana_2',
+      references: [REF_1],
+    }, { master: true, ticket: 42 }, { poll: pollCepat }),
+    NexabotAppSessionError,
+  )
+  assert.equal(calls.length, 1)
+})
+
+test('throttle 429 → ThrottleError, tanpa fallback', async () => {
+  langkah = [
+    { status: 429, body: { ok: false, queued: true, retry_after_seconds: 30 } },
+  ]
+  await assert.rejects(
+    generateNexabotImageResilient({
+      prompt: augmentNexabotImageEditPrompt('Buat pakai kacamata', 1),
+      model: 'nano_banana_2',
+      references: [REF_1],
+    }, { master: true, ticket: 42 }, { poll: pollCepat }),
+    NexabotThrottleError,
+  )
+  assert.equal(calls.length, 1)
+})
+
+test('isNexabotCredentialRejection: cocok untuk keempat pola 401/403, bukan untuk 402/503/mesin', () => {
+  assert.equal(isNexabotCredentialRejection('NexaBot: kunci server ditolak (HTTP 401)'), true)
+  assert.equal(isNexabotCredentialRejection('Akses NexaBot milik server ditolak penyedia (bukan kredensial Anda).'), true)
+  assert.equal(isNexabotCredentialRejection('NexaBot: API key tidak valid'), true)
+  assert.equal(isNexabotCredentialRejection('NexaBot: session cookie kedaluwarsa — login ulang di nexabot.id'), true)
+  assert.equal(isNexabotCredentialRejection('NexaBot: Kredit tidak cukup (perlu 0.1)'), false)
+  assert.equal(isNexabotCredentialRejection('NexaBot: mesin gambar sedang penuh'), false)
+  assert.equal(isNexabotCredentialRejection('image engine initialization failed (401).'), false)
+  assert.equal(isNexabotCredentialRejection(null), false)
+  assert.equal(isNexabotCredentialRejection(undefined), false)
 })

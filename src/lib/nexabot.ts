@@ -2410,6 +2410,17 @@ export function isNexabotImageEngineError(message: string | undefined | null): b
 }
 
 /**
+ * Penolakan kredensial upstream (HTTP 401/403) — kunci server ditolak relay,
+ * API key sendiri tidak valid, atau cookie sesi kedaluwarsa. BUKAN mesin mati
+ * (lihat isNexabotImageEngineError) dan BUKAN saldo habis (402): jalur job
+ * /api/v1/gpt-image menerima cookie maupun API key, jadi fallback ke sana
+ * masih layak dicoba sekali.
+ */
+export function isNexabotCredentialRejection(message: string | undefined | null): boolean {
+  return !!message && /kunci server ditolak|ditolak penyedia|API key tidak valid|cookie kedaluwarsa/i.test(message)
+}
+
+/**
  * Peta rasio string → enum angka gpt-image (1 = 1:1, 2 = 16:9, 5 = 9:16).
  * Model gpt/mai memakai image_size, bukan aspect — dipetakan juga dari situ.
  * Rasio tanpa padanan persis (21:9, 4:3, 4:1, ...) diambil yang terdekat.
@@ -2437,7 +2448,8 @@ export interface NexabotImageResilientOptions {
  * web nexabot.id): submit {prompt, aspect, references, model?} → poll → unduh
  * sebagai blob. Menerima cookie sesi, API key, maupun kunci server (tiket).
  * Dipakai langsung untuk sesi cookie (yang tidak bisa memakai /image sinkron)
- * dan sebagai fallback generateNexabotImageResilient saat mesin sinkron mati.
+ * dan sebagai fallback generateNexabotImageResilient saat mesin sinkron mati
+ * atau menolak kredensial.
  */
 export async function generateNexabotGptImageJob(
   params: NexabotImageParams,
@@ -2473,7 +2485,9 @@ export async function generateNexabotGptImageJob(
     if (errSubmit instanceof NexabotAppSessionError || errSubmit instanceof NexabotThrottleError) throw errSubmit
     const pesan = String(errSubmit?.message || '')
     if (isNexabotImageEngineError(pesan)) throw errSubmit
-    if (/cookie kedaluwarsa|API key tidak valid/i.test(pesan)) throw errSubmit
+    // Penolakan kredensial juga langsung dilempar: mengulang tanpa `model`
+    // tidak akan memperbaiki kunci/cookie yang ditolak upstream.
+    if (isNexabotCredentialRejection(pesan)) throw errSubmit
     // Model tertentu mungkin belum didukung mesin job — ulang tanpa `model`
     // (upstream memakai default GPT Image 2.5) supaya tetap ada hasil.
     onLog?.(`⚠️ Model ${model} ditolak mesin job (${pesan.slice(0, 90)}) — memakai default GPT Image 2.5...`)
@@ -2503,8 +2517,10 @@ export async function generateNexabotGptImageJob(
 /**
  * generateNexabotImage + fallback otomatis ke jalur job /api/v1/gpt-image
  * ketika mesin sinkron /api/v1/image mati (HTTP 5xx "image engine
- * initialization failed"). Throttle & sesi app diteruskan apa adanya supaya
- * pemanggil (runWithNexabotThrottleRetry) tetap bisa mengulang.
+ * initialization failed") ATAU menolak kredensial (HTTP 401/403 — kunci
+ * server ditolak, API key tidak valid, cookie kedaluwarsa). Throttle & sesi
+ * app diteruskan apa adanya supaya pemanggil (runWithNexabotThrottleRetry)
+ * tetap bisa mengulang.
  */
 export async function generateNexabotImageResilient(
   params: NexabotImageParams,
@@ -2516,10 +2532,17 @@ export async function generateNexabotImageResilient(
     return await generateNexabotImage(params, authOverride)
   } catch (err: any) {
     if (err instanceof NexabotAppSessionError || err instanceof NexabotThrottleError) throw err
-    if (!isNexabotImageEngineError(err?.message)) throw err
+    const mesinMati = isNexabotImageEngineError(err?.message)
+    const kredensialDitolak = isNexabotCredentialRejection(err?.message)
+    if (!mesinMati && !kredensialDitolak) throw err
 
     const model = params.model || 'nano_banana_2'
-    onLog?.(`⚠️ Mesin /api/v1/image mati (${String(err?.message || '').slice(0, 90)}) — beralih ke jalur job GPT Image (model tetap ${model})...`)
+    // Tiket/deduksi yang sama dipakai ulang secara sah di jalur fallback
+    // (authOverride yang sama diteruskan ke generateNexabotGptImageJob) —
+    // tidak ada potongan kedua; refund saat gagal tetap jalan di pemanggil.
+    onLog?.(mesinMati
+      ? `⚠️ Mesin /api/v1/image mati (${String(err?.message || '').slice(0, 90)}) — beralih ke jalur job GPT Image (model tetap ${model})...`
+      : `⚠️ /api/v1/image menolak kredensial (${String(err?.message || '').slice(0, 90)}) — beralih ke jalur job GPT Image (model tetap ${model})...`)
 
     const hasil = await generateNexabotGptImageJob(params, authOverride, opts)
     return { ...hasil, viaJobFallback: true }
