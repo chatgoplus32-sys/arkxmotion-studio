@@ -12,6 +12,7 @@ import { claimChargeTicket, noteChargeTicketJob, releaseChargeTicket } from '../
 import { autoRefundUsage } from '../lib/autoRefund.js'
 import { rhBuildRunBody, rhRunOptions } from '../lib/runninghubOpenApi.js'
 import { assertAllowedCleanVideoUrl, isSafeTaskId } from '../lib/ssrfGuard.js'
+import { WATERMARK_CLEANED_DIR as WATERMARK_OUTPUT_DIR } from '../lib/mediaStorage.js'
 import {
   rhPoolCandidates,
   rhPoolMarkFailure,
@@ -40,7 +41,6 @@ function lepasKlaimDanKembalikanSaldo(usageId: number, sebab: string) {
 
 // ── Watermark Cleaner ─────────────────────────────────────────────────────
 const PYTHON_SCRIPT = join(process.cwd(), 'python', 'watermark_cleaner', 'cli.py')
-const WATERMARK_OUTPUT_DIR = join(process.cwd(), 'data', 'watermark_cleaned')
 // Dedupe pipeline per taskId: poll berturut-turut (setiap 5 detik) bisa
 // men-trigger pembersihan berkali-kali — prosesnya berbagi file raw dan
 // hasil bersih yang sama, jadi poll berikutnya cukup menunggu yang berjalan.

@@ -254,7 +254,7 @@ test('HTTP seavi: refund ganda → hanya satu yang mengkredit', async () => {
 
 test('HTTP seavi: refund usage milik orang lain → 404', async () => {
   db.prepare("INSERT INTO users (id, email, password, name, role, approved) VALUES (2, 'lain@test.local', 'x', 'User Lain', 'user', 1)").run()
-  const other = db.prepare("INSERT INTO seavi_usage (user_id, model, cost, batch_id, status) VALUES (2, 'model-uji', 100, 'batch-lain', 'used')").run()
+  db.prepare("INSERT INTO seavi_usage (user_id, model, cost, batch_id, status) VALUES (2, 'model-uji', 100, 'batch-lain', 'used')").run()
   const { status } = await api('POST', '/api/seavi/refund', { token: userToken, body: { batch_id: 'batch-lain' } })
   assert.equal(status, 404)
 })

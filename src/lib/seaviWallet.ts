@@ -5,6 +5,7 @@
 //
 // Dipakai halaman /topup/seavi dan alur generate (Image to Video, Edit Image,
 // Video Upscaler).
+import { rememberPendingCharge } from './pendingCharges'
 const API = '/api/seavi'
 
 /** Satu paket token (harga & isi efektif versi server). */
@@ -105,6 +106,14 @@ export async function chargeSeaviWallet(
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.error || 'Gagal memotong token Seavi')
+  // Simpan pasangan potongan → jobId untuk jaring pengaman tab-mati (P1-1):
+  // fondasi resume Seavi di masa depan; sweeper server yang me-refund.
+  // Best-effort — cermin dirghiWallet.ts.
+  rememberPendingCharge('seavi', {
+    usageId: typeof data.usage_id === 'number' && data.usage_id > 0 ? data.usage_id : undefined,
+    batchId: batch,
+    model,
+  })
   const balance = data.tokens ?? data.balance ?? 0
   return {
     balance,

@@ -8,6 +8,7 @@
 // Dipakai halaman /topup/runninghub dan alur generate (lewat runninghubProxy).
 import { useEffect, useState } from 'react'
 import { useAuthStore } from '@/stores/authStore'
+import { rememberPendingCharge } from './pendingCharges'
 const API = '/api/runninghub-wallet'
 
 export interface RunninghubWallet {
@@ -70,6 +71,14 @@ export async function chargeRunninghubWallet(
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.error || 'Gagal memotong saldo RunningHub')
+  // Simpan pasangan potongan → jobId untuk jaring pengaman tab-mati (P1-1):
+  // fondasi resume RunningHub di masa depan; sweeper server yang me-refund.
+  // Best-effort — cermin dirghiWallet.ts.
+  rememberPendingCharge('runninghub', {
+    usageId: typeof data.usage_id === 'number' && data.usage_id > 0 ? data.usage_id : undefined,
+    batchId: batch,
+    model,
+  })
   return {
     balance: Number(data.balance) || 0,
     deducted: data.deducted ?? 0,

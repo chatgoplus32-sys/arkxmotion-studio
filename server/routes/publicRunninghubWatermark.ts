@@ -3,6 +3,7 @@ import { spawn } from 'child_process'
 import { join, resolve, sep } from 'path'
 import { existsSync, mkdirSync, statSync } from 'fs'
 import { authenticateToken } from '../middleware/auth.js'
+import { WATERMARK_CLEANED_DIR as WATERMARK_OUTPUT_DIR } from '../lib/mediaStorage.js'
 import {
   assertAllowedCleanVideoUrl,
   isSafeTaskId,
@@ -13,7 +14,6 @@ const router = Router()
 
 // ── Konfigurasi ──────────────────────────────────────────────────────
 const PYTHON_SCRIPT = join(process.cwd(), 'python', 'watermark_cleaner', 'cli.py')
-const WATERMARK_OUTPUT_DIR = join(process.cwd(), 'data', 'watermark_cleaned')
 
 if (!existsSync(WATERMARK_OUTPUT_DIR)) {
   mkdirSync(WATERMARK_OUTPUT_DIR, { recursive: true })
