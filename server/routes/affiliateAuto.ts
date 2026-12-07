@@ -1,6 +1,8 @@
 import { Router, Response } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
+import { potongSaldoNexabotServer } from '../routes/nexabotWallet.js'
+import { isAdminUser } from '../lib/nexabotChargeTicket.js'
 import {
   bacaBulkRunUntukKlien,
   buatBulkRun,
@@ -197,9 +199,22 @@ export function batasCampaignError(userId: number, productId: number): BatasErro
   return null
 }
 
-/** Jumlah varian script yang dibuat user hari ini (jam server). */
+/** Jumlah varian script yang dibuat user hari ini (jam server).
+ *  Dihitung dari tabel pemakaian harian, BUKAN dari varian yang masih ada:
+ *  menghapus varian tidak mengembalikan kuota (P1-1, audit 7 Des 2026 —
+ *  dulu dihitung dari affiliate_auto_variant.created_at, jadi buat 20 →
+ *  hapus semua → buat 20 lagi lolos terus). */
 export function hitungScriptHariIni(userId: number): number {
-  return (db.prepare("SELECT COUNT(*) n FROM affiliate_auto_variant WHERE user_id = ? AND date(created_at) = date('now')").get(userId) as { n: number }).n
+  const row = db.prepare("SELECT jumlah FROM affiliate_auto_daily_usage WHERE user_id = ? AND hari = date('now') AND jenis = 'script'").get(userId) as any
+  return row?.jumlah ?? 0
+}
+
+export function catatScriptHariIni(userId: number, jumlah: number): void {
+  db.prepare(
+    `INSERT INTO affiliate_auto_daily_usage (user_id, hari, jenis, jumlah)
+     VALUES (?, date('now'), 'script', ?)
+     ON CONFLICT(user_id, hari, jenis) DO UPDATE SET jumlah = jumlah + excluded.jumlah`,
+  ).run(userId, jumlah)
 }
 
 /** Cek batas generate script harian (429 kalau jumlah baru melewati batas). */
@@ -399,7 +414,7 @@ router.post('/campaigns/:id/scripts', authenticateToken, (req: AuthRequest, res:
   // disimpan sebagai draft lalu menghabiskan generate di antrean.
   const tidakLengkap = varianScriptError(variants)
   if (tidakLengkap) return res.status(400).json({ error: tidakLengkap })
-  // P1-6: batas generate script harian (dihitung dari varian yang dibuat hari ini).
+  // P1-6: batas generate script harian (dihitung dari tabel pemakaian harian).
   const batasScript = batasScriptError(req.user!.id, variants.length)
   if (batasScript) return res.status(batasScript.status).json({ error: batasScript.error })
   const insert = db.prepare(
@@ -413,6 +428,10 @@ router.post('/campaigns/:id/scripts', authenticateToken, (req: AuthRequest, res:
         teks(v?.caption, 3000), teks(v?.hashtags, 1000), teks(v?.video_prompt, 3000))
       ids.push(Number(info.lastInsertRowid))
     }
+    // P1-1: catat pemakaian di transaksi yang sama dengan INSERT varian —
+    // kalau insert gagal, kuota tidak tercatat; dan menghapus varian nanti
+    // tidak mengembalikan kuota.
+    catatScriptHariIni(req.user!.id, variants.length)
   })
   tx()
   const rows = db.prepare(
@@ -460,9 +479,24 @@ function varianMilik(userId: number, id: number) {
   return db.prepare('SELECT * FROM affiliate_auto_variant WHERE id = ? AND user_id = ?').get(id, userId) as any
 }
 
-/** Tandai varian mulai digenerate (-> generating). `done` boleh di-start
- *  lagi (generate ulang); hanya `generating` yang ditolak supaya tidak
- *  ada dua generate untuk varian yang sama. */
+/** Hasil POST /start: gagal (dengan status HTTP + pesan) atau berhasil
+ *  dengan tiket pembayaran untuk submit ke relay. */
+type HasilStart =
+  | { ok: false; status: number; error: string; balance?: number; required?: number; packages?: unknown }
+  | { ok: true; usageId: number | null; balance: number | null; deducted: number | null }
+
+/** Tandai varian mulai digenerate (-> generating) sekaligus potong saldo
+ *  NexaBot di server, lalu kembalikan `usage_id` sebagai tiket submit ke
+ *  relay. Dulu /start hanya mencatat kuota, wallet dipotong browser
+ *  sesudahnya — charge gagal (saldo kurang, jaringan putus) berarti kuota
+ *  hangus 1 (P1-2, audit 7 Des 2026). Sekarang urutannya dibalik: potong
+ *  dulu, baru catat kuota + ubah status, semua dalam satu transaksi.
+ *  Charge gagal dijawab 400 TANPA menyentuh kuota maupun status; cap
+ *  harian penuh dijawab 429 TANPA memotong saldo. Admin tidak dipotong
+ *  (sama seperti antrean bulk); `usage_id` null. Relay tetap menolak
+ *  submit tanpa tiket (402) — tidak ada jalur video gratis.
+ *  `done` boleh di-start lagi (generate ulang); hanya `generating` yang
+ *  ditolak supaya tidak ada dua generate untuk varian yang sama. */
 router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Response) => {
   const id = idValid(req.params.id)
   const milik = id ? varianMilik(req.user!.id, id) : null
@@ -470,16 +504,53 @@ router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Re
   if (milik.status === 'generating') {
     return res.status(400).json({ error: 'Varian sedang digenerate' })
   }
-  // P1-6: batas generate video harian — dicek di sini (sebelum charge
-  // wallet di frontend) dan dicatat bersamaan dengan perubahan status.
-  // Tanpa await di antara cek dan catat, jadi tidak ada celah race.
-  const batasVideo = batasVideoError(req.user!.id)
-  if (batasVideo) return res.status(batasVideo.status).json({ error: batasVideo.error })
-  catatVideoHariIni(req.user!.id)
-  db.prepare(
-    "UPDATE affiliate_auto_variant SET status = 'generating', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
-  ).run(id, req.user!.id)
-  res.json({ variant: varianMilik(req.user!.id, id) })
+  // Model hanya menentukan tarif (i2v/t2v sama-sama tarif standar) dan
+  // dicatat di baris usage; nilai selain itu dianggap t2v.
+  const model = req.body?.model === 'i2v' ? 'i2v' : 't2v'
+  // P1-6 + P1-2 (+ P2-12): cek cap, potong wallet, catat pemakaian, ubah
+  // status — satu transaksi sinkron tanpa await di antaranya, jadi tidak
+  // ada celah race dan tidak ada keadaan setengah jalan kalau proses mati.
+  const hasil: HasilStart = db.transaction(() => {
+    const batasVideo = batasVideoError(req.user!.id)
+    if (batasVideo) return { ok: false as const, status: batasVideo.status, error: batasVideo.error }
+    let usageId: number | null = null
+    let balance: number | null = null
+    let deducted: number | null = null
+    if (!isAdminUser(req.user!.id)) {
+      const potong = potongSaldoNexabotServer(req.user!.id, model)
+      if (potong.ok === false) {
+        return {
+          ok: false as const,
+          status: 400,
+          error: potong.error,
+          balance: potong.balance,
+          ...(potong.required !== undefined ? { required: potong.required } : {}),
+          packages: potong.packages,
+        }
+      }
+      usageId = potong.hasil.usageId
+      balance = potong.hasil.balance
+      deducted = potong.hasil.deducted
+    }
+    catatVideoHariIni(req.user!.id)
+    db.prepare(
+      "UPDATE affiliate_auto_variant SET status = 'generating', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+    ).run(id, req.user!.id)
+    return { ok: true as const, usageId, balance, deducted }
+  })()
+  if (hasil.ok === false) {
+    return res.status(hasil.status).json({
+      error: hasil.error,
+      ...(hasil.balance !== undefined ? { balance: hasil.balance } : {}),
+      ...(hasil.required !== undefined ? { required: hasil.required } : {}),
+      ...(hasil.packages !== undefined ? { packages: hasil.packages } : {}),
+    })
+  }
+  res.json({
+    variant: varianMilik(req.user!.id, id),
+    usage_id: hasil.usageId,
+    ...(hasil.balance !== null ? { balance: hasil.balance, deducted: hasil.deducted } : {}),
+  })
 })
 
 /** URL hasil yang diizinkan untuk menandai varian selesai: file hasil yang

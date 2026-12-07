@@ -3,7 +3,7 @@ import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
-import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
+import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
 import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, validasiDaftarVarian, varianScriptTidakLengkap } from '../src/lib/affiliateAuto.ts'
 
 after(() => bersihkanTempDb())
@@ -317,7 +317,7 @@ test('batas 10 campaign per produk', () => {
   assert.equal(batasCampaignError(u, p2), null)
 })
 
-test('batas 20 script per hari dihitung dari varian hari ini', () => {
+test('batas 20 script per hari dicatat di tabel pemakaian (hapus varian tidak mengembalikan kuota)', () => {
   assert.equal(MAKS_SCRIPT_PER_HARI, 20)
   const u = buatUserBatas('script@test.local')
   const p = buatProdukBatas(u, 'https://shopee.co.id/x')
@@ -325,15 +325,25 @@ test('batas 20 script per hari dihitung dari varian hari ini', () => {
   assert.equal(hitungScriptHariIni(u), 0)
   assert.equal(batasScriptError(u, 20), null)
   assert.equal(batasScriptError(u, 21)?.status, 429)
+  // Simulasi handler POST /scripts: varian disimpan + pemakaian dicatat.
   for (let i = 0; i < 19; i++) buatVarianBatas(u, c, `H${i}`)
+  catatScriptHariIni(u, 19)
   assert.equal(hitungScriptHariIni(u), 19)
   assert.equal(batasScriptError(u, 1), null)
   assert.equal(batasScriptError(u, 2)?.status, 429)
   assert.match(batasScriptError(u, 2)?.error || '', /maks 20 varian per hari/)
-  // Varian kemarin tidak dihitung.
-  db.prepare("UPDATE affiliate_auto_variant SET created_at = datetime('now', '-1 day') WHERE user_id = ?").run(u)
+  // P1-1: hapus semua varian — kuota TIDAK kembali. Dulu hitungan dari
+  // varian yang masih ada, jadi hapus = reset limit.
+  db.prepare('DELETE FROM affiliate_auto_variant WHERE user_id = ?').run(u)
+  assert.equal(hitungScriptHariIni(u), 19)
+  assert.equal(batasScriptError(u, 2)?.status, 429)
+  // Pemakaian kemarin tidak dihitung.
+  db.prepare("UPDATE affiliate_auto_daily_usage SET hari = date('now', '-1 day') WHERE user_id = ? AND jenis = 'script'").run(u)
   assert.equal(hitungScriptHariIni(u), 0)
   assert.equal(batasScriptError(u, 20), null)
+  // User lain tidak terpengaruh.
+  const u2 = buatUserBatas('script2@test.local')
+  assert.equal(batasScriptError(u2, 20), null)
 })
 
 test('batas 30 video per hari dicatat di tabel pemakaian harian', () => {
@@ -366,10 +376,17 @@ test('route menegakkan batas P1-6 di server', () => {
   assert.match(route, /batasScriptError\(req\.user!\.id, variants\.length\)/)
   assert.match(route, /batasVideoError\(req\.user!\.id\)/)
   assert.match(route, /catatVideoHariIni\(req\.user!\.id\)/)
-  // Batas video dicek di /start sebelum status diubah ke generating —
-  // frontend memotong saldo setelah /start berhasil, jadi yang ke-31
-  // ditolak sebelum charge wallet.
+  // P1-1: pembuatan script dicatat di tabel pemakaian dalam transaksi yang
+  // sama dengan INSERT varian — hapus varian tidak mengembalikan kuota.
+  assert.match(route, /catatScriptHariIni\(req\.user!\.id, variants\.length\)/)
+  // Batas video dicek di /start sebelum status diubah ke generating.
+  // P1-2: /start memotong saldo di server SEBELUM mencatat kuota —
+  // charge gagal (saldo kurang) dijawab 400 tanpa menyentuh kuota, dan
+  // tiket submit (usage_id) dikembalikan ke frontend.
   const mulai = route.slice(route.indexOf("router.post('/variants/:id/start'"))
   assert.ok(mulai.indexOf('batasVideoError') < mulai.indexOf("status = 'generating'"))
+  assert.ok(mulai.indexOf('potongSaldoNexabotServer') < mulai.indexOf("status = 'generating'"))
+  assert.ok(mulai.indexOf('potongSaldoNexabotServer') < mulai.indexOf('catatVideoHariIni'))
+  assert.match(mulai, /usage_id/)
   assert.match(baca('server/db.ts'), /affiliate_auto_daily_usage/)
 })
