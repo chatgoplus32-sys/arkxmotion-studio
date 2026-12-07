@@ -64,6 +64,7 @@ import {
   type DracinScene,
   type DracinTokoh,
 } from '@/lib/omniScript';
+import { buatVoiceoverDracinNexabot } from '@/lib/dracinTts';
 import { useAuthStore } from '@/stores/authStore';
 import { Lightbulb, FileText, Image as ImageIcon, Sparkles, Loader2, Check, Copy, X, ArrowRight, ArrowLeft, PlayCircle, List, Trash2, AlertCircle, Video, ScanSearch, Upload, ShoppingBag, Plus, Zap, ImagePlay, KeyRound, Lock } from 'lucide-react';
 
@@ -1447,10 +1448,17 @@ Aturan:
   // Loop berurutan atas index scene yang diminta; gabung otomatis bila SEMUA
   // scene berhasil (termasuk hasil retry). State di-update papan ke papan.
   //
-  // Khusus Narasi Bebas, voice-over TTS disiapkan SEBELUM video dibuat. Jadi
-  // bila TTS gagal/kuota habis, saldo video belum terpotong. Semua scene
-  // memakai voice + delivery natural yang sama, lalu audio bawaan tiap video
-  // diganti dengan TTS tersebut.
+  // Voice-over TTS disiapkan SEBELUM video dibuat. Jadi bila TTS gagal,
+  // saldo video belum terpotong.
+  // - Narasi Bebas: /api/tts (Gemini) dengan voice + delivery natural yang
+  //   sama untuk semua scene.
+  // - Dracin: NexaBot TTS (mode 'tts', suara tokoh yang berbicara) lewat
+  //   buatVoiceoverDracinNexabot — kuota Google TIDAK dipakai untuk voice
+  //   over Dracin; Gemini hanya untuk skrip/prompt/tokoh. TIDAK ADA
+  //   fallback ke /api/tts bila NexaBot gagal: scene gagal dengan pesan
+  //   jelas dan saldo TTS-nya dikembalikan. Biaya: 1 potongan saldo
+  //   NexaBot per scene (gratis bila Unlimited/admin), di luar potongan
+  //   video per scene.
   const runOmniBatchLoop = async (indexes: number[], base: OmniBatchScene[]) => {
     const total = omniScenes.length;
     const next = base.map(b => ({ ...b }));
@@ -1515,15 +1523,27 @@ Aturan:
           next[i] = { ...next[i], status: 'running', error: undefined };
           setOmniBatch([...next]);
           const voiceScene = suaraUntukSceneBatch(scene);
-          setOmniBatchStatus(`Scene ${i + 1}/${total}: menyiapkan suara ${omniScenesSource === 'dracin' ? `tokoh (${voiceScene})` : `narator tetap (${voiceScene})`}, natural…`);
+          const dracin = omniScenesSource === 'dracin';
+          setOmniBatchStatus(`Scene ${i + 1}/${total}: menyiapkan suara ${dracin ? `tokoh (${voiceScene}, NexaBot)` : `narator tetap (${voiceScene})`}, natural…`);
           try {
-            audioScene.set(i, await buatVoiceoverNarasi(scene.voiceover, voiceScene));
+            // Dracin: voice over lewat NexaBot TTS (saldo NexaBot, bukan
+            // kuota Google). Narasi Bebas: tetap /api/tts (Gemini).
+            audioScene.set(i, dracin
+              ? await buatVoiceoverDracinNexabot(
+                scene.voiceover,
+                voiceScene,
+                authToken ?? '',
+                authUser?.role === 'admin',
+                {},
+                (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
+              )
+              : await buatVoiceoverNarasi(scene.voiceover, voiceScene));
             next[i] = { ...next[i], status: 'idle', error: undefined };
           } catch (e: any) {
             next[i] = {
               ...next[i],
               status: 'error',
-              error: e?.message || 'Voice-over tetap gagal dibuat.',
+              error: e?.message || (dracin ? 'Voice over NexaBot gagal dibuat.' : 'Voice-over tetap gagal dibuat.'),
             };
           }
           setOmniBatch([...next]);
@@ -3278,7 +3298,7 @@ ATURAN MUTLAK:
                   {loadingOmni && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniStatus}</p><p className="text-xs mt-2 leading-relaxed">Biarkan tab terbuka. Generasi bisa memerlukan beberapa menit; 15 detik adalah durasi hasil video. Tidak ada retry generasi otomatis.</p></div>}
                   {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}</p><p className="text-xs mt-2 leading-relaxed">Generate berurutan per scene; tiap scene = 1 potongan saldo. Setelah semua jadi, video digabung otomatis via ffmpeg. Biarkan tab terbuka.</p></div>}
                   <div className="mt-4 text-xs text-slate-500 leading-relaxed space-y-2">
-                    <p>Video dibuat lewat <strong>relay NexaBot</strong> dengan kunci server; biayanya dipotong dari saldo NexaBot Anda per video (gratis bila paket Unlimited / admin). Jika narasi scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (N × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — narasi &amp; prompt scene disusun lewat <button onClick={() => { loadAiStatus(); setAiSettingsOpen(true); }} className="text-indigo-600 font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
+                    <p>Video dibuat lewat <strong>relay NexaBot</strong> dengan kunci server; biayanya dipotong dari saldo NexaBot Anda per video (gratis bila paket Unlimited / admin). Di mode Dracin, suara tokoh tiap scene juga dibuat lewat NexaBot TTS (1 potongan saldo per scene, di luar potongan video) — kuota Google tidak dipakai untuk voice over Dracin. Jika narasi scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (N × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — narasi &amp; prompt scene disusun lewat <button onClick={() => { loadAiStatus(); setAiSettingsOpen(true); }} className="text-indigo-600 font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
                     <p>Setiap pembuatan video meminta konfirmasi dan memotong saldo satu kali; bila gagal, saldo dikembalikan otomatis. Hasil disimpan permanen di server. <a href="https://nexabot.id/api-docs" target="_blank" rel="noopener noreferrer" className="text-indigo-600 font-bold hover:text-indigo-800">Dokumentasi NexaBot ↗</a></p>
                   </div>
                 </div>

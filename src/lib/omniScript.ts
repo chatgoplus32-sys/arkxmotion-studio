@@ -512,6 +512,15 @@ export function suaraUntukSpeakerDracin(bible: DracinBible, speaker?: string): N
 }
 
 /**
+ * Penegasan jalur suara Dracin (Isabella, 2026-12-08): Google (Gemini) HANYA
+ * untuk skrip, prompt, dan tokoh; voice over + lip sync semuanya lewat
+ * NexaBot. Ditempel ke CONTOH_DIALOG_DRACIN supaya masuk ke SEMUA prompt
+ * Dracin (episode pertama, continue, perbaikan dialog, konteks continue)
+ * — satu sumber kebenaran, bukan tempelan di satu jalur saja.
+ */
+export const PENEGASAN_LIPSYNC_NEXABOT_DRACIN = `JALUR SUARA: dialog ini diteruskan ke lip sync NexaBot — diucapkan dengan suara tokoh yang berbicara, BUKAN dibacakan narator Google. Tulis dialog yang wajar diucapkan dan disinkronkan ke gerakan bibir tokoh: kalimat langsung, natural, tanpa arahan suara atau narasi tambahan.`
+
+/**
  * Contoh few-shot dialog Dracin: pola yang BENAR dan yang DILARANG.
  * Dipakai prompt Gemini (episode pertama + continue + perbaikan dialog)
  * dan konteks continue — satu sumber kebenaran supaya contohnya tidak
@@ -528,7 +537,9 @@ CONTOH NARASI YANG DILARANG — JANGAN PERNAH tulis seperti ini:
 - "Keesokan harinya, kontrak itu terbakar."
 - "Suatu hari, Nara bertemu Arka di sebuah kafe."
 - "Arka adalah CEO muda yang dingin dan berkuasa."
-UJI SETIAP VOICEOVER: bisakah kalimat ini diucapkan langsung oleh pembicara kepada lawan bicaranya? Kalau tidak bisa — kalau kalimatnya menceritakan adegan dari luar — itu narasi, dan DILARANG.`
+UJI SETIAP VOICEOVER: bisakah kalimat ini diucapkan langsung oleh pembicara kepada lawan bicaranya? Kalau tidak bisa — kalau kalimatnya menceritakan adegan dari luar — itu narasi, dan DILARANG.
+
+${PENEGASAN_LIPSYNC_NEXABOT_DRACIN}`
 
 /**
  * Apakah sebuah voiceover terdengar seperti narasi penjelasan orang
