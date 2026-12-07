@@ -11,7 +11,9 @@
 //  - error NON-mesin (throttle, sesi app, auth) TIDAK memicu fallback;
 //  - fallback memakai referensi & rasio yang sama;
 //  - model yang diminta TIDAK dikirim ke generator web (endpointnya tidak
-//    menerima field model) — hasil tetap mencatat model yang diminta.
+//    menerima field model) — hasil mencatat model EFEKTIF (Nano Banana Pro
+//    2.1), karena kedua jalur edit ber-referensi selalu Pro 2.1 (dokumen
+//    resmi NexaBot Des 2026).
 import test, { afterEach, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { generateNexabotImageResilient, isNexabotImageEngineError } from '../src/lib/nexabot.js'
@@ -64,7 +66,7 @@ test('mesin sinkron mati (502 engine init) → otomatis beralih ke generator web
   assert.equal(hasil.ok, true)
   assert.equal(hasil.viaJobFallback, true, 'hasil ditandai berasal dari fallback')
   assert.equal(hasil.viaGeneratorsImage, true)
-  assert.equal(hasil.model, 'nano_banana_2')
+  assert.equal(hasil.model, 'nano_banana_pro_2_1', 'hasil mencatat model efektif (Pro 2.1), bukan model yang diminta')
   assert.equal(hasil.creditCost, 0.5)
   assert.equal(hasil.creditBalance, 9.9)
   assert.equal(hasil.url, 'https://cdn.nexabot.id/e.png', 'url akhir dipakai langsung (sinkron, bukan blob)')
@@ -93,7 +95,7 @@ test('model yang diminta tidak dikirim ke generator web (endpoint tanpa field mo
   }, 'nxb_kunci', { poll: pollCepat })
 
   assert.equal(hasil.ok, true)
-  assert.equal(hasil.model, 'nano_banana_2_lite', 'hasil tetap mencatat model yang diminta')
+  assert.equal(hasil.model, 'nano_banana_pro_2_1', 'hasil mencatat model efektif (Pro 2.1), bukan model yang diminta')
   assert.equal(calls.length, 2)
   assert.equal(calls[1].body.model, undefined, 'tidak ada field model di request generator web')
   assert.equal(calls[1].body.aspect, '1:1', 'rasio tetap dikirim apa adanya')

@@ -1604,7 +1604,7 @@ export async function submitNexabotGptImage(
     aspect: params.aspect ?? 2,
     references: (params.references || []).slice(0, GPT_IMAGE_REFERENCES_MAX),
   }
-  // Model dipilih user (11 model 11 Nov 2026). Tidak dikirim saat kosong supaya
+  // Model dipilih user (12 model, Des 2026). Tidak dikirim saat kosong supaya
   // request model lama tidak berubah sama sekali.
   if (params.model) body.model = params.model
 
@@ -2209,27 +2209,37 @@ export async function deleteNexabotVoice(
 
 // ═══════════════════════════════════════════════════════════════
 // Image Generator premium — dokumentasi publik nexabot.id (per 16 Nov 2026)
+// + dokumen resmi POST /api/v1/image (Des 2026, dari Isabella):
+// endpoint ini ADALAH Nano Banana Pro 2.1 (model nano_banana_pro_2_1),
+// sinkron 30–60 detik, 0,5 kredit/gambar, auth API key saja.
+// Edit ber-referensi KUNCINYA Pro 2.1 — text-to-image bebas model apa saja
+// (jalur job). Referensi dikirim upstream sebagai `images` (alias `refs`).
 //
 // POST /api/v1/image (sinkron): menunggu sampai gambar jadi, TIDAK ada
 // job_id/poll/download terpisah — respons berisi url akhir. 0,1 kredit per
 // gambar (tidak ditanggung API Unlimited upstream).
 //
 //   Nano Banana models: aspect (+ resolution untuk nano_banana_2 & pro saja).
+//   Nano Banana Pro 2.1: aspect HANYA enum dokumen (auto, 1:1, 16:9, 9:16,
+//     4:5, 5:4, 3:2, 2:3), tanpa resolution.
 //   GPT Image & MAI models: image_size.
 //   reference_images: data URI atau URL https, maksimum 10.
 // ═══════════════════════════════════════════════════════════════
 
 export const NEXABOT_PREMIUM_IMAGE_MODELS = [
   'nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana',
+  'nano_banana_pro_2_1',
   'gpt_image_2', 'gpt_image_2_5_flare', 'gpt_image_2_5_sunburst',
   'mai_image_26_flash', 'mai_image_26', 'mai_image_25', 'mai_image_25_pro',
 ] as const
 
-export const NANO_IMAGE_MODELS = ['nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana'] as const
+export const NANO_IMAGE_MODELS = ['nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana', 'nano_banana_pro_2_1'] as const
 export const NANO_RESOLUTION_MODELS = ['nano_banana_2', 'nano_banana_pro'] as const
 /** Nano Banana 2 punya rasio sinematik ekstra (4:1, 1:4, 8:1, 1:8). */
 export const NANO_ASPECTS_STANDARD = ['auto', '21:9', '16:9', '3:2', '4:3', '5:4', '1:1', '4:5', '3:4', '2:3', '9:16'] as const
 export const NANO2_EXTRA_ASPECTS = ['4:1', '1:4', '8:1', '1:8'] as const
+/** Enum aspect resmi POST /api/v1/image untuk Nano Banana Pro 2.1 (dokumen resmi Des 2026). */
+export const NANO_PRO21_ASPECTS = ['auto', '1:1', '16:9', '9:16', '4:5', '5:4', '3:2', '2:3'] as const
 export const IMAGE_RESOLUTIONS = ['0.5K', '1K', '2K', '4K'] as const
 export const IMAGE_SIZES = ['landscape_4_3', 'landscape_16_9', 'square_hd', 'square', 'portrait_4_3', 'portrait_16_9', 'auto'] as const
 
@@ -2272,7 +2282,11 @@ export interface NexabotImageResult {
 }
 
 const NANO_ASPECTS_SET = (model: string): readonly string[] =>
-  model === 'nano_banana_2' ? [...NANO_ASPECTS_STANDARD, ...NANO2_EXTRA_ASPECTS] : NANO_ASPECTS_STANDARD
+  model === 'nano_banana_2'
+    ? [...NANO_ASPECTS_STANDARD, ...NANO2_EXTRA_ASPECTS]
+    : model === 'nano_banana_pro_2_1'
+      ? NANO_PRO21_ASPECTS
+      : NANO_ASPECTS_STANDARD
 
 /**
  * Augmentasi prompt edit gambar ber-referensi: perintahkan model menjaga
@@ -2309,9 +2323,11 @@ export function augmentNexabotImageEditPrompt(prompt: string, refCount: number):
  *   /api/generators/image (dipakai halaman nexabot.id/image-generator)
  *   menerima cookie dan membawa `refs`.
  * - Referensi + API key sendiri / kunci server → 'image-sync': /api/v1/image
- *   dengan `reference_images` (kunci server disuntikkan relay dari pool).
- *   Bila /image menolak kredensial, generateNexabotImageResilient beralih
- *   ke 'generators-image' sebagai fallback.
+ *   (kunci server disuntikkan relay dari pool; referensi diteruskan relay
+ *   sebagai `images` sesuai dokumen resmi). Endpoint ini Nano Banana Pro
+ *   2.1 — model yang dipilih dipetakan ke nano_banana_pro_2_1 di
+ *   generateNexabotImageResilient. Bila /image menolak kredensial, fungsi
+ *   itu beralih ke 'generators-image' sebagai fallback.
  */
 export type NexabotImageEditRoute = 'image-sync' | 'generators-image' | 'legacy-job'
 
@@ -2338,7 +2354,7 @@ export async function generateNexabotImage(
   const body: Record<string, unknown> = { prompt: params.prompt, model }
   if (nexabotImageFamily(model) === 'nano') {
     const aspects = NANO_ASPECTS_SET(model)
-    body.aspect = params.aspect && aspects.includes(params.aspect) ? params.aspect : (model === 'nano_banana_2' ? 'auto' : '1:1')
+    body.aspect = params.aspect && aspects.includes(params.aspect) ? params.aspect : (model === 'nano_banana_2' || model === 'nano_banana_pro_2_1' ? 'auto' : '1:1')
     if ((NANO_RESOLUTION_MODELS as readonly string[]).includes(model)) {
       body.resolution = params.resolution && (IMAGE_RESOLUTIONS as readonly string[]).includes(params.resolution) ? params.resolution : '1K'
     }
@@ -2642,8 +2658,13 @@ export async function generateNexabotImageResilient(
   opts: NexabotImageResilientOptions = {},
 ): Promise<NexabotImageResult> {
   const onLog = opts.onLog
+  // Dokumen resmi NexaBot (Des 2026): POST /api/v1/image ADALAH Nano Banana
+  // Pro 2.1 — edit ber-referensi kuncinya model ini. Model yang dipilih di
+  // halaman Edit Image dipetakan ke sini supaya edit tidak 400 bila upstream
+  // memvalidasi model; jalur generator web juga selalu Pro 2.1.
+  const paramsEfektif = { ...params, model: 'nano_banana_pro_2_1' }
   try {
-    return await generateNexabotImage(params, authOverride)
+    return await generateNexabotImage(paramsEfektif, authOverride)
   } catch (err: any) {
     if (err instanceof NexabotAppSessionError || err instanceof NexabotThrottleError) throw err
     const mesinMati = isNexabotImageEngineError(err?.message)
@@ -2659,7 +2680,7 @@ export async function generateNexabotImageResilient(
       ? `⚠️ Mesin /api/v1/image mati (${String(err?.message || '').slice(0, 90)}) — beralih ke generator web (Nano Banana Pro 2.1)...`
       : `⚠️ /api/v1/image menolak kredensial (${String(err?.message || '').slice(0, 90)}) — beralih ke generator web (Nano Banana Pro 2.1)...`)
 
-    const hasil = await generateNexabotGeneratorsImage(params, authOverride)
+    const hasil = await generateNexabotGeneratorsImage(paramsEfektif, authOverride)
     return { ...hasil, viaJobFallback: true }
   }
 }

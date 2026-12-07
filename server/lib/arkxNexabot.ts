@@ -259,7 +259,7 @@ function validateOmniLama(body: Record<string, unknown>): Validation {
   return good('job', payload)
 }
 
-const NANO_MODELS = new Set(['nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana'])
+const NANO_MODELS = new Set(['nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana', 'nano_banana_pro_2_1'])
 const NANO_ASPECTS = ['auto', '21:9', '16:9', '3:2', '4:3', '5:4', '1:1', '4:5', '3:4', '2:3', '9:16']
 const NANO2_ASPECTS = [...NANO_ASPECTS, '4:1', '1:4', '8:1', '1:8']
 const IMAGE_SIZES = ['landscape_4_3', 'landscape_16_9', 'square_hd', 'square', 'portrait_4_3', 'portrait_16_9', 'auto']
