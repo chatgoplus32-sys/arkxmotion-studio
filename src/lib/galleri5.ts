@@ -248,9 +248,14 @@ async function fetchWithRetry(
 }
 
 async function galleri5Api(action: string, params: Record<string, any>): Promise<any> {
+  // Proxy Galleri5 kini wajib login (P0-5): kirim JWT app. Token Galleri5
+  // milik member tetap lewat body.authHeaders seperti sebelumnya.
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const appToken = typeof window === 'undefined' ? null : localStorage.getItem('arkxmotion_token')
+  if (appToken) headers['Authorization'] = `Bearer ${appToken}`
   const res = await fetchWithRetry(GALLERI5_PROXY, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ action, ...params }),
   }, 2, 1500)
   const data = await res.json().catch(() => ({}))

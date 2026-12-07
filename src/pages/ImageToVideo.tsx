@@ -56,6 +56,7 @@ import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/se
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet, type PosbotWallet } from '@/lib/posbotWallet'
 import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet, type DirghiWallet } from '@/lib/dirghiWallet'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
+import { isServerKey } from '@/lib/providerServerKey'
 import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
 import { formatRp } from '@/lib/payment'
 import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
@@ -73,7 +74,7 @@ const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi']
 
 // Bahasa sehari-hari untuk pemilih provider — hindari istilah model/keys mentah.
 const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommended?: boolean }>> = {
-  createpulse: { tagline: 'Paling mudah — langsung bisa dipakai tanpa API key.', recommended: true },
+  createpulse: { tagline: 'Tanpa API key sendiri — generate pakai saldo CreatePulse (wajib login).', recommended: true },
   nexabot: { tagline: 'Bayar per video dengan saldo NexaBot atau Paket Unlimited.' },
   runninghub: { tagline: 'Workflow populer: Seedance dan MiniMax H3 — bayar pakai saldo app (top up) atau API key sendiri.' },
   seavi: { tagline: 'Image to video & multimodal — tanpa API key kalau token Seavi sudah diisi.' },
@@ -1088,12 +1089,20 @@ export default function ImageToVideoPage() {
       addLog(`   → ratio: ${ratio} | duration: ${duration}s`, 'debug', 'createpulse')
       setStatus((s) => ({ ...s, text: 'Submitting to CreatePulse...', pct: 20 }))
 
+      // Relay CreatePulse kini wajib login + tiket pembayaran (P0-3): kirim JWT
+      // app dan usage_id hasil /deduct sebagai X-Provider-Charge. X-API-Key
+      // hanya dikirim kalau member memakai kunci CreatePulse sendiri; kunci
+      // server tidak pernah menyentuh browser.
+      const submitHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      }
+      if (chargeUsageId != null) submitHeaders['X-Provider-Charge'] = String(chargeUsageId)
+      if (apiKey && !isServerKey(apiKey)) submitHeaders['X-API-Key'] = apiKey
+
       const submitRes = await fetch(`${CREATEPULSE_API}?action=generate`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-API-Key': apiKey,
-        },
+        headers: submitHeaders,
         body: JSON.stringify(body),
       })
 
@@ -1118,8 +1127,11 @@ export default function ImageToVideoPage() {
       for (let i = 0; i < maxPolls; i++) {
         await new Promise((r) => setTimeout(r, 4000))
 
+        const pollHeaders: Record<string, string> = { Authorization: `Bearer ${authToken}` }
+        if (apiKey && !isServerKey(apiKey)) pollHeaders['X-API-Key'] = apiKey
+
         const pollRes = await fetch(`${CREATEPULSE_API}?action=status&batchId=${batchId}`, {
-          headers: { 'X-API-Key': apiKey },
+          headers: pollHeaders,
         })
 
         if (!pollRes.ok) {
@@ -1184,6 +1196,7 @@ export default function ImageToVideoPage() {
     if (provider !== 'dirghi' && !prompt.trim()) return 'Prompt harus diisi'
     if (!hasActiveKey && !pakaiKunciServer && provider !== 'roboneo' && provider !== 'createpulse')
       return `Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider].name}`
+    if (provider === 'createpulse' && !authToken) return 'Login dulu untuk memakai CreatePulse'
     if (provider === 'createpulse' && user?.role !== 'admin' && cpBalance < cpCost(currentModel?.apiModel)) return 'Saldo CreatePulse tidak cukup. Top up minimal Rp 10.000'
     // NexaBot: paket aktif untuk mode ini = gratis, jadi cek saldo hanya saat tidak aktif.
     if (provider === 'nexabot' && user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK))
