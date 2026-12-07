@@ -31,6 +31,13 @@
 # skrip root, public/sw.js, vite.config.ts, shared/) berada di luar semua
 # tsconfig, dan `tsc -b` tidak memeriksa folder server/. Gerbang 1, 1b, dan 2
 # di atas menutup celah itu.
+#
+# Dua langkah SSH (7 Des 2026): dulu satu langkah dengan command_timeout
+# 30m untuk SEMUA fase; deploy PR #51/#52 gagal 3× karena timeout itu habis
+# (log menunjuk ke fase npm ci di VPS 1,9Gi; full suite lokal tidak
+# menggantung — 1161 test, 3m39s). Sekarang fase 1 (sinkron kode + npm ci)
+# dan fase 2 (gerbang + build + restart) punya anggaran sendiri: 30m + 45m,
+# job 80m, supaya satu fase yang lambat tidak memakan jatah fase lain.
 # ============================================================
 name: Deploy to VPS
 
@@ -47,7 +54,8 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    # 30m (langkah 1) + 45m (langkah 2) = 75m, + jeda antar-langkah.
+    timeout-minutes: 80
     permissions:
       contents: read
       issues: write
@@ -69,19 +77,25 @@ jobs:
       WEAVY_BRIDGE_MODE: "1"
 
     steps:
-      - name: Deploy ke VPS via SSH
+      # Langkah 1 dari 2 (7 Des 2026): dulu satu langkah SSH dengan
+      # command_timeout 30m untuk SEMUA fase; deploy PR #51/#52 gagal 3×
+      # karena timeout itu habis (log menunjuk ke fase npm ci di VPS 1,9Gi;
+      # full suite lokal tidak menggantung). Sekarang fase 1 (sinkron kode
+      # + npm ci) dan fase 2 (gerbang + build + restart) punya anggaran
+      # sendiri — 30m + 45m — supaya satu fase yang lambat tidak memakan
+      # jatah fase lain, dan log GitHub langsung menunjukkan fase mana
+      # yang gagal.
+      - name: Siapkan kode & dependencies di VPS
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           password: ${{ secrets.VPS_PASSWORD }}
           envs: VELIANPAY_BASE_URL,VELIANPAY_API_KEY,VELIANPAY_ENABLED,VELIANPAY_CALLBACK_URL,VELIANPAY_WEBHOOK_SECRET,SMTP_HOST,SMTP_PORT,SMTP_USER,SMTP_PASS,SMTP_SECURE,MAIL_FROM,APP_URL,WEAVY_PROXY_URL,WEAVY_FIREBASE_API_KEY,WEAVY_BRIDGE_MODE
-          # Gerbang 1 (check-undefined.mjs) menyisir ratusan file dan di VPS
-          # butuh ~8,5 menit; bersama npm ci + seluruh suite test total bisa
-          # melewati 12 menit. 12m memotong deploy di tengah test (30 Nov &
-          # 2 Des 2026), jadi naikkan ke 20m. 20m lalu terpotong lagi saat
-          # npm ci butuh retry + swap (OOM killer 2 Des 2026), jadi 30m.
-          # Timeout job (25m) ikut dinaikkan ke 35m.
+          # Riwayat: 12m memotong deploy di tengah test (30 Nov & 2 Des
+          # 2026) → 20m; 20m terpotong saat npm ci butuh retry + swap
+          # (OOM killer 2 Des 2026) → 30m. 30m pun habis 3× di PR #51/#52
+          # (7 Des 2026) — makanya fase ini sekarang berdiri sendiri.
           command_timeout: 30m
           script: |
             set -e
@@ -167,25 +181,51 @@ jobs:
             for f in node_modules/tsx/dist/preflight.cjs node_modules/.bin/tsx node_modules/vite/package.json node_modules/express/package.json; do
               [ -f "$f" ] || NODE_MODULES_SEHAT=0
             done
+            # Cap waktu di sekitar pemeriksaan + install, supaya log deploy
+            # berikutnya langsung menunjukkan fase mana yang menghabiskan waktu
+            # (7 Des 2026: timeout 30m habis tanpa jejak fase mana yang macet).
+            echo "   [$(date +%H:%M:%S)] Memeriksa node_modules (lock + file kritis + npm ls)..."
             if [ -f node_modules/.deploy-lock-hash ] && [ "$(cat node_modules/.deploy-lock-hash)" = "$LOCK_HASH" ] && [ "$NODE_MODULES_SEHAT" = 1 ] && npm ls --depth=0 >/dev/null 2>&1; then
               echo "♻️  node_modules sudah cocok dengan lockfile — npm ci dilewati (hemat RAM)"
             else
+              # Alasan skip gagal dicetak supaya tidak perlu menebak lagi.
+              echo "   npm ci tidak dilewati: lock tersimpan=$(cat node_modules/.deploy-lock-hash 2>/dev/null || echo '(tidak ada)'), lock sekarang=$LOCK_HASH, node_modules sehat=$NODE_MODULES_SEHAT"
               # --prefer-offline memakai cache npm di VPS (puncak memori lebih rendah).
+              echo "   [$(date +%H:%M:%S)] Mulai npm ci..."
               if ! npm ci --no-audit --no-fund --prefer-offline; then
-                echo "⚠️  npm ci gagal (kemungkinan OOM) — fallback npm install inkremental..."
+                echo "⚠️  npm ci gagal [$(date +%H:%M:%S)] (kemungkinan OOM) — fallback npm install inkremental..."
                 if [ -n "$SUDO" ]; then $SUDO sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches' || true; fi
                 sleep 5
                 npm_config_maxsockets=3 npm install --no-audit --no-fund --prefer-offline
                 npm prune --no-audit --no-fund >/dev/null 2>&1 || true
               fi
+              echo "   [$(date +%H:%M:%S)] npm ci selesai, verifikasi pohon dependensi (npm ls)..."
               if ! npm ls --depth=0 >/dev/null 2>&1; then
                 echo "❌ node_modules tidak lengkap / tidak cocok dengan lockfile — deploy dibatalkan"
                 exit 1
               fi
+              echo "   [$(date +%H:%M:%S)] npm ls OK."
               echo "$LOCK_HASH" > node_modules/.deploy-lock-hash
             fi
+            echo "   [$(date +%H:%M:%S)] Dependencies siap."
 
-            echo "🧹 Ruang disk sebelum test & build..."
+            echo "✅ Kode & dependencies siap pada $(date)"
+
+      - name: Gerbang test, build & restart di VPS
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          # Anggaran sendiri 45m (7 Des 2026): gerbang + build + smoke +
+          # restart di VPS ditaksir ~27–28 menit. Tidak butuh `envs`:
+          # kredensial .env sudah diselaraskan di langkah 1.
+          command_timeout: 45m
+          script: |
+            set -e
+            cd /opt/arkxmotion-studio
+
+            echo "🧹 Ruang disk sebelum test & build... [$(date +%H:%M:%S)]"
             df -h . /tmp || true
             du -sh node_modules data data/backups uploads "$HOME/.npm" 2>/dev/null || true
             # Test yang gagal/terpotong menyisakan DB sementara di data/ dan /tmp.
@@ -196,16 +236,16 @@ jobs:
             pm2 flush arkxmotion >/dev/null 2>&1 || true
             df -h . || true
 
-            echo "🔎 Gerbang 1 — identifier tak terdefinisi..."
+            echo "🔎 Gerbang 1 — identifier tak terdefinisi... [$(date +%H:%M:%S)]"
             node scripts/check-undefined.mjs
 
-            echo "🧪 Gerbang 1b — seluruh suite test..."
+            echo "🧪 Gerbang 1b — seluruh suite test... [$(date +%H:%M:%S)]"
             if ! npm test; then
               echo "❌ Deploy DIBATALKAN — ada test yang gagal. Versi lama tetap jalan."
               exit 1
             fi
 
-            echo "🔨 Membangun frontend..."
+            echo "🔨 Membangun frontend... [$(date +%H:%M:%S)]"
             # Lewati `tsc -b` di VPS: pemeriksaan tipe sudah dijamin gate lokal
             # sebelum push, dan menjalankannya di sini pernah membuat build kena
             # OOM (exit 137) pada 30 Nov 2026. VPS hanya butuh dist/.
@@ -227,13 +267,13 @@ jobs:
             fi
             echo "   ✓ dist memuat frontend terbaru: $IDX_REF"
 
-            echo "🧪 Gerbang 2 — smoke test (server harus benar-benar bisa boot)..."
+            echo "🧪 Gerbang 2 — smoke test (server harus benar-benar bisa boot)... [$(date +%H:%M:%S)]"
             if ! bash scripts/smoke-test.sh; then
               echo "❌ Deploy DIBATALKAN — server baru gagal boot. Versi lama tetap jalan."
               exit 1
             fi
 
-            echo "🔄 Restart server..."
+            echo "🔄 Restart server... [$(date +%H:%M:%S)]"
             RESTART_MARKER=$(date +%s)
             # Environment proses diambil dari ecosystem.config.cjs — satu sumber
             # kebenaran untuk NODE_ENV dan PORT.
@@ -313,7 +353,7 @@ jobs:
               # production, backup otomatis memang tidak akan pernah jalan — dan
               # sebabnya harus dinamai di sini, bukan muncul di gerbang 3
               # sebagai masalah backup.
-              echo "🧪 Gerbang 3a — proses produksi harus berjalan dengan NODE_ENV=production..."
+              echo "🧪 Gerbang 3a — proses produksi harus berjalan dengan NODE_ENV=production... [$(date +%H:%M:%S)]"
               if ! bash scripts/check-prod-env.sh; then
                 echo "❌ Deploy DITANDAI GAGAL: proses yang baru restart tidak berjalan sebagai production."
                 echo "   Restart harus lewat ecosystem.config.cjs supaya NODE_ENV sampai ke proses;"
@@ -321,7 +361,7 @@ jobs:
                 exit 1
               fi
 
-              echo "🧪 Gerbang 3 — boot harus meninggalkan snapshot backup..."
+              echo "🧪 Gerbang 3 — boot harus meninggalkan snapshot backup... [$(date +%H:%M:%S)]"
               if ! bash scripts/check-boot-backup.sh "$RESTART_MARKER"; then
                 echo "❌ Deploy DITANDAI GAGAL. Versi baru sudah berjalan, tapi boot-nya tidak"
                 echo "   meninggalkan snapshot backup. Diagnosis ada di keluaran di atas."
