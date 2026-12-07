@@ -56,3 +56,6 @@ scratch/
 .next/
 next-env.d.ts
 test_image.png
+
+# Cache suara NexaBot yang dibuat ulang tiap npm test (isi dummy) — bukan sumber
+.nexabot-voices-cache.json

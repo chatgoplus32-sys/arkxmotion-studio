@@ -94,6 +94,7 @@ import velianpayWebhookRoutes from './routes/velianpayWebhook.js'
 import { startVelianpayPoller } from './lib/velianpay.js'
 import affiliateRoutes from './routes/affiliate.js'
 import affiliateAutoRoutes from './routes/affiliateAuto.js'
+import maamRoutes from './routes/maam.js'
 
 // .env sudah dimuat server/env.ts (impor pertama), yaitu sebelum modul-modul di
 // atas dievaluasi. Tidak ada pemuatan kedua di sini supaya hanya ada satu sumber
@@ -159,6 +160,7 @@ app.use(express.json({ limit: '50mb' }))
 app.use('/api/auth', authRoutes)
 app.use('/api/affiliate', affiliateRoutes)
 app.use('/api/affiliate-auto', affiliateAutoRoutes)
+app.use('/api/maam', maamRoutes)
 app.use('/api/feature-request', featureRequestRoutes)
 app.use('/api/provider-balance', saldoPenyediaRoutes)
 app.use('/api/admin', adminRoutes)
