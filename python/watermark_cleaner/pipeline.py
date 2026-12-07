@@ -24,10 +24,37 @@ Alur Standar Industri (End-to-End):
 import os
 import time
 import uuid
+import re
 import requests
 import logging
 from typing import Dict, Any, Optional
+from urllib.parse import urlparse
 from watermark_cleaner import RunningHubWatermarkCleaner
+
+# ── Batas keamanan (P0 audit animasi 7 Des 2026) ─────────────────────────
+# Pipeline ini juga bisa dipanggil langsung lewat cli.py, jadi validasi di
+# sini adalah pertahanan lapis kedua setelah route HTTP (allowlist yang sama).
+#   • Hanya CDN RunningHub yang boleh diunduh (tutup SSRF).
+#   • task_id hanya [A-Za-z0-9_-]+ (tutup traversal nama file).
+#   • Unduhan dibatasi 500 MB sambil streaming (tutup disk-fill DoS).
+MAX_DOWNLOAD_BYTES = 500 * 1024 * 1024
+ALLOWED_VIDEO_HOST_SUFFIXES = (".xiaoyaoyou.com",)
+TASK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def validate_clean_video_url(video_url: str) -> None:
+    parsed = urlparse(video_url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or parsed.username or parsed.password:
+        raise ValueError("URL video harus HTTPS tanpa kredensial.")
+    if host == "xiaoyaoyou.com" or host.endswith(ALLOWED_VIDEO_HOST_SUFFIXES):
+        return
+    raise ValueError(f"Host video tidak diizinkan: {host or '-'}")
+
+
+def validate_task_id(task_id: str) -> None:
+    if not TASK_ID_RE.match(task_id or ""):
+        raise ValueError(f"task_id tidak valid: {task_id!r}")
 
 logger = logging.getLogger("RH_Pipeline")
 if not logger.handlers:
@@ -59,10 +86,29 @@ class RunningHubPostProcessPipeline:
         if r.status_code != 200:
             raise RuntimeError(f"Gagal mengunduh video dari vendor (HTTP {r.status_code})")
 
-        with open(temp_raw_path, "wb") as f_out:
-            for chunk in r.iter_content(chunk_size=1024 * 1024):
-                if chunk:
-                    f_out.write(chunk)
+        # Tolak dini kalau upstream mengaku filenya di atas batas.
+        content_length = r.headers.get("Content-Length")
+        if content_length is not None:
+            try:
+                declared = int(content_length)
+            except (TypeError, ValueError):
+                declared = None  # Bukan angka — lanjut, batas streaming yang jaga.
+            if declared is not None and declared > MAX_DOWNLOAD_BYTES:
+                raise ValueError(f"Ukuran video melebihi batas {MAX_DOWNLOAD_BYTES // (1024 * 1024)} MB.")
+
+        downloaded = 0
+        try:
+            with open(temp_raw_path, "wb") as f_out:
+                for chunk in r.iter_content(chunk_size=1024 * 1024):
+                    if chunk:
+                        downloaded += len(chunk)
+                        if downloaded > MAX_DOWNLOAD_BYTES:
+                            raise ValueError(f"Ukuran video melebihi batas {MAX_DOWNLOAD_BYTES // (1024 * 1024)} MB.")
+                        f_out.write(chunk)
+        except Exception:
+            if os.path.exists(temp_raw_path):
+                os.remove(temp_raw_path)
+            raise
 
         file_sz = os.path.getsize(temp_raw_path)
         if file_sz < 50 * 1024:
@@ -114,6 +160,9 @@ class RunningHubPostProcessPipeline:
         4. Kembalikan data metadata & path file bersih
         """
         logger.info(f"=== MEMULAI PIPELINE PEMBERSIHAN UNTUK TASK: {task_id} ===")
+        # Validasi di titik masuk (pertahanan lapis kedua setelah route HTTP).
+        validate_task_id(task_id)
+        validate_clean_video_url(video_url)
         raw_path = None
         try:
             # 1. Download

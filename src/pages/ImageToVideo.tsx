@@ -2185,6 +2185,14 @@ export default function ImageToVideoPage() {
             addLog(`   → referenceBlobs: ${JSON.stringify((generateBody.referenceBlobs as any[])?.map((b: any) => ({ id: b.id?.slice(0, 20) + '...', usage: b.usage })))}`, 'debug', 'firefly')
             addLog(`   → module: ${(generateBody.generationMetadata as Record<string, unknown>)?.module}`, 'debug', 'firefly')
 
+            // POST /api/public/firefly wajib login member (tutup SSRF, P0 audit
+            // animasi 7 Des 2026): JWT app dikirim di Authorization, token
+            // Adobe tetap di X-Firefly-*. Token dibaca fresh tiap percobaan
+            // supaya refresh berkala App.tsx ikut kepakai.
+            await useAuthStore.getState().refreshIfExpiring()
+            const fireflyAppToken = () => useAuthStore.getState().token
+            if (!fireflyAppToken()) throw new Error('Login dulu untuk memakai Firefly')
+
             let submitRes: Response | null = null
             let submitData: any = null
             const maxRetries = 5
@@ -2193,6 +2201,7 @@ export default function ImageToVideoPage() {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
+                  'Authorization': `Bearer ${fireflyAppToken() ?? ''}`,
                   'X-Firefly-Token': apiKey,
                   'X-Firefly-Api-Key': 'clio-playground-web',
                   'X-Firefly-Nonce': nonce,
@@ -2204,6 +2213,9 @@ export default function ImageToVideoPage() {
                   body: generateBody,
                 }),
               })
+
+              // 401 = sesi login habis: jangan buang retry untuk ini.
+              if (submitRes.status === 401) throw new Error('Sesi login habis — login ulang lalu coba lagi')
 
               if (submitRes.ok) {
                 submitData = await submitRes.json()
@@ -2254,17 +2266,26 @@ export default function ImageToVideoPage() {
             setStatus((s) => ({ ...s, text: 'Processing...', pct: 40 }))
 
             addLog(`⏳ Polling for result...`, 'info', 'firefly')
+            const fireflyPollFetch = () => fetch('/api/public/firefly', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${useAuthStore.getState().token ?? ''}`,
+                'X-Firefly-Token': apiKey,
+              },
+              body: JSON.stringify({ url: statusUrl, method: 'GET', pollMode: true }),
+            })
             const maxPolls = 300
             for (let i = 0; i < maxPolls; i++) {
               await new Promise((r) => setTimeout(r, 3000))
-              const pollRes = await fetch('/api/public/firefly', {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'X-Firefly-Token': apiKey,
-                },
-                body: JSON.stringify({ url: statusUrl, method: 'GET', pollMode: true }),
-              })
+              let pollRes = await fireflyPollFetch()
+              if (pollRes.status === 401) {
+                // Token app cuma hidup 15 menit, polling bisa selama itu:
+                // refresh sekali lalu coba lagi; kalau tetap 401, sesi habis.
+                const refreshed = await useAuthStore.getState().refresh()
+                if (refreshed) pollRes = await fireflyPollFetch()
+                if (pollRes.status === 401) throw new Error('Sesi login habis — login ulang lalu coba lagi')
+              }
               if (!pollRes.ok) continue
               const pollData = await pollRes.json()
               if (i < 3 || i % 50 === 0) addLog(`🔍 Poll #${i + 1} raw: ${JSON.stringify(pollData).slice(0, 600)}`, 'debug', 'firefly')
