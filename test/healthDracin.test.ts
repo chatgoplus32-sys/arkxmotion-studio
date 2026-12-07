@@ -217,3 +217,30 @@ test('mode dracin: panel continue butuh video gabung + ringkasan/cliffhanger, ad
   assert.ok(CONTINUE_FN.includes('dracinBisaLanjut'), 'continue harus menolak bila episode tak punya ringkasan/cliffhanger')
   assert.ok(CONTINUE_FN.includes('setDracinAutoLanjut(false)'), 'toggle harus dimatikan setelah continue jalan')
 })
+
+// 13. Dialog v2 (2026-12-08): hasil live PR #75 MASIH narasi seperti
+// dongeng yang dibacakan. Akar masalah: apakahNarasiDracin +
+// validasiDialogDracin hanya ada di omniScript + test, TIDAK PERNAH
+// dipanggil di halaman — petakanSceneDracin hanya membetulkan NAMA
+// pembicara, teks voiceover narasi lolos mentah ke TTS. Penegakan di
+// sini harus deterministik: perbaikiDialogDracin menulis ulang scene
+// narasi lewat Gemini (few-shot benar/salah), dan bila setelah itu
+// masih narasi, generasi GAGAL dengan pesan jelas — narasi tidak boleh
+// lolos diam-diam. Berlaku Ep 1 DAN continue; mode topik/narasi tidak
+// tersentuh.
+test('mode dracin: dialog v2 — narasi ditolak/di-perbaiki deterministik, bukan cuma harapan prompt', () => {
+  const perbaikiAt = PAGE.indexOf('const perbaikiDialogDracin')
+  assert.ok(perbaikiAt > 0, 'fungsi perbaikiDialogDracin tidak ditemukan')
+  const PERBAIKI_FN = PAGE.slice(perbaikiAt, PAGE.indexOf('const generateDracinJudul', perbaikiAt))
+  assert.ok(PAGE.includes('apakahNarasiDracin'), 'halaman harus memakai detektor narasi')
+  assert.ok(PAGE.includes('CONTOH_DIALOG_DRACIN'), 'halaman harus memakai contoh few-shot dialog')
+  assert.ok(DRACIN_SCENES_FN.includes('await perbaikiDialogDracin(scenes, bible)'), 'Ep 1 harus memperbaiki dialog setelah petakan')
+  assert.ok(CONTINUE_FN.includes('await perbaikiDialogDracin(scenes, bible)'), 'continue harus memperbaiki dialog setelah petakan')
+  assert.ok(DRACIN_SCENES_FN.includes('CONTOH_DIALOG_DRACIN'), 'prompt Ep 1 harus memuat contoh dialog benar/salah')
+  assert.ok(CONTINUE_FN.includes('CONTOH_DIALOG_DRACIN'), 'prompt continue harus memuat contoh dialog benar/salah')
+  assert.ok(!DRACIN_SCENES_FN.includes('Buat narasi drama Cina'), 'prompt Ep 1 tidak boleh dibuka kata "narasi"')
+  assert.ok(PERBAIKI_FN.includes('masih berbentuk narasi setelah diperbaiki'), 'perbaikan yang gagal harus gagal dengan pesan jelas')
+  assert.ok(PERBAIKI_FN.includes('callGeminiAPI'), 'perbaikan harus memakai Gemini untuk menulis ulang dialog')
+  assert.ok(PAGE.includes('Menyusun dialog dan prompt'), 'status loading Dracin harus menyebut dialog, bukan narasi')
+  assert.ok(DRACIN_SCENES_FN.includes('apakahNarasiDracin(String(parsed?.cliffhanger'), 'cliffhanger narasi harus diganti dialog scene terakhir')
+})

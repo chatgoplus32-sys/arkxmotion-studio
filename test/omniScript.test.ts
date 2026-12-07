@@ -37,6 +37,7 @@ import {
   kanonisasiSpeakerDracin,
   seimbangkanPembicaraDracin,
   apakahNarasiDracin,
+  CONTOH_DIALOG_DRACIN,
   validasiDialogDracin,
   tokohDracinTerisi,
   validasiNamaTokohDracin,
@@ -482,6 +483,30 @@ test('dracin dialog: apakahNarasiDracin membedakan dialog dan narasi penjelasan'
   assert.equal(apakahNarasiDracin('Keesokan harinya, kontrak itu terbakar.', bible), true)
   assert.equal(apakahNarasiDracin('Arka menatap Nara dengan dingin.', bible), true, 'nama + kata kerja = narasi orang ketiga')
   assert.equal(apakahNarasiDracin('', bible), false, 'teks kosong bukan narasi')
+  // Bentuk narasi yang dulu lolos dari detektor (akar masalah v2: hasil
+  // live masih terdengar seperti dongeng yang dibacakan).
+  assert.equal(apakahNarasiDracin('Suatu hari, Nara bertemu Arka di sebuah kafe.', bible), true, 'suatu hari = dongeng')
+  assert.equal(apakahNarasiDracin('Arka adalah CEO muda yang dingin.', bible), true, 'nama + adalah = deskripsi tokoh')
+  assert.equal(apakahNarasiDracin('Nara, gadis miskin itu, menatap Arka.', bible), true, 'nama + koma + deskripsi = narasi')
+  assert.equal(apakahNarasiDracin('Di sebuah kota besar, Arka menunggu Nara.', bible), true, 'di sebuah = pembuka narasi')
+  assert.equal(apakahNarasiDracin('Dengan hati berdebar, dia membuka pintu.', bible), true, 'dengan hati = narasi')
+  assert.equal(apakahNarasiDracin('Tanpa sadar, air matanya jatuh.', bible), true, 'tanpa sadar = narasi')
+  assert.equal(apakahNarasiDracin('Lalu, mereka berpisah malam itu.', bible), true, 'lalu + kalimat berita = narasi')
+  // ...dan dialog yang tidak boleh ditandai narasi.
+  assert.equal(apakahNarasiDracin('Lalu kenapa kamu pergi?', bible), false, 'kalimat tanya = dialog')
+  assert.equal(apakahNarasiDracin('Dia di mana?', bible), false, 'tanya tentang orang ketiga = dialog')
+  assert.equal(apakahNarasiDracin('Aku tidak akan menyerah.', bible), false, 'orang pertama = ucapan langsung')
+  assert.equal(apakahNarasiDracin('Tidak. Aku tidak mau.', bible), false, 'penolakan langsung = dialog')
+  assert.equal(apakahNarasiDracin('Maafkan aku, Arka.', bible), false, 'permohonan langsung = dialog')
+  assert.equal(apakahNarasiDracin('Kamu tahu kenapa aku di sini?', bible), false, 'tanya ke lawan bicara = dialog')
+})
+
+test('dracin dialog v2: contoh few-shot dialog memuat pola benar dan yang dilarang', () => {
+  assert.ok(CONTOH_DIALOG_DRACIN.includes('Kamu lagi di mana?'), 'contoh dialog benar harus ada')
+  assert.ok(CONTOH_DIALOG_DRACIN.includes('Iya, saya lagi di sini.'), 'contoh jawaban dialog harus ada')
+  assert.ok(CONTOH_DIALOG_DRACIN.includes('Arka pergi ke kantor tanpa pamit.'), 'contoh narasi dilarang harus ada')
+  assert.ok(CONTOH_DIALOG_DRACIN.includes('Suatu hari, Nara bertemu Arka di sebuah kafe.'), 'contoh dongeng dilarang harus ada')
+  assert.ok(CONTOH_DIALOG_DRACIN.includes('Arka adalah CEO muda'), 'contoh deskripsi tokoh dilarang harus ada')
 })
 
 test('dracin dialog: validasiDialogDracin menandai Narator, narasi, dan 1 tokoh terus', () => {
@@ -495,6 +520,8 @@ test('dracin dialog: validasiDialogDracin menandai Narator, narasi, dan 1 tokoh 
   assert.ok(validasiDialogDracin(narator, bible).some((m) => m.includes('Narator')), 'speaker Narator harus ditandai')
   const narasi = [{ speaker: 'Arka', voice: 'Kore' as const, voiceover: 'Dia pergi ke kantor tanpa pamit.' }]
   assert.ok(validasiDialogDracin(narasi, bible).some((m) => m.includes('narasi')), 'voiceover narasi harus ditandai')
+  const dongeng = [{ speaker: 'Nara', voice: 'Leda' as const, voiceover: 'Suatu hari, Nara bertemu Arka di sebuah kafe.' }]
+  assert.ok(validasiDialogDracin(dongeng, bible).some((m) => m.includes('narasi')), 'voiceover dongeng harus ditandai')
   const satuTokoh = Array.from({ length: 6 }, () => ({ speaker: 'Arka', voice: 'Kore' as const, voiceover: 'Aku di sini.' }))
   assert.ok(validasiDialogDracin(satuTokoh, bible).some((m) => m.includes('bergantian')), '6 scene 1 tokoh harus ditandai')
   const suaraSalah = [{ speaker: 'Arka', voice: 'Leda' as const, voiceover: 'Kamu lagi di mana?' }]
