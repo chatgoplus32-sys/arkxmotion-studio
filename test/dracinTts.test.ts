@@ -101,12 +101,14 @@ test('dracin tts nexabot: cache per voice+teks, voice beda job baru', async () =
   assert.equal(panggilan.job[1].voice, 'Puck')
 })
 
-// 4. Teks panjang dipotong ke 33 kata sebelum dikirim ke NexaBot.
-test('dracin tts nexabot: teks dipotong 33 kata', async () => {
+// 4. Teks panjang dipotong ke 45 kata (dialog Dracin) sebelum dikirim
+// ke NexaBot — mitigasi lip sync opsi A (2026-12-08): dialog 35-45 kata
+// mengisi ~13-14 detik dari 15 detik scene, bukan berhenti di ~10 detik.
+test('dracin tts nexabot: teks dipotong 45 kata', async () => {
   const { panggilan, deps } = buatDepsPalsu()
-  const panjang = Array.from({ length: 40 }, (_, i) => `kata${i + 1}`).join(' ')
+  const panjang = Array.from({ length: 50 }, (_, i) => `kata${i + 1}`).join(' ')
   await buatVoiceoverDracinNexabot(panjang, 'Achernar', TOKEN, false, deps)
-  assert.equal(panggilan.job[0].teks.split(/\s+/).length, 33)
+  assert.equal(panggilan.job[0].teks.split(/\s+/).length, 45)
 })
 
 // 5. Admin: tidak ada potongan saldo, tiket null diteruskan ke job.
@@ -184,4 +186,31 @@ test('dracin tts nexabot: source helper tanpa /api/tts dan tanpa voice generator
   assert.ok(DRACIN_TTS_SRC.includes('refundNexabotWallet'), 'helper harus refund bila gagal')
   assert.ok(!DRACIN_TTS_SRC.includes('/api/v1/voice'), 'helper tidak boleh memakai produk Voice Generator ElevenLabs')
   assert.ok(!DRACIN_TTS_SRC.includes('submitNexabotElevenLabs'), 'helper tidak boleh memakai ElevenLabs')
+})
+
+// 10. Suara mengikuti gender (2026-12-08): tokoh laki-laki yang
+// suaranya Kore (cewek) harus diganti ke suara laki-laki SEBELUM charge
+// — saldo tidak boleh terbuang untuk suara yang salah. Suara yang sudah
+// cocok gender diteruskan apa adanya.
+test('dracin tts nexabot: suara tidak cocok gender diganti sebelum charge', async () => {
+  const { panggilan, deps } = buatDepsPalsu()
+  const hasil = await buatVoiceoverDracinNexabot(TEKS, 'Kore', TOKEN, false, deps, undefined, 'laki-laki')
+  assert.equal(panggilan.job[0].voice, 'Achird', 'tokoh laki-laki bersuara Kore harus diganti ke suara laki-laki pertama')
+  assert.equal(panggilan.charge.length, 1, 'charge tetap sekali, sesudah suara diganti')
+  assert.equal(hasil.name, 'dracin-achird.mp3', 'nama file memakai suara akhir, bukan suara yang diganti')
+})
+
+test('dracin tts nexabot: suara cocok gender diteruskan tanpa diganti', async () => {
+  const { panggilan, deps } = buatDepsPalsu()
+  await buatVoiceoverDracinNexabot(TEKS, 'Puck', TOKEN, false, deps, undefined, 'laki-laki')
+  assert.equal(panggilan.job[0].voice, 'Puck', 'suara laki-laki untuk tokoh laki-laki dipertahankan')
+  const { panggilan: panggilan2, deps: deps2 } = buatDepsPalsu()
+  await buatVoiceoverDracinNexabot(TEKS, 'Leda', TOKEN, false, deps2, undefined, 'perempuan')
+  assert.equal(panggilan2.job[0].voice, 'Leda', 'suara perempuan untuk tokoh perempuan dipertahankan')
+})
+
+test('dracin tts nexabot: tanpa gender, suara diteruskan apa adanya (bible lama)', async () => {
+  const { panggilan, deps } = buatDepsPalsu()
+  await buatVoiceoverDracinNexabot(TEKS, 'Kore', TOKEN, false, deps)
+  assert.equal(panggilan.job[0].voice, 'Kore', 'tanpa info gender, jangan menebak — pakai suara bible apa adanya')
 })

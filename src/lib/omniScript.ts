@@ -11,6 +11,19 @@ export const OMNI_DURATION_SECONDS = 15
 export const MAKS_KATA_VOICEOVER = 33
 
 /**
+ * Anggaran kata DIALOG Dracin — lebih panjang dari narasi (33 kata).
+ * Mitigasi lip sync opsi A (Isabella, 2026-12-08): dialog ≤33 kata hanya
+ * ≈ 8-10 detik diucapkan TTS, lalu sisa scene sampai 15 detik diisi
+ * hening (video Isabella: suara berhenti ~9,6 detik, hening sampai 15
+ * detik). Dialog 35-45 kata ≈ 13-14 detik, jadi ekor bisu menyusut jadi
+ * < 2 detik. Ini BUKAN lip sync sungguhan — bibir tetap bergerak
+ * mengikuti model video, bukan fonem suara (lip sync sungguhan hanya
+ * lewat PosBot, opsi yang TIDAK dipilih Isabella).
+ */
+export const MAKS_KATA_DIALOG_DRACIN = 45
+export const MIN_KATA_DIALOG_DRACIN = 35
+
+/**
  * Pilihan suara tetap untuk Narasi Bebas.
  *
  * Video tiap scene dibuat oleh job NexaBot yang terpisah. Bila suara
@@ -161,6 +174,94 @@ export interface DracinTokoh {
   pakaianKhas: string
   sifat: string
   suara: NarasiVoiceId
+  /** Gender tokoh — dipakai memilih suara yang sesuai gender (cewek =
+   * suara cewek, cowok = suara cowok). Opsional supaya bible lama yang
+   * tersimpan tanpa gender tetap bisa dimuat; bila tidak ada, ditebak
+   * dari peran/penampilan/nama (tebakGenderTokohDracin). */
+  gender?: GenderTokohDracin
+}
+
+/**
+ * Gender suara 30 suara TTS (2026-12-08) — JUJUR: Google tidak pernah
+ * memberi label gender resmi untuk suara-suara ini. Pembagian di bawah
+ * (14 perempuan / 16 laki-laki) adalah persepsi yang dilaporkan luas
+ * oleh beberapa sumber independen dan sepakat satu sama lain; dan
+ * apakah backend NexaBot memetakan 30 nama itu ke suara Gemini yang
+ * sama tidak dibuktikan dari kode repo — timbre tetap butuh konfirmasi
+ * live dengan mendengar langsung. Pemetaan ini adalah dasar terbaik
+ * yang ada, bukan jaminan vendor. Jangan klaim sebaliknya di UI/PR.
+ */
+export type GenderTokohDracin = 'perempuan' | 'laki-laki'
+
+export const SUARA_DRACIN_PEREMPUAN: readonly NarasiVoiceId[] = [
+  'Achernar', 'Aoede', 'Autonoe', 'Callirrhoe', 'Despina', 'Erinome',
+  'Gacrux', 'Kore', 'Laomedeia', 'Leda', 'Pulcherrima', 'Sulafat',
+  'Vindemiatrix', 'Zephyr',
+]
+
+export const SUARA_DRACIN_LAKI_LAKI: readonly NarasiVoiceId[] = [
+  'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Charon', 'Enceladus',
+  'Fenrir', 'Iapetus', 'Orus', 'Puck', 'Rasalgethi', 'Sadachbia',
+  'Sadaltager', 'Schedar', 'Umbriel', 'Zubenelgenubi',
+]
+
+/** Gender sebuah suara TTS, atau null bila suaranya tidak dikenal. */
+export function genderSuaraDracin(voice: unknown): GenderTokohDracin | null {
+  if (typeof voice !== 'string') return null
+  if ((SUARA_DRACIN_PEREMPUAN as readonly string[]).includes(voice)) return 'perempuan'
+  if ((SUARA_DRACIN_LAKI_LAKI as readonly string[]).includes(voice)) return 'laki-laki'
+  return null
+}
+
+/** Suara pertama dari gender yang diminta yang belum dipakai. */
+export function suaraDracinUntukGender(
+  gender: GenderTokohDracin,
+  dipakai: Array<string | undefined | null> = [],
+): NarasiVoiceId {
+  const sudah = new Set(dipakai.filter(Boolean))
+  const daftar = gender === 'perempuan' ? SUARA_DRACIN_PEREMPUAN : SUARA_DRACIN_LAKI_LAKI
+  for (const suara of daftar) {
+    if (!sudah.has(suara)) return suara
+  }
+  return daftar[0]
+}
+
+/** Kata kunci peran/penampilan/nama yang menandai gender tokoh. */
+const KATA_KUNCI_GENDER_PEREMPUAN = [
+  'gadis', 'wanita', 'perempuan', 'cewek', 'ibu', 'istri', 'putri', 'nona',
+  'nyonya', 'ratu', 'mbak', 'tante', 'nenek', 'bibi', 'janda',
+  'kakak perempuan', 'adik perempuan', 'menantu perempuan',
+]
+const KATA_KUNCI_GENDER_LAKI_LAKI = [
+  'pria', 'laki-laki', 'cowok', 'ayah', 'suami', 'putra', 'pangeran',
+  'abang', 'mas ', 'bapak', 'kakek', 'raja', 'tuan', 'duda',
+  'kakak laki-laki', 'adik laki-laki', 'menantu laki-laki',
+]
+
+function cocokKataKunci(teks: string, kataKunci: string[]): boolean {
+  const bersih = ` ${String(teks || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()} `
+  return kataKunci.some((k) => bersih.includes(` ${k.trim()} `))
+}
+
+/**
+ * Tebak gender tokoh dari field-nya sendiri (eksplisit bila sudah ada).
+ * Bila peran/penampilan/nama tidak mengandung petunjuk apa pun (misal
+ * "CEO dingin"), kembalikan null = tidak diketahui — JANGAN menebak,
+ * supaya tokoh tanpa petunjuk gender tidak dipaksa ke suara yang salah.
+ * Bila kedua gender cocok sekaligus (teks ambigu), kembalikan null juga.
+ */
+export function tebakGenderTokohDracin(tokoh: Partial<DracinTokoh>): GenderTokohDracin | null {
+  if (tokoh.gender === 'perempuan' || tokoh.gender === 'laki-laki') return tokoh.gender
+  const teks = [tokoh.peran, tokoh.penampilan, tokoh.nama].filter(Boolean).join(' ')
+  const cewek = cocokKataKunci(teks, KATA_KUNCI_GENDER_PEREMPUAN)
+  const cowok = cocokKataKunci(teks, KATA_KUNCI_GENDER_LAKI_LAKI)
+  if (cewek && !cowok) return 'perempuan'
+  if (cowok && !cewek) return 'laki-laki'
+  return null
 }
 
 export interface DracinBible {
@@ -199,8 +300,17 @@ export interface DracinHistory {
   episode: DracinEpisode[]
 }
 
-/** Cari suara TTS pertama yang belum dipakai (narator + tokoh harus beda). */
-export function cariSuaraDracinBelumDipakai(dipakai: Array<string | undefined | null>): NarasiVoiceId {
+/**
+ * Cari suara TTS pertama yang belum dipakai (narator + tokoh harus beda).
+ * Bila gender diketahui, cari suara dari gender itu dulu — tokoh cewek
+ * tidak boleh dapat suara cowok dan sebaliknya. Bila gender tidak
+ * diketahui, perilaku lama (suara pertama yang belum dipakai).
+ */
+export function cariSuaraDracinBelumDipakai(
+  dipakai: Array<string | undefined | null>,
+  gender?: GenderTokohDracin | null,
+): NarasiVoiceId {
+  if (gender) return suaraDracinUntukGender(gender, dipakai)
   const sudah = new Set(dipakai.filter(Boolean))
   for (const option of NARASI_VOICE_OPTIONS) {
     if (!sudah.has(option.id)) return option.id
@@ -260,7 +370,19 @@ export function validasiDracinBible(bible: unknown): { ok: boolean; masalah: str
       if (!String(t.sifat || '').trim()) masalah.push(`${label}: sifat belum diisi.`)
       if (!isNarasiVoiceId(t.suara)) masalah.push(`${label}: suara tidak valid.`)
       else if (dipakai.includes(t.suara)) masalah.push(`${label}: suaranya sama dengan tokoh lain - tiap tokoh harus beda suara.`)
-      else dipakai.push(t.suara)
+      else {
+        dipakai.push(t.suara)
+        // Suara harus sesuai gender tokoh bila gendernya diketahui (cewek
+        // = suara cewek, cowok = suara cowok) — kalau tidak, tokoh cowok
+        // bisa terdengar bersuara cewek seperti di video Isabella.
+        const gender = tebakGenderTokohDracin(t)
+        const genderSuara = genderSuaraDracin(t.suara)
+        if (gender && genderSuara && genderSuara !== gender) {
+          masalah.push(
+            `${label}: suaranya (${t.suara}) tidak cocok untuk tokoh ${gender} — ganti gender atau pilih suara ${gender}.`,
+          )
+        }
+      }
     })
   }
   if (!isNarasiVoiceId(b.narator)) masalah.push('Suara narator tidak valid.')
@@ -284,10 +406,21 @@ export function parseDracinBible(value: unknown): DracinBible | null {
   const tokoh: DracinTokoh[] = []
   for (const t of v.tokoh) {
     if (!t || typeof t !== 'object') return null
-    const suara =
-      isNarasiVoiceId(t.suara) && !dipakai.includes(t.suara)
-        ? t.suara
-        : cariSuaraDracinBelumDipakai(dipakai)
+    // Gender dipertahankan bila valid; bila tidak ada, ditebak dari
+    // peran/penampilan/nama supaya bible lama tetap dapat suara yang
+    // sesuai gender. Suara yang tidak cocok gender tokoh diganti
+    // otomatis ke suara gender yang benar yang belum dipakai — jangan
+    // pernah membiarkan tokoh cowok bersuara cewek (atau sebaliknya)
+    // lolos dari storage lama.
+    const genderMentah = t.gender === 'perempuan' || t.gender === 'laki-laki' ? t.gender : undefined
+    const gender = genderMentah ?? tebakGenderTokohDracin(t)
+    const suaraCocok =
+      isNarasiVoiceId(t.suara) &&
+      !dipakai.includes(t.suara) &&
+      (!gender || genderSuaraDracin(t.suara) === gender)
+    const suara = suaraCocok
+      ? t.suara
+      : cariSuaraDracinBelumDipakai(dipakai, gender)
     dipakai.push(suara)
     tokoh.push({
       nama: String(t.nama || '').trim(),
@@ -297,6 +430,7 @@ export function parseDracinBible(value: unknown): DracinBible | null {
       pakaianKhas: String(t.pakaianKhas || '').trim(),
       sifat: String(t.sifat || '').trim(),
       suara,
+      ...(gender ? { gender } : {}),
     })
   }
   const narator =
@@ -367,7 +501,10 @@ export function parseDracinHistory(value: unknown): DracinHistory | null {
 export function susunBibleTeks(bible: DracinBible): string {
   const tokoh = bible.tokoh
     .map((t, i) => {
-      const identitas = [t.peran, t.umur].filter(Boolean).join(', ')
+      // Gender ikut ditulis supaya Gemini (dan validasi suara) tahu
+      // tokoh ini perempuan atau laki-laki — suara tokoh mengikuti gender.
+      const gender = tebakGenderTokohDracin(t)
+      const identitas = [gender, t.peran, t.umur].filter(Boolean).join(', ')
       return `Tokoh ${i + 1}: ${t.nama} (${identitas}) - Penampilan: ${t.penampilan}; Pakaian khas: ${t.pakaianKhas}; Sifat: ${t.sifat}`
     })
     .join(' | ')
@@ -518,7 +655,7 @@ export function suaraUntukSpeakerDracin(bible: DracinBible, speaker?: string): N
  * Dracin (episode pertama, continue, perbaikan dialog, konteks continue)
  * — satu sumber kebenaran, bukan tempelan di satu jalur saja.
  */
-export const PENEGASAN_LIPSYNC_NEXABOT_DRACIN = `JALUR SUARA: dialog ini diteruskan ke lip sync NexaBot — diucapkan dengan suara tokoh yang berbicara, BUKAN dibacakan narator Google. Tulis dialog yang wajar diucapkan dan disinkronkan ke gerakan bibir tokoh: kalimat langsung, natural, tanpa arahan suara atau narasi tambahan.`
+export const PENEGASAN_LIPSYNC_NEXABOT_DRACIN = `JALUR SUARA: dialog ini diteruskan ke lip sync NexaBot — diucapkan dengan suara tokoh yang berbicara, BUKAN dibacakan narator Google. Tulis dialog yang wajar diucapkan dan disinkronkan ke gerakan bibir tokoh: kalimat langsung, natural, tanpa arahan suara atau narasi tambahan. SUARA MENGIKUTI GENDER TOKOH: tokoh perempuan memakai suara perempuan, tokoh laki-laki memakai suara laki-laki — jangan menulis dialog yang mengharuskan suara berlawanan gender.`
 
 /**
  * Contoh few-shot dialog Dracin: pola yang BENAR dan yang DILARANG.
@@ -710,10 +847,12 @@ export function validasiNamaTokohDracin(bible: DracinBible, index: number, namaB
  * jumlah tokoh harus SAMA dengan jumlah slot di bible (generate ulang
  * tidak boleh menambah/mengurangi slot), tiap tokoh lengkap (nama, peran,
  * umur, penampilan, pakaian khas, sifat), nama tidak duplikat dan bukan
- * "Narator". Suara TIDAK diminta dari Gemini — tiap slot memakai suara
- * yang sudah ada di bible bila masih valid dan unik, kalau tidak suara
- * unik berikutnya (narator selalu dikecualikan). Kembalikan null bila
- * ada yang tidak memenuhi syarat, supaya halaman bisa meminta generate
+ * "Narator". Gender diterima dari Gemini bila ada, bila tidak ditebak
+ * dari peran/penampilan/nama. Suara TIDAK diminta dari Gemini — tiap
+ * slot memakai suara yang sudah ada di bible bila masih valid, unik,
+ * DAN cocok gender tokoh; kalau tidak, suara gender yang benar yang
+ * belum dipakai (narator selalu dikecualikan). Kembalikan null bila ada
+ * yang tidak memenuhi syarat, supaya halaman bisa meminta generate
  * ulang, bukan memakai tokoh setengah jadi.
  */
 export function parseTokohDracinOtomatis(value: unknown, bible: DracinBible): DracinTokoh[] | null {
@@ -738,13 +877,20 @@ export function parseTokohDracinOtomatis(value: unknown, bible: DracinBible): Dr
     if (nama.toLowerCase() === 'narator') return null
     if (namaDipakai.has(nama.toLowerCase())) return null
     namaDipakai.add(nama.toLowerCase())
+    // Gender dari Gemini bila valid; bila tidak, tebak dari peran/
+    // penampilan/nama. Suara slot bible dipakai hanya bila cocok
+    // gender; kalau tidak, ganti ke suara gender yang benar.
+    const gender = tebakGenderTokohDracin({ ...m, nama, peran, penampilan })
     const suaraSlot = bible.tokoh[i]?.suara
-    const suara =
-      isNarasiVoiceId(suaraSlot) && !dipakaiSuara.includes(suaraSlot)
-        ? suaraSlot
-        : cariSuaraDracinBelumDipakai(dipakaiSuara)
+    const suaraSlotCocok =
+      isNarasiVoiceId(suaraSlot) &&
+      !dipakaiSuara.includes(suaraSlot) &&
+      (!gender || genderSuaraDracin(suaraSlot) === gender)
+    const suara = suaraSlotCocok
+      ? suaraSlot
+      : cariSuaraDracinBelumDipakai(dipakaiSuara, gender)
     dipakaiSuara.push(suara)
-    tokoh.push({ nama, peran, umur, penampilan, pakaianKhas, sifat, suara })
+    tokoh.push({ nama, peran, umur, penampilan, pakaianKhas, sifat, suara, ...(gender ? { gender } : {}) })
   }
   return tokoh
 }
