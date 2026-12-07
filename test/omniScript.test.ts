@@ -34,6 +34,13 @@ import {
   ringkasEpisodeUntukContinue,
   susunKonteksContinue,
   suaraUntukSpeakerDracin,
+  tokohDracinTerisi,
+  validasiNamaTokohDracin,
+  parseTokohDracinOtomatis,
+  gantiNamaDiTeks,
+  gantiNamaTokohDiScene,
+  gantiNamaTokohDiEpisode,
+  gantiNamaTokohDiHistory,
   type DracinBible,
   type DracinEpisode,
   type DracinHistory,
@@ -314,4 +321,108 @@ test('dracin: ringkas episode memuat nomor, judul, dan cliffhanger', () => {
   const ringkas = ringkasEpisodeUntukContinue(episodeContoh(2))
   assert.ok(ringkas.startsWith('Ep 2 - Cinta di Balik Kontrak:'))
   assert.ok(ringkas.includes('sosok dari masa lalu Arka'))
+})
+
+// --- Tokoh Otomatis + ganti nama (2026-12-07) ---
+
+test('dracin tokoh otomatis: parse memakai suara slot bible, bukan suara Gemini', () => {
+  const mentah = [
+    { nama: 'Bimo', peran: 'CEO dingin', umur: '30 tahun', penampilan: 'Rambut hitam rapi', pakaianKhas: 'Jas hitam', sifat: 'Dingin' },
+    { nama: 'Sinta', peran: 'Gadis miskin', umur: '25 tahun', penampilan: 'Rambut panjang', pakaianKhas: 'Blus putih', sifat: 'Ceria' },
+  ]
+  const hasil = parseTokohDracinOtomatis(mentah, bibleContoh())
+  assert.ok(hasil, 'tokoh lengkap harus ter-parse')
+  assert.equal(hasil![0].nama, 'Bimo')
+  assert.equal(hasil![0].suara, 'Kore', 'slot 1 memakai suara bible, bukan dari Gemini')
+  assert.equal(hasil![1].suara, 'Leda', 'slot 2 memakai suara bible')
+  assert.notEqual(hasil![0].suara, hasil![1].suara)
+})
+
+test('dracin tokoh otomatis: parse menolak data tidak lengkap/duplikat/jumlah salah', () => {
+  const bible = bibleContoh()
+  const lengkap = [
+    { nama: 'Bimo', peran: 'CEO dingin', umur: '30 tahun', penampilan: 'Rambut hitam rapi', pakaianKhas: 'Jas hitam', sifat: 'Dingin' },
+    { nama: 'Sinta', peran: 'Gadis miskin', umur: '25 tahun', penampilan: 'Rambut panjang', pakaianKhas: 'Blus putih', sifat: 'Ceria' },
+  ]
+  assert.equal(parseTokohDracinOtomatis(null, bible), null)
+  assert.equal(parseTokohDracinOtomatis([lengkap[0]], bible), null, 'jumlah tokoh harus sama dengan slot bible')
+  assert.equal(parseTokohDracinOtomatis([...lengkap, lengkap[0]], bible), null, '3 tokoh untuk 2 slot ditolak')
+  const tanpaSifat = [{ ...lengkap[0], sifat: '' }, lengkap[1]]
+  assert.equal(parseTokohDracinOtomatis(tanpaSifat, bible), null, 'field kosong ditolak')
+  const namaSama = [{ ...lengkap[0] }, { ...lengkap[1], nama: 'bimo' }]
+  assert.equal(parseTokohDracinOtomatis(namaSama, bible), null, 'nama duplikat (beda kapital) ditolak')
+  const namaNarator = [{ ...lengkap[0], nama: 'Narator' }, lengkap[1]]
+  assert.equal(parseTokohDracinOtomatis(namaNarator, bible), null, "nama 'Narator' ditolak")
+})
+
+test('dracin tokoh otomatis: tokohDracinTerisi membedakan bible kosong dan terisi sebagian', () => {
+  assert.equal(tokohDracinTerisi(buatBibleDracinKosong()), false)
+  assert.equal(tokohDracinTerisi(bibleContoh()), true)
+  const sebagian = buatBibleDracinKosong()
+  sebagian.tokoh[0].peran = 'CEO dingin'
+  assert.equal(tokohDracinTerisi(sebagian), true, 'satu field terisi saja sudah dihitung terisi')
+})
+
+test('dracin ganti nama: validasi nama kosong/duplikat/Narator memberi pesan jelas', () => {
+  const bible = bibleContoh()
+  assert.equal(validasiNamaTokohDracin(bible, 0, 'Bimo'), null)
+  assert.match(validasiNamaTokohDracin(bible, 0, '  ') || '', /tidak boleh kosong/)
+  assert.match(validasiNamaTokohDracin(bible, 0, 'nara') || '', /sudah dipakai Tokoh 2/)
+  assert.match(validasiNamaTokohDracin(bible, 0, 'Narator') || '', /tidak boleh 'Narator'/)
+  assert.equal(validasiNamaTokohDracin(bible, 0, 'Arka'), null, 'nama sendiri (tidak berubah) tetap valid')
+})
+
+test('dracin ganti nama: validasi bible menolak nama tokoh duplikat', () => {
+  const bible = bibleContoh()
+  bible.tokoh[1].nama = 'arka'
+  const hasil = validasiDracinBible(bible)
+  assert.equal(hasil.ok, false)
+  assert.ok(hasil.masalah.some((m) => m.includes('beda nama')), 'masalah harus menyebut nama harus beda')
+})
+
+test('dracin ganti nama: gantiNamaDiTeks hanya mengganti kata utuh', () => {
+  assert.equal(gantiNamaDiTeks('Arka dan Nara pergi.', 'Arka', 'Bimo'), 'Bimo dan Nara pergi.')
+  assert.equal(gantiNamaDiTeks('Narasi tentang Arka.', 'Arka', 'Bimo'), 'Narasi tentang Bimo.', 'substring di kata lain tidak ikut terganti')
+  assert.equal(gantiNamaDiTeks('Arka Wijaya menatap.', 'Arka Wijaya', 'Bimo Santoso'), 'Bimo Santoso menatap.')
+  assert.equal(gantiNamaDiTeks('Arka pergi.', 'Arka', 'Arka'), 'Arka pergi.', 'nama sama tidak mengubah teks')
+  assert.equal(gantiNamaDiTeks('Arka pergi.', '', 'Bimo'), 'Arka pergi.', 'nama lama kosong tidak mengubah teks')
+})
+
+test('dracin ganti nama: scene ikut ganti speaker + teks, suara tetap', () => {
+  const scene = episodeContoh(1).scenes[0]
+  const diubah = gantiNamaTokohDiScene(
+    { ...scene, speaker: 'Arka', voiceover: 'Arka menatap Nara.', visual: 'Arka memakai jas.', video_prompt: 'Arka in a suit, Nara beside him.' },
+    'Arka',
+    'Bimo',
+  )
+  assert.equal(diubah.speaker, 'Bimo')
+  assert.equal(diubah.voiceover, 'Bimo menatap Nara.')
+  assert.equal(diubah.visual, 'Bimo memakai jas.')
+  assert.equal(diubah.video_prompt, 'Bimo in a suit, Nara beside him.')
+  assert.equal(diubah.voice, scene.voice, 'suara scene tidak berubah saat nama diganti')
+  const takTersentuh = gantiNamaTokohDiScene({ ...scene, speaker: 'Nara' }, 'Arka', 'Bimo')
+  assert.equal(takTersentuh.speaker, 'Nara', 'pembicara lain tidak ikut berubah')
+})
+
+test('dracin ganti nama: riwayat ikut ganti bible + episode, judul tetap', () => {
+  const history: DracinHistory = {
+    judul: 'Cinta di Balik Kontrak',
+    logline: 'Logline.',
+    bible: bibleContoh(),
+    episode: [
+      { ...episodeContoh(1), scenes: [{ ...episodeContoh(1).scenes[0], speaker: 'Arka', voiceover: 'Arka ragu.', visual: 'Arka diam.', video_prompt: 'Arka silent.' }] },
+    ],
+  }
+  const diubah = gantiNamaTokohDiHistory(history, 'Arka', 'Bimo')
+  assert.equal(diubah.bible.tokoh[0].nama, 'Bimo')
+  assert.equal(diubah.bible.tokoh[1].nama, 'Nara', 'tokoh lain tidak berubah')
+  assert.equal(diubah.episode[0].scenes[0].speaker, 'Bimo')
+  assert.equal(diubah.episode[0].scenes[0].voiceover, 'Bimo ragu.')
+  assert.equal(diubah.episode[0].ringkasan.includes('Bimo'), true, 'ringkasan ikut memakai nama baru')
+  assert.equal(diubah.episode[0].cliffhanger.includes('Bimo'), true, 'cliffhanger ikut memakai nama baru')
+  assert.equal(diubah.judul, 'Cinta di Balik Kontrak', 'judul tidak ikut berubah')
+  assert.equal(history.bible.tokoh[0].nama, 'Arka', 'riwayat asal tidak dimutasi')
+  const episodeSaja = gantiNamaTokohDiEpisode(episodeContoh(1), 'Arka', 'Bimo')
+  assert.equal(episodeSaja.ringkasan.includes('Bimo'), true, 'rename per episode ikut mengubah ringkasan')
+  assert.equal(episodeSaja.cliffhanger.includes('Bimo'), true, 'rename per episode ikut mengubah cliffhanger')
 })
