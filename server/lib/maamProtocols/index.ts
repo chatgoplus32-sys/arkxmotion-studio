@@ -29,7 +29,10 @@ const stub: MaamProtocol = {
   async logout() {},
 }
 
+import { harkProtocol } from './hark.js'
+
 /** Registry akan mengganti stub dengan adapter nyata satu per satu (Task 2-6). */
-export function protocolFor(_provider: MaamProvider): MaamProtocol {
+export function protocolFor(provider: MaamProvider): MaamProtocol {
+  if (provider === 'hark') return harkProtocol
   return stub
 }
