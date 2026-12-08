@@ -792,7 +792,24 @@ export default function EditImagePage() {
     })
 
     addLog(`[2/3] 🚀 Submit ${currentModel.label}...`, 'info')
-    const taskId = await submitKieImageTask(apiKey, payload, kieChargeRef.current)
+    // Fallback rotasi (live 2026-12-08 14:15 WIB): kunci Kie member sendiri
+    // yang habis kredit tidak boleh langsung gagal — coba sekali lagi lewat
+    // token pool server (relay merotasi antar token pool). Hanya untuk
+    // kegagalan kredit; kunci member yang ditolak (401/403) tidak di-fallback.
+    const serverFallback = !useServer && kieServerReady && authToken
+      ? {
+          toServerKey: async () => {
+            addLog('🔄 Kunci Kie AI sendiri habis kredit — coba token server Kie AI...', 'warn')
+            if (user?.role === 'admin') return { apiKey: SERVER_KEY }
+            const charge = await chargeKieWallet(authToken, currentModel?.apiModel || '')
+            kieChargeRef.current = charge.usageId ?? null
+            setKieWallet((w) => (w ? { ...w, balance: charge.balance } : w))
+            addLog(`💰 Saldo Kie AI terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success')
+            return { apiKey: SERVER_KEY, chargeId: charge.usageId ?? null }
+          },
+        }
+      : undefined
+    const taskId = await submitKieImageTask(apiKey, payload, kieChargeRef.current, serverFallback)
     addLog(`   ✓ Task: ${taskId.slice(0, 24)}...`, 'success')
 
     addLog(`[3/3] ⏳ Polling status (maks 10 menit)...`, 'info')

@@ -212,7 +212,6 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     { value: 'pb:minimax_h3_r2v', label: 'MiniMax H3 R2V HD · 15 dtk', cr: 2500, provider: 'posbot', apiModel: 'minimax_h3_r2v' },
   ],
   omni: [],
-  emix: [],
   kie: [],
   clipper: [],
   dirghi: dirghiModelsByCategory('video').map((m) => ({
@@ -770,7 +769,6 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
   // Belum ada model RunningHub di halaman ini (app H3 VLOG sudah dihapus di RunningHub).
   runninghub: {},
   omni: {},
-  emix: {},
   kie: {},
   clipper: {},
   dirghi: Object.fromEntries(dirghiModelsByCategory('video').map((m) => [

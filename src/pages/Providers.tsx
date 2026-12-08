@@ -140,7 +140,6 @@ const PROVIDER_LIST = [
   { key: 'posbot', label: 'PosBot', desc: 'PosBot Developer API v1 — 55+ model AI: gambar, video T2V/I2V/R2V, motion control, lipsync, TTS & musik. Saldo Rupiah dipotong per generate, job gagal direfund 100% otomatis.' },
   { key: 'weavy', label: 'Weavy', desc: 'AI video generation platform (Kling, Sora, dan lainnya) — paste JWT token atau API key Weavy.' },
   { key: 'omni', label: 'Omni (Google Gemini)', desc: 'Omni (omni-1.2-flash) via freebeat.ai — generate video 15 detik dari teks. Kredit dipotong langsung di akun freebeat.' },
-  { key: 'emix', label: 'Emix AI', desc: 'Kling 3.0 & 2.6 Motion Control via api.emix.ai — API key milik member, tagihan mengikuti akun Emix AI.' },
   { key: 'dirghi', label: 'Dirghi Studio', desc: 'Kling Motion Control, Grok, Wan 3.0, Wan Ref, dan MiniMax H3 — hanya model Ready. API key diatur admin; member top up saldo Rupiah.' },
   { key: 'kie', label: 'Kie AI', desc: 'Kling 3.0 & 2.6 Motion Control via api.kie.ai — top up saldo Kie AI lalu generate pakai token master dari pool operator, atau pakai API key milik member (tagihan mengikuti akun Kie AI).' },
 ] as const
@@ -1514,7 +1513,7 @@ export default function ProvidersPage() {
         return { state: 'failed', detail: err?.message || 'Gagal cek saldo Clipper' }
       }
     }
-    if (selectedProvider === 'emix' || selectedProvider === 'kie') {
+    if (selectedProvider === 'kie') {
       const result = await checkEmixKieKey(selectedProvider, key)
       if (!result.ok) {
         const detail = result.error || 'Gagal cek kunci'
@@ -1522,7 +1521,7 @@ export default function ProvidersPage() {
         return { state: invalid ? 'invalid' : 'unknown', detail }
       }
       const detail = result.balance == null
-        ? (selectedProvider === 'emix' ? 'Kunci valid — siap generate' : 'Kunci valid')
+        ? 'Kunci valid'
         : `Sisa kredit: ${result.balance}`
       return {
         state: 'active',

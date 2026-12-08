@@ -134,10 +134,6 @@ const PROVIDERS = {
     label: m.label,
     cr: m.credits,
   })) },
-  emix: { name: 'Emix AI', models: [
-    ...EMIX_KIE_MODELS.filter(m => m.provider === 'emix').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
-    ...AA2_MOTION_MODELS.filter(m => m.provider === 'emix').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
-  ] },
   kie: { name: 'Kie AI', models: [
     ...EMIX_KIE_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
     ...AA2_MOTION_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
@@ -156,7 +152,7 @@ const PROVIDERS = {
 // RunningHub disembunyikan sementara karena provider-nya KOID; kode, saldo,
 // dan migrasi tetap utuh — kembalikan 'runninghub' ke daftar ini untuk
 // menampilkannya lagi.
-const MOTION_PROVIDER_IDS = ['dirghi', 'kie', 'seavi', 'posbot', 'emix'] as const
+const MOTION_PROVIDER_IDS = ['dirghi', 'kie', 'seavi', 'posbot'] as const
 type MotionProviderId = (typeof MOTION_PROVIDER_IDS)[number]
 
 const MOTION_PROVIDER_INFO: Record<MotionProviderId | 'runninghub', { name: string; tagline: string; note: string; recommended?: boolean }> = {
@@ -176,11 +172,6 @@ const MOTION_PROVIDER_INFO: Record<MotionProviderId | 'runninghub', { name: stri
     tagline: 'Bayar pakai saldo Rupiah PosBot',
     note: 'Mode V2V: 1 video referensi (maks 30 dtk, ≥340×340) + 1 gambar karakter. Perlu API key pb_live_… dari bot Telegram PosBot → menu Developer API. Saldo dipotong Rupiah per generate, job gagal direfund 100% otomatis. Suara video referensi ditempel ulang di browser karena model motion tidak membawa audio.',
   },
-  emix: {
-    name: 'Emix AI',
-    tagline: 'Bayar langsung lewat API key Emix AI',
-    note: 'Kling 3.0 Motion Control via API resmi Emix AI. Model "Aa2gen" memakai tarif flat 60 kredit. Kunci dikirim lewat proxy server aplikasi, tidak disimpan di server.',
-  },
   kie: {
     name: 'Kie AI',
     tagline: 'Bayar pakai saldo Rupiah Kie AI',
@@ -198,7 +189,6 @@ const MOTION_RECOMMENDED_MODEL: Record<MotionProviderId | 'runninghub', string> 
   runninghub: 'rh:std:2.6',
   seavi: 'sv:motion_control_v3_server19_15dtk',
   posbot: 'pb:motion_control_std',
-  emix: 'emix:kling-3.0-motion',
   kie: 'kie:kling-2.6-motion',
   dirghi: 'dg:kling_3.0_mc_std',
 }
@@ -422,6 +412,15 @@ export default function MotionPage() {
 
   useEffect(() => {
     fetchMaintenance()
+    // Provider Emix dihapus 2026-12-08 — member yang tersimpan 'emix'
+    // jatuh ke Kie (pengganti langsung), bukan ke Dirghi. Nilai tersimpan
+    // masih berupa string mentah dari localStorage, jadi bandingkan sebagai
+    // string (ProviderId sudah tidak lagi mengenal 'emix').
+    if ((provider as string) === 'emix') {
+      setProvider('kie')
+      setModelKey(MOTION_RECOMMENDED_MODEL.kie)
+      return
+    }
     // Member lama bisa masih menyimpan provider di luar daftar (mis.
     // RunningHub yang disembunyikan sementara), jadi arahkan ke Dirghi dan
     // pastikan model yang dipilih ikut cocok.
@@ -523,9 +522,9 @@ export default function MotionPage() {
   const filledSlots = slotsImageOnly
     ? slots.filter((s) => s.image).length
     : slots.filter((s) => s.image && s.video).length
-  // Model "Aa2gen" memakai tarif FLAT (68 KIE / 60 Emix) — model generik
+  // Model "Aa2gen" memakai tarif FLAT 68 (Kie) — model generik
   // tetap memakai tarif per detik yang sudah ada.
-  const unitCredits = provider === 'emix' || provider === 'kie'
+  const unitCredits = provider === 'kie'
     ? (aa2MotionCredits(modelKey)
       ?? emixKieRequiredCredits(EMIX_KIE_MODELS.find((m) => m.key === modelKey)?.model || 'kling-2.6/motion-control', ekQuality))
     : (currentModel?.cr || 0)
@@ -1811,11 +1810,11 @@ export default function MotionPage() {
               addLog(`#${slotNum} Error: ${err.message}`, 'error')
               return false
             }
-          } else if ((provider === 'emix' || provider === 'kie') && slot.image && slot.video) {
+          } else if (provider === 'kie' && slot.image && slot.video) {
             try {
               const spec = EMIX_KIE_MODELS.find((m) => m.key === modelKey)
                 ?? AA2_MOTION_MODELS.find((m) => m.key === modelKey)
-              if (!spec) throw new Error('Model Emix/Kie tidak dikenal')
+              if (!spec) throw new Error('Model Kie tidak dikenal')
 
               const flat = aa2MotionCredits(modelKey)
               const requiredCredits = flat ?? emixKieRequiredCredits(spec.model, ekQuality)
@@ -1827,7 +1826,7 @@ export default function MotionPage() {
               // lalu kirim usage_id sebagai tiket ke relay. Gagal → refund.
               let kieChargeUsageId: number | null = null
               const rotation = await withTokenRotation(spec.provider, async (apiKey) => {
-                const useServerKie = spec.provider === 'kie' && isServerKey(apiKey)
+                const useServerKie = isServerKey(apiKey)
                 if (useServerKie && authRole !== 'admin' && authToken) {
                   const charge = await chargeKieWallet(authToken, modelKey, 1)
                   kieChargeUsageId = charge.usageId ?? null
@@ -1835,20 +1834,15 @@ export default function MotionPage() {
                   addLog(`#${slotNum} 💰 ${formatRp(charge.deducted)} dipotong dari saldo Kie AI · sisa ${formatRp(charge.balance)}`, 'info')
                 }
                 // Kie menolak URL host pihak ketiga — upload ulang tiap generate.
-                let imageUrl = spec.provider === 'kie' ? '' : (slot.imageUrl || '')
+                let imageUrl = ''
                 if (!imageUrl) {
                   updateSlotStatus(slot.id, 'uploading img...')
-                  addLog(`#${slotNum} Upload gambar ke ${spec.provider === 'kie' ? 'Kie AI' : 'host gambar'}...`)
+                  addLog(`#${slotNum} Upload gambar ke Kie AI...`)
                   const normalized = await normalizeImage(slot.image, (msg, pct) => {
                     updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
                     addLog(`#${slotNum} ${msg}`)
                   })
-                  imageUrl = spec.provider === 'kie'
-                    ? await uploadFileToKie(normalized, apiKey, 'chatgoplus32/motion/images', kieChargeUsageId)
-                    : await uploadToCatbox(normalized, 'image', (msg, pct) => {
-                        updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
-                        addLog(`#${slotNum} ${msg}`)
-                      })
+                  imageUrl = await uploadFileToKie(normalized, apiKey, 'chatgoplus32/motion/images', kieChargeUsageId)
                   if (!/^https?:\/\//i.test(imageUrl)) throw new Error('URL gambar tidak valid untuk penyedia')
                   addLog(`#${slotNum} Gambar: ${imageUrl.slice(0, 80)}...`)
                   updateSlot(slot.id, { imageUrl })
@@ -1858,7 +1852,7 @@ export default function MotionPage() {
                 // berasal dari generate sebelumnya dengan durasi asli (mis. 24 dtk)
                 // — memakainya lagi membuat Kie menagih tarif durasi penuh.
                 updateSlotStatus(slot.id, 'uploading vid...')
-                addLog(`#${slotNum} Upload video ke ${spec.provider === 'kie' ? 'Kie AI' : 'host video'}...`)
+                addLog(`#${slotNum} Upload video ke Kie AI...`)
                 const compressed = await compressVideo(slot.video, 4, (msg, pct) => {
                   updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
                   addLog(`#${slotNum} ${msg}`)
@@ -1869,12 +1863,7 @@ export default function MotionPage() {
                 if (patchedVideo === compressed) {
                   addLog(`#${slotNum} ⚠️ Patch durasi tidak diterapkan (metadata MP4 tidak dikenali) — biaya bisa mengikuti durasi asli`, 'warn')
                 }
-                const videoUrl = spec.provider === 'kie'
-                  ? await uploadFileToKie(patchedVideo, apiKey, 'chatgoplus32/motion/videos', kieChargeUsageId)
-                  : await uploadToCatbox(patchedVideo, 'video', (msg, pct) => {
-                      updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
-                      addLog(`#${slotNum} ${msg}`)
-                    })
+                const videoUrl = await uploadFileToKie(patchedVideo, apiKey, 'chatgoplus32/motion/videos', kieChargeUsageId)
                 if (!/^https?:\/\//i.test(videoUrl)) throw new Error('URL video tidak valid untuk penyedia')
                 addLog(`#${slotNum} Video: ${videoUrl.slice(0, 80)}...`)
                 updateSlot(slot.id, { videoUrl })
@@ -1907,7 +1896,7 @@ export default function MotionPage() {
                 return { resultUrl, taskId }
               }, {
                 requiredCredits,
-                allowServerKey: spec.provider === 'kie',
+                allowServerKey: true,
                 onKeyChecked: (key, balance) => addLog(
                   `#${slotNum} Saldo "${key.name}" (${maskKey(key.key)}): ${balance == null ? 'tidak terbaca' : `${balance} kredit`}`,
                   'info',
@@ -3000,12 +2989,10 @@ export default function MotionPage() {
                 />
               </div>
 
-              {(provider === 'emix' || provider === 'kie') && (
+              {provider === 'kie' && (
                 <>
                   <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-[11px] text-muted-foreground">
-                    {provider === 'kie'
-                      ? `Durasi video di-patch jadi 3 detik sebelum upload (frame asli utuh). Saldo Kie AI: ${formatRp(kieCurrentCost)}/generate — token master dari pool operator, kredit upstream (±38 kredit 2.6 · 720p atau ±69 kredit 3.0 · 720p, "Aa2gen" flat 68) ditanggung operator.`
-                      : 'Durasi video di-patch jadi 3 detik sebelum upload (frame asli utuh). Tarif generik: ±38 kredit (2.6 · 720p) atau ±69 (3.0 · 720p). Model "Aa2gen": flat 68 (KIE) / 60 (Emix). Cek saldo tiap key di Kelola Token.'}
+                    {`Durasi video di-patch jadi 3 detik sebelum upload (frame asli utuh). Saldo Kie AI: ${formatRp(kieCurrentCost)}/generate — token master dari pool operator, kredit upstream (±38 kredit 2.6 · 720p atau ±69 kredit 3.0 · 720p, "Aa2gen" flat 68) ditanggung operator.`}
                   </p>
                   <div>
                     <Label>Kualitas / Resolusi Video</Label>
@@ -3053,7 +3040,7 @@ export default function MotionPage() {
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <Label>Prompt (opsional)</Label>
-                      {(provider === 'emix' || provider === 'kie') && (
+                      {provider === 'kie' && (
                         <button
                           type="button"
                           onClick={() => setPrompt(EMIX_KIE_CONSISTENCY_PROMPT)}
@@ -3221,11 +3208,6 @@ export default function MotionPage() {
                 </label>
               )}
 
-              {provider === 'emix' && (
-                <p className="text-[11px] text-muted-foreground">
-                  API key Emix AI diambil dari menu <Link to="/providers" className="text-primary hover:underline">Kelola Token</Link>. Tagihan mengikuti akun penyedia.
-                </p>
-              )}
               {provider === 'kie' && (
                 <p className="text-[11px] text-muted-foreground">
                   Saldo Kie AI dipakai dari wallet <Link to="/topup/kie" className="text-primary hover:underline">Top Up Kie AI</Link> — generate memakai token master dari pool operator. Kalau punya API key Kie AI sendiri di menu <Link to="/providers" className="text-primary hover:underline">Kelola Token</Link>, tagihan mengikuti akun Kie itu dan saldo tidak dipotong.
@@ -3295,8 +3277,6 @@ export default function MotionPage() {
                     <>Total: <span className="text-foreground font-mono font-semibold">{filledSlots}</span> video (bayar lewat langganan MarkasTools)</>
                   ) : provider === 'kie' ? (
                     <>Total: <span className="text-foreground font-mono font-semibold">{formatRp(kieTotalCost)}</span> ({filledSlots} × {formatRp(kieCurrentCost)}/generate)</>
-                  ) : provider === 'emix' ? (
-                    <>Total: <span className="text-foreground font-mono font-semibold">{filledSlots}</span> video (bayar lewat API key Emix AI)</>
                   ) : (
                     <>Total: <span className="text-foreground font-mono font-semibold">{totalCredits.toLocaleString()}</span> credits ({filledSlots} × {currentModel.cr})</>
                   )}
@@ -3339,7 +3319,7 @@ export default function MotionPage() {
                   >
                     <Coins className="h-3 w-3" /> {kieWallet == null ? '…' : formatRp(kieWallet.balance)}
                   </span>
-                ) : provider !== 'seavi' && provider !== 'posbot' && provider !== 'emix' && provider !== 'kie' && provider !== 'dirghi' ? (
+                ) : provider !== 'seavi' && provider !== 'posbot' && provider !== 'kie' && provider !== 'dirghi' ? (
                   <BalanceBadge provider={provider} required={totalCredits} />
                 ) : null}
               </div>

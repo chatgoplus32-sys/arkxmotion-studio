@@ -1,5 +1,5 @@
 /**
- * Suno Music lewat kunci Emix AI / Kie AI yang sama seperti Motion Control.
+ * Suno Music lewat kunci Kie AI yang sama seperti Motion Control.
  * Endpoint dan payload mengikuti implementasi rujukan yang terverifikasi:
  *   generate : model `ai-music-api/generate`
  *   cover    : model `ai-music-api/upload-and-cover-audio`

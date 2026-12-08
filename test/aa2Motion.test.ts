@@ -2,10 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AA2_MOTION_MODELS, aa2MotionCredits, aa2MotionPrompt, AA2_MOTION_PROMPT } from '../src/lib/aa2Motion.js'
 
-test('model Motion Control aa2gen: KIE 68 & EMIX 60 kredit flat per video', () => {
+test('model Motion Control aa2gen: hanya KIE 68 kredit flat per video (Emix dihapus 2026-12-08)', () => {
   assert.deepEqual(AA2_MOTION_MODELS.map((m) => [m.key, m.code, m.provider, m.credits]), [
     ['kie:aa2-motion', 'kiemc', 'kie', 68],
-    ['emix:aa2-motion', 'emixmc', 'emix', 60],
   ])
   for (const m of AA2_MOTION_MODELS) {
     assert.equal(m.model, 'kling-3.0/motion-control')
@@ -15,7 +14,7 @@ test('model Motion Control aa2gen: KIE 68 & EMIX 60 kredit flat per video', () =
 
 test('tarif flat hanya berlaku untuk model aa2gen', () => {
   assert.equal(aa2MotionCredits('kie:aa2-motion'), 68)
-  assert.equal(aa2MotionCredits('emix:aa2-motion'), 60)
+  assert.equal(aa2MotionCredits('emix:aa2-motion'), null)
   assert.equal(aa2MotionCredits('kie:kling-3.0-motion'), null)
   assert.equal(aa2MotionCredits(''), null)
 })
