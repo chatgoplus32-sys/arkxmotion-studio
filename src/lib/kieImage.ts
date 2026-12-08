@@ -231,16 +231,51 @@ export function isKieServerKey(apiKey: string | null | undefined): boolean {
   return isServerKey(apiKey)
 }
 
-/** Submit task edit gambar lewat proxy server. Mengembalikan taskId Kie. */
+/**
+ * True bila error menunjukkan kredit Kie habis (402 / "insufficient" /
+ * "credits insufficient") — BUKAN auth ditolak. Dipakai untuk memutuskan
+ * fallback otomatis ke token pool server: kunci member yang dicabut
+ * (401/403 / key invalid) TIDAK boleh menguras pool.
+ */
+export function isKieCreditError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '')
+  if (/\b401\b|\b403\b|unauthorized|forbidden|invalid\s*(api\s*)?key|api\s*key.*invalid|expired/i.test(msg)) return false
+  return /\b402\b|insufficient|not enough|credit|quota|top.?up/i.test(msg)
+}
+
+export interface KieImageSubmitFallback {
+  /** Dipanggil sekali saat submit kunci member gagal karena kredit habis. */
+  toServerKey: () => Promise<{ apiKey: string; chargeId?: number | null }>
+}
+
+/**
+ * Submit task edit gambar lewat proxy server. Mengembalikan taskId Kie.
+ * Bila submit memakai kunci member gagal karena kredit habis dan
+ * `fallback.toServerKey` tersedia, submit diulang sekali lewat token pool
+ * server (relay merotasi antar token pool) — kunci member yang ditolak
+ * (401/403) TIDAK di-fallback.
+ */
 export async function submitKieImageTask(
   apiKey: string,
   payload: KieImagePayload,
   chargeId?: number | null,
+  fallback?: KieImageSubmitFallback,
 ): Promise<string> {
-  const data = await proxyEmixKie('submit', { provider: 'kie', apiKey, payload }, { chargeId })
-  const taskId = data?.taskId || data?.task_id || data?.id
-  if (!taskId) throw new Error('Kie AI tidak mengembalikan Task ID')
-  return String(taskId)
+  const once = async (key: string, ticket?: number | null): Promise<string> => {
+    const data = await proxyEmixKie('submit', { provider: 'kie', apiKey: key, payload }, { chargeId: ticket })
+    const taskId = data?.taskId || data?.task_id || data?.id
+    if (!taskId) throw new Error('Kie AI tidak mengembalikan Task ID')
+    return String(taskId)
+  }
+  try {
+    return await once(apiKey, chargeId)
+  } catch (err) {
+    // Hanya fallback dari jalur kunci member (bukan sentinel server) dan
+    // hanya untuk kegagalan kredit — bukan auth/validasi.
+    if (!fallback || isServerKey(apiKey) || !isKieCreditError(err)) throw err
+    const fb = await fallback.toServerKey()
+    return once(fb.apiKey, fb.chargeId ?? null)
+  }
 }
 
 /**

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { RHTokenWallet } from '@/lib/runninghub'
 
-export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni' | 'emix' | 'kie' | 'clipper' | 'dirghi'
+export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni' | 'kie' | 'clipper' | 'dirghi'
 
 // Provider yang disembunyikan sementara dari UI member (menu, landing & Providers).
 // Kode backend/page & token tersimpan tetap ada supaya bisa diaktifkan lagi
@@ -311,16 +311,6 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
     minCredits: 0,
     supportsBalance: false,
   },
-  emix: {
-    id: 'emix',
-    name: 'Emix AI',
-    icon: '✨',
-    description: 'AI video generation — Kling 3.0 Motion Control',
-    keyPlaceholder: 'Paste your Emix AI API key...',
-    keyFormat: 'API key',
-    minCredits: 0,
-    supportsBalance: false,
-  },
   kie: {
     id: 'kie',
     name: 'Kie AI',
@@ -369,7 +359,6 @@ function getDefaultMaintenance(): Record<ProviderId, MaintenanceInfo> {
     freebeat: { isMaintenance: false, message: '' },
     posbot: { isMaintenance: false, message: '' },
     omni: { isMaintenance: false, message: '' },
-    emix: { isMaintenance: false, message: '' },
     kie: { isMaintenance: false, message: '' },
     clipper: { isMaintenance: false, message: '' },
     dirghi: { isMaintenance: false, message: '' },
@@ -467,7 +456,12 @@ function seedRunningHubKeyIfEmpty(keys: Record<ProviderId, ProviderKey[]>): Reco
 }
 
 function loadKeysFromStorage(): Record<ProviderId, ProviderKey[]> {
-  const defaults: Record<ProviderId, ProviderKey[]> = {
+  // Bucket 'emix' sengaja dipertahankan di storage (bukan di ProviderId):
+  // kunci Emix member yang tersimpan di browser TIDAK dihapus paksa saat
+  // provider dihapus dari UI (2026-12-08) — hanya disembunyikan dan tidak
+  // dipakai generate. Tanpa ini, migrasi loadKeys akan menganggapnya
+  // 'stale' dan menghapusnya dari localStorage.
+  const defaults: Record<ProviderId, ProviderKey[]> & { emix: ProviderKey[] } = {
     wavespeed: [],
     magnific: [],
     roboneo: [],

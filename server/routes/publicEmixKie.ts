@@ -34,12 +34,13 @@ const KIE_UPLOAD_URL = 'https://kieai.redpandaai.co/api/file-stream-upload'
 /** Penanda "pakai token server" — sama dengan src/lib/providerServerKey.ts. */
 const SERVER_KEY_SENTINEL = '__arkxmotion_server_key__'
 
+/**
+ * Relay Kie AI (Motion Control, Suno Music, Edit Gambar Seedream).
+ * Provider Emix AI dihapus 2026-12-08 — hanya Kie AI yang dilayani.
+ * Nama file & path `/api/public/emixkie` sengaja dipertahankan supaya
+ * klien lama tidak perlu diubah; endpoint Emix upstream sudah tidak ada.
+ */
 const PROVIDERS = {
-  emix: {
-    create: 'https://api.emix.ai/api/v1/client/tasks',
-    status: (id: string) => `https://api.emix.ai/api/v1/client/tasks/${encodeURIComponent(id)}`,
-    credit: 'https://api.emix.ai/api/v1/client/tasks/ping-check',
-  },
   kie: {
     create: 'https://api.kie.ai/api/v1/jobs/createTask',
     status: (id: string) => `https://api.kie.ai/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(id)}`,
@@ -102,7 +103,10 @@ function kieImageEditError(payload: any): string | null {
 }
 
 function errorOf(data: any, httpStatus: number): string {
-  if (data?.code && data.code !== 200 && data.msg) return String(data.msg)
+  // Pesan upstream (msg) diutamakan apa pun kode bodynya: respons Kie
+  // kadang datang tanpa field code (mis. {msg:"Credits insufficient"}),
+  // dan pesan itu yang dibutuhkan klien untuk memutuskan fallback/rotasi.
+  if (data?.msg) return String(data.msg)
   if (data?.error) return String(data.error)
   return `Penyedia API mengembalikan HTTP ${httpStatus}`
 }
@@ -152,7 +156,10 @@ router.post('/', async (req: Request, res: Response) => {
   if (!apiKey || typeof apiKey !== 'string') {
     return res.status(400).json({ ok: false, error: 'API key wajib diisi' })
   }
-  if (provider !== 'emix' && provider !== 'kie') {
+  if (provider === 'emix') {
+    return res.status(400).json({ ok: false, error: 'Provider Emix AI sudah dihapus — gunakan Kie AI' })
+  }
+  if (provider !== 'kie') {
     return res.status(400).json({ ok: false, error: 'Provider tidak dikenal' })
   }
 
@@ -160,7 +167,7 @@ router.post('/', async (req: Request, res: Response) => {
   // Klien mengirim apiKey = sentinel + header X-App-Token (JWT app) dan,
   // untuk submit, X-Provider-Charge (usage_id dari /api/kie-wallet/deduct).
   // Relay memasang token dari pool Kie; nilai token tidak pernah sampai ke
-  // browser. Jalur kunci member (Emix & Kie) di bawah tetap tanpa auth,
+  // browser. Jalur kunci member (Kie) di bawah tetap tanpa auth,
   // seperti sebelumnya.
   const isServerKey = apiKey === SERVER_KEY_SENTINEL
   let serverUserId: number | null = null
@@ -290,7 +297,13 @@ router.post('/', async (req: Request, res: Response) => {
           signal: AbortSignal.timeout(120_000),
         })
         const data: any = await upstream.json().catch(() => null)
-        if (!upstream.ok || (data?.code && data.code !== 200)) {
+        const bodyCode = kieBodyCode(data)
+        const memberTask = data?.data?.taskId || data?.data?.task_id || data?.data?.id || data?.taskId
+        // Sukses = HTTP ok + code 200 (atau tanpa code TAPI ada taskId).
+        // Respons 200 tanpa code dan tanpa taskId (mis. {msg:"Credits
+        // insufficient"}) bukan sukses — teruskan sebagai error supaya
+        // klien bisa fallback ke token pool server.
+        if (!upstream.ok || (bodyCode !== null && bodyCode !== 200) || (bodyCode === null && !memberTask)) {
           return res.status(200).json({ ok: false, error: errorOf(data, upstream.status), data })
         }
         return res.json({ ok: true, data: data?.data || data })
@@ -310,6 +323,7 @@ router.post('/', async (req: Request, res: Response) => {
       }
       let lastError = 'Semua token Kie AI gagal'
       let lastData: any = null
+      let creditFailures = 0
       // true = semua kandidat dicoba & ditolak karena kredensial/kredit
       // (bukan berhenti di tengah karena 5xx ambigu) — kalau true, saldo
       // dikembalikan karena jelas tidak ada job yang terbentuk.
@@ -328,9 +342,13 @@ router.post('/', async (req: Request, res: Response) => {
         }
         const data: any = await upstream.json().catch(() => null)
         const bodyCode = kieBodyCode(data)
-        if (upstream.ok && (bodyCode === null || bodyCode === 200)) {
+        const task = data?.data?.taskId || data?.data?.task_id || data?.data?.id || data?.taskId
+        // Sukses = HTTP ok + code 200 (atau tanpa code TAPI ada taskId).
+        // Respons 200 tanpa code dan tanpa taskId (mis. {msg:"Credits
+        // insufficient"}) bukan sukses — jatuh ke klasifikasi error di
+        // bawah supaya token berikutnya dicoba (rotasi), bukan berhenti.
+        if (upstream.ok && (bodyCode === 200 || (bodyCode === null && task))) {
           kiePoolMarkSuccess(cand.id)
-          const task = data?.data?.taskId || data?.data?.task_id || data?.data?.id || data?.taskId
           if (task) kieRememberTaskToken(String(task), cand.id)
           if (serverUsageId != null) {
             noteChargeTicketJob('kie', serverUsageId, task ? String(task) : null)
@@ -350,6 +368,7 @@ router.post('/', async (req: Request, res: Response) => {
         if (eff === 402 || isCreditErrorMessage(msg)) {
           // Kredit token ini habis → cooldown 1 jam, pindah ke token berikut.
           kiePoolMarkFailure(cand.id, 'saldo', msg)
+          creditFailures += 1
           continue
         }
         if (eff === 429) {
@@ -371,7 +390,14 @@ router.post('/', async (req: Request, res: Response) => {
         // Semua token ditolak karena kredensial/kredit — bukan job yang terbentuk.
         refundServerTicket()
       }
-      return res.status(200).json({ ok: false, error: lastError, data: lastData })
+      // Bila SEMUA token pool kehabisan kredit, sebutkan keadaan pool dengan
+      // jelas supaya admin langsung tahu harus top up — bukan sekadar pesan
+      // upstream yang tidak menyebut pool sama sekali.
+      let finalError = lastError
+      if (triedAll && creditFailures > 0 && creditFailures === candidates.length) {
+        finalError = `${lastError} — semua ${candidates.length} token pool Kie AI kehabisan kredit, top up akun Kie di System Settings`
+      }
+      return res.status(200).json({ ok: false, error: finalError, data: lastData })
     }
 
     if (action === 'credit') {

@@ -1,6 +1,6 @@
 /**
  * Patch header `mvhd` pada MP4/MOV supaya durasi yang dideklarasikan = 3 detik.
- * Frame asli tidak diubah — hanya metadata durasi. ProviderAPI (Kie/Emix)
+ * Frame asli tidak diubah — hanya metadata durasi. ProviderAPI (Kie)
  * menagih berdasarkan durasi deklarasi ini, seperti implementasi rujukan.
  */
 export async function patchMp4DurationTo3s(file: File): Promise<File> {

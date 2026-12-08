@@ -66,7 +66,8 @@ export default function SunoMusicPage() {
   const providerKeys = useProviderManager((s) => s.keys)
   const audioInputRef = useRef<HTMLInputElement>(null)
 
-  const [provider, setProvider] = useState<EmixKieProvider>('kie')
+  // Provider Emix dihapus 2026-12-08 — Suno kini hanya memakai Kie AI.
+  const [provider] = useState<EmixKieProvider>('kie')
   const [model, setModel] = useState<SunoModel>('V6')
   const [mode, setMode] = useState<SunoMode>('simple')
   const [instrumental, setInstrumental] = useState(false)
@@ -110,7 +111,7 @@ export default function SunoMusicPage() {
 
   const validate = (): string | null => {
     if (keyCount === 0) {
-      return `Belum ada API key ${provider === 'kie' ? 'Kie AI' : 'Emix AI'}. Tambahkan dulu di menu Kelola Token.`
+      return 'Belum ada API key Kie AI. Tambahkan dulu di menu Kelola Token.'
     }
     if (mode === 'cover') {
       if (!coverAudioFile && !coverAudioUrl.trim()) return 'Mode Cover butuh file audio atau URL audio sumber.'
@@ -141,7 +142,7 @@ export default function SunoMusicPage() {
     setTaskId(null)
     setUsedKey('')
     setLogs([])
-    addLog(`🎵 Suno ${model.replace(/_/g, '.')} · ${mode} · ${provider === 'kie' ? 'Kie AI' : 'Emix AI'}`, 'info')
+    addLog(`🎵 Suno ${model.replace(/_/g, '.')} · ${mode} · Kie AI`, 'info')
 
     const localTaskId = startGenerationTask({
       page: 'suno-music',
@@ -270,7 +271,7 @@ export default function SunoMusicPage() {
     <PageContent>
       <PageHeader
         title="🎵 Suno Music"
-        desc="Buat lagu AI memakai kunci Emix AI / Kie AI dari menu Kelola Token. Mode Simpel, Kustom, atau Cover — hasil 2 variasi MP3 siap diputar dan diunduh."
+        desc="Buat lagu AI memakai kunci Kie AI dari menu Kelola Token. Mode Simpel, Kustom, atau Cover — hasil 2 variasi MP3 siap diputar dan diunduh."
       />
 
       <div className="flex flex-wrap gap-2 mb-6">
@@ -291,14 +292,7 @@ export default function SunoMusicPage() {
           <div className="grid grid-cols-2 gap-3 mb-4">
             <div>
               <Label className="mb-2 block">Penyedia</Label>
-              <select
-                value={provider}
-                onChange={(e) => { setProvider(e.target.value as EmixKieProvider); setTracks([]) }}
-                className={inputClass}
-              >
-                <option value="kie">Kie AI</option>
-                <option value="emix">Emix AI</option>
-              </select>
+              <div className={inputClass}>Kie AI</div>
               <p className="text-[11px] text-muted-foreground mt-1">{keyCount} key tersedia · saldo dicek otomatis</p>
             </div>
             <div>

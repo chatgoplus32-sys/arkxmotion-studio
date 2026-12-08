@@ -1,8 +1,8 @@
-// ─── Tarif kredit Emix/Kie (murni, tanpa dependensi) ───────────────────────
+// ─── Tarif kredit Kie (murni, tanpa dependensi) ───────────────────────────
 //
 // Dipindah ke sini dari lib/emixKie.ts supaya modul yang hanya butuh angka
 // tarif (mis. tokenRotation untuk pembatasan rotasi kunci) tidak ikut menarik
-// seluruh klien Emix/Kie ke bundle awal. Tetap SATU sumber kebenaran: tarif
+// seluruh klien Kie ke bundle awal. Tetap SATU sumber kebenaran: tarif
 // ini dipakai untuk label dropdown (`cr`), precheck saldo, dan pembatasan
 // rotasi kunci. Jangan ada angka hardcode lain.
 //

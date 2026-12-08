@@ -1,16 +1,20 @@
 /**
- * Emix AI & Kie AI — Motion Control.
+ * Kie AI — Motion Control.
  *
  * Endpoint terverifikasi dari dokumentasi resmi Kie AI dan implementasi rujukan:
- *   Emix: https://api.emix.ai/api/v1/client/tasks
  *   Kie : https://api.kie.ai/api/v1/jobs/createTask
+ * Provider Emix AI dihapus 2026-12-08 (tinggal Kie AI) — model, endpoint, dan
+ * cabang Emix sudah tidak ada di modul ini. Nama file/fungsi lama
+ * (emixKie, proxyEmixKie, ...) sengaja dipertahankan supaya tidak mengubah
+ * belasan import & path relay `/api/public/emixkie` sekaligus.
  * Kunci API milik member disimpan lokal di browser dan dikirim ke proxy server
  * milik aplikasi sebelum diteruskan ke penyedia (tidak pernah ke komponen lain).
  */
 import { isServerKey, relayAuthHeaders } from './providerServerKey.js'
 import { emixKieRequiredCredits } from './emixKiePricing'
 
-export type EmixKieProvider = 'emix' | 'kie'
+/** Provider motion yang tersisa: hanya Kie AI (Emix dihapus 2026-12-08). */
+export type EmixKieProvider = 'kie'
 
 const STORAGE_KEY = 'arkxmotion.emixkie.keys'
 const PROXY = '/api/public/emixkie'
@@ -114,8 +118,6 @@ export interface EmixKieModel {
 }
 
 const MODELS_INTERNAL: Array<Omit<EmixKieModel, 'cr'>> = [
-  { key: 'emix:kling-3.0-motion', label: 'Kling 3.0 Motion Control (Emix AI)', provider: 'emix', model: 'kling-3.0/motion-control' },
-  { key: 'emix:kling-2.6-motion', label: 'Kling 2.6 Motion Control (Emix AI)', provider: 'emix', model: 'kling-2.6/motion-control' },
   { key: 'kie:kling-3.0-motion', label: 'Kling 3.0 Motion Control (Kie AI)', provider: 'kie', model: 'kling-3.0/motion-control' },
   { key: 'kie:kling-2.6-motion', label: 'Kling 2.6 Motion Control (Kie AI)', provider: 'kie', model: 'kling-2.6/motion-control' },
 ]
@@ -131,12 +133,12 @@ export const EMIX_KIE_MODELS: EmixKieModel[] = MODELS_INTERNAL.map((m) => ({
 }))
 
 function readKeys(): Record<EmixKieProvider, string> {
-  if (typeof window === 'undefined') return { emix: '', kie: '' }
+  if (typeof window === 'undefined') return { kie: '' }
   try {
     const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}')
-    return { emix: String(parsed.emix || ''), kie: String(parsed.kie || '') }
+    return { kie: String(parsed.kie || '') }
   } catch {
-    return { emix: '', kie: '' }
+    return { kie: '' }
   }
 }
 
@@ -198,7 +200,7 @@ export interface EmixKieCreditResult {
   error?: string
 }
 
-/** Cek koneksi & sisa kredit. Kie punya endpoint credit; Emix memakai ping-check. */
+/** Cek koneksi & sisa kredit lewat endpoint credit Kie. */
 export async function checkEmixKieKey(provider: EmixKieProvider, apiKey: string): Promise<EmixKieCreditResult> {
   try {
     const data = await proxyEmixKie('credit', { provider, apiKey })

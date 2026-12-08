@@ -1,6 +1,6 @@
 import { useProviderManager, type ProviderId, type ProviderKey } from '@/stores/providerManager'
 // Predikat error & tarif kredit tinggal di modul murni yang ringan — JANGAN
-// import klien provider (roboneo/leonardo/oneover/nexabot/emixKie) secara
+// import klien provider (roboneo/leonardo/oneover/nexabot/kie) secara
 // statis di sini: modul ini dipakai shell (backgroundTasks) dan akan menarik
 // semuanya ke bundle awal. Klien provider hanya di-import dinamis di jalur
 // async withTokenRotation, per provider yang benar-benar dipakai.
@@ -76,7 +76,6 @@ export function detectTokenError(provider: ProviderId, error: any): boolean {
     case 'genspark': return /invalid.*key|expired|401|403|unauthorized|forbidden|api.*key/i.test(String(error?.message || error))
     case 'runninghub': return /saldo|kuota|not_enough_power|insufficient|balance|power|coin|414|1002|1003|806|apikey_user_not_found|tidak dikenali|invalid.*key|key.*invalid|expired|401|403|unauthorized|forbidden|queue.limit|421|concurren|top up/i.test(String(error?.message || error))
     case 'seavi': return /401|403|unauthorized|forbidden|invalid.*key|key.*invalid|api.*key|expired/i.test(String(error?.message || error))
-    case 'emix':
     case 'kie': return /insufficient|not enough|balance|credit|quota|top.?up|402|401|403|unauthor|forbidden|invalid.*key|key.*invalid|expired|api.?key|fetch failed|failed to fetch|network|timeout|econnreset/i.test(String(error?.message || error))
     // Saldo Rupiah habis juga alasan rotasi: kunci lain mungkin masih berisi.
     case 'posbot': return /401|403|unauthor|forbidden|invalid.*key|key.*invalid|expired|saldo|balance|insufficient|tidak cukup/i.test(String(error?.message || error))
@@ -118,7 +117,7 @@ export async function withTokenRotation<T>(
     requiredCredits?: number
     onKeySwitch?: (from: ProviderKey, to: ProviderKey, attempt: number) => void
     onError?: (error: any, key: ProviderKey) => void
-    /** Dipanggil setelah pengecekan saldo preflight (Emix/Kie). */
+    /** Dipanggil setelah pengecekan saldo preflight (Kie). */
     onKeyChecked?: (key: ProviderKey, balance: number | null) => void
     /**
      * Kalau member tidak punya API key sendiri, jalankan satu percobaan lewat
@@ -253,7 +252,7 @@ export async function withTokenRotation<T>(
        } catch (err: any) {
          console.log(`[token-rotation] ${provider} balance check failed for "${nextKey.name}": ${err.message}, proceeding anyway`)
        }
-      } else if (provider === 'emix' || provider === 'kie') {
+      } else if (provider === 'kie') {
         try {
           const { checkEmixKieKey } = await import('@/lib/emixKie')
           const credit = await checkEmixKieKey(provider, nextKey.key)
@@ -370,7 +369,7 @@ export async function withTokenRotation<T>(
             useProviderManager.getState().updateKeyStatus(resolvedProvider, nextKey.id, 'unknown')
             console.log(`[token-rotation] ${provider} key "${nextKey.name}" gagal non-kredensial (${err.message}). Trying next...`)
           }
-        } else if (provider === 'emix' || provider === 'kie') {
+        } else if (provider === 'kie') {
           const errMsg = (err.message || '').toLowerCase()
           let freshBalance: number | null = null
           try {
