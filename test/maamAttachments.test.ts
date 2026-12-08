@@ -1,0 +1,80 @@
+import test, { after, before } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import express from 'express'
+import jwt from 'jsonwebtoken'
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'arkxmotion-maam-attach-'))
+const DB_PATH = path.join(TMP, 'test.db')
+process.env.ARKXMOTION_DB_PATH = DB_PATH
+process.env.UPLOAD_DIR = path.join(TMP, 'uploads')
+process.env.JWT_SECRET = 'test-maam-attach'
+process.env.MAAM_ENABLED = '1'
+
+const db = (await import('../server/db.js')).default
+const maamRoutes = (await import('../server/routes/maam.js')).default
+for (const id of [1, 2]) {
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name) VALUES (?, ?, ?, ?)')
+    .run(id, `at${id}@test.local`, 'x', 'Test')
+}
+
+const app = express()
+app.use(express.json({ limit: '30mb' }))
+app.use('/api/maam', maamRoutes)
+let server: ReturnType<typeof app.listen>
+let base = ''
+before(async () => {
+  server = app.listen(0)
+  await new Promise((r) => server.once('listening', r))
+  base = `http://127.0.0.1:${(server.address() as any).port}`
+})
+after(() => {
+  server.close()
+  db.close()
+  fs.rmSync(TMP, { recursive: true, force: true })
+})
+
+const tok = (id: number) => jwt.sign({ id, email: `${id}@test.local`, role: 'user' }, 'test-maam-attach')
+async function api(id: number, method: string, url: string, body?: unknown) {
+  const res = await fetch(`${base}${url}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok(id)}` },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  return { status: res.status, body: (await res.json().catch(() => null)) as any }
+}
+
+test('attachment upload is per-user and group message carries it', async () => {
+  const data = Buffer.from('fake-jpeg-bytes').toString('base64')
+  const up = await api(1, 'POST', '/api/maam/attachments', { name: 'foto.jpg', mime: 'image/jpeg', dataBase64: data })
+  assert.equal(up.status, 201)
+  assert.equal(up.body.name, 'foto.jpg')
+  assert.ok(String(up.body.url).includes('maam-attachments'))
+
+  const mine = await api(1, 'GET', '/api/maam/attachments/mine')
+  assert.equal(mine.body.attachments.length, 1)
+  const theirs = await api(2, 'GET', '/api/maam/attachments/mine')
+  assert.equal(theirs.body.attachments.length, 0)
+
+  const g = await api(1, 'POST', '/api/maam/groups', { name: 'G', memberAccountIds: [] })
+  const run = await api(1, 'POST', `/api/maam/groups/${g.body.id}/messages`, {
+    prompt: 'lihat lampiran ini',
+    attachmentIds: [up.body.id],
+  })
+  assert.equal(run.status, 201)
+  let msgs: { text: string }[] = []
+  for (let i = 0; i < 50; i++) {
+    msgs = db.prepare('SELECT text FROM maam_messages WHERE user_id = 1 AND group_id = ?').all(g.body.id) as { text: string }[]
+    if (msgs.some((m) => m.text.includes('[Lampiran dari owner:]') && m.text.includes('foto.jpg'))) break
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  assert.ok(msgs.some((m) => m.text.includes('[Lampiran dari owner:]') && m.text.includes('foto.jpg')))
+
+  const foreign = await api(2, 'POST', `/api/maam/groups/${g.body.id}/messages`, {
+    prompt: 'halo',
+    attachmentIds: [up.body.id],
+  })
+  assert.equal(foreign.status, 404)
+})

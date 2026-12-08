@@ -1,7 +1,14 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
-import { resolveMaamRunApproval, sendDirectMessage, streamMaamRun, type MaamStateAccount } from '@/lib/maam'
+import {
+  resolveMaamRunApproval,
+  sendDirectMessage,
+  streamMaamRun,
+  uploadMaamAttachment,
+  type MaamAttachmentRef,
+  type MaamStateAccount,
+} from '@/lib/maam'
 
 export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const addToast = useToastStore((s) => s.addToast)
@@ -10,19 +17,33 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [lines, setLines] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string } | null>(null)
+  const [attachments, setAttachments] = useState<MaamAttachmentRef[]>([])
+
+  const pickFiles = async (files: FileList | null) => {
+    if (!files) return
+    for (const file of Array.from(files)) {
+      try {
+        const uploaded = await uploadMaamAttachment(file)
+        setAttachments((prev) => [...prev, uploaded])
+      } catch (e) {
+        addToast(e instanceof Error ? e.message : 'Gagal mengunggah file', 'error')
+      }
+    }
+  }
 
   const send = async () => {
     if (!accountId || !prompt.trim()) return
     setBusy(true)
     setLines((prev) => [...prev, `> ${prompt}`])
     try {
-      const { runId } = await sendDirectMessage(Number(accountId), prompt)
+      const { runId } = await sendDirectMessage(Number(accountId), prompt, attachments.map((a) => a.id))
       await streamMaamRun(runId, (e) => {
         if (e.type === 'text' && e.text) setLines((prev) => [...prev, e.text!])
         if (e.type === 'error' && e.text) setLines((prev) => [...prev, `Error: ${e.text}`])
         if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId })
       })
       setPrompt('')
+      setAttachments([])
     } catch (e) {
       addToast(e instanceof Error ? e.message : 'Gagal mengirim pesan', 'error')
     }
@@ -47,6 +68,18 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         placeholder="Tulis pesan…"
         className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
       />
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent">
+          📎 Lampiran
+          <input type="file" multiple className="hidden" onChange={(e) => pickFiles(e.target.files)} />
+        </label>
+        {attachments.map((a) => (
+          <span key={a.id} className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[11px]">
+            {a.name}
+            <button type="button" onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))}>✕</button>
+          </span>
+        ))}
+      </div>
       <Button onClick={send} disabled={busy || !accountId}>{busy ? 'Mengirim…' : 'Kirim'}</Button>
       {pendingApproval && (
         <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">

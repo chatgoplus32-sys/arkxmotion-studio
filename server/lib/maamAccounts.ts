@@ -47,13 +47,13 @@ export async function listMaamAccounts(userId: number): Promise<MaamPublicAccoun
 
 export async function createMaamAccount(
   userId: number,
-  input: { provider: MaamProvider; alias: string; uuid?: string },
+  input: { provider: MaamProvider; alias: string; uuid?: string; role?: string; instructions?: string },
 ): Promise<MaamPublicAccount> {
   const uuid = input.uuid || randomUUID()
   const result = db.prepare(
-    `INSERT INTO maam_accounts (user_id, provider, alias, uuid, status_auth)
-     VALUES (?, ?, ?, ?, 'unknown')`,
-  ).run(userId, input.provider, input.alias, uuid)
+    `INSERT INTO maam_accounts (user_id, provider, alias, uuid, status_auth, role, instructions)
+     VALUES (?, ?, ?, ?, 'unknown', ?, ?)`,
+  ).run(userId, input.provider, input.alias, uuid, String(input.role || '').slice(0, 80), String(input.instructions || '').slice(0, 2000))
   maamAudit(userId, Number(result.lastInsertRowid), 'account.create')
   return publicOf(owned(userId, Number(result.lastInsertRowid)), false)
 }
@@ -61,12 +61,12 @@ export async function createMaamAccount(
 export async function updateMaamAccount(
   userId: number,
   id: number,
-  patch: Partial<Pick<MaamAccount, 'alias' | 'proxy_url' | 'lightweight_chat' | 'active_agent'>>,
+  patch: Partial<Pick<MaamAccount, 'alias' | 'proxy_url' | 'lightweight_chat' | 'active_agent' | 'role' | 'instructions'>>,
 ): Promise<MaamPublicAccount> {
   owned(userId, id)
   const fields: string[] = []
   const values: unknown[] = []
-  for (const key of ['alias', 'proxy_url', 'lightweight_chat', 'active_agent'] as const) {
+  for (const key of ['alias', 'proxy_url', 'lightweight_chat', 'active_agent', 'role', 'instructions'] as const) {
     if (patch[key] !== undefined) {
       fields.push(`${key} = ?`)
       values.push(patch[key])

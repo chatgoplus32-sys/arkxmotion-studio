@@ -16,8 +16,15 @@ export interface OrchestratorDeps {
 
 export interface GroupRunOptions {
   deps?: OrchestratorDeps
-  workflow?: 'parallel' | 'review' | 'a2a_relay'
+  workflow?: 'parallel' | 'review' | 'a2a_relay' | 'route'
   maxRelayHops?: number
+  attachments?: { name: string; url: string }[]
+}
+
+function withAttachments(prompt: string, attachments?: { name: string; url: string }[]): string {
+  if (!attachments || attachments.length === 0) return prompt
+  const list = attachments.map((a) => `  - ${a.name} — ${a.url}`).join('\n')
+  return `${prompt}\n\n[Lampiran dari owner:]\n${list}`
 }
 
 const listeners = new Map<string, Set<(e: MaamEvent) => void>>()
@@ -49,11 +56,21 @@ export function subscribeRun(
 
 function groupOf(userId: number, groupId: number): GroupRecord {
   const row = db.prepare('SELECT * FROM maam_groups WHERE id = ? AND user_id = ?')
-    .get(groupId, userId) as Omit<GroupRecord, 'members'> | undefined
+    .get(groupId, userId) as Omit<GroupRecord, 'members' | 'memberDetails'> | undefined
   if (!row) throw new Error('not found')
-  const members = (db.prepare('SELECT account_id FROM maam_group_members WHERE group_id = ? AND user_id = ?')
-    .all(groupId, userId) as { account_id: number }[]).map((m) => m.account_id)
-  return { ...row, workflow: row.workflow as GroupRecord['workflow'], members }
+  const details = db.prepare(
+    'SELECT account_id, role, instructions FROM maam_group_members WHERE group_id = ? AND user_id = ? ORDER BY id ASC',
+  ).all(groupId, userId) as { account_id: number; role: string; instructions: string }[]
+  return {
+    ...row,
+    workflow: row.workflow as GroupRecord['workflow'],
+    members: details.map((d) => d.account_id),
+    memberDetails: details.map((d) => ({
+      accountId: d.account_id,
+      role: d.role || '',
+      instructions: d.instructions || '',
+    })),
+  }
 }
 
 function accountOf(userId: number, id: number): MaamAccount {
@@ -72,13 +89,43 @@ interface PendingApproval {
 
 const pendingApprovals = new Map<string, PendingApproval>()
 
+function memberPrompt(prompt: string, account: MaamAccount, member?: { role: string; instructions: string }): string {
+  const role = (member?.role || account.role || '').trim()
+  const instructions = (member?.instructions || account.instructions || '').trim()
+  const head = [
+    role ? `Peran kamu: ${role}.` : '',
+    instructions ? `Instruksi tetap: ${instructions}` : '',
+  ].filter(Boolean).join(' ')
+  return head ? `${head}\n\nTugas dari owner:\n${prompt}` : prompt
+}
+
+function routeMembers(
+  prompt: string,
+  members: { account: MaamAccount; role: string; instructions: string }[],
+): typeof members {
+  if (members.length === 0) return members
+  const words = new Set(prompt.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2))
+  const scored = members
+    .map((m) => {
+      const haystack = `${m.role} ${m.instructions} ${m.account.role} ${m.account.instructions}`.toLowerCase()
+      let score = 0
+      for (const w of words) if (haystack.includes(w)) score++
+      return { m, score }
+    })
+    .filter((s) => s.score > 0)
+  // Tidak ada yang cocok -> hanya anggota pertama (koordinator) yang dipanggil, hemat token.
+  return scored.length > 0 ? scored.map((s) => s.m) : [members[0]!]
+}
+
 async function memberTurn(
   userId: number,
   account: MaamAccount,
   prompt: string,
   deps: OrchestratorDeps,
   runId: string,
+  member?: { role: string; instructions: string },
 ): Promise<string> {
+  prompt = memberPrompt(prompt, account, member)
   const protocol = (deps.protocolFor || defaultProtocolFor)(account.provider)
   const creds = deps.getCredentials
     ? await deps.getCredentials(userId, account.id)
@@ -124,23 +171,33 @@ export async function startGroupRun(
   const maxHops = Math.max(1, Math.min(3, options.maxRelayHops ?? group.max_relay_hops))
   const append = deps.appendMessage || appendMaamMessage
 
+  const fullPrompt = withAttachments(prompt, options.attachments)
   setImmediate(async () => {
     try {
-      await append(userId, groupId, null, 'user', prompt)
-      const members = group.members.map((id) => accountOf(userId, id))
-      if (workflow === 'parallel') {
+      await append(userId, groupId, null, 'user', fullPrompt)
+      const members = group.members.map((id, idx) => ({
+        account: accountOf(userId, id),
+        role: group.memberDetails[idx]?.role || '',
+        instructions: group.memberDetails[idx]?.instructions || '',
+      }))
+      if (workflow === 'route') {
+        for (const m of routeMembers(prompt, members)) {
+          const out = await memberTurn(userId, m.account, fullPrompt, deps, runId, m)
+          if (out) await append(userId, groupId, m.account.id, 'agent', out)
+        }
+      } else if (workflow === 'parallel') {
         await Promise.all(members.map(async (m) => {
-          const out = await memberTurn(userId, m, prompt, deps, runId)
-          if (out) await append(userId, groupId, m.id, 'agent', out)
+          const out = await memberTurn(userId, m.account, fullPrompt, deps, runId, m)
+          if (out) await append(userId, groupId, m.account.id, 'agent', out)
         }))
       } else {
-        let current = prompt
+        let current = fullPrompt
         const count = workflow === 'a2a_relay' ? Math.min(maxHops, members.length) : members.length
         for (let i = 0; i < count; i++) {
-          const out = await memberTurn(userId, members[i]!, current, deps, runId)
+          const out = await memberTurn(userId, members[i]!.account, current, deps, runId, members[i])
           if (out) {
-            await append(userId, groupId, members[i]!.id, 'agent', out)
-            current = `${prompt}\n\nKonteks sebelumnya:\n${out}`
+            await append(userId, groupId, members[i]!.account.id, 'agent', out)
+            current = `${fullPrompt}\n\nKonteks sebelumnya:\n${out}`
           }
         }
       }
@@ -155,13 +212,19 @@ export async function startGroupRun(
   return { runId }
 }
 
-export async function startDirectRun(userId: number, accountId: number, prompt: string): Promise<{ runId: string }> {
+export async function startDirectRun(
+  userId: number,
+  accountId: number,
+  prompt: string,
+  attachments?: { name: string; url: string }[],
+): Promise<{ runId: string }> {
   const account = accountOf(userId, accountId)
   const runId = randomUUID()
   runOwners.set(runId, userId)
+  const fullPrompt = withAttachments(prompt, attachments)
   setImmediate(async () => {
     try {
-      await memberTurn(userId, account, prompt, {}, runId)
+      await memberTurn(userId, account, fullPrompt, {}, runId)
     } catch (e) {
       emit(runId, { type: 'error', text: e instanceof Error ? e.message.slice(0, 160) : 'Error', at: Date.now() })
     } finally {

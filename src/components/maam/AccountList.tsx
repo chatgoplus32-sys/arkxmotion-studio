@@ -50,7 +50,11 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
             <div className="truncate text-sm font-medium">{a.alias}</div>
             <div className="text-[11px] text-muted-foreground">
               {LABELS[a.provider] || a.provider} · {a.has_secret ? 'Kredensial tersimpan' : 'Belum ada kredensial'}
+              {a.role ? ` · ${a.role}` : ''}
             </div>
+            {a.instructions && (
+              <div className="text-[11px] text-muted-foreground italic">“{a.instructions.slice(0, 80)}”</div>
+            )}
             {result[a.id] && <div className="mt-1 text-[11px] text-muted-foreground">{result[a.id]}</div>}
           </div>
           <div className="flex items-center gap-2">

@@ -8,9 +8,10 @@ export type MaamSecretKind = 'cookie' | 'token' | 'oauth' | 'api_key'
 export interface MaamGroup {
   id: number
   name: string
-  workflow: 'parallel' | 'review' | 'a2a_relay'
+  workflow: 'parallel' | 'review' | 'a2a_relay' | 'route'
   max_relay_hops: number
   members: number[]
+  memberDetails?: { accountId: number; role: string; instructions: string }[]
 }
 
 export interface MaamStateAccount {
@@ -25,6 +26,8 @@ export interface MaamStateAccount {
   proxy_pool_id: number | null
   lightweight_chat: number
   active_agent: string | null
+  role: string
+  instructions: string
   created_at: string
   updated_at: string
   quota: unknown
@@ -47,7 +50,12 @@ export async function fetchMaamState(): Promise<{ enabled: boolean; accounts: Ma
   return request('/state')
 }
 
-export async function createMaamAccount(input: { provider: MaamProvider; alias: string }): Promise<MaamStateAccount> {
+export async function createMaamAccount(input: {
+  provider: MaamProvider
+  alias: string
+  role?: string
+  instructions?: string
+}): Promise<MaamStateAccount> {
   return request('/accounts', { method: 'POST', body: JSON.stringify(input) })
 }
 
@@ -70,11 +78,33 @@ export async function listMaamGroups(): Promise<MaamGroup[]> {
 
 export async function createMaamGroup(input: {
   name: string
-  memberAccountIds: number[]
+  memberAccountIds?: number[]
+  members?: { accountId: number; role?: string; instructions?: string }[]
   workflow?: MaamGroup['workflow']
   maxRelayHops?: number
 }): Promise<{ id: number }> {
   return request('/groups', { method: 'POST', body: JSON.stringify(input) })
+}
+
+export interface MaamAttachmentRef {
+  id: number
+  name: string
+  mime: string
+  size: number
+  url: string
+}
+
+export async function uploadMaamAttachment(file: File): Promise<MaamAttachmentRef> {
+  const dataBase64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '')
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+  return request('/attachments', {
+    method: 'POST',
+    body: JSON.stringify({ name: file.name, mime: file.type || 'application/octet-stream', dataBase64 }),
+  })
 }
 
 export async function sendGroupMessage(
@@ -82,15 +112,20 @@ export async function sendGroupMessage(
   prompt: string,
   workflow?: MaamGroup['workflow'],
   maxRelayHops?: number,
+  attachmentIds?: number[],
 ): Promise<{ runId: string }> {
   return request(`/groups/${groupId}/messages`, {
     method: 'POST',
-    body: JSON.stringify({ prompt, workflow, maxRelayHops }),
+    body: JSON.stringify({ prompt, workflow, maxRelayHops, attachmentIds }),
   })
 }
 
-export async function sendDirectMessage(accountId: number, prompt: string): Promise<{ runId: string }> {
-  return request(`/direct/${accountId}/messages`, { method: 'POST', body: JSON.stringify({ prompt }) })
+export async function sendDirectMessage(
+  accountId: number,
+  prompt: string,
+  attachmentIds?: number[],
+): Promise<{ runId: string }> {
+  return request(`/direct/${accountId}/messages`, { method: 'POST', body: JSON.stringify({ prompt, attachmentIds }) })
 }
 
 export async function streamMaamRun(

@@ -16,6 +16,12 @@ import { createMaamGroup, listMaamGroups, updateMaamWorkflow } from '../lib/maam
 import { resolveMaamApproval, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
 import { testMaamProxyNode, validateMaamProxyUrl } from '../lib/maamProxy.js'
 import { exportMaamBundle, importMaamBundle } from '../lib/maamSync.js'
+import {
+  MAAM_ATTACHMENT_MAX_BYTES,
+  listMaamAttachments,
+  resolveMaamAttachments,
+  saveMaamAttachment,
+} from '../lib/maamAttachments.js'
 import type { MaamAccount } from '../lib/maamTypes.js'
 import db from '../db.js'
 
@@ -113,6 +119,8 @@ router.post('/accounts', async (req: AuthRequest, res: Response) => {
       provider: provider as MaamProvider,
       alias,
       uuid: req.body?.uuid ? String(req.body.uuid).slice(0, 120) : undefined,
+      role: req.body?.role ? String(req.body.role).slice(0, 80) : undefined,
+      instructions: req.body?.instructions ? String(req.body.instructions).slice(0, 2000) : undefined,
     })
     res.status(201).json(account)
   } catch (e) { fail(res, e) }
@@ -121,7 +129,7 @@ router.post('/accounts', async (req: AuthRequest, res: Response) => {
 router.patch('/accounts/:id', async (req: AuthRequest, res: Response) => {
   try {
     const patch: Record<string, unknown> = {}
-    for (const key of ['alias', 'proxy_url', 'lightweight_chat', 'active_agent']) {
+    for (const key of ['alias', 'proxy_url', 'lightweight_chat', 'active_agent', 'role', 'instructions']) {
       if (req.body?.[key] !== undefined) patch[key] = req.body[key]
     }
     res.json(await updateMaamAccount(userId(req), Number(req.params.id), patch))
@@ -202,6 +210,13 @@ router.post('/groups', async (req: AuthRequest, res: Response) => {
     const group = await createMaamGroup(userId(req), {
       name: String(req.body?.name || 'Grup'),
       memberAccountIds: Array.isArray(req.body?.memberAccountIds) ? req.body.memberAccountIds.map(Number) : [],
+      members: Array.isArray(req.body?.members)
+        ? req.body.members.map((m: any) => ({
+            accountId: Number(m.accountId),
+            role: m.role ? String(m.role).slice(0, 80) : undefined,
+            instructions: m.instructions ? String(m.instructions).slice(0, 2000) : undefined,
+          }))
+        : undefined,
       workflow: req.body?.workflow,
       maxRelayHops: req.body?.maxRelayHops ? Number(req.body.maxRelayHops) : undefined,
     })
@@ -221,11 +236,36 @@ router.patch('/groups/:id/workflow', async (req: AuthRequest, res: Response) => 
   } catch (e) { fail(res, e) }
 })
 
+router.post('/attachments', async (req: AuthRequest, res: Response) => {
+  try {
+    const name = String(req.body?.name || 'file')
+    const mime = String(req.body?.mime || 'application/octet-stream')
+    const dataBase64 = String(req.body?.dataBase64 || '')
+    if (!dataBase64) return res.status(400).json({ error: 'Data file kosong' })
+    const buffer = Buffer.from(dataBase64, 'base64')
+    if (buffer.length > MAAM_ATTACHMENT_MAX_BYTES) {
+      return res.status(400).json({ error: 'Ukuran file melebihi batas 25 MB' })
+    }
+    const attachment = await saveMaamAttachment(userId(req), { name, mime, buffer }, req)
+    res.status(201).json(attachment)
+  } catch (e) { fail(res, e) }
+})
+
+router.get('/attachments/mine', async (req: AuthRequest, res: Response) => {
+  try {
+    res.json({ attachments: await listMaamAttachments(userId(req)) })
+  } catch (e) { fail(res, e) }
+})
+
 router.post('/groups/:id/messages', async (req: AuthRequest, res: Response) => {
   try {
+    const attachments = Array.isArray(req.body?.attachmentIds)
+      ? await resolveMaamAttachments(userId(req), req.body.attachmentIds.map(Number))
+      : undefined
     const run = await startGroupRun(userId(req), Number(req.params.id), String(req.body?.prompt || ''), {
       workflow: req.body?.workflow,
       maxRelayHops: req.body?.maxRelayHops ? Number(req.body.maxRelayHops) : undefined,
+      attachments,
     })
     res.status(201).json(run)
   } catch (e) { fail(res, e) }
@@ -233,7 +273,10 @@ router.post('/groups/:id/messages', async (req: AuthRequest, res: Response) => {
 
 router.post('/direct/:id/messages', async (req: AuthRequest, res: Response) => {
   try {
-    const run = await startDirectRun(userId(req), Number(req.params.id), String(req.body?.prompt || ''))
+    const attachments = Array.isArray(req.body?.attachmentIds)
+      ? await resolveMaamAttachments(userId(req), req.body.attachmentIds.map(Number))
+      : undefined
+    const run = await startDirectRun(userId(req), Number(req.params.id), String(req.body?.prompt || ''), attachments)
     res.status(201).json(run)
   } catch (e) { fail(res, e) }
 })

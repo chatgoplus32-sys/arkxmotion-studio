@@ -8,6 +8,8 @@ import {
   resolveMaamRunApproval,
   sendGroupMessage,
   streamMaamRun,
+  uploadMaamAttachment,
+  type MaamAttachmentRef,
   type MaamGroup,
   type MaamStateAccount,
 } from '@/lib/maam'
@@ -16,7 +18,10 @@ const WORKFLOWS: { id: MaamGroup['workflow']; label: string }[] = [
   { id: 'parallel', label: 'Paralel' },
   { id: 'review', label: 'Review' },
   { id: 'a2a_relay', label: 'A2A' },
+  { id: 'route', label: 'Route per Peran (hemat token)' },
 ]
+
+const ROLE_PRESETS = ['Koordinator', 'Peneliti', 'Penulis', 'Programmer', 'Reviewer', 'Penerjemah', 'Analis Data', 'Desainer']
 
 export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const addToast = useToastStore((s) => s.addToast)
@@ -31,6 +36,41 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [lines, setLines] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string } | null>(null)
+  const [attachments, setAttachments] = useState<MaamAttachmentRef[]>([])
+
+  const pickFiles = async (files: FileList | null) => {
+    if (!files) return
+    for (const file of Array.from(files)) {
+      try {
+        const uploaded = await uploadMaamAttachment(file)
+        setAttachments((prev) => [...prev, uploaded])
+      } catch (e) {
+        addToast(e instanceof Error ? e.message : 'Gagal mengunggah file', 'error')
+      }
+    }
+  }
+  const [museRoles, setMuseRoles] = useState<Record<number, string>>({})
+
+  const museAccounts = accounts.filter((a) => a.provider === 'muse')
+
+  const createMuseTeam = async () => {
+    try {
+      const g = await createMaamGroup({
+        name: 'Tim Karyawan Muse',
+        members: museAccounts.map((a) => ({
+          accountId: a.id,
+          role: museRoles[a.id] || a.role || 'Karyawan',
+          instructions: a.instructions || undefined,
+        })),
+        workflow: 'route',
+      })
+      addToast('Tim Muse dibuat — tugas akan diarahkan per peran', 'success')
+      setGroupId(g.id)
+      load()
+    } catch (e) {
+      addToast(e instanceof Error ? e.message : 'Gagal membuat tim Muse', 'error')
+    }
+  }
 
   const load = async () => {
     try { setGroups(await listMaamGroups()) } catch { /* biarkan kosong */ }
@@ -55,13 +95,14 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     const fullPrompt = context.trim() ? `Konteks Bersama:\n${context.trim()}\n\n${prompt}` : prompt
     setLines((prev) => [...prev, `> ${prompt}`])
     try {
-      const { runId } = await sendGroupMessage(Number(groupId), fullPrompt, workflow, hops)
+      const { runId } = await sendGroupMessage(Number(groupId), fullPrompt, workflow, hops, attachments.map((a) => a.id))
       await streamMaamRun(runId, (e) => {
         if (e.type === 'text' && e.text) setLines((prev) => [...prev, e.text!])
         if (e.type === 'error' && e.text) setLines((prev) => [...prev, `Error: ${e.text}`])
         if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId })
       })
       setPrompt('')
+      setAttachments([])
     } catch (e) {
       addToast(e instanceof Error ? e.message : 'Gagal mengirim pesan grup', 'error')
     }
@@ -70,6 +111,42 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
 
   return (
     <div className="space-y-4">
+      <div className="rounded-xl border border-primary/25 bg-primary/5 p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="text-sm font-medium">Tim Karyawan Muse AI</div>
+          <Badge variant="outline">{museAccounts.length} akun Muse</Badge>
+        </div>
+        <div className="text-[11px] text-muted-foreground">
+          Tambahkan puluhan akun Muse di tab Akun, tetapkan peran tiap akun, lalu buat tim di sini.
+          Mode Route hanya memanggil agen yang perannya cocok dengan perintah — tugas terbagi, token hemat.
+        </div>
+        {museAccounts.length === 0 ? (
+          <div className="text-xs text-muted-foreground">Belum ada akun Muse. Tambahkan di tab Akun (provider Muse / Meta).</div>
+        ) : (
+          <>
+            <div className="space-y-2">
+              {museAccounts.map((a) => (
+                <div key={a.id} className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="min-w-36 font-medium">{a.alias}</span>
+                  <select
+                    value={museRoles[a.id] ?? a.role ?? 'Karyawan'}
+                    onChange={(e) => setMuseRoles((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                    className="rounded-lg border border-input bg-background px-2 py-1.5 text-xs"
+                  >
+                    <option value="">— peran akun —</option>
+                    {ROLE_PRESETS.map((r) => <option key={r} value={r}>{r}</option>)}
+                  </select>
+                  <span className="text-muted-foreground">{a.instructions?.slice(0, 50) || 'Tanpa instruksi tetap'}</span>
+                </div>
+              ))}
+            </div>
+            <Button onClick={createMuseTeam} disabled={museAccounts.length === 0}>
+              Buat Grup Tim Muse (Route per Peran)
+            </Button>
+          </>
+        )}
+      </div>
+
       <div className="rounded-xl border border-border bg-card/40 p-4 space-y-3">
         <div className="text-sm font-medium">Buat Grup Multi-Agent</div>
         <input
@@ -145,6 +222,18 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
             </Button>
           </div>
         )}
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent">
+            📎 Lampiran
+            <input type="file" multiple className="hidden" onChange={(e) => pickFiles(e.target.files)} />
+          </label>
+          {attachments.map((a) => (
+            <span key={a.id} className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[11px]">
+              {a.name}
+              <button type="button" onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))}>✕</button>
+            </span>
+          ))}
+        </div>
         <div className="flex gap-2">
           <Button onClick={send} disabled={busy || !groupId}>{busy ? 'Mengirim…' : 'Kirim ke Grup'}</Button>
           <Button variant="outline" onClick={() => groupId && exportGroupMarkdown(Number(groupId))} disabled={!groupId}>

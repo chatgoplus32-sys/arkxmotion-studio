@@ -13,6 +13,8 @@ export interface MaamAccount {
   proxy_pool_id: number | null
   lightweight_chat: number
   active_agent: string | null
+  role: string
+  instructions: string
   created_at: string
   updated_at: string
 }

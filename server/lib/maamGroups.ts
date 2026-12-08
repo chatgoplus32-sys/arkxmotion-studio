@@ -3,7 +3,13 @@ import { ensureMaamTables } from './maamDb.js'
 
 ensureMaamTables()
 
-export type MaamWorkflow = 'parallel' | 'review' | 'a2a_relay'
+export type MaamWorkflow = 'parallel' | 'review' | 'a2a_relay' | 'route'
+
+export interface GroupMemberDetail {
+  accountId: number
+  role: string
+  instructions: string
+}
 
 export interface GroupRecord {
   id: number
@@ -14,30 +20,56 @@ export interface GroupRecord {
   created_at: string
   updated_at: string
   members: number[]
+  memberDetails: GroupMemberDetail[]
 }
 
 function owned(userId: number, groupId: number): GroupRecord {
   const row = db.prepare('SELECT * FROM maam_groups WHERE id = ? AND user_id = ?')
-    .get(groupId, userId) as Omit<GroupRecord, 'members'> | undefined
+    .get(groupId, userId) as Omit<GroupRecord, 'members' | 'memberDetails'> | undefined
   if (!row) throw new Error('not found')
-  const members = (db.prepare('SELECT account_id FROM maam_group_members WHERE group_id = ? AND user_id = ?')
-    .all(groupId, userId) as { account_id: number }[]).map((m) => m.account_id)
-  return { ...row, workflow: row.workflow as MaamWorkflow, members }
+  const details = db.prepare(
+    'SELECT account_id, role, instructions FROM maam_group_members WHERE group_id = ? AND user_id = ? ORDER BY id ASC',
+  ).all(groupId, userId) as { account_id: number; role: string; instructions: string }[]
+  return {
+    ...row,
+    workflow: row.workflow as MaamWorkflow,
+    members: details.map((d) => d.account_id),
+    memberDetails: details.map((d) => ({
+      accountId: d.account_id,
+      role: d.role || '',
+      instructions: d.instructions || '',
+    })),
+  }
 }
 
 export async function createMaamGroup(
   userId: number,
-  input: { name: string; memberAccountIds: number[]; workflow?: MaamWorkflow; maxRelayHops?: number },
+  input: {
+    name: string
+    memberAccountIds?: number[]
+    members?: { accountId: number; role?: string; instructions?: string }[]
+    workflow?: MaamWorkflow
+    maxRelayHops?: number
+  },
 ): Promise<{ id: number }> {
   const result = db.prepare(
     `INSERT INTO maam_groups (user_id, name, workflow, max_relay_hops) VALUES (?, ?, ?, ?)`,
   ).run(userId, String(input.name || 'Grup').slice(0, 100), input.workflow || 'parallel', input.maxRelayHops ?? 2)
   const id = Number(result.lastInsertRowid)
   const insertMember = db.prepare(
-    'INSERT INTO maam_group_members (user_id, group_id, account_id) VALUES (?, ?, ?)',
+    'INSERT INTO maam_group_members (user_id, group_id, account_id, role, instructions) VALUES (?, ?, ?, ?, ?)',
   )
+  const detailList: { accountId: number; role?: string; instructions?: string }[] = input.members && input.members.length > 0
+    ? input.members
+    : (input.memberAccountIds || []).map((accountId) => ({ accountId: Number(accountId) }))
   db.transaction(() => {
-    for (const accountId of input.memberAccountIds || []) insertMember.run(userId, id, Number(accountId))
+    for (const m of detailList) {
+      insertMember.run(
+        userId, id, Number(m.accountId),
+        String(m.role || '').slice(0, 80),
+        String(m.instructions || '').slice(0, 2000),
+      )
+    }
   })()
   return { id }
 }
