@@ -22,11 +22,11 @@
  *   seedream/5-lite-image-to-image  — Lite, ringan; quality basic = 2K,
  *     high = 3K; multi-image fusion sampai 14 referensi
  *
- * Harga upstream (kie.ai/pricing, Des 2026, "from"): Pro mulai 0,5
- * kredit/gambar, Flash mulai 3,24, Lite mulai 5,5. Gambar input pertama
- * gratis; tiap gambar tambahan menambah biaya. Harga Rupiah yang dipotong
- * di ARKX mengikuti wallet Kie yang sudah ada (default Rp 1.500/generate,
- * bisa diubah admin di Harga Token & Wallet) — bukan angka di sini.
+ * Harga upstream: Pro 7 kredit/gambar (Isabella, live 2026-12-08),
+ * Flash mulai 3,24 (kie.ai), Lite mulai 5,5. Gambar input pertama gratis;
+ * tiap gambar tambahan menambah biaya. Harga Rupiah yang dipotong di ARKX
+ * mengikuti wallet Kie yang sudah ada (default Rp 1.500/generate, bisa
+ * diubah admin di Harga Token & Wallet) — bukan angka di sini.
  *
  * Semua panggilan lewat proxy server yang sudah ada
  * (`/api/public/emixkie`, action submit/status/upload) supaya kunci API
@@ -37,7 +37,11 @@
  */
 import { proxyEmixKie, uploadFileToKie, getEmixKieKey } from './emixKie.js'
 import { SERVER_KEY, isServerKey } from './providerServerKey.js'
+import { isKieCreditError } from './providerErrorPatterns.js'
 import { uploadBlobToCdn } from './cdn.js'
+
+// Re-export supaya import lama (`from '@/lib/kieImage'`) tetap jalan.
+export { isKieCreditError }
 
 export type KieImageModelId =
   | 'seedream/5-pro-image-to-image'
@@ -232,17 +236,10 @@ export function isKieServerKey(apiKey: string | null | undefined): boolean {
 }
 
 /**
- * True bila error menunjukkan kredit Kie habis (402 / "insufficient" /
- * "credits insufficient") — BUKAN auth ditolak. Dipakai untuk memutuskan
- * fallback otomatis ke token pool server: kunci member yang dicabut
- * (401/403 / key invalid) TIDAK boleh menguras pool.
+ * Predikat kredit habis kini tinggal di providerErrorPatterns (dipakai juga
+ * tokenRotation untuk fallback pool Motion/Suno) — di-re-export dari sini
+ * supaya import lama tetap jalan.
  */
-export function isKieCreditError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err ?? '')
-  if (/\b401\b|\b403\b|unauthorized|forbidden|invalid\s*(api\s*)?key|api\s*key.*invalid|expired/i.test(msg)) return false
-  return /\b402\b|insufficient|not enough|credit|quota|top.?up/i.test(msg)
-}
-
 export interface KieImageSubmitFallback {
   /** Dipanggil sekali saat submit kunci member gagal karena kredit habis. */
   toServerKey: () => Promise<{ apiKey: string; chargeId?: number | null }>

@@ -1,17 +1,22 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { PageContent, PageHeader } from '@/components/layout'
 import { Button, Label, Section } from '@/components/ui'
 import { AlertCircle, CheckCircle2, Download, Loader2, Music, Sparkles, Trash2 } from 'lucide-react'
 import { useToastStore } from '@/stores/toastStore'
+import { useAuthStore } from '@/stores/authStore'
 import { useProviderManager } from '@/stores/providerManager'
 import { withTokenRotation, detectTokenError } from '@/lib/tokenRotation'
 import { uploadFileToKie, type EmixKieProvider } from '@/lib/emixKie'
+import { fetchKieWallet, chargeKieWallet, refundKieWallet, type KieWallet } from '@/lib/kieWallet'
+import { isServerKey } from '@/lib/providerServerKey'
+import { formatRp } from '@/lib/payment'
 import { uploadToCatbox } from '@/lib/roboneo'
 import {
   SUNO_MIN_CREDITS,
   SUNO_MODELS,
   pollSunoMusic,
   submitSunoMusic,
+  sunoUpstreamModel,
   type SunoMode,
   type SunoModel,
   type SunoTrack,
@@ -65,9 +70,12 @@ export default function SunoMusicPage() {
   const addToast = useToastStore((s) => s.addToast)
   const providerKeys = useProviderManager((s) => s.keys)
   const audioInputRef = useRef<HTMLInputElement>(null)
+  const authToken = useAuthStore((s) => s.token)
+  const authRole = useAuthStore((s) => s.user?.role)
 
   // Provider Emix dihapus 2026-12-08 — Suno kini hanya memakai Kie AI.
   const [provider] = useState<EmixKieProvider>('kie')
+  const [kieWallet, setKieWallet] = useState<KieWallet | null>(null)
   const [model, setModel] = useState<SunoModel>('V6')
   const [mode, setMode] = useState<SunoMode>('simple')
   const [instrumental, setInstrumental] = useState(false)
@@ -92,6 +100,20 @@ export default function SunoMusicPage() {
   const [usedKey, setUsedKey] = useState<string>('')
 
   const keyCount = (providerKeys[provider] || []).length
+  // Token pool server siap dipakai sebagai fallback bila semua kunci member
+  // habis kredit (rotasi pool, Des 2026) — sama seperti Motion/Edit Image.
+  const kieServerReady = !!kieWallet?.server_key?.available
+  const kieChargeNow = kieWallet?.models?.[sunoUpstreamModel(mode)] ?? kieWallet?.charge ?? 1500
+
+  useEffect(() => {
+    if (!authToken) return
+    let alive = true
+    fetchKieWallet(authToken)
+      .then((w) => { if (alive && w) setKieWallet(w) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [authToken])
+
   const inputClass = useMemo(
     () => 'w-full px-3 py-2 rounded-lg bg-surface-secondary border border-border text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/50',
     [],
@@ -110,8 +132,8 @@ export default function SunoMusicPage() {
   }
 
   const validate = (): string | null => {
-    if (keyCount === 0) {
-      return 'Belum ada API key Kie AI. Tambahkan dulu di menu Kelola Token.'
+    if (keyCount === 0 && !kieServerReady) {
+      return 'Belum ada API key Kie AI. Tambahkan dulu di menu Kelola Token, atau top up saldo Kie AI supaya bisa memakai token server.'
     }
     if (mode === 'cover') {
       if (!coverAudioFile && !coverAudioUrl.trim()) return 'Mode Cover butuh file audio atau URL audio sumber.'
@@ -161,16 +183,34 @@ export default function SunoMusicPage() {
     })
 
     try {
+      // Tiket /deduct untuk percobaan token pool server (diisi di dalam
+      // callback rotasi saat apiKey adalah sentinel server; refund bila
+      // rotasi akhirnya gagal — pola yang sama seperti Motion Control).
+      let sunoChargeUsageId: number | null = null
       const rotation = await withTokenRotation<SunoTrack[]>(
         provider,
         async (apiKey, key) => {
           setUsedKey(key.name)
+          // Jalur token server Kie: potong saldo Rupiah DULU (member non-admin),
+          // lalu kirim usage_id sebagai tiket ke relay. Gagal → refund.
+          // Tamu tanpa login tidak bisa memakai token server (relay butuh JWT).
+          if (isServerKey(apiKey)) {
+            if (!authToken) throw new Error('Login dulu untuk memakai token server Kie AI')
+            if (authRole !== 'admin') {
+              const charge = await chargeKieWallet(authToken, sunoUpstreamModel(mode))
+              sunoChargeUsageId = charge.usageId ?? null
+              setKieWallet((w) => (w ? { ...w, balance: charge.balance } : w))
+              addLog(`💰 ${formatRp(charge.deducted)} dipotong dari saldo Kie AI · sisa ${formatRp(charge.balance)}`, 'info')
+            } else {
+              addLog('⚡ Admin mode — token server Kie AI, tanpa potongan saldo', 'info')
+            }
+          }
           let uploadUrl = coverAudioUrl.trim()
           if (mode === 'cover' && coverAudioFile && !uploadUrl) {
             setStatusText('Upload audio sumber...')
             addLog(`Upload audio sumber ke ${provider === 'kie' ? 'Kie AI' : 'host publik'}...`)
             uploadUrl = provider === 'kie'
-              ? await uploadFileToKie(coverAudioFile, apiKey, 'arkxmotion/suno/audio')
+              ? await uploadFileToKie(coverAudioFile, apiKey, 'arkxmotion/suno/audio', sunoChargeUsageId)
               : await uploadToCatbox(coverAudioFile, 'audio')
             addLog(`✅ Audio: ${uploadUrl.slice(0, 80)}...`, 'success')
           }
@@ -192,7 +232,7 @@ export default function SunoMusicPage() {
             uploadUrl,
             audioWeight,
             styleWeight,
-          })
+          }, sunoChargeUsageId)
           addLog(`Task ID: ${id.slice(0, 32)}...`, 'success')
           setTaskId(id)
           setStatus('running')
@@ -202,7 +242,7 @@ export default function SunoMusicPage() {
           while (Date.now() < deadline) {
             await wait(poll === 0 ? 3000 : 5000)
             poll += 1
-            const result = await pollSunoMusic(provider, apiKey, id)
+            const result = await pollSunoMusic(provider, apiKey, id, sunoChargeUsageId)
             setStatusText(`Memproses lagu · ${poll}× cek`)
             addLog(`Cek #${poll}: ${result.state}${result.tracks.length ? ` · ${result.tracks.length} trek` : ''}`, 'debug')
             if (result.state === 'success') return result.tracks
@@ -225,7 +265,16 @@ export default function SunoMusicPage() {
         },
       )
 
-      if (!rotation.ok || !rotation.result?.length) throw new Error(rotation.error || 'Lagu selesai tapi tidak ada URL audio')
+      if (!rotation.ok || !rotation.result?.length) {
+        if (sunoChargeUsageId && authToken) {
+          const refunded = await refundKieWallet(authToken, { usage_id: sunoChargeUsageId })
+          if (refunded != null) {
+            setKieWallet((w) => (w ? { ...w, balance: refunded } : w))
+            addLog(`💸 Saldo Kie AI dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn')
+          }
+        }
+        throw new Error(rotation.error || 'Lagu selesai tapi tidak ada URL audio')
+      }
       const finalTracks = rotation.result
       setTracks(finalTracks)
       setStatus('success')
@@ -265,13 +314,13 @@ export default function SunoMusicPage() {
   }
 
   const isCover = mode === 'cover'
-  const canRun = !loading && keyCount > 0
+  const canRun = !loading && (keyCount > 0 || kieServerReady)
 
   return (
     <PageContent>
       <PageHeader
         title="🎵 Suno Music"
-        desc="Buat lagu AI memakai kunci Kie AI dari menu Kelola Token. Mode Simpel, Kustom, atau Cover — hasil 2 variasi MP3 siap diputar dan diunduh."
+        desc="Buat lagu AI memakai kunci Kie AI dari menu Kelola Token — atau token server bila kunci sendiri habis kredit (dipotong dari saldo Kie AI). Mode Simpel, Kustom, atau Cover — hasil 2 variasi MP3 siap diputar dan diunduh."
       />
 
       <div className="flex flex-wrap gap-2 mb-6">
@@ -280,10 +329,17 @@ export default function SunoMusicPage() {
         <span className="px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-medium">Cover dari audio sendiri</span>
       </div>
 
-      {keyCount === 0 && (
+      {keyCount === 0 && kieServerReady && (
+        <div className="mb-6 p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-sm flex items-start gap-2">
+          <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
+          <span>Tidak ada API key sendiri — generate memakai token server Kie AI, {formatRp(kieChargeNow)}/lagu dari saldo Kie AI (sisa {formatRp(kieWallet?.balance ?? 0)}).</span>
+        </div>
+      )}
+
+      {keyCount === 0 && !kieServerReady && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm flex items-start gap-2">
           <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span>Belum ada API key untuk provider ini. Tambahkan di menu <strong>Kelola Token</strong> (/providers), lalu kembali ke halaman ini.</span>
+          <span>Belum ada API key untuk provider ini. Tambahkan di menu <strong>Kelola Token</strong> (/providers), atau top up saldo Kie AI supaya bisa memakai token server, lalu kembali ke halaman ini.</span>
         </div>
       )}
 
@@ -293,7 +349,7 @@ export default function SunoMusicPage() {
             <div>
               <Label className="mb-2 block">Penyedia</Label>
               <div className={inputClass}>Kie AI</div>
-              <p className="text-[11px] text-muted-foreground mt-1">{keyCount} key tersedia · saldo dicek otomatis</p>
+              <p className="text-[11px] text-muted-foreground mt-1">{keyCount} key tersedia · saldo dicek otomatis{kieServerReady ? ` · token server siap (${formatRp(kieChargeNow)}/lagu)` : ''}</p>
             </div>
             <div>
               <Label className="mb-2 block">Model Suno</Label>

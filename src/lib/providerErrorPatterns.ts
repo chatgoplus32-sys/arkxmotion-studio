@@ -48,3 +48,20 @@ export function isNexabotRotatableError(error: unknown): boolean {
     String((error as any)?.message || error),
   )
 }
+
+/**
+ * True bila error menunjukkan kredit Kie AI habis (402 / "insufficient" /
+ * "credits insufficient") — BUKAN auth ditolak. Dipakai untuk memutuskan
+ * fallback otomatis ke token pool server: kunci member yang dicabut
+ * (401/403 / key invalid / expired) TIDAK boleh menguras pool.
+ *
+ * Dipakai submitKieImageTask (Edit Image, PR #93) dan withTokenRotation
+ * (Motion Control + Suno, fallback pool setelah semua kunci member gagal).
+ * Juga mengenali pesan lokal: "Kunci X kredit N < M" (precheck rotasi
+ * melewati kunci yang saldonya kurang) dan "Saldo Kie AI tidak cukup".
+ */
+export function isKieCreditError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '')
+  if (/\b401\b|\b403\b|unauthorized|forbidden|invalid\s*(api\s*)?key|api\s*key.*invalid|expired/i.test(msg)) return false
+  return /\b402\b|insufficient|not enough|credits?|kredit|balance|saldo|quota|top.?up/i.test(msg)
+}

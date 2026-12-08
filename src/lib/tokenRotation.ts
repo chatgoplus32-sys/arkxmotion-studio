@@ -4,7 +4,7 @@ import { useProviderManager, type ProviderId, type ProviderKey } from '@/stores/
 // statis di sini: modul ini dipakai shell (backgroundTasks) dan akan menarik
 // semuanya ke bundle awal. Klien provider hanya di-import dinamis di jalur
 // async withTokenRotation, per provider yang benar-benar dipakai.
-import { isRoboneoBalanceError, isRoboneoRotatableError, isRoboneoBusyError, isNexabotRotatableError } from '@/lib/providerErrorPatterns'
+import { isRoboneoBalanceError, isRoboneoRotatableError, isRoboneoBusyError, isNexabotRotatableError, isKieCreditError } from '@/lib/providerErrorPatterns'
 import { emixKieRequiredCredits } from '@/lib/emixKiePricing'
 import { SERVER_KEY, serverKeyEntry } from '@/lib/providerServerKey'
 
@@ -103,9 +103,11 @@ export interface RotateResult<T> {
 /**
  * Provider yang relay-nya bisa menyuntikkan kredensial server untuk member
  * dengan saldo/top up — tanpa key milik sendiri. Untuk provider ini jalur
- * server otomatis diizinkan saat member tidak punya key sama sekali (opsi
- * `allowServerKey` tetap bisa menimpa). Relay yang memutuskan kelayakannya
- * (saldo cukup / admin) dan menolak dengan pesan yang bisa dibaca.
+ * server otomatis dipakai saat member tidak punya key sama sekali, dan —
+ * sejak perbaikan rotasi Kie 2026-12-08 — sebagai FALLBACK sekali setelah
+ * semua kunci member gagal karena kredit habis (lihat akhir
+ * withTokenRotation). Fallback HANYA untuk kegagalan kredit, supaya
+ * percobaan yang tidak perlu tidak menghabiskan jatah tiket pembayaran.
  */
 const SERVER_KEY_PROVIDERS = new Set<ProviderId>(['runninghub', 'kie'])
 
@@ -136,9 +138,9 @@ export async function withTokenRotation<T>(
     if (!opts?.allowServerKey && !SERVER_KEY_PROVIDERS.has(resolvedProvider)) {
       return { ok: false, error: `No API keys for ${provider}`, triedKeys: 0 }
     }
-    // Kunci server hanya dipakai kalau member tidak punya kunci sama sekali:
-    // mencampurnya dengan rotasi kunci member akan menghabiskan jatah tiket
-    // pembayaran untuk percobaan yang tidak perlu.
+    // Kunci server dipakai kalau member tidak punya kunci sama sekali.
+    // (Bila member PUNYA kunci tapi semuanya habis kredit, fallback pool
+    // terjadi di akhir fungsi — sesudah loop kunci member — bukan di sini.)
     const synthetic: ProviderKey = provider === 'seavi' || provider === 'kie'
       ? serverKeyEntry(provider)
       : { id: `server-key:${provider}`, key: SERVER_KEY, name: `Kunci server ${provider}`, status: 'active' }
@@ -153,6 +155,10 @@ export async function withTokenRotation<T>(
 
   const triedKeyIds = new Set<string>()
   let lastError: any = null
+  // Kunci member terakhir yang dicoba + apakah ada kegagalan kredit di
+  // sepanjang rotasi — penentu fallback pool server di akhir fungsi.
+  let lastTriedKey: ProviderKey | null = null
+  let sawCreditFailure = false
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     const currentKeys = useProviderManager.getState().keys[resolvedProvider] || []
@@ -168,6 +174,7 @@ export async function withTokenRotation<T>(
     if (!nextKey) break
 
     triedKeyIds.add(nextKey.id)
+    lastTriedKey = nextKey
 
     // Pre-check balance for Roboneo tokens before submitting
     if (provider === 'roboneo') {
@@ -262,6 +269,9 @@ export async function withTokenRotation<T>(
             if (credit.balance < required) {
               useProviderManager.getState().updateKeyStatus(resolvedProvider, nextKey.id, 'empty', credit.balance)
               lastError = new Error(`Kunci ${nextKey.name} kredit ${credit.balance} < ${required}`)
+              // Kunci dilewati karena saldo kurang = kegagalan kredit:
+              // layak di-fallback ke token pool server di akhir rotasi.
+              sawCreditFailure = true
               opts?.onError?.(lastError, nextKey)
               console.log(`[token-rotation] ${provider} key "${nextKey.name}" saldo ${credit.balance} < ${required}. Skip...`)
               continue
@@ -314,6 +324,10 @@ export async function withTokenRotation<T>(
       return { ok: true, result, usedKey: nextKey, triedKeys: triedKeyIds.size }
     } catch (err: any) {
       lastError = err
+      // Kegagalan kredit (bukan auth) dicatat: penentu fallback pool server
+      // di akhir rotasi. Kunci member yang ditolak (401/403) tidak boleh
+      // memicu fallback — key yang dicabut tidak boleh menguras pool.
+      if (resolvedProvider === 'kie' && isKieCreditError(err)) sawCreditFailure = true
       opts?.onError?.(err, nextKey)
 
       if (detectTokenError(provider, err)) {
@@ -413,6 +427,33 @@ export async function withTokenRotation<T>(
         }
       } else {
         return { ok: false, error: err.message, triedKeys: triedKeyIds.size }
+      }
+    }
+  }
+
+  // ── Fallback pool server (Kie) ──────────────────────────────────────────
+  // Celah yang diperbaiki 2026-12-08 (lanjutan PR #93 yang hanya menutup
+  // Edit Image): member yang PUNYA kunci Kie sendiri tapi semuanya habis
+  // kredit tidak pernah menyentuh pool server — rotasi berhenti setelah
+  // kunci member terakhir, padahal pool berisi 242 token @ 80 kredit.
+  // Bila ada kegagalan kredit di sepanjang rotasi, coba SEKALI lewat token
+  // pool server (relay merotasi antar token pool). Hanya kegagalan kredit
+  // yang memicu fallback; kunci member yang ditolak (401/403/invalid)
+  // tidak di-fallback. Tiket /deduct diklaim di dalam `fn` oleh pemanggil
+  // (Motion/Suno) saat apiKey adalah sentinel server; relay menolak
+  // non-admin tanpa tiket, dan admin tetap gratis.
+  if (resolvedProvider === 'kie' && sawCreditFailure) {
+    const serverEntry = serverKeyEntry('kie')
+    if (lastTriedKey) opts?.onKeySwitch?.(lastTriedKey, serverEntry, triedKeyIds.size + 1)
+    try {
+      const result = await fn(SERVER_KEY, serverEntry)
+      return { ok: true, result, usedKey: serverEntry, triedKeys: triedKeyIds.size + 1 }
+    } catch (err: any) {
+      opts?.onError?.(err, serverEntry)
+      return {
+        ok: false,
+        error: err?.message || lastError?.message || `Semua kunci Kie AI gagal`,
+        triedKeys: triedKeyIds.size + 1,
       }
     }
   }
