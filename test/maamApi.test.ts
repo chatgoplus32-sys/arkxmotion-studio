@@ -71,3 +71,25 @@ test('maam router: flag, auth, isolation, no secret in response', async () => {
   assert.equal((await apiAs(1, 'GET', '/api/maam/state')).status, 403)
   db.prepare("UPDATE users SET plan = 'pro' WHERE id = 1").run()
 })
+
+test('maam fail(): kunci enkripsi tidak valid → 500 dengan kode + request-id, tanpa isi secret', async () => {
+  const created = await apiAs(1, 'POST', '/api/maam/accounts', { provider: 'muse', alias: 'KunciRusak' })
+  assert.equal(created.status, 201)
+  const id = created.body.id
+  const prevKey = process.env.MAAM_ENCRYPTION_KEY
+  process.env.MAAM_ENCRYPTION_KEY = 'bukan-64-hex'
+  try {
+    const res = await apiAs(1, 'POST', `/api/maam/accounts/${id}/secrets`, { kind: 'cookie', value: 'sessionid=rahasia' })
+    assert.equal(res.status, 500)
+    assert.equal(res.body.code, 'ENCRYPTION_KEY_INVALID')
+    assert.match(res.body.error, /MAAM_ENCRYPTION_KEY harus 64 karakter hex/)
+    assert.match(String(res.body.requestId ?? ''), /^[a-z0-9]+-[a-z0-9]+$/)
+    assert.ok(!JSON.stringify(res.body).includes('sessionid=rahasia'), 'respons tidak boleh membocorkan isi secret')
+  } finally {
+    if (prevKey === undefined) delete process.env.MAAM_ENCRYPTION_KEY
+    else process.env.MAAM_ENCRYPTION_KEY = prevKey
+  }
+  // Setelah kunci dipulihkan, simpan secret jalan normal lagi.
+  const ok = await apiAs(1, 'POST', `/api/maam/accounts/${id}/secrets`, { kind: 'cookie', value: 'sessionid=x' })
+  assert.equal(ok.status, 200)
+})

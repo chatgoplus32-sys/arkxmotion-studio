@@ -106,3 +106,15 @@ test('checkHealth: upstream yang tidak menjawab sama sekali = error + degraded',
   assert.match(health.checks.runninghub.error ?? '', /ECONNRESET/)
   assert.equal(health.status, 'degraded')
 })
+
+test('checkHealth: kesiapan kunci MAAM dilaporkan tanpa mengubah status keseluruhan', async () => {
+  statuses = { createpulse: 401, framia: 404, runninghub: 200 }
+  deadHost = null
+
+  const health = await checkHealth()
+
+  // Di lingkungan test ini MAAM_ENCRYPTION_KEY tidak di-set.
+  assert.equal(health.checks.maam_encryption.status, 'degraded')
+  assert.match(health.checks.maam_encryption.note ?? '', /MAAM_ENCRYPTION_KEY/)
+  assert.equal(health.status, 'ok', 'kesiapan kunci bukan gangguan kesehatan server')
+})

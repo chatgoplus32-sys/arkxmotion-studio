@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
 import { Trash2, PlugZap } from 'lucide-react'
-import { deleteMaamAccount, testMaamAccount, type MaamStateAccount } from '@/lib/maam'
+import { deleteMaamAccount, saveMaamSecret, testMaamAccount, type MaamStateAccount } from '@/lib/maam'
+import { formatMaamError } from '@/lib/maamApiError'
+import { MAX_COOKIE_FILE_BYTES, parseCookiePaste } from '@/lib/maamCookiePaste'
 import { formatQuotaExtra, formatQuotaReset, quotaRemainingPercent, timezoneShort } from '@/lib/maamQuota'
 
 const LABELS: Record<string, string> = {
@@ -20,6 +22,137 @@ const LABELS: Record<string, string> = {
  * Bila kuota belum pernah berhasil diambil, tampilkan status jujur —
  * jangan angka palsu.
  */
+/**
+ * Form tambah/ganti cookie untuk akun yang SUDAH ada — jalur yang dulu tidak
+ * ada: form Tambah Akun selalu membuat akun baru, sementara teks di bawah
+ * akun lama menyuruh "simpan cookie akun ini dulu". Cookie disimpan lewat
+ * endpoint yang sama dengan form (POST /accounts/:id/secrets), hasilnya
+ * ditampilkan menetap di baris ini (bukan hanya toast 4 detik).
+ */
+function AccountCookieForm({ account, onSaved }: { account: MaamStateAccount; onSaved: () => void }) {
+  const addToast = useToastStore((s) => s.addToast)
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [fileName, setFileName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [fileBusy, setFileBusy] = useState(false)
+  const [result, setResult] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  const handlePaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const raw = e.clipboardData?.getData('text')
+    if (!raw) return
+    const parsed = parseCookiePaste(raw)
+    if (parsed.format === 'json' || parsed.format === 'netscape') {
+      e.preventDefault()
+      setDraft(parsed.header)
+    }
+  }
+
+  const uploadFile = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (file.size > MAX_COOKIE_FILE_BYTES) {
+      setResult({ kind: 'error', text: 'File cookie terlalu besar (maks 1 MB) — unduh ulang dari ekstensi.' })
+      return
+    }
+    setFileBusy(true)
+    const reader = new FileReader()
+    reader.onload = () => {
+      const raw = typeof reader.result === 'string' ? reader.result : ''
+      const parsed = parseCookiePaste(raw)
+      if (!parsed.header) {
+        setResult({ kind: 'error', text: 'Format file cookie tidak dikenali — pakai file .txt/.json hasil ekspor ekstensi Muse.' })
+      } else {
+        setDraft(parsed.header)
+        setFileName(file.name)
+        setResult({ kind: 'success', text: `${parsed.count} cookie dikenali dari file ${file.name}.` })
+      }
+      setFileBusy(false)
+    }
+    reader.onerror = () => {
+      setResult({ kind: 'error', text: 'Gagal membaca file cookie — coba unduh ulang dari ekstensi.' })
+      setFileBusy(false)
+    }
+    reader.readAsText(file)
+  }
+
+  const save = async () => {
+    const normalized = draft.trim() ? parseCookiePaste(draft.trim()).header : ''
+    if (!normalized) {
+      setResult({ kind: 'error', text: 'Isi cookie dulu — tempel atau unggah file cookie.' })
+      return
+    }
+    setBusy(true)
+    setResult(null)
+    try {
+      await saveMaamSecret(account.id, 'cookie', normalized)
+      setResult({ kind: 'success', text: 'Cookie tersimpan — klik Uji untuk menampilkan paket dan limit.' })
+      addToast('Cookie akun tersimpan', 'success')
+      setDraft('')
+      setFileName('')
+      onSaved()
+    } catch (e) {
+      const formatted = formatMaamError(e)
+      setResult({
+        kind: 'error',
+        text: formatted.detail ? `${formatted.title} (${formatted.detail})` : formatted.title,
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-2">
+      <Button size="sm" variant="outline" onClick={() => setOpen((v) => !v)} disabled={busy}>
+        {open ? 'Tutup' : account.has_secret ? 'Ganti cookie' : '＋ Tambah cookie'}
+      </Button>
+      {open && (
+        <div className="mt-2 space-y-2 rounded-xl border border-border p-3">
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onPaste={handlePaste}
+            rows={2}
+            placeholder="Cookie atau token — tidak akan ditampilkan lagi setelah disimpan"
+            className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".txt,.json"
+              className="hidden"
+              onChange={uploadFile}
+            />
+            <Button size="sm" variant="outline" onClick={() => fileInputRef.current?.click()} disabled={busy || fileBusy}>
+              {fileBusy ? 'Membaca file…' : '📁 Unggah file cookie'}
+            </Button>
+            <span className="text-[11px] text-muted-foreground">
+              {fileName ? `File: ${fileName}` : draft ? `${parseCookiePaste(draft).count} cookie dikenali · ${draft.length} karakter` : 'Header, JSON, atau Netscape — format dikenali otomatis.'}
+            </span>
+          </div>
+          <Button size="sm" onClick={save} disabled={busy}>
+            {busy ? 'Menyimpan…' : 'Simpan cookie'}
+          </Button>
+          {result && (
+            <div
+              role="status"
+              className={`rounded-xl border px-3 py-2 text-[11px] ${
+                result.kind === 'success' ? 'border-green-500/40 bg-green-500/10' : 'border-red-500/40 bg-red-500/10'
+              }`}
+            >
+              {result.text}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccount[]; onRefresh: () => void }) {
   const addToast = useToastStore((s) => s.addToast)
   const [testing, setTesting] = useState<number | null>(null)
@@ -129,9 +262,11 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
               <div className="mt-2 text-[11px] text-muted-foreground">
                 {a.has_secret
                   ? 'Kuota belum tersedia — klik Uji untuk menyinkronkan paket dan limit akun ini.'
-                  : 'Simpan cookie akun ini dulu, lalu klik Uji untuk menampilkan paket dan limit.'}
+                  : 'Belum ada cookie — tambah lewat tombol di bawah, lalu klik Uji untuk menampilkan paket dan limit.'}
               </div>
             )}
+
+            <AccountCookieForm account={a} onSaved={onRefresh} />
 
             {result[a.id] && <div className="mt-2 text-[11px] text-muted-foreground">{result[a.id]}</div>}
           </div>

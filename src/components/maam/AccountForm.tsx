@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent } fr
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
 import { createMaamAccount, saveMaamSecret, type MaamProvider } from '@/lib/maam'
+import { formatMaamError } from '@/lib/maamApiError'
 import { MAX_COOKIE_FILE_BYTES, parseCookiePaste } from '@/lib/maamCookiePaste'
 
 const PROVIDERS: { id: MaamProvider; label: string }[] = [
@@ -27,6 +28,14 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [waitingLogin, setWaitingLogin] = useState(false)
   const [extDetected, setExtDetected] = useState<boolean | null>(null)
+  // Hasil submit terakhir — ditampilkan MENETAP sampai ditutup, bukan hanya
+  // toast 4 detik: kegagalan Simpan yang dulu hilang tanpa jejak kini bisa
+  // dibaca, disalin kode + request-id-nya, dan dilaporkan.
+  const [submitStatus, setSubmitStatus] = useState<{
+    kind: 'success' | 'error' | 'partial'
+    title: string
+    detail: string
+  } | null>(null)
   const waitTimer = useRef<number | null>(null)
 
   useEffect(() => {
@@ -146,6 +155,7 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
 
   const submit = async () => {
     setBusy(true)
+    setSubmitStatus(null)
     try {
       const account = await createMaamAccount({
         provider, alias: alias || provider, role: role || undefined, instructions: instructions || undefined,
@@ -161,16 +171,28 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
           // Akun sudah dibuat, tapi cookie gagal disimpan: jangan tutup dengan
           // toast sukses — beri tahu jelas dan biarkan isi kolom tetap ada
           // supaya bisa ditempel ulang tanpa mengetik dari awal.
+          const formatted = formatMaamError(e)
+          const detail = formatted.detail ? `${formatted.title} (${formatted.detail})` : formatted.title
           addToast(
-            `Akun dibuat, tetapi cookie gagal disimpan: ${e instanceof Error ? e.message : 'gagal menyimpan'}. Tempel ulang cookie lalu simpan lagi.`,
+            `Akun dibuat, tetapi cookie gagal disimpan: ${formatted.title}. Cookie bisa ditambahkan ke akun itu dari daftar di bawah.`,
             'error',
           )
+          setSubmitStatus({
+            kind: 'partial',
+            title: `Akun “${account.alias}” dibuat, tetapi cookie gagal disimpan.`,
+            detail: `${detail} — cookie bisa ditambahkan ke akun itu dari daftar di bawah.`,
+          })
           onCreated()
           setBusy(false)
           return
         }
       }
       addToast('Akun MAAM ditambahkan', 'success')
+      setSubmitStatus({
+        kind: 'success',
+        title: `Akun “${account.alias}” ditambahkan.`,
+        detail: normalized ? 'Cookie tersimpan.' : 'Tanpa cookie — tambah cookie lewat daftar akun di bawah.',
+      })
       setAlias('')
       setRole('')
       setInstructions('')
@@ -179,7 +201,10 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
       setFileName('')
       onCreated()
     } catch (e) {
-      addToast(e instanceof Error ? e.message : 'Gagal menambah akun', 'error')
+      const formatted = formatMaamError(e)
+      const detail = formatted.detail ? `${formatted.title} (${formatted.detail})` : formatted.title
+      addToast(detail, 'error')
+      setSubmitStatus({ kind: 'error', title: 'Gagal menambah akun.', detail })
     }
     setBusy(false)
   }
@@ -305,6 +330,35 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
             : 'Tidak perlu clipboard — pakai cookies.txt / cookies.json dari ekstensi.'}
         </span>
       </div>
+      {submitStatus && (
+        <div
+          role="status"
+          className={`rounded-xl border px-3 py-2 text-sm ${
+            submitStatus.kind === 'success'
+              ? 'border-green-500/40 bg-green-500/10'
+              : submitStatus.kind === 'partial'
+                ? 'border-amber-500/40 bg-amber-500/10'
+                : 'border-red-500/40 bg-red-500/10'
+          }`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="font-medium">{submitStatus.title}</div>
+              {submitStatus.detail && (
+                <div className="mt-0.5 break-words text-[11px] text-muted-foreground">{submitStatus.detail}</div>
+              )}
+            </div>
+            <button
+              type="button"
+              aria-label="Tutup status"
+              onClick={() => setSubmitStatus(null)}
+              className="shrink-0 rounded px-1 text-muted-foreground hover:text-foreground"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
       <Button onClick={submit} disabled={busy}>
         {busy ? 'Menyimpan…' : 'Simpan Akun'}
       </Button>
