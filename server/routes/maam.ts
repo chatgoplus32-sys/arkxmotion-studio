@@ -10,6 +10,9 @@ import {
 } from '../lib/maamAccounts.js'
 import type { MaamProvider } from '../lib/maamTypes.js'
 import { dotPkce, exchangeDotCode, verifyDotState } from '../lib/maamProtocols/dot.js'
+import { protocolFor } from '../lib/maamProtocols/index.js'
+import { getMaamCredentials } from '../lib/maamAccounts.js'
+import type { MaamAccount } from '../lib/maamTypes.js'
 import db from '../db.js'
 
 const router = Router()
@@ -165,9 +168,15 @@ router.get('/oauth/:provider/start', (req: AuthRequest, res: Response) => {
 
 router.post('/accounts/:id/test', async (req: AuthRequest, res: Response) => {
   try {
+    const uid = userId(req)
     const id = Number(req.params.id)
-    ownedCheck(userId(req), id)
-    res.json({ auth: 'unknown', note: 'Protocol adapter belum tersambung ke UI' })
+    ownedCheck(uid, id)
+    const account = db.prepare('SELECT * FROM maam_accounts WHERE id = ? AND user_id = ?')
+      .get(id, uid) as MaamAccount | undefined
+    if (!account) throw new Error('not found')
+    const creds = await getMaamCredentials(uid, id)
+    const status = await protocolFor(account.provider).status(account, creds)
+    res.json(status)
   } catch (e) { fail(res, e) }
 })
 
