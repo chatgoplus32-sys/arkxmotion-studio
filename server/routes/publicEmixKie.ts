@@ -49,6 +49,51 @@ const PROVIDERS = {
 
 type ProviderId = keyof typeof PROVIDERS
 
+const KIE_IMAGE_EDIT_MODELS: readonly string[] = [
+  'seedream/5-pro-image-to-image',
+  'seedream/5-flash-image-to-image',
+  'seedream/5-lite-image-to-image',
+]
+const KIE_IMAGE_ASPECTS: readonly string[] = ['1:1', '9:16', '16:9', '3:4', '4:3', '2:3', '3:2']
+const KIE_IMAGE_QUALITIES: readonly string[] = ['basic', 'high']
+const KIE_IMAGE_FORMATS: readonly string[] = ['png', 'jpg']
+
+/**
+ * Validasi payload edit gambar Kie AI (Seedream 5.0 image-to-image, dokumen
+ * resmi docs.kie.ai). Mengembalikan pesan error berbahasa Indonesia, atau
+ * null bila payload sah — atau bila modelnya bukan edit gambar (bukan
+ * urusan validator ini). Klien memvalidasi hal yang sama sebelum submit
+ * (`src/lib/kieImage.ts`); relay tetap memeriksa ulang supaya payload
+ * curang tidak lolos ke upstream.
+ */
+function kieImageEditError(payload: any): string | null {
+  if (!payload || typeof payload !== 'object') return null
+  if (!KIE_IMAGE_EDIT_MODELS.includes(String(payload.model || ''))) return null
+  const input = payload.input
+  if (!input || typeof input !== 'object') return 'Input edit gambar Kie AI tidak lengkap'
+  const prompt = String(input.prompt || '').trim()
+  if (!prompt) return 'Prompt edit gambar wajib diisi'
+  if (prompt.length > 4000) return 'Prompt terlalu panjang (maks 4000 karakter)'
+  const urls = input.image_urls
+  if (!Array.isArray(urls) || urls.length < 1) return 'Edit gambar Kie AI butuh minimal 1 URL referensi'
+  if (urls.length > 10) return 'Edit gambar Kie AI maksimal 10 URL referensi'
+  for (const u of urls) {
+    if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) {
+      return 'URL referensi Kie AI harus URL publik http(s)'
+    }
+  }
+  if (input.aspect_ratio != null && !KIE_IMAGE_ASPECTS.includes(String(input.aspect_ratio))) {
+    return `aspect_ratio tidak dikenal: ${input.aspect_ratio}`
+  }
+  if (input.quality != null && !KIE_IMAGE_QUALITIES.includes(String(input.quality))) {
+    return `quality tidak dikenal: ${input.quality}`
+  }
+  if (input.output_format != null && !KIE_IMAGE_FORMATS.includes(String(input.output_format))) {
+    return `output_format tidak dikenal: ${input.output_format}`
+  }
+  return null
+}
+
 function errorOf(data: any, httpStatus: number): string {
   if (data?.code && data.code !== 200 && data.msg) return String(data.msg)
   if (data?.error) return String(data.error)
@@ -213,9 +258,20 @@ router.post('/', async (req: Request, res: Response) => {
     if (action === 'submit') {
       const isMotion = Array.isArray(payload?.input?.input_urls) && Array.isArray(payload?.input?.video_urls)
       const isMusic = String(payload?.model || '').startsWith('ai-music-api/') && !!payload?.input && typeof payload.input === 'object'
-      if (!payload?.model || (!isMotion && !isMusic)) {
+      const isImageEdit = typeof payload?.model === 'string' && KIE_IMAGE_EDIT_MODELS.includes(payload.model as any)
+      if (!payload?.model || (!isMotion && !isMusic && !isImageEdit)) {
         refundServerTicket()
         return res.status(400).json({ ok: false, error: 'Payload generate tidak lengkap' })
+      }
+      // Edit gambar Seedream: tolak field yang tidak sah sebelum tiket/job
+      // terpakai — token lain akan ditolak dengan cara yang sama, jadi tidak
+      // ada gunanya mencoba rotasi.
+      if (isImageEdit) {
+        const errMsg = kieImageEditError(payload)
+        if (errMsg) {
+          refundServerTicket()
+          return res.status(400).json({ ok: false, error: errMsg })
+        }
       }
 
       // Jalur kunci member: satu kali percobaan seperti sebelumnya.

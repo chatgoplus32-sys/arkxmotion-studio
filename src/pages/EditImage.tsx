@@ -14,13 +14,15 @@ import { useProviderPricing } from '@/lib/effectivePricing'
 import { FREEBEAT_IMAGE_MODELS, buildFreebeatImageItem, createFreebeatImageBatch, pollFreebeatBatch, getFreebeatModel } from '@/lib/freebeat'
 import { chargeSeaviWallet, refundSeaviWallet, fetchSeaviWallet } from '@/lib/seaviWallet'
 import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRemainingLabel, nexabotFreeForModel, nexabotPreferServerKey, NEXABOT_PRICE_FALLBACK, type NexabotWallet } from '@/lib/nexabotWallet'
+import { fetchKieWallet, chargeKieWallet, refundKieWallet, kiePreferServerKey, type KieWallet } from '@/lib/kieWallet'
+import { KIE_IMAGE_MODELS, KIE_IMAGE_ASPECTS, KIE_IMAGE_QUALITIES, KIE_IMAGE_FORMATS, augmentKieImageEditPrompt, buildKieImagePayload, uploadKieImageReference, submitKieImageTask, pollKieImageTask } from '@/lib/kieImage'
 import { formatRp } from '@/lib/payment'
 import { normalizeImage } from '@/lib/roboneo'
 import { addBgLog, getLogs, addResult, removeResult, persistResultToR2, clearLogs as clearBgLogs, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
 import { startBackgroundPolling } from '@/lib/backgroundPolling'
 import { loadVideoBlob } from '@/lib/videoStorage'
 
-type EditProvider = 'riverside' | 'nexabot' | 'runninghub' | 'seavi' | 'freebeat'
+type EditProvider = 'riverside' | 'nexabot' | 'runninghub' | 'seavi' | 'freebeat' | 'kie'
 
 const SEAVI_IMAGE_UI_MODELS = [
   { value: 'sv:gpt_image_2_server15', label: 'GPT Image 2 · S15 (Seavi)', cr: 1, apiModel: 'gpt_image_2_server15' },
@@ -36,7 +38,11 @@ const PROVIDER_OPTIONS: Array<{ value: EditProvider; label: string; icon: string
   { value: 'nexabot', label: 'NexaBot (GPT Image)', icon: '🔮' },
   // Opsi RunningHub disembunyikan sementara: provider KOID.
   { value: 'seavi', label: 'Seavi Labs', icon: '🌌' },
-].filter(o => (SERVER_MANAGED_PROVIDERS as readonly string[]).includes(o.value)) as Array<{ value: EditProvider; label: string; icon: string }>
+  // Kie AI: kunci member (Providers) atau kunci server lewat saldo Kie AI
+  // (wallet /api/kie-wallet) — bukan SERVER_MANAGED_PROVIDERS murni, tapi
+  // tetap tampil di sini karena alur server-key-nya sudah ada.
+  { value: 'kie', label: 'Kie AI (Seedream 5.0)', icon: '✨' },
+].filter(o => ([...SERVER_MANAGED_PROVIDERS, 'kie'] as readonly string[]).includes(o.value)) as Array<{ value: EditProvider; label: string; icon: string }>
 
 interface ImageModelOption {
   value: string
@@ -101,6 +107,17 @@ const RUNNINGHUB_IMAGE_MODELS = [
   { value: 'rh:kontext-edit', label: 'FLUX Kontext Edit', cr: 0, apiModel: 'kontext-edit' },
 ]
 
+// Kie AI — Seedream 5.0 image-to-image. `cr` = tarif Rupiah default wallet
+// Kie (Rp 1.500/generate, bisa diubah admin); harga upstream Kie per task
+// mulai 0,5 kredit/gambar (Pro, kie.ai/pricing) — keputusan harga final
+// masih terbuka, lihat deskripsi PR. `apiModel` = slug model Kie persis.
+const KIE_IMAGE_UI_MODELS: ImageModelOption[] = KIE_IMAGE_MODELS.map((m) => ({
+  value: m.key,
+  label: m.label,
+  cr: 1500,
+  apiModel: m.model,
+}))
+
 // Freebeat: seluruh katalog live (31 model) — kredit dipotong langsung di
 // akun freebeat upstream (user paste API key sendiri), tanpa wallet lokal.
 const FREEBEAT_UI_MODELS = FREEBEAT_IMAGE_MODELS.map((m) => ({
@@ -116,6 +133,7 @@ const ALL_MODELS: Record<EditProvider, ImageModelOption[]> = {
   runninghub: RUNNINGHUB_IMAGE_MODELS,
   seavi: SEAVI_IMAGE_UI_MODELS,
   freebeat: FREEBEAT_UI_MODELS,
+  kie: KIE_IMAGE_UI_MODELS,
 }
 
 const PROVIDER_LABEL: Record<EditProvider, string> = {
@@ -124,6 +142,7 @@ const PROVIDER_LABEL: Record<EditProvider, string> = {
   runninghub: 'RunningHub (Kontext)',
   seavi: 'Seavi Labs',
   freebeat: 'Freebeat AI',
+  kie: 'Kie AI (Seedream 5.0)',
 }
 
 const RIVERSIDE_PLAYGROUND_URL = 'https://riverside.com/dashboard/studios/surahs-studio-2hkky/playground?mode=image'
@@ -176,6 +195,10 @@ export default function EditImagePage() {
   const nbChargeRef = useRef<number | null>(null)
   // Generate ini ditanggung paket (Unlimited/Booster) → kredensial server.
   const nbCoveredRef = useRef(false)
+  // Wallet Kie AI (default Rp 1.500/generate, harga admin). Null = belum dimuat / tamu.
+  const [kieWallet, setKieWallet] = useState<KieWallet | null>(null)
+  // usage_id pemotongan Kie yang masih bisa di-refund kalau generate gagal.
+  const kieChargeRef = useRef<number | null>(null)
 
   const [provider, setProvider] = useState<EditProvider>('nexabot')
   const [imgUrl, setImgUrl] = useState<string | null>(null)
@@ -222,6 +245,12 @@ export default function EditImagePage() {
   const nbHasResolution = nbIsNano && (nbUpstream === 'nano_banana_2' || nbUpstream === 'nano_banana_pro')
   const nbAspectOptions = NB_NANO_NANO2.includes(nbUpstream) ? NB_ASPECTS_NANO2 : nbUpstream === 'nano_banana_pro_2_1' ? NB_ASPECTS_PRO21 : NB_ASPECTS_STANDARD
   const isSeavi = provider === 'seavi'
+  const isKie = provider === 'kie'
+  // Parameter Seedream 5.0 image-to-image (docs.kie.ai): rasio, kualitas
+  // (basic = 2K, high = Ultra), format output.
+  const [kieAspect, setKieAspect] = useState<string>('1:1')
+  const [kieQuality, setKieQuality] = useState<string>('basic')
+  const [kieFormat, setKieFormat] = useState<string>('png')
   useProviderPricing() // refetch cache effective pricing; getSeaviSpec membaca override admin
   const seaviSpec = isSeavi && currentModel ? getSeaviSpec((currentModel as any).apiModel || '') : undefined
   const seaviAspects = seaviSpec?.aspects || []
@@ -237,6 +266,11 @@ export default function EditImagePage() {
   // Kunci NexaBot milik server: member yang punya saldo/Unlimited/Booster boleh
   // generate tanpa API key pribadi. Kelayakannya dihitung relay lewat /balance.
   const nexabotServerReady = !!nbWallet?.server_key?.available
+  // Kunci Kie AI milik server: member yang sudah top up saldo Kie boleh
+  // generate tanpa API key pribadi. Kelayakannya dihitung relay lewat /balance.
+  const kieServerReady = !!kieWallet?.server_key?.available
+  // Jalur server dipakai hanya bila member tidak membawa API key Kie sendiri.
+  const kieUseServer = kieWallet ? kiePreferServerKey(kieWallet, hasActiveKey) : false
   const nbFreeForCurrentModel = provider === 'nexabot' && nexabotFreeForModel(nbWallet, currentModel?.apiModel)
 
   const addLog = (msg: string, level: 'debug' | 'info' | 'warn' | 'error' | 'success' = 'info') => {
@@ -256,6 +290,11 @@ export default function EditImagePage() {
   useEffect(() => {
     if (provider !== 'nexabot' || !authToken) { if (provider !== 'nexabot') setNbWallet(null); return }
     fetchNexabotWallet(authToken).then((w) => { if (w) setNbWallet(w) }).catch(() => {})
+  }, [provider, authToken])
+
+  useEffect(() => {
+    if (provider !== 'kie' || !authToken) { if (provider !== 'kie') setKieWallet(null); return }
+    fetchKieWallet(authToken).then((w) => { if (w) setKieWallet(w) }).catch(() => {})
   }, [provider, authToken])
 
   useEffect(() => {
@@ -349,7 +388,7 @@ export default function EditImagePage() {
   // Freebeat: text-to-image boleh tanpa gambar; model edit-only (Qwen Edit)
   // tetap wajib upload gambar input.
   const freebeatNeedsImage = isFreebeat && !!freebeatSpec?.editOnly
-  const canGenerate = ((provider === 'nexabot' || (isFreebeat && !freebeatNeedsImage) || !!imgFile) && !generating && !!prompt.trim() && (hasActiveKey || (provider === 'nexabot' && nexabotServerReady)))
+  const canGenerate = ((provider === 'nexabot' || (isFreebeat && !freebeatNeedsImage) || !!imgFile) && !generating && !!prompt.trim() && (hasActiveKey || (provider === 'nexabot' && nexabotServerReady) || (provider === 'kie' && kieServerReady)))
 
   /**
    * Kredensial untuk satu job NexaBot. Generate yang ditanggung paket memakai
@@ -390,7 +429,7 @@ export default function EditImagePage() {
       addToast('Prompt harus diisi', 'error')
       return
     }
-    if (!hasActiveKey && !(provider === 'nexabot' && nexabotServerReady)) {
+    if (!hasActiveKey && !(provider === 'nexabot' && nexabotServerReady) && !(provider === 'kie' && kieServerReady)) {
       addToast(`Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider]?.name || provider}`, 'error')
       return
     }
@@ -399,6 +438,11 @@ export default function EditImagePage() {
     // masih muat, bukan saldo kosong, dan /deduct yang tetap jadi penentu.
     if (provider === 'nexabot' && user?.role !== 'admin' && nbWallet && !nbFreeForCurrentModel && (nbWallet.balance < (nbWallet.price ?? NEXABOT_PRICE_FALLBACK))) {
       addToast(`Saldo NexaBot tidak cukup (${formatRp(nbWallet.balance)}). Top up saldo atau ambil Premium Booster Rp 15.000/hari di halaman Booster.`, 'error')
+      return
+    }
+    // Kie AI: saldo dipotong di muka (server yang memutuskan harga).
+    if (provider === 'kie' && user?.role !== 'admin' && kieWallet && kieUseServer && (kieWallet.balance < (kieWallet.charge ?? 1500))) {
+      addToast(`Saldo Kie AI tidak cukup (${formatRp(kieWallet.balance)}). Top up di halaman Top Up Kie AI.`, 'error')
       return
     }
 
@@ -435,6 +479,19 @@ export default function EditImagePage() {
         }
         if (isGpt25) await handleGenerateGpt25()
         else await handleGenerateNexabot()
+      } else if (provider === 'kie') {
+        // Billing Kie: 1 gambar = harga wallet (default Rp 1.500, harga
+        // admin). Admin bebas. `usage_id` disimpan untuk refund dan dikirim
+        // sebagai tiket ke relay emixkie.
+        if (authToken && user?.role !== 'admin' && kieUseServer) {
+          const charge = await chargeKieWallet(authToken, currentModel?.apiModel || '')
+          kieChargeRef.current = charge.usageId ?? null
+          setKieWallet((w) => (w ? { ...w, balance: charge.balance } : w))
+          addLog(`💰 Saldo Kie AI terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success')
+        } else if (user?.role === 'admin') {
+          addLog('⚡ Admin mode — skip saldo', 'info')
+        }
+        await handleGenerateKie()
       } else if (provider === 'runninghub') {
         await handleGenerateRunningHub()
       } else if (provider === 'seavi') {
@@ -453,12 +510,21 @@ export default function EditImagePage() {
           setNbWallet((w) => (w ? { ...w, balance: refundedBalance } : w))
         }
       }
+      if (provider === 'kie' && kieChargeRef.current && authToken) {
+        const refundedBalance = await refundKieWallet(authToken, { usage_id: kieChargeRef.current })
+        kieChargeRef.current = null
+        if (refundedBalance != null) {
+          addLog(`💸 Saldo Kie AI dikembalikan ✓ sisa ${formatRp(refundedBalance)}`, 'warn')
+          setKieWallet((w) => (w ? { ...w, balance: refundedBalance } : w))
+        }
+      }
       addLog(`❌ Error: ${err.message}`, 'error')
       addToast(`Generate gagal: ${err.message}`, 'error')
     } finally {
       removeActiveTask(trackId)
       nbChargeRef.current = null
       nbCoveredRef.current = false
+      kieChargeRef.current = null
       setGenerating(false)
     }
   }
@@ -682,6 +748,88 @@ export default function EditImagePage() {
     })
     window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
     addToast('Generate gambar selesai!', 'success')
+  }
+
+  /**
+   * Edit gambar Kie AI (Seedream 5.0 image-to-image) — async create → poll.
+   *
+   * Alur mengikuti Motion Control Kie yang sudah ada: referensi diunggah
+   * dulu jadi URL publik (utama R2 ARKX, cadangan host upload Kie), lalu
+   * submit task lewat relay `/api/public/emixkie` dan polling recordInfo
+   * tiap 5 detik. Kunci member dipakai langsung; kunci server (sentinel)
+   * dipasang relay dari pool Kie dengan tiket /deduct yang sudah dipotong
+   * di handleGenerate. Prompt diaugmentasi penjaga identitas seperti
+   * NexaBot supaya orang di foto tidak berubah menjadi orang lain.
+   * Jalur NexaBot tidak disentuh sama sekali oleh fungsi ini.
+   */
+  const handleGenerateKie = async () => {
+    if (!imgFile) throw new Error('Upload 1 gambar referensi dulu untuk edit gambar Kie AI')
+    const { getEmixKieKey } = await import('@/lib/emixKie')
+    const { SERVER_KEY } = await import('@/lib/providerServerKey')
+    const ownKey = getEmixKieKey('kie')
+    const useServer = kiePreferServerKey(kieWallet, !!ownKey)
+    const apiKey = useServer ? SERVER_KEY : ownKey
+    if (!apiKey) {
+      throw new Error('Tidak ada API key Kie AI aktif dan kunci server belum tersedia — tambahkan API key di halaman Providers atau top up saldo Kie AI dulu.')
+    }
+
+    addLog(`[1/3] 🖼️ Mengunggah referensi...`, 'info')
+    const imageUrl = await uploadKieImageReference(imgFile, apiKey, kieChargeRef.current)
+    if (!/^https?:\/\//i.test(imageUrl)) throw new Error('URL referensi tidak valid untuk Kie AI')
+    addLog(`   ✓ Referensi terunggah: ${imageUrl.slice(0, 60)}...`, 'success')
+
+    const promptEdit = augmentKieImageEditPrompt(prompt.trim(), 1)
+    const payload = buildKieImagePayload({
+      model: currentModel?.apiModel || 'seedream/5-pro-image-to-image',
+      prompt: promptEdit,
+      imageUrls: [imageUrl],
+      aspectRatio: kieAspect,
+      quality: kieQuality,
+      outputFormat: kieFormat,
+    })
+
+    addLog(`[2/3] 🚀 Submit ${currentModel.label}...`, 'info')
+    const taskId = await submitKieImageTask(apiKey, payload, kieChargeRef.current)
+    addLog(`   ✓ Task: ${taskId.slice(0, 24)}...`, 'success')
+
+    addLog(`[3/3] ⏳ Polling status (maks 10 menit)...`, 'info')
+    const hasil = await pollKieImageTask(apiKey, taskId, {
+      chargeId: kieChargeRef.current,
+      onLog: (m) => addLog(`   ${m}`, 'debug'),
+    })
+    if (!hasil.imageUrl) throw new Error('Kie AI selesai tanpa URL gambar')
+    addLog(`   ✓ Selesai!`, 'success')
+
+    let finalUrl = hasil.imageUrl
+    try {
+      const dl = await fetch(finalUrl)
+      if (dl.ok) finalUrl = URL.createObjectURL(await dl.blob())
+    } catch { /* pakai URL upstream kalau unduhan gagal */ }
+
+    const item: GalleryItem = {
+      id: `editimg-${Date.now()}`,
+      url: finalUrl,
+      prompt: prompt.trim(),
+      provider: 'kie',
+      model: currentModel.label,
+      createdAt: new Date().toISOString(),
+    }
+    setGallery((prev) => {
+      const updated = [item, ...prev]
+      saveGallery(updated)
+      return updated
+    })
+    addResult({
+      id: item.id,
+      url: item.url,
+      prompt: item.prompt,
+      date: item.createdAt,
+      page: 'edit-image',
+      provider: 'kie',
+      model: item.model,
+    })
+    window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
+    addToast('Gambar Kie AI selesai!', 'success')
   }
 
   /** Unggah file ke catbox via relay server (mengikuti pola uploadToCatbox lib roboneo). */
@@ -1130,7 +1278,9 @@ export default function EditImagePage() {
                             ? `${m.label} — ${fb?.credits != null ? `${fb.credits} kredit` : 'kredit bervariasi'}`
                             : provider === 'seavi'
                               ? `${m.label} — ${getSeaviSpec((m as any).apiModel || '')?.tokens ?? (m as any).cr ?? 1} token`
-                              : `${m.label} — $${((m as any).cr / 1000).toFixed(3)}`,
+                              : provider === 'kie'
+                                ? `${m.label} — ${formatRp(kieWallet?.charge ?? 1500)}/gambar`
+                                : `${m.label} — $${((m as any).cr / 1000).toFixed(3)}`,
                     }
                   })}
                 />
@@ -1212,6 +1362,59 @@ export default function EditImagePage() {
                   </div>
                 )}
 
+                {isKie && (
+                  <>
+                    <div className="space-y-2">
+                      <Label>Rasio</Label>
+                      <div className="flex flex-wrap gap-2">
+                        {KIE_IMAGE_ASPECTS.map((v) => (
+                          <button
+                            key={v}
+                            type="button"
+                            disabled={generating}
+                            onClick={() => setKieAspect(v)}
+                            className={`px-4 py-2 rounded-xl text-sm font-semibold border transition-all ${kieAspect === v ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:bg-accent/40'}`}
+                          >
+                            {v}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Kualitas</Label>
+                      <div className="flex flex-wrap gap-2">
+                        {KIE_IMAGE_QUALITIES.map((v) => (
+                          <button
+                            key={v}
+                            type="button"
+                            disabled={generating}
+                            onClick={() => setKieQuality(v)}
+                            className={`px-4 py-2 rounded-xl text-sm font-semibold border transition-all ${kieQuality === v ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:bg-accent/40'}`}
+                          >
+                            {v === 'basic' ? 'Basic (2K)' : 'High (Ultra)'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Format</Label>
+                      <div className="flex flex-wrap gap-2">
+                        {KIE_IMAGE_FORMATS.map((v) => (
+                          <button
+                            key={v}
+                            type="button"
+                            disabled={generating}
+                            onClick={() => setKieFormat(v)}
+                            className={`px-4 py-2 rounded-xl text-sm font-semibold border transition-all ${kieFormat === v ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:bg-accent/40'}`}
+                          >
+                            {v.toUpperCase()}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+
                 <Label>Prompt</Label>
                 <Textarea
                   rows={4}
@@ -1247,6 +1450,12 @@ export default function EditImagePage() {
                       <div>• 🎨 {FREEBEAT_IMAGE_MODELS.length} model — Nano Banana 2, Z-Image Turbo (3 kredit), Kling Image V3, Qwen, Wan, Seedream, Flux, GPT-Image</div>
                       {freebeatSpec?.creditsNote && <div>• ℹ️ {freebeatSpec.label}: {freebeatSpec.creditsNote}</div>}
                     </>
+                  ) : provider === 'kie' ? (
+                    <>
+                      <div>• 🖼️ <b>Edit gambar</b> — upload 1 foto referensi, tulis perintah editnya</div>
+                      <div>• 💰 {formatRp(kieWallet?.charge ?? 1500)}/gambar dari saldo Kie AI{kieServerReady ? ' (kunci server)' : ' — atau gratis pakai API key Kie AI sendiri'}</div>
+                      <div>• ⚡ Seedream 5.0 — Pro (presisi), Flash (cepat), Lite (ringan); async, hasil beberapa menit</div>
+                    </>
                   ) : (
                     <div>• 💰 0.1 kredit/gambar • ♾️ Gratis kalau Unlimited aktif</div>
                   )}
@@ -1280,6 +1489,11 @@ export default function EditImagePage() {
                 {provider === 'nexabot' && !hasActiveKey && nexabotServerReady && (
                   <div className="text-[11px] text-blue-400 bg-blue-500/10 rounded-lg p-2 border border-blue-500/20">
                     Generate memakai <b>kunci NexaBot milik server</b> — {formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/gambar dari saldo, atau gratis selama Unlimited / Premium Booster aktif.
+                  </div>
+                )}
+                {provider === 'kie' && !hasActiveKey && kieServerReady && (
+                  <div className="text-[11px] text-blue-400 bg-blue-500/10 rounded-lg p-2 border border-blue-500/20">
+                    Generate memakai <b>kunci Kie AI milik server</b> — {formatRp(kieWallet?.charge ?? 1500)}/gambar dari saldo Kie AI. Top up di halaman Top Up Kie AI.
                   </div>
                 )}
               </div>
