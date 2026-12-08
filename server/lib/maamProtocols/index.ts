@@ -30,9 +30,11 @@ const stub: MaamProtocol = {
 }
 
 import { harkProtocol } from './hark.js'
+import { cueProtocol } from './cue.js'
 
 /** Registry akan mengganti stub dengan adapter nyata satu per satu (Task 2-6). */
 export function protocolFor(provider: MaamProvider): MaamProtocol {
   if (provider === 'hark') return harkProtocol
+  if (provider === 'cue') return cueProtocol
   return stub
 }
