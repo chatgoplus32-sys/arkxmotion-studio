@@ -16,7 +16,15 @@ import { protocolFor } from '../lib/maamProtocols/index.js'
 import { getMaamAccountRow, getMaamCredentials } from '../lib/maamAccounts.js'
 import { createMaamGroup, deleteMaamGroup, listMaamGroupMessages, listMaamGroups, updateMaamWorkflow } from '../lib/maamGroups.js'
 import { resolveMaamApproval, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
-import { testMaamProxyNode, validateMaamProxyUrl } from '../lib/maamProxy.js'
+import { dispatcherForAccount, testMaamProxyNode, validateMaamProxyUrl } from '../lib/maamProxy.js'
+import {
+  connectMuseNoise,
+  guessMimeByName,
+  MuseAuthError,
+  MuseFallbackError,
+  readMuseFsFile,
+  SERVICE_DAEMON,
+} from '../lib/maamProtocols/museNoise.js'
 import { exportMaamBundle, importMaamBundle } from '../lib/maamSync.js'
 import {
   MAAM_ATTACHMENT_MAX_BYTES,
@@ -348,6 +356,56 @@ router.post('/attachments', async (req: AuthRequest, res: Response) => {
     const attachment = await saveMaamAttachment(userId(req), { name, mime, buffer }, req)
     res.status(201).json(attachment)
   } catch (e) { fail(res, e) }
+})
+
+/**
+ * Baca file artefak dari VM Muse lewat kanal Noise (/fs/read) dan sajikan
+ * dari origin ARKX. URL media VM langsung tidak bisa dibuka browser user
+ * (host VM-nya tidak ter-resolve secara publik dan butuh sesi Muse),
+ * sedangkan jalur ini memakai cookie akun yang sudah tersimpan di server.
+ */
+router.get('/media-proxy', async (req: AuthRequest, res: Response) => {
+  try {
+    const uid = userId(req)
+    const accountId = Number(req.query.accountId)
+    const rel = String(req.query.path || '').replace(/^\//, '')
+    if (!accountId || !rel || rel.includes('..') || !rel.startsWith('workspace/')) {
+      return res.status(400).json({ error: 'Path file tidak valid' })
+    }
+    ownedCheck(uid, accountId)
+    const account = getMaamAccountRow(uid, accountId)
+    if (account.provider !== 'muse') {
+      return res.status(400).json({ error: 'Media proxy khusus akun Muse' })
+    }
+    const creds = await getMaamCredentials(uid, accountId)
+    if (!creds.cookies) {
+      return res.status(404).json({ error: 'Akun belum memiliki cookie Muse' })
+    }
+    const dispatcher = await dispatcherForAccount(account)
+    const conn = await connectMuseNoise(creds.cookies, dispatcher)
+    try {
+      await conn.sendRequest(1, SERVICE_DAEMON, 'POST', '/chat/subscribe',
+        Buffer.from(JSON.stringify({ delta_stream: true })))
+      const bytes = await readMuseFsFile(conn, rel, MAAM_ATTACHMENT_MAX_BYTES)
+      const mime = guessMimeByName(rel)
+      const filename = rel.split('/').pop() || 'file'
+      res.setHeader('Content-Type', mime)
+      res.setHeader('Content-Disposition', `inline; filename="${filename.replace(/"/g, '')}"`)
+      res.setHeader('Cache-Control', 'private, no-store')
+      res.setHeader('X-Content-Type-Options', 'nosniff')
+      if (mime === 'text/html') {
+        res.setHeader('Content-Security-Policy',
+          "default-src 'self' data: blob: https://*.metaaivm.com; script-src 'unsafe-inline' 'unsafe-eval' 'self'; style-src 'unsafe-inline' 'self'; img-src data: blob: https:; media-src https: data: blob:; font-src data: https:; connect-src 'self' data: blob: https://*.metaaivm.com")
+      }
+      return res.send(bytes)
+    } finally {
+      conn.close()
+    }
+  } catch (e) {
+    if (e instanceof MuseAuthError) return res.status(401).json({ error: e.message })
+    if (e instanceof MuseFallbackError) return res.status(502).json({ error: e.message })
+    return fail(res, e)
+  }
 })
 
 router.get('/attachments/mine', async (req: AuthRequest, res: Response) => {

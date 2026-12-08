@@ -95,3 +95,12 @@ test('readMaamAttachmentBytes: pemilik bisa membaca bytes, user lain tidak', asy
   assert.equal(await readMaamAttachmentBytes(2, up.body.id), null)
   assert.equal(await readMaamAttachmentBytes(1, 999999), null)
 })
+
+test('media-proxy: path traversal & akun asing ditolak sebelum baca VM', async () => {
+  const trav = await api(1, 'GET', '/api/maam/media-proxy?accountId=1&path=..%2Fetc%2Fpasswd')
+  assert.equal(trav.status, 400)
+  const missing = await api(1, 'GET', '/api/maam/media-proxy')
+  assert.equal(missing.status, 400)
+  const foreign = await api(2, 'GET', '/api/maam/media-proxy?accountId=999&path=workspace%2Fx.txt')
+  assert.equal(foreign.status, 404)
+})

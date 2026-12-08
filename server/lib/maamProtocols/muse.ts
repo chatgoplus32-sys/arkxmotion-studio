@@ -9,6 +9,7 @@ import {
   connectMuseNoise,
   extractPresentationLinks,
   guessMimeByName,
+  museMediaProxyPath,
   MUSE_FS_CHUNK_BYTES,
   MuseAuthError,
   MuseFallbackError,
@@ -129,17 +130,24 @@ async function buildMuseAttachmentItems(
   return items
 }
 
-async function* streamMuseReply(conn: MuseNoiseConn): AsyncGenerator<MaamEvent> {
+async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncGenerator<MaamEvent> {
   const ignored = new Set<string>()
   const emittedLinks = new Set<string>()
   const emittedPaths = new Set<string>()
+  const displayUrl = (l: PresentationLink): string => {
+    if (!accountId) return l.url
+    const m = l.url.match(/\/media\/raw\/(.+)$/)
+    if (m) return museMediaProxyPath(accountId, m[1])
+    if (l.path) return museMediaProxyPath(accountId, l.path)
+    return l.url
+  }
   function* linkLines(links: PresentationLink[]): Generator<MaamEvent> {
     for (const l of links) {
       if (emittedLinks.has(l.url)) continue
       if (l.path && emittedPaths.has(l.path)) continue
       emittedLinks.add(l.url)
       if (l.path) emittedPaths.add(l.path)
-      yield { type: 'text', text: `\n\n📎 [${l.label}](${l.url})\n`, at: Date.now() }
+      yield { type: 'text', text: `\n\n📎 [${l.label}](${displayUrl(l)})\n`, at: Date.now() }
     }
   }
   let replyText = ''
@@ -263,12 +271,11 @@ async function* streamMuseReply(conn: MuseNoiseConn): AsyncGenerator<MaamEvent> 
           }
           yield* linkLines(partLinks)
         }
-        // Path workspace yang disebut agen di teksnya -> tautan media VM
-        // (hanya bila host media spesifik VM, bukan gateway generik).
-        if (conn.mediaBaseUrl && conn.mediaBaseUrl !== 'https://hatch.metaaivm.com') {
+        // Path workspace yang disebut agen di teksnya -> tautan proxy ARKX.
+        if (accountId) {
           for (const m of replyText.matchAll(/\b(workspace\/[^\s`)\]]+)/g)) {
             const p = m[1].replace(/[.,]$/, '')
-            yield* linkLines([{ url: `${conn.mediaBaseUrl}/media/raw/${p}`, label: p.split('/').pop() || p, path: p }])
+            yield* linkLines([{ url: museMediaProxyPath(accountId, p), label: p.split('/').pop() || p, path: p }])
           }
         }
         sawDone = true
@@ -333,6 +340,7 @@ export const museProtocol: MaamProtocol = {
     }
     let conn: MuseNoiseConn | null = null
     try {
+      yield { type: 'status', text: 'Menyiapkan VM Muse…', at: Date.now() }
       const dispatcher = await dispatcherForAccount(account)
       conn = await connectMuseNoise(cookie, dispatcher)
       yield { type: 'status', text: 'Terhubung ke Muse…', at: Date.now() }
@@ -345,7 +353,8 @@ export const museProtocol: MaamProtocol = {
       const body = JSON.stringify({ items, node_id: crypto.randomUUID(), capabilities: ['delta_stream'] })
       const sid = conn.allocStreamId()
       await conn.sendRequest(sid, SERVICE_DAEMON, 'POST', '/chat/stream', Buffer.from(body))
-      yield* streamMuseReply(conn)
+      yield { type: 'status', text: 'Muse sedang bekerja…', at: Date.now() }
+      yield* streamMuseReply(conn, account.id)
     } catch (e) {
       yield { type: 'error', text: friendlyMuseError(e), at: Date.now() }
     } finally {

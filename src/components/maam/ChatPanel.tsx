@@ -95,7 +95,7 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       )}
       <div className="max-h-80 space-y-1 overflow-auto rounded-xl bg-secondary/40 p-3 text-sm">
         {lines.length === 0 ? <div className="text-muted-foreground">Belum ada percakapan.</div> : lines.map((line, i) => (
-          <div key={i} className="whitespace-pre-wrap"><ChatText text={line} /></div>
+          <div key={i} className="whitespace-pre-wrap"><ChatText text={line} accountId={accountId ? Number(accountId) : undefined} /></div>
         ))}
       </div>
     </div>
