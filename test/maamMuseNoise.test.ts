@@ -1,0 +1,138 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import {
+  AeadState,
+  encryptNoiseRequest,
+  generateX25519KeyPair,
+  NoiseXXInitiator,
+  noiseHash,
+  noiseHkdf2,
+  pbDecode,
+  pbGet,
+  pbInt,
+  PbWriter,
+  x25519DH,
+} from '../server/lib/maamProtocols/museNoise.ts'
+import { museProtocol } from '../server/lib/maamProtocols/muse.ts'
+import type { MaamAccount } from '../server/lib/maamTypes.ts'
+
+test('protobuf roundtrip: uint/string/bool/bytes', () => {
+  const encoded = new PbWriter()
+    .uint(1, 42)
+    .string(2, '/chat/stream')
+    .bool(5, true)
+    .bytes(6, Buffer.from([1, 2, 3]))
+    .finish()
+  const decoded = pbDecode(encoded)
+  assert.equal(pbInt(pbGet(decoded, 1)), 42)
+  assert.equal(pbGet(decoded, 2)?.bytes?.toString('utf8'), '/chat/stream')
+  assert.equal(pbInt(pbGet(decoded, 5)), 1)
+  assert.deepEqual([...(pbGet(decoded, 6)?.bytes || [])], [1, 2, 3])
+})
+
+test('AeadState: enkripsi/dekripsi berurutan dengan nonce naik', () => {
+  const key = Buffer.alloc(32, 7)
+  const a = new AeadState(key)
+  const b = new AeadState(key)
+  const c1 = a.encrypt(Buffer.alloc(0), Buffer.from('satu'))
+  const c2 = a.encrypt(Buffer.alloc(0), Buffer.from('dua'))
+  assert.equal(b.decrypt(Buffer.alloc(0), c1).toString(), 'satu')
+  assert.equal(b.decrypt(Buffer.alloc(0), c2).toString(), 'dua')
+  // Nonce salah urutan harus gagal.
+  assert.throws(() => b.decrypt(Buffer.alloc(0), c1))
+})
+
+test('encryptNoiseRequest: frame terenkripsi bisa dibuka menjadi request semula', () => {
+  const key = Buffer.alloc(32, 9)
+  const writer = new AeadState(key)
+  const reader = new AeadState(key)
+  const frames = encryptNoiseRequest(writer, 2, 0, 'POST', '/chat/stream', Buffer.from('{"items":[]}'))
+  assert.equal(frames.length, 1)
+  const plain = reader.decrypt(Buffer.alloc(0), frames[0]!)
+  const chunk = pbDecode(plain)
+  const serviceReq = pbDecode(chunk[3]!.bytes!)
+  const serviceFrame = pbDecode(pbGet(serviceReq, 2)!.bytes!)
+  assert.equal(pbInt(pbGet(serviceFrame, 1)), 2)
+  const app = pbDecode(pbGet(serviceFrame, 2)!.bytes!)
+  assert.equal(pbGet(app, 1)?.bytes?.toString('utf8'), 'POST')
+  assert.equal(pbGet(app, 2)?.bytes?.toString('utf8'), '/chat/stream')
+  assert.equal(pbGet(app, 4)?.bytes?.toString('utf8'), '{"items":[]}')
+  assert.equal(pbInt(pbGet(app, 5)), 1)
+})
+
+test('Noise XX handshake initiator<->responder + transport dua arah', () => {
+  // Responder ditulis mengikuti pola Noise XX dari sisi responder:
+  const h0 = noiseHash(Buffer.from('Noise_XX_25519_AESGCM_SHA256', 'utf8'))
+  let h = h0
+  let ck = h0
+  let k: Buffer | null = null
+  let n = 0
+  const mixHash = (d: Buffer) => { h = noiseHash(Buffer.concat([h, d])) }
+  const mixKey = (shared: Buffer) => { const [c, kk] = noiseHkdf2(ck, shared); ck = c; k = kk; n = 0 }
+  const nonceBuf = () => { const b = Buffer.alloc(12); b.writeBigUInt64BE(BigInt(n), 4); return b }
+  const enc = (ad: Buffer, pt: Buffer): Buffer => {
+    if (!k) return pt
+    const c = crypto.createCipheriv('aes-256-gcm', k, nonceBuf()); c.setAAD(ad)
+    const out = Buffer.concat([c.update(pt), c.final(), c.getAuthTag()]); n++; return out
+  }
+  const dec = (ad: Buffer, ct: Buffer): Buffer => {
+    if (!k) return ct
+    const d = crypto.createDecipheriv('aes-256-gcm', k, nonceBuf()); d.setAAD(ad)
+    d.setAuthTag(ct.subarray(ct.length - 16))
+    const pt = Buffer.concat([d.update(ct.subarray(0, ct.length - 16)), d.final()]); n++; return pt
+  }
+  const respE = generateX25519KeyPair()
+  const respS = generateX25519KeyPair()
+
+  const encAndMix = (pt: Buffer): Buffer => { const ct = enc(h, pt); mixHash(ct); return ct }
+  const decAndMix = (ct: Buffer): Buffer => { const pt = dec(h, ct); mixHash(ct); return pt }
+
+  const initiator = new NoiseXXInitiator()
+  const msg1 = initiator.writeMessage1()
+  assert.equal(msg1.length, 32)
+
+  // Responder read msg1: e + payload kosong (decrypt_and_mix_hash)
+  const rePub = Buffer.from(msg1.subarray(0, 32))
+  mixHash(rePub)
+  decAndMix(Buffer.alloc(0))
+  // Responder write msg2: e, ee, s, es
+  mixHash(respE.publicRaw)
+  mixKey(x25519DH(respE.privateKey, rePub)) // ee
+  const sCt = encAndMix(respS.publicRaw)
+  mixKey(x25519DH(respS.privateKey, rePub)) // es (dari sisi responder: DH(s_resp, e_init))
+  const payloadCt = encAndMix(Buffer.from('halo-responder'))
+  const msg2 = Buffer.concat([respE.publicRaw, sCt, payloadCt])
+
+  const payload = initiator.readMessage2(msg2)
+  assert.equal(payload.toString('utf8'), 'halo-responder')
+
+  // Initiator msg3: s, se — responder read:
+  const msg3 = initiator.writeMessage3()
+  const rsPub = decAndMix(Buffer.from(msg3.subarray(0, 48)))
+  assert.equal(rsPub.length, 32)
+  mixKey(x25519DH(respE.privateKey, rsPub)) // se: DH(e_resp, s_init) — sisi lain dari DH(s_init, e_resp)
+  const p3 = decAndMix(Buffer.from(msg3.subarray(48)))
+  assert.equal(p3.length, 0)
+
+  const [rk1, rk2] = noiseHkdf2(ck, Buffer.alloc(0))
+  // Split snow: initiator menulis dengan k1 dan membaca dengan k2;
+  // responder kebalikannya (tulis=k2, baca=k1).
+  const respWrite = new AeadState(rk2)
+  const respRead = new AeadState(rk1)
+  const { write, read } = initiator.split()
+  const c1 = write.encrypt(Buffer.alloc(0), Buffer.from('transport-A'))
+  assert.equal(respRead.decrypt(Buffer.alloc(0), c1).toString(), 'transport-A')
+  const c2 = respWrite.encrypt(Buffer.alloc(0), Buffer.from('transport-B'))
+  assert.equal(read.decrypt(Buffer.alloc(0), c2).toString(), 'transport-B')
+})
+
+test('muse send tanpa cookie menghasilkan error yang jujur', async () => {
+  const account = { id: 1, provider: 'muse' } as unknown as MaamAccount
+  const gen = museProtocol.send(account, {}, { prompt: 'halo' })
+  const first = await gen.next()
+  assert.equal(first.done, false)
+  assert.equal(first.value.type, 'error')
+  assert.match(first.value.text || '', /Belum ada cookie Muse/)
+  await gen.return(undefined)
+})
