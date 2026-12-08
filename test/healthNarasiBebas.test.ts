@@ -27,7 +27,7 @@ const TOPIK_FN = PAGE.slice(topikAt, narasiAt)
 
 // 1. Mode baru ada, default-nya tetap mode topik (mode lama tidak berubah).
 test('mode narasi bebas: ada toggle mode, default tetap topik', () => {
-  assert.ok(PAGE.includes("useState<'topik' | 'narasi'>('topik')"), 'default mode harus topik')
+  assert.ok(PAGE.includes("useState<'topik' | 'narasi' | 'dracin'>('topik')"), 'default mode harus topik')
   assert.ok(PAGE.includes('Narasi Bebas'), 'label mode Narasi Bebas tidak ditemukan')
   assert.ok(PAGE.includes('Tema apa pun · tempel narasi'), 'penanda tema apa pun tidak ditemukan')
   assert.ok(PAGE.includes('aria-label="Mode pembuatan scene"'), 'radiogroup mode tidak ditemukan')
@@ -141,7 +141,7 @@ test('gaya remotion: bukan render sungguhan — komentar batasan harus ada', () 
 
 // 13. Tombol video di mode narasi tidak bisa dipakai sebelum scene dibuat.
 test('mode narasi bebas: tombol video terkunci sebelum scene dibuat', () => {
-  assert.ok(PAGE.includes("omniMode === 'narasi' ? true : !omniIdea.trim()"), 'tombol video tidak dikunci di mode narasi tanpa scene')
+  assert.ok(PAGE.includes("omniMode === 'narasi' ? true : omniMode === 'dracin' ? true : !omniIdea.trim()"), 'tombol video tidak dikunci di mode narasi tanpa scene')
   assert.ok(PAGE.includes('Buat Narasi & Prompt dulu untuk membuat video'), 'label tombol video mode narasi tidak ditemukan')
   assert.ok(PAGE.includes("omniMode === 'topik' && omniScenes.length > 0"), 'tombol 1 video dari ide harusnya hanya di mode topik')
 })
