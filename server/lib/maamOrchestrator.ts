@@ -21,8 +21,10 @@ export interface GroupRunOptions {
 }
 
 const listeners = new Map<string, Set<(e: MaamEvent) => void>>()
+const finishedRuns = new Set<string>()
 
 function emit(runId: string, event: MaamEvent): void {
+  if (event.type === 'done') finishedRuns.add(runId)
   for (const cb of listeners.get(runId) || []) cb(event)
 }
 
@@ -30,6 +32,9 @@ export function subscribeRun(runId: string, cb: (e: MaamEvent) => void): () => v
   const set = listeners.get(runId) || new Set()
   set.add(cb)
   listeners.set(runId, set)
+  if (finishedRuns.has(runId)) {
+    setImmediate(() => cb({ type: 'done', at: Date.now() }))
+  }
   return () => { set.delete(cb) }
 }
 

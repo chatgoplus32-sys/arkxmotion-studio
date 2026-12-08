@@ -12,6 +12,8 @@ import type { MaamProvider } from '../lib/maamTypes.js'
 import { dotPkce, exchangeDotCode, verifyDotState } from '../lib/maamProtocols/dot.js'
 import { protocolFor } from '../lib/maamProtocols/index.js'
 import { getMaamCredentials } from '../lib/maamAccounts.js'
+import { createMaamGroup, listMaamGroups, updateMaamWorkflow } from '../lib/maamGroups.js'
+import { resolveMaamApproval, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
 import type { MaamAccount } from '../lib/maamTypes.js'
 import db from '../db.js'
 
@@ -177,6 +179,95 @@ router.post('/accounts/:id/test', async (req: AuthRequest, res: Response) => {
     const creds = await getMaamCredentials(uid, id)
     const status = await protocolFor(account.provider).status(account, creds)
     res.json(status)
+  } catch (e) { fail(res, e) }
+})
+
+router.get('/groups', async (req: AuthRequest, res: Response) => {
+  try {
+    res.json({ groups: await listMaamGroups(userId(req)) })
+  } catch (e) { fail(res, e) }
+})
+
+router.post('/groups', async (req: AuthRequest, res: Response) => {
+  try {
+    const group = await createMaamGroup(userId(req), {
+      name: String(req.body?.name || 'Grup'),
+      memberAccountIds: Array.isArray(req.body?.memberAccountIds) ? req.body.memberAccountIds.map(Number) : [],
+      workflow: req.body?.workflow,
+      maxRelayHops: req.body?.maxRelayHops ? Number(req.body.maxRelayHops) : undefined,
+    })
+    res.status(201).json(group)
+  } catch (e) { fail(res, e) }
+})
+
+router.patch('/groups/:id/workflow', async (req: AuthRequest, res: Response) => {
+  try {
+    await updateMaamWorkflow(
+      userId(req),
+      Number(req.params.id),
+      req.body?.workflow || 'parallel',
+      Number(req.body?.maxRelayHops || 2),
+    )
+    res.json({ ok: true })
+  } catch (e) { fail(res, e) }
+})
+
+router.post('/groups/:id/messages', async (req: AuthRequest, res: Response) => {
+  try {
+    const run = await startGroupRun(userId(req), Number(req.params.id), String(req.body?.prompt || ''), {
+      workflow: req.body?.workflow,
+      maxRelayHops: req.body?.maxRelayHops ? Number(req.body.maxRelayHops) : undefined,
+    })
+    res.status(201).json(run)
+  } catch (e) { fail(res, e) }
+})
+
+router.post('/direct/:id/messages', async (req: AuthRequest, res: Response) => {
+  try {
+    const run = await startDirectRun(userId(req), Number(req.params.id), String(req.body?.prompt || ''))
+    res.status(201).json(run)
+  } catch (e) { fail(res, e) }
+})
+
+router.get('/stream/:runId', (req: AuthRequest, res: Response) => {
+  res.setHeader('Content-Type', 'text/event-stream')
+  res.setHeader('Cache-Control', 'no-cache')
+  res.setHeader('Connection', 'keep-alive')
+  const off = subscribeRun(String(req.params.runId), (event) => {
+    res.write(`data: ${JSON.stringify(event)}\n\n`)
+    if (event.type === 'done') { off(); res.end() }
+  })
+  req.on('close', off)
+})
+
+router.post('/runs/:runId/approval', async (req: AuthRequest, res: Response) => {
+  try {
+    await resolveMaamApproval(
+      userId(req),
+      String(req.params.runId),
+      String(req.body?.approvalId || ''),
+      req.body?.decision === 'approve' ? 'approve' : 'reject',
+    )
+    res.json({ ok: true })
+  } catch (e) { fail(res, e) }
+})
+
+function escapeMd(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/`/g, '\\`')
+}
+
+router.get('/groups/:id/export.md', (req: AuthRequest, res: Response) => {
+  try {
+    const uid = userId(req)
+    const groupId = Number(req.params.id)
+    ownedCheck(uid, groupId)
+    const rows = db.prepare(
+      `SELECT role, text, created_at FROM maam_messages
+       WHERE user_id = ? AND group_id = ? ORDER BY id ASC`,
+    ).all(uid, groupId) as { role: string; text: string; created_at: string }[]
+    const lines = [`# Obrolan Grup #${groupId}`, '']
+    for (const r of rows) lines.push(`**${r.role}** — ${r.created_at}\n\n${escapeMd(r.text)}\n`)
+    res.type('text/markdown').send(lines.join('\n'))
   } catch (e) { fail(res, e) }
 })
 
