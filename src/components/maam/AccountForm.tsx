@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
-import { createMaamAccount, saveMaamSecret, type MaamProvider } from '@/lib/maam'
+import { createMaamAccount, browserCaptureMaamCookies, saveMaamSecret, type MaamProvider } from '@/lib/maam'
 import { formatMaamError } from '@/lib/maamApiError'
+import {
+  ARKX_MUSE_PING,
+  ARKX_MUSE_PONG,
+  BROWSER_LOGIN_TIMEOUT_MS,
+  browserLoginFailureText,
+  buildBrowserLoginStartMessage,
+  createBrowserLoginRequestId,
+  parseBrowserLoginMessage,
+} from '@/lib/maamBrowserLogin'
 import { MAX_COOKIE_FILE_BYTES, normalizeCookieInput, parseCookiePaste } from '@/lib/maamCookiePaste'
 
 const PROVIDERS: { id: MaamProvider; label: string }[] = [
@@ -37,31 +46,112 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
     detail: string
   } | null>(null)
   const waitTimer = useRef<number | null>(null)
+  // Login via browser yang sedang berjalan: requestId untuk mencocokkan
+  // pesan DONE/FAILED dari ekstensi, alias yang diketik saat tombol diklik.
+  const loginRequestRef = useRef<string | null>(null)
+  const loginAliasRef = useRef('')
+  // onCreated dari parent bisa berganti antar render; effect pesan (sekali
+  // pasang) harus selalu memanggil versi terbaru.
+  const onCreatedRef = useRef(onCreated)
+  onCreatedRef.current = onCreated
+
+  const stopBrowserLoginWait = () => {
+    loginRequestRef.current = null
+    setWaitingLogin(false)
+    if (waitTimer.current) {
+      window.clearTimeout(waitTimer.current)
+      waitTimer.current = null
+    }
+  }
+
+  // Cookie hasil capture ekstensi dikirim ke server lewat API halaman ini
+  // (token ARKX tetap di halaman — ekstensi tidak pernah memegangnya).
+  const finishBrowserLogin = async (cookies: string, count: number) => {
+    try {
+      const res = await browserCaptureMaamCookies('muse', cookies, loginAliasRef.current || undefined)
+      setSubmitStatus({
+        kind: 'success',
+        title: res.created ? 'Akun Muse ditambahkan lewat browser.' : 'Cookie akun Muse diperbarui.',
+        detail: `${count} cookie tertangkap — akun sudah tampil di daftar bawah. Klik “Uji” pada akun itu untuk menampilkan paket dan limit.`,
+      })
+      onCreatedRef.current()
+    } catch (e) {
+      const formatted = formatMaamError(e)
+      const detail = formatted.detail ? `${formatted.title} (${formatted.detail})` : formatted.title
+      setSubmitStatus({
+        kind: 'error',
+        title: 'Login berhasil, tetapi cookie gagal disimpan.',
+        detail,
+      })
+    }
+  }
 
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
-      if (e.data?.type === 'ARKX_MUSE_PONG') setExtDetected(true)
+      // Hanya pesan dari halaman ini sendiri (diteruskan content script
+      // ekstensi) yang diproses — pesan dari origin lain diabaikan.
+      if (e.origin !== window.location.origin) return
+      if (e.data?.type === ARKX_MUSE_PONG) {
+        setExtDetected(true)
+        return
+      }
+      const result = parseBrowserLoginMessage(e.data)
+      if (!result) return
+      // Abaikan pesan dari login lain / yang sudah kedaluwarsa.
+      if (result.requestId !== loginRequestRef.current) return
+      stopBrowserLoginWait()
+      if (result.kind === 'done') {
+        void finishBrowserLogin(result.cookies, result.count)
+      } else {
+        setSubmitStatus({
+          kind: 'error',
+          title: 'Login via browser gagal.',
+          detail: browserLoginFailureText(result.reason),
+        })
+      }
     }
     window.addEventListener('message', onMsg)
-    window.postMessage({ type: 'ARKX_MUSE_PING' }, location.origin)
+    window.postMessage({ type: ARKX_MUSE_PING }, location.origin)
     const t = window.setTimeout(() => setExtDetected((v) => v ?? false), 1500)
     return () => {
       window.removeEventListener('message', onMsg)
       window.clearTimeout(t)
-      if (waitTimer.current) window.clearInterval(waitTimer.current)
+      if (waitTimer.current) window.clearTimeout(waitTimer.current)
     }
   }, [])
 
   const startBrowserLogin = () => {
-    window.open('https://muse.ai/login', '_blank', 'noopener,noreferrer')
+    if (loginRequestRef.current) return
+    // Tanpa ekstensi, tombol ini dulu cuma membuka tab login buta dan
+    // menunggu tanpa kabar — sekarang beri tahu jelas dan biarkan tempel
+    // manual sebagai jalan keluar.
+    if (extDetected !== true) {
+      setSubmitStatus({
+        kind: 'error',
+        title: 'Extension Muse belum terdeteksi.',
+        detail:
+          'Pasang ekstensi “Muse.ai Session Cookies” dari menu Plugins, lalu muat ulang halaman ini. ' +
+          'Sementara itu, cookie masih bisa ditempel manual di kolom bawah.',
+      })
+      return
+    }
+    const requestId = createBrowserLoginRequestId()
+    loginRequestRef.current = requestId
+    loginAliasRef.current = alias.trim()
     setWaitingLogin(true)
-    if (waitTimer.current) window.clearInterval(waitTimer.current)
-    // Akun hasil capture extension muncul sendiri di daftar — refresh berkala.
-    waitTimer.current = window.setInterval(() => onCreated(), 5000)
-    window.setTimeout(() => {
-      if (waitTimer.current) window.clearInterval(waitTimer.current)
+    setSubmitStatus(null)
+    window.postMessage(buildBrowserLoginStartMessage(requestId, alias.trim() || undefined), window.location.origin)
+    // Ekstensi juga membatalkan sendiri setelah 10 menit; timeout halaman
+    // ini menjaga status tidak menggantung bila pesan balasan hilang.
+    waitTimer.current = window.setTimeout(() => {
+      loginRequestRef.current = null
       setWaitingLogin(false)
-    }, 3 * 60 * 1000)
+      setSubmitStatus({
+        kind: 'error',
+        title: 'Login via browser gagal.',
+        detail: browserLoginFailureText('timeout'),
+      })
+    }, BROWSER_LOGIN_TIMEOUT_MS)
   }
 
   // Tempel dari clipboard: di browser HP, tempel tahan-lama sering tidak memicu
@@ -268,8 +358,8 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
       {provider === 'muse' && (
         <div className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={startBrowserLogin}>
-              🌐 Login via Browser
+            <Button size="sm" onClick={startBrowserLogin} disabled={waitingLogin}>
+              {waitingLogin ? 'Menunggu login…' : '🌐 Login via Browser'}
             </Button>
             <span className="text-[11px] text-muted-foreground">
               {extDetected === false
@@ -280,10 +370,12 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
             </span>
           </div>
           <div className="text-[11px] leading-relaxed text-muted-foreground">
-            1) Klik tombol di atas — muse.ai terbuka di tab baru. 2) Login seperti biasa di tab itu.
-            3) Extension otomatis menangkap sesi loginmu dan akun Muse langsung terdaftar di daftar bawah
-            (cek beberapa detik setelah login). Tidak perlu copy-paste cookies.
-            {waitingLogin ? ' Menunggu login… daftar akun diperbarui otomatis.' : ''}
+            1) Klik tombol di atas — ekstensi menghapus cookie muse.ai lama, lalu membuka tab login
+            yang bersih. 2) Login seperti biasa di tab itu. 3) Setelah login, akun Muse langsung
+            tersimpan di daftar bawah — tidak perlu copy-paste cookies. Untuk akun berikutnya,
+            klik lagi: tab login bersih dibuka ulang, akun yang sudah tersimpan tidak terganggu.
+            Tempel manual di kolom bawah tetap bisa dipakai kalau ekstensi belum terpasang.
+            {waitingLogin ? ' Menunggu login di tab Muse… selesaikan login di sana, tab akan tertutup sendiri.' : ''}
             {' Tips multi-akun: pakai profil browser terpisah untuk tiap akun Muse (Chrome: menu profil → Tambahkan profil; atau jendela tamu/browser lain) — sesi tiap profil tidak saling menimpa, dan cookie yang sudah tersimpan di ARKX tetap berlaku setelah browser ditutup.'}
           </div>
         </div>
