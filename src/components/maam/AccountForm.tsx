@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
 import { createMaamAccount, saveMaamSecret, type MaamProvider } from '@/lib/maam'
@@ -19,6 +19,35 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
   const [instructions, setInstructions] = useState('')
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
+  const [waitingLogin, setWaitingLogin] = useState(false)
+  const [extDetected, setExtDetected] = useState<boolean | null>(null)
+  const waitTimer = useRef<number | null>(null)
+
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.type === 'ARKX_MUSE_PONG') setExtDetected(true)
+    }
+    window.addEventListener('message', onMsg)
+    window.postMessage({ type: 'ARKX_MUSE_PING' }, location.origin)
+    const t = window.setTimeout(() => setExtDetected((v) => v ?? false), 1500)
+    return () => {
+      window.removeEventListener('message', onMsg)
+      window.clearTimeout(t)
+      if (waitTimer.current) window.clearInterval(waitTimer.current)
+    }
+  }, [])
+
+  const startBrowserLogin = () => {
+    window.open('https://muse.ai/login', '_blank', 'noopener,noreferrer')
+    setWaitingLogin(true)
+    if (waitTimer.current) window.clearInterval(waitTimer.current)
+    // Akun hasil capture extension muncul sendiri di daftar — refresh berkala.
+    waitTimer.current = window.setInterval(() => onCreated(), 5000)
+    window.setTimeout(() => {
+      if (waitTimer.current) window.clearInterval(waitTimer.current)
+      setWaitingLogin(false)
+    }, 3 * 60 * 1000)
+  }
 
   const submit = async () => {
     setBusy(true)
@@ -86,6 +115,28 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
           />
         </label>
       </div>
+      {provider === 'muse' && (
+        <div className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={startBrowserLogin}>
+              🌐 Login via Browser
+            </Button>
+            <span className="text-[11px] text-muted-foreground">
+              {extDetected === false
+                ? 'Extension Muse belum terdeteksi — pasang dari menu Plugins, lalu kembali ke sini.'
+                : extDetected
+                  ? 'Extension Muse aktif.'
+                  : 'Memeriksa extension…'}
+            </span>
+          </div>
+          <div className="text-[11px] leading-relaxed text-muted-foreground">
+            1) Klik tombol di atas — muse.ai terbuka di tab baru. 2) Login seperti biasa di tab itu.
+            3) Extension otomatis menangkap sesi loginmu dan akun Muse langsung terdaftar di daftar bawah
+            (cek beberapa detik setelah login). Tidak perlu copy-paste cookies.
+            {waitingLogin ? ' Menunggu login… daftar akun diperbarui otomatis.' : ''}
+          </div>
+        </div>
+      )}
       <label className="block text-[11px] text-muted-foreground">
         Cookie / token (opsional, dienkripsi di server)
         <textarea

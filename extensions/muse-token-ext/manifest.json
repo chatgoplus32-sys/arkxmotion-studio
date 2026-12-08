@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "ARKXMotion — Muse Login Capture",
+  "description": "Login Muse/Meta di browser lalu akun otomatis terdaftar di Multi Agent Manager ARKXMotion",
+  "version": "1.0.0",
+  "permissions": [
+    "cookies",
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "*://muse.ai/*",
+    "*://*.muse.ai/*",
+    "*://meta.ai/*",
+    "*://*.meta.ai/*",
+    "https://arkxmotion-studio.win/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Muse Login Capture",
+    "default_icon": {
+      "16": "icon.png",
+      "48": "icon.png",
+      "128": "icon.png"
+    }
+  },
+  "icons": {
+    "16": "icon.png",
+    "48": "icon.png",
+    "128": "icon.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://muse.ai/*", "*://*.muse.ai/*", "*://meta.ai/*", "*://*.meta.ai/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://arkxmotion-studio.win/*"],
+      "js": ["bridge.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

@@ -23,6 +23,7 @@ import {
   saveMaamAttachment,
 } from '../lib/maamAttachments.js'
 import type { MaamAccount } from '../lib/maamTypes.js'
+import { fingerprintMaamSecret } from '../lib/maamCrypto.js'
 import db from '../db.js'
 
 const router = Router()
@@ -181,6 +182,42 @@ router.get('/oauth/:provider/start', (req: AuthRequest, res: Response) => {
     }
     const official = provider === 'cue' ? 'https://cue.im/login' : 'https://app.hark.com/login'
     res.redirect(`${official}?state=${encodeURIComponent(state)}`)
+  } catch (e) { fail(res, e) }
+})
+
+/**
+ * Capture sesi dari extension browser (login di situs provider, bukan tempel manual).
+ * Extension mengirim cookie HttpOnly yang tidak bisa dibaca halaman web biasa;
+ * endpoint ini mendaftarkan akunnya otomatis (dedupe via fingerprint cookie).
+ */
+router.post('/browser-capture', async (req: AuthRequest, res: Response) => {
+  try {
+    const uid = userId(req)
+    const provider = String(req.body?.provider || '')
+    if (!PROVIDERS.includes(provider as MaamProvider)) {
+      return res.status(400).json({ error: 'Provider tidak dikenal' })
+    }
+    const cookies = String(req.body?.cookies || '').trim()
+    if (cookies.length < 10 || cookies.length > 65536 || !cookies.includes('=')) {
+      return res.status(400).json({ error: 'Cookies tidak valid' })
+    }
+    const fingerprint = fingerprintMaamSecret(cookies)
+    const existing = db.prepare(
+      `SELECT s.account_id FROM maam_secrets s
+       JOIN maam_accounts a ON a.id = s.account_id
+       WHERE s.user_id = ? AND a.provider_id = ? AND s.kind = 'cookie' AND s.fingerprint = ?`,
+    ).get(uid, provider, fingerprint) as { account_id: number } | undefined
+    if (existing) {
+      await saveMaamSecret(uid, existing.account_id, 'cookie', cookies)
+      return res.json({ created: false, accountId: existing.account_id })
+    }
+    const alias = String(req.body?.aliasHint || '')
+      .replace(/[\u0000-\u001f]/g, '')
+      .trim()
+      .slice(0, 80) || 'Muse (Browser)'
+    const account = await createMaamAccount(uid, { provider: provider as MaamProvider, alias })
+    await saveMaamSecret(uid, account.id, 'cookie', cookies)
+    res.status(201).json({ created: true, accountId: account.id })
   } catch (e) { fail(res, e) }
 })
 

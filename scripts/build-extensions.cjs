@@ -14,6 +14,7 @@ const OUTPUT_DIR = path.resolve(__dirname, '..', 'public', 'downloads');
 const ORIG_DIR = path.resolve(__dirname, '..', '..', 'jwt-extractor-extension');
 const NEXABOT_EXT_DIR = path.resolve(__dirname, '..', 'extensions', 'nexabot-token-ext');
 const WEAVY_EXT_DIR = path.resolve(__dirname, '..', 'extensions', 'weavy-token-ext');
+const MUSE_EXT_DIR = path.resolve(__dirname, '..', 'extensions', 'muse-token-ext');
 
 // Opsional: build satu provider saja, mis. `node scripts/build-extensions.cjs nexabot`
 const only = (process.argv[2] || '').trim().toLowerCase()
@@ -449,6 +450,14 @@ async function main() {
       '#0ea5e9', { label: '[MV3 — token + relay]' });
   }
 
+  // Build Muse (login via browser -> capture sesi otomatis)
+  if (want('muse')) {
+    console.log('📦 Muse...');
+    await buildFromDir('muse', MUSE_EXT_DIR, 'ARKXMotion — Muse',
+      'Login Muse/Meta di browser lalu akun otomatis terdaftar di Multi Agent Manager',
+      '#7c3aed', { label: '[MV3 — login capture]' });
+  }
+
   console.log(`\n✅ Built ${only ? `only '${only}'` : `${builds.length + 4} extensions`} in public/downloads/\n`);
   console.log('  📄 leonardo-extension.zip  — MV3, auto-sync');
   console.log('  📄 oneover-extension.zip   — MV3, auto-sync');
@@ -456,6 +465,7 @@ async function main() {
   console.log('  📄 framia-extension.zip    — MV2, original code');
   console.log('  📄 nexabot-extension.zip   — MV3, cookie session (HttpOnly)');
   console.log('  📄 weavy-extension.zip     — MV3, token + relay generate');
+  console.log('  📄 muse-extension.zip      — MV3, login capture');
   console.log(`\n  ⚙️  Sync URL: ${ARKX_CONFIG.API_URL}`);
 }
 

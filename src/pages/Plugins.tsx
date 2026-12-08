@@ -331,6 +331,17 @@ const PLUGINS: PluginInfo[] = [
     status: 'available',
   },
   {
+    id: 'muse',
+    name: 'Muse',
+    icon: '🪄',
+    color: '#7C3AED',
+    description: 'Login Muse/Meta di browser — akun otomatis terdaftar di Multi Agent Manager (tanpa tempel cookies)',
+    type: 'extension',
+    hasScript: false,
+    hasExtension: true,
+    status: 'available',
+  },
+  {
     id: 'nexabot',
     name: 'NexaBot',
     icon: '🧠',
