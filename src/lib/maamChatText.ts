@@ -12,7 +12,9 @@ export function stripHatchWidgets(text: string): string {
 
 export function parseChatTextSegments(text: string): ChatTextSegment[] {
   const clean = stripHatchWidgets(text)
-  const re = /\[([^\]]+)\]\((https?:[^)\s]+)\)|(https?:\/\/[^\s]+)/g
+  // Target markdown boleh absolut (https://…) atau relatif dari origin
+  // yang sama (/api/maam/media-proxy?…) — keduanya harus bisa diklik.
+  const re = /\[([^\]]+)\]\((https?:[^)\s]+|\/[^)\s]*)\)|(https?:\/\/[^\s]+)/g
   const segs: ChatTextSegment[] = []
   let last = 0
   let m: RegExpExecArray | null
