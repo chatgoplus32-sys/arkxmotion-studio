@@ -33,7 +33,11 @@ function toHeader(pairs: Array<{ name: string; value: string }>): ParsedCookiePa
   }
 }
 
-/** Coba baca sebagai JSON: array [{name, value}] atau objek tunggal {name, value}. */
+/**
+ * Coba baca sebagai JSON: array [{name, value}], objek tunggal {name, value},
+ * atau kamus cookie {"nama": "nilai", ...} (hasil sebagian pengekspor).
+ * Entri tidak valid dilewati — satu entri rusak tidak menggagalkan semuanya.
+ */
 function parseJson(raw: string): ParsedCookiePaste | null {
   let data: unknown
   try {
@@ -41,20 +45,50 @@ function parseJson(raw: string): ParsedCookiePaste | null {
   } catch {
     return null
   }
-  const entries = Array.isArray(data) ? data : [data]
   const pairs: Array<{ name: string; value: string }> = []
-  for (const e of entries) {
-    if (typeof e !== 'object' || e === null) return null
-    const rec = e as Record<string, unknown>
-    if (typeof rec.name !== 'string' || (typeof rec.value !== 'string' && typeof rec.value !== 'number')) return null
-    pairs.push({ name: rec.name.trim(), value: String(rec.value) })
+  if (Array.isArray(data)) {
+    for (const e of data) {
+      if (typeof e !== 'object' || e === null) continue
+      const rec = e as Record<string, unknown>
+      if (typeof rec.name !== 'string' || (typeof rec.value !== 'string' && typeof rec.value !== 'number')) continue
+      pairs.push({ name: rec.name.trim(), value: String(rec.value) })
+    }
+  } else if (typeof data === 'object' && data !== null) {
+    const rec = data as Record<string, unknown>
+    if (typeof rec.name === 'string' && (typeof rec.value === 'string' || typeof rec.value === 'number')) {
+      pairs.push({ name: rec.name.trim(), value: String(rec.value) })
+    } else {
+      const entries = Object.entries(rec)
+      const looksLikeCookieDict = entries.length > 0
+        && entries.every(([k, v]) => isValidCookieName(k) && (typeof v === 'string' || typeof v === 'number'))
+      if (looksLikeCookieDict) {
+        for (const [k, v] of entries) pairs.push({ name: k, value: String(v) })
+      }
+    }
   }
   if (pairs.length === 0) return null
   const out = toHeader(pairs)
-  return { ...out, format: 'json' }
+  return out.count > 0 ? { ...out, format: 'json' } : null
 }
 
-/** Coba baca sebagai Netscape cookies.txt: domain, flag, path, secure, expiry, name, value. */
+/**
+ * Coba baca sebagai Netscape cookies.txt:
+ * domain, flag(TRUE/FALSE), path, secure(TRUE/FALSE), expiry(angka), name, value.
+ *
+ * Baris header Cookie ("a=1; b=2; …") dengan ≥7 token spasi PERNAH salah
+ * terbaca sebagai baris Netscape spasi — token ke-6-nya bukan nama cookie
+ * yang sah, hasilnya kosong, dan cookie yang valid tampak "tidak terisi".
+ * Maka varian spasi wajib berpola Netscape penuh (flag TRUE/FALSE + expiry
+ * angka + nama valid), dan hasil akhir tanpa satu pun pasangan valid
+ * dianggap bukan Netscape supaya pemanggil jatuh ke parser header.
+ */
+function looksLikeNetscapeSpaced(fields: string[]): boolean {
+  return fields.length >= 7
+    && /^(TRUE|FALSE)$/i.test(fields[1])
+    && /^\d+$/.test(fields[4])
+    && isValidCookieName(fields[5])
+}
+
 function parseNetscape(raw: string): ParsedCookiePaste | null {
   const pairs: Array<{ name: string; value: string }> = []
   let sawNetscapeLine = false
@@ -65,17 +99,18 @@ function parseNetscape(raw: string): ParsedCookiePaste | null {
     if (fields.length < 7) {
       // Beberapa pengekspor memakai spasi, bukan tab.
       const spaced = trimmed.split(/\s+/)
-      if (spaced.length < 7) return null
+      if (!looksLikeNetscapeSpaced(spaced)) return null
       sawNetscapeLine = true
       pairs.push({ name: spaced[5], value: spaced.slice(6).join(' ') })
       continue
     }
+    if (!isValidCookieName(fields[5].trim())) return null
     sawNetscapeLine = true
-    pairs.push({ name: fields[5], value: fields.slice(6).join('\t') })
+    pairs.push({ name: fields[5].trim(), value: fields.slice(6).join('\t') })
   }
   if (!sawNetscapeLine || pairs.length === 0) return null
   const out = toHeader(pairs)
-  return { ...out, format: 'netscape' }
+  return out.count > 0 ? { ...out, format: 'netscape' } : null
 }
 
 /** Coba baca sebagai header Cookie: "nama=nilai; nama2=nilai2". */
@@ -94,14 +129,31 @@ function parseHeader(raw: string): ParsedCookiePaste {
   return toHeader(pairs)
 }
 
+/**
+ * Normalisasi input cookie dari form menjadi header satu baris.
+ * Bila parser tidak mengenali formatnya tetapi pengguna jelas mengisi
+ * sesuatu berbentuk `nama=nilai` satu baris, pakai apa adanya — jangan
+ * sampai cookie yang sudah terisi terbuang diam-diam saat disimpan.
+ */
+export function normalizeCookieInput(raw: string): string {
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  const parsed = parseCookiePaste(trimmed)
+  if (parsed.count > 0) return parsed.header
+  // Token polos satu baris diterima apa adanya; teks multi-baris yang tidak
+  // terurai menjadi pasangan cookie yang valid dianggap sampah.
+  if (/[\r\n]/.test(trimmed)) return ''
+  return trimmed
+}
+
 export function parseCookiePaste(raw: string): ParsedCookiePaste {
   const text = raw.trim()
   if (!text) return EMPTY
   if (text.startsWith('[') || text.startsWith('{')) {
     const json = parseJson(text)
-    if (json) return json
+    if (json?.header) return json
   }
   const netscape = parseNetscape(text)
-  if (netscape) return netscape
+  if (netscape?.header) return netscape
   return parseHeader(text)
 }
