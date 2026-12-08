@@ -381,16 +381,6 @@ function filterMusikLatar(indexInput: number, target: number, volume?: number): 
  * Perilaku default (Narasi Bebas): voice-over yang lebih pendek dari
  * scene diisi hening sampai tepat 15 detik (apad) — test motionAudio
  * mengunci perilaku ini, jangan diubah.
- *
- * Opsi `renggangkanSuara` (Dracin saja, mitigasi lip sync opsi A,
- * 2026-12-08): bila audio lebih pendek dari scene, audio diperlambat
- * ringan supaya mengisi scene, bukan berhenti lalu hening panjang
- * (video Isabella: suara berhenti ~9,6 detik, hening sampai 15 detik).
- * Perlambatan dibatasi atempo >= 0,85 — di bawah itu suara terdengar
- * melambat tidak natural; sisa yang masih kurang tetap diisi hening
- * (pendek). Bila audio lebih panjang, perilaku lama: dipercepat maks
- * 1,5x. Ini BUKAN lip sync sungguhan — bibir tetap bergerak mengikuti
- * model video, bukan fonem suara.
  */
 export function replaceAudioArgs(
   resultName: string,
@@ -399,15 +389,11 @@ export function replaceAudioArgs(
   seconds: number = 15,
   audioSeconds?: number | null,
   musik?: MusikLatar | null,
-  opts?: { renggangkanSuara?: boolean },
 ): string[] {
   const target = Number.isFinite(seconds) && seconds > 0 ? seconds : 15
   let tempo = audioSeconds && audioSeconds > target
     ? Math.min(audioSeconds / target, 1.5)
     : 1
-  if (opts?.renggangkanSuara && audioSeconds && audioSeconds < target) {
-    tempo = Math.max(audioSeconds / target, 0.85)
-  }
   const filters = ['aresample=48000']
   if (tempo > 1.001 || tempo < 0.999) filters.push(`atempo=${tempo.toFixed(4)}`)
   filters.push(`apad=whole_dur=${target.toFixed(3)}`, `atrim=0:${target.toFixed(3)}`, 'asetpts=N/SR/TB')
@@ -627,7 +613,7 @@ export async function replaceVideoAudioFFmpeg(
   audio: File,
   seconds: number = 15,
   onProgress?: (msg: string, pct?: number) => void,
-  options?: { subtitleText?: string; musicFile?: File | null; musicVolume?: number; renggangkanSuara?: boolean },
+  options?: { subtitleText?: string; musicFile?: File | null; musicVolume?: number },
 ): Promise<File> {
   const ffmpeg = await getFFmpeg()
   const stamp = Date.now()
@@ -649,9 +635,7 @@ export async function replaceVideoAudioFFmpeg(
       await ffmpeg.writeFile(inMusik, await fetchFile(options.musicFile))
       musik = { name: inMusik, volume: options.musicVolume }
     }
-    let args = replaceAudioArgs(inVideo, inAudio, outName, seconds, audioSeconds, musik, {
-      renggangkanSuara: options?.renggangkanSuara,
-    })
+    let args = replaceAudioArgs(inVideo, inAudio, outName, seconds, audioSeconds, musik)
     const teksSubtitle = String(options?.subtitleText || '').trim()
     if (teksSubtitle) {
       // Subtitle dibakar ke video (overlay PNG). Bila langkah ini gagal,
