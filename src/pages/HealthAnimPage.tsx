@@ -22,6 +22,7 @@ import {
   potongVoiceoverOmni,
   susunPromptVideoOmni,
   susunPromptVideoNarasiBebas,
+  susunPromptVideoDracin,
   pastikanKarakterKonsisten,
   MAKS_KATA_VOICEOVER,
   MAKS_KATA_DIALOG_DRACIN,
@@ -1590,8 +1591,18 @@ Aturan:
         next[i] = { ...next[i], status: 'running', error: undefined };
         setOmniBatch([...next]);
         try {
+          // Dracin: prompt video dibangun ulang dari dialog FINAL scene
+          // ini (perbaikan dialog PR #76 bisa mengubah voiceover setelah
+          // scene dibuat) — nama pembicara + teks dialog lengkap + arahan
+          // lip sync dilempar ke NexaBot Omni Flash 1.2. Narasi Bebas
+          // tetap video bisu + narator ditempel terpisah.
+          const tokohBatch = omniScenesSource === 'dracin'
+            ? dracinBible.tokoh.find((t) => t.nama.trim().toLowerCase() === String(scene.speaker || '').trim().toLowerCase())
+            : undefined;
           const promptDasar = pakaiSuaraTetap
-            ? susunPromptVideoNarasiBebas(scene.video_prompt)
+            ? omniScenesSource === 'dracin'
+              ? susunPromptVideoDracin(scene.video_prompt, scene.speaker || '', scene.voiceover, tokohBatch ? tebakGenderTokohDracin(tokohBatch) : null)
+              : susunPromptVideoNarasiBebas(scene.video_prompt)
             : buildOmniVideoPromptWithVoice(scene.video_prompt, scene.voiceover);
           const promptVideo = karakterMedia ? pastikanKarakterKonsisten(promptDasar) : promptDasar;
           // Dracin: bible ditempel verbatim ke tiap prompt (idempoten — bila
@@ -2009,14 +2020,21 @@ ATURAN MUTLAK:
         vp = vp ? `${globalPromptStyle} animation. ${vp}` : `${globalPromptStyle} animation.`;
       }
       vp = tempelBibleKePromptVideo(vp, bibleTeks);
+      // Dracin: prompt video MEMBAWA dialog + arahan lip sync ke NexaBot
+      // Omni Flash 1.2 (bukan video bisu) — pembicara + dialog final scene
+      // ini, gender dari bible supaya kata ganti di prompt benar.
+      // Catatan: seimbangkanPembicaraDracin di bawah bisa mengganti
+      // speaker; prompt dibangun ulang dari dialog final di batch loop.
+      const pembicaraAwal = String(scene?.speaker || '').trim();
+      const tokohAwal = bible.tokoh.find((t) => t.nama.trim().toLowerCase() === pembicaraAwal.toLowerCase());
       return {
         scene: Number(scene?.scene) || index + 1,
         role: peran[index] || String(scene?.role || ''),
-        speaker: String(scene?.speaker || '').trim(),
+        speaker: pembicaraAwal,
         voice: undefined as NarasiVoiceId | undefined,
         voiceover: vo,
         visual: String(scene?.visual || ''),
-        video_prompt: susunPromptVideoNarasiBebas(vp),
+        video_prompt: susunPromptVideoDracin(vp, pembicaraAwal, vo, tokohAwal ? tebakGenderTokohDracin(tokohAwal) : null),
       };
     });
     return seimbangkanPembicaraDracin(mentah, bible).map((s) => ({
@@ -2077,7 +2095,15 @@ ATURAN WAJIB:
     for (const item of Array.isArray(parsed?.perbaikan) ? parsed.perbaikan : []) {
       const target = hasil.find((s) => s.scene === Number(item?.scene));
       const teks = String(item?.voiceover || '').trim();
-      if (target && teks) target.voiceover = potongVoiceoverOmni(teks, MAKS_KATA_DIALOG_DRACIN);
+      if (target && teks) {
+        target.voiceover = potongVoiceoverOmni(teks, MAKS_KATA_DIALOG_DRACIN);
+        // Prompt video ikut dibangun ulang dari dialog hasil perbaikan —
+        // kalau tidak, video_prompt lama yang dipakai batch tidak memuat
+        // dialog baru. (Batch loop juga membangun ulang dari dialog
+        // final; ini menjaga scene yang tersimpan tetap konsisten.)
+        const tokohTarget = bible.tokoh.find((t) => t.nama.trim().toLowerCase() === String(target.speaker || '').trim().toLowerCase());
+        target.video_prompt = susunPromptVideoDracin(target.video_prompt, target.speaker || '', target.voiceover, tokohTarget ? tebakGenderTokohDracin(tokohTarget) : null);
+      }
     }
     const masih = hasil.filter((s) => apakahNarasiDracin(s.voiceover, bible));
     if (masih.length > 0) {

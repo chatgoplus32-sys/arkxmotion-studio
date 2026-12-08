@@ -84,7 +84,8 @@ test('mode dracin: narasi maks 6 scene, role berurutan, speaker + suara per toko
   assert.ok(DRACIN_PETAKAN_FN.includes('potongVoiceoverOmni(String(scene?.voiceover'), 'voiceover tidak dipotong ke 33 kata')
   assert.ok(DRACIN_PETAKAN_FN.includes('suaraUntukSpeakerDracin(bible, s.speaker)'), 'suara scene tidak mengikuti pembicara hasil penyeimbangan')
   assert.ok(DRACIN_PETAKAN_FN.includes('tempelBibleKePromptVideo(vp, bibleTeks)'), 'bible tidak ditempel verbatim ke video_prompt')
-  assert.ok(DRACIN_PETAKAN_FN.includes('susunPromptVideoNarasiBebas(vp)'), 'prompt Dracin harus tanpa suara bawaan model')
+  assert.ok(DRACIN_PETAKAN_FN.includes('susunPromptVideoDracin(vp, pembicaraAwal, vo,'), 'prompt video Dracin harus membawa dialog + arahan lip sync ke NexaBot, bukan video bisu')
+  assert.ok(!DRACIN_PETAKAN_FN.includes('susunPromptVideoNarasiBebas(vp)'), 'petakanSceneDracin tidak boleh lagi memakai prompt bisu Narasi Bebas')
   assert.ok(DRACIN_SCENES_FN.includes("setOmniScenesSource('dracin')"), 'sumber scene Dracin tidak ditandai')
   assert.ok(PAGE.includes('Buat Dialog Dracin & Prompt'), 'tombol buat dialog Dracin tidak ditemukan')
   assert.ok(PAGE.includes("omniMode === 'dracin' ? generateDracinScenes : generateOmniScenes"), 'tombol utama tidak memanggil generateDracinScenes di mode Dracin')
@@ -311,4 +312,33 @@ test('mode dracin: suara mengikuti gender tokoh, subtitle mati, dialog 35-45 kat
   // Narasi Bebas tidak disentuh: checkbox + subtitle + /api/tts tetap ada.
   assert.ok(PAGE.includes('Subtitle otomatis'), 'checkbox subtitle Narasi Bebas harus tetap ada')
   assert.ok(BATCH.includes('buatVoiceoverNarasi(scene.voiceover, voiceScene)'), 'Narasi Bebas harus tetap memakai /api/tts')
+})
+
+// 16. Prompt video Dracin untuk lip sync NexaBot Omni Flash 1.2
+// (2026-12-08). Isabella: lip sync seharusnya dari generate NexaBot
+// pakai Omni Flash 1.2 — jadi perbaiki prompt yang dilempar ke NexaBot.
+// Akar masalah: prompt Dracin memakai susunPromptVideoNarasiBebas yang
+// memerintahkan "no spoken dialogue" dan membuang teks dialog — model
+// tidak tahu kalimat apa yang harus diucapkan. Perbaikan: prompt video
+// Dracin membawa nama pembicara + teks dialog lengkap + arahan lip sync
+// (susunPromptVideoDracin), dibangun ulang di batch dari dialog FINAL
+// (perbaikan dialog PR #76 bisa mengubah voiceover setelah scene
+// dibuat) dan saat dialog diperbaiki. Narasi Bebas TIDAK berubah:
+// tetap video bisu + narator ditempel terpisah.
+test('mode dracin: prompt video membawa dialog + lip sync ke NexaBot, bukan video bisu', () => {
+  const batchAt = PAGE.indexOf('const runOmniBatchLoop')
+  const confirmAt = PAGE.indexOf('const confirmOmniBatch')
+  assert.ok(batchAt > 0 && confirmAt > batchAt, 'fungsi runOmniBatchLoop / confirmOmniBatch tidak ditemukan')
+  const BATCH = PAGE.slice(batchAt, confirmAt)
+  // Petakan scene: prompt Dracin dibangun dari pembicara + dialog scene itu.
+  assert.ok(DRACIN_PETAKAN_FN.includes('susunPromptVideoDracin(vp, pembicaraAwal, vo,'), 'petakanSceneDracin harus memakai prompt lip sync Dracin')
+  // Batch: prompt Dracin dibangun ulang dari dialog final, cabang Dracin
+  // saja — Narasi Bebas tetap memakai prompt bisu.
+  assert.ok(BATCH.includes('susunPromptVideoDracin(scene.video_prompt, scene.speaker'), 'batch harus membangun ulang prompt Dracin dari dialog final')
+  assert.ok(BATCH.includes('susunPromptVideoNarasiBebas(scene.video_prompt)'), 'batch Narasi Bebas harus tetap memakai prompt bisu')
+  // Perbaikan dialog: prompt video ikut dibangun ulang dari dialog hasil
+  // perbaikan, supaya tidak memakai dialog lama.
+  assert.ok(PAGE.includes('target.video_prompt = susunPromptVideoDracin(target.video_prompt, target.speaker'), 'perbaikan dialog harus membangun ulang prompt video dari dialog baru')
+  // Impor helper baru ada.
+  assert.ok(PAGE.includes('susunPromptVideoDracin,'), 'halaman harus mengimpor susunPromptVideoDracin')
 })
