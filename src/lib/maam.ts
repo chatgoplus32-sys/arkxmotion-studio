@@ -118,6 +118,30 @@ export async function streamMaamRun(
   }
 }
 
+export interface MaamProxyPool {
+  id: number
+  user_id: number
+  name: string
+  created_at: string
+}
+
+export async function listMaamProxyPools(): Promise<MaamProxyPool[]> {
+  const data = await request<{ pools: MaamProxyPool[] }>('/proxy/pools')
+  return data.pools
+}
+
+export async function createMaamProxyPool(name: string): Promise<{ id: number }> {
+  return request('/proxy/pools', { method: 'POST', body: JSON.stringify({ name }) })
+}
+
+export async function addMaamProxyNode(poolId: number, url: string): Promise<void> {
+  await request(`/proxy/pools/${poolId}/nodes`, { method: 'POST', body: JSON.stringify({ url }) })
+}
+
+export async function bindMaamAccountProxy(accountId: number, poolId: number | null): Promise<void> {
+  await request(`/accounts/${accountId}/proxy`, { method: 'PATCH', body: JSON.stringify({ proxy_pool_id: poolId }) })
+}
+
 export async function exportGroupMarkdown(groupId: number): Promise<void> {
   const res = await fetch(`${API}/groups/${groupId}/export.md`, {
     headers: { Authorization: `Bearer ${useAuthStore.getState().token}` },

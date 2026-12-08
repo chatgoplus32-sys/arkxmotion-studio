@@ -6,6 +6,7 @@ import { AccountForm } from '@/components/maam/AccountForm'
 import { AccountList } from '@/components/maam/AccountList'
 import { ChatPanel } from '@/components/maam/ChatPanel'
 import { GroupPanel } from '@/components/maam/GroupPanel'
+import { ProxyPanel } from '@/components/maam/ProxyPanel'
 
 const TABS = ['Akun', 'Chat', 'Grup', 'Proxy', 'Sync'] as const
 type Tab = typeof TABS[number]
@@ -73,10 +74,11 @@ export default function MultiAgentPage() {
           )}
           {tab === 'Chat' && <ChatPanel accounts={accounts} />}
           {tab === 'Grup' && <GroupPanel accounts={accounts} />}
-          {(tab === 'Proxy' || tab === 'Sync') && (
-            <Section title={tab} sub="Menunggu modul ini dipasang">
+          {tab === 'Proxy' && <ProxyPanel accounts={accounts} />}
+          {tab === 'Sync' && (
+            <Section title="Sync" sub="Menunggu modul ini dipasang">
               <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-                Modul {tab} sedang disiapkan. Saat ini yang aktif adalah manajemen akun, chat, dan grup.
+                Modul Sync sedang disiapkan. Saat ini yang aktif adalah manajemen akun, chat, grup, dan proxy.
               </div>
             </Section>
           )}
