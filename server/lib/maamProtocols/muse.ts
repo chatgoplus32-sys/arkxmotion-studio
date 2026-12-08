@@ -13,6 +13,7 @@ import {
   MUSE_FS_CHUNK_BYTES,
   MuseAuthError,
   MuseFallbackError,
+  pendingApprovalFromList,
   SERVICE_DAEMON,
   SERVICE_SENTINEL,
   type MuseNoiseConn,
@@ -180,7 +181,7 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
     // selesai tanpa menunggu status idle (yang bisa tertunda jauh setelah
     // jawabannya tampil). Aktivitas agen yang masih mengalir menahan ini —
     // pesan perantara agen multi-langkah tidak boleh memotong stream.
-    if (sawDone && replyText.trim() && now - lastTextAt >= 6000 && now - lastActivityAt >= 6000) {
+    if (sawDone && replyText.trim() && now - lastTextAt >= 6000 && now - lastActivityAt >= 6000 && !isApprovalActivity(lastActivity)) {
       const ap = await probeApproval()
       if (ap) { yield ap; return }
       return
@@ -308,6 +309,12 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
       } else if (name === 'delta.presentation') {
         // Kartu artefak/file dari Muse: tautannya ada di data.file.variants.original.
         yield* linkLines(extractPresentationLinks(payload, conn.mediaBaseUrl))
+      } else if (name === 'approvals.snapshot') {
+        const ap = pendingApprovalFromList(payload?.pending_approvals, ignored)
+        if (ap) {
+          yield { type: 'approval', approvalId: ap.approvalId, text: ap.text, at: Date.now() }
+          return
+        }
       } else {
         const low = name.toLowerCase()
         if (low.startsWith('tool.') || low.includes('tool_call') || low.includes('tool_use')) settleAt = 0

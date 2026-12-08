@@ -8,6 +8,7 @@ import {
   extractPresentationLinks,
   guessMimeByName,
   museMediaProxyPath,
+  pendingApprovalFromList,
   readMuseFsFile,
   generateX25519KeyPair,
   NoiseXXInitiator,
@@ -217,6 +218,30 @@ test('museMediaProxyPath meng-encode path relatif', () => {
     museMediaProxyPath(3, '/workspace/a b.txt'),
     '/api/maam/media-proxy?accountId=3&path=workspace%2Fa%20b.txt',
   )
+})
+
+test('pendingApprovalFromList membaca item approvals.snapshot daemon', () => {
+  const item = {
+    approval_id: '2d35650d-3490-4329-a002-6f577b0c044e',
+    status: 'pending',
+    display: {
+      display_name: 'Shell command',
+      detail_rows: [
+        { label: 'Host', value: 'arkxmotion-studio.win' },
+        { label: 'Method', value: 'POST' },
+        { label: 'Path', value: '/api/tts' },
+      ],
+    },
+  }
+  const ap = pendingApprovalFromList([item], new Set())
+  assert.ok(ap)
+  assert.equal(ap.approvalId, item.approval_id)
+  assert.ok(ap.text?.includes('Shell command'))
+  assert.ok(ap.text?.includes('/api/tts'))
+  assert.equal(pendingApprovalFromList([item], new Set([item.approval_id])), null)
+  assert.equal(pendingApprovalFromList([{ ...item, status: 'approved' }], new Set()), null)
+  assert.equal(pendingApprovalFromList([], new Set()), null)
+  assert.equal(pendingApprovalFromList(undefined, new Set()), null)
 })
 
 test('guessMimeByName: ekstensi umum foto/video/dokumen', () => {

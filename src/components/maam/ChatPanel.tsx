@@ -20,7 +20,7 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [busy, setBusy] = useState(false)
   const [queued, setQueued] = useState('')
   const [statusText, setStatusText] = useState('')
-  const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string } | null>(null)
+  const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string; text?: string } | null>(null)
   const [attachments, setAttachments] = useState<MaamAttachmentRef[]>([])
 
   const pickFiles = async (files: FileList | null) => {
@@ -53,7 +53,7 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         if (e.type === 'status' && e.text) setStatusText(e.text)
         if (e.type === 'text' && e.text) setLines((prev) => [...prev, e.text!])
         if (e.type === 'error' && e.text) setLines((prev) => [...prev, `Error: ${e.text}`])
-        if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId })
+        if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId, text: e.text })
       })
       setPrompt('')
       setAttachments([])
@@ -118,7 +118,7 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       <Button onClick={() => void send()} disabled={!accountId || !prompt.trim()}>{busy ? 'Antrekan' : 'Kirim'}</Button>
       {pendingApproval && (
         <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-          <span className="flex-1">Agen menunggu persetujuan untuk melanjutkan.</span>
+          <span className="flex-1">Menunggu persetujuan{pendingApproval.text ? `: ${pendingApproval.text}` : ''} untuk melanjutkan.</span>
           <Button size="sm" onClick={async () => { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'approve'); setPendingApproval(null) }}>
             Setujui
           </Button>

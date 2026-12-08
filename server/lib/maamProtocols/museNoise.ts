@@ -715,6 +715,44 @@ export function extractPresentationLinks(payload: any, mediaBaseUrl?: string): P
   return out.slice(0, 5)
 }
 
+/** Ringkasan teks approval dari display daemon, mis. "Shell command · Host: x · Path: /api/tts". */
+export function approvalSummaryText(item: any): string | undefined {
+  const display = item?.display
+  const name = typeof display?.display_name === 'string'
+    ? display.display_name
+    : (typeof item?.tool === 'string' ? item.tool : undefined)
+  const rows = Array.isArray(display?.detail_rows)
+    ? display.detail_rows
+      .filter((r: any) => r && typeof r.label === 'string' && typeof r.value === 'string')
+      .map((r: any) => `${r.label}: ${r.value}`)
+    : []
+  const parts = [name, ...rows].filter(Boolean)
+  return parts.length ? parts.join(' · ').slice(0, 200) : undefined
+}
+
+/** Approval pending pertama dari daftar (item approvals.snapshot / respons /approvals). */
+export function pendingApprovalFromList(list: any, ignoredIds: Set<string>): { approvalId: string; text?: string } | null {
+  if (!Array.isArray(list)) return null
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue
+    const aid = String(item.approval_id || item.id || '').trim()
+    if (!aid || ignoredIds.has(aid)) continue
+    const st = String(item.status ?? item.state ?? 'pending').toLowerCase()
+    if (!['pending', 'awaiting_approval', 'waiting_approval', ''].includes(st)) continue
+    return { approvalId: aid, text: approvalSummaryText(item) }
+  }
+  return null
+}
+
+function approvalsArrayFrom(val: any): any[] | undefined {
+  const root = val && typeof val === 'object' && 'result' in val ? val.result : val
+  if (Array.isArray(root)) return root
+  if (!root || typeof root !== 'object') return undefined
+  const cand = root.pending_approvals ?? root.pending ?? root.approvals ?? root.items
+    ?? root.data?.pending_approvals ?? root.data?.pending ?? root.data?.approvals
+  return Array.isArray(cand) ? cand : undefined
+}
+
 export class MuseNoiseConn {
   private readonly assemblies = new Map<number, Map<number, Buffer>>()
   private subBuf = ''
@@ -917,21 +955,7 @@ export class MuseNoiseConn {
     } catch {
       return null
     }
-    const arr = (Array.isArray(val) ? val
-      : val?.pending_approvals ?? val?.pending ?? val?.approvals ?? val?.items
-        ?? val?.data?.pending_approvals ?? val?.data?.pending ?? val?.data?.approvals) as any[] | undefined
-    if (!Array.isArray(arr)) return null
-    for (const item of arr) {
-      if (!item || typeof item !== 'object') continue
-      const st = String(item.status || 'pending').toLowerCase()
-      if (st !== 'pending') continue
-      const aid = String(item.approval_id || '').trim()
-      if (!aid || ignoredIds.has(aid)) continue
-      const text = [item.tool, item.command, item.domain, item.description, item.title]
-        .find((v) => typeof v === 'string' && v.trim()) as string | undefined
-      return { approvalId: aid, text }
-    }
-    return null
+    return pendingApprovalFromList(approvalsArrayFrom(val), ignoredIds)
   }
 
   close(): void {
