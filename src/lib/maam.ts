@@ -82,6 +82,24 @@ export async function saveMaamSecret(id: number, kind: MaamSecretKind, value: st
   await request(`/accounts/${id}/secrets`, { method: 'POST', body: JSON.stringify({ kind, value }) })
 }
 
+/**
+ * Kirim cookie hasil "Login via Browser" ke server: server mendaftarkan
+ * akun baru (atau memperbarui akun yang cookie-nya sama, dedupe via
+ * fingerprint) lalu menyimpan secret-nya terenkripsi. Dipakai halaman
+ * Multi-Agent setelah ekstensi mengembalikan header cookie — ekstensi
+ * sendiri tidak pernah memanggil API ini (token ARKX tetap di halaman).
+ */
+export async function browserCaptureMaamCookies(
+  provider: MaamProvider,
+  cookies: string,
+  aliasHint?: string,
+): Promise<{ created: boolean; accountId: number }> {
+  return request('/browser-capture', {
+    method: 'POST',
+    body: JSON.stringify({ provider, cookies, aliasHint: aliasHint || undefined }),
+  })
+}
+
 export async function deleteMaamAccount(id: number): Promise<void> {
   await request(`/accounts/${id}`, { method: 'DELETE' })
 }
