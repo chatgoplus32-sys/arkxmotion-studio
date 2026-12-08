@@ -157,6 +157,7 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
   let settleAt = 0
   let lastActivity = ''
   let lastStatusText = ''
+  let lastActivityAt = Date.now()
   let lastTextAt = Date.now()
   let lastProbeAt = 0
   let lastEventAt = Date.now()
@@ -175,9 +176,11 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
       if (replyText.trim()) return
       settleAt = 0
     }
-    // Teks sudah stabil lama setelah message_done: selesai tanpa menunggu
-    // status idle dari agen (yang bisa tertunda jauh setelah jawabannya tampil).
-    if (sawDone && replyText.trim() && now - lastTextAt >= 6000) {
+    // Teks sudah stabil lama setelah message_done DAN agen tidak beraktivitas:
+    // selesai tanpa menunggu status idle (yang bisa tertunda jauh setelah
+    // jawabannya tampil). Aktivitas agen yang masih mengalir menahan ini —
+    // pesan perantara agen multi-langkah tidak boleh memotong stream.
+    if (sawDone && replyText.trim() && now - lastTextAt >= 6000 && now - lastActivityAt >= 6000) {
       const ap = await probeApproval()
       if (ap) { yield ap; return }
       return
@@ -234,6 +237,7 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
       } else if (name === 'agent.status') {
         const code = String(payload?.activity_code ?? payload?.status ?? '').trim().toLowerCase()
         lastActivity = code
+        lastActivityAt = Date.now()
         // Narasi aktivitas agen ("sedang menulis file…") diteruskan sebagai
         // status agar UI bisa menunjukkannya hidup-hidup, bukan diam.
         const activityText = typeof payload?.activity_text === 'string' ? payload.activity_text.trim() : ''
@@ -299,7 +303,7 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
         const ap = await probeApproval()
         if (ap) { yield ap; return }
         if (replyText.trim()) {
-          settleAt = hasPendingWork(payload, lastActivity) ? 0 : Date.now() + 800
+          settleAt = hasPendingWork(payload, lastActivity) ? 0 : Date.now() + 2000
         }
       } else if (name === 'delta.presentation') {
         // Kartu artefak/file dari Muse: tautannya ada di data.file.variants.original.
