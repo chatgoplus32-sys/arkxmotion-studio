@@ -584,8 +584,11 @@ export default function EditImagePage() {
     // `media` di sana tidak terbukti dipakai upstream sebagai referensi, dan
     // prompt mentah membuat hasilnya jadi karakter berbeda (lihat
     // runNexabotReferenceEdit). Text-to-image murni tetap memakai jalur job
-    // lama yang sudah bagus. Catatan soal /image sinkron: upstream memang
-    // menolak cookie di sana (401) — tapi lewat RELAY, member tanpa kredensial
+    // lama yang sudah bagus. EKSPERIMEN Des 2026: kalau /image sinkron
+    // timeout (524), Resilient mencoba jalur job async dengan referensi
+    // sebagai `images` (+ `media`) — lihat generateNexabotImageJobExperiment;
+    // hasilnya HARUS diperiksa manusia (identitas terjaga atau tidak).
+    // Catatan soal /image sinkron: upstream memang menolak cookie di sana (401) — tapi lewat RELAY, member tanpa kredensial
     // sendiri dilayani kunci API pool server (+ tiket), dan member bersesi
     // cookie dialihkan ke generator web /api/generators/image yang menerima
     // cookie. Jalur job /api/v1/gpt-image sudah mati upstream (404).
@@ -610,7 +613,7 @@ export default function EditImagePage() {
       finalUrl = hasil.url
       creditCost = hasil.creditCost
       creditBalance = hasil.creditBalance
-      addLog(`   ✓ Selesai (model ${hasil.model ?? currentModel?.upstreamModel ?? 'default'}${hasil.viaGeneratorsImage ? ' — via generator web (Nano Banana Pro 2.1)' : hasil.viaJobFallback ? ' — via fallback job' : ''})`, 'success')
+      addLog(`   ✓ Selesai (model ${hasil.model ?? currentModel?.upstreamModel ?? 'default'}${hasil.viaJobExperiment ? ' — via job async (eksperimen images)' : hasil.viaGeneratorsImage ? ' — via generator web (Nano Banana Pro 2.1)' : hasil.viaJobFallback ? ' — via fallback job' : ''})`, 'success')
     } else {
       const { submitNexabot, pollNexabotJob, downloadNexabotResult, runWithNexabotThrottleRetry } = lib
       addLog(`[1/3] Submit ${currentModel.label} (${sizeLabel}${nbHasResolution ? `, ${nbResolution}` : ''}) via jalur job Unlimited...`, 'info')

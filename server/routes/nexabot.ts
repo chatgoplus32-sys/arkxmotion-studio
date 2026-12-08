@@ -1312,6 +1312,11 @@ router.post('/submit', async (req: Request, res: Response) => {
   if (body.aspect !== undefined) upstreamBody.aspect = body.aspect
   if (body.voice) upstreamBody.voice = body.voice
   if (body.media) upstreamBody.media = body.media
+  // EKSPERIMEN Des 2026: referensi mode img sebagai `images` (dokumen
+  // /api/v1/api mode img tidak mencantumkannya — tapi dites, lihat
+  // generateNexabotImageJobExperiment di src/lib/nexabot.ts). Dikirim
+  // bersama `media` supaya salah satu yang dihormati upstream.
+  if (Array.isArray(body.images)) upstreamBody.images = body.images.slice(0, 10)
   // Resolusi video 720|1080 (mode video; lihat /api/v1/modes).
   if (body.resolution !== undefined) upstreamBody.resolution = body.resolution
   // Durasi video (detik) — mode Google Vids t2v/sfv/i2v/extend (docs
@@ -1417,6 +1422,9 @@ router.post('/generate', async (req: Request, res: Response) => {
   if (body.aspect !== undefined) upstreamBody.aspect = body.aspect
   if (body.voice) upstreamBody.voice = body.voice
   if (body.media) upstreamBody.media = body.media
+  // EKSPERIMEN Des 2026: referensi mode img sebagai `images` (sama seperti
+  // rute /submit — lihat generateNexabotImageJobExperiment).
+  if (Array.isArray(body.images)) upstreamBody.images = body.images.slice(0, 10)
   // Resolusi video 720|1080 (mode video; lihat /api/v1/modes).
   if (body.resolution !== undefined) upstreamBody.resolution = body.resolution
   // Durasi video (detik) — mode Google Vids t2v/sfv/i2v/extend (docs

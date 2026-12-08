@@ -14,13 +14,18 @@
 //  - text-to-image tanpa referensi tidak berubah (jalur job lama, prompt
 //    mentah, tanpa `media`);
 //  - fallback mesin sinkron mati tetap membawa referensi yang sama.
+//  - EKSPERIMEN Des 2026: /image timeout (524) → jalur job async mode=img
+//    dengan referensi sebagai `images` (+ `media`); dokumen mode img tidak
+//    mencantumkan parameter ini, jadi hasil HARUS diperiksa manusia.
 import test, { afterEach, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   augmentNexabotImageEditPrompt,
   generateNexabotGeneratorsImage,
+  generateNexabotImage,
   generateNexabotImageResilient,
   isNexabotCredentialRejection,
+  isNexabotUpstreamTimeout,
   nexabotImageEditRoute,
   NexabotAppSessionError,
   NexabotThrottleError,
@@ -353,4 +358,110 @@ test('isNexabotCredentialRejection: cocok untuk kelima pola, bukan untuk 402/503
   assert.equal(isNexabotCredentialRejection('image engine initialization failed (401).'), false)
   assert.equal(isNexabotCredentialRejection(null), false)
   assert.equal(isNexabotCredentialRejection(undefined), false)
+})
+
+test('isNexabotUpstreamTimeout: cocok untuk 524/TimeoutError, bukan untuk 402/503/mesin', () => {
+  assert.equal(isNexabotUpstreamTimeout('NexaBot: server NexaBot timeout (HTTP 524) — generate terlalu lama, coba lagi sebentar lagi'), true)
+  assert.equal(isNexabotUpstreamTimeout('NexaBot HTTP 524: <!DOCTYPE html>'), true)
+  assert.equal(isNexabotUpstreamTimeout('The signal timed out.'), true)
+  assert.equal(isNexabotUpstreamTimeout('TimeoutError'), true)
+  assert.equal(isNexabotUpstreamTimeout('NexaBot: Kredit tidak cukup (perlu 0.1)'), false)
+  assert.equal(isNexabotUpstreamTimeout('NexaBot: mesin gambar sedang penuh'), false)
+  assert.equal(isNexabotUpstreamTimeout('image engine initialization failed (401).'), false)
+  assert.equal(isNexabotUpstreamTimeout('NexaBot HTTP 500: internal error lain'), false)
+  assert.equal(isNexabotUpstreamTimeout(null), false)
+  assert.equal(isNexabotUpstreamTimeout(undefined), false)
+})
+
+test('/image 524 HTML Cloudflare → pesan bersih tanpa HTML mentah', async () => {
+  langkah = [
+    { status: 524, body: '<!DOCTYPE html><html lang="en"><head><title>524</title></head><body>timeout</body></html>', contentType: 'text/html; charset=utf-8' },
+  ]
+  await assert.rejects(
+    generateNexabotImage({
+      prompt: augmentNexabotImageEditPrompt('Buat pakai kacamata', 1),
+      model: 'nano_banana_pro_2_1',
+      aspect: 'auto',
+      references: [REF_1],
+    }, 'nxb_kunci'),
+    (err: any) => {
+      assert.match(err.message, /server NexaBot timeout \(HTTP 524\)/)
+      assert.doesNotMatch(err.message, /<!DOCTYPE|<html/)
+      return true
+    },
+  )
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].url, /\/image$/)
+})
+
+test('submitNexabot: images diteruskan bersama media (mode img)', async () => {
+  langkah = [
+    { status: 200, body: { ok: true, job_id: 'job-2', status: 'queued', credit_cost: 0.15 } },
+  ]
+  const hasil = await submitNexabot({ mode: 'img', prompt: 'x', aspect: 5, media: [REF_1], images: [REF_1] }, 'nxb_kunci')
+
+  assert.equal(hasil.ok, true)
+  assert.equal(hasil.jobId, 'job-2')
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].url, /\/submit$/)
+  assert.deepEqual(calls[0].body.media, [REF_1])
+  assert.deepEqual(calls[0].body.images, [REF_1])
+})
+
+test('/image 524 → fallback job async (eksperimen images) berhasil, tiket sama dipakai ulang', async () => {
+  // Kejadian nyata 8 Des 2026: /image sinkron 524 setelah ~126 detik
+  // (generasi Pro 2.1 lebih lama dari batas ~100 detik Cloudflare).
+  // Generator web sama-sama sinkron dan sama-sama 524 — jadi fallback-nya
+  // jalur job async yang punya polling, dengan referensi sebagai `images`.
+  const log: string[] = []
+  langkah = [
+    { status: 524, body: '' },
+    { status: 200, body: { ok: true, job_id: 'job-exp', status: 'queued', credit_cost: 0.3, model: 'omni_flash' } },
+    { status: 200, body: { ok: true, job: { status: 'done' } }, contentType: 'application/json' },
+    { status: 200, body: 'PNGDATA', contentType: 'image/png' },
+  ]
+  const hasil = await generateNexabotImageResilient({
+    prompt: augmentNexabotImageEditPrompt('Buat pakai kacamata dan tato di tangan', 1),
+    model: 'nano_banana_2',
+    aspect: '9:16',
+    references: [REF_1],
+  }, { master: true, ticket: 42 }, { onLog: (m) => log.push(m), poll: pollCepat })
+
+  assert.equal(hasil.ok, true)
+  assert.equal(hasil.viaJobExperiment, true)
+  assert.equal(hasil.viaJobFallback, true)
+  assert.equal(hasil.viaGeneratorsImage, undefined, 'bukan lewat generator web')
+  assert.equal(hasil.url, 'blob:uji-7')
+  assert.equal(hasil.model, 'omni_flash', 'jalur job mode img default omni_flash (tanpa model dikirim)')
+  assert.equal(hasil.creditCost, 0.3)
+  assert.equal(calls.length, 4)
+  assert.match(calls[0].url, /\/image$/)
+  assert.match(calls[1].url, /\/submit$/)
+  assert.equal(calls[1].body.mode, 'img')
+  assert.deepEqual(calls[1].body.media, [REF_1], 'media tetap dikirim (jalur lama)')
+  assert.deepEqual(calls[1].body.images, [REF_1], 'images dikirim sebagai eksperimen')
+  assert.equal(calls[1].body.model, undefined, 'tanpa model — upstream default omni_flash')
+  assert.equal(calls[1].body.aspect, 5, '9:16 dipetakan ke enum angka job (5)')
+  assert.equal(calls[1].headers['X-Nexabot-Charge'], '42', 'tiket sama dipakai ulang di fallback job')
+  assert.match(calls[2].url, /\/job\/job-exp$/)
+  assert.match(calls[3].url, /\/download\/job-exp$/)
+  assert.ok(log.some((m) => m.includes('jalur job async (eksperimen images)')), 'fallback diumumkan di log')
+})
+
+test('/image 524 → job async gagal → error diteruskan, tanpa lanjut ke generator web', async () => {
+  langkah = [
+    { status: 524, body: '' },
+    { status: 200, body: { ok: true, job_id: 'job-exp2', status: 'queued', credit_cost: 0.3 } },
+    { status: 200, body: { ok: true, job: { status: 'failed', error: 'engine sibuk' } }, contentType: 'application/json' },
+  ]
+  await assert.rejects(
+    generateNexabotImageResilient({
+      prompt: augmentNexabotImageEditPrompt('Buat pakai kacamata', 1),
+      model: 'nano_banana_2',
+      aspect: 'auto',
+      references: [REF_1],
+    }, { master: true, ticket: 42 }, { poll: pollCepat }),
+    /job gagal: engine sibuk/,
+  )
+  assert.equal(calls.length, 3, 'tidak ada panggilan keempat ke generator web')
 })
