@@ -179,7 +179,10 @@ export async function saveMaamAccountStatus(
     db.prepare(
       `UPDATE maam_accounts SET auth_state = ?, quota_detail = ?, quota_text = ?, quota_percent = ?, updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND user_id = ?`,
-    ).run(auth, JSON.stringify(quota), quota.plan_value, quota.plan_used_percent, id, userId)
+    ).run(auth, JSON.stringify(quota), quota.plan_value,
+      quota.plan_used_percent !== null && quota.plan_used_percent !== undefined
+        ? Math.max(0, Math.min(100, 100 - quota.plan_used_percent))
+        : null, id, userId)
   } else {
     db.prepare(
       `UPDATE maam_accounts SET auth_state = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?`,

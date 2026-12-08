@@ -22,6 +22,8 @@ test('RSC langganan: paket, persen, dan topup dikenali', () => {
   assert.equal(detail.extra_label, 'Kuota tambahan')
   assert.equal(detail.extra_value, 'Terpakai 70%')
   assert.equal(detail.extra_used_percent, 70)
+  assert.equal(detail.topup_balance, 30)
+  assert.equal(detail.topup_total, 100)
   assert.equal(detail.resets_at_ms, null)
 })
 
