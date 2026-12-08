@@ -27,6 +27,20 @@ test('RSC langganan: paket, persen, dan topup dikenali', () => {
   assert.equal(detail.resets_at_ms, null)
 })
 
+test('mapper melokalkan label EN: Free plan -> Paket gratis, "85% used" -> "Terpakai 85%"', () => {
+  const body = '0:{"subscription":{"subscriptionType":"FREE","usageRowLabel":"Free plan",'
+    + '"usageRowValueLabel":"85% used","usage":{"state":"ACTIVE","percentUsed":85,"quotaStatus":"NORMAL","resetsAt":1797164686},'
+    + '"topupRowLabel":"Additional tokens","topupRowValueLabel":"0% used (11B tokens left)",'
+    + '"topupBalance":440000000,"topupTotal":440000000}}\n'
+  const detail = parseMuseSubscriptionResponse(body)
+  assert.ok(detail)
+  assert.equal(detail.plan_label, 'Paket gratis')
+  assert.equal(detail.plan_value, 'Terpakai 85%')
+  assert.equal(detail.plan_used_percent, 85)
+  assert.equal(detail.extra_value, '0% used (11B tokens left)')
+  assert.equal(detail.resets_at_ms, 1797164686 * 1000)
+})
+
 test('resetsAt epoch (detik) disimpan sebagai ms untuk tanggal absolut', () => {
   const body = '0:{"subscription":{"subscriptionType":"FREE","usage":{"state":"ACTIVE","percentUsed":66,"resetsAt":1794345600}}}\n'
   const detail = parseMuseSubscriptionResponse(body)

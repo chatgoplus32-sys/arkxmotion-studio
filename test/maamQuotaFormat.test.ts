@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formatCompactTokens, formatQuotaExtra, formatQuotaReset, quotaRemainingPercent, timezoneShort } from '../src/lib/maamQuota.ts'
+import { formatQuotaExtra, formatQuotaReset, quotaRemainingPercent, timezoneShort } from '../src/lib/maamQuota.ts'
 import type { MaamQuotaDetail } from '../src/lib/maam.ts'
 
 function detail(overrides: Partial<MaamQuotaDetail> = {}): MaamQuotaDetail {
@@ -61,23 +61,29 @@ test('formatQuotaExtra: hanya bila ada data topup', () => {
   assert.equal(formatQuotaExtra(detail()), null)
 })
 
-test('formatQuotaExtra: sisa token absolut ala referensi (Ekstra 0% · sisa 11 M)', () => {
+test('formatQuotaExtra: nominal sisa dari label upstream (11B tokens left -> sisa 11 M)', () => {
+  // Saldo mentah upstream (440 juta) bukan token — label resmi yang dipakai,
+  // sama seperti aplikasi Muse ("sisa 11 M token") dan desktop MAAM.
   assert.equal(
     formatQuotaExtra(detail({
-      extra_label: 'Kuota tambahan', extra_used_percent: 0,
-      topup_balance: 11_000_000, topup_total: 11_000_000, plan_used_percent: 66,
+      extra_label: 'Additional tokens', extra_value: '0% used (11B tokens left)',
+      extra_used_percent: 0, topup_balance: 440_000_000, topup_total: 440_000_000,
+      plan_used_percent: 85,
     })),
     'Ekstra 0% · sisa 11 M',
   )
   assert.equal(
-    formatQuotaExtra(detail({ extra_label: 'Kuota tambahan', extra_used_percent: 25, topup_balance: 1_500_000 })),
-    'Ekstra 25% · sisa 1.5 M',
+    formatQuotaExtra(detail({
+      extra_label: 'Token tambahan', extra_value: '0% digunakan (sisa 11 M token)',
+      extra_used_percent: 0, topup_balance: 440_000_000,
+    })),
+    'Ekstra 0% · sisa 11 M',
   )
-})
-
-test('formatCompactTokens: M/B/rb', () => {
-  assert.equal(formatCompactTokens(11_000_000), '11 M')
-  assert.equal(formatCompactTokens(2_500_000_000), '2.5 B')
-  assert.equal(formatCompactTokens(45_000), '45 rb')
-  assert.equal(formatCompactTokens(900), '900')
+  assert.equal(
+    formatQuotaExtra(detail({
+      extra_label: 'Additional tokens', extra_value: '25% used (500M tokens left)',
+      extra_used_percent: 25,
+    })),
+    'Ekstra 25% · sisa 500 jt',
+  )
 })
