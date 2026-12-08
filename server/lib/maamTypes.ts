@@ -1,0 +1,44 @@
+export type MaamProvider = 'muse' | 'hark' | 'cue' | 'dot' | 'xiaodou'
+
+export interface MaamAccount {
+  id: number
+  user_id: number
+  provider: MaamProvider
+  alias: string
+  uuid: string
+  status_auth: string
+  quota_json: string | null
+  cookie_expiry: string | null
+  proxy_url: string | null
+  proxy_pool_id: number | null
+  lightweight_chat: number
+  active_agent: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type MaamPublicAccount = Omit<MaamAccount, 'quota_json'> & {
+  quota: unknown
+  has_secret: boolean
+}
+
+export interface MaamCredential {
+  cookies?: string
+  token?: string
+  oauth?: { accessToken: string; refreshToken?: string; expiresAt?: number }
+  apiKey?: string
+}
+
+export interface MaamStatus {
+  auth: 'unknown' | 'authenticated' | 'logged_out'
+  quota?: unknown
+  expiry?: string | null
+  note?: string
+}
+
+export interface MaamEvent {
+  type: 'text' | 'status' | 'approval' | 'error' | 'done'
+  text?: string
+  approvalId?: string
+  at: number
+}
