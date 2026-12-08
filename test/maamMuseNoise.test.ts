@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import {
   AeadState,
+  buildMuseUploadRelPath,
   encryptNoiseRequest,
+  guessMimeByName,
   generateX25519KeyPair,
   NoiseXXInitiator,
   noiseHash,
@@ -128,6 +130,28 @@ test('Noise XX handshake initiator<->responder + transport dua arah', () => {
   assert.equal(respRead.decrypt(Buffer.alloc(0), c1).toString(), 'transport-A')
   const c2 = respWrite.encrypt(Buffer.alloc(0), Buffer.from('transport-B'))
   assert.equal(read.decrypt(Buffer.alloc(0), c2).toString(), 'transport-B')
+})
+
+test('buildMuseUploadRelPath: sanitasi nama file seperti desktop', () => {
+  assert.equal(
+    buildMuseUploadRelPath('my photo (1).PNG', 2, 'abc123'),
+    'workspace/user/files/my_photo__1__2_abc123.PNG',
+  )
+  assert.equal(
+    buildMuseUploadRelPath('tanpa-ekstensi', 0, 'zz9999'),
+    'workspace/user/files/tanpa-ekstensi_0_zz9999',
+  )
+  const long = buildMuseUploadRelPath(`${'a'.repeat(80)}.mp4`, 1, 't1t1t1')
+  assert.ok(long.startsWith('workspace/user/files/aaaaaaaa'))
+  assert.ok(long.endsWith('_1_t1t1t1.mp4'))
+  assert.ok(long.length <= 'workspace/user/files/'.length + 48 + 20)
+})
+
+test('guessMimeByName: ekstensi umum foto/video/dokumen', () => {
+  assert.equal(guessMimeByName('foto.JPG'), 'image/jpeg')
+  assert.equal(guessMimeByName('klip.mp4'), 'video/mp4')
+  assert.equal(guessMimeByName('dokumen.pdf'), 'application/pdf')
+  assert.equal(guessMimeByName('aneh.xyz'), 'application/octet-stream')
 })
 
 test('muse send tanpa cookie menghasilkan error yang jujur', async () => {

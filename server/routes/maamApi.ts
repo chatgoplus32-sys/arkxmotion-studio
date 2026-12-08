@@ -26,6 +26,7 @@ import {
 } from '../lib/maamAttachments.js'
 import type { MaamAccount } from '../lib/maamTypes.js'
 import { fingerprintMaamSecret } from '../lib/maamCrypto.js'
+import { UploadError } from '../lib/uploadGuards.js'
 import db from '../db.js'
 
 const router = Router()
@@ -76,6 +77,9 @@ function fail(res: Response, error: unknown): Response {
   }
   if (error instanceof Error && error.message === 'Unauthorized') {
     return res.status(401).json({ error: 'Unauthorized', code: 'UNAUTHORIZED', requestId })
+  }
+  if (error instanceof UploadError) {
+    return res.status(error.status).json({ error: error.message, code: 'UPLOAD_REJECTED', requestId })
   }
   const code = maamErrorCode(error)
   if (code) {

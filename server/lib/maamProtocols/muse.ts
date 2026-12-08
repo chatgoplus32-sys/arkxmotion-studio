@@ -3,8 +3,12 @@ import type { MaamAccount, MaamCredential, MaamEvent, MaamStatus } from '../maam
 import type { MaamProtocol, MaamSendInput } from './index.js'
 import { dispatcherForAccount } from '../maamProxy.js'
 import { fetchMuseSubscription } from '../maamMuseQuota.js'
+import { readMaamAttachmentBytes } from '../maamAttachments.js'
 import {
+  buildMuseUploadRelPath,
   connectMuseNoise,
+  guessMimeByName,
+  MUSE_FS_CHUNK_BYTES,
   MuseAuthError,
   MuseFallbackError,
   SERVICE_DAEMON,
@@ -47,6 +51,78 @@ function hasPendingWork(payload: any, lastActivity: string): boolean {
   if (['waiting_approval', 'pending_approval', 'in_progress', 'running'].includes(status)) return true
   if (Array.isArray(payload?.actions) && payload.actions.length > 0) return true
   return Boolean(lastActivity) && !isIdleActivity(lastActivity) && lastActivity !== 'waiting_for_subagents'
+}
+
+/**
+ * Ubah lampiran menjadi items /chat/stream ala MAAM desktop:
+ * gambar <= 4MB inline base64; sisanya ditulis ke VM lewat /fs/write
+ * per chunk 512KiB lalu dirujuk sebagai file_ref.
+ */
+async function buildMuseAttachmentItems(
+  conn: MuseNoiseConn,
+  account: MaamAccount,
+  attachments: MaamSendInput['attachments'],
+): Promise<Record<string, unknown>[]> {
+  const items: Record<string, unknown>[] = []
+  for (const [idx, att] of (attachments || []).entries()) {
+    let bytes: Buffer | null = null
+    let name = att.name
+    let mime = att.mime || ''
+    if (att.id) {
+      const rec = await readMaamAttachmentBytes(account.user_id, att.id)
+      if (rec) {
+        bytes = rec.bytes
+        name = rec.name || name
+        mime = rec.mime || mime
+      }
+    }
+    if (!bytes && att.url) {
+      try {
+        const r = await fetch(att.url, { signal: AbortSignal.timeout(30_000) })
+        if (r.ok) {
+          const buf = Buffer.from(await r.arrayBuffer())
+          if (buf.length > 0) bytes = buf
+        }
+      } catch { /* lanjut ke error di bawah */ }
+    }
+    if (!bytes) {
+      throw new MuseFallbackError(`Lampiran "${name}" tidak bisa dibaca server — unggah ulang file-nya`)
+    }
+    if (!mime) mime = guessMimeByName(name)
+
+    if (mime.startsWith('image/') && bytes.length <= 4 * 1024 * 1024) {
+      items.push({ type: 'image', mime_type: mime, data_base64: bytes.toString('base64'), filename: name })
+      continue
+    }
+
+    const relPath = buildMuseUploadRelPath(name, idx)
+    const fsPath = `/${relPath}`
+    if (bytes.length === 0) {
+      const body = JSON.stringify({ path: fsPath, data_base64: '', overwrite: true, append: false, create_parent: true })
+      const { status } = await conn.unaryJson(SERVICE_DAEMON, 'POST', '/fs/write', Buffer.from(body), 20_000)
+      if (status < 200 || status >= 300) {
+        throw new MuseFallbackError(`Upload lampiran "${name}" gagal (HTTP ${status})`)
+      }
+    } else {
+      const chunks = Math.ceil(bytes.length / MUSE_FS_CHUNK_BYTES)
+      for (let i = 0; i < chunks; i++) {
+        const chunk = bytes.subarray(i * MUSE_FS_CHUNK_BYTES, (i + 1) * MUSE_FS_CHUNK_BYTES)
+        const body = JSON.stringify({
+          path: fsPath,
+          data_base64: chunk.toString('base64'),
+          overwrite: i === 0,
+          append: i > 0,
+          create_parent: i === 0,
+        })
+        const { status } = await conn.unaryJson(SERVICE_DAEMON, 'POST', '/fs/write', Buffer.from(body), 30_000)
+        if (status < 200 || status >= 300) {
+          throw new MuseFallbackError(`Upload lampiran "${name}" gagal pada bagian ${i + 1}/${chunks} (HTTP ${status})`)
+        }
+      }
+    }
+    items.push({ type: 'file_ref', mime_type: mime, path: relPath, filename: name })
+  }
+  return items
 }
 
 async function* streamMuseReply(conn: MuseNoiseConn): AsyncGenerator<MaamEvent> {
@@ -212,7 +288,10 @@ export const museProtocol: MaamProtocol = {
       yield { type: 'status', text: 'Terhubung ke Muse…', at: Date.now() }
       await conn.sendRequest(1, SERVICE_DAEMON, 'POST', '/chat/subscribe',
         Buffer.from(JSON.stringify({ delta_stream: true })))
-      const items = [{ type: 'text', text: input.prompt }]
+      const items = await buildMuseAttachmentItems(conn, account, input.attachments)
+      if (input.prompt.trim() || items.length === 0) {
+        items.push({ type: 'text', text: input.prompt })
+      }
       const body = JSON.stringify({ items, node_id: crypto.randomUUID(), capabilities: ['delta_stream'] })
       const sid = conn.allocStreamId()
       await conn.sendRequest(sid, SERVICE_DAEMON, 'POST', '/chat/stream', Buffer.from(body))

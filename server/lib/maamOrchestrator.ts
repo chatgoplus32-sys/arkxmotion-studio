@@ -14,11 +14,18 @@ export interface OrchestratorDeps {
   appendMessage?: (userId: number, groupId: number | null, accountId: number | null, role: 'user' | 'agent', text: string) => Promise<number>
 }
 
+export interface OrchestratorAttachment {
+  name: string
+  url: string
+  id?: number
+  mime?: string
+}
+
 export interface GroupRunOptions {
   deps?: OrchestratorDeps
   workflow?: 'parallel' | 'review' | 'a2a_relay' | 'route'
   maxRelayHops?: number
-  attachments?: { name: string; url: string }[]
+  attachments?: OrchestratorAttachment[]
   /** Target satu anggota saja (chip @anggota) — abaikan workflow, tetap tercatat di riwayat grup. */
   targetAccountId?: number
 }
@@ -123,6 +130,7 @@ async function memberTurn(
   deps: OrchestratorDeps,
   runId: string,
   member?: { role: string; instructions: string },
+  attachments?: OrchestratorAttachment[],
 ): Promise<string> {
   prompt = memberPrompt(prompt, account, member)
   const protocol = (deps.protocolFor || defaultProtocolFor)(account.provider)
@@ -136,7 +144,7 @@ async function memberTurn(
   })
   for (let round = 0; round < 5; round++) {
     let approvalDecision: Promise<'approve' | 'reject'> | null = null
-    for await (const event of protocol.send(account, creds, { prompt: currentPrompt })) {
+    for await (const event of protocol.send(account, creds, { prompt: currentPrompt, attachments })) {
       if (event.type === 'approval' && event.approvalId) {
         const approvalId = event.approvalId
         // Daftarkan approval SEBELUM emit agar resolve dari subscriber tidak race.
@@ -190,19 +198,19 @@ export async function startGroupRun(
         : allMembers
       if (workflow === 'route') {
         for (const m of routeMembers(prompt, members)) {
-          const out = await memberTurn(userId, m.account, fullPrompt, deps, runId, m)
+          const out = await memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments)
           if (out) await append(userId, groupId, m.account.id, 'agent', out)
         }
       } else if (workflow === 'parallel') {
         await Promise.all(members.map(async (m) => {
-          const out = await memberTurn(userId, m.account, fullPrompt, deps, runId, m)
+          const out = await memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments)
           if (out) await append(userId, groupId, m.account.id, 'agent', out)
         }))
       } else {
         let current = fullPrompt
         const count = workflow === 'a2a_relay' ? Math.min(maxHops, members.length) : members.length
         for (let i = 0; i < count; i++) {
-          const out = await memberTurn(userId, members[i]!.account, current, deps, runId, members[i])
+          const out = await memberTurn(userId, members[i]!.account, current, deps, runId, members[i], options.attachments)
           if (out) {
             await append(userId, groupId, members[i]!.account.id, 'agent', out)
             current = `${fullPrompt}\n\nKonteks sebelumnya:\n${out}`
@@ -224,7 +232,7 @@ export async function startDirectRun(
   userId: number,
   accountId: number,
   prompt: string,
-  attachments?: { name: string; url: string }[],
+  attachments?: OrchestratorAttachment[],
 ): Promise<{ runId: string }> {
   const account = accountOf(userId, accountId)
   const runId = randomUUID()
@@ -232,7 +240,7 @@ export async function startDirectRun(
   const fullPrompt = withAttachments(prompt, attachments)
   setImmediate(async () => {
     try {
-      await memberTurn(userId, account, fullPrompt, {}, runId)
+      await memberTurn(userId, account, fullPrompt, {}, runId, undefined, attachments)
     } catch (e) {
       emit(runId, { type: 'error', text: e instanceof Error ? e.message.slice(0, 160) : 'Error', at: Date.now() })
     } finally {
