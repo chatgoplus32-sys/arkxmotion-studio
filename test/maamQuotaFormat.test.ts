@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formatQuotaExtra, formatQuotaReset, quotaRemainingPercent, timezoneShort } from '../src/lib/maamQuota.ts'
+import { formatCompactTokens, formatQuotaExtra, formatQuotaReset, quotaRemainingPercent, timezoneShort } from '../src/lib/maamQuota.ts'
 import type { MaamQuotaDetail } from '../src/lib/maam.ts'
 
 function detail(overrides: Partial<MaamQuotaDetail> = {}): MaamQuotaDetail {
@@ -13,6 +13,8 @@ function detail(overrides: Partial<MaamQuotaDetail> = {}): MaamQuotaDetail {
     extra_value: null,
     extra_subtext: null,
     extra_used_percent: null,
+    topup_balance: null,
+    topup_total: null,
     resets_at_ms: null,
     ...overrides,
   }
@@ -51,9 +53,31 @@ test('quotaRemainingPercent: 100 - terpakai, dijepit 0..100', () => {
 })
 
 test('formatQuotaExtra: hanya bila ada data topup', () => {
+  // Tanpa saldo absolut: sisa diturunkan dari persen ekstra, BUKAN persen paket.
   assert.equal(
     formatQuotaExtra(detail({ extra_label: 'Kuota tambahan', extra_used_percent: 0, plan_used_percent: 66 })),
-    'Ekstra 0% · sisa 34%',
+    'Ekstra 0% · sisa 100%',
   )
   assert.equal(formatQuotaExtra(detail()), null)
+})
+
+test('formatQuotaExtra: sisa token absolut ala referensi (Ekstra 0% · sisa 11 M)', () => {
+  assert.equal(
+    formatQuotaExtra(detail({
+      extra_label: 'Kuota tambahan', extra_used_percent: 0,
+      topup_balance: 11_000_000, topup_total: 11_000_000, plan_used_percent: 66,
+    })),
+    'Ekstra 0% · sisa 11 M',
+  )
+  assert.equal(
+    formatQuotaExtra(detail({ extra_label: 'Kuota tambahan', extra_used_percent: 25, topup_balance: 1_500_000 })),
+    'Ekstra 25% · sisa 1.5 M',
+  )
+})
+
+test('formatCompactTokens: M/B/rb', () => {
+  assert.equal(formatCompactTokens(11_000_000), '11 M')
+  assert.equal(formatCompactTokens(2_500_000_000), '2.5 B')
+  assert.equal(formatCompactTokens(45_000), '45 rb')
+  assert.equal(formatCompactTokens(900), '900')
 })

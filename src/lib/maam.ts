@@ -25,6 +25,9 @@ export interface MaamQuotaDetail {
   extra_value: string | null
   extra_subtext: string | null
   extra_used_percent: number | null
+  /** Sisa token ekstra absolut dari server; null/undefined pada quota lama. */
+  topup_balance?: number | null
+  topup_total?: number | null
   resets_at_ms: number | null
 }
 

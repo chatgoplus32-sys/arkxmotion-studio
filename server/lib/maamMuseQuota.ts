@@ -38,6 +38,10 @@ export interface MuseQuotaDetail {
   extra_value: string | null
   extra_subtext: string | null
   extra_used_percent: number | null
+  /** Sisa token ekstra absolut (topupBalance upstream) — untuk "sisa 11 M". */
+  topup_balance: number | null
+  /** Total token ekstra awal (topupTotal upstream), bila tersedia. */
+  topup_total: number | null
   /** Epoch reset batas (ms) bila tersedia — untuk tanggal absolut di UI. */
   resets_at_ms: number | null
 }
@@ -175,6 +179,8 @@ export function mapMuseSubscriptionValue(node: unknown): MuseQuotaDetail | null 
     extra_value: extraValue,
     extra_subtext: extraLabel ? 'Tidak kedaluwarsa' : null,
     extra_used_percent: extraUsedPercent,
+    topup_balance: topupBalance,
+    topup_total: topupTotal,
     resets_at_ms: resetsAtMs,
   }
 }
@@ -230,7 +236,7 @@ export function extractMuseSubActionIdFromScript(js: string): string | null {
   const refIdx = slice.lastIndexOf('createServerReference')
   const tail = refIdx === -1 ? slice : slice.slice(refIdx)
   for (const part of tail.split('"').reverse()) {
-    if (part.length >= 32 && part.length <= 64 && /^[0-9a-f]+$/.test(part)) return part
+    if (part.length >= 32 && part.length <= 64 && /^[0-9a-fA-F]+$/.test(part)) return part
   }
   return null
 }

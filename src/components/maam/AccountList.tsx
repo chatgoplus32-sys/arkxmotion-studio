@@ -254,7 +254,12 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
               </div>
             ) : quota ? (
               <div className="mt-3 space-y-1 text-sm">
-                <div className="font-medium">{quota.plan_label}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{quota.plan_label}</span>
+                  {extraText && (
+                    <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">{extraText}</span>
+                  )}
+                </div>
                 {quota.plan_value && <div className="text-[11px] text-muted-foreground">{quota.plan_value}</div>}
                 {resetText && <div className="text-[11px] text-muted-foreground">{resetText}</div>}
               </div>
