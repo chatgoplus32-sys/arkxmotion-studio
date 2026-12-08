@@ -4,6 +4,8 @@ import { Section } from '@/components/ui'
 import { fetchMaamState, type MaamStateAccount } from '@/lib/maam'
 import { AccountForm } from '@/components/maam/AccountForm'
 import { AccountList } from '@/components/maam/AccountList'
+import { ChatPanel } from '@/components/maam/ChatPanel'
+import { GroupPanel } from '@/components/maam/GroupPanel'
 
 const TABS = ['Akun', 'Chat', 'Grup', 'Proxy', 'Sync'] as const
 type Tab = typeof TABS[number]
@@ -61,17 +63,20 @@ export default function MultiAgentPage() {
             ))}
           </div>
 
-          {tab === 'Akun' ? (
+          {tab === 'Akun' && (
             <div className="space-y-4">
               <AccountForm onCreated={load} />
               <Section title="Daftar Akun" sub={`${accounts.length} akun terdaftar`}>
                 <AccountList accounts={accounts} onRefresh={load} />
               </Section>
             </div>
-          ) : (
+          )}
+          {tab === 'Chat' && <ChatPanel accounts={accounts} />}
+          {tab === 'Grup' && <GroupPanel accounts={accounts} />}
+          {(tab === 'Proxy' || tab === 'Sync') && (
             <Section title={tab} sub="Menunggu modul ini dipasang">
               <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-                Modul {tab} sedang disiapkan. Saat ini yang aktif adalah manajemen akun.
+                Modul {tab} sedang disiapkan. Saat ini yang aktif adalah manajemen akun, chat, dan grup.
               </div>
             </Section>
           )}

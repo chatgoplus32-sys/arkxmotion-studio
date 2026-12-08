@@ -5,6 +5,14 @@ const API = '/api/maam'
 export type MaamProvider = 'muse' | 'hark' | 'cue' | 'dot' | 'xiaodou'
 export type MaamSecretKind = 'cookie' | 'token' | 'oauth' | 'api_key'
 
+export interface MaamGroup {
+  id: number
+  name: string
+  workflow: 'parallel' | 'review' | 'a2a_relay'
+  max_relay_hops: number
+  members: number[]
+}
+
 export interface MaamStateAccount {
   id: number
   user_id: number
@@ -53,4 +61,72 @@ export async function deleteMaamAccount(id: number): Promise<void> {
 
 export async function testMaamAccount(id: number): Promise<{ auth: string; note?: string }> {
   return request(`/accounts/${id}/test`, { method: 'POST' })
+}
+
+export async function listMaamGroups(): Promise<MaamGroup[]> {
+  const data = await request<{ groups: MaamGroup[] }>('/groups')
+  return data.groups
+}
+
+export async function createMaamGroup(input: {
+  name: string
+  memberAccountIds: number[]
+  workflow?: MaamGroup['workflow']
+  maxRelayHops?: number
+}): Promise<{ id: number }> {
+  return request('/groups', { method: 'POST', body: JSON.stringify(input) })
+}
+
+export async function sendGroupMessage(
+  groupId: number,
+  prompt: string,
+  workflow?: MaamGroup['workflow'],
+  maxRelayHops?: number,
+): Promise<{ runId: string }> {
+  return request(`/groups/${groupId}/messages`, {
+    method: 'POST',
+    body: JSON.stringify({ prompt, workflow, maxRelayHops }),
+  })
+}
+
+export async function sendDirectMessage(accountId: number, prompt: string): Promise<{ runId: string }> {
+  return request(`/direct/${accountId}/messages`, { method: 'POST', body: JSON.stringify({ prompt }) })
+}
+
+export async function streamMaamRun(
+  runId: string,
+  onEvent: (event: { type: string; text?: string }) => void,
+): Promise<void> {
+  const res = await fetch(`${API}/stream/${runId}`, {
+    headers: { Authorization: `Bearer ${useAuthStore.getState().token}` },
+  })
+  const reader = res.body?.getReader()
+  if (!reader) return
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    const chunks = buffer.split('\n\n')
+    buffer = chunks.pop() || ''
+    for (const chunk of chunks) {
+      const line = chunk.split('\n').find((l) => l.startsWith('data:'))
+      if (!line) continue
+      try { onEvent(JSON.parse(line.slice(5).trim())) } catch { /* abaikan */ }
+    }
+  }
+}
+
+export async function exportGroupMarkdown(groupId: number): Promise<void> {
+  const res = await fetch(`${API}/groups/${groupId}/export.md`, {
+    headers: { Authorization: `Bearer ${useAuthStore.getState().token}` },
+  })
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `maam-group-${groupId}.md`
+  a.click()
+  URL.revokeObjectURL(url)
 }

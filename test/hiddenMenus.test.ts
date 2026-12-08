@@ -69,6 +69,15 @@ test('landing page tidak boleh mempromosikan fitur yang sudah dihapus', () => {
   }
 })
 
+test('komponen chat MAAM tidak memakai dangerouslySetInnerHTML', () => {
+  const chat = path.join(ROOT, 'src/components/maam/ChatPanel.tsx')
+  const group = path.join(ROOT, 'src/components/maam/GroupPanel.tsx')
+  for (const file of [chat, group]) {
+    const src = readFileSync(file, 'utf8')
+    assert.ok(!src.includes('dangerouslySetInnerHTML'), `${file} memakai dangerouslySetInnerHTML`)
+  }
+})
+
 test('menu Multi Agent terdaftar sebagai Pro di sidebar, palette, dan metadata', () => {
   assert.ok(SIDEBAR.includes("label: 'Multi Agent'"))
   assert.ok(SIDEBAR.includes("href: '/tools/multi-agent'"))
