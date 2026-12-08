@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
 import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, validasiDaftarVarian, varianScriptTidakLengkap } from '../src/lib/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE } from '../src/lib/affiliateAuto.ts'
 
 after(() => bersihkanTempDb())
 
@@ -389,4 +389,35 @@ test('route menegakkan batas P1-6 di server', () => {
   assert.ok(mulai.indexOf('potongSaldoNexabotServer') < mulai.indexOf('catatVideoHariIni'))
   assert.match(mulai, /usage_id/)
   assert.match(baca('server/db.ts'), /affiliate_auto_daily_usage/)
+})
+
+test('durasi video affiliate: pilihan 15/20/30, normalisasi, dan batas kata script', () => {
+  assert.deepEqual([...DURASI_VIDEO_AFFILIATE], [15, 20, 30])
+  assert.equal(durasiVideoAffiliate(15), 15)
+  assert.equal(durasiVideoAffiliate(20), 20)
+  assert.equal(durasiVideoAffiliate(30), 30)
+  assert.equal(durasiVideoAffiliate('20'), 20)
+  assert.equal(durasiVideoAffiliate(25), 15)
+  assert.equal(durasiVideoAffiliate(undefined), 15)
+  // ~150 kata/menit, 33 kata untuk 15 detik — skala proporsional.
+  assert.equal(maksKataScriptAffiliate(15), 33)
+  assert.equal(maksKataScriptAffiliate(20), 44)
+  assert.equal(maksKataScriptAffiliate(30), 66)
+  assert.equal(maksKataScriptAffiliate(99), 33)
+})
+
+test('route campaign menyimpan dan mengubah durasi video', () => {
+  const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  const route = baca('server/routes/affiliateAuto.ts')
+  assert.match(route, /video_duration/)
+  assert.match(route, /durasiVideoAffiliate\(req\.body\?\.video_duration\)/)
+  assert.match(route, /SET character_note = \?, character_image_url = \?, video_duration = \?/)
+  assert.match(baca('server/db.ts'), /video_duration INTEGER NOT NULL DEFAULT 15/)
+  const worker = baca('server/lib/affiliateBulkWorker.ts')
+  assert.match(worker, /duration: durasiVideoAffiliate\(campaign\.video_duration\)/)
+  const halaman = baca('src/pages/AffiliateAutomation.tsx')
+  assert.match(halaman, /Durasi video/)
+  assert.match(halaman, /Biaya tetap Rp 150\/video/)
+  assert.match(halaman, /maksKataScriptAffiliate\(durasiVideoAffiliate\(camp\.video_duration\)\)/)
+  assert.match(halaman, /duration: durasiVideoAffiliate\(camp\?\.video_duration\)/)
 })

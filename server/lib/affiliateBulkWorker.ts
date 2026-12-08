@@ -85,6 +85,24 @@ export const BULK_MAKS_HASIL_BYTES = 200 * 1024 * 1024
 /** Log run disimpan sebagai JSON array; dibatasi supaya baris tidak membengkak. */
 export const BULK_MAKS_LOG_BARIS = 200
 
+/**
+ * Durasi video affiliate yang diizinkan (detik). NexaBot Omni Flash sendiri
+ * mengizinkan 1–60 detik, tapi UI hanya menawarkan tiga pilihan ini supaya
+ * skrip voiceover (~150 kata/menit) tetap gampang dihitung. Default 15 —
+ * perilaku lama; tarif wallet flat Rp 150/video, tidak tergantung durasi.
+ */
+export const DURASI_VIDEO_AFFILIATE = [15, 20, 30] as const
+export type DurasiVideoAffiliate = (typeof DURASI_VIDEO_AFFILIATE)[number]
+
+/**
+ * Normalisasi durasi dari input apa pun (body JSON, kolom DB lama, dsb.)
+ * → 15/20/30. Nilai lain / kosong / bukan angka → 15 (default lama).
+ */
+export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
+  const n = typeof value === 'string' ? Number(value.trim()) : Number(value)
+  return (DURASI_VIDEO_AFFILIATE as readonly number[]).includes(n) ? (n as DurasiVideoAffiliate) : 15
+}
+
 const tidurNyata = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 export interface BulkRunRow {
@@ -483,7 +501,7 @@ export async function prosesSatuVarianBulk(
   runId: number,
   variant: VarianBulk,
   media: MediaBulk,
-  campaign: { name: string; character_note: string },
+  campaign: { name: string; character_note: string; video_duration?: number },
   product: { name: string; description: string },
   deps: BulkDeps,
 ): Promise<'selesai' | 'gagal' | 'dilewati'> {
@@ -574,7 +592,7 @@ export async function prosesSatuVarianBulk(
       prompt,
       aspect_ratio: '9:16',
       resolution: 720,
-      duration: 15,
+      duration: durasiVideoAffiliate(campaign.video_duration),
       ...(media.media.length ? { media: media.media } : {}),
     })
     if (validasi.ok === false) {
@@ -797,7 +815,7 @@ async function prosesVarianDenganAkhir(
   runId: number,
   variant: VarianBulk,
   media: MediaBulk,
-  campaign: { name: string; character_note: string },
+  campaign: { name: string; character_note: string; video_duration?: number },
   product: { name: string; description: string },
   deps: BulkDeps,
 ): Promise<'lanjut' | 'berhenti' | 'cap-habis'> {
