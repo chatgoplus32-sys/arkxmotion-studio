@@ -192,27 +192,50 @@ export interface MaamRunEvent {
   provider?: string
 }
 
+/**
+ * Baca stream satu run sampai event `done`. Bila koneksi putus di tengah
+ * (proxy memotong SSE yang diam, restart server, jaringan HP turun-sesaat),
+ * sambung ulang otomatis — server menempelkan ulang subscriber ke run yang
+ * masih berjalan, atau langsung membalas done bila run sudah selesai.
+ */
 export async function streamMaamRun(
   runId: string,
   onEvent: (event: MaamRunEvent) => void,
 ): Promise<void> {
-  const res = await fetch(`${API}/stream/${runId}`, {
-    headers: { Authorization: `Bearer ${useAuthStore.getState().token}` },
-  })
-  const reader = res.body?.getReader()
-  if (!reader) return
-  const decoder = new TextDecoder()
-  let buffer = ''
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const chunks = buffer.split('\n\n')
-    buffer = chunks.pop() || ''
-    for (const chunk of chunks) {
-      const line = chunk.split('\n').find((l) => l.startsWith('data:'))
-      if (!line) continue
-      try { onEvent(JSON.parse(line.slice(5).trim())) } catch { /* abaikan */ }
+  let sawDone = false
+  const MAX_ATTEMPTS = 6
+  for (let attempt = 0; attempt < MAX_ATTEMPTS && !sawDone; attempt++) {
+    try {
+      const res = await fetch(`${API}/stream/${runId}`, {
+        headers: { Authorization: `Bearer ${useAuthStore.getState().token}` },
+      })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const reader = res.body?.getReader()
+      if (!reader) return
+      const decoder = new TextDecoder()
+      let buffer = ''
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        const chunks = buffer.split('\n\n')
+        buffer = chunks.pop() || ''
+        for (const chunk of chunks) {
+          const line = chunk.split('\n').find((l) => l.startsWith('data:'))
+          if (!line) continue
+          try {
+            const ev = JSON.parse(line.slice(5).trim()) as MaamRunEvent
+            if (ev?.type === 'done') sawDone = true
+            onEvent(ev)
+          } catch { /* abaikan */ }
+        }
+        if (sawDone) break
+      }
+    } catch (e) {
+      if (attempt === MAX_ATTEMPTS - 1) throw e
+    }
+    if (!sawDone && attempt < MAX_ATTEMPTS - 1) {
+      await new Promise((r) => setTimeout(r, 1500))
     }
   }
 }

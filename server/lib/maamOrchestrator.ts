@@ -177,8 +177,8 @@ export async function startGroupRun(
   }
   const runId = randomUUID()
   runOwners.set(runId, userId)
-  db.prepare('INSERT INTO maam_group_runs (user_id, group_id, status) VALUES (?, ?, ?)')
-    .run(userId, groupId, 'running')
+  const runDbId = Number(db.prepare('INSERT INTO maam_group_runs (user_id, group_id, status) VALUES (?, ?, ?)')
+    .run(userId, groupId, 'running').lastInsertRowid)
   const deps = options.deps || {}
   const workflow = options.workflow || group.workflow
   const maxHops = Math.max(1, Math.min(3, options.maxRelayHops ?? group.max_relay_hops))
@@ -217,9 +217,12 @@ export async function startGroupRun(
           }
         }
       }
-      db.prepare(`UPDATE maam_group_runs SET status = 'done', updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND group_id = ? AND status = 'running'`)
-        .run(userId, groupId)
+      db.prepare(`UPDATE maam_group_runs SET status = 'done', updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+        .run(runDbId)
     } catch (e) {
+      try {
+        db.prepare(`UPDATE maam_group_runs SET status = 'error', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(runDbId)
+      } catch { /* status DB tidak boleh menutupi error asli */ }
       emit(runId, { type: 'error', text: e instanceof Error ? e.message.slice(0, 160) : 'Error', at: Date.now() })
     } finally {
       emit(runId, { type: 'done', at: Date.now() })
