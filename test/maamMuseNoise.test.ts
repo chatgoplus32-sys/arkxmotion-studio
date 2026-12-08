@@ -63,9 +63,9 @@ test('encryptNoiseRequest: frame terenkripsi bisa dibuka menjadi request semula'
 
 test('Noise XX handshake initiator<->responder + transport dua arah', () => {
   // Responder ditulis mengikuti pola Noise XX dari sisi responder:
-  const h0 = noiseHash(Buffer.from('Noise_XX_25519_AESGCM_SHA256', 'utf8'))
-  let h = h0
-  let ck = h0
+  const nameBuf = Buffer.from('Noise_XX_25519_AESGCM_SHA256', 'utf8')
+  let h = Buffer.concat([nameBuf, Buffer.alloc(32 - nameBuf.length)])
+  let ck = h
   let k: Buffer | null = null
   let n = 0
   const mixHash = (d: Buffer) => { h = noiseHash(Buffer.concat([h, d])) }
@@ -87,6 +87,9 @@ test('Noise XX handshake initiator<->responder + transport dua arah', () => {
 
   const encAndMix = (pt: Buffer): Buffer => { const ct = enc(h, pt); mixHash(ct); return ct }
   const decAndMix = (ct: Buffer): Buffer => { const pt = dec(h, ct); mixHash(ct); return pt }
+
+  // Responder juga mencampur prologue kosong saat inisialisasi (snow).
+  mixHash(Buffer.alloc(0))
 
   const initiator = new NoiseXXInitiator()
   const msg1 = initiator.writeMessage1()
