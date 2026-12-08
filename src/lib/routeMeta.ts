@@ -59,6 +59,7 @@ const LABELS: Record<string, [string, string, boolean?]> = {
   '/generate/auto-content': ['Auto Content', 'Buat'],
   '/generate/h3-music-avatar': ['H3 Music Avatar', 'Audio'],
   '/generate/arkx-health': ['ARKX Animasi', 'Buat'],
+  '/generate/dracin': ['Drama Cina', 'Buat'],
   '/generate/affiliate-automation': ['ARKX Affiliate Automation', 'Buat'],
   '/generate/video-edit': ['ARKX AUTO Studio', 'Buat'],
   '/generate/edit-video-auto-motion': ['Auto Motion (Gemini)', 'Buat'],

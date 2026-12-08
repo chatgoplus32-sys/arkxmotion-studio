@@ -69,6 +69,7 @@ const RESULTS_PAGE_SOURCE: Record<CompletedResult['page'], string> = {
   'video-edit': 'ARKX AUTO Studio',
   'upscale-video': 'Upscale Video',
   'arkx-health': 'ARKX Animasi',
+  dracin: 'Drama Cina',
   'affiliate-automation': 'ARKX Affiliate Automation',
   clipper: 'AI Video Clipper',
   'watermark-remover': 'Watermark Remover',

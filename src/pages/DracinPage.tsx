@@ -1,0 +1,1163 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+// Drama Cina — halaman sendiri (menu "Drama Cina", item pertama grup Buat).
+// Dulu mode di dalam ARKX Animasi (/generate/arkx-health); sejak PR pindah
+// menu, alur Dracin hidup di sini dan halaman Healthy kembali hanya
+// Topik + Narasi Bebas.
+// Cerita + prompt ditulis Gemini, video dibuat NexaBot Omni Flash 1.2.
+// Lip sync dan suara dialog OTOMATIS dari model video — tanpa TTS
+// terpisah, tanpa tempel audio, tanpa pemisahan suara per tokoh.
+
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import {
+  downloadNexabotResult,
+  pollNexabotJob,
+  runWithNexabotThrottleRetry,
+  saveNexabotResult,
+  submitNexabot,
+  compressForApi,
+} from '@/lib/nexabot';
+import { fileToBase64 } from '@/lib/oneover';
+import { chargeNexabotWallet, refundNexabotWallet } from '@/lib/nexabotWallet';
+import { startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks';
+import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback';
+import { concatVideosFFmpeg } from '@/lib/ffmpeg-compress';
+import { fetchVideoFile } from '@/lib/videoChunks';
+import { pastikanKarakterKonsisten } from '@/lib/omniScript';
+import {
+  DRACIN_JUMLAH_SCENE,
+  susunPromptVideoDracinBaru,
+  validasiRencanaDracin,
+  validasiSceneDracin,
+  bangunSceneDracin,
+  promptIdeCeritaDracin,
+  promptTokohDracin,
+  promptRencanaDracin,
+  promptSceneDracin,
+  promptSheetKarakterDracin,
+  type DracinCerita,
+  type DracinTokoh,
+  type DracinLokasi,
+  type DracinRencana,
+  type DracinScene,
+} from '@/lib/dracinBaru';
+import {
+  callGeminiRelay,
+  tanganiErrorApi,
+  muatStatusAiServer,
+  Type,
+  type GeminiCallInfo,
+} from '@/lib/geminiRelay';
+import { CopyButton } from '@/components/CopyButton';
+import { PageHeader, PageContent } from '@/components/layout';
+import { useAuthStore } from '@/stores/authStore';
+import { Sparkles, Loader2, Check, X, ArrowRight, Video, AlertCircle, Image as ImageIcon, List, Upload, KeyRound, Lock } from 'lucide-react';
+
+interface DracinBatchScene { scene: number; role: string; status: 'idle' | 'running' | 'done' | 'error'; url?: string; jobId?: string; error?: string }
+
+export default function DracinPage() {
+  const authToken = useAuthStore((state) => state.token);
+  const authUser = useAuthStore((state) => state.user);
+  const [appError, setAppError] = useState('');
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  // Pengaturan AI: kunci Gemini dikelola admin di System Settings (app_settings 'studio_gemini_key')
+  // dan dipanggil lewat relay /api/public/studio-ai — member tidak pernah menyimpan key sendiri.
+  // Pengaturan model di halaman ini hanya bisa diubah admin; member melihat versi read-only.
+  const pengaturanDikunci = authUser?.role !== 'admin';
+  const [aiModel, setAiModel] = useState(() => { try { return localStorage.getItem('arkxHealthModel') || 'gemini-3.1-flash-lite'; } catch { return 'gemini-3.1-flash-lite'; } });
+  const [aiServer, setAiServer] = useState<{ configured: boolean | null; loading: boolean }>({ configured: null, loading: true });
+  const [aiDailyCap, setAiDailyCap] = useState<number | null>(null);
+  const [aiUsed, setAiUsed] = useState<number | null>(null);
+  const saveAiModel = (event: React.FormEvent) => {
+    event.preventDefault();
+    try { localStorage.setItem('arkxHealthModel', aiModel.trim() || 'gemini-3.1-flash-lite'); } catch {}
+    setAiSettingsOpen(false);
+  };
+  // Status kunci server (terbuka) — dipakai untuk menampilkan aktif/belum di Pengaturan AI.
+  const loadAiStatus = useCallback(async () => {
+    const s = await muatStatusAiServer(authToken);
+    setAiServer({ configured: s.configured, loading: s.loading });
+    if (s.dailyCap != null) setAiDailyCap(s.dailyCap);
+    if (s.used != null) setAiUsed(s.used);
+  }, [authToken]);
+  useEffect(() => { void loadAiStatus(); }, [loadAiStatus]);
+
+  // Panggilan Gemini lewat relay server — wrapper tipis di atas lib bersama.
+  const callGeminiAPI = async (prompt: string, systemInstruction: string, schema: any, mediaData?: { mimeType: string, data: string }) =>
+    callGeminiRelay(prompt, systemInstruction, schema, {
+      model: aiModel.trim() || 'gemini-3.1-flash-lite',
+      authToken,
+      onCallInfo: setAiCallInfo,
+      onUsed: () => setAiUsed((u) => (u == null ? u : u + 1)),
+      onNeedAiSettings: () => setAiSettingsOpen(true),
+      mediaData,
+    });
+
+  const handleApiError = (error: any, defaultMessage: string) => tanganiErrorApi(error, defaultMessage, setAppError);
+
+  // === State Dracin (struktur BBU: 5 langkah) ===
+  const [dracinCeritas, setDracinCeritas] = useState<DracinCerita[]>([]);
+  const [dracinCerita, setDracinCerita] = useState<DracinCerita | null>(null);
+  const [dracinTokoh, setDracinTokoh] = useState<DracinTokoh[]>([]);
+  const [dracinLokasi, setDracinLokasi] = useState<DracinLokasi[]>([]);
+  const [dracinRencana, setDracinRencana] = useState<DracinRencana | null>(null);
+  const [dracinScenes, setDracinScenes] = useState<DracinScene[]>([]);
+  const [dracinSheets, setDracinSheets] = useState<{ tokoh: DracinTokoh; prompt: string }[]>([]);
+  const [dracinEpisode, setDracinEpisode] = useState(1);
+  const [loadingDracin, setLoadingDracin] = useState(false);
+  const [dracinStatus, setDracinStatus] = useState('');
+  // Pulihkan episode Dracin terakhir (judul + tokoh + lokasi) supaya
+  // "Lanjut Episode Berikutnya" tetap bisa dipakai setelah reload.
+  // Key dipertahankan dari halaman lama (arkxHealthDracinBaru) supaya
+  // episode yang sedang berjalan tidak hilang saat pindah halaman.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('arkxHealthDracinBaru');
+      if (!raw) return;
+      const tersimpan = JSON.parse(raw);
+      if (tersimpan?.cerita && Array.isArray(tersimpan?.tokoh) && tersimpan.tokoh.length) {
+        setDracinCerita(tersimpan.cerita);
+        setDracinTokoh(tersimpan.tokoh);
+        if (Array.isArray(tersimpan?.lokasi)) setDracinLokasi(tersimpan.lokasi);
+        if (Number.isFinite(Number(tersimpan?.episode))) setDracinEpisode(Math.max(1, Number(tersimpan.episode)));
+      }
+    } catch { /* riwayat rusak = mulai dari nol */ }
+  }, []);
+  const simpanRiwayatDracin = (cerita: DracinCerita, tokoh: DracinTokoh[], lokasi: DracinLokasi[], episode: number) => {
+    try {
+      localStorage.setItem('arkxHealthDracinBaru', JSON.stringify({ cerita, tokoh, lokasi, episode }));
+    } catch { /* penyimpanan lokal opsional */ }
+  };
+
+  // === State batch video (dracin-only) ===
+  const [omniAspectRatio, setOmniAspectRatio] = useState<'9:16' | '16:9'>('9:16');
+  // Foto karakter referensi (opsional): dikirim sebagai ingredient i2v yang
+  // sama ke semua scene agar wajah/pakaian karakter konsisten.
+  const [omniKarakterFoto, setOmniKarakterFoto] = useState<File | null>(null);
+  const [omniKarakterPreview, setOmniKarakterPreview] = useState('');
+  const omniKarakterPreviewRef = useRef('');
+  const omniKarakterMediaRef = useRef<{ file: File; dataUri: string } | null>(null);
+  const pilihOmniKarakterFoto = (file: File | null) => {
+    if (file && !file.type.startsWith('image/')) {
+      setAppError('Foto karakter harus berupa gambar.');
+      return;
+    }
+    if (file && file.size > 10 * 1024 * 1024) {
+      setAppError('Foto karakter maksimal 10MB.');
+      return;
+    }
+    if (omniKarakterPreviewRef.current) URL.revokeObjectURL(omniKarakterPreviewRef.current);
+    omniKarakterPreviewRef.current = file ? URL.createObjectURL(file) : '';
+    omniKarakterMediaRef.current = null;
+    setOmniKarakterFoto(file);
+    setOmniKarakterPreview(omniKarakterPreviewRef.current);
+  };
+  const [omniScenes, setOmniScenes] = useState<{ scene: number; role: string; voiceover: string; visual: string; video_prompt: string }[]>([]);
+  // Info diagnosa: model Gemini mana yang dipakai, berapa lama, atau pesan error aslinya.
+  const [aiCallInfo, setAiCallInfo] = useState<GeminiCallInfo | null>(null);
+  const [omniConfirmOpen, setOmniConfirmOpen] = useState(false);
+  const [omniBatch, setOmniBatch] = useState<DracinBatchScene[]>([]);
+  const [loadingOmniBatch, setLoadingOmniBatch] = useState(false);
+  const [mergingBatch, setMergingBatch] = useState(false);
+  const [omniBatchStatus, setOmniBatchStatus] = useState('');
+  const [omniMerged, setOmniMerged] = useState<{ url: string; scenes: number } | null>(null);
+  const mergedVideoUrlRef = useRef('');
+  const omniBatchObjectUrlsRef = useRef(new Set<string>());
+  const lupakanObjectUrlBatch = (url?: string) => {
+    if (!url || !omniBatchObjectUrlsRef.current.has(url)) return;
+    URL.revokeObjectURL(url);
+    omniBatchObjectUrlsRef.current.delete(url);
+  };
+  const clearOmniMerged = () => {
+    if (mergedVideoUrlRef.current) URL.revokeObjectURL(mergedVideoUrlRef.current);
+    mergedVideoUrlRef.current = '';
+    setOmniMerged(null);
+  };
+  useEffect(() => () => {
+    if (mergedVideoUrlRef.current) URL.revokeObjectURL(mergedVideoUrlRef.current);
+    omniBatchObjectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    omniBatchObjectUrlsRef.current.clear();
+  }, []);
+
+  // ============================================================================
+  // DRACIN — skema Gemini + handler 5 langkah (struktur BBU)
+  // ============================================================================
+  const SKEMA_IDE_DRACIN = {
+    type: Type.OBJECT,
+    properties: {
+      stories: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            title_zh: { type: Type.STRING },
+            title: { type: Type.STRING },
+            genre: { type: Type.STRING },
+            setting_en: { type: Type.STRING },
+            synopsis: { type: Type.STRING },
+          },
+          required: ['title_zh', 'title', 'genre', 'setting_en', 'synopsis'],
+        },
+      },
+    },
+    required: ['stories'],
+  };
+  const SKEMA_TOKOH_DRACIN = {
+    type: Type.OBJECT,
+    properties: {
+      characters: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            nama: { type: Type.STRING },
+            nama_zh: { type: Type.STRING },
+            peran: { type: Type.STRING },
+            umur: { type: Type.NUMBER },
+            sifat: { type: Type.ARRAY, items: { type: Type.STRING } },
+            penampilan_en: { type: Type.STRING },
+            outfit_en: { type: Type.STRING },
+          },
+          required: ['nama', 'nama_zh', 'peran', 'umur', 'sifat', 'penampilan_en', 'outfit_en'],
+        },
+      },
+    },
+    required: ['characters'],
+  };
+  const SKEMA_RENCANA_DRACIN = {
+    type: Type.OBJECT,
+    properties: {
+      logline: { type: Type.STRING },
+      locations: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            id: { type: Type.STRING },
+            name: { type: Type.STRING },
+            description_en: { type: Type.STRING },
+          },
+          required: ['id', 'name', 'description_en'],
+        },
+      },
+      scenes: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            no: { type: Type.NUMBER },
+            location_id: { type: Type.STRING },
+            cast: { type: Type.ARRAY, items: { type: Type.STRING } },
+            beat: { type: Type.STRING },
+            purpose: { type: Type.STRING },
+          },
+          required: ['no', 'location_id', 'cast', 'beat', 'purpose'],
+        },
+      },
+    },
+    required: ['logline', 'locations', 'scenes'],
+  };
+  const SKEMA_SCENE_DRACIN = {
+    type: Type.OBJECT,
+    properties: {
+      scenes: {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            no: { type: Type.NUMBER },
+            shot_en: { type: Type.STRING },
+            blocking_en: { type: Type.STRING },
+            beats: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  start: { type: Type.NUMBER },
+                  end: { type: Type.NUMBER },
+                  en: { type: Type.STRING },
+                },
+                required: ['start', 'end', 'en'],
+              },
+            },
+            lines: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  who: { type: Type.STRING },
+                  start: { type: Type.NUMBER },
+                  end: { type: Type.NUMBER },
+                  text: { type: Type.STRING },
+                  delivery_en: { type: Type.STRING },
+                },
+                required: ['who', 'start', 'end', 'text'],
+              },
+            },
+            end_state_en: { type: Type.STRING },
+          },
+          required: ['no', 'shot_en', 'blocking_en', 'beats', 'lines', 'end_state_en'],
+        },
+      },
+    },
+    required: ['scenes'],
+  };
+
+  const cekKunciDracin = (): boolean => {
+    if (aiServer.configured === false) {
+      setAiSettingsOpen(true);
+      setAppError('Kunci Gemini server belum diisi admin. Hubungi admin — fitur generasi belum bisa dipakai.');
+      return false;
+    }
+    return true;
+  };
+
+  const buatIdeCeritaDracin = async () => {
+    if (loadingDracin) return;
+    setAppError('');
+    if (!cekKunciDracin()) return;
+    setLoadingDracin(true);
+    setDracinStatus('Menulis 10 ide cerita…');
+    try {
+      const parsed = await callGeminiAPI(promptIdeCeritaDracin(), 'Kamu penulis naskah drama mikro Cina. Output JSON sesuai skema.', SKEMA_IDE_DRACIN);
+      const daftar: DracinCerita[] = (Array.isArray(parsed?.stories) ? parsed.stories : [])
+        .map((s: any) => ({
+          judulZh: String(s?.title_zh || ''),
+          judul: String(s?.title || ''),
+          genre: String(s?.genre || ''),
+          settingEn: String(s?.setting_en || ''),
+          sinopsis: String(s?.synopsis || ''),
+        }))
+        .filter((s) => s.judulZh && s.sinopsis);
+      if (daftar.length < 6) throw new Error('Gemini tidak mengembalikan cukup ide cerita. Coba lagi.');
+      setDracinCeritas(daftar);
+    } catch (e) {
+      handleApiError(e, 'Gagal membuat ide cerita Dracin.');
+    } finally {
+      setLoadingDracin(false);
+      setDracinStatus('');
+    }
+  };
+
+  const pilihCeritaDracin = (cerita: DracinCerita) => {
+    setDracinCerita(cerita);
+    setDracinTokoh([]);
+    setDracinLokasi([]);
+    setDracinRencana(null);
+    setDracinScenes([]);
+    setDracinSheets([]);
+    setDracinEpisode(1);
+    setOmniScenes([]);
+  };
+
+  const buatTokohDracin = async () => {
+    if (!dracinCerita || loadingDracin) return;
+    setAppError('');
+    if (!cekKunciDracin()) return;
+    setLoadingDracin(true);
+    setDracinStatus('Menyusun karakter…');
+    try {
+      const parsed = await callGeminiAPI(promptTokohDracin(dracinCerita), 'Kamu casting director drama mikro Cina. Output JSON sesuai skema.', SKEMA_TOKOH_DRACIN);
+      const daftar: DracinTokoh[] = (Array.isArray(parsed?.characters) ? parsed.characters : [])
+        .slice(0, 3)
+        .map((c: any, i: number) => ({
+          id: (`c${i + 1}`) as DracinTokoh['id'],
+          nama: String(c?.nama || ''),
+          namaZh: String(c?.nama_zh || ''),
+          peran: String(c?.peran || ''),
+          umur: Number(c?.umur) || 0,
+          sifat: Array.isArray(c?.sifat) ? c.sifat.map((s: any) => String(s)) : [],
+          penampilanEn: String(c?.penampilan_en || ''),
+          outfitEn: String(c?.outfit_en || ''),
+        }))
+        .filter((t) => t.nama && t.penampilanEn);
+      if (daftar.length < 2) throw new Error('Gemini tidak mengembalikan cukup karakter. Coba lagi.');
+      setDracinTokoh(daftar);
+      setDracinRencana(null);
+      setDracinScenes([]);
+      setDracinSheets([]);
+      setOmniScenes([]);
+    } catch (e) {
+      handleApiError(e, 'Gagal membuat karakter Dracin.');
+    } finally {
+      setLoadingDracin(false);
+      setDracinStatus('');
+    }
+  };
+
+  // Edit karakter manual: rencana & scene yang sudah dibuat tidak berlaku
+  // lagi (tokoh berubah), jadi ikut direset supaya tidak ada prompt basi.
+  const ubahTokohDracin = (id: string, patch: Partial<DracinTokoh>) => {
+    setDracinTokoh((sebelum) => sebelum.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+    setDracinRencana(null);
+    setDracinScenes([]);
+    setDracinSheets([]);
+    setOmniScenes([]);
+  };
+
+  const buatSheetDracin = () => {
+    if (!dracinCerita || !dracinTokoh.length) return;
+    setDracinSheets(dracinTokoh.map((t) => ({ tokoh: t, prompt: promptSheetKarakterDracin(t, dracinCerita) })));
+  };
+
+  // Petakan scene Dracin ke pipeline scene (omniScenes): video_prompt sudah
+  // final dari susunPromptVideoDracinBaru, voiceover hanya gabungan teks
+  // dialog untuk label UI (bukan untuk TTS).
+  const petakanSceneDracinKeOmni = (scenes: DracinScene[], rencana: DracinRencana) => {
+    setOmniScenes(scenes.map((s) => {
+      const lokasi = rencana.locations.find((l) => l.id === s.locationId);
+      const dialog = s.lines.map((l) => {
+        const pembicara = dracinTokoh.find((t) => t.id === l.who);
+        return `${pembicara ? pembicara.nama : l.who}: "${l.text}"`;
+      }).join(' ');
+      return {
+        scene: s.no,
+        role: s.purpose || (s.no === 1 ? 'Hook' : s.no === DRACIN_JUMLAH_SCENE ? 'Cliffhanger' : 'Drama'),
+        voiceover: dialog,
+        visual: s.beat,
+        video_prompt: susunPromptVideoDracinBaru(s, lokasi, dracinTokoh, omniAspectRatio),
+      };
+    }));
+  };
+
+  // Tulis satu batch scene (maks 5) + validasi + ulang sekali bila ada
+  // scene yang tidak valid, mengikuti pola BBU (writeScenes).
+  const tulisSceneDracinBatch = async (nomor: number[], rencana: DracinRencana, akhirSebelumnya: string): Promise<DracinScene[]> => {
+    const tulisSekali = async (daftar: number[], catatan?: string) => {
+      const parsed = await callGeminiAPI(
+        promptSceneDracin(dracinCerita as DracinCerita, dracinTokoh, rencana, daftar, akhirSebelumnya, catatan),
+        'Kamu penulis prompt produksi drama mikro Cina hasil AI. Output JSON sesuai skema. Dialog HANYA Bahasa Indonesia, percakapan langsung antar tokoh, bukan narasi penjelasan.',
+        SKEMA_SCENE_DRACIN,
+      );
+      const mentah = Array.isArray(parsed?.scenes) ? parsed.scenes : [];
+      const jadi: DracinScene[] = [];
+      const gagal: number[] = [];
+      const catatanBaru: string[] = [];
+      daftar.forEach((no) => {
+        const rencanaScene = rencana.scenes.find((s) => s.no === no);
+        if (!rencanaScene) return;
+        const item = mentah.find((m: any) => Number(m?.no) === no);
+        const scene = bangunSceneDracin(item, rencanaScene);
+        if (!scene) {
+          gagal.push(no);
+          catatanBaru.push(`Scene ${no}: data scene tidak lengkap`);
+          return;
+        }
+        const masalah = validasiSceneDracin(scene);
+        if (masalah.length) {
+          gagal.push(no);
+          catatanBaru.push(`Scene ${no}: ${masalah.join('; ')}`);
+        } else {
+          jadi.push(scene);
+        }
+      });
+      return { jadi, gagal, catatanBaru };
+    };
+    const pertama = await tulisSekali(nomor);
+    if (!pertama.gagal.length) return pertama.jadi.sort((a, b) => a.no - b.no);
+    const kedua = await tulisSekali(pertama.gagal, pertama.catatanBaru.join('\n'));
+    if (kedua.gagal.length) {
+      throw new Error(`Scene ${kedua.gagal.join(', ')} masih belum valid setelah diperbaiki — tekan "Buat prompt video" lagi.`);
+    }
+    return [...pertama.jadi, ...kedua.jadi].sort((a, b) => a.no - b.no);
+  };
+
+  const buatSceneDracin = async () => {
+    if (!dracinCerita || !dracinTokoh.length || loadingDracin) {
+      if (!dracinCerita) setAppError('Pilih cerita Dracin dulu (langkah 1).');
+      else if (!dracinTokoh.length) setAppError('Buat karakter Dracin dulu (langkah 2).');
+      return;
+    }
+    setAppError('');
+    if (!cekKunciDracin()) return;
+    setLoadingDracin(true);
+    const mulai = Date.now();
+    setDracinStatus('Menyusun rencana 6 scene…');
+    const detak = setInterval(() => setDracinStatus(`${Math.round((Date.now() - mulai) / 1000)} detik`), 1000);
+    try {
+      let rencana = dracinRencana;
+      if (!rencana) {
+        const parsed = await callGeminiAPI(promptRencanaDracin(dracinCerita, dracinTokoh), 'Kamu head writer drama mikro Cina hasil AI. Output JSON sesuai skema.', SKEMA_RENCANA_DRACIN);
+        const kandidat: DracinRencana = {
+          logline: String(parsed?.logline || ''),
+          locations: (Array.isArray(parsed?.locations) ? parsed.locations : []).map((l: any) => ({
+            id: String(l?.id || ''),
+            nama: String(l?.name || ''),
+            descriptionEn: String(l?.description_en || ''),
+          })),
+          scenes: (Array.isArray(parsed?.scenes) ? parsed.scenes : []).map((s: any) => ({
+            no: Number(s?.no) || 0,
+            locationId: String(s?.location_id || ''),
+            cast: Array.isArray(s?.cast) ? s.cast.map((x: any) => String(x)) : [],
+            beat: String(s?.beat || ''),
+            purpose: String(s?.purpose || ''),
+          })),
+        };
+        const masalah = validasiRencanaDracin(kandidat, dracinTokoh);
+        if (masalah.length) throw new Error(`Rencana cerita belum valid: ${masalah.slice(0, 3).join('; ')}`);
+        rencana = kandidat;
+        setDracinRencana(rencana);
+        setDracinLokasi(rencana.locations);
+      }
+      setDracinStatus('Menulis scene 1–3…');
+      const batch1 = await tulisSceneDracinBatch([1, 2, 3], rencana, '');
+      setDracinStatus('Menulis scene 4–6…');
+      const akhir3 = batch1.find((s) => s.no === 3)?.endStateEn || '';
+      const batch2 = await tulisSceneDracinBatch([4, 5, 6], rencana, akhir3);
+      const semua = [...batch1, ...batch2].sort((a, b) => a.no - b.no);
+      setDracinScenes(semua);
+      petakanSceneDracinKeOmni(semua, rencana);
+      simpanRiwayatDracin(dracinCerita, dracinTokoh, rencana.locations, dracinEpisode);
+    } catch (e) {
+      handleApiError(e, 'Gagal membuat prompt video Dracin.');
+    } finally {
+      clearInterval(detak);
+      setLoadingDracin(false);
+      setDracinStatus('');
+    }
+  };
+
+  // Lanjut episode: judul + tokoh + lokasi DIKUNCI, Gemini merencanakan
+  // 6 scene baru yang lanjut dari frame akhir episode sebelumnya.
+  const lanjutEpisodeDracin = async () => {
+    if (!dracinCerita || !dracinTokoh.length || loadingDracin) return;
+    const terakhir = dracinScenes[dracinScenes.length - 1];
+    if (!terakhir) {
+      setAppError('Buat episode Dracin dulu sebelum lanjut ke episode berikutnya.');
+      return;
+    }
+    setAppError('');
+    if (!cekKunciDracin()) return;
+    setLoadingDracin(true);
+    const episodeBaru = dracinEpisode + 1;
+    setDracinStatus(`Menyusun rencana Episode ${episodeBaru}…`);
+    try {
+      const parsed = await callGeminiAPI(
+        promptRencanaDracin(dracinCerita, dracinTokoh, { episodeSebelumnya: dracinEpisode, akhirSebelumnya: terakhir.endStateEn }),
+        'Kamu head writer drama mikro Cina hasil AI. Output JSON sesuai skema.',
+        SKEMA_RENCANA_DRACIN,
+      );
+      const rencana: DracinRencana = {
+        logline: String(parsed?.logline || ''),
+        locations: (Array.isArray(parsed?.locations) ? parsed.locations : []).map((l: any) => ({
+          id: String(l?.id || ''),
+          nama: String(l?.name || ''),
+          descriptionEn: String(l?.description_en || ''),
+        })),
+        scenes: (Array.isArray(parsed?.scenes) ? parsed.scenes : []).map((s: any) => ({
+          no: Number(s?.no) || 0,
+          locationId: String(s?.location_id || ''),
+          cast: Array.isArray(s?.cast) ? s.cast.map((x: any) => String(x)) : [],
+          beat: String(s?.beat || ''),
+          purpose: String(s?.purpose || ''),
+        })),
+      };
+      const masalah = validasiRencanaDracin(rencana, dracinTokoh);
+      if (masalah.length) throw new Error(`Rencana episode lanjutan belum valid: ${masalah.slice(0, 3).join('; ')}`);
+      setDracinRencana(rencana);
+      setDracinLokasi(rencana.locations);
+      setDracinStatus(`Menulis scene Episode ${episodeBaru}…`);
+      const batch1 = await tulisSceneDracinBatch([1, 2, 3], rencana, terakhir.endStateEn);
+      const batch2 = await tulisSceneDracinBatch([4, 5, 6], rencana, batch1.find((s) => s.no === 3)?.endStateEn || '');
+      const semua = [...batch1, ...batch2].sort((a, b) => a.no - b.no);
+      setDracinScenes(semua);
+      setDracinEpisode(episodeBaru);
+      clearOmniMerged();
+      setOmniBatch([]);
+      petakanSceneDracinKeOmni(semua, rencana);
+      simpanRiwayatDracin(dracinCerita, dracinTokoh, rencana.locations, episodeBaru);
+    } catch (e) {
+      handleApiError(e, 'Gagal membuat episode lanjutan Dracin.');
+    } finally {
+      setLoadingDracin(false);
+      setDracinStatus('');
+    }
+  };
+
+  // ============================================================================
+  // BATCH VIDEO — dracin-only: 1 video NexaBot Omni Flash 1.2 per scene,
+  // lalu gabung via ffmpeg. Prompt video sudah final (dialog + lip sync
+  // otomatis dari model video). Tanpa TTS, tanpa tempel audio, tanpa
+  // subtitle, tanpa musik — audio bawaan model dipertahankan.
+  // ============================================================================
+  const generateDracinBatch = () => {
+    if (loadingOmniBatch || loadingDracin) return;
+    if (omniScenes.length === 0) return;
+    setAppError('');
+    if (!authToken) {
+      setAppError('Login dulu untuk membuat video dengan saldo NexaBot.');
+      return;
+    }
+    setOmniConfirmOpen(true);
+  };
+
+  // Satu job video dari sebuah prompt scene (charge → submit → poll → save).
+  // Mengurus saldonya sendiri: di-refund bila gagal.
+  const runDracinBatchScene = async (videoPrompt: string, onStatus: (msg: string) => void, karakterMedia?: string): Promise<{ url: string; jobId: string }> => {
+    const token = authToken;
+    if (!token) throw new Error('Login dulu untuk membuat video dengan saldo NexaBot.');
+    const admin = authUser?.role === 'admin';
+    let tiketPotong: number | null = null;
+    let jobTerakhir = '';
+    try {
+      if (!admin) {
+        onStatus('Memotong saldo NexaBot…');
+        const potong = await chargeNexabotWallet(token, karakterMedia ? 'i2v' : 't2v');
+        tiketPotong = potong.usageId ?? null;
+      }
+      const url = await runNexabotJobWithSessionFallback<string>(
+        async (auth, via) => {
+          onStatus(`Mengirim prompt scene ke NexaBot (${via})…`);
+          const submit = await runWithNexabotThrottleRetry(
+            () =>
+              submitNexabot(
+                {
+                  // Ada foto karakter → i2v ingredient agar karakter sama di
+                  // semua scene.
+                  mode: karakterMedia ? 'i2v' : 't2v',
+                  prompt: videoPrompt,
+                  // Upstream: ratio 1 = 16:9, 2 = 9:16.
+                  ratio: omniAspectRatio === '9:16' ? 2 : 1,
+                  resolution: 720,
+                  duration: 15,
+                  ...(karakterMedia ? { media: [karakterMedia] } : {}),
+                },
+                auth,
+                {
+                  onRetry: ({ status, delayMs, message }) => {
+                    onStatus(`${message}${status ? ` (HTTP ${status})` : ''} — submit diulang dalam ${Math.ceil(delayMs / 1000)}s…`);
+                  }
+                }
+              ),
+            {
+              onThrottle: (waitSeconds) => onStatus(`Server NexaBot dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis…`),
+            }
+          );
+          if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot gagal membuat job video.');
+          jobTerakhir = submit.jobId;
+
+          onStatus('Video sedang dibuat NexaBot (biasanya 1-3 menit)…');
+          await pollNexabotJob(
+            submit.jobId,
+            auth,
+            (msg) => onStatus(msg),
+            {
+              onRetry: ({ status, delayMs, message }) => {
+                onStatus(`${message}${status ? ` (HTTP ${status})` : ''} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s…`);
+              }
+            }
+          );
+
+          onStatus('Menyimpan video ke server…');
+          const saved = await saveNexabotResult(submit.jobId, auth, `dracin-${submit.jobId}.mp4`);
+          if (saved.ok && saved.url) return saved.url;
+
+          const unduh = await downloadNexabotResult(submit.jobId, auth);
+          if (!unduh.ok || !unduh.url) throw new Error(unduh.error || 'Hasil video NexaBot tidak bisa diunduh.');
+          return unduh.url;
+        },
+        {
+          master: true,
+          ticket: tiketPotong,
+          hooks: {
+            log: (msg, level) => console.log('[dracin/batch]', level || 'info', msg),
+            notify: () => {}
+          }
+        }
+      );
+      return { url, jobId: jobTerakhir };
+    } catch (error: any) {
+      if (tiketPotong != null && !admin) await refundNexabotWallet(token, tiketPotong).catch(() => null);
+      throw error;
+    }
+  };
+
+  const mergeBatchVideos = async (urls: string[]) => {
+    if (urls.length < 2) return;
+    setMergingBatch(true);
+    setAppError('');
+    try {
+      const files: File[] = [];
+      for (let i = 0; i < urls.length; i++) {
+        setOmniBatchStatus(`Mengunduh scene ${i + 1}/${urls.length} untuk digabung…`);
+        files.push(await fetchVideoFile(urls[i], `scene_${i + 1}.mp4`));
+      }
+      setOmniBatchStatus('Menggabungkan semua scene via ffmpeg…');
+      const merged = await concatVideosFFmpeg(files, (msg) => setOmniBatchStatus(msg));
+      const mergedUrl = URL.createObjectURL(merged);
+      if (mergedVideoUrlRef.current) URL.revokeObjectURL(mergedVideoUrlRef.current);
+      mergedVideoUrlRef.current = mergedUrl;
+      setOmniMerged({ url: mergedUrl, scenes: urls.length });
+      setOmniBatchStatus(`Gabungan ${urls.length} scene selesai — ${urls.length * 15} detik.`);
+    } catch (e: any) {
+      setAppError(`Video per scene berhasil dibuat, tetapi gagal digabung: ${e?.message || e}. Masing-masing scene bisa diunduh terpisah di bawah.`);
+      setOmniBatchStatus('');
+    } finally {
+      setMergingBatch(false);
+    }
+  };
+
+  // Loop berurutan atas index scene yang diminta; gabung otomatis bila SEMUA
+  // scene berhasil (termasuk hasil retry). State di-update papan ke papan.
+  const runDracinBatchLoop = async (indexes: number[], base: DracinBatchScene[]) => {
+    const total = omniScenes.length;
+    const next = base.map(b => ({ ...b }));
+    // Foto karakter disiapkan (kompres + base64) sekali sebelum scene pertama
+    // dipotong saldonya; gagal di sini = belum ada potongan. Dracin memakai
+    // foto yang sama sebagai ingredient i2v di semua scene.
+    let karakterMedia: string | undefined;
+    if (omniKarakterFoto) {
+      try {
+        if (omniKarakterMediaRef.current?.file === omniKarakterFoto) {
+          karakterMedia = omniKarakterMediaRef.current.dataUri;
+        } else {
+          setOmniBatchStatus('Menyiapkan foto karakter referensi…');
+          karakterMedia = await fileToBase64(await compressForApi(omniKarakterFoto));
+          omniKarakterMediaRef.current = { file: omniKarakterFoto, dataUri: karakterMedia };
+        }
+      } catch (e: any) {
+        setAppError(`Foto karakter gagal disiapkan (${e?.message || e}). Hapus foto karakter atau coba foto lain.`);
+        setLoadingOmniBatch(false);
+        return;
+      }
+    }
+    const taskId = startGenerationTask({
+      page: 'dracin',
+      model: 'Omni Flash 1.2 (video per scene)',
+      prompt: dracinCerita?.judul || 'Dracin',
+      provider: 'nexabot',
+    });
+    try {
+      for (const i of indexes) {
+        const scene = omniScenes[i];
+        if (!scene) continue;
+        next[i] = { ...next[i], status: 'running', error: undefined };
+        setOmniBatch([...next]);
+        try {
+          // Prompt video sudah final (dialog + lip sync otomatis dari model
+          // video). Tanpa TTS, tanpa tempel audio, tanpa subtitle, tanpa
+          // musik — audio bawaan model dipertahankan.
+          const promptDasar = scene.video_prompt;
+          const promptVideo = karakterMedia ? pastikanKarakterKonsisten(promptDasar) : promptDasar;
+          const hasil = await runDracinBatchScene(
+            promptVideo,
+            (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
+            karakterMedia,
+          );
+          next[i] = { ...next[i], status: 'done', url: hasil.url, jobId: hasil.jobId, error: undefined };
+        } catch (e: any) {
+          next[i] = { ...next[i], status: 'error', error: e?.message || 'Gagal membuat video.' };
+        }
+        setOmniBatch([...next]);
+      }
+      const doneUrls = next.filter(b => b.status === 'done' && b.url).map(b => b.url as string);
+      if (doneUrls.length === total && total >= 2) {
+        await mergeBatchVideos(doneUrls);
+      } else if (doneUrls.length === total) {
+        setOmniBatchStatus('Scene selesai — unduh hasilnya di bawah.');
+      } else {
+        setOmniBatchStatus(`${doneUrls.length}/${total} scene berhasil. Ulangi scene yang gagal, atau gabungkan ${doneUrls.length} scene yang jadi (minimal 2).`);
+      }
+    } finally {
+      removeActiveTask(taskId);
+      setLoadingOmniBatch(false);
+    }
+  };
+
+  const confirmDracinBatch = async () => {
+    if (loadingOmniBatch) return;
+    setOmniConfirmOpen(false);
+    setLoadingOmniBatch(true);
+    setAppError('');
+    clearOmniMerged();
+    omniBatchObjectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    omniBatchObjectUrlsRef.current.clear();
+    setOmniBatch(omniScenes.map((s) => ({ scene: s.scene, role: s.role, status: 'idle' as const })));
+    const base = omniScenes.map((s) => ({ scene: s.scene, role: s.role, status: 'idle' as const }));
+    await runDracinBatchLoop(omniScenes.map((_, i) => i), base);
+  };
+
+  const retryFailedScenes = async () => {
+    if (loadingOmniBatch) return;
+    const failedIdx = omniBatch.map((b, i) => (b.status === 'error' ? i : -1)).filter((i) => i >= 0);
+    if (failedIdx.length === 0) return;
+    setLoadingOmniBatch(true);
+    setAppError('');
+    await runDracinBatchLoop(failedIdx, omniBatch);
+  };
+
+  return (
+    <PageContent>
+      <PageHeader
+        eyebrow="Drama Cina · 6 scene × 15 detik"
+        title="Drama Cina"
+        desc="Pilih cerita, susun karakter, lalu Gemini menulis prompt video per adegan — lokasi dikunci, dialog ber-timestamp, lip sync otomatis dari model video (NexaBot Omni Flash 1.2)."
+        actions={
+          <button
+            type="button"
+            onClick={() => { void loadAiStatus(); setAiSettingsOpen(true); }}
+            className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-bold transition-all border-amber-200 bg-amber-50 text-amber-700"
+            title={aiServer.configured ? 'Kunci Gemini server aktif — fitur generasi siap' : 'Kunci Gemini server belum diisi admin'}
+          >
+            <KeyRound className="w-4 h-4" />
+            {aiServer.configured ? 'Gemini: Aktif' : 'Gemini: Belum aktif'}
+          </button>
+        }
+      />
+
+      {appError && (
+        <div className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-700 shadow-sm">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+          <p className="text-sm font-medium">{appError}</p>
+        </div>
+      )}
+
+      <div className="space-y-6">
+        <div className="workspace-panel bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6">
+            <div>
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-100 text-xs font-bold mb-4">NEXABOT · OMNI FLASH 1.2</div>
+              <h2 className="text-2xl font-bold text-slate-900 mb-2">Drama Cina · 6 scene × 15 detik.</h2>
+              <p className="text-sm font-medium text-slate-500 leading-relaxed">Pilih cerita, susun karakter, lalu Gemini menulis prompt video per adegan — lokasi dikunci, dialog ber-timestamp, lip sync otomatis dari model video (NexaBot Omni Flash 1.2).</p>
+            </div>
+            <div className="shrink-0 rounded-xl bg-indigo-50 border border-indigo-100 px-5 py-3 text-center">
+              <div className="text-3xl font-extrabold text-indigo-700">15<span className="text-sm ml-1">detik</span></div>
+              <div className="text-xs font-semibold text-indigo-500 mt-1">per scene · 6 scene</div>
+            </div>
+          </div>
+
+          <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 mb-6 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600">
+            <span><strong className="text-slate-800">Model:</strong> <code>NexaBot · Omni Flash 1.2</code></span>
+            <span><strong className="text-slate-800">API:</strong> Relay NexaBot (t2v/i2v)</span>
+            <span><strong className="text-slate-800">Output:</strong> MP4 · 720p · audio native</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mb-6">
+            <div>
+              <label htmlFor="dracin-aspect" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Format Video</label>
+              <select id="dracin-aspect" value={omniAspectRatio} onChange={e => setOmniAspectRatio(e.target.value as '9:16' | '16:9')} disabled={loadingOmniBatch || mergingBatch} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-bold focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 cursor-pointer">
+                <option value="9:16">Vertikal 9:16 · Reels / Shorts</option>
+                <option value="16:9">Landscape 16:9 · YouTube</option>
+              </select>
+            </div>
+            <div>
+              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Episode</span>
+              <p className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-bold">6 scene × 15 detik = 90 detik per episode</p>
+              <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Dialog Bahasa Indonesia, satu pembicara dalam satu waktu.</p>
+            </div>
+          </div>
+
+          <div className="mb-5 space-y-6">
+            {/* Langkah 1 — Cerita */}
+            <div>
+              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Langkah 1 · Cerita</span>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={buatIdeCeritaDracin} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-bold px-4 py-2.5">
+                  {loadingDracin ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                  {dracinCeritas.length ? 'Buat 10 cerita baru' : 'Buat 10 cerita'}
+                </button>
+                {dracinCerita && <span className="inline-flex items-center rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">Terpilih: {dracinCerita.judul}</span>}
+              </div>
+              {dracinCeritas.length > 0 && (
+                <div className="grid gap-2 mt-3">
+                  {dracinCeritas.map((cerita) => {
+                    const terpilih = dracinCerita?.judulZh === cerita.judulZh;
+                    return (
+                      <div key={cerita.judulZh} className={`rounded-xl border p-3 ${terpilih ? 'border-indigo-400 bg-indigo-50' : 'border-slate-200 bg-slate-50'}`}>
+                        <p className="text-sm font-extrabold text-slate-900">{cerita.judulZh} · {cerita.judul}</p>
+                        <p className="text-[11px] font-bold text-indigo-600 mt-0.5">{cerita.genre}</p>
+                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">{cerita.sinopsis}</p>
+                        <button type="button" onClick={() => pilihCeritaDracin(cerita)} disabled={loadingDracin} className="mt-2 text-xs font-bold text-indigo-600 hover:text-indigo-800 disabled:opacity-50">{terpilih ? 'Cerita terpilih' : 'Pilih cerita ini'}</button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            {/* Langkah 2 — Karakter */}
+            <div>
+              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Langkah 2 · Karakter (maks 3)</span>
+              <button type="button" onClick={buatTokohDracin} disabled={!dracinCerita || loadingDracin || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 text-sm font-bold px-4 py-2.5">
+                {loadingDracin ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                {dracinTokoh.length ? 'Buat ulang karakter' : 'Buat karakter otomatis'}
+              </button>
+              {!dracinCerita && <p className="text-[11px] text-slate-400 mt-1.5">Pilih cerita dulu di langkah 1.</p>}
+              {dracinTokoh.length > 0 && (
+                <div className="grid gap-3 mt-3">
+                  {dracinTokoh.map((tokoh) => (
+                    <div key={tokoh.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3 grid gap-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block"><span className="text-[11px] font-bold text-slate-500">Nama</span><input type="text" value={tokoh.nama} onChange={e => ubahTokohDracin(tokoh.id, { nama: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm font-bold text-slate-900" /></label>
+                        <label className="block"><span className="text-[11px] font-bold text-slate-500">Nama Cina</span><input type="text" value={tokoh.namaZh} onChange={e => ubahTokohDracin(tokoh.id, { namaZh: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm font-bold text-slate-900" /></label>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block"><span className="text-[11px] font-bold text-slate-500">Peran</span><input type="text" value={tokoh.peran} onChange={e => ubahTokohDracin(tokoh.id, { peran: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900" /></label>
+                        <label className="block"><span className="text-[11px] font-bold text-slate-500">Umur</span><input type="number" min={1} max={99} value={tokoh.umur || ''} onChange={e => ubahTokohDracin(tokoh.id, { umur: Number(e.target.value) || 0 })} disabled={loadingDracin} className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900" /></label>
+                      </div>
+                      <label className="block"><span className="text-[11px] font-bold text-slate-500">Sifat (pisah dengan koma)</span><input type="text" value={tokoh.sifat.join(', ')} onChange={e => ubahTokohDracin(tokoh.id, { sifat: e.target.value.split(',').map(s => s.trim()).filter(Boolean) })} disabled={loadingDracin} className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900" /></label>
+                      <label className="block"><span className="text-[11px] font-bold text-slate-500">Penampilan (EN, untuk image generator)</span><textarea value={tokoh.penampilanEn} onChange={e => ubahTokohDracin(tokoh.id, { penampilanEn: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 resize-y min-h-[64px]" /></label>
+                      <label className="block"><span className="text-[11px] font-bold text-slate-500">Outfit (EN, untuk image generator)</span><textarea value={tokoh.outfitEn} onChange={e => ubahTokohDracin(tokoh.id, { outfitEn: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 resize-y min-h-[64px]" /></label>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            {/* Langkah 3 — Pengaturan + foto referensi */}
+            <div>
+              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Langkah 3 · Pengaturan</span>
+              <p className="text-xs text-slate-500 leading-relaxed">Tetap 6 scene × 15 detik = 90 detik per episode. Format video mengikuti pilihan di atas ({omniAspectRatio}). Dialog Bahasa Indonesia, satu pembicara dalam satu waktu.</p>
+              <div className="mt-3">
+                <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Foto Karakter Konsisten (opsional)</span>
+                {omniKarakterFoto ? (
+                  <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                    <img src={omniKarakterPreview} alt="Foto karakter referensi" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold text-slate-800">{omniKarakterFoto.name}</p>
+                      <p className="text-[11px] text-slate-500 leading-relaxed">Karakter ini dipakai sama di semua scene (wajah, rambut, pakaian).</p>
+                    </div>
+                    <button type="button" onClick={() => pilihOmniKarakterFoto(null)} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Hapus</button>
+                  </div>
+                ) : (
+                  <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-indigo-300">
+                    <Upload className="h-5 w-5 shrink-0 text-slate-400" />
+                    <span>
+                      <span className="block text-sm font-bold text-slate-800">Upload foto karakter</span>
+                      <span className="block text-[11px] text-slate-500 leading-relaxed">Satu foto wajah/karakter jelas. Semua scene memakai karakter yang sama. Tanpa foto, karakter dibuat bebas oleh AI.</span>
+                    </span>
+                    <input type="file" accept="image/*" className="hidden" disabled={loadingDracin || loadingOmniBatch || mergingBatch} onChange={e => pilihOmniKarakterFoto(e.target.files?.[0] || null)} />
+                  </label>
+                )}
+              </div>
+            </div>
+            {/* Langkah 4 — Character sheet */}
+            <div>
+              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Langkah 4 · Character Sheet</span>
+              <button type="button" onClick={buatSheetDracin} disabled={!dracinTokoh.length || loadingDracin} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 text-sm font-bold px-4 py-2.5">
+                <ImageIcon className="w-4 h-4" />
+                {dracinSheets.length ? 'Buat ulang prompt sheet' : 'Buat prompt character sheet'}
+              </button>
+              <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Satu prompt untuk satu gambar 16:9 per karakter. Buat gambarnya, simpan, lalu upload sebagai foto referensi di langkah 3.</p>
+              {dracinSheets.length > 0 && (
+                <div className="grid gap-2 mt-3">
+                  {dracinSheets.map(({ tokoh, prompt }) => (
+                    <div key={tokoh.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                      <p className="text-sm font-extrabold text-slate-900">{tokoh.nama} ({tokoh.namaZh})</p>
+                      <p className="text-xs text-emerald-700 font-mono bg-emerald-50 p-3 rounded-xl border border-emerald-100 leading-relaxed mt-2 whitespace-pre-wrap">{prompt}</p>
+                      <div className="mt-2"><CopyButton text={prompt} label={`Copy prompt ${tokoh.nama}`} className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-4 py-2 rounded-xl" /></div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            {/* Langkah 5 — Prompt video */}
+            <div>
+              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Langkah 5 · Prompt Video (6 scene)</span>
+              <button type="button" onClick={buatSceneDracin} disabled={!dracinCerita || !dracinTokoh.length || loadingDracin || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-bold px-4 py-2.5">
+                {loadingDracin ? <Loader2 className="w-4 h-4 animate-spin" /> : <List className="w-4 h-4" />}
+                {loadingDracin ? (dracinStatus || 'Menyusun…') : dracinScenes.length ? 'Buat ulang prompt video 6 scene' : 'Buat prompt video 6 scene'}
+              </button>
+              {dracinRencana && <p className="text-xs text-slate-500 mt-2 leading-relaxed">Inti cerita: <strong className="text-slate-800">{dracinRencana.logline}</strong></p>}
+              {dracinScenes.length > 0 && (
+                <div className="grid gap-3 mt-3">
+                  {dracinScenes.map((scene) => {
+                    const lokasi = dracinLokasi.find((l) => l.id === scene.locationId);
+                    return (
+                      <div key={scene.no} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                        <p className="text-sm font-extrabold text-slate-900">Scene {scene.no} · {scene.purpose}</p>
+                        <p className="text-[11px] font-bold text-indigo-600 mt-0.5">Lokasi: {lokasi?.nama || scene.locationId}</p>
+                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">{scene.beat}</p>
+                        <div className="mt-2 space-y-1">
+                          {scene.beats.map((b, i) => (
+                            <p key={i} className="text-xs text-slate-600 leading-relaxed"><span className="font-mono font-bold text-slate-800">{Number.isInteger(b.start) ? b.start : b.start.toFixed(1)}–{Number.isInteger(b.end) ? b.end : b.end.toFixed(1)} dtk:</span> {b.en}</p>
+                          ))}
+                        </div>
+                        {scene.lines.length > 0 && (
+                          <div className="mt-2 space-y-1">
+                            {scene.lines.map((l, i) => {
+                              const pembicara = dracinTokoh.find((t) => t.id === l.who);
+                              return (
+                                <p key={i} className="text-xs leading-relaxed"><span className="font-bold text-indigo-700">{pembicara ? pembicara.nama : l.who}</span> <span className="font-mono text-slate-500">({l.start}–{l.end} dtk)</span>: <span className="text-slate-800">“{l.text}”</span></p>
+                              );
+                            })}
+                          </div>
+                        )}
+                        <div className="mt-2"><CopyButton text={susunPromptVideoDracinBaru(scene, lokasi, dracinTokoh, omniAspectRatio)} label={`Copy prompt scene ${scene.no}`} className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-4 py-2 rounded-xl" /></div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            {loadingDracin && <div role="status" aria-live="polite" className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{dracinStatus || 'Memproses…'}</p></div>}
+          </div>
+
+          <button onClick={generateDracinBatch} disabled={loadingDracin || loadingOmniBatch || mergingBatch || omniScenes.length === 0} className="w-full mt-3 py-3 border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 font-bold rounded-xl flex items-center justify-center gap-2 transition-all">
+            {loadingOmniBatch ? <Loader2 className="w-5 h-5 animate-spin" /> : <Video className="w-5 h-5" />}
+            {loadingOmniBatch ? 'Membuat video per scene…' : omniScenes.length > 0 ? `Buat Video ${omniScenes.length} Scene · ${omniScenes.length * 15} Detik — Gabung Otomatis` : 'Buat prompt video Dracin dulu untuk membuat video'}
+          </button>
+          {aiCallInfo && (
+            <div role="status" aria-live="polite" className={`mt-3 rounded-xl border px-3 py-2 text-xs leading-relaxed ${aiCallInfo.status === 'ok' ? 'border-emerald-100 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900'}`}>
+              {aiCallInfo.status === 'ok' ? (
+                <>Model Gemini: <strong>{aiCallInfo.model}</strong> · selesai dalam <strong>{(aiCallInfo.ms / 1000).toFixed(1)} detik</strong>{aiCallInfo.dicoba.length > 1 ? <> · cadangan dipakai: {aiCallInfo.dicoba.join(' → ')}</> : null}</>
+              ) : (
+                <>Gagal. Model dicoba: <strong>{aiCallInfo.dicoba.join(' → ')}</strong>. Pesan asli: <span className="font-mono break-words">{aiCallInfo.pesan || 'tidak ada pesan'}</span></>
+              )}
+            </div>
+          )}
+          {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}</p><p className="text-xs mt-2 leading-relaxed">Generate berurutan per scene; tiap scene = 1 potongan saldo. Setelah semua jadi, video digabung otomatis via ffmpeg. Biarkan tab terbuka.</p></div>}
+          <div className="mt-4 text-xs text-slate-500 leading-relaxed space-y-2">
+            <p>Video dibuat lewat <strong>relay NexaBot</strong> dengan kunci server; biayanya dipotong dari saldo NexaBot Anda per video (gratis bila paket Unlimited / admin). Jika prompt video scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (6 × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — cerita &amp; prompt scene disusun lewat <button onClick={() => { void loadAiStatus(); setAiSettingsOpen(true); }} className="text-indigo-600 font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
+            <p>Setiap pembuatan video meminta konfirmasi dan memotong saldo satu kali; bila gagal, saldo dikembalikan otomatis. Hasil disimpan permanen di server. <a href="https://nexabot.id/api-docs" target="_blank" rel="noopener noreferrer" className="text-indigo-600 font-bold hover:text-indigo-800">Dokumentasi NexaBot ↗</a></p>
+          </div>
+        </div>
+
+        {omniScenes.length > 0 && <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Dialog dan prompt per scene">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Check className="w-5 h-5 text-emerald-600" /> {omniScenes.length} scene siap dicopy · Episode {dracinEpisode}</h3>
+              <p className="text-xs text-slate-500 mt-1">Dialog &amp; lip sync berasal dari model video (Omni Flash 1.2); audio tidak ditempel terpisah. Lokasi dikunci dan dialog ber-timestamp per adegan.</p>
+            </div>
+            <CopyButton
+              text={omniScenes.map(s2 => `Scene ${s2.scene} (${s2.role} · 15 detik)\nNarasi: ${s2.voiceover}\nVisual: ${s2.visual}\nVideo Prompt: ${s2.video_prompt}`).join('\n\n---\n\n')}
+              label="Copy Semua Scene"
+              className="inline-flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors shadow-sm"
+            />
+          </div>
+          <div className="grid gap-4">
+            {omniScenes.map(scene => (
+              <div key={scene.scene} className="rounded-2xl border border-slate-200 overflow-hidden">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 bg-slate-50 border-b border-slate-200">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-slate-900">Scene {scene.scene}</span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 border border-indigo-100 rounded px-2 py-0.5">{scene.role}</span>
+                    <span className="text-xs text-slate-500">15 detik</span>
+                  </div>
+                  <CopyButton
+                    text={`Scene ${scene.scene} (${scene.role} · 15 detik)\nNarasi: ${scene.voiceover}\nVisual: ${scene.visual}\nVideo Prompt: ${scene.video_prompt}`}
+                    label={`Copy Scene ${scene.scene}`}
+                    className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl"
+                  />
+                </div>
+                <div className="p-4 grid gap-3">
+                  <div>
+                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1">Dialog</span>
+                    <p className="text-sm text-slate-800 leading-relaxed">{scene.voiceover}</p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1">Visual</span>
+                    <p className="text-xs text-slate-600 leading-relaxed">{scene.visual}</p>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest block mb-1">Prompt Video (EN)</span>
+                    <p className="text-xs text-emerald-700 font-mono bg-emerald-50 p-3 rounded-xl border border-emerald-100 leading-relaxed">{scene.video_prompt}</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>}
+
+        {omniBatch.length > 0 && <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Video per scene dan hasil gabungan">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
+            <div>
+              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Video className="w-5 h-5 text-indigo-600" /> Video {omniBatch.length} scene → 1 video</h3>
+              <p className="text-xs text-slate-500 mt-1">{omniBatch.length} scene · {omniBatch.length * 15} detik bila digabung · 1 video = 1 potongan saldo NexaBot · gagal = otomatis kembali.</p>
+            </div>
+          </div>
+          <div className="grid gap-2 mb-4">
+            {omniBatch.map((b, i) => (
+              <div key={i} className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 bg-slate-50">
+                <div className="flex items-center gap-2 min-w-[140px]">
+                  {b.status === 'done' && <Check className="w-4 h-4 text-emerald-600 shrink-0" />}
+                  {b.status === 'running' && <Loader2 className="w-4 h-4 text-indigo-600 animate-spin shrink-0" />}
+                  {b.status === 'error' && <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />}
+                  {b.status === 'idle' && <span className="w-4 h-4 inline-block rounded-full border border-slate-300 shrink-0" />}
+                  <span className="text-sm font-bold text-slate-900">Scene {b.scene}</span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 border border-indigo-100 rounded px-2 py-0.5">{b.role}</span>
+                </div>
+                <div className="flex-1 min-w-0">
+                  {b.status === 'error'
+                    ? <p className="text-xs text-rose-600 break-words">{b.error}</p>
+                    : <p className="text-xs text-slate-500 truncate">{b.status === 'done' ? `Job ${b.jobId || ''} · selesai` : b.status === 'running' ? 'Sedang dibuat NexaBot…' : 'Menunggu giliran…'}</p>}
+                </div>
+                {b.status === 'done' && b.url && <a href={b.url} download={`dracin-scene-${b.scene}.mp4`} className="text-xs font-bold text-indigo-600 hover:text-indigo-800 shrink-0">Unduh MP4</a>}
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {omniBatch.some(b => b.status === 'error') && (
+              <button onClick={retryFailedScenes} disabled={loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 px-4 py-2.5 border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 text-xs font-bold rounded-xl transition-colors">
+                <Loader2 className={`w-4 h-4 ${loadingOmniBatch ? 'animate-spin' : 'hidden'}`} /> Ulangi Scene Gagal ({omniBatch.filter(b => b.status === 'error').length})
+              </button>
+            )}
+            <button
+              onClick={() => mergeBatchVideos(omniBatch.filter(b => b.status === 'done' && b.url).map(b => b.url as string))}
+              disabled={loadingOmniBatch || mergingBatch || omniBatch.filter(b => b.status === 'done' && b.url).length < 2}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold rounded-xl transition-colors shadow-sm"
+            >
+              {mergingBatch ? <Loader2 className="w-4 h-4 animate-spin" /> : <Video className="w-4 h-4" />}
+              Gabungkan {omniBatch.filter(b => b.status === 'done' && b.url).length} Scene Jadi 1 Video ({omniBatch.filter(b => b.status === 'done' && b.url).length * 15} dtk)
+            </button>
+          </div>
+          {omniMerged && (
+            <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
+                <p className="text-sm font-bold text-emerald-800"><Check className="w-4 h-4 inline mr-1" />Gabungan {omniMerged.scenes} scene siap — {omniMerged.scenes * 15} detik</p>
+                <a href={omniMerged.url} download={`dracin-anim-${omniMerged.scenes}-scene-${omniMerged.scenes * 15}detik.mp4`} className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors"><Video className="w-4 h-4" /> Unduh MP4</a>
+              </div>
+              <div className="rounded-xl overflow-hidden bg-slate-900 border border-emerald-100 flex justify-center"><video src={omniMerged.url} controls playsInline preload="metadata" aria-label="Video gabungan semua scene" className="w-full max-h-[480px]" /></div>
+              <p className="text-[11px] text-emerald-800/80 mt-2">Hasil gabungan tersimpan sementara di memori browser — unduh sebelum menutup tab.</p>
+            </div>
+          )}
+          {omniMerged && (
+            <div className="mt-5 rounded-xl border border-indigo-200 bg-indigo-50 p-4">
+              <p className="text-sm font-bold text-indigo-900">Episode {dracinEpisode} selesai — cerita bisa lanjut ke Episode {dracinEpisode + 1}.</p>
+              <p className="text-[11px] text-indigo-800/80 mt-1 leading-relaxed">Judul, tokoh, dan lokasi dikunci — Gemini merencanakan 6 scene baru yang lanjut dari frame akhir episode ini.</p>
+              <button type="button" onClick={lanjutEpisodeDracin} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold px-4 py-2.5">
+                {loadingDracin ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
+                {loadingDracin ? (dracinStatus || 'Menyusun…') : `Lanjut Episode Berikutnya (Episode ${dracinEpisode + 1})`}
+              </button>
+            </div>
+          )}
+        </section>}
+
+        {omniConfirmOpen && <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={event => { if (event.target === event.currentTarget) setOmniConfirmOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="dracin-confirm-title" aria-describedby="dracin-confirm-note" className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-4 mb-4"><h3 id="dracin-confirm-title" className="text-xl font-bold text-slate-900">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-slate-500 hover:bg-slate-100"><X className="w-5 h-5" /></button></div>
+            <p id="dracin-confirm-note" className="text-sm text-slate-600 leading-relaxed mb-5">Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat NexaBot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya dipotong dari <strong>saldo NexaBot</strong> Anda <strong>per video</strong> (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal. Audio & lip sync berasal dari model video (Omni Flash 1.2) — tanpa TTS terpisah dan tanpa kuota Google untuk suara.</p>
+            <dl className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-slate-500">Model</dt><dd className="font-bold text-slate-800 text-xs">NexaBot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Output</dt><dd className="font-bold text-slate-800">{omniScenes.length} video · {omniScenes.length * 15} detik (digabung jadi 1)</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Format</dt><dd className="font-bold text-slate-800">{omniAspectRatio} · 720p</dd></div></dl>
+            <p className="text-xs text-slate-500 leading-relaxed mb-6">Topik dikirim ke NexaBot memakai kunci server. Tidak ada permintaan sebelum Anda menekan tombol lanjut di bawah, dan submit tidak diulang otomatis setelah job terbentuk.</p>
+            <div className="flex flex-col sm:flex-row gap-3"><button onClick={() => setOmniConfirmOpen(false)} className="px-4 py-3 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-bold">Batal</button><button onClick={() => void confirmDracinBatch()} className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">{`Lanjutkan · Buat ${omniScenes.length} Scene`}</button></div>
+          </section>
+        </div>}
+      </div>
+
+      {aiSettingsOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={event => { if (event.target === event.currentTarget) setAiSettingsOpen(false); }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="ai-settings-title" className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-3 mb-3"><h2 id="ai-settings-title" className="text-xl font-bold text-slate-900 flex items-center gap-2"><KeyRound className="w-5 h-5 text-indigo-600" /> Pengaturan AI</h2><button onClick={() => setAiSettingsOpen(false)} aria-label="Tutup pengaturan AI" className="p-2 rounded-lg hover:bg-slate-100 text-slate-500"><X className="w-5 h-5" /></button></div>
+            <p className="text-sm text-slate-500 leading-relaxed mb-6">Cerita &amp; prompt scene dibuat lewat relay <code>/api/public/studio-ai</code> dengan kunci Gemini milik server — member tidak perlu (dan tidak bisa) menyimpan key sendiri. Refresh / login ulang tidak akan meminta isi key lagi.</p>
+            {aiServer.loading ? (
+              <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500 text-center">Memeriksa status kunci server…</div>
+            ) : aiServer.configured ? (
+              <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 leading-relaxed">✅ <b>Kunci Gemini server AKTIF</b>{aiDailyCap != null && <> — batas <b>{aiDailyCap} panggilan/hari</b> per member</>}{aiUsed != null && <> (hari ini kamu terpakai <b>{aiUsed}{aiDailyCap != null ? `/${aiDailyCap}` : ''}</b>)</>}. Fitur generasi siap dipakai.</div>
+            ) : aiServer.configured === false ? (
+              <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 leading-relaxed">⚠️ <b>Kunci Gemini server BELUM diisi.</b> {pengaturanDikunci ? <>Minta admin menambahkan <code>"studio_gemini_key"</code> di <b>System Settings → AI Studio (Gemini)</b>.</> : <>Isi di <b>System Settings → AI Studio (Gemini)</b> supaya fitur generasi aktif untuk semua member Pro / Unlimited.</>}</div>
+            ) : (
+              <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500 leading-relaxed">Tidak bisa menghubungi server untuk memeriksa status kunci. Coba muat ulang halaman.</div>
+            )}
+            {!pengaturanDikunci && <p className="-mt-2 mb-4 text-[11px] text-slate-400 leading-relaxed">Kunci Gemini dikelola di <b>Admin → System Settings → AI Studio (Gemini)</b> — bukan di halaman ini. Halaman ini hanya memilih model.</p>}
+            <form onSubmit={saveAiModel} className="space-y-4">
+              <div><label htmlFor="gemini-model" className="block text-sm font-bold text-slate-700 mb-2">Model Gemini</label><input id="gemini-model" type="text" value={aiModel} onChange={e => setAiModel(e.target.value)} disabled={pengaturanDikunci} placeholder="gemini-3.1-flash-lite" className="w-full border border-slate-200 rounded-xl px-4 py-3 text-slate-900 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />{pengaturanDikunci && <p className="text-xs text-amber-700 mt-2 flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> Model dikunci oleh admin: member tidak bisa mengubahnya.</p>}</div>
+              <div className="rounded-xl bg-indigo-50 border border-indigo-100 p-4 text-xs text-indigo-800 leading-relaxed">Prompt dan file yang Anda proses dikirim lewat relay server ke Google Gemini (kunci milik server, kuota dihitung per member per hari). Video dibuat oleh NexaBot memakai saldo NexaBot Anda.</div>
+              <div className="flex flex-wrap gap-3 pt-2"><button type="submit" className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">Simpan model</button><button type="button" onClick={() => setAiSettingsOpen(false)} className="px-4 py-3 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-semibold">Tutup</button></div>
+            </form>
+          </section>
+        </div>
+      )}
+    </PageContent>
+  );
+}

@@ -74,6 +74,7 @@ export type GenerationPage =
   | 'video-edit'
   | 'upscale-video'
   | 'arkx-health'
+  | 'dracin'
   | 'affiliate-automation'
   | 'clipper'
   | 'watermark-remover'
@@ -102,6 +103,7 @@ export const GENERATION_PAGE_KIND: Record<GenerationPage, GenerationKind> = {
   'clip-genius': 'video',
   'upscale-video': 'video',
   'arkx-health': 'video',
+  dracin: 'video',
   'affiliate-automation': 'video',
   clipper: 'video',
   'watermark-remover': 'video',
@@ -134,6 +136,7 @@ export const GENERATION_PAGE_PATH: Record<GenerationPage, string> = {
   'video-edit': '/generate/video-edit',
   'upscale-video': '/generate/upscale-video',
   'arkx-health': '/generate/arkx-health',
+  dracin: '/generate/dracin',
   'affiliate-automation': '/generate/affiliate-automation',
   clipper: '/tools/clipper',
   'watermark-remover': '/generate/watermark-remover',

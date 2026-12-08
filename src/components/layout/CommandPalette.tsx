@@ -7,7 +7,7 @@ import {
   Mic, Upload, Settings, Search,
   Command as CommandIcon, X, ChevronRight, Waves,
   BarChart3, Activity, Users, Coins, CreditCard, FileText,
-  ListOrdered, MailPlus, Share2, FileCog, Eraser, Shirt, Globe, HeartPulse, Megaphone,
+  ListOrdered, MailPlus, Share2, FileCog, Eraser, Shirt, Globe, HeartPulse, Megaphone, Drama,
   Clapperboard, Wallet, KeyRound, ClipboardCheck, Bell, SlidersHorizontal, Puzzle, Scissors,
   type LucideIcon,
 } from 'lucide-react'
@@ -55,6 +55,7 @@ const COMMANDS: CmdItem[] = [
   { id: 'clone-voice', label: 'Clone Voice', keywords: ['clone','voice','suara','vokal'], route: '/generate/clone-voice', icon: Mic, group: 'Generate' },
   { id: 'video-edit', label: 'ARKX AUTO Studio', keywords: ['auto','studio','edit','video'], route: '/generate/video-edit', icon: Clapperboard, group: 'Generate', proOnly: true },
   { id: 'arkx-health', label: 'ARKX Animasi', keywords: ['health','animasi','kesehatan','video'], route: '/generate/arkx-health', icon: HeartPulse, group: 'Generate', proOnly: true },
+  { id: 'dracin', label: 'Drama Cina', keywords: ['dracin','drama cina','cina','drama'], route: '/generate/dracin', icon: Drama, group: 'Generate', proOnly: true },
   { id: 'affiliate-automation', label: 'ARKX Affiliate Automation', keywords: ['affiliate','produk','campaign','shopee','tokopedia','tiktok','video promosi'], route: '/generate/affiliate-automation', icon: Megaphone, group: 'Generate', proOnly: true },
   { id: 'topup-createpulse', label: 'Top Up CreatePulse', keywords: ['topup','createpulse','saldo'], route: '/topup/createpulse', icon: CreditCard, group: 'Top Up' },
   { id: 'topup-nexabot', label: 'Top Up NexaBot', keywords: ['topup','nexabot','saldo'], route: '/topup/nexabot', icon: Wallet, group: 'Top Up' },

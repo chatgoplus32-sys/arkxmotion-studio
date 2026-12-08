@@ -73,6 +73,7 @@ const AdminSystemHealthPage = lazyWithRetry(() => import('@/pages/AdminSystemHea
 const ClipGeniusPage = lazyWithRetry(() => import('@/pages/ClipGenius'))
 const StudioRedirectPage = lazyWithRetry(() => import('@/pages/StudioRedirect'))
 const HealthAnimPage = lazyWithRetry(() => import('@/pages/HealthAnimPage'))
+const DracinPage = lazyWithRetry(() => import('@/pages/DracinPage'))
 const AffiliateAutomationPage = lazyWithRetry(() => import('@/pages/AffiliateAutomation'))
 const MultiAgentPage = lazyWithRetry(() => import('@/pages/MultiAgent'))
 const GeminiToolsPage = lazyWithRetry(() => import('@/pages/GeminiTools'))
@@ -372,6 +373,7 @@ export default function App() {
                         <Route path="/generate/upscaler" element={<UpscalerPage />} />
                         <Route path="/generate/image-to-video" element={<ImageToVideoPage />} />
                         <Route path="/generate/video-edit" element={<ProRoute><StudioRedirectPage /></ProRoute>} />
+                         <Route path="/generate/dracin" element={<ProRoute><DracinPage /></ProRoute>} />
                          <Route path="/generate/arkx-health" element={<ProRoute><HealthAnimPage /></ProRoute>} />
                         <Route path="/generate/affiliate-automation" element={<ProRoute><AffiliateAutomationPage /></ProRoute>} />
                         <Route path="/generate/multi-agent" element={<ProRoute><MultiAgentPage /></ProRoute>} />

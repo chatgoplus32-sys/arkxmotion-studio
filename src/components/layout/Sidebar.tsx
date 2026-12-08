@@ -43,6 +43,7 @@ import {
   FileCog,
   Images,
   Clapperboard,
+  Drama,
   HeartPulse,
   Megaphone,
   MailPlus,
@@ -77,6 +78,7 @@ const mainNav: NavItem[] = [
 ]
 
 const createNav: NavItem[] = [
+  { label: 'Drama Cina', href: '/generate/dracin', icon: <Drama className="h-4 w-4" />, pro: true },
   { label: 'Motion Control', href: '/generate/motion', icon: <Video className="h-4 w-4" /> },
   { label: 'Image to Video', href: '/generate/image-to-video', icon: <Image className="h-4 w-4" /> },
   { label: 'AI Image Studio', href: '/generate/image-studio', icon: <Image className="h-4 w-4" /> },
