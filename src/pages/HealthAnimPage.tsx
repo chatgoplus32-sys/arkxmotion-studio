@@ -22,55 +22,13 @@ import {
   potongVoiceoverOmni,
   susunPromptVideoOmni,
   susunPromptVideoNarasiBebas,
-  susunPromptVideoDracin,
   pastikanKarakterKonsisten,
   MAKS_KATA_VOICEOVER,
-  MAKS_KATA_DIALOG_DRACIN,
-  MIN_KATA_DIALOG_DRACIN,
   NARASI_VOICE_OPTIONS,
   DEFAULT_NARASI_VOICE,
   isNarasiVoiceId,
   type NarasiVoiceId,
-  MAKS_JUDUL_DRACIN,
-  MAKS_TOKOH_DRACIN,
-  MIN_TOKOH_DRACIN,
-  GAYA_DRACIN,
-  MAKS_ARAH_LANJUTAN,
-  DRACIN_BIBLE_KEY,
-  DRACIN_HISTORY_KEY,
-  buatBibleDracinKosong,
-  buatTokohDracinKosong,
-  cariSuaraDracinBelumDipakai,
-  validasiDracinBible,
-  parseDracinBible,
-  parseDracinHistory,
-  susunBibleTeks,
-  tempelBibleKePromptVideo,
-  pastikanGayaDracin,
-  peranDracinUntukJumlah,
-  peranDracinLanjutan,
-  potongArahLanjutan,
-  potongRingkasanEpisode,
-  susunKonteksContinue,
-  suaraUntukSpeakerDracin,
-  genderSuaraDracin,
-  suaraDracinUntukGender,
-  tebakGenderTokohDracin,
-  seimbangkanPembicaraDracin,
-  apakahNarasiDracin,
-  CONTOH_DIALOG_DRACIN,
-  tokohDracinTerisi,
-  validasiNamaTokohDracin,
-  parseTokohDracinOtomatis,
-  gantiNamaTokohDiScene,
-  gantiNamaTokohDiHistory,
-  type DracinBible,
-  type DracinEpisode,
-  type DracinHistory,
-  type DracinScene,
-  type DracinTokoh,
 } from '@/lib/omniScript';
-import { buatVoiceoverDracinNexabot } from '@/lib/dracinTts';
 import { useAuthStore } from '@/stores/authStore';
 import { Lightbulb, FileText, Image as ImageIcon, Sparkles, Loader2, Check, Copy, X, ArrowRight, ArrowLeft, PlayCircle, List, Trash2, AlertCircle, Video, ScanSearch, Upload, ShoppingBag, Plus, Zap, ImagePlay, KeyRound, Lock } from 'lucide-react';
 
@@ -405,7 +363,7 @@ const HealthAnimTool = () => {
   // tidak diubah perilakunya; kedua mode memakai pipeline scene + video
   // (NexaBot per scene, gabung via ffmpeg) yang sama.
   const MAKS_NARASI_BEBAS = 2000;
-  const [omniMode, setOmniMode] = useState<'topik' | 'narasi' | 'dracin'>('topik');
+  const [omniMode, setOmniMode] = useState<'topik' | 'narasi'>('topik');
   const [omniNarasi, setOmniNarasi] = useState('');
   const [omniTema, setOmniTema] = useState('');
   // Satu voice TTS yang sama dipakai untuk semua scene Narasi Bebas. Audio
@@ -474,222 +432,10 @@ const HealthAnimTool = () => {
     setOmniKarakterFoto(file);
     setOmniKarakterPreview(omniKarakterPreviewRef.current);
   };
-  // === Mode Dracin: drama Cina versi Indonesia. Judul dipilih dari 5 ide
-  // Gemini, karakter disimpan sebagai Character Bible (persist localStorage)
-  // supaya episode berikutnya memakai tokoh yang sama persis.
-  const [dracinTrope, setDracinTrope] = useState('');
-  const [dracinIdeJudul, setDracinIdeJudul] = useState<Array<{ judul: string; logline: string; alasan: string }>>([]);
-  const [loadingDracinJudul, setLoadingDracinJudul] = useState(false);
-  const [dracinJudulTerkunci, setDracinJudulTerkunci] = useState<boolean>(() => {
-    try {
-      const bible = parseDracinBible(JSON.parse(localStorage.getItem(DRACIN_BIBLE_KEY) || 'null'));
-      return !!bible?.judul.trim();
-    } catch {
-      return false;
-    }
-  });
-  const [dracinBible, setDracinBible] = useState<DracinBible>(() => {
-    try {
-      const bible = parseDracinBible(JSON.parse(localStorage.getItem(DRACIN_BIBLE_KEY) || 'null'));
-      if (bible) return bible;
-    } catch {}
-    try {
-      const tersimpan = localStorage.getItem('arkxHealthNarasiVoice');
-      return buatBibleDracinKosong(isNarasiVoiceId(tersimpan) ? tersimpan : DEFAULT_NARASI_VOICE);
-    } catch {
-      return buatBibleDracinKosong();
-    }
-  });
-  // Simpan bible setiap kali berubah dan strukturnya utuh (judul boleh
-  // kosong — judul bisa dipilih lagi nanti; tokoh yang valid tetap tersimpan).
-  useEffect(() => {
-    try { localStorage.setItem(DRACIN_BIBLE_KEY, JSON.stringify(dracinBible)); } catch {}
-  }, [dracinBible]);
-  const [dracinTampilkanMasalah, setDracinTampilkanMasalah] = useState(false);
-  const dracinMasalah = validasiDracinBible(dracinBible).masalah;
-  // Tokoh Otomatis: Gemini mengisi bible dari judul (prefill, tetap bisa
-  // diedit). Tombol acak-ulang memakai konfirmasi dua langkah bila tokoh
-  // sudah terisi, supaya tidak menimpa input user diam-diam.
-  const [loadingDracinTokoh, setLoadingDracinTokoh] = useState(false);
-  const [dracinTokohOtomatisPesan, setDracinTokohOtomatisPesan] = useState('');
-  const [dracinKonfirmasiGantiTokoh, setDracinKonfirmasiGantiTokoh] = useState(false);
-  // Nama tokoh saat mulai diedit (dicatat di onFocus) — dipakai di onBlur
-  // untuk merambatkan ganti nama ke scene + riwayat episode.
-  const dracinNamaAwalEditRef = useRef<Record<number, string>>({});
-  const ubahTokohDracin = (index: number, field: keyof DracinTokoh, value: string) => {
-    setDracinKonfirmasiGantiTokoh(false);
-    // Gender diubah: bila suara tokoh lama tidak cocok gender baru,
-    // suaranya diganti otomatis ke suara gender baru yang belum dipakai
-    // (cewek = suara cewek, cowok = suara cowok) — jangan biarkan tokoh
-    // cowok bersuara cewek hanya karena gendernya diganti manual.
-    if (field === 'gender') {
-      const genderBaru = value === 'perempuan' || value === 'laki-laki' ? value : null;
-      if (!genderBaru) return;
-      const tokohLama = dracinBible.tokoh[index];
-      if (!tokohLama || tokohLama.gender === genderBaru) return;
-      const dipakai = [dracinBible.narator, ...dracinBible.tokoh.filter((_, i) => i !== index).map((t) => t.suara)];
-      const suaraBaru = genderSuaraDracin(tokohLama.suara) === genderBaru
-        ? tokohLama.suara
-        : suaraDracinUntukGender(genderBaru, dipakai);
-      setDracinBible((prev) => ({
-        ...prev,
-        tokoh: prev.tokoh.map((t, i) => (i === index ? { ...t, gender: genderBaru, suara: suaraBaru } : t)),
-      }));
-      if (suaraBaru !== tokohLama.suara) {
-        setDracinTokohOtomatisPesan(`Gender Tokoh ${index + 1} diubah ke ${genderBaru} — suaranya diganti ke ${suaraBaru} supaya sesuai gender.`);
-      }
-      return;
-    }
-    setDracinBible((prev) => ({
-      ...prev,
-      tokoh: prev.tokoh.map((t, i) => (i === index ? { ...t, [field]: field === 'suara' ? (isNarasiVoiceId(value) ? value : t.suara) : value } : t)),
-    }));
-  };
-  const mulaiEditNamaTokohDracin = (index: number) => {
-    dracinNamaAwalEditRef.current = { ...dracinNamaAwalEditRef.current, [index]: dracinBible.tokoh[index]?.nama || '' };
-  };
-  /**
-   * Ganti nama selesai (onBlur): nama baru harus valid — kosong/duplikat/
-   * "Narator" ditolak dengan pesan jelas (nilai ketikan tetap tampil, tidak
-   * dibatalkan diam-diam). Bila valid, nama lama diganti di mana-mana:
-   * scene yang tampil, riwayat episode (bible + ringkasan + cliffhanger),
-   * kunci suara batch yang terkunci, dan caption lama dibuang (stale).
-   * Scene berikutnya otomatis memakai nama baru karena bible adalah
-   * sumber kebenaran untuk prompt Gemini dan video_prompt.
-   */
-  const selesaikanGantiNamaTokohDracin = (index: number) => {
-    const namaLama = dracinNamaAwalEditRef.current[index] || '';
-    const namaBaru = (dracinBible.tokoh[index]?.nama || '').trim();
-    if (!namaLama || !namaBaru || namaLama.toLowerCase() === namaBaru.toLowerCase()) return;
-    const galat = validasiNamaTokohDracin(dracinBible, index, namaBaru);
-    if (galat) {
-      setAppError(galat);
-      setDracinTampilkanMasalah(true);
-      return;
-    }
-    if (omniScenesSource === 'dracin') {
-      setOmniScenes((prev) => prev.map((s) => gantiNamaTokohDiScene(s, namaLama, namaBaru)));
-    }
-    if (dracinHistory) {
-      simpanDracinHistory(gantiNamaTokohDiHistory(dracinHistory, namaLama, namaBaru));
-    }
-    if (dracinBatchVoicesRef.current && dracinBatchVoicesRef.current.perTokoh[namaLama]) {
-      const { [namaLama]: suaraLama, ...sisa } = dracinBatchVoicesRef.current.perTokoh;
-      dracinBatchVoicesRef.current = { ...dracinBatchVoicesRef.current, perTokoh: { ...sisa, [namaBaru]: suaraLama } };
-    }
-    setOmniCaption(null);
-    setAppError('');
-  };
-  const tambahTokohDracin = () => {
-    setDracinBible((prev) => {
-      if (prev.tokoh.length >= MAKS_TOKOH_DRACIN) return prev;
-      const dipakai = [prev.narator, ...prev.tokoh.map((t) => t.suara)];
-      return { ...prev, tokoh: [...prev.tokoh, buatTokohDracinKosong(cariSuaraDracinBelumDipakai(dipakai))] };
-    });
-  };
-  const hapusTokohDracin = (index: number) => {
-    setDracinBible((prev) => {
-      if (prev.tokoh.length <= MIN_TOKOH_DRACIN) return prev;
-      return { ...prev, tokoh: prev.tokoh.filter((_, i) => i !== index) };
-    });
-  };
-  const pilihDracinJudul = (ide: { judul: string; logline: string; alasan: string }) => {
-    const bibleBaru: DracinBible = { ...dracinBible, judul: ide.judul.trim(), logline: ide.logline.trim() };
-    setDracinBible(bibleBaru);
-    setDracinJudulTerkunci(true);
-    setDracinTampilkanMasalah(false);
-    // Tokoh Otomatis: bila user belum isi tokoh apa pun, langsung isi dari
-    // judul yang dipilih. Bila sudah ada input manual, JANGAN timpa — user
-    // bisa tekan "Isi Tokoh Otomatis" sendiri (dengan konfirmasi).
-    if (!tokohDracinTerisi(dracinBible)) {
-      void generateDracinTokoh(bibleBaru);
-    }
-  };
-  // Riwayat episode Dracin (persist localStorage, key terpisah dari bible).
-  const [dracinHistory, setDracinHistory] = useState<DracinHistory | null>(() => {
-    try {
-      return parseDracinHistory(JSON.parse(localStorage.getItem(DRACIN_HISTORY_KEY) || 'null'));
-    } catch {
-      return null;
-    }
-  });
-  const [dracinEpisode, setDracinEpisode] = useState<number>(() => {
-    try {
-      const history = parseDracinHistory(JSON.parse(localStorage.getItem(DRACIN_HISTORY_KEY) || 'null'));
-      return history ? history.episode.length : 1;
-    } catch {
-      return 1;
-    }
-  });
-  const [dracinArahLanjutan, setDracinArahLanjutan] = useState('');
-  const [loadingDracinContinue, setLoadingDracinContinue] = useState(false);
-  // Auto-lanjut episode: toggle "Lanjutkan cerita ke Episode N+1 otomatis".
-  // Satu nyala toggle = maksimal 1 episode lanjutan otomatis. Penanda di
-  // bawah mengingat episode berapa yang sudah di-auto, supaya toggle yang
-  // sama tidak menembak berantai (Ep 2 lalu Ep 3 tanpa henti) — episode
-  // berikutnya selalu butuh aksi user lagi (nyalakan toggle / tekan tombol).
-  const [dracinAutoLanjut, setDracinAutoLanjut] = useState(false);
-  const dracinAutoLanjutUntukRef = useRef<number | null>(null);
-  // Episode terakhir boleh dilanjut hanya bila punya ringkasan +
-  // cliffhanger yang tersimpan — tanpa itu continue tidak tahu cerita
-  // harus nyambung dari mana.
-  const dracinEpisodeTerakhir = dracinHistory?.episode[dracinHistory.episode.length - 1];
-  const dracinBisaLanjut = Boolean(dracinEpisodeTerakhir?.ringkasan?.trim() && dracinEpisodeTerakhir?.cliffhanger?.trim());
-  const [dracinSeriBaruPakaiBible, setDracinSeriBaruPakaiBible] = useState(false);
-  // Masuk mode Dracin pertama kali: default 6 scene (90 detik) + gaya
-  // Dracin Sinematik — hanya bila gaya masih default, jangan menimpa
-  // pilihan gaya yang sudah dipilih user secara eksplisit.
-  const dracinSudahPernahMasukRef = useRef(false);
-  const pilihModeDracin = () => {
-    setOmniMode('dracin');
-    if (!dracinSudahPernahMasukRef.current) {
-      dracinSudahPernahMasukRef.current = true;
-      setOmniSceneCount(6);
-      setGlobalPromptStyle((gaya) => (gaya === 'Microscopic 3D Pixar-style' ? GAYA_DRACIN : gaya));
-    }
-  };
-  // Suara Dracin dikunci saat batch dimulai (tiap tokoh; narator hanya
-  // tersimpan untuk kompatibilitas, tidak dipakai sebagai suara scene
-  // Dracin — dialog memakai suara tokoh yang berbicara), analog
-  // omniBatchVoiceRef — retry scene gagal memakai suara yang sama.
-  const dracinBatchVoicesRef = useRef<{ narator: NarasiVoiceId; perTokoh: Record<string, NarasiVoiceId> } | null>(null);
-  const simpanDracinHistory = (history: DracinHistory | null) => {
-    setDracinHistory(history);
-    try {
-      if (history) localStorage.setItem(DRACIN_HISTORY_KEY, JSON.stringify(history));
-      else localStorage.removeItem(DRACIN_HISTORY_KEY);
-    } catch {}
-  };
-  const mulaiSeriDracinBaru = () => {
-    // Ganti judul = seri baru: judul + riwayat dikosongkan. Bible boleh
-    // dipakai ulang hanya bila checkbox dicentang; bila tidak, tokoh juga
-    // direset. localStorage riwayat dihapus lewat simpanDracinHistory(null).
-    const bibleBaru = dracinSeriBaruPakaiBible
-      ? { ...dracinBible, judul: '', logline: '', trope: '' }
-      : buatBibleDracinKosong(dracinBible.narator);
-    setDracinBible(bibleBaru);
-    setDracinJudulTerkunci(false);
-    setDracinIdeJudul([]);
-    setDracinTrope('');
-    simpanDracinHistory(null);
-    setDracinEpisode(1);
-    setDracinArahLanjutan('');
-    setDracinAutoLanjut(false);
-    dracinAutoLanjutUntukRef.current = null;
-    setDracinSeriBaruPakaiBible(false);
-    setDracinTampilkanMasalah(false);
-    setDracinTokohOtomatisPesan('');
-    setDracinKonfirmasiGantiTokoh(false);
-    clearOmniScenes();
-    clearOmniBatch();
-    clearOmniVideo();
-    setOmniCaption(null);
-    setOmniTema('');
-  };
-  const [omniScenes, setOmniScenes] = useState<{ scene: number; role: string; speaker?: string; voice?: NarasiVoiceId; voiceover: string; visual: string; video_prompt: string }[]>([]);
+  const [omniScenes, setOmniScenes] = useState<{ scene: number; role: string; voiceover: string; visual: string; video_prompt: string }[]>([]);
   // Sumber scene yang sedang tampil. Ini penting bila user berpindah tab mode
   // setelah scene dibuat: perlakuan suara mengikuti asal scene, bukan tab aktif.
-  const [omniScenesSource, setOmniScenesSource] = useState<'topik' | 'narasi' | 'dracin' | null>(null);
+  const [omniScenesSource, setOmniScenesSource] = useState<'topik' | 'narasi' | null>(null);
   const [loadingScenes, setLoadingScenes] = useState(false);
   const [omniVideo, setOmniVideo] = useState<{ url: string; interactionId: string; aspectRatio: string } | null>(null);
   const [loadingOmni, setLoadingOmni] = useState(false);
@@ -819,13 +565,7 @@ const HealthAnimTool = () => {
     setOmniStatus('');
     setOmniConfirmOpen(false);
     setOmniConfirmMode('single');
-    // Reset tampilan Dracin (bible + riwayat di localStorage sengaja persist).
-    setDracinIdeJudul([]);
-    setDracinTrope('');
-    setDracinArahLanjutan('');
-    setDracinEpisode(1);
-    setDracinTampilkanMasalah(false);
-    
+
     // Reset Affiliate
     setAffiliatePhoto(null);
     setAffiliateProductDesc('');
@@ -1427,7 +1167,7 @@ const HealthAnimTool = () => {
     setCaptionTersalin(false);
     try {
       const prompt = `Buat paket posting media sosial Bahasa Indonesia untuk video pendek berikut.
-Tema: ${omniScenesSource === 'dracin' ? `Ep ${dracinEpisode} - ${omniTema || 'Dracin'}` : (omniTema || 'umum')}
+Tema: ${omniTema || 'umum'}
 Isi narasi: ${bahan.slice(0, 1500)}
 
 Aturan:
@@ -1480,22 +1220,12 @@ Aturan:
   // saldo video belum terpotong.
   // - Narasi Bebas: /api/tts (Gemini) dengan voice + delivery natural yang
   //   sama untuk semua scene.
-  // - Dracin: NexaBot TTS (mode 'tts', suara tokoh yang berbicara) lewat
-  //   buatVoiceoverDracinNexabot — kuota Google TIDAK dipakai untuk voice
-  //   over Dracin; Gemini hanya untuk skrip/prompt/tokoh. TIDAK ADA
-  //   fallback ke /api/tts bila NexaBot gagal: scene gagal dengan pesan
-  //   jelas dan saldo TTS-nya dikembalikan. Biaya: 1 potongan saldo
-  //   NexaBot per scene (gratis bila Unlimited/admin), di luar potongan
-  //   video per scene.
   const runOmniBatchLoop = async (indexes: number[], base: OmniBatchScene[]) => {
     const total = omniScenes.length;
     const next = base.map(b => ({ ...b }));
-    const pakaiSuaraTetap = omniScenesSource === 'narasi' || omniScenesSource === 'dracin';
-    // Suara tetap hanya untuk mode narasi. Dracin itu drama dialog — tiap
-    // scene memakai suara tokoh yang berbicara, narator TIDAK dipakai
-    // sebagai suara scene (suara narator di bible hanya tersimpan untuk
-    // kompatibilitas). omniBatchVoice sengaja dibiarkan null di mode
-    // Dracin supaya UI tidak menampilkan "Suara narator tetap".
+    const pakaiSuaraTetap = omniScenesSource === 'narasi';
+    // Suara tetap hanya untuk mode narasi (satu voice TTS yang sama untuk
+    // semua scene).
     const voiceTetap = omniScenesSource === 'narasi'
       ? (omniBatchVoiceRef.current || omniNarasiVoice)
       : null;
@@ -1503,20 +1233,8 @@ Aturan:
       omniBatchVoiceRef.current = voiceTetap;
       setOmniBatchVoice(voiceTetap);
     }
-    // Suara per scene: narasi = satu voice tetap; dracin = suara pembicara
-    // (tokoh yang berbicara). Bila pembicara tidak dikenal, jatuh ke suara
-    // tokoh pertama — tidak pernah ke suara narator.
-    const suaraUntukSceneBatch = (scene: { speaker?: string; voice?: NarasiVoiceId }): NarasiVoiceId => {
-      if (omniScenesSource !== 'dracin') return voiceTetap as NarasiVoiceId;
-      if (scene.voice && isNarasiVoiceId(scene.voice)) return scene.voice;
-      const terkunci = dracinBatchVoicesRef.current;
-      if (terkunci) {
-        const nama = String(scene.speaker || '').trim();
-        if (nama && nama !== 'Narator' && terkunci.perTokoh[nama]) return terkunci.perTokoh[nama];
-        return dracinBible.tokoh[0]?.suara ?? suaraUntukSpeakerDracin(dracinBible, scene.speaker);
-      }
-      return suaraUntukSpeakerDracin(dracinBible, scene.speaker);
-    };
+    // Suara per scene: narasi = satu voice tetap.
+    const suaraUntukSceneBatch = (): NarasiVoiceId => voiceTetap as NarasiVoiceId;
     const audioScene = new Map<number, File>();
     // Foto karakter disiapkan (kompres + base64) sekali sebelum scene pertama
     // dipotong saldonya; gagal di sini = belum ada potongan.
@@ -1550,34 +1268,16 @@ Aturan:
           if (!scene) continue;
           next[i] = { ...next[i], status: 'running', error: undefined };
           setOmniBatch([...next]);
-          const voiceScene = suaraUntukSceneBatch(scene);
-          const dracin = omniScenesSource === 'dracin';
-          setOmniBatchStatus(`Scene ${i + 1}/${total}: menyiapkan suara ${dracin ? `tokoh (${voiceScene}, NexaBot)` : `narator tetap (${voiceScene})`}, natural…`);
+          const voiceScene = suaraUntukSceneBatch();
+          setOmniBatchStatus(`Scene ${i + 1}/${total}: menyiapkan suara narator tetap (${voiceScene}), natural…`);
           try {
-            // Dracin: voice over lewat NexaBot TTS (saldo NexaBot, bukan
-            // kuota Google). Narasi Bebas: tetap /api/tts (Gemini).
-            // Gender tokoh diteruskan supaya suara yang tidak cocok
-            // gender diganti SEBELUM charge (lihat dracinTts.ts).
-            const tokohScene = dracin
-              ? dracinBible.tokoh.find((t) => t.nama.trim().toLowerCase() === String(scene.speaker || '').trim().toLowerCase())
-              : undefined;
-            audioScene.set(i, dracin
-              ? await buatVoiceoverDracinNexabot(
-                scene.voiceover,
-                voiceScene,
-                authToken ?? '',
-                authUser?.role === 'admin',
-                {},
-                (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
-                tokohScene ? tebakGenderTokohDracin(tokohScene) : null,
-              )
-              : await buatVoiceoverNarasi(scene.voiceover, voiceScene));
+            audioScene.set(i, await buatVoiceoverNarasi(scene.voiceover, voiceScene));
             next[i] = { ...next[i], status: 'idle', error: undefined };
           } catch (e: any) {
             next[i] = {
               ...next[i],
               status: 'error',
-              error: e?.message || (dracin ? 'Voice over NexaBot gagal dibuat.' : 'Voice-over tetap gagal dibuat.'),
+              error: e?.message || 'Voice-over tetap gagal dibuat.',
             };
           }
           setOmniBatch([...next]);
@@ -1591,33 +1291,19 @@ Aturan:
         next[i] = { ...next[i], status: 'running', error: undefined };
         setOmniBatch([...next]);
         try {
-          // Dracin: prompt video dibangun ulang dari dialog FINAL scene
-          // ini (perbaikan dialog PR #76 bisa mengubah voiceover setelah
-          // scene dibuat) — nama pembicara + teks dialog lengkap + arahan
-          // lip sync dilempar ke NexaBot Omni Flash 1.2. Narasi Bebas
-          // tetap video bisu + narator ditempel terpisah.
-          const tokohBatch = omniScenesSource === 'dracin'
-            ? dracinBible.tokoh.find((t) => t.nama.trim().toLowerCase() === String(scene.speaker || '').trim().toLowerCase())
-            : undefined;
+          // Narasi Bebas: video bisu + narator ditempel terpisah.
           const promptDasar = pakaiSuaraTetap
-            ? omniScenesSource === 'dracin'
-              ? susunPromptVideoDracin(scene.video_prompt, scene.speaker || '', scene.voiceover, tokohBatch ? tebakGenderTokohDracin(tokohBatch) : null)
-              : susunPromptVideoNarasiBebas(scene.video_prompt)
+            ? susunPromptVideoNarasiBebas(scene.video_prompt)
             : buildOmniVideoPromptWithVoice(scene.video_prompt, scene.voiceover);
           const promptVideo = karakterMedia ? pastikanKarakterKonsisten(promptDasar) : promptDasar;
-          // Dracin: bible ditempel verbatim ke tiap prompt (idempoten — bila
-          // sudah ditempel saat scene dibuat, tidak dobel).
-          const promptVideoDracin = omniScenesSource === 'dracin'
-            ? tempelBibleKePromptVideo(promptVideo, susunBibleTeks(dracinBible))
-            : promptVideo;
           const hasil = await runOmniBatchScene(
-            promptVideoDracin,
+            promptVideo,
             (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
             karakterMedia,
           );
           let url = hasil.url;
           if (pakaiSuaraTetap) {
-            setOmniBatchStatus(`Scene ${i + 1}/${total}: menempel suara ${omniScenesSource === 'dracin' ? 'tokoh' : 'narator tetap'}…`);
+            setOmniBatchStatus(`Scene ${i + 1}/${total}: menempel suara narator tetap…`);
             try {
               const berkasVideo = await fetchVideoFile(url, `scene_${i + 1}.mp4`);
               const berkasBersuara = await replaceVideoAudioFFmpeg(
@@ -1626,16 +1312,9 @@ Aturan:
                 15,
                 (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
                 {
-                  // Dracin: subtitle TIDAK PERNAH dibakar (Isabella,
-                  // 2026-12-08 — subtitle diedit manual sendiri). Narasi
-                  // Bebas tetap memakai teks voiceover bila checkbox aktif.
-                  ...(omniSubtitle && omniScenesSource !== 'dracin' ? { subtitleText: potongVoiceoverOmni(scene.voiceover) } : {}),
+                  // Narasi Bebas memakai teks voiceover bila checkbox aktif.
+                  ...(omniSubtitle ? { subtitleText: potongVoiceoverOmni(scene.voiceover) } : {}),
                   ...(omniMusik ? { musicFile: omniMusik, musicVolume: omniMusikVolume / 100 } : {}),
-                  // Mitigasi lip sync opsi A (Dracin saja): audio yang
-                  // lebih pendek dari 15 detik diperlambat ringan (maks
-                  // 15%) supaya mengisi scene, bukan berhenti lalu
-                  // hening panjang. BUKAN lip sync sungguhan.
-                  ...(omniScenesSource === 'dracin' ? { renggangkanSuara: true } : {}),
                 },
               );
               const urlBersuara = URL.createObjectURL(berkasBersuara);
@@ -1645,7 +1324,7 @@ Aturan:
             } catch (e: any) {
               // Video berbayar sudah jadi dan tersimpan; jangan buang hasilnya
               // hanya karena mux lokal gagal. Beri tahu user apa adanya.
-              setAppError(`Video scene ${i + 1} berhasil dibuat, tetapi suara ${omniScenesSource === 'dracin' ? 'tokoh' : 'narator tetap'} gagal ditempel (${e?.message || e}). Hasil scene itu masih memakai audio bawaan video.`);
+              setAppError(`Video scene ${i + 1} berhasil dibuat, tetapi suara narator tetap gagal ditempel (${e?.message || e}). Hasil scene itu masih memakai audio bawaan video.`);
             }
           }
           next[i] = { ...next[i], status: 'done', url, jobId: hasil.jobId, error: undefined };
@@ -1676,22 +1355,12 @@ Aturan:
     clearOmniMerged();
     omniBatchObjectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
     omniBatchObjectUrlsRef.current.clear();
-    // Suara batch: narasi = suara narator tetap; Dracin = null (tiap scene
-    // memakai suara tokoh yang berbicara, narator tidak dipakai).
+    // Suara batch: narasi = suara narator tetap.
     const voiceBatch = omniScenesSource === 'narasi'
       ? omniNarasiVoice
       : null;
     omniBatchVoiceRef.current = voiceBatch;
     setOmniBatchVoice(voiceBatch);
-    // Dracin: kunci semua suara (narator tersimpan untuk kompatibilitas +
-    // tiap tokoh) saat batch dimulai. Suara narator tidak dipakai sebagai
-    // suara scene — lihat suaraUntukSceneBatch.
-    dracinBatchVoicesRef.current = omniScenesSource === 'dracin'
-      ? {
-          narator: dracinBible.narator,
-          perTokoh: Object.fromEntries(dracinBible.tokoh.map((t) => [t.nama, t.suara])),
-        }
-      : null;
     setOmniBatch(omniScenes.map((s) => ({ scene: s.scene, role: s.role, status: 'idle' as const })));
     const base = omniScenes.map((s) => ({ scene: s.scene, role: s.role, status: 'idle' as const }));
     await runOmniBatchLoop(omniScenes.map((_, i) => i), base);
@@ -1993,528 +1662,6 @@ ATURAN MUTLAK:
       setOmniStatus('');
       setLoadingScenes(false);
     }
-  };
-
-  // === Mode Dracin: drama Cina versi Indonesia ===
-  // Gaya "Dracin Sinematik": tampilan film live-action sinematik dengan
-  // framing khas drama Cina (C-drama) — close-up intim untuk momen emosional,
-  // two-shot untuk konfrontasi. Era/kostum TIDAK di-hardcode di sini; era
-  // mengikuti trope/judul/bible (modern, kekaisaran, dll).
-  const DRACIN_SINEMATIK_DIRECTION = 'Chinese drama (C-drama) pacing and framing: intimate close-ups for emotional beats, slow push-in on the female lead\'s reaction, over-the-shoulder two-shots for confrontations, warm evening / luxury interior or modern city lighting depending on the scene, elegant wardrobe continuity; the same leads in every scene. ' + SINEMATIK_REALISTIS_DIRECTION;
-
-  // Petakan hasil JSON Gemini menjadi scene Dracin (potong voiceover, kunci
-  // role, tempel gaya + bible + tanpa-suara). Dracin itu drama dialog:
-  // tiap scene WAJIB dibicarakan nama tokoh dari bible — tidak ada
-  // 'Narator' — dan pembicara bergantian antar scene (1 scene = 1 tokoh
-  // yang berbicara). Perbaikan pembicara dilakukan deterministik di sini,
-  // bukan dengan diam-diam memakai suara narator.
-  const petakanSceneDracin = (scenesMentah: any[], peran: string[], bible: DracinBible) => {
-    const bibleTeks = susunBibleTeks(bible);
-    const mentah = scenesMentah.slice(0, peran.length).map((scene: any, index: number) => {
-      const vo = potongVoiceoverOmni(String(scene?.voiceover || ''), MAKS_KATA_DIALOG_DRACIN);
-      let vp = String(scene?.video_prompt || '').trim();
-      if (globalPromptStyle === GAYA_DRACIN) {
-        vp = pastikanGayaDracin(vp);
-        if (!vp.includes('Chinese drama (C-drama) pacing')) vp = `${vp}\n${DRACIN_SINEMATIK_DIRECTION}`;
-      } else if (!vp.toLowerCase().includes(globalPromptStyle.toLowerCase())) {
-        vp = vp ? `${globalPromptStyle} animation. ${vp}` : `${globalPromptStyle} animation.`;
-      }
-      vp = tempelBibleKePromptVideo(vp, bibleTeks);
-      // Dracin: prompt video MEMBAWA dialog + arahan lip sync ke NexaBot
-      // Omni Flash 1.2 (bukan video bisu) — pembicara + dialog final scene
-      // ini, gender dari bible supaya kata ganti di prompt benar.
-      // Catatan: seimbangkanPembicaraDracin di bawah bisa mengganti
-      // speaker; prompt dibangun ulang dari dialog final di batch loop.
-      const pembicaraAwal = String(scene?.speaker || '').trim();
-      const tokohAwal = bible.tokoh.find((t) => t.nama.trim().toLowerCase() === pembicaraAwal.toLowerCase());
-      return {
-        scene: Number(scene?.scene) || index + 1,
-        role: peran[index] || String(scene?.role || ''),
-        speaker: pembicaraAwal,
-        voice: undefined as NarasiVoiceId | undefined,
-        voiceover: vo,
-        visual: String(scene?.visual || ''),
-        video_prompt: susunPromptVideoDracin(vp, pembicaraAwal, vo, tokohAwal ? tebakGenderTokohDracin(tokohAwal) : null),
-      };
-    });
-    return seimbangkanPembicaraDracin(mentah, bible).map((s) => ({
-      ...s,
-      voice: suaraUntukSpeakerDracin(bible, s.speaker),
-    }));
-  };
-
-  // Perbaiki dialog Dracin SETELAH Gemini mengembalikan scene: validasi
-  // apakahNarasiDracin/validasiDialogDracin di PR #75 hanya ada di
-  // omniScript + test — TIDAK PERNAH dipanggil di halaman ini — jadi
-  // voiceover narasi lolos mentah-mentah ke TTS dan terdengar seperti
-  // dongeng yang dibacakan, padahal speaker-nya sudah dibetulkan jadi
-  // nama tokoh. Di sini penegakannya deterministik: scene yang masih
-  // narasi ditulis ulang Gemini (satu panggilan perbaikan untuk semua
-  // scene bermasalah, dengan contoh dialog benar/salah); kalau setelah
-  // perbaikan masih ada yang narasi, generasi GAGAL dengan pesan jelas
-  // — narasi tidak boleh lolos diam-diam ke video. Dipanggil
-  // generateDracinScenes dan generateDracinContinue, SEBELUM scene
-  // ditampilkan / video dibuat (belum ada saldo yang terpotong di sini).
-  const perbaikiDialogDracin = async <T extends DracinScene>(scenes: T[], bible: DracinBible): Promise<T[]> => {
-    const bermasalah = scenes.filter((s) => apakahNarasiDracin(s.voiceover, bible));
-    if (bermasalah.length === 0) return scenes;
-    const lawan = (speaker: string) => bible.tokoh.find((t) => t.nama !== speaker)?.nama ?? '';
-    const daftar = bermasalah
-      .map((s) => `Scene ${s.scene} (${s.role}) — yang berbicara: ${s.speaker || '(tidak ada)'} kepada ${lawan(s.speaker || '') || '(lawan bicara)'} — visual: ${s.visual || '-'}\nNarasi yang SALAH: "${s.voiceover}"`)
-      .join('\n\n');
-    const prompt = `Tulis ulang voiceover scene Dracin berikut menjadi DIALOG LANGSUNG yang diucapkan tokoh yang berbicara kepada lawan bicaranya. Hanya ganti voiceover-nya — jangan ubah speaker, role, atau visual scene.
-
-${daftar}
-
-${CONTOH_DIALOG_DRACIN}
-
-ATURAN WAJIB:
-1. Setiap voiceover hasil perbaikan HARUS dialog langsung yang diucapkan pembicara kepada lawan bicaranya (orang pertama/kedua: "Aku...", "Kamu...", pertanyaan, atau perintah) — BUKAN narasi orang ketiga, BUKAN deskripsi adegan.
-2. Bahasa Indonesia, ${MIN_KATA_DIALOG_DRACIN}-${MAKS_KATA_DIALOG_DRACIN} kata, maksimal 2 kalimat pendek — dialog harus cukup panjang untuk mengisi hampir 15 detik scene (beri jeda natural antar kalimat, jangan menumpuk semua kata di awal).
-3. Kembalikan HANYA voiceover pengganti untuk scene yang tercantum, dengan nomor scene yang sama persis.`;
-    const systemInstruction = 'Anda penulis DIALOG drama Cina (dracin) versi Indonesia. Tulis HANYA dialog langsung yang diucapkan tokoh itu sendiri kepada lawan bicaranya — BUKAN narasi penjelasan, BUKAN dongeng. Output JSON sesuai skema.';
-    const schema = {
-      type: Type.OBJECT,
-      properties: {
-        perbaikan: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              scene: { type: Type.NUMBER },
-              voiceover: { type: Type.STRING },
-            },
-            required: ['scene', 'voiceover'],
-          },
-        },
-      },
-      required: ['perbaikan'],
-    };
-    const parsed = await callGeminiAPI(prompt, systemInstruction, schema);
-    const hasil = scenes.map((s) => ({ ...s }));
-    for (const item of Array.isArray(parsed?.perbaikan) ? parsed.perbaikan : []) {
-      const target = hasil.find((s) => s.scene === Number(item?.scene));
-      const teks = String(item?.voiceover || '').trim();
-      if (target && teks) {
-        target.voiceover = potongVoiceoverOmni(teks, MAKS_KATA_DIALOG_DRACIN);
-        // Prompt video ikut dibangun ulang dari dialog hasil perbaikan —
-        // kalau tidak, video_prompt lama yang dipakai batch tidak memuat
-        // dialog baru. (Batch loop juga membangun ulang dari dialog
-        // final; ini menjaga scene yang tersimpan tetap konsisten.)
-        const tokohTarget = bible.tokoh.find((t) => t.nama.trim().toLowerCase() === String(target.speaker || '').trim().toLowerCase());
-        target.video_prompt = susunPromptVideoDracin(target.video_prompt, target.speaker || '', target.voiceover, tokohTarget ? tebakGenderTokohDracin(tokohTarget) : null);
-      }
-    }
-    const masih = hasil.filter((s) => apakahNarasiDracin(s.voiceover, bible));
-    if (masih.length > 0) {
-      throw new Error(`Scene ${masih.map((s) => s.scene).join(', ')} masih berbentuk narasi setelah diperbaiki — tekan "Buat Dialog Dracin" lagi untuk coba ulang.`);
-    }
-    return hasil;
-  };
-
-  const generateDracinJudul = async () => {
-    const trope = dracinTrope.trim();
-    if (!trope || loadingDracinJudul) {
-      if (!trope) setAppError('Isi dulu tema/trope dracin-nya — contoh: CEO dingin + gadis miskin.');
-      return;
-    }
-    setAppError('');
-    if (aiServer.configured === false) {
-      setAiSettingsOpen(true);
-      setAppError('Kunci Gemini server belum diisi admin. Hubungi admin — fitur generasi belum bisa dipakai.');
-      return;
-    }
-    setLoadingDracinJudul(true);
-    try {
-      const prompt = `Buatkan TEPAT ${MAKS_JUDUL_DRACIN} ide judul drama Cina (dracin) versi Indonesia dari tema/trope berikut.
-Tema/trope: ${trope}
-
-ATURAN WAJIB:
-1. TEPAT ${MAKS_JUDUL_DRACIN} ide, masing-masing dengan judul + logline 1 kalimat + alasan singkat.
-2. Judul Bahasa Indonesia, terasa dracin (konflik kelas/status, rahasia, kontrak, salah paham) tetapi tetap Bahasa Indonesia.
-3. Tanpa clickbait berlebihan, tanpa klaim yang tidak ada di trope.`;
-      const systemInstruction = 'Anda penulis judul drama Cina versi Indonesia. Output JSON sesuai skema. Judul dan logline HANYA Bahasa Indonesia.';
-      const schema = {
-        type: Type.OBJECT,
-        properties: {
-          ide: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                judul: { type: Type.STRING },
-                logline: { type: Type.STRING },
-                alasan: { type: Type.STRING },
-              },
-              required: ['judul', 'logline', 'alasan'],
-            },
-          },
-        },
-        required: ['ide'],
-      };
-      const parsed = await callGeminiAPI(prompt, systemInstruction, schema);
-      const ide = (Array.isArray(parsed?.ide) ? parsed.ide : [])
-        .map((item: any) => ({
-          judul: String(item?.judul || '').trim(),
-          logline: String(item?.logline || '').trim(),
-          alasan: String(item?.alasan || '').trim(),
-        }))
-        .filter((item) => item.judul && item.logline)
-        .slice(0, MAKS_JUDUL_DRACIN);
-      if (!ide.length) throw new Error('Gemini tidak mengembalikan ide judul. Coba trope yang lebih spesifik.');
-      setDracinIdeJudul(ide);
-      setDracinBible((prev) => ({ ...prev, trope }));
-    } catch (e: any) {
-      handleApiError(e, 'Gagal membuat ide judul Dracin.');
-    } finally {
-      setLoadingDracinJudul(false);
-    }
-  };
-
-  // === Tokoh Otomatis: Gemini mengisi Character Bible dari judul + logline
-  // yang sudah dikunci. Ini PREFILL — user tetap bisa edit tiap field,
-  // hapus/ganti satu tokoh, atau acak ulang. Judul/logline TIDAK diubah di
-  // sini. Suara tidak diminta dari Gemini (parse memakai suara slot bible).
-  const generateDracinTokoh = async (bibleOverride?: DracinBible) => {
-    if (loadingDracinTokoh || loadingScenes) return;
-    const bible = bibleOverride ?? dracinBible;
-    if (!bible.judul.trim() || !bible.logline.trim()) {
-      setAppError('Pilih dulu judul Dracin-nya — tokoh otomatis dibuat dari judul + logline.');
-      return;
-    }
-    if (dracinHistory) {
-      setAppError('Tokoh sudah dikunci setelah Episode 1 dibuat — ganti tokoh lewat seri baru.');
-      return;
-    }
-    setAppError('');
-    if (aiServer.configured === false) {
-      setAiSettingsOpen(true);
-      setAppError('Kunci Gemini server belum diisi admin. Hubungi admin — fitur generasi belum bisa dipakai.');
-      return;
-    }
-    setLoadingDracinTokoh(true);
-    setDracinKonfirmasiGantiTokoh(false);
-    try {
-      const jumlah = bible.tokoh.length;
-      const prompt = `Buatkan TEPAT ${jumlah} tokoh utama drama Cina (dracin) versi Indonesia untuk judul berikut.
-Judul: "${bible.judul}"
-Logline: ${bible.logline}
-Tema/trope: ${bible.trope || '-'}
-
-ATURAN WAJIB:
-1. TEPAT ${jumlah} tokoh, masing-masing lengkap: nama, peran, umur, penampilan, pakaian khas, sifat, DAN gender ('perempuan' atau 'laki-laki', sesuai nama/peran/penampilan yang kamu buat — gender ini menentukan suara tokoh: cewek memakai suara cewek, cowok memakai suara cowok, jadi jangan salah).
-2. Nama harus nama orang Indonesia yang terasa dracin (boleh nama Tionghoa-Indonesia), 1-2 kata, maks 40 karakter. Tiap tokoh beda nama, jangan pakai nama generik seperti "Tokoh 1" atau nama yang sama dengan tokoh serial terkenal.
-3. Peran mengikuti trope/logline (misal CEO dingin, gadis miskin, sahabat, antagonis) — jangan peran yang tidak ada hubungannya dengan logline.
-4. Penampilan: rambut, mata, tinggi. Pakaian khas: satu setelan yang langsung dikenali. Sifat: singkat, 1 kalimat.
-5. Semua teks Bahasa Indonesia.`;
-      const systemInstruction = 'Anda penulis karakter drama Cina versi Indonesia. Output JSON sesuai skema. Semua teks Bahasa Indonesia.';
-      const schema = {
-        type: Type.OBJECT,
-        properties: {
-          tokoh: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                nama: { type: Type.STRING },
-                peran: { type: Type.STRING },
-                umur: { type: Type.STRING },
-                penampilan: { type: Type.STRING },
-                pakaianKhas: { type: Type.STRING },
-                sifat: { type: Type.STRING },
-                gender: { type: Type.STRING, enum: ['perempuan', 'laki-laki'] },
-              },
-              required: ['nama', 'peran', 'umur', 'penampilan', 'pakaianKhas', 'sifat', 'gender'],
-            },
-          },
-        },
-        required: ['tokoh'],
-      };
-      const parsed = await callGeminiAPI(prompt, systemInstruction, schema);
-      const tokohBaru = parseTokohDracinOtomatis(parsed?.tokoh, bible);
-      if (!tokohBaru) throw new Error('Gemini mengembalikan tokoh yang tidak lengkap atau namanya duplikat. Coba generate ulang tokoh.');
-      setDracinBible((prev) => ({ ...prev, tokoh: tokohBaru }));
-      setDracinTokohOtomatisPesan('Tokoh diisi otomatis dari judul — silakan edit nama atau detailnya kalau ada yang kurang pas.');
-    } catch (e: any) {
-      handleApiError(e, 'Gagal membuat tokoh Dracin otomatis.');
-    } finally {
-      setLoadingDracinTokoh(false);
-    }
-  };
-
-  // Tombol "Isi Tokoh Otomatis" / "Acak Ulang Tokoh": bila tokoh sudah
-  // terisi, klik pertama hanya mempersenjatai konfirmasi (label berubah),
-  // klik kedua baru generate. Bila tokoh masih kosong, langsung generate.
-  const mintaGenerateUlangTokoh = () => {
-    if (tokohDracinTerisi(dracinBible) && !dracinKonfirmasiGantiTokoh) {
-      setDracinKonfirmasiGantiTokoh(true);
-      return;
-    }
-    void generateDracinTokoh();
-  };
-
-  const generateDracinScenes = async () => {
-    if (loadingScenes) return;
-    setAppError('');
-    if (aiServer.configured === false) {
-      setAiSettingsOpen(true);
-      setAppError('Kunci Gemini server belum diisi admin. Hubungi admin — fitur generasi belum bisa dipakai.');
-      return;
-    }
-    const validasi = validasiDracinBible(dracinBible);
-    if (!validasi.ok) {
-      setDracinTampilkanMasalah(true);
-      setAppError(`Lengkapi dulu Character Bible Dracin: ${validasi.masalah[0]}`);
-      return;
-    }
-    const bible = dracinBible;
-    const bibleTeks = susunBibleTeks(bible);
-    const peran = peranDracinUntukJumlah(omniSceneCount);
-    setLoadingScenes(true);
-    setOmniTema('');
-    const mulai = Date.now();
-    setOmniStatus('0 detik');
-    const detak = setInterval(() => setOmniStatus(`${Math.round((Date.now() - mulai) / 1000)} detik`), 1000);
-    try {
-      const prompt = `Buat skrip dialog drama Cina (dracin) versi Indonesia menjadi TEPAT ${omniSceneCount} scene untuk video vertikal berdurasi 15 detik per scene.
-${bibleTeks}
-Gaya animasi yang dipilih: ${globalPromptStyle}
-${globalPromptStyle === GAYA_DRACIN ? `Arahan gaya untuk Dracin Sinematik: ${DRACIN_SINEMATIK_DIRECTION}` : ''}
-Teknik hook untuk scene 1: ${omniHookTechnique}
-Rasio video target: ${omniAspectRatio}
-
-${CONTOH_DIALOG_DRACIN}
-
-ATURAN MUTLAK:
-1. Tepat ${omniSceneCount} scene, bernomor 1 sampai ${omniSceneCount}.
-2. Role scene BERURUTAN: ${peran.join(' -> ')}. Scene 1 = HOOK yang menghentikan scroll. Scene terakhir = CLIFFHANGER yang membuat penonton menunggu episode berikutnya.
-3. Jangan ubah nama, peran, umur, penampilan, pakaian, sifat, atau suara tokoh. Jangan menambah tokoh utama baru tanpa diminta.
-4. voiceover: DIALOG LANGSUNG yang diucapkan tokoh yang berbicara — BUKAN narasi penjelasan, BUKAN dongeng. Tiap scene punya speaker yang WAJIB nama tokoh dari bible (ejaan sama persis dengan bible; DILARANG "Narator"). Dialog Bahasa Indonesia, ${MIN_KATA_DIALOG_DRACIN}-${MAKS_KATA_DIALOG_DRACIN} kata, maksimal 2 kalimat pendek yang natural seperti drama sungguhan (contoh: "Kamu lagi di mana?" / "Iya, saya lagi di sini.") — dialog harus cukup panjang untuk mengisi hampir 15 detik scene (beri jeda natural antar kalimat, jangan menumpuk semua kata di awal). DILARANG keras kalimat narasi orang ketiga ("Dia pergi ke kantor...", "Mereka pun berpisah...", "Keesokan harinya...") dan dilarang mendeskripsikan adegan di voiceover — deskripsi adegan hanya di visual/video_prompt. Pembicara harus bergantian antar scene sebisa mungkin (A-B-A-B...), jangan semua scene 1 tokoh yang sama.
-5. visual: deskripsi visual scene dalam Bahasa Indonesia, sesuai latar dan isi; wajib menyebut tokoh yang tampil di scene itu dengan nama + pakaian khasnya (bukan "pria itu" saja).
-6. video_prompt: prompt sinematik BAHASA INGGRIS, satu paragraf, WAJIB menyebut gaya animasi "${globalPromptStyle}", kamera, gerakan kamera, lighting, dan durasi TEPAT 15 detik. JANGAN menulis instruksi voiceover atau dialog — sistem menambahkan suara tokoh yang berbicara untuk tiap scene secara terpisah.
-7. ringkasan: ringkas cerita episode ini dalam Bahasa Indonesia (maks 600 karakter). cliffhanger: kalimat DIALOG terakhir episode ini (sama dengan voiceover scene terakhir).`;
-      const systemInstruction = `Anda penulis DIALOG drama Cina (dracin) versi Indonesia. Output JSON sesuai skema. Ikuti Character Bible kata-per-kata; jangan ubah tokoh. Setiap voiceover adalah DIALOG LANGSUNG yang diucapkan tokoh itu sendiri — BUKAN narasi penjelasan, BUKAN dongeng. Bahasa Indonesia, ${MIN_KATA_DIALOG_DRACIN}-${MAKS_KATA_DIALOG_DRACIN} kata per scene agar pas 15 detik. Speaker WAJIB nama tokoh dari bible; DILARANG "Narator". Prompt video Bahasa Inggris dan WAJIB menyebut gaya animasi yang diminta. JANGAN menulis instruksi voiceover atau dialog di video_prompt — sistem menambahkan suara tokoh yang berbicara secara terpisah.`;
-      const schema = {
-        type: Type.OBJECT,
-        properties: {
-          judul: { type: Type.STRING },
-          logline: { type: Type.STRING },
-          ringkasan: { type: Type.STRING },
-          cliffhanger: { type: Type.STRING },
-          scenes: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                scene: { type: Type.NUMBER },
-                role: { type: Type.STRING },
-                speaker: { type: Type.STRING },
-                voiceover: { type: Type.STRING },
-                visual: { type: Type.STRING },
-                video_prompt: { type: Type.STRING },
-              },
-              required: ['scene', 'role', 'speaker', 'voiceover', 'visual', 'video_prompt'],
-            },
-          },
-        },
-        required: ['scenes'],
-      };
-      const parsed = await callGeminiAPI(prompt, systemInstruction, schema);
-      const scenesMentah = Array.isArray(parsed?.scenes) ? parsed.scenes : [];
-      if (!scenesMentah.length) throw new Error('Gemini tidak mengembalikan scene. Coba lagi atau lengkapi bible-nya.');
-      let scenes = petakanSceneDracin(scenesMentah, peran, bible);
-      scenes = await perbaikiDialogDracin(scenes, bible);
-      const ringkasan = potongRingkasanEpisode(String(parsed?.ringkasan || scenes.map((s) => s.voiceover).join(' ')));
-      // Cliffhanger = dialog terakhir. Kalau cliffhanger dari Gemini
-      // masih narasi, pakai dialog scene terakhir — jangan biarkan
-      // narasi lolos lewat field cliffhanger.
-      const cliffhanger = !apakahNarasiDracin(String(parsed?.cliffhanger || ''), bible) && String(parsed?.cliffhanger || '').trim()
-        ? String(parsed?.cliffhanger || '').trim()
-        : scenes[scenes.length - 1]?.voiceover || '';
-      const episodeBaru: DracinEpisode = {
-        episode: 1,
-        judul: bible.judul,
-        logline: bible.logline,
-        ringkasan,
-        cliffhanger,
-        scenes,
-      };
-      setOmniTema(bible.judul);
-      setOmniScenes(scenes);
-      setOmniScenesSource('dracin');
-      setDracinEpisode(1);
-      setDracinAutoLanjut(false);
-      dracinAutoLanjutUntukRef.current = null;
-      // Ep 1 memulai riwayat baru untuk judul ini (menimpa riwayat lama).
-      simpanDracinHistory({ judul: bible.judul, logline: bible.logline, bible, episode: [episodeBaru] });
-    } catch (error: any) {
-      handleApiError(error, 'Gagal membuat dialog Dracin.');
-    } finally {
-      clearInterval(detak);
-      setOmniStatus('');
-      setLoadingScenes(false);
-    }
-  };
-
-  // Lanjut Episode Berikutnya: episode baru (selalu 6 scene) dari cliffhanger
-  // episode terakhir. Judul + bible + gaya + foto + suara TIDAK di-reset.
-  // Mengembalikan true bila episode baru berhasil dibuat, false bila gagal
-  // / ditolak — dipakai toggle auto-lanjut supaya 1 nyala toggle hanya
-  // menembak 1 episode.
-  const generateDracinContinue = async (): Promise<boolean> => {
-    if (loadingScenes || loadingDracinContinue) return false;
-    setAppError('');
-    if (aiServer.configured === false) {
-      setAiSettingsOpen(true);
-      setAppError('Kunci Gemini server belum diisi admin. Hubungi admin — fitur generasi belum bisa dipakai.');
-      return false;
-    }
-    if (!dracinHistory || dracinHistory.episode.length === 0) {
-      setAppError('Belum ada episode Dracin — buat Episode 1 dulu.');
-      return false;
-    }
-    if (!dracinBisaLanjut) {
-      setAppError('Episode ini belum punya ringkasan + cliffhanger yang tersimpan — buat episode dulu sampai selesai.');
-      return false;
-    }
-    const validasi = validasiDracinBible(dracinBible);
-    if (!validasi.ok) {
-      setDracinTampilkanMasalah(true);
-      setAppError(`Character Bible berubah dan belum lengkap: ${validasi.masalah[0]}`);
-      return false;
-    }
-    const bible = dracinBible;
-    const episodeBerikutnya = dracinHistory.episode.length + 1;
-    const peran = peranDracinLanjutan();
-    const jumlahScene = 6;
-    setOmniSceneCount(6);
-    setLoadingDracinContinue(true);
-    setLoadingScenes(true);
-    const mulai = Date.now();
-    setOmniStatus('0 detik');
-    const detak = setInterval(() => setOmniStatus(`${Math.round((Date.now() - mulai) / 1000)} detik`), 1000);
-    try {
-      const konteks = susunKonteksContinue(
-        { judul: dracinHistory.judul, logline: dracinHistory.logline, bible, episode: dracinHistory.episode },
-        dracinArahLanjutan,
-      );
-      const prompt = `Lanjutkan drama Cina (dracin) versi Indonesia berikut ke Episode ${episodeBerikutnya}. Buat TEPAT ${jumlahScene} scene untuk video vertikal berdurasi 15 detik per scene.
-${konteks}
-Gaya animasi yang dipilih: ${globalPromptStyle}
-${globalPromptStyle === GAYA_DRACIN ? `Arahan gaya untuk Dracin Sinematik: ${DRACIN_SINEMATIK_DIRECTION}` : ''}
-Teknik hook untuk scene 1: ${omniHookTechnique}
-Rasio video target: ${omniAspectRatio}
-
-${CONTOH_DIALOG_DRACIN}
-
-ATURAN MUTLAK:
-1. Tepat ${jumlahScene} scene, bernomor 1 sampai ${jumlahScene}.
-2. Role scene BERURUTAN: ${peran.join(' -> ')}. Scene 1 = HOOK yang melanjutkan cliffhanger episode sebelumnya. Scene terakhir = CLIFFHANGER BARU yang membuat penonton menunggu episode berikutnya.
-3. Jangan mengulang plot/scene yang sudah ada. Jangan mengubah nama, peran, umur, penampilan, pakaian, sifat, atau hubungan tokoh. Jangan menambah tokoh utama baru tanpa diminta.
-4. voiceover: DIALOG LANGSUNG yang diucapkan tokoh yang berbicara — BUKAN narasi penjelasan, BUKAN dongeng. Tiap scene punya speaker yang WAJIB nama tokoh dari bible (ejaan sama persis dengan bible; DILARANG "Narator"). Dialog Bahasa Indonesia, ${MIN_KATA_DIALOG_DRACIN}-${MAKS_KATA_DIALOG_DRACIN} kata, maksimal 2 kalimat pendek yang natural seperti drama sungguhan (contoh: "Kamu lagi di mana?" / "Iya, saya lagi di sini.") — dialog harus cukup panjang untuk mengisi hampir 15 detik scene (beri jeda natural antar kalimat, jangan menumpuk semua kata di awal). DILARANG keras kalimat narasi orang ketiga ("Dia pergi ke kantor...", "Mereka pun berpisah...", "Keesokan harinya...") dan dilarang mendeskripsikan adegan di voiceover — deskripsi adegan hanya di visual/video_prompt. Pembicara harus bergantian antar scene sebisa mungkin (A-B-A-B...), jangan semua scene 1 tokoh yang sama.
-5. visual: deskripsi visual scene dalam Bahasa Indonesia; wajib menyebut tokoh yang tampil dengan nama + pakaian khasnya.
-6. video_prompt: prompt sinematik BAHASA INGGRIS, satu paragraf, WAJIB menyebut gaya animasi "${globalPromptStyle}", kamera, gerakan kamera, lighting, dan durasi TEPAT 15 detik. JANGAN menulis instruksi voiceover atau dialog.
-7. ringkasan: ringkas cerita episode baru ini dalam Bahasa Indonesia (maks 600 karakter). cliffhanger: kalimat DIALOG terakhir episode baru ini (sama dengan voiceover scene terakhir).`;
-      const systemInstruction = `Anda penulis DIALOG drama Cina (dracin) versi Indonesia. Output JSON sesuai skema. Lanjutkan cerita dari konteks yang diberikan; jangan mengulang plot dan jangan mengubah tokoh atau judul. Setiap voiceover adalah DIALOG LANGSUNG yang diucapkan tokoh itu sendiri — BUKAN narasi penjelasan, BUKAN dongeng. Bahasa Indonesia, ${MIN_KATA_DIALOG_DRACIN}-${MAKS_KATA_DIALOG_DRACIN} kata per scene. Speaker WAJIB nama tokoh dari bible; DILARANG "Narator". Prompt video Bahasa Inggris dan WAJIB menyebut gaya animasi yang diminta.`;
-      const schema = {
-        type: Type.OBJECT,
-        properties: {
-          judul: { type: Type.STRING },
-          logline: { type: Type.STRING },
-          ringkasan: { type: Type.STRING },
-          cliffhanger: { type: Type.STRING },
-          scenes: {
-            type: Type.ARRAY,
-            items: {
-              type: Type.OBJECT,
-              properties: {
-                scene: { type: Type.NUMBER },
-                role: { type: Type.STRING },
-                speaker: { type: Type.STRING },
-                voiceover: { type: Type.STRING },
-                visual: { type: Type.STRING },
-                video_prompt: { type: Type.STRING },
-              },
-              required: ['scene', 'role', 'speaker', 'voiceover', 'visual', 'video_prompt'],
-            },
-          },
-        },
-        required: ['scenes'],
-      };
-      const parsed = await callGeminiAPI(prompt, systemInstruction, schema);
-      const scenesMentah = Array.isArray(parsed?.scenes) ? parsed.scenes : [];
-      if (!scenesMentah.length) throw new Error('Gemini tidak mengembalikan scene lanjutan. Coba lagi.');
-      let scenes = petakanSceneDracin(scenesMentah, peran, bible);
-      scenes = await perbaikiDialogDracin(scenes, bible);
-      const ringkasan = potongRingkasanEpisode(String(parsed?.ringkasan || scenes.map((s) => s.voiceover).join(' ')));
-      // Cliffhanger = dialog terakhir (lihat generateDracinScenes).
-      const cliffhanger = !apakahNarasiDracin(String(parsed?.cliffhanger || ''), bible) && String(parsed?.cliffhanger || '').trim()
-        ? String(parsed?.cliffhanger || '').trim()
-        : scenes[scenes.length - 1]?.voiceover || '';
-      const episodeBaru: DracinEpisode = {
-        episode: episodeBerikutnya,
-        judul: dracinHistory.judul,
-        logline: dracinHistory.logline,
-        ringkasan,
-        cliffhanger,
-        scenes,
-        ...(dracinArahLanjutan.trim() ? { arahLanjutan: potongArahLanjutan(dracinArahLanjutan) } : {}),
-      };
-      const historyBaru: DracinHistory = {
-        judul: dracinHistory.judul,
-        logline: dracinHistory.logline,
-        bible,
-        episode: [...dracinHistory.episode, episodeBaru],
-      };
-      // Continue tidak me-reset bible/judul/gaya/foto/suara/subtitle/musik —
-      // hanya nomor episode + scene baru yang berganti. Hasil video episode
-      // lama dibersihkan supaya tidak tertukar (unduh dulu sebelum lanjut).
-      // Toggle auto-lanjut juga dimatikan di sini: 1 nyala toggle hanya
-      // untuk 1 episode lanjutan, episode berikutnya butuh aksi user lagi.
-      clearOmniBatch();
-      clearOmniVideo();
-      setOmniCaption(null);
-      setOmniTema(dracinHistory.judul);
-      setOmniScenes(scenes);
-      setOmniScenesSource('dracin');
-      setDracinEpisode(episodeBerikutnya);
-      setDracinArahLanjutan('');
-      setDracinAutoLanjut(false);
-      simpanDracinHistory(historyBaru);
-      return true;
-    } catch (error: any) {
-      handleApiError(error, 'Gagal melanjutkan episode Dracin.');
-      return false;
-    } finally {
-      clearInterval(detak);
-      setOmniStatus('');
-      setLoadingScenes(false);
-      setLoadingDracinContinue(false);
-    }
-  };
-
-  // Toggle auto-lanjut: begitu dinyalakan, episode berikutnya langsung
-  // dibuat dari cliffhanger episode ini — tanpa tekan tombol manual.
-  // Maks 1 episode otomatis per nyala toggle: penanda episode dicatat
-  // sebelum menembak, dan toggle dimatikan setelah selesai (apa pun
-  // hasilnya). Menyalakan toggle dua kali untuk episode yang sama tidak
-  // menembak dua kali.
-  const aktifkanAutoLanjutDracin = async (aktif: boolean) => {
-    setDracinAutoLanjut(aktif);
-    if (!aktif) return;
-    if (dracinAutoLanjutUntukRef.current === dracinEpisode) {
-      // Episode ini sudah pernah di-auto — jangan tembak lagi, dan
-      // jangan biarkan toggle nyala tanpa aksi.
-      setDracinAutoLanjut(false);
-      return;
-    }
-    if (!dracinBisaLanjut || loadingScenes || loadingDracinContinue) {
-      setDracinAutoLanjut(false);
-      return;
-    }
-    dracinAutoLanjutUntukRef.current = dracinEpisode;
-    await generateDracinContinue();
-    setDracinAutoLanjut(false);
   };
 
   const generateAffiliateIdeas = async (isMore = false) => {
@@ -2923,8 +2070,8 @@ ATURAN MUTLAK:
                   <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6">
                     <div>
                       <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-100 text-xs font-bold mb-4"><Zap className="w-4 h-4" /> GOOGLE OMNI FLASH</div>
-                      <h2 className="text-2xl font-bold text-slate-900 mb-2">{omniMode === 'narasi' ? 'Satu narasi. 3–6 scene. Skrip step by step.' : omniMode === 'dracin' ? 'Dracin. 6 scene. Satu episode, satu cliffhanger.' : 'Satu ide. 3–6 scene. Narasi + prompt siap copy.'}</h2>
-                      <p className="text-sm font-medium text-slate-500 leading-relaxed">{omniMode === 'narasi' ? 'Tempel narasi apa pun — proses, cerita, tutorial, edukasi. AI mendeteksi temanya otomatis, memecahnya jadi Hook → langkah-langkah → penutup, lalu buatkan narasi dan prompt video tiap scene.' : omniMode === 'dracin' ? 'Pilih judul, isi karakter, AI buatkan narasi drama Cina versi Indonesia — maks 6 scene 90 detik per episode, bisa lanjut ke episode berikutnya.' : 'Pilih jumlah scene, lalu dapatkan narasi dan prompt video tiap scene. Copy hasilnya, buka ARKX Studio, dan generate videonya di sana memakai NexaBot.'}</p>
+                      <h2 className="text-2xl font-bold text-slate-900 mb-2">{omniMode === 'narasi' ? 'Satu narasi. 3–6 scene. Skrip step by step.' : 'Satu ide. 3–6 scene. Narasi + prompt siap copy.'}</h2>
+                      <p className="text-sm font-medium text-slate-500 leading-relaxed">{omniMode === 'narasi' ? 'Tempel narasi apa pun — proses, cerita, tutorial, edukasi. AI mendeteksi temanya otomatis, memecahnya jadi Hook → langkah-langkah → penutup, lalu buatkan narasi dan prompt video tiap scene.' : 'Pilih jumlah scene, lalu dapatkan narasi dan prompt video tiap scene. Copy hasilnya, buka ARKX Studio, dan generate videonya di sana memakai NexaBot.'}</p>
                     </div>
                     <div className="shrink-0 rounded-xl bg-indigo-50 border border-indigo-100 px-5 py-3 text-center">
                       <div className="text-3xl font-extrabold text-indigo-700">15<span className="text-sm ml-1">detik</span></div>
@@ -2932,7 +2079,7 @@ ATURAN MUTLAK:
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 mb-6" role="radiogroup" aria-label="Mode pembuatan scene">
+                  <div className="grid grid-cols-2 gap-2 mb-6" role="radiogroup" aria-label="Mode pembuatan scene">
                     <button
                       type="button"
                       role="radio"
@@ -2954,17 +2101,6 @@ ATURAN MUTLAK:
                     >
                       <span className="block text-sm font-extrabold leading-none">Narasi Bebas</span>
                       <span className={`mt-1 block text-[11px] font-bold ${omniMode === 'narasi' ? 'text-indigo-500' : 'text-slate-400'}`}>Tema apa pun · tempel narasi</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={omniMode === 'dracin'}
-                      onClick={pilihModeDracin}
-                      disabled={loadingScenes || loadingOmni || loadingOmniBatch || mergingBatch}
-                      className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${omniMode === 'dracin' ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-100' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300'}`}
-                    >
-                      <span className="block text-sm font-extrabold leading-none">Dracin</span>
-                      <span className={`mt-1 block text-[11px] font-bold ${omniMode === 'dracin' ? 'text-indigo-500' : 'text-slate-400'}`}>Drama Cina Indo · judul + karakter</span>
                     </button>
                   </div>
 
@@ -2996,7 +2132,6 @@ ATURAN MUTLAK:
                          <option value="Motion Graphics Promo">Motion Graphics Promo · iklan &amp; promosi energik</option>
                          <option value="Dokumenter Sinematik">Dokumenter Sinematik · realistis &amp; faktual</option>
                          <option value="Sinematik Realistis">Sinematik Realistis · live-action film, lighting dramatis &amp; depth of field</option>
-                         <option value="Dracin Sinematik">Dracin Sinematik · drama Cina, live-action sinematik</option>
                          <option value="Stop-Motion Clay">Stop-Motion Clay · gerak boneka tanah liat</option>
                          <option value="Remotion Motion Graphics">Remotion Motion Graphics · motion design sinematik</option>
                       </select>
@@ -3109,196 +2244,6 @@ ATURAN MUTLAK:
                         </div>
                       </div>
                     </div>
-                  ) : omniMode === 'dracin' ? (
-                    <div className="mb-5">
-                      <h3 className="text-sm font-bold text-slate-800 mb-1">Dracin — Drama Cina versi Indonesia</h3>
-                      <p className="text-[11px] text-slate-400 leading-relaxed mb-4">Pilih judul, isi karakter, AI buatkan narasi mengikuti judul + karakter. Maks 6 scene (90 detik) per episode, bisa lanjut ke episode berikutnya.</p>
-                      <div className="mb-5">
-                        <label htmlFor="dracin-trope" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Langkah 1 — Tema / Trope Dracin</label>
-                        <textarea id="dracin-trope" value={dracinTrope} onChange={e => setDracinTrope(e.target.value)} disabled={loadingDracinJudul || loadingScenes || dracinJudulTerkunci} maxLength={300} placeholder="Contoh: CEO dingin + gadis miskin yang bekerja di kafe" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-medium placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 resize-y min-h-[80px]" />
-                        <div className="flex items-center justify-between gap-3 mt-2">
-                          <p className="text-[11px] text-slate-400 leading-relaxed">Gemini memberi {MAKS_JUDUL_DRACIN} ide judul Bahasa Indonesia — kamu pilih 1, judul + logline dikunci.</p>
-                          <button type="button" onClick={generateDracinJudul} disabled={loadingDracinJudul || loadingScenes || !dracinTrope.trim() || dracinJudulTerkunci} className="shrink-0 inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white px-4 py-2.5 text-xs font-bold transition-colors">
-                            {loadingDracinJudul ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                            {loadingDracinJudul ? 'Mencari judul…' : 'Minta 5 Ide Judul'}
-                          </button>
-                        </div>
-                        {dracinIdeJudul.length > 0 && !dracinJudulTerkunci && (
-                          <div className="grid gap-2 mt-3">
-                            {dracinIdeJudul.map((ide, idx) => (
-                              <div key={idx} className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-                                <p className="text-sm font-extrabold text-slate-900">{ide.judul}</p>
-                                <p className="text-xs text-slate-600 leading-relaxed mt-0.5">{ide.logline}</p>
-                                <p className="text-[11px] text-slate-400 mt-1">{ide.alasan}</p>
-                                <button type="button" onClick={() => pilihDracinJudul(ide)} disabled={loadingScenes} className="mt-2 inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-2 text-xs font-bold">Pilih judul ini</button>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                        {dracinJudulTerkunci && dracinBible.judul && (
-                          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 mt-3">
-                            <p className="text-sm font-extrabold text-slate-900">Judul dikunci: {dracinBible.judul}</p>
-                            <p className="text-xs text-slate-600 leading-relaxed mt-0.5">{dracinBible.logline}</p>
-                            <div className="flex flex-wrap items-center gap-3 mt-3">
-                              <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
-                                <input type="checkbox" checked={dracinSeriBaruPakaiBible} onChange={e => setDracinSeriBaruPakaiBible(e.target.checked)} className="h-4 w-4 accent-indigo-600" />
-                                Pakai bible yang sama untuk seri baru
-                              </label>
-                              <button type="button" onClick={mulaiSeriDracinBaru} disabled={loadingScenes || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Ganti judul / seri baru</button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                      <div className="mb-5">
-                        <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Langkah 2 — Karakter (Character Bible)</span>
-                        <p className="text-[11px] text-slate-400 leading-relaxed mb-3">Isi {MIN_TOKOH_DRACIN}–{MAKS_TOKOH_DRACIN} tokoh utama. Bible ini disimpan di browser dan dipakai ulang di episode berikutnya — karakter tetap sama.</p>
-                        <div className="flex flex-wrap items-center gap-3 mb-3">
-                          <button type="button" onClick={mintaGenerateUlangTokoh} disabled={loadingDracinTokoh || loadingScenes || !dracinJudulTerkunci || !!dracinHistory} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white px-4 py-2.5 text-xs font-bold transition-colors">
-                            {loadingDracinTokoh ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                            {loadingDracinTokoh ? 'Membuat tokoh…' : tokohDracinTerisi(dracinBible) ? (dracinKonfirmasiGantiTokoh ? 'Yakin ganti semua tokoh?' : 'Acak Ulang Tokoh') : 'Isi Tokoh Otomatis'}
-                          </button>
-                          <p className="text-[11px] text-slate-400 leading-relaxed">{!dracinJudulTerkunci ? 'Pilih judul dulu — tokoh otomatis dibuat dari judul.' : dracinHistory ? 'Tokoh dikunci setelah Episode 1 dibuat — ganti tokoh lewat seri baru.' : 'Tokoh dibuat otomatis dari judul, tetap bisa diedit satu-satu.'}</p>
-                        </div>
-                        {dracinKonfirmasiGantiTokoh && (
-                          <p className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">Tokoh yang sudah diisi akan diganti semua dengan tokoh baru dari Gemini. Judul tidak berubah — klik sekali lagi untuk lanjut.</p>
-                        )}
-                        {dracinTokohOtomatisPesan && (
-                          <p className="text-[11px] text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 mb-3">{dracinTokohOtomatisPesan}</p>
-                        )}
-                        <div className="grid gap-3">
-                          {dracinBible.tokoh.map((tokoh, idx) => (
-                            <div key={idx} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                              <div className="flex items-center justify-between mb-3">
-                                <span className="text-sm font-extrabold text-slate-800">Tokoh {idx + 1}</span>
-                                {dracinBible.tokoh.length > MIN_TOKOH_DRACIN && (
-                                  <button type="button" onClick={() => hapusTokohDracin(idx)} disabled={loadingScenes} className="text-xs font-bold text-rose-600 hover:text-rose-700">Hapus tokoh</button>
-                                )}
-                              </div>
-                              <div className="grid sm:grid-cols-2 gap-3">
-                                <div>
-                                  <label className="block text-[11px] font-bold text-slate-500 mb-1">Nama</label>
-                                  <input type="text" value={tokoh.nama} maxLength={40} onChange={e => ubahTokohDracin(idx, 'nama', e.target.value)} onFocus={() => mulaiEditNamaTokohDracin(idx)} onBlur={() => selesaikanGantiNamaTokohDracin(idx)} disabled={loadingScenes} placeholder="Contoh: Arka" className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
-                                  <p className="text-[11px] text-slate-400 mt-1">Nama bisa diganti kapan saja — scene, voiceover, dan episode berikutnya ikut memakai nama baru.</p>
-                                </div>
-                                <div>
-                                  <label className="block text-[11px] font-bold text-slate-500 mb-1">Peran</label>
-                                  <input type="text" value={tokoh.peran} maxLength={60} onChange={e => ubahTokohDracin(idx, 'peran', e.target.value)} disabled={loadingScenes} placeholder="Contoh: CEO dingin" className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
-                                </div>
-                                <div>
-                                  <label className="block text-[11px] font-bold text-slate-500 mb-1">Umur</label>
-                                  <input type="text" value={tokoh.umur} maxLength={20} onChange={e => ubahTokohDracin(idx, 'umur', e.target.value)} disabled={loadingScenes} placeholder="Contoh: 28 tahun" className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
-                                </div>
-                                <div>
-                                  <label className="block text-[11px] font-bold text-slate-500 mb-1">Gender</label>
-                                  <select value={tokoh.gender ?? ''} onChange={e => ubahTokohDracin(idx, 'gender', e.target.value)} disabled={loadingScenes} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-100 cursor-pointer">
-                                    <option value="">Belum diketahui</option>
-                                    <option value="perempuan">Perempuan</option>
-                                    <option value="laki-laki">Laki-laki</option>
-                                  </select>
-                                  <p className="text-[11px] text-slate-400 mt-1">Suara tokoh mengikuti gender — cewek suara cewek, cowok suara cowok.</p>
-                                </div>
-                                <div>
-                                  <label className="block text-[11px] font-bold text-slate-500 mb-1">Suara tokoh</label>
-                                  <select value={tokoh.suara} onChange={e => ubahTokohDracin(idx, 'suara', e.target.value)} disabled={loadingScenes} className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-100 cursor-pointer">
-                                    {NARASI_VOICE_OPTIONS.filter((option) => option.id === tokoh.suara || !tokoh.gender || genderSuaraDracin(option.id) === tokoh.gender).map(option => (
-                                      <option key={option.id} value={option.id}>{option.label}</option>
-                                    ))}
-                                  </select>
-                                  <p className="text-[11px] text-slate-400 mt-1">Suara tiap tokoh harus beda, dan beda dari narator.</p>
-                                </div>
-                                <div className="sm:col-span-2">
-                                  <label className="block text-[11px] font-bold text-slate-500 mb-1">Penampilan</label>
-                                  <input type="text" value={tokoh.penampilan} maxLength={200} onChange={e => ubahTokohDracin(idx, 'penampilan', e.target.value)} disabled={loadingScenes} placeholder="Rambut, mata, tinggi — contoh: Rambut hitam rapi, mata tajam, tinggi 185 cm" className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
-                                </div>
-                                <div className="sm:col-span-2">
-                                  <label className="block text-[11px] font-bold text-slate-500 mb-1">Pakaian khas</label>
-                                  <input type="text" value={tokoh.pakaianKhas} maxLength={120} onChange={e => ubahTokohDracin(idx, 'pakaianKhas', e.target.value)} disabled={loadingScenes} placeholder="Contoh: Setelan jas abu gelap" className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
-                                </div>
-                                <div className="sm:col-span-2">
-                                  <label className="block text-[11px] font-bold text-slate-500 mb-1">Sifat</label>
-                                  <input type="text" value={tokoh.sifat} maxLength={120} onChange={e => ubahTokohDracin(idx, 'sifat', e.target.value)} disabled={loadingScenes} placeholder="Contoh: Dingin tapi perhatian" className="w-full bg-white border border-slate-200 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-100" />
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                        {dracinBible.tokoh.length < MAKS_TOKOH_DRACIN && (
-                          <button type="button" onClick={tambahTokohDracin} disabled={loadingScenes} className="mt-3 inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">
-                            <Plus className="w-4 h-4" /> Tambah tokoh ke-3
-                          </button>
-                        )}
-                        <div className="mt-4">
-                          <label htmlFor="dracin-narator" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Suara Narator (cadangan)</label>
-                          <select id="dracin-narator" value={dracinBible.narator} onChange={e => setDracinBible(prev => ({ ...prev, narator: isNarasiVoiceId(e.target.value) ? e.target.value : prev.narator }))} disabled={loadingScenes} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-bold focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 cursor-pointer">
-                            {NARASI_VOICE_OPTIONS.map(option => (
-                              <option key={option.id} value={option.id}>{option.label} · natural</option>
-                            ))}
-                          </select>
-                          <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Tersimpan untuk kompatibilitas; dialog scene Dracin memakai suara tokoh yang berbicara, bukan narator. Suara tiap tokoh dipilih di kartu tokoh di atas.</p>
-                        </div>
-                        {dracinTampilkanMasalah && dracinMasalah.length > 0 && (
-                          <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
-                            <p className="text-xs font-bold text-rose-700 mb-1">Lengkapi dulu bible-nya:</p>
-                            <ul className="list-disc list-inside text-xs text-rose-600 leading-relaxed">
-                              {dracinMasalah.map((m, i) => (<li key={i}>{m}</li>))}
-                            </ul>
-                          </div>
-                        )}
-                      </div>
-                      <div className="mt-4">
-                        <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Foto Referensi Gabungan (opsional)</span>
-                        {omniKarakterFoto ? (
-                          <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-                            <img src={omniKarakterPreview} alt="Foto karakter referensi" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-bold text-slate-800">{omniKarakterFoto.name}</p>
-                              <p className="text-[11px] text-slate-500 leading-relaxed">Foto ini dipakai sama di semua scene (1 foto per batch).</p>
-                            </div>
-                            <button type="button" onClick={() => pilihOmniKarakterFoto(null)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Hapus</button>
-                          </div>
-                        ) : (
-                          <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-indigo-300">
-                            <Upload className="h-5 w-5 shrink-0 text-slate-400" />
-                            <span>
-                              <span className="block text-sm font-bold text-slate-800">Upload foto gabungan</span>
-                              <span className="block text-[11px] text-slate-500 leading-relaxed">Satu foto untuk semua scene (1 foto per batch). Untuk 2 tokoh, upload foto gabungan kedua tokoh (misal foto berdua) — NexaBot i2v di halaman ini hanya memakai 1 foto referensi per batch. Foto perlu di-upload ulang setelah reload.</span>
-                            </span>
-                            <input type="file" accept="image/*" className="hidden" disabled={loadingOmni || loadingOmniBatch || mergingBatch} onChange={e => pilihOmniKarakterFoto(e.target.files?.[0] || null)} />
-                          </label>
-                        )}
-                      </div>
-                      <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-                        <span className="block text-sm font-bold text-slate-800">Subtitle otomatis: mati untuk Dracin</span>
-                        <span className="block text-[11px] text-slate-500 leading-relaxed mt-0.5">Video Dracin tidak dibakar subtitle — edit subtitle manual sendiri. (Narasi Bebas tetap bisa pakai subtitle otomatis.)</span>
-                      </div>
-                      <div className="mt-4">
-                        <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Musik Latar (opsional)</span>
-                        {omniMusik ? (
-                          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-                            <div className="flex items-center gap-3">
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-bold text-slate-800">{omniMusik.name}</p>
-                                <p className="text-[11px] text-slate-500 leading-relaxed">Dicampur pelan di bawah narator tiap scene, fade in/out otomatis.</p>
-                              </div>
-                              <button type="button" onClick={() => pilihOmniMusik(null)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Hapus</button>
-                            </div>
-                            <label className="mt-3 flex items-center gap-3 text-xs font-bold text-slate-600">
-                              Volume musik {omniMusikVolume}%
-                              <input type="range" min={5} max={40} step={1} value={omniMusikVolume} onChange={e => setOmniMusikVolume(Number(e.target.value))} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="flex-1 accent-indigo-600" />
-                            </label>
-                          </div>
-                        ) : (
-                          <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-indigo-300">
-                            <Upload className="h-5 w-5 shrink-0 text-slate-400" />
-                            <span>
-                              <span className="block text-sm font-bold text-slate-800">Upload musik latar</span>
-                              <span className="block text-[11px] text-slate-500 leading-relaxed">File audio milikmu (mp3/wav, maks 20MB). Musik di-loop dan dicampur pelan di bawah suara narator.</span>
-                            </span>
-                            <input type="file" accept="audio/*" className="hidden" disabled={loadingOmni || loadingOmniBatch || mergingBatch} onChange={e => pilihOmniMusik(e.target.files?.[0] || null)} />
-                          </label>
-                        )}
-                      </div>
-                    </div>
                   ) : (
                     <div className="mb-5">
                       <label htmlFor="omni-idea" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Topik / Ide Utama</label>
@@ -3332,13 +2277,13 @@ ATURAN MUTLAK:
 
                   <div className="grid grid-cols-3 gap-2 mb-6" aria-label="Alur tiap scene 15 detik">
                     <div className="rounded-xl border border-rose-100 bg-rose-50 p-3"><p className="text-xs font-bold text-rose-600">0–4 detik</p><p className="text-sm font-bold text-slate-800 mt-1">Hook</p></div>
-                    <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-3"><p className="text-xs font-bold text-indigo-600">4–11 detik</p><p className="text-sm font-bold text-slate-800 mt-1">{omniMode === 'narasi' ? 'Langkah-langkah' : omniMode === 'dracin' ? 'Konflik' : 'Penjelasan'}</p></div>
-                    <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3"><p className="text-xs font-bold text-emerald-700">11–15 detik</p><p className="text-sm font-bold text-slate-800 mt-1">{omniMode === 'narasi' ? 'Penutup' : omniMode === 'dracin' ? 'Cliffhanger' : 'CTA'}</p></div>
+                    <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-3"><p className="text-xs font-bold text-indigo-600">4–11 detik</p><p className="text-sm font-bold text-slate-800 mt-1">{omniMode === 'narasi' ? 'Langkah-langkah' : 'Penjelasan'}</p></div>
+                    <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3"><p className="text-xs font-bold text-emerald-700">11–15 detik</p><p className="text-sm font-bold text-slate-800 mt-1">{omniMode === 'narasi' ? 'Penutup' : 'CTA'}</p></div>
                   </div>
 
-                  <button onClick={omniMode === 'narasi' ? generateOmniScenesFromNarasi : omniMode === 'dracin' ? generateDracinScenes : generateOmniScenes} disabled={loadingScenes || loadingOmni || (omniMode === 'narasi' ? !omniNarasi.trim() : omniMode === 'dracin' ? !dracinJudulTerkunci : !omniIdea.trim())} className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-indigo-600/20 active:scale-95">
+                  <button onClick={omniMode === 'narasi' ? generateOmniScenesFromNarasi : generateOmniScenes} disabled={loadingScenes || loadingOmni || (omniMode === 'narasi' ? !omniNarasi.trim() : !omniIdea.trim())} className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-indigo-600/20 active:scale-95">
                     {loadingScenes ? <Loader2 className="w-5 h-5 animate-spin" /> : <List className="w-5 h-5" />}
-                    {loadingScenes ? `Menyusun ${omniSceneCount} scene…` : omniMode === 'dracin' ? `Buat Dialog Dracin & Prompt ${omniSceneCount} Scene` : `Buat Narasi & Prompt ${omniSceneCount} Scene`}
+                    {loadingScenes ? `Menyusun ${omniSceneCount} scene…` : `Buat Narasi & Prompt ${omniSceneCount} Scene`}
                   </button>
                   <div className="mt-3 flex items-center justify-between gap-3">
                     <label htmlFor="omni-batch-model" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Model Batch</label>
@@ -3347,9 +2292,9 @@ ATURAN MUTLAK:
                       <option value="omni_lama">Omni Lama 10s</option>
                     </select>
                   </div>
-                  <button onClick={omniScenes.length > 0 ? generateOmniBatch : generateOmniFlash} disabled={loadingScenes || loadingOmni || loadingOmniBatch || mergingBatch || (omniScenes.length > 0 ? false : (omniMode === 'narasi' || omniMode === 'dracin') ? true : !omniIdea.trim())} className="w-full mt-3 py-3 border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 font-bold rounded-xl flex items-center justify-center gap-2 transition-all">
+                  <button onClick={omniScenes.length > 0 ? generateOmniBatch : generateOmniFlash} disabled={loadingScenes || loadingOmni || loadingOmniBatch || mergingBatch || (omniScenes.length > 0 ? false : omniMode === 'narasi' ? true : !omniIdea.trim())} className="w-full mt-3 py-3 border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 font-bold rounded-xl flex items-center justify-center gap-2 transition-all">
                     {loadingOmniBatch || loadingOmni ? <Loader2 className="w-5 h-5 animate-spin" /> : <Video className="w-5 h-5" />}
-                    {loadingOmniBatch ? 'Membuat video per scene…' : loadingOmni ? 'Membuat video di Google…' : omniScenes.length > 0 ? `Buat Video ${omniScenes.length} Scene · ${omniScenes.length * 15} Detik — Gabung Otomatis` : omniMode === 'narasi' ? 'Buat Narasi & Prompt dulu untuk membuat video' : omniMode === 'dracin' ? 'Buat Judul & Narasi Dracin dulu untuk membuat video' : 'Buat Video Omni Flash · 15 Detik'}
+                    {loadingOmniBatch ? 'Membuat video per scene…' : loadingOmni ? 'Membuat video di Google…' : omniScenes.length > 0 ? `Buat Video ${omniScenes.length} Scene · ${omniScenes.length * 15} Detik — Gabung Otomatis` : omniMode === 'narasi' ? 'Buat Narasi & Prompt dulu untuk membuat video' : 'Buat Video Omni Flash · 15 Detik'}
                   </button>
                   {omniMode === 'topik' && omniScenes.length > 0 && (
                     <button onClick={generateOmniFlash} disabled={loadingScenes || loadingOmni || loadingOmniBatch || mergingBatch || !omniIdea.trim()} className="w-full mt-2 py-2 text-[11px] text-slate-500 hover:text-indigo-600 disabled:opacity-50 font-bold rounded-xl transition-colors">
@@ -3368,22 +2313,22 @@ ATURAN MUTLAK:
                   {loadingOmni && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniStatus}</p><p className="text-xs mt-2 leading-relaxed">Biarkan tab terbuka. Generasi bisa memerlukan beberapa menit; 15 detik adalah durasi hasil video. Tidak ada retry generasi otomatis.</p></div>}
                   {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}</p><p className="text-xs mt-2 leading-relaxed">Generate berurutan per scene; tiap scene = 1 potongan saldo. Setelah semua jadi, video digabung otomatis via ffmpeg. Biarkan tab terbuka.</p></div>}
                   <div className="mt-4 text-xs text-slate-500 leading-relaxed space-y-2">
-                    <p>Video dibuat lewat <strong>relay NexaBot</strong> dengan kunci server; biayanya dipotong dari saldo NexaBot Anda per video (gratis bila paket Unlimited / admin). Di mode Dracin, suara tokoh tiap scene juga dibuat lewat NexaBot TTS (1 potongan saldo per scene, di luar potongan video) — kuota Google tidak dipakai untuk voice over Dracin. Jika narasi scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (N × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — narasi &amp; prompt scene disusun lewat <button onClick={() => { loadAiStatus(); setAiSettingsOpen(true); }} className="text-indigo-600 font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
+                    <p>Video dibuat lewat <strong>relay NexaBot</strong> dengan kunci server; biayanya dipotong dari saldo NexaBot Anda per video (gratis bila paket Unlimited / admin). Jika narasi scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (N × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — narasi &amp; prompt scene disusun lewat <button onClick={() => { loadAiStatus(); setAiSettingsOpen(true); }} className="text-indigo-600 font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
                     <p>Setiap pembuatan video meminta konfirmasi dan memotong saldo satu kali; bila gagal, saldo dikembalikan otomatis. Hasil disimpan permanen di server. <a href="https://nexabot.id/api-docs" target="_blank" rel="noopener noreferrer" className="text-indigo-600 font-bold hover:text-indigo-800">Dokumentasi NexaBot ↗</a></p>
                   </div>
                 </div>
 
-                {loadingScenes && <div role="status" aria-live="polite" className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{loadingDracinContinue ? `Membuat Episode ${dracinEpisode + 1} dari cliffhanger Episode ${dracinEpisode} — cerita nyambung, bukan seri baru.` : omniMode === 'dracin' ? `Menyusun dialog dan prompt ${omniSceneCount} scene…` : `Menyusun narasi dan prompt ${omniSceneCount} scene…`} <span className="font-semibold text-indigo-600">{omniStatus}</span></p><p className="text-xs mt-2 leading-relaxed">{loadingDracinContinue ? 'Judul dan karakter tetap sama; tiap scene adalah dialog yang dibicarakan tokohnya. Setelah scene jadi, buat videonya per scene seperti biasa.' : omniMode === 'dracin' ? 'Hanya dialog dan prompt yang dibuat di sini; setelah jadi, tekan tombol video di atas — setiap scene dibuat jadi 1 video (15 detik, NexaBot) lalu digabung otomatis jadi satu video (N × 15 detik) via ffmpeg.' : 'Hanya narasi dan prompt yang dibuat di sini; setelah jadi, tekan tombol video di atas — setiap scene dibuat jadi 1 video (15 detik, NexaBot) lalu digabung otomatis jadi satu video (N × 15 detik) via ffmpeg.'}</p></div>}
+                {loadingScenes && <div role="status" aria-live="polite" className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />`Menyusun narasi dan prompt ${omniSceneCount} scene…` <span className="font-semibold text-indigo-600">{omniStatus}</span></p><p className="text-xs mt-2 leading-relaxed">'Hanya narasi dan prompt yang dibuat di sini; setelah jadi, tekan tombol video di atas — setiap scene dibuat jadi 1 video (15 detik, NexaBot) lalu digabung otomatis jadi satu video (N × 15 detik) via ffmpeg.'</p></div>}
 
                 {omniScenes.length > 0 && <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Narasi dan prompt per scene">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
                     <div>
                       <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Check className="w-5 h-5 text-emerald-600" /> {omniScenes.length} scene siap dicopy</h3>
-                      <p className="text-xs text-slate-500 mt-1">{omniScenesSource === 'narasi' ? 'Prompt video sengaja tanpa suara bawaan model; suara narator tetap ditambahkan otomatis saat video dibuat dari halaman ini.' : omniScenesSource === 'dracin' ? 'Prompt video sengaja tanpa suara bawaan model; dialog tiap scene dibacakan suara tokoh yang berbicara saat video dibuat dari halaman ini.' : 'Copy narasi & prompt, lalu generate videonya di ARKX Studio dengan NexaBot.'}</p>
-                      <p className="text-xs text-slate-500 mt-1">Gaya animasi: <strong className="text-slate-800">{globalPromptStyle}</strong>{omniScenesSource === 'narasi' && omniTema ? <> · Tema terdeteksi: <strong className="text-slate-800">{omniTema}</strong></> : null}{omniScenesSource === 'dracin' && omniTema ? <> · Judul Dracin: <strong className="text-slate-800">{omniTema}</strong> · Ep {dracinEpisode}</> : null}{omniScenesSource === 'narasi' ? <> · Suara narator tetap: <strong className="text-slate-800">{omniNarasiVoice} · natural</strong></> : null}{omniScenesSource === 'dracin' ? <> · Dialog per tokoh, tanpa narator · Suara tokoh: <strong className="text-slate-800">{dracinBible.tokoh.map((t) => `${t.nama} (${t.suara})`).join(', ')}</strong></> : null}</p>
+                      <p className="text-xs text-slate-500 mt-1">{omniScenesSource === 'narasi' ? 'Prompt video sengaja tanpa suara bawaan model; suara narator tetap ditambahkan otomatis saat video dibuat dari halaman ini.' : 'Copy narasi & prompt, lalu generate videonya di ARKX Studio dengan NexaBot.'}</p>
+                      <p className="text-xs text-slate-500 mt-1">Gaya animasi: <strong className="text-slate-800">{globalPromptStyle}</strong>{omniScenesSource === 'narasi' && omniTema ? <> · Tema terdeteksi: <strong className="text-slate-800">{omniTema}</strong></> : null}{omniScenesSource === 'narasi' ? <> · Suara narator tetap: <strong className="text-slate-800">{omniNarasiVoice} · natural</strong></> : null}</p>
                     </div>
                     <CopyButton
-                      text={omniScenes.map(s2 => `Scene ${s2.scene} (${s2.role} · 15 detik)${s2.speaker ? `\nPembicara: ${s2.speaker}` : ''}\n${omniScenesSource === 'dracin' ? 'Dialog' : 'Narasi'}: ${s2.voiceover}\nVisual: ${s2.visual}\nVideo Prompt: ${s2.video_prompt}`).join('\n\n---\n\n')}
+                      text={omniScenes.map(s2 => `Scene ${s2.scene} (${s2.role} · 15 detik)\nNarasi: ${s2.voiceover}\nVisual: ${s2.visual}\nVideo Prompt: ${s2.video_prompt}`).join('\n\n---\n\n')}
                       label="Copy Semua Scene"
                       className="inline-flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors shadow-sm"
                     />
@@ -3395,18 +2340,18 @@ ATURAN MUTLAK:
                           <div className="flex items-center gap-2">
                             <span className="text-sm font-bold text-slate-900">Scene {scene.scene}</span>
                             <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 border border-indigo-100 rounded px-2 py-0.5">{scene.role}</span>
-                            {scene.speaker ? <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 bg-emerald-50 border border-emerald-100 rounded px-2 py-0.5">{scene.speaker}</span> : null}
+                            
                             <span className="text-xs text-slate-500">15 detik</span>
                           </div>
                           <CopyButton
-                            text={`Scene ${scene.scene} (${scene.role} · 15 detik)${scene.speaker ? `\nPembicara: ${scene.speaker}` : ''}\n${omniScenesSource === 'dracin' ? 'Dialog' : 'Narasi'}: ${scene.voiceover}\nVisual: ${scene.visual}\nVideo Prompt: ${scene.video_prompt}`}
+                            text={`Scene ${scene.scene} (${scene.role} · 15 detik)\nNarasi: ${scene.voiceover}\nVisual: ${scene.visual}\nVideo Prompt: ${scene.video_prompt}`}
                             label={`Copy Scene ${scene.scene}`}
                             className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-4 py-2.5 rounded-xl"
                           />
                         </div>
                         <div className="p-4 grid gap-3">
                           <div>
-                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1">{omniScenesSource === 'dracin' ? 'Dialog' : 'Narasi / Voiceover'}</span>
+                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1">'Narasi / Voiceover'</span>
                             <p className="text-sm text-slate-800 leading-relaxed">{scene.voiceover}</p>
                           </div>
                           <div>
@@ -3426,7 +2371,7 @@ ATURAN MUTLAK:
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
                     <div>
                       <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Video className="w-5 h-5 text-indigo-600" /> Video {omniBatch.length} scene → 1 video</h3>
-                      <p className="text-xs text-slate-500 mt-1">{omniBatch.length} scene · {omniBatch.length * 15} detik bila digabung · 1 video = 1 potongan saldo NexaBot · gagal = otomatis kembali.{omniBatchVoice ? <> Suara narator tetap: <strong className="text-slate-800">{omniBatchVoice} · natural</strong> untuk semua scene.</> : null}{omniScenesSource === 'dracin' ? <> Suara tokoh: <strong className="text-slate-800">{dracinBible.tokoh.map((t) => `${t.nama} (${t.suara})`).join(', ')}</strong>.</> : null}</p>
+                      <p className="text-xs text-slate-500 mt-1">{omniBatch.length} scene · {omniBatch.length * 15} detik bila digabung · 1 video = 1 potongan saldo NexaBot · gagal = otomatis kembali.{omniBatchVoice ? <> Suara narator tetap: <strong className="text-slate-800">{omniBatchVoice} · natural</strong> untuk semua scene.</> : null}</p>
                     </div>
                   </div>
                   <div className="grid gap-2 mb-4">
@@ -3497,34 +2442,6 @@ ATURAN MUTLAK:
                     )}
                   </div>
                 </section>}
-                {omniScenesSource === 'dracin' && omniScenes.length > 0 && omniMerged && dracinBisaLanjut && !loadingScenes && !loadingOmniBatch && !mergingBatch && (
-                  <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Lanjut episode Dracin berikutnya">
-                    <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Video className="w-5 h-5 text-indigo-600" /> Episode {dracinEpisode} selesai — {dracinBible.judul || 'Dracin'}</h3>
-                    {dracinEpisodeTerakhir && (
-                      <div className="mt-3 text-sm text-slate-600 leading-relaxed">
-                        <p><strong className="text-slate-800">Ringkasan:</strong> {dracinEpisodeTerakhir.ringkasan}</p>
-                        <p className="mt-1"><strong className="text-slate-800">Cliffhanger:</strong> {dracinEpisodeTerakhir.cliffhanger}</p>
-                      </div>
-                    )}
-                    <p className="text-xs text-slate-500 mt-3 leading-relaxed">Episode baru selalu 6 scene · 90 detik, melanjutkan cliffhanger di atas. Judul, karakter, gaya, foto, dan suara tetap sama. Episode baru = 6 potongan saldo NexaBot. Video episode sebelumnya tidak tersimpan di sini — unduh dulu sebelum lanjut.</p>
-                    <div className="mt-4">
-                      <label htmlFor="dracin-arah" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Arah Lanjutan (opsional)</label>
-                      <input id="dracin-arah" type="text" value={dracinArahLanjutan} onChange={e => setDracinArahLanjutan(e.target.value)} disabled={loadingDracinContinue || loadingScenes} maxLength={MAKS_ARAH_LANJUTAN} placeholder="Contoh: fokus ke rahasia masa lalu, atau tokoh X muncul (kosong = lanjut dari cliffhanger)" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-900 font-medium placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400" />
-                      <p className="text-[11px] text-slate-400 mt-1">Kosong = Gemini lanjutkan sendiri dari cliffhanger. Maks {MAKS_ARAH_LANJUTAN} karakter.</p>
-                    </div>
-                    <label className="mt-4 flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 cursor-pointer">
-                      <input type="checkbox" checked={dracinAutoLanjut} onChange={e => void aktifkanAutoLanjutDracin(e.target.checked)} disabled={loadingDracinContinue || loadingScenes} className="mt-0.5 h-5 w-5 shrink-0 accent-indigo-600" />
-                      <span>
-                        <span className="block text-sm font-bold text-slate-800">Lanjutkan cerita ke Episode {dracinEpisode + 1} otomatis</span>
-                        <span className="block text-[11px] text-slate-500 leading-relaxed mt-0.5">Begitu dinyalakan, Episode {dracinEpisode + 1} langsung dibuat dari cliffhanger Episode {dracinEpisode} — tanpa tekan tombol. Hanya 1 episode otomatis per nyala; episode berikutnya butuh aksi kamu lagi.</span>
-                      </span>
-                    </label>
-                    <button onClick={() => void generateDracinContinue()} disabled={loadingDracinContinue || loadingScenes || !dracinHistory || !dracinBisaLanjut} className="mt-4 w-full py-3.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-indigo-600/20 active:scale-95">
-                      {loadingDracinContinue ? <Loader2 className="w-5 h-5 animate-spin" /> : <Video className="w-5 h-5" />}
-                      {loadingDracinContinue ? `Membuat Episode ${dracinEpisode + 1} dari cliffhanger Episode ${dracinEpisode}...` : `Lanjut Episode Berikutnya (Ep ${dracinEpisode + 1} · 6 scene · 90 detik)`}
-                    </button>
-                  </section>
-                )}
 
                 {omniVideo && <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Hasil video Omni Flash">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
@@ -3540,10 +2457,10 @@ ATURAN MUTLAK:
                   <section role="dialog" aria-modal="true" aria-labelledby="omni-confirm-title" aria-describedby="omni-confirm-note" className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
                     <div className="flex items-start justify-between gap-4 mb-4"><h3 id="omni-confirm-title" className="text-xl font-bold text-slate-900">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-slate-500 hover:bg-slate-100"><X className="w-5 h-5" /></button></div>
                     <p id="omni-confirm-note" className="text-sm text-slate-600 leading-relaxed mb-5">{omniConfirmMode === 'batch'
-                      ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat NexaBot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya dipotong dari <strong>saldo NexaBot</strong> Anda <strong>per video</strong> (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal.{omniScenesSource === 'narasi' ? <> Voice-over memakai <strong>satu suara natural yang sama ({omniNarasiVoice})</strong> untuk semua scene dan memakai kuota AI harian per scene; tidak ada potongan saldo NexaBot tambahan untuk suara.</> : omniScenesSource === 'dracin' ? <> Dialog tiap scene dibacakan suara tokoh yang berbicara ({dracinBible.tokoh.map((t) => `${t.nama}: ${t.suara}`).join(', ')}) — tanpa narator — lewat NexaBot TTS: 1 potongan saldo NexaBot per scene untuk suara, di luar potongan video.</> : null}</>
+                      ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat NexaBot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya dipotong dari <strong>saldo NexaBot</strong> Anda <strong>per video</strong> (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal.{omniScenesSource === 'narasi' ? <> Voice-over memakai <strong>satu suara natural yang sama ({omniNarasiVoice})</strong> untuk semua scene dan memakai kuota AI harian per scene; tidak ada potongan saldo NexaBot tambahan untuk suara.</> : null}</>
                       : <>Anda akan membuat <strong>satu video 15 detik</strong> lewat NexaBot. Biaya dipotong dari <strong>saldo NexaBot</strong> Anda (gratis bila paket Unlimited aktif) dan dikembalikan otomatis bila gagal.</>}
                     </p>
-                    <dl className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-slate-500">Model</dt><dd className="font-bold text-slate-800 text-xs">NexaBot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Output</dt><dd className="font-bold text-slate-800">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * 15} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Format</dt><dd className="font-bold text-slate-800">{omniAspectRatio} · 720p</dd></div>{omniConfirmMode === 'batch' && omniScenesSource === 'narasi' ? <div className="flex justify-between gap-3"><dt className="text-slate-500">Suara narator</dt><dd className="font-bold text-slate-800">{omniNarasiVoice} · natural · tetap</dd></div> : null}{omniConfirmMode === 'batch' && omniScenesSource === 'dracin' ? <div className="flex justify-between gap-3"><dt className="text-slate-500">Dialog dracin</dt><dd className="font-bold text-slate-800">{dracinBible.tokoh.map((t) => `${t.nama}: ${t.suara}`).join(' · ')} · tanpa narator</dd></div> : null}</dl>
+                    <dl className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-slate-500">Model</dt><dd className="font-bold text-slate-800 text-xs">NexaBot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Output</dt><dd className="font-bold text-slate-800">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * 15} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Format</dt><dd className="font-bold text-slate-800">{omniAspectRatio} · 720p</dd></div>{omniConfirmMode === 'batch' && omniScenesSource === 'narasi' ? <div className="flex justify-between gap-3"><dt className="text-slate-500">Suara narator</dt><dd className="font-bold text-slate-800">{omniNarasiVoice} · natural · tetap</dd></div> : null}</dl>
                     <p className="text-xs text-slate-500 leading-relaxed mb-6">Topik dikirim ke NexaBot memakai kunci server. Tidak ada permintaan sebelum Anda menekan tombol lanjut di bawah, dan submit tidak diulang otomatis setelah job terbentuk.</p>
                     <div className="flex flex-col sm:flex-row gap-3"><button onClick={() => setOmniConfirmOpen(false)} className="px-4 py-3 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-bold">Batal</button><button onClick={() => omniConfirmMode === 'batch' ? confirmOmniBatch() : confirmOmniFlash()} className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">{omniConfirmMode === 'batch' ? `Lanjutkan · Buat ${omniScenes.length} Scene` : 'Lanjutkan · Buat 15 Detik'}</button></div>
                   </section>

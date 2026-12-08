@@ -124,17 +124,7 @@ test('musik latar + subtitle: input musik setelah PNG subtitle', () => {
   assert.ok(args.indexOf('musik.mp3') > args.indexOf(nama[nama.length - 1]))
 })
 
-test('replaceAudioArgs: renggangkanSuara — audio pendek diperlambat ringan, bukan diisi hening panjang (Dracin)', () => {
-  // Audio 14 detik untuk scene 15 detik: diperlambat atempo 14/15 = 0,9333.
-  const args = replaceAudioArgs('scene.mp4', 'voice.wav', 'out.mp4', 15, 14, null, { renggangkanSuara: true })
-  assert.ok(args.includes('aresample=48000,atempo=0.9333,apad=whole_dur=15.000,atrim=0:15.000,asetpts=N/SR/TB'))
-  // Audio 11,5 detik (kasus video Isabella: suara ~9,6 detik lalu hening):
-  // atempo dibatasi 0,85 — tidak boleh melambat sampai suara tidak natural.
-  const pendek = replaceAudioArgs('scene.mp4', 'voice.wav', 'out.mp4', 15, 11.5, null, { renggangkanSuara: true })
-  assert.ok(pendek.some((a) => a.includes('atempo=0.8500')), 'perlambatan dibatasi atempo 0,85')
-})
-
-test('replaceAudioArgs: tanpa renggangkanSuara, perilaku lama dipertahankan (Narasi Bebas)', () => {
+test('replaceAudioArgs: audio pendek diisi hening (apad) — perilaku default', () => {
   const args = replaceAudioArgs('scene.mp4', 'voice.wav', 'out.mp4', 15, 14)
   assert.equal(args.some((arg) => arg.includes('atempo=')), false, 'tanpa opsi, audio pendek tidak diperlambat')
   assert.ok(args.includes('aresample=48000,apad=whole_dur=15.000,atrim=0:15.000,asetpts=N/SR/TB'))
