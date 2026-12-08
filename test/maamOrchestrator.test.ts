@@ -1,11 +1,27 @@
-import test from 'node:test'
+import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
-import db from '../server/db.js'
-import { ensureMaamTables } from '../server/lib/maamDb.js'
-import { createMaamAccount } from '../server/lib/maamAccounts.js'
-import { appendMaamMessage, createMaamGroup, listMaamGroupMessages } from '../server/lib/maamGroups.js'
-import { startGroupRun, subscribeRun, type OrchestratorDeps } from '../server/lib/maamOrchestrator.js'
-import type { MaamEvent, MaamProvider } from '../server/lib/maamTypes.js'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { OrchestratorDeps } from '../server/lib/maamOrchestrator.ts'
+import type { MaamEvent, MaamProvider } from '../server/lib/maamTypes.ts'
+
+// DB temp per file: sebelumnya file ini memakai data/arkxmotion.db bersama
+// sehingga akun uji menumpuk sampai kena batas 100/user (ACCOUNT_LIMIT).
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'arkxmotion-maam-orch-'))
+process.env.ARKXMOTION_DB_PATH = path.join(TMP, 'test.db')
+process.env.UPLOAD_DIR = path.join(TMP, 'uploads')
+
+const db = (await import('../server/db.ts')).default
+const { ensureMaamTables } = await import('../server/lib/maamDb.ts')
+const { createMaamAccount } = await import('../server/lib/maamAccounts.ts')
+const { appendMaamMessage, createMaamGroup, listMaamGroupMessages } = await import('../server/lib/maamGroups.ts')
+const { startGroupRun, subscribeRun } = await import('../server/lib/maamOrchestrator.ts')
+
+after(() => {
+  db.close()
+  fs.rmSync(TMP, { recursive: true, force: true })
+})
 
 test.before(() => {
   ensureMaamTables()
