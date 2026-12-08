@@ -139,6 +139,56 @@ export function susunPromptVideoNarasiBebas(
 }
 
 /**
+ * Prompt video Dracin dengan arahan lip sync untuk NexaBot Omni Flash 1.2.
+ *
+ * BEDA dengan susunPromptVideoNarasiBebas: video Dracin TIDAK dibuat bisu.
+ * Fungsi lama memerintahkan "no spoken dialogue" dan membuang teks dialog,
+ * jadi model tidak tahu kalimat apa yang harus diucapkan — bibir bergerak
+ * atas inisiatif model, lalu audio TTS ditempel dari t=0 dan sinkron hanya
+ * kebetulan. Di sini teks dialog scene (dipotong 35–45 kata, TEKS YANG SAMA
+ * PERSIS dengan yang dipakai TTS NexaBot di buatVoiceoverDracinNexabot)
+ * dilempar ke NexaBot bersama nama pembicara, supaya gerakan bibir
+ * mengikuti kata-kata itu. Kata ganti mengikuti gender tokoh bila
+ * diketahui; bila tidak, pakai frasa netral. Idempoten — aman dipanggil
+ * berulang (arahan lama dibuang dulu sebelum ditempel lagi).
+ *
+ * JUJUR: lip sync lewat prompt teks saja tidak menjamin sinkronisasi
+ * fonem sempurna — kontrak NexaBot di repo ini tidak punya parameter
+ * input audio maupun mode lip sync. Yang diperbaiki di sini adalah
+ * model diberi tahu kalimat apa yang diucapkan dan oleh siapa, bukan
+ * dilarang bicara.
+ */
+export function susunPromptVideoDracin(
+  prompt: string,
+  speaker: string,
+  dialog: string,
+  gender: GenderTokohDracin | null = null,
+  durasiDetik: number = OMNI_DURATION_SECONDS,
+): string {
+  const nama = String(speaker || '').trim()
+  const dialogBersih = potongVoiceoverOmni(dialog, MAKS_KATA_DIALOG_DRACIN)
+  const dasar = String(prompt || '')
+    .split(/\r?\n/)
+    .filter((baris) => !/\bvoiceover\b/i.test(baris))
+    .filter((baris) => !/no spoken dialogue/i.test(baris))
+    .filter((baris) => !/Dialogue \/ lip sync:/i.test(baris))
+    .join('\n')
+    .trim()
+  const durasi = `Duration: exactly ${durasiDetik} seconds.`
+  const adaDurasi = new RegExp(`duration[^\\n]*${durasiDetik}`, 'i').test(dasar)
+  const bagian = [adaDurasi ? dasar : `${dasar}\n${durasi}`.trim()]
+  if (nama && dialogBersih) {
+    const subjek = gender === 'perempuan' ? 'she' : gender === 'laki-laki' ? 'he' : 'the speaking character'
+    const milik = gender === 'perempuan' ? 'her' : gender === 'laki-laki' ? 'his' : "the speaking character's"
+    const dialogKutip = dialogBersih.replace(/"/g, "'")
+    bagian.push(
+      `Dialogue / lip sync: the character ${nama} speaks the following lines in Indonesian (Bahasa Indonesia): "${dialogKutip}". The lip movements of ${nama} must be synchronized to these exact words for the full ${durasiDetik} seconds — ${subjek} mouth moves as ${subjek} says each word, with natural pauses between sentences. Only ${nama} speaks in this scene; the other character listens silently without moving ${milik} lips. No narration, no voiceover from an off-screen narrator, no singing.`,
+    )
+  }
+  return bagian.filter(Boolean).join('\n')
+}
+
+/**
  * Instruksi karakter konsisten untuk mode i2v (ingredient) NexaBot:
  * foto referensi yang sama dikirim di semua scene, prompt menegaskan
  * wajah, rambut, dan pakaian karakter tidak berubah antar-scene.

@@ -5,6 +5,7 @@ import {
   potongVoiceoverOmni,
   susunPromptVideoOmni,
   susunPromptVideoNarasiBebas,
+  susunPromptVideoDracin,
   MAKS_KATA_VOICEOVER,
   NARASI_VOICE_OPTIONS,
   DEFAULT_NARASI_VOICE,
@@ -672,4 +673,70 @@ test('dracin lip sync mitigasi A: anggaran kata dialog 35-45 supaya suara mengis
   assert.equal(potongVoiceoverOmni(panjang, MAKS_KATA_DIALOG_DRACIN).split(/\s+/).length, 45, 'dialog dipotong di 45 kata')
   assert.equal(potongVoiceoverOmni(panjang).split(/\s+/).length, 33, 'default narasi tetap 33 kata')
   assert.ok(CONTOH_DIALOG_DRACIN.includes('SUARA MENGIKUTI GENDER TOKOH'), 'penegasan suara per gender harus ada di contoh dialog')
+})
+
+// ============================================================================
+// DRACIN — prompt video lip sync NexaBot Omni Flash 1.2 (2026-12-08)
+// ============================================================================
+
+test('dracin prompt lip sync: prompt membawa dialog + nama pembicara, tanpa larangan bicara', () => {
+  const visual = 'Close-up Nara in the rain, holding a letter, cinematic lighting.'
+  const dialog = 'Ternyata selama ini, aku bukan anak tukang roti miskin itu. Kenapa perusahaan ini menyebut namaku?'
+  const prompt = susunPromptVideoDracin(visual, 'Nara', dialog, 'perempuan')
+  assert.match(prompt, /Close-up Nara in the rain/, 'visual scene harus tetap ada')
+  assert.match(prompt, /Dialogue \/ lip sync: the character Nara speaks/, 'arahan lip sync + nama pembicara harus ada')
+  assert.ok(prompt.includes(dialog), 'teks dialog lengkap harus dilempar ke NexaBot')
+  assert.match(prompt, /lip movements .* synchronized to these exact words/, 'bibir harus disinkronkan ke kata-kata dialog')
+  assert.match(prompt, /Only Nara speaks in this scene/, 'hanya pembicara yang bicara di scene itu')
+  assert.match(prompt, /Duration: exactly 15 seconds/)
+  assert.doesNotMatch(prompt, /no spoken dialogue/i, 'larangan bicara tidak boleh ada di prompt Dracin')
+  // Catatan: arahan lip sync sendiri memang menulis "No narration, no
+  // voiceover from an off-screen narrator" — itu BUKAN larangan bicara,
+  // melainkan penegas hanya pembicara yang bicara di scene itu.
+  assert.doesNotMatch(prompt, /narrator voice will be added separately/i)
+})
+
+test('dracin prompt lip sync: kata ganti mengikuti gender tokoh, netral bila tidak diketahui', () => {
+  const cewek = susunPromptVideoDracin('Visual.', 'Nara', 'Aku tidak akan menyerah.', 'perempuan')
+  assert.match(cewek, /she mouth moves as she says each word/, 'tokoh cewek memakai she/her')
+  assert.match(cewek, /without moving her lips/)
+  const cowok = susunPromptVideoDracin('Visual.', 'Arka', 'Dengarkan aku dulu.', 'laki-laki')
+  assert.match(cowok, /he mouth moves as he says each word/, 'tokoh cowok memakai he/his')
+  assert.match(cowok, /without moving his lips/)
+  const netral = susunPromptVideoDracin('Visual.', 'Raka', 'Aku tidak akan menyerah.')
+  assert.match(netral, /the speaking character mouth moves as the speaking character says each word/, 'gender tidak diketahui memakai frasa netral')
+  assert.doesNotMatch(netral, /\bshe\b|\bhe\b/, 'frasa netral tidak boleh memakai she/he')
+})
+
+test('dracin prompt lip sync: dialog dipotong 45 kata — teks yang sama persis dengan TTS NexaBot', () => {
+  const panjang = Array.from({ length: 50 }, (_, i) => `kata${i + 1}`).join(' ')
+  const prompt = susunPromptVideoDracin('Visual.', 'Nara', panjang, 'perempuan')
+  const dialogTts = potongVoiceoverOmni(panjang, MAKS_KATA_DIALOG_DRACIN)
+  assert.ok(prompt.includes(dialogTts), 'dialog di prompt video harus sama persis dengan yang dipakai TTS')
+  assert.doesNotMatch(prompt, /kata46/, 'kata ke-46 ke atas tidak boleh ikut ke prompt')
+})
+
+test('dracin prompt lip sync: tiap scene memakai dialognya sendiri, dan idempoten', () => {
+  const satu = susunPromptVideoDracin('Visual satu.', 'Nara', 'Kamu lagi di mana? Aku sudah menunggumu.', 'perempuan')
+  const dua = susunPromptVideoDracin('Visual dua.', 'Arka', 'Jangan pergi. Dengarkan aku dulu.', 'laki-laki')
+  assert.ok(satu.includes('Kamu lagi di mana?'), 'scene 1 memakai dialog scene 1')
+  assert.ok(!satu.includes('Jangan pergi'), 'scene 1 tidak boleh memakai dialog scene 2')
+  assert.ok(dua.includes('Jangan pergi'), 'scene 2 memakai dialog scene 2')
+  assert.ok(!dua.includes('Kamu lagi di mana?'), 'scene 2 tidak boleh memakai dialog scene 1')
+  assert.equal(susunPromptVideoDracin(satu, 'Nara', 'Kamu lagi di mana? Aku sudah menunggumu.', 'perempuan'), satu, 'dipanggil 2x hasilnya sama')
+})
+
+test('dracin prompt lip sync: arahan bisu lama dibuang, dialog kosong tidak menambah arahan', () => {
+  const lama = [
+    'Close-up Nara, cinematic lighting.',
+    'Audio direction: no spoken dialogue, no narration, no voiceover, and no singing in the generated video. Use only soft ambient sound effects; the fixed narrator voice will be added separately.',
+    'A voiceover narrates in Indonesian, saying exactly: "Suara lama."',
+  ].join('\n')
+  const prompt = susunPromptVideoDracin(lama, 'Nara', 'Aku tidak akan menyerah.', 'perempuan')
+  assert.doesNotMatch(prompt, /no spoken dialogue/i, 'arahan bisu lama harus dibuang')
+  assert.doesNotMatch(prompt, /Suara lama/, 'baris voiceover lama harus dibuang')
+  assert.match(prompt, /Dialogue \/ lip sync: the character Nara speaks/, 'arahan lip sync baru harus ada')
+  const kosong = susunPromptVideoDracin('Visual.', 'Nara', '', 'perempuan')
+  assert.doesNotMatch(kosong, /Dialogue \/ lip sync:/, 'dialog kosong tidak boleh menambah arahan lip sync')
+  assert.doesNotMatch(kosong, /no spoken dialogue/i, 'dialog kosong juga tidak boleh mengembalikan larangan bicara')
 })
