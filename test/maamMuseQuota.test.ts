@@ -83,3 +83,51 @@ test('fetchMuseSubscription: cookie kosong -> logged_out', async () => {
   assert.equal(result.auth, 'logged_out')
   assert.equal(result.quota, null)
 })
+
+// Regresi build Muse terkini: ID bawaan basi (409) dan chunk subscription
+// lazy-loaded — hanya dirujuk dari script pemuat Settings, di luar daftar
+// script homepage. Discovery harus menemukannya dan meng-cache ID-nya.
+const FRESH_ACTION_ID = '406cd44441aabbccddeeff0011223344'
+function discoveryStub(state: { postIds: string[]; homeFetches: number }) {
+  return async (url: string, init?: any) => {
+    const u = String(url)
+    if (u.endsWith('/api/auth/check')) return new Response('{"ok":true}', { status: 200 })
+    if (u === 'https://muse.ai/') {
+      if (init?.method === 'POST') {
+        const id = (init.headers as Record<string, string>)['next-action']
+        state.postIds.push(id)
+        return id === FRESH_ACTION_ID
+          ? new Response(RSC_FIXTURE, { status: 200 })
+          : new Response('Server Action unavailable.', { status: 409 })
+      }
+      state.homeFetches++
+      const scripts = Array.from({ length: 15 }, (_, i) =>
+        `<script src="/_next/static/immutable/chunks/s${i}.js"></script>`).join('')
+      return new Response(`<html>${scripts}</html>`, { status: 200 })
+    }
+    if (u.endsWith('/chunks/s0.js')) {
+      return new Response('loadSettings().then(({preloadHatchSettingsData}) => load("chunks/lazysettings.js"))', { status: 200 })
+    }
+    if (u.endsWith('/chunks/lazysettings.js')) {
+      return new Response(`createServerReference)("${FRESH_ACTION_ID}","x","fetchSubscriptionAction")`, { status: 200 })
+    }
+    return new Response('/* chunk biasa */', { status: 200 })
+  }
+}
+
+test('discovery: ID bawaan 409 -> temukan ID segar di chunk lazy -> quota terbaca', async () => {
+  const state = { postIds: [] as string[], homeFetches: 0 }
+  const result = await fetchMuseSubscription('sessionid=abc; datr=xyz', { fetchFn: discoveryStub(state) })
+  assert.equal(result.auth, 'authenticated')
+  assert.equal(result.quota?.plan_used_percent, 42)
+  assert.deepEqual(state.postIds, ['40e0249eeae158685b6a8d0c3b203f53dd4f2c7d63', FRESH_ACTION_ID])
+  assert.ok(state.homeFetches >= 1)
+})
+
+test('cache ID discovery: panggilan berikutnya langsung pakai ID segar tanpa discovery ulang', async () => {
+  const state = { postIds: [] as string[], homeFetches: 0 }
+  const result = await fetchMuseSubscription('sessionid=abc; datr=xyz', { fetchFn: discoveryStub(state) })
+  assert.equal(result.auth, 'authenticated')
+  assert.deepEqual(state.postIds, [FRESH_ACTION_ID])
+  assert.equal(state.homeFetches, 0)
+})
