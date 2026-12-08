@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_COOKIE_FILE_BYTES, parseCookiePaste } from '../src/lib/maamCookiePaste.ts'
+import { MAX_COOKIE_FILE_BYTES, normalizeCookieInput, parseCookiePaste } from '../src/lib/maamCookiePaste.ts'
 
 test('header dibiarkan apa adanya', () => {
   const out = parseCookiePaste('sessionid=abc123; datr=xyz; dpr=2')
@@ -80,6 +80,52 @@ test('isi file Netscape dengan CRLF (hasil unduhan Windows) diubah ke header', (
   assert.equal(out.format, 'netscape')
   assert.equal(out.count, 2)
   assert.equal(out.header, 'sessionid=abc123; datr=xyz')
+})
+
+test('header banyak cookie (>=7) tidak salah terbaca sebagai Netscape spasi — regresi unggahan lalu Simpan cookie', () => {
+  const header = '__Host-hatch_one_tap=v1%3Aabc; hatch_sess=s1; hatch_native_auth_device=d1; hatch_gw=g1; hatch_vml=v1; datr=d2; sb=s2; dpr=2'
+  const out = parseCookiePaste(header)
+  assert.equal(out.format, 'header')
+  assert.equal(out.count, 8)
+  assert.equal(out.header, header)
+  // Jalur simpan form mem-parse ULANG header hasil unggahan JSON:
+  assert.equal(normalizeCookieInput(out.header), header)
+})
+
+test('upload JSON Muse lalu simpan: hasil parse awal tetap bisa disimpan', () => {
+  const json = JSON.stringify([
+    { name: '__Host-hatch_one_tap', value: 'v1%3Aabc' },
+    { name: 'hatch_sess', value: 's1' },
+    { name: 'hatch_native_auth_device', value: 'd1' },
+    { name: 'hatch_gw', value: 'g1' },
+    { name: 'hatch_vml', value: 'v1' },
+    { name: 'datr', value: 'd2' },
+    { name: 'sb', value: 's2' },
+  ])
+  const uploaded = parseCookiePaste(json)
+  assert.equal(uploaded.format, 'json')
+  assert.equal(uploaded.count, 7)
+  assert.equal(normalizeCookieInput(uploaded.header), uploaded.header)
+  assert.ok(normalizeCookieInput(uploaded.header).includes('hatch_sess=s1'))
+})
+
+test('Netscape dengan pemisah spasi tetap dikenali', () => {
+  const out = parseCookiePaste('.muse.ai TRUE / TRUE 1796700000 sessionid abc123\n.muse.ai TRUE / FALSE 1796700000 datr xyz')
+  assert.equal(out.format, 'netscape')
+  assert.equal(out.count, 2)
+  assert.equal(out.header, 'sessionid=abc123; datr=xyz')
+})
+
+test('JSON kamus cookie {nama: nilai} diubah ke header', () => {
+  const out = parseCookiePaste(JSON.stringify({ hatch_sess: 's1', datr: 'd2' }))
+  assert.equal(out.format, 'json')
+  assert.equal(out.header, 'hatch_sess=s1; datr=d2')
+})
+
+test('normalizeCookieInput: token polos dan sampah multi-baris tidak lolos sebagai cookie', () => {
+  assert.equal(normalizeCookieInput('eyJhbGciOiJIUzI1NiJ9.c2VjcmV0'), 'eyJhbGciOiJIUzI1NiJ9.c2VjcmV0')
+  assert.equal(normalizeCookieInput('bukan cookie\nbaris kedua'), '')
+  assert.equal(normalizeCookieInput('   '), '')
 })
 
 test('isi file JSON dengan baris baru di akhir diubah ke header', () => {

@@ -4,7 +4,7 @@ import { useToastStore } from '@/stores/toastStore'
 import { Trash2, PlugZap } from 'lucide-react'
 import { deleteMaamAccount, saveMaamSecret, testMaamAccount, type MaamStateAccount } from '@/lib/maam'
 import { formatMaamError } from '@/lib/maamApiError'
-import { MAX_COOKIE_FILE_BYTES, parseCookiePaste } from '@/lib/maamCookiePaste'
+import { MAX_COOKIE_FILE_BYTES, normalizeCookieInput, parseCookiePaste } from '@/lib/maamCookiePaste'
 import { formatQuotaExtra, formatQuotaReset, quotaRemainingPercent, timezoneShort } from '@/lib/maamQuota'
 
 const LABELS: Record<string, string> = {
@@ -79,9 +79,14 @@ function AccountCookieForm({ account, onSaved }: { account: MaamStateAccount; on
   }
 
   const save = async () => {
-    const normalized = draft.trim() ? parseCookiePaste(draft.trim()).header : ''
+    const normalized = draft.trim() ? normalizeCookieInput(draft.trim()) : ''
     if (!normalized) {
-      setResult({ kind: 'error', text: 'Isi cookie dulu — tempel atau unggah file cookie.' })
+      setResult({
+        kind: 'error',
+        text: draft.trim()
+          ? 'Cookie tidak dikenali — format harus header (nama=nilai; …), JSON, atau Netscape cookies.txt. Unggah ulang file dari ekstensi.'
+          : 'Isi cookie dulu — tempel atau unggah file cookie.',
+      })
       return
     }
     setBusy(true)

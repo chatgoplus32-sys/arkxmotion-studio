@@ -3,7 +3,7 @@ import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
 import { createMaamAccount, saveMaamSecret, type MaamProvider } from '@/lib/maam'
 import { formatMaamError } from '@/lib/maamApiError'
-import { MAX_COOKIE_FILE_BYTES, parseCookiePaste } from '@/lib/maamCookiePaste'
+import { MAX_COOKIE_FILE_BYTES, normalizeCookieInput, parseCookiePaste } from '@/lib/maamCookiePaste'
 
 const PROVIDERS: { id: MaamProvider; label: string }[] = [
   { id: 'muse', label: 'Muse / Meta' },
@@ -163,7 +163,7 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
       })
       // Normalisasi sekali lagi saat simpan: tempelan manual JSON/Netscape
       // yang lolos dari onPaste tetap tersimpan sebagai header.
-      const normalized = secret.trim() ? parseCookiePaste(secret.trim()).header : ''
+      const normalized = secret.trim() ? normalizeCookieInput(secret.trim()) : ''
       if (normalized) {
         try {
           await saveMaamSecret(account.id, 'cookie', normalized)
