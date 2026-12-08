@@ -134,8 +134,6 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const memberAccounts = (selectedGroup?.members ?? [])
     .map((id) => accounts.find((a) => a.id === id))
     .filter((a): a is MaamStateAccount => Boolean(a))
-  const allMuseMembers = memberAccounts.length > 0 && memberAccounts.every((a) => a.provider === 'muse')
-
   const accountOf = (accountId?: number, alias?: string, provider?: string) => {
     const acct = accountId !== undefined ? accounts.find((a) => a.id === accountId) : undefined
     return {
@@ -474,13 +472,6 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
             </>
           )}
         </div>
-
-        {allMuseMembers && (
-          <div className="mx-3 mb-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-600 dark:text-amber-400">
-            Semua anggota grup ini akun Muse. Chat Muse di web belum tersedia — gateway Noise/Protobuf
-            belum diport ke adapter web, jadi pesan akan dibalas error dari tiap agen. Status &amp; limit akun tetap berfungsi.
-          </div>
-        )}
 
         <textarea
           value={context}
