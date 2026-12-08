@@ -5,6 +5,7 @@ import {
   AeadState,
   buildMuseUploadRelPath,
   encryptNoiseRequest,
+  extractPresentationLinks,
   guessMimeByName,
   generateX25519KeyPair,
   NoiseXXInitiator,
@@ -145,6 +146,37 @@ test('buildMuseUploadRelPath: sanitasi nama file seperti desktop', () => {
   assert.ok(long.startsWith('workspace/user/files/aaaaaaaa'))
   assert.ok(long.endsWith('_1_t1t1t1.mp4'))
   assert.ok(long.length <= 'workspace/user/files/'.length + 48 + 20)
+})
+
+test('extractPresentationLinks: variants.original diprioritaskan dengan label file', () => {
+  const payload = {
+    kind: 'file',
+    display_text: 'tes-link.html',
+    fallback_text: '[tes-link.html](sandbox://workspace/your_files/tes-link/tes-link.html)\n',
+    data: {
+      file: {
+        label: 'tes-link.html',
+        mime: 'text/html',
+        path: 'sandbox://workspace/your_files/tes-link/tes-link.html',
+        variants: { original: 'https://vm123.metaaivm.com/media/raw/workspace/your_files/tes-link/tes-link.html' },
+      },
+    },
+  }
+  const links = extractPresentationLinks(payload, 'https://vm123.metaaivm.com')
+  assert.equal(links.length, 1)
+  assert.equal(links[0]!.url, 'https://vm123.metaaivm.com/media/raw/workspace/your_files/tes-link/tes-link.html')
+  assert.equal(links[0]!.label, 'tes-link.html')
+  assert.equal(links[0]!.path, 'workspace/your_files/tes-link/tes-link.html')
+})
+
+test('extractPresentationLinks: path sandbox saja dilengkapi dari mediaBaseUrl', () => {
+  const links = extractPresentationLinks(
+    { fallback_text: 'file: sandbox://workspace/your_files/a/b.html' },
+    'https://vm.example.com',
+  )
+  assert.equal(links.length, 1)
+  assert.equal(links[0]!.url, 'https://vm.example.com/media/raw/workspace/your_files/a/b.html')
+  assert.equal(links[0]!.label, 'b.html')
 })
 
 test('guessMimeByName: ekstensi umum foto/video/dokumen', () => {

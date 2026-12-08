@@ -7,6 +7,7 @@ import { readMaamAttachmentBytes } from '../maamAttachments.js'
 import {
   buildMuseUploadRelPath,
   connectMuseNoise,
+  extractPresentationLinks,
   guessMimeByName,
   MUSE_FS_CHUNK_BYTES,
   MuseAuthError,
@@ -14,6 +15,7 @@ import {
   SERVICE_DAEMON,
   SERVICE_SENTINEL,
   type MuseNoiseConn,
+  type PresentationLink,
 } from './museNoise.js'
 
 function friendlyMuseError(e: unknown): string {
@@ -129,6 +131,14 @@ async function buildMuseAttachmentItems(
 
 async function* streamMuseReply(conn: MuseNoiseConn): AsyncGenerator<MaamEvent> {
   const ignored = new Set<string>()
+  const emittedLinks = new Set<string>()
+  function* linkLines(links: PresentationLink[]): Generator<MaamEvent> {
+    for (const l of links) {
+      if (emittedLinks.has(l.url)) continue
+      emittedLinks.add(l.url)
+      yield { type: 'text', text: `\n\n📎 [${l.label}](${l.url})\n`, at: Date.now() }
+    }
+  }
   let replyText = ''
   let curMsgHasText = false
   let needSep = false
@@ -187,7 +197,9 @@ async function* streamMuseReply(conn: MuseNoiseConn): AsyncGenerator<MaamEvent> 
         curMsgHasText = false
         settleAt = 0
       } else if (name === 'delta.text_append') {
-        const t = typeof payload?.text === 'string' ? payload.text : ''
+        const t = typeof payload?.text === 'string'
+          ? payload.text.replace(/\[\[hatch_widget:[^\]]+\]\]/g, '')
+          : ''
         if (t) {
           if (needSep && replyText.trim()) {
             replyText += '\n\n'
@@ -226,6 +238,35 @@ async function* streamMuseReply(conn: MuseNoiseConn): AsyncGenerator<MaamEvent> 
             yield { type: 'text', text: mt, at: Date.now() }
           }
         }
+        // Link dari bagian konten transcript (file/link lampiran balasan).
+        {
+          const partLinks: PresentationLink[] = []
+          const msgs = payload?.transcript?.messages
+          if (Array.isArray(msgs)) {
+            for (let mi = msgs.length - 1; mi >= 0; mi--) {
+              if (msgs[mi]?.role !== 'assistant') continue
+              const parts = msgs[mi]?.content
+              if (Array.isArray(parts)) {
+                for (const p of parts) {
+                  const u = [p?.url, p?.href, p?.image_url].find((v) => typeof v === 'string' && /^https?:\/\//i.test(v))
+                  if (typeof u === 'string') {
+                    const label = [p?.title, p?.label, p?.name].find((v) => typeof v === 'string' && v.trim())
+                    partLinks.push({ url: u, label: (label as string | undefined) || u.split('/').pop() || u })
+                  }
+                }
+              }
+              break
+            }
+          }
+          yield* linkLines(partLinks)
+        }
+        // Path workspace yang disebut agen di teksnya -> tautan media VM.
+        if (conn.mediaBaseUrl) {
+          for (const m of replyText.matchAll(/\b(workspace\/[^\s`)\]]+)/g)) {
+            const p = m[1].replace(/[.,]$/, '')
+            yield* linkLines([{ url: `${conn.mediaBaseUrl}/media/raw/${p}`, label: p.split('/').pop() || p, path: p }])
+          }
+        }
         sawDone = true
         curMsgHasText = false
         needSep = replyText.trim().length > 0
@@ -234,6 +275,9 @@ async function* streamMuseReply(conn: MuseNoiseConn): AsyncGenerator<MaamEvent> 
         if (replyText.trim()) {
           settleAt = hasPendingWork(payload, lastActivity) ? 0 : Date.now() + 2000
         }
+      } else if (name === 'delta.presentation') {
+        // Kartu artefak/file dari Muse: tautannya ada di data.file.variants.original.
+        yield* linkLines(extractPresentationLinks(payload, conn.mediaBaseUrl))
       } else {
         const low = name.toLowerCase()
         if (low.startsWith('tool.') || low.includes('tool_call') || low.includes('tool_use')) settleAt = 0
