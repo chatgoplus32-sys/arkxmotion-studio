@@ -121,7 +121,7 @@ export async function testMaamProxyNode(raw: string): Promise<{
     validateMaamProxyUrl(raw)
     const agent = new ProxyAgent(raw)
     const res = await fetch('https://api.ipify.org?format=json', { dispatcher: agent as any } as RequestInit)
-    const data = await res.json().catch(() => ({}))
+    const data = await res.json().catch(() => ({})) as any
     return { ok: res.ok, exitIp: String(data?.ip || ''), latencyMs: Date.now() - started }
   } catch (e) {
     return { ok: false, latencyMs: Date.now() - started, error: e instanceof Error ? e.message.slice(0, 160) : 'Gagal' }

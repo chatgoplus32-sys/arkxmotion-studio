@@ -33,7 +33,7 @@ async function get(path: string, creds: MaamCredential, dispatcher?: unknown): P
 
 export async function startXiaodouQr(_userId: number): Promise<{ qrUrl: string; pollToken: string }> {
   const res = await maamSafeFetch(`${BASE()}/passport/mobile/get_qrcode`, { headers: APP_HEADERS }, 'xiaodou')
-  const data = await res.json().catch(() => ({}))
+  const data = await res.json().catch(() => ({})) as any
   return {
     qrUrl: String(data?.data?.qrcode || data?.qrUrl || ''),
     pollToken: String(data?.data?.token || data?.token || ''),
@@ -49,7 +49,7 @@ export async function pollXiaodouQr(pollToken: string): Promise<{
     headers: APP_HEADERS,
     body: JSON.stringify({ token: pollToken }),
   }, 'xiaodou')
-  const data = await res.json().catch(() => ({}))
+  const data = await res.json().catch(() => ({})) as any
   const state = String(data?.data?.state || 'waiting') as 'waiting' | 'scanned' | 'confirmed' | 'expired' | 'refused'
   return { state, cookies: data?.data?.cookies }
 }

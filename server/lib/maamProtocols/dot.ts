@@ -30,7 +30,7 @@ export async function exchangeDotCode(code: string, verifier: string): Promise<{
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code, code_verifier: verifier, grant_type: 'authorization_code' }),
   }, 'dot')
-  const data = await res.json().catch(() => ({}))
+  const data = await res.json().catch(() => ({})) as any
   if (!data?.access_token) throw new Error('Token exchange gagal')
   return { accessToken: String(data.access_token), refreshToken: String(data.refresh_token || '') }
 }
@@ -58,7 +58,7 @@ export const dotProtocol: MaamProtocol = {
         },
         body: JSON.stringify({ prompt: input.prompt }),
       }, 'dot', { dispatcher })
-      const data = await res.json().catch(() => ({}))
+      const data = await res.json().catch(() => ({})) as any
       const text = String(data?.reply || data?.text || '')
       if (text) yield { type: 'text', text, at: Date.now() }
       yield { type: 'done', at: Date.now() }
