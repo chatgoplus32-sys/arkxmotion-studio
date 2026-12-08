@@ -25,6 +25,20 @@ test('token hatch_widget dibuang dari teks', () => {
   assert.deepEqual(segs, [])
 })
 
+test('tautan markdown relatif proxy ARKX menjadi segmen link yang bisa diklik', () => {
+  const segs = parseChatTextSegments('Ini:\n\n📎 [absensi-uji.html](/api/maam/media-proxy?accountId=24&path=workspace%2Fabsensi-uji.html)\n')
+  const link = segs.find((s) => s.type === 'link')
+  assert.ok(link && link.type === 'link')
+  assert.equal(link.label, 'absensi-uji.html')
+  assert.equal(link.url, '/api/maam/media-proxy?accountId=24&path=workspace%2Fabsensi-uji.html')
+})
+
+test('kurung siku biasa tanpa target URL tetap teks', () => {
+  assert.deepEqual(parseChatTextSegments('teks [dalam kurung] biasa'), [
+    { type: 'text', value: 'teks [dalam kurung] biasa' },
+  ])
+})
+
 test('teks biasa tetap satu segmen teks', () => {
   assert.deepEqual(parseChatTextSegments('halo biasa'), [{ type: 'text', value: 'halo biasa' }])
   assert.deepEqual(parseChatTextSegments(''), [])
