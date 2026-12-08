@@ -33,6 +33,7 @@ import { harkProtocol } from './hark.js'
 import { cueProtocol } from './cue.js'
 import { xiaodouProtocol } from './xiaodou.js'
 import { dotProtocol } from './dot.js'
+import { museProtocol } from './muse.js'
 
 /** Registry akan mengganti stub dengan adapter nyata satu per satu (Task 2-6). */
 export function protocolFor(provider: MaamProvider): MaamProtocol {
@@ -40,5 +41,6 @@ export function protocolFor(provider: MaamProvider): MaamProtocol {
   if (provider === 'cue') return cueProtocol
   if (provider === 'xiaodou') return xiaodouProtocol
   if (provider === 'dot') return dotProtocol
+  if (provider === 'muse') return museProtocol
   return stub
 }
