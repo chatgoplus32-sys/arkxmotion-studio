@@ -116,8 +116,14 @@ export class NoiseXXInitiator {
   private rePub: Buffer | null = null
 
   constructor() {
-    this.h = noiseHash(Buffer.from(NOISE_PROTOCOL_NAME, 'utf8'))
+    // InitializeSymmetric (spec §5.2): nama <= HASHLEN -> h = nama + nol;
+    // lalu Initialize mencampur prologue (kosong di pemakaian kita).
+    const nameBuf = Buffer.from(NOISE_PROTOCOL_NAME, 'utf8')
+    this.h = nameBuf.length <= 32
+      ? Buffer.concat([nameBuf, Buffer.alloc(32 - nameBuf.length)])
+      : noiseHash(nameBuf)
     this.ck = this.h
+    this.mixHash(Buffer.alloc(0))
     const s = generateX25519KeyPair()
     this.sPriv = s.privateKey
     this.sPub = s.publicRaw
