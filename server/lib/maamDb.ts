@@ -186,5 +186,12 @@ export function ensureMaamTables(): void {
     db.exec("ALTER TABLE maam_group_members ADD COLUMN instructions TEXT NOT NULL DEFAULT ''")
   }
 
+  // Run yang masih 'running' dari proses sebelumnya pasti tertinggal
+  // (kerja in-memory hilang saat restart) — tandai interrupted agar UI
+  // dan statistik tidak menggantung selamanya.
+  try {
+    db.exec(`UPDATE maam_group_runs SET status = 'interrupted', updated_at = CURRENT_TIMESTAMP WHERE status = 'running'`)
+  } catch { /* tabel belum ada di DB yang sangat lama */ }
+
   ensured = true
 }

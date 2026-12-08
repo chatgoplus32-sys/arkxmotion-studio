@@ -447,16 +447,34 @@ router.post('/direct/:id/messages', async (req: AuthRequest, res: Response) => {
 })
 
 router.get('/stream/:runId', (req: AuthRequest, res: Response) => {
+  let heartbeat: NodeJS.Timeout | undefined
+  let off = () => {}
+  const cleanup = () => {
+    if (heartbeat) clearInterval(heartbeat)
+    heartbeat = undefined
+    off()
+  }
   try {
-    const off = subscribeRun(String(req.params.runId), (event) => {
-      res.write(`data: ${JSON.stringify(event)}\n\n`)
-      if (event.type === 'done') { off(); res.end() }
-    }, userId(req))
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'no-cache')
     res.setHeader('Connection', 'keep-alive')
-    req.on('close', off)
-  } catch (e) { fail(res, e) }
+    res.setHeader('X-Accel-Buffering', 'no')
+    // Heartbeat SSE: jaga koneksi tetap hidup melewati timeout idle
+    // proxy (nginx/Cloudflare) selama agen Muse bekerja tanpa event.
+    heartbeat = setInterval(() => {
+      try { res.write(': ping\n\n') } catch { /* koneksi sudah tutup */ }
+    }, 10_000)
+    off = subscribeRun(String(req.params.runId), (event) => {
+      res.write(`data: ${JSON.stringify(event)}\n\n`)
+      if (event.type === 'done') { cleanup(); res.end() }
+    }, userId(req))
+    req.on('close', cleanup)
+  } catch (e) {
+    // Jangan sampai heartbeat bocor saat subscribe ditolak (run asing):
+    // interval yang tertinggal membuat proses tidak bisa keluar.
+    cleanup()
+    fail(res, e)
+  }
 })
 
 router.post('/runs/:runId/approval', async (req: AuthRequest, res: Response) => {

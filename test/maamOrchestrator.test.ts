@@ -152,6 +152,26 @@ test('lampiran diteruskan ke protokol pengirim (input.attachments)', async () =>
   assert.deepEqual(seen[0], [{ name: 'foto.jpg', url: 'https://x/foto.jpg', id: 42 }])
 })
 
+test('run yang gagal berakhir berstatus error di DB (bukan running selamanya)', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'Err' })
+  const g = await createMaamGroup(1, { name: 'GErr', memberAccountIds: [a1.id], workflow: 'parallel' })
+  const deps: OrchestratorDeps = {
+    protocolFor: () => ({
+      async status() { return { auth: 'authenticated' as const } },
+      async *send() { throw new Error('gateway boom') },
+      async resolveApproval() {},
+      async logout() {},
+    }),
+    getCredentials: async () => ({}),
+    appendMessage: async () => 1,
+  }
+  const { runId } = await startGroupRun(1, g.id, 'halo', { deps })
+  await waitDone(runId)
+  const row = db.prepare('SELECT status FROM maam_group_runs WHERE group_id = ? ORDER BY id DESC LIMIT 1')
+    .get(g.id) as { status: string }
+  assert.equal(row.status, 'error')
+})
+
 test('a2a relay never exceeds maxRelayHops', async () => {
   const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'H' })
   const a2 = await createMaamAccount(1, { provider: 'cue', alias: 'C' })
