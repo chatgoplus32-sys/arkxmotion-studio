@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
-import { ArrowLeft, Download, Loader2, Search, Sparkles, Trash2, User, Users, X, Zap } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Download, Loader2, Search, Sparkles, Trash2, User, Users, X, Zap } from 'lucide-react'
 import {
   createMaamGroup,
   deleteMaamGroup,
@@ -33,7 +33,10 @@ const PROVIDER_LABELS: Record<string, string> = {
   xiaodou: 'Xiaodou',
 }
 
-const ROLE_PRESETS = ['Koordinator', 'Peneliti', 'Penulis', 'Programmer', 'Reviewer', 'Penerjemah', 'Analis Data', 'Desainer']
+const ROLE_PRESETS = [
+  'Koordinator', 'Peneliti', 'Penulis', 'Programmer', 'Frontend Developer', 'Backend Developer',
+  'UI/UX Designer', 'Reviewer', 'QA Tester', 'Penerjemah', 'Analis Data', 'Desainer',
+]
 
 interface ChatMsg {
   key: string
@@ -119,6 +122,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     }
   }
   const [museRoles, setMuseRoles] = useState<Record<number, string>>({})
+  const [rolePickerAccountId, setRolePickerAccountId] = useState<number | null>(null)
+  const [customRoleDrafts, setCustomRoleDrafts] = useState<Record<number, string>>({})
 
   const museAccounts = accounts.filter((a) => a.provider === 'muse')
 
@@ -128,7 +133,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         name: 'Tim Karyawan Muse',
         members: museAccounts.map((a) => ({
           accountId: a.id,
-          role: museRoles[a.id] || a.role || 'Karyawan',
+          role: (museRoles[a.id]?.trim() || a.role?.trim() || 'Karyawan').slice(0, 80),
           instructions: a.instructions || undefined,
         })),
         workflow: 'route',
@@ -338,20 +343,79 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         ) : (
           <>
             <div className="space-y-2">
-              {museAccounts.map((a) => (
-                <div key={a.id} className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="min-w-36 font-medium">{a.alias}</span>
-                  <select
-                    value={museRoles[a.id] ?? a.role ?? 'Karyawan'}
-                    onChange={(e) => setMuseRoles((prev) => ({ ...prev, [a.id]: e.target.value }))}
-                    className="rounded-lg border border-input bg-background px-2 py-1.5 text-xs"
-                  >
-                    <option value="">— peran akun —</option>
-                    {ROLE_PRESETS.map((r) => <option key={r} value={r}>{r}</option>)}
-                  </select>
-                  <span className="text-muted-foreground">{a.instructions?.slice(0, 50) || 'Tanpa instruksi tetap'}</span>
-                </div>
-              ))}
+              {museAccounts.map((a) => {
+                const currentRole = (museRoles[a.id] ?? a.role ?? '').trim()
+                const isPresetRole = ROLE_PRESETS.includes(currentRole)
+                const customRoleValue = customRoleDrafts[a.id] ?? (currentRole && !isPresetRole ? currentRole : '')
+                const roleOptions = currentRole && !isPresetRole ? [currentRole, ...ROLE_PRESETS] : ROLE_PRESETS
+                const pickerOpen = rolePickerAccountId === a.id
+                const setRole = (role: string, draft?: string) => {
+                  setMuseRoles((prev) => ({ ...prev, [a.id]: role }))
+                  setCustomRoleDrafts((prev) => ({
+                    ...prev,
+                    [a.id]: draft ?? (role && !ROLE_PRESETS.includes(role.trim()) ? role : ''),
+                  }))
+                }
+                return (
+                  <div key={a.id} className="space-y-2 rounded-xl border border-border bg-background/60 p-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate font-medium">{a.alias}</span>
+                      <button
+                        type="button"
+                        aria-expanded={pickerOpen}
+                        onClick={() => setRolePickerAccountId(pickerOpen ? null : a.id)}
+                        className={`inline-flex max-w-[55%] shrink-0 touch-manipulation items-center gap-1 rounded-full border px-2.5 py-1.5 font-medium transition ${
+                          currentRole ? 'border-primary bg-primary/15 text-primary' : 'border-border text-muted-foreground hover:bg-accent'
+                        }`}
+                      >
+                        <span className="truncate">{currentRole || 'Pilih / buat peran'}</span>
+                        <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${pickerOpen ? 'rotate-180' : ''}`} />
+                      </button>
+                    </div>
+                    <div className="truncate text-muted-foreground">
+                      {a.instructions?.slice(0, 80) || 'Tanpa instruksi tetap'}
+                    </div>
+                    {pickerOpen && (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setRole('')}
+                            className={`rounded-full border px-2.5 py-1.5 transition ${
+                              !currentRole ? 'border-primary bg-primary/15 text-primary' : 'border-border text-muted-foreground hover:bg-accent'
+                            }`}
+                          >
+                            Tanpa peran
+                          </button>
+                          {roleOptions.map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() => setRole(r)}
+                              className={`max-w-full truncate rounded-full border px-2.5 py-1.5 transition ${
+                                currentRole === r ? 'border-primary bg-primary/15 text-primary' : 'border-border text-muted-foreground hover:bg-accent'
+                              }`}
+                            >
+                              {r}
+                            </button>
+                          ))}
+                        </div>
+                        <label className="block">
+                          <span className="mb-1 block text-[11px] font-medium text-muted-foreground">Buat peran sendiri yang spesifik</span>
+                          <input
+                            value={customRoleValue}
+                            onChange={(e) => setRole(e.target.value, e.target.value)}
+                            maxLength={80}
+                            placeholder="mis. Frontend React untuk landing page, Penulis SEO, editor video…"
+                            aria-label={`Peran khusus ${a.alias}`}
+                            className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
             </div>
             <Button onClick={createMuseTeam} disabled={museAccounts.length === 0}>
               Buat Grup Tim Muse (Route per Peran)
