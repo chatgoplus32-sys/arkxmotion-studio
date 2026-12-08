@@ -550,6 +550,157 @@ db.exec(`
   )
 `)
 
+// ─── Wallet Kie AI (Rupiah, mesin sama dengan RunningHub) ─────────────────
+// Member top up Rp, generate Motion Control memotong tarif flat
+// (shared/pricing.ts, default Rp 2.500/generate), relay memasang token master
+// operator dari pool kie_master_token. RunningHub KOID: saldo member
+// RunningHub dimigrasi ke sini 1:1 Rupiah (server/lib/kieMigration.ts) dan
+// saldo RunningHub di-nol-kan setelah migrasi.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS kie_balance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER UNIQUE NOT NULL,
+    balance INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS kie_topup (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+    proof_note TEXT NOT NULL DEFAULT '',
+    admin_note TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS kie_usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    cost INTEGER NOT NULL,
+    units INTEGER NOT NULL DEFAULT 1,
+    batch_id TEXT,
+    status TEXT NOT NULL DEFAULT 'used' CHECK(status IN ('used', 'refunded')),
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+
+// ─── Pool token master Kie AI (milik operator) ────────────────────────────
+// Meniru runninghub_master_token, TANPA kolom klaim harian RunningHub
+// (points_balance / last_claim_day): Kie AI tidak punya klaim harian.
+// credit_balance = snapshot kredit Kie terakhir dari probe /chat/credit
+// (null = belum pernah dicek). Token TIDAK PERNAH dikembalikan ke browser.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS kie_master_token (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    label TEXT NOT NULL DEFAULT '',
+    token TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL DEFAULT 'key' CHECK(kind IN ('key')),
+    account TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'cooldown', 'rejected')),
+    cooldown_until INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT NOT NULL DEFAULT '',
+    last_used_at INTEGER,
+    credit_balance REAL,
+    credit_checked_at INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )
+`)
+
+// Afinitas task → token pool Kie: polling status Kie harus memakai token yang
+// sama dengan submit (task terikat akun pembuatnya). token_id 0 = token env
+// KIE_MASTER_API_KEY (entri implisit).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS kie_task_token (
+    task_id TEXT PRIMARY KEY,
+    token_id INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )
+`)
+
+// ─── Audit migrasi saldo RunningHub → Kie AI ─────────────────────────────
+// Satu baris per user yang dimigrasi (idempotency_key = `rh2kie:<user_id>`).
+// Migrasi JANGAN pernah dijalankan dua kali untuk user yang sama: endpoint
+// /api/kie-wallet/migrate menolak user yang sudah punya baris 'completed'.
+// Saldo sumber di-nol-kan di transaksi yang sama dengan pengkreditan Kie.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS kie_balance_migrations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    runninghub_amount INTEGER NOT NULL,
+    kie_amount INTEGER NOT NULL,
+    rate TEXT NOT NULL DEFAULT '1:1',
+    status TEXT NOT NULL DEFAULT 'completed' CHECK(status IN ('completed', 'failed')),
+    admin_id INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_kie_migrations_user ON kie_balance_migrations(user_id)')
+
+// ─── Wallet Dirghi Studio (Rupiah, server-managed) ───────────────────────
+// API key operator disimpan admin; member membayar saldo Rupiah. Hanya model
+// Ready yang diterima relay. `units` dipakai tiket multi-job.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS dirghi_balance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER UNIQUE NOT NULL,
+    balance INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS dirghi_topup (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+    proof_note TEXT NOT NULL DEFAULT '',
+    admin_note TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS dirghi_usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    cost INTEGER NOT NULL,
+    units INTEGER NOT NULL DEFAULT 1,
+    batch_id TEXT,
+    status TEXT NOT NULL DEFAULT 'used' CHECK(status IN ('used', 'refunded')),
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS dirghi_task_owner (
+    task_id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    usage_id INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+
 // ─── Tiket pembayaran relay Seavi ─────────────────────────────────────────
 // Relay menyuntikkan kunci server, jadi ia harus bisa membuktikan bahwa job
 // ini sudah dibayar lewat /deduct. `max_jobs`/`used_jobs` membatasi jumlah job
@@ -747,6 +898,8 @@ for (const tableName of [
   'seavi_topup',
   'posbot_topup',
   'runninghub_topup',
+  'kie_topup',
+  'dirghi_topup',
   'membership_payments',
   'pro_payments',
   'account_addon_payments',
@@ -1064,5 +1217,643 @@ db.exec(`
 `)
 db.exec('CREATE INDEX IF NOT EXISTS idx_affiliate_withdrawals_user ON affiliate_withdrawals(user_id, created_at DESC)')
 db.exec("CREATE INDEX IF NOT EXISTS idx_affiliate_withdrawals_status ON affiliate_withdrawals(status, created_at)")
+
+// ── ARKX API reseller (portal partner) ─────────────────────────────────────
+// Satu wallet Rupiah untuk reseller yang memanggil API ARKX dari bot/web
+// mereka sendiri. Portal punya akun register/login SENDIRI
+// (arkx_api_account), terpisah dari akun member `users` — kredensial portal
+// tidak bisa masuk situs member. Partner lama yang terhubung ke member
+// (user_id terisi, account_id kosong) tetap bekerja. Persetujuan manual oleh
+// admin; API key hanya disimpan sebagai hash SHA-256 (plaintext ditampilkan
+// sekali saat dibuat, tidak pernah disimpan/dilog). Wallet dimiliki partner
+// (partner_id), bukan member, supaya reseller non-member tetap bisa top up.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_account (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+    email TEXT UNIQUE NOT NULL COLLATE NOCASE,
+    password TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    refresh_token_hash TEXT,
+    refresh_expires DATETIME,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )
+`)
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_partner (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER UNIQUE,
+    account_id INTEGER UNIQUE,
+    platform_type TEXT NOT NULL DEFAULT '',
+    estimated_renders_per_day TEXT NOT NULL DEFAULT '',
+    platform_name TEXT NOT NULL DEFAULT '',
+    platform_url TEXT NOT NULL DEFAULT '',
+    pic_contact TEXT NOT NULL DEFAULT '',
+    integration_plan TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected', 'suspended')),
+    admin_note TEXT NOT NULL DEFAULT '',
+    reviewed_by INTEGER,
+    reviewed_at DATETIME,
+    concurrent_limit INTEGER NOT NULL DEFAULT 12,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    FOREIGN KEY (account_id) REFERENCES arkx_api_account(id)
+  )
+`)
+const arkxAccountColumns = db.prepare('PRAGMA table_info(arkx_api_account)').all() as { name: string }[]
+if (!arkxAccountColumns.some(c => c.name === 'reset_token_hash')) {
+  db.exec('ALTER TABLE arkx_api_account ADD COLUMN reset_token_hash TEXT')
+}
+if (!arkxAccountColumns.some(c => c.name === 'reset_expires')) {
+  db.exec('ALTER TABLE arkx_api_account ADD COLUMN reset_expires DATETIME')
+}
+
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_partner_status ON arkx_api_partner(status, created_at)')
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_key (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    partner_id INTEGER NOT NULL,
+    user_id INTEGER,
+    name TEXT NOT NULL DEFAULT '',
+    key_hash TEXT UNIQUE NOT NULL,
+    prefix TEXT NOT NULL DEFAULT 'arkx-live-',
+    last4 TEXT NOT NULL DEFAULT '',
+    revoked_at DATETIME,
+    last_used_at DATETIME,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_key_partner ON arkx_api_key(partner_id, created_at DESC)')
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_balance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    partner_id INTEGER UNIQUE,
+    user_id INTEGER UNIQUE,
+    balance INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+
+// Kolom QRIS (unique_code/amount_total/paid_*/pay_ref) langsung di CREATE
+// TABLE supaya tabel ini bisa ikut mesin auto-approve yang sama dengan
+// wallet provider lain (server/lib/qrisPayment.ts, velianpay.ts).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_topup (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    partner_id INTEGER,
+    user_id INTEGER,
+    amount INTEGER NOT NULL,
+    credit_amount INTEGER,
+    is_first_topup INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+    proof_note TEXT NOT NULL DEFAULT '',
+    admin_note TEXT NOT NULL DEFAULT '',
+    unique_code INTEGER,
+    amount_total INTEGER,
+    paid_amount INTEGER,
+    paid_at DATETIME,
+    pay_ref TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_user ON arkx_api_topup(user_id, created_at DESC)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_amount_total ON arkx_api_topup(amount_total, status)')
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_task (
+    id TEXT PRIMARY KEY,
+    partner_id INTEGER NOT NULL,
+    user_id INTEGER,
+    api_key_id INTEGER,
+    model TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'dirghi',
+    status TEXT NOT NULL DEFAULT 'processing' CHECK(status IN ('processing', 'success', 'failed')),
+    upstream_task_id TEXT NOT NULL DEFAULT '',
+    upstream_account_id TEXT NOT NULL DEFAULT '',
+    upstream_kind TEXT NOT NULL DEFAULT '',
+    result_url TEXT NOT NULL DEFAULT '',
+    result_data TEXT NOT NULL DEFAULT '',
+    package_covered INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    charge_amount INTEGER NOT NULL DEFAULT 0,
+    charged INTEGER NOT NULL DEFAULT 0,
+    refunded INTEGER NOT NULL DEFAULT 0,
+    idempotency_key TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_task_partner ON arkx_api_task(partner_id, created_at DESC)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_task_status ON arkx_api_task(partner_id, status)')
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_arkx_api_task_idempotency ON arkx_api_task(partner_id, idempotency_key)')
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER,
+    partner_id INTEGER,
+    task_id TEXT,
+    topup_id INTEGER,
+    delta INTEGER NOT NULL,
+    balance_after INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL CHECK(reason IN ('topup', 'charge', 'refund', 'package_purchase', 'package_charge', 'admin_adjustment', 'package_grant')),
+    note TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_ledger_user ON arkx_api_ledger(user_id, created_at DESC)')
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_package (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    partner_id INTEGER NOT NULL,
+    user_id INTEGER,
+    amount INTEGER NOT NULL,
+    days INTEGER NOT NULL,
+    started_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_package_partner ON arkx_api_package(partner_id, expires_at DESC)')
+
+// Migrasi portal mandiri untuk DB yang sudah punya tabel arkx_api_* bentuk
+// lama (semua terikat user_id NOT NULL ke member): rebuild enam tabel supaya
+// partner bisa dimiliki akun portal (account_id) tanpa member, dan wallet
+// dimiliki partner_id. Data lama dipertahankan; partner_id di-backfill dari
+// partner yang user_id-nya sama. Idempotent: hanya jalan bila kolom
+// account_id belum ada.
+{
+  const partnerCols = db.prepare('PRAGMA table_info(arkx_api_partner)').all() as { name: string }[]
+  if (!partnerCols.some((c) => c.name === 'account_id')) {
+    db.pragma('foreign_keys = OFF')
+    try {
+      db.transaction(() => {
+        db.exec(`
+          CREATE TABLE arkx_api_partner_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER UNIQUE,
+            account_id INTEGER UNIQUE,
+            platform_type TEXT NOT NULL DEFAULT '',
+            estimated_renders_per_day TEXT NOT NULL DEFAULT '',
+            platform_name TEXT NOT NULL DEFAULT '',
+            platform_url TEXT NOT NULL DEFAULT '',
+            pic_contact TEXT NOT NULL DEFAULT '',
+            integration_plan TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected', 'suspended')),
+            admin_note TEXT NOT NULL DEFAULT '',
+            reviewed_by INTEGER,
+            reviewed_at DATETIME,
+            concurrent_limit INTEGER NOT NULL DEFAULT 12,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id),
+            FOREIGN KEY (account_id) REFERENCES arkx_api_account(id)
+          );
+          INSERT INTO arkx_api_partner_new
+            (id, user_id, platform_type, estimated_renders_per_day, platform_name, platform_url,
+             pic_contact, integration_plan, status, admin_note, reviewed_by, reviewed_at,
+             concurrent_limit, created_at, updated_at)
+          SELECT id, user_id, platform_type, estimated_renders_per_day, platform_name, platform_url,
+                 pic_contact, integration_plan, status, admin_note, reviewed_by, reviewed_at,
+                 concurrent_limit, created_at, updated_at
+            FROM arkx_api_partner;
+          DROP TABLE arkx_api_partner;
+          ALTER TABLE arkx_api_partner_new RENAME TO arkx_api_partner;
+
+          CREATE TABLE arkx_api_key_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            partner_id INTEGER NOT NULL,
+            user_id INTEGER,
+            name TEXT NOT NULL DEFAULT '',
+            key_hash TEXT UNIQUE NOT NULL,
+            prefix TEXT NOT NULL DEFAULT 'arkx-live-',
+            last4 TEXT NOT NULL DEFAULT '',
+            revoked_at DATETIME,
+            last_used_at DATETIME,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+            FOREIGN KEY (user_id) REFERENCES users(id)
+          );
+          INSERT INTO arkx_api_key_new SELECT * FROM arkx_api_key;
+          DROP TABLE arkx_api_key;
+          ALTER TABLE arkx_api_key_new RENAME TO arkx_api_key;
+
+          CREATE TABLE arkx_api_balance_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            partner_id INTEGER UNIQUE,
+            user_id INTEGER UNIQUE,
+            balance INTEGER NOT NULL DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+            FOREIGN KEY (user_id) REFERENCES users(id)
+          );
+          INSERT INTO arkx_api_balance_new (id, partner_id, user_id, balance, created_at, updated_at)
+          SELECT b.id, p.id, b.user_id, b.balance, b.created_at, b.updated_at
+            FROM arkx_api_balance b
+            LEFT JOIN arkx_api_partner p ON p.user_id = b.user_id;
+          DROP TABLE arkx_api_balance;
+          ALTER TABLE arkx_api_balance_new RENAME TO arkx_api_balance;
+
+          CREATE TABLE arkx_api_topup_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            partner_id INTEGER,
+            user_id INTEGER,
+            amount INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+            proof_note TEXT NOT NULL DEFAULT '',
+            admin_note TEXT NOT NULL DEFAULT '',
+            unique_code INTEGER,
+            amount_total INTEGER,
+            paid_amount INTEGER,
+            paid_at DATETIME,
+            pay_ref TEXT NOT NULL DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+            FOREIGN KEY (user_id) REFERENCES users(id)
+          );
+          INSERT INTO arkx_api_topup_new
+            (id, partner_id, user_id, amount, status, proof_note, admin_note, unique_code,
+             amount_total, paid_amount, paid_at, pay_ref, created_at, updated_at)
+          SELECT t.id, p.id, t.user_id, t.amount, t.status, t.proof_note, t.admin_note,
+                 t.unique_code, t.amount_total, t.paid_amount, t.paid_at, t.pay_ref,
+                 t.created_at, t.updated_at
+            FROM arkx_api_topup t
+            LEFT JOIN arkx_api_partner p ON p.user_id = t.user_id;
+          DROP TABLE arkx_api_topup;
+          ALTER TABLE arkx_api_topup_new RENAME TO arkx_api_topup;
+
+          CREATE TABLE arkx_api_task_new (
+            id TEXT PRIMARY KEY,
+            partner_id INTEGER NOT NULL,
+            user_id INTEGER,
+            api_key_id INTEGER,
+            model TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'processing' CHECK(status IN ('processing', 'success', 'failed')),
+            upstream_task_id TEXT NOT NULL DEFAULT '',
+            result_url TEXT NOT NULL DEFAULT '',
+            error TEXT NOT NULL DEFAULT '',
+            charge_amount INTEGER NOT NULL DEFAULT 0,
+            charged INTEGER NOT NULL DEFAULT 0,
+            refunded INTEGER NOT NULL DEFAULT 0,
+            idempotency_key TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (partner_id) REFERENCES arkx_api_partner(id),
+            FOREIGN KEY (user_id) REFERENCES users(id)
+          );
+          INSERT INTO arkx_api_task_new SELECT * FROM arkx_api_task;
+          DROP TABLE arkx_api_task;
+          ALTER TABLE arkx_api_task_new RENAME TO arkx_api_task;
+
+          CREATE TABLE arkx_api_ledger_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            partner_id INTEGER,
+            task_id TEXT,
+            topup_id INTEGER,
+            delta INTEGER NOT NULL,
+            balance_after INTEGER NOT NULL DEFAULT 0,
+            reason TEXT NOT NULL CHECK(reason IN ('topup', 'charge', 'refund', 'package_purchase', 'package_charge', 'admin_adjustment', 'package_grant')),
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+          );
+          INSERT INTO arkx_api_ledger_new SELECT * FROM arkx_api_ledger;
+          DROP TABLE arkx_api_ledger;
+          ALTER TABLE arkx_api_ledger_new RENAME TO arkx_api_ledger;
+        `)
+      })()
+    } finally {
+      db.pragma('foreign_keys = ON')
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_partner_status ON arkx_api_partner(status, created_at)')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_key_partner ON arkx_api_key(partner_id, created_at DESC)')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_user ON arkx_api_topup(user_id, created_at DESC)')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_amount_total ON arkx_api_topup(amount_total, status)')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_task_partner ON arkx_api_task(partner_id, created_at DESC)')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_task_status ON arkx_api_task(partner_id, status)')
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_arkx_api_task_idempotency ON arkx_api_task(partner_id, idempotency_key)')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_ledger_user ON arkx_api_ledger(user_id, created_at DESC)')
+  }
+}
+// Slot bersamaan Motion Control minimal 12: partner lama di bawah 12
+// dinaikkan, yang sudah di atas 12 dipertahankan. Idempotent tiap init.
+db.exec('UPDATE arkx_api_partner SET concurrent_limit = 12 WHERE concurrent_limit < 12')
+{
+  const topupCols = db.prepare('PRAGMA table_info(arkx_api_topup)').all() as { name: string }[]
+  if (!topupCols.some((c) => c.name === 'credit_amount')) {
+    db.exec('ALTER TABLE arkx_api_topup ADD COLUMN credit_amount INTEGER')
+  }
+  if (!topupCols.some((c) => c.name === 'is_first_topup')) {
+    db.exec('ALTER TABLE arkx_api_topup ADD COLUMN is_first_topup INTEGER NOT NULL DEFAULT 0')
+  }
+}
+{
+  // Provider + akun upstream per task reseller (Omni Flash NexaBot butuh
+  // afinitas akun untuk polling; task lama = Dirghi).
+  const taskCols = db.prepare('PRAGMA table_info(arkx_api_task)').all() as { name: string }[]
+  if (!taskCols.some((c) => c.name === 'provider')) {
+    db.exec("ALTER TABLE arkx_api_task ADD COLUMN provider TEXT NOT NULL DEFAULT 'dirghi'")
+  }
+  if (!taskCols.some((c) => c.name === 'upstream_account_id')) {
+    db.exec("ALTER TABLE arkx_api_task ADD COLUMN upstream_account_id TEXT NOT NULL DEFAULT ''")
+  }
+  if (!taskCols.some((c) => c.name === 'upstream_kind')) {
+    db.exec("ALTER TABLE arkx_api_task ADD COLUMN upstream_kind TEXT NOT NULL DEFAULT ''")
+  }
+  if (!taskCols.some((c) => c.name === 'result_data')) {
+    db.exec("ALTER TABLE arkx_api_task ADD COLUMN result_data TEXT NOT NULL DEFAULT ''")
+  }
+  if (!taskCols.some((c) => c.name === 'package_covered')) {
+    db.exec('ALTER TABLE arkx_api_task ADD COLUMN package_covered INTEGER NOT NULL DEFAULT 0')
+  }
+}
+{
+  // Ledger lama hanya mengenal topup/charge/refund; paket unlimited reseller
+  // butuh reason sendiri. Rebuild sekali bila CHECK lama masih terpasang.
+  const ledgerSql = (db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'arkx_api_ledger'",
+  ).get() as { sql: string } | undefined)?.sql || ''
+  if (ledgerSql && !ledgerSql.includes('admin_adjustment')) {
+    db.pragma('foreign_keys = OFF')
+    try {
+      db.transaction(() => {
+        db.exec(`
+          CREATE TABLE arkx_api_ledger_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER,
+            partner_id INTEGER,
+            task_id TEXT,
+            topup_id INTEGER,
+            delta INTEGER NOT NULL,
+            balance_after INTEGER NOT NULL DEFAULT 0,
+            reason TEXT NOT NULL CHECK(reason IN ('topup', 'charge', 'refund', 'package_purchase', 'package_charge', 'admin_adjustment', 'package_grant')),
+    note TEXT NOT NULL DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+          );
+          INSERT INTO arkx_api_ledger_new (id, user_id, partner_id, task_id, topup_id, delta, balance_after, reason, created_at)
+            SELECT id, user_id, partner_id, task_id, topup_id, delta, balance_after, reason, created_at FROM arkx_api_ledger;
+          DROP TABLE arkx_api_ledger;
+          ALTER TABLE arkx_api_ledger_new RENAME TO arkx_api_ledger;
+        `)
+      })()
+    } finally {
+      db.pragma('foreign_keys = ON')
+    }
+  }
+}
+{
+  const ledgerCols = db.prepare('PRAGMA table_info(arkx_api_ledger)').all() as { name: string }[]
+  if (!ledgerCols.some((c) => c.name === 'note')) {
+    db.exec("ALTER TABLE arkx_api_ledger ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+  }
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_partner ON arkx_api_topup(partner_id, created_at DESC)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_ledger_partner ON arkx_api_ledger(partner_id, created_at DESC)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_task_processing_age ON arkx_api_task(status, created_at)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_topup_partner_status ON arkx_api_topup(partner_id, status)')
+
+// Idempotency server-side untuk mutasi portal/admin (buat/rotate key, top up,
+// beli paket, adjust saldo, grant/revoke paket). Respons yang disimpan TIDAK
+// pernah memuat plaintext API key: replay pembuatan key hanya mengembalikan
+// info masked (id/prefix/last4). Kunci idempotency disimpan sebagai hash
+// SHA-256. Unik per aktor+endpoint+kunci supaya retry tidak mengulang efek
+// uang/key/paket.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS arkx_api_idempotency (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_key TEXT NOT NULL,
+    endpoint TEXT NOT NULL,
+    idempotency_key_hash TEXT NOT NULL,
+    response_status INTEGER NOT NULL,
+    response_json TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(actor_key, endpoint, idempotency_key_hash)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_arkx_api_idempotency_created ON arkx_api_idempotency(created_at)')
+
+
+// ── ARKX Affiliate Automation (MVP) ─────────────────────────────────────
+// Produk/campaign/varian video affiliate per user. Terpisah total dari
+// affiliate referral/komisi (affiliate_accounts dst). Semua query route
+// wajib scoped user_id.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS affiliate_auto_product (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    marketplace TEXT NOT NULL DEFAULT 'lainnya',
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    price TEXT NOT NULL DEFAULT '',
+    image_url TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '',
+    affiliate_url TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS affiliate_auto_campaign (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES affiliate_auto_product(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    audience TEXT NOT NULL DEFAULT '',
+    language TEXT NOT NULL DEFAULT 'Indonesia',
+    style TEXT NOT NULL DEFAULT 'UGC Product',
+    character_note TEXT NOT NULL DEFAULT '',
+    character_image_url TEXT NOT NULL DEFAULT '',
+    voice TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE TABLE IF NOT EXISTS affiliate_auto_variant (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    campaign_id INTEGER NOT NULL REFERENCES affiliate_auto_campaign(id) ON DELETE CASCADE,
+    hook TEXT NOT NULL DEFAULT '',
+    script TEXT NOT NULL DEFAULT '',
+    cta TEXT NOT NULL DEFAULT '',
+    caption TEXT NOT NULL DEFAULT '',
+    hashtags TEXT NOT NULL DEFAULT '',
+    video_prompt TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','queued','generating','done','failed')),
+    result_url TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_affiliate_auto_product_user ON affiliate_auto_product(user_id);
+  CREATE INDEX IF NOT EXISTS idx_affiliate_auto_campaign_user ON affiliate_auto_campaign(user_id);
+  CREATE INDEX IF NOT EXISTS idx_affiliate_auto_variant_user ON affiliate_auto_variant(user_id);
+  CREATE INDEX IF NOT EXISTS idx_affiliate_auto_variant_campaign ON affiliate_auto_variant(campaign_id);
+  -- Hitung pemakaian harian (P1-6): berapa video yang mulai digenerate dan
+  -- berapa script yang dibuat user per hari (jam server, date('now') = UTC).
+  -- Satu baris per user/hari/jenis. Script DULU dihitung dari
+  -- affiliate_auto_variant.created_at, tapi itu bisa diakali: hapus varian
+  -- lalu buat lagi dan hitungannya kembali 0 (P1-1, audit 7 Des 2026).
+  -- Karena itu pembuatan script dicatat di sini juga — menghapus varian
+  -- tidak mengembalikan kuota.
+  CREATE TABLE IF NOT EXISTS affiliate_auto_daily_usage (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    hari TEXT NOT NULL,
+    jenis TEXT NOT NULL CHECK(jenis IN ('video', 'script')),
+    jumlah INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, hari, jenis)
+  );
+  -- Antrean bulk yang diproses SERVER (bukan browser): satu baris per run.
+  -- status: running (loop aktif / menunggu tick), stopping (user minta
+  -- berhenti — loop menyelesaikan varian yang sedang jalan lalu berhenti),
+  -- done, stopped, failed. Tidak ada status 'interrupted': kalau server
+  -- restart, tick berikutnya MELANJUTKAN run dari varian terakhir (bukan
+  -- menandainya gagal); lihat affiliateBulkWorker. Kolom current_*
+  -- menyimpan varian/job yang sedang diproses supaya resume setelah restart
+  -- bisa melanjutkan polling job upstream yang sama, bukan submit ulang
+  -- (dan menagih dobel).
+  CREATE TABLE IF NOT EXISTS affiliate_auto_bulk_run (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    campaign_id INTEGER NOT NULL REFERENCES affiliate_auto_campaign(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'running' CHECK(status IN ('running','stopping','done','stopped','failed')),
+    total INTEGER NOT NULL DEFAULT 0,
+    selesai INTEGER NOT NULL DEFAULT 0,
+    berhasil INTEGER NOT NULL DEFAULT 0,
+    gagal INTEGER NOT NULL DEFAULT 0,
+    current_variant_id INTEGER,
+    current_upstream_job_id TEXT NOT NULL DEFAULT '',
+    current_upstream_account_id TEXT NOT NULL DEFAULT '',
+    current_usage_id INTEGER,
+    log TEXT NOT NULL DEFAULT '[]',
+    error TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  -- Satu antrean aktif per campaign (guard ala P0-1 di level DB).
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_auto_bulk_run_aktif
+    ON affiliate_auto_bulk_run(campaign_id) WHERE status IN ('running', 'stopping');
+  CREATE INDEX IF NOT EXISTS idx_affiliate_auto_bulk_run_user ON affiliate_auto_bulk_run(user_id);
+`)
+// Foto karakter per campaign (upgrade konsistensi): DB lama belum punya kolomnya.
+const kolomCampaign = db.prepare('PRAGMA table_info(affiliate_auto_campaign)').all() as { name: string }[]
+if (!kolomCampaign.some((c) => c.name === 'character_image_url')) {
+  db.exec("ALTER TABLE affiliate_auto_campaign ADD COLUMN character_image_url TEXT NOT NULL DEFAULT ''")
+}
+
+// Migrasi P1-1 (audit 7 Des 2026): tabel affiliate_auto_daily_usage di DB
+// lama punya CHECK(jenis IN ('video')) yang menolak baris 'script', dan
+// CREATE TABLE IF NOT EXISTS di atas tidak mengubah tabel yang sudah ada.
+// Rebuild tabelnya dengan CHECK yang dilebarkan; data dipertahankan
+// (INSERT ... SELECT). Idempotent: hanya jalan bila SQL tabel belum
+// menyebut 'script'.
+{
+  const baris = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'affiliate_auto_daily_usage'",
+  ).get() as { sql?: string } | undefined
+  if (baris?.sql && !baris.sql.includes("'script'")) {
+    db.pragma('foreign_keys = OFF')
+    try {
+      db.transaction(() => {
+        db.exec(`
+          CREATE TABLE affiliate_auto_daily_usage_new (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            hari TEXT NOT NULL,
+            jenis TEXT NOT NULL CHECK(jenis IN ('video', 'script')),
+            jumlah INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (user_id, hari, jenis)
+          );
+          INSERT INTO affiliate_auto_daily_usage_new (user_id, hari, jenis, jumlah)
+          SELECT user_id, hari, jenis, jumlah FROM affiliate_auto_daily_usage;
+          DROP TABLE affiliate_auto_daily_usage;
+          ALTER TABLE affiliate_auto_daily_usage_new RENAME TO affiliate_auto_daily_usage;
+        `)
+      })()
+    } finally {
+      db.pragma('foreign_keys = ON')
+    }
+  }
+}
+
+// ── MAAM — Multi-Agent Account Manager (port web, Fase 1) ────────────────
+// Diadaptasi dari aryarifki/MAAM (Apache-2.0) dan
+// ldjx7/multi-agent-account-manager (Apache-2.0).
+// Fase 1 hanya menyimpan record akun placeholder TANPA cookie/token asli:
+// auth_state 'unknown', quota_text NULL, sampai layanan validasi sesi ada.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS maam_accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider_id TEXT NOT NULL,
+    uuid TEXT NOT NULL,
+    alias TEXT NOT NULL DEFAULT '',
+    auto_alias INTEGER NOT NULL DEFAULT 0,
+    proxy_url TEXT,
+    proxy_via_relay INTEGER NOT NULL DEFAULT 0,
+    proxy_pool_id TEXT, proxy_pool_node_id TEXT,
+    timezone TEXT, avatar_url TEXT,
+    quota_text TEXT, quota_percent REAL, quota_detail TEXT,
+    auth_state TEXT NOT NULL DEFAULT 'unknown' CHECK(auth_state IN ('unknown','authenticated','logged_out')),
+    cookie_expires_at_ms INTEGER, cookie_session_only INTEGER NOT NULL DEFAULT 0,
+    lightweight_chat INTEGER NOT NULL DEFAULT 0,
+    cue_agents TEXT,
+    active_cue_agent_uid TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, provider_id, uuid)
+  );
+  CREATE INDEX IF NOT EXISTS idx_maam_accounts_user ON maam_accounts(user_id);
+  CREATE INDEX IF NOT EXISTS idx_maam_accounts_provider ON maam_accounts(user_id, provider_id);
+
+  CREATE TABLE IF NOT EXISTS maam_custom_providers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider_id TEXT NOT NULL,
+    name TEXT NOT NULL, short_name TEXT NOT NULL DEFAULT '',
+    entry_url TEXT NOT NULL, allowed_hosts TEXT NOT NULL DEFAULT '[]',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, provider_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS maam_settings (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    settings_json TEXT NOT NULL DEFAULT '{}',
+    selected_provider_id TEXT NOT NULL DEFAULT 'muse',
+    active_provider_id TEXT, active_uuid TEXT,
+    theme_mode TEXT NOT NULL DEFAULT 'system',
+    language TEXT NOT NULL DEFAULT 'id',
+    ui_zoom_percent INTEGER NOT NULL DEFAULT 100,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+`)
+
+// P1-7: kolom proxy_display (string tampilan proxy ter-masking, diisi saat
+// write) supaya snapshot tidak menjalankan PBKDF2 120k per akun per request.
+// Akun lama tanpa kolom ini tetap dibaca lewat fallback dekripsi di maam.ts.
+const kolomMaamAccounts = db.prepare('PRAGMA table_info(maam_accounts)').all() as { name: string }[]
+if (!kolomMaamAccounts.some((c) => c.name === 'proxy_display')) {
+  db.exec('ALTER TABLE maam_accounts ADD COLUMN proxy_display TEXT')
+}
 
 export default db

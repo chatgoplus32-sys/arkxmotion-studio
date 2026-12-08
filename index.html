@@ -74,7 +74,7 @@
             "url": "https://arkxmotion-studio.win/",
             "applicationCategory": "MultimediaApplication",
             "operatingSystem": "Web",
-            "description": "Studio AI all-in-one untuk generate video: motion control, image-to-video, bulk fashion, upscaling, musik & voice over dari 20 provider AI dalam satu dashboard.",
+            "description": "Studio AI all-in-one untuk generate video: motion control, image-to-video, bulk fashion, upscaling, musik & voice over dari 23 provider AI dalam satu dashboard.",
             "publisher": { "@id": "https://arkxmotion-studio.win/#org" },
             "browserRequirements": "Requires JavaScript",
             "offers": {
@@ -90,6 +90,17 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Preload gambar hero landing (elemen LCP). imagesrcset/imagesizes
+         harus sama dengan <img> di LandingPage supaya browser tidak
+         mengunduh dua kali. Angka provider di JSON-LD di atas (23) harus
+         sama dengan PROVIDER_CONFIGS di src/stores/providerManager.ts. -->
+    <link
+      rel="preload"
+      as="image"
+      imagesrcset="/landing/hero-fantasy-480.webp 480w, /landing/hero-fantasy-800.webp 800w, /landing/hero-fantasy.webp 1024w"
+      imagesizes="(min-width: 1024px) 560px, calc(100vw - 40px)"
+      fetchpriority="high"
+    />
     <link
       href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400..900;1,600..900&display=swap"
       rel="stylesheet"

@@ -1,0 +1,221 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+const PAGE = readFileSync(path.join(ROOT, 'src/pages/HealthAnimPage.tsx'), 'utf8')
+
+/**
+ * Mode Narasi Bebas di ARKX Animasi (2026-12-05): tempel narasi apa
+ * pun → AI deteksi tema & pecah jadi Hook → langkah-langkah → Penutup.
+ * Guard source-level supaya perilaku baru tidak hilang diam-diam; mode
+ * topik (kesehatan) yang sudah ada tidak boleh berubah perilakunya.
+ * Tidak ada browser di sini — generate video sungguhan tetap tugas James
+ * setelah deploy.
+ */
+
+// Potongan sumber per fungsi, supaya assert tidak salah sasaran.
+const narasiAt = PAGE.indexOf('const generateOmniScenesFromNarasi')
+const affiliateAt = PAGE.indexOf('const generateAffiliateIdeas')
+const topikAt = PAGE.indexOf('const generateOmniScenes = async')
+assert.ok(narasiAt > 0 && affiliateAt > narasiAt, 'fungsi generateOmniScenesFromNarasi tidak ditemukan')
+assert.ok(topikAt > 0 && topikAt < narasiAt, 'fungsi generateOmniScenes (mode topik) tidak ditemukan')
+const NARASI_FN = PAGE.slice(narasiAt, affiliateAt)
+const TOPIK_FN = PAGE.slice(topikAt, narasiAt)
+
+// 1. Mode baru ada, default-nya tetap mode topik (mode lama tidak berubah).
+test('mode narasi bebas: ada toggle mode, default tetap topik', () => {
+  assert.ok(PAGE.includes("useState<'topik' | 'narasi'>('topik')"), 'default mode harus topik')
+  assert.ok(PAGE.includes('Narasi Bebas'), 'label mode Narasi Bebas tidak ditemukan')
+  assert.ok(PAGE.includes('Tema apa pun · tempel narasi'), 'penanda tema apa pun tidak ditemukan')
+  assert.ok(PAGE.includes('aria-label="Mode pembuatan scene"'), 'radiogroup mode tidak ditemukan')
+})
+
+// 2. Textarea narasi: batas 2000 karakter + penghitung karakter.
+test('mode narasi bebas: textarea narasi dibatasi 2000 karakter dengan penghitung', () => {
+  assert.ok(PAGE.includes('const MAKS_NARASI_BEBAS = 2000'), 'batas 2000 karakter tidak ditemukan')
+  assert.ok(PAGE.includes('maxLength={MAKS_NARASI_BEBAS}'), 'textarea tidak memakai batas karakter')
+  assert.ok(PAGE.includes('{omniNarasi.length}/{MAKS_NARASI_BEBAS} karakter'), 'penghitung karakter tidak ditemukan')
+  assert.ok(PAGE.includes('id="omni-narasi"'), 'textarea narasi tidak ditemukan')
+})
+
+// 3. Narasi kosong ditolak dengan pesan yang jelas, sebelum memanggil AI.
+test('mode narasi bebas: narasi kosong ditolak tanpa memanggil AI', () => {
+  assert.ok(NARASI_FN.includes('if (!narasi || loadingScenes)'), 'guard narasi kosong tidak ditemukan')
+  assert.ok(NARASI_FN.includes("setAppError('Tempel narasi dulu"), 'pesan penolakan narasi kosong tidak ditemukan')
+  assert.ok(NARASI_FN.indexOf("setAppError('Tempel narasi dulu") < NARASI_FN.indexOf('callGeminiAPI'), 'validasi harus sebelum pemanggilan AI')
+})
+
+// 4. System instruction mode narasi GENERIK — bukan kesehatan.
+test('mode narasi bebas: system instruction generik, bukan kesehatan', () => {
+  assert.ok(NARASI_FN.includes('penulis skrip video vertikal serba tema'), 'system instruction generik tidak ditemukan')
+  assert.ok(NARASI_FN.includes('Deteksi tema narasi dan tulis di field tema'), 'deteksi tema tidak diminta ke AI')
+  assert.ok(!NARASI_FN.includes('penulis skrip video kesehatan vertikal'), 'system instruction kesehatan bocor ke mode narasi')
+  assert.ok(!NARASI_FN.includes('di dalam tubuh manusia'), 'aturan latar tubuh manusia bocor ke mode narasi')
+})
+
+// 5. Anti-overclaim medis HANYA bila temanya kesehatan.
+test('mode narasi bebas: aturan medis hanya berlaku bila tema kesehatan', () => {
+  assert.ok(NARASI_FN.includes('HANYA berlaku bila tema yang terdeteksi adalah kesehatan'), 'kondisi anti-overclaim tidak ditemukan')
+})
+
+// 6. Struktur scene: Hook → langkah-langkah → Penutup, jumlah ikut pilihan.
+test('mode narasi bebas: struktur Hook → langkah-langkah → Penutup, jumlah ikut pilihan', () => {
+  assert.ok(NARASI_FN.includes('LANGKAH-LANGKAH isi narasi'), 'langkah-langkah proses tidak diminta')
+  assert.ok(NARASI_FN.includes('PENUTUP singkat yang merangkum isi narasi'), 'penutup tidak diminta')
+  assert.ok(NARASI_FN.includes('TEPAT ${omniSceneCount} scene'), 'jumlah scene harus mengikuti pilihan')
+  assert.ok(NARASI_FN.includes("index === omniSceneCount - 1 ? 'Penutup' : 'Langkah'"), 'role scene terakhir harus Penutup')
+})
+
+// 7. Hasil masuk pipeline scene yang sama, tetapi prompt videonya tanpa
+// suara bawaan model. Narator ditambahkan terpisah dengan voice tetap.
+test('mode narasi bebas: hasil memakai pipeline scene yang sama', () => {
+  assert.ok(NARASI_FN.includes('setOmniScenes(scenes.slice(0, omniSceneCount).map'), 'hasil tidak masuk ke omniScenes')
+  assert.ok(NARASI_FN.includes('potongVoiceoverOmni(String(scene?.voiceover'), 'voiceover tidak dipotong ke 33 kata')
+  assert.ok(NARASI_FN.includes('susunPromptVideoNarasiBebas(vp)'), 'prompt Narasi Bebas harus tanpa suara bawaan model')
+  assert.ok(!NARASI_FN.includes('susunPromptVideoOmni(vp, vo)'), 'prompt Narasi Bebas tidak boleh meminta suara dari model video')
+  assert.ok(NARASI_FN.includes("setOmniScenesSource('narasi')"), 'sumber scene Narasi Bebas tidak ditandai')
+  assert.ok(NARASI_FN.includes('setOmniTema('), 'tema terdeteksi tidak disimpan untuk ditampilkan')
+  assert.ok(PAGE.includes('Tema terdeteksi:'), 'tema terdeteksi tidak ditampilkan di UI hasil')
+})
+
+// 8. Default jumlah scene 4 (permintaan James: sekitar tiga atau empat).
+test('jumlah scene default 4', () => {
+  assert.ok(PAGE.includes('const [omniSceneCount, setOmniSceneCount] = useState(4)'), 'default jumlah scene harus 4')
+})
+
+// 9. Gaya animasi: default mode lama tetap Pixar-style; gaya baru didukung.
+test('gaya animasi: default tetap Microscopic 3D Pixar-style', () => {
+  assert.ok(PAGE.includes("useState('Microscopic 3D Pixar-style')"), 'default gaya harus tetap Microscopic 3D Pixar-style')
+  assert.ok(PAGE.includes('Gaya Animasi'), 'label pemilih Gaya Animasi tidak ditemukan')
+})
+
+test('gaya animasi: daftar berisi dongeng, promo, dokumenter, stop-motion, pixar', () => {
+  for (const gaya of ['Dongeng 2D Storybook', 'Motion Graphics Promo', 'Dokumenter Sinematik', 'Stop-Motion Clay', 'Pixar 3D Cartoon']) {
+    assert.ok(PAGE.includes(`value="${gaya}"`), `gaya ${gaya} tidak ada di daftar`)
+  }
+})
+
+// 10. Gaya yang dipilih dijamin masuk ke video_prompt tiap scene.
+test('gaya animasi: gaya yang dipilih dijamin masuk ke video_prompt', () => {
+  assert.ok(NARASI_FN.includes('Gaya animasi yang dipilih: ${globalPromptStyle}'), 'gaya tidak diteruskan ke prompt AI')
+  assert.ok(NARASI_FN.includes('WAJIB menyebut gaya animasi'), 'AI tidak diwajibkan menyebut gaya di video_prompt')
+  assert.ok(NARASI_FN.includes('pastikanGaya'), 'jaminan gaya di video_prompt tidak ditemukan')
+  assert.ok(NARASI_FN.includes('`${globalPromptStyle} animation.'), 'fallback penambahan gaya tidak ditemukan')
+  assert.ok(PAGE.includes('Gaya animasi: <strong'), 'gaya tidak ditampilkan di ringkasan hasil scene')
+})
+
+// 11. Mode topik TIDAK berubah: tetap kesehatan, tetap latar tubuh manusia.
+test('mode topik: perilaku lama tidak berubah', () => {
+  assert.ok(TOPIK_FN.includes('video kesehatan edukatif'), 'prompt mode topik berubah')
+  assert.ok(TOPIK_FN.includes('Latar visual SELALU di dalam tubuh manusia'), 'aturan latar mode topik berubah')
+  assert.ok(TOPIK_FN.includes('penulis skrip video kesehatan vertikal'), 'system instruction mode topik berubah')
+})
+
+// 12. Gaya Remotion Motion Graphics — aturan motion-design dari skill
+// Remotion diterjemahkan menjadi arahan prompt untuk NexaBot, BUKAN render
+// Remotion sungguhan (pipeline render server-side adalah pekerjaan terpisah
+// dan tidak dibangun di sini).
+test('gaya remotion: pilihan ada di daftar gaya', () => {
+  assert.ok(PAGE.includes('value="Remotion Motion Graphics"'), 'gaya Remotion tidak ada di daftar')
+})
+
+test('gaya remotion: aturan motion-design masuk ke video_prompt saat dipilih', () => {
+  // Konstanta arahan (didefinisikan tepat sebelum fungsi mode narasi) harus
+  // memuat aturan inti dari skill Remotion.
+  for (const aturan of ['springy eased entrances', 'stagger in one by one', 'kinetic typography', 'word-by-word caption reveal', 'Ken Burns', 'film grain', 'vignette', '30 frames per second']) {
+    assert.ok(PAGE.includes(aturan), `aturan Remotion "${aturan}" tidak ditemukan di halaman`)
+  }
+  // Arahan diteruskan ke prompt AI dan ditempel deterministik ke video_prompt.
+  assert.ok(NARASI_FN.includes('REMOTION_MOTION_DIRECTION'), 'konstanta arahan Remotion tidak dipakai')
+  assert.ok(NARASI_FN.includes("globalPromptStyle === 'Remotion Motion Graphics'"), 'arahan Remotion tidak dikondisikan ke gaya yang dipilih')
+  assert.ok(NARASI_FN.includes("!vp.includes('springy eased entrances')"), 'penempelan deterministik tidak menghindari duplikasi')
+})
+
+test('gaya remotion: bukan render sungguhan — komentar batasan harus ada', () => {
+  assert.ok(PAGE.includes('BUKAN render Remotion sungguhan'), 'batasan jujur soal Remotion tidak ditulis di kode')
+  assert.ok(!PAGE.includes('remotion render'), 'kode tidak boleh berpura-pura me-render Remotion')
+})
+
+// 13. Tombol video di mode narasi tidak bisa dipakai sebelum scene dibuat.
+test('mode narasi bebas: tombol video terkunci sebelum scene dibuat', () => {
+  assert.ok(PAGE.includes("omniMode === 'narasi' ? true : !omniIdea.trim()"), 'tombol video tidak dikunci di mode narasi tanpa scene')
+  assert.ok(PAGE.includes('Buat Narasi & Prompt dulu untuk membuat video'), 'label tombol video mode narasi tidak ditemukan')
+  assert.ok(PAGE.includes("omniMode === 'topik' && omniScenes.length > 0"), 'tombol 1 video dari ide harusnya hanya di mode topik')
+})
+
+// 14. Gaya "Sinematik Realistis" (2026-12-05): tampilan film live-action
+// sinematik — BUKAN dokumenter dan BUKAN animasi/render 3D. Harus dibedakan
+// dengan jelas dari "Dokumenter Sinematik" (dokumenter faktual) dan dari
+// "Realistic 3D" (render 3D realistis).
+test('gaya sinematik realistis: ada di daftar pemilih gaya', () => {
+  assert.ok(PAGE.includes('value="Sinematik Realistis"'), 'gaya Sinematik Realistis tidak ada di daftar')
+  assert.ok(PAGE.includes('Sinematik Realistis · live-action film'), 'label gaya harus membedakannya sebagai live-action film')
+  // Default tetap Pixar-style; gaya baru tidak menggantikan gaya lama.
+  assert.ok(PAGE.includes("useState('Microscopic 3D Pixar-style')"), 'default gaya berubah')
+  assert.ok(PAGE.includes('value="Dokumenter Sinematik"'), 'gaya Dokumenter Sinematik hilang')
+  assert.ok(PAGE.includes('value="Realistic 3D"'), 'gaya Realistic 3D hilang')
+})
+
+test('gaya sinematik realistis: deskripsi membedakan dari dokumenter dan 3D', () => {
+  // Konstanta arahan gaya harus memuat penanda film live-action sinematik…
+  for (const penanda of ['Live-action cinematic film look', 'dramatic cinematic lighting', 'shallow depth of field', 'creamy bokeh', 'slow dolly', 'filmic color grade', 'film grain']) {
+    assert.ok(PAGE.includes(penanda), `arahan Sinematik Realistis tidak menyebut "${penanda}"`)
+  }
+  // …dan menegaskan BUKAN animasi 3D dan BUKAN dokumenter.
+  assert.ok(PAGE.includes('not 3D animation and not documentary'), 'arahan harus menegaskan bukan animasi 3D dan bukan dokumenter')
+})
+
+test('gaya sinematik realistis: arahan masuk ke prompt AI dan video_prompt saat dipilih', () => {
+  assert.ok(PAGE.includes('SINEMATIK_REALISTIS_DIRECTION'), 'konstanta arahan Sinematik Realistis tidak ditemukan')
+  assert.ok(NARASI_FN.includes("globalPromptStyle === 'Sinematik Realistis'"), 'arahan tidak dikondisikan ke gaya yang dipilih')
+  assert.ok(NARASI_FN.includes('SINEMATIK_REALISTIS_DIRECTION'), 'konstanta arahan tidak dipakai di fungsi mode narasi')
+  // Penempelan deterministik ke video_prompt, dengan guard anti-duplikasi.
+  assert.ok(NARASI_FN.includes("!vp.includes('shallow depth of field')"), 'penempelan deterministik tidak menghindari duplikasi')
+})
+
+// 15. Suara narator Narasi Bebas harus tetap dan natural. Tipe suara tidak
+// boleh diserahkan ke model video per scene karena identitasnya berubah.
+test('mode narasi bebas: satu suara natural yang sama untuk semua scene', () => {
+  assert.ok(PAGE.includes('id="omni-narasi-voice"'), 'pemilih suara narator tetap tidak ditemukan')
+  assert.ok(PAGE.includes('Suara Narator Tetap'), 'label suara narator tetap tidak ditemukan')
+  assert.ok(PAGE.includes('Satu suara natural ini dipakai untuk semua scene'), 'penjelasan konsistensi suara tidak ditemukan')
+  assert.ok(PAGE.includes("fetch('/api/tts'"), 'voice-over tetap tidak memakai endpoint TTS server')
+  assert.ok(PAGE.includes("delivery: 'natural'"), 'delivery voice-over harus natural')
+  assert.ok(PAGE.includes('buatVoiceoverNarasi(scene.voiceover, voiceScene)'), 'semua scene harus memakai voice yang dikunci saat batch')
+  assert.ok(PAGE.includes('omniBatchVoiceRef.current = voiceBatch'), 'voice batch tidak dikunci saat batch dimulai')
+  assert.ok(PAGE.includes('replaceVideoAudioFFmpeg('), 'audio bawaan video tidak diganti dengan voice-over tetap')
+  assert.ok(PAGE.includes('susunPromptVideoNarasiBebas(scene.video_prompt)'), 'prompt batch Narasi Bebas harus tanpa suara bawaan model')
+})
+
+test('mode narasi bebas: TTS disiapkan sebelum saldo video dipotong', () => {
+  const loopAt = PAGE.indexOf('const runOmniBatchLoop')
+  const ttsAt = PAGE.indexOf('buatVoiceoverNarasi(scene.voiceover, voiceScene)', loopAt)
+  const videoAt = PAGE.indexOf('const hasil = await runOmniBatchScene', loopAt)
+  assert.ok(loopAt > 0 && ttsAt > loopAt && videoAt > ttsAt, 'TTS harus disiapkan sebelum generate video berbayar')
+})
+
+test('mode narasi bebas: preview suara dan subtitle otomatis tersedia', () => {
+  assert.ok(PAGE.includes('Dengar contoh suara'), 'tombol preview suara tidak ditemukan')
+  assert.ok(PAGE.includes('dengarPreviewVoice'), 'handler preview suara tidak ditemukan')
+  assert.ok(PAGE.includes('Subtitle otomatis'), 'toggle subtitle otomatis tidak ditemukan')
+  assert.ok(PAGE.includes("omniSubtitle ? { subtitleText:"), 'subtitle tidak diteruskan ke penempel audio (Narasi Bebas)')
+})
+
+test('mode narasi bebas: foto karakter konsisten memakai i2v ingredient', () => {
+  assert.ok(PAGE.includes('Foto Karakter Konsisten'), 'upload foto karakter tidak ditemukan')
+  assert.ok(PAGE.includes("mode: karakterMedia ? 'i2v' : 't2v'"), 'scene berkarakter harus memakai mode i2v')
+  assert.ok(PAGE.includes('media: [karakterMedia]'), 'foto karakter tidak dikirim sebagai media')
+  assert.ok(PAGE.includes('pastikanKarakterKonsisten(promptDasar)'), 'instruksi konsistensi karakter tidak ditempel ke prompt')
+  assert.ok(PAGE.includes("chargeNexabotWallet(token, karakterMedia ? 'i2v' : 't2v')"), 'potongan saldo harus mengikuti mode i2v')
+})
+
+test('mode narasi bebas: musik latar dan caption hashtag tersedia', () => {
+  assert.ok(PAGE.includes('Musik Latar (opsional)'), 'upload musik latar tidak ditemukan')
+  assert.ok(PAGE.includes('musicFile: omniMusik'), 'musik tidak diteruskan ke penempel audio')
+  assert.ok(PAGE.includes('Caption + Hashtag siap posting'), 'panel caption tidak ditemukan')
+  assert.ok(PAGE.includes('buatCaptionHashtag'), 'handler caption tidak ditemukan')
+  assert.ok(PAGE.includes('Salin caption'), 'tombol salin caption tidak ditemukan')
+})

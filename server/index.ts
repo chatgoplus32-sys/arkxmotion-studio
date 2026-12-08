@@ -36,9 +36,14 @@ import posbotWalletRoutes from './routes/posbotWallet.js'
 import generationJobsRoutes from './routes/generationJobs.js'
 import notificationsRoutes from './routes/notifications.js'
 import { startQueueWorker } from './lib/queueWorker.js'
+import { startAffiliateBulkWorker } from './lib/affiliateBulkWorker.js'
 import runninghubWalletRoutes from './routes/runninghubWallet.js'
+import kieWalletRoutes from './routes/kieWallet.js'
+import dirghiWalletRoutes from './routes/dirghiWallet.js'
+import arkxApiRoutes, { arkxApiExternalRoutes } from './routes/arkxApi.js'
 import clipperWalletRoutes from './routes/clipperWallet.js'
 import maamRoutes from './routes/maam.js'
+import maamApiRoutes from './routes/maamApi.js'
 import publicPricingRoutes from './routes/publicPricing.js'
 import publicStatsRoutes from './routes/publicStats.js'
 import publicCreatepulseRoutes from './routes/publicCreatepulse.js'
@@ -57,6 +62,7 @@ import publicImageProxyRoutes from './routes/publicImageProxy.js'
 import publicFramiaRoutes from './routes/publicFramia.js'
 import publicSeaviRoutes from './routes/publicSeavi.js'
 import publicPosbotRoutes from './routes/publicPosbot.js'
+import publicDirghiRoutes from './routes/publicDirghi.js'
 import publicClipperRoutes from './routes/publicClipper.js'
 import publicWeavyRoutes from './routes/publicWeavy.js'
 import publicWeavyBridgeRoutes from './routes/publicWeavyBridge.js'
@@ -70,26 +76,27 @@ import publicRunninghubRoutes from './routes/publicRunninghub.js'
 import publicRunninghubWatermarkRoutes from './routes/publicRunninghubWatermark.js'
 import publicR2UploadRoutes from './routes/publicR2Upload.js'
 import watermarkEngineRoutes from './routes/watermarkEngine.js'
-import { UPLOAD_DIR, DISK_FILE_BASE, UPLOAD_RETENTION_DAYS, pruneOldUploads, freeDiskBytes, mediaStorageMode } from './lib/mediaStorage.js'
+import { UPLOAD_DIR, DISK_FILE_BASE, UPLOAD_RETENTION_DAYS, WATERMARK_CLEANED_DIR, pruneOldUploads, freeDiskBytes, mediaStorageMode } from './lib/mediaStorage.js'
 import publicAutoClipRoutes from './routes/publicAutoClip.js'
 import publicFireflyRoutes from './routes/publicFirefly.js'
-import autoMotionTtsRoutes from './routes/autoMotionTts.js'
+import ttsRoutes from './routes/tts.js'
 import publicTiktokRoutes from './routes/publicTiktok.js'
 import { backupOnStartup, noteStartupBackupDisabled } from './backup.js'
 import { startBackupScheduler, getBackupStatus, runBackup } from './lib/backupR2.js'
 import { authenticateToken, requireAdmin } from './middleware/auth.js'
 import chatgptRoutes from './routes/chatgpt.js'
-import publicDolaRoutes from './routes/publicDola.js'
 import markastoolsRoutes from './routes/markastools.js'
 import featureRequestRoutes from './routes/featureRequests.js'
 import runninghubDailyClaimRoutes from './routes/runninghubDailyClaim.js'
 import { startRunningHubDailyClaimScheduler } from './lib/runninghubDailyClaim.js'
+import { startStuckChargeSweeper } from './lib/stuckChargeSweeper.js'
 import paymentsRoutes from './routes/payments.js'
 import { startPaymentEmailWatcher } from './lib/paymentEmailWatcher.js'
 import paymentIngestRoutes from './routes/paymentIngest.js'
 import velianpayWebhookRoutes from './routes/velianpayWebhook.js'
 import { startVelianpayPoller } from './lib/velianpay.js'
 import affiliateRoutes from './routes/affiliate.js'
+import affiliateAutoRoutes from './routes/affiliateAuto.js'
 
 // .env sudah dimuat server/env.ts (impor pertama), yaitu sebelum modul-modul di
 // atas dievaluasi. Tidak ada pemuatan kedua di sini supaya hanya ada satu sumber
@@ -120,6 +127,11 @@ const allowedOrigins = [
 // module, dan gerbang CORS API akan menjatuhkannya jadi 500 di mesin ONNX.
 app.use('/api/public/watermark-engine', watermarkEngineRoutes)
 
+// API eksternal reseller (/api/v1): dipanggil server/browser partner dari
+// origin mereka sendiri, jadi harus sebelum gerbang CORS global. Router ini
+// memasang CORS + JSON parser sendiri; auth tetap API key arkx-live-*.
+app.use('/api/v1', arkxApiExternalRoutes)
+
 app.use(cors({
   origin: (origin, callback) => {
     // Allow requests with no origin (mobile apps, curl, etc.)
@@ -149,6 +161,9 @@ app.use(express.json({ limit: '50mb' }))
 // --- API Routes ---
 app.use('/api/auth', authRoutes)
 app.use('/api/affiliate', affiliateRoutes)
+app.use('/api/affiliate-auto', affiliateAutoRoutes)
+app.use('/api/maam', maamApiRoutes)
+app.use('/api/maam', maamRoutes)
 app.use('/api/feature-request', featureRequestRoutes)
 app.use('/api/provider-balance', saldoPenyediaRoutes)
 app.use('/api/admin', adminRoutes)
@@ -186,6 +201,7 @@ app.use('/api/public/proxy-image', publicImageProxyRoutes)
 app.use('/api/public/framia', publicFramiaRoutes)
 app.use('/api/public/seavi', publicSeaviRoutes)
 app.use('/api/public/posbot', publicPosbotRoutes)
+app.use('/api/public/dirghi', publicDirghiRoutes)
 app.use('/api/public/weavy', publicWeavyRoutes)
 app.use('/api/public/weavy-bridge', publicWeavyBridgeRoutes)
 app.use('/api/public/shotstack', publicShotstackRoutes)
@@ -202,8 +218,7 @@ app.use('/api/public/r2-upload', publicR2UploadRoutes)
 // file hasil generator dilayani dari folder upload di disk via /api path
 // (nginx hanya me-proxy /api/* ke express; path lain menjawab file frontend).
 app.use(DISK_FILE_BASE, express.static(UPLOAD_DIR, { maxAge: '30d', immutable: true }))
-// Dua ini dulu hanya ada di stack Vercel yang kini mati (api/public/*), sehingga
-// di produksi VPS keduanya menjawab 404 walau frontend masih memanggilnya.
+// Firefly + TikTok-download hidup di VPS (dulu hanya ada di stack Vercel).
 app.use('/api/public/firefly', publicFireflyRoutes)
 app.use('/api/public/tiktok-download', publicTiktokRoutes)
 app.use('/api/nexabot', nexabotWalletRoutes)
@@ -212,15 +227,16 @@ app.use('/api/posbot', posbotWalletRoutes)
 app.use('/api/generation-jobs', generationJobsRoutes)
 app.use('/api/notifications', notificationsRoutes)
 app.use('/api/runninghub-wallet', runninghubWalletRoutes)
+app.use('/api/kie-wallet', kieWalletRoutes)
+app.use('/api/dirghi-wallet', dirghiWalletRoutes)
+app.use('/api/arkx-api', arkxApiRoutes)
 app.use('/api/clipper-wallet', clipperWalletRoutes)
-app.use('/api/maam', maamRoutes)
 app.use('/api/runninghub', runninghubDailyClaimRoutes)
 app.use('/api/chatgpt', chatgptRoutes)
-app.use('/api/dola', publicDolaRoutes)
 app.use('/api/public/autoclip', publicAutoClipRoutes)
-// Gemini TTS untuk /auto-motion/ (Explainer Studio). Halaman statis memanggil
-// same-origin /api/tts & /api/tts/status; gerbang Pro via cookie arkx_session.
-app.use('/api', autoMotionTtsRoutes)
+// Gemini TTS same-origin /api/tts & /api/tts/status (dipakai ARKX Animasi);
+// gerbang Pro via cookie arkx_session.
+app.use('/api', ttsRoutes)
 
 // Liveness probe must stay fast and independent of dependency/upstream checks.
 app.get("/api/health/live", (_req, res) => {
@@ -337,7 +353,7 @@ if (isProd && fs.existsSync(FRONTEND_DIR)) {
   // Gerbang Pro: aplikasi studio (konten premium) hanya untuk member Pro.
   // sw.js & manifest.json khusus PWA dilayani DI DALAM gerbang (bukan publik).
   // Tanpa ini berkas statis bisa di-Save Page As tanpa akun.
-  for (const dir of ['studio', 'auto-motion']) {
+  for (const dir of ['studio']) {
     app.use(
       `/${dir}`,
       requireProPage,
@@ -457,11 +473,12 @@ if (autoBackupEnabled) {
 // start (langsung membebaskan ruang) lalu tiap 6 jam.
 if (UPLOAD_RETENTION_DAYS > 0) {
   const jalankanRetention = () => {
-    const hasil = pruneOldUploads(UPLOAD_RETENTION_DAYS)
+    const hasil = pruneOldUploads(UPLOAD_RETENTION_DAYS, [WATERMARK_CLEANED_DIR])
     if (hasil.deleted || hasil.failed) {
       console.log(
         `[retention] hapus ${hasil.deleted} file > ${UPLOAD_RETENTION_DAYS} hari ` +
-        `(${(hasil.bytes / 1073741824).toFixed(2)} GB)${hasil.failed ? `, ${hasil.failed} gagal` : ''}; ` +
+        `(${(hasil.bytes / 1073741824).toFixed(2)} GB)${hasil.failed ? `, ${hasil.failed} gagal` : ''} ` +
+        `dari uploads/ + data/watermark_cleaned; ` +
         `sisa disk ${Math.round((freeDiskBytes() ?? 0) / 1048576)}MB`,
       )
     }
@@ -469,6 +486,10 @@ if (UPLOAD_RETENTION_DAYS > 0) {
   jalankanRetention()
   setInterval(jalankanRetention, 6 * 60 * 60 * 1000).unref()
 }
+
+// Sweeper tiket charge Seavi/RunningHub yang macet (P1-1): refund saldo yang
+// hangus karena tab ditutup di tengah generate. Jalan seiring retention.
+startStuckChargeSweeper()
 
 // Klaim hadiah harian RunningHub untuk token yang didaftarkan pengguna.
 // Default aktif di production; status per hari disimpan di DB sehingga restart
@@ -480,6 +501,12 @@ startRunningHubDailyClaimScheduler()
 // dimatikan dengan QUEUE_WORKER=0. Job berkunci pribadi TIDAK dipoll worker
 // (kuncinya hanya ada di browser) — statusnya dilanjutkan alur resume klien.
 startQueueWorker()
+
+// Worker antrean bulk Affiliate Automation: memproses run `running`/
+// `stopping` di server (bukan browser) dan melanjutkan run yang tertinggal
+// setelah server restart. Tanpa gerbang env — run yang tertinggal harus
+// dilanjutkan di semua environment.
+startAffiliateBulkWorker()
 
 // Verifikasi otomatis pembayaran QRIS manual lewat email notifikasi bank.
 // Nonaktif (hanya mencetak catatan) kalau PAYMENT_IMAP_* belum diisi.

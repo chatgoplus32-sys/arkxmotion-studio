@@ -3,7 +3,8 @@ import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { CREATEPULSE_MIN_TOPUP } from '../../shared/pricing.js'
 import { providerUnitCharge } from '../lib/providerPricing.js'
-import { nextUniqueCode } from '../lib/qrisPayment.js'
+import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
+import { canClientRefund } from '../lib/refundGuard.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 
@@ -56,7 +57,7 @@ router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response)
     })
 
     const topup = db.prepare('SELECT * FROM createpulse_topup WHERE id = ?').get(refId)
-    res.status(201).json({ topup, velianpay, message: 'Topup request submitted, waiting admin approval' })
+    res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS VelianPay, saldo masuk otomatis saat lunas' })
   } catch (error) {
     console.error('Topup error:', error)
     res.status(500).json({ error: 'Internal server error' })
@@ -138,8 +139,21 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
 
     if (!usage) return res.status(404).json({ error: 'Usage not found' })
 
-    db.prepare('UPDATE createpulse_usage SET status = ? WHERE id = ?').run('refunded', usage.id)
+    // P0-10: tolak refund klien bila job sudah dibuat upstream (bukti tiket
+    // relay). Refund tetap boleh untuk job yang tidak pernah dibuat / gagal
+    // sebelum submit — jalur resume & catch error frontend mengandalkan ini.
+    const gate = canClientRefund('createpulse', usage.id)
+    if (gate.ok === false) {
+      logPaymentVerify({ source: 'createpulse-wallet', refTable: 'createpulse_usage', refId: usage.id, amount: usage.cost, action: 'client_refund_denied', detail: gate.error })
+      return res.status(409).json({ error: gate.error })
+    }
+
+    // Conditional update: dua panggilan bersamaan hanya satu yang berhasil
+    // mengkredit (pola Dirghi).
+    const changed = db.prepare("UPDATE createpulse_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
+    if (changed.changes === 0) return res.status(404).json({ error: 'Usage not found' })
     db.prepare('UPDATE createpulse_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(usage.cost, walletUserId)
+    logPaymentVerify({ source: 'createpulse-wallet', refTable: 'createpulse_usage', refId: usage.id, amount: usage.cost, action: 'client_refund' })
 
     const updated = db.prepare('SELECT balance FROM createpulse_balance WHERE user_id = ?').get(walletUserId) as { balance: number }
     res.json({ balance: updated.balance, refunded: usage.cost })

@@ -9,19 +9,22 @@ import jwt from 'jsonwebtoken'
 
 const DB_PATH = path.join(os.tmpdir(), `arkxmotion-maam-api-${process.pid}-${Date.now()}.db`)
 process.env.ARKXMOTION_DB_PATH = DB_PATH
+process.env.MAAM_ENCRYPTION_KEY ??= 'ab'.repeat(32)
 process.env.JWT_SECRET = 'test-secret-maam-api'
 process.env.MAAM_ENABLED = '1'
 
 const db = (await import('../server/db.js')).default
 const maamRoutes = (await import('../server/routes/maam.js')).default
+const maamApiRoutes = (await import('../server/routes/maamApi.js')).default
 
 for (const id of [1, 2]) {
-  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name) VALUES (?, ?, ?, ?)')
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, plan, approved) VALUES (?, ?, ?, ?, \'pro\', 1)')
     .run(id, `maam${id}@api.local`, 'x', 'Test')
 }
 
 const app = express()
 app.use(express.json())
+app.use('/api/maam', maamApiRoutes)
 app.use('/api/maam', maamRoutes)
 let server: ReturnType<typeof app.listen>
 let base = ''
@@ -63,7 +66,8 @@ test('maam router: flag, auth, isolation, no secret in response', async () => {
   assert.equal((await apiAs(2, 'DELETE', `/api/maam/accounts/${id}`)).status, 404)
   const state = await apiAs(1, 'GET', '/api/maam/state')
   assert.equal(state.body.enabled, true)
-  delete process.env.MAAM_ENABLED
-  assert.equal((await apiAs(1, 'GET', '/api/maam/state')).status, 404)
-  process.env.MAAM_ENABLED = '1'
+  // Gerbang Pro Fase 1: user free ditolak 403 di semua endpoint REST kami.
+  db.prepare("UPDATE users SET plan = 'free' WHERE id = 1").run()
+  assert.equal((await apiAs(1, 'GET', '/api/maam/state')).status, 403)
+  db.prepare("UPDATE users SET plan = 'pro' WHERE id = 1").run()
 })

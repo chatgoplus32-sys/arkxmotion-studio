@@ -382,14 +382,25 @@ export async function pollAutoSyncQueues(): Promise<void> {
   if (polling) return
   polling = true
   try {
-    for (const def of AUTO_SYNC_PROVIDERS) {
-      try {
+    // Delapan provider ditembak PARALEL, bukan satu per satu: dulu satu siklus
+    // poll memakan 8× waktu respons berurutan (di server yang TTFB-nya ~2 detik
+    // itu belasan detik kerja latar per siklus 10 detik). Pemrosesan token
+    // yang masuk antrian tetap berurutan per provider supaya mutasi store
+    // dan toast tidak balapan.
+    type QueuedToken = { token: string; kind?: 'token' | 'cookie' }
+    const fetched = await Promise.allSettled(
+      AUTO_SYNC_PROVIDERS.map(async (def) => {
         const res = await fetch(`/api/sync-tokens/${def.id}?full=1`, { headers: syncAuthHeaders() })
-        if (!res.ok) continue
+        if (!res.ok) return { def, queued: [] as QueuedToken[] }
         const data = await res.json()
-        const queued = (data.tokens || []) as { token: string; kind?: 'token' | 'cookie' }[]
-        if (queued.length === 0) continue
-
+        return { def, queued: (data.tokens || []) as QueuedToken[] }
+      }),
+    )
+    for (const entry of fetched) {
+      if (entry.status !== 'fulfilled') continue
+      const { def, queued } = entry.value
+      if (queued.length === 0) continue
+      try {
         for (const { token: fresh, kind } of queued) {
           if (!fresh) continue
           // Cookie session (NexaBot) masuk ke field `cookies`, bukan `key`.

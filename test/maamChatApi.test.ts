@@ -13,11 +13,13 @@ process.env.MAAM_ENABLED = '1'
 
 const db = (await import('../server/db.js')).default
 const maamRoutes = (await import('../server/routes/maam.js')).default
-db.prepare('INSERT OR IGNORE INTO users (id, email, password, name) VALUES (?, ?, ?, ?)')
+const maamApiRoutes = (await import('../server/routes/maamApi.js')).default
+db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, plan, approved) VALUES (?, ?, ?, ?, \'pro\', 1)')
   .run(1, 'chat@test.local', 'x', 'Test')
 
 const app = express()
 app.use(express.json())
+app.use('/api/maam', maamApiRoutes)
 app.use('/api/maam', maamRoutes)
 let server: ReturnType<typeof app.listen>
 let base = ''

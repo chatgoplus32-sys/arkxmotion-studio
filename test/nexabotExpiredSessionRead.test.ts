@@ -22,6 +22,7 @@ import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import express from 'express'
 import jwt from 'jsonwebtoken'
+import { resetNexabotLaneJobs } from '../shared/nexabotProxy.js'
 
 const DB_PATH = path.join(
   os.tmpdir(),
@@ -65,7 +66,7 @@ function aturAkun(kunci: string) {
 }
 
 async function post(body: unknown, headers: Record<string, string> = {}) {
-  const res = await originalFetch(`${base}/api/public/nexabot/nexadance`, {
+  const res = await originalFetch(`${base}/api/public/nexabot/submit`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
@@ -93,6 +94,7 @@ before(async () => {
 })
 
 beforeEach(() => {
+  resetNexabotLaneJobs()
   panggilan = []
   antrean = []
   globalThis.fetch = (async (input: any, init?: any) => {
@@ -119,13 +121,13 @@ test('poll job yang kita buat sendiri tetap jalan walau token app kedaluwarsa', 
   aturAkun(KUNCI_UTAMA)
   antrean.push(() => jsonResponse({ ok: true, job_id: 'nd-9', status: 'queued' }, 202))
 
-  const submit = await post({ prompt: 'x', duration: 20 }, { Authorization: token({ expiresIn: '15m' }) })
+  const submit = await post({ mode: 't2v', prompt: 'x' }, { Authorization: token({ expiresIn: '15m' }) })
   assert.equal(submit.status, 202)
 
   // 9 menit kemudian (token 15m sudah mati, tab sempat dibekukan browser).
   panggilan = []
   antrean.push(() => jsonResponse({ ok: true, job: { id: 'nd-9', status: 'processing' } }))
-  const poll = await get('/api/public/nexabot/nexadance/nd-9', { Authorization: token({ expiresIn: '-1s' }) })
+  const poll = await get('/api/public/nexabot/job/nd-9', { Authorization: token({ expiresIn: '-1s' }) })
 
   assert.equal(poll.status, 200, 'hasil yang sudah dibayar tidak boleh hilang karena sesi app')
   assert.equal(panggilan[0].headers['x-api-key'], KUNCI_UTAMA, 'dibaca lewat akun pembuat jobnya')
@@ -134,11 +136,11 @@ test('poll job yang kita buat sendiri tetap jalan walau token app kedaluwarsa', 
 test('download job yang diingat juga lolos dari token kedaluwarsa', async () => {
   aturAkun(KUNCI_UTAMA)
   antrean.push(() => jsonResponse({ ok: true, job_id: 'nd-8', status: 'queued' }, 202))
-  await post({ prompt: 'x', duration: 20 }, { Authorization: token({ expiresIn: '15m' }) })
+  await post({ mode: 't2v', prompt: 'x' }, { Authorization: token({ expiresIn: '15m' }) })
 
   panggilan = []
   antrean.push(() => new Response(Buffer.from('video'), { status: 200, headers: { 'Content-Type': 'video/mp4' } }))
-  const dl = await originalFetch(`${base}/api/public/nexabot/nexadance/nd-8/download`, {
+  const dl = await originalFetch(`${base}/api/public/nexabot/download/nd-8`, {
     headers: { Authorization: token({ expiresIn: '-1s' }) },
   })
 
@@ -149,7 +151,7 @@ test('download job yang diingat juga lolos dari token kedaluwarsa', async () => 
 test('job yang tidak dikenal relay tetap butuh identitas — kelonggarannya terbatas', async () => {
   aturAkun(KUNCI_UTAMA)
 
-  const res = await get('/api/public/nexabot/nexadance/bukan-job-kita', { Authorization: token({ expiresIn: '-1s' }) })
+  const res = await get('/api/public/nexabot/job/bukan-job-kita', { Authorization: token({ expiresIn: '-1s' }) })
 
   assert.equal(res.status, 400)
   assert.match(String(res.body?.error), /member yang login/)

@@ -1,3 +1,4 @@
+process.env.MAAM_ENCRYPTION_KEY ??= 'ab'.repeat(32)
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

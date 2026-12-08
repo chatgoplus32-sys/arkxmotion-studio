@@ -66,6 +66,25 @@ function jsonErrorMessage(text: string): string | null {
   }
 }
 
+/**
+ * Upstream kadang menjawab halaman HTML (404/5xx Next.js) — jangan lempar
+ * HTML mentah ke log/user. Pesan JSON upstream tetap dipakai bila ada.
+ */
+function sanitizeNexabotHttpError(status: number, errText: string): string {
+  const pesan = jsonErrorMessage(errText)
+  if (pesan) return pesan
+  // 524 = Cloudflare timeout: origin NexaBot terlalu lama membalas (insiden
+  // Des 2026: 8 menit lalu "NexaBot HTTP 524: " tanpa isi). Jangan tampilkan
+  // kode kosong ke user — jelaskan dan suruh coba lagi.
+  if (status === 524) {
+    return 'NexaBot: server NexaBot timeout (HTTP 524) — generate terlalu lama, coba lagi sebentar lagi'
+  }
+  if (/^\s*<!doctype html|^\s*<html/i.test(errText)) {
+    return `NexaBot: upstream mengembalikan halaman error (HTTP ${status}) — endpoint mungkin berubah, hubungi admin`
+  }
+  return `NexaBot HTTP ${status}: ${errText.slice(0, 200)}`
+}
+
 function getStoredProviderKey(provider: string): string | null {
   if (typeof window === 'undefined') return null
   try {
@@ -142,22 +161,10 @@ export function isNexabotRelayIdentityError(status: number | null | undefined, t
 /** Berapa kali satu request boleh diulang setelah sesi app diperbarui. */
 const MAKS_ULANG_IDENTITAS = 3
 
-/**
- * Apakah kegagalan ini alasan untuk mencoba kunci NexaBot berikutnya?
- *
- * Dipakai tokenRotation. Dua kelas error dikecualikan karena kuncinya terbukti
- * sehat: hasil yang gagal diunduh/simpan (job-nya sudah selesai dengan kunci
- * itu) dan sesi APP yang kedaluwarsa di tengah job. Merotasi keduanya berarti
- * mengirim job baru di atas job yang sudah dibayar — kredit terpotong dua kali
- * dan videonya ditinggalkan.
- */
-export function isNexabotRotatableError(error: unknown): boolean {
-  const name = (error as any)?.name
-  if (name === 'NexabotResultError' || name === 'NexabotAppSessionError') return false
-  return /unauthorized|forbidden|invalid.*key|key.*invalid|expired|401|403|api.*key|cookie|session|kedaluwarsa|login|bukan JSON/i.test(
-    String((error as any)?.message || error),
-  )
-}
+// Predikat error murni tinggal di lib/providerErrorPatterns.ts supaya modul
+// yang hanya butuh klasifikasi error tidak menarik seluruh klien NexaBot ke
+// bundle awal. Re-export di sini supaya import lama tetap jalan.
+export { isNexabotRotatableError } from './providerErrorPatterns'
 
 /**
  * Sesi app mati di tengah job.
@@ -747,14 +754,22 @@ export interface NexabotSubmitParams {
   aspect?: number      // img: 1 = 1:1, 2 = 16:9, 5 = 9:16 (docs & /api/v1/modes)
   voice?: string       // untuk tts (default upstream: Achernar)
   media?: string[]     // base64 data URI
+  /**
+   * Referensi gambar sebagai data URI — EKSPERIMEN Des 2026: dikirim
+   * BERSAMA `media` saat fallback job edit ber-referensi (jalur /image
+   * timeout 524). Dokumen /api/v1/api mode img tidak mencantumkan parameter
+   * ini, tapi endpoint web internal juga tidak terdokumentasi dan ternyata
+   * ada — jadi dites apakah upstream menghormatinya.
+   */
+  images?: string[]
   /** 720 | 1080 — hanya mode video (t2v/sfv/i2v/r2v); lihat GET /api/v1/modes.
    *  Extend SELALU 1080p — parameter resolution diabaikan upstream. */
   resolution?: number
   /**
    * Durasi video dalam detik — mode Google Vids t2v/sfv/i2v/extend
    * (docs nexabot.id/api-docs: default 15 detik, rentang 1–60).
-   * Diabaikan untuk mode lain (r2v mengikuti video sumber, omni/nexadance
-   * berdurasi tetap 10/20 detik di upstream).
+   * Diabaikan untuk mode lain (r2v mengikuti video sumber, Omni Lama
+   * berdurasi tetap 10 detik di upstream).
    */
   duration?: number
   /**
@@ -765,12 +780,11 @@ export interface NexabotSubmitParams {
    */
   telegramId?: string
   /**
-   * Id model video upstream (update 10 Nov 2026): 'omni_flash' | 'nexadance' |
-   * 'omni_lama'. OPSIONAL — untuk mode video upstream memakai default
-   * `omni_flash` (Omni Flash 1.2), jadi jalur umum tidak perlu mengirimnya.
-   * Field ini dipakai Omni Lama 10s (`omni_lama`) dari katalog Image to Video;
-   * NexaDance memakai fungsi submitnya sendiri (`model: 'nexadance'`).
-   * Nilai 'omni_flash' tidak pernah ikut dikirim (sama dengan default).
+   * Id model video upstream: 'omni_flash' | 'omni_lama'. OPSIONAL — untuk
+   * mode video upstream memakai default `omni_flash` (Omni Flash 1.2), jadi
+   * jalur umum tidak perlu mengirimnya. Field ini dipakai Omni Lama 10s
+   * (`omni_lama`) dari katalog Image to Video. Nilai 'omni_flash' tidak
+   * pernah ikut dikirim (sama dengan default).
    */
   model?: string
 }
@@ -783,6 +797,11 @@ export interface NexabotSubmitResult {
   creditCost?: number
   creditBalance?: number
   estSeconds?: number
+  model?: string
+  modelLabel?: string
+  resolution?: string | number
+  duration?: number
+  unlimited?: boolean
   error?: string
 }
 
@@ -816,13 +835,17 @@ export async function submitNexabot(
   if (params.aspect !== undefined) body.aspect = params.aspect
   if (params.voice) body.voice = params.voice
   if (params.media) body.media = params.media
+  // EKSPERIMEN Des 2026 (lihat `images` di NexabotSubmitParams): referensi
+  // mode img sebagai `images`, bersama `media` — salah satu yang dihormati
+  // upstream. Hanya dikirim bila ada isinya.
+  if (params.images?.length) body.images = params.images
   // Resolusi video (720|1080) — mode video saja; img/music/tts menolaknya.
   if (params.resolution !== undefined && ['t2v', 'sfv', 'i2v', 'r2v'].includes(params.mode)) {
     body.resolution = params.resolution
   }
   // Durasi video (detik) — mode Google Vids t2v/sfv/i2v/extend saja; docs
   // nexabot.id/api-docs: default 15 detik, rentang 1–60. r2v mengikuti
-  // durasi video sumber dan omni/nexadance berdurasi tetap di upstream.
+  // durasi video sumber dan Omni Lama berdurasi tetap di upstream.
   if (params.duration !== undefined && ['t2v', 'sfv', 'i2v', 'extend'].includes(params.mode)) {
     body.duration = Math.min(60, Math.max(1, Math.round(params.duration)))
   }
@@ -830,15 +853,13 @@ export async function submitNexabot(
   // sudah ditentukan oleh cookie login.
   if (params.telegramId && !session) body.telegram_id = params.telegramId
   // `model` hanya dikirim kalau BUKAN default upstream (`omni_flash`) — lima
-  // mode Omni Flash cukup jalan tanpa field ini (update 10 Nov 2026). Yang
-  // mengirim nilai non-default: Omni Lama 10s ('omni_lama') dari katalog
-  // Image to Video. NexaDance punya jalur submit sendiri yang selalu mengirim
-  // `model: 'nexadance'`.
+  // mode Omni Flash cukup jalan tanpa field ini. Yang mengirim nilai
+  // non-default: Omni Lama 10s ('omni_lama') dari katalog Image to Video.
   if (params.model && params.model !== 'omni_flash') body.model = params.model
 
   // Mode session → endpoint web /generate (menghormati paket Unlimited).
   // Mode API key → /submit (pay-as-you-go: 0,3 cr/video Omni Flash 1.2,
-  // 0,2 cr NexaDance 3.0, 0,15 cr request non-video).
+  // 0,2 cr Omni Lama 10s, 0,15 cr request non-video).
   const endpoint = session ? `${NEXABOT_BASE}/generate` : `${NEXABOT_BASE}/submit`
   console.log(`[nexabot] Submit ${params.mode} via ${session ? 'session(cookie)' : 'api-key'}: ${params.prompt.slice(0, 50)}...`)
 
@@ -946,6 +967,75 @@ export async function submitNexabot(
       creditCost: data.credit_cost,
       creditBalance: data.credit_balance,
       estSeconds: data.est_seconds,
+      model: data.model,
+      modelLabel: data.model_label,
+      resolution: data.resolution,
+      duration: data.duration,
+      unlimited: data.unlimited,
+    }
+  }
+}
+
+/**
+ * Submit Veo 3.1 (endpoint khusus /api/v1/veo lewat relay /veo).
+ * Mode t2v/i2v (1-3 gambar), durasi 4/6/8 detik, rasio 1=16:9 / 2=9:16.
+ * Khusus API key / kunci server — sesi cookie tidak diterima upstream.
+ * 429 (slot paket penuh / jeda 5 detik) aman diulang: belum ada job.
+ */
+export async function submitNexabotVeo(
+  params: { mode: 't2v' | 'i2v'; prompt: string; duration?: number; ratio?: number; media?: string[] },
+  authOverride?: NexabotAuth | string,
+  opts: NexabotRetryOptions = {}
+): Promise<NexabotSubmitResult> {
+  const auth = fillAuthFromStorage(normalizeAuth(authOverride))
+  const { apiKey, cookies } = normalizeValues(auth)
+  if (!apiKey && !auth.master) {
+    throw new Error(cookies
+      ? 'Veo 3.1 butuh API key NexaBot — sesi cookie tidak diterima. Tambahkan API key di halaman Providers atau top up saldo NexaBot.'
+      : 'NexaBot: tidak ada API key yang valid — cek halaman Providers')
+  }
+  const body: Record<string, any> = {
+    mode: params.mode,
+    prompt: params.prompt,
+    duration: params.duration ?? 8,
+    ratio: params.ratio ?? 1,
+  }
+  if (params.media?.length) body.media = params.media
+
+  const maxAttempts = Math.max(1, opts.maxAttempts ?? 24)
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(`${NEXABOT_BASE}/veo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders(auth), ...(await appAuthHeadersFresh()) },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '')
+      if (res.status === 429 && attempt < maxAttempts) {
+        const retryAfter = Number(res.headers.get('retry-after'))
+        const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 5000
+        opts.onRetry?.({ attempt, status: 429, delayMs, message: jsonErrorMessage(errText) || 'slot Veo penuh / jeda submit' })
+        await sleep(delayMs)
+        continue
+      }
+      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || 'NexaBot: kredit tidak cukup untuk Veo 3.1 (perlu 0,05 kredit atau paket Veo Unlimited)')
+      if (res.status === 503) throw new Error(jsonErrorMessage(errText) || 'Veo 3.1 sedang tidak tersedia di NexaBot — coba lagi nanti, saldo tidak terpotong.')
+      throw new Error(jsonErrorMessage(errText) || `NexaBot Veo HTTP ${res.status}: ${errText.slice(0, 200)}`)
+    }
+    const data = await res.json()
+    if (!data.ok) throw new Error(data.error || 'NexaBot Veo: submit gagal')
+    return {
+      ok: true,
+      jobId: data.job_id,
+      status: data.status,
+      downloadUrl: data.download_url,
+      creditCost: data.credit_cost,
+      creditBalance: data.credit_balance,
+      estSeconds: data.est_seconds,
+      model: data.model,
+      modelLabel: data.model_label,
+      duration: data.duration,
+      unlimited: data.unlimited,
     }
   }
 }
@@ -1140,6 +1230,7 @@ export async function pollNexabotJob(
   let transientStreak = 0
   let delayMs = baseMs
   let lastStatus = ''
+  let lastProgress = ''
 
   /** Satu kegagalan transient: tunggu lalu lanjut, atau menyerah kalau kebanyakan. */
   const retryLater = (info: { status: number | null; message: string; retryAfterHeader?: string | null }) => {
@@ -1163,7 +1254,7 @@ export async function pollNexabotJob(
 
   while (attempt < attempts) {
     if (attempt > 0) {
-      onProgress?.(`Polling Nexabot ${attempt + 1}/${attempts} (${Math.round((Date.now() - startedAt) / 1000)}s)...`)
+      onProgress?.(`Polling Nexabot ${attempt + 1}/${attempts} (${Math.round((Date.now() - startedAt) / 1000)}s)${lastStatus ? ` — ${lastStatus}${lastProgress ? `/${lastProgress}` : ''}` : ''}...`)
       await sleep(delayMs)
     }
     attempt++
@@ -1245,6 +1336,7 @@ export async function pollNexabotJob(
     transientStreak = 0
     delayMs = nexabotRetryDelayMs({ attempt: 1, opts: { baseMs, maxMs, random } })
 
+    lastProgress = typeof (job as any).progress === 'string' ? (job as any).progress : ''
     if (job.status !== lastStatus) {
       lastStatus = job.status
       console.log(`[nexabot] Poll ${attempt}: status=${job.status}${job.progress ? ` ${job.progress}` : ''}`)
@@ -1524,7 +1616,7 @@ export async function submitNexabotGptImage(
     aspect: params.aspect ?? 2,
     references: (params.references || []).slice(0, GPT_IMAGE_REFERENCES_MAX),
   }
-  // Model dipilih user (11 model 11 Nov 2026). Tidak dikirim saat kosong supaya
+  // Model dipilih user (12 model, Des 2026). Tidak dikirim saat kosong supaya
   // request model lama tidak berubah sama sekali.
   if (params.model) body.model = params.model
 
@@ -1763,200 +1855,16 @@ export async function downloadNexabotGptImage(
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// NEXADANCE 3.0 (POST /api/v1/api dengan model=nexadance) — 20 detik, 720p
+// CLONE VOICE + ELEVENLABS
 // ═══════════════════════════════════════════════════════════════════
 //
-// Update upstream 10 November 2026: model video dipecah menjadi tiga —
-// `omni_flash` (Omni Flash 1.2), `nexadance` (NexaDance 3.0), dan `omni_lama`
-// (Omni Lama 10s). Semua disubmit lewat endpoint yang sama (`/api/v1/api`)
-// dengan parameter `model`; endpoint lama `/api/v1/alt-video/*` tidak lagi
-// ada di dokumentasi.
-//
-// NexaDance 3.0 sekarang: mode t2v SAJA (start frame tidak lagi diterima),
-// durasi tetap 20 detik dengan audio, resolusi selalu 720p, dan biaya 0,2
-// kredit per video (sebelum update 0,5). Paket Unlimited web NexaBot tidak
-// berlaku — hanya plan "API Unlimited" yang membebaskan generate video.
-//
-// Hasil upstream hanya bertahan 30 menit setelah selesai, jadi alur normal
-// langsung menyimpan ke CDN lewat /nexadance/:id/save seperti job video lain.
-
-/** Durasi satu-satunya yang diterima upstream. */
-export type NexabotNexadanceDuration = 20
-/** 1 = 16:9 landscape, 2 = 9:16 portrait. */
-export type NexabotNexadanceRatio = 1 | 2
-
-/** Batas prompt yang diterima upstream. */
-export const NEXADANCE_PROMPT_MAX = 2000
-
-/** Id model di katalog NexaBot (update 10 Nov 2026; id lama 'nexadance_3_0'). */
-export const NEXADANCE_MODEL_ID = 'nexadance'
-
-export interface NexabotNexadanceParams {
-  prompt: string
-  duration: NexabotNexadanceDuration
-  ratio?: NexabotNexadanceRatio
-}
-
-export interface NexabotNexadanceSubmitResult {
-  ok: boolean
-  jobId?: string
-  status?: string
-  /** 0,2 pada jalur kredit; 0 hanya bila plan API Unlimited berlaku. */
-  creditCost?: number
-  creditBalance?: number
-  queuePosition?: number
-  etaSeconds?: number
-  error?: string
-}
-
-export function nexabotNexadanceStatusPath(jobId: string): string {
-  return `/nexadance/${encodeURIComponent(jobId)}`
-}
-
-export function nexabotNexadanceDownloadPath(jobId: string): string {
-  return `/nexadance/${encodeURIComponent(jobId)}/download`
-}
-
-export function nexabotNexadanceSavePath(jobId: string): string {
-  return `/nexadance/${encodeURIComponent(jobId)}/save`
-}
-
-export async function submitNexabotNexadance(
-  params: NexabotNexadanceParams,
-  authOverride?: NexabotAuth | string,
-  opts: NexabotRetryOptions = {}
-): Promise<NexabotNexadanceSubmitResult> {
-  const {
-    maxAttempts = NEXABOT_SUBMIT_RETRY.attempts,
-    baseMs = NEXABOT_SUBMIT_RETRY.baseMs,
-    maxMs = NEXABOT_SUBMIT_RETRY.maxMs,
-    budgetMs = NEXABOT_SUBMIT_RETRY.budgetMs,
-    queueBudgetMs = NEXABOT_SUBMIT_RETRY.queueBudgetMs,
-    random,
-    onRetry,
-  } = opts
-  const mulai = Date.now()
-  const auth = fillAuthFromStorage(normalizeAuth(authOverride))
-  const { apiKey, cookies } = normalizeValues(auth)
-  const session = !!cookies
-  if (!apiKey && !cookies && !auth.master) {
-    throw new Error('NexaBot: tidak ada API key / cookie session yang valid — cek format di halaman Providers')
-  }
-
-  const body: Record<string, any> = {
-    // Semua model video lewat endpoint yang sama; model dipilih lewat `model`
-    // (omni_flash / nexadance / omni_lama). NexaDance hanya punya mode t2v.
-    model: NEXADANCE_MODEL_ID,
-    mode: 't2v',
-    prompt: params.prompt.slice(0, NEXADANCE_PROMPT_MAX),
-    duration: 20,
-    ratio: params.ratio === 2 ? 2 : 1,
-  }
-
-  console.log(`[nexabot] NexaDance 3.0 submit (20s, ratio ${body.ratio})`)
-
-  const attempts = Math.max(1, maxAttempts)
-  // 429 dari antrean relay diulang selama anggaran antreannya masih ada.
-  let attempt = 0
-  let identitasDiperbarui = 0
-  while (true) {
-    attempt++
-    const res = await fetch(`${NEXABOT_BASE}/nexadance`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders(auth),
-        ...(await appAuthHeadersFresh()),
-      },
-      body: JSON.stringify(body),
-    })
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '')
-      // Yang ditolak relay adalah SESI APP kita (access token 15 menit mati —
-      // tab yang dibekukan browser tidak menjalankan tick perpanjangan sesi di
-      // App.tsx), bukan kunci NexaBot. Segarkan sesi, lalu ulangi request ini.
-      if (isNexabotRelayIdentityError(res.status, errText)) {
-        if (identitasDiperbarui < MAKS_ULANG_IDENTITAS && (await segarkanSesiApp())) {
-          identitasDiperbarui++
-          continue
-        }
-        throw new NexabotAppSessionError(
-          'Sesi app kedaluwarsa — login ulang lalu generate lagi. Kunci NexaBot Anda tidak bermasalah, jadi jangan ganti API key.',
-        )
-      }
-      if (res.status === 401 || res.status === 403) {
-        if (auth.master) {
-          throw new Error(jsonErrorMessage(errText) || `NexaBot: kunci server ditolak (HTTP ${res.status})`)
-        }
-        throw new Error(session
-          ? 'NexaBot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru'
-          : 'NexaBot: API key tidak valid')
-      }
-      if (res.status === 402) {
-        if (auth.master) throw new Error(jsonErrorMessage(errText) || 'NexaBot: pembayaran generate belum terverifikasi server')
-        throw new Error('NexaBot: Kredit tidak cukup (NexaDance 3.0 perlu 0.2 per video)')
-      }
-      if (res.status === 503) {
-        const waitSeconds = parseNexabotThrottleSeconds(errText)
-        if (waitSeconds != null) throw new NexabotThrottleError(waitSeconds)
-      }
-      if (res.status === 429) {
-        const keputusan = nexabotSubmit429Decision({
-          attempt,
-          attempts,
-          retryAfterHeader: res.headers.get('retry-after'),
-          errText,
-          antrianSendiri: isAntreanRelay(errText),
-          sisaBudgetMs: budgetMs - (Date.now() - mulai),
-          sisaQueueBudgetMs: queueBudgetMs - (Date.now() - mulai),
-          sudahMenungguMs: Date.now() - mulai,
-          opts: { baseMs, maxMs, random },
-        })
-        if (keputusan.ulang) {
-          onRetry?.({ attempt, status: res.status, delayMs: keputusan.delayMs, message: keputusan.message })
-          console.warn(`[nexabot] NexaDance ${res.status} (${keputusan.message}) — coba lagi dalam ${Math.round(keputusan.delayMs / 1000)}s`)
-          await sleep(keputusan.delayMs)
-          continue
-        }
-        throw new Error(keputusan.akhir || `NexaBot: ${keputusan.message}`)
-      }
-
-      if (auth.master) {
-        throw new Error(jsonErrorMessage(errText) || `NexaBot HTTP ${res.status}: ${errText.slice(0, 200)}`)
-      }
-      throw new Error(`NexaBot HTTP ${res.status}: ${errText.slice(0, 200)}`)
-    }
-
-    const data = await res.json()
-    const jobId = data.job_id || data.id
-    if (!data.ok || !jobId) {
-      throw new Error(data.error || 'NexaBot: submit NexaDance 3.0 gagal')
-    }
-    return {
-      ok: true,
-      jobId,
-      status: data.status,
-      // Respons submit 202 mengirim `credit_cost` (0,2 untuk NexaDance);
-      // `price` dipakai sebagai cadangan kalau upstream masih mengirimnya.
-      creditCost: data.credit_cost ?? data.price,
-      creditBalance: data.credit_balance,
-      queuePosition: data.queue_position,
-      etaSeconds: data.eta_seconds,
-    }
-  }
-}
-
-
-// ═══════════════════════════════════════════════════════════════════
-// CLONE VOICE + ELEVENLABS (kontrak nexabot.id/voice-generator)
-// ═══════════════════════════════════════════════════════════════════
-//
-// Kontrak dibaca dari bundle halaman upstream (11 Nov 2026):
-//   GET  /api/generators/voices      → { voices: [{ id, name, provider }] }
-//   POST /api/generators/voice/clone → multipart: files, name, gender
-//   POST /api/generators/voice       → { text, speakerId, languageCode, speed }
-// Relay kita meneruskan ke path itu lewat /api/public/nexabot/*.
+// Cookie sesi memakai kontrak web nexabot.id/voice-generator (metadata voice
+// lengkap + pengaturan ekspresi). API key memakai API resmi v1:
+//   GET  /api/v1/voices      → { voices: [{ voice_id, ... }] }
+//   POST /api/v1/voice/clone → multipart: file, name, gender
+//   POST /api/v1/voice       → { text, voice_id, language_code, speed }
+// Relay memilih jalur dari jenis kredensial; klien tetap memakai
+// /api/public/nexabot/*.
 
 export interface NexabotVoiceOption {
   id: string
@@ -2012,7 +1920,7 @@ function bacaIdVoice(v: any): string {
 
 function bacaNamaVoice(v: any, cadangan: string): string {
   if (!v || typeof v !== 'object') return cadangan
-  const label = String(v.displayName || v.display_name || '').trim()
+  const label = String(v.displayName || v.display_name || v.label || v.title || '').trim()
   if (label) return label
   const nama = String(v.name || '').trim()
   if (nama && nama !== bacaIdVoice(v)) return nama
@@ -2027,7 +1935,7 @@ function voiceDariUpstream(v: any): NexabotVoiceOption {
     typeof x === 'number' && Number.isFinite(x) ? x : undefined
   const hasil: NexabotVoiceOption = {
     id: bacaIdVoice(v),
-    name: bacaNamaVoice(v, String(v?.name || '')),
+    name: bacaNamaVoice(v, String(v?.name || v?.label || v?.title || '')),
     provider: String(v.provider || 'ElevenLabs'),
   }
   if (v.gender) hasil.gender = String(v.gender)
@@ -2157,6 +2065,64 @@ export async function submitNexabotVoiceClone(
   }
 }
 
+export interface NexabotVoiceTimestamp {
+  text: string
+  start: number
+  end?: number
+}
+
+export interface NexabotElevenLabsResult {
+  url: string
+  timestamps: NexabotVoiceTimestamp[]
+  voiceId?: string
+  creditCost?: number
+  creditBalance?: number
+}
+
+/** Normalisasi timestamp kata dari respons voice API v1 / web. */
+export function parseNexabotVoiceTimestamps(value: unknown): NexabotVoiceTimestamp[] {
+  if (!Array.isArray(value)) return []
+  const hasil: NexabotVoiceTimestamp[] = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue
+    const row = item as Record<string, unknown>
+    const text = String(row.text ?? row.word ?? '').trim()
+    const start = Number(row.start ?? row.start_time ?? row.startTime)
+    const endRaw = row.end ?? row.end_time ?? row.endTime
+    const end = endRaw == null ? undefined : Number(endRaw)
+    if (!text || !Number.isFinite(start) || start < 0) continue
+    hasil.push({
+      text,
+      start,
+      ...(end != null && Number.isFinite(end) && end > start ? { end } : {}),
+    })
+  }
+  return hasil.sort((a, b) => a.start - b.start)
+}
+
+function formatSrtTime(seconds: number): string {
+  const totalMs = Math.max(0, Math.round(seconds * 1000))
+  const ms = totalMs % 1000
+  const totalSeconds = Math.floor(totalMs / 1000)
+  const detik = totalSeconds % 60
+  const menit = Math.floor(totalSeconds / 60) % 60
+  const jam = Math.floor(totalSeconds / 3600)
+  return `${String(jam).padStart(2, '0')}:${String(menit).padStart(2, '0')}:${String(detik).padStart(2, '0')},${String(ms).padStart(3, '0')}`
+}
+
+/** Timestamp kata → SRT, satu kata per cue. */
+export function nexabotTimestampsToSrt(timestamps: NexabotVoiceTimestamp[]): string {
+  return timestamps.map((item, index) => {
+    const next = timestamps[index + 1]
+    const end = item.end && item.end > item.start
+      ? item.end
+      : next && next.start > item.start
+        ? next.start
+        : item.start + 0.4
+    return `${index + 1}\n${formatSrtTime(item.start)} --> ${formatSrtTime(end)}\n${item.text}`
+  }).join('\n\n') + (timestamps.length ? '\n' : '')
+}
+
 export interface NexabotElevenLabsParams {
   text: string
   /** Id voice upstream (hasil clone atau dari daftar /voices). */
@@ -2173,10 +2139,10 @@ export interface NexabotElevenLabsParams {
 }
 
 /** Teks → suara ElevenLabs. Mengembalikan URL audio hasil. */
-export async function submitNexabotElevenLabs(
+export async function submitNexabotElevenLabsResult(
   params: NexabotElevenLabsParams,
   authOverride?: NexabotAuth | string,
-): Promise<string> {
+): Promise<NexabotElevenLabsResult> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const res = await fetch(`${NEXABOT_BASE}/elevenlabs`, {
     method: 'POST',
@@ -2209,7 +2175,25 @@ export async function submitNexabotElevenLabs(
   const hasil = data.result || data
   const url = String(hasil.audioUrl || hasil.audio_url || hasil.url || '')
   if (!url) throw new Error('Generate ElevenLabs selesai tanpa URL audio')
-  return url
+  return {
+    url,
+    timestamps: parseNexabotVoiceTimestamps(hasil.timestamps ?? data.timestamps),
+    voiceId: String(hasil.voice_id || hasil.voiceId || data.voice_id || data.voiceId || '') || undefined,
+    creditCost: typeof (hasil.credit_cost ?? data.credit_cost) === 'number'
+      ? (hasil.credit_cost ?? data.credit_cost)
+      : undefined,
+    creditBalance: typeof (hasil.credit_balance ?? data.credit_balance) === 'number'
+      ? (hasil.credit_balance ?? data.credit_balance)
+      : undefined,
+  }
+}
+
+/** Teks → suara ElevenLabs. Mengembalikan URL audio hasil. */
+export async function submitNexabotElevenLabs(
+  params: NexabotElevenLabsParams,
+  authOverride?: NexabotAuth | string,
+): Promise<string> {
+  return (await submitNexabotElevenLabsResult(params, authOverride)).url
 }
 
 /** Hapus voice hasil clone — DELETE /api/generators/voices/:id di upstream. */
@@ -2237,27 +2221,37 @@ export async function deleteNexabotVoice(
 
 // ═══════════════════════════════════════════════════════════════
 // Image Generator premium — dokumentasi publik nexabot.id (per 16 Nov 2026)
+// + dokumen resmi POST /api/v1/image (Des 2026, dari Isabella):
+// endpoint ini ADALAH Nano Banana Pro 2.1 (model nano_banana_pro_2_1),
+// sinkron 30–60 detik, 0,5 kredit/gambar, auth API key saja.
+// Edit ber-referensi KUNCINYA Pro 2.1 — text-to-image bebas model apa saja
+// (jalur job). Referensi dikirim upstream sebagai `images` (alias `refs`).
 //
 // POST /api/v1/image (sinkron): menunggu sampai gambar jadi, TIDAK ada
 // job_id/poll/download terpisah — respons berisi url akhir. 0,1 kredit per
 // gambar (tidak ditanggung API Unlimited upstream).
 //
 //   Nano Banana models: aspect (+ resolution untuk nano_banana_2 & pro saja).
+//   Nano Banana Pro 2.1: aspect HANYA enum dokumen (auto, 1:1, 16:9, 9:16,
+//     4:5, 5:4, 3:2, 2:3), tanpa resolution.
 //   GPT Image & MAI models: image_size.
 //   reference_images: data URI atau URL https, maksimum 10.
 // ═══════════════════════════════════════════════════════════════
 
 export const NEXABOT_PREMIUM_IMAGE_MODELS = [
   'nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana',
+  'nano_banana_pro_2_1',
   'gpt_image_2', 'gpt_image_2_5_flare', 'gpt_image_2_5_sunburst',
   'mai_image_26_flash', 'mai_image_26', 'mai_image_25', 'mai_image_25_pro',
 ] as const
 
-export const NANO_IMAGE_MODELS = ['nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana'] as const
+export const NANO_IMAGE_MODELS = ['nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana', 'nano_banana_pro_2_1'] as const
 export const NANO_RESOLUTION_MODELS = ['nano_banana_2', 'nano_banana_pro'] as const
 /** Nano Banana 2 punya rasio sinematik ekstra (4:1, 1:4, 8:1, 1:8). */
 export const NANO_ASPECTS_STANDARD = ['auto', '21:9', '16:9', '3:2', '4:3', '5:4', '1:1', '4:5', '3:4', '2:3', '9:16'] as const
 export const NANO2_EXTRA_ASPECTS = ['4:1', '1:4', '8:1', '1:8'] as const
+/** Enum aspect resmi POST /api/v1/image untuk Nano Banana Pro 2.1 (dokumen resmi Des 2026). */
+export const NANO_PRO21_ASPECTS = ['auto', '1:1', '16:9', '9:16', '4:5', '5:4', '3:2', '2:3'] as const
 export const IMAGE_RESOLUTIONS = ['0.5K', '1K', '2K', '4K'] as const
 export const IMAGE_SIZES = ['landscape_4_3', 'landscape_16_9', 'square_hd', 'square', 'portrait_4_3', 'portrait_16_9', 'auto'] as const
 
@@ -2293,10 +2287,72 @@ export interface NexabotImageResult {
   creditBalance?: number
   /** Hasil berasal dari fallback jalur job /api/v1/gpt-image (mesin sinkron mati). */
   viaJobFallback?: boolean
+  /** Hasil berasal dari jalur job /api/v1/gpt-image langsung (bukan sinkron). */
+  viaGptImageJob?: boolean
+  /** Hasil berasal dari endpoint web /api/generators/image (pengganti gpt-image). */
+  viaGeneratorsImage?: boolean
+  /** Hasil berasal dari fallback EKSPERIMEN jalur job async mode=img dengan `images` (saat /image timeout 524). */
+  viaJobExperiment?: boolean
 }
 
 const NANO_ASPECTS_SET = (model: string): readonly string[] =>
-  model === 'nano_banana_2' ? [...NANO_ASPECTS_STANDARD, ...NANO2_EXTRA_ASPECTS] : NANO_ASPECTS_STANDARD
+  model === 'nano_banana_2'
+    ? [...NANO_ASPECTS_STANDARD, ...NANO2_EXTRA_ASPECTS]
+    : model === 'nano_banana_pro_2_1'
+      ? NANO_PRO21_ASPECTS
+      : NANO_ASPECTS_STANDARD
+
+/**
+ * Augmentasi prompt edit gambar ber-referensi: perintahkan model menjaga
+ * identitas orang di foto referensi.
+ *
+ * Kenapa perlu: prompt mentah ("pakai kacamata") tidak memberi tahu model
+ * bahwa wajah di foto referensi harus dipertahankan — model bebas
+ * mengimajinasikan ulang orangnya dan hasilnya jadi karakter berbeda.
+ * Instruksi memakai bahasa prompt pengguna (Indonesia bila terdeteksi kata
+ * Indonesia, Inggris bila tidak) dan TIDAK mengubah perintah aslinya — hanya
+ * menambahkan penjaga identitas di depannya. Tanpa referensi prompt
+ * dikembalikan apa adanya.
+ */
+export function augmentNexabotImageEditPrompt(prompt: string, refCount: number): string {
+  const teks = prompt.trim()
+  if (refCount <= 0 || !teks) return prompt
+  const jamakId = refCount > 1 ? 'foto-foto referensi' : 'foto referensi'
+  const jamakEn = refCount > 1 ? 'reference photos' : 'reference photo'
+  const indonesia =
+    /\b(pakai|tambahkan|tambah|ubah|ganti|jadikan|buatkan|bikin|dengan|seorang|pria|wanita|laki-laki|perempuan|foto|wajah|rambut|kacamata|baju|topi|senyum|berdiri|duduk|tolong|jangan|tetap|persis|aslinya|orang|anak|bayi|kakek|nenek)\b/i.test(teks)
+  if (indonesia) {
+    return `Pertahankan wajah, identitas, dan penampilan orang pada ${jamakId} persis seperti aslinya. Hanya ubah sesuai perintah berikut dan jangan mengubah orangnya menjadi orang lain: ${teks}`
+  }
+  return `Keep the face, identity, and appearance of the person in the ${jamakEn} exactly as they are. Only change what the following instruction asks for, and do not turn them into a different person: ${teks}`
+}
+
+/**
+ * Jalur edit gambar NexaBot berdasarkan kredensial & ada-tidaknya referensi.
+ *
+ * - Tanpa referensi → 'legacy-job': jalur job /generate mode=img yang lama
+ *   (text-to-image sudah bagus di sana, jangan diubah).
+ * - Referensi + sesi cookie sendiri → 'generators-image': endpoint sinkron
+ *   /api/v1/image menolak cookie upstream (401), sedangkan endpoint web
+ *   /api/generators/image (dipakai halaman nexabot.id/image-generator)
+ *   menerima cookie dan membawa `refs`.
+ * - Referensi + API key sendiri / kunci server → 'image-sync': /api/v1/image
+ *   (kunci server disuntikkan relay dari pool; referensi diteruskan relay
+ *   sebagai `images` sesuai dokumen resmi). Endpoint ini Nano Banana Pro
+ *   2.1 — model yang dipilih dipetakan ke nano_banana_pro_2_1 di
+ *   generateNexabotImageResilient. Bila /image menolak kredensial, fungsi
+ *   itu beralih ke 'generators-image' sebagai fallback.
+ */
+export type NexabotImageEditRoute = 'image-sync' | 'generators-image' | 'legacy-job'
+
+export function nexabotImageEditRoute(
+  auth: { apiKey?: string | null; cookies?: string | null; master?: boolean; ticket?: number | string | null },
+  refCount: number,
+): NexabotImageEditRoute {
+  if (refCount <= 0) return 'legacy-job'
+  if (auth.cookies && !auth.master) return 'generators-image'
+  return 'image-sync'
+}
 
 export async function generateNexabotImage(
   params: NexabotImageParams,
@@ -2312,7 +2368,7 @@ export async function generateNexabotImage(
   const body: Record<string, unknown> = { prompt: params.prompt, model }
   if (nexabotImageFamily(model) === 'nano') {
     const aspects = NANO_ASPECTS_SET(model)
-    body.aspect = params.aspect && aspects.includes(params.aspect) ? params.aspect : (model === 'nano_banana_2' ? 'auto' : '1:1')
+    body.aspect = params.aspect && aspects.includes(params.aspect) ? params.aspect : (model === 'nano_banana_2' || model === 'nano_banana_pro_2_1' ? 'auto' : '1:1')
     if ((NANO_RESOLUTION_MODELS as readonly string[]).includes(model)) {
       body.resolution = params.resolution && (IMAGE_RESOLUTIONS as readonly string[]).includes(params.resolution) ? params.resolution : '1K'
     }
@@ -2369,7 +2425,14 @@ export async function generateNexabotImage(
       const hasRefs = Array.isArray(body.reference_images) && body.reference_images.length > 0
       throw new Error('NexaBot: mesin gambar sedang penuh' + (hasRefs ? ' (request dengan referensi — coba lagi 2–3 menit; kredit tidak terpotong)' : ''))
     }
-    throw new Error(`NexaBot HTTP ${res.status}: ${errText.slice(0, 200)}`)
+    // 524 / body HTML: jangan lempar HTML mentah ke log/user (lihat
+    // sanitizeNexabotHttpError — dipakai jalur generators sejak PR #74).
+    // Status lain tetap format lama supaya pesan JSON upstream utuh.
+    throw new Error(
+      res.status === 524 || /^\s*<!doctype html|^\s*<html/i.test(errText)
+        ? sanitizeNexabotHttpError(res.status, errText)
+        : `NexaBot HTTP ${res.status}: ${errText.slice(0, 200)}`,
+    )
   }
 
   const data = await res.json()
@@ -2389,22 +2452,55 @@ export async function generateNexabotImage(
 }
 
 // ═══════════════════════════════════════════════════════════════
-// FALLBACK — mesin /api/v1/image mati → jalur job /api/v1/gpt-image
+// FALLBACK — mesin /api/v1/image mati / menolak kredensial → endpoint web
+// /api/generators/image (nexabot.id/image-generator)
 //
 // 16 Nov 2026: endpoint sinkron /api/v1/image menjawab HTTP 502
 // {"error":"image engine initialization failed (401).","refunded":true} untuk
 // model non-GPT (nano_banana*, mai_image*) — mesin per-model di sisi
-// nexabot.id gagal init dan kredit di-refund upstream. Mesin job
-// /api/v1/gpt-image (dipakai halaman web nexabot.id) hidup dan menerima
-// seluruh 11 model lewat field `model`. Fungsi ini mencoba jalur sinkron
-// dulu, lalu otomatis beralih ke jalur job saat mesinnya mati, dan
-// mengembalikan bentuk NexabotImageResult yang sama supaya pemanggil
-// (EditImage dkk.) tidak perlu berubah.
+// nexabot.id gagal init dan kredit di-refund upstream.
+// Des 2026: /api/v1/image juga menolak kredensial server pool (401 — pool
+// tampaknya cookie-only, bukan API key), dan jalur job /api/v1/gpt-image
+// yang dulu dipakai sebagai fallback SUDAH MATI upstream (404 halaman HTML).
+// Penggantinya adalah endpoint web /api/generators/image (dibaca dari bundle
+// halaman image-generator): sinkron, menerima sesi cookie, membawa `refs`.
+// Fungsi ini mencoba jalur sinkron dulu, lalu otomatis beralih ke sana saat
+// mesinnya mati atau kredensial ditolak, dan mengembalikan bentuk
+// NexabotImageResult yang sama supaya pemanggil (EditImage dkk.) tidak perlu
+// berubah. Model yang diminta TIDAK dipakai di jalur fallback: endpoint web
+// selalu memakai Nano Banana Pro 2.1 saat ada referensi.
 // ═══════════════════════════════════════════════════════════════
 
 /** Kegagalan mesin gambar di sisi upstream — BUKAN masalah kredensial kita. */
 export function isNexabotImageEngineError(message: string | undefined | null): boolean {
   return !!message && /image engine|engine initialization|initialization failed/i.test(message)
+}
+
+/**
+ * Penolakan kredensial upstream (HTTP 401/403) — kunci server ditolak relay,
+ * API key sendiri tidak valid, atau cookie sesi kedaluwarsa. BUKAN mesin mati
+ * (lihat isNexabotImageEngineError) dan BUKAN saldo habis (402): jalur job
+ * /api/v1/gpt-image menerima cookie maupun API key, jadi fallback ke sana
+ * masih layak dicoba sekali.
+ *
+ * Termasuk 400 relay "tidak punya API key": pool server tidak punya API key
+ * sama sekali, jadi /api/v1/image tidak bisa dipakai — fallback ke generator
+ * web (sesi cookie) adalah satu-satunya jalan. Tanpa ini, edit ber-referensi
+ * gagal langsung padahal cookie pool tersedia.
+ */
+export function isNexabotCredentialRejection(message: string | undefined | null): boolean {
+  return !!message && /kunci server ditolak|ditolak penyedia|API key tidak valid|cookie kedaluwarsa|tidak punya API key/i.test(message)
+}
+
+/**
+ * Timeout upstream saat /api/v1/image sinkron: HTTP 524 (Cloudflare —
+ * generasi lebih lama dari ~100 detik, Des 2026) atau fetch yang diaborsi
+ * timeout klien (300 detik). BUKAN mesin mati dan BUKAN kredensial —
+ * fallback-nya jalur job async (bukan generator web yang sama sinkronnya
+ * dan sama-sama 524).
+ */
+export function isNexabotUpstreamTimeout(message: string | undefined | null): boolean {
+  return !!message && /HTTP 524|server NexaBot timeout|timed out|TimeoutError/i.test(message)
 }
 
 /**
@@ -2431,10 +2527,232 @@ export interface NexabotImageResilientOptions {
 }
 
 /**
- * generateNexabotImage + fallback otomatis ke jalur job /api/v1/gpt-image
- * ketika mesin sinkron /api/v1/image mati (HTTP 5xx "image engine
- * initialization failed"). Throttle & sesi app diteruskan apa adanya supaya
- * pemanggil (runWithNexabotThrottleRetry) tetap bisa mengulang.
+ * Jalur job /api/v1/gpt-image untuk edit gambar ber-referensi (dipakai halaman
+ * web nexabot.id): submit {prompt, aspect, references, model?} → poll → unduh
+ * sebagai blob. Menerima cookie sesi, API key, maupun kunci server (tiket).
+ * Dipakai langsung untuk sesi cookie (yang tidak bisa memakai /image sinkron)
+ * dan sebagai fallback generateNexabotImageResilient saat mesin sinkron mati
+ * atau menolak kredensial.
+ */
+export async function generateNexabotGptImageJob(
+  params: NexabotImageParams,
+  authOverride?: NexabotAuth | string,
+  opts: NexabotImageResilientOptions = {},
+): Promise<NexabotImageResult> {
+  const onLog = opts.onLog
+  const model = params.model || 'nano_banana_2'
+  const referensi = (params.references || []).slice(0, GPT_IMAGE_REFERENCES_MAX)
+  const isNano = nexabotImageFamily(model) === 'nano'
+  const jalankan = async (modelDipakai?: string): Promise<{ job: NexabotGptImageJob; submit: NexabotGptImageSubmitResult }> => {
+    const submit = await submitNexabotGptImage({
+      prompt: params.prompt,
+      aspect: nexabotAspectToGptImage(isNano ? params.aspect : undefined, isNano ? undefined : params.imageSize),
+      references: referensi,
+      ...(modelDipakai ? { model: modelDipakai } : {}),
+    }, authOverride)
+    if (!submit.ok || !submit.id) {
+      throw new Error(submit.error || 'NexaBot: submit job GPT Image gagal')
+    }
+    const job = await pollNexabotGptImage(submit.id, authOverride, (msg) => onLog?.(`   ${msg}`), opts.poll)
+    if (job.status !== 'completed') {
+      throw new Error('NexaBot: job GPT Image tidak selesai')
+    }
+    return { job, submit }
+  }
+
+  let hasil: { job: NexabotGptImageJob; submit: NexabotGptImageSubmitResult }
+  try {
+    hasil = await jalankan(model)
+  } catch (errSubmit: any) {
+    // Auth/throttle/mesin job yang juga mati → tidak ada yang bisa diselamatkan.
+    if (errSubmit instanceof NexabotAppSessionError || errSubmit instanceof NexabotThrottleError) throw errSubmit
+    const pesan = String(errSubmit?.message || '')
+    if (isNexabotImageEngineError(pesan)) throw errSubmit
+    // Penolakan kredensial juga langsung dilempar: mengulang tanpa `model`
+    // tidak akan memperbaiki kunci/cookie yang ditolak upstream.
+    if (isNexabotCredentialRejection(pesan)) throw errSubmit
+    // Model tertentu mungkin belum didukung mesin job — ulang tanpa `model`
+    // (upstream memakai default GPT Image 2.5) supaya tetap ada hasil.
+    onLog?.(`⚠️ Model ${model} ditolak mesin job (${pesan.slice(0, 90)}) — memakai default GPT Image 2.5...`)
+    hasil = await jalankan(undefined)
+  }
+
+  const urlJob = hasil.job.images?.[0]?.url
+  if (!urlJob) {
+    throw new Error('NexaBot: job GPT Image tidak menghasilkan gambar')
+  }
+  // URL hasil butuh kredensial (lihat gptImageDownloadUrl) — unduh sebagai
+  // blob di sini, pemanggil menerima blob: URL yang siap dipakai <img>.
+  const dl = await downloadNexabotGptImage(urlJob, authOverride)
+  if (!dl.ok || !dl.blob) {
+    throw new Error(dl.error || 'NexaBot: gagal mengunduh hasil GPT Image')
+  }
+  return {
+    ok: true,
+    url: URL.createObjectURL(dl.blob),
+    model,
+    creditCost: hasil.submit.cost,
+    creditBalance: hasil.submit.creditBalance,
+    viaGptImageJob: true,
+  }
+}
+
+/**
+ * Edit gambar ber-referensi lewat endpoint web NexaBot /api/generators/image
+ * (kontrak dibaca dari bundle halaman nexabot.id/image-generator, Des 2026):
+ * POST {prompt, refs, aspect, use_unlimited} → {ok, image:{id, url}, credit_cost}.
+ * Sinkron seperti /api/v1/image dan mengembalikan url akhir yang sama
+ * bentuknya, tapi menerima sesi cookie (jalur web) — inilah pengganti
+ * /api/v1/gpt-image yang sudah mati upstream (404 halaman HTML).
+ * Model yang diminta TIDAK dikirim: endpoint ini selalu memakai Nano Banana
+ * Pro 2.1 ("flow") saat ada referensi.
+ */
+export async function generateNexabotGeneratorsImage(
+  params: NexabotImageParams,
+  authOverride?: NexabotAuth | string,
+): Promise<NexabotImageResult> {
+  const auth = fillAuthFromStorage(normalizeAuth(authOverride))
+  const { apiKey, cookies } = normalizeValues(auth)
+  if (!apiKey && !cookies && !auth.master) {
+    throw new Error('NexaBot: tidak ada API key / cookie session yang valid — cek format di halaman Providers')
+  }
+
+  const referensi = (params.references || []).slice(0, 10)
+  const aspect = params.aspect || 'auto'
+  console.log(`[nexabot] Generators Image submit (refs: ${referensi.length}, aspect: ${aspect})`)
+
+  const res = await fetch(`${NEXABOT_BASE}/generators-image`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...authHeaders(auth),
+      ...(await appAuthHeadersFresh()),
+    },
+    body: JSON.stringify({ prompt: params.prompt, references: referensi, aspect }),
+    signal: AbortSignal.timeout(300_000),
+  })
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '')
+    // Yang ditolak relay adalah SESI APP kita, bukan kunci NexaBot — segarkan, ulangi.
+    if (isNexabotRelayIdentityError(res.status, errText)) {
+      if (await segarkanSesiApp()) {
+        return generateNexabotGeneratorsImage(params, authOverride)
+      }
+      throw new NexabotAppSessionError(
+        'Sesi app kedaluwarsa — login ulang lalu generate lagi. Kunci NexaBot Anda tidak bermasalah, jadi jangan ganti API key.',
+      )
+    }
+    if (res.status === 401 || res.status === 403) {
+      if (auth.master) throw new Error(jsonErrorMessage(errText) || `NexaBot: kunci server ditolak (HTTP ${res.status})`)
+      throw new Error(cookies
+        ? 'NexaBot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru'
+        : 'NexaBot: API key tidak valid')
+    }
+    if (res.status === 402) {
+      if (auth.master) throw new Error(jsonErrorMessage(errText) || 'NexaBot: pembayaran generate belum terverifikasi server')
+      throw new Error('NexaBot: Kredit tidak cukup (perlu 0.1)')
+    }
+    if (res.status === 429) {
+      const errJson = (() => { try { return JSON.parse(errText) } catch { return null } })()
+      if (errJson?.queued) {
+        throw new NexabotThrottleError(Number(errJson?.retry_after_seconds) || 30)
+      }
+      throw new Error('NexaBot: terlalu banyak permintaan — coba lagi sebentar lagi')
+    }
+    if (res.status === 503) {
+      throw new Error('NexaBot: mesin gambar sedang penuh')
+    }
+    throw new Error(sanitizeNexabotHttpError(res.status, errText))
+  }
+
+  const data = await res.json()
+  const url = data?.image?.url || data?.url
+  if (data?.ok === false || !url) {
+    throw new Error(data?.error || 'NexaBot: generate gambar gagal')
+  }
+  return {
+    ok: true,
+    url: String(url),
+    model: params.model || 'nano_banana_2',
+    creditCost: data.credit_cost,
+    creditBalance: data.credit_balance,
+    viaGeneratorsImage: true,
+  }
+}
+
+/**
+ * EKSPERIMEN Des 2026 — edit ber-referensi lewat jalur job async mode=img
+ * (POST /api/v1/api, 202 + job_id, poll /api/v1/jobs/:id, unduh hasil)
+ * dengan referensi sebagai `images` (DAN `media`).
+ *
+ * Latar: /api/v1/image sinkron 524 karena generasi Pro 2.1 > ~100 detik
+ * (batas Cloudflare), dan jalur web /api/generators/image juga 524 tiga
+ * kali. Jalur job async (~22 detik, ada polling) tidak kena timeout ini —
+ * tapi dokumen /api/v1/api mode img HANYA mencantumkan prompt + aspect,
+ * tanpa parameter referensi. Dokumen yang sama juga tidak mencantumkan
+ * /api/generators/image yang ternyata ada, jadi kemungkinan upstream
+ * menerima `images` walau tidak didokumentasikan masih terbuka.
+ *
+ * Perilaku jujur: fungsi ini TIDAK tahu apakah upstream memakai referensi
+ * atau mengabaikannya — hasilnya HARUS diperiksa manusia (apakah wajah di
+ * foto referensi dipertahankan). Kalau hasilnya karakter berbeda, berarti
+ * jalur job memang tidak bisa edit ber-referensi dan eksperimen ini gagal.
+ * Submit TANPA model (contoh curl dokumen mode img tidak mengirim model;
+ * upstream default omni_flash). Tiket yang sama dipakai ulang: percobaan
+ * /image yang 524 tidak menghanguskan tiket (5xx tidak consume/release di
+ * relay), jadi klaim ulang di rute 'submit' sah — tapi tagihan job
+ * (~0,15–0,3 kr bila upstream menagih) BISA nambah di atas apa pun yang
+ * ditagih /image yang 524 (tidak diketahui). Admin tidak kena tiket sama
+ * sekali. Catatan: reservasi tiket relay kedaluwarsa 2 menit — percobaan
+ * /image yang 524-nya datang setelah >2 menit bisa membuat klaim ulang
+ * ditolak untuk member non-Admin (coba generate sekali lagi dengan tiket
+ * baru); Admin tidak kena ini.
+ */
+export async function generateNexabotImageJobExperiment(
+  params: NexabotImageParams,
+  authOverride?: NexabotAuth | string,
+  opts: NexabotImageResilientOptions = {},
+): Promise<NexabotImageResult> {
+  const onLog = opts.onLog
+  const referensi = (params.references || []).slice(0, 10)
+  const submitted = await submitNexabot({
+    mode: 'img',
+    prompt: params.prompt,
+    aspect: nexabotAspectToGptImage(params.aspect, params.imageSize),
+    ...(referensi.length ? { media: referensi, images: referensi } : {}),
+  }, authOverride)
+  if (!submitted.ok || !submitted.jobId) {
+    throw new Error('NexaBot: submit job gambar gagal')
+  }
+  onLog?.(`   ✓ Job ID: ${submitted.jobId} (jalur job async)`)
+  const job = await pollNexabotJob(submitted.jobId, authOverride, (msg) => onLog?.(`   ${msg}`), opts.poll)
+  if (job.status === 'failed') {
+    throw new Error(job.error || 'NexaBot job gambar gagal')
+  }
+  const dl = await downloadNexabotResult(submitted.jobId, authOverride)
+  if (!dl.ok || !dl.url) {
+    throw new Error(dl.error || 'NexaBot: gagal mengunduh hasil job gambar')
+  }
+  return {
+    ok: true,
+    url: dl.url,
+    model: submitted.model || 'omni_flash',
+    creditCost: submitted.creditCost,
+    creditBalance: submitted.creditBalance,
+    viaJobExperiment: true,
+  }
+}
+
+/**
+ * generateNexabotImage + fallback otomatis:
+ * - mesin sinkron mati / kredensial ditolak → endpoint web /api/generators/image
+ *   (seperti sebelumnya);
+ * - timeout upstream (HTTP 524) → jalur job async EKSPERIMEN dengan `images`
+ *   (generateNexabotImageJobExperiment) — generator web sama-sama sinkron
+ *   dan sama-sama 524, jadi bukan fallback yang masuk akal di sini.
+ * Throttle & sesi app diteruskan apa adanya supaya pemanggil
+ * (runWithNexabotThrottleRetry) tetap bisa mengulang.
  */
 export async function generateNexabotImageResilient(
   params: NexabotImageParams,
@@ -2442,66 +2760,37 @@ export async function generateNexabotImageResilient(
   opts: NexabotImageResilientOptions = {},
 ): Promise<NexabotImageResult> {
   const onLog = opts.onLog
+  // Dokumen resmi NexaBot (Des 2026): POST /api/v1/image ADALAH Nano Banana
+  // Pro 2.1 — edit ber-referensi kuncinya model ini. Model yang dipilih di
+  // halaman Edit Image dipetakan ke sini supaya edit tidak 400 bila upstream
+  // memvalidasi model; jalur generator web juga selalu Pro 2.1.
+  const paramsEfektif = { ...params, model: 'nano_banana_pro_2_1' }
   try {
-    return await generateNexabotImage(params, authOverride)
+    return await generateNexabotImage(paramsEfektif, authOverride)
   } catch (err: any) {
     if (err instanceof NexabotAppSessionError || err instanceof NexabotThrottleError) throw err
-    if (!isNexabotImageEngineError(err?.message)) throw err
+    // Timeout upstream (524): coba jalur job async EKSPERIMEN. Tiket yang
+    // sama dipakai ulang (authOverride yang sama diteruskan) — percobaan
+    // /image yang 524 tidak menghanguskan tiket di relay.
+    if (isNexabotUpstreamTimeout(err?.message)) {
+      onLog?.(`⚠️ /api/v1/image timeout (${String(err?.message || '').slice(0, 90)}) — mencoba jalur job async (eksperimen images)...`)
+      const hasil = await generateNexabotImageJobExperiment(paramsEfektif, authOverride, opts)
+      return { ...hasil, viaJobFallback: true }
+    }
+    const mesinMati = isNexabotImageEngineError(err?.message)
+    const kredensialDitolak = isNexabotCredentialRejection(err?.message)
+    if (!mesinMati && !kredensialDitolak) throw err
 
-    const model = params.model || 'nano_banana_2'
-    onLog?.(`⚠️ Mesin /api/v1/image mati (${String(err?.message || '').slice(0, 90)}) — beralih ke jalur job GPT Image (model tetap ${model})...`)
+    // Tiket/deduksi yang sama dipakai ulang secara sah di jalur fallback
+    // (authOverride yang sama diteruskan ke generateNexabotGeneratorsImage) —
+    // tidak ada potongan kedua; refund saat gagal tetap jalan di pemanggil.
+    // Model yang diminta tidak dipakai di jalur web (selalu Nano Banana
+    // Pro 2.1) — ditulis jujur di log supaya tidak dikira model tetap.
+    onLog?.(mesinMati
+      ? `⚠️ Mesin /api/v1/image mati (${String(err?.message || '').slice(0, 90)}) — beralih ke generator web (Nano Banana Pro 2.1)...`
+      : `⚠️ /api/v1/image menolak kredensial (${String(err?.message || '').slice(0, 90)}) — beralih ke generator web (Nano Banana Pro 2.1)...`)
 
-    const referensi = (params.references || []).slice(0, GPT_IMAGE_REFERENCES_MAX)
-    const isNano = nexabotImageFamily(model) === 'nano'
-    const jalankan = async (modelDipakai?: string): Promise<{ job: NexabotGptImageJob; submit: NexabotGptImageSubmitResult }> => {
-      const submit = await submitNexabotGptImage({
-        prompt: params.prompt,
-        aspect: nexabotAspectToGptImage(isNano ? params.aspect : undefined, isNano ? undefined : params.imageSize),
-        references: referensi,
-        ...(modelDipakai ? { model: modelDipakai } : {}),
-      }, authOverride)
-      if (!submit.ok || !submit.id) {
-        throw new Error(submit.error || 'NexaBot: fallback jalur job GPT Image gagal submit')
-      }
-      const job = await pollNexabotGptImage(submit.id, authOverride, (msg) => onLog?.(`   ${msg}`), opts.poll)
-      if (job.status !== 'completed') {
-        throw new Error('NexaBot: fallback jalur job GPT Image tidak selesai')
-      }
-      return { job, submit }
-    }
-
-    let hasil: { job: NexabotGptImageJob; submit: NexabotGptImageSubmitResult }
-    try {
-      hasil = await jalankan(model)
-    } catch (errSubmit: any) {
-      // Auth/throttle/mesin job yang juga mati → tidak ada yang bisa diselamatkan.
-      if (errSubmit instanceof NexabotAppSessionError || errSubmit instanceof NexabotThrottleError) throw errSubmit
-      const pesan = String(errSubmit?.message || '')
-      if (isNexabotImageEngineError(pesan)) throw errSubmit
-      if (/cookie kedaluwarsa|API key tidak valid/i.test(pesan)) throw errSubmit
-      // Model tertentu mungkin belum didukung mesin job — ulang tanpa `model`
-      // (upstream memakai default GPT Image 2.5) supaya tetap ada hasil.
-      onLog?.(`⚠️ Model ${model} ditolak mesin job (${pesan.slice(0, 90)}) — memakai default GPT Image 2.5...`)
-      hasil = await jalankan(undefined)
-    }
-
-    const urlJob = hasil.job.images?.[0]?.url
-    if (!urlJob) {
-      throw new Error('NexaBot: fallback jalur job GPT Image tidak menghasilkan gambar')
-    }
-    // URL hasil butuh kredensial (lihat gptImageDownloadUrl) — unduh sebagai
-    // blob di sini, pemanggil menerima blob: URL yang siap dipakai <img>.
-    const dl = await downloadNexabotGptImage(urlJob, authOverride)
-    if (!dl.ok || !dl.blob) {
-      throw new Error(dl.error || 'NexaBot: gagal mengunduh hasil fallback GPT Image')
-    }
-    return {
-      ok: true,
-      url: URL.createObjectURL(dl.blob),
-      model,
-      creditCost: hasil.submit.cost,
-      creditBalance: hasil.submit.creditBalance,
-      viaJobFallback: true,
-    }
+    const hasil = await generateNexabotGeneratorsImage(paramsEfektif, authOverride)
+    return { ...hasil, viaJobFallback: true }
   }
 }

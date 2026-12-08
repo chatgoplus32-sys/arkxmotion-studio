@@ -34,10 +34,8 @@ const PAGE_LABELS: Record<string, string> = {
   'edit-image': 'Edit Image',
   'song-cover': 'AI Song Cover',
   'video-upscaler': 'Video Upscaler',
-  'bulk-fashion': 'Bulk Fashion',
   'virtual-tryon': 'Virtual Try-On',
   'travel-photo': 'Travel Photo',
-  'h3-i2v': 'H3 Image to Video',
   'h3-music-avatar': 'H3 Music Avatar',
   'ugc-storyboard': 'Storyboard',
   'voice-over': 'Voice Over',
@@ -47,11 +45,11 @@ const PAGE_LABELS: Record<string, string> = {
   'suno-music': 'Suno Music',
   'image-studio': 'AI Image Studio',
   'text-to-image': 'Text to Image',
-  ugc: 'UGC',
   'video-edit': 'ARKX AUTO Studio',
   'clip-genius': 'Clip Genius',
   'upscale-video': 'Upscale Video',
-  'arkx-health': 'ARKX Health Animasi',
+  'arkx-health': 'ARKX Animasi',
+  'affiliate-automation': 'ARKX Affiliate Automation',
 }
 
 const STATUS_LABEL: Record<JobStatus, string> = {
@@ -71,6 +69,7 @@ const STATUS_STYLE: Record<JobStatus, string> = {
 const PROVIDER_LABEL: Record<string, string> = {
   nexabot: 'NexaBot',
   posbot: 'PosBot',
+  dirghi: 'Dirghi Studio',
 }
 
 const FILTERS: { key: JobStatus | 'semua'; label: string }[] = [

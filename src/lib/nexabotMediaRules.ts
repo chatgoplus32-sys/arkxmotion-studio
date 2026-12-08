@@ -18,7 +18,7 @@ export interface NbMediaRule {
   maxVideos: number
 }
 
-export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts', NbMediaRule> = {
+export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo_t2v' | 'veo_i2v', NbMediaRule> = {
   t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
   sfv: { minImages: 1, maxImages: 1, minVideos: 0, maxVideos: 0 },
   i2v: { minImages: 1, maxImages: 5, minVideos: 0, maxVideos: 0 },
@@ -27,6 +27,9 @@ export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts', NbMed
   img: { minImages: 0, maxImages: 10, minVideos: 0, maxVideos: 0 },
   music: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
   tts: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
+  // Veo 3.1: t2v tanpa media, i2v 1-3 gambar (docs /api/v1/veo).
+  veo_t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
+  veo_i2v: { minImages: 1, maxImages: 3, minVideos: 0, maxVideos: 0 },
 }
 
 export function nbMediaRule(mode: string): NbMediaRule {

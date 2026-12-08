@@ -72,7 +72,7 @@ export default function TravelPhotoPage() {
   const [progress, setProgress] = useState(0)
   const [history, setHistory] = useState<HistoryItem[]>([])
   const [logs, setLogs] = useState<LogEntry[]>([])
-  const [provider, setProvider] = useState<'runninghub' | 'nexabot'>('runninghub')
+  const [provider, setProvider] = useState<'runninghub' | 'nexabot'>('nexabot')
   const { token: authToken, user } = useAuthStore()
   const [nbWallet, setNbWallet] = useState<NexabotWallet | null>(null)
   const nbChargeRef = useRef<number | null>(null)
@@ -156,7 +156,7 @@ export default function TravelPhotoPage() {
 
   const runWorkflow = async () => {
     if (provider === 'runninghub' && !apiKey && !rhServerReady) {
-      addToast('⚠️ Top up saldo RunningHub dulu, atau tambahkan RunningHub API key di Providers.', 'warning')
+      addToast('⚠️ Provider RunningHub sudah tidak aktif — top up saldo Kie AI dulu, atau tambahkan RunningHub API key di Providers.', 'warning')
       return
     }
     if (provider === 'nexabot' && !authToken && !getStoredProviderKey('nexabot')) {
@@ -391,7 +391,7 @@ export default function TravelPhotoPage() {
     <PageContent>
       <PageHeader
         title="🌍 Qwen AI Travel Photography"
-        desc="Ubah 1 foto karakter menjadi berbagai foto perjalanan realistis di beragam destinasi. RunningHub (Qwen) atau NexaBot GPT Image 2.5."
+        desc="Ubah 1 foto karakter menjadi berbagai foto perjalanan realistis di beragam destinasi via NexaBot GPT Image 2.5."
       />
 
       {/* Feature badges */}
@@ -404,10 +404,7 @@ export default function TravelPhotoPage() {
       <div className="mb-4">
         <Label className="mb-2 block">Provider</Label>
         <div className="flex gap-2 max-w-md">
-          <button
-            onClick={() => setProvider('runninghub')}
-            className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${provider === 'runninghub' ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}
-          >⚙️ RunningHub</button>
+          {/* Tombol RunningHub disembunyikan sementara: provider KOID. */}
           <button
             onClick={() => setProvider('nexabot')}
             className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${provider === 'nexabot' ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}
@@ -417,7 +414,7 @@ export default function TravelPhotoPage() {
 
       {provider === 'runninghub' && !apiKey && !rhServerReady && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm">
-          ⚠️ Top up saldo RunningHub dulu (halaman <strong>Top Up RunningHub</strong>), atau tambahkan RunningHub API key di <strong>Providers</strong> untuk menggunakan fitur ini.
+          ⚠️ Provider RunningHub sudah tidak aktif — top up saldo Kie AI dulu (halaman <strong>Top Up Kie AI</strong>), atau tambahkan RunningHub API key di <strong>Providers</strong> untuk menggunakan fitur ini.
         </div>
       )}
       {provider === 'nexabot' && (

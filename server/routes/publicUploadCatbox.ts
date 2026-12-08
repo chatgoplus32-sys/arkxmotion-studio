@@ -1,5 +1,20 @@
-import { Router, Request, Response } from 'express'
+import { Router, Response } from 'express'
+import { authenticateToken, AuthRequest } from '../middleware/auth.js'
+import { MAX_UPLOAD_BYTES, resolveMediaType, takeUploadSlot, UploadError } from '../lib/uploadGuards.js'
 
+// Keamanan (P0-7 audit penuh 7 Des 2026): route ini dulu tanpa auth, tanpa
+// batas ukuran/tipe, dan membaca seluruh body ke RAM — siapa pun bisa
+// memakai VPS sebagai proksi hosting file anonim (termasuk executable) dan
+// membanjirinya sampai OOM. Sekarang:
+//   • Wajib login member (`authenticateToken`) + rate limit per user
+//     (`takeUploadSlot`: 60 upload / 10 menit).
+//   • Batas ukuran 200 MB (`MAX_UPLOAD_BYTES`): ditolak cepat lewat header
+//     Content-Length, dan body dibaca streaming dengan abort begitu total
+//     melewati batas — tanpa pernah mem-buffer lebih dari batas.
+//   • Allowlist MIME (`resolveMediaType`): hanya video/audio/gambar.
+// Route ini tetap di-mount SEBELUM express.json() di server/index.ts supaya
+// body multipart mentah tidak dipotong parser — batas di atas
+// diimplementasikan di dalam route, bukan dengan memindah mount.
 const router = Router()
 
 function parseMultipartField(raw: Buffer, contentType: string): { fileBuffer: Buffer; fileName: string; mimeType: string } | null {
@@ -115,22 +130,65 @@ async function uploadToX0At(fileBuffer: Buffer, fileName: string, mimeType: stri
   return null
 }
 
-router.post('/', (req: Request, res: Response) => {
+router.post('/', authenticateToken, (req: AuthRequest, res: Response) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
 
   ;(async () => {
     try {
-      const chunks: Uint8Array[] = []
-      for await (const chunk of req) chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk as unknown as Uint8Array)
+      const userId = req.user?.id
+      if (!userId) return res.status(401).json({ ok: false, error: 'Access token required' })
+      if (!takeUploadSlot(userId)) {
+        return res.status(429).json({ ok: false, error: 'Terlalu banyak upload — coba lagi sebentar lagi' })
+      }
+
+      // Tolak cepat sebelum membaca body: deklarasi jujur di atas batas.
+      const declared = Number(req.headers['content-length'] || '0')
+      if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES) {
+        return res.status(413).json({ ok: false, error: 'File terlalu besar (maks 200 MB)' })
+      }
+
+      // Baca body streaming; abort begitu total melewati batas (klien yang
+      // berbohong soal Content-Length atau pakai chunked tetap tertangkap).
+      // Saat melewati batas: kirim 413 DULU, lalu `req.pause()` + return
+      // tanpa merobek socket. `break`/`req.destroy()` di sini mengirim RST
+      // sehingga klien malah menerima ECONNRESET, bukan 413 — klien yang
+      // patuh membaca 413, menghentikan upload, dan menutup koneksi
+      // sendiri; buffer server tidak pernah melewati batas.
+      const chunks: Buffer[] = []
+      let total = 0
+      try {
+        for await (const chunk of req) {
+          const buf = typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer)
+          total += buf.byteLength
+          if (total > MAX_UPLOAD_BYTES) {
+            res.status(413).json({ ok: false, error: 'File terlalu besar (maks 200 MB)' })
+            req.pause()
+            return
+          }
+          chunks.push(buf)
+        }
+      } catch {
+        // Stream diputus klien sebelum selesai — parse di bawah yang gagal.
+      }
       const rawBody = Buffer.concat(chunks)
       const contentType = req.headers['content-type'] || ''
 
       const parsed = parseMultipartField(rawBody, contentType)
       if (!parsed) return res.status(400).json({ ok: false, error: 'Could not parse file from multipart body' })
 
-      const { fileBuffer, fileName, mimeType } = parsed
+      const { fileBuffer, fileName } = parsed
+      // Allowlist MIME seperti uploadGuards: hanya video/audio/gambar.
+      // resolveMediaType juga menebak dari ekstensi bila part mengirim
+      // application/octet-stream (kasus umum dari browser).
+      let mimeType: string
+      try {
+        mimeType = resolveMediaType(parsed.mimeType, fileName).mimeType
+      } catch (err) {
+        if (err instanceof UploadError) return res.status(err.status).json({ ok: false, error: err.message })
+        throw err
+      }
       const target = (req.query.target as string) || ''
       console.log(`[upload] file: ${fileName} (${(fileBuffer.length / 1024).toFixed(1)}KB, ${mimeType}) target=${target || 'auto'}`)
 
@@ -180,7 +238,7 @@ router.post('/', (req: Request, res: Response) => {
       return res.status(502).json({ ok: false, error: 'All upload providers failed' })
     } catch (err: any) {
       console.error('[upload] error:', err.message)
-      return res.status(502).json({ ok: false, error: err.message })
+      return res.status(502).json({ ok: false, error: 'Upload gagal' })
     }
   })()
 })

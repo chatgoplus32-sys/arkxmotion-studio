@@ -4,7 +4,7 @@ import { Section, Button, Label, Select, EmptyState } from '@/components/ui'
 import {
   Loader2, Download, X, Clapperboard, Sparkles, Eraser,
   Paintbrush, Square, Undo2, RotateCcw, Wand2, Image as ImageIcon,
-  BrainCircuit, CircleStop
+  BrainCircuit
 } from 'lucide-react'
 import { useToastStore } from '@/stores/toastStore'
 import { initInpainter, inpaint, isReady, getBackend } from '@/lib/migan-inpainter'
@@ -17,6 +17,7 @@ import { repairDarkOutlineContourROI } from '@/lib/gemini-contour-repair'
 import { createSeamFrameProcessor } from '@/lib/video-frame-cleaner'
 import { isLowConfidenceRejection } from '@/lib/watermark-engine'
 import { autoRemoveWatermarkFromVideo, cleanVideoWatermarkWithEngine } from '@/lib/auto-watermark'
+import { startGenerationTask, removeActiveTask, getGenerationSignal } from '@/lib/backgroundTasks'
 import {
   getGeminiWatermarkRegion,
   removeGeminiWatermark,
@@ -545,7 +546,7 @@ export default function WatermarkRemoverPage() {
     if (!hasMask) { addToast('⚠️ Area mask kosong!', 'warning'); return }
 
     setProcessing(true); setProgress(0); setProgressMsg('Starting…')
-
+    const taskId = startGenerationTask({ page: 'watermark-remover', model: 'Watermark Remover', provider: 'local' })
     try {
       if (inputMode === 'video' && file) {
         // Video: deteksi plan Gemini per-frame dulu, fallback ke MI-GAN
@@ -570,6 +571,7 @@ export default function WatermarkRemoverPage() {
           setProgressMsg('Exact tidak ketemu — mesin AI resmi (seperti nexabot.id/watermark-remover)…'); setProgress(4)
           const controller = new AbortController()
           engineAbort.current = controller
+          getGenerationSignal(taskId)?.addEventListener('abort', () => controller.abort(), { once: true })
           setEngineRunning(true)
           let engineDone = false
           try {
@@ -653,7 +655,7 @@ export default function WatermarkRemoverPage() {
         }
       }
     } catch (e: any) { addToast(`❌ ${e.message}`, 'error') }
-    finally { setProcessing(false) }
+    finally { removeActiveTask(taskId); setProcessing(false) }
   }
 
   const downloadResult = () => {
@@ -816,9 +818,7 @@ export default function WatermarkRemoverPage() {
             {processing ? `Membersihkan… ${Math.round(progress)}%` : '🧽 Bersihkan Watermark'}
           </Button>
           {engineRunning && (
-            <Button onClick={() => engineAbort.current?.abort()} variant="outline" className="w-full mt-2">
-              <CircleStop className="h-4 w-4 mr-2" /> Hentikan mesin AI
-            </Button>
+            <p className="text-xs text-muted-foreground mt-2">Proses tetap berjalan saat pindah menu/tab. Stop paksa hanya lewat Settings → End Task.</p>
           )}
           {engineForce && file && inputMode === 'video' && (
             <Button onClick={forceEngineVideo} disabled={processing} variant="outline" className="w-full mt-2">

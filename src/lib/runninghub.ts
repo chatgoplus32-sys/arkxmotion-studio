@@ -1,5 +1,6 @@
 import { SERVER_KEY, appToken, relayAuthHeaders } from './providerServerKey.js'
 import { chargeRunninghubWallet, refundRunninghubWallet } from './runninghubWallet.js'
+import { pairPendingCharge, clearResumeCharge } from './pendingCharges'
 
 const RUNNINGHUB_PROXY = '/api/public/runninghub'
 
@@ -459,6 +460,8 @@ async function runninghubProxy(action: string, params: Record<string, any>, apiK
       const rtask = hasil?.taskId ?? hasil?.id ?? hasil?.data?.taskId ?? hasil?.data?.id
       if (rtask != null) {
         registerRhPendingCharge(String(rtask), { usageId: chargeUsageId, batchId: chargeBatch, token })
+        // Pasangkan potongan yang menunggu ke jobId ini (jaring tab-mati P1-1).
+        pairPendingCharge('runninghub', String(rtask))
       }
     }
     return hasil
@@ -1214,6 +1217,7 @@ export async function pollRunningHubTask(
           const url = result.imageUrl || result.videoUrl || result.audioUrl
           if (url) {
             onProgress?.('COMPLETED', 100)
+            clearResumeCharge('runninghub', taskId)
             return url
           }
           await refundPendingRhCharge(taskId)

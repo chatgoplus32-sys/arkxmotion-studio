@@ -1,7 +1,7 @@
 /**
  * Aturan skrip/narasi untuk video Omni 15 detik per scene.
  *
- * Dipakai ARKX Health Animasi supaya panjang voiceover SELALU muat diucapkan
+ * Dipakai ARKX Animasi supaya panjang voiceover SELALU muat diucapkan
  * dalam satu video 15 detik, dan instruksi voiceover di prompt video tidak
  * dobel / tidak beda teks dengan field voiceover yang ditampilkan ke user.
  */
@@ -9,6 +9,56 @@
 export const OMNI_DURATION_SECONDS = 15
 /** ~150 kata/menit → 15 detik ≈ 37 kata; 33 kata memberi ruang jeda & napas. */
 export const MAKS_KATA_VOICEOVER = 33
+
+/**
+ * Pilihan suara tetap untuk Narasi Bebas.
+ *
+ * Video tiap scene dibuat oleh job NexaBot yang terpisah. Bila suara
+ * diserahkan ke model video, identitas narator bisa berubah antar-scene
+ * walaupun prompt-nya sama. Karena itu Narasi Bebas memakai satu voice TTS
+ * yang sama untuk semua scene, lalu track audio hasil video diganti.
+ * Nilai `id` harus tetap termasuk daftar yang diterima endpoint /api/tts.
+ */
+export const NARASI_VOICE_OPTIONS = [
+  { id: 'Achernar', label: 'Achernar · lembut' },
+  { id: 'Kore', label: 'Kore · tegas & jelas' },
+  { id: 'Sulafat', label: 'Sulafat · hangat' },
+  { id: 'Puck', label: 'Puck · ceria' },
+  { id: 'Charon', label: 'Charon · tenang & informatif' },
+  { id: 'Zephyr', label: 'Zephyr · cerah' },
+  { id: 'Fenrir', label: 'Fenrir · bersemangat' },
+  { id: 'Leda', label: 'Leda · muda & ringan' },
+  { id: 'Orus', label: 'Orus · tegas' },
+  { id: 'Aoede', label: 'Aoede · santai' },
+  { id: 'Callirrhoe', label: 'Callirrhoe · rileks' },
+  { id: 'Autonoe', label: 'Autonoe · cerah' },
+  { id: 'Enceladus', label: 'Enceladus · berdesah' },
+  { id: 'Iapetus', label: 'Iapetus · jernih' },
+  { id: 'Umbriel', label: 'Umbriel · rileks' },
+  { id: 'Algieba', label: 'Algieba · halus' },
+  { id: 'Despina', label: 'Despina · halus' },
+  { id: 'Erinome', label: 'Erinome · jernih' },
+  { id: 'Algenib', label: 'Algenib · serak khas' },
+  { id: 'Rasalgethi', label: 'Rasalgethi · informatif' },
+  { id: 'Laomedeia', label: 'Laomedeia · ceria' },
+  { id: 'Alnilam', label: 'Alnilam · tegas' },
+  { id: 'Schedar', label: 'Schedar · rata & stabil' },
+  { id: 'Gacrux', label: 'Gacrux · dewasa' },
+  { id: 'Pulcherrima', label: 'Pulcherrima · lugas' },
+  { id: 'Achird', label: 'Achird · ramah' },
+  { id: 'Zubenelgenubi', label: 'Zubenelgenubi · kasual' },
+  { id: 'Vindemiatrix', label: 'Vindemiatrix · lembut' },
+  { id: 'Sadachbia', label: 'Sadachbia · lincah' },
+  { id: 'Sadaltager', label: 'Sadaltager · berwawasan' },
+] as const
+
+export type NarasiVoiceId = (typeof NARASI_VOICE_OPTIONS)[number]['id']
+
+export const DEFAULT_NARASI_VOICE: NarasiVoiceId = 'Achernar'
+
+export function isNarasiVoiceId(value: unknown): value is NarasiVoiceId {
+  return NARASI_VOICE_OPTIONS.some((option) => option.id === value)
+}
 
 export function hitungKataOmni(teks: string): number {
   return String(teks || '').trim().split(/\s+/).filter(Boolean).length
@@ -47,4 +97,45 @@ export function susunPromptVideoOmni(
     )
   }
   return bagian.filter(Boolean).join('\n')
+}
+
+/**
+ * Prompt video Narasi Bebas tanpa suara bawaan model.
+ *
+ * Narator ditambahkan terpisah dengan satu voice TTS yang sama untuk semua
+ * scene. Instruksi voiceover lama dibuang supaya model video tidak membuat
+ * suara lain yang identitasnya berubah-ubah. Fungsi ini idempoten.
+ */
+export function susunPromptVideoNarasiBebas(
+  prompt: string,
+  durasiDetik: number = OMNI_DURATION_SECONDS,
+): string {
+  const dasar = String(prompt || '')
+    .split(/\r?\n/)
+    .filter((baris) => !/\bvoiceover\b/i.test(baris))
+    .filter((baris) => !/no spoken dialogue/i.test(baris))
+    .join('\n')
+    .trim()
+  const durasi = `Duration: exactly ${durasiDetik} seconds.`
+  const adaDurasi = new RegExp(`duration[^\\n]*${durasiDetik}`, 'i').test(dasar)
+  const bagian = [adaDurasi ? dasar : `${dasar}\n${durasi}`.trim()]
+  bagian.push(
+    'Audio direction: no spoken dialogue, no narration, no voiceover, and no singing in the generated video. Use only soft ambient sound effects and gentle background music; the fixed narrator voice will be added separately.',
+  )
+  return bagian.filter(Boolean).join('\n')
+}
+
+/**
+ * Instruksi karakter konsisten untuk mode i2v (ingredient) NexaBot:
+ * foto referensi yang sama dikirim di semua scene, prompt menegaskan
+ * wajah, rambut, dan pakaian karakter tidak berubah antar-scene.
+ * Idempoten — aman dipanggil berulang pada prompt yang sama.
+ */
+export const INSTRUKSI_KARAKTER_KONSISTEN =
+  'Character consistency: the main character must be exactly the same person/character as in the reference image in every scene — same face, same hairstyle, same outfit and colors. Do not change, replace, or redesign the character; only the action, pose, camera, and background follow the scene description.'
+
+export function pastikanKarakterKonsisten(prompt: string): string {
+  const dasar = String(prompt || '').trim()
+  if (/character consistency: the main character must be exactly/i.test(dasar)) return dasar
+  return dasar ? `${dasar}\n${INSTRUKSI_KARAKTER_KONSISTEN}` : INSTRUKSI_KARAKTER_KONSISTEN
 }

@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { hasAudioStream, muxAudioArgs, parseDurationSeconds } from '../src/lib/ffmpeg-compress.ts'
+import { hasAudioStream, jadwalSubtitle, muxAudioArgs, parseDurationSeconds, pecahSubtitle, replaceAudioArgs, replaceAudioSubtitleArgs } from '../src/lib/ffmpeg-compress.ts'
 
 const VIDEO_ONLY = [
   'Input #0, mov,mp4,m4a,3gp,3g2,mj2, from "motion_result.mp4":',
@@ -62,4 +62,70 @@ test('muxAudioArgs: tanpa durasi hasil tetap valid (tanpa -t)', () => {
   assert.equal(args.includes('-t'), false)
   assert.equal(args.includes('-shortest'), false)
   assert.deepEqual(args.slice(0, 6), ['-i', 'v.mp4', '-i', 'a.mp4', '-map', '0:v:0'])
+})
+
+test('replaceAudioArgs: voice-over pendek diberi silence sampai tepat 15 detik', () => {
+  const args = replaceAudioArgs('scene.mp4', 'voice.wav', 'out.mp4', 15, 11.5)
+  assert.deepEqual(args.slice(0, 6), ['-i', 'scene.mp4', '-i', 'voice.wav', '-map', '0:v:0'])
+  assert.ok(args.includes('aresample=48000,apad=whole_dur=15.000,atrim=0:15.000,asetpts=N/SR/TB'))
+  assert.equal(args.some((arg) => arg.includes('atempo=')), false)
+  assert.deepEqual(args.slice(-4), ['-t', '15.000', '-movflags', '+faststart', 'out.mp4'].slice(-4))
+})
+
+test('replaceAudioArgs: voice-over kepanjangan dipercepat seperlunya, bukan dipotong kasar', () => {
+  const args = replaceAudioArgs('scene.mp4', 'voice.wav', 'out.mp4', 15, 18)
+  assert.ok(args.includes('aresample=48000,atempo=1.2000,apad=whole_dur=15.000,atrim=0:15.000,asetpts=N/SR/TB'))
+})
+
+test('subtitle: voiceover dipecah pendek dan dijadwalkan proporsional', () => {
+  const teks = 'Air kotor disaring berlapis lapis sampai akhirnya jernih dan aman untuk diminum setiap hari'
+  const potongan = pecahSubtitle(teks)
+  assert.ok(potongan.length >= 2)
+  assert.ok(potongan.every((t) => t.split(' ').length <= 6))
+  const jadwal = jadwalSubtitle(teks, 12)
+  assert.equal(jadwal[0].mulai, 0)
+  assert.equal(jadwal[jadwal.length - 1].selesai, 12)
+  for (let i = 1; i < jadwal.length; i++) assert.equal(jadwal[i].mulai, jadwal[i - 1].selesai)
+  assert.deepEqual(jadwalSubtitle('', 12), [])
+})
+
+test('replaceAudioSubtitleArgs: overlay PNG per potongan + audio tetap 15 detik', () => {
+  const jadwal = jadwalSubtitle('Halo dunia ini contoh subtitle otomatis untuk video', 10)
+  const nama = jadwal.map((_, i) => `sub_${i}.png`)
+  const args = replaceAudioSubtitleArgs('scene.mp4', 'voice.wav', nama, jadwal, 'out.mp4', 15, 10)
+  assert.deepEqual(args.slice(0, 4), ['-i', 'scene.mp4', '-i', 'voice.wav'])
+  for (const n of nama) assert.ok(args.includes(n))
+  const filter = args[args.indexOf('-filter_complex') + 1]
+  assert.ok(filter.includes("overlay=0:H-h:enable='between(t,0.000,"))
+  assert.ok(filter.includes('[vout]'))
+  assert.ok(filter.includes('apad=whole_dur=15.000'))
+  assert.ok(args.includes('libx264'))
+})
+
+test('musik latar: dicampur pelan di bawah narator dengan fade', () => {
+  const args = replaceAudioArgs('scene.mp4', 'voice.wav', 'out.mp4', 15, 11, { name: 'musik.mp3', volume: 0.15 })
+  assert.ok(args.includes('-stream_loop'))
+  assert.ok(args.includes('musik.mp3'))
+  const filter = args[args.indexOf('-filter_complex') + 1]
+  assert.ok(filter.includes('volume=0.150'))
+  assert.ok(filter.includes('afade=t=in'))
+  assert.ok(filter.includes('afade=t=out'))
+  assert.ok(filter.includes('amix=inputs=2:duration=first'))
+  assert.ok(args.includes('copy'), 'video tetap di-copy tanpa subtitle')
+})
+
+test('musik latar + subtitle: input musik setelah PNG subtitle', () => {
+  const jadwal = jadwalSubtitle('Halo dunia ini contoh subtitle', 8)
+  const nama = jadwal.map((_, i) => `sub_${i}.png`)
+  const args = replaceAudioSubtitleArgs('scene.mp4', 'voice.wav', nama, jadwal, 'out.mp4', 15, 8, { name: 'musik.mp3', volume: 0.2 })
+  const filter = args[args.indexOf('-filter_complex') + 1]
+  assert.ok(filter.includes(`[${2 + nama.length}:a]`), 'index input musik harus setelah subtitle')
+  assert.ok(filter.includes('amix=inputs=2'))
+  assert.ok(args.indexOf('musik.mp3') > args.indexOf(nama[nama.length - 1]))
+})
+
+test('replaceAudioArgs: audio pendek diisi hening (apad) — perilaku default', () => {
+  const args = replaceAudioArgs('scene.mp4', 'voice.wav', 'out.mp4', 15, 14)
+  assert.equal(args.some((arg) => arg.includes('atempo=')), false, 'tanpa opsi, audio pendek tidak diperlambat')
+  assert.ok(args.includes('aresample=48000,apad=whole_dur=15.000,atrim=0:15.000,asetpts=N/SR/TB'))
 })

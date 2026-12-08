@@ -11,11 +11,13 @@ import path from 'node:path'
 import { tmpTes, bersihkanFolderTes } from './helpers/tmp'
 
 const tmp = tmpTes('retention-')
+const tmpWatermark = tmpTes('retention-wm-')
 process.env.UPLOAD_DIR = tmp
+process.env.WATERMARK_CLEANED_DIR = tmpWatermark
 
 test.after(bersihkanFolderTes)
 
-const { pruneOldUploads } = await import('../server/lib/mediaStorage.js')
+const { pruneOldUploads, WATERMARK_CLEANED_DIR } = await import('../server/lib/mediaStorage.js')
 
 const hari = 24 * 60 * 60 * 1000
 
@@ -63,4 +65,32 @@ test('subfolder ikut dipangkas, dan tidak melempar saat folder kosong', () => {
   assert.equal(fs.existsSync(dalam), false)
   // Folder sementara lain tidak ada — pemanggilan kedua harus tenang.
   assert.equal(pruneOldUploads(3).deleted, 0)
+})
+
+// ── P1-2 audit animasi: data/watermark_cleaned ikut retention 3 hari ──────
+
+function buatWatermark(nama: string, umurHari: number) {
+  const target = path.join(WATERMARK_CLEANED_DIR, nama)
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  fs.writeFileSync(target, 'x'.repeat(32))
+  const waktu = new Date(Date.now() - umurHari * 24 * 60 * 60 * 1000)
+  fs.utimesSync(target, waktu, waktu)
+  return target
+}
+
+test('watermark_cleaned: file tua dihapus, file baru disisakan', () => {
+  const tua = buatWatermark('clean_lama.mp4', 5)
+  const baru = buatWatermark('clean_baru.mp4', 1)
+  const hasil = pruneOldUploads(3, [WATERMARK_CLEANED_DIR])
+  assert.equal(hasil.deleted, 1)
+  assert.equal(fs.existsSync(tua), false)
+  assert.equal(fs.existsSync(baru), true)
+})
+
+test('watermark_cleaned: tanpa extraDirs, folder watermark TIDAK disentuh', () => {
+  const tua = buatWatermark('clean_tanpa-extra.mp4', 30)
+  const hasil = pruneOldUploads(3)
+  assert.equal(hasil.deleted, 0)
+  assert.equal(fs.existsSync(tua), true)
+  fs.rmSync(tua)
 })

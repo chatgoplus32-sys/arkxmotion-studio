@@ -25,13 +25,19 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { request } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import express from 'express'
+import jwt from 'jsonwebtoken'
 
 process.env.ARKXMOTION_DB_PATH = ':memory:'
 process.env.ALERT_WEBHOOK_URL = ''
 process.env.VELIANPAY_ENABLED = 'true'
 process.env.VELIANPAY_API_KEY = 'test-only'
+process.env.JWT_SECRET = 'test-only-admin-topup'
 const { default: db } = await import('../server/db.js')
-const { QRIS_TABLES, approveTopupRef } = await import('../server/lib/qrisPayment.js')
+const { QRIS_TABLES, approveTopupRef, nextUniqueCode } = await import('../server/lib/qrisPayment.js')
+const adminTopupRoutes = (await import('../server/routes/adminTopup.js')).default
 const { pollVelianpayPayments } = await import('../server/lib/velianpay.js')
 
 // VelianPay selalu menjawab "lunas" — tes ini soal EFEK approve, bukan
@@ -63,6 +69,16 @@ function refTableLiterals(): Map<string, string[]> {
     for (const m of src.matchAll(/refTable:\s*['"]([A-Za-z0-9_]+)['"]/g)) {
       map.set(m[1], [...(map.get(m[1]) || []), rel(file)])
     }
+    // Wiring kedua yang sama nyatanya: peta WALLETS admin (approve/reject/
+    // inject per provider) memakai `topup: '..._topup'`. Ini penting untuk
+    // tabel yang produksinya sudah ditutup tapi konsumsinya masih jalan —
+    // mis. runninghub_topup: pengajuan top up baru ditutup (provider KOID),
+    // tapi baris pending lama tetap di-approve otomatis (poll/webhook) dan
+    // admin tetap bisa approve/inject lewat WALLETS. Tanpa pengecualian ini
+    // segel akan salah menuduh entri registry yang masih hidup sebagai mati.
+    for (const m of src.matchAll(/topup:\s*['"]([A-Za-z0-9_]+)['"]/g)) {
+      map.set(m[1], [...(map.get(m[1]) || []), rel(file)])
+    }
   }
   return map
 }
@@ -78,6 +94,13 @@ test('setiap refTable literal di server terdaftar di QRIS_TABLES', () => {
   const literals = refTableLiterals()
   assert.ok(literals.size > 0, 'harus ada minimal satu pemanggilan refTable literal')
   for (const [table, files] of literals) {
+    // PENGECUALIAN (P0-10): literal `*_usage` hanya dipakai sebagai
+    // rujukan audit di payment_verify_log (log refund klien) — TIDAK PERNAH
+    // masuk ke approveTopupRef, yang memang menolak tabel di luar
+    // QRIS_TABLES dengan 'unknown_table'. Jadi literal ini tidak bisa
+    // merusak auto-approve VelianPay; segel tetap berlaku untuk semua
+    // literal lain.
+    if (table.endsWith('_usage')) continue
     assert.ok(
       registry.has(table),
       `refTable '${table}' (${files.join(', ')}) TIDAK ada di QRIS_TABLES — ` +
@@ -152,6 +175,9 @@ const SEED_EXTRA: Record<string, Record<string, string | number>> = {
   posbot_topup: { amount: 45000 },
   runninghub_topup: { amount: 36000 },
   clipper_topup: { amount: 15000, kind: 'balance' },
+  kie_topup: { amount: 36000 },
+  dirghi_topup: { amount: 41000 },
+  arkx_api_topup: { amount: 150000 },
   membership_payments: { amount: 250000 },
   pro_payments: { amount: 150000 },
   account_addon_payments: { amount: 100000 },
@@ -252,7 +278,7 @@ QRIS_TABLES.forEach((t, i) => {
       }
       assert.ok(p.period_end, 'periode add-on 30 hari terisi otomatis')
     } else if (t.mode === 'credit') {
-      const credit = t.creditColumn === 'tokens' ? Number(extra.tokens) || 0 : seeded.payable
+      const credit = t.table === 'arkx_api_topup' ? 100000 : t.creditColumn === 'tokens' ? Number(extra.tokens) || 0 : seeded.payable
       assert.ok(t.balanceTable)
       assert.equal(
         balanceOf(t.balanceTable, userId),
@@ -278,7 +304,7 @@ QRIS_TABLES.forEach((t, i) => {
     const again = await pollVelianpayPayments()
     assert.equal(again.paid, 0, 'pembayaran lunas tidak dipilih poller lagi')
     if (t.mode === 'credit' && t.balanceTable) {
-      const credit = t.creditColumn === 'tokens' ? Number(extra.tokens) || 0 : seeded.payable
+      const credit = t.table === 'arkx_api_topup' ? 100000 : t.creditColumn === 'tokens' ? Number(extra.tokens) || 0 : seeded.payable
       assert.equal(balanceOf(t.balanceTable, userId), credit, 'saldo tidak dobel')
     }
   })
@@ -336,4 +362,153 @@ test('checkout kedaluwarsa tapi baris masih pending → admin diberi tahu untuk 
 test('tabel di luar QRIS_TABLES tetap ditolak (gerbang unknown_table)', () => {
   const r = approveTopupRef('users', 1, 1000, { source: 'velianpay' })
   assert.equal(r.action, 'unknown_table', 'registry adalah satu-satunya pintu approve')
+})
+
+// ── 3. Regresi admin top-up: provider tak dikenal, transaksi, inject ──────
+//
+// Harness HTTP asli untuk router adminTopup. Memakai node:http (bukan fetch)
+// supaya mock fetch VelianPay di atas tidak ikut campur.
+let adminServer: ReturnType<ReturnType<typeof express>['listen']> | undefined
+let adminPort = 0
+const adminToken = jwt.sign(
+  { id: 820000, email: 'admin-segel@example.test', role: 'admin' },
+  process.env.JWT_SECRET as string,
+)
+after(async () => {
+  if (adminServer) await new Promise((resolve) => adminServer?.close(resolve))
+})
+
+async function adminApi(method: string, path: string, body?: unknown): Promise<{ status: number; data: any }> {
+  if (!adminServer) {
+    const app = express()
+    app.use(express.json())
+    app.use('/api/admin/topup', adminTopupRoutes)
+    adminServer = app.listen(0)
+    await new Promise((resolve) => adminServer?.once('listening', resolve))
+    adminPort = (adminServer.address() as AddressInfo).port
+  }
+  const payload = body === undefined ? '' : JSON.stringify(body)
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        host: '127.0.0.1', port: adminPort, path, method,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Length': Buffer.byteLength(payload),
+        },
+      },
+      (res) => {
+        let raw = ''
+        res.on('data', (c) => { raw += c })
+        res.on('end', () => resolve({ status: res.statusCode || 0, data: raw ? JSON.parse(raw) : {} }))
+      },
+    )
+    req.on('error', reject)
+    req.end(payload)
+  })
+}
+
+test('admin approve provider tak dikenal → 400, tidak jatuh ke CreatePulse, tanpa efek samping', async () => {
+  const userId = 820001
+  seedUser(userId)
+  const info = db.prepare(
+    "INSERT INTO createpulse_topup (user_id, amount, amount_total, unique_code, status) VALUES (?, 50000, 50137, 137, 'pending')",
+  ).run(userId)
+  const topupId = Number(info.lastInsertRowid)
+
+  for (const body of [{ provider: 'provider-ngawur', id: topupId }, { id: topupId }]) {
+    const r = await adminApi('PATCH', '/api/admin/topup/approve', body)
+    assert.equal(r.status, 400, `provider ${JSON.stringify(body)} harus 400, dapat ${r.status}`)
+  }
+  const listed = await adminApi('GET', '/api/admin/topup/pending?provider=provider-ngawur')
+  assert.equal(listed.status, 400, 'daftar pending provider tak dikenal juga 400')
+
+  const row = db.prepare('SELECT status FROM createpulse_topup WHERE id = ?').get(topupId) as { status: string }
+  assert.equal(row.status, 'pending', 'baris CreatePulse tidak boleh ikut ter-approve')
+  assert.equal(balanceOf('createpulse_balance', userId), 0, 'tidak ada saldo yang dikredit')
+})
+
+test('admin approve arkxapi transaksional: gagal di ledger me-rollback semua, retry kredit tepat sekali', async () => {
+  const userId = 820002
+  seedUser(userId)
+  const info = db.prepare(
+    "INSERT INTO arkx_api_topup (user_id, amount, amount_total, unique_code, status) VALUES (?, 150000, 150137, 137, 'pending')",
+  ).run(userId)
+  const topupId = Number(info.lastInsertRowid)
+
+  // Simulasi crash/gagal di langkah terakhir (insert ledger): status,
+  // credit_amount, dan saldo wajib ikut rollback — bukan approved tanpa saldo.
+  db.exec(
+    `CREATE TRIGGER segel_gagal_ledger BEFORE INSERT ON arkx_api_ledger
+     WHEN NEW.topup_id = ${topupId}
+     BEGIN SELECT RAISE(ABORT, 'simulated crash'); END`,
+  )
+  try {
+    const failed = await adminApi('PATCH', '/api/admin/topup/approve', { provider: 'arkxapi', id: topupId })
+    assert.equal(failed.status, 500, 'kegagalan ledger harus menggagalkan approve')
+  } finally {
+    db.exec('DROP TRIGGER segel_gagal_ledger')
+  }
+  const afterFail = db.prepare(
+    'SELECT status, credit_amount FROM arkx_api_topup WHERE id = ?',
+  ).get(topupId) as { status: string; credit_amount: number | null }
+  assert.equal(afterFail.status, 'pending', 'status rollback ke pending setelah gagal')
+  assert.equal(afterFail.credit_amount, null, 'credit_amount tidak tertinggal setelah rollback')
+  assert.equal(balanceOf('arkx_api_balance', userId), 0, 'saldo tidak terkredit saat rollback')
+
+  // Retry setelah gagal: top up pertama 150rb → saldo tepat 100rb, sekali.
+  const ok = await adminApi('PATCH', '/api/admin/topup/approve', { provider: 'arkxapi', id: topupId })
+  assert.equal(ok.status, 200)
+  assert.equal(ok.data.balance, 100000, 'aturan top up pertama tetap berlaku')
+  const again = await adminApi('PATCH', '/api/admin/topup/approve', { provider: 'arkxapi', id: topupId })
+  assert.equal(again.status, 404, 'approve ulang baris approved ditolak')
+  assert.equal(balanceOf('arkx_api_balance', userId), 100000, 'retry tidak mengkredit dua kali')
+  const ledger = db.prepare(
+    "SELECT delta FROM arkx_api_ledger WHERE topup_id = ? AND reason = 'topup'",
+  ).all(topupId) as Array<{ delta: number }>
+  assert.deepEqual(ledger.map((r) => r.delta), [100000], 'ledger tepat satu baris')
+})
+
+test('inject arkxapi ditolak: tidak bisa melewati aturan top up pertama / tanpa ledger', async () => {
+  const userId = 820003
+  seedUser(userId)
+  const r = await adminApi('POST', '/api/admin/topup/inject', {
+    provider: 'arkxapi', user_id: userId, amount: 150000, note: 'coba bypass',
+  })
+  assert.equal(r.status, 400, 'inject arkxapi wajib ditolak')
+  assert.match(String(r.data.error), /balance-adjust/, 'error mengarahkan ke penyesuaian saldo partner')
+
+  const topups = db.prepare('SELECT COUNT(*) AS n FROM arkx_api_topup WHERE user_id = ?').get(userId) as { n: number }
+  assert.equal(topups.n, 0, 'tidak ada baris approved hasil inject')
+  assert.equal(balanceOf('arkx_api_balance', userId), 0, 'saldo tidak bertambah dari inject')
+  const ledger = db.prepare('SELECT COUNT(*) AS n FROM arkx_api_ledger WHERE user_id = ?').get(userId) as { n: number }
+  assert.equal(ledger.n, 0, 'tidak ada ledger yatim')
+
+  // Bukti aturan pertama masih utuh: top up pertama berikutnya tetap 150→100.
+  const info = db.prepare(
+    "INSERT INTO arkx_api_topup (user_id, amount, amount_total, unique_code, status) VALUES (?, 150000, 150137, 137, 'pending')",
+  ).run(userId)
+  const ok = await adminApi('PATCH', '/api/admin/topup/approve', {
+    provider: 'arkxapi', id: Number(info.lastInsertRowid),
+  })
+  assert.equal(ok.status, 200)
+  assert.equal(ok.data.balance, 100000, 'top up pertama tetap dipotong Rp50rb')
+})
+
+test('kode unik habis → gagal keras, bukan amount_total duplikat diam-diam', () => {
+  const userId = 820004
+  seedUser(userId)
+  const amount = 777000
+  const insert = db.prepare(
+    "INSERT INTO createpulse_topup (user_id, amount, amount_total, unique_code, status) VALUES (?, ?, ?, ?, 'pending')",
+  )
+  db.transaction(() => {
+    for (let code = 100; code <= 999; code++) insert.run(userId, amount, amount + code, code)
+  })()
+  try {
+    assert.throws(() => nextUniqueCode(amount), /Kode unik QRIS habis/)
+  } finally {
+    db.prepare('DELETE FROM createpulse_topup WHERE user_id = ? AND amount = ?').run(userId, amount)
+  }
 })

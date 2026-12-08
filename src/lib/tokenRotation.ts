@@ -1,9 +1,11 @@
 import { useProviderManager, type ProviderId, type ProviderKey } from '@/stores/providerManager'
-import { checkRoboneoBalance, isRoboneoBalanceError, isRoboneoRotatableError, isRoboneoBusyError } from '@/lib/roboneo'
-import { fetchLeonardoBalance } from '@/lib/leonardo'
-import { checkOneOverBalance, extractOneOverUserId, resolveOneOverAccessToken } from '@/lib/oneover'
-import { isNexabotRotatableError } from '@/lib/nexabot'
-import { checkEmixKieKey, emixKieRequiredCredits } from '@/lib/emixKie'
+// Predikat error & tarif kredit tinggal di modul murni yang ringan — JANGAN
+// import klien provider (roboneo/leonardo/oneover/nexabot/emixKie) secara
+// statis di sini: modul ini dipakai shell (backgroundTasks) dan akan menarik
+// semuanya ke bundle awal. Klien provider hanya di-import dinamis di jalur
+// async withTokenRotation, per provider yang benar-benar dipakai.
+import { isRoboneoBalanceError, isRoboneoRotatableError, isRoboneoBusyError, isNexabotRotatableError } from '@/lib/providerErrorPatterns'
+import { emixKieRequiredCredits } from '@/lib/emixKiePricing'
 import { SERVER_KEY, serverKeyEntry } from '@/lib/providerServerKey'
 
 const TOKEN_ERROR_PATTERNS = [
@@ -106,7 +108,7 @@ export interface RotateResult<T> {
  * `allowServerKey` tetap bisa menimpa). Relay yang memutuskan kelayakannya
  * (saldo cukup / admin) dan menolak dengan pesan yang bisa dibaca.
  */
-const SERVER_KEY_PROVIDERS = new Set<ProviderId>(['runninghub'])
+const SERVER_KEY_PROVIDERS = new Set<ProviderId>(['runninghub', 'kie'])
 
 export async function withTokenRotation<T>(
   provider: ProviderId,
@@ -138,7 +140,7 @@ export async function withTokenRotation<T>(
     // Kunci server hanya dipakai kalau member tidak punya kunci sama sekali:
     // mencampurnya dengan rotasi kunci member akan menghabiskan jatah tiket
     // pembayaran untuk percobaan yang tidak perlu.
-    const synthetic: ProviderKey = provider === 'seavi'
+    const synthetic: ProviderKey = provider === 'seavi' || provider === 'kie'
       ? serverKeyEntry(provider)
       : { id: `server-key:${provider}`, key: SERVER_KEY, name: `Kunci server ${provider}`, status: 'active' }
     try {
@@ -171,6 +173,7 @@ export async function withTokenRotation<T>(
     // Pre-check balance for Roboneo tokens before submitting
     if (provider === 'roboneo') {
       try {
+        const { checkRoboneoBalance } = await import('@/lib/roboneo')
         const balanceCheck = await checkRoboneoBalance(nextKey.key)
         if (!balanceCheck.ok) {
           // Like aacreative: if balance check fails, still try the token (it might work)
@@ -222,6 +225,7 @@ export async function withTokenRotation<T>(
       }
     } else if (provider === 'leonardo') {
        try {
+         const { fetchLeonardoBalance } = await import('@/lib/leonardo')
          const balanceResult = await fetchLeonardoBalance(nextKey.key)
          const required = opts?.requiredCredits ?? 0
          if (!balanceResult.ok) {
@@ -251,6 +255,7 @@ export async function withTokenRotation<T>(
        }
       } else if (provider === 'emix' || provider === 'kie') {
         try {
+          const { checkEmixKieKey } = await import('@/lib/emixKie')
           const credit = await checkEmixKieKey(provider, nextKey.key)
           if (credit.ok && typeof credit.balance === 'number') {
             opts?.onKeyChecked?.(nextKey, credit.balance)
@@ -273,6 +278,7 @@ export async function withTokenRotation<T>(
         }
       } else if (provider === 'oneover') {
       try {
+        const { resolveOneOverAccessToken, extractOneOverUserId, checkOneOverBalance } = await import('@/lib/oneover')
         const accessToken = await resolveOneOverAccessToken(nextKey.key)
         const userId = extractOneOverUserId(accessToken)
         const balanceCheck = await checkOneOverBalance(accessToken, userId || undefined)
@@ -368,6 +374,7 @@ export async function withTokenRotation<T>(
           const errMsg = (err.message || '').toLowerCase()
           let freshBalance: number | null = null
           try {
+            const { checkEmixKieKey } = await import('@/lib/emixKie')
             const fresh = await checkEmixKieKey(provider, nextKey.key)
             if (fresh.ok && typeof fresh.balance === 'number') freshBalance = fresh.balance
           } catch { /* abaikan */ }

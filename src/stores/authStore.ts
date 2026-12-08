@@ -33,6 +33,23 @@ interface AuthState {
 
 const TOKEN_KEY = 'arkxmotion_token'
 const REFRESH_KEY = 'arkxmotion_refresh'
+const REQUEST_TIMEOUT_MS = 12000
+
+/** Pesan server harus sampai ke form; jangan ditelan jadi "Network error". */
+async function readErrorMessage(response: Response, fallback: string): Promise<string> {
+  let body: any = null
+  try { body = await response.json() } catch { /* gateway HTML / respons kosong */ }
+  if (body?.error) return String(body.error)
+  if (response.status === 429) return 'Terlalu banyak percobaan. Tunggu beberapa menit lalu coba lagi.'
+  if (response.status >= 500) return `Server sedang bermasalah (HTTP ${response.status}). Coba lagi nanti.`
+  return fallback
+}
+
+function isNetworkError(e: unknown): boolean {
+  if (e instanceof TypeError) return true
+  return typeof DOMException !== 'undefined' && e instanceof DOMException &&
+    (e.name === 'TimeoutError' || e.name === 'AbortError')
+}
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
@@ -49,16 +66,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
       })
+      if (!response.ok) return { error: await readErrorMessage(response, 'Login failed') }
       const data = await response.json()
-      if (!response.ok) return { error: data.error || 'Login failed' }
+      if (!data?.token) return { error: 'Respons login tidak valid. Coba lagi.' }
       localStorage.setItem(TOKEN_KEY, data.token)
       if (data.refreshToken) localStorage.setItem(REFRESH_KEY, data.refreshToken)
       set({ user: data.user, token: data.token, refreshToken: data.refreshToken ?? null, isAuthenticated: true })
       return {}
-    } catch {
-      return { error: 'Network error. Please try again.' }
+    } catch (e) {
+      const timeout = typeof DOMException !== 'undefined' && e instanceof DOMException && e.name === 'TimeoutError'
+      return { error: timeout
+        ? 'Koneksi ke server timeout. Coba lagi beberapa saat.'
+        : isNetworkError(e)
+          ? 'Tidak bisa terhubung ke server. Periksa koneksi lalu coba lagi.'
+          : 'Network error. Please try again.' }
     }
   },
 
@@ -67,10 +91,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const response = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, name, referral_code: referralCode?.trim() || undefined })
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password, name, referral_code: referralCode?.trim() || undefined }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
       })
+      if (!response.ok) return { error: await readErrorMessage(response, 'Registration failed') }
       const data = await response.json()
-      if (!response.ok) return { error: data.error || 'Registration failed' }
       return { needsApproval: data.needsApproval !== false, paymentToken: data.paymentToken ?? null, addonLinked: data.addonLinked === true }
     } catch {
       return { error: 'Network error. Please try again.' }
@@ -92,9 +117,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const rt = get().refreshToken || localStorage.getItem(REFRESH_KEY)
     if (!rt) return false
     try {
-      const res = await fetch('/api/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: rt }) })
+      const res = await fetch('/api/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: rt }), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
       if (!res.ok) return false
       const data = await res.json()
+      if (!data?.token) return false
       localStorage.setItem(TOKEN_KEY, data.token)
       set({ token: data.token, isAuthenticated: true })
       return true
@@ -114,7 +140,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const token = localStorage.getItem(TOKEN_KEY)
     if (!token) { set({ isLoading: false, isAuthenticated: false }); return }
     try {
-      const response = await fetch('/api/auth/me', { headers: { 'Authorization': `Bearer ${token}` } })
+      const response = await fetch('/api/auth/me', { headers: { 'Authorization': `Bearer ${token}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
       if (response.ok) {
         const data = await response.json()
         set({ user: data.user, isAuthenticated: true, isLoading: false })
@@ -127,7 +153,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         const ok = await get().refresh()
         if (ok) {
           const tok2 = localStorage.getItem(TOKEN_KEY)!
-          const r2 = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${tok2}` } })
+          const r2 = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${tok2}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
           if (r2.ok) {
             const d2 = await r2.json()
             set({ user: d2.user, token: tok2, isAuthenticated: true, isLoading: false })
@@ -138,9 +164,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       localStorage.removeItem(TOKEN_KEY)
       localStorage.removeItem(REFRESH_KEY)
       set({ user: null, token: null, refreshToken: null, isAuthenticated: false, isLoading: false })
-    } catch {
+    } catch (e) {
+      // Gangguan jaringan/timeout bukan bukti sesi tidak sah — jangan
+      // melempar user keluar kalau server sedang lambat atau-down sejenak.
+      if (isNetworkError(e)) { set({ isLoading: false, isAuthenticated: !!token }); return }
       localStorage.removeItem(TOKEN_KEY)
-      set({ user: null, token: null, isAuthenticated: false, isLoading: false })
+      localStorage.removeItem(REFRESH_KEY)
+      set({ user: null, token: null, refreshToken: null, isAuthenticated: false, isLoading: false })
     }
   }
 }))

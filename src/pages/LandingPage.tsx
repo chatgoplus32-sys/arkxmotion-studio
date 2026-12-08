@@ -33,6 +33,9 @@ interface ProviderPrices {
     min_topup: number
     packages?: { slug: string; label: string; price: number; tokens?: number }[]
   }
+  dirghi?: { name: string; min_topup: number; price_range: { min: number; max: number } }
+  kie?: { name: string; min_topup: number; flat_generate: number }
+  clipper?: { name: string; min_topup: number; price_per_clip: number }
 }
 
 /** Nama halaman di log → label yang dibaca manusia. */
@@ -81,7 +84,8 @@ const NAV = [
  * langganan dulu sebelum bisa dipakai) — lihat MENU_HIDDEN_PROVIDERS di
  * src/pages/Providers.tsx. Hapus dari sini kalau MarkasTools dihidupkan lagi.
  */
-const SUSPENDED_PROVIDERS = new Set(['markastools'])
+// RunningHub KOID: dikeluarkan dari hitungan/marquee landing sampai hidup lagi.
+const SUSPENDED_PROVIDERS = new Set(['markastools', 'runninghub'])
 
 /** Warna titik tiap provider (diputar sesuai urutan agar tetap konsisten). */
 const PROVIDER_DOTS = [
@@ -155,14 +159,18 @@ const features: FeatureItem[] = [
   {
     title: 'AI Upscaler',
     desc: 'Upscale 4K + enhance detail dengan Magnific, Leonardo & Topaz.',
-    icon: 'M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z M10 10a3 3 0 106 0 3 3 0 00-6 0z',
+    // Ikon "maximize" (perbesar) — dulu kaca pembesar (search), yang
+    // membingungkan karena bukan fitur pencarian.
+    icon: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7 7',
     gradient: 'from-cyan-500/20 to-blue-500/10',
     to: '/generate/upscaler',
   },
   {
     title: 'Virtual Try-On',
     desc: 'Pakai outfit dan aksesori digital ke foto model — untuk katalog dan lookbook.',
-    icon: 'M16 7l4 3-4 3M8 7L4 10l4 3M14 4l-4 16',
+    // Ikon "shirt" — dulu kurung kode (</>), yang tidak ada hubungannya
+    // dengan pakaian.
+    icon: 'M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z',
     gradient: 'from-fuchsia-500/20 to-pink-500/10',
     to: '/generate/virtual-tryon',
     pro: true,
@@ -178,6 +186,7 @@ const features: FeatureItem[] = [
   {
     title: 'Voice Over & Avatar',
     desc: 'Avatar AI bicara dengan suara pilihanmu — untuk konten dan penjelasan produk.',
+    // Ikon "mic" (lucide) — sudah benar untuk voice over.
     icon: 'M19 10v2a7 7 0 01-14 0v-2a7 7 0 0114 0zM12 19v3m-4 0h8',
     gradient: 'from-sky-500/20 to-cyan-500/10',
     to: '/generate/voice-over',
@@ -188,13 +197,15 @@ const features: FeatureItem[] = [
     desc: 'Edit video, UGC Pro dan auto-motion dalam satu studio AI (Gemini Tools).',
     icon: 'M11 3H4a1 1 0 00-1 1v16a1 1 0 001 1h16a1 1 0 001-1v-7M18.5 2.5a2.12 2.12 0 013 3L12 15l-4 1 1-4 9.5-9.5z',
     gradient: 'from-cyan-500/20 to-blue-500/10',
-    to: '/generate/auto-motion',
+    to: '/generate/video-edit',
     pro: true,
   },
   {
     title: 'Watermark Remover',
     desc: 'Hapus watermark dari video milikmu sendiri, termasuk dari sumber lain.',
-    icon: 'M4 4h16v16H4zM8 12l3 3 5-6',
+    // Ikon "eraser" (penghapus) — dulu kotak + centang, yang terbaca
+    // sebagai "selesai/terverifikasi", bukan menghapus.
+    icon: 'm7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21M22 21H7m5 11 9 9',
     gradient: 'from-teal-500/20 to-emerald-500/10',
     to: '/generate/watermark-remover',
   },
@@ -233,7 +244,7 @@ const buildPricing = (p: MemberPricing): PricingPlan[] => [
     was: p.originalFee > p.fee ? rp(p.originalFee) : undefined,
     saving: p.originalFee > p.fee ? `Hemat ${rp(p.originalFee - p.fee)}` : undefined,
     sub: 'sekali bayar · permanen',
-    features: ['Semua fitur AI terbuka', 'Motion, I2V & image editing', 'Virtual Try-On, AI Music, Voice Over, ARKX AUTO Studio & ARKX AUTO Motion', 'Semua provider & routing otomatis', 'Support WA 1 jam', 'Token generate dibayar terpisah'],
+    features: ['Semua fitur AI terbuka', 'Motion, I2V & image editing', 'Virtual Try-On, AI Music, Voice Over & ARKX AUTO Studio', 'Semua provider & routing otomatis', 'Support WA 1 jam', 'Token generate dibayar terpisah'],
     cta: 'Daftar Pro',
     highlight: true,
     to: '/register',
@@ -242,14 +253,14 @@ const buildPricing = (p: MemberPricing): PricingPlan[] => [
     name: 'Upgrade Member Lama',
     price: rp(p.proFee),
     sub: 'upgrade sekali bayar · permanen',
-    features: ['Khusus akun yang sudah terdaftar', 'Buka ARKX AUTO Studio, ARKX AUTO Motion, Gemini Tools, AI Song Cover & H3 Music Avatar', 'Fitur AI lain tetap terbuka', 'Sekali bayar · permanen', 'Token generate dibayar terpisah'],
+    features: ['Khusus akun yang sudah terdaftar', 'Buka ARKX AUTO Studio, Gemini Tools, AI Song Cover & H3 Music Avatar', 'Fitur AI lain tetap terbuka', 'Sekali bayar · permanen', 'Token generate dibayar terpisah'],
     cta: 'Login & Upgrade',
     highlight: false,
     to: '/login',
   },
   {
     name: 'Token Generate',
-    price: 'Mulai Rp 10.000',
+    price: 'Mulai Rp 3.400',
     sub: 'top up sesuai pemakaian',
     features: ['Token tiap provider terpisah', 'Cek balance real-time', 'Auto-fallback saat token habis', 'Top up via QRIS'],
     cta: 'Lihat Harga Provider',
@@ -259,11 +270,11 @@ const buildPricing = (p: MemberPricing): PricingPlan[] => [
 ]
 
 const buildFaqs = (p: MemberPricing) => [
-  { q: 'Apa itu ARKXMotion Studio?', a: `Platform all-in-one untuk generate video AI. Satu dashboard untuk akses ${PROVIDER_COUNT} provider — Roboneo, RunningHub, CreatePulse, NexaBot, Seavi, Freebeat AI, G5 AI Studio, Leonardo, OneOver, Framia, Magnific, Wavespeed, Shotstack, Creatomate dan lainnya — dengan token rotation & routing otomatis.` },
-  { q: 'Bagaimana sistem token & credits?', a: 'Saldo CreatePulse, NexaBot, dan Seavi diisi lewat halaman Saldo Layanan. Provider lain (Roboneo, Framia, dll.) memakai kunci milikmu sendiri — top up-nya diajukan lewat Top Up Manual dan terverifikasi otomatis begitu pembayaran masuk. Sistem cek balance realtime sebelum generate dan auto-fallback ke kunci/token lain jika habis atau error.' },
-  { q: 'Apakah ada watermark?', a: 'ARKXMotion Studio tidak menambahkan watermark ke hasil generate. Tool Watermark Remover juga tersedia untuk video dari sumber lain - termasuk fitur Pro.' },
-  { q: `Saya sudah punya akun, apa tetap bayar ${rp(p.fee)}?`, a: `Tidak. Harga join ${rp(p.fee)} untuk pendaftar baru. Member lama cukup upgrade ${rp(p.proFee)} sekali bayar untuk membuka ARKX AUTO Studio, ARKX AUTO Motion, Gemini Tools, AI Song Cover, dan H3 Music Avatar — fitur AI lainnya tetap terbuka tanpa upgrade. Biaya token generate tetap terpisah sesuai pemakaian.` },
-  { q: 'Apa saja yang terbuka setelah jadi Pro?', a: 'Pendaftar baru yang join Pro langsung mendapat semua fitur AI. Member lama yang upgrade membuka lima fitur premium: ARKX AUTO Studio, ARKX AUTO Motion, Gemini Tools, AI Song Cover, dan H3 Music Avatar. Sekali bayar, tanpa biaya bulanan.' },
+  { q: 'Apa itu ARKXMotion Studio?', a: `Platform all-in-one untuk generate video AI. Satu dashboard untuk akses ${PROVIDER_COUNT} provider — Dirghi Studio, Kie AI, Clipper, Roboneo, CreatePulse, NexaBot, Seavi, PosBot, G5 AI Studio, Leonardo, OneOver, Framia, Magnific, Wavespeed, Shotstack, Creatomate dan lainnya — dengan token rotation & routing otomatis.` },
+  { q: 'Bagaimana sistem token & credits?', a: 'Saldo CreatePulse, NexaBot, Seavi, PosBot, Kie AI, Dirghi Studio, dan Clipper diisi lewat halaman Saldo Layanan dengan QRIS dan terverifikasi otomatis begitu pembayaran masuk. Provider lain (Roboneo, Framia, dll.) memakai kunci milikmu sendiri. Sistem cek balance realtime sebelum generate dan auto-fallback ke kunci/token lain jika habis atau error.' },
+  { q: 'Apakah ada watermark?', a: 'ARKXMotion Studio tidak menambahkan watermark ke hasil generate. Tool Watermark Remover juga tersedia untuk video dari sumber lain.' },
+  { q: `Saya sudah punya akun, apa tetap bayar ${rp(p.fee)}?`, a: `Tidak. Harga join ${rp(p.fee)} untuk pendaftar baru. Member lama cukup upgrade ${rp(p.proFee)} sekali bayar untuk membuka ARKX AUTO Studio, ARKX Animasi, dan Gemini Tools — fitur AI lainnya tetap terbuka tanpa upgrade. Biaya token generate tetap terpisah sesuai pemakaian.` },
+  { q: 'Apa saja yang terbuka setelah jadi Pro?', a: 'Pendaftar baru yang join Pro langsung mendapat semua fitur AI. Member lama yang upgrade membuka tiga fitur premium: ARKX AUTO Studio, ARKX Animasi, dan Gemini Tools. Sekali bayar, tanpa biaya bulanan.' },
 ]
 
 /** Pita film dekoratif — perforasi berulang, dipakai di banner CTA bawah. */
@@ -304,15 +315,60 @@ export default function LandingPage() {
   })
   const pricing = buildPricing(memberPricing)
   const faqs = buildFaqs(memberPricing)
+  // Kartu statistik komunitas: jumlah kartu berubah kalau endpoint statistik
+  // gagal dimuat — grid menyesuaikan supaya tidak ada kolom kosong (dulu
+  // 4 kolom dengan 2 kartu saat stats null, setengah baris kosong).
+  const communityStats = [
+    stats?.videos != null && { label: 'Video AI selesai dibuat', value: formatPublicCount(stats.videos) },
+    stats?.active_users != null && { label: 'Kreator yang sudah generate', value: String(stats.active_users) },
+    { label: 'Provider AI terhubung', value: String(PROVIDER_COUNT) },
+    { label: 'Respon support WA', value: '< 1 jam' },
+  ].filter(Boolean) as { label: string; value: string }[]
   // CTA WhatsApp mengambang baru muncul setelah visitor melewati hero supaya
   // tidak menutupi CTA utama saat first impression.
   const [showWaFab, setShowWaFab] = useState(false)
+  // Sembunyikan juga saat footer ATAU closing CTA terlihat — tombol fixed di
+  // pojok kanan bawah sebelumnya menutupi tautan footer dan tombol CTA
+  // penutup (full-width di HP, jadi tepinya tertutup tombol ini).
+  const [footerVisible, setFooterVisible] = useState(false)
+  const [ctaVisible, setCtaVisible] = useState(false)
+  // Sembunyikan selama visitor aktif menggulir — di HP tombol ini sempat
+  // menutupi tepi kartu demo dan galeri saat menggulir; muncul lagi 700 ms
+  // setelah guliran berhenti.
+  const [scrolling, setScrolling] = useState(false)
 
   useEffect(() => {
-    const onScroll = () => setShowWaFab(window.scrollY > 600)
+    const footer = document.getElementById('site-footer')
+    const cta = document.getElementById('closing-cta')
+    const targets = [footer, cta].filter((el): el is HTMLElement => el !== null)
+    if (targets.length === 0) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.target.id === 'site-footer') setFooterVisible(entry.isIntersecting)
+          if (entry.target.id === 'closing-cta') setCtaVisible(entry.isIntersecting)
+        }
+      },
+      { rootMargin: '0px 0px -8px 0px' },
+    )
+    targets.forEach((el) => observer.observe(el))
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    let timer: number | undefined
+    const onScroll = () => {
+      setShowWaFab(window.scrollY > 600)
+      setScrolling(true)
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setScrolling(false), 700)
+    }
     onScroll()
     window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.clearTimeout(timer)
+    }
   }, [])
 
   // FAQPage JSON-LD: pertanyaan & jawaban diambil dari daftar faqs yang sama
@@ -366,6 +422,10 @@ export default function LandingPage() {
   }, [])
 
   // Menu tengah menandai section yang sedang dibaca, bukan sekadar diklik.
+  // Aktif = section yang dilintasi garis baca (38% tinggi viewport). Begitu
+  // visitor menggulir melewati section terakhir (Komunitas) ke FAQ/footer,
+  // tidak ada lagi item yang aktif — dulu override "paling bawah" memaksa
+  // Komunitas tetap ber-underline padahal visitor sudah di FAQ/footer.
   useEffect(() => {
     const els = NAV.map((n) => document.getElementById(n.id)).filter(Boolean) as HTMLElement[]
     els.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
@@ -374,10 +434,14 @@ export default function LandingPage() {
     const cek = () => {
       frame = 0
       const garis = window.innerHeight * 0.38
-      let id = els[0].id
-      for (const el of els) if (el.getBoundingClientRect().top <= garis) id = el.id
-      const palingBawah = window.innerHeight + window.scrollY >= document.body.scrollHeight - 4
-      setAktif(palingBawah ? els[els.length - 1].id : id)
+      let id = ''
+      for (const el of els) {
+        const rect = el.getBoundingClientRect()
+        if (rect.top <= garis && rect.bottom > garis) id = el.id
+      }
+      // Di atas semua section (paling atas halaman) tandai Beranda.
+      if (!id && window.scrollY < 80) id = els[0].id
+      setAktif(id)
     }
     const onScroll = () => { if (!frame) frame = requestAnimationFrame(cek) }
     window.addEventListener('scroll', onScroll, { passive: true })
@@ -472,7 +536,9 @@ export default function LandingPage() {
           <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(120,190,255,0.05)_1px,transparent_1px),linear-gradient(to_bottom,rgba(120,190,255,0.05)_1px,transparent_1px)] bg-[size:56px_56px] [mask-image:radial-gradient(ellipse_75%_55%_at_50%_0%,black_65%,transparent_105%)]" />
         </div>
 
-        <div className="mx-auto grid max-w-[1240px] items-start gap-10 px-5 sm:px-6 lg:grid-cols-[1.02fr_0.98fr] lg:gap-8">
+        {/* Kolom kiri dipusatkan vertikal terhadap gambar kanan — sebelumnya
+            items-start + gambar 720px membuat kiri-bawah hero kosong. */}
+        <div className="mx-auto grid max-w-[1240px] items-center gap-10 px-5 sm:px-6 lg:grid-cols-[1.02fr_0.98fr] lg:gap-8">
           <div className="relative z-10">
             <div className="flex items-center">
               <img src="/landing/arkx-logo-brand.webp" alt="ARKX Motion Studio" width={640} height={214} className="h-9 w-auto object-contain drop-shadow-[0_0_16px_rgba(0,198,255,0.4)]" />
@@ -537,8 +603,9 @@ export default function LandingPage() {
             </div>
           </div>
 
-          {/* Seni hero + mockup laptop */}
-          <div className="relative flex flex-col lg:block lg:min-h-[720px]">
+          {/* Seni hero + mockup laptop — tinggi disamakan dengan isi kolom kiri
+              (~620px) supaya tidak ada ruang kosong besar di bawah teks. */}
+          <div className="relative flex flex-col lg:block lg:min-h-[620px]">
             <div className="relative h-[300px] overflow-hidden rounded-[28px] border border-cyan-400/20 shadow-[0_0_60px_rgba(0,102,255,0.25)] sm:h-[360px] lg:absolute lg:inset-0 lg:h-auto">
               {/* 3 ukuran (480/800/1024): kolom hero di layar besar ~560px dan
                   300–360px di ponsel, jadi 480px sudah cukup untuk DPR 1–2;
@@ -592,29 +659,6 @@ export default function LandingPage() {
                 </div>
               </div>
             ))}
-          </div>
-        </div>
-      </section>
-
-      {/* ===================== E. BOTTOM CTA BANNER ===================== */}
-      <section className="px-5 py-10 sm:px-6 sm:py-14">
-        <div className="relative mx-auto max-w-[1240px] overflow-hidden rounded-[26px] border border-cyan-400/35 bg-gradient-to-br from-[#0A1128] via-[#0b1430] to-[#120a2a] p-6 shadow-[0_0_54px_rgba(0,102,255,0.22)] sm:p-9">
-          <div className="pointer-events-none absolute inset-x-0 -top-2 opacity-25"><FilmStrip /></div>
-          <div className="pointer-events-none absolute inset-x-0 -bottom-2 opacity-25"><FilmStrip /></div>
-          <div className="pointer-events-none absolute -right-10 -top-10 h-48 w-48 rounded-full bg-[#8B5CF6]/25 blur-[70px]" />
-          <div className="pointer-events-none absolute -left-10 bottom-0 h-48 w-48 rounded-full bg-[#00F0FF]/15 blur-[70px]" />
-
-          <div className="relative flex flex-col items-center justify-between gap-6 md:flex-row">
-            <h2 className="max-w-[560px] text-[24px] font-black italic leading-tight tracking-tight sm:text-[32px]">
-              Wujudkan Ide Kreatifmu<br className="hidden sm:block" /> Bersama <span className="bg-gradient-to-r from-cyan-200 to-[#00F0FF] bg-clip-text text-transparent">ARKXMOTION STUDIO</span>
-            </h2>
-            <Link to="/register" className={`${ctaUtama} w-full text-center md:w-auto`}>
-              <Rocket className="h-[18px] w-[18px]" />
-              <span className="text-left leading-tight">
-                Daftar Sekarang
-                <span className="block text-[11px] font-semibold text-white/70">& Dapatkan Akses Fitur Lengkap!</span>
-              </span>
-            </Link>
           </div>
         </div>
       </section>
@@ -744,7 +788,7 @@ export default function LandingPage() {
               <h3 className="text-[18px] font-bold sm:text-[22px]">Untuk kreator yang butuh cepat — bukan ribet</h3>
               <p className="mt-2 text-[13px] leading-relaxed text-white/55 sm:text-sm">Template workflow siap pakai, history & gallery terpusat, download sekali klik. Fokus ke ide, biar sistem urus teknis.</p>
               <ul className="mt-5 space-y-2.5 text-[13px] sm:text-sm">
-                {['Kling V3 Pro, Wan & RoboNeo — pilih sesuai budget', 'Background polling — tutup tab tetap jalan', 'Auto retry & fallback provider', 'Gallery + logs + credits ter-track rapi'].map((t) => (
+                {['Kling V3 Pro, Wan & RoboNeo — pilih sesuai budget', 'Background polling — pindah menu/tab proses tetap jalan', 'Auto retry & fallback provider', 'Gallery + logs + credits ter-track rapi'].map((t) => (
                   <li key={t} className="flex items-center gap-2.5 text-white/70">
                     <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-cyan-400/25 bg-cyan-400/10 text-[11px] text-cyan-300">✓</span>{t}
                   </li>
@@ -825,7 +869,7 @@ export default function LandingPage() {
                     <div className="mt-1 text-[18px] font-black tracking-tight">{rp(pkg.price)}</div>
                     <div className="text-[11px] text-white/65">
                       {hanyaBooster
-                        ? `${NEXABOT_BOOSTER_COMING_SOON ? 'Coming soon · ' : ''}NexaDance 3.0 (20 detik 720p), Omni Flash 1.2 & GPT Image tanpa batas · mode lain tetap per generate`
+                        ? `${NEXABOT_BOOSTER_COMING_SOON ? 'Coming soon · ' : ''}Omni Flash 1.2 & GPT Image tanpa batas · mode lain tetap per generate`
                         : `Generate semua mode tanpa batas selama ${pkg.days} hari`}
                     </div>
                   </div>
@@ -851,6 +895,36 @@ export default function LandingPage() {
                     <div className="text-[11px] text-white/65">1 token dipakai per generate · min top up {rp(providerPrices.seavi.min_topup)}</div>
                   </div>
                 )}
+                {providerPrices.dirghi && (
+                  <div className="rounded-xl border border-white/10 bg-black/25 p-4">
+                    <div className="text-[13px] font-semibold text-white/80">{providerPrices.dirghi.name}</div>
+                    <div className="mt-1 text-[18px] font-black tracking-tight">
+                      {rp(providerPrices.dirghi.price_range.min)} – {rp(providerPrices.dirghi.price_range.max)}
+                      <span className="text-[11px] font-normal text-white/65"> /generate</span>
+                    </div>
+                    <div className="text-[11px] text-white/65">Motion Control & image-to-video · min top up {rp(providerPrices.dirghi.min_topup)}</div>
+                  </div>
+                )}
+                {providerPrices.kie && (
+                  <div className="rounded-xl border border-white/10 bg-black/25 p-4">
+                    <div className="text-[13px] font-semibold text-white/80">{providerPrices.kie.name}</div>
+                    <div className="mt-1 text-[18px] font-black tracking-tight">
+                      {rp(providerPrices.kie.flat_generate)}
+                      <span className="text-[11px] font-normal text-white/65"> /generate</span>
+                    </div>
+                    <div className="text-[11px] text-white/65">Motion Control semua model · min top up {rp(providerPrices.kie.min_topup)}</div>
+                  </div>
+                )}
+                {providerPrices.clipper && (
+                  <div className="rounded-xl border border-white/10 bg-black/25 p-4">
+                    <div className="text-[13px] font-semibold text-white/80">{providerPrices.clipper.name}</div>
+                    <div className="mt-1 text-[18px] font-black tracking-tight">
+                      {rp(providerPrices.clipper.price_per_clip)}
+                      <span className="text-[11px] font-normal text-white/65"> /clip</span>
+                    </div>
+                    <div className="text-[11px] text-white/65">Potong video panjang jadi clip · min top up {rp(providerPrices.clipper.min_topup)}</div>
+                  </div>
+                )}
               </div>
             ) : (
               <p className="text-[13px] leading-relaxed text-white/60">
@@ -869,28 +943,23 @@ export default function LandingPage() {
       {/* Testimoni dulu kutipan fiktif ("Riko", "Sinta", "Faezya Cell") yang
           tidak pernah dikirim user mana pun — berisiko false claim di iklan.
           Diganti angka pemakaian asli dari log platform. */}
-      <section id="komunitas" className="scroll-mt-24 px-5 py-12 sm:px-6 sm:py-14">
+      <section id="komunitas" className="scroll-mt-24 px-5 py-10 sm:px-6 sm:py-12">
         <div className="mx-auto max-w-[1240px]">
-          <div className="mb-7 text-center">
+          <div className="mb-6 text-center">
             <h2 className="text-[22px] font-black italic tracking-tight sm:text-[28px]">Komunitas <span className="bg-gradient-to-r from-cyan-200 to-[#00F0FF] bg-clip-text text-transparent">Kreatif</span></h2>
             <p className="mt-2 text-[13.5px] text-white/50">Bukan klaim papan bintang — ini angka pemakaian asli dari log platform, diperbarui otomatis.</p>
           </div>
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              stats?.videos != null && { label: 'Video AI selesai dibuat', value: formatPublicCount(stats.videos) },
-              stats?.active_users != null && { label: 'Kreator yang sudah generate', value: String(stats.active_users) },
-              { label: 'Provider AI terhubung', value: String(PROVIDER_COUNT) },
-              { label: 'Respon support WA', value: '< 1 jam' },
-            ].filter(Boolean).map((s) => (
-              <div key={s!.label} className={`rounded-2xl ${glass} p-5 text-center transition hover:border-cyan-300/40`}>
-                <div className="text-[28px] font-black tracking-tight text-white sm:text-[32px]">{s!.value}</div>
-                <div className="mt-1 text-[12px] text-white/60 sm:text-[13px]">{s!.label}</div>
+          <div className={`grid gap-3.5 sm:grid-cols-2 ${communityStats.length >= 4 ? 'lg:grid-cols-4' : 'lg:mx-auto lg:max-w-[640px]'}`}>
+            {communityStats.map((s) => (
+              <div key={s.label} className={`rounded-2xl ${glass} p-5 text-center transition hover:border-cyan-300/40`}>
+                <div className="text-[28px] font-black tracking-tight text-white sm:text-[32px]">{s.value}</div>
+                <div className="mt-1 text-[12px] text-white/60 sm:text-[13px]">{s.label}</div>
               </div>
             ))}
           </div>
 
           {stats?.top_pages && stats.top_pages.length > 0 && (
-            <div className="mx-auto mt-5 max-w-[640px] rounded-2xl border border-cyan-400/15 bg-white/[0.03] px-5 py-4">
+            <div className="mx-auto mt-4 max-w-[640px] rounded-2xl border border-cyan-400/15 bg-white/[0.03] px-5 py-4">
               <p className="text-center text-[13px] leading-relaxed text-white/65 sm:text-sm">
                 Tool paling sering dipakai komunitas:{' '}
                 {stats.top_pages.map((t, i) => (
@@ -904,15 +973,15 @@ export default function LandingPage() {
             </div>
           )}
 
-          <div className="mt-6 text-center">
+          <div className="mt-5 text-center">
             <a href={WA_COMMUNITY_URL} target="_blank" rel="noopener noreferrer" className={`${ctaUtama} mx-auto`}>
               <Rocket className="h-[18px] w-[18px]" />
               Gabung Saluran via WhatsApp
             </a>
-            <p className="mt-3 break-all text-[11px] text-white/55">
-              Ikuti saluran ARKXMOTION STUDIO di WhatsApp:{' '}
-              <a href={WA_COMMUNITY_URL} target="_blank" rel="noopener noreferrer" className="break-all text-cyan-300 hover:underline">
-                whatsapp.com/channel/0029Vb9HqCB3wtb4NTdsId1U
+            <p className="mt-3 text-[11px] text-white/55">
+              Ikuti saluran resmi kami di WhatsApp:{' '}
+              <a href={WA_COMMUNITY_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-cyan-300 hover:underline">
+                Saluran WhatsApp ARKXMOTION STUDIO
               </a>
             </p>
           </div>
@@ -949,19 +1018,76 @@ export default function LandingPage() {
           </div>
         </div>
       </section>
+
+      {/* ===================== E. CLOSING CTA ===================== */}
+      {/* Banner ini dulu di tengah halaman (tepat setelah value props) sehingga
+          halaman berakhir mendadak di FAQ tanpa ajakan penutup. Sekarang jadi
+          closing CTA terakhir sebelum footer. */}
+      <section id="closing-cta" className="px-5 py-10 sm:px-6 sm:py-14">
+        <div className="relative mx-auto max-w-[1240px] overflow-hidden rounded-[26px] border border-cyan-400/35 bg-gradient-to-br from-[#0A1128] via-[#0b1430] to-[#120a2a] p-6 shadow-[0_0_54px_rgba(0,102,255,0.22)] sm:p-9">
+          <div className="pointer-events-none absolute inset-x-0 -top-2 opacity-25"><FilmStrip /></div>
+          <div className="pointer-events-none absolute inset-x-0 -bottom-2 opacity-25"><FilmStrip /></div>
+          <div className="pointer-events-none absolute -right-10 -top-10 h-48 w-48 rounded-full bg-[#8B5CF6]/25 blur-[70px]" />
+          <div className="pointer-events-none absolute -left-10 bottom-0 h-48 w-48 rounded-full bg-[#00F0FF]/15 blur-[70px]" />
+
+          <div className="relative flex flex-col items-center justify-between gap-6 md:flex-row">
+            <h2 className="max-w-[560px] text-[24px] font-black italic leading-tight tracking-tight sm:text-[32px]">
+              Wujudkan Ide Kreatifmu<br className="hidden sm:block" /> Bersama <span className="bg-gradient-to-r from-cyan-200 to-[#00F0FF] bg-clip-text text-transparent">ARKXMOTION STUDIO</span>
+            </h2>
+            <Link to="/register" className={`${ctaUtama} w-full text-center md:w-auto`}>
+              <Rocket className="h-[18px] w-[18px]" />
+              <span className="text-left leading-tight">
+                Daftar Sekarang
+                <span className="block text-[11px] font-semibold text-white/70">& Dapatkan Akses Fitur Lengkap!</span>
+              </span>
+            </Link>
+          </div>
+        </div>
+      </section>
       </main>
 
-      <footer className="border-t border-white/5 px-5 py-10 sm:px-6">
-        <div className="mx-auto flex max-w-[1240px] flex-col items-center justify-between gap-4 sm:flex-row">
-          <div className="flex items-center gap-4">
+      <footer id="site-footer" className="border-t border-white/5 px-5 pb-10 pt-12 sm:px-6">
+        <div className="mx-auto grid max-w-[1240px] gap-8 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
             <img src="/landing/arkx-logo-brand.webp" alt="ARKX Motion Studio" width={640} height={214} className="h-8 w-auto object-contain" />
-            <span className="hidden text-xs text-white/60 sm:inline">© 2026 • AI video generation platform</span>
+            <p className="mt-3 max-w-[260px] text-[12px] leading-relaxed text-white/50">
+              Platform kreatif AI all-in-one: video, animasi, film, musik & konten kreatif — {PROVIDER_COUNT} provider dalam satu dashboard.
+            </p>
+            <p className="mt-3 text-[11px] text-white/40">© 2026 ARKXMotion Studio</p>
           </div>
-          <div className="flex items-center gap-5 text-[11px] sm:text-xs">
-            <a href="#features" className="text-white/65 transition hover:text-white">Fitur</a>
-            <a href="#pricing" className="text-white/65 transition hover:text-white">Harga</a>
-            <a href="#faq" className="text-white/65 transition hover:text-white">FAQ</a>
-            <Link to="/login" className="text-white/65 transition hover:text-white">Login</Link>
+          <nav aria-label="Navigasi landing">
+            <div className="text-[11px] font-bold uppercase tracking-widest text-white/40">Navigasi</div>
+            <ul className="mt-3 space-y-2 text-[13px]">
+              <li><a href="#features" className="text-white/65 transition hover:text-white">Fitur</a></li>
+              <li><a href="#showcase" className="text-white/65 transition hover:text-white">Karya</a></li>
+              <li><a href="#pricing" className="text-white/65 transition hover:text-white">Harga</a></li>
+              <li><a href="#faq" className="text-white/65 transition hover:text-white">FAQ</a></li>
+            </ul>
+          </nav>
+          <nav aria-label="Legal">
+            <div className="text-[11px] font-bold uppercase tracking-widest text-white/40">Legal</div>
+            <ul className="mt-3 space-y-2 text-[13px]">
+              <li><Link to="/terms" className="text-white/65 transition hover:text-white">Syarat Layanan</Link></li>
+              <li><Link to="/privacy" className="text-white/65 transition hover:text-white">Kebijakan Privasi</Link></li>
+              <li><Link to="/register" className="text-white/65 transition hover:text-white">Daftar Pro</Link></li>
+              <li><Link to="/login" className="text-white/65 transition hover:text-white">Login</Link></li>
+            </ul>
+          </nav>
+          <div>
+            <div className="text-[11px] font-bold uppercase tracking-widest text-white/40">Kontak</div>
+            <ul className="mt-3 space-y-2 text-[13px]">
+              <li>
+                <a href={WA_ADMIN_URL} target="_blank" rel="noopener noreferrer" className="text-white/65 transition hover:text-white">
+                  Chat Admin di WhatsApp
+                </a>
+                <span className="block text-[11px] text-white/40">Respon &lt; 1 jam</span>
+              </li>
+              <li>
+                <a href={WA_COMMUNITY_URL} target="_blank" rel="noopener noreferrer" className="text-white/65 transition hover:text-white">
+                  Saluran WhatsApp ARKXMOTION STUDIO
+                </a>
+              </li>
+            </ul>
           </div>
         </div>
       </footer>
@@ -973,7 +1099,7 @@ export default function LandingPage() {
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Chat admin di WhatsApp (tab baru)"
-        className={`fixed bottom-5 right-5 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] font-semibold text-white shadow-[0_8px_28px_rgba(37,211,102,0.45)] transition-all duration-300 hover:scale-105 hover:bg-[#20bd5a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25D366] sm:bottom-6 sm:right-6 sm:h-auto sm:w-auto sm:gap-2 sm:py-3 sm:pl-4 sm:pr-5 ${showWaFab ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'}`}
+        className={`fixed bottom-5 right-5 z-50 flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] font-semibold text-white shadow-[0_8px_28px_rgba(37,211,102,0.45)] transition-all duration-300 hover:scale-105 hover:bg-[#20bd5a] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#25D366] sm:bottom-6 sm:right-6 sm:h-auto sm:w-auto sm:gap-2 sm:py-3 sm:pl-4 sm:pr-5 ${showWaFab && !footerVisible && !ctaVisible && !scrolling ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-3 opacity-0'}`}
       >
         <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden="true">
           <path d="M12.04 2a9.9 9.9 0 0 0-8.51 14.93L2 22l5.22-1.49A9.9 9.9 0 1 0 12.04 2Zm0 1.8a8.1 8.1 0 1 1-4.13 15.06l-.3-.18-3.1.89.9-3.02-.2-.31A8.1 8.1 0 0 1 12.04 3.8Zm-3.1 4.06c-.17 0-.45.06-.68.31-.24.24-.9.88-.9 2.14 0 1.25.91 2.46 1.04 2.63.13.17 1.79 2.86 4.45 3.89 2.19.85 2.63.7 3.1.65.48-.04 1.53-.63 1.75-1.23.21-.61.21-1.13.15-1.24-.06-.11-.24-.17-.5-.3-.26-.13-1.53-.76-1.77-.85-.24-.09-.41-.13-.59.13-.17.26-.68.85-.83 1.02-.15.18-.31.2-.57.07-.26-.13-1.1-.4-2.1-1.29-.77-.69-1.29-1.54-1.44-1.8-.15-.26-.02-.4.11-.53.11-.11.26-.3.39-.46.13-.15.17-.26.26-.44.09-.17.04-.33-.02-.46-.07-.13-.59-1.4-.81-1.92-.2-.48-.4-.42-.57-.43h-.47Z" />

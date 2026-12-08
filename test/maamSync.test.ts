@@ -14,7 +14,7 @@ for (const id of [1, 2]) {
   db.prepare('INSERT OR IGNORE INTO users (id, email, password, name) VALUES (?, ?, ?, ?)')
     .run(id, `sync${id}@test.local`, 'x', 'Test')
 }
-const acc = db.prepare('INSERT INTO maam_accounts (user_id, provider, alias, uuid) VALUES (?, ?, ?, ?)')
+const acc = db.prepare('INSERT INTO maam_accounts (user_id, provider_id, alias, uuid) VALUES (?, ?, ?, ?)')
   .run(1, 'hark', 'A', 'uuid-sync')
 const accountId = Number(acc.lastInsertRowid)
 db.prepare('INSERT INTO maam_secrets (user_id, account_id, kind, ciphertext, iv, auth_tag) VALUES (?, ?, ?, ?, ?, ?)')

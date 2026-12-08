@@ -5,6 +5,14 @@ import { useToastStore } from '@/stores/toastStore'
 import { logAudit } from '@/lib/auditLog'
 import { LogIn, Mail, Lock, AlertCircle, Sparkles, ShieldCheck, Zap, Star, CheckCircle2 } from 'lucide-react'
 import { formatPublicCount, usePublicStats } from '@/lib/publicStats'
+import { PROVIDER_CONFIGS, HIDDEN_PROVIDERS } from '@/stores/providerManager'
+
+/** Jumlah provider yang benar-benar terhubung — sama dengan hitungan di
+    LandingPage. Dulu ditulis manual ("8") dan sudah lama basi. */
+const SUSPENDED_PROVIDERS = new Set(['markastools'])
+const PROVIDER_COUNT = Object.values(PROVIDER_CONFIGS).filter(
+  (p) => !SUSPENDED_PROVIDERS.has(p.id) && !HIDDEN_PROVIDERS.includes(p.id),
+).length
 
 export default function LoginPage() {
   const [email, setEmail] = useState('')
@@ -57,7 +65,7 @@ export default function LoginPage() {
 
             <ul className="mt-6 space-y-2.5 text-[13px] text-white/70">
               <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Generate video AI dalam hitungan menit</li>
-              <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> 8 provider AI · smart routing · token rotation</li>
+              <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> {PROVIDER_COUNT} provider AI · smart routing · token rotation</li>
               <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Kualitas hingga 4K Ultra HD</li>
             </ul>
 

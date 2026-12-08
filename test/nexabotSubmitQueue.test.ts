@@ -413,7 +413,22 @@ test('upstream menolak karena job lain berjalan → cooldown, submit berikutnya 
 })
 
 test('/submit dengan kredensial berbeda tidak diurutkan', async () => {
-  langkah = [upstreamLambat(60, { ok: true, job_id: 'job-a' }), upstreamOk({ ok: true, job_id: 'job-b' })]
+  // Dulu: langkah pertama menahan 60 ms dan berharap request kedua sempat
+  // menembak upstream di jeda itu. Di bawah beban paralel (119 file test
+  // jalan bersamaan) handler request kedua kadang baru sampai ke upstream
+  // setelah yang pertama selesai → puncak tercatat 1, test gagal padahal
+  // kodenya benar. Sekarang kedua langkah menunggu sampai KEDUA fetch
+  // sudah dimulai, jadi overlap dijamin tanpa bergantung pada wall-clock.
+  // Kalau rute benar-benar mengurutkan dua akun berbeda, fetch kedua tidak
+  // pernah dimulai selagi yang pertama menunggu → tungguSampai melempar
+  // setelah 3 detik dan test gagal dengan keras, bukan flaky.
+  const langkahTerkunci = (jobId: string) => async () => {
+    await tungguSampai(() => calls.length === 2)
+    return new Response(JSON.stringify({ ok: true, job_id: jobId }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    })
+  }
+  langkah = [langkahTerkunci('job-a'), langkahTerkunci('job-b')]
 
   await Promise.all([
     post('/api/public/nexabot/submit', { mode: 't2v', prompt: 'satu' }, { 'X-Nexabot-Cookie': KUE_A }),

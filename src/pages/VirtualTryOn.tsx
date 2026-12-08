@@ -48,7 +48,7 @@ export default function VirtualTryOnPage() {
 
   const [mode, setMode] = useState<TryOnMode>('tryon')
   const [engine, setEngine] = useState<TryOnEngine>('firered')
-  const [provider, setProvider] = useState<TryOnProvider>('runninghub')
+  const [provider, setProvider] = useState<TryOnProvider>('nexabot')
   const [gptAspect, setGptAspect] = useState<1 | 2 | 5>(5)
   const { token: authToken, user } = useAuthStore()
   const [nbWallet, setNbWallet] = useState<NexabotWallet | null>(null)
@@ -146,7 +146,7 @@ export default function VirtualTryOnPage() {
 
   const runWorkflow = async () => {
     if (provider === 'runninghub' && !apiKey && !rhServerReady) {
-      addToast('⚠️ Top up saldo RunningHub dulu, atau tambahkan RunningHub API key di Providers.', 'warning')
+      addToast('⚠️ Provider RunningHub sudah tidak aktif — top up saldo Kie AI dulu, atau tambahkan RunningHub API key di Providers.', 'warning')
       return
     }
     if (provider === 'nexabot' && !authToken && !getStoredProviderKey('nexabot')) {
@@ -401,16 +401,13 @@ export default function VirtualTryOnPage() {
     <PageContent>
       <PageHeader
         title="👗 Virtual Try-On & Ekstraksi Pakaian"
-        desc="Ubah pakaian pada karakter atau ekstrak pakaian menjadi mockup datar. RunningHub (FireRed 2-in-1 & FLUX2-Klein) atau NexaBot GPT Image 2.5."
+        desc="Ubah pakaian pada karakter atau ekstrak pakaian menjadi mockup datar via NexaBot GPT Image 2.5."
       />
 
       <div className="mb-4">
         <Label className="mb-2 block">Provider</Label>
         <div className="flex gap-2 max-w-md">
-          <button
-            onClick={() => setProvider('runninghub')}
-            className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${provider === 'runninghub' ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}
-          >⚙️ RunningHub</button>
+          {/* Tombol RunningHub disembunyikan sementara: provider KOID. */}
           <button
             onClick={() => setProvider('nexabot')}
             className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${provider === 'nexabot' ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}
@@ -420,7 +417,7 @@ export default function VirtualTryOnPage() {
 
       {provider === 'runninghub' && !apiKey && !rhServerReady && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm">
-          ⚠️ Top up saldo RunningHub dulu (halaman <strong>Top Up RunningHub</strong>), atau tambahkan RunningHub API key di <strong>Providers</strong> untuk menggunakan fitur ini.
+          ⚠️ Provider RunningHub sudah tidak aktif — top up saldo Kie AI dulu (halaman <strong>Top Up Kie AI</strong>), atau tambahkan RunningHub API key di <strong>Providers</strong> untuk menggunakan fitur ini.
         </div>
       )}
       {provider === 'nexabot' && (

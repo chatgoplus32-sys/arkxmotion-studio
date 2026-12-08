@@ -91,7 +91,7 @@ export default function MusePage() {
     let usage: number | null = null
     try {
       usage = await charge('muse-spark')
-      const reply = await museChat(token, next)
+      const reply = await museChat(token, next, usage)
       setMessages((prev) => [...prev, { role: 'assistant', content: reply || '(tanpa jawaban)' }])
     } catch (e: any) {
       await refund(usage, 'muse-spark')
@@ -109,7 +109,7 @@ export default function MusePage() {
     let usage: number | null = null
     try {
       usage = await charge('muse-image')
-      const urls = await museImage(token, imgPrompt.trim(), '16:9')
+      const urls = await museImage(token, imgPrompt.trim(), '16:9', undefined, usage)
       urls.forEach((u) => saveResult(u, imgPrompt.trim(), 'Muse Image'))
       setImgUrls(urls)
       addToast(`${urls.length} gambar berhasil`, 'success')
@@ -131,7 +131,7 @@ export default function MusePage() {
     let usage: number | null = null
     try {
       usage = await charge('muse-video')
-      const taskId = await museVideoCreate(token, vidPrompt.trim(), vidDuration, '16:9')
+      const taskId = await museVideoCreate(token, vidPrompt.trim(), vidDuration, '16:9', usage)
       for (let i = 0; i < 120; i++) {
         await new Promise((r) => setTimeout(r, 5000))
         setVidPct(Math.min(95, Math.round((i / 120) * 95)))

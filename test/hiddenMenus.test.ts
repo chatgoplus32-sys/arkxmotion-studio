@@ -79,8 +79,8 @@ test('komponen chat MAAM tidak memakai dangerouslySetInnerHTML', () => {
 })
 
 test('menu Multi Agent terdaftar sebagai Pro di sidebar, palette, dan metadata', () => {
-  assert.ok(SIDEBAR.includes("label: 'Multi Agent'"))
-  assert.ok(SIDEBAR.includes("href: '/tools/multi-agent'"))
+  assert.ok(SIDEBAR.includes("label: 'Multi-Agent'"))
+  assert.ok(SIDEBAR.includes("href: '/generate/multi-agent'"))
   assert.ok(SIDEBAR.includes('pro: true'))
   assert.ok(PALETTE.includes("route: '/tools/multi-agent'"))
   assert.ok(PALETTE.includes('proOnly: true'))

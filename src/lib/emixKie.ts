@@ -7,6 +7,9 @@
  * Kunci API milik member disimpan lokal di browser dan dikirim ke proxy server
  * milik aplikasi sebelum diteruskan ke penyedia (tidak pernah ke komponen lain).
  */
+import { isServerKey, relayAuthHeaders } from './providerServerKey.js'
+import { emixKieRequiredCredits } from './emixKiePricing'
+
 export type EmixKieProvider = 'emix' | 'kie'
 
 const STORAGE_KEY = 'arkxmotion.emixkie.keys'
@@ -50,13 +53,16 @@ async function uploadFileToKieDirect(file: File, apiKey: string, folder: string)
  * key tanpa hasil. Kalau proxy sendiri tidak terjangkau (502/jaringan),
  * jalur langsung dari browser dipakai sebagai cadangan.
  */
-export async function uploadFileToKie(file: File, apiKey: string, folder: string): Promise<string> {
+export async function uploadFileToKie(file: File, apiKey: string, folder: string, chargeId?: number | null): Promise<string> {
   let directFallback = false
   let proxyError = ''
   try {
     const res = await fetch(PROXY, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(isServerKey(apiKey) ? relayAuthHeaders(apiKey, chargeId) : {}),
+      },
       body: JSON.stringify({
         action: 'upload',
         provider: 'kie',
@@ -80,33 +86,24 @@ export async function uploadFileToKie(file: File, apiKey: string, folder: string
     directFallback = true
   }
 
+  // Jalur kunci server tidak punya kunci nyata di browser — upload langsung
+  // tidak mungkin, jadi jangan buang waktu mencoba sentinel sebagai Bearer.
+  if (directFallback && isServerKey(apiKey)) {
+    throw new Error(proxyError || 'Proxy Kie AI tidak terjangkau — coba lagi sebentar')
+  }
   if (directFallback) return uploadFileToKieDirect(file, apiKey, folder)
   throw new Error(proxyError || 'Gagal upload file ke Kie AI')
 }
 
-/**
- * Tarif Kie per detik yang dideklarasikan (setelah metadata MVHP di-patch 3 detik):
- * - Kling 3.0: 22,7 kredit/dtk @720p, 30,2 @1080p → 3 dtk = 68,1 / 90,6
- * - Kling 2.6: 12,6 kredit/dtk @720p, 20,2 @1080p → 3 dtk = 37,8 / 60,6
- * Angka 68,1 untuk video 24 detik berasal dari 3 detik × 22,7, sesuai
- * pengukuran member dan implementasi rujukan.
- *
- * SATU sumber kebenaran: tarif ini dipakai untuk label dropdown (`cr`),
- * precheck saldo, dan pembatasan rotasi kunci. Jangan ada angka hardcode lain.
- */
-export const EMIX_KIE_CREDITS_PER_SECOND = {
-  'kling-3.0/motion-control': { '720p': 22.7, '1080p': 30.2 },
-  'kling-2.6/motion-control': { '720p': 12.6, '1080p': 20.2 },
-} as const
-
-export const EMIX_KIE_DECLARED_SECONDS = 3
-export type EmixKieQuality = '720p' | '1080p'
-
-export function emixKieRequiredCredits(model: string, mode: EmixKieQuality): number {
-  const rates = EMIX_KIE_CREDITS_PER_SECOND[model as keyof typeof EMIX_KIE_CREDITS_PER_SECOND]
-    ?? EMIX_KIE_CREDITS_PER_SECOND['kling-2.6/motion-control']
-  return Math.ceil(EMIX_KIE_DECLARED_SECONDS * rates[mode])
-}
+// Tarif kredit murni tinggal di lib/emixKiePricing.ts supaya modul yang hanya
+// butuh angka tarif tidak menarik seluruh klien Emix/Kie ke bundle awal.
+// Re-export di sini supaya import lama tetap jalan.
+export {
+  EMIX_KIE_CREDITS_PER_SECOND,
+  EMIX_KIE_DECLARED_SECONDS,
+  type EmixKieQuality,
+  emixKieRequiredCredits,
+} from './emixKiePricing'
 
 export interface EmixKieModel {
   key: string
@@ -175,10 +172,16 @@ export function saveEmixKieKey(provider: EmixKieProvider, key: string): void {
   }
 }
 
-export async function proxyEmixKie(action: string, params: Record<string, unknown>): Promise<any> {
+export async function proxyEmixKie(action: string, params: Record<string, unknown>, opts?: { chargeId?: number | null }): Promise<any> {
+  const apiKey = typeof params.apiKey === 'string' ? params.apiKey : ''
   const res = await fetch(PROXY, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      // Jalur kunci server: X-App-Token + X-Provider-Charge (tiket /deduct).
+      // Jalur kunci member: apiKey tetap di body seperti sebelumnya.
+      ...(isServerKey(apiKey) ? relayAuthHeaders(apiKey, opts?.chargeId) : {}),
+    },
     body: JSON.stringify({ action, ...params }),
   })
   const data = await res.json().catch(() => null)
@@ -220,7 +223,7 @@ export interface EmixKieSubmitInput {
   backgroundSource?: 'input_image' | 'input_video'
 }
 
-export async function submitEmixKieTask(input: EmixKieSubmitInput): Promise<string> {
+export async function submitEmixKieTask(input: EmixKieSubmitInput, chargeId?: number | null): Promise<string> {
   const payload: Record<string, any> = {
     model: input.model,
     input: {
@@ -238,7 +241,7 @@ export async function submitEmixKieTask(input: EmixKieSubmitInput): Promise<stri
     provider: input.provider,
     apiKey: input.apiKey,
     payload,
-  })
+  }, { chargeId })
   const taskId = data?.taskId || data?.task_id || data?.id
   if (!taskId) throw new Error('Penyedia tidak mengembalikan Task ID')
   return String(taskId)
@@ -263,11 +266,11 @@ function isTransientProxyError(err: unknown): boolean {
     .test(String((err as any)?.message ?? err))
 }
 
-async function proxyStatusWithRetry(params: Record<string, unknown>, attempts = 4): Promise<any> {
+async function proxyStatusWithRetry(params: Record<string, unknown>, attempts = 4, chargeId?: number | null): Promise<any> {
   let last: unknown
   for (let i = 0; i < attempts; i += 1) {
     try {
-      return await proxyEmixKie('status', params)
+      return await proxyEmixKie('status', params, { chargeId })
     } catch (err) {
       last = err
       // Jendela total ±6 detik — cukup untuk gap restart PM2 saat deploy.
@@ -282,8 +285,9 @@ export async function pollEmixKieTask(
   provider: EmixKieProvider,
   apiKey: string,
   taskId: string,
+  chargeId?: number | null,
 ): Promise<EmixKieStatus> {
-  const data = await proxyStatusWithRetry({ provider, apiKey, taskId })
+  const data = await proxyStatusWithRetry({ provider, apiKey, taskId }, 4, chargeId)
   const d = data?.data || data || {}
   const raw = String(d.state || d.status || '').toLowerCase()
   let state: EmixKieStatus['state'] = 'waiting'

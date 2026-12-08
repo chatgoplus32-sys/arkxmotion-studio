@@ -1,16 +1,13 @@
-import { getGalleri5AuthHeaders } from '@/lib/galleri5'
+// Klien provider (galleri5/nexabot/runninghub) HANYA di-import dinamis di
+// dalam probe yang membutuhkannya — modul ini dipakai halaman Dashboard &
+// Providers, dan import statisnya dulu menarik klien-klien itu ke chunk
+// bersama shell.
+import type { RHTokenWallet } from '@/lib/runninghub'
 
 // Konstanta Google Omni (dulu di lib/omni.ts yang sudah dihapus).
 // Probe HANYA membaca daftar model — jangan pernah memanggil /interactions
 // untuk health check: request itu bisa memicu job video 15 detik berbayar.
 const OMNI_MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1'
-import { appAuthHeaders } from '@/lib/nexabot'
-import {
-  checkRunningHubBalance,
-  formatRhWalletCompact,
-  saveRhCreditSnapshot,
-  type RHTokenWallet,
-} from '@/lib/runninghub'
 import { useProviderManager, RUNNINGHUB_SERVER_MANAGED_KEY } from '@/stores/providerManager'
 
 export type ProviderHealthStatus = 'online' | 'busy' | 'down' | 'nokey'
@@ -44,6 +41,20 @@ async function probe(url: string, init: RequestInit): Promise<{ latencyMs: numbe
   return { latencyMs, res }
 }
 
+// ─── Aturan klasifikasi status (audit UI 2026-12-05) ────────────────────────
+// "Online" HANYA bila kunci/API benar-benar terbukti valid (probe auth sukses).
+// Upstream yang menjawab tapi menolak kredensial (401/403, token ditolak,
+// resource tidak ada) adalah 'down' — layanan mungkin hidup, tapi provider
+// TIDAK BISA dipakai generate. Bedakan dari health check server
+// (/api/health/live, server/lib/alerts.ts) yang sengaja menganggap 401/404
+// sebagai "service hidup": di sana yang diukur keterjangkauan upstream,
+// di sini yang diukur bisa-tidaknya member memakai provider ini.
+
+/** Teks error upstream yang menandakan otentikasi gagal — bukan layanan mati. */
+function isAuthErrorText(text: string): boolean {
+  return /401|403|unauthori[sz]ed|invalid (api )?key|token (ditolak|rejected|invalid|expired)|api key/i.test(text)
+}
+
 // ─── Roboneo ────────────────────────────────────────────────────────────
 // Probe read-only via /api/public/roboneo-membership (vipshow). Tidak menyentuh
 // nodeexecute sehingga tidak membuat task. 6003 → busy.
@@ -63,11 +74,19 @@ async function checkRoboneo(): Promise<ProviderHealth> {
     }
     const json = await res.json().catch(() => null)
     const data = json?.data
+    // Relay mengembalikan HTTP 200 + {ok:false} saat token ditolak
+    // (error_code 98): itu BUKAN online — token tidak bisa dipakai generate.
+    if (json?.ok === false) {
+      const detail = data?.error_code === 98 ? 'Token ditolak' : json?.error || `HTTP ${res.status}`
+      return { provider: 'roboneo', status: 'down', latencyMs, detail, checkedAt: Date.now() }
+    }
     if (data?.error_code === 6003 || /busy|try again later/i.test(data?.error_msg || '')) {
       return { provider: 'roboneo', status: 'busy', latencyMs, detail: 'Layanan eksekusi sibuk', checkedAt: Date.now() }
     }
-    const detail = data?.error_code === 98 ? 'Gateway OK · token ditolak' : 'Gateway OK'
-    return { provider: 'roboneo', status: 'online', latencyMs, detail, checkedAt: Date.now() }
+    if (data?.error_code) {
+      return { provider: 'roboneo', status: 'down', latencyMs, detail: data?.error_msg || `Roboneo error ${data.error_code}`, checkedAt: Date.now() }
+    }
+    return { provider: 'roboneo', status: 'online', latencyMs, detail: 'Gateway OK', checkedAt: Date.now() }
   } catch (err: any) {
     return { provider: 'roboneo', status: 'down', detail: err?.message || 'Tidak terhubung', checkedAt: Date.now() }
   }
@@ -80,6 +99,7 @@ async function checkGalleri5(): Promise<ProviderHealth> {
     return { provider: 'galleri5', status: 'nokey', detail: 'Tidak ada token', checkedAt: Date.now() }
   }
   try {
+    const { getGalleri5AuthHeaders } = await import('@/lib/galleri5')
     const headers = await getGalleri5AuthHeaders(undefined, 0)
     if (!headers) {
       return { provider: 'galleri5', status: 'down', detail: 'Gagal resolve auth', checkedAt: Date.now() }
@@ -100,10 +120,15 @@ async function checkGalleri5(): Promise<ProviderHealth> {
 }
 
 // ─── Leonardo ───────────────────────────────────────────────────────────
-// GET /v1/users/me — read-only. Token invalid sekalipun, respon 401 dari
-// upstream membuktikan layanan hidup.
+// GET /v1/users/me — read-only, memakai API key ASLI pengguna. Tanpa key,
+// statusnya 'nokey' (dulu memakai token palsu sehingga selalu "online").
+// Relay mengembalikan HTTP 200 + {ok:false, status:<upstream>} untuk error
+// upstream, jadi status upstream harus dibaca dari json.status, bukan res.ok.
 async function checkLeonardo(): Promise<ProviderHealth> {
-  const token = firstValidKey('leonardo') || 'health-check-invalid'
+  const token = firstValidKey('leonardo')
+  if (!token) {
+    return { provider: 'leonardo', status: 'nokey', detail: 'Tidak ada API key', checkedAt: Date.now() }
+  }
   try {
     const { latencyMs, res } = await probe('/api/public/leonardo', {
       method: 'POST',
@@ -111,40 +136,59 @@ async function checkLeonardo(): Promise<ProviderHealth> {
       body: JSON.stringify({ path: '/v1/users/me', method: 'GET' }),
     })
     const json = await res.json().catch(() => null)
-    if (json?.status != null || json?.ok) {
-      // upstream merespons (200 dengan token valid, atau 401/403 = token invalid)
-      const detail = json?.ok ? 'API OK' : json?.error ? `API OK · ${json.error}` : `API OK · HTTP ${json.status}`
-      return { provider: 'leonardo', status: 'online', latencyMs, detail, checkedAt: Date.now() }
+    if (json?.ok) {
+      return { provider: 'leonardo', status: 'online', latencyMs, detail: 'API OK', checkedAt: Date.now() }
     }
-    return { provider: 'leonardo', status: 'down', latencyMs, detail: json?.error || `HTTP ${res.status}`, checkedAt: Date.now() }
+    const status = json?.status
+    if (status === 401 || status === 403 || isAuthErrorText(String(json?.error || ''))) {
+      return { provider: 'leonardo', status: 'down', latencyMs, detail: 'API key tidak valid', checkedAt: Date.now() }
+    }
+    if (status === 404) {
+      return { provider: 'leonardo', status: 'down', latencyMs, detail: 'Resource tidak ada (endpoint /v1/users/me)', checkedAt: Date.now() }
+    }
+    return { provider: 'leonardo', status: 'down', latencyMs, detail: json?.error || `HTTP ${status ?? res.status}`, checkedAt: Date.now() }
   } catch (err: any) {
     return { provider: 'leonardo', status: 'down', detail: err?.message || 'Tidak terhubung', checkedAt: Date.now() }
   }
 }
 
 // ─── Magnific ───────────────────────────────────────────────────────────
-// Pakai API key PALSU selalu — dengan key asli submit bisa membuat task nyata.
-// Key palsu → upstream balas 401 → terbukti hidup, tanpa biaya.
+// Probe memakai API key ASLI pengguna (tanpa key → 'nokey'). Relay Magnific
+// tidak punya endpoint read-only, jadi probe memakai action submit dengan
+// payload KOSONG: tidak ada gambar yang dikirim, sehingga upstream tidak
+// bisa membuat task nyata — yang bisa terjadi hanya error validasi (400).
+// Klasifikasi dari error itu: 401/unauthorized → key tidak valid ('down');
+// error validasi 400 (payload kosong ditolak) → key lolos auth ('online');
+// error lain → 'down'. Dulu probe memakai key palsu dan menganggap 401
+// sebagai "online", sehingga Magnific selalu tampak hidup.
 async function checkMagnific(): Promise<ProviderHealth> {
+  const token = firstValidKey('magnific')
+  if (!token) {
+    return { provider: 'magnific', status: 'nokey', detail: 'Tidak ada API key', checkedAt: Date.now() }
+  }
   try {
     const { latencyMs, res } = await probe('/api/public/magnific', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: 'submit',
-        apiKey: 'health-check-invalid',
+        apiKey: token,
         modelKey: 'mag:image-upscaler',
         payload: {},
       }),
     })
     const json = await res.json().catch(() => null)
-    if (res.ok && json?.error) {
-      return { provider: 'magnific', status: 'online', latencyMs, detail: `API OK · ${json.error}`, checkedAt: Date.now() }
-    }
-    if (res.ok && json?.ok) {
+    if (json?.ok) {
       return { provider: 'magnific', status: 'online', latencyMs, detail: 'API OK', checkedAt: Date.now() }
     }
-    return { provider: 'magnific', status: 'down', latencyMs, detail: json?.error || `HTTP ${res.status}`, checkedAt: Date.now() }
+    const err = String(json?.error || '')
+    if (isAuthErrorText(err)) {
+      return { provider: 'magnific', status: 'down', latencyMs, detail: 'API key tidak valid', checkedAt: Date.now() }
+    }
+    if (/400|bad request|missing|required|validation/i.test(err)) {
+      return { provider: 'magnific', status: 'online', latencyMs, detail: 'API OK · key valid', checkedAt: Date.now() }
+    }
+    return { provider: 'magnific', status: 'down', latencyMs, detail: err || `HTTP ${res.status}`, checkedAt: Date.now() }
   } catch (err: any) {
     return { provider: 'magnific', status: 'down', detail: err?.message || 'Tidak terhubung', checkedAt: Date.now() }
   }
@@ -222,6 +266,7 @@ async function checkNexabot(): Promise<ProviderHealth> {
   }
   const token = entry.key
   try {
+    const { appAuthHeaders } = await import('@/lib/nexabot')
     const { latencyMs, res } = await probe('/api/public/nexabot/credit', {
       method: 'GET',
       headers: { 'X-Api-Key': token, ...appAuthHeaders() },
@@ -286,7 +331,8 @@ async function checkOmni(): Promise<ProviderHealth> {
     const latencyMs = Date.now() - start
     if (res.ok) return { provider: 'omni', status: 'online', latencyMs, detail: 'API OK · probe baca saja', checkedAt: Date.now() }
     if (res.status === 401 || res.status === 403) {
-      return { provider: 'omni', status: 'online', latencyMs, detail: 'API OK · key perlu diperbarui', checkedAt: Date.now() }
+      // Key ditolak upstream = provider tidak bisa dipakai, bukan "online".
+      return { provider: 'omni', status: 'down', latencyMs, detail: 'API key tidak valid — perlu diperbarui', checkedAt: Date.now() }
     }
     return { provider: 'omni', status: 'down', latencyMs, detail: `HTTP ${res.status}`, checkedAt: Date.now() }
   } catch (err: any) {
@@ -306,6 +352,7 @@ async function checkRunningHub(): Promise<ProviderHealth> {
   // menyuntikkan token server, jadi probe tanpa key (server yang menentukan).
   const userKey = keys.find((k) => k.key && k.key !== RUNNINGHUB_SERVER_MANAGED_KEY) || null
 
+  const { checkRunningHubBalance, formatRhWalletCompact, saveRhCreditSnapshot } = await import('@/lib/runninghub')
   try {
     let source: 'user' | 'server' = userKey ? 'user' : 'server'
     let res = await checkRunningHubBalance(userKey?.key || '')
@@ -352,17 +399,19 @@ async function checkRunningHub(): Promise<ProviderHealth> {
       }
     }
 
-    // Gangguan upstream (timeout/HTML 502) bukan bukti provider mati.
+    // Gangguan upstream (timeout/HTML 502): kredit tidak terbukti, jadi
+    // statusnya 'down' sementara (pulih sendiri saat probe berikutnya
+    // berhasil) — bukan 'online'. Tanpa key sama sekali tetap 'nokey'.
     return {
       provider: 'runninghub',
-      status: keys.length ? 'online' : 'nokey',
-      detail: res.error || 'Gateway OK · kredit belum terbaca',
+      status: keys.length ? 'down' : 'nokey',
+      detail: res.error || 'Kredit belum terbaca — upstream tidak merespons',
       checkedAt: Date.now(),
     }
   } catch (err: any) {
     return {
       provider: 'runninghub',
-      status: keys.length ? 'online' : 'nokey',
+      status: keys.length ? 'down' : 'nokey',
       detail: err?.message || 'Tidak terhubung',
       checkedAt: Date.now(),
     }
@@ -395,6 +444,29 @@ async function checkPosbot(): Promise<ProviderHealth> {
   }
 }
 
+async function checkDirghi(): Promise<ProviderHealth> {
+  const appToken = typeof window === 'undefined' ? null : localStorage.getItem('arkxmotion_token')
+  if (!appToken) {
+    return { provider: 'dirghi', status: 'nokey', detail: 'Login untuk memakai saldo Dirghi', checkedAt: Date.now() }
+  }
+  try {
+    const { latencyMs, res } = await probe('/api/public/dirghi/balance', {
+      method: 'GET',
+      headers: { 'X-App-Token': appToken },
+    })
+    const json = await res.json().catch(() => null)
+    if (res.ok && json?.success === true) {
+      const max = Number(json.max_concurrent)
+      const active = Number(json.active_jobs)
+      const label = Number.isFinite(max) && max > 0 ? `Antrean ${Number.isFinite(active) ? active : 0}/${max}` : 'Server aktif'
+      return { provider: 'dirghi', status: 'online', latencyMs, detail: label, creditsLabel: label, checkedAt: Date.now() }
+    }
+    return { provider: 'dirghi', status: 'down', latencyMs, detail: json?.error || `HTTP ${res.status}`, checkedAt: Date.now() }
+  } catch (err: any) {
+    return { provider: 'dirghi', status: 'down', detail: err?.message || 'Tidak terhubung', checkedAt: Date.now() }
+  }
+}
+
 const CHECKERS: Record<string, () => Promise<ProviderHealth>> = {
   runninghub: checkRunningHub,
   roboneo: checkRoboneo,
@@ -407,6 +479,7 @@ const CHECKERS: Record<string, () => Promise<ProviderHealth>> = {
   omni: checkOmni,
   seavi: checkSeavi,
   posbot: checkPosbot,
+  dirghi: checkDirghi,
 }
 
 /** Provider yang punya probe live. Lainnya (mis. wavespeed) ditampilkan via status key. */

@@ -30,16 +30,20 @@ import {
   POSBOT_DEFAULT_CHARGE,
   RUNNINGHUB_MODEL_PRICES,
   RUNNINGHUB_CHARGE,
+  KIE_MODEL_PRICES,
+  KIE_CHARGE,
   CREATEPULSE_MODEL_PRICES,
   CREATEPULSE_DEFAULT_PRICE,
   MUSE_MODEL_PRICES,
   MUSE_DEFAULT_PRICE,
   CLIPPER_CLIP_PRICE,
+  DIRGHI_MODEL_PRICES,
+  DIRGHI_DEFAULT_CHARGE,
 } from '../../shared/pricing.js'
 
-export type ProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse' | 'clipper'
+export type ProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse' | 'clipper' | 'kie' | 'dirghi'
 
-export const PROVIDER_IDS: ProviderId[] = ['seavi', 'posbot', 'runninghub', 'createpulse', 'muse', 'clipper']
+export const PROVIDER_IDS: ProviderId[] = ['seavi', 'posbot', 'runninghub', 'createpulse', 'muse', 'clipper', 'kie', 'dirghi']
 
 interface ProviderPriceConfig {
   flat?: number | null
@@ -58,6 +62,8 @@ const LIMITS: Record<ProviderId, { min: number; max: number }> = {
   createpulse: { min: 1, max: 10_000_000 }, // Rp
   muse: { min: 1, max: 10_000_000 }, // Rp
   clipper: { min: 1, max: 10_000_000 }, // Rp per klip
+  kie: { min: 1, max: 10_000_000 }, // Rp per generate Motion Control
+  dirghi: { min: 1, max: 10_000_000 }, // Rp per generate
 }
 
 const SPECS: Record<
@@ -74,6 +80,12 @@ const SPECS: Record<
   // Clipper: tarif flat per klip (Rp). Tidak ada katalog model — semua render
   // memakai `default` yang bisa diubah admin.
   clipper: { kind: 'model', default: CLIPPER_CLIP_PRICE, models: {} },
+  // Kie AI: harga per model Motion Control (Kling 2.6/3.0 + Aa2gen). Default
+  // kode = Rp 1.500 untuk semua model (dikonfirmasi James 2026-12-04 —
+  // lihat shared/pricing.ts); admin bisa mengubah satu-satu di Harga Token
+  // & Wallet.
+  kie: { kind: 'model', default: KIE_CHARGE, models: KIE_MODEL_PRICES },
+  dirghi: { kind: 'model', default: DIRGHI_DEFAULT_CHARGE, models: DIRGHI_MODEL_PRICES },
 }
 
 const MAX_MODELS = 2000

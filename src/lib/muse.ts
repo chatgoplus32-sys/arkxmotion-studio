@@ -40,10 +40,14 @@ export function musePrice(pricing: MusePricing, model?: string): number {
   return model ? (pricing.models[model] ?? pricing.defaultPrice) : pricing.defaultPrice
 }
 
-async function api<T>(token: string, action: string, body: Record<string, any> = {}, method = 'POST'): Promise<T> {
+async function api<T>(token: string, action: string, body: Record<string, any> = {}, method = 'POST', usageId?: number | null): Promise<T> {
+  // Relay MuseAI kini wajib membawa tiket pembayaran (P0-4): usage_id hasil
+  // /api/muse/deduct sebagai X-Provider-Charge, kecuali admin (usageId null).
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+  if (usageId != null) headers['X-Provider-Charge'] = String(usageId)
   const res = await fetch(`${MUSE_API}?action=${action}`, {
     method,
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    headers,
     body: method === 'GET' ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(300000),
   })
@@ -54,22 +58,22 @@ async function api<T>(token: string, action: string, body: Record<string, any> =
 
 export interface MuseChatMessage { role: 'system' | 'user' | 'assistant'; content: string }
 
-export async function museChat(token: string, messages: MuseChatMessage[]): Promise<string> {
-  const d = await api<{ data: any }>(token, 'chat', { messages, model: 'muse-spark' })
+export async function museChat(token: string, messages: MuseChatMessage[], usageId?: number | null): Promise<string> {
+  const d = await api<{ data: any }>(token, 'chat', { messages, model: 'muse-spark' }, 'POST', usageId)
   return d?.data?.choices?.[0]?.message?.content || d?.data?.choices?.[0]?.text || ''
 }
 
-export async function museImage(token: string, prompt: string, size = '16:9', images?: string[]): Promise<string[]> {
-  const d = await api<{ data: any }>(token, 'image', { prompt, size, images })
+export async function museImage(token: string, prompt: string, size = '16:9', images?: string[], usageId?: number | null): Promise<string[]> {
+  const d = await api<{ data: any }>(token, 'image', { prompt, size, images }, 'POST', usageId)
   const arr = d?.data?.data || []
   return arr.map((x: any) => x.url || x.b64_json).filter(Boolean)
 }
 
-export async function museVideoCreate(token: string, prompt: string, duration = 10, size = '16:9'): Promise<string> {
+export async function museVideoCreate(token: string, prompt: string, duration = 10, size = '16:9', usageId?: number | null): Promise<string> {
   const key = `muse-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const d = await api<{ data: any }>(token, 'video-create', {
     prompt, duration, size, idempotency_key: key,
-  })
+  }, 'POST', usageId)
   return d?.data?.id || d?.data?.task_id || ''
 }
 

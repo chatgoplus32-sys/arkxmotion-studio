@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { RHTokenWallet } from '@/lib/runninghub'
 
-export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni' | 'emix' | 'kie' | 'clipper'
+export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni' | 'emix' | 'kie' | 'clipper' | 'dirghi'
 
 // Provider yang disembunyikan sementara dari UI member (menu, landing & Providers).
 // Kode backend/page & token tersimpan tetap ada supaya bisa diaktifkan lagi
@@ -22,7 +22,7 @@ export const HIDDEN_PROVIDERS: ProviderId[] = ['muse', 'freebeat', 'weavy']
  * yang masih membutuhkan API key/token milik member.
  */
 export const SERVER_MANAGED_PROVIDERS: ProviderId[] = [
-  'nexabot', 'seavi', 'posbot', 'runninghub', 'clipper',
+  'nexabot', 'seavi', 'posbot', 'runninghub', 'clipper', 'dirghi',
 ]
 
 export interface ProviderKey {
@@ -265,7 +265,7 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
     id: 'nexabot',
     name: 'NexaBot',
     icon: '🔮',
-    description: 'NexaBot AI via nexabot.id — tiga model video: Omni Flash 1.2 (omni_flash), NexaDance 3.0 (nexadance), Omni Lama 10s (omni_lama)',
+    description: 'NexaBot AI via nexabot.id — dua model video: Omni Flash 1.2 (omni_flash), Omni Lama 10s (omni_lama)',
     keyPlaceholder: 'Paste your NexaBot API key (nxb_...)',
     keyFormat: 'API key (nxb_...)',
     minCredits: 0.15,
@@ -331,6 +331,16 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
     minCredits: 0,
     supportsBalance: false,
   },
+  dirghi: {
+    id: 'dirghi',
+    name: 'Dirghi Studio',
+    icon: '🎞️',
+    description: 'Kling Motion Control, Grok, Wan 3.0, dan MiniMax H3 — API key diatur admin, member memakai saldo Rupiah',
+    keyPlaceholder: 'Kredensial diatur admin di System Settings',
+    keyFormat: 'Server-managed',
+    minCredits: 0,
+    supportsBalance: true,
+  },
 }
 
 function getDefaultMaintenance(): Record<ProviderId, MaintenanceInfo> {
@@ -362,6 +372,7 @@ function getDefaultMaintenance(): Record<ProviderId, MaintenanceInfo> {
     emix: { isMaintenance: false, message: '' },
     kie: { isMaintenance: false, message: '' },
     clipper: { isMaintenance: false, message: '' },
+    dirghi: { isMaintenance: false, message: '' },
   }
 }
 
@@ -484,6 +495,7 @@ function loadKeysFromStorage(): Record<ProviderId, ProviderKey[]> {
     emix: [],
     kie: [],
     clipper: [],
+    dirghi: [],
   }
   const validIds = Object.keys(defaults) as string[]
 

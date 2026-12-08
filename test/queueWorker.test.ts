@@ -217,3 +217,113 @@ test('worker: job yang masih dipegang tab hidup dilewati (grace klaim)', async (
   assert.equal(panggilan.length, 0)
   assert.equal(bacaJob('pb-baru').status, 'pending')
 })
+
+// ─── P0-10: refund otomatis worker untuk NexaBot/PosBot yang gagal terminal ──
+// Sebelum PR ini hanya Dirghi yang di-refund otomatis worker saat gagal;
+// NexaBot/PosBot mengandalkan jalur resume klien — yang kini DITOLAK gate
+// refund bila tiketnya sudah consumed. Jadi worker HARUS mengembalikan di
+// sini, kalau tidak uang member nyangkut. Tautan usage↔job ditulis relay di
+// tiket saat submit diterima upstream (pola sama seperti dirghi_task_owner).
+function seedNexabotUsage(cost = 100): number {
+  const res = db
+    .prepare("INSERT INTO nexabot_usage (user_id, model, cost, batch_id, status) VALUES (?, 'model-uji', ?, 'batch-nx', 'used')")
+    .run(USER_ID, cost)
+  return Number(res.lastInsertRowid)
+}
+
+function seedPosbotUsage(cost = 100): number {
+  const res = db
+    .prepare("INSERT INTO posbot_usage (user_id, model, cost, batch_id, status) VALUES (?, 'model-uji', ?, 'batch-pb', 'used')")
+    .run(USER_ID, cost)
+  return Number(res.lastInsertRowid)
+}
+
+function seedBalance(table: string, amount: number): void {
+  db.prepare(`INSERT INTO ${table} (user_id, balance) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET balance = excluded.balance`).run(USER_ID, amount)
+}
+
+function balanceOf(table: string): number {
+  const row = db.prepare(`SELECT balance FROM ${table} WHERE user_id = ?`).get(USER_ID) as { balance: number } | undefined
+  return row?.balance ?? 0
+}
+
+test('worker P0-10: job NexaBot kunci-server gagal terminal → usage di-refund otomatis', async () => {
+  db.prepare('DELETE FROM nexabot_usage').run()
+  db.prepare('DELETE FROM nexabot_balance').run()
+  db.prepare('DELETE FROM nexabot_charge_ticket').run()
+  const usageId = seedNexabotUsage(100)
+  seedBalance('nexabot_balance', 1000)
+  const nowMs = Date.now()
+  db.prepare(
+    `INSERT INTO nexabot_charge_ticket (usage_id, user_id, route, state, job_id, created_at, updated_at)
+     VALUES (?, ?, 'generate', 'consumed', 'nx-900', ?, ?)`,
+  ).run(usageId, USER_ID, nowMs, nowMs)
+  seedJob({ provider: 'nexabot', jobId: 'nx-900' })
+  const { fn } = fetchPalsu((url) => {
+    assert.match(url, /nexabot\.id\/api\/v1\/jobs\/nx-900/)
+    return { status: 200, body: { job: { status: 'failed', error: 'upstream gagal' } } }
+  })
+  const hasil = await worker.jalankanTickSekali(fn)
+  assert.equal(hasil.gagal, 1)
+  assert.equal(bacaJob('nx-900').status, 'failed')
+  const usage = db.prepare('SELECT status FROM nexabot_usage WHERE id = ?').get(usageId) as { status: string }
+  assert.equal(usage.status, 'refunded', 'usage harus di-refund otomatis worker')
+  assert.equal(balanceOf('nexabot_balance'), 1100, 'saldo harus kembali')
+})
+
+test('worker P0-10: job PosBot kunci-server gagal terminal → usage di-refund otomatis', async () => {
+  db.prepare('DELETE FROM posbot_usage').run()
+  db.prepare('DELETE FROM posbot_balance').run()
+  db.prepare('DELETE FROM provider_charge_ticket').run()
+  const usageId = seedPosbotUsage(100)
+  seedBalance('posbot_balance', 1000)
+  const nowMs = Date.now()
+  db.prepare(
+    `INSERT INTO provider_charge_ticket (provider, usage_id, user_id, max_jobs, used_jobs, last_job_id, created_at, updated_at)
+     VALUES ('posbot', ?, ?, 1, 1, 'pb-900', ?, ?)`,
+  ).run(usageId, USER_ID, nowMs, nowMs)
+  seedJob({ provider: 'posbot', jobId: 'pb-900' })
+  const { fn } = fetchPalsu((url) => {
+    assert.match(url, /api\.posbot\.web\.id\/api\/v1\/status\/pb-900/)
+    return { status: 200, body: { status: 'failed', error: 'model ditolak' } }
+  })
+  const hasil = await worker.jalankanTickSekali(fn)
+  assert.equal(hasil.gagal, 1)
+  assert.equal(bacaJob('pb-900').status, 'failed')
+  const usage = db.prepare('SELECT status FROM posbot_usage WHERE id = ?').get(usageId) as { status: string }
+  assert.equal(usage.status, 'refunded', 'usage harus di-refund otomatis worker')
+  assert.equal(balanceOf('posbot_balance'), 1100, 'saldo harus kembali')
+})
+
+test('worker P0-10: job NexaBot sukses → TIDAK di-refund', async () => {
+  db.prepare('DELETE FROM nexabot_usage').run()
+  db.prepare('DELETE FROM nexabot_balance').run()
+  db.prepare('DELETE FROM nexabot_charge_ticket').run()
+  const usageId = seedNexabotUsage(100)
+  seedBalance('nexabot_balance', 1000)
+  const nowMs = Date.now()
+  db.prepare(
+    `INSERT INTO nexabot_charge_ticket (usage_id, user_id, route, state, job_id, created_at, updated_at)
+     VALUES (?, ?, 'generate', 'consumed', 'nx-901', ?, ?)`,
+  ).run(usageId, USER_ID, nowMs, nowMs)
+  seedJob({ provider: 'nexabot', jobId: 'nx-901' })
+  const { fn } = fetchPalsu(() => ({ status: 200, body: { job: { status: 'completed' } } }))
+  const hasil = await worker.jalankanTickSekali(fn)
+  assert.equal(hasil.selesai, 1)
+  assert.equal(bacaJob('nx-901').status, 'done')
+  const usage = db.prepare('SELECT status FROM nexabot_usage WHERE id = ?').get(usageId) as { status: string }
+  assert.equal(usage.status, 'used', 'usage sukses tidak boleh di-refund')
+  assert.equal(balanceOf('nexabot_balance'), 1000, 'saldo tidak boleh berubah')
+})
+
+test('worker P0-10: job gagal tanpa tiket/usage tertaut → no-op, tidak crash', async () => {
+  db.prepare('DELETE FROM posbot_usage').run()
+  db.prepare('DELETE FROM posbot_balance').run()
+  db.prepare('DELETE FROM provider_charge_ticket').run()
+  seedJob({ provider: 'posbot', jobId: 'pb-901' })
+  const { fn } = fetchPalsu(() => ({ status: 200, body: { status: 'failed', error: 'model ditolak' } }))
+  const hasil = await worker.jalankanTickSekali(fn)
+  assert.equal(hasil.gagal, 1)
+  assert.equal(bacaJob('pb-901').status, 'failed')
+  assert.equal(balanceOf('posbot_balance'), 0)
+})

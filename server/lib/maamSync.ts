@@ -96,14 +96,23 @@ export async function importMaamBundle(
         conflicts.push(uuid)
         continue
       }
+      const providerId = String(a.provider_id || a.provider || 'muse')
+      const authState = String(a.auth_state || a.status_auth || 'unknown')
+      const quotaDetail = a.quota_detail ?? a.quota_json ?? null
+      const cookieMs = a.cookie_expires_at_ms ?? (a.cookie_expiry ? Date.parse(String(a.cookie_expiry)) : null)
       const result = db.prepare(
-        `INSERT INTO maam_accounts (user_id, provider, alias, uuid, status_auth, quota_json, cookie_expiry, proxy_url, proxy_pool_id, lightweight_chat, active_agent)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO maam_accounts (user_id, provider_id, alias, uuid, auth_state, quota_detail, cookie_expires_at_ms, proxy_url, proxy_display, proxy_pool_id, lightweight_chat, active_cue_agent_uid, role, instructions, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
       ).run(
-        userId, String(a.provider), String(a.alias), uuid, String(a.status_auth || 'unknown'),
-        a.quota_json == null ? null : String(a.quota_json), a.cookie_expiry == null ? null : String(a.cookie_expiry),
-        a.proxy_url == null ? null : String(a.proxy_url), a.proxy_pool_id == null ? null : Number(a.proxy_pool_id),
-        Number(a.lightweight_chat || 0), a.active_agent == null ? null : String(a.active_agent),
+        userId, providerId, String(a.alias || ''), uuid, authState,
+        quotaDetail == null ? null : String(quotaDetail),
+        cookieMs == null || Number.isNaN(Number(cookieMs)) ? null : Number(cookieMs),
+        a.proxy_url == null ? null : String(a.proxy_url),
+        a.proxy_display == null ? null : String(a.proxy_display),
+        a.proxy_pool_id == null ? null : String(a.proxy_pool_id),
+        Number(a.lightweight_chat || 0),
+        (a.active_cue_agent_uid ?? a.active_agent) == null ? null : String(a.active_cue_agent_uid ?? a.active_agent),
+        String(a.role || ''), String(a.instructions || ''),
       )
       const newId = Number(result.lastInsertRowid)
       accounts++

@@ -1,7 +1,6 @@
-import { pollRoboneoI2V } from '@/lib/roboneo'
-import { pollRunningHubTask } from '@/lib/runninghub'
-import { detectTokenError } from '@/lib/tokenRotation'
-import { useProviderManager } from '@/stores/providerManager'
+// Modul ini sengaja RINGAN: hanya state localStorage/IndexedDB + hasil/log.
+// Polling provider (Roboneo/RunningHub) tinggal di lib/backgroundPolling.ts
+// supaya shell tidak menarik klien provider ke bundle awal.
 import { saveVideoBlob, loadVideoBlob, deleteVideoBlob } from '@/lib/videoStorage'
 import { notifyResultReady } from '@/lib/notify'
 
@@ -59,10 +58,8 @@ export type GenerationPage =
   | 'edit-image'
   | 'song-cover'
   | 'video-upscaler'
-  | 'bulk-fashion'
   | 'virtual-tryon'
   | 'travel-photo'
-  | 'h3-i2v'
   | 'h3-music-avatar'
   | 'ugc-storyboard'
   | 'voice-over'
@@ -73,11 +70,14 @@ export type GenerationPage =
   | 'auto-content'
   | 'image-studio'
   | 'text-to-image'
-  | 'ugc'
   | 'clip-genius'
   | 'video-edit'
   | 'upscale-video'
   | 'arkx-health'
+  | 'affiliate-automation'
+  | 'clipper'
+  | 'watermark-remover'
+  | 'metadata-cleaner'
 
 export const GENERATION_PAGE_KIND: Record<GenerationPage, GenerationKind> = {
   motion: 'video',
@@ -86,10 +86,8 @@ export const GENERATION_PAGE_KIND: Record<GenerationPage, GenerationKind> = {
   'edit-image': 'image',
   'song-cover': 'audio',
   'video-upscaler': 'video',
-  'bulk-fashion': 'image',
   'virtual-tryon': 'image',
   'travel-photo': 'image',
-  'h3-i2v': 'video',
   'h3-music-avatar': 'video',
   'ugc-storyboard': 'video',
   'voice-over': 'audio',
@@ -100,11 +98,14 @@ export const GENERATION_PAGE_KIND: Record<GenerationPage, GenerationKind> = {
   'auto-content': 'video',
   'image-studio': 'image',
   'text-to-image': 'image',
-  ugc: 'image',
   'video-edit': 'video',
   'clip-genius': 'video',
   'upscale-video': 'video',
   'arkx-health': 'video',
+  'affiliate-automation': 'video',
+  clipper: 'video',
+  'watermark-remover': 'video',
+  'metadata-cleaner': 'video',
 }
 
 // Rute halaman untuk tiap jenis generasi. Dipakai header (tautan panel
@@ -117,10 +118,8 @@ export const GENERATION_PAGE_PATH: Record<GenerationPage, string> = {
   'edit-image': '/generate/edit-image',
   'song-cover': '/generate/song-cover',
   'video-upscaler': '/generate/video-upscaler',
-  'bulk-fashion': '/generate/bulk-fashion',
   'virtual-tryon': '/generate/virtual-tryon',
   'travel-photo': '/generate/travel-photo',
-  'h3-i2v': '/generate/h3-i2v',
   'h3-music-avatar': '/generate/h3-music-avatar',
   'ugc-storyboard': '/generate/ugc-storyboard',
   'voice-over': '/generate/voice-over',
@@ -131,11 +130,14 @@ export const GENERATION_PAGE_PATH: Record<GenerationPage, string> = {
   'auto-content': '/generate/auto-content',
   'image-studio': '/generate/image-studio',
   'text-to-image': '/generate/image',
-  ugc: '/generate/ugc',
   'clip-genius': '/tools/clip-genius',
   'video-edit': '/generate/video-edit',
   'upscale-video': '/generate/upscale-video',
   'arkx-health': '/generate/arkx-health',
+  'affiliate-automation': '/generate/affiliate-automation',
+  clipper: '/tools/clipper',
+  'watermark-remover': '/generate/watermark-remover',
+  'metadata-cleaner': '/tools/metadata-cleaner',
 }
 
 export interface ActiveTask {
@@ -197,6 +199,83 @@ export function addActiveTask(task: ActiveTask) {
   window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
 }
 
+// ── Registry abort proses generate di halaman ─────────────────────────────
+// Satu-satunya jalur stop paksa adalah Settings → End Task. Pindah menu/tab
+// TIDAK meng-abort apa pun: halaman tetap mount (keep-alive) dan controller
+// di sini hanya di-abort oleh forceStopGenerationTask(All).
+const _generationControllers = new Map<string, AbortController>()
+const _stoppedGenerations = new Set<string>()
+
+export class GenerationStoppedError extends Error {
+  constructor() {
+    super('Dihentikan paksa lewat Settings (End Task)')
+    this.name = 'GenerationStoppedError'
+  }
+}
+
+export function registerGenerationController(taskId: string): AbortSignal {
+  let ctrl = _generationControllers.get(taskId)
+  if (!ctrl) {
+    ctrl = new AbortController()
+    _generationControllers.set(taskId, ctrl)
+    if (_stoppedGenerations.has(taskId)) ctrl.abort()
+  }
+  return ctrl.signal
+}
+
+export function getGenerationSignal(taskId: string | null | undefined): AbortSignal | undefined {
+  if (!taskId) return undefined
+  return registerGenerationController(taskId)
+}
+
+export function isGenerationStopped(taskId: string | null | undefined): boolean {
+  return !!taskId && (_stoppedGenerations.has(taskId) || !!_generationControllers.get(taskId)?.signal.aborted)
+}
+
+export function throwIfGenerationStopped(taskId: string | null | undefined): void {
+  if (isGenerationStopped(taskId)) throw new GenerationStoppedError()
+}
+
+/** End Task: abort proses terdaftar + hapus dari daftar aktif. */
+export function forceStopGenerationTask(taskId: string): boolean {
+  const ctrl = _generationControllers.get(taskId)
+  const tasks = getActiveTasks()
+  const listed = tasks.some((t) => t.taskId === taskId)
+  _stoppedGenerations.add(taskId)
+  if (ctrl && !ctrl.signal.aborted) ctrl.abort()
+  // Entri task upstream (resume) dan entri sesi halaman adalah proses yang
+  // sama; End Task pada salah satunya harus menghentikan loop halaman itu.
+  const page = tasks.find((t) => t.taskId === taskId)?.page
+  if (page) {
+    for (const t of tasks) {
+      if (t.page !== page || t.taskId === taskId) continue
+      _stoppedGenerations.add(t.taskId)
+      const c = _generationControllers.get(t.taskId)
+      if (c && !c.signal.aborted) c.abort()
+    }
+  }
+  saveActiveTasks(getActiveTasks().filter((t) => t.taskId !== taskId))
+  addBgLog(`⛔ End Task: proses ${taskId.slice(0, 24)} dihentikan paksa`, 'error')
+  window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
+  return !!ctrl || listed
+}
+
+export function forceStopAllGenerationTasks(): number {
+  const ids = new Set<string>([
+    ..._generationControllers.keys(),
+    ...getActiveTasks().map((t) => t.taskId),
+  ])
+  for (const id of ids) {
+    _stoppedGenerations.add(id)
+    const ctrl = _generationControllers.get(id)
+    if (ctrl && !ctrl.signal.aborted) ctrl.abort()
+  }
+  saveActiveTasks([])
+  if (ids.size) addBgLog(`⛔ End Task: ${ids.size} proses dihentikan paksa`, 'error')
+  window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
+  return ids.size
+}
+
 /**
  * Daftarkan proses generasi halaman mana pun ke panel header. Task ini
  * "ephemeral": hanya penanda sesi berjalan, tidak di-resume setelah reload.
@@ -221,11 +300,14 @@ export function startGenerationTask(input: {
     provider: input.provider,
     ephemeral: true,
   })
+  registerGenerationController(taskId)
   return taskId
 }
 
 export function removeActiveTask(taskId: string) {
   saveActiveTasks(getActiveTasks().filter((t) => t.taskId !== taskId))
+  _generationControllers.delete(taskId)
+  _stoppedGenerations.delete(taskId)
   window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
 }
 
@@ -411,192 +493,4 @@ export function clearAllTasks() {
   localStorage.removeItem(RESULTS_KEY)
   localStorage.removeItem(LOGS_KEY)
   localStorage.removeItem(COUNTERS_KEY)
-}
-
-const _controllers = new Map<string, AbortController>()
-const _active = new Set<string>()
-const _pollTimeouts = new Map<string, ReturnType<typeof setTimeout>>()
-
-const TASK_TIMEOUT_MS = 3600000
-
-export function forceStopTask(taskId: string): boolean {
-  const ctrl = _controllers.get(taskId)
-  if (ctrl) {
-    ctrl.abort()
-    _controllers.delete(taskId)
-    _active.delete(taskId)
-    const timeout = _pollTimeouts.get(taskId)
-    if (timeout) { clearTimeout(timeout); _pollTimeouts.delete(taskId) }
-    removeActiveTask(taskId)
-    addBgLog(`⛔ Force stopped task: ${taskId.slice(0, 20)}...`, 'error')
-    window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
-    return true
-  }
-  removeActiveTask(taskId)
-  window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
-  return false
-}
-
-export function forceStopAllTasks(): number {
-  let count = 0
-  for (const [, ctrl] of _controllers) {
-    ctrl.abort()
-    count++
-  }
-  _controllers.clear()
-  _active.clear()
-  for (const [, timeout] of _pollTimeouts) { clearTimeout(timeout) }
-  _pollTimeouts.clear()
-  const tasks = getActiveTasks()
-  for (const t of tasks) {
-    addBgLog(`⛔ Force stopped task: ${t.model} (${t.taskId.slice(0, 20)}...)`, 'error')
-  }
-  localStorage.removeItem(ACTIVE_KEY)
-  addBgLog(`⛔ All tasks force stopped (${count} active)`, 'error')
-  window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
-  return count
-}
-
-/** Mark a task as actively polled so startBackgroundPolling() won't start a duplicate poll. */
-export function markTaskActivelyPolled(taskId: string) {
-  _active.add(taskId)
-}
-export function getActiveControllerCount(): number {
-  return _controllers.size
-}
-
-export function startBackgroundPolling() {
-  const tasks = getActiveTasks().filter((t) => !t.ephemeral)
-  if (tasks.length === 0) return
-
-  for (const task of tasks) {
-    if (_active.has(task.taskId)) continue
-    _active.add(task.taskId)
-
-    const ctrl = new AbortController()
-    _controllers.set(task.taskId, ctrl)
-
-    addBgLog(`🔄 Resuming background poll: ${task.model} (${task.taskId.slice(0, 20)}...)`, 'info')
-
-    const elapsed = Date.now() - task.startedAt
-    if (elapsed > TASK_TIMEOUT_MS) {
-      addBgLog(`⏰ Task timeout exceeded (${Math.floor(elapsed / 60000)}m). Stopping.`, 'error')
-      removeActiveTask(task.taskId)
-      _active.delete(task.taskId)
-      _controllers.delete(task.taskId)
-      window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
-      continue
-    }
-
-    const timeout = setTimeout(() => {
-      if (_active.has(task.taskId)) {
-        addBgLog(`⏰ Task timeout (${TASK_TIMEOUT_MS / 60000}m). Force stopping.`, 'error')
-        forceStopTask(task.taskId)
-      }
-    }, TASK_TIMEOUT_MS - elapsed)
-    _pollTimeouts.set(task.taskId, timeout)
-
-    pollWithRetry(task, ctrl, 0)
-  }
-}
-
-const MAX_BG_RETRIES = 3
-const MAX_BG_ROTATIONS = 5
-const _rotations = new Map<string, number>()
-
-function updateActiveTaskToken(taskId: string, token: string) {
-  const tasks = getActiveTasks()
-  const t = tasks.find((x) => x.taskId === taskId)
-  if (t) { t.token = token; saveActiveTasks(tasks) }
-}
-
-function nextRunningHubKey(failedToken: string): string | null {
-  try {
-    const keys = useProviderManager.getState().keys?.runninghub || []
-    const usable = keys.filter((k: any) => k.status !== 'invalid' && k.status !== 'expired')
-    if (usable.length < 2) return null
-    const idx = usable.findIndex((k: any) => k.key === failedToken)
-    const next = usable[(idx + 1) % usable.length]
-    if (!next || next.key === failedToken) return null
-    return next.key
-  } catch { return null }
-}
-
-function pollWithRetry(task: ActiveTask, ctrl: AbortController, attempt: number) {
-  if (ctrl.signal.aborted) return
-
-  const pollFn = task.provider === 'runninghub'
-    ? () => pollRunningHubTask(task.taskId, (status, pct) => {
-        if (!ctrl.signal.aborted) {
-          addBgLog(`⏳ ${task.model}: ${status} — ${pct}%`)
-        }
-      }, TASK_TIMEOUT_MS - (Date.now() - task.startedAt), task.token || undefined, task.model || undefined)
-    : () => pollRoboneoI2V(task.token, task.taskId, task.roomId,
-        (status, pct) => {
-          if (!ctrl.signal.aborted) {
-            addBgLog(`⏳ ${task.model}: ${status} — ${pct}%`)
-          }
-        },
-        TASK_TIMEOUT_MS - (Date.now() - task.startedAt),
-        ctrl.signal,
-        task.nodeId,
-      )
-
-  pollFn()
-    .then((url) => {
-      if (ctrl.signal.aborted) return
-      const t = _pollTimeouts.get(task.taskId)
-      if (t) { clearTimeout(t); _pollTimeouts.delete(task.taskId) }
-      _rotations.delete(task.taskId)
-      addResult({ id: task.taskId, url, prompt: task.prompt, date: new Date().toISOString(), page: task.page })
-      removeActiveTask(task.taskId)
-      _active.delete(task.taskId)
-      _controllers.delete(task.taskId)
-      addBgLog(`✅ Background task done ✓ ${url.slice(0, 60)}...`, 'success')
-      try { if (navigator.serviceWorker?.controller) navigator.serviceWorker.controller.postMessage({ type: 'TASK_DONE', url }) } catch (e) { console.warn('[backgroundTasks] ServiceWorker postMessage failed:', e) }
-      window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
-    })
-    .catch((err) => {
-      if (ctrl.signal.aborted) return
-
-      // Auto-rotate: key RunningHub mati di tengah polling background
-      // (expired/invalid/saldo) → ganti key lain & lanjut tanpa mengulang task.
-      if (task.provider === 'runninghub' && detectTokenError('runninghub', err)) {
-        const used = _rotations.get(task.taskId) || 0
-        const next = used < MAX_BG_ROTATIONS ? nextRunningHubKey(task.token) : null
-        if (next) {
-          _rotations.set(task.taskId, used + 1)
-          task.token = next
-          updateActiveTaskToken(task.taskId, next)
-          addBgLog(`🔄 ${task.model}: key bermasalah (${String(err.message || err).slice(0, 80)}), rotasi & lanjut polling...`, 'warn')
-          setTimeout(() => {
-            if (!ctrl.signal.aborted) {
-              pollWithRetry(task, ctrl, 0)
-            }
-          }, 3000)
-          return
-        }
-        addBgLog(`❌ ${task.model}: tidak ada key RunningHub lain untuk rotasi`, 'error')
-      }
-
-      const isBusy = /busy|sibuk|try again|later|overload|capacity|queue|结果接口获取失败|error_code.*6/i.test(err.message)
-      if (isBusy && attempt < MAX_BG_RETRIES) {
-        const waitSec = 10 + attempt * 10
-        addBgLog(`⚠️ ${task.model}: server sibuk, retry ${attempt + 1}/${MAX_BG_RETRIES} dalam ${waitSec}s...`, 'warn')
-        setTimeout(() => {
-          if (!ctrl.signal.aborted) {
-            pollWithRetry(task, ctrl, attempt + 1)
-          }
-        }, waitSec * 1000)
-        return
-      }
-
-      const t = _pollTimeouts.get(task.taskId)
-      if (t) { clearTimeout(t); _pollTimeouts.delete(task.taskId) }
-      addBgLog(`❌ Background task error: ${err.message}`, 'error')
-      removeActiveTask(task.taskId)
-      _active.delete(task.taskId)
-      _controllers.delete(task.taskId)
-      window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
-    })
 }

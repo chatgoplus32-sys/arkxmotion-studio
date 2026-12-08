@@ -5,27 +5,9 @@ let ensured = false
 export function ensureMaamTables(): void {
   if (ensured) return
 
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS maam_accounts (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id INTEGER NOT NULL,
-      provider TEXT NOT NULL,
-      alias TEXT NOT NULL DEFAULT '',
-      uuid TEXT NOT NULL DEFAULT '',
-      status_auth TEXT NOT NULL DEFAULT 'unknown',
-      quota_json TEXT,
-      cookie_expiry TEXT,
-      proxy_url TEXT,
-      proxy_pool_id INTEGER,
-      lightweight_chat INTEGER NOT NULL DEFAULT 0,
-      active_agent TEXT,
-      role TEXT NOT NULL DEFAULT '',
-      instructions TEXT NOT NULL DEFAULT '',
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      FOREIGN KEY (user_id) REFERENCES users(id)
-    )
-  `)
+  // Tabel maam_accounts dimiliki skema Fase 1 di server/db.ts (provider_id,
+  // auth_state, proxy_display, ...). Di sini hanya ditambah kolom Fase 2+
+  // (role, instructions) lewat ALTER di bawah — jangan buat ulang tabelnya.
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS maam_secrets (
@@ -71,7 +53,7 @@ export function ensureMaamTables(): void {
   `)
 
   db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_accounts_user ON maam_accounts(user_id)`)
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_accounts_user_provider ON maam_accounts(user_id, provider)`)
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_accounts_user_provider ON maam_accounts(user_id, provider_id)`)
   db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_secrets_account ON maam_secrets(account_id)`)
   db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_secrets_user ON maam_secrets(user_id)`)
 

@@ -12,7 +12,7 @@ const { ensureMaamTables } = await import('../server/lib/maamDb.js')
 ensureMaamTables()
 db.prepare('INSERT OR IGNORE INTO users (id, email, password, name) VALUES (?, ?, ?, ?)')
   .run(1, 'proxy@test.local', 'x', 'Test')
-db.prepare('INSERT OR IGNORE INTO maam_accounts (id, user_id, provider, alias, uuid) VALUES (?, ?, ?, ?, ?)')
+db.prepare('INSERT OR IGNORE INTO maam_accounts (id, user_id, provider_id, alias, uuid) VALUES (?, ?, ?, ?, ?)')
   .run(1, 1, 'hark', 'H', 'uuid-proxy')
 
 const {

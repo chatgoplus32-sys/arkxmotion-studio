@@ -39,13 +39,12 @@ import {
   Crown,
   X,
   ArrowRight,
-  Disc3,
-  AudioLines,
   Gem,
   FileCog,
   Images,
   Clapperboard,
   HeartPulse,
+  Megaphone,
   MailPlus,
   Share2,
   Scissors,
@@ -53,6 +52,12 @@ import {
   ChevronsLeft,
   ChevronsRight,
   ChevronRight,
+  ChevronDown,
+  Banknote,
+  History,
+  Users,
+  AudioWaveform,
+  ListMusic,
 } from 'lucide-react'
 
 interface NavItem {
@@ -76,33 +81,33 @@ const createNav: NavItem[] = [
   { label: 'Image to Video', href: '/generate/image-to-video', icon: <Image className="h-4 w-4" /> },
   { label: 'AI Image Studio', href: '/generate/image-studio', icon: <Image className="h-4 w-4" /> },
   { label: 'ARKX AUTO Studio', href: '/generate/video-edit', icon: <Clapperboard className="h-4 w-4" />, pro: true },
-  { label: 'ARKX AUTO Motion', href: '/generate/auto-motion', icon: <Wand2 className="h-4 w-4" />, pro: true },
-  { label: 'ARKX Health Animasi', href: '/generate/arkx-health', icon: <HeartPulse className="h-4 w-4" />, pro: true },
+  { label: 'ARKX Animasi', href: '/generate/arkx-health', icon: <HeartPulse className="h-4 w-4" />, pro: true },
+  { label: 'ARKX Affiliate Automation', href: '/generate/affiliate-automation', icon: <Megaphone className="h-4 w-4" />, pro: true },
+  { label: 'Multi-Agent', href: '/generate/multi-agent', icon: <Users className="h-4 w-4" />, pro: true },
   { label: 'Edit Image', href: '/generate/edit-image', icon: <ImagePlus className="h-4 w-4" /> },
   { label: 'Virtual Try-On', href: '/generate/virtual-tryon', icon: <Shirt className="h-4 w-4" /> },
   { label: 'Travel Photo', href: '/generate/travel-photo', icon: <Globe className="h-4 w-4" /> },
   { label: 'Auto Content', href: '/generate/auto-content', icon: <LayoutGrid className="h-4 w-4" /> },
   { label: 'Clipper', href: '/tools/clipper', icon: <Scissors className="h-4 w-4" /> },
-  { label: 'Multi Agent', href: '/tools/multi-agent', icon: <Key className="h-4 w-4" />, pro: true },
 ]
 
 const audioNav: NavItem[] = [
-  { label: 'AI Song Cover', href: '/generate/song-cover', icon: <Disc3 className="h-4 w-4" />, pro: true },
-  { label: 'H3 Music Avatar', href: '/generate/h3-music-avatar', icon: <AudioLines className="h-4 w-4" />, pro: true },
+  // AI Song Cover & H3 Music Avatar disembunyikan sementara: hanya RunningHub (KOID).
   { label: 'Voice Over', href: '/generate/voice-over', icon: <Volume2 className="h-4 w-4" /> },
   { label: 'Clone Voice', href: '/generate/clone-voice', icon: <Mic className="h-4 w-4" /> },
   { label: 'Music Generator', href: '/generate/music-generator', icon: <Music className="h-4 w-4" /> },
-  { label: 'AI Music Studio', href: '/generate/music-studio', icon: <AudioLines className="h-4 w-4" /> },
-  { label: 'Suno Music', href: '/generate/suno-music', icon: <AudioLines className="h-4 w-4" /> },
+  { label: 'AI Music Studio', href: '/generate/music-studio', icon: <ListMusic className="h-4 w-4" /> },
+  { label: 'Suno Music', href: '/generate/suno-music', icon: <AudioWaveform className="h-4 w-4" /> },
 ]
 
-const posbotNav: NavItem[] = [
-  { label: 'Upscale Video', href: '/generate/upscale-video', icon: <ArrowUpFromLine className="h-4 w-4" /> },
-]
-
+// Grup "PosBot AI" lama hanya berisi 1 item — dibubarkan. Kedua tool upscale
+// video (RunningHub & PosBot) fungsinya sama tapi provider & harganya beda,
+// jadi keduanya tinggal di sini dengan label yang menyebut providernya,
+// bukan dua label nyaris identik ("Video Upscaler" vs "Upscale Video").
 const enhanceNav: NavItem[] = [
   { label: 'Watermark Remover', href: '/generate/watermark-remover', icon: <Eraser className="h-4 w-4" /> },
-  { label: 'Video Upscaler', href: '/generate/video-upscaler', icon: <ArrowUpFromLine className="h-4 w-4" /> },
+  // Video Upscale (RunningHub) disembunyikan sementara: provider KOID, pakai PosBot.
+  { label: 'Upscale Video (PosBot)', href: '/generate/upscale-video', icon: <ArrowUpFromLine className="h-4 w-4" /> },
   { label: 'AI Upscaler', href: '/generate/upscaler', icon: <Wand2 className="h-4 w-4" /> },
   { label: 'Gemini Tools', href: '/tools/gemini-tools', icon: <Gem className="h-4 w-4" />, pro: true },
   { label: 'Metadata Cleaner', href: '/tools/metadata-cleaner', icon: <FileCog className="h-4 w-4" /> },
@@ -132,6 +137,28 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
   const addToast = useToastStore((state) => state.addToast)
   const syncUnread = useTokenSyncStore((s) => s.unread)
   const [pendingCount, setPendingCount] = useState(0)
+  // Grup "Admin · Sistem" default tertutup; pilihan admin tersimpan.
+  const [adminSystemOpen, setAdminSystemOpen] = useState<boolean>(() => {
+    try { return localStorage.getItem('arkxmotion.sidebar.adminSystemOpen') === '1' } catch { return false }
+  })
+  const toggleAdminSystem = () => {
+    setAdminSystemOpen((v) => {
+      const next = !v
+      try { localStorage.setItem('arkxmotion.sidebar.adminSystemOpen', next ? '1' : '0') } catch { /* abaikan */ }
+      return next
+    })
+  }
+  // Tooltip mode mini: label muncul saat hover/fokus. Tidak bisa memakai
+  // tooltip CSS murni di dalam <nav> karena nav memakai overflow-y-auto
+  // (tooltip absolute akan terpotong) — jadi tooltip dirender fixed di
+  // level <aside>, di luar container scroll.
+  const [miniTip, setMiniTip] = useState<{ label: string; top: number } | null>(null)
+  const showMiniTip = (label: string) => (e: React.MouseEvent | React.FocusEvent) => {
+    if (!mini) return
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    setMiniTip({ label, top: rect.top + rect.height / 2 })
+  }
+  const hideMiniTip = () => setMiniTip(null)
   // Satu state untuk dua tampilan: drawer tersembunyi di mobile, rail ikon
   // (mini) di desktop. Dulu ada state lokal terpisah yang tidak sinkron.
   const mini = collapsed
@@ -191,38 +218,58 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
     return () => clearInterval(interval)
   }, [user, token, addToast])
 
+  // Admin dipecah dua: 5 item harian tetap terlihat, 7 item operasional yang
+  // jarang dipakai pindah ke grup "Admin · Sistem" yang bisa diciutkan
+  // (default tertutup, pilihan tersimpan di localStorage).
   const adminNav: NavItem[] = [
     { label: 'User Management', href: '/admin/users', icon: <Shield className="h-4 w-4" />, badge: pendingCount > 0 ? String(pendingCount) : undefined },
-    { label: 'Membership', href: '/admin/membership', icon: <Wallet className="h-4 w-4" /> },
+    { label: 'Approval TopUp', href: '/admin/topup', icon: <Banknote className="h-4 w-4" /> },
+    { label: 'Partner ARKX API', href: '/admin/api-partners', icon: <Key className="h-4 w-4" /> },
+    { label: 'Membership', href: '/admin/membership', icon: <Users className="h-4 w-4" /> },
     { label: 'Upload Token', href: '/admin/tokens', icon: <Key className="h-4 w-4" /> },
     { label: 'Order Token', href: '/admin/orders', icon: <ClipboardCheck className="h-4 w-4" /> },
-    { label: 'Approval TopUp', href: '/admin/topup', icon: <Wallet className="h-4 w-4" /> },
+  ]
+
+  const adminSystemNav: NavItem[] = [
     { label: 'Usage Analytics', href: '/admin/analytics', icon: <BarChart3 className="h-4 w-4" /> },
-    { label: 'Activity Feed', href: '/admin/activity', icon: <Activity className="h-4 w-4" /> },
+    { label: 'Activity Feed', href: '/admin/activity', icon: <History className="h-4 w-4" /> },
     { label: 'Credit Management', href: '/admin/credits', icon: <Coins className="h-4 w-4" /> },
-    { label: 'Affiliate', href: '/admin/affiliate', icon: <Share2 className="h-4 w-4" /> },
+    { label: 'Affiliate Admin', href: '/admin/affiliate', icon: <Share2 className="h-4 w-4" /> },
     { label: 'System Settings', href: '/admin/settings', icon: <SlidersHorizontal className="h-4 w-4" /> },
     { label: 'System Health', href: '/admin/health', icon: <Activity className="h-4 w-4" /> },
     { label: 'Notifications', href: '/admin/notifications', icon: <Bell className="h-4 w-4" /> },
   ]
 
-  const allNavItems = [...mainNav, ...createNav, ...audioNav, ...enhanceNav, ...posbotNav, ...toolsNav, ...adminNav]
+  const allNavItems = [...mainNav, ...createNav, ...audioNav, ...enhanceNav, ...toolsNav, ...adminNav, ...adminSystemNav]
   const byHref = new Map(allNavItems.map((i) => [i.href, i]))
   const frequentItems = topFrequent(6).map((href) => byHref.get(href)).filter(Boolean) as NavItem[]
 
   const isActive = (href: string) => location.pathname === href || location.pathname.startsWith(href + '/')
 
-  const renderNavGroup = (items: NavItem[], label?: string) => (
+  const renderNavGroup = (items: NavItem[], label?: string, opts?: { collapsible?: boolean; open?: boolean; onToggle?: () => void }) => (
     <div className="space-y-1">
-      {label && !mini && (
+      {label && !mini && opts?.collapsible ? (
+        <button
+          type="button"
+          onClick={opts.onToggle}
+          aria-expanded={opts.open}
+          className="flex w-full items-center gap-2 px-3 pb-1 pt-3 text-left"
+          title={opts.open ? 'Ciutkan grup' : 'Bentangkan grup'}
+        >
+          <ShieldCheck className="h-3 w-3 text-violet" />
+          <span className="eyebrow text-violet/80">{label}</span>
+          <span className="rounded-md border border-border px-1.5 py-px text-[10px] font-bold text-muted-foreground">{items.length}</span>
+          <ChevronDown className={cn('ml-auto h-3.5 w-3.5 text-muted-foreground transition-transform', opts.open && 'rotate-180')} />
+        </button>
+      ) : label && !mini ? (
         <div className="flex items-center gap-2 px-3 pb-1 pt-3">
           {label === 'Admin' && <ShieldCheck className="h-3 w-3 text-violet" />}
           <span className={cn('eyebrow', label === 'Admin' && 'text-violet/80')}>{label}</span>
           <span className="h-px flex-1 bg-gradient-to-r from-border to-transparent" aria-hidden />
         </div>
-      )}
+      ) : null}
       {mini && label && <div className="mx-3 my-2.5 h-px bg-border/70" aria-hidden />}
-      {items.map((item) => {
+      {(!opts?.collapsible || opts.open || mini) && items.map((item) => {
         const external = item.href.startsWith('http')
         const active = !external && isActive(item.href)
         const baseClass = cn(
@@ -236,7 +283,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
         )
         if (item.comingSoon) {
           return (
-            <div key={item.href} className={cn(baseClass, 'cursor-not-allowed opacity-45')} title={`${item.label} — Coming Soon`}>
+            <div key={item.href} className={cn(baseClass, 'cursor-not-allowed opacity-45')} title={`${item.label} — Coming Soon`} onMouseEnter={showMiniTip(`${item.label} — Coming Soon`)} onMouseLeave={hideMiniTip}>
               <span className="shrink-0 text-muted-foreground">{item.icon}</span>
               {!mini && <span className="line-through">{item.label}</span>}
               {!mini && <span className="pill ml-auto border-none text-muted-foreground"><Lock className="h-2.5 w-2.5" /> Soon</span>}
@@ -245,7 +292,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
         }
         if (external) {
           return (
-            <a key={item.href} href={item.href} target="_blank" rel="noopener noreferrer" className={baseClass} title={mini ? item.label : `${item.label} — buka di tab baru`}>
+            <a key={item.href} href={item.href} target="_blank" rel="noopener noreferrer" className={baseClass} title={mini ? item.label : `${item.label} — buka di tab baru`} onMouseEnter={showMiniTip(item.label)} onMouseLeave={hideMiniTip} onFocus={showMiniTip(item.label)} onBlur={hideMiniTip}>
               <span className="grid shrink-0 place-items-center text-muted-foreground group-hover:text-violet">{item.icon}</span>
               {!mini && <span>{item.label}</span>}
               {!mini && <ExternalLink className="ml-auto h-3.5 w-3.5 opacity-45 group-hover:opacity-90" />}
@@ -260,12 +307,19 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
             onClick={() => { onClose?.(); trackCmdUse(item.href) }}
             className={baseClass}
             title={mini ? `${item.label}${item.pro && !isPro ? ' (Pro)' : ''}` : undefined}
+            onMouseEnter={showMiniTip(item.label)}
+            onMouseLeave={hideMiniTip}
+            onFocus={showMiniTip(item.label)}
+            onBlur={hideMiniTip}
           >
             {active && <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full brand-gradient" aria-hidden />}
             <span className={cn('relative grid shrink-0 place-items-center', active ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground')}>
               {item.icon}
               {mini && item.pro && !isPro && (
                 <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-warning ring-2 ring-card" aria-hidden />
+              )}
+              {mini && item.badge && (
+                <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-primary ring-2 ring-card" aria-hidden />
               )}
             </span>
             {!mini && <span>{item.label}</span>}
@@ -366,10 +420,21 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
         {renderNavGroup(createNav, 'Buat')}
         {renderNavGroup(audioNav, 'Audio')}
         {renderNavGroup(enhanceNav, 'Sempurnakan')}
-        {renderNavGroup(posbotNav, 'PosBot AI')}
         {renderNavGroup(toolsNav, 'Lainnya')}
         {user?.role === 'admin' && renderNavGroup(adminNav, 'Admin')}
+        {user?.role === 'admin' && renderNavGroup(adminSystemNav, 'Admin · Sistem', { collapsible: true, open: adminSystemOpen, onToggle: toggleAdminSystem })}
       </nav>
+
+      {/* Tooltip mode mini (fixed, di luar <nav> agar tidak terpotong scroll). */}
+      {mini && miniTip && (
+        <div
+          className="pointer-events-none fixed left-[84px] z-[70] -translate-y-1/2 whitespace-nowrap rounded-lg border border-border bg-elevated px-2.5 py-1.5 text-xs font-semibold text-foreground shadow-xl"
+          style={{ top: miniTip.top }}
+          aria-hidden
+        >
+          {miniTip.label}
+        </div>
+      )}
 
       <div className="shrink-0 border-t border-border/70">
         {!isPro && (
@@ -378,6 +443,10 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
               to="/upgrade-pro"
               onClick={() => { onClose?.(); trackCmdUse('/upgrade-pro') }}
               title={mini ? 'Upgrade Pro' : undefined}
+              onMouseEnter={showMiniTip('Upgrade Pro')}
+              onMouseLeave={hideMiniTip}
+              onFocus={showMiniTip('Upgrade Pro')}
+              onBlur={hideMiniTip}
               className={cn(
                 'group relative overflow-hidden rounded-xl border border-violet/25 bg-gradient-to-br from-violet/20 via-primary/10 to-transparent px-3 py-2.5 transition-all hover:border-violet/45 hover:shadow-[0_10px_30px_-16px_rgba(139,92,246,0.9)]',
                 mini ? 'flex justify-center px-0' : 'flex items-center gap-2.5'

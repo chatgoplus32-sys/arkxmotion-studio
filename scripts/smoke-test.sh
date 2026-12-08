@@ -112,5 +112,17 @@ for ep in $ENDPOINTS; do
   esac
 done
 
+# ── Auth router wajib hidup ──────────────────────────────────────
+# Gerbang lama hanya mengecek health/maintenance, jadi kerusakan pada
+# mount /api/auth tidak terdeteksi sampai pengguna tidak bisa login.
+AUTH_CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"smoke@example.invalid"}' \
+  "http://127.0.0.1:$SMOKE_PORT/api/auth/status" || echo "000")
+case "$AUTH_CODE" in
+  000|404|500|502) fail "POST /api/auth/status mengembalikan HTTP $AUTH_CODE" ;;
+  *) echo "   ✓ HTTP $AUTH_CODE  POST /api/auth/status" ;;
+esac
+
 echo ""
 echo "✅ SMOKE TEST LOLOS — server boot & melayani request"

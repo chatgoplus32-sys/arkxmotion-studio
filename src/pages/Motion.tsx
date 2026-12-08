@@ -26,11 +26,15 @@ import { submitWeavyMotion, pollWeavyMotion, isWeavyTokenError } from '@/lib/wea
 import { WEAVY_MOTION_MODELS, WEAVY_MOTION_PROMPT, weavyUpstreamModel } from '@/lib/weavyModels'
 import { AA2_MOTION_MODELS, aa2MotionCredits, aa2MotionPrompt } from '@/lib/aa2Motion'
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet } from '@/lib/posbotWallet'
+import { fetchKieWallet, chargeKieWallet, refundKieWallet } from '@/lib/kieWallet'
+import { getDirghiSpec, buildDirghiPayload, submitDirghiGeneration, pollDirghiStatus, fetchDirghiBalance, DirghiJobFailed, DirghiSubmitError, DirghiMonitoringInterrupted } from '@/lib/dirghi'
+import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet } from '@/lib/dirghiWallet'
+import { isServerKey } from '@/lib/providerServerKey'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
 import { withTokenRotation, detectTokenError } from '@/lib/tokenRotation'
-import { removeResult, clearResults, getActiveTasks, getLogs, getResults, addBgLog, addActiveTask, addResult, clearLogs, removeActiveTask, persistResultToR2, markTaskActivelyPolled } from '@/lib/backgroundTasks'
-import { startBackgroundPolling } from '@/lib/backgroundTasks'
+import { removeResult, clearResults, getActiveTasks, getLogs, getResults, addBgLog, addActiveTask, addResult, clearLogs, removeActiveTask, persistResultToR2, registerGenerationController, throwIfGenerationStopped, isGenerationStopped } from '@/lib/backgroundTasks'
+import { markTaskActivelyPolled, startBackgroundPolling } from '@/lib/backgroundPolling'
 import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '@/lib/generationLog'
 import { useAuthStore } from '@/stores/authStore'
 import {
@@ -138,15 +142,24 @@ const PROVIDERS = {
     ...EMIX_KIE_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
     ...AA2_MOTION_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
   ] },
+  dirghi: { name: 'Dirghi Studio', models: [
+    { key: 'dg:kling_2.6_std', label: 'Kling MC 2.6 Standard · 720p · 30 dtk (Dirghi)', cr: 1500 },
+    { key: 'dg:kling_2.6_pro', label: 'Kling MC 2.6 Pro · 1080p · 30 dtk (Dirghi)', cr: 1500 },
+    { key: 'dg:kling_3.0_mc_std', label: 'Kling MC 3.0 Standard · 720p · 30 dtk (Dirghi)', cr: 1500 },
+    { key: 'dg:kling_3.0_mc_pro', label: 'Kling MC 3.0 Pro · 1080p · 30 dtk (Dirghi)', cr: 1500 },
+  ] },
 }
 
 // Provider yang tersedia di halaman Motion Control.
 // Weavy sengaja tidak masuk daftar untuk sementara — lihat catatan di
 // providerManager.ts (HIDDEN_PROVIDERS). Kode jalur Weavy tetap ada.
-const MOTION_PROVIDER_IDS = ['runninghub', 'seavi', 'posbot', 'emix', 'kie'] as const
+// RunningHub disembunyikan sementara karena provider-nya KOID; kode, saldo,
+// dan migrasi tetap utuh — kembalikan 'runninghub' ke daftar ini untuk
+// menampilkannya lagi.
+const MOTION_PROVIDER_IDS = ['dirghi', 'kie', 'seavi', 'posbot', 'emix'] as const
 type MotionProviderId = (typeof MOTION_PROVIDER_IDS)[number]
 
-const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: string; note: string; recommended?: boolean }> = {
+const MOTION_PROVIDER_INFO: Record<MotionProviderId | 'runninghub', { name: string; tagline: string; note: string; recommended?: boolean }> = {
   runninghub: {
     name: 'RunningHub',
     tagline: 'Harga per generate sesuai System Settings',
@@ -170,18 +183,24 @@ const MOTION_PROVIDER_INFO: Record<MotionProviderId, { name: string; tagline: st
   },
   kie: {
     name: 'Kie AI',
-    tagline: 'Bayar langsung lewat API key Kie AI',
-    note: 'Kling Motion Control via API resmi Kie AI. Model "Aa2gen" memakai tarif flat 68 kredit. Kunci dikirim lewat proxy server aplikasi, tidak disimpan di server.',
+    tagline: 'Bayar pakai saldo Rupiah Kie AI',
+    note: 'Tanpa API key — top up saldo Kie AI (Rp 1.500/generate, harga bisa diubah admin di System Settings) dan generate pakai token master Kie dari pool operator. Kalau punya API key Kie AI sendiri, tetap bisa dipakai dan tagihan mengikuti akun Kie itu.',
+  },
+  dirghi: {
+    name: 'Dirghi Studio',
+    tagline: 'Bayar pakai saldo Rupiah Dirghi',
+    note: 'Server-managed — tanpa API key member. Top up saldo Dirghi, lalu generate Motion Control Rp 1.500/generate dari foto karakter + video referensi. Job gagal terminal direfund; hasil dipakai apa adanya dari Dirghi.',
   },
 }
 
 // Default model tiap provider: pilih yang paling murah, bukan yang pertama di daftar.
-const MOTION_RECOMMENDED_MODEL: Record<MotionProviderId, string> = {
+const MOTION_RECOMMENDED_MODEL: Record<MotionProviderId | 'runninghub', string> = {
   runninghub: 'rh:std:2.6',
   seavi: 'sv:motion_control_v3_server19_15dtk',
   posbot: 'pb:motion_control_std',
   emix: 'emix:kling-3.0-motion',
   kie: 'kie:kling-2.6-motion',
+  dirghi: 'dg:kling_3.0_mc_std',
 }
 
 // Aksi charge yang dipakai tiap key RunningHub di menu ini — harga efektifnya
@@ -224,13 +243,17 @@ const SIMPLE_MODEL_LABELS: Record<string, string> = {
   'wv:wvmc26p': 'KLING V2.6 PRO · Weavy',
   'wv:wvmc30s': 'KLING V3.0 STANDARD · Weavy',
   'wv:wvmc30p': 'KLING V3.0 PRO · Weavy',
+  'dg:kling_2.6_std': 'Kling MC 2.6 Standard · 720p · 30 detik',
+  'dg:kling_2.6_pro': 'Kling MC 2.6 Pro · 1080p · 30 detik',
+  'dg:kling_3.0_mc_std': 'Kling MC 3.0 Standard · 720p · 30 detik',
+  'dg:kling_3.0_mc_pro': 'Kling MC 3.0 Pro · 1080p · 30 detik',
 }
 
 /** Terapkan override harga admin ke daftar model Seavi/PosBot di menu ini. */
 function withEffectivePrices<M extends { key: string; cr: number }>(providerId: string, models: M[]): M[] {
-  if (providerId !== 'seavi' && providerId !== 'posbot') return models
+  if (providerId !== 'seavi' && providerId !== 'posbot' && providerId !== 'dirghi') return models
   return models.map((m) => {
-    const ov = overrideFor(providerId as 'seavi' | 'posbot', m.key.split(':')[1])
+    const ov = overrideFor(providerId as 'seavi' | 'posbot' | 'dirghi', m.key.split(':')[1])
     return ov == null ? m : { ...m, cr: ov }
   })
 }
@@ -239,6 +262,7 @@ function motionModelLabel(
   providerId: MotionProviderId,
   model: { key: string; label: string; cr: number },
   rhPricing?: { models: Record<string, number>; defaultCharge: number },
+  kiePrice?: number,
 ): string {
   const name = SIMPLE_MODEL_LABELS[model.key] || model.label
   const rhAction = RH_KEY_TO_ACTION[model.key]
@@ -247,13 +271,15 @@ function motionModelLabel(
     : 2500
   const price = providerId === 'seavi'
     ? `${model.cr} token`
-    : providerId === 'posbot'
-      ? formatPosbotRupiah(model.cr)
-      : providerId === 'runninghub'
+    : providerId === 'posbot' || providerId === 'dirghi'
+      ? formatRp(model.cr)
+      : (providerId as string) === 'runninghub'
         ? `${formatRp(rhPrice)}/generate`
-        : (providerId as string) === 'markastools'
-          ? 'langganan MarkasTools'
-          : `${model.cr} kredit`
+        : providerId === 'kie'
+          ? `${formatRp(kiePrice ?? 1500)}/generate`
+          : (providerId as string) === 'markastools'
+            ? 'langganan MarkasTools'
+            : `${model.cr} kredit`
   const tag = model.key === MOTION_RECOMMENDED_MODEL[providerId] ? ' · disarankan' : ''
   return `${name} · ${price}${tag}`
 }
@@ -286,13 +312,13 @@ function createSlot(): Slot {
 }
 
 export default function MotionPage() {
-  const [provider, setProvider] = useLocalStorage<ProviderId>('motion.provider', 'runninghub')
+  const [provider, setProvider] = useLocalStorage<ProviderId>('motion.provider', 'dirghi')
   const rhPricing = useRunninghubPricing()
   // Harga Seavi/PosBot efektif dari System Settings (cache /api/public/pricing,
   // 60 detik) — tersedia lewat useEffect sekali; re-render otomatis saat data masuk.
   useProviderPricing()
   const addToast = useToastStore((s) => s.addToast)
-  const [modelKey, setModelKey] = useLocalStorage('motion.modelKey', MOTION_RECOMMENDED_MODEL.runninghub)
+  const [modelKey, setModelKey] = useLocalStorage('motion.modelKey', MOTION_RECOMMENDED_MODEL.dirghi)
   const [orientation, setOrientation] = useLocalStorage<'video' | 'image'>('motion.orientation', 'video')
   const [prompt, setPrompt] = useLocalStorage('motion.prompt', '')
   const [negativePrompt, setNegativePrompt] = useLocalStorage('motion.negativePrompt', '')
@@ -336,6 +362,10 @@ export default function MotionPage() {
   const [seaviTokens, setSeaviTokens] = useState<number | null>(null)
   // Saldo Rupiah wallet PosBot user (deduct per slot saat generate).
   const [posbotBalance, setPosbotBalance] = useState<number | null>(null)
+  // Saldo Rupiah wallet Kie AI user (deduct per slot saat generate lewat token server).
+  const [kieWallet, setKieWallet] = useState<{ balance: number; charge?: number } | null>(null)
+  const [dirghiBalance, setDirghiBalance] = useState<number | null>(null)
+  const [dirghiServerReason, setDirghiServerReason] = useState<string | null>(null)
 
   const { fetchMaintenance } = useProviderManager()
 
@@ -366,15 +396,40 @@ export default function MotionPage() {
   }, [provider, authToken])
 
   useEffect(() => {
+    if (provider !== 'kie') {
+      setKieWallet(null)
+      return
+    }
+    if (!authToken) return
+    let alive = true
+    fetchKieWallet(authToken)
+      .then((w) => { if (alive && w) setKieWallet({ balance: w.balance, charge: w.charge }) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [provider, authToken])
+
+  useEffect(() => {
+    if (provider !== 'dirghi') { setDirghiBalance(null); setDirghiServerReason(null); return }
+    if (!authToken) return
+    let alive = true
+    fetchDirghiWallet(authToken).then((w) => {
+      if (!alive || !w) return
+      setDirghiBalance(w.balance)
+      setDirghiServerReason(w.server_key?.reason || null)
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [provider, authToken])
+
+  useEffect(() => {
     fetchMaintenance()
-    // Member lama bisa masih menyimpan provider di luar daftar (mis. provider
-    // yang sudah dihapus), jadi arahkan balik ke RunningHub dan pastikan model
-    // yang dipilih ikut cocok.
+    // Member lama bisa masih menyimpan provider di luar daftar (mis.
+    // RunningHub yang disembunyikan sementara), jadi arahkan ke Dirghi dan
+    // pastikan model yang dipilih ikut cocok.
     const allowed = MOTION_PROVIDER_IDS as readonly string[]
     const p = PROVIDERS[provider as keyof typeof PROVIDERS]
     if (!allowed.includes(provider) || !p || p.models.length === 0) {
-      setProvider('runninghub')
-      setModelKey(MOTION_RECOMMENDED_MODEL.runninghub)
+      setProvider('dirghi')
+      setModelKey(MOTION_RECOMMENDED_MODEL.dirghi)
       return
     }
     if (!p.models.some((m) => m.key === modelKey)) {
@@ -459,7 +514,7 @@ export default function MotionPage() {
     return () => { if (elapsedRef.current) clearInterval(elapsedRef.current) }
   }, [generating])
 
-  const currentProviderRaw = PROVIDERS[provider as keyof typeof PROVIDERS] || PROVIDERS.runninghub
+  const currentProviderRaw = (MOTION_PROVIDER_IDS as readonly string[]).includes(provider) ? (PROVIDERS[provider as keyof typeof PROVIDERS] || PROVIDERS.dirghi) : PROVIDERS.dirghi
   const currentProvider = { ...currentProviderRaw, models: withEffectivePrices(provider, currentProviderRaw.models) }
   const recommendedModelKey = MOTION_RECOMMENDED_MODEL[provider as MotionProviderId] || ''
   const currentModel = currentProvider.models.find((m) => m.key === modelKey) || currentProvider.models[0]
@@ -481,6 +536,9 @@ export default function MotionPage() {
   const rhCurrentAction = RH_KEY_TO_ACTION[modelKey] ?? 'motion-control'
   const rhCurrentCost = provider === 'runninghub' ? rhModelPrice(rhPricing, rhCurrentAction) : 0
   const rhTotalCost = rhCurrentCost * filledSlots
+  // Harga Kie AI efektif dari wallet (default Rp 1.500/generate).
+  const kieCurrentCost = provider === 'kie' ? (kieWallet?.charge ?? 1500) : 0
+  const kieTotalCost = kieCurrentCost * filledSlots
 
   const addSlot = () => {
     if (slots.length < MAX_SLOTS) {
@@ -764,12 +822,14 @@ export default function MotionPage() {
       slot_count: filledSlots.length,
     }) : null
 
-    // Provider berikut sudah punya task sendiri; sisanya diberi task sesi
-    // supaya panel Generasi menampilkan "Sedang berjalan" selama proses.
-    const SELF_TRACKED = new Set(['roboneo', 'runninghub', 'galleri5', 'genspark', 'markastools'])
+    // Task sesi SELALU dibuat sejak awal (termasuk fase upload, sebelum task
+    // upstream ada): melindungi halaman dari eviksi keep-alive, menampilkan
+    // indikator, dan menjadi pegangan End Task di Settings. Pindah menu/tab
+    // tidak menghentikan proses; hanya End Task yang meng-abort.
     let ephemeralTaskId: string | null = null
-    if (!SELF_TRACKED.has(provider)) {
+    {
       ephemeralTaskId = `motion-live-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+      registerGenerationController(ephemeralTaskId)
       addActiveTask({
         id: ephemeralTaskId,
         taskId: ephemeralTaskId,
@@ -785,6 +845,119 @@ export default function MotionPage() {
     }
 
     try {
+      if (provider === 'dirghi') {
+        const spec = getDirghiSpec(modelKey.replace(/^dg:/, ''))
+        if (!spec || spec.category !== 'motion') throw new Error('Model Dirghi Motion tidak dikenal')
+        if (!authToken) throw new Error('Login dulu untuk memakai Dirghi Studio (server-managed, tanpa API key member).')
+        if (finalPrompt.length > spec.promptMax) throw new Error(`Prompt maksimal ${spec.promptMax} karakter (saat ini ${finalPrompt.length})`)
+
+        // Hormati concurrency upstream sebisa mungkin: slot diproses
+        // berurutan, dan sebelum batch cek active/max. 429 tetap ditangani
+        // client dengan retry tiket yang sama sebelum task terbentuk.
+        const upstream = await fetchDirghiBalance().catch(() => null)
+        if (upstream?.ok && upstream.maxConcurrent && (upstream.activeJobs ?? 0) >= upstream.maxConcurrent) {
+          addLog(`⏳ Antrean Dirghi penuh (${upstream.activeJobs}/${upstream.maxConcurrent}); submit tetap dicoba berurutan dan 429 akan di-retry aman.`, 'warn')
+        }
+
+        const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
+        let uploadNo = 0
+        for (const slot of filledSlots) {
+          throwIfGenerationStopped(ephemeralTaskId)
+          uploadNo++
+          updateSlotStatus(slot.id, 'uploading img...')
+          const normImg = await normalizeImage(slot.image!, (msg) => addLog(`#${uploadNo} ${msg}`))
+          const imageUrl = await uploadToCatbox(normImg, 'image', (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          addLog(`#${uploadNo} ✅ Gambar ✓`, 'success')
+          updateSlotStatus(slot.id, 'uploading vid...')
+          const compVid = await compressVideo(slot.video!, 4, (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          const videoUrl = await uploadToCatbox(compVid, 'video', (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          addLog(`#${uploadNo} ✅ Video ✓`, 'success')
+          prepared.push({ slot, n: uploadNo, imageUrl, videoUrl })
+        }
+
+        buildDirghiPayload(spec, {
+          imageUrls: [prepared[0].imageUrl], videoUrls: [prepared[0].videoUrl], prompt: finalPrompt,
+        })
+
+        let okCount = 0
+        let unresolvedCount = 0
+        for (const item of prepared) {
+          throwIfGenerationStopped(ephemeralTaskId)
+          const { slot, n, imageUrl, videoUrl } = item
+          let batchId: string | null = null
+          let chargeId: number | null = null
+          try {
+            const payload = buildDirghiPayload(spec, {
+              imageUrls: [imageUrl], videoUrls: [videoUrl], prompt: finalPrompt,
+            })
+            if (authRole !== 'admin') {
+              const charge = await chargeDirghiWallet(authToken, spec.id, 1)
+              batchId = charge.batchId
+              chargeId = charge.usageId ?? null
+              setDirghiBalance(charge.balance)
+              addLog(`💰 #${n} ${formatRp(charge.deducted)} dipotong · sisa ${formatRp(charge.balance)}`, 'info')
+            }
+            updateSlotStatus(slot.id, 'processing', 'Mengirim ke Dirghi Studio...')
+            const submitted = await submitDirghiGeneration(payload, chargeId)
+            const taskId = submitted.taskId
+            addLog(`#${n} ✅ Job Dirghi dibuat ✓ ${taskId}`, 'success')
+            const { url } = await pollDirghiStatus(taskId, {
+              signal: registerGenerationController(ephemeralTaskId!),
+              onLog: (msg, level) => addLog(`#${n} ${msg}`, level as any),
+              onStatus: (text, pct) => updateSlotStatus(slot.id, 'processing', `${text} ${Math.round(pct || 0)}%`),
+            })
+            updateSlotStatus(slot.id, 'done')
+            addLog(`#${n} ✅ Selesai ✓`, 'success')
+            okCount++
+            const rid = `dirghi-mc-${taskId}`
+            addResult({
+              id: rid, url, prompt: finalPrompt || '(motion control)', date: new Date().toISOString(),
+              page: 'motion', provider: 'dirghi', model: spec.label,
+            })
+            persistResultToR2(rid, url)
+            setProgress(Math.round(((okCount + unresolvedCount) / prepared.length) * 100))
+          } catch (slotErr: any) {
+            const refundable = slotErr instanceof DirghiJobFailed ||
+              (slotErr instanceof DirghiSubmitError && slotErr.beforeTask)
+            const unresolved = slotErr instanceof DirghiMonitoringInterrupted ||
+              (slotErr instanceof DirghiSubmitError && !slotErr.beforeTask)
+            if (refundable && batchId && authToken) {
+              const refunded = await refundDirghiWallet(authToken, { batch_id: batchId })
+              if (refunded != null) {
+                setDirghiBalance(refunded)
+                addLog(`💸 #${n} saldo Dirghi dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn')
+              }
+            }
+            if (unresolved) {
+              unresolvedCount++
+              updateSlotStatus(slot.id, 'error', 'Belum jelas — jangan generate ulang slot ini')
+              addLog(`#${n} ⚠️ ${slotErr?.message || 'Hasil Dirghi belum jelas'} Saldo tidak di-refund dan slot tidak di-submit ulang.`, 'warn')
+            } else {
+              updateSlotStatus(slot.id, 'error', slotErr?.message || 'Gagal')
+              addLog(`#${n} ❌ ${slotErr?.message || 'Gagal'}`, 'error')
+            }
+          }
+        }
+        if (okCount > 0) successRef.current = true
+        addLog(okCount > 0 ? `Selesai — ${okCount} video${unresolvedCount ? ` · ${unresolvedCount} belum jelas` : ''}` : 'Tidak ada video yang berhasil', okCount > 0 ? 'success' : 'error')
+        if (logId) {
+          if (okCount > 0) logGenerationComplete(logId, { status: 'completed', duration_ms: Date.now() - startTime })
+          else logGenerationFailed(logId, unresolvedCount ? 'Job Dirghi belum jelas hasilnya' : 'Tidak ada video yang berhasil', Date.now() - startTime)
+        }
+        const segar = await fetchDirghiWallet(authToken).catch(() => null)
+        if (segar) { setDirghiBalance(segar.balance); setDirghiServerReason(segar.server_key?.reason || null) }
+        return
+      }
+
       if (provider === 'posbot') {
         const spec = getPosbotSpec(modelKey.replace(/^pb:/, ''))
         if (!spec) throw new Error('Model PosBot tidak dikenal')
@@ -793,6 +966,7 @@ export default function MotionPage() {
         const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
         let uploadNo = 0
         for (const slot of filledSlots) {
+          throwIfGenerationStopped(ephemeralTaskId)
           uploadNo++
           updateSlotStatus(slot.id, 'uploading img...')
           const normImg = await normalizeImage(slot.image!, (msg) => addLog(`#${uploadNo} ${msg}`))
@@ -831,6 +1005,7 @@ export default function MotionPage() {
             addLog(`🔑 Trying key: ${keyInfo.name || keyInfo.id}`)
             let okCount = 0
             for (const item of prepared) {
+              throwIfGenerationStopped(ephemeralTaskId)
               const { slot, n, imageUrl, videoUrl } = item
               let batchId: string | null = null
               let chargeId: number | null = null
@@ -930,6 +1105,7 @@ export default function MotionPage() {
         const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
         let uploadNo = 0
         for (const slot of filledSlots) {
+          throwIfGenerationStopped(ephemeralTaskId)
           uploadNo++
           updateSlotStatus(slot.id, 'uploading img...')
           const normImg = await normalizeImage(slot.image!, (msg) => addLog(`#${uploadNo} ${msg}`))
@@ -966,6 +1142,7 @@ export default function MotionPage() {
             addLog(`🔑 Trying key: ${keyInfo.name || keyInfo.id}`)
             let okCount = 0
             for (const item of prepared) {
+              throwIfGenerationStopped(ephemeralTaskId)
               const { slot, n, imageUrl, videoUrl } = item
               let batchId: string | null = null
               let chargeId: number | null = null
@@ -1067,6 +1244,7 @@ export default function MotionPage() {
         const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
         let uploadNo = 0
         for (const slot of filledSlots) {
+          throwIfGenerationStopped(ephemeralTaskId)
           uploadNo++
           updateSlotStatus(slot.id, 'uploading img...')
           const normImg = await normalizeImage(slot.image!, (msg) => addLog(`#${uploadNo} ${msg}`))
@@ -1645,7 +1823,17 @@ export default function MotionPage() {
                 flat ? 'tarif flat Aa2gen' : `3 dtk terdeklarasi · ${spec.model.includes('3.0') ? 'Kling 3.0' : 'Kling 2.6'}`
               } · ${ekQuality})`)
 
+              // Jalur token server Kie: potong saldo Rupiah DULU (per slot),
+              // lalu kirim usage_id sebagai tiket ke relay. Gagal → refund.
+              let kieChargeUsageId: number | null = null
               const rotation = await withTokenRotation(spec.provider, async (apiKey) => {
+                const useServerKie = spec.provider === 'kie' && isServerKey(apiKey)
+                if (useServerKie && authRole !== 'admin' && authToken) {
+                  const charge = await chargeKieWallet(authToken, modelKey, 1)
+                  kieChargeUsageId = charge.usageId ?? null
+                  setKieWallet((w) => (w ? { ...w, balance: charge.balance } : w))
+                  addLog(`#${slotNum} 💰 ${formatRp(charge.deducted)} dipotong dari saldo Kie AI · sisa ${formatRp(charge.balance)}`, 'info')
+                }
                 // Kie menolak URL host pihak ketiga — upload ulang tiap generate.
                 let imageUrl = spec.provider === 'kie' ? '' : (slot.imageUrl || '')
                 if (!imageUrl) {
@@ -1656,7 +1844,7 @@ export default function MotionPage() {
                     addLog(`#${slotNum} ${msg}`)
                   })
                   imageUrl = spec.provider === 'kie'
-                    ? await uploadFileToKie(normalized, apiKey, 'chatgoplus32/motion/images')
+                    ? await uploadFileToKie(normalized, apiKey, 'chatgoplus32/motion/images', kieChargeUsageId)
                     : await uploadToCatbox(normalized, 'image', (msg, pct) => {
                         updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
                         addLog(`#${slotNum} ${msg}`)
@@ -1682,7 +1870,7 @@ export default function MotionPage() {
                   addLog(`#${slotNum} ⚠️ Patch durasi tidak diterapkan (metadata MP4 tidak dikenali) — biaya bisa mengikuti durasi asli`, 'warn')
                 }
                 const videoUrl = spec.provider === 'kie'
-                  ? await uploadFileToKie(patchedVideo, apiKey, 'chatgoplus32/motion/videos')
+                  ? await uploadFileToKie(patchedVideo, apiKey, 'chatgoplus32/motion/videos', kieChargeUsageId)
                   : await uploadToCatbox(patchedVideo, 'video', (msg, pct) => {
                       updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
                       addLog(`#${slotNum} ${msg}`)
@@ -1703,13 +1891,13 @@ export default function MotionPage() {
                   mode: ekQuality,
                   orientation,
                   backgroundSource: ekBackground,
-                })
+                }, kieChargeUsageId)
                 addLog(`#${slotNum} Task: ${taskId.slice(0, 24)}...`)
 
                 updateSlotStatus(slot.id, 'processing', 'polling...')
                 let resultUrl = ''
                 for (let attempt = 0; attempt < 90; attempt++) {
-                  const status = await pollEmixKieTask(spec.provider, apiKey, taskId)
+                  const status = await pollEmixKieTask(spec.provider, apiKey, taskId, kieChargeUsageId)
                   if (status.state === 'success') { resultUrl = status.videoUrl || ''; break }
                   if (status.state === 'fail') throw new Error(status.error || 'Tugas gagal di penyedia')
                   if (attempt % 6 === 0) addLog(`#${slotNum} Status: ${status.state}`)
@@ -1719,6 +1907,7 @@ export default function MotionPage() {
                 return { resultUrl, taskId }
               }, {
                 requiredCredits,
+                allowServerKey: spec.provider === 'kie',
                 onKeyChecked: (key, balance) => addLog(
                   `#${slotNum} Saldo "${key.name}" (${maskKey(key.key)}): ${balance == null ? 'tidak terbaca' : `${balance} kredit`}`,
                   'info',
@@ -1726,7 +1915,16 @@ export default function MotionPage() {
                 onKeySwitch: (from, to, attempt) => addLog(`🔄 Ganti kunci #${attempt}: "${from.name}" (${maskKey(from.key)}) → "${to.name}" (${maskKey(to.key)})`, 'warn'),
                 onError: (err, key) => addLog(`Kunci "${key.name}" (${maskKey(key.key)}) gagal: ${err?.message || err}`, 'warn'),
               })
-              if (!rotation.ok || !rotation.result) throw new Error(rotation.error || 'Semua kunci gagal')
+              if (!rotation.ok || !rotation.result) {
+                if (kieChargeUsageId && authToken) {
+                  const refunded = await refundKieWallet(authToken, { usage_id: kieChargeUsageId })
+                  if (refunded != null) {
+                    setKieWallet((w) => (w ? { ...w, balance: refunded } : w))
+                    addLog(`#${slotNum} 💸 Saldo Kie AI dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn')
+                  }
+                }
+                throw new Error(rotation.error || 'Semua kunci gagal')
+              }
               const { resultUrl, taskId } = rotation.result
 
               const rid = `${spec.provider}-${taskId}`
@@ -2556,7 +2754,7 @@ export default function MotionPage() {
       if (logId) logGenerationFailed(logId, genErr.message, Date.now() - startTime)
     } finally {
       if (ephemeralTaskId) removeActiveTask(ephemeralTaskId)
-      if (generatingRef.current && successRef.current) {
+      if (generatingRef.current && successRef.current && !isGenerationStopped(ephemeralTaskId)) {
         addToast(`Generate selesai: ${currentProvider.name} · ${currentModel.label}`, 'success')
       }
       setGenerating(false)
@@ -2741,11 +2939,11 @@ export default function MotionPage() {
                     const minPrice = Math.min(...withEffectivePrices(id, PROVIDERS[id].models).map((m) => m.cr))
                     const priceLine = id === 'seavi'
                       ? `Mulai ${minPrice} token / video`
-                      : id === 'posbot'
-                        ? `Mulai ${formatPosbotRupiah(minPrice)} / video`
+                      : id === 'posbot' || id === 'dirghi'
+                        ? `Mulai ${formatRp(minPrice)} / video`
                         : (id as string) === 'markastools'
                           ? 'Langganan MarkasTools'
-                          : id === 'runninghub'
+                          : (id as string) === 'runninghub'
                           ? `Mulai ${formatRp(Math.min(...Object.values(rhPricing.models), rhPricing.defaultCharge))} / video`
                           : `Mulai ${minPrice} kredit / video`
                     return (
@@ -2764,7 +2962,7 @@ export default function MotionPage() {
                           <span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg ${
                             isActive ? 'bg-primary/20 text-primary' : 'bg-card text-muted-foreground'
                           }`}>
-                            {id === 'seavi' || id === 'posbot'
+                            {id === 'seavi' || id === 'posbot' || id === 'dirghi'
                               ? <Coins className="h-4 w-4" />
                               : <Zap className="h-4 w-4" />}
                           </span>
@@ -2798,14 +2996,16 @@ export default function MotionPage() {
                   onChange={(e) => setModelKey(e.target.value)}
                   options={[...currentProvider.models]
                     .sort((a, b) => Number(b.key === recommendedModelKey) - Number(a.key === recommendedModelKey))
-                    .map((m) => ({ value: m.key, label: motionModelLabel(provider as MotionProviderId, m, rhPricing) }))}
+                    .map((m) => ({ value: m.key, label: motionModelLabel(provider as MotionProviderId, m, rhPricing, kieWallet?.charge) }))}
                 />
               </div>
 
               {(provider === 'emix' || provider === 'kie') && (
                 <>
                   <p className="rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-[11px] text-muted-foreground">
-                    Durasi video di-patch jadi 3 detik sebelum upload (frame asli utuh). Tarif generik: ±38 kredit (2.6 · 720p) atau ±69 (3.0 · 720p). Model "Aa2gen": flat 68 (KIE) / 60 (Emix). Cek saldo tiap key di Kelola Token.
+                    {provider === 'kie'
+                      ? `Durasi video di-patch jadi 3 detik sebelum upload (frame asli utuh). Saldo Kie AI: ${formatRp(kieCurrentCost)}/generate — token master dari pool operator, kredit upstream (±38 kredit 2.6 · 720p atau ±69 kredit 3.0 · 720p, "Aa2gen" flat 68) ditanggung operator.`
+                      : 'Durasi video di-patch jadi 3 detik sebelum upload (frame asli utuh). Tarif generik: ±38 kredit (2.6 · 720p) atau ±69 (3.0 · 720p). Model "Aa2gen": flat 68 (KIE) / 60 (Emix). Cek saldo tiap key di Kelola Token.'}
                   </p>
                   <div>
                     <Label>Kualitas / Resolusi Video</Label>
@@ -2834,7 +3034,7 @@ export default function MotionPage() {
 
               <MaintenanceBanner providerId={provider} />
 
-              {provider !== 'seavi' && provider !== 'posbot' && (
+              {provider !== 'seavi' && provider !== 'posbot' && provider !== 'dirghi' && (
                 <div>
                   <Label>Character Orientation</Label>
                   <Select
@@ -2871,7 +3071,7 @@ export default function MotionPage() {
                     />
                   </div>
 
-                  {provider !== 'seavi' && (
+                  {provider !== 'seavi' && provider !== 'dirghi' && (
                     <div>
                       <Label>Negative Prompt (opsional)</Label>
                       <Textarea
@@ -2885,7 +3085,7 @@ export default function MotionPage() {
                 </>
               )}
 
-              {provider !== 'seavi' && provider !== 'posbot' && (
+              {provider !== 'seavi' && provider !== 'posbot' && provider !== 'dirghi' && (
               <label className="flex items-center gap-2.5 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -3021,9 +3221,20 @@ export default function MotionPage() {
                 </label>
               )}
 
-              {(provider === 'emix' || provider === 'kie') && (
+              {provider === 'emix' && (
                 <p className="text-[11px] text-muted-foreground">
-                  API key {provider === 'emix' ? 'Emix AI' : 'Kie AI'} diambil dari menu <Link to="/providers" className="text-primary hover:underline">Kelola Token</Link>. Tagihan mengikuti akun penyedia.
+                  API key Emix AI diambil dari menu <Link to="/providers" className="text-primary hover:underline">Kelola Token</Link>. Tagihan mengikuti akun penyedia.
+                </p>
+              )}
+              {provider === 'kie' && (
+                <p className="text-[11px] text-muted-foreground">
+                  Saldo Kie AI dipakai dari wallet <Link to="/topup/kie" className="text-primary hover:underline">Top Up Kie AI</Link> — generate memakai token master dari pool operator. Kalau punya API key Kie AI sendiri di menu <Link to="/providers" className="text-primary hover:underline">Kelola Token</Link>, tagihan mengikuti akun Kie itu dan saldo tidak dipotong.
+                </p>
+              )}
+              {provider === 'dirghi' && (
+                <p className="text-[11px] text-muted-foreground">
+                  Saldo Dirghi dipakai dari wallet <Link to="/topup/dirghi" className="text-primary hover:underline">Top Up Dirghi</Link> — server-managed, tanpa API key member. Motion Control {formatRp(currentModel.cr)}/generate.
+                  {dirghiServerReason ? <span className="block mt-1 text-amber-500">{dirghiServerReason}</span> : null}
                 </p>
               )}
 
@@ -3076,14 +3287,16 @@ export default function MotionPage() {
                 <span>
                   {provider === 'seavi' ? (
                     <>Total: <span className="text-foreground font-mono font-semibold">{totalCredits.toLocaleString()}</span> token ({filledSlots} × {currentModel.cr} token)</>
-                  ) : provider === 'posbot' ? (
-                    <>Total: <span className="text-foreground font-mono font-semibold">{formatPosbotRupiah(totalCredits)}</span> ({filledSlots} × {formatPosbotRupiah(currentModel.cr)})</>
+                  ) : provider === 'posbot' || provider === 'dirghi' ? (
+                    <>Total: <span className="text-foreground font-mono font-semibold">{formatRp(totalCredits)}</span> ({filledSlots} × {formatRp(currentModel.cr)})</>
                   ) : provider === 'runninghub' ? (
                     <>Total: <span className="text-foreground font-mono font-semibold">{formatRp(rhTotalCost)}</span> ({filledSlots} × {formatRp(rhCurrentCost)}/generate)</>
                   ) : provider === 'markastools' ? (
                     <>Total: <span className="text-foreground font-mono font-semibold">{filledSlots}</span> video (bayar lewat langganan MarkasTools)</>
-                  ) : provider === 'emix' || provider === 'kie' ? (
-                    <>Total: <span className="text-foreground font-mono font-semibold">{filledSlots}</span> video (bayar lewat API key {provider === 'emix' ? 'Emix AI' : 'Kie AI'})</>
+                  ) : provider === 'kie' ? (
+                    <>Total: <span className="text-foreground font-mono font-semibold">{formatRp(kieTotalCost)}</span> ({filledSlots} × {formatRp(kieCurrentCost)}/generate)</>
+                  ) : provider === 'emix' ? (
+                    <>Total: <span className="text-foreground font-mono font-semibold">{filledSlots}</span> video (bayar lewat API key Emix AI)</>
                   ) : (
                     <>Total: <span className="text-foreground font-mono font-semibold">{totalCredits.toLocaleString()}</span> credits ({filledSlots} × {currentModel.cr})</>
                   )}
@@ -3112,7 +3325,21 @@ export default function MotionPage() {
                   >
                     <Coins className="h-3 w-3" /> {posbotBalance == null ? '…' : formatPosbotRupiah(posbotBalance)}
                   </span>
-                ) : provider !== 'seavi' && provider !== 'posbot' && provider !== 'emix' && provider !== 'kie' ? (
+                ) : provider === 'dirghi' && authRole !== 'admin' ? (
+                  <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${(dirghiBalance ?? 0) >= totalCredits ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400' : 'border-red-500/40 bg-red-500/10 text-red-400'}`}>
+                    <Coins className="h-3 w-3" /> {dirghiBalance == null ? '…' : formatRp(dirghiBalance)}
+                  </span>
+                ) : provider === 'kie' && authRole !== 'admin' ? (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${
+                      (kieWallet?.balance ?? 0) >= kieTotalCost
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
+                        : 'border-red-500/40 bg-red-500/10 text-red-400'
+                    }`}
+                  >
+                    <Coins className="h-3 w-3" /> {kieWallet == null ? '…' : formatRp(kieWallet.balance)}
+                  </span>
+                ) : provider !== 'seavi' && provider !== 'posbot' && provider !== 'emix' && provider !== 'kie' && provider !== 'dirghi' ? (
                   <BalanceBadge provider={provider} required={totalCredits} />
                 ) : null}
               </div>
@@ -3124,6 +3351,16 @@ export default function MotionPage() {
               {provider === 'posbot' && authRole !== 'admin' && authToken && (posbotBalance ?? 0) < totalCredits && (
                 <Link to="/topup/posbot" className="text-center text-[11px] font-medium text-primary hover:underline">
                   Top Up Saldo PosBot →
+                </Link>
+              )}
+              {provider === 'kie' && authRole !== 'admin' && authToken && (kieWallet?.balance ?? 0) < kieTotalCost && (
+                <Link to="/topup/kie" className="text-center text-[11px] font-medium text-primary hover:underline">
+                  Top Up Saldo Kie AI →
+                </Link>
+              )}
+              {provider === 'dirghi' && authRole !== 'admin' && authToken && (dirghiBalance ?? 0) < totalCredits && (
+                <Link to="/topup/dirghi" className="text-center text-[11px] font-medium text-primary hover:underline">
+                  Top Up Saldo Dirghi →
                 </Link>
               )}
             </div>

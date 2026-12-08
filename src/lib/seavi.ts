@@ -13,6 +13,7 @@
 // Tanpa kunci member, relay bisa memasang kunci server untuk member yang sudah
 // top up — lihat providerServerKey.ts.
 import { isServerKey, relayAuthHeaders } from './providerServerKey.js'
+import { pairPendingCharge, clearResumeCharge } from './pendingCharges'
 import { overrideFor } from './effectivePricing.js'
 const SEAVI_PROXY = '/api/public/seavi'
 
@@ -463,6 +464,8 @@ export async function generateSeaviImage(
   chargeId?: number | null,
 ): Promise<string> {
   const id = await submitSeaviGeneration(apiKey, payload, chargeId)
+  // Pasangkan potongan yang menunggu ke jobId ini (jaring tab-mati P1-1).
+  pairPendingCharge('seavi', id)
   const maxPolls = 120 // 4s x 120 = 8 menit (image jauh lebih cepat dari video)
   for (let i = 0; i < maxPolls; i++) {
     if (i > 0) await new Promise((r) => setTimeout(r, 4000))
@@ -476,6 +479,7 @@ export async function generateSeaviImage(
     if (status === 'completed') {
       const url = j.result?.url
       if (!url) throw new Error('Seavi: job completed tanpa URL hasil')
+      clearResumeCharge('seavi', id)
       return String(url)
     }
     if (status === 'failed') {
@@ -553,6 +557,7 @@ export async function pollSeaviStatus(apiKey: string, id: string, opts: SeaviLog
     if (status === 'completed') {
       const url = j.result?.url
       if (!url) throw new Error('Seavi: job completed tanpa URL hasil')
+      clearResumeCharge('seavi', id)
       return { url, format: j.result?.format || 'mp4' }
     }
     if (status === 'failed') {
@@ -606,6 +611,8 @@ export async function generateWithSeavi(opts: SeaviGenerateOptions): Promise<str
   onStatus?.(`Submit ${spec.label}...`, 5)
   const id = await submitSeaviGeneration(apiKey, payload, opts.chargeId)
   onLog?.(`[2/3] ✅ Job dibuat ✓ id=${id}`, 'success')
+  // Pasangkan potongan yang menunggu ke jobId ini (jaring tab-mati P1-1).
+  pairPendingCharge('seavi', id)
   onLog?.(`[3/3] ⏳ Polling hasil...`, 'info')
   const { url } = await pollSeaviStatus(apiKey, id, { onLog, onStatus })
   onLog?.(`✅ Video selesai ✓`, 'success')

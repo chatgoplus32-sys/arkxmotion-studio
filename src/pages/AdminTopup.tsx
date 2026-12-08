@@ -75,6 +75,34 @@ interface PaymentLogEntry {
   created_at: string
 }
 
+interface KieMigrationPreview {
+  toMigrateCount: number
+  toMigrateTotal: number
+  alreadyMigratedCount: number
+  zeroBalanceCount: number
+  remainingRunninghubTotal: number
+}
+interface KieMigrationSummary {
+  migratedCount: number
+  totalMigrated: number
+  skippedAlready: number
+  skippedZero: number
+  errors: Array<{ userId: number; error: string }>
+  processedCount: number
+  remainingCount: number
+  hasMore: boolean
+}
+interface KieMigrationAuditRow {
+  user_id: number
+  runninghub_amount: number
+  kie_amount: number
+  rate: string
+  status: string
+  created_at: string
+  email?: string | null
+  user_name?: string | null
+}
+
 export default function AdminTopupPage() {
   const { token } = useAuthStore()
   const addToast = useToastStore((s) => s.addToast)
@@ -83,13 +111,13 @@ export default function AdminTopupPage() {
   const [actionLoading, setActionLoading] = useState<number | null>(null)
   // Wallet mana yang sedang dibuka: CreatePulse (Rp), NexaBot (Rp), Seavi (token),
   // atau manual untuk provider tanpa dompet (Roboneo/Framia, dll.).
-  const [provider, setProvider] = useState<'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'manual'>('createpulse')
+  const [provider, setProvider] = useState<'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'manual'>('createpulse')
 
   // Inject saldo langsung (promo) — hanya dompet member yang punya saldo.
   const [users, setUsers] = useState<{ id: number; email: string; name: string | null }[]>([])
   const [injUserFilter, setInjUserFilter] = useState('')
   const [injUserId, setInjUserId] = useState('')
-  const [injProvider, setInjProvider] = useState<'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper'>('createpulse')
+  const [injProvider, setInjProvider] = useState<'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi'>('createpulse')
   const [injAmount, setInjAmount] = useState('')
   const [injNote, setInjNote] = useState('')
   const [injBalance, setInjBalance] = useState<number | null>(null)
@@ -131,6 +159,94 @@ export default function AdminTopupPage() {
   }, [headers])
 
   useEffect(() => { fetchPayStatus() }, [fetchPayStatus])
+
+  // Migrasi semua saldo RunningHub → Kie AI (hanya tab Kie). Pratinjau dihitung
+  // server (GET /api/kie-wallet/migrate-preview) supaya admin melihat angka
+  // sebelum menekan tombol; migrasi jalan per batch 100 member sampai habis.
+  const [kiePreview, setKiePreview] = useState<KieMigrationPreview | null>(null)
+  const [kiePreviewLoading, setKiePreviewLoading] = useState(false)
+  const [kieMigrating, setKieMigrating] = useState(false)
+  const [kieMigrateResult, setKieMigrateResult] = useState<KieMigrationSummary | null>(null)
+  const [kieMigrations, setKieMigrations] = useState<KieMigrationAuditRow[]>([])
+
+  const fetchKieMigrationPreview = useCallback(async () => {
+    setKiePreviewLoading(true)
+    try {
+      const [prevRes, histRes] = await Promise.all([
+        fetch('/api/kie-wallet/migrate-preview', { headers }),
+        fetch('/api/kie-wallet/migrations?limit=5', { headers }),
+      ])
+      if (prevRes.ok) {
+        const data = await prevRes.json()
+        if (data.preview) setKiePreview(data.preview as KieMigrationPreview)
+      }
+      if (histRes.ok) {
+        const data = await histRes.json()
+        if (Array.isArray(data.migrations)) setKieMigrations(data.migrations as KieMigrationAuditRow[])
+      }
+    } catch (e) { console.error('[AdminTopup] Gagal memuat pratinjau migrasi Kie:', e) }
+    setKiePreviewLoading(false)
+  }, [headers])
+
+  useEffect(() => {
+    if (provider === 'kie') {
+      setKieMigrateResult(null)
+      fetchKieMigrationPreview()
+    }
+  }, [provider, fetchKieMigrationPreview])
+
+  const handleMigrateAllKie = async () => {
+    if (!token || kieMigrating || !kiePreview || kiePreview.toMigrateCount === 0) return
+    // Konfirmasi ganda seperti Hapus Semua Token di pool — migrasi tidak
+    // bisa dibatalkan (saldo RunningHub di-nol-kan).
+    if (!window.confirm(
+      `Migrasi SEMUA saldo RunningHub ke Kie AI?\n\n${kiePreview.toMigrateCount} member · total ${formatRp(kiePreview.toMigrateTotal)} (1:1 Rupiah).\nSaldo RunningHub member yang dimigrasi akan di-nol-kan.`,
+    )) return
+    if (!window.confirm(
+      'Konfirmasi terakhir: migrasi tidak bisa dibatalkan dan saldo RunningHub yang sudah pindah tidak kembali. Lanjutkan?',
+    )) return
+    setKieMigrating(true)
+    setKieMigrateResult(null)
+    // Satu panggilan memproses maks 100 member — ulang sampai tidak ada sisa.
+    const total: KieMigrationSummary = {
+      migratedCount: 0, totalMigrated: 0, skippedAlready: 0, skippedZero: 0,
+      errors: [], processedCount: 0, remainingCount: kiePreview.toMigrateCount, hasMore: true,
+    }
+    try {
+      for (let batch = 0; batch < 100; batch++) {
+        const res = await fetch('/api/kie-wallet/migrate-all', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ note: 'Migrasi semua saldo RunningHub (KOID) ke Kie AI 1:1 Rupiah' }),
+        })
+        const data = await res.json().catch(() => ({} as any))
+        if (!res.ok) {
+          addToast(data.error || 'Migrasi semua gagal', 'error')
+          break
+        }
+        total.migratedCount += data.migratedCount ?? 0
+        total.totalMigrated += data.totalMigrated ?? 0
+        total.skippedAlready = data.skippedAlready ?? total.skippedAlready
+        total.skippedZero = data.skippedZero ?? total.skippedZero
+        total.processedCount += data.processedCount ?? 0
+        total.errors.push(...(data.errors ?? []))
+        total.remainingCount = data.remainingCount ?? 0
+        total.hasMore = data.hasMore ?? false
+        if (!total.hasMore) break
+      }
+      if (total.hasMore) {
+        addToast('Migrasi dihentikan setelah 100 batch — masih ada sisa, tekan lagi untuk melanjutkan', 'warning')
+      } else {
+        addToast(`${total.migratedCount} member dimigrasi · total ${formatRp(total.totalMigrated)}`, 'success')
+      }
+      setKieMigrateResult(total)
+      fetchKieMigrationPreview()
+      fetchTopups()
+    } catch {
+      addToast('Network error', 'error')
+    }
+    setKieMigrating(false)
+  }
 
   const handleCheckNow = async () => {
     setPayChecking(true)
@@ -360,11 +476,11 @@ export default function AdminTopupPage() {
       <PageHeader
         eyebrow="Admin"
         title="Approval Top Up"
-        highlight={provider === 'manual' ? 'Manual' : provider === 'nexabot' ? 'NexaBot' : provider === 'seavi' ? 'Seavi' : provider === 'posbot' ? 'PosBot' : provider === 'runninghub' ? 'RunningHub' : provider === 'clipper' ? 'Clipper' : 'CreatePulse'}
+        highlight={provider === 'manual' ? 'Manual' : provider === 'nexabot' ? 'NexaBot' : provider === 'seavi' ? 'Seavi' : provider === 'posbot' ? 'PosBot' : provider === 'runninghub' ? 'RunningHub' : provider === 'clipper' ? 'Clipper' : provider === 'kie' ? 'Kie AI' : provider === 'dirghi' ? 'Dirghi Studio' : 'CreatePulse'}
         desc="Setujui atau tolak topup saldo member"
       />
 
-      <Section title="Inject Saldo Promo" sub="Kredit saldo layanan member langsung di luar alur top-up. Hanya CreatePulse / NexaBot / PosBot / RunningHub / Clipper (Rp) & Seavi (token) yang punya dompet member.">
+      <Section title="Inject Saldo Promo" sub="Kredit saldo layanan member langsung di luar alur top-up. Hanya CreatePulse / NexaBot / PosBot / RunningHub / Clipper / Kie AI / Dirghi Studio (Rp) & Seavi (token) yang punya dompet member.">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <Label className="mb-1 block">Cari member</Label>
@@ -390,7 +506,7 @@ export default function AdminTopupPage() {
             <Label className="mb-1 block">Provider</Label>
             <Select
               value={injProvider}
-              onChange={(e) => setInjProvider(e.target.value as 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper')}
+              onChange={(e) => setInjProvider(e.target.value as 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi')}
               options={[
                 { value: 'createpulse', label: 'CreatePulse (Rp)' },
                 { value: 'nexabot', label: 'NexaBot (Rp)' },
@@ -398,6 +514,8 @@ export default function AdminTopupPage() {
                 { value: 'posbot', label: 'PosBot (Rp)' },
                 { value: 'runninghub', label: 'RunningHub (Rp)' },
                 { value: 'clipper', label: 'Clipper (Rp)' },
+                { value: 'kie', label: 'Kie AI (Rp)' },
+                { value: 'dirghi', label: 'Dirghi Studio (Rp)' },
               ]}
             />
           </div>
@@ -425,7 +543,7 @@ export default function AdminTopupPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
           <div className="text-sm text-muted-foreground">
             {injUserId ? (
-              <>Saldo {injIsToken ? 'Seavi' : injProvider === 'nexabot' ? 'NexaBot' : injProvider === 'posbot' ? 'PosBot' : injProvider === 'runninghub' ? 'RunningHub' : injProvider === 'clipper' ? 'Clipper' : 'CreatePulse'} saat ini: <b className="text-foreground">{injBalanceLabel}</b></>
+              <>Saldo {injIsToken ? 'Seavi' : injProvider === 'nexabot' ? 'NexaBot' : injProvider === 'posbot' ? 'PosBot' : injProvider === 'runninghub' ? 'RunningHub' : injProvider === 'clipper' ? 'Clipper' : injProvider === 'kie' ? 'Kie AI' : injProvider === 'dirghi' ? 'Dirghi Studio' : 'CreatePulse'} saat ini: <b className="text-foreground">{injBalanceLabel}</b></>
             ) : (
               'Pilih member untuk melihat saldo saat ini.'
             )}
@@ -598,12 +716,95 @@ export default function AdminTopupPage() {
         </Button>
         <Button
           size="sm"
+          variant={provider === 'kie' ? 'default' : 'outline'}
+          onClick={() => setProvider('kie')}
+        >
+          Kie AI
+        </Button>
+        <Button
+          size="sm"
+          variant={provider === 'dirghi' ? 'default' : 'outline'}
+          onClick={() => setProvider('dirghi')}
+        >
+          Dirghi Studio
+        </Button>
+        <Button
+          size="sm"
           variant={provider === 'manual' ? 'default' : 'outline'}
           onClick={() => setProvider('manual')}
         >
           Manual
         </Button>
       </div>
+
+      {provider === 'kie' && (
+        <Section
+          title="Migrasi Saldo RunningHub → Kie AI"
+          sub="Pindahkan semua saldo RunningHub member (1:1 Rupiah) ke saldo Kie AI. Saldo RunningHub yang dimigrasi di-nol-kan. Satu member hanya dimigrasi sekali — pemanggilan ulang tidak mendobel."
+        >
+          {kiePreviewLoading && !kiePreview ? (
+            <div className="text-sm text-muted-foreground">Memuat pratinjau migrasi...</div>
+          ) : kiePreview ? (
+            <div className="space-y-3">
+              <div className="text-sm space-y-1">
+                <div>
+                  Akan dimigrasi: <b className="text-foreground">{kiePreview.toMigrateCount} member</b>
+                  {' · '}total <b className="text-foreground">{formatRp(kiePreview.toMigrateTotal)}</b>
+                </div>
+                <div className="text-muted-foreground">
+                  Sudah dimigrasi: {kiePreview.alreadyMigratedCount} member
+                  {' · '}Saldo 0 (dilewati): {kiePreview.zeroBalanceCount} member
+                  {' · '}Saldo RunningHub tersisa: {formatRp(kiePreview.remainingRunninghubTotal)}
+                </div>
+              </div>
+              <Button
+                size="sm"
+                onClick={handleMigrateAllKie}
+                disabled={kiePreview.toMigrateCount === 0 || kieMigrating || kiePreviewLoading}
+                className="bg-emerald-600 hover:bg-emerald-700"
+              >
+                {kieMigrating ? 'Memigrasi...' : 'Migrasi Semua Saldo RunningHub → Kie AI'}
+              </Button>
+              {kiePreview.toMigrateCount === 0 && (
+                <div className="text-[11px] text-muted-foreground">
+                  Tidak ada saldo RunningHub yang perlu dimigrasi.
+                </div>
+              )}
+              {kieMigrateResult && (
+                <div className="rounded-xl border border-border bg-background/40 p-3 text-[11px] space-y-1">
+                  <div className="text-emerald-400 font-semibold">
+                    ✓ {kieMigrateResult.migratedCount} member dimigrasi · total {formatRp(kieMigrateResult.totalMigrated)}
+                  </div>
+                  <div className="text-muted-foreground">
+                    Dilewati: {kieMigrateResult.skippedAlready} sudah dimigrasi · {kieMigrateResult.skippedZero} saldo 0
+                    {' · '}Sisa menunggu: {kieMigrateResult.remainingCount} member
+                  </div>
+                  {kieMigrateResult.errors.length > 0 && (
+                    <ul className="text-red-400 space-y-0.5">
+                      {kieMigrateResult.errors.map((e, i) => (
+                        <li key={i}>Member #{e.userId}: {e.error}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              {kieMigrations.length > 0 && (
+                <div className="text-[11px] text-muted-foreground space-y-1">
+                  <div className="font-semibold text-foreground">Migrasi terakhir:</div>
+                  {kieMigrations.map((m, i) => (
+                    <div key={i}>
+                      {m.user_name || m.email || `Member #${m.user_id}`} · {formatRp(m.runninghub_amount)} → Kie AI
+                      {' · '}{new Date(m.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="text-sm text-muted-foreground">Pratinjau migrasi tidak tersedia.</div>
+          )}
+        </Section>
+      )}
 
       <div className="flex gap-3 mb-5">
         <Button size="sm" variant="outline" onClick={fetchTopups}>

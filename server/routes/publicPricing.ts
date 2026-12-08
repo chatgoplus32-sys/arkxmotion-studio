@@ -17,6 +17,18 @@ import {
   POSBOT_TOPUP_PRESETS,
   RUNNINGHUB_MIN_TOPUP,
   MUSE_MIN_TOPUP,
+  DIRGHI_MIN_TOPUP,
+  DIRGHI_TOPUP_MAX,
+  DIRGHI_TOPUP_PRESETS,
+  KIE_MIN_TOPUP,
+  KIE_TOPUP_MAX,
+  KIE_TOPUP_PRESETS,
+  KIE_CHARGE,
+  CLIPPER_MIN_TOPUP,
+  CLIPPER_TOPUP_MAX,
+  CLIPPER_TOPUP_PRESETS,
+  CLIPPER_CLIP_PRICE,
+  isBoosterPackage,
 } from '../../shared/pricing.js'
 import { getNexabotPricing } from './nexabotWallet.js'
 import { getProviderPricing } from '../lib/providerPricing.js'
@@ -33,6 +45,7 @@ export function buildPublicPricing() {
   const runninghub = getProviderPricing('runninghub')
   const createpulse = getProviderPricing('createpulse')
   const muse = getProviderPricing('muse')
+  const dirghi = getProviderPricing('dirghi')
 
   const createpulseModels = { ...createpulse.catalog }
   const museModels = { ...muse.catalog }
@@ -58,7 +71,8 @@ export function buildPublicPricing() {
           price: nexabot.unlimitedPrice,
           days: nexabot.unlimitedDays,
         },
-        packages: nexabot.packages,
+        // Premium Booster belum dijual — jangan tampilkan di pricing publik.
+        packages: nexabot.packages.filter((p) => !isBoosterPackage(p.slug)),
       },
       createpulse: {
         name: 'CreatePulse',
@@ -91,8 +105,33 @@ export function buildPublicPricing() {
         price_range: posbotRange,
         models: posbotModels,
       },
+      dirghi: {
+        name: 'Dirghi Studio',
+        min_topup: DIRGHI_MIN_TOPUP,
+        max_topup: DIRGHI_TOPUP_MAX,
+        default_charge: dirghi.default,
+        presets: [...DIRGHI_TOPUP_PRESETS],
+        price_range: rentang([dirghi.default ?? 1, ...Object.values(dirghi.catalog)]),
+        models: { ...dirghi.catalog },
+      },
+      kie: {
+        name: 'Kie AI',
+        min_topup: KIE_MIN_TOPUP,
+        max_topup: KIE_TOPUP_MAX,
+        flat_generate: KIE_CHARGE,
+        presets: [...KIE_TOPUP_PRESETS],
+      },
+      clipper: {
+        name: 'Clipper',
+        min_topup: CLIPPER_MIN_TOPUP,
+        max_topup: CLIPPER_TOPUP_MAX,
+        price_per_clip: CLIPPER_CLIP_PRICE,
+        presets: [...CLIPPER_TOPUP_PRESETS],
+      },
       runninghub: {
         name: 'RunningHub',
+        // Provider KOID: top up ditutup, data dipertahankan untuk klien lama.
+        topup_closed: true,
         min_topup: RUNNINGHUB_MIN_TOPUP,
         // `flat_generate` dipertahankan untuk klien lama — nilainya = tarif default per model.
         flat_generate: runninghub.default,

@@ -9,6 +9,14 @@
 // mendeklarasikan NODE_ENV=production, dan deploy harus me-restart lewat berkas
 // itu — bukan `pm2 restart <nama>`, yang menyegarkan environment dari shell
 // sesi SSH (tanpa NODE_ENV).
+//
+// DEPLOY PINDAH KE WEBHOOK (7 Des 2026): `deploy-vps.yml` dihapus saat
+// migrasi ke VPS baru; deploy jalan lewat endpoint webhook di VPS, bukan
+// GitHub Actions. Empat test yang dulu membaca workflow itu diganti penjaga
+// baru di bawah: skrip gerbang tetap ada di repo (endpoint memanggilnya
+// dari checkout di VPS), kontrak gerbang terdokumentasi, dan workflow lama
+// tidak hidup lagi. Apakah endpoint webhook benar-benar menjalankan gerbang
+// itu BELUM terverifikasi — lihat docs/deploy-webhook.md, jangan klaim aman.
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -163,46 +171,42 @@ test('ecosystem.config.cjs: NODE_ENV production, PORT, dan script berpath absolu
   assert.match(eco, /script:\s*path\.join\(__dirname/, "script harus path absolut, bukan 'tsx'")
 })
 
-test('deploy menyalakan proses lewat jalur start, bukan restart/reload dari berkas', () => {
-  const wf = kode('.github/workflows/deploy-vps.yml')
-  assert.match(wf, /^[ \t]*pm2 delete arkxmotion/m, 'proses lama harus dihapus dulu supaya konfigurasi tersimpan tidak tersisa')
-  assert.match(wf, /^[ \t]*pm2 start ecosystem\.config\.cjs[ \t]*$/m, 'deploy harus menyalakan dari berkas ecosystem')
-  assert.doesNotMatch(
-    wf,
-    /pm2\s+(restart|startOrReload)\s+(arkxmotion|ecosystem)/,
-    'restart/reload dari nama atau berkas mengirim konfigurasi mentah ke daemon; script di dalamnya tidak bisa di-resolve dan proses gagal start',
+// ── Penjaga sumber: gerbang deploy sudah pindah ke webhook ─────────────────
+// deploy-vps.yml dihapus saat migrasi ke VPS baru (7 Des 2026). Yang dijaga
+// di sini bukan lagi isi workflow, melainkan: (1) skrip gerbangnya tetap ada
+// di repo (endpoint webhook memanggilnya dari checkout di VPS), (2) kontrak
+// gerbang terdokumentasi di docs/deploy-webhook.md, (3) workflow lama tidak
+// hidup lagi — kalau dihidupkan tanpa mematikan webhook, satu push deploy
+// dua kali dan keduanya berebut me-restart pm2.
+
+test('skrip gerbang deploy masih ada dan lolos syntax check', { skip: SKIP_TANPA_BASH }, async () => {
+  for (const skrip of ['scripts/check-prod-env.sh', 'scripts/check-boot-backup.sh']) {
+    const p = path.join(ROOT, skrip)
+    assert.ok(fs.existsSync(p), `${skrip} hilang dari repo — endpoint webhook memanggilnya dari checkout di VPS`)
+    await new Promise<void>((resolve, reject) => {
+      const child = spawn(BASH, ['-n', p], { cwd: ROOT })
+      child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`${skrip}: bash -n gagal (exit ${code})`))))
+    })
+  }
+})
+
+test('kontrak deploy webhook mendokumentasikan gerbang yang wajib dijalankan endpoint', () => {
+  const doc = baca('docs/deploy-webhook.md')
+  assert.match(doc, /npm test/, 'kontrak harus mewajibkan test sebelum restart')
+  assert.match(doc, /npm run build/, 'kontrak harus mewajibkan build sebelum restart')
+  assert.match(doc, /\/api\/health\/live/, 'kontrak harus mewajibkan smoke test health')
+  assert.match(doc, /pm2 delete arkxmotion/, 'kontrak harus memakai jalur start (delete + start), bukan restart')
+  assert.match(doc, /pm2 start ecosystem\.config\.cjs/, 'kontrak harus menyalakan dari berkas ecosystem')
+  assert.match(doc, /check-prod-env\.sh/, 'kontrak harus menyebut gerbang 3a')
+  assert.match(doc, /check-boot-backup\.sh/, 'kontrak harus menyebut gerbang 3')
+  assert.match(doc, /Belum terverifikasi/, 'kontrak harus jujur bahwa endpoint belum terverifikasi menjalankan gerbang ini')
+})
+
+test('workflow deploy GitHub Actions sudah tidak ada (deploy lewat webhook)', () => {
+  assert.ok(
+    !fs.existsSync(path.join(ROOT, '.github/workflows/deploy-vps.yml')),
+    'deploy-vps.yml hidup lagi — satu push akan deploy dua kali (webhook + workflow). Matikan webhook dulu sebelum menghidupkan workflow ini.',
   )
-})
-
-test('deploy punya jalur darurat kalau server tidak menjawab setelah start', () => {
-  const wf = kode('.github/workflows/deploy-vps.yml')
-  assert.match(wf, /if ! curl -sf --max-time \d+ "http:\/\/127\.0\.0\.1:6000\/api\/health\/live"/, 'deploy harus memeriksa server benar-benar hidup lewat endpoint liveness')
-  assert.match(wf, /NODE_ENV=production PORT=6000 pm2 start/, 'jalur darurat harus menyalakan proses dengan environment eksplisit')
-})
-
-test('deploy menjalankan seluruh suite test SEBELUM mengganti proses produksi', () => {
-  const wf = kode('.github/workflows/deploy-vps.yml')
-  const panggil = /^[ \t]*if ! npm test; then[ \t]*$/m
-  assert.match(wf, panggil, 'deploy tidak memanggil npm test sebagai baris perintah')
-
-  const iTest = wf.search(panggil)
-  const iRestart = wf.search(/^[ \t]*pm2 delete arkxmotion/m)
-  assert.ok(iTest > -1 && iRestart > -1 && iTest < iRestart, 'npm test harus gagal lebih dulu daripada restart produksi')
-})
-
-test('deploy benar-benar MEMANGGIL gerbang 3a, sebelum gerbang 3', () => {
-  // Bukan sekadar menyebut: yang diperiksa adalah baris perintahnya, karena
-  // pesan petunjuk juga memuat nama skrip ini dan itu tidak menjalankan apa pun.
-  const wf = kode('.github/workflows/deploy-vps.yml')
-  const panggil3a = /^[ \t]*if ! bash scripts\/check-prod-env\.sh; then[ \t]*$/m
-  const panggil3 = /^[ \t]*if ! bash scripts\/check-boot-backup\.sh "\$RESTART_MARKER"; then[ \t]*$/m
-
-  assert.match(wf, panggil3a, 'deploy tidak memanggil gerbang 3a sebagai baris perintah — skripnya ada tapi tidak dijalankan')
-  assert.match(wf, panggil3, 'deploy tidak memanggil gerbang 3 sebagai baris perintah')
-
-  const i3a = wf.search(panggil3a)
-  const i3 = wf.search(panggil3)
-  assert.ok(i3a < i3, 'gerbang 3a harus diperiksa sebelum gerbang 3, supaya sebabnya dinamai lebih dulu')
 })
 
 test('rute /api/backup/* didaftarkan sebelum catch-all frontend production', () => {

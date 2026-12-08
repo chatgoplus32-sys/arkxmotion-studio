@@ -7,15 +7,13 @@ import {
   Eraser, ExternalLink, Image as ImageIcon, Images, Layers, Loader2, Music, Play, RefreshCw,
   Search, Sparkles, Trash2, Video, X,
 } from 'lucide-react'
-import { getResults, removeResult, updateResult, persistResultToR2, GENERATION_PAGE_KIND, type CompletedResult } from '@/lib/backgroundTasks'
+import { getResults, removeResult, updateResult, persistResultToR2, GENERATION_PAGE_KIND, startGenerationTask, removeActiveTask, getGenerationSignal, type CompletedResult } from '@/lib/backgroundTasks'
 import { downloadExternalViaProxy } from '@/lib/downloadExternal'
 import { restoreMotionAudio } from '@/lib/motionAudio'
-import {
-  autoRemoveWatermarkFromVideo,
-  cleanVideoWatermarkWithEngine,
-  cleanupPathLabel,
-  type CleanupVia,
-} from '@/lib/auto-watermark'
+// Label jalur dari modul kecil (tanpa dependensi berat). Mesin watermark
+// (chunk ~1 MB) diimpor dinamis di dalam handler klik, bukan saat halaman
+// dimuat — galeri tidak butuh mesin itu sampai member menekan tombolnya.
+import { cleanupPathLabel, type CleanupVia } from '@/lib/watermark-labels'
 import { isLowConfidenceRejection } from '@/lib/watermark-engine'
 import { useToastStore } from '@/stores/toastStore'
 import { cn } from '@/lib/utils'
@@ -55,10 +53,8 @@ const RESULTS_PAGE_SOURCE: Record<CompletedResult['page'], string> = {
   'edit-image': 'Edit Image',
   'song-cover': 'AI Song Cover',
   'video-upscaler': 'Video Upscaler',
-  'bulk-fashion': 'Bulk Fashion',
   'virtual-tryon': 'Virtual Try-On',
   'travel-photo': 'Travel Photo',
-  'h3-i2v': 'H3 Image to Video',
   'h3-music-avatar': 'H3 Music Avatar',
   'ugc-storyboard': 'UGC Storyboard',
   'voice-over': 'Voice Over',
@@ -69,11 +65,14 @@ const RESULTS_PAGE_SOURCE: Record<CompletedResult['page'], string> = {
   'auto-content': 'Auto Content',
   'image-studio': 'AI Image Studio',
   'text-to-image': 'Image Generator',
-  ugc: 'Product UGC',
   'clip-genius': 'Clip Genius',
   'video-edit': 'ARKX AUTO Studio',
   'upscale-video': 'Upscale Video',
-  'arkx-health': 'ARKX Health Animasi',
+  'arkx-health': 'ARKX Animasi',
+  'affiliate-automation': 'ARKX Affiliate Automation',
+  clipper: 'AI Video Clipper',
+  'watermark-remover': 'Watermark Remover',
+  'metadata-cleaner': 'Metadata Cleaner',
 }
 
 const UPSCALER_KEY = 'arkxmotion.upscaler.gallery'
@@ -379,9 +378,8 @@ export default function AssetsPage() {
     }
   }, [sync])
 
-  // Job mesin berjalan di iframe yang dilekatkan ke body — tinggalkan halaman
-  // tanpa ini berarti ia terus memakan CPU tanpa ada yang melihat hasilnya.
-  useEffect(() => () => wmAbort.current?.abort(), [])
+  // Job watermark TIDAK di-abort saat pindah menu/tab; halaman keep-alive dan
+  // stop paksa hanya lewat Settings → End Task.
 
   useEffect(() => {
     if (!confirmKey) return
@@ -487,14 +485,19 @@ export default function AssetsPage() {
   // mesin AI resmi di iframe → fallback pipeline lokal per frame.
   const handleRemoveWatermark = async (asset: AssetItem) => {
     if (wmJob) return
+    const taskId = startGenerationTask({ page: 'watermark-remover', model: 'Watermark Remover (Hasil)', provider: 'local' })
     const controller = new AbortController()
     wmAbort.current = controller
+    getGenerationSignal(taskId)?.addEventListener('abort', () => controller.abort(), { once: true })
     const mark = (stage: string, pct: number) => setWmJob({ key: asset.key, stage, pct: Math.round(pct) })
     mark('Mengunduh video…', 0)
+    // Unduh chunk mesin watermark paralel dengan unduhan video sumber.
+    const watermarkMod = import('@/lib/auto-watermark')
     try {
       const blob = await fetchAssetBlob(asset)
       if (blob.size < 1024) throw new Error('Video sumber kosong')
       const file = new File([blob], downloadName(asset), { type: blob.type || 'video/mp4' })
+      const { autoRemoveWatermarkFromVideo } = await watermarkMod
       const result = await autoRemoveWatermarkFromVideo(file, {
         onProgress: mark,
         onNotice: (message, tone) => addToast(message, tone),
@@ -517,6 +520,7 @@ export default function AssetsPage() {
       if (controller.signal.aborted) addToast('⏹️ Penghapusan watermark dihentikan — video tidak diubah.', 'info')
       else addToast(`Gagal hapus watermark: ${String(err?.message || err).slice(0, 120)}`, 'error')
     } finally {
+      removeActiveTask(taskId)
       if (wmAbort.current === controller) wmAbort.current = null
       setWmJob(null)
     }
@@ -527,13 +531,17 @@ export default function AssetsPage() {
   // dan hasilnya murni mesin, tanpa diulang ke jalur lokal.
   const handleForceEngine = async (asset: AssetItem) => {
     if (wmJob) return
+    const taskId = startGenerationTask({ page: 'watermark-remover', model: 'Watermark Remover (Hasil)', provider: 'local' })
     const controller = new AbortController()
     wmAbort.current = controller
+    getGenerationSignal(taskId)?.addEventListener('abort', () => controller.abort(), { once: true })
     const mark = (stage: string, pct: number) => setWmJob({ key: asset.key, stage, pct: Math.round(pct) })
     mark('Mengunduh video…', 0)
+    const watermarkMod = import('@/lib/auto-watermark')
     try {
       const blob = await fetchAssetBlob(asset)
       const file = new File([blob], downloadName(asset), { type: blob.type || 'video/mp4' })
+      const { cleanVideoWatermarkWithEngine } = await watermarkMod
       const result = await cleanVideoWatermarkWithEngine(file, {
         allowLowConfidence: true,
         onProgress: mark,
@@ -546,12 +554,11 @@ export default function AssetsPage() {
       else if (isLowConfidenceRejection(err)) addToast('Mesin AI tetap tidak yakin — tidak ada hasil dibuat.', 'warning')
       else addToast(`Mesin AI gagal: ${String(err?.message || err).slice(0, 120)}`, 'error')
     } finally {
+      removeActiveTask(taskId)
       if (wmAbort.current === controller) wmAbort.current = null
       setWmJob(null)
     }
   }
-
-  const stopWatermarkJob = () => wmAbort.current?.abort()
 
   const handleDelete = (asset: AssetItem) => {
     const removeUrls = new Set<string>([asset.url, ...asset.refs.map((r) => r.url)])
@@ -870,17 +877,6 @@ export default function AssetsPage() {
                         >
                           {wm ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eraser className="h-3.5 w-3.5" />}
                         </button>
-                        {wm && (
-                          <button
-                            type="button"
-                            onClick={stopWatermarkJob}
-                            aria-label={`Hentikan pembersihan watermark ${asset.title}`}
-                            title="Hentikan mesin AI"
-                            className="grid h-7 w-7 place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        )}
                         {wmNeedsForce && !wm && (
                           <button
                             type="button"
@@ -1065,10 +1061,7 @@ export default function AssetsPage() {
                           : 'Hapus Watermark & Unduh'}
                       </Button>
                       {wmJob?.key === previewAsset.key && (
-                        <Button variant="outline" onClick={stopWatermarkJob}>
-                          <X className="h-4 w-4" />
-                          Hentikan
-                        </Button>
+                        <span className="text-xs text-muted-foreground">Stop paksa: Settings → End Task</span>
                       )}
                       {wmRefused.has(previewAsset.key) && wmJob?.key !== previewAsset.key && (
                         <Button variant="outline" onClick={() => handleForceEngine(previewAsset)} title="Hasil bisa lebih buruk dari video asal">

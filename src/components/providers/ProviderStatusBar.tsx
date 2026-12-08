@@ -9,7 +9,7 @@ const PROVIDER_COLORS: Record<string, string> = {
   galleri5: '#e879f9', leonardo: '#facc15', createpulse: '#c084fc',
   oneover: '#a78bfa', firefly: '#FF6A00',
   nexabot: '#00D4AA', seavi: '#7C6FE8',
-  posbot: '#14b8a6',
+  posbot: '#14b8a6', dirghi: '#e879f9',
 }
 
 const STATUS_PROVIDERS: Array<{ id: ProviderId; label: string }> = [
@@ -19,6 +19,7 @@ const STATUS_PROVIDERS: Array<{ id: ProviderId; label: string }> = [
   { id: 'seavi', label: 'Seavi Labs' },
   { id: 'nexabot', label: 'NexaBot' },
   { id: 'posbot', label: 'PosBot' },
+  { id: 'dirghi', label: 'Dirghi Studio' },
 ]
 
 interface Props {
@@ -55,12 +56,17 @@ export default function ProviderStatusBar({ selectedProvider, onSelect }: Props)
     const isMaint = isProviderMaintenance(provider)
     const color = PROVIDER_COLORS[provider] || '#94a3b8'
 
-    let status: 'online' | 'busy' | 'down' | 'maintenance' | 'nokey' = 'nokey'
+    // Status HANYA dari hasil probe (checkAllProviderHealth) — jangan
+    // menebak 'online' dari ada-tidaknya key. 'nokey' dari probe berarti
+    // key tidak valid/kosong, jadi jangan ditimpa. Sebelum probe pertama
+    // selesai, tampilkan 'checking' (bukan online, bukan nokey).
+    let status: 'online' | 'busy' | 'down' | 'maintenance' | 'nokey' | 'checking' = 'nokey'
     if (isMaint) status = 'maintenance'
-    else if (h?.status === 'online') status = 'online'
-    else if (h?.status === 'busy') status = 'busy'
-    else if (h?.status === 'down') status = 'down'
-    else if (k.length > 0) status = 'online' // has keys, assume ok
+    else if (!h) status = k.length > 0 ? 'checking' : 'nokey'
+    else if (h.status === 'online') status = 'online'
+    else if (h.status === 'busy') status = 'busy'
+    else if (h.status === 'down') status = 'down'
+    else status = 'nokey'
 
     return { provider, label, status, color, activeKeys, totalKeys: k.length, totalCredits, latencyMs: h?.latencyMs, creditsLabel: h?.creditsLabel, detail: h?.detail }
   })
@@ -91,6 +97,7 @@ export default function ProviderStatusBar({ selectedProvider, onSelect }: Props)
             : status === 'online' ? 'bg-emerald-400'
             : status === 'busy' ? 'bg-amber-400'
             : status === 'down' ? 'bg-red-400'
+            : status === 'checking' ? 'bg-sky-400 animate-pulse'
             : totalKeys > 0 ? 'bg-gray-400' : 'bg-gray-600'
           return (
             <button

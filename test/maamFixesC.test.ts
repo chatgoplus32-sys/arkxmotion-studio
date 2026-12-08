@@ -10,13 +10,14 @@ import jwt from 'jsonwebtoken'
 
 const DB_PATH = path.join(os.tmpdir(), `arkxmotion-maam-fixesC-${process.pid}-${Date.now()}.db`)
 process.env.ARKXMOTION_DB_PATH = DB_PATH
+process.env.MAAM_ENCRYPTION_KEY ??= 'ab'.repeat(32)
 process.env.JWT_SECRET = 'test-maam-fixesC'
 process.env.MAAM_ENABLED = '1'
 
 const db = (await import('../server/db.js')).default
 const { ensureMaamTables } = await import('../server/lib/maamDb.js')
 ensureMaamTables()
-db.prepare('INSERT OR IGNORE INTO users (id, email, password, name) VALUES (?, ?, ?, ?)')
+db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, plan, approved) VALUES (?, ?, ?, ?, \'pro\', 1)')
   .run(1, 'fixc@test.local', 'x', 'Test')
 
 const { createMaamAccount, saveMaamSecret } = await import('../server/lib/maamAccounts.js')
@@ -26,12 +27,14 @@ const { harkProtocol } = await import('../server/lib/maamProtocols/hark.js')
 const { startGroupRun, subscribeRun, resolveMaamApproval } = await import('../server/lib/maamOrchestrator.js')
 import type { OrchestratorDeps } from '../server/lib/maamOrchestrator.js'
 const maamRoutes = (await import('../server/routes/maam.js')).default
+const maamApiRoutes = (await import('../server/routes/maamApi.js')).default
 
 let upstream: http.Server
 let appServer: ReturnType<typeof express.application.listen>
 let base = ''
 const app = express()
 app.use(express.json({ limit: '20mb' }))
+app.use('/api/maam', maamApiRoutes)
 app.use('/api/maam', maamRoutes)
 
 before(async () => {

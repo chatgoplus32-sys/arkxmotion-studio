@@ -1,7 +1,8 @@
 import { ReactNode, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PageHeader, PageContent } from '@/components/layout'
-import { Section, Button } from '@/components/ui'
+import { Section } from '@/components/ui/Section'
+import { Button } from '@/components/ui/Button'
 import { useAuthStore } from '@/stores/authStore'
 import { DEFAULT_PRO_FEE, getProFee } from '@/lib/pro'
 import { formatRp } from '@/lib/membership'
@@ -9,8 +10,9 @@ import { ArrowRight, Crown, Lock } from 'lucide-react'
 
 const FEATURES = [
   'ARKX AUTO Studio',
-  'ARKX AUTO Motion',
-  'ARKX Health Animasi',
+  'ARKX Animasi',
+  'ARKX Affiliate Automation',
+  'Multi-Agent',
   'Gemini Tools',
   'AI Song Cover',
   'H3 Music Avatar',
@@ -46,8 +48,8 @@ export default function ProRoute({ children }: { children: ReactNode }) {
           </div>
           <h2 className="text-xl font-display font-bold">Fitur premium terkunci</h2>
           <p className="text-sm text-muted-foreground mt-1.5 max-w-md">
-            Upgrade Pro sekali bayar untuk membuka <b>ARKX AUTO Studio</b>, <b>ARKX AUTO Motion</b>,{' '}
-            <b>ARKX Health Animasi</b>, <b>Gemini Tools</b>, <b>AI Song Cover</b>, dan <b>H3 Music Avatar</b>. Fitur AI lain tetap bisa kamu pakai tanpa upgrade.
+            Upgrade Pro sekali bayar untuk membuka <b>ARKX AUTO Studio</b>,{' '}
+            <b>ARKX Animasi</b>, <b>ARKX Affiliate Automation</b>, <b>Multi-Agent</b>, <b>Gemini Tools</b>, <b>AI Song Cover</b>, dan <b>H3 Music Avatar</b>. Fitur AI lain tetap bisa kamu pakai tanpa upgrade.
           </p>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 w-full max-w-lg mt-5">

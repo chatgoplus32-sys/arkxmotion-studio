@@ -14,9 +14,9 @@ import { lazyWithRetry } from '@/lib/lazyWithRetry'
 import { initChunkErrorInterceptor } from '@/lib/chunkInterceptor'
 import { useProviderManager } from '@/stores/providerManager'
 import { useToastStore } from '@/stores/toastStore'
-import { isRiversideJwtNearExpiry, refreshRiversideJwt } from '@/lib/riverside'
-import { pollAutoSyncQueues } from '@/lib/tokenAutoSync'
-import { startNexabotSessionMonitor } from '@/lib/nexabotSessionMonitor'
+// Riverside / tokenAutoSync / nexabotSessionMonitor TIDAK di-import statis:
+// ketiganya menarik klien provider (nexabot, riverside, dsb.) ke bundle awal.
+// Masing-masing di-import dinamis di dalam useEffect di bawah, setelah mount.
 
 import LandingPage from '@/pages/LandingPage'
 import LoginPage from '@/pages/Login'
@@ -24,6 +24,8 @@ import RegisterPage from '@/pages/Register'
 import RegisterStatusPage from '@/pages/RegisterStatus'
 import ForgotPasswordPage from '@/pages/ForgotPassword'
 import ResetPasswordPage from '@/pages/ResetPassword'
+import TermsPage from '@/pages/TermsPage'
+import PrivacyPage from '@/pages/PrivacyPage'
 import RouteMeta from '@/components/seo/RouteMeta'
 import NotFoundPage from '@/pages/NotFound'
 
@@ -47,12 +49,9 @@ const AssetsPage = lazyWithRetry(() => import('@/pages/Assets'))
 const CommandPage = lazyWithRetry(() => import('@/pages/Command'))
 const QuickStartPage = lazyWithRetry(() => import('@/pages/QuickStart'))
 const TravelPhotoPage = lazyWithRetry(() => import('@/pages/TravelPhoto'))
-const DolaChatPage = lazyWithRetry(() => import('@/pages/DolaChat'))
 const MotionPage = lazyWithRetry(() => import('@/pages/Motion'))
-const BulkFashionPage = lazyWithRetry(() => import('@/pages/BulkFashion'))
 const ImageToVideoPage = lazyWithRetry(() => import('@/pages/ImageToVideo'))
 const UpscalerPage = lazyWithRetry(() => import('@/pages/Upscaler'))
-const UGCPage = lazyWithRetry(() => import('@/pages/UGC'))
 const UGCStoryboardPage = lazyWithRetry(() => import('@/pages/UGCStoryboard'))
 const TextToVideoPage = lazyWithRetry(() => import('@/pages/TextToVideo'))
 const EditImagePage = lazyWithRetry(() => import('@/pages/EditImage'))
@@ -71,11 +70,11 @@ const AdminCreditManagementPage = lazyWithRetry(() => import('@/pages/AdminCredi
 const AdminAffiliatePage = lazyWithRetry(() => import('@/pages/AdminAffiliate'))
 const AdminSystemSettingsPage = lazyWithRetry(() => import('@/pages/AdminSystemSettings'))
 const AdminSystemHealthPage = lazyWithRetry(() => import('@/pages/AdminSystemHealth'))
-const SecondBrainPage = lazyWithRetry(() => import('@/pages/SecondBrain'))
 const ClipGeniusPage = lazyWithRetry(() => import('@/pages/ClipGenius'))
 const StudioRedirectPage = lazyWithRetry(() => import('@/pages/StudioRedirect'))
-const AutoMotionRedirectPage = lazyWithRetry(() => import('@/pages/AutoMotionRedirect'))
 const HealthAnimPage = lazyWithRetry(() => import('@/pages/HealthAnimPage'))
+const AffiliateAutomationPage = lazyWithRetry(() => import('@/pages/AffiliateAutomation'))
+const MultiAgentPage = lazyWithRetry(() => import('@/pages/MultiAgent'))
 const GeminiToolsPage = lazyWithRetry(() => import('@/pages/GeminiTools'))
 const UpgradeProPage = lazyWithRetry(() => import('@/pages/UpgradePro'))
 const MetadataCleanerPage = lazyWithRetry(() => import('@/pages/MetadataCleaner'))
@@ -88,14 +87,22 @@ const AffiliateToolsPage = lazyWithRetry(() => import('@/pages/AffiliateTools'))
 const SeaviTopupPage = lazyWithRetry(() => import('@/pages/SeaviTopup'))
 const PosBotTopupPage = lazyWithRetry(() => import('@/pages/PosBotTopup'))
 const RunningHubTopupPage = lazyWithRetry(() => import('@/pages/RunningHubTopup'))
+const KieTopupPage = lazyWithRetry(() => import('@/pages/KieTopup'))
+const DirghiTopupPage = lazyWithRetry(() => import('@/pages/DirghiTopup'))
+const PortalPage = lazyWithRetry(() => import('@/pages/Portal'))
+const PortalDocsPage = lazyWithRetry(() => import('@/pages/PortalDocs'))
+const PortalDashboardPage = lazyWithRetry(() => import('@/pages/PortalDashboard'))
+const PortalLoginPage = lazyWithRetry(() => import('@/pages/PortalLogin'))
+const PortalRegisterPage = lazyWithRetry(() => import('@/pages/PortalRegister'))
+const PortalForgotPasswordPage = lazyWithRetry(() => import('@/pages/PortalForgotPassword'))
+const PortalResetPasswordPage = lazyWithRetry(() => import('@/pages/PortalResetPassword'))
+const AdminApiPartnersPage = lazyWithRetry(() => import('@/pages/AdminApiPartners'))
 const ClipperToolPage = lazyWithRetry(() => import('@/pages/ClipperTool'))
-const MultiAgentPage = lazyWithRetry(() => import('@/pages/MultiAgent'))
 const ClipperTopupPage = lazyWithRetry(() => import('@/pages/ClipperTopup'))
 const ManualTopupPage = lazyWithRetry(() => import('@/pages/ManualTopup'))
 const SaldoLayananPage = lazyWithRetry(() => import('@/pages/SaldoLayanan'))
 const PluginsPage = lazyWithRetry(() => import('@/pages/Plugins'))
 const VirtualTryOnPage = lazyWithRetry(() => import('@/pages/VirtualTryOn'))
-const H3ImageToVideoPage = lazyWithRetry(() => import('@/pages/H3ImageToVideo'))
 const WatermarkRemoverPage = lazyWithRetry(() => import('@/pages/WatermarkRemover'))
 const VideoUpscalerPage = lazyWithRetry(() => import('@/pages/VideoUpscaler'))
 const SongCoverPage = lazyWithRetry(() => import('@/pages/SongCover'))
@@ -106,7 +113,6 @@ const UpscaleVideoPage = lazyWithRetry(() => import('@/pages/UpscaleVideo'))
 const MusicStudioPage = lazyWithRetry(() => import('@/pages/MusicStudio'))
 const SunoMusicPage = lazyWithRetry(() => import('@/pages/SunoMusic'))
 const AutoContentPage = lazyWithRetry(() => import('@/pages/AutoContent'))
-const WeavyBridgePage = lazyWithRetry(() => import('@/pages/WeavyBridge'))
 const ImageStudioPage = lazyWithRetry(() => import('@/pages/ImageStudio'))
 const H3MusicAvatarPage = lazyWithRetry(() => import('@/pages/H3MusicAvatar'))
 
@@ -153,17 +159,26 @@ export default function App() {
   // Riverside: auto-refresh JWT session yang mendekati expired (hanya untuk
   // key bertipe refresh-token / AMf-; JWT session murni di-refresh oleh
   // extension keep-alive lewat auto-sync di bawah, jadi di sini dilewati).
+  // Modul riverside di-import dinamis dan HANYA bila ada key Riverside yang
+  // punya refreshToken — tanpa itu chunk-nya tidak pernah diunduh.
   useEffect(() => {
+    let cancelled = false
     const refreshExpiring = async () => {
       const pm = useProviderManager.getState()
       const keys = pm.keys.riverside || []
-      for (const k of keys) {
-        if (k.status === 'invalid' || k.status === 'expired') continue
+      const refreshable = keys.filter(
+        (k) => k.refreshToken && k.status !== 'invalid' && k.status !== 'expired'
+      )
+      if (refreshable.length === 0) return
+      const { isRiversideJwtNearExpiry, refreshRiversideJwt } = await import('@/lib/riverside')
+      if (cancelled) return
+      for (const k of refreshable) {
         if (!isRiversideJwtNearExpiry(k.key)) continue
         // Tanpa refresh token tersimpan, serahkan ke auto-sync extension
         // (token baru masuk antrian tiap ±4 menit) — jangan warn spam.
         if (!k.refreshToken) continue
         const result = await refreshRiversideJwt(k.key, k.refreshToken)
+        if (cancelled) return
         if (result.ok && result.token) {
           pm.replaceKey('riverside', k.id, result.token, k.refreshToken)
           addToast('🔄 Token Riverside auto-refresh berhasil', 'success')
@@ -176,7 +191,7 @@ export default function App() {
     // Jalankan sekali saat app load, lalu tiap 30 detik (lebih cepat dari 60)
     refreshExpiring()
     const timer = setInterval(refreshExpiring, 30000)
-    return () => clearInterval(timer)
+    return () => { cancelled = true; clearInterval(timer) }
   }, [addToast])
 
   // Auto-sync extension→app untuk provider token pendek (Riverside, Roboneo,
@@ -184,9 +199,14 @@ export default function App() {
   // app polling tiap 10 detik: token baru otomatis mengganti key yang expired,
   // LALU LANGSUNG menjalankan Cek Limit & Status untuk key tsb (balance &
   // pool summary segar), plus toast + badge sidebar + riwayat pergantian.
+  // Modul tokenAutoSync di-import dinamis setelah mount (dan dilewati bila
+  // belum login — poller-nya memang langsung return tanpa token).
   useEffect(() => {
     let cancelled = false
     const run = async () => {
+      if (cancelled) return
+      if (!useAuthStore.getState().token) return
+      const { pollAutoSyncQueues } = await import('@/lib/tokenAutoSync')
       if (cancelled) return
       await pollAutoSyncQueues()
     }
@@ -220,9 +240,17 @@ export default function App() {
   // NexaBot bisa berjalan menit-an, dan sesi yang mati di tengah job memaksa
   // fallback ke API key pay-as-you-go (0,3 cr/video Omni Flash 1.2). Probe tiap
   // 5 menit + langsung saat cookie baru masuk dari extension (`aatools:keys-changed`).
+  // Modul monitor (+ klien nexabot di baliknya) di-import dinamis setelah mount.
   useEffect(() => {
-    const stop = startNexabotSessionMonitor()
-    return stop
+    let cancelled = false
+    let stop: (() => void) | undefined
+    void import('@/lib/nexabotSessionMonitor')
+      .then((m) => {
+        if (cancelled) return
+        stop = m.startNexabotSessionMonitor()
+      })
+      .catch(() => {})
+    return () => { cancelled = true; stop?.() }
   }, [])
   useEffect(() => {
     const onStart = (e: TouchEvent) => { startX.current = e.touches[0].clientX }
@@ -272,6 +300,18 @@ export default function App() {
         <Route path="/register-status" element={<RegisterStatusPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        {/* Portal API reseller berdiri sendiri: register/login/dashboard
+            portal di luar shell member, siap diarahkan ke domain sendiri. */}
+        <Route path="/portal" element={<PortalPage />} />
+        <Route path="/portal/docs" element={<PortalDocsPage />} />
+        <Route path="/portal/login" element={<PortalLoginPage />} />
+        <Route path="/portal/register" element={<PortalRegisterPage />} />
+        <Route path="/portal/forgot-password" element={<PortalForgotPasswordPage />} />
+        <Route path="/portal/reset-password" element={<PortalResetPasswordPage />} />
+        <Route path="/portal/dashboard" element={<PortalDashboardPage />} />
+        <Route path="/docs" element={<PortalDocsPage />} />
+        <Route path="/terms" element={<TermsPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
         <Route
           path="/*"
           element={
@@ -309,11 +349,8 @@ export default function App() {
                         <Route path="/quick-start" element={<QuickStartPage />} />
                         <Route path="/command" element={<CommandPage />} />
                         <Route path="/generate/motion" element={<MotionPage />} />
-                        <Route path="/generate/bulk-fashion" element={<BulkFashionPage />} />
                         <Route path="/generate/virtual-tryon" element={<VirtualTryOnPage />} />
                         <Route path="/generate/travel-photo" element={<TravelPhotoPage />} />
-                        <Route path="/generate/dola-chat" element={<DolaChatPage />} />
-                        <Route path="/generate/h3-i2v" element={<H3ImageToVideoPage />} />
                         <Route path="/generate/h3-music-avatar" element={<ProRoute><H3MusicAvatarPage /></ProRoute>} />
                         <Route path="/generate/watermark-remover" element={<WatermarkRemoverPage />} />
                         <Route path="/generate/video-upscaler" element={<VideoUpscalerPage />} />
@@ -329,16 +366,15 @@ export default function App() {
                         <Route path="/generate/music-studio" element={<MusicStudioPage />} />
                         <Route path="/generate/suno-music" element={<SunoMusicPage />} />
                         <Route path="/generate/auto-content" element={<AutoContentPage />} />
-                        <Route path="/tools/weavy-bridge" element={<WeavyBridgePage />} />
                         <Route path="/generate/upscale-video" element={<UpscaleVideoPage />} />
                         <Route path="/generate/image-studio" element={<ImageStudioPage />} />
-                        <Route path="/generate/ugc" element={<UGCPage />} />
                         <Route path="/generate/ugc-storyboard" element={<UGCStoryboardPage />} />
                         <Route path="/generate/upscaler" element={<UpscalerPage />} />
                         <Route path="/generate/image-to-video" element={<ImageToVideoPage />} />
                         <Route path="/generate/video-edit" element={<ProRoute><StudioRedirectPage /></ProRoute>} />
-                         <Route path="/generate/auto-motion" element={<ProRoute><AutoMotionRedirectPage /></ProRoute>} />
-                        <Route path="/generate/arkx-health" element={<ProRoute><HealthAnimPage /></ProRoute>} />
+                         <Route path="/generate/arkx-health" element={<ProRoute><HealthAnimPage /></ProRoute>} />
+                        <Route path="/generate/affiliate-automation" element={<ProRoute><AffiliateAutomationPage /></ProRoute>} />
+                        <Route path="/generate/multi-agent" element={<ProRoute><MultiAgentPage /></ProRoute>} />
                         <Route path="/generate/image" element={<TextToVideoPage />} />
                         <Route path="/generate/edit-image" element={<EditImagePage />} />
                         <Route path="/providers" element={<ProvidersPage />} />
@@ -354,15 +390,17 @@ export default function App() {
                         <Route path="/topup/seavi" element={<SeaviTopupPage />} />
                         <Route path="/topup/posbot" element={<PosBotTopupPage />} />
                         <Route path="/topup/runninghub" element={<RunningHubTopupPage />} />
+                        <Route path="/topup/kie" element={<KieTopupPage />} />
+                        <Route path="/topup/dirghi" element={<DirghiTopupPage />} />
                         <Route path="/tools/clipper" element={<ClipperToolPage />} />
                         <Route path="/tools/multi-agent" element={<ProRoute><MultiAgentPage /></ProRoute>} />
                         <Route path="/tools/maam" element={<ProRoute><MultiAgentPage /></ProRoute>} />
+                        <Route path="/dashboard/clipping" element={<ClipperToolPage />} />
                         <Route path="/topup/clipper" element={<ClipperTopupPage />} />
                         <Route path="/topup/manual" element={<ManualTopupPage />} />
                         {/* Token Bank belum aktif: tautan lama diarahkan ke Saldo Layanan. */}
                         <Route path="/plugins" element={<PluginsPage />} />
 
-                        <Route path="/tools/second-brain" element={<SecondBrainPage />} />
                         <Route path="/tools/clip-genius" element={<ClipGeniusPage />} />
                         <Route path="/admin/users" element={<AdminUsersPage />} />
                         <Route path="/admin/membership" element={<AdminMembershipPage />} />
@@ -370,6 +408,7 @@ export default function App() {
                         <Route path="/admin/orders" element={<AdminOrderTokensPage />} />
                         <Route path="/admin/status" element={<AdminProviderStatusPage />} />
                         <Route path="/admin/topup" element={<AdminTopupPage />} />
+                        <Route path="/admin/api-partners" element={<AdminApiPartnersPage />} />
                         <Route path="/admin/analytics" element={<AdminAnalyticsPage />} />
                         <Route path="/admin/activity" element={<AdminActivityPage />} />
                         <Route path="/admin/credits" element={<AdminCreditManagementPage />} />

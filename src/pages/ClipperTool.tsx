@@ -1,28 +1,76 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PageHeader, PageContent } from '@/components/layout'
-import { Section, Button, Badge, Input, Label, Select, Checkbox, ProgressBar, EmptyState } from '@/components/ui'
+import { Section, Button, Badge, Input, Label, Select, Checkbox, ProgressBar, EmptyState, Textarea } from '@/components/ui'
 import {
   Scissors, Link2, Sparkles, Download, ExternalLink, Wallet,
   CheckCircle2, AlertTriangle, Video, Loader2, Infinity as InfinityIcon,
+  RefreshCw, History, Play,
 } from 'lucide-react'
 import { formatRp } from '@/lib/payment'
 import { useAuthStore } from '@/stores/authStore'
 import {
-  analyzeClipperVideo, pollClipperPlan, renderClipperClip, renderClipperBatch,
+  analyzeClipperVideo, getClipperPlan, listClipperPlans, listClipperRenders,
+  pollClipperPlan, renderClipperClip, renderClipperBatch,
   pollClipperRender, clipperErrorMessage, clipperDownloadUrl, ClipperApiError,
-  type ClipperPlan, type ClipperCandidate, type ClipperRender,
+  normalizeStringList,
+  type ClipperPlan, type ClipperCandidate, type ClipperRender, type ClipperRenderOptions,
 } from '@/lib/clipper'
 import { useClipperWallet, formatClipperWib } from '@/lib/clipperWallet'
+import { startGenerationTask, removeActiveTask, getGenerationSignal } from '@/lib/backgroundTasks'
 
 const CONTENT_TYPES = [
   { value: '', label: 'Otomatis (deteksi AI)' },
   { value: 'podcast', label: 'Podcast / Talkshow' },
   { value: 'education', label: 'Edukasi' },
+  { value: 'gaming', label: 'Gaming' },
+  { value: 'business', label: 'Bisnis' },
+  { value: 'comedy', label: 'Komedi' },
+  { value: 'kajian', label: 'Kajian' },
+  { value: 'technology', label: 'Teknologi' },
+  { value: 'culinary', label: 'Kuliner' },
+  { value: 'automotive', label: 'Otomotif' },
   { value: 'entertainment', label: 'Hiburan' },
   { value: 'vlog', label: 'Vlog' },
   { value: 'product', label: 'Produk / Review' },
 ]
+
+/** Pilihan render 9:16 — diteruskan ke upstream lewat relay (lihat RENDER_FIELDS). */
+const FRAMING_OPTIONS = [
+  { value: '', label: 'Otomatis' },
+  { value: 'face-tracking', label: 'Face-tracking' },
+  { value: 'center', label: 'Tengah (Center)' },
+]
+
+const CAPTION_STYLE_OPTIONS = [
+  { value: '', label: 'Otomatis' },
+  { value: 'bold', label: 'Tebal (Bold)' },
+  { value: 'minimal', label: 'Minimal' },
+  { value: 'bangers', label: 'Bangers' },
+]
+
+function formatClock(seconds: number | undefined): string {
+  if (seconds === undefined || seconds < 0) return '—'
+  const s = Math.round(seconds)
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+/** Preview gratis kandidat: buka video asli pada detik mulai kandidat.
+ *  Hanya YouTube yang mendukung deep-link timestamp; platform lain dibuka
+ *  dari awal video. Kandidat belum punya video sendiri sebelum di-render. */
+function candidatePreviewUrl(sourceUrl: string, startSeconds?: number): string {
+  if (!startSeconds) return sourceUrl
+  const t = Math.max(0, Math.floor(startSeconds))
+  try {
+    const u = new URL(sourceUrl)
+    if (u.hostname.includes('youtube.com') && u.searchParams.has('v')) {
+      u.searchParams.set('t', `${t}s`)
+      return u.toString()
+    }
+    if (u.hostname.includes('youtu.be')) return `${sourceUrl}${sourceUrl.includes('?') ? '&' : '?'}t=${t}s`
+  } catch { /* URL tidak valid — kembalikan apa adanya */ }
+  return sourceUrl
+}
 
 function formatDuration(seconds: number | undefined): string {
   if (!seconds || seconds <= 0) return '—'
@@ -54,8 +102,13 @@ function Banner({ tone, children, onRetry }: { tone: 'error' | 'warning' | 'info
   )
 }
 
+export interface CandidateTrim {
+  startSeconds: number
+  endSeconds: number
+}
+
 function CandidateCard({
-  candidate, selected, clipPrice, freeUnlimited, disabled, renderState, onToggle, onRender,
+  candidate, selected, clipPrice, freeUnlimited, disabled, renderState, sourceUrl, onToggle, onRender,
 }: {
   candidate: ClipperCandidate
   selected: boolean
@@ -63,11 +116,26 @@ function CandidateCard({
   freeUnlimited: boolean
   disabled: boolean
   renderState?: ClipperRender
+  sourceUrl: string
   onToggle: (id: string) => void
-  onRender: (c: ClipperCandidate) => void
+  onRender: (c: ClipperCandidate, trim?: CandidateTrim) => void
 }) {
   const [imgError, setImgError] = useState(false)
+  const [trimStart, setTrimStart] = useState(() => String(candidate.startSeconds ?? ''))
+  const [trimEnd, setTrimEnd] = useState(() => String(candidate.endSeconds ?? ''))
   const rendering = renderState && (renderState.status === 'queued' || renderState.status === 'running')
+
+  /** Trim yang valid: dalam rentang kandidat, akhir > awal. Di luar itu
+   *  render memakai rentang asli kandidat (bukan gagal diam-diam). */
+  const trim = (): CandidateTrim | undefined => {
+    const start = Number(trimStart)
+    const end = Number(trimEnd)
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || start < 0) return undefined
+    if (candidate.endSeconds !== undefined && end > candidate.endSeconds) return undefined
+    if (candidate.startSeconds !== undefined && start < candidate.startSeconds) return undefined
+    return { startSeconds: start, endSeconds: end }
+  }
+
   return (
     <div className="flex flex-col gap-3.5 rounded-xl border border-border bg-card p-3.5 sm:flex-row">
       <div className="flex items-start gap-3">
@@ -93,12 +161,26 @@ function CandidateCard({
               <Video className="h-7 w-7" />
             </div>
           )}
+          {sourceUrl && (
+            <a
+              href={candidatePreviewUrl(sourceUrl, candidate.startSeconds)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+            >
+              <Play className="h-3 w-3" /> Preview momen (gratis)
+            </a>
+          )}
         </div>
       </div>
 
       <div className="min-w-0 flex-1">
         <p className="line-clamp-2 text-sm font-semibold">{candidate.title || `Kandidat ${candidate.id}`}</p>
+        {candidate.hook && <p className="mt-1 text-xs font-medium text-primary">“{candidate.hook}”</p>}
         {candidate.reason && <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">{candidate.reason}</p>}
+        {candidate.transcriptExcerpt && (
+          <p className="mt-1 line-clamp-2 text-[11px] italic text-muted-foreground">“{candidate.transcriptExcerpt}”</p>
+        )}
         <div className="mt-1.5 flex flex-wrap items-center gap-2">
           <Badge variant="default" className="tabular-nums">Skor {candidate.score ?? '—'}</Badge>
           <Badge variant="secondary" className="tabular-nums">{formatDuration(candidate.durationSeconds)}</Badge>
@@ -107,10 +189,44 @@ function CandidateCard({
           </Badge>
           {candidate.startSeconds !== undefined && (
             <span className="text-[11px] tabular-nums text-muted-foreground">
-              {Math.floor(candidate.startSeconds / 60)}:{String(Math.round(candidate.startSeconds % 60)).padStart(2, '0')}
+              {formatClock(candidate.startSeconds)} – {formatClock(candidate.endSeconds)}
             </span>
           )}
         </div>
+
+        {/* Trim sederhana: ubah rentang detik kandidat sebelum render. */}
+        {candidate.startSeconds !== undefined && candidate.endSeconds !== undefined && (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+            <span>Trim (detik):</span>
+            <label className="flex items-center gap-1">
+              Awal
+              <Input
+                type="number"
+                min={Math.floor(candidate.startSeconds)}
+                max={Math.floor(candidate.endSeconds) - 1}
+                value={trimStart}
+                onChange={(e) => setTrimStart(e.target.value)}
+                disabled={disabled}
+                aria-label={`Trim awal untuk ${candidate.title || candidate.id}`}
+                className="h-8 w-20 tabular-nums"
+              />
+            </label>
+            <label className="flex items-center gap-1">
+              Akhir
+              <Input
+                type="number"
+                min={Math.floor(candidate.startSeconds) + 1}
+                max={Math.floor(candidate.endSeconds)}
+                value={trimEnd}
+                onChange={(e) => setTrimEnd(e.target.value)}
+                disabled={disabled}
+                aria-label={`Trim akhir untuk ${candidate.title || candidate.id}`}
+                className="h-8 w-20 tabular-nums"
+              />
+            </label>
+            <span>dari {formatClock(candidate.startSeconds)} – {formatClock(candidate.endSeconds)}</span>
+          </div>
+        )}
       </div>
 
       <div className="flex items-center sm:items-start">
@@ -119,7 +235,7 @@ function CandidateCard({
           variant={renderState?.status === 'done' ? 'outline' : 'default'}
           disabled={disabled || rendering}
           loading={rendering}
-          onClick={() => onRender(candidate)}
+          onClick={() => onRender(candidate, trim())}
           className="min-h-[40px] w-full sm:w-auto"
         >
           {rendering ? 'Merender…' : renderState?.status === 'done' ? 'Render Ulang' : 'Render Klip'}
@@ -218,6 +334,17 @@ export default function ClipperToolPage() {
   const [maxSeconds, setMaxSeconds] = useState('')
   const [contentType, setContentType] = useState('')
   const [categories, setCategories] = useState('')
+  const [topic, setTopic] = useState('')
+  const [framing, setFraming] = useState('')
+  const [captionStyle, setCaptionStyle] = useState('')
+  const [captionsOn, setCaptionsOn] = useState(true)
+  const [planSourceUrl, setPlanSourceUrl] = useState('')
+
+  const [historyPlans, setHistoryPlans] = useState<ClipperPlan[]>([])
+  const [historyRenders, setHistoryRenders] = useState<ClipperRender[]>([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState<string | null>(null)
+  const [showMoreCount, setShowMoreCount] = useState(0)
 
   const [analyzing, setAnalyzing] = useState(false)
   const [plan, setPlan] = useState<ClipperPlan | null>(null)
@@ -229,8 +356,59 @@ export default function ClipperToolPage() {
   const [batchedCandidates, setBatchedCandidates] = useState<string[]>([])
   const [renderNotice, setRenderNotice] = useState<string | null>(null)
 
-  const abortRef = useRef<AbortController | null>(null)
-  useEffect(() => () => abortRef.current?.abort(), [])
+  // TIDAK abort saat unmount/pindah menu: proses harus jalan sampai selesai.
+  // Satu-satunya stop paksa adalah Settings → End Task (registry signal).
+
+  const loadHistory = useCallback(async () => {
+    if (!token) return
+    setHistoryLoading(true)
+    setHistoryError(null)
+    try {
+      const [plans, renders] = await Promise.all([
+        listClipperPlans(token, 10),
+        listClipperRenders(token, undefined, 10),
+      ])
+      setHistoryPlans(plans)
+      setHistoryRenders(renders)
+    } catch (err) {
+      setHistoryError(clipperErrorMessage(err))
+    } finally {
+      setHistoryLoading(false)
+    }
+  }, [token])
+
+  useEffect(() => { void loadHistory() }, [loadHistory])
+
+  /** Opsi render global (dipilih sebelum render) + hook kandidat. */
+  const baseRenderOptions = useCallback(
+    (hook?: string): ClipperRenderOptions => ({
+      layout: framing || undefined,
+      aspect: '9:16',
+      captions: captionsOn,
+      captionStyle: captionStyle || undefined,
+      hook: hook || undefined,
+    }),
+    [framing, captionsOn, captionStyle],
+  )
+
+  const restorePlan = useCallback(async (id: string) => {
+    if (!token) return
+    setAnalyzing(true)
+    setError(null)
+    try {
+      const p = await getClipperPlan(token, id)
+      setPlan(p)
+      setPlanSourceUrl('')
+      setSelected(new Set())
+      setRenders({})
+      setCandidateRender({})
+      setBatchedCandidates([])
+      orderRef.current = []
+    } catch (err) {
+      setError(clipperErrorMessage(err))
+    }
+    setAnalyzing(false)
+  }, [token])
 
   const clipPrice = wallet?.clip_price ?? 700
   const unlimited = wallet?.unlimited
@@ -262,24 +440,25 @@ export default function ClipperToolPage() {
   }, [])
 
   const trackRender = useCallback(
-    async (initial: ClipperRender) => {
+    async (initial: ClipperRender, signal?: AbortSignal) => {
       pushRender(initial)
       if (initial.candidateId) setCandidateRender((prev) => ({ ...prev, [initial.candidateId!]: initial.id }))
       try {
         const final = await pollClipperRender(token!, initial.id, {
-          signal: abortRef.current?.signal,
+          signal,
           onUpdate: (r) => pushRender(r),
         })
         pushRender(final)
         if (final.status === 'failed') setRenderNotice('Render gagal — saldo otomatis dikembalikan.')
         reloadWallet()
+        void loadHistory()
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return
         setRenderNotice(clipperErrorMessage(err))
         pushRender({ ...initial, status: 'failed', error: clipperErrorMessage(err) })
       }
     },
-    [token, pushRender, reloadWallet],
+    [token, pushRender, reloadWallet, loadHistory],
   )
 
   const runAnalysis = useCallback(async () => {
@@ -289,11 +468,11 @@ export default function ClipperToolPage() {
       setError('Tempel link video dulu (YouTube, TikTok, IG, FB, atau Threads).')
       return
     }
-    abortRef.current?.abort()
-    abortRef.current = new AbortController()
+    const taskId = startGenerationTask({ page: 'clipper', model: 'Clipper analisis', provider: 'clipper' })
     setAnalyzing(true)
     setError(null)
     setPlan(null)
+    setPlanSourceUrl(trimmed)
     setRenders({})
     setCandidateRender({})
     setBatchedCandidates([])
@@ -307,21 +486,35 @@ export default function ClipperToolPage() {
         minSeconds: minSeconds ? Number(minSeconds) : undefined,
         maxSeconds: maxSeconds ? Number(maxSeconds) : undefined,
         contentType: contentType || undefined,
-        categories: categories.trim() || undefined,
+        // Kategori diketik bebas dipisah koma di UI, tapi upstream hanya
+        // menerima array string (maks 10) — kirim sebagai array, bukan string.
+        categories: normalizeStringList(categories),
+        topic: topic.trim() || undefined,
+        keywords: normalizeStringList(categories),
       })
       setPlan(created)
       const final = await pollClipperPlan(token, created.id, {
-        signal: abortRef.current.signal,
+        signal: getGenerationSignal(taskId),
         onUpdate: (p) => setPlan(p),
       })
       setPlan(final)
       if (final.status === 'error') setError(clipperErrorMessage(new ClipperApiError(final.error || 'Analisis gagal', { status: 400, code: final.errorCode || undefined })))
+      else void loadHistory()
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return
       setError(clipperErrorMessage(err))
+    } finally {
+      removeActiveTask(taskId)
     }
     setAnalyzing(false)
-  }, [token, url, targetClips, minSeconds, maxSeconds, contentType, categories])
+  }, [token, url, targetClips, minSeconds, maxSeconds, contentType, categories, topic, loadHistory])
+
+  /** Show more: analisis ulang gratis dengan pengaturan yang sama untuk
+   *  meminta kandidat baru. */
+  const showMoreCandidates = useCallback(() => {
+    setShowMoreCount((n) => n + 1)
+    void runAnalysis()
+  }, [runAnalysis])
 
   const toggle = (id: string) => {
     setSelected((prev) => {
@@ -336,37 +529,43 @@ export default function ClipperToolPage() {
   }
 
   const renderOne = useCallback(
-    async (candidate: ClipperCandidate) => {
+    async (candidate: ClipperCandidate, trim?: CandidateTrim) => {
       if (!token || !plan || serverKeyBlocked) return
       setRenderNotice(null)
       setError(null)
-      abortRef.current = abortRef.current ?? new AbortController()
+      const taskId = startGenerationTask({ page: 'clipper', model: 'Clipper render', provider: 'clipper' })
       try {
-        const created = await renderClipperClip(token, plan.id, candidate.id)
-        await trackRender({ ...created, candidateId: candidate.id })
+        const created = await renderClipperClip(token, plan.id, candidate.id, {
+          ...baseRenderOptions(candidate.hook),
+          ...(trim ?? {}),
+        })
+        await trackRender({ ...created, candidateId: candidate.id }, getGenerationSignal(taskId))
       } catch (err) {
         const message = clipperErrorMessage(err)
         setRenderNotice(message)
         if (err instanceof ClipperApiError && err.code === 'clipper_insufficient_balance') reloadWallet()
+      } finally {
+        removeActiveTask(taskId)
       }
     },
-    [token, plan, serverKeyBlocked, trackRender, reloadWallet],
+    [token, plan, serverKeyBlocked, trackRender, reloadWallet, baseRenderOptions],
   )
 
   const renderSelected = useCallback(async () => {
     if (!token || !plan || selectedIds.length === 0) return
     setRenderNotice(null)
     setError(null)
-    abortRef.current = abortRef.current ?? new AbortController()
+    const taskId = startGenerationTask({ page: 'clipper', model: 'Clipper render batch', provider: 'clipper' })
     const ids = selectedIds
     setBatchedCandidates(ids)
     try {
-      const result = await renderClipperBatch(token, plan.id, ids)
+      const result = await renderClipperBatch(token, plan.id, ids, baseRenderOptions())
       const done = result.data ?? []
       if (done.length === 0) {
         const first = result.errors?.[0]?.error
         setRenderNotice(first?.message || first?.code ? clipperErrorMessage(new ClipperApiError(first?.message || '', { status: 400, code: first?.code })) : 'Tidak ada klip yang berhasil dimulai.')
         reloadWallet()
+        removeActiveTask(taskId)
         return
       }
       for (const r of done) pushRender(r)
@@ -377,12 +576,14 @@ export default function ClipperToolPage() {
         setRenderNotice(`${result.errors!.length} klip gagal dimulai — saldo otomatis dikembalikan.`)
       }
       setSelected(new Set())
-      await Promise.all(done.map((r) => trackRender(r)))
+      await Promise.all(done.map((r) => trackRender(r, getGenerationSignal(taskId))))
     } catch (err) {
       setRenderNotice(clipperErrorMessage(err))
       if (err instanceof ClipperApiError && err.code === 'clipper_insufficient_balance') reloadWallet()
+    } finally {
+      removeActiveTask(taskId)
     }
-  }, [token, plan, selectedIds, pushRender, trackRender, reloadWallet])
+  }, [token, plan, selectedIds, pushRender, trackRender, reloadWallet, baseRenderOptions])
 
   const renderList = orderRef.current.map((id) => renders[id]).filter(Boolean)
 
@@ -462,7 +663,7 @@ export default function ClipperToolPage() {
                   id="clipper-target"
                   type="number"
                   min={1}
-                  max={15}
+                  max={24}
                   value={targetClips}
                   onChange={(e) => setTargetClips(Number(e.target.value))}
                   className="mt-1.5 tabular-nums"
@@ -517,11 +718,63 @@ export default function ClipperToolPage() {
                   disabled={analyzing}
                 />
               </div>
+              <div className="col-span-2">
+                <Label htmlFor="clipper-topic" hint="Opsional — arahkan AI ke momen yang kamu mau">
+                  Instruksi / Topik untuk AI
+                </Label>
+                <Textarea
+                  id="clipper-topic"
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  placeholder="mis. Fokus ke momen paling lucu, lewati bagian sponsor."
+                  className="mt-1.5"
+                  disabled={analyzing}
+                />
+              </div>
             </div>
 
             <Button onClick={runAnalysis} disabled={analyzing || serverKeyBlocked} loading={analyzing} className="mt-4 min-h-[44px] w-full">
               {analyzing ? 'Menganalisis video…' : '✨ Analisis Video (Gratis)'}
             </Button>
+          </Section>
+
+          <Section title="Opsi Render 9:16" icon={<Video className="h-4 w-4" />}>
+            <p className="mb-3 text-[11px] text-muted-foreground">
+              Dipakai saat render klip (per klip maupun batch). Dikosongkan berarti memakai bawaan Cuplik.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="clipper-framing">Framing 9:16</Label>
+                <Select
+                  id="clipper-framing"
+                  className="mt-1.5"
+                  value={framing}
+                  onChange={(e) => setFraming(e.target.value)}
+                  options={FRAMING_OPTIONS}
+                  disabled={analyzing}
+                />
+              </div>
+              <div>
+                <Label htmlFor="clipper-caption-style">Gaya Subtitle</Label>
+                <Select
+                  id="clipper-caption-style"
+                  className="mt-1.5"
+                  value={captionStyle}
+                  onChange={(e) => setCaptionStyle(e.target.value)}
+                  options={CAPTION_STYLE_OPTIONS}
+                  disabled={analyzing}
+                />
+              </div>
+              <div className="col-span-2">
+                <Checkbox
+                  id="clipper-captions"
+                  label="Tampilkan caption/subtitle di klip"
+                  checked={captionsOn}
+                  onChange={() => setCaptionsOn((v) => !v)}
+                  disabled={analyzing}
+                />
+              </div>
+            </div>
           </Section>
 
           {(error || renderNotice) && (
@@ -568,7 +821,19 @@ export default function ClipperToolPage() {
                   checked={selectedCount > 0 && selectedCount === candidates.length}
                   onChange={toggleAll}
                 />
+                <Button size="sm" variant="outline" onClick={showMoreCandidates} disabled={analyzing || serverKeyBlocked} className="min-h-[36px]">
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {showMoreCount > 0 ? `Tampilkan kandidat lainnya (${showMoreCount}x)` : 'Tampilkan kandidat lainnya'}
+                </Button>
               </div>
+
+              {plan?.video?.durationSeconds !== undefined && plan.video.durationSeconds > 0 && plan.video.durationSeconds < 60 && (
+                <div className="mb-3">
+                  <Banner tone="info">
+                    Video di bawah 1 menit ({formatDuration(plan.video.durationSeconds)}) dijadikan satu klip utuh.
+                  </Banner>
+                </div>
+              )}
 
               {unlimitedExhausted && (
                 <div className="mb-3">
@@ -597,6 +862,7 @@ export default function ClipperToolPage() {
                     freeUnlimited={unlimitedFree}
                     disabled={serverKeyBlocked || saldoKurang}
                     renderState={candidateRender[c.id] ? renders[candidateRender[c.id]] : undefined}
+                    sourceUrl={planSourceUrl}
                     onToggle={toggle}
                     onRender={renderOne}
                   />
@@ -628,6 +894,82 @@ export default function ClipperToolPage() {
             </Section>
           )}
         </div>
+      </div>
+
+      {/* Riwayat: plan & render terakhir — dimuat dari server, tetap ada setelah refresh. */}
+      <div className="mt-6">
+        <Section
+          title="Riwayat Clipper"
+          icon={<History className="h-4 w-4" />}
+          right={
+            <Button size="sm" variant="outline" onClick={() => void loadHistory()} disabled={historyLoading} className="min-h-[36px]">
+              <RefreshCw className={`h-3.5 w-3.5 ${historyLoading ? 'animate-spin' : ''}`} /> Muat Ulang
+            </Button>
+          }
+        >
+          {historyError && (
+            <div className="mb-3">
+              <Banner tone="warning">{historyError}</Banner>
+            </div>
+          )}
+          {historyLoading && historyPlans.length === 0 && historyRenders.length === 0 && (
+            <p className="text-sm text-muted-foreground">Memuat riwayat…</p>
+          )}
+          {!historyLoading && historyPlans.length === 0 && historyRenders.length === 0 && !historyError && (
+            <EmptyState
+              icon={<History className="h-8 w-8" />}
+              title="Belum ada riwayat"
+              description="Analisis atau render klip dulu — riwayat plan dan render akan muncul di sini."
+            />
+          )}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Plan Analisis</p>
+              <div className="space-y-2">
+                {historyPlans.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => void restorePlan(p.id)}
+                    className="w-full rounded-xl border border-border bg-card p-3 text-left hover:border-primary/50"
+                  >
+                    <span className="block truncate text-sm font-medium">{p.video?.title || `Plan ${p.id}`}</span>
+                    <span className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                      <Badge variant={p.status === 'done' ? 'success' : p.status === 'error' ? 'destructive' : 'secondary'}>
+                        {p.status}
+                      </Badge>
+                      <span className="tabular-nums">{(p.candidates?.length ?? 0)} kandidat</span>
+                      {p.createdAt && <span>{p.createdAt.slice(0, 10)}</span>}
+                      <span className="text-primary">Buka →</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Render Terakhir</p>
+              <div className="space-y-2">
+                {historyRenders.map((r) => (
+                  <div key={r.id} className="rounded-xl border border-border bg-card p-3">
+                    <span className="block truncate text-sm font-medium">{r.title || `Render ${r.id}`}</span>
+                    <span className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                      <Badge variant={r.status === 'done' ? 'success' : r.status === 'failed' ? 'destructive' : 'secondary'}>
+                        {r.status}
+                      </Badge>
+                      {typeof r.charged === 'number' && (
+                        <span className="tabular-nums">{r.charged > 0 ? `Dipotong ${formatRp(r.charged)}` : 'Gratis (Unlimited)'}</span>
+                      )}
+                      {r.videoUrl && (
+                        <a href={r.videoUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
+                          <ExternalLink className="h-3 w-3" /> Lihat video
+                        </a>
+                      )}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </Section>
       </div>
     </PageContent>
   )

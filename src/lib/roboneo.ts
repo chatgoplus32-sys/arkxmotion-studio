@@ -240,6 +240,14 @@ export async function uploadToCatbox(file: File, kind?: string, onProgress?: (ms
   // jatuh ke host eksternal yang POST-nya sering diblokir CORS dari browser.
   const MAX_SERVER_PROXY = 48 * 1024 * 1024
 
+  // Upload Catbox lewat VPS wajib login member (P0-7 audit penuh 7 Des
+  // 2026): token diambil + di-refresh dulu seperti jalur R2 (`cdn.ts`),
+  // lalu dikirim sebagai Bearer di XHR/fetch. Tanpa sesi yang valid server
+  // menjawab 401 dan uploader ini gagal — pemanggil lanjut ke host
+  // berikutnya seperti biasa.
+  const { getAppAuthToken } = await import('./cdn')
+  const catboxToken = await getAppAuthToken()
+
   function xhrUpload(name: string, url: string, formData: FormData, extractUrl: (res: string, status: number) => string): Promise<string> {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest()
@@ -259,6 +267,7 @@ export async function uploadToCatbox(file: File, kind?: string, onProgress?: (ms
       }
 
       xhr.open('POST', url)
+      if (catboxToken) xhr.setRequestHeader('Authorization', `Bearer ${catboxToken}`)
       xhr.timeout = 480000
 
       xhr.upload.onloadstart = () => startStallTimer()
@@ -339,6 +348,28 @@ export async function uploadToCatbox(file: File, kind?: string, onProgress?: (ms
   const ordered = isSmall ? uploaders : uploaders.filter(([n]) => n !== 'Server')
 
   const errors: string[] = []
+
+  // Jalur utama: penyimpanan ARKX sendiri (R2 bila terkonfigurasi, disk VPS
+  // bila tidak). Host eksternal (Uguu/x0.at/Catbox) pernah gagal semua dari
+  // VPS sehingga generate berhenti sebelum submit ke provider; URL hasil
+  // simpan sendiri publik dan bisa diambil provider. Butuh login — tanpa
+  // sesi, lanjut ke host eksternal seperti sebelumnya.
+  try {
+    onProgress?.(`Upload via Server ARKX (${sizeStr})...`)
+    const { uploadBlobToCdn } = await import('./cdn')
+    const hasil = await uploadBlobToCdn(file, file.name || 'upload.bin', (pct) => {
+      onProgress?.(`Server ARKX ${pct}%`, pct)
+    })
+    if (!hasil.ok || !hasil.url) throw Error(hasil.error || 'upload Server ARKX gagal')
+    if (kind) await validateMedia(hasil.url, kind)
+    console.log('[upload] success via Server ARKX')
+    onProgress?.('Upload selesai via Server ARKX')
+    return hasil.url
+  } catch (e: any) {
+    errors.push(`Server ARKX: ${e.message}`)
+    console.warn(`[upload] Server ARKX failed: ${e.message}`)
+    onProgress?.(`Server ARKX gagal: ${e.message}`)
+  }
   for (const [name, uploader] of ordered) {
     try {
       console.log(`[upload] trying ${name} (${sizeStr}, kind=${kind || 'unknown'})...`)
@@ -1601,13 +1632,19 @@ export async function pollRoboneoI2V(
         if (/meitudata\.com/i.test(videoUrl)) {
           try {
             onProgress?.('Re-uploading to permanent storage...', 98)
+            // Kedua relay VPS di sini wajib login member (P0-6/P0-7 audit
+            // penuh 7 Des 2026): video-proxy menerima Bearer atau cookie
+            // sesi, upload-catbox wajib Bearer.
+            const { getAppAuthToken } = await import('./cdn')
+            const reuploadToken = await getAppAuthToken()
+            const authHeaders = reuploadToken ? { Authorization: `Bearer ${reuploadToken}` } : {}
             const proxyUrl = `/api/public/video-proxy?url=${encodeURIComponent(videoUrl)}`
-            const videoRes = await fetch(proxyUrl)
+            const videoRes = await fetch(proxyUrl, { headers: authHeaders })
             if (videoRes.ok) {
               const blob = await videoRes.blob()
               const fd = new FormData()
               fd.append('file', new File([blob], 'video.mp4', { type: 'video/mp4' }))
-              const uploadRes = await fetch('/api/public/upload-catbox', { method: 'POST', body: fd })
+              const uploadRes = await fetch('/api/public/upload-catbox', { method: 'POST', body: fd, headers: authHeaders })
               const uploadData = await uploadRes.json().catch(() => ({})) as any
               if (uploadData?.url) {
                 console.log(`[roboneo] re-uploaded to permanent: ${uploadData.url}`)
@@ -1928,29 +1965,17 @@ export async function pollRoboneoT2V(
   return pollRoboneoI2V(accessToken, taskId, roomId, onProgress, timeoutMs, signal, nodeId)
 }
 
-export function isRoboneoSafetyError(msg: string): boolean {
-  return /safety review|risk control|risk con|content review|moderation|原图审核不过|审核不通过|审核不过|code["'=:\s]+10025|error_code["'=:\s]+10025/i.test(msg)
-}
-
-export function isRoboneoCredentialError(msg: string): boolean {
-  return !isRoboneoSafetyError(msg) && /token error|invalid token|access-token.*(?:expired|invalid)|auth(?:entication)? failed|please log in|not logged in|unauth(?:orized)?|\b401\b|\b403\b/i.test(msg)
-}
-
-export function isRoboneoBalanceError(msg: string): boolean {
-  return !isRoboneoSafetyError(msg) && /insufficient|credit\/quota habis|credit.*(?:empty|exhausted|habis)|balance.*(?:low|empty|insufficient|habis)|tidak cukup|tidak mencukupi|saldo.*kurang|kurang.*saldo|CHARGE_FAILED|charge.?failed|payment.?required|余额不足|余额不够|积分不足|账户余额|欠费/i.test(msg)
-}
-
-export function isRoboneoTokenError(msg: string): boolean {
-  return isRoboneoCredentialError(msg) || isRoboneoBalanceError(msg)
-}
-
-export function isRoboneoRotatableError(msg: string): boolean {
-  return isRoboneoCredentialError(msg) || isRoboneoBalanceError(msg)
-}
-
-export function isRoboneoBusyError(msg: string): boolean {
-  return /busy|sibuk|try again|later|overload|capacity|queue|系统繁忙|请稍后|拥挤/i.test(msg)
-}
+// Predikat error murni tinggal di lib/providerErrorPatterns.ts supaya modul
+// yang hanya butuh klasifikasi error tidak menarik seluruh klien Roboneo ke
+// bundle awal. Re-export di sini supaya import lama tetap jalan.
+export {
+  isRoboneoSafetyError,
+  isRoboneoCredentialError,
+  isRoboneoBalanceError,
+  isRoboneoTokenError,
+  isRoboneoRotatableError,
+  isRoboneoBusyError,
+} from './providerErrorPatterns'
 
 const ROBONEO_MOTION_MIN_CREDITS_KEY = 'arkxmotion.roboneo.motionMinCredits'
 const DEFAULT_MOTION_MIN_CREDITS = 85

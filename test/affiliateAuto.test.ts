@@ -1,0 +1,392 @@
+import { bersihkanTempDb } from './helpers/tempDb.ts'
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import db from '../server/db.ts'
+import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, validasiDaftarVarian, varianScriptTidakLengkap } from '../src/lib/affiliateAuto.ts'
+
+after(() => bersihkanTempDb())
+
+test('deteksi marketplace dari domain', () => {
+  assert.equal(deteksiMarketplace('https://shopee.co.id/produk-x'), 'shopee')
+  assert.equal(deteksiMarketplace('https://www.tokopedia.com/toko/produk'), 'tokopedia')
+  assert.equal(deteksiMarketplace('https://vt.tiktok.com/abc'), 'tiktok')
+  assert.equal(deteksiMarketplace('https://www.lazada.co.id/products/x'), 'lazada')
+  assert.equal(deteksiMarketplace('https://s.shopee.co.id/abc'), 'shopee')
+  assert.equal(deteksiMarketplace('https://shp.ee/abc'), 'shopee')
+  assert.equal(deteksiMarketplace('https://tokopedia.link/abc'), 'tokopedia')
+  assert.equal(deteksiMarketplace('https://contoh.com/produk'), 'lainnya')
+  assert.equal(deteksiMarketplace('bukan url'), 'lainnya')
+})
+
+test('deteksi marketplace tidak tertipu domain mirip', () => {
+  assert.equal(deteksiMarketplace('https://shopee.evil.com/x'), 'lainnya')
+  assert.equal(deteksiMarketplace('https://myshopee-x.com/x'), 'lainnya')
+  assert.equal(deteksiMarketplace('https://faketokopedia.com/x'), 'lainnya')
+  assert.equal(deteksiMarketplace('https://notlazada.co.id.evil.com/x'), 'lainnya')
+  assert.equal(deteksiMarketplace('https://www.tiktok.com/@toko'), 'tiktok')
+})
+
+test('gaya campaign di-whitelist server sesuai frontend', () => {
+  assert.deepEqual([...AFFILIATE_STYLES], [
+    'UGC Product', 'Product Demo', 'Product Review', 'Unboxing',
+    'Listicle', 'Comparison', 'Problem Solution', 'Storytelling',
+  ])
+  const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  for (const gaya of AFFILIATE_STYLES) assert.ok(halaman.includes(`'${gaya}'`), `STYLES frontend harus memuat ${gaya}`)
+})
+
+test('URL gambar/karakter wajib https', () => {
+  assert.equal(httpsUrlValid('https://cdn.contoh.com/x.jpg'), true)
+  assert.equal(httpsUrlValid('http://cdn.contoh.com/x.jpg'), false)
+  assert.equal(httpsUrlValid('javascript:alert(1)'), false)
+  assert.equal(characterImageValid('https://cdn.contoh.com/yogi.jpg'), true)
+  assert.equal(characterImageValid('http://cdn.contoh.com/yogi.jpg'), false)
+  assert.equal(characterImageValid(''), true)
+})
+
+test('result_url selesai hanya dari sumber yang diizinkan', () => {
+  assert.equal(resultUrlValid('https://bucket.abc123.r2.dev/video.mp4'), true)
+  assert.equal(resultUrlValid('/api/public/r2-file/abc.mp4'), true)
+  // URL blob: DITOLAK — hanya hidup di tab browser yang mengunduhnya;
+  // varian tidak boleh ditandai done dengan URL yang hilang saat refresh.
+  assert.equal(resultUrlValid('blob:https://arkxmotion-studio.win/abc'), false)
+  assert.equal(resultUrlValid('blob:https://arkxmotion-studio.win/abc-def'), false)
+  assert.equal(resultUrlValid('http://bucket.abc123.r2.dev/video.mp4'), false)
+  assert.equal(resultUrlValid('https://evil.com/video.mp4'), false)
+  assert.equal(resultUrlValid('javascript:alert(1)'), false)
+  assert.equal(resultUrlValid(''), false)
+})
+
+test('validasi URL hanya http/https', () => {
+  assert.equal(urlValid('https://shopee.co.id/x'), true)
+  assert.equal(urlValid('http://contoh.com'), true)
+  assert.equal(urlValid('javascript:alert(1)'), false)
+  assert.equal(urlValid('ftp://contoh.com'), false)
+  assert.equal(urlValid(''), false)
+})
+
+test('count varian dibatasi 1-30', () => {
+  assert.equal(countValid(1), 1)
+  assert.equal(countValid(30), 30)
+  assert.equal(countValid(0), null)
+  assert.equal(countValid(31), null)
+  assert.equal(countValid(2.5), null)
+  assert.equal(countValid('x'), null)
+})
+
+test('tabel affiliate automation ada dan terisolasi per user', () => {
+  const u1 = db.prepare("INSERT INTO users (email, password, name) VALUES ('a1@test.local', 'x', 'A1')").run().lastInsertRowid
+  const u2 = db.prepare("INSERT INTO users (email, password, name) VALUES ('a2@test.local', 'x', 'A2')").run().lastInsertRowid
+  const p = db.prepare(
+    "INSERT INTO affiliate_auto_product (user_id, url, marketplace, name) VALUES (?, 'https://shopee.co.id/x', 'shopee', 'Produk')",
+  ).run(u1).lastInsertRowid
+  const c = db.prepare(
+    "INSERT INTO affiliate_auto_campaign (user_id, product_id, name) VALUES (?, ?, 'Campaign')",
+  ).run(u1, p).lastInsertRowid
+  db.prepare(
+    "INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, status) VALUES (?, ?, 'Hook', 'draft')",
+  ).run(u1, c)
+  // Pola query route: scoped user_id, user lain tidak melihat apa pun.
+  assert.equal((db.prepare('SELECT COUNT(*) n FROM affiliate_auto_product WHERE user_id = ?').get(u2) as any).n, 0)
+  assert.equal((db.prepare('SELECT COUNT(*) n FROM affiliate_auto_variant WHERE user_id = ?').get(u1) as any).n, 1)
+  assert.throws(() => db.prepare(
+    "INSERT INTO affiliate_auto_variant (user_id, campaign_id, status) VALUES (?, ?, 'ngawur')",
+  ).run(u1, c))
+})
+
+test('route, menu, dan halaman affiliate automation terpasang', () => {
+  const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  assert.match(baca('server/index.ts'), /\/api\/affiliate-auto/)
+  assert.match(baca('src/App.tsx'), /\/generate\/affiliate-automation/)
+  assert.match(baca('src/App.tsx'), /ProRoute><AffiliateAutomationPage/)
+  assert.match(baca('src/components/layout/Sidebar.tsx'), /ARKX Affiliate Automation/)
+  assert.match(baca('src/components/layout/CommandPalette.tsx'), /affiliate-automation/)
+  assert.match(baca('src/lib/routeMeta.ts'), /affiliate-automation/)
+  // Menu affiliate lama tidak diganggu.
+  assert.match(baca('src/App.tsx'), /\/tools\/affiliate/)
+})
+
+test('foto karakter campaign: kolom ada dan URL divalidasi', () => {
+  const kolom = (db.prepare('PRAGMA table_info(affiliate_auto_campaign)').all() as any[]).map((c) => c.name)
+  assert.ok(kolom.includes('character_image_url'))
+  assert.equal(characterImageValid(''), true)
+  assert.equal(characterImageValid('https://cdn.contoh.com/yogi.jpg'), true)
+  assert.equal(characterImageValid('javascript:alert(1)'), false)
+  assert.equal(characterImageValid('bukan url'), false)
+})
+
+test('urutan media i2v: karakter dulu, produk kedua', () => {
+  assert.deepEqual(urutanMediaAffiliate({ karakter: 'K', produk: 'P' }), ['K', 'P'])
+  assert.deepEqual(urutanMediaAffiliate({ produk: 'P' }), ['P'])
+  assert.deepEqual(urutanMediaAffiliate({ karakter: 'K' }), ['K'])
+  assert.deepEqual(urutanMediaAffiliate({}), [])
+})
+
+test('prompt konsistensi menyesuaikan foto referensi', () => {
+  const dasar = { videoPrompt: 'A man holds perfume', script: 'Wangi banget', namaProduk: 'Parfum X', deskripsiProduk: 'botol hitam 50ml' }
+  const dua = promptKonsistensiAffiliate({ ...dasar, adaKarakter: true, adaProduk: true })
+  assert.match(dua, /FIRST reference photo/)
+  assert.match(dua, /SECOND reference photo/)
+  assert.match(dua, /Parfum X/)
+  assert.match(dua, /botol hitam 50ml/)
+  const produkSaja = promptKonsistensiAffiliate({ ...dasar, adaKarakter: false, adaProduk: true })
+  assert.match(produkSaja, /same product as in the reference photo/)
+  assert.doesNotMatch(produkSaja, /FIRST reference/)
+  const tanpa = promptKonsistensiAffiliate({ ...dasar, adaKarakter: false, adaProduk: false })
+  assert.doesNotMatch(tanpa, /CONSISTENCY/)
+})
+
+test('antrean bulk hanya varian belum selesai', () => {
+  const rows = [{ status: 'draft' }, { status: 'done' }, { status: 'failed' }, { status: 'generating' }, { status: 'queued' }]
+  assert.deepEqual(varianAntrean(rows).map((r) => r.status), ['draft', 'failed', 'queued'])
+})
+
+
+test('varian generating macet dipulihkan ke failed setelah 30 menit', () => {
+  const u = db.prepare("INSERT INTO users (email, password, name) VALUES ('macet@test.local', 'x', 'Macet')").run().lastInsertRowid
+  const p = db.prepare(
+    "INSERT INTO affiliate_auto_product (user_id, url, marketplace, name) VALUES (?, 'https://shopee.co.id/x', 'shopee', 'Produk')",
+  ).run(u).lastInsertRowid
+  const c = db.prepare(
+    "INSERT INTO affiliate_auto_campaign (user_id, product_id, name) VALUES (?, ?, 'Campaign')",
+  ).run(u, p).lastInsertRowid
+  const macet = db.prepare(
+    "INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, status) VALUES (?, ?, 'Macet', 'generating')",
+  ).run(u, c).lastInsertRowid
+  const segar = db.prepare(
+    "INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, status) VALUES (?, ?, 'Segar', 'generating')",
+  ).run(u, c).lastInsertRowid
+  db.prepare("UPDATE affiliate_auto_variant SET updated_at = datetime('now', '-31 minutes') WHERE id = ?").run(macet)
+  assert.equal(pulihkanVarianMacet(Number(u)), 1)
+  const barisMacet = db.prepare('SELECT status, error FROM affiliate_auto_variant WHERE id = ?').get(macet) as any
+  assert.equal(barisMacet.status, 'failed')
+  assert.match(barisMacet.error, /Retry/)
+  assert.equal((db.prepare('SELECT status FROM affiliate_auto_variant WHERE id = ?').get(segar) as any).status, 'generating')
+  // Idempotent: pemulihan kedua tidak mengubah apa pun.
+  assert.equal(pulihkanVarianMacet(Number(u)), 0)
+})
+
+test('antrean bulk menyertakan generating yang sudah kedaluwarsa', () => {
+  const lama = new Date(Date.now() - 31 * 60 * 1000).toISOString().replace('T', ' ').slice(0, 19)
+  const baru = new Date().toISOString().replace('T', ' ').slice(0, 19)
+  const rows = [
+    { status: 'draft' },
+    { status: 'done' },
+    { status: 'generating' },
+    { status: 'generating', updated_at: lama },
+    { status: 'generating', updated_at: baru },
+    { status: 'failed' },
+  ]
+  assert.deepEqual(varianAntrean(rows).map((r) => r.status), ['draft', 'generating', 'failed'])
+})
+
+test('PATCH varian tidak boleh menulis done/generating/result_url; ada endpoint start/complete', () => {
+  const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  const route = baca('server/routes/affiliateAuto.ts')
+  assert.match(route, /STATUS_VARIAN_KLIEN = \['draft', 'queued', 'failed'\]/)
+  assert.match(route, /result_url hanya ditulis lewat jalur generate/)
+  assert.match(route, /router\.post\('\/variants\/:id\/start'/)
+  assert.match(route, /router\.post\('\/variants\/:id\/complete'/)
+  assert.match(route, /Hanya varian yang sedang digenerate yang bisa ditandai selesai/)
+  // /complete menolak blob: — validator tidak lagi punya cabang blob:.
+  assert.doesNotMatch(route, /if \(url\.startsWith\('blob:'\)\) return true/)
+  assert.match(route, /`blob:` DITOLAK/)
+  const halaman = baca('src/pages/AffiliateAutomation.tsx')
+  assert.match(halaman, /\/variants\/\$\{v\.id\}\/start/)
+  assert.match(halaman, /\/variants\/\$\{v\.id\}\/complete/)
+  assert.doesNotMatch(halaman, /patchVarian\(v, \{ status: 'generating'/)
+  assert.doesNotMatch(halaman, /patchVarian\(v, \{ status: 'done'/)
+  // Fallback blob: tidak dikirim ke /complete — disimpan sebagai unduhan
+  // sementara di sesi ini, varian gagal (catch menandai failed).
+  assert.match(halaman, /urlUnduh\.startsWith\('blob:'\)/)
+  assert.match(halaman, /unduhanSementara/)
+  assert.match(halaman, /tidak tersimpan ke server/)
+  assert.match(halaman, /Unduh video \(sementara\)/)
+})
+
+test('varian script kosong ditolak dengan menyebut nomor varian', () => {
+  const lengkap = { hook: 'H', script: 'S', video_prompt: 'V' }
+  assert.equal(varianScriptError([lengkap]), null)
+  assert.equal(varianScriptError([lengkap, { hook: '', script: 'S', video_prompt: 'V' }]), 'Varian ke-2: hook wajib diisi')
+  assert.equal(varianScriptError([{ hook: 'H', script: '  ', video_prompt: 'V' }]), 'Varian ke-1: script wajib diisi')
+  assert.equal(varianScriptError([lengkap, lengkap, { hook: 'H', script: 'S' }]), 'Varian ke-3: video_prompt wajib diisi')
+  assert.equal(varianScriptTidakLengkap({ hook: 'H', script: 'S', video_prompt: 'V' }), null)
+  assert.equal(varianScriptTidakLengkap({ hook: 'H', script: 'S' }), 'video_prompt')
+  assert.equal(validasiDaftarVarian([lengkap, { hook: 'H', script: '', video_prompt: 'V' }]), 'Varian ke-2: script wajib diisi')
+})
+
+test('nama file upload disanitasi', () => {
+  assert.equal(sanitasiNamaFile('foto produk (1).jpg'), 'foto_produk_1_.jpg')
+  assert.equal(sanitasiNamaFile('parfum-fyne.jpg'), 'parfum-fyne.jpg')
+})
+
+test('halaman memakai guard busy berbasis ref dan tombol hapus/retry ada', () => {
+  const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  const halaman = baca('src/pages/AffiliateAutomation.tsx')
+  assert.match(halaman, /busyRef/)
+  assert.match(halaman, /aturBusy\('antrean'\)/)
+  assert.match(halaman, /hapusProduk/)
+  assert.match(halaman, /hapusCampaign/)
+  assert.match(halaman, /hapusVarian/)
+  assert.match(halaman, /Retry/)
+  assert.match(halaman, /tutupAntrean/)
+  assert.match(halaman, /throwIfGenerationStopped\(taskId\)/)
+  assert.match(halaman, /simpanEditVarian/)
+  assert.match(halaman, /AbortSignal\.timeout\(15000\)/)
+  // Marketplace tidak lagi bisa di-override klien di POST produk.
+  const route = baca('server/routes/affiliateAuto.ts')
+  assert.doesNotMatch(route, /MARKETPLACES\.includes\(req\.body\?\.marketplace\)/)
+  assert.match(route, /Marketplace selalu dihitung server dari URL/)
+})
+
+test('foto campaign lama bisa diganti tanpa membuat ulang script', () => {
+  const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  const halaman = baca('src/pages/AffiliateAutomation.tsx')
+  assert.match(halaman, /Foto produk campaign ini/)
+  assert.match(halaman, /Foto karakter campaign ini/)
+  assert.match(halaman, /gantiFotoTerpilih/)
+  // PATCH produk parsial tidak menghapus field lain yang tidak dikirim.
+  assert.match(baca('server/routes/affiliateAuto.ts'), /req\.body\?\.description === undefined \? milik\.description/)
+})
+
+// ── P1-6: rate-limit dan dedup produk ────────────────────────────────────
+
+function buatUserBatas(email: string) {
+  return Number(db.prepare("INSERT INTO users (email, password, name) VALUES (?, 'x', 'U')").run(email).lastInsertRowid)
+}
+function buatProdukBatas(userId: number, url: string) {
+  return Number(db.prepare(
+    "INSERT INTO affiliate_auto_product (user_id, url, marketplace, name) VALUES (?, ?, 'shopee', 'Produk')",
+  ).run(userId, url).lastInsertRowid)
+}
+function buatCampaignBatas(userId: number, productId: number, nama = 'Campaign') {
+  return Number(db.prepare(
+    "INSERT INTO affiliate_auto_campaign (user_id, product_id, name) VALUES (?, ?, ?)",
+  ).run(userId, productId, nama).lastInsertRowid)
+}
+function buatVarianBatas(userId: number, campaignId: number, hook = 'H') {
+  return Number(db.prepare(
+    "INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, status) VALUES (?, ?, ?, 'draft')",
+  ).run(userId, campaignId, hook).lastInsertRowid)
+}
+
+test('normalisasi URL produk untuk dedup', () => {
+  const dasar = 'https://shopee.co.id/produk-x'
+  assert.equal(normalisasiUrlProduk('https://www.shopee.co.id/produk-x/'), dasar)
+  assert.equal(normalisasiUrlProduk('http://shopee.co.id/produk-x?utm_source=ig&utm_medium=cpc'), dasar)
+  assert.equal(normalisasiUrlProduk('https://shopee.co.id/produk-x?affiliate_id=123&foo=1#ulasan'), 'https://shopee.co.id/produk-x?foo=1')
+  assert.equal(normalisasiUrlProduk('https://shopee.co.id/produk-x?b=2&a=1'), 'https://shopee.co.id/produk-x?a=1&b=2')
+  assert.equal(normalisasiUrlProduk('https://SHOPEE.CO.ID/Produk-X'), 'https://shopee.co.id/Produk-X')
+  assert.equal(normalisasiUrlProduk('  HTTPS://Tokopedia.com/Toko/X?fbclid=abc '), 'https://tokopedia.com/Toko/X')
+  assert.notEqual(normalisasiUrlProduk('https://shopee.co.id/produk-y'), dasar)
+  assert.notEqual(normalisasiUrlProduk('https://shopee.co.id/produk-x?v=1'), dasar)
+  assert.equal(normalisasiUrlProduk('bukan url'), 'bukan url')
+})
+
+test('dedup produk dan batas 50 produk per user', () => {
+  assert.equal(MAKS_PRODUK_PER_USER, 50)
+  const u = buatUserBatas('dedup@test.local')
+  const p1 = buatProdukBatas(u, 'https://shopee.co.id/produk-x?utm_source=ig')
+  // URL sama dengan embel-embel tracking berbeda tetap duplikat.
+  assert.equal(produkDuplikat(u, 'https://www.shopee.co.id/produk-x/?affiliate_id=9')?.id, p1)
+  assert.equal(produkDuplikat(u, 'https://shopee.co.id/produk-lain'), null)
+  // Kecuali terhadap dirinya sendiri (jalur PATCH).
+  assert.equal(produkDuplikat(u, 'https://shopee.co.id/produk-x', p1), null)
+  // Produk ke-50 masih boleh, ke-51 ditolak 429.
+  assert.equal(batasProdukError(u, 'https://shopee.co.id/produk-baru'), null)
+  for (let i = 0; i < 49; i++) buatProdukBatas(u, `https://shopee.co.id/produk-${i}`)
+  assert.equal(batasProdukError(u, 'https://shopee.co.id/produk-baru')?.status, 429)
+  assert.match(batasProdukError(u, 'https://shopee.co.id/produk-baru')?.error || '', /maks 50 produk/)
+  // User lain tidak terpengaruh dan tidak kena dedup produk user pertama.
+  const u2 = buatUserBatas('dedup2@test.local')
+  assert.equal(batasProdukError(u2, 'https://shopee.co.id/produk-x'), null)
+})
+
+test('batas 10 campaign per produk', () => {
+  assert.equal(MAKS_CAMPAIGN_PER_PRODUK, 10)
+  const u = buatUserBatas('camp@test.local')
+  const p = buatProdukBatas(u, 'https://tokopedia.com/toko/x')
+  assert.equal(batasCampaignError(u, p), null)
+  for (let i = 0; i < 10; i++) buatCampaignBatas(u, p, `C${i}`)
+  assert.equal(batasCampaignError(u, p)?.status, 429)
+  assert.match(batasCampaignError(u, p)?.error || '', /maks 10 campaign/)
+  // Produk lain tidak terpengaruh.
+  const p2 = buatProdukBatas(u, 'https://tokopedia.com/toko/y')
+  assert.equal(batasCampaignError(u, p2), null)
+})
+
+test('batas 20 script per hari dicatat di tabel pemakaian (hapus varian tidak mengembalikan kuota)', () => {
+  assert.equal(MAKS_SCRIPT_PER_HARI, 20)
+  const u = buatUserBatas('script@test.local')
+  const p = buatProdukBatas(u, 'https://shopee.co.id/x')
+  const c = buatCampaignBatas(u, p)
+  assert.equal(hitungScriptHariIni(u), 0)
+  assert.equal(batasScriptError(u, 20), null)
+  assert.equal(batasScriptError(u, 21)?.status, 429)
+  // Simulasi handler POST /scripts: varian disimpan + pemakaian dicatat.
+  for (let i = 0; i < 19; i++) buatVarianBatas(u, c, `H${i}`)
+  catatScriptHariIni(u, 19)
+  assert.equal(hitungScriptHariIni(u), 19)
+  assert.equal(batasScriptError(u, 1), null)
+  assert.equal(batasScriptError(u, 2)?.status, 429)
+  assert.match(batasScriptError(u, 2)?.error || '', /maks 20 varian per hari/)
+  // P1-1: hapus semua varian — kuota TIDAK kembali. Dulu hitungan dari
+  // varian yang masih ada, jadi hapus = reset limit.
+  db.prepare('DELETE FROM affiliate_auto_variant WHERE user_id = ?').run(u)
+  assert.equal(hitungScriptHariIni(u), 19)
+  assert.equal(batasScriptError(u, 2)?.status, 429)
+  // Pemakaian kemarin tidak dihitung.
+  db.prepare("UPDATE affiliate_auto_daily_usage SET hari = date('now', '-1 day') WHERE user_id = ? AND jenis = 'script'").run(u)
+  assert.equal(hitungScriptHariIni(u), 0)
+  assert.equal(batasScriptError(u, 20), null)
+  // User lain tidak terpengaruh.
+  const u2 = buatUserBatas('script2@test.local')
+  assert.equal(batasScriptError(u2, 20), null)
+})
+
+test('batas 30 video per hari dicatat di tabel pemakaian harian', () => {
+  assert.equal(MAKS_VIDEO_PER_HARI, 30)
+  const u = buatUserBatas('video@test.local')
+  assert.equal(hitungVideoHariIni(u), 0)
+  assert.equal(batasVideoError(u), null)
+  for (let i = 0; i < 29; i++) catatVideoHariIni(u)
+  assert.equal(hitungVideoHariIni(u), 29)
+  assert.equal(batasVideoError(u), null)
+  catatVideoHariIni(u)
+  assert.equal(hitungVideoHariIni(u), 30)
+  assert.equal(batasVideoError(u)?.status, 429)
+  assert.match(batasVideoError(u)?.error || '', /maks 30 video per hari/)
+  // User lain tidak terpengaruh.
+  const u2 = buatUserBatas('video2@test.local')
+  assert.equal(batasVideoError(u2), null)
+})
+
+test('route menegakkan batas P1-6 di server', () => {
+  const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  const route = baca('server/routes/affiliateAuto.ts')
+  assert.match(route, /MAKS_PRODUK_PER_USER = 50/)
+  assert.match(route, /MAKS_CAMPAIGN_PER_PRODUK = 10/)
+  assert.match(route, /MAKS_SCRIPT_PER_HARI = 20/)
+  assert.match(route, /MAKS_VIDEO_PER_HARI = 30/)
+  assert.match(route, /batasProdukError\(req\.user!\.id, url\)/)
+  assert.match(route, /produkDuplikat\(req\.user!\.id, url, id\)/)
+  assert.match(route, /batasCampaignError\(req\.user!\.id, productId\)/)
+  assert.match(route, /batasScriptError\(req\.user!\.id, variants\.length\)/)
+  assert.match(route, /batasVideoError\(req\.user!\.id\)/)
+  assert.match(route, /catatVideoHariIni\(req\.user!\.id\)/)
+  // P1-1: pembuatan script dicatat di tabel pemakaian dalam transaksi yang
+  // sama dengan INSERT varian — hapus varian tidak mengembalikan kuota.
+  assert.match(route, /catatScriptHariIni\(req\.user!\.id, variants\.length\)/)
+  // Batas video dicek di /start sebelum status diubah ke generating.
+  // P1-2: /start memotong saldo di server SEBELUM mencatat kuota —
+  // charge gagal (saldo kurang) dijawab 400 tanpa menyentuh kuota, dan
+  // tiket submit (usage_id) dikembalikan ke frontend.
+  const mulai = route.slice(route.indexOf("router.post('/variants/:id/start'"))
+  assert.ok(mulai.indexOf('batasVideoError') < mulai.indexOf("status = 'generating'"))
+  assert.ok(mulai.indexOf('potongSaldoNexabotServer') < mulai.indexOf("status = 'generating'"))
+  assert.ok(mulai.indexOf('potongSaldoNexabotServer') < mulai.indexOf('catatVideoHariIni'))
+  assert.match(mulai, /usage_id/)
+  assert.match(baca('server/db.ts'), /affiliate_auto_daily_usage/)
+})

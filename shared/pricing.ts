@@ -56,7 +56,7 @@ export interface NexabotPackagePlan {
   /**
    * Bagian mana dari tagihan yang dibebaskan paket ini.
    *  - 'all'     : semua mode NexaBot (Mingguan/Bulanan/Tahunan);
-   *  - 'booster' : NexaDance 3.0 + Omni Flash 1.2 + GPT Image — lihat
+   *  - 'booster' : Omni Flash 1.2 + Omni Lama 10s + GPT Image — lihat
    *                `isBoosterModelName()`. Mode lain (music, tts) tetap
    *                Rp/generate.
    *
@@ -106,9 +106,9 @@ export const NEXABOT_PACKAGES: NexabotPackagePlan[] = [
     daysKey: 'nexabot_unlimited_yearly_days',
   },
   {
-    // Premium Booster: satu hari tanpa potongan untuk tiga keluarga generate
-    // paling laris — NexaDance 3.0 (upstream 0,2 kredit/video, 20 detik 720p),
-    // Omni Flash 1.2 (0,3 kredit/video), dan GPT Image (0,1 kredit/gambar).
+    // Premium Booster: satu hari tanpa potongan untuk keluarga generate
+    // visual — Omni Flash 1.2 (0,3 kredit/video), Omni Lama 10s, dan
+    // GPT Image (0,1 kredit/gambar).
     // Dinamai dari halaman tempat paket ini dijual, bukan dari satu model saja.
     //
     // slug sengaja TETAP `unlimited_seedance_daily` walaupun cakupanisnya sudah
@@ -126,7 +126,7 @@ export const NEXABOT_PACKAGES: NexabotPackagePlan[] = [
   },
 ]
 
-/** Slug paket Booster (NexaDance + Omni + GPT Image), bukan Unlimited semua mode. */
+/** Slug paket Booster (Omni + GPT Image), bukan Unlimited semua mode. */
 export const NEXABOT_BOOSTER_SLUGS: string[] = NEXABOT_PACKAGES
   .filter((plan) => plan.scope === 'booster')
   .map((plan) => plan.slug)
@@ -136,8 +136,6 @@ export const NEXABOT_BOOSTER_SLUGS: string[] = NEXABOT_PACKAGES
  * paket ini tidak dijual — pengajuan pembelian ditolak server, bukan sekadar
  * tombol yang dimatikan di UI.
  *
- * 3 Nov 2026: tetap ditutup karena Seedance 2.5 — model yang membuat paket ini
- * ada — sudah tidak tersedia di provider (jalur generate-nya kini NexaDance 3.0).
  * Pemegang Booster yang masih aktif tidak terpengaruh. Untuk membuka penjualan:
  * ubah ke `false` di sini + cerminnya di src/lib/nexabotWallet.ts. Halaman
  * Booster/topup/landing ikut sendiri karena membaca flag ini.
@@ -146,7 +144,7 @@ export const NEXABOT_BOOSTER_COMING_SOON = true
 
 /** Pesan yang dipakai UI dan penolakan server — satu teks, jangan bercabang. */
 export const NEXABOT_BOOSTER_COMING_SOON_NOTE =
-  'Premium Booster sedang tidak dijual — Seedance 2.5 sudah tidak ada di provider. ' +
+  'Premium Booster sedang tidak dijual. ' +
   'Paket Unlimited semua mode tetap bisa dibeli.'
 
 /**
@@ -176,14 +174,11 @@ export function isScopedPackage(slug: string | null | undefined): boolean {
 }
 
 /**
- * Apakah nama model yang dikirim ke /deduct adalah job NexaDance 3.0?
- * Klien NexaBot mengirim `apiModel` dari katalog halaman ('nexadance'); pola
- * longgar supaya varian nama ('nexadance_3_0', 'nb:nexadance') tetap kena.
- *
- * 'seedance' sengaja tetap dikenali: baris usage lama (sebelum rebrand) harus
- * masih dihitung sebagai jatah harian yang sama, bukan jatah baru.
+ * Apakah nama model ini model video NexaBot lama yang sudah dihapus?
+ * Dipakai /deduct untuk menolak klien lama sebelum saldo/paket disentuh.
+ * Riwayat usage lama tidak diubah.
  */
-export function isNexadanceModelName(model: string | null | undefined): boolean {
+export function isRemovedNexabotModelName(model: string | null | undefined): boolean {
   return /nexadance|seedance/i.test(String(model || ''))
 }
 
@@ -198,8 +193,8 @@ export const NEXABOT_OMNI_MODELS = ['t2v', 'sfv', 'i2v', 'r2v', 'extend']
 export const NEXABOT_IMAGE_MODELS = ['gpt-image', 'img']
 
 /**
- * Apakah model ini dibebaskan Premium Booster? Tiga keluarga: NexaDance 3.0,
- * Omni Flash 1.2, dan GPT Image.
+ * Apakah model ini dibebaskan Premium Booster? Keluarga visual: Omni
+ * Flash 1.2, Omni Lama 10s (mode t2v/sfv), dan GPT Image.
  *
  * Audio (`music`, `tts`) sengaja TIDAK ikut — Booster dijual sebagai paket
  * visual dan halaman Top Up menyebut batas itu apa adanya. Daftarnya juga harus
@@ -208,7 +203,6 @@ export const NEXABOT_IMAGE_MODELS = ['gpt-image', 'img']
  */
 export function isBoosterModelName(model: string | null | undefined): boolean {
   const mentah = String(model || '').toLowerCase()
-  if (isNexadanceModelName(mentah)) return true
   // Klien lama ada yang mengirim 'nb:r2v'; pakai nama telanjangnya.
   const inti = mentah.includes(':') ? (mentah.split(':').pop() || '') : mentah
   return NEXABOT_OMNI_MODELS.includes(inti) || NEXABOT_IMAGE_MODELS.includes(inti)
@@ -234,6 +228,10 @@ export const NEXABOT_PRICING_DEFAULTS = {
  */
 export const NEXABOT_MODEL_PRICES: Record<string, number> = {
   elevenlabs: 30,
+  // Veo 3.1 (endpoint /api/v1/veo, 0,05 kredit upstream): Rp100/generate
+  // keputusan operator 6 Des 2026.
+  veo_t2v: 100,
+  veo_i2v: 100,
 }
 
 /** Harga satu generate untuk model tertentu; fallback = tarif standar. */
@@ -650,6 +648,52 @@ export function getRunninghubCharge(_model?: string): number {
   return RUNNINGHUB_CHARGE
 }
 
+// ── Kie AI ─────────────────────────────────────────────────────────────────
+// Wallet Rupiah per member, mesinnya sama dengan RunningHub: saldo di server,
+// dipotong per generate, relay memasang token master milik operator dari pool
+// (auto-rotate) lewat tiket pembayaran. RunningHub KOID, jadi saldo member
+// RunningHub dimigrasi ke sini 1:1 Rupiah (lihat server/lib/kieMigration.ts).
+//
+// HARGA — DIKONFIRMASI JAMES 2026-12-04: flat Rp 1.500/generate untuk
+// semua model Motion Control Kie. Harga ini bisa diubah admin lewat Harga Token & Wallet
+// (app_settings `provider_pricing`) tanpa deploy. TIDAK ADA kurs Rp↔kredit
+// Kie di sini: tarif upstream Kie (kredit/detik, lihat src/lib/emixKie.ts)
+// sengaja tidak dipetakan ke Rupiah — member membayar tarif flat Rupiah di
+// atas, operator menanggung selisih biaya kredit upstream.
+
+/** Minimal top up saldo Kie AI (Rp), sama dengan provider lain. */
+export const KIE_MIN_TOPUP = 10000
+
+/** Batas atas satu pengajuan top up Kie AI (Rp). */
+export const KIE_TOPUP_MAX = 5000000
+
+/** Nominal cepat yang ditawarkan di halaman Top Up Kie AI. */
+export const KIE_TOPUP_PRESETS = [25000, 50000, 100000, 250000, 500000, 1000000] as const
+
+/**
+ * Katalog harga per model Kie AI (Motion Control) — diedit admin lewat menu
+ * Harga Token & Wallet. Kunci = id model setelah prefix `kie:` dibuang
+ * (providerUnitCharge memakai idModel yang sama). Default: Rp 1.500/generate
+ * untuk semua model Motion Control Kie.
+ */
+export const KIE_MODEL_PRICES: Record<string, number> = {
+  // Kling Motion Control via api.kie.ai
+  'kling-3.0-motion': 1500,
+  'kling-2.6-motion': 1500,
+  // Aa2gen (KLING V3.0 KIE) — tarif flat 68 kredit di upstream, di sini
+  // tetap dipotong tarif flat Rupiah yang sama supaya saldo hasil migrasi
+  // 1:1 tidak berubah.
+  'aa2-motion': 1500,
+}
+
+/** Tarif default Rp per generate Kie AI (dipakai untuk model yang tidak tercantum). */
+export const KIE_CHARGE = 1500
+
+/** Biaya satu generate Kie AI dalam Rupiah (model tidak dikenali → tarif default). */
+export function getKieCharge(_model?: string): number {
+  return KIE_CHARGE
+}
+
 // ── Clipper (cuplik.online) ────────────────────────────────────────────────
 // Tool potong klip dari link video. Analisis (`/plans`) selalu GRATIS; yang
 // dibayar hanya render (`/renders`, Rp200/klip di sisi akun cuplik milik
@@ -694,4 +738,88 @@ export const CLIPPER_UNLIMITED_PACKAGES: ClipperUnlimitedPackage[] = [CLIPPER_UN
 export function findClipperUnlimitedPackage(slug?: string | null): ClipperUnlimitedPackage | undefined {
   if (!slug) return undefined
   return CLIPPER_UNLIMITED_PACKAGES.find((plan) => plan.slug === slug)
+}
+
+// ── Dirghi Studio ──────────────────────────────────────────────────────────
+// Wallet Rupiah server-managed. Hanya 14 model Ready yang boleh tampil dan
+// diteruskan relay; model Offline sengaja tidak ada di katalog ini. Motion
+// Control flat Rp1.500/generate. Non-Motion mengikuti tarif kredit provider
+// × Rp1.000/kredit (revisi James 2026-12-06).
+export const DIRGHI_MIN_TOPUP = 10000
+export const DIRGHI_TOPUP_MAX = 5000000
+export const DIRGHI_TOPUP_PRESETS = [10000, 25000, 50000, 100000, 250000, 500000] as const
+export const DIRGHI_CREDIT_PRICE = 1000
+export const DIRGHI_MOTION_PRICE = 1500
+export const DIRGHI_DEFAULT_CHARGE = 1500
+
+export const DIRGHI_READY_MODELS = [
+  'kling_2.6_std',
+  'kling_2.6_pro',
+  'kling_3.0_mc_std',
+  'kling_3.0_mc_pro',
+  'grok_imagine',
+  'wan_3.0_480p_30s',
+  'wan_3.0_720p_20s',
+  'wan_3.0_prime_720p_14s',
+  'wan_3.0_prime_480p_29s',
+  'wan_3.0',
+  'minimax_h3_480p',
+  'minimax_h3_768p',
+  'minimax_h3_1080p',
+  'wan_3.0_ref',
+] as const
+
+export type DirghiReadyModel = (typeof DIRGHI_READY_MODELS)[number]
+
+export const DIRGHI_MODEL_CREDITS: Record<DirghiReadyModel, number> = {
+  'kling_2.6_std': 1.2,
+  'kling_2.6_pro': 2,
+  'kling_3.0_mc_std': 2,
+  'kling_3.0_mc_pro': 2,
+  grok_imagine: 2,
+  'wan_3.0_480p_30s': 3.5,
+  'wan_3.0_720p_20s': 3.5,
+  'wan_3.0_prime_720p_14s': 3.5,
+  'wan_3.0_prime_480p_29s': 3.5,
+  'wan_3.0': 3,
+  minimax_h3_480p: 1,
+  minimax_h3_768p: 1.5,
+  minimax_h3_1080p: 2,
+  'wan_3.0_ref': 3.5,
+}
+
+export const DIRGHI_MODEL_PRICES: Record<DirghiReadyModel, number> = {
+  'kling_2.6_std': DIRGHI_MOTION_PRICE,
+  'kling_2.6_pro': DIRGHI_MOTION_PRICE,
+  'kling_3.0_mc_std': DIRGHI_MOTION_PRICE,
+  'kling_3.0_mc_pro': DIRGHI_MOTION_PRICE,
+  grok_imagine: 2000,
+  'wan_3.0_480p_30s': 3500,
+  'wan_3.0_720p_20s': 3500,
+  'wan_3.0_prime_720p_14s': 3500,
+  'wan_3.0_prime_480p_29s': 3500,
+  'wan_3.0': 3000,
+  minimax_h3_480p: 1000,
+  minimax_h3_768p: 1500,
+  minimax_h3_1080p: 2000,
+  'wan_3.0_ref': 3500,
+}
+
+export function normalizeDirghiModel(model: string | null | undefined): string {
+  const raw = String(model || '').trim()
+  return raw.includes(':') ? (raw.split(':').pop() || raw) : raw
+}
+
+export function isDirghiReadyModel(model: string | null | undefined): model is DirghiReadyModel {
+  return (DIRGHI_READY_MODELS as readonly string[]).includes(normalizeDirghiModel(model))
+}
+
+export function getDirghiCharge(model?: string): number {
+  const id = normalizeDirghiModel(model)
+  return isDirghiReadyModel(id) ? DIRGHI_MODEL_PRICES[id] : DIRGHI_DEFAULT_CHARGE
+}
+
+export function getDirghiPriceRange(): { min: number; max: number } {
+  const values = Object.values(DIRGHI_MODEL_PRICES)
+  return { min: Math.min(...values), max: Math.max(...values) }
 }

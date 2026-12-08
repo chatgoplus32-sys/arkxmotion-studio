@@ -2,6 +2,7 @@ import { isIP } from 'node:net'
 import { ProxyAgent } from 'undici'
 import db from '../db.js'
 import { ensureMaamTables } from './maamDb.js'
+import { getMaamAccountRow } from './maamAccounts.js'
 import type { MaamAccount } from './maamTypes.js'
 
 ensureMaamTables()
@@ -82,9 +83,7 @@ export async function resolveMaamProxy(
   userId: number,
   accountId: number,
 ): Promise<{ url: string; dispatcher?: ProxyAgent } | null> {
-  const account = db.prepare('SELECT * FROM maam_accounts WHERE id = ? AND user_id = ?')
-    .get(accountId, userId) as MaamAccount | undefined
-  if (!account) throw new Error('not found')
+  const account = getMaamAccountRow(userId, accountId)
   if (account.proxy_url) {
     validateMaamProxyUrl(account.proxy_url)
     return { url: account.proxy_url, dispatcher: new ProxyAgent(account.proxy_url) }

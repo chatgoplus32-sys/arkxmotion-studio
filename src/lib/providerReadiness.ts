@@ -6,6 +6,7 @@ export interface ProviderCardReadiness {
   nexabotServerReady: boolean
   seaviServerReady: boolean
   posbotServerReady: boolean
+  dirghiServerReady?: boolean
 }
 
 /**
@@ -20,6 +21,7 @@ export function isProviderCardReady(input: ProviderCardReadiness): boolean {
     || (pid === 'nexabot' && input.nexabotServerReady)
     || (pid === 'seavi' && input.seaviServerReady)
     || (pid === 'posbot' && input.posbotServerReady)
+    || (pid === 'dirghi' && !!input.dirghiServerReady)
 }
 
 /** Label status kartu: bedakan "belum ada saldo" dengan "belum ada API key". */

@@ -17,7 +17,7 @@ const db = (await import('../server/db.js')).default
 const { ensureMaamTables } = await import('../server/lib/maamDb.js')
 ensureMaamTables()
 for (const id of [1, 2]) {
-  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name) VALUES (?, ?, ?, ?)')
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, plan, approved) VALUES (?, ?, ?, ?, \'pro\', 1)')
     .run(id, `fixb${id}@test.local`, 'x', 'Test')
 }
 
@@ -27,12 +27,14 @@ const { startGroupRun, subscribeRun, resolveMaamApproval } = await import('../se
 const { createMaamAccount } = await import('../server/lib/maamAccounts.js')
 const { createMaamGroup } = await import('../server/lib/maamGroups.js')
 const maamRoutes = (await import('../server/routes/maam.js')).default
+const maamApiRoutes = (await import('../server/routes/maamApi.js')).default
 
 let upstream: http.Server
 let appServer: ReturnType<typeof express.application.listen>
 let base = ''
 const app = express()
 app.use(express.json())
+app.use('/api/maam', maamApiRoutes)
 app.use('/api/maam', maamRoutes)
 
 before(async () => {

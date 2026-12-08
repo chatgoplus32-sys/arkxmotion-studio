@@ -55,6 +55,7 @@ import { parseNexabotCookieInput, parseNexabotApiKeyInput } from '@/lib/nexabot'
 import { NEXABOT_CHECK_TIMEOUT_MS } from '@/lib/nexabot-constants'
 import { fetchSeaviBalance } from '@/lib/seavi'
 import { fetchPosbotBalance } from '@/lib/posbot'
+import { fetchDirghiBalance } from '@/lib/dirghi'
 import { fetchFreebeatCredits } from '@/lib/freebeat'
 import { checkEmixKieKey } from '@/lib/emixKie'
 import { refreshNexabotSessionMonitor } from '@/lib/nexabotSessionMonitor'
@@ -79,6 +80,7 @@ const PROVIDER_COLORS: Record<string, string> = {
   markastools: '#7fd3ff',
   freebeat: '#F5C542',
   posbot: '#14b8a6',
+  dirghi: '#d946ef',
   clipper: '#f59e0b',
   omni: '#8B5CF6',
   weavy: '#0ea5e9',
@@ -110,7 +112,8 @@ function extractMfTokens(text: string): string[] {
 function topupCta(provider: string): { route: string; label: string } {  if (provider === 'createpulse') return { route: '/topup/createpulse', label: 'Topup CreatePulse' }
   if (provider === 'seavi') return { route: '/topup/seavi', label: 'Topup Seavi' }
   if (provider === 'posbot') return { route: '/topup/posbot', label: 'Topup PosBot' }
-  if (provider === 'runninghub') return { route: '/topup/runninghub', label: 'Topup RunningHub' }
+  if (provider === 'dirghi') return { route: '/topup/dirghi', label: 'Topup Dirghi Studio' }
+  if (provider === 'runninghub') return { route: '/topup/kie', label: 'Top Up Kie AI (pengganti RunningHub)' }
   if (provider === 'clipper') return { route: '/topup/clipper', label: 'Topup Clipper' }
   if (provider === 'nexabot') return { route: '/topup/nexabot', label: 'Topup NexaBot' }
   return { route: `/topup/manual?provider=${encodeURIComponent(provider)}`, label: 'Topup Manual' }
@@ -120,7 +123,7 @@ const PROVIDER_LIST = [
   { key: 'brain', label: 'Brain (Gemini)', desc: 'Dipakai Produk Storyboard & Naratif Video Maker. Multi-key auto-rotate saat kena limit/429.' },
   { key: 'wavespeed', label: 'Wavespeed', desc: 'Provider alternatif — cek balance via api.wavespeed.ai/api/v3/balance.' },
   { key: 'roboneo', label: 'Roboneo', desc: 'AI video generation via Roboneo (Meitu) — Seedance 2.0, Kling 3.0, Wan 2.6, Sora 2, VEO 3.0, Happy Horse, Google Omni.' },
-  { key: 'runninghub', label: 'RunningHub', desc: 'RunningHub AI apps & workflows — MiniMax H3 VLOG, UGC Storyboard, Try-On, dll.' },
+  { key: 'runninghub', label: 'RunningHub', desc: 'RunningHub AI apps & workflows — MiniMax H3 VLOG, UGC Storyboard, Try-On, dll. Provider sudah tidak aktif (KOID): top up ditutup sementara, saldo lama dimigrasi ke Kie AI.' },
   { key: 'clipper', label: 'Clipper', desc: 'Clipper by cuplik.online — potong klip viral dari link YouTube, TikTok, IG, FB, atau Threads. Analisis gratis, render dipotong dari saldo Clipper / Unlimited Harian. Kunci server, tanpa API key sendiri.' },
   { key: 'framia', label: 'Framia', desc: 'Canvas workflow (Converge AI) — semua node & recipe: image, video, avatar, garment, storyboard.' },
   { key: 'leonardo', label: 'Leonardo.ai', desc: 'app.leonardo.ai via Cognito Bearer JWT — Text-to-Image (Phoenix, Diffusion XL, Kino, Anime, Vision).' },
@@ -131,14 +134,15 @@ const PROVIDER_LIST = [
   { key: 'genspark', label: 'Genspark AI', desc: 'Kling V3 Motion Control + 14 video models (Veo, Sora, Hailuo, PixVerse) via genspark.ai Tool API — API key (gsk-...).' },
   { key: 'riverside', label: 'Riverside', desc: 'Riverside Business API — Professional video/audio recording, editing, and production platform.' },
   { key: 'seavi', label: 'Seavi Labs', desc: 'Video & image generation (Seedance 2.5 Multi, Kling 3, Motion Control) via api.seavilabs.site — API key (sea-...), saldo token bersama.' },
-  { key: 'nexabot', label: 'NexaBot', desc: 'NexaBot AI via nexabot.id – tiga model video: Omni Flash 1.2, NexaDance 3.0, Omni Lama 10s. Member cukup top up saldo atau Paket Unlimited; generate memakai kunci server, tanpa API key.' },
+  { key: 'nexabot', label: 'NexaBot', desc: 'NexaBot AI via nexabot.id – dua model video: Omni Flash 1.2, Omni Lama 10s. Member cukup top up saldo atau Paket Unlimited; generate memakai kunci server, tanpa API key.' },
   { key: 'markastools', label: 'MarkasTools', desc: 'MarkasTools via ai.markastools.id — Motion Control MarkasFlow. Token akun MF- (MarkasKeyTool) didaftarkan sebagai akun "Markasflow", lalu dipakai otomatis (rotasi oleh MarkasTools). Butuh langganan MarkasTools + cookie session.' },
   { key: 'freebeat', label: 'Freebeat AI', desc: '31 model gambar (Nano Banana 2, Z-Image Turbo, Kling Image V3, Qwen, Wan, Seedream, Flux, GPT-Image) via freebeat.ai — API key dari profil akun, kredit dipotong langsung di akun freebeat.' },
   { key: 'posbot', label: 'PosBot', desc: 'PosBot Developer API v1 — 55+ model AI: gambar, video T2V/I2V/R2V, motion control, lipsync, TTS & musik. Saldo Rupiah dipotong per generate, job gagal direfund 100% otomatis.' },
   { key: 'weavy', label: 'Weavy', desc: 'AI video generation platform (Kling, Sora, dan lainnya) — paste JWT token atau API key Weavy.' },
   { key: 'omni', label: 'Omni (Google Gemini)', desc: 'Omni (omni-1.2-flash) via freebeat.ai — generate video 15 detik dari teks. Kredit dipotong langsung di akun freebeat.' },
   { key: 'emix', label: 'Emix AI', desc: 'Kling 3.0 & 2.6 Motion Control via api.emix.ai — API key milik member, tagihan mengikuti akun Emix AI.' },
-  { key: 'kie', label: 'Kie AI', desc: 'Kling 3.0 & 2.6 Motion Control via api.kie.ai — API key milik member, tagihan mengikuti akun Kie AI.' },
+  { key: 'dirghi', label: 'Dirghi Studio', desc: 'Kling Motion Control, Grok, Wan 3.0, Wan Ref, dan MiniMax H3 — hanya model Ready. API key diatur admin; member top up saldo Rupiah.' },
+  { key: 'kie', label: 'Kie AI', desc: 'Kling 3.0 & 2.6 Motion Control via api.kie.ai — top up saldo Kie AI lalu generate pakai token master dari pool operator, atau pakai API key milik member (tagihan mengikuti akun Kie AI).' },
 ] as const
 
 const MENU_HIDDEN_PROVIDERS = [
@@ -169,7 +173,8 @@ const SERVER_KEY_PROVIDERS: Record<string, { label: string; route: string; cost:
   nexabot: { label: 'NexaBot', route: '/topup/nexabot', cost: '' },
   seavi: { label: 'Seavi', route: '/topup/seavi', cost: 'Biaya tiap generate dipotong dari saldo Seavi sesuai model yang dipilih.' },
   posbot: { label: 'PosBot', route: '/topup/posbot', cost: 'Biaya tiap generate dipotong dari saldo PosBot sesuai model yang dipilih; job gagal direfund otomatis.' },
-  runninghub: { label: 'RunningHub', route: '/topup/runninghub', cost: 'Biaya per generate dipotong dari saldo RunningHub — tarif terbaru tampil di halaman Top Up.' },
+  runninghub: { label: 'RunningHub', route: '/topup/kie', cost: 'Top up RunningHub dihentikan sementara — provider sudah tidak aktif (KOID). Saldo lama dimigrasi ke Kie AI; top up & generate dilanjutkan di Kie AI (Rp 1.500/generate).' },
+  dirghi: { label: 'Dirghi Studio', route: '/topup/dirghi', cost: 'Motion Control Rp1.500/generate; model lain mengikuti tarif kredit provider × Rp1.000. Job gagal direfund otomatis.' },
   clipper: { label: 'Clipper', route: '/topup/clipper', cost: 'Analisis link gratis. Tiap render klip dipotong Rp 700/klip dari saldo Clipper member atau gratis selama Paket Unlimited Harian aktif. Admin memakai saldo server Rp 200/klip. Render gagal direfund otomatis.', toolRoute: '/tools/clipper', toolLabel: 'Buka Tool Clipper' },
 }
 
@@ -391,7 +396,7 @@ const TOKEN_GUIDE: Record<string, {
       { text: 'Copy API key (format: nxb_...) → paste ke input di samping.' },
       { text: 'Top up saldo minimal 0.2 credits di menu Top Up (cukup untuk satu video termurah; hanya untuk mode API key).' },
     ],
-    tip: 'NexaBot punya tiga model video (update 10 Nov 2026): omni_flash (Omni Flash 1.2, 0,3 cr/video), nexadance (NexaDance 3.0, 20 detik 720p, 0,2 cr/video), dan omni_lama (Omni Lama 10s — mode t2v/sfv, durasi tetap 10 detik, 0,2 cr/video). Tipe video ditentukan dari input (teks / gambar / video referensi) lewat parameter mode. ADA DUA JALUR: (a) SESSION COOKIE dari login web dikirim ke /api/v1/generate — kalau akun yang login punya paket Unlimited, generate TIDAK dipotong kredit; (b) API KEY (nxb_...) lewat /api/v1/api — selalu pay-as-you-go (0,15 cr/request non-video) walau Unlimited aktif. Kalau key punya cookie, app otomatis memakai jalur session. Cookie bisa kedaluwarsa: kalau muncul error session, login ulang di nexabot.id dan paste cookie baru. CATATAN BIAYA: GPT Image 2,5 selalu 0,1 cr/gambar walau plan apa pun aktif; lewat jalur API key, hanya plan "API Unlimited" yang membebaskan generate video.',
+    tip: 'NexaBot punya dua model video: omni_flash (Omni Flash 1.2, 0,3 cr/video) dan omni_lama (Omni Lama 10s — mode t2v/sfv, durasi tetap 10 detik, 0,2 cr/video). Tipe video ditentukan dari input (teks / gambar / video referensi) lewat parameter mode. ADA DUA JALUR: (a) SESSION COOKIE dari login web dikirim ke /api/v1/generate — kalau akun yang login punya paket Unlimited, generate TIDAK dipotong kredit; (b) API KEY (nxb_...) lewat /api/v1/api — selalu pay-as-you-go (0,15 cr/request non-video) walau Unlimited aktif. Kalau key punya cookie, app otomatis memakai jalur session. Cookie bisa kedaluwarsa: kalau muncul error session, login ulang di nexabot.id dan paste cookie baru. CATATAN BIAYA: GPT Image 2,5 selalu 0,1 cr/gambar walau plan apa pun aktif; lewat jalur API key, hanya plan "API Unlimited" yang membebaskan generate video.',
   },
   markastools: {
     url: 'https://ai.markastools.id',
@@ -552,7 +557,7 @@ function GensparkCookiesInput({ providerKeys, setKeyCookies }: {
 
 // NexaBot Session Cookies Input — mode login web (cookie) supaya generate lewat
 // /api/v1/generate menghormati paket Unlimited (tidak dipotong kredit; jalur API
-// memotong 0,3 cr/video Omni Flash 1.2 / 0,2 cr NexaDance 3.0).
+// memotong 0,3 cr/video Omni Flash 1.2 / 0,2 cr Omni Lama 10s).
 function NexabotSessionInput({ providerKeys, addKey, setKeyCookies }: {
   providerKeys: { id: string; key: string; name?: string; status?: string; cookies?: string; cookiesAt?: number }[]
   addKey: (provider: string, key: string, name?: string) => void
@@ -1074,7 +1079,7 @@ function NexabotTelegramInput({ providerKeys, setKeyTelegramId }: {
         </div>
       )}
       <div className="text-[10.5px] text-[#a0a0a0] leading-relaxed">
-        NexaBot memotong <span className="text-[#00d4ff]">0,3 cr/video (Omni Flash 1.2)</span> · 0,2 cr/video (NexaDance 3.0) · 0,15 cr/request (non-video) · 0,1 cr/gambar (GPT Image) dari saldo akun Telegram pemilik API key ini — biaya ini dipotong oleh NexaBot, bukan oleh ARKXMotion. Kalau paket Unlimited kamu ada di akun Telegram lain, isi ID-nya di sini agar request ditagihkan ke akun itu.
+        NexaBot memotong <span className="text-[#00d4ff]">0,3 cr/video (Omni Flash 1.2)</span> · 0,2 cr/video (Omni Lama 10s) · 0,15 cr/request (non-video) · 0,1 cr/gambar (GPT Image) dari saldo akun Telegram pemilik API key ini — biaya ini dipotong oleh NexaBot, bukan oleh ARKXMotion. Kalau paket Unlimited kamu ada di akun Telegram lain, isi ID-nya di sini agar request ditagihkan ke akun itu.
       </div>
     </div>
   )
@@ -1202,6 +1207,7 @@ export default function ProvidersPage() {
       posbot: 'posbot',
       omni: 'omni',
       clipper: 'clipper',
+      dirghi: 'dirghi',
     }
     const providerId = providerMap[selectedProvider]
     return providerId ? isProviderMaintenance(providerId) : false
@@ -1226,6 +1232,7 @@ export default function ProvidersPage() {
       posbot: 'posbot',
       omni: 'omni',
       clipper: 'clipper',
+      dirghi: 'dirghi',
       weavy: 'weavy',
     }
     const providerId = providerMap[selectedProvider]
@@ -2060,6 +2067,19 @@ export default function ProvidersPage() {
         return { state: 'failed', detail: 'Error checking token' }
       }
     }
+    if (selectedProvider === 'dirghi') {
+      try {
+        const result = await fetchDirghiBalance()
+        if (result.ok) {
+          return result.creditsAvailable === false
+            ? { state: 'empty', balance: 0, detail: 'Kredit server Dirghi habis — hubungi admin' }
+            : { state: 'active', detail: 'Server Dirghi aktif' }
+        }
+        return { state: 'unknown', detail: result.error || 'Gagal cek saldo Dirghi Studio' }
+      } catch {
+        return { state: 'failed', detail: 'Error checking Dirghi Studio' }
+      }
+    }
     if (selectedProvider === 'weavy') {
       // Weavy mem-blok IP datacenter (VPS) via Cloudflare WAF, jadi saldo dicek
       // dari browser member. Token JWT dipakai langsung; refresh token (AMf-…)
@@ -2568,6 +2588,7 @@ export default function ProvidersPage() {
                     posbot: 'posbot',
                     omni: 'omni',
                     clipper: 'clipper',
+                    dirghi: 'dirghi',
                     weavy: 'weavy',
                   }
                   const providerId = providerMap[p.key]

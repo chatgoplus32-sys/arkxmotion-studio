@@ -22,6 +22,23 @@ export default defineConfig({
   },
   build: {
     chunkSizeWarningLimit: 600,
+    // Pisah vendor dari chunk entry supaya hash-nya stabil antar deploy:
+    // pengunjung lama tidak mengunduh ulang React/Router/lucide (yang tidak
+    // berubah) hanya karena kode aplikasi berubah — aset ber-hash di-cache
+    // immutable 1 tahun. Total byte kunjungan pertama sama, kunjungan ulang
+    // jauh lebih ringan.
+    rolldownOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler|zustand)/.test(id)) {
+            return 'vendor-react'
+          }
+          if (id.includes('node_modules/lucide-react')) return 'vendor-lucide'
+          return undefined
+        },
+      },
+    },
   },
   server: {
     proxy: {

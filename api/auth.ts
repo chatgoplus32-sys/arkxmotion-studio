@@ -179,14 +179,15 @@ async function handleInit(_req: VercelRequest, res: VercelResponse) {
 async function handleLogin(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const { email, password } = req.body || {}
+  const { password } = req.body || {}
+  const email = String(req.body?.email ?? '').trim().toLowerCase()
   if (!email || !password) {
     return res.status(400).json({ error: 'Email and password are required' })
   }
 
   try {
     const sql = getSql()
-    const rows = await sql`SELECT * FROM users WHERE email = ${email}`
+    const rows = await sql`SELECT * FROM users WHERE LOWER(email) = ${email}`
     const user = rows[0]
     if (!user) return res.status(401).json({ error: 'Invalid email or password' })
 
@@ -261,7 +262,8 @@ async function handleMe(req: VercelRequest, res: VercelResponse) {
 async function handleRegister(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
 
-  const { email, password, name } = req.body || {}
+  const { password, name } = req.body || {}
+  const email = String(req.body?.email ?? '').trim().toLowerCase()
 
   try {
     const sql = getSql()
@@ -281,7 +283,7 @@ async function handleRegister(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'Email, password, and name are required' })
     }
 
-    const existing = await sql`SELECT id FROM users WHERE email = ${email}`
+    const existing = await sql`SELECT id FROM users WHERE LOWER(email) = ${email}`
     if (existing.length > 0) return res.status(409).json({ error: 'Email already registered' })
 
     const hashedPassword = await bcrypt.hash(password, 10)
@@ -511,7 +513,7 @@ async function handleStatus(req: VercelRequest, res: VercelResponse) {
 
   try {
     const sql = getSql()
-    const rows = await sql`SELECT id, approved, email_verified, role FROM users WHERE email = ${String(email).toLowerCase()}`
+    const rows = await sql`SELECT id, approved, email_verified, role FROM users WHERE LOWER(email) = ${String(email).trim().toLowerCase()}`
     const user = rows[0]
     if (!user) return res.status(200).json({ found: false })
 
@@ -551,7 +553,7 @@ async function handleForgotPassword(req: VercelRequest, res: VercelResponse) {
 
   try {
     const sql = getSql()
-    const rows = await sql`SELECT * FROM users WHERE email = ${String(email).toLowerCase()}`
+    const rows = await sql`SELECT * FROM users WHERE LOWER(email) = ${String(email).trim().toLowerCase()}`
     const user = rows[0]
 
     // Respons selalu sama agar email tidak bisa "ditebak" ada/tidak

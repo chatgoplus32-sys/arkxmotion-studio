@@ -1,18 +1,24 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  encryptMaamSecret,
-  decryptMaamSecret,
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+const DB_PATH = path.join(os.tmpdir(), `arkxmotion-maam-crypto-${process.pid}-${Date.now()}.db`)
+process.env.ARKXMOTION_DB_PATH = DB_PATH
+process.env.MAAM_ENCRYPTION_KEY = 'ab'.repeat(32)
+const {
+  encryptMaamSecretEnvelope,
+  decryptMaamSecretEnvelope,
   fingerprintMaamSecret,
-} from '../server/lib/maamCrypto.js'
-import { ensureMaamTables } from '../server/lib/maamDb.js'
-import { maamEnabled } from '../server/lib/maamConfig.js'
+} = await import('../server/lib/maamCrypto.js')
+const { ensureMaamTables } = await import('../server/lib/maamDb.js')
+const { maamEnabled } = await import('../server/lib/maamConfig.js')
 
-test('AES-GCM roundtrip and tamper detection', () => {
-  const enc = encryptMaamSecret('sessionid=abc')
+test('envelope roundtrip and tamper detection', () => {
+  const enc = encryptMaamSecretEnvelope('sessionid=abc')
   assert.notEqual(enc.ciphertext, 'sessionid=abc')
-  assert.equal(decryptMaamSecret(enc), 'sessionid=abc')
-  assert.throws(() => decryptMaamSecret({ ...enc, authTag: '00'.repeat(16) }))
+  assert.equal(decryptMaamSecretEnvelope(enc), 'sessionid=abc')
+  assert.throws(() => decryptMaamSecretEnvelope({ ...enc, ciphertext: 'v1:AA==:AA==:AA==' }))
   assert.equal(fingerprintMaamSecret('sessionid=abc'), fingerprintMaamSecret('sessionid=abc'))
   assert.notEqual(fingerprintMaamSecret('sessionid=abc'), fingerprintMaamSecret('sessionid=abd'))
 })
@@ -20,6 +26,12 @@ test('AES-GCM roundtrip and tamper detection', () => {
 test('maam schema is idempotent', () => {
   ensureMaamTables()
   ensureMaamTables()
+})
+
+test.after(() => {
+  for (const s of ['', '-wal', '-shm']) {
+    try { fs.unlinkSync(DB_PATH + s) } catch { /* ignore */ }
+  }
 })
 
 test('maam flag reads env', () => {

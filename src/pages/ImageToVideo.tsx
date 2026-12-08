@@ -9,6 +9,7 @@ import { useProviderManager, PROVIDER_CONFIGS, ProviderId, SERVER_MANAGED_PROVID
 import { getSeaviSpec, generateWithSeavi, fetchSeaviBalance, buildSeaviPayload } from '@/lib/seavi'
 import { downloadExternalViaProxy } from '@/lib/downloadExternal'
 import { buildPosbotPayload, getPosbotSpec, submitPosbotGeneration, pollPosbotStatus, PosbotJobFailed, POSBOT_MODE_LABELS, posbotModeSummary } from '@/lib/posbot'
+import { buildDirghiPayload, getDirghiSpec, submitDirghiGeneration, pollDirghiStatus, DirghiJobFailed, DirghiSubmitError } from '@/lib/dirghi'
 import { useToastStore } from '@/stores/toastStore'
 import { useAuthStore } from '@/stores/authStore'
 import { uploadToCatbox, submitRoboneoI2V, pollRoboneoI2V, checkRoboneoBalance, uploadImageForRoboneo,
@@ -26,20 +27,22 @@ import {
   addBgLog,
   addResult,
   persistResultToR2,
-  startBackgroundPolling,
   removeResult,
   clearLogs,
   clearResults,
+  registerGenerationController,
+  throwIfGenerationStopped,
+  isGenerationStopped,
 } from '@/lib/backgroundTasks'
+import { startBackgroundPolling } from '@/lib/backgroundPolling'
 import type { CompletedResult } from '@/lib/backgroundTasks'
 import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '@/lib/generationLog'
 import { isNotificationDeliveryReady, setNotificationsEnabled, requestNotificationPermission, promptForNotificationsIfNeeded, notifyGenerationComplete } from '@/lib/notify'
 import { uploadToCdn } from '@/lib/cdn'
-import {
-  autoRemoveWatermarkFromVideo,
-  cleanVideoWatermarkWithEngine,
-  cleanupPathLabel,
-} from '@/lib/auto-watermark'
+// Label jalur dari modul kecil (tanpa dependensi berat). Mesin watermark
+// (chunk ~1 MB) diimpor dinamis di dalam handler klik, bukan saat halaman
+// dimuat — halaman tidak butuh mesin itu sampai member menekan tombolnya.
+import { cleanupPathLabel } from '@/lib/watermark-labels'
 import { isLowConfidenceRejection } from '@/lib/watermark-engine'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
 import type { NexabotSessionInfo } from '@/lib/nexabot'
@@ -51,12 +54,14 @@ import { nexabotPathPill } from './image-to-video/nexabotPathPill'
 import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRemainingLabel, nexabotFreeForModel, nexabotPreferServerKey, NEXABOT_PRICE_FALLBACK, NEXABOT_BOOSTER_COMING_SOON, type NexabotWallet } from '@/lib/nexabotWallet'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet, type PosbotWallet } from '@/lib/posbotWallet'
+import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet, type DirghiWallet } from '@/lib/dirghiWallet'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
+import { isServerKey } from '@/lib/providerServerKey'
 import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
 import { formatRp } from '@/lib/payment'
 import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
 import { runNexabotJobWithSessionFallback } from './image-to-video/nexabotSessionFallback'
-import { runWithNexabotThrottleRetry, NexabotResultError, NEXADANCE_PROMPT_MAX } from '@/lib/nexabot'
+import { runWithNexabotThrottleRetry, NexabotResultError } from '@/lib/nexabot'
 import { nbMaxImages, nbValidateMedia } from '@/lib/nexabotMediaRules'
 import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadiness'
 
@@ -65,15 +70,16 @@ import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadines
 const NEXABOT_DEFAULT_VOICE = 'Achernar'
 
 // Provider yang tampil di halaman Image to Video.
-const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot']
+const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi']
 
 // Bahasa sehari-hari untuk pemilih provider — hindari istilah model/keys mentah.
 const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommended?: boolean }>> = {
-  createpulse: { tagline: 'Paling mudah — langsung bisa dipakai tanpa API key.', recommended: true },
+  createpulse: { tagline: 'Tanpa API key sendiri — generate pakai saldo CreatePulse (wajib login).', recommended: true },
   nexabot: { tagline: 'Bayar per video dengan saldo NexaBot atau Paket Unlimited.' },
   runninghub: { tagline: 'Workflow populer: Seedance dan MiniMax H3 — bayar pakai saldo app (top up) atau API key sendiri.' },
   seavi: { tagline: 'Image to video & multimodal — tanpa API key kalau token Seavi sudah diisi.' },
   posbot: { tagline: 'Bayar pakai saldo Rupiah PosBot — 29 model video (T2V · I2V · SFV · F2F · R2V/V2V), API key pb_live_… dari bot Telegram.' },
+  dirghi: { tagline: 'Server-managed — top up saldo Rupiah Dirghi, tanpa API key member. 10 model Ready: Grok, Wan 3.0, Wan Ref, dan MiniMax H3.' },
 }
 
 export default function ImageToVideoPage() {
@@ -147,6 +153,16 @@ export default function ImageToVideoPage() {
   } | null>(null)
   const [posbotUnresolved, setPosbotUnresolved] = useState(false)
   const posbotStartingRef = useRef(false)
+  const [dirghiServerReady, setDirghiServerReady] = useState(false)
+  const [dirghiServerReason, setDirghiServerReason] = useState<string | null>(null)
+  const [dirghiWallet, setDirghiWallet] = useState<DirghiWallet | null>(null)
+  const dirghiChargeRef = useRef<string | null>(null)
+  const dirghiChargeIdRef = useRef<number | null>(null)
+  const dirghiRecoveryRef = useRef<{ taskId: string; run: () => Promise<void>; fail: (error: Error) => Promise<void> } | null>(null)
+  const [dirghiUnresolved, setDirghiUnresolved] = useState(false)
+  const [dirghiAmbiguous, setDirghiAmbiguous] = useState(false)
+  const dirghiAmbiguousRef = useRef(false)
+  const dirghiStartingRef = useRef(false)
 
   const [imgUrl, setImgUrl] = useState<string | null>(null)
   const [imgFile, setImgFile] = useState<File | null>(null)
@@ -172,6 +188,7 @@ export default function ImageToVideoPage() {
   const [quality, setQuality] = useState('std')
   // PosBot: mode aktif (t2v/i2v/sfv/f2f/r2v) untuk model yang mendukung >1 mode.
   const [posbotMode, setPosbotMode] = useState('')
+  const [dirghiMode, setDirghiMode] = useState('')
   const [tplIdx, setTplIdx] = useState(0)
   const [prompt, setPrompt] = useState('')
   const [results, setResults] = useState<string[]>(() => {
@@ -312,12 +329,15 @@ export default function ImageToVideoPage() {
     const setStage = (stage: string, pct: number) =>
       setWmBusy((prev) => ({ ...prev, [item.id]: { pct: Math.round(pct), stage } }))
     setStage('Mengunduh video…', 0)
+    // Unduh chunk mesin watermark paralel dengan unduhan video sumber.
+    const watermarkMod = import('@/lib/auto-watermark')
     try {
       const blob = await fetchItemVideo(item.url)
       if (blob.size < 1024) throw new Error('Gagal mengunduh video sumber')
 
       const nameHint = nameHintFor(item.prompt)
       const file = new File([blob], `${nameHint}.mp4`, { type: blob.type || 'video/mp4' })
+      const { autoRemoveWatermarkFromVideo } = await watermarkMod
       const { blob: clean, frames, via, engineRefused } = await autoRemoveWatermarkFromVideo(file, {
         onProgress: setStage,
         onNotice: (message, tone) => addToast(message, tone),
@@ -341,10 +361,12 @@ export default function ImageToVideoPage() {
     const setStage = (stage: string, pct: number) =>
       setWmBusy((prev) => ({ ...prev, [item.id]: { pct: Math.round(pct), stage } }))
     setStage('Mengunduh video…', 0)
+    const watermarkMod = import('@/lib/auto-watermark')
     try {
       const blob = await fetchItemVideo(item.url)
       const nameHint = nameHintFor(item.prompt)
       const file = new File([blob], `${nameHint}.mp4`, { type: blob.type || 'video/mp4' })
+      const { cleanVideoWatermarkWithEngine } = await watermarkMod
       const { blob: clean, frames } = await cleanVideoWatermarkWithEngine(file, { allowLowConfidence: true, onProgress: setStage })
       downloadCleanVideo(clean, nameHint)
       addToast(`🧽 Mesin AI memaksa ekspor (${frames ?? 0} frame) — video diunduh`, 'success')
@@ -498,10 +520,10 @@ export default function ImageToVideoPage() {
   // angka di menu model ikut berubah tanpa reload.
   const models = useMemo(() => {
     const base = PROVIDER_MODELS[provider] || []
-    if (provider !== 'posbot' && provider !== 'seavi') return base
+    if (provider !== 'posbot' && provider !== 'seavi' && provider !== 'dirghi') return base
     return base.map((m) => {
       const id = m.apiModel || m.value.split(':')[1] || m.value
-      const ov = overrideFor(provider as 'posbot' | 'seavi', id)
+      const ov = overrideFor(provider as 'posbot' | 'seavi' | 'dirghi', id)
       return ov == null ? m : { ...m, cr: ov }
     })
     // priceTick memicu recompute dari cache terbaru
@@ -526,6 +548,14 @@ export default function ImageToVideoPage() {
     ? (posbotSpec.imageMode === 'none' ? 0 : posbotSpec.imageMin ?? (posbotSpec.imageMode === 'single' ? 1 : 0))
     : 0
   const posbotVideoOk = !!posbotSpec && posbotSpec.videoMode !== 'none'
+  const isDirghi = provider === 'dirghi'
+  const dirghiSpec = isDirghi && currentModel ? getDirghiSpec(currentModel.apiModel || model.replace(/^dg:/, '')) : undefined
+  const dirghiModeSpec = dirghiSpec?.modes.find((m) => m.id === dirghiMode) || dirghiSpec?.modes[0]
+  const dirghiImageMin = dirghiModeSpec?.imageMin ?? 0
+  const dirghiImageMax = dirghiModeSpec?.imageMax ?? 0
+  const dirghiVideoMax = !dirghiModeSpec || dirghiModeSpec.video === 'none' ? 0 : dirghiModeSpec.videoMax ?? 1
+  const dirghiVideoRequired = dirghiModeSpec?.video === 'required'
+  const dirghiVideoUrls = refFiles.flatMap((f, i) => f.type.startsWith('video/') ? [refUrls[i]] : [])
   const seaviImageMax = seaviSpec ? (seaviSpec.imageMode === 'none' ? 0 : seaviSpec.imageMode === 'single' ? 1 : seaviSpec.imageMax ?? 0) : 0
   const seaviVideoMode = seaviSpec ? seaviSpec.videoMode : 'none'
   const nbApiModel = isNb ? (currentModel?.apiModel || 't2v') : ''
@@ -539,15 +569,13 @@ export default function ImageToVideoPage() {
   const SD26_MAX_IMAGES = 5
   const isNbT2V = isNb && nbApiModel === 't2v'
   const isNbSFV = isNb && nbApiModel === 'sfv'
-  const isNbI2V = isNb && nbApiModel === 'i2v'
+  const isNbI2V = isNb && (nbApiModel === 'i2v' || nbApiModel === 'veo_i2v')
+  const isNbVeo = isNb && (nbApiModel === 'veo_t2v' || nbApiModel === 'veo_i2v')
   const isNbR2V = isNb && nbApiModel === 'r2v'
-  // NexaDance 3.0: model video khusus (POST /api/v1/api, model=nexadance) —
-  // 20 detik 720p dengan audio, 0,2 kredit per video, mode t2v saja.
-  const isNbNexadance = isNb && nbApiModel === 'nexadance'
   const isNbOmniFlash = isNbR2V
   // Apakah generate mode ini sedang bebas potongan saldo? Unlimited reguler
-  // membebaskan semua mode; Premium Booster membebaskan NexaDance 3.0 + Omni
-  // Flash 1.1 (t2v/sfv/i2v/r2v/extend) + GPT Image — lihat halaman Booster.
+  // membebaskan semua mode; Premium Booster membebaskan Omni Flash 1.2
+  // (t2v/sfv/i2v/r2v/extend), Omni Lama 10s, dan GPT Image.
   // Server tetap satu-satunya yang memotong saldo; flag ini hanya mencegah UI
   // menolak job yang sebenarnya gratis (saldo 0 + pass aktif).
   const nbFreeForCurrentMode = isNb && nexabotFreeForModel(nbWallet, nbApiModel)
@@ -587,10 +615,10 @@ export default function ImageToVideoPage() {
 
   const totalCredits = currentModel ? (currentQuality?.cr ?? Math.round(currentModel.cr * (currentQuality?.mult || 1))) : 0
   // NexaBot: tampilkan kredit sebagai desimal (0.3 cr Omni Flash 1.2 / 0.2 cr
-  // NexaDance), bukan bulatkan ke 0
+  // Omni Lama 10s), bukan bulatkan ke 0
   const displayCredits = provider === 'nexabot' ? (totalCredits || 0.3) : totalCredits
   // Mode yang sudah dibebaskan paket JANGAN menampilkan harga kredit upstream
-  // (mis. 0,2 cr NexaDance): itu biaya akun server, bukan tagihan member. Tanpa
+  // (mis. 0,2 cr Omni Lama): itu biaya akun server, bukan tagihan member. Tanpa
   // ini user membaca "Est. Cost 0.2 cr" padahal saldo rupiahnya tidak tersentuh.
   const nbCostLabel = provider === 'nexabot'
     ? (nbFreeForCurrentMode ? 'Rp 0 · gratis' : `${displayCredits} cr`)
@@ -606,13 +634,14 @@ export default function ImageToVideoPage() {
   const serverKeyReady = (provider === 'nexabot' && nexabotServerReady)
     || (provider === 'seavi' && seaviServerReady)
     || (provider === 'posbot' && posbotServerReady)
+    || (provider === 'dirghi' && dirghiServerReady)
   // Kredensial ALL server-managed: UI tidak boleh memblokir hanya karena flag
   // wallet belum termuat/basi. Relay yang memutuskan kelayakan (saldo/admin)
   // dan mengembalikan pesan yang jelas bila kunci server belum diatur.
   const pakaiKunciServer = (SERVER_MANAGED_PROVIDERS as readonly string[]).includes(provider)
   const summaryReady = provider === 'createpulse' || hasActiveKey || serverKeyReady
-  const summaryReason = provider === 'posbot'
-    ? posbotServerReason
+  const summaryReason = provider === 'posbot' ? posbotServerReason
+    : provider === 'dirghi' ? dirghiServerReason
     : provider === 'nexabot' ? nbWallet?.server_key?.reason : null
   const summaryLabel = providerStatusLabel({ ready: summaryReady, serverReason: summaryReason })
 
@@ -689,6 +718,23 @@ export default function ImageToVideoPage() {
   }, [isPosbot, posbotSpec])
 
   useEffect(() => {
+    if (!isDirghi || !dirghiSpec) return
+    const activeMode = dirghiSpec.modes.find((m) => m.id === dirghiMode) || dirghiSpec.modes[0]
+    if (!activeMode) return
+    if (dirghiMode !== activeMode.id) setDirghiMode(activeMode.id)
+    const videoMax = activeMode.video === 'none' ? 0 : activeMode.videoMax ?? 1
+    const kept = [
+      ...refFiles.filter((f) => f.type.startsWith('image/')).slice(0, activeMode.imageMax),
+      ...refFiles.filter((f) => f.type.startsWith('video/')).slice(0, videoMax),
+    ]
+    if (kept.length !== refFiles.length || kept.some((f, i) => f !== refFiles[i])) {
+      setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+      setRefFiles(kept)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDirghi, dirghiSpec, dirghiMode])
+
+  useEffect(() => {
     if (qualityOptions.length > 0 && !qualityOptions.find((q) => q.value === quality)) {
       setQuality(qualityOptions[0].value)
     }
@@ -716,6 +762,11 @@ export default function ImageToVideoPage() {
       setPosbotServerReady(!!w?.server_key?.available)
       setPosbotServerReason(w?.server_key?.reason || null)
     }).catch(() => {})
+    fetchDirghiWallet(authToken).then((w) => {
+      setDirghiServerReady(!!w?.server_key?.available)
+      setDirghiServerReason(w?.server_key?.reason || null)
+      if (w) setDirghiWallet(w)
+    }).catch(() => {})
   }, [provider, authToken])
 
   useEffect(() => {
@@ -726,6 +777,16 @@ export default function ImageToVideoPage() {
   useEffect(() => {
     if (provider !== 'posbot' || !authToken) { if (provider !== 'posbot') setPosbotWallet(null); return }
     fetchPosbotWallet(authToken).then((w) => { if (w) setPosbotWallet(w) }).catch(() => {})
+  }, [provider, authToken])
+
+  useEffect(() => {
+    if (provider !== 'dirghi' || !authToken) return
+    fetchDirghiWallet(authToken).then((w) => {
+      if (!w) return
+      setDirghiWallet(w)
+      setDirghiServerReady(!!w.server_key?.available)
+      setDirghiServerReason(w.server_key?.reason || null)
+    }).catch(() => {})
   }, [provider, authToken])
 
   const handleFileChange = (files: FileList | null) => {
@@ -804,7 +865,7 @@ export default function ImageToVideoPage() {
   // Video referensi (r2v) dipertahankan — urutan refFiles selalu [gambar…, video?].
   const handleNbImagesChange = (files: FileList | null) => {
     if (!files || files.length === 0) return
-    const max = nbMaxImages(isNbI2V ? 'i2v' : 'sfv')
+    const max = nbMaxImages(isNbVeo ? 'veo_i2v' : isNbI2V ? 'i2v' : 'sfv')
     const imgs = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, max)
     if (imgs.length === 0) return
     const video = refFiles.find((f) => f.type.startsWith('video/')) || null
@@ -892,6 +953,28 @@ export default function ImageToVideoPage() {
     const mergedUrls = merged.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f))
     setRefFiles([...merged, ...nonImgs])
     setRefUrls([...mergedUrls, ...nonImgUrls])
+  }
+
+  const handleDirghiImagesChange = (files: FileList | null) => {
+    if (!files?.length || dirghiImageMax <= 0) return
+    const incoming = Array.from(files).filter((f) => f.type.startsWith('image/'))
+    if (!incoming.length) return
+    const videos = refFiles.filter((f) => f.type.startsWith('video/'))
+    const merged = [...refFiles.filter((f) => f.type.startsWith('image/')), ...incoming].slice(0, dirghiImageMax)
+    const kept = [...merged, ...videos]
+    setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+    setRefFiles(kept)
+  }
+
+  const handleDirghiVideosChange = (files: FileList | null) => {
+    if (!files?.length || dirghiVideoMax <= 0) return
+    const incoming = Array.from(files).filter((f) => f.type.startsWith('video/'))
+    if (!incoming.length) return
+    const images = refFiles.filter((f) => f.type.startsWith('image/'))
+    const merged = [...refFiles.filter((f) => f.type.startsWith('video/')), ...incoming].slice(0, dirghiVideoMax)
+    const kept = [...images, ...merged]
+    setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+    setRefFiles(kept)
   }
 
   const refreshGallery = () => {
@@ -1006,12 +1089,20 @@ export default function ImageToVideoPage() {
       addLog(`   → ratio: ${ratio} | duration: ${duration}s`, 'debug', 'createpulse')
       setStatus((s) => ({ ...s, text: 'Submitting to CreatePulse...', pct: 20 }))
 
+      // Relay CreatePulse kini wajib login + tiket pembayaran (P0-3): kirim JWT
+      // app dan usage_id hasil /deduct sebagai X-Provider-Charge. X-API-Key
+      // hanya dikirim kalau member memakai kunci CreatePulse sendiri; kunci
+      // server tidak pernah menyentuh browser.
+      const submitHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      }
+      if (chargeUsageId != null) submitHeaders['X-Provider-Charge'] = String(chargeUsageId)
+      if (apiKey && !isServerKey(apiKey)) submitHeaders['X-API-Key'] = apiKey
+
       const submitRes = await fetch(`${CREATEPULSE_API}?action=generate`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-API-Key': apiKey,
-        },
+        headers: submitHeaders,
         body: JSON.stringify(body),
       })
 
@@ -1036,8 +1127,11 @@ export default function ImageToVideoPage() {
       for (let i = 0; i < maxPolls; i++) {
         await new Promise((r) => setTimeout(r, 4000))
 
+        const pollHeaders: Record<string, string> = { Authorization: `Bearer ${authToken}` }
+        if (apiKey && !isServerKey(apiKey)) pollHeaders['X-API-Key'] = apiKey
+
         const pollRes = await fetch(`${CREATEPULSE_API}?action=status&batchId=${batchId}`, {
-          headers: { 'X-API-Key': apiKey },
+          headers: pollHeaders,
         })
 
         if (!pollRes.ok) {
@@ -1099,17 +1193,18 @@ export default function ImageToVideoPage() {
   }
 
   const validateGenerate = (): string | null => {
-    if (!prompt.trim()) return 'Prompt harus diisi'
+    if (provider !== 'dirghi' && !prompt.trim()) return 'Prompt harus diisi'
     if (!hasActiveKey && !pakaiKunciServer && provider !== 'roboneo' && provider !== 'createpulse')
       return `Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider].name}`
+    if (provider === 'createpulse' && !authToken) return 'Login dulu untuk memakai CreatePulse'
     if (provider === 'createpulse' && user?.role !== 'admin' && cpBalance < cpCost(currentModel?.apiModel)) return 'Saldo CreatePulse tidak cukup. Top up minimal Rp 10.000'
     // NexaBot: paket aktif untuk mode ini = gratis, jadi cek saldo hanya saat tidak aktif.
     if (provider === 'nexabot' && user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK))
       // Booster sedang tidak dijual: jangan mengarahkan member ke paket yang
-      // tombolnya mati. Paket Unlimited semua mode tetap mencakup NexaDance 3.0.
+      // tombolnya mati. Paket Unlimited semua mode tetap mencakup Omni + GPT Image.
       return NEXABOT_BOOSTER_COMING_SOON
-        ? `Saldo NexaBot tidak cukup (${formatRp(nbWallet?.balance ?? 0)}). Top up saldo (untuk Omni Flash 1.2) atau ambil Paket Unlimited semua mode — NexaDance 3.0, Omni, dan GPT Image gratis — di halaman Top Up NexaBot.`
-        : `Saldo NexaBot tidak cukup (${formatRp(nbWallet?.balance ?? 0)}). Top up saldo atau ambil Premium Booster Rp 15.000/hari — NexaDance 3.0, Omni, dan GPT Image unlimited — di halaman Booster.`
+        ? `Saldo NexaBot tidak cukup (${formatRp(nbWallet?.balance ?? 0)}). Top up saldo (untuk Omni Flash 1.2) atau ambil Paket Unlimited semua mode — Omni dan GPT Image gratis — di halaman Top Up NexaBot.`
+        : `Saldo NexaBot tidak cukup (${formatRp(nbWallet?.balance ?? 0)}). Top up saldo atau ambil Premium Booster Rp 15.000/hari — Omni dan GPT Image unlimited — di halaman Booster.`
     // Seavi: wallet token internal (deduct saat generate). Tamu tanpa login
     // tetap bisa memakai key sendiri tanpa potongan internal.
     if (provider === 'seavi' && seaviSpec && user?.role !== 'admin' && authToken && (seaviTokens ?? 0) < seaviSpec.tokens)
@@ -1150,6 +1245,22 @@ export default function ImageToVideoPage() {
         return `Saldo PosBot tidak cukup (${formatRp(posbotWallet?.balance ?? 0)}, butuh ${formatRp(posbotSpec.price)}). Top up di halaman Top Up PosBot.`
       }
     }
+    if (provider === 'dirghi') {
+      if (!authToken) return 'Login dulu untuk memakai Dirghi Studio (server-managed, tanpa API key member).'
+      if (dirghiAmbiguousRef.current) return 'Submit Dirghi sebelumnya belum jelas hasilnya. Jangan generate ulang dulu — hubungi admin agar task/saldo dicek.'
+      if (!dirghiSpec || !dirghiModeSpec) return 'Model Dirghi tidak dikenal'
+      try {
+        buildDirghiPayload(dirghiSpec, {
+          mode: dirghiModeSpec.id,
+          imageUrls: refFiles.filter((f) => f.type.startsWith('image/')).map((_, i) => `https://example.com/dirghi-image-${i}.jpg`),
+          videoUrls: refFiles.filter((f) => f.type.startsWith('video/')).map((_, i) => `https://example.com/dirghi-video-${i}.mp4`),
+          prompt: prompt.trim(), aspectRatio: ratio, duration: currentQuality?.duration,
+        })
+      } catch (e: any) { return e?.message || 'Media input tidak sesuai model Dirghi' }
+      if (user?.role !== 'admin' && dirghiWallet && dirghiWallet.balance < dirghiSpec.price) {
+        return `Saldo Dirghi tidak cukup (${formatRp(dirghiWallet.balance)}, butuh ${formatRp(dirghiSpec.price)}). Top up di halaman Top Up Dirghi.`
+      }
+    }
     if (provider === 'runninghub' && isRhSeedance26) {
       if (sd26Files.length === 0) return 'Seedance 2.6 Storyboard membutuhkan minimal 1 gambar referensi'
     } else if (provider === 'runninghub' && !imgFile) return isRhSeedance
@@ -1161,14 +1272,6 @@ export default function ImageToVideoPage() {
       const nbVideo = refFiles.find((f) => f.type.startsWith('video/'))
       const nbMediaErr = nbValidateMedia(nbMode, nbImages.length, nbVideo ? 1 : 0)
       if (nbMediaErr) return nbMediaErr
-      if (nbMode === 'nexadance') {
-        // NexaDance 3.0 tidak menerima media sama sekali (mode t2v saja, update
-        // 10 Nov 2026), tapi prompt dibatasi 2000 karakter oleh upstream — tolak
-        // sebelum submit supaya tidak memotong prompt user diam-diam.
-        if (prompt.trim().length > NEXADANCE_PROMPT_MAX) {
-          return `Prompt NexaDance 3.0 maksimal ${NEXADANCE_PROMPT_MAX} karakter (sekarang ${prompt.trim().length}).`
-        }
-      }
     }
     return null
   }
@@ -1200,13 +1303,35 @@ export default function ImageToVideoPage() {
     }
   }
 
+  const showDirghiInterruption = (err: unknown) => {
+    const message = err instanceof Error ? err.message : String(err)
+    setStatus((s) => ({ ...s, show: true, text: `Pengecekan terhenti: ${message}` }))
+    addLog(`Pengecekan terhenti; job Dirghi tetap dapat dilanjutkan tanpa submit ulang: ${message}`, 'warn', 'dirghi')
+  }
+
+  const resumeDirghi = async () => {
+    const recovery = dirghiRecoveryRef.current
+    if (!recovery || generatingRef.current) return
+    generatingRef.current = true
+    setGenerating(true)
+    setStatus((s) => ({ ...s, show: true, text: `Mengecek job Dirghi ${recovery.taskId}...` }))
+    try { await recovery.run() } catch (err) {
+      if (err instanceof DirghiJobFailed) {
+        await recovery.fail(err)
+        dirghiRecoveryRef.current = null
+        setDirghiUnresolved(false)
+        setStatus((s) => ({ ...s, text: err.message }))
+      } else showDirghiInterruption(err)
+    } finally { generatingRef.current = false; setGenerating(false) }
+  }
+
   const handleGenerate = async () => {
-    if (posbotRecoveryRef.current || generatingRef.current || posbotStartingRef.current) return
+    if (posbotRecoveryRef.current || dirghiRecoveryRef.current || generatingRef.current || posbotStartingRef.current || dirghiStartingRef.current) return
     if (provider === 'posbot') posbotStartingRef.current = true
-    try {
-      await generateNew()
-    } finally {
+    if (provider === 'dirghi') dirghiStartingRef.current = true
+    try { await generateNew() } finally {
       posbotStartingRef.current = false
+      dirghiStartingRef.current = false
     }
   }
 
@@ -1274,13 +1399,13 @@ export default function ImageToVideoPage() {
 
     let activeTaskId: string | null = null
 
-    // Provider di bawah ini mendaftarkan task sendiri (lengkap dengan data
-    // resume). Sisanya butuh task sesi agar panel Generasi menampilkan
-    // "Sedang berjalan" selama proses — sebelumnya panel kosong total.
-    const SELF_TRACKED = new Set(['roboneo', 'galleri5', 'runninghub'])
+    // Task sesi SELALU dibuat sejak awal: melindungi halaman dari eviksi
+    // keep-alive, indikator konsisten, dan pegangan End Task di Settings.
+    // Pindah menu/tab tidak menghentikan proses.
     let ephemeralTaskId: string | null = null
-    if (!SELF_TRACKED.has(provider)) {
+    {
       ephemeralTaskId = `i2v-live-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+      registerGenerationController(ephemeralTaskId)
       addActiveTask({
         id: ephemeralTaskId,
         taskId: ephemeralTaskId,
@@ -1305,6 +1430,7 @@ export default function ImageToVideoPage() {
     }, 1000)
 
     try {
+      throwIfGenerationStopped(ephemeralTaskId)
       if (provider === 'createpulse') {
         const rotation = await withTokenRotation<string>(
           'createpulse',
@@ -1765,6 +1891,80 @@ export default function ImageToVideoPage() {
         }
         setPosbotUnresolved(true)
         await monitorAndSave()
+      } else if (provider === 'dirghi') {
+        if (!dirghiSpec || !dirghiModeSpec) throw new Error('Model Dirghi tidak dikenal')
+        if (!authToken) throw new Error('Login dulu untuk memakai Dirghi Studio')
+        const spec = dirghiSpec
+        addLog(`[1/3] 🖼️ Menyiapkan media Dirghi...`, 'info', 'dirghi')
+        const dirghiImageUrls: string[] = []
+        for (const f of refFiles.filter((x) => x.type.startsWith('image/'))) {
+          dirghiImageUrls.push(await uploadToCatbox(f))
+          addLog(`[1/3] ✅ Foto terunggah ✓`, 'success', 'dirghi')
+        }
+        const dirghiUploadedVideoUrls: string[] = []
+        for (const f of refFiles.filter((x) => x.type.startsWith('video/'))) {
+          dirghiUploadedVideoUrls.push(await uploadToCatbox(f))
+          addLog(`[1/3] ✅ Video referensi terunggah ✓`, 'success', 'dirghi')
+        }
+        let payload: ReturnType<typeof buildDirghiPayload>
+        try {
+          payload = buildDirghiPayload(spec, {
+            mode: dirghiModeSpec.id, imageUrls: dirghiImageUrls, videoUrls: dirghiUploadedVideoUrls,
+            prompt: prompt.trim(), aspectRatio: ratio, duration: currentQuality?.duration,
+          })
+        } catch (e: any) { throw new Error(e?.message || 'Media input tidak sesuai model Dirghi') }
+        if (user?.role !== 'admin') {
+          if (dirghiWallet && dirghiWallet.balance < spec.price) {
+            throw new Error(`Saldo Dirghi tidak cukup (${formatRp(dirghiWallet.balance)}, butuh ${formatRp(spec.price)}). Top up di halaman Top Up Dirghi.`)
+          }
+          addLog(`[1/3] 💰 Memotong ${formatRp(spec.price)} saldo Dirghi...`, 'info', 'dirghi')
+          const charge = await chargeDirghiWallet(authToken, spec.id, 1)
+          dirghiChargeRef.current = charge.batchId
+          dirghiChargeIdRef.current = charge.usageId ?? null
+          setDirghiWallet((w) => (w ? { ...w, balance: charge.balance } : w))
+          addLog(`[1/3] ✅ Saldo terpotong ✓ sisa ${formatRp(charge.balance)}`, 'success', 'dirghi')
+        } else addLog(`[1/3] ⚡ Admin mode — skip potongan saldo`, 'info', 'dirghi')
+        addLog(`[2/3] 🚀 Submit ${spec.label}...`, 'info', 'dirghi')
+        const submitted = await submitDirghiGeneration(payload, dirghiChargeIdRef.current)
+        const taskId = submitted.taskId
+        const chargeBatch = dirghiChargeRef.current
+        const chargeId = dirghiChargeIdRef.current
+        const rid = `dirghi-${taskId}`
+        addLog(`[2/3] ✅ Job Dirghi dibuat ✓ ${taskId}`, 'success', 'dirghi')
+        const monitorAndSave = async () => {
+          const { url: videoUrl } = await pollDirghiStatus(taskId, {
+            signal: registerGenerationController(ephemeralTaskId!),
+            onLog: (msg, level) => addLog(msg, level as any, 'dirghi'),
+            onStatus: (text, pct) => setStatus((s) => ({ ...s, pct, text: `[Dirghi] ${text}` })),
+          })
+          setResults((prev) => prev.includes(videoUrl) ? prev : [videoUrl, ...prev])
+          addResult({
+            id: rid, url: videoUrl, prompt: prompt.trim() || '(no prompt)', date: new Date().toISOString(),
+            page: 'image-to-video', provider: 'dirghi', model: currentModel?.label || model,
+            ratio, duration: currentQuality?.duration, credits: totalCredits,
+          }, { notify: false })
+          persistResultToR2(rid, videoUrl)
+          refreshGallery()
+          successRef.current = true
+          setStatus((s) => ({ ...s, pct: 100, text: 'Selesai!' }))
+          notifyGenerationComplete(currentModel?.label || model, 'Dirghi Studio')
+          if (logId) logGenerationComplete(logId, { status: 'completed', result_url: videoUrl, duration_ms: Date.now() - startTime })
+          dirghiRecoveryRef.current = null
+          setDirghiUnresolved(false)
+        }
+        dirghiRecoveryRef.current = {
+          taskId, run: monitorAndSave,
+          fail: async (error) => {
+            if (chargeBatch && authToken) {
+              const refunded = await refundDirghiWallet(authToken, { batch_id: chargeBatch })
+              if (refunded != null) setDirghiWallet((w) => w ? { ...w, balance: refunded } : w)
+            }
+            if (logId) logGenerationFailed(logId, error.message, Date.now() - startTime)
+            addLog(`Job Dirghi ${taskId} gagal (usage ${chargeId ?? 'admin'}): ${error.message}`, 'error', 'dirghi')
+          },
+        }
+        setDirghiUnresolved(true)
+        await monitorAndSave()
       } else if (provider === 'framia') {
         addLog(`[1/2] 🖼️ Preparing image...`, 'info', 'framia')
         let imageUrl: string | undefined
@@ -1998,6 +2198,14 @@ export default function ImageToVideoPage() {
             addLog(`   → referenceBlobs: ${JSON.stringify((generateBody.referenceBlobs as any[])?.map((b: any) => ({ id: b.id?.slice(0, 20) + '...', usage: b.usage })))}`, 'debug', 'firefly')
             addLog(`   → module: ${(generateBody.generationMetadata as Record<string, unknown>)?.module}`, 'debug', 'firefly')
 
+            // POST /api/public/firefly wajib login member (tutup SSRF, P0 audit
+            // animasi 7 Des 2026): JWT app dikirim di Authorization, token
+            // Adobe tetap di X-Firefly-*. Token dibaca fresh tiap percobaan
+            // supaya refresh berkala App.tsx ikut kepakai.
+            await useAuthStore.getState().refreshIfExpiring()
+            const fireflyAppToken = () => useAuthStore.getState().token
+            if (!fireflyAppToken()) throw new Error('Login dulu untuk memakai Firefly')
+
             let submitRes: Response | null = null
             let submitData: any = null
             const maxRetries = 5
@@ -2006,6 +2214,7 @@ export default function ImageToVideoPage() {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
+                  'Authorization': `Bearer ${fireflyAppToken() ?? ''}`,
                   'X-Firefly-Token': apiKey,
                   'X-Firefly-Api-Key': 'clio-playground-web',
                   'X-Firefly-Nonce': nonce,
@@ -2017,6 +2226,9 @@ export default function ImageToVideoPage() {
                   body: generateBody,
                 }),
               })
+
+              // 401 = sesi login habis: jangan buang retry untuk ini.
+              if (submitRes.status === 401) throw new Error('Sesi login habis — login ulang lalu coba lagi')
 
               if (submitRes.ok) {
                 submitData = await submitRes.json()
@@ -2067,17 +2279,26 @@ export default function ImageToVideoPage() {
             setStatus((s) => ({ ...s, text: 'Processing...', pct: 40 }))
 
             addLog(`⏳ Polling for result...`, 'info', 'firefly')
+            const fireflyPollFetch = () => fetch('/api/public/firefly', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${useAuthStore.getState().token ?? ''}`,
+                'X-Firefly-Token': apiKey,
+              },
+              body: JSON.stringify({ url: statusUrl, method: 'GET', pollMode: true }),
+            })
             const maxPolls = 300
             for (let i = 0; i < maxPolls; i++) {
               await new Promise((r) => setTimeout(r, 3000))
-              const pollRes = await fetch('/api/public/firefly', {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  'X-Firefly-Token': apiKey,
-                },
-                body: JSON.stringify({ url: statusUrl, method: 'GET', pollMode: true }),
-              })
+              let pollRes = await fireflyPollFetch()
+              if (pollRes.status === 401) {
+                // Token app cuma hidup 15 menit, polling bisa selama itu:
+                // refresh sekali lalu coba lagi; kalau tetap 401, sesi habis.
+                const refreshed = await useAuthStore.getState().refresh()
+                if (refreshed) pollRes = await fireflyPollFetch()
+                if (pollRes.status === 401) throw new Error('Sesi login habis — login ulang lalu coba lagi')
+              }
               if (!pollRes.ok) continue
               const pollData = await pollRes.json()
               if (i < 3 || i % 50 === 0) addLog(`🔍 Poll #${i + 1} raw: ${JSON.stringify(pollData).slice(0, 600)}`, 'debug', 'firefly')
@@ -2538,7 +2759,7 @@ export default function ImageToVideoPage() {
           throw new Error(rotation.error || 'Generation failed')
         }
       } else if (provider === 'nexabot') {
-        // ─── NexaBot: REST API (tiga model video, default omni_flash) ───
+        // ─── NexaBot: REST API (dua model video, default omni_flash) ───
         addLog(`[1/3] 🚀 Menyiapkan generate NexaBot...`, 'info', 'nexabot')
         setStatus((s) => ({ ...s, text: 'Menyiapkan...', pct: 5 }))
 
@@ -2549,16 +2770,6 @@ export default function ImageToVideoPage() {
         // `gratisKarenaPaket` juga menentukan jalur kredensial di bawah: generate
         // yang ditanggung paket dibayar kunci server, bukan API key pribadi member.
         let gratisKarenaPaket = false
-        // NexaDance 3.0 = model paket: member biasa tanpa paket ditolak di muka,
-        // WALAU saldo NexaBot cukup — saldo hanya berlaku untuk Omni Flash 1.2.
-        // Gate otoritatif tetap di /deduct + relay (tidak bisa dilewati browser).
-        const nbApiModel = currentModel?.apiModel || 't2v'
-        if (nbApiModel === 'nexadance' && currentUser?.role !== 'admin' && nbWallet
-          && !(nbWallet?.unlimited?.active || nbWallet?.booster_unlimited?.active)) {
-          const pesan = 'NexaDance 3.0 hanya untuk member dengan Paket aktif (Premium Booster / Unlimited) — saldo NexaBot hanya berlaku untuk Omni Flash 1.2.'
-          addLog(`❌ ${pesan}`, 'error', 'nexabot')
-          throw new Error(pesan)
-        }
         if (authToken && currentUser?.role !== 'admin') {
           const charge = await chargeNexabotWallet(authToken, currentModel?.apiModel || 't2v')
           nbChargeRef.current = charge.usageId
@@ -2593,9 +2804,7 @@ export default function ImageToVideoPage() {
             }
 
             const {
-              submitNexabot, pollNexabotJob, downloadNexabotResult, saveNexabotResult,
-              submitNexabotNexadance,
-              nexabotNexadanceStatusPath, nexabotNexadanceDownloadPath, nexabotNexadanceSavePath,
+              submitNexabot, submitNexabotVeo, pollNexabotJob, downloadNexabotResult, saveNexabotResult,
             } = await import('@/lib/nexabot')
             const { fileToBase64 } = await import('@/lib/oneover')
             // NexaBot tidak punya parameter `model` di API-nya — yang menentukan hasil
@@ -2610,7 +2819,7 @@ export default function ImageToVideoPage() {
               if (ratio === '1:1') aspectParam = 1
               else if (ratio === '16:9') aspectParam = 2
               else if (ratio === '9:16') aspectParam = 5
-            } else if (apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend') {
+            } else if (apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v') {
               if (ratio === '16:9') ratioParam = 1
               else if (ratio === '9:16') ratioParam = 2
             } else if (apiModel === 'r2v') {
@@ -2625,7 +2834,7 @@ export default function ImageToVideoPage() {
             // Durasi video dari dropdown kualitas — mode Google Vids
             // t2v/sfv/i2v/extend (docs nexabot.id/api-docs: default 15 detik,
             // rentang 1–60). r2v mengikuti video sumber, jadi tidak dikirim.
-            const nbDuration = apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend'
+            const nbDuration = apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
               ? (Number(currentQuality?.duration) > 0 ? Number(currentQuality.duration) : 15)
               : undefined
 
@@ -2647,8 +2856,8 @@ export default function ImageToVideoPage() {
             if (nbMode === 'sfv' && imageFiles.length !== 1) {
               throw new Error('Start Frame to Video butuh tepat 1 gambar — upload dulu di panel input.')
             }
-            if (nbMode === 'i2v') {
-              const errMedia = nbValidateMedia(nbMode, imageFiles.length, 0)
+            if (nbMode === 'i2v' || (apiModel as string) === 'veo_i2v') {
+              const errMedia = nbValidateMedia(apiModel, imageFiles.length, 0)
               if (errMedia) throw new Error(errMedia)
             }
             if (nbMode === 'r2v' && !videoFile) {
@@ -2669,8 +2878,8 @@ export default function ImageToVideoPage() {
               const { compressForApi } = await import('@/lib/nexabot')
               if (nbMode === 'sfv') {
                 if (imageFiles[0]) media.push(await fileToBase64(await compressForApi(imageFiles[0])))
-              } else if (nbMode === 'i2v') {
-                for (const f of imageFiles.slice(0, nbMaxImages('i2v'))) {
+              } else if (nbMode === 'i2v' || (apiModel as string) === 'veo_i2v') {
+                for (const f of imageFiles.slice(0, nbMaxImages(apiModel))) {
                   media.push(await fileToBase64(await compressForApi(f)))
                 }
               } else if (nbMode === 'r2v') {
@@ -2703,8 +2912,6 @@ export default function ImageToVideoPage() {
                 }
                 media.push(await fileToBase64(srcVideo))
               }
-              // NexaDance 3.0: TIDAK ada media — mode t2v saja (update 10 Nov
-              // 2026, start frame tidak lagi diterima upstream).
             }
             // Jalur session → API key dengan pemulihan otomatis: kalau cookie
             // Unlimited kedaluwarsa di tengah job, helper mencoba ambil ulang
@@ -2713,97 +2920,72 @@ export default function ImageToVideoPage() {
             // lengkap dengan notifikasi toast + log.
             return await runNexabotJobWithSessionFallback<string>(
               async (auth, via) => {
-                // NexaDance 3.0 disubmit lewat endpoint yang sama dengan mode
-                // lain (POST /api/v1/api) tapi dengan body khusus: model
-                // 'nexadance', mode t2v, durasi 20 detik.
-                const isNexadance = apiModel === 'nexadance'
                 addLog(`[2/3] 🚀 Submitting to NexaBot ${apiModel}${nbDuration ? ` · ${nbDuration} detik` : ''} via ${via}...`, 'info', 'nexabot')
                 setStatus((s) => ({ ...s, text: `Submit NexaBot ${apiModel}...`, pct: 15 }))
 
                 let jobId = ''
-                if (isNexadance) {
-                  // Durasi dikunci upstream: satu-satunya nilai yang diterima 20 detik.
-                  const duration: import('@/lib/nexabot').NexabotNexadanceDuration = 20
-                  // Upstream: ratio 1 = 16:9, 2 = 9:16 (tidak ada 1:1).
-                  const nexadanceRatio: import('@/lib/nexabot').NexabotNexadanceRatio =
-                    ratio === '9:16' ? 2 : 1
-                  const submit = await runWithNexabotThrottleRetry(() => submitNexabotNexadance({
-                    prompt: prompt.trim(),
-                    duration,
-                    ratio: nexadanceRatio,
-                  }, auth, {
-                    onRetry: ({ attempt, status, delayMs, message }) => {
-                      const detik = Math.ceil(delayMs / 1000)
-                      addLog(`⏳ ${message} (HTTP ${status}) — submit diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
-                      setStatus((s) => ({ ...s, text: `Mengantre di NexaBot — ${detik}s...`, pct: 15 }))
-                    },
-                  }), {
-                    onThrottle: (waitSeconds) => {
-                      addLog(`⏳ Server gambar NexaBot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn', 'nexabot')
-                      setStatus((s) => ({ ...s, text: `Server gambar sibuk — menunggu ${waitSeconds}s (otomatis)...`, pct: 10 }))
-                    },
-                  })
-                  if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot submit NexaDance gagal')
-                  jobId = submit.jobId
-                  const biaya = submit.creditCost != null ? `${submit.creditCost} cr` : '0,2 cr'
-                  // Biaya ini kredit akun NexaBot (upstream), bukan saldo rupiah
-                  // member — sebutkan siapa yang menanggung supaya tidak terbaca
-                  // sebagai potongan saldo.
-                  const penanggung = gratisKarenaPaket ? ' kredit server — gratis untukmu' : ' kredit upstream'
-                  addLog(`✅ NexaDance 3.0 ${duration}s dibuat ✓ id=${jobId.slice(0, 20)}... (${biaya}${penanggung}${submit.queuePosition ? ` · antrean #${submit.queuePosition}` : ''})`, 'success', 'nexabot')
-                  addLog(`⏳ Job NexaDance masuk antrean upstream — hasil hanya bertahan 30 menit setelah selesai, jadi otomatis disimpan ke CDN.`, 'info', 'nexabot')
-                } else {
-                  const submit = await runWithNexabotThrottleRetry(() => submitNexabot({
-                    mode: nbMode,
-                    prompt: prompt.trim(),
-                    ratio: ratioParam,
-                    aspect: aspectParam,
-                    resolution: nbResolution,
-                    duration: nbDuration,
-                    voice: apiModel === 'tts' ? NEXABOT_DEFAULT_VOICE : undefined,
-                    media: media.length > 0 ? media : undefined,
-                    // Model non-default (Omni Lama 10s → 'omni_lama'); undefined
-                    // untuk Omni Flash sehingga upstream memakai defaultnya.
-                    model: currentModel?.upstreamModel,
-                    // Billing NexaBot mengikuti telegram_id (kalau diisi di halaman Providers).
-                    // Di mode session field ini diabaikan — akun ditentukan oleh cookie.
-                    telegramId: keyInfo?.telegramId,
-                  }, auth, {
-                    // 429 diulang otomatis: upstream menolak TANPA membuat job, dan
-                    // 429 dari antrean relay berarti giliran member lain sedang
-                    // jalan — keduanya aman, jadi user tinggal menunggu.
-                    onRetry: ({ attempt, status, delayMs, message }) => {
-                      const detik = Math.ceil(delayMs / 1000)
-                      addLog(`⏳ ${message} (HTTP ${status}) — submit diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
-                      setStatus((s) => ({ ...s, text: `Mengantre di NexaBot — ${detik}s...`, pct: 15 }))
-                    },
-                  }), {
-                    // 503 throttle upstream: tunggu sesuai anjuran lalu submit
-                    // ulang otomatis — user tidak perlu klik ulang (klik ulang
-                    // justru memperbesar window throttle).
-                    onThrottle: (waitSeconds) => {
-                      addLog(`⏳ Server gambar NexaBot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn', 'nexabot')
-                      setStatus((s) => ({ ...s, text: `Server gambar sibuk — menunggu ${waitSeconds}s (otomatis)...`, pct: 10 }))
-                    },
-                  })
-                  if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot submit gagal')
-                  jobId = submit.jobId
-                  addLog(`✅ Task created ✓ id=${jobId.slice(0, 20)}...`, 'success', 'nexabot')
-                }
+                const isVeo = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
+                const submit = isVeo
+                  ? await submitNexabotVeo({
+                      mode: apiModel === 'veo_i2v' ? 'i2v' : 't2v',
+                      prompt: prompt.trim(),
+                      duration: nbDuration,
+                      ratio: ratioParam,
+                      media: media.length > 0 ? media : undefined,
+                    }, auth, {
+                      onRetry: ({ attempt, delayMs, message }) => {
+                        const detik = Math.ceil(delayMs / 1000)
+                        addLog(`⏳ ${message} — submit Veo diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
+                        setStatus((s) => ({ ...s, text: `Mengantre di Veo 3.1 — ${detik}s...`, pct: 15 }))
+                      },
+                    })
+                  : await runWithNexabotThrottleRetry(() => submitNexabot({
+                  mode: nbMode,
+                  prompt: prompt.trim(),
+                  ratio: ratioParam,
+                  aspect: aspectParam,
+                  resolution: nbResolution,
+                  duration: nbDuration,
+                  voice: apiModel === 'tts' ? NEXABOT_DEFAULT_VOICE : undefined,
+                  media: media.length > 0 ? media : undefined,
+                  // Model non-default (Omni Lama 10s → 'omni_lama'); undefined
+                  // untuk Omni Flash sehingga upstream memakai defaultnya.
+                  model: currentModel?.upstreamModel,
+                  // Billing NexaBot mengikuti telegram_id (kalau diisi di halaman Providers).
+                  // Di mode session field ini diabaikan — akun ditentukan oleh cookie.
+                  telegramId: keyInfo?.telegramId,
+                }, auth, {
+                  // 429 diulang otomatis: upstream menolak TANPA membuat job, dan
+                  // 429 dari antrean relay berarti giliran member lain sedang
+                  // jalan — keduanya aman, jadi user tinggal menunggu.
+                  onRetry: ({ attempt, status, delayMs, message }) => {
+                    const detik = Math.ceil(delayMs / 1000)
+                    addLog(`⏳ ${message} (HTTP ${status}) — submit diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
+                    setStatus((s) => ({ ...s, text: `Mengantre di NexaBot — ${detik}s...`, pct: 15 }))
+                  },
+                }), {
+                  // 503 throttle upstream: tunggu sesuai anjuran lalu submit
+                  // ulang otomatis — user tidak perlu klik ulang (klik ulang
+                  // justru memperbesar window throttle).
+                  onThrottle: (waitSeconds) => {
+                    addLog(`⏳ Server gambar NexaBot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn', 'nexabot')
+                    setStatus((s) => ({ ...s, text: `Server gambar sibuk — menunggu ${waitSeconds}s (otomatis)...`, pct: 10 }))
+                  },
+                })
+                if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot submit gagal')
+                jobId = submit.jobId
+                addLog(`✅ Task created ✓ id=${jobId.slice(0, 20)}...`, 'success', 'nexabot')
                 setStatus((s) => ({ ...s, text: 'Memproses di NexaBot...', pct: 30 }))
 
-                const hasilName = `nexabot-${isNexadance ? 'nexadance-' : ''}${jobId}.mp4`
+                const hasilName = `nexabot-${jobId}.mp4`
                 await pollNexabotJob(jobId, auth, (msg) => {
                   addLog(msg, 'debug', 'nexabot')
                   setStatus((s) => ({ ...s, text: msg, pct: Math.min((s.pct || 0) + 5, 85) }))
                 }, {
-                  path: isNexadance ? nexabotNexadanceStatusPath(jobId) : undefined,
-                  // NexaDance 3.0 masuk antrean batch upstream — video 20
-                  // detik bisa saja jadi > 6 menit, jadi anggaran poll default (120
-                  // percobaan ≈ 6 menit) kerap habis sebelum job selesai, padahal
-                  // upstream masih status processing. Untuk NexaDance anggarannya
-                  // dinaikkan: 400 percobaan, ikut anggaran 20 menit maxTotalMs.
-                  ...(isNexadance ? { maxAttempts: 400 } : {}),
+                  path: isVeo ? `/veo/job/${jobId}` : undefined,
+                  // Veo bisa antre jauh lebih lama dari estimasi 75 detik docs;
+                  // 120 poll (~9 menit) terbukti timeout saat job masih jalan.
+                  ...(isVeo ? { maxAttempts: 300, maxTotalMs: 30 * 60 * 1000 } : {}),
                   // Poll status itu read-only, jadi hiccup upstream (proxy 504
                   // / rate limit) ditunggu dengan backoff, bukan menggagalkan job.
                   onRetry: ({ status, delayMs, message }) => {
@@ -2815,10 +2997,7 @@ export default function ImageToVideoPage() {
 
                 setStatus((s) => ({ ...s, pct: 90, text: 'Menyimpan hasil...' }))
                 addLog(`[3/3] 📤 Menyimpan hasil permanen ke CDN...`, 'info', 'nexabot')
-                const saved = await saveNexabotResult(
-                  jobId, auth, hasilName,
-                  isNexadance ? nexabotNexadanceSavePath(jobId) : undefined,
-                )
+                const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : undefined)
                 if (saved.ok && saved.url) {
                   setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
                   addLog(`[3/3] 📤 Hasil tersimpan permanen ✓`, 'success', 'nexabot')
@@ -2827,10 +3006,7 @@ export default function ImageToVideoPage() {
                 }
                 addLog(`[3/3] ⚠️ Simpan di server gagal (${saved.error}) — fallback unduh + unggah...`, 'warn', 'nexabot')
 
-                const dl = await downloadNexabotResult(
-                  jobId, auth,
-                  isNexadance ? nexabotNexadanceDownloadPath(jobId) : undefined,
-                )
+                const dl = await downloadNexabotResult(jobId, auth, isVeo ? `/veo/download/${jobId}` : undefined)
                 if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'NexaBot download gagal')
 
                 let finalUrl = dl.url
@@ -3228,6 +3404,20 @@ export default function ImageToVideoPage() {
         }
       }
       } catch (err: any) {
+        if (provider === 'dirghi' && dirghiRecoveryRef.current) {
+          if (!(err instanceof DirghiJobFailed)) { showDirghiInterruption(err); return }
+          dirghiRecoveryRef.current = null
+          setDirghiUnresolved(false)
+        }
+        if (provider === 'dirghi' && err instanceof DirghiSubmitError && !err.beforeTask) {
+          dirghiAmbiguousRef.current = true
+          setDirghiAmbiguous(true)
+          setDirghiUnresolved(true)
+          addLog(`⚠️ Submit Dirghi belum jelas hasilnya; saldo tidak di-refund dan generate ulang diblokir agar tidak dobel: ${err.message}`, 'warn', 'dirghi')
+          addToast('Submit Dirghi belum jelas hasilnya. Jangan generate ulang dulu — hubungi admin.', 'error')
+          setStatus((s) => ({ ...s, show: true, pct: 100, text: 'Submit Dirghi belum jelas hasilnya — jangan generate ulang dulu.' }))
+          return
+        }
         if (provider === 'posbot' && posbotRecoveryRef.current) {
           if (!(err instanceof PosbotJobFailed)) {
             showPosbotInterruption(err)
@@ -3247,7 +3437,7 @@ export default function ImageToVideoPage() {
           }
         }
         // Seavi: kembalikan token yang sudah dipotong untuk generate ini.
-        if (provider === 'seavi' && seaviChargeRef.current && authToken) {
+        if (provider === 'seavi' && seaviChargeRef.current && authToken && !isGenerationStopped(ephemeralTaskId)) {
           const batch = seaviChargeRef.current
           seaviChargeRef.current = null
           const refunded = await refundSeaviWallet(authToken, { batch_id: batch })
@@ -3258,13 +3448,24 @@ export default function ImageToVideoPage() {
         }
         // PosBot: kembalikan saldo Rupiah yang dipotong aplikasi bila generate
         // gagal. (Upstream PosBot juga me-refund saldo_gross miliknya sendiri.)
-        if (provider === 'posbot' && posbotChargeRef.current && authToken) {
+        if (provider === 'posbot' && posbotChargeRef.current && authToken && !isGenerationStopped(ephemeralTaskId)) {
           const batch = posbotChargeRef.current
           posbotChargeRef.current = null
           const refunded = await refundPosbotWallet(authToken, { batch_id: batch })
           if (refunded != null) {
             addLog(`💸 Saldo PosBot dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn', 'posbot')
             setPosbotWallet((w) => (w ? { ...w, balance: refunded } : w))
+          }
+        }
+        if (provider === 'dirghi' && dirghiChargeRef.current && authToken &&
+          (err instanceof DirghiJobFailed || (err instanceof DirghiSubmitError && err.beforeTask))) {
+          const batch = dirghiChargeRef.current
+          dirghiChargeRef.current = null
+          dirghiChargeIdRef.current = null
+          const refunded = await refundDirghiWallet(authToken, { batch_id: batch })
+          if (refunded != null) {
+            addLog(`💸 Saldo Dirghi dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn', 'dirghi')
+            setDirghiWallet((w) => (w ? { ...w, balance: refunded } : w))
           }
         }
        addLog(`❌ Error: ${err.message}`, 'error', provider)
@@ -3284,11 +3485,23 @@ export default function ImageToVideoPage() {
        seaviChargeIdRef.current = null
        posbotChargeRef.current = null
        posbotChargeIdRef.current = null
-       // Jatah NexaDance berubah setiap generate: baca ulang dari server supaya
-       // angka "sisa" di panel tidak tertinggal satu video.
+       if (!dirghiAmbiguousRef.current) {
+         dirghiChargeRef.current = null
+         dirghiChargeIdRef.current = null
+       }
+       // Saldo/status paket berubah setiap generate: baca ulang dari server
+       // supaya panel tidak menampilkan angka lama.
        if (provider === 'nexabot' && authToken) {
          const segar = await fetchNexabotWallet(authToken).catch(() => null)
          if (segar) setNbWallet(segar)
+       }
+       if (provider === 'dirghi' && authToken) {
+         const segar = await fetchDirghiWallet(authToken).catch(() => null)
+         if (segar) {
+           setDirghiWallet(segar)
+           setDirghiServerReady(!!segar.server_key?.available)
+           setDirghiServerReason(segar.server_key?.reason || null)
+         }
        }
       setCompressDialog(null)
       const wasGenerating = generatingRef.current
@@ -3299,7 +3512,7 @@ export default function ImageToVideoPage() {
         setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200)
       }
       setTimeout(() => {
-        if (!posbotRecoveryRef.current && !generatingRef.current) setStatus((s) => ({ ...s, show: false }))
+        if (!posbotRecoveryRef.current && !dirghiRecoveryRef.current && !dirghiAmbiguousRef.current && !generatingRef.current) setStatus((s) => ({ ...s, show: false }))
       }, 3000)
     }
   }
@@ -3329,7 +3542,7 @@ export default function ImageToVideoPage() {
           <span className="text-base leading-none">💡</span>
           <p className="text-xs leading-relaxed text-muted-foreground">
             <b className="text-foreground">Baru pertama kali?</b> Pilih <b className="text-foreground">💜 CreatePulse</b> — sudah diatur admin, jadi tidak perlu API key.
-            <b className="text-foreground"> NexaBot</b>, <b className="text-foreground">Seavi Labs</b>, dan <b className="text-foreground">PosBot</b> juga bisa dipakai tanpa API key kalau saldo/token layanan itu sudah diisi.
+            <b className="text-foreground"> NexaBot</b>, <b className="text-foreground">Seavi Labs</b>,  <b className="text-foreground">PosBot</b>, dan <b className="text-foreground">Dirghi Studio</b> juga bisa dipakai tanpa API key kalau saldo/token layanan itu sudah diisi.
             Layanan lain perlu API key yang ditambahkan di menu <Link to="/providers" className="font-medium text-primary hover:underline">Providers</Link>.
           </p>
         </div>
@@ -3341,9 +3554,9 @@ export default function ImageToVideoPage() {
             const hint = I2V_PROVIDER_HINTS[pid]
             const isActive = provider === pid
             const ready = isProviderCardReady({
-              pid, keys, nexabotServerReady, seaviServerReady, posbotServerReady,
+              pid, keys, nexabotServerReady, seaviServerReady, posbotServerReady, dirghiServerReady,
             })
-            const statusReason = pid === 'posbot' ? posbotServerReason : null
+            const statusReason = pid === 'posbot' ? posbotServerReason : pid === 'dirghi' ? dirghiServerReason : null
             const statusLabel = providerStatusLabel({ ready, serverReason: statusReason })
 
             return (
@@ -3503,14 +3716,6 @@ export default function ImageToVideoPage() {
                 <div>Failed generations: <b className="text-emerald-500">auto-refunded</b></div>
               )}
             </div>
-            {isNbNexadance && nbWallet?.nexadance_quota && user?.role !== 'admin' && (
-              <div className={`mt-2 text-[11px] ${nbWallet.nexadance_quota.habis ? 'text-destructive' : 'text-muted-foreground'}`}>
-                NexaDance hari ini: <b className="text-foreground">{nbWallet.nexadance_quota.used}/{nbWallet.nexadance_quota.limit}</b>
-                {nbWallet.nexadance_quota.habis
-                  ? ' — jatah habis, terbuka lagi besok 00.00 WIB'
-                  : ` — sisa ${nbWallet.nexadance_quota.remaining} video`}
-              </div>
-            )}
             {user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK) && (
               <div className="mt-2 text-[11px]">
                 <a href="/topup/nexabot" className="text-primary hover:underline font-medium">
@@ -3626,6 +3831,89 @@ export default function ImageToVideoPage() {
                   </div>
                 </div>
               </Section>
+            ) : isDirghi ? (
+              <Section
+                title="🖼️ Media Input Dirghi Studio"
+                sub={`${dirghiModeSpec?.label || 'Video'} · ${dirghiImageMax === 0 ? 'tanpa foto' : `${dirghiImageMin}-${dirghiImageMax} foto`}${dirghiVideoMax > 0 ? ` · ${dirghiVideoRequired ? '1' : `0-${dirghiVideoMax}`} video referensi` : ''} · saldo ${formatRp(dirghiWallet?.balance ?? 0)}`}
+              >
+                {dirghiSpec && dirghiSpec.modes.length > 1 && (
+                  <div className="mb-3">
+                    <Label>Mode MiniMax H3</Label>
+                    <Select
+                      value={dirghiModeSpec?.id || ''}
+                      onChange={(e) => setDirghiMode(e.target.value)}
+                      options={dirghiSpec.modes.map((m) => ({ value: m.id, label: m.label }))}
+                    />
+                    <div className="text-[11px] text-muted-foreground mt-1.5">
+                      Tag prompt: @Image1, @Video1, @First Frame, @Last Frame.
+                    </div>
+                  </div>
+                )}
+                {dirghiImageMax > 0 ? (
+                  <>
+                    <input ref={inputRef} type="file" accept="image/*" multiple={dirghiImageMax > 1} hidden onChange={(e) => { handleDirghiImagesChange(e.target.files); e.target.value = '' }} />
+                    {nbImageUrls.length > 0 ? (
+                      <div className="grid grid-cols-3 gap-2">
+                        {nbImageUrls.map((u, i) => (
+                          <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-border">
+                            <img src={u} alt={`foto ${i + 1}`} className="w-full h-full object-cover" />
+                            <button onClick={() => removeNbImage(i)} aria-label="Hapus foto" className="absolute top-1 right-1 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                          </div>
+                        ))}
+                        {nbImageUrls.length < dirghiImageMax && (
+                          <button onClick={() => inputRef.current?.click()} className="aspect-square rounded-xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center">
+                            <div><div className="text-2xl">➕</div><div className="text-[10px] mt-0.5">Tambah ({nbImageUrls.length}/{dirghiImageMax})</div></div>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <button onClick={() => inputRef.current?.click()} className="w-full aspect-[9/16] rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">
+                        <div>
+                          <div className="text-3xl">🖼️</div>
+                          <div className="text-sm mt-1">Tap untuk upload foto {dirghiImageMin > 0 ? '(wajib)' : '(opsional)'}</div>
+                          <div className="text-[11px] text-muted-foreground">{dirghiImageMin}-{dirghiImageMax} foto · JPG / PNG / WEBP</div>
+                        </div>
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div className="aspect-[9/16] rounded-2xl border border-dashed border-border/60 bg-card/20 grid place-items-center text-center px-4">
+                    <div><div className="text-3xl">✍️</div><div className="text-sm mt-1 text-muted-foreground">Mode ini tanpa foto</div></div>
+                  </div>
+                )}
+                {dirghiVideoMax > 0 && (
+                  <div className="mt-3">
+                    <input ref={videoRefInputRef} type="file" accept="video/*" multiple={dirghiVideoMax > 1} hidden onChange={(e) => { handleDirghiVideosChange(e.target.files); e.target.value = '' }} />
+                    <div className="text-[11px] text-muted-foreground mb-1.5">
+                      🎬 Video Referensi ({dirghiVideoRequired ? 'wajib 1' : `opsional, maks ${dirghiVideoMax}`})
+                    </div>
+                    {dirghiVideoUrls.length > 0 ? (
+                      <div className="grid grid-cols-1 gap-2">
+                        {dirghiVideoUrls.map((u, i) => (
+                          <div key={i} className="relative aspect-video rounded-2xl overflow-hidden border border-border">
+                            <video src={u} className="w-full h-full object-cover" controls />
+                            <button onClick={() => removeRef(nbImageUrls.length + i)} aria-label="Hapus video" className="absolute top-2 right-2 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                          </div>
+                        ))}
+                        {dirghiVideoUrls.length < dirghiVideoMax && (
+                          <button onClick={() => videoRefInputRef.current?.click()} className="w-full rounded-xl border border-dashed border-border/80 bg-card/30 py-3 text-xs hover:border-primary/60 transition">
+                            Tambah video ({dirghiVideoUrls.length}/{dirghiVideoMax})
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <button onClick={() => videoRefInputRef.current?.click()} className="w-full aspect-video rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">
+                        <div><div className="text-3xl">🎬</div><div className="text-sm mt-1">Tap untuk upload <b>video referensi</b></div><div className="text-[11px] text-muted-foreground">MP4 / WEBM / MOV</div></div>
+                      </button>
+                    )}
+                  </div>
+                )}
+                <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span>Saldo Dirghi: <b className="text-foreground">{formatRp(dirghiWallet?.balance ?? 0)}</b></span>
+                  <Link to="/topup/dirghi" className="font-medium text-primary hover:underline">Top Up Dirghi →</Link>
+                </div>
+                {dirghiServerReason && <div className="mt-2 text-[11px] text-amber-500">{dirghiServerReason}</div>}
+              </Section>
             ) : isPosbot ? (
               /* PosBot: input mengikuti matriks mode model (T2V/I2V/SFV/F2F/R2V/V2V) */
               <Section
@@ -3710,13 +3998,13 @@ export default function ImageToVideoPage() {
             ) : isNb ? (
               /* NexaBot: input mengikuti 4 jenis video-generator */
               <Section title="🖼️ Gambar / Video Input" sub={
-                isNbT2V ? 'Text to Video — tanpa input media'
-                : isNbNexadance ? `NexaDance 3.0 — tanpa input media (t2v saja)`
+                isNbVeo ? (nbApiModel === 'veo_i2v' ? 'Veo 3.1 Image to Video — 1-3 gambar' : 'Veo 3.1 Text to Video — tanpa input media')
+                : isNbT2V ? 'Text to Video — tanpa input media'
                 : isNbSFV ? 'Start Frame to Video — 1 gambar wajib'
                 : isNbI2V ? 'Ingredients to Video — 1-5 gambar'
                 : 'Reference Video to Video — 1 video (wajib) + 1 gambar (opsional)'
               }>
-                {!isNbT2V && !isNbNexadance && (
+                {!isNbT2V && nbApiModel !== 'veo_t2v' && (
                   <>
                     <input ref={inputRef} type="file" accept="image/*" multiple={isNbI2V} hidden onChange={(e) => handleNbImagesChange(e.target.files)} />
                     {nbImageUrls.length > 0 ? (
@@ -3767,11 +4055,11 @@ export default function ImageToVideoPage() {
                     )}
                   </div>
                 )}
-                {(isNbT2V || isNbNexadance) && (
+                {isNbT2V && (
                   <div className="aspect-[9/16] rounded-2xl border border-dashed border-border/60 bg-card/20 grid place-items-center text-center px-4">
                     <div>
-                      <div className="text-3xl">{isNbNexadance ? '🎬' : '✍️'}</div>
-                      <div className="text-sm mt-1 text-muted-foreground">{isNbNexadance ? 'NexaDance 3.0 — cukup tulis prompt' : 'Text to Video — cukup tulis prompt'}</div>
+                      <div className="text-3xl">✍️</div>
+                      <div className="text-sm mt-1 text-muted-foreground">Text to Video — cukup tulis prompt</div>
                       <div className="text-[11px] text-muted-foreground">Tidak ada input media</div>
                     </div>
                   </div>
@@ -3953,7 +4241,7 @@ export default function ImageToVideoPage() {
                         value: m.value,
                         label: provider === 'createpulse'
                           ? `${m.label} — Rp ${cpCost(m.apiModel).toLocaleString('id-ID')}`
-                          : provider === 'posbot'
+                          : provider === 'posbot' || provider === 'dirghi'
                             ? `${m.label} — Rp ${m.cr.toLocaleString('id-ID')}`
                             : provider === 'runninghub'
                               ? `${m.label} — ${formatRp(rhModelPrice(rhPricing, m.apiModel === 'seedance2' ? 'submit-seedance2' : m.apiModel === 'seedance26' ? 'submit-seedance2.6' : 'submit-h3-i2v'))}/generate`
@@ -3962,6 +4250,14 @@ export default function ImageToVideoPage() {
                               : `${m.label} — ${m.cr === 0 ? 'kuota' : '$' + (m.cr / 1000).toFixed(3)}`,
                       }))}
                     />
+                    {isDirghi && dirghiSpec && dirghiModeSpec && (
+                      <div className="text-[11px] text-muted-foreground mt-1.5">
+                        Mode <span className="text-foreground font-medium">{dirghiModeSpec.label}</span>
+                        {` · ${dirghiImageMin}-${dirghiImageMax} foto`}
+                        {dirghiVideoMax > 0 ? ` · video referensi ${dirghiVideoRequired ? 'wajib' : 'opsional'}` : ''}
+                        {` · prompt maks ${dirghiSpec.promptMax.toLocaleString('id-ID')} karakter`}
+                      </div>
+                    )}
                     {isPosbot && posbotSpec && (
                       <div className="text-[11px] text-muted-foreground mt-1.5">
                         Mode <span className="text-foreground font-medium">{posbotModeSummary(posbotSpec)}</span>
@@ -3982,7 +4278,7 @@ export default function ImageToVideoPage() {
                     />
                   </div>
                   <div>
-                    <Label>{isNb && !isNbNexadance ? 'Resolusi' : 'Durasi'}</Label>
+                    <Label>{isNb ? 'Resolusi' : 'Durasi'}</Label>
                     <Select
                       value={quality}
                       onChange={(e) => setQuality(e.target.value)}
@@ -4020,7 +4316,7 @@ export default function ImageToVideoPage() {
             <div className="flex items-center gap-3 mt-4 flex-wrap">
               <Button
                 onClick={() => setShowPreview(true)}
-                disabled={!prompt.trim() || generating || posbotUnresolved}
+                disabled={(provider !== 'dirghi' && !prompt.trim()) || generating || posbotUnresolved || dirghiUnresolved}
               >
                 {generating ? (
                   <>
@@ -4035,7 +4331,7 @@ export default function ImageToVideoPage() {
                 )}
               </Button>
               <div className="text-xs text-muted-foreground">
-                Est. Cost: <b className="text-foreground font-mono">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'runninghub' ? formatRp(rhCost) : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</b>
+                Est. Cost: <b className="text-foreground font-mono">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' || provider === 'dirghi' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'runninghub' ? formatRp(rhCost) : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</b>
                 {provider !== 'createpulse' && <BalanceBadge provider={provider} required={totalCredits} />}
               </div>
               {!hasActiveKey && provider !== 'createpulse' && !pakaiKunciServer && (
@@ -4065,7 +4361,15 @@ export default function ImageToVideoPage() {
                      Lanjutkan pengecekan — tanpa generate ulang
                    </Button>
                  )}
-                 {!posbotUnresolved && !generating && status.pct === 100 && results.length > 0 && (
+                 {dirghiUnresolved && dirghiRecoveryRef.current && (
+                   <Button size="sm" className="w-full mt-3" disabled={generating} onClick={resumeDirghi}>
+                     Lanjutkan pengecekan Dirghi — tanpa generate ulang
+                   </Button>
+                 )}
+                 {dirghiAmbiguous && (
+                   <div className="mt-3 text-xs text-amber-500">Submit Dirghi belum jelas hasilnya. Generate ulang diblokir agar tidak dobel; hubungi admin untuk cek task/saldo.</div>
+                 )}
+                 {!posbotUnresolved && !dirghiUnresolved && !generating && status.pct === 100 && results.length > 0 && (
                    <Button
                      size="sm"
                      className="w-full mt-3"
@@ -4136,7 +4440,7 @@ export default function ImageToVideoPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Est. Cost</span>
-                  <span className="font-medium text-primary">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</span>
+                  <span className="font-medium text-primary">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' || provider === 'dirghi' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</span>
                 </div>
               </div>
 

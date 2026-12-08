@@ -21,6 +21,7 @@ import { alertInfo } from './alerts.js'
 import { activateUnlimitedTopup } from './unlimitedActivation.js'
 import { activateClipperUnlimited } from './clipperDb.js'
 import { approveMembershipPaymentRow, approveProPaymentRow, approveAddonPaymentRow } from './membershipActivation.js'
+import { arkxApiTopupCredit } from './arkxApi.js'
 
 // ── Registry tabel top-up yang bisa diverifikasi ──────────────────────────
 interface QrisTable {
@@ -41,6 +42,10 @@ export const QRIS_TABLES: QrisTable[] = [
   { table: 'seavi_topup', label: 'Top-up Seavi', mode: 'credit', balanceTable: 'seavi_balance', creditColumn: 'tokens' },
   { table: 'posbot_topup', label: 'Top-up PosBot', mode: 'credit', balanceTable: 'posbot_balance', creditColumn: 'amount' },
   { table: 'runninghub_topup', label: 'Top-up RunningHub', mode: 'credit', balanceTable: 'runninghub_balance', creditColumn: 'amount' },
+  { table: 'kie_topup', label: 'Top-up Kie AI', mode: 'credit', balanceTable: 'kie_balance', creditColumn: 'amount' },
+  { table: 'dirghi_topup', label: 'Top-up Dirghi Studio', mode: 'credit', balanceTable: 'dirghi_balance', creditColumn: 'amount' },
+  // ARKX API reseller: saldo Rupiah partner portal.
+  { table: 'arkx_api_topup', label: 'Top-up ARKX API', mode: 'credit', balanceTable: 'arkx_api_balance', creditColumn: 'amount' },
   // Clipper: kind='balance' → kredit saldo; kind='unlimited' → aktivasi paket harian.
   { table: 'clipper_topup', label: 'Top-up Clipper', mode: 'credit', balanceTable: 'clipper_balance', creditColumn: 'amount' },
   // Pembayaran member (join Pro) & upgrade Pro — aktivasi akun, bukan saldo.
@@ -84,8 +89,14 @@ export function nextUniqueCode(amount: number): { unique_code: number; amount_to
     const total = amount + code
     if (!isTaken(total)) return { unique_code: code, amount_total: total }
   }
-  // Nyaris mustahil terjadi; tetap kembalikan kode supaya alur tidak putus.
-  return { unique_code: 100, amount_total: amount + 100 }
+  // Semua 900 kode untuk nominal ini sedang dipakai baris pending. JANGAN
+  // mengembalikan amount_total duplikat diam-diam: dua baris pending dengan
+  // nominal sama membuat pencocokan pembayaran ambigu (yang salah bisa
+  // ter-approve). Gagal keras supaya pengajuan ditolak dan bisa dicoba lagi
+  // setelah baris pending lama kedaluwarsa/diproses.
+  throw new Error(
+    `Kode unik QRIS habis untuk nominal ${amount}: semua amount_total ${amount + 100}-${amount + 999} masih dipakai baris pending. Coba lagi nanti.`,
+  )
 }
 
 // ── Log audit ─────────────────────────────────────────────────────────────
@@ -172,6 +183,30 @@ export function matchIncomingAmount(
     detail: `Tidak ada baris pending dengan amount_total ${amount} (jendela ${MATCH_WINDOW_HOURS} jam)`,
   })
   return { action: 'no_match', detail: `Tidak ada baris pending untuk ${amount}` }
+}
+
+/**
+ * Cari baris pending yang cocok dengan nominal — READ-ONLY, tanpa efek
+ * samping. Dipakai email watcher (P0-11: mode notifikasi saja) untuk
+ * menandai email mana yang butuh review admin; approve tetap lewat jalur
+ * manual (VelianPay force-verify / /match-text / approve admin).
+ */
+export function findPendingRowForAmount(
+  amount: number,
+): { table: string; id: number; user_id: number } | null {
+  if (!Number.isFinite(amount) || amount <= 0) return null
+  for (const t of QRIS_TABLES) {
+    const where = [
+      'amount_total = ?',
+      "status = 'pending'",
+      "created_at >= datetime('now', ?)",
+    ].join(' AND ')
+    const row = db
+      .prepare(`SELECT id, user_id FROM ${t.table} WHERE ${where} ORDER BY created_at ASC LIMIT 1`)
+      .get(amount, `-${MATCH_WINDOW_HOURS} hours`) as { id: number; user_id: number } | undefined
+    if (row) return { table: t.table, id: row.id, user_id: row.user_id }
+  }
+  return null
 }
 
 type IncomingRef = { from?: string; subject?: string; source?: 'email' | 'android' | 'paste' | 'velianpay' }
@@ -359,31 +394,81 @@ export function approveTopupRef(
 function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: IncomingRef): { action: string; table: string; id: number; detail: string } {
   // Kredit yang diterima = apa yang benar-benar masuk (termasuk kode unik).
   // Seavi dikredit dalam TOKEN (kolom tokens), bukan rupiah.
-  const credit = t.creditColumn === 'tokens' ? Number(row?.tokens) || 0 : paid
-  db.transaction(() => {
-    db.prepare(
+  let credit = t.creditColumn === 'tokens' ? Number(row?.tokens) || 0 : paid
+  // Klaim kondisional pending -> approved DI DALAM transaksi yang sama dengan
+  // kredit saldo + ledger: hanya pemenang klaim (changes === 1) yang boleh
+  // mengkredit. Baris yang sudah approved (retry/race) tidak dikredit ulang,
+  // dan kegagalan di tengah me-rollback status maupun saldo sekaligus.
+  const claimed = db.transaction((): boolean => {
+    const info = db.prepare(
       `UPDATE ${t.table}
           SET status = 'approved', paid_amount = ?, paid_at = CURRENT_TIMESTAMP,
               pay_ref = ?, admin_note = ?, updated_at = CURRENT_TIMESTAMP
         WHERE id = ? AND status = 'pending'`,
     ).run(paid, (ref.subject || ref.from || '').slice(0, 300), 'Terverifikasi otomatis via email notifikasi', row.id)
+    if (info.changes === 0) return false
 
-    const bal = db.prepare(`SELECT balance FROM ${t.balanceTable} WHERE user_id = ?`).get(row.user_id) as { balance: number } | undefined
-    if (!bal) {
-      db.prepare(`INSERT INTO ${t.balanceTable} (user_id, balance) VALUES (?, ?)`).run(row.user_id, credit)
+    if (t.table === 'arkx_api_topup') {
+      // Top up pertama approved: saldo = nominal dasar - Rp50rb; berikutnya penuh.
+      const arkxCredit = arkxApiTopupCredit(row as any, paid)
+      credit = arkxCredit.credit
+      db.prepare('UPDATE arkx_api_topup SET credit_amount = ?, is_first_topup = ? WHERE id = ?')
+        .run(credit, arkxCredit.isFirst ? 1 : 0, row.id)
+      // Wallet ARKX API dimiliki partner; akun portal tidak punya user_id.
+      // Baris lama (partner_id kosong, user_id terisi) tetap dikredit ke
+      // baris saldo user_id-nya dan ditautkan ke partner bila ada.
+      const partner = row.partner_id
+        ? (db.prepare('SELECT id, user_id FROM arkx_api_partner WHERE id = ?').get(row.partner_id) as { id: number; user_id: number | null } | undefined)
+        : row.user_id
+          ? (db.prepare('SELECT id, user_id FROM arkx_api_partner WHERE user_id = ?').get(row.user_id) as { id: number; user_id: number | null } | undefined)
+          : undefined
+      const bal = partner
+        ? (db.prepare('SELECT id FROM arkx_api_balance WHERE partner_id = ?').get(partner.id) as { id: number } | undefined)
+        : undefined
+      const legacyBal = !bal && row.user_id
+        ? (db.prepare('SELECT id FROM arkx_api_balance WHERE user_id = ?').get(row.user_id) as { id: number } | undefined)
+        : undefined
+      if (bal) {
+        db.prepare('UPDATE arkx_api_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(credit, bal.id)
+      } else if (legacyBal) {
+        db.prepare('UPDATE arkx_api_balance SET balance = balance + ?, partner_id = COALESCE(partner_id, ?), updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+          .run(credit, partner?.id ?? null, legacyBal.id)
+      } else {
+        db.prepare('INSERT INTO arkx_api_balance (partner_id, user_id, balance) VALUES (?, ?, ?)')
+          .run(partner?.id ?? null, row.user_id ?? partner?.user_id ?? null, credit)
+      }
+      const after = partner
+        ? (db.prepare('SELECT balance FROM arkx_api_balance WHERE partner_id = ?').get(partner.id) as { balance: number })
+        : (db.prepare('SELECT balance FROM arkx_api_balance WHERE user_id = ?').get(row.user_id) as { balance: number })
+      db.prepare(
+        `INSERT INTO arkx_api_ledger (user_id, partner_id, topup_id, delta, balance_after, reason)
+         VALUES (?, ?, ?, ?, ?, 'topup')`,
+      ).run(row.user_id ?? partner?.user_id ?? null, partner?.id ?? null, row.id, credit, after.balance)
     } else {
-      db.prepare(`UPDATE ${t.balanceTable} SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`).run(credit, row.user_id)
+      const bal = db.prepare(`SELECT balance FROM ${t.balanceTable} WHERE user_id = ?`).get(row.user_id) as { balance: number } | undefined
+      if (!bal) {
+        db.prepare(`INSERT INTO ${t.balanceTable} (user_id, balance) VALUES (?, ?)`).run(row.user_id, credit)
+      } else {
+        db.prepare(`UPDATE ${t.balanceTable} SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`).run(credit, row.user_id)
+      }
     }
+    return true
   })()
 
+  if (!claimed) {
+    return { action: 'already_approved', table: t.table, id: row.id, detail: 'Sudah disetujui; tidak dikredit ulang' }
+  }
+
   const unit = t.creditColumn === 'tokens' ? 'token' : 'Rupiah'
-  insertNotification(
-    'Pembayaran Masuk — Saldo Dikredit ✅',
-    `${t.label} Rp ${paid.toLocaleString('id-ID')} terverifikasi otomatis. ${credit.toLocaleString('id-ID')} ${unit} sudah masuk ke saldo kamu.`,
-    'success',
-    'users',
-    row.user_id,
-  )
+  if (row.user_id) {
+    insertNotification(
+      'Pembayaran Masuk — Saldo Dikredit ✅',
+      `${t.label} Rp ${paid.toLocaleString('id-ID')} terverifikasi otomatis. ${credit.toLocaleString('id-ID')} ${unit} sudah masuk ke saldo kamu.`,
+      'success',
+      'users',
+      row.user_id,
+    )
+  }
   insertNotification(
     '💰 Pembayaran QRIS Masuk (auto)',
     `${t.label} #${row.id} — Rp ${paid.toLocaleString('id-ID')} terverifikasi via email, saldo member sudah dikredit otomatis.`,
@@ -417,12 +502,15 @@ function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: Incomin
  * notifikasi admin memberi tahu.
  */
 function approveManual(t: QrisTable, row: PendingRow, paid: number, ref: IncomingRef): { action: string; table: string; id: number; detail: string } {
-  db.prepare(
+  const info = db.prepare(
     `UPDATE ${t.table}
         SET status = 'approved', paid_amount = ?, paid_at = CURRENT_TIMESTAMP,
             pay_ref = ?, admin_note = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ? AND status = 'pending'`,
   ).run(paid, (ref.subject || ref.from || '').slice(0, 300), `Pembayaran terverifikasi via ${ref.source || 'email'} — auto-approved`, row.id)
+  if (info.changes === 0) {
+    return { action: 'already_approved', table: t.table, id: row.id, detail: 'Sudah disetujui; tidak diproses ulang' }
+  }
 
   insertNotification(
     'Pembayaran Diterima ✅',

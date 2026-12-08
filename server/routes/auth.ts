@@ -7,6 +7,7 @@ import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { sendEmail, appUrl, allowDevMailLink } from '../mailer.js'
 import { findAddonProvisioning } from '../lib/effectiveWallet.js'
+import { resolveArkxClientIp } from '../lib/arkxApi.js'
 import { assignReferralCode, resolveReferralCode } from '../lib/affiliate.js'
 const ADMIN_WHATSAPP = '6285156207924'
 const adminWhatsappLink = (message: string) =>
@@ -52,6 +53,34 @@ function generateToken(): string {
   return crypto.randomBytes(32).toString('hex')
 }
 
+/**
+ * Satu sumber kebenaran untuk alamat email. SQLite `=` bersifat case-sensitive,
+ * jadi akun yang daftar dengan `Nama@Email.com` tidak pernah cocok dengan
+ * pencarian huruf kecil di login/status/lupa password. Semua jalur auth wajib
+ * memakai helper ini — baik saat menulis maupun saat mencari.
+ */
+function normalizeEmail(value: unknown): string {
+  return String(value ?? '').trim().toLowerCase()
+}
+
+function findUserByEmail(email: string): UserRow | undefined {
+  const normalized = normalizeEmail(email)
+  const exact = db.prepare('SELECT * FROM users WHERE email = ?').get(normalized) as UserRow | undefined
+  if (exact) return exact
+  // Akun lama yang tersimpan sebelum normalisasi tetap bisa login.
+  return db.prepare('SELECT * FROM users WHERE LOWER(email) = ?').get(normalized) as UserRow | undefined
+}
+
+/** Perbaiki baris lama setelah login berhasil (abaikan kalau bentrok UNIQUE). */
+function normalizeStoredEmail(user: UserRow): void {
+  const normalized = normalizeEmail(user.email)
+  if (normalized === user.email) return
+  const clash = db.prepare('SELECT id FROM users WHERE email = ? AND id <> ?').get(normalized, user.id)
+  if (clash) return
+  db.prepare('UPDATE users SET email = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(normalized, user.id)
+  user.email = normalized
+}
+
 /** Kirim email verifikasi; kembalikan link bila email tidak terkirim (mode dev). */
 export async function sendVerificationEmail(user: { id: number; email: string; name: string }): Promise<string | null> {
   const token = generateToken()
@@ -95,20 +124,23 @@ function devLinkOrNull(link: string | null): string | null {
 
 const REGISTER_LIMIT_PER_HOUR = 5
 
+// P0-8: JANGAN ambil entri pertama X-Forwarded-For — itu bisa dipalsukan
+// klien dan membuat rate limit login/register tidak pernah kena.
+// Tanpa trust proxy, alamat socket adalah satu-satunya sumber tepercaya.
+// XFF hanya dipakai (entri TERAKHIR, yang ditambahkan nginx lokal) bila
+// socket loopback/private — pola yang sama dengan clientIp portal
+// (server/routes/arkxApi.ts) via resolveArkxClientIp.
 function clientIp(req: any): string {
-  const fwd = req.headers?.['x-forwarded-for']
-  if (fwd) {
-    const first = String(fwd).split(',')[0].trim()
-    if (first) return first
-  }
-  return req.ip || 'unknown'
+  const remote = req.socket?.remoteAddress || req.connection?.remoteAddress || ''
+  return resolveArkxClientIp(remote, req.headers?.['x-forwarded-for'])
 }
 
 router.post('/register', async (req, res: Response) => {
   try {
     const parsed = RegisterSchema.safeParse(req.body)
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0].message })
-    const { email, password, name, referral_code } = parsed.data
+    const { password, name, referral_code } = parsed.data
+    const email = normalizeEmail(parsed.data.email)
 
     // Anti-spam: maks 5 percobaan daftar per jam per IP
     const ip = clientIp(req)
@@ -127,7 +159,7 @@ router.post('/register', async (req, res: Response) => {
       return res.status(400).json({ error: 'Email, password, and name are required' })
     }
 
-    const existingUser = db.prepare('SELECT id FROM users WHERE email = ?').get(email) as UserRow | undefined
+    const existingUser = findUserByEmail(email)
     if (existingUser) {
       return res.status(409).json({ error: 'Email already registered' })
     }
@@ -215,7 +247,7 @@ router.post('/login', async (req, res: Response) => {
     }
 
     const ip = clientIp(req)
-    const emailNorm = String(email).toLowerCase().trim()
+    const emailNorm = normalizeEmail(email)
     db.prepare("DELETE FROM login_attempts WHERE created_at < datetime('now', '-15 minutes')").run()
     const failRow = db.prepare(
       "SELECT COUNT(*) AS c FROM login_attempts WHERE ip = ? AND email = ? AND created_at >= datetime('now', '-15 minutes')"
@@ -224,7 +256,7 @@ router.post('/login', async (req, res: Response) => {
       return res.status(429).json({ error: `Terlalu banyak percobaan login (${LOGIN_LIMIT}/${LOGIN_WINDOW_MIN} menit). Coba lagi nanti.` })
     }
 
-    const user = db.prepare('SELECT * FROM users WHERE email = ?').get(emailNorm) as UserRow | undefined
+    const user = findUserByEmail(emailNorm)
     if (!user) {
       db.prepare('INSERT INTO login_attempts (ip, email) VALUES (?, ?)').run(ip, emailNorm)
       return res.status(401).json({ error: 'Invalid email or password' })
@@ -239,6 +271,10 @@ router.post('/login', async (req, res: Response) => {
     if (user.role !== 'admin' && !user.approved) {
       return res.status(403).json({ error: 'Your account is pending admin approval' })
     }
+
+    // Akun lama dengan email berhuruf kapital ikut dinormalisasi supaya reset
+    // password dan cek status juga bekerja setelah login pertama ini.
+    normalizeStoredEmail(user)
 
     const token = signAccessToken(user as any)
     const refreshToken = signRefreshToken(user as any)
@@ -368,7 +404,7 @@ router.post('/status', (req, res: Response) => {
     const { email } = req.body
     if (!email) return res.status(400).json({ error: 'Email is required' })
 
-    const user = db.prepare('SELECT id, approved, email_verified, role, plan FROM users WHERE email = ?').get(String(email).toLowerCase()) as
+    const user = findUserByEmail(email) as
       | { id: number; approved: number; email_verified?: number; role: string; plan?: string }
       | undefined
 
@@ -409,7 +445,7 @@ router.post('/forgot-password', async (req, res: Response) => {
     const { email } = req.body
     if (!email) return res.status(400).json({ error: 'Email is required' })
 
-    const user = db.prepare('SELECT * FROM users WHERE email = ?').get(String(email).toLowerCase()) as UserRow | undefined
+    const user = findUserByEmail(email)
 
     // Respons selalu sama agar email tidak bisa "ditebak" ada/tidak
     if (!user) return res.json({ ok: true })

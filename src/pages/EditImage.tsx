@@ -16,7 +16,8 @@ import { chargeSeaviWallet, refundSeaviWallet, fetchSeaviWallet } from '@/lib/se
 import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRemainingLabel, nexabotFreeForModel, nexabotPreferServerKey, NEXABOT_PRICE_FALLBACK, type NexabotWallet } from '@/lib/nexabotWallet'
 import { formatRp } from '@/lib/payment'
 import { normalizeImage } from '@/lib/roboneo'
-import { addBgLog, getLogs, addResult, removeResult, startBackgroundPolling, persistResultToR2, clearLogs as clearBgLogs, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
+import { addBgLog, getLogs, addResult, removeResult, persistResultToR2, clearLogs as clearBgLogs, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
+import { startBackgroundPolling } from '@/lib/backgroundPolling'
 import { loadVideoBlob } from '@/lib/videoStorage'
 
 type EditProvider = 'riverside' | 'nexabot' | 'runninghub' | 'seavi' | 'freebeat'
@@ -33,7 +34,7 @@ const SEAVI_IMAGE_UI_MODELS = [
 
 const PROVIDER_OPTIONS: Array<{ value: EditProvider; label: string; icon: string }> = [
   { value: 'nexabot', label: 'NexaBot (GPT Image)', icon: '🔮' },
-  { value: 'runninghub', label: 'RunningHub (Kontext)', icon: '🖌️' },
+  // Opsi RunningHub disembunyikan sementara: provider KOID.
   { value: 'seavi', label: 'Seavi Labs', icon: '🌌' },
 ].filter(o => (SERVER_MANAGED_PROVIDERS as readonly string[]).includes(o.value)) as Array<{ value: EditProvider; label: string; icon: string }>
 
@@ -56,7 +57,9 @@ const RIVERSIDE_IMAGE_MODELS: ImageModelOption[] = [
 ]
 
 // Katalog image nexabot.id (16 Nov 2026, sinkron /api/v1/image — semua 0,1 kredit).
-const NB_NANO_MODELS: string[] = ['nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana']
+const NB_NANO_MODELS: string[] = ['nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana', 'nano_banana_pro_2_1']
+/** Enum aspect resmi POST /api/v1/image untuk Nano Banana Pro 2.1 (dokumen resmi Des 2026). */
+const NB_ASPECTS_PRO21 = ['auto', '1:1', '16:9', '9:16', '4:5', '5:4', '3:2', '2:3']
 const NB_NANO_NANO2: string[] = ['nano_banana_2']
 const NB_ASPECTS_STANDARD = ['auto', '21:9', '16:9', '3:2', '4:3', '5:4', '1:1', '4:5', '3:4', '2:3', '9:16']
 const NB_ASPECTS_NANO2 = [...NB_ASPECTS_STANDARD, '4:1', '1:4', '8:1', '1:8']
@@ -75,6 +78,9 @@ const NEXABOT_IMAGE_MODELS: ImageModelOption[] = [
   { value: 'nb:nano_banana_2', label: 'Nano Banana 2 (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_2' },
   { value: 'nb:nano_banana_2_lite', label: 'Nano Banana 2 Lite (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_2_lite' },
   { value: 'nb:nano_banana_pro', label: 'Nano Banana Pro (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_pro' },
+  // Nano Banana Pro 2.1: mesin resmi POST /api/v1/image (dokumen resmi Des
+  // 2026) — edit ber-referensi kuncinya model ini.
+  { value: 'nb:nano_banana_pro_2_1', label: 'Nano Banana Pro 2.1 (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_pro_2_1' },
   { value: 'nb:nano_banana', label: 'Nano Banana (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana' },
   { value: 'nb:gpt_image_2', label: 'GPT Image 2 (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2' },
   { value: 'nb:gpt_image_2_5_flare', label: 'GPT Image 2.5 Flare (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2_5_flare' },
@@ -194,7 +200,7 @@ export default function EditImagePage() {
     setFreebeatAspect('')
     const nm = NEXABOT_IMAGE_MODELS.find((m) => m.value === v)
     const up = nm?.upstreamModel || ''
-    setNbAspect(up === 'nano_banana_2' ? 'auto' : '1:1')
+    setNbAspect(up === 'nano_banana_2' || up === 'nano_banana_pro_2_1' ? 'auto' : '1:1')
     setNbResolution('1K')
     setNbImageSize('landscape_4_3')
   }
@@ -214,7 +220,7 @@ export default function EditImagePage() {
   const nbUpstream = currentModel?.upstreamModel || ''
   const nbIsNano = isGpt25 && NB_NANO_MODELS.includes(nbUpstream)
   const nbHasResolution = nbIsNano && (nbUpstream === 'nano_banana_2' || nbUpstream === 'nano_banana_pro')
-  const nbAspectOptions = NB_NANO_NANO2.includes(nbUpstream) ? NB_ASPECTS_NANO2 : NB_ASPECTS_STANDARD
+  const nbAspectOptions = NB_NANO_NANO2.includes(nbUpstream) ? NB_ASPECTS_NANO2 : nbUpstream === 'nano_banana_pro_2_1' ? NB_ASPECTS_PRO21 : NB_ASPECTS_STANDARD
   const isSeavi = provider === 'seavi'
   useProviderPricing() // refetch cache effective pricing; getSeaviSpec membaca override admin
   const seaviSpec = isSeavi && currentModel ? getSeaviSpec((currentModel as any).apiModel || '') : undefined
@@ -408,7 +414,7 @@ export default function EditImagePage() {
     addLog(`🚀 Mulai generate gambar`, 'info')
     addLog(`   Provider: ${PROVIDER_LABEL[provider]}`, 'debug')
     addLog(`   Model: ${currentModel.label}`, 'debug')
-    addLog(`   Mode: ${isSeavi ? (refFiles.length ? `Edit + ${refFiles.length} referensi` : 'Text to Image') : provider === 'nexabot' ? (refFiles.length ? `Text to Image + ${refFiles.length} referensi` : 'Text to Image') : isFreebeat ? (imgFile ? 'Edit Gambar' : 'Text to Image') : (imgFile ? 'Edit Gambar + Prompt' : 'Text to Image')}`, 'debug')
+    addLog(`   Mode: ${isSeavi ? (refFiles.length ? `Edit + ${refFiles.length} referensi` : 'Text to Image') : provider === 'nexabot' ? (refFiles.length ? `Edit + ${refFiles.length} referensi` : 'Text to Image') : isFreebeat ? (imgFile ? 'Edit Gambar' : 'Text to Image') : (imgFile ? 'Edit Gambar + Prompt' : 'Text to Image')}`, 'debug')
     addLog(`   Prompt: "${prompt.trim().slice(0, 80)}${prompt.trim().length > 80 ? '...' : ''}"`, 'debug')
 
     try {
@@ -457,43 +463,98 @@ export default function EditImagePage() {
     }
   }
 
+  /**
+   * Edit gambar NexaBot BER-REFERENSI lewat jalur yang terbukti membawa
+   * referensi ke upstream: /api/v1/image (referensi sebagai `images`) atau
+   * endpoint web /api/generators/image (`refs`) — dipilih dari kredensial
+   * (lihat nexabotImageEditRoute). Jalur job /generate mode=img TIDAK dipakai
+   * di sini: `media`-nya tidak terbukti dipakai upstream sebagai referensi,
+   * dan prompt mentah tanpa penjaga identitas membuat hasilnya jadi karakter
+   * lain. Prompt diaugmentasi penjaga identitas; billing tetap satu tiket
+   * yang sama (auth membawa ticket dari /deduct) dan refund saat gagal tetap
+   * jalan lewat catch handleGenerate. Catatan: kedua jalur selalu memakai
+   * Nano Banana Pro 2.1 — generator web memang begitu, dan /image sinkron
+   * dipetakan ke nano_banana_pro_2_1 di generateNexabotImageResilient
+   * (dokumen resmi Des 2026).
+   */
+  const runNexabotReferenceEdit = async (
+    lib: any,
+    auth: any,
+    opts: { model?: string; aspect?: string; resolution?: string; imageSize?: string },
+  ) => {
+    const references: string[] = []
+    for (const f of refFiles) {
+      const small = await lib.compressForApi(f, 1024, 0.72)
+      references.push(await new Promise<string>((resolve, reject) => {
+        const r = new FileReader()
+        r.onload = () => resolve(String(r.result))
+        r.onerror = () => reject(new Error('Gagal membaca file referensi'))
+        r.readAsDataURL(small)
+      }))
+    }
+    const promptEdit = lib.augmentNexabotImageEditPrompt(prompt.trim(), references.length)
+    const route = lib.nexabotImageEditRoute(auth, references.length)
+    const jalur = route === 'generators-image' ? 'generator web' : '/image sinkron'
+    addLog(`[1/3] Edit Nano Banana Pro 2.1 (${references.length} referensi) via ${jalur}...`, 'info')
+    const hasil = await lib.runWithNexabotThrottleRetry(() => (route === 'generators-image'
+      ? lib.generateNexabotGeneratorsImage({ prompt: promptEdit, model: opts.model, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth)
+      : lib.generateNexabotImageResilient({ prompt: promptEdit, model: opts.model, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth, { onLog: (m: string) => addLog(m, 'debug') })), {
+      onThrottle: (waitSeconds: number) => {
+        addLog(`Antrean generate NexaBot penuh — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
+      },
+    })
+    return hasil
+  }
+
   const handleGenerateNexabot = async () => {
-    const { submitNexabot, pollNexabotJob, downloadNexabotResult } = await import('@/lib/nexabot')
+    const lib = await import('@/lib/nexabot')
     const auth = await buildNexabotAuth()
 
-    addLog(`[1/3] 📤 Submit job ke NexaBot (text to image)...`, 'info')
-    const result = await submitNexabot({
-      mode: 'img',
-      prompt: prompt.trim(),
-    }, auth)
+    // Model lama nb:img tidak punya upstreamModel; bila ada referensi, pakai
+    // jalur referensi (model default Nano Banana 2) supaya referensi tidak
+    // lagi dibuang diam-diam. Tanpa referensi, jalur job lama tidak berubah.
+    let finalUrl: string
+    if (refFiles.length) {
+      const hasil = await runNexabotReferenceEdit(lib, auth, {})
+      finalUrl = hasil.url
+      addLog(`   ✓ Selesai!`, 'success')
+    } else {
+      const { submitNexabot, pollNexabotJob, downloadNexabotResult } = lib
+      addLog(`[1/3] 📤 Submit job ke NexaBot (text to image)...`, 'info')
+      const result = await submitNexabot({
+        mode: 'img',
+        prompt: prompt.trim(),
+      }, auth)
 
-    if (!result.ok || !result.jobId) {
-      throw new Error(result.error || 'Submit gagal')
+      if (!result.ok || !result.jobId) {
+        throw new Error(result.error || 'Submit gagal')
+      }
+
+      addLog(`   ✓ Job ID: ${result.jobId}`, 'success')
+      if (result.creditCost) addLog(`   💰 Biaya: 0.1 kredit (image)`, 'debug')
+
+      addLog(`[2/3] ⏳ Polling status...`, 'info')
+      const job = await pollNexabotJob(result.jobId, auth, (msg) => {
+        addLog(`   ${msg}`, 'debug')
+      })
+
+      if (job.status === 'failed') {
+        throw new Error(job.error || 'Job gagal')
+      }
+      addLog(`   ✓ Status: ${job.status}`, 'success')
+
+      addLog(`[3/3] 📥 Download hasil...`, 'info')
+      const dlResult = await downloadNexabotResult(result.jobId, auth)
+      if (!dlResult.ok || !dlResult.url) {
+        throw new Error(dlResult.error || 'Download gagal')
+      }
+      addLog(`   ✓ Selesai!`, 'success')
+      finalUrl = dlResult.url
     }
-
-    addLog(`   ✓ Job ID: ${result.jobId}`, 'success')
-    if (result.creditCost) addLog(`   💰 Biaya: 0.1 kredit (image)`, 'debug')
-
-    addLog(`[2/3] ⏳ Polling status...`, 'info')
-    const job = await pollNexabotJob(result.jobId, auth, (msg) => {
-      addLog(`   ${msg}`, 'debug')
-    })
-
-    if (job.status === 'failed') {
-      throw new Error(job.error || 'Job gagal')
-    }
-    addLog(`   ✓ Status: ${job.status}`, 'success')
-
-    addLog(`[3/3] 📥 Download hasil...`, 'info')
-    const dlResult = await downloadNexabotResult(result.jobId, auth)
-    if (!dlResult.ok || !dlResult.url) {
-      throw new Error(dlResult.error || 'Download gagal')
-    }
-    addLog(`   ✓ Selesai!`, 'success')
 
     const item: GalleryItem = {
       id: `editimg-${Date.now()}`,
-      url: dlResult.url,
+      url: finalUrl,
       prompt: prompt.trim(),
       provider: 'nexabot',
       model: currentModel.label,
@@ -519,67 +580,83 @@ export default function EditImagePage() {
   }
 
   const handleGenerateGpt25 = async () => {
-    // Endpoint sinkron /api/v1/image HANYA menerima API key — cookie sesi (jalur
-    // Unlimited milik server/member) ditolak 401 "API key tidak valid". Pakai
-    // jalur job /api/v1/generate mode=img lewat submitNexabot + poll + download:
-    // endpoint web itu menghormati paket Unlimited (mode_type: unlimited, 0 kredit).
-    const { submitNexabot, pollNexabotJob, downloadNexabotResult, compressForApi, runWithNexabotThrottleRetry } = await import('@/lib/nexabot')
+    // Edit BER-REFERENSI tidak lagi lewat jalur job /api/v1/generate mode=img:
+    // `media` di sana tidak terbukti dipakai upstream sebagai referensi, dan
+    // prompt mentah membuat hasilnya jadi karakter berbeda (lihat
+    // runNexabotReferenceEdit). Text-to-image murni tetap memakai jalur job
+    // lama yang sudah bagus. EKSPERIMEN Des 2026: kalau /image sinkron
+    // timeout (524), Resilient mencoba jalur job async dengan referensi
+    // sebagai `images` (+ `media`) — lihat generateNexabotImageJobExperiment;
+    // hasilnya HARUS diperiksa manusia (identitas terjaga atau tidak).
+    // Catatan soal /image sinkron: upstream memang menolak cookie di sana (401) — tapi lewat RELAY, member tanpa kredensial
+    // sendiri dilayani kunci API pool server (+ tiket), dan member bersesi
+    // cookie dialihkan ke generator web /api/generators/image yang menerima
+    // cookie. Jalur job /api/v1/gpt-image sudah mati upstream (404).
+    const lib = await import('@/lib/nexabot')
     const auth = await buildNexabotAuth()
 
     const sizeLabel = nbIsNano
       ? nbAspect
       : NB_IMAGE_SIZES.find((s) => s.v === nbImageSize)?.label ?? nbImageSize
-    addLog(`[1/3] Submit ${currentModel.label} (${sizeLabel}${nbHasResolution ? `, ${nbResolution}` : ''}${refFiles.length ? `, ${refFiles.length} referensi` : ''}) via jalur job Unlimited...`, 'info')
 
-    // Referensi dipadatkan jadi data URI lalu dikirim lewat `media` (didukung
-    // submitNexabot → /api/v1/generate), bukan `reference_images` milik /image.
-    const references: string[] = []
-    for (const f of refFiles) {
-      const small = await compressForApi(f, 1024, 0.72)
-      references.push(await new Promise<string>((resolve, reject) => {
-        const r = new FileReader()
-        r.onload = () => resolve(String(r.result))
-        r.onerror = () => reject(new Error('Gagal membaca file referensi'))
-        r.readAsDataURL(small)
-      }))
+    let finalUrl: string
+    let creditCost: number | undefined
+    let creditBalance: number | undefined
+
+    if (refFiles.length) {
+      const hasil = await runNexabotReferenceEdit(lib, auth, {
+        model: currentModel?.upstreamModel,
+        aspect: nbIsNano ? nbAspect : undefined,
+        resolution: nbHasResolution ? nbResolution : undefined,
+        imageSize: nbIsNano ? undefined : nbImageSize,
+      })
+      finalUrl = hasil.url
+      creditCost = hasil.creditCost
+      creditBalance = hasil.creditBalance
+      addLog(`   ✓ Selesai (model ${hasil.model ?? currentModel?.upstreamModel ?? 'default'}${hasil.viaJobExperiment ? ' — via job async (eksperimen images)' : hasil.viaGeneratorsImage ? ' — via generator web (Nano Banana Pro 2.1)' : hasil.viaJobFallback ? ' — via fallback job' : ''})`, 'success')
+    } else {
+      const { submitNexabot, pollNexabotJob, downloadNexabotResult, runWithNexabotThrottleRetry } = lib
+      addLog(`[1/3] Submit ${currentModel.label} (${sizeLabel}${nbHasResolution ? `, ${nbResolution}` : ''}) via jalur job Unlimited...`, 'info')
+      const submitted = await runWithNexabotThrottleRetry(() => submitNexabot({
+        mode: 'img',
+        prompt: prompt.trim(),
+        model: currentModel?.upstreamModel,
+        aspect: nbIsNano
+          ? (/^(1:1|4:5|5:4)$/.test(nbAspect) ? 1 : /^(9:16|3:4|2:3|1:4|1:8)$/.test(nbAspect) ? 5 : 2)
+          : undefined,
+      }, auth), {
+        onThrottle: (waitSeconds) => {
+          addLog(`Antrean generate NexaBot penuh — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
+        },
+      })
+
+      if (!submitted.ok || !submitted.jobId) {
+        throw new Error(submitted.error || 'Submit gambar gagal')
+      }
+      addLog(`   ✓ Job ID: ${submitted.jobId}`, 'success')
+
+      addLog(`[2/3] Polling status...`, 'info')
+      const job = await pollNexabotJob(submitted.jobId, auth, (msg) => addLog(`   ${msg}`, 'debug'))
+      if (job.status === 'failed') throw new Error(job.error || 'Job gambar gagal')
+      addLog(`   ✓ Status: ${job.status}`, 'success')
+
+      addLog(`[3/3] Download hasil...`, 'info')
+      const dlResult = await downloadNexabotResult(submitted.jobId, auth)
+      if (!dlResult.ok || !dlResult.url) throw new Error(dlResult.error || 'Download gambar gagal')
+      finalUrl = dlResult.url
+      creditCost = submitted.creditCost
+      creditBalance = submitted.creditBalance
+      addLog(`   ✓ Selesai (model ${currentModel?.upstreamModel ?? 'default'})`, 'success')
     }
 
-    const submitted = await runWithNexabotThrottleRetry(() => submitNexabot({
-      mode: 'img',
-      prompt: prompt.trim(),
-      model: currentModel?.upstreamModel,
-      aspect: nbIsNano
-        ? (/^(1:1|4:5|5:4)$/.test(nbAspect) ? 1 : /^(9:16|3:4|2:3|1:4|1:8)$/.test(nbAspect) ? 5 : 2)
-        : undefined,
-      media: references.length ? references : undefined,
-    }, auth), {
-      onThrottle: (waitSeconds) => {
-        addLog(`Antrean generate NexaBot penuh — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
-      },
-    })
-
-    if (!submitted.ok || !submitted.jobId) {
-      throw new Error(submitted.error || 'Submit gambar gagal')
+    if (!finalUrl.startsWith('blob:')) {
+      try {
+        const dl = await fetch(finalUrl)
+        if (dl.ok) finalUrl = URL.createObjectURL(await dl.blob())
+      } catch { /* pakai URL upstream kalau unduhan gagal */ }
     }
-    addLog(`   ✓ Job ID: ${submitted.jobId}`, 'success')
 
-    addLog(`[2/3] Polling status...`, 'info')
-    const job = await pollNexabotJob(submitted.jobId, auth, (msg) => addLog(`   ${msg}`, 'debug'))
-    if (job.status === 'failed') throw new Error(job.error || 'Job gambar gagal')
-    addLog(`   ✓ Status: ${job.status}`, 'success')
-
-    addLog(`[3/3] Download hasil...`, 'info')
-    const dlResult = await downloadNexabotResult(submitted.jobId, auth)
-    if (!dlResult.ok || !dlResult.url) throw new Error(dlResult.error || 'Download gambar gagal')
-
-    let finalUrl = dlResult.url
-    try {
-      const dl = await fetch(dlResult.url)
-      if (dl.ok) finalUrl = URL.createObjectURL(await dl.blob())
-    } catch { /* pakai URL upstream kalau unduhan gagal */ }
-
-    addLog(`   ✓ Selesai (model ${currentModel?.upstreamModel ?? 'default'})`, 'success')
-    addLog(`   Biaya: ${submitted.creditCost ?? 0.1} kredit${submitted.creditBalance != null ? ` — sisa saldo ${submitted.creditBalance}` : ''}`, 'debug')
+    addLog(`   Biaya: ${creditCost ?? 0.1} kredit${creditBalance != null ? ` — sisa saldo ${creditBalance}` : ''}`, 'debug')
 
     const item: GalleryItem = {
       id: `editimg-${Date.now()}`,

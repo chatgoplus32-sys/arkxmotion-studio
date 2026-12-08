@@ -1,12 +1,65 @@
 import { randomUUID } from 'node:crypto'
 import db from '../db.js'
 import { ensureMaamTables } from './maamDb.js'
-import { decryptMaamSecret, encryptMaamSecret, fingerprintMaamSecret } from './maamCrypto.js'
+import {
+  decryptMaamSecretEnvelope,
+  encryptMaamSecretEnvelope,
+  fingerprintMaamSecret,
+  isEncryptedMaamSecret,
+  decryptMaamSecret,
+  maskProxyUrl,
+} from './maamCrypto.js'
 import type { MaamAccount, MaamCredential, MaamProvider, MaamPublicAccount } from './maamTypes.js'
 
 ensureMaamTables()
 
 type SecretKind = 'cookie' | 'token' | 'oauth' | 'api_key'
+
+export const MAX_MAAM_ACCOUNTS = 100
+
+interface AccountRow {
+  id: number
+  user_id: number
+  provider_id: string
+  alias: string
+  uuid: string
+  auth_state: string
+  quota_detail: string | null
+  cookie_expires_at_ms: number | null
+  proxy_url: string | null
+  proxy_pool_id: string | null
+  lightweight_chat: number
+  active_cue_agent_uid: string | null
+  role: string
+  instructions: string
+  created_at: string
+  updated_at: string
+}
+
+function fromRow(row: AccountRow): MaamAccount {
+  let proxyUrl: string | null = row.proxy_url
+  if (proxyUrl && isEncryptedMaamSecret(proxyUrl)) {
+    try { proxyUrl = decryptMaamSecret(proxyUrl) } catch { proxyUrl = null }
+  }
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    provider: row.provider_id as MaamProvider,
+    alias: row.alias,
+    uuid: row.uuid,
+    status_auth: row.auth_state,
+    quota_json: row.quota_detail,
+    cookie_expiry: row.cookie_expires_at_ms ? new Date(row.cookie_expires_at_ms).toISOString() : null,
+    proxy_url: proxyUrl,
+    proxy_pool_id: row.proxy_pool_id == null || row.proxy_pool_id === '' ? null : Number(row.proxy_pool_id),
+    lightweight_chat: row.lightweight_chat,
+    active_agent: row.active_cue_agent_uid,
+    role: row.role || '',
+    instructions: row.instructions || '',
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+  }
+}
 
 function publicOf(row: MaamAccount, hasSecret: boolean): MaamPublicAccount {
   const { quota_json, proxy_url, ...rest } = row
@@ -23,11 +76,18 @@ function publicOf(row: MaamAccount, hasSecret: boolean): MaamPublicAccount {
   }
 }
 
-function owned(userId: number, id: number): MaamAccount {
-  const row = db.prepare('SELECT * FROM maam_accounts WHERE id = ? AND user_id = ?')
-    .get(id, userId) as MaamAccount | undefined
+const COLUMNS =
+  'id, user_id, provider_id, alias, uuid, auth_state, quota_detail, cookie_expires_at_ms, proxy_url, proxy_pool_id, lightweight_chat, active_cue_agent_uid, role, instructions, created_at, updated_at'
+
+export function getMaamAccountRow(userId: number, id: number): MaamAccount {
+  const row = db.prepare(`SELECT ${COLUMNS} FROM maam_accounts WHERE id = ? AND user_id = ?`)
+    .get(id, userId) as AccountRow | undefined
   if (!row) throw new Error('not found')
-  return row
+  return fromRow(row)
+}
+
+function owned(userId: number, id: number): MaamAccount {
+  return getMaamAccountRow(userId, id)
 }
 
 export function maamAudit(userId: number, accountId: number | null, action: string, ip = ''): void {
@@ -36,24 +96,33 @@ export function maamAudit(userId: number, accountId: number | null, action: stri
 }
 
 export async function listMaamAccounts(userId: number): Promise<MaamPublicAccount[]> {
-  const rows = db.prepare('SELECT * FROM maam_accounts WHERE user_id = ? ORDER BY id DESC')
-    .all(userId) as MaamAccount[]
+  const rows = db.prepare(`SELECT ${COLUMNS} FROM maam_accounts WHERE user_id = ? ORDER BY sort_order ASC, id ASC`)
+    .all(userId) as AccountRow[]
   const secrets = new Set(
     (db.prepare('SELECT DISTINCT account_id FROM maam_secrets WHERE user_id = ?').all(userId) as { account_id: number }[])
       .map((s) => s.account_id),
   )
-  return rows.map((r) => publicOf(r, secrets.has(r.id)))
+  return rows.map((r) => publicOf(fromRow(r), secrets.has(r.id)))
 }
 
 export async function createMaamAccount(
   userId: number,
   input: { provider: MaamProvider; alias: string; uuid?: string; role?: string; instructions?: string },
 ): Promise<MaamPublicAccount> {
+  const count = (db.prepare('SELECT COUNT(*) AS n FROM maam_accounts WHERE user_id = ?')
+    .get(userId) as { n: number }).n
+  if (count >= MAX_MAAM_ACCOUNTS) throw new Error('ACCOUNT_LIMIT')
   const uuid = input.uuid || randomUUID()
+  const maxOrder = (db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM maam_accounts WHERE user_id = ?')
+    .get(userId) as { m: number }).m
   const result = db.prepare(
-    `INSERT INTO maam_accounts (user_id, provider, alias, uuid, status_auth, role, instructions)
-     VALUES (?, ?, ?, ?, 'unknown', ?, ?)`,
-  ).run(userId, input.provider, input.alias, uuid, String(input.role || '').slice(0, 80), String(input.instructions || '').slice(0, 2000))
+    `INSERT INTO maam_accounts (user_id, provider_id, alias, uuid, auth_state, sort_order, role, instructions)
+     VALUES (?, ?, ?, ?, 'unknown', ?, ?, ?)`,
+  ).run(
+    userId, input.provider, input.alias, uuid, maxOrder + 1,
+    String(input.role || '').slice(0, 80),
+    String(input.instructions || '').slice(0, 2000),
+  )
   maamAudit(userId, Number(result.lastInsertRowid), 'account.create')
   return publicOf(owned(userId, Number(result.lastInsertRowid)), false)
 }
@@ -64,20 +133,27 @@ export async function updateMaamAccount(
   patch: Partial<Pick<MaamAccount, 'alias' | 'proxy_url' | 'lightweight_chat' | 'active_agent' | 'role' | 'instructions'>>,
 ): Promise<MaamPublicAccount> {
   owned(userId, id)
-  const fields: string[] = []
+  const sets: string[] = []
   const values: unknown[] = []
-  for (const key of ['alias', 'proxy_url', 'lightweight_chat', 'active_agent', 'role', 'instructions'] as const) {
-    if (patch[key] !== undefined) {
-      fields.push(`${key} = ?`)
-      values.push(patch[key])
+  if (patch.alias !== undefined) { sets.push('alias = ?'); values.push(patch.alias) }
+  if (patch.proxy_url !== undefined) {
+    if (patch.proxy_url) {
+      sets.push('proxy_url = ?', 'proxy_display = ?')
+      values.push(encryptMaamSecretEnvelope(patch.proxy_url).ciphertext, maskProxyUrl(patch.proxy_url))
+    } else {
+      sets.push('proxy_url = NULL', 'proxy_display = NULL')
     }
   }
-  if (fields.length === 0) return publicOf(owned(userId, id), hasSecret(userId, id))
-  values.push(id, userId)
-  const result = db.prepare(
-    `UPDATE maam_accounts SET ${fields.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?`,
-  ).run(...values)
-  if (result.changes === 0) throw new Error('not found')
+  if (patch.lightweight_chat !== undefined) { sets.push('lightweight_chat = ?'); values.push(patch.lightweight_chat) }
+  if (patch.active_agent !== undefined) { sets.push('active_cue_agent_uid = ?'); values.push(patch.active_agent) }
+  if (patch.role !== undefined) { sets.push('role = ?'); values.push(String(patch.role).slice(0, 80)) }
+  if (patch.instructions !== undefined) { sets.push('instructions = ?'); values.push(String(patch.instructions).slice(0, 2000)) }
+  if (sets.length > 0) {
+    const result = db.prepare(
+      `UPDATE maam_accounts SET ${sets.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?`,
+    ).run(...values, id, userId)
+    if (result.changes === 0) throw new Error('not found')
+  }
   maamAudit(userId, id, 'account.update')
   return publicOf(owned(userId, id), hasSecret(userId, id))
 }
@@ -103,7 +179,7 @@ export async function saveMaamSecret(
   plain: string,
 ): Promise<void> {
   owned(userId, accountId)
-  const enc = encryptMaamSecret(plain)
+  const enc = encryptMaamSecretEnvelope(plain)
   const fingerprint = fingerprintMaamSecret(plain)
   db.transaction(() => {
     db.prepare('DELETE FROM maam_secrets WHERE user_id = ? AND account_id = ? AND kind = ?')
@@ -128,12 +204,7 @@ export async function getMaamCredentials(userId: number, accountId: number): Pro
     }[]
   const creds: MaamCredential = {}
   for (const row of rows) {
-    const plain = decryptMaamSecret({
-      ciphertext: row.ciphertext,
-      iv: row.iv,
-      authTag: row.auth_tag,
-      keyFp: row.key_fp || undefined,
-    })
+    const plain = decryptMaamSecretEnvelope({ ciphertext: row.ciphertext, iv: row.iv, authTag: row.auth_tag })
     if (row.kind === 'cookie') creds.cookies = plain
     else if (row.kind === 'token') creds.token = plain
     else if (row.kind === 'api_key') creds.apiKey = plain

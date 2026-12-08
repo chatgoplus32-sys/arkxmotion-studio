@@ -355,6 +355,331 @@ export async function muxReferenceAudioFFmpeg(
 }
 
 /**
+ * Argumen penggantian track audio untuk satu scene Narasi Bebas.
+ *
+ * Audio TTS dipadatkan hanya bila lebih panjang dari scene, lalu diberi
+ * silence sampai tepat `seconds`. Dengan begitu semua scene hasil mux punya
+ * durasi audio yang sama dan batas scene tidak bergeser saat digabung.
+ */
+export interface MusikLatar {
+  /** Nama file musik di filesystem ffmpeg. */
+  name: string
+  /** Volume musik 0..1 di bawah narator (default 0.15). */
+  volume?: number
+}
+
+/** Rantai filter musik latar: loop, potong sepanjang scene, fade in/out. */
+function filterMusikLatar(indexInput: number, target: number, volume?: number): string {
+  const vol = Math.min(0.6, Math.max(0.01, Number.isFinite(volume) ? Number(volume) : 0.15))
+  const fadeOutMulai = Math.max(0, target - 1.5)
+  return `[${indexInput}:a]aresample=48000,atrim=0:${target.toFixed(3)},asetpts=N/SR/TB,volume=${vol.toFixed(3)},afade=t=in:st=0:d=0.8,afade=t=out:st=${fadeOutMulai.toFixed(3)}:d=1.5[musik]`
+}
+
+/**
+ * Argumen ffmpeg untuk menempel voice-over ke video scene.
+ *
+ * Perilaku default (Narasi Bebas): voice-over yang lebih pendek dari
+ * scene diisi hening sampai tepat 15 detik (apad) — test motionAudio
+ * mengunci perilaku ini, jangan diubah.
+ */
+export function replaceAudioArgs(
+  resultName: string,
+  audioName: string,
+  outName: string,
+  seconds: number = 15,
+  audioSeconds?: number | null,
+  musik?: MusikLatar | null,
+): string[] {
+  const target = Number.isFinite(seconds) && seconds > 0 ? seconds : 15
+  let tempo = audioSeconds && audioSeconds > target
+    ? Math.min(audioSeconds / target, 1.5)
+    : 1
+  const filters = ['aresample=48000']
+  if (tempo > 1.001 || tempo < 0.999) filters.push(`atempo=${tempo.toFixed(4)}`)
+  filters.push(`apad=whole_dur=${target.toFixed(3)}`, `atrim=0:${target.toFixed(3)}`, 'asetpts=N/SR/TB')
+
+  if (musik) {
+    return [
+      '-i', resultName,
+      '-i', audioName,
+      '-stream_loop', '-1', '-i', musik.name,
+      '-filter_complex',
+      `[1:a]${filters.join(',')}[narator];${filterMusikLatar(2, target, musik.volume)};[narator][musik]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]`,
+      '-map', '0:v:0',
+      '-map', '[aout]',
+      '-c:v', 'copy',
+      '-c:a', 'aac',
+      '-b:a', '128k',
+      '-t', target.toFixed(3),
+      '-movflags', '+faststart',
+      outName,
+    ]
+  }
+
+  return [
+    '-i', resultName,
+    '-i', audioName,
+    '-map', '0:v:0',
+    '-map', '1:a:0',
+    '-c:v', 'copy',
+    '-af', filters.join(','),
+    '-c:a', 'aac',
+    '-b:a', '128k',
+    '-t', target.toFixed(3),
+    '-movflags', '+faststart',
+    outName,
+  ]
+}
+
+
+/** Pecah voiceover jadi potongan subtitle pendek (maks ~6 kata per tampil). */
+export function pecahSubtitle(teks: string, maksKata = 6): string[] {
+  const kata = String(teks || '').trim().split(/\s+/).filter(Boolean)
+  const potongan: string[] = []
+  for (let i = 0; i < kata.length; i += maksKata) {
+    potongan.push(kata.slice(i, i + maksKata).join(' '))
+  }
+  return potongan
+}
+
+export interface JadwalSubtitle { teks: string; mulai: number; selesai: number }
+
+/**
+ * Jadwal tampil tiap potongan subtitle, dibagi proporsional menurut panjang
+ * teks di dalam durasi bicara. Potongan terakhir ditahan sampai akhir bicara.
+ */
+export function jadwalSubtitle(teks: string, durasiBicara: number, maksKata = 6): JadwalSubtitle[] {
+  const potongan = pecahSubtitle(teks, maksKata)
+  if (!potongan.length || !(durasiBicara > 0)) return []
+  const totalHuruf = potongan.reduce((n, t) => n + t.length, 0) || 1
+  let cursor = 0
+  return potongan.map((t, i) => {
+    const mulai = cursor
+    cursor = i === potongan.length - 1
+      ? durasiBicara
+      : Math.min(durasiBicara, cursor + (t.length / totalHuruf) * durasiBicara)
+    return { teks: t, mulai: Number(mulai.toFixed(3)), selesai: Number(cursor.toFixed(3)) }
+  })
+}
+
+/**
+ * Argumen tempel suara + bakar subtitle (PNG overlay per potongan).
+ * Input: 0=video, 1=audio TTS, 2..=PNG subtitle transparan selebar video.
+ */
+export function replaceAudioSubtitleArgs(
+  resultName: string,
+  audioName: string,
+  subtitleNames: string[],
+  jadwal: JadwalSubtitle[],
+  outName: string,
+  seconds: number = 15,
+  audioSeconds?: number | null,
+  musik?: MusikLatar | null,
+): string[] {
+  const target = Number.isFinite(seconds) && seconds > 0 ? seconds : 15
+  const tempo = audioSeconds && audioSeconds > target
+    ? Math.min(audioSeconds / target, 1.5)
+    : 1
+  const audioFilters = ['aresample=48000']
+  if (tempo > 1.001) audioFilters.push(`atempo=${tempo.toFixed(4)}`)
+  audioFilters.push(`apad=whole_dur=${target.toFixed(3)}`, `atrim=0:${target.toFixed(3)}`, 'asetpts=N/SR/TB')
+
+  const rantai: string[] = []
+  let labelMasuk = '0:v'
+  jadwal.forEach((j, i) => {
+    const labelKeluar = i === jadwal.length - 1 ? 'vout' : `v${i}`
+    rantai.push(
+      `[${labelMasuk}][${i + 2}:v]overlay=0:H-h:enable='between(t,${j.mulai.toFixed(3)},${j.selesai.toFixed(3)})'[${labelKeluar}]`,
+    )
+    labelMasuk = labelKeluar
+  })
+  if (musik) {
+    rantai.push(`[1:a]${audioFilters.join(',')}[narator]`)
+    rantai.push(filterMusikLatar(2 + subtitleNames.length, target, musik.volume))
+    rantai.push('[narator][musik]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]')
+  } else {
+    rantai.push(`[1:a]${audioFilters.join(',')}[aout]`)
+  }
+
+  const args = ['-i', resultName, '-i', audioName]
+  for (const nama of subtitleNames) args.push('-i', nama)
+  if (musik) args.push('-stream_loop', '-1', '-i', musik.name)
+  args.push(
+    '-filter_complex', rantai.join(';'),
+    '-map', '[vout]',
+    '-map', '[aout]',
+    '-c:v', 'libx264',
+    '-preset', 'veryfast',
+    '-crf', '23',
+    '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac',
+    '-b:a', '128k',
+    '-t', target.toFixed(3),
+    '-movflags', '+faststart',
+    outName,
+  )
+  return args
+}
+
+/** Ukuran frame video dari metadata browser; null bila tidak terbaca. */
+async function ukuranVideo(file: File): Promise<{ w: number; h: number } | null> {
+  if (typeof document === 'undefined') return null
+  const url = URL.createObjectURL(file)
+  try {
+    return await new Promise((resolve) => {
+      const video = document.createElement('video')
+      video.preload = 'metadata'
+      video.muted = true
+      video.onloadedmetadata = () => resolve(
+        video.videoWidth > 0 && video.videoHeight > 0
+          ? { w: video.videoWidth, h: video.videoHeight }
+          : null,
+      )
+      video.onerror = () => resolve(null)
+      video.src = url
+    })
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/**
+ * Gambar satu potongan subtitle jadi PNG transparan selebar video:
+ * teks putih tebal di tengah bawah dengan latar gelap semi-transparan.
+ * Digambar pakai canvas browser supaya tidak butuh file font di ffmpeg.
+ */
+async function gambarSubtitlePng(teks: string, lebarVideo: number): Promise<Uint8Array> {
+  const lebar = Math.max(320, Math.min(lebarVideo, 1080))
+  const skala = lebar / 720
+  const ukuranFont = Math.round(34 * skala)
+  const tinggiBaris = Math.round(ukuranFont * 1.25)
+  const padding = Math.round(18 * skala)
+
+  const ukur = document.createElement('canvas').getContext('2d')
+  if (!ukur) throw new Error('canvas tidak tersedia untuk subtitle')
+  ukur.font = `800 ${ukuranFont}px system-ui, sans-serif`
+  const maksLebarTeks = lebar - padding * 4
+  const baris: string[] = []
+  let barisKini = ''
+  for (const kata of teks.split(/\s+/).filter(Boolean)) {
+    const coba = barisKini ? `${barisKini} ${kata}` : kata
+    if (ukur.measureText(coba).width > maksLebarTeks && barisKini) {
+      baris.push(barisKini)
+      barisKini = kata
+    } else {
+      barisKini = coba
+    }
+  }
+  if (barisKini) baris.push(barisKini)
+
+  const tinggi = baris.length * tinggiBaris + padding * 2
+  const canvas = document.createElement('canvas')
+  canvas.width = lebar
+  canvas.height = tinggi + Math.round(48 * skala)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('canvas tidak tersedia untuk subtitle')
+  const lebarKotak = Math.min(
+    lebar - padding * 2,
+    Math.max(...baris.map((b) => ukur.measureText(b).width)) + padding * 2,
+  )
+  const xKotak = (lebar - lebarKotak) / 2
+  ctx.fillStyle = 'rgba(0,0,0,0.55)'
+  ctx.beginPath()
+  ctx.roundRect(xKotak, 0, lebarKotak, tinggi, Math.round(16 * skala))
+  ctx.fill()
+  ctx.font = `800 ${ukuranFont}px system-ui, sans-serif`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.lineWidth = Math.max(3, Math.round(5 * skala))
+  ctx.strokeStyle = 'rgba(0,0,0,0.85)'
+  ctx.fillStyle = '#ffffff'
+  baris.forEach((b, i) => {
+    const y = padding + tinggiBaris * i + tinggiBaris / 2
+    ctx.strokeText(b, lebar / 2, y)
+    ctx.fillText(b, lebar / 2, y)
+  })
+
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+  if (!blob) throw new Error('gagal menggambar subtitle')
+  return new Uint8Array(await blob.arrayBuffer())
+}
+
+/**
+ * Ganti seluruh audio video dengan voice-over TTS yang sama untuk semua
+ * scene. Video di-copy tanpa re-encode; hanya audio yang diproses.
+ */
+export async function replaceVideoAudioFFmpeg(
+  result: File,
+  audio: File,
+  seconds: number = 15,
+  onProgress?: (msg: string, pct?: number) => void,
+  options?: { subtitleText?: string; musicFile?: File | null; musicVolume?: number },
+): Promise<File> {
+  const ffmpeg = await getFFmpeg()
+  const stamp = Date.now()
+  const inVideo = `voice_video_${stamp}.mp4`
+  const audioExt = (audio.name.split('.').pop() || 'wav').toLowerCase()
+  const inAudio = `voice_audio_${stamp}.${audioExt}`
+  const outName = `voice_out_${stamp}.mp4`
+  const audioSeconds = await getAudioDuration(audio).catch(() => null)
+
+  await ffmpeg.writeFile(inVideo, await fetchFile(result))
+  await ffmpeg.writeFile(inAudio, await fetchFile(audio))
+  const subtitleNames: string[] = []
+  let musik: MusikLatar | null = null
+  let inMusik = ''
+  try {
+    if (options?.musicFile) {
+      const musikExt = (options.musicFile.name.split('.').pop() || 'mp3').toLowerCase()
+      inMusik = `musik_latar_${stamp}.${musikExt}`
+      await ffmpeg.writeFile(inMusik, await fetchFile(options.musicFile))
+      musik = { name: inMusik, volume: options.musicVolume }
+    }
+    let args = replaceAudioArgs(inVideo, inAudio, outName, seconds, audioSeconds, musik)
+    const teksSubtitle = String(options?.subtitleText || '').trim()
+    if (teksSubtitle) {
+      // Subtitle dibakar ke video (overlay PNG). Bila langkah ini gagal,
+      // pemanggil menerima error dan video berbayar tetap dipertahankan.
+      const tempo = audioSeconds && audioSeconds > seconds
+        ? Math.min(audioSeconds / seconds, 1.5)
+        : 1
+      const durasiBicara = audioSeconds
+        ? Math.min(audioSeconds / tempo, seconds)
+        : seconds * 0.92
+      const jadwal = jadwalSubtitle(teksSubtitle, durasiBicara)
+      const ukuran = await ukuranVideo(result)
+      if (jadwal.length && ukuran) {
+        onProgress?.('Menempel suara + subtitle otomatis...', 40)
+        for (let i = 0; i < jadwal.length; i++) {
+          const nama = `subtitle_${stamp}_${i}.png`
+          await ffmpeg.writeFile(nama, await gambarSubtitlePng(jadwal[i].teks, ukuran.w))
+          subtitleNames.push(nama)
+        }
+        args = replaceAudioSubtitleArgs(
+          inVideo, inAudio, subtitleNames, jadwal, outName, seconds, audioSeconds, musik,
+        )
+      }
+    }
+    if (!subtitleNames.length) onProgress?.('Menempel suara narator tetap...', 40)
+    const code = await ffmpeg.exec(args)
+    if (code !== 0) throw new Error(`ffmpeg penggantian audio gagal (kode ${code})`)
+    const data = await ffmpeg.readFile(outName)
+    const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
+    if (bytes.byteLength < 1024) throw new Error('hasil penggantian audio terlalu kecil — dianggap gagal')
+    const buf = new ArrayBuffer(bytes.byteLength)
+    new Uint8Array(buf).set(bytes)
+    onProgress?.(`Suara narator menempel — ${formatSize(bytes.byteLength)}`, 100)
+    return new File([buf], result.name.replace(/\.[^.]+$/, '_voice.mp4'), { type: 'video/mp4' })
+  } finally {
+    await ffmpeg.deleteFile(inVideo).catch(() => {})
+    await ffmpeg.deleteFile(inAudio).catch(() => {})
+    await ffmpeg.deleteFile(outName).catch(() => {})
+    for (const nama of subtitleNames) await ffmpeg.deleteFile(nama).catch(() => {})
+    if (inMusik) await ffmpeg.deleteFile(inMusik).catch(() => {})
+  }
+}
+
+/**
  * Ambil file dari URL hasil (dipakai untuk mux). CDN hasil Seavi mengirim
  * `Access-Control-Allow-Origin: *`, jadi fetch browser dimungkinkan.
  */

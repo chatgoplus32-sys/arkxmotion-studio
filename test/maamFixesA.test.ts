@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net'
 
 const DB_PATH = path.join(os.tmpdir(), `arkxmotion-maam-fixesA-${process.pid}-${Date.now()}.db`)
 process.env.ARKXMOTION_DB_PATH = DB_PATH
-process.env.MAAM_SECRET_KEY = Buffer.alloc(32, 1).toString('base64')
+process.env.MAAM_ENCRYPTION_KEY = '01'.repeat(32)
 
 const db = (await import('../server/db.js')).default
 const { ensureMaamTables } = await import('../server/lib/maamDb.js')
@@ -19,7 +19,7 @@ for (const id of [1, 2]) {
 }
 
 const { createMaamAccount, listMaamAccounts, updateMaamAccount } = await import('../server/lib/maamAccounts.js')
-const { encryptMaamSecret, decryptMaamSecret } = await import('../server/lib/maamCrypto.js')
+const { encryptMaamSecretEnvelope, decryptMaamSecretEnvelope } = await import('../server/lib/maamCrypto.js')
 const { exportMaamBundle, importMaamBundle } = await import('../server/lib/maamSync.js')
 const { createMaamGroup } = await import('../server/lib/maamGroups.js')
 const { museProtocol } = await import('../server/lib/maamProtocols/muse.js')
@@ -40,11 +40,11 @@ test('public account projection masks proxy credentials', async () => {
 })
 
 test('secret decryption reports key mismatch clearly', () => {
-  const enc = encryptMaamSecret('sessionid=abc')
-  const original = process.env.MAAM_SECRET_KEY
-  process.env.MAAM_SECRET_KEY = Buffer.alloc(32, 9).toString('base64')
-  assert.throws(() => decryptMaamSecret(enc), /kunci/i)
-  process.env.MAAM_SECRET_KEY = original
+  const enc = encryptMaamSecretEnvelope('sessionid=abc')
+  const original = process.env.MAAM_ENCRYPTION_KEY
+  process.env.MAAM_ENCRYPTION_KEY = '09'.repeat(32)
+  assert.throws(() => decryptMaamSecretEnvelope(enc), /kunci/i)
+  process.env.MAAM_ENCRYPTION_KEY = original
 })
 
 test('sync import restores groups', async () => {

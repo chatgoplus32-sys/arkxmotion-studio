@@ -6,8 +6,6 @@ import { useAuthStore } from '@/stores/authStore'
 import { useProviderManager } from '@/stores/providerManager'
 import {
   getActiveTasks,
-  forceStopTask,
-  forceStopAllTasks,
   clearResults,
   clearLogs,
   clearAllTasks,
@@ -17,6 +15,7 @@ import {
   type CompletedResult,
   type LogEntry,
 } from '@/lib/backgroundTasks'
+import { forceStopTask, forceStopAllTasks } from '@/lib/backgroundPolling'
 import { useToastStore } from '@/stores/toastStore'
 import { logAudit, getAuditLog, clearAuditLog } from '@/lib/auditLog'
 import { useTheme, type ThemePreference } from '@/lib/theme'
@@ -337,7 +336,7 @@ export default function SettingsPage() {
 
       <Section
         title="🔧 Developer Tools — Task Manager"
-        sub="Paksa hentikan proses generasi yang macet/ngambang — swipe, confirm, live timer"
+        sub="Satu-satunya stop paksa proses generate. Pindah menu/tab tidak menghentikan proses."
         className="mt-5"
         right={
           <div className="flex gap-2">
@@ -455,7 +454,7 @@ export default function SettingsPage() {
             <div className="w-10 h-10 rounded-xl bg-red-500/15 border border-red-500/20 grid place-items-center text-red-400 mx-auto"><AlertTriangle className="h-5 w-5" /></div>
             <h3 className="text-center font-bold mt-3">Hentikan task?</h3>
             <p className="text-center text-sm text-white/50 mt-1 truncate">{confirmTask.model} • {confirmTask.taskId.slice(0,28)}...</p>
-            <p className="text-center text-xs text-white/30 mt-1">Polling akan di-abort & task dihapus dari daftar.</p>
+            <p className="text-center text-xs text-white/30 mt-1">Proses di web ini dihentikan paksa (polling/loop di-abort, slot berikutnya tidak di-submit) & task dihapus dari daftar. Job yang sudah terbuat di provider tidak bisa dibatalkan dari sini dan mungkin tetap selesai/tertagih di provider; saldo tidak di-refund otomatis untuk stop paksa.</p>
             <div className="flex gap-2 mt-5">
               <Button variant="outline" className="flex-1" onClick={()=>setConfirmTask(null)}><X className="h-4 w-4" /> Batal</Button>
               <Button variant="destructive" className="flex-1" loading={stopping===confirmTask.taskId} onClick={async()=>{ const t=confirmTask; setConfirmTask(null); await handleStopTask(t.taskId, t.model)}}><Square className="h-4 w-4" /> End Task</Button>
@@ -467,7 +466,7 @@ export default function SettingsPage() {
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 backdrop-blur-sm p-4" onClick={()=>setConfirmAll(false)}>
           <div onClick={e=>e.stopPropagation()} className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#141414] p-5">
             <h3 className="font-bold text-center">Hentikan semua {activeTasks.length} task?</h3>
-            <p className="text-center text-sm text-white/50 mt-1">Semua polling akan di-abort.</p>
+            <p className="text-center text-sm text-white/50 mt-1">Semua proses generate di web ini dihentikan paksa. Job yang sudah terbuat di provider tidak bisa dibatalkan dari sini dan mungkin tetap selesai/tertagih di provider.</p>
             <div className="flex gap-2 mt-5">
               <Button variant="outline" className="flex-1" onClick={()=>setConfirmAll(false)}>Batal</Button>
               <Button variant="destructive" className="flex-1" loading={stoppingAll} onClick={async()=>{ setConfirmAll(false); await handleStopAll()}}>Stop All</Button>

@@ -1,5 +1,6 @@
-import { checkRoboneoBalance } from '@/lib/roboneo'
-import { getGalleri5AuthHeaders, checkGalleri5Balance } from '@/lib/galleri5'
+// Klien provider (roboneo/galleri5/dll.) HANYA di-import dinamis di fungsi
+// yang membutuhkannya — modul ini sempat menarik roboneo+galleri5 ke bundle
+// awal lewat BalanceBadge → barrel components/ui.
 import { useProviderManager } from '@/stores/providerManager'
 
 export interface BalancePrecheckResult {
@@ -53,7 +54,7 @@ export async function precheckProviderBalance(
             ok: false,
             balance: wallet?.balance ?? null,
             error: wallet?.server_key?.reason
-              || 'Top up saldo RunningHub dulu (halaman Top Up RunningHub), atau tambahkan API key RunningHub di Providers.',
+              || 'Top up saldo Kie AI dulu (halaman Top Up Kie AI) — provider RunningHub sudah tidak aktif, atau tambahkan API key RunningHub di Providers.',
           }
         } catch {
           // Wallet tak terbaca (jaringan) → biarkan alur generate memutuskan;
@@ -63,10 +64,39 @@ export async function precheckProviderBalance(
       }
       return { ok: false, error: 'Login dulu untuk memakai saldo RunningHub, atau tambahkan API key RunningHub di halaman Providers.' }
     }
+    case 'kie': {
+      // Seperti RunningHub: tanpa key sendiri bukan jalan buntu — relay
+      // memasang token master dari pool admin untuk member yang sudah top up
+      // saldo Kie AI (atau admin). Kelayakan diputuskan server lewat wallet.
+      // minCredits (kredit Kie upstream) sengaja TIDAK dibandingkan dengan
+      // saldo Rupiah member — potongan Rupiah terjadi di alur generate.
+      const keys = useProviderManager.getState().keys.kie || []
+      if (keys.length > 0) return { ok: true }
+      if (opts.authToken) {
+        try {
+          const { fetchKieWallet } = await import('@/lib/kieWallet')
+          const wallet = await fetchKieWallet(opts.authToken)
+          if (wallet?.server_key?.available) return { ok: true }
+          return {
+            ok: false,
+            balance: wallet?.balance ?? null,
+            error: wallet?.server_key?.reason
+              || 'Top up saldo Kie AI dulu (halaman Top Up Kie AI), atau tambahkan API key Kie AI di Providers.',
+          }
+        } catch {
+          // Wallet tak terbaca (jaringan) → biarkan alur generate memutuskan;
+          // potongan saldo di sana punya pesan error yang jelas.
+          return { ok: true }
+        }
+      }
+      return { ok: false, error: 'Login dulu untuk memakai saldo Kie AI, atau tambahkan API key Kie AI di halaman Providers.' }
+    }
     case 'seavi':
       return precheckSeaviBalance(minCredits, { authToken: opts.authToken, isAdmin: opts.isAdmin })
     case 'posbot':
       return precheckPosbotBalance(minCredits, { authToken: opts.authToken, isAdmin: opts.isAdmin })
+    case 'dirghi':
+      return precheckDirghiBalance(minCredits, { authToken: opts.authToken, isAdmin: opts.isAdmin })
     case 'createpulse': {
       if (opts.isCpAdmin) return { ok: true }
       const balance = opts.cpBalance
@@ -111,6 +141,7 @@ export async function precheckRoboneoBalance(minCredits: number): Promise<Balanc
     .sort((a, b) => (b.balance ?? 0) - (a.balance ?? 0))
 
   let bestBalance: number | null = null
+  const { checkRoboneoBalance } = await import('@/lib/roboneo')
   for (const k of candidates) {
     try {
       const res = await checkRoboneoBalance(k.key)
@@ -184,6 +215,7 @@ export async function precheckOneOverBalance(minCredits: number): Promise<Balanc
  * hanya mengembalikan headers bila ada key dengan balance cukup.
  */
 export async function precheckGalleri5Balance(minCredits: number): Promise<BalancePrecheckResult> {
+  const { getGalleri5AuthHeaders } = await import('@/lib/galleri5')
   const headers = await getGalleri5AuthHeaders(undefined, minCredits)
   if (headers) return { ok: true }
   return {
@@ -361,6 +393,28 @@ export async function precheckPosbotBalance(
   }
 }
 
+export async function precheckDirghiBalance(
+  minIdr: number,
+  opts: { authToken?: string; isAdmin?: boolean } = {},
+): Promise<BalancePrecheckResult> {
+  if (opts.isAdmin) return { ok: true }
+  if (!opts.authToken) return { ok: false, error: 'Login lalu top up saldo Dirghi Studio untuk generate.' }
+  try {
+    const { fetchDirghiWallet } = await import('@/lib/dirghiWallet')
+    const wallet = await fetchDirghiWallet(opts.authToken)
+    if (!wallet) return { ok: true }
+    if (!wallet.server_key?.available) {
+      return { ok: false, balance: wallet.balance, error: wallet.server_key?.reason || 'Top up saldo Dirghi Studio dulu.' }
+    }
+    if (wallet.balance < minIdr) {
+      return { ok: false, balance: wallet.balance, error: `Saldo Dirghi tidak cukup: butuh Rp ${minIdr.toLocaleString('id-ID')}, saldo Rp ${wallet.balance.toLocaleString('id-ID')}. Top up dulu.` }
+    }
+    return { ok: true, balance: wallet.balance }
+  } catch {
+    return { ok: true }
+  }
+}
+
 /**
  * Refresh saldo dari API provider (bukan dari cache localStorage) dan tulis
  * hasilnya kembali ke storage arkxmotion.providers. Dipakai badge saldo
@@ -371,6 +425,13 @@ export async function refreshProviderBalance(
   opts: { authToken?: string } = {}
 ): Promise<BalancePrecheckResult & { email?: string }> {
   const store = useProviderManager.getState()
+
+  if (provider === 'dirghi') {
+    const { fetchDirghiWallet } = await import('@/lib/dirghiWallet')
+    const wallet = opts.authToken ? await fetchDirghiWallet(opts.authToken) : null
+    if (wallet) return { ok: true, balance: wallet.balance ?? 0 }
+    return { ok: false, error: 'Login lalu top up saldo Dirghi Studio untuk generate.' }
+  }
 
   if (provider === 'posbot') {
     const keys = store.keys.posbot || []
@@ -396,6 +457,7 @@ export async function refreshProviderBalance(
     const keys = store.keys.roboneo || []
     const key = keys.find((k) => k.status !== 'invalid' && k.status !== 'expired') || keys[0]
     if (!key) return { ok: false, error: 'Tidak ada token Roboneo di Providers.' }
+    const { checkRoboneoBalance } = await import('@/lib/roboneo')
     const res = await checkRoboneoBalance(key.key)
     if (!res.ok) return { ok: false, error: res.error || 'Gagal cek saldo Roboneo' }
     const bal = res.balance
@@ -447,6 +509,7 @@ export async function refreshProviderBalance(
     const key = keys.find((k) => k.status !== 'invalid' && k.status !== 'expired') || keys[0]
     if (!key) return { ok: false, error: 'Tidak ada token G5 AI Studio di Providers.' }
     try {
+      const { getGalleri5AuthHeaders, checkGalleri5Balance } = await import('@/lib/galleri5')
       // Tanpa tokenKey → pilih key aktif dari localStorage (aman setelah token di-rotate)
       const headers = await getGalleri5AuthHeaders(undefined, 0)
       if (!headers) return { ok: false, error: 'Gagal resolve auth G5 AI Studio.' }

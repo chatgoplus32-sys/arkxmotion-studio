@@ -1,5 +1,6 @@
 import type { ProviderId } from '@/stores/providerManager'
 import { LEONARDO_VIDEO_MODELS } from '@/lib/leonardo-video'
+import { dirghiModelsByCategory } from '@/lib/dirghi'
 
 export interface ModelOption {
   value: string
@@ -150,24 +151,23 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     { value: 'sv:wan30_omni_server23', label: 'Wan 3.0 Omni · S23 — gambar multi, 5/10s, 1 token (Seavi)', cr: 1, provider: 'seavi', apiModel: 'wan30_omni_server23' },
   ],
   nexabot: [
-    // Update upstream 10 Nov 2026: model video dipecah jadi tiga — omni_flash
-    // (Omni Flash 1.2, 0,3 kredit), nexadance (NexaDance 3.0, 0,2 kredit), dan
-    // omni_lama (Omni Lama 10s, 0,2 kredit). Default upstream untuk mode video
+    // Model video: omni_flash (Omni Flash 1.2, 0,3 kredit) dan omni_lama
+    // (Omni Lama 10s, 0,2 kredit). Default upstream untuk mode video
     // = omni_flash, jadi lima mode di bawah memakai model itu.
     { value: 'nb:t2v', label: '✍️ Text to Video — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 't2v' },
     { value: 'nb:sfv', label: '🖼️ Start Frame to Video — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 'sfv' },
     { value: 'nb:i2v', label: '🧩 Ingredients to Video (1-5 img) — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 'i2v' },
     { value: 'nb:r2v', label: '🎬 Reference Video to Video — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 'r2v' },
     { value: 'nb:extend', label: '⏩ Extend Video (1 video) — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 'extend' },
-    // NexaDance 3.0: disubmit lewat endpoint yang sama dengan model lain
-    // (POST /api/v1/api, model=nexadance) — durasi tetap 20 detik, 720p dengan
-    // audio, 0,2 kredit, dan mode t2v saja (start frame tidak lagi diterima).
-    { value: 'nb:nexadance', label: '🎬 NexaDance 3.0 — 20 detik 720p (NexaBot)', cr: 0.2, provider: 'nexabot', apiModel: 'nexadance' },
     // Omni Lama 10s: mode t2v/sfv saja, durasi tetap 10 detik, 720p/1080p,
     // 0,2 kredit. `upstreamModel` bikin submit mengirim `model: 'omni_lama'`
     // (tanpa field ini upstream mengira ini omni_flash).
     { value: 'nb:lama_t2v', label: '✍️ Text to Video — Omni Lama 10s (NexaBot)', cr: 0.2, provider: 'nexabot', apiModel: 't2v', upstreamModel: 'omni_lama' },
     { value: 'nb:lama_sfv', label: '🖼️ Start Frame to Video — Omni Lama 10s (NexaBot)', cr: 0.2, provider: 'nexabot', apiModel: 'sfv', upstreamModel: 'omni_lama' },
+    // Veo 3.1 (endpoint khusus /api/v1/veo): t2v/i2v 1-3 gambar, 4/6/8 detik,
+    // audio native, 0,05 kredit upstream. Harga member Rp100/generate.
+    { value: 'nb:veo_t2v', label: '🎥 Text to Video — Veo 3.1 (NexaBot)', cr: 0.05, provider: 'nexabot', apiModel: 'veo_t2v' },
+    { value: 'nb:veo_i2v', label: '🎥 Image to Video (1-3 img) — Veo 3.1 (NexaBot)', cr: 0.05, provider: 'nexabot', apiModel: 'veo_i2v' },
   ],
   // MarkasTools (ai.markastools.id): model Motion Control "Markasflow"
   // (MarkasFlow Motion HD/V2.5, Markas H3 Studio, Kling 2.6/V3, Seedance 2.0)
@@ -215,6 +215,13 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
   emix: [],
   kie: [],
   clipper: [],
+  dirghi: dirghiModelsByCategory('video').map((m) => ({
+    value: `dg:${m.id}`,
+    label: `${m.label} (Dirghi)`,
+    cr: m.price,
+    provider: 'dirghi' as ProviderId,
+    apiModel: m.id,
+  })),
 }
 
 export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: string; label: string; mult: number; duration: number; cr?: number; resolution?: string; sound?: string; sizeTier?: string }>>> = {
@@ -683,12 +690,6 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
       { value: '10-1080', label: '10 detik · 1080p — otomatis (hasil selalu 1080p)', mult: 1, duration: 10, cr: 0.3, resolution: '1080' },
       { value: '5-1080', label: '5 detik · 1080p — otomatis (hasil selalu 1080p)', mult: 1, duration: 5, cr: 0.3, resolution: '1080' },
     ],
-    // NexaDance 3.0: durasi tetap 20 detik 720p dan biaya tetap 0,2 kredit per
-    // video. Satu opsi saja supaya dropdown tidak menjanjikan pilihan yang
-    // ditolak upstream; `cr` dipakai untuk label biaya upstream.
-    'nb:nexadance': [
-      { value: '20', label: '20 detik · 720p · audio — model nexadance (antrean upstream)', mult: 1, duration: 20, cr: 0.2 },
-    ],
     // Omni Lama 10s: durasi tetap 10 detik, 720p/1080p, 0,2 kredit per video.
     // Dua opsi (resolusi saja) supaya dropdown tidak menawarkan durasi yang
     // ditolak upstream; `cr` dipakai untuk label biaya upstream.
@@ -699,6 +700,17 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
     'nb:lama_sfv': [
       { value: '10-720', label: '10 detik · 720p — model omni_lama', mult: 1, duration: 10, cr: 0.2, resolution: '720' },
       { value: '10-1080', label: '10 detik · 1080p — model omni_lama', mult: 1, duration: 10, cr: 0.2, resolution: '1080' },
+    ],
+    // Veo 3.1: durasi 4/6/8 detik saja (docs /api/v1/veo), tanpa pilihan resolusi.
+    'nb:veo_t2v': [
+      { value: '8', label: '8 detik — Veo 3.1', mult: 1, duration: 8, cr: 0.05 },
+      { value: '6', label: '6 detik — Veo 3.1', mult: 1, duration: 6, cr: 0.05 },
+      { value: '4', label: '4 detik — Veo 3.1', mult: 1, duration: 4, cr: 0.05 },
+    ],
+    'nb:veo_i2v': [
+      { value: '8', label: '8 detik — Veo 3.1', mult: 1, duration: 8, cr: 0.05 },
+      { value: '6', label: '6 detik — Veo 3.1', mult: 1, duration: 6, cr: 0.05 },
+      { value: '4', label: '4 detik — Veo 3.1', mult: 1, duration: 4, cr: 0.05 },
     ],
     // `default` = mode non-video (img/music/tts): 0,15 kredit per request.
     default: [
@@ -761,6 +773,17 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
   emix: {},
   kie: {},
   clipper: {},
+  dirghi: Object.fromEntries(dirghiModelsByCategory('video').map((m) => [
+    `dg:${m.id}`,
+    (m.durations?.length ? m.durations : [Number.parseInt(m.durationLabel) || 15]).map((duration) => ({
+      value: m.durations?.length ? `d${duration}` : 'fixed',
+      label: `${duration} detik · ${m.resolution} · Rp ${m.price.toLocaleString('id-ID')}`,
+      mult: 1,
+      duration,
+      cr: m.price,
+      resolution: m.resolution,
+    })),
+  ])),
 }
 
 // Cermin harga CreatePulse bawaan. UI TIDAK memakai ini secara langsung
@@ -793,8 +816,6 @@ export const MODEL_RATIO_RESTRICTIONS: Record<string, string[]> = {
   i2v: ['16:9', '9:16'],
   r2v: ['16:9', '9:16'],
   extend: ['16:9', '9:16'],
-  // NexaDance 3.0: ratio 1=16:9, 2=9:16 — tidak ada 1:1 maupun 4:3.
-  nexadance: ['16:9', '9:16'],
   // PosBot: video hanya menerima 9:16 / 16:9 / 1:1 (4:3 akan di-snap upstream).
   ...Object.fromEntries([
     'grok_imagine_2_15s', 'grok_imagine_2_30s', 'grok_imagine_15_video_720p',
@@ -810,6 +831,7 @@ export const MODEL_RATIO_RESTRICTIONS: Record<string, string[]> = {
   // Wan 3 HD: hanya 9:16 / 16:9
   wan3_hd_15s: ['16:9', '9:16'],
   wan3_hd_30s: ['16:9', '9:16'],
+  ...Object.fromEntries(dirghiModelsByCategory('video').map((m) => [m.id, ['9:16', '16:9']])),
 }
 
 export const TEMPLATES = [

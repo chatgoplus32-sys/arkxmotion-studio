@@ -1,0 +1,62 @@
+import type { ReactNode } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { getPortalToken, portalLogout } from '@/lib/arkxApi'
+
+// Shell portal API reseller yang berdiri sendiri: header minimal saja
+// (Portal, Docs, Masuk/Daftar atau Dashboard/Keluar), tanpa sidebar/header
+// member. Struktur ini siap diarahkan ke subdomain/domain sendiri nanti.
+export default function PortalLayout({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const loggedIn = Boolean(getPortalToken())
+
+  const logout = async () => {
+    await portalLogout()
+    navigate('/portal')
+  }
+
+  const linkClass = (path: string) =>
+    `rounded-lg border px-3 py-2 hover:bg-muted ${location.pathname === path ? 'border-primary font-semibold' : 'border-border'}`
+
+  return (
+    <div className={`mx-auto w-full px-4 py-8 sm:px-6 sm:py-12 ${wide ? 'max-w-6xl' : 'max-w-4xl'}`}>
+      <header className="mb-10 flex flex-wrap items-center justify-between gap-3">
+        <Link to="/portal" className="text-lg font-black tracking-tight">
+          ARKX MOTION <span className="text-primary">API</span>
+          <span className="ml-2 align-middle text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Portal Reseller
+          </span>
+        </Link>
+        <nav className="flex flex-wrap gap-2 text-sm">
+          <Link to="/portal" className={linkClass('/portal')}>Portal</Link>
+          <Link to="/portal/docs" className={linkClass('/portal/docs')}>Docs API</Link>
+          {loggedIn ? (
+            <>
+              <Link to="/portal/dashboard" className={linkClass('/portal/dashboard')}>Dashboard</Link>
+              <button onClick={logout} className="rounded-lg border border-border px-3 py-2 hover:bg-muted">
+                Keluar
+              </button>
+            </>
+          ) : (
+            <>
+              <Link to="/portal/login" className={linkClass('/portal/login')}>Masuk</Link>
+              <Link
+                to="/portal/register"
+                className="rounded-lg bg-primary px-3 py-2 font-semibold text-primary-foreground"
+              >
+                Daftar
+              </Link>
+            </>
+          )}
+        </nav>
+      </header>
+      {children}
+      <footer className="mt-12 flex flex-wrap gap-4 text-sm text-muted-foreground">
+        <Link to="/portal/docs" className="hover:underline">Docs API</Link>
+        <Link to="/terms" className="hover:underline">Syarat Layanan</Link>
+        <Link to="/privacy" className="hover:underline">Kebijakan Privasi</Link>
+        <span>© ARKX Motion Studio</span>
+      </footer>
+    </div>
+  )
+}

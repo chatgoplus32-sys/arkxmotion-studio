@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import db from '../db.js'
 import { ensureMaamTables } from './maamDb.js'
 import { appendMaamMessage, type GroupRecord } from './maamGroups.js'
-import { getMaamCredentials } from './maamAccounts.js'
+import { getMaamAccountRow, getMaamCredentials } from './maamAccounts.js'
 import { protocolFor as defaultProtocolFor, type MaamProtocol } from './maamProtocols/index.js'
 import type { MaamAccount, MaamCredential, MaamEvent, MaamProvider } from './maamTypes.js'
 
@@ -74,10 +74,7 @@ function groupOf(userId: number, groupId: number): GroupRecord {
 }
 
 function accountOf(userId: number, id: number): MaamAccount {
-  const row = db.prepare('SELECT * FROM maam_accounts WHERE id = ? AND user_id = ?')
-    .get(id, userId) as MaamAccount | undefined
-  if (!row) throw new Error('not found')
-  return row
+  return getMaamAccountRow(userId, id)
 }
 
 interface PendingApproval {

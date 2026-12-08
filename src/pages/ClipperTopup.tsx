@@ -110,14 +110,13 @@ export default function ClipperTopupPage() {
     setLoading(false)
   }
 
-  const handleConfirmTransfer = () => {
-    setStep('confirm')
-    void fetchTopups()
-    void fetchWallet()
-  }
-
   const statusDiajukan = submitted ? topups.find((t) => t.id === submitted.id)?.status ?? submitted.status : null
   const lunas = statusDiajukan === 'approved'
+
+  // Lunas terdeteksi polling (tanpa klik apa pun) → pindah otomatis ke layar konfirmasi.
+  useEffect(() => {
+    if (lunas && step === 'pay') setStep('confirm')
+  }, [lunas, step])
 
   const handleRetryQris = async () => {
     if (!token || !submitted || qrRetrying) return
@@ -281,12 +280,7 @@ export default function ClipperTopupPage() {
             />
           </div>
 
-          <div className="flex gap-3">
-            <Button variant="outline" onClick={() => setStep('select')} className="min-h-[44px] flex-1">Kembali</Button>
-            <Button onClick={handleConfirmTransfer} disabled={loading} className="min-h-[44px] flex-1">
-              {loading ? 'Mengirim…' : 'Sudah Bayar'}
-            </Button>
-          </div>
+          <Button variant="outline" onClick={() => setStep('select')} className="min-h-[44px] w-full">Kembali</Button>
 
           <div className="mt-4 text-center">
             <a href={WHATSAPP_LINK} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 text-sm text-emerald-500 hover:underline">
