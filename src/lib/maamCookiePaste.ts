@@ -6,6 +6,9 @@
 // Fungsi ini murni (tanpa DOM) supaya bisa diuji unit.
 export type CookiePasteFormat = 'header' | 'json' | 'netscape' | 'token'
 
+/** Batas ukuran file cookie yang diunggah (1 MB — file ekspor ekstensi jauh di bawah ini). */
+export const MAX_COOKIE_FILE_BYTES = 1_048_576
+
 export interface ParsedCookiePaste {
   /** Selalu format header "nama=nilai; ..." — atau token mentah bila bukan cookie. */
   header: string

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
 import { createMaamAccount, saveMaamSecret, type MaamProvider } from '@/lib/maam'
-import { parseCookiePaste } from '@/lib/maamCookiePaste'
+import { MAX_COOKIE_FILE_BYTES, parseCookiePaste } from '@/lib/maamCookiePaste'
 
 const PROVIDERS: { id: MaamProvider; label: string }[] = [
   { id: 'muse', label: 'Muse / Meta' },
@@ -22,6 +22,9 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
   const [pasteBusy, setPasteBusy] = useState(false)
+  const [fileBusy, setFileBusy] = useState(false)
+  const [fileName, setFileName] = useState('')
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [waitingLogin, setWaitingLogin] = useState(false)
   const [extDetected, setExtDetected] = useState<boolean | null>(null)
   const waitTimer = useRef<number | null>(null)
@@ -81,6 +84,50 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
     }
   }
 
+  // Unggah file cookie: jalan yang tidak butuh izin clipboard sama sekali.
+  // Di browser HP, baca clipboard maupun tempel tahan lama bisa gagal total —
+  // file cookies.txt / cookies.json hasil ekspor ekstensi dibaca langsung
+  // dari perangkat, lalu diubah ke format header seperti tempelan biasa.
+  const unggahFileCookie = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    // Kosongkan input supaya file yang sama bisa dipilih ulang.
+    e.target.value = ''
+    if (!file) return
+    if (file.size > MAX_COOKIE_FILE_BYTES) {
+      addToast('File cookie terlalu besar (maks 1 MB) — unduh ulang dari ekstensi.', 'error')
+      return
+    }
+    setFileBusy(true)
+    const reader = new FileReader()
+    reader.onload = () => {
+      const raw = typeof reader.result === 'string' ? reader.result : ''
+      if (!raw.trim()) {
+        addToast('File cookie kosong — periksa file yang diunduh dari ekstensi.', 'error')
+        setFileBusy(false)
+        return
+      }
+      const parsed = parseCookiePaste(raw)
+      if (!parsed.header) {
+        addToast('Format file cookie tidak dikenali — pakai file .txt/.json hasil ekspor ekstensi Muse.', 'error')
+        setFileBusy(false)
+        return
+      }
+      setSecret(parsed.header)
+      setFileName(file.name)
+      if (parsed.count > 0) {
+        addToast(`${parsed.count} cookie dikenali dari file ${file.name}.`, 'success')
+      } else {
+        addToast(`File ${file.name} diunggah sebagai token — pastikan isinya cookie atau token yang valid.`, 'success')
+      }
+      setFileBusy(false)
+    }
+    reader.onerror = () => {
+      addToast('Gagal membaca file cookie — coba unduh ulang dari ekstensi.', 'error')
+      setFileBusy(false)
+    }
+    reader.readAsText(file)
+  }
+
   // Tempelan langsung (Ctrl+V / tahan lama): ubah JSON / Netscape jadi header
   // saat itu juga, supaya yang tersimpan selalu format yang dipakai server.
   const handleSecretPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -129,6 +176,7 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
       setInstructions('')
       setTimezone('')
       setSecret('')
+      setFileName('')
       onCreated()
     } catch (e) {
       addToast(e instanceof Error ? e.message : 'Gagal menambah akun', 'error')
@@ -233,6 +281,28 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
           {secret
             ? `${parseCookiePaste(secret).count} cookie dikenali · ${secret.length} karakter`
             : 'Tempel Header, JSON, atau Netscape — format dikenali otomatis.'}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".txt,.json"
+          className="hidden"
+          onChange={unggahFileCookie}
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={busy || fileBusy}
+        >
+          {fileBusy ? 'Membaca file…' : '📁 Unggah file cookie'}
+        </Button>
+        <span className="text-[11px] text-muted-foreground">
+          {fileName
+            ? `File: ${fileName}`
+            : 'Tidak perlu clipboard — pakai cookies.txt / cookies.json dari ekstensi.'}
         </span>
       </div>
       <Button onClick={submit} disabled={busy}>
