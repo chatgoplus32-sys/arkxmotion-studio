@@ -99,7 +99,7 @@ test('kartu ringkasan sejajar: baris nilai setinggi minimal tetap, nama paket le
 })
 
 test('routeMeta sejalan dengan sidebar (label & grup)', () => {
-  assert.deepEqual(getRouteInfo('/generate/upscale-video'), { label: 'Upscale Video (PosBot)', section: 'Sempurnakan' })
+  assert.deepEqual(getRouteInfo('/generate/dracin'), { label: 'Drama Cina', section: 'Buat' })
   assert.deepEqual(getRouteInfo('/generate/video-upscaler'), { label: 'Video Upscale (RunningHub)', section: 'Sempurnakan' })
   assert.deepEqual(getRouteInfo('/admin/affiliate'), { label: 'Affiliate Admin', section: 'Admin' })
   assert.equal(getRouteInfo('/generate/auto-content').section, 'Buat')

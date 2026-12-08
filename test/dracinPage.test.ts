@@ -1,0 +1,140 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+import { getRouteInfo } from '../src/lib/routeMeta'
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+const PAGE = readFileSync(path.join(ROOT, 'src/pages/DracinPage.tsx'), 'utf8')
+const HEALTH = readFileSync(path.join(ROOT, 'src/pages/HealthAnimPage.tsx'), 'utf8')
+const LIB = readFileSync(path.join(ROOT, 'src/lib/dracinBaru.ts'), 'utf8')
+const SIDEBAR = readFileSync(path.join(ROOT, 'src/components/layout/Sidebar.tsx'), 'utf8')
+const APP = readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8')
+const META = readFileSync(path.join(ROOT, 'src/lib/routeMeta.ts'), 'utf8')
+const PALETTE = readFileSync(path.join(ROOT, 'src/components/layout/CommandPalette.tsx'), 'utf8')
+const TASKS = readFileSync(path.join(ROOT, 'src/lib/backgroundTasks.ts'), 'utf8')
+const RELAY = readFileSync(path.join(ROOT, 'src/lib/geminiRelay.ts'), 'utf8')
+
+/**
+ * Dracin (Drama Cina) di halaman sendiri (/generate/dracin, menu "Drama Cina"
+ * item pertama grup Buat): cerita + prompt ditulis Gemini, video dibuat
+ * NexaBot Omni Flash 1.2, lip sync dan suara dialog OTOMATIS dari model video.
+ * Guard source-level supaya perilaku ini tidak hilang diam-diam; mode Topik &
+ * Narasi Bebas di ARKX Animasi tidak boleh berubah perilakunya. Tidak ada
+ * browser di sini — generate video sungguhan tetap tugas manual setelah deploy.
+ */
+
+// Potongan sumber per fungsi, supaya assert tidak salah sasaran.
+const dracinAt = PAGE.indexOf('// DRACIN — skema Gemini')
+const batchAt = PAGE.indexOf('// BATCH VIDEO — dracin-only')
+const loopAt = PAGE.indexOf('const runDracinBatchLoop')
+assert.ok(dracinAt > 0 && dracinAt < batchAt, 'blok fungsi Dracin tidak ditemukan sebelum batch video')
+assert.ok(loopAt > 0 && loopAt < PAGE.indexOf('const confirmDracinBatch', loopAt), 'fungsi runDracinBatchLoop tidak ditemukan')
+const DRACIN_FN = PAGE.slice(dracinAt, batchAt)
+const LOOP_FN = PAGE.slice(loopAt, PAGE.indexOf('const confirmDracinBatch', loopAt))
+
+// 1. Halaman baru ada: header sendiri + panel 5 langkah ala BBU.
+test('dracin: halaman sendiri dengan panel 5 langkah ala BBU', () => {
+  assert.ok(PAGE.includes('Drama Cina'), 'judul Drama Cina tidak ditemukan')
+  assert.ok(PAGE.includes('6 scene × 15 detik'), 'penanda 6 scene × 15 detik tidak ditemukan')
+  for (const langkah of ['Langkah 1 · Cerita', 'Langkah 2 · Karakter (maks 3)', 'Langkah 3 · Pengaturan', 'Langkah 4 · Character Sheet', 'Langkah 5 · Prompt Video (6 scene)']) {
+    assert.ok(PAGE.includes(langkah), `langkah "${langkah}" tidak ditemukan`)
+  }
+  assert.ok(PAGE.includes('Buat 10 cerita'), 'tombol buat 10 cerita tidak ditemukan')
+  assert.ok(PAGE.includes('Buat karakter otomatis'), 'tombol buat karakter tidak ditemukan')
+  assert.ok(PAGE.includes('Buat prompt character sheet'), 'tombol character sheet tidak ditemukan')
+  assert.ok(PAGE.includes('Buat prompt video 6 scene'), 'tombol buat prompt video tidak ditemukan')
+})
+
+// 2. Alur Gemini Dracin: ide → tokoh → rencana → tulis scene + validasi + retry.
+test('dracin: alur Gemini ide → tokoh → rencana → scene', () => {
+  assert.ok(DRACIN_FN.includes('promptIdeCeritaDracin()'), 'builder ide cerita tidak dipakai')
+  assert.ok(DRACIN_FN.includes('promptTokohDracin(dracinCerita)'), 'builder tokoh tidak dipakai')
+  assert.ok(DRACIN_FN.includes('promptRencanaDracin(dracinCerita, dracinTokoh)'), 'builder rencana tidak dipakai')
+  assert.ok(DRACIN_FN.includes('promptSceneDracin('), 'builder tulis scene tidak dipakai')
+  assert.ok(DRACIN_FN.includes('validasiRencanaDracin('), 'rencana tidak divalidasi sebelum dipakai')
+  assert.ok(DRACIN_FN.includes('validasiSceneDracin(scene)'), 'scene tidak divalidasi sebelum dipakai')
+  assert.ok(DRACIN_FN.includes('bangunSceneDracin('), 'scene mentah Gemini tidak dirapikan')
+  assert.ok(DRACIN_FN.includes('susunPromptVideoDracinBaru('), 'prompt video Dracin tidak dibangun dari helper baru')
+  assert.ok(DRACIN_FN.includes('petakanSceneDracinKeOmni('), 'scene Dracin tidak dipetakan ke pipeline batch')
+})
+
+// 3. Batch Dracin: prompt final dipakai apa adanya — tanpa TTS, tanpa
+// tempel audio, tanpa subtitle, tanpa musik.
+test('dracin: batch tanpa TTS dan tanpa tempel audio', () => {
+  assert.ok(LOOP_FN.includes('const promptDasar = scene.video_prompt'), 'prompt Dracin harus dipakai apa adanya di batch')
+  assert.ok(!PAGE.includes("fetch('/api/tts'"), 'halaman Dracin tidak boleh memanggil endpoint TTS')
+  assert.ok(!PAGE.includes('buatVoiceoverNarasi'), 'halaman Dracin tidak boleh memakai voiceover TTS')
+  assert.ok(!PAGE.includes('replaceVideoAudioFFmpeg'), 'halaman Dracin tidak boleh menempel audio')
+  assert.ok(!PAGE.includes('subtitleText'), 'halaman Dracin tidak boleh membakar subtitle')
+  assert.ok(!PAGE.includes('musicFile'), 'halaman Dracin tidak boleh mencampur musik')
+  assert.ok(!PAGE.includes('omniBatchModel'), 'halaman Dracin tidak boleh menawarkan model batch lama')
+  // Tidak ada import dracinTts yang sudah dihapus, dan tidak ada pemisahan
+  // suara per tokoh di jalur Dracin.
+  assert.ok(!PAGE.includes('dracinTts'), 'dracinTts yang sudah dihapus tidak boleh dihidupkan lagi')
+  assert.ok(!/gender/i.test(DRACIN_FN), 'fungsi Dracin tidak boleh memuat pemisahan suara per tokoh')
+  assert.ok(!/gender/i.test(LIB), 'dracinBaru.ts tidak boleh memuat pemisahan suara per tokoh')
+  assert.ok(!/gender/i.test(LOOP_FN), 'batch Dracin tidak boleh memuat pemisahan suara per tokoh')
+  assert.ok(!/posbot/i.test(DRACIN_FN), 'Dracin tidak boleh memakai PosBot')
+  assert.ok(!/posbot/i.test(LOOP_FN), 'batch Dracin tidak boleh memakai PosBot')
+})
+
+// 4. Dialog konfirmasi batch: biaya video saja + audio dari model.
+test('dracin: dialog konfirmasi menyebut audio dari model', () => {
+  assert.ok(PAGE.includes('Audio & lip sync berasal dari model video (Omni Flash 1.2)'), 'penjelasan audio model tidak ditemukan')
+  assert.ok(PAGE.includes('tanpa TTS terpisah dan tanpa kuota Google untuk suara'), 'penjelasan tanpa TTS tidak ditemukan')
+})
+
+// 5. Lanjut episode: judul + tokoh + lokasi dikunci, lanjut dari frame akhir.
+test('dracin: lanjut episode dari frame akhir episode sebelumnya', () => {
+  assert.ok(PAGE.includes('Lanjut Episode Berikutnya'), 'tombol lanjut episode tidak ditemukan')
+  assert.ok(PAGE.includes('lanjutEpisodeDracin'), 'handler lanjut episode tidak ditemukan')
+  assert.ok(DRACIN_FN.includes('episodeSebelumnya'), 'konteks episode sebelumnya tidak diteruskan ke rencana lanjutan')
+  assert.ok(DRACIN_FN.includes('akhirSebelumnya'), 'frame akhir episode sebelumnya tidak diteruskan')
+  assert.ok(PAGE.includes('arkxHealthDracinBaru'), 'riwayat episode Dracin tidak disimpan dengan key baru')
+  assert.ok(!PAGE.includes('arkxHealthDracinBible'), 'key Dracin lama tidak boleh dipakai lagi')
+  assert.ok(!PAGE.includes('arkxHealthDracinHistory'), 'key riwayat Dracin lama tidak boleh dipakai lagi')
+})
+
+// 6. Tombol video terkunci sebelum prompt video dibuat.
+test('dracin: tombol video terkunci sebelum prompt video dibuat', () => {
+  assert.ok(PAGE.includes('omniScenes.length === 0'), 'tombol video tidak dikunci saat belum ada scene')
+  assert.ok(PAGE.includes('Buat prompt video Dracin dulu untuk membuat video'), 'label tombol video Dracin tidak ditemukan')
+})
+
+// 7. Guard pemisahan: ARKX Animasi kembali hanya Topik + Narasi Bebas.
+test('pemisahan: HealthAnimPage tidak lagi memuat Dracin', () => {
+  assert.equal((HEALTH.match(/dracin/gi) || []).length, 0, 'HealthAnimPage masih memuat kata dracin')
+  assert.ok(HEALTH.includes("useState<'topik' | 'narasi'>('topik')"), 'union mode harus kembali topik | narasi, default tetap topik')
+  assert.ok(HEALTH.includes("useState<'topik' | 'narasi' | null>(null)"), 'union sumber scene harus kembali topik | narasi')
+  assert.ok(HEALTH.includes('buatVoiceoverNarasi(scene.voiceover, voiceScene)'), 'jalur TTS Narasi Bebas hilang')
+  assert.ok(HEALTH.includes('susunPromptVideoNarasiBebas(scene.video_prompt)'), 'prompt Narasi Bebas hilang')
+  assert.ok(HEALTH.includes("fetch('/api/tts'"), 'endpoint TTS Narasi Bebas hilang')
+  assert.ok(HEALTH.includes('replaceVideoAudioFFmpeg('), 'tempel audio Narasi Bebas hilang')
+  assert.ok(HEALTH.includes("omniMode === 'narasi' ? 'Buat Narasi & Prompt dulu untuk membuat video'"), 'label tombol video Narasi Bebas berubah')
+  // Relay Gemini bersama tetap dipakai kedua halaman.
+  assert.ok(HEALTH.includes("from '@/lib/geminiRelay'"), 'HealthAnimPage tidak memakai lib geminiRelay bersama')
+  assert.ok(PAGE.includes("from '@/lib/geminiRelay'"), 'DracinPage tidak memakai lib geminiRelay bersama')
+  assert.ok(RELAY.includes('export async function callGeminiRelay'), 'callGeminiRelay tidak ada di lib bersama')
+  assert.ok(RELAY.includes('export function tanganiErrorApi'), 'tanganiErrorApi tidak ada di lib bersama')
+})
+
+// 8. Guard menu/route: Drama Cina item pertama grup Buat, route Pro.
+test('menu: Drama Cina item pertama grup Buat, route /generate/dracin Pro', () => {
+  const createAt = SIDEBAR.indexOf('const createNav: NavItem[] = [')
+  assert.ok(createAt > 0, 'array createNav tidak ditemukan di Sidebar')
+  const createNav = SIDEBAR.slice(createAt)
+  const firstLabel = createNav.match(/\{\s*label: '([^']+)'/)?.[1]
+  assert.equal(firstLabel, 'Drama Cina', 'item pertama grup Buat harus Drama Cina')
+  assert.ok(SIDEBAR.includes("{ label: 'Drama Cina', href: '/generate/dracin'"), 'entri Drama Cina tidak ditemukan di Sidebar')
+  assert.ok(SIDEBAR.includes("icon: <Drama className=\"h-4 w-4\" />"), 'ikon Drama tidak dipakai di Sidebar')
+  assert.ok(APP.includes("const DracinPage = lazyWithRetry(() => import('@/pages/DracinPage'))"), 'lazy import DracinPage tidak ada di App.tsx')
+  assert.ok(APP.includes('<Route path="/generate/dracin" element={<ProRoute><DracinPage /></ProRoute>} />'), 'route /generate/dracin (ProRoute) tidak ada di App.tsx')
+  assert.ok(META.includes("'/generate/dracin': ['Drama Cina', 'Buat']"), 'entri routeMeta /generate/dracin tidak ada')
+  assert.deepEqual(getRouteInfo('/generate/dracin'), { label: 'Drama Cina', section: 'Buat' })
+  assert.ok(PALETTE.includes("id: 'dracin'"), 'entri CommandPalette dracin tidak ada')
+  assert.ok(PALETTE.includes("route: '/generate/dracin'"), 'route CommandPalette dracin tidak ada')
+  assert.ok(TASKS.includes("  | 'dracin'"), "page 'dracin' tidak ada di GenerationPage")
+  assert.ok(TASKS.includes("dracin: '/generate/dracin'"), "path 'dracin' tidak ada di GENERATION_PAGE_PATH")
+})
