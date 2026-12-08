@@ -121,7 +121,7 @@ const PP_PROVIDERS: { id: PpProviderId; name: string; desc: string; unit: string
   { id: 'runninghub', name: 'RunningHub', desc: 'Harga per model (per fitur) — bisa diedit satu per satu, berlaku langsung', unit: 'Rp' },
   { id: 'createpulse', name: 'CreatePulse', desc: 'Tarif per generate', unit: 'Rp' },
   { id: 'muse', name: 'MuseAI', desc: 'Tarif chat / gambar / video', unit: 'Rp' },
-  { id: 'kie', name: 'Kie AI', desc: 'Tarif per generate Motion Control (Kling 2.6/3.0 & Aa2gen)', unit: 'Rp' },
+  { id: 'kie', name: 'Kie AI', desc: 'Tarif per generate: Motion Control (Kling 2.6/3.0 & Aa2gen) & Edit Gambar Seedream 5.0 (Pro/Flash/Lite)', unit: 'Rp' },
   { id: 'dirghi', name: 'Dirghi Studio', desc: 'Motion Rp1.500 flat; non-Motion tarif kredit × Rp1.000', unit: 'Rp' },
 ]
 

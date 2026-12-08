@@ -6,7 +6,7 @@ import {
   KIE_TOPUP_MAX,
   KIE_TOPUP_PRESETS,
 } from '../../shared/pricing.js'
-import { providerUnitCharge } from '../lib/providerPricing.js'
+import { getProviderPricing, providerUnitCharge } from '../lib/providerPricing.js'
 import { isAdminUser, keyEligibility } from '../lib/providerMasterKey.js'
 import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
 import { canClientRefund } from '../lib/refundGuard.js'
@@ -39,6 +39,10 @@ router.get('/balance', authenticateToken, (req: AuthRequest, res: Response) => {
       min_topup: KIE_MIN_TOPUP,
       max_topup: KIE_TOPUP_MAX,
       charge: providerUnitCharge('kie'),
+      // Harga efektif per model (override admin sudah diterapkan) — dipakai
+      // halaman Edit Image supaya tarif yang tampil & cek saldo mengikuti
+      // model Seedream yang dipilih, bukan tarif default.
+      models: getProviderPricing('kie').catalog,
       server_key: { available: kunciServer.ok, reason: kunciServer.reason },
     })
   } catch (error) {

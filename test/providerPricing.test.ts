@@ -134,6 +134,54 @@ test('RunningHub: harga per model dipakai di charge, override menang', () => {
   assert.equal(providerUnitCharge('createpulse', CP_MODEL), CP_HARGA)
 })
 
+test('Kie: harga per model Seedream 5.0 (Edit Image) di katalog + override admin menang', () => {
+  const pro = 'seedream/5-pro-image-to-image'
+  const flash = 'seedream/5-flash-image-to-image'
+  const lite = 'seedream/5-lite-image-to-image'
+
+  // Default kode: Rp 1.500 untuk ketiganya; katalog admin ikut menampilkan.
+  const eff0 = getProviderPricing('kie')
+  assert.equal(eff0.catalog[pro], 1500)
+  assert.equal(eff0.catalog[flash], 1500)
+  assert.equal(eff0.catalog[lite], 1500)
+  assert.equal(providerUnitCharge('kie', pro), 1500)
+  assert.equal(providerUnitCharge('kie', flash), 1500)
+  assert.equal(providerUnitCharge('kie', lite), 1500)
+
+  // Override satu model saja — yang lain tetap default.
+  const eff = setProviderPricing('kie', { models: { [flash]: 3000, [lite]: 1000 } })
+  assert.equal(eff.catalog[flash], 3000)
+  assert.equal(eff.catalog[lite], 1000)
+  assert.equal(eff.catalog[pro], 1500)
+  assert.equal(providerUnitCharge('kie', flash), 3000)
+  assert.equal(providerUnitCharge('kie', lite), 1000)
+  assert.equal(providerUnitCharge('kie', pro), 1500)
+  // Model Motion Control tidak tersentuh.
+  assert.equal(providerUnitCharge('kie', 'kie:kling-2.6-motion'), 1500)
+})
+
+test('Kie: setting harga rusak di app_settings → fallback katalog, bukan crash', () => {
+  // Tulis mentah (seolah admin/sistem lain merusak JSON): harga negatif dan
+  // bukan angka — jalur charge harus jatuh ke default katalog Rp 1.500.
+  db.prepare(
+    `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`,
+  ).run(
+    'provider_pricing',
+    JSON.stringify({
+      kie: {
+        models: {
+          'seedream/5-pro-image-to-image': -100,
+          'seedream/5-flash-image-to-image': 'bukan-angka',
+        },
+      },
+    }),
+  )
+  assert.equal(providerUnitCharge('kie', 'seedream/5-pro-image-to-image'), 1500)
+  assert.equal(providerUnitCharge('kie', 'seedream/5-flash-image-to-image'), 1500)
+  assert.equal(getProviderPricing('kie').catalog['seedream/5-pro-image-to-image'], 1500)
+})
+
 test('CreatePulse: override model & default ikut ke endpoint publik', () => {
   setProviderPricing('createpulse', { models: { [CP_MODEL]: 7777 }, default: 2000 })
 

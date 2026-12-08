@@ -18,6 +18,8 @@ export interface KieWallet {
   presets: number[]
   /** Harga per generate untuk model paling umum/default (Rp) — ditampilkan di halaman top up. */
   charge?: number
+  /** Harga efektif per model (Rp), kunci = slug model — dari katalog server (override admin sudah diterapkan). */
+  models?: Record<string, number>
   server_key?: { available: boolean; reason?: string }
 }
 
@@ -35,12 +37,19 @@ export async function fetchKieWallet(token: string): Promise<KieWallet | null> {
     const presets: number[] = Array.isArray(data.presets) && data.presets.length > 0
       ? data.presets
       : KIE_PRESET_FALLBACKS
+    const models: Record<string, number> = {}
+    if (data.models && typeof data.models === 'object' && !Array.isArray(data.models)) {
+      for (const [k, v] of Object.entries(data.models as Record<string, unknown>)) {
+        if (typeof v === 'number' && Number.isFinite(v) && v > 0) models[k] = Math.round(v)
+      }
+    }
     return {
       balance: Number(data.balance) || 0,
       min_topup: data.min_topup ?? 10000,
       max_topup: data.max_topup ?? 5000000,
       presets,
       charge: typeof data.charge === 'number' ? data.charge : undefined,
+      models: Object.keys(models).length > 0 ? models : undefined,
       server_key: data.server_key && typeof data.server_key === 'object'
         ? { available: !!data.server_key.available, reason: data.server_key.reason }
         : undefined,
