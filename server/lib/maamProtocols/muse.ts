@@ -96,7 +96,9 @@ async function buildMuseAttachmentItems(
     }
 
     const relPath = buildMuseUploadRelPath(name, idx)
-    const fsPath = `/${relPath}`
+    // Daemon terkini menolak path absolut ("absolute paths are not allowed")
+    // — kirim path relatif persis seperti relPath.
+    const fsPath = relPath
     if (bytes.length === 0) {
       const body = JSON.stringify({ path: fsPath, data_base64: '', overwrite: true, append: false, create_parent: true })
       const { status } = await conn.unaryJson(SERVICE_DAEMON, 'POST', '/fs/write', Buffer.from(body), 20_000)
