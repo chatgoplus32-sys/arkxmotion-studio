@@ -83,6 +83,7 @@ const createNav: NavItem[] = [
   { label: 'Travel Photo', href: '/generate/travel-photo', icon: <Globe className="h-4 w-4" /> },
   { label: 'Auto Content', href: '/generate/auto-content', icon: <LayoutGrid className="h-4 w-4" /> },
   { label: 'Clipper', href: '/tools/clipper', icon: <Scissors className="h-4 w-4" /> },
+  { label: 'Multi Agent', href: '/tools/multi-agent', icon: <Key className="h-4 w-4" />, pro: true },
 ]
 
 const audioNav: NavItem[] = [

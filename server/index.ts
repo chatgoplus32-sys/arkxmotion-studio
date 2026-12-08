@@ -38,6 +38,7 @@ import notificationsRoutes from './routes/notifications.js'
 import { startQueueWorker } from './lib/queueWorker.js'
 import runninghubWalletRoutes from './routes/runninghubWallet.js'
 import clipperWalletRoutes from './routes/clipperWallet.js'
+import maamRoutes from './routes/maam.js'
 import publicPricingRoutes from './routes/publicPricing.js'
 import publicStatsRoutes from './routes/publicStats.js'
 import publicCreatepulseRoutes from './routes/publicCreatepulse.js'
@@ -212,6 +213,7 @@ app.use('/api/generation-jobs', generationJobsRoutes)
 app.use('/api/notifications', notificationsRoutes)
 app.use('/api/runninghub-wallet', runninghubWalletRoutes)
 app.use('/api/clipper-wallet', clipperWalletRoutes)
+app.use('/api/maam', maamRoutes)
 app.use('/api/runninghub', runninghubDailyClaimRoutes)
 app.use('/api/chatgpt', chatgptRoutes)
 app.use('/api/dola', publicDolaRoutes)

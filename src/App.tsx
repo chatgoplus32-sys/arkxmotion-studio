@@ -89,6 +89,7 @@ const SeaviTopupPage = lazyWithRetry(() => import('@/pages/SeaviTopup'))
 const PosBotTopupPage = lazyWithRetry(() => import('@/pages/PosBotTopup'))
 const RunningHubTopupPage = lazyWithRetry(() => import('@/pages/RunningHubTopup'))
 const ClipperToolPage = lazyWithRetry(() => import('@/pages/ClipperTool'))
+const MultiAgentPage = lazyWithRetry(() => import('@/pages/MultiAgent'))
 const ClipperTopupPage = lazyWithRetry(() => import('@/pages/ClipperTopup'))
 const ManualTopupPage = lazyWithRetry(() => import('@/pages/ManualTopup'))
 const SaldoLayananPage = lazyWithRetry(() => import('@/pages/SaldoLayanan'))
@@ -354,6 +355,8 @@ export default function App() {
                         <Route path="/topup/posbot" element={<PosBotTopupPage />} />
                         <Route path="/topup/runninghub" element={<RunningHubTopupPage />} />
                         <Route path="/tools/clipper" element={<ClipperToolPage />} />
+                        <Route path="/tools/multi-agent" element={<ProRoute><MultiAgentPage /></ProRoute>} />
+                        <Route path="/tools/maam" element={<ProRoute><MultiAgentPage /></ProRoute>} />
                         <Route path="/topup/clipper" element={<ClipperTopupPage />} />
                         <Route path="/topup/manual" element={<ManualTopupPage />} />
                         {/* Token Bank belum aktif: tautan lama diarahkan ke Saldo Layanan. */}

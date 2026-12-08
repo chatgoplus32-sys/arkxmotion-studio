@@ -2,6 +2,7 @@
 export interface RouteInfo {
   label: string
   section: string
+  proOnly?: boolean
 }
 
 const SECTIONS: Record<string, string> = {
@@ -13,7 +14,7 @@ const SECTIONS: Record<string, string> = {
   'quick-start': 'Utama',
 }
 
-const LABELS: Record<string, [string, string]> = {
+const LABELS: Record<string, [string, string, boolean?]> = {
   '/dashboard': ['Dashboard', 'Utama'],
   '/hasil': ['Hasil Saya', 'Utama'],
   '/queue': ['Antrean Generate', 'Utama'],
@@ -31,6 +32,8 @@ const LABELS: Record<string, [string, string]> = {
   '/tools/second-brain': ['Second Brain', 'Lainnya'],
   '/tools/clip-genius': ['Clip Genius', 'Lainnya'],
   '/tools/clipper': ['Clipper', 'Lainnya'],
+  '/tools/multi-agent': ['Multi Agent', 'Buat', true],
+  '/tools/maam': ['Multi Agent', 'Buat', true],
   '/tools/weavy-bridge': ['Weavy Bridge', 'Lainnya'],
   '/manage/routing': ['Routing Provider', 'Pengaturan'],
   '/generate/motion': ['Motion Control', 'Buat'],
@@ -93,7 +96,7 @@ function prettify(segment: string): string {
 
 export function getRouteInfo(pathname: string): RouteInfo {
   const exact = LABELS[pathname]
-  if (exact) return { label: exact[0], section: exact[1] }
+  if (exact) return { label: exact[0], section: exact[1], proOnly: exact[2] }
 
   const parts = pathname.split('/').filter(Boolean)
   const first = parts[0] ?? ''

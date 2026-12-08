@@ -8,6 +8,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SIDEBAR = readFileSync(path.join(ROOT, 'src/components/layout/Sidebar.tsx'), 'utf8')
 const PALETTE = readFileSync(path.join(ROOT, 'src/components/layout/CommandPalette.tsx'), 'utf8')
 const LANDING = readFileSync(path.join(ROOT, 'src/pages/LandingPage.tsx'), 'utf8')
+const ROUTE_META = readFileSync(path.join(ROOT, 'src/lib/routeMeta.ts'), 'utf8')
 
 /**
  * Menu yang sudah dihapus atas permintaan operator. Guard ini mencegah commit
@@ -66,4 +67,14 @@ test('landing page tidak boleh mempromosikan fitur yang sudah dihapus', () => {
       `Landing masih menautkan "${item.href}"`,
     )
   }
+})
+
+test('menu Multi Agent terdaftar sebagai Pro di sidebar, palette, dan metadata', () => {
+  assert.ok(SIDEBAR.includes("label: 'Multi Agent'"))
+  assert.ok(SIDEBAR.includes("href: '/tools/multi-agent'"))
+  assert.ok(SIDEBAR.includes('pro: true'))
+  assert.ok(PALETTE.includes("route: '/tools/multi-agent'"))
+  assert.ok(PALETTE.includes('proOnly: true'))
+  assert.ok(ROUTE_META.includes("'/tools/multi-agent': ['Multi Agent', 'Buat', true]"))
+  assert.ok(ROUTE_META.includes("'/tools/maam': ['Multi Agent', 'Buat', true]"))
 })
