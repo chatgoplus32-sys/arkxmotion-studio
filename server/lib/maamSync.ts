@@ -1,0 +1,119 @@
+import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from 'node:crypto'
+import db from '../db.js'
+import { ensureMaamTables } from './maamDb.js'
+
+ensureMaamTables()
+
+const MAGIC = 'MAAM_SYNC'
+const VERSION = 1
+const ITERATIONS = 120_000
+const MAX_BYTES = 16 * 1024 * 1024
+
+function key(passphrase: string, salt: Buffer): Buffer {
+  return pbkdf2Sync(passphrase, salt, ITERATIONS, 32, 'sha256')
+}
+
+interface BundlePayload {
+  accounts: Record<string, unknown>[]
+  secrets: Record<string, unknown>[]
+  groups: Record<string, unknown>[]
+  messages: Record<string, unknown>[]
+}
+
+export async function exportMaamBundle(
+  userId: number,
+  passphrase: string,
+  _options?: { includeProxy?: boolean },
+): Promise<{ filename: string; bytes: Buffer; accountCount: number }> {
+  if (String(passphrase).length < 4) throw new Error('Passphrase minimal 4 karakter')
+  const payload: BundlePayload = {
+    accounts: db.prepare('SELECT * FROM maam_accounts WHERE user_id = ?').all(userId) as Record<string, unknown>[],
+    secrets: db.prepare('SELECT user_id, account_id, kind, ciphertext, iv, auth_tag, fingerprint FROM maam_secrets WHERE user_id = ?')
+      .all(userId) as Record<string, unknown>[],
+    groups: db.prepare('SELECT * FROM maam_groups WHERE user_id = ?').all(userId) as Record<string, unknown>[],
+    messages: db.prepare('SELECT group_id, role, text FROM maam_messages WHERE user_id = ?').all(userId) as Record<string, unknown>[],
+  }
+  const salt = randomBytes(16)
+  const nonce = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key(passphrase, salt), nonce)
+  const plaintext = Buffer.from(JSON.stringify(payload), 'utf8')
+  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()])
+  const envelope = {
+    magic: MAGIC,
+    version: VERSION,
+    kdf: 'pbkdf2-sha256',
+    iterations: ITERATIONS,
+    cipher: 'aes-256-gcm',
+    createdAtMs: Date.now(),
+    sourcePlatform: 'web',
+    accountCount: payload.accounts.length,
+    salt: salt.toString('base64'),
+    nonce: nonce.toString('base64'),
+    authTag: cipher.getAuthTag().toString('base64'),
+    ciphertext: ciphertext.toString('base64'),
+  }
+  return {
+    filename: `arkxmotion-maam-${Date.now()}.maam`,
+    bytes: Buffer.from(JSON.stringify(envelope), 'utf8'),
+    accountCount: payload.accounts.length,
+  }
+}
+
+export async function importMaamBundle(
+  userId: number,
+  bytes: Buffer,
+  passphrase: string,
+): Promise<{ accounts: number; groups: number; conflicts: string[] }> {
+  if (bytes.length > MAX_BYTES) throw new Error('Ukuran bundle melebihi batas 16 MB')
+  let envelope: any
+  try { envelope = JSON.parse(bytes.toString('utf8')) } catch { throw new Error('Bundle tidak valid') }
+  if (envelope?.magic !== MAGIC || envelope?.version !== VERSION || envelope?.cipher !== 'aes-256-gcm') {
+    throw new Error('Bundle tidak dikenal')
+  }
+  if (envelope.iterations < 10_000 || envelope.iterations > 1_000_000) throw new Error('Iterations tidak valid')
+  const salt = Buffer.from(envelope.salt, 'base64')
+  const nonce = Buffer.from(envelope.nonce, 'base64')
+  const decipher = createDecipheriv('aes-256-gcm', key(passphrase, salt), nonce)
+  decipher.setAuthTag(Buffer.from(envelope.authTag, 'base64'))
+  let payload: BundlePayload
+  try {
+    const plain = Buffer.concat([
+      decipher.update(Buffer.from(envelope.ciphertext, 'base64')),
+      decipher.final(),
+    ])
+    payload = JSON.parse(plain.toString('utf8'))
+  } catch {
+    throw new Error('Passphrase salah atau bundle rusak')
+  }
+
+  const conflicts: string[] = []
+  let accounts = 0
+  db.transaction(() => {
+    for (const a of payload.accounts) {
+      const uuid = String(a.uuid || '')
+      if (uuid && db.prepare('SELECT 1 FROM maam_accounts WHERE user_id = ? AND uuid = ?').get(userId, uuid)) {
+        conflicts.push(uuid)
+        continue
+      }
+      const result = db.prepare(
+        `INSERT INTO maam_accounts (user_id, provider, alias, uuid, status_auth, quota_json, cookie_expiry, proxy_url, proxy_pool_id, lightweight_chat, active_agent)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        userId, String(a.provider), String(a.alias), uuid, String(a.status_auth || 'unknown'),
+        a.quota_json == null ? null : String(a.quota_json), a.cookie_expiry == null ? null : String(a.cookie_expiry),
+        a.proxy_url == null ? null : String(a.proxy_url), a.proxy_pool_id == null ? null : Number(a.proxy_pool_id),
+        Number(a.lightweight_chat || 0), a.active_agent == null ? null : String(a.active_agent),
+      )
+      const newId = Number(result.lastInsertRowid)
+      accounts++
+      for (const s of payload.secrets.filter((x) => Number(x.account_id) === Number(a.id))) {
+        db.prepare(
+          `INSERT INTO maam_secrets (user_id, account_id, kind, ciphertext, iv, auth_tag, fingerprint)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).run(userId, newId, String(s.kind), String(s.ciphertext), String(s.iv), String(s.auth_tag), String(s.fingerprint || ''))
+      }
+    }
+  })()
+
+  return { accounts, groups: payload.groups.length, conflicts }
+}
