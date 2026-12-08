@@ -103,7 +103,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [showSearch, setShowSearch] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [busy, setBusy] = useState(false)
-  const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string } | null>(null)
+  const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string; text?: string } | null>(null)
   const [attachments, setAttachments] = useState<MaamAttachmentRef[]>([])
   const scrollRef = useRef<HTMLDivElement | null>(null)
 
@@ -293,7 +293,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
             alias: who.alias, provider: who.provider, text: e.text!, at: new Date().toISOString(),
           }])
         }
-        if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId })
+        if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId, text: e.text })
       })
       setAttachments([])
     } catch (e) {
@@ -557,7 +557,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
 
         {pendingApproval && (
           <div className="mx-3 mt-2 flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
-            <span className="flex-1">Anggota grup menunggu persetujuan untuk melanjutkan.</span>
+            <span className="flex-1">Menunggu persetujuan{pendingApproval.text ? `: ${pendingApproval.text}` : ''} untuk melanjutkan.</span>
             <Button size="sm" onClick={async () => { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'approve'); setPendingApproval(null) }}>
               Setujui
             </Button>
