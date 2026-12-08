@@ -54,6 +54,19 @@ export function ensureMaamTables(): void {
     )
   `)
 
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS maam_oauth_states (
+      state TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      provider TEXT NOT NULL,
+      account_id INTEGER,
+      code_verifier TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    )
+  `)
+
   db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_accounts_user ON maam_accounts(user_id)`)
   db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_accounts_user_provider ON maam_accounts(user_id, provider)`)
   db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_secrets_account ON maam_secrets(account_id)`)

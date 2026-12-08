@@ -4,12 +4,13 @@ import { maamEnabled } from '../lib/maamConfig.js'
 import {
   createMaamAccount,
   deleteMaamAccount,
-  getMaamCredentials,
   listMaamAccounts,
   saveMaamSecret,
   updateMaamAccount,
 } from '../lib/maamAccounts.js'
 import type { MaamProvider } from '../lib/maamTypes.js'
+import { dotPkce, exchangeDotCode, verifyDotState } from '../lib/maamProtocols/dot.js'
+import db from '../db.js'
 
 const router = Router()
 
@@ -20,13 +21,6 @@ router.use((_req: Request, res: Response, next) => {
   if (!maamEnabled()) return res.status(404).json({ error: 'Not found' })
   next()
 })
-router.use(authenticateToken)
-
-function userId(req: AuthRequest): number {
-  const id = req.user?.id
-  if (!id) throw new Error('Unauthorized')
-  return id
-}
 
 function fail(res: Response, error: unknown): Response {
   if (error instanceof Error && error.message === 'not found') {
@@ -39,10 +33,52 @@ function fail(res: Response, error: unknown): Response {
   return res.status(500).json({ error: 'Internal server error' })
 }
 
+function ownedCheck(userId: number, accountId: number): void {
+  const row = db.prepare('SELECT 1 FROM maam_accounts WHERE id = ? AND user_id = ?')
+    .get(accountId, userId)
+  if (!row) throw new Error('not found')
+}
+
+/** Callback tidak memakai Bearer: identitas dibuktikan oleh state yang disimpan server. */
+router.get('/oauth/:provider/callback', async (req: Request, res: Response) => {
+  try {
+    const provider = String(req.params.provider || '')
+    const state = String(req.query.state || '')
+    const code = String(req.query.code || '')
+    if (!verifyDotState(state) || !code) return res.status(400).send('State OAuth tidak valid atau kadaluarsa')
+    const row = db.prepare('SELECT * FROM maam_oauth_states WHERE state = ?').get(state) as {
+      user_id: number
+      provider: string
+      account_id: number
+      code_verifier: string
+    } | undefined
+    db.prepare('DELETE FROM maam_oauth_states WHERE state = ?').run(state)
+    if (!row || row.provider !== provider) return res.status(400).send('State OAuth tidak cocok')
+    if (provider === 'dot') {
+      const tokens = await exchangeDotCode(code, row.code_verifier)
+      await saveMaamSecret(row.user_id, row.account_id, 'oauth', JSON.stringify({
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        expiresAt: Date.now() + 3600_000,
+      }))
+    } else {
+      await saveMaamSecret(row.user_id, row.account_id, 'token', code)
+    }
+    res.redirect('/tools/multi-agent?oauth=ok')
+  } catch (e) { fail(res, e) }
+})
+
+router.use(authenticateToken)
+
+function userId(req: AuthRequest): number {
+  const id = req.user?.id
+  if (!id) throw new Error('Unauthorized')
+  return id
+}
+
 router.get('/state', async (req: AuthRequest, res: Response) => {
   try {
-    const accounts = await listMaamAccounts(userId(req))
-    res.json({ enabled: true, accounts })
+    res.json({ enabled: true, accounts: await listMaamAccounts(userId(req)) })
   } catch (e) { fail(res, e) }
 })
 
@@ -93,19 +129,45 @@ router.post('/accounts/:id/secrets', async (req: AuthRequest, res: Response) => 
     }
     const value = String(req.body?.value || '')
     if (!value) return res.status(400).json({ error: 'Nilai secret kosong' })
-    await saveMaamSecret(userId(req), Number(req.params.id), kind as typeof SECRET_KINDS[number], value)
-    await getMaamCredentials(userId(req), Number(req.params.id)) // pastikan bisa didekripsi
+    const id = Number(req.params.id)
+    ownedCheck(userId(req), id)
+    await saveMaamSecret(userId(req), id, kind as typeof SECRET_KINDS[number], value)
     res.json({ ok: true })
+  } catch (e) { fail(res, e) }
+})
+
+router.get('/oauth/:provider/start', (req: AuthRequest, res: Response) => {
+  try {
+    const provider = String(req.params.provider || '')
+    if (!['hark', 'cue', 'dot'].includes(provider)) {
+      return res.status(400).json({ error: 'Provider OAuth tidak dikenal' })
+    }
+    const accountId = Number(req.query.account_id || 0)
+    if (!accountId) return res.status(400).json({ error: 'account_id wajib diisi' })
+    ownedCheck(userId(req), accountId)
+    const { verifier, challenge, state } = dotPkce()
+    db.prepare(
+      'INSERT INTO maam_oauth_states (state, user_id, provider, account_id, code_verifier, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(state, userId(req), provider, accountId, verifier, Date.now() + 10 * 60 * 1000)
+
+    if (provider === 'dot') {
+      const clientId = process.env.MAAM_DOT_CLIENT_ID || 'app_EMoamEEZEWlj'
+      const redirect = encodeURIComponent(`${process.env.APP_URL || ''}/api/maam/oauth/dot/callback`)
+      return res.redirect(
+        `https://auth.openai.com/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}` +
+        `&redirect_uri=${redirect}&state=${state}&code_challenge=${challenge}&code_challenge_method=S256`,
+      )
+    }
+    const official = provider === 'cue' ? 'https://cue.im/login' : 'https://app.hark.com/login'
+    res.redirect(`${official}?state=${encodeURIComponent(state)}`)
   } catch (e) { fail(res, e) }
 })
 
 router.post('/accounts/:id/test', async (req: AuthRequest, res: Response) => {
   try {
-    const account = await listMaamAccounts(userId(req))
-    if (!account.some((a) => a.id === Number(req.params.id))) {
-      return res.status(404).json({ error: 'Not found' })
-    }
-    res.json({ auth: 'unknown', note: 'Protocol adapter belum terpasang' })
+    const id = Number(req.params.id)
+    ownedCheck(userId(req), id)
+    res.json({ auth: 'unknown', note: 'Protocol adapter belum tersambung ke UI' })
   } catch (e) { fail(res, e) }
 })
 
