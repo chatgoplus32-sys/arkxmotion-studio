@@ -12,8 +12,11 @@
 //  2. Kuota diambil lewat Next.js server action `fetchSubscriptionAction`
 //     (POST https://muse.ai/ dengan header `next-action: <id>` dan body
 //     `[{"includeAgreement":true}]`). Action id bawaan di bawah bisa basi
-//     sewaktu-waktu; kalau gagal, id baru dicari dengan memindai
-//     /_next/static/*.js (fallback yang sama dipakai MAAM).
+//     sewaktu-waktu (balasan 409 "Server Action unavailable."); kalau gagal,
+//     id baru dicari dengan memindai SEMUA script homepage lalu referensi
+//     chunk lazy-nya (chunk Settings tidak lagi termuat di homepage —
+//     build lama yang membatasi 12 script pertama kini selalu gagal),
+//     lalu di-cache di memori seperti MAAM desktop.
 //  3. Respons RSC dipindai per baris untuk objek `subscription.usage`
 //     (percentUsed, quotaStatus, resetsAt, topupBalance/Total).
 //
@@ -26,6 +29,9 @@ const MUSE_ORIGIN = () => providerBase('muse', 'https://muse.ai')
 
 /** Action id bawaan dari MAAM — bisa basi; ada fallback discovery. */
 const DEFAULT_MUSE_SUB_ACTION_ID = '40e0249eeae158685b6a8d0c3b203f53dd4f2c7d63'
+
+/** ID hasil discovery terakhir yang berhasil — dipakai ulang antar-panggilan. */
+let cachedSubActionId: string | null = null
 
 const REQUEST_TIMEOUT_MS = 15_000
 
@@ -241,38 +247,90 @@ export function extractMuseSubActionIdFromScript(js: string): string | null {
   return null
 }
 
+/** Semua path script yang direferensikan HTML (urutan kemunculan, dedup). */
+function extractScriptPaths(html: string): string[] {
+  const out: string[] = []
+  for (const m of html.matchAll(/\/_next\/static\/[^"'\s]+\.js/g)) {
+    if (!out.includes(m[0])) out.push(m[0])
+  }
+  return out
+}
+
+/** Referensi chunk lazy di teks script, dinormalisasi ke path immutable penuh. */
+function chunkRefsFromText(text: string): string[] {
+  const out: string[] = []
+  for (const m of text.matchAll(/\/_next\/static\/immutable\/chunks\/[^"'\s]+\.js/g)) {
+    if (!out.includes(m[0])) out.push(m[0])
+  }
+  for (const m of text.matchAll(/chunks\/[A-Za-z0-9_.\-]+\.js/g)) {
+    const full = `/_next/static/immutable/${m[0]}`
+    if (!out.includes(full)) out.push(full)
+  }
+  return out
+}
+
+/**
+ * Pindai daftar path script (paralel terbatas, berhenti saat ketemu) untuk
+ * registrasi `fetchSubscriptionAction`. `onScript` dipanggil per script
+ * yang berhasil diambil untuk mengumpulkan referensi chunk berikutnya.
+ */
+async function scanScriptPaths(
+  fetchFn: FetchFn,
+  paths: string[],
+  onScript?: (text: string) => void,
+): Promise<string | null> {
+  let found: string | null = null
+  let idx = 0
+  const worker = async () => {
+    while (!found) {
+      const cur = idx++
+      if (cur >= paths.length) return
+      try {
+        const res = await fetchFn(`${MUSE_ORIGIN()}${paths[cur]}`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+        if (!res.ok) continue
+        const text = await res.text()
+        onScript?.(text)
+        const id = extractMuseSubActionIdFromScript(text)
+        if (id) found = id
+      } catch {
+        // Lanjut ke script berikutnya.
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(6, paths.length) }, worker))
+  return found
+}
+
+/**
+ * Discovery dua fase:
+ *  1. semua script di HTML homepage (build terkini memuat >100, dan chunk
+ *     di luar 12 pertama tidak boleh dilewatkan);
+ *  2. referensi chunk lazy dari script-script itu — chunk Settings kini
+ *     lazy-loaded dan hanya dirujuk dari runtime (`chunks/<file>.js`),
+ *     diprioritaskan dari script pemuat `preloadHatchSettingsData`.
+ */
 async function discoverMuseSubActionId(fetchFn: FetchFn): Promise<string | null> {
   let html: string
   try {
     const res = await fetchFn(`${MUSE_ORIGIN()}/`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+    if (!res.ok) return null
     html = await res.text()
   } catch {
     return null
   }
-  const scriptPaths: string[] = []
-  let rest = html
-  for (;;) {
-    const idx = rest.indexOf('/_next/static/')
-    if (idx === -1) break
-    const sub = rest.slice(idx)
-    const end = sub.search(/["']/)
-    if (end === -1) break
-    const path = sub.slice(0, end)
-    if (path.endsWith('.js') && !scriptPaths.includes(path)) scriptPaths.push(path)
-    if (scriptPaths.length >= 12) break
-    rest = sub.slice(end)
-  }
-  for (const path of scriptPaths) {
-    try {
-      const res = await fetchFn(`${MUSE_ORIGIN()}${path}`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      const js = await res.text()
-      const id = extractMuseSubActionIdFromScript(js)
-      if (id) return id
-    } catch {
-      // Lanjut ke script berikutnya.
+  const homePaths = extractScriptPaths(html).slice(0, 200)
+  const seen = new Set(homePaths)
+  const priorityRefs: string[] = []
+  const extraRefs: string[] = []
+  const fromHome = await scanScriptPaths(fetchFn, homePaths, (text) => {
+    const bucket = text.includes('preloadHatchSettingsData') ? priorityRefs : extraRefs
+    for (const r of chunkRefsFromText(text)) {
+      if (!seen.has(r) && !bucket.includes(r)) bucket.push(r)
     }
-  }
-  return null
+  })
+  if (fromHome) return fromHome
+  const candidates = [...priorityRefs, ...extraRefs].filter((p, i, arr) => arr.indexOf(p) === i).slice(0, 600)
+  return scanScriptPaths(fetchFn, candidates)
 }
 
 async function postMuseSubAction(fetchFn: FetchFn, actionId: string): Promise<MuseQuotaDetail | null> {
@@ -336,10 +394,12 @@ export async function fetchMuseSubscription(
     }
   }
   try {
-    let quota = await postMuseSubAction(fetchFn, DEFAULT_MUSE_SUB_ACTION_ID)
+    const firstId = cachedSubActionId ?? DEFAULT_MUSE_SUB_ACTION_ID
+    let quota = await postMuseSubAction(fetchFn, firstId)
     if (!quota) {
       const freshId = await discoverMuseSubActionId(fetchFn)
-      if (freshId && freshId !== DEFAULT_MUSE_SUB_ACTION_ID) {
+      if (freshId && freshId !== firstId) {
+        cachedSubActionId = freshId
         quota = await postMuseSubAction(fetchFn, freshId)
       }
     }
