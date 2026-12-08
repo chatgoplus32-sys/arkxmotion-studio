@@ -59,6 +59,30 @@ export const KIE_IMAGE_MODELS: KieImageModel[] = [
 
 export const KIE_IMAGE_MODEL_IDS: readonly string[] = KIE_IMAGE_MODELS.map((m) => m.model)
 
+/** Tarif fallback (Rp/gambar) bila wallet belum dimuat / tidak membawa harga model. */
+export const KIE_IMAGE_CHARGE_FALLBACK = 1500
+
+/**
+ * Harga (Rp) Edit Image Kie untuk satu model — urutan: harga per model dari
+ * wallet (sudah menerapkan override admin di System Settings) → tarif
+ * default wallet → fallback Rp 1.500. Nilai tidak valid (0/negatif/bukan
+ * angka) dilewati, tidak pernah membuat harga 0 atau crash.
+ */
+export function kieImageModelCharge(
+  wallet: { models?: Record<string, number>; charge?: number } | null | undefined,
+  apiModel: string,
+): number {
+  const perModel = wallet?.models?.[apiModel]
+  if (typeof perModel === 'number' && Number.isFinite(perModel) && perModel > 0) {
+    return Math.round(perModel)
+  }
+  const fallback = wallet?.charge
+  if (typeof fallback === 'number' && Number.isFinite(fallback) && fallback > 0) {
+    return Math.round(fallback)
+  }
+  return KIE_IMAGE_CHARGE_FALLBACK
+}
+
 /** Enum aspect_ratio resmi Seedream image-to-image (docs.kie.ai). */
 export const KIE_IMAGE_ASPECTS = ['1:1', '9:16', '16:9', '3:4', '4:3', '2:3', '3:2'] as const
 export type KieImageAspect = (typeof KIE_IMAGE_ASPECTS)[number]
@@ -67,7 +91,12 @@ export type KieImageAspect = (typeof KIE_IMAGE_ASPECTS)[number]
 export const KIE_IMAGE_QUALITIES = ['basic', 'high'] as const
 export type KieImageQuality = (typeof KIE_IMAGE_QUALITIES)[number]
 
-export const KIE_IMAGE_FORMATS = ['png', 'jpg'] as const
+/**
+ * Format output resmi Seedream (docs.kie.ai contoh Pro memakai "png";
+ * situs referensi memakai png/jpeg). Kie TIDAK menerima "jpg" — live
+ * 2026-12-08 menolak output_format di luar opsi yang diizinkan.
+ */
+export const KIE_IMAGE_FORMATS = ['png', 'jpeg'] as const
 export type KieImageFormat = (typeof KIE_IMAGE_FORMATS)[number]
 
 export const KIE_IMAGE_MAX_PROMPT = 4000
@@ -150,7 +179,14 @@ export function buildKieImagePayload(input: KieImageEditInput): KieImagePayload 
   if (!(KIE_IMAGE_QUALITIES as readonly string[]).includes(quality)) {
     throw new Error(`quality tidak dikenal: ${quality}`)
   }
-  const outputFormat = String(input?.outputFormat || 'png')
+  // "jpg" bukan nilai resmi Kie (hanya png/jpeg) — tolak dengan pesan jelas
+  // supaya tidak pernah terkirim mentah ke upstream (live 2026-12-08: Kie
+  // menolak "output_format is not within the range of allowed options").
+  const rawFormat = String(input?.outputFormat || 'png')
+  if (rawFormat.toLowerCase() === 'jpg') {
+    throw new Error('output_format "jpg" tidak diterima Kie AI — pakai "jpeg"')
+  }
+  const outputFormat = rawFormat
   if (!(KIE_IMAGE_FORMATS as readonly string[]).includes(outputFormat)) {
     throw new Error(`output_format tidak dikenal: ${outputFormat}`)
   }

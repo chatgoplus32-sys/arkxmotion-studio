@@ -671,10 +671,10 @@ export const KIE_TOPUP_MAX = 5000000
 export const KIE_TOPUP_PRESETS = [25000, 50000, 100000, 250000, 500000, 1000000] as const
 
 /**
- * Katalog harga per model Kie AI (Motion Control) — diedit admin lewat menu
- * Harga Token & Wallet. Kunci = id model setelah prefix `kie:` dibuang
- * (providerUnitCharge memakai idModel yang sama). Default: Rp 1.500/generate
- * untuk semua model Motion Control Kie.
+ * Katalog harga per model Kie AI (Motion Control + Edit Gambar) — diedit
+ * admin lewat menu Harga Token & Wallet. Kunci = id model setelah prefix
+ * `kie:` dibuang (providerUnitCharge memakai idModel yang sama). Default:
+ * Rp 1.500/generate untuk semua model Kie.
  */
 export const KIE_MODEL_PRICES: Record<string, number> = {
   // Kling Motion Control via api.kie.ai
@@ -684,6 +684,11 @@ export const KIE_MODEL_PRICES: Record<string, number> = {
   // tetap dipotong tarif flat Rupiah yang sama supaya saldo hasil migrasi
   // 1:1 tidak berubah.
   'aa2-motion': 1500,
+  // Seedream 5.0 image-to-image (Edit Image) — harga per model, bisa diubah
+  // admin lewat Harga Token & Wallet seperti model Motion Control.
+  'seedream/5-pro-image-to-image': 1500,
+  'seedream/5-flash-image-to-image': 1500,
+  'seedream/5-lite-image-to-image': 1500,
 }
 
 /** Tarif default Rp per generate Kie AI (dipakai untuk model yang tidak tercantum). */

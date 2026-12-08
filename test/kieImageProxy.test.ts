@@ -99,7 +99,7 @@ const IMAGE_PAYLOAD = {
     image_urls: ['https://cdn.example/ref.jpg'],
     aspect_ratio: '9:16',
     quality: 'high',
-    output_format: 'jpg',
+    output_format: 'jpeg',
     nsfw_checker: true,
   },
 }
@@ -151,23 +151,27 @@ test('submit: payload tidak sah ditolak 400 sebelum upstream dipanggil', async (
     return new Response(JSON.stringify({ code: 200, data: { taskId: 'task_seedream_x' } }), { status: 200, headers: { 'Content-Type': 'application/json' } })
   })
   try {
-    const bad: Array<[string, any]> = [
+    const bad: Array<[string, any, RegExp?]> = [
       ['aspect di luar enum', { ...IMAGE_PAYLOAD, input: { ...IMAGE_PAYLOAD.input, aspect_ratio: '21:9' } }],
       ['quality di luar enum', { ...IMAGE_PAYLOAD, input: { ...IMAGE_PAYLOAD.input, quality: 'ultra' } }],
       ['format di luar enum', { ...IMAGE_PAYLOAD, input: { ...IMAGE_PAYLOAD.input, output_format: 'webp' } }],
+      // Regresi live 2026-12-08: Kie menolak output_format "jpg" — relay
+      // harus menolaknya 400 dengan pesan jelas sebelum sampai upstream.
+      ['format jpg ditolak Kie', { ...IMAGE_PAYLOAD, input: { ...IMAGE_PAYLOAD.input, output_format: 'jpg' } }, /"jpg" tidak diterima Kie AI.*jpeg/],
       ['prompt kosong', { ...IMAGE_PAYLOAD, input: { ...IMAGE_PAYLOAD.input, prompt: '   ' } }],
       ['tanpa image_urls', { ...IMAGE_PAYLOAD, input: { ...IMAGE_PAYLOAD.input, image_urls: [] } }],
       ['image_urls > 10', { ...IMAGE_PAYLOAD, input: { ...IMAGE_PAYLOAD.input, image_urls: Array.from({ length: 11 }, (_, i) => `https://a.example/${i}.jpg`) } }],
       ['image_urls data URI', { ...IMAGE_PAYLOAD, input: { ...IMAGE_PAYLOAD.input, image_urls: ['data:image/png;base64,AAA'] } }],
       ['image_urls bukan URL', { ...IMAGE_PAYLOAD, input: { ...IMAGE_PAYLOAD.input, image_urls: ['notaurl'] } }],
     ]
-    for (const [nama, payload] of bad) {
+    for (const [nama, payload, pola] of bad) {
       const res = await api('POST', '/api/public/emixkie', {
         body: { action: 'submit', provider: 'kie', apiKey: 'key-member-1', payload },
       })
       assert.equal(res.status, 400, nama)
       assert.equal(res.data.ok, false, nama)
       assert.ok(typeof res.data.error === 'string' && res.data.error.length > 0, nama)
+      if (pola) assert.match(res.data.error, pola, nama)
     }
     assert.equal(upstreamCalls, 0, 'tidak satu pun payload buruk boleh sampai ke upstream')
   } finally {

@@ -137,6 +137,51 @@ test('topup → approve admin → saldo masuk; deduct Rp 1.500 lalu refund menge
   assert.equal(refund.data.balance, top.data.topup.amount_total)
 })
 
+test('balance mengembalikan harga efektif per model Seedream; deduct memakai override admin', async () => {
+  const bal0 = await api('GET', '/api/kie-wallet/balance', { token: userToken })
+  assert.equal(bal0.status, 200)
+  assert.equal(bal0.data.charge, 1500)
+  assert.equal(bal0.data.models['seedream/5-pro-image-to-image'], 1500)
+  assert.equal(bal0.data.models['seedream/5-flash-image-to-image'], 1500)
+  assert.equal(bal0.data.models['seedream/5-lite-image-to-image'], 1500)
+
+  // Admin ubah harga Flash lewat System Settings (PATCH provider-pricing).
+  const patch = await api('PATCH', '/api/admin/provider-pricing', {
+    token: adminToken,
+    body: { provider: 'kie', models: { 'seedream/5-flash-image-to-image': 3000 } },
+  })
+  assert.equal(patch.status, 200)
+  assert.equal(patch.data.pricing.catalog['seedream/5-flash-image-to-image'], 3000)
+
+  // Saldo diisi langsung supaya fokus ke harga, bukan alur topup.
+  // (GET /balance di atas sudah membuat baris kie_balance user ini.)
+  db.prepare(
+    'INSERT INTO kie_balance (user_id, balance) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET balance = excluded.balance',
+  ).run(USER_ID, 10000)
+
+  try {
+    const deductFlash = await api('POST', '/api/kie-wallet/deduct', {
+      token: userToken,
+      body: { model: 'seedream/5-flash-image-to-image', quantity: 1 },
+    })
+    assert.equal(deductFlash.status, 200)
+    assert.equal(deductFlash.data.deducted, 3000)
+
+    // Pro tidak diubah — tetap default Rp 1.500.
+    const deductPro = await api('POST', '/api/kie-wallet/deduct', {
+      token: userToken,
+      body: { model: 'seedream/5-pro-image-to-image', quantity: 1 },
+    })
+    assert.equal(deductPro.status, 200)
+    assert.equal(deductPro.data.deducted, 1500)
+    assert.equal(deductPro.data.balance, 10000 - 3000 - 1500)
+  } finally {
+    // Bersihkan override supaya tes lain di file ini tetap melihat default.
+    const { resetProviderPricing } = await import('../server/lib/providerPricing.js')
+    resetProviderPricing('kie')
+  }
+})
+
 test('deduct ditolak bila saldo kurang; topup di bawah minimum ditolak', async () => {
   const deduct = await api('POST', '/api/kie-wallet/deduct', {
     token: userToken,

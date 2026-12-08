@@ -15,7 +15,7 @@ import { FREEBEAT_IMAGE_MODELS, buildFreebeatImageItem, createFreebeatImageBatch
 import { chargeSeaviWallet, refundSeaviWallet, fetchSeaviWallet } from '@/lib/seaviWallet'
 import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRemainingLabel, nexabotFreeForModel, nexabotPreferServerKey, NEXABOT_PRICE_FALLBACK, type NexabotWallet } from '@/lib/nexabotWallet'
 import { fetchKieWallet, chargeKieWallet, refundKieWallet, kiePreferServerKey, type KieWallet } from '@/lib/kieWallet'
-import { KIE_IMAGE_MODELS, KIE_IMAGE_ASPECTS, KIE_IMAGE_QUALITIES, KIE_IMAGE_FORMATS, augmentKieImageEditPrompt, buildKieImagePayload, uploadKieImageReference, submitKieImageTask, pollKieImageTask } from '@/lib/kieImage'
+import { KIE_IMAGE_MODELS, KIE_IMAGE_ASPECTS, KIE_IMAGE_QUALITIES, KIE_IMAGE_FORMATS, augmentKieImageEditPrompt, buildKieImagePayload, kieImageModelCharge, uploadKieImageReference, submitKieImageTask, pollKieImageTask } from '@/lib/kieImage'
 import { formatRp } from '@/lib/payment'
 import { normalizeImage } from '@/lib/roboneo'
 import { addBgLog, getLogs, addResult, removeResult, persistResultToR2, clearLogs as clearBgLogs, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
@@ -271,6 +271,9 @@ export default function EditImagePage() {
   const kieServerReady = !!kieWallet?.server_key?.available
   // Jalur server dipakai hanya bila member tidak membawa API key Kie sendiri.
   const kieUseServer = kieWallet ? kiePreferServerKey(kieWallet, hasActiveKey) : false
+  // Tarif (Rp) model Kie yang dipilih — harga per model dari wallet (override
+  // admin System Settings sudah diterapkan), fallback tarif default.
+  const kieChargeNow = kieImageModelCharge(kieWallet, currentModel?.apiModel || '')
   const nbFreeForCurrentModel = provider === 'nexabot' && nexabotFreeForModel(nbWallet, currentModel?.apiModel)
 
   const addLog = (msg: string, level: 'debug' | 'info' | 'warn' | 'error' | 'success' = 'info') => {
@@ -441,7 +444,7 @@ export default function EditImagePage() {
       return
     }
     // Kie AI: saldo dipotong di muka (server yang memutuskan harga).
-    if (provider === 'kie' && user?.role !== 'admin' && kieWallet && kieUseServer && (kieWallet.balance < (kieWallet.charge ?? 1500))) {
+    if (provider === 'kie' && user?.role !== 'admin' && kieWallet && kieUseServer && (kieWallet.balance < kieChargeNow)) {
       addToast(`Saldo Kie AI tidak cukup (${formatRp(kieWallet.balance)}). Top up di halaman Top Up Kie AI.`, 'error')
       return
     }
@@ -1279,7 +1282,7 @@ export default function EditImagePage() {
                             : provider === 'seavi'
                               ? `${m.label} — ${getSeaviSpec((m as any).apiModel || '')?.tokens ?? (m as any).cr ?? 1} token`
                               : provider === 'kie'
-                                ? `${m.label} — ${formatRp(kieWallet?.charge ?? 1500)}/gambar`
+                                ? `${m.label} — ${formatRp(kieImageModelCharge(kieWallet, (m as any).apiModel || ''))}/gambar`
                                 : `${m.label} — $${((m as any).cr / 1000).toFixed(3)}`,
                     }
                   })}
@@ -1453,7 +1456,7 @@ export default function EditImagePage() {
                   ) : provider === 'kie' ? (
                     <>
                       <div>• 🖼️ <b>Edit gambar</b> — upload 1 foto referensi, tulis perintah editnya</div>
-                      <div>• 💰 {formatRp(kieWallet?.charge ?? 1500)}/gambar dari saldo Kie AI{kieServerReady ? ' (kunci server)' : ' — atau gratis pakai API key Kie AI sendiri'}</div>
+                      <div>• 💰 {formatRp(kieChargeNow)}/gambar dari saldo Kie AI{kieServerReady ? ' (kunci server)' : ' — atau gratis pakai API key Kie AI sendiri'}</div>
                       <div>• ⚡ Seedream 5.0 — Pro (presisi), Flash (cepat), Lite (ringan); async, hasil beberapa menit</div>
                     </>
                   ) : (
@@ -1493,7 +1496,7 @@ export default function EditImagePage() {
                 )}
                 {provider === 'kie' && !hasActiveKey && kieServerReady && (
                   <div className="text-[11px] text-blue-400 bg-blue-500/10 rounded-lg p-2 border border-blue-500/20">
-                    Generate memakai <b>kunci Kie AI milik server</b> — {formatRp(kieWallet?.charge ?? 1500)}/gambar dari saldo Kie AI. Top up di halaman Top Up Kie AI.
+                    Generate memakai <b>kunci Kie AI milik server</b> — {formatRp(kieChargeNow)}/gambar dari saldo Kie AI. Top up di halaman Top Up Kie AI.
                   </div>
                 )}
               </div>

@@ -56,7 +56,7 @@ const KIE_IMAGE_EDIT_MODELS: readonly string[] = [
 ]
 const KIE_IMAGE_ASPECTS: readonly string[] = ['1:1', '9:16', '16:9', '3:4', '4:3', '2:3', '3:2']
 const KIE_IMAGE_QUALITIES: readonly string[] = ['basic', 'high']
-const KIE_IMAGE_FORMATS: readonly string[] = ['png', 'jpg']
+const KIE_IMAGE_FORMATS: readonly string[] = ['png', 'jpeg']
 
 /**
  * Validasi payload edit gambar Kie AI (Seedream 5.0 image-to-image, dokumen
@@ -88,8 +88,15 @@ function kieImageEditError(payload: any): string | null {
   if (input.quality != null && !KIE_IMAGE_QUALITIES.includes(String(input.quality))) {
     return `quality tidak dikenal: ${input.quality}`
   }
-  if (input.output_format != null && !KIE_IMAGE_FORMATS.includes(String(input.output_format))) {
-    return `output_format tidak dikenal: ${input.output_format}`
+  if (input.output_format != null) {
+    // "jpg" bukan nilai resmi Kie (hanya png/jpeg) — tolak dengan pesan
+    // jelas (live 2026-12-08: Kie menolak output_format "jpg").
+    if (String(input.output_format).toLowerCase() === 'jpg') {
+      return 'output_format "jpg" tidak diterima Kie AI — pakai "jpeg"'
+    }
+    if (!KIE_IMAGE_FORMATS.includes(String(input.output_format))) {
+      return `output_format tidak dikenal: ${input.output_format}`
+    }
   }
   return null
 }

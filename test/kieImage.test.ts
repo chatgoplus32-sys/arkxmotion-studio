@@ -8,6 +8,7 @@ import {
   augmentKieImageEditPrompt,
   buildKieImagePayload,
   extractKieImageUrl,
+  kieImageModelCharge,
   sanitizeKieImageError,
   submitKieImageTask,
   pollKieImageTask,
@@ -26,7 +27,38 @@ test('katalog: 3 model Seedream 5.0 dengan slug persis dokumen Kie AI', () => {
   assert.equal(new Set(KIE_IMAGE_MODELS.map((m) => m.key)).size, 3)
   assert.deepEqual([...KIE_IMAGE_ASPECTS], ['1:1', '9:16', '16:9', '3:4', '4:3', '2:3', '3:2'])
   assert.deepEqual([...KIE_IMAGE_QUALITIES], ['basic', 'high'])
-  assert.deepEqual([...KIE_IMAGE_FORMATS], ['png', 'jpg'])
+  assert.deepEqual([...KIE_IMAGE_FORMATS], ['png', 'jpeg'])
+})
+
+test('kieImageModelCharge: harga per model dari wallet, fallback default, fallback Rp 1.500', () => {
+  const wallet = {
+    charge: 1500,
+    models: {
+      'seedream/5-pro-image-to-image': 2000,
+      'seedream/5-flash-image-to-image': 3000,
+    },
+  }
+  assert.equal(kieImageModelCharge(wallet, 'seedream/5-pro-image-to-image'), 2000)
+  assert.equal(kieImageModelCharge(wallet, 'seedream/5-flash-image-to-image'), 3000)
+  // Lite tidak ada di models → tarif default wallet.
+  assert.equal(kieImageModelCharge(wallet, 'seedream/5-lite-image-to-image'), 1500)
+  // Wallet belum dimuat / rusak → fallback Rp 1.500, tidak crash.
+  assert.equal(kieImageModelCharge(null, 'seedream/5-pro-image-to-image'), 1500)
+  assert.equal(kieImageModelCharge(undefined, 'seedream/5-pro-image-to-image'), 1500)
+  assert.equal(kieImageModelCharge({}, 'seedream/5-pro-image-to-image'), 1500)
+  assert.equal(
+    kieImageModelCharge({ models: { 'seedream/5-pro-image-to-image': 0 } }, 'seedream/5-pro-image-to-image'),
+    1500,
+  )
+  assert.equal(
+    kieImageModelCharge(
+      { models: { 'seedream/5-pro-image-to-image': -50 }, charge: Number.NaN },
+      'seedream/5-pro-image-to-image',
+    ),
+    1500,
+  )
+  // Charge default wallet yang sudah diubah admin dipakai bila model tak tercantum.
+  assert.equal(kieImageModelCharge({ charge: 2500 }, 'seedream/5-pro-image-to-image'), 2500)
 })
 
 test('buildKieImagePayload: bentuk createTask persis dokumen + default', () => {
@@ -52,12 +84,27 @@ test('buildKieImagePayload: bentuk createTask persis dokumen + default', () => {
     imageUrls: ['https://a.example/1.png', 'https://a.example/2.png'],
     aspectRatio: '9:16',
     quality: 'high',
-    outputFormat: 'jpg',
+    outputFormat: 'jpeg',
   })
   assert.equal(p2.input.aspect_ratio, '9:16')
   assert.equal(p2.input.quality, 'high')
-  assert.equal(p2.input.output_format, 'jpg')
+  assert.equal(p2.input.output_format, 'jpeg')
   assert.equal(p2.input.image_urls.length, 2)
+})
+
+test('buildKieImagePayload: menolak "jpg" dengan error jelas (Kie hanya terima png/jpeg)', () => {
+  const ok = {
+    model: 'seedream/5-pro-image-to-image',
+    prompt: 'Buat pakai kacamata',
+    imageUrls: ['https://cdn.example/ref.jpg'],
+  }
+  assert.throws(
+    () => buildKieImagePayload({ ...ok, outputFormat: 'jpg' }),
+    /"jpg" tidak diterima Kie AI.*jpeg/,
+  )
+  // 'jpeg' diterima; default tetap 'png'.
+  assert.equal(buildKieImagePayload({ ...ok, outputFormat: 'jpeg' }).input.output_format, 'jpeg')
+  assert.equal(buildKieImagePayload({ ...ok }).input.output_format, 'png')
 })
 
 test('buildKieImagePayload: menolak input tidak sah sebelum kredit terpakai', () => {
@@ -154,7 +201,7 @@ test('submitKieImageTask: mengirim payload lengkap ke proxy; taskId kembali', as
       imageUrls: ['https://cdn.example/ref.jpg'],
       aspectRatio: '9:16',
       quality: 'high',
-      outputFormat: 'jpg',
+      outputFormat: 'jpeg',
     })
     const taskId = await submitKieImageTask('key-member', payload)
     assert.equal(taskId, 'task_seedream_1')
