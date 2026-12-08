@@ -1,0 +1,333 @@
+/**
+ * Kie AI — Edit Gambar (Seedream 5.0 image-to-image).
+ *
+ * Kontrak terverifikasi dari dokumentasi resmi Kie AI (Des 2026) dan
+ * implementasi rujukan (situs alat-ajaib):
+ *   POST https://api.kie.ai/api/v1/jobs/createTask
+ *     body { model, input: { prompt, image_urls, aspect_ratio, quality,
+ *       output_format, nsfw_checker: true } }
+ *     → { code: 200, data: { taskId } }; error { code, msg }
+ *   GET https://api.kie.ai/api/v1/jobs/recordInfo?taskId=<id>
+ *     → data.state: waiting | queuing | generating | success | fail
+ *     → sukses: data.resultJson (string JSON) {"resultUrls":[...]}
+ *     → gagal: data.failCode / data.failMsg
+ *   GET https://api.kie.ai/api/v1/chat/credit
+ *
+ * Model (slug persis dari docs.kie.ai):
+ *   seedream/5-pro-image-to-image   — Pro, presisi tertinggi
+ *   seedream/5-flash-image-to-image — Flash, cepat/hemat (contoh dokumen
+ *     memakai `size: "1K"` bukan `quality`; implementasi ini mengirim
+ *     `quality` untuk ketiganya mengikuti situs rujukan — tes live yang
+ *     membuktikan apakah Flash menerimanya)
+ *   seedream/5-lite-image-to-image  — Lite, ringan; quality basic = 2K,
+ *     high = 3K; multi-image fusion sampai 14 referensi
+ *
+ * Harga upstream (kie.ai/pricing, Des 2026, "from"): Pro mulai 0,5
+ * kredit/gambar, Flash mulai 3,24, Lite mulai 5,5. Gambar input pertama
+ * gratis; tiap gambar tambahan menambah biaya. Harga Rupiah yang dipotong
+ * di ARKX mengikuti wallet Kie yang sudah ada (default Rp 1.500/generate,
+ * bisa diubah admin di Harga Token & Wallet) — bukan angka di sini.
+ *
+ * Semua panggilan lewat proxy server yang sudah ada
+ * (`/api/public/emixkie`, action submit/status/upload) supaya kunci API
+ * tidak pernah keluar dari server dan tiket pembayaran /deduct dipakai
+ * ulang seperti Motion Control. Referensi diunggah dulu ke R2 ARKX
+ * (URL publik) — cadangan: host upload Kie bila R2 gagal (mis. tamu
+ * tanpa login, karena upload R2 butuh token app).
+ */
+import { proxyEmixKie, uploadFileToKie, getEmixKieKey } from './emixKie.js'
+import { SERVER_KEY, isServerKey } from './providerServerKey.js'
+import { uploadBlobToCdn } from './cdn.js'
+
+export type KieImageModelId =
+  | 'seedream/5-pro-image-to-image'
+  | 'seedream/5-flash-image-to-image'
+  | 'seedream/5-lite-image-to-image'
+
+export interface KieImageModel {
+  key: string
+  label: string
+  model: KieImageModelId
+  blurb: string
+}
+
+export const KIE_IMAGE_MODELS: KieImageModel[] = [
+  { key: 'kie:seedream-5-pro', label: 'Seedream 5.0 Pro (Kie AI)', model: 'seedream/5-pro-image-to-image', blurb: 'Presisi tertinggi' },
+  { key: 'kie:seedream-5-flash', label: 'Seedream 5.0 Flash (Kie AI)', model: 'seedream/5-flash-image-to-image', blurb: 'Cepat & hemat' },
+  { key: 'kie:seedream-5-lite', label: 'Seedream 5.0 Lite (Kie AI)', model: 'seedream/5-lite-image-to-image', blurb: 'Ringan' },
+]
+
+export const KIE_IMAGE_MODEL_IDS: readonly string[] = KIE_IMAGE_MODELS.map((m) => m.model)
+
+/** Enum aspect_ratio resmi Seedream image-to-image (docs.kie.ai). */
+export const KIE_IMAGE_ASPECTS = ['1:1', '9:16', '16:9', '3:4', '4:3', '2:3', '3:2'] as const
+export type KieImageAspect = (typeof KIE_IMAGE_ASPECTS)[number]
+
+/** quality resmi: basic (2K) / high (Ultra; 3K untuk Lite). */
+export const KIE_IMAGE_QUALITIES = ['basic', 'high'] as const
+export type KieImageQuality = (typeof KIE_IMAGE_QUALITIES)[number]
+
+export const KIE_IMAGE_FORMATS = ['png', 'jpg'] as const
+export type KieImageFormat = (typeof KIE_IMAGE_FORMATS)[number]
+
+export const KIE_IMAGE_MAX_PROMPT = 4000
+export const KIE_IMAGE_MAX_REFS = 10
+
+/**
+ * Penjaga identitas seperti augmentNexabotImageEditPrompt (logika yang sama,
+ * ditulis ulang di sini supaya modul Kie tidak menarik seluruh lib NexaBot):
+ * prompt pengguna dipertahankan apa adanya, didahului instruksi agar orang
+ * di foto referensi tidak berubah menjadi orang lain. Bahasa mengikuti
+ * prompt pengguna (Indonesia bila ada kata Indonesia).
+ */
+export function augmentKieImageEditPrompt(prompt: string, refCount = 1): string {
+  const teks = prompt.trim()
+  if (refCount <= 0 || !teks) return prompt
+  const jamakId = refCount > 1 ? 'foto-foto referensi' : 'foto referensi'
+  const jamakEn = refCount > 1 ? 'reference photos' : 'reference photo'
+  const indonesia =
+    /\b(pakai|tambahkan|tambah|ubah|ganti|jadikan|buatkan|bikin|dengan|seorang|pria|wanita|laki-laki|perempuan|foto|wajah|rambut|kacamata|baju|topi|senyum|berdiri|duduk|tolong|jangan|tetap|persis|aslinya|orang|anak|bayi|kakek|nenek)\b/i.test(teks)
+  if (indonesia) {
+    return `Pertahankan wajah, identitas, dan penampilan orang pada ${jamakId} persis seperti aslinya. Hanya ubah sesuai perintah berikut dan jangan mengubah orangnya menjadi orang lain: ${teks}`
+  }
+  return `Keep the face, identity, and appearance of the person in the ${jamakEn} exactly as they are. Only change what the following instruction asks for, and do not turn them into a different person: ${teks}`
+}
+
+export interface KieImageEditInput {
+  model: string
+  prompt: string
+  imageUrls: string[]
+  aspectRatio?: string
+  quality?: string
+  outputFormat?: string
+}
+
+export interface KieImagePayload {
+  model: KieImageModelId
+  input: {
+    prompt: string
+    image_urls: string[]
+    aspect_ratio: KieImageAspect
+    quality: KieImageQuality
+    output_format: KieImageFormat
+    nsfw_checker: true
+  }
+}
+
+/**
+ * Bangun payload createTask yang tervalidasi. Melempar Error berbahasa
+ * Indonesia bila ada field yang tidak sah — supaya kesalahan ketahuan
+ * sebelum kredit/tiket terpakai. Validasi yang sama ditegakkan lagi di
+ * relay server (`server/routes/publicEmixKie.ts`).
+ */
+export function buildKieImagePayload(input: KieImageEditInput): KieImagePayload {
+  const model = String(input?.model || '').trim()
+  if (!(KIE_IMAGE_MODEL_IDS as readonly string[]).includes(model)) {
+    throw new Error(`Model edit gambar Kie AI tidak dikenal: ${model || '(kosong)'}`)
+  }
+  const prompt = String(input?.prompt || '').trim()
+  if (!prompt) throw new Error('Prompt edit gambar wajib diisi')
+  if (prompt.length > KIE_IMAGE_MAX_PROMPT) {
+    throw new Error(`Prompt terlalu panjang (maks ${KIE_IMAGE_MAX_PROMPT} karakter)`)
+  }
+  const urls = input?.imageUrls
+  if (!Array.isArray(urls) || urls.length < 1) {
+    throw new Error('Edit gambar Kie AI butuh minimal 1 URL referensi')
+  }
+  if (urls.length > KIE_IMAGE_MAX_REFS) {
+    throw new Error(`Edit gambar Kie AI maksimal ${KIE_IMAGE_MAX_REFS} URL referensi`)
+  }
+  for (const u of urls) {
+    if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) {
+      throw new Error('URL referensi Kie AI harus URL publik http(s)')
+    }
+  }
+  const aspectRatio = String(input?.aspectRatio || '1:1')
+  if (!(KIE_IMAGE_ASPECTS as readonly string[]).includes(aspectRatio)) {
+    throw new Error(`aspect_ratio tidak dikenal: ${aspectRatio}`)
+  }
+  const quality = String(input?.quality || 'basic')
+  if (!(KIE_IMAGE_QUALITIES as readonly string[]).includes(quality)) {
+    throw new Error(`quality tidak dikenal: ${quality}`)
+  }
+  const outputFormat = String(input?.outputFormat || 'png')
+  if (!(KIE_IMAGE_FORMATS as readonly string[]).includes(outputFormat)) {
+    throw new Error(`output_format tidak dikenal: ${outputFormat}`)
+  }
+  return {
+    model: model as KieImageModelId,
+    input: {
+      prompt,
+      image_urls: [...urls],
+      aspect_ratio: aspectRatio as KieImageAspect,
+      quality: quality as KieImageQuality,
+      output_format: outputFormat as KieImageFormat,
+      nsfw_checker: true,
+    },
+  }
+}
+
+/**
+ * Referensi HARUS URL publik (Kie tidak terima data URI). Jalur utama: R2
+ * ARKX (tersimpan di penyimpanan sendiri, URL publik). Cadangan: host
+ * upload Kie lewat proxy server — ini juga yang dipakai tamu tanpa login,
+ * karena upload R2 butuh token app.
+ */
+export async function uploadKieImageReference(
+  file: File,
+  apiKey: string,
+  chargeId?: number | null,
+): Promise<string> {
+  const r2 = await uploadBlobToCdn(file, file.name || `kie-ref-${Date.now()}.jpg`).catch(() => ({
+    ok: false as const,
+    error: 'upload R2 gagal',
+  }))
+  if (r2.ok && r2.url) return r2.url
+  return uploadFileToKie(file, apiKey, 'arkxmotion/edit-image', chargeId)
+}
+
+/** API key efektif: kunci server (sentinel) bila jalur server, kunci member bila ada. */
+export function resolveKieImageApiKey(useServerKey: boolean): string {
+  return useServerKey ? SERVER_KEY : getEmixKieKey('kie')
+}
+
+export function isKieServerKey(apiKey: string | null | undefined): boolean {
+  return isServerKey(apiKey)
+}
+
+/** Submit task edit gambar lewat proxy server. Mengembalikan taskId Kie. */
+export async function submitKieImageTask(
+  apiKey: string,
+  payload: KieImagePayload,
+  chargeId?: number | null,
+): Promise<string> {
+  const data = await proxyEmixKie('submit', { provider: 'kie', apiKey, payload }, { chargeId })
+  const taskId = data?.taskId || data?.task_id || data?.id
+  if (!taskId) throw new Error('Kie AI tidak mengembalikan Task ID')
+  return String(taskId)
+}
+
+/**
+ * Ambil URL gambar hasil dari respons recordInfo. resultJson adalah string
+ * JSON ganda (`{"resultUrls":[...]}`) — di-parse dua kali seperti pola
+ * pollEmixKieTask. Fallback `images[]` mengikuti extractMediaUrl situs
+ * rujukan.
+ */
+export function extractKieImageUrl(data: any): string {
+  const d = data?.data || data || {}
+  let parsed: any = d.resultJson
+  if (typeof parsed === 'string') {
+    try {
+      parsed = JSON.parse(parsed)
+    } catch {
+      parsed = null
+    }
+  }
+  if (parsed && typeof parsed === 'object') {
+    const fromResult = Array.isArray(parsed.resultUrls) ? parsed.resultUrls[0] : undefined
+    if (typeof fromResult === 'string' && fromResult) return fromResult
+    const imgs = Array.isArray(parsed.images) ? parsed.images : []
+    const first = imgs[0]
+    if (typeof first === 'string' && first) return first
+    if (first && typeof first.url === 'string' && first.url) return first.url
+  }
+  const direct = d.resultUrls?.[0] || d.imageUrl || d.image_url || d.url
+  if (typeof direct === 'string' && direct) return direct
+  return ''
+}
+
+export type KieImageState = 'waiting' | 'queuing' | 'generating' | 'success' | 'fail'
+
+export interface KieImagePollResult {
+  state: KieImageState
+  imageUrl?: string
+  error?: string
+}
+
+function mapKieState(raw: string): KieImageState {
+  const s = raw.toLowerCase()
+  if (['success', 'succeeded', 'completed', 'done', 'first_success'].includes(s)) return 'success'
+  if (['fail', 'failed', 'error', 'cancelled', 'canceled', 'create_task_failed'].includes(s)) return 'fail'
+  if (['generating', 'processing', 'running', 'in_progress', 'text_success'].includes(s)) return 'generating'
+  if (['queuing', 'queued', 'queue'].includes(s)) return 'queuing'
+  return 'waiting'
+}
+
+/** Kegagalan sesaat (proxy/deploy) — boleh diulang; auth/validasi tidak. */
+function isTransientKiePollError(err: unknown): boolean {
+  return /proxy 5\d\d|fetch failed|failed to fetch|network|timeout|econnreset|socket hang up/i.test(
+    String((err as any)?.message ?? err),
+  )
+}
+
+export function sanitizeKieImageError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err ?? '')
+  if (/<\s*(!doctype|html|head|body)/i.test(msg)) {
+    return 'Kie AI: server Kie AI timeout / tidak merespons — coba lagi sebentar lagi'
+  }
+  if (/401|api key.*(tidak valid|invalid)|unauthor/i.test(msg)) {
+    return 'Kie AI: API key tidak valid atau kedaluwarsa'
+  }
+  if (/402|insufficient|not enough|saldo|credit|quota|top.?up/i.test(msg)) {
+    return 'Kie AI: kredit Kie AI habis — top up dulu'
+  }
+  if (/422|task.*(tidak|not).*ditemukan|task not found/i.test(msg)) {
+    return 'Kie AI: task tidak ditemukan'
+  }
+  if (/429|rate.?limit|too many/i.test(msg)) {
+    return 'Kie AI: terlalu banyak permintaan — coba lagi sebentar lagi'
+  }
+  return msg || 'Kie AI: generate gagal'
+}
+
+/**
+ * Poll recordInfo tiap 5 detik sampai sukses/gagal (maks 10 menit).
+ * `onLog` dipanggil tiap perubahan state supaya halaman bisa menulis log.
+ */
+export async function pollKieImageTask(
+  apiKey: string,
+  taskId: string,
+  opts: {
+    chargeId?: number | null
+    intervalMs?: number
+    maxAttempts?: number
+    onLog?: (msg: string) => void
+  } = {},
+): Promise<KieImagePollResult> {
+  const intervalMs = opts.intervalMs ?? 5000
+  const maxAttempts = opts.maxAttempts ?? 120
+  let lastState: KieImageState | '' = ''
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    let data: any
+    let tries = 0
+    for (;;) {
+      try {
+        data = await proxyEmixKie('status', { provider: 'kie', apiKey, taskId }, { chargeId: opts.chargeId })
+        break
+      } catch (err) {
+        tries += 1
+        if (tries >= 4 || !isTransientKiePollError(err)) throw new Error(sanitizeKieImageError(err))
+        await new Promise((resolve) => setTimeout(resolve, 1000 * tries))
+      }
+    }
+    const d = data?.data || data || {}
+    const state = mapKieState(String(d.state || d.status || ''))
+    if (state !== lastState) {
+      lastState = state
+      opts.onLog?.(`Status Kie AI: ${state}`)
+    }
+    if (state === 'success') {
+      const imageUrl = extractKieImageUrl(d)
+      if (!imageUrl) throw new Error('Kie AI selesai tanpa URL gambar')
+      return { state, imageUrl }
+    }
+    if (state === 'fail') {
+      const reason = String(d.failMsg || d.failCode || d.error || d.msg || 'Tugas gagal')
+      throw new Error(sanitizeKieImageError(reason))
+    }
+    if (attempt + 1 < maxAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, intervalMs))
+    }
+  }
+  throw new Error('Kie AI: polling timeout (10 menit) — task mungkin masih berjalan, cek lagi nanti')
+}
