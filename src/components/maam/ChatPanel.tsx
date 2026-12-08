@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
 import {
@@ -17,6 +17,7 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [prompt, setPrompt] = useState('')
   const [lines, setLines] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
+  const [queued, setQueued] = useState('')
   const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string } | null>(null)
   const [attachments, setAttachments] = useState<MaamAttachmentRef[]>([])
 
@@ -32,12 +33,19 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     }
   }
 
-  const send = async () => {
-    if (!accountId || !prompt.trim()) return
+  const send = async (override?: string) => {
+    const text = (override ?? prompt).trim()
+    if (!accountId || !text) return
+    if (busy && override === undefined) {
+      setQueued(text)
+      setPrompt('')
+      addToast('Pesan diantre — akan terkirim otomatis setelah balasan selesai', 'info')
+      return
+    }
     setBusy(true)
-    setLines((prev) => [...prev, `> ${prompt}`])
+    setLines((prev) => [...prev, `> ${text}`])
     try {
-      const { runId } = await sendDirectMessage(Number(accountId), prompt, attachments.map((a) => a.id))
+      const { runId } = await sendDirectMessage(Number(accountId), text, attachments.map((a) => a.id))
       await streamMaamRun(runId, (e) => {
         if (e.type === 'text' && e.text) setLines((prev) => [...prev, e.text!])
         if (e.type === 'error' && e.text) setLines((prev) => [...prev, `Error: ${e.text}`])
@@ -50,6 +58,15 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     }
     setBusy(false)
   }
+
+  useEffect(() => {
+    if (!busy && queued && accountId) {
+      const q = queued
+      setQueued('')
+      void send(q)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, queued, accountId])
 
   return (
     <div className="space-y-3 rounded-xl border border-border bg-card/40 p-4">
@@ -81,7 +98,13 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           </span>
         ))}
       </div>
-      <Button onClick={send} disabled={busy || !accountId}>{busy ? 'Mengirim…' : 'Kirim'}</Button>
+      {queued && (
+        <div className="flex items-center gap-2 rounded-xl border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-xs">
+          <span className="min-w-0 flex-1 truncate">Antre: “{queued}” — terkirim otomatis setelah balasan selesai</span>
+          <button type="button" aria-label="Batalkan pesan antrean" onClick={() => setQueued('')}>✕</button>
+        </div>
+      )}
+      <Button onClick={() => void send()} disabled={!accountId || !prompt.trim()}>{busy ? 'Antrekan' : 'Kirim'}</Button>
       {pendingApproval && (
         <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
           <span className="flex-1">Agen menunggu persetujuan untuk melanjutkan.</span>

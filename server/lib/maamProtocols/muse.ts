@@ -162,7 +162,7 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
   const hardDeadline = Date.now() + 240_000
 
   const probeApproval = async (): Promise<MaamEvent | null> => {
-    const ap = await conn.fetchPendingApproval(ignored)
+    const ap = await conn.fetchPendingApproval(ignored, 2500)
     return ap ? { type: 'approval', approvalId: ap.approvalId, text: ap.text, at: Date.now() } : null
   }
 
@@ -173,6 +173,13 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
       if (ap) { yield ap; return }
       if (replyText.trim()) return
       settleAt = 0
+    }
+    // Teks sudah stabil lama setelah message_done: selesai tanpa menunggu
+    // status idle dari agen (yang bisa tertunda jauh setelah jawabannya tampil).
+    if (sawDone && replyText.trim() && now - lastTextAt >= 6000) {
+      const ap = await probeApproval()
+      if (ap) { yield ap; return }
+      return
     }
     if (now - lastTextAt >= 2000 && now - lastProbeAt >= 2500) {
       lastProbeAt = now
@@ -284,7 +291,7 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
         const ap = await probeApproval()
         if (ap) { yield ap; return }
         if (replyText.trim()) {
-          settleAt = hasPendingWork(payload, lastActivity) ? 0 : Date.now() + 2000
+          settleAt = hasPendingWork(payload, lastActivity) ? 0 : Date.now() + 800
         }
       } else if (name === 'delta.presentation') {
         // Kartu artefak/file dari Muse: tautannya ada di data.file.variants.original.
