@@ -23,6 +23,7 @@ import adminTopupRoutes from './routes/adminTopup.js'
 import saldoPenyediaRoutes from './routes/saldoPenyedia.js'
 import { monitorMiddleware, getMetrics } from './lib/monitor.js'
 import { checkHealth } from './lib/alerts.js'
+import { isMaamEncryptionConfigured } from './lib/maamCrypto.js'
 import generationLogRoutes from './routes/generationLogs.js'
 import membershipRoutes from './routes/membership.js'
 import cronRoutes from './routes/cron.js'
@@ -518,6 +519,9 @@ startVelianpayPoller()
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`[${isProd ? 'PROD' : 'DEV'}] Server running on http://0.0.0.0:${PORT}`)
+  // Kesiapan kunci enkripsi MAAM — tanpa kunci ini simpan cookie MAAM gagal
+  // (fail-closed). Dicatat sekali saat boot supaya terlihat di log deploy.
+  console.log(`[maam] MAAM_ENCRYPTION_KEY ${isMaamEncryptionConfigured() ? 'terkonfigurasi' : 'BELUM dikonfigurasi — simpan cookie MAAM akan gagal'}`)
   if (isProd) {
     console.log(`[${isProd ? 'PROD' : 'DEV'}] Serving frontend from ${FRONTEND_DIR}`)
   }

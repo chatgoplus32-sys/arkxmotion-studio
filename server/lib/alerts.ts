@@ -10,6 +10,8 @@
  *   alertError('API timeout', { endpoint: '/api/public/leonardo', upstream: 504 })
  */
 
+import { isMaamEncryptionConfigured } from './maamCrypto.js'
+
 const WEBHOOK_URL = process.env.ALERT_WEBHOOK_URL || ''
 const SERVER_NAME = process.env.SERVER_NAME || 'arkxmotion-studio'
 
@@ -152,6 +154,15 @@ export async function checkHealth(): Promise<HealthCheckResult> {
     checks.database = { status: 'error', error: err.message }
     overallStatus = 'error'
   }
+
+  // Kesiapan kunci enkripsi MAAM — sinyal non-sensitif (boolean saja, bukan
+  // nilai kunci): tanpa kunci ini simpan cookie MAAM pasti gagal. Sengaja
+  // TIDAK mengubah status keseluruhan: ini kesiapan fitur, bukan gangguan
+  // kesehatan server, supaya gate deploy yang membaca /api/health tidak
+  // ikut merah karenanya.
+  checks.maam_encryption = isMaamEncryptionConfigured()
+    ? { status: 'ok', note: 'MAAM_ENCRYPTION_KEY terkonfigurasi' }
+    : { status: 'degraded', note: 'MAAM_ENCRYPTION_KEY belum dikonfigurasi — simpan cookie MAAM akan gagal' }
 
   // Check upstream APIs (fast probe, 5s timeout)
   for (const [name, url] of Object.entries(upstreams)) {

@@ -1,4 +1,5 @@
 import { useAuthStore } from '@/stores/authStore'
+import { maamErrorFromResponse } from './maamApiError'
 
 const API = '/api/maam'
 
@@ -56,7 +57,7 @@ function headers() {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API}${path}`, { ...init, headers: { ...headers(), ...(init?.headers || {}) } })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
+  if (!res.ok) throw maamErrorFromResponse(res.status, data)
   return data as T
 }
 

@@ -53,18 +53,39 @@ function refreshAccountStatusInBackground(uid: number, id: number): void {
   })()
 }
 
+/**
+ * Kode error spesifik untuk kegagalan yang diketahui, supaya frontend bisa
+ * menampilkan penyebabnya secara menetap (bukan toast 4 detik) dan server
+ * bisa dilacak lewat request-id — tanpa membocorkan isi secret apa pun.
+ * Murni, supaya bisa diuji langsung.
+ */
+export function maamErrorCode(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined
+  if (error.message === 'MAAM_ENCRYPTION_KEY belum dikonfigurasi') return 'ENCRYPTION_KEY_MISSING'
+  if (error.message.startsWith('MAAM_ENCRYPTION_KEY harus')) return 'ENCRYPTION_KEY_INVALID'
+  return undefined
+}
+
 function fail(res: Response, error: unknown): Response {
+  const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   if (error instanceof Error && (error.message === 'not found' || error.message === 'forbidden')) {
-    return res.status(404).json({ error: 'Not found' })
+    return res.status(404).json({ error: 'Not found', code: 'NOT_FOUND', requestId })
   }
   if (error instanceof Error && error.message === 'ACCOUNT_LIMIT') {
-    return res.status(429).json({ error: 'Batas akun Multi-Agent tercapai (100/user)', code: 'ACCOUNT_LIMIT' })
+    return res.status(429).json({ error: 'Batas akun Multi-Agent tercapai (100/user)', code: 'ACCOUNT_LIMIT', requestId })
   }
   if (error instanceof Error && error.message === 'Unauthorized') {
-    return res.status(401).json({ error: 'Unauthorized' })
+    return res.status(401).json({ error: 'Unauthorized', code: 'UNAUTHORIZED', requestId })
   }
-  console.error('[maam] error:', error instanceof Error ? error.message : error)
-  return res.status(500).json({ error: 'Internal server error' })
+  const code = maamErrorCode(error)
+  if (code) {
+    // Kegagalan yang diketahui (mis. kunci enkripsi belum dikonfigurasi):
+    // pesannya aman ditampilkan — tidak mengandung isi secret.
+    console.error(`[maam] error ${requestId}:`, error instanceof Error ? error.message : error)
+    return res.status(500).json({ error: error instanceof Error ? error.message : 'Internal server error', code, requestId })
+  }
+  console.error(`[maam] error ${requestId}:`, error instanceof Error ? error.message : error)
+  return res.status(500).json({ error: 'Internal server error', code: 'INTERNAL_ERROR', requestId })
 }
 
 function ownedCheck(userId: number, accountId: number): void {

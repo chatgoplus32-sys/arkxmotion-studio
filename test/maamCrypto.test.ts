@@ -10,6 +10,7 @@ const {
   encryptMaamSecretEnvelope,
   decryptMaamSecretEnvelope,
   fingerprintMaamSecret,
+  isMaamEncryptionConfigured,
 } = await import('../server/lib/maamCrypto.js')
 const { ensureMaamTables } = await import('../server/lib/maamDb.js')
 const { maamEnabled } = await import('../server/lib/maamConfig.js')
@@ -26,6 +27,17 @@ test('envelope roundtrip and tamper detection', () => {
 test('maam schema is idempotent', () => {
   ensureMaamTables()
   ensureMaamTables()
+})
+
+test('isMaamEncryptionConfigured: boolean saja, tanpa nilai kunci', () => {
+  // Di file test ini kunci di-set valid ('ab' x32) di atas.
+  assert.equal(isMaamEncryptionConfigured(), true)
+  const prev = process.env.MAAM_ENCRYPTION_KEY
+  process.env.MAAM_ENCRYPTION_KEY = 'bukan-64-hex'
+  assert.equal(isMaamEncryptionConfigured(), false)
+  delete process.env.MAAM_ENCRYPTION_KEY
+  assert.equal(isMaamEncryptionConfigured(), false)
+  if (prev !== undefined) process.env.MAAM_ENCRYPTION_KEY = prev
 })
 
 test.after(() => {

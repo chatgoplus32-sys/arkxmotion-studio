@@ -31,6 +31,16 @@ export function isEncryptedMaamSecret(value: string | null | undefined): boolean
   return typeof value === 'string' && value.startsWith('v1:')
 }
 
+/** Apakah MAAM_ENCRYPTION_KEY terkonfigurasi dan valid — boolean saja, tanpa nilai kunci. */
+export function isMaamEncryptionConfigured(): boolean {
+  try {
+    getEncryptionKeyMaterial()
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Enkripsi satu nilai sensitif. Melempar bila MAAM_ENCRYPTION_KEY tidak ada. */
 export function encryptMaamSecret(plaintext: string): string {
   const salt = crypto.randomBytes(SALT_BYTES)
