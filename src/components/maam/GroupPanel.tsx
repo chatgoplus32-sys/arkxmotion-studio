@@ -95,6 +95,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const [typingIds, setTypingIds] = useState<number[]>([])
   const [statusByAccount, setStatusByAccount] = useState<Record<number, string>>({})
+  const [queued, setQueued] = useState('')
   const [target, setTarget] = useState<ChatTarget>('all')
   const [showSearch, setShowSearch] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -223,9 +224,15 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     }
   }
 
-  const send = async () => {
-    if (!groupId || !prompt.trim() || busy) return
-    const text = prompt.trim()
+  const send = async (override?: string) => {
+    const text = (override ?? prompt).trim()
+    if (!groupId || !text) return
+    if (busy && override === undefined) {
+      setQueued(text)
+      setPrompt('')
+      addToast('Pesan diantre — akan terkirim otomatis setelah balasan selesai', 'info')
+      return
+    }
     const effWorkflow = target === 'auto' ? 'route' : workflow
     const targetAccountId = typeof target === 'number' ? target : undefined
     const targetMembers = targetAccountId !== undefined
@@ -296,6 +303,17 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     setStatusByAccount({})
     setBusy(false)
   }
+
+  // Pesan yang diantrekan saat balasan sebelumnya masih berjalan terkirim
+  // otomatis begitu run selesai — pengguna tidak perlu menunggu untuk membalas.
+  useEffect(() => {
+    if (!busy && queued && groupId) {
+      const q = queued
+      setQueued('')
+      void send(q)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, queued, groupId])
 
   const q = searchQuery.trim().toLowerCase()
   const visibleMessages = q ? messages.filter((m) => m.text.toLowerCase().includes(q)) : messages
@@ -597,6 +615,15 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           ))}
         </div>
 
+        {queued && (
+          <div className="mx-3 mb-1 flex items-center gap-2 rounded-xl border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-xs">
+            <span className="min-w-0 flex-1 truncate">Antre: “{queued}” — terkirim otomatis setelah balasan selesai</span>
+            <button type="button" aria-label="Batalkan pesan antrean" onClick={() => setQueued('')}>
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {attachments.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 px-3 pb-1">
             {attachments.map((a) => (
@@ -632,10 +659,10 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           <button
             type="button"
             onClick={() => void send()}
-            disabled={busy || !groupId || !prompt.trim()}
+            disabled={!groupId || !prompt.trim()}
             className="shrink-0 rounded-full bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {busy ? '…' : 'Kirim'}
+            {busy ? 'Antrekan' : 'Kirim'}
           </button>
         </div>
       </div>

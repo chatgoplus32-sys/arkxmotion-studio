@@ -908,10 +908,10 @@ export class MuseNoiseConn {
     return { status: respStatus, json }
   }
 
-  async fetchPendingApproval(ignoredIds: Set<string>): Promise<{ approvalId: string; text?: string } | null> {
+  async fetchPendingApproval(ignoredIds: Set<string>, timeoutMs = 8_000): Promise<{ approvalId: string; text?: string } | null> {
     let val: any
     try {
-      const { status, json } = await this.unaryJson(SERVICE_SENTINEL, 'GET', '/approvals', Buffer.alloc(0), 8_000)
+      const { status, json } = await this.unaryJson(SERVICE_SENTINEL, 'GET', '/approvals', Buffer.alloc(0), timeoutMs)
       if (status < 200 || status >= 300) return null
       val = json
     } catch {
