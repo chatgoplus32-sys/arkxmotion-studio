@@ -14,6 +14,7 @@ import {
   klaimVarianBulk,
   prosesBulkRun,
   bacaBulkRunUntukKlien,
+  durasiVideoAffiliate,
   BulkRunAktifError,
   type BulkDeps,
   type BulkRunRow,
@@ -143,6 +144,51 @@ test('bulk run sukses: 3 varian selesai, saldo dipotong 3x, tanpa refund', async
   }
   const tampil = bacaBulkRunUntukKlien(akhir)
   assert.ok(tampil.log_lines.some((l) => l.includes('Selesai: Hook 1')))
+})
+
+test('durasi video mengikuti campaign: 30 detik disubmit ke NexaBot, default 15 detik', async () => {
+  // Campaign 30 detik.
+  const seed30 = seedCampaign(1)
+  db.prepare('UPDATE affiliate_auto_campaign SET video_duration = 30 WHERE id = ?').run(seed30.campaignId)
+  const run30 = buatBulkRun(seed30.userId, seed30.campaignId, 1)
+  const payloads30: Record<string, unknown>[] = []
+  const stub30 = depsStub({
+    submit: async (payload) => {
+      payloads30.push(payload)
+      return { ok: true, upstreamTaskId: 'job-30', accountId: 'acc-1', upstreamKind: 'job' }
+    },
+  })
+  await prosesBulkRun(run30.id, stub30.deps)
+  assert.equal(payloads30.length, 1)
+  assert.equal(payloads30[0]?.duration, 30)
+  assert.equal(varianDb(seed30.ids[0]).status, 'done')
+
+  // Campaign tanpa durasi (default DB 15).
+  const seed15 = seedCampaign(1)
+  const run15 = buatBulkRun(seed15.userId, seed15.campaignId, 1)
+  const payloads15: Record<string, unknown>[] = []
+  const stub15 = depsStub({
+    submit: async (payload) => {
+      payloads15.push(payload)
+      return { ok: true, upstreamTaskId: 'job-15', accountId: 'acc-1', upstreamKind: 'job' }
+    },
+  })
+  await prosesBulkRun(run15.id, stub15.deps)
+  assert.equal(payloads15.length, 1)
+  assert.equal(payloads15[0]?.duration, 15)
+})
+
+test('durasiVideoAffiliate: hanya 15/20/30 yang lolos, sisanya default 15', () => {
+  assert.equal(durasiVideoAffiliate(15), 15)
+  assert.equal(durasiVideoAffiliate(20), 20)
+  assert.equal(durasiVideoAffiliate(30), 30)
+  assert.equal(durasiVideoAffiliate('30'), 30)
+  assert.equal(durasiVideoAffiliate(25), 15)
+  assert.equal(durasiVideoAffiliate(60), 15)
+  assert.equal(durasiVideoAffiliate(0), 15)
+  assert.equal(durasiVideoAffiliate(undefined), 15)
+  assert.equal(durasiVideoAffiliate(null), 15)
+  assert.equal(durasiVideoAffiliate('tiga puluh'), 15)
 })
 
 test('satu varian gagal tidak menghentikan antrean; saldo varian gagal direfund', async () => {

@@ -57,6 +57,37 @@ export function promptKonsistensiAffiliate(opts: {
 /** Varian `generating` dianggap macet kalau lebih tua dari ini (menit). */
 export const STALE_GENERATING_MINUTES = 30
 
+/**
+ * Durasi video affiliate yang diizinkan (detik) — cermin
+ * DURASI_VIDEO_AFFILIATE di server/lib/affiliateBulkWorker.ts.
+ * NexaBot Omni Flash mengizinkan 1–60 detik, tapi UI hanya menawarkan tiga
+ * pilihan ini supaya skrip voiceover tetap gampang dihitung. Default 15 —
+ * perilaku lama; tarif wallet flat Rp 150/video, tidak tergantung durasi.
+ */
+export const DURASI_VIDEO_AFFILIATE = [15, 20, 30] as const
+export type DurasiVideoAffiliate = (typeof DURASI_VIDEO_AFFILIATE)[number]
+
+/**
+ * Normalisasi durasi dari input apa pun (state form, respons API, dsb.)
+ * → 15/20/30. Nilai lain / kosong / bukan angka → 15 (default lama).
+ */
+export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
+  const n = typeof value === 'string' ? Number(value.trim()) : Number(value)
+  return (DURASI_VIDEO_AFFILIATE as readonly number[]).includes(n) ? (n as DurasiVideoAffiliate) : 15
+}
+
+/**
+ * Batas kata script voiceover untuk satu durasi video.
+ * ~150 kata/menit → 15 detik ≈ 37 kata; 33 kata memberi ruang jeda & napas
+ * (aturan yang sama dengan MAKS_KATA_VOICEOVER di omniScript.ts).
+ * Diskalakan proporsional: 15 detik → 33 kata, 20 detik → 44 kata,
+ * 30 detik → 66 kata. Tanpa ini video 30 detik kebanyakan diam/loop karena
+ * skripnya habis di tengah jalan.
+ */
+export function maksKataScriptAffiliate(durasiDetik: number): number {
+  return Math.round((33 * durasiVideoAffiliate(durasiDetik)) / 15)
+}
+
 /** Parse datetime SQLite (YYYY-MM-DD HH:MM:SS, UTC) jadi epoch ms. */
 function parseWaktuDb(waktu?: string): number | null {
   if (!waktu) return null

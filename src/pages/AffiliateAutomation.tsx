@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, validasiDaftarVarian } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, validasiDaftarVarian, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
 import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateCcw, Sparkles, Trash2, Video, X } from 'lucide-react'
@@ -21,7 +21,7 @@ import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateC
 // ARKX Animasi). Tanpa scraping marketplace; data produk diisi manual.
 
 interface Product { id: number; url: string; marketplace: string; name: string; description: string; price: string; image_url: string; category: string; affiliate_url: string }
-interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; product_name?: string; product_image_url?: string; variant_count?: number }
+interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; video_duration?: number; product_name?: string; product_image_url?: string; variant_count?: number }
 interface Variant { id: number; campaign_id: number; hook: string; script: string; cta: string; caption: string; hashtags: string; video_prompt: string; status: string; result_url: string; error: string; updated_at?: string }
 interface BulkRun { id: number; status: string; total: number; selesai: number; berhasil: number; gagal: number; log_lines: string[]; error: string }
 interface Summary { products: number; campaigns: number; variants: number; done: number; failed: number; generating: number }
@@ -42,7 +42,7 @@ export default function AffiliateAutomationPage() {
   const [status, setStatus] = useState('')
   const [count, setCount] = useState(5)
   const [produk, setProduk] = useState({ url: '', name: '', description: '', price: '', image_url: '', category: '', affiliate_url: '' })
-  const [campaign, setCampaign] = useState({ product_id: '', name: '', audience: '', language: 'Indonesia', style: 'UGC Product', character_note: '', character_image_url: '' })
+  const [campaign, setCampaign] = useState({ product_id: '', name: '', audience: '', language: 'Indonesia', style: 'UGC Product', character_note: '', character_image_url: '', video_duration: 15 })
   const [antrean, setAntrean] = useState<{ selesai: number; total: number } | null>(null)
   const [logAntrean, setLogAntrean] = useState<string[]>([])
   const [bulkRun, setBulkRun] = useState<BulkRun | null>(null)
@@ -252,6 +252,19 @@ export default function AffiliateAutomationPage() {
     } catch (e: any) { toast(e.message || 'Gagal memperbarui foto', 'error') }
   }
 
+  // Durasi video campaign terpilih bisa diubah tanpa membuat ulang campaign
+  // atau script yang sudah ada — varian yang sudah digenerate tidak berubah,
+  // yang berikutnya memakai durasi baru (dan script baru menyesuaikan).
+  const gantiDurasiTerpilih = async (durasi: number) => {
+    const camp = campaigns.find((c) => c.id === campaignId)
+    if (!camp || durasiVideoAffiliate(camp.video_duration) === durasiVideoAffiliate(durasi)) return
+    try {
+      await api(`/campaigns/${camp.id}`, { method: 'PATCH', body: JSON.stringify({ video_duration: durasiVideoAffiliate(durasi) }) })
+      toast(`Durasi video campaign diubah ke ${durasiVideoAffiliate(durasi)} detik`, 'success')
+      await muat()
+    } catch (e: any) { toast(e.message || 'Gagal mengubah durasi video', 'error') }
+  }
+
   // Script bulk via Gemini relay yang sama dengan ARKX Animasi.
   const generateScript = async () => {
     const camp = campaigns.find((c) => c.id === campaignId)
@@ -281,7 +294,10 @@ export default function AffiliateAutomationPage() {
         `Buat ${jumlah} variasi konten affiliate gaya "${camp.style}" dalam bahasa ${camp.language}.`,
         `Produk: ${prod.name}. Deskripsi: ${prod.description || '-'}. Harga: ${prod.price || '-'}. Kategori: ${prod.category || '-'}.`,
         `Target audiens: ${camp.audience || 'umum'}. Catatan karakter: ${camp.character_note || '-'}.`,
-        'Setiap varian: hook 1 kalimat, script voiceover maksimal 33 kata, cta, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 yang menampilkan produk.',
+        'Setiap varian: hook 1 kalimat, script voiceover maksimal ' +
+        `${maksKataScriptAffiliate(durasiVideoAffiliate(camp.video_duration))} kata ` +
+        `(video ${durasiVideoAffiliate(camp.video_duration)} detik — script harus cukup panjang untuk mengisi seluruh durasi), ` +
+        'cta, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 yang menampilkan produk.',
         'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural, tiap varian berbeda sudutnya.',
       ].join('\n')
       const res = await fetch('/api/public/studio-ai/v1beta/models/gemini-3.1-flash-lite:generateContent', {
@@ -411,7 +427,7 @@ export default function AffiliateAutomationPage() {
           setStatus(`Mengirim video ke NexaBot (${via})…`)
           const submit = await runWithNexabotThrottleRetry(
             () => submitNexabot(
-              { mode: model, prompt: promptVideo, ratio: 2, resolution: 720, duration: 15, ...(ref.media.length ? { media: ref.media } : {}) },
+              { mode: model, prompt: promptVideo, ratio: 2, resolution: 720, duration: durasiVideoAffiliate(camp?.video_duration), ...(ref.media.length ? { media: ref.media } : {}) },
               auth,
               { onRetry: ({ message, delayMs }) => setStatus(`${message} — submit diulang dalam ${Math.ceil(delayMs / 1000)}s…`) },
             ),
@@ -591,6 +607,11 @@ export default function AffiliateAutomationPage() {
             <select className={inputCls} value={campaign.style} onChange={(e) => setCampaign({ ...campaign, style: e.target.value })}>
               {STYLES.map((s) => <option key={s}>{s}</option>)}
             </select></div>
+          <div><Label>Durasi video</Label>
+            <select className={inputCls} value={campaign.video_duration} onChange={(e) => setCampaign({ ...campaign, video_duration: Number(e.target.value) })}>
+              {DURASI_VIDEO_AFFILIATE.map((d) => <option key={d} value={d}>{d} detik</option>)}
+            </select>
+            <p className="text-xs text-muted-foreground mt-1">Biaya tetap Rp 150/video berapa pun durasinya. Script voiceover dibuat menyesuaikan durasi.</p></div>
           <div><Label>Bahasa</Label><Input value={campaign.language} onChange={(e) => setCampaign({ ...campaign, language: e.target.value })} /></div>
           <div><Label>Catatan karakter</Label><Input value={campaign.character_note} onChange={(e) => setCampaign({ ...campaign, character_note: e.target.value })} placeholder="mis. model Yogi, pria 30an" /></div>
           <div><Label>Foto karakter (model)</Label>
@@ -610,7 +631,7 @@ export default function AffiliateAutomationPage() {
               <button className="flex-1 text-left min-w-0" disabled={!!busy} onClick={() => muatVarian(c.id)}>
                 {c.character_image_url && <img src={c.character_image_url} alt="" className="mr-2 inline h-8 w-8 rounded object-cover align-middle" />}
                 <span className="text-sm font-medium">{c.name}</span>
-                <span className="text-xs text-muted-foreground"> · {c.product_name} · {c.style} · {c.variant_count ?? 0} varian</span>
+                <span className="text-xs text-muted-foreground"> · {c.product_name} · {c.style} · {durasiVideoAffiliate(c.video_duration)} detik · {c.variant_count ?? 0} varian</span>
               </button>
               <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void hapusCampaign(c)}><Trash2 className="h-4 w-4" /></Button>
             </div>
@@ -654,6 +675,17 @@ export default function AffiliateAutomationPage() {
         <div className="flex flex-wrap items-end gap-3 mb-4">
           <div><Label>Jumlah varian (1-30)</Label>
             <Input type="number" min={1} max={30} value={count} onChange={(e) => setCount(Number(e.target.value))} className="w-28" /></div>
+          {campaignId && (() => {
+            const camp = campaigns.find((c) => c.id === campaignId)
+            if (!camp) return null
+            return (
+              <div><Label>Durasi video</Label>
+                <select className={inputCls} value={durasiVideoAffiliate(camp.video_duration)} disabled={!!busy}
+                  onChange={(e) => { void gantiDurasiTerpilih(Number(e.target.value)) }}>
+                  {DURASI_VIDEO_AFFILIATE.map((d) => <option key={d} value={d}>{d} detik</option>)}
+                </select></div>
+            )
+          })()}
           <Button onClick={generateScript} disabled={!campaignId || !!busy}>
             {busy === 'script' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Generate script AI
           </Button>

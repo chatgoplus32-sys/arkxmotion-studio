@@ -1685,6 +1685,7 @@ db.exec(`
     style TEXT NOT NULL DEFAULT 'UGC Product',
     character_note TEXT NOT NULL DEFAULT '',
     character_image_url TEXT NOT NULL DEFAULT '',
+    video_duration INTEGER NOT NULL DEFAULT 15,
     voice TEXT NOT NULL DEFAULT '',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -1759,6 +1760,11 @@ db.exec(`
 const kolomCampaign = db.prepare('PRAGMA table_info(affiliate_auto_campaign)').all() as { name: string }[]
 if (!kolomCampaign.some((c) => c.name === 'character_image_url')) {
   db.exec("ALTER TABLE affiliate_auto_campaign ADD COLUMN character_image_url TEXT NOT NULL DEFAULT ''")
+}
+// Durasi video per campaign (15/20/30 detik, default 15): DB lama belum
+// punya kolomnya — campaign lama tetap 15 detik (perilaku lama).
+if (!kolomCampaign.some((c) => c.name === 'video_duration')) {
+  db.exec('ALTER TABLE affiliate_auto_campaign ADD COLUMN video_duration INTEGER NOT NULL DEFAULT 15')
 }
 
 // Migrasi P1-1 (audit 7 Des 2026): tabel affiliate_auto_daily_usage di DB

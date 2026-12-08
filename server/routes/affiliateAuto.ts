@@ -11,6 +11,7 @@ import {
   mintaBerhentiBulkRun,
   jalankanBulkRun,
   pilihVarianBulkRun,
+  durasiVideoAffiliate,
   BulkRunAktifError,
 } from '../lib/affiliateBulkWorker.js'
 
@@ -358,11 +359,12 @@ router.post('/campaigns', authenticateToken, (req: AuthRequest, res: Response) =
   // Field `voice` dihapus dari alur ini: tidak pernah ada input-nya di UI
   // dan tidak pernah bisa diubah lewat PATCH. Kolom DB dibiarkan (default '')
   // supaya migrasi tidak diperlukan.
+  const videoDuration = durasiVideoAffiliate(req.body?.video_duration)
   const info = db.prepare(
-    `INSERT INTO affiliate_auto_campaign (user_id, product_id, name, audience, language, style, character_note, character_image_url)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO affiliate_auto_campaign (user_id, product_id, name, audience, language, style, character_note, character_image_url, video_duration)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(req.user!.id, productId, name, teks(req.body?.audience, 500), teks(req.body?.language, 50) || 'Indonesia',
-    style, teks(req.body?.character_note, 500), characterImageUrl)
+    style, teks(req.body?.character_note, 500), characterImageUrl, videoDuration)
   res.status(201).json({ campaign: campaignMilik(req.user!.id, Number(info.lastInsertRowid)) })
 })
 
@@ -373,11 +375,15 @@ router.patch('/campaigns/:id', authenticateToken, (req: AuthRequest, res: Respon
   const characterImageUrl = req.body?.character_image_url === undefined
     ? milik.character_image_url : teks(req.body.character_image_url, 2000)
   if (!characterImageValid(characterImageUrl)) return res.status(400).json({ error: 'URL foto karakter harus https yang valid' })
+  // Durasi bisa diubah kapan saja (campaign lama default 15 detik); varian
+  // yang sudah digenerate tidak berubah, yang berikutnya memakai durasi baru.
+  const videoDuration = req.body?.video_duration === undefined
+    ? (milik.video_duration ?? 15) : durasiVideoAffiliate(req.body.video_duration)
   db.prepare(
-    `UPDATE affiliate_auto_campaign SET character_note = ?, character_image_url = ?, updated_at = CURRENT_TIMESTAMP
+    `UPDATE affiliate_auto_campaign SET character_note = ?, character_image_url = ?, video_duration = ?, updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND user_id = ?`,
   ).run(req.body?.character_note === undefined ? milik.character_note : teks(req.body.character_note, 500),
-    characterImageUrl, id, req.user!.id)
+    characterImageUrl, videoDuration, id, req.user!.id)
   res.json({ campaign: campaignMilik(req.user!.id, id) })
 })
 
