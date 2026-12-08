@@ -1,38 +1,26 @@
 import type { MaamAccount, MaamCredential, MaamEvent, MaamStatus } from '../maamTypes.js'
 import type { MaamProtocol, MaamSendInput } from './index.js'
-import { maamSafeFetch, providerBase } from './http.js'
 import { dispatcherForAccount } from '../maamProxy.js'
-
-const BASE = () => providerBase('muse', 'https://muse.ai')
-
-async function get(path: string, creds: MaamCredential, dispatcher?: unknown): Promise<Response> {
-  return maamSafeFetch(`${BASE()}${path}`, {
-    headers: { Cookie: creds.cookies || '' },
-  }, 'muse', { dispatcher })
-}
+import { fetchMuseSubscription } from '../maamMuseQuota.js'
 
 export const museProtocol: MaamProtocol = {
   async status(account: MaamAccount, creds: MaamCredential): Promise<MaamStatus> {
     try {
       const dispatcher = await dispatcherForAccount(account)
-      const auth = await get('/api/auth/check', creds, dispatcher)
-      if (!auth.ok) {
-        if (auth.status >= 500) return { auth: 'unknown', note: 'Muse gateway tidak tersedia' }
-        return { auth: 'logged_out' }
-      }
-      // Gateway Noise/Protobuf hanya dipakai bila kredensial hatch tersedia.
-      // Di web, kanal itu belum tersedia — jangan mengaku sukses.
-      const gateway = await get('/api/hatch/token', creds, dispatcher)
-      if (!gateway.ok) {
-        return { auth: 'unknown', note: 'Muse Noise gateway tidak tersedia di adapter web' }
-      }
+      const sub = await fetchMuseSubscription(creds.cookies || '', { dispatcher })
+      if (sub.auth === 'logged_out') return { auth: 'logged_out', note: sub.note }
+      if (sub.auth === 'unknown') return { auth: 'unknown', note: sub.note ?? 'Tidak bisa memeriksa sesi Muse' }
+      // Sesi valid. Kuota mungkin null bila endpoint langganan Muse tidak
+      // merespons — itu ditampilkan jujur di UI, bukan angka palsu.
+      // Chat tetap mode status-only: kanal Noise/Protobuf untuk kirim pesan
+      // belum tersedia di adapter web.
       return {
         auth: 'authenticated',
-        quota: await gateway.json().catch(() => null),
-        note: 'Mode status-only: kanal Noise/Protobuf untuk chat belum tersedia di adapter web',
+        quota: sub.quota,
+        note: sub.note ?? 'Mode status-only: kanal Noise/Protobuf untuk chat belum tersedia di adapter web',
       }
     } catch (e) {
-      return { auth: 'unknown', note: `Muse Noise gateway tidak tersedia: ${e instanceof Error ? e.message.slice(0, 100) : 'error'}` }
+      return { auth: 'unknown', note: `Tidak bisa memeriksa akun Muse: ${e instanceof Error ? e.message.slice(0, 100) : 'error'}` }
     }
   },
 

@@ -5,10 +5,12 @@ import {
   createMaamAccount,
   deleteMaamAccount,
   listMaamAccounts,
+  saveMaamAccountStatus,
   saveMaamSecret,
   updateMaamAccount,
 } from '../lib/maamAccounts.js'
 import type { MaamProvider } from '../lib/maamTypes.js'
+import type { MuseQuotaDetail } from '../lib/maamMuseQuota.js'
 import { dotPkce, exchangeDotCode } from '../lib/maamProtocols/dot.js'
 import { protocolFor } from '../lib/maamProtocols/index.js'
 import { getMaamAccountRow, getMaamCredentials } from '../lib/maamAccounts.js'
@@ -30,6 +32,26 @@ const router = Router()
 
 const PROVIDERS: MaamProvider[] = ['muse', 'hark', 'cue', 'dot', 'xiaodou']
 const SECRET_KINDS = ['cookie', 'token', 'oauth', 'api_key'] as const
+
+/**
+ * Refresh status + kuota akun di latar belakang setelah cookie disimpan
+ * (tempel manual / browser-capture). Tidak memblokir respons — daftar akun
+ * yang dimuat berikutnya sudah menampilkan hasil refresh bila selesai.
+ * Kegagalan (mis. endpoint kuota Muse tidak merespons) dibiarkan: Uji
+ * manual tetap jadi jalur refresh yang eksplisit.
+ */
+function refreshAccountStatusInBackground(uid: number, id: number): void {
+  void (async () => {
+    try {
+      const account = getMaamAccountRow(uid, id)
+      const creds = await getMaamCredentials(uid, id)
+      const status = await protocolFor(account.provider).status(account, creds)
+      await saveMaamAccountStatus(uid, id, status.auth, (status.quota as MuseQuotaDetail | null) ?? null)
+    } catch {
+      // Abaikan — status tetap bisa diperbarui lewat Uji.
+    }
+  })()
+}
 
 function fail(res: Response, error: unknown): Response {
   if (error instanceof Error && (error.message === 'not found' || error.message === 'forbidden')) {
@@ -121,6 +143,7 @@ router.post('/accounts', async (req: AuthRequest, res: Response) => {
       uuid: req.body?.uuid ? String(req.body.uuid).slice(0, 120) : undefined,
       role: req.body?.role ? String(req.body.role).slice(0, 80) : undefined,
       instructions: req.body?.instructions ? String(req.body.instructions).slice(0, 2000) : undefined,
+      timezone: req.body?.timezone ? String(req.body.timezone).trim().slice(0, 64) : undefined,
     })
     res.status(201).json(account)
   } catch (e) { fail(res, e) }
@@ -129,7 +152,7 @@ router.post('/accounts', async (req: AuthRequest, res: Response) => {
 router.patch('/accounts/:id', async (req: AuthRequest, res: Response) => {
   try {
     const patch: Record<string, unknown> = {}
-    for (const key of ['alias', 'proxy_url', 'lightweight_chat', 'active_agent', 'role', 'instructions']) {
+    for (const key of ['alias', 'proxy_url', 'lightweight_chat', 'active_agent', 'role', 'instructions', 'timezone']) {
       if (req.body?.[key] !== undefined) patch[key] = req.body[key]
     }
     res.json(await updateMaamAccount(userId(req), Number(req.params.id), patch))
@@ -154,6 +177,7 @@ router.post('/accounts/:id/secrets', async (req: AuthRequest, res: Response) => 
     const id = Number(req.params.id)
     ownedCheck(userId(req), id)
     await saveMaamSecret(userId(req), id, kind as typeof SECRET_KINDS[number], value)
+    refreshAccountStatusInBackground(userId(req), id)
     res.json({ ok: true })
   } catch (e) { fail(res, e) }
 })
@@ -209,6 +233,7 @@ router.post('/browser-capture', async (req: AuthRequest, res: Response) => {
     ).get(uid, provider, fingerprint) as { account_id: number } | undefined
     if (existing) {
       await saveMaamSecret(uid, existing.account_id, 'cookie', cookies)
+      refreshAccountStatusInBackground(uid, existing.account_id)
       return res.json({ created: false, accountId: existing.account_id })
     }
     const alias = String(req.body?.aliasHint || '')
@@ -217,6 +242,7 @@ router.post('/browser-capture', async (req: AuthRequest, res: Response) => {
       .slice(0, 80) || 'Muse (Browser)'
     const account = await createMaamAccount(uid, { provider: provider as MaamProvider, alias })
     await saveMaamSecret(uid, account.id, 'cookie', cookies)
+    refreshAccountStatusInBackground(uid, account.id)
     res.status(201).json({ created: true, accountId: account.id })
   } catch (e) { fail(res, e) }
 })
@@ -229,6 +255,13 @@ router.post('/accounts/:id/test', async (req: AuthRequest, res: Response) => {
     const account = getMaamAccountRow(uid, id)
     const creds = await getMaamCredentials(uid, id)
     const status = await protocolFor(account.provider).status(account, creds)
+    // Simpan hasil Uji supaya daftar akun menampilkan status + kuota terbaru.
+    // Kegagalan simpan tidak menggagalkan respons Uji itu sendiri.
+    try {
+      await saveMaamAccountStatus(uid, id, status.auth, (status.quota as MuseQuotaDetail | null) ?? null)
+    } catch {
+      // Abaikan — status tetap dikembalikan ke UI.
+    }
     res.json(status)
   } catch (e) { fail(res, e) }
 })

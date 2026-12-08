@@ -6,7 +6,7 @@ import type { MaamAccount } from '../server/lib/maamTypes.js'
 
 const fakeAccount: MaamAccount = {
   id: 1, user_id: 1, provider: 'muse', alias: 'M', uuid: 'muse-1', status_auth: 'unknown',
-  quota_json: null, cookie_expiry: null, proxy_url: null, proxy_pool_id: null,
+  quota_json: null, timezone: null, role: '', instructions: '', cookie_expiry: null, proxy_url: null, proxy_pool_id: null,
   lightweight_chat: 0, active_agent: null, created_at: '', updated_at: '',
 }
 

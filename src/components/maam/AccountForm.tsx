@@ -18,6 +18,7 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
   const [alias, setAlias] = useState('')
   const [role, setRole] = useState('')
   const [instructions, setInstructions] = useState('')
+  const [timezone, setTimezone] = useState('')
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
   const [pasteBusy, setPasteBusy] = useState(false)
@@ -101,6 +102,7 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
     try {
       const account = await createMaamAccount({
         provider, alias: alias || provider, role: role || undefined, instructions: instructions || undefined,
+        timezone: timezone.trim() || undefined,
       })
       // Normalisasi sekali lagi saat simpan: tempelan manual JSON/Netscape
       // yang lolos dari onPaste tetap tersimpan sebagai header.
@@ -125,6 +127,7 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
       setAlias('')
       setRole('')
       setInstructions('')
+      setTimezone('')
       setSecret('')
       onCreated()
     } catch (e) {
@@ -155,7 +158,16 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
           <input
             value={alias}
             onChange={(e) => setAlias(e.target.value)}
-            placeholder="mis. Hark utama"
+            placeholder="mis. email akun Muse"
+            className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+          />
+        </label>
+        <label className="text-[11px] text-muted-foreground">
+          Zona waktu (opsional)
+          <input
+            value={timezone}
+            onChange={(e) => setTimezone(e.target.value)}
+            placeholder="cth. Asia/Jakarta"
             className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
           />
         </label>

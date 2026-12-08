@@ -8,6 +8,7 @@ export interface MaamAccount {
   uuid: string
   status_auth: string
   quota_json: string | null
+  timezone: string | null
   cookie_expiry: string | null
   proxy_url: string | null
   proxy_pool_id: number | null
