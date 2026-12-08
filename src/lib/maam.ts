@@ -78,6 +78,10 @@ export async function createMaamAccount(input: {
   return request('/accounts', { method: 'POST', body: JSON.stringify(input) })
 }
 
+export async function updateMaamAccountRole(id: number, role: string): Promise<void> {
+  await request(`/accounts/${id}`, { method: 'PATCH', body: JSON.stringify({ role }) })
+}
+
 export async function saveMaamSecret(id: number, kind: MaamSecretKind, value: string): Promise<void> {
   await request(`/accounts/${id}/secrets`, { method: 'POST', body: JSON.stringify({ kind, value }) })
 }

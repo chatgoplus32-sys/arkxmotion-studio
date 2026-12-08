@@ -12,6 +12,7 @@ import {
   sendGroupMessage,
   streamMaamRun,
   uploadMaamAttachment,
+  updateMaamAccountRole,
   type MaamAttachmentRef,
   type MaamGroup,
   type MaamStateAccount,
@@ -138,7 +139,23 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         })),
         workflow: 'route',
       })
-      addToast('Tim Muse dibuat — tugas akan diarahkan per peran', 'success')
+      // Simpan peran buatan sendiri ke akunnya agar tidak perlu diketik ulang
+      // saat tim dibuat ulang. Kegagalan simpan peran tidak membatalkan grup.
+      const roleSaveResults = await Promise.allSettled(
+        museAccounts
+          .filter((a) => {
+            const r = museRoles[a.id]?.trim()
+            return r && r !== (a.role || '').trim()
+          })
+          .map((a) => updateMaamAccountRole(a.id, museRoles[a.id].trim())),
+      )
+      const failedRoleSaves = roleSaveResults.filter((r) => r.status === 'rejected').length
+      addToast(
+        failedRoleSaves > 0
+          ? `Tim Muse dibuat, tetapi ${failedRoleSaves} peran akun gagal disimpan permanen`
+          : 'Tim Muse dibuat — tugas akan diarahkan per peran',
+        failedRoleSaves > 0 ? 'error' : 'success',
+      )
       setWorkflow('route')
       setGroupId(g.id)
       load()
