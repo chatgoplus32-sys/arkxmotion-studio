@@ -142,6 +142,18 @@ export async function bindMaamAccountProxy(accountId: number, poolId: number | n
   await request(`/accounts/${accountId}/proxy`, { method: 'PATCH', body: JSON.stringify({ proxy_pool_id: poolId }) })
 }
 
+export async function exportMaamSyncBundle(passphrase: string, includeProxy = false): Promise<{ filename: string; bundle: string }> {
+  return request('/sync/export', { method: 'POST', body: JSON.stringify({ passphrase, includeProxy }) })
+}
+
+export async function importMaamSyncBundle(passphrase: string, bundle: string): Promise<{
+  accounts: number
+  groups: number
+  conflicts: string[]
+}> {
+  return request('/sync/import', { method: 'POST', body: JSON.stringify({ passphrase, bundle }) })
+}
+
 export async function exportGroupMarkdown(groupId: number): Promise<void> {
   const res = await fetch(`${API}/groups/${groupId}/export.md`, {
     headers: { Authorization: `Bearer ${useAuthStore.getState().token}` },

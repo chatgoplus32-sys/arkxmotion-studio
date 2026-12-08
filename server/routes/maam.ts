@@ -15,6 +15,7 @@ import { getMaamCredentials } from '../lib/maamAccounts.js'
 import { createMaamGroup, listMaamGroups, updateMaamWorkflow } from '../lib/maamGroups.js'
 import { resolveMaamApproval, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
 import { testMaamProxyNode, validateMaamProxyUrl } from '../lib/maamProxy.js'
+import { exportMaamBundle, importMaamBundle } from '../lib/maamSync.js'
 import type { MaamAccount } from '../lib/maamTypes.js'
 import db from '../db.js'
 
@@ -372,6 +373,34 @@ router.get('/accounts/:id/proxy', (req: AuthRequest, res: Response) => {
       return res.json({ mode: 'pool', nodeCount: count })
     }
     res.json({ mode: 'direct' })
+  } catch (e) { fail(res, e) }
+})
+
+router.get('/sync/info', (_req: AuthRequest, res: Response) => {
+  res.json({ cloudSync: false, maxBundleBytes: 16 * 1024 * 1024 })
+})
+
+router.post('/sync/export', async (req: AuthRequest, res: Response) => {
+  try {
+    const passphrase = String(req.body?.passphrase || '')
+    if (passphrase.length < 4) return res.status(400).json({ error: 'Passphrase minimal 4 karakter' })
+    const bundle = await exportMaamBundle(userId(req), passphrase, { includeProxy: !!req.body?.includeProxy })
+    res.json({
+      filename: bundle.filename,
+      accountCount: bundle.accountCount,
+      bundle: bundle.bytes.toString('base64'),
+    })
+  } catch (e) { fail(res, e) }
+})
+
+router.post('/sync/import', async (req: AuthRequest, res: Response) => {
+  try {
+    const passphrase = String(req.body?.passphrase || '')
+    if (passphrase.length < 4) return res.status(400).json({ error: 'Passphrase minimal 4 karakter' })
+    const raw = String(req.body?.bundle || '')
+    if (!raw) return res.status(400).json({ error: 'Bundle kosong' })
+    const bytes = Buffer.from(raw, 'base64')
+    res.json(await importMaamBundle(userId(req), bytes, passphrase))
   } catch (e) { fail(res, e) }
 })
 
