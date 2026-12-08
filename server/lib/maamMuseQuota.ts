@@ -133,9 +133,12 @@ export function mapMuseSubscriptionValue(node: unknown): MuseQuotaDetail | null 
 
   const subType = asStr(sub.subscriptionType ?? sub.subscription_type) ?? ''
   const tierName = ((sub.tier as Record<string, unknown> | undefined)?.name as string | undefined)?.trim() || null
-  const planLabel = pickStr(sub, 'usageRowLabel', 'usage_row_label')
+  const rawPlanLabel = pickStr(sub, 'usageRowLabel', 'usage_row_label')
     ?? tierName
     ?? (subType === 'PAID' ? 'Paket berbayar' : subType === 'COMPLIMENTARY' ? 'Paket hadiah' : subType === 'FREE' ? 'Paket gratis' : 'Paket dasar')
+  // Label upstream mengikuti bahasa akun Muse (sering Inggris) — samakan
+  // dengan tampilan aplikasi Muse berbahasa Indonesia ("Paket gratis").
+  const planLabel = /^free\s+plan$/i.test(rawPlanLabel) ? 'Paket gratis' : rawPlanLabel
 
   const state = asStr(usage.state) ?? ''
   const quotaStatus = asStr(usage.quotaStatus ?? usage.quota_status) ?? ''
@@ -144,16 +147,19 @@ export function mapMuseSubscriptionValue(node: unknown): MuseQuotaDetail | null 
     ? (rawPct !== null ? toPercent(rawPct) : quotaStatus === 'DEPLETED' ? 100 : null)
     : null
 
-  const planValue = pickStr(sub, 'usageRowValueLabel', 'usage_row_value_label')
-    ?? (state === 'UNLIMITED'
-      ? 'Kuota tanpa batas'
-      : planUsedPercent !== null
-        ? `Terpakai ${planUsedPercent}%`
-        : quotaStatus === 'DEPLETED'
-          ? 'Kuota habis'
-          : quotaStatus === 'LOW'
-            ? 'Kuota menipis'
-            : 'Kuota tersedia')
+  const rawPlanValue = pickStr(sub, 'usageRowValueLabel', 'usage_row_value_label')
+  const planValue = rawPlanValue !== null && planUsedPercent !== null && /^\s*[\d.,]+\s*%\s*used\s*$/i.test(rawPlanValue)
+    ? `Terpakai ${planUsedPercent}%`
+    : rawPlanValue
+      ?? (state === 'UNLIMITED'
+        ? 'Kuota tanpa batas'
+        : planUsedPercent !== null
+          ? `Terpakai ${planUsedPercent}%`
+          : quotaStatus === 'DEPLETED'
+            ? 'Kuota habis'
+            : quotaStatus === 'LOW'
+              ? 'Kuota menipis'
+              : 'Kuota tersedia')
 
   const resetsAtRaw = pickNum(usage, 'resetsAt', 'resets_at')
   const resetsAtMs = resetsAtRaw !== null

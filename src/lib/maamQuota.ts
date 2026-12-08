@@ -36,32 +36,51 @@ export function quotaRemainingPercent(quota: MaamQuotaDetail | null | undefined)
   return Math.max(0, Math.min(100, 100 - quota.plan_used_percent))
 }
 
-/** 11_000_000 -> "11 M", 2_500_000_000 -> "2.5 B", 45_000 -> "45 rb". */
-export function formatCompactTokens(value: number): string {
-  const trim = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1).replace(/\.0$/, ''))
-  const abs = Math.abs(value)
-  if (abs >= 1e9) return `${trim(value / 1e9)} B`
-  if (abs >= 1e6) return `${trim(value / 1e6)} M`
-  if (abs >= 1e3) return `${trim(value / 1e3)} rb`
-  return String(Math.round(value))
+/** Konversi satuan label EN ke singkatan ID: B(billion) -> M(miliar), M(million) -> jt, K -> rb. */
+function convertAmountUnit(amount: string, unit: string | undefined): string {
+  const u = (unit || '').toUpperCase()
+  if (u === 'B') return `${amount} M`
+  if (u === 'M') return `${amount} jt`
+  if (u === 'K') return `${amount} rb`
+  return amount
+}
+
+/**
+ * Teks sisa token ekstra dari label upstream, mis.
+ * "0% used (11B tokens left)" / "0% digunakan (sisa 11 M token)" -> "sisa 11 M".
+ * Angka mentah topup_balance upstream BUKAN dalam token (440 juta di akun
+ * yang labelnya "11B tokens left") — jangan pernah ditampilkan apa adanya;
+ * nominal absolut hanya diambil dari label resmi Muse.
+ */
+function extraSisaText(quota: MaamQuotaDetail): string | null {
+  const label = quota.extra_value?.trim() || null
+  if (label) {
+    const paren = label.match(/\(([^)]+)\)/)?.[1]?.trim()
+    if (paren) {
+      const idMatch = paren.match(/sisa\s+(.+)$/i)
+      if (idMatch) return `sisa ${idMatch[1].replace(/\s*tokens?$/i, '').trim()}`
+      const enMatch = paren.match(/([\d.,]+)\s*([BMK])?\s*tokens?\s*left/i)
+      if (enMatch) return `sisa ${convertAmountUnit(enMatch[1], enMatch[2])}`
+      const amountMatch = paren.match(/([\d.,]+)\s*([BMK])?/i)
+      if (amountMatch) return `sisa ${convertAmountUnit(amountMatch[1], amountMatch[2])}`
+      const cleaned = paren.replace(/\s*tokens?$/i, '').trim()
+      if (cleaned) return cleaned
+    }
+  }
+  if (typeof quota.extra_used_percent === 'number') {
+    return `sisa ${Math.max(0, Math.min(100, 100 - quota.extra_used_percent))}%`
+  }
+  return label
 }
 
 /**
  * Baris ekstra ala MAAM: "Ekstra 0% · sisa 11 M".
- * Sisa diutamakan dari saldo token absolut (topup_balance dari server);
- * bila tidak ada, turunan dari persen ekstra terpakai. Hanya bila server
- * mengirim data topup (extra_label).
+ * Nominal sisa diambil dari label upstream (extra_value); bila tidak ada,
+ * diturunkan dari persen ekstra terpakai. Hanya bila server mengirim
+ * data topup (extra_label).
  */
 export function formatQuotaExtra(quota: MaamQuotaDetail | null | undefined): string | null {
   if (!quota || !quota.extra_label) return null
   const extraUsed = typeof quota.extra_used_percent === 'number' ? `Ekstra ${quota.extra_used_percent}%` : 'Ekstra'
-  let sisa: string | null = null
-  if (typeof quota.topup_balance === 'number' && Number.isFinite(quota.topup_balance)) {
-    sisa = `sisa ${formatCompactTokens(quota.topup_balance)}`
-  } else if (typeof quota.extra_used_percent === 'number') {
-    sisa = `sisa ${Math.max(0, Math.min(100, 100 - quota.extra_used_percent))}%`
-  } else if (quota.extra_value) {
-    sisa = quota.extra_value
-  }
-  return [extraUsed, sisa].filter(Boolean).join(' · ')
+  return [extraUsed, extraSisaText(quota)].filter(Boolean).join(' · ')
 }
