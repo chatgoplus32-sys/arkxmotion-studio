@@ -10,6 +10,7 @@ import {
   maskProxyUrl,
 } from './maamCrypto.js'
 import type { MaamAccount, MaamCredential, MaamProvider, MaamPublicAccount } from './maamTypes.js'
+import type { MuseQuotaDetail } from './maamMuseQuota.js'
 
 ensureMaamTables()
 
@@ -25,6 +26,7 @@ interface AccountRow {
   uuid: string
   auth_state: string
   quota_detail: string | null
+  timezone: string | null
   cookie_expires_at_ms: number | null
   proxy_url: string | null
   proxy_pool_id: string | null
@@ -49,6 +51,7 @@ function fromRow(row: AccountRow): MaamAccount {
     uuid: row.uuid,
     status_auth: row.auth_state,
     quota_json: row.quota_detail,
+    timezone: row.timezone || null,
     cookie_expiry: row.cookie_expires_at_ms ? new Date(row.cookie_expires_at_ms).toISOString() : null,
     proxy_url: proxyUrl,
     proxy_pool_id: row.proxy_pool_id == null || row.proxy_pool_id === '' ? null : Number(row.proxy_pool_id),
@@ -77,7 +80,7 @@ function publicOf(row: MaamAccount, hasSecret: boolean): MaamPublicAccount {
 }
 
 const COLUMNS =
-  'id, user_id, provider_id, alias, uuid, auth_state, quota_detail, cookie_expires_at_ms, proxy_url, proxy_pool_id, lightweight_chat, active_cue_agent_uid, role, instructions, created_at, updated_at'
+  'id, user_id, provider_id, alias, uuid, auth_state, quota_detail, timezone, cookie_expires_at_ms, proxy_url, proxy_pool_id, lightweight_chat, active_cue_agent_uid, role, instructions, created_at, updated_at'
 
 export function getMaamAccountRow(userId: number, id: number): MaamAccount {
   const row = db.prepare(`SELECT ${COLUMNS} FROM maam_accounts WHERE id = ? AND user_id = ?`)
@@ -107,7 +110,7 @@ export async function listMaamAccounts(userId: number): Promise<MaamPublicAccoun
 
 export async function createMaamAccount(
   userId: number,
-  input: { provider: MaamProvider; alias: string; uuid?: string; role?: string; instructions?: string },
+  input: { provider: MaamProvider; alias: string; uuid?: string; role?: string; instructions?: string; timezone?: string },
 ): Promise<MaamPublicAccount> {
   const count = (db.prepare('SELECT COUNT(*) AS n FROM maam_accounts WHERE user_id = ?')
     .get(userId) as { n: number }).n
@@ -116,12 +119,13 @@ export async function createMaamAccount(
   const maxOrder = (db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM maam_accounts WHERE user_id = ?')
     .get(userId) as { m: number }).m
   const result = db.prepare(
-    `INSERT INTO maam_accounts (user_id, provider_id, alias, uuid, auth_state, sort_order, role, instructions)
-     VALUES (?, ?, ?, ?, 'unknown', ?, ?, ?)`,
+    `INSERT INTO maam_accounts (user_id, provider_id, alias, uuid, auth_state, sort_order, role, instructions, timezone)
+     VALUES (?, ?, ?, ?, 'unknown', ?, ?, ?, ?)`,
   ).run(
     userId, input.provider, input.alias, uuid, maxOrder + 1,
     String(input.role || '').slice(0, 80),
     String(input.instructions || '').slice(0, 2000),
+    String(input.timezone || '').trim().slice(0, 64) || null,
   )
   maamAudit(userId, Number(result.lastInsertRowid), 'account.create')
   return publicOf(owned(userId, Number(result.lastInsertRowid)), false)
@@ -130,12 +134,13 @@ export async function createMaamAccount(
 export async function updateMaamAccount(
   userId: number,
   id: number,
-  patch: Partial<Pick<MaamAccount, 'alias' | 'proxy_url' | 'lightweight_chat' | 'active_agent' | 'role' | 'instructions'>>,
+  patch: Partial<Pick<MaamAccount, 'alias' | 'proxy_url' | 'lightweight_chat' | 'active_agent' | 'role' | 'instructions' | 'timezone'>>,
 ): Promise<MaamPublicAccount> {
   owned(userId, id)
   const sets: string[] = []
   const values: unknown[] = []
   if (patch.alias !== undefined) { sets.push('alias = ?'); values.push(patch.alias) }
+  if (patch.timezone !== undefined) { sets.push('timezone = ?'); values.push(patch.timezone ? String(patch.timezone).slice(0, 64) : null) }
   if (patch.proxy_url !== undefined) {
     if (patch.proxy_url) {
       sets.push('proxy_url = ?', 'proxy_display = ?')
@@ -156,6 +161,31 @@ export async function updateMaamAccount(
   }
   maamAudit(userId, id, 'account.update')
   return publicOf(owned(userId, id), hasSecret(userId, id))
+}
+
+/**
+ * Simpan hasil pemeriksaan status (Uji / refresh latar): auth_state selalu
+ * diperbarui; quota_detail hanya ditimpa bila kuota baru berhasil diambil,
+ * supaya kegagalan jaringan tidak menghapus kuota lama yang masih tampil.
+ */
+export async function saveMaamAccountStatus(
+  userId: number,
+  id: number,
+  auth: 'unknown' | 'authenticated' | 'logged_out',
+  quota: MuseQuotaDetail | null,
+): Promise<void> {
+  owned(userId, id)
+  if (quota) {
+    db.prepare(
+      `UPDATE maam_accounts SET auth_state = ?, quota_detail = ?, quota_text = ?, quota_percent = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND user_id = ?`,
+    ).run(auth, JSON.stringify(quota), quota.plan_value, quota.plan_used_percent, id, userId)
+  } else {
+    db.prepare(
+      `UPDATE maam_accounts SET auth_state = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?`,
+    ).run(auth, id, userId)
+  }
+  maamAudit(userId, id, 'account.status')
 }
 
 export async function deleteMaamAccount(userId: number, id: number): Promise<void> {

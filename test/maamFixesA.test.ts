@@ -57,8 +57,12 @@ test('sync import restores groups', async () => {
 })
 
 test('muse status is honest when Noise channel unavailable', async () => {
-  const upstream = http.createServer((_req, res) => {
+  // Stub meniru muse.ai: auth_check mengembalikan { ok: true } (sesi valid),
+  // tetapi endpoint langganan tidak merespons dengan data kuota — status
+  // harus tetap jujur: authenticated tanpa kuota, bukan angka palsu.
+  const upstream = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json')
+    if (req.url === '/api/auth/check') return res.end('{"ok":true}')
     res.end('{}')
   })
   await new Promise<void>((r) => upstream.listen(0, '127.0.0.1', r))

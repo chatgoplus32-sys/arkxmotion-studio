@@ -14,6 +14,19 @@ export interface MaamGroup {
   memberDetails?: { accountId: number; role: string; instructions: string }[]
 }
 
+/** Detail kuota seperti disimpan server di quota_detail (snake_case, lih. MAAM QuotaDetail). */
+export interface MaamQuotaDetail {
+  plan_label: string
+  plan_value: string
+  plan_subtext: string | null
+  plan_used_percent: number | null
+  extra_label: string | null
+  extra_value: string | null
+  extra_subtext: string | null
+  extra_used_percent: number | null
+  resets_at_ms: number | null
+}
+
 export interface MaamStateAccount {
   id: number
   user_id: number
@@ -21,6 +34,7 @@ export interface MaamStateAccount {
   alias: string
   uuid: string
   status_auth: string
+  timezone: string | null
   cookie_expiry: string | null
   proxy_url: string | null
   proxy_pool_id: number | null
@@ -30,7 +44,7 @@ export interface MaamStateAccount {
   instructions: string
   created_at: string
   updated_at: string
-  quota: unknown
+  quota: MaamQuotaDetail | null
   has_secret: boolean
 }
 
@@ -55,6 +69,7 @@ export async function createMaamAccount(input: {
   alias: string
   role?: string
   instructions?: string
+  timezone?: string
 }): Promise<MaamStateAccount> {
   return request('/accounts', { method: 'POST', body: JSON.stringify(input) })
 }
@@ -67,7 +82,7 @@ export async function deleteMaamAccount(id: number): Promise<void> {
   await request(`/accounts/${id}`, { method: 'DELETE' })
 }
 
-export async function testMaamAccount(id: number): Promise<{ auth: string; note?: string }> {
+export async function testMaamAccount(id: number): Promise<{ auth: string; note?: string; quota?: MaamQuotaDetail | null }> {
   return request(`/accounts/${id}/test`, { method: 'POST' })
 }
 
