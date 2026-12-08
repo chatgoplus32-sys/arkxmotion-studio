@@ -1,3 +1,4 @@
+import { isIP } from 'node:net'
 import { ProxyAgent } from 'undici'
 import db from '../db.js'
 import { ensureMaamTables } from './maamDb.js'
@@ -13,7 +14,23 @@ export interface ParsedProxy {
   password?: string
 }
 
-const BLOCKED_HOSTS = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[::1\]|::1)/i
+const BLOCKED_HOSTS = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.0\.0\.0|\[::1\]|::1|\[::ffff:127|::ffff:127)/i
+
+function isBlockedIp(host: string): boolean {
+  if (BLOCKED_HOSTS.test(host)) return true
+  if (/^\d+$/.test(host)) {
+    const n = Number(host)
+    if (!Number.isInteger(n) || n < 0 || n > 0xffffffff) return true
+    const dotted = [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join('.')
+    return BLOCKED_HOSTS.test(dotted)
+  }
+  if (isIP(host) === 6 && /::ffff:/i.test(host)) return true
+  if (isIP(host) === 4) {
+    const octets = host.split('.').map(Number)
+    if (octets[0] === 0 || octets[0] >= 224) return true
+  }
+  return false
+}
 
 export function parseMaamProxyUrl(raw: string): ParsedProxy {
   const url = new URL(raw)
@@ -32,7 +49,7 @@ export function parseMaamProxyUrl(raw: string): ParsedProxy {
 
 export function validateMaamProxyUrl(raw: string): void {
   const parsed = parseMaamProxyUrl(raw)
-  if (BLOCKED_HOSTS.test(parsed.host)) throw new Error('Alamat proxy tidak diizinkan')
+  if (isBlockedIp(parsed.host)) throw new Error('Alamat proxy tidak diizinkan')
 }
 
 function fnv1a(value: string): number {
@@ -85,6 +102,13 @@ export async function resolveMaamProxy(
   const row = rows.find((r) => r.url === chosen) || rows[0]!
   validateMaamProxyUrl(row.url)
   return { url: row.url, dispatcher: new ProxyAgent(row.url) }
+}
+
+/** Dispatcher proxy untuk panggilan keluar sebuah akun; tanpa proxy -> undefined (direct). */
+export async function dispatcherForAccount(account: MaamAccount): Promise<ProxyAgent | undefined> {
+  if (!account.proxy_url && !account.proxy_pool_id) return undefined
+  const resolved = await resolveMaamProxy(account.user_id, account.id)
+  return resolved?.dispatcher
 }
 
 export async function testMaamProxyNode(raw: string): Promise<{

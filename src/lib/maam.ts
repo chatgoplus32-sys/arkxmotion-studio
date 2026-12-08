@@ -95,7 +95,7 @@ export async function sendDirectMessage(accountId: number, prompt: string): Prom
 
 export async function streamMaamRun(
   runId: string,
-  onEvent: (event: { type: string; text?: string }) => void,
+  onEvent: (event: { type: string; text?: string; approvalId?: string }) => void,
 ): Promise<void> {
   const res = await fetch(`${API}/stream/${runId}`, {
     headers: { Authorization: `Bearer ${useAuthStore.getState().token}` },
@@ -140,6 +140,14 @@ export async function addMaamProxyNode(poolId: number, url: string): Promise<voi
 
 export async function bindMaamAccountProxy(accountId: number, poolId: number | null): Promise<void> {
   await request(`/accounts/${accountId}/proxy`, { method: 'PATCH', body: JSON.stringify({ proxy_pool_id: poolId }) })
+}
+
+export async function resolveMaamRunApproval(
+  runId: string,
+  approvalId: string,
+  decision: 'approve' | 'reject',
+): Promise<void> {
+  await request(`/runs/${runId}/approval`, { method: 'POST', body: JSON.stringify({ approvalId, decision }) })
 }
 
 export async function exportMaamSyncBundle(passphrase: string, includeProxy = false): Promise<{ filename: string; bundle: string }> {

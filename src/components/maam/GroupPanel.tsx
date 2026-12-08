@@ -5,6 +5,7 @@ import {
   createMaamGroup,
   exportGroupMarkdown,
   listMaamGroups,
+  resolveMaamRunApproval,
   sendGroupMessage,
   streamMaamRun,
   type MaamGroup,
@@ -29,6 +30,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [context, setContext] = useState('')
   const [lines, setLines] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
+  const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string } | null>(null)
 
   const load = async () => {
     try { setGroups(await listMaamGroups()) } catch { /* biarkan kosong */ }
@@ -57,6 +59,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       await streamMaamRun(runId, (e) => {
         if (e.type === 'text' && e.text) setLines((prev) => [...prev, e.text!])
         if (e.type === 'error' && e.text) setLines((prev) => [...prev, `Error: ${e.text}`])
+        if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId })
       })
       setPrompt('')
     } catch (e) {
@@ -131,6 +134,17 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           placeholder={`Pesan… gunakan @nama untuk menyebut anggota`}
           className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
         />
+        {pendingApproval && (
+          <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+            <span className="flex-1">Anggota grup menunggu persetujuan untuk melanjutkan.</span>
+            <Button size="sm" onClick={async () => { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'approve'); setPendingApproval(null) }}>
+              Setujui
+            </Button>
+            <Button size="sm" variant="outline" onClick={async () => { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'reject'); setPendingApproval(null) }}>
+              Tolak
+            </Button>
+          </div>
+        )}
         <div className="flex gap-2">
           <Button onClick={send} disabled={busy || !groupId}>{busy ? 'Mengirim…' : 'Kirim ke Grup'}</Button>
           <Button variant="outline" onClick={() => groupId && exportGroupMarkdown(Number(groupId))} disabled={!groupId}>

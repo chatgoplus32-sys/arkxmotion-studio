@@ -35,6 +35,7 @@ export function ensureMaamTables(): void {
       iv TEXT NOT NULL,
       auth_tag TEXT NOT NULL,
       fingerprint TEXT NOT NULL DEFAULT '',
+      key_fp TEXT NOT NULL DEFAULT '',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       FOREIGN KEY (user_id) REFERENCES users(id),
@@ -168,6 +169,11 @@ export function ensureMaamTables(): void {
     )
   `)
   db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_proxy_nodes_pool ON maam_proxy_nodes(pool_id)`)
+
+  const secretCols = db.prepare('PRAGMA table_info(maam_secrets)').all() as { name: string }[]
+  if (!secretCols.some((c) => c.name === 'key_fp')) {
+    db.exec("ALTER TABLE maam_secrets ADD COLUMN key_fp TEXT NOT NULL DEFAULT ''")
+  }
 
   ensured = true
 }

@@ -20,6 +20,7 @@ export interface MaamAccount {
 export type MaamPublicAccount = Omit<MaamAccount, 'quota_json'> & {
   quota: unknown
   has_secret: boolean
+  proxy_configured?: boolean
 }
 
 export interface MaamCredential {

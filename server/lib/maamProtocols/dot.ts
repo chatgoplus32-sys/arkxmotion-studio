@@ -3,6 +3,7 @@ import db from '../../db.js'
 import type { MaamAccount, MaamCredential, MaamEvent, MaamStatus } from '../maamTypes.js'
 import type { MaamProtocol, MaamSendInput } from './index.js'
 import { maamSafeFetch, providerBase } from './http.js'
+import { dispatcherForAccount } from '../maamProxy.js'
 
 const BASE = () => providerBase('dot', 'https://auth.openai.com')
 
@@ -44,9 +45,10 @@ export const dotProtocol: MaamProtocol = {
     return { auth: 'authenticated', quota: creds.oauth.expiresAt ? { expiresAt: creds.oauth.expiresAt } : null }
   },
 
-  async *send(_account: MaamAccount, creds: MaamCredential, input: MaamSendInput): AsyncIterable<MaamEvent> {
+  async *send(account: MaamAccount, creds: MaamCredential, input: MaamSendInput): AsyncIterable<MaamEvent> {
     yield { type: 'status', text: 'Mengirim ke Codex…', at: Date.now() }
     try {
+      const dispatcher = await dispatcherForAccount(account)
       const res = await maamSafeFetch('https://codex-cloud-backend.chatgpt.com/grpc', {
         method: 'POST',
         headers: {
@@ -55,7 +57,7 @@ export const dotProtocol: MaamProtocol = {
           ...oauth(creds),
         },
         body: JSON.stringify({ prompt: input.prompt }),
-      }, 'dot')
+      }, 'dot', { dispatcher })
       const data = await res.json().catch(() => ({}))
       const text = String(data?.reply || data?.text || '')
       if (text) yield { type: 'text', text, at: Date.now() }

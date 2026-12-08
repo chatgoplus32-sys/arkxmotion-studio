@@ -1,6 +1,7 @@
 import type { MaamAccount, MaamCredential, MaamEvent, MaamStatus } from '../maamTypes.js'
 import type { MaamProtocol, MaamSendInput } from './index.js'
 import { maamSafeFetch, providerBase } from './http.js'
+import { dispatcherForAccount } from '../maamProxy.js'
 
 const BASE = () => providerBase('xiaodou', 'https://api-normal.doubao.com')
 const APP_HEADERS = {
@@ -23,10 +24,10 @@ export class XiaodouSseAccumulator {
   }
 }
 
-async function get(path: string, creds: MaamCredential): Promise<any> {
+async function get(path: string, creds: MaamCredential, dispatcher?: unknown): Promise<any> {
   const res = await maamSafeFetch(`${BASE()}${path}`, {
     headers: { ...APP_HEADERS, Cookie: creds.cookies || '' },
-  }, 'xiaodou')
+  }, 'xiaodou', { dispatcher })
   return res.json().catch(() => ({}))
 }
 
@@ -54,25 +55,27 @@ export async function pollXiaodouQr(pollToken: string): Promise<{
 }
 
 export const xiaodouProtocol: MaamProtocol = {
-  async status(_account: MaamAccount, creds: MaamCredential): Promise<MaamStatus> {
+  async status(account: MaamAccount, creds: MaamCredential): Promise<MaamStatus> {
     try {
-      const info = await get('/alice/user/launch/core', creds)
+      const dispatcher = await dispatcherForAccount(account)
+      const info = await get('/alice/user/launch/core', creds, dispatcher)
       if (!info?.data) return { auth: 'logged_out' }
-      const quota = await get('/alice/commerce/sale/subscription/quota/summary/', creds)
+      const quota = await get('/alice/commerce/sale/subscription/quota/summary/', creds, dispatcher)
       return { auth: 'authenticated', quota: parseXiaodouQuota(quota) }
     } catch (e) {
       return { auth: 'unknown', note: e instanceof Error ? e.message.slice(0, 160) : 'Gagal memuat status Xiaodou' }
     }
   },
 
-  async *send(_account: MaamAccount, creds: MaamCredential, input: MaamSendInput): AsyncIterable<MaamEvent> {
+  async *send(account: MaamAccount, creds: MaamCredential, input: MaamSendInput): AsyncIterable<MaamEvent> {
     yield { type: 'status', text: 'Mengirim ke Xiaodou…', at: Date.now() }
     try {
+      const dispatcher = await dispatcherForAccount(account)
       const res = await maamSafeFetch(`${BASE()}/chat/completion`, {
         method: 'POST',
         headers: { ...APP_HEADERS, Cookie: creds.cookies || '', Accept: 'text/event-stream' },
         body: JSON.stringify({ messages: [{ role: 'user', content: input.prompt }] }),
-      }, 'xiaodou')
+      }, 'xiaodou', { dispatcher })
       const text = await res.text()
       const acc = new XiaodouSseAccumulator()
       for (const line of text.split('\n')) {

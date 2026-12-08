@@ -9,12 +9,18 @@ ensureMaamTables()
 type SecretKind = 'cookie' | 'token' | 'oauth' | 'api_key'
 
 function publicOf(row: MaamAccount, hasSecret: boolean): MaamPublicAccount {
-  const { quota_json, ...rest } = row
+  const { quota_json, proxy_url, ...rest } = row
   let quota: unknown = null
   if (quota_json) {
     try { quota = JSON.parse(quota_json) } catch { quota = null }
   }
-  return { ...rest, quota, has_secret: hasSecret }
+  return {
+    ...rest,
+    proxy_url: null,
+    proxy_configured: !!proxy_url,
+    quota,
+    has_secret: hasSecret,
+  }
 }
 
 function owned(userId: number, id: number): MaamAccount {
@@ -103,9 +109,9 @@ export async function saveMaamSecret(
     db.prepare('DELETE FROM maam_secrets WHERE user_id = ? AND account_id = ? AND kind = ?')
       .run(userId, accountId, kind)
     db.prepare(
-      `INSERT INTO maam_secrets (user_id, account_id, kind, ciphertext, iv, auth_tag, fingerprint)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).run(userId, accountId, kind, enc.ciphertext, enc.iv, enc.authTag, fingerprint)
+      `INSERT INTO maam_secrets (user_id, account_id, kind, ciphertext, iv, auth_tag, fingerprint, key_fp)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(userId, accountId, kind, enc.ciphertext, enc.iv, enc.authTag, fingerprint, enc.keyFp || '')
     maamAudit(userId, accountId, `secret.${kind}`)
   })()
 }
@@ -118,10 +124,16 @@ export async function getMaamCredentials(userId: number, accountId: number): Pro
       ciphertext: string
       iv: string
       auth_tag: string
+      key_fp: string
     }[]
   const creds: MaamCredential = {}
   for (const row of rows) {
-    const plain = decryptMaamSecret({ ciphertext: row.ciphertext, iv: row.iv, authTag: row.auth_tag })
+    const plain = decryptMaamSecret({
+      ciphertext: row.ciphertext,
+      iv: row.iv,
+      authTag: row.auth_tag,
+      keyFp: row.key_fp || undefined,
+    })
     if (row.kind === 'cookie') creds.cookies = plain
     else if (row.kind === 'token') creds.token = plain
     else if (row.kind === 'api_key') creds.apiKey = plain

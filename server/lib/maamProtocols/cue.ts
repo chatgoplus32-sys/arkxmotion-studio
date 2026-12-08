@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { MaamAccount, MaamCredential, MaamEvent, MaamStatus } from '../maamTypes.js'
 import type { MaamProtocol, MaamSendInput } from './index.js'
 import { maamSafeFetch, providerBase } from './http.js'
+import { dispatcherForAccount } from '../maamProxy.js'
 
 const BASE = () => providerBase('cue', 'https://api.manus.im')
 
@@ -36,12 +37,18 @@ export class CueStreamAccumulator {
   }
 }
 
-async function rpc(service: string, method: string, body: unknown, creds: MaamCredential): Promise<any> {
+async function rpc(
+  service: string,
+  method: string,
+  body: unknown,
+  creds: MaamCredential,
+  dispatcher?: unknown,
+): Promise<any> {
   const res = await maamSafeFetch(`${BASE()}/${service}/${method}`, {
     method: 'POST',
     headers: cueRpcHeaders(creds),
     body: JSON.stringify(body),
-  }, 'cue')
+  }, 'cue', { dispatcher })
   return res.json().catch(() => ({}))
 }
 
@@ -54,10 +61,11 @@ export async function listCueAgents(creds: MaamCredential): Promise<{ id: string
 }
 
 export const cueProtocol: MaamProtocol = {
-  async status(_account: MaamAccount, creds: MaamCredential): Promise<MaamStatus> {
+  async status(account: MaamAccount, creds: MaamCredential): Promise<MaamStatus> {
     if (!cueToken(creds) && !creds.cookies) return { auth: 'logged_out' }
     try {
-      const info = await rpc('user.v1.UserService', 'UserInfo', {}, creds)
+      const dispatcher = await dispatcherForAccount(account)
+      const info = await rpc('user.v1.UserService', 'UserInfo', {}, creds, dispatcher)
       if (info?.error) return { auth: 'logged_out' }
       return { auth: 'authenticated', quota: info }
     } catch (e) {
@@ -65,10 +73,11 @@ export const cueProtocol: MaamProtocol = {
     }
   },
 
-  async *send(_account: MaamAccount, creds: MaamCredential, input: MaamSendInput): AsyncIterable<MaamEvent> {
+  async *send(account: MaamAccount, creds: MaamCredential, input: MaamSendInput): AsyncIterable<MaamEvent> {
     yield { type: 'status', text: 'Mengirim ke Cue…', at: Date.now() }
     try {
-      const data = await rpc('agents.v1.AgentsService', 'InitManusAgent', { prompt: input.prompt }, creds)
+      const dispatcher = await dispatcherForAccount(account)
+      const data = await rpc('agents.v1.AgentsService', 'InitManusAgent', { prompt: input.prompt }, creds, dispatcher)
       const acc = new CueStreamAccumulator()
       acc.pushFrame({ text: data?.reply || data?.text || '' })
       const text = acc.combinedText()

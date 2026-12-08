@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
-import { sendDirectMessage, streamMaamRun, type MaamStateAccount } from '@/lib/maam'
+import { resolveMaamRunApproval, sendDirectMessage, streamMaamRun, type MaamStateAccount } from '@/lib/maam'
 
 export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const addToast = useToastStore((s) => s.addToast)
@@ -9,6 +9,7 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [prompt, setPrompt] = useState('')
   const [lines, setLines] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
+  const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string } | null>(null)
 
   const send = async () => {
     if (!accountId || !prompt.trim()) return
@@ -19,6 +20,7 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       await streamMaamRun(runId, (e) => {
         if (e.type === 'text' && e.text) setLines((prev) => [...prev, e.text!])
         if (e.type === 'error' && e.text) setLines((prev) => [...prev, `Error: ${e.text}`])
+        if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId })
       })
       setPrompt('')
     } catch (e) {
@@ -46,6 +48,17 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
       />
       <Button onClick={send} disabled={busy || !accountId}>{busy ? 'Mengirim…' : 'Kirim'}</Button>
+      {pendingApproval && (
+        <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+          <span className="flex-1">Agen menunggu persetujuan untuk melanjutkan.</span>
+          <Button size="sm" onClick={async () => { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'approve'); setPendingApproval(null) }}>
+            Setujui
+          </Button>
+          <Button size="sm" variant="outline" onClick={async () => { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'reject'); setPendingApproval(null) }}>
+            Tolak
+          </Button>
+        </div>
+      )}
       <div className="max-h-80 space-y-1 overflow-auto rounded-xl bg-secondary/40 p-3 text-sm">
         {lines.length === 0 ? <div className="text-muted-foreground">Belum ada percakapan.</div> : lines.map((line, i) => (
           <div key={i}>{line}</div>

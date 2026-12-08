@@ -28,7 +28,7 @@ export async function exportMaamBundle(
   if (String(passphrase).length < 4) throw new Error('Passphrase minimal 4 karakter')
   const payload: BundlePayload = {
     accounts: db.prepare('SELECT * FROM maam_accounts WHERE user_id = ?').all(userId) as Record<string, unknown>[],
-    secrets: db.prepare('SELECT user_id, account_id, kind, ciphertext, iv, auth_tag, fingerprint FROM maam_secrets WHERE user_id = ?')
+    secrets: db.prepare('SELECT account_id, kind, ciphertext, iv, auth_tag, fingerprint, key_fp FROM maam_secrets WHERE user_id = ?')
       .all(userId) as Record<string, unknown>[],
     groups: db.prepare('SELECT * FROM maam_groups WHERE user_id = ?').all(userId) as Record<string, unknown>[],
     messages: db.prepare('SELECT group_id, role, text FROM maam_messages WHERE user_id = ?').all(userId) as Record<string, unknown>[],
@@ -87,6 +87,7 @@ export async function importMaamBundle(
   }
 
   const conflicts: string[] = []
+  const groupIdMap = new Map<number, number>()
   let accounts = 0
   db.transaction(() => {
     for (const a of payload.accounts) {
@@ -108,12 +109,23 @@ export async function importMaamBundle(
       accounts++
       for (const s of payload.secrets.filter((x) => Number(x.account_id) === Number(a.id))) {
         db.prepare(
-          `INSERT INTO maam_secrets (user_id, account_id, kind, ciphertext, iv, auth_tag, fingerprint)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        ).run(userId, newId, String(s.kind), String(s.ciphertext), String(s.iv), String(s.auth_tag), String(s.fingerprint || ''))
+          `INSERT INTO maam_secrets (user_id, account_id, kind, ciphertext, iv, auth_tag, fingerprint, key_fp)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(userId, newId, String(s.kind), String(s.ciphertext), String(s.iv), String(s.auth_tag), String(s.fingerprint || ''), String(s.key_fp || ''))
+      }
+    }
+    for (const g of payload.groups) {
+      const result = db.prepare(
+        `INSERT INTO maam_groups (user_id, name, workflow, max_relay_hops) VALUES (?, ?, ?, ?)`,
+      ).run(userId, String(g.name || 'Grup'), String(g.workflow || 'parallel'), Number(g.max_relay_hops || 2))
+      groupIdMap.set(Number(g.id), Number(result.lastInsertRowid))
+      for (const m of payload.messages.filter((x) => Number(x.group_id) === Number(g.id))) {
+        db.prepare(
+          `INSERT INTO maam_messages (user_id, group_id, account_id, role, text) VALUES (?, ?, ?, ?, ?)`,
+        ).run(userId, Number(result.lastInsertRowid), null, String(m.role || 'agent'), String(m.text || ''))
       }
     }
   })()
 
-  return { accounts, groups: payload.groups.length, conflicts }
+  return { accounts, groups: groupIdMap.size, conflicts }
 }

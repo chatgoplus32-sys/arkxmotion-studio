@@ -22,17 +22,26 @@ export interface GroupRunOptions {
 
 const listeners = new Map<string, Set<(e: MaamEvent) => void>>()
 const finishedRuns = new Set<string>()
+const runOwners = new Map<string, number>()
 
 function emit(runId: string, event: MaamEvent): void {
   if (event.type === 'done') finishedRuns.add(runId)
   for (const cb of listeners.get(runId) || []) cb(event)
 }
 
-export function subscribeRun(runId: string, cb: (e: MaamEvent) => void): () => void {
+export function subscribeRun(
+  runId: string,
+  cb: (e: MaamEvent) => void,
+  userId?: number,
+): () => void {
+  const owner = runOwners.get(runId)
+  if (userId !== undefined && owner !== undefined && owner !== userId) {
+    throw new Error('forbidden')
+  }
   const set = listeners.get(runId) || new Set()
   set.add(cb)
   listeners.set(runId, set)
-  if (finishedRuns.has(runId)) {
+  if (finishedRuns.has(runId) || owner === undefined) {
     setImmediate(() => cb({ type: 'done', at: Date.now() }))
   }
   return () => { set.delete(cb) }
@@ -54,6 +63,15 @@ function accountOf(userId: number, id: number): MaamAccount {
   return row
 }
 
+interface PendingApproval {
+  account: MaamAccount
+  creds: MaamCredential
+  protocol: MaamProtocol
+  resolve: (decision: 'approve' | 'reject') => void
+}
+
+const pendingApprovals = new Map<string, PendingApproval>()
+
 async function memberTurn(
   userId: number,
   account: MaamAccount,
@@ -66,11 +84,26 @@ async function memberTurn(
     ? await deps.getCredentials(userId, account.id)
     : await getMaamCredentials(userId, account.id)
   let text = ''
-  for await (const event of protocol.send(account, creds, { prompt })) {
-    // `done` dari adapter menandai satu member, bukan akhir run — jangan diteruskan.
-    if (event.type !== 'done') emit(runId, event)
-    if (event.type === 'text' && event.text) text += event.text
-    if (event.type === 'approval') return text
+  let currentPrompt = prompt
+  for (let round = 0; round < 5; round++) {
+    let approvalDecision: Promise<'approve' | 'reject'> | null = null
+    for await (const event of protocol.send(account, creds, { prompt: currentPrompt })) {
+      if (event.type === 'approval' && event.approvalId) {
+        const approvalId = event.approvalId
+        // Daftarkan approval SEBELUM emit agar resolve dari subscriber tidak race.
+        approvalDecision = new Promise<'approve' | 'reject'>((resolve) => {
+          pendingApprovals.set(`${runId}:${approvalId}`, { account, creds, protocol, resolve })
+        })
+        emit(runId, event)
+        break
+      }
+      // `done` dari adapter menandai satu member, bukan akhir run — jangan diteruskan.
+      if (event.type !== 'done') emit(runId, event)
+      if (event.type === 'text' && event.text) text += event.text
+    }
+    if (!approvalDecision) return text
+    const decision = await approvalDecision
+    currentPrompt = `${prompt}\n[Lanjutkan setelah approval: ${decision}]`
   }
   return text
 }
@@ -83,6 +116,7 @@ export async function startGroupRun(
 ): Promise<{ runId: string }> {
   const group = groupOf(userId, groupId)
   const runId = randomUUID()
+  runOwners.set(runId, userId)
   db.prepare('INSERT INTO maam_group_runs (user_id, group_id, status) VALUES (?, ?, ?)')
     .run(userId, groupId, 'running')
   const deps = options.deps || {}
@@ -124,6 +158,7 @@ export async function startGroupRun(
 export async function startDirectRun(userId: number, accountId: number, prompt: string): Promise<{ runId: string }> {
   const account = accountOf(userId, accountId)
   const runId = randomUUID()
+  runOwners.set(runId, userId)
   setImmediate(async () => {
     try {
       await memberTurn(userId, account, prompt, {}, runId)
@@ -137,12 +172,17 @@ export async function startDirectRun(userId: number, accountId: number, prompt: 
 }
 
 export async function resolveMaamApproval(
-  _userId: number,
-  _runId: string,
+  userId: number,
+  runId: string,
   approvalId: string,
   decision: 'approve' | 'reject',
 ): Promise<void> {
-  // Adapter yang menghasilkan approval akan menangani keputusan lewat resolveApproval-nya.
-  void approvalId
-  void decision
+  const owner = runOwners.get(runId)
+  if (owner !== undefined && owner !== userId) throw new Error('forbidden')
+  const key = `${runId}:${approvalId}`
+  const pending = pendingApprovals.get(key)
+  if (!pending) throw new Error('not found')
+  pendingApprovals.delete(key)
+  await pending.protocol.resolveApproval(pending.account, pending.creds, approvalId, decision)
+  pending.resolve(decision)
 }

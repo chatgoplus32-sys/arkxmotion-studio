@@ -9,7 +9,7 @@ import {
   updateMaamAccount,
 } from '../lib/maamAccounts.js'
 import type { MaamProvider } from '../lib/maamTypes.js'
-import { dotPkce, exchangeDotCode, verifyDotState } from '../lib/maamProtocols/dot.js'
+import { dotPkce, exchangeDotCode } from '../lib/maamProtocols/dot.js'
 import { protocolFor } from '../lib/maamProtocols/index.js'
 import { getMaamCredentials } from '../lib/maamAccounts.js'
 import { createMaamGroup, listMaamGroups, updateMaamWorkflow } from '../lib/maamGroups.js'
@@ -30,7 +30,7 @@ router.use((_req: Request, res: Response, next) => {
 })
 
 function fail(res: Response, error: unknown): Response {
-  if (error instanceof Error && error.message === 'not found') {
+  if (error instanceof Error && (error.message === 'not found' || error.message === 'forbidden')) {
     return res.status(404).json({ error: 'Not found' })
   }
   if (error instanceof Error && error.message === 'Unauthorized') {
@@ -52,14 +52,21 @@ router.get('/oauth/:provider/callback', async (req: Request, res: Response) => {
     const provider = String(req.params.provider || '')
     const state = String(req.query.state || '')
     const code = String(req.query.code || '')
-    if (!verifyDotState(state) || !code) return res.status(400).send('State OAuth tidak valid atau kadaluarsa')
-    const row = db.prepare('SELECT * FROM maam_oauth_states WHERE state = ?').get(state) as {
-      user_id: number
-      provider: string
-      account_id: number
-      code_verifier: string
-    } | undefined
-    db.prepare('DELETE FROM maam_oauth_states WHERE state = ?').run(state)
+    if (!code) return res.status(400).send('State OAuth tidak valid atau kadaluarsa')
+    // Konsumsi state secara atomik: hanya satu callback yang berhasil memakai state yang sama.
+    const row = db.transaction(() => {
+      const found = db.prepare('SELECT * FROM maam_oauth_states WHERE state = ? AND expires_at > ?')
+        .get(state, Date.now()) as {
+          user_id: number
+          provider: string
+          account_id: number
+          code_verifier: string
+        } | undefined
+      if (!found) return undefined
+      const deleted = db.prepare('DELETE FROM maam_oauth_states WHERE state = ? AND expires_at > ?')
+        .run(state, Date.now())
+      return deleted.changes > 0 ? found : undefined
+    })()
     if (!row || row.provider !== provider) return res.status(400).send('State OAuth tidak cocok')
     if (provider === 'dot') {
       const tokens = await exchangeDotCode(code, row.code_verifier)
@@ -68,10 +75,10 @@ router.get('/oauth/:provider/callback', async (req: Request, res: Response) => {
         refreshToken: tokens.refreshToken,
         expiresAt: Date.now() + 3600_000,
       }))
-    } else {
-      await saveMaamSecret(row.user_id, row.account_id, 'token', code)
+      return res.redirect('/tools/multi-agent?oauth=ok')
     }
-    res.redirect('/tools/multi-agent?oauth=ok')
+    // Hark/Cue tidak punya code exchange di web: kode mentah bukan kredensial yang valid.
+    res.status(400).send('Login otomatis belum tersedia — gunakan import cookie/token di akun ini')
   } catch (e) { fail(res, e) }
 })
 
@@ -232,14 +239,16 @@ router.post('/direct/:id/messages', async (req: AuthRequest, res: Response) => {
 })
 
 router.get('/stream/:runId', (req: AuthRequest, res: Response) => {
-  res.setHeader('Content-Type', 'text/event-stream')
-  res.setHeader('Cache-Control', 'no-cache')
-  res.setHeader('Connection', 'keep-alive')
-  const off = subscribeRun(String(req.params.runId), (event) => {
-    res.write(`data: ${JSON.stringify(event)}\n\n`)
-    if (event.type === 'done') { off(); res.end() }
-  })
-  req.on('close', off)
+  try {
+    const off = subscribeRun(String(req.params.runId), (event) => {
+      res.write(`data: ${JSON.stringify(event)}\n\n`)
+      if (event.type === 'done') { off(); res.end() }
+    }, userId(req))
+    res.setHeader('Content-Type', 'text/event-stream')
+    res.setHeader('Cache-Control', 'no-cache')
+    res.setHeader('Connection', 'keep-alive')
+    req.on('close', off)
+  } catch (e) { fail(res, e) }
 })
 
 router.post('/runs/:runId/approval', async (req: AuthRequest, res: Response) => {
@@ -255,7 +264,7 @@ router.post('/runs/:runId/approval', async (req: AuthRequest, res: Response) => 
 })
 
 function escapeMd(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/`/g, '\\`')
+  return value.replace(/[\\`[\]()<>*&]/g, '\\$&')
 }
 
 router.get('/groups/:id/export.md', (req: AuthRequest, res: Response) => {
