@@ -82,4 +82,10 @@ test('UI menyediakan Login via Browser dan extension Muse terdaftar', () => {
   const manifest = JSON.parse(fs.readFileSync('extensions/muse-token-ext/manifest.json', 'utf8'))
   const hosts = JSON.stringify(manifest.host_permissions || [])
   assert.ok(hosts.includes('muse.ai'))
+  // Deteksi login mengikuti auth_check MAAM asli: POST + body {"ok":true}.
+  const content = fs.readFileSync('extensions/muse-token-ext/content.js', 'utf8')
+  assert.ok(content.includes("method: 'POST'"))
+  assert.ok(content.includes('data.ok === true'))
+  const background = fs.readFileSync('extensions/muse-token-ext/background.js', 'utf8')
+  assert.ok(background.includes('MUSE_CAPTURE_NOW'))
 })

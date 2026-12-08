@@ -1,9 +1,11 @@
 /**
  * Content script di muse.ai / meta.ai.
- * Memantau status login via /api/auth/check (endpoint yang sama dengan
- * adapter server). Begitu sesi terdeteksi login, background diminta
- * mengambil cookie (termasuk HttpOnly, via chrome.cookies) dan
- * mendaftarkan akunnya ke Multi Agent Manager.
+ * Deteksi login mengikuti MAAM asli (`protocol_muse.rs::auth_check`):
+ * POST /api/auth/check dengan body {} — sesi valid HANYA bila JSON
+ * respons berisi `"ok": true`. HTTP 200 saja BUKAN tanda login
+ * (endpoint menjawab 200 dengan ok:false saat belum login), dan
+ * deteksi lama yang mengandalkan status HTTP tidak pernah capture
+ * setelah pengguna benar-benar login.
  */
 (function () {
   'use strict';
@@ -15,16 +17,17 @@
     busy = true;
     try {
       var res = await fetch('/api/auth/check', {
+        method: 'POST',
         credentials: 'include',
-        headers: { Accept: 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({}),
       });
-      var ok = res.ok;
+      var data = null;
+      try { data = await res.json(); } catch (e) { /* body bukan JSON */ }
+      var ok = Boolean(data && data.ok === true);
       var hint = '';
-      if (ok) {
-        try {
-          var data = await res.json();
-          hint = String((data && (data.email || data.name || (data.user && data.user.email))) || '');
-        } catch (e) { /* body bukan JSON — tetap anggap login dari status */ }
+      if (ok && data) {
+        hint = String(data.email || data.name || (data.user && (data.user.email || data.user.name)) || '');
       }
       if (ok && !wasOk) {
         chrome.runtime.sendMessage({ type: 'MUSE_SESSION_OK', hint: hint });
@@ -35,8 +38,9 @@
   }
 
   check();
-  setInterval(check, 4000);
+  setInterval(check, 3000);
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) check();
   });
+  window.addEventListener('popstate', check);
 })();

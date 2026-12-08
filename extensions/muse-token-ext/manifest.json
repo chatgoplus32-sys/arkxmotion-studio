@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ARKXMotion — Muse Login Capture",
   "description": "Login Muse/Meta di browser lalu akun otomatis terdaftar di Multi Agent Manager ARKXMotion",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "permissions": [
     "cookies",
     "storage",
