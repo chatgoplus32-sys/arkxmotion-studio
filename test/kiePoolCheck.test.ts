@@ -1,0 +1,260 @@
+// ─── Cek limit token Kie AI (probe + Cek Semua) ─────────────────────────────
+// Yang diuji di sini:
+//   1. Probe sukses: angka kredit mentah di `data` terbaca.
+//   2. 401/403 → token ditolak permanen; 402 → kredit 0; 429 → transient.
+//   3. Kegagalan jaringan transient (ECONNRESET) di-retry lalu sukses.
+//   4. Kegagalan jaringan persisten → pesan berisi penyebab asli dari
+//      err.cause (kode + pesan), bukan sekadar "fetch failed".
+//   5. Timeout (AbortSignal) dianggap transient dan di-retry.
+//   6. Error non-transient tidak di-retry.
+//   7. Cek Semua: satu token yang gagal jaringan TIDAK menggagalkan batch —
+//      hasil per token tetap tercatat (200 + results lengkap).
+import test, { after, before, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { AddressInfo } from 'node:net'
+import { fileURLToPath } from 'node:url'
+import express from 'express'
+import jwt from 'jsonwebtoken'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const DB_PATH = path.join(os.tmpdir(), `arkxmotion-kie-pool-check-${process.pid}-${Date.now()}.db`)
+
+for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })
+process.env.ARKXMOTION_DB_PATH = DB_PATH
+const JWT_SECRET = 'test-jwt-secret-kie-pool-check'
+process.env.JWT_SECRET = JWT_SECRET
+delete process.env.KIE_MASTER_API_KEY
+
+const db = (await import('../server/db.js')).default as any
+const adminRoutes = (await import('../server/routes/admin.js')).default
+const {
+  kieProbePoolToken,
+  isTransientKieNetworkError,
+  describeKieNetworkError,
+  kiePoolAddBulk,
+} = await import('../server/lib/kiePool.js')
+
+const ADMIN_ID = 1
+const adminToken = jwt.sign({ id: ADMIN_ID, email: 'admin@test.local', role: 'admin' }, JWT_SECRET)
+
+const app = express()
+app.use(express.json())
+app.use('/api/admin', adminRoutes)
+
+let server: ReturnType<typeof app.listen>
+let base = ''
+
+before(async () => {
+  server = app.listen(0)
+  await new Promise((resolve) => server.once('listening', resolve))
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  db.prepare("INSERT INTO users (id, email, password, name, role, approved) VALUES (?, ?, 'x', 'Admin Uji', 'admin', 1)").run(ADMIN_ID, 'admin@test.local')
+})
+
+beforeEach(() => {
+  for (const t of ['kie_master_token', 'kie_task_token']) {
+    db.prepare(`DELETE FROM ${t}`).run()
+  }
+})
+
+after(async () => {
+  await new Promise((resolve) => server.close(resolve))
+  try { db.close() } catch { /* sudah tertutup */ }
+  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })
+})
+
+const realFetch = globalThis.fetch
+
+/** Mock fetch upstream Kie; request ke server lokal diteruskan ke fetch asli. */
+function mockKieFetch(handler: (url: string, init: any) => unknown) {
+  globalThis.fetch = (async (input: any, init: any) => {
+    const url = String(input)
+    if (url.startsWith(base)) return realFetch(input, init)
+    return handler(url, init)
+  }) as typeof fetch
+  return () => {
+    globalThis.fetch = realFetch
+  }
+}
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+function networkError(code: string, message: string): TypeError {
+  const err = new TypeError('fetch failed') as any
+  const cause = new Error(message) as any
+  cause.code = code
+  cause.name = 'SocketError'
+  err.cause = cause
+  return err
+}
+
+test('probe sukses: angka kredit mentah di data terbaca', async () => {
+  const restore = mockKieFetch(() => jsonResponse({ code: 200, msg: 'success', data: 80 }))
+  try {
+    const hasil = await kieProbePoolToken('key-ok-1')
+    assert.equal(hasil.ok, true)
+    assert.equal(hasil.creditBalance, 80)
+    assert.match(hasil.message, /80/)
+  } finally {
+    restore()
+  }
+})
+
+test('probe 401 → token ditolak permanen (rejected)', async () => {
+  const restore = mockKieFetch(() => jsonResponse({ code: 401, msg: 'invalid key' }))
+  try {
+    const hasil = await kieProbePoolToken('key-bad-1')
+    assert.equal(hasil.ok, false)
+    assert.equal(hasil.rejected, true)
+    assert.match(hasil.message, /401/)
+  } finally {
+    restore()
+  }
+})
+
+test('probe 402 → kredit 0, bukan rejected', async () => {
+  const restore = mockKieFetch(() => jsonResponse({ code: 402, msg: 'Insufficient credits' }))
+  try {
+    const hasil = await kieProbePoolToken('key-empty-1')
+    assert.equal(hasil.ok, false)
+    assert.equal(hasil.creditBalance, 0)
+    assert.equal(hasil.rejected, false)
+  } finally {
+    restore()
+  }
+})
+
+test('probe 429 → transient, bukan rejected', async () => {
+  const restore = mockKieFetch(() => jsonResponse({ code: 429, msg: 'rate limited' }))
+  try {
+    const hasil = await kieProbePoolToken('key-rate-1')
+    assert.equal(hasil.ok, false)
+    assert.equal(hasil.transient, true)
+    assert.match(hasil.message, /429/)
+  } finally {
+    restore()
+  }
+})
+
+test('probe: ECONNRESET di-retry lalu sukses', async () => {
+  let calls = 0
+  const restore = mockKieFetch(() => {
+    calls++
+    if (calls <= 2) throw networkError('ECONNRESET', 'read ECONNRESET')
+    return jsonResponse({ code: 200, msg: 'success', data: 80 })
+  })
+  try {
+    const hasil = await kieProbePoolToken('key-flaky-1')
+    assert.equal(calls, 3)
+    assert.equal(hasil.ok, true)
+    assert.equal(hasil.creditBalance, 80)
+  } finally {
+    restore()
+  }
+})
+
+test('probe: kegagalan jaringan persisten → pesan berisi penyebab asli dari err.cause', async () => {
+  let calls = 0
+  const restore = mockKieFetch(() => {
+    calls++
+    throw networkError('ECONNRESET', 'read ECONNRESET')
+  })
+  try {
+    const hasil = await kieProbePoolToken('key-dead-1')
+    assert.equal(calls, 3, '2 retry setelah percobaan pertama')
+    assert.equal(hasil.ok, false)
+    assert.equal(hasil.transient, true)
+    assert.match(hasil.message, /ECONNRESET/, 'kode penyebab ada di pesan')
+    assert.match(hasil.message, /read ECONNRESET/, 'pesan penyebab ada di pesan')
+    assert.notEqual(hasil.message, 'Gagal terhubung ke Kie AI: fetch failed — coba lagi', 'bukan sekadar "fetch failed" polos')
+  } finally {
+    restore()
+  }
+})
+
+test('probe: timeout dianggap transient dan di-retry', async () => {
+  let calls = 0
+  const restore = mockKieFetch(() => {
+    calls++
+    if (calls === 1) {
+      const err = new Error('The operation was aborted due to timeout') as any
+      err.name = 'TimeoutError'
+      err.code = 23
+      throw err
+    }
+    return jsonResponse({ code: 200, msg: 'success', data: 55 })
+  })
+  try {
+    const hasil = await kieProbePoolToken('key-slow-1')
+    assert.equal(calls, 2)
+    assert.equal(hasil.ok, true)
+    assert.equal(hasil.creditBalance, 55)
+  } finally {
+    restore()
+  }
+})
+
+test('probe: error non-transient tidak di-retry', async () => {
+  let calls = 0
+  const restore = mockKieFetch(() => {
+    calls++
+    throw new Error('boom-test')
+  })
+  try {
+    const hasil = await kieProbePoolToken('key-boom-1')
+    assert.equal(calls, 1, 'tidak ada retry untuk error non-transient')
+    assert.equal(hasil.ok, false)
+    assert.match(hasil.message, /boom-test/)
+  } finally {
+    restore()
+  }
+})
+
+test('isTransientKieNetworkError + describeKieNetworkError: klasifikasi penyebab', () => {
+  assert.equal(isTransientKieNetworkError(networkError('ECONNRESET', 'read ECONNRESET')), true)
+  assert.equal(isTransientKieNetworkError(networkError('UND_ERR_SOCKET', 'other side closed')), true)
+  const timeout = new Error('The operation was aborted due to timeout') as any
+  timeout.name = 'TimeoutError'
+  assert.equal(isTransientKieNetworkError(timeout), true)
+  assert.equal(isTransientKieNetworkError(new Error('boom-test')), false)
+  assert.match(describeKieNetworkError(networkError('ECONNRESET', 'read ECONNRESET')), /ECONNRESET/)
+  assert.match(describeKieNetworkError(timeout), /timeout/i)
+})
+
+test('Cek Semua: satu token gagal jaringan tidak menggagalkan batch', async () => {
+  kiePoolAddBulk('pool-ok-1\npool-dead-1\npool-ok-2', 'Batch uji')
+  const calls: string[] = []
+  const restore = mockKieFetch((_url, init) => {
+    const auth = String(init?.headers?.Authorization || '')
+    const key = auth.replace(/^Bearer\s+/i, '')
+    calls.push(key)
+    if (key === 'pool-dead-1') throw networkError('ECONNRESET', 'read ECONNRESET')
+    return jsonResponse({ code: 200, msg: 'success', data: key === 'pool-ok-1' ? 80 : 40 })
+  })
+  try {
+    const res = await realFetch(`${base}/api/admin/kie/pool/check-all`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })
+    const data = await res.json() as any
+    assert.equal(res.status, 200)
+    assert.equal(data.ok, true)
+    assert.equal(data.checked, 4, '3 token DB + id 0 (env, tidak ada karena KIE_MASTER_API_KEY dihapus)')
+    const ids = Object.keys(data.results)
+    assert.equal(ids.length, 4, 'hasil per token tetap tercatat semua')
+    const values = Object.values(data.results) as Array<{ ok: boolean; message: string }>
+    const okCount = values.filter((v) => v.ok).length
+    assert.equal(okCount, 2, 'dua token sehat tetap sukses')
+    const failedNet = values.filter((v) => !v.ok && /ECONNRESET/.test(v.message))
+    assert.equal(failedNet.length, 1, 'token gagal jaringan membawa penyebab asli')
+    assert.ok(calls.includes('pool-ok-1') && calls.includes('pool-ok-2'), 'token sehat tetap dipanggil')
+    assert.ok(data.networkFailures >= 1, 'jumlah kegagalan jaringan dilaporkan')
+  } finally {
+    restore()
+  }
+})
