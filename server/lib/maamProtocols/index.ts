@@ -4,7 +4,7 @@ import { maamSafeFetch } from './http.js'
 export type MaamSendInput = {
   prompt: string
   threadId?: string
-  attachments?: { url: string; name: string }[]
+  attachments?: { url: string; name: string; id?: number; mime?: string }[]
   approval?: { id: string; decision: 'approve' | 'reject' }
 }
 

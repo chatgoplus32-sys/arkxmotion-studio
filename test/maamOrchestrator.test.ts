@@ -109,6 +109,33 @@ test('listMaamGroupMessages: riwayat urut dengan atribusi, user lain ditolak', a
   await assert.rejects(() => listMaamGroupMessages(2, g.id))
 })
 
+test('lampiran diteruskan ke protokol pengirim (input.attachments)', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'Att' })
+  const g = await createMaamGroup(1, { name: 'GAtt', memberAccountIds: [a1.id], workflow: 'parallel' })
+  const seen: any[] = []
+  const deps: OrchestratorDeps = {
+    protocolFor: () => ({
+      async status() { return { auth: 'authenticated' as const } },
+      async *send(_account: any, _creds: any, input: any) {
+        seen.push(input.attachments)
+        yield { type: 'text' as const, text: 'ok', at: Date.now() }
+        yield { type: 'done' as const, at: Date.now() }
+      },
+      async resolveApproval() {},
+      async logout() {},
+    }),
+    getCredentials: async () => ({}),
+    appendMessage: async () => 1,
+  }
+  const { runId } = await startGroupRun(1, g.id, 'lihat lampiran', {
+    deps,
+    attachments: [{ name: 'foto.jpg', url: 'https://x/foto.jpg', id: 42 }],
+  })
+  await waitDone(runId)
+  assert.equal(seen.length, 1)
+  assert.deepEqual(seen[0], [{ name: 'foto.jpg', url: 'https://x/foto.jpg', id: 42 }])
+})
+
 test('a2a relay never exceeds maxRelayHops', async () => {
   const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'H' })
   const a2 = await createMaamAccount(1, { provider: 'cue', alias: 'C' })

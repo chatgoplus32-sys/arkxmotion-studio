@@ -25,6 +25,37 @@ const REQUEST_TIMEOUT_MS = 15_000
 const DEFAULT_NOISE_WS = 'wss://hatch.metaaivm.com/v1/noise'
 export const SERVICE_DAEMON = 0
 export const SERVICE_SENTINEL = 1
+/** Ukuran chunk /fs/write ke VM Muse (MAAM desktop: 512 KiB). */
+export const MUSE_FS_CHUNK_BYTES = 524_288
+
+/** Path relatif upload di VM — port build_muse_upload_rel_path (MAAM desktop). */
+export function buildMuseUploadRelPath(filename: string, idx: number, tag?: string): string {
+  const clean = filename.trim()
+  const dot = clean.lastIndexOf('.')
+  const stem = dot > 0 ? clean.slice(0, dot) : clean
+  const ext = dot > 0 ? clean.slice(dot) : ''
+  let safeStem = ''
+  for (const c of stem) {
+    if (safeStem.length >= 48) break
+    safeStem += /[A-Za-z0-9._\-]/.test(c) ? c : '_'
+  }
+  if (!safeStem) safeStem = 'file'
+  const safeExt = ext.split('').filter((c) => /[A-Za-z0-9.]/.test(c)).slice(0, 16).join('')
+  const t = tag ?? crypto.randomUUID().replace(/-/g, '').slice(0, 6)
+  return `workspace/user/files/${safeStem}_${idx}_${t}${safeExt}`
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
+  pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', json: 'application/json',
+  csv: 'text/csv', zip: 'application/zip',
+}
+
+export function guessMimeByName(name: string): string {
+  const ext = name.toLowerCase().split('.').pop() || ''
+  return MIME_BY_EXT[ext] || 'application/octet-stream'
+}
 
 /* ── util kripto ─────────────────────────────────────────────────────── */
 

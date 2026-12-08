@@ -14,6 +14,7 @@ process.env.JWT_SECRET = 'test-maam-attach'
 process.env.MAAM_ENABLED = '1'
 
 const db = (await import('../server/db.js')).default
+const { readMaamAttachmentBytes } = await import('../server/lib/maamAttachments.js')
 const maamRoutes = (await import('../server/routes/maam.js')).default
 const maamApiRoutes = (await import('../server/routes/maamApi.js')).default
 for (const id of [1, 2]) {
@@ -79,4 +80,18 @@ test('attachment upload is per-user and group message carries it', async () => {
     attachmentIds: [up.body.id],
   })
   assert.equal(foreign.status, 404)
+})
+
+test('readMaamAttachmentBytes: pemilik bisa membaca bytes, user lain tidak', async () => {
+  const data = Buffer.from('isi-file-uji-123')
+  const up = await api(1, 'POST', '/api/maam/attachments', {
+    name: 'catatan.txt', mime: 'text/plain', dataBase64: data.toString('base64'),
+  })
+  assert.equal(up.status, 201)
+  const mine = await readMaamAttachmentBytes(1, up.body.id)
+  assert.ok(mine)
+  assert.equal(mine.name, 'catatan.txt')
+  assert.equal(mine.bytes.toString('utf8'), 'isi-file-uji-123')
+  assert.equal(await readMaamAttachmentBytes(2, up.body.id), null)
+  assert.equal(await readMaamAttachmentBytes(1, 999999), null)
 })
