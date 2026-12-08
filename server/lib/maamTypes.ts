@@ -45,4 +45,8 @@ export interface MaamEvent {
   text?: string
   approvalId?: string
   at: number
+  /** Atribusi agen pengirim untuk event dari memberTurn (UI bubble per agen). */
+  accountId?: number
+  alias?: string
+  provider?: MaamProvider
 }

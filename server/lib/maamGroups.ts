@@ -94,6 +94,35 @@ export async function updateMaamWorkflow(
   if (result.changes === 0) throw new Error('not found')
 }
 
+export interface GroupMessageRecord {
+  id: number
+  accountId: number | null
+  role: 'user' | 'agent'
+  text: string
+  createdAt: string
+}
+
+/** Riwayat pesan grup (lama->baru) untuk tampilan chat. Grup wajib milik user. */
+export async function listMaamGroupMessages(
+  userId: number,
+  groupId: number,
+  limit = 200,
+): Promise<GroupMessageRecord[]> {
+  owned(userId, groupId)
+  const rows = db.prepare(
+    'SELECT id, account_id, role, text, created_at FROM maam_messages WHERE user_id = ? AND group_id = ? ORDER BY id ASC LIMIT ?',
+  ).all(userId, groupId, Math.max(1, Math.min(500, Math.floor(limit) || 200))) as {
+    id: number; account_id: number | null; role: string; text: string; created_at: string
+  }[]
+  return rows.map((r) => ({
+    id: r.id,
+    accountId: r.account_id,
+    role: (r.role === 'agent' ? 'agent' : 'user') as GroupMessageRecord['role'],
+    text: r.text,
+    createdAt: r.created_at,
+  }))
+}
+
 export async function appendMaamMessage(
   userId: number,
   groupId: number | null,

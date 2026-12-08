@@ -19,6 +19,8 @@ export interface GroupRunOptions {
   workflow?: 'parallel' | 'review' | 'a2a_relay' | 'route'
   maxRelayHops?: number
   attachments?: { name: string; url: string }[]
+  /** Target satu anggota saja (chip @anggota) — abaikan workflow, tetap tercatat di riwayat grup. */
+  targetAccountId?: number
 }
 
 function withAttachments(prompt: string, attachments?: { name: string; url: string }[]): string {
@@ -129,6 +131,9 @@ async function memberTurn(
     : await getMaamCredentials(userId, account.id)
   let text = ''
   let currentPrompt = prompt
+  const tag = (event: MaamEvent): MaamEvent => ({
+    ...event, accountId: account.id, alias: account.alias, provider: account.provider,
+  })
   for (let round = 0; round < 5; round++) {
     let approvalDecision: Promise<'approve' | 'reject'> | null = null
     for await (const event of protocol.send(account, creds, { prompt: currentPrompt })) {
@@ -138,11 +143,11 @@ async function memberTurn(
         approvalDecision = new Promise<'approve' | 'reject'>((resolve) => {
           pendingApprovals.set(`${runId}:${approvalId}`, { account, creds, protocol, resolve })
         })
-        emit(runId, event)
+        emit(runId, tag(event))
         break
       }
       // `done` dari adapter menandai satu member, bukan akhir run — jangan diteruskan.
-      if (event.type !== 'done') emit(runId, event)
+      if (event.type !== 'done') emit(runId, tag(event))
       if (event.type === 'text' && event.text) text += event.text
     }
     if (!approvalDecision) return text
@@ -159,6 +164,9 @@ export async function startGroupRun(
   options: GroupRunOptions = {},
 ): Promise<{ runId: string }> {
   const group = groupOf(userId, groupId)
+  if (options.targetAccountId !== undefined && !group.members.includes(options.targetAccountId)) {
+    throw new Error('not found')
+  }
   const runId = randomUUID()
   runOwners.set(runId, userId)
   db.prepare('INSERT INTO maam_group_runs (user_id, group_id, status) VALUES (?, ?, ?)')
@@ -172,11 +180,14 @@ export async function startGroupRun(
   setImmediate(async () => {
     try {
       await append(userId, groupId, null, 'user', fullPrompt)
-      const members = group.members.map((id, idx) => ({
+      const allMembers = group.members.map((id, idx) => ({
         account: accountOf(userId, id),
         role: group.memberDetails[idx]?.role || '',
         instructions: group.memberDetails[idx]?.instructions || '',
       }))
+      const members = options.targetAccountId
+        ? allMembers.filter((m) => m.account.id === options.targetAccountId)
+        : allMembers
       if (workflow === 'route') {
         for (const m of routeMembers(prompt, members)) {
           const out = await memberTurn(userId, m.account, fullPrompt, deps, runId, m)
