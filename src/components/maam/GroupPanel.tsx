@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
+import { ArrowLeft, Download, Search, Sparkles, User, Users, X, Zap } from 'lucide-react'
 import {
   createMaamGroup,
   exportGroupMarkdown,
+  listMaamGroupMessages,
   listMaamGroups,
   resolveMaamRunApproval,
   sendGroupMessage,
@@ -16,12 +18,57 @@ import {
 
 const WORKFLOWS: { id: MaamGroup['workflow']; label: string }[] = [
   { id: 'parallel', label: 'Paralel' },
-  { id: 'review', label: 'Review' },
-  { id: 'a2a_relay', label: 'A2A' },
-  { id: 'route', label: 'Route per Peran (hemat token)' },
+  { id: 'review', label: 'Tinjauan' },
+  { id: 'a2a_relay', label: 'Estafet A2A' },
+  { id: 'route', label: 'Route' },
 ]
 
+const PROVIDER_LABELS: Record<string, string> = {
+  muse: 'Muse',
+  hark: 'Hark',
+  cue: 'Cue',
+  dot: 'ChatGPT',
+  xiaodou: 'Xiaodou',
+}
+
 const ROLE_PRESETS = ['Koordinator', 'Peneliti', 'Penulis', 'Programmer', 'Reviewer', 'Penerjemah', 'Analis Data', 'Desainer']
+
+interface ChatMsg {
+  key: string
+  kind: 'user' | 'agent' | 'error'
+  accountId?: number
+  alias?: string
+  provider?: string
+  text: string
+  at?: string
+}
+
+type ChatTarget = 'all' | 'auto' | number
+
+function timeLabel(iso?: string): string | null {
+  if (!iso) return null
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return null
+  return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.')
+}
+
+function Avatar({ alias, provider, tone = 'agent' }: { alias: string; provider?: string; tone?: 'agent' | 'user' | 'error' }) {
+  const initial = (alias.trim()[0] || '?').toUpperCase()
+  return (
+    <span
+      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+        tone === 'user'
+          ? 'bg-emerald-500 text-white'
+          : tone === 'error'
+            ? 'bg-red-500/15 text-red-500'
+            : 'bg-primary/15 text-primary'
+      }`}
+      title={provider ? `${alias} · ${PROVIDER_LABELS[provider] || provider}` : alias}
+    >
+      {tone === 'user' ? <User className="h-4 w-4" /> : initial}
+    </span>
+  )
+}
 
 export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const addToast = useToastStore((s) => s.addToast)
@@ -33,10 +80,15 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [hops, setHops] = useState(2)
   const [prompt, setPrompt] = useState('')
   const [context, setContext] = useState('')
-  const [lines, setLines] = useState<string[]>([])
+  const [messages, setMessages] = useState<ChatMsg[]>([])
+  const [typingIds, setTypingIds] = useState<number[]>([])
+  const [target, setTarget] = useState<ChatTarget>('all')
+  const [showSearch, setShowSearch] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
   const [busy, setBusy] = useState(false)
   const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string } | null>(null)
   const [attachments, setAttachments] = useState<MaamAttachmentRef[]>([])
+  const scrollRef = useRef<HTMLDivElement | null>(null)
 
   const pickFiles = async (files: FileList | null) => {
     if (!files) return
@@ -65,6 +117,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         workflow: 'route',
       })
       addToast('Tim Muse dibuat — tugas akan diarahkan per peran', 'success')
+      setWorkflow('route')
       setGroupId(g.id)
       load()
     } catch (e) {
@@ -76,6 +129,46 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     try { setGroups(await listMaamGroups()) } catch { /* biarkan kosong */ }
   }
   useEffect(() => { load() }, [])
+
+  const selectedGroup = groups.find((g) => g.id === groupId)
+  const memberAccounts = (selectedGroup?.members ?? [])
+    .map((id) => accounts.find((a) => a.id === id))
+    .filter((a): a is MaamStateAccount => Boolean(a))
+  const allMuseMembers = memberAccounts.length > 0 && memberAccounts.every((a) => a.provider === 'muse')
+
+  const accountOf = (accountId?: number, alias?: string, provider?: string) => {
+    const acct = accountId !== undefined ? accounts.find((a) => a.id === accountId) : undefined
+    return {
+      alias: alias || acct?.alias || (accountId !== undefined ? `Akun #${accountId}` : 'Sistem'),
+      provider: provider || acct?.provider,
+    }
+  }
+
+  // Riwayat grup dimuat dari server setiap kali grup dipilih.
+  useEffect(() => {
+    if (!groupId) { setMessages([]); setTypingIds([]); return }
+    let alive = true
+    listMaamGroupMessages(Number(groupId))
+      .then((msgs) => {
+        if (!alive) return
+        setMessages(msgs.map((m) => {
+          if (m.role === 'user') return { key: `h${m.id}`, kind: 'user' as const, text: m.text, at: m.createdAt }
+          const who = accountOf(m.accountId ?? undefined)
+          return {
+            key: `h${m.id}`, kind: 'agent' as const, accountId: m.accountId ?? undefined,
+            alias: who.alias, provider: who.provider, text: m.text, at: m.createdAt,
+          }
+        }))
+      })
+      .catch(() => { /* riwayat gagal dimuat — percakapan live tetap jalan */ })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupId])
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [messages, typingIds])
 
   const create = async () => {
     try {
@@ -89,25 +182,86 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     }
   }
 
+  const selectTarget = (t: ChatTarget) => {
+    setTarget(t)
+    if (t === 'auto') setWorkflow('route')
+    if (typeof t === 'number') {
+      const acct = accounts.find((a) => a.id === t)
+      if (acct && !prompt.trimStart().startsWith(`@${acct.alias}`)) {
+        setPrompt((prev) => `@${acct.alias} ${prev}`.trimEnd())
+      }
+    }
+  }
+
   const send = async () => {
-    if (!groupId || !prompt.trim()) return
+    if (!groupId || !prompt.trim() || busy) return
+    const text = prompt.trim()
+    const effWorkflow = target === 'auto' ? 'route' : workflow
+    const targetAccountId = typeof target === 'number' ? target : undefined
+    const targetMembers = targetAccountId !== undefined
+      ? [targetAccountId]
+      : memberAccounts.map((a) => a.id)
     setBusy(true)
-    const fullPrompt = context.trim() ? `Konteks Bersama:\n${context.trim()}\n\n${prompt}` : prompt
-    setLines((prev) => [...prev, `> ${prompt}`])
+    setTypingIds(targetMembers)
+    const runKey = `run-${Date.now()}`
+    setMessages((prev) => [...prev, { key: `u-${Date.now()}`, kind: 'user', text, at: new Date().toISOString() }])
+    setPrompt('')
+    const fullPrompt = context.trim() ? `Konteks Bersama:\n${context.trim()}\n\n${text}` : text
+    let streamingKey: string | null = null
     try {
-      const { runId } = await sendGroupMessage(Number(groupId), fullPrompt, workflow, hops, attachments.map((a) => a.id))
+      const { runId } = await sendGroupMessage(
+        Number(groupId), fullPrompt, effWorkflow, hops,
+        attachments.map((a) => a.id), targetAccountId,
+      )
       await streamMaamRun(runId, (e) => {
-        if (e.type === 'text' && e.text) setLines((prev) => [...prev, e.text!])
-        if (e.type === 'error' && e.text) setLines((prev) => [...prev, `Error: ${e.text}`])
+        const accId = e.accountId
+        if (e.type === 'status' && accId !== undefined) {
+          setTypingIds((prev) => (prev.includes(accId) ? prev : [...prev, accId]))
+        }
+        if ((e.type === 'text' || e.type === 'error') && accId !== undefined) {
+          setTypingIds((prev) => prev.filter((x) => x !== accId))
+        }
+        if (e.type === 'text' && e.text) {
+          setMessages((prev) => {
+            const last = prev[prev.length - 1]
+            if (last?.kind === 'agent' && last.accountId === accId && streamingKey === last.key) {
+              const copy = [...prev]
+              copy[copy.length - 1] = { ...last, text: last.text + e.text! }
+              return copy
+            }
+            const key = `${runKey}-${accId ?? 'x'}-${prev.length}`
+            streamingKey = key
+            const who = accountOf(accId, e.alias, e.provider)
+            return [...prev, {
+              key, kind: 'agent' as const, accountId: accId,
+              alias: who.alias, provider: who.provider, text: e.text, at: new Date().toISOString(),
+            }]
+          })
+        }
+        if (e.type === 'error' && e.text) {
+          streamingKey = null
+          const who = accountOf(accId, e.alias, e.provider)
+          setMessages((prev) => [...prev, {
+            key: `err-${prev.length}-${Date.now()}`, kind: 'error', accountId: accId,
+            alias: who.alias, provider: who.provider, text: e.text!, at: new Date().toISOString(),
+          }])
+        }
         if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId })
       })
-      setPrompt('')
       setAttachments([])
     } catch (e) {
-      addToast(e instanceof Error ? e.message : 'Gagal mengirim pesan grup', 'error')
+      setMessages((prev) => [...prev, {
+        key: `err-local-${Date.now()}`, kind: 'error',
+        text: e instanceof Error ? e.message : 'Gagal mengirim pesan grup',
+      }])
     }
+    setTypingIds([])
     setBusy(false)
   }
+
+  const q = searchQuery.trim().toLowerCase()
+  const visibleMessages = q ? messages.filter((m) => m.text.toLowerCase().includes(q)) : messages
+  let lastTimeLabel: string | null = null
 
   return (
     <div className="space-y-4">
@@ -167,52 +321,177 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap gap-2">
-          {WORKFLOWS.map((w) => (
-            <button
-              key={w.id}
-              type="button"
-              onClick={() => setWorkflow(w.id)}
-              className={`rounded-lg border px-2.5 py-1.5 text-xs ${workflow === w.id ? 'border-primary bg-primary/10' : 'border-border'}`}
-            >
-              {w.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">Maks hop: {hops}</Badge>
           <button type="button" onClick={() => setHops(Math.max(1, hops - 1))} className="rounded-lg border border-border px-2 text-xs">−</button>
           <button type="button" onClick={() => setHops(Math.min(3, hops + 1))} className="rounded-lg border border-border px-2 text-xs">+</button>
+          <span className="text-[11px] text-muted-foreground">Mode chat dipilih dari pill di bawah saat mengirim.</span>
         </div>
         <Button onClick={create} disabled={members.length === 0}>Buat Grup</Button>
       </div>
 
-      <div className="rounded-xl border border-border bg-card/40 p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="text-sm font-medium">Obrolan Grup</div>
+      <div className="overflow-hidden rounded-xl border border-border bg-card/40">
+        {/* Header chat ala MAAM: kembali, nama grup, jumlah anggota, cari, ekspor */}
+        <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
+          <button
+            type="button"
+            aria-label="Kembali ke daftar grup"
+            onClick={() => { setGroupId(''); setTarget('all') }}
+            disabled={!groupId}
+            className="rounded-full border border-border p-2 transition hover:bg-accent disabled:opacity-40"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <div className="min-w-0 flex-1 truncate text-sm font-semibold">
+            {selectedGroup?.name || 'Obrolan Grup'}
+            {groupId && <span className="ml-1.5 font-normal text-muted-foreground">({memberAccounts.length})</span>}
+          </div>
+          <button
+            type="button"
+            aria-label="Cari pesan"
+            onClick={() => setShowSearch((v) => !v)}
+            className={`rounded-full border p-2 transition hover:bg-accent ${showSearch ? 'border-primary bg-primary/10 text-primary' : 'border-border'}`}
+          >
+            <Search className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Ekspor .md"
+            title="Ekspor .md"
+            onClick={() => groupId && exportGroupMarkdown(Number(groupId))}
+            disabled={!groupId}
+            className="rounded-full border border-border p-2 transition hover:bg-accent disabled:opacity-40"
+          >
+            <Download className="h-4 w-4" />
+          </button>
+        </div>
+
+        {showSearch && (
+          <div className="border-b border-border px-3 py-2">
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari pesan…"
+              className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+            />
+          </div>
+        )}
+
+        <div className="px-3 pt-3">
           <select
             value={groupId}
-            onChange={(e) => setGroupId(e.target.value ? Number(e.target.value) : '')}
-            className="rounded-xl border border-input bg-background px-3 py-2 text-sm"
+            onChange={(e) => {
+              const next = e.target.value ? Number(e.target.value) : ''
+              setGroupId(next)
+              setTarget('all')
+              const g = groups.find((x) => x.id === next)
+              if (g) setWorkflow(g.workflow)
+            }}
+            className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
           >
             <option value="">Pilih grup…</option>
-            {groups.map((g) => <option key={g.id} value={g.id}>{g.name} · {g.workflow}</option>)}
+            {groups.map((g) => <option key={g.id} value={g.id}>{g.name} · {WORKFLOWS.find((w) => w.id === g.workflow)?.label || g.workflow}</option>)}
           </select>
         </div>
+
+        {/* Riwayat + balasan live */}
+        <div ref={scrollRef} className="h-96 space-y-3 overflow-y-auto px-3 py-3">
+          {!groupId ? (
+            <div className="flex h-full items-center justify-center text-center text-sm text-muted-foreground">
+              Pilih grup untuk mulai mengobrol.
+            </div>
+          ) : visibleMessages.length === 0 && typingIds.length === 0 ? (
+            <div className="flex h-full items-center justify-center text-center text-sm text-muted-foreground">
+              {q ? 'Tidak ada pesan yang cocok dengan pencarian.' : 'Belum ada percakapan — kirim pesan pertama Anda.'}
+            </div>
+          ) : (
+            <>
+              {visibleMessages.map((m) => {
+                const tLabel = timeLabel(m.at)
+                const showTime = m.kind === 'user' && tLabel && tLabel !== lastTimeLabel
+                if (tLabel) lastTimeLabel = tLabel
+                if (m.kind === 'user') {
+                  return (
+                    <div key={m.key}>
+                      {showTime && <div className="mb-2 text-center text-[11px] text-muted-foreground">{tLabel}</div>}
+                      <div className="flex items-start justify-end gap-2">
+                        <div className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-emerald-500 px-3 py-2 text-sm text-white">
+                          {m.text}
+                        </div>
+                        <Avatar alias="Saya" tone="user" />
+                      </div>
+                    </div>
+                  )
+                }
+                const who = accountOf(m.accountId, m.alias, m.provider)
+                return (
+                  <div key={m.key} className="flex items-start gap-2">
+                    <Avatar alias={who.alias} provider={who.provider} tone={m.kind === 'error' ? 'error' : 'agent'} />
+                    <div className="min-w-0 max-w-[85%]">
+                      <div className="mb-0.5 flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-xs font-semibold">{who.alias}</span>
+                        {who.provider && (
+                          <span className="rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground">
+                            {PROVIDER_LABELS[who.provider] || who.provider}
+                          </span>
+                        )}
+                        {m.kind === 'error' && (
+                          <span className="rounded-md bg-red-500/15 px-1.5 py-0.5 text-[10px] font-medium text-red-500">gagal</span>
+                        )}
+                      </div>
+                      <div className={`whitespace-pre-wrap rounded-2xl rounded-tl-sm px-3 py-2 text-sm ${
+                        m.kind === 'error' ? 'border border-red-500/40 bg-red-500/10' : 'bg-secondary/70'
+                      }`}>
+                        {m.text}
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+              {!q && typingIds.map((id) => {
+                const acct = accounts.find((a) => a.id === id)
+                if (!acct) return null
+                return (
+                  <div key={`typing-${id}`} className="flex items-start gap-2">
+                    <Avatar alias={acct.alias} provider={acct.provider} />
+                    <div className="min-w-0 max-w-[85%]">
+                      <div className="mb-0.5 flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-xs font-semibold">{acct.alias}</span>
+                        <span className="rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground">
+                          {PROVIDER_LABELS[acct.provider] || acct.provider}
+                        </span>
+                        <span className="rounded-md bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-500">Mengetik…</span>
+                      </div>
+                      <div className="flex gap-1 rounded-2xl rounded-tl-sm bg-secondary/70 px-3 py-2.5">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground" />
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground [animation-delay:150ms]" />
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground [animation-delay:300ms]" />
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </>
+          )}
+        </div>
+
+        {allMuseMembers && (
+          <div className="mx-3 mb-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-600 dark:text-amber-400">
+            Semua anggota grup ini akun Muse. Chat Muse di web belum tersedia — gateway Noise/Protobuf
+            belum diport ke adapter web, jadi pesan akan dibalas error dari tiap agen. Status &amp; limit akun tetap berfungsi.
+          </div>
+        )}
+
         <textarea
           value={context}
           onChange={(e) => setContext(e.target.value)}
-          rows={2}
+          rows={1}
           placeholder="Konteks Bersama (opsional)"
-          className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+          className="mx-3 w-[calc(100%-1.5rem)] rounded-xl border border-input bg-background px-3 py-2 text-sm"
         />
-        <textarea
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          rows={3}
-          placeholder={`Pesan… gunakan @nama untuk menyebut anggota`}
-          className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
-        />
+
         {pendingApproval && (
-          <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+          <div className="mx-3 mt-2 flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
             <span className="flex-1">Anggota grup menunggu persetujuan untuk melanjutkan.</span>
             <Button size="sm" onClick={async () => { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'approve'); setPendingApproval(null) }}>
               Setujui
@@ -222,28 +501,99 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
             </Button>
           </div>
         )}
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent">
-            📎 Lampiran
+
+        {/* Mode + target ala MAAM */}
+        <div className="flex flex-wrap items-center gap-1.5 px-3 pt-2.5">
+          <span className="text-[11px] font-medium text-muted-foreground">Mode</span>
+          {WORKFLOWS.map((w) => (
+            <button
+              key={w.id}
+              type="button"
+              onClick={() => { setWorkflow(w.id); if (target === 'auto') setTarget('all') }}
+              className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                workflow === w.id && target !== 'auto'
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border text-muted-foreground hover:bg-accent'
+              }`}
+            >
+              {w.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-1.5 overflow-x-auto px-3 pb-1 pt-1.5">
+          <button
+            type="button"
+            onClick={() => setTarget('all')}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition ${
+              target === 'all' ? 'border-blue-500 bg-blue-500/15 text-blue-500' : 'border-border text-muted-foreground hover:bg-accent'
+            }`}
+          >
+            <Users className="h-3 w-3" /> Semua anggota
+          </button>
+          <button
+            type="button"
+            onClick={() => selectTarget('auto')}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition ${
+              target === 'auto' ? 'border-dashed border-emerald-500 text-emerald-500' : 'border-dashed border-border text-muted-foreground hover:bg-accent'
+            }`}
+          >
+            <Sparkles className="h-3 w-3" /> Otomatis
+          </button>
+          {memberAccounts.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              title={a.alias}
+              onClick={() => selectTarget(a.id)}
+              className={`max-w-[160px] shrink-0 truncate rounded-full border px-3 py-1 text-xs font-medium transition ${
+                target === a.id ? 'border-primary bg-primary/15 text-primary' : 'border-border text-muted-foreground hover:bg-accent'
+              }`}
+            >
+              @{a.alias}
+            </button>
+          ))}
+        </div>
+
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 px-3 pb-1">
+            {attachments.map((a) => (
+              <span key={a.id} className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[11px]">
+                {a.name}
+                <button type="button" aria-label={`Hapus ${a.name}`} onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))}>
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Input ala MAAM: lampiran (Zap), teks, Kirim */}
+        <div className="flex items-end gap-2 px-3 pb-3 pt-1.5">
+          <label
+            className="shrink-0 cursor-pointer rounded-full border border-border p-2.5 transition hover:bg-accent"
+            title="Lampiran"
+          >
+            <Zap className="h-4 w-4" />
             <input type="file" multiple className="hidden" onChange={(e) => pickFiles(e.target.files)} />
           </label>
-          {attachments.map((a) => (
-            <span key={a.id} className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[11px]">
-              {a.name}
-              <button type="button" onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))}>✕</button>
-            </span>
-          ))}
-        </div>
-        <div className="flex gap-2">
-          <Button onClick={send} disabled={busy || !groupId}>{busy ? 'Mengirim…' : 'Kirim ke Grup'}</Button>
-          <Button variant="outline" onClick={() => groupId && exportGroupMarkdown(Number(groupId))} disabled={!groupId}>
-            Ekspor .md
-          </Button>
-        </div>
-        <div className="max-h-80 space-y-1 overflow-auto rounded-xl bg-secondary/40 p-3 text-sm">
-          {lines.length === 0 ? <div className="text-muted-foreground">Belum ada percakapan.</div> : lines.map((line, i) => (
-            <div key={i}>{line}</div>
-          ))}
+          <textarea
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
+            }}
+            rows={2}
+            placeholder="Ketik pesan. Pakai @ untuk menyebut anggota…"
+            className="min-w-0 flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2 text-sm"
+          />
+          <button
+            type="button"
+            onClick={() => void send()}
+            disabled={busy || !groupId || !prompt.trim()}
+            className="shrink-0 rounded-full bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {busy ? '…' : 'Kirim'}
+          </button>
         </div>
       </div>
     </div>

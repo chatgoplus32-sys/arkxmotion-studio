@@ -95,6 +95,19 @@ export async function listMaamGroups(): Promise<MaamGroup[]> {
   return data.groups
 }
 
+export interface MaamGroupMessage {
+  id: number
+  accountId: number | null
+  role: 'user' | 'agent'
+  text: string
+  createdAt: string
+}
+
+export async function listMaamGroupMessages(groupId: number): Promise<MaamGroupMessage[]> {
+  const data = await request<{ messages: MaamGroupMessage[] }>(`/groups/${groupId}/messages`)
+  return data.messages
+}
+
 export async function createMaamGroup(input: {
   name: string
   memberAccountIds?: number[]
@@ -132,10 +145,11 @@ export async function sendGroupMessage(
   workflow?: MaamGroup['workflow'],
   maxRelayHops?: number,
   attachmentIds?: number[],
+  targetAccountId?: number,
 ): Promise<{ runId: string }> {
   return request(`/groups/${groupId}/messages`, {
     method: 'POST',
-    body: JSON.stringify({ prompt, workflow, maxRelayHops, attachmentIds }),
+    body: JSON.stringify({ prompt, workflow, maxRelayHops, attachmentIds, targetAccountId }),
   })
 }
 
@@ -147,9 +161,18 @@ export async function sendDirectMessage(
   return request(`/direct/${accountId}/messages`, { method: 'POST', body: JSON.stringify({ prompt, attachmentIds }) })
 }
 
+export interface MaamRunEvent {
+  type: string
+  text?: string
+  approvalId?: string
+  accountId?: number
+  alias?: string
+  provider?: string
+}
+
 export async function streamMaamRun(
   runId: string,
-  onEvent: (event: { type: string; text?: string; approvalId?: string }) => void,
+  onEvent: (event: MaamRunEvent) => void,
 ): Promise<void> {
   const res = await fetch(`${API}/stream/${runId}`, {
     headers: { Authorization: `Bearer ${useAuthStore.getState().token}` },

@@ -14,7 +14,7 @@ import type { MuseQuotaDetail } from '../lib/maamMuseQuota.js'
 import { dotPkce, exchangeDotCode } from '../lib/maamProtocols/dot.js'
 import { protocolFor } from '../lib/maamProtocols/index.js'
 import { getMaamAccountRow, getMaamCredentials } from '../lib/maamAccounts.js'
-import { createMaamGroup, listMaamGroups, updateMaamWorkflow } from '../lib/maamGroups.js'
+import { createMaamGroup, listMaamGroupMessages, listMaamGroups, updateMaamWorkflow } from '../lib/maamGroups.js'
 import { resolveMaamApproval, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
 import { testMaamProxyNode, validateMaamProxyUrl } from '../lib/maamProxy.js'
 import { exportMaamBundle, importMaamBundle } from '../lib/maamSync.js'
@@ -345,6 +345,13 @@ router.get('/attachments/mine', async (req: AuthRequest, res: Response) => {
   } catch (e) { fail(res, e) }
 })
 
+router.get('/groups/:id/messages', async (req: AuthRequest, res: Response) => {
+  try {
+    const limit = req.query.limit ? Number(req.query.limit) : undefined
+    res.json({ messages: await listMaamGroupMessages(userId(req), Number(req.params.id), limit) })
+  } catch (e) { fail(res, e) }
+})
+
 router.post('/groups/:id/messages', async (req: AuthRequest, res: Response) => {
   try {
     const attachments = Array.isArray(req.body?.attachmentIds)
@@ -354,6 +361,7 @@ router.post('/groups/:id/messages', async (req: AuthRequest, res: Response) => {
       workflow: req.body?.workflow,
       maxRelayHops: req.body?.maxRelayHops ? Number(req.body.maxRelayHops) : undefined,
       attachments,
+      targetAccountId: req.body?.targetAccountId ? Number(req.body.targetAccountId) : undefined,
     })
     res.status(201).json(run)
   } catch (e) { fail(res, e) }

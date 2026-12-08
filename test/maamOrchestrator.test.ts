@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import db from '../server/db.js'
 import { ensureMaamTables } from '../server/lib/maamDb.js'
 import { createMaamAccount } from '../server/lib/maamAccounts.js'
-import { createMaamGroup } from '../server/lib/maamGroups.js'
+import { appendMaamMessage, createMaamGroup, listMaamGroupMessages } from '../server/lib/maamGroups.js'
 import { startGroupRun, subscribeRun, type OrchestratorDeps } from '../server/lib/maamOrchestrator.js'
 import type { MaamEvent, MaamProvider } from '../server/lib/maamTypes.js'
 
@@ -47,6 +47,66 @@ test('review mode feeds prior output to next member', async () => {
   await waitDone(runId)
   assert.equal(received.length, 2)
   assert.match(received[1]!, /output-hark/)
+})
+
+test('event stream membawa atribusi agen (accountId/alias/provider)', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'HarkTag' })
+  const g = await createMaamGroup(1, { name: 'GT', memberAccountIds: [a1.id], workflow: 'parallel' })
+  const received: string[] = []
+  const events: MaamEvent[] = []
+  const { runId } = await startGroupRun(1, g.id, 'halo', { deps: fakeDeps(received) })
+  await new Promise<void>((resolve) => {
+    const off = subscribeRun(runId, (e: MaamEvent) => {
+      events.push(e)
+      if (e.type === 'done') { off(); resolve() }
+    })
+  })
+  const textEvent = events.find((e) => e.type === 'text')
+  assert.ok(textEvent)
+  assert.equal(textEvent.accountId, a1.id)
+  assert.equal(textEvent.alias, 'HarkTag')
+  assert.equal(textEvent.provider, 'hark')
+})
+
+test('targetAccountId hanya memanggil anggota itu', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'T1' })
+  const a2 = await createMaamAccount(1, { provider: 'cue', alias: 'T2' })
+  const g = await createMaamGroup(1, { name: 'GT2', memberAccountIds: [a1.id, a2.id], workflow: 'parallel' })
+  const called: string[] = []
+  const deps: OrchestratorDeps = {
+    protocolFor: (provider: MaamProvider) => ({
+      async status() { return { auth: 'authenticated' as const } },
+      async *send(account: any) {
+        called.push(`${account.alias}`)
+        yield { type: 'text' as const, text: `dari-${account.alias}`, at: Date.now() }
+        yield { type: 'done' as const, at: Date.now() }
+      },
+      async resolveApproval() {},
+      async logout() {},
+    }),
+    getCredentials: async () => ({}),
+    appendMessage: async () => 1,
+  }
+  const { runId } = await startGroupRun(1, g.id, 'halo target', { deps, targetAccountId: a2.id })
+  await waitDone(runId)
+  assert.deepEqual(called, ['T2'])
+  await assert.rejects(() => startGroupRun(1, g.id, 'halo', { deps, targetAccountId: 999999 }))
+})
+
+test('listMaamGroupMessages: riwayat urut dengan atribusi, user lain ditolak', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'Hist' })
+  const g = await createMaamGroup(1, { name: 'GH', memberAccountIds: [a1.id], workflow: 'parallel' })
+  await appendMaamMessage(1, g.id, null, 'user', 'pertanyaan user')
+  await appendMaamMessage(1, g.id, a1.id, 'agent', 'jawaban agen')
+  const msgs = await listMaamGroupMessages(1, g.id)
+  assert.equal(msgs.length, 2)
+  assert.equal(msgs[0]!.role, 'user')
+  assert.equal(msgs[0]!.accountId, null)
+  assert.equal(msgs[1]!.role, 'agent')
+  assert.equal(msgs[1]!.accountId, a1.id)
+  assert.equal(msgs[1]!.text, 'jawaban agen')
+  assert.ok(msgs[1]!.createdAt)
+  await assert.rejects(() => listMaamGroupMessages(2, g.id))
 })
 
 test('a2a relay never exceeds maxRelayHops', async () => {
