@@ -284,6 +284,7 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
             3) Extension otomatis menangkap sesi loginmu dan akun Muse langsung terdaftar di daftar bawah
             (cek beberapa detik setelah login). Tidak perlu copy-paste cookies.
             {waitingLogin ? ' Menunggu login… daftar akun diperbarui otomatis.' : ''}
+            {' Tips multi-akun: pakai profil browser terpisah untuk tiap akun Muse (Chrome: menu profil → Tambahkan profil; atau jendela tamu/browser lain) — sesi tiap profil tidak saling menimpa, dan cookie yang sudah tersimpan di ARKX tetap berlaku setelah browser ditutup.'}
           </div>
         </div>
       )}

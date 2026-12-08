@@ -13,6 +13,8 @@ const db = (await import('../server/db.ts')).default
 const { ensureMaamTables } = await import('../server/lib/maamDb.ts')
 const {
   createMaamGroup,
+  deleteMaamGroup,
+  listMaamGroupMessages,
   listMaamGroups,
   updateMaamWorkflow,
   appendMaamMessage,
@@ -40,4 +42,19 @@ test('group CRUD is per-user', async () => {
   assert.equal(updated.workflow, 'review')
   assert.equal(updated.max_relay_hops, 2)
   await appendMaamMessage(1, g.id, null, 'user', 'halo')
+})
+
+test('deleteMaamGroup menghapus grup+riwayat, grup user lain tidak tersentuh', async () => {
+  const g = await createMaamGroup(1, { name: 'HapusSaya', memberAccountIds: [] })
+  await appendMaamMessage(1, g.id, null, 'user', 'isi riwayat')
+  assert.equal((await listMaamGroupMessages(1, g.id)).length, 1)
+
+  await assert.rejects(() => deleteMaamGroup(2, g.id), /not found/)
+  assert.ok((await listMaamGroups(1)).some((x) => x.id === g.id))
+
+  await deleteMaamGroup(1, g.id)
+  assert.ok(!(await listMaamGroups(1)).some((x) => x.id === g.id))
+  await assert.rejects(() => listMaamGroupMessages(1, g.id), /not found/)
+  const sisa = db.prepare('SELECT COUNT(*) AS n FROM maam_messages WHERE group_id = ?').get(g.id) as { n: number }
+  assert.equal(sisa.n, 0)
 })

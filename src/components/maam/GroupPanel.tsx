@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
-import { ArrowLeft, Download, Search, Sparkles, User, Users, X, Zap } from 'lucide-react'
+import { ArrowLeft, Download, Search, Sparkles, Trash2, User, Users, X, Zap } from 'lucide-react'
 import {
   createMaamGroup,
+  deleteMaamGroup,
   exportGroupMarkdown,
   listMaamGroupMessages,
   listMaamGroups,
@@ -177,6 +178,25 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       load()
     } catch (e) {
       addToast(e instanceof Error ? e.message : 'Gagal membuat grup', 'error')
+    }
+  }
+
+  const removeGroup = async () => {
+    if (!groupId || !selectedGroup) return
+    if (!window.confirm(`Hapus grup "${selectedGroup.name}"? Anggota dan riwayat chat grup ini ikut terhapus permanen.`)) return
+    try {
+      await deleteMaamGroup(Number(groupId))
+      addToast('Grup dihapus', 'success')
+      setGroupId('')
+      setMessages([])
+      setTypingIds([])
+      setTarget('all')
+      setPrompt('')
+      setContext('')
+      setAttachments([])
+      load()
+    } catch (e) {
+      addToast(e instanceof Error ? e.message : 'Gagal menghapus grup', 'error')
     }
   }
 
@@ -361,6 +381,16 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
             className="rounded-full border border-border p-2 transition hover:bg-accent disabled:opacity-40"
           >
             <Download className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Hapus grup"
+            title="Hapus grup"
+            onClick={() => void removeGroup()}
+            disabled={!groupId}
+            className="rounded-full border border-border p-2 text-red-500 transition hover:border-red-500/50 hover:bg-red-500/10 disabled:opacity-40"
+          >
+            <Trash2 className="h-4 w-4" />
           </button>
         </div>
 
