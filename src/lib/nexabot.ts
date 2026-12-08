@@ -754,6 +754,14 @@ export interface NexabotSubmitParams {
   aspect?: number      // img: 1 = 1:1, 2 = 16:9, 5 = 9:16 (docs & /api/v1/modes)
   voice?: string       // untuk tts (default upstream: Achernar)
   media?: string[]     // base64 data URI
+  /**
+   * Referensi gambar sebagai data URI — EKSPERIMEN Des 2026: dikirim
+   * BERSAMA `media` saat fallback job edit ber-referensi (jalur /image
+   * timeout 524). Dokumen /api/v1/api mode img tidak mencantumkan parameter
+   * ini, tapi endpoint web internal juga tidak terdokumentasi dan ternyata
+   * ada — jadi dites apakah upstream menghormatinya.
+   */
+  images?: string[]
   /** 720 | 1080 — hanya mode video (t2v/sfv/i2v/r2v); lihat GET /api/v1/modes.
    *  Extend SELALU 1080p — parameter resolution diabaikan upstream. */
   resolution?: number
@@ -827,6 +835,10 @@ export async function submitNexabot(
   if (params.aspect !== undefined) body.aspect = params.aspect
   if (params.voice) body.voice = params.voice
   if (params.media) body.media = params.media
+  // EKSPERIMEN Des 2026 (lihat `images` di NexabotSubmitParams): referensi
+  // mode img sebagai `images`, bersama `media` — salah satu yang dihormati
+  // upstream. Hanya dikirim bila ada isinya.
+  if (params.images?.length) body.images = params.images
   // Resolusi video (720|1080) — mode video saja; img/music/tts menolaknya.
   if (params.resolution !== undefined && ['t2v', 'sfv', 'i2v', 'r2v'].includes(params.mode)) {
     body.resolution = params.resolution
@@ -2279,6 +2291,8 @@ export interface NexabotImageResult {
   viaGptImageJob?: boolean
   /** Hasil berasal dari endpoint web /api/generators/image (pengganti gpt-image). */
   viaGeneratorsImage?: boolean
+  /** Hasil berasal dari fallback EKSPERIMEN jalur job async mode=img dengan `images` (saat /image timeout 524). */
+  viaJobExperiment?: boolean
 }
 
 const NANO_ASPECTS_SET = (model: string): readonly string[] =>
@@ -2411,7 +2425,14 @@ export async function generateNexabotImage(
       const hasRefs = Array.isArray(body.reference_images) && body.reference_images.length > 0
       throw new Error('NexaBot: mesin gambar sedang penuh' + (hasRefs ? ' (request dengan referensi — coba lagi 2–3 menit; kredit tidak terpotong)' : ''))
     }
-    throw new Error(`NexaBot HTTP ${res.status}: ${errText.slice(0, 200)}`)
+    // 524 / body HTML: jangan lempar HTML mentah ke log/user (lihat
+    // sanitizeNexabotHttpError — dipakai jalur generators sejak PR #74).
+    // Status lain tetap format lama supaya pesan JSON upstream utuh.
+    throw new Error(
+      res.status === 524 || /^\s*<!doctype html|^\s*<html/i.test(errText)
+        ? sanitizeNexabotHttpError(res.status, errText)
+        : `NexaBot HTTP ${res.status}: ${errText.slice(0, 200)}`,
+    )
   }
 
   const data = await res.json()
@@ -2469,6 +2490,17 @@ export function isNexabotImageEngineError(message: string | undefined | null): b
  */
 export function isNexabotCredentialRejection(message: string | undefined | null): boolean {
   return !!message && /kunci server ditolak|ditolak penyedia|API key tidak valid|cookie kedaluwarsa|tidak punya API key/i.test(message)
+}
+
+/**
+ * Timeout upstream saat /api/v1/image sinkron: HTTP 524 (Cloudflare —
+ * generasi lebih lama dari ~100 detik, Des 2026) atau fetch yang diaborsi
+ * timeout klien (300 detik). BUKAN mesin mati dan BUKAN kredensial —
+ * fallback-nya jalur job async (bukan generator web yang sama sinkronnya
+ * dan sama-sama 524).
+ */
+export function isNexabotUpstreamTimeout(message: string | undefined | null): boolean {
+  return !!message && /HTTP 524|server NexaBot timeout|timed out|TimeoutError/i.test(message)
 }
 
 /**
@@ -2650,12 +2682,77 @@ export async function generateNexabotGeneratorsImage(
 }
 
 /**
- * generateNexabotImage + fallback otomatis ke endpoint web /api/generators/image
- * ketika mesin sinkron /api/v1/image mati (HTTP 5xx "image engine
- * initialization failed") ATAU menolak kredensial (HTTP 401/403 — kunci
- * server ditolak, API key tidak valid, cookie kedaluwarsa). Throttle & sesi
- * app diteruskan apa adanya supaya pemanggil (runWithNexabotThrottleRetry)
- * tetap bisa mengulang.
+ * EKSPERIMEN Des 2026 — edit ber-referensi lewat jalur job async mode=img
+ * (POST /api/v1/api, 202 + job_id, poll /api/v1/jobs/:id, unduh hasil)
+ * dengan referensi sebagai `images` (DAN `media`).
+ *
+ * Latar: /api/v1/image sinkron 524 karena generasi Pro 2.1 > ~100 detik
+ * (batas Cloudflare), dan jalur web /api/generators/image juga 524 tiga
+ * kali. Jalur job async (~22 detik, ada polling) tidak kena timeout ini —
+ * tapi dokumen /api/v1/api mode img HANYA mencantumkan prompt + aspect,
+ * tanpa parameter referensi. Dokumen yang sama juga tidak mencantumkan
+ * /api/generators/image yang ternyata ada, jadi kemungkinan upstream
+ * menerima `images` walau tidak didokumentasikan masih terbuka.
+ *
+ * Perilaku jujur: fungsi ini TIDAK tahu apakah upstream memakai referensi
+ * atau mengabaikannya — hasilnya HARUS diperiksa manusia (apakah wajah di
+ * foto referensi dipertahankan). Kalau hasilnya karakter berbeda, berarti
+ * jalur job memang tidak bisa edit ber-referensi dan eksperimen ini gagal.
+ * Submit TANPA model (contoh curl dokumen mode img tidak mengirim model;
+ * upstream default omni_flash). Tiket yang sama dipakai ulang: percobaan
+ * /image yang 524 tidak menghanguskan tiket (5xx tidak consume/release di
+ * relay), jadi klaim ulang di rute 'submit' sah — tapi tagihan job
+ * (~0,15–0,3 kr bila upstream menagih) BISA nambah di atas apa pun yang
+ * ditagih /image yang 524 (tidak diketahui). Admin tidak kena tiket sama
+ * sekali. Catatan: reservasi tiket relay kedaluwarsa 2 menit — percobaan
+ * /image yang 524-nya datang setelah >2 menit bisa membuat klaim ulang
+ * ditolak untuk member non-Admin (coba generate sekali lagi dengan tiket
+ * baru); Admin tidak kena ini.
+ */
+export async function generateNexabotImageJobExperiment(
+  params: NexabotImageParams,
+  authOverride?: NexabotAuth | string,
+  opts: NexabotImageResilientOptions = {},
+): Promise<NexabotImageResult> {
+  const onLog = opts.onLog
+  const referensi = (params.references || []).slice(0, 10)
+  const submitted = await submitNexabot({
+    mode: 'img',
+    prompt: params.prompt,
+    aspect: nexabotAspectToGptImage(params.aspect, params.imageSize),
+    ...(referensi.length ? { media: referensi, images: referensi } : {}),
+  }, authOverride)
+  if (!submitted.ok || !submitted.jobId) {
+    throw new Error('NexaBot: submit job gambar gagal')
+  }
+  onLog?.(`   ✓ Job ID: ${submitted.jobId} (jalur job async)`)
+  const job = await pollNexabotJob(submitted.jobId, authOverride, (msg) => onLog?.(`   ${msg}`), opts.poll)
+  if (job.status === 'failed') {
+    throw new Error(job.error || 'NexaBot job gambar gagal')
+  }
+  const dl = await downloadNexabotResult(submitted.jobId, authOverride)
+  if (!dl.ok || !dl.url) {
+    throw new Error(dl.error || 'NexaBot: gagal mengunduh hasil job gambar')
+  }
+  return {
+    ok: true,
+    url: dl.url,
+    model: submitted.model || 'omni_flash',
+    creditCost: submitted.creditCost,
+    creditBalance: submitted.creditBalance,
+    viaJobExperiment: true,
+  }
+}
+
+/**
+ * generateNexabotImage + fallback otomatis:
+ * - mesin sinkron mati / kredensial ditolak → endpoint web /api/generators/image
+ *   (seperti sebelumnya);
+ * - timeout upstream (HTTP 524) → jalur job async EKSPERIMEN dengan `images`
+ *   (generateNexabotImageJobExperiment) — generator web sama-sama sinkron
+ *   dan sama-sama 524, jadi bukan fallback yang masuk akal di sini.
+ * Throttle & sesi app diteruskan apa adanya supaya pemanggil
+ * (runWithNexabotThrottleRetry) tetap bisa mengulang.
  */
 export async function generateNexabotImageResilient(
   params: NexabotImageParams,
@@ -2672,6 +2769,14 @@ export async function generateNexabotImageResilient(
     return await generateNexabotImage(paramsEfektif, authOverride)
   } catch (err: any) {
     if (err instanceof NexabotAppSessionError || err instanceof NexabotThrottleError) throw err
+    // Timeout upstream (524): coba jalur job async EKSPERIMEN. Tiket yang
+    // sama dipakai ulang (authOverride yang sama diteruskan) — percobaan
+    // /image yang 524 tidak menghanguskan tiket di relay.
+    if (isNexabotUpstreamTimeout(err?.message)) {
+      onLog?.(`⚠️ /api/v1/image timeout (${String(err?.message || '').slice(0, 90)}) — mencoba jalur job async (eksperimen images)...`)
+      const hasil = await generateNexabotImageJobExperiment(paramsEfektif, authOverride, opts)
+      return { ...hasil, viaJobFallback: true }
+    }
     const mesinMati = isNexabotImageEngineError(err?.message)
     const kredensialDitolak = isNexabotCredentialRejection(err?.message)
     if (!mesinMati && !kredensialDitolak) throw err

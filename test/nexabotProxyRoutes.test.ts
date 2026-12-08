@@ -437,6 +437,26 @@ test('/image: nano_banana_pro_2_1 diterima; aspect 21:9 dijepit ke auto (enum do
   assert.deepEqual(bodies[0].images, ['data:image/png;base64,AAA'])
 })
 
+test('/submit: images diteruskan ke upstream bersama media (eksperimen edit referensi)', async () => {
+  // EKSPERIMEN Des 2026: jalur job async mode=img membawa referensi sebagai
+  // `images` (+ `media`) saat /image sinkron timeout 524. Relay tidak boleh
+  // men-strip field ini — upstream yang memutuskan memakainya atau tidak.
+  queue.push(() => jsonResponse({ ok: true, job_id: 'job-9', status: 'queued', credit_cost: 0.15, model: 'omni_flash' }))
+  const res = await post('/api/public/nexabot/submit', {
+    mode: 'img',
+    prompt: 'Buat pakai kacamata',
+    aspect: 5,
+    media: ['data:image/png;base64,AAA'],
+    images: ['data:image/png;base64,AAA'],
+  }, { 'X-Api-Key': 'nxb_test' })
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.equal(calls.length, 1)
+  assert.match(calls[0], /\/api\/v1\/api$/)
+  assert.deepEqual(bodies[0].images, ['data:image/png;base64,AAA'])
+  assert.deepEqual(bodies[0].media, ['data:image/png;base64,AAA'])
+  assert.equal(bodies[0].model, undefined, 'tanpa model — upstream default omni_flash')
+})
+
 test('/image: pool cookie-only → 400 jelas (endpoint ini butuh API key)', async () => {
   // Membuktikan rute memakai kunciSaja: pool tanpa API key harus ditolak di
   // relay dengan pesan yang benar — bukan cookie diteruskan lalu 401 upstream.
