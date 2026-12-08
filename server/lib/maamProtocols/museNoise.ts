@@ -633,6 +633,11 @@ export function extractPresentationLinks(payload: any, mediaBaseUrl?: string): P
   const fromPath = (rawPath: string, label?: string) => {
     const p = cleanSandboxPath(rawPath)
     if (!p || !mediaBaseUrl) return
+    // Host gateway generik tidak bisa membuka file VM spesifik — jangan
+    // bangun URL yang pasti salah; URL absolut dari presentasi tetap dipakai.
+    try {
+      if (new URL(mediaBaseUrl).hostname === 'hatch.metaaivm.com') return
+    } catch { return }
     if (out.some((o) => o.path === p)) return
     push(`${mediaBaseUrl.replace(/\/$/, '')}/media/raw/${p}`, label, p)
   }

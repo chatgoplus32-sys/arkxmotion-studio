@@ -179,6 +179,14 @@ test('extractPresentationLinks: path sandbox saja dilengkapi dari mediaBaseUrl',
   assert.equal(links[0]!.label, 'b.html')
 })
 
+test('extractPresentationLinks: host generik tidak dipakai untuk path-only', () => {
+  const links = extractPresentationLinks(
+    { fallback_text: 'file: sandbox://workspace/your_files/a/b.html' },
+    'https://hatch.metaaivm.com',
+  )
+  assert.deepEqual(links, [])
+})
+
 test('guessMimeByName: ekstensi umum foto/video/dokumen', () => {
   assert.equal(guessMimeByName('foto.JPG'), 'image/jpeg')
   assert.equal(guessMimeByName('klip.mp4'), 'video/mp4')
