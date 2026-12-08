@@ -374,6 +374,86 @@ export function kieBodyCode(data: unknown): number | null {
   return null
 }
 
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, ms)))
+
+/** Timeout probe per percobaan: pertama 20 dtk, retry 10 dtk (lebih pendek supaya satu token yang menggantung tidak menahan batch terlalu lama). */
+const KIE_PROBE_TIMEOUT_MS = 20_000
+const KIE_PROBE_RETRY_TIMEOUT_MS = 10_000
+/** Retry kegagalan jaringan transient: 2×, jeda bertambah. */
+const KIE_PROBE_RETRIES = 2
+const KIE_PROBE_RETRY_DELAY_MS = [500, 1500]
+
+export interface KieProbeResult {
+  ok: boolean
+  creditBalance: number | null
+  rejected: boolean
+  message: string
+  /** Gagal karena jaringan/rate limit (bukan token ditolak / saldo habis) — boleh dicoba lagi. */
+  transient?: boolean
+}
+
+/** Kode error jaringan transient (undici + Node): koneksi di-reset, timeout, DNS sementara. */
+const TRANSIENT_NETWORK_CODES = new Set([
+  'ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'EPIPE', 'ECONNABORTED', 'ENOTFOUND',
+  'UND_ERR_SOCKET', 'UND_ERR_SOCKET_CLOSED', 'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_RESPONSE_CLOSED',
+])
+
+/**
+ * Apakah error ini kegagalan jaringan transient (layak di-retry)? Undici
+ * membungkus kegagalan socket sebagai `TypeError: fetch failed` dengan
+ * penyebab asli di `err.cause` (mis. `UND_ERR_SOCKET` / `ECONNRESET`) —
+ * penyebab itu yang menentukan, bukan pesan "fetch failed" yang generik.
+ */
+export function isTransientKieNetworkError(err: unknown): boolean {
+  const e: any = err
+  if (e?.name === 'TimeoutError') return true
+  let cur: any = e
+  for (let depth = 0; depth < 3 && cur; depth++) {
+    if (typeof cur?.code === 'string' && TRANSIENT_NETWORK_CODES.has(cur.code)) return true
+    if (typeof cur?.message === 'string' && /socket hang up|network timeout|temporarily unavailable/i.test(cur.message)) return true
+    cur = cur?.cause
+  }
+  // 'fetch failed' tanpa kode yang dikenali tetap dianggap transient: persis
+  // gejala koneksi di-drop upstream (reset tanpa 429). Retry berbatas (GET
+  // idempotent) jadi aman; kegagalan persisten tetap dilaporkan setelah
+  // retry habis, lengkap dengan penyebabnya.
+  if (e?.name === 'TypeError' && /fetch failed/i.test(String(e?.message || ''))) return true
+  return false
+}
+
+/**
+ * Uraikan penyebab asli kegagalan jaringan untuk diagnosis: kode + pesan
+ * dari rantai `err.cause`. Tanpa ini admin hanya melihat "fetch failed"
+ * padahal penyebabnya bisa ECONNRESET, timeout, atau DNS.
+ */
+export function describeKieNetworkError(err: unknown): string {
+  const e: any = err
+  if (e?.name === 'TimeoutError') {
+    return 'timeout — tidak ada respons dari api.kie.ai dalam batas waktu'
+  }
+  const codes: string[] = []
+  let cur: any = e
+  for (let depth = 0; depth < 3 && cur; depth++) {
+    if (cur?.code != null) {
+      const code = String(cur.code)
+      if (!codes.includes(code)) codes.push(code)
+    }
+    cur = cur?.cause
+  }
+  let causeMsg = ''
+  cur = e?.cause
+  for (let depth = 0; depth < 3 && cur; depth++) {
+    if (typeof cur?.message === 'string' && cur.message && cur.message !== 'fetch failed') causeMsg = cur.message
+    cur = cur?.cause
+  }
+  const base = typeof e?.message === 'string' && e.message ? e.message : 'fetch failed'
+  if (codes.length > 0 && causeMsg) return `${base} (${codes.join(' / ')} — ${causeMsg})`
+  if (codes.length > 0) return `${base} (${codes.join(' / ')})`
+  if (causeMsg) return `${base} (${causeMsg})`
+  return base
+}
+
 /**
  * Probe satu token ke endpoint kredit Kie. Dipakai tombol Cek / Cek Semua di
  * System Setting. 401/403 = token ditolak permanen; selain itu gangguan
@@ -382,36 +462,58 @@ export function kieBodyCode(data: unknown): number | null {
  * Kie mengembalikan error sebagai HTTP 200 + kode di body
  * (`{"code":401,...}`, `{"code":402,...}` — lihat docs.kie.ai), jadi kode
  * body harus diperiksa, bukan hanya status HTTP.
+ *
+ * Kegagalan jaringan transient (koneksi di-reset / timeout / DNS sementara)
+ * di-retry 2× dengan backoff — api.kie.ai men-drop koneksi berupa reset
+ * (bukan 429) saat dihantam banyak probe, dan tanpa retry satu reset
+ * langsung mematikan hasil token itu. Penyebab asli (err.cause) ditulis ke
+ * log server dan ke pesan yang kembali ke admin, bukan sekadar "fetch
+ * failed". 401/403/402/429 TIDAK di-retry: itu jawaban definitif upstream.
  */
 export async function kieProbePoolToken(
   token: string,
-): Promise<{ ok: boolean; creditBalance: number | null; rejected: boolean; message: string }> {
+  opts?: { retries?: number },
+): Promise<KieProbeResult> {
   const bersih = normalizeToken(token)
   if (!bersih) return { ok: false, creditBalance: null, rejected: false, message: 'Token kosong' }
-  try {
-    const res = await fetch(KIE_CREDIT_URL, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${bersih}`, Accept: 'application/json' },
-      signal: AbortSignal.timeout(20_000),
-    })
-    const data: any = await res.json().catch(() => null)
-    const code = kieBodyCode(data)
-    const effStatus = code ?? res.status
-    if (effStatus === 401 || effStatus === 403) {
-      return { ok: false, creditBalance: null, rejected: true, message: 'Token ditolak Kie AI (401/403) — ganti token baru' }
+  const maxRetries = Math.max(0, Math.min(3, opts?.retries ?? KIE_PROBE_RETRIES))
+  let lastError: unknown = null
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const res = await fetch(KIE_CREDIT_URL, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${bersih}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(attempt === 0 ? KIE_PROBE_TIMEOUT_MS : KIE_PROBE_RETRY_TIMEOUT_MS),
+      })
+      const data: any = await res.json().catch(() => null)
+      const code = kieBodyCode(data)
+      const effStatus = code ?? res.status
+      if (effStatus === 401 || effStatus === 403) {
+        return { ok: false, creditBalance: null, rejected: true, message: 'Token ditolak Kie AI (401/403) — ganti token baru' }
+      }
+      if (effStatus === 402) {
+        return { ok: false, creditBalance: 0, rejected: false, message: 'Kredit Kie AI habis (402) — top up akun Kie lalu Cek lagi' }
+      }
+      if (effStatus === 429) {
+        return { ok: false, creditBalance: null, rejected: false, transient: true, message: 'Kie AI rate limit (429) — tunggu sebentar lalu Cek lagi' }
+      }
+      if (!res.ok || (code !== null && code !== 200)) {
+        const msg = String(data?.msg || data?.error || '')
+        return { ok: false, creditBalance: null, rejected: false, message: msg ? `Kie AI: ${msg}` : `Kie AI tidak membalas OK (HTTP ${res.status}) — coba lagi` }
+      }
+      const credit = parseKieCreditBalance(data)
+      return { ok: true, creditBalance: credit, rejected: false, message: credit !== null ? `Token valid · sisa ${credit} kredit Kie` : 'Token valid' }
+    } catch (err: any) {
+      lastError = err
+      const transient = isTransientKieNetworkError(err)
+      if (!transient || attempt >= maxRetries) break
+      console.warn(`[kie-pool] probe gagal jaringan (${describeKieNetworkError(err)}), retry ${attempt + 1}/${maxRetries}`)
+      await sleep(KIE_PROBE_RETRY_DELAY_MS[Math.min(attempt, KIE_PROBE_RETRY_DELAY_MS.length - 1)])
     }
-    if (effStatus === 402) {
-      return { ok: false, creditBalance: 0, rejected: false, message: 'Kredit Kie AI habis (402) — top up akun Kie lalu Cek lagi' }
-    }
-    if (!res.ok || (code !== null && code !== 200)) {
-      const msg = String(data?.msg || data?.error || '')
-      return { ok: false, creditBalance: null, rejected: false, message: msg ? `Kie AI: ${msg}` : `Kie AI tidak membalas OK (HTTP ${res.status}) — coba lagi` }
-    }
-    const credit = parseKieCreditBalance(data)
-    return { ok: true, creditBalance: credit, rejected: false, message: credit !== null ? `Token valid · sisa ${credit} kredit Kie` : 'Token valid' }
-  } catch (err: any) {
-    return { ok: false, creditBalance: null, rejected: false, message: `Gagal terhubung ke Kie AI: ${err?.message || err}` }
   }
+  const detail = describeKieNetworkError(lastError)
+  console.warn(`[kie-pool] probe gagal total: ${detail}`)
+  return { ok: false, creditBalance: null, rejected: false, transient: true, message: `Gagal terhubung ke Kie AI: ${detail} — coba lagi` }
 }
 
 // ── Afinitas task → token ─────────────────────────────────────────────────
