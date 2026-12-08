@@ -16,6 +16,7 @@ import {
   type MaamGroup,
   type MaamStateAccount,
 } from '@/lib/maam'
+import { ChatText } from './ChatText'
 
 const WORKFLOWS: { id: MaamGroup['workflow']; label: string }[] = [
   { id: 'parallel', label: 'Paralel' },
@@ -444,7 +445,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
                       {showTime && <div className="mb-2 text-center text-[11px] text-muted-foreground">{tLabel}</div>}
                       <div className="flex items-start justify-end gap-2">
                         <div className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-emerald-500 px-3 py-2 text-sm text-white">
-                          {m.text}
+                          <ChatText text={m.text} />
                         </div>
                         <Avatar alias="Saya" tone="user" />
                       </div>
@@ -470,7 +471,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
                       <div className={`whitespace-pre-wrap rounded-2xl rounded-tl-sm px-3 py-2 text-sm ${
                         m.kind === 'error' ? 'border border-red-500/40 bg-red-500/10' : 'bg-secondary/70'
                       }`}>
-                        {m.text}
+                        <ChatText text={m.text} />
                       </div>
                     </div>
                   </div>

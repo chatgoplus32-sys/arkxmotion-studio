@@ -592,6 +592,85 @@ export type MuseStreamEvent =
   | { kind: 'bodyChunk'; streamId: number; data: Buffer; endBody: boolean }
   | { kind: 'reset'; streamId: number; code: number; reason: string }
 
+export interface PresentationLink {
+  url: string
+  label: string
+  path?: string
+}
+
+function cleanSandboxPath(raw: string): string {
+  return raw.replace(/^sandbox:\/\//, '').replace(/^\//, '')
+}
+
+function labelFromUrlOrPath(value: string): string {
+  try {
+    const u = new URL(value)
+    const parts = u.pathname.split('/').filter(Boolean)
+    const last = parts[parts.length - 1]
+    if (last) return decodeURIComponent(last)
+  } catch { /* bukan URL absolut */ }
+  const parts = value.split('/').filter(Boolean)
+  return parts[parts.length - 1] || 'File terlampir'
+}
+
+/**
+ * Ekstrak link file/artefak dari payload event `delta.presentation` Muse.
+ * Bentuk teramati (dari gateway asli):
+ *   data.file = { label, mime, path: "sandbox://workspace/...",
+ *                 variants: { original: "https://<vm>.metaaivm.com/media/raw/..." } }
+ * fallback_text/display_text juga memuat markdown sandbox:// yang sama.
+ * Path tanpa URL absolut dilengkapi dari mediaBaseUrl VM.
+ */
+export function extractPresentationLinks(payload: any, mediaBaseUrl?: string): PresentationLink[] {
+  const out: PresentationLink[] = []
+  const seen = new Set<string>()
+  const push = (url: string, label?: string, path?: string) => {
+    const u = url.trim()
+    if (!/^https?:\/\//i.test(u) || seen.has(u)) return
+    seen.add(u)
+    out.push({ url: u, label: (label || '').trim() || labelFromUrlOrPath(u), path })
+  }
+  const fromPath = (rawPath: string, label?: string) => {
+    const p = cleanSandboxPath(rawPath)
+    if (!p || !mediaBaseUrl) return
+    if (out.some((o) => o.path === p)) return
+    push(`${mediaBaseUrl.replace(/\/$/, '')}/media/raw/${p}`, label, p)
+  }
+
+  const data = payload?.data
+  const file = data?.file
+  if (file && typeof file === 'object') {
+    const label = typeof file.label === 'string' ? file.label : undefined
+    const original = file.variants?.original || file.variants?.preview || file.url || file.href
+    const p = typeof file.path === 'string' ? cleanSandboxPath(file.path) : undefined
+    if (typeof original === 'string' && original) push(original, label, p)
+    else if (p) fromPath(p, label)
+  }
+
+  const walk = (v: any, depth: number): void => {
+    if (!v || depth > 5) return
+    if (typeof v === 'string') {
+      if (/^https?:\/\//i.test(v)) push(v)
+      const sb = v.match(/sandbox:\/\/([^\s)"'\]]+)/)
+      if (sb) fromPath(sb[1])
+      return
+    }
+    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return }
+    if (typeof v === 'object') { for (const val of Object.values(v)) walk(val, depth + 1) }
+  }
+  walk(data, 0)
+
+  const fb = [payload?.fallback_text, payload?.display_text]
+    .filter((x) => typeof x === 'string')
+    .join('\n')
+  if (fb) {
+    for (const m of fb.matchAll(/https?:\/\/[^\s)"'\]]+/g)) push(m[0])
+    for (const m of fb.matchAll(/sandbox:\/\/([^\s)"'\]]+)/g)) fromPath(m[1])
+    for (const m of fb.matchAll(/\b(workspace\/[^\s`)"'\]]+)/g)) fromPath(m[1])
+  }
+  return out.slice(0, 5)
+}
+
 export class MuseNoiseConn {
   private readonly assemblies = new Map<number, Map<number, Buffer>>()
   private subBuf = ''
@@ -603,6 +682,8 @@ export class MuseNoiseConn {
     private readonly queue: WsQueue,
     private readonly writeState: AeadState,
     private readonly readState: AeadState,
+    /** Basis URL media VM (`https://<vm>.metaaivm.com`) untuk path sandbox. */
+    public readonly mediaBaseUrl: string = '',
   ) {}
 
   allocStreamId(): number {
@@ -839,7 +920,7 @@ export async function connectMuseNoise(cookie: string, dispatcher?: unknown): Pr
         }
         ws.send(new Uint8Array(hs.writeMessage3()))
         const { write, read } = hs.split()
-        return new MuseNoiseConn(ws, queue, write, read)
+        return new MuseNoiseConn(ws, queue, write, read, `https://${url.hostname}`)
       } catch (e) {
         try { ws.close() } catch { /* abaikan */ }
         throw e
