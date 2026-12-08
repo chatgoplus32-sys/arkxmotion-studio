@@ -223,6 +223,8 @@ test('guessMimeByName: ekstensi umum foto/video/dokumen', () => {
   assert.equal(guessMimeByName('foto.JPG'), 'image/jpeg')
   assert.equal(guessMimeByName('klip.mp4'), 'video/mp4')
   assert.equal(guessMimeByName('dokumen.pdf'), 'application/pdf')
+  assert.equal(guessMimeByName('absensi.html'), 'text/html')
+  assert.equal(guessMimeByName('halaman.htm'), 'text/html')
   assert.equal(guessMimeByName('aneh.xyz'), 'application/octet-stream')
 })
 

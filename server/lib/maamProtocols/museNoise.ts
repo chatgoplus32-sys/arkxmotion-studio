@@ -49,7 +49,7 @@ const MIME_BY_EXT: Record<string, string> = {
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
   mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
   pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', json: 'application/json',
-  csv: 'text/csv', zip: 'application/zip',
+  csv: 'text/csv', zip: 'application/zip', html: 'text/html', htm: 'text/html',
 }
 
 export function guessMimeByName(name: string): string {
