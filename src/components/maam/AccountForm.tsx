@@ -376,6 +376,7 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
             klik lagi: tab login bersih dibuka ulang, akun yang sudah tersimpan tidak terganggu.
             Tempel manual di kolom bawah tetap bisa dipakai kalau ekstensi belum terpasang.
             {waitingLogin ? ' Menunggu login di tab Muse… selesaikan login di sana, tab akan tertutup sendiri.' : ''}
+            {' Tips multi-akun: pakai profil browser terpisah untuk tiap akun Muse (Chrome: menu profil → Tambahkan profil; atau jendela tamu/browser lain) — sesi tiap profil tidak saling menimpa, dan cookie yang sudah tersimpan di ARKX tetap berlaku setelah browser ditutup.'}
           </div>
         </div>
       )}

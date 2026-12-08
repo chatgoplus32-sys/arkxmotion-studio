@@ -123,6 +123,19 @@ export async function listMaamGroupMessages(
   }))
 }
 
+/** Hapus grup beserta anggota, riwayat pesan, dan catatan run-nya. */
+export async function deleteMaamGroup(userId: number, groupId: number): Promise<void> {
+  owned(userId, groupId)
+  db.transaction(() => {
+    db.prepare('DELETE FROM maam_group_members WHERE group_id = ? AND user_id = ?').run(groupId, userId)
+    db.prepare('DELETE FROM maam_messages WHERE group_id = ? AND user_id = ?').run(groupId, userId)
+    try {
+      db.prepare('DELETE FROM maam_group_runs WHERE group_id = ? AND user_id = ?').run(groupId, userId)
+    } catch { /* tabel run boleh belum ada di DB lama */ }
+    db.prepare('DELETE FROM maam_groups WHERE id = ? AND user_id = ?').run(groupId, userId)
+  })()
+}
+
 export async function appendMaamMessage(
   userId: number,
   groupId: number | null,

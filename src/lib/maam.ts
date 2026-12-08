@@ -121,6 +121,10 @@ export interface MaamGroupMessage {
   createdAt: string
 }
 
+export async function deleteMaamGroup(groupId: number): Promise<void> {
+  await request(`/groups/${groupId}`, { method: 'DELETE' })
+}
+
 export async function listMaamGroupMessages(groupId: number): Promise<MaamGroupMessage[]> {
   const data = await request<{ messages: MaamGroupMessage[] }>(`/groups/${groupId}/messages`)
   return data.messages
