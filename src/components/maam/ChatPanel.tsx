@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
 import {
@@ -18,6 +19,7 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [lines, setLines] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [queued, setQueued] = useState('')
+  const [statusText, setStatusText] = useState('')
   const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string } | null>(null)
   const [attachments, setAttachments] = useState<MaamAttachmentRef[]>([])
 
@@ -43,10 +45,12 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       return
     }
     setBusy(true)
+    setStatusText('')
     setLines((prev) => [...prev, `> ${text}`])
     try {
       const { runId } = await sendDirectMessage(Number(accountId), text, attachments.map((a) => a.id))
       await streamMaamRun(runId, (e) => {
+        if (e.type === 'status' && e.text) setStatusText(e.text)
         if (e.type === 'text' && e.text) setLines((prev) => [...prev, e.text!])
         if (e.type === 'error' && e.text) setLines((prev) => [...prev, `Error: ${e.text}`])
         if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId })
@@ -57,6 +61,7 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       addToast(e instanceof Error ? e.message : 'Gagal mengirim pesan', 'error')
     }
     setBusy(false)
+    setStatusText('')
   }
 
   useEffect(() => {
@@ -98,6 +103,12 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           </span>
         ))}
       </div>
+      {busy && statusText && (
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          <span className="truncate">{statusText}</span>
+        </div>
+      )}
       {queued && (
         <div className="flex items-center gap-2 rounded-xl border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-xs">
           <span className="min-w-0 flex-1 truncate">Antre: “{queued}” — terkirim otomatis setelah balasan selesai</span>

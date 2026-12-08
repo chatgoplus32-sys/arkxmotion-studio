@@ -156,6 +156,7 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
   let sawDone = false
   let settleAt = 0
   let lastActivity = ''
+  let lastStatusText = ''
   let lastTextAt = Date.now()
   let lastProbeAt = 0
   let lastEventAt = Date.now()
@@ -233,6 +234,13 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
       } else if (name === 'agent.status') {
         const code = String(payload?.activity_code ?? payload?.status ?? '').trim().toLowerCase()
         lastActivity = code
+        // Narasi aktivitas agen ("sedang menulis file…") diteruskan sebagai
+        // status agar UI bisa menunjukkannya hidup-hidup, bukan diam.
+        const activityText = typeof payload?.activity_text === 'string' ? payload.activity_text.trim() : ''
+        if (activityText && activityText !== lastStatusText) {
+          lastStatusText = activityText
+          yield { type: 'status', text: activityText, at: Date.now() }
+        }
         if (isApprovalActivity(code)) {
           const ap = await probeApproval()
           if (ap) { yield ap; return }
