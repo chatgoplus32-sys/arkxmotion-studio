@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
-import { ArrowLeft, Download, Search, Sparkles, Trash2, User, Users, X, Zap } from 'lucide-react'
+import { ArrowLeft, Download, Loader2, Search, Sparkles, Trash2, User, Users, X, Zap } from 'lucide-react'
 import {
   createMaamGroup,
   deleteMaamGroup,
@@ -64,20 +64,23 @@ function TypingLabel({ label }: { label: string }) {
   return <>{label}{secs >= 3 ? ` · ${secs} dtk` : ''}</>
 }
 
-function Avatar({ alias, provider, tone = 'agent' }: { alias: string; provider?: string; tone?: 'agent' | 'user' | 'error' }) {
+function Avatar({ alias, provider, tone = 'agent', pulse = false }: { alias: string; provider?: string; tone?: 'agent' | 'user' | 'error'; pulse?: boolean }) {
   const initial = (alias.trim()[0] || '?').toUpperCase()
   return (
-    <span
-      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-        tone === 'user'
-          ? 'bg-emerald-500 text-white'
-          : tone === 'error'
-            ? 'bg-red-500/15 text-red-500'
-            : 'bg-primary/15 text-primary'
-      }`}
-      title={provider ? `${alias} · ${PROVIDER_LABELS[provider] || provider}` : alias}
-    >
-      {tone === 'user' ? <User className="h-4 w-4" /> : initial}
+    <span className="relative shrink-0">
+      {pulse && <span className="absolute inset-0 animate-ping rounded-full bg-primary/25" />}
+      <span
+        className={`relative flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold ${
+          tone === 'user'
+            ? 'bg-emerald-500 text-white'
+            : tone === 'error'
+              ? 'bg-red-500/15 text-red-500'
+              : 'bg-primary/15 text-primary'
+        }`}
+        title={provider ? `${alias} · ${PROVIDER_LABELS[provider] || provider}` : alias}
+      >
+        {tone === 'user' ? <User className="h-4 w-4" /> : initial}
+      </span>
     </span>
   )
 }
@@ -519,21 +522,22 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
                 if (!acct) return null
                 return (
                   <div key={`typing-${id}`} className="flex items-start gap-2">
-                    <Avatar alias={acct.alias} provider={acct.provider} />
+                    <Avatar alias={acct.alias} provider={acct.provider} pulse />
                     <div className="min-w-0 max-w-[85%]">
                       <div className="mb-0.5 flex flex-wrap items-center gap-1.5">
                         <span className="truncate text-xs font-semibold">{acct.alias}</span>
                         <span className="rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground">
                           {PROVIDER_LABELS[acct.provider] || acct.provider}
                         </span>
-                        <span className="rounded-md bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-500">
+                        <span className="inline-flex items-center gap-1 rounded-md bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-500">
+                          <Loader2 className="h-3 w-3 animate-spin" />
                           <TypingLabel label={statusByAccount[id] || 'Mengetik…'} />
                         </span>
                       </div>
-                      <div className="flex gap-1 rounded-2xl rounded-tl-sm bg-secondary/70 px-3 py-2.5">
-                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground" />
-                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground [animation-delay:150ms]" />
-                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground [animation-delay:300ms]" />
+                      <div className="flex items-center gap-1 rounded-2xl rounded-tl-sm bg-secondary/70 px-3 py-2.5">
+                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground" />
+                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:150ms]" />
+                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:300ms]" />
                       </div>
                     </div>
                   </div>
