@@ -132,10 +132,13 @@ async function buildMuseAttachmentItems(
 async function* streamMuseReply(conn: MuseNoiseConn): AsyncGenerator<MaamEvent> {
   const ignored = new Set<string>()
   const emittedLinks = new Set<string>()
+  const emittedPaths = new Set<string>()
   function* linkLines(links: PresentationLink[]): Generator<MaamEvent> {
     for (const l of links) {
       if (emittedLinks.has(l.url)) continue
+      if (l.path && emittedPaths.has(l.path)) continue
       emittedLinks.add(l.url)
+      if (l.path) emittedPaths.add(l.path)
       yield { type: 'text', text: `\n\n📎 [${l.label}](${l.url})\n`, at: Date.now() }
     }
   }
@@ -260,8 +263,9 @@ async function* streamMuseReply(conn: MuseNoiseConn): AsyncGenerator<MaamEvent> 
           }
           yield* linkLines(partLinks)
         }
-        // Path workspace yang disebut agen di teksnya -> tautan media VM.
-        if (conn.mediaBaseUrl) {
+        // Path workspace yang disebut agen di teksnya -> tautan media VM
+        // (hanya bila host media spesifik VM, bukan gateway generik).
+        if (conn.mediaBaseUrl && conn.mediaBaseUrl !== 'https://hatch.metaaivm.com') {
           for (const m of replyText.matchAll(/\b(workspace\/[^\s`)\]]+)/g)) {
             const p = m[1].replace(/[.,]$/, '')
             yield* linkLines([{ url: `${conn.mediaBaseUrl}/media/raw/${p}`, label: p.split('/').pop() || p, path: p }])
