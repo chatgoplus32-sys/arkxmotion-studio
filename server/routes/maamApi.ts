@@ -14,7 +14,7 @@ import type { MuseQuotaDetail } from '../lib/maamMuseQuota.js'
 import { dotPkce, exchangeDotCode } from '../lib/maamProtocols/dot.js'
 import { protocolFor } from '../lib/maamProtocols/index.js'
 import { getMaamAccountRow, getMaamCredentials } from '../lib/maamAccounts.js'
-import { createMaamGroup, listMaamGroupMessages, listMaamGroups, updateMaamWorkflow } from '../lib/maamGroups.js'
+import { createMaamGroup, deleteMaamGroup, listMaamGroupMessages, listMaamGroups, updateMaamWorkflow } from '../lib/maamGroups.js'
 import { resolveMaamApproval, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
 import { testMaamProxyNode, validateMaamProxyUrl } from '../lib/maamProxy.js'
 import { exportMaamBundle, importMaamBundle } from '../lib/maamSync.js'
@@ -313,6 +313,13 @@ router.post('/groups', async (req: AuthRequest, res: Response) => {
       maxRelayHops: req.body?.maxRelayHops ? Number(req.body.maxRelayHops) : undefined,
     })
     res.status(201).json(group)
+  } catch (e) { fail(res, e) }
+})
+
+router.delete('/groups/:id', async (req: AuthRequest, res: Response) => {
+  try {
+    await deleteMaamGroup(userId(req), Number(req.params.id))
+    res.json({ ok: true })
   } catch (e) { fail(res, e) }
 })
 
