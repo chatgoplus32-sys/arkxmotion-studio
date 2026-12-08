@@ -689,6 +689,12 @@ export const KIE_MODEL_PRICES: Record<string, number> = {
   'seedream/5-pro-image-to-image': 1500,
   'seedream/5-flash-image-to-image': 1500,
   'seedream/5-lite-image-to-image': 1500,
+  // Suno Music via api.kie.ai — baru ditagih saat memakai token pool server
+  // (fallback rotasi, Des 2026); kunci member sendiri tetap gratis di ARKX
+  // karena ditagih langsung oleh akun Kie member. Tarif default Rp 1.500,
+  // bisa diubah admin seperti model Kie lainnya.
+  'ai-music-api/generate': 1500,
+  'ai-music-api/upload-and-cover-audio': 1500,
 }
 
 /** Tarif default Rp per generate Kie AI (dipakai untuk model yang tidak tercantum). */

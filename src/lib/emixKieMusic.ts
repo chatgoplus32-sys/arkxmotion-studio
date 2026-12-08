@@ -9,6 +9,17 @@ import { proxyEmixKie, type EmixKieProvider } from '@/lib/emixKie'
 export const SUNO_MODELS = ['V6', 'V6_MINI', 'V6_WILD', 'V5_5', 'V5', 'V4_5PLUS', 'V4_5', 'V4'] as const
 export type SunoModel = typeof SUNO_MODELS[number]
 
+/** Slug model upstream Kie untuk Suno — dipakai payload dan penagihan wallet. */
+export const SUNO_UPSTREAM_MODELS = {
+  generate: 'ai-music-api/generate',
+  cover: 'ai-music-api/upload-and-cover-audio',
+} as const
+
+/** Slug upstream untuk mode Suno (dipakai submit + /deduct wallet Kie). */
+export function sunoUpstreamModel(mode: SunoMode): string {
+  return mode === 'cover' ? SUNO_UPSTREAM_MODELS.cover : SUNO_UPSTREAM_MODELS.generate
+}
+
 export type SunoMode = 'simple' | 'custom' | 'cover'
 
 /**
@@ -43,7 +54,7 @@ export interface SunoPayload {
 
 export function buildSunoPayload(input: SunoGenerateInput): SunoPayload {
   const payload: SunoPayload = {
-    model: input.mode === 'cover' ? 'ai-music-api/upload-and-cover-audio' : 'ai-music-api/generate',
+    model: sunoUpstreamModel(input.mode),
     input: {
       custom_mode: input.mode !== 'simple',
       instrumental: input.instrumental,
@@ -80,7 +91,12 @@ export function buildSunoPayload(input: SunoGenerateInput): SunoPayload {
   return payload
 }
 
-export async function submitSunoMusic(input: SunoGenerateInput): Promise<string> {
+/**
+ * Submit lagu ke Suno. `chargeId` = tiket /deduct wallet Kie (usage_id) —
+ * wajib diisi saat memakai token pool server (relay menolak non-admin tanpa
+ * tiket); kosong untuk jalur kunci member.
+ */
+export async function submitSunoMusic(input: SunoGenerateInput, chargeId?: number | null): Promise<string> {
   const payload = buildSunoPayload(input)
   if (input.mode === 'cover' && !String(payload.input.upload_url || '').startsWith('http')) {
     throw new Error('URL audio sumber cover tidak valid')
@@ -89,7 +105,7 @@ export async function submitSunoMusic(input: SunoGenerateInput): Promise<string>
     provider: input.provider,
     apiKey: input.apiKey,
     payload,
-  })
+  }, { chargeId })
   const taskId = data?.taskId || data?.task_id || data?.id || data?.data?.taskId
   if (!taskId) throw new Error('Penyedia tidak mengembalikan Task ID lagu')
   return String(taskId)
@@ -148,8 +164,9 @@ export async function pollSunoMusic(
   provider: EmixKieProvider,
   apiKey: string,
   taskId: string,
+  chargeId?: number | null,
 ): Promise<SunoStatus> {
-  const data = await proxyEmixKie('status', { provider, apiKey, taskId })
+  const data = await proxyEmixKie('status', { provider, apiKey, taskId }, { chargeId })
   const d = data?.data || data || {}
   const raw = String(d.state || d.status || '').toLowerCase()
   let state: SunoStatus['state'] = 'waiting'
