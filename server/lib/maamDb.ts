@@ -144,5 +144,30 @@ export function ensureMaamTables(): void {
   db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_groups_user ON maam_groups(user_id)`)
   db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_messages_group ON maam_messages(group_id)`)
 
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS maam_proxy_pools (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    )
+  `)
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS maam_proxy_nodes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      pool_id INTEGER NOT NULL,
+      url TEXT NOT NULL,
+      fail_count INTEGER NOT NULL DEFAULT 0,
+      cooldown_until INTEGER NOT NULL DEFAULT 0,
+      latency_ms INTEGER,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id),
+      FOREIGN KEY (pool_id) REFERENCES maam_proxy_pools(id)
+    )
+  `)
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_proxy_nodes_pool ON maam_proxy_nodes(pool_id)`)
+
   ensured = true
 }
