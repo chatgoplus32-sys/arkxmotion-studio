@@ -497,6 +497,45 @@ export async function fetchMuseGatewayCreds(
   return creds
 }
 
+/** URL proxy ARKX untuk file di VM Muse (dibaca lewat /fs/read, bukan HTTP media VM). */
+export function museMediaProxyPath(accountId: number, relPath: string): string {
+  const clean = relPath.replace(/^\//, '')
+  return `/api/maam/media-proxy?accountId=${accountId}&path=${encodeURIComponent(clean)}`
+}
+
+interface FsReadConn {
+  unaryJson(service: number, verb: string, path: string, body: Buffer, timeoutMs: number): Promise<{ status: number; json: any }>
+}
+
+/**
+ * Baca file dari VM Muse lewat FS daemon: POST /fs/read {path, offset, len}
+ * per chunk 512KiB sampai eof. Path relatif (daemon menolak path absolut).
+ */
+export async function readMuseFsFile(conn: FsReadConn, relPath: string, maxBytes: number): Promise<Buffer> {
+  const path = relPath.replace(/^\//, '')
+  const chunks: Buffer[] = []
+  let offset = 0
+  let total = 0
+  for (;;) {
+    const body = Buffer.from(JSON.stringify({ path, offset, len: MUSE_FS_CHUNK_BYTES }))
+    const { status, json } = await conn.unaryJson(SERVICE_DAEMON, 'POST', '/fs/read', body, 30_000)
+    if (status < 200 || status >= 300) {
+      throw new MuseFallbackError(`Baca file VM gagal (HTTP ${status})`)
+    }
+    const result = json?.result ?? json
+    const b64 = typeof result?.data_base64 === 'string' ? result.data_base64 : null
+    const text = typeof result?.text === 'string' ? result.text : null
+    const chunk = b64 ? Buffer.from(b64, 'base64') : text ? Buffer.from(text, 'utf8') : Buffer.alloc(0)
+    if (chunk.length === 0) break
+    total += chunk.length
+    if (total > maxBytes) throw new MuseFallbackError('File terlalu besar untuk ditampilkan (maks 25 MB)')
+    chunks.push(chunk)
+    offset += chunk.length
+    if (result?.eof) break
+  }
+  return Buffer.concat(chunks)
+}
+
 export function resolveNoiseWsUrl(gatewayUrl: string): string {
   const trimmed = gatewayUrl.trim()
   try {

@@ -54,6 +54,16 @@ function timeLabel(iso?: string): string | null {
   return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.')
 }
 
+/** Label status agen yang mengetik + penghitung detik menunggu. */
+function TypingLabel({ label }: { label: string }) {
+  const [secs, setSecs] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setSecs((s) => s + 1), 1000)
+    return () => clearInterval(t)
+  }, [])
+  return <>{label}{secs >= 3 ? ` · ${secs} dtk` : ''}</>
+}
+
 function Avatar({ alias, provider, tone = 'agent' }: { alias: string; provider?: string; tone?: 'agent' | 'user' | 'error' }) {
   const initial = (alias.trim()[0] || '?').toUpperCase()
   return (
@@ -84,6 +94,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [context, setContext] = useState('')
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const [typingIds, setTypingIds] = useState<number[]>([])
+  const [statusByAccount, setStatusByAccount] = useState<Record<number, string>>({})
   const [target, setTarget] = useState<ChatTarget>('all')
   const [showSearch, setShowSearch] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -222,6 +233,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       : memberAccounts.map((a) => a.id)
     setBusy(true)
     setTypingIds(targetMembers)
+    setStatusByAccount({})
     const runKey = `run-${Date.now()}`
     setMessages((prev) => [...prev, { key: `u-${Date.now()}`, kind: 'user', text, at: new Date().toISOString() }])
     setPrompt('')
@@ -236,9 +248,15 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         const accId = e.accountId
         if (e.type === 'status' && accId !== undefined) {
           setTypingIds((prev) => (prev.includes(accId) ? prev : [...prev, accId]))
+          if (e.text) setStatusByAccount((prev) => ({ ...prev, [accId]: e.text! }))
         }
         if ((e.type === 'text' || e.type === 'error') && accId !== undefined) {
           setTypingIds((prev) => prev.filter((x) => x !== accId))
+          setStatusByAccount((prev) => {
+            const next = { ...prev }
+            delete next[accId]
+            return next
+          })
         }
         if (e.type === 'text' && e.text) {
           setMessages((prev) => {
@@ -275,6 +293,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       }])
     }
     setTypingIds([])
+    setStatusByAccount({})
     setBusy(false)
   }
 
@@ -471,7 +490,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
                       <div className={`whitespace-pre-wrap rounded-2xl rounded-tl-sm px-3 py-2 text-sm ${
                         m.kind === 'error' ? 'border border-red-500/40 bg-red-500/10' : 'bg-secondary/70'
                       }`}>
-                        <ChatText text={m.text} />
+                        <ChatText text={m.text} accountId={m.accountId} />
                       </div>
                     </div>
                   </div>
@@ -489,7 +508,9 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
                         <span className="rounded-md bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-secondary-foreground">
                           {PROVIDER_LABELS[acct.provider] || acct.provider}
                         </span>
-                        <span className="rounded-md bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-500">Mengetik…</span>
+                        <span className="rounded-md bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-500">
+                          <TypingLabel label={statusByAccount[id] || 'Mengetik…'} />
+                        </span>
                       </div>
                       <div className="flex gap-1 rounded-2xl rounded-tl-sm bg-secondary/70 px-3 py-2.5">
                         <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-muted-foreground" />

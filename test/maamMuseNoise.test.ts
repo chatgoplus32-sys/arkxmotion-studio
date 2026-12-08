@@ -7,6 +7,8 @@ import {
   encryptNoiseRequest,
   extractPresentationLinks,
   guessMimeByName,
+  museMediaProxyPath,
+  readMuseFsFile,
   generateX25519KeyPair,
   NoiseXXInitiator,
   noiseHash,
@@ -185,6 +187,36 @@ test('extractPresentationLinks: host generik tidak dipakai untuk path-only', () 
     'https://hatch.metaaivm.com',
   )
   assert.deepEqual(links, [])
+})
+
+test('readMuseFsFile membaca per chunk sampai eof dengan offset berurutan', async () => {
+  const page1 = Buffer.from('bagian-1-')
+  const page2 = Buffer.from('bagian-2')
+  const calls: any[] = []
+  const conn = {
+    async unaryJson(_s: number, _v: string, _p: string, body: Buffer) {
+      const req = JSON.parse(body.toString())
+      calls.push(req)
+      return req.offset === 0
+        ? { status: 200, json: { ok: true, result: { path: req.path, offset: 0, len: page1.length, eof: false, data_base64: page1.toString('base64') } } }
+        : { status: 200, json: { ok: true, result: { path: req.path, offset: req.offset, len: page2.length, eof: true, data_base64: page2.toString('base64') } } }
+    },
+  }
+  const bytes = await readMuseFsFile(conn as any, 'workspace/a/b.html', 1024 * 1024)
+  assert.equal(bytes.toString(), 'bagian-1-bagian-2')
+  assert.deepEqual(calls.map((c) => c.offset), [0, page1.length])
+  assert.equal(calls[0].path, 'workspace/a/b.html')
+})
+
+test('museMediaProxyPath meng-encode path relatif', () => {
+  assert.equal(
+    museMediaProxyPath(20, 'workspace/your_files/absensi-uji/absensi-uji.html'),
+    '/api/maam/media-proxy?accountId=20&path=workspace%2Fyour_files%2Fabsensi-uji%2Fabsensi-uji.html',
+  )
+  assert.equal(
+    museMediaProxyPath(3, '/workspace/a b.txt'),
+    '/api/maam/media-proxy?accountId=3&path=workspace%2Fa%20b.txt',
+  )
 })
 
 test('guessMimeByName: ekstensi umum foto/video/dokumen', () => {
