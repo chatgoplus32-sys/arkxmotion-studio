@@ -158,6 +158,7 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
   let settleAt = 0
   let lastActivity = ''
   let lastStatusText = ''
+  let taskActive = false
   let lastTextAt = Date.now()
   let lastProbeAt = 0
   let lastEventAt = Date.now()
@@ -181,7 +182,7 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
     // Event aktivitas apa pun (status/task/presentation) menahan ini —
     // pesan perantara agen multi-langkah tidak boleh memotong stream
     // saat agen masih bekerja tanpa teks baru.
-    if (sawDone && replyText.trim() && now - lastTextAt >= 20000 && now - lastEventAt >= 20000 && !isApprovalActivity(lastActivity)) {
+    if (sawDone && replyText.trim() && now - lastTextAt >= 20000 && now - lastEventAt >= 20000 && !isApprovalActivity(lastActivity) && !taskActive) {
       const ap = await probeApproval()
       if (ap) { yield ap; return }
       return
@@ -249,7 +250,7 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
           const ap = await probeApproval()
           if (ap) { yield ap; return }
         }
-        if (isIdleActivity(code) && sawDone && replyText.trim()) {
+        if (isIdleActivity(code) && sawDone && replyText.trim() && !taskActive) {
           const ap = await probeApproval()
           if (ap) { yield ap; return }
           return
@@ -303,12 +304,17 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
         const ap = await probeApproval()
         if (ap) { yield ap; return }
         if (replyText.trim()) {
-          settleAt = hasPendingWork(payload, lastActivity) ? 0 : Date.now() + 2000;
+          settleAt = hasPendingWork(payload, lastActivity) || taskActive ? 0 : Date.now() + 2000;
           // (settle 2 dtk ala desktop: status berikutnya membatalkannya bila agen lanjut bekerja)
         }
       } else if (name === 'delta.presentation') {
         // Kartu artefak/file dari Muse: tautannya ada di data.file.variants.original.
         yield* linkLines(extractPresentationLinks(payload, conn.mediaBaseUrl))
+      } else if (name === 'task.status') {
+        const st = String(payload?.status ?? '').trim().toLowerCase()
+        const count = Number(payload?.active_subagent_count ?? 0)
+        const terminal = ['', 'completed', 'done', 'finished', 'idle', 'stopped', 'error', 'failed', 'cancelled', 'canceled', 'succeeded', 'success']
+        taskActive = count > 0 || (st !== '' && !terminal.includes(st))
       } else if (name === 'approvals.snapshot') {
         const ap = pendingApprovalFromList(payload?.pending_approvals, ignored)
         if (ap) {
