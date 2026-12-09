@@ -44,7 +44,10 @@ export default function AffiliateAutomationPage() {
   const [campaignId, setCampaignId] = useState<number | null>(null)
   const [busy, setBusy] = useState('')
   const [status, setStatus] = useState('')
-  const [count, setCount] = useState(5)
+  // Teks mentah input jumlah: boleh kosong/0 sementara diketik, dirapikan
+  // (clamp 1..maks) saat blur. Number('') di onChange membuat field menghapus
+  // jadi "0" lalu ketikan nempel ("010") — itu bug yang diperbaiki di sini.
+  const [countText, setCountText] = useState('5')
   const [produk, setProduk] = useState({ url: '', name: '', description: '', price: '', image_url: '', category: '', affiliate_url: '' })
   const [campaign, setCampaign] = useState({ product_id: '', name: '', audience: '', language: 'Indonesia', style: 'UGC Product', character_note: '', character_image_url: '', video_duration: 15 })
   const [antrean, setAntrean] = useState<{ selesai: number; total: number } | null>(null)
@@ -285,7 +288,7 @@ export default function AffiliateAutomationPage() {
       toast(`Kuota script hari ini habis (maks ${summary?.scriptCap ?? MAKS_VARIAN_PER_HARI}/hari). Coba lagi besok.`, 'error')
       return
     }
-    const jumlah = Math.min(MAKS_VARIAN_PER_HARI, sisaKuota, Math.max(1, Math.floor(count) || 1))
+    const jumlah = Math.min(MAKS_VARIAN_PER_HARI, sisaKuota, Math.max(1, Math.floor(Number(countText)) || 1))
     const schema = {
       type: 'OBJECT',
       properties: {
@@ -759,7 +762,23 @@ export default function AffiliateAutomationPage() {
         })()}
         <div className="flex flex-wrap items-end gap-3 mb-4">
           <div><Label>Jumlah varian (1-{maksJumlahVarian})</Label>
-            <Input type="number" min={1} max={Math.max(1, maksJumlahVarian)} value={count} onChange={(e) => setCount(Number(e.target.value))} className="w-28" />
+            <Input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={Math.max(1, maksJumlahVarian)}
+              value={countText}
+              onChange={(e) => {
+                const raw = e.target.value.replace(/^0+(?=\d)/, '')
+                if (raw === '' || /^\d+$/.test(raw)) setCountText(raw)
+              }}
+              onBlur={() => {
+                const n = parseInt(countText, 10)
+                setCountText(String(Number.isFinite(n) ? Math.min(Math.max(1, n), Math.max(1, maksJumlahVarian)) : 5))
+              }}
+              className="w-28"
+              aria-label="Jumlah varian yang dibuat"
+            />
             {(sisaScriptHariIni != null || sisaVideoHariIni != null) && (
               <p className="text-xs text-muted-foreground mt-1">
                 Kuota hari ini:{sisaScriptHariIni != null ? ` script ${sisaScriptHariIni} tersisa` : ''}{sisaVideoHariIni != null ? ` · video ${sisaVideoHariIni} tersisa` : ''}

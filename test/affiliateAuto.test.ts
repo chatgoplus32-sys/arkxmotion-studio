@@ -375,7 +375,7 @@ test('batas 100 script per hari dicatat di tabel pemakaian (hapus varian tidak m
   assert.equal(hitungScriptHariIni(u), 99)
   assert.equal(batasScriptError(u, 2)?.status, 429)
   // Pemakaian kemarin tidak dihitung.
-  db.prepare("UPDATE affiliate_auto_daily_usage SET hari = date('now', '-1 day') WHERE user_id = ? AND jenis = 'script'").run(u)
+  db.prepare("UPDATE affiliate_auto_daily_usage SET hari = date('now', '+7 hours', '-1 day') WHERE user_id = ? AND jenis = 'script'").run(u)
   assert.equal(hitungScriptHariIni(u), 0)
   assert.equal(batasScriptError(u, 100), null)
   // User lain tidak terpengaruh.
@@ -464,4 +464,17 @@ test('route campaign menyimpan dan mengubah durasi video', () => {
   assert.match(halaman, /Biaya tetap Rp 150\/video/)
   assert.match(halaman, /maksKataScriptAffiliate\(durasiVideoAffiliate\(camp\.video_duration\)\)/)
   assert.match(halaman, /duration: durasiVideoAffiliate\(camp\?\.video_duration\)/)
+})
+
+test('input Jumlah varian: kosong dibiarkan saat diketik, bukan Number("") jadi 0 (bug 010)', () => {
+  const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  const halaman = baca('src/pages/AffiliateAutomation.tsx')
+  assert.ok(!halaman.includes('setCount(Number(e.target.value))'), 'onChange jumlah varian masih Number() mentah — regresi bug 010')
+  assert.match(halaman, /const \[countText, setCountText\] = useState\('5'\)/)
+  assert.match(halaman, /onBlur=\{\(\) => \{/)
+  assert.match(halaman, /Math\.floor\(Number\(countText\)\)/)
+  // Reset kuota harian mengikuti WIB, bukan UTC server.
+  const route = baca('server/routes/affiliateAuto.ts')
+  assert.match(route, /date\('now', '\+7 hours'\)/)
+  assert.ok(!route.includes("hari = date('now')"), 'kuota masih memakai tanggal UTC polos')
 })
