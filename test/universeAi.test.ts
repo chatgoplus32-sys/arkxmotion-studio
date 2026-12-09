@@ -57,6 +57,7 @@ process.env.UNIVERSEAI_BASE = `http://127.0.0.1:${(upstreamServer.address() as A
 const db = (await import('../server/db.js')).default as any
 const { validateUniverseAiPayload } = await import('../server/routes/publicUniverseAi.js')
 const universeAiWalletRoutes = (await import('../server/routes/universeaiWallet.js')).default
+const adminTopupRoutes = (await import('../server/routes/adminTopup.js')).default
 const publicUniverseAi = (await import('../server/routes/publicUniverseAi.js')).default
 const { QRIS_TABLES } = await import('../server/lib/qrisPayment.js')
 const { providerUnitCharge } = await import('../server/lib/providerPricing.js')
@@ -66,6 +67,7 @@ const { petakanStatusUniverseAi } = await import('../server/lib/queueWorker.js')
 const app = express()
 app.use(express.json())
 app.use('/api/universeai-wallet', universeAiWalletRoutes)
+app.use('/api/admin/topup', adminTopupRoutes)
 app.use('/api/public/universeai', publicUniverseAi)
 let server: ReturnType<typeof app.listen>
 let base = ''
@@ -403,6 +405,34 @@ test('entri Motion Control: 13 model, semua mode Motion Control, termurah Rp1.80
   assert.ok(motion.some((e) => e.apiModel === 'kling_mc_26_std'))
   assert.ok(motion.some((e) => e.apiModel === 'nonax_motion_30s'))
   assert.ok(motion.some((e) => e.apiModel === 'motion_hd_plus'))
+})
+
+test('approval admin: provider universeai terdaftar (pending + approve kredit)', async () => {
+  db.prepare(
+    "INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (2, 'admin@test.local', 'x', 'Admin', 'admin', 1)",
+  ).run()
+  const adminToken = jwt.sign({ id: 2, email: 'admin@test.local', role: 'admin' }, JWT_SECRET)
+  const ins = db.prepare(
+    "INSERT INTO universeai_topup (user_id, amount, status, proof_note) VALUES (1, 50000, 'pending', 'tes')",
+  ).run()
+  const topupId = Number(ins.lastInsertRowid)
+
+  const list = await fetch(`${base}/api/admin/topup/pending?provider=universeai`, {
+    headers: { Authorization: `Bearer ${adminToken}` },
+  })
+  assert.equal(list.status, 200, await list.clone().text())
+  const listData = await list.json()
+  assert.ok(listData.topups.some((t: any) => t.id === topupId))
+
+  const before = (db.prepare('SELECT balance FROM universeai_balance WHERE user_id = 1').get() as any).balance
+  const approve = await fetch(`${base}/api/admin/topup/approve`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ id: topupId, provider: 'universeai', admin_note: 'Approved' }),
+  })
+  assert.equal(approve.status, 200, await approve.clone().text())
+  const after = (db.prepare('SELECT balance FROM universeai_balance WHERE user_id = 1').get() as any).balance
+  assert.equal(after, before + 50000)
 })
 
 test('katalog client & server tidak drift dari spec bersama', () => {
