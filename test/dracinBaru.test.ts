@@ -11,6 +11,8 @@ import {
   validasiSceneDracin,
   normalisasiSceneDracin,
   bangunSceneDracin,
+  normalisasiCastDracin,
+  normalisasiIdTokohDracin,
   promptSceneDracin,
   type DracinTokoh,
   type DracinLokasi,
@@ -265,6 +267,38 @@ test('bangun scene dari jawaban Gemini: data lengkap jadi scene, data kosong nul
   assert.deepEqual(jadi?.cast, ['c1', 'c2'])
   assert.equal(bangunSceneDracin(null, RENCANA.scenes[0]), null)
   assert.equal(bangunSceneDracin({ no: 1 }, RENCANA.scenes[0]), null)
+})
+
+test('normalisasi cast: nama/nama Cina dari Gemini dipetakan ke id tokoh', () => {
+  assert.equal(normalisasiIdTokohDracin('Lin Wan', TOKOH), 'c1')
+  assert.equal(normalisasiIdTokohDracin('linwan', TOKOH), 'c1')
+  assert.equal(normalisasiIdTokohDracin('陈浩', TOKOH), 'c2')
+  assert.equal(normalisasiIdTokohDracin('c3', TOKOH), 'c3')
+  assert.equal(normalisasiIdTokohDracin('Orang Asing', TOKOH), 'Orang Asing')
+  assert.deepEqual(normalisasiCastDracin(['Lin Wan', 'c2', '林晚', 'Chen Hao'], TOKOH), ['c1', 'c2'])
+  assert.deepEqual(normalisasiCastDracin('c1,c2', TOKOH), ['c1', 'c2'])
+  assert.deepEqual(normalisasiCastDracin(null, TOKOH), [])
+})
+
+test('bangun scene menormalisasi pembicara bernama menjadi id', () => {
+  const scene = bangunSceneDracin(
+    {
+      no: 1,
+      shot_en: 'Medium two-shot.',
+      blocking_en: '{c1} sits left facing {c2}.',
+      beats: [
+        { start: 0, end: 8, en: '{c1} looks up.' },
+        { start: 8, end: 15, en: '{c2} steps closer.' },
+      ],
+      lines: [{ who: 'Lin Wan', start: 1, end: 4, text: 'Kamu di mana?', delivery_en: 'quiet' }],
+      end_state_en: '{c1} holds the letter.',
+    },
+    RENCANA.scenes[0],
+    TOKOH,
+  )
+  assert.ok(scene)
+  assert.equal(scene?.lines[0]?.who, 'c1')
+  assert.deepEqual(validasiSceneDracin(scene!), [])
 })
 
 test('prompt tulis scene ke Gemini: dialog langsung, bukan narasi penjelasan', () => {
