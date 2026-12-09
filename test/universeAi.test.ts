@@ -293,6 +293,32 @@ test('buildUniverseAiPayload motion: tanpa prompt/aspect, video wajib', () => {
   assert.equal(upBuilt.payload.resolution, '4K')
 })
 
+test('payload gambar: nano banana tanpa resolusi/durasi, GPT Image per resolusi', () => {
+  const nano = getUniverseAiParsed('ua:hq_nano_banana_21:image')!
+  const nanoBuilt = buildUniverseAiPayload(nano, {
+    prompt: 'kucing oranye di jendela', aspectRatio: '16:9',
+    imageUrls: ['https://x.test/ref.jpg'],
+  })
+  assert.equal(nanoBuilt.price, 585)
+  assert.equal(nanoBuilt.comboKey, 'hq_nano_banana_21|image||')
+  assert.equal('resolution' in nanoBuilt.payload, false)
+  assert.equal('duration' in nanoBuilt.payload, false)
+  assert.equal(nanoBuilt.payload.aspect, '16:9')
+  assert.deepEqual(nanoBuilt.payload.images, ['https://x.test/ref.jpg'])
+
+  const gpt = getUniverseAiParsed('ua:hq_gpt_image_25_flare:image')!
+  const gptBuilt = buildUniverseAiPayload(gpt, { prompt: 'kucing', resolution: '2K' })
+  assert.equal(gptBuilt.price, 1530)
+  assert.equal(gptBuilt.payload.resolution, '2K')
+  assert.equal(gptBuilt.comboKey, 'hq_gpt_image_25_flare|image||2K')
+
+  const okServer = validateUniverseAiPayload({
+    model: 'hq_seedream_55_flash', mode: 'image', prompt: 'kucing', resolution: '1.5K', aspect: '1:1',
+  })
+  assert.equal(okServer.ok, true)
+  if (okServer.ok) assert.equal(okServer.value.comboKey, 'hq_seedream_55_flash|image||1.5K')
+})
+
 test('katalog client & server tidak drift dari spec bersama', () => {
   for (const spec of Object.values(UNIVERSEAI_MODELS)) {
     for (const price of spec.prices) {

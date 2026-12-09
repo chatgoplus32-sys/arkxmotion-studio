@@ -93,13 +93,13 @@ export function buildUniverseAiPayload(parsed: UniverseAiParsed, input: Universe
   const payload: Record<string, unknown> = {
     model: spec.id,
     mode: mode.value,
-    resolution: combo.resolution,
   }
+  if (combo.resolution) payload.resolution = combo.resolution
   if (prompt) payload.prompt = prompt
-  if (!aspectAutoOnlyPre) payload.aspect = aspect
+  if (!aspectAutoOnlyPre && spec.aspects.length > 0) payload.aspect = aspect
   if (images.length) payload.images = images
   if (video) payload.video = video
-  if (spec.sendDuration) payload.duration = combo.duration
+  if (spec.sendDuration && combo.duration) payload.duration = combo.duration
 
   return {
     payload,
@@ -118,6 +118,7 @@ export function universeAiComboPrice(apiModel: string, mode: string, duration: s
 }
 
 export { UNIVERSEAI_MODELS }
+export { universeAiCatalogEntriesByKind } from '../../shared/universeaiSpec.js'
 
 export interface UniverseAiBalance {
   ok: boolean
