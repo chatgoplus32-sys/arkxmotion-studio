@@ -683,9 +683,11 @@ export function universeAiCatalogEntriesByKind(kind: 'video' | 'image' | 'audio'
  * model gambar/musik dan mode Motion Control tidak ikut di sini (mereka
  * tinggal di Edit Image / Music / Motion Control). */
 export function universeAiImageToVideoCatalogEntries(): UniverseAiCatalogEntry[] {
-  return universeAiCatalogEntriesByKind('video').filter(
-    (e) => UNIVERSEAI_MODELS[e.apiModel]?.modes.find((m) => m.value === e.mode)?.label !== 'Motion Control',
-  )
+  return universeAiCatalogEntriesByKind('video').filter((e) => {
+    const mode = UNIVERSEAI_MODELS[e.apiModel]?.modes.find((m) => m.value === e.mode)
+    // Motion Control tinggal di menu Motion Control; Upscale di menu Upscale Video.
+    return mode?.label !== 'Motion Control' && e.mode !== 'upscale'
+  })
 }
 
 /** Entri katalog khusus Motion Control (mode berlabel "Motion Control"). */

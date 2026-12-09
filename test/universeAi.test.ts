@@ -409,6 +409,8 @@ test('katalog Image to Video: tanpa model gambar/musik/motion (hanya video biasa
   assert.ok(entries.every((e) => UNIVERSEAI_MODELS[e.apiModel].modes.find((m) => m.value === e.mode)?.label !== 'Motion Control'))
   assert.ok(entries.some((e) => e.apiModel === 'omni_flash_i2v'))
   assert.ok(entries.some((e) => e.apiModel === 'seedance_pro_video'))
+  assert.ok(entries.every((e) => e.apiModel !== 'video_upscale'))
+  assert.ok(entries.every((e) => e.mode !== 'upscale'))
 })
 
 test('entri Motion Control: 13 model, semua mode Motion Control, termurah Rp1.800', () => {
@@ -512,6 +514,16 @@ test('batas media per model sesuai spec upstream: Seedance, Kling 4, WAN, HappyW
   assert.match(halaman, /Durasi \{universeAiParsed\.spec\.durations/)
   assert.match(halaman, /tidak dipakai di mode/)
   assert.match(halaman, /Pindah ke mode/)
+})
+
+test('Upscale Video ARKX Studio ada di menu Upscale Video, bukan Image to Video', () => {
+  const baca = (f: string) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  const upscale = baca('src/pages/UpscaleVideo.tsx')
+  assert.match(upscale, /video_upscale:upscale/)
+  assert.match(upscale, /submitUniverseAiGeneration/)
+  assert.match(upscale, /chargeUniverseAiWallet/)
+  const i2v = universeAiImageToVideoCatalogEntries()
+  assert.ok(i2v.every((e) => e.apiModel !== 'video_upscale'))
 })
 
 test('katalog client & server tidak drift dari spec bersama', () => {
