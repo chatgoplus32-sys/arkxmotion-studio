@@ -5,6 +5,7 @@
 // Cuplik). Ini pratinjau perkiraan di browser: subtitle dibakar server
 // Cuplik saat render, jadi bentuk akhir bisa sedikit berbeda, tapi gaya/
 // animasi/font/warna yang dipilih sama persis dengan yang dikirim ke API.
+import { Fragment } from 'react'
 import { Sparkles, Play } from 'lucide-react'
 
 export interface PresetOption { value: string; label: string; desc?: string }
@@ -140,6 +141,12 @@ export interface CaptionCustomStyle {
   wordSpacing?: number
   lineHeight?: number
   fontWeight?: string
+  /** Ukuran font px pada lebar 1080 (skala render) — hanya dikirim bila diubah. */
+  fontSize?: number
+  /** Maks karakter per baris caption. */
+  maxChars?: number
+  /** Opasitas 0–1 teks dasar (kata aktif selalu penuh). */
+  baseOpacity?: number
 }
 
 const RAINBOW = ['#f87171', '#fbbf24', '#4ade80', '#38bdf8', '#c084fc', '#fb7185']
@@ -240,6 +247,8 @@ export function CaptionSample({
   const fontWeightNum = custom?.fontWeight === 'bold' ? 700 : custom?.fontWeight === 'black' ? 900 : custom?.fontWeight === 'regular' ? 400 : undefined
 
   const containerStyle: React.CSSProperties = {
+    // Ukuran dasar pratinjau md ≈ 84px pada kanvas 1080 — skala relatifnya.
+    ...(custom?.fontSize ? { fontSize: `${custom.fontSize / 84}em` } : {}),
     ...(custom?.fontName ? { fontFamily: FONT_STACKS[custom.fontName] || custom.fontName } : {}),
     ...(fontWeightNum ? { fontWeight: fontWeightNum } : {}),
     ...(custom?.letterSpacing ? { letterSpacing: `${custom.letterSpacing * 0.012}em` } : {}),
@@ -294,6 +303,16 @@ export function CaptionSample({
     )
   }
 
+  // maxChars: potong baris persis seperti batas karakter per baris di render.
+  const lineBreaks = new Set<number>()
+  if (custom?.maxChars && custom.maxChars > 0) {
+    let len = 0
+    words.forEach((w, i) => {
+      const add = (len > 0 ? 1 : 0) + w.length
+      if (len > 0 && len + add > custom.maxChars!) { lineBreaks.add(i - 1); len = w.length } else { len += add }
+    })
+  }
+
   return (
     <span
       key={loopKey}
@@ -344,11 +363,17 @@ export function CaptionSample({
         const emoji = effect === 'emoji' && (i === active || i === words.length - 1)
           ? <span key="e" className="clipfx-emoji-pop ml-0.5 inline-block">{i === active ? '🔥' : '😂'}</span>
           : null
+        if (custom?.baseOpacity !== undefined && custom.baseOpacity < 1 && i !== active) {
+          extraStyle = { ...extraStyle, opacity: custom.baseOpacity }
+        }
         return (
-          <span key={i} className={`${pw.cls} ${extraCls}`} style={extraStyle}>
-            {w}
-            {emoji}
-          </span>
+          <Fragment key={i}>
+            <span className={`${pw.cls} ${extraCls}`} style={extraStyle}>
+              {w}
+              {emoji}
+            </span>
+            {lineBreaks.has(i) && <span className="basis-full h-0" aria-hidden="true" />}
+          </Fragment>
         )
       })}
       {(effect === 'typewriter' || preset === 'ketik') && <span className="clipfx-caret ml-0.5 inline-block w-[2px] h-[1em] bg-current align-[-0.15em]" />}
@@ -522,6 +547,19 @@ export function ClipperPhonePreview(p: PhonePreviewProps) {
           <p className="absolute inset-x-3 bottom-2 truncate text-center text-[10px] font-medium text-white/85 [text-shadow:0_1px_4px_rgba(0,0,0,.9)]">{p.title}</p>
         )}
       </div>
+      {p.captionsOn && p.text.trim() && (
+        <div className="mt-2 flex flex-wrap justify-center gap-1 px-1" aria-hidden="true">
+          {p.text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean).slice(0, 24).map((w, i) => (
+            <span
+              key={i}
+              className={`rounded px-1 py-0.5 text-[10px] font-bold ${i === 1 ? 'bg-yellow-300 text-black' : 'bg-white/10 text-white/80'} ${p.effect === 'karaoke' ? 'clipfx-word-karaoke' : ''}`}
+              style={p.effect === 'karaoke' ? { animationDelay: `${i * 0.45}s` } : undefined}
+            >
+              {w}
+            </span>
+          ))}
+        </div>
+      )}
       <p className="mt-2 text-center text-[11px] text-muted-foreground">
         Pratinjau perkiraan di browser — hasil akhir dibakar mesin Cuplik saat export.
       </p>

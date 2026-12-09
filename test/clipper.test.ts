@@ -298,7 +298,7 @@ test('POST /renders: opsi render (layout/aspect/captions/captionStyle/hook/trim)
     body: {
       planId: 'p_1', candidateId: 'c1',
       layout: 'face', aspect: '9:16', captions: true,
-      captionStyle: { preset: 'hormozi', effect: 'kinetic', alignment: 'top', fontName: 'Archivo Black', fontColor: '#FFFFFF', highlightColor: '#22D3EE', borderWidth: 5, shadow: 3, uppercase: false, letterSpacing: 2, wordSpacing: 1.2, lineHeight: 1.1, fontWeight: 'black' },
+      captionStyle: { preset: 'hormozi', effect: 'kinetic', alignment: 'top', fontName: 'Archivo Black', fontColor: '#FFFFFF', highlightColor: '#22D3EE', borderWidth: 5, shadow: 3, uppercase: false, letterSpacing: 2, wordSpacing: 1.2, lineHeight: 1.1, fontWeight: 'black', fontSize: 96, maxChars: 28, baseOpacity: 0.8 },
       hook: { enabled: true, style: 'boom', seconds: 3 }, startSeconds: 12, endSeconds: 45,
     },
   })
@@ -308,7 +308,7 @@ test('POST /renders: opsi render (layout/aspect/captions/captionStyle/hook/trim)
   assert.equal(sent.layout, 'face')
   assert.equal(sent.aspect, '9:16')
   assert.equal(sent.captions, true)
-  assert.deepEqual(sent.captionStyle, { preset: 'hormozi', effect: 'kinetic', alignment: 'top', fontName: 'Archivo Black', fontColor: '#FFFFFF', highlightColor: '#22D3EE', borderWidth: 5, shadow: 3, uppercase: false, letterSpacing: 2, wordSpacing: 1.2, lineHeight: 1.1, fontWeight: 'black' })
+  assert.deepEqual(sent.captionStyle, { preset: 'hormozi', effect: 'kinetic', alignment: 'top', fontName: 'Archivo Black', fontColor: '#FFFFFF', highlightColor: '#22D3EE', borderWidth: 5, shadow: 3, uppercase: false, letterSpacing: 2, wordSpacing: 1.2, lineHeight: 1.1, fontWeight: 'black', fontSize: 96, maxChars: 28, baseOpacity: 0.8 })
   assert.deepEqual(sent.hook, { enabled: true, style: 'boom', seconds: 3 })
   assert.equal(sent.startSeconds, 12)
   assert.equal(sent.endSeconds, 45)
@@ -553,7 +553,7 @@ test('pickRenderOptions: enum API diteruskan, field kosong dibuang, hook/effects
   assert.deepEqual(pickRenderOptions({}), {})
   const picked = pickRenderOptions({
     layout: 'face', aspect: '1:1', captions: false,
-    captionStyle: { preset: 'hormozi', effect: 'kinetic', alignment: 'top', fontName: 'Archivo Black', fontColor: '#FFFFFF', highlightColor: '#22D3EE', borderWidth: 5, shadow: 3, uppercase: false, letterSpacing: 2, wordSpacing: 1.2, lineHeight: 1.1, fontWeight: 'black' },
+    captionStyle: { preset: 'hormozi', effect: 'kinetic', alignment: 'top', fontName: 'Archivo Black', fontColor: '#FFFFFF', highlightColor: '#22D3EE', borderWidth: 5, shadow: 3, uppercase: false, letterSpacing: 2, wordSpacing: 1.2, lineHeight: 1.1, fontWeight: 'black', fontSize: 96, maxChars: 28, baseOpacity: 0.8 },
     hook: { enabled: true, style: 'boom', seconds: 3 },
     effects: { mode: 'emoji', intensity: 'high', animation: 'pop' },
     background: { mode: 'color', color: '#112233' },
@@ -562,7 +562,7 @@ test('pickRenderOptions: enum API diteruskan, field kosong dibuang, hook/effects
   assert.equal(picked.layout, 'face')
   assert.equal(picked.aspect, '1:1')
   assert.equal(picked.captions, false)
-  assert.deepEqual(picked.captionStyle, { preset: 'hormozi', effect: 'kinetic', alignment: 'top', fontName: 'Archivo Black', fontColor: '#FFFFFF', highlightColor: '#22D3EE', borderWidth: 5, shadow: 3, uppercase: false, letterSpacing: 2, wordSpacing: 1.2, lineHeight: 1.1, fontWeight: 'black' })
+  assert.deepEqual(picked.captionStyle, { preset: 'hormozi', effect: 'kinetic', alignment: 'top', fontName: 'Archivo Black', fontColor: '#FFFFFF', highlightColor: '#22D3EE', borderWidth: 5, shadow: 3, uppercase: false, letterSpacing: 2, wordSpacing: 1.2, lineHeight: 1.1, fontWeight: 'black', fontSize: 96, maxChars: 28, baseOpacity: 0.8 })
   assert.deepEqual(picked.hook, { enabled: true, style: 'boom', seconds: 3 })
   assert.deepEqual(picked.effects, { mode: 'emoji', intensity: 'high', animation: 'pop' })
   assert.deepEqual(picked.background, { mode: 'color', color: '#112233' })
@@ -590,7 +590,7 @@ test('halaman Clipping punya galeri pratinjau preset/animasi + phone preview (bu
     assert.ok(preview.includes(`value: '${v}'`), `font pratinjau hilang: ${v}`)
   }
   assert.equal((preview.match(/value: '/g) || []).length >= 26 + 19 + 21, true, 'jumlah opsi preset/animasi/font berubah')
-  for (const needle of ['fontName', 'fontColor', 'highlightColor', 'borderWidth', 'letterSpacing', 'wordSpacing', 'lineHeight', 'fontWeight', 'uppercase']) {
+  for (const needle of ['fontName', 'fontColor', 'highlightColor', 'borderWidth', 'letterSpacing', 'wordSpacing', 'lineHeight', 'fontWeight', 'uppercase', 'fontSize', 'maxChars', 'baseOpacity']) {
     assert.ok(page.includes(needle), `panel editor kehilangan field: ${needle}`)
   }
   assert.ok(page.includes('captionCustomValue'), 'pratinjau tidak memakai font/warna pilihan member')
