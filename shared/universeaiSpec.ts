@@ -153,7 +153,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     prices: seedancePrices(7650, 13950, 13050, 24750, ['image-to-video']),
   },
   seedance_pro_30s: {
-    id: 'seedance_pro_30s', name: 'Seedance 2.5 Flash', stable: false, promptMax: 15000,
+    id: 'seedance_pro_30s', name: 'Seedance 2.5 Flash', stable: true, promptMax: 15000,
     durations: ['15', '30'], resolutions: ['480p', '720p'], aspects: ASPECTS_2,
     defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
     modes: [i2v(1, 10), t2v(), v2v(0, 10)],
@@ -167,7 +167,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     prices: [{ mode: 'image-to-video', duration: '15', resolution: '720p', price: 3600 }],
   },
   wan_30_std: {
-    id: 'wan_30_std', name: 'WAN 3.0 Premium', stable: true, promptMax: 4500,
+    id: 'wan_30_std', name: 'WAN 3.0 Premium', stable: false, promptMax: 4500,
     durations: ['15', '30'], resolutions: ['480p', '720p'], aspects: ASPECTS_2,
     defaults: { duration: '15', resolution: '480p', aspect: '9:16' }, sendDuration: true,
     modes: [
@@ -205,9 +205,9 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
   },
   wan_30_pro: {
     id: 'wan_30_pro', name: 'WAN 3.0 Pro', stable: false, promptMax: 15000,
-    durations: ['30'], resolutions: ['480p', '1080p'], aspects: ASPECTS_2,
+    durations: ['30', '14'], resolutions: ['480p', '1080p'], aspects: ASPECTS_2,
     defaults: { duration: '30', resolution: '480p', aspect: '9:16' }, sendDuration: true,
-    modes: [i2v(1, 9, ['30']), t2v(), v2v(0, 9, ['14'])],
+    modes: [i2v(1, 9, ['30']), { ...t2v(), durations: ['30'] }, v2v(0, 9, ['14'])],
     prices: [
       { mode: 'image-to-video', duration: '30', resolution: '480p', price: 7200 },
       { mode: 'image-to-video', duration: '30', resolution: '1080p', price: 10350 },
@@ -229,12 +229,12 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
   },
   kling_40: {
     id: 'kling_40', name: 'Kling 4 Flash', stable: false, promptMax: 20000,
-    durations: ['20', '15'], resolutions: ['720p', '1080p'], aspects: ASPECTS_2,
+    durations: ['20', '15', '14'], resolutions: ['720p', '1080p'], aspects: ASPECTS_2,
     defaults: { duration: '20', resolution: '720p', aspect: '9:16' }, sendDuration: true,
     modes: [
       { value: 'subject', label: 'Foto Subjek ke Video', minImages: 1, maxImages: 1, promptRequired: true, durations: ['20'] },
       i2v(2, 9, ['15']),
-      t2v(),
+      { ...t2v(), durations: ['20'] },
       fef(2, 2, ['20']),
       v2v(0, 9, ['14']),
     ],
@@ -292,7 +292,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
   },
   magi_2: {
     id: 'magi_2', name: 'MAGI 2', stable: false, promptMax: 15000,
-    durations: ['30'], resolutions: ['1080p'], aspects: ASPECTS_6,
+    durations: ['30'], resolutions: ['1080p'], aspects: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
     defaults: { duration: '30', resolution: '1080p', aspect: '16:9' }, sendDuration: true,
     modes: [i2v(1, 10), v2v(0, 10), t2v()],
     prices: ['image-to-video', 'video-to-video', 'text-to-video'].map((mode) => ({ mode, duration: '30', resolution: '1080p', price: 39600 })),
@@ -354,14 +354,14 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     prices: [{ mode: 'r2v', duration: '10 detik', resolution: '720p', price: 630 }],
   },
   nonax_motion_30s: {
-    id: 'nonax_motion_30s', name: 'Nonax Motion 30S', stable: true, promptMax: 2500,
+    id: 'nonax_motion_30s', name: 'Nonax Motion 30S', stable: false, promptMax: 2500,
     durations: ['Ikut video (maks 30 detik)'], resolutions: ['1080p'], aspects: ['auto'],
     defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '1080p', aspect: 'auto' }, sendDuration: false,
     modes: [motionMode()],
     prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '1080p', price: 4500 }],
   },
   kling_mc_26_std: {
-    id: 'kling_mc_26_std', name: 'Kling 2.6 MC Std', stable: true, promptMax: 2000,
+    id: 'kling_mc_26_std', name: 'Kling 2.6 MC Std', stable: false, promptMax: 2000,
     durations: ['Ikut video (maks 30 detik)'], resolutions: ['720p'], aspects: ['auto'],
     defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '720p', aspect: 'auto' }, sendDuration: false,
     modes: [motionMode()],
@@ -382,7 +382,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '1080p', price: 4500 }],
   },
   kmc_26_pro: {
-    id: 'kmc_26_pro', name: 'Kling Motion 2.6 Pro', stable: false, promptMax: 2500,
+    id: 'kmc_26_pro', name: 'Kling Motion 2.6 Pro', stable: true, promptMax: 2500,
     durations: ['Ikut video (maks 30 detik)'], resolutions: ['1080p'], aspects: ['auto'],
     defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '1080p', aspect: 'auto' }, sendDuration: false,
     modes: [motionMode()],
@@ -410,7 +410,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '1080p', price: 4500 }],
   },
   motion_control_std: {
-    id: 'motion_control_std', name: 'Kling MC Std', stable: false, promptMax: 2000,
+    id: 'motion_control_std', name: 'Kling MC Std', stable: true, promptMax: 2000,
     durations: ['Ikut video (maks 30 detik)'], resolutions: ['720p'], aspects: ['auto'],
     defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '720p', aspect: 'auto' }, sendDuration: false,
     modes: [motionMode()],
@@ -489,7 +489,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     durations: [], resolutions: [], aspects: [],
     defaults: { duration: '', resolution: '', aspect: '' }, sendDuration: false,
     music: { lyrics: true, lyricsMax: 5000, title: true },
-    modes: [{ value: 'music', label: 'Buat lagu', minImages: 0, maxImages: 0, promptRequired: true }],
+    modes: [{ value: 'music', label: 'Buat lagu', minImages: 0, maxImages: 0, promptRequired: true, aspectUsed: false }],
     prices: [{ mode: 'music', duration: '', resolution: '', price: 900 }],
   },
   suno_v6_mini: {
@@ -497,7 +497,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     durations: [], resolutions: [], aspects: [],
     defaults: { duration: '', resolution: '', aspect: '' }, sendDuration: false,
     music: { lyrics: true, lyricsMax: 5000, title: true },
-    modes: [{ value: 'music', label: 'Buat lagu', minImages: 0, maxImages: 0, promptRequired: true }],
+    modes: [{ value: 'music', label: 'Buat lagu', minImages: 0, maxImages: 0, promptRequired: true, aspectUsed: false }],
     prices: [{ mode: 'music', duration: '', resolution: '', price: 900 }],
   },
   suno_v6_wild: {
@@ -505,7 +505,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     durations: [], resolutions: [], aspects: [],
     defaults: { duration: '', resolution: '', aspect: '' }, sendDuration: false,
     music: { lyrics: true, lyricsMax: 5000, title: true },
-    modes: [{ value: 'music', label: 'Buat lagu', minImages: 0, maxImages: 0, promptRequired: true }],
+    modes: [{ value: 'music', label: 'Buat lagu', minImages: 0, maxImages: 0, promptRequired: true, aspectUsed: false }],
     prices: [{ mode: 'music', duration: '', resolution: '', price: 900 }],
   },
   nonax_cover: {
@@ -513,14 +513,14 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     durations: [], resolutions: [], aspects: [],
     defaults: { duration: '', resolution: '', aspect: '' }, sendDuration: false,
     music: { lyrics: true, lyricsMax: 5000, title: true, styleMax: 200 },
-    modes: [{ value: 'cover', label: 'Cover lagu', minImages: 0, maxImages: 0, promptRequired: false, audio: 'required' }],
+    modes: [{ value: 'cover', label: 'Cover lagu', minImages: 0, maxImages: 0, promptRequired: false, audio: 'required', aspectUsed: false }],
     prices: [{ mode: 'cover', duration: '', resolution: '', price: 1800 }],
   },
 
   happywan: {
-    id: 'happywan', name: 'HappyWAN 4.0', stable: false, promptMax: 20000,
+    id: 'happywan', name: 'HappyWAN 4.0', stable: true, promptMax: 20000,
     durations: HAPPY_DURATIONS, resolutions: ['480p', '720p', '1080p'], aspects: ASPECTS_HAPPY,
-    defaults: { duration: '10', resolution: '720p', aspect: '9:16' }, sendDuration: true,
+    defaults: { duration: '2', resolution: '720p', aspect: '16:9' }, sendDuration: true,
     editMode: 'video-to-video',
     modes: happyModes(),
     prices: perSecondPrices(['text-to-video', 'image-to-video', 'first-end-frame', 'video-to-video'], [
@@ -532,7 +532,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
   wan4_prime: {
     id: 'wan4_prime', name: 'HappyWAN 4.0 Prime', stable: false, promptMax: 20000,
     durations: HAPPY_DURATIONS, resolutions: ['480p', '720p', '1080p'], aspects: ASPECTS_HAPPY,
-    defaults: { duration: '10', resolution: '720p', aspect: '9:16' }, sendDuration: true,
+    defaults: { duration: '2', resolution: '720p', aspect: '16:9' }, sendDuration: true,
     editMode: 'video-to-video',
     modes: happyModes(),
     prices: perSecondPrices(['text-to-video', 'image-to-video', 'first-end-frame', 'video-to-video'], [
