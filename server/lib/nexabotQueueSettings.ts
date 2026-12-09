@@ -9,7 +9,7 @@ import { serverAccounts } from './nexabotAccounts.js'
  * --------------------------------
  * Angka ini mengatur antrean internal relay, bukan hak yang bisa dibeli: punya
  * 5 slot di antrian tidak berarti 5 video jalan bersamaan. Yang membatasi
- * paralelitas nyata adalah JUMLAH AKUN di pool server — satu akun NexaBot hanya
+ * paralelitas nyata adalah JUMLAH AKUN di pool server — satu akun ARKX Nxbot hanya
  * menjalankan satu job, dan lane (jalur kredensial) yang sama tidak bisa
  * menjalankan dua job walau `concurrency`-nya 8. Karena itu halaman admin
  * menampilkan kedua angka ini berdampingan.
@@ -64,7 +64,7 @@ export function nexabotRealParallelism(): number {
 //
 // Beda dengan `nexabot_submit_concurrency` di atas (slot antrean PER akun):
 // ini jumlah VARIAN yang diproses bersamaan oleh satu run bulk. Angka
-// efektifnya tetap dibatasi jumlah akun pool — satu akun NexaBot hanya
+// efektifnya tetap dibatasi jumlah akun pool — satu akun ARKX Nxbot hanya
 // menjalankan satu job — jadi menaikkan angka ini tanpa menambah akun pool
 // tidak menambah video yang benar-benar jalan bersamaan, hanya menambah
 // varian yang menunggu lane. Default 2 (mulai kecil; naikkan ke 3 bila tes

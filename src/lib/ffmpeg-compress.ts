@@ -253,7 +253,7 @@ export async function concatVideosFFmpeg(
 }
 
 // ── Motion Control: tempel kembali audio video referensi ────────────────────
-// Seavi Motion Control V3 server23 (15 dtk) mengembalikan mp4 tanpa stream audio
+// ARKX SV labs Motion Control V3 server23 (15 dtk) mengembalikan mp4 tanpa stream audio
 // sama sekali, sementara server10 (30 dtk) tetap membawa suara referensinya.
 // Model tidak punya parameter audio (supported_params kosong), jadi satu-satunya
 // cara menormalkan yang senyap: ambil track audio dari video referensi yang
@@ -680,7 +680,7 @@ export async function replaceVideoAudioFFmpeg(
 }
 
 /**
- * Ambil file dari URL hasil (dipakai untuk mux). CDN hasil Seavi mengirim
+ * Ambil file dari URL hasil (dipakai untuk mux). CDN hasil ARKX SV labs mengirim
  * `Access-Control-Allow-Origin: *`, jadi fetch browser dimungkinkan.
  */
 export async function fetchAsVideoFile(url: string, nameHint = 'result'): Promise<File> {

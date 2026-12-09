@@ -21,7 +21,7 @@ import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '
 import { addResult, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
 import { usePageActive } from '@/hooks/usePageActive'
 
-// Mesin musik PosBot (Suno v6, MiniMax Music 3, Mureka, Lyria, Sonauto, ACE-STEP).
+// Mesin musik ARKX PSbot (Suno v6, MiniMax Music 3, Mureka, Lyria, Sonauto, ACE-STEP).
 const MODELS = posbotModelsByCategory('music')
 const DEFAULT_MODEL = MODELS[0]?.id ?? 'suno_v6'
 
@@ -104,7 +104,7 @@ export default function MusicStudioPage() {
       return
     }
     if (!isAdmin && wallet && (wallet.balance ?? 0) < spec.price) {
-      const msg = `Saldo PosBot tidak cukup (${formatPosbotRupiah(wallet.balance ?? 0)}, butuh ${formatPosbotRupiah(spec.price)}). Top up di halaman Top Up PosBot.`
+      const msg = `Saldo ARKX PSbot tidak cukup (${formatPosbotRupiah(wallet.balance ?? 0)}, butuh ${formatPosbotRupiah(spec.price)}). Top up di halaman Top Up ARKX PSbot.`
       addToast(`⚠️ ${msg}`, 'warning')
       return
     }
@@ -198,7 +198,7 @@ export default function MusicStudioPage() {
 
           try {
             setTaskStatus('running')
-            setStatusText('Submit ke PosBot...')
+            setStatusText('Submit ke ARKX PSbot...')
             const url = await generateWithPosbot({
               apiKey,
               chargeId,
@@ -294,7 +294,7 @@ export default function MusicStudioPage() {
     <PageContent>
       <PageHeader
         title="🎵 AI Music Studio"
-        desc="Buat lagu lengkap dengan vokal dan musik memakai mesin PosBot — Suno v6, MiniMax Music, Mureka, Lyria, Sonauto, ACE-STEP. Tulis tema atau tempel lirik, lalu generate."
+        desc="Buat lagu lengkap dengan vokal dan musik memakai mesin ARKX PSbot — Suno v6, MiniMax Music, Mureka, Lyria, Sonauto, ACE-STEP. Tulis tema atau tempel lirik, lalu generate."
       />
 
       <div className="flex flex-wrap gap-2 mb-6">
@@ -315,7 +315,7 @@ export default function MusicStudioPage() {
       )}
       {authToken && !isAdmin && wallet && (wallet.balance ?? 0) < spec.price && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm">
-          ⚠️ Saldo PosBot tidak cukup ({formatPosbotRupiah(wallet.balance ?? 0)}, butuh {formatPosbotRupiah(spec.price)}). Top up di halaman <strong>Top Up PosBot</strong>.
+          ⚠️ Saldo ARKX PSbot tidak cukup ({formatPosbotRupiah(wallet.balance ?? 0)}, butuh {formatPosbotRupiah(spec.price)}). Top up di halaman <strong>Top Up ARKX PSbot</strong>.
         </div>
       )}
 

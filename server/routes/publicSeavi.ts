@@ -46,7 +46,7 @@ router.all('/', async (req: Request, res: Response) => {
       return res.status(r.status).json({
         ok: false,
         error:
-          'Akses Seavi milik server ditolak penyedia (bukan kredensial Anda). ' +
+          'Akses ARKX SV labs milik server ditolak penyedia (bukan kredensial Anda). ' +
           (consuming
             ? 'Token yang terpotong dikembalikan otomatis — hubungi admin.'
             : 'Coba lagi nanti; bila berulang, hubungi admin.'),

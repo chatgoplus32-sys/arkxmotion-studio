@@ -1,4 +1,4 @@
-// PosBot Developer API v1 — api.posbot.web.id via relay /api/public/posbot
+// ARKX PSbot Developer API v1 — api.posbot.web.id via relay /api/public/posbot
 // Kontrak dari katalog LIVE /models + /models/status (dicek 14 Nov 2026).
 // Kunci maintenance tetap terdaftar (harga latar), harga = tarif developer IDR.
 import { isServerKey, relayAuthHeaders } from './providerServerKey.js'
@@ -736,7 +736,7 @@ export async function fetchPosbotBalance(apiKey: string): Promise<PosbotBalance>
       currency: data.currency || 'IDR',
     }
   } catch (e: any) {
-    return { ok: false, error: e?.message || 'Gagal cek saldo PosBot' }
+    return { ok: false, error: e?.message || 'Gagal cek saldo ARKX PSbot' }
   }
 }
 
@@ -771,7 +771,7 @@ export async function fetchPosbotModelsStatus(apiKey: string): Promise<PosbotMod
     for (const m of models) if (m?.model_key) byKey[m.model_key] = m
     return { ok: true, models, byKey }
   } catch (e: any) {
-    return { ok: false, error: e?.message || 'Gagal ambil status model PosBot' }
+    return { ok: false, error: e?.message || 'Gagal ambil status model ARKX PSbot' }
   }
 }
 
@@ -792,10 +792,10 @@ export async function submitPosbotGeneration(
   if (!res.ok || !data || data.success === false) {
     const code = data?.error?.code || data?.code || ''
     const msg = data?.error?.message || data?.error || data?.message || text.slice(0, 200) || `HTTP ${res.status}`
-    throw new Error(`PosBot ${res.status}${code ? ` ${code}` : ''}: ${msg}`)
+    throw new Error(`ARKX PSbot ${res.status}${code ? ` ${code}` : ''}: ${msg}`)
   }
   const id = data.job_code || data.jobCode || data.job_id || data.id || data.data?.job_code
-  if (!id) throw new Error(`PosBot: respons tanpa job_code — ${text.slice(0, 200)}`)
+  if (!id) throw new Error(`ARKX PSbot: respons tanpa job_code — ${text.slice(0, 200)}`)
   return String(id)
 }
 
@@ -891,7 +891,7 @@ export async function pollPosbotStatus(apiKey: string, jobCode: string, opts: Po
   let transientStreak = 0
   let delayMs = baseMs
   const interrupted = (reason: string) => new PosbotMonitoringInterrupted(jobCode,
-    `PosBot: ${reason} (${attempt} percobaan, ${Math.round((Date.now() - startedAt) / 1000)} detik; batas ${Math.round(maxTotalMs / 1000)} detik). Job ${jobCode} dapat dicek lagi.`)
+    `ARKX PSbot: ${reason} (${attempt} percobaan, ${Math.round((Date.now() - startedAt) / 1000)} detik; batas ${Math.round(maxTotalMs / 1000)} detik). Job ${jobCode} dapat dicek lagi.`)
   const checkDeadline = () => {
     if (Date.now() - startedAt >= maxTotalMs) throw interrupted('timeout menunggu hasil')
   }
@@ -981,12 +981,12 @@ export async function pollPosbotStatus(apiKey: string, jobCode: string, opts: Po
       return { url: String(url), model: j.model }
     }
     if (status === 'failed') {
-      throw new PosbotJobFailed(jobCode, `PosBot job gagal${j.error ? `: ${typeof j.error === 'string' ? j.error : j.error?.message}` : ''}`)
+      throw new PosbotJobFailed(jobCode, `ARKX PSbot job gagal${j.error ? `: ${typeof j.error === 'string' ? j.error : j.error?.message}` : ''}`)
     }
     const pct = Math.max(6, Math.min(97, progress || 5))
     const progressText = progress === null ? 'progres belum tersedia' : `${progress}%`
     onStatus?.(`Memproses... ${progressText}`, pct)
-    if (attempt % 6 === 0) onLog?.(`PosBot ${status || 'processing'} (${progressText})`, 'debug')
+    if (attempt % 6 === 0) onLog?.(`ARKX PSbot ${status || 'processing'} (${progressText})`, 'debug')
   }
 
   throw interrupted('batas percobaan pengecekan tercapai')

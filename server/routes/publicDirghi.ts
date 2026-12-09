@@ -42,7 +42,7 @@ export function validateDirghiPayload(raw: unknown): { ok: true; payload: Record
   }
   const model = normalizeDirghiModel(String(body.model || ''))
   if (!isDirghiReadyModel(model)) {
-    return { ok: false, error: 'Model Dirghi tidak tersedia (hanya model Ready yang didukung)' }
+    return { ok: false, error: 'Model ARKX Drghi tidak tersedia (hanya model Ready yang didukung)' }
   }
   const payload: Record<string, unknown> = { model }
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
@@ -176,7 +176,7 @@ function sanitizeServerError(status: number, data: any, consuming: boolean) {
       status: 'error',
       success: false,
       code: 'INSUFFICIENT_CREDITS',
-      error: 'Kredit Dirghi Studio milik server tidak cukup — hubungi admin.' +
+      error: 'Kredit ARKX Drghi milik server tidak cukup — hubungi admin.' +
         (consuming ? ' Saldo yang terpotong dikembalikan otomatis.' : ''),
     }
   }
@@ -185,7 +185,7 @@ function sanitizeServerError(status: number, data: any, consuming: boolean) {
     status: 'error',
     success: false,
     code: data?.code || (status === 401 ? 'INVALID_API_KEY' : 'ACCOUNT_SUSPENDED'),
-    error: 'Akses Dirghi Studio milik server ditolak penyedia (bukan kredensial Anda).' +
+    error: 'Akses ARKX Drghi milik server ditolak penyedia (bukan kredensial Anda).' +
       (consuming ? ' Saldo yang terpotong dikembalikan otomatis — hubungi admin.' : ' Coba lagi nanti; bila berulang, hubungi admin.'),
   }
 }
@@ -196,7 +196,7 @@ router.get('/balance', async (req: Request, res: Response) => {
   cors(res)
   const keputusan = decideCredential('dirghi', req, false, false)
   if (keputusan.kind === 'reject') return res.status(keputusan.status).json({ status: 'error', success: false, error: keputusan.error })
-  if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial Dirghi server tidak tersedia' })
+  if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial ARKX Drghi server tidak tersedia' })
   try {
     const { response, data } = await upstreamJson('/api/v1/user/balance', keputusan.secret, { method: 'GET' }, false)
     if (!response.ok || data?.success === false) {
@@ -225,7 +225,7 @@ router.post('/generate', async (req: Request, res: Response) => {
   if (valid.ok === false) return res.status(400).json({ status: 'error', success: false, code: 'VALIDATION_ERROR', error: valid.error })
   const keputusan = decideCredential('dirghi', req, false, true)
   if (keputusan.kind === 'reject') return res.status(keputusan.status).json({ status: 'error', success: false, error: keputusan.error })
-  if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial Dirghi server tidak tersedia' })
+  if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial ARKX Drghi server tidak tersedia' })
   const userId = appUserId(req)
   // Tiket hanya sah untuk model yang benar-benar dibayar saat deduct.
   // Tanpa cek ini member bisa deduct model termurah lalu submit model mahal
@@ -252,12 +252,12 @@ router.post('/generate', async (req: Request, res: Response) => {
         const credits = Number(bal.data.credits ?? bal.data.credits_balance)
         const needed = DIRGHI_MODEL_CREDITS[valid.payload.model as keyof typeof DIRGHI_MODEL_CREDITS]
         if (Number.isFinite(max) && max > 0 && Number.isFinite(active) && active >= max) {
-          const body = { status: 'error', success: false, code: 'CONCURRENCY_LIMIT_REACHED', error: 'Antrean Dirghi Studio penuh — coba lagi sebentar.' }
+          const body = { status: 'error', success: false, code: 'CONCURRENCY_LIMIT_REACHED', error: 'Antrean ARKX Drghi penuh — coba lagi sebentar.' }
           settleTicket('dirghi', keputusan.usageId, 429, JSON.stringify(body))
           return res.status(429).json(body)
         }
         if (Number.isFinite(credits) && credits < needed) {
-          const body = { status: 'error', success: false, code: 'INSUFFICIENT_CREDITS', error: 'Kredit Dirghi Studio milik server tidak cukup — hubungi admin.' }
+          const body = { status: 'error', success: false, code: 'INSUFFICIENT_CREDITS', error: 'Kredit ARKX Drghi milik server tidak cukup — hubungi admin.' }
           settleTicket('dirghi', keputusan.usageId, 402, JSON.stringify(body))
           return res.status(402).json(body)
         }
@@ -317,14 +317,14 @@ router.get('/status/:taskId', async (req: Request, res: Response) => {
   }
   const keputusan = decideCredential('dirghi', req, false, false)
   if (keputusan.kind === 'reject') return res.status(keputusan.status).json({ status: 'error', success: false, error: keputusan.error })
-  if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial Dirghi server tidak tersedia' })
+  if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial ARKX Drghi server tidak tersedia' })
   const userId = appUserId(req)
   const owner = db.prepare('SELECT user_id FROM dirghi_task_owner WHERE task_id = ?').get(taskId) as { user_id: number } | undefined
   if (!owner && !(userId && isAdminUser(userId))) {
-    return res.status(404).json({ status: 'error', success: false, code: 'TASK_NOT_FOUND', error: 'Task Dirghi tidak ditemukan untuk akun ini' })
+    return res.status(404).json({ status: 'error', success: false, code: 'TASK_NOT_FOUND', error: 'Task ARKX Drghi tidak ditemukan untuk akun ini' })
   }
   if (owner && userId && owner.user_id !== userId && !isAdminUser(userId)) {
-    return res.status(404).json({ status: 'error', success: false, code: 'TASK_NOT_FOUND', error: 'Task Dirghi tidak ditemukan untuk akun ini' })
+    return res.status(404).json({ status: 'error', success: false, code: 'TASK_NOT_FOUND', error: 'Task ARKX Drghi tidak ditemukan untuk akun ini' })
   }
   try {
     const { response, data } = await upstreamJson(`/api/v1/video/status/${encodeURIComponent(taskId)}`, keputusan.secret, { method: 'GET' }, false)

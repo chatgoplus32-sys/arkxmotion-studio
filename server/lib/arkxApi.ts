@@ -3,10 +3,10 @@
  * Rupiah, charge/refund tepat sekali, rate limit per partner.
  *
  * Uang: satu wallet Rupiah (arkx_api_balance). Harga reseller khusus
- * portal: Motion Control Standard Rp1.500, Pro Rp2.500, Omni Flash NexaBot
- * Rp500 per generate; fitur NexaBot lain mengikuti harga member ARKX yang
- * berlaku. Paket unlimited NexaBot Rp25.000/7 hari membuat semua fitur
- * NexaBot Rp0 selama aktif (Motion Control tetap per generate).
+ * portal: Motion Control Standard Rp1.500, Pro Rp2.500, Omni Flash ARKX Nxbot
+ * Rp500 per generate; fitur ARKX Nxbot lain mengikuti harga member ARKX yang
+ * berlaku. Paket unlimited ARKX Nxbot Rp25.000/7 hari membuat semua fitur
+ * ARKX Nxbot Rp0 selama aktif (Motion Control tetap per generate).
  * Plaintext API key tidak pernah disimpan atau dilog; yang disimpan hanya
  * hash SHA-256 + prefix + 4 karakter terakhir untuk tampilan.
  */
@@ -52,7 +52,7 @@ export function arkxApiPrice(modelId: string): number | null {
   // Motion Control + Omni Flash: harga reseller flat dari katalog bersama,
   // sengaja tidak memakai providerUnitCharge/harga member.
   if (model.provider === 'dirghi' || model.id === 'omni_flash') return model.basePrice
-  // Fitur NexaBot lain: harga katalog member ARKX yang berlaku
+  // Fitur ARKX Nxbot lain: harga katalog member ARKX yang berlaku
   // (default Rp150, ElevenLabs Rp30).
   return nexabotPriceForModel(
     model.id === 'nexabot_elevenlabs' ? 'elevenlabs' : model.id,
@@ -60,7 +60,7 @@ export function arkxApiPrice(modelId: string): number | null {
   )
 }
 
-// ── Paket unlimited NexaBot reseller ────────────────────────────────────────
+// ── Paket unlimited ARKX Nxbot reseller ────────────────────────────────────────
 export interface ArkxNexabotPackageRow {
   id: number
   partner_id: number

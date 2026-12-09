@@ -8,14 +8,14 @@
  *   tetap bisa memakai dashboard dengan sesi member.
  * - `arkxApiExternalRoutes` di /api/v1: API untuk bot/web reseller, auth
  *   Bearer/X-API-Key arkx-live-*, saldo Rupiah, generate Motion Control +
- *   semua fitur NexaBot, status, result, download, daftar/hapus voice.
+ *   semua fitur ARKX Nxbot, status, result, download, daftar/hapus voice.
  *
  * Generate didelegasikan server-side ke provider yang sudah dipakai ARKX
  * dengan kredensial server-managed; reseller tidak pernah melihat
  * kredensial operator. Saldo dipotong tepat sekali sebelum submit dan
  * direfund tepat sekali pada penolakan eksplisit sebelum task dibuat atau
  * render gagal. Omni Flash flat Rp500/generate khusus reseller; paket
- * unlimited NexaBot Rp25.000/7 hari membuat semua fitur NexaBot Rp0 selama
+ * unlimited ARKX Nxbot Rp25.000/7 hari membuat semua fitur ARKX Nxbot Rp0 selama
  * aktif, Motion Control tetap per generate.
  */
 import crypto from 'crypto'
@@ -874,7 +874,7 @@ router.post('/package/nexabot-unlimited', authenticatePartner, (req: ArkxIdentit
       res,
       402,
       'INSUFFICIENT_BALANCE',
-      `Saldo tidak cukup untuk paket unlimited NexaBot (${ARKX_API_NEXABOT_UNLIMITED_PRICE.toLocaleString('id-ID')} rupiah / ${ARKX_API_NEXABOT_UNLIMITED_DAYS} hari). Top up saldo dulu lewat dashboard.`,
+      `Saldo tidak cukup untuk paket unlimited ARKX Nxbot (${ARKX_API_NEXABOT_UNLIMITED_PRICE.toLocaleString('id-ID')} rupiah / ${ARKX_API_NEXABOT_UNLIMITED_DAYS} hari). Top up saldo dulu lewat dashboard.`,
     )
   }
   res.status(outcome.status).json(outcome.body)
@@ -1044,7 +1044,7 @@ router.post('/admin/partners/:id/package', authenticateToken, requireAdmin, (req
       const balance = ensureArkxApiBalanceForPartner(partner)
       db.prepare(
         `INSERT INTO arkx_api_ledger (user_id, partner_id, delta, balance_after, reason, note)
-         VALUES (?, ?, 0, ?, 'package_grant', 'Paket unlimited NexaBot dicabut admin')`,
+         VALUES (?, ?, 0, ?, 'package_grant', 'Paket unlimited ARKX Nxbot dicabut admin')`,
       ).run(partner.user_id, partner.id, balance)
     } else {
       const days = Math.floor(Number(req.body?.days ?? ARKX_API_NEXABOT_UNLIMITED_DAYS))
@@ -1060,7 +1060,7 @@ router.post('/admin/partners/:id/package', authenticateToken, requireAdmin, (req
       db.prepare(
         `INSERT INTO arkx_api_ledger (user_id, partner_id, delta, balance_after, reason, note)
          VALUES (?, ?, 0, ?, 'package_grant', ?)`,
-      ).run(partner.user_id, partner.id, balance, `Paket unlimited NexaBot diberikan admin ${days} hari`)
+      ).run(partner.user_id, partner.id, balance, `Paket unlimited ARKX Nxbot diberikan admin ${days} hari`)
     }
     return { status: 200, body: { success: true, nexabotPackage: arkxNexabotPackagePayload(partner.id) } }
   })
@@ -1165,7 +1165,7 @@ arkxApiExternalRoutes.use((req, res, next) => {
   if (req.method === 'OPTIONS') return res.status(204).end()
   next()
 })
-// Media NexaBot dikirim sebagai base64 data URI (termasuk sample clone
+// Media ARKX Nxbot dikirim sebagai base64 data URI (termasuk sample clone
 // voice maks 10 MB), jadi batas body lebih besar dari payload URL
 // Motion Control.
 arkxApiExternalRoutes.use(express.json({ limit: '16mb' }))
@@ -1389,7 +1389,7 @@ arkxApiExternalRoutes.post('/video/generate', externalAuth, async (req: ArkxExte
   }
 
   const listPrice = arkxApiPrice(modelId)!
-  // Paket unlimited hanya mencakup fitur NexaBot; Motion Control tetap
+  // Paket unlimited hanya mencakup fitur ARKX Nxbot; Motion Control tetap
   // dipotong per generate walau paket aktif.
   const packageCovered = model.provider === 'nexabot' && !!arkxNexabotPackageActive(auth.partner.id)
   const price = packageCovered ? 0 : listPrice
@@ -1468,7 +1468,7 @@ async function refreshTaskFromUpstreamInner(task: ArkxTaskRow): Promise<ArkxTask
   if (task.provider === 'nexabot') {
     const status = await fetchNexabotStatus(task.upstream_kind || 'job', task.upstream_task_id, task.upstream_account_id || '')
     if (status.state === 'success') {
-      // Sukses NexaBot tanpa result_url tetap bisa diunduh lewat job id.
+      // Sukses ARKX Nxbot tanpa result_url tetap bisa diunduh lewat job id.
       db.prepare(
         `UPDATE arkx_api_task SET status = 'success', result_url = ?, error = '', updated_at = CURRENT_TIMESTAMP
           WHERE id = ? AND status = 'processing'`,
@@ -1649,7 +1649,7 @@ arkxApiExternalRoutes.delete('/nexabot/voices/:voiceId', externalAuth, async (re
   if (!own) return structuredError(res, 404, 'VOICE_NOT_FOUND', 'Voice clone tidak ditemukan di akun partner ini.')
   const deleted = await deleteNexabotVoiceUpstream(voiceId)
   if (!deleted) {
-    return structuredError(res, 502, 'UPSTREAM_UNAVAILABLE', 'Hapus voice gagal di mesin NexaBot. Coba lagi.')
+    return structuredError(res, 502, 'UPSTREAM_UNAVAILABLE', 'Hapus voice gagal di mesin ARKX Nxbot. Coba lagi.')
   }
   try {
     const parsed = JSON.parse(own.result_data || '{}')

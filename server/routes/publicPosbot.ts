@@ -13,9 +13,9 @@ router.all('/', async (req: Request, res: Response) => {
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key, X-App-Token, X-Provider-Charge')
   if (req.method === 'OPTIONS') return res.status(200).end()
 
-  // PosBot menerima dua bentuk kredensial member; relay menyeragamkannya.
+  // ARKX PSbot menerima dua bentuk kredensial member; relay menyeragamkannya.
   // Kalau member tidak menempel kunci sendiri, relay mencoba jalur kunci server
-  // (login + tiket bayar) — persis seperti relay Seavi.
+  // (login + tiket bayar) — persis seperti relay ARKX SV labs.
   const auth = req.headers.authorization || ''
   const headerKey = String(req.headers['x-api-key'] || '').trim()
   const clientKey = auth.toLowerCase().startsWith('bearer ')
@@ -58,7 +58,7 @@ router.all('/', async (req: Request, res: Response) => {
         return res.status(r.status).json({
           success: false,
           error:
-            'Akses PosBot milik server ditolak penyedia (bukan kredensial Anda). ' +
+            'Akses ARKX PSbot milik server ditolak penyedia (bukan kredensial Anda). ' +
             (consuming
               ? 'Saldo yang terpotong dikembalikan otomatis — hubungi admin.'
               : 'Coba lagi nanti; bila berulang, hubungi admin.'),
@@ -66,7 +66,7 @@ router.all('/', async (req: Request, res: Response) => {
       }
       return res.status(r.status).json({
         success: false,
-        error: 'API key PosBot ditolak (401/403) — buat kunci baru di bot Telegram → Developer API.',
+        error: 'API key ARKX PSbot ditolak (401/403) — buat kunci baru di bot Telegram → Developer API.',
       })
     }
 

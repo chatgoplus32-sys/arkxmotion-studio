@@ -18,7 +18,7 @@ export interface BalancePrecheckResult {
  * @param minCredits      Estimasi biaya generate dalam credits
  * @param opts            Opsi tambahan: cpBalance (saldo CreatePulse yang sudah di-fetch di halaman),
  *                        authToken (token sesi untuk CreatePulse),
- *                        serverKey (member boleh memakai kunci NexaBot milik server)
+ *                        serverKey (member boleh memakai kunci ARKX Nxbot milik server)
  */
 export async function precheckProviderBalance(
   provider: string,
@@ -227,7 +227,7 @@ export async function precheckGalleri5Balance(minCredits: number): Promise<Balan
 }
 
 /**
- * Cek saldo NexaBot: probe balance via /api/v1/api/credit
+ * Cek saldo ARKX Nxbot: probe balance via /api/v1/api/credit
  */
 export async function precheckNexabotBalance(
   minCredits: number,
@@ -240,7 +240,7 @@ export async function precheckNexabotBalance(
     // member dengan saldo/paket. Kelayakannya sudah diputuskan server (wallet
     // `server_key.available`), jadi precheck tidak perlu menebak.
     if (opts.serverKey) return { ok: true }
-    return { ok: false, error: 'Tidak ada API key / session NexaBot. Tambahkan di halaman Providers.' }
+    return { ok: false, error: 'Tidak ada API key / session ARKX Nxbot. Tambahkan di halaman Providers.' }
   }
 
   // Mode session (cookie login nexabot.id): generate lewat /api/v1/generate dan
@@ -282,15 +282,15 @@ export async function precheckNexabotBalance(
     ok: false,
     balance: bestBalance,
     error: bestBalance != null
-      ? `Saldo NexaBot tidak cukup: butuh ${minCredits} cr, saldo tertinggi ${bestBalance} cr. Top up atau pilih model lebih murah.`
+      ? `Saldo ARKX Nxbot tidak cukup: butuh ${minCredits} cr, saldo tertinggi ${bestBalance} cr. Top up atau pilih model lebih murah.`
       : transientFailure
-        ? 'Cek saldo NexaBot timeout (server NexaBot lambat / tidak merespons) — coba lagi sebentar lagi; API key-nya belum tentu salah.'
-        : 'Saldo NexaBot tidak bisa dicek. Perbarui API key di Providers.',
+        ? 'Cek saldo ARKX Nxbot timeout (server ARKX Nxbot lambat / tidak merespons) — coba lagi sebentar lagi; API key-nya belum tentu salah.'
+        : 'Saldo ARKX Nxbot tidak bisa dicek. Perbarui API key di Providers.',
   }
 }
 
 /**
- * Cek token Seavi.
+ * Cek token ARKX SV labs.
  *
  * Urutan:
  *  1. Admin  → lolos (generate admin tidak dipotong wallet).
@@ -315,7 +315,7 @@ export async function precheckSeaviBalance(
         return {
           ok: false,
           balance: bal,
-          error: `Token Seavi tidak cukup: butuh ${minTokens} token, saldo ${bal} token. Top up di halaman Top Up Seavi (Rp 3.400 = 2 token).`,
+          error: `Token ARKX SV labs tidak cukup: butuh ${minTokens} token, saldo ${bal} token. Top up di halaman Top Up ARKX SV labs (Rp 3.400 = 2 token).`,
         }
       }
     } catch {
@@ -328,14 +328,14 @@ export async function precheckSeaviBalance(
   if (keys.length === 0) {
     return {
       ok: false,
-      error: 'Belum ada token Seavi atau kunci member. Login lalu top up token, atau tambahkan kunci Seavi di Providers.',
+      error: 'Belum ada token ARKX SV labs atau kunci member. Login lalu top up token, atau tambahkan kunci ARKX SV labs di Providers.',
     }
   }
   return { ok: true }
 }
 
 /**
- * Cek saldo PosBot dalam Rupiah (minIdr = harga model).
+ * Cek saldo ARKX PSbot dalam Rupiah (minIdr = harga model).
  * Cache dulu; kalau tidak cukup / belum diketahui, probe langsung ke relay.
  */
 export async function precheckPosbotBalance(
@@ -345,8 +345,8 @@ export async function precheckPosbotBalance(
   const store = useProviderManager.getState()
   const keys = (store.keys.posbot || []).filter((k) => k.status !== 'invalid' && k.status !== 'expired')
   if (keys.length === 0) {
-    // Member yang sudah top up saldo memakai kunci server PosBot — relai yang
-    // menyuntik, sama seperti Seavi/RunningHub. Kelayakan diputuskan server.
+    // Member yang sudah top up saldo memakai kunci server ARKX PSbot — relai yang
+    // menyuntik, sama seperti ARKX SV labs/RunningHub. Kelayakan diputuskan server.
     if (opts.authToken || opts.isAdmin) {
       try {
         const { fetchPosbotWallet } = await import('@/lib/posbotWallet')
@@ -355,13 +355,13 @@ export async function precheckPosbotBalance(
         return {
           ok: false,
           balance: wallet?.balance ?? null,
-          error: wallet?.server_key?.reason || 'Top up saldo PosBot dulu di halaman Top Up PosBot.',
+          error: wallet?.server_key?.reason || 'Top up saldo ARKX PSbot dulu di halaman Top Up ARKX PSbot.',
         }
       } catch {
         return { ok: true } // jaringan gagal → alur generate yang memutuskan
       }
     }
-    return { ok: false, error: 'Login lalu top up saldo PosBot untuk generate.' }
+    return { ok: false, error: 'Login lalu top up saldo ARKX PSbot untuk generate.' }
   }
 
   const cached = keys.find((k) => k.balance != null && k.balance >= minIdr)
@@ -390,8 +390,8 @@ export async function precheckPosbotBalance(
     ok: false,
     balance: best,
     error: best != null
-      ? `Saldo PosBot tidak cukup: butuh Rp ${minIdr.toLocaleString('id-ID')}, saldo tertinggi Rp ${best.toLocaleString('id-ID')}. Top up lewat bot PosBot.`
-      : 'Saldo PosBot tidak bisa dicek. Periksa API key di halaman Providers.',
+      ? `Saldo ARKX PSbot tidak cukup: butuh Rp ${minIdr.toLocaleString('id-ID')}, saldo tertinggi Rp ${best.toLocaleString('id-ID')}. Top up lewat bot ARKX PSbot.`
+      : 'Saldo ARKX PSbot tidak bisa dicek. Periksa API key di halaman Providers.',
   }
 }
 
@@ -422,16 +422,16 @@ export async function precheckDirghiBalance(
   opts: { authToken?: string; isAdmin?: boolean } = {},
 ): Promise<BalancePrecheckResult> {
   if (opts.isAdmin) return { ok: true }
-  if (!opts.authToken) return { ok: false, error: 'Login lalu top up saldo Dirghi Studio untuk generate.' }
+  if (!opts.authToken) return { ok: false, error: 'Login lalu top up saldo ARKX Drghi untuk generate.' }
   try {
     const { fetchDirghiWallet } = await import('@/lib/dirghiWallet')
     const wallet = await fetchDirghiWallet(opts.authToken)
     if (!wallet) return { ok: true }
     if (!wallet.server_key?.available) {
-      return { ok: false, balance: wallet.balance, error: wallet.server_key?.reason || 'Top up saldo Dirghi Studio dulu.' }
+      return { ok: false, balance: wallet.balance, error: wallet.server_key?.reason || 'Top up saldo ARKX Drghi dulu.' }
     }
     if (wallet.balance < minIdr) {
-      return { ok: false, balance: wallet.balance, error: `Saldo Dirghi tidak cukup: butuh Rp ${minIdr.toLocaleString('id-ID')}, saldo Rp ${wallet.balance.toLocaleString('id-ID')}. Top up dulu.` }
+      return { ok: false, balance: wallet.balance, error: `Saldo ARKX Drghi tidak cukup: butuh Rp ${minIdr.toLocaleString('id-ID')}, saldo Rp ${wallet.balance.toLocaleString('id-ID')}. Top up dulu.` }
     }
     return { ok: true, balance: wallet.balance }
   } catch {
@@ -454,7 +454,7 @@ export async function refreshProviderBalance(
     const { fetchDirghiWallet } = await import('@/lib/dirghiWallet')
     const wallet = opts.authToken ? await fetchDirghiWallet(opts.authToken) : null
     if (wallet) return { ok: true, balance: wallet.balance ?? 0 }
-    return { ok: false, error: 'Login lalu top up saldo Dirghi Studio untuk generate.' }
+    return { ok: false, error: 'Login lalu top up saldo ARKX Drghi untuk generate.' }
   }
 
   if (provider === 'universeai') {
@@ -473,11 +473,11 @@ export async function refreshProviderBalance(
       const token = opts.authToken
       const wallet = token ? await fetchPosbotWallet(token) : null
       if (wallet) return { ok: true, balance: wallet.balance ?? 0 }
-      return { ok: false, error: 'Login lalu top up saldo PosBot untuk generate.' }
+      return { ok: false, error: 'Login lalu top up saldo ARKX PSbot untuk generate.' }
     }
     const { fetchPosbotBalance } = await import('@/lib/posbot')
     const res = await fetchPosbotBalance(key.key)
-    if (!res.ok) return { ok: false, error: res.error || 'Gagal cek saldo PosBot' }
+    if (!res.ok) return { ok: false, error: res.error || 'Gagal cek saldo ARKX PSbot' }
     const bal = res.balance ?? 0
     store.updateKeyStatus('posbot', key.id, bal > 0 ? 'active' : 'empty', bal)
     window.dispatchEvent(new Event('aatools:keys-changed'))
@@ -570,23 +570,23 @@ export async function refreshProviderBalance(
           return {
             ok: false,
             error: s.transient
-              ? (s.error || 'Server NexaBot tidak merespons (timeout gateway) — coba lagi sebentar lagi')
-              : (s.error || 'Cookie sesi NexaBot ditolak — login ulang di nexabot.id'),
+              ? (s.error || 'Server ARKX Nxbot tidak merespons (timeout gateway) — coba lagi sebentar lagi')
+              : (s.error || 'Cookie sesi ARKX Nxbot ditolak — login ulang di nexabot.id'),
           }
         }
         if (s.balance != null) store.updateKeyStatus('nexabot', sessionKey.id, 'active', s.balance)
         window.dispatchEvent(new Event('aatools:keys-changed'))
         return { ok: true, balance: s.balance ?? null, email: s.email || undefined }
       } catch (err: any) {
-        return { ok: false, error: err.message || 'Gagal cek sesi NexaBot' }
+        return { ok: false, error: err.message || 'Gagal cek sesi ARKX Nxbot' }
       }
     }
     const key = keys.find((k) => k.status !== 'invalid' && k.status !== 'expired') || keys[0]
-    if (!key) return { ok: false, error: 'Tidak ada API key NexaBot di Providers.' }
+    if (!key) return { ok: false, error: 'Tidak ada API key ARKX Nxbot di Providers.' }
     try {
       const { checkNexabotBalance } = await import('@/lib/nexabot')
       const res = await checkNexabotBalance(key.key)
-      if (!res.ok) return { ok: false, error: res.error || 'Gagal cek saldo NexaBot' }
+      if (!res.ok) return { ok: false, error: res.error || 'Gagal cek saldo ARKX Nxbot' }
       const bal = res.balance
       if (bal != null) {
         store.updateKeyStatus('nexabot', key.id, bal > 0 ? 'active' : 'empty', bal)
@@ -594,7 +594,7 @@ export async function refreshProviderBalance(
       }
       return { ok: true, balance: bal }
     } catch (err: any) {
-      return { ok: false, error: err.message || 'Gagal cek saldo NexaBot' }
+      return { ok: false, error: err.message || 'Gagal cek saldo ARKX Nxbot' }
     }
   }
 

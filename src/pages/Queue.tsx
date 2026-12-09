@@ -1,6 +1,6 @@
 // ─── Halaman Antrean ────────────────────────────────────────────────────────
 //
-// Daftar job NexaBot/PosBot milik user: yang masih menunggu/diproses,
+// Daftar job ARKX Nxbot/ARKX PSbot milik user: yang masih menunggu/diproses,
 // yang sudah selesai, dan yang gagal — beserta asal halamannya dan apakah
 // job itu dipantau server (kunci server) atau hanya bisa dilanjutkan saat
 // tab terbuka (kunci pribadi member).
@@ -67,9 +67,9 @@ const STATUS_STYLE: Record<JobStatus, string> = {
 }
 
 const PROVIDER_LABEL: Record<string, string> = {
-  nexabot: 'NexaBot',
-  posbot: 'PosBot',
-  dirghi: 'Dirghi Studio',
+  nexabot: 'ARKX Nxbot',
+  posbot: 'ARKX PSbot',
+  dirghi: 'ARKX Drghi',
 }
 
 const FILTERS: { key: JobStatus | 'semua'; label: string }[] = [
@@ -211,7 +211,7 @@ export default function Queue() {
       <PageHeader
         eyebrow="Antrean generasi"
         title="Antrean"
-        desc="Job NexaBot & PosBot yang masih berjalan, sudah selesai, atau gagal. Job berkunci server dipantau worker walau tab ditutup; job berkunci pribadi hanya bisa dilanjutkan saat aplikasi terbuka."
+        desc="Job ARKX Nxbot & ARKX PSbot yang masih berjalan, sudah selesai, atau gagal. Job berkunci server dipantau worker walau tab ditutup; job berkunci pribadi hanya bisa dilanjutkan saat aplikasi terbuka."
         actions={
           <>
             <Button variant="outline" onClick={() => void muat()} disabled={loading}>
@@ -262,7 +262,7 @@ export default function Queue() {
           <Clock className="mx-auto mb-2 h-8 w-8 opacity-30" />
           <p className="text-sm text-muted-foreground">Belum ada job di antrean.</p>
           <p className="mt-1 text-xs text-muted-foreground/70">
-            Job NexaBot & PosBot yang kamu generate akan tercatat di sini dan bisa dilanjutkan walau tab ditutup.
+            Job ARKX Nxbot & ARKX PSbot yang kamu generate akan tercatat di sini dan bisa dilanjutkan walau tab ditutup.
           </p>
         </div>
       ) : (

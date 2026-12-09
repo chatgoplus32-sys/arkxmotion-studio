@@ -108,7 +108,7 @@ export const KIE_IMAGE_MAX_REFS = 10
 
 /**
  * Penjaga identitas seperti augmentNexabotImageEditPrompt (logika yang sama,
- * ditulis ulang di sini supaya modul Kie tidak menarik seluruh lib NexaBot):
+ * ditulis ulang di sini supaya modul Kie tidak menarik seluruh lib ARKX Nxbot):
  * prompt pengguna dipertahankan apa adanya, didahului instruksi agar orang
  * di foto referensi tidak berubah menjadi orang lain. Bahasa mengikuti
  * prompt pengguna (Indonesia bila ada kata Indonesia).

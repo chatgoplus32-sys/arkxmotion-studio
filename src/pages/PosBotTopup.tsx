@@ -9,7 +9,7 @@ import { usePosbotPricing, posbotPriceRange, posbotImageRange } from '@/lib/posb
 import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
 import { fetchPosbotWallet, POSBOT_PRESET_FALLBACKS } from '@/lib/posbotWallet'
 
-const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up saldo PosBot')
+const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up saldo ARKX PSbot')
 
 interface Topup {
   id: number
@@ -165,10 +165,10 @@ export default function PosBotTopupPage() {
   return (
     <PageContent>
       <PageHeader
-        eyebrow="PosBot"
+        eyebrow="ARKX PSbot"
         title="Top Up"
         highlight="Saldo"
-        desc="Isi saldo Rupiah khusus provider PosBot. Dipotong per generate sesuai tarif model."
+        desc="Isi saldo Rupiah khusus provider ARKX PSbot. Dipotong per generate sesuai tarif model."
       />
 
       {/* Balance */}
@@ -178,7 +178,7 @@ export default function PosBotTopupPage() {
             <Wallet className="h-6 w-6 text-primary" />
           </div>
           <div>
-            <div className="text-xs text-muted-foreground">Saldo PosBot</div>
+            <div className="text-xs text-muted-foreground">Saldo ARKX PSbot</div>
             <div className="text-2xl font-bold">{formatRp(balance)}</div>
           </div>
         </div>
@@ -190,12 +190,12 @@ export default function PosBotTopupPage() {
         <div className="mt-3 text-[11px] leading-relaxed">
           {serverKey?.available ? (
             <span className="text-emerald-500">
-              ✓ Setelah saldo masuk, generate langsung jalan tanpa API key — relay memakai kunci server PosBot dan
+              ✓ Setelah saldo masuk, generate langsung jalan tanpa API key — relay memakai kunci server ARKX PSbot dan
               saldo ini yang dipotong.
             </span>
           ) : (
             <span className="text-muted-foreground">
-              {serverKey?.reason || 'Kunci server PosBot belum diatur admin — generate membutuhkan API key PosBot sendiri di halaman Providers.'}
+              {serverKey?.reason || 'Kunci server ARKX PSbot belum diatur admin — generate membutuhkan API key ARKX PSbot sendiri di halaman Providers.'}
             </span>
           )}
         </div>

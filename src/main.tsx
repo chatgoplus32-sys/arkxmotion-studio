@@ -10,7 +10,7 @@ import { restoreIdbVideos, getActiveTasks } from '@/lib/backgroundTasks'
 import { startGenerationJobRecovery } from '@/lib/jobTracking'
 
 restoreIdbVideos().then(() => {
-  // Lanjutkan job NexaBot/PosBot yang tertinggal dari sesi sebelumnya (tab
+  // Lanjutkan job ARKX Nxbot/ARKX PSbot yang tertinggal dari sesi sebelumnya (tab
   // ditutup saat generate). Hasilnya masuk ke panel generasi & galeri.
   void startGenerationJobRecovery()
   if ('serviceWorker' in navigator) {

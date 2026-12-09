@@ -40,24 +40,24 @@ const SERVICES: ServiceDef[] = [
   },
   {
     key: 'nexabot',
-    label: 'NexaBot',
-    desc: 'Generate video & audio NexaBot.',
+    label: 'ARKX Nxbot',
+    desc: 'Generate video & audio ARKX Nxbot.',
     href: '/topup/nexabot',
     icon: <Bot className="h-4 w-4" />,
     accent: 'border-violet-500/25 bg-violet-500/10 text-violet-400',
   },
   {
     key: 'seavi',
-    label: 'Seavi',
-    desc: 'Token Seavi — dibeli per paket, dipotong per generate.',
+    label: 'ARKX SV labs',
+    desc: 'Token ARKX SV labs — dibeli per paket, dipotong per generate.',
     href: '/topup/seavi',
     icon: <Coins className="h-4 w-4" />,
     accent: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-400',
   },
   {
     key: 'posbot',
-    label: 'PosBot',
-    desc: 'Saldo Rupiah PosBot — dipotong per generate sesuai tarif model.',
+    label: 'ARKX PSbot',
+    desc: 'Saldo Rupiah ARKX PSbot — dipotong per generate sesuai tarif model.',
     href: '/topup/posbot',
     icon: <Wallet className="h-4 w-4" />,
     accent: 'border-teal-500/25 bg-teal-500/10 text-teal-400',
@@ -72,8 +72,8 @@ const SERVICES: ServiceDef[] = [
   },
   {
     key: 'dirghi',
-    label: 'Dirghi Studio',
-    desc: 'Saldo Rupiah Dirghi Studio — Motion Rp1.500, model lain tarif kredit × Rp1.000.',
+    label: 'ARKX Drghi',
+    desc: 'Saldo Rupiah ARKX Drghi — Motion Rp1.500, model lain tarif kredit × Rp1.000.',
     href: '/topup/dirghi',
     icon: <Clapperboard className="h-4 w-4" />,
     accent: 'border-fuchsia-500/25 bg-fuchsia-500/10 text-fuchsia-400',
@@ -100,13 +100,13 @@ type Satuan = 'Rp' | 'token' | 'kredit'
 
 interface ServiceState {
   amount: number | null
-  /** Satuan angka di kartu. PosBot & CreatePulse Rupiah, Seavi token, NexaBot kredit. */
+  /** Satuan angka di kartu. ARKX PSbot & CreatePulse Rupiah, ARKX SV labs token, ARKX Nxbot kredit. */
   unit: Satuan
-  /** Harga satuan dari server (NexaBot per generate, Seavi per token). */
+  /** Harga satuan dari server (ARKX Nxbot per generate, ARKX SV labs per token). */
   unitPrice: number | null
   /** Keterangan tambahan, mis. status Paket Unlimited. */
   note: string | null
-  /** Baris harga langganan (NexaBot), mis. "Unlimited Mingguan Rp 30.000/7 hari". */
+  /** Baris harga langganan (ARKX Nxbot), mis. "Unlimited Mingguan Rp 30.000/7 hari". */
   subExtra?: string | null
   /** true = angka berasal dari penyedia, bukan dompet internal kita. */
   provider?: boolean
@@ -225,7 +225,7 @@ export default function SaldoLayananPage() {
           provider: true,
           detail: nb?.plan
             ? `Paket ${nb.plan} · endpoint /api/v1/credits`
-            : 'Sisa kredit akun NexaBot · endpoint /api/v1/credits',
+            : 'Sisa kredit akun ARKX Nxbot · endpoint /api/v1/credits',
           unavailable: nb?.error ?? gagal,
         },
         seavi: {
@@ -236,7 +236,7 @@ export default function SaldoLayananPage() {
           provider: true,
           detail: sv?.used != null
             ? `Token terpakai ${sv.used} · endpoint /v1/balance`
-            : 'Sisa token akun Seavi Labs · endpoint /v1/balance',
+            : 'Sisa token akun ARKX SV labs · endpoint /v1/balance',
           unavailable: sv?.error ?? gagal,
         },
         posbot: {
@@ -246,8 +246,8 @@ export default function SaldoLayananPage() {
           note: null,
           provider: true,
           detail: pb?.source === 'upstream'
-            ? 'Dibaca dari /balance PosBot memakai kunci induk server'
-            : 'Angka dari dashboard PosBot — kunci induk PosBot belum diatur di panel admin',
+            ? 'Dibaca dari /balance ARKX PSbot memakai kunci induk server'
+            : 'Angka dari dashboard ARKX PSbot — kunci induk ARKX PSbot belum diatur di panel admin',
           unavailable: pb?.error ?? gagal,
         },
         kie: {
@@ -274,8 +274,8 @@ export default function SaldoLayananPage() {
           unitPrice: null,
           note: null,
           provider: true,
-          detail: 'Generate member memakai API key server Dirghi Studio.',
-          unavailable: 'Kelola di Sistem → Kunci Server Dirghi Studio',
+          detail: 'Generate member memakai API key server ARKX Drghi.',
+          unavailable: 'Kelola di Sistem → Kunci Server ARKX Drghi',
         },
         universeai: {
           amount: null,
@@ -426,7 +426,7 @@ export default function SaldoLayananPage() {
       <Section
         title="💳 Saldo Layanan"
         sub={isAdmin
-          ? 'Diambil dari penyedia tiap halaman dibuka (Seavi /v1/balance, NexaBot /api/v1/credits).'
+          ? 'Diambil dari penyedia tiap halaman dibuka (ARKX SV labs /v1/balance, ARKX Nxbot /api/v1/credits).'
           : 'Nilai diambil langsung dari server tiap layanan.'}
         right={
           <button
@@ -537,8 +537,8 @@ export default function SaldoLayananPage() {
         <div className="mt-4 flex flex-col gap-2 rounded-xl bg-secondary/50 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[11px] leading-relaxed text-muted-foreground">
             {isAdmin
-              ? 'Akun admin: Seavi dan NexaBot dibaca langsung dari penyedia; PosBot dibaca dari /balance bila kunci induknya sudah diatur (Sistem → Kunci Server PosBot), dan selama belum diatur memakai angka dari dashboard Anda; CreatePulse belum punya endpoint saldo di integrasi kita. Clipper dan Dirghi Studio memakai wallet internal member — kunci servernya diatur di Sistem → Kunci Server Clipper/Dirghi Studio. Dompet member tidak berubah.'
-              : 'Saldo CreatePulse, NexaBot, PosBot, Kie AI, Dirghi Studio, dan Clipper dalam Rupiah; Seavi dalam token. Tiap layanan punya dompet sendiri, jadi saldo tidak bisa dipindah atau dijumlahkan.'}
+              ? 'Akun admin: ARKX SV labs dan ARKX Nxbot dibaca langsung dari penyedia; ARKX PSbot dibaca dari /balance bila kunci induknya sudah diatur (Sistem → Kunci Server ARKX PSbot), dan selama belum diatur memakai angka dari dashboard Anda; CreatePulse belum punya endpoint saldo di integrasi kita. Clipper dan ARKX Drghi memakai wallet internal member — kunci servernya diatur di Sistem → Kunci Server Clipper/ARKX Drghi. Dompet member tidak berubah.'
+              : 'Saldo CreatePulse, ARKX Nxbot, ARKX PSbot, Kie AI, ARKX Drghi, dan Clipper dalam Rupiah; ARKX SV labs dalam token. Tiap layanan punya dompet sendiri, jadi saldo tidak bisa dipindah atau dijumlahkan.'}
           </p>
           <span className="shrink-0 text-[10px] text-muted-foreground">
             {allFailed

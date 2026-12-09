@@ -16,7 +16,7 @@ import { getKieMigrationPreview, KIE_MIGRATE_ALL_BATCH, listKieMigrations, migra
 
 const router = Router()
 
-// Saldo Kie AI dalam RUPIAH (sama seperti RunningHub/PosBot). Member top up →
+// Saldo Kie AI dalam RUPIAH (sama seperti RunningHub/ARKX PSbot). Member top up →
 // relay memasang token master Kie dari pool operator dan memotong saldo per
 // generate Motion Control. Harga per model, default Rp 1.500/generate — bisa
 // diedit admin di Harga Token & Wallet (shared/pricing.ts + app_settings).
@@ -169,7 +169,7 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
     }
 
     // Conditional update: dua panggilan bersamaan hanya satu yang berhasil
-    // mengkredit (pola Dirghi).
+    // mengkredit (pola ARKX Drghi).
     const changed = db.prepare("UPDATE kie_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
     if (changed.changes === 0) return res.status(404).json({ error: 'Usage not found' })
     if (usage.cost > 0) {

@@ -34,5 +34,5 @@ dotenv.config()
 // menolak AF_INET6), sementara Cloudflare mengembalikan rekaman AAAA lebih dulu
 // — sejak Node 17 urutan default-nya 'verbatim', jadi Node menunggu koneksi
 // IPv6 gagal dulu sebelum jatuh ke IPv4. Terukur 5 Nov 2026 dari VPS:
-// GET /v1/models Seavi 51.820 ms lewat fetch Node vs 904 ms lewat `curl -4`.
+// GET /v1/models ARKX SV labs 51.820 ms lewat fetch Node vs 904 ms lewat `curl -4`.
 dns.setDefaultResultOrder('ipv4first')

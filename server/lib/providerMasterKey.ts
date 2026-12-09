@@ -1,7 +1,7 @@
 import db from '../db.js'
 
 /**
- * Kunci API milik operator untuk Seavi Labs.
+ * Kunci API milik operator untuk ARKX SV labs.
  *
  * Kenapa kunci disimpan di server
  * -------------------------------
@@ -28,7 +28,7 @@ export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 
 
 interface ProviderSpec {
   label: string
-  /** Nama singkat untuk kalimat kelayakan saldo (mis. 'Seavi', 'PosBot'). */
+  /** Nama singkat untuk kalimat kelayakan saldo (mis. 'ARKX SV labs', 'ARKX PSbot'). */
   msgName: string
   /** Nama satuan saldo yang dibaca member. */
   unit: 'saldo' | 'token'
@@ -44,8 +44,8 @@ interface ProviderSpec {
 
 export const PROVIDER_SPECS: Record<ServerKeyProvider, ProviderSpec> = {
   seavi: {
-    label: 'Seavi Labs',
-    msgName: 'Seavi',
+    label: 'ARKX SV labs',
+    msgName: 'ARKX SV labs',
     unit: 'token',
     settingKey: 'seavi_master_api_key',
     envKey: 'SEAVI_MASTER_API_KEY',
@@ -53,8 +53,8 @@ export const PROVIDER_SPECS: Record<ServerKeyProvider, ProviderSpec> = {
     usageTable: 'seavi_usage',
   },
   posbot: {
-    label: 'PosBot',
-    msgName: 'PosBot',
+    label: 'ARKX PSbot',
+    msgName: 'ARKX PSbot',
     unit: 'saldo',
     settingKey: 'posbot_master_api_key',
     envKey: 'POSBOT_MASTER_API_KEY',
@@ -96,10 +96,10 @@ export const PROVIDER_SPECS: Record<ServerKeyProvider, ProviderSpec> = {
     usageTable: 'kie_usage',
   },
   dirghi: {
-    label: 'Dirghi Studio',
-    msgName: 'Dirghi',
+    label: 'ARKX Drghi',
+    msgName: 'ARKX Drghi',
     unit: 'saldo',
-    keyNoun: 'API key Dirghi',
+    keyNoun: 'API key ARKX Drghi',
     settingKey: 'dirghi_master_api_key',
     envKey: 'DIRGHI_MASTER_API_KEY',
     balanceTable: 'dirghi_balance',
@@ -294,7 +294,7 @@ function probeRequest(provider: ServerKeyProvider, kunci: string): { url: string
 function ringkasanAkun(provider: ServerKeyProvider, raw: any): string | undefined {
   if (!raw || typeof raw !== 'object') return undefined
   const bagian: string[] = []
-  // Seavi menjawab jumlah token; PosBot menjawab saldo Rupiah (IDR).
+  // ARKX SV labs menjawab jumlah token; ARKX PSbot menjawab saldo Rupiah (IDR).
   if (typeof raw.token_remaining === 'number') bagian.push(`sisa ${raw.token_remaining} token`)
   if (typeof raw.token_used === 'number') bagian.push(`terpakai ${raw.token_used} token`)
   if (provider === 'posbot' && typeof raw.saldo_generate === 'number') {
@@ -314,7 +314,7 @@ function ringkasanAkun(provider: ServerKeyProvider, raw: any): string | undefine
   // bervariasi: balance/credit/credits/remaining, kadang di dalam `data`).
   if (provider === 'dirghi') {
     const credits = typeof raw.credits === 'number' ? raw.credits : raw.credits_balance
-    if (typeof credits === 'number') bagian.push(`sisa ${credits} kredit Dirghi`)
+    if (typeof credits === 'number') bagian.push(`sisa ${credits} kredit ARKX Drghi`)
     if (typeof raw.max_concurrent === 'number') bagian.push(`maks ${raw.max_concurrent} job bersamaan`)
     if (typeof raw.active_jobs === 'number') bagian.push(`${raw.active_jobs} job aktif`)
   }

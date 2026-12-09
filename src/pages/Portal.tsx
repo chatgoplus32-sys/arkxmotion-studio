@@ -68,14 +68,14 @@ export default function PortalPage() {
       <section className="mb-12">
         <Badge className="mb-4">Untuk pemilik bot & web generator AI</Badge>
         <h1 className="max-w-3xl text-3xl font-black leading-tight sm:text-5xl">
-          API Motion Control & semua fitur NexaBot untuk platform kamu, bayar Rupiah per generate atau unlimited mingguan.
+          API Motion Control & semua fitur ARKX Nxbot untuk platform kamu, bayar Rupiah per generate atau unlimited mingguan.
         </h1>
         <p className="mt-4 max-w-2xl text-muted-foreground">
           Portal reseller ini berdiri sendiri — daftar dengan akun portal khusus API, tanpa perlu akun
           member. Satu API key, satu saldo Rupiah, top up QRIS yang terverifikasi otomatis, dan refund
           otomatis bila render gagal{cheapest ? <> — mulai {formatRp(cheapest)}/generate</> : null}.
           {catalogueReady ? (
-            <> Paket unlimited {formatRp(packagePrice)}/{packageDays} hari mencakup semua fitur NexaBot
+            <> Paket unlimited {formatRp(packagePrice)}/{packageDays} hari mencakup semua fitur ARKX Nxbot
             (Omni Flash/Lama, gambar, musik, TTS, ElevenLabs, clone voice); Motion Control tetap per generate.
             Top up pertama minimal {formatRp(firstTopupMin)} dengan saldo masuk {formatRp(firstTopupMin - firstTopupDeduction)},
             top up berikutnya mulai {formatRp(minTopup)}.</>

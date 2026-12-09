@@ -1,5 +1,5 @@
 /**
- * Aktivasi Paket Unlimited NexaBot — dipakai baik oleh approve manual admin
+ * Aktivasi Paket Unlimited ARKX Nxbot — dipakai baik oleh approve manual admin
  * (`/api/admin/topup/approve`) maupun oleh verifikasi otomatis VelianPay.
  *
  * Paket aktif saat pembayaran diverifikasi, dengan penumpukan masa berlaku:

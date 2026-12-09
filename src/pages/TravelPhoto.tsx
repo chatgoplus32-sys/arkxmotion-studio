@@ -91,7 +91,7 @@ export default function TravelPhotoPage() {
     fetchNexabotWallet(authToken).then((w) => { if (w) setNbWallet(w) }).catch(() => {})
   }, [authToken])
 
-  /** Kredensial NexaBot untuk satu job gpt-image (mengikuti pola EditImage). */
+  /** Kredensial ARKX Nxbot untuk satu job gpt-image (mengikuti pola EditImage). */
   const buildNexabotAuth = async (): Promise<any> => {
     const mod = await import('@/lib/nexabot')
     const nbApiKey = mod.getNexabotApiKey()
@@ -112,7 +112,7 @@ export default function TravelPhotoPage() {
       isAdmin: user?.role === 'admin',
     })) return { master: true, ticket }
     if (nbApiKey || nbCookies) return { apiKey: nbApiKey, cookies: nbCookies, ticket }
-    throw new Error('NexaBot: tidak ada API key aktif dan kunci server belum tersedia — tambahkan API key di halaman Providers atau top up / ambil paket dulu.')
+    throw new Error('ARKX Nxbot: tidak ada API key aktif dan kunci server belum tersedia — tambahkan API key di halaman Providers atau top up / ambil paket dulu.')
   }
 
   const fileToDataUrl = async (file: File): Promise<string> => {
@@ -126,7 +126,7 @@ export default function TravelPhotoPage() {
     })
   }
 
-  /** '9:16'/'16:9'/'1:1' dll → enum NexaBot (1 = 1:1, 2 = 16:9, 5 = 9:16). */
+  /** '9:16'/'16:9'/'1:1' dll → enum ARKX Nxbot (1 = 1:1, 2 = 16:9, 5 = 9:16). */
   const toGptAspect = (ar: string): 1 | 2 | 5 => {
     if (ar === '1:1') return 1
     if (ar === '16:9' || ar === '4:3' || ar === '3:2') return 2
@@ -160,7 +160,7 @@ export default function TravelPhotoPage() {
       return
     }
     if (provider === 'nexabot' && !authToken && !getStoredProviderKey('nexabot')) {
-      addToast('⚠️ Untuk NexaBot perlu login (saldo/paket) atau API key NexaBot di Providers.', 'warning')
+      addToast('⚠️ Untuk ARKX Nxbot perlu login (saldo/paket) atau API key ARKX Nxbot di Providers.', 'warning')
     }
     if (!characterFile) {
       addToast('⚠️ Upload foto karakter terlebih dahulu!', 'warning')
@@ -176,12 +176,12 @@ export default function TravelPhotoPage() {
       return
     }
     if (provider === 'nexabot' && authToken && user?.role !== 'admin' && nbWallet && !nbFreeForModel && (nbWallet.balance < (nbWallet.price ?? NEXABOT_PRICE_FALLBACK))) {
-      addToast(`Saldo NexaBot tidak cukup (${formatRp(nbWallet.balance)}). Top up dulu di halaman NexaBot.`, 'error')
+      addToast(`Saldo ARKX Nxbot tidak cukup (${formatRp(nbWallet.balance)}). Top up dulu di halaman ARKX Nxbot.`, 'error')
       return
     }
 
     const isNb = provider === 'nexabot'
-    const modelLabel = isNb ? 'Travel Photo (NexaBot GPT Image)' : 'Qwen AI Travel Photo'
+    const modelLabel = isNb ? 'Travel Photo (ARKX Nxbot GPT Image)' : 'Qwen AI Travel Photo'
 
     setLoading(true)
     setError(null)
@@ -196,12 +196,12 @@ export default function TravelPhotoPage() {
       prompt: `${dest}${prompt.trim() ? ` · ${prompt.trim()}` : ''}`.slice(0, 500),
       provider,
     })
-    addLog(`Mulai Travel Photo via ${isNb ? 'NexaBot GPT Image' : 'RunningHub'}: ${(characterFile.size / 1024).toFixed(0)}KB ${characterFile.name}`)
+    addLog(`Mulai Travel Photo via ${isNb ? 'ARKX Nxbot GPT Image' : 'RunningHub'}: ${(characterFile.size / 1024).toFixed(0)}KB ${characterFile.name}`)
     addLog(`Destinasi: ${dest}`)
     if (prompt.trim()) addLog(`Prompt: ${prompt.trim().slice(0, 120)}`)
 
     try {
-      // ── Jalur NexaBot: GPT Image 2.5 (prompt + gambar referensi) ──
+      // ── Jalur ARKX Nxbot: GPT Image 2.5 (prompt + gambar referensi) ──
       if (isNb) {
         const { submitNexabotGptImage, pollNexabotGptImage, downloadNexabotGptImage, runWithNexabotThrottleRetry } = await import('@/lib/nexabot')
         if (authToken && user?.role !== 'admin') {
@@ -222,9 +222,9 @@ export default function TravelPhotoPage() {
           aspect: toGptAspect(aspectRatio),
           references,
         }, auth), {
-          onThrottle: (waitSeconds) => addLog(`⏳ Server gambar NexaBot dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn'),
+          onThrottle: (waitSeconds) => addLog(`⏳ Server gambar ARKX Nxbot dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn'),
         })
-        if (!submit.ok || !submit.id) throw new Error(submit.error || 'Submit NexaBot gagal')
+        if (!submit.ok || !submit.id) throw new Error(submit.error || 'Submit ARKX Nxbot gagal')
         setTaskId(submit.id)
         addLog(`TaskId: ${submit.id} (biaya ${submit.cost ?? 0.1} kredit)`, 'success')
         const job = await pollNexabotGptImage(submit.id, auth, (msg) => addLog(msg, 'info'))
@@ -241,7 +241,7 @@ export default function TravelPhotoPage() {
           }
           allUrls.push(URL.createObjectURL(dl.blob))
         }
-        if (!allUrls.length) throw new Error('Semua gambar gagal diunduh dari NexaBot')
+        if (!allUrls.length) throw new Error('Semua gambar gagal diunduh dari ARKX Nxbot')
         const tid = submit.id || `travel-${Date.now()}`
         setResultUrl(allUrls[0])
         setResultImages(allUrls)
@@ -262,7 +262,7 @@ export default function TravelPhotoPage() {
           { time: new Date().toLocaleTimeString('id-ID'), taskId: tid, status: '✅ Selesai', url: allUrls[0] },
           ...prev,
         ])
-        addToast('✅ Travel Photo selesai! (NexaBot)', 'success')
+        addToast('✅ Travel Photo selesai! (ARKX Nxbot)', 'success')
         return
       }
 
@@ -356,7 +356,7 @@ export default function TravelPhotoPage() {
         const refundedBalance = await refundNexabotWallet(authToken, nbChargeRef.current)
         nbChargeRef.current = null
         if (refundedBalance != null) {
-          addLog(`💸 Saldo NexaBot dikembalikan ✓ sisa ${formatRp(refundedBalance)}`, 'warn')
+          addLog(`💸 Saldo ARKX Nxbot dikembalikan ✓ sisa ${formatRp(refundedBalance)}`, 'warn')
           setNbWallet((w) => (w ? { ...w, balance: refundedBalance } : w))
         }
       }
@@ -391,7 +391,7 @@ export default function TravelPhotoPage() {
     <PageContent>
       <PageHeader
         title="🌍 Qwen AI Travel Photography"
-        desc="Ubah 1 foto karakter menjadi berbagai foto perjalanan realistis di beragam destinasi via NexaBot GPT Image 2.5."
+        desc="Ubah 1 foto karakter menjadi berbagai foto perjalanan realistis di beragam destinasi via ARKX Nxbot GPT Image 2.5."
       />
 
       {/* Feature badges */}
@@ -408,7 +408,7 @@ export default function TravelPhotoPage() {
           <button
             onClick={() => setProvider('nexabot')}
             className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${provider === 'nexabot' ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}
-          >🔮 NexaBot (GPT Image)</button>
+          >🔮 ARKX Nxbot (GPT Image)</button>
         </div>
       </div>
 
@@ -419,7 +419,7 @@ export default function TravelPhotoPage() {
       )}
       {provider === 'nexabot' && (
         <div className="mb-6 p-4 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-300 text-sm">
-          🔮 Mode NexaBot memakai <strong>GPT Image 2.5</strong> — foto karakter jadi referensi, wajah dipertahankan lewat prompt. Butuh login saldo/paket atau API key NexaBot di Providers.
+          🔮 Mode ARKX Nxbot memakai <strong>GPT Image 2.5</strong> — foto karakter jadi referensi, wajah dipertahankan lewat prompt. Butuh login saldo/paket atau API key ARKX Nxbot di Providers.
         </div>
       )}
 

@@ -9,7 +9,7 @@
 // submit diterima upstream — bukan status generation_job (bisa diubah klien
 // lewat PATCH /api/generation-jobs) dan bukan klaim dari browser.
 //
-// - NexaBot: tiket di `nexabot_charge_ticket`. state 'consumed' berarti job
+// - ARKX Nxbot: tiket di `nexabot_charge_ticket`. state 'consumed' berarti job
 //   sudah diterima upstream (job_id tercatat) → refund klien DITOLAK. state
 //   'reserved' yang masih segar (< RESERVATION_TTL_MS) berarti submit
 //   mungkin masih berjalan → ditolak juga. Tanpa tiket / reservasi basi →

@@ -13,7 +13,7 @@ export const MAKS_KATA_VOICEOVER = 33
 /**
  * Pilihan suara tetap untuk Narasi Bebas.
  *
- * Video tiap scene dibuat oleh job NexaBot yang terpisah. Bila suara
+ * Video tiap scene dibuat oleh job ARKX Nxbot yang terpisah. Bila suara
  * diserahkan ke model video, identitas narator bisa berubah antar-scene
  * walaupun prompt-nya sama. Karena itu Narasi Bebas memakai satu voice TTS
  * yang sama untuk semua scene, lalu track audio hasil video diganti.
@@ -126,7 +126,7 @@ export function susunPromptVideoNarasiBebas(
 }
 
 /**
- * Instruksi karakter konsisten untuk mode i2v (ingredient) NexaBot:
+ * Instruksi karakter konsisten untuk mode i2v (ingredient) ARKX Nxbot:
  * foto referensi yang sama dikirim di semua scene, prompt menegaskan
  * wajah, rambut, dan pakaian karakter tidak berubah antar-scene.
  * Idempoten — aman dipanggil berulang pada prompt yang sama.

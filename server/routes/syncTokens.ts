@@ -10,7 +10,7 @@ interface SyncTokenRequest {
   source?: string // 'extension' | 'bookmarklet' | 'manual'
   /**
    * 'token' (default) = JWT / API key untuk field `key`.
-   * 'cookie' = header Cookie session (NexaBot) → disimpan ke field `cookies`
+   * 'cookie' = header Cookie session (ARKX Nxbot) → disimpan ke field `cookies`
    * key oleh auto-sync poller, bukan menimpa `key`.
    */
   kind?: 'token' | 'cookie'

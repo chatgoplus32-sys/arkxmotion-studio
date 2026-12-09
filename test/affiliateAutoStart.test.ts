@@ -173,7 +173,7 @@ test('P1-2: /start saldo kurang dijawab 400 tanpa menyentuh kuota dan status', a
 
   const mulai = await api('POST', `/api/affiliate-auto/variants/${variantId}/start`, token, { model: 't2v' })
   assert.equal(mulai.status, 400, JSON.stringify(mulai.data))
-  assert.match(mulai.data.error || '', /Saldo NexaBot tidak cukup/)
+  assert.match(mulai.data.error || '', /Saldo ARKX Nxbot tidak cukup/)
   assert.equal(mulai.data.balance, 0)
   // Kuota TIDAK tercatat, status TIDAK berubah, saldo TIDAK tersentuh.
   assert.equal(hitungVideoHariIni(userId), 0)

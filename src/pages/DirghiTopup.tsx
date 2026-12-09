@@ -8,7 +8,7 @@ import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/paymen
 import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
 import { fetchDirghiWallet, DIRGHI_PRESET_FALLBACKS } from '@/lib/dirghiWallet'
 
-const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up saldo Dirghi Studio')
+const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up saldo ARKX Drghi')
 
 interface Topup {
   id: number
@@ -160,10 +160,10 @@ export default function DirghiTopupPage() {
   return (
     <PageContent>
       <PageHeader
-        eyebrow="Dirghi Studio"
+        eyebrow="ARKX Drghi"
         title="Top Up"
         highlight="Saldo"
-        desc="Isi saldo Rupiah khusus Dirghi Studio. Motion Control Rp1.500/generate; model lain mengikuti tarif kredit provider × Rp1.000."
+        desc="Isi saldo Rupiah khusus ARKX Drghi. Motion Control Rp1.500/generate; model lain mengikuti tarif kredit provider × Rp1.000."
       />
 
       {/* Balance */}
@@ -173,22 +173,22 @@ export default function DirghiTopupPage() {
             <Wallet className="h-6 w-6 text-primary" />
           </div>
           <div>
-            <div className="text-xs text-muted-foreground">Saldo Dirghi Studio</div>
+            <div className="text-xs text-muted-foreground">Saldo ARKX Drghi</div>
             <div className="text-2xl font-bold">{formatRp(balance)}</div>
           </div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
           <div>Tarif: <b className="text-foreground">Rp1.000–Rp3.500/generate</b></div>
-          <div>Berlaku: <b className="text-foreground">14 model Ready Dirghi Studio</b></div>
+          <div>Berlaku: <b className="text-foreground">14 model Ready ARKX Drghi</b></div>
         </div>
         <div className="mt-3 text-[11px] leading-relaxed">
           {serverKey?.available ? (
             <span className="text-emerald-500">
-              ✓ Setelah saldo masuk, generate langsung jalan tanpa API key — relay memakai API key server Dirghi Studio dan saldo ini yang dipotong.
+              ✓ Setelah saldo masuk, generate langsung jalan tanpa API key — relay memakai API key server ARKX Drghi dan saldo ini yang dipotong.
             </span>
           ) : (
             <span className="text-muted-foreground">
-              {serverKey?.reason || 'API key server Dirghi Studio belum diatur admin.'}
+              {serverKey?.reason || 'API key server ARKX Drghi belum diatur admin.'}
             </span>
           )}
         </div>

@@ -37,7 +37,7 @@ async function ensureTables(sql: ReturnType<typeof neon>) {
   } catch (e) { console.warn('[posbot-wallet] ensureTables:', e) }
 }
 
-// Saldo PosBot dalam RUPIAH (bukan token), tapi sistemnya sama dengan Seavi.
+// Saldo ARKX PSbot dalam RUPIAH (bukan token), tapi sistemnya sama dengan ARKX SV labs.
 // Relay kunci server hanya hidup di Express/VPS, jadi twin Vercel ini tidak
 // mengirim tiket usage — jalur server-key member diarahkan ke backend VPS.
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -97,7 +97,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       if (balance < cost) {
-        return res.status(400).json({ error: 'Saldo PosBot tidak cukup', balance, required: cost })
+        return res.status(400).json({ error: 'Saldo ARKX PSbot tidak cukup', balance, required: cost })
       }
 
       await sql`UPDATE posbot_balance SET balance = balance - ${cost}, updated_at = CURRENT_TIMESTAMP WHERE user_id = ${user.id}`

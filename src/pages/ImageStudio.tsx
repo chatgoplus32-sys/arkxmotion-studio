@@ -22,7 +22,7 @@ import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '
 import { addResult, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
 import { usePageActive } from '@/hooks/usePageActive'
 
-// Mesin image PosBot (Nano Banana, GPT Image, Flux, Seedream, Qwen, Imagen, Grok).
+// Mesin image ARKX PSbot (Nano Banana, GPT Image, Flux, Seedream, Qwen, Imagen, Grok).
 const MODELS = posbotModelsByCategory('image')
 const DEFAULT_MODEL = MODELS[0]?.id ?? 'nano_banana_2_4k'
 
@@ -120,7 +120,7 @@ export default function ImageStudioPage() {
       return
     }
     if (!isAdmin && wallet && (wallet.balance ?? 0) < spec.price) {
-      addToast(`⚠️ Saldo PosBot tidak cukup (${formatPosbotRupiah(wallet.balance ?? 0)}, butuh ${formatPosbotRupiah(spec.price)}). Top up di Top Up PosBot.`, 'warning')
+      addToast(`⚠️ Saldo ARKX PSbot tidak cukup (${formatPosbotRupiah(wallet.balance ?? 0)}, butuh ${formatPosbotRupiah(spec.price)}). Top up di Top Up ARKX PSbot.`, 'warning')
       return
     }
 
@@ -144,7 +144,7 @@ export default function ImageStudioPage() {
     addLog(`🖼️ AI Image Studio — ${spec.label} · ${posbotModeSummary(spec)} (${formatPosbotRupiah(spec.price)})`, 'info')
 
     try {
-      // [1/3] Unggah gambar referensi → URL host (dipakai PosBot upstream).
+      // [1/3] Unggah gambar referensi → URL host (dipakai ARKX PSbot upstream).
       let imageUrls: string[] = []
       if (refs.length > 0) {
         setStatusText('Mengunggah gambar referensi...')
@@ -189,7 +189,7 @@ export default function ImageStudioPage() {
             }
             try {
               setTaskStatus('running')
-              setStatusText('Submit ke PosBot...')
+              setStatusText('Submit ke ARKX PSbot...')
               const url = await generateWithPosbot({
                 apiKey,
                 chargeId,
@@ -283,7 +283,7 @@ export default function ImageStudioPage() {
     <PageContent>
       <PageHeader
         title="🖼️ AI Image Studio"
-        desc="Generate dan edit gambar resolusi tinggi memakai mesin PosBot — Nano Banana, GPT Image, Flux 2, Seedream, Qwen, Imagen 4, Grok. Tulis prompt, tambahkan gambar acuan bila perlu, lalu generate."
+        desc="Generate dan edit gambar resolusi tinggi memakai mesin ARKX PSbot — Nano Banana, GPT Image, Flux 2, Seedream, Qwen, Imagen 4, Grok. Tulis prompt, tambahkan gambar acuan bila perlu, lalu generate."
       />
 
       <div className="flex flex-wrap gap-2 mb-6">
@@ -304,7 +304,7 @@ export default function ImageStudioPage() {
       )}
       {authToken && !isAdmin && wallet && (wallet.balance ?? 0) < spec.price && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm">
-          ⚠️ Saldo PosBot tidak cukup ({formatPosbotRupiah(wallet.balance ?? 0)}, butuh {formatPosbotRupiah(spec.price)}). Top up di halaman <strong>Top Up PosBot</strong>.
+          ⚠️ Saldo ARKX PSbot tidak cukup ({formatPosbotRupiah(wallet.balance ?? 0)}, butuh {formatPosbotRupiah(spec.price)}). Top up di halaman <strong>Top Up ARKX PSbot</strong>.
         </div>
       )}
 

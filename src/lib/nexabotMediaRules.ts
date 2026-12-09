@@ -1,5 +1,5 @@
 /**
- * Aturan media NexaBot Omni Flash 1.2 — sumber kebenaran tunggal.
+ * Aturan media ARKX Nxbot Omni Flash 1.2 — sumber kebenaran tunggal.
  *
  * Update 3 Des 2026 (nexabot.id/video-generator): mode "Ingredients to Video"
  * (i2v) menerima **1-5 gambar** (sebelumnya 1-3). Kontrak di bundle live:

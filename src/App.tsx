@@ -238,9 +238,9 @@ export default function App() {
     }
   }, [])
 
-  // NexaBot: pantau sesi cookie (paket Unlimited) di latar belakang supaya user
+  // ARKX Nxbot: pantau sesi cookie (paket Unlimited) di latar belakang supaya user
   // diberi tahu SEBELUM generate kalau sesi sudah/mendekati kedaluwarsa — job
-  // NexaBot bisa berjalan menit-an, dan sesi yang mati di tengah job memaksa
+  // ARKX Nxbot bisa berjalan menit-an, dan sesi yang mati di tengah job memaksa
   // fallback ke API key pay-as-you-go (0,3 cr/video Omni Flash 1.2). Probe tiap
   // 5 menit + langsung saat cookie baru masuk dari extension (`aatools:keys-changed`).
   // Modul monitor (+ klien nexabot di baliknya) di-import dinamis setelah mount.

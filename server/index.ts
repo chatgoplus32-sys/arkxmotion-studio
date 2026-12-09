@@ -492,7 +492,7 @@ if (UPLOAD_RETENTION_DAYS > 0) {
   setInterval(jalankanRetention, 6 * 60 * 60 * 1000).unref()
 }
 
-// Sweeper tiket charge Seavi/RunningHub yang macet (P1-1): refund saldo yang
+// Sweeper tiket charge ARKX SV labs/RunningHub yang macet (P1-1): refund saldo yang
 // hangus karena tab ditutup di tengah generate. Jalan seiring retention.
 startStuckChargeSweeper()
 
@@ -501,7 +501,7 @@ startStuckChargeSweeper()
 // tidak membuat klaim dobel maupun terlewat.
 startRunningHubDailyClaimScheduler()
 
-// Worker antrean generasi (NexaBot/PosBot): mem-poll job berkunci server dan
+// Worker antrean generasi (ARKX Nxbot/ARKX PSbot): mem-poll job berkunci server dan
 // membuat notifikasi saat job selesai/gagal. Default aktif di production;
 // dimatikan dengan QUEUE_WORKER=0. Job berkunci pribadi TIDAK dipoll worker
 // (kuncinya hanya ada di browser) — statusnya dilanjutkan alur resume klien.

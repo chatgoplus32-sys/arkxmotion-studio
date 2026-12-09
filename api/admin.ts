@@ -88,7 +88,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     try { await sql`CREATE TABLE IF NOT EXISTS notifications (id SERIAL PRIMARY KEY, title TEXT NOT NULL, message TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'info', target TEXT NOT NULL DEFAULT 'all', user_id INTEGER DEFAULT NULL, read INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)` } catch { /* table already exists */ }
     try { await sql`CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)` } catch { /* table already exists */ }
     try { await sql`CREATE TABLE IF NOT EXISTS provider_maintenance (id SERIAL PRIMARY KEY, provider TEXT UNIQUE NOT NULL, is_maintenance INTEGER NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '', updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)` } catch { /* table already exists */ }
-    // Kolom paket Unlimited NexaBot — supaya halaman approval admin tetap benar
+    // Kolom paket Unlimited ARKX Nxbot — supaya halaman approval admin tetap benar
     // walau fungsi wallet-nya belum pernah dipanggil sejak deploy.
     try { await sql`ALTER TABLE nexabot_topup ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'balance'` } catch { /* table/column not ready yet */ }
     try { await sql`ALTER TABLE nexabot_topup ADD COLUMN IF NOT EXISTS days INTEGER NOT NULL DEFAULT 0` } catch { /* table/column not ready yet */ }
@@ -105,7 +105,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return handleTokenRoutes(req, res, segments)
     }
 
-    // /api/admin/nexabot/* (konfigurasi harga NexaBot)
+    // /api/admin/nexabot/* (konfigurasi harga ARKX Nxbot)
     if (segments.includes('nexabot') || req.query.nexabot) {
       return handleNexabotConfigRoutes(req, res)
     }
@@ -412,7 +412,7 @@ async function handleTopupRoutes(req: VercelRequest, res: VercelResponse, segmen
         return res.status(200).json({ message: 'Topup approved', balance: bal[0]?.balance || 0 })
       }
 
-      // Seavi: approve menambah TOKEN (`tokens`), bukan Rupiah (`amount`).
+      // ARKX SV labs: approve menambah TOKEN (`tokens`), bukan Rupiah (`amount`).
       if (isSeavi) {
         const topup = await sql`SELECT * FROM seavi_topup WHERE id = ${id} AND status = 'pending'`
         if (topup.length === 0) return res.status(404).json({ error: 'Pending topup not found' })
@@ -422,11 +422,11 @@ async function handleTopupRoutes(req: VercelRequest, res: VercelResponse, segmen
         await sql`INSERT INTO seavi_balance (user_id, balance) VALUES (${topup[0].user_id}, ${tokens}) ON CONFLICT (user_id) DO UPDATE SET balance = seavi_balance.balance + ${tokens}, updated_at = CURRENT_TIMESTAMP`
 
         const bal = await sql`SELECT balance FROM seavi_balance WHERE user_id = ${topup[0].user_id}`
-        return res.status(200).json({ message: `Topup approved — ${tokens} token Seavi`, balance: bal[0]?.balance || 0, tokens: bal[0]?.balance || 0 })
+        return res.status(200).json({ message: `Topup approved — ${tokens} token ARKX SV labs`, balance: bal[0]?.balance || 0, tokens: bal[0]?.balance || 0 })
       }
 
-      // PosBot: approve menambah RUPIAH (`amount`) — sama seperti CreatePulse,
-      // hanya tabelnya berbeda (relay server-key + wallet internal PosBot).
+      // ARKX PSbot: approve menambah RUPIAH (`amount`) — sama seperti CreatePulse,
+      // hanya tabelnya berbeda (relay server-key + wallet internal ARKX PSbot).
       if (isPosbot) {
         const topup = await sql`SELECT * FROM posbot_topup WHERE id = ${id} AND status = 'pending'`
         if (topup.length === 0) return res.status(404).json({ error: 'Pending topup not found' })
@@ -436,7 +436,7 @@ async function handleTopupRoutes(req: VercelRequest, res: VercelResponse, segmen
         await sql`INSERT INTO posbot_balance (user_id, balance) VALUES (${topup[0].user_id}, ${amount}) ON CONFLICT (user_id) DO UPDATE SET balance = posbot_balance.balance + ${amount}, updated_at = CURRENT_TIMESTAMP`
 
         const bal = await sql`SELECT balance FROM posbot_balance WHERE user_id = ${topup[0].user_id}`
-        return res.status(200).json({ message: `Topup approved — Rp ${amount.toLocaleString('id-ID')} PosBot`, balance: bal[0]?.balance || 0 })
+        return res.status(200).json({ message: `Topup approved — Rp ${amount.toLocaleString('id-ID')} ARKX PSbot`, balance: bal[0]?.balance || 0 })
       }
 
       const topup = await sql`SELECT * FROM createpulse_topup WHERE id = ${id} AND status = 'pending'`
@@ -491,7 +491,7 @@ async function handleTopupRoutes(req: VercelRequest, res: VercelResponse, segmen
     if (req.method === 'POST' && last === 'inject') {
       const rawProvider = String(req.body?.provider || '').trim().toLowerCase()
       if (!['createpulse', 'nexabot', 'seavi', 'posbot'].includes(rawProvider)) {
-        return res.status(400).json({ error: 'Provider ini tidak punya saldo layanan — yang bisa di-inject hanya CreatePulse / NexaBot / PosBot (Rp) atau Seavi (token).' })
+        return res.status(400).json({ error: 'Provider ini tidak punya saldo layanan — yang bisa di-inject hanya CreatePulse / ARKX Nxbot / ARKX PSbot (Rp) atau ARKX SV labs (token).' })
       }
       const userId = Number(req.body?.user_id)
       const credit = Math.round(Number(req.body?.amount))
@@ -961,7 +961,7 @@ async function handleMaintenanceRoutes(req: VercelRequest, res: VercelResponse) 
   }
 }
 
-// ─── Konfigurasi harga NexaBot (per generate & paket Unlimited) ────────
+// ─── Konfigurasi harga ARKX Nxbot (per generate & paket Unlimited) ────────
 // Harga hidup di `app_settings` dan dibaca oleh fungsi wallet (api/nexabot-wallet.ts)
 // pada setiap charge, jadi ubah tarif di sini langsung berlaku tanpa deploy ulang.
 // Bentuk, batas, dan validasinya ikut shared/pricing.ts supaya identik dengan
@@ -1056,7 +1056,7 @@ async function handleNexabotConfigRoutes(req: VercelRequest, res: VercelResponse
 
     return res.status(405).json({ error: 'Method not allowed' })
   } catch (err: any) {
-    console.error('NexaBot pricing error:', err)
+    console.error('ARKX Nxbot pricing error:', err)
     return res.status(500).json({ error: err.message || 'Internal server error' })
   }
 }

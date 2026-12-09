@@ -16,7 +16,7 @@ export interface AutoSyncDef {
   icon: string
   /**
    * 'token' (default) = yang dikirim extension adalah JWT / API key → field `key`.
-   * 'cookie' = header Cookie session (NexaBot) → field `cookies` pada key session,
+   * 'cookie' = header Cookie session (ARKX Nxbot) → field `cookies` pada key session,
    * sehingga generate tetap lewat jalur web /api/v1/generate (paket Unlimited).
    */
   kind?: 'token' | 'cookie'
@@ -26,7 +26,7 @@ export const AUTO_SYNC_PROVIDERS: AutoSyncDef[] = [
   { id: 'riverside', label: 'Riverside', icon: '🎙️' },
   { id: 'roboneo', label: 'Roboneo', icon: '🤖' },
   { id: 'leonardo', label: 'Leonardo', icon: '🎨' },
-  { id: 'nexabot', label: 'NexaBot', icon: '🧠', kind: 'cookie' },
+  { id: 'nexabot', label: 'ARKX Nxbot', icon: '🧠', kind: 'cookie' },
   // MarkasTools: cookie sesi HttpOnly (ai.markastools.id) — cookie ini yang
   // dipakai untuk mendaftarkan token MF- dan submit order Motion Control.
   { id: 'markastools', label: 'MarkasTools', icon: '🌀', kind: 'cookie' },
@@ -117,10 +117,10 @@ async function replaceOrAddKey(def: AutoSyncDef, fresh: string): Promise<{ chang
   return { changed: true, action: 'added', keyId: key?.id }
 }
 
-// ── Terapkan cookie session (NexaBot) ke key mode session ───────────────────
+// ── Terapkan cookie session (ARKX Nxbot) ke key mode session ───────────────────
 // Cookie tidak menempati field `key` (itu untuk API key nxb_…), tapi `cookies`
 // supaya backend memakai jalur web /api/v1/generate — di situlah paket Unlimited
-// NexaBot dihormati. Extension NexaBot mengirim ini otomatis, jadi user tidak
+// ARKX Nxbot dihormati. Extension ARKX Nxbot mengirim ini otomatis, jadi user tidak
 // perlu lagi Copy as cURL manual.
 async function applyCookieSession(
   def: AutoSyncDef,
@@ -403,7 +403,7 @@ export async function pollAutoSyncQueues(): Promise<void> {
       try {
         for (const { token: fresh, kind } of queued) {
           if (!fresh) continue
-          // Cookie session (NexaBot) masuk ke field `cookies`, bukan `key`.
+          // Cookie session (ARKX Nxbot) masuk ke field `cookies`, bukan `key`.
           const isCookie = kind === 'cookie' || def.kind === 'cookie'
           const applied = isCookie ? await applyCookieSession(def, fresh) : await replaceOrAddKey(def, fresh)
 

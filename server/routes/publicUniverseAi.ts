@@ -233,7 +233,7 @@ router.get('/balance', async (req: Request, res: Response) => {
     }
     const saldo = Number(data?.data?.balance_rupiah)
     // Saldo persis operator tidak dikirim ke member; UI hanya perlu tahu
-    // provider aktif dan masih ada saldo (pola Dirghi).
+    // provider aktif dan masih ada saldo (pola ARKX Drghi).
     return res.json({
       success: true,
       credits_available: Number.isFinite(saldo) ? saldo > 0 : undefined,

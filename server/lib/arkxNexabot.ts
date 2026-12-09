@@ -1,8 +1,8 @@
 /**
- * Delegasi semua fitur NexaBot untuk ARKX API reseller.
+ * Delegasi semua fitur ARKX Nxbot untuk ARKX API reseller.
  *
  * Reseller hanya melihat model ARKX; submit/poll/unduh berjalan server-side
- * memakai pool akun NexaBot operator (serverAccounts) dengan aturan lane
+ * memakai pool akun ARKX Nxbot operator (serverAccounts) dengan aturan lane
  * yang sama seperti relay member: satu akun hanya menjalankan satu job,
  * akun bebas dipilih lebih dulu, dan job dipoll lewat akun yang membuatnya
  * (afinitas disimpan di arkx_api_task.upstream_account_id).
@@ -97,7 +97,7 @@ export function nexabotAvailability(kind: NexabotUpstreamKind = 'job'):
   | { ok: false; status: number; code: string; error: string; retryAfterSeconds?: number } {
   const list = candidates(kind === 'image_sync')
   if (list.length === 0) {
-    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur NexaBot sedang tidak tersedia. Saldo tidak dipotong.' }
+    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo tidak dipotong.' }
   }
   let retryAfter = Number.POSITIVE_INFINITY
   for (const candidate of list) {
@@ -109,7 +109,7 @@ export function nexabotAvailability(kind: NexabotUpstreamKind = 'job'):
     ok: false,
     status: 429,
     code: 'MODEL_BUSY',
-    error: 'Semua jalur NexaBot sedang menjalankan generate lain. Coba lagi sebentar lagi; saldo tidak dipotong.',
+    error: 'Semua jalur ARKX Nxbot sedang menjalankan generate lain. Coba lagi sebentar lagi; saldo tidak dipotong.',
     retryAfterSeconds: Number.isFinite(retryAfter) ? retryAfter : 15,
   }
 }
@@ -426,7 +426,7 @@ export function validateNexabotPayload(modelId: string, raw: unknown): Validatio
     case 'nexabot_tts': return validateTts(body)
     case 'nexabot_elevenlabs': return validateElevenLabs(body)
     case 'nexabot_voice_clone': return validateVoiceClone(body)
-    default: return bad(`Model ${modelId} bukan fitur NexaBot.`)
+    default: return bad(`Model ${modelId} bukan fitur ARKX Nxbot.`)
   }
 }
 
@@ -677,7 +677,7 @@ function parseSubmitSuccess(
 export async function submitNexabotFeature(validated: ValidatedNexabot): Promise<NexabotSubmitResult> {
   const list = candidates(validated.kind === 'image_sync')
   if (list.length === 0) {
-    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur NexaBot sedang tidak tersedia. Saldo direfund.' }
+    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo direfund.' }
   }
   let lastBusyRetry = 15
   let sawBusy = false
@@ -725,7 +725,7 @@ export async function submitNexabotFeature(validated: ValidatedNexabot): Promise
         // kandidat lain (bisa dobel job), task tetap processing.
         return {
           ok: false, status: 502, code: 'SUBMIT_AMBIGUOUS', ambiguous: true,
-          error: 'Submit ke mesin NexaBot belum terkonfirmasi (koneksi terputus). Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
+          error: 'Submit ke mesin ARKX Nxbot belum terkonfirmasi (koneksi terputus). Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
         }
       }
       let data: any = null
@@ -736,14 +736,14 @@ export async function submitNexabotFeature(validated: ValidatedNexabot): Promise
         // 2xx tapi bentuk tak dikenal / tanpa id-hasil: mungkin diterima.
         return {
           ok: false, status: 502, code: 'SUBMIT_AMBIGUOUS', ambiguous: true,
-          error: 'Respons mesin NexaBot tidak lengkap sehingga penerimaan submit belum terkonfirmasi. Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
+          error: 'Respons mesin ARKX Nxbot tidak lengkap sehingga penerimaan submit belum terkonfirmasi. Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
         }
       }
       if (response.status >= 500 || response.status === 408) {
         // 5xx/408 bisa terjadi sesudah job dibuat: ambiguous, berhenti di sini.
         return {
           ok: false, status: 502, code: 'SUBMIT_AMBIGUOUS', ambiguous: true,
-          error: 'Mesin NexaBot mengembalikan error server sehingga penerimaan submit belum terkonfirmasi. Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
+          error: 'Mesin ARKX Nxbot mengembalikan error server sehingga penerimaan submit belum terkonfirmasi. Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
         }
       }
       if (response.status === 429 || isNexabotUpstreamBusyText(text)) {
@@ -760,7 +760,7 @@ export async function submitNexabotFeature(validated: ValidatedNexabot): Promise
         ok: false,
         status: 502,
         code: 'GENERATE_REJECTED',
-        error: safeUpstreamMessage(data, 'Generate NexaBot ditolak mesin render. Saldo direfund.'),
+        error: safeUpstreamMessage(data, 'Generate ARKX Nxbot ditolak mesin render. Saldo direfund.'),
       }
     } finally {
       slot.release()
@@ -770,14 +770,14 @@ export async function submitNexabotFeature(validated: ValidatedNexabot): Promise
   if (sawBusy) {
     return {
       ok: false, status: 429, code: 'MODEL_BUSY',
-      error: 'Semua jalur NexaBot sedang menjalankan generate lain. Saldo direfund; coba lagi sebentar lagi.',
+      error: 'Semua jalur ARKX Nxbot sedang menjalankan generate lain. Saldo direfund; coba lagi sebentar lagi.',
       retryAfterSeconds: lastBusyRetry,
     }
   }
   if (sawAuthReject || sawUnsupported) {
-    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur NexaBot sedang tidak tersedia. Saldo direfund.' }
+    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo direfund.' }
   }
-  return { ok: false, status: 502, code: 'GENERATE_REJECTED', error: 'Generate NexaBot ditolak mesin render. Saldo direfund.' }
+  return { ok: false, status: 502, code: 'GENERATE_REJECTED', error: 'Generate ARKX Nxbot ditolak mesin render. Saldo direfund.' }
 }
 
 export async function submitNexabotOmni(payload: Record<string, unknown>): Promise<NexabotSubmitResult> {
@@ -840,7 +840,7 @@ export async function fetchNexabotStatus(
         state: 'failed',
         error: safeUpstreamMessage(
           typeof job?.error === 'string' ? { error: job.error } : data,
-          'Render NexaBot gagal. Saldo direfund.',
+          'Render ARKX Nxbot gagal. Saldo direfund.',
         ),
       }
     }

@@ -14,11 +14,11 @@ import { checkMasterCookie as cekSesiNexabot } from '../lib/nexabotMasterCookie.
  *
  * Sumber per layanan
  * ------------------
- *  • Seavi  — GET {SEAVI_BASE}/balance dengan kunci induk server.
- *  • NexaBot— GET /api/v1/credits lewat sesi web tersimpan; bila sesi tidak ada
+ *  • ARKX SV labs  — GET {SEAVI_BASE}/balance dengan kunci induk server.
+ *  • ARKX Nxbot— GET /api/v1/credits lewat sesi web tersimpan; bila sesi tidak ada
  *             atau ditolak, jatuh ke kunci API induk (/api/v1/api/credit).
- *  • PosBot — GET /balance dengan kunci induk PosBot bila sudah diatur admin
- *             (Sistem → Kunci Server PosBot). Selama kunci belum ada, dipakai
+ *  • ARKX PSbot — GET /balance dengan kunci induk ARKX PSbot bila sudah diatur admin
+ *             (Sistem → Kunci Server ARKX PSbot). Selama kunci belum ada, dipakai
  *             angka dari dashboard operator (env POSBOT_REPORTED_BALANCE,
  *             default 4.650) dan ditandai `source: 'manual'`.
  *  • CreatePulse — integrasi kita tidak punya endpoint saldo upstream.
@@ -32,7 +32,7 @@ const router = Router()
 const SEAVI_BASE = (process.env.SEAVI_BASE || 'https://api.seavilabs.site/v1').replace(/\/+$/, '')
 const POSBOT_BASE = (process.env.POSBOT_BASE || 'https://api.posbot.web.id/api/v1').replace(/\/+$/, '')
 
-/** Angka dari dashboard PosBot milik operator — bukan hasil hitungan sistem. */
+/** Angka dari dashboard ARKX PSbot milik operator — bukan hasil hitungan sistem. */
 const POSBOT_REPORTED = (() => {
   const nilai = Number(process.env.POSBOT_REPORTED_BALANCE ?? 4650)
   return Number.isFinite(nilai) ? nilai : null
@@ -47,7 +47,7 @@ export interface SaldoSeavi {
 
 export interface SaldoPosbot {
   rupiah: number | null
-  /** 'upstream' = dijawab /balance PosBot; 'manual' = angka dashboard operator. */
+  /** 'upstream' = dijawab /balance ARKX PSbot; 'manual' = angka dashboard operator. */
   source: 'upstream' | 'manual'
   status: number | null
   error: string | null
@@ -86,14 +86,14 @@ async function saldoSeavi(): Promise<SaldoSeavi> {
       signal: AbortSignal.timeout(15000),
     })
     if (res.status === 401 || res.status === 403) {
-      return { tokens: null, used: null, status: res.status, error: 'API key Seavi Labs ditolak penyedia' }
+      return { tokens: null, used: null, status: res.status, error: 'API key ARKX SV labs ditolak penyedia' }
     }
     const raw = (await res.json().catch(() => null)) as any
     if (!res.ok) {
-      return { tokens: null, used: null, status: res.status, error: `Cek saldo Seavi gagal: HTTP ${res.status}` }
+      return { tokens: null, used: null, status: res.status, error: `Cek saldo ARKX SV labs gagal: HTTP ${res.status}` }
     }
     if (raw && (raw.ok === false || raw.success === false)) {
-      return { tokens: null, used: null, status: res.status, error: String(raw.error?.message || raw.error || 'Saldo Seavi ditolak penyedia') }
+      return { tokens: null, used: null, status: res.status, error: String(raw.error?.message || raw.error || 'Saldo ARKX SV labs ditolak penyedia') }
     }
     return {
       tokens: angkaDari(raw, ['token_remaining', 'tokens', 'balance', 'sisa_token']),
@@ -107,7 +107,7 @@ async function saldoSeavi(): Promise<SaldoSeavi> {
       tokens: null,
       used: null,
       status: null,
-      error: timeout ? 'Cek saldo Seavi timeout — penyedia tidak menjawab' : `Cek saldo Seavi gagal: ${err?.message || err}`,
+      error: timeout ? 'Cek saldo ARKX SV labs timeout — penyedia tidak menjawab' : `Cek saldo ARKX SV labs gagal: ${err?.message || err}`,
     }
   }
 }
@@ -119,7 +119,7 @@ async function saldoPosbot(): Promise<SaldoPosbot> {
       rupiah: POSBOT_REPORTED,
       source: 'manual',
       status: null,
-      error: POSBOT_REPORTED === null ? 'Angka PosBot belum diatur (POSBOT_REPORTED_BALANCE)' : null,
+      error: POSBOT_REPORTED === null ? 'Angka ARKX PSbot belum diatur (POSBOT_REPORTED_BALANCE)' : null,
     }
   }
   try {
@@ -129,21 +129,21 @@ async function saldoPosbot(): Promise<SaldoPosbot> {
       signal: AbortSignal.timeout(15000),
     })
     if (res.status === 401 || res.status === 403) {
-      return { rupiah: null, source: 'upstream', status: res.status, error: 'API key PosBot ditolak penyedia' }
+      return { rupiah: null, source: 'upstream', status: res.status, error: 'API key ARKX PSbot ditolak penyedia' }
     }
     const raw = (await res.json().catch(() => null)) as any
     if (!res.ok) {
-      return { rupiah: null, source: 'upstream', status: res.status, error: `Cek saldo PosBot gagal: HTTP ${res.status}` }
+      return { rupiah: null, source: 'upstream', status: res.status, error: `Cek saldo ARKX PSbot gagal: HTTP ${res.status}` }
     }
     if (raw && (raw.ok === false || raw.success === false)) {
-      return { rupiah: null, source: 'upstream', status: res.status, error: String(raw.error?.message || raw.error || 'Saldo PosBot ditolak penyedia') }
+      return { rupiah: null, source: 'upstream', status: res.status, error: String(raw.error?.message || raw.error || 'Saldo ARKX PSbot ditolak penyedia') }
     }
     const rupiah = angkaDari(raw, ['saldo_generate', 'saldo', 'balance', 'sisa_saldo', 'saldo_remaining'])
     return {
       rupiah,
       source: 'upstream',
       status: res.status,
-      error: rupiah === null ? 'Saldo PosBot dijawab penyedia tetapi angkanya tidak dikenali' : null,
+      error: rupiah === null ? 'Saldo ARKX PSbot dijawab penyedia tetapi angkanya tidak dikenali' : null,
     }
   } catch (err: any) {
     const timeout = err?.name === 'TimeoutError' || err?.name === 'AbortError'
@@ -151,7 +151,7 @@ async function saldoPosbot(): Promise<SaldoPosbot> {
       rupiah: null,
       source: 'upstream',
       status: null,
-      error: timeout ? 'Cek saldo PosBot timeout — penyedia tidak menjawab' : `Cek saldo PosBot gagal: ${err?.message || err}`,
+      error: timeout ? 'Cek saldo ARKX PSbot timeout — penyedia tidak menjawab' : `Cek saldo ARKX PSbot gagal: ${err?.message || err}`,
     }
   }
 }
@@ -166,14 +166,14 @@ async function saldoNexabot(): Promise<SaldoNexabot> {
       plan: sesi.plan,
       unlimited: sesi.unlimited,
       status: sesi.status,
-      error: sesi.balance === null ? 'Sesi NexaBot aktif, tetapi angka kredit tidak dikenali' : null,
+      error: sesi.balance === null ? 'Sesi ARKX Nxbot aktif, tetapi angka kredit tidak dikenali' : null,
     }
   }
   const kunci = await cekKunciNexabot()
   if (kunci.ok) {
-    return { credits: kunci.credit, plan: null, unlimited: false, status: kunci.status, error: kunci.credit === null ? 'Kunci NexaBot aktif, tetapi angka kredit tidak dikenali' : null }
+    return { credits: kunci.credit, plan: null, unlimited: false, status: kunci.status, error: kunci.credit === null ? 'Kunci ARKX Nxbot aktif, tetapi angka kredit tidak dikenali' : null }
   }
-  return { credits: null, plan: null, unlimited: false, status: kunci.status ?? sesi.status, error: kunci.error || sesi.error || 'Kredensial NexaBot server tidak tersedia' }
+  return { credits: null, plan: null, unlimited: false, status: kunci.status ?? sesi.status, error: kunci.error || sesi.error || 'Kredensial ARKX Nxbot server tidak tersedia' }
 }
 
 router.get('/', authenticateToken, requireAdmin, async (_req: AuthRequest, res: Response) => {

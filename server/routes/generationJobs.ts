@@ -1,7 +1,7 @@
 // ─── Job generasi yang bertahan lintas-tab ────────────────────────────────
 //
-// Task dulu hanya hidup di memori browser: begitu tab ditutup, job NexaBot/
-// PosBot tidak bisa dilanjutkan walau job-nya masih jalan di upstream. Browser
+// Task dulu hanya hidup di memori browser: begitu tab ditutup, job ARKX Nxbot/
+// ARKX PSbot tidak bisa dilanjutkan walau job-nya masih jalan di upstream. Browser
 // mencatat jobId ke tabel ini saat mulai polling; aplikasi yang dibuka lagi
 // mengklaim job (atomik, jadi dua tab tidak memoll job yang sama) lalu
 // melanjutkan polling sampai hasil tersimpan.

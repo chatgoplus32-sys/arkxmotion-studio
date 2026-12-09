@@ -87,7 +87,7 @@ export async function deleteGenerationJob(provider: string, jobId: string): Prom
 }
 
 /**
- * Simpan hasil NexaBot yang sudah selesai ke penyimpanan server
+ * Simpan hasil ARKX Nxbot yang sudah selesai ke penyimpanan server
  * (alur yang sama dengan resume). Mengembalikan URL permanen, atau pesan
  * error. Berhasil = job otomatis ditandai selesai + result_url terisi
  * oleh saveNexabotResult sendiri.

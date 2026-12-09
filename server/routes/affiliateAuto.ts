@@ -77,7 +77,7 @@ export function characterImageValid(url: string): boolean {
 }
 
 /** Varian `generating` dianggap macet kalau tidak ada kabar lebih dari ini —
- *  polling NexaBot maksimal ~20 menit, jadi 30 menit sudah aman. */
+ *  polling ARKX Nxbot maksimal ~20 menit, jadi 30 menit sudah aman. */
 export const STALE_GENERATING_MINUTES = 30
 
 /** Kembalikan varian `generating` milik user yang sudah kedaluwarsa ke
@@ -503,7 +503,7 @@ type HasilStart =
   | { ok: true; usageId: number | null; balance: number | null; deducted: number | null }
 
 /** Tandai varian mulai digenerate (-> generating) sekaligus potong saldo
- *  NexaBot di server, lalu kembalikan `usage_id` sebagai tiket submit ke
+ *  ARKX Nxbot di server, lalu kembalikan `usage_id` sebagai tiket submit ke
  *  relay. Dulu /start hanya mencatat kuota, wallet dipotong browser
  *  sesudahnya — charge gagal (saldo kurang, jaringan putus) berarti kuota
  *  hangus 1 (P1-2, audit 7 Des 2026). Sekarang urutannya dibalik: potong

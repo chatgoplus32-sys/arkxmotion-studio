@@ -27,7 +27,7 @@ router.get('/', authenticateToken, requireAdmin, (req: AuthRequest, res: Respons
       tokens = db.prepare('SELECT * FROM tokens ORDER BY created_at DESC').all() as TokenRow[]
     }
 
-    // Kunci induk NexaBot tidak pernah dikirim ke browser, termasuk ke sini:
+    // Kunci induk ARKX Nxbot tidak pernah dikirim ke browser, termasuk ke sini:
     // admin melihatnya di .env, bukan di dashboard. Sisanya apa adanya.
     const rahasiaServer = serverSecrets()
     res.json({

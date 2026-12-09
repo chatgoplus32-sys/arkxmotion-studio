@@ -4,7 +4,7 @@ import { useProviderManager } from '@/stores/providerManager'
 import { refreshProviderBalance } from '@/lib/balancePrecheck'
 
 // Provider yang punya saldo credits tersimpan (bisa ditampilkan di badge).
-// Catatan: Seavi memakai wallet internal server (bukan key), jadi tidak
+// Catatan: ARKX SV labs memakai wallet internal server (bukan key), jadi tidak
 // diikutkan di sini — saldonya tampil di halaman top up masing-masing.
 const BALANCE_PROVIDERS = new Set(['roboneo', 'galleri5', 'firefly', 'posbot', 'weavy'])
 
@@ -61,7 +61,7 @@ export function BalanceBadge({ provider, required }: { provider: string; require
 
   const enough = required === undefined || info.balance >= required
   const remaining = required !== undefined ? info.balance - required : info.balance
-  // PosBot menyimpan saldo dalam Rupiah, bukan kredit aplikasi.
+  // ARKX PSbot menyimpan saldo dalam Rupiah, bukan kredit aplikasi.
   const fmt = (n: number) => (provider === 'posbot' ? `Rp ${n.toLocaleString('id-ID')}` : `${n} cr`)
 
   const handleRefresh = async (e: React.MouseEvent) => {

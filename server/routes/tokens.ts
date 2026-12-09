@@ -6,11 +6,11 @@ import { redactIfServerSecret, serverSecrets } from '../lib/nexabotAccounts.js'
 const router = Router()
 
 /**
- * Kunci induk NexaBot TIDAK boleh keluar dari server dalam bentuk apa pun.
+ * Kunci induk ARKX Nxbot TIDAK boleh keluar dari server dalam bentuk apa pun.
  *
  * Toko token ini memang tempat member mengambil kunci provider yang mereka beli —
  * satu-satunya jalur yang menyerahkan nilainya adalah catatan pembelian di bawah.
- * Kalau kunci induk NexaBot sampai masuk ke sini (mis. admin menambahkannya ke
+ * Kalau kunci induk ARKX Nxbot sampai masuk ke sini (mis. admin menambahkannya ke
  * daftar), pembelinya memegang kunci itu di browser dan bisa memakainya langsung
  * ke nexabot.id: di luar app, tidak tercatat, tidak dipotong saldo, tapi tetap
  * ditagih ke akun kita. Jadi nilainya disensor di sisi penyajian, dan tokennya

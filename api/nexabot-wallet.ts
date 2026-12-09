@@ -1,4 +1,4 @@
-// ─── Wallet NexaBot (prepaid Rp) — versi Vercel ─────────────────────────────
+// ─── Wallet ARKX Nxbot (prepaid Rp) — versi Vercel ─────────────────────────────
 // Cermin dari server/routes/nexabotWallet.ts (Express lokal). Dipakai produksi
 // lewat rewrite vercel.json: /api/nexabot/* → /api/nexabot-wallet?sub=*.
 //
@@ -26,7 +26,7 @@ import {
 } from '../shared/pricing.js'
 
 /**
- * Harga NexaBot dibaca dari `app_settings` (diatur admin lewat System Settings),
+ * Harga ARKX Nxbot dibaca dari `app_settings` (diatur admin lewat System Settings),
  * jadi ubah tarif tidak perlu deploy ulang — termasuk harga varian paket
  * Unlimited (Mingguan/Bulanan/Tahunan). Bentuk & validasinya ikut
  * shared/pricing.ts supaya identik dengan sisi Express dan endpoint publik.
@@ -93,7 +93,7 @@ async function ensureTables(sql: any) {
     await sql`CREATE TABLE IF NOT EXISTS nexabot_balance (id SERIAL PRIMARY KEY, user_id INTEGER UNIQUE NOT NULL, balance INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`
     await sql`CREATE TABLE IF NOT EXISTS nexabot_topup (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')), kind TEXT NOT NULL DEFAULT 'balance', days INTEGER NOT NULL DEFAULT 0, package_slug TEXT NOT NULL DEFAULT '', started_at TIMESTAMP, expires_at TIMESTAMP, proof_note TEXT NOT NULL DEFAULT '', admin_note TEXT NOT NULL DEFAULT '', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`
     await sql`CREATE TABLE IF NOT EXISTS nexabot_usage (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL, model TEXT NOT NULL DEFAULT '', cost INTEGER NOT NULL, batch_id TEXT, status TEXT NOT NULL DEFAULT 'used' CHECK(status IN ('used', 'refunded')), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`
-    // Harga NexaBot hidup di sini (diatur admin), jadi tabelnya harus ada
+    // Harga ARKX Nxbot hidup di sini (diatur admin), jadi tabelnya harus ada
     // walau user membuka halaman top up sebelum admin pernah menyentuh settings.
     await sql`CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)`
     // Migrasi DB lama (tabel sudah ada sebelum fitur paket): kolom paket
@@ -327,7 +327,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const daftar = kandidat.length ? kandidat : pricing.packages
         const entry = daftar.reduce((a: any, b: any) => (b.price < a.price ? b : a), daftar[0])
         return res.status(400).json({
-          error: `Saldo NexaBot tidak cukup (Rp ${balance.toLocaleString('id-ID')}). Butuh Rp ${cost.toLocaleString('id-ID')} — top up dulu atau ambil Paket ${entry.label} Rp ${entry.price.toLocaleString('id-ID')} / ${entry.days} hari.`,
+          error: `Saldo ARKX Nxbot tidak cukup (Rp ${balance.toLocaleString('id-ID')}). Butuh Rp ${cost.toLocaleString('id-ID')} — top up dulu atau ambil Paket ${entry.label} Rp ${entry.price.toLocaleString('id-ID')} / ${entry.days} hari.`,
           balance,
           required: cost,
           packages: pricing.packages,
@@ -382,7 +382,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(404).json({ error: 'Not found: ' + url })
   } catch (err: any) {
-    console.error('NexaBot wallet API error:', err)
+    console.error('ARKX Nxbot wallet API error:', err)
     return res.status(500).json({ error: err.message || 'Internal server error' })
   }
 }

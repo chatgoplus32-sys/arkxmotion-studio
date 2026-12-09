@@ -93,7 +93,7 @@ test('respons NexaBot: harga per generate, min topup, varian utama & semua varia
   const capture = await callQuietly('GET')
   const nexabot = capture.body.providers.nexabot
 
-  assert.equal(nexabot.name, 'NexaBot')
+  assert.equal(nexabot.name, 'ARKX Nxbot')
   assert.equal(nexabot.price_per_generate, 150)
   assert.equal(nexabot.min_topup, NEXABOT_MIN_TOPUP)
 
@@ -131,7 +131,7 @@ test('respons Seavi: harga per token, min topup, paket & bobot model', async () 
   const capture = await callQuietly('GET')
   const seavi = capture.body.providers.seavi
 
-  assert.equal(seavi.name, 'Seavi')
+  assert.equal(seavi.name, 'ARKX SV labs')
   assert.equal(seavi.price_per_token, SEAVI_TOKEN_PRICE)
   assert.equal(seavi.min_topup, SEAVI_MIN_TOPUP)
   assert.equal(seavi.default_charge, SEAVI_DEFAULT_CHARGE)

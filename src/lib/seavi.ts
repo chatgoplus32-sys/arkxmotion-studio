@@ -1,4 +1,4 @@
-// Seavi Labs REST API client — api.seavilabs.site via relay /api/public/seavi
+// ARKX SV labs REST API client — api.seavilabs.site via relay /api/public/seavi
 // Kontrak terverifikasi dari docs resmi + probe nyata (submit 202 → poll progress → result.url).
 // Katalog = probe langsung GET /v1/models 22 Nov 2026 (25 model).
 // PERUBAHAN 22 Nov 2026 (hasil probe /v1/models — sinkronisasi penuh):
@@ -319,7 +319,7 @@ export const SEAVI_IMAGE_MODELS: Record<string, SeaviModelSpec> = {
   seedream_4_server15: seaviImage('seedream_4_server15', 'Seedream 4 · Server 15', 4, RATIO_SEEDREAM),
   seedream_4_5_server15: seaviImage('seedream_4_5_server15', 'Seedream 4.5 · Server 15', 4, RATIO_SEEDREAM),
   // Referensi 1-2 gambar (max_items 2 di skema upstream), prompt wajib ≤2000.
-  seavi_image_server15: seaviImage('seavi_image_server15', 'Seavi Image · Server 15', 2, [
+  seavi_image_server15: seaviImage('seavi_image_server15', 'ARKX SV labs Image · Server 15', 2, [
     '1:1', '16:9', '9:16', '4:3', '3:4',
   ]),
 }
@@ -478,7 +478,7 @@ export async function generateSeaviImage(
     const status = String(j.status || '').toLowerCase()
     if (status === 'completed') {
       const url = j.result?.url
-      if (!url) throw new Error('Seavi: job completed tanpa URL hasil')
+      if (!url) throw new Error('ARKX SV labs: job completed tanpa URL hasil')
       clearResumeCharge('seavi', id)
       return String(url)
     }
@@ -487,15 +487,15 @@ export async function generateSeaviImage(
       const msg = j.error?.message || ''
       throw new Error(
         code === 'CONTENT_SAFETY_REJECTED'
-          ? `Ditolak content safety Seavi — revisi prompt / ganti media referensi${msg ? ` (${msg})` : ''}`
+          ? `Ditolak content safety ARKX SV labs — revisi prompt / ganti media referensi${msg ? ` (${msg})` : ''}`
           : code === 'MODEL_NOT_FOUND'
-            ? 'Model ini sudah dimatikan Seavi — pilih model lain (token dikembalikan otomatis)'
-            : `Seavi job gagal: ${code}${msg ? ` — ${msg}` : ''} (biaya direfund otomatis)`,
+            ? 'Model ini sudah dimatikan ARKX SV labs — pilih model lain (token dikembalikan otomatis)'
+            : `ARKX SV labs job gagal: ${code}${msg ? ` — ${msg}` : ''} (biaya direfund otomatis)`,
       )
     }
-    if (status === 'cancelled') throw new Error('Seavi job dibatalkan')
+    if (status === 'cancelled') throw new Error('ARKX SV labs job dibatalkan')
   }
-  throw new Error('Seavi: timeout menunggu gambar (>8 menit)')
+  throw new Error('ARKX SV labs: timeout menunggu gambar (>8 menit)')
 }
 
 export async function submitSeaviGeneration(
@@ -515,14 +515,14 @@ export async function submitSeaviGeneration(
     const code = data?.error?.code || ''
     const msg = data?.error?.message || text.slice(0, 200) || `HTTP ${res.status}`
     // Model yang dipensiunkan upstream menjawab 404 MODEL_NOT_FOUND. Tanpa
-    // pesan khusus ini, member hanya melihat "Seavi 404" dan mengira aplikasinya rusak.
+    // pesan khusus ini, member hanya melihat "ARKX SV labs 404" dan mengira aplikasinya rusak.
     if (code === 'MODEL_NOT_FOUND') {
-      throw new Error(`Model ${payload.model} sudah tidak tersedia di Seavi — pilih model lain (token dikembalikan otomatis)`)
+      throw new Error(`Model ${payload.model} sudah tidak tersedia di ARKX SV labs — pilih model lain (token dikembalikan otomatis)`)
     }
-    throw new Error(`Seavi ${res.status}${code ? ` ${code}` : ''}: ${msg}`)
+    throw new Error(`ARKX SV labs ${res.status}${code ? ` ${code}` : ''}: ${msg}`)
   }
   const id = data.id || data.request_id
-  if (!id) throw new Error(`Seavi: respons tanpa id — ${text.slice(0, 200)}`)
+  if (!id) throw new Error(`ARKX SV labs: respons tanpa id — ${text.slice(0, 200)}`)
   return String(id)
 }
 
@@ -534,7 +534,7 @@ export interface SeaviPollResult {
 /** POST /generate → request id (202). Error upstream dilempar dengan kode + pesan. */
 const SEAVI_TERMINAL = new Set(['completed', 'failed', 'cancelled'])
 
-/** Poll /generate/{id}/status sampai selesai. Hasil gagal upstream = refund otomatis (di sisi Seavi). */
+/** Poll /generate/{id}/status sampai selesai. Hasil gagal upstream = refund otomatis (di sisi ARKX SV labs). */
 export async function pollSeaviStatus(apiKey: string, id: string, opts: SeaviLogOpts = {}): Promise<SeaviPollResult> {
   const { onLog, onStatus } = opts
   const maxPolls = 150 // 5s × 150 = 12.5 menit
@@ -556,7 +556,7 @@ export async function pollSeaviStatus(apiKey: string, id: string, opts: SeaviLog
     const progress = typeof j.progress === 'number' ? j.progress : 0
     if (status === 'completed') {
       const url = j.result?.url
-      if (!url) throw new Error('Seavi: job completed tanpa URL hasil')
+      if (!url) throw new Error('ARKX SV labs: job completed tanpa URL hasil')
       clearResumeCharge('seavi', id)
       return { url, format: j.result?.format || 'mp4' }
     }
@@ -565,22 +565,22 @@ export async function pollSeaviStatus(apiKey: string, id: string, opts: SeaviLog
       const msg = j.error?.message || ''
       throw new Error(
         code === 'CONTENT_SAFETY_REJECTED'
-          ? `Ditolak content safety Seavi — revisi prompt / ganti media referensi${msg ? ` (${msg})` : ''}`
+          ? `Ditolak content safety ARKX SV labs — revisi prompt / ganti media referensi${msg ? ` (${msg})` : ''}`
           : code === 'MODEL_NOT_FOUND'
-            ? 'Model ini sudah dimatikan Seavi — pilih model lain (token dikembalikan otomatis)'
-            : `Seavi job gagal: ${code}${msg ? ` — ${msg}` : ''} (biaya direfund otomatis)`,
+            ? 'Model ini sudah dimatikan ARKX SV labs — pilih model lain (token dikembalikan otomatis)'
+            : `ARKX SV labs job gagal: ${code}${msg ? ` — ${msg}` : ''} (biaya direfund otomatis)`,
       )
     }
     if (status === 'cancelled') {
-      throw new Error('Seavi job dibatalkan')
+      throw new Error('ARKX SV labs job dibatalkan')
     }
     if (!SEAVI_TERMINAL.has(status)) {
       const pct = Math.max(6, Math.min(97, progress || 5))
       onStatus?.(`Memproses... ${progress}%`, pct)
-      if (i % 6 === 5) onLog?.(`⏳ Seavi ${status} (${progress}%)`, 'debug')
+      if (i % 6 === 5) onLog?.(`⏳ ARKX SV labs ${status} (${progress}%)`, 'debug')
     }
   }
-  throw new Error('Seavi: timeout menunggu hasil (>12 menit)')
+  throw new Error('ARKX SV labs: timeout menunggu hasil (>12 menit)')
 }
 
 export interface SeaviGenerateOptions extends SeaviLogOpts {

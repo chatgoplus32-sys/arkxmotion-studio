@@ -738,7 +738,7 @@ async function rhUploadViaSession(
 
 // ── Gerbang identitas + rotasi pool untuk jalur kunci server ──────────────
 //
-// Dua jalur kredensial (sama seperti Seavi/PosBot):
+// Dua jalur kredensial (sama seperti ARKX SV labs/ARKX PSbot):
 //  1. Kredensial milik member (JWT/API key asli) → diteruskan apa adanya,
 //     tanpa potongan saldo operator.
 //  2. Placeholder server → relay memasang token dari POOL operator. Member

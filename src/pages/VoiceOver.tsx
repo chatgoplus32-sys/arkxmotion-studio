@@ -15,11 +15,11 @@ import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '
 import { addResult, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
 import { usePageActive } from '@/hooks/usePageActive'
 
-// Voice default NexaBot — salah satu nama dari daftar voice resmi
+// Voice default ARKX Nxbot — salah satu nama dari daftar voice resmi
 // (GET /api/v1/modes → voices). Sama dengan NEXABOT_DEFAULT_VOICE ImageToVideo.
 const DEFAULT_VOICE = 'Achernar'
 
-// Daftar voice resmi NexaBot (docs: default Achernar) — statis, jarang berubah.
+// Daftar voice resmi ARKX Nxbot (docs: default Achernar) — statis, jarang berubah.
 const VOICES = [
   'Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe',
   'Callirrhoe', 'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux',
@@ -98,7 +98,7 @@ export default function VoiceOverPage() {
     })
 
     const startTime = Date.now()
-    addLog(`🎙️ Voice Over NexaBot — voice: ${voice}, ${prompt.trim().length} karakter`)
+    addLog(`🎙️ Voice Over ARKX Nxbot — voice: ${voice}, ${prompt.trim().length} karakter`)
 
     const logId = await logGenerationStart({
       page: 'voice-over',
@@ -133,7 +133,7 @@ export default function VoiceOverPage() {
             async (auth, via) => {
               addLog(`[2/3] 🚀 Submit TTS via ${via}...`, 'info')
               setTaskStatus('running')
-              setStatusText('Submit ke NexaBot...')
+              setStatusText('Submit ke ARKX Nxbot...')
 
               const submit = await runWithNexabotThrottleRetry(() => submitNexabot({
                 mode: 'tts',
@@ -145,21 +145,21 @@ export default function VoiceOverPage() {
                 },
               }), {
                 onThrottle: (waitSeconds) => {
-                  addLog(`⏳ Server NexaBot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
+                  addLog(`⏳ Server ARKX Nxbot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
                   setStatusText(`Server sibuk — menunggu ${waitSeconds}s (otomatis)...`)
                 },
               })
-              if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot submit gagal')
+              if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'ARKX Nxbot submit gagal')
 
               addLog(`✅ Task created ✓ id=${submit.jobId.slice(0, 20)}...`, 'success')
-              setStatusText('Membuat suara di NexaBot...')
+              setStatusText('Membuat suara di ARKX Nxbot...')
 
               await pollNexabotJob(submit.jobId, auth, (msg) => {
                 addLog(msg, 'debug')
                 setStatusText(msg)
               }, {
                 onRetry: ({ status, delayMs, message }) => {
-                  addLog(`⏳ NexaBot ${message}${status ? ` (HTTP ${status})` : ''} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s...`, 'warn')
+                  addLog(`⏳ ARKX Nxbot ${message}${status ? ` (HTTP ${status})` : ''} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s...`, 'warn')
                 },
               })
 
@@ -173,7 +173,7 @@ export default function VoiceOverPage() {
               addLog(`[3/3] ⚠️ Simpan di server gagal (${saved.error}) — fallback unduh + unggah...`, 'warn')
 
               const dl = await downloadNexabotResult(submit.jobId, auth)
-              if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'NexaBot download gagal')
+              if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'ARKX Nxbot download gagal')
 
               let finalUrl = dl.url
               if (dl.url.startsWith('blob:')) {
@@ -231,9 +231,9 @@ export default function VoiceOverPage() {
       }
       if (!url) {
         if (!wallet?.server_key?.available) {
-          throw new Error('NexaBot: tidak ada API key dan kunci server belum tersedia — top up NexaBot dulu atau tambahkan API key di halaman Providers.')
+          throw new Error('ARKX Nxbot: tidak ada API key dan kunci server belum tersedia — top up ARKX Nxbot dulu atau tambahkan API key di halaman Providers.')
         }
-        addLog('🏦 Memakai kunci NexaBot milik server — tanpa API key pribadi', 'info')
+        addLog('🏦 Memakai kunci ARKX Nxbot milik server — tanpa API key pribadi', 'info')
         url = await runJob(null, null, true)
       }
 
@@ -295,7 +295,7 @@ export default function VoiceOverPage() {
     <PageContent>
       <PageHeader
         title="🎙️ Voice Over"
-        desc="Ubah teks menjadi suara natural dengan NexaBot TTS. Pilih salah satu dari 30 voice resmi, tempel teksnya, lalu generate — hasil siap dipakai untuk voiceover video."
+        desc="Ubah teks menjadi suara natural dengan ARKX Nxbot TTS. Pilih salah satu dari 30 voice resmi, tempel teksnya, lalu generate — hasil siap dipakai untuk voiceover video."
       />
 
       {/* Feature badges */}
@@ -312,7 +312,7 @@ export default function VoiceOverPage() {
       )}
       {authToken && !isAdmin && wallet && !wallet.unlimited.active && wallet.balance < wallet.price && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm">
-          ⚠️ Saldo NexaBot tidak cukup ({new Intl.NumberFormat('id-ID').format(wallet.balance)}). Top up atau ambil Paket Unlimited di halaman <strong>Top Up NexaBot</strong>.
+          ⚠️ Saldo ARKX Nxbot tidak cukup ({new Intl.NumberFormat('id-ID').format(wallet.balance)}). Top up atau ambil Paket Unlimited di halaman <strong>Top Up ARKX Nxbot</strong>.
         </div>
       )}
 

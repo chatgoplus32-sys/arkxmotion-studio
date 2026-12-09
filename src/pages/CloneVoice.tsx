@@ -73,7 +73,7 @@ const formatRp = (n: number) => `Rp ${new Intl.NumberFormat('id-ID').format(Math
 const voiceLabel = (v: NexabotVoiceOption) => `${v.name} · ${v.provider}`
 
 // `/api/generators/voices` hanya berisi voice stok — voice hasil clone tidak
-// pernah ikut di respons itu (halaman NexaBot sendiri pun cuma menyisipkannya
+// pernah ikut di respons itu (halaman ARKX Nxbot sendiri pun cuma menyisipkannya
 // ke daftar lokal sesaat setelah clone). Supaya tidak hilang saat "Muat ulang"
 // atau setelah halaman di-refresh, hasil clone disimpan di localStorage dan
 // selalu digabung ke depan daftar.
@@ -224,13 +224,13 @@ export default function CloneVoicePage() {
   }
 
   /**
-   * Kredensial NexaBot untuk satu job (pola sama dengan Edit Image / Voice Over).
+   * Kredensial ARKX Nxbot untuk satu job (pola sama dengan Edit Image / Voice Over).
    * Job yang ditanggung paket (Unlimited) memakai kredensial milik server — API
    * key pribadi yang kosong tidak boleh menggagalkannya. Di luar itu kredensial
    * pribadi dipakai bila ada; kalau tidak, relay menyuntikkan kredensial server
    * (member wajib login + saldo/paket — diperiksa relay dengan tiket `/deduct`).
    *
-   * Catatan: voice hasil clone lewat jalur server tersimpan di akun NexaBot
+   * Catatan: voice hasil clone lewat jalur server tersimpan di akun ARKX Nxbot
    * server (bukan akun member), sama seperti generate lain yang memakai kunci
    * server. Member yang ingin voice-nya terikat ke akun pribadi: tempel API
    * key/sesi sendiri di halaman Providers.
@@ -256,7 +256,7 @@ export default function CloneVoicePage() {
       isAdmin: user?.role === 'admin',
     })) return { master: true, ticket }
     if (apiKey || cookies) return { apiKey, cookies, ticket }
-    throw new Error('NexaBot: tidak ada API key/sesi sendiri dan kredensial server belum tersedia — top up NexaBot / ambil paket, atau tambahkan API key di halaman Providers.')
+    throw new Error('ARKX Nxbot: tidak ada API key/sesi sendiri dan kredensial server belum tersedia — top up ARKX Nxbot / ambil paket, atau tambahkan API key di halaman Providers.')
   }
 
   const loadVoices = async () => {
@@ -303,7 +303,7 @@ export default function CloneVoicePage() {
     setFilter((prev) => ({ ...prev, [key]: value }))
   }
 
-  /** Sama seperti halaman NexaBot: voice membawa default model/settings/bahasa. */
+  /** Sama seperti halaman ARKX Nxbot: voice membawa default model/settings/bahasa. */
   const pilihVoice = (v: NexabotVoiceOption) => {
     setSpeakerId(v.id)
     const next = applyVoiceDefaults(v, language)
@@ -442,14 +442,14 @@ export default function CloneVoicePage() {
     // saat user pindah menu dan progresnya tampil di header.
     const taskId = startGenerationTask({
       page: 'clone-voice',
-      model: 'NexaBot Clone Voice',
+      model: 'ARKX Nxbot Clone Voice',
       prompt: name.trim(),
       provider: 'nexabot',
     })
 
     try {
       if (!isAdmin) {
-        addLog('[1/3] 💰 Memotong saldo NexaBot...', 'info')
+        addLog('[1/3] 💰 Memotong saldo ARKX Nxbot...', 'info')
         const charge = await chargeNexabotWallet(authToken, 'tts')
         chargeRef.current = charge.usageId
         coveredRef.current = charge.unlimited
@@ -462,7 +462,7 @@ export default function CloneVoicePage() {
       const auth = await buildAuth()
       if (auth.master) addLog('📡 Diproses lewat server', 'info')
       setStatusMsg('Meng-clone suara...')
-      addLog('[2/3] 🚀 Kirim sample ke NexaBot (Clone Voice)...', 'info')
+      addLog('[2/3] 🚀 Kirim sample ke ARKX Nxbot (Clone Voice)...', 'info')
       const voice = await submitNexabotVoiceClone({
         file,
         name: name.trim(),
@@ -581,13 +581,13 @@ export default function CloneVoicePage() {
       )}
       {authToken && wallet && (
         <div className="mb-6 text-xs text-muted-foreground">
-          Saldo NexaBot: <strong className="text-foreground">{formatRp(wallet.balance)}</strong>
+          Saldo ARKX Nxbot: <strong className="text-foreground">{formatRp(wallet.balance)}</strong>
           {wallet.unlimited?.active ? ' · paket Unlimited aktif (gratis)' : ''}
           {!getNexabotApiKey() && !getNexabotCookies() && (
             <div className="mt-1">
               {wallet.server_key?.available
                 ? '📡 Pemrosesan berjalan lewat server'
-                : 'Belum ada API key sendiri dan pemrosesan server belum tersedia — top up NexaBot atau tempel API key di halaman Providers'}
+                : 'Belum ada API key sendiri dan pemrosesan server belum tersedia — top up ARKX Nxbot atau tempel API key di halaman Providers'}
             </div>
           )}
         </div>
@@ -815,7 +815,7 @@ export default function CloneVoicePage() {
             </div>
           </div>
 
-          {/* Model & ekspresi — sama seperti panel "Model & expression" NexaBot */}
+          {/* Model & ekspresi — sama seperti panel "Model & expression" ARKX Nxbot */}
           <details className="mb-4 rounded-lg border border-border bg-surface-secondary/40">
             <summary className="cursor-pointer px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground">
               <SlidersHorizontal className="mr-1 inline h-3.5 w-3.5" /> Model &amp; ekspresi

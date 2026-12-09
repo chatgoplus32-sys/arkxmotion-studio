@@ -20,11 +20,11 @@ import {
 } from './nexabotMasterCookie.js'
 
 /**
- * Pool akun NexaBot milik operator.
+ * Pool akun ARKX Nxbot milik operator.
  *
  * Kenapa pool
  * -----------
- * Satu akun NexaBot (mode Unlimited) hanya boleh menjalankan SATU job. Relay
+ * Satu akun ARKX Nxbot (mode Unlimited) hanya boleh menjalankan SATU job. Relay
  * sudah menahan submit kedua sampai job pertama selesai, tapi itu berarti member
  * ke-10 menunggu belasan menit. Satu-satunya jalan keluar yang tidak mengubah
  * model/harga bagi member adalah akun tambahan: tiap akun punya lane sendiri,
@@ -215,7 +215,7 @@ export function serverSecrets(): Set<string> {
 export function redactIfServerSecret(value: unknown, secrets = serverSecrets()): string {
   const nilai = typeof value === 'string' ? value : ''
   return nilai && secrets.has(nilai.trim())
-    ? '(kredensial server NexaBot — sengaja tidak ditampilkan)'
+    ? '(kredensial server ARKX Nxbot — sengaja tidak ditampilkan)'
     : nilai
 }
 
@@ -318,7 +318,7 @@ export function updateServerAccount(
  * Admin memakai kredensial miliknya sendiri dan memang tidak dipotong tiket,
  * jadi gerbang saldo/paket tidak berlaku untuknya — klien pun menulis
  * "Admin mode — skip saldo". Tanpa ini admin terkunci dari akunnya sendiri
- * begitu saldo NexaBot-nya habis.
+ * begitu saldo ARKX Nxbot-nya habis.
  */
 const ADMIN_LOLOS: Kelayakan = { ok: true, reason: 'Admin — kredensial server miliknya sendiri' }
 
@@ -330,10 +330,10 @@ const ADMIN_LOLOS: Kelayakan = { ok: true, reason: 'Admin — kredensial server 
  */
 export function serverCredentialEligibility(userId: number): Kelayakan {
   if (masterKeyMode() === 'off') {
-    return { ok: false, reason: 'Kunci induk NexaBot dimatikan di server' }
+    return { ok: false, reason: 'Kunci induk ARKX Nxbot dimatikan di server' }
   }
   if (serverAccounts().length === 0) {
-    return { ok: false, reason: 'Kunci/Sesi NexaBot milik server belum diatur admin' }
+    return { ok: false, reason: 'Kunci/Sesi ARKX Nxbot milik server belum diatur admin' }
   }
   // Akun add-on mode 'parent' menanggung saldo/paket lewat wallet akun utama,
   // jadi gerbang ini harus membaca wallet itu - bukan saldo akun add-on yang
@@ -350,10 +350,10 @@ export function serverCredentialEligibility(userId: number): Kelayakan {
 /** Kelayakan khusus jalur sesi (cookie) — dipakai `/balance` untuk memilih `kind`. */
 export function serverCookieEligible(userId: number): Kelayakan {
   if (masterKeyMode() === 'off') {
-    return { ok: false, reason: 'Kunci induk NexaBot dimatikan di server' }
+    return { ok: false, reason: 'Kunci induk ARKX Nxbot dimatikan di server' }
   }
   if (!serverAccounts().some((a) => a.cookie)) {
-    return { ok: false, reason: 'Sesi Unlimited NexaBot milik server belum diatur admin' }
+    return { ok: false, reason: 'Sesi Unlimited ARKX Nxbot milik server belum diatur admin' }
   }
   // Sama seperti serverCredentialEligibility: baca wallet akun utama untuk
   // akun add-on mode 'parent' (saldo/paket induk), status admin tetap akun login.
@@ -369,10 +369,10 @@ export function serverCookieEligible(userId: number): Kelayakan {
 /** Kelayakan khusus jalur API key. */
 export function serverKeyEligible(userId: number): Kelayakan {
   if (masterKeyMode() === 'off') {
-    return { ok: false, reason: 'Kunci induk NexaBot dimatikan di server' }
+    return { ok: false, reason: 'Kunci induk ARKX Nxbot dimatikan di server' }
   }
   if (!serverAccounts().some((a) => a.apiKey)) {
-    return { ok: false, reason: 'Kunci Server NexaBot belum diatur' }
+    return { ok: false, reason: 'Kunci Server ARKX Nxbot belum diatur' }
   }
   // Wallet akun utama untuk akun add-on mode 'parent' - lihat catatan di
   // serverCredentialEligibility.

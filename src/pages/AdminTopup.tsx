@@ -11,13 +11,13 @@ interface Topup {
   id: number
   user_id: number
   amount: number
-  /** Token Seavi yang dikreditkan (hanya provider seavi). */
+  /** Token ARKX SV labs yang dikreditkan (hanya provider seavi). */
   tokens?: number
   status: 'pending' | 'approved' | 'rejected'
   /** 'unlimited' = pembelian Paket Unlimited (approve → aktifkan masa berlaku, bukan tambah saldo). */
   kind?: 'balance' | 'unlimited'
   days?: number
-  /** Varian paket NexaBot yang dibeli (mis. unlimited_monthly) / paket Seavi (mis. seavi_5). */
+  /** Varian paket ARKX Nxbot yang dibeli (mis. unlimited_monthly) / paket ARKX SV labs (mis. seavi_5). */
   package_slug?: string
   /** Hanya top-up manual: provider yang diajukan member. */
   provider?: string
@@ -109,7 +109,7 @@ export default function AdminTopupPage() {
   const [topups, setTopups] = useState<Topup[]>([])
   const [loading, setLoading] = useState(true)
   const [actionLoading, setActionLoading] = useState<number | null>(null)
-  // Wallet mana yang sedang dibuka: CreatePulse (Rp), NexaBot (Rp), Seavi (token),
+  // Wallet mana yang sedang dibuka: CreatePulse (Rp), ARKX Nxbot (Rp), ARKX SV labs (token),
   // atau manual untuk provider tanpa dompet (Roboneo/Framia, dll.).
   const [provider, setProvider] = useState<'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'universeai' | 'manual'>('createpulse')
 
@@ -458,7 +458,7 @@ export default function AdminTopupPage() {
   const injUnit = injIsToken ? 'token' : 'Rp'
   const injBalanceLabel = injBalance == null ? '—' : (injIsToken ? `${injBalance.toLocaleString('id-ID')} token` : formatRp(injBalance))
 
-  /** Nominal utama tiap baris: token untuk Seavi, Rupiah untuk lainnya. */
+  /** Nominal utama tiap baris: token untuk ARKX SV labs, Rupiah untuk lainnya. */
   const formatCredit = (t: Topup) =>
     provider === 'seavi' ? `${Number(t.tokens) || 0} token (${formatRp(t.amount)})` : formatRp(t.amount)
   const getStatusBadge = (status: string) => {
@@ -476,11 +476,11 @@ export default function AdminTopupPage() {
       <PageHeader
         eyebrow="Admin"
         title="Approval Top Up"
-        highlight={provider === 'manual' ? 'Manual' : provider === 'nexabot' ? 'NexaBot' : provider === 'seavi' ? 'Seavi' : provider === 'posbot' ? 'PosBot' : provider === 'runninghub' ? 'RunningHub' : provider === 'clipper' ? 'Clipper' : provider === 'kie' ? 'Kie AI' : provider === 'dirghi' ? 'Dirghi Studio' : provider === 'universeai' ? 'ARKX Studio' : 'CreatePulse'}
+        highlight={provider === 'manual' ? 'Manual' : provider === 'nexabot' ? 'ARKX Nxbot' : provider === 'seavi' ? 'ARKX SV labs' : provider === 'posbot' ? 'ARKX PSbot' : provider === 'runninghub' ? 'RunningHub' : provider === 'clipper' ? 'Clipper' : provider === 'kie' ? 'Kie AI' : provider === 'dirghi' ? 'ARKX Drghi' : provider === 'universeai' ? 'ARKX Studio' : 'CreatePulse'}
         desc="Setujui atau tolak topup saldo member"
       />
 
-      <Section title="Inject Saldo Promo" sub="Kredit saldo layanan member langsung di luar alur top-up. Hanya CreatePulse / NexaBot / PosBot / RunningHub / Clipper / Kie AI / Dirghi Studio / ARKX Studio (Rp) & Seavi (token) yang punya dompet member.">
+      <Section title="Inject Saldo Promo" sub="Kredit saldo layanan member langsung di luar alur top-up. Hanya CreatePulse / ARKX Nxbot / ARKX PSbot / RunningHub / Clipper / Kie AI / ARKX Drghi / ARKX Studio (Rp) & ARKX SV labs (token) yang punya dompet member.">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <Label className="mb-1 block">Cari member</Label>
@@ -509,13 +509,13 @@ export default function AdminTopupPage() {
               onChange={(e) => setInjProvider(e.target.value as 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'universeai')}
               options={[
                 { value: 'createpulse', label: 'CreatePulse (Rp)' },
-                { value: 'nexabot', label: 'NexaBot (Rp)' },
-                { value: 'seavi', label: 'Seavi (token)' },
-                { value: 'posbot', label: 'PosBot (Rp)' },
+                { value: 'nexabot', label: 'ARKX Nxbot (Rp)' },
+                { value: 'seavi', label: 'ARKX SV labs (token)' },
+                { value: 'posbot', label: 'ARKX PSbot (Rp)' },
                 { value: 'runninghub', label: 'RunningHub (Rp)' },
                 { value: 'clipper', label: 'Clipper (Rp)' },
                 { value: 'kie', label: 'Kie AI (Rp)' },
-                { value: 'dirghi', label: 'Dirghi Studio (Rp)' },
+                { value: 'dirghi', label: 'ARKX Drghi (Rp)' },
                 { value: 'universeai', label: 'ARKX Studio (Rp)' },
               ]}
             />
@@ -544,7 +544,7 @@ export default function AdminTopupPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
           <div className="text-sm text-muted-foreground">
             {injUserId ? (
-              <>Saldo {injIsToken ? 'Seavi' : injProvider === 'nexabot' ? 'NexaBot' : injProvider === 'posbot' ? 'PosBot' : injProvider === 'runninghub' ? 'RunningHub' : injProvider === 'clipper' ? 'Clipper' : injProvider === 'kie' ? 'Kie AI' : injProvider === 'dirghi' ? 'Dirghi Studio' : injProvider === 'universeai' ? 'ARKX Studio' : 'CreatePulse'} saat ini: <b className="text-foreground">{injBalanceLabel}</b></>
+              <>Saldo {injIsToken ? 'ARKX SV labs' : injProvider === 'nexabot' ? 'ARKX Nxbot' : injProvider === 'posbot' ? 'ARKX PSbot' : injProvider === 'runninghub' ? 'RunningHub' : injProvider === 'clipper' ? 'Clipper' : injProvider === 'kie' ? 'Kie AI' : injProvider === 'dirghi' ? 'ARKX Drghi' : injProvider === 'universeai' ? 'ARKX Studio' : 'CreatePulse'} saat ini: <b className="text-foreground">{injBalanceLabel}</b></>
             ) : (
               'Pilih member untuk melihat saldo saat ini.'
             )}
@@ -685,21 +685,21 @@ export default function AdminTopupPage() {
           variant={provider === 'nexabot' ? 'default' : 'outline'}
           onClick={() => setProvider('nexabot')}
         >
-          NexaBot
+          ARKX Nxbot
         </Button>
         <Button
           size="sm"
           variant={provider === 'seavi' ? 'default' : 'outline'}
           onClick={() => setProvider('seavi')}
         >
-          Seavi
+          ARKX SV labs
         </Button>
         <Button
           size="sm"
           variant={provider === 'posbot' ? 'default' : 'outline'}
           onClick={() => setProvider('posbot')}
         >
-          PosBot
+          ARKX PSbot
         </Button>
         <Button
           size="sm"
@@ -727,7 +727,7 @@ export default function AdminTopupPage() {
           variant={provider === 'dirghi' ? 'default' : 'outline'}
           onClick={() => setProvider('dirghi')}
         >
-          Dirghi Studio
+          ARKX Drghi
         </Button>
         <Button
           size="sm"

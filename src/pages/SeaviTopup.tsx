@@ -8,7 +8,7 @@ import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/paymen
 import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
 import { fetchSeaviWallet, SEAVI_PACKAGE_FALLBACKS, type SeaviPackage } from '@/lib/seaviWallet'
 
-const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up token Seavi')
+const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up token ARKX SV labs')
 
 interface Topup {
   id: number
@@ -156,10 +156,10 @@ export default function SeaviTopupPage() {
   return (
     <PageContent>
       <PageHeader
-        eyebrow="Seavi"
+        eyebrow="ARKX SV labs"
         title="Top Up"
         highlight="Token"
-        desc={`Isi token khusus provider Seavi. Harga: ${formatRp(tokenPrice)}/token — 1 token per generate untuk semua model aktif`}
+        desc={`Isi token khusus provider ARKX SV labs. Harga: ${formatRp(tokenPrice)}/token — 1 token per generate untuk semua model aktif`}
       />
 
       {/* Balance */}
@@ -169,7 +169,7 @@ export default function SeaviTopupPage() {
             <Wallet className="h-6 w-6 text-primary" />
           </div>
           <div>
-            <div className="text-xs text-muted-foreground">Token Seavi</div>
+            <div className="text-xs text-muted-foreground">Token ARKX SV labs</div>
             <div className="text-2xl font-bold">{balance} <span className="text-sm font-medium text-muted-foreground">token</span></div>
           </div>
         </div>
@@ -180,12 +180,12 @@ export default function SeaviTopupPage() {
         <div className="mt-3 text-[11px] leading-relaxed">
           {serverKey?.available ? (
             <span className="text-emerald-500">
-              ✓ Setelah token masuk, generate langsung jalan tanpa API key — relay memakai kunci server Seavi dan
+              ✓ Setelah token masuk, generate langsung jalan tanpa API key — relay memakai kunci server ARKX SV labs dan
               token ini yang dipotong.
             </span>
           ) : (
             <span className="text-muted-foreground">
-              {serverKey?.reason || 'Kunci server Seavi belum diatur admin — generate membutuhkan API key Seavi sendiri di halaman Providers.'}
+              {serverKey?.reason || 'Kunci server ARKX SV labs belum diatur admin — generate membutuhkan API key ARKX SV labs sendiri di halaman Providers.'}
             </span>
           )}
         </div>

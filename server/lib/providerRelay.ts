@@ -6,7 +6,7 @@ import { claimChargeTicket, noteChargeTicketJob, releaseChargeTicket } from './p
 import { autoRefundUsage } from './autoRefund.js'
 
 /**
- * Kebijakan kredensial relay Seavi.
+ * Kebijakan kredensial relay ARKX SV labs.
  *
  * Relay menerima dua bentuk kredensial:
  *   1. `Authorization: Bearer <kunci provider>` — kunci milik member (perilaku
@@ -113,7 +113,7 @@ export function decideCredential(
   return { kind: 'server', secret, usageId: cek.usageId ?? null }
 }
 
-/** Id job dari respons upstream (`id` Seavi, `job_code` PosBot). */
+/** Id job dari respons upstream (`id` ARKX SV labs, `job_code` ARKX PSbot). */
 function jobIdDari(bodyText: string): string | null {
   try {
     const data = JSON.parse(bodyText)
@@ -136,7 +136,7 @@ function menolakSebelumJob(status: number, bodyText: string): boolean {
   if (status === 429) return false
   if ([400, 401, 402, 403, 404, 409, 422].includes(status)) return true
   if (status >= 200 && status < 300) {
-    // Sebagian provider (Dirghi) menolak dengan HTTP 200 + success:false /
+    // Sebagian provider (ARKX Drghi) menolak dengan HTTP 200 + success:false /
     // status error. Tanpa task id, itu penolakan sebelum job dibuat.
     try {
       const data = JSON.parse(bodyText)

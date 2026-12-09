@@ -113,7 +113,7 @@ export default function UpscaleVideoPage() {
     if (!isAdmin && activeWallet && (activeWallet.balance ?? 0) < activePrice) {
       const msg = isUa
         ? `Saldo ARKX Studio tidak cukup (${formatUniverseAiRupiah(activeWallet.balance ?? 0)}, butuh ${formatUniverseAiRupiah(activePrice)}). Top up di halaman Top Up ARKX Studio.`
-        : `Saldo PosBot tidak cukup (${formatPosbotRupiah(activeWallet.balance ?? 0)}, butuh ${formatPosbotRupiah(activePrice)}). Top up di halaman Top Up PosBot.`
+        : `Saldo ARKX PSbot tidak cukup (${formatPosbotRupiah(activeWallet.balance ?? 0)}, butuh ${formatPosbotRupiah(activePrice)}). Top up di halaman Top Up ARKX PSbot.`
       addToast(`⚠️ ${msg}`, 'warning')
       return
     }
@@ -137,7 +137,7 @@ export default function UpscaleVideoPage() {
       ? `⏫ Upscale Video — ARKX Studio (${formatUniverseAiRupiah(uaPriceNow)}) · ${uaResolution}`
       : `⏫ Upscale Video — ${SPEC.label} (${formatPosbotRupiah(SPEC.price)}) · fps ${fps}`, 'info')
 
-    // Upload dulu — PosBot butuh URL publik; saldo baru dipotong setelahnya.
+    // Upload dulu — ARKX PSbot butuh URL publik; saldo baru dipotong setelahnya.
     // Video besar dikompres otomatis (quality dipertahankan sebisa mungkin).
     let uploadFile = videoFile
     try {
@@ -280,7 +280,7 @@ export default function UpscaleVideoPage() {
 
           try {
             setTaskStatus('running')
-            setStatusText('Submit ke PosBot...')
+            setStatusText('Submit ke ARKX PSbot...')
             const url = await generateWithPosbot({
               apiKey,
               chargeId,
@@ -363,7 +363,7 @@ export default function UpscaleVideoPage() {
     <PageContent>
       <PageHeader
         title="⏫ Upscale Video"
-        desc="Perbesar video otomatis hingga 4K — PosBot (pilih FPS) atau ARKX Studio (1080p/4K). Saldo dipotong per generate sesuai provider terpilih."
+        desc="Perbesar video otomatis hingga 4K — ARKX PSbot (pilih FPS) atau ARKX Studio (1080p/4K). Saldo dipotong per generate sesuai provider terpilih."
       />
 
       <div className="flex flex-wrap gap-2 mb-6">
@@ -387,7 +387,7 @@ export default function UpscaleVideoPage() {
           {isUa ? (
             <>⚠️ Saldo ARKX Studio tidak cukup ({formatUniverseAiRupiah(activeWallet.balance ?? 0)}, butuh {formatUniverseAiRupiah(activePrice)}). Top up di halaman <strong>Top Up ARKX Studio</strong>.</>
           ) : (
-            <>⚠️ Saldo PosBot tidak cukup ({formatPosbotRupiah(activeWallet.balance ?? 0)}, butuh {formatPosbotRupiah(activePrice)}). Top up di halaman <strong>Top Up PosBot</strong>.</>
+            <>⚠️ Saldo ARKX PSbot tidak cukup ({formatPosbotRupiah(activeWallet.balance ?? 0)}, butuh {formatPosbotRupiah(activePrice)}). Top up di halaman <strong>Top Up ARKX PSbot</strong>.</>
           )}
         </div>
       )}
@@ -399,7 +399,7 @@ export default function UpscaleVideoPage() {
             <Label className="mb-2 block">🗂️ Provider</Label>
             <div className="flex flex-wrap gap-1.5">
               {([
-                { id: 'posbot' as const, label: 'PosBot' },
+                { id: 'posbot' as const, label: 'ARKX PSbot' },
                 { id: 'universeai' as const, label: 'ARKX Studio' },
               ]).map((t) => (
                 <button

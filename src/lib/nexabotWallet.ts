@@ -1,4 +1,4 @@
-// ─── Klien wallet NexaBot ───────────────────────────────────────────────────
+// ─── Klien wallet ARKX Nxbot ───────────────────────────────────────────────────
 // Saldo Rp per user (potong Rp 150/generate) + Paket Unlimited dengan beberapa
 // varian (Mingguan/Bulanan/Tahunan). Semua angka otoritatif datang dari server
 // lewat /api/nexabot/*, jadi kalau admin mengubah harga, UI ikut sendiri.
@@ -101,7 +101,7 @@ export function nexabotFreeForModel(wallet: NexabotWallet | null | undefined, mo
 }
 
 /**
- * Jalur kredensial untuk satu job NexaBot.
+ * Jalur kredensial untuk satu job ARKX Nxbot.
  *
  * Saat paket (Unlimited / Premium Booster) menanggung biaya generate ini, biaya
  * upstream dibayar kunci milik server. API key pribadi member TIDAK dipakai di
@@ -153,7 +153,7 @@ export interface NexabotWallet {
    */
   booster_unlimited?: NexabotUnlimited
   /**
-   * Kunci NexaBot milik server: member yang sudah top up (Unlimited aktif atau
+   * Kunci ARKX Nxbot milik server: member yang sudah top up (Unlimited aktif atau
    * saldo > 0) bisa generate tanpa menempel API key sendiri. `reason` adalah
    * alasan yang sama dengan yang dipakai relay saat menolak.
    */
@@ -226,7 +226,7 @@ export async function fetchNexabotWallet(token: string): Promise<NexabotWallet |
       // supaya UI tidak menawarkan jalur tanpa API key yang relay tolak.
       server_key: data.server_key ?? {
         available: false,
-        reason: 'Server belum mengaktifkan kunci NexaBot bersama',
+        reason: 'Server belum mengaktifkan kunci ARKX Nxbot bersama',
       },
       package: packages[0],
       packages,
@@ -248,7 +248,7 @@ export async function chargeNexabotWallet(token: string, model?: string, batchId
     body: JSON.stringify({ model: model || '', batch_id: batchId || '' }),
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || 'Gagal memotong saldo NexaBot')
+  if (!res.ok) throw new Error(data.error || 'Gagal memotong saldo ARKX Nxbot')
   // Simpan pasangan potongan → jobId untuk jalur resume (refund otomatis bila job
   // gagal terminal saat aplikasi dibuka lagi). Best-effort.
   rememberPendingCharge('nexabot', {

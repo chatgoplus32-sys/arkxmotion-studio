@@ -38,10 +38,10 @@ export interface ProviderKey {
   creditCheckedAt?: number
   /** Snapshot terstruktur kredit access token RunningHub (video/image/poin). */
   creditWallet?: RHTokenWallet | null
-  cookies?: string  // Session cookies for Genspark ask_proxy / NexaBot session mode
+  cookies?: string  // Session cookies for Genspark ask_proxy / ARKX Nxbot session mode
   cookiesAt?: number  // kapan cookie session disimpan (indikator masa berlaku)
   refreshToken?: string  // Riverside: refresh token pendamping JWT session
-  telegramId?: string  // NexaBot: ID Telegram pemilik paket Unlimited (dikirim sebagai telegram_id saat submit)
+  telegramId?: string  // ARKX Nxbot: ID Telegram pemilik paket Unlimited (dikirim sebagai telegram_id saat submit)
 }
 
 export interface ProviderConfig {
@@ -253,20 +253,20 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
   },
   seavi: {
     id: 'seavi',
-    name: 'Seavi Labs',
+    name: 'ARKX SV labs',
     icon: '🌌',
     description: 'Video & image generation (Seedance 2.5, Kling 4.0, Wan 3.0 Prime, Motion Control) via api.seavilabs.site',
-    keyPlaceholder: 'Paste your Seavi API key...',
+    keyPlaceholder: 'Paste your ARKX SV labs API key...',
     keyFormat: 'API key (sea-...)',
     minCredits: 1,
     supportsBalance: true,
   },
   nexabot: {
     id: 'nexabot',
-    name: 'NexaBot',
+    name: 'ARKX Nxbot',
     icon: '🔮',
-    description: 'NexaBot AI via nexabot.id — dua model video: Omni Flash 1.2 (omni_flash), Omni Lama 10s (omni_lama)',
-    keyPlaceholder: 'Paste your NexaBot API key (nxb_...)',
+    description: 'ARKX Nxbot AI via nexabot.id — dua model video: Omni Flash 1.2 (omni_flash), Omni Lama 10s (omni_lama)',
+    keyPlaceholder: 'Paste your ARKX Nxbot API key (nxb_...)',
     keyFormat: 'API key (nxb_...)',
     minCredits: 0.15,
     supportsBalance: true,
@@ -293,11 +293,11 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
   },
   posbot: {
     id: 'posbot',
-    name: 'PosBot',
+    name: 'ARKX PSbot',
     icon: '🤖',
-    description: 'PosBot Developer API — 55+ model AI (gambar, video, motion, lipsync, musik) dengan saldo Rupiah',
+    description: 'ARKX PSbot Developer API — 55+ model AI (gambar, video, motion, lipsync, musik) dengan saldo Rupiah',
     keyPlaceholder: 'pb_live_...',
-    keyFormat: 'Developer API key dari bot Telegram PosBot → menu Developer API',
+    keyFormat: 'Developer API key dari bot Telegram ARKX PSbot → menu Developer API',
     minCredits: 0,
     supportsBalance: true,
   },
@@ -323,7 +323,7 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
   },
   dirghi: {
     id: 'dirghi',
-    name: 'Dirghi Studio',
+    name: 'ARKX Drghi',
     icon: '🎞️',
     description: 'Kling Motion Control, Grok, Wan 3.0, dan MiniMax H3 — API key diatur admin, member memakai saldo Rupiah',
     keyPlaceholder: 'Kredensial diatur admin di System Settings',

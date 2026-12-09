@@ -10,7 +10,7 @@ export interface ModelOption {
   provider: ProviderId
   apiModel?: string // model name for API
   /**
-   * Id model non-default yang harus ikut dikirim ke upstream (khusus NexaBot,
+   * Id model non-default yang harus ikut dikirim ke upstream (khusus ARKX Nxbot,
    * update 10 Nov 2026). Tanpa field ini upstream memakai default `omni_flash`
    * untuk semua mode video — jadi field ini hanya diisi 'omni_lama'.
    */
@@ -121,54 +121,54 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     { value: 'rs:happyhorse-1.1', label: 'HappyHorse 1.1 (Riverside)', cr: 12, provider: 'riverside', apiModel: 'happyhorse-1.1' },
     { value: 'rs:kling-3.0-pro', label: 'Kling 3.0 Pro (Riverside)', cr: 13, provider: 'riverside', apiModel: 'kling-3.0-pro' },
   ],
-  // NexaBot: Omni Flash 1.2 (mode Google Vids t2v/sfv/i2v/r2v/extend) —
+  // ARKX Nxbot: Omni Flash 1.2 (mode Google Vids t2v/sfv/i2v/r2v/extend) —
   // mengikuti nexabot.id/video-generator: mode menentukan jenis input,
   // resolusi 720/1080 dan durasi (t2v/sfv/i2v/extend, default 15 detik)
   // dipilih user. API tidak punya parameter `model`; yang dikirim adalah
   // `mode` + `resolution` + `duration` (docs nexabot.id/api-docs).
   seavi: [
-    // Katalog aktif Seavi 22 Nov 2026 (probe GET /v1/models): Seedance 2.5
+    // Katalog aktif ARKX SV labs 22 Nov 2026 (probe GET /v1/models): Seedance 2.5
     // dicabut upstream — yang ada Seedance 2 (maks 15 detik). 19 model 1 token,
     // 6 model 2 token. Motion Control ada di halaman Motion Control.
     // Image to video
-    { value: 'sv:kling3_server10', label: 'Kling 3 · S10 — 6/10s (Seavi)', cr: 1, provider: 'seavi', apiModel: 'kling3_server10' },
-    { value: 'sv:kling21pro_server10', label: 'Kling 2.1 Pro · S10 — 5/10s (Seavi)', cr: 1, provider: 'seavi', apiModel: 'kling21pro_server10' },
-    { value: 'sv:grok_imagine_s15', label: 'Grok Imagine · S15 — 5/10/15s (Seavi)', cr: 1, provider: 'seavi', apiModel: 'grok_imagine_s15' },
-    { value: 'sv:sora2_server10', label: 'Sora 2 · S10 — i2v 10s (Seavi)', cr: 1, provider: 'seavi', apiModel: 'sora2_server10' },
+    { value: 'sv:kling3_server10', label: 'Kling 3 · S10 — 6/10s (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'kling3_server10' },
+    { value: 'sv:kling21pro_server10', label: 'Kling 2.1 Pro · S10 — 5/10s (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'kling21pro_server10' },
+    { value: 'sv:grok_imagine_s15', label: 'Grok Imagine · S15 — 5/10/15s (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'grok_imagine_s15' },
+    { value: 'sv:sora2_server10', label: 'Sora 2 · S10 — i2v 10s (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'sora2_server10' },
     // BARU 11 Nov 2026: Kling 2.5 Turbo — paling cepat & hanya 1 token.
-    { value: 'sv:kling25_turbo_server23', label: '⚡ Kling 2.5 Turbo · S23 — 5/10s, 1 token (Seavi)', cr: 1, provider: 'seavi', apiModel: 'kling25_turbo_server23' },
+    { value: 'sv:kling25_turbo_server23', label: '⚡ Kling 2.5 Turbo · S23 — 5/10s, 1 token (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'kling25_turbo_server23' },
     // Multi-image / multimodal — Seedance 2 (Seedance 2.5 sudah dicabut 22 Nov)
-    { value: 'sv:seedance2_multi_s15', label: 'Seedance 2 Multi · S15 — 1-3 img (Seavi)', cr: 1, provider: 'seavi', apiModel: 'seedance2_multi_s15' },
-    { value: 'sv:sd2_omni_s15', label: 'Seedance 2 Omni · S15 — gambar+video, s/d 15s, 1 token (Seavi)', cr: 1, provider: 'seavi', apiModel: 'sd2_omni_s15' },
-    { value: 'sv:seedance2_mini_omni_server23', label: 'Seedance 2 Mini Omni · S23 — gambar+audio, s/d 15s, 1 token (Seavi)', cr: 1, provider: 'seavi', apiModel: 'seedance2_mini_omni_server23' },
-    { value: 'sv:wan30_server19', label: 'Wan 3.0 · S19 — audio, 5/10/15s, 2 token (Seavi)', cr: 2, provider: 'seavi', apiModel: 'wan30_server19' },
-    { value: 'sv:gemini_omni_server19', label: 'Gemini Omni · S19 — multi + audio, 2 token (Seavi)', cr: 2, provider: 'seavi', apiModel: 'gemini_omni_server19' },
+    { value: 'sv:seedance2_multi_s15', label: 'Seedance 2 Multi · S15 — 1-3 img (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'seedance2_multi_s15' },
+    { value: 'sv:sd2_omni_s15', label: 'Seedance 2 Omni · S15 — gambar+video, s/d 15s, 1 token (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'sd2_omni_s15' },
+    { value: 'sv:seedance2_mini_omni_server23', label: 'Seedance 2 Mini Omni · S23 — gambar+audio, s/d 15s, 1 token (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'seedance2_mini_omni_server23' },
+    { value: 'sv:wan30_server19', label: 'Wan 3.0 · S19 — audio, 5/10/15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'wan30_server19' },
+    { value: 'sv:gemini_omni_server19', label: 'Gemini Omni · S19 — multi + audio, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'gemini_omni_server19' },
     // 22 Nov 2026: Kling 4.0 S19 durasi maks 15 detik (/v1/models).
-    { value: 'sv:kling4_server19', label: 'Kling 4.0 · S19 — multi + audio, s/d 15s, 2 token (Seavi)', cr: 2, provider: 'seavi', apiModel: 'kling4_server19' },
+    { value: 'sv:kling4_server19', label: 'Kling 4.0 · S19 — multi + audio, s/d 15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'kling4_server19' },
     // 22 Nov 2026: Wan 3.0 Prime S19 durasi maks 15 detik.
-    { value: 'sv:wan30_prime_server19', label: 'Wan 3.0 Prime · S19 — multi + audio, s/d 15s, 2 token (Seavi)', cr: 2, provider: 'seavi', apiModel: 'wan30_prime_server19' },
+    { value: 'sv:wan30_prime_server19', label: 'Wan 3.0 Prime · S19 — multi + audio, s/d 15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'wan30_prime_server19' },
     // Model baru 22 Nov 2026 — 1 token.
-    { value: 'sv:wan3_server23', label: 'Wan 3.0 · S23 — 1 img, 5/10/15s, 2 token (Seavi)', cr: 2, provider: 'seavi', apiModel: 'wan3_server23' },
-    { value: 'sv:wan30_omni_server23', label: 'Wan 3.0 Omni · S23 — gambar multi, 5/10s, 1 token (Seavi)', cr: 1, provider: 'seavi', apiModel: 'wan30_omni_server23' },
+    { value: 'sv:wan3_server23', label: 'Wan 3.0 · S23 — 1 img, 5/10/15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'wan3_server23' },
+    { value: 'sv:wan30_omni_server23', label: 'Wan 3.0 Omni · S23 — gambar multi, 5/10s, 1 token (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'wan30_omni_server23' },
   ],
   nexabot: [
     // Model video: omni_flash (Omni Flash 1.2, 0,3 kredit) dan omni_lama
     // (Omni Lama 10s, 0,2 kredit). Default upstream untuk mode video
     // = omni_flash, jadi lima mode di bawah memakai model itu.
-    { value: 'nb:t2v', label: '✍️ Text to Video — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 't2v' },
-    { value: 'nb:sfv', label: '🖼️ Start Frame to Video — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 'sfv' },
-    { value: 'nb:i2v', label: '🧩 Ingredients to Video (1-5 img) — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 'i2v' },
-    { value: 'nb:r2v', label: '🎬 Reference Video to Video — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 'r2v' },
-    { value: 'nb:extend', label: '⏩ Extend Video (1 video) — Omni Flash 1.2 (NexaBot)', cr: 0.3, provider: 'nexabot', apiModel: 'extend' },
+    { value: 'nb:t2v', label: '✍️ Text to Video — Omni Flash 1.2 (ARKX Nxbot)', cr: 0.3, provider: 'nexabot', apiModel: 't2v' },
+    { value: 'nb:sfv', label: '🖼️ Start Frame to Video — Omni Flash 1.2 (ARKX Nxbot)', cr: 0.3, provider: 'nexabot', apiModel: 'sfv' },
+    { value: 'nb:i2v', label: '🧩 Ingredients to Video (1-5 img) — Omni Flash 1.2 (ARKX Nxbot)', cr: 0.3, provider: 'nexabot', apiModel: 'i2v' },
+    { value: 'nb:r2v', label: '🎬 Reference Video to Video — Omni Flash 1.2 (ARKX Nxbot)', cr: 0.3, provider: 'nexabot', apiModel: 'r2v' },
+    { value: 'nb:extend', label: '⏩ Extend Video (1 video) — Omni Flash 1.2 (ARKX Nxbot)', cr: 0.3, provider: 'nexabot', apiModel: 'extend' },
     // Omni Lama 10s: mode t2v/sfv saja, durasi tetap 10 detik, 720p/1080p,
     // 0,2 kredit. `upstreamModel` bikin submit mengirim `model: 'omni_lama'`
     // (tanpa field ini upstream mengira ini omni_flash).
-    { value: 'nb:lama_t2v', label: '✍️ Text to Video — Omni Lama 10s (NexaBot)', cr: 0.2, provider: 'nexabot', apiModel: 't2v', upstreamModel: 'omni_lama' },
-    { value: 'nb:lama_sfv', label: '🖼️ Start Frame to Video — Omni Lama 10s (NexaBot)', cr: 0.2, provider: 'nexabot', apiModel: 'sfv', upstreamModel: 'omni_lama' },
+    { value: 'nb:lama_t2v', label: '✍️ Text to Video — Omni Lama 10s (ARKX Nxbot)', cr: 0.2, provider: 'nexabot', apiModel: 't2v', upstreamModel: 'omni_lama' },
+    { value: 'nb:lama_sfv', label: '🖼️ Start Frame to Video — Omni Lama 10s (ARKX Nxbot)', cr: 0.2, provider: 'nexabot', apiModel: 'sfv', upstreamModel: 'omni_lama' },
     // Veo 3.1 (endpoint khusus /api/v1/veo): t2v/i2v 1-3 gambar, 4/6/8 detik,
     // audio native, 0,05 kredit upstream. Harga member Rp100/generate.
-    { value: 'nb:veo_t2v', label: '🎥 Text to Video — Veo 3.1 (NexaBot)', cr: 0.05, provider: 'nexabot', apiModel: 'veo_t2v' },
-    { value: 'nb:veo_i2v', label: '🎥 Image to Video (1-3 img) — Veo 3.1 (NexaBot)', cr: 0.05, provider: 'nexabot', apiModel: 'veo_i2v' },
+    { value: 'nb:veo_t2v', label: '🎥 Text to Video — Veo 3.1 (ARKX Nxbot)', cr: 0.05, provider: 'nexabot', apiModel: 'veo_t2v' },
+    { value: 'nb:veo_i2v', label: '🎥 Image to Video (1-3 img) — Veo 3.1 (ARKX Nxbot)', cr: 0.05, provider: 'nexabot', apiModel: 'veo_i2v' },
   ],
   // MarkasTools (ai.markastools.id): model Motion Control "Markasflow"
   // (MarkasFlow Motion HD/V2.5, Markas H3 Studio, Kling 2.6/V3, Seedance 2.0)
@@ -177,7 +177,7 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
   // begitu submit-nya dipasang ke halaman generate.
   markastools: [],
   freebeat: [],
-  // PosBot Developer API — tarif dalam Rupiah (bukan kredit app). 29 model
+  // ARKX PSbot Developer API — tarif dalam Rupiah (bukan kredit app). 29 model
   // video: T2V, I2V (1-7/1-9 gambar), SFV, F2F (Seedance 2.5), R2V/V2V
   // (video referensi + foto karakter). Model lipsync/musik/TTS ada di kategori
   // masing-masing, motion control di halaman Motion.
@@ -217,7 +217,7 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
   clipper: [],
   dirghi: dirghiModelsByCategory('video').map((m) => ({
     value: `dg:${m.id}`,
-    label: `${m.label} (Dirghi)`,
+    label: `${m.label} (ARKX Drghi)`,
     cr: m.price,
     provider: 'dirghi' as ProviderId,
     apiModel: m.id,
@@ -731,7 +731,7 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
   // /api/order/generate — dipasang bersama lib markastools.ts).
   markastools: {},
   freebeat: {},
-  // Durasi PosBot terkunci per model; harga = tarif developer dalam Rupiah.
+  // Durasi ARKX PSbot terkunci per model; harga = tarif developer dalam Rupiah.
   posbot: (() => {
     const rows: Array<[string, number, number]> = [
       ['grok_imagine_2_15s', 2500, 15],
@@ -841,7 +841,7 @@ export const MODEL_RATIO_RESTRICTIONS: Record<string, string[]> = {
   wan30_server19: [],
   wan30_omni_server23: ['9:16', '16:9', '3:4', '4:3'],
   gemini_omni_server19: ['9:16', '16:9', '1:1', '3:4', '4:3'],
-  // NexaBot Omni Flash 1.2 (docs /api/v1/modes): ratio 1=landscape, 2=portrait
+  // ARKX Nxbot Omni Flash 1.2 (docs /api/v1/modes): ratio 1=landscape, 2=portrait
   // — 1:1 & 4:3 tidak didukung upstream. Kunci memakai `apiModel` (bukan nilai
   // model `nb:*`): halaman mencari batas lewat currentModel.apiModel.
   t2v: ['16:9', '9:16'],
@@ -849,7 +849,7 @@ export const MODEL_RATIO_RESTRICTIONS: Record<string, string[]> = {
   i2v: ['16:9', '9:16'],
   r2v: ['16:9', '9:16'],
   extend: ['16:9', '9:16'],
-  // PosBot: video hanya menerima 9:16 / 16:9 / 1:1 (4:3 akan di-snap upstream).
+  // ARKX PSbot: video hanya menerima 9:16 / 16:9 / 1:1 (4:3 akan di-snap upstream).
   ...Object.fromEntries([
     'grok_imagine_2_15s', 'grok_imagine_2_30s', 'grok_imagine_15_video_720p',
     'betagrok_15s', 's2_seedance_25_30s', 'seedance_25_30s_strict', 'seedance_20_15s',

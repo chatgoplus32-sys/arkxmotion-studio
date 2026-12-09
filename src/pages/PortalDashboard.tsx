@@ -148,8 +148,8 @@ export default function PortalDashboardPage() {
         }, memberToken)
         addToast(
           data.extended
-            ? 'Paket unlimited NexaBot diperpanjang 7 hari dari expiry aktif.'
-            : 'Paket unlimited NexaBot aktif 7 hari. Semua fitur NexaBot Rp0 selama paket aktif.',
+            ? 'Paket unlimited ARKX Nxbot diperpanjang 7 hari dari expiry aktif.'
+            : 'Paket unlimited ARKX Nxbot aktif 7 hari. Semua fitur ARKX Nxbot Rp0 selama paket aktif.',
           'success',
         )
         load()
@@ -206,7 +206,7 @@ export default function PortalDashboardPage() {
         <div className="text-xs font-bold uppercase tracking-wide text-primary">ARKX API</div>
         <h1 className="text-3xl font-black">Dashboard Partner</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Saldo Rupiah, API key, paket unlimited NexaBot, dan riwayat generate untuk bot/web kamu.
+          Saldo Rupiah, API key, paket unlimited ARKX Nxbot, dan riwayat generate untuk bot/web kamu.
           {me?.account ? <> Masuk sebagai <b>{me.account.username}</b> ({me.account.email}).</> : null}{' '}
           <Link to="/portal/docs" className="font-semibold text-primary underline">Dokumentasi API</Link>
         </p>
@@ -345,14 +345,14 @@ export default function PortalDashboardPage() {
 
             {me.nexabotPackage && (
               <Section
-                title="Paket Unlimited NexaBot"
-                sub={`Semua fitur NexaBot Rp0/generate selama paket aktif. Motion Control tetap per generate. Harga ${formatRp(me.nexabotPackage.price)} / ${me.nexabotPackage.days} hari, dibayar dari saldo wallet.`}
+                title="Paket Unlimited ARKX Nxbot"
+                sub={`Semua fitur ARKX Nxbot Rp0/generate selama paket aktif. Motion Control tetap per generate. Harga ${formatRp(me.nexabotPackage.price)} / ${me.nexabotPackage.days} hari, dibayar dari saldo wallet.`}
               >
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-sm text-muted-foreground">
                     {me.nexabotPackage.active && me.nexabotPackage.expiresAt
                       ? <>Status <Badge variant="success">aktif</Badge> sampai <b>{new Date(me.nexabotPackage.expiresAt).toLocaleString('id-ID')}</b>. Beli lagi untuk memperpanjang 7 hari dari expiry ini.</>
-                      : <>Status <Badge>tidak aktif</Badge>. Setelah kedaluwarsa, harga per generate NexaBot berlaku lagi otomatis.</>}
+                      : <>Status <Badge>tidak aktif</Badge>. Setelah kedaluwarsa, harga per generate ARKX Nxbot berlaku lagi otomatis.</>}
                   </p>
                   <Button loading={packageLoading} onClick={buyPackage}>
                     {me.nexabotPackage.active ? 'Perpanjang' : 'Beli'} {formatRp(me.nexabotPackage.price)}

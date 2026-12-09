@@ -418,8 +418,8 @@ router.patch('/membership/config', authenticateToken, requireAdmin, (req: AuthRe
   }
 })
 
-// ─── Konfigurasi harga NexaBot (per generate & paket Unlimited) ─────
-// Harga hidup di app_settings lewat router wallet NexaBot, bukan di file ini,
+// ─── Konfigurasi harga ARKX Nxbot (per generate & paket Unlimited) ─────
+// Harga hidup di app_settings lewat router wallet ARKX Nxbot, bukan di file ini,
 // supaya jalur charge dan jalur pengaturan tidak bisa berbeda nilai.
 
 router.get('/nexabot/config', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
@@ -438,7 +438,7 @@ router.get('/nexabot/config', authenticateToken, requireAdmin, (_req: AuthReques
       bulk_concurrency_setting: getNexabotBulkConcurrency(),
     })
   } catch (error) {
-    console.error('Get NexaBot pricing error:', error)
+    console.error('Get ARKX Nxbot pricing error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -486,15 +486,15 @@ router.patch('/nexabot/config', authenticateToken, requireAdmin, (req: AuthReque
       pricing,
     })
   } catch (error: any) {
-    console.error('Set NexaBot pricing error:', error)
+    console.error('Set ARKX Nxbot pricing error:', error)
     // Pesan validasi ("price harus angka antara ...") memang untuk admin.
     res.status(400).json({ error: error?.message || 'Internal server error' })
   }
 })
 
-// ─── Antrean submit NexaBot (khusus admin) ──────────────────────────────
+// ─── Antrean submit ARKX Nxbot (khusus admin) ──────────────────────────────
 // Batas submit bersamaan PER jalur kredensial. Paralelitas nyata dibatasi
-// jumlah akun di pool server, bukan angka ini — satu akun NexaBot hanya
+// jumlah akun di pool server, bukan angka ini — satu akun ARKX Nxbot hanya
 // menjalankan satu job. Karena itu kapasitas pool ikut dikembalikan supaya
 // admin melihat kedua angka itu sekaligus.
 
@@ -524,12 +524,12 @@ router.patch('/nexabot/queue', authenticateToken, requireAdmin, (req: AuthReques
       message: pesan.join(' · '),
     })
   } catch (error: any) {
-    console.error('Set NexaBot queue config error:', error)
+    console.error('Set ARKX Nxbot queue config error:', error)
     res.status(400).json({ error: error?.message || 'Internal server error' })
   }
 })
 
-// ─── Kunci induk NexaBot (disimpan admin, tidak pernah dikirim balik) ──
+// ─── Kunci induk ARKX Nxbot (disimpan admin, tidak pernah dikirim balik) ──
 //
 // Kunci ini disuntikkan relay ke request upstream untuk member yang sudah top
 // up. Karena itu ia TIDAK boleh ikut dalam respons mana pun — termasuk respons
@@ -548,7 +548,7 @@ router.put('/nexabot/master-key', authenticateToken, requireAdmin, (req: AuthReq
   try {
     const apiKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim() : ''
     if (!apiKey) {
-      return res.status(400).json({ error: 'API key NexaBot kosong' })
+      return res.status(400).json({ error: 'API key ARKX Nxbot kosong' })
     }
     // Insiden 2026-10-28: cookie sesi ditempel ke kolom API key, lalu relay
     // mengirimnya sebagai x-api-key — semua member yang memakai kredensial
@@ -558,7 +558,7 @@ router.put('/nexabot/master-key', authenticateToken, requireAdmin, (req: AuthReq
       return res.status(400).json({
         error:
           'Nilai itu cookie sesi (mengandung session=...), bukan API key. ' +
-          'Simpan cookie di bagian "Sesi Unlimited Server NexaBot", dan isi kolom ini dengan API key dari dashboard nexabot.id.',
+          'Simpan cookie di bagian "Sesi Unlimited Server ARKX Nxbot", dan isi kolom ini dengan API key dari dashboard nexabot.id.',
       })
     }
     // Kunci diketik manusia; spasi/newline dari copy-paste sudah dibuang di atas.
@@ -569,7 +569,7 @@ router.put('/nexabot/master-key', authenticateToken, requireAdmin, (req: AuthReq
 
     const status = masterKeyStatus()
     console.log(`[admin-nexabot-master-key] disimpan (mode: ${status.mode})`)
-    res.json({ ok: true, message: 'Kunci server NexaBot disimpan', ...status })
+    res.json({ ok: true, message: 'Kunci server ARKX Nxbot disimpan', ...status })
   } catch (error) {
     console.error('[admin-nexabot-master-key] put error:', error)
     res.status(500).json({ error: 'Internal server error' })
@@ -584,7 +584,7 @@ router.delete('/nexabot/master-key', authenticateToken, requireAdmin, (_req: Aut
       ok: true,
       message: status.configured
         ? 'Kunci dari dashboard dihapus — server memakai kunci dari .env'
-        : 'Kunci server NexaBot dihapus',
+        : 'Kunci server ARKX Nxbot dihapus',
       ...status,
     })
   } catch (error) {
@@ -605,7 +605,7 @@ router.post('/nexabot/master-key/check', authenticateToken, requireAdmin, async 
   }
 })
 
-// ─── Sesi Unlimited NexaBot (cookie server) ───────────────────────
+// ─── Sesi Unlimited ARKX Nxbot (cookie server) ───────────────────────
 // Cookie login nexabot.id milik operator. Dipakai untuk member Unlimited, dan
 // juga untuk member bersaldo di mode default (bila kunci server tidak ada).
 // Nilainya tidak pernah dikirim balik ke browser.
@@ -639,7 +639,7 @@ router.put('/nexabot/master-cookie', authenticateToken, requireAdmin, (req: Auth
     ).run(MASTER_COOKIE_SETTING, cookies)
 
     console.log('[admin-nexabot-master-cookie] cookie sesi Unlimited disimpan')
-    res.json({ ok: true, message: 'Sesi Unlimited NexaBot disimpan', ...masterCookieStatus() })
+    res.json({ ok: true, message: 'Sesi Unlimited ARKX Nxbot disimpan', ...masterCookieStatus() })
   } catch (error) {
     console.error('[admin-nexabot-master-cookie] put error:', error)
     res.status(500).json({ error: 'Internal server error' })
@@ -667,9 +667,9 @@ router.post('/nexabot/master-cookie/check', authenticateToken, requireAdmin, asy
   }
 })
 
-// ─── Akun NexaBot tambahan (pool) ─────────────────────────────────
+// ─── Akun ARKX Nxbot tambahan (pool) ─────────────────────────────────
 //
-// Satu akun NexaBot hanya menjalankan satu job. Akun tambahan membuat beberapa
+// Satu akun ARKX Nxbot hanya menjalankan satu job. Akun tambahan membuat beberapa
 // job berjalan bersamaan: relay memilih akun yang lane-nya kosong. Nilai kunci
 // dan cookie TIDAK pernah dikembalikan — respons hanya berisi boolean.
 
@@ -742,9 +742,9 @@ router.post('/nexabot/master-accounts/:id/check', authenticateToken, requireAdmi
   }
 })
 
-// ─── Kunci induk Seavi Labs ───────────────────────────────────────
+// ─── Kunci induk ARKX SV labs ───────────────────────────────────────
 //
-// Pola yang sama dengan NexaBot: relay memasang kunci ini untuk member yang
+// Pola yang sama dengan ARKX Nxbot: relay memasang kunci ini untuk member yang
 // sudah top up, jadi nilainya tidak boleh ikut dalam respons mana pun —
 // termasuk respons admin. Yang boleh dibaca browser hanya statusnya.
 
@@ -2159,7 +2159,7 @@ router.post('/notifications/clear-all', authenticateToken, requireAdmin, (_req: 
   }
 })
 
-// ─── Harga semua provider (Seavi/PosBot/RunningHub/CreatePulse) ─────────────
+// ─── Harga semua provider (ARKX SV labs/ARKX PSbot/RunningHub/CreatePulse) ─────────────
 // Semua harga yang dipotong dari wallet member bisa diubah tanpa deploy.
 // Disimpan di app_settings (lihat lib/providerPricing.ts) — `flat` hanya untuk
 // RunningHub; `default`/`models` untuk yang lain.

@@ -7,7 +7,7 @@
  * ARKX menyusun prompt di client lewat `autoContentPrompt` di bawah —
  * karena server builder-nya tidak bisa diakses.
  *
- * Backend generate: NexaBot (t2v / i2v), pola sama dengan MusicGenerator —
+ * Backend generate: ARKX Nxbot (t2v / i2v), pola sama dengan MusicGenerator —
  * charge wallet → submit → poll → save.
  */
 import {
@@ -36,7 +36,7 @@ export type {
 
 /** Pilihan durasi (detik) — mengikuti default di sumber. */
 export const AUTO_CONTENT_DURATIONS = [8, 10, 15] as const
-/** Pilihan resolusi video NexaBot (lihat NexabotSubmitParams.resolution). */
+/** Pilihan resolusi video ARKX Nxbot (lihat NexabotSubmitParams.resolution). */
 export const AUTO_CONTENT_RESOLUTIONS = [720, 1080] as const
 
 export function autoContentTemplateById(id: string): AutoContentTemplate | undefined {
@@ -69,7 +69,7 @@ export function autoContentSelectLabel(f: AutoContentField, value: string): stri
   return f.options?.find((o) => o.value === value)?.label ?? value
 }
 
-/** 1 = 16:9 landscape, 2 = 9:16 vertical (parameter rasio NexaBot). */
+/** 1 = 16:9 landscape, 2 = 9:16 vertical (parameter rasio ARKX Nxbot). */
 export function autoContentOrientation(ratio: number): string {
   return ratio === 1 ? '16:9 landscape' : '9:16 vertical'
 }

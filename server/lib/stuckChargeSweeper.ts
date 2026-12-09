@@ -1,8 +1,8 @@
-// ─── Sweeper tiket charge Seavi/RunningHub yang macet (P1-1 audit animasi) ───
-// Potongan saldo Seavi/RH terjadi di browser SEBELUM submit; refund hanya jalan
+// ─── Sweeper tiket charge ARKX SV labs/RunningHub yang macet (P1-1 audit animasi) ───
+// Potongan saldo ARKX SV labs/RH terjadi di browser SEBELUM submit; refund hanya jalan
 // di blok `catch` halaman / poll. Kalau tab ditutup atau crash di antara potong
 // dan submit, atau saat polling, tidak ada yang mengembalikan — `rhPendingCharges`
-// hanya Map di memori dan Seavi tidak terdaftar di `pendingCharges` sama sekali.
+// hanya Map di memori dan ARKX SV labs tidak terdaftar di `pendingCharges` sama sekali.
 //
 // Sweeper ini menutup celah itu dari sisi server, memakai jejak yang SUDAH ada:
 // `provider_charge_ticket` mencatat `last_job_id` untuk tiap usage (`noteChargeTicketJob`),
@@ -131,7 +131,7 @@ export async function checkRunningHubTask(
   return 'unknown'
 }
 
-/** Status job Seavi lewat kunci operator server. */
+/** Status job ARKX SV labs lewat kunci operator server. */
 export async function checkSeaviJob(
   jobId: string,
   fetchImpl: typeof fetch = fetch,

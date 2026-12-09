@@ -1,5 +1,5 @@
 /**
- * Kebijakan retry NexaBot — dipisah dari nexabot.ts supaya bisa diuji tanpa
+ * Kebijakan retry ARKX Nxbot — dipisah dari nexabot.ts supaya bisa diuji tanpa
  * DOM/fetch (lihat test/nexabotRetry.test.ts).
  *
  * Upstream nexabot.id memang dua-duanya sering terjadi:
@@ -23,7 +23,7 @@ export function isNexabotTransientStatus(status: number): boolean {
 export type NexabotHttpVerdict = 'ok' | 'retry' | 'fatal'
 
 /**
- * Arti status HTTP untuk klien NexaBot:
+ * Arti status HTTP untuk klien ARKX Nxbot:
  *  - `ok`    : < 400, lanjut baca body;
  *  - `retry` : transient (rate limit / gateway / timeout proxy) → tunggu lalu ulangi;
  *  - `fatal` : 4xx lain (401/403 sesi mati, 402 kredit habis, 404 job hilang).
@@ -35,14 +35,14 @@ export function nexabotHttpVerdict(status: number): NexabotHttpVerdict {
 
 /** Pesan singkat sesuai status, untuk log panel & toast. */
 export function describeNexabotStatus(status: number): string {
-  if (status === 429) return 'NexaBot membatasi permintaan (rate limit)'
-  if (status === 408 || status === 425) return `Permintaan ke NexaBot timeout (HTTP ${status})`
-  if (status === 504 || status === 522 || status === 524) return 'Server NexaBot tidak merespons (timeout gateway)'
-  if (status >= 500) return `Server NexaBot sedang bermasalah (HTTP ${status})`
-  if (status === 401 || status === 403) return 'Akses NexaBot ditolak (sesi/key tidak valid)'
-  if (status === 402) return 'Kredit NexaBot tidak cukup'
-  if (status === 404) return 'Job NexaBot tidak ditemukan (HTTP 404)'
-  return `NexaBot HTTP ${status}`
+  if (status === 429) return 'ARKX Nxbot membatasi permintaan (rate limit)'
+  if (status === 408 || status === 425) return `Permintaan ke ARKX Nxbot timeout (HTTP ${status})`
+  if (status === 504 || status === 522 || status === 524) return 'Server ARKX Nxbot tidak merespons (timeout gateway)'
+  if (status >= 500) return `Server ARKX Nxbot sedang bermasalah (HTTP ${status})`
+  if (status === 401 || status === 403) return 'Akses ARKX Nxbot ditolak (sesi/key tidak valid)'
+  if (status === 402) return 'Kredit ARKX Nxbot tidak cukup'
+  if (status === 404) return 'Job ARKX Nxbot tidak ditemukan (HTTP 404)'
+  return `ARKX Nxbot HTTP ${status}`
 }
 
 /**
@@ -59,7 +59,7 @@ export function parseRetryAfterMs(header: string | null | undefined, nowMs: numb
 }
 
 /**
- * NexaBot mengirim jeda di BODY 429, bukan di header `Retry-After`:
+ * ARKX Nxbot mengirim jeda di BODY 429, bukan di header `Retry-After`:
  *   "Jeda mode unlimited: tunggu 1 menit 10 detik lagi sebelum generate berikutnya"
  *   "Jeda mode unlimited: tunggu 24 detik lagi ..."
  *   "coba lagi dalam ~30 s"
@@ -129,7 +129,7 @@ export function nexabotRetryDelayMs(params: {
  *
  * Angka lama (3 percobaan, jeda 2s → total ±5 detik) dibuat saat 429 dianggap
  * kejadian sesekali. Ternyata 429 muncul karena beberapa member memakai satu
- * akun NexaBot bersamaan, dan itu berlangsung puluhan detik — jadi submit yang
+ * akun ARKX Nxbot bersamaan, dan itu berlangsung puluhan detik — jadi submit yang
  * sedang mengantre di relay (server menahan slot antrean sampai 45 detik) harus
  * ditemui klien dengan kesabaran, bukan dengan error merah.
  *
@@ -147,7 +147,7 @@ export const NEXABOT_SUBMIT_RETRY = {
   budgetMs: 180_000,
   /**
    * Anggaran untuk 429 dari ANTREAN relay (`queued: true`), yang berarti akun
-   * NexaBot masih mengerjakan job member lain. Akun Unlimited hanya menjalankan
+   * ARKX Nxbot masih mengerjakan job member lain. Akun Unlimited hanya menjalankan
    * SATU job, jadi member ke-10 bisa menunggu belasan menit — untuk antrean ini
    * jumlah percobaan TIDAK dipakai sebagai batas, hanya anggaran waktu ini.
    */
@@ -168,7 +168,7 @@ export interface NexabotRetryDecision {
  * Putuskan apa yang dilakukan submit setelah dapat 429.
  *
  * `antrianSendiri` = 429 berasal dari antrean relay kita (body `queued: true`),
- * bukan dari NexaBot. Bedanya penting untuk teks yang dilihat user: yang pertama
+ * bukan dari ARKX Nxbot. Bedanya penting untuk teks yang dilihat user: yang pertama
  * berarti "giliran member lain sedang jalan", yang kedua berarti akunnya yang
  * dibatasi — dan keduanya tetap aman diulang.
  *
@@ -202,13 +202,13 @@ export function nexabotSubmit429Decision(params: {
     : describeNexabotStatus(429)
   const hint = parseRetryAfterMs(retryAfterHeader, nowMs)
   const bodyHintMs = parseNexabotBodyRetryMs(errText)
-  // Jeda dari body NexaBot lebih otoritatif daripada backoff: dia tahu kapan
+  // Jeda dari body ARKX Nxbot lebih otoritatif daripada backoff: dia tahu kapan
   // akun Unlimitednya boleh generate lagi. Kurangi 2s supaya retry tidak terlambat.
   const jedaMs = bodyHintMs != null
     ? Math.max(1000, bodyHintMs - 2000)
     : nexabotRetryDelayMs({ attempt, retryAfterHeader, opts, nowMs })
   const delayMs = Math.min(jedaMs, opts.maxRetryAfterMs ?? 180_000)
-  // Kalau NexaBot memberi anjuran waktu dari body, jangan berhenti karena
+  // Kalau ARKX Nxbot memberi anjuran waktu dari body, jangan berhenti karena
   // `attempts` — selama masih ada anggaran waktu, tunggu sampai jedanya lewat.
   const habisPercobaan = !antrianSendiri && bodyHintMs == null && hint == null && attempt >= attempts
   const sisa = antrianSendiri ? (sisaQueueBudgetMs ?? sisaBudgetMs) : sisaBudgetMs
@@ -229,7 +229,7 @@ export function nexabotSubmit429Decision(params: {
     delayMs,
     message,
     akhir: antrianSendiri
-      ? `NexaBot: antrean generate masih penuh setelah ±${Math.round(sudahMenunggu / 60)} menit menunggu — saldo tidak terpotong, coba lagi nanti`
-      : `NexaBot: ${message}${sudahMenunggu ? ` (sudah menunggu ±${sudahMenunggu}s)` : ''}${anjuran}`,
+      ? `ARKX Nxbot: antrean generate masih penuh setelah ±${Math.round(sudahMenunggu / 60)} menit menunggu — saldo tidak terpotong, coba lagi nanti`
+      : `ARKX Nxbot: ${message}${sudahMenunggu ? ` (sudah menunggu ±${sudahMenunggu}s)` : ''}${anjuran}`,
   }
 }

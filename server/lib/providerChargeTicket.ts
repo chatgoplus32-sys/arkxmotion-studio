@@ -2,7 +2,7 @@ import db from '../db.js'
 import { PROVIDER_SPECS, type ServerKeyProvider } from './providerMasterKey.js'
 
 /**
- * Tiket pembayaran untuk jalur kunci server Seavi.
+ * Tiket pembayaran untuk jalur kunci server ARKX SV labs.
  *
  * Kenapa ada
  * ----------
