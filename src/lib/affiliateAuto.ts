@@ -60,16 +60,21 @@ export const STALE_GENERATING_MINUTES = 30
 /**
  * Durasi video affiliate yang diizinkan (detik) — cermin
  * DURASI_VIDEO_AFFILIATE di server/lib/affiliateBulkWorker.ts.
- * NexaBot Omni Flash mengizinkan 1–60 detik, tapi UI hanya menawarkan tiga
- * pilihan ini supaya skrip voiceover tetap gampang dihitung. Default 15 —
- * perilaku lama; tarif wallet flat Rp 150/video, tidak tergantung durasi.
+ * NexaBot Omni Flash (1.2) di upstream hanya menerima 5/10/15 detik —
+ * sama seperti QUALITY_OPTIONS `nb:t2v`/`nb:sfv`/`nb:i2v` di halaman
+ * Image to Video. Nilai 20/30 detik DITOLAK upstream, jadi tidak lagi
+ * ditawarkan di sini. Default 15 — perilaku lama; tarif wallet flat
+ * Rp 150/video, tidak tergantung durasi. Campaign lama yang terlanjur
+ * tersimpan 20/30 detik dinormalisasi ke 15 oleh durasiVideoAffiliate()
+ * di semua jalur submit (satuan & bulk).
  */
-export const DURASI_VIDEO_AFFILIATE = [15, 20, 30] as const
+export const DURASI_VIDEO_AFFILIATE = [5, 10, 15] as const
 export type DurasiVideoAffiliate = (typeof DURASI_VIDEO_AFFILIATE)[number]
 
 /**
  * Normalisasi durasi dari input apa pun (state form, respons API, dsb.)
- * → 15/20/30. Nilai lain / kosong / bukan angka → 15 (default lama).
+ * → 5/10/15. Nilai lain / kosong / bukan angka → 15 (default lama);
+ * termasuk nilai lama 20/30 yang ditolak Omni Flash.
  */
 export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
   const n = typeof value === 'string' ? Number(value.trim()) : Number(value)
@@ -80,9 +85,10 @@ export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
  * Batas kata script voiceover untuk satu durasi video.
  * ~150 kata/menit → 15 detik ≈ 37 kata; 33 kata memberi ruang jeda & napas
  * (aturan yang sama dengan MAKS_KATA_VOICEOVER di omniScript.ts).
- * Diskalakan proporsional: 15 detik → 33 kata, 20 detik → 44 kata,
- * 30 detik → 66 kata. Tanpa ini video 30 detik kebanyakan diam/loop karena
- * skripnya habis di tengah jalan.
+ * Diskalakan proporsional: 5 detik → 11 kata, 10 detik → 22 kata,
+ * 15 detik → 33 kata. Input di luar daftar (mis. 20/30 lama) dinormalisasi
+ * dulu ke 15, jadi skrip tidak pernah dibuat lebih panjang dari video
+ * yang benar-benar bisa digenerate.
  */
 export function maksKataScriptAffiliate(durasiDetik: number): number {
   return Math.round((33 * durasiVideoAffiliate(durasiDetik)) / 15)

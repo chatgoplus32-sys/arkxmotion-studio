@@ -160,8 +160,9 @@ test('bulk run sukses: 3 varian selesai, saldo dipotong 3x, tanpa refund', async
   assert.ok(tampil.log_lines.some((l) => l.includes('Selesai: Hook 1')))
 })
 
-test('durasi video mengikuti campaign: 30 detik disubmit ke NexaBot, default 15 detik', async () => {
-  // Campaign 30 detik.
+test('durasi video mengikuti campaign: 10 detik disubmit ke NexaBot, nilai lama 30 ternormalisasi ke 15, default 15 detik', async () => {
+  // Campaign lama tersimpan 30 detik — Omni Flash menolak 30, jadi payload
+  // bulk harus membawa 15, bukan 30.
   const seed30 = seedCampaign(1)
   db.prepare('UPDATE affiliate_auto_campaign SET video_duration = 30 WHERE id = ?').run(seed30.campaignId)
   const run30 = buatBulkRun(seed30.userId, seed30.campaignId, 1)
@@ -174,8 +175,23 @@ test('durasi video mengikuti campaign: 30 detik disubmit ke NexaBot, default 15 
   })
   await prosesBulkRun(run30.id, stub30.deps)
   assert.equal(payloads30.length, 1)
-  assert.equal(payloads30[0]?.duration, 30)
+  assert.equal(payloads30[0]?.duration, 15)
   assert.equal(varianDb(seed30.ids[0]).status, 'done')
+
+  // Campaign 10 detik (valid) diteruskan apa adanya.
+  const seed10 = seedCampaign(1)
+  db.prepare('UPDATE affiliate_auto_campaign SET video_duration = 10 WHERE id = ?').run(seed10.campaignId)
+  const run10 = buatBulkRun(seed10.userId, seed10.campaignId, 1)
+  const payloads10: Record<string, unknown>[] = []
+  const stub10 = depsStub({
+    submit: async (payload) => {
+      payloads10.push(payload)
+      return { ok: true, upstreamTaskId: 'job-10', accountId: 'acc-1', upstreamKind: 'job' }
+    },
+  })
+  await prosesBulkRun(run10.id, stub10.deps)
+  assert.equal(payloads10.length, 1)
+  assert.equal(payloads10[0]?.duration, 10)
 
   // Campaign tanpa durasi (default DB 15).
   const seed15 = seedCampaign(1)
@@ -192,11 +208,15 @@ test('durasi video mengikuti campaign: 30 detik disubmit ke NexaBot, default 15 
   assert.equal(payloads15[0]?.duration, 15)
 })
 
-test('durasiVideoAffiliate: hanya 15/20/30 yang lolos, sisanya default 15', () => {
+test('durasiVideoAffiliate: hanya 5/10/15 yang lolos, sisanya default 15', () => {
+  assert.equal(durasiVideoAffiliate(5), 5)
+  assert.equal(durasiVideoAffiliate(10), 10)
   assert.equal(durasiVideoAffiliate(15), 15)
-  assert.equal(durasiVideoAffiliate(20), 20)
-  assert.equal(durasiVideoAffiliate(30), 30)
-  assert.equal(durasiVideoAffiliate('30'), 30)
+  assert.equal(durasiVideoAffiliate('10'), 10)
+  // 20/30 ditolak Omni Flash di upstream — normalisasi ke 15.
+  assert.equal(durasiVideoAffiliate(20), 15)
+  assert.equal(durasiVideoAffiliate(30), 15)
+  assert.equal(durasiVideoAffiliate('30'), 15)
   assert.equal(durasiVideoAffiliate(25), 15)
   assert.equal(durasiVideoAffiliate(60), 15)
   assert.equal(durasiVideoAffiliate(0), 15)

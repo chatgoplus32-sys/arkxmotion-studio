@@ -346,8 +346,11 @@ router.get('/campaigns', authenticateToken, (req: AuthRequest, res: Response) =>
             (SELECT COUNT(*) FROM affiliate_auto_variant v WHERE v.campaign_id = c.id AND v.user_id = ?) AS variant_count
      FROM affiliate_auto_campaign c JOIN affiliate_auto_product p ON p.id = c.product_id
      WHERE c.user_id = ? ORDER BY c.id DESC LIMIT 200`,
-  ).all(req.user!.id, req.user!.id)
-  res.json({ campaigns: rows })
+  ).all(req.user!.id, req.user!.id) as Array<Record<string, unknown>>
+  // Campaign lama bisa tersimpan 20/30 detik (ditolak Omni Flash) — tampilkan
+  // selalu durasi valid 5/10/15 supaya UI & jalur submit tidak pernah
+  // memakai nilai yang akan ditolak upstream.
+  res.json({ campaigns: rows.map((r) => ({ ...r, video_duration: durasiVideoAffiliate(r.video_duration) })) })
 })
 
 router.post('/campaigns', authenticateToken, (req: AuthRequest, res: Response) => {
@@ -386,7 +389,7 @@ router.patch('/campaigns/:id', authenticateToken, (req: AuthRequest, res: Respon
   // Durasi bisa diubah kapan saja (campaign lama default 15 detik); varian
   // yang sudah digenerate tidak berubah, yang berikutnya memakai durasi baru.
   const videoDuration = req.body?.video_duration === undefined
-    ? (milik.video_duration ?? 15) : durasiVideoAffiliate(req.body.video_duration)
+    ? durasiVideoAffiliate(milik.video_duration) : durasiVideoAffiliate(req.body.video_duration)
   db.prepare(
     `UPDATE affiliate_auto_campaign SET character_note = ?, character_image_url = ?, video_duration = ?, updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND user_id = ?`,
