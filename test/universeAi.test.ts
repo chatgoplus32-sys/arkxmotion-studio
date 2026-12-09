@@ -18,6 +18,7 @@ import {
   parseUniverseAiModelValue,
   universeAiCatalogEntries,
   universeAiComboKey,
+  universeAiMotionCatalogEntries,
 } from '../shared/universeaiSpec.js'
 import {
   buildUniverseAiPayload,
@@ -392,6 +393,16 @@ test('HappyWAN harga per detik sesuai rumus docs + payload mode edit', () => {
   })
   assert.equal(i2vBuilt.price, 20070)
   assert.equal(i2vBuilt.payload.audio, 'https://x.test/lagu.mp3')
+})
+
+test('entri Motion Control: 11 model, semua mode Motion Control, termurah Rp1.800', () => {
+  const motion = universeAiMotionCatalogEntries()
+  assert.equal(motion.length, 11)
+  assert.ok(motion.every((e) => e.mode === 'image-to-video'))
+  assert.equal(Math.min(...motion.map((e) => e.minPrice)), 1800)
+  assert.ok(motion.some((e) => e.apiModel === 'kling_mc_26_std'))
+  assert.ok(motion.some((e) => e.apiModel === 'nonax_motion_30s'))
+  assert.ok(motion.some((e) => e.apiModel === 'motion_hd_plus'))
 })
 
 test('katalog client & server tidak drift dari spec bersama', () => {
