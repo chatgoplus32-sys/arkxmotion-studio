@@ -580,6 +580,21 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     ],
   },
 
+  wan30_max_spicy: {
+    id: 'wan30_max_spicy', name: 'WAN 3.0 Max Spicy', stable: false, promptMax: 15000,
+    durations: ['20'], resolutions: ['480p'], aspects: ASPECTS_2,
+    defaults: { duration: '20', resolution: '480p', aspect: '9:16' }, sendDuration: true,
+    modes: [i2v(1, 10)],
+    prices: [{ mode: 'image-to-video', duration: '20', resolution: '480p', price: 13500 }],
+  },
+  hq_nano_banana_21: {
+    id: 'hq_nano_banana_21', name: 'Nano Banana 2.1', kind: 'image', stable: false, promptMax: 3000,
+    durations: [], resolutions: [], aspects: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+    defaults: { duration: '', resolution: '', aspect: '16:9' }, sendDuration: false,
+    modes: [{ value: 'image', label: 'Buat gambar', minImages: 0, maxImages: 10, promptRequired: true }],
+    prices: [{ mode: 'image', duration: '', resolution: '', price: 585 }],
+  },
+
 }
 
 /** Kunci combo yang dibayar wallet: `<apiModel>|<mode>|<durasi>|<resolusi>`. */
