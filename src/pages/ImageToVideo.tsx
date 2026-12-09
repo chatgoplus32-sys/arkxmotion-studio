@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from 'react'
 import { PageHeader, PageContent } from '@/components/layout'
 import { Section, Button, Select, Label, Textarea, EmptyState, Badge, BalanceBadge } from '@/components/ui'
 import { MaintenanceBanner } from '@/components/ui/MaintenanceBanner'
-import { Image, Upload, Rocket, Loader2, Trash2, Key, ExternalLink, Download, X, Copy, Check, Eraser, BrainCircuit } from 'lucide-react'
+import { Image, Upload, Rocket, Loader2, Trash2, Key, ExternalLink, Download, X, Copy, Check, Eraser, BrainCircuit, Music } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { Swipeable } from '@/components/Swipeable'
 import { useProviderManager, PROVIDER_CONFIGS, ProviderId, SERVER_MANAGED_PROVIDERS } from '@/stores/providerManager'
@@ -173,6 +173,11 @@ export default function ImageToVideoPage() {
   const universeAiChargeIdRef = useRef<number | null>(null)
   // Detik tertagih mode edit HappyWAN: 2× ceil(durasi sumber, maks 45) dari metadata video referensi.
   const [universeAiBilledSeconds, setUniverseAiBilledSeconds] = useState<number | null>(null)
+  // Audio referensi ARKX Studio (1 file) — hanya mode yang menerima audio
+  // (HappyWAN i2v/edit: opsional). Disimpan terpisah dari refFiles supaya
+  // invariant urutan [gambar..., video?] tidak rusak.
+  const [universeAiAudioFile, setUniverseAiAudioFile] = useState<File | null>(null)
+  const universeAiAudioInputRef = useRef<HTMLInputElement>(null)
 
   const [imgUrl, setImgUrl] = useState<string | null>(null)
   const [imgFile, setImgFile] = useState<File | null>(null)
@@ -573,6 +578,9 @@ export default function ImageToVideoPage() {
   const universeAiVideoRequired = universeAiParsed?.mode.video === 'required'
   const universeAiVideoOptional = universeAiParsed?.mode.video === 'optional'
   const universeAiVideoMax = universeAiVideoRequired || universeAiVideoOptional ? 1 : 0
+  const universeAiAudioRequired = universeAiParsed?.mode.audio === 'required'
+  const universeAiAudioOptional = universeAiParsed?.mode.audio === 'optional'
+  const universeAiAudioMax = universeAiAudioRequired || universeAiAudioOptional ? 1 : 0
   const universeAiVideoUrls = refFiles.flatMap((f, i) => f.type.startsWith('video/') ? [refUrls[i]] : [])
   const universeAiIsEdit = !!(universeAiParsed && universeAiParsed.spec.editMode === universeAiParsed.mode.value)
   const seaviImageMax = seaviSpec ? (seaviSpec.imageMode === 'none' ? 0 : seaviSpec.imageMode === 'single' ? 1 : seaviSpec.imageMax ?? 0) : 0
@@ -844,6 +852,23 @@ export default function ImageToVideoPage() {
     el.onerror = () => { URL.revokeObjectURL(objUrl); if (live) setUniverseAiBilledSeconds(null) }
     return () => { live = false; URL.revokeObjectURL(objUrl) }
   }, [refFiles])
+
+  // Batas media mengikuti model terpilih: pangkas foto berlebih saat ganti
+  // model (mis. Seedance 10 → Kling subject 1) dan kosongkan audio bila
+  // mode baru tidak menerima audio.
+  useEffect(() => {
+    if (!isUniverseAi) return
+    if (universeAiAudioMax === 0 && universeAiAudioFile) setUniverseAiAudioFile(null)
+    const imgs = refFiles.filter((f) => f.type.startsWith('image/'))
+    const allowedRefs = Math.max(0, universeAiImageMax - (imgFile ? 1 : 0))
+    if (imgs.length <= allowedRefs) return
+    const keepImgs = imgs.slice(0, allowedRefs)
+    const rest = refFiles.filter((f) => !f.type.startsWith('image/'))
+    const next = [...keepImgs, ...rest]
+    setRefUrls(next.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+    setRefFiles(next)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [universeAiImageMax, universeAiAudioMax, isUniverseAi])
 
   const handleFileChange = (files: FileList | null) => {
     const file = files?.[0]
@@ -1346,8 +1371,12 @@ export default function ImageToVideoPage() {
           return 'Durasi video referensi belum terbaca untuk mode edit — tunggu sebentar, lalu coba lagi.'
         }
         built = buildUniverseAiPayload(universeAiParsed, {
-          imageUrls: refFiles.filter((f) => f.type.startsWith('image/')).map((_, i) => `https://example.com/universeai-image-${i}.jpg`),
+          imageUrls: [
+            ...(imgFile ? ['https://example.com/universeai-main.jpg'] : []),
+            ...refFiles.filter((f) => f.type.startsWith('image/')).map((_, i) => `https://example.com/universeai-image-${i}.jpg`),
+          ],
           videoUrl: refFiles.some((f) => f.type.startsWith('video/')) ? 'https://example.com/universeai-video.mp4' : undefined,
+          audioUrl: universeAiAudioFile ? 'https://example.com/universeai-audio.mp3' : undefined,
           prompt: prompt.trim(), aspectRatio: ratio, duration: universeAiEffectiveDuration, resolution: currentQuality?.resolution,
         })
       } catch (e: any) { return e?.message || 'Media input tidak sesuai model ARKX Studio' }
@@ -2065,9 +2094,17 @@ export default function ImageToVideoPage() {
         const spec = universeAiParsed.spec
         addLog(`[1/3] 🖼️ Menyiapkan media ARKX Studio...`, 'info', 'universeai')
         const universeImageUrls: string[] = []
-        for (const f of refFiles.filter((x) => x.type.startsWith('image/'))) {
+        const universeImageFiles = [imgFile, ...refFiles.filter((x) => x.type.startsWith('image/'))]
+          .filter((f): f is File => !!f)
+          .slice(0, universeAiImageMax)
+        for (const f of universeImageFiles) {
           universeImageUrls.push(await uploadToCatbox(f))
           addLog(`[1/3] ✅ Foto terunggah ✓`, 'success', 'universeai')
+        }
+        let universeAudioUrl: string | undefined
+        if (universeAiAudioFile) {
+          universeAudioUrl = await uploadToCatbox(universeAiAudioFile, 'audio')
+          addLog(`[1/3] ✅ Audio referensi terunggah ✓`, 'success', 'universeai')
         }
         let universeVideoUrl: string | undefined
         for (const f of refFiles.filter((x) => x.type.startsWith('video/'))) {
@@ -2081,7 +2118,7 @@ export default function ImageToVideoPage() {
             throw new Error('Durasi video referensi belum terbaca untuk mode edit — tunggu sebentar, lalu coba lagi.')
           }
           built = buildUniverseAiPayload(universeAiParsed, {
-            imageUrls: universeImageUrls, videoUrl: universeVideoUrl, prompt: prompt.trim(), aspectRatio: ratio,
+            imageUrls: universeImageUrls, videoUrl: universeVideoUrl, audioUrl: universeAudioUrl, prompt: prompt.trim(), aspectRatio: ratio,
             duration: universeAiEffectiveDuration, resolution: currentQuality?.resolution,
           })
         } catch (e: any) { throw new Error(e?.message || 'Media input tidak sesuai model ARKX Studio') }
@@ -4133,6 +4170,30 @@ export default function ImageToVideoPage() {
                     ) : (
                       <button onClick={() => videoRefInputRef.current?.click()} className="w-full aspect-video rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">
                         <div><div className="text-3xl">🎬</div><div className="text-sm mt-1">Tap untuk upload <b>video referensi</b></div><div className="text-[11px] text-muted-foreground">MP4 / WEBM / MOV</div></div>
+                      </button>
+                    )}
+                  </div>
+                )}
+                {universeAiAudioMax > 0 && (
+                  <div className="mt-3">
+                    <input ref={universeAiAudioInputRef} type="file" accept="audio/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setUniverseAiAudioFile(f); e.target.value = '' }} />
+                    <div className="text-[11px] text-muted-foreground mb-1.5">
+                      🎵 Audio Referensi ({universeAiAudioRequired ? 'wajib 1' : 'opsional maks 1'})
+                    </div>
+                    {universeAiAudioFile ? (
+                      <div className="rounded-lg border border-border bg-card/40 p-3">
+                        <div className="flex items-center gap-2 mb-2">
+                          <Music className="h-4 w-4 text-muted-foreground shrink-0" />
+                          <span className="text-xs text-muted-foreground truncate flex-1">{universeAiAudioFile.name} ({(universeAiAudioFile.size / 1024 / 1024).toFixed(1)}MB)</span>
+                          <button type="button" onClick={() => setUniverseAiAudioFile(null)} className="p-1 rounded-full hover:bg-red-500/80 transition-colors" aria-label="Hapus audio">
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <audio src={URL.createObjectURL(universeAiAudioFile)} controls className="w-full" />
+                      </div>
+                    ) : (
+                      <button onClick={() => universeAiAudioInputRef.current?.click()} className="w-full rounded-xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4 py-3">
+                        <div><div className="text-sm">Tap untuk upload <b>audio referensi</b></div><div className="text-[11px] text-muted-foreground">MP3 / WAV / M4A · maks 1 file</div></div>
                       </button>
                     )}
                   </div>
