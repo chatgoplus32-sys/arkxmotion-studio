@@ -3,15 +3,23 @@
 // Dulu antrean bulk jalan di browser (loop di AffiliateAutomation.tsx):
 // tab ditutup → antrean mati, varian macet di `generating`, saldo sudah
 // terpotong tanpa video. Sekarang antrean jalan di sini: satu baris
-// `affiliate_auto_bulk_run` per run, diproses berurutan varian demi varian
-// oleh loop in-process (pola yang sama dengan server/lib/queueWorker.ts:
-// guard sekali-jalan, jeda awal, setInterval .unref()).
+// `affiliate_auto_bulk_run` per run, diproses oleh worker dengan
+// konkurensi N varian bersamaan (pola yang sama dengan
+// server/lib/queueWorker.ts: guard sekali-jalan, jeda awal, setInterval
+// .unref()). N default 2, diatur admin (app_settings / env
+// NEXABOT_BULK_CONCURRENCY), dan dibatasi jumlah akun pool NexaBot —
+// satu akun hanya menjalankan satu job, jadi paralel nyata =
+// min(N, akun pool). Tiap varian in-flight dilacak di tabel
+// `affiliate_auto_bulk_run_job` (bukan lagi satu set kolom current_* di
+// run, yang saling menimpa begitu 2+ varian jalan bersamaan).
 //
 // Alur satu varian (sama persis dengan jalur frontend, hanya lokasinya pindah):
+//   0. tunggu lane NexaBot bebas SEBELUM potong saldo (MODEL_BUSY → tunggu,
+//      bukan gagal) — varian tidak ditagih saat semua lane sibuk;
 //   1. klaim varian — cap video harian (P1-6) dicek + dicatat di /start yang
 //      sama, status -> `generating`;
 //   2. potong wallet (kecuali admin) lewat potongSaldoNexabotServer —
-//      pemotongan yang sama dengan POST /deduct, usage_id disimpan di run
+//      pemotongan yang sama dengan POST /deduct, usage_id disimpan di job
 //      supaya resume bisa me-refund;
 //   3. cek kelayakan kunci server (memberMayUseMasterKey + underDailyCap,
 //      aturan yang sama dengan relay) — tanpa ini, worker bisa memakai
@@ -27,20 +35,24 @@
 // Keputusan desain (ringkas; detail di PR):
 //   - RESTART: tidak ada status 'interrupted'. Run yang masih 'running'
 //     saat server restart DILANJUTKAN tick berikutnya dari state DB:
-//     varian yang sedang `generating` + ada upstream job id -> poll job itu
-//     lagi (bukan submit ulang); tanpa job id -> varian ditandai gagal +
-//     refund (job-nya tidak bisa dilacak lagi, dan user bisa Retry).
-//     Varian yang sudah `done` tidak pernah diproses ulang.
+//     varian yang sedang `generating` + ada job upstream yang tercatat di
+//     tabel job -> poll job itu lagi (bukan submit ulang); tanpa job id ->
+//     varian ditandai gagal + refund (job-nya tidak bisa dilacak lagi, dan
+//     user bisa Retry). Varian yang sudah `done` tidak pernah diproses ulang.
 //   - STOP: kooperatif. Tombol berhenti mengubah run jadi 'stopping'; loop
-//     mengeceknya tiap poll (15 detik) dan antar varian. Varian yang sedang
-//     in-flight DITANDAI GAGAL + SALDO DIREFUND — bukan dibiarkan selesai —
-//     karena user yang menekan berhenti tidak mau menunggu sampai 20 menit
-//     dan tidak mau membayar video yang tidak dimintanya lagi. Varian yang
-//     sudah selesai tetap `done`.
+//     mengeceknya tiap poll (15 detik), antar varian, dan saat menunggu lane.
+//     SEMUA varian in-flight DITANDAI GAGAL + SALDO DIREFUND — bukan
+//     dibiarkan selesai — karena user yang menekan berhenti tidak mau
+//     menunggu sampai 20 menit dan tidak mau membayar video yang tidak
+//     dimintanya lagi. Varian yang sudah selesai tetap `done`.
 //   - Submit AMBIGU (timeout/5xx — job mungkin sudah terbentuk tapi id-nya
 //     tidak diketahui): refund, varian gagal. Video yang mungkin terbentuk
 //     tidak bisa diambil tanpa job id, jadi menahan uang user lebih buruk
 //     daripada me-refund dan membiarkan Retry.
+//   - MODEL_BUSY (semua lane sibuk, 429): BUKAN gagal — varian menunggu
+//     lane bebas (maks 10 menit total per varian, lalu gagal + refund).
+//     Submit yang sudah ditagih tidak diulang dari klaim; yang belum
+//     ditagih tidak dipotong sampai lane ada.
 //   - SATU antrean aktif per campaign dijaga UNIQUE INDEX parsial di DB
 //     (bukan hanya di memori), jadi dua tab / dua proses tidak bisa
 //     menjalankan antrean yang sama bersamaan.
@@ -52,9 +64,11 @@ import {
   fetchNexabotOmniStatus,
   fetchNexabotOmniDownload,
   validateOmniFlashPayload,
+  nexabotOmniAvailability,
   type NexabotSubmitResult,
   type NexabotStatusResult,
 } from './arkxNexabot.js'
+import { bulkConcurrencyEfektif } from './nexabotQueueSettings.js'
 import { potongSaldoNexabotServer } from '../routes/nexabotWallet.js'
 import { autoRefundUsage } from './autoRefund.js'
 import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
@@ -72,6 +86,13 @@ import { memberMayUseMasterKey, underDailyCap } from './nexabotMasterKey.js'
 export const BULK_JEDA_POLL_MS = 15_000
 /** Batas poll satu varian — sama dengan polling frontend (20 menit). */
 export const BULK_MAKS_POLL_MS = 20 * 60 * 1000
+/** Batas menunggu lane NexaBot bebas per varian (pre-check + retry submit
+ *  MODEL_BUSY digabung). Sesudah ini varian digagalkan + refund — lane yang
+ *  macet tidak boleh menahan slot konkurensi selamanya. */
+export const BULK_MAKS_TUNGGU_LANE_MS = 10 * 60 * 1000
+/** Unduhan video bersamaan — tiap video ditahan penuh di memori (maks
+ *  200 MB); 10 unduhan berbarengan bisa ~2 GB di VPS 10 GB. */
+export const BULK_MAKS_UNDUH_BERSAMAAN = 2
 /** Batas umur satu run sebelum dihentikan paksa. */
 export const BULK_MAKS_RUN_MS = 12 * 60 * 60 * 1000
 /** Jeda tick worker yang mengecek run aktif. */
@@ -122,6 +143,107 @@ export interface BulkRunRow {
   error: string
   created_at: string
   updated_at: string
+}
+
+/** Satu varian in-flight dalam satu run — sumber kebenaran resume/stop/
+ *  refund paralel. Kolom current_* di run hanya dipertahankan untuk
+ *  kompatibilitas (ditulis seperti dulu, dibaca tidak lagi). */
+export interface BulkRunJobRow {
+  id: number
+  run_id: number
+  variant_id: number
+  upstream_job_id: string
+  upstream_account_id: string
+  usage_id: number | null
+  status: 'running' | 'done' | 'failed'
+  created_at: string
+  updated_at: string
+}
+
+/** Semaphore sederhana in-process (satu proses, sama seperti antrean submit
+ *  NexaBot). Slot ditransfer langsung ke penunggu saat dilepas, jadi jumlah
+ *  pemegang tidak pernah melebihi batas walau ada yang bangun bersamaan. */
+export function buatSemaphore(batas: number) {
+  let aktif = 0
+  const menunggu: Array<() => void> = []
+  async function acquire(): Promise<() => void> {
+    if (aktif < batas) {
+      aktif += 1
+      return release
+    }
+    await new Promise<void>((resolve) => menunggu.push(resolve))
+    // Slot sudah ditransfer oleh release() — aktif tidak berubah.
+    return release
+  }
+  function release(): void {
+    const lanjut = menunggu.shift()
+    if (lanjut) {
+      lanjut()
+      return
+    }
+    aktif = Math.max(0, aktif - 1)
+  }
+  return { acquire }
+}
+
+/** Unduhan video bersamaan di seluruh proses (bukan per run) — yang dijaga
+ *  adalah memori, bukan run-nya. */
+const semaphoreUnduh = buatSemaphore(BULK_MAKS_UNDUH_BERSAMAAN)
+
+/** Buat / perbarui baris job satu varian (upsert per UNIQUE run+variant).
+ *  Hanya kolom yang dikirim yang diubah — memanggil tanpa field hanya
+ *  memastikan barisnya ada. */
+export function catatJobBulk(
+  runId: number,
+  variantId: number,
+  fields: Partial<Pick<BulkRunJobRow, 'upstream_job_id' | 'upstream_account_id' | 'usage_id' | 'status'>> = {},
+): BulkRunJobRow {
+  const set: string[] = []
+  const params: unknown[] = []
+  if (fields.upstream_job_id !== undefined) {
+    set.push('upstream_job_id = ?')
+    params.push(fields.upstream_job_id)
+  }
+  if (fields.upstream_account_id !== undefined) {
+    set.push('upstream_account_id = ?')
+    params.push(fields.upstream_account_id)
+  }
+  if (fields.usage_id !== undefined) {
+    set.push('usage_id = ?')
+    params.push(fields.usage_id)
+  }
+  if (fields.status !== undefined) {
+    set.push('status = ?')
+    params.push(fields.status)
+  }
+  set.push('updated_at = CURRENT_TIMESTAMP')
+  db.prepare(
+    `INSERT INTO affiliate_auto_bulk_run_job (run_id, variant_id, upstream_job_id, upstream_account_id, usage_id, status)
+     VALUES (?, ?, '', '', NULL, 'running')
+     ON CONFLICT(run_id, variant_id) DO UPDATE SET ${set.join(', ')}`,
+  ).run(runId, variantId, ...params)
+  return ambilJobBulk(runId, variantId) as BulkRunJobRow
+}
+
+export function ambilJobBulk(runId: number, variantId: number): BulkRunJobRow | null {
+  return (db.prepare(
+    'SELECT * FROM affiliate_auto_bulk_run_job WHERE run_id = ? AND variant_id = ?',
+  ).get(runId, variantId) as BulkRunJobRow | undefined) ?? null
+}
+
+/** Semua job yang masih 'running' di run ini (untuk resume + stop). */
+export function ambilJobBerjalanBulk(runId: number): BulkRunJobRow[] {
+  return db.prepare(
+    `SELECT * FROM affiliate_auto_bulk_run_job
+     WHERE run_id = ? AND status = 'running' ORDER BY id ASC`,
+  ).all(runId) as BulkRunJobRow[]
+}
+
+function tandaiJobBulk(runId: number, variantId: number, status: 'done' | 'failed'): void {
+  db.prepare(
+    `UPDATE affiliate_auto_bulk_run_job SET status = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE run_id = ? AND variant_id = ?`,
+  ).run(status, runId, variantId)
 }
 
 /** Baris run + log yang sudah diparse, untuk endpoint status & frontend. */
@@ -358,6 +480,12 @@ export interface BulkDeps {
   ambilMedia: (url: string, label: string) => Promise<{ media?: string; gagal?: string }>
   /** Kelayakan memakai kredensial pool server (aturan yang sama dengan relay). */
   cekKelayakanKunci: (userId: number) => { ok: boolean; reason: string }
+  /** Ada lane NexaBot bebas? Dipanggil SEBELUM potong saldo — varian tidak
+   *  ditagih saat semua lane sibuk. */
+  cekKetersediaan: () => { ok: boolean; retryAfterSeconds?: number }
+  /** Varian yang boleh jalan bersamaan dalam satu run. Default deps memakai
+   *  bulkConcurrencyEfektif() (setelan admin, dibatasi akun pool). */
+  konkurensi: number
   tidur: (ms: number) => Promise<void>
   jedaPollMs: number
   maksPollMs: number
@@ -390,6 +518,8 @@ export function buatDepsDefault(): BulkDeps {
       if (!layak.ok) return layak
       return underDailyCap(userId)
     },
+    cekKetersediaan: () => nexabotOmniAvailability(),
+    konkurensi: bulkConcurrencyEfektif(),
     tidur: tidurNyata,
     jedaPollMs: BULK_JEDA_POLL_MS,
     maksPollMs: BULK_MAKS_POLL_MS,
@@ -484,9 +614,34 @@ export async function siapkanMediaBulk(
   return { karakter: karakter.media, produk: produkFoto.media, media, gagal }
 }
 
-function runMintaBerhenti(runId: number): boolean {
+/** Run diminta berhenti ATAU sudah berakhir (oleh pekerja lain — mis. stop
+ *  atau cap harian dari varian lain). Varian in-flight harus berhenti juga
+ *  (gagal + refund), bukan terus polling sampai timeout: begitu satu
+ *  pekerja menutup run, status tidak kembali ke 'running'. */
+function runHarusBerhenti(runId: number): boolean {
   const run = ambilBulkRun(runId)
-  return !!run && run.status === 'stopping'
+  return !!run && (run.status === 'stopping' || run.status === 'stopped' || run.status === 'done' || run.status === 'failed')
+}
+
+/** Hasil menunggu lane NexaBot bebas. */
+type HasilTungguLane = 'bebas' | 'tenggat' | 'berhenti'
+
+/**
+ * Tunggu sampai ada lane NexaBot bebas (cekKetersediaan), sampai tenggat.
+ * Jeda tiap putaran mengikuti retryAfterSeconds upstream (5–60 detik).
+ * Dipakai SEBELUM potong saldo dan saat submit mengembalikan MODEL_BUSY —
+ * di kedua titik varian menunggu, bukan gagal. Kembalikan 'berhenti' bila
+ * run diminta berhenti di tengah menunggu.
+ */
+async function tungguLaneBebas(deps: BulkDeps, runId: number, tenggat: number): Promise<HasilTungguLane> {
+  for (;;) {
+    const cek = deps.cekKetersediaan()
+    if (cek.ok) return 'bebas'
+    if (runHarusBerhenti(runId)) return 'berhenti'
+    if (Date.now() >= tenggat) return 'tenggat'
+    const jedaMs = Math.min(Math.max((cek.retryAfterSeconds ?? 15) * 1000, 5000), 60000)
+    await deps.tidur(jedaMs)
+  }
 }
 
 /**
@@ -496,6 +651,13 @@ function runMintaBerhenti(runId: number): boolean {
  * satuan) dan masih segar — jangan disentuh, antrean lanjut.
  * Lempar BulkCapHabisError kalau cap harian habis (run berakhir),
  * BulkBerhentiError kalau user menekan berhenti di tengah varian.
+ *
+ * Paralel: pelacakan in-flight memakai baris job per varian (tabel
+ * affiliate_auto_bulk_run_job), bukan kolom current_* run — beberapa
+ * varian boleh jalan bersamaan tanpa saling menimpa. MODEL_BUSY bukan
+ * kegagalan: varian menunggu lane bebas (maks 10 menit total per varian,
+ * pre-check + retry submit digabung), baru digagalkan + refund bila
+ * tenggat lewat.
  */
 export async function prosesSatuVarianBulk(
   runId: number,
@@ -512,15 +674,20 @@ export async function prosesSatuVarianBulk(
   const label = variant.hook || `#${variant.id}`
 
   // ── Resume: varian ini sudah `generating` dengan job upstream yang
-  //    dicatat run ini (loop mati sebelum selesai / server restart).
-  //    Langsung poll job itu — JANGAN klaim ulang, potong ulang, atau submit
-  //    ulang (akan menagih dobel dan membuat job ganda).
+  //    tercatat di baris job run ini (loop mati sebelum selesai / server
+  //    restart). Langsung poll job itu — JANGAN klaim ulang, potong ulang,
+  //    atau submit ulang (akan menagih dobel dan membuat job ganda).
+  const job = ambilJobBulk(runId, variant.id)
   const diResume = variant.status === 'generating'
-    && run.current_variant_id === variant.id
-    && !!run.current_upstream_job_id
-  let usageId: number | null = run.current_usage_id ?? null
-  let jobId = run.current_upstream_job_id || ''
-  let accountId = run.current_upstream_account_id || ''
+    && !!job && job.status === 'running'
+    && !!job.upstream_job_id
+  let usageId: number | null = job?.usage_id ?? null
+  let jobId = job?.upstream_job_id || ''
+  let accountId = job?.upstream_account_id || ''
+  // Tenggat bersama untuk menunggu lane: pre-check sebelum potong saldo
+  // + retry submit MODEL_BUSY. Dihitung sekali per varian supaya varian
+  // tidak menunggu selamanya bila pool macet.
+  const tenggatLane = Date.now() + BULK_MAKS_TUNGGU_LANE_MS
 
   if (!diResume) {
     // Varian `generating` yang bukan milik run ini: segar -> dilewati
@@ -531,12 +698,13 @@ export async function prosesSatuVarianBulk(
     // potongan yang tersimpan (kalau ada), reset, lalu klaim ulang.
     // Tanpa ini, uang potongan itu tidak pernah kembali.
     if (variant.status === 'generating') {
-      const milikRunIni = run.current_variant_id === variant.id
+      const milikRunIni = !!job && job.status === 'running'
       if (milikRunIni) {
-        if (!run.current_upstream_job_id && run.current_usage_id) {
-          deps.refund(run.current_usage_id)
+        if (!job.upstream_job_id && job.usage_id) {
+          deps.refund(job.usage_id)
           simpanCurrent(runId, { current_usage_id: null })
         }
+        catatJobBulk(runId, variant.id, { upstream_job_id: '', upstream_account_id: '', usage_id: null, status: 'running' })
         gagalkanVarian(variant.id, userId, 'Generate sebelumnya terhenti — dicoba ulang oleh antrean.')
       } else {
         const mulai = parseWaktuDb(variant.updated_at)
@@ -555,6 +723,23 @@ export async function prosesSatuVarianBulk(
       return 'dilewati'
     }
     simpanCurrent(runId, { current_variant_id: variant.id, current_upstream_job_id: '', current_upstream_account_id: '', current_usage_id: null })
+    catatJobBulk(runId, variant.id)
+
+    // ── Tunggu lane NexaBot bebas SEBELUM potong saldo. Semua lane sibuk
+    //    -> tunggu (bukan gagal): varian belum ditagih, jadi menunggu
+    //    tidak merugikan user. Tenggat lewat -> gagal TANPA refund
+    //    (belum ada yang dipotong).
+    const tungguAwal = await tungguLaneBebas(deps, runId, tenggatLane)
+    if (tungguAwal === 'berhenti') {
+      gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan.')
+      tambahLogBulkRun(runId, `Dihentikan: ${label}`)
+      throw new BulkBerhentiError('Antrean dihentikan')
+    }
+    if (tungguAwal === 'tenggat') {
+      gagalkanVarian(variant.id, userId, 'Semua jalur NexaBot sibuk lebih dari 10 menit — saldo tidak dipotong, coba lagi nanti.')
+      tambahLogBulkRun(runId, `Gagal: ${label} — semua jalur NexaBot sibuk lebih dari 10 menit`)
+      return 'gagal'
+    }
 
     // ── Wallet (kecuali admin — sama seperti generate satuan).
     if (!admin) {
@@ -566,6 +751,7 @@ export async function prosesSatuVarianBulk(
       }
       usageId = potong.usageId
       simpanCurrent(runId, { current_usage_id: usageId })
+      catatJobBulk(runId, variant.id, { usage_id: usageId })
 
       // ── Kelayakan kunci server (aturan yang sama dengan relay).
       const layak = deps.cekKelayakanKunci(userId)
@@ -601,7 +787,26 @@ export async function prosesSatuVarianBulk(
       tambahLogBulkRun(runId, `Gagal: ${label} — ${validasi.error}`)
       return 'gagal'
     }
-    const submit = await deps.submit(validasi.payload)
+    // MODEL_BUSY (semua lane sibuk) -> tunggu lane lalu coba lagi, tanpa
+    // refund dan tanpa klaim ulang. Submit yang sudah ditagih tidak
+    // diulang dari klaim; tenggat yang sama dengan pre-check di atas.
+    let submit = await deps.submit(validasi.payload)
+    while (submit.ok === false && submit.code === 'MODEL_BUSY') {
+      const tunggu = await tungguLaneBebas(deps, runId, tenggatLane)
+      if (tunggu === 'berhenti') {
+        deps.refund(usageId)
+        gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan dan saldo direfund.')
+        tambahLogBulkRun(runId, `Dihentikan: ${label} — saldo direfund`)
+        throw new BulkBerhentiError('Antrean dihentikan')
+      }
+      if (tunggu === 'tenggat') {
+        deps.refund(usageId)
+        gagalkanVarian(variant.id, userId, 'Semua jalur NexaBot sibuk lebih dari 10 menit — saldo direfund, coba lagi nanti.')
+        tambahLogBulkRun(runId, `Gagal: ${label} — semua jalur NexaBot sibuk lebih dari 10 menit`)
+        return 'gagal'
+      }
+      submit = await deps.submit(validasi.payload)
+    }
     if (submit.ok === false) {
       // Gagal pasti maupun ambigu: refund. Pada kasus ambigu job id tidak
       // diketahui sehingga videonya tidak bisa diambil lagi; menahan uang
@@ -614,6 +819,7 @@ export async function prosesSatuVarianBulk(
     jobId = submit.upstreamTaskId
     accountId = submit.accountId
     simpanCurrent(runId, { current_upstream_job_id: jobId, current_upstream_account_id: accountId })
+    catatJobBulk(runId, variant.id, { upstream_job_id: jobId, upstream_account_id: accountId })
 
     // Submit yang langsung selesai (hasil sinkron) — tanpa poll.
     if (submit.completed && submit.resultUrl) {
@@ -631,7 +837,7 @@ export async function prosesSatuVarianBulk(
   // ── Poll sampai selesai/gagal/timeout (juga dipakai jalur resume).
   const mulaiPoll = Date.now()
   while (true) {
-    if (runMintaBerhenti(runId)) {
+    if (runHarusBerhenti(runId)) {
       deps.refund(usageId)
       gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan dan saldo direfund.')
       tambahLogBulkRun(runId, `Dihentikan: ${label} — saldo direfund`)
@@ -646,6 +852,10 @@ export async function prosesSatuVarianBulk(
       status = { state: 'unknown' }
     }
     if (status.state === 'success') {
+      // Unduhan dibatasi 2 bersamaan di seluruh proses — tiap video
+      // ditahan penuh di memori, jadi unduhan tidak boleh ikut
+      // konkurensi varian (N besar + video 200 MB = OOM).
+      const lepasUnduh = await semaphoreUnduh.acquire()
       try {
         const res = await deps.unduh(jobId, accountId)
         if (!res) throw new Error('Hasil video tidak bisa diunduh dari NexaBot.')
@@ -661,6 +871,8 @@ export async function prosesSatuVarianBulk(
         gagalkanVarian(variant.id, userId, String(e?.message || e).slice(0, 500))
         tambahLogBulkRun(runId, `Gagal: ${label} — ${String(e?.message || e).slice(0, 160)} (job ${jobId})`)
         return 'gagal'
+      } finally {
+        lepasUnduh()
       }
     }
     if (status.state === 'failed') {
@@ -686,6 +898,17 @@ export async function prosesSatuVarianBulk(
 function akhiriBulkRun(id: number, status: 'done' | 'stopped' | 'failed', error: string): void {
   const run = ambilBulkRun(id)
   if (!run) return
+  // Guard: beberapa pekerja paralel bisa sampai di sini bersamaan (mis.
+  // dua varian in-flight sama-sama melihat 'stopping') — hanya transisi
+  // pertama yang menutup run dan mengirim notifikasi.
+  if (run.status === 'done' || run.status === 'stopped' || run.status === 'failed') return
+  // Sisa job 'running' yang tidak lagi dilacak (mis. run berakhir karena
+  // batas umur di tengah jalan) ditandai gagal supaya tidak disangka
+  // masih berjalan oleh resume berikutnya.
+  db.prepare(
+    `UPDATE affiliate_auto_bulk_run_job SET status = 'failed', updated_at = CURRENT_TIMESTAMP
+     WHERE run_id = ? AND status = 'running'`,
+  ).run(id)
   db.prepare(
     `UPDATE affiliate_auto_bulk_run
      SET status = ?, error = ?,
@@ -712,10 +935,13 @@ function akhiriBulkRun(id: number, status: 'done' | 'stopped' | 'failed', error:
 }
 
 /**
- * Satu putaran penuh run: siapkan media sekali, lalu proses varian berurutan.
- * Dipanggil dari loop terdaftar (jalankanBulkRun) atau langsung di test.
- * Idempoten terhadap restart: varian `done` dilewati, varian `generating`
- * milik run ini dilanjutkan polling-nya (lihat prosesSatuVarianBulk).
+ * Satu putaran penuh run: siapkan media sekali, lalu proses varian dengan
+ * konkurensi N (deps.konkurensi, default 2 — setelan admin dibatasi akun
+ * pool). Dipanggil dari loop terdaftar (jalankanBulkRun) atau langsung di
+ * test. Idempoten terhadap restart: varian `done` dilewati, varian
+ * `generating` milik run ini dilanjutkan polling-nya (lihat
+ * prosesSatuVarianBulk). Pekerja berhenti meluncurkan varian baru begitu
+ * run diminta berhenti / cap habis / melewati batas umur.
  */
 export async function prosesBulkRun(runId: number, deps: BulkDeps): Promise<void> {
   let run = ambilBulkRun(runId)
@@ -760,50 +986,89 @@ export async function prosesBulkRun(runId: number, deps: BulkDeps): Promise<void
   ).all(run.campaign_id, run.user_id) as VarianBulk[]
   const antrean = pilihVarianBulkRun(semuaVarian)
 
-  // Resume dulu varian yang sedang `generating` milik run ini (kalau ada):
-  // ia tidak masuk `antrean` karena statusnya masih segar.
-  const idBerjalan = run.current_variant_id
-  if (idBerjalan) {
-    const berjalan = semuaVarian.find((v) => v.id === idBerjalan)
-    if (berjalan && berjalan.status === 'generating') {
-      const hasil = await prosesVarianDenganAkhir(runId, berjalan, media, campaign, product, deps)
-      if (hasil === 'berhenti' || hasil === 'cap-habis') return
-    } else {
-      // Varian sudah selesai/gagal/dihapus saat loop mati — bersihkan penanda.
-      simpanCurrent(runId, { current_variant_id: null, current_upstream_job_id: '', current_upstream_account_id: '', current_usage_id: null })
+  // Resume dulu semua job yang masih 'running' di tabel job run ini dan
+  // variannya masih `generating` (loop mati / server restart di tengah
+  // beberapa varian sekaligus). Bila baris job sudah punya job id upstream
+  // -> poll ulang (tanpa submit/potong ulang); bila belum punya job id ->
+  // klaim ulang dari awal (refund potongan lama, reset) di dalam
+  // prosesSatuVarianBulk.
+  const tugas: VarianBulk[] = []
+  const idResume = new Set<number>()
+  for (const job of ambilJobBerjalanBulk(runId)) {
+    const v = semuaVarian.find((x) => x.id === job.variant_id)
+    if (v && v.status === 'generating') {
+      tugas.push(v)
+      idResume.add(v.id)
+    }
+  }
+  // Lalu antrean biasa — lewati varian yang sudah masuk daftar resume
+  // supaya tidak diproses (dan dihitung) dua kali.
+  for (const v of antrean) {
+    if (!idResume.has(v.id)) tugas.push(v)
+  }
+
+  const konkurensi = Math.max(1, Math.floor(deps.konkurensi ?? 2))
+  let indeks = 0
+  let berhenti = false
+  let capHabis = false
+  let melebihiUmur = false
+
+  // Ambil tugas berikutnya untuk satu pekerja. Cek status run tiap kali —
+  // stop / akhir / batas umur menghentikan peluncuran varian baru; varian
+  // yang sudah jalan menyelesaikan jalannya sendiri (gagal + refund bila
+  // berhenti). JS satu thread, jadi indeks++ di sini atomik.
+  const ambilTugasBerikutnya = (): VarianBulk | null => {
+    const r = ambilBulkRun(runId)
+    if (!r || r.status === 'done' || r.status === 'stopped' || r.status === 'failed' || r.status === 'stopping') return null
+    if (Date.now() - (parseWaktuDb(r.created_at) ?? Date.now()) > BULK_MAKS_RUN_MS) {
+      melebihiUmur = true
+      return null
+    }
+    if (indeks >= tugas.length) return null
+    return tugas[indeks++]
+  }
+
+  async function pekerja(): Promise<void> {
+    for (;;) {
+      if (berhenti || capHabis || melebihiUmur) return
+      const item = ambilTugasBerikutnya()
+      if (!item) return
+      // Refresh tiap varian: yang sudah selesai/dihapus di tengah jalan dilewati.
+      const segar = ambilVarian(item.id, ambilBulkRun(runId)?.user_id ?? 0)
+      if (!segar) {
+        tambahLogBulkRun(runId, `Dilewati: varian sudah dihapus`)
+        hitungBulkRun(runId, 'dilewati')
+        continue
+      }
+      if (segar.status === 'done') {
+        tambahLogBulkRun(runId, `Dilewati: ${segar.hook || `#${segar.id}`} — sudah selesai`)
+        hitungBulkRun(runId, 'dilewati')
+        continue
+      }
+      const hasil = await prosesVarianDenganAkhir(runId, segar, media, campaign, product, deps)
+      if (hasil === 'berhenti') {
+        berhenti = true
+        return
+      }
+      if (hasil === 'cap-habis') {
+        capHabis = true
+        return
+      }
     }
   }
 
-  for (let i = 0; i < antrean.length; i++) {
-    // Varian yang sedang berjalan sudah ditangani cabang resume di atas —
-    // jangan proses (dan hitung) dua kali.
-    if (antrean[i].id === idBerjalan) continue
-    run = ambilBulkRun(runId)
-    if (!run || run.status === 'done' || run.status === 'stopped' || run.status === 'failed') return
-    if (run.status === 'stopping') {
-      akhiriBulkRun(runId, 'stopped', 'Antrean dihentikan.')
-      return
-    }
-    if (Date.now() - (parseWaktuDb(run.created_at) ?? Date.now()) > BULK_MAKS_RUN_MS) {
-      akhiriBulkRun(runId, 'failed', 'Antrean melebihi batas 12 jam — dihentikan otomatis. Sisa varian bisa dijalankan lagi.')
-      return
-    }
-    // Refresh tiap varian: yang sudah selesai/dihapus di tengah jalan dilewati.
-    const segar = ambilVarian(antrean[i].id, run.user_id)
-    if (!segar) {
-      tambahLogBulkRun(runId, `Dilewati: varian sudah dihapus`)
-      hitungBulkRun(runId, 'dilewati')
-      continue
-    }
-    if (segar.status === 'done') {
-      tambahLogBulkRun(runId, `Dilewati: ${segar.hook || `#${segar.id}`} — sudah selesai`)
-      hitungBulkRun(runId, 'dilewati')
-      continue
-    }
-    const hasil = await prosesVarianDenganAkhir(runId, segar, media, campaign, product, deps)
-    if (hasil === 'berhenti' || hasil === 'cap-habis') return
-  }
+  await Promise.all(Array.from({ length: konkurensi }, () => pekerja()))
 
+  const runAkhir = ambilBulkRun(runId)
+  if (!runAkhir || runAkhir.status === 'done' || runAkhir.status === 'stopped' || runAkhir.status === 'failed') return
+  if (runAkhir.status === 'stopping') {
+    akhiriBulkRun(runId, 'stopped', 'Antrean dihentikan.')
+    return
+  }
+  if (melebihiUmur) {
+    akhiriBulkRun(runId, 'failed', 'Antrean melebihi batas 12 jam — dihentikan otomatis. Sisa varian bisa dijalankan lagi.')
+    return
+  }
   akhiriBulkRun(runId, 'done', '')
 }
 
@@ -822,11 +1087,14 @@ async function prosesVarianDenganAkhir(
   try {
     const hasil = await prosesSatuVarianBulk(runId, variant, media, campaign, product, deps)
     hitungBulkRun(runId, hasil)
+    if (hasil === 'selesai') tandaiJobBulk(runId, variant.id, 'done')
+    else if (hasil === 'gagal') tandaiJobBulk(runId, variant.id, 'failed')
     return 'lanjut'
   } catch (e: any) {
     if (e instanceof BulkBerhentiError) {
       // Varian yang sedang jalan sudah ditandai gagal + refund di
       // prosesSatuVarianBulk — hitung supaya progres tidak menggantung.
+      tandaiJobBulk(runId, variant.id, 'failed')
       hitungBulkRun(runId, 'gagal')
       akhiriBulkRun(runId, 'stopped', 'Antrean dihentikan.')
       return 'berhenti'
@@ -841,6 +1109,7 @@ async function prosesVarianDenganAkhir(
     try {
       gagalkanVarian(variant.id, ambilBulkRun(runId)?.user_id ?? 0, `Error worker: ${String(e?.message || e).slice(0, 200)}`)
     } catch { /* varian mungkin sudah dihapus */ }
+    tandaiJobBulk(runId, variant.id, 'failed')
     tambahLogBulkRun(runId, `Gagal: ${variant.hook || `#${variant.id}`} — error worker, lanjut varian berikutnya`)
     hitungBulkRun(runId, 'gagal')
     return 'lanjut'

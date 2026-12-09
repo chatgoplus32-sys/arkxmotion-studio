@@ -59,3 +59,60 @@ export function setNexabotSubmitConcurrency(value: unknown): number {
 export function nexabotRealParallelism(): number {
   return serverAccounts().length
 }
+
+// ── Video bulk Affiliate Automation berjalan bersamaan ────────────────────
+//
+// Beda dengan `nexabot_submit_concurrency` di atas (slot antrean PER akun):
+// ini jumlah VARIAN yang diproses bersamaan oleh satu run bulk. Angka
+// efektifnya tetap dibatasi jumlah akun pool — satu akun NexaBot hanya
+// menjalankan satu job — jadi menaikkan angka ini tanpa menambah akun pool
+// tidak menambah video yang benar-benar jalan bersamaan, hanya menambah
+// varian yang menunggu lane. Default 2 (mulai kecil; naikkan ke 3 bila tes
+// live bersih). Urutan prioritas sama: app_settings → env → default.
+
+export const BULK_CONCURRENCY_SETTING = 'nexabot_bulk_concurrency'
+export const BULK_CONCURRENCY_DEFAULT = 2
+const BULK_MIN_CONCURRENCY = 1
+const BULK_MAKS_CONCURRENCY = 20
+
+/** Nilai setelan bulk apa adanya (1..20), tanpa dibatasi pool. */
+export function getNexabotBulkConcurrency(env: NodeJS.ProcessEnv = process.env): number {
+  const row = db
+    .prepare('SELECT value FROM app_settings WHERE key = ?')
+    .get(BULK_CONCURRENCY_SETTING) as { value: string } | undefined
+  const dariDb = Number(row?.value)
+  if (Number.isFinite(dariDb)) {
+    return Math.max(BULK_MIN_CONCURRENCY, Math.min(BULK_MAKS_CONCURRENCY, Math.floor(dariDb)))
+  }
+  const dariEnv = Number(env.NEXABOT_BULK_CONCURRENCY)
+  if (Number.isFinite(dariEnv)) {
+    return Math.max(BULK_MIN_CONCURRENCY, Math.min(BULK_MAKS_CONCURRENCY, Math.floor(dariEnv)))
+  }
+  return BULK_CONCURRENCY_DEFAULT
+}
+
+/**
+ * Simpan batas video bulk bersamaan. Nilai tak valid dilempar sebagai Error
+ * dengan pesan yang menyebut batasnya, sama seperti pengaturan antrean submit.
+ */
+export function setNexabotBulkConcurrency(value: unknown): number {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n < BULK_MIN_CONCURRENCY || n > BULK_MAKS_CONCURRENCY) {
+    throw new Error(`Video bulk bersamaan harus antara ${BULK_MIN_CONCURRENCY} dan ${BULK_MAKS_CONCURRENCY}`)
+  }
+  const concurrency = Math.floor(n)
+  db.prepare(
+    `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`,
+  ).run(BULK_CONCURRENCY_SETTING, String(concurrency))
+  return concurrency
+}
+
+/**
+ * Concurrency bulk yang benar-benar dipakai worker: setelan dibatasi jumlah
+ * akun pool (paling sedikit 1 — pool 0 berarti tidak ada lane sama sekali dan
+ * varian akan gagal lewat cek ketersediaan, bukan menggantung tanpa pekerja).
+ */
+export function bulkConcurrencyEfektif(): number {
+  return Math.min(getNexabotBulkConcurrency(), Math.max(1, nexabotRealParallelism()))
+}

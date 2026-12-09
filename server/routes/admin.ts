@@ -17,7 +17,7 @@ import {
   setAddonFee,
 } from './membership.js'
 import { getNexabotPricing, setNexabotPricing } from './nexabotWallet.js'
-import { getNexabotSubmitQueueConfig, nexabotRealParallelism, setNexabotSubmitConcurrency } from '../lib/nexabotQueueSettings.js'
+import { getNexabotSubmitQueueConfig, nexabotRealParallelism, setNexabotSubmitConcurrency, bulkConcurrencyEfektif, getNexabotBulkConcurrency, setNexabotBulkConcurrency } from '../lib/nexabotQueueSettings.js'
 import {
   getAllProviderPricing,
   setProviderPricing,
@@ -429,6 +429,9 @@ router.get('/nexabot/config', authenticateToken, requireAdmin, (_req: AuthReques
       // tidak mengira menaikkan `concurrency` menambah job yang jalan paralel.
       submit_concurrency: getNexabotSubmitQueueConfig().concurrency,
       akun_pool: nexabotRealParallelism(),
+      // Video bulk bersamaan: setelan apa adanya + angka efektif (dibatasi pool).
+      bulk_concurrency: bulkConcurrencyEfektif(),
+      bulk_concurrency_setting: getNexabotBulkConcurrency(),
     })
   } catch (error) {
     console.error('Get NexaBot pricing error:', error)
@@ -493,12 +496,28 @@ router.patch('/nexabot/config', authenticateToken, requireAdmin, (req: AuthReque
 
 router.patch('/nexabot/queue', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
-    const concurrency = setNexabotSubmitConcurrency((req.body || {}).concurrency)
+    const body = (req.body || {}) as { concurrency?: unknown; bulk_concurrency?: unknown }
+    const pesan: string[] = []
+    let submitConcurrency = getNexabotSubmitQueueConfig().concurrency
+    if (body.concurrency !== undefined) {
+      submitConcurrency = setNexabotSubmitConcurrency(body.concurrency)
+      pesan.push(`Submit bersamaan per akun: ${submitConcurrency}`)
+    }
+    if (body.bulk_concurrency !== undefined) {
+      const bulk = setNexabotBulkConcurrency(body.bulk_concurrency)
+      pesan.push(`Video bulk bersamaan: ${bulk} (efektif ${bulkConcurrencyEfektif()} — dibatasi ${nexabotRealParallelism()} akun di pool)`)
+    }
+    if (pesan.length === 0) {
+      return res.status(400).json({ error: 'Tidak ada pengaturan antrean yang dikirim' })
+    }
+    pesan.push(`job yang benar-benar bisa paralel: ${nexabotRealParallelism()} (sebanyak akun di pool)`)
     res.json({
       ok: true,
-      submit_concurrency: concurrency,
+      submit_concurrency: submitConcurrency,
+      bulk_concurrency: bulkConcurrencyEfektif(),
+      bulk_concurrency_setting: getNexabotBulkConcurrency(),
       akun_pool: nexabotRealParallelism(),
-      message: `Submit bersamaan per akun: ${concurrency} · job yang benar-benar bisa paralel: ${nexabotRealParallelism()} (sebanyak akun di pool)`,
+      message: pesan.join(' · '),
     })
   } catch (error: any) {
     console.error('Set NexaBot queue config error:', error)

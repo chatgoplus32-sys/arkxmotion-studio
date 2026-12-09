@@ -1755,7 +1755,34 @@ db.exec(`
   CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_auto_bulk_run_aktif
     ON affiliate_auto_bulk_run(campaign_id) WHERE status IN ('running', 'stopping');
   CREATE INDEX IF NOT EXISTS idx_affiliate_auto_bulk_run_user ON affiliate_auto_bulk_run(user_id);
+  -- Job per varian untuk antrean bulk paralel (2026-12-09): satu run tidak
+  -- lagi hanya melacak SATU varian in-flight di kolom current_* (itu saling
+  -- menimpa begitu 2+ varian jalan bersamaan). Tiap varian in-flight punya
+  -- barisnya sendiri — resume/stop/refund membaca dari sini.
+  CREATE TABLE IF NOT EXISTS affiliate_auto_bulk_run_job (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES affiliate_auto_bulk_run(id) ON DELETE CASCADE,
+    variant_id INTEGER NOT NULL REFERENCES affiliate_auto_variant(id) ON DELETE CASCADE,
+    upstream_job_id TEXT NOT NULL DEFAULT '',
+    upstream_account_id TEXT NOT NULL DEFAULT '',
+    usage_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'running' CHECK(status IN ('running','done','failed')),
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (run_id, variant_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_affiliate_auto_bulk_run_job_run ON affiliate_auto_bulk_run_job(run_id);
 `)
+// Backfill job per varian dari kolom current_* run yang masih aktif (DB lama
+// dari era sekuensial): INSERT OR IGNORE + UNIQUE (run_id, variant_id)
+// membuatnya idempotent di tiap boot.
+db.prepare(
+  `INSERT OR IGNORE INTO affiliate_auto_bulk_run_job
+     (run_id, variant_id, upstream_job_id, upstream_account_id, usage_id, status)
+   SELECT id, current_variant_id, current_upstream_job_id, current_upstream_account_id, current_usage_id, 'running'
+   FROM affiliate_auto_bulk_run
+   WHERE status IN ('running', 'stopping') AND current_variant_id IS NOT NULL`,
+).run()
 // Foto karakter per campaign (upgrade konsistensi): DB lama belum punya kolomnya.
 const kolomCampaign = db.prepare('PRAGMA table_info(affiliate_auto_campaign)').all() as { name: string }[]
 if (!kolomCampaign.some((c) => c.name === 'character_image_url')) {

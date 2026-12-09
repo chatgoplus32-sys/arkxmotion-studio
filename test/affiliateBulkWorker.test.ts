@@ -15,6 +15,7 @@ import {
   prosesBulkRun,
   bacaBulkRunUntukKlien,
   durasiVideoAffiliate,
+  buatSemaphore,
   BulkRunAktifError,
   type BulkDeps,
   type BulkRunRow,
@@ -45,7 +46,9 @@ function varianDb(id: number) {
   return db.prepare('SELECT * FROM affiliate_auto_variant WHERE id = ?').get(id) as any
 }
 
-/** Stub dependensi worker: semua efek luar dicatat, tidak ada HTTP. */
+/** Stub dependensi worker: semua efek luar dicatat, tidak ada HTTP.
+ *  Konkurensi default 1 (sekuensial) supaya test lama yang mengasumsikan
+ *  urutan tetap berlaku; test paralel meng-override ke 2. */
 function depsStub(overrides: Partial<BulkDeps> = {}) {
   const calls = {
     deduct: 0,
@@ -55,6 +58,7 @@ function depsStub(overrides: Partial<BulkDeps> = {}) {
     unduh: 0,
     simpan: 0,
     media: 0,
+    ketersediaan: 0,
   }
   const deps: BulkDeps = {
     potongSaldo: () => { calls.deduct += 1; return { ok: true, usageId: 9000 + calls.deduct } },
@@ -71,11 +75,21 @@ function depsStub(overrides: Partial<BulkDeps> = {}) {
     simpan: async () => { calls.simpan += 1; return 'https://bucket.test.r2.dev/video.mp4' },
     ambilMedia: async () => { calls.media += 1; return {} },
     cekKelayakanKunci: () => ({ ok: true, reason: 'ok' }),
+    cekKetersediaan: () => { calls.ketersediaan += 1; return { ok: true } },
+    konkurensi: 1,
     tidur: async () => {},
     jedaPollMs: 0,
     maksPollMs: 60_000,
   }
   return { deps: { ...deps, ...overrides }, calls }
+}
+
+/** Seed baris job per varian (sumber kebenaran resume/stop paralel). */
+function seedJobBulk(runId: number, variantId: number, fields: { jobId?: string; accountId?: string; usageId?: number | null } = {}) {
+  db.prepare(
+    `INSERT INTO affiliate_auto_bulk_run_job (run_id, variant_id, upstream_job_id, upstream_account_id, usage_id, status)
+     VALUES (?, ?, ?, ?, ?, 'running')`,
+  ).run(runId, variantId, fields.jobId ?? '', fields.accountId ?? '', fields.usageId ?? null)
 }
 
 test('pilihVarianBulkRun sama dengan varianAntrean frontend', () => {
@@ -256,7 +270,8 @@ test('cap video harian habis: run berakhir tanpa menyentuh varian dan tanpa poto
 test('resume setelah restart: varian generating dengan job id dilanjutkan polling tanpa submit/potong ulang', async () => {
   const { userId, campaignId, ids } = seedCampaign(2)
   const run = buatBulkRun(userId, campaignId, 2)
-  // Simulasikan loop yang mati di tengah varian pertama.
+  // Simulasikan loop yang mati di tengah varian pertama: baris job tercatat
+  // di tabel job (kolom current_* lama ikut ditulis untuk kompatibilitas).
   db.prepare(
     "UPDATE affiliate_auto_variant SET status = 'generating', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
   ).run(ids[0])
@@ -265,6 +280,7 @@ test('resume setelah restart: varian generating dengan job id dilanjutkan pollin
      SET current_variant_id = ?, current_upstream_job_id = 'job-lama', current_upstream_account_id = 'acc-1', current_usage_id = 4242
      WHERE id = ?`,
   ).run(ids[0], run.id)
+  seedJobBulk(run.id, ids[0], { jobId: 'job-lama', accountId: 'acc-1', usageId: 4242 })
   const { deps, calls } = depsStub()
   await prosesBulkRun(run.id, deps)
   const akhir = ambilBulkRun(run.id) as BulkRunRow
@@ -288,6 +304,7 @@ test('resume tanpa job id: potongan lama direfund, varian diproses ulang dari aw
      SET current_variant_id = ?, current_upstream_job_id = '', current_usage_id = 777
      WHERE id = ?`,
   ).run(ids[0], run.id)
+  seedJobBulk(run.id, ids[0], { usageId: 777 })
   const { deps, calls } = depsStub()
   await prosesBulkRun(run.id, deps)
   assert.deepEqual(calls.refund, [777])
@@ -352,4 +369,155 @@ test('frontend memanggil endpoint bulk server dan punya tombol berhenti', () => 
   assert.ok(halaman.includes('hentikanAntrean'), 'tombol berhenti ada')
   // Loop lokal lama sudah tidak ada: tidak ada lagi generateSatuVarian di dalam antrean.
   assert.ok(!halaman.includes('Antrean bulk: semua varian'), 'komentar loop lokal lama terhapus')
+})
+
+test('tabel affiliate_auto_bulk_run_job ada (migrasi paralel)', () => {
+  const tabel = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'affiliate_auto_bulk_run_job'",
+  ).get() as { name?: string } | undefined
+  assert.equal(tabel?.name, 'affiliate_auto_bulk_run_job')
+})
+
+test('paralel: 2 varian jalan bersamaan dengan konkurensi 2 (submit tumpang tindih)', async () => {
+  const { userId, campaignId, ids } = seedCampaign(2)
+  const run = buatBulkRun(userId, campaignId, 2)
+  // Gerbang: submit kedua varian harus tumpang tindih. Kalau worker masih
+  // sekuensial, submit pertama menunggu di gerbang sampai timeout 2 detik
+  // lalu jalan sendiri — maksAktif tetap 1 dan test ini gagal (tanpa hang).
+  let aktifSubmit = 0
+  let maksAktifSubmit = 0
+  let lepasGerbang: (() => void) | null = null
+  const gerbang = new Promise<void>((resolve) => { lepasGerbang = resolve })
+  const { deps, calls } = depsStub({
+    konkurensi: 2,
+    submit: async () => {
+      aktifSubmit += 1
+      maksAktifSubmit = Math.max(maksAktifSubmit, aktifSubmit)
+      if (aktifSubmit >= 2 && lepasGerbang) lepasGerbang()
+      await Promise.race([gerbang, new Promise((r) => setTimeout(r, 2000))])
+      aktifSubmit -= 1
+      calls.submit += 1
+      return { ok: true, upstreamTaskId: `job-par-${calls.submit}`, accountId: 'acc-1', upstreamKind: 'job' }
+    },
+  })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(maksAktifSubmit, 2, 'kedua submit harus tumpang tindih')
+  assert.equal(akhir.status, 'done')
+  assert.equal(akhir.berhasil, 2)
+  assert.equal(calls.deduct, 2)
+  assert.equal(calls.submit, 2)
+  for (const id of ids) assert.equal(varianDb(id).status, 'done')
+})
+
+test('MODEL_BUSY: submit ditolak lane sibuk -> varian menunggu lalu berhasil, tanpa refund', async () => {
+  const { userId, campaignId, ids } = seedCampaign(1)
+  const run = buatBulkRun(userId, campaignId, 1)
+  let submitKe = 0
+  const { deps, calls } = depsStub({
+    submit: async () => {
+      submitKe += 1
+      if (submitKe === 1) {
+        return { ok: false, status: 429, code: 'MODEL_BUSY', error: 'Semua jalur sibuk', retryAfterSeconds: 15 }
+      }
+      return { ok: true, upstreamTaskId: 'job-busy', accountId: 'acc-1', upstreamKind: 'job' }
+    },
+  })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'done')
+  assert.equal(akhir.berhasil, 1)
+  assert.equal(submitKe, 2, 'submit dicoba lagi sesudah MODEL_BUSY')
+  assert.deepEqual(calls.refund, [], 'menunggu lane bukan kegagalan — tidak ada refund')
+  assert.equal(varianDb(ids[0]).status, 'done')
+})
+
+test('pre-check ketersediaan: lane sibuk -> varian menunggu SEBELUM potong saldo', async () => {
+  const { userId, campaignId, ids } = seedCampaign(1)
+  const run = buatBulkRun(userId, campaignId, 1)
+  const urutan: string[] = []
+  let cekKe = 0
+  const { deps, calls } = depsStub({
+    cekKetersediaan: () => {
+      cekKe += 1
+      urutan.push('cek')
+      if (cekKe === 1) return { ok: false, retryAfterSeconds: 15 }
+      return { ok: true }
+    },
+    potongSaldo: () => { urutan.push('deduct'); return { ok: true, usageId: 4242 } },
+  })
+  await prosesBulkRun(run.id, deps)
+  assert.ok(urutan.indexOf('cek') < urutan.indexOf('deduct'), 'cek lane harus mendahului potong saldo')
+  assert.equal(cekKe, 2, 'cek diulang sesudah lane sibuk')
+  assert.equal(urutan.filter((x) => x === 'deduct').length, 1, 'saldo dipotong tepat sekali, sesudah lane bebas')
+  assert.deepEqual(calls.refund, [])
+  assert.equal(varianDb(ids[0]).status, 'done')
+})
+
+test('berhenti paralel: semua varian in-flight gagal + refund, run stopped', async () => {
+  const { userId, campaignId, ids } = seedCampaign(2)
+  const run = buatBulkRun(userId, campaignId, 2)
+  let pollKe = 0
+  const { deps, calls } = depsStub({
+    konkurensi: 2,
+    pollStatus: async () => {
+      pollKe += 1
+      if (pollKe === 1) mintaBerhentiBulkRun(run.id, userId)
+      return { state: 'processing' }
+    },
+  })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'stopped')
+  assert.equal(akhir.selesai, 2)
+  assert.equal(akhir.gagal, 2)
+  assert.equal(calls.submit, 2, 'kedua varian sudah disubmit — keduanya benar-benar in-flight')
+  assert.equal(calls.refund.length, 2, 'kedua varian in-flight direfund')
+  // pollKe boleh 1: varian kedua berhak berhenti di cek loop-top sebelum
+  // poll pertamanya, karena stop sudah diminta saat poll pertama varian 1.
+  assert.ok(pollKe >= 1)
+  for (const id of ids) {
+    assert.equal(varianDb(id).status, 'failed')
+    assert.match(varianDb(id).error, /dihentikan/)
+  }
+})
+
+test('resume paralel: 2 job lama di-re-attach tanpa submit/potong ulang', async () => {
+  const { userId, campaignId, ids } = seedCampaign(2)
+  const run = buatBulkRun(userId, campaignId, 2)
+  for (let i = 0; i < 2; i++) {
+    db.prepare(
+      "UPDATE affiliate_auto_variant SET status = 'generating', updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+    ).run(ids[i])
+    seedJobBulk(run.id, ids[i], { jobId: `job-lama-${i + 1}`, accountId: 'acc-1', usageId: 5000 + i })
+  }
+  const { deps, calls } = depsStub({ konkurensi: 2 })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'done')
+  assert.equal(akhir.berhasil, 2)
+  assert.equal(calls.submit, 0, 'job lama dipoll ulang, bukan disubmit ulang')
+  assert.equal(calls.deduct, 0, 'tidak ada potong ulang')
+  assert.deepEqual(calls.refund, [])
+  for (const id of ids) assert.equal(varianDb(id).status, 'done')
+  const jobSelesai = db.prepare(
+    "SELECT COUNT(*) AS n FROM affiliate_auto_bulk_run_job WHERE run_id = ? AND status = 'done'",
+  ).get(run.id) as { n: number }
+  assert.equal(jobSelesai.n, 2, 'baris job ditandai selesai')
+})
+
+test('buatSemaphore: pemegang bersamaan tidak pernah melebihi batas', async () => {
+  const sem = buatSemaphore(2)
+  let aktif = 0
+  let maks = 0
+  const kerja = async () => {
+    const lepas = await sem.acquire()
+    aktif += 1
+    maks = Math.max(maks, aktif)
+    await new Promise((r) => setTimeout(r, 10))
+    aktif -= 1
+    lepas()
+  }
+  await Promise.all([kerja(), kerja(), kerja(), kerja(), kerja()])
+  assert.equal(maks, 2)
 })
