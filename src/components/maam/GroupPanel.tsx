@@ -111,6 +111,9 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string; text?: string } | null>(null)
   const [attachments, setAttachments] = useState<MaamAttachmentRef[]>([])
   const scrollRef = useRef<HTMLDivElement | null>(null)
+  // Bubble streaming per akun: di mode paralel teks dua agen berselang-seling,
+  // jadi penggabungan harus per-accountId, bukan hanya bubble terakhir.
+  const streamingKeysRef = useRef<Record<string, string>>({})
 
   const pickFiles = async (files: FileList | null) => {
     if (!files) return
@@ -270,7 +273,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     setMessages((prev) => [...prev, { key: `u-${Date.now()}`, kind: 'user', text, at: new Date().toISOString() }])
     setPrompt('')
     const fullPrompt = context.trim() ? `Konteks Bersama:\n${context.trim()}\n\n${text}` : text
-    let streamingKey: string | null = null
+    streamingKeysRef.current = {}
     try {
       const { runId } = await sendGroupMessage(
         Number(groupId), fullPrompt, effWorkflow, hops,
@@ -291,15 +294,17 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           })
         }
         if (e.type === 'text' && e.text) {
+          const streamId = String(accId ?? 'x')
           setMessages((prev) => {
-            const last = prev[prev.length - 1]
-            if (last?.kind === 'agent' && last.accountId === accId && streamingKey === last.key) {
+            const existingKey = streamingKeysRef.current[streamId]
+            const existingIdx = existingKey ? prev.findIndex((m) => m.key === existingKey) : -1
+            if (existingIdx >= 0 && prev[existingIdx]?.kind === 'agent') {
               const copy = [...prev]
-              copy[copy.length - 1] = { ...last, text: last.text + e.text! }
+              copy[existingIdx] = { ...copy[existingIdx]!, text: copy[existingIdx]!.text + e.text! }
               return copy
             }
-            const key = `${runKey}-${accId ?? 'x'}-${prev.length}`
-            streamingKey = key
+            const key = `${runKey}-${streamId}-${prev.length}`
+            streamingKeysRef.current[streamId] = key
             const who = accountOf(accId, e.alias, e.provider)
             return [...prev, {
               key, kind: 'agent' as const, accountId: accId,
@@ -308,7 +313,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           })
         }
         if (e.type === 'error' && e.text) {
-          streamingKey = null
+          delete streamingKeysRef.current[String(accId ?? 'x')]
           const who = accountOf(accId, e.alias, e.provider)
           setMessages((prev) => [...prev, {
             key: `err-${prev.length}-${Date.now()}`, kind: 'error', accountId: accId,

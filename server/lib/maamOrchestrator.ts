@@ -169,6 +169,38 @@ function memberPrompt(prompt: string, account: MaamAccount, member?: { role: str
   return head ? `${head}\n\nTugas dari owner:\n${prompt}` : prompt
 }
 
+/**
+ * Kosakata tugas per peran untuk routing: prompt pengguna berbahasa sehari-hari
+ * ("olah Excel bikin PPT") jarang memuat nama peran persis ("Analis Data"),
+ * sehingga pencocokan mentah selalu jatuh ke fallback anggota pertama.
+ */
+const ROLE_TASK_KEYWORDS: Record<string, string[]> = {
+  programmer: ['kode', 'code', 'coding', 'web', 'aplikasi', 'app', 'website', 'fungsi', 'bug', 'error', 'javascript', 'typescript', 'react', 'python', 'api', 'html', 'css', 'script', 'program'],
+  developer: ['kode', 'code', 'coding', 'web', 'aplikasi', 'app', 'website', 'fungsi', 'bug', 'error', 'javascript', 'typescript', 'react', 'python', 'api', 'html', 'css', 'script', 'program'],
+  frontend: ['ui', 'web', 'react', 'html', 'css', 'javascript', 'tampilan', 'landing'],
+  backend: ['api', 'server', 'database', 'database', 'python', 'kode'],
+  desainer: ['desain', 'design', 'logo', 'ui', 'ux', 'gambar', 'foto', 'visual', 'poster', 'slide', 'presentasi', 'ppt', 'ptt', 'video'],
+  designer: ['desain', 'design', 'logo', 'ui', 'ux', 'gambar', 'foto', 'visual', 'poster', 'slide', 'presentasi', 'ppt', 'ptt', 'video'],
+  'analis data': ['data', 'excel', 'spreadsheet', 'grafik', 'chart', 'laporan', 'statistik', 'analisis', 'analisa', 'presentasi', 'ppt', 'ptt', 'slide', 'csv', 'olah'],
+  'data analyst': ['data', 'excel', 'spreadsheet', 'grafik', 'chart', 'laporan', 'statistik', 'analisis', 'analisa', 'presentasi', 'ppt', 'ptt', 'slide', 'csv', 'olah'],
+  penulis: ['tulis', 'menulis', 'artikel', 'blog', 'seo', 'konten', 'copywriting', 'narasi', 'caption'],
+  peneliti: ['riset', 'research', 'cari', 'bandingkan', 'banding', 'produk', 'harga', 'review', 'analisis', 'sumber'],
+  koordinator: ['semua', 'tim', 'bantu', 'bantuan'],
+  reviewer: ['review', 'periksa', 'cek', 'koreksi', 'evaluasi'],
+  'qa tester': ['test', 'uji', 'testing', 'cek', 'bug', 'kualitas'],
+  qa: ['test', 'uji', 'testing', 'cek', 'bug', 'kualitas'],
+  penerjemah: ['terjemah', 'translate', 'bahasa', 'inggris'],
+  devops: ['deploy', 'server', 'hosting', 'domain', 'ssl', 'pipeline'],
+}
+
+function expandRoleHaystack(roleText: string, baseHaystack: string): string {
+  const extra: string[] = []
+  for (const [keyword, words] of Object.entries(ROLE_TASK_KEYWORDS)) {
+    if (roleText.includes(keyword)) extra.push(...words)
+  }
+  return extra.length ? `${baseHaystack} ${extra.join(' ')}` : baseHaystack
+}
+
 function routeMembers(
   prompt: string,
   members: { account: MaamAccount; role: string; instructions: string }[],
@@ -177,14 +209,19 @@ function routeMembers(
   const words = new Set(prompt.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2))
   const scored = members
     .map((m) => {
-      const haystack = `${m.role} ${m.instructions} ${m.account.role} ${m.account.instructions}`.toLowerCase()
+      const roleText = `${m.role} ${m.account.role}`.toLowerCase()
+      const base = `${roleText} ${m.instructions} ${m.account.instructions}`.toLowerCase()
+      const haystack = expandRoleHaystack(roleText, base)
       let score = 0
       for (const w of words) if (haystack.includes(w)) score++
       return { m, score }
     })
     .filter((s) => s.score > 0)
-  // Tidak ada yang cocok -> hanya anggota pertama (koordinator) yang dipanggil, hemat token.
-  return scored.length > 0 ? scored.map((s) => s.m) : [members[0]!]
+  if (scored.length > 0) return scored.map((s) => s.m)
+  // Tidak ada yang cocok: tim kecil (<=3) ditanya semua — fallback ke satu
+  // anggota pertama terasa seperti error/router rusak. Tim besar tetap
+  // hemat token dengan hanya memanggil koordinator (anggota pertama).
+  return members.length <= 3 ? members : [members[0]!]
 }
 
 async function memberTurn(
