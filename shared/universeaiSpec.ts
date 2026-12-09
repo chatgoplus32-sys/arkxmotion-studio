@@ -10,6 +10,10 @@
 // Fase 4: model musik Suno/cover (Music Studio). Fase 5: HappyWAN 4.0 &
 // Prime dengan harga per detik dari GET /models (per_second): total =
 // harga 2 detik pertama + tarif/detik × (detik tertagih − 2).
+// Audit harga 9 Des 2026 terhadap GET /models live: TANPA MARKUP — semua
+// harga di file ini = harga live apa adanya. Model yang hilang dari
+// /models (maintenance) dibuang dari katalog; model baru live ditambahkan
+// dengan harga live-nya.
 
 export interface UniverseAiModeSpec {
   /** Nilai `mode` upstream. */
@@ -223,16 +227,6 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
       { mode: 'video-to-video', duration: '14', resolution: '480p', price: 5400 },
     ],
   },
-  wan30_premium_spicy: {
-    id: 'wan30_premium_spicy', name: 'WAN 3.0 Premium Spicy', stable: true, promptMax: 20000,
-    durations: ['15', '30'], resolutions: ['480p'], aspects: ASPECTS_2,
-    defaults: { duration: '15', resolution: '480p', aspect: '9:16' }, sendDuration: true,
-    modes: [i2v(1, 10)],
-    prices: [
-      { mode: 'image-to-video', duration: '15', resolution: '480p', price: 13500 },
-      { mode: 'image-to-video', duration: '30', resolution: '480p', price: 27000 },
-    ],
-  },
   kling_40: {
     id: 'kling_40', name: 'Kling 4 Flash', stable: false, promptMax: 20000,
     durations: ['20', '15'], resolutions: ['720p', '1080p'], aspects: ASPECTS_2,
@@ -324,13 +318,6 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
       { mode: 'image-to-video', duration: '30', resolution: '480p', price: 25200 },
       { mode: 'image-to-video', duration: '30', resolution: '720p', price: 27000 },
     ],
-  },
-  wan30_max_spicy: {
-    id: 'wan30_max_spicy', name: 'WAN 3.0 Max Spicy', stable: false, promptMax: 15000,
-    durations: ['20'], resolutions: ['480p'], aspects: ASPECTS_2,
-    defaults: { duration: '20', resolution: '480p', aspect: '9:16' }, sendDuration: true,
-    modes: [i2v(1, 10)],
-    prices: [{ mode: 'image-to-video', duration: '20', resolution: '480p', price: 13500 }],
   },
   mmx_h3_spicy: {
     id: 'mmx_h3_spicy', name: 'Minimax H3 Video', stable: false, promptMax: 5000,
@@ -454,13 +441,6 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     ],
   },
 
-  hq_nano_banana_21: {
-    id: 'hq_nano_banana_21', name: 'Nano Banana 2.1', kind: 'image', stable: false, promptMax: 3000,
-    durations: [], resolutions: [], aspects: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
-    defaults: { duration: '', resolution: '', aspect: '16:9' }, sendDuration: false,
-    modes: [{ value: 'image', label: 'Buat gambar', minImages: 0, maxImages: 10, promptRequired: true }],
-    prices: [{ mode: 'image', duration: '', resolution: '', price: 585 }],
-  },
   hq_seedream_5_pro: {
     id: 'hq_seedream_5_pro', name: 'Seedream 5.0 Pro', kind: 'image', stable: false, promptMax: 3000,
     durations: [], resolutions: [], aspects: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
@@ -560,6 +540,33 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
       { resolution: '720p', first: 10800, per: 2700 },
       { resolution: '1080p', first: 16200, per: 5400 },
     ], 'video-to-video'),
+  },
+
+  kling_mc_30_std: {
+    id: 'kling_mc_30_std', name: 'Kling MC 3.0 Std', stable: false, promptMax: 2000,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['720p'], aspects: ['auto'],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '720p', aspect: 'auto' }, sendDuration: false,
+    modes: [motionMode()],
+    prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '720p', price: 3150 }],
+  },
+  kling_mc_30_pro: {
+    id: 'kling_mc_30_pro', name: 'Kling MC 3.0 Pro', stable: false, promptMax: 2000,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['1080p'], aspects: ['auto'],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '1080p', aspect: 'auto' }, sendDuration: false,
+    modes: [motionMode()],
+    prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '1080p', price: 3600 }],
+  },
+  hq_seedream_55: {
+    id: 'hq_seedream_55', name: 'Seedream 5.5', kind: 'image', stable: false, promptMax: 5000,
+    durations: [], resolutions: ['1K', '1.5K', '2K'],
+    aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '2:3', '3:2', '21:9', 'auto'],
+    defaults: { duration: '', resolution: '1K', aspect: '9:16' }, sendDuration: false,
+    modes: [{ value: 'image', label: 'Buat gambar', minImages: 0, maxImages: 10, promptRequired: true }],
+    prices: [
+      { mode: 'image', duration: '', resolution: '1K', price: 1170 },
+      { mode: 'image', duration: '', resolution: '1.5K', price: 1530 },
+      { mode: 'image', duration: '', resolution: '2K', price: 1980 },
+    ],
   },
 
 }
