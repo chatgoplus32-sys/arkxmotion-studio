@@ -15,6 +15,7 @@ import {
   updateMaamAccountRole,
   type MaamAttachmentRef,
   type MaamGroup,
+  type MaamGroupMessage,
   type MaamStateAccount,
 } from '@/lib/maam'
 import { ChatText } from './ChatText'
@@ -181,22 +182,21 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     }
   }
 
+  const toChatMsgs = (msgs: MaamGroupMessage[]): ChatMsg[] => msgs.map((m) => {
+    if (m.role === 'user') return { key: `h${m.id}`, kind: 'user' as const, text: m.text, at: m.createdAt }
+    const who = accountOf(m.accountId ?? undefined)
+    return {
+      key: `h${m.id}`, kind: 'agent' as const, accountId: m.accountId ?? undefined,
+      alias: who.alias, provider: who.provider, text: m.text, at: m.createdAt,
+    }
+  })
+
   // Riwayat grup dimuat dari server setiap kali grup dipilih.
   useEffect(() => {
     if (!groupId) { setMessages([]); setTypingIds([]); return }
     let alive = true
     listMaamGroupMessages(Number(groupId))
-      .then((msgs) => {
-        if (!alive) return
-        setMessages(msgs.map((m) => {
-          if (m.role === 'user') return { key: `h${m.id}`, kind: 'user' as const, text: m.text, at: m.createdAt }
-          const who = accountOf(m.accountId ?? undefined)
-          return {
-            key: `h${m.id}`, kind: 'agent' as const, accountId: m.accountId ?? undefined,
-            alias: who.alias, provider: who.provider, text: m.text, at: m.createdAt,
-          }
-        }))
-      })
+      .then((msgs) => { if (alive) setMessages(toChatMsgs(msgs)) })
       .catch(() => { /* riwayat gagal dimuat — percakapan live tetap jalan */ })
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -317,6 +317,12 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         }
         if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId, text: e.text })
       })
+      // Selaraskan dengan riwayat tersimpan di server: menutup celah event
+      // yang terlewat bila koneksi sempat putus di tengah jalan.
+      try {
+        const hist = await listMaamGroupMessages(Number(groupId))
+        if (hist.length > 0) setMessages(toChatMsgs(hist))
+      } catch { /* tampilkan versi live apa adanya */ }
       setAttachments([])
     } catch (e) {
       setMessages((prev) => [...prev, {
@@ -476,8 +482,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           <button
             type="button"
             aria-label="Kembali ke daftar grup"
-            onClick={() => { setGroupId(''); setTarget('all') }}
-            disabled={!groupId}
+            onClick={() => { setGroupId(''); setTarget('all'); setQueued(''); setPendingApproval(null); setStatusByAccount({}) }}
+            disabled={!groupId || busy}
             className="rounded-full border border-border p-2 transition hover:bg-accent disabled:opacity-40"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -530,10 +536,15 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         <div className="px-3 pt-3">
           <select
             value={groupId}
+            disabled={busy}
             onChange={(e) => {
               const next = e.target.value ? Number(e.target.value) : ''
               setGroupId(next)
               setTarget('all')
+              setQueued('')
+              setPendingApproval(null)
+              setStatusByAccount({})
+              setTypingIds([])
               const g = groups.find((x) => x.id === next)
               if (g) setWorkflow(g.workflow)
             }}

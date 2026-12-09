@@ -30,10 +30,45 @@ export function formatQuotaReset(
   return quota.plan_subtext?.trim() ? quota.plan_subtext.trim() : null
 }
 
+function clampPercent(v: number): number {
+  return Math.max(0, Math.min(100, Math.round(v)))
+}
+
+/**
+ * Persen terpakai dari berbagai bentuk kuota provider:
+ * Muse memakai plan_used_percent; Hark/Cue/Xiaodou menyimpan bentuk
+ * mentah upstream ({daily:{used,limit}}, {total,used}, dst) yang sebelumnya
+ * tampil kosong di daftar akun.
+ */
+export function quotaUsedPercent(quota: MaamQuotaDetail | null | undefined): number | null {
+  if (!quota || typeof quota !== 'object') return null
+  const q = quota as unknown as Record<string, any>
+  if (typeof q.plan_used_percent === 'number' && Number.isFinite(q.plan_used_percent)) {
+    return clampPercent(q.plan_used_percent)
+  }
+  const pairs: Array<[unknown, unknown]> = [
+    [q.daily?.used, q.daily?.limit],
+    [q.pool?.used, q.pool?.limit],
+    [q.monthly?.used, q.monthly?.limit],
+    [q.quota?.used, q.quota?.total],
+    [q.usage?.used, q.usage?.limit],
+    [q.used, q.total],
+    [q.used, q.limit],
+  ]
+  for (const [used, limit] of pairs) {
+    if (typeof used === 'number' && typeof limit === 'number' && Number.isFinite(used) && Number.isFinite(limit) && limit > 0) {
+      return clampPercent((used / limit) * 100)
+    }
+  }
+  if (typeof q.percent_used === 'number' && Number.isFinite(q.percent_used)) return clampPercent(q.percent_used)
+  if (typeof q.percentUsed === 'number' && Number.isFinite(q.percentUsed)) return clampPercent(q.percentUsed)
+  return null
+}
+
 /** Sisa kuota paket dalam persen (100 - terpakai), atau null bila tak diketahui. */
 export function quotaRemainingPercent(quota: MaamQuotaDetail | null | undefined): number | null {
-  if (!quota || typeof quota.plan_used_percent !== 'number') return null
-  return Math.max(0, Math.min(100, 100 - quota.plan_used_percent))
+  const used = quotaUsedPercent(quota)
+  return used === null ? null : Math.max(0, Math.min(100, 100 - used))
 }
 
 /** Konversi satuan label EN ke singkatan ID: B(billion) -> M(miliar), M(million) -> jt, K -> rb. */

@@ -36,13 +36,69 @@ function withAttachments(prompt: string, attachments?: { name: string; url: stri
   return `${prompt}\n\n[Lampiran dari owner:]\n${list}`
 }
 
-const listeners = new Map<string, Set<(e: MaamEvent) => void>>()
+interface RunSubscriber {
+  cb: (e: MaamEvent) => void
+  queue: MaamEvent[]
+  scheduled: boolean
+}
+
+const listeners = new Map<string, Set<RunSubscriber>>()
 const finishedRuns = new Set<string>()
 const runOwners = new Map<string, number>()
 
+function flushSubscriber(runId: string, sub: RunSubscriber): void {
+  if (sub.scheduled) return
+  sub.scheduled = true
+  queueMicrotask(() => {
+    sub.scheduled = false
+    const set = listeners.get(runId)
+    while (sub.queue.length > 0) {
+      if (!set?.has(sub)) { sub.queue.length = 0; return }
+      const ev = sub.queue.shift()!
+      try {
+        sub.cb(ev)
+      } catch {
+        set.delete(sub)
+        sub.queue.length = 0
+        return
+      }
+    }
+  })
+}
+/**
+ * Buffer event per run (dengan nomor urut) agar subscriber yang bergabung
+ * terlambat / menyambung ulang setelah putus menerima ulang event yang
+ * terlewat — tanpa ini, reconnect hanya menerima event mendatang dan
+ * ekor balasan bisa hilang dari UI.
+ */
+const runEvents = new Map<string, MaamEvent[]>()
+const runSeq = new Map<string, number>()
+const MAX_EVENTS_PER_RUN = 1000
+const RUN_RETENTION_MS = 10 * 60_000
+
 function emit(runId: string, event: MaamEvent): void {
-  if (event.type === 'done') finishedRuns.add(runId)
-  for (const cb of listeners.get(runId) || []) cb(event)
+  const seq = (runSeq.get(runId) || 0) + 1
+  runSeq.set(runId, seq)
+  const stamped: MaamEvent = { ...event, seq }
+  const buf = runEvents.get(runId) || []
+  buf.push(stamped)
+  if (buf.length > MAX_EVENTS_PER_RUN) buf.splice(0, buf.length - MAX_EVENTS_PER_RUN)
+  runEvents.set(runId, buf)
+  if (event.type === 'done') {
+    finishedRuns.add(runId)
+    const timer = setTimeout(() => {
+      runEvents.delete(runId)
+      runSeq.delete(runId)
+      finishedRuns.delete(runId)
+      runOwners.delete(runId)
+      listeners.delete(runId)
+    }, RUN_RETENTION_MS)
+    if (typeof timer.unref === 'function') timer.unref()
+  }
+  for (const sub of [...(listeners.get(runId) || [])]) {
+    sub.queue.push(stamped)
+    flushSubscriber(runId, sub)
+  }
 }
 
 export function subscribeRun(
@@ -54,13 +110,19 @@ export function subscribeRun(
   if (userId !== undefined && owner !== undefined && owner !== userId) {
     throw new Error('forbidden')
   }
-  const set = listeners.get(runId) || new Set()
-  set.add(cb)
+  const set = listeners.get(runId) || new Set<RunSubscriber>()
+  const snapshot = [...(runEvents.get(runId) || [])]
+  const sub: RunSubscriber = { cb, queue: snapshot, scheduled: false }
+  set.add(sub)
   listeners.set(runId, set)
-  if (finishedRuns.has(runId) || owner === undefined) {
-    setImmediate(() => cb({ type: 'done', at: Date.now() }))
+  // Putar ulang event yang sudah terjadi sebelum subscriber ini bergabung.
+  // Pengiriman lewat microtask (bukan sinkron di dalam subscribeRun) agar
+  // pemanggil sempat memegang handle unsubscribe sebelum callback pertama.
+  if (!snapshot.some((e) => e.type === 'done') && (finishedRuns.has(runId) || owner === undefined)) {
+    sub.queue.push({ type: 'done', at: Date.now() })
   }
-  return () => { set.delete(cb) }
+  flushSubscriber(runId, sub)
+  return () => { set.delete(sub); sub.queue.length = 0 }
 }
 
 function groupOf(userId: number, groupId: number): GroupRecord {
@@ -94,6 +156,8 @@ interface PendingApproval {
 }
 
 const pendingApprovals = new Map<string, PendingApproval>()
+/** Batas menunggu keputusan approval dari pengguna sebelum ditolak otomatis. */
+export const APPROVAL_TIMEOUT_MS = 5 * 60_000
 
 function memberPrompt(prompt: string, account: MaamAccount, member?: { role: string; instructions: string }): string {
   const role = (member?.role || account.role || '').trim()
@@ -144,9 +208,11 @@ async function memberTurn(
   })
   for (let round = 0; round < 5; round++) {
     let approvalDecision: Promise<'approve' | 'reject'> | null = null
+    let pendingApprovalId: string | null = null
     for await (const event of protocol.send(account, creds, { prompt: currentPrompt, attachments })) {
       if (event.type === 'approval' && event.approvalId) {
         const approvalId = event.approvalId
+        pendingApprovalId = approvalId
         // Daftarkan approval SEBELUM emit agar resolve dari subscriber tidak race.
         approvalDecision = new Promise<'approve' | 'reject'>((resolve) => {
           pendingApprovals.set(`${runId}:${approvalId}`, { account, creds, protocol, resolve })
@@ -159,7 +225,25 @@ async function memberTurn(
       if (event.type === 'text' && event.text) text += event.text
     }
     if (!approvalDecision) return text
-    const decision = await approvalDecision
+    // Approval yang tidak dijawab jangan menggantung run selamanya:
+    // setelah batas waktu, tolak otomatis di provider dan lanjutkan.
+    let timeoutTimer: NodeJS.Timeout | undefined
+    const timedOut = new Promise<'timeout'>((resolve) => {
+      timeoutTimer = setTimeout(() => resolve('timeout'), APPROVAL_TIMEOUT_MS)
+    })
+    const outcome = await Promise.race([approvalDecision, timedOut])
+    if (timeoutTimer) clearTimeout(timeoutTimer)
+    if (pendingApprovalId) pendingApprovals.delete(`${runId}:${pendingApprovalId}`)
+    let decision: 'approve' | 'reject'
+    if (outcome === 'timeout') {
+      decision = 'reject'
+      if (pendingApprovalId) {
+        try { await protocol.resolveApproval(account, creds, pendingApprovalId, 'reject') } catch { /* abaikan */ }
+      }
+      emit(runId, tag({ type: 'status', text: 'Approval tidak dijawab — ditolak otomatis', at: Date.now() }))
+    } else {
+      decision = outcome
+    }
     currentPrompt = `${prompt}\n[Lanjutkan setelah approval: ${decision}]`
   }
   return text
