@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, validasiDaftarVarian, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
 import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateCcw, Sparkles, Trash2, Video, X } from 'lucide-react'
@@ -24,7 +24,11 @@ interface Product { id: number; url: string; marketplace: string; name: string; 
 interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; video_duration?: number; product_name?: string; product_image_url?: string; variant_count?: number }
 interface Variant { id: number; campaign_id: number; hook: string; script: string; cta: string; caption: string; hashtags: string; video_prompt: string; status: string; result_url: string; error: string; updated_at?: string }
 interface BulkRun { id: number; status: string; total: number; selesai: number; berhasil: number; gagal: number; log_lines: string[]; error: string }
-interface Summary { products: number; campaigns: number; variants: number; done: number; failed: number; generating: number }
+interface Summary { products: number; campaigns: number; variants: number; done: number; failed: number; generating: number; scriptHariIni?: number; scriptCap?: number; videoHariIni?: number; videoCap?: number }
+
+/** Satu panggilan Gemini maksimal sekian varian — massal dipecah per chunk ini. */
+const VARIAN_PER_PANGGILAN_SCRIPT = 10
+const MAKS_VARIAN_PER_HARI = 100
 
 const STYLES = ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']
 const inputCls = 'w-full rounded-lg border border-border bg-background px-3 py-2 text-sm'
@@ -265,65 +269,86 @@ export default function AffiliateAutomationPage() {
     } catch (e: any) { toast(e.message || 'Gagal mengubah durasi video', 'error') }
   }
 
-  // Script bulk via Gemini relay yang sama dengan ARKX Animasi.
+  // Script massal via Gemini relay yang sama dengan ARKX Animasi.
+  // Dipecah per VARIAN_PER_PANGGILAN_SCRIPT varian: satu panggilan besar
+  // rawan JSON terpotong/timeout dan satu varian tidak lengkap menggagalkan
+  // seluruh batch. Varian tidak lengkap per chunk dilewati (dilaporkan),
+  // chunk yang valid tetap tersimpan.
   const generateScript = async () => {
     const camp = campaigns.find((c) => c.id === campaignId)
     const prod = products.find((p) => p.id === camp?.product_id)
     if (!camp || !prod || !token || busyRef.current) return
-    const jumlah = Math.min(30, Math.max(1, Math.floor(count) || 1))
-    aturBusy('script'); setStatus(`Membuat ${jumlah} varian script…`)
-    try {
-      const schema = {
-        type: 'OBJECT',
-        properties: {
-          variants: {
-            type: 'ARRAY',
-            items: {
-              type: 'OBJECT',
-              properties: {
-                hook: { type: 'STRING' }, script: { type: 'STRING' }, cta: { type: 'STRING' },
-                caption: { type: 'STRING' }, hashtags: { type: 'STRING' }, video_prompt: { type: 'STRING' },
-              },
-              required: ['hook', 'script', 'cta', 'caption', 'hashtags', 'video_prompt'],
+    const sisaKuota = summary?.scriptCap != null && summary?.scriptHariIni != null
+      ? Math.max(0, summary.scriptCap - summary.scriptHariIni)
+      : MAKS_VARIAN_PER_HARI
+    if (sisaKuota <= 0) {
+      toast(`Kuota script hari ini habis (maks ${summary?.scriptCap ?? MAKS_VARIAN_PER_HARI}/hari). Coba lagi besok.`, 'error')
+      return
+    }
+    const jumlah = Math.min(MAKS_VARIAN_PER_HARI, sisaKuota, Math.max(1, Math.floor(count) || 1))
+    const schema = {
+      type: 'OBJECT',
+      properties: {
+        variants: {
+          type: 'ARRAY',
+          items: {
+            type: 'OBJECT',
+            properties: {
+              hook: { type: 'STRING' }, script: { type: 'STRING' }, cta: { type: 'STRING' },
+              caption: { type: 'STRING' }, hashtags: { type: 'STRING' }, video_prompt: { type: 'STRING' },
             },
+            required: ['hook', 'script', 'cta', 'caption', 'hashtags', 'video_prompt'],
           },
         },
-        required: ['variants'],
+      },
+      required: ['variants'],
+    }
+    aturBusy('script')
+    let tersimpan = 0
+    let dilewati = 0
+    try {
+      for (let mulai = 0; mulai < jumlah; mulai += VARIAN_PER_PANGGILAN_SCRIPT) {
+        const ukuranChunk = Math.min(VARIAN_PER_PANGGILAN_SCRIPT, jumlah - mulai)
+        setStatus(`Membuat varian script ${mulai + 1}-${mulai + ukuranChunk} dari ${jumlah}…`)
+        const prompt = [
+          `Buat ${ukuranChunk} variasi konten affiliate gaya "${camp.style}" dalam bahasa ${camp.language}.`,
+          `Produk: ${prod.name}. Deskripsi: ${prod.description || '-'}. Harga: ${prod.price || '-'}. Kategori: ${prod.category || '-'}.`,
+          `Target audiens: ${camp.audience || 'umum'}. Catatan karakter: ${camp.character_note || '-'}.`,
+          'Setiap varian: hook 1 kalimat, script voiceover maksimal ' +
+          `${maksKataScriptAffiliate(durasiVideoAffiliate(camp.video_duration))} kata ` +
+          `(video ${durasiVideoAffiliate(camp.video_duration)} detik — script harus cukup panjang untuk mengisi seluruh durasi), ` +
+          'cta, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 yang menampilkan produk.',
+          'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural, tiap varian berbeda sudutnya.',
+        ].join('\n')
+        const res = await fetch('/api/public/studio-ai/v1beta/models/gemini-3.1-flash-lite:generateContent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            systemInstruction: { parts: [{ text: 'Kamu penulis konten affiliate. Output JSON sesuai skema.' }] },
+            generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.8 },
+          }),
+          signal: AbortSignal.timeout(90000),
+        })
+        const hasil = await res.json().catch(() => null)
+        if (!res.ok) throw new Error(hasil?.error?.message || `Gemini HTTP ${res.status}`)
+        const teks = (hasil.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || '').join('')
+        const parsed = JSON.parse(teks)
+        const mentah = (Array.isArray(parsed.variants) ? parsed.variants : []).slice(0, ukuranChunk)
+        const daftar = mentah.filter((v: any) => !varianScriptTidakLengkap(v || {}))
+        dilewati += mentah.length - daftar.length
+        if (!daftar.length) continue
+        const data = await api(`/campaigns/${camp.id}/scripts`, { method: 'POST', body: JSON.stringify({ count: ukuranChunk, style: camp.style, variants: daftar }) })
+        tersimpan += Array.isArray(data.variants) ? data.variants.length : daftar.length
       }
-      const prompt = [
-        `Buat ${jumlah} variasi konten affiliate gaya "${camp.style}" dalam bahasa ${camp.language}.`,
-        `Produk: ${prod.name}. Deskripsi: ${prod.description || '-'}. Harga: ${prod.price || '-'}. Kategori: ${prod.category || '-'}.`,
-        `Target audiens: ${camp.audience || 'umum'}. Catatan karakter: ${camp.character_note || '-'}.`,
-        'Setiap varian: hook 1 kalimat, script voiceover maksimal ' +
-        `${maksKataScriptAffiliate(durasiVideoAffiliate(camp.video_duration))} kata ` +
-        `(video ${durasiVideoAffiliate(camp.video_duration)} detik — script harus cukup panjang untuk mengisi seluruh durasi), ` +
-        'cta, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 yang menampilkan produk.',
-        'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural, tiap varian berbeda sudutnya.',
-      ].join('\n')
-      const res = await fetch('/api/public/studio-ai/v1beta/models/gemini-3.1-flash-lite:generateContent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          systemInstruction: { parts: [{ text: 'Kamu penulis konten affiliate. Output JSON sesuai skema.' }] },
-          generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.8 },
-        }),
-        signal: AbortSignal.timeout(90000),
-      })
-      const hasil = await res.json().catch(() => null)
-      if (!res.ok) throw new Error(hasil?.error?.message || `Gemini HTTP ${res.status}`)
-      const teks = (hasil.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || '').join('')
-      const parsed = JSON.parse(teks)
-      const daftar = (Array.isArray(parsed.variants) ? parsed.variants : []).slice(0, jumlah)
-      if (!daftar.length) throw new Error('AI tidak mengembalikan varian')
-      // Tolak varian kosong sebelum disimpan — server juga menolaknya, tapi
-      // pesan di sini menyebut varian ke berapa supaya langsung ketahuan.
-      const tidakLengkap = validasiDaftarVarian(daftar)
-      if (tidakLengkap) throw new Error(`Hasil AI tidak lengkap — ${tidakLengkap}. Coba generate ulang.`)
-      await api(`/campaigns/${camp.id}/scripts`, { method: 'POST', body: JSON.stringify({ count: jumlah, style: camp.style, variants: daftar }) })
-      toast(`${daftar.length} varian script tersimpan`, 'success')
+      if (!tersimpan) throw new Error('AI tidak mengembalikan varian yang lengkap. Coba generate ulang dengan jumlah lebih kecil.')
+      toast(`${tersimpan} varian script tersimpan${dilewati ? ` (${dilewati} dilewati karena tidak lengkap)` : ''}`, 'success')
       await muat(); await muatVarian(camp.id)
-    } catch (e: any) { toast(e.message || 'Generate script gagal', 'error') }
+    } catch (e: any) {
+      toast(`${e.message || 'Generate script gagal'}${tersimpan ? ` — ${tersimpan} varian yang sudah jadi tetap tersimpan.` : ''}`, 'error')
+      await muat()
+      if (campaignId) { try { await muatVarian(campaignId) } catch { /* abaikan */ } }
+    }
     finally { aturBusy(''); setStatus('') }
   }
 
@@ -548,6 +573,14 @@ export default function AffiliateAutomationPage() {
     toast('Caption tersalin', 'success')
   }
 
+  const sisaScriptHariIni = summary?.scriptCap != null && summary?.scriptHariIni != null
+    ? Math.max(0, summary.scriptCap - summary.scriptHariIni)
+    : null
+  const sisaVideoHariIni = summary?.videoCap != null && summary?.videoHariIni != null
+    ? Math.max(0, summary.videoCap - summary.videoHariIni)
+    : null
+  const maksJumlahVarian = Math.min(MAKS_VARIAN_PER_HARI, sisaScriptHariIni ?? MAKS_VARIAN_PER_HARI)
+
   return (
     <PageContent>
       <PageHeader eyebrow="ARKX AFFILIATE AUTOMATION" title="Affiliate" highlight="Automation"
@@ -673,8 +706,13 @@ export default function AffiliateAutomationPage() {
           )
         })()}
         <div className="flex flex-wrap items-end gap-3 mb-4">
-          <div><Label>Jumlah varian (1-30)</Label>
-            <Input type="number" min={1} max={30} value={count} onChange={(e) => setCount(Number(e.target.value))} className="w-28" /></div>
+          <div><Label>Jumlah varian (1-{maksJumlahVarian})</Label>
+            <Input type="number" min={1} max={Math.max(1, maksJumlahVarian)} value={count} onChange={(e) => setCount(Number(e.target.value))} className="w-28" />
+            {(sisaScriptHariIni != null || sisaVideoHariIni != null) && (
+              <p className="text-xs text-muted-foreground mt-1">
+                Kuota hari ini:{sisaScriptHariIni != null ? ` script ${sisaScriptHariIni} tersisa` : ''}{sisaVideoHariIni != null ? ` · video ${sisaVideoHariIni} tersisa` : ''}
+              </p>
+            )}</div>
           {campaignId && (() => {
             const camp = campaigns.find((c) => c.id === campaignId)
             if (!camp) return null
@@ -686,7 +724,7 @@ export default function AffiliateAutomationPage() {
                 </select></div>
             )
           })()}
-          <Button onClick={generateScript} disabled={!campaignId || !!busy}>
+          <Button onClick={generateScript} disabled={!campaignId || !!busy || maksJumlahVarian <= 0}>
             {busy === 'script' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Generate script AI
           </Button>
           {!campaignId && <span className="text-xs text-muted-foreground">Pilih campaign dulu.</span>}

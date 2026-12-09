@@ -131,8 +131,12 @@ function campaignMilik(userId: number, id: number) {
 // Ditegakkan di server; frontend hanya menampilkan pesan error lewat toast.
 export const MAKS_PRODUK_PER_USER = 50
 export const MAKS_CAMPAIGN_PER_PRODUK = 10
-export const MAKS_SCRIPT_PER_HARI = 20
-export const MAKS_VIDEO_PER_HARI = 30
+// Generate massal: batas harian dinaikkan dari 20 script / 30 video agar
+// satu campaign bisa digenerate banyak sekaligus. Script tetap dibatasi
+// pemakaian relay studio-ai per panggilan di sisi lain; video non-admin
+// tetap terpotong saldo per video.
+export const MAKS_SCRIPT_PER_HARI = 100
+export const MAKS_VIDEO_PER_HARI = 100
 
 /** Parameter query yang tidak mengubah produknya — dibuang saat membandingkan
  *  URL produk supaya link yang sama dengan embel-embel tracking berbeda
@@ -260,6 +264,10 @@ router.get('/summary', authenticateToken, (req: AuthRequest, res: Response) => {
     done: hitung("SELECT COUNT(*) n FROM affiliate_auto_variant WHERE user_id = ? AND status = 'done'"),
     failed: hitung("SELECT COUNT(*) n FROM affiliate_auto_variant WHERE user_id = ? AND status = 'failed'"),
     generating: hitung("SELECT COUNT(*) n FROM affiliate_auto_variant WHERE user_id = ? AND status IN ('queued','generating')"),
+    scriptHariIni: hitungScriptHariIni(userId),
+    scriptCap: MAKS_SCRIPT_PER_HARI,
+    videoHariIni: hitungVideoHariIni(userId),
+    videoCap: MAKS_VIDEO_PER_HARI,
   })
 })
 

@@ -115,16 +115,20 @@ function buatScript(i: number): Record<string, string> {
 test('P1-1: hapus varian tidak mengembalikan kuota script harian', async () => {
   const { userId, token } = seedUser('user')
   const { campaignId } = seedCampaign(userId)
-  const duaPuluh = Array.from({ length: 20 }, (_, i) => buatScript(i + 1))
+  const seratus = Array.from({ length: 100 }, (_, i) => buatScript(i + 1))
 
-  const simpan = await api('POST', `/api/affiliate-auto/campaigns/${campaignId}/scripts`, token, { count: 20, variants: duaPuluh })
-  assert.equal(simpan.status, 201, JSON.stringify(simpan.data))
-  assert.equal(simpan.data.variants.length, 20)
-  assert.equal(hitungScriptHariIni(userId), 20)
+  // Endpoint membatasi 30 varian per panggilan — simpan dalam beberapa batch.
+  for (let mulai = 0; mulai < seratus.length; mulai += 25) {
+    const batch = seratus.slice(mulai, mulai + 25)
+    const simpan = await api('POST', `/api/affiliate-auto/campaigns/${campaignId}/scripts`, token, { count: batch.length, variants: batch })
+    assert.equal(simpan.status, 201, JSON.stringify(simpan.data))
+    assert.equal(simpan.data.variants.length, batch.length)
+  }
+  assert.equal(hitungScriptHariIni(userId), 100)
 
   // Hapus SEMUA varian lewat API, seperti yang dilakukan user di UI.
   const daftar = await api('GET', `/api/affiliate-auto/campaigns/${campaignId}/variants`, token)
-  assert.equal(daftar.data.variants.length, 20)
+  assert.equal(daftar.data.variants.length, 100)
   for (const v of daftar.data.variants) {
     const hapus = await api('DELETE', `/api/affiliate-auto/variants/${v.id}`, token)
     assert.equal(hapus.status, 200, JSON.stringify(hapus.data))
@@ -132,10 +136,10 @@ test('P1-1: hapus varian tidak mengembalikan kuota script harian', async () => {
   assert.equal((await api('GET', `/api/affiliate-auto/campaigns/${campaignId}/variants`, token)).data.variants.length, 0)
 
   // Kuota tetap tercatat — buat 1 lagi harus ditolak 429.
-  assert.equal(hitungScriptHariIni(userId), 20)
-  const lagi = await api('POST', `/api/affiliate-auto/campaigns/${campaignId}/scripts`, token, { count: 1, variants: [buatScript(21)] })
+  assert.equal(hitungScriptHariIni(userId), 100)
+  const lagi = await api('POST', `/api/affiliate-auto/campaigns/${campaignId}/scripts`, token, { count: 1, variants: [buatScript(101)] })
   assert.equal(lagi.status, 429, JSON.stringify(lagi.data))
-  assert.match(lagi.data.error || '', /maks 20 varian per hari/)
+  assert.match(lagi.data.error || '', /maks 100 varian per hari/)
 })
 
 // ── P1-2 ───────────────────────────────────────────────────────────────────
