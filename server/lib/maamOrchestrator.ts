@@ -244,44 +244,43 @@ async function memberTurn(
     ...event, accountId: account.id, alias: account.alias, provider: account.provider,
   })
   for (let round = 0; round < 5; round++) {
-    let approvalDecision: Promise<'approve' | 'reject'> | null = null
-    let pendingApprovalId: string | null = null
+    let sawApproval = false
+    let lastDecision: 'approve' | 'reject' = 'reject'
     for await (const event of protocol.send(account, creds, { prompt: currentPrompt, attachments })) {
       if (event.type === 'approval' && event.approvalId) {
         const approvalId = event.approvalId
-        pendingApprovalId = approvalId
+        sawApproval = true
         // Daftarkan approval SEBELUM emit agar resolve dari subscriber tidak race.
-        approvalDecision = new Promise<'approve' | 'reject'>((resolve) => {
+        // Tunggu keputusan DI DALAM loop: generator provider tetap hidup
+        // (stream yang sama dilanjutkan) — tidak ditutup lalu dibuka baru.
+        const approvalDecision = new Promise<'approve' | 'reject'>((resolve) => {
           pendingApprovals.set(`${runId}:${approvalId}`, { account, creds, protocol, resolve })
         })
         emit(runId, tag(event))
-        break
+        let timeoutTimer: NodeJS.Timeout | undefined
+        const timedOut = new Promise<'timeout'>((resolve) => {
+          timeoutTimer = setTimeout(() => resolve('timeout'), APPROVAL_TIMEOUT_MS)
+        })
+        const outcome = await Promise.race([approvalDecision, timedOut])
+        if (timeoutTimer) clearTimeout(timeoutTimer)
+        pendingApprovals.delete(`${runId}:${approvalId}`)
+        if (outcome === 'timeout') {
+          lastDecision = 'reject'
+          try { await protocol.resolveApproval(account, creds, approvalId, 'reject') } catch { /* abaikan */ }
+          emit(runId, tag({ type: 'status', text: 'Approval tidak dijawab — ditolak otomatis', at: Date.now() }))
+        } else {
+          lastDecision = outcome
+        }
+        continue
       }
       // `done` dari adapter menandai satu member, bukan akhir run — jangan diteruskan.
       if (event.type !== 'done') emit(runId, tag(event))
       if (event.type === 'text' && event.text) text += event.text
     }
-    if (!approvalDecision) return text
-    // Approval yang tidak dijawab jangan menggantung run selamanya:
-    // setelah batas waktu, tolak otomatis di provider dan lanjutkan.
-    let timeoutTimer: NodeJS.Timeout | undefined
-    const timedOut = new Promise<'timeout'>((resolve) => {
-      timeoutTimer = setTimeout(() => resolve('timeout'), APPROVAL_TIMEOUT_MS)
-    })
-    const outcome = await Promise.race([approvalDecision, timedOut])
-    if (timeoutTimer) clearTimeout(timeoutTimer)
-    if (pendingApprovalId) pendingApprovals.delete(`${runId}:${pendingApprovalId}`)
-    let decision: 'approve' | 'reject'
-    if (outcome === 'timeout') {
-      decision = 'reject'
-      if (pendingApprovalId) {
-        try { await protocol.resolveApproval(account, creds, pendingApprovalId, 'reject') } catch { /* abaikan */ }
-      }
-      emit(runId, tag({ type: 'status', text: 'Approval tidak dijawab — ditolak otomatis', at: Date.now() }))
-    } else {
-      decision = outcome
-    }
-    currentPrompt = `${prompt}\n[Lanjutkan setelah approval: ${decision}]`
+    if (!sawApproval) return text
+    // Generator provider berakhir setelah approval (tidak bisa resume
+    // stream yang sama): ronde berikutnya mengirim prompt lanjutan baru.
+    currentPrompt = `${prompt}\n[Lanjutkan setelah approval: ${lastDecision}]`
   }
   return text
 }

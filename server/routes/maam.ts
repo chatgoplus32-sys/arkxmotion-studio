@@ -56,11 +56,11 @@ export interface MaamProviderInfo {
 }
 
 export const BUILTIN_PROVIDERS: MaamProviderInfo[] = [
-  { id: 'muse', name: 'Muse', shortName: 'Muse', enabled: true, statusText: 'Belum tersedia di port web (Fase 3)', entryUrl: 'https://muse.ai', homepageUrl: 'https://muse.ai', callbackOrigins: [], verifiedMethods: [] },
-  { id: 'hark', name: 'Hark', shortName: 'Hark', enabled: true, statusText: 'Belum tersedia di port web (Fase 3)', entryUrl: 'https://hark.com', homepageUrl: 'https://hark.com', callbackOrigins: [], verifiedMethods: [] },
-  { id: 'cue', name: 'Cue', shortName: 'Cue', enabled: true, statusText: 'Belum tersedia di port web (Fase 3)', entryUrl: 'https://cue.im', homepageUrl: 'https://cue.im', callbackOrigins: [], verifiedMethods: [] },
-  { id: 'dot', name: 'ChatGPT · Dot', shortName: 'Dot', enabled: true, statusText: 'Belum tersedia di port web (Fase 3)', entryUrl: 'https://chatgpt.com', homepageUrl: 'https://chatgpt.com', callbackOrigins: [], verifiedMethods: [] },
-  { id: 'xiaodou', name: 'Xiaodou', shortName: 'Xiaodou', enabled: true, statusText: 'Belum tersedia di port web (Fase 3)', entryUrl: 'https://www.doubao.com', homepageUrl: 'https://www.doubao.com', callbackOrigins: [], verifiedMethods: [] },
+  { id: 'muse', name: 'Muse', shortName: 'Muse', enabled: true, statusText: 'Tersedia lewat REST API Multi-Agent', entryUrl: 'https://muse.ai', homepageUrl: 'https://muse.ai', callbackOrigins: [], verifiedMethods: [] },
+  { id: 'hark', name: 'Hark', shortName: 'Hark', enabled: true, statusText: 'Tersedia lewat REST API Multi-Agent', entryUrl: 'https://hark.com', homepageUrl: 'https://hark.com', callbackOrigins: [], verifiedMethods: [] },
+  { id: 'cue', name: 'Cue', shortName: 'Cue', enabled: true, statusText: 'Tersedia lewat REST API Multi-Agent', entryUrl: 'https://cue.im', homepageUrl: 'https://cue.im', callbackOrigins: [], verifiedMethods: [] },
+  { id: 'dot', name: 'ChatGPT · Dot', shortName: 'Dot', enabled: true, statusText: 'Tersedia lewat REST API Multi-Agent', entryUrl: 'https://chatgpt.com', homepageUrl: 'https://chatgpt.com', callbackOrigins: [], verifiedMethods: [] },
+  { id: 'xiaodou', name: 'Xiaodou', shortName: 'Xiaodou', enabled: true, statusText: 'Tersedia lewat REST API Multi-Agent', entryUrl: 'https://www.doubao.com', homepageUrl: 'https://www.doubao.com', callbackOrigins: [], verifiedMethods: [] },
   { id: 'api', name: 'API Eksternal', shortName: 'API', enabled: true, statusText: 'Belum tersedia di port web (Fase 2)', entryUrl: '', homepageUrl: '', callbackOrigins: [], verifiedMethods: [] },
   { id: 'cli', name: 'CLI Lokal', shortName: 'CLI', enabled: true, statusText: 'Tidak tersedia di web', entryUrl: '', homepageUrl: '', callbackOrigins: [], verifiedMethods: [] },
 ]
@@ -120,10 +120,10 @@ const IMPLEMENTED_COMMANDS = new Set([
 ])
 
 const NOT_IMPLEMENTED_REASONS: Record<string, string> = {
-  send_direct_message: 'pengiriman pesan butuh protokol provider (Fase 3)',
-  send_cue_direct_message: 'pengiriman pesan butuh protokol provider (Fase 3)',
-  send_group_message: 'orkestrasi grup butuh protokol provider + job queue (Fase 4)',
-  trigger_quota_sync: 'sinkronisasi kuota butuh sesi provider (Fase 3/4)',
+  send_direct_message: 'gunakan REST POST /api/maam/direct/:id/messages',
+  send_cue_direct_message: 'gunakan REST POST /api/maam/direct/:id/messages',
+  send_group_message: 'gunakan REST POST /api/maam/groups/:id/messages',
+  trigger_quota_sync: 'gunakan POST /api/maam/accounts/:id/test',
   test_account_proxy: 'pengujian proxy live belum tersedia (Fase 4)',
   test_proxy_pool: 'pengujian proxy live belum tersedia (Fase 4)',
   check_accounts_proxy_health: 'pengujian proxy live belum tersedia (Fase 4)',

@@ -131,6 +131,14 @@ async function buildMuseAttachmentItems(
   return items
 }
 
+/**
+ * Keputusan approval yang menunggu di generator stream yang masih hidup.
+ * resolveApproval() menandainya di sini; generator kemudian mengirim
+ * keputusan itu sendiri lewat koneksi yang sama (seperti desktop),
+ * bukan membuka koneksi baru dan mengirim prompt baru.
+ */
+const liveApprovalWaiters = new Map<string, { resolve: (d: 'approve' | 'reject') => void }>()
+
 async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncGenerator<MaamEvent> {
   const ignored = new Set<string>()
   const emittedLinks = new Set<string>()
@@ -164,16 +172,49 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
   let lastEventAt = Date.now()
   const hardDeadline = Date.now() + 240_000
 
-  const probeApproval = async (): Promise<MaamEvent | null> => {
+  const probeApproval = async (): Promise<{ type: 'approval'; approvalId: string; text?: string; at: number } | null> => {
     const ap = await conn.fetchPendingApproval(ignored, 2500)
     return ap ? { type: 'approval', approvalId: ap.approvalId, text: ap.text, at: Date.now() } : null
+  }
+
+  /**
+   * Jeda di tengah stream sampai pengguna memutuskan, kirim keputusan
+   * lewat koneksi yang sama, lalu lanjutkan membaca balasan agen.
+   * Mengembalikan false hanya bila generator ditinggalkan pemanggil.
+   */
+  async function* pauseForApproval(ap: { approvalId: string; text?: string }): AsyncGenerator<MaamEvent, boolean> {
+    ignored.add(ap.approvalId)
+    const decisionPromise = new Promise<'approve' | 'reject'>((resolve) => {
+      liveApprovalWaiters.set(ap.approvalId, { resolve })
+    })
+    try {
+      yield { type: 'approval', approvalId: ap.approvalId, text: ap.text, at: Date.now() }
+      const decision = await decisionPromise
+      const wire = decision === 'approve' ? 'allow_once' : 'deny'
+      const { status } = await conn.unaryJson(
+        SERVICE_SENTINEL, 'POST', `/approvals/${ap.approvalId}/decide`,
+        Buffer.from(JSON.stringify({ approval_id: ap.approvalId, decision: wire, notification_channel: 'ui' })),
+        15_000,
+      )
+      if (status === 401 || status === 403) throw new MuseAuthError('Sesi Muse sudah kedaluwarsa — simpan cookie baru')
+      if (status < 200 || status >= 300) throw new MuseFallbackError(`Submit approval gagal (HTTP ${status})`)
+      lastTextAt = Date.now()
+      lastEventAt = Date.now()
+      return true
+    } finally {
+      liveApprovalWaiters.delete(ap.approvalId)
+    }
   }
 
   while (Date.now() < hardDeadline) {
     const now = Date.now()
     if (settleAt && now >= settleAt) {
       const ap = await probeApproval()
-      if (ap) { yield ap; return }
+      if (ap) {
+        yield* pauseForApproval(ap)
+        settleAt = replyText.trim() ? Date.now() + 2000 : 0
+        continue
+      }
       if (replyText.trim()) return
       settleAt = 0
     }
@@ -184,13 +225,13 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
     // saat agen masih bekerja tanpa teks baru.
     if (sawDone && replyText.trim() && now - lastTextAt >= 20000 && now - lastEventAt >= 20000 && !isApprovalActivity(lastActivity) && !taskActive) {
       const ap = await probeApproval()
-      if (ap) { yield ap; return }
+      if (ap) { yield* pauseForApproval(ap); continue }
       return
     }
     if (now - lastTextAt >= 2000 && now - lastProbeAt >= 2500) {
       lastProbeAt = now
       const ap = await probeApproval()
-      if (ap) { yield ap; return }
+      if (ap) { yield* pauseForApproval(ap); continue }
     }
     if (now - lastEventAt > 90_000) {
       if (replyText.trim()) return
@@ -248,11 +289,11 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
         }
         if (isApprovalActivity(code)) {
           const ap = await probeApproval()
-          if (ap) { yield ap; return }
+          if (ap) { yield* pauseForApproval(ap); settleAt = 0; continue }
         }
         if (isIdleActivity(code) && sawDone && replyText.trim() && !taskActive) {
           const ap = await probeApproval()
-          if (ap) { yield ap; return }
+          if (ap) { yield* pauseForApproval(ap); settleAt = 0; continue }
           return
         }
         if (code && code !== 'waiting_for_subagents') settleAt = 0
@@ -302,7 +343,7 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
         curMsgHasText = false
         needSep = replyText.trim().length > 0
         const ap = await probeApproval()
-        if (ap) { yield ap; return }
+        if (ap) { yield* pauseForApproval(ap) }
         if (replyText.trim()) {
           settleAt = hasPendingWork(payload, lastActivity) || taskActive ? 0 : Date.now() + 2000;
           // (settle 2 dtk ala desktop: status berikutnya membatalkannya bila agen lanjut bekerja)
@@ -318,8 +359,9 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
       } else if (name === 'approvals.snapshot') {
         const ap = pendingApprovalFromList(payload?.pending_approvals, ignored)
         if (ap) {
-          yield { type: 'approval', approvalId: ap.approvalId, text: ap.text, at: Date.now() }
-          return
+          yield* pauseForApproval(ap)
+          settleAt = 0
+          continue
         }
       } else {
         const low = name.toLowerCase()
@@ -333,10 +375,11 @@ async function* streamMuseReply(conn: MuseNoiseConn, accountId?: number): AsyncG
         if (!terminal && (low.includes('permission') || low.includes('approval') || low.includes('confirm')
           || low.includes('consent') || low.includes('authorize') || low.includes('egress') || hint)) {
           const ap = await probeApproval()
-          if (ap) { yield ap; return }
+          if (ap) { yield* pauseForApproval(ap); settleAt = 0; continue }
           if (hint && !ignored.has(hint) && (!pStatus || pStatus === 'pending')) {
-            yield { type: 'approval', approvalId: hint, at: Date.now() }
-            return
+            yield* pauseForApproval({ approvalId: hint })
+            settleAt = 0
+            continue
           }
         }
       }
@@ -399,6 +442,13 @@ export const museProtocol: MaamProtocol = {
     if (!cookie.trim()) throw new Error('Belum ada cookie Muse tersimpan')
     const clean = approvalId.trim()
     if (!clean || /[/?#\\]/.test(clean) || clean.includes('..')) throw new Error('Approval ID tidak valid')
+    // Stream yang masih hidup menunggu di pauseForApproval: cukup beri sinyal,
+    // generatornya sendiri yang mengirim keputusan lewat koneksi yang sama.
+    const liveWaiter = liveApprovalWaiters.get(clean)
+    if (liveWaiter) {
+      liveWaiter.resolve(decision)
+      return
+    }
     const dispatcher = await dispatcherForAccount(account)
     const conn = await connectMuseNoise(cookie, dispatcher)
     try {
