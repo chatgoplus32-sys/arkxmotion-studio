@@ -15,6 +15,13 @@ import {
 } from '@/lib/posbot'
 import { uploadToCatbox } from '@/lib/roboneo'
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet, type PosbotWallet } from '@/lib/posbotWallet'
+import {
+  buildUniverseAiPayload, getUniverseAiParsed,
+  submitUniverseAiGeneration, pollUniverseAiStatus,
+  UniverseAiJobFailed, UniverseAiSubmitError, formatUniverseAiRupiah,
+  universeAiCatalogEntriesByKind,
+} from '@/lib/universeai'
+import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, type UniverseAiWallet } from '@/lib/universeaiWallet'
 import { useProviderPricing } from '@/lib/effectivePricing'
 import { withTokenRotation, detectTokenError } from '@/lib/tokenRotation'
 import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '@/lib/generationLog'
@@ -22,7 +29,9 @@ import { addResult, startGenerationTask, removeActiveTask } from '@/lib/backgrou
 import { usePageActive } from '@/hooks/usePageActive'
 
 // Mesin musik PosBot (Suno v6, MiniMax Music 3, Mureka, Lyria, Sonauto, ACE-STEP).
+// Tab ARKX Studio memakai katalog UniverseAI kind audio (shared/universeaiSpec).
 const MODELS = posbotModelsByCategory('music')
+const UA_MODELS = universeAiCatalogEntriesByKind('audio')
 const DEFAULT_MODEL = MODELS[0]?.id ?? 'suno_v6'
 
 interface HistoryItem {
@@ -61,6 +70,8 @@ export default function MusicStudioPage() {
   const [resultUrl, setResultUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [wallet, setWallet] = useState<PosbotWallet | null>(null)
+  const [providerTab, setProviderTab] = useState<'posbot' | 'universeai'>('posbot')
+  const [universeAiWallet, setUniverseAiWallet] = useState<UniverseAiWallet | null>(null)
   const [history, setHistory] = useState<HistoryItem[]>([])
   const [logs, setLogs] = useState<LogEntry[]>([])
 
@@ -81,11 +92,20 @@ export default function MusicStudioPage() {
   useEffect(() => {
     if (!authToken) return
     fetchPosbotWallet(authToken).then((w) => { if (w) setWallet(w) }).catch(() => {})
+    fetchUniverseAiWallet(authToken).then((w) => { if (w) setUniverseAiWallet(w) }).catch(() => {})
   }, [authToken])
 
   const isAdmin = user?.role === 'admin'
-  const isCover = !!spec.cover
-  const enough = isAdmin || !wallet || (wallet.balance ?? 0) >= spec.price
+  const isUa = providerTab === 'universeai'
+  const uaParsed = isUa ? getUniverseAiParsed(modelId) : null
+  const uaCombo = uaParsed?.spec.prices.find((c) => c.mode === uaParsed.mode.value)
+  const activePrice = isUa ? (uaCombo?.price ?? 0) : spec.price
+  const activeLabel = isUa ? (uaParsed?.spec.name ?? 'ARKX Studio') : spec.label
+  const activePromptMax = isUa ? (uaParsed?.spec.promptMax ?? 5000) : spec.promptMax
+  const activeWallet = isUa ? universeAiWallet : wallet
+  const lyricsSupported = isUa ? !!uaParsed?.spec.music?.lyrics : !!spec.lyrics
+  const isCover = isUa ? uaParsed?.mode.value === 'cover' : !!spec.cover
+  const enough = isAdmin || !activeWallet || (activeWallet.balance ?? 0) >= activePrice
   const promptOk = !!prompt.trim()
   // Model cover (suno_cover_v6) wajib upload musik; prompt opsional.
   const canRun = (isCover ? !!audioFile : promptOk) && !!authToken && !loading && enough
@@ -103,8 +123,10 @@ export default function MusicStudioPage() {
       addToast('⚠️ Tulis deskripsi/tema lagu yang mau dibuat dulu!', 'warning')
       return
     }
-    if (!isAdmin && wallet && (wallet.balance ?? 0) < spec.price) {
-      const msg = `Saldo PosBot tidak cukup (${formatPosbotRupiah(wallet.balance ?? 0)}, butuh ${formatPosbotRupiah(spec.price)}). Top up di halaman Top Up PosBot.`
+    if (!isAdmin && activeWallet && (activeWallet.balance ?? 0) < activePrice) {
+      const msg = isUa
+        ? `Saldo ARKX Studio tidak cukup (${formatUniverseAiRupiah(activeWallet.balance ?? 0)}, butuh ${formatUniverseAiRupiah(activePrice)}). Top up di halaman Top Up ARKX Studio.`
+        : `Saldo PosBot tidak cukup (${formatPosbotRupiah(activeWallet.balance ?? 0)}, butuh ${formatPosbotRupiah(activePrice)}). Top up di halaman Top Up PosBot.`
       addToast(`⚠️ ${msg}`, 'warning')
       return
     }
@@ -118,19 +140,21 @@ export default function MusicStudioPage() {
 
     const trackId = startGenerationTask({
       page: 'music-studio',
-      model: spec.label,
+      model: activeLabel,
       prompt: prompt.trim().slice(0, 500) || (isCover ? 'Suno Cover' : ''),
-      provider: 'posbot',
+      provider: isUa ? 'universeai' : 'posbot',
     })
 
     const startTime = Date.now()
     const promptText = prompt.trim()
-    const lyricsText = spec.lyrics ? lyrics.trim() : ''
+    const lyricsText = lyricsSupported ? lyrics.trim() : ''
     const negativeText = negativePrompt.trim()
     const styleText = isCover ? style.trim() : ''
-    const titleText = isCover ? title.trim() : ''
+    const titleText = (isCover || (isUa && !!uaParsed?.spec.music?.title)) ? title.trim() : ''
 
-    addLog(`🎵 AI Music Studio — ${spec.label} (${formatPosbotRupiah(spec.price)})`, 'info')
+    addLog(isUa
+      ? `🎵 AI Music Studio — ${activeLabel} · ARKX Studio (${formatUniverseAiRupiah(activePrice)})`
+      : `🎵 AI Music Studio — ${spec.label} (${formatPosbotRupiah(spec.price)})`, 'info')
 
     // Model cover perlu URL publik audio — upload dulu, baru potong saldo.
     let audioUrl: string | undefined
@@ -150,6 +174,94 @@ export default function MusicStudioPage() {
         return
       }
       setStatusText('Menyiapkan...')
+    }
+
+    if (isUa) {
+      // ── Jalur ARKX Studio (UniverseAI): validasi → potong wallet combo →
+      // submit+poll via relay kunci server. Refund hanya bila job gagal /
+      // submit ditolak sebelum task dibuat.
+      if (!uaParsed) {
+        setError('Model ARKX Studio tidak dikenal')
+        setTaskStatus('error')
+        removeActiveTask(trackId)
+        setLoading(false)
+        return
+      }
+      let built: ReturnType<typeof buildUniverseAiPayload>
+      try {
+        built = buildUniverseAiPayload(uaParsed, {
+          prompt: promptText || undefined,
+          audioUrl,
+          lyrics: lyricsText || undefined,
+          instrumental: lyricsSupported ? instrumental : undefined,
+          title: titleText || undefined,
+          style: styleText || undefined,
+        })
+      } catch (e: any) {
+        setError(e.message || 'Input tidak valid')
+        setTaskStatus('error')
+        addLog(`❌ ${e.message || 'Input tidak valid'}`, 'error')
+        removeActiveTask(trackId)
+        setLoading(false)
+        return
+      }
+      const uaLogId = await logGenerationStart({
+        page: 'music-studio', provider: 'universeai', model: uaParsed.spec.id,
+        prompt: promptText.slice(0, 500) || (isCover ? 'Nonax Cover' : ''),
+        credits: 0, slot_count: 1,
+      })
+      let uaBatch: string | null = null
+      let uaChargeId: number | null = null
+      try {
+        if (!isAdmin && authToken) {
+          const charge = await chargeUniverseAiWallet(authToken, built.comboKey, 1)
+          uaBatch = charge.batchId
+          uaChargeId = charge.usageId ?? null
+          setUniverseAiWallet((w) => (w ? { ...w, balance: charge.balance } : w))
+          addLog(`💰 ${formatUniverseAiRupiah(charge.deducted)} dipotong · sisa ${formatUniverseAiRupiah(charge.balance)}`, 'info')
+        }
+        setTaskStatus('running')
+        setStatusText('Submit ke ARKX Studio...')
+        const submitted = await submitUniverseAiGeneration(built.payload, uaChargeId)
+        const { url } = await pollUniverseAiStatus(submitted.taskId, {
+          onLog: (msg, level) => addLog(msg, level as any),
+          onStatus: (text, pct) => setStatusText(`${text} ${Math.round(pct || 0)}%`),
+        })
+        setResultUrl(url)
+        setTaskStatus('success')
+        setStatusText('')
+        addLog(`✅ Selesai ✓ ${url.slice(0, 60)}...`, 'success')
+        const tid = `music-studio-universeai-${Date.now()}`
+        addResult({
+          id: tid, url,
+          prompt: promptText.slice(0, 500) || (isCover ? 'Nonax Cover' : ''),
+          date: new Date().toISOString(), page: 'music-studio', kind: 'audio',
+          provider: 'universeai', model: activeLabel,
+        })
+        setHistory((prev) => [
+          { time: new Date().toLocaleTimeString('id-ID'), jobId: tid, model: activeLabel, prompt: promptText || 'Nonax Cover', url },
+          ...prev,
+        ])
+        if (uaLogId) logGenerationComplete(uaLogId, { status: 'completed', result_url: url, duration_ms: Date.now() - startTime })
+        addToast('✅ AI Music Studio selesai!', 'success')
+      } catch (uaErr: any) {
+        if (uaBatch && authToken && (uaErr instanceof UniverseAiJobFailed || (uaErr instanceof UniverseAiSubmitError && uaErr.beforeTask))) {
+          const refunded = await refundUniverseAiWallet(authToken, { batch_id: uaBatch })
+          if (refunded != null) {
+            setUniverseAiWallet((w) => (w ? { ...w, balance: refunded } : w))
+            addLog(`↩️ Saldo ARKX Studio dikembalikan (refund) ✓ sisa ${formatUniverseAiRupiah(refunded)}`, 'warn')
+          }
+        }
+        if (uaLogId) logGenerationFailed(uaLogId, uaErr.message || 'Unknown error', Date.now() - startTime)
+        setTaskStatus('error')
+        setError(uaErr.message || 'Unknown error')
+        addLog(`❌ Gagal: ${uaErr.message || uaErr}`, 'error')
+        addToast(`❌ ${uaErr.message || 'AI Music Studio gagal'}`, 'error')
+      } finally {
+        removeActiveTask(trackId)
+        setLoading(false)
+      }
+      return
     }
 
     // Validasi kontrak model SEBELUM saldo dipotong supaya input salah tidak
@@ -294,7 +406,7 @@ export default function MusicStudioPage() {
     <PageContent>
       <PageHeader
         title="🎵 AI Music Studio"
-        desc="Buat lagu lengkap dengan vokal dan musik memakai mesin PosBot — Suno v6, MiniMax Music, Mureka, Lyria, Sonauto, ACE-STEP. Tulis tema atau tempel lirik, lalu generate."
+        desc="Buat lagu lengkap dengan vokal dan musik — PosBot (Suno v6, MiniMax Music, Mureka, Lyria, Sonauto, ACE-STEP) atau ARKX Studio (Suno v6 Studio/Mini/Wild & Nonax Cover). Tulis tema atau tempel lirik, lalu generate."
       />
 
       <div className="flex flex-wrap gap-2 mb-6">
@@ -302,7 +414,7 @@ export default function MusicStudioPage() {
           '🎼 Lagu Lengkap + Vokal',
           '🎤 Lirik Kustom atau Otomatis',
           '🔗 Hasil Permanen (CDN)',
-          `💠 ${formatPosbotRupiah(spec.price)}/generate`,
+          isUa ? `💠 ${formatUniverseAiRupiah(activePrice)}/generate` : `💠 ${formatPosbotRupiah(spec.price)}/generate`,
         ].map((badge) => (
           <span key={badge} className="px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-medium">{badge}</span>
         ))}
@@ -313,20 +425,61 @@ export default function MusicStudioPage() {
           ⚠️ Login dulu untuk memakai fitur ini.
         </div>
       )}
-      {authToken && !isAdmin && wallet && (wallet.balance ?? 0) < spec.price && (
+      {authToken && !isAdmin && activeWallet && (activeWallet.balance ?? 0) < activePrice && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm">
-          ⚠️ Saldo PosBot tidak cukup ({formatPosbotRupiah(wallet.balance ?? 0)}, butuh {formatPosbotRupiah(spec.price)}). Top up di halaman <strong>Top Up PosBot</strong>.
+          {isUa ? (
+            <>⚠️ Saldo ARKX Studio tidak cukup ({formatUniverseAiRupiah(activeWallet.balance ?? 0)}, butuh {formatUniverseAiRupiah(activePrice)}). Top up di halaman <strong>Top Up ARKX Studio</strong>.</>
+          ) : (
+            <>⚠️ Saldo PosBot tidak cukup ({formatPosbotRupiah(activeWallet.balance ?? 0)}, butuh {formatPosbotRupiah(activePrice)}). Top up di halaman <strong>Top Up PosBot</strong>.</>
+          )}
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left: Input */}
         <Section title="📝 Input" className="!p-6">
+          {/* Provider picker */}
+          <div className="mb-4">
+            <Label className="mb-2 block">🗂️ Provider</Label>
+            <div className="flex flex-wrap gap-1.5">
+              {([
+                { id: 'posbot' as const, label: 'PosBot' },
+                { id: 'universeai' as const, label: 'ARKX Studio' },
+              ]).map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => {
+                    setProviderTab(t.id)
+                    setModelId(t.id === 'universeai' ? (UA_MODELS[0]?.value ?? '') : (MODELS[0]?.id ?? ''))
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${providerTab === t.id ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Model picker */}
           <div className="mb-4">
             <Label className="mb-2 block">🎚️ Pilih Mesin Musik</Label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-              {MODELS.map((m) => (
+              {isUa ? UA_MODELS.map((m) => (
+                <button
+                  key={m.value}
+                  onClick={() => setModelId(m.value)}
+                  className={`flex flex-col items-start px-2.5 py-2 rounded-lg text-left transition-colors ${
+                    modelId === m.value
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-surface-secondary text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <span className="text-[12px] font-medium leading-tight truncate w-full">{m.label}</span>
+                  <span className={`text-[10px] ${modelId === m.value ? 'text-primary-foreground/80' : 'text-muted-foreground/70'}`}>
+                    {formatUniverseAiRupiah(m.minPrice)}
+                  </span>
+                </button>
+              )) : MODELS.map((m) => (
                 <button
                   key={m.id}
                   onClick={() => setModelId(m.id)}
@@ -380,12 +533,13 @@ export default function MusicStudioPage() {
               className="w-full h-28 px-3 py-2 rounded-lg bg-surface-secondary border border-border text-sm text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-2 focus:ring-primary/50"
               placeholder={isCover ? 'Contoh: versi bossa nova pelan, nuansa senja, vokal perempuan lembut...' : 'Contoh: pop akustik Indonesia tentang hujan di kota, nuansa hangat, vokal perempuan lembut...'}
             />
-            <div className="mt-1 text-[11px] text-muted-foreground">{prompt.trim().length} / {spec.promptMax} karakter</div>
+            <div className="mt-1 text-[11px] text-muted-foreground">{prompt.trim().length} / {activePromptMax} karakter</div>
           </div>
 
-          {/* Style & Judul untuk cover */}
-          {isCover && (
+          {/* Style & Judul untuk cover (ARKX Studio: cover + judul Suno) */}
+          {(isCover || isUa) && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+              {isCover && (
               <div>
                 <Label className="mb-2 block">🎨 Style <span className="text-muted-foreground font-normal">(opsional)</span></Label>
                 <input
@@ -395,6 +549,7 @@ export default function MusicStudioPage() {
                   placeholder="mis. city pop, akustik indie"
                 />
               </div>
+              )}
               <div>
                 <Label className="mb-2 block">📝 Judul <span className="text-muted-foreground font-normal">(opsional)</span></Label>
                 <input
@@ -408,7 +563,7 @@ export default function MusicStudioPage() {
           )}
 
           {/* Lyrics + instrumental (hanya model yang mendukung lirik) */}
-          {spec.lyrics && (
+          {lyricsSupported && (
             <>
               <div className="mb-4">
                 <Label className="mb-2 block">
@@ -433,7 +588,8 @@ export default function MusicStudioPage() {
             </>
           )}
 
-          {/* Negative prompt */}
+          {/* Negative prompt (PosBot saja — API ARKX Studio tidak menerima) */}
+          {!isUa && (
           <div className="mb-4">
             <Label className="mb-2 block">🚫 Hindari (opsional)</Label>
             <input
@@ -443,6 +599,7 @@ export default function MusicStudioPage() {
               placeholder="mis. autotune berlebihan, suara sumbang"
             />
           </div>
+          )}
 
           <Button
             onClick={runMusic}
