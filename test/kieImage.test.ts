@@ -203,8 +203,9 @@ test('submitKieImageTask: mengirim payload lengkap ke proxy; taskId kembali', as
       quality: 'high',
       outputFormat: 'jpeg',
     })
-    const taskId = await submitKieImageTask('key-member', payload)
-    assert.equal(taskId, 'task_seedream_1')
+    const hasil = await submitKieImageTask('key-member', payload)
+    assert.equal(hasil.taskId, 'task_seedream_1')
+    assert.equal(hasil.apiKey, 'key-member', 'poll harus memakai kunci pembuat task')
     assert.equal(m.calls.length, 1)
     assert.equal(m.calls[0].action, 'submit')
     assert.equal(m.calls[0].provider, 'kie')

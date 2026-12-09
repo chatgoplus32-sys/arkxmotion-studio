@@ -65,3 +65,18 @@ export function isKieCreditError(err: unknown): boolean {
   if (/\b401\b|\b403\b|unauthorized|forbidden|invalid\s*(api\s*)?key|api\s*key.*invalid|expired/i.test(msg)) return false
   return /\b402\b|insufficient|not enough|credits?|kredit|balance|saldo|quota|top.?up/i.test(msg)
 }
+
+/**
+ * Task Kie belum dikenal upstream saat polling — pesan Kie sendiri
+ * "recordInfo is null" (record belum tertulis sesaat setelah createTask,
+ * atau task dibuat di bawah kunci lain). Ini BUKAN kegagalan definitif:
+ * polling awal boleh menunggu sebentar sebelum menyerah. Dipakai
+ * pollKieImageTask (Edit Image), pollEmixKieTask (Motion) dan
+ * pollSunoMusic (Suno). Live 2026-12-09: Edit Image gagal instan dengan
+ * "recordInfo is null" karena poll memakai kunci member sementara task
+ * dibuat lewat token pool server.
+ */
+export function isKieRecordNotFoundError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '')
+  return /recordInfo is null|record.*not found|task.*(tidak|not).*ditemukan|task not found|\b422\b/i.test(msg)
+}
