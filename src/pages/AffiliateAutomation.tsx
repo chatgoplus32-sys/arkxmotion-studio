@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
 import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateCcw, Sparkles, Trash2, Video, X } from 'lucide-react'
@@ -573,6 +573,57 @@ export default function AffiliateAutomationPage() {
     toast('Caption tersalin', 'success')
   }
 
+  // Download semua video sekaligus sebagai satu ZIP — varian yang sudah
+  // punya video tersimpan (result_url), ditambah video sementara yang
+  // belum tersimpan ke server sesinya (unduhanSementara) supaya tidak
+  // hilang. File diunduh berurutan (video besar) dengan progres di status.
+  const downloadSemuaVideo = async () => {
+    const siap = variants.filter((v) => v.result_url || unduhanSementara[v.id])
+    if (!siap.length || busyRef.current) return
+    const camp = campaigns.find((c) => c.id === campaignId)
+    aturBusy('download-all')
+    setStatus(`Mengunduh 0/${siap.length} video ke ZIP…`)
+    try {
+      const { downloadFilesAsZip } = await import('@/lib/download-zip')
+      const items = siap.map((v, i) => {
+        const url = v.result_url || unduhanSementara[v.id].url
+        return { url, filename: namaFileVideoAffiliate(i + 1, v.hook, url) }
+      })
+      const infoText = [
+        `Campaign: ${camp?.name || '-'}`,
+        `Produk: ${camp?.product_name || '-'}`,
+        `${items.length} video`,
+        '',
+        ...siap.map((v, i) => [
+          items[i].filename,
+          `Hook: ${v.hook}`,
+          `Script: ${v.script}`,
+          `Caption: ${v.caption}`,
+          `Hashtags: ${v.hashtags}`,
+          '',
+        ].join('\n')),
+      ].join('\n')
+      const namaCamp = sanitasiNamaFile(camp?.name || 'campaign').replace(/\.+$/, '') || 'campaign'
+      const hasil = await downloadFilesAsZip(
+        items,
+        `affiliate-${namaCamp}-${new Date().toISOString().slice(0, 10)}.zip`,
+        namaCamp,
+        {
+          sequential: true,
+          infoText,
+          onProgress: (selesai, total) => setStatus(`Mengunduh video ${selesai}/${total} ke ZIP…`),
+          onZipStart: () => setStatus(`Membuat file ZIP dari ${siap.length} video…`),
+        },
+      )
+      if (hasil.failed.length) {
+        toast(`${hasil.success} video terunduh sebagai ZIP — ${hasil.failed.length} gagal diunduh (${hasil.failed.join(', ')}), silakan unduh manual satu-satu.`, 'error')
+      } else {
+        toast(`${hasil.success} video terunduh sebagai satu ZIP`, 'success')
+      }
+    } catch (e: any) { toast(e.message || 'Download semua video gagal', 'error') }
+    finally { aturBusy(''); setStatus('') }
+  }
+
   const sisaScriptHariIni = summary?.scriptCap != null && summary?.scriptHariIni != null
     ? Math.max(0, summary.scriptCap - summary.scriptHariIni)
     : null
@@ -580,6 +631,7 @@ export default function AffiliateAutomationPage() {
     ? Math.max(0, summary.videoCap - summary.videoHariIni)
     : null
   const maksJumlahVarian = Math.min(MAKS_VARIAN_PER_HARI, sisaScriptHariIni ?? MAKS_VARIAN_PER_HARI)
+  const jumlahVideoSiapUnduh = variants.filter((v) => v.result_url || unduhanSementara[v.id]).length
 
   return (
     <PageContent>
@@ -732,6 +784,12 @@ export default function AffiliateAutomationPage() {
             <Button onClick={generateSemuaAntrean} disabled={!!busy}>
               {busy === 'antrean' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListVideo className="h-4 w-4" />}
               Generate semua varian (antrean {varianAntrean(variants).length})
+            </Button>
+          )}
+          {campaignId && jumlahVideoSiapUnduh > 0 && (
+            <Button onClick={downloadSemuaVideo} disabled={!!busy}>
+              {busy === 'download-all' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+              Download semua video ({jumlahVideoSiapUnduh})
             </Button>
           )}
         </div>

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
 import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE } from '../src/lib/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE } from '../src/lib/affiliateAuto.ts'
 
 after(() => bersihkanTempDb())
 
@@ -220,6 +220,43 @@ test('varian script kosong ditolak dengan menyebut nomor varian', () => {
 test('nama file upload disanitasi', () => {
   assert.equal(sanitasiNamaFile('foto produk (1).jpg'), 'foto_produk_1_.jpg')
   assert.equal(sanitasiNamaFile('parfum-fyne.jpg'), 'parfum-fyne.jpg')
+})
+
+test('nama file video untuk ZIP download semua: nomor urut + slug hook + ekstensi', () => {
+  assert.equal(
+    namaFileVideoAffiliate(1, 'Cari parfum yang bikin vibes beda!', 'https://bucket.test/video.mp4'),
+    'varian-01-Cari_parfum_yang_bikin_vibes_beda.mp4',
+  )
+  assert.equal(
+    namaFileVideoAffiliate(7, 'Hook ketujuh', '/api/public/r2-file/affiliate-auto/1796801867'),
+    'varian-07-Hook_ketujuh.mp4',
+  )
+  // Hook sama → nama tetap unik karena nomor urut.
+  assert.equal(namaFileVideoAffiliate(2, 'Sama', 'a.mp4'), 'varian-02-Sama.mp4')
+  assert.equal(namaFileVideoAffiliate(3, 'Sama', 'b.mp4'), 'varian-03-Sama.mp4')
+  // Ekstensi dari URL dipertahankan bila dikenal; selain itu default mp4.
+  assert.equal(namaFileVideoAffiliate(4, 'Webm', 'https://x.test/v.webm?sig=1'), 'varian-04-Webm.webm')
+  assert.equal(namaFileVideoAffiliate(5, 'Mov', 'https://x.test/v.MOV'), 'varian-05-Mov.mov')
+  assert.equal(namaFileVideoAffiliate(6, 'Aneh', 'https://x.test/v.avi'), 'varian-06-Aneh.mp4')
+  // Hook kosong/aneh → dasar 'produk'; nomor tidak valid → mulai 1.
+  assert.equal(namaFileVideoAffiliate(1, '', 'https://x.test/v.mp4'), 'varian-01-produk.mp4')
+  assert.equal(namaFileVideoAffiliate(0, 'Nol', 'https://x.test/v.mp4'), 'varian-01-Nol.mp4')
+  // Hook panjang dipotong supaya nama file tidak berlebihan.
+  const panjang = namaFileVideoAffiliate(9, 'a'.repeat(200), 'https://x.test/v.mp4')
+  assert.equal(panjang, `varian-09-${'a'.repeat(60)}.mp4`)
+})
+
+test('halaman punya Download semua video sebagai ZIP dengan progres', () => {
+  const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  const halaman = baca('src/pages/AffiliateAutomation.tsx')
+  assert.match(halaman, /downloadSemuaVideo/)
+  assert.match(halaman, /Download semua video/)
+  assert.match(halaman, /jumlahVideoSiapUnduh/)
+  assert.match(halaman, /downloadFilesAsZip/)
+  assert.match(halaman, /sequential: true/)
+  assert.match(halaman, /namaFileVideoAffiliate/)
+  // Video sementara (belum tersimpan ke server) ikut terunduh.
+  assert.match(halaman, /unduhanSementara\[v\.id\]/)
 })
 
 test('halaman memakai guard busy berbasis ref dan tombol hapus/retry ada', () => {

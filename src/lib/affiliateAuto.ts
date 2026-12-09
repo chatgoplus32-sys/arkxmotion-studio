@@ -126,6 +126,25 @@ export function sanitasiNamaFile(nama: string): string {
   return bersih || 'foto.jpg'
 }
 
+/**
+ * Nama file satu video di dalam ZIP "Download semua video":
+ * `varian-01-<slug hook>.mp4`. Nomor urut (mulai 1, dua digit) menjaga
+ * nama tetap unik & berurutan walau hook sama. Ekstensi mengikuti URL
+ * bila ada (.mp4/.mov/.webm/.m4v); hasil generate Omni Flash selalu mp4,
+ * jadi URL tanpa ekstensi (mis. file R2 polos) jatuh ke mp4.
+ */
+export function namaFileVideoAffiliate(nomorUrut: number, hook: string, url: string): string {
+  const ekstensi = /\.(mp4|mov|webm|m4v)([?#]|$)/i.exec(url || '')?.[1]?.toLowerCase() ?? 'mp4'
+  const slugMentah = sanitasiNamaFile(hook || '')
+  const slug = (slugMentah === 'foto.jpg' ? '' : slugMentah)
+    .replace(/[._-]+$/, '')
+    .slice(0, 60)
+    .replace(/[._-]+$/, '')
+  const dasar = slug || 'produk'
+  const nomor = String(Math.max(1, Math.floor(nomorUrut) || 1)).padStart(2, '0')
+  return `varian-${nomor}-${dasar}.${ekstensi}`
+}
+
 export interface VarianScriptInput {
   hook?: unknown
   script?: unknown
