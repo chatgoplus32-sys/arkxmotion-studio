@@ -110,7 +110,7 @@ const audioNav: NavItem[] = [
 const enhanceNav: NavItem[] = [
   { label: 'Watermark Remover', href: '/generate/watermark-remover', icon: <Eraser className="h-4 w-4" /> },
   // Video Upscale (RunningHub) disembunyikan sementara: provider KOID, pakai PosBot.
-  { label: 'Upscale Video (PosBot)', href: '/generate/upscale-video', icon: <ArrowUpFromLine className="h-4 w-4" /> },
+  { label: 'Upscale Video', href: '/generate/upscale-video', icon: <ArrowUpFromLine className="h-4 w-4" /> },
   { label: 'AI Upscaler', href: '/generate/upscaler', icon: <Wand2 className="h-4 w-4" /> },
   { label: 'Gemini Tools', href: '/tools/gemini-tools', icon: <Gem className="h-4 w-4" />, pro: true },
   { label: 'Metadata Cleaner', href: '/tools/metadata-cleaner', icon: <FileCog className="h-4 w-4" /> },

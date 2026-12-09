@@ -12,6 +12,12 @@ import {
   formatPosbotRupiah,
 } from '@/lib/posbot'
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet, type PosbotWallet } from '@/lib/posbotWallet'
+import {
+  buildUniverseAiPayload, getUniverseAiParsed,
+  submitUniverseAiGeneration, pollUniverseAiStatus,
+  UniverseAiJobFailed, UniverseAiSubmitError, formatUniverseAiRupiah,
+} from '@/lib/universeai'
+import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, type UniverseAiWallet } from '@/lib/universeaiWallet'
 import { useProviderPricing } from '@/lib/effectivePricing'
 import { withTokenRotation, detectTokenError } from '@/lib/tokenRotation'
 import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '@/lib/generationLog'
@@ -43,6 +49,10 @@ export default function UpscaleVideoPage() {
   const [resultUrl, setResultUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [wallet, setWallet] = useState<PosbotWallet | null>(null)
+  const [providerTab, setProviderTab] = useState<'posbot' | 'universeai'>('posbot')
+  const [uaResolution, setUaResolution] = useState('1080p')
+  const [universeAiWallet, setUniverseAiWallet] = useState<UniverseAiWallet | null>(null)
+  const uaChargeRef = useRef<{ batchId: string; usageId: number | null } | null>(null)
   const [logs, setLogs] = useState<Array<{ time: string; msg: string; level?: string }>>([])
 
   const videoInputRef = useRef<HTMLInputElement>(null)
@@ -55,6 +65,7 @@ export default function UpscaleVideoPage() {
   useEffect(() => {
     if (!authToken) return
     fetchPosbotWallet(authToken).then((w) => { if (w) setWallet(w) }).catch(() => {})
+    fetchUniverseAiWallet(authToken).then((w) => { if (w) setUniverseAiWallet(w) }).catch(() => {})
   }, [authToken])
 
   const handleVideoSelect = (file: File) => {
@@ -72,7 +83,13 @@ export default function UpscaleVideoPage() {
     setVideoFile(file)
   }
 
-  const enough = isAdmin || !wallet || (wallet.balance ?? 0) >= SPEC.price
+  const isUa = providerTab === 'universeai'
+  const uaParsed = isUa ? getUniverseAiParsed('ua:video_upscale:upscale') : null
+  const uaCombo = uaParsed?.spec.prices.find((c) => c.resolution === uaResolution) ?? uaParsed?.spec.prices[0]
+  const uaPriceNow = uaCombo?.price ?? 1800
+  const activePrice = isUa ? uaPriceNow : SPEC.price
+  const activeWallet = isUa ? universeAiWallet : wallet
+  const enough = isAdmin || !activeWallet || (activeWallet.balance ?? 0) >= activePrice
   const videoOk = !!videoFile && (videoDuration == null || videoDuration <= 30) && videoFile.size <= MAX_VIDEO_MB * 1024 * 1024
   const canRun = videoOk && !!authToken && !loading && enough
 
@@ -93,8 +110,10 @@ export default function UpscaleVideoPage() {
       addToast(`⚠️ Video terlalu besar (maks ${MAX_VIDEO_MB}MB).`, 'warning')
       return
     }
-    if (!isAdmin && wallet && (wallet.balance ?? 0) < SPEC.price) {
-      const msg = `Saldo PosBot tidak cukup (${formatPosbotRupiah(wallet.balance ?? 0)}, butuh ${formatPosbotRupiah(SPEC.price)}). Top up di halaman Top Up PosBot.`
+    if (!isAdmin && activeWallet && (activeWallet.balance ?? 0) < activePrice) {
+      const msg = isUa
+        ? `Saldo ARKX Studio tidak cukup (${formatUniverseAiRupiah(activeWallet.balance ?? 0)}, butuh ${formatUniverseAiRupiah(activePrice)}). Top up di halaman Top Up ARKX Studio.`
+        : `Saldo PosBot tidak cukup (${formatPosbotRupiah(activeWallet.balance ?? 0)}, butuh ${formatPosbotRupiah(activePrice)}). Top up di halaman Top Up PosBot.`
       addToast(`⚠️ ${msg}`, 'warning')
       return
     }
@@ -108,13 +127,15 @@ export default function UpscaleVideoPage() {
 
     const trackId = startGenerationTask({
       page: 'upscale-video',
-      model: SPEC.label,
+      model: isUa ? 'Upscale Video (ARKX Studio)' : SPEC.label,
       prompt: 'Upscale Video',
-      provider: 'posbot',
+      provider: isUa ? 'universeai' : 'posbot',
     })
     const startTime = Date.now()
 
-    addLog(`⏫ Upscale Video — ${SPEC.label} (${formatPosbotRupiah(SPEC.price)}) · fps ${fps}`, 'info')
+    addLog(isUa
+      ? `⏫ Upscale Video — ARKX Studio (${formatUniverseAiRupiah(uaPriceNow)}) · ${uaResolution}`
+      : `⏫ Upscale Video — ${SPEC.label} (${formatPosbotRupiah(SPEC.price)}) · fps ${fps}`, 'info')
 
     // Upload dulu — PosBot butuh URL publik; saldo baru dipotong setelahnya.
     // Video besar dikompres otomatis (quality dipertahankan sebisa mungkin).
@@ -145,6 +166,80 @@ export default function UpscaleVideoPage() {
       addLog(`❌ Upload gagal: ${e?.message || e}`, 'error')
       removeActiveTask(trackId)
       setLoading(false)
+      return
+    }
+
+    if (isUa) {
+      // ── Jalur ARKX Studio (UniverseAI): build → potong wallet combo →
+      // submit+poll via relay kunci server. Refund hanya bila job gagal /
+      // submit ditolak sebelum task dibuat.
+      if (!uaParsed) {
+        setError('Model ARKX Studio tidak dikenal')
+        setTaskStatus('error')
+        removeActiveTask(trackId)
+        setLoading(false)
+        return
+      }
+      let built: ReturnType<typeof buildUniverseAiPayload>
+      try {
+        built = buildUniverseAiPayload(uaParsed, { videoUrl, resolution: uaResolution })
+      } catch (e: any) {
+        setError(e.message || 'Input tidak valid')
+        setTaskStatus('error')
+        addLog(`❌ ${e.message || 'Input tidak valid'}`, 'error')
+        removeActiveTask(trackId)
+        setLoading(false)
+        return
+      }
+      const uaLogId = await logGenerationStart({
+        page: 'upscale-video', provider: 'universeai', model: uaParsed.spec.id,
+        prompt: `Upscale Video ${uaResolution}`, credits: 0, slot_count: 1,
+      })
+      try {
+        if (!isAdmin && authToken) {
+          const charge = await chargeUniverseAiWallet(authToken, built.comboKey, 1)
+          uaChargeRef.current = { batchId: charge.batchId, usageId: charge.usageId ?? null }
+          setUniverseAiWallet((w) => (w ? { ...w, balance: charge.balance } : w))
+          addLog(`💰 ${formatUniverseAiRupiah(charge.deducted)} dipotong · sisa ${formatUniverseAiRupiah(charge.balance)}`, 'info')
+        }
+        setTaskStatus('running')
+        setStatusText('Submit ke ARKX Studio...')
+        const submitted = await submitUniverseAiGeneration(built.payload, uaChargeRef.current?.usageId ?? null)
+        const { url } = await pollUniverseAiStatus(submitted.taskId, {
+          onLog: (msg, level) => addLog(msg, level as any),
+          onStatus: (text, pct) => setStatusText(`${text} ${Math.round(pct || 0)}%`),
+        })
+        setResultUrl(url)
+        setTaskStatus('success')
+        setStatusText('')
+        addLog(`✅ Selesai ✓ ${url.slice(0, 60)}...`, 'success')
+        addResult({
+          id: `upscale-video-universeai-${Date.now()}`, url,
+          prompt: `Upscale Video ${uaResolution}`,
+          date: new Date().toISOString(), page: 'upscale-video', kind: 'video',
+          provider: 'universeai', model: 'Upscale Video (ARKX Studio)',
+        })
+        if (uaLogId) logGenerationComplete(uaLogId, { status: 'completed', result_url: url, duration_ms: Date.now() - startTime })
+        addToast('✅ Upscale Video selesai!', 'success')
+      } catch (uaErr: any) {
+        if (uaChargeRef.current && authToken &&
+          (uaErr instanceof UniverseAiJobFailed || (uaErr instanceof UniverseAiSubmitError && uaErr.beforeTask))) {
+          const refunded = await refundUniverseAiWallet(authToken, { batch_id: uaChargeRef.current.batchId })
+          if (refunded != null) {
+            setUniverseAiWallet((w) => (w ? { ...w, balance: refunded } : w))
+            addLog(`↩️ Saldo ARKX Studio dikembalikan (refund) ✓ sisa ${formatUniverseAiRupiah(refunded)}`, 'warn')
+          }
+        }
+        setTaskStatus('error')
+        setError(uaErr.message || 'Unknown error')
+        addLog(`❌ Gagal: ${uaErr.message || uaErr}`, 'error')
+        if (uaLogId) logGenerationFailed(uaLogId, uaErr.message || 'Unknown error', Date.now() - startTime)
+        addToast(`❌ ${uaErr.message || 'Upscale Video gagal'}`, 'error')
+      } finally {
+        uaChargeRef.current = null
+        removeActiveTask(trackId)
+        setLoading(false)
+      }
       return
     }
 
@@ -268,7 +363,7 @@ export default function UpscaleVideoPage() {
     <PageContent>
       <PageHeader
         title="⏫ Upscale Video"
-        desc="Perbesar video otomatis 2x/4x mengikuti resolusi sumber (output hingga 4K) dengan mesin Upscale Video PosBot. Video maksimal 30 detik — pilih frame rate 60 atau 30 FPS."
+        desc="Perbesar video otomatis hingga 4K — PosBot (pilih FPS) atau ARKX Studio (1080p/4K). Saldo dipotong per generate sesuai provider terpilih."
       />
 
       <div className="flex flex-wrap gap-2 mb-6">
@@ -276,7 +371,7 @@ export default function UpscaleVideoPage() {
           '🔍 Auto 2x/4x Upscale',
           '🎥 Hingga 4K',
           '⏱️ Maks 30 Detik',
-          `💠 ${formatPosbotRupiah(SPEC.price)}/generate`,
+          isUa ? `💠 ${formatUniverseAiRupiah(uaPriceNow)}/generate` : `💠 ${formatPosbotRupiah(SPEC.price)}/generate`,
         ].map((badge) => (
           <span key={badge} className="px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-medium">{badge}</span>
         ))}
@@ -287,15 +382,37 @@ export default function UpscaleVideoPage() {
           ⚠️ Login dulu untuk memakai fitur ini.
         </div>
       )}
-      {authToken && !isAdmin && wallet && (wallet.balance ?? 0) < SPEC.price && (
+      {authToken && !isAdmin && activeWallet && (activeWallet.balance ?? 0) < activePrice && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm">
-          ⚠️ Saldo PosBot tidak cukup ({formatPosbotRupiah(wallet.balance ?? 0)}, butuh {formatPosbotRupiah(SPEC.price)}). Top up di halaman <strong>Top Up PosBot</strong>.
+          {isUa ? (
+            <>⚠️ Saldo ARKX Studio tidak cukup ({formatUniverseAiRupiah(activeWallet.balance ?? 0)}, butuh {formatUniverseAiRupiah(activePrice)}). Top up di halaman <strong>Top Up ARKX Studio</strong>.</>
+          ) : (
+            <>⚠️ Saldo PosBot tidak cukup ({formatPosbotRupiah(activeWallet.balance ?? 0)}, butuh {formatPosbotRupiah(activePrice)}). Top up di halaman <strong>Top Up PosBot</strong>.</>
+          )}
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left: Input */}
         <Section title="📝 Input" className="!p-6">
+          <div className="mb-4">
+            <Label className="mb-2 block">🗂️ Provider</Label>
+            <div className="flex flex-wrap gap-1.5">
+              {([
+                { id: 'posbot' as const, label: 'PosBot' },
+                { id: 'universeai' as const, label: 'ARKX Studio' },
+              ]).map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setProviderTab(t.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${providerTab === t.id ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Video */}
           <div className="mb-4">
             <Label className="mb-2 block">🎬 Video Sumber</Label>
@@ -323,7 +440,33 @@ export default function UpscaleVideoPage() {
             )}
           </div>
 
-          {/* FPS */}
+          {isUa ? (
+            <div className="mb-4">
+              <Label className="mb-2 block">🎨 Resolusi Output</Label>
+              <div className="grid grid-cols-2 gap-2">
+                {(uaParsed?.spec.resolutions ?? ['1080p', '4K']).map((r) => {
+                  const combo = uaParsed?.spec.prices.find((c) => c.resolution === r)
+                  const selected = uaResolution === r
+                  return (
+                    <button
+                      key={r}
+                      onClick={() => setUaResolution(r)}
+                      className={`flex flex-col items-start px-3 py-2 rounded-lg text-left transition-colors ${
+                        selected
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-surface-secondary text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      <span className="text-sm font-semibold">{r}</span>
+                      <span className={`text-[10px] ${selected ? 'text-primary-foreground/80' : 'text-muted-foreground/70'}`}>
+                        {combo ? formatUniverseAiRupiah(combo.price) : ''}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : (
           <div className="mb-4">
             <Label className="mb-2 block">🎞️ Frame Rate (FPS)</Label>
             <div className="grid grid-cols-2 gap-2">
@@ -345,6 +488,7 @@ export default function UpscaleVideoPage() {
               ))}
             </div>
           </div>
+          )}
 
           <Button
             onClick={runUpscale}
