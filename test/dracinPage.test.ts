@@ -49,7 +49,7 @@ test('dracin: halaman sendiri dengan panel 5 langkah ala BBU', () => {
 
 // 2. Alur Gemini Dracin: ide → tokoh → rencana → tulis scene + validasi + retry.
 test('dracin: alur Gemini ide → tokoh → rencana → scene', () => {
-  assert.ok(DRACIN_FN.includes('promptIdeCeritaDracin()'), 'builder ide cerita tidak dipakai')
+  assert.ok(DRACIN_FN.includes('promptIdeCeritaDracin(seed)'), 'builder ide cerita tidak dipakai dengan seed')
   assert.ok(DRACIN_FN.includes('promptTokohDracin(dracinCerita)'), 'builder tokoh tidak dipakai')
   assert.ok(DRACIN_FN.includes('promptRencanaDracin(dracinCerita, dracinTokoh)'), 'builder rencana tidak dipakai')
   assert.ok(DRACIN_FN.includes('promptSceneDracin('), 'builder tulis scene tidak dipakai')
@@ -166,4 +166,6 @@ test('dracin: judul, konsep, dan tokoh buatan sendiri bisa diketik pengguna', ()
   assert.ok(PAGE.includes('tambahTokohManualDracin'), 'handler tambah tokoh manual tidak ditemukan')
   assert.ok(PAGE.includes('hapusTokohDracin'), 'hapus tokoh manual tidak ditemukan')
   assert.ok(PAGE.includes("modern-day Indonesia, present day"), 'latar default versi Indonesia tidak ditemukan')
+  assert.ok(PAGE.includes('Buat 10 rekomendasi dari ide saya'), 'tombol rekomendasi dari ide sendiri tidak ditemukan')
+  assert.ok(PAGE.includes('Ketuk kartu ini untuk memilih cerita'), 'kartu rekomendasi harus bisa diklik utuh')
 })

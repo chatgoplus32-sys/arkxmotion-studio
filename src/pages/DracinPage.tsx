@@ -369,10 +369,16 @@ export default function DracinPage() {
     setAppError('');
     if (!cekKunciDracin()) return;
     setLoadingDracin(true);
-    setDracinStatus('Menulis 10 ide cerita…');
+    // Satu judul/ide yang diketik pengguna menjadi titik berangkat rekomendasi.
+    const seedJudul = judulSendiri.trim();
+    const seedKonsep = konsepSendiri.trim();
+    const seed = seedJudul || seedKonsep
+      ? { judul: seedJudul, judulCina: judulCinaSendiri.trim(), konsep: seedKonsep, latar: latarSendiri.trim() }
+      : undefined;
+    setDracinStatus(seed ? 'Membuat 10 rekomendasi dari ide Anda…' : 'Menulis 10 ide cerita…');
     try {
-      const parsed = await callGeminiAPI(promptIdeCeritaDracin(), 'Kamu penulis naskah drama mikro Cina. Output JSON sesuai skema.', SKEMA_IDE_DRACIN);
-      const daftar: DracinCerita[] = (Array.isArray(parsed?.stories) ? parsed.stories : [])
+      const parsed = await callGeminiAPI(promptIdeCeritaDracin(seed), 'Kamu penulis naskah drama mikro Cina. Output JSON sesuai skema.', SKEMA_IDE_DRACIN);
+      let daftar: DracinCerita[] = (Array.isArray(parsed?.stories) ? parsed.stories : [])
         .map((s: any) => ({
           judulZh: String(s?.title_zh || ''),
           judul: String(s?.title || ''),
@@ -381,6 +387,18 @@ export default function DracinPage() {
           sinopsis: String(s?.synopsis || ''),
         }))
         .filter((s) => s.judulZh && s.sinopsis);
+      if (seed?.judul && seed?.konsep) {
+        // Ide persis milik pengguna selalu ikut jadi pilihan pertama,
+        // diikuti rekomendasi variasinya (total tetap 10).
+        const milikSaya: DracinCerita = {
+          judulZh: seed.judulCina || seed.judul,
+          judul: seed.judul,
+          genre: 'Konsep sendiri',
+          settingEn: seed.latar || 'modern-day Indonesia, present day',
+          sinopsis: seed.konsep,
+        };
+        daftar = [milikSaya, ...daftar.filter((s) => !(s.judul === milikSaya.judul && s.sinopsis === milikSaya.sinopsis))].slice(0, 10);
+      }
       if (daftar.length < 6) throw new Error('Gemini tidak mengembalikan cukup ide cerita. Coba lagi.');
       setDracinCeritas(daftar);
     } catch (e) {
@@ -1025,7 +1043,9 @@ export default function DracinPage() {
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={buatIdeCeritaDracin} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-bold px-4 py-2.5">
                   {loadingDracin ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                  {dracinCeritas.length ? 'Buat 10 cerita baru' : 'Buat 10 cerita'}
+                  {judulSendiri.trim() || konsepSendiri.trim()
+                    ? 'Buat 10 rekomendasi dari ide saya'
+                    : dracinCeritas.length ? 'Buat 10 cerita baru' : 'Buat 10 cerita'}
                 </button>
                 {dracinCerita && <span className="inline-flex items-center rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">Terpilih: {dracinCerita.judul}</span>}
               </div>
@@ -1041,14 +1061,26 @@ export default function DracinPage() {
               </div>
               {dracinCeritas.length > 0 && (
                 <div className="grid gap-2 mt-3">
-                  {dracinCeritas.map((cerita) => {
-                    const terpilih = dracinCerita?.judulZh === cerita.judulZh;
+                  {dracinCeritas.map((cerita, idx) => {
+                    const terpilih = Boolean(dracinCerita)
+                      && dracinCerita!.judulZh === cerita.judulZh
+                      && dracinCerita!.judul === cerita.judul
+                      && dracinCerita!.sinopsis === cerita.sinopsis;
                     return (
-                      <div key={cerita.judulZh} className={`rounded-xl border p-3 ${terpilih ? 'border-indigo-400 bg-indigo-50' : 'border-slate-200 bg-slate-50'}`}>
+                      <div
+                        key={`${cerita.judulZh}-${idx}`}
+                        role="button"
+                        tabIndex={loadingDracin ? -1 : 0}
+                        aria-pressed={terpilih}
+                        aria-label={`${terpilih ? 'Cerita terpilih' : 'Pilih cerita ini'}: ${cerita.judul}`}
+                        onClick={() => { if (!loadingDracin) pilihCeritaDracin(cerita); }}
+                        onKeyDown={(e) => { if (!loadingDracin && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pilihCeritaDracin(cerita); } }}
+                        className={`cursor-pointer touch-manipulation rounded-xl border p-3 transition ${terpilih ? 'border-indigo-400 bg-indigo-50 ring-2 ring-indigo-200' : 'border-slate-200 bg-slate-50 hover:border-indigo-300 hover:bg-indigo-50/60'} ${loadingDracin ? 'pointer-events-none opacity-60' : ''}`}
+                      >
                         <p className="text-sm font-extrabold text-slate-900">{cerita.judulZh} · {cerita.judul}</p>
                         <p className="text-[11px] font-bold text-indigo-600 mt-0.5">{cerita.genre}</p>
                         <p className="text-xs text-slate-600 mt-1 leading-relaxed">{cerita.sinopsis}</p>
-                        <button type="button" onClick={() => pilihCeritaDracin(cerita)} disabled={loadingDracin} className="mt-2 text-xs font-bold text-indigo-600 hover:text-indigo-800 disabled:opacity-50">{terpilih ? 'Cerita terpilih' : 'Pilih cerita ini'}</button>
+                        <span className="mt-2 inline-block text-xs font-bold text-indigo-600">{terpilih ? '✓ Cerita terpilih — ketuk untuk memilih ulang' : 'Ketuk kartu ini untuk memilih cerita'}</span>
                       </div>
                     );
                   })}

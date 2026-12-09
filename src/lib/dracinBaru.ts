@@ -365,9 +365,23 @@ export function bangunSceneDracin(
 // Builder prompt Gemini (dipakai callGeminiAPI di HealthAnimPage)
 // ============================================================================
 
-export function promptIdeCeritaDracin(): string {
+export interface DracinSeedIde {
+  judul?: string
+  judulCina?: string
+  konsep?: string
+  latar?: string
+}
+
+export function promptIdeCeritaDracin(seed?: DracinSeedIde): string {
+  const seedTeks = seed && (seed.judul?.trim() || seed.konsep?.trim())
+    ? `\nSatu judul/ide dari penonton menjadi TITIK BERANGKAT semua rekomendasi:
+- Judul penonton: ${seed.judulCina?.trim() || ''}${seed.judulCina?.trim() && seed.judul?.trim() ? ' / ' : ''}${seed.judul?.trim() || '(belum ada judul)'}
+- Konsep penonton: ${seed.konsep?.trim() || '(belum ada konsep — kembangkan dari judulnya)'}
+- Latar yang diminta: ${seed.latar?.trim() || 'modern-day Indonesia, present day'}
+Tulis 10 rekomendasi VARIASI dari titik berangkat itu: pertahankan tema/judul inti penonton, bedakan sudut konflik, latar adegan, dan akhir ceritanya. Salah satu item boleh memakai judul penonton persis. Semua sinopsis tetap Bahasa Indonesia dan setiap judul diterjemahkan ke Bahasa Indonesia.\n`
+    : ''
   return `Kamu penulis naskah drama mikro Cina (China) yang difilmkan dengan AI video, beberapa adegan pendek per cerita.
-Tulis 10 ide cerita yang BERBEDA. Setiap ide harus:
+Tulis 10 ide cerita yang BERBEDA.${seedTeks} Setiap ide harus:
 - sepenuhnya berlatar dan bertokoh Tionghoa: semua tokoh orang Han Chinese, hidup di Tiongkok masa kini atau di masa sejarah Tiongkok, tergantung genre. Sekitar setengah ide modern (pakaian kontemporer, ponsel, mobil, apartemen, kantor); jangan default ke drama kostum kuno;
 - pas sebagai cerita mini yang utuh dalam beberapa adegan pendek: satu konflik jelas, 2 atau 3 tokoh utama (tidak lebih dari 3, karena generator video hanya menerima 3 gambar referensi), 1 sampai 3 lokasi, tanpa kerumunan, tanpa tentara, tanpa efek khusus berat;
 - punya awal yang jelas, titik balik, dan akhir yang memuaskan.

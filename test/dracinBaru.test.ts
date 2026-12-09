@@ -13,6 +13,7 @@ import {
   bangunSceneDracin,
   normalisasiCastDracin,
   normalisasiIdTokohDracin,
+  promptIdeCeritaDracin,
   promptSceneDracin,
   type DracinTokoh,
   type DracinLokasi,
@@ -299,6 +300,21 @@ test('bangun scene menormalisasi pembicara bernama menjadi id', () => {
   assert.ok(scene)
   assert.equal(scene?.lines[0]?.who, 'c1')
   assert.deepEqual(validasiSceneDracin(scene!), [])
+})
+
+test('prompt ide cerita: satu judul/ide sendiri menjadi titik berangkat 10 rekomendasi', () => {
+  const umum = promptIdeCeritaDracin()
+  assert.ok(!umum.includes('TITIK BERANGKAT'), 'prompt umum tidak boleh membawa blok seed')
+  const seeded = promptIdeCeritaDracin({
+    judul: 'Cinta di Kampung Halaman',
+    judulCina: '乡下爱情',
+    konsep: 'Gadis desa bertemu pemuda kota yang pulang kampung.',
+    latar: 'modern-day Indonesia, present day',
+  })
+  assert.ok(seeded.includes('TITIK BERANGKAT'))
+  assert.ok(seeded.includes('Cinta di Kampung Halaman'))
+  assert.ok(seeded.includes('Gadis desa bertemu pemuda kota'))
+  assert.ok(seeded.includes('10 rekomendasi VARIASI'))
 })
 
 test('prompt tulis scene ke Gemini: dialog langsung, bukan narasi penjelasan', () => {
