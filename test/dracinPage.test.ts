@@ -138,3 +138,18 @@ test('menu: Drama Cina item pertama grup Buat, route /generate/dracin Pro', () =
   assert.ok(TASKS.includes("  | 'dracin'"), "page 'dracin' tidak ada di GenerationPage")
   assert.ok(TASKS.includes("dracin: '/generate/dracin'"), "path 'dracin' tidak ada di GENERATION_PAGE_PATH")
 })
+
+// 9. Audit: rasio sinkron, foto referensi per tokoh, riwayat pulih utuh,
+// retry scene memakai kontinuitas yang benar.
+test('dracin audit: rasio dipetakan ulang, foto per tokoh, riwayat rencana+scene tersimpan', () => {
+  assert.ok(PAGE.includes('pilihRasioDracin'), 'handler ganti rasio tidak ditemukan')
+  assert.ok(PAGE.includes('petakanSceneDracinKeOmni(dracinScenes, dracinRencana, rasio)'), 'prompt batch tidak dibangun ulang saat rasio berubah')
+  assert.ok(!PAGE.includes('<select id="dracin-aspect"'), 'rasio tidak boleh memakai select native lagi')
+  assert.ok(PAGE.includes('omniKarakterFotoUntuk'), 'target tokoh foto referensi tidak ditemukan')
+  assert.ok(PAGE.includes('castScene.includes(omniKarakterFotoUntuk)'), 'foto referensi harus hanya untuk scene yang memuat tokohnya')
+  assert.ok(PAGE.includes('Foto ini hanya ditempel ke scene yang menampilkan tokoh pemiliknya'), 'label pemilik foto tidak ditemukan')
+  assert.ok(PAGE.includes('rencana, scenes'), 'riwayat tidak menyimpan rencana+scene')
+  assert.ok(PAGE.includes('tersimpan?.rencana'), 'restore tidak memulihkan rencana tersimpan')
+  assert.ok(PAGE.includes("localStorage.removeItem('arkxHealthDracinBaru')"), 'pilih cerita baru harus membersihkan riwayat lama')
+  assert.ok(PAGE.includes('retryAkhir'), 'retry scene harus memakai kontinuitas dari scene berhasil sebelumnya')
+})

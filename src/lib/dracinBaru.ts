@@ -189,12 +189,20 @@ export function validasiRencanaDracin(
     masalah.push(`scenes harus tepat ${DRACIN_JUMLAH_SCENE} item, ada ${scenes.length}`)
   }
   const idLokasi = new Set(lokasi.map((l) => l && l.id))
+  if (idLokasi.size !== lokasi.length) masalah.push('id lokasi harus unik')
+  if (scenes.length === DRACIN_JUMLAH_SCENE) {
+    const nomor = scenes.map((s) => Number(s?.no)).sort((a, b) => a - b)
+    const nomorBenar = nomor.every((n, i) => n === i + 1)
+    if (!nomorBenar) masalah.push(`nomor scene harus tepat 1 sampai ${DRACIN_JUMLAH_SCENE} tanpa duplikat, ada ${nomor.join(', ')}`)
+  }
   const idTokoh = new Set<string>(tokoh.map((t) => t.id))
   const dipakai = new Set<string>()
   scenes.forEach((s, i) => {
     if (!s || !idLokasi.has(s.locationId)) masalah.push(`scene ${i + 1}: location_id tidak ada di locations`)
     if (!s || !Array.isArray(s.cast) || !s.cast.length || s.cast.some((x) => !idTokoh.has(x))) {
       masalah.push(`scene ${i + 1}: cast harus daftar id tokoh yang valid dan tidak kosong`)
+    } else if (new Set(s.cast).size !== s.cast.length) {
+      masalah.push(`scene ${i + 1}: cast tidak boleh duplikat`)
     }
     if (!s || !String(s.beat || '').trim()) masalah.push(`scene ${i + 1}: beat kosong`)
     ;(Array.isArray(s?.cast) ? s.cast : []).forEach((x) => dipakai.add(x))
