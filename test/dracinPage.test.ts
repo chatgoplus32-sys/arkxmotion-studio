@@ -153,3 +153,17 @@ test('dracin audit: rasio dipetakan ulang, foto per tokoh, riwayat rencana+scene
   assert.ok(PAGE.includes("localStorage.removeItem('arkxHealthDracinBaru')"), 'pilih cerita baru harus membersihkan riwayat lama')
   assert.ok(PAGE.includes('retryAkhir'), 'retry scene harus memakai kontinuitas dari scene berhasil sebelumnya')
 })
+
+// 10. Cerita & tokoh buatan sendiri: judul/konsep dan nama tokoh diketik
+// pengguna, narasi tetap Bahasa Indonesia lewat prompt yang sama.
+test('dracin: judul, konsep, dan tokoh buatan sendiri bisa diketik pengguna', () => {
+  assert.ok(PAGE.includes('Judul cerita saya'), 'input judul sendiri tidak ditemukan')
+  assert.ok(PAGE.includes('Konsep / sinopsis saya (Bahasa Indonesia)'), 'input konsep sendiri tidak ditemukan')
+  assert.ok(PAGE.includes('Pakai judul &amp; konsep saya'), 'tombol pakai konsep sendiri tidak ditemukan')
+  assert.ok(PAGE.includes('pakaiKonsepSendiriDracin'), 'handler konsep sendiri tidak ditemukan')
+  assert.ok(PAGE.includes('Nama tokoh'), 'input nama tokoh manual tidak ditemukan')
+  assert.ok(PAGE.includes('Tambah tokoh sendiri'), 'tombol tambah tokoh sendiri tidak ditemukan')
+  assert.ok(PAGE.includes('tambahTokohManualDracin'), 'handler tambah tokoh manual tidak ditemukan')
+  assert.ok(PAGE.includes('hapusTokohDracin'), 'hapus tokoh manual tidak ditemukan')
+  assert.ok(PAGE.includes("modern-day Indonesia, present day"), 'latar default versi Indonesia tidak ditemukan')
+})
