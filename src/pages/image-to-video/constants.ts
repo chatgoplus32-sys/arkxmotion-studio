@@ -793,17 +793,30 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
     })),
   ])),
   // ARKX Studio: satu opsi per combo harga live (mode|durasi|resolusi).
-  universeai: Object.fromEntries(universeAiCatalogEntries().map((e) => [
-    e.value,
-    e.combos.map((c) => ({
+  // Mode edit per-detik (HappyWAN): opsi hanya per resolusi — harga final
+  // dihitung dari durasi video sumber ×2 saat generate.
+  universeai: Object.fromEntries(universeAiCatalogEntries().map((e) => {
+    if (UNIVERSEAI_MODELS[e.apiModel]?.editMode === e.mode) {
+      const perRes = new Map<string, number>()
+      for (const c of e.combos) perRes.set(c.resolution, Math.min(perRes.get(c.resolution) ?? Infinity, c.price))
+      return [e.value, [...perRes.entries()].map(([res, minPrice]) => ({
+        value: `edit|${res}`,
+        label: `Sesuai video sumber (2×) · ${res} · mulai Rp${minPrice.toLocaleString('id-ID')}`,
+        mult: 1,
+        duration: 0,
+        cr: minPrice,
+        resolution: res,
+      }))]
+    }
+    return [e.value, e.combos.map((c) => ({
       value: `${c.duration}|${c.resolution}`,
       label: `${c.duration} · ${c.resolution} · Rp ${c.price.toLocaleString('id-ID')}`,
       mult: 1,
       duration: Number.parseInt(c.duration, 10) || 15,
       cr: c.price,
       resolution: c.resolution,
-    })),
-  ])),
+    }))]
+  })),
 }
 
 // Cermin harga CreatePulse bawaan. UI TIDAK memakai ini secara langsung

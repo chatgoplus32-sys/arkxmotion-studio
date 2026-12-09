@@ -94,7 +94,7 @@ export function buildUniverseAiPayload(parsed: UniverseAiParsed, input: Universe
   if (style.length > (spec.music?.styleMax ?? 200)) {
     throw new Error(`Style maksimal ${spec.music?.styleMax ?? 200} karakter`)
   }
-  const aspectAutoOnlyPre = spec.aspects.length === 1 && spec.aspects[0] === 'auto'
+  const aspectAutoOnlyPre = (spec.aspects.length === 1 && spec.aspects[0] === 'auto') || mode.aspectUsed === false
   const aspect = aspectAutoOnlyPre ? 'auto' : (input.aspectRatio || spec.defaults.aspect)
   if (!aspectAutoOnlyPre && spec.aspects.length > 0 && !spec.aspects.includes(aspect)) {
     throw new Error(`Aspek ${aspect} tidak didukung ${spec.name} (pilihan: ${spec.aspects.join(', ')})`)

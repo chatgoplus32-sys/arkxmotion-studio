@@ -137,7 +137,7 @@ export function validateUniverseAiPayload(
     return { ok: false, error: `Kombinasi ${spec.name} ${modeSpec.label} ${duration} · ${resolution} tidak tersedia` }
   }
 
-  const aspectAutoOnly = spec.aspects.length === 1 && spec.aspects[0] === 'auto'
+  const aspectAutoOnly = (spec.aspects.length === 1 && spec.aspects[0] === 'auto') || modeSpec.aspectUsed === false
   const aspectWanted = body.aspect == null ? '' : String(body.aspect).trim()
   if (!aspectAutoOnly && aspectWanted && !spec.aspects.includes(aspectWanted)) {
     return { ok: false, error: `Aspek ${spec.name} harus salah satu: ${spec.aspects.join(', ')}` }
@@ -155,7 +155,9 @@ export function validateUniverseAiPayload(
   if (typeof body.instrumental === 'boolean') payload.instrumental = body.instrumental
   if (title) payload.title = title
   if (style) payload.style = style
-  if (spec.sendDuration && duration) payload.duration = duration
+  // Mode edit per-detik: durasi klien = detik tertagih untuk memilih combo
+  // harga; upstream mengabaikannya (menagih 2× sumber) jadi jangan diteruskan.
+  if (spec.sendDuration && duration && modeValue !== spec.editMode) payload.duration = duration
 
   return {
     ok: true,
