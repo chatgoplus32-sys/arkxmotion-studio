@@ -1983,6 +1983,10 @@ export default function AdminSystemSettings() {
   const [nbQueueInput, setNbQueueInput] = useState('')
   const [nbAkunPool, setNbAkunPool] = useState(0)
   const [nbQueueSaving, setNbQueueSaving] = useState(false)
+  // Video bulk Affiliate Automation bersamaan (khusus admin): jumlah varian
+  // yang diproses bersamaan satu run. Efektifnya tetap dibatasi akun pool.
+  const [nbBulkInput, setNbBulkInput] = useState('')
+  const [nbBulkEfektif, setNbBulkEfektif] = useState(0)
   // Kunci induk NexaBot: server hanya melaporkan status, nilainya tidak pernah
   // dikirim balik ke browser — jadi input selalu kosong dan hanya diisi saat
   // admin ingin mengganti.
@@ -2054,6 +2058,10 @@ export default function AdminSystemSettings() {
         setNbQueueInput(String(data.submit_concurrency))
         setNbAkunPool(Number(data.akun_pool) || 0)
       }
+      if (data.bulk_concurrency_setting !== undefined) {
+        setNbBulkInput(String(data.bulk_concurrency_setting))
+        setNbBulkEfektif(Number(data.bulk_concurrency) || 0)
+      }
     } catch (err: any) {
       setNbLoadError(`Harga NexaBot gagal dimuat (${String(err?.message || err).slice(0, 120)}) — angka yang tampil mungkin bukan yang sedang berlaku.`)
     }
@@ -2066,13 +2074,20 @@ export default function AdminSystemSettings() {
       const res = await fetch('/api/admin/nexabot/queue', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ concurrency: Number(nbQueueInput) }),
+        body: JSON.stringify({
+          ...(nbQueueInput === '' ? {} : { concurrency: Number(nbQueueInput) }),
+          ...(nbBulkInput === '' ? {} : { bulk_concurrency: Number(nbBulkInput) }),
+        }),
       })
       const data = await res.json()
       if (res.ok) {
         addToast(data.message || 'Antrean submit NexaBot disimpan', 'success')
         setNbQueueInput(String(data.submit_concurrency))
         setNbAkunPool(Number(data.akun_pool) || 0)
+        if (data.bulk_concurrency_setting !== undefined) {
+          setNbBulkInput(String(data.bulk_concurrency_setting))
+          setNbBulkEfektif(Number(data.bulk_concurrency) || 0)
+        }
       } else {
         addToast(data.error || 'Gagal menyimpan antrean submit NexaBot', 'error')
       }
@@ -2897,14 +2912,36 @@ export default function AdminSystemSettings() {
                 </div>
               </div>
             </div>
+            <div className="grid sm:grid-cols-2 gap-3 mt-3">
+              <div>
+                <label className="block text-[11px] text-muted-foreground mb-1">Video bulk bersamaan (1–20)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={nbBulkInput}
+                  onChange={e => setNbBulkInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-card text-sm"
+                  placeholder="2"
+                />
+              </div>
+              <div>
+                <div className="block text-[11px] text-muted-foreground mb-1">Video bulk yang benar-benar jalan bersamaan</div>
+                <div className="px-3 py-2 rounded-lg border border-border bg-card text-sm font-semibold">
+                  {nbBulkEfektif} video (dibatasi {nbAkunPool} akun di pool)
+                </div>
+              </div>
+            </div>
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              <Button size="sm" onClick={handleSaveNexabotQueue} disabled={nbQueueSaving || nbQueueInput === ''}>
+              <Button size="sm" onClick={handleSaveNexabotQueue} disabled={nbQueueSaving || (nbQueueInput === '' && nbBulkInput === '')}>
                 <Zap className={`h-4 w-4 mr-2 ${nbQueueSaving ? 'animate-pulse' : ''}`} />
                 {nbQueueSaving ? 'Menyimpan...' : 'Simpan Antrean Submit'}
               </Button>
               <span className="text-[11px] text-muted-foreground">
                 Naikkan angka ini hanya menambah slot antrean per akun. Satu akun NexaBot tetap
                 hanya menjalankan satu job, jadi paralelitas nyata = jumlah akun pool.
+                Video bulk bersamaan juga dibatasi akun pool — menaikkan angka bulk tanpa
+                menambah akun pool hanya menambah varian yang menunggu lane.
               </span>
             </div>
           </div>
