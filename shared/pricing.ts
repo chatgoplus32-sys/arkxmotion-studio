@@ -835,7 +835,7 @@ export function getDirghiPriceRange(): { min: number; max: number } {
   return { min: Math.min(...values), max: Math.max(...values) }
 }
 
-// ── UniverseAI ──────────────────────────────────────────────────────────────
+// ── ARKX Studio ──────────────────────────────────────────────────────────────
 // Wallet Rupiah server-managed (saldo dipotong per combo model|mode|durasi|
 // resolusi). Spesifikasi + harga combo ada di shared/universeaiSpec.ts —
 // file ini sengaja tanpa import (dipakai server & fungsi Vercel), jadi preset

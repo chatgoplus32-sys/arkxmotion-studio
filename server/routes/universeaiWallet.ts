@@ -65,12 +65,12 @@ router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response)
       refId,
       userId: walletUserId,
       baseAmount: topupAmount,
-      description: `Top up UniverseAI — user #${userId}`,
+      description: `Top up ARKX Studio — user #${userId}`,
     })
     const topup = db.prepare('SELECT * FROM universeai_topup WHERE id = ?').get(refId)
     res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS, saldo masuk otomatis saat lunas' })
   } catch (error) {
-    console.error('UniverseAI topup error:', error)
+    console.error('ARKX Studio topup error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -94,7 +94,7 @@ router.post('/deduct', authenticateToken, (req: AuthRequest, res: Response) => {
     const walletUserId = walletUserIdFor(userId)
     const model = String(req.body?.model || '').trim()
     if (!parseUniverseAiComboKey(model)) {
-      return res.status(400).json({ error: 'Combo model UniverseAI tidak tersedia' })
+      return res.status(400).json({ error: 'Combo model ARKX Studio tidak tersedia' })
     }
     const units = Math.max(1, Math.min(50, Math.floor(Number(req.body?.quantity) || 1)))
     const cost = providerUnitCharge('universeai', model) * units
@@ -104,14 +104,14 @@ router.post('/deduct', authenticateToken, (req: AuthRequest, res: Response) => {
     ).run(cost, walletUserId, cost)
     if (deducted.changes === 0) {
       const balance = ensureBalance(walletUserId)
-      return res.status(400).json({ error: 'Saldo UniverseAI tidak cukup', balance, required: cost })
+      return res.status(400).json({ error: 'Saldo ARKX Studio tidak cukup', balance, required: cost })
     }
     const insert = db.prepare(
       'INSERT INTO universeai_usage (user_id, model, cost, units, batch_id, status) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(walletUserId, model, cost, units, String(req.body?.batch_id || ''), 'used')
     res.json({ balance: ensureBalance(walletUserId), deducted: cost, usage_id: Number(insert.lastInsertRowid) })
   } catch (error) {
-    console.error('UniverseAI deduct error:', error)
+    console.error('ARKX Studio deduct error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -153,7 +153,7 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
     logPaymentVerify({ source: 'universeai-wallet', refTable: 'universeai_usage', refId: usage.id, amount: usage.cost, action: 'client_refund' })
     res.json({ balance: ensureBalance(walletUserId), refunded: usage.cost })
   } catch (error) {
-    console.error('UniverseAI refund error:', error)
+    console.error('ARKX Studio refund error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

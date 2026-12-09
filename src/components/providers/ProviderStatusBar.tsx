@@ -20,7 +20,7 @@ const STATUS_PROVIDERS: Array<{ id: ProviderId; label: string }> = [
   { id: 'nexabot', label: 'NexaBot' },
   { id: 'posbot', label: 'PosBot' },
   { id: 'dirghi', label: 'Dirghi Studio' },
-  { id: 'universeai', label: 'UniverseAI' },
+  { id: 'universeai', label: 'ARKX Studio' },
 ]
 
 interface Props {

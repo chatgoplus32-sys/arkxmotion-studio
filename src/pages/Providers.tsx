@@ -115,7 +115,7 @@ function topupCta(provider: string): { route: string; label: string } {  if (pro
   if (provider === 'seavi') return { route: '/topup/seavi', label: 'Topup Seavi' }
   if (provider === 'posbot') return { route: '/topup/posbot', label: 'Topup PosBot' }
   if (provider === 'dirghi') return { route: '/topup/dirghi', label: 'Topup Dirghi Studio' }
-  if (provider === 'universeai') return { route: '/topup/universeai', label: 'Topup UniverseAI' }
+  if (provider === 'universeai') return { route: '/topup/universeai', label: 'Topup ARKX Studio' }
   if (provider === 'runninghub') return { route: '/topup/kie', label: 'Top Up Kie AI (pengganti RunningHub)' }
   if (provider === 'clipper') return { route: '/topup/clipper', label: 'Topup Clipper' }
   if (provider === 'nexabot') return { route: '/topup/nexabot', label: 'Topup NexaBot' }
@@ -144,7 +144,7 @@ const PROVIDER_LIST = [
   { key: 'weavy', label: 'Weavy', desc: 'AI video generation platform (Kling, Sora, dan lainnya) — paste JWT token atau API key Weavy.' },
   { key: 'omni', label: 'Omni (Google Gemini)', desc: 'Omni (omni-1.2-flash) via freebeat.ai — generate video 15 detik dari teks. Kredit dipotong langsung di akun freebeat.' },
   { key: 'dirghi', label: 'Dirghi Studio', desc: 'Kling Motion Control, Grok, Wan 3.0, Wan Ref, dan MiniMax H3 — hanya model Ready. API key diatur admin; member top up saldo Rupiah.' },
-  { key: 'universeai', label: 'UniverseAI', desc: 'Seedance 2.5, Wan 3.0, Kling 4, OmniFlash 1.2 & MuseAI via api.universeai.id — API key diatur admin; member top up saldo Rupiah per combo durasi/resolusi.' },
+  { key: 'universeai', label: 'ARKX Studio', desc: 'Seedance 2.5, Wan 3.0, Kling 4, OmniFlash 1.2 & MuseAI via api.universeai.id — API key diatur admin; member top up saldo Rupiah per combo durasi/resolusi.' },
   { key: 'kie', label: 'Kie AI', desc: 'Kling 3.0 & 2.6 Motion Control via api.kie.ai — top up saldo Kie AI lalu generate pakai token master dari pool operator, atau pakai API key milik member (tagihan mengikuti akun Kie AI).' },
 ] as const
 
@@ -178,7 +178,7 @@ const SERVER_KEY_PROVIDERS: Record<string, { label: string; route: string; cost:
   posbot: { label: 'PosBot', route: '/topup/posbot', cost: 'Biaya tiap generate dipotong dari saldo PosBot sesuai model yang dipilih; job gagal direfund otomatis.' },
   runninghub: { label: 'RunningHub', route: '/topup/kie', cost: 'Top up RunningHub dihentikan sementara — provider sudah tidak aktif (KOID). Saldo lama dimigrasi ke Kie AI; top up & generate dilanjutkan di Kie AI (Rp 1.500/generate).' },
   dirghi: { label: 'Dirghi Studio', route: '/topup/dirghi', cost: 'Motion Control Rp1.500/generate; model lain mengikuti tarif kredit provider × Rp1.000. Job gagal direfund otomatis.' },
-  universeai: { label: 'UniverseAI', route: '/topup/universeai', cost: 'Harga per combo model/durasi/resolusi (mis. OmniFlash Rp540, Seedance mulai Rp6.750). Job gagal direfund otomatis.' },
+  universeai: { label: 'ARKX Studio', route: '/topup/universeai', cost: 'Harga per combo model/durasi/resolusi (mis. OmniFlash Rp540, Seedance mulai Rp6.750). Job gagal direfund otomatis.' },
   clipper: { label: 'Clipper', route: '/topup/clipper', cost: 'Analisis link gratis. Tiap render klip dipotong Rp 700/klip dari saldo Clipper member atau gratis selama Paket Unlimited Harian aktif. Admin memakai saldo server Rp 200/klip. Render gagal direfund otomatis.', toolRoute: '/tools/clipper', toolLabel: 'Buka Tool Clipper' },
 }
 
@@ -2091,12 +2091,12 @@ export default function ProvidersPage() {
         const result = await fetchUniverseAiBalance()
         if (result.ok) {
           return result.creditsAvailable === false
-            ? { state: 'empty', balance: 0, detail: 'Saldo server UniverseAI habis — hubungi admin' }
-            : { state: 'active', detail: 'Server UniverseAI aktif' }
+            ? { state: 'empty', balance: 0, detail: 'Saldo server ARKX Studio habis — hubungi admin' }
+            : { state: 'active', detail: 'Server ARKX Studio aktif' }
         }
-        return { state: 'unknown', detail: result.error || 'Gagal cek saldo UniverseAI' }
+        return { state: 'unknown', detail: result.error || 'Gagal cek saldo ARKX Studio' }
       } catch {
-        return { state: 'failed', detail: 'Error checking UniverseAI' }
+        return { state: 'failed', detail: 'Error checking ARKX Studio' }
       }
     }
     if (selectedProvider === 'weavy') {

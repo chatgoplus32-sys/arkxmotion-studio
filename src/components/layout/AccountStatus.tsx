@@ -15,7 +15,7 @@ const WALLET_ROWS = [
   { key: 'posbot', label: 'PosBot', href: '/topup/posbot' },
   { key: 'kie', label: 'Kie AI', href: '/topup/kie' },
   { key: 'dirghi', label: 'Dirghi Studio', href: '/topup/dirghi' },
-  { key: 'universeai', label: 'UniverseAI', href: '/topup/universeai' },
+  { key: 'universeai', label: 'ARKX Studio', href: '/topup/universeai' },
 ] as const
 
 type WalletKey = (typeof WALLET_ROWS)[number]['key']

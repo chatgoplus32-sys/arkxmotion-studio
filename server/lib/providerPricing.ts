@@ -88,7 +88,7 @@ const SPECS: Record<
   // & Wallet.
   kie: { kind: 'model', default: KIE_CHARGE, models: KIE_MODEL_PRICES },
   dirghi: { kind: 'model', default: DIRGHI_DEFAULT_CHARGE, models: DIRGHI_MODEL_PRICES },
-  // UniverseAI: harga per combo `model|mode|durasi|resolusi` dari katalog
+  // ARKX Studio: harga per combo `model|mode|durasi|resolusi` dari katalog
   // shared/universeaiSpec.ts (snapshot GET /models). Admin bisa override
   // angka per combo di System Settings seperti provider lain.
   universeai: { kind: 'model', default: UNIVERSEAI_DEFAULT_CHARGE, models: UNIVERSEAI_MODEL_PRICES },

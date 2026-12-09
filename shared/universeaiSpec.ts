@@ -1,4 +1,4 @@
-// ─── UniverseAI (api.universeai.id/v1) — katalog model video MVP ────────────
+// ─── ARKX Studio (api.universeai.id/v1) — katalog model video MVP ────────────
 // Sumber kebenaran tunggal spesifikasi + harga untuk relay server, wallet,
 // dan katalog UI Image to Video. Harga & isian disalin dari GET /models live
 // (dicek 9 Des 2026, saldo akun operator). Upstream bisa berubah kapan saja

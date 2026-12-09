@@ -51,7 +51,7 @@ export function validateUniverseAiPayload(
   }
   const apiModel = String(body.model || '').trim()
   const spec = UNIVERSEAI_MODELS[apiModel]
-  if (!spec) return { ok: false, error: `Model UniverseAI ${apiModel || '(kosong)'} tidak tersedia` }
+  if (!spec) return { ok: false, error: `Model ARKX Studio ${apiModel || '(kosong)'} tidak tersedia` }
 
   const modeValue = String(body.mode || spec.modes[0]?.value || '').trim()
   const modeSpec = getUniverseAiModeSpec(apiModel, modeValue)
@@ -142,7 +142,7 @@ function upstreamError(data: any): { code: string; message: string } {
   const err = data?.error && typeof data.error === 'object' ? data.error : null
   return {
     code: String(err?.code || data?.code || 'UPSTREAM_ERROR'),
-    message: String(err?.message || (typeof data?.error === 'string' ? data.error : '') || data?.message || 'UniverseAI menolak request'),
+    message: String(err?.message || (typeof data?.error === 'string' ? data.error : '') || data?.message || 'ARKX Studio menolak request'),
   }
 }
 
@@ -151,7 +151,7 @@ function sanitizeServerError(status: number, data: any, consuming: boolean) {
   if (status === 402 || code === 'INSUFFICIENT_BALANCE') {
     return {
       status: 'error', success: false, code: 'INSUFFICIENT_BALANCE',
-      error: 'Saldo UniverseAI milik server tidak cukup — hubungi admin.' +
+      error: 'Saldo ARKX Studio milik server tidak cukup — hubungi admin.' +
         (consuming ? ' Saldo yang terpotong dikembalikan otomatis.' : ''),
     }
   }
@@ -160,7 +160,7 @@ function sanitizeServerError(status: number, data: any, consuming: boolean) {
     status: 'error',
     success: false,
     code: code || (status === 401 ? 'INVALID_KEY' : 'ACCESS_SUSPENDED'),
-    error: 'Akses UniverseAI milik server ditolak penyedia (bukan kredensial Anda).' +
+    error: 'Akses ARKX Studio milik server ditolak penyedia (bukan kredensial Anda).' +
       (consuming ? ' Saldo yang terpotong dikembalikan otomatis — hubungi admin.' : ' Coba lagi nanti; bila berulang, hubungi admin.'),
   }
 }
@@ -171,7 +171,7 @@ router.get('/balance', async (req: Request, res: Response) => {
   cors(res)
   const keputusan = decideCredential('universeai', req, false, false)
   if (keputusan.kind === 'reject') return res.status(keputusan.status).json({ status: 'error', success: false, error: keputusan.error })
-  if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial UniverseAI server tidak tersedia' })
+  if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial ARKX Studio server tidak tersedia' })
   try {
     const { response, data } = await upstreamJson('/balance', keputusan.secret, { method: 'GET' }, false)
     if (!response.ok || data?.error) {
@@ -198,7 +198,7 @@ router.post('/generate', async (req: Request, res: Response) => {
   if (valid.ok === false) return res.status(400).json({ status: 'error', success: false, code: 'VALIDATION_ERROR', error: valid.error })
   const keputusan = decideCredential('universeai', req, false, true)
   if (keputusan.kind === 'reject') return res.status(keputusan.status).json({ status: 'error', success: false, error: keputusan.error })
-  if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial UniverseAI server tidak tersedia' })
+  if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial ARKX Studio server tidak tersedia' })
   const userId = appUserId(req)
   // Tiket hanya sah untuk combo yang benar-benar dibayar saat deduct.
   if (keputusan.usageId != null && userId) {
@@ -252,11 +252,11 @@ function cekKepemilikan(req: Request, res: Response, taskId: string): boolean {
   const userId = appUserId(req)
   const owner = db.prepare('SELECT user_id FROM universeai_task_owner WHERE task_id = ?').get(taskId) as { user_id: number } | undefined
   if (!owner && !(userId && isAdminUser(userId))) {
-    res.status(404).json({ status: 'error', success: false, code: 'TASK_NOT_FOUND', error: 'Task UniverseAI tidak ditemukan untuk akun ini' })
+    res.status(404).json({ status: 'error', success: false, code: 'TASK_NOT_FOUND', error: 'Task ARKX Studio tidak ditemukan untuk akun ini' })
     return false
   }
   if (owner && userId && owner.user_id !== userId && !isAdminUser(userId)) {
-    res.status(404).json({ status: 'error', success: false, code: 'TASK_NOT_FOUND', error: 'Task UniverseAI tidak ditemukan untuk akun ini' })
+    res.status(404).json({ status: 'error', success: false, code: 'TASK_NOT_FOUND', error: 'Task ARKX Studio tidak ditemukan untuk akun ini' })
     return false
   }
   return true
@@ -270,7 +270,7 @@ router.get('/status/:taskId', async (req: Request, res: Response) => {
   }
   const keputusan = decideCredential('universeai', req, false, false)
   if (keputusan.kind === 'reject') return res.status(keputusan.status).json({ status: 'error', success: false, error: keputusan.error })
-  if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial UniverseAI server tidak tersedia' })
+  if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial ARKX Studio server tidak tersedia' })
   if (!cekKepemilikan(req, res, taskId)) return
   try {
     const { response, data } = await upstreamJson(`/tasks/${encodeURIComponent(taskId)}`, keputusan.secret, { method: 'GET' }, false)
@@ -303,7 +303,7 @@ router.get('/output/:taskId', async (req: Request, res: Response) => {
   }
   const keputusan = decideCredential('universeai', req, false, false)
   if (keputusan.kind === 'reject') return res.status(keputusan.status).json({ status: 'error', success: false, error: keputusan.error })
-  if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial UniverseAI server tidak tersedia' })
+  if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial ARKX Studio server tidak tersedia' })
   if (!cekKepemilikan(req, res, taskId)) return
   try {
     const response = await fetchWithProviderRetry(`${UNIVERSEAI_UPSTREAM}/tasks/${encodeURIComponent(taskId)}/output`, {

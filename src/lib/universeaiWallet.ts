@@ -1,4 +1,4 @@
-// ─── Klien wallet UniverseAI ────────────────────────────────────────────────────
+// ─── Klien wallet ARKX Studio ────────────────────────────────────────────────────
 // Saldo RUPIAH per user. Generate memotong tarif per combo model|mode|durasi|resolusi (shared/universeaiSpec.ts);
 // top up lewat QRIS. Sistemnya sama dengan provider lain — relay memasang
 // kunci server dengan tiket pembayaran dari /deduct.
@@ -15,7 +15,7 @@ export interface UniverseAiWallet {
   max_topup: number
   presets: number[]
   /**
-   * Boleh tidaknya memakai kunci server UniverseAI tanpa API key sendiri.
+   * Boleh tidaknya memakai kunci server ARKX Studio tanpa API key sendiri.
    * Dihitung server (top up / admin); UI hanya menampilkan apa adanya.
    */
   server_key?: { available: boolean; reason?: string }
@@ -80,7 +80,7 @@ export async function chargeUniverseAiWallet(
     body: JSON.stringify({ model: model || '', quantity, batch_id: batch }),
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || 'Gagal memotong saldo UniverseAI')
+  if (!res.ok) throw new Error(data.error || 'Gagal memotong saldo ARKX Studio')
   // Simpan pasangan potongan → jobId untuk jalur resume (refund otomatis bila job
   // gagal terminal saat aplikasi dibuka lagi). Best-effort.
   rememberPendingCharge('universeai', {
@@ -116,7 +116,7 @@ export async function refundUniverseAiWallet(
 }
 
 /**
- * Apakah alur generate boleh menawarkan jalur kunci server UniverseAI. Sama seperti
+ * Apakah alur generate boleh menawarkan jalur kunci server ARKX Studio. Sama seperti
  * provider lain: hanya kalau relay bilang layak (member sudah top up / admin) dan member
  * tidak membawa API key sendiri.
  */

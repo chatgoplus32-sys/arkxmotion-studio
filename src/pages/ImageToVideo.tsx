@@ -82,7 +82,7 @@ const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommen
   seavi: { tagline: 'Image to video & multimodal — tanpa API key kalau token Seavi sudah diisi.' },
   posbot: { tagline: 'Bayar pakai saldo Rupiah PosBot — 29 model video (T2V · I2V · SFV · F2F · R2V/V2V), API key pb_live_… dari bot Telegram.' },
   dirghi: { tagline: 'Server-managed — top up saldo Rupiah Dirghi, tanpa API key member. 10 model Ready: Grok, Wan 3.0, Wan Ref, dan MiniMax H3.' },
-  universeai: { tagline: 'Server-managed — top up saldo Rupiah UniverseAI. Seedance 2.5, Wan 3.0, Kling 4, OmniFlash & MuseAI per combo durasi/resolusi.' },
+  universeai: { tagline: 'Server-managed — top up saldo Rupiah ARKX Studio. Seedance 2.5, Wan 3.0, Kling 4, OmniFlash & MuseAI per combo durasi/resolusi.' },
 }
 
 export default function ImageToVideoPage() {
@@ -1300,17 +1300,17 @@ export default function ImageToVideoPage() {
       }
     }
     if (provider === 'universeai') {
-      if (!authToken) return 'Login dulu untuk memakai UniverseAI (server-managed, tanpa API key member).'
-      if (!universeAiParsed) return 'Model UniverseAI tidak dikenal'
+      if (!authToken) return 'Login dulu untuk memakai ARKX Studio (server-managed, tanpa API key member).'
+      if (!universeAiParsed) return 'Model ARKX Studio tidak dikenal'
       let built: ReturnType<typeof buildUniverseAiPayload>
       try {
         built = buildUniverseAiPayload(universeAiParsed, {
           imageUrls: refFiles.filter((f) => f.type.startsWith('image/')).map((_, i) => `https://example.com/universeai-image-${i}.jpg`),
           prompt: prompt.trim(), aspectRatio: ratio, duration: currentQuality?.duration, resolution: currentQuality?.resolution,
         })
-      } catch (e: any) { return e?.message || 'Media input tidak sesuai model UniverseAI' }
+      } catch (e: any) { return e?.message || 'Media input tidak sesuai model ARKX Studio' }
       if (user?.role !== 'admin' && universeAiWallet && universeAiWallet.balance < built.price) {
-        return `Saldo UniverseAI tidak cukup (${formatRp(universeAiWallet.balance)}, butuh ${formatRp(built.price)}). Top up di halaman Top Up UniverseAI.`
+        return `Saldo ARKX Studio tidak cukup (${formatRp(universeAiWallet.balance)}, butuh ${formatRp(built.price)}). Top up di halaman Top Up ARKX Studio.`
       }
     }
     if (provider === 'runninghub' && isRhSeedance26) {
@@ -2018,10 +2018,10 @@ export default function ImageToVideoPage() {
         setDirghiUnresolved(true)
         await monitorAndSave()
       } else if (provider === 'universeai') {
-        if (!universeAiParsed) throw new Error('Model UniverseAI tidak dikenal')
-        if (!authToken) throw new Error('Login dulu untuk memakai UniverseAI')
+        if (!universeAiParsed) throw new Error('Model ARKX Studio tidak dikenal')
+        if (!authToken) throw new Error('Login dulu untuk memakai ARKX Studio')
         const spec = universeAiParsed.spec
-        addLog(`[1/3] 🖼️ Menyiapkan media UniverseAI...`, 'info', 'universeai')
+        addLog(`[1/3] 🖼️ Menyiapkan media ARKX Studio...`, 'info', 'universeai')
         const universeImageUrls: string[] = []
         for (const f of refFiles.filter((x) => x.type.startsWith('image/'))) {
           universeImageUrls.push(await uploadToCatbox(f))
@@ -2033,12 +2033,12 @@ export default function ImageToVideoPage() {
             imageUrls: universeImageUrls, prompt: prompt.trim(), aspectRatio: ratio,
             duration: currentQuality?.duration, resolution: currentQuality?.resolution,
           })
-        } catch (e: any) { throw new Error(e?.message || 'Media input tidak sesuai model UniverseAI') }
+        } catch (e: any) { throw new Error(e?.message || 'Media input tidak sesuai model ARKX Studio') }
         if (user?.role !== 'admin') {
           if (universeAiWallet && universeAiWallet.balance < built.price) {
-            throw new Error(`Saldo UniverseAI tidak cukup (${formatRp(universeAiWallet.balance)}, butuh ${formatRp(built.price)}). Top up di halaman Top Up UniverseAI.`)
+            throw new Error(`Saldo ARKX Studio tidak cukup (${formatRp(universeAiWallet.balance)}, butuh ${formatRp(built.price)}). Top up di halaman Top Up ARKX Studio.`)
           }
-          addLog(`[1/3] 💰 Memotong ${formatRp(built.price)} saldo UniverseAI...`, 'info', 'universeai')
+          addLog(`[1/3] 💰 Memotong ${formatRp(built.price)} saldo ARKX Studio...`, 'info', 'universeai')
           const charge = await chargeUniverseAiWallet(authToken, built.comboKey, 1)
           universeAiChargeRef.current = charge.batchId
           universeAiChargeIdRef.current = charge.usageId ?? null
@@ -2049,11 +2049,11 @@ export default function ImageToVideoPage() {
         const submitted = await submitUniverseAiGeneration(built.payload, universeAiChargeIdRef.current)
         const taskId = submitted.taskId
         const rid = `universeai-${taskId}`
-        addLog(`[2/3] ✅ Job UniverseAI dibuat ✓ ${taskId}`, 'success', 'universeai')
+        addLog(`[2/3] ✅ Job ARKX Studio dibuat ✓ ${taskId}`, 'success', 'universeai')
         const { url: videoUrl } = await pollUniverseAiStatus(taskId, {
           signal: registerGenerationController(ephemeralTaskId!),
           onLog: (msg, level) => addLog(msg, level as any, 'universeai'),
-          onStatus: (text, pct) => setStatus((s) => ({ ...s, pct, text: `[UniverseAI] ${text}` })),
+          onStatus: (text, pct) => setStatus((s) => ({ ...s, pct, text: `[ARKX Studio] ${text}` })),
         })
         setResults((prev) => prev.includes(videoUrl) ? prev : [videoUrl, ...prev])
         addResult({
@@ -2065,7 +2065,7 @@ export default function ImageToVideoPage() {
         refreshGallery()
         successRef.current = true
         setStatus((s) => ({ ...s, pct: 100, text: 'Selesai!' }))
-        notifyGenerationComplete(currentModel?.label || model, 'UniverseAI')
+        notifyGenerationComplete(currentModel?.label || model, 'ARKX Studio')
         if (logId) logGenerationComplete(logId, { status: 'completed', result_url: videoUrl, duration_ms: Date.now() - startTime })
       } else if (provider === 'framia') {
         addLog(`[1/2] 🖼️ Preparing image...`, 'info', 'framia')
@@ -3577,7 +3577,7 @@ export default function ImageToVideoPage() {
           universeAiChargeIdRef.current = null
           const refunded = await refundUniverseAiWallet(authToken, { batch_id: batch })
           if (refunded != null) {
-            addLog(`💸 Saldo UniverseAI dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn', 'universeai')
+            addLog(`💸 Saldo ARKX Studio dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn', 'universeai')
             setUniverseAiWallet((w) => (w ? { ...w, balance: refunded } : w))
           }
         }
@@ -4029,7 +4029,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isUniverseAi ? (
               <Section
-                title="🖼️ Media Input UniverseAI"
+                title="🖼️ Media Input ARKX Studio"
                 sub={`${universeAiParsed?.mode.label || 'Video'} · ${universeAiImageMax === 0 ? 'tanpa foto' : `${universeAiImageMin}-${universeAiImageMax} foto`} · saldo ${formatRp(universeAiWallet?.balance ?? 0)}`}
               >
                 {universeAiImageMax > 0 ? (
@@ -4065,8 +4065,8 @@ export default function ImageToVideoPage() {
                   </div>
                 )}
                 <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                  <span>Saldo UniverseAI: <b className="text-foreground">{formatRp(universeAiWallet?.balance ?? 0)}</b></span>
-                  <Link to="/topup/universeai" className="font-medium text-primary hover:underline">Top Up UniverseAI →</Link>
+                  <span>Saldo ARKX Studio: <b className="text-foreground">{formatRp(universeAiWallet?.balance ?? 0)}</b></span>
+                  <Link to="/topup/universeai" className="font-medium text-primary hover:underline">Top Up ARKX Studio →</Link>
                 </div>
                 {universeAiServerReason && <div className="mt-2 text-[11px] text-amber-500">{universeAiServerReason}</div>}
               </Section>
