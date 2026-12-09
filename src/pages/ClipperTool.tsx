@@ -17,64 +17,25 @@ import {
   type ClipperPlan, type ClipperCandidate, type ClipperRender, type ClipperRenderOptions,
 } from '@/lib/clipper'
 import { useClipperWallet, formatClipperWib } from '@/lib/clipperWallet'
+import {
+  CAPTION_PRESETS, CAPTION_EFFECTS, CaptionSample, ClipperPhonePreview,
+} from '@/components/clipper/ClipperPreview'
 import { startGenerationTask, removeActiveTask, getGenerationSignal } from '@/lib/backgroundTasks'
 
 // Enum contentType resmi Cuplik API (docs: auto|podcast|standup|gaming|vlog|tutorial|news|music).
-const CONTENT_TYPES = [
-  { value: '', label: 'Otomatis (deteksi AI)' },
-  { value: 'podcast', label: 'Podcast / Talkshow' },
-  { value: 'standup', label: 'Stand-up Comedy' },
+// Ditampilkan sebagai chip pilihan seperti langkah 1 dashboard Cuplik.
+const CONTENT_TYPE_CHIPS = [
+  { value: '', label: 'Otomatis' },
+  { value: 'podcast', label: 'Podcast' },
+  { value: 'standup', label: 'Komedi / Stand-up' },
   { value: 'gaming', label: 'Gaming' },
-  { value: 'vlog', label: 'Vlog' },
-  { value: 'tutorial', label: 'Tutorial / Edukasi' },
+  { value: 'vlog', label: 'Vlog / Lifestyle' },
+  { value: 'tutorial', label: 'Tutorial' },
   { value: 'news', label: 'Berita' },
   { value: 'music', label: 'Musik' },
 ]
 
-/** Layout render — enum resmi Cuplik API: auto|face|split|screencast. */
-const FRAMING_OPTIONS = [
-  { value: '', label: 'Otomatis (AI per adegan)' },
-  { value: 'face', label: 'Wajah di tengah (Face)' },
-  { value: 'split', label: 'Split (dua layar)' },
-  { value: 'screencast', label: 'Screencast' },
-]
-
-const ASPECT_OPTIONS = [
-  { value: '9:16', label: 'Vertikal 9:16 (Shorts/TikTok/Reels)' },
-  { value: '1:1', label: 'Kotak 1:1 (Feed)' },
-  { value: '16:9', label: 'Lanskap 16:9 (YouTube)' },
-]
-
-// Preset captionStyle resmi API (docs): default, hormozi, pill, lime, oneword,
-// cine, clean, komik, bebas, heboh, gamer, hype, ketik, gelombang, warna,
-// balik, editorial, kinetik, naik.
-const CAPTION_STYLE_OPTIONS = [
-  { value: '', label: 'Otomatis (default)' },
-  { value: 'default', label: 'Default' },
-  { value: 'hormozi', label: 'Hormozi' },
-  { value: 'pill', label: 'Pill' },
-  { value: 'lime', label: 'Lime' },
-  { value: 'oneword', label: 'One Word' },
-  { value: 'cine', label: 'Cine' },
-  { value: 'clean', label: 'Clean' },
-  { value: 'komik', label: 'Komik' },
-  { value: 'bebas', label: 'Bebas' },
-  { value: 'heboh', label: 'Heboh' },
-  { value: 'gamer', label: 'Gamer' },
-  { value: 'hype', label: 'Hype' },
-  { value: 'ketik', label: 'Ketik' },
-  { value: 'gelombang', label: 'Gelombang' },
-  { value: 'warna', label: 'Warna' },
-  { value: 'balik', label: 'Balik' },
-  { value: 'editorial', label: 'Editorial' },
-  { value: 'kinetik', label: 'Kinetik' },
-  { value: 'naik', label: 'Naik' },
-]
-
-const CAPTION_EFFECT_OPTIONS = [
-  { value: '', label: 'Ikuti preset' },
-  ...['karaoke', 'pop', 'highlight', 'glow', 'oneword', 'none', 'reveal', 'rise', 'bounce', 'slide', 'typewriter', 'shake', 'zoom', 'wave', 'behind', 'kinetic', 'scatter', 'neon', 'colorpop', 'emoji'].map((v) => ({ value: v, label: v })),
-]
+const CATEGORY_PRESETS = ['Lucu', 'Kontroversial', 'Edukasi', 'Motivasi', 'Inspiratif', 'Cerita Personal', 'Drama', 'Tips Praktis']
 
 const HOOK_STYLE_OPTIONS = [
   { value: 'auto', label: 'Auto' },
@@ -86,19 +47,11 @@ const HOOK_STYLE_OPTIONS = [
   { value: 'rewind', label: 'Rewind' },
 ]
 
-const EFFECTS_MODE_OPTIONS = [
-  { value: 'off', label: 'Mati (Off)' },
-  { value: 'emoji', label: 'Emoji' },
-  { value: 'ai_image', label: 'Gambar AI' },
-  { value: 'mix', label: 'Campuran (Mix)' },
-]
+const SAMPLE_CAPTION = 'Gue gapapa dapet satu juta views, gue maunya itu...'
 
-const BACKGROUND_MODE_OPTIONS = [
-  { value: 'original', label: 'Original' },
-  { value: 'blur', label: 'Blur' },
-  { value: 'color', label: 'Warna solid' },
-  { value: 'ai', label: 'AI (prompt)' },
-]
+function contentTypeLabel(v: string): string {
+  return CONTENT_TYPE_CHIPS.find((c) => c.value === v)?.label || 'Otomatis'
+}
 
 function formatClock(seconds: number | undefined): string {
   if (seconds === undefined || seconds < 0) return '—'
@@ -159,7 +112,7 @@ export interface CandidateTrim {
 }
 
 function CandidateCard({
-  candidate, selected, clipPrice, freeUnlimited, disabled, renderState, sourceUrl, onToggle, onRender,
+  candidate, selected, clipPrice, freeUnlimited, disabled, renderState, sourceUrl, onToggle, onRender, onPreview, isPreview,
 }: {
   candidate: ClipperCandidate
   selected: boolean
@@ -170,6 +123,8 @@ function CandidateCard({
   sourceUrl: string
   onToggle: (id: string) => void
   onRender: (c: ClipperCandidate, trim?: CandidateTrim) => void
+  onPreview: (id: string) => void
+  isPreview: boolean
 }) {
   const [imgError, setImgError] = useState(false)
   const [trimStart, setTrimStart] = useState(() => String(candidate.startSeconds ?? ''))
@@ -212,6 +167,14 @@ function CandidateCard({
               <Video className="h-7 w-7" />
             </div>
           )}
+          <button
+            type="button"
+            onClick={() => onPreview(candidate.id)}
+            aria-pressed={isPreview}
+            className={`mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium hover:underline ${isPreview ? 'text-primary' : 'text-muted-foreground'}`}
+          >
+            <Play className="h-3 w-3" /> {isPreview ? 'Sedang dipratinjau' : 'Pratinjau tampilan'}
+          </button>
           {sourceUrl && (
             <a
               href={candidatePreviewUrl(sourceUrl, candidate.startSeconds)}
@@ -420,7 +383,8 @@ export default function ClipperToolPage() {
   const [minSeconds, setMinSeconds] = useState('')
   const [maxSeconds, setMaxSeconds] = useState('')
   const [contentType, setContentType] = useState('')
-  const [categories, setCategories] = useState('')
+  const [catSelected, setCatSelected] = useState<string[]>([])
+  const [catCustom, setCatCustom] = useState('')
   const [topic, setTopic] = useState('')
   const [framing, setFraming] = useState('')
   const [aspect, setAspect] = useState('9:16')
@@ -436,7 +400,8 @@ export default function ClipperToolPage() {
   const [bgMode, setBgMode] = useState('original')
   const [bgColor, setBgColor] = useState('#000000')
   const [bgPrompt, setBgPrompt] = useState('')
-  const [renderContentType, setRenderContentType] = useState('')
+  const [captionAlignment, setCaptionAlignment] = useState('')
+  const [previewCandidateId, setPreviewCandidateId] = useState('')
   const [planSourceUrl, setPlanSourceUrl] = useState('')
 
   const [historyPlans, setHistoryPlans] = useState<ClipperPlan[]>([])
@@ -484,8 +449,12 @@ export default function ClipperToolPage() {
     layout: framing || undefined,
     aspect,
     captions: captionsOn,
-    captionStyle: captionEffect
-      ? { preset: captionStyle || 'default', effect: captionEffect }
+    captionStyle: (captionEffect || captionAlignment)
+      ? {
+          preset: captionStyle || 'default',
+          ...(captionEffect ? { effect: captionEffect } : {}),
+          ...(captionAlignment ? { alignment: captionAlignment } : {}),
+        }
       : captionStyle || undefined,
     hook: hookOn ? { enabled: true, style: hookStyle, seconds: hookSeconds } : undefined,
     effects: effectsMode !== 'off'
@@ -498,8 +467,8 @@ export default function ClipperToolPage() {
           ...(bgMode === 'ai' ? { aiPrompt: bgPrompt.trim() || null } : {}),
         }
       : undefined,
-    contentType: renderContentType || undefined,
-  }), [framing, aspect, captionsOn, captionStyle, captionEffect, hookOn, hookStyle, hookSeconds, effectsMode, effectsIntensity, effectsAnimation, bgMode, bgColor, bgPrompt, renderContentType])
+    contentType: contentType || undefined,
+  }), [framing, aspect, captionsOn, captionStyle, captionEffect, captionAlignment, hookOn, hookStyle, hookSeconds, effectsMode, effectsIntensity, effectsAnimation, bgMode, bgColor, bgPrompt, contentType])
 
   const restorePlan = useCallback(async (id: string) => {
     if (!token) return
@@ -596,11 +565,10 @@ export default function ClipperToolPage() {
         minSeconds: minSeconds ? Number(minSeconds) : undefined,
         maxSeconds: maxSeconds ? Number(maxSeconds) : undefined,
         contentType: contentType || undefined,
-        // Kategori diketik bebas dipisah koma di UI, tapi upstream hanya
-        // menerima array string (maks 10) — kirim sebagai array, bukan string.
-        categories: normalizeStringList(categories),
+        // Kategori dipilih dari chip (atau ditambah manual) — upstream hanya
+        // menerima array string (maks 10).
+        categories: normalizeStringList(catSelected),
         topic: topic.trim() || undefined,
-        keywords: normalizeStringList(categories),
       })
       setPlan(created)
       const final = await pollClipperPlan(token, created.id, {
@@ -617,7 +585,7 @@ export default function ClipperToolPage() {
       removeActiveTask(taskId)
     }
     setAnalyzing(false)
-  }, [token, url, targetClips, minSeconds, maxSeconds, contentType, categories, topic, loadHistory])
+  }, [token, url, targetClips, minSeconds, maxSeconds, contentType, catSelected, topic, loadHistory])
 
   /** Show more: analisis ulang gratis dengan pengaturan yang sama untuk
    *  meminta kandidat baru. */
@@ -697,6 +665,15 @@ export default function ClipperToolPage() {
 
   const renderList = orderRef.current.map((id) => renders[id]).filter(Boolean)
 
+  const previewCandidate = candidates.find((c) => c.id === previewCandidateId) || candidates[0]
+  const previewText = previewCandidate?.transcriptExcerpt?.trim() || previewCandidate?.title || SAMPLE_CAPTION
+  const focusPreview = (id: string) => {
+    setPreviewCandidateId(id)
+    document.getElementById('clipper-preview')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+  const presetLabel = CAPTION_PRESETS.find((o) => o.value === captionStyle)?.label || 'Otomatis'
+  const effectLabel = CAPTION_EFFECTS.find((o) => o.value === captionEffect)?.label || 'Ikuti preset'
+
   return (
     <PageContent>
       <PageHeader
@@ -749,7 +726,7 @@ export default function ClipperToolPage() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Panel kiri: input & opsi */}
-        <div className="space-y-4 lg:col-span-5">
+        <div className="space-y-4 lg:col-span-5 xl:col-span-4">
           <Section title="Link Video" icon={<Link2 className="h-4 w-4" />}>
             <Label htmlFor="clipper-url">Link Video</Label>
             <Input
@@ -780,16 +757,23 @@ export default function ClipperToolPage() {
                   disabled={analyzing}
                 />
               </div>
-              <div>
-                <Label htmlFor="clipper-type">Tipe Konten</Label>
-                <Select
-                  id="clipper-type"
-                  className="mt-1.5"
-                  value={contentType}
-                  onChange={(e) => setContentType(e.target.value)}
-                  options={CONTENT_TYPES}
-                  disabled={analyzing}
-                />
+              <div className="col-span-2">
+                <Label>Tipe Konten (karakter video)</Label>
+                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Tipe konten">
+                  {CONTENT_TYPE_CHIPS.map((c) => (
+                    <button
+                      key={c.value || 'auto'}
+                      type="button"
+                      aria-pressed={contentType === c.value}
+                      disabled={analyzing}
+                      onClick={() => setContentType(c.value)}
+                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${contentType === c.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-surface text-foreground hover:border-primary/60'}`}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1 text-[11px] text-muted-foreground">Memberi tahu AI karakternya apa — podcast, gaming, vlog, atau biarkan otomatis.</p>
               </div>
               <div>
                 <Label htmlFor="clipper-min">Min (detik)</Label>
@@ -818,15 +802,56 @@ export default function ClipperToolPage() {
                 />
               </div>
               <div className="col-span-2">
-                <Label htmlFor="clipper-categories" hint="Opsional — pisahkan dengan koma">Kategori</Label>
+                <Label htmlFor="clipper-categories" hint="Opsional — boleh lebih dari satu">Kategori momen yang dicari</Label>
+                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Kategori klip">
+                  {CATEGORY_PRESETS.map((c) => {
+                    const on = catSelected.includes(c)
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        aria-pressed={on}
+                        disabled={analyzing}
+                        onClick={() => setCatSelected((prev) => on ? prev.filter((x) => x !== c) : [...prev, c].slice(0, 10))}
+                        className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${on ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-surface text-foreground hover:border-primary/60'}`}
+                      >
+                        {on ? '✓ ' : ''}{c}
+                      </button>
+                    )
+                  })}
+                </div>
                 <Input
                   id="clipper-categories"
-                  value={categories}
-                  onChange={(e) => setCategories(e.target.value)}
-                  placeholder="mis. Lucu, Edukasi, Motivasi, Kontroversial, Tips praktis"
-                  className="mt-1.5"
+                  value={catCustom}
+                  onChange={(e) => setCatCustom(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.key === 'Enter' || e.key === ',') && catCustom.trim()) {
+                      e.preventDefault()
+                      const v = catCustom.trim().replace(/,$/, '')
+                      if (v && !catSelected.includes(v)) setCatSelected((prev) => [...prev, v].slice(0, 10))
+                      setCatCustom('')
+                    }
+                  }}
+                  placeholder="Tambah kategori sendiri… lalu Enter"
+                  className="mt-2"
                   disabled={analyzing}
                 />
+                {catSelected.some((c) => !CATEGORY_PRESETS.includes(c)) && (
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {catSelected.filter((c) => !CATEGORY_PRESETS.includes(c)).map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        disabled={analyzing}
+                        onClick={() => setCatSelected((prev) => prev.filter((x) => x !== c))}
+                        className="min-h-[32px] rounded-full border border-primary bg-primary/15 px-2.5 text-[11px] font-semibold text-primary"
+                        aria-label={`Hapus kategori ${c}`}
+                      >
+                        {c} ✕
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="col-span-2">
                 <Label htmlFor="clipper-topic" hint="Opsional — arahkan AI ke momen yang kamu mau">
@@ -850,189 +875,310 @@ export default function ClipperToolPage() {
 
           <Section title="Tampilan & Render" icon={<Video className="h-4 w-4" />}>
             <p className="mb-3 text-[11px] text-muted-foreground">
-              Sama seperti opsi render di dashboard Cuplik — dipakai saat render klip (per klip maupun batch). Dikosongkan berarti memakai bawaan Cuplik.
+              Pilih gayanya seperti di dashboard Cuplik — pratinjau di panel kanan langsung berubah mengikuti pilihanmu. Baru setelah cocok, klik Render.
             </p>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="clipper-aspect">Aspek</Label>
-                <Select
-                  id="clipper-aspect"
-                  className="mt-1.5"
-                  value={aspect}
-                  onChange={(e) => setAspect(e.target.value)}
-                  options={ASPECT_OPTIONS}
-                  disabled={analyzing}
-                />
-              </div>
-              <div>
-                <Label htmlFor="clipper-framing">Layout</Label>
-                <Select
-                  id="clipper-framing"
-                  className="mt-1.5"
-                  value={framing}
-                  onChange={(e) => setFraming(e.target.value)}
-                  options={FRAMING_OPTIONS}
-                  disabled={analyzing}
-                />
-              </div>
-              <div>
-                <Label htmlFor="clipper-caption-style">Gaya Subtitle</Label>
-                <Select
-                  id="clipper-caption-style"
-                  className="mt-1.5"
-                  value={captionStyle}
-                  onChange={(e) => setCaptionStyle(e.target.value)}
-                  options={CAPTION_STYLE_OPTIONS}
-                  disabled={analyzing}
-                />
-              </div>
-              <div>
-                <Label htmlFor="clipper-caption-effect">Animasi Subtitle</Label>
-                <Select
-                  id="clipper-caption-effect"
-                  className="mt-1.5"
-                  value={captionEffect}
-                  onChange={(e) => setCaptionEffect(e.target.value)}
-                  options={CAPTION_EFFECT_OPTIONS}
-                  disabled={analyzing}
-                />
-              </div>
-              <div>
-                <Label htmlFor="clipper-render-type">Tipe Konten Render</Label>
-                <Select
-                  id="clipper-render-type"
-                  className="mt-1.5"
-                  value={renderContentType}
-                  onChange={(e) => setRenderContentType(e.target.value)}
-                  options={CONTENT_TYPES}
-                  disabled={analyzing}
-                />
-              </div>
-              <div className="col-span-2">
+
+            {/* ── Subtitle ── */}
+            <div className="rounded-xl border border-border bg-surface/50 p-3">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-bold">Subtitle</p>
                 <Checkbox
                   id="clipper-captions"
-                  label="Tampilkan caption/subtitle di klip"
+                  label="Tampilkan Subtitle (Caption)"
                   checked={captionsOn}
                   onChange={() => setCaptionsOn((v) => !v)}
                   disabled={analyzing}
                 />
               </div>
-              <div className="col-span-2">
+              <div className={`mt-3 ${captionsOn ? '' : 'opacity-40 pointer-events-none'}`}>
+                <Label>Posisi Subtitle</Label>
+                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Posisi subtitle">
+                  {[{ value: '', label: 'Auto' }, { value: 'top', label: 'Atas' }, { value: 'middle', label: 'Tengah' }, { value: 'bottom', label: 'Bawah' }].map((o) => (
+                    <button
+                      key={o.value || 'auto'}
+                      type="button"
+                      aria-pressed={captionAlignment === o.value}
+                      disabled={analyzing}
+                      onClick={() => setCaptionAlignment(o.value)}
+                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${captionAlignment === o.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:border-primary/60'}`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+
+                <Label className="mt-4 block">Gaya Subtitle — contohnya bisa diklik</Label>
+                <div className="mt-1.5 grid grid-cols-3 gap-2" role="group" aria-label="Gaya subtitle">
+                  {CAPTION_PRESETS.map((o) => {
+                    const on = captionStyle === o.value
+                    return (
+                      <button
+                        key={o.value || 'auto'}
+                        type="button"
+                        aria-pressed={on}
+                        aria-label={`Gaya subtitle ${o.label}`}
+                        disabled={analyzing}
+                        onClick={() => setCaptionStyle(o.value)}
+                        className={`rounded-xl border p-1.5 text-left transition disabled:opacity-50 ${on ? 'border-primary ring-2 ring-primary/50 bg-primary/10' : 'border-border bg-card hover:border-primary/60'}`}
+                      >
+                        <span className="grid h-14 place-items-center overflow-hidden rounded-lg bg-gradient-to-b from-[#3a2a24] to-[#17100e] px-1">
+                          <CaptionSample preset={o.value} effect="" text="dapet 1M views" size="sm" loopKey={`tile-${o.value}`} />
+                        </span>
+                        <span className="mt-1 block truncate text-center text-[11px] font-semibold">{o.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+
+                <Label className="mt-4 block">Animasi Subtitle — geraknya bisa dilihat</Label>
+                <div className="mt-1.5 grid grid-cols-3 gap-2" role="group" aria-label="Animasi subtitle">
+                  {CAPTION_EFFECTS.map((o) => {
+                    const on = captionEffect === o.value
+                    return (
+                      <button
+                        key={o.value || 'follow'}
+                        type="button"
+                        aria-pressed={on}
+                        aria-label={`Animasi subtitle ${o.label}`}
+                        disabled={analyzing}
+                        onClick={() => setCaptionEffect(o.value)}
+                        className={`rounded-xl border p-1.5 text-left transition disabled:opacity-50 ${on ? 'border-primary ring-2 ring-primary/50 bg-primary/10' : 'border-border bg-card hover:border-primary/60'}`}
+                      >
+                        <span className="grid h-12 place-items-center overflow-hidden rounded-lg bg-gradient-to-b from-[#3a2a24] to-[#17100e] px-1">
+                          <CaptionSample preset={captionStyle} effect={o.value} text={o.value ? o.label : 'Timbul'} size="sm" loopKey={`fx-${o.value}-${captionStyle}`} />
+                        </span>
+                        <span className="mt-1 block truncate text-center text-[11px] font-semibold">{o.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* ── Hook ── */}
+            <div className="mt-3 rounded-xl border border-border bg-surface/50 p-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-bold">Hook Pembuka</p>
+                  <p className="text-[11px] text-muted-foreground">Potongan paling seru diputar duluan di awal klip — penonton berhenti scroll.</p>
+                </div>
                 <Checkbox
                   id="clipper-hook"
-                  label="Hook pembuka (potongan paling seru diputar dulu)"
+                  label="Aktifkan"
                   checked={hookOn}
                   onChange={() => setHookOn((v) => !v)}
                   disabled={analyzing}
                 />
               </div>
-              {hookOn && (
-                <>
-                  <div>
-                    <Label htmlFor="clipper-hook-style">Gaya Hook</Label>
-                    <Select
-                      id="clipper-hook-style"
-                      className="mt-1.5"
-                      value={hookStyle}
-                      onChange={(e) => setHookStyle(e.target.value)}
-                      options={HOOK_STYLE_OPTIONS}
-                      disabled={analyzing}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="clipper-hook-seconds">Durasi Hook (detik)</Label>
-                    <Input
-                      id="clipper-hook-seconds"
-                      type="number"
-                      min={2}
-                      max={5}
-                      step={1}
-                      value={hookSeconds}
-                      onChange={(e) => setHookSeconds(Math.min(5, Math.max(2, Number(e.target.value) || 3)))}
-                      className="mt-1.5 tabular-nums"
-                      disabled={analyzing}
-                    />
-                  </div>
-                </>
-              )}
-              <div>
-                <Label htmlFor="clipper-effects">Efek AI</Label>
-                <Select
-                  id="clipper-effects"
-                  className="mt-1.5"
-                  value={effectsMode}
-                  onChange={(e) => setEffectsMode(e.target.value)}
-                  options={EFFECTS_MODE_OPTIONS}
-                  disabled={analyzing}
+              <div className={!hookOn ? 'opacity-40 pointer-events-none' : ''}>
+                <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Gaya hook">
+                  {HOOK_STYLE_OPTIONS.map((o) => (
+                    <button
+                      key={o.value}
+                      type="button"
+                      aria-pressed={hookStyle === o.value}
+                      disabled={analyzing || !hookOn}
+                      onClick={() => setHookStyle(o.value)}
+                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${hookStyle === o.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:border-primary/60'}`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+                <Label htmlFor="clipper-hook-seconds" className="mt-3 block">Durasi Hook — {hookSeconds} detik</Label>
+                <input
+                  id="clipper-hook-seconds"
+                  type="range"
+                  min={2}
+                  max={5}
+                  step={1}
+                  value={hookSeconds}
+                  onChange={(e) => setHookSeconds(Number(e.target.value))}
+                  disabled={analyzing || !hookOn}
+                  className="mt-1 w-full accent-primary"
+                  aria-label="Durasi hook dalam detik"
                 />
+              </div>
+            </div>
+
+            {/* ── Efek AI ── */}
+            <div className="mt-3 rounded-xl border border-border bg-surface/50 p-3">
+              <p className="text-sm font-bold">Efek AI</p>
+              <p className="text-[11px] text-muted-foreground">Emoji atau gambar AI muncul mengikuti momen di klip.</p>
+              <div className="mt-2 grid grid-cols-4 gap-2" role="group" aria-label="Mode efek AI">
+                {[
+                  { value: 'off', label: 'Mati', icon: '🚫' },
+                  { value: 'emoji', label: 'Emoji', icon: '😂🔥' },
+                  { value: 'ai_image', label: 'Gambar AI', icon: '✨' },
+                  { value: 'mix', label: 'Campuran', icon: '🎲' },
+                ].map((o) => (
+                  <button
+                    key={o.value}
+                    type="button"
+                    aria-pressed={effectsMode === o.value}
+                    disabled={analyzing}
+                    onClick={() => setEffectsMode(o.value)}
+                    className={`rounded-xl border p-2 text-center transition disabled:opacity-50 ${effectsMode === o.value ? 'border-primary ring-2 ring-primary/50 bg-primary/10' : 'border-border bg-card hover:border-primary/60'}`}
+                  >
+                    <span className="block text-base leading-none" aria-hidden="true">{o.icon}</span>
+                    <span className="mt-1 block text-[11px] font-semibold">{o.label}</span>
+                  </button>
+                ))}
               </div>
               {effectsMode !== 'off' && (
                 <>
-                  <div>
-                    <Label htmlFor="clipper-effects-intensity">Intensitas Efek</Label>
-                    <Select
-                      id="clipper-effects-intensity"
-                      className="mt-1.5"
-                      value={effectsIntensity}
-                      onChange={(e) => setEffectsIntensity(e.target.value)}
-                      options={[
-                        { value: 'low', label: 'Rendah' },
-                        { value: 'medium', label: 'Sedang' },
-                        { value: 'high', label: 'Tinggi' },
-                      ]}
-                      disabled={analyzing}
-                    />
+                  <Label className="mt-3 block">Intensitas Efek</Label>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Intensitas efek">
+                    {[{ value: 'low', label: 'Rendah' }, { value: 'medium', label: 'Sedang' }, { value: 'high', label: 'Tinggi' }].map((o) => (
+                      <button
+                        key={o.value}
+                        type="button"
+                        aria-pressed={effectsIntensity === o.value}
+                        disabled={analyzing}
+                        onClick={() => setEffectsIntensity(o.value)}
+                        className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${effectsIntensity === o.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:border-primary/60'}`}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
                   </div>
-                  <div>
-                    <Label htmlFor="clipper-effects-animation">Animasi Efek</Label>
-                    <Select
-                      id="clipper-effects-animation"
-                      className="mt-1.5"
-                      value={effectsAnimation}
-                      onChange={(e) => setEffectsAnimation(e.target.value)}
-                      options={['auto', 'pop', 'fade', 'bounce', 'shake'].map((v) => ({ value: v, label: v }))}
-                      disabled={analyzing}
-                    />
+                  <Label className="mt-3 block">Animasi Efek</Label>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Animasi efek">
+                    {['auto', 'pop', 'fade', 'bounce', 'shake'].map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        aria-pressed={effectsAnimation === v}
+                        disabled={analyzing}
+                        onClick={() => setEffectsAnimation(v)}
+                        className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold capitalize transition disabled:opacity-50 ${effectsAnimation === v ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:border-primary/60'}`}
+                      >
+                        {v === 'auto' ? 'Auto (AI memilih)' : v}
+                      </button>
+                    ))}
                   </div>
                 </>
               )}
-              <div>
-                <Label htmlFor="clipper-background">Background</Label>
-                <Select
-                  id="clipper-background"
-                  className="mt-1.5"
-                  value={bgMode}
-                  onChange={(e) => setBgMode(e.target.value)}
-                  options={BACKGROUND_MODE_OPTIONS}
-                  disabled={analyzing}
-                />
+            </div>
+
+            {/* ── Background ── */}
+            <div className="mt-3 rounded-xl border border-border bg-surface/50 p-3">
+              <p className="text-sm font-bold">Latar Belakang (Background)</p>
+              <div className="mt-2 grid grid-cols-4 gap-2" role="group" aria-label="Mode background">
+                {[
+                  { value: 'original', label: 'Original', icon: '🎬' },
+                  { value: 'blur', label: 'Blur', icon: '🫧' },
+                  { value: 'color', label: 'Warna', icon: '🎨' },
+                  { value: 'ai', label: 'Gambar AI', icon: '✨' },
+                ].map((o) => (
+                  <button
+                    key={o.value}
+                    type="button"
+                    aria-pressed={bgMode === o.value}
+                    disabled={analyzing}
+                    onClick={() => setBgMode(o.value)}
+                    className={`rounded-xl border p-2 text-center transition disabled:opacity-50 ${bgMode === o.value ? 'border-primary ring-2 ring-primary/50 bg-primary/10' : 'border-border bg-card hover:border-primary/60'}`}
+                  >
+                    <span className="block text-base leading-none" aria-hidden="true">{o.icon}</span>
+                    <span className="mt-1 block text-[11px] font-semibold">{o.label}</span>
+                  </button>
+                ))}
               </div>
+              <p className="mt-1.5 text-[11px] text-muted-foreground">
+                {bgMode === 'blur' ? 'Wajah tetap tajam, sisi luar video diburamkan.' : bgMode === 'color' ? 'Sisi luar video diisi warna solid pilihanmu.' : bgMode === 'ai' ? 'AI membuat background dari promptmu.' : 'Video memenuhi frame tanpa tambahan background.'}
+              </p>
               {bgMode === 'color' && (
-                <div>
-                  <Label htmlFor="clipper-bg-color">Warna Background</Label>
+                <div className="mt-2 flex items-center gap-2">
                   <Input
                     id="clipper-bg-color"
                     type="color"
                     value={bgColor}
                     onChange={(e) => setBgColor(e.target.value)}
-                    className="mt-1.5 h-10 w-full cursor-pointer"
+                    className="h-10 w-16 shrink-0 cursor-pointer"
                     disabled={analyzing}
+                    aria-label="Warna background"
                   />
+                  <Input value={bgColor} onChange={(e) => /^#[0-9a-fA-F]{0,6}$/.test(e.target.value) && setBgColor(e.target.value)} className="tabular-nums uppercase" disabled={analyzing} aria-label="Kode warna background" />
                 </div>
               )}
               {bgMode === 'ai' && (
-                <div className="col-span-2">
-                  <Label htmlFor="clipper-bg-prompt" hint="Opsional">Prompt Background AI</Label>
+                <div className="mt-2">
+                  <Label htmlFor="clipper-bg-prompt" hint="Maks 300 karakter">Prompt Background AI</Label>
                   <Input
                     id="clipper-bg-prompt"
                     value={bgPrompt}
-                    onChange={(e) => setBgPrompt(e.target.value)}
+                    onChange={(e) => setBgPrompt(e.target.value.slice(0, 300))}
                     placeholder="mis. suasana kafe hangat, lampu bokeh"
                     className="mt-1.5"
                     disabled={analyzing}
                   />
                 </div>
               )}
+              <p className="mt-2 text-[11px] text-muted-foreground">Mode <span className="font-semibold text-foreground">Gambar (upload)</span> hanya tersedia di dashboard Cuplik — API v1 belum mendukung upload aset, jadi tidak ditampilkan di sini.</p>
+            </div>
+
+            {/* ── Rasio & Layout ── */}
+            <div className="mt-3 rounded-xl border border-border bg-surface/50 p-3">
+              <p className="text-sm font-bold">Rasio Aspek &amp; Layout</p>
+              <Label className="mt-2 block">Rasio Aspek</Label>
+              <div className="mt-1.5 grid grid-cols-3 gap-2" role="group" aria-label="Rasio aspek">
+                {[
+                  { value: '9:16', label: '9:16 Vertikal', box: 'aspect-[9/16] h-12' },
+                  { value: '1:1', label: '1:1 Kotak', box: 'aspect-square h-12' },
+                  { value: '16:9', label: '16:9 Lanskap', box: 'aspect-video h-12' },
+                ].map((o) => (
+                  <button
+                    key={o.value}
+                    type="button"
+                    aria-pressed={aspect === o.value}
+                    disabled={analyzing}
+                    onClick={() => setAspect(o.value)}
+                    className={`rounded-xl border p-2 text-center transition disabled:opacity-50 ${aspect === o.value ? 'border-primary ring-2 ring-primary/50 bg-primary/10' : 'border-border bg-card hover:border-primary/60'}`}
+                  >
+                    <span className="mx-auto block w-fit">
+                      <span className={`block rounded border-2 ${aspect === o.value ? 'border-primary bg-primary/25' : 'border-muted-foreground/50 bg-surface'} ${o.box}`} style={{ width: o.value === '9:16' ? 28 : o.value === '1:1' ? 44 : 56 }} aria-hidden="true" />
+                    </span>
+                    <span className="mt-1 block text-[11px] font-semibold">{o.label}</span>
+                  </button>
+                ))}
+              </div>
+              <Label className="mt-3 block">Layout</Label>
+              <div className="mt-1.5 grid grid-cols-4 gap-2" role="group" aria-label="Layout render">
+                {[
+                  { value: '', label: 'Auto' },
+                  { value: 'face', label: 'Wajah' },
+                  { value: 'split', label: 'Split' },
+                  { value: 'screencast', label: 'Screencast' },
+                ].map((o) => (
+                  <button
+                    key={o.value || 'auto'}
+                    type="button"
+                    aria-pressed={framing === o.value}
+                    disabled={analyzing}
+                    onClick={() => setFraming(o.value)}
+                    className={`rounded-xl border p-2 text-center transition disabled:opacity-50 ${framing === o.value ? 'border-primary ring-2 ring-primary/50 bg-primary/10' : 'border-border bg-card hover:border-primary/60'}`}
+                  >
+                    <span className="relative mx-auto block h-10 w-9 overflow-hidden rounded border border-muted-foreground/50 bg-gradient-to-b from-zinc-700 to-zinc-900" aria-hidden="true">
+                      {(o.value === 'face' || o.value === '') && <span className="absolute left-1/2 top-2 h-4 w-4 -translate-x-1/2 rounded-full border border-dashed border-white/70" />}
+                      {o.value === 'split' && <><span className="absolute inset-y-0 left-0 w-1/2 bg-sky-500/40" /><span className="absolute inset-y-0 right-0 w-1/2 bg-amber-500/40" /></>}
+                      {o.value === 'screencast' && <span className="absolute inset-x-1.5 top-2 bottom-3 rounded-sm border border-cyan-300 bg-cyan-400/20" />}
+                    </span>
+                    <span className="mt-1 block text-[11px] font-semibold">{o.label}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-[11px] text-muted-foreground">Tipe konten render mengikuti pilihan di Langkah 1: <span className="font-semibold text-foreground">{contentTypeLabel(contentType)}</span>.</p>
+            </div>
+
+            {/* ── Logo (arsip dashboard, belum bisa via API) ── */}
+            <div className="mt-3 rounded-xl border border-dashed border-border p-3 opacity-70" aria-disabled="true">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-bold">Logo &amp; Watermark</p>
+                <Checkbox id="clipper-logo" label="Belum tersedia via API" checked={false} onChange={() => undefined} disabled />
+              </div>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Di dashboard Cuplik kamu bisa unggah logo dan atur posisi/ukuran/opasitasnya. API v1 yang kami pakai belum punya endpoint upload aset, jadi panel ini hanya arsip — tidak ada logo yang dikirim dari sini.
+              </p>
             </div>
           </Section>
 
@@ -1043,8 +1189,63 @@ export default function ClipperToolPage() {
           )}
         </div>
 
+        {/* Panel tengah: pratinjau live — sticky di layar lebar */}
+        <div className="lg:col-span-7 xl:col-span-3">
+          <div className="xl:sticky xl:top-20">
+            <Section title="Pratinjau Render" icon={<Play className="h-4 w-4" />}>
+              <div id="clipper-preview" className="scroll-mt-24">
+                {candidates.length > 0 && (
+                  <div className="mb-3">
+                    <Label htmlFor="clipper-preview-candidate">Kandidat yang dipratinjau</Label>
+                    <Select
+                      id="clipper-preview-candidate"
+                      className="mt-1.5"
+                      value={previewCandidate?.id || ''}
+                      onChange={(e) => setPreviewCandidateId(e.target.value)}
+                      options={candidates.map((c) => ({ value: c.id, label: `${c.title || c.id}${c.score ? ` · Skor ${c.score}` : ''}` }))}
+                    />
+                  </div>
+                )}
+                <ClipperPhonePreview
+                  aspect={aspect}
+                  layout={framing}
+                  preset={captionStyle}
+                  effect={captionEffect}
+                  alignment={captionAlignment}
+                  captionsOn={captionsOn}
+                  hookOn={hookOn}
+                  hookStyle={hookStyle}
+                  hookSeconds={hookSeconds}
+                  effectsMode={effectsMode}
+                  effectsIntensity={effectsIntensity}
+                  effectsAnimation={effectsAnimation}
+                  bgMode={bgMode}
+                  bgColor={bgColor}
+                  bgPrompt={bgPrompt}
+                  text={previewText}
+                  thumbnailUrl={previewCandidate?.thumbnailUrl}
+                  title={previewCandidate?.hook || previewCandidate?.title}
+                />
+                <div className="mt-3 flex flex-wrap justify-center gap-1.5" aria-live="polite">
+                  <Badge variant="secondary">{aspect} · {framing ? ({ face: 'Wajah', split: 'Split', screencast: 'Screencast', auto: 'Auto' } as Record<string, string>)[framing] || framing : 'Layout Auto'}</Badge>
+                  <Badge variant="outline">{presetLabel}{captionEffect ? ` + ${effectLabel}` : ''}</Badge>
+                  <Badge variant="outline">{contentTypeLabel(contentType)}</Badge>
+                  {hookOn && <Badge variant="warning">Hook {hookSeconds}s · {hookStyle}</Badge>}
+                  {effectsMode !== 'off' && <Badge variant="secondary">Efek AI {effectsMode} · {effectsIntensity}</Badge>}
+                  {bgMode !== 'original' && <Badge variant="outline">Background {bgMode}</Badge>}
+                </div>
+                <p className="mt-2 text-center text-[11px] text-muted-foreground">
+                  {candidates.length > 0
+                    ? 'Klik “Pratinjau tampilan” pada kandidat untuk melihat teks & gambarnya di sini.'
+                    : 'Tempel link & analisis dulu — pratinjau akan memakai transkrip kandidatnya.'}
+                </p>
+              </div>
+            </Section>
+          </div>
+        </div>
+
         {/* Panel kanan: kandidat, progres & hasil */}
-        <div className="space-y-4 lg:col-span-7">
+        <div className="space-y-4 lg:col-span-12 xl:col-span-5">
           {analyzing && !planReady && (
             <Section>
               <div aria-live="polite">
@@ -1124,6 +1325,8 @@ export default function ClipperToolPage() {
                     sourceUrl={planSourceUrl}
                     onToggle={toggle}
                     onRender={renderOne}
+                    onPreview={focusPreview}
+                    isPreview={previewCandidate?.id === c.id}
                   />
                 ))}
               </div>

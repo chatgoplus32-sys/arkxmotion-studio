@@ -411,3 +411,53 @@ html { overflow-x: hidden; }
 .light .text-cyan-300\/70,
 .light .text-purple-100\/70,
 .light .text-purple-300\/60 { color: #4b5563 !important; }
+
+/* ── Pratinjau Clipper: animasi contoh subtitle/efek ────────────────────
+   Dipakai CaptionSample & ClipperPhonePreview. Nama clipfx-* disengaja
+   terpisah dari animasi Tailwind supaya tidak tertukar dengan utilitas. */
+@keyframes clipfx-pop { 0%,100% { transform: scale(1); } 18% { transform: scale(1.14); } 36% { transform: scale(.97); } 54% { transform: scale(1.05); } }
+@keyframes clipfx-rise { 0% { transform: translateY(14px); opacity: 0; } 30%,100% { transform: translateY(0); opacity: 1; } }
+@keyframes clipfx-bounce { 0%,100% { transform: translateY(0); } 30% { transform: translateY(-7px); } 55% { transform: translateY(2px); } 75% { transform: translateY(-3px); } }
+@keyframes clipfx-shake { 0%,100% { transform: translateX(0) rotate(0); } 15% { transform: translateX(-3px) rotate(-1deg); } 35% { transform: translateX(3px) rotate(1deg); } 55% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+@keyframes clipfx-zoom { 0%,100% { transform: scale(1); } 30% { transform: scale(1.22); } 60% { transform: scale(.94); } }
+@keyframes clipfx-reveal { 0% { opacity: 0; clip-path: inset(0 100% 0 0); } 45%,100% { opacity: 1; clip-path: inset(0 0 0 0); } }
+@keyframes clipfx-slide { 0% { transform: translateX(-22px); opacity: 0; } 35%,100% { transform: translateX(0); opacity: 1; } }
+@keyframes clipfx-glow { 0%,100% { filter: drop-shadow(0 0 2px rgba(255,214,64,.4)); transform: scale(1); } 50% { filter: drop-shadow(0 0 12px rgba(255,214,64,.95)); transform: scale(1.04); } }
+@keyframes clipfx-neon { 0%,100% { text-shadow: 0 0 6px #22d3ee, 0 0 14px #22d3ee; } 10% { text-shadow: 0 0 2px #22d3ee; } 45% { text-shadow: 0 0 10px #f0abfc, 0 0 22px #e879f9; } 70% { text-shadow: 0 0 4px #22d3ee; } }
+@keyframes clipfx-kinetic { 0% { transform: translateX(-10px) skewX(-6deg) scale(1.08); opacity: .35; } 40%,100% { transform: translateX(0) skewX(0) scale(1); opacity: 1; } }
+@keyframes clipfx-scatter { 0% { letter-spacing: .35em; opacity: .2; filter: blur(2px); } 55%,100% { letter-spacing: normal; opacity: 1; filter: blur(0); } }
+@keyframes clipfx-colorpop { 0%,100% { filter: hue-rotate(0deg) saturate(1.4); transform: scale(1); } 50% { filter: hue-rotate(90deg) saturate(2); transform: scale(1.07); } }
+@keyframes clipfx-behind { 0% { transform: translate(4px, 3px); opacity: .55; } 50% { transform: translate(-4px, -3px); opacity: 1; } 100% { transform: translate(4px, 3px); opacity: .55; } }
+@keyframes clipfx-wave { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes clipfx-karaoke { 0% { background-color: transparent; color: inherit; } 12%,88% { background-color: #fde047; color: #111; } 100% { background-color: transparent; } }
+@keyframes clipfx-type { 0% { opacity: 0; } 12%,100% { opacity: 1; } }
+@keyframes clipfx-caret { 0%,49% { opacity: 1; } 50%,100% { opacity: 0; } }
+@keyframes clipfx-emoji { 0% { transform: scale(.4) rotate(-12deg); opacity: 0; } 55% { transform: scale(1.3) rotate(6deg); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+
+.clipfx-pop { animation: clipfx-pop 1.9s ease-in-out infinite; }
+.clipfx-rise { animation: clipfx-rise 2.2s ease-out infinite; }
+.clipfx-bounce { animation: clipfx-bounce 1.8s ease-in-out infinite; }
+.clipfx-shake { animation: clipfx-shake 1.6s ease-in-out infinite; }
+.clipfx-zoom { animation: clipfx-zoom 2s ease-in-out infinite; }
+.clipfx-reveal { animation: clipfx-reveal 2.4s ease-out infinite; }
+.clipfx-slide { animation: clipfx-slide 2.2s ease-out infinite; }
+.clipfx-glow { animation: clipfx-glow 1.8s ease-in-out infinite; }
+.clipfx-neon { animation: clipfx-neon 2.4s linear infinite; }
+.clipfx-kinetic { animation: clipfx-kinetic 2.1s ease-out infinite; }
+.clipfx-scatter { animation: clipfx-scatter 2.3s ease-out infinite; }
+.clipfx-colorpop { animation: clipfx-colorpop 2.2s ease-in-out infinite; }
+.clipfx-behind { animation: clipfx-behind 2.4s ease-in-out infinite; }
+.clipfx-word-wave { display: inline-block; animation: clipfx-wave 1.4s ease-in-out infinite; }
+.clipfx-word-karaoke { animation: clipfx-karaoke 3s linear infinite; border-radius: 3px; padding-inline: 2px; }
+.clipfx-word-type { animation: clipfx-type 2.4s steps(1) infinite; }
+.clipfx-word-highlight { animation: clipfx-glow 1.6s ease-in-out infinite; }
+.clipfx-caret { animation: clipfx-caret .8s steps(1) infinite; }
+.clipfx-emoji-pop { animation: clipfx-emoji 1.8s ease-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .clipfx-pop, .clipfx-rise, .clipfx-bounce, .clipfx-shake, .clipfx-zoom,
+  .clipfx-reveal, .clipfx-slide, .clipfx-glow, .clipfx-neon, .clipfx-kinetic,
+  .clipfx-scatter, .clipfx-colorpop, .clipfx-behind, .clipfx-word-wave,
+  .clipfx-word-karaoke, .clipfx-word-type, .clipfx-word-highlight,
+  .clipfx-caret, .clipfx-emoji-pop { animation: none !important; }
+}
