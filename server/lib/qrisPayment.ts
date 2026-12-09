@@ -44,6 +44,7 @@ export const QRIS_TABLES: QrisTable[] = [
   { table: 'runninghub_topup', label: 'Top-up RunningHub', mode: 'credit', balanceTable: 'runninghub_balance', creditColumn: 'amount' },
   { table: 'kie_topup', label: 'Top-up Kie AI', mode: 'credit', balanceTable: 'kie_balance', creditColumn: 'amount' },
   { table: 'dirghi_topup', label: 'Top-up Dirghi Studio', mode: 'credit', balanceTable: 'dirghi_balance', creditColumn: 'amount' },
+  { table: 'universeai_topup', label: 'Top-up UniverseAI', mode: 'credit', balanceTable: 'universeai_balance', creditColumn: 'amount' },
   // ARKX API reseller: saldo Rupiah partner portal.
   { table: 'arkx_api_topup', label: 'Top-up ARKX API', mode: 'credit', balanceTable: 'arkx_api_balance', creditColumn: 'amount' },
   // Clipper: kind='balance' → kredit saldo; kind='unlimited' → aktivasi paket harian.

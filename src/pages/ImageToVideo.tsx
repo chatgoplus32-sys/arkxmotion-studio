@@ -10,6 +10,7 @@ import { getSeaviSpec, generateWithSeavi, fetchSeaviBalance, buildSeaviPayload }
 import { downloadExternalViaProxy } from '@/lib/downloadExternal'
 import { buildPosbotPayload, getPosbotSpec, submitPosbotGeneration, pollPosbotStatus, PosbotJobFailed, POSBOT_MODE_LABELS, posbotModeSummary } from '@/lib/posbot'
 import { buildDirghiPayload, getDirghiSpec, submitDirghiGeneration, pollDirghiStatus, DirghiJobFailed, DirghiSubmitError } from '@/lib/dirghi'
+import { buildUniverseAiPayload, getUniverseAiParsed, submitUniverseAiGeneration, pollUniverseAiStatus, UniverseAiJobFailed, UniverseAiSubmitError, formatUniverseAiRupiah } from '@/lib/universeai'
 import { useToastStore } from '@/stores/toastStore'
 import { useAuthStore } from '@/stores/authStore'
 import { uploadToCatbox, submitRoboneoI2V, pollRoboneoI2V, checkRoboneoBalance, uploadImageForRoboneo,
@@ -55,6 +56,7 @@ import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRe
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet, type PosbotWallet } from '@/lib/posbotWallet'
 import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet, type DirghiWallet } from '@/lib/dirghiWallet'
+import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, type UniverseAiWallet } from '@/lib/universeaiWallet'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
 import { isServerKey } from '@/lib/providerServerKey'
 import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
@@ -70,7 +72,7 @@ import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadines
 const NEXABOT_DEFAULT_VOICE = 'Achernar'
 
 // Provider yang tampil di halaman Image to Video.
-const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi']
+const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi', 'universeai']
 
 // Bahasa sehari-hari untuk pemilih provider — hindari istilah model/keys mentah.
 const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommended?: boolean }>> = {
@@ -80,6 +82,7 @@ const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommen
   seavi: { tagline: 'Image to video & multimodal — tanpa API key kalau token Seavi sudah diisi.' },
   posbot: { tagline: 'Bayar pakai saldo Rupiah PosBot — 29 model video (T2V · I2V · SFV · F2F · R2V/V2V), API key pb_live_… dari bot Telegram.' },
   dirghi: { tagline: 'Server-managed — top up saldo Rupiah Dirghi, tanpa API key member. 10 model Ready: Grok, Wan 3.0, Wan Ref, dan MiniMax H3.' },
+  universeai: { tagline: 'Server-managed — top up saldo Rupiah UniverseAI. Seedance 2.5, Wan 3.0, Kling 4, OmniFlash & MuseAI per combo durasi/resolusi.' },
 }
 
 export default function ImageToVideoPage() {
@@ -163,6 +166,11 @@ export default function ImageToVideoPage() {
   const [dirghiAmbiguous, setDirghiAmbiguous] = useState(false)
   const dirghiAmbiguousRef = useRef(false)
   const dirghiStartingRef = useRef(false)
+  const [universeAiServerReady, setUniverseAiServerReady] = useState(false)
+  const [universeAiServerReason, setUniverseAiServerReason] = useState<string | null>(null)
+  const [universeAiWallet, setUniverseAiWallet] = useState<UniverseAiWallet | null>(null)
+  const universeAiChargeRef = useRef<string | null>(null)
+  const universeAiChargeIdRef = useRef<number | null>(null)
 
   const [imgUrl, setImgUrl] = useState<string | null>(null)
   const [imgFile, setImgFile] = useState<File | null>(null)
@@ -556,6 +564,10 @@ export default function ImageToVideoPage() {
   const dirghiVideoMax = !dirghiModeSpec || dirghiModeSpec.video === 'none' ? 0 : dirghiModeSpec.videoMax ?? 1
   const dirghiVideoRequired = dirghiModeSpec?.video === 'required'
   const dirghiVideoUrls = refFiles.flatMap((f, i) => f.type.startsWith('video/') ? [refUrls[i]] : [])
+  const isUniverseAi = provider === 'universeai'
+  const universeAiParsed = isUniverseAi && currentModel ? getUniverseAiParsed(currentModel.value) : null
+  const universeAiImageMin = universeAiParsed?.mode.minImages ?? 0
+  const universeAiImageMax = universeAiParsed?.mode.maxImages ?? 0
   const seaviImageMax = seaviSpec ? (seaviSpec.imageMode === 'none' ? 0 : seaviSpec.imageMode === 'single' ? 1 : seaviSpec.imageMax ?? 0) : 0
   const seaviVideoMode = seaviSpec ? seaviSpec.videoMode : 'none'
   const nbApiModel = isNb ? (currentModel?.apiModel || 't2v') : ''
@@ -635,6 +647,7 @@ export default function ImageToVideoPage() {
     || (provider === 'seavi' && seaviServerReady)
     || (provider === 'posbot' && posbotServerReady)
     || (provider === 'dirghi' && dirghiServerReady)
+    || (provider === 'universeai' && universeAiServerReady)
   // Kredensial ALL server-managed: UI tidak boleh memblokir hanya karena flag
   // wallet belum termuat/basi. Relay yang memutuskan kelayakan (saldo/admin)
   // dan mengembalikan pesan yang jelas bila kunci server belum diatur.
@@ -642,6 +655,7 @@ export default function ImageToVideoPage() {
   const summaryReady = provider === 'createpulse' || hasActiveKey || serverKeyReady
   const summaryReason = provider === 'posbot' ? posbotServerReason
     : provider === 'dirghi' ? dirghiServerReason
+    : provider === 'universeai' ? universeAiServerReason
     : provider === 'nexabot' ? nbWallet?.server_key?.reason : null
   const summaryLabel = providerStatusLabel({ ready: summaryReady, serverReason: summaryReason })
 
@@ -767,6 +781,11 @@ export default function ImageToVideoPage() {
       setDirghiServerReason(w?.server_key?.reason || null)
       if (w) setDirghiWallet(w)
     }).catch(() => {})
+    fetchUniverseAiWallet(authToken).then((w) => {
+      setUniverseAiServerReady(!!w?.server_key?.available)
+      setUniverseAiServerReason(w?.server_key?.reason || null)
+      if (w) setUniverseAiWallet(w)
+    }).catch(() => {})
   }, [provider, authToken])
 
   useEffect(() => {
@@ -786,6 +805,16 @@ export default function ImageToVideoPage() {
       setDirghiWallet(w)
       setDirghiServerReady(!!w.server_key?.available)
       setDirghiServerReason(w.server_key?.reason || null)
+    }).catch(() => {})
+  }, [provider, authToken])
+
+  useEffect(() => {
+    if (provider !== 'universeai' || !authToken) return
+    fetchUniverseAiWallet(authToken).then((w) => {
+      if (!w) return
+      setUniverseAiWallet(w)
+      setUniverseAiServerReady(!!w.server_key?.available)
+      setUniverseAiServerReason(w.server_key?.reason || null)
     }).catch(() => {})
   }, [provider, authToken])
 
@@ -964,6 +993,15 @@ export default function ImageToVideoPage() {
     const kept = [...merged, ...videos]
     setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
     setRefFiles(kept)
+  }
+
+  const handleUniverseAiImagesChange = (files: FileList | null) => {
+    if (!files?.length || universeAiImageMax <= 0) return
+    const incoming = Array.from(files).filter((f) => f.type.startsWith('image/'))
+    if (!incoming.length) return
+    const merged = [...refFiles.filter((f) => f.type.startsWith('image/')), ...incoming].slice(0, universeAiImageMax)
+    setRefUrls(merged.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+    setRefFiles(merged)
   }
 
   const handleDirghiVideosChange = (files: FileList | null) => {
@@ -1259,6 +1297,20 @@ export default function ImageToVideoPage() {
       } catch (e: any) { return e?.message || 'Media input tidak sesuai model Dirghi' }
       if (user?.role !== 'admin' && dirghiWallet && dirghiWallet.balance < dirghiSpec.price) {
         return `Saldo Dirghi tidak cukup (${formatRp(dirghiWallet.balance)}, butuh ${formatRp(dirghiSpec.price)}). Top up di halaman Top Up Dirghi.`
+      }
+    }
+    if (provider === 'universeai') {
+      if (!authToken) return 'Login dulu untuk memakai UniverseAI (server-managed, tanpa API key member).'
+      if (!universeAiParsed) return 'Model UniverseAI tidak dikenal'
+      let built: ReturnType<typeof buildUniverseAiPayload>
+      try {
+        built = buildUniverseAiPayload(universeAiParsed, {
+          imageUrls: refFiles.filter((f) => f.type.startsWith('image/')).map((_, i) => `https://example.com/universeai-image-${i}.jpg`),
+          prompt: prompt.trim(), aspectRatio: ratio, duration: currentQuality?.duration, resolution: currentQuality?.resolution,
+        })
+      } catch (e: any) { return e?.message || 'Media input tidak sesuai model UniverseAI' }
+      if (user?.role !== 'admin' && universeAiWallet && universeAiWallet.balance < built.price) {
+        return `Saldo UniverseAI tidak cukup (${formatRp(universeAiWallet.balance)}, butuh ${formatRp(built.price)}). Top up di halaman Top Up UniverseAI.`
       }
     }
     if (provider === 'runninghub' && isRhSeedance26) {
@@ -1965,6 +2017,56 @@ export default function ImageToVideoPage() {
         }
         setDirghiUnresolved(true)
         await monitorAndSave()
+      } else if (provider === 'universeai') {
+        if (!universeAiParsed) throw new Error('Model UniverseAI tidak dikenal')
+        if (!authToken) throw new Error('Login dulu untuk memakai UniverseAI')
+        const spec = universeAiParsed.spec
+        addLog(`[1/3] 🖼️ Menyiapkan media UniverseAI...`, 'info', 'universeai')
+        const universeImageUrls: string[] = []
+        for (const f of refFiles.filter((x) => x.type.startsWith('image/'))) {
+          universeImageUrls.push(await uploadToCatbox(f))
+          addLog(`[1/3] ✅ Foto terunggah ✓`, 'success', 'universeai')
+        }
+        let built: ReturnType<typeof buildUniverseAiPayload>
+        try {
+          built = buildUniverseAiPayload(universeAiParsed, {
+            imageUrls: universeImageUrls, prompt: prompt.trim(), aspectRatio: ratio,
+            duration: currentQuality?.duration, resolution: currentQuality?.resolution,
+          })
+        } catch (e: any) { throw new Error(e?.message || 'Media input tidak sesuai model UniverseAI') }
+        if (user?.role !== 'admin') {
+          if (universeAiWallet && universeAiWallet.balance < built.price) {
+            throw new Error(`Saldo UniverseAI tidak cukup (${formatRp(universeAiWallet.balance)}, butuh ${formatRp(built.price)}). Top up di halaman Top Up UniverseAI.`)
+          }
+          addLog(`[1/3] 💰 Memotong ${formatRp(built.price)} saldo UniverseAI...`, 'info', 'universeai')
+          const charge = await chargeUniverseAiWallet(authToken, built.comboKey, 1)
+          universeAiChargeRef.current = charge.batchId
+          universeAiChargeIdRef.current = charge.usageId ?? null
+          setUniverseAiWallet((w) => (w ? { ...w, balance: charge.balance } : w))
+          addLog(`[1/3] ✅ Saldo terpotong ✓ sisa ${formatRp(charge.balance)}`, 'success', 'universeai')
+        } else addLog(`[1/3] ⚡ Admin mode — skip potongan saldo`, 'info', 'universeai')
+        addLog(`[2/3] 🚀 Submit ${spec.name}...`, 'info', 'universeai')
+        const submitted = await submitUniverseAiGeneration(built.payload, universeAiChargeIdRef.current)
+        const taskId = submitted.taskId
+        const rid = `universeai-${taskId}`
+        addLog(`[2/3] ✅ Job UniverseAI dibuat ✓ ${taskId}`, 'success', 'universeai')
+        const { url: videoUrl } = await pollUniverseAiStatus(taskId, {
+          signal: registerGenerationController(ephemeralTaskId!),
+          onLog: (msg, level) => addLog(msg, level as any, 'universeai'),
+          onStatus: (text, pct) => setStatus((s) => ({ ...s, pct, text: `[UniverseAI] ${text}` })),
+        })
+        setResults((prev) => prev.includes(videoUrl) ? prev : [videoUrl, ...prev])
+        addResult({
+          id: rid, url: videoUrl, prompt: prompt.trim() || '(no prompt)', date: new Date().toISOString(),
+          page: 'image-to-video', provider: 'universeai', model: currentModel?.label || model,
+          ratio, duration: currentQuality?.duration, credits: totalCredits,
+        }, { notify: false })
+        persistResultToR2(rid, videoUrl)
+        refreshGallery()
+        successRef.current = true
+        setStatus((s) => ({ ...s, pct: 100, text: 'Selesai!' }))
+        notifyGenerationComplete(currentModel?.label || model, 'UniverseAI')
+        if (logId) logGenerationComplete(logId, { status: 'completed', result_url: videoUrl, duration_ms: Date.now() - startTime })
       } else if (provider === 'framia') {
         addLog(`[1/2] 🖼️ Preparing image...`, 'info', 'framia')
         let imageUrl: string | undefined
@@ -3468,6 +3570,17 @@ export default function ImageToVideoPage() {
             setDirghiWallet((w) => (w ? { ...w, balance: refunded } : w))
           }
         }
+        if (provider === 'universeai' && universeAiChargeRef.current && authToken &&
+          (err instanceof UniverseAiJobFailed || (err instanceof UniverseAiSubmitError && err.beforeTask))) {
+          const batch = universeAiChargeRef.current
+          universeAiChargeRef.current = null
+          universeAiChargeIdRef.current = null
+          const refunded = await refundUniverseAiWallet(authToken, { batch_id: batch })
+          if (refunded != null) {
+            addLog(`💸 Saldo UniverseAI dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn', 'universeai')
+            setUniverseAiWallet((w) => (w ? { ...w, balance: refunded } : w))
+          }
+        }
        addLog(`❌ Error: ${err.message}`, 'error', provider)
        addToast(`Generate gagal: ${err.message}`, 'error')
        if (logId) logGenerationFailed(logId, err.message, Date.now() - startTime)
@@ -3554,9 +3667,9 @@ export default function ImageToVideoPage() {
             const hint = I2V_PROVIDER_HINTS[pid]
             const isActive = provider === pid
             const ready = isProviderCardReady({
-              pid, keys, nexabotServerReady, seaviServerReady, posbotServerReady, dirghiServerReady,
+              pid, keys, nexabotServerReady, seaviServerReady, posbotServerReady, dirghiServerReady, universeAiServerReady,
             })
-            const statusReason = pid === 'posbot' ? posbotServerReason : pid === 'dirghi' ? dirghiServerReason : null
+            const statusReason = pid === 'posbot' ? posbotServerReason : pid === 'dirghi' ? dirghiServerReason : pid === 'universeai' ? universeAiServerReason : null
             const statusLabel = providerStatusLabel({ ready, serverReason: statusReason })
 
             return (
@@ -3914,6 +4027,49 @@ export default function ImageToVideoPage() {
                 </div>
                 {dirghiServerReason && <div className="mt-2 text-[11px] text-amber-500">{dirghiServerReason}</div>}
               </Section>
+            ) : isUniverseAi ? (
+              <Section
+                title="🖼️ Media Input UniverseAI"
+                sub={`${universeAiParsed?.mode.label || 'Video'} · ${universeAiImageMax === 0 ? 'tanpa foto' : `${universeAiImageMin}-${universeAiImageMax} foto`} · saldo ${formatRp(universeAiWallet?.balance ?? 0)}`}
+              >
+                {universeAiImageMax > 0 ? (
+                  <>
+                    <input ref={inputRef} type="file" accept="image/*" multiple={universeAiImageMax > 1} hidden onChange={(e) => { handleUniverseAiImagesChange(e.target.files); e.target.value = '' }} />
+                    {nbImageUrls.length > 0 ? (
+                      <div className="grid grid-cols-3 gap-2">
+                        {nbImageUrls.map((u, i) => (
+                          <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-border">
+                            <img src={u} alt={`foto ${i + 1}`} className="w-full h-full object-cover" />
+                            <button onClick={() => removeNbImage(i)} aria-label="Hapus foto" className="absolute top-1 right-1 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                          </div>
+                        ))}
+                        {nbImageUrls.length < universeAiImageMax && (
+                          <button onClick={() => inputRef.current?.click()} className="aspect-square rounded-xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center">
+                            <div><div className="text-2xl">➕</div><div className="text-[10px] mt-0.5">Tambah ({nbImageUrls.length}/{universeAiImageMax})</div></div>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <button onClick={() => inputRef.current?.click()} className="w-full aspect-[9/16] rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">
+                        <div>
+                          <div className="text-3xl">🖼️</div>
+                          <div className="text-sm mt-1">Tap untuk upload foto {universeAiImageMin > 0 ? '(wajib)' : '(opsional)'}</div>
+                          <div className="text-[11px] text-muted-foreground">{universeAiImageMin}-{universeAiImageMax} foto · JPG / PNG / WEBP</div>
+                        </div>
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div className="aspect-[9/16] rounded-2xl border border-dashed border-border/60 bg-card/20 grid place-items-center text-center px-4">
+                    <div><div className="text-3xl">✍️</div><div className="text-sm mt-1 text-muted-foreground">Mode ini tanpa foto</div></div>
+                  </div>
+                )}
+                <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span>Saldo UniverseAI: <b className="text-foreground">{formatRp(universeAiWallet?.balance ?? 0)}</b></span>
+                  <Link to="/topup/universeai" className="font-medium text-primary hover:underline">Top Up UniverseAI →</Link>
+                </div>
+                {universeAiServerReason && <div className="mt-2 text-[11px] text-amber-500">{universeAiServerReason}</div>}
+              </Section>
             ) : isPosbot ? (
               /* PosBot: input mengikuti matriks mode model (T2V/I2V/SFV/F2F/R2V/V2V) */
               <Section
@@ -4256,6 +4412,14 @@ export default function ImageToVideoPage() {
                         {` · ${dirghiImageMin}-${dirghiImageMax} foto`}
                         {dirghiVideoMax > 0 ? ` · video referensi ${dirghiVideoRequired ? 'wajib' : 'opsional'}` : ''}
                         {` · prompt maks ${dirghiSpec.promptMax.toLocaleString('id-ID')} karakter`}
+                      </div>
+                    )}
+                    {isUniverseAi && universeAiParsed && (
+                      <div className="text-[11px] text-muted-foreground mt-1.5">
+                        Mode <span className="text-foreground font-medium">{universeAiParsed.mode.label}</span>
+                        {` · ${universeAiImageMax === 0 ? 'tanpa foto' : `${universeAiImageMin}-${universeAiImageMax} foto`}`}
+                        {` · prompt maks ${universeAiParsed.spec.promptMax.toLocaleString('id-ID')} karakter`}
+                        {currentQuality?.cr ? ` · ${formatUniverseAiRupiah(currentQuality.cr)}/generate` : ''}
                       </div>
                     )}
                     {isPosbot && posbotSpec && (

@@ -18,7 +18,7 @@
 
 const PENDING_KEY = 'arkxmotion.pendingCharges'
 const RESUME_KEY = 'arkxmotion.resumeCharge:'
-export type ChargeProvider = 'nexabot' | 'posbot' | 'dirghi' | 'seavi' | 'runninghub'
+export type ChargeProvider = 'nexabot' | 'posbot' | 'dirghi' | 'seavi' | 'runninghub' | 'universeai'
 
 export interface PendingCharge {
   provider: ChargeProvider

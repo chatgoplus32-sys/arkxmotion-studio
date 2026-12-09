@@ -36,6 +36,7 @@ const CONSUMING_PATH: Record<ServerKeyProvider, RegExp> = {
   // entri harus ada supaya tipe ServerKeyProvider lengkap.
   kie: /^$/,
   dirghi: /^video\/generate\/?$/,
+  universeai: /^generate\/?$/,
 }
 
 export function isConsumingRequest(provider: ServerKeyProvider, method: string, subpath: string): boolean {
@@ -116,7 +117,8 @@ export function decideCredential(
 function jobIdDari(bodyText: string): string | null {
   try {
     const data = JSON.parse(bodyText)
-    const id = data?.job_code ?? data?.job_id ?? data?.id ?? data?.request_id ?? data?.task_id
+    const id = data?.job_code ?? data?.job_id ?? data?.id ?? data?.request_id ?? data?.task_id ??
+      data?.data?.job_code ?? data?.data?.job_id ?? data?.data?.id ?? data?.data?.task_id
     return id == null ? null : String(id).slice(0, 200)
   } catch {
     return null

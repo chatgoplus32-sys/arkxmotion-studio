@@ -1,6 +1,7 @@
 import type { ProviderId } from '@/stores/providerManager'
 import { LEONARDO_VIDEO_MODELS } from '@/lib/leonardo-video'
 import { dirghiModelsByCategory } from '@/lib/dirghi'
+import { UNIVERSEAI_MODELS, universeAiCatalogEntries } from '../../../shared/universeaiSpec'
 
 export interface ModelOption {
   value: string
@@ -220,6 +221,15 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     cr: m.price,
     provider: 'dirghi' as ProviderId,
     apiModel: m.id,
+  })),
+  // UniverseAI: satu entri per (model, mode) dari katalog shared — harga per
+  // combo durasi/resolusi ada di QUALITY_OPTIONS di bawah, cr = harga termurah.
+  universeai: universeAiCatalogEntries().map((e) => ({
+    value: e.value,
+    label: `${e.label} (UniverseAI)`,
+    cr: e.minPrice,
+    provider: 'universeai' as ProviderId,
+    apiModel: e.apiModel,
   })),
 }
 
@@ -782,6 +792,18 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
       resolution: m.resolution,
     })),
   ])),
+  // UniverseAI: satu opsi per combo harga live (mode|durasi|resolusi).
+  universeai: Object.fromEntries(universeAiCatalogEntries().map((e) => [
+    e.value,
+    e.combos.map((c) => ({
+      value: `${c.duration}|${c.resolution}`,
+      label: `${c.duration} · ${c.resolution} · Rp ${c.price.toLocaleString('id-ID')}`,
+      mult: 1,
+      duration: Number.parseInt(c.duration, 10) || 15,
+      cr: c.price,
+      resolution: c.resolution,
+    })),
+  ])),
 }
 
 // Cermin harga CreatePulse bawaan. UI TIDAK memakai ini secara langsung
@@ -830,6 +852,8 @@ export const MODEL_RATIO_RESTRICTIONS: Record<string, string[]> = {
   wan3_hd_15s: ['16:9', '9:16'],
   wan3_hd_30s: ['16:9', '9:16'],
   ...Object.fromEntries(dirghiModelsByCategory('video').map((m) => [m.id, ['9:16', '16:9']])),
+  // UniverseAI: aspek per model dari katalog shared (disaring ke RATIOS halaman).
+  ...Object.fromEntries(Object.values(UNIVERSEAI_MODELS).map((m) => [m.id, m.aspects.filter((a) => RATIOS.includes(a))])),
 }
 
 export const TEMPLATES = [

@@ -1,0 +1,370 @@
+// UniverseAI — server-managed only. Browser never sees the operator API
+// key; relay /api/public/universeai injects it after wallet charge ticket
+// checks (pola yang sama dengan Dirghi Studio di src/lib/dirghi.ts).
+import { relayAuthHeaders, SERVER_KEY } from './providerServerKey.js'
+import {
+  UNIVERSEAI_MODELS,
+  getUniverseAiPrice,
+  parseUniverseAiModelValue,
+  universeAiComboKey,
+  universeAiModeDurations,
+  type UniverseAiModeSpec,
+  type UniverseAiModelSpec,
+} from '../../shared/universeaiSpec.js'
+
+const UNIVERSEAI_PROXY = '/api/public/universeai'
+export const UNIVERSEAI_POLL_INTERVAL_MS = 8000
+
+export interface UniverseAiParsed {
+  spec: UniverseAiModelSpec
+  mode: UniverseAiModeSpec
+  apiModel: string
+  modeValue: string
+}
+
+/** Parse nilai model UI `ua:<apiModel>:<mode>` dari constants.ts. */
+export function getUniverseAiParsed(value: string | undefined): UniverseAiParsed | null {
+  if (!value) return null
+  const parsed = parseUniverseAiModelValue(value)
+  if (!parsed) return null
+  return { spec: parsed.spec, mode: parsed.mode, apiModel: parsed.spec.id, modeValue: parsed.mode.value }
+}
+
+export interface UniverseAiPayloadInput {
+  prompt?: string
+  imageUrls?: string[]
+  aspectRatio?: string
+  /** Durasi numerik pilihan UI (detik) — dicocokkan ke combo katalog. */
+  duration?: number
+  resolution?: string
+}
+
+export interface UniverseAiBuiltPayload {
+  payload: Record<string, unknown>
+  comboKey: string
+  price: number
+}
+
+/**
+ * Susun body POST /generate relay + validasi per katalog.
+ * Dipanggil SEBELUM wallet dipotong supaya kesalahan input tidak memotong saldo.
+ */
+export function buildUniverseAiPayload(parsed: UniverseAiParsed, input: UniverseAiPayloadInput): UniverseAiBuiltPayload {
+  const { spec, mode } = parsed
+  const prompt = (input.prompt || '').trim()
+  const images = (input.imageUrls || []).filter(Boolean)
+  if (mode.promptRequired && !prompt) throw new Error('Prompt wajib diisi')
+  if (prompt.length > spec.promptMax) {
+    throw new Error(`Prompt maksimal ${spec.promptMax} karakter (saat ini ${prompt.length})`)
+  }
+  if (images.length < mode.minImages || images.length > mode.maxImages) {
+    throw new Error(`${spec.name} mode ${mode.label} membutuhkan ${mode.minImages}-${mode.maxImages} foto (diterima ${images.length})`)
+  }
+  const aspect = input.aspectRatio || spec.defaults.aspect
+  if (!spec.aspects.includes(aspect)) {
+    throw new Error(`Aspek ${aspect} tidak didukung ${spec.name} (pilihan: ${spec.aspects.join(', ')})`)
+  }
+
+  const combos = spec.prices.filter((p) => p.mode === mode.value)
+  const wantedDuration = input.duration != null
+    ? combos.find((c) => Number.parseInt(c.duration, 10) === input.duration && (!input.resolution || c.resolution === input.resolution))
+    : undefined
+  const wantedResolution = input.resolution
+    ? combos.find((c) => c.resolution === input.resolution && (wantedDuration ? c.duration === wantedDuration.duration : true))
+    : undefined
+  const combo = wantedDuration || wantedResolution
+    || combos.find((c) => c.duration === spec.defaults.duration && c.resolution === spec.defaults.resolution)
+    || combos[0]
+  if (!combo) throw new Error(`Kombinasi ${spec.name} mode ${mode.label} tidak tersedia`)
+  if (input.duration != null && Number.parseInt(combo.duration, 10) !== input.duration) {
+    throw new Error(`Durasi ${spec.name} mode ${mode.label} harus ${universeAiModeDurations(spec, mode).join('/')} detik`)
+  }
+
+  const payload: Record<string, unknown> = {
+    model: spec.id,
+    mode: mode.value,
+    prompt,
+    resolution: combo.resolution,
+    aspect,
+  }
+  if (images.length) payload.images = images
+  if (spec.sendDuration) payload.duration = combo.duration
+
+  return {
+    payload,
+    comboKey: universeAiComboKey(spec.id, mode.value, combo.duration, combo.resolution),
+    price: combo.price,
+  }
+}
+
+export function formatUniverseAiRupiah(value: number): string {
+  return `Rp ${Math.round(value).toLocaleString('id-ID')}`
+}
+
+/** Harga combo persis (untuk tampilan sebelum generate). */
+export function universeAiComboPrice(apiModel: string, mode: string, duration: string, resolution: string): number | null {
+  return getUniverseAiPrice(apiModel, mode, duration, resolution)
+}
+
+export { UNIVERSEAI_MODELS }
+
+export interface UniverseAiBalance {
+  ok: boolean
+  creditsAvailable?: boolean
+  maxConcurrent?: number
+  error?: string
+}
+
+export async function fetchUniverseAiBalance(): Promise<UniverseAiBalance> {
+  try {
+    const res = await fetch(`${UNIVERSEAI_PROXY}/balance`, { headers: relayAuthHeaders(SERVER_KEY) })
+    const data = await res.json().catch(() => null)
+    if (!res.ok || data?.success === false) {
+      return { ok: false, error: data?.error || `HTTP ${res.status}` }
+    }
+    return {
+      ok: true,
+      creditsAvailable: typeof data.credits_available === 'boolean' ? data.credits_available : undefined,
+      maxConcurrent: Number(data.max_concurrent) || undefined,
+    }
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Gagal cek saldo UniverseAI' }
+  }
+}
+
+export class UniverseAiSubmitError extends Error {
+  readonly status: number
+  readonly code?: string
+  /** True only when upstream definitely rejected before creating a task. */
+  readonly beforeTask: boolean
+  constructor(status: number, message: string, code?: string, beforeTask = false) {
+    super(message)
+    this.name = 'UniverseAiSubmitError'
+    this.status = status
+    this.code = code
+    this.beforeTask = beforeTask
+  }
+}
+
+export class UniverseAiJobFailed extends Error {
+  readonly taskId: string
+  readonly code?: string
+  constructor(taskId: string, message: string, code?: string) {
+    super(message)
+    this.name = 'UniverseAiJobFailed'
+    this.taskId = taskId
+    this.code = code
+  }
+}
+
+export class UniverseAiMonitoringInterrupted extends Error {
+  readonly taskId: string
+  constructor(taskId: string, message: string) {
+    super(message)
+    this.name = 'UniverseAiMonitoringInterrupted'
+    this.taskId = taskId
+  }
+}
+
+export function universeAiErrorMessage(status: number, data: any): string {
+  const code = String(data?.code || '')
+  const upstream = typeof data?.error === 'string' ? data.error : data?.error?.message || data?.message
+  if (status === 401 || status === 403 || code === 'INVALID_KEY' || code === 'ACCESS_SUSPENDED') {
+    return upstream || 'Akses UniverseAI milik server ditolak — hubungi admin.'
+  }
+  if (status === 402 || code === 'INSUFFICIENT_BALANCE') return upstream || 'Saldo UniverseAI milik server tidak cukup — hubungi admin.'
+  if (status === 404 || code === 'MODEL_NOT_FOUND') return upstream || 'Model UniverseAI tidak ditemukan / sedang maintenance.'
+  if (status === 429) return upstream || 'Antrean UniverseAI penuh — coba lagi sebentar.'
+  return upstream || `UniverseAI HTTP ${status}`
+}
+
+export interface UniverseAiSubmitResult {
+  taskId: string
+  costRupiah?: number
+}
+
+export function parseUniverseAiSubmit(status: number, data: any): UniverseAiSubmitResult {
+  const taskId = data?.task_id ?? data?.taskId ?? data?.data?.id ?? data?.id
+  if (status >= 200 && status < 300 && data?.success === true && taskId) {
+    return {
+      taskId: String(taskId),
+      costRupiah: typeof data?.cost_rupiah === 'number' ? data.cost_rupiah : undefined,
+    }
+  }
+  const code = data?.code ? String(data.code) : undefined
+  const beforeTask = [400, 401, 402, 403, 404, 409, 422, 429].includes(status) || data?.success === false
+  throw new UniverseAiSubmitError(status, universeAiErrorMessage(status, data), code, beforeTask)
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function buatIdempotencyKey(): string {
+  const rand = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID().replace(/-/g, '')
+    : Math.random().toString(36).slice(2, 18)
+  return `arkx-${Date.now()}-${rand}`.slice(0, 64)
+}
+
+export async function submitUniverseAiGeneration(
+  payload: Record<string, unknown>,
+  chargeId?: number | null,
+  opts: { concurrencyRetries?: number; retryDelayMs?: number; idempotencyKey?: string } = {},
+): Promise<UniverseAiSubmitResult> {
+  const retries = Math.max(0, Math.min(5, opts.concurrencyRetries ?? 2))
+  // Satu kunci per submit: retry 429 sesudahnya memakai kunci yang sama,
+  // jadi tidak pernah dobel potong saldo upstream.
+  const idempotencyKey = opts.idempotencyKey || buatIdempotencyKey()
+  for (let attempt = 0; ; attempt++) {
+    let res: Response
+    let data: any
+    try {
+      res = await fetch(`${UNIVERSEAI_PROXY}/generate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+          ...relayAuthHeaders(SERVER_KEY, chargeId),
+        },
+        body: JSON.stringify(payload),
+      })
+      data = await res.json().catch(() => null)
+    } catch (err: any) {
+      throw new UniverseAiSubmitError(0, `Koneksi UniverseAI terputus saat submit: ${err?.message || err}`, undefined, false)
+    }
+    try {
+      return parseUniverseAiSubmit(res.status, data)
+    } catch (err) {
+      if (err instanceof UniverseAiSubmitError && res.status === 429 && attempt < retries) {
+        await sleep(Math.max(2000, opts.retryDelayMs ?? 15000))
+        continue
+      }
+      throw err
+    }
+  }
+}
+
+export interface UniverseAiPollOptions {
+  onLog?: (msg: string, level?: string) => void
+  onStatus?: (text: string, pct: number) => void
+  intervalMs?: number
+  maxTotalMs?: number
+  signal?: AbortSignal
+}
+
+export type UniverseAiTaskVerdict =
+  | { kind: 'processing' }
+  | { kind: 'success'; url: string }
+  | { kind: 'failed'; code?: string; message: string }
+  | { kind: 'unknown' }
+
+export function parseUniverseAiTask(data: any): UniverseAiTaskVerdict {
+  const t = data?.data && typeof data.data === 'object' && ('status' in data.data || 'output_url' in data.data)
+    ? data.data
+    : data
+  const status = String(t?.status || '').toLowerCase()
+  if (status === 'succeeded') {
+    return t.output_url ? { kind: 'success', url: String(t.output_url) } : { kind: 'unknown' }
+  }
+  if (status === 'processing' || status === 'queued' || status === 'pending') return { kind: 'processing' }
+  if (status === 'failed') {
+    const code = t.error_code ? String(t.error_code) : undefined
+    const messages: Record<string, string> = {
+      CONTENT_POLICY: 'Konten ditolak moderasi UniverseAI — revisi prompt/foto, saldo kembali.',
+      GENERATION_FAILED: 'Generate UniverseAI gagal di server model — saldo kembali.',
+    }
+    return { kind: 'failed', code, message: (code && messages[code]) || (typeof t.error === 'string' && t.error) || 'Job UniverseAI gagal.' }
+  }
+  return { kind: 'unknown' }
+}
+
+/** output_url yang menunjuk endpoint API (perlu Authorization) → unduh via relay jadi blob URL. */
+async function materializeOutputUrl(taskId: string, url: string): Promise<string> {
+  if (!url.includes('api.universeai.id')) return url
+  const res = await fetch(`${UNIVERSEAI_PROXY}/output/${encodeURIComponent(taskId)}`, {
+    headers: relayAuthHeaders(SERVER_KEY),
+  })
+  if (!res.ok) throw new UniverseAiMonitoringInterrupted(taskId, `Gagal mengunduh hasil UniverseAI (HTTP ${res.status})`)
+  const blob = await res.blob()
+  return URL.createObjectURL(blob)
+}
+
+export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollOptions = {}): Promise<{ url: string }> {
+  const intervalMs = Math.max(3000, opts.intervalMs ?? UNIVERSEAI_POLL_INTERVAL_MS)
+  const maxTotalMs = opts.maxTotalMs ?? 30 * 60 * 1000
+  const maxAttempts = Math.ceil(maxTotalMs / intervalMs) + 1
+  const started = Date.now()
+  if (typeof window !== 'undefined') {
+    void import('./jobTracking').then(({ trackGenerationJob }) =>
+      trackGenerationJob({ provider: 'universeai', jobId: taskId, credentialSource: 'server' })).catch(() => {})
+  }
+  let transient = 0
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (opts.signal?.aborted) throw new Error('Dihentikan paksa lewat Settings (End Task)')
+    if (attempt > 1) await sleep(intervalMs)
+    if (opts.signal?.aborted) throw new Error('Dihentikan paksa lewat Settings (End Task)')
+    if (Date.now() - started > maxTotalMs) break
+    let res: Response
+    let data: any
+    try {
+      res = await fetch(`${UNIVERSEAI_PROXY}/status/${encodeURIComponent(taskId)}`, {
+        headers: relayAuthHeaders(SERVER_KEY),
+        signal: opts.signal,
+      })
+      data = await res.json().catch(() => null)
+    } catch (err: any) {
+      if (opts.signal?.aborted) throw new Error('Dihentikan paksa lewat Settings (End Task)')
+      transient++
+      opts.onLog?.(`Poll UniverseAI #${attempt}: ${err?.message || 'koneksi terputus'}`, 'warn')
+      if (transient >= 8) break
+      continue
+    }
+    if (res.status === 404 || res.status === 401 || res.status === 403) {
+      throw new UniverseAiMonitoringInterrupted(taskId, universeAiErrorMessage(res.status, data))
+    }
+    if (!res.ok) {
+      transient++
+      opts.onLog?.(`Poll UniverseAI #${attempt}: HTTP ${res.status}`, 'warn')
+      if (transient >= 8) break
+      continue
+    }
+    transient = 0
+    const verdict = parseUniverseAiTask(data)
+    if (verdict.kind === 'success') {
+      const url = await materializeOutputUrl(taskId, verdict.url)
+      if (typeof window !== 'undefined') {
+        void import('./jobTracking').then(({ finishGenerationJob }) =>
+          finishGenerationJob({ provider: 'universeai', jobId: taskId, status: 'done', resultUrl: url })).catch(() => {})
+      }
+      opts.onStatus?.('Done!', 100)
+      return { url }
+    }
+    if (verdict.kind === 'failed') {
+      if (typeof window !== 'undefined') {
+        void import('./jobTracking').then(({ finishGenerationJob }) =>
+          finishGenerationJob({ provider: 'universeai', jobId: taskId, status: 'failed', error: verdict.message })).catch(() => {})
+      }
+      throw new UniverseAiJobFailed(taskId, verdict.message, verdict.code)
+    }
+    opts.onStatus?.('Memproses di UniverseAI...', Math.min(95, 10 + attempt * 2))
+    if (attempt % 6 === 0) opts.onLog?.('⏳ UniverseAI masih memproses...', 'debug')
+  }
+  throw new UniverseAiMonitoringInterrupted(taskId, `Pemantauan UniverseAI terputus; job ${taskId} dapat dilanjutkan.`)
+}
+
+export interface UniverseAiGenerateOptions extends UniverseAiPayloadInput, UniverseAiPollOptions {
+  parsed: UniverseAiParsed
+  chargeId?: number | null
+  onTaskId?: (taskId: string) => void
+}
+
+export async function generateWithUniverseAi(opts: UniverseAiGenerateOptions): Promise<string> {
+  const built = buildUniverseAiPayload(opts.parsed, opts)
+  opts.onLog?.(`🚀 Submit ${opts.parsed.spec.name} (${formatUniverseAiRupiah(built.price)})...`, 'info')
+  opts.onStatus?.(`Submit ${opts.parsed.spec.name}...`, 5)
+  const submitted = await submitUniverseAiGeneration(built.payload, opts.chargeId)
+  opts.onTaskId?.(submitted.taskId)
+  opts.onLog?.(`✅ Job UniverseAI dibuat ✓ ${submitted.taskId}`, 'success')
+  const result = await pollUniverseAiStatus(submitted.taskId, opts)
+  opts.onLog?.('✅ Video UniverseAI selesai ✓', 'success')
+  return result.url
+}

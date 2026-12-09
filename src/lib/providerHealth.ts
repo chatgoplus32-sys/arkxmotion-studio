@@ -467,6 +467,26 @@ async function checkDirghi(): Promise<ProviderHealth> {
   }
 }
 
+async function checkUniverseAi(): Promise<ProviderHealth> {
+  const appToken = typeof window === 'undefined' ? null : localStorage.getItem('arkxmotion_token')
+  if (!appToken) {
+    return { provider: 'universeai', status: 'nokey', detail: 'Login untuk memakai saldo UniverseAI', checkedAt: Date.now() }
+  }
+  try {
+    const { latencyMs, res } = await probe('/api/public/universeai/balance', {
+      method: 'GET',
+      headers: { 'X-App-Token': appToken },
+    })
+    const json = await res.json().catch(() => null)
+    if (res.ok && json?.success === true) {
+      return { provider: 'universeai', status: 'online', latencyMs, detail: 'Server aktif', creditsLabel: 'Server aktif', checkedAt: Date.now() }
+    }
+    return { provider: 'universeai', status: 'down', latencyMs, detail: json?.error || `HTTP ${res.status}`, checkedAt: Date.now() }
+  } catch (err: any) {
+    return { provider: 'universeai', status: 'down', detail: err?.message || 'Tidak terhubung', checkedAt: Date.now() }
+  }
+}
+
 const CHECKERS: Record<string, () => Promise<ProviderHealth>> = {
   runninghub: checkRunningHub,
   roboneo: checkRoboneo,
@@ -480,6 +500,7 @@ const CHECKERS: Record<string, () => Promise<ProviderHealth>> = {
   seavi: checkSeavi,
   posbot: checkPosbot,
   dirghi: checkDirghi,
+  universeai: checkUniverseAi,
 }
 
 /** Provider yang punya probe live. Lainnya (mis. wavespeed) ditampilkan via status key. */

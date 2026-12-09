@@ -53,7 +53,7 @@ function halamanSekarang(): GenerationPage | '' {
 
 /** Catat job supaya bisa dilanjutkan dari tab/perangkat lain. Best-effort. */
 export async function trackGenerationJob(input: {
-  provider: 'nexabot' | 'posbot' | 'dirghi'
+  provider: 'nexabot' | 'posbot' | 'dirghi' | 'universeai'
   jobId: string
   prompt?: string
   /**
@@ -89,7 +89,7 @@ export async function trackGenerationJob(input: {
 
 /** Tandai job selesai (beserta URL hasil) atau gagal. Best-effort. */
 export async function finishGenerationJob(input: {
-  provider: 'nexabot' | 'posbot' | 'dirghi'
+  provider: 'nexabot' | 'posbot' | 'dirghi' | 'universeai'
   jobId: string
   status: 'done' | 'failed' | 'pending'
   resultUrl?: string
@@ -125,7 +125,8 @@ async function klaim(provider: string, jobId: string): Promise<boolean> {
 async function refundResumeCharge(provider: string, jobId: string): Promise<void> {
   const isPos = provider === 'posbot'
   const isDirghi = provider === 'dirghi'
-  const charged = takeResumeCharge(isDirghi ? 'dirghi' : isPos ? 'posbot' : 'nexabot', jobId)
+  const isUniverseAi = provider === 'universeai'
+  const charged = takeResumeCharge(isUniverseAi ? 'universeai' : isDirghi ? 'dirghi' : isPos ? 'posbot' : 'nexabot', jobId)
   if (!charged) return
   const token = tokenSekarang()
   if (!token) return
@@ -137,7 +138,7 @@ async function refundResumeCharge(provider: string, jobId: string): Promise<void
   if (!body) return
 
   try {
-    await fetch(isDirghi ? '/api/dirghi-wallet/refund' : `/api/${isPos ? 'posbot' : 'nexabot'}/refund`, {
+    await fetch(isUniverseAi ? '/api/universeai-wallet/refund' : isDirghi ? '/api/dirghi-wallet/refund' : `/api/${isPos ? 'posbot' : 'nexabot'}/refund`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
@@ -170,7 +171,7 @@ export async function resumePendingGenerationJobs(): Promise<void> {
     const taskId = page in GENERATION_PAGE_PATH
       ? startGenerationTask({
           page,
-          model: `${job.provider === 'posbot' ? 'PosBot' : job.provider === 'dirghi' ? 'Dirghi Studio' : 'NexaBot'} · lanjut`,
+          model: `${job.provider === 'posbot' ? 'PosBot' : job.provider === 'dirghi' ? 'Dirghi Studio' : job.provider === 'universeai' ? 'UniverseAI' : 'NexaBot'} · lanjut`,
           prompt: job.prompt || '',
           provider: job.provider,
         })
@@ -189,6 +190,11 @@ export async function resumePendingGenerationJobs(): Promise<void> {
       } else if (job.provider === 'dirghi') {
         const { pollDirghiStatus } = await import('@/lib/dirghi')
         const { url } = await pollDirghiStatus(job.job_id, { maxTotalMs: 15 * 60 * 1000 })
+        dismissResumeFailure(job.job_id)
+        tambahHasil(job, url)
+      } else if (job.provider === 'universeai') {
+        const { pollUniverseAiStatus } = await import('@/lib/universeai')
+        const { url } = await pollUniverseAiStatus(job.job_id, { maxTotalMs: 15 * 60 * 1000 })
         dismissResumeFailure(job.job_id)
         tambahHasil(job, url)
       } else if (job.provider === 'posbot') {
@@ -212,6 +218,7 @@ export async function resumePendingGenerationJobs(): Promise<void> {
         err?.name === 'NexabotJobFailed' ||
         err?.name === 'PosbotJobFailed' ||
         err?.name === 'DirghiJobFailed' ||
+        err?.name === 'UniverseAiJobFailed' ||
         jobNotFound
       const pesan = terminal
         ? (err?.message || 'Job gagal')

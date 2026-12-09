@@ -179,8 +179,8 @@ test('hitungan ringkasan dari satu hasil checkAll: online/down/nokey konsisten',
   const values = Object.values(health)
   const count = (s: string) => values.filter((h) => h.status === s).length
 
-  assert.equal(values.length, 12, 'semua provider ter-probe')
+  assert.equal(values.length, 13, 'semua provider ter-probe')
   assert.equal(count('online'), 2, 'hanya leonardo + roboneo yang online')
   assert.equal(count('down'), 1, 'posbot 401 = down')
-  assert.equal(count('nokey'), 9, 'sisanya tanpa key/login — dihitung, bukan disembunyikan')
+  assert.equal(count('nokey'), 10, 'sisanya tanpa key/login — dihitung, bukan disembunyikan')
 })

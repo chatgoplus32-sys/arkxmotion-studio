@@ -1,0 +1,259 @@
+// ─── Test provider UniverseAI ───────────────────────────────────────────────
+// Katalog MVP (teks/foto/frame saja) + wallet combo + relay tiket. Semua
+// fetch upstream di-stub lokal — tidak ada request ke api.universeai.id dan
+// tidak memakai API key asli.
+import test, { after, before } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { AddressInfo } from 'node:net'
+import express from 'express'
+import jwt from 'jsonwebtoken'
+import {
+  UNIVERSEAI_MODELS,
+  UNIVERSEAI_MODEL_PRICES,
+  getUniverseAiPrice,
+  parseUniverseAiComboKey,
+  parseUniverseAiModelValue,
+  universeAiCatalogEntries,
+  universeAiComboKey,
+} from '../shared/universeaiSpec.js'
+import {
+  buildUniverseAiPayload,
+  getUniverseAiParsed,
+  parseUniverseAiSubmit,
+  parseUniverseAiTask,
+} from '../src/lib/universeai.js'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const DB_PATH = path.join(__dirname, '..', 'data', 'test-universeai.db')
+for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })
+process.env.ARKXMOTION_DB_PATH = DB_PATH
+const JWT_SECRET = 'test-universeai-secret'
+process.env.JWT_SECRET = JWT_SECRET
+process.env.UNIVERSEAI_MASTER_API_KEY = 'uai_test_master'
+
+const upstreamCalls: Array<{ method: string; path: string; auth: string; idem: string }> = []
+const upstream = express()
+upstream.use(express.json())
+upstream.get('/v1/balance', (req, res) => {
+  upstreamCalls.push({ method: 'GET', path: '/v1/balance', auth: String(req.headers.authorization || ''), idem: '' })
+  res.json({ data: { balance_rupiah: 500000, credits: 5000, spent_today_rupiah: 0, daily_limit_rupiah: 1000000, max_concurrent: 10 } })
+})
+upstream.post('/v1/generate', (req, res) => {
+  upstreamCalls.push({ method: 'POST', path: '/v1/generate', auth: String(req.headers.authorization || ''), idem: String(req.headers['idempotency-key'] || '') })
+  res.status(201).json({ data: { id: 'task-123', status: 'processing', cost_rupiah: 180, credits: 2 } })
+})
+upstream.get('/v1/tasks/:id', (req, res) => {
+  res.json({ data: { id: req.params.id, status: 'succeeded', output_url: 'https://b2.example.test/out.mp4', cost_rupiah: 180 } })
+})
+let upstreamServer: ReturnType<typeof upstream.listen>
+upstreamServer = upstream.listen(0, '127.0.0.1')
+await new Promise<void>((resolve) => upstreamServer.once('listening', resolve))
+process.env.UNIVERSEAI_BASE = `http://127.0.0.1:${(upstreamServer.address() as AddressInfo).port}/v1`
+
+const db = (await import('../server/db.js')).default as any
+const { validateUniverseAiPayload } = await import('../server/routes/publicUniverseAi.js')
+const universeAiWalletRoutes = (await import('../server/routes/universeaiWallet.js')).default
+const publicUniverseAi = (await import('../server/routes/publicUniverseAi.js')).default
+const { QRIS_TABLES } = await import('../server/lib/qrisPayment.js')
+const { providerUnitCharge } = await import('../server/lib/providerPricing.js')
+const { PROVIDER_IDS } = await import('../server/lib/providerPricing.js')
+const { petakanStatusUniverseAi } = await import('../server/lib/queueWorker.js')
+
+const app = express()
+app.use(express.json())
+app.use('/api/universeai-wallet', universeAiWalletRoutes)
+app.use('/api/public/universeai', publicUniverseAi)
+let server: ReturnType<typeof app.listen>
+let base = ''
+const token = jwt.sign({ id: 1, email: 'universeai@test.local', role: 'user' }, JWT_SECRET)
+
+before(async () => {
+  db.prepare(
+    "INSERT INTO users (id, email, password, name, role, approved) VALUES (1, 'universeai@test.local', 'x', 'UniverseAI Test', 'user', 1)",
+  ).run()
+  db.prepare('INSERT INTO universeai_balance (user_id, balance) VALUES (1, 100000)').run()
+  server = app.listen(0, '127.0.0.1')
+  await new Promise<void>((resolve) => server.once('listening', resolve))
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+
+after(async () => {
+  server?.close()
+  upstreamServer?.close()
+  try { db.close() } catch { /* sudah tertutup */ }
+  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })
+})
+
+test('katalog: semua entri punya combo harga, parse combo & harga server sinkron', () => {
+  const entries = universeAiCatalogEntries()
+  assert.ok(entries.length > 20)
+  for (const e of entries) {
+    assert.ok(e.combos.length > 0, e.value)
+    const parsed = parseUniverseAiModelValue(e.value)
+    assert.ok(parsed, e.value)
+    assert.equal(parsed.spec.id, e.apiModel)
+    assert.equal(parsed.mode.value, e.mode)
+  }
+  assert.equal(getUniverseAiPrice('omni_flash_i2v', 't2v', '15 detik', '720p'), 540)
+  assert.equal(getUniverseAiPrice('muse_ai', 'image-to-video', '10 detik', '720p'), 180)
+  assert.equal(getUniverseAiPrice('seedance_pro_video', 'image-to-video', '15', '720p'), 21600)
+  assert.equal(getUniverseAiPrice('seedance_pro_video', 'video-to-video', '15', '720p'), null)
+  const combo = universeAiComboKey('seedance_flash_plus', 'image-to-video', '30', '720p')
+  assert.deepEqual(parseUniverseAiComboKey(combo), {
+    apiModel: 'seedance_flash_plus', mode: 'image-to-video', duration: '30', resolution: '720p', price: 24750,
+  })
+  assert.equal(parseUniverseAiComboKey('bukan-combo'), null)
+  assert.equal(UNIVERSEAI_MODEL_PRICES[combo], 24750)
+  assert.equal(providerUnitCharge('universeai', combo), 24750)
+  assert.ok(PROVIDER_IDS.includes('universeai'))
+})
+
+test('buildUniverseAiPayload: durasi/resolusi dari combo, validasi jumlah foto & prompt', () => {
+  const parsed = getUniverseAiParsed('ua:seedance_pro_video:image-to-video')!
+  const built = buildUniverseAiPayload(parsed, {
+    prompt: 'kucing berjalan', imageUrls: ['https://x.test/a.jpg', 'https://x.test/b.jpg'],
+    aspectRatio: '9:16', duration: 15, resolution: '720p',
+  })
+  assert.equal(built.payload.model, 'seedance_pro_video')
+  assert.equal(built.payload.duration, '15')
+  assert.equal(built.comboKey, 'seedance_pro_video|image-to-video|15|720p')
+  assert.equal(built.price, 21600)
+  assert.throws(
+    () => buildUniverseAiPayload(parsed, { prompt: 'x', imageUrls: [], aspectRatio: '9:16' }),
+    /membutuhkan 1-10 foto/,
+  )
+  assert.throws(
+    () => buildUniverseAiPayload(parsed, { prompt: 'x'.repeat(15001), imageUrls: ['https://x.test/a.jpg'] }),
+    /Prompt maksimal/,
+  )
+
+  // Model durasi tetap upstream (omni/muse): duration TIDAK dikirim.
+  const omni = getUniverseAiParsed('ua:omni_flash_i2v:t2v')!
+  const omniBuilt = buildUniverseAiPayload(omni, { prompt: 'ombak', aspectRatio: '9:16' })
+  assert.equal('duration' in omniBuilt.payload, false)
+  assert.equal(omniBuilt.price, 540)
+  assert.equal(omniBuilt.comboKey, 'omni_flash_i2v|t2v|15 detik|720p')
+})
+
+test('parse submit/status klien', () => {
+  assert.deepEqual(parseUniverseAiSubmit(201, { success: true, task_id: 't1', cost_rupiah: 540 }), { taskId: 't1', costRupiah: 540 })
+  assert.throws(() => parseUniverseAiSubmit(402, { success: false, code: 'INSUFFICIENT_BALANCE' }), /tidak cukup/)
+  assert.deepEqual(parseUniverseAiTask({ status: 'succeeded', output_url: 'https://b2.test/o.mp4' }), { kind: 'success', url: 'https://b2.test/o.mp4' })
+  assert.equal(parseUniverseAiTask({ data: { status: 'processing' } }).kind, 'processing')
+  assert.equal(parseUniverseAiTask({ status: 'failed', error_code: 'CONTENT_POLICY' }).kind, 'failed')
+})
+
+test('validateUniverseAiPayload server: default resolusi, tolak mode di luar MVP & field asing', () => {
+  const ok = validateUniverseAiPayload({
+    model: 'seedance_official', mode: 'text-to-video', prompt: 'halaman', duration: '15', aspect: '9:16',
+  })
+  assert.equal(ok.ok, true)
+  if (ok.ok) {
+    assert.equal(ok.value.payload.resolution, '720p')
+    assert.equal(ok.value.comboKey, 'seedance_official|text-to-video|15|720p')
+  }
+  const v2v = validateUniverseAiPayload({
+    model: 'seedance_pro_video', mode: 'video-to-video', prompt: 'x', duration: '15', resolution: '720p', aspect: '9:16',
+  })
+  assert.equal(v2v.ok, false)
+  const tooMany = validateUniverseAiPayload({
+    model: 'muse_ai', mode: 'image-to-video', prompt: 'x', aspect: '9:16',
+    images: ['a', 'b', 'c', 'd', 'e'].map((c) => `https://x.test/${c}.jpg`),
+  })
+  assert.equal(tooMany.ok, false)
+  const foreign = validateUniverseAiPayload({
+    model: 'muse_ai', mode: 'image-to-video', prompt: 'x', aspect: '9:16',
+    images: ['https://x.test/a.jpg'], video: 'https://x.test/v.mp4',
+  })
+  assert.equal(foreign.ok, false)
+})
+
+test('wallet: deduct per combo, combo asing ditolak, topup terdaftar di QRIS', async () => {
+  assert.ok(QRIS_TABLES.some((t: any) => t.table === 'universeai_topup' && t.balanceTable === 'universeai_balance'))
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+  const bad = await fetch(`${base}/api/universeai-wallet/deduct`, {
+    method: 'POST', headers,
+    body: JSON.stringify({ model: 'seedance_pro_video|video-to-video|15|720p', quantity: 1 }),
+  })
+  assert.equal(bad.status, 400)
+
+  const res = await fetch(`${base}/api/universeai-wallet/deduct`, {
+    method: 'POST', headers,
+    body: JSON.stringify({ model: 'muse_ai|image-to-video|10 detik|720p', quantity: 1, batch_id: 'test-batch-1' }),
+  })
+  assert.equal(res.status, 200, await res.clone().text())
+  const data = await res.json()
+  assert.equal(data.deducted, 180)
+  assert.equal(data.balance, 99820)
+  assert.ok(data.usage_id > 0)
+})
+
+test('relay: tiket combo tidak cocok ditolak; combo cocok diteruskan dengan Idempotency-Key', async () => {
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+  // Deduct combo termurah (muse) untuk dipakai submit combo mahal → 402.
+  const deduct = await fetch(`${base}/api/universeai-wallet/deduct`, {
+    method: 'POST', headers,
+    body: JSON.stringify({ model: 'muse_ai|image-to-video|10 detik|720p', quantity: 1, batch_id: 'test-batch-2' }),
+  })
+  const { usage_id } = await deduct.json()
+  const mismatch = await fetch(`${base}/api/public/universeai/generate`, {
+    method: 'POST',
+    headers: { ...headers, 'X-App-Token': token, 'X-Provider-Charge': String(usage_id) },
+    body: JSON.stringify({
+      model: 'seedance_pro_video', mode: 'image-to-video', prompt: 'kucing',
+      images: ['https://x.test/a.jpg'], duration: '15', resolution: '720p', aspect: '9:16',
+    }),
+  })
+  assert.equal(mismatch.status, 402)
+
+  // Refund tiket yang baru dibuang relay (claim dilepas tanpa job) lalu deduct ulang yang cocok.
+  await fetch(`${base}/api/universeai-wallet/refund`, { method: 'POST', headers, body: JSON.stringify({ usage_id }) }).catch(() => {})
+  const deduct2 = await fetch(`${base}/api/universeai-wallet/deduct`, {
+    method: 'POST', headers,
+    body: JSON.stringify({ model: 'muse_ai|image-to-video|10 detik|720p', quantity: 1, batch_id: 'test-batch-3' }),
+  })
+  const second = await deduct2.json()
+  const okRes = await fetch(`${base}/api/public/universeai/generate`, {
+    method: 'POST',
+    headers: { ...headers, 'X-App-Token': token, 'X-Provider-Charge': String(second.usage_id), 'Idempotency-Key': 'test-order-1' },
+    body: JSON.stringify({
+      model: 'muse_ai', mode: 'image-to-video', prompt: 'kucing oranye',
+      images: ['https://x.test/a.jpg'], aspect: '9:16',
+    }),
+  })
+  assert.equal(okRes.status, 201, await okRes.clone().text())
+  const submitted = await okRes.json()
+  assert.equal(submitted.task_id, 'task-123')
+  const genCall = upstreamCalls.find((c) => c.path === '/v1/generate')
+  assert.equal(genCall?.auth, 'Bearer uai_test_master')
+  assert.equal(genCall?.idem, 'test-order-1')
+
+  const statusRes = await fetch(`${base}/api/public/universeai/status/task-123`, {
+    headers: { 'X-App-Token': token },
+  })
+  assert.equal(statusRes.status, 200)
+  const st = await statusRes.json()
+  assert.equal(st.status, 'succeeded')
+  assert.equal(st.output_url, 'https://b2.example.test/out.mp4')
+})
+
+test('queueWorker memetakan status task UniverseAI', () => {
+  assert.deepEqual(petakanStatusUniverseAi({ status: 'succeeded', output_url: 'https://b2.test/o.mp4' }), {
+    keadaan: 'selesai', resultUrl: 'https://b2.test/o.mp4',
+  })
+  assert.equal(petakanStatusUniverseAi({ status: 'failed', error: 'brok' }).keadaan, 'gagal')
+  assert.equal(petakanStatusUniverseAi({ status: 'processing' }).keadaan, 'berjalan')
+  assert.equal(petakanStatusUniverseAi(null).keadaan, 'sementara')
+})
+
+test('katalog client & server tidak drift dari spec bersama', () => {
+  for (const spec of Object.values(UNIVERSEAI_MODELS)) {
+    for (const price of spec.prices) {
+      assert.equal(UNIVERSEAI_MODEL_PRICES[universeAiComboKey(spec.id, price.mode, price.duration, price.resolution)], price.price)
+      assert.ok(price.price > 0)
+    }
+  }
+})
