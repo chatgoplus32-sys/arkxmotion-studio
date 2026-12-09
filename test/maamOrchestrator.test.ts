@@ -172,6 +172,30 @@ test('run yang gagal berakhir berstatus error di DB (bukan running selamanya)', 
   assert.equal(row.status, 'error')
 })
 
+test('subscribeRun memutar ulang event yang terlewat dengan nomor urut', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'Replay' })
+  const g = await createMaamGroup(1, { name: 'GReplay', memberAccountIds: [a1.id], workflow: 'parallel' })
+  const received: string[] = []
+  const { runId } = await startGroupRun(1, g.id, 'halo replay', { deps: fakeDeps(received) })
+  await waitDone(runId)
+  // Subscriber bergabung SETELAH run selesai (kasus reconnect): harus menerima
+  // ulang teks yang sudah lewat, berurutan, lalu done penutup.
+  const replayed: MaamEvent[] = []
+  await new Promise<void>((resolve) => {
+    const off = subscribeRun(runId, (e: MaamEvent) => {
+      replayed.push(e)
+      if (e.type === 'done') { off(); resolve() }
+    }, 1)
+  })
+  const textEv = replayed.find((e) => e.type === 'text')
+  assert.ok(textEv)
+  assert.match(textEv.text || '', /output-hark/)
+  const seqs = replayed.map((e) => e.seq).filter((s): s is number => typeof s === 'number')
+  assert.ok(seqs.length >= 2)
+  assert.deepEqual(seqs, [...seqs].sort((x, y) => x - y))
+  assert.equal(new Set(seqs).size, seqs.length)
+})
+
 test('a2a relay never exceeds maxRelayHops', async () => {
   const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'H' })
   const a2 = await createMaamAccount(1, { provider: 'cue', alias: 'C' })

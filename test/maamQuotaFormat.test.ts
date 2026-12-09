@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formatQuotaExtra, formatQuotaReset, quotaRemainingPercent, timezoneShort } from '../src/lib/maamQuota.ts'
+import { formatQuotaExtra, formatQuotaReset, quotaRemainingPercent, quotaUsedPercent, timezoneShort } from '../src/lib/maamQuota.ts'
 import type { MaamQuotaDetail } from '../src/lib/maam.ts'
 
 function detail(overrides: Partial<MaamQuotaDetail> = {}): MaamQuotaDetail {
@@ -50,6 +50,15 @@ test('quotaRemainingPercent: 100 - terpakai, dijepit 0..100', () => {
   assert.equal(quotaRemainingPercent(detail({ plan_used_percent: 100 })), 0)
   assert.equal(quotaRemainingPercent(detail({ plan_used_percent: null })), null)
   assert.equal(quotaRemainingPercent(null), null)
+})
+
+test('quotaUsedPercent: bentuk mentah provider non-Muse (Hark daily, Xiaodou total)', () => {
+  assert.equal(quotaUsedPercent(detail({ plan_used_percent: null, ...( { daily: { used: 1, limit: 5 } } as any) })), 20)
+  assert.equal(quotaUsedPercent(detail({ plan_used_percent: null, ...( { used: 30, total: 100 } as any) })), 30)
+  assert.equal(quotaUsedPercent(detail({ plan_used_percent: null, ...( { percentUsed: 55 } as any) })), 55)
+  assert.equal(quotaUsedPercent(detail({ plan_used_percent: null })), null)
+  assert.equal(quotaUsedPercent(null), null)
+  assert.equal(quotaRemainingPercent(detail({ plan_used_percent: null, ...( { daily: { used: 1, limit: 4 } } as any) })), 75)
 })
 
 test('formatQuotaExtra: hanya bila ada data topup', () => {

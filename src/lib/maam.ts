@@ -194,6 +194,8 @@ export interface MaamRunEvent {
   accountId?: number
   alias?: string
   provider?: string
+  /** Nomor urut event server — dedupe saat replay/reconnect. */
+  seq?: number
 }
 
 /**
@@ -207,6 +209,7 @@ export async function streamMaamRun(
   onEvent: (event: MaamRunEvent) => void,
 ): Promise<void> {
   let sawDone = false
+  let lastSeq = 0
   const MAX_ATTEMPTS = 6
   for (let attempt = 0; attempt < MAX_ATTEMPTS && !sawDone; attempt++) {
     try {
@@ -229,6 +232,11 @@ export async function streamMaamRun(
           if (!line) continue
           try {
             const ev = JSON.parse(line.slice(5).trim()) as MaamRunEvent
+            // Replay server setelah reconnect tidak boleh menggandakan teks.
+            if (typeof ev?.seq === 'number') {
+              if (ev.seq <= lastSeq) continue
+              lastSeq = ev.seq
+            }
             if (ev?.type === 'done') sawDone = true
             onEvent(ev)
           } catch { /* abaikan */ }

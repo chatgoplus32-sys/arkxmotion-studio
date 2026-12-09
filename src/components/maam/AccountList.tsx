@@ -5,7 +5,7 @@ import { Trash2, PlugZap } from 'lucide-react'
 import { deleteMaamAccount, saveMaamSecret, testMaamAccount, type MaamStateAccount } from '@/lib/maam'
 import { formatMaamError } from '@/lib/maamApiError'
 import { MAX_COOKIE_FILE_BYTES, normalizeCookieInput, parseCookiePaste } from '@/lib/maamCookiePaste'
-import { formatQuotaExtra, formatQuotaReset, quotaRemainingPercent, timezoneShort } from '@/lib/maamQuota'
+import { formatQuotaExtra, formatQuotaReset, quotaRemainingPercent, quotaUsedPercent, timezoneShort } from '@/lib/maamQuota'
 
 const LABELS: Record<string, string> = {
   muse: 'Muse / Meta',
@@ -195,7 +195,8 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
     <div className="space-y-2">
       {accounts.map((a) => {
         const quota = a.quota ?? null
-        const used = typeof quota?.plan_used_percent === 'number' ? quota.plan_used_percent : null
+        const used = quotaUsedPercent(quota)
+        const quotaLabel = quota?.plan_label || `Kuota ${LABELS[a.provider] || a.provider}`
         const remaining = quotaRemainingPercent(quota)
         const resetText = formatQuotaReset(quota)
         const extraText = formatQuotaExtra(quota)
@@ -238,10 +239,10 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
             {quota && used !== null ? (
               <div className="mt-3 space-y-1">
                 <div className="flex items-center justify-between gap-2 text-sm">
-                  <span className="font-medium">{quota.plan_label}</span>
+                  <span className="font-medium">{quotaLabel}</span>
                   <span className="font-semibold text-primary">{used}%</span>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-secondary" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} aria-label={`Pemakaian kuota ${quota.plan_label}`}>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-secondary" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} aria-label={`Pemakaian kuota ${quotaLabel}`}>
                   <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${used}%` }} />
                 </div>
                 {resetText && <div className="text-[11px] text-muted-foreground">{resetText}</div>}
@@ -260,7 +261,7 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
             ) : quota ? (
               <div className="mt-3 space-y-1 text-sm">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{quota.plan_label}</span>
+                  <span className="font-medium">{quotaLabel}</span>
                   {extraText && (
                     <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">{extraText}</span>
                   )}

@@ -78,8 +78,16 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       <div className="text-sm font-medium">Chat Langsung per Akun</div>
       <select
         value={accountId}
-        onChange={(e) => setAccountId(e.target.value ? Number(e.target.value) : '')}
-        className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+        disabled={busy}
+        onChange={(e) => {
+          setAccountId(e.target.value ? Number(e.target.value) : '')
+          setLines([])
+          setStatusText('')
+          setPendingApproval(null)
+          setQueued('')
+          setAttachments([])
+        }}
+        className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm disabled:opacity-50"
       >
         <option value="">Pilih akun…</option>
         {accounts.map((a) => <option key={a.id} value={a.id}>{a.alias} ({a.provider})</option>)}

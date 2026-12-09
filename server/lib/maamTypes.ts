@@ -49,4 +49,6 @@ export interface MaamEvent {
   accountId?: number
   alias?: string
   provider?: MaamProvider
+  /** Nomor urut event dalam satu run — dipakai klien untuk dedupe saat reconnect. */
+  seq?: number
 }
