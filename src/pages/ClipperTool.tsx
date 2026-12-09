@@ -700,9 +700,9 @@ export default function ClipperToolPage() {
   return (
     <PageContent>
       <PageHeader
-        eyebrow="Clipper"
-        title="AI Video"
-        highlight="Clipper"
+        eyebrow="ARKX Studio"
+        title="Clipping"
+        highlight="Tool"
         desc="Analisis link YouTube, TikTok, IG, FB, atau Threads jadi klip siap upload."
       />
 
@@ -848,7 +848,7 @@ export default function ClipperToolPage() {
             </Button>
           </Section>
 
-          <Section title="Opsi Render" icon={<Video className="h-4 w-4" />}>
+          <Section title="Tampilan & Render" icon={<Video className="h-4 w-4" />}>
             <p className="mb-3 text-[11px] text-muted-foreground">
               Sama seperti opsi render di dashboard Cuplik — dipakai saat render klip (per klip maupun batch). Dikosongkan berarti memakai bawaan Cuplik.
             </p>
@@ -1141,7 +1141,7 @@ export default function ClipperToolPage() {
           )}
 
           {renderList.length > 0 && (
-            <Section title="Progres & Hasil Render" icon={<Video className="h-4 w-4" />}>
+            <Section title="Hasil Render" icon={<Video className="h-4 w-4" />}>
               <div className="space-y-3" aria-live="polite">
                 {renderList.map((r) => (
                   <RenderResultCard key={r.id} render={r} token={token} onRecreate={(cid) => {
@@ -1158,7 +1158,7 @@ export default function ClipperToolPage() {
       {/* Riwayat: plan & render terakhir — dimuat dari server, tetap ada setelah refresh. */}
       <div className="mt-6">
         <Section
-          title="Riwayat Clipper"
+          title="Riwayat Clipping"
           icon={<History className="h-4 w-4" />}
           right={
             <Button size="sm" variant="outline" onClick={() => void loadHistory()} disabled={historyLoading} className="min-h-[36px]">
