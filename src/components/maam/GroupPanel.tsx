@@ -103,7 +103,14 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [messages, setMessages] = useState<ChatMsg[]>([])
   const [typingIds, setTypingIds] = useState<number[]>([])
   const [statusByAccount, setStatusByAccount] = useState<Record<number, string>>({})
-  const [queued, setQueued] = useState('')
+  const [queued, setQueued] = useState<{
+    text: string
+    groupId: number
+    workflow: MaamGroup['workflow']
+    targetAccountId?: number
+    attachmentIds: number[]
+    contextText: string
+  } | null>(null)
   const [target, setTarget] = useState<ChatTarget>('all')
   const [showSearch, setShowSearch] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -252,17 +259,21 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     }
   }
 
-  const send = async (override?: string) => {
-    const text = (override ?? prompt).trim()
-    if (!groupId || !text) return
-    if (busy && override === undefined) {
-      setQueued(text)
+  type QueuedGroupMessage = NonNullable<typeof queued>
+  const send = async (snapshot?: QueuedGroupMessage) => {
+    const text = (snapshot?.text ?? prompt).trim()
+    const gid = snapshot?.groupId ?? (groupId ? Number(groupId) : 0)
+    if (!gid || !text) return
+    const effWorkflow = snapshot?.workflow ?? (target === 'auto' ? 'route' : workflow)
+    const targetAccountId = snapshot ? snapshot.targetAccountId : (typeof target === 'number' ? target : undefined)
+    const attachmentIds = snapshot?.attachmentIds ?? attachments.map((a) => a.id)
+    const contextText = snapshot?.contextText ?? context
+    if (busy && !snapshot) {
+      setQueued({ text, groupId: gid, workflow: effWorkflow, targetAccountId, attachmentIds, contextText })
       setPrompt('')
       addToast('Pesan diantre — akan terkirim otomatis setelah balasan selesai', 'info')
       return
     }
-    const effWorkflow = target === 'auto' ? 'route' : workflow
-    const targetAccountId = typeof target === 'number' ? target : undefined
     const targetMembers = targetAccountId !== undefined
       ? [targetAccountId]
       : memberAccounts.map((a) => a.id)
@@ -271,13 +282,13 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     setStatusByAccount({})
     const runKey = `run-${Date.now()}`
     setMessages((prev) => [...prev, { key: `u-${Date.now()}`, kind: 'user', text, at: new Date().toISOString() }])
-    setPrompt('')
-    const fullPrompt = context.trim() ? `Konteks Bersama:\n${context.trim()}\n\n${text}` : text
+    if (!snapshot) setPrompt('')
+    const fullPrompt = contextText.trim() ? `Konteks Bersama:\n${contextText.trim()}\n\n${text}` : text
     streamingKeysRef.current = {}
     try {
       const { runId } = await sendGroupMessage(
-        Number(groupId), fullPrompt, effWorkflow, hops,
-        attachments.map((a) => a.id), targetAccountId,
+        gid, fullPrompt, effWorkflow, hops,
+        attachmentIds, targetAccountId,
       )
       await streamMaamRun(runId, (e) => {
         const accId = e.accountId
@@ -325,10 +336,10 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       // Selaraskan dengan riwayat tersimpan di server: menutup celah event
       // yang terlewat bila koneksi sempat putus di tengah jalan.
       try {
-        const hist = await listMaamGroupMessages(Number(groupId))
+        const hist = await listMaamGroupMessages(gid)
         if (hist.length > 0) setMessages(toChatMsgs(hist))
       } catch { /* tampilkan versi live apa adanya */ }
-      setAttachments([])
+      setAttachments((prev) => prev.filter((a) => !attachmentIds.includes(a.id)))
     } catch (e) {
       setMessages((prev) => [...prev, {
         key: `err-local-${Date.now()}`, kind: 'error',
@@ -343,13 +354,13 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   // Pesan yang diantrekan saat balasan sebelumnya masih berjalan terkirim
   // otomatis begitu run selesai — pengguna tidak perlu menunggu untuk membalas.
   useEffect(() => {
-    if (!busy && queued && groupId) {
+    if (!busy && queued) {
       const q = queued
-      setQueued('')
+      setQueued(null)
       void send(q)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [busy, queued, groupId])
+  }, [busy, queued])
 
   const q = searchQuery.trim().toLowerCase()
   const visibleMessages = q ? messages.filter((m) => m.text.toLowerCase().includes(q)) : messages
@@ -487,7 +498,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           <button
             type="button"
             aria-label="Kembali ke daftar grup"
-            onClick={() => { setGroupId(''); setTarget('all'); setQueued(''); setPendingApproval(null); setStatusByAccount({}) }}
+            onClick={() => { setGroupId(''); setTarget('all'); setQueued(null); setPendingApproval(null); setStatusByAccount({}) }}
             disabled={!groupId || busy}
             className="rounded-full border border-border p-2 transition hover:bg-accent disabled:opacity-40"
           >
@@ -546,7 +557,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
               const next = e.target.value ? Number(e.target.value) : ''
               setGroupId(next)
               setTarget('all')
-              setQueued('')
+              setQueued(null)
               setPendingApproval(null)
               setStatusByAccount({})
               setTypingIds([])
@@ -718,8 +729,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
 
         {queued && (
           <div className="mx-3 mb-1 flex items-center gap-2 rounded-xl border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-xs">
-            <span className="min-w-0 flex-1 truncate">Antre: “{queued}” — terkirim otomatis setelah balasan selesai</span>
-            <button type="button" aria-label="Batalkan pesan antrean" onClick={() => setQueued('')}>
+            <span className="min-w-0 flex-1 truncate">Antre: “{queued.text}” — terkirim otomatis setelah balasan selesai</span>
+            <button type="button" aria-label="Batalkan pesan antrean" onClick={() => setQueued(null)}>
               <X className="h-3.5 w-3.5" />
             </button>
           </div>

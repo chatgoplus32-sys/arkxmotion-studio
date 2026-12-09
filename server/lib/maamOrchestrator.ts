@@ -363,7 +363,9 @@ export async function startDirectRun(
   const fullPrompt = withAttachments(prompt, attachments)
   setImmediate(async () => {
     try {
-      await memberTurn(userId, account, fullPrompt, {}, runId, undefined, attachments)
+      await appendMaamMessage(userId, null, accountId, 'user', fullPrompt)
+      const out = await memberTurn(userId, account, fullPrompt, {}, runId, undefined, attachments)
+      if (out) await appendMaamMessage(userId, null, accountId, 'agent', out)
     } catch (e) {
       emit(runId, { type: 'error', text: e instanceof Error ? e.message.slice(0, 160) : 'Error', at: Date.now() })
     } finally {

@@ -94,6 +94,31 @@ export async function updateMaamWorkflow(
   if (result.changes === 0) throw new Error('not found')
 }
 
+/**
+ * Riwayat chat langsung ke satu akun (group_id NULL, account_id terisi di
+ * kedua peran agar bisa difilter per akun).
+ */
+export async function listMaamDirectMessages(
+  userId: number,
+  accountId: number,
+  limit = 200,
+): Promise<GroupMessageRecord[]> {
+  const ownedRow = db.prepare('SELECT id FROM maam_accounts WHERE id = ? AND user_id = ?').get(accountId, userId)
+  if (!ownedRow) throw new Error('not found')
+  const rows = db.prepare(
+    'SELECT id, account_id, role, text, created_at FROM maam_messages WHERE user_id = ? AND group_id IS NULL AND account_id = ? ORDER BY id ASC LIMIT ?',
+  ).all(userId, accountId, Math.max(1, Math.min(500, Math.floor(limit) || 200))) as {
+    id: number; account_id: number | null; role: string; text: string; created_at: string
+  }[]
+  return rows.map((r) => ({
+    id: r.id,
+    accountId: r.account_id,
+    role: (r.role === 'agent' ? 'agent' : 'user') as GroupMessageRecord['role'],
+    text: r.text,
+    createdAt: r.created_at,
+  }))
+}
+
 export interface GroupMessageRecord {
   id: number
   accountId: number | null

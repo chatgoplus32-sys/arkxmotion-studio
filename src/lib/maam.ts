@@ -179,6 +179,11 @@ export async function sendGroupMessage(
   })
 }
 
+export async function listMaamDirectMessages(accountId: number): Promise<MaamGroupMessage[]> {
+  const data = await request<{ messages: MaamGroupMessage[] }>(`/direct/${accountId}/messages`)
+  return data.messages
+}
+
 export async function sendDirectMessage(
   accountId: number,
   prompt: string,
