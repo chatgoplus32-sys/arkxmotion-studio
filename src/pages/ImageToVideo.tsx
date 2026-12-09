@@ -568,6 +568,10 @@ export default function ImageToVideoPage() {
   const universeAiParsed = isUniverseAi && currentModel ? getUniverseAiParsed(currentModel.value) : null
   const universeAiImageMin = universeAiParsed?.mode.minImages ?? 0
   const universeAiImageMax = universeAiParsed?.mode.maxImages ?? 0
+  const universeAiVideoRequired = universeAiParsed?.mode.video === 'required'
+  const universeAiVideoOptional = universeAiParsed?.mode.video === 'optional'
+  const universeAiVideoMax = universeAiVideoRequired || universeAiVideoOptional ? 1 : 0
+  const universeAiVideoUrls = refFiles.flatMap((f, i) => f.type.startsWith('video/') ? [refUrls[i]] : [])
   const seaviImageMax = seaviSpec ? (seaviSpec.imageMode === 'none' ? 0 : seaviSpec.imageMode === 'single' ? 1 : seaviSpec.imageMax ?? 0) : 0
   const seaviVideoMode = seaviSpec ? seaviSpec.videoMode : 'none'
   const nbApiModel = isNb ? (currentModel?.apiModel || 't2v') : ''
@@ -1004,6 +1008,17 @@ export default function ImageToVideoPage() {
     setRefFiles(merged)
   }
 
+  const handleUniverseAiVideoChange = (files: FileList | null) => {
+    if (!files?.length || universeAiVideoMax <= 0) return
+    const incoming = Array.from(files).filter((f) => f.type.startsWith('video/'))
+    if (!incoming.length) return
+    const images = refFiles.filter((f) => f.type.startsWith('image/'))
+    const merged = [...refFiles.filter((f) => f.type.startsWith('video/')), ...incoming].slice(0, universeAiVideoMax)
+    const kept = [...images, ...merged]
+    setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+    setRefFiles(kept)
+  }
+
   const handleDirghiVideosChange = (files: FileList | null) => {
     if (!files?.length || dirghiVideoMax <= 0) return
     const incoming = Array.from(files).filter((f) => f.type.startsWith('video/'))
@@ -1231,7 +1246,7 @@ export default function ImageToVideoPage() {
   }
 
   const validateGenerate = (): string | null => {
-    if (provider !== 'dirghi' && !prompt.trim()) return 'Prompt harus diisi'
+    if (provider !== 'dirghi' && !(provider === 'universeai' && universeAiParsed && !universeAiParsed.mode.promptRequired) && !prompt.trim()) return 'Prompt harus diisi'
     if (!hasActiveKey && !pakaiKunciServer && provider !== 'roboneo' && provider !== 'createpulse')
       return `Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider].name}`
     if (provider === 'createpulse' && !authToken) return 'Login dulu untuk memakai CreatePulse'
@@ -1306,6 +1321,7 @@ export default function ImageToVideoPage() {
       try {
         built = buildUniverseAiPayload(universeAiParsed, {
           imageUrls: refFiles.filter((f) => f.type.startsWith('image/')).map((_, i) => `https://example.com/universeai-image-${i}.jpg`),
+          videoUrl: refFiles.some((f) => f.type.startsWith('video/')) ? 'https://example.com/universeai-video.mp4' : undefined,
           prompt: prompt.trim(), aspectRatio: ratio, duration: currentQuality?.duration, resolution: currentQuality?.resolution,
         })
       } catch (e: any) { return e?.message || 'Media input tidak sesuai model ARKX Studio' }
@@ -2027,10 +2043,16 @@ export default function ImageToVideoPage() {
           universeImageUrls.push(await uploadToCatbox(f))
           addLog(`[1/3] ✅ Foto terunggah ✓`, 'success', 'universeai')
         }
+        let universeVideoUrl: string | undefined
+        for (const f of refFiles.filter((x) => x.type.startsWith('video/'))) {
+          universeVideoUrl = await uploadToCatbox(f)
+          addLog(`[1/3] ✅ Video referensi terunggah ✓`, 'success', 'universeai')
+          break
+        }
         let built: ReturnType<typeof buildUniverseAiPayload>
         try {
           built = buildUniverseAiPayload(universeAiParsed, {
-            imageUrls: universeImageUrls, prompt: prompt.trim(), aspectRatio: ratio,
+            imageUrls: universeImageUrls, videoUrl: universeVideoUrl, prompt: prompt.trim(), aspectRatio: ratio,
             duration: currentQuality?.duration, resolution: currentQuality?.resolution,
           })
         } catch (e: any) { throw new Error(e?.message || 'Media input tidak sesuai model ARKX Studio') }
@@ -4064,6 +4086,28 @@ export default function ImageToVideoPage() {
                     <div><div className="text-3xl">✍️</div><div className="text-sm mt-1 text-muted-foreground">Mode ini tanpa foto</div></div>
                   </div>
                 )}
+                {universeAiVideoMax > 0 && (
+                  <div className="mt-3">
+                    <input ref={videoRefInputRef} type="file" accept="video/*" hidden onChange={(e) => { handleUniverseAiVideoChange(e.target.files); e.target.value = '' }} />
+                    <div className="text-[11px] text-muted-foreground mb-1.5">
+                      🎬 Video Referensi ({universeAiVideoRequired ? 'wajib 1' : 'opsional maks 1'})
+                    </div>
+                    {universeAiVideoUrls.length > 0 ? (
+                      <div className="grid grid-cols-1 gap-2">
+                        {universeAiVideoUrls.map((u, i) => (
+                          <div key={i} className="relative aspect-video rounded-2xl overflow-hidden border border-border">
+                            <video src={u} className="w-full h-full object-cover" controls />
+                            <button onClick={() => removeRef(nbImageUrls.length + i)} aria-label="Hapus video" className="absolute top-2 right-2 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <button onClick={() => videoRefInputRef.current?.click()} className="w-full aspect-video rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">
+                        <div><div className="text-3xl">🎬</div><div className="text-sm mt-1">Tap untuk upload <b>video referensi</b></div><div className="text-[11px] text-muted-foreground">MP4 / WEBM / MOV</div></div>
+                      </button>
+                    )}
+                  </div>
+                )}
                 <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                   <span>Saldo ARKX Studio: <b className="text-foreground">{formatRp(universeAiWallet?.balance ?? 0)}</b></span>
                   <Link to="/topup/universeai" className="font-medium text-primary hover:underline">Top Up ARKX Studio →</Link>
@@ -4418,6 +4462,7 @@ export default function ImageToVideoPage() {
                       <div className="text-[11px] text-muted-foreground mt-1.5">
                         Mode <span className="text-foreground font-medium">{universeAiParsed.mode.label}</span>
                         {` · ${universeAiImageMax === 0 ? 'tanpa foto' : `${universeAiImageMin}-${universeAiImageMax} foto`}`}
+                        {universeAiVideoMax > 0 ? ` · video referensi ${universeAiVideoRequired ? 'wajib' : 'opsional'}` : ''}
                         {` · prompt maks ${universeAiParsed.spec.promptMax.toLocaleString('id-ID')} karakter`}
                         {currentQuality?.cr ? ` · ${formatUniverseAiRupiah(currentQuality.cr)}/generate` : ''}
                       </div>

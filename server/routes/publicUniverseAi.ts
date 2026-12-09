@@ -18,7 +18,7 @@ import {
 const router = Router()
 const UNIVERSEAI_UPSTREAM = (process.env.UNIVERSEAI_BASE || 'https://api.universeai.id/v1').replace(/\/+$/, '')
 
-const ALLOWED_FIELDS = new Set(['model', 'mode', 'prompt', 'images', 'duration', 'resolution', 'aspect'])
+const ALLOWED_FIELDS = new Set(['model', 'mode', 'prompt', 'images', 'video', 'duration', 'resolution', 'aspect'])
 
 function isHttpUrl(value: unknown): value is string {
   if (typeof value !== 'string' || !value.trim()) return false
@@ -73,6 +73,18 @@ export function validateUniverseAiPayload(
     }
   }
 
+  const videoRaw = body.video == null ? '' : String(body.video).trim()
+  if (modeSpec.video === 'required' || modeSpec.video === 'optional') {
+    if (modeSpec.video === 'required' && !isHttpUrl(videoRaw)) {
+      return { ok: false, error: `${spec.name} mode ${modeSpec.label} membutuhkan 1 video referensi (link https)` }
+    }
+    if (videoRaw && !isHttpUrl(videoRaw)) {
+      return { ok: false, error: 'video harus berupa link https' }
+    }
+  } else if (videoRaw) {
+    return { ok: false, error: `${spec.name} mode ${modeSpec.label} tidak menerima video referensi` }
+  }
+
   const combos = spec.prices.filter((p) => p.mode === modeValue)
   const modeDurations = universeAiModeDurations(spec, modeSpec)
   const durationWanted = body.duration == null ? '' : String(body.duration).trim()
@@ -93,16 +105,18 @@ export function validateUniverseAiPayload(
     return { ok: false, error: `Kombinasi ${spec.name} ${modeSpec.label} ${duration} · ${resolution} tidak tersedia` }
   }
 
+  const aspectAutoOnly = spec.aspects.length === 1 && spec.aspects[0] === 'auto'
   const aspectWanted = body.aspect == null ? '' : String(body.aspect).trim()
-  if (aspectWanted && !spec.aspects.includes(aspectWanted)) {
+  if (!aspectAutoOnly && aspectWanted && !spec.aspects.includes(aspectWanted)) {
     return { ok: false, error: `Aspek ${spec.name} harus salah satu: ${spec.aspects.join(', ')}` }
   }
-  const aspect = aspectWanted || (spec.aspects.includes(spec.defaults.aspect) ? spec.defaults.aspect : spec.aspects[0])
+  const aspect = aspectAutoOnly ? 'auto' : (aspectWanted || (spec.aspects.includes(spec.defaults.aspect) ? spec.defaults.aspect : spec.aspects[0]))
 
-  const payload: Record<string, unknown> = {
-    model: apiModel, mode: modeValue, prompt, resolution, aspect,
-  }
+  const payload: Record<string, unknown> = { model: apiModel, mode: modeValue, resolution }
+  if (prompt) payload.prompt = prompt
+  if (!aspectAutoOnly) payload.aspect = aspect
   if (images.length) payload.images = images
+  if (videoRaw) payload.video = videoRaw
   if (spec.sendDuration) payload.duration = duration
 
   return {

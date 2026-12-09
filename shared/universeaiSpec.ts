@@ -5,9 +5,10 @@
 // (model maintenance hilang dari /models) — relay tetap menolak combo yang
 // tidak ada di katalog ini, dan error upstream diteruskan apa adanya.
 //
-// MVP sengaja hanya mode teks/foto/frame (tanpa video-to-video, extend, r2v,
-// motion control, gambar, dan musik) supaya jalur wallet + polling teruji
-// dulu sebelum diperluas.
+// Fase 1: mode teks/foto/frame. Fase 2 (9 Des 2026): video-to-video, extend,
+// r2v, motion control, dan upscale. Model gambar/musik menyusul di fase
+// berikutnya; model harga per detik (happywan, wan4_prime — prices kosong
+// di /models) sengaja belum dimasukkan karena harga combo-nya dinamis.
 
 export interface UniverseAiModeSpec {
   /** Nilai `mode` upstream. */
@@ -18,6 +19,8 @@ export interface UniverseAiModeSpec {
   promptRequired: boolean
   /** Durasi khusus mode; null = durations level model. */
   durations?: string[] | null
+  /** Kebutuhan video referensi mode ini; undefined = mode tidak menerima video. */
+  video?: 'required' | 'optional' | null
 }
 
 export interface UniverseAiPrice {
@@ -51,6 +54,12 @@ const i2v = (minImages: number, maxImages: number, durations?: string[] | null):
 const fef = (minImages: number, maxImages: number, durations?: string[] | null): UniverseAiModeSpec => ({
   value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages, maxImages, promptRequired: true, durations,
 })
+const v2v = (minImages: number, maxImages: number, durations?: string[] | null): UniverseAiModeSpec => ({
+  value: 'video-to-video', label: 'Video ke Video', minImages, maxImages, promptRequired: true, video: 'required', durations,
+})
+const motionMode = (): UniverseAiModeSpec => ({
+  value: 'image-to-video', label: 'Motion Control', minImages: 1, maxImages: 1, promptRequired: false, video: 'required',
+})
 
 const seedancePrices = (p480_15: number, p720_15: number, p480_30: number, p720_30: number, modes: string[]): UniverseAiPrice[] =>
   modes.flatMap((mode) => [
@@ -68,22 +77,22 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     id: 'seedance_pro_video', name: 'Seedance 2.5 Pro', stable: false, promptMax: 15000,
     durations: ['15', '30'], resolutions: ['480p', '720p'], aspects: ASPECTS_6,
     defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
-    modes: [i2v(1, 10), fef(1, 2), t2v()],
-    prices: seedancePrices(11700, 21600, 19800, 39600, ['image-to-video', 'first-end-frame', 'text-to-video']),
+    modes: [i2v(1, 10), fef(1, 2), t2v(), v2v(0, 10)],
+    prices: [...seedancePrices(11700, 21600, 19800, 39600, ['image-to-video', 'first-end-frame', 'text-to-video']), ...seedancePrices(19800, 39600, 36000, 76500, ['video-to-video'])],
   },
   seedance_video: {
     id: 'seedance_video', name: 'Seedance 2.5 Video', stable: false, promptMax: 15000,
     durations: ['15', '30'], resolutions: ['480p'], aspects: ASPECTS_6,
     defaults: { duration: '15', resolution: '480p', aspect: '9:16' }, sendDuration: true,
-    modes: [i2v(1, 10), fef(1, 2), t2v()],
-    prices: seedancePrices(11700, 0, 19800, 0, ['image-to-video', 'first-end-frame', 'text-to-video']),
+    modes: [i2v(1, 10), fef(1, 2), t2v(), v2v(0, 10)],
+    prices: [...seedancePrices(11700, 0, 19800, 0, ['image-to-video', 'first-end-frame', 'text-to-video']), ...seedancePrices(19800, 0, 36000, 0, ['video-to-video'])],
   },
   seedance_official: {
     id: 'seedance_official', name: 'Seedance 2.5 Official', stable: false, promptMax: 15000,
     durations: ['15', '30'], resolutions: ['480p', '720p'], aspects: ASPECTS_2,
     defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
-    modes: [i2v(1, 15), t2v()],
-    prices: seedancePrices(9450, 10350, 17550, 18450, ['image-to-video', 'text-to-video']),
+    modes: [i2v(1, 15), t2v(), v2v(0, 15)],
+    prices: [...seedancePrices(9450, 10350, 17550, 18450, ['image-to-video', 'text-to-video']), ...seedancePrices(13500, 14850, 25650, 27000, ['video-to-video'])],
   },
   seedance_flash_plus: {
     id: 'seedance_flash_plus', name: 'Seedance 2.5 Flash Plus', stable: true, promptMax: 15000,
@@ -96,8 +105,8 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     id: 'seedance_pro_30s', name: 'Seedance 2.5 Flash', stable: false, promptMax: 15000,
     durations: ['15', '30'], resolutions: ['480p', '720p'], aspects: ASPECTS_2,
     defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
-    modes: [i2v(1, 10), t2v()],
-    prices: seedancePrices(6750, 7650, 12150, 13050, ['image-to-video', 'text-to-video']),
+    modes: [i2v(1, 10), t2v(), v2v(0, 10)],
+    prices: [...seedancePrices(6750, 7650, 12150, 13050, ['image-to-video', 'text-to-video']), ...seedancePrices(9450, 10800, 17550, 18900, ['video-to-video'])],
   },
   seedance_2_15s: {
     id: 'seedance_2_15s', name: 'Seedance 2.0 15s', stable: false, promptMax: 2000,
@@ -112,7 +121,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     defaults: { duration: '15', resolution: '480p', aspect: '9:16' }, sendDuration: true,
     modes: [
       fef(0, 2, ['30']),
-      { value: 'image-to-video', label: 'Reference to Video', minImages: 1, maxImages: 9, promptRequired: true },
+      { value: 'image-to-video', label: 'Reference to Video', minImages: 1, maxImages: 9, promptRequired: true, video: 'optional' },
     ],
     prices: [
       { mode: 'first-end-frame', duration: '30', resolution: '480p', price: 10800 },
@@ -137,27 +146,35 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     id: 'wan3_ref_720p', name: 'WAN 3.0 Reference 30s', stable: false, promptMax: 5000,
     durations: ['30'], resolutions: ['720p'], aspects: ASPECTS_2,
     defaults: { duration: '30', resolution: '720p', aspect: '9:16' }, sendDuration: true,
-    modes: [i2v(1, 9, ['30'])],
-    prices: [{ mode: 'image-to-video', duration: '30', resolution: '720p', price: 8100 }],
+    modes: [i2v(1, 9, ['30']), v2v(0, 9, ['15'])],
+    prices: [
+      { mode: 'image-to-video', duration: '30', resolution: '720p', price: 8100 },
+      { mode: 'video-to-video', duration: '15', resolution: '720p', price: 6750 },
+    ],
   },
   wan_30_pro: {
     id: 'wan_30_pro', name: 'WAN 3.0 Pro', stable: false, promptMax: 15000,
     durations: ['30'], resolutions: ['480p', '1080p'], aspects: ASPECTS_2,
     defaults: { duration: '30', resolution: '480p', aspect: '9:16' }, sendDuration: true,
-    modes: [i2v(1, 9, ['30']), t2v()],
+    modes: [i2v(1, 9, ['30']), t2v(), v2v(0, 9, ['14'])],
     prices: [
       { mode: 'image-to-video', duration: '30', resolution: '480p', price: 7200 },
       { mode: 'image-to-video', duration: '30', resolution: '1080p', price: 10350 },
       { mode: 'text-to-video', duration: '30', resolution: '480p', price: 7200 },
       { mode: 'text-to-video', duration: '30', resolution: '1080p', price: 10350 },
+      { mode: 'video-to-video', duration: '14', resolution: '480p', price: 7200 },
+      { mode: 'video-to-video', duration: '14', resolution: '1080p', price: 10350 },
     ],
   },
   wan_30_lite: {
     id: 'wan_30_lite', name: 'WAN 3.0 Lite 14s', stable: false, promptMax: 20000,
     durations: ['14'], resolutions: ['480p'], aspects: ASPECTS_2,
     defaults: { duration: '14', resolution: '480p', aspect: '9:16' }, sendDuration: true,
-    modes: [i2v(1, 9)],
-    prices: [{ mode: 'image-to-video', duration: '14', resolution: '480p', price: 4500 }],
+    modes: [i2v(1, 9), v2v(0, 9)],
+    prices: [
+      { mode: 'image-to-video', duration: '14', resolution: '480p', price: 4500 },
+      { mode: 'video-to-video', duration: '14', resolution: '480p', price: 5400 },
+    ],
   },
   wan30_premium_spicy: {
     id: 'wan30_premium_spicy', name: 'WAN 3.0 Premium Spicy', stable: true, promptMax: 20000,
@@ -178,6 +195,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
       i2v(2, 9, ['15']),
       t2v(),
       fef(2, 2, ['20']),
+      v2v(0, 9, ['14']),
     ],
     prices: [
       { mode: 'subject', duration: '20', resolution: '720p', price: 6300 },
@@ -188,6 +206,8 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
       { mode: 'text-to-video', duration: '20', resolution: '1080p', price: 7650 },
       { mode: 'first-end-frame', duration: '20', resolution: '720p', price: 6300 },
       { mode: 'first-end-frame', duration: '20', resolution: '1080p', price: 7650 },
+      { mode: 'video-to-video', duration: '14', resolution: '720p', price: 6300 },
+      { mode: 'video-to-video', duration: '14', resolution: '1080p', price: 7650 },
     ],
   },
   kling4_720p: {
@@ -215,8 +235,9 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
       { value: 't2v', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true },
       { value: 'sfv', label: 'Frame Awal ke Video', minImages: 1, maxImages: 1, promptRequired: true },
       { value: 'i2v', label: 'Foto ke Video', minImages: 1, maxImages: 3, promptRequired: true },
+      { value: 'extend', label: 'Perpanjang Video', minImages: 0, maxImages: 0, promptRequired: false, video: 'required' },
     ],
-    prices: ['t2v', 'sfv', 'i2v'].flatMap((mode) => [
+    prices: ['t2v', 'sfv', 'i2v', 'extend'].flatMap((mode) => [
       { mode, duration: '15 detik', resolution: '720p', price: 540 },
       { mode, duration: '15 detik', resolution: '1080p', price: 540 },
     ]),
@@ -228,6 +249,164 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     modes: [i2v(1, 4)],
     prices: [{ mode: 'image-to-video', duration: '10 detik', resolution: '720p', price: 180 }],
   },
+  magi_2: {
+    id: 'magi_2', name: 'MAGI 2', stable: false, promptMax: 15000,
+    durations: ['30'], resolutions: ['1080p'], aspects: ASPECTS_6,
+    defaults: { duration: '30', resolution: '1080p', aspect: '16:9' }, sendDuration: true,
+    modes: [i2v(1, 10), v2v(0, 10), t2v()],
+    prices: ['image-to-video', 'video-to-video', 'text-to-video'].map((mode) => ({ mode, duration: '30', resolution: '1080p', price: 39600 })),
+  },
+  wan30_std_refvideo: {
+    id: 'wan30_std_refvideo', name: 'WAN 3.0 Video Edit 15s', stable: false, promptMax: 20000,
+    durations: ['15 detik'], resolutions: ['480p', '720p'], aspects: ASPECTS_2,
+    defaults: { duration: '15 detik', resolution: '480p', aspect: '9:16' }, sendDuration: false,
+    modes: [{ value: 'video-to-video', label: 'Referensi ke Video', minImages: 1, maxImages: 10, promptRequired: true, video: 'required' }],
+    prices: [
+      { mode: 'video-to-video', duration: '15 detik', resolution: '480p', price: 4950 },
+      { mode: 'video-to-video', duration: '15 detik', resolution: '720p', price: 5850 },
+    ],
+  },
+  wan30_prime_spicy: {
+    id: 'wan30_prime_spicy', name: 'WAN 3.0 Prime Spicy', stable: false, promptMax: 15000,
+    durations: ['20', '30'], resolutions: ['480p', '720p'], aspects: ASPECTS_2,
+    defaults: { duration: '20', resolution: '720p', aspect: '9:16' }, sendDuration: true,
+    modes: [i2v(1, 10)],
+    prices: [
+      { mode: 'image-to-video', duration: '20', resolution: '480p', price: 22950 },
+      { mode: 'image-to-video', duration: '20', resolution: '720p', price: 24300 },
+      { mode: 'image-to-video', duration: '30', resolution: '480p', price: 25200 },
+      { mode: 'image-to-video', duration: '30', resolution: '720p', price: 27000 },
+    ],
+  },
+  wan30_max_spicy: {
+    id: 'wan30_max_spicy', name: 'WAN 3.0 Max Spicy', stable: false, promptMax: 15000,
+    durations: ['20'], resolutions: ['480p'], aspects: ASPECTS_2,
+    defaults: { duration: '20', resolution: '480p', aspect: '9:16' }, sendDuration: true,
+    modes: [i2v(1, 10)],
+    prices: [{ mode: 'image-to-video', duration: '20', resolution: '480p', price: 13500 }],
+  },
+  mmx_h3_spicy: {
+    id: 'mmx_h3_spicy', name: 'Minimax H3 Video', stable: false, promptMax: 5000,
+    durations: ['15'], resolutions: ['720p', '1080p'], aspects: ASPECTS_2,
+    defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
+    modes: [
+      i2v(1, 9),
+      t2v(),
+      { value: 'subject', label: 'Konsisten Karakter', minImages: 1, maxImages: 1, promptRequired: true },
+      fef(2, 2),
+    ],
+    prices: ['image-to-video', 'text-to-video', 'subject', 'first-end-frame'].flatMap((mode) => [
+      { mode, duration: '15', resolution: '720p', price: 4950 },
+      { mode, duration: '15', resolution: '1080p', price: 5850 },
+    ]),
+  },
+  minimaxh3_spicy: {
+    id: 'minimaxh3_spicy', name: 'Minimax H3 Spicy', stable: true, promptMax: 20000,
+    durations: ['15'], resolutions: ['pro_05m', 'pro_075m', 'max_05m', 'max_075m'], aspects: ['9:16', '16:9', '1:1'],
+    defaults: { duration: '15', resolution: 'pro_05m', aspect: '9:16' }, sendDuration: true,
+    modes: [i2v(1, 10)],
+    prices: [
+      { mode: 'image-to-video', duration: '15', resolution: 'pro_05m', price: 2700 },
+      { mode: 'image-to-video', duration: '15', resolution: 'pro_075m', price: 4500 },
+      { mode: 'image-to-video', duration: '15', resolution: 'max_05m', price: 4500 },
+      { mode: 'image-to-video', duration: '15', resolution: 'max_075m', price: 8100 },
+    ],
+  },
+  omni_flash_r2v: {
+    id: 'omni_flash_r2v', name: 'Omni Flash Referens', stable: true, promptMax: 5000,
+    durations: ['10 detik'], resolutions: ['720p'], aspects: ASPECTS_2,
+    defaults: { duration: '10 detik', resolution: '720p', aspect: '9:16' }, sendDuration: false,
+    modes: [{ value: 'r2v', label: 'Referensi ke Video', minImages: 1, maxImages: 1, promptRequired: true, video: 'required' }],
+    prices: [{ mode: 'r2v', duration: '10 detik', resolution: '720p', price: 630 }],
+  },
+  nonax_motion_30s: {
+    id: 'nonax_motion_30s', name: 'Nonax Motion 30S', stable: true, promptMax: 2500,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['1080p'], aspects: ['auto'],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '1080p', aspect: 'auto' }, sendDuration: false,
+    modes: [motionMode()],
+    prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '1080p', price: 4500 }],
+  },
+  kling_mc_26_std: {
+    id: 'kling_mc_26_std', name: 'Kling 2.6 MC Std', stable: true, promptMax: 2000,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['720p'], aspects: ['auto'],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '720p', aspect: 'auto' }, sendDuration: false,
+    modes: [motionMode()],
+    prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '720p', price: 1800 }],
+  },
+  kling_mc_26_pro: {
+    id: 'kling_mc_26_pro', name: 'Kling 2.6 MC Pro', stable: false, promptMax: 2000,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['1080p'], aspects: ['auto'],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '1080p', aspect: 'auto' }, sendDuration: false,
+    modes: [motionMode()],
+    prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '1080p', price: 2250 }],
+  },
+  kmc_30_pro: {
+    id: 'kmc_30_pro', name: 'Kling Motion 3.0 Pro', stable: false, promptMax: 2500,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['1080p'], aspects: ['auto'],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '1080p', aspect: 'auto' }, sendDuration: false,
+    modes: [motionMode()],
+    prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '1080p', price: 4500 }],
+  },
+  kmc_26_pro: {
+    id: 'kmc_26_pro', name: 'Kling Motion 2.6 Pro', stable: false, promptMax: 2500,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['1080p'], aspects: ['auto'],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '1080p', aspect: 'auto' }, sendDuration: false,
+    modes: [motionMode()],
+    prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '1080p', price: 3600 }],
+  },
+  kmc_30_std: {
+    id: 'kmc_30_std', name: 'Kling Motion 3.0 Standard', stable: false, promptMax: 2500,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['720p'], aspects: ['auto'],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '720p', aspect: 'auto' }, sendDuration: false,
+    modes: [motionMode()],
+    prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '720p', price: 3600 }],
+  },
+  kmc_26_std: {
+    id: 'kmc_26_std', name: 'Kling Motion 2.6 Standard', stable: false, promptMax: 2500,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['720p'], aspects: ['auto'],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '720p', aspect: 'auto' }, sendDuration: false,
+    modes: [motionMode()],
+    prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '720p', price: 2700 }],
+  },
+  motion_control_pro: {
+    id: 'motion_control_pro', name: 'Motion Control v3 pro', stable: false, promptMax: 2000,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['1080p'], aspects: ['auto'],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '1080p', aspect: 'auto' }, sendDuration: false,
+    modes: [motionMode()],
+    prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '1080p', price: 4500 }],
+  },
+  motion_control_std: {
+    id: 'motion_control_std', name: 'Kling MC Std', stable: false, promptMax: 2000,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['720p'], aspects: ['auto'],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '720p', aspect: 'auto' }, sendDuration: false,
+    modes: [motionMode()],
+    prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '720p', price: 2700 }],
+  },
+  motion_hd_plus: {
+    id: 'motion_hd_plus', name: 'Motion Control HD+ 1080p', stable: false, promptMax: 2500,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['1080p'], aspects: ASPECTS_2,
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '1080p', aspect: '9:16' }, sendDuration: false,
+    modes: [motionMode()],
+    prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '1080p', price: 4500 }],
+  },
+  motion_control_15s: {
+    id: 'motion_control_15s', name: 'Motion Control 15s', stable: true, promptMax: 2000,
+    durations: ['15 detik'], resolutions: ['720p'], aspects: ASPECTS_2,
+    defaults: { duration: '15 detik', resolution: '720p', aspect: '9:16' }, sendDuration: false,
+    modes: [motionMode()],
+    prices: [{ mode: 'image-to-video', duration: '15 detik', resolution: '720p', price: 1800 }],
+  },
+  video_upscale: {
+    id: 'video_upscale', name: 'Upscale Video', stable: false, promptMax: 2000,
+    durations: ['Ikut video'], resolutions: ['1080p', '4K'], aspects: ['auto'],
+    defaults: { duration: 'Ikut video', resolution: '1080p', aspect: 'auto' }, sendDuration: false,
+    modes: [{ value: 'upscale', label: 'Upscale Video', minImages: 0, maxImages: 0, promptRequired: false, video: 'required' }],
+    prices: [
+      { mode: 'upscale', duration: 'Ikut video', resolution: '1080p', price: 1800 },
+      { mode: 'upscale', duration: 'Ikut video', resolution: '4K', price: 3600 },
+    ],
+  },
+
 }
 
 /** Kunci combo yang dibayar wallet: `<apiModel>|<mode>|<durasi>|<resolusi>`. */
