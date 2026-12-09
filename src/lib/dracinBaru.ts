@@ -110,6 +110,44 @@ const formatDetik = (n: number): string => {
   return Number.isInteger(v) ? String(v) : v.toFixed(1)
 }
 
+/**
+ * Petakan satu entri cast/pembicara dari Gemini menjadi id tokoh (c1/c2/c3).
+ * Gemini kerap menjawab dengan nama tokoh ("Lin Wan") atau nama Cina-nya,
+ * bukan id — tanpa normalisasi ini validasi rencana/scene selalu menolak.
+ * Nilai yang tidak dikenali dikembalikan apa adanya agar validasi yang
+ * menolaknya dengan pesan yang jelas.
+ */
+export function normalisasiIdTokohDracin(nilai: unknown, tokoh: DracinTokoh[]): string {
+  if (!nilai) return ''
+  const rawObj = typeof nilai === 'object'
+    ? ((nilai as any).id || (nilai as any).nama || (nilai as any).name || (nilai as any).namaZh || '')
+    : nilai
+  const raw = String(rawObj).trim()
+  if (!raw) return ''
+  const byId = tokoh.find((t) => t.id === raw)
+  if (byId) return byId.id
+  const low = raw.toLowerCase()
+  const compact = low.replace(/\s+/g, '')
+  const byName = tokoh.find((t) =>
+    t.nama.toLowerCase() === low
+    || t.namaZh === raw
+    || t.nama.toLowerCase().replace(/\s+/g, '') === compact)
+  return byName ? byName.id : raw
+}
+
+/** Normalisasi daftar cast Gemini (nama/id/nama Cina, duplikat dibuang). */
+export function normalisasiCastDracin(cast: unknown, tokoh: DracinTokoh[]): string[] {
+  const entries = Array.isArray(cast)
+    ? cast
+    : typeof cast === 'string' && cast.trim()
+      ? cast.split(',')
+      : []
+  const ids = entries
+    .map((x) => normalisasiIdTokohDracin(x, tokoh))
+    .filter(Boolean)
+  return [...new Set(ids)]
+}
+
 /** Ganti placeholder {c1}/{c2}/{c3} dengan nama tokoh (idempoten). */
 export function gantiPlaceholderTokoh(teks: string, tokoh: DracinTokoh[]): string {
   return String(teks || '').replace(/\{(c[123])\}/g, (_cocok, id: string) => {
@@ -292,6 +330,7 @@ export function normalisasiSceneDracin(scene: DracinScene, durasi: number = DRAC
 export function bangunSceneDracin(
   mentah: any,
   rencanaScene: DracinRencanaScene,
+  tokoh?: DracinTokoh[],
 ): DracinScene | null {
   if (!mentah || typeof mentah !== 'object') return null
   const beats = (Array.isArray(mentah.beats) ? mentah.beats : []).map((b: any) => ({
@@ -300,7 +339,7 @@ export function bangunSceneDracin(
     en: String(b?.en || ''),
   }))
   const lines = (Array.isArray(mentah.lines) ? mentah.lines : []).map((l: any) => ({
-    who: String(l?.who || ''),
+    who: tokoh?.length ? normalisasiIdTokohDracin(l?.who, tokoh) : String(l?.who || ''),
     start: Number(l?.start) || 0,
     end: Number(l?.end) || 0,
     text: String(l?.text || ''),

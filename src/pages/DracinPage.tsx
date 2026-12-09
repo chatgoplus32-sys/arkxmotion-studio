@@ -33,6 +33,7 @@ import {
   validasiRencanaDracin,
   validasiSceneDracin,
   bangunSceneDracin,
+  normalisasiCastDracin,
   promptIdeCeritaDracin,
   promptTokohDracin,
   promptRencanaDracin,
@@ -498,7 +499,7 @@ export default function DracinPage() {
         const rencanaScene = rencana.scenes.find((s) => s.no === no);
         if (!rencanaScene) return;
         const item = mentah.find((m: any) => Number(m?.no) === no);
-        const scene = bangunSceneDracin(item, rencanaScene);
+        const scene = bangunSceneDracin(item, rencanaScene, dracinTokoh);
         if (!scene) {
           gagal.push(no);
           catatanBaru.push(`Scene ${no}: data scene tidak lengkap`);
@@ -555,7 +556,7 @@ export default function DracinPage() {
           scenes: (Array.isArray(parsed?.scenes) ? parsed.scenes : []).map((s: any) => ({
             no: Number(s?.no) || 0,
             locationId: String(s?.location_id || ''),
-            cast: Array.isArray(s?.cast) ? s.cast.map((x: any) => String(x)) : [],
+            cast: normalisasiCastDracin(s?.cast, dracinTokoh),
             beat: String(s?.beat || ''),
             purpose: String(s?.purpose || ''),
           })),
