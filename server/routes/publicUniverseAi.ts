@@ -112,12 +112,13 @@ export function validateUniverseAiPayload(
   }
   const aspect = aspectAutoOnly ? 'auto' : (aspectWanted || (spec.aspects.includes(spec.defaults.aspect) ? spec.defaults.aspect : spec.aspects[0]))
 
-  const payload: Record<string, unknown> = { model: apiModel, mode: modeValue, resolution }
+  const payload: Record<string, unknown> = { model: apiModel, mode: modeValue }
+  if (resolution) payload.resolution = resolution
   if (prompt) payload.prompt = prompt
   if (!aspectAutoOnly) payload.aspect = aspect
   if (images.length) payload.images = images
   if (videoRaw) payload.video = videoRaw
-  if (spec.sendDuration) payload.duration = duration
+  if (spec.sendDuration && duration) payload.duration = duration
 
   return {
     ok: true,

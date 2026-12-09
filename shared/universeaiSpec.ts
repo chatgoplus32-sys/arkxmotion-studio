@@ -6,9 +6,9 @@
 // tidak ada di katalog ini, dan error upstream diteruskan apa adanya.
 //
 // Fase 1: mode teks/foto/frame. Fase 2 (9 Des 2026): video-to-video, extend,
-// r2v, motion control, dan upscale. Model gambar/musik menyusul di fase
-// berikutnya; model harga per detik (happywan, wan4_prime — prices kosong
-// di /models) sengaja belum dimasukkan karena harga combo-nya dinamis.
+// r2v, motion control, dan upscale. Fase 3: model gambar (Image Studio).
+// Model musik menyusul; model harga per detik (happywan, wan4_prime —
+// prices kosong di /models) sengaja belum dimasukkan karena harganya dinamis.
 
 export interface UniverseAiModeSpec {
   /** Nilai `mode` upstream. */
@@ -33,6 +33,8 @@ export interface UniverseAiPrice {
 export interface UniverseAiModelSpec {
   id: string
   name: string
+  /** Jenis generate upstream; undefined = video (model lama). */
+  kind?: 'video' | 'image' | 'audio'
   stable: boolean
   promptMax: number
   durations: string[]
@@ -407,6 +409,56 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     ],
   },
 
+  hq_nano_banana_21: {
+    id: 'hq_nano_banana_21', name: 'Nano Banana 2.1', kind: 'image', stable: false, promptMax: 3000,
+    durations: [], resolutions: [], aspects: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+    defaults: { duration: '', resolution: '', aspect: '16:9' }, sendDuration: false,
+    modes: [{ value: 'image', label: 'Buat gambar', minImages: 0, maxImages: 10, promptRequired: true }],
+    prices: [{ mode: 'image', duration: '', resolution: '', price: 585 }],
+  },
+  hq_seedream_5_pro: {
+    id: 'hq_seedream_5_pro', name: 'Seedream 5.0 Pro', kind: 'image', stable: false, promptMax: 3000,
+    durations: [], resolutions: [], aspects: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+    defaults: { duration: '', resolution: '', aspect: '1:1' }, sendDuration: false,
+    modes: [{ value: 'image', label: 'Buat gambar', minImages: 0, maxImages: 10, promptRequired: true }],
+    prices: [{ mode: 'image', duration: '', resolution: '', price: 585 }],
+  },
+  hq_gpt_image_25_flare: {
+    id: 'hq_gpt_image_25_flare', name: 'GPT Image 2.5 Flare', kind: 'image', stable: false, promptMax: 20000,
+    durations: [], resolutions: ['1K', '2K', '4K'],
+    aspects: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9', '27:16', '16:27', '9:8', '8:9'],
+    defaults: { duration: '', resolution: '1K', aspect: '9:16' }, sendDuration: false,
+    modes: [{ value: 'image', label: 'Buat gambar', minImages: 0, maxImages: 16, promptRequired: true }],
+    prices: [
+      { mode: 'image', duration: '', resolution: '1K', price: 1170 },
+      { mode: 'image', duration: '', resolution: '2K', price: 1530 },
+      { mode: 'image', duration: '', resolution: '4K', price: 1980 },
+    ],
+  },
+  hq_gpt_image_25_sunburst: {
+    id: 'hq_gpt_image_25_sunburst', name: 'GPT Image 2.5 Sunburst', kind: 'image', stable: false, promptMax: 20000,
+    durations: [], resolutions: ['1K', '2K', '4K'],
+    aspects: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9', '27:16', '16:27', '9:8', '8:9'],
+    defaults: { duration: '', resolution: '1K', aspect: '9:16' }, sendDuration: false,
+    modes: [{ value: 'image', label: 'Buat gambar', minImages: 0, maxImages: 16, promptRequired: true }],
+    prices: [
+      { mode: 'image', duration: '', resolution: '1K', price: 1170 },
+      { mode: 'image', duration: '', resolution: '2K', price: 1530 },
+      { mode: 'image', duration: '', resolution: '4K', price: 1980 },
+    ],
+  },
+  hq_seedream_55_flash: {
+    id: 'hq_seedream_55_flash', name: 'Seedream 5.5 Flash', kind: 'image', stable: true, promptMax: 5000,
+    durations: [], resolutions: ['1K', '1.5K', '2K'], aspects: ['1:1', '9:16', '16:9'],
+    defaults: { duration: '', resolution: '1K', aspect: '1:1' }, sendDuration: false,
+    modes: [{ value: 'image', label: 'Buat gambar', minImages: 0, maxImages: 10, promptRequired: true }],
+    prices: [
+      { mode: 'image', duration: '', resolution: '1K', price: 900 },
+      { mode: 'image', duration: '', resolution: '1.5K', price: 1260 },
+      { mode: 'image', duration: '', resolution: '2K', price: 1800 },
+    ],
+  },
+
 }
 
 /** Kunci combo yang dibayar wallet: `<apiModel>|<mode>|<durasi>|<resolusi>`. */
@@ -456,6 +508,7 @@ export function universeAiModeDurations(spec: UniverseAiModelSpec, mode: Univers
 export interface UniverseAiCatalogEntry {
   /** Nilai model di UI: `ua:<apiModel>:<mode>`. */
   value: string
+  kind: 'video' | 'image' | 'audio'
   apiModel: string
   mode: string
   label: string
@@ -472,6 +525,7 @@ export function universeAiCatalogEntries(): UniverseAiCatalogEntry[] {
       const combos = spec.prices.filter((p) => p.mode === mode.value)
       return {
         value: `ua:${spec.id}:${mode.value}`,
+        kind: spec.kind ?? 'video',
         apiModel: spec.id,
         mode: mode.value,
         label: `${spec.name} — ${mode.label}`,
@@ -482,6 +536,11 @@ export function universeAiCatalogEntries(): UniverseAiCatalogEntry[] {
       }
     }),
   )
+}
+
+/** Entri katalog untuk satu jenis generate (image/audio menyusul di halamannya). */
+export function universeAiCatalogEntriesByKind(kind: 'video' | 'image' | 'audio'): UniverseAiCatalogEntry[] {
+  return universeAiCatalogEntries().filter((e) => e.kind === kind)
 }
 
 /** Parse nilai model UI `ua:<apiModel>:<mode>` → spec model + mode. */
