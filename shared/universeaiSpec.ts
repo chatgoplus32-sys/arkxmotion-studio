@@ -664,6 +664,15 @@ export function universeAiCatalogEntriesByKind(kind: 'video' | 'image' | 'audio'
   return universeAiCatalogEntries().filter((e) => e.kind === kind)
 }
 
+/** Entri katalog khusus halaman Image to Video: hanya video biasa —
+ * model gambar/musik dan mode Motion Control tidak ikut di sini (mereka
+ * tinggal di Edit Image / Music / Motion Control). */
+export function universeAiImageToVideoCatalogEntries(): UniverseAiCatalogEntry[] {
+  return universeAiCatalogEntriesByKind('video').filter(
+    (e) => UNIVERSEAI_MODELS[e.apiModel]?.modes.find((m) => m.value === e.mode)?.label !== 'Motion Control',
+  )
+}
+
 /** Entri katalog khusus Motion Control (mode berlabel "Motion Control"). */
 export function universeAiMotionCatalogEntries(): UniverseAiCatalogEntry[] {
   return universeAiCatalogEntries().filter(

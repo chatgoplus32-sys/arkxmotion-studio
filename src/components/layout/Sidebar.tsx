@@ -100,6 +100,7 @@ const audioNav: NavItem[] = [
   { label: 'Music Generator', href: '/generate/music-generator', icon: <Music className="h-4 w-4" /> },
   { label: 'AI Music Studio', href: '/generate/music-studio', icon: <ListMusic className="h-4 w-4" /> },
   { label: 'Suno Music', href: '/generate/suno-music', icon: <AudioWaveform className="h-4 w-4" /> },
+  { label: 'ARKX Studio Music', href: '/generate/arkx-music', icon: <AudioWaveform className="h-4 w-4" /> },
 ]
 
 // Grup "PosBot AI" lama hanya berisi 1 item — dibubarkan. Kedua tool upscale

@@ -1,7 +1,7 @@
 import type { ProviderId } from '@/stores/providerManager'
 import { LEONARDO_VIDEO_MODELS } from '@/lib/leonardo-video'
 import { dirghiModelsByCategory } from '@/lib/dirghi'
-import { UNIVERSEAI_MODELS, universeAiCatalogEntries } from '../../../shared/universeaiSpec'
+import { UNIVERSEAI_MODELS, universeAiImageToVideoCatalogEntries } from '../../../shared/universeaiSpec'
 
 export interface ModelOption {
   value: string
@@ -224,7 +224,7 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
   })),
   // ARKX Studio: satu entri per (model, mode) dari katalog shared — harga per
   // combo durasi/resolusi ada di QUALITY_OPTIONS di bawah, cr = harga termurah.
-  universeai: universeAiCatalogEntries().map((e) => ({
+  universeai: universeAiImageToVideoCatalogEntries().map((e) => ({
     value: e.value,
     label: `${e.label} (ARKX Studio)`,
     cr: e.minPrice,
@@ -795,7 +795,7 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
   // ARKX Studio: satu opsi per combo harga live (mode|durasi|resolusi).
   // Mode edit per-detik (HappyWAN): opsi hanya per resolusi — harga final
   // dihitung dari durasi video sumber ×2 saat generate.
-  universeai: Object.fromEntries(universeAiCatalogEntries().map((e) => {
+  universeai: Object.fromEntries(universeAiImageToVideoCatalogEntries().map((e) => {
     if (UNIVERSEAI_MODELS[e.apiModel]?.editMode === e.mode) {
       const perRes = new Map<string, number>()
       for (const c of e.combos) perRes.set(c.resolution, Math.min(perRes.get(c.resolution) ?? Infinity, c.price))

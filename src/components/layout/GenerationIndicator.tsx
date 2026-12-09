@@ -29,6 +29,7 @@ const PAGE_META: Record<ActiveTask['page'], { href: string; label: string; icon:
   'voice-over': { href: '/generate/voice-over', label: 'Voice Over', icon: Mic },
   'clone-voice': { href: '/generate/clone-voice', label: 'Clone Voice', icon: Mic },
   'music-generator': { href: '/generate/music-generator', label: 'Music Generator', icon: Music },
+  'arkx-music': { href: '/generate/arkx-music', label: 'ARKX Studio Music', icon: Music },
   'music-studio': { href: '/generate/music-studio', label: 'AI Music Studio', icon: Music },
   'suno-music': { href: '/generate/suno-music', label: 'Suno Music', icon: Music },
   'auto-content': { href: '/generate/auto-content', label: 'Auto Content', icon: Sparkles },
