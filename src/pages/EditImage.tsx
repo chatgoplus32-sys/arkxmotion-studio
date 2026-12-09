@@ -809,12 +809,16 @@ export default function EditImagePage() {
           },
         }
       : undefined
-    const taskId = await submitKieImageTask(apiKey, payload, kieChargeRef.current, serverFallback)
-    addLog(`   ✓ Task: ${taskId.slice(0, 24)}...`, 'success')
+    // Submit mengembalikan kunci EFEKTIF pembuat task — poll harus memakai
+    // kunci itu, bukan kunci awal (live 2026-12-09: submit jatuh ke token
+    // pool server, poll pakai kunci member → "recordInfo is null").
+    const submitted = await submitKieImageTask(apiKey, payload, kieChargeRef.current, serverFallback)
+    addLog(`   ✓ Task: ${submitted.taskId.slice(0, 24)}...`, 'success')
+    if (submitted.apiKey !== apiKey) addLog('   Polling memakai token server Kie AI...', 'debug')
 
     addLog(`[3/3] ⏳ Polling status (maks 10 menit)...`, 'info')
-    const hasil = await pollKieImageTask(apiKey, taskId, {
-      chargeId: kieChargeRef.current,
+    const hasil = await pollKieImageTask(submitted.apiKey, submitted.taskId, {
+      chargeId: submitted.chargeId ?? kieChargeRef.current,
       onLog: (m) => addLog(`   ${m}`, 'debug'),
     })
     if (!hasil.imageUrl) throw new Error('Kie AI selesai tanpa URL gambar')

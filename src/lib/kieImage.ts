@@ -37,7 +37,7 @@
  */
 import { proxyEmixKie, uploadFileToKie, getEmixKieKey } from './emixKie.js'
 import { SERVER_KEY, isServerKey } from './providerServerKey.js'
-import { isKieCreditError } from './providerErrorPatterns.js'
+import { isKieCreditError, isKieRecordNotFoundError } from './providerErrorPatterns.js'
 import { uploadBlobToCdn } from './cdn.js'
 
 // Re-export supaya import lama (`from '@/lib/kieImage'`) tetap jalan.
@@ -245,24 +245,37 @@ export interface KieImageSubmitFallback {
   toServerKey: () => Promise<{ apiKey: string; chargeId?: number | null }>
 }
 
+export interface KieImageSubmitResult {
+  taskId: string
+  /**
+   * Kunci yang BENAR-BENAR membuat task — kunci awal, atau kunci server
+   * bila submit jatuh ke fallback pool. Poll HARUS memakai kunci ini:
+   * recordInfo Kie bersifat per-key, jadi poll dengan kunci lain
+   * menjawab "recordInfo is null" walau task-nya sehat (live 2026-12-09).
+   */
+  apiKey: string
+  /** Tiket /deduct yang dipakai submit ini (dari fallback bila ada). */
+  chargeId?: number | null
+}
+
 /**
- * Submit task edit gambar lewat proxy server. Mengembalikan taskId Kie.
- * Bila submit memakai kunci member gagal karena kredit habis dan
- * `fallback.toServerKey` tersedia, submit diulang sekali lewat token pool
- * server (relay merotasi antar token pool) — kunci member yang ditolak
- * (401/403) TIDAK di-fallback.
+ * Submit task edit gambar lewat proxy server. Mengembalikan taskId +
+ * kunci efektif pembuat task. Bila submit memakai kunci member gagal
+ * karena kredit habis dan `fallback.toServerKey` tersedia, submit diulang
+ * sekali lewat token pool server (relay merotasi antar token pool) — kunci
+ * member yang ditolak (401/403) TIDAK di-fallback.
  */
 export async function submitKieImageTask(
   apiKey: string,
   payload: KieImagePayload,
   chargeId?: number | null,
   fallback?: KieImageSubmitFallback,
-): Promise<string> {
-  const once = async (key: string, ticket?: number | null): Promise<string> => {
+): Promise<KieImageSubmitResult> {
+  const once = async (key: string, ticket?: number | null): Promise<KieImageSubmitResult> => {
     const data = await proxyEmixKie('submit', { provider: 'kie', apiKey: key, payload }, { chargeId: ticket })
     const taskId = data?.taskId || data?.task_id || data?.id
     if (!taskId) throw new Error('Kie AI tidak mengembalikan Task ID')
-    return String(taskId)
+    return { taskId: String(taskId), apiKey: key, chargeId: ticket ?? null }
   }
   try {
     return await once(apiKey, chargeId)
@@ -282,7 +295,10 @@ export async function submitKieImageTask(
  * rujukan.
  */
 export function extractKieImageUrl(data: any): string {
-  const d = data?.data || data || {}
+  const raw = data?.data || data || {}
+  // Respons recordInfo Kie berbentuk datar ({state, resultJson}), tapi
+  // terima juga bentuk bersarang ({recordInfo: {...}}) bila ada.
+  const d = raw.recordInfo || raw
   let parsed: any = d.resultJson
   if (typeof parsed === 'string') {
     try {
@@ -339,8 +355,8 @@ export function sanitizeKieImageError(err: unknown): string {
   if (/402|insufficient|not enough|saldo|credit|quota|top.?up/i.test(msg)) {
     return 'Kie AI: kredit Kie AI habis — top up dulu'
   }
-  if (/422|task.*(tidak|not).*ditemukan|task not found/i.test(msg)) {
-    return 'Kie AI: task tidak ditemukan'
+  if (/422|recordInfo is null|task.*(tidak|not).*ditemukan|task not found/i.test(msg)) {
+    return 'Kie AI: task tidak ditemukan — coba generate lagi'
   }
   if (/429|rate.?limit|too many/i.test(msg)) {
     return 'Kie AI: terlalu banyak permintaan — coba lagi sebentar lagi'
@@ -351,6 +367,15 @@ export function sanitizeKieImageError(err: unknown): string {
 /**
  * Poll recordInfo tiap 5 detik sampai sukses/gagal (maks 10 menit).
  * `onLog` dipanggil tiap perubahan state supaya halaman bisa menulis log.
+ *
+ * Dua hal yang diperbaiki dari kegagalan live 2026-12-09 ("recordInfo is
+ * null" sedetik setelah submit):
+ * - Pemanggil HARUS memberi apiKey efektif pembuat task (lihat
+ *   submitKieImageTask) — record Kie bersifat per-key.
+ * - Record yang belum ditemukan di awal polling ("recordInfo is null")
+ *   dianggap "menunggu" selama `recordNotFoundGraceMs` pertama (record
+ *   bisa saja belum tertulis sesaat setelah createTask). Lewat dari itu,
+ *   gagal dengan pesan yang jelas, bukan mentahan upstream.
  */
 export async function pollKieImageTask(
   apiKey: string,
@@ -359,26 +384,52 @@ export async function pollKieImageTask(
     chargeId?: number | null
     intervalMs?: number
     maxAttempts?: number
+    /** Jendela "record belum ditemukan = menunggu" sejak poll mulai. */
+    recordNotFoundGraceMs?: number
     onLog?: (msg: string) => void
   } = {},
 ): Promise<KieImagePollResult> {
   const intervalMs = opts.intervalMs ?? 5000
   const maxAttempts = opts.maxAttempts ?? 120
+  const recordNotFoundGraceMs = opts.recordNotFoundGraceMs ?? 60_000
+  const pollStart = Date.now()
   let lastState: KieImageState | '' = ''
+  let loggedRecordMissing = false
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     let data: any
     let tries = 0
+    let recordMissing = false
     for (;;) {
       try {
         data = await proxyEmixKie('status', { provider: 'kie', apiKey, taskId }, { chargeId: opts.chargeId })
         break
       } catch (err) {
+        if (isKieRecordNotFoundError(err)) {
+          if (Date.now() - pollStart < recordNotFoundGraceMs) {
+            recordMissing = true
+            break
+          }
+          throw new Error('Kie AI: task tidak ditemukan — coba generate lagi')
+        }
         tries += 1
         if (tries >= 4 || !isTransientKiePollError(err)) throw new Error(sanitizeKieImageError(err))
         await new Promise((resolve) => setTimeout(resolve, 1000 * tries))
       }
     }
-    const d = data?.data || data || {}
+    if (recordMissing) {
+      if (!loggedRecordMissing) {
+        loggedRecordMissing = true
+        opts.onLog?.('Status Kie AI: waiting (record belum tersedia)')
+      }
+      if (attempt + 1 < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, intervalMs))
+      }
+      continue
+    }
+    const raw = data?.data || data || {}
+    // Respons recordInfo Kie berbentuk datar, tapi terima juga bentuk
+    // bersarang ({recordInfo: {...}}) bila ada.
+    const d = raw.recordInfo || raw
     const state = mapKieState(String(d.state || d.status || ''))
     if (state !== lastState) {
       lastState = state

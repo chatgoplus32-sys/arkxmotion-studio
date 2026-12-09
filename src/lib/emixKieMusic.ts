@@ -5,6 +5,7 @@
  *   cover    : model `ai-music-api/upload-and-cover-audio`
  */
 import { proxyEmixKie, type EmixKieProvider } from '@/lib/emixKie'
+import { isKieRecordNotFoundError } from '@/lib/providerErrorPatterns'
 
 export const SUNO_MODELS = ['V6', 'V6_MINI', 'V6_WILD', 'V5_5', 'V5', 'V4_5PLUS', 'V4_5', 'V4'] as const
 export type SunoModel = typeof SUNO_MODELS[number]
@@ -166,8 +167,20 @@ export async function pollSunoMusic(
   taskId: string,
   chargeId?: number | null,
 ): Promise<SunoStatus> {
-  const data = await proxyEmixKie('status', { provider, apiKey, taskId }, { chargeId })
-  const d = data?.data || data || {}
+  let data: any
+  try {
+    data = await proxyEmixKie('status', { provider, apiKey, taskId }, { chargeId })
+  } catch (err) {
+    // Record belum ditemukan ("recordInfo is null") = record belum
+    // tertulis sesaat setelah createTask, bukan job gagal. Kembalikan
+    // waiting supaya loop polling halaman (deadline 8 menit) yang
+    // memutuskan — melempar di sini membuat withTokenRotation mengulang
+    // SELURUH submit dari awal dengan kunci lain (job + tagihan baru).
+    if (isKieRecordNotFoundError(err)) return { state: 'waiting', tracks: [] }
+    throw err
+  }
+  const payload = data?.data || data || {}
+  const d = payload.recordInfo || payload
   const raw = String(d.state || d.status || '').toLowerCase()
   let state: SunoStatus['state'] = 'waiting'
   if (['success', 'succeeded', 'completed', 'done', 'first_success'].includes(raw)) state = 'success'

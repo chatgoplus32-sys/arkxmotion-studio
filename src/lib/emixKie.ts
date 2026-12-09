@@ -11,6 +11,7 @@
  * milik aplikasi sebelum diteruskan ke penyedia (tidak pernah ke komponen lain).
  */
 import { isServerKey, relayAuthHeaders } from './providerServerKey.js'
+import { isKieRecordNotFoundError } from './providerErrorPatterns.js'
 import { emixKieRequiredCredits } from './emixKiePricing'
 
 /** Provider motion yang tersisa: hanya Kie AI (Emix dihapus 2026-12-08). */
@@ -289,8 +290,20 @@ export async function pollEmixKieTask(
   taskId: string,
   chargeId?: number | null,
 ): Promise<EmixKieStatus> {
-  const data = await proxyStatusWithRetry({ provider, apiKey, taskId }, 4, chargeId)
-  const d = data?.data || data || {}
+  let data: any
+  try {
+    data = await proxyStatusWithRetry({ provider, apiKey, taskId }, 4, chargeId)
+  } catch (err) {
+    // Record belum ditemukan ("recordInfo is null") = record belum
+    // tertulis sesaat setelah createTask, bukan job gagal. Kembalikan
+    // waiting supaya loop polling halaman (90×) yang memutuskan —
+    // melempar di sini membuat withTokenRotation mengulang SELURUH
+    // submit dari awal dengan kunci lain (job + tagihan baru).
+    if (isKieRecordNotFoundError(err)) return { state: 'waiting' }
+    throw err
+  }
+  const payload = data?.data || data || {}
+  const d = payload.recordInfo || payload
   const raw = String(d.state || d.status || '').toLowerCase()
   let state: EmixKieStatus['state'] = 'waiting'
   if (['success', 'succeeded', 'completed', 'done', 'first_success'].includes(raw)) state = 'success'

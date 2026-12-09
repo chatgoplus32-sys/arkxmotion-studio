@@ -114,13 +114,15 @@ test('submitKieImageTask: kunci member 402 → fallback token server sukses', as
     return { status: 200, json: { ok: false, error: "Credits insufficient: Your current balance isn't enough to run this request. Please top up to continue." } }
   })
   try {
-    const taskId = await submitKieImageTask('key-member-1', imagePayload(), null, {
+    const hasil = await submitKieImageTask('key-member-1', imagePayload(), null, {
       toServerKey: async () => {
         fallbackCalls += 1
         return { apiKey: SERVER_KEY, chargeId: 99 }
       },
     })
-    assert.equal(taskId, 'task-fallback-1')
+    assert.equal(hasil.taskId, 'task-fallback-1')
+    assert.equal(hasil.apiKey, SERVER_KEY, 'poll harus memakai kunci server pembuat task, bukan kunci member')
+    assert.equal(hasil.chargeId, 99)
     assert.equal(m.calls.length, 2, 'submit diulang sekali lewat token server')
     assert.equal(m.calls[0].body.apiKey, 'key-member-1')
     assert.equal(m.calls[1].body.apiKey, SERVER_KEY)
