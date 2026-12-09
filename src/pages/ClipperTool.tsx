@@ -438,6 +438,9 @@ export default function ClipperToolPage() {
   const [wordSpacing, setWordSpacing] = useState(1)
   const [lineHeight, setLineHeight] = useState(1)
   const [fontWeight, setFontWeight] = useState('')
+  const [fontSize, setFontSize] = useState(0)
+  const [maxChars, setMaxChars] = useState(0)
+  const [baseOpacity, setBaseOpacity] = useState(1)
   const [animPaused, setAnimPaused] = useState(false)
   const [sortByScore, setSortByScore] = useState(true)
   const [planSourceUrl, setPlanSourceUrl] = useState('')
@@ -497,7 +500,10 @@ export default function ClipperToolPage() {
     ...(wordSpacing !== 1 ? { wordSpacing } : {}),
     ...(lineHeight !== 1 ? { lineHeight } : {}),
     ...(fontWeight ? { fontWeight } : {}),
-  }), [fontName, fontColor, highlightColor, borderColor, borderWidth, shadowOn, shadowDepth, uppercaseOn, letterSpacing, wordSpacing, lineHeight, fontWeight])
+    ...(fontSize > 0 ? { fontSize } : {}),
+    ...(maxChars > 0 ? { maxChars } : {}),
+    ...(baseOpacity < 1 ? { baseOpacity } : {}),
+  }), [fontName, fontColor, highlightColor, borderColor, borderWidth, shadowOn, shadowDepth, uppercaseOn, letterSpacing, wordSpacing, lineHeight, fontWeight, fontSize, maxChars, baseOpacity])
 
   const baseRenderOptions = useCallback((): ClipperRenderOptions => {
     const custom = captionCustom()
@@ -750,6 +756,9 @@ export default function ClipperToolPage() {
     wordSpacing,
     lineHeight,
     fontWeight: fontWeight || undefined,
+    fontSize: fontSize > 0 ? fontSize : undefined,
+    maxChars: maxChars > 0 ? maxChars : undefined,
+    baseOpacity,
   }
   const scrollToPreview = () => document.getElementById('clipper-preview')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
@@ -1229,6 +1238,38 @@ export default function ClipperToolPage() {
                         </button>
                       ))}
                     </div>
+                  </div>
+                </div>
+
+                {/* ── Tipografi lanjutan: ukuran, batas baris, opasitas ── */}
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor="clipper-font-size">Ukuran font</Label>
+                      <span className="text-[11px] font-bold tabular-nums text-orange-300">{fontSize === 0 ? 'Ikuti preset' : `${fontSize}px`}</span>
+                    </div>
+                    <input id="clipper-font-size" type="range" min={40} max={160} step={2} value={fontSize || 84} onChange={(e) => setFontSize(Number(e.target.value))} disabled={analyzing} className="mt-1.5 w-full accent-orange-500" aria-label="Ukuran font (px pada lebar 1080)" />
+                    {fontSize > 0 && (
+                      <button type="button" onClick={() => setFontSize(0)} className="mt-0.5 text-[11px] font-semibold text-muted-foreground hover:text-orange-300">↺ Ikuti preset</button>
+                    )}
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor="clipper-max-chars">Maks karakter / baris</Label>
+                      <span className="text-[11px] font-bold tabular-nums text-orange-300">{maxChars === 0 ? 'Ikuti preset' : maxChars}</span>
+                    </div>
+                    <input id="clipper-max-chars" type="range" min={10} max={42} step={1} value={maxChars || 24} onChange={(e) => setMaxChars(Number(e.target.value))} disabled={analyzing} className="mt-1.5 w-full accent-orange-500" aria-label="Maksimal karakter per baris" />
+                    {maxChars > 0 && (
+                      <button type="button" onClick={() => setMaxChars(0)} className="mt-0.5 text-[11px] font-semibold text-muted-foreground hover:text-orange-300">↺ Ikuti preset</button>
+                    )}
+                  </div>
+                  <div className="col-span-2">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="clipper-base-opacity">Opasitas teks dasar</Label>
+                      <span className="text-[11px] font-bold tabular-nums text-orange-300">{Math.round(baseOpacity * 100)}%</span>
+                    </div>
+                    <input id="clipper-base-opacity" type="range" min={0.3} max={1} step={0.05} value={baseOpacity} onChange={(e) => setBaseOpacity(Number(e.target.value))} disabled={analyzing} className="mt-1.5 w-full accent-orange-500" aria-label="Opasitas teks dasar caption" />
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">Kata yang tidak sedang aktif meredup mengikuti nilai ini (kata aktif selalu penuh).</p>
                   </div>
                 </div>
 
