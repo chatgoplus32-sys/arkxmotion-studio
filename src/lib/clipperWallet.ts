@@ -65,7 +65,7 @@ export const CLIPPER_PRESET_FALLBACKS: number[] = [25000, 50000, 100000, 250000,
 export const CLIPPER_MIN_TOPUP_FALLBACK = 10000
 export const CLIPPER_MAX_TOPUP_FALLBACK = 5000000
 export const CLIPPER_UNLIMITED_FALLBACK: ClipperUnlimitedPackage[] = [
-  { slug: 'clipper_unlimited_daily', label: 'Unlimited Clipper 1 Hari', price: 15000, days: 1, dailyQuota: 20 },
+  { slug: 'clipper_unlimited_daily', label: 'Unlimited Clipper 1 Hari', price: 10000, days: 1, dailyQuota: 20 },
 ]
 
 const KOSONG_UNLIMITED: ClipperUnlimitedStatus = {
