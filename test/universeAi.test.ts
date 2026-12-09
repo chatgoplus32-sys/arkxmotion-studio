@@ -18,6 +18,7 @@ import {
   parseUniverseAiModelValue,
   universeAiCatalogEntries,
   universeAiComboKey,
+  getUniverseAiModeSpec,
   universeAiMotionCatalogEntries,
   universeAiImageToVideoCatalogEntries,
 } from '../shared/universeaiSpec.js'
@@ -470,6 +471,41 @@ test('model gambar ARKX Studio ada di Edit Image, tidak lagi di AI Image Studio'
 
   const musicStudio = baca('src/pages/MusicStudio.tsx')
   assert.doesNotMatch(musicStudio, /universeai|ARKX Studio/)
+})
+
+test('batas media per model sesuai spec upstream: Seedance, Kling 4, WAN, HappyWAN', () => {
+  const mode = (id: string, v: string) => getUniverseAiModeSpec(id, v)
+  // Seedance 2.5: foto 1-10 (official 1-15), v2v video wajib + foto opsional 0-10/15
+  assert.deepEqual([mode('seedance_pro_video', 'image-to-video')?.minImages, mode('seedance_pro_video', 'image-to-video')?.maxImages], [1, 10])
+  assert.equal(mode('seedance_pro_video', 'video-to-video')?.video, 'required')
+  assert.equal(mode('seedance_official', 'image-to-video')?.maxImages, 15)
+  assert.equal(mode('seedance_official', 'video-to-video')?.maxImages, 15)
+  assert.equal(mode('seedance_flash_plus', 'image-to-video')?.maxImages, 10)
+  // Kling 4 Flash: subject tepat 1, i2v 2-9, fef tepat 2, v2v video wajib
+  assert.deepEqual([mode('kling_40', 'subject')?.minImages, mode('kling_40', 'subject')?.maxImages], [1, 1])
+  assert.deepEqual([mode('kling_40', 'image-to-video')?.minImages, mode('kling_40', 'image-to-video')?.maxImages], [2, 9])
+  assert.deepEqual([mode('kling_40', 'first-end-frame')?.minImages, mode('kling_40', 'first-end-frame')?.maxImages], [2, 2])
+  assert.equal(mode('kling_40', 'video-to-video')?.video, 'required')
+  assert.deepEqual([mode('kling4_720p', 'image-to-video')?.minImages, mode('kling4_720p', 'image-to-video')?.maxImages], [1, 10])
+  // WAN: premium fef 0-2 + i2v 1-9 video opsional; ref 1-9; pro v2v durasi 14
+  assert.deepEqual([mode('wan_30_std', 'first-end-frame')?.minImages, mode('wan_30_std', 'first-end-frame')?.maxImages], [0, 2])
+  assert.equal(mode('wan_30_std', 'image-to-video')?.video, 'optional')
+  assert.equal(mode('wan3_ref_720p', 'video-to-video')?.video, 'required')
+  assert.deepEqual(mode('wan_30_pro', 'video-to-video')?.durations, ['14'])
+  // HappyWAN: i2v 1-50 + audio opsional, edit video wajib + audio opsional, t2v tanpa foto
+  assert.deepEqual([mode('happywan', 'image-to-video')?.minImages, mode('happywan', 'image-to-video')?.maxImages], [1, 50])
+  assert.equal(mode('happywan', 'image-to-video')?.audio, 'optional')
+  assert.equal(mode('happywan', 'video-to-video')?.audio, 'optional')
+  assert.equal(mode('happywan', 'video-to-video')?.video, 'required')
+  assert.equal(mode('happywan', 'video-to-video')?.aspectUsed, false)
+  assert.deepEqual([mode('happywan', 'text-to-video')?.minImages, mode('happywan', 'text-to-video')?.maxImages], [0, 0])
+  assert.equal(mode('wan4_prime', 'image-to-video')?.maxImages, 50)
+  assert.equal(mode('wan4_prime', 'image-to-video')?.audio, 'optional')
+
+  const halaman = fs.readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
+  assert.match(halaman, /universeAiAudioFile/)
+  assert.match(halaman, /Audio Referensi/)
+  assert.match(halaman, /audioUrl: universeAudioUrl/)
 })
 
 test('katalog client & server tidak drift dari spec bersama', () => {
