@@ -510,6 +510,8 @@ test('batas media per model sesuai spec upstream: Seedance, Kling 4, WAN, HappyW
   assert.match(halaman, /audio opsional maks 1/)
   assert.match(halaman, /Isian \{universeAiParsed\.spec\.name\}/)
   assert.match(halaman, /Durasi \{universeAiParsed\.spec\.durations/)
+  assert.match(halaman, /tidak dipakai di mode/)
+  assert.match(halaman, /Pindah ke mode/)
 })
 
 test('katalog client & server tidak drift dari spec bersama', () => {
