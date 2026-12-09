@@ -354,6 +354,46 @@ test('payload musik: suno dengan lirik/instrumental/judul, cover wajib audio', (
   assert.equal(sunoTooLongLyrics.ok, false)
 })
 
+test('HappyWAN harga per detik sesuai rumus docs + payload mode edit', () => {
+  // Contoh resmi: HappyWAN 720p 10 detik = 8550 + 1440*8 = 20070; Prime = 10800 + 2700*8 = 32400.
+  assert.equal(getUniverseAiPrice('happywan', 'text-to-video', '10', '720p'), 20070)
+  assert.equal(getUniverseAiPrice('wan4_prime', 'text-to-video', '10', '720p'), 32400)
+  assert.equal(getUniverseAiPrice('happywan', 'text-to-video', '2', '480p'), 6930)
+  assert.equal(getUniverseAiPrice('happywan', 'video-to-video', '90', '1080p'), 11250 + 2880 * 88)
+  assert.equal(getUniverseAiPrice('happywan', 'video-to-video', '11', '720p'), null)
+
+  const edit = getUniverseAiParsed('ua:happywan:video-to-video')!
+  const built = buildUniverseAiPayload(edit, {
+    prompt: 'ubah suasana jadi senja',
+    videoUrl: 'https://x.test/sumber.mp4',
+    duration: 20, resolution: '720p', aspectRatio: '16:9',
+  })
+  assert.equal(built.price, 8550 + 1440 * 18)
+  assert.equal(built.comboKey, 'happywan|video-to-video|20|720p')
+  assert.equal(built.payload.duration, '20')
+  assert.equal('aspect' in built.payload, false)
+
+  // Server: combo edit diterima, duration dibuang sebelum ke upstream.
+  const okServer = validateUniverseAiPayload({
+    model: 'wan4_prime', mode: 'video-to-video', prompt: 'edit',
+    video: 'https://x.test/sumber.mp4', duration: '20', resolution: '720p',
+  })
+  assert.equal(okServer.ok, true)
+  if (okServer.ok) {
+    assert.equal(okServer.value.comboKey, 'wan4_prime|video-to-video|20|720p')
+    assert.equal('duration' in okServer.value.payload, false)
+  }
+
+  // I2V HappyWAN menerima audio opsional.
+  const i2v = getUniverseAiParsed('ua:happywan:image-to-video')!
+  const i2vBuilt = buildUniverseAiPayload(i2v, {
+    prompt: 'karakter menari', imageUrls: ['https://x.test/a.jpg'],
+    audioUrl: 'https://x.test/lagu.mp3', duration: 10, resolution: '720p', aspectRatio: '9:16',
+  })
+  assert.equal(i2vBuilt.price, 20070)
+  assert.equal(i2vBuilt.payload.audio, 'https://x.test/lagu.mp3')
+})
+
 test('katalog client & server tidak drift dari spec bersama', () => {
   for (const spec of Object.values(UNIVERSEAI_MODELS)) {
     for (const price of spec.prices) {

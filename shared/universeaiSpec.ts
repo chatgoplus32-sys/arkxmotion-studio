@@ -7,9 +7,9 @@
 //
 // Fase 1: mode teks/foto/frame. Fase 2 (9 Des 2026): video-to-video, extend,
 // r2v, motion control, dan upscale. Fase 3: model gambar (Image Studio).
-// Fase 4: model musik Suno/cover (Music Studio). Model harga per detik
-// (happywan, wan4_prime — prices kosong di /models) sengaja belum
-// dimasukkan karena harganya dinamis.
+// Fase 4: model musik Suno/cover (Music Studio). Fase 5: HappyWAN 4.0 &
+// Prime dengan harga per detik dari GET /models (per_second): total =
+// harga 2 detik pertama + tarif/detik × (detik tertagih − 2).
 
 export interface UniverseAiModeSpec {
   /** Nilai `mode` upstream. */
@@ -24,6 +24,8 @@ export interface UniverseAiModeSpec {
   video?: 'required' | 'optional' | null
   /** Kebutuhan audio referensi mode ini (cover); undefined = tidak menerima audio. */
   audio?: 'required' | 'optional' | null
+  /** false = aspek tidak dikirim untuk mode ini (edit video mengikuti sumber). */
+  aspectUsed?: boolean
 }
 
 export interface UniverseAiPrice {
@@ -48,6 +50,13 @@ export interface UniverseAiModelSpec {
   sendDuration: boolean
   /** Kemampuan musik (kind audio): lirik/TTS judul/style dari GET /models. */
   music?: { lyrics?: boolean; lyricsMax?: number; title?: boolean; styleMax?: number }
+  /**
+   * Mode edit yang ditagih per detik dari durasi video sumber ×2 (HappyWAN).
+   * `duration` yang dikirim klien = detik tertagih (genap, dari pengukuran
+   * video sumber) untuk memilih combo harga; relay membuangnya sebelum
+   * diteruskan ke upstream karena upstream mengabaikannya.
+   */
+  editMode?: string
   modes: UniverseAiModeSpec[]
   prices: UniverseAiPrice[]
 }
@@ -77,6 +86,37 @@ const seedancePrices = (p480_15: number, p720_15: number, p480_30: number, p720_
   ])
 
 const ASPECTS_6 = ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9']
+const ASPECTS_HAPPY = ['16:9', '9:16', '1:1', '21:9', '4:3', '3:4']
+/** Durasi teks/foto/frame HappyWAN: 2–45 detik. */
+const HAPPY_DURATIONS = Array.from({ length: 44 }, (_, i) => String(i + 2))
+/** Detik tertagih mode edit: 2× sumber (genap 2–90). */
+const EDIT_BILLED_DURATIONS = Array.from({ length: 45 }, (_, i) => String((i + 1) * 2))
+
+interface PerSecondRate { resolution: string; first: number; per: number }
+
+/** Combo harga per detik: mode biasa memakai durasinya sendiri; mode edit memakai detik tertagih. */
+function perSecondPrices(modes: string[], rates: PerSecondRate[], editMode: string): UniverseAiPrice[] {
+  return modes.flatMap((mode) => {
+    const durations = mode === editMode ? EDIT_BILLED_DURATIONS : HAPPY_DURATIONS
+    return durations.flatMap((duration) => {
+      const d = Number(duration)
+      return rates.map((r) => ({ mode, duration, resolution: r.resolution, price: r.first + r.per * (d - 2) }))
+    })
+  })
+}
+
+function happyModes(): UniverseAiModeSpec[] {
+  return [
+    t2v(),
+    { value: 'image-to-video', label: 'Reference to Video', minImages: 1, maxImages: 50, promptRequired: true, audio: 'optional' },
+    fef(1, 2),
+    {
+      value: 'video-to-video', label: 'Edit Video', minImages: 0, maxImages: 50,
+      promptRequired: true, video: 'required', audio: 'optional', aspectUsed: false,
+      durations: EDIT_BILLED_DURATIONS,
+    },
+  ]
+}
 const ASPECTS_2 = ['9:16', '16:9']
 
 export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
@@ -495,6 +535,31 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     music: { lyrics: true, lyricsMax: 5000, title: true, styleMax: 200 },
     modes: [{ value: 'cover', label: 'Cover lagu', minImages: 0, maxImages: 0, promptRequired: false, audio: 'required' }],
     prices: [{ mode: 'cover', duration: '', resolution: '', price: 1800 }],
+  },
+
+  happywan: {
+    id: 'happywan', name: 'HappyWAN 4.0', stable: false, promptMax: 20000,
+    durations: HAPPY_DURATIONS, resolutions: ['480p', '720p', '1080p'], aspects: ASPECTS_HAPPY,
+    defaults: { duration: '10', resolution: '720p', aspect: '9:16' }, sendDuration: true,
+    editMode: 'video-to-video',
+    modes: happyModes(),
+    prices: perSecondPrices(['text-to-video', 'image-to-video', 'first-end-frame', 'video-to-video'], [
+      { resolution: '480p', first: 6930, per: 720 },
+      { resolution: '720p', first: 8550, per: 1440 },
+      { resolution: '1080p', first: 11250, per: 2880 },
+    ], 'video-to-video'),
+  },
+  wan4_prime: {
+    id: 'wan4_prime', name: 'HappyWAN 4.0 Prime', stable: false, promptMax: 20000,
+    durations: HAPPY_DURATIONS, resolutions: ['480p', '720p', '1080p'], aspects: ASPECTS_HAPPY,
+    defaults: { duration: '10', resolution: '720p', aspect: '9:16' }, sendDuration: true,
+    editMode: 'video-to-video',
+    modes: happyModes(),
+    prices: perSecondPrices(['text-to-video', 'image-to-video', 'first-end-frame', 'video-to-video'], [
+      { resolution: '480p', first: 8100, per: 1350 },
+      { resolution: '720p', first: 10800, per: 2700 },
+      { resolution: '1080p', first: 16200, per: 5400 },
+    ], 'video-to-video'),
   },
 
 }

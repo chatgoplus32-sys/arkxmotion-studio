@@ -171,6 +171,8 @@ export default function ImageToVideoPage() {
   const [universeAiWallet, setUniverseAiWallet] = useState<UniverseAiWallet | null>(null)
   const universeAiChargeRef = useRef<string | null>(null)
   const universeAiChargeIdRef = useRef<number | null>(null)
+  // Detik tertagih mode edit HappyWAN: 2× ceil(durasi sumber, maks 45) dari metadata video referensi.
+  const [universeAiBilledSeconds, setUniverseAiBilledSeconds] = useState<number | null>(null)
 
   const [imgUrl, setImgUrl] = useState<string | null>(null)
   const [imgFile, setImgFile] = useState<File | null>(null)
@@ -572,6 +574,7 @@ export default function ImageToVideoPage() {
   const universeAiVideoOptional = universeAiParsed?.mode.video === 'optional'
   const universeAiVideoMax = universeAiVideoRequired || universeAiVideoOptional ? 1 : 0
   const universeAiVideoUrls = refFiles.flatMap((f, i) => f.type.startsWith('video/') ? [refUrls[i]] : [])
+  const universeAiIsEdit = !!(universeAiParsed && universeAiParsed.spec.editMode === universeAiParsed.mode.value)
   const seaviImageMax = seaviSpec ? (seaviSpec.imageMode === 'none' ? 0 : seaviSpec.imageMode === 'single' ? 1 : seaviSpec.imageMax ?? 0) : 0
   const seaviVideoMode = seaviSpec ? seaviSpec.videoMode : 'none'
   const nbApiModel = isNb ? (currentModel?.apiModel || 't2v') : ''
@@ -628,6 +631,7 @@ export default function ImageToVideoPage() {
     return opts
   }, [provider, model, ratio, hasImgFile])
   const currentQuality = qualityOptions.find((q) => q.value === quality) || qualityOptions[0]
+  const universeAiEffectiveDuration = universeAiIsEdit ? (universeAiBilledSeconds ?? undefined) : currentQuality?.duration
 
   const totalCredits = currentModel ? (currentQuality?.cr ?? Math.round(currentModel.cr * (currentQuality?.mult || 1))) : 0
   // NexaBot: tampilkan kredit sebagai desimal (0.3 cr Omni Flash 1.2 / 0.2 cr
@@ -821,6 +825,25 @@ export default function ImageToVideoPage() {
       setUniverseAiServerReason(w.server_key?.reason || null)
     }).catch(() => {})
   }, [provider, authToken])
+
+  // Ukur durasi video referensi untuk harga mode edit HappyWAN (2× sumber).
+  useEffect(() => {
+    const vf = refFiles.find((f) => f.type.startsWith('video/'))
+    if (!vf) { setUniverseAiBilledSeconds(null); return }
+    let live = true
+    const objUrl = URL.createObjectURL(vf)
+    const el = document.createElement('video')
+    el.preload = 'metadata'
+    el.src = objUrl
+    el.onloadedmetadata = () => {
+      URL.revokeObjectURL(objUrl)
+      if (live && Number.isFinite(el.duration)) {
+        setUniverseAiBilledSeconds(Math.min(90, Math.max(2, Math.ceil(el.duration) * 2)))
+      }
+    }
+    el.onerror = () => { URL.revokeObjectURL(objUrl); if (live) setUniverseAiBilledSeconds(null) }
+    return () => { live = false; URL.revokeObjectURL(objUrl) }
+  }, [refFiles])
 
   const handleFileChange = (files: FileList | null) => {
     const file = files?.[0]
@@ -1319,10 +1342,13 @@ export default function ImageToVideoPage() {
       if (!universeAiParsed) return 'Model ARKX Studio tidak dikenal'
       let built: ReturnType<typeof buildUniverseAiPayload>
       try {
+        if (universeAiIsEdit && universeAiBilledSeconds == null) {
+          return 'Durasi video referensi belum terbaca untuk mode edit — tunggu sebentar, lalu coba lagi.'
+        }
         built = buildUniverseAiPayload(universeAiParsed, {
           imageUrls: refFiles.filter((f) => f.type.startsWith('image/')).map((_, i) => `https://example.com/universeai-image-${i}.jpg`),
           videoUrl: refFiles.some((f) => f.type.startsWith('video/')) ? 'https://example.com/universeai-video.mp4' : undefined,
-          prompt: prompt.trim(), aspectRatio: ratio, duration: currentQuality?.duration, resolution: currentQuality?.resolution,
+          prompt: prompt.trim(), aspectRatio: ratio, duration: universeAiEffectiveDuration, resolution: currentQuality?.resolution,
         })
       } catch (e: any) { return e?.message || 'Media input tidak sesuai model ARKX Studio' }
       if (user?.role !== 'admin' && universeAiWallet && universeAiWallet.balance < built.price) {
@@ -2051,9 +2077,12 @@ export default function ImageToVideoPage() {
         }
         let built: ReturnType<typeof buildUniverseAiPayload>
         try {
+          if (universeAiIsEdit && universeAiBilledSeconds == null) {
+            throw new Error('Durasi video referensi belum terbaca untuk mode edit — tunggu sebentar, lalu coba lagi.')
+          }
           built = buildUniverseAiPayload(universeAiParsed, {
             imageUrls: universeImageUrls, videoUrl: universeVideoUrl, prompt: prompt.trim(), aspectRatio: ratio,
-            duration: currentQuality?.duration, resolution: currentQuality?.resolution,
+            duration: universeAiEffectiveDuration, resolution: currentQuality?.resolution,
           })
         } catch (e: any) { throw new Error(e?.message || 'Media input tidak sesuai model ARKX Studio') }
         if (user?.role !== 'admin') {
@@ -2081,7 +2110,7 @@ export default function ImageToVideoPage() {
         addResult({
           id: rid, url: videoUrl, prompt: prompt.trim() || '(no prompt)', date: new Date().toISOString(),
           page: 'image-to-video', provider: 'universeai', model: currentModel?.label || model,
-          ratio, duration: currentQuality?.duration, credits: totalCredits,
+          ratio, duration: universeAiEffectiveDuration, credits: totalCredits,
         }, { notify: false })
         persistResultToR2(rid, videoUrl)
         refreshGallery()
@@ -4463,6 +4492,7 @@ export default function ImageToVideoPage() {
                         Mode <span className="text-foreground font-medium">{universeAiParsed.mode.label}</span>
                         {` · ${universeAiImageMax === 0 ? 'tanpa foto' : `${universeAiImageMin}-${universeAiImageMax} foto`}`}
                         {universeAiVideoMax > 0 ? ` · video referensi ${universeAiVideoRequired ? 'wajib' : 'opsional'}` : ''}
+                        {universeAiIsEdit ? ` · harga edit 2× durasi video sumber${universeAiBilledSeconds != null ? ` (${universeAiBilledSeconds} dtk tertagih)` : ''}` : ''}
                         {` · prompt maks ${universeAiParsed.spec.promptMax.toLocaleString('id-ID')} karakter`}
                         {currentQuality?.cr ? ` · ${formatUniverseAiRupiah(currentQuality.cr)}/generate` : ''}
                       </div>
