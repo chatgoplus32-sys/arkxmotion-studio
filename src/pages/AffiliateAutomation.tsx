@@ -644,7 +644,7 @@ export default function AffiliateAutomationPage() {
             <select className={inputCls} value={campaign.video_duration} onChange={(e) => setCampaign({ ...campaign, video_duration: Number(e.target.value) })}>
               {DURASI_VIDEO_AFFILIATE.map((d) => <option key={d} value={d}>{d} detik</option>)}
             </select>
-            <p className="text-xs text-muted-foreground mt-1">Biaya tetap Rp 150/video berapa pun durasinya. Script voiceover dibuat menyesuaikan durasi.</p></div>
+            <p className="text-xs text-muted-foreground mt-1">Biaya tetap Rp 150/video berapa pun durasinya. Maks 15 detik — batas Omni Flash (20/30 detik ditolak). Script voiceover dibuat menyesuaikan durasi.</p></div>
           <div><Label>Bahasa</Label><Input value={campaign.language} onChange={(e) => setCampaign({ ...campaign, language: e.target.value })} /></div>
           <div><Label>Catatan karakter</Label><Input value={campaign.character_note} onChange={(e) => setCampaign({ ...campaign, character_note: e.target.value })} placeholder="mis. model Yogi, pria 30an" /></div>
           <div><Label>Foto karakter (model)</Label>

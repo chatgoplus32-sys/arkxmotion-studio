@@ -1788,11 +1788,15 @@ const kolomCampaign = db.prepare('PRAGMA table_info(affiliate_auto_campaign)').a
 if (!kolomCampaign.some((c) => c.name === 'character_image_url')) {
   db.exec("ALTER TABLE affiliate_auto_campaign ADD COLUMN character_image_url TEXT NOT NULL DEFAULT ''")
 }
-// Durasi video per campaign (15/20/30 detik, default 15): DB lama belum
-// punya kolomnya — campaign lama tetap 15 detik (perilaku lama).
+// Durasi video per campaign (5/10/15 detik, default 15 — Omni Flash hanya
+// menerima nilai itu): DB lama belum punya kolomnya — campaign lama tetap
+// 15 detik (perilaku lama).
 if (!kolomCampaign.some((c) => c.name === 'video_duration')) {
   db.exec('ALTER TABLE affiliate_auto_campaign ADD COLUMN video_duration INTEGER NOT NULL DEFAULT 15')
 }
+// Campaign lama yang terlanjur tersimpan 20/30 detik (ditolak Omni Flash)
+// dinormalisasi ke 15 sekali jalan; idempoten.
+db.exec('UPDATE affiliate_auto_campaign SET video_duration = 15 WHERE video_duration NOT IN (5, 10, 15)')
 
 // Migrasi P1-1 (audit 7 Des 2026): tabel affiliate_auto_daily_usage di DB
 // lama punya CHECK(jenis IN ('video')) yang menolak baris 'script', dan

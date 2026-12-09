@@ -107,17 +107,21 @@ export const BULK_MAKS_HASIL_BYTES = 200 * 1024 * 1024
 export const BULK_MAKS_LOG_BARIS = 200
 
 /**
- * Durasi video affiliate yang diizinkan (detik). NexaBot Omni Flash sendiri
- * mengizinkan 1–60 detik, tapi UI hanya menawarkan tiga pilihan ini supaya
- * skrip voiceover (~150 kata/menit) tetap gampang dihitung. Default 15 —
- * perilaku lama; tarif wallet flat Rp 150/video, tidak tergantung durasi.
+ * Durasi video affiliate yang diizinkan (detik). NexaBot Omni Flash (1.2)
+ * di upstream hanya menerima 5/10/15 detik — sama seperti QUALITY_OPTIONS
+ * `nb:t2v`/`nb:sfv`/`nb:i2v` di halaman Image to Video; 20/30 detik ditolak
+ * upstream. Default 15 — perilaku lama; tarif wallet flat Rp 150/video,
+ * tidak tergantung durasi. Campaign lama tersimpan 20/30 detik
+ * dinormalisasi ke 15 oleh durasiVideoAffiliate() sebelum submit, jadi
+ * antrean bulk tidak pernah mengirim durasi yang akan ditolak.
  */
-export const DURASI_VIDEO_AFFILIATE = [15, 20, 30] as const
+export const DURASI_VIDEO_AFFILIATE = [5, 10, 15] as const
 export type DurasiVideoAffiliate = (typeof DURASI_VIDEO_AFFILIATE)[number]
 
 /**
  * Normalisasi durasi dari input apa pun (body JSON, kolom DB lama, dsb.)
- * → 15/20/30. Nilai lain / kosong / bukan angka → 15 (default lama).
+ * → 5/10/15. Nilai lain / kosong / bukan angka → 15 (default lama);
+ * termasuk nilai lama 20/30 yang ditolak Omni Flash.
  */
 export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
   const n = typeof value === 'string' ? Number(value.trim()) : Number(value)

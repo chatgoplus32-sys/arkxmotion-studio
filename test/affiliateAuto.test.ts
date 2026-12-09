@@ -391,18 +391,25 @@ test('route menegakkan batas P1-6 di server', () => {
   assert.match(baca('server/db.ts'), /affiliate_auto_daily_usage/)
 })
 
-test('durasi video affiliate: pilihan 15/20/30, normalisasi, dan batas kata script', () => {
-  assert.deepEqual([...DURASI_VIDEO_AFFILIATE], [15, 20, 30])
+test('durasi video affiliate: pilihan 5/10/15 (Omni Flash menolak 20/30), normalisasi, dan batas kata script', () => {
+  assert.deepEqual([...DURASI_VIDEO_AFFILIATE], [5, 10, 15])
+  assert.equal(durasiVideoAffiliate(5), 5)
+  assert.equal(durasiVideoAffiliate(10), 10)
   assert.equal(durasiVideoAffiliate(15), 15)
-  assert.equal(durasiVideoAffiliate(20), 20)
-  assert.equal(durasiVideoAffiliate(30), 30)
-  assert.equal(durasiVideoAffiliate('20'), 20)
+  assert.equal(durasiVideoAffiliate('10'), 10)
+  // Nilai lama 20/30 (dan nilai lain) dinormalisasi ke default 15 — tidak
+  // pernah diteruskan ke upstream yang akan menolaknya.
+  assert.equal(durasiVideoAffiliate(20), 15)
+  assert.equal(durasiVideoAffiliate(30), 15)
+  assert.equal(durasiVideoAffiliate('20'), 15)
   assert.equal(durasiVideoAffiliate(25), 15)
   assert.equal(durasiVideoAffiliate(undefined), 15)
   // ~150 kata/menit, 33 kata untuk 15 detik — skala proporsional.
+  assert.equal(maksKataScriptAffiliate(5), 11)
+  assert.equal(maksKataScriptAffiliate(10), 22)
   assert.equal(maksKataScriptAffiliate(15), 33)
-  assert.equal(maksKataScriptAffiliate(20), 44)
-  assert.equal(maksKataScriptAffiliate(30), 66)
+  assert.equal(maksKataScriptAffiliate(20), 33)
+  assert.equal(maksKataScriptAffiliate(30), 33)
   assert.equal(maksKataScriptAffiliate(99), 33)
 })
 
