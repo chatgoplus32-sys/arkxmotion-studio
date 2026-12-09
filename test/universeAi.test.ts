@@ -319,6 +319,41 @@ test('payload gambar: nano banana tanpa resolusi/durasi, GPT Image per resolusi'
   if (okServer.ok) assert.equal(okServer.value.comboKey, 'hq_seedream_55_flash|image||1.5K')
 })
 
+test('payload musik: suno dengan lirik/instrumental/judul, cover wajib audio', () => {
+  const suno = getUniverseAiParsed('ua:suno_v6:music')!
+  const built = buildUniverseAiPayload(suno, {
+    prompt: 'pop akustik ceria tentang liburan', lyrics: '[Verse] pantai cerah',
+    instrumental: false, title: 'Liburan di Pantai',
+  })
+  assert.equal(built.price, 900)
+  assert.equal(built.comboKey, 'suno_v6|music||')
+  assert.equal(built.payload.mode, 'music')
+  assert.equal(built.payload.lyrics, '[Verse] pantai cerah')
+  assert.equal(built.payload.instrumental, false)
+  assert.equal(built.payload.title, 'Liburan di Pantai')
+  assert.equal('aspect' in built.payload, false)
+  assert.equal('resolution' in built.payload, false)
+
+  const cover = getUniverseAiParsed('ua:nonax_cover:cover')!
+  assert.throws(() => buildUniverseAiPayload(cover, {}), /membutuhkan 1 file audio/)
+  const coverBuilt = buildUniverseAiPayload(cover, {
+    audioUrl: 'https://x.test/lagu.mp3', prompt: 'versi akustik santai', title: 'Versi Baru',
+  })
+  assert.equal(coverBuilt.price, 1800)
+  assert.equal(coverBuilt.payload.audio, 'https://x.test/lagu.mp3')
+
+  const okServer = validateUniverseAiPayload({
+    model: 'suno_v6_mini', mode: 'music', prompt: 'lofi santai', instrumental: true,
+  })
+  assert.equal(okServer.ok, true)
+  const coverNoAudio = validateUniverseAiPayload({ model: 'nonax_cover', mode: 'cover', prompt: 'x' })
+  assert.equal(coverNoAudio.ok, false)
+  const sunoTooLongLyrics = validateUniverseAiPayload({
+    model: 'suno_v6', mode: 'music', prompt: 'x', lyrics: 'a'.repeat(5001),
+  })
+  assert.equal(sunoTooLongLyrics.ok, false)
+})
+
 test('katalog client & server tidak drift dari spec bersama', () => {
   for (const spec of Object.values(UNIVERSEAI_MODELS)) {
     for (const price of spec.prices) {

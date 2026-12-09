@@ -35,6 +35,12 @@ export interface UniverseAiPayloadInput {
   imageUrls?: string[]
   /** Link video referensi (mode video-to-video/motion/r2v/extend/upscale). */
   videoUrl?: string
+  /** Link audio referensi (mode cover). */
+  audioUrl?: string
+  lyrics?: string
+  instrumental?: boolean
+  title?: string
+  style?: string
   aspectRatio?: string
   /** Durasi numerik pilihan UI (detik) — dicocokkan ke combo katalog. */
   duration?: number
@@ -69,9 +75,28 @@ export function buildUniverseAiPayload(parsed: UniverseAiParsed, input: Universe
   if (mode.video == null && video) {
     throw new Error(`${spec.name} mode ${mode.label} tidak menerima video referensi`)
   }
+  const audio = (input.audioUrl || '').trim()
+  if (mode.audio === 'required' && !audio) {
+    throw new Error(`${spec.name} mode ${mode.label} membutuhkan 1 file audio referensi`)
+  }
+  if (mode.audio == null && audio) {
+    throw new Error(`${spec.name} mode ${mode.label} tidak menerima audio referensi`)
+  }
+  const lyrics = (input.lyrics || '').trim()
+  if (lyrics && !spec.music?.lyrics) throw new Error(`${spec.name} tidak menerima lirik`)
+  if (lyrics.length > (spec.music?.lyricsMax ?? 5000)) {
+    throw new Error(`Lirik maksimal ${spec.music?.lyricsMax ?? 5000} karakter`)
+  }
+  const title = (input.title || '').trim()
+  if (title && !spec.music?.title) throw new Error(`${spec.name} tidak menerima judul`)
+  const style = (input.style || '').trim()
+  if (style && !spec.music?.styleMax) throw new Error(`${spec.name} tidak menerima style`)
+  if (style.length > (spec.music?.styleMax ?? 200)) {
+    throw new Error(`Style maksimal ${spec.music?.styleMax ?? 200} karakter`)
+  }
   const aspectAutoOnlyPre = spec.aspects.length === 1 && spec.aspects[0] === 'auto'
   const aspect = aspectAutoOnlyPre ? 'auto' : (input.aspectRatio || spec.defaults.aspect)
-  if (!aspectAutoOnlyPre && !spec.aspects.includes(aspect)) {
+  if (!aspectAutoOnlyPre && spec.aspects.length > 0 && !spec.aspects.includes(aspect)) {
     throw new Error(`Aspek ${aspect} tidak didukung ${spec.name} (pilihan: ${spec.aspects.join(', ')})`)
   }
 
@@ -99,6 +124,11 @@ export function buildUniverseAiPayload(parsed: UniverseAiParsed, input: Universe
   if (!aspectAutoOnlyPre && spec.aspects.length > 0) payload.aspect = aspect
   if (images.length) payload.images = images
   if (video) payload.video = video
+  if (audio) payload.audio = audio
+  if (lyrics) payload.lyrics = lyrics
+  if (typeof input.instrumental === 'boolean' && spec.music?.lyrics) payload.instrumental = input.instrumental
+  if (title) payload.title = title
+  if (style) payload.style = style
   if (spec.sendDuration && combo.duration) payload.duration = combo.duration
 
   return {

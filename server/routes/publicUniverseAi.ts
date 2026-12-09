@@ -18,7 +18,7 @@ import {
 const router = Router()
 const UNIVERSEAI_UPSTREAM = (process.env.UNIVERSEAI_BASE || 'https://api.universeai.id/v1').replace(/\/+$/, '')
 
-const ALLOWED_FIELDS = new Set(['model', 'mode', 'prompt', 'images', 'video', 'duration', 'resolution', 'aspect'])
+const ALLOWED_FIELDS = new Set(['model', 'mode', 'prompt', 'images', 'video', 'audio', 'lyrics', 'instrumental', 'title', 'style', 'duration', 'resolution', 'aspect'])
 
 function isHttpUrl(value: unknown): value is string {
   if (typeof value !== 'string' || !value.trim()) return false
@@ -85,6 +85,38 @@ export function validateUniverseAiPayload(
     return { ok: false, error: `${spec.name} mode ${modeSpec.label} tidak menerima video referensi` }
   }
 
+  const audioRaw = body.audio == null ? '' : String(body.audio).trim()
+  if (modeSpec.audio === 'required' || modeSpec.audio === 'optional') {
+    if (modeSpec.audio === 'required' && !isHttpUrl(audioRaw)) {
+      return { ok: false, error: `${spec.name} mode ${modeSpec.label} membutuhkan 1 file audio referensi (link https)` }
+    }
+    if (audioRaw && !isHttpUrl(audioRaw)) {
+      return { ok: false, error: 'audio harus berupa link https' }
+    }
+  } else if (audioRaw) {
+    return { ok: false, error: `${spec.name} mode ${modeSpec.label} tidak menerima audio referensi` }
+  }
+  const lyrics = body.lyrics == null ? '' : String(body.lyrics)
+  if (lyrics) {
+    if (!spec.music?.lyrics) return { ok: false, error: `${spec.name} tidak menerima lirik` }
+    if (lyrics.length > (spec.music.lyricsMax ?? 5000)) {
+      return { ok: false, error: `Lirik maksimal ${spec.music.lyricsMax ?? 5000} karakter` }
+    }
+  }
+  if (body.instrumental != null && typeof body.instrumental !== 'boolean') {
+    return { ok: false, error: 'instrumental harus boolean' }
+  }
+  if (body.instrumental === true && !spec.music?.lyrics) {
+    return { ok: false, error: `${spec.name} tidak menerima pilihan instrumental` }
+  }
+  const title = body.title == null ? '' : String(body.title).trim()
+  if (title && !spec.music?.title) return { ok: false, error: `${spec.name} tidak menerima judul` }
+  const style = body.style == null ? '' : String(body.style).trim()
+  if (style) {
+    if (!spec.music?.styleMax) return { ok: false, error: `${spec.name} tidak menerima style` }
+    if (style.length > spec.music.styleMax) return { ok: false, error: `Style maksimal ${spec.music.styleMax} karakter` }
+  }
+
   const combos = spec.prices.filter((p) => p.mode === modeValue)
   const modeDurations = universeAiModeDurations(spec, modeSpec)
   const durationWanted = body.duration == null ? '' : String(body.duration).trim()
@@ -115,9 +147,14 @@ export function validateUniverseAiPayload(
   const payload: Record<string, unknown> = { model: apiModel, mode: modeValue }
   if (resolution) payload.resolution = resolution
   if (prompt) payload.prompt = prompt
-  if (!aspectAutoOnly) payload.aspect = aspect
+  if (!aspectAutoOnly && spec.aspects.length > 0) payload.aspect = aspect
   if (images.length) payload.images = images
   if (videoRaw) payload.video = videoRaw
+  if (audioRaw) payload.audio = audioRaw
+  if (lyrics) payload.lyrics = lyrics
+  if (typeof body.instrumental === 'boolean') payload.instrumental = body.instrumental
+  if (title) payload.title = title
+  if (style) payload.style = style
   if (spec.sendDuration && duration) payload.duration = duration
 
   return {

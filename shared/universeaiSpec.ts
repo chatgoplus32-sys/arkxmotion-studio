@@ -7,8 +7,9 @@
 //
 // Fase 1: mode teks/foto/frame. Fase 2 (9 Des 2026): video-to-video, extend,
 // r2v, motion control, dan upscale. Fase 3: model gambar (Image Studio).
-// Model musik menyusul; model harga per detik (happywan, wan4_prime —
-// prices kosong di /models) sengaja belum dimasukkan karena harganya dinamis.
+// Fase 4: model musik Suno/cover (Music Studio). Model harga per detik
+// (happywan, wan4_prime — prices kosong di /models) sengaja belum
+// dimasukkan karena harganya dinamis.
 
 export interface UniverseAiModeSpec {
   /** Nilai `mode` upstream. */
@@ -21,6 +22,8 @@ export interface UniverseAiModeSpec {
   durations?: string[] | null
   /** Kebutuhan video referensi mode ini; undefined = mode tidak menerima video. */
   video?: 'required' | 'optional' | null
+  /** Kebutuhan audio referensi mode ini (cover); undefined = tidak menerima audio. */
+  audio?: 'required' | 'optional' | null
 }
 
 export interface UniverseAiPrice {
@@ -43,6 +46,8 @@ export interface UniverseAiModelSpec {
   defaults: { duration: string; resolution: string; aspect: string }
   /** false = durasi tetap di upstream (omni/muse): jangan kirim `duration`. */
   sendDuration: boolean
+  /** Kemampuan musik (kind audio): lirik/TTS judul/style dari GET /models. */
+  music?: { lyrics?: boolean; lyricsMax?: number; title?: boolean; styleMax?: number }
   modes: UniverseAiModeSpec[]
   prices: UniverseAiPrice[]
 }
@@ -457,6 +462,39 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
       { mode: 'image', duration: '', resolution: '1.5K', price: 1260 },
       { mode: 'image', duration: '', resolution: '2K', price: 1800 },
     ],
+  },
+
+  suno_v6: {
+    id: 'suno_v6', name: 'Suno v6 Studio', kind: 'audio', stable: false, promptMax: 5000,
+    durations: [], resolutions: [], aspects: [],
+    defaults: { duration: '', resolution: '', aspect: '' }, sendDuration: false,
+    music: { lyrics: true, lyricsMax: 5000, title: true },
+    modes: [{ value: 'music', label: 'Buat lagu', minImages: 0, maxImages: 0, promptRequired: true }],
+    prices: [{ mode: 'music', duration: '', resolution: '', price: 900 }],
+  },
+  suno_v6_mini: {
+    id: 'suno_v6_mini', name: 'Suno v6 Mini', kind: 'audio', stable: false, promptMax: 5000,
+    durations: [], resolutions: [], aspects: [],
+    defaults: { duration: '', resolution: '', aspect: '' }, sendDuration: false,
+    music: { lyrics: true, lyricsMax: 5000, title: true },
+    modes: [{ value: 'music', label: 'Buat lagu', minImages: 0, maxImages: 0, promptRequired: true }],
+    prices: [{ mode: 'music', duration: '', resolution: '', price: 900 }],
+  },
+  suno_v6_wild: {
+    id: 'suno_v6_wild', name: 'Suno v6 Wild', kind: 'audio', stable: false, promptMax: 5000,
+    durations: [], resolutions: [], aspects: [],
+    defaults: { duration: '', resolution: '', aspect: '' }, sendDuration: false,
+    music: { lyrics: true, lyricsMax: 5000, title: true },
+    modes: [{ value: 'music', label: 'Buat lagu', minImages: 0, maxImages: 0, promptRequired: true }],
+    prices: [{ mode: 'music', duration: '', resolution: '', price: 900 }],
+  },
+  nonax_cover: {
+    id: 'nonax_cover', name: 'Nonax Cover', kind: 'audio', stable: false, promptMax: 3000,
+    durations: [], resolutions: [], aspects: [],
+    defaults: { duration: '', resolution: '', aspect: '' }, sendDuration: false,
+    music: { lyrics: true, lyricsMax: 5000, title: true, styleMax: 200 },
+    modes: [{ value: 'cover', label: 'Cover lagu', minImages: 0, maxImages: 0, promptRequired: false, audio: 'required' }],
+    prices: [{ mode: 'cover', duration: '', resolution: '', price: 1800 }],
   },
 
 }
