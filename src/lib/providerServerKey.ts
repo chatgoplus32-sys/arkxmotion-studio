@@ -1,4 +1,4 @@
-// ─── Kunci server Seavi ─────────────────────────────────────────────────────
+// ─── Kunci server ARKX SV labs ─────────────────────────────────────────────────────
 // Member yang sudah top up saldo provider tidak wajib punya API key sendiri:
 // relay /api/public/seavi bisa memasang kunci milik operator untuk mereka.
 // Kunci itu tidak pernah sampai ke browser — klien hanya mengirim identitas app
@@ -55,7 +55,7 @@ export function relayAuthHeaders(apiKey: string, chargeId?: number | null): Reco
  * lewat relay tanpa kunci member. Tidak pernah disimpan ke providerManager.
  */
 export function serverKeyEntry(provider: 'seavi' | 'posbot' | 'kie' | 'dirghi' | 'universeai'): ProviderKey {
-  const nama = provider === 'posbot' ? 'PosBot' : provider === 'kie' ? 'Kie AI' : provider === 'dirghi' ? 'Dirghi Studio' : provider === 'universeai' ? 'ARKX Studio' : 'Seavi'
+  const nama = provider === 'posbot' ? 'ARKX PSbot' : provider === 'kie' ? 'Kie AI' : provider === 'dirghi' ? 'ARKX Drghi' : provider === 'universeai' ? 'ARKX Studio' : 'ARKX SV labs'
   return {
     id: `server-key:${provider}`,
     key: SERVER_KEY,

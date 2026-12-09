@@ -42,7 +42,7 @@ export default function PortalDocsPage() {
         <section>
           <h1 className="mb-2 text-3xl font-black">Dokumentasi ARKX API</h1>
           <p className="text-muted-foreground">
-            API Motion Control dan semua fitur NexaBot untuk bot dan web generator. Semua harga dalam Rupiah per generate, atau paket unlimited NexaBot mingguan.
+            API Motion Control dan semua fitur ARKX Nxbot untuk bot dan web generator. Semua harga dalam Rupiah per generate, atau paket unlimited ARKX Nxbot mingguan.
             Daftar akun portal di <Link className="text-primary underline" to="/portal/register">portal reseller</Link>, buat API key
             setelah disetujui, top up saldo lewat QRIS, lalu panggil endpoint di bawah.
           </p>
@@ -117,8 +117,8 @@ export default function PortalDocsPage() {
             saldo masuk penuh sesuai nominal terbayar. Slot bersamaan Motion Control minimal 12.
           </p>
           <p className="mt-3 text-muted-foreground">
-            <b>Paket unlimited NexaBot {formatRp(pkg.price)}/{pkg.days} hari:</b> beli/perpanjang dari dashboard
-            partner memakai saldo wallet. Selama aktif, semua fitur NexaBot (Omni Flash, Omni Lama, gambar,
+            <b>Paket unlimited ARKX Nxbot {formatRp(pkg.price)}/{pkg.days} hari:</b> beli/perpanjang dari dashboard
+            partner memakai saldo wallet. Selama aktif, semua fitur ARKX Nxbot (Omni Flash, Omni Lama, gambar,
             musik, TTS, ElevenLabs, clone voice) dipotong Rp0 dan task ditandai <code>package_covered: true</code>;
             rate limit dan slot bersamaan tetap berlaku. Beli lagi saat aktif memperpanjang {pkg.days} hari dari
             expiry aktif. Setelah kedaluwarsa harga per generate berlaku lagi otomatis.
@@ -180,7 +180,7 @@ export default function PortalDocsPage() {
 
 
         <section>
-          <h2 className="mb-2 text-xl font-black">Semua Fitur NexaBot</h2>
+          <h2 className="mb-2 text-xl font-black">Semua Fitur ARKX Nxbot</h2>
           <p className="mb-3 text-muted-foreground">
             Semua fitur memakai endpoint yang sama <code>POST /api/v1/video/generate</code> dengan
             <code> model</code> dari tabel di atas, lalu status/result/download yang sama.
@@ -233,7 +233,7 @@ curl -X DELETE ${BASE}/api/v1/nexabot/voices/VOICE_ID \\
         <section>
           <h2 className="mb-2 text-xl font-black">Status, Hasil & Unduh</h2>
           <p className="mb-3 text-muted-foreground">
-            Polling status tiap 3–5 detik sampai <code>success</code> atau <code>failed</code>. Respons sukses berisi <code>download_url</code> bila ada file hasil dan <code>result</code> untuk data tambahan (mis. voice_id clone, timestamp ElevenLabs); <code>result_url</code> bisa kosong untuk fitur NexaBot, jadi unduh lewat endpoint download dengan API key yang sama.
+            Polling status tiap 3–5 detik sampai <code>success</code> atau <code>failed</code>. Respons sukses berisi <code>download_url</code> bila ada file hasil dan <code>result</code> untuk data tambahan (mis. voice_id clone, timestamp ElevenLabs); <code>result_url</code> bisa kosong untuk fitur ARKX Nxbot, jadi unduh lewat endpoint download dengan API key yang sama.
             Task yang gagal direfund otomatis ke saldo. Segera unduh dan simpan hasil di storage kamu sendiri.
           </p>
           <Code>{`# Status

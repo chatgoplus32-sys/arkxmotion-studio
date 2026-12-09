@@ -1,6 +1,6 @@
 // ─── Worker antrean generasi ───────────────────────────────────────────────
 //
-// Tugas worker: memantau job NexaBot/PosBot sampai selesai TANPA menunggu
+// Tugas worker: memantau job ARKX Nxbot/ARKX PSbot sampai selesai TANPA menunggu
 // tab browser terbuka, lalu memberi tahu pemiliknya lewat notifikasi in-app.
 //
 // Dua jalur, karena kunci API member TIDAK PERNAH disimpan di server
@@ -8,8 +8,8 @@
 //
 //  1. POLL UPSTREAM — hanya untuk job yang dibuat dengan KUNCI SERVER
 //     (`credential_source = 'server'`, dicatat klien saat track; lihat
-//     src/lib/jobTracking.ts). NexaBot memakai pool akun server
-//     (serverAccounts()), PosBot memakai kunci induk (masterKey('posbot')).
+//     src/lib/jobTracking.ts). ARKX Nxbot memakai pool akun server
+//     (serverAccounts()), ARKX PSbot memakai kunci induk (masterKey('posbot')).
 //     Kunci member tidak ada di sini, jadi job berkunci pribadi tidak bisa
 //     dipoll worker — lihat jalur 2.
 //
@@ -18,7 +18,7 @@
 //     notifikasinya di sini, sekali saja (dijaga kolom `notified_at`).
 //
 // Batasan yang disengaja (lihat DESIGN.md):
-//  - Worker TIDAK mengunduh/menyimpan hasil NexaBot: simpan hasil tetap
+//  - Worker TIDAK mengunduh/menyimpan hasil ARKX Nxbot: simpan hasil tetap
 //    lewat alur resume klien (saveNexabotResult) saat aplikasi dibuka lagi.
 //    Worker hanya menandai `done` + memberi notifikasi ke /queue.
 //  - Respons 404 upstream TIDAK PERNAH menandai job gagal: bisa jadi worker
@@ -42,7 +42,7 @@ import {
   RESUME_MAX_AGE_MS,
   TRACK_GRACE_MS,
 } from '../routes/generationJobs.js'
-/** Deteksi "job sudah berhenti" yang sama dengan relay NexaBot — satu sumber kebenaran. */
+/** Deteksi "job sudah berhenti" yang sama dengan relay ARKX Nxbot — satu sumber kebenaran. */
 import { isNexabotJobFinishedText } from '../../shared/nexabotProxy.js'
 
 const NEXABOT_BASE = (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
@@ -50,7 +50,7 @@ const POSBOT_BASE = (process.env.POSBOT_BASE || 'https://api.posbot.web.id/api/v
 const DIRGHI_BASE = (process.env.DIRGHI_BASE || 'https://dirghi-studio.web.id').replace(/\/+$/, '')
 const UNIVERSEAI_BASE = (process.env.UNIVERSEAI_BASE || 'https://api.universeai.id/v1').replace(/\/+$/, '')
 
-/** User-Agent yang dipakai relay untuk sesi cookie NexaBot (salin dari server/routes/nexabot.ts). */
+/** User-Agent yang dipakai relay untuk sesi cookie ARKX Nxbot (salin dari server/routes/nexabot.ts). */
 const NEXABOT_BROWSER_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
@@ -91,16 +91,16 @@ export type PollKeadaan = 'selesai' | 'gagal' | 'berjalan' | 'tidak-ditemukan' |
 
 export interface PollHasil {
   keadaan: PollKeadaan
-  /** URL hasil kalau upstream memberikannya (PosBot). NexaBot: null — hasil disimpan klien. */
+  /** URL hasil kalau upstream memberikannya (ARKX PSbot). ARKX Nxbot: null — hasil disimpan klien. */
   resultUrl?: string | null
   error?: string
 }
 
-/** Status terminal NexaBot yang berarti GAGAL (bukan selesai-berhasil). */
+/** Status terminal ARKX Nxbot yang berarti GAGAL (bukan selesai-berhasil). */
 const STATUS_GAGAL = new Set(['failed', 'error', 'cancelled', 'canceled'])
 
 /**
- * Petakan teks respons mentah job NexaBot ke keadaan worker. Fungsi murni —
+ * Petakan teks respons mentah job ARKX Nxbot ke keadaan worker. Fungsi murni —
  * dipakai test tanpa HTTP. Deteksi "sudah berhenti" memakai
  * `isNexabotJobFinishedText` yang sama dengan relay (shared/nexabotProxy.ts);
  * pembedaan selesai/gagal memakai STATUS_GAGAL di atas.
@@ -121,7 +121,7 @@ export function petakanStatusNexabot(teksRespons: string): PollKeadaan {
 }
 
 /**
- * Petakan respons status PosBot ke keadaan worker. Fungsi murni — dipakai
+ * Petakan respons status ARKX PSbot ke keadaan worker. Fungsi murni — dipakai
  * test tanpa HTTP. Bentuk respons mengikuti src/lib/posbot.ts:
  * `{ status: 'completed' | 'failed' | ..., result_url?, result?.url, error?, model? }`.
  */
@@ -139,7 +139,7 @@ export function petakanStatusPosbot(data: unknown): PollHasil {
       : (j.error as { message?: unknown } | null)?.message
     return {
       keadaan: 'gagal',
-      error: typeof pesan === 'string' && pesan ? `PosBot: ${pesan}` : 'PosBot: job gagal',
+      error: typeof pesan === 'string' && pesan ? `ARKX PSbot: ${pesan}` : 'ARKX PSbot: job gagal',
     }
   }
   if (!status) return { keadaan: 'sementara' }
@@ -156,7 +156,7 @@ export function petakanStatusDirghi(data: unknown): PollHasil {
   }
   if (status === 'failed') {
     const pesan = typeof j.error === 'string' ? j.error : (j.error as { message?: unknown } | null)?.message
-    return { keadaan: 'gagal', error: typeof pesan === 'string' && pesan ? `Dirghi: ${pesan}` : `Dirghi: job gagal${j.code ? ` (${String(j.code)})` : ''}` }
+    return { keadaan: 'gagal', error: typeof pesan === 'string' && pesan ? `ARKX Drghi: ${pesan}` : `ARKX Drghi: job gagal${j.code ? ` (${String(j.code)})` : ''}` }
   }
   if (!status) return { keadaan: 'sementara' }
   return { keadaan: 'berjalan' }
@@ -222,7 +222,7 @@ export async function pollUniverseAiJob(jobId: string, fetchFn: typeof fetch = f
 }
 
 /**
- * Header upstream untuk satu akun server NexaBot. Cookie sesi didahulukan
+ * Header upstream untuk satu akun server ARKX Nxbot. Cookie sesi didahulukan
  * seperti relay (kredensialAkun di server/routes/nexabot.ts): paket
  * Unlimited tidak memotong kredit. Tanpa cookie, pakai API key.
  */
@@ -242,7 +242,7 @@ function headersAkunNexabot(akun: ServerAccount): Record<string, string> | null 
 }
 
 /**
- * Poll satu job NexaBot dengan kredensial server. Semua akun pool dicoba
+ * Poll satu job ARKX Nxbot dengan kredensial server. Semua akun pool dicoba
  * berurutan sampai satu menjawab selain 404/401/403: afinitas job→akun
  * hanya hidup di memori relay, jadi setelah restart worker tidak tahu akun
  * mana yang membuat job. 404 dari SEMUA akun = 'tidak-ditemukan' (bukan
@@ -276,7 +276,7 @@ export async function pollNexabotJob(
           if (veo.ok) {
             const teksVeo = await veo.text().catch(() => '')
             const keadaanVeo = petakanStatusNexabot(teksVeo)
-            if (keadaanVeo === 'gagal') return { keadaan: 'gagal', error: 'NexaBot Veo: status failed' }
+            if (keadaanVeo === 'gagal') return { keadaan: 'gagal', error: 'ARKX Nxbot Veo: status failed' }
             return { keadaan: keadaanVeo }
           }
         } catch { /* jatuh ke hitungan miss di bawah */ }
@@ -297,7 +297,7 @@ export async function pollNexabotJob(
           const mentah = data?.job?.status ?? data?.status
           if (typeof mentah === 'string' && mentah) status = mentah
         } catch { /* pakai 'gagal' */ }
-        return { keadaan: 'gagal', error: `NexaBot: status ${status}` }
+        return { keadaan: 'gagal', error: `ARKX Nxbot: status ${status}` }
       }
       return { keadaan }
     } catch {
@@ -309,7 +309,7 @@ export async function pollNexabotJob(
 }
 
 /**
- * Poll satu job PosBot dengan kunci induk server. Status read-only tidak
+ * Poll satu job ARKX PSbot dengan kunci induk server. Status read-only tidak
  * memakai tiket/kredit — sama seperti yang dilakukan relay untuk poll klien.
  */
 export async function pollPosbotJob(
@@ -326,7 +326,7 @@ export async function pollPosbotJob(
     })
     if (res.status === 404) return { keadaan: 'tidak-ditemukan' }
     if (res.status === 401 || res.status === 403) {
-      console.error('[queue-worker] kunci server PosBot ditolak upstream (HTTP ' + res.status + ') — periksa panel admin')
+      console.error('[queue-worker] kunci server ARKX PSbot ditolak upstream (HTTP ' + res.status + ') — periksa panel admin')
       return { keadaan: 'tidak-tersedia' }
     }
     if (res.status === 429 || res.status >= 500) return { keadaan: 'sementara' }
@@ -405,7 +405,7 @@ function terapkanTerminal(
       const owner = db.prepare('SELECT usage_id FROM universeai_task_owner WHERE task_id = ?').get(job.job_id) as { usage_id?: number } | undefined
       autoRefundUsage('universeai_usage', 'universeai_balance', owner?.usage_id)
     }
-    // P0-10: refund otomatis juga untuk NexaBot/PosBot kunci-server yang gagal
+    // P0-10: refund otomatis juga untuk ARKX Nxbot/ARKX PSbot kunci-server yang gagal
     // terminal saat dipoll worker (sebelumnya hanya jalur resume klien yang
     // mengembalikannya — dan jalur itu kini DITOLAK gate refund bila tiketnya
     // sudah consumed, jadi worker HARUS mengembalikan di sini). Tautan

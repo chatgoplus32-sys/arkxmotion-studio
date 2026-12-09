@@ -50,7 +50,7 @@ export interface AutoContentTemplate {
   /** Indeks ke AUTO_CONTENT_IMAGES */
   images: number[]
   voice: boolean
-  /** 1 = 16:9, 2 = 9:16 (parameter rasio NexaBot) */
+  /** 1 = 16:9, 2 = 9:16 (parameter rasio ARKX Nxbot) */
   defaultRatio: number
   defaultDuration: number
   popular?: boolean

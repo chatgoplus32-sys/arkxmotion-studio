@@ -128,7 +128,7 @@ export function masterCookieStatus(): MasterCookieStatus {
  */
 export function memberMayUseMasterCookie(userId: number): Kelayakan {
   const mode = masterKeyMode()
-  if (mode === 'off') return { ok: false, reason: 'Kunci induk NexaBot dimatikan di server' }
+  if (mode === 'off') return { ok: false, reason: 'Kunci induk ARKX Nxbot dimatikan di server' }
   if (mode === 'unlimited') {
     return hasActiveUnlimited(userId)
       ? { ok: true, reason: 'Paket Unlimited aktif' }
@@ -140,7 +140,7 @@ export function memberMayUseMasterCookie(userId: number): Kelayakan {
 /** Kelayakan lengkap (konfigurasi + paket + batas harian), dipakai relay & wallet. */
 export function masterCookieEligibility(userId: number): Kelayakan {
   if (!masterCookie()) {
-    return { ok: false, reason: 'Sesi Unlimited NexaBot milik server belum diatur admin' }
+    return { ok: false, reason: 'Sesi Unlimited ARKX Nxbot milik server belum diatur admin' }
   }
   const izin = memberMayUseMasterCookie(userId)
   if (!izin.ok) return izin
@@ -208,7 +208,7 @@ const KOSONG: MasterCookieCheck = {
 /**
  * Probe status sesi tersimpan lewat GET /api/v1/credits (endpoint yang sama
  * dipakai klien saat memeriksa cookie sendiri). Parsing heuristik: bentuk
- * respons web NexaBot bisa berubah, jadi field yang tidak dikenali dibiarkan
+ * respons web ARKX Nxbot bisa berubah, jadi field yang tidak dikenali dibiarkan
  * null dan panel admin menampilkannya sebagai "tidak terverifikasi".
  *
  * `cookieOverride` dipakai panel admin untuk memeriksa SATU akun dari pool

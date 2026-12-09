@@ -3,7 +3,7 @@
  * nexabot.id/voice-generator (bundle di-fetch 3 Des 2026).
  *
  * TIDAK boleh mengimpor modul browser/storage: dipakai bersama oleh halaman,
- * lib NexaBot, dan test.
+ * lib ARKX Nxbot, dan test.
  */
 import type { NexabotVoiceOption } from './nexabot'
 
@@ -133,7 +133,7 @@ export function languageForModel(modelId: string, current: string): string {
 }
 
 /**
- * Saat voice dipilih, halaman NexaBot mengambil defaultModel/defaults/
+ * Saat voice dipilih, halaman ARKX Nxbot mengambil defaultModel/defaults/
  * languages dari metadata voice itu (lihat bundle voice-generator).
  */
 export function applyVoiceDefaults(

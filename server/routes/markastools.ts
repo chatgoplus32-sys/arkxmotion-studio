@@ -12,7 +12,7 @@ const router = Router()
  * Tambah Akun, provider RunningHub yang dilabeli "Markasflow"), bukan
  * sebagai kredensial HTTP. Relay ini meneruskan cookie session pemakai
  * (header X-Markastools-Cookie) ke upstream sebagai header `Cookie`,
- * persis seperti pola X-Nexabot-Cookie untuk NexaBot.
+ * persis seperti pola X-Nexabot-Cookie untuk ARKX Nxbot.
  *
  * Path: /api/public/markastools/<path...> → https://ai.markastools.id/api/<path...>
  * Body (JSON maupun multipart) diteruskan apa adanya. Route ini HARUS

@@ -67,8 +67,8 @@ import { runWithNexabotThrottleRetry, NexabotResultError } from '@/lib/nexabot'
 import { nbMaxImages, nbValidateMedia } from '@/lib/nexabotMediaRules'
 import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadiness'
 
-// Voice default untuk mode Voice Over NexaBot — salah satu nama dari daftar
-// voice resmi NexaBot (GET /api/v1/modes → voices).
+// Voice default untuk mode Voice Over ARKX Nxbot — salah satu nama dari daftar
+// voice resmi ARKX Nxbot (GET /api/v1/modes → voices).
 const NEXABOT_DEFAULT_VOICE = 'Achernar'
 
 // Provider yang tampil di halaman Image to Video.
@@ -77,11 +77,11 @@ const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi', 
 // Bahasa sehari-hari untuk pemilih provider — hindari istilah model/keys mentah.
 const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommended?: boolean }>> = {
   createpulse: { tagline: 'Tanpa API key sendiri — generate pakai saldo CreatePulse (wajib login).', recommended: true },
-  nexabot: { tagline: 'Bayar per video dengan saldo NexaBot atau Paket Unlimited.' },
+  nexabot: { tagline: 'Bayar per video dengan saldo ARKX Nxbot atau Paket Unlimited.' },
   runninghub: { tagline: 'Workflow populer: Seedance dan MiniMax H3 — bayar pakai saldo app (top up) atau API key sendiri.' },
-  seavi: { tagline: 'Image to video & multimodal — tanpa API key kalau token Seavi sudah diisi.' },
-  posbot: { tagline: 'Bayar pakai saldo Rupiah PosBot — 29 model video (T2V · I2V · SFV · F2F · R2V/V2V), API key pb_live_… dari bot Telegram.' },
-  dirghi: { tagline: 'Server-managed — top up saldo Rupiah Dirghi, tanpa API key member. 10 model Ready: Grok, Wan 3.0, Wan Ref, dan MiniMax H3.' },
+  seavi: { tagline: 'Image to video & multimodal — tanpa API key kalau token ARKX SV labs sudah diisi.' },
+  posbot: { tagline: 'Bayar pakai saldo Rupiah ARKX PSbot — 29 model video (T2V · I2V · SFV · F2F · R2V/V2V), API key pb_live_… dari bot Telegram.' },
+  dirghi: { tagline: 'Server-managed — top up saldo Rupiah ARKX Drghi, tanpa API key member. 10 model Ready: Grok, Wan 3.0, Wan Ref, dan MiniMax H3.' },
   universeai: { tagline: 'Server-managed — top up saldo Rupiah ARKX Studio. Seedance 2.5, Wan 3.0, Kling 4, OmniFlash & MuseAI per combo durasi/resolusi.' },
 }
 
@@ -90,7 +90,7 @@ export default function ImageToVideoPage() {
   // Harga efektif RunningHub (System Settings admin) — untuk label biaya RH.
   const rhPricing = useRunninghubPricing()
 
-  // ── NexaBot: session (Unlimited) vs API key (pay-as-you-go) ──
+  // ── ARKX Nxbot: session (Unlimited) vs API key (pay-as-you-go) ──
   // Cookie bisa berubah kapan saja karena extension auto-sync, jadi status sesi
   // di-probe ulang tiap nilai cookie berubah.
   const nexabotCookies = keys.nexabot?.find((k) => !!k.cookies)?.cookies || ''
@@ -125,27 +125,27 @@ export default function ImageToVideoPage() {
   // dipakai untuk tampilan; angka yang terpotong tetap dari server /deduct.
   const createpulsePricing = useCreatepulsePricing()
   const cpCost = (apiModel?: string) => cpModelPrice(createpulsePricing, apiModel)
-  // Wallet NexaBot user (harga/generate dari server) + status Paket Unlimited
+  // Wallet ARKX Nxbot user (harga/generate dari server) + status Paket Unlimited
   // (varian Mingguan/Bulanan/Tahunan — mana pun yang sedang aktif).
   const [nbWallet, setNbWallet] = useState<NexabotWallet | null>(null)
-  // Kelayakan kunci server Seavi — dihitung relay dan dikirim lewat /balance,
+  // Kelayakan kunci server ARKX SV labs — dihitung relay dan dikirim lewat /balance,
   // jadi kartu provider tidak menebak dari ada-tidaknya API key.
   const [seaviServerReady, setSeaviServerReady] = useState(false)
   // usage_id pemotongan yang masih bisa di-refund kalau generate gagal.
   const nbChargeRef = useRef<number | null>(null)
-  // Token wallet Seavi user (1 token = Rp 1.700). Null = belum dimuat / tamu.
+  // Token wallet ARKX SV labs user (1 token = Rp 1.700). Null = belum dimuat / tamu.
   const [seaviTokens, setSeaviTokens] = useState<number | null>(null)
   // batch_id pemotongan yang masih bisa di-refund kalau generate gagal.
   const seaviChargeRef = useRef<string | null>(null)
   // usage_id potongan aktif — tiket relay saat member memakai kunci server.
   const seaviChargeIdRef = useRef<number | null>(null)
-  // Kelayakan kunci server PosBot — dihitung relay, dikirim lewat /balance.
+  // Kelayakan kunci server ARKX PSbot — dihitung relay, dikirim lewat /balance.
   const [posbotServerReady, setPosbotServerReady] = useState(false)
   // Alasan bila belum memenuhi syarat (mis. saldo kosong) — dipakai untuk label kartu.
   const [posbotServerReason, setPosbotServerReason] = useState<string | null>(null)
-  // Saldo Rupiah wallet PosBot user. Null = belum dimuat / tamu.
+  // Saldo Rupiah wallet ARKX PSbot user. Null = belum dimuat / tamu.
   const [posbotWallet, setPosbotWallet] = useState<PosbotWallet | null>(null)
-  // batch_id + usage_id potongan PosBot yang masih bisa di-refund bila gagal.
+  // batch_id + usage_id potongan ARKX PSbot yang masih bisa di-refund bila gagal.
   const posbotChargeRef = useRef<string | null>(null)
   const posbotChargeIdRef = useRef<number | null>(null)
   // Session-only closures retain the original metadata, credential and charge/log IDs.
@@ -201,7 +201,7 @@ export default function ImageToVideoPage() {
   const [model, setModel] = useState('')
   const [ratio, setRatio] = useState('9:16')
   const [quality, setQuality] = useState('std')
-  // PosBot: mode aktif (t2v/i2v/sfv/f2f/r2v) untuk model yang mendukung >1 mode.
+  // ARKX PSbot: mode aktif (t2v/i2v/sfv/f2f/r2v) untuk model yang mendukung >1 mode.
   const [posbotMode, setPosbotMode] = useState('')
   const [dirghiMode, setDirghiMode] = useState('')
   const [tplIdx, setTplIdx] = useState(0)
@@ -530,7 +530,7 @@ export default function ImageToVideoPage() {
   }, [])
 
   const priceTick = useProviderPricing()
-  // Harga efektif Seavi (token) & PosBot (Rp) dari System Settings — cache 60 detik;
+  // Harga efektif ARKX SV labs (token) & ARKX PSbot (Rp) dari System Settings — cache 60 detik;
   // `priceTick` memicu re-render begitu data /api/public/pricing masuk sehingga
   // angka di menu model ikut berubah tanpa reload.
   const models = useMemo(() => {
@@ -545,12 +545,12 @@ export default function ImageToVideoPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider, priceTick])
   const currentModel = models.find((m) => m.value === model) || models[0]
-  // NexaBot Omni Flash 1.2 — 4 jenis mengikuti nexabot.id/video-generator:
+  // ARKX Nxbot Omni Flash 1.2 — 4 jenis mengikuti nexabot.id/video-generator:
   const isNb = provider === 'nexabot'
-  // Seavi: mode input dipandu SEAVI_MODELS (gambar multi, video & audio referensi).
+  // ARKX SV labs: mode input dipandu SEAVI_MODELS (gambar multi, video & audio referensi).
   const isSeavi = provider === 'seavi'
   const seaviSpec = isSeavi && currentModel ? getSeaviSpec(currentModel.apiModel || '') : undefined
-  // PosBot: tarif dalam Rupiah; spesifikasi model menentukan media yang wajib.
+  // ARKX PSbot: tarif dalam Rupiah; spesifikasi model menentukan media yang wajib.
   const isPosbot = provider === 'posbot'
   const posbotSpec = isPosbot && currentModel
     ? getPosbotSpec(currentModel.apiModel || model.replace(/^pb:/, ''))
@@ -614,7 +614,7 @@ export default function ImageToVideoPage() {
   const nbFreeForCurrentMode = isNb && nexabotFreeForModel(nbWallet, nbApiModel)
   const nbVideoIdx = refFiles.findIndex((f) => f.type.startsWith('video/'))
   const nbVideoUrl = nbVideoIdx >= 0 ? refUrls[nbVideoIdx] ?? null : null
-  // Seavi: audio referensi (Seedance 2.5 & gemini omni — spec.audio).
+  // ARKX SV labs: audio referensi (Seedance 2.5 & gemini omni — spec.audio).
   const seaviAudioIdx = refFiles.findIndex((f) => f.type.startsWith('audio/'))
   const seaviAudioUrl = seaviAudioIdx >= 0 ? refUrls[seaviAudioIdx] ?? null : null
   // Gambar input = semua refUrls sebelum non-gambar pertama (invariant:
@@ -648,7 +648,7 @@ export default function ImageToVideoPage() {
   const universeAiEffectiveDuration = universeAiIsEdit ? (universeAiBilledSeconds ?? undefined) : currentQuality?.duration
 
   const totalCredits = currentModel ? (currentQuality?.cr ?? Math.round(currentModel.cr * (currentQuality?.mult || 1))) : 0
-  // NexaBot: tampilkan kredit sebagai desimal (0.3 cr Omni Flash 1.2 / 0.2 cr
+  // ARKX Nxbot: tampilkan kredit sebagai desimal (0.3 cr Omni Flash 1.2 / 0.2 cr
   // Omni Lama 10s), bukan bulatkan ke 0
   const displayCredits = provider === 'nexabot' ? (totalCredits || 0.3) : totalCredits
   // Mode yang sudah dibebaskan paket JANGAN menampilkan harga kredit upstream
@@ -660,11 +660,11 @@ export default function ImageToVideoPage() {
 
   const providerKeyCount = keys[provider]?.length || 0
   const hasActiveKey = keys[provider]?.some((k) => k.status !== 'invalid' && k.status !== 'expired') || false
-  // Kunci NexaBot milik server: member yang sudah top up (Unlimited aktif atau
+  // Kunci ARKX Nxbot milik server: member yang sudah top up (Unlimited aktif atau
   // saldo > 0) bisa generate tanpa API key pribadi. Kelayakannya dihitung relay
   // dan dikirim lewat /balance, jadi UI tidak menebak.
   const nexabotServerReady = !!nbWallet?.server_key?.available
-  // Seavi: relay memasang kunci operator untuk member yang sudah top up.
+  // ARKX SV labs: relay memasang kunci operator untuk member yang sudah top up.
   const serverKeyReady = (provider === 'nexabot' && nexabotServerReady)
     || (provider === 'seavi' && seaviServerReady)
     || (provider === 'posbot' && posbotServerReady)
@@ -702,7 +702,7 @@ export default function ImageToVideoPage() {
     }
   }, [modelRestrictions, ratio])
 
-  // Seavi: buang media referensi yang tidak didukung model aktif supaya state
+  // ARKX SV labs: buang media referensi yang tidak didukung model aktif supaya state
   // lama (dari model lain) tidak memicu error lokal saat submit.
   // Invariant urutan refFiles tetap [gambar..., video?, audio?].
   useEffect(() => {
@@ -726,7 +726,7 @@ export default function ImageToVideoPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider, seaviSpec])
 
-  // PosBot: mode default mengikuti matriks model (R2V diutamakan untuk model
+  // ARKX PSbot: mode default mengikuti matriks model (R2V diutamakan untuk model
   // r2v, lalu I2V); media yang tidak didukung model aktif dibuang.
   // Invariant urutan refFiles tetap [gambar..., video?, audio?].
   useEffect(() => {
@@ -789,7 +789,7 @@ export default function ImageToVideoPage() {
 
   useEffect(() => {
     if (!authToken) return
-    // Dimuat juga saat provider lain dipilih: kartu NexaBot perlu tahu apakah
+    // Dimuat juga saat provider lain dipilih: kartu ARKX Nxbot perlu tahu apakah
     // kunci server tersedia SEBELUM user memilihnya, supaya status "Siap
     // dipakai" tidak baru muncul setelah diklik.
     fetchNexabotWallet(authToken).then((w) => { if (w) setNbWallet(w) }).catch(() => {})
@@ -948,7 +948,7 @@ export default function ImageToVideoPage() {
     })
   }
 
-  // NexaBot: ganti kumpulan gambar input (sfv = 1, i2v = 1-5).
+  // ARKX Nxbot: ganti kumpulan gambar input (sfv = 1, i2v = 1-5).
   // Video referensi (r2v) dipertahankan — urutan refFiles selalu [gambar…, video?].
   const handleNbImagesChange = (files: FileList | null) => {
     if (!files || files.length === 0) return
@@ -1009,7 +1009,7 @@ export default function ImageToVideoPage() {
     }
   }
 
-  // Seavi non-MC: tambah (append) gambar sampai batas model, TANPA menimpa
+  // ARKX SV labs non-MC: tambah (append) gambar sampai batas model, TANPA menimpa
   // gambar/video/audio referensi yang sudah ada. (handleNbImagesChange
   // menimpa seluruh set — cocok untuk Nexabot, salah untuk Seedance 2.5.)
   // Invariant urutan refFiles: [gambar..., video?, audio?].
@@ -1028,7 +1028,7 @@ export default function ImageToVideoPage() {
     setRefUrls([...mergedUrls, ...nonImgUrls])
   }
 
-  // PosBot: jumlah gambar mengikuti spec model (I2V 1-4, R2V 1-10, dst.).
+  // ARKX PSbot: jumlah gambar mengikuti spec model (I2V 1-4, R2V 1-10, dst.).
   const handlePosbotImagesChange = (files: FileList | null) => {
     if (!files || files.length === 0 || posbotImageMax <= 0) return
     const incoming = Array.from(files).filter((f) => f.type.startsWith('image/'))
@@ -1305,17 +1305,17 @@ export default function ImageToVideoPage() {
       return `Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider].name}`
     if (provider === 'createpulse' && !authToken) return 'Login dulu untuk memakai CreatePulse'
     if (provider === 'createpulse' && user?.role !== 'admin' && cpBalance < cpCost(currentModel?.apiModel)) return 'Saldo CreatePulse tidak cukup. Top up minimal Rp 10.000'
-    // NexaBot: paket aktif untuk mode ini = gratis, jadi cek saldo hanya saat tidak aktif.
+    // ARKX Nxbot: paket aktif untuk mode ini = gratis, jadi cek saldo hanya saat tidak aktif.
     if (provider === 'nexabot' && user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK))
       // Booster sedang tidak dijual: jangan mengarahkan member ke paket yang
       // tombolnya mati. Paket Unlimited semua mode tetap mencakup Omni + GPT Image.
       return NEXABOT_BOOSTER_COMING_SOON
-        ? `Saldo NexaBot tidak cukup (${formatRp(nbWallet?.balance ?? 0)}). Top up saldo (untuk Omni Flash 1.2) atau ambil Paket Unlimited semua mode — Omni dan GPT Image gratis — di halaman Top Up NexaBot.`
-        : `Saldo NexaBot tidak cukup (${formatRp(nbWallet?.balance ?? 0)}). Top up saldo atau ambil Premium Booster Rp 15.000/hari — Omni dan GPT Image unlimited — di halaman Booster.`
-    // Seavi: wallet token internal (deduct saat generate). Tamu tanpa login
+        ? `Saldo ARKX Nxbot tidak cukup (${formatRp(nbWallet?.balance ?? 0)}). Top up saldo (untuk Omni Flash 1.2) atau ambil Paket Unlimited semua mode — Omni dan GPT Image gratis — di halaman Top Up ARKX Nxbot.`
+        : `Saldo ARKX Nxbot tidak cukup (${formatRp(nbWallet?.balance ?? 0)}). Top up saldo atau ambil Premium Booster Rp 15.000/hari — Omni dan GPT Image unlimited — di halaman Booster.`
+    // ARKX SV labs: wallet token internal (deduct saat generate). Tamu tanpa login
     // tetap bisa memakai key sendiri tanpa potongan internal.
     if (provider === 'seavi' && seaviSpec && user?.role !== 'admin' && authToken && (seaviTokens ?? 0) < seaviSpec.tokens)
-      return `Token Seavi tidak cukup (${seaviTokens ?? 0} token, butuh ${seaviSpec.tokens} token). Top up di halaman Top Up Seavi (Rp 3.400 = 2 token).`
+      return `Token ARKX SV labs tidak cukup (${seaviTokens ?? 0} token, butuh ${seaviSpec.tokens} token). Top up di halaman Top Up ARKX SV labs (Rp 3.400 = 2 token).`
     if (provider === 'roboneo' && !imgFile) return 'Roboneo membutuhkan gambar input'
     if (provider === 'seavi' && seaviSpec) {
       const imgs = refFiles.filter((f) => f.type.startsWith('image/')).length
@@ -1332,7 +1332,7 @@ export default function ImageToVideoPage() {
     if (provider === 'posbot' && posbotSpec) {
       // Validasi lewat builder yang sama dengan submit: gambar multi, video
       // referensi, dan syarat per mode (t2v/sfv/i2v/f2f/r2v) dicek sebelum
-      // PosBot memotong saldo Rupiah.
+      // ARKX PSbot memotong saldo Rupiah.
       const images = refFiles.filter((f) => f.type.startsWith('image/'))
       try {
         buildPosbotPayload(posbotSpec, {
@@ -1344,18 +1344,18 @@ export default function ImageToVideoPage() {
           mode: posbotMode || undefined,
         })
       } catch (e: any) {
-        return e?.message || 'Media input tidak sesuai model PosBot'
+        return e?.message || 'Media input tidak sesuai model ARKX PSbot'
       }
       // Wallet Rupiah internal: cek kecukupan saldo sebelum generate (potongan
       // sebenarnya terjadi di /deduct). Tamu tanpa login tetap pakai key sendiri.
       if (user?.role !== 'admin' && authToken && (posbotWallet?.balance ?? 0) < posbotSpec.price) {
-        return `Saldo PosBot tidak cukup (${formatRp(posbotWallet?.balance ?? 0)}, butuh ${formatRp(posbotSpec.price)}). Top up di halaman Top Up PosBot.`
+        return `Saldo ARKX PSbot tidak cukup (${formatRp(posbotWallet?.balance ?? 0)}, butuh ${formatRp(posbotSpec.price)}). Top up di halaman Top Up ARKX PSbot.`
       }
     }
     if (provider === 'dirghi') {
-      if (!authToken) return 'Login dulu untuk memakai Dirghi Studio (server-managed, tanpa API key member).'
-      if (dirghiAmbiguousRef.current) return 'Submit Dirghi sebelumnya belum jelas hasilnya. Jangan generate ulang dulu — hubungi admin agar task/saldo dicek.'
-      if (!dirghiSpec || !dirghiModeSpec) return 'Model Dirghi tidak dikenal'
+      if (!authToken) return 'Login dulu untuk memakai ARKX Drghi (server-managed, tanpa API key member).'
+      if (dirghiAmbiguousRef.current) return 'Submit ARKX Drghi sebelumnya belum jelas hasilnya. Jangan generate ulang dulu — hubungi admin agar task/saldo dicek.'
+      if (!dirghiSpec || !dirghiModeSpec) return 'Model ARKX Drghi tidak dikenal'
       try {
         buildDirghiPayload(dirghiSpec, {
           mode: dirghiModeSpec.id,
@@ -1363,9 +1363,9 @@ export default function ImageToVideoPage() {
           videoUrls: refFiles.filter((f) => f.type.startsWith('video/')).map((_, i) => `https://example.com/dirghi-video-${i}.mp4`),
           prompt: prompt.trim(), aspectRatio: ratio, duration: currentQuality?.duration,
         })
-      } catch (e: any) { return e?.message || 'Media input tidak sesuai model Dirghi' }
+      } catch (e: any) { return e?.message || 'Media input tidak sesuai model ARKX Drghi' }
       if (user?.role !== 'admin' && dirghiWallet && dirghiWallet.balance < dirghiSpec.price) {
-        return `Saldo Dirghi tidak cukup (${formatRp(dirghiWallet.balance)}, butuh ${formatRp(dirghiSpec.price)}). Top up di halaman Top Up Dirghi.`
+        return `Saldo ARKX Drghi tidak cukup (${formatRp(dirghiWallet.balance)}, butuh ${formatRp(dirghiSpec.price)}). Top up di halaman Top Up ARKX Drghi.`
       }
     }
     if (provider === 'universeai') {
@@ -1435,7 +1435,7 @@ export default function ImageToVideoPage() {
   const showDirghiInterruption = (err: unknown) => {
     const message = err instanceof Error ? err.message : String(err)
     setStatus((s) => ({ ...s, show: true, text: `Pengecekan terhenti: ${message}` }))
-    addLog(`Pengecekan terhenti; job Dirghi tetap dapat dilanjutkan tanpa submit ulang: ${message}`, 'warn', 'dirghi')
+    addLog(`Pengecekan terhenti; job ARKX Drghi tetap dapat dilanjutkan tanpa submit ulang: ${message}`, 'warn', 'dirghi')
   }
 
   const resumeDirghi = async () => {
@@ -1443,7 +1443,7 @@ export default function ImageToVideoPage() {
     if (!recovery || generatingRef.current) return
     generatingRef.current = true
     setGenerating(true)
-    setStatus((s) => ({ ...s, show: true, text: `Mengecek job Dirghi ${recovery.taskId}...` }))
+    setStatus((s) => ({ ...s, show: true, text: `Mengecek job ARKX Drghi ${recovery.taskId}...` }))
     try { await recovery.run() } catch (err) {
       if (err instanceof DirghiJobFailed) {
         await recovery.fail(err)
@@ -1478,10 +1478,10 @@ export default function ImageToVideoPage() {
     }
 
     // Pre-check saldo vs estimasi biaya sebelum upload dimulai.
-    // CreatePulse & Seavi dilewati: keduanya memakai wallet internal yang
+    // CreatePulse & ARKX SV labs dilewati: keduanya memakai wallet internal yang
     // dicek di validateGenerate + deduct/refund di alur generate sendiri.
     if (provider !== 'createpulse' && provider !== 'seavi') {
-      // NexaBot yang sudah gratis lewat paket tidak perlu cek saldo kredit
+      // ARKX Nxbot yang sudah gratis lewat paket tidak perlu cek saldo kredit
       // pribadi: biaya upstream ditanggung kunci server.
       const lewatiPrecheck = provider === 'nexabot' && nbFreeForCurrentMode && nexabotServerReady
       if (!lewatiPrecheck) {
@@ -1756,7 +1756,7 @@ export default function ImageToVideoPage() {
           throw new Error(rotation.error || 'Generation failed')
         }
       } else if (provider === 'seavi') {
-        if (!seaviSpec) throw new Error('Model Seavi tidak dikenal')
+        if (!seaviSpec) throw new Error('Model ARKX SV labs tidak dikenal')
         const seaviImageUrls: string[] = []
         let seaviVideoUrls: string[] = []
         let seaviAudioUrl: string | undefined
@@ -1790,7 +1790,7 @@ export default function ImageToVideoPage() {
             duration: currentQuality?.duration,
           })
         } catch (e: any) {
-          throw new Error(e?.message || 'Media input tidak sesuai model Seavi')
+          throw new Error(e?.message || 'Media input tidak sesuai model ARKX SV labs')
         }
 
         // Wallet token internal: potong di depan. Tamu tanpa login tetap bisa
@@ -1800,9 +1800,9 @@ export default function ImageToVideoPage() {
         const seaviCost = seaviSpec.tokens * seaviUnits
         if (!seaviIsAdmin && authToken) {
           if ((seaviTokens ?? 0) < seaviCost) {
-            throw new Error(`Token Seavi tidak cukup (${seaviTokens ?? 0} token, butuh ${seaviCost} token). Top up di halaman Top Up Seavi (Rp 3.400 = 2 token).`)
+            throw new Error(`Token ARKX SV labs tidak cukup (${seaviTokens ?? 0} token, butuh ${seaviCost} token). Top up di halaman Top Up ARKX SV labs (Rp 3.400 = 2 token).`)
           }
-          addLog(`[1/3] 💰 Memotong ${seaviCost} token Seavi...`, 'info', 'seavi')
+          addLog(`[1/3] 💰 Memotong ${seaviCost} token ARKX SV labs...`, 'info', 'seavi')
           const charge = await chargeSeaviWallet(authToken, seaviSpec.id, seaviUnits)
           seaviChargeRef.current = charge.batchId
           seaviChargeIdRef.current = charge.usageId ?? null
@@ -1831,7 +1831,7 @@ export default function ImageToVideoPage() {
               aspectRatio: ratio,
               duration: currentQuality?.duration,
               onLog: (msg, level) => addLog(msg, level as any, 'seavi'),
-              onStatus: (text, pct) => setStatus((s) => ({ ...s, pct, text: `[Seavi] ${text}` })),
+              onStatus: (text, pct) => setStatus((s) => ({ ...s, pct, text: `[ARKX SV labs] ${text}` })),
             })
           },
           {
@@ -1882,7 +1882,7 @@ export default function ImageToVideoPage() {
           refreshGallery()
           successRef.current = true
           setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
-          notifyGenerationComplete(currentModel?.label || model, 'Seavi')
+          notifyGenerationComplete(currentModel?.label || model, 'ARKX SV labs')
           if (rotation.triedKeys > 1) {
             addLog(`✅ Used key: ${rotation.usedKey?.name} (after ${rotation.triedKeys} keys tried)`, 'success', 'seavi')
           }
@@ -1890,7 +1890,7 @@ export default function ImageToVideoPage() {
           throw new Error(rotation.error || 'Generation failed')
         }
       } else if (provider === 'posbot') {
-        if (!posbotSpec) throw new Error('Model PosBot tidak dikenal')
+        if (!posbotSpec) throw new Error('Model ARKX PSbot tidak dikenal')
         const spec = posbotSpec
         addLog(`[1/3] 🖼️ Menyiapkan media...`, 'info', 'posbot')
         const posbotImageUrls: string[] = []
@@ -1915,7 +1915,7 @@ export default function ImageToVideoPage() {
         }
         const mediaMode = posbotMode || undefined
 
-        // Validasi payload sebelum submit — PosBot memotong saldo saat POST
+        // Validasi payload sebelum submit — ARKX PSbot memotong saldo saat POST
         // /generate sukses, jadi input yang salah harus gagal di sini.
         let payload: ReturnType<typeof buildPosbotPayload>
         try {
@@ -1929,19 +1929,19 @@ export default function ImageToVideoPage() {
             mode: mediaMode,
           })
         } catch (e: any) {
-          throw new Error(e?.message || 'Media input tidak sesuai model PosBot')
+          throw new Error(e?.message || 'Media input tidak sesuai model ARKX PSbot')
         }
 
-        // Wallet Rupiah internal: potong di depan (sama seperti Seavi). Tamu
+        // Wallet Rupiah internal: potong di depan (sama seperti ARKX SV labs). Tamu
         // tanpa login & admin tidak dipotong; admin tetap bisa pakai key sendiri.
         const posbotIsAdmin = user?.role === 'admin'
         const posbotUnits = 1
         const posbotCost = spec.price * posbotUnits
         if (!posbotIsAdmin && authToken) {
           if ((posbotWallet?.balance ?? 0) < posbotCost) {
-            throw new Error(`Saldo PosBot tidak cukup (${formatRp(posbotWallet?.balance ?? 0)}, butuh ${formatRp(posbotCost)}). Top up di halaman Top Up PosBot.`)
+            throw new Error(`Saldo ARKX PSbot tidak cukup (${formatRp(posbotWallet?.balance ?? 0)}, butuh ${formatRp(posbotCost)}). Top up di halaman Top Up ARKX PSbot.`)
           }
-          addLog(`[1/3] 💰 Memotong ${formatRp(posbotCost)} saldo PosBot...`, 'info', 'posbot')
+          addLog(`[1/3] 💰 Memotong ${formatRp(posbotCost)} saldo ARKX PSbot...`, 'info', 'posbot')
           const charge = await chargePosbotWallet(authToken, spec.id, posbotUnits)
           posbotChargeRef.current = charge.batchId
           posbotChargeIdRef.current = charge.usageId ?? null
@@ -1973,7 +1973,7 @@ export default function ImageToVideoPage() {
             },
           }
         )
-        if (!rotation.ok || !rotation.result) throw new Error(rotation.error || 'PosBot generation failed')
+        if (!rotation.ok || !rotation.result) throw new Error(rotation.error || 'ARKX PSbot generation failed')
 
         const { jobCode, apiKey } = rotation.result
         const chargeBatch = posbotChargeRef.current
@@ -1982,7 +1982,7 @@ export default function ImageToVideoPage() {
         const monitorAndSave = async () => {
           const { url: videoUrl } = await pollPosbotStatus(apiKey, jobCode, {
             onLog: (msg, level) => addLog(msg, level as any, 'posbot'),
-            onStatus: (text, pct) => setStatus((s) => ({ ...s, pct, text: `[PosBot] ${text}` })),
+            onStatus: (text, pct) => setStatus((s) => ({ ...s, pct, text: `[ARKX PSbot] ${text}` })),
           })
           setResults((prev) => prev.includes(videoUrl) ? prev : [videoUrl, ...prev])
           addResult({
@@ -2001,7 +2001,7 @@ export default function ImageToVideoPage() {
           refreshGallery()
           successRef.current = true
           setStatus((s) => ({ ...s, pct: 100, text: 'Selesai!' }))
-          notifyGenerationComplete(currentModel?.label || model, 'PosBot')
+          notifyGenerationComplete(currentModel?.label || model, 'ARKX PSbot')
           if (logId) logGenerationComplete(logId, { status: 'completed', result_url: videoUrl, duration_ms: Date.now() - startTime })
           posbotRecoveryRef.current = null
           setPosbotUnresolved(false)
@@ -2021,10 +2021,10 @@ export default function ImageToVideoPage() {
         setPosbotUnresolved(true)
         await monitorAndSave()
       } else if (provider === 'dirghi') {
-        if (!dirghiSpec || !dirghiModeSpec) throw new Error('Model Dirghi tidak dikenal')
-        if (!authToken) throw new Error('Login dulu untuk memakai Dirghi Studio')
+        if (!dirghiSpec || !dirghiModeSpec) throw new Error('Model ARKX Drghi tidak dikenal')
+        if (!authToken) throw new Error('Login dulu untuk memakai ARKX Drghi')
         const spec = dirghiSpec
-        addLog(`[1/3] 🖼️ Menyiapkan media Dirghi...`, 'info', 'dirghi')
+        addLog(`[1/3] 🖼️ Menyiapkan media ARKX Drghi...`, 'info', 'dirghi')
         const dirghiImageUrls: string[] = []
         for (const f of refFiles.filter((x) => x.type.startsWith('image/'))) {
           dirghiImageUrls.push(await uploadToCatbox(f))
@@ -2041,12 +2041,12 @@ export default function ImageToVideoPage() {
             mode: dirghiModeSpec.id, imageUrls: dirghiImageUrls, videoUrls: dirghiUploadedVideoUrls,
             prompt: prompt.trim(), aspectRatio: ratio, duration: currentQuality?.duration,
           })
-        } catch (e: any) { throw new Error(e?.message || 'Media input tidak sesuai model Dirghi') }
+        } catch (e: any) { throw new Error(e?.message || 'Media input tidak sesuai model ARKX Drghi') }
         if (user?.role !== 'admin') {
           if (dirghiWallet && dirghiWallet.balance < spec.price) {
-            throw new Error(`Saldo Dirghi tidak cukup (${formatRp(dirghiWallet.balance)}, butuh ${formatRp(spec.price)}). Top up di halaman Top Up Dirghi.`)
+            throw new Error(`Saldo ARKX Drghi tidak cukup (${formatRp(dirghiWallet.balance)}, butuh ${formatRp(spec.price)}). Top up di halaman Top Up ARKX Drghi.`)
           }
-          addLog(`[1/3] 💰 Memotong ${formatRp(spec.price)} saldo Dirghi...`, 'info', 'dirghi')
+          addLog(`[1/3] 💰 Memotong ${formatRp(spec.price)} saldo ARKX Drghi...`, 'info', 'dirghi')
           const charge = await chargeDirghiWallet(authToken, spec.id, 1)
           dirghiChargeRef.current = charge.batchId
           dirghiChargeIdRef.current = charge.usageId ?? null
@@ -2059,12 +2059,12 @@ export default function ImageToVideoPage() {
         const chargeBatch = dirghiChargeRef.current
         const chargeId = dirghiChargeIdRef.current
         const rid = `dirghi-${taskId}`
-        addLog(`[2/3] ✅ Job Dirghi dibuat ✓ ${taskId}`, 'success', 'dirghi')
+        addLog(`[2/3] ✅ Job ARKX Drghi dibuat ✓ ${taskId}`, 'success', 'dirghi')
         const monitorAndSave = async () => {
           const { url: videoUrl } = await pollDirghiStatus(taskId, {
             signal: registerGenerationController(ephemeralTaskId!),
             onLog: (msg, level) => addLog(msg, level as any, 'dirghi'),
-            onStatus: (text, pct) => setStatus((s) => ({ ...s, pct, text: `[Dirghi] ${text}` })),
+            onStatus: (text, pct) => setStatus((s) => ({ ...s, pct, text: `[ARKX Drghi] ${text}` })),
           })
           setResults((prev) => prev.includes(videoUrl) ? prev : [videoUrl, ...prev])
           addResult({
@@ -2076,7 +2076,7 @@ export default function ImageToVideoPage() {
           refreshGallery()
           successRef.current = true
           setStatus((s) => ({ ...s, pct: 100, text: 'Selesai!' }))
-          notifyGenerationComplete(currentModel?.label || model, 'Dirghi Studio')
+          notifyGenerationComplete(currentModel?.label || model, 'ARKX Drghi')
           if (logId) logGenerationComplete(logId, { status: 'completed', result_url: videoUrl, duration_ms: Date.now() - startTime })
           dirghiRecoveryRef.current = null
           setDirghiUnresolved(false)
@@ -2089,7 +2089,7 @@ export default function ImageToVideoPage() {
               if (refunded != null) setDirghiWallet((w) => w ? { ...w, balance: refunded } : w)
             }
             if (logId) logGenerationFailed(logId, error.message, Date.now() - startTime)
-            addLog(`Job Dirghi ${taskId} gagal (usage ${chargeId ?? 'admin'}): ${error.message}`, 'error', 'dirghi')
+            addLog(`Job ARKX Drghi ${taskId} gagal (usage ${chargeId ?? 'admin'}): ${error.message}`, 'error', 'dirghi')
           },
         }
         setDirghiUnresolved(true)
@@ -2955,8 +2955,8 @@ export default function ImageToVideoPage() {
           throw new Error(rotation.error || 'Generation failed')
         }
       } else if (provider === 'nexabot') {
-        // ─── NexaBot: REST API (dua model video, default omni_flash) ───
-        addLog(`[1/3] 🚀 Menyiapkan generate NexaBot...`, 'info', 'nexabot')
+        // ─── ARKX Nxbot: REST API (dua model video, default omni_flash) ───
+        addLog(`[1/3] 🚀 Menyiapkan generate ARKX Nxbot...`, 'info', 'nexabot')
         setStatus((s) => ({ ...s, text: 'Menyiapkan...', pct: 5 }))
 
         // Billing user: 1 generate = Rp 150 (otomatis Rp 0 selama Paket Unlimited
@@ -2978,7 +2978,7 @@ export default function ImageToVideoPage() {
           addLog(`[1/3] ⚡ Admin mode — skip saldo`, 'info', 'nexabot')
         }
 
-        // Satu job NexaBot untuk auth tertentu. Dipisah dari pemilihan auth
+        // Satu job ARKX Nxbot untuk auth tertentu. Dipisah dari pemilihan auth
         // supaya jalur kunci server tidak menduplikasi submit/poll/download.
         const runNexabotJob = async (
           apiKey: string | null,
@@ -2992,7 +2992,7 @@ export default function ImageToVideoPage() {
             // runNexabotJobWithSessionFallback() di bawah.
             const sessionMode = !!keyInfo?.cookies
             if (viaMaster) {
-              addLog('🏦 Memakai kunci NexaBot milik server — akses member terverifikasi, tanpa API key pribadi', 'info', 'nexabot')
+              addLog('🏦 Memakai kunci ARKX Nxbot milik server — akses member terverifikasi, tanpa API key pribadi', 'info', 'nexabot')
             } else {
               addLog(sessionMode
                 ? `🍪 Trying session key: ${keyInfo?.name || keyInfo?.id} (Unlimited) → /api/v1/generate`
@@ -3003,10 +3003,10 @@ export default function ImageToVideoPage() {
               submitNexabot, submitNexabotVeo, pollNexabotJob, downloadNexabotResult, saveNexabotResult,
             } = await import('@/lib/nexabot')
             const { fileToBase64 } = await import('@/lib/oneover')
-            // NexaBot tidak punya parameter `model` di API-nya — yang menentukan hasil
+            // ARKX Nxbot tidak punya parameter `model` di API-nya — yang menentukan hasil
             // adalah MODE. Jadi dropdown sekarang berisi mode, bukan nama model palsu.
             const apiModel = currentModel?.apiModel || 't2v'
-            // Mapping param sesuai API resmi NexaBot (/api/v1/modes):
+            // Mapping param sesuai API resmi ARKX Nxbot (/api/v1/modes):
             //  • ratio (t2v/sfv/i2v): 1 = landscape, 2 = portrait
             //  • aspect (img):        1 = 1:1, 2 = 16:9, 5 = 9:16
             let ratioParam: number | undefined
@@ -3037,13 +3037,13 @@ export default function ImageToVideoPage() {
             // Media input (base64 data URI) sesuai aturan tiap mode:
             //  • sfv: 1 gambar start frame · i2v: 1-3 gambar ingredient
             //  • r2v: media[0]=video + 1 gambar opsional (Omni Flash 1.2)
-            //  • NexaBot (t2v): kirim semua gambar/video sebagai media reference
-            // NexaBot: semua gambar input hidup di refFiles (panel input 4 jenis);
+            //  • ARKX Nxbot (t2v): kirim semua gambar/video sebagai media reference
+            // ARKX Nxbot: semua gambar input hidup di refFiles (panel input 4 jenis);
             // imgFile/startFrameFile milik provider lain dan tidak boleh bocor ke sini.
             const imageFiles = refFiles.filter((f) => f.type.startsWith('image/'))
             const videoFile = refFiles.find((f) => f.type.startsWith('video/'))
 
-            // NexaBot: mode = jenis yang dipilih user. Validasi media ketat
+            // ARKX Nxbot: mode = jenis yang dipilih user. Validasi media ketat
             // sesuai docs (media salah = job gagal di upstream setelah antre):
             //   t2v tanpa media · sfv 1 gambar · i2v 1-5 gambar
             //   r2v video:1 + gambar opsional 0-1 · extend 1 video (mp4)
@@ -3069,7 +3069,7 @@ export default function ImageToVideoPage() {
             //   extend = 1 video sumber (mp4) · t2v = tanpa media
             const media: string[] = []
             {
-              // NexaBot: kompres agresif agar payload JSON < 1MB
+              // ARKX Nxbot: kompres agresif agar payload JSON < 1MB
               // (normalizeImage terlalu longgar — bisa 4MB + base64 overhead = 413)
               const { compressForApi } = await import('@/lib/nexabot')
               if (nbMode === 'sfv') {
@@ -3116,8 +3116,8 @@ export default function ImageToVideoPage() {
             // lengkap dengan notifikasi toast + log.
             return await runNexabotJobWithSessionFallback<string>(
               async (auth, via) => {
-                addLog(`[2/3] 🚀 Submitting to NexaBot ${apiModel}${nbDuration ? ` · ${nbDuration} detik` : ''} via ${via}...`, 'info', 'nexabot')
-                setStatus((s) => ({ ...s, text: `Submit NexaBot ${apiModel}...`, pct: 15 }))
+                addLog(`[2/3] 🚀 Submitting to ARKX Nxbot ${apiModel}${nbDuration ? ` · ${nbDuration} detik` : ''} via ${via}...`, 'info', 'nexabot')
+                setStatus((s) => ({ ...s, text: `Submit ARKX Nxbot ${apiModel}...`, pct: 15 }))
 
                 let jobId = ''
                 const isVeo = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
@@ -3147,7 +3147,7 @@ export default function ImageToVideoPage() {
                   // Model non-default (Omni Lama 10s → 'omni_lama'); undefined
                   // untuk Omni Flash sehingga upstream memakai defaultnya.
                   model: currentModel?.upstreamModel,
-                  // Billing NexaBot mengikuti telegram_id (kalau diisi di halaman Providers).
+                  // Billing ARKX Nxbot mengikuti telegram_id (kalau diisi di halaman Providers).
                   // Di mode session field ini diabaikan — akun ditentukan oleh cookie.
                   telegramId: keyInfo?.telegramId,
                 }, auth, {
@@ -3157,21 +3157,21 @@ export default function ImageToVideoPage() {
                   onRetry: ({ attempt, status, delayMs, message }) => {
                     const detik = Math.ceil(delayMs / 1000)
                     addLog(`⏳ ${message} (HTTP ${status}) — submit diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
-                    setStatus((s) => ({ ...s, text: `Mengantre di NexaBot — ${detik}s...`, pct: 15 }))
+                    setStatus((s) => ({ ...s, text: `Mengantre di ARKX Nxbot — ${detik}s...`, pct: 15 }))
                   },
                 }), {
                   // 503 throttle upstream: tunggu sesuai anjuran lalu submit
                   // ulang otomatis — user tidak perlu klik ulang (klik ulang
                   // justru memperbesar window throttle).
                   onThrottle: (waitSeconds) => {
-                    addLog(`⏳ Server gambar NexaBot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn', 'nexabot')
+                    addLog(`⏳ Server gambar ARKX Nxbot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn', 'nexabot')
                     setStatus((s) => ({ ...s, text: `Server gambar sibuk — menunggu ${waitSeconds}s (otomatis)...`, pct: 10 }))
                   },
                 })
-                if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot submit gagal')
+                if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'ARKX Nxbot submit gagal')
                 jobId = submit.jobId
                 addLog(`✅ Task created ✓ id=${jobId.slice(0, 20)}...`, 'success', 'nexabot')
-                setStatus((s) => ({ ...s, text: 'Memproses di NexaBot...', pct: 30 }))
+                setStatus((s) => ({ ...s, text: 'Memproses di ARKX Nxbot...', pct: 30 }))
 
                 const hasilName = `nexabot-${jobId}.mp4`
                 await pollNexabotJob(jobId, auth, (msg) => {
@@ -3186,8 +3186,8 @@ export default function ImageToVideoPage() {
                   // / rate limit) ditunggu dengan backoff, bukan menggagalkan job.
                   onRetry: ({ status, delayMs, message }) => {
                     const seconds = Math.ceil(delayMs / 1000)
-                    addLog(`⏳ NexaBot ${message}${status ? ` (HTTP ${status})` : ''} — coba lagi dalam ${seconds}s...`, 'warn', 'nexabot')
-                    setStatus((s) => ({ ...s, text: `NexaBot sibuk — menunggu ${seconds}s...` }))
+                    addLog(`⏳ ARKX Nxbot ${message}${status ? ` (HTTP ${status})` : ''} — coba lagi dalam ${seconds}s...`, 'warn', 'nexabot')
+                    setStatus((s) => ({ ...s, text: `ARKX Nxbot sibuk — menunggu ${seconds}s...` }))
                   },
                 })
 
@@ -3203,7 +3203,7 @@ export default function ImageToVideoPage() {
                 addLog(`[3/3] ⚠️ Simpan di server gagal (${saved.error}) — fallback unduh + unggah...`, 'warn', 'nexabot')
 
                 const dl = await downloadNexabotResult(jobId, auth, isVeo ? `/veo/download/${jobId}` : undefined)
-                if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'NexaBot download gagal')
+                if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'ARKX Nxbot download gagal')
 
                 let finalUrl = dl.url
                 if (dl.url.startsWith('blob:')) {
@@ -3263,15 +3263,15 @@ export default function ImageToVideoPage() {
           isAdmin: currentUser?.role === 'admin',
         })
         if (!pakaiKunciServer && gratisKarenaPaket) {
-          addLog(`⚠️ Paket aktif tapi kunci NexaBot server belum tersedia (${serverKeyReason || 'tidak diketahui'}) — mencoba API key pribadi`, 'warn', 'nexabot')
+          addLog(`⚠️ Paket aktif tapi kunci ARKX Nxbot server belum tersedia (${serverKeyReason || 'tidak diketahui'}) — mencoba API key pribadi`, 'warn', 'nexabot')
         }
         if (pakaiKunciServer) {
           // Paket menanggung biaya generate ini: biaya upstream dibayar kunci
           // server. API key pribadi member yang kosong tidak boleh menggagalkan
           // generate yang sudah dia bayar lewat paket.
           addLog(hasActiveKey
-            ? '🏦 Paket aktif menanggung biaya upstream — memakai kunci NexaBot milik server (API key pribadi dilewati)'
-            : '🏦 Menjalankan job dengan kunci NexaBot milik server...', 'info', 'nexabot')
+            ? '🏦 Paket aktif menanggung biaya upstream — memakai kunci ARKX Nxbot milik server (API key pribadi dilewati)'
+            : '🏦 Menjalankan job dengan kunci ARKX Nxbot milik server...', 'info', 'nexabot')
           nexabotResult = await runNexabotJob(null, null, true)
         } else if (hasActiveKey) {
           const rotation = await withTokenRotation<string>(
@@ -3292,7 +3292,7 @@ export default function ImageToVideoPage() {
           if (rotation.ok && rotation.result) nexabotResult = rotation.result
           else throw new Error(rotation.error || 'Generation failed')
         } else {
-          throw new Error('NexaBot: tidak ada API key aktif dan kunci server belum tersedia — top up NexaBot dulu atau tambahkan API key di halaman Providers.')
+          throw new Error('ARKX Nxbot: tidak ada API key aktif dan kunci server belum tersedia — top up ARKX Nxbot dulu atau tambahkan API key di halaman Providers.')
         }
 
         if (nexabotResult) {
@@ -3609,9 +3609,9 @@ export default function ImageToVideoPage() {
           dirghiAmbiguousRef.current = true
           setDirghiAmbiguous(true)
           setDirghiUnresolved(true)
-          addLog(`⚠️ Submit Dirghi belum jelas hasilnya; saldo tidak di-refund dan generate ulang diblokir agar tidak dobel: ${err.message}`, 'warn', 'dirghi')
-          addToast('Submit Dirghi belum jelas hasilnya. Jangan generate ulang dulu — hubungi admin.', 'error')
-          setStatus((s) => ({ ...s, show: true, pct: 100, text: 'Submit Dirghi belum jelas hasilnya — jangan generate ulang dulu.' }))
+          addLog(`⚠️ Submit ARKX Drghi belum jelas hasilnya; saldo tidak di-refund dan generate ulang diblokir agar tidak dobel: ${err.message}`, 'warn', 'dirghi')
+          addToast('Submit ARKX Drghi belum jelas hasilnya. Jangan generate ulang dulu — hubungi admin.', 'error')
+          setStatus((s) => ({ ...s, show: true, pct: 100, text: 'Submit ARKX Drghi belum jelas hasilnya — jangan generate ulang dulu.' }))
           return
         }
         if (provider === 'posbot' && posbotRecoveryRef.current) {
@@ -3623,33 +3623,33 @@ export default function ImageToVideoPage() {
           setPosbotUnresolved(false)
         }
         if (activeTaskId) removeActiveTask(activeTaskId)
-        // NexaBot: kembalikan saldo yang sudah dipotong untuk generate ini.
+        // ARKX Nxbot: kembalikan saldo yang sudah dipotong untuk generate ini.
         if (provider === 'nexabot' && nbChargeRef.current && authToken) {
           const refundedBalance = await refundNexabotWallet(authToken, nbChargeRef.current)
           nbChargeRef.current = null
           if (refundedBalance != null) {
-            addLog(`💸 Saldo NexaBot dikembalikan ✓ sisa ${formatRp(refundedBalance)}`, 'warn', 'nexabot')
+            addLog(`💸 Saldo ARKX Nxbot dikembalikan ✓ sisa ${formatRp(refundedBalance)}`, 'warn', 'nexabot')
             setNbWallet((w) => (w ? { ...w, balance: refundedBalance } : w))
           }
         }
-        // Seavi: kembalikan token yang sudah dipotong untuk generate ini.
+        // ARKX SV labs: kembalikan token yang sudah dipotong untuk generate ini.
         if (provider === 'seavi' && seaviChargeRef.current && authToken && !isGenerationStopped(ephemeralTaskId)) {
           const batch = seaviChargeRef.current
           seaviChargeRef.current = null
           const refunded = await refundSeaviWallet(authToken, { batch_id: batch })
           if (refunded != null) {
-            addLog(`💸 Token Seavi dikembalikan ✓ sisa ${refunded} token`, 'warn', 'seavi')
+            addLog(`💸 Token ARKX SV labs dikembalikan ✓ sisa ${refunded} token`, 'warn', 'seavi')
             setSeaviTokens(refunded)
           }
         }
-        // PosBot: kembalikan saldo Rupiah yang dipotong aplikasi bila generate
-        // gagal. (Upstream PosBot juga me-refund saldo_gross miliknya sendiri.)
+        // ARKX PSbot: kembalikan saldo Rupiah yang dipotong aplikasi bila generate
+        // gagal. (Upstream ARKX PSbot juga me-refund saldo_gross miliknya sendiri.)
         if (provider === 'posbot' && posbotChargeRef.current && authToken && !isGenerationStopped(ephemeralTaskId)) {
           const batch = posbotChargeRef.current
           posbotChargeRef.current = null
           const refunded = await refundPosbotWallet(authToken, { batch_id: batch })
           if (refunded != null) {
-            addLog(`💸 Saldo PosBot dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn', 'posbot')
+            addLog(`💸 Saldo ARKX PSbot dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn', 'posbot')
             setPosbotWallet((w) => (w ? { ...w, balance: refunded } : w))
           }
         }
@@ -3660,7 +3660,7 @@ export default function ImageToVideoPage() {
           dirghiChargeIdRef.current = null
           const refunded = await refundDirghiWallet(authToken, { batch_id: batch })
           if (refunded != null) {
-            addLog(`💸 Saldo Dirghi dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn', 'dirghi')
+            addLog(`💸 Saldo ARKX Drghi dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn', 'dirghi')
             setDirghiWallet((w) => (w ? { ...w, balance: refunded } : w))
           }
         }
@@ -3724,7 +3724,7 @@ export default function ImageToVideoPage() {
     }
   }
 
-  // Ditampilkan di kartu provider NexaBot (lihat nexabotPathPill).
+  // Ditampilkan di kartu provider ARKX Nxbot (lihat nexabotPathPill).
   const nexabotPill = nexabotPathPill(keys.nexabot, nexabotSession, nexabotChecking, nbWallet?.server_key)
 
   // Hanya provider di I2V_PROVIDER_IDS yang tampil sebagai kartu; sisanya
@@ -3749,7 +3749,7 @@ export default function ImageToVideoPage() {
           <span className="text-base leading-none">💡</span>
           <p className="text-xs leading-relaxed text-muted-foreground">
             <b className="text-foreground">Baru pertama kali?</b> Pilih <b className="text-foreground">💜 CreatePulse</b> — sudah diatur admin, jadi tidak perlu API key.
-            <b className="text-foreground"> NexaBot</b>, <b className="text-foreground">Seavi Labs</b>,  <b className="text-foreground">PosBot</b>, dan <b className="text-foreground">Dirghi Studio</b> juga bisa dipakai tanpa API key kalau saldo/token layanan itu sudah diisi.
+            <b className="text-foreground"> ARKX Nxbot</b>, <b className="text-foreground">ARKX SV labs</b>,  <b className="text-foreground">ARKX PSbot</b>, dan <b className="text-foreground">ARKX Drghi</b> juga bisa dipakai tanpa API key kalau saldo/token layanan itu sudah diisi.
             Layanan lain perlu API key yang ditambahkan di menu <Link to="/providers" className="font-medium text-primary hover:underline">Providers</Link>.
           </p>
         </div>
@@ -3885,12 +3885,12 @@ export default function ImageToVideoPage() {
           </div>
         )}
 
-        {/* NexaBot Pricing Info — saldo Rp 150/generate atau Paket Unlimited */}
+        {/* ARKX Nxbot Pricing Info — saldo Rp 150/generate atau Paket Unlimited */}
         {provider === 'nexabot' && (
           <div className="mt-3 p-3 rounded-xl border border-primary/20 bg-primary/5">
             <div className="flex items-center justify-between mb-2">
               <div className="text-xs font-medium text-primary">
-                ⚡ NexaBot {user?.role === 'admin' ? '(Admin — Free)' : `— ${formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate`}
+                ⚡ ARKX Nxbot {user?.role === 'admin' ? '(Admin — Free)' : `— ${formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate`}
               </div>
               {nbWallet?.unlimited.active ? (
                 <Badge variant="success">
@@ -3926,19 +3926,19 @@ export default function ImageToVideoPage() {
             {user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK) && (
               <div className="mt-2 text-[11px]">
                 <a href="/topup/nexabot" className="text-primary hover:underline font-medium">
-                  Top Up Saldo NexaBot →
+                  Top Up Saldo ARKX Nxbot →
                 </a>
               </div>
             )}
           </div>
         )}
 
-        {/* Seavi Pricing Info — wallet token (1 token = Rp 1.700) */}
+        {/* ARKX SV labs Pricing Info — wallet token (1 token = Rp 1.700) */}
         {provider === 'seavi' && (
           <div className="mt-3 p-3 rounded-xl border border-primary/20 bg-primary/5">
             <div className="flex items-center justify-between mb-2">
               <div className="text-xs font-medium text-primary">
-                🌌 Seavi {user?.role === 'admin' ? '(Admin — Free)' : `— ${seaviSpec ? `${seaviSpec.tokens} token` : '1 token'}/generate`}
+                🌌 ARKX SV labs {user?.role === 'admin' ? '(Admin — Free)' : `— ${seaviSpec ? `${seaviSpec.tokens} token` : '1 token'}/generate`}
               </div>
               {user?.role !== 'admin' && authToken && (
                 <div className="text-xs">
@@ -3949,7 +3949,7 @@ export default function ImageToVideoPage() {
               )}
             </div>
             <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
-              <div>Semua model Seavi: <b className="text-foreground">1 token per generate</b></div>
+              <div>Semua model ARKX SV labs: <b className="text-foreground">1 token per generate</b></div>
               {user?.role !== 'admin' && <div>Failed generations: <b className="text-emerald-500">auto-refunded</b></div>}
             </div>
             {user?.role !== 'admin' && authToken && (seaviTokens ?? 0) < (seaviSpec?.tokens ?? 1) && (
@@ -4040,7 +4040,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isDirghi ? (
               <Section
-                title="🖼️ Media Input Dirghi Studio"
+                title="🖼️ Media Input ARKX Drghi"
                 sub={`${dirghiModeSpec?.label || 'Video'} · ${dirghiImageMax === 0 ? 'tanpa foto' : `${dirghiImageMin}-${dirghiImageMax} foto`}${dirghiVideoMax > 0 ? ` · ${dirghiVideoRequired ? '1' : `0-${dirghiVideoMax}`} video referensi` : ''} · saldo ${formatRp(dirghiWallet?.balance ?? 0)}`}
               >
                 {dirghiSpec && dirghiSpec.modes.length > 1 && (
@@ -4116,8 +4116,8 @@ export default function ImageToVideoPage() {
                   </div>
                 )}
                 <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                  <span>Saldo Dirghi: <b className="text-foreground">{formatRp(dirghiWallet?.balance ?? 0)}</b></span>
-                  <Link to="/topup/dirghi" className="font-medium text-primary hover:underline">Top Up Dirghi →</Link>
+                  <span>Saldo ARKX Drghi: <b className="text-foreground">{formatRp(dirghiWallet?.balance ?? 0)}</b></span>
+                  <Link to="/topup/dirghi" className="font-medium text-primary hover:underline">Top Up ARKX Drghi →</Link>
                 </div>
                 {dirghiServerReason && <div className="mt-2 text-[11px] text-amber-500">{dirghiServerReason}</div>}
               </Section>
@@ -4250,9 +4250,9 @@ export default function ImageToVideoPage() {
                 {universeAiServerReason && <div className="mt-2 text-[11px] text-amber-500">{universeAiServerReason}</div>}
               </Section>
             ) : isPosbot ? (
-              /* PosBot: input mengikuti matriks mode model (T2V/I2V/SFV/F2F/R2V/V2V) */
+              /* ARKX PSbot: input mengikuti matriks mode model (T2V/I2V/SFV/F2F/R2V/V2V) */
               <Section
-                title="🖼️ Media Input PosBot"
+                title="🖼️ Media Input ARKX PSbot"
                 sub={`Mode: ${posbotModeSummary(posbotSpec!)}${posbotImageMax > 0
                   ? ` · ${posbotImageMax === 1 ? '1 gambar' : `${posbotImageMin}-${posbotImageMax} gambar`}`
                   : ' · tanpa gambar'}${posbotVideoOk ? ` · video referensi ${posbotSpec?.videoOptional ? 'opsional' : 'wajib'}` : ''}`}
@@ -4331,7 +4331,7 @@ export default function ImageToVideoPage() {
                 )}
               </Section>
             ) : isNb ? (
-              /* NexaBot: input mengikuti 4 jenis video-generator */
+              /* ARKX Nxbot: input mengikuti 4 jenis video-generator */
               <Section title="🖼️ Gambar / Video Input" sub={
                 isNbVeo ? (nbApiModel === 'veo_i2v' ? 'Veo 3.1 Image to Video — 1-3 gambar' : 'Veo 3.1 Text to Video — tanpa input media')
                 : isNbT2V ? 'Text to Video — tanpa input media'
@@ -4401,7 +4401,7 @@ export default function ImageToVideoPage() {
                 )}
               </Section>
             ) : isSeavi ? (
-              /* Seavi: gambar multi + video referensi mengikuti model */
+              /* ARKX SV labs: gambar multi + video referensi mengikuti model */
               <Section title="🖼️ Media Input" sub={`Gambar: ${seaviImageMax === 0 ? 'tidak dipakai' : seaviImageMax === 1 ? '1 (wajib)' : `${seaviSpec?.imageMin ?? 0}-${seaviImageMax} (sesuai model)`}${seaviVideoMode !== 'none' ? ' · Video referensi didukung' : ''}`}>
                 <input ref={inputRef} type="file" accept="image/*" multiple={(seaviImageMax ?? 0) > 1} hidden onChange={(e) => handleSeaviImagesChange(e.target.files)} />
                 {nbImageUrls.length > 0 ? (
@@ -4708,11 +4708,11 @@ export default function ImageToVideoPage() {
                  )}
                  {dirghiUnresolved && dirghiRecoveryRef.current && (
                    <Button size="sm" className="w-full mt-3" disabled={generating} onClick={resumeDirghi}>
-                     Lanjutkan pengecekan Dirghi — tanpa generate ulang
+                     Lanjutkan pengecekan ARKX Drghi — tanpa generate ulang
                    </Button>
                  )}
                  {dirghiAmbiguous && (
-                   <div className="mt-3 text-xs text-amber-500">Submit Dirghi belum jelas hasilnya. Generate ulang diblokir agar tidak dobel; hubungi admin untuk cek task/saldo.</div>
+                   <div className="mt-3 text-xs text-amber-500">Submit ARKX Drghi belum jelas hasilnya. Generate ulang diblokir agar tidak dobel; hubungi admin untuk cek task/saldo.</div>
                  )}
                  {!posbotUnresolved && !dirghiUnresolved && !generating && status.pct === 100 && results.length > 0 && (
                    <Button

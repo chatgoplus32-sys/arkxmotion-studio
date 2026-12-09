@@ -112,13 +112,13 @@ function extractMfTokens(text: string): string[] {
 }
 
 function topupCta(provider: string): { route: string; label: string } {  if (provider === 'createpulse') return { route: '/topup/createpulse', label: 'Topup CreatePulse' }
-  if (provider === 'seavi') return { route: '/topup/seavi', label: 'Topup Seavi' }
-  if (provider === 'posbot') return { route: '/topup/posbot', label: 'Topup PosBot' }
-  if (provider === 'dirghi') return { route: '/topup/dirghi', label: 'Topup Dirghi Studio' }
+  if (provider === 'seavi') return { route: '/topup/seavi', label: 'Topup ARKX SV labs' }
+  if (provider === 'posbot') return { route: '/topup/posbot', label: 'Topup ARKX PSbot' }
+  if (provider === 'dirghi') return { route: '/topup/dirghi', label: 'Topup ARKX Drghi' }
   if (provider === 'universeai') return { route: '/topup/universeai', label: 'Topup ARKX Studio' }
   if (provider === 'runninghub') return { route: '/topup/kie', label: 'Top Up Kie AI (pengganti RunningHub)' }
   if (provider === 'clipper') return { route: '/topup/clipper', label: 'Topup Clipper' }
-  if (provider === 'nexabot') return { route: '/topup/nexabot', label: 'Topup NexaBot' }
+  if (provider === 'nexabot') return { route: '/topup/nexabot', label: 'Topup ARKX Nxbot' }
   return { route: `/topup/manual?provider=${encodeURIComponent(provider)}`, label: 'Topup Manual' }
 }
 
@@ -136,14 +136,14 @@ const PROVIDER_LIST = [
   { key: 'firefly', label: 'Adobe Firefly', desc: 'Video generation (Veo 3.1, Firefly Video) via firefly.adobe.com — Adobe IMS Bearer token.' },
   { key: 'genspark', label: 'Genspark AI', desc: 'Kling V3 Motion Control + 14 video models (Veo, Sora, Hailuo, PixVerse) via genspark.ai Tool API — API key (gsk-...).' },
   { key: 'riverside', label: 'Riverside', desc: 'Riverside Business API — Professional video/audio recording, editing, and production platform.' },
-  { key: 'seavi', label: 'Seavi Labs', desc: 'Video & image generation (Seedance 2.5 Multi, Kling 3, Motion Control) via api.seavilabs.site — API key (sea-...), saldo token bersama.' },
-  { key: 'nexabot', label: 'NexaBot', desc: 'NexaBot AI via nexabot.id – dua model video: Omni Flash 1.2, Omni Lama 10s. Member cukup top up saldo atau Paket Unlimited; generate memakai kunci server, tanpa API key.' },
+  { key: 'seavi', label: 'ARKX SV labs', desc: 'Video & image generation (Seedance 2.5 Multi, Kling 3, Motion Control) via api.seavilabs.site — API key (sea-...), saldo token bersama.' },
+  { key: 'nexabot', label: 'ARKX Nxbot', desc: 'ARKX Nxbot AI via nexabot.id – dua model video: Omni Flash 1.2, Omni Lama 10s. Member cukup top up saldo atau Paket Unlimited; generate memakai kunci server, tanpa API key.' },
   { key: 'markastools', label: 'MarkasTools', desc: 'MarkasTools via ai.markastools.id — Motion Control MarkasFlow. Token akun MF- (MarkasKeyTool) didaftarkan sebagai akun "Markasflow", lalu dipakai otomatis (rotasi oleh MarkasTools). Butuh langganan MarkasTools + cookie session.' },
   { key: 'freebeat', label: 'Freebeat AI', desc: '31 model gambar (Nano Banana 2, Z-Image Turbo, Kling Image V3, Qwen, Wan, Seedream, Flux, GPT-Image) via freebeat.ai — API key dari profil akun, kredit dipotong langsung di akun freebeat.' },
-  { key: 'posbot', label: 'PosBot', desc: 'PosBot Developer API v1 — 55+ model AI: gambar, video T2V/I2V/R2V, motion control, lipsync, TTS & musik. Saldo Rupiah dipotong per generate, job gagal direfund 100% otomatis.' },
+  { key: 'posbot', label: 'ARKX PSbot', desc: 'ARKX PSbot Developer API v1 — 55+ model AI: gambar, video T2V/I2V/R2V, motion control, lipsync, TTS & musik. Saldo Rupiah dipotong per generate, job gagal direfund 100% otomatis.' },
   { key: 'weavy', label: 'Weavy', desc: 'AI video generation platform (Kling, Sora, dan lainnya) — paste JWT token atau API key Weavy.' },
   { key: 'omni', label: 'Omni (Google Gemini)', desc: 'Omni (omni-1.2-flash) via freebeat.ai — generate video 15 detik dari teks. Kredit dipotong langsung di akun freebeat.' },
-  { key: 'dirghi', label: 'Dirghi Studio', desc: 'Kling Motion Control, Grok, Wan 3.0, Wan Ref, dan MiniMax H3 — hanya model Ready. API key diatur admin; member top up saldo Rupiah.' },
+  { key: 'dirghi', label: 'ARKX Drghi', desc: 'Kling Motion Control, Grok, Wan 3.0, Wan Ref, dan MiniMax H3 — hanya model Ready. API key diatur admin; member top up saldo Rupiah.' },
   { key: 'universeai', label: 'ARKX Studio', desc: 'Seedance 2.5, Wan 3.0, Kling 4, OmniFlash 1.2 & MuseAI via api.universeai.id — API key diatur admin; member top up saldo Rupiah per combo durasi/resolusi.' },
   { key: 'kie', label: 'Kie AI', desc: 'Kling 3.0 & 2.6 Motion Control via api.kie.ai — top up saldo Kie AI lalu generate pakai token master dari pool operator, atau pakai API key milik member (tagihan mengikuti akun Kie AI).' },
 ] as const
@@ -173,11 +173,11 @@ const VISIBLE_PROVIDER_LIST = PROVIDER_LIST.filter(
 const DEFAULT_PROVIDER = VISIBLE_PROVIDER_LIST[0]?.key || 'brain'
 
 const SERVER_KEY_PROVIDERS: Record<string, { label: string; route: string; cost: string; toolRoute?: string; toolLabel?: string }> = {
-  nexabot: { label: 'NexaBot', route: '/topup/nexabot', cost: '' },
-  seavi: { label: 'Seavi', route: '/topup/seavi', cost: 'Biaya tiap generate dipotong dari saldo Seavi sesuai model yang dipilih.' },
-  posbot: { label: 'PosBot', route: '/topup/posbot', cost: 'Biaya tiap generate dipotong dari saldo PosBot sesuai model yang dipilih; job gagal direfund otomatis.' },
+  nexabot: { label: 'ARKX Nxbot', route: '/topup/nexabot', cost: '' },
+  seavi: { label: 'ARKX SV labs', route: '/topup/seavi', cost: 'Biaya tiap generate dipotong dari saldo ARKX SV labs sesuai model yang dipilih.' },
+  posbot: { label: 'ARKX PSbot', route: '/topup/posbot', cost: 'Biaya tiap generate dipotong dari saldo ARKX PSbot sesuai model yang dipilih; job gagal direfund otomatis.' },
   runninghub: { label: 'RunningHub', route: '/topup/kie', cost: 'Top up RunningHub dihentikan sementara — provider sudah tidak aktif (KOID). Saldo lama dimigrasi ke Kie AI; top up & generate dilanjutkan di Kie AI (Rp 1.500/generate).' },
-  dirghi: { label: 'Dirghi Studio', route: '/topup/dirghi', cost: 'Motion Control Rp1.500/generate; model lain mengikuti tarif kredit provider × Rp1.000. Job gagal direfund otomatis.' },
+  dirghi: { label: 'ARKX Drghi', route: '/topup/dirghi', cost: 'Motion Control Rp1.500/generate; model lain mengikuti tarif kredit provider × Rp1.000. Job gagal direfund otomatis.' },
   universeai: { label: 'ARKX Studio', route: '/topup/universeai', cost: 'Harga per combo model/durasi/resolusi (mis. OmniFlash Rp540, Seedance mulai Rp6.750). Job gagal direfund otomatis.' },
   clipper: { label: 'Clipper', route: '/topup/clipper', cost: 'Analisis link gratis. Tiap render klip dipotong Rp 700/klip dari saldo Clipper member atau gratis selama Paket Unlimited Harian aktif. Admin memakai saldo server Rp 200/klip. Render gagal direfund otomatis.', toolRoute: '/tools/clipper', toolLabel: 'Buka Tool Clipper' },
 }
@@ -194,12 +194,12 @@ const TOKEN_GUIDE: Record<string, {
     urlLabel: 'api.posbot.web.id',
     prefix: 'pb_live_…',
     steps: [
-      { text: 'Buka bot Telegram resmi PosBot, lalu masuk ke menu "Developer API".' },
+      { text: 'Buka bot Telegram resmi ARKX PSbot, lalu masuk ke menu "Developer API".' },
       { text: 'Buat API key baru — nilainya berawalan pb_live_…' },
       { text: 'Paste ke textarea di sebelah. Satu baris = satu kunci; tambah beberapa untuk rotasi otomatis saat saldo habis.' },
-      { text: 'Generate memotong Saldo Generate (Rupiah) di akun PosBot Anda; job gagal direfund 100% otomatis.' },
+      { text: 'Generate memotong Saldo Generate (Rupiah) di akun ARKX PSbot Anda; job gagal direfund 100% otomatis.' },
     ],
-    tip: 'Status operasional tiap model (active / maintenance / disabled) dibaca langsung dari PosBot dan tampil di halaman generate.',
+    tip: 'Status operasional tiap model (active / maintenance / disabled) dibaca langsung dari ARKX PSbot dan tampil di halaman generate.',
   },
   brain: {
     url: 'https://aistudio.google.com/api-keys',
@@ -388,7 +388,7 @@ const TOKEN_GUIDE: Record<string, {
       { text: 'Buat API key baru (format: sea-...) → copy.' },
       { text: 'Paste ke input di samping → klik Cek Token untuk melihat saldo token.' },
     ],
-    tip: 'Seavi memakai saldo token bersama (shared pool): 1-2 token per generate, refund otomatis bila job gagal. Rate limit 5 request/menit (polling status tidak dihitung).',
+    tip: 'ARKX SV labs memakai saldo token bersama (shared pool): 1-2 token per generate, refund otomatis bila job gagal. Rate limit 5 request/menit (polling status tidak dihitung).',
   },
   nexabot: {
     url: 'https://nexabot.id',
@@ -400,7 +400,7 @@ const TOKEN_GUIDE: Record<string, {
       { text: 'Copy API key (format: nxb_...) → paste ke input di samping.' },
       { text: 'Top up saldo minimal 0.2 credits di menu Top Up (cukup untuk satu video termurah; hanya untuk mode API key).' },
     ],
-    tip: 'NexaBot punya dua model video: omni_flash (Omni Flash 1.2, 0,3 cr/video) dan omni_lama (Omni Lama 10s — mode t2v/sfv, durasi tetap 10 detik, 0,2 cr/video). Tipe video ditentukan dari input (teks / gambar / video referensi) lewat parameter mode. ADA DUA JALUR: (a) SESSION COOKIE dari login web dikirim ke /api/v1/generate — kalau akun yang login punya paket Unlimited, generate TIDAK dipotong kredit; (b) API KEY (nxb_...) lewat /api/v1/api — selalu pay-as-you-go (0,15 cr/request non-video) walau Unlimited aktif. Kalau key punya cookie, app otomatis memakai jalur session. Cookie bisa kedaluwarsa: kalau muncul error session, login ulang di nexabot.id dan paste cookie baru. CATATAN BIAYA: GPT Image 2,5 selalu 0,1 cr/gambar walau plan apa pun aktif; lewat jalur API key, hanya plan "API Unlimited" yang membebaskan generate video.',
+    tip: 'ARKX Nxbot punya dua model video: omni_flash (Omni Flash 1.2, 0,3 cr/video) dan omni_lama (Omni Lama 10s — mode t2v/sfv, durasi tetap 10 detik, 0,2 cr/video). Tipe video ditentukan dari input (teks / gambar / video referensi) lewat parameter mode. ADA DUA JALUR: (a) SESSION COOKIE dari login web dikirim ke /api/v1/generate — kalau akun yang login punya paket Unlimited, generate TIDAK dipotong kredit; (b) API KEY (nxb_...) lewat /api/v1/api — selalu pay-as-you-go (0,15 cr/request non-video) walau Unlimited aktif. Kalau key punya cookie, app otomatis memakai jalur session. Cookie bisa kedaluwarsa: kalau muncul error session, login ulang di nexabot.id dan paste cookie baru. CATATAN BIAYA: GPT Image 2,5 selalu 0,1 cr/gambar walau plan apa pun aktif; lewat jalur API key, hanya plan "API Unlimited" yang membebaskan generate video.',
   },
   markastools: {
     url: 'https://ai.markastools.id',
@@ -464,7 +464,7 @@ function formatAgo(ts: number): string {
   return `${Math.floor(h / 24)} hari lalu`
 }
 
-/** NexaBot: input berupa blob cURL/JSON (satu key), bukan daftar 1-key-per-baris. */
+/** ARKX Nxbot: input berupa blob cURL/JSON (satu key), bukan daftar 1-key-per-baris. */
 function nexabotInputIsBlob(text: string): boolean {
   return /(^|\s)curl\b/i.test(text)
     || /x-api-key\s*[:=]/i.test(text)
@@ -559,7 +559,7 @@ function GensparkCookiesInput({ providerKeys, setKeyCookies }: {
   )
 }
 
-// NexaBot Session Cookies Input — mode login web (cookie) supaya generate lewat
+// ARKX Nxbot Session Cookies Input — mode login web (cookie) supaya generate lewat
 // /api/v1/generate menghormati paket Unlimited (tidak dipotong kredit; jalur API
 // memotong 0,3 cr/video Omni Flash 1.2 / 0,2 cr Omni Lama 10s).
 function NexabotSessionInput({ providerKeys, addKey, setKeyCookies }: {
@@ -630,10 +630,10 @@ function NexabotSessionInput({ providerKeys, addKey, setKeyCookies }: {
     <div className="mt-3 rounded-md border border-[#00D4AA]/30 bg-[#00D4AA]/10 p-3">
       <div className="text-[12px] font-semibold text-[#00D4AA] mb-1.5">🍪 Session Login Unlimited (cookie)</div>
       <div className="text-[11px] text-[#a0a0a0] mb-2 leading-relaxed">
-        <b className="text-[#00D4AA]">Cara termudah:</b> install extension <b>NexaBot</b> di halaman <b>Plugins</b>, buka nexabot.id &amp; login — cookie sesi (termasuk <b>HttpOnly</b>) otomatis terkirim ke panel ini, tanpa copy-paste. Extension mengambil izin sync dari tab app yang sudah login, jadi di app yang dideploy cukup pastikan tab app ini tetap terbuka. Kasus manual: Login <a href="https://nexabot.id" target="_blank" className="text-[#00D4AA] underline">nexabot.id</a> (akun paket Unlimited) → DevTools (F12) → tab <b>Network</b> → klik request apa pun ke nexabot.id → klik kanan → <b>Copy → Copy as cURL (bash)</b>.
+        <b className="text-[#00D4AA]">Cara termudah:</b> install extension <b>ARKX Nxbot</b> di halaman <b>Plugins</b>, buka nexabot.id &amp; login — cookie sesi (termasuk <b>HttpOnly</b>) otomatis terkirim ke panel ini, tanpa copy-paste. Extension mengambil izin sync dari tab app yang sudah login, jadi di app yang dideploy cukup pastikan tab app ini tetap terbuka. Kasus manual: Login <a href="https://nexabot.id" target="_blank" className="text-[#00D4AA] underline">nexabot.id</a> (akun paket Unlimited) → DevTools (F12) → tab <b>Network</b> → klik request apa pun ke nexabot.id → klik kanan → <b>Copy → Copy as cURL (bash)</b>.
         <code className="block mt-1 bg-black/40 rounded p-1.5 text-[10px] font-mono text-[#00D4AA] break-all">curl 'https://nexabot.id/api/v1/credits' -H 'cookie: …'</code>
         Paste hasilnya di bawah — app mengambil header <span className="font-mono">Cookie</span> otomatis. Generate lalu lewat <span className="font-mono">/api/v1/generate</span> tanpa potong kredit.
-        <div className="mt-1 text-[10px] text-amber-300/85">⚠ <span className="font-mono">document.cookie</span> sering tidak cukup: cookie sesi biasanya <b>HttpOnly</b> sehingga tidak muncul di Console. Extension NexaBot membaca cookie itu lewat API <span className="font-mono">chrome.cookies</span>; kalau belum pakai extension, gunakan <b>Copy as cURL</b>.</div>
+        <div className="mt-1 text-[10px] text-amber-300/85">⚠ <span className="font-mono">document.cookie</span> sering tidak cukup: cookie sesi biasanya <b>HttpOnly</b> sehingga tidak muncul di Console. Extension ARKX Nxbot membaca cookie itu lewat API <span className="font-mono">chrome.cookies</span>; kalau belum pakai extension, gunakan <b>Copy as cURL</b>.</div>
       </div>
       <div className="flex gap-2">
         <input
@@ -1003,7 +1003,7 @@ function MarkastoolsSessionInput({ providerKeys, addKey, setKeyCookies, bulkText
   )
 }
 
-// NexaBot Telegram ID Input — NexaBot menagihkan biaya API (`credit_cost`, 0,3
+// ARKX Nxbot Telegram ID Input — ARKX Nxbot menagihkan biaya API (`credit_cost`, 0,3
 // cr/video Omni Flash 1.2 dst.) ke `telegram_id` yang dikirim saat submit (docs:
 // "user id for credit billing").
 // Paket Unlimited (1 Hari/2 Hari/…) terikat ke akun Telegram, jadi kalau paket
@@ -1083,7 +1083,7 @@ function NexabotTelegramInput({ providerKeys, setKeyTelegramId }: {
         </div>
       )}
       <div className="text-[10.5px] text-[#a0a0a0] leading-relaxed">
-        NexaBot memotong <span className="text-[#00d4ff]">0,3 cr/video (Omni Flash 1.2)</span> · 0,2 cr/video (Omni Lama 10s) · 0,15 cr/request (non-video) · 0,1 cr/gambar (GPT Image) dari saldo akun Telegram pemilik API key ini — biaya ini dipotong oleh NexaBot, bukan oleh ARKXMotion. Kalau paket Unlimited kamu ada di akun Telegram lain, isi ID-nya di sini agar request ditagihkan ke akun itu.
+        ARKX Nxbot memotong <span className="text-[#00d4ff]">0,3 cr/video (Omni Flash 1.2)</span> · 0,2 cr/video (Omni Lama 10s) · 0,15 cr/request (non-video) · 0,1 cr/gambar (GPT Image) dari saldo akun Telegram pemilik API key ini — biaya ini dipotong oleh ARKX Nxbot, bukan oleh ARKXMotion. Kalau paket Unlimited kamu ada di akun Telegram lain, isi ID-nya di sini agar request ditagihkan ke akun itu.
       </div>
     </div>
   )
@@ -1283,7 +1283,7 @@ export default function ProvidersPage() {
   const checkKeyRef = useRef<((key: string) => Promise<any>) | null>(null)
 
   const handleAddKey = useCallback(() => {
-    // NexaBot: hasil “Copy as cURL” multi-baris harus dibaca sebagai SATU key —
+    // ARKX Nxbot: hasil “Copy as cURL” multi-baris harus dibaca sebagai SATU key —
     // jangan dipecah per baris (dulu pecah → header invalid & cek saldo hang).
     // Bulk (1 key per baris) tetap didukung.
     const nexabotBlob = selectedProvider === 'nexabot' && nexabotInputIsBlob(inputValue)
@@ -1301,7 +1301,7 @@ export default function ProvidersPage() {
     if (lines.length === 0) {
       if (selectedProvider === 'nexabot') {
         setSummaryPayload({
-          title: 'Key NexaBot tidak dikenali',
+          title: 'Key ARKX Nxbot tidak dikenali',
           rows: [{ label: 'Status', value: 'Ditolak', tone: 'bad' }],
           footer: 'Field ini untuk API key (nxb_…). Kalau yang kamu tempel adalah cURL berisi cookie, gunakan panel “Session Login Unlimited (cookie)” di bawah.',
         })
@@ -1427,7 +1427,7 @@ export default function ProvidersPage() {
 
     lines.forEach(line => {
       let cleanKey = line.replace(/^[•\-*\s]+|[•\-*\s]+$/g, '').trim()
-      // NexaBot: ambil API key dari cURL/JSON & buang nilai kotor.
+      // ARKX Nxbot: ambil API key dari cURL/JSON & buang nilai kotor.
       if (selectedProvider === 'nexabot') {
         cleanKey = parseNexabotApiKeyInput(cleanKey)
       }
@@ -1955,13 +1955,13 @@ export default function ProvidersPage() {
           if (!s.ok) {
             // 404 = endpoint belum ada di server (backend lama), bukan cookie invalid.
             const notFound = /404|tidak ditemukan/i.test(s.error || '')
-            // 429/504/timeout dari gateway NexaBot BUKAN tanda cookie mati. Dulu
+            // 429/504/timeout dari gateway ARKX Nxbot BUKAN tanda cookie mati. Dulu
             // hiccup ini dicap 'invalid', jadi sesi Unlimited yang sehat ikut
             // dicabut, user diminta login ulang, dan key-nya dilewati precheck.
             if (s.transient) {
               return {
                 state: 'limited',
-                detail: s.error || 'Server NexaBot tidak merespons (timeout gateway) — coba cek lagi sebentar lagi',
+                detail: s.error || 'Server ARKX Nxbot tidak merespons (timeout gateway) — coba cek lagi sebentar lagi',
               }
             }
             return {
@@ -1990,15 +1990,15 @@ export default function ProvidersPage() {
         const { checkNexabotBalance } = await import('@/lib/nexabot')
         const result = await checkNexabotBalance(key, { timeoutMs: NEXABOT_CHECK_TIMEOUT_MS })
         if (!result.ok) {
-          // Timeout/504 = NexaBot (atau jaringannya) yang lambat, bukan key-nya.
+          // Timeout/504 = ARKX Nxbot (atau jaringannya) yang lambat, bukan key-nya.
           // Tandai rate-limited supaya key tidak dicap mati dan tetap dipakai.
           if (result.transient) {
-            return { state: 'limited', detail: result.error || 'Server NexaBot tidak merespons (timeout gateway) — coba cek lagi sebentar lagi' }
+            return { state: 'limited', detail: result.error || 'Server ARKX Nxbot tidak merespons (timeout gateway) — coba cek lagi sebentar lagi' }
           }
           if (/tidak valid|invalid|unauthorized|forbidden|401|403/i.test(result.error || '')) {
-            return { state: 'invalid', detail: result.error || 'API key NexaBot tidak valid' }
+            return { state: 'invalid', detail: result.error || 'API key ARKX Nxbot tidak valid' }
           }
-          return { state: 'failed', detail: result.error || 'Gagal cek saldo NexaBot' }
+          return { state: 'failed', detail: result.error || 'Gagal cek saldo ARKX Nxbot' }
         }
         const bal = result.balance
         const cost = result.creditCost
@@ -2008,7 +2008,7 @@ export default function ProvidersPage() {
         }
         return { state: 'empty', balance: 0, detail: `Credit: ${bal ?? 0} cr — habis` }
       } catch (err: any) {
-        return { state: 'failed', detail: err.message || 'Error checking NexaBot API key' }
+        return { state: 'failed', detail: err.message || 'Error checking ARKX Nxbot API key' }
       }
     }
     if (selectedProvider === 'magnific') {
@@ -2062,13 +2062,13 @@ export default function ProvidersPage() {
             const label = `Rp ${bal.toLocaleString('id-ID')}`
             return bal > 0
               ? { state: 'active', balance: bal, detail: `Saldo: ${label}` }
-              : { state: 'empty', balance: 0, detail: 'Saldo Rp 0 — isi ulang lewat bot PosBot' }
+              : { state: 'empty', balance: 0, detail: 'Saldo Rp 0 — isi ulang lewat bot ARKX PSbot' }
           }
           return { state: 'active', detail: 'Kunci valid' }
         }
         const msg = String(result.error || '')
         if (/401|403|unauthor|invalid|tidak valid/i.test(msg)) return { state: 'invalid', detail: msg }
-        return { state: 'unknown', detail: msg || 'Gagal cek saldo PosBot' }
+        return { state: 'unknown', detail: msg || 'Gagal cek saldo ARKX PSbot' }
       } catch {
         return { state: 'failed', detail: 'Error checking token' }
       }
@@ -2078,12 +2078,12 @@ export default function ProvidersPage() {
         const result = await fetchDirghiBalance()
         if (result.ok) {
           return result.creditsAvailable === false
-            ? { state: 'empty', balance: 0, detail: 'Kredit server Dirghi habis — hubungi admin' }
-            : { state: 'active', detail: 'Server Dirghi aktif' }
+            ? { state: 'empty', balance: 0, detail: 'Kredit server ARKX Drghi habis — hubungi admin' }
+            : { state: 'active', detail: 'Server ARKX Drghi aktif' }
         }
-        return { state: 'unknown', detail: result.error || 'Gagal cek saldo Dirghi Studio' }
+        return { state: 'unknown', detail: result.error || 'Gagal cek saldo ARKX Drghi' }
       } catch {
-        return { state: 'failed', detail: 'Error checking Dirghi Studio' }
+        return { state: 'failed', detail: 'Error checking ARKX Drghi' }
       }
     }
     if (selectedProvider === 'universeai') {
@@ -2359,7 +2359,7 @@ export default function ProvidersPage() {
     setChecking(true)
     const newStatusMap: typeof statusMap = {}
     const providerKeys = keys[selectedProvider as ProviderId] || []
-    // NexaBot /credit & /credits menggantung kalau ditembak paralel (log
+    // ARKX Nxbot /credit & /credits menggantung kalau ditembak paralel (log
     // nexabot-local: 5 probe sekaligus semuanya timeout 3×30s). Fan-out-nya
     // dikecilkan supaya tiap probe sempat dapat jawaban dari upstream.
     const concurrency = selectedProvider === 'nexabot' ? 2 : 5
@@ -2737,10 +2737,10 @@ export default function ProvidersPage() {
                   </div>
                   {memberNexabot ? (
                     <p className="text-xs text-[#a0a0a0] leading-relaxed">
-                      Generate memakai kunci NexaBot milik server. Setelah top up saldo atau membeli
+                      Generate memakai kunci ARKX Nxbot milik server. Setelah top up saldo atau membeli
                       Paket Unlimited, Anda langsung bisa generate — biaya{' '}
                       Rp {NEXABOT_PRICE_FALLBACK.toLocaleString('id-ID')}/generate dipotong dari
-                      saldo NexaBot, dan gratis selama Paket Unlimited aktif.
+                      saldo ARKX Nxbot, dan gratis selama Paket Unlimited aktif.
                     </p>
                   ) : (
                     <p className="text-xs text-[#a0a0a0] leading-relaxed">
@@ -3298,7 +3298,7 @@ export default function ProvidersPage() {
                   setKeyCookies={setKeyCookies}
                 />
               )}
-              {/* NexaBot Session Cookies Input (mode Unlimited) */}
+              {/* ARKX Nxbot Session Cookies Input (mode Unlimited) */}
               {selectedProvider === 'nexabot' && !memberNexabot && (
                 <NexabotSessionInput
                   providerKeys={keys['nexabot'] || []}
@@ -3316,7 +3316,7 @@ export default function ProvidersPage() {
                   setBulkText={setMtBulkText}
                 />
               )}
-              {/* NexaBot Telegram ID Input */}
+              {/* ARKX Nxbot Telegram ID Input */}
               {selectedProvider === 'nexabot' && !memberNexabot && (
                 <NexabotTelegramInput
                   providerKeys={keys['nexabot'] || []}

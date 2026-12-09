@@ -1,7 +1,7 @@
 import db from '../db.js'
 
 /**
- * Kunci induk NexaBot: satu kunci milik operator, TIDAK PERNAH sampai ke browser.
+ * Kunci induk ARKX Nxbot: satu kunci milik operator, TIDAK PERNAH sampai ke browser.
  *
  * Kenapa di server
  * ----------------
@@ -48,7 +48,7 @@ const NEXABOT_BASE = (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(
  * mana yang salah. Nilai berbentuk cookie sekarang diabaikan sebagai API key
  * dan ditolak saat admin menyimpannya.
  *
- * API key NexaBot berbentuk `nxb_…` / `nxa_…` tanpa `=`; cookie selalu
+ * API key ARKX Nxbot berbentuk `nxb_…` / `nxa_…` tanpa `=`; cookie selalu
  * `nama=isi`. Karena itu satu pasangan `nama=isi` sudah cukup dicurigai —
  * termasuk `nexabot_session=…` yang tidak mengandung `;` (kasus produksi
  * 2026-10-28). `=` di akhir nilai dibiarkan lolos supaya padding base64 pada
@@ -106,7 +106,7 @@ export function masterKey(): string | null {
       sudahPeringatKunciCookie = true
       console.warn(
         '[nexabot-master-key] nilai kunci berbentuk cookie sesi — diabaikan sebagai API key. ' +
-        'Simpan cookie itu di slot Sesi Unlimited, dan isi Kunci Server dengan API key NexaBot.',
+        'Simpan cookie itu di slot Sesi Unlimited, dan isi Kunci Server dengan API key ARKX Nxbot.',
       )
     }
     return null
@@ -153,7 +153,7 @@ export function masterDailyCap(): number {
 }
 
 /** Nilai pengganti yang ditampilkan ke siapa pun yang meminta nilainya. */
-export const NILAI_DISENSOR = '(kunci NexaBot milik server — sengaja tidak ditampilkan)'
+export const NILAI_DISENSOR = '(kunci ARKX Nxbot milik server — sengaja tidak ditampilkan)'
 
 /**
  * Nilai token yang aman disajikan ke klien.
@@ -246,7 +246,7 @@ export interface Kelayakan {
  */
 export function memberMayUseMasterKey(userId: number): Kelayakan {
   const mode = masterKeyMode()
-  if (mode === 'off') return { ok: false, reason: 'Kunci induk NexaBot dimatikan di server' }
+  if (mode === 'off') return { ok: false, reason: 'Kunci induk ARKX Nxbot dimatikan di server' }
 
   const unlimited = hasActiveUnlimited(userId)
   const saldo = balanceOf(userId)
@@ -254,18 +254,18 @@ export function memberMayUseMasterKey(userId: number): Kelayakan {
   if (mode === 'unlimited') {
     return unlimited
       ? { ok: true, reason: 'Paket Unlimited aktif' }
-      : { ok: false, reason: 'Butuh paket Unlimited aktif untuk memakai kunci NexaBot milik server' }
+      : { ok: false, reason: 'Butuh paket Unlimited aktif untuk memakai kunci ARKX Nxbot milik server' }
   }
 
   if (unlimited) return { ok: true, reason: 'Paket Unlimited aktif' }
-  if (saldo > 0) return { ok: true, reason: 'Saldo NexaBot tersedia' }
+  if (saldo > 0) return { ok: true, reason: 'Saldo ARKX Nxbot tersedia' }
   // Saldo bisa sudah habis terpotong untuk generate ini (potongan dilakukan
   // klien sebelum submit) — bukti potong terbaru berarti generate ini sudah
   // dibayar dan tetap boleh memakai kunci induk.
   if (hasRecentPaidUsage(userId)) return { ok: true, reason: 'Saldo baru dipotong untuk generate ini' }
   return {
     ok: false,
-    reason: 'Saldo NexaBot kosong dan tidak ada paket Unlimited aktif — top up dulu, atau pakai kunci NexaBot milik Anda sendiri',
+    reason: 'Saldo ARKX Nxbot kosong dan tidak ada paket Unlimited aktif — top up dulu, atau pakai kunci ARKX Nxbot milik Anda sendiri',
   }
 }
 
@@ -276,7 +276,7 @@ export function underDailyCap(userId: number): Kelayakan {
   const dipakai = masterJobsToday(userId)
   return dipakai < cap
     ? { ok: true, reason: `${dipakai}/${cap} job hari ini` }
-    : { ok: false, reason: `Batas harian kunci NexaBot tercapai (${dipakai}/${cap} job hari ini)` }
+    : { ok: false, reason: `Batas harian kunci ARKX Nxbot tercapai (${dipakai}/${cap} job hari ini)` }
 }
 
 /** Hasil probe kunci induk ke upstream (dipakai tombol "Cek Kunci" di admin). */
@@ -342,7 +342,7 @@ export async function checkMasterKey(
     }
   }
   const kunci = masterKey()
-  if (!kunci) return { ...KOSONG_KUNCI, error: 'Kunci Server NexaBot belum diatur' }
+  if (!kunci) return { ...KOSONG_KUNCI, error: 'Kunci Server ARKX Nxbot belum diatur' }
 
   return probeKunci(kunci, timeoutMs)
 }
@@ -416,7 +416,7 @@ async function probeKunci(kunci: string, timeoutMs: number): Promise<MasterKeyCh
  */
 export function masterKeyEligibility(userId: number): Kelayakan {
   if (!masterKey()) {
-    return { ok: false, reason: 'Kunci NexaBot milik server belum dikonfigurasi admin' }
+    return { ok: false, reason: 'Kunci ARKX Nxbot milik server belum dikonfigurasi admin' }
   }
   const izin = memberMayUseMasterKey(userId)
   if (!izin.ok) return izin

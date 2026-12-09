@@ -17,7 +17,7 @@ import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateC
 
 // ARKX Affiliate Automation (MVP): link produk -> campaign -> varian script
 // (Gemini via relay studio-ai, pola HealthAnimPage) -> generate video per
-// varian lewat jalur NexaBot existing (charge/poll/save sama seperti
+// varian lewat jalur ARKX Nxbot existing (charge/poll/save sama seperti
 // ARKX Animasi). Tanpa scraping marketplace; data produk diisi manual.
 
 interface Product { id: number; url: string; marketplace: string; name: string; description: string; price: string; image_url: string; category: string; affiliate_url: string }
@@ -413,7 +413,7 @@ export default function AffiliateAutomationPage() {
   // respons /start (`usage_id`); kalau generate gagal di tengah jalan,
   // catch di bawah tetap me-refund tiket itu seperti sebelumnya.
   // P1-1: End Task dicek di tiap checkpoint (sebelum /start, setelah poll,
-  // sebelum save) — fetch NexaBot yang sedang berjalan tidak bisa di-abort
+  // sebelum save) — fetch ARKX Nxbot yang sedang berjalan tidak bisa di-abort
   // dari lib bersama (src/lib/nexabot.ts), jadi stop diproses begitu tahap
   // itu selesai dan saldo di-refund lewat catch di bawah.
   const generateSatuVarian = async (
@@ -449,16 +449,16 @@ export default function AffiliateAutomationPage() {
       })
       const url = await runNexabotJobWithSessionFallback<string>(
         async (auth, via) => {
-          setStatus(`Mengirim video ke NexaBot (${via})…`)
+          setStatus(`Mengirim video ke ARKX Nxbot (${via})…`)
           const submit = await runWithNexabotThrottleRetry(
             () => submitNexabot(
               { mode: model, prompt: promptVideo, ratio: 2, resolution: 720, duration: durasiVideoAffiliate(camp?.video_duration), ...(ref.media.length ? { media: ref.media } : {}) },
               auth,
               { onRetry: ({ message, delayMs }) => setStatus(`${message} — submit diulang dalam ${Math.ceil(delayMs / 1000)}s…`) },
             ),
-            { onThrottle: (detik) => setStatus(`Server NexaBot dibatasi upstream — menunggu ${detik}s…`) },
+            { onThrottle: (detik) => setStatus(`Server ARKX Nxbot dibatasi upstream — menunggu ${detik}s…`) },
           )
-          if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot gagal membuat job video.')
+          if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'ARKX Nxbot gagal membuat job video.')
           await pollNexabotJob(submit.jobId, auth, (msg) => setStatus(msg), {
             onRetry: ({ message, delayMs }) => setStatus(`${message} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s…`),
           })

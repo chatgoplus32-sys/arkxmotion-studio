@@ -293,7 +293,7 @@ export function GenerationIndicator() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-medium">
-                          {failure.provider === 'posbot' ? 'PosBot' : 'NexaBot'} · {meta.label} · gagal dilanjutkan
+                          {failure.provider === 'posbot' ? 'ARKX PSbot' : 'ARKX Nxbot'} · {meta.label} · gagal dilanjutkan
                         </p>
                         <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground" title={failure.error}>
                           {failure.error.length > 160 ? `${failure.error.slice(0, 160)}…` : failure.error}

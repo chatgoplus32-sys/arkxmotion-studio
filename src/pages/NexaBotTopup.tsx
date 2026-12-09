@@ -209,14 +209,14 @@ export default function NexaBotTopupPage() {
 
   const waLink = adminWhatsappLink(
     mode === 'package'
-      ? `Halo admin, saya ingin beli Paket NexaBot ${namaPaketIni} (${formatRp(pkg.price)})`
-      : `Halo admin, saya ingin top up saldo NexaBot ${formatRp(amount)}`,
+      ? `Halo admin, saya ingin beli Paket ARKX Nxbot ${namaPaketIni} (${formatRp(pkg.price)})`
+      : `Halo admin, saya ingin top up saldo ARKX Nxbot ${formatRp(amount)}`,
   )
 
   return (
     <PageContent>
       <PageHeader
-        eyebrow="NexaBot"
+        eyebrow="ARKX Nxbot"
         title="Top Up &"
         highlight="Paket"
         desc={`Saldo ${formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate, atau Unlimited semua mode mulai ${formatRp(hargaUnlimitedMulai)}${paketBooster.length ? ` — Premium Booster (Omni + GPT Image) ${formatRp(paketBooster[0].price)}/hari` : ''}`}
@@ -229,7 +229,7 @@ export default function NexaBotTopupPage() {
             <Wallet className="h-6 w-6 text-primary" />
           </div>
           <div>
-            <div className="text-xs text-muted-foreground">Saldo NexaBot</div>
+            <div className="text-xs text-muted-foreground">Saldo ARKX Nxbot</div>
             <div className="text-2xl font-bold">{formatRp(wallet?.balance ?? 0)}</div>
           </div>
         </div>
@@ -283,7 +283,7 @@ export default function NexaBotTopupPage() {
                 </div>
                 <div className="mt-2 text-2xl font-bold text-primary">{formatRp(p.price)}</div>
                 <div className="text-[11px] text-muted-foreground">
-                  {booster ? 'Omni + GPT Image' : 'Semua mode NexaBot'}
+                  {booster ? 'Omni + GPT Image' : 'Semua mode ARKX Nxbot'}
                   {' · '}≈ {formatRp(Math.round(p.price / Math.max(1, p.days)))}/hari
                 </div>
                 <div className={`mt-2 text-[11px] font-medium ${booster && NEXABOT_BOOSTER_COMING_SOON ? 'text-amber-500' : selected ? 'text-primary' : 'text-transparent'}`}>
@@ -311,7 +311,7 @@ export default function NexaBotTopupPage() {
                   </>
                 ) : (
                   <>
-                    <li>• Semua mode & model NexaBot tanpa batas</li>
+                    <li>• Semua mode & model ARKX Nxbot tanpa batas</li>
                     <li>• Saldo Rp tetap utuh (tidak terpotong) selama paket aktif</li>
                     <li>• Beli lagi saat masih aktif? Masa berlakunya ditumpuk</li>
                   </>

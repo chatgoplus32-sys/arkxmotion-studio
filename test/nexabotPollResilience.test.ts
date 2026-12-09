@@ -183,7 +183,7 @@ test('poll: 504 terus-menerus menyerah dengan pesan yang jelas (bukan menggantun
 
   await assert.rejects(
     () => pollNexabotJob('job-1', AUTH, undefined, FAST),
-    /NexaBot tidak merespons \(12 percobaan berturut-turut gagal\)/,
+    /ARKX Nxbot tidak merespons \(12 percobaan berturut-turut gagal\)/,
   )
   assert.equal(calls.length, 12, 'berhenti setelah 12 kegagalan berturut-turut')
 })

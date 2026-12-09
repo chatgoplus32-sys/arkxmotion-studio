@@ -1,15 +1,15 @@
 /**
- * Fallback jalur NexaBot: session (Unlimited) → API key (pay-as-you-go).
+ * Fallback jalur ARKX Nxbot: session (Unlimited) → API key (pay-as-you-go).
  *
- * NexaBot punya dua jalur yang sangat berbeda konsekuensinya:
+ * ARKX Nxbot punya dua jalur yang sangat berbeda konsekuensinya:
  *  - cookie session login nexabot.id → web /api/v1/generate, akun Unlimited
  *    tidak dipotong kredit;
  *  - API key nxb_… → /api/v1/api, selalu pay-as-you-go (0,3 cr/video Omni
  *    Flash 1.2, 0,2 cr Omni Lama 10s, 0,15 cr request non-video).
  *
- * Cookie session bisa mati di tengah job (job NexaBot bisa berjalan menit-an).
+ * Cookie session bisa mati di tengah job (job ARKX Nxbot bisa berjalan menit-an).
  * Dulu itu langsung menggagalkan generate. Sekarang:
- *  1. job diulang sekali dengan cookie yang diambil ulang (extension NexaBot
+ *  1. job diulang sekali dengan cookie yang diambil ulang (extension ARKX Nxbot
  *     lewat antrian sync, atau cookie yang lebih baru di penyimpanan) — kalau
  *     berhasil, tetap lewat paket Unlimited tanpa potong kredit;
  *  2. kalau cookie baru tidak ada / tetap ditolak, generate otomatis beralih ke
@@ -67,10 +67,10 @@ function normalizeCookie(raw: string | null | undefined): string {
 }
 
 /**
- * Coba ambil ulang cookie session NexaBot:
+ * Coba ambil ulang cookie session ARKX Nxbot:
  *  1. cookie di penyimpanan app (hasil auto-sync/manual paste, mungkin sudah
  *     diperbarui sejak job dimulai — mis. cookie dari tab lain);
- *  2. antrian sync extension NexaBot (`pollSyncQueueImmediate`).
+ *  2. antrian sync extension ARKX Nxbot (`pollSyncQueueImmediate`).
  *
  * Setiap kandidat divalidasi dulu (GET /api/v1/credits lewat probe sesi) supaya
  * kita tidak mengulang job dengan cookie yang sama-sama mati. Kalau valid, cookie
@@ -115,7 +115,7 @@ export async function recoverNexabotSessionCookie(
 }
 
 /**
- * Jalankan satu job NexaBot dengan pemulihan otomatis bila sesi Unlimited mati.
+ * Jalankan satu job ARKX Nxbot dengan pemulihan otomatis bila sesi Unlimited mati.
  *
  * `run` adalah closure pemanggil (submit → poll → download) yang menerima auth
  * mana yang harus dipakai. Closure boleh dipanggil beberapa kali; pemanggil
@@ -130,7 +130,7 @@ export async function runNexabotJobWithSessionFallback<T>(
     /** API key milik key yang sama, dipakai untuk fallback pay-as-you-go. */
     apiKey?: string | null
     /**
-     * Tanpa kredensial browser: relay menyuntikkan kunci NexaBot milik server
+     * Tanpa kredensial browser: relay menyuntikkan kunci ARKX Nxbot milik server
      * untuk member yang sudah top up. `apiKey`/`sessionCookies` diabaikan.
      */
     master?: boolean
@@ -152,7 +152,7 @@ export async function runNexabotJobWithSessionFallback<T>(
 
   // Tanpa cookie: kunci server (member terverifikasi relay) atau API key pribadi.
   if (!sessionCookies) {
-    if (opts.master) return run({ master: true, ticket }, 'kunci server (potong saldo NexaBot)')
+    if (opts.master) return run({ master: true, ticket }, 'kunci server (potong saldo ARKX Nxbot)')
     return run({ apiKey }, 'API key (pay-as-you-go)')
   }
 
@@ -162,18 +162,18 @@ export async function runNexabotJobWithSessionFallback<T>(
     if (!isNexabotSessionError(err)) throw err
 
     hooks.log(
-      `⚠️ Sesi Unlimited NexaBot bermasalah di tengah job: ${err.message} — mencoba ambil ulang cookie...`,
+      `⚠️ Sesi Unlimited ARKX Nxbot bermasalah di tengah job: ${err.message} — mencoba ambil ulang cookie...`,
       'warn',
       'nexabot'
     )
-    hooks.notify('⚠️ Sesi Unlimited NexaBot bermasalah — mencoba ambil ulang cookie session…', 'warning')
+    hooks.notify('⚠️ Sesi Unlimited ARKX Nxbot bermasalah — mencoba ambil ulang cookie session…', 'warning')
 
     const recovered = await recoverNexabotSessionCookie(opts.keyId ?? null, sessionCookies)
 
     if (recovered.ok && recovered.cookies) {
       hooks.log(`🍪 ${recovered.note} — job diulang lewat jalur Unlimited`, 'success', 'nexabot')
-      hooks.notify('🍪 Cookie session NexaBot baru terpasang — job diulang lewat Unlimited (tanpa potong kredit)', 'success')
-      sendNotification('🍪 Sesi NexaBot dipulihkan', {
+      hooks.notify('🍪 Cookie session ARKX Nxbot baru terpasang — job diulang lewat Unlimited (tanpa potong kredit)', 'success')
+      sendNotification('🍪 Sesi ARKX Nxbot dipulihkan', {
         body: 'Cookie session baru terpasang; generate lanjut lewat paket Unlimited.',
       })
       try {
@@ -188,17 +188,17 @@ export async function runNexabotJobWithSessionFallback<T>(
 
     if (!apiKey) {
       throw new Error(
-        `Sesi Unlimited NexaBot kedaluwarsa dan key ini tidak punya API key (nxb_…) untuk fallback pay-as-you-go. ${recovered.note}`
+        `Sesi Unlimited ARKX Nxbot kedaluwarsa dan key ini tidak punya API key (nxb_…) untuk fallback pay-as-you-go. ${recovered.note}`
       )
     }
 
     hooks.log(
-      '💳 Beralih ke API key NexaBot — pay-as-you-go 0,3 cr/video Omni Flash 1.2 (0,2 cr untuk Omni Lama 10s; job baru dibuat ulang, job sesi lama ditinggalkan)',
+      '💳 Beralih ke API key ARKX Nxbot — pay-as-you-go 0,3 cr/video Omni Flash 1.2 (0,2 cr untuk Omni Lama 10s; job baru dibuat ulang, job sesi lama ditinggalkan)',
       'warn',
       'nexabot'
     )
-    hooks.notify('💳 Beralih ke API key NexaBot (pay-as-you-go 0,3 cr/video; Omni Lama 10s 0,2 cr) karena sesi Unlimited kedaluwarsa', 'warning')
-    sendNotification('💳 NexaBot beralih ke API key', {
+    hooks.notify('💳 Beralih ke API key ARKX Nxbot (pay-as-you-go 0,3 cr/video; Omni Lama 10s 0,2 cr) karena sesi Unlimited kedaluwarsa', 'warning')
+    sendNotification('💳 ARKX Nxbot beralih ke API key', {
       body: 'Sesi Unlimited kedaluwarsa; generate dilanjutkan lewat API key pay-as-you-go (0,3 cr/video Omni Flash 1.2, Omni Lama 10s 0,2 cr).',
     })
     return run({ apiKey }, 'API key (fallback pay-as-you-go)')

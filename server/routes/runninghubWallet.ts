@@ -14,7 +14,7 @@ import { walletUserIdFor } from '../lib/effectiveWallet.js'
 
 const router = Router()
 
-// Saldo RunningHub dalam RUPIAH (sama seperti PosBot). Member top up → relay
+// Saldo RunningHub dalam RUPIAH (sama seperti ARKX PSbot). Member top up → relay
 // memasang token master dari pool operator dan memotong saldo per generate.
 // Harga per model (action), default Rp 2.500/generate — bisa diedit admin
 // di Harga Token & Wallet (shared/pricing.ts + app_settings).
@@ -140,7 +140,7 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
     }
 
     // Conditional update: dua panggilan bersamaan hanya satu yang berhasil
-    // mengkredit (pola Dirghi).
+    // mengkredit (pola ARKX Drghi).
     const changed = db.prepare("UPDATE runninghub_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
     if (changed.changes === 0) return res.status(404).json({ error: 'Usage not found' })
     if (usage.cost > 0) {

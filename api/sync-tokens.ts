@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken'
 import { neon } from '@neondatabase/serverless'
 
 // ─── Sync credential dari extension (produksi) ───────────────────────────────
-// Extension (NexaBot/Riverside/dll) mengirim credential terbaru ke sini, app
+// Extension (ARKX Nxbot/Riverside/dll) mengirim credential terbaru ke sini, app
 // polling lalu mengambilnya dan menyimpannya ke localStorage.
 //
 // BEDA dari versi lokal (`server/routes/syncTokens.ts`, queue in-memory):

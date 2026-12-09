@@ -7,7 +7,7 @@ import { walletUserIdFor } from './effectiveWallet.js'
 export { userIdFromRequest }
 
 /**
- * Mencatat pemakaian upstream NexaBot untuk setiap request yang MENGONSUMSI
+ * Mencatat pemakaian upstream ARKX Nxbot untuk setiap request yang MENGONSUMSI
  * kuota (generate/submit) — bukan rute baca.
  *
  * Kenapa ini ada

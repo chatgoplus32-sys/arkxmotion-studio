@@ -7,7 +7,7 @@
 // provider RunningHub yang dilabeli "Markasflow"), bukan sebagai
 // kredensial HTTP. Relay /api/public/markastools meneruskan cookie
 // session (header X-Markastools-Cookie), persis seperti pola
-// X-Nexabot-Cookie untuk NexaBot.
+// X-Nexabot-Cookie untuk ARKX Nxbot.
 //
 // Hasil reverse engineering kontrak API-nya:
 //   GET  /api/me                       → session check (butuh cookie)

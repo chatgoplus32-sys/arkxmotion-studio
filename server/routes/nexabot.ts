@@ -56,12 +56,12 @@ interface RelayHasil {
   status: number
   text: string
   credential: ResolvedCredential | null
-  /** true = 429 ini berasal dari antrean kita sendiri, bukan dari NexaBot. */
+  /** true = 429 ini berasal dari antrean kita sendiri, bukan dari ARKX Nxbot. */
   antreanPenuh?: boolean
 }
 
 /**
- * Satu call upstream ke NexaBot dengan timeout & retry sesuai jenis request
+ * Satu call upstream ke ARKX Nxbot dengan timeout & retry sesuai jenis request
  * (lihat shared/nexabotProxy.ts), lalu teruskan status + body apa adanya ke
  * klien. Read-only (saldo/sesi/job/mode) boleh diulang; submit/generate tidak.
  *
@@ -117,7 +117,7 @@ async function relayUpstream(
   let slot: NexabotSubmitSlot | null = null
   // Aksi yang membuat job panjang: selain berebut slot submit, akun upstream-nya
   // hanya boleh menjalankan SATU job. Lane yang masih memegang job ditahan di
-  // sini — tanpa ini submit ke-2..10 menembus antrean, ditolak NexaBot, lalu
+  // sini — tanpa ini submit ke-2..10 menembus antrean, ditolak ARKX Nxbot, lalu
   // klien menyerah.
   const jobAction = isNexabotJobAction(action)
   const laneKey = nexabotSubmitLaneKey(opts.credential)
@@ -252,7 +252,7 @@ async function relayUpstream(
           ok: false,
           // Hanya rute yang memotong saldo yang boleh menjanjikan refund.
           error:
-            'Akses NexaBot milik server ditolak penyedia (bukan kredensial Anda). ' +
+            'Akses ARKX Nxbot milik server ditolak penyedia (bukan kredensial Anda). ' +
             (action === 'submit' || action === 'gpt-image' || action === 'generators-image' || action === 'image'
               ? 'Saldo yang terpotong dikembalikan otomatis — hubungi admin.'
               : 'Coba lagi nanti; bila berulang, hubungi admin.'),
@@ -297,7 +297,7 @@ function gagalSetelahHeader(res: Response): void {
 }
 
 /**
- * Antrean submit penuh: KITA yang menjawab 429, bukan NexaBot.
+ * Antrean submit penuh: KITA yang menjawab 429, bukan ARKX Nxbot.
  *
  * Bedanya penting: upstream tidak pernah melihat request ini, jadi tidak ada job
  * dan tidak ada kredit yang terpotong. `Retry-After` dipasang supaya klien
@@ -312,7 +312,7 @@ function jawabAntreanPenuh(res: Response, action: NexabotProxyAction, laneLabel:
     queued: true,
     retry_after_seconds: retryAfterSeconds,
     error:
-      `Antrian generate NexaBot sedang penuh (${laneLabel}: ${concurrency} permintaan diproses bergantian). ` +
+      `Antrian generate ARKX Nxbot sedang penuh (${laneLabel}: ${concurrency} permintaan diproses bergantian). ` +
       `Coba lagi dalam ${retryAfterSeconds} detik — saldo Anda belum terpotong untuk percobaan ini.`,
   })
   console.warn(`[nexabot-local] ${action}: antrean penuh (${laneLabel}) — jawab 429 tanpa mengirim ke upstream`)
@@ -344,7 +344,7 @@ function jawabLaneSibuk(
     queued: true,
     retry_after_seconds: detik,
     error:
-      `NexaBot (${laneLabel}) masih mengerjakan generate sebelumnya — akun hanya bisa satu job pada satu waktu. ` +
+      `ARKX Nxbot (${laneLabel}) masih mengerjakan generate sebelumnya — akun hanya bisa satu job pada satu waktu. ` +
       `Permintaan Anda dicoba lagi otomatis dalam ${detik} detik; saldo belum terpotong untuk percobaan ini.`,
   })
   console.warn(`[nexabot-local] ${action}: lane sibuk (${laneLabel}) — jawab 429 antrean, upstream tidak disentuh`)
@@ -369,7 +369,7 @@ function tanpaKredensial(headers: unknown): Record<string, string> {
 
 // Mode session: request ditandai dengan cookie login nexabot.id (dikirim klien
 // sebagai header X-Nexabot-Cookie karena browser melarang set header `Cookie`).
-// NexaBot menolak request tanpa User-Agent browser sebagai "akses otomatis"
+// ARKX Nxbot menolak request tanpa User-Agent browser sebagai "akses otomatis"
 // (HTTP 403) pada endpoint /api/v1/generate — padahal paket Unlimited hanya
 // dihormati di endpoint web itu. Tanpa UA ini relay jatuh ke API key yang
 // memotong kredit walau member punya paket Unlimited.
@@ -418,8 +418,8 @@ function bolehPakaiKredensialServer(req: Request): { ok: boolean; reason: string
     return {
       ok: false,
       reason:
-        'Kunci NexaBot milik server hanya untuk member yang login (Authorization: Bearer <token app>). ' +
-        'Tanpa itu, pakai kunci NexaBot Anda sendiri lewat header X-Api-Key.',
+        'Kunci ARKX Nxbot milik server hanya untuk member yang login (Authorization: Bearer <token app>). ' +
+        'Tanpa itu, pakai kunci ARKX Nxbot Anda sendiri lewat header X-Api-Key.',
     }
   }
   return serverCredentialEligibility(userId)
@@ -432,8 +432,8 @@ function bolehBacaDenganKunciInduk(req: Request): { ok: boolean; reason: string 
     return {
       ok: false,
       reason:
-        'Kunci NexaBot milik server hanya untuk member yang login (Authorization: Bearer <token app>). ' +
-        'Tanpa itu, pakai kunci NexaBot Anda sendiri lewat header X-Api-Key.',
+        'Kunci ARKX Nxbot milik server hanya untuk member yang login (Authorization: Bearer <token app>). ' +
+        'Tanpa itu, pakai kunci ARKX Nxbot Anda sendiri lewat header X-Api-Key.',
     }
   }
   // Rute baca tidak memakai kredit, dan menolaknya bisa memutus polling job yang
@@ -447,7 +447,7 @@ function bolehBacaDenganKunciInduk(req: Request): { ok: boolean; reason: string 
  * sebagai cadangan.
  *
  * `kunciSaja` membalik urutan itu untuk endpoint yang MENOLAK sesi web
- * (/api/v1/api, /api/v1/api/credit, /api/v1/image — dokumen resmi NexaBot:
+ * (/api/v1/api, /api/v1/api/credit, /api/v1/image — dokumen resmi ARKX Nxbot:
  * /image hanya menerima `x-api-key` / `Authorization: Bearer`): cookie di
  * sana dijawab 401 "API key tidak valid", jadi memakainya lebih dulu berarti
  * setiap request membayar satu 401 plus satu percobaan ulang.
@@ -479,8 +479,8 @@ function authDariAkun(
       headers: {},
       credential: null,
       error: opts?.kunciSaja
-        ? 'Akun server NexaBot tidak punya API key (endpoint ini menolak sesi cookie)'
-        : 'Akun server NexaBot tidak punya kunci atau sesi',
+        ? 'Akun server ARKX Nxbot tidak punya API key (endpoint ini menolak sesi cookie)'
+        : 'Akun server ARKX Nxbot tidak punya kunci atau sesi',
     }
   }
   // Pada jalur khusus kunci, cookie bukan cadangan: endpointnya menolak sesi.
@@ -531,13 +531,13 @@ function authDariAkun(
 }
 
 // ── Job → akun asal ───────────────────────────────────────────────
-// Id job NexaBot hanya berlaku di akun yang membuatnya. Tanpa ingatan ini,
+// Id job ARKX Nxbot hanya berlaku di akun yang membuatnya. Tanpa ingatan ini,
 // member yang job-nya berjalan di akun kedua akan dipoll memakai akun pertama
 // dan dianggap "job tidak ditemukan". Peta ini proses-wide dan sengaja terbatas.
 //
 // Entri TIDAK dihapus saat job selesai: unduh/simpan hasil terjadi SETELAH job
 // berstatus selesai, dan permintaan itu tetap harus lewat akun pembuatnya —
-// kalau tidak, NexaBot menjawab 403 "Akses ditolak" untuk job yang sebenarnya
+// kalau tidak, ARKX Nxbot menjawab 403 "Akses ditolak" untuk job yang sebenarnya
 // ada. Entri hanya hilang karena batas ukuran (FIFO) atau restart proses.
 const BATAS_INGATAN_JOB = 500
 const akunJob = new Map<string, string>()
@@ -728,7 +728,7 @@ function resolveUpstreamAuth(
       }
       // Rute baca: job yang dibuat akun pool lain dipoll lewat akun pembuatnya,
       // selain itu pakai kunci yang dikirim klien (cek saldo harus membaca akun
-      // yang kuncinya memang dia pegang). Kunci yang sudah dicabut di NexaBot
+      // yang kuncinya memang dia pegang). Kunci yang sudah dicabut di ARKX Nxbot
       // tidak boleh memutus cek saldo: relay mencoba kunci pool lain.
       return authJobAffinity(opts.jobId, { kunciSaja: opts.kunciSaja }) ?? {
         headers: { 'x-api-key': kunci },
@@ -745,7 +745,7 @@ function resolveUpstreamAuth(
 /**
  * Kredensial akun yang MEMBUAT sebuah job.
  *
- * Id job NexaBot hanya berlaku di akun pembuatnya, jadi poll/unduh untuk job yang
+ * Id job ARKX Nxbot hanya berlaku di akun pembuatnya, jadi poll/unduh untuk job yang
  * lahir di akun pool kedua harus tetap memakai akun itu — `null` kalau job tidak
  * diingat (relay restart) atau tidak ada id job.
  */
@@ -766,7 +766,7 @@ function authJobAffinity(
  * Kunci pool lain untuk rute baca.
  *
  * Kunci server yang masih tersimpan di browser bisa saja sudah dicabut di
- * NexaBot. Tanpa cadangan, admin melihat "Perbarui API key di Providers" padahal
+ * ARKX Nxbot. Tanpa cadangan, admin melihat "Perbarui API key di Providers" padahal
  * kunci yang lain masih sehat — panel admin bahkan menampilkan kuncinya aktif.
  */
 function cadanganKunciPool(kecuali: string): ResolvedUpstreamAuth['cadangan'] {
@@ -806,7 +806,7 @@ function authDariPool(
       headers: {},
       credential: null,
       antrean: true,
-      error: 'Semua akun NexaBot server sedang dipakai generate lain — permintaan diulang otomatis sebentar lagi',
+      error: 'Semua akun ARKX Nxbot server sedang dipakai generate lain — permintaan diulang otomatis sebentar lagi',
     }
   }
   return authDariAkun(akun, opts)
@@ -842,7 +842,7 @@ function tiketServer(req: Request, auth: ResolvedUpstreamAuth, route: 'submit' |
     return {
       ok: false,
       status: 401,
-      reason: 'Kredensial NexaBot milik server hanya untuk member yang login (Authorization: Bearer <token app>).',
+      reason: 'Kredensial ARKX Nxbot milik server hanya untuk member yang login (Authorization: Bearer <token app>).',
     }
   }
   if (isAdminUser(userId)) return { ok: true, usageId: null }
@@ -1238,7 +1238,7 @@ router.get('/credit', async (req: Request, res: Response) => {
   }
 
   console.log(`[nexabot-local] GET /api/v1/api/credit`)
-  // /credit sering menggantung di sisi NexaBot — timeout 25s × 3 percobaan
+  // /credit sering menggantung di sisi ARKX Nxbot — timeout 25s × 3 percobaan
   // dengan backoff jauh lebih jarang berakhir 504 daripada sekali 20s.
   await relayUpstream(res, 'credit', `${NEXABOT_BASE}/api/v1/api/credit`, {
     method: 'GET',
@@ -1322,7 +1322,7 @@ router.post('/submit', async (req: Request, res: Response) => {
   // Durasi video (detik) — mode Google Vids t2v/sfv/i2v/extend (docs
   // nexabot.id/api-docs: default 15 detik, rentang 1–60).
   if (body.duration !== undefined) upstreamBody.duration = body.duration
-  // telegram_id = "user id for credit billing" (docs NexaBot) — menentukan
+  // telegram_id = "user id for credit billing" (docs ARKX Nxbot) — menentukan
   // akun mana yang ditagih (0,3 cr/video Omni Flash 1.2, 0,2 cr Omni Lama 10s).
   if (body.telegram_id) upstreamBody.telegram_id = body.telegram_id
   // Model non-default diteruskan dengan id yang dikenal JALURnya: web
@@ -1378,7 +1378,7 @@ router.post('/submit', async (req: Request, res: Response) => {
   if (hasil) {
     if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
     // 429 dari antrean kita sendiri bukan pemakaian upstream: mencatatnya akan
-    // membuat laporan operator tampak seperti NexaBot yang menolak.
+    // membuat laporan operator tampak seperti ARKX Nxbot yang menolak.
     if (!hasil.antreanPenuh) recordUpstreamUsage({
       req,
       // Mengikuti kredensial yang BENAR-BENAR dipakai: kalau cookie ditolak lalu
@@ -1607,11 +1607,11 @@ router.post('/generators-image', async (req: Request, res: Response) => {
 
   // Sinkron: tidak ada job_id; respons berisi image.url akhir.
   // Insiden Des 2026: upstream menjawab 524 (Cloudflare timeout — origin
-  // NexaBot lambat) dan tidak ada retry, jadi generate gagal setelah 8 menit.
+  // ARKX Nxbot lambat) dan tidak ada retry, jadi generate gagal setelah 8 menit.
   // Sesi cookie = akun Unlimited (use_unlimited: true, biaya upstream 0),
   // jadi satu pengulangan saat 5xx transient TIDAK bisa memotong dua kali.
   // Kredensial API key tetap 1 percobaan (sama seperti /image) supaya tidak
-  // ada risiko potongan ganda di sisi NexaBot.
+  // ada risiko potongan ganda di sisi ARKX Nxbot.
   const hasil = await relayUpstream(res, 'generators-image', `${NEXABOT_BASE}/api/generators/image`, {
     method: 'POST',
     headers: {
@@ -1668,7 +1668,7 @@ const RESOLUTION_ENUM = new Set(['0.5K', '1K', '2K', '4K'])
 const IMAGE_SIZE_ENUM = new Set(['landscape_4_3', 'landscape_16_9', 'square_hd', 'square', 'portrait_4_3', 'portrait_16_9', 'auto'])
 
 router.post('/image', async (req: Request, res: Response) => {
-  // Dokumen resmi NexaBot: /api/v1/image HANYA menerima API key
+  // Dokumen resmi ARKX Nxbot: /api/v1/image HANYA menerima API key
   // (x-api-key / Bearer) — sesi cookie dijawab 401 "API key tidak valid".
   // Tanpa kunciSaja, relay mengirim cookie pool lebih dulu dan selalu 401.
   const auth = resolveUpstreamAuth(req, { membuatJob: true, kunciSaja: true })
@@ -2074,7 +2074,7 @@ router.get('/download/:id', async (req: Request, res: Response) => {
  * Kenapa bukan lewat browser: dulu klien mengunduh seluruh file ke browser
  * (blob:) lalu mengunggahnya kembali ke /r2-upload. Dua kali lintas koneksi
  * member — untuk WAV/video besar ini yang bikin tahap "simpan ke CDN" makan
- * menit-menitan. Di sini file cuma sekali lewat: NexaBot → VPS → storage.
+ * menit-menitan. Di sini file cuma sekali lewat: ARKX Nxbot → VPS → storage.
  */
 async function simpanHasilJob(
   req: AuthRequest,
@@ -2116,18 +2116,18 @@ async function simpanHasilJob(
       }
       return res.status(upstreamRes.status === 404 ? 404 : 502).json({
         ok: false,
-        error: `NexaBot menolak unduhan: HTTP ${upstreamRes.status} ${errText.slice(0, 200)}`,
+        error: `ARKX Nxbot menolak unduhan: HTTP ${upstreamRes.status} ${errText.slice(0, 200)}`,
       })
     }
 
     const contentType = upstreamRes.headers.get('content-type') || ''
     if (contentType.includes('application/json')) {
       const errText = await upstreamRes.text().catch(() => '')
-      return res.status(502).json({ ok: false, error: `NexaBot tidak mengirim file: ${errText.slice(0, 200)}` })
+      return res.status(502).json({ ok: false, error: `ARKX Nxbot tidak mengirim file: ${errText.slice(0, 200)}` })
     }
 
     const { mimeType, ext } = resolveMediaType(contentType, String(req.body?.filename || ''))
-    if (!upstreamRes.body) throw new Error('NexaBot tidak mengirim data')
+    if (!upstreamRes.body) throw new Error('ARKX Nxbot tidak mengirim data')
 
     const reader = upstreamRes.body.getReader()
     const chunks: Buffer[] = []
@@ -2207,7 +2207,7 @@ router.post('/veo', async (req: Request, res: Response) => {
     return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
   }
   if (Object.keys(auth.headers).length === 0) {
-    return res.status(400).json({ ok: false, error: auth.error || 'Veo 3.1 butuh API key NexaBot (sesi cookie tidak diterima).' })
+    return res.status(400).json({ ok: false, error: auth.error || 'Veo 3.1 butuh API key ARKX Nxbot (sesi cookie tidak diterima).' })
   }
   const tiket = tiketServer(req, auth, 'submit')
   if (!tiket.ok) {

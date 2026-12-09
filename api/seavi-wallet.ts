@@ -96,7 +96,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       if (balance < cost) {
-        return res.status(400).json({ error: 'Token Seavi tidak cukup', balance, tokens: balance, required: cost })
+        return res.status(400).json({ error: 'Token ARKX SV labs tidak cukup', balance, tokens: balance, required: cost })
       }
 
       await sql`UPDATE seavi_balance SET balance = balance - ${cost}, updated_at = CURRENT_TIMESTAMP WHERE user_id = ${user.id}`
@@ -127,7 +127,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(404).json({ error: 'Not found: ' + url })
   } catch (err: any) {
-    console.error('Seavi wallet API error:', err)
+    console.error('ARKX SV labs wallet API error:', err)
     return res.status(500).json({ error: err.message || 'Internal server error' })
   }
 }

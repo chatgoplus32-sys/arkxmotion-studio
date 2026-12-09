@@ -17,9 +17,9 @@ const router = Router()
 const WALLETS = {
   createpulse: { topup: 'createpulse_topup', balance: 'createpulse_balance', credit: 'amount' },
   nexabot: { topup: 'nexabot_topup', balance: 'nexabot_balance', credit: 'amount' },
-  // Seavi: saldo dalam TOKEN — approve menambah `tokens`, bukan `amount` (Rp).
+  // ARKX SV labs: saldo dalam TOKEN — approve menambah `tokens`, bukan `amount` (Rp).
   seavi: { topup: 'seavi_topup', balance: 'seavi_balance', credit: 'tokens' },
-  // PosBot: saldo dalam RUPIAH seperti CreatePulse/NexaBot (kredit via `amount`).
+  // ARKX PSbot: saldo dalam RUPIAH seperti CreatePulse/ARKX Nxbot (kredit via `amount`).
   posbot: { topup: 'posbot_topup', balance: 'posbot_balance', credit: 'amount' },
   // RunningHub: saldo Rupiah, tarif flat per generate (pool token master operator).
   runninghub: { topup: 'runninghub_topup', balance: 'runninghub_balance', credit: 'amount' },
@@ -147,7 +147,7 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
       const approvedInfo = db.prepare(`UPDATE ${w.topup} SET status = 'approved', admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'`).run(admin_note || '', id)
       if (approvedInfo.changes === 0) return { kind: 'not_found' }
 
-      // Seavi dikredit dalam token (`tokens`), wallet lain dalam Rupiah. Kalau
+      // ARKX SV labs dikredit dalam token (`tokens`), wallet lain dalam Rupiah. Kalau
       // pembayaran dengan kode unik, user membayar amount_total (nominal + kode);
       // itulah yang dikredit supaya nominal yang masuk = saldo yang masuk.
       let credit =
@@ -299,7 +299,7 @@ router.post('/inject', authenticateToken, requireAdmin, (req: AuthRequest, res: 
       })
     }
     if (!(providerKey in WALLETS)) {
-      return res.status(400).json({ error: 'Provider ini tidak punya saldo layanan — yang bisa di-inject hanya CreatePulse / NexaBot / PosBot / RunningHub / Clipper / Kie AI / Dirghi Studio / ARKX Studio (Rp) atau Seavi (token).' })
+      return res.status(400).json({ error: 'Provider ini tidak punya saldo layanan — yang bisa di-inject hanya CreatePulse / ARKX Nxbot / ARKX PSbot / RunningHub / Clipper / Kie AI / ARKX Drghi / ARKX Studio (Rp) atau ARKX SV labs (token).' })
     }
     const w = WALLETS[providerKey as WalletKey]
     const isSeavi = providerKey === 'seavi'

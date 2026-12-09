@@ -115,22 +115,22 @@ const PROVIDERS = {
     { key: 'gp:kling-v3-pro-motion', label: 'Kling V3 Pro Motion Control (Genspark)', cr: 80 },
     { key: 'gp:kling-v3-std-motion', label: 'Kling V3 Standard Motion Control (Genspark)', cr: 60 },
   ]},
-  // Seavi Labs: harga per video dalam TOKEN (cr = token, 1 token = Rp 1.700).
+  // ARKX SV labs: harga per video dalam TOKEN (cr = token, 1 token = Rp 1.700).
   // Katalog 22 Nov 2026: Server 19 (15 dtk) 1 token, Server 10 (30 dtk) 2 token.
-  seavi: { name: 'Seavi Labs', models: [
+  seavi: { name: 'ARKX SV labs', models: [
     { key: 'sv:motion_control_v3_server19_15dtk', label: 'Motion Control V3 · S19 15 dtk', cr: 1 },
     { key: 'sv:motion_control_v3_server10_30dtk', label: 'Motion Control V3 · S10 30 dtk', cr: 2 },
   ]},
-  // PosBot: cr = harga Rupiah per video (Saldo Generate dipotong dari kunci member).
-  posbot: { name: 'PosBot', models: [
-    { key: 'pb:motion_control_std', label: 'Kling 2.6 Std MC (PosBot)', cr: 1500 },
-    { key: 'pb:betamotion_hd', label: 'BetaMotion HD 30 dtk (PosBot)', cr: 2000 },
-    { key: 'pb:betamotion_1080p', label: 'BetaMotion 1080p 30 dtk (PosBot)', cr: 2500 },
-    { key: 'pb:kling_30_std', label: 'Kling 3.0 MC Std (PosBot)', cr: 2500 },
-    { key: 'pb:betamotion_1080p_pro', label: 'BetaMotion 1080p Pro 60fps (PosBot)', cr: 3000 },
-    { key: 'pb:motion_control_pro', label: 'Kling 2.6 Pro MC (PosBot)', cr: 2500 },
-    { key: 'pb:betamotion_1080p_max', label: 'BetaMotion 1080p Max (PosBot)', cr: 3500 },
-    { key: 'pb:kling_30_pro', label: 'Kling 3.0 MC Pro (PosBot)', cr: 3500 },
+  // ARKX PSbot: cr = harga Rupiah per video (Saldo Generate dipotong dari kunci member).
+  posbot: { name: 'ARKX PSbot', models: [
+    { key: 'pb:motion_control_std', label: 'Kling 2.6 Std MC (ARKX PSbot)', cr: 1500 },
+    { key: 'pb:betamotion_hd', label: 'BetaMotion HD 30 dtk (ARKX PSbot)', cr: 2000 },
+    { key: 'pb:betamotion_1080p', label: 'BetaMotion 1080p 30 dtk (ARKX PSbot)', cr: 2500 },
+    { key: 'pb:kling_30_std', label: 'Kling 3.0 MC Std (ARKX PSbot)', cr: 2500 },
+    { key: 'pb:betamotion_1080p_pro', label: 'BetaMotion 1080p Pro 60fps (ARKX PSbot)', cr: 3000 },
+    { key: 'pb:motion_control_pro', label: 'Kling 2.6 Pro MC (ARKX PSbot)', cr: 2500 },
+    { key: 'pb:betamotion_1080p_max', label: 'BetaMotion 1080p Max (ARKX PSbot)', cr: 3500 },
+    { key: 'pb:kling_30_pro', label: 'Kling 3.0 MC Pro (ARKX PSbot)', cr: 3500 },
   ]},
   // MarkasTools: dibayar lewat langganan MarkasTools (Rp 60rb/bulan) jadi cr = 0.
   // Token MF- didaftarkan sebagai akun "Markasflow" di MarkasTools (rotasi otomatis).
@@ -144,11 +144,11 @@ const PROVIDERS = {
     ...EMIX_KIE_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
     ...AA2_MOTION_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
   ] },
-  dirghi: { name: 'Dirghi Studio', models: [
-    { key: 'dg:kling_2.6_std', label: 'Kling MC 2.6 Standard · 720p · 30 dtk (Dirghi)', cr: 1500 },
-    { key: 'dg:kling_2.6_pro', label: 'Kling MC 2.6 Pro · 1080p · 30 dtk (Dirghi)', cr: 1500 },
-    { key: 'dg:kling_3.0_mc_std', label: 'Kling MC 3.0 Standard · 720p · 30 dtk (Dirghi)', cr: 1500 },
-    { key: 'dg:kling_3.0_mc_pro', label: 'Kling MC 3.0 Pro · 1080p · 30 dtk (Dirghi)', cr: 1500 },
+  dirghi: { name: 'ARKX Drghi', models: [
+    { key: 'dg:kling_2.6_std', label: 'Kling MC 2.6 Standard · 720p · 30 dtk (ARKX Drghi)', cr: 1500 },
+    { key: 'dg:kling_2.6_pro', label: 'Kling MC 2.6 Pro · 1080p · 30 dtk (ARKX Drghi)', cr: 1500 },
+    { key: 'dg:kling_3.0_mc_std', label: 'Kling MC 3.0 Standard · 720p · 30 dtk (ARKX Drghi)', cr: 1500 },
+    { key: 'dg:kling_3.0_mc_pro', label: 'Kling MC 3.0 Pro · 1080p · 30 dtk (ARKX Drghi)', cr: 1500 },
   ] },
   // ARKX Studio (UniverseAI): cr = harga Rupiah combo motion termurah model itu.
   universeai: { name: 'ARKX Studio', models: universeAiMotionCatalogEntries().map((e) => {
@@ -180,14 +180,14 @@ const MOTION_PROVIDER_INFO: Record<MotionProviderId | 'runninghub', { name: stri
     recommended: true,
   },
   seavi: {
-    name: 'Seavi Labs',
-    tagline: 'Bayar pakai token Seavi',
-    note: 'Tanpa API key — top up token di halaman Top Up Seavi (Rp 3.400 = 2 token). Model 15 dtk keluar tanpa suara; suara video referensi otomatis ditempel ulang di browser (+beberapa detik sebelum hasil tampil).',
+    name: 'ARKX SV labs',
+    tagline: 'Bayar pakai token ARKX SV labs',
+    note: 'Tanpa API key — top up token di halaman Top Up ARKX SV labs (Rp 3.400 = 2 token). Model 15 dtk keluar tanpa suara; suara video referensi otomatis ditempel ulang di browser (+beberapa detik sebelum hasil tampil).',
   },
   posbot: {
-    name: 'PosBot',
-    tagline: 'Bayar pakai saldo Rupiah PosBot',
-    note: 'Mode V2V: 1 video referensi (maks 30 dtk, ≥340×340) + 1 gambar karakter. Perlu API key pb_live_… dari bot Telegram PosBot → menu Developer API. Saldo dipotong Rupiah per generate, job gagal direfund 100% otomatis. Suara video referensi ditempel ulang di browser karena model motion tidak membawa audio.',
+    name: 'ARKX PSbot',
+    tagline: 'Bayar pakai saldo Rupiah ARKX PSbot',
+    note: 'Mode V2V: 1 video referensi (maks 30 dtk, ≥340×340) + 1 gambar karakter. Perlu API key pb_live_… dari bot Telegram ARKX PSbot → menu Developer API. Saldo dipotong Rupiah per generate, job gagal direfund 100% otomatis. Suara video referensi ditempel ulang di browser karena model motion tidak membawa audio.',
   },
   kie: {
     name: 'Kie AI',
@@ -195,9 +195,9 @@ const MOTION_PROVIDER_INFO: Record<MotionProviderId | 'runninghub', { name: stri
     note: 'Tanpa API key — top up saldo Kie AI (Rp 1.500/generate, harga bisa diubah admin di System Settings) dan generate pakai token master Kie dari pool operator. Kalau punya API key Kie AI sendiri, tetap bisa dipakai dan tagihan mengikuti akun Kie itu.',
   },
   dirghi: {
-    name: 'Dirghi Studio',
-    tagline: 'Bayar pakai saldo Rupiah Dirghi',
-    note: 'Server-managed — tanpa API key member. Top up saldo Dirghi, lalu generate Motion Control Rp 1.500/generate dari foto karakter + video referensi. Job gagal terminal direfund; hasil dipakai apa adanya dari Dirghi.',
+    name: 'ARKX Drghi',
+    tagline: 'Bayar pakai saldo Rupiah ARKX Drghi',
+    note: 'Server-managed — tanpa API key member. Top up saldo ARKX Drghi, lalu generate Motion Control Rp 1.500/generate dari foto karakter + video referensi. Job gagal terminal direfund; hasil dipakai apa adanya dari ARKX Drghi.',
   },
   universeai: {
     name: 'ARKX Studio',
@@ -262,7 +262,7 @@ const SIMPLE_MODEL_LABELS: Record<string, string> = {
   'dg:kling_3.0_mc_pro': 'Kling MC 3.0 Pro · 1080p · 30 detik',
 }
 
-/** Terapkan override harga admin ke daftar model Seavi/PosBot di menu ini. */
+/** Terapkan override harga admin ke daftar model ARKX SV labs/ARKX PSbot di menu ini. */
 function withEffectivePrices<M extends { key: string; cr: number }>(providerId: string, models: M[]): M[] {
   if (providerId !== 'seavi' && providerId !== 'posbot' && providerId !== 'dirghi') return models
   return models.map((m) => {
@@ -327,7 +327,7 @@ function createSlot(): Slot {
 export default function MotionPage() {
   const [provider, setProvider] = useLocalStorage<ProviderId>('motion.provider', 'dirghi')
   const rhPricing = useRunninghubPricing()
-  // Harga Seavi/PosBot efektif dari System Settings (cache /api/public/pricing,
+  // Harga ARKX SV labs/ARKX PSbot efektif dari System Settings (cache /api/public/pricing,
   // 60 detik) — tersedia lewat useEffect sekali; re-render otomatis saat data masuk.
   useProviderPricing()
   const addToast = useToastStore((s) => s.addToast)
@@ -373,7 +373,7 @@ export default function MotionPage() {
   const authToken = useAuthStore((s) => s.token)
   const authRole = useAuthStore((s) => s.user?.role)
   const [seaviTokens, setSeaviTokens] = useState<number | null>(null)
-  // Saldo Rupiah wallet PosBot user (deduct per slot saat generate).
+  // Saldo Rupiah wallet ARKX PSbot user (deduct per slot saat generate).
   const [posbotBalance, setPosbotBalance] = useState<number | null>(null)
   // Saldo Rupiah wallet Kie AI user (deduct per slot saat generate lewat token server).
   const [kieWallet, setKieWallet] = useState<{ balance: number; charge?: number } | null>(null)
@@ -450,7 +450,7 @@ export default function MotionPage() {
   useEffect(() => {
     fetchMaintenance()
     // Provider Emix dihapus 2026-12-08 — member yang tersimpan 'emix'
-    // jatuh ke Kie (pengganti langsung), bukan ke Dirghi. Nilai tersimpan
+    // jatuh ke Kie (pengganti langsung), bukan ke ARKX Drghi. Nilai tersimpan
     // masih berupa string mentah dari localStorage, jadi bandingkan sebagai
     // string (ProviderId sudah tidak lagi mengenal 'emix').
     if ((provider as string) === 'emix') {
@@ -459,7 +459,7 @@ export default function MotionPage() {
       return
     }
     // Member lama bisa masih menyimpan provider di luar daftar (mis.
-    // RunningHub yang disembunyikan sementara), jadi arahkan ke Dirghi dan
+    // RunningHub yang disembunyikan sementara), jadi arahkan ke ARKX Drghi dan
     // pastikan model yang dipilih ikut cocok.
     const allowed = MOTION_PROVIDER_IDS as readonly string[]
     const p = PROVIDERS[provider as keyof typeof PROVIDERS]
@@ -992,8 +992,8 @@ export default function MotionPage() {
 
       if (provider === 'dirghi') {
         const spec = getDirghiSpec(modelKey.replace(/^dg:/, ''))
-        if (!spec || spec.category !== 'motion') throw new Error('Model Dirghi Motion tidak dikenal')
-        if (!authToken) throw new Error('Login dulu untuk memakai Dirghi Studio (server-managed, tanpa API key member).')
+        if (!spec || spec.category !== 'motion') throw new Error('Model ARKX Drghi Motion tidak dikenal')
+        if (!authToken) throw new Error('Login dulu untuk memakai ARKX Drghi (server-managed, tanpa API key member).')
         if (finalPrompt.length > spec.promptMax) throw new Error(`Prompt maksimal ${spec.promptMax} karakter (saat ini ${finalPrompt.length})`)
 
         // Hormati concurrency upstream sebisa mungkin: slot diproses
@@ -1001,7 +1001,7 @@ export default function MotionPage() {
         // client dengan retry tiket yang sama sebelum task terbentuk.
         const upstream = await fetchDirghiBalance().catch(() => null)
         if (upstream?.ok && upstream.maxConcurrent && (upstream.activeJobs ?? 0) >= upstream.maxConcurrent) {
-          addLog(`⏳ Antrean Dirghi penuh (${upstream.activeJobs}/${upstream.maxConcurrent}); submit tetap dicoba berurutan dan 429 akan di-retry aman.`, 'warn')
+          addLog(`⏳ Antrean ARKX Drghi penuh (${upstream.activeJobs}/${upstream.maxConcurrent}); submit tetap dicoba berurutan dan 429 akan di-retry aman.`, 'warn')
         }
 
         const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
@@ -1051,10 +1051,10 @@ export default function MotionPage() {
               setDirghiBalance(charge.balance)
               addLog(`💰 #${n} ${formatRp(charge.deducted)} dipotong · sisa ${formatRp(charge.balance)}`, 'info')
             }
-            updateSlotStatus(slot.id, 'processing', 'Mengirim ke Dirghi Studio...')
+            updateSlotStatus(slot.id, 'processing', 'Mengirim ke ARKX Drghi...')
             const submitted = await submitDirghiGeneration(payload, chargeId)
             const taskId = submitted.taskId
-            addLog(`#${n} ✅ Job Dirghi dibuat ✓ ${taskId}`, 'success')
+            addLog(`#${n} ✅ Job ARKX Drghi dibuat ✓ ${taskId}`, 'success')
             const { url } = await pollDirghiStatus(taskId, {
               signal: registerGenerationController(ephemeralTaskId!),
               onLog: (msg, level) => addLog(`#${n} ${msg}`, level as any),
@@ -1079,13 +1079,13 @@ export default function MotionPage() {
               const refunded = await refundDirghiWallet(authToken, { batch_id: batchId })
               if (refunded != null) {
                 setDirghiBalance(refunded)
-                addLog(`💸 #${n} saldo Dirghi dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn')
+                addLog(`💸 #${n} saldo ARKX Drghi dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn')
               }
             }
             if (unresolved) {
               unresolvedCount++
               updateSlotStatus(slot.id, 'error', 'Belum jelas — jangan generate ulang slot ini')
-              addLog(`#${n} ⚠️ ${slotErr?.message || 'Hasil Dirghi belum jelas'} Saldo tidak di-refund dan slot tidak di-submit ulang.`, 'warn')
+              addLog(`#${n} ⚠️ ${slotErr?.message || 'Hasil ARKX Drghi belum jelas'} Saldo tidak di-refund dan slot tidak di-submit ulang.`, 'warn')
             } else {
               updateSlotStatus(slot.id, 'error', slotErr?.message || 'Gagal')
               addLog(`#${n} ❌ ${slotErr?.message || 'Gagal'}`, 'error')
@@ -1096,7 +1096,7 @@ export default function MotionPage() {
         addLog(okCount > 0 ? `Selesai — ${okCount} video${unresolvedCount ? ` · ${unresolvedCount} belum jelas` : ''}` : 'Tidak ada video yang berhasil', okCount > 0 ? 'success' : 'error')
         if (logId) {
           if (okCount > 0) logGenerationComplete(logId, { status: 'completed', duration_ms: Date.now() - startTime })
-          else logGenerationFailed(logId, unresolvedCount ? 'Job Dirghi belum jelas hasilnya' : 'Tidak ada video yang berhasil', Date.now() - startTime)
+          else logGenerationFailed(logId, unresolvedCount ? 'Job ARKX Drghi belum jelas hasilnya' : 'Tidak ada video yang berhasil', Date.now() - startTime)
         }
         const segar = await fetchDirghiWallet(authToken).catch(() => null)
         if (segar) { setDirghiBalance(segar.balance); setDirghiServerReason(segar.server_key?.reason || null) }
@@ -1105,7 +1105,7 @@ export default function MotionPage() {
 
       if (provider === 'posbot') {
         const spec = getPosbotSpec(modelKey.replace(/^pb:/, ''))
-        if (!spec) throw new Error('Model PosBot tidak dikenal')
+        if (!spec) throw new Error('Model ARKX PSbot tidak dikenal')
 
         // Upload semua slot sekali — rotasi kunci tidak perlu mengulang upload.
         const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
@@ -1142,8 +1142,8 @@ export default function MotionPage() {
         })
 
         // Generate per slot; tiap slot dipotong & dikembalikan sendiri (wallet
-        // Rupiah internal — sama seperti Seavi) supaya slot yang gagal tidak
-        // memakan saldo slot lain. Upstream PosBot juga merefund saldonya sendiri.
+        // Rupiah internal — sama seperti ARKX SV labs) supaya slot yang gagal tidak
+        // memakan saldo slot lain. Upstream ARKX PSbot juga merefund saldonya sendiri.
         const rotation = await withTokenRotation<number>(
           'posbot',
           async (apiKey, keyInfo) => {
@@ -1162,7 +1162,7 @@ export default function MotionPage() {
                 addLog(`💰 #${n} ${formatPosbotRupiah(charge.deducted)} dipotong · sisa ${formatPosbotRupiah(charge.balance)}`, 'info')
               }
               try {
-                updateSlotStatus(slot.id, 'processing', 'Mengirim ke PosBot...')
+                updateSlotStatus(slot.id, 'processing', 'Mengirim ke ARKX PSbot...')
                 const url = await generateWithPosbot({
                   apiKey,
                   chargeId,
@@ -1174,7 +1174,7 @@ export default function MotionPage() {
                   onLog: (msg, level) => addLog(`#${n} ${msg}`, level as any),
                   onStatus: (text, pct) => updateSlotStatus(slot.id, 'processing', `${text} ${Math.round(pct || 0)}%`),
                 })
-                // Model motion PosBot tidak membawa audio — suara video referensi
+                // Model motion ARKX PSbot tidak membawa audio — suara video referensi
                 // ditempel ulang dari file asli member (bukan hasil compressVideo).
                 const voiced = slot.video
                   ? await restoreMotionAudio(url, slot.video, {
@@ -1244,7 +1244,7 @@ export default function MotionPage() {
 
       if (provider === 'seavi') {
         const spec = getSeaviSpec(modelKey.replace(/^sv:/, ''))
-        if (!spec) throw new Error('Model Seavi tidak dikenal')
+        if (!spec) throw new Error('Model ARKX SV labs tidak dikenal')
 
         // Upload semua slot sekali — rotasi kunci tidak perlu mengulang upload.
         const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
@@ -1299,7 +1299,7 @@ export default function MotionPage() {
                 addLog(`💰 #${n} ${charge.deducted} token dipotong · sisa ${charge.tokens}`, 'info')
               }
               try {
-                updateSlotStatus(slot.id, 'processing', 'Mengirim ke Seavi...')
+                updateSlotStatus(slot.id, 'processing', 'Mengirim ke ARKX SV labs...')
                 const url = await generateWithSeavi({
                   apiKey,
                   chargeId,
@@ -1310,7 +1310,7 @@ export default function MotionPage() {
                   onLog: (msg, level) => addLog(`#${n} ${msg}`, level as any),
                   onStatus: (text, pct) => updateSlotStatus(slot.id, 'processing', `${text} ${Math.round(pct || 0)}%`),
                 })
-                // Suara bukan bagian dari kontrak Motion Control Seavi — hasil yang
+                // Suara bukan bagian dari kontrak Motion Control ARKX SV labs — hasil yang
                 // senyap dilengkapi dari file asli member (bukan kompilasi canvas
                 // compressVideo, yang bisa kehilangan track audio).
                 const voiced =
@@ -2752,7 +2752,7 @@ export default function MotionPage() {
                 const finalStatus = latestStatus || (gv0?.status || '').toUpperCase()
                 if (finalStatus === 'FAILURE' || finalStatus === 'FAILED' || finalStatus === 'ERROR') {
                   const reason = gvLatest?.failure_reason || gvLatest?.error_message || gv0?.failure_reason || gv0?.error_message
-                  throw new Error(`Genspark/Kling gagal: ${reason || 'server sedang down'}. Coba lagi beberapa menit, atau gunakan provider lain (Wavespeed/Seavi) yang lebih stabil.`)
+                  throw new Error(`Genspark/Kling gagal: ${reason || 'server sedang down'}. Coba lagi beberapa menit, atau gunakan provider lain (Wavespeed/ARKX SV labs) yang lebih stabil.`)
                 }
                 // Genspark membungkus error asli di data.result (mis. "Your credits are insufficient")
                 // sementara status/message-nya bilang "ok"/"success" — jangan percaya envelope itu.
@@ -3361,7 +3361,7 @@ export default function MotionPage() {
               )}
               {provider === 'dirghi' && (
                 <p className="text-[11px] text-muted-foreground">
-                  Saldo Dirghi dipakai dari wallet <Link to="/topup/dirghi" className="text-primary hover:underline">Top Up Dirghi</Link> — server-managed, tanpa API key member. Motion Control {formatRp(currentModel.cr)}/generate.
+                  Saldo ARKX Drghi dipakai dari wallet <Link to="/topup/dirghi" className="text-primary hover:underline">Top Up ARKX Drghi</Link> — server-managed, tanpa API key member. Motion Control {formatRp(currentModel.cr)}/generate.
                   {dirghiServerReason ? <span className="block mt-1 text-amber-500">{dirghiServerReason}</span> : null}
                 </p>
               )}
@@ -3475,12 +3475,12 @@ export default function MotionPage() {
               </div>
               {provider === 'seavi' && authRole !== 'admin' && authToken && (seaviTokens ?? 0) < totalCredits && (
                 <Link to="/topup/seavi" className="text-center text-[11px] font-medium text-primary hover:underline">
-                  Top Up Token Seavi (Rp 3.400 = 2 token) →
+                  Top Up Token ARKX SV labs (Rp 3.400 = 2 token) →
                 </Link>
               )}
               {provider === 'posbot' && authRole !== 'admin' && authToken && (posbotBalance ?? 0) < totalCredits && (
                 <Link to="/topup/posbot" className="text-center text-[11px] font-medium text-primary hover:underline">
-                  Top Up Saldo PosBot →
+                  Top Up Saldo ARKX PSbot →
                 </Link>
               )}
               {provider === 'kie' && authRole !== 'admin' && authToken && (kieWallet?.balance ?? 0) < kieTotalCost && (
@@ -3490,7 +3490,7 @@ export default function MotionPage() {
               )}
               {provider === 'dirghi' && authRole !== 'admin' && authToken && (dirghiBalance ?? 0) < totalCredits && (
                 <Link to="/topup/dirghi" className="text-center text-[11px] font-medium text-primary hover:underline">
-                  Top Up Saldo Dirghi →
+                  Top Up Saldo ARKX Drghi →
                 </Link>
               )}
               {provider === 'universeai' && authRole !== 'admin' && authToken && (universeAiBalance ?? 0) < totalCredits && (

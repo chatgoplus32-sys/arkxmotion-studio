@@ -77,7 +77,7 @@ interface UploadEntry {
  *
  * Port dari fitur auto-content di nexabot.id. Perbedaan: prompt disusun
  * di client (`autoContentPrompt`) karena penyusun prompt sumber ada di
- * server mereka. Backend generate memakai NexaBot (t2v / i2v) dengan
+ * server mereka. Backend generate memakai ARKX Nxbot (t2v / i2v) dengan
  * pola charge → submit → poll → save yang sama dengan MusicGenerator.
  */
 export default function AutoContentPage() {
@@ -289,7 +289,7 @@ export default function AutoContentPage() {
           async (auth, via) => {
             addLog(`[2/3] 🚀 Submit video via ${via}...`, 'info')
             setTaskStatus('running')
-            setStatusText('Submit ke NexaBot...')
+            setStatusText('Submit ke ARKX Nxbot...')
 
             const submit = await runWithNexabotThrottleRetry(() => submitNexabot(submitParams, auth, {
               onRetry: ({ status, delayMs, message }) => {
@@ -297,21 +297,21 @@ export default function AutoContentPage() {
               },
             }), {
               onThrottle: (waitSeconds) => {
-                addLog(`⏳ Server NexaBot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
+                addLog(`⏳ Server ARKX Nxbot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
                 setStatusText(`Server sibuk — menunggu ${waitSeconds}s (otomatis)...`)
               },
             })
-            if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot submit gagal')
+            if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'ARKX Nxbot submit gagal')
 
             addLog(`✅ Task created ✓ id=${submit.jobId.slice(0, 20)}...`, 'success')
-            setStatusText('Membuat video di NexaBot (±1 menit)...')
+            setStatusText('Membuat video di ARKX Nxbot (±1 menit)...')
 
             await pollNexabotJob(submit.jobId, auth, (msg) => {
               addLog(msg, 'debug')
               setStatusText(msg)
             }, {
               onRetry: ({ status, delayMs, message }) => {
-                addLog(`⏳ NexaBot ${message}${status ? ` (HTTP ${status})` : ''} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s...`, 'warn')
+                addLog(`⏳ ARKX Nxbot ${message}${status ? ` (HTTP ${status})` : ''} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s...`, 'warn')
               },
             })
 
@@ -325,7 +325,7 @@ export default function AutoContentPage() {
             addLog(`[3/3] ⚠️ Simpan di server gagal (${saved.error}) — fallback unduh + unggah...`, 'warn')
 
             const dl = await downloadNexabotResult(submit.jobId, auth)
-            if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'NexaBot download gagal')
+            if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'ARKX Nxbot download gagal')
 
             let finalUrl = dl.url
             if (dl.url.startsWith('blob:')) {
@@ -382,9 +382,9 @@ export default function AutoContentPage() {
       }
       if (!url) {
         if (!wallet?.server_key?.available) {
-          throw new Error('NexaBot: tidak ada API key dan kunci server belum tersedia — top up NexaBot dulu atau tambahkan API key di halaman Providers.')
+          throw new Error('ARKX Nxbot: tidak ada API key dan kunci server belum tersedia — top up ARKX Nxbot dulu atau tambahkan API key di halaman Providers.')
         }
-        addLog('🏦 Memakai kunci NexaBot milik server — tanpa API key pribadi', 'info')
+        addLog('🏦 Memakai kunci ARKX Nxbot milik server — tanpa API key pribadi', 'info')
         url = await runJob(null, null, true)
       }
 
@@ -449,7 +449,7 @@ export default function AutoContentPage() {
     <PageContent>
       <PageHeader
         title="🪄 Auto Content"
-        desc="Pilih template iklan, isi brief produk, unggah foto referensi — video jadi otomatis lewat NexaBot Omni Flash. Prompt disusun otomatis dari jawaban Anda."
+        desc="Pilih template iklan, isi brief produk, unggah foto referensi — video jadi otomatis lewat ARKX Nxbot Omni Flash. Prompt disusun otomatis dari jawaban Anda."
       />
 
       {/* Feature badges */}
@@ -471,13 +471,13 @@ export default function AutoContentPage() {
       )}
       {authToken && !isAdmin && wallet && !wallet.unlimited.active && wallet.balance < wallet.price && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm">
-          ⚠️ Saldo NexaBot tidak cukup ({new Intl.NumberFormat('id-ID').format(wallet.balance)}). Top up atau ambil Paket Unlimited di halaman <strong>Top Up NexaBot</strong>.
+          ⚠️ Saldo ARKX Nxbot tidak cukup ({new Intl.NumberFormat('id-ID').format(wallet.balance)}). Top up atau ambil Paket Unlimited di halaman <strong>Top Up ARKX Nxbot</strong>.
         </div>
       )}
       {authToken && nexaKeyCount === 0 && !wallet?.server_key?.available && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm flex items-start gap-2">
           <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span>Belum ada API key NexaBot dan kunci server belum tersedia. Tambahkan API key di menu <strong>Kelola Token</strong> (/providers) atau top up NexaBot.</span>
+          <span>Belum ada API key ARKX Nxbot dan kunci server belum tersedia. Tambahkan API key di menu <strong>Kelola Token</strong> (/providers) atau top up ARKX Nxbot.</span>
         </div>
       )}
 

@@ -85,7 +85,7 @@ export default function MusicGeneratorPage() {
 
     const startTime = Date.now()
     const promptText = prompt.trim()
-    addLog(`🎵 Music Generator NexaBot — ${promptText.length} karakter prompt`)
+    addLog(`🎵 Music Generator ARKX Nxbot — ${promptText.length} karakter prompt`)
 
     const logId = await logGenerationStart({
       page: 'music-generator',
@@ -120,7 +120,7 @@ export default function MusicGeneratorPage() {
             async (auth, via) => {
               addLog(`[2/3] 🚀 Submit music via ${via}...`, 'info')
               setTaskStatus('running')
-              setStatusText('Submit ke NexaBot...')
+              setStatusText('Submit ke ARKX Nxbot...')
 
               const submit = await runWithNexabotThrottleRetry(() => submitNexabot({
                 mode: 'music',
@@ -131,21 +131,21 @@ export default function MusicGeneratorPage() {
                 },
               }), {
                 onThrottle: (waitSeconds) => {
-                  addLog(`⏳ Server NexaBot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
+                  addLog(`⏳ Server ARKX Nxbot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
                   setStatusText(`Server sibuk — menunggu ${waitSeconds}s (otomatis)...`)
                 },
               })
-              if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot submit gagal')
+              if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'ARKX Nxbot submit gagal')
 
               addLog(`✅ Task created ✓ id=${submit.jobId.slice(0, 20)}...`, 'success')
-              setStatusText('Membuat musik di NexaBot (±25 detik)...')
+              setStatusText('Membuat musik di ARKX Nxbot (±25 detik)...')
 
               await pollNexabotJob(submit.jobId, auth, (msg) => {
                 addLog(msg, 'debug')
                 setStatusText(msg)
               }, {
                 onRetry: ({ status, delayMs, message }) => {
-                  addLog(`⏳ NexaBot ${message}${status ? ` (HTTP ${status})` : ''} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s...`, 'warn')
+                  addLog(`⏳ ARKX Nxbot ${message}${status ? ` (HTTP ${status})` : ''} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s...`, 'warn')
                 },
               })
 
@@ -159,7 +159,7 @@ export default function MusicGeneratorPage() {
               addLog(`[3/3] ⚠️ Simpan di server gagal (${saved.error}) — fallback unduh + unggah...`, 'warn')
 
               const dl = await downloadNexabotResult(submit.jobId, auth)
-              if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'NexaBot download gagal')
+              if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'ARKX Nxbot download gagal')
 
               let finalUrl = dl.url
               if (dl.url.startsWith('blob:')) {
@@ -217,9 +217,9 @@ export default function MusicGeneratorPage() {
       }
       if (!url) {
         if (!wallet?.server_key?.available) {
-          throw new Error('NexaBot: tidak ada API key dan kunci server belum tersedia — top up NexaBot dulu atau tambahkan API key di halaman Providers.')
+          throw new Error('ARKX Nxbot: tidak ada API key dan kunci server belum tersedia — top up ARKX Nxbot dulu atau tambahkan API key di halaman Providers.')
         }
-        addLog('🏦 Memakai kunci NexaBot milik server — tanpa API key pribadi', 'info')
+        addLog('🏦 Memakai kunci ARKX Nxbot milik server — tanpa API key pribadi', 'info')
         url = await runJob(null, null, true)
       }
 
@@ -281,7 +281,7 @@ export default function MusicGeneratorPage() {
     <PageContent>
       <PageHeader
         title="🎵 Music Generator"
-        desc="Buat musik orisinal dari deskripsi teks dengan NexaBot. Dari lo-fi sampai orkestral, tulis vibe-nya lalu generate — hasil WAV siap dipakai untuk konten."
+        desc="Buat musik orisinal dari deskripsi teks dengan ARKX Nxbot. Dari lo-fi sampai orkestral, tulis vibe-nya lalu generate — hasil WAV siap dipakai untuk konten."
       />
 
       {/* Feature badges */}
@@ -298,7 +298,7 @@ export default function MusicGeneratorPage() {
       )}
       {authToken && !isAdmin && wallet && !wallet.unlimited.active && wallet.balance < wallet.price && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm">
-          ⚠️ Saldo NexaBot tidak cukup ({new Intl.NumberFormat('id-ID').format(wallet.balance)}). Top up atau ambil Paket Unlimited di halaman <strong>Top Up NexaBot</strong>.
+          ⚠️ Saldo ARKX Nxbot tidak cukup ({new Intl.NumberFormat('id-ID').format(wallet.balance)}). Top up atau ambil Paket Unlimited di halaman <strong>Top Up ARKX Nxbot</strong>.
         </div>
       )}
 

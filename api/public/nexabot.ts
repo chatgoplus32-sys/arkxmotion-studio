@@ -87,7 +87,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const missing = requireApiKey('Cek saldo')
       if (missing) return missing
       console.log(`[nexabot-proxy] GET /api/v1/api/credit`)
-      // /credit sering menggantung di sisi NexaBot — 30s × 3 percobaan dengan
+      // /credit sering menggantung di sisi ARKX Nxbot — 30s × 3 percobaan dengan
       // backoff jauh lebih jarang berakhir 504 daripada satu kali 20s.
       await relayJson(res, 'credit', `${NEXABOT_BASE}/api/v1/api/credit`, {
         method: 'GET',
@@ -187,7 +187,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // t2v/sfv/i2v/extend: default 15, rentang 1–60) — docs nexabot.id/api-docs.
       if (body.resolution !== undefined) upstreamBody.resolution = body.resolution
       if (body.duration !== undefined) upstreamBody.duration = body.duration
-      // telegram_id = "user id for credit billing" (docs NexaBot) — menentukan
+      // telegram_id = "user id for credit billing" (docs ARKX Nxbot) — menentukan
       // akun mana yang ditagih (0,3 cr/video Omni Flash 1.2, 0,2 cr NexaDance 3.0).
       if (body.telegram_id) upstreamBody.telegram_id = body.telegram_id
       // Model non-default (omni_lama) diteruskan; `omni_flash` sengaja TIDAK
@@ -331,7 +331,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       error: upstream
         ? `${upstream.message} — ${nexabotErrorAdvice(failedAction)}`
         : (isTimeout(err)
-          ? 'NexaBot timeout — server mereka tidak merespons'
+          ? 'ARKX Nxbot timeout — server mereka tidak merespons'
           : [err?.message, cause && `(${cause})`].filter(Boolean).join(' ')),
     }))
   }

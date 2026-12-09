@@ -30,19 +30,19 @@ import { loadVideoBlob } from '@/lib/videoStorage'
 type EditProvider = 'riverside' | 'nexabot' | 'runninghub' | 'seavi' | 'freebeat' | 'kie' | 'universeai'
 
 const SEAVI_IMAGE_UI_MODELS = [
-  { value: 'sv:gpt_image_2_server15', label: 'GPT Image 2 · S15 (Seavi)', cr: 1, apiModel: 'gpt_image_2_server15' },
-  { value: 'sv:nano_banana_2_lite_server15', label: 'Nano Banana 2 Lite · S15 (Seavi)', cr: 1, apiModel: 'nano_banana_2_lite_server15' },
-  { value: 'sv:nano_banana_2_server15', label: 'Nano Banana 2 · S15 (Seavi)', cr: 1, apiModel: 'nano_banana_2_server15' },
-  { value: 'sv:nano_banana_pro_server15', label: 'Nano Banana Pro · S15 (Seavi)', cr: 1, apiModel: 'nano_banana_pro_server15' },
-  { value: 'sv:seedream_4_server15', label: 'Seedream 4 · S15 (Seavi)', cr: 1, apiModel: 'seedream_4_server15' },
-  { value: 'sv:seedream_4_5_server15', label: 'Seedream 4.5 · S15 (Seavi)', cr: 1, apiModel: 'seedream_4_5_server15' },
-  { value: 'sv:seavi_image_server15', label: 'Seavi Image · S15 (1-2 ref)', cr: 1, apiModel: 'seavi_image_server15' },
+  { value: 'sv:gpt_image_2_server15', label: 'GPT Image 2 · S15 (ARKX SV labs)', cr: 1, apiModel: 'gpt_image_2_server15' },
+  { value: 'sv:nano_banana_2_lite_server15', label: 'Nano Banana 2 Lite · S15 (ARKX SV labs)', cr: 1, apiModel: 'nano_banana_2_lite_server15' },
+  { value: 'sv:nano_banana_2_server15', label: 'Nano Banana 2 · S15 (ARKX SV labs)', cr: 1, apiModel: 'nano_banana_2_server15' },
+  { value: 'sv:nano_banana_pro_server15', label: 'Nano Banana Pro · S15 (ARKX SV labs)', cr: 1, apiModel: 'nano_banana_pro_server15' },
+  { value: 'sv:seedream_4_server15', label: 'Seedream 4 · S15 (ARKX SV labs)', cr: 1, apiModel: 'seedream_4_server15' },
+  { value: 'sv:seedream_4_5_server15', label: 'Seedream 4.5 · S15 (ARKX SV labs)', cr: 1, apiModel: 'seedream_4_5_server15' },
+  { value: 'sv:seavi_image_server15', label: 'ARKX SV labs Image · S15 (1-2 ref)', cr: 1, apiModel: 'seavi_image_server15' },
 ]
 
 const PROVIDER_OPTIONS: Array<{ value: EditProvider; label: string; icon: string }> = [
-  { value: 'nexabot', label: 'NexaBot (GPT Image)', icon: '🔮' },
+  { value: 'nexabot', label: 'ARKX Nxbot (GPT Image)', icon: '🔮' },
   // Opsi RunningHub disembunyikan sementara: provider KOID.
-  { value: 'seavi', label: 'Seavi Labs', icon: '🌌' },
+  { value: 'seavi', label: 'ARKX SV labs', icon: '🌌' },
   // Kie AI: kunci member (Providers) atau kunci server lewat saldo Kie AI
   // (wallet /api/kie-wallet) — bukan SERVER_MANAGED_PROVIDERS murni, tapi
   // tetap tampil di sini karena alur server-key-nya sudah ada.
@@ -87,26 +87,26 @@ const NB_IMAGE_SIZES = [
   { v: 'auto', label: 'Auto' },
 ]
 const NEXABOT_IMAGE_MODELS: ImageModelOption[] = [
-  { value: 'nb:nano_banana_2', label: 'Nano Banana 2 (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_2' },
-  { value: 'nb:nano_banana_2_lite', label: 'Nano Banana 2 Lite (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_2_lite' },
-  { value: 'nb:nano_banana_pro', label: 'Nano Banana Pro (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_pro' },
+  { value: 'nb:nano_banana_2', label: 'Nano Banana 2 (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_2' },
+  { value: 'nb:nano_banana_2_lite', label: 'Nano Banana 2 Lite (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_2_lite' },
+  { value: 'nb:nano_banana_pro', label: 'Nano Banana Pro (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_pro' },
   // Nano Banana Pro 2.1: mesin resmi POST /api/v1/image (dokumen resmi Des
   // 2026) — edit ber-referensi kuncinya model ini.
-  { value: 'nb:nano_banana_pro_2_1', label: 'Nano Banana Pro 2.1 (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_pro_2_1' },
-  { value: 'nb:nano_banana', label: 'Nano Banana (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana' },
-  { value: 'nb:gpt_image_2', label: 'GPT Image 2 (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2' },
-  { value: 'nb:gpt_image_2_5_flare', label: 'GPT Image 2.5 Flare (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2_5_flare' },
-  { value: 'nb:gpt_image_2_5_sunburst', label: 'GPT Image 2.5 Sunburst (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2_5_sunburst' },
+  { value: 'nb:nano_banana_pro_2_1', label: 'Nano Banana Pro 2.1 (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_pro_2_1' },
+  { value: 'nb:nano_banana', label: 'Nano Banana (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana' },
+  { value: 'nb:gpt_image_2', label: 'GPT Image 2 (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2' },
+  { value: 'nb:gpt_image_2_5_flare', label: 'GPT Image 2.5 Flare (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2_5_flare' },
+  { value: 'nb:gpt_image_2_5_sunburst', label: 'GPT Image 2.5 Sunburst (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2_5_sunburst' },
   // Id model MAI milik nexabot.id memakai bentuk mai_image_25/26 tanpa
   // underscore di versi minornya (mai_image_25_pro, bukan mai_image_2_5_pro).
   // Bentuk lama membuat upstream menjawab 404 (ditemukan 15 Nov 2026 dengan
   // membandingkan bundle /image-generator nexabot.id).
-  { value: 'nb:mai_image_2_6_flash', label: 'MAI Image 2.6 Flash (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'mai_image_26_flash' },
-  { value: 'nb:mai_image_2_6', label: 'MAI Image 2.6 (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'mai_image_26' },
-  { value: 'nb:mai_image_2_5', label: 'MAI Image 2.5 (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'mai_image_25' },
-  { value: 'nb:mai_image_2_5_pro', label: 'MAI Image 2.5 Pro (NexaBot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'mai_image_25_pro' },
+  { value: 'nb:mai_image_2_6_flash', label: 'MAI Image 2.6 Flash (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'mai_image_26_flash' },
+  { value: 'nb:mai_image_2_6', label: 'MAI Image 2.6 (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'mai_image_26' },
+  { value: 'nb:mai_image_2_5', label: 'MAI Image 2.5 (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'mai_image_25' },
+  { value: 'nb:mai_image_2_5_pro', label: 'MAI Image 2.5 Pro (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'mai_image_25_pro' },
   // Jalur lama mode `img` tetap ada supaya tidak menghilangkan pilihan pengguna.
-  { value: 'nb:img', label: '✨ GPT Image (NexaBot)', cr: 0.1, apiModel: 'img' },
+  { value: 'nb:img', label: '✨ GPT Image (ARKX Nxbot)', cr: 0.1, apiModel: 'img' },
 ]
 
 const RUNNINGHUB_IMAGE_MODELS = [
@@ -153,10 +153,10 @@ const ALL_MODELS: Record<EditProvider, ImageModelOption[]> = {
 }
 
 const PROVIDER_LABEL: Record<EditProvider, string> = {
-  nexabot: 'NexaBot (GPT Image)',
+  nexabot: 'ARKX Nxbot (GPT Image)',
   riverside: 'Riverside',
   runninghub: 'RunningHub (Kontext)',
-  seavi: 'Seavi Labs',
+  seavi: 'ARKX SV labs',
   freebeat: 'Freebeat AI',
   kie: 'Kie AI (Seedream 5.0)',
   universeai: 'ARKX Studio',
@@ -204,9 +204,9 @@ export default function EditImagePage() {
   const { token: authToken, user } = useAuthStore()
   // Harga efektif RunningHub dari System Settings (admin).
   const rhPricing = useRunninghubPricing()
-  // Token wallet Seavi (1 token = Rp 1.700). Null = belum dimuat / tamu.
+  // Token wallet ARKX SV labs (1 token = Rp 1.700). Null = belum dimuat / tamu.
   const [seaviTokens, setSeaviTokens] = useState<number | null>(null)
-  // Wallet NexaBot (Rp 150/generate). Null = belum dimuat / tamu.
+  // Wallet ARKX Nxbot (Rp 150/generate). Null = belum dimuat / tamu.
   const [nbWallet, setNbWallet] = useState<NexabotWallet | null>(null)
   // usage_id pemotongan yang masih bisa di-refund kalau generate gagal.
   const nbChargeRef = useRef<number | null>(null)
@@ -225,7 +225,7 @@ export default function EditImagePage() {
   const [provider, setProvider] = useState<EditProvider>('nexabot')
   const [imgUrl, setImgUrl] = useState<string | null>(null)
   const [imgFile, setImgFile] = useState<File | null>(null)
-  // Seavi: rasio per model (string '9:16' dst), '' = default model.
+  // ARKX SV labs: rasio per model (string '9:16' dst), '' = default model.
   const [seaviAspect, setSeaviAspect] = useState('')
   // Freebeat: rasio via parameter `size` — hanya untuk model yang menerimanya.
   const [freebeatAspect, setFreebeatAspect] = useState('')
@@ -233,7 +233,7 @@ export default function EditImagePage() {
   const [refUrls, setRefUrls] = useState<string[]>([])
   const refPickerRef = useRef<HTMLInputElement | null>(null)
   const [model, setModel] = useState(NEXABOT_IMAGE_MODELS[0].value)
-  // Parameter per keluarga model NexaBot (dokumentasi /api/v1/image):
+  // Parameter per keluarga model ARKX Nxbot (dokumentasi /api/v1/image):
   // nano_banana_* → aspect (+ resolution untuk 2/pro); gpt_image_* & mai_image_*
   // → image_size.
   const [nbAspect, setNbAspect] = useState<string>('auto')
@@ -260,7 +260,7 @@ export default function EditImagePage() {
   const filePickerRef = useRef<HTMLInputElement | null>(null)
 
   const currentModel = ALL_MODELS[provider].find((m) => m.value === model) || ALL_MODELS[provider][0]
-  // Semua model NexaBot kecuali jalur lama `nb:img` memakai endpoint premium
+  // Semua model ARKX Nxbot kecuali jalur lama `nb:img` memakai endpoint premium
   // `/api/v1/image` (sinkron, dokumentasi publik). Keluarga model menentukan
   // parameter yang dikirim: nano_banana_* (aspect/resolution) vs gpt/mai (image_size).
   const isGpt25 = provider === 'nexabot' && model !== 'nb:img'
@@ -286,13 +286,13 @@ export default function EditImagePage() {
   const isFreebeat = provider === 'freebeat'
   const freebeatSpec = isFreebeat && currentModel ? getFreebeatModel((currentModel as any).apiModel) : undefined
   const freebeatAspects = freebeatSpec?.aspects || []
-  // Rasio tampil untuk model yang menerimanya (Seavi / Freebeat).
+  // Rasio tampil untuk model yang menerimanya (ARKX SV labs / Freebeat).
   const aspectOptions = isSeavi ? seaviAspects : isUniverseAi ? (uaParsed?.spec.aspects ?? []) : freebeatAspects
   const aspectValue = isSeavi ? seaviAspect : isUniverseAi ? uaAspect : freebeatAspect
   const setAspectValue = (v: string) => { if (isSeavi) setSeaviAspect(v); else if (isUniverseAi) setUaAspect(v); else setFreebeatAspect(v) }
   const providerKeyCount = keys[provider]?.length || 0
   const hasActiveKey = keys[provider]?.some((k) => k.status !== 'invalid' && k.status !== 'expired') || false
-  // Kunci NexaBot milik server: member yang punya saldo/Unlimited/Booster boleh
+  // Kunci ARKX Nxbot milik server: member yang punya saldo/Unlimited/Booster boleh
   // generate tanpa API key pribadi. Kelayakannya dihitung relay lewat /balance.
   const nexabotServerReady = !!nbWallet?.server_key?.available
   // Kunci Kie AI milik server: member yang sudah top up saldo Kie boleh
@@ -429,7 +429,7 @@ export default function EditImagePage() {
   const canGenerate = ((provider === 'nexabot' || provider === 'universeai' || (isFreebeat && !freebeatNeedsImage) || !!imgFile) && !generating && !!prompt.trim() && (hasActiveKey || (provider === 'nexabot' && nexabotServerReady) || (provider === 'kie' && kieServerReady) || (provider === 'universeai' && universeAiServerReady)))
 
   /**
-   * Kredensial untuk satu job NexaBot. Generate yang ditanggung paket memakai
+   * Kredensial untuk satu job ARKX Nxbot. Generate yang ditanggung paket memakai
    * kunci server — API key pribadi yang kosong tidak boleh menggagalkannya.
    * Di luar itu kunci/cookie pribadi dipakai bila ada; kalau tidak, relay
    * menyuntikkan kunci milik server. `ticket` (usage_id dari /deduct) selalu
@@ -459,7 +459,7 @@ export default function EditImagePage() {
       isAdmin: user?.role === 'admin',
     })) return { master: true, ticket }
     if (apiKey || cookies) return { apiKey, cookies, ticket }
-    throw new Error('NexaBot: tidak ada API key aktif dan kunci server belum tersedia — tambahkan API key di halaman Providers atau top up / ambil Premium Booster dulu.')
+    throw new Error('ARKX Nxbot: tidak ada API key aktif dan kunci server belum tersedia — tambahkan API key di halaman Providers atau top up / ambil Premium Booster dulu.')
   }
 
   const handleGenerate = async () => {
@@ -471,11 +471,11 @@ export default function EditImagePage() {
       addToast(`Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider]?.name || provider}`, 'error')
       return
     }
-    // NexaBot: saldo dipotong di muka (server yang memutuskan gratis/tidak).
+    // ARKX Nxbot: saldo dipotong di muka (server yang memutuskan gratis/tidak).
     // Cek awal hanya jalan kalau wallet sudah dimuat — wallet null berarti
     // masih muat, bukan saldo kosong, dan /deduct yang tetap jadi penentu.
     if (provider === 'nexabot' && user?.role !== 'admin' && nbWallet && !nbFreeForCurrentModel && (nbWallet.balance < (nbWallet.price ?? NEXABOT_PRICE_FALLBACK))) {
-      addToast(`Saldo NexaBot tidak cukup (${formatRp(nbWallet.balance)}). Top up saldo atau ambil Premium Booster Rp 15.000/hari di halaman Booster.`, 'error')
+      addToast(`Saldo ARKX Nxbot tidak cukup (${formatRp(nbWallet.balance)}). Top up saldo atau ambil Premium Booster Rp 15.000/hari di halaman Booster.`, 'error')
       return
     }
     // Kie AI: saldo dipotong di muka (server yang memutuskan harga).
@@ -516,7 +516,7 @@ export default function EditImagePage() {
           setNbWallet((w) => (w ? { ...w, balance: charge.balance } : w))
           addLog(charge.unlimited
             ? `🎟️ ${nbWallet?.unlimited?.active ? 'Paket Unlimited' : 'Premium Booster'} aktif — gambar ini gratis`
-            : `💰 Saldo NexaBot terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success')
+            : `💰 Saldo ARKX Nxbot terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success')
         } else if (user?.role === 'admin') {
           addLog('⚡ Admin mode — skip saldo', 'info')
         }
@@ -551,7 +551,7 @@ export default function EditImagePage() {
         const refundedBalance = await refundNexabotWallet(authToken, nbChargeRef.current)
         nbChargeRef.current = null
         if (refundedBalance != null) {
-          addLog(`💸 Saldo NexaBot dikembalikan ✓ sisa ${formatRp(refundedBalance)}`, 'warn')
+          addLog(`💸 Saldo ARKX Nxbot dikembalikan ✓ sisa ${formatRp(refundedBalance)}`, 'warn')
           setNbWallet((w) => (w ? { ...w, balance: refundedBalance } : w))
         }
       }
@@ -585,7 +585,7 @@ export default function EditImagePage() {
   }
 
   /**
-   * Edit gambar NexaBot BER-REFERENSI lewat jalur yang terbukti membawa
+   * Edit gambar ARKX Nxbot BER-REFERENSI lewat jalur yang terbukti membawa
    * referensi ke upstream: /api/v1/image (referensi sebagai `images`) atau
    * endpoint web /api/generators/image (`refs`) — dipilih dari kredensial
    * (lihat nexabotImageEditRoute). Jalur job /generate mode=img TIDAK dipakai
@@ -621,7 +621,7 @@ export default function EditImagePage() {
       ? lib.generateNexabotGeneratorsImage({ prompt: promptEdit, model: opts.model, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth)
       : lib.generateNexabotImageResilient({ prompt: promptEdit, model: opts.model, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth, { onLog: (m: string) => addLog(m, 'debug') })), {
       onThrottle: (waitSeconds: number) => {
-        addLog(`Antrean generate NexaBot penuh — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
+        addLog(`Antrean generate ARKX Nxbot penuh — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
       },
     })
     return hasil
@@ -641,7 +641,7 @@ export default function EditImagePage() {
       addLog(`   ✓ Selesai!`, 'success')
     } else {
       const { submitNexabot, pollNexabotJob, downloadNexabotResult } = lib
-      addLog(`[1/3] 📤 Submit job ke NexaBot (text to image)...`, 'info')
+      addLog(`[1/3] 📤 Submit job ke ARKX Nxbot (text to image)...`, 'info')
       const result = await submitNexabot({
         mode: 'img',
         prompt: prompt.trim(),
@@ -747,7 +747,7 @@ export default function EditImagePage() {
           : undefined,
       }, auth), {
         onThrottle: (waitSeconds) => {
-          addLog(`Antrean generate NexaBot penuh — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
+          addLog(`Antrean generate ARKX Nxbot penuh — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
         },
       })
 
@@ -814,8 +814,8 @@ export default function EditImagePage() {
    * tiap 5 detik. Kunci member dipakai langsung; kunci server (sentinel)
    * dipasang relay dari pool Kie dengan tiket /deduct yang sudah dipotong
    * di handleGenerate. Prompt diaugmentasi penjaga identitas seperti
-   * NexaBot supaya orang di foto tidak berubah menjadi orang lain.
-   * Jalur NexaBot tidak disentuh sama sekali oleh fungsi ini.
+   * ARKX Nxbot supaya orang di foto tidak berubah menjadi orang lain.
+   * Jalur ARKX Nxbot tidak disentuh sama sekali oleh fungsi ini.
    */
   const handleGenerateKie = async () => {
     if (!imgFile) throw new Error('Upload 1 gambar referensi dulu untuk edit gambar Kie AI')
@@ -990,10 +990,10 @@ export default function EditImagePage() {
   }
 
   const handleGenerateSeavi = async () => {
-    if (!seaviSpec) throw new Error('Model Seavi tidak dikenal')
+    if (!seaviSpec) throw new Error('Model ARKX SV labs tidak dikenal')
 
     addLog(`[1/3] 🖼️ Menyiapkan referensi...`, 'info')
-    // Referensi dipadatkan lalu diunggah ke catbox (API Seavi makan URL publik).
+    // Referensi dipadatkan lalu diunggah ke catbox (API ARKX SV labs makan URL publik).
     const imageUrls: string[] = []
     for (const f of refFiles) {
       const u = await uploadToCatboxFile(f)
@@ -1014,9 +1014,9 @@ export default function EditImagePage() {
     let seaviUsageId: number | null = null
     if (!seaviIsAdmin && authToken) {
       if ((seaviTokens ?? 0) < seaviSpec.tokens) {
-        throw new Error(`Token Seavi tidak cukup (${seaviTokens ?? 0} token, butuh ${seaviSpec.tokens} token). Top up di halaman Top Up Seavi (Rp 3.400 = 2 token).`)
+        throw new Error(`Token ARKX SV labs tidak cukup (${seaviTokens ?? 0} token, butuh ${seaviSpec.tokens} token). Top up di halaman Top Up ARKX SV labs (Rp 3.400 = 2 token).`)
       }
-      addLog(`[1/3] 💰 Memotong ${seaviSpec.tokens} token Seavi...`, 'info')
+      addLog(`[1/3] 💰 Memotong ${seaviSpec.tokens} token ARKX SV labs...`, 'info')
       const charge = await chargeSeaviWallet(authToken, seaviSpec.id, 1)
       seaviBatchId = charge.batchId
       seaviUsageId = charge.usageId ?? null
@@ -1078,7 +1078,7 @@ export default function EditImagePage() {
       model: item.model,
     })
     window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
-    addToast('Gambar Seavi selesai!', 'success')
+    addToast('Gambar ARKX SV labs selesai!', 'success')
     } catch (err: any) {
       if (seaviBatchId && authToken && !seaviIsAdmin) {
         addLog(`💸 Refund ${seaviSpec.tokens} token...`, 'warn')
@@ -1604,19 +1604,19 @@ export default function EditImagePage() {
                 />
 
                 <div className="bg-primary/5 border border-primary/20 rounded-lg p-3 text-xs text-muted-foreground space-y-1">
-                  <div className="font-medium text-foreground">💡 NexaBot Image</div>
+                  <div className="font-medium text-foreground">💡 ARKX Nxbot Image</div>
                   <div>• <b>Text to Image</b> — cukup tulis prompt</div>
                   {provider === 'nexabot' && user?.role === 'admin' ? (
                     <div>• ⚡ Admin — tanpa potong saldo</div>
                   ) : provider === 'nexabot' ? (
                     <>
-                      <div>• 💰 {formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/gambar dari saldo NexaBot</div>
+                      <div>• 💰 {formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/gambar dari saldo ARKX Nxbot</div>
                       {nbWallet?.unlimited?.active ? (
                         <div>• ♾️ Unlimited aktif — gratis semua mode ({nexabotRemainingLabel(nbWallet.unlimited)})</div>
                       ) : nbFreeForCurrentModel ? (
                         <div>• 🚀 Premium Booster aktif — GPT Image unlimited ({nexabotRemainingLabel(nbWallet?.booster_unlimited)})</div>
                       ) : (
-                        <div>• ♾️ Paket Unlimited tersedia lewat Top Up NexaBot.</div>
+                        <div>• ♾️ Paket Unlimited tersedia lewat Top Up ARKX Nxbot.</div>
                       )}
                     </>
                   ) : provider === 'freebeat' ? (
@@ -1664,7 +1664,7 @@ export default function EditImagePage() {
                 )}
                 {provider === 'nexabot' && !hasActiveKey && nexabotServerReady && (
                   <div className="text-[11px] text-blue-400 bg-blue-500/10 rounded-lg p-2 border border-blue-500/20">
-                    Generate memakai <b>kunci NexaBot milik server</b> — {formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/gambar dari saldo, atau gratis selama Unlimited / Premium Booster aktif.
+                    Generate memakai <b>kunci ARKX Nxbot milik server</b> — {formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/gambar dari saldo, atau gratis selama Unlimited / Premium Booster aktif.
                   </div>
                 )}
                 {provider === 'kie' && !hasActiveKey && kieServerReady && (
@@ -1685,7 +1685,7 @@ export default function EditImagePage() {
           <div className="lg:col-span-2 space-y-5">
             <Section
               title={isGpt25 || provider === 'universeai' ? '🖼️ Gambar Referensi (Opsional)' : provider === 'nexabot' || isFreebeat ? '🖼️ Gambar (Opsional)' : '🖼️ Gambar Input'}
-              sub={isGpt25 ? 'Hingga 10 gambar — acuan karakter & gaya untuk image generator premium NexaBot' : provider === 'universeai' ? 'Opsional — kosongkan untuk text-to-image, upload untuk edit dari referensi' : provider === 'nexabot' ? 'Hingga 10 gambar — model premium NexaBot menerima referensi langsung' : isFreebeat ? 'Upload 1 gambar untuk mode edit — kosongkan untuk Text to Image' : 'Upload 1 gambar untuk diedit'}
+              sub={isGpt25 ? 'Hingga 10 gambar — acuan karakter & gaya untuk image generator premium ARKX Nxbot' : provider === 'universeai' ? 'Opsional — kosongkan untuk text-to-image, upload untuk edit dari referensi' : provider === 'nexabot' ? 'Hingga 10 gambar — model premium ARKX Nxbot menerima referensi langsung' : isFreebeat ? 'Upload 1 gambar untuk mode edit — kosongkan untuk Text to Image' : 'Upload 1 gambar untuk diedit'}
               right={
                 <button
                   onClick={() => (isGpt25 ? refPickerRef.current : filePickerRef.current)?.click()}
@@ -1758,7 +1758,7 @@ export default function EditImagePage() {
                 >
                   <ImagePlus className="h-8 w-8 mx-auto mb-2 opacity-60" />
                   {provider === 'nexabot'
-                    ? 'NexaBot tidak mendukung edit gambar — gunakan Riverside untuk edit gambar'
+                    ? 'ARKX Nxbot tidak mendukung edit gambar — gunakan Riverside untuk edit gambar'
                     : isFreebeat
                       ? 'Opsional — upload untuk mode edit, kosongkan untuk Text to Image'
                       : 'Tap atau tarik gambar untuk diedit'

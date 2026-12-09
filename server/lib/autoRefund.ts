@@ -54,7 +54,7 @@ export function autoRefundUsage(
   return { refunded: 1, amount: usage.cost }
 }
 
-/** Refund untuk wallet provider (Seavi/PosBot/RunningHub) lewat spek provider. */
+/** Refund untuk wallet provider (ARKX SV labs/ARKX PSbot/RunningHub) lewat spek provider. */
 export function autoRefundProviderUsage(
   spec: { usageTable: string; balanceTable: string },
   usageId: number | null | undefined,

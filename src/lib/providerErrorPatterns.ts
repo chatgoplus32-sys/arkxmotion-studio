@@ -33,7 +33,7 @@ export function isRoboneoBusyError(msg: string): boolean {
 }
 
 /**
- * Apakah kegagalan ini alasan untuk mencoba kunci NexaBot berikutnya?
+ * Apakah kegagalan ini alasan untuk mencoba kunci ARKX Nxbot berikutnya?
  *
  * Dipakai tokenRotation. Dua kelas error dikecualikan karena kuncinya terbukti
  * sehat: hasil yang gagal diunduh/simpan (job-nya sudah selesai dengan kunci

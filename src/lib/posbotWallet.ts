@@ -1,8 +1,8 @@
-// ─── Klien wallet PosBot ────────────────────────────────────────────────────
+// ─── Klien wallet ARKX PSbot ────────────────────────────────────────────────────
 // Saldo RUPIAH per user. Generate memotong tarif developer per model (lihat
 // shared/pricing.ts getPosbotCharge); top up lewat permintaan yang disetujui
-// admin. Sistemnya sama dengan Seavi — relay memasang kunci server dengan
-// tiket pembayaran dari /deduct — bedanya satuan: PosBot Rupiah, Seavi token.
+// admin. Sistemnya sama dengan ARKX SV labs — relay memasang kunci server dengan
+// tiket pembayaran dari /deduct — bedanya satuan: ARKX PSbot Rupiah, ARKX SV labs token.
 //
 // Dipakai halaman /topup/posbot dan alur generate (Image to Video, Motion,
 // Upscaler).
@@ -17,7 +17,7 @@ export interface PosbotWallet {
   max_topup: number
   presets: number[]
   /**
-   * Boleh tidaknya memakai kunci server PosBot tanpa API key sendiri.
+   * Boleh tidaknya memakai kunci server ARKX PSbot tanpa API key sendiri.
    * Dihitung server (top up / admin); UI hanya menampilkan apa adanya.
    */
   server_key?: { available: boolean; reason?: string }
@@ -82,7 +82,7 @@ export async function chargePosbotWallet(
     body: JSON.stringify({ model: model || '', quantity, batch_id: batch }),
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || 'Gagal memotong saldo PosBot')
+  if (!res.ok) throw new Error(data.error || 'Gagal memotong saldo ARKX PSbot')
   // Simpan pasangan potongan → jobId untuk jalur resume (refund otomatis bila job
   // gagal terminal saat aplikasi dibuka lagi). Best-effort.
   rememberPendingCharge('posbot', {
@@ -118,8 +118,8 @@ export async function refundPosbotWallet(
 }
 
 /**
- * Apakah alur generate boleh menawarkan jalur kunci server PosBot. Sama seperti
- * Seavi: hanya kalau relay bilang layak (member sudah top up / admin) dan member
+ * Apakah alur generate boleh menawarkan jalur kunci server ARKX PSbot. Sama seperti
+ * ARKX SV labs: hanya kalau relay bilang layak (member sudah top up / admin) dan member
  * tidak membawa API key sendiri.
  */
 export function posbotPreferServerKey(wallet: PosbotWallet | null | undefined, hasOwnKey: boolean): boolean {

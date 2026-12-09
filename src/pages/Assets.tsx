@@ -599,7 +599,7 @@ export default function AssetsPage() {
     window.open(asset.url, '_blank', 'noopener,noreferrer')
   }
 
-  // Hasil Motion Control (Seavi S23 15 dtk) kerap keluar tanpa suara — tombol
+  // Hasil Motion Control (ARKX SV labs S23 15 dtk) kerap keluar tanpa suara — tombol
   // ini menempel ulang audio dari video referensi yang di-upload member.
   const canFixAudio = (asset: AssetItem) =>
     asset.kind === 'video' && asset.source === 'Motion Control' && asset.refs.some((r) => r.store === 'results' && r.id)

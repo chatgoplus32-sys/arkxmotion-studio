@@ -1,6 +1,6 @@
 // ─── Pasangan "potongan menunggu job" untuk jalur resume ──────────────────
 // Potongan saldo terjadi DI SINI (client, sebelum submit), jauh sebelum
-// `jobId` job NexaBot/PosBot itu ada. Kalau tab ditutup sebelum gagal/berhasil,
+// `jobId` job ARKX Nxbot/ARKX PSbot itu ada. Kalau tab ditutup sebelum gagal/berhasil,
 // referensi potongan di halaman hilang dan saldonya hangus — padahal job bisa
 // dilanjutkan lagi (resumePendingGenerationJobs memakai jobId di server).
 //

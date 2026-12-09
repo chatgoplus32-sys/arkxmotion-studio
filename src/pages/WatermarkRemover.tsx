@@ -826,7 +826,7 @@ export default function WatermarkRemoverPage() {
             </Button>
           )}
           <p className="text-xs text-muted-foreground mt-2">
-            Video diproses berurutan: exact Gemini/Veo per-frame → <strong>mesin AI resmi (sama seperti nexabot.id/watermark-remover)</strong> → seam-blur. Mesin yang sama yang kamu coba bersih di NexaBot sudah terintegrasi di tombol ini. Gambar: exact → LaMa AI (~93MB, cached).
+            Video diproses berurutan: exact Gemini/Veo per-frame → <strong>mesin AI resmi (sama seperti nexabot.id/watermark-remover)</strong> → seam-blur. Mesin yang sama yang kamu coba bersih di ARKX Nxbot sudah terintegrasi di tombol ini. Gambar: exact → LaMa AI (~93MB, cached).
           </p>
         </Section>
 

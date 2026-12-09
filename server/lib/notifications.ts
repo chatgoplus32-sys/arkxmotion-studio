@@ -57,9 +57,9 @@ export interface JobUntukNotifikasi {
 }
 
 const LABEL_PROVIDER: Record<string, string> = {
-  nexabot: 'NexaBot',
-  posbot: 'PosBot',
-  dirghi: 'Dirghi Studio',
+  nexabot: 'ARKX Nxbot',
+  posbot: 'ARKX PSbot',
+  dirghi: 'ARKX Drghi',
   universeai: 'ARKX Studio',
 }
 
@@ -76,7 +76,7 @@ function cuplikanPrompt(job: JobUntukNotifikasi): string {
 /**
  * Buat notifikasi untuk satu job yang selesai/gagal. Mengembalikan id
  * notifikasi, atau null kalau statusnya bukan terminal (tidak ada yang
- * dibuat). Link selalu '/queue' — hasil NexaBot yang belum disimpan tetap
+ * dibuat). Link selalu '/queue' — hasil ARKX Nxbot yang belum disimpan tetap
  * diunduh lewat halaman Antrean (alur resume yang sudah ada).
  */
 export function buatNotifikasiJob(job: JobUntukNotifikasi): number | null {

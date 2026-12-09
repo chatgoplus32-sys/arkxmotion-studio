@@ -73,7 +73,7 @@ interface NavItem {
 const mainNav: NavItem[] = [
   { label: 'Dashboard', href: '/dashboard', icon: <LayoutDashboard className="h-4 w-4" /> },
   { label: 'Hasil', href: '/hasil', icon: <Images className="h-4 w-4" /> },
-  // Antrean generasi (NexaBot/PosBot): job yang masih berjalan, selesai, gagal.
+  // Antrean generasi (ARKX Nxbot/ARKX PSbot): job yang masih berjalan, selesai, gagal.
   { label: 'Antrean', href: '/queue', icon: <ListOrdered className="h-4 w-4" /> },
 ]
 
@@ -103,13 +103,13 @@ const audioNav: NavItem[] = [
   { label: 'ARKX Studio Music', href: '/generate/arkx-music', icon: <AudioWaveform className="h-4 w-4" /> },
 ]
 
-// Grup "PosBot AI" lama hanya berisi 1 item — dibubarkan. Kedua tool upscale
-// video (RunningHub & PosBot) fungsinya sama tapi provider & harganya beda,
+// Grup "ARKX PSbot AI" lama hanya berisi 1 item — dibubarkan. Kedua tool upscale
+// video (RunningHub & ARKX PSbot) fungsinya sama tapi provider & harganya beda,
 // jadi keduanya tinggal di sini dengan label yang menyebut providernya,
 // bukan dua label nyaris identik ("Video Upscaler" vs "Upscale Video").
 const enhanceNav: NavItem[] = [
   { label: 'Watermark Remover', href: '/generate/watermark-remover', icon: <Eraser className="h-4 w-4" /> },
-  // Video Upscale (RunningHub) disembunyikan sementara: provider KOID, pakai PosBot.
+  // Video Upscale (RunningHub) disembunyikan sementara: provider KOID, pakai ARKX PSbot.
   { label: 'Upscale Video', href: '/generate/upscale-video', icon: <ArrowUpFromLine className="h-4 w-4" /> },
   { label: 'AI Upscaler', href: '/generate/upscaler', icon: <Wand2 className="h-4 w-4" /> },
   { label: 'Gemini Tools', href: '/tools/gemini-tools', icon: <Gem className="h-4 w-4" />, pro: true },

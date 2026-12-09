@@ -1,4 +1,4 @@
-// ─── Harga efektif PosBot untuk UI ───────────────────────────────────────────
+// ─── Harga efektif ARKX PSbot untuk UI ───────────────────────────────────────────
 // Sumber kebenaran: app_settings (`provider_pricing`) di server — diedit admin
 // di System Settings → Harga Token & Wallet, dibaca klien tiap kali lewat
 // /api/public/pricing. File ini hanya CERMIN tampilan + cache 60 detik;
@@ -144,7 +144,7 @@ export function posbotImageRange(pricing: PosbotPricing): { min: number; max: nu
   return vals.length ? { min: Math.min(...vals), max: Math.max(...vals) } : { min: pricing.defaultPrice, max: pricing.defaultPrice }
 }
 
-/** Hook ringan untuk komponen yang butuh menampilkan harga PosBot. */
+/** Hook ringan untuk komponen yang butuh menampilkan harga ARKX PSbot. */
 export function usePosbotPricing(): PosbotPricing {
   const [pricing, setPricing] = useState<PosbotPricing>(() => cache?.data ?? FALLBACK)
   useEffect(() => {

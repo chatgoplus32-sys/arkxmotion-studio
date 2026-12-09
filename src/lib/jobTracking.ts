@@ -131,7 +131,7 @@ async function refundResumeCharge(provider: string, jobId: string): Promise<void
   const token = tokenSekarang()
   if (!token) return
 
-  // PosBot /refund mengenal batch_id/model (bukan usage_id); NexaBot kenal usage_id.
+  // ARKX PSbot /refund mengenal batch_id/model (bukan usage_id); ARKX Nxbot kenal usage_id.
   const body = isPos
     ? charged.batchId ? { batch_id: charged.batchId } : charged.model ? { model: charged.model } : null
     : charged.usageId ? { usage_id: charged.usageId } : charged.batchId ? { batch_id: charged.batchId } : null
@@ -171,7 +171,7 @@ export async function resumePendingGenerationJobs(): Promise<void> {
     const taskId = page in GENERATION_PAGE_PATH
       ? startGenerationTask({
           page,
-          model: `${job.provider === 'posbot' ? 'PosBot' : job.provider === 'dirghi' ? 'Dirghi Studio' : job.provider === 'universeai' ? 'ARKX Studio' : 'NexaBot'} · lanjut`,
+          model: `${job.provider === 'posbot' ? 'ARKX PSbot' : job.provider === 'dirghi' ? 'ARKX Drghi' : job.provider === 'universeai' ? 'ARKX Studio' : 'ARKX Nxbot'} · lanjut`,
           prompt: job.prompt || '',
           provider: job.provider,
         })
@@ -199,9 +199,9 @@ export async function resumePendingGenerationJobs(): Promise<void> {
         tambahHasil(job, url)
       } else if (job.provider === 'posbot') {
         const { pollPosbotStatus } = await import('@/lib/posbot')
-        // Kunci server: relay yang memasang kunci PosBot milik operator, klien
+        // Kunci server: relay yang memasang kunci ARKX PSbot milik operator, klien
         // hanya mengirim identitas app (X-App-Token). Tanpa sentinel ini relay
-        // menolak dengan 401 "Kunci PosBot milik server hanya untuk member yang
+        // menolak dengan 401 "Kunci ARKX PSbot milik server hanya untuk member yang
         // login". pollPosbotStatus sendiri menandai job selesai.
         const { url } = await pollPosbotStatus(SERVER_KEY, job.job_id, { maxTotalMs: 15 * 60 * 1000 })
         dismissResumeFailure(job.job_id)

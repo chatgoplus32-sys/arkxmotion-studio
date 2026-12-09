@@ -124,7 +124,7 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
     }
 
     // Conditional update: dua panggilan bersamaan hanya satu yang berhasil
-    // mengkredit (pola Dirghi).
+    // mengkredit (pola ARKX Drghi).
     const changed = db.prepare("UPDATE muse_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
     if (changed.changes === 0) return res.status(404).json({ error: 'Usage not found' })
     db.prepare('UPDATE muse_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(usage.cost, walletUserId)

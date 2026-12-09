@@ -1,8 +1,8 @@
-// ─── Harga provider (Seavi/PosBot/RunningHub/CreatePulse) yang bisa diedit ──
+// ─── Harga provider (ARKX SV labs/ARKX PSbot/RunningHub/CreatePulse) yang bisa diedit ──
 // Sampai 15 Nov 2026, harga keempat wallet provider ini hanya hidup di
 // shared/pricing.ts — mengganti harga = edit kode + deploy. Sekarang harga
 // tersimpan di app_settings (kunci `provider_pricing`, satu JSON) dan dibaca
-// setiap charge — pola yang sama dengan NexaBot harganya tidak lagi terkunci di kode.
+// setiap charge — pola yang sama dengan ARKX Nxbot harganya tidak lagi terkunci di kode.
 //
 // Bentuk simpanan:
 //   {
@@ -20,7 +20,7 @@
 // `flat`/`default` = null dikembalikan ke default kode.
 //
 // Catatan: `app_settings` adalah SATU kunci JSON supaya write tidak mengacak
-// urutan upsert dan baris tidak ribuan (PosBot punya ~50 model).
+// urutan upsert dan baris tidak ribuan (ARKX PSbot punya ~50 model).
 
 import db from '../db.js'
 import {
@@ -123,7 +123,7 @@ function bounded(raw: unknown, provider: ProviderId, fallback: number): number {
   return Math.round(x)
 }
 
-/** Id model Seavi/PosBot/CreatePulse (klien kadang mengirim 'sv:xx'/'pb:xx'). */
+/** Id model ARKX SV labs/ARKX PSbot/CreatePulse (klien kadang mengirim 'sv:xx'/'pb:xx'). */
 function idModel(model: string | null | undefined): string {
   const raw = String(model || '').trim()
   return raw.includes(':') ? (raw.split(':').pop() || raw) : raw

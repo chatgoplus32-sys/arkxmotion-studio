@@ -83,7 +83,7 @@ export default function VirtualTryOnPage() {
     fetchNexabotWallet(authToken).then((w) => { if (w) setNbWallet(w) }).catch(() => {})
   }, [authToken])
 
-  /** Kredensial NexaBot untuk satu job gpt-image (mengikuti pola EditImage). */
+  /** Kredensial ARKX Nxbot untuk satu job gpt-image (mengikuti pola EditImage). */
   const buildNexabotAuth = async (): Promise<any> => {
     const mod = await import('@/lib/nexabot')
     const nbApiKey = mod.getNexabotApiKey()
@@ -104,7 +104,7 @@ export default function VirtualTryOnPage() {
       isAdmin: user?.role === 'admin',
     })) return { master: true, ticket }
     if (nbApiKey || nbCookies) return { apiKey: nbApiKey, cookies: nbCookies, ticket }
-    throw new Error('NexaBot: tidak ada API key aktif dan kunci server belum tersedia — tambahkan API key di halaman Providers atau top up / ambil paket dulu.')
+    throw new Error('ARKX Nxbot: tidak ada API key aktif dan kunci server belum tersedia — tambahkan API key di halaman Providers atau top up / ambil paket dulu.')
   }
 
   const fileToDataUrl = async (file: File): Promise<string> => {
@@ -150,7 +150,7 @@ export default function VirtualTryOnPage() {
       return
     }
     if (provider === 'nexabot' && !authToken && !getStoredProviderKey('nexabot')) {
-      addToast('⚠️ Untuk NexaBot perlu login (saldo/paket) atau API key NexaBot di Providers.', 'warning')
+      addToast('⚠️ Untuk ARKX Nxbot perlu login (saldo/paket) atau API key ARKX Nxbot di Providers.', 'warning')
     }
     if (!personFile) {
       addToast('⚠️ Upload foto karakter terlebih dahulu!', 'warning')
@@ -165,13 +165,13 @@ export default function VirtualTryOnPage() {
       return
     }
     if (provider === 'nexabot' && authToken && user?.role !== 'admin' && nbWallet && !nbFreeForModel && (nbWallet.balance < (nbWallet.price ?? NEXABOT_PRICE_FALLBACK))) {
-      addToast(`Saldo NexaBot tidak cukup (${formatRp(nbWallet.balance)}). Top up dulu di halaman NexaBot.`, 'error')
+      addToast(`Saldo ARKX Nxbot tidak cukup (${formatRp(nbWallet.balance)}). Top up dulu di halaman ARKX Nxbot.`, 'error')
       return
     }
 
     const isNb = provider === 'nexabot'
     const modelLabel = isNb
-      ? 'Virtual Try-On (NexaBot GPT Image)'
+      ? 'Virtual Try-On (ARKX Nxbot GPT Image)'
       : engine === 'flux2' ? 'Virtual Try-On FLUX2-Klein' : 'Virtual Try-On'
 
     setLoading(true)
@@ -186,11 +186,11 @@ export default function VirtualTryOnPage() {
       prompt: prompt.trim().slice(0, 500),
       provider,
     })
-    addLog(`Mulai (${mode}) via ${isNb ? 'NexaBot GPT Image' : 'RunningHub'}: ${(personFile!.size / 1024).toFixed(0)}KB ${personFile!.name}` + (mode === 'tryon' && garmentFile ? ` + ${(garmentFile.size / 1024).toFixed(0)}KB ${garmentFile.name}` : ''))
+    addLog(`Mulai (${mode}) via ${isNb ? 'ARKX Nxbot GPT Image' : 'RunningHub'}: ${(personFile!.size / 1024).toFixed(0)}KB ${personFile!.name}` + (mode === 'tryon' && garmentFile ? ` + ${(garmentFile.size / 1024).toFixed(0)}KB ${garmentFile.name}` : ''))
     if (prompt.trim()) addLog(`Prompt: ${prompt.trim().slice(0, 120)}`)
 
     try {
-      // ── Jalur NexaBot: GPT Image 2.5 (prompt + gambar referensi) ──
+      // ── Jalur ARKX Nxbot: GPT Image 2.5 (prompt + gambar referensi) ──
       if (isNb) {
         const { submitNexabotGptImage, pollNexabotGptImage, downloadNexabotGptImage, runWithNexabotThrottleRetry } = await import('@/lib/nexabot')
         if (authToken && user?.role !== 'admin') {
@@ -214,9 +214,9 @@ export default function VirtualTryOnPage() {
           aspect: gptAspect,
           references,
         }, auth), {
-          onThrottle: (waitSeconds) => addLog(`⏳ Server gambar NexaBot dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn'),
+          onThrottle: (waitSeconds) => addLog(`⏳ Server gambar ARKX Nxbot dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn'),
         })
-        if (!submit.ok || !submit.id) throw new Error(submit.error || 'Submit NexaBot gagal')
+        if (!submit.ok || !submit.id) throw new Error(submit.error || 'Submit ARKX Nxbot gagal')
         setTaskId(submit.id)
         addLog(`TaskId: ${submit.id} (biaya ${submit.cost ?? 0.1} kredit)`, 'success')
         const job = await pollNexabotGptImage(submit.id, auth, (msg) => addLog(msg, 'info'))
@@ -235,7 +235,7 @@ export default function VirtualTryOnPage() {
           finalUrl = URL.createObjectURL(dl.blob)
           break
         }
-        if (!finalUrl) throw new Error('Semua gambar gagal diunduh dari NexaBot')
+        if (!finalUrl) throw new Error('Semua gambar gagal diunduh dari ARKX Nxbot')
         const tid = submit.id || `tryon-${Date.now()}`
         setResultUrl(finalUrl)
         setTaskStatus('success')
@@ -255,7 +255,7 @@ export default function VirtualTryOnPage() {
           { time: new Date().toLocaleTimeString('id-ID'), taskId: tid, status: '✅ Selesai', url: finalUrl },
           ...prev,
         ])
-        addToast('✅ Virtual Try-On selesai! (NexaBot)', 'success')
+        addToast('✅ Virtual Try-On selesai! (ARKX Nxbot)', 'success')
         return
       }
 
@@ -335,13 +335,13 @@ export default function VirtualTryOnPage() {
         ...prev,
       ])
       addToast('✅ Virtual Try-On selesai!', 'success')
-  // Refund saldo NexaBot kalau generate gagal setelah pemotongan
+  // Refund saldo ARKX Nxbot kalau generate gagal setelah pemotongan
     } catch (e: any) {
       if (provider === 'nexabot' && nbChargeRef.current && authToken) {
         const refundedBalance = await refundNexabotWallet(authToken, nbChargeRef.current)
         nbChargeRef.current = null
         if (refundedBalance != null) {
-          addLog(`💸 Saldo NexaBot dikembalikan ✓ sisa ${formatRp(refundedBalance)}`, 'warn')
+          addLog(`💸 Saldo ARKX Nxbot dikembalikan ✓ sisa ${formatRp(refundedBalance)}`, 'warn')
           setNbWallet((w) => (w ? { ...w, balance: refundedBalance } : w))
         }
       }
@@ -401,7 +401,7 @@ export default function VirtualTryOnPage() {
     <PageContent>
       <PageHeader
         title="👗 Virtual Try-On & Ekstraksi Pakaian"
-        desc="Ubah pakaian pada karakter atau ekstrak pakaian menjadi mockup datar via NexaBot GPT Image 2.5."
+        desc="Ubah pakaian pada karakter atau ekstrak pakaian menjadi mockup datar via ARKX Nxbot GPT Image 2.5."
       />
 
       <div className="mb-4">
@@ -411,7 +411,7 @@ export default function VirtualTryOnPage() {
           <button
             onClick={() => setProvider('nexabot')}
             className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${provider === 'nexabot' ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}
-          >🔮 NexaBot (GPT Image)</button>
+          >🔮 ARKX Nxbot (GPT Image)</button>
         </div>
       </div>
 
@@ -422,7 +422,7 @@ export default function VirtualTryOnPage() {
       )}
       {provider === 'nexabot' && (
         <div className="mb-6 p-4 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-300 text-sm">
-          🔮 Mode NexaBot memakai <strong>GPT Image 2.5</strong> — hasil berupa prompt-based try-on (wajah/pose bisa sedikit berubah). Butuh login saldo/paket atau API key NexaBot di Providers.
+          🔮 Mode ARKX Nxbot memakai <strong>GPT Image 2.5</strong> — hasil berupa prompt-based try-on (wajah/pose bisa sedikit berubah). Butuh login saldo/paket atau API key ARKX Nxbot di Providers.
         </div>
       )}
 
@@ -476,7 +476,7 @@ export default function VirtualTryOnPage() {
 
           {provider === 'nexabot' && (
             <div className="mb-4">
-              <Label className="mb-2 block">Rasio (NexaBot)</Label>
+              <Label className="mb-2 block">Rasio (ARKX Nxbot)</Label>
               <div className="flex gap-2 flex-wrap">
                 {([1, 5, 2] as const).map((a) => (
                   <button

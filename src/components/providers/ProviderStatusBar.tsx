@@ -16,10 +16,10 @@ const STATUS_PROVIDERS: Array<{ id: ProviderId; label: string }> = [
   { id: 'runninghub', label: 'RunningHub' },
   { id: 'createpulse', label: 'CreatePulse' },
   { id: 'galleri5', label: 'G5 AI Studio' },
-  { id: 'seavi', label: 'Seavi Labs' },
-  { id: 'nexabot', label: 'NexaBot' },
-  { id: 'posbot', label: 'PosBot' },
-  { id: 'dirghi', label: 'Dirghi Studio' },
+  { id: 'seavi', label: 'ARKX SV labs' },
+  { id: 'nexabot', label: 'ARKX Nxbot' },
+  { id: 'posbot', label: 'ARKX PSbot' },
+  { id: 'dirghi', label: 'ARKX Drghi' },
   { id: 'universeai', label: 'ARKX Studio' },
 ]
 

@@ -281,7 +281,7 @@ test('POST /deduct: saldo kurang → 400 (tanpa memotong apa pun)', async () => 
 
   assert.equal(status, 400)
   assert.equal(body.required, 150)
-  assert.match(body.error, /Saldo NexaBot tidak cukup/)
+  assert.match(body.error, /Saldo ARKX Nxbot tidak cukup/)
   assert.match(body.error, /Paket Mingguan/, 'sebut varian termurah sebagai jalan keluar')
   assert.equal(getBalance(), 100)
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM nexabot_usage').get().n, 0)

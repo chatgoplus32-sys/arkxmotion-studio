@@ -11,8 +11,8 @@ import { walletUserIdFor } from '../lib/effectiveWallet.js'
 
 const router = Router()
 
-// Sistem saldo PosBot sama dengan Seavi (saldo di server, dipotong per generate,
-// relay memasang kunci server dengan tiket pembayaran). Bedanya satuan: PosBot
+// Sistem saldo ARKX PSbot sama dengan ARKX SV labs (saldo di server, dipotong per generate,
+// relay memasang kunci server dengan tiket pembayaran). Bedanya satuan: ARKX PSbot
 // dihitung dalam RUPIAH, bukan token, mengikuti tarif developer upstream.
 router.get('/balance', authenticateToken, (req: AuthRequest, res: Response) => {
   try {
@@ -68,7 +68,7 @@ router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response)
       refId,
       userId,
       baseAmount: topupAmount,
-      description: `Top up PosBot — user #${userId}`,
+      description: `Top up ARKX PSbot — user #${userId}`,
     })
 
     const topup = db.prepare('SELECT * FROM posbot_topup WHERE id = ?').get(refId)
@@ -113,7 +113,7 @@ router.post('/deduct', authenticateToken, (req: AuthRequest, res: Response) => {
     }
 
     if (row.balance < cost) {
-      return res.status(400).json({ error: 'Saldo PosBot tidak cukup', balance: row.balance, required: cost })
+      return res.status(400).json({ error: 'Saldo ARKX PSbot tidak cukup', balance: row.balance, required: cost })
     }
 
     db.prepare('UPDATE posbot_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(cost, walletUserId)
@@ -161,7 +161,7 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
     }
 
     // Conditional update: dua panggilan bersamaan hanya satu yang berhasil
-    // mengkredit (pola Dirghi).
+    // mengkredit (pola ARKX Drghi).
     const changed = db.prepare("UPDATE posbot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
     if (changed.changes === 0) return res.status(404).json({ error: 'Usage not found' })
     db.prepare('UPDATE posbot_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(usage.cost, walletUserId)

@@ -1,7 +1,7 @@
 import db from '../db.js'
 
 /**
- * Tiket pembayaran untuk jalur kredensial server di relay NexaBot.
+ * Tiket pembayaran untuk jalur kredensial server di relay ARKX Nxbot.
  *
  * Kenapa ada
  * ----------

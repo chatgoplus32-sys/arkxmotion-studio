@@ -7,14 +7,14 @@
 // konkurensi N varian bersamaan (pola yang sama dengan
 // server/lib/queueWorker.ts: guard sekali-jalan, jeda awal, setInterval
 // .unref()). N default 2, diatur admin (app_settings / env
-// NEXABOT_BULK_CONCURRENCY), dan dibatasi jumlah akun pool NexaBot —
+// NEXABOT_BULK_CONCURRENCY), dan dibatasi jumlah akun pool ARKX Nxbot —
 // satu akun hanya menjalankan satu job, jadi paralel nyata =
 // min(N, akun pool). Tiap varian in-flight dilacak di tabel
 // `affiliate_auto_bulk_run_job` (bukan lagi satu set kolom current_* di
 // run, yang saling menimpa begitu 2+ varian jalan bersamaan).
 //
 // Alur satu varian (sama persis dengan jalur frontend, hanya lokasinya pindah):
-//   0. tunggu lane NexaBot bebas SEBELUM potong saldo (MODEL_BUSY → tunggu,
+//   0. tunggu lane ARKX Nxbot bebas SEBELUM potong saldo (MODEL_BUSY → tunggu,
 //      bukan gagal) — varian tidak ditagih saat semua lane sibuk;
 //   1. klaim varian — cap video harian (P1-6) dicek + dicatat di /start yang
 //      sama, status -> `generating`;
@@ -24,7 +24,7 @@
 //   3. cek kelayakan kunci server (memberMayUseMasterKey + underDailyCap,
 //      aturan yang sama dengan relay) — tanpa ini, worker bisa memakai
 //      kredensial pool operator untuk member yang tidak berhak;
-//   4. submit ke NexaBot pool server (submitNexabotOmni — kredensial pool
+//   4. submit ke ARKX Nxbot pool server (submitNexabotOmni — kredensial pool
 //      operator, BUKAN cookie sesi pribadi member yang hanya ada di browser);
 //   5. poll sampai selesai/gagal (maks 20 menit, seperti polling frontend),
 //      lalu unduh hasil dan simpan ke R2/disk (storeMedia), dan tandai varian
@@ -82,11 +82,11 @@ import {
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { memberMayUseMasterKey, underDailyCap } from './nexabotMasterKey.js'
 
-/** Jeda antar poll status NexaBot (frontend memakai backoff 3-15 detik). */
+/** Jeda antar poll status ARKX Nxbot (frontend memakai backoff 3-15 detik). */
 export const BULK_JEDA_POLL_MS = 15_000
 /** Batas poll satu varian — sama dengan polling frontend (20 menit). */
 export const BULK_MAKS_POLL_MS = 20 * 60 * 1000
-/** Batas menunggu lane NexaBot bebas per varian (pre-check + retry submit
+/** Batas menunggu lane ARKX Nxbot bebas per varian (pre-check + retry submit
  *  MODEL_BUSY digabung). Sesudah ini varian digagalkan + refund — lane yang
  *  macet tidak boleh menahan slot konkurensi selamanya. */
 export const BULK_MAKS_TUNGGU_LANE_MS = 10 * 60 * 1000
@@ -101,13 +101,13 @@ export const BULK_TICK_MS = 30_000
  *  per gambar (dua gambar -> ~8 juta karakter base64, masih di bawah batas
  *  total 10 juta karakter validasi Omni Flash). */
 export const BULK_MAKS_MEDIA_BYTES = 3 * 1024 * 1024
-/** Hasil video yang diunduh dari NexaBot dibatasi seperti relay /save. */
+/** Hasil video yang diunduh dari ARKX Nxbot dibatasi seperti relay /save. */
 export const BULK_MAKS_HASIL_BYTES = 200 * 1024 * 1024
 /** Log run disimpan sebagai JSON array; dibatasi supaya baris tidak membengkak. */
 export const BULK_MAKS_LOG_BARIS = 200
 
 /**
- * Durasi video affiliate yang diizinkan (detik). NexaBot Omni Flash (1.2)
+ * Durasi video affiliate yang diizinkan (detik). ARKX Nxbot Omni Flash (1.2)
  * di upstream hanya menerima 5/10/15 detik — sama seperti QUALITY_OPTIONS
  * `nb:t2v`/`nb:sfv`/`nb:i2v` di halaman Image to Video; 20/30 detik ditolak
  * upstream. Default 15 — perilaku lama; tarif wallet flat Rp 150/video,
@@ -165,7 +165,7 @@ export interface BulkRunJobRow {
 }
 
 /** Semaphore sederhana in-process (satu proses, sama seperti antrean submit
- *  NexaBot). Slot ditransfer langsung ke penunggu saat dilepas, jadi jumlah
+ *  ARKX Nxbot). Slot ditransfer langsung ke penunggu saat dilepas, jadi jumlah
  *  pemegang tidak pernah melebihi batas walau ada yang bangun bersamaan. */
 export function buatSemaphore(batas: number) {
   let aktif = 0
@@ -484,7 +484,7 @@ export interface BulkDeps {
   ambilMedia: (url: string, label: string) => Promise<{ media?: string; gagal?: string }>
   /** Kelayakan memakai kredensial pool server (aturan yang sama dengan relay). */
   cekKelayakanKunci: (userId: number) => { ok: boolean; reason: string }
-  /** Ada lane NexaBot bebas? Dipanggil SEBELUM potong saldo — varian tidak
+  /** Ada lane ARKX Nxbot bebas? Dipanggil SEBELUM potong saldo — varian tidak
    *  ditagih saat semua lane sibuk. */
   cekKetersediaan: () => { ok: boolean; retryAfterSeconds?: number }
   /** Varian yang boleh jalan bersamaan dalam satu run. Default deps memakai
@@ -576,7 +576,7 @@ function selesaikanVarian(variantId: number, userId: number, resultUrl: string):
 
 /** Baca body Response jadi Buffer dengan batas ukuran (cermin relay /save). */
 async function bacaBufferTerbatas(res: Response, maksBytes = BULK_MAKS_HASIL_BYTES): Promise<Buffer> {
-  if (!res.body) throw new Error('NexaBot tidak mengirim data')
+  if (!res.body) throw new Error('ARKX Nxbot tidak mengirim data')
   const reader = res.body.getReader()
   const chunks: Buffer[] = []
   let total = 0
@@ -627,11 +627,11 @@ function runHarusBerhenti(runId: number): boolean {
   return !!run && (run.status === 'stopping' || run.status === 'stopped' || run.status === 'done' || run.status === 'failed')
 }
 
-/** Hasil menunggu lane NexaBot bebas. */
+/** Hasil menunggu lane ARKX Nxbot bebas. */
 type HasilTungguLane = 'bebas' | 'tenggat' | 'berhenti'
 
 /**
- * Tunggu sampai ada lane NexaBot bebas (cekKetersediaan), sampai tenggat.
+ * Tunggu sampai ada lane ARKX Nxbot bebas (cekKetersediaan), sampai tenggat.
  * Jeda tiap putaran mengikuti retryAfterSeconds upstream (5–60 detik).
  * Dipakai SEBELUM potong saldo dan saat submit mengembalikan MODEL_BUSY —
  * di kedua titik varian menunggu, bukan gagal. Kembalikan 'berhenti' bila
@@ -729,7 +729,7 @@ export async function prosesSatuVarianBulk(
     simpanCurrent(runId, { current_variant_id: variant.id, current_upstream_job_id: '', current_upstream_account_id: '', current_usage_id: null })
     catatJobBulk(runId, variant.id)
 
-    // ── Tunggu lane NexaBot bebas SEBELUM potong saldo. Semua lane sibuk
+    // ── Tunggu lane ARKX Nxbot bebas SEBELUM potong saldo. Semua lane sibuk
     //    -> tunggu (bukan gagal): varian belum ditagih, jadi menunggu
     //    tidak merugikan user. Tenggat lewat -> gagal TANPA refund
     //    (belum ada yang dipotong).
@@ -740,8 +740,8 @@ export async function prosesSatuVarianBulk(
       throw new BulkBerhentiError('Antrean dihentikan')
     }
     if (tungguAwal === 'tenggat') {
-      gagalkanVarian(variant.id, userId, 'Semua jalur NexaBot sibuk lebih dari 10 menit — saldo tidak dipotong, coba lagi nanti.')
-      tambahLogBulkRun(runId, `Gagal: ${label} — semua jalur NexaBot sibuk lebih dari 10 menit`)
+      gagalkanVarian(variant.id, userId, 'Semua jalur ARKX Nxbot sibuk lebih dari 10 menit — saldo tidak dipotong, coba lagi nanti.')
+      tambahLogBulkRun(runId, `Gagal: ${label} — semua jalur ARKX Nxbot sibuk lebih dari 10 menit`)
       return 'gagal'
     }
 
@@ -767,7 +767,7 @@ export async function prosesSatuVarianBulk(
       }
     }
 
-    // ── Submit ke NexaBot pool server.
+    // ── Submit ke ARKX Nxbot pool server.
     const prompt = promptKonsistensiAffiliateServer({
       videoPrompt: variant.video_prompt,
       script: variant.script,
@@ -805,8 +805,8 @@ export async function prosesSatuVarianBulk(
       }
       if (tunggu === 'tenggat') {
         deps.refund(usageId)
-        gagalkanVarian(variant.id, userId, 'Semua jalur NexaBot sibuk lebih dari 10 menit — saldo direfund, coba lagi nanti.')
-        tambahLogBulkRun(runId, `Gagal: ${label} — semua jalur NexaBot sibuk lebih dari 10 menit`)
+        gagalkanVarian(variant.id, userId, 'Semua jalur ARKX Nxbot sibuk lebih dari 10 menit — saldo direfund, coba lagi nanti.')
+        tambahLogBulkRun(runId, `Gagal: ${label} — semua jalur ARKX Nxbot sibuk lebih dari 10 menit`)
         return 'gagal'
       }
       submit = await deps.submit(validasi.payload)
@@ -816,7 +816,7 @@ export async function prosesSatuVarianBulk(
       // diketahui sehingga videonya tidak bisa diambil lagi; menahan uang
       // user lebih buruk daripada refund + Retry.
       deps.refund(usageId)
-      gagalkanVarian(variant.id, userId, `NexaBot: ${submit.error}`)
+      gagalkanVarian(variant.id, userId, `ARKX Nxbot: ${submit.error}`)
       tambahLogBulkRun(runId, `Gagal: ${label} — ${submit.error}`)
       return 'gagal'
     }
@@ -862,7 +862,7 @@ export async function prosesSatuVarianBulk(
       const lepasUnduh = await semaphoreUnduh.acquire()
       try {
         const res = await deps.unduh(jobId, accountId)
-        if (!res) throw new Error('Hasil video tidak bisa diunduh dari NexaBot.')
+        if (!res) throw new Error('Hasil video tidak bisa diunduh dari ARKX Nxbot.')
         const buf = await bacaBufferTerbatas(res)
         const url = await deps.simpan(buf, `affiliate-auto-${jobId}.mp4`)
         if (!selesaikanVarian(variant.id, userId, url)) {
@@ -881,14 +881,14 @@ export async function prosesSatuVarianBulk(
     }
     if (status.state === 'failed') {
       deps.refund(usageId)
-      gagalkanVarian(variant.id, userId, `NexaBot: ${status.error || 'render gagal'}`)
+      gagalkanVarian(variant.id, userId, `ARKX Nxbot: ${status.error || 'render gagal'}`)
       tambahLogBulkRun(runId, `Gagal: ${label} — ${status.error || 'render gagal'} (job ${jobId})`)
       return 'gagal'
     }
     // 'processing' / 'unknown' — tunggu.
     if (Date.now() - mulaiPoll > deps.maksPollMs) {
       deps.refund(usageId)
-      gagalkanVarian(variant.id, userId, `NexaBot polling timeout (${Math.round(deps.maksPollMs / 60000)} menit) — cek status job ${jobId} di nexabot.id, lalu coba lagi.`)
+      gagalkanVarian(variant.id, userId, `ARKX Nxbot polling timeout (${Math.round(deps.maksPollMs / 60000)} menit) — cek status job ${jobId} di nexabot.id, lalu coba lagi.`)
       tambahLogBulkRun(runId, `Gagal: ${label} — polling timeout (job ${jobId})`)
       return 'gagal'
     }

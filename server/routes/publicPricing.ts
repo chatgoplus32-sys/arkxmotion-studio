@@ -1,7 +1,7 @@
 // ─── Harga efektif provider (publik, read-only) ─────────────────────────────
 // Dipakai halaman landing dan verifikasi cepat tanpa login. Aman dibuka karena
 // isinya memang tarif yang ditampilkan ke calon user — bukan saldo, bukan data
-// user. Harga NexaBot ikut pengaturan admin (app_settings), sedangkan CreatePulse
+// user. Harga ARKX Nxbot ikut pengaturan admin (app_settings), sedangkan CreatePulse
 // masih konstanta kode; keduanya diambil dari shared/pricing.ts supaya angka yang
 // tampil tidak pernah berbeda dari yang benar-benar dipotong server.
 import { Router, Response } from 'express'
@@ -64,7 +64,7 @@ export function buildPublicPricing() {
     updated_at: new Date().toISOString(),
     providers: {
       nexabot: {
-        name: 'NexaBot',
+        name: 'ARKX Nxbot',
         price_per_generate: nexabot.price,
         min_topup: NEXABOT_MIN_TOPUP,
         // `package` = varian utama (kompatibilitas klien lama), `packages` =
@@ -93,7 +93,7 @@ export function buildPublicPricing() {
         models: museModels,
       },
       seavi: {
-        name: 'Seavi',
+        name: 'ARKX SV labs',
         min_topup: SEAVI_MIN_TOPUP,
         price_per_token: SEAVI_TOKEN_PRICE,
         default_charge: seavi.default,
@@ -101,7 +101,7 @@ export function buildPublicPricing() {
         models: { ...seavi.catalog },
       },
       posbot: {
-        name: 'PosBot',
+        name: 'ARKX PSbot',
         min_topup: POSBOT_MIN_TOPUP,
         max_topup: POSBOT_TOPUP_MAX,
         default_charge: posbot.default,
@@ -110,7 +110,7 @@ export function buildPublicPricing() {
         models: posbotModels,
       },
       dirghi: {
-        name: 'Dirghi Studio',
+        name: 'ARKX Drghi',
         min_topup: DIRGHI_MIN_TOPUP,
         max_topup: DIRGHI_TOPUP_MAX,
         default_charge: dirghi.default,

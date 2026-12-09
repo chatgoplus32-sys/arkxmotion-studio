@@ -6,9 +6,9 @@ import {
 import { NEXABOT_PRICE_FALLBACK } from '../../lib/nexabotWallet'
 
 /**
- * Badge jalur NexaBot untuk kartu provider di halaman Image to Video.
+ * Badge jalur ARKX Nxbot untuk kartu provider di halaman Image to Video.
  *
- * NexaBot punya dua jalur yang sangat berbeda konsekuensinya:
+ * ARKX Nxbot punya dua jalur yang sangat berbeda konsekuensinya:
  *  - session cookie login nexabot.id → web /api/v1/generate, paket Unlimited
  *    tidak dipotong kredit;
  *  - API key nxb_… → /api/v1/api, selalu pay-as-you-go (0,3 cr/video Omni
@@ -44,18 +44,18 @@ export function nexabotPathPill(
         text: sesiServer ? '🔑 Sesi server · tanpa API key' : '🔑 Kunci server · tanpa API key',
         className: `${BASE_CLASS} text-emerald-400`,
         title: sesiServer
-          ? 'Generate memakai sesi login NexaBot milik server — tidak perlu menempel API key atau cookie. ' +
-            `Biaya Rp ${NEXABOT_PRICE_FALLBACK}/generate tetap dipotong dari saldo NexaBot Anda (gratis selama Paket Unlimited Anda aktif).`
-          : 'Saldo/Paket Unlimited NexaBot Anda aktif, jadi generate memakai kunci NexaBot milik server — tidak perlu menempel API key. ' +
-            `Biaya Rp ${NEXABOT_PRICE_FALLBACK}/generate dipotong dari saldo NexaBot (gratis selama Paket Unlimited aktif).`,
+          ? 'Generate memakai sesi login ARKX Nxbot milik server — tidak perlu menempel API key atau cookie. ' +
+            `Biaya Rp ${NEXABOT_PRICE_FALLBACK}/generate tetap dipotong dari saldo ARKX Nxbot Anda (gratis selama Paket Unlimited Anda aktif).`
+          : 'Saldo/Paket Unlimited ARKX Nxbot Anda aktif, jadi generate memakai kunci ARKX Nxbot milik server — tidak perlu menempel API key. ' +
+            `Biaya Rp ${NEXABOT_PRICE_FALLBACK}/generate dipotong dari saldo ARKX Nxbot (gratis selama Paket Unlimited aktif).`,
       }
     }
     return {
       text: '🔑 API key · pay-as-you-go',
       className: `${BASE_CLASS} text-amber-400`,
       title:
-        'Belum ada cookie session. Generate lewat /api/v1/api dan NexaBot memotong 0,3 cr/video (Omni Flash 1.2), 0,2 cr/video (Omni Lama 10s), 0,15 cr/request (non-video). ' +
-        'Tambahkan session di Providers → NexaBot (atau lewat extension) untuk memakai paket Unlimited.',
+        'Belum ada cookie session. Generate lewat /api/v1/api dan ARKX Nxbot memotong 0,3 cr/video (Omni Flash 1.2), 0,2 cr/video (Omni Lama 10s), 0,15 cr/request (non-video). ' +
+        'Tambahkan session di Providers → ARKX Nxbot (atau lewat extension) untuk memakai paket Unlimited.',
     }
   }
 
@@ -110,8 +110,8 @@ export function nexabotPathPill(
         : '🍪 UNLIMITED aktif',
       className: `${BASE_CLASS} ${nearExpiry ? 'text-amber-300' : 'text-emerald-400'}`,
       title: (nearExpiry
-        ? `Sesi Unlimited NexaBot berakhir ${formatNexabotDuration(remainingMs!)} lagi${session.until ? ` (${session.until})` : ''} — perbarui cookie sebelum generate panjang. Generate tetap lewat /api/v1/generate (tanpa potong kredit) selama sesi hidup.`
-        : `Generate lewat /api/v1/generate — tidak dipotong kredit NexaBot${detail ? ` — ${detail}` : ''}`) +
+        ? `Sesi Unlimited ARKX Nxbot berakhir ${formatNexabotDuration(remainingMs!)} lagi${session.until ? ` (${session.until})` : ''} — perbarui cookie sebelum generate panjang. Generate tetap lewat /api/v1/generate (tanpa potong kredit) selama sesi hidup.`
+        : `Generate lewat /api/v1/generate — tidak dipotong kredit ARKX Nxbot${detail ? ` — ${detail}` : ''}`) +
         fallbackNote,
     }
   }

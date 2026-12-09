@@ -186,7 +186,7 @@ export default function AdminApiPartnersPage() {
           headers: { 'Idempotency-Key': createIdempotencyKey() },
           body: JSON.stringify(action === 'grant' ? { action, days: 7 } : { action }),
         })
-        addToast(action === 'grant' ? 'Paket unlimited NexaBot diberikan/diperpanjang 7 hari.' : 'Paket unlimited NexaBot dicabut.', 'success')
+        addToast(action === 'grant' ? 'Paket unlimited ARKX Nxbot diberikan/diperpanjang 7 hari.' : 'Paket unlimited ARKX Nxbot dicabut.', 'success')
         load()
         if (detail?.partner.id === id) setDetail(await arkxFetch(token, `/admin/partners/${id}`))
       } catch (e: any) {
@@ -208,7 +208,7 @@ export default function AdminApiPartnersPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Admin" title="Partner ARKX API" desc="Overview reseller, tinjau pengajuan, atur slot, saldo, dan paket unlimited NexaBot." />
+      <PageHeader eyebrow="Admin" title="Partner ARKX API" desc="Overview reseller, tinjau pengajuan, atur slot, saldo, dan paket unlimited ARKX Nxbot." />
       <PageContent>
         {summary && (
           <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -259,7 +259,7 @@ export default function AdminApiPartnersPage() {
                 <div><span className="text-muted-foreground">Saldo API:</span> {formatRp(p.balance)}</div>
                 <div><span className="text-muted-foreground">Slot bersamaan:</span> {p.concurrent_limit}</div>
                 <div>
-                  <span className="text-muted-foreground">Paket unlimited NexaBot:</span>{' '}
+                  <span className="text-muted-foreground">Paket unlimited ARKX Nxbot:</span>{' '}
                   {p.nexabot_package_expires_at && new Date(p.nexabot_package_expires_at).getTime() > Date.now()
                     ? <>aktif sampai {new Date(p.nexabot_package_expires_at).toLocaleString('id-ID')}</>
                     : p.nexabot_package_expires_at

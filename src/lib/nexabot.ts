@@ -15,7 +15,7 @@ import { buildVoicePayload, DEFAULT_VOICE_SETTINGS, type VoiceFacets, type Voice
 const NEXABOT_BASE = '/api/public/nexabot'
 
 /**
- * Opsi ketahanan untuk submit/poll NexaBot. Nilai default = perilaku produksi;
+ * Opsi ketahanan untuk submit/poll ARKX Nxbot. Nilai default = perilaku produksi;
  * test mengecilkan jedanya supaya tidak menunggu detik-an.
  */
 export interface NexabotRetryOptions extends NexabotBackoffOptions {
@@ -23,12 +23,12 @@ export interface NexabotRetryOptions extends NexabotBackoffOptions {
   maxAttempts?: number
   /**
    * Batas total waktu yang dihabiskan satu submit (termasuk jeda mengantre).
-   * Submit NexaBot sekarang sabar karena antriannya ada di relay, bukan di
+   * Submit ARKX Nxbot sekarang sabar karena antriannya ada di relay, bukan di
    * browser — lihat NEXABOT_SUBMIT_RETRY.
    */
   budgetMs?: number
   /**
-   * Batas waktu khusus menunggu antrean relay (`queued: true`). Akun NexaBot
+   * Batas waktu khusus menunggu antrean relay (`queued: true`). Akun ARKX Nxbot
    * hanya menjalankan satu job, jadi antrean bisa berjalan belasan menit;
    * jumlah percobaan tidak dipakai sebagai batas untuk antrean.
    */
@@ -41,7 +41,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 /**
  * true kalau 429 ini berasal dari antrean relay kita (`queued: true`), bukan dari
- * NexaBot. Klien menampilkannya sebagai "giliran member lain sedang jalan", dan
+ * ARKX Nxbot. Klien menampilkannya sebagai "giliran member lain sedang jalan", dan
  * tetap aman diulang: relay tidak pernah mengirim request itu ke upstream.
  */
 function isAntreanRelay(text: string): boolean {
@@ -73,16 +73,16 @@ function jsonErrorMessage(text: string): string | null {
 function sanitizeNexabotHttpError(status: number, errText: string): string {
   const pesan = jsonErrorMessage(errText)
   if (pesan) return pesan
-  // 524 = Cloudflare timeout: origin NexaBot terlalu lama membalas (insiden
-  // Des 2026: 8 menit lalu "NexaBot HTTP 524: " tanpa isi). Jangan tampilkan
+  // 524 = Cloudflare timeout: origin ARKX Nxbot terlalu lama membalas (insiden
+  // Des 2026: 8 menit lalu "ARKX Nxbot HTTP 524: " tanpa isi). Jangan tampilkan
   // kode kosong ke user — jelaskan dan suruh coba lagi.
   if (status === 524) {
-    return 'NexaBot: server NexaBot timeout (HTTP 524) — generate terlalu lama, coba lagi sebentar lagi'
+    return 'ARKX Nxbot: server ARKX Nxbot timeout (HTTP 524) — generate terlalu lama, coba lagi sebentar lagi'
   }
   if (/^\s*<!doctype html|^\s*<html/i.test(errText)) {
-    return `NexaBot: upstream mengembalikan halaman error (HTTP ${status}) — endpoint mungkin berubah, hubungi admin`
+    return `ARKX Nxbot: upstream mengembalikan halaman error (HTTP ${status}) — endpoint mungkin berubah, hubungi admin`
   }
-  return `NexaBot HTTP ${status}: ${errText.slice(0, 200)}`
+  return `ARKX Nxbot HTTP ${status}: ${errText.slice(0, 200)}`
 }
 
 function getStoredProviderKey(provider: string): string | null {
@@ -121,7 +121,7 @@ export function appAuthHeaders(): Record<string, string> {
  *
  * Access token app cuma 15 menit dan perpanjangannya bergantung pada tick latar
  * di App.tsx. Tab yang dibekukan browser tidak menjalankan tick itu, sementara
- * job NexaBot tetap berjalan puluhan menit — poll berikutnya berangkat dengan
+ * job ARKX Nxbot tetap berjalan puluhan menit — poll berikutnya berangkat dengan
  * token mati dan relay menjawab 400 "hanya untuk member yang login". Semua
  * request relay memperbarui sesi dulu di tempat, jadi tidak mengandalkan tick.
  */
@@ -150,7 +150,7 @@ async function segarkanSesiApp(): Promise<boolean> {
 }
 
 /**
- * Apakah penolakan ini dari RELAY KITA soal sesi app, bukan soal kunci NexaBot?
+ * Apakah penolakan ini dari RELAY KITA soal sesi app, bukan soal kunci ARKX Nxbot?
  * Teksnya berasal dari server/routes/nexabot.ts dan server/lib/providerRelay.ts.
  */
 export function isNexabotRelayIdentityError(status: number | null | undefined, text: string): boolean {
@@ -162,14 +162,14 @@ export function isNexabotRelayIdentityError(status: number | null | undefined, t
 const MAKS_ULANG_IDENTITAS = 3
 
 // Predikat error murni tinggal di lib/providerErrorPatterns.ts supaya modul
-// yang hanya butuh klasifikasi error tidak menarik seluruh klien NexaBot ke
+// yang hanya butuh klasifikasi error tidak menarik seluruh klien ARKX Nxbot ke
 // bundle awal. Re-export di sini supaya import lama tetap jalan.
 export { isNexabotRotatableError } from './providerErrorPatterns'
 
 /**
  * Sesi app mati di tengah job.
  *
- * Kunci NexaBot-nya tidak terbukti rusak, dan job-nya sudah dibuat & dibayar.
+ * Kunci ARKX Nxbot-nya tidak terbukti rusak, dan job-nya sudah dibuat & dibayar.
  * Rotasi kunci di titik ini hanya menghabiskan kunci sehat lalu menagih job baru,
  * jadi tokenRotation mengecualikan kelas error ini (seperti NexabotResultError).
  */
@@ -240,7 +240,7 @@ export function parseNexabotCookieInput(raw: string): string {
 }
 
 /**
- * Normalisasi input API key NexaBot dari berbagai bentuk paste:
+ * Normalisasi input API key ARKX Nxbot dari berbagai bentuk paste:
  *  - key mentah:             `nxb_abc123…`
  *  - header:                 `x-api-key: nxb_abc123…`
  *  - "Copy as cURL (bash)":  `curl '…' -H 'x-api-key: nxb_abc123…' …`
@@ -267,7 +267,7 @@ export function parseNexabotApiKeyInput(raw: string): string {
   const header = s.match(/(?:x-api-key|api[-_]?key)\s*[:=]\s*['"]?([A-Za-z0-9_.-]{6,})/i)
   if (header) return header[1]
 
-  // Token NexaBot yang dikenali (nxb_… / nxa_live_…).
+  // Token ARKX Nxbot yang dikenali (nxb_… / nxa_live_…).
   const token = s.match(/\b(nxa_[A-Za-z0-9_-]{6,}|nxb_[A-Za-z0-9_-]{6,})\b/)
   if (token) return token[1]
 
@@ -291,7 +291,7 @@ function safeHeaderValue(value: string): string {
 }
 
 /**
- * Auth NexaBot. Tiga jalur:
+ * Auth ARKX Nxbot. Tiga jalur:
  *  - `cookies` — sesi login nexabot.id (paket Unlimited, tanpa potong kredit);
  *  - `apiKey`  — kunci pribadi nxb_… (pay-as-you-go);
  *  - `master`  — tanpa kredensial dari browser: relay ARKXMotion menyuntikkan
@@ -402,12 +402,12 @@ export async function checkNexabotBalance(apiKey: string, opts: NexabotProbeOpti
   ok: boolean
   balance: number | null
   creditCost: number | null
-  /** Telegram ID yang terikat ke API key ini — NexaBot menagihkan biaya ke akun ini. */
+  /** Telegram ID yang terikat ke API key ini — ARKX Nxbot menagihkan biaya ke akun ini. */
   telegramId?: string | null
   registered?: boolean
   error?: string
   /**
-   * true kalau kegagalan datang dari gateway NexaBot (timeout / 429 / 5xx),
+   * true kalau kegagalan datang dari gateway ARKX Nxbot (timeout / 429 / 5xx),
    * BUKAN dari key-nya. Pemanggil memakainya supaya key/sesi tidak ditandai
    * invalid hanya karena upstream sedang lambat (lihat Providers.tsx).
    */
@@ -421,7 +421,7 @@ export async function checkNexabotBalance(apiKey: string, opts: NexabotProbeOpti
     return {
       ok: false, balance: null, creditCost: null,
       error: apiKey
-        ? 'Format API key NexaBot tidak dikenali (bukan nxb_…). Kalau yang kamu tempel adalah cURL cookie, pakai panel Session.'
+        ? 'Format API key ARKX Nxbot tidak dikenali (bukan nxb_…). Kalau yang kamu tempel adalah cURL cookie, pakai panel Session.'
         : 'Tidak ada API key — baris ini sepertinya mode session (cookie). Cek lewat panel Session, bukan cek saldo.',
     }
   }
@@ -432,7 +432,7 @@ export async function checkNexabotBalance(apiKey: string, opts: NexabotProbeOpti
       // untuk pemakai yang login. Tanpa ini relay menjawab 400 dan UI menyalahkan
       // kuncinya ("Perbarui API key") padahal kuncinya sehat.
       headers: { 'X-Api-Key': safeHeaderValue(key), ...(await appAuthHeadersFresh()) },
-      // NexaBot /credit menggantung TANPA response untuk key yang tidak dikenal,
+      // ARKX Nxbot /credit menggantung TANPA response untuk key yang tidak dikenal,
       // jadi tanpa timeout cek saldo bisa nge-hang selamanya.
       signal: AbortSignal.timeout(timeoutMs),
     })
@@ -440,7 +440,7 @@ export async function checkNexabotBalance(apiKey: string, opts: NexabotProbeOpti
       if (res.status === 401) {
         return { ok: false, balance: null, creditCost: null, error: 'API key tidak valid', status: 401, transient: false }
       }
-      // 429/504 dari proxy artinya NexaBot yang bermasalah, bukan key-nya —
+      // 429/504 dari proxy artinya ARKX Nxbot yang bermasalah, bukan key-nya —
       // jelaskan supaya user tidak buru-buru menghapus key.
       return {
         ok: false,
@@ -474,7 +474,7 @@ export async function checkNexabotBalance(apiKey: string, opts: NexabotProbeOpti
       transient: true,
       status: null,
       error: timedOut
-        ? `Timeout cek saldo NexaBot (${Math.round(timeoutMs / 1000)}s) — NexaBot menggantung (biasanya key tidak dikenal). Kalau akun punya paket Unlimited, pakai mode Session (cookie): tidak perlu cek saldo.`
+        ? `Timeout cek saldo ARKX Nxbot (${Math.round(timeoutMs / 1000)}s) — ARKX Nxbot menggantung (biasanya key tidak dikenal). Kalau akun punya paket Unlimited, pakai mode Session (cookie): tidak perlu cek saldo.`
         : (err.message || 'Network error'),
     }
   }
@@ -498,7 +498,7 @@ export interface NexabotSessionInfo {
   email: string | null
   error?: string
   /**
-   * true kalau probe gagal karena gateway NexaBot (timeout / 429 / 5xx) — sesi
+   * true kalau probe gagal karena gateway ARKX Nxbot (timeout / 429 / 5xx) — sesi
    * belum tentu mati, jadi jangan sampai cookie-nya dicap invalid.
    */
   transient?: boolean
@@ -555,7 +555,7 @@ function pickBool(obj: any, re: RegExp): boolean | null {
 
 /**
  * Probe status sesi cookie lewat proxy `/session` (upstream GET /api/v1/credits).
- * Parsing bersifat heuristik karena bentuk respons web NexaBot bisa berubah;
+ * Parsing bersifat heuristik karena bentuk respons web ARKX Nxbot bisa berubah;
  * kalau tidak ada field yang dikenali, `active` tetap true tapi `unlimited`
  * false supaya UI jujur menampilkan "belum terverifikasi".
  */
@@ -646,7 +646,7 @@ export async function checkNexabotSession(cookies: string, opts: NexabotProbeOpt
       // Timeout/koneksi putus bukan tanda cookie mati — tandai transient supaya
       // pemanggil tidak mencabut status key sesi ini.
       transient: true,
-      error: timedOut ? `Timeout cek sesi NexaBot (${Math.round(timeoutMs / 1000)}s)` : (err?.message || 'Network error'),
+      error: timedOut ? `Timeout cek sesi ARKX Nxbot (${Math.round(timeoutMs / 1000)}s)` : (err?.message || 'Network error'),
     }
   }
 }
@@ -710,9 +710,9 @@ export function nexabotSessionWarning(
     return {
       level: 'expired',
       message: baruSaja
-        ? `⚠️ Masa berlaku paket Unlimited NexaBot baru saja berakhir (${session.until}). Login ulang di nexabot.id agar generate tetap tanpa potong kredit — kalau tidak, generate otomatis beralih ke API key (0,3 cr/video Omni Flash 1.2).`
-        : '⚠️ Sesi Unlimited NexaBot sudah kedaluwarsa. Perbarui cookie (extension NexaBot / login ulang di nexabot.id) — tanpa itu generate otomatis beralih ke API key pay-as-you-go (0,3 cr/video Omni Flash 1.2).',
-      body: 'Sesi Unlimited NexaBot berakhir. Login ulang / perbarui cookie sebelum generate berikutnya.',
+        ? `⚠️ Masa berlaku paket Unlimited ARKX Nxbot baru saja berakhir (${session.until}). Login ulang di nexabot.id agar generate tetap tanpa potong kredit — kalau tidak, generate otomatis beralih ke API key (0,3 cr/video Omni Flash 1.2).`
+        : '⚠️ Sesi Unlimited ARKX Nxbot sudah kedaluwarsa. Perbarui cookie (extension ARKX Nxbot / login ulang di nexabot.id) — tanpa itu generate otomatis beralih ke API key pay-as-you-go (0,3 cr/video Omni Flash 1.2).',
+      body: 'Sesi Unlimited ARKX Nxbot berakhir. Login ulang / perbarui cookie sebelum generate berikutnya.',
       remainingMs: untilMs != null ? untilMs - now : null,
     }
   }
@@ -721,8 +721,8 @@ export function nexabotSessionWarning(
   if (remainingMs != null && remainingMs <= NEXABOT_EXPIRING_WINDOW_MS) {
     return {
       level: 'expiring',
-      message: `⏳ Sesi Unlimited NexaBot berakhir ${formatNexabotDuration(remainingMs)} lagi${session.until ? ` (${session.until})` : ''}. Perbarui cookie sebelum menjalankan generate panjang — kalau sesi mati di tengah job, generate otomatis beralih ke API key (0,3 cr/video Omni Flash 1.2).`,
-      body: `Paket Unlimited berakhir ${formatNexabotDuration(remainingMs)} lagi. Perbarui cookie sesi lewat extension NexaBot.`,
+      message: `⏳ Sesi Unlimited ARKX Nxbot berakhir ${formatNexabotDuration(remainingMs)} lagi${session.until ? ` (${session.until})` : ''}. Perbarui cookie sebelum menjalankan generate panjang — kalau sesi mati di tengah job, generate otomatis beralih ke API key (0,3 cr/video Omni Flash 1.2).`,
+      body: `Paket Unlimited berakhir ${formatNexabotDuration(remainingMs)} lagi. Perbarui cookie sesi lewat extension ARKX Nxbot.`,
       remainingMs,
     }
   }
@@ -732,8 +732,8 @@ export function nexabotSessionWarning(
     const age = formatNexabotDuration(now - cookiesAt)
     return {
       level: 'stale',
-      message: `🍪 Cookie sesi NexaBot sudah ${age} tidak diperbarui. Pastikan extension NexaBot / tab nexabot.id tetap terbuka — kalau sesi mati di tengah job, generate otomatis beralih ke API key pay-as-you-go (0,3 cr/video Omni Flash 1.2).`,
-      body: `Cookie sesi NexaBot berumur ${age}. Buka nexabot.id agar extension mengirim cookie segar.`,
+      message: `🍪 Cookie sesi ARKX Nxbot sudah ${age} tidak diperbarui. Pastikan extension ARKX Nxbot / tab nexabot.id tetap terbuka — kalau sesi mati di tengah job, generate otomatis beralih ke API key pay-as-you-go (0,3 cr/video Omni Flash 1.2).`,
+      body: `Cookie sesi ARKX Nxbot berumur ${age}. Buka nexabot.id agar extension mengirim cookie segar.`,
       remainingMs,
     }
   }
@@ -773,9 +773,9 @@ export interface NexabotSubmitParams {
    */
   duration?: number
   /**
-   * ID Telegram yang ditagihkan (parameter resmi NexaBot: "user id for credit
-   * billing"). Kalau kosong, NexaBot memakai akun default milik API key.
-   * Paket Unlimited NexaBot terikat ke akun Telegram — isi ini dengan akun
+   * ID Telegram yang ditagihkan (parameter resmi ARKX Nxbot: "user id for credit
+   * billing"). Kalau kosong, ARKX Nxbot memakai akun default milik API key.
+   * Paket Unlimited ARKX Nxbot terikat ke akun Telegram — isi ini dengan akun
    * pemilik paket supaya request ditagihkan ke akun tersebut.
    */
   telegramId?: string
@@ -824,7 +824,7 @@ export async function submitNexabot(
   const { apiKey, cookies } = normalizeValues(auth)
   const session = !!cookies
   if (!apiKey && !cookies && !auth.master) {
-    throw new Error('NexaBot: tidak ada API key / cookie session yang valid — cek format di halaman Providers')
+    throw new Error('ARKX Nxbot: tidak ada API key / cookie session yang valid — cek format di halaman Providers')
   }
 
   const body: Record<string, any> = {
@@ -884,29 +884,29 @@ export async function submitNexabot(
       const errText = await res.text().catch(() => '')
       // Yang ditolak relay adalah SESI APP kita (access token 15 menit mati —
       // tab yang dibekukan browser tidak menjalankan tick perpanjangan sesi di
-      // App.tsx), bukan kunci NexaBot. Segarkan sesi, lalu ulangi request ini.
+      // App.tsx), bukan kunci ARKX Nxbot. Segarkan sesi, lalu ulangi request ini.
       if (isNexabotRelayIdentityError(res.status, errText)) {
         if (identitasDiperbarui < MAKS_ULANG_IDENTITAS && (await segarkanSesiApp())) {
           identitasDiperbarui++
           continue
         }
         throw new NexabotAppSessionError(
-          'Sesi app kedaluwarsa — login ulang lalu generate lagi. Kunci NexaBot Anda tidak bermasalah, jadi jangan ganti API key.',
+          'Sesi app kedaluwarsa — login ulang lalu generate lagi. Kunci ARKX Nxbot Anda tidak bermasalah, jadi jangan ganti API key.',
         )
       }
       if (res.status === 401 || res.status === 403) {
         if (auth.master) {
-          throw new Error(jsonErrorMessage(errText) || `NexaBot: kunci server ditolak (HTTP ${res.status})`)
+          throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot: kunci server ditolak (HTTP ${res.status})`)
         }
         throw new Error(session
-          ? 'NexaBot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru'
-          : 'NexaBot: API key tidak valid')
+          ? 'ARKX Nxbot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru'
+          : 'ARKX Nxbot: API key tidak valid')
       }
       if (res.status === 402) {
         // Jalur kunci server memakai 402 untuk tiket pembayaran yang tidak sah
         // (bukan kredit upstream) — pesannya harus sampai apa adanya.
-        if (auth.master) throw new Error(jsonErrorMessage(errText) || 'NexaBot: pembayaran generate belum terverifikasi server')
-        throw new Error('NexaBot: Kredit tidak cukup (perlu 0.15)')
+        if (auth.master) throw new Error(jsonErrorMessage(errText) || 'ARKX Nxbot: pembayaran generate belum terverifikasi server')
+        throw new Error('ARKX Nxbot: Kredit tidak cukup (perlu 0.15)')
       }
 
       // Retry HANYA untuk 429. Upstream menolak permintaan rate-limited tanpa
@@ -935,7 +935,7 @@ export async function submitNexabot(
           await sleep(keputusan.delayMs)
           continue
         }
-        throw new Error(keputusan.akhir || `NexaBot: ${keputusan.message}`)
+        throw new Error(keputusan.akhir || `ARKX Nxbot: ${keputusan.message}`)
       }
 
       // 503 throttle "Server gambar sedang dibatasi upstream" = ditolak SEBELUM
@@ -948,15 +948,15 @@ export async function submitNexabot(
       // Kunci server: relay menolak dengan alasan kelayakan (saldo kosong,
       // batas harian, kunci induk dimatikan). Tampilkan alasan itu apa adanya.
       if (auth.master) {
-        throw new Error(jsonErrorMessage(errText) || `NexaBot HTTP ${res.status}: ${errText.slice(0, 200)}`)
+        throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot HTTP ${res.status}: ${errText.slice(0, 200)}`)
       }
 
-      throw new Error(`NexaBot HTTP ${res.status}: ${errText.slice(0, 200)}`)
+      throw new Error(`ARKX Nxbot HTTP ${res.status}: ${errText.slice(0, 200)}`)
     }
 
     const data = await res.json()
     if (!data.ok) {
-      throw new Error(data.error || 'NexaBot: Submit gagal')
+      throw new Error(data.error || 'ARKX Nxbot: Submit gagal')
     }
 
     return {
@@ -991,8 +991,8 @@ export async function submitNexabotVeo(
   const { apiKey, cookies } = normalizeValues(auth)
   if (!apiKey && !auth.master) {
     throw new Error(cookies
-      ? 'Veo 3.1 butuh API key NexaBot — sesi cookie tidak diterima. Tambahkan API key di halaman Providers atau top up saldo NexaBot.'
-      : 'NexaBot: tidak ada API key yang valid — cek halaman Providers')
+      ? 'Veo 3.1 butuh API key ARKX Nxbot — sesi cookie tidak diterima. Tambahkan API key di halaman Providers atau top up saldo ARKX Nxbot.'
+      : 'ARKX Nxbot: tidak ada API key yang valid — cek halaman Providers')
   }
   const body: Record<string, any> = {
     mode: params.mode,
@@ -1018,12 +1018,12 @@ export async function submitNexabotVeo(
         await sleep(delayMs)
         continue
       }
-      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || 'NexaBot: kredit tidak cukup untuk Veo 3.1 (perlu 0,05 kredit atau paket Veo Unlimited)')
-      if (res.status === 503) throw new Error(jsonErrorMessage(errText) || 'Veo 3.1 sedang tidak tersedia di NexaBot — coba lagi nanti, saldo tidak terpotong.')
-      throw new Error(jsonErrorMessage(errText) || `NexaBot Veo HTTP ${res.status}: ${errText.slice(0, 200)}`)
+      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || 'ARKX Nxbot: kredit tidak cukup untuk Veo 3.1 (perlu 0,05 kredit atau paket Veo Unlimited)')
+      if (res.status === 503) throw new Error(jsonErrorMessage(errText) || 'Veo 3.1 sedang tidak tersedia di ARKX Nxbot — coba lagi nanti, saldo tidak terpotong.')
+      throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot Veo HTTP ${res.status}: ${errText.slice(0, 200)}`)
     }
     const data = await res.json()
-    if (!data.ok) throw new Error(data.error || 'NexaBot Veo: submit gagal')
+    if (!data.ok) throw new Error(data.error || 'ARKX Nxbot Veo: submit gagal')
     return {
       ok: true,
       jobId: data.job_id,
@@ -1049,13 +1049,13 @@ export async function submitNexabotVeo(
  * mis. `... Coba lagi dalam ~141s.` → 141. null kalau tidak ada.
  */
 /**
- * Ambil jumlah detik tunggu dari pesan throttle NexaBot. Menangani dua format:
+ * Ambil jumlah detik tunggu dari pesan throttle ARKX Nxbot. Menangani dua format:
  *  - "coba lagi dalam ~30 s" / "coba lagi dalam 30 detik"
  *  - "Jeda mode unlimited: tunggu 1 menit 10 detik lagi sebelum generate berikutnya"
  *  - "Jeda mode unlimited: tunggu 45 detik lagi ..."
  *
  * Kalau tidak dikenali, klien pakai delay default kecil (2–5s) dan menyerah
- * setelah ±13s — padahal jeda NexaBot bisa >1 menit. Itu persis yang bikin
+ * setelah ±13s — padahal jeda ARKX Nxbot bisa >1 menit. Itu persis yang bikin
  * generate add-on gagal walau paket Unlimited aktif.
  */
 export function parseNexabotThrottleSeconds(errText: string): number | null {
@@ -1085,7 +1085,7 @@ export function parseNexabotThrottleSeconds(errText: string): number | null {
 export class NexabotThrottleError extends Error {
   readonly waitSeconds: number
   constructor(waitSeconds: number) {
-    super(`NexaBot dibatasi upstream — tunggu ${waitSeconds}s lalu dicoba otomatis`)
+    super(`ARKX Nxbot dibatasi upstream — tunggu ${waitSeconds}s lalu dicoba otomatis`)
     this.name = 'NexabotThrottleError'
     this.waitSeconds = waitSeconds
   }
@@ -1116,7 +1116,7 @@ export async function runWithNexabotThrottleRetry<T>(
       if (!(err instanceof NexabotThrottleError)) throw err
       if (Date.now() - startedAt + err.waitSeconds * 1000 > maxTotalMs) {
         throw new Error(
-          `NexaBot masih dibatasi upstream (tunggu ±${Math.round(err.waitSeconds)}s) ` +
+          `ARKX Nxbot masih dibatasi upstream (tunggu ±${Math.round(err.waitSeconds)}s) ` +
           `dan melebihi batas tunggu ${Math.round(maxTotalMs / 60000)} menit. Coba lagi nanti.`,
         )
       }
@@ -1193,7 +1193,7 @@ const MAX_CONSECUTIVE_TRANSIENT = 12
 /**
  * Poll status job sampai selesai. Respons READ-ONLY, jadi aman diulang: satu
  * poll yang meleset (proxy 504 karena upstream menggantung, atau 429 rate limit)
- * TIDAK menggagalkan job yang masih `queued` di NexaBot — kita tunggu sebentar
+ * TIDAK menggagalkan job yang masih `queued` di ARKX Nxbot — kita tunggu sebentar
  * lalu tanya lagi, menghormati `Retry-After` kalau upstream mengirimnya.
  *
  * Yang tetap dianggap fatal: 4xx selain 429 (sesi mati / job hilang), halaman
@@ -1209,7 +1209,7 @@ export async function pollNexabotJob(
   const { maxAttempts = 120, baseMs = 3000, maxMs = 15000, maxTotalMs = 20 * 60 * 1000, path, random, onRetry } = opts
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
-  if (!apiKey && !cookies && !auth.master) throw new Error('NexaBot: tidak ada API key / cookie session yang valid')
+  if (!apiKey && !cookies && !auth.master) throw new Error('ARKX Nxbot: tidak ada API key / cookie session yang valid')
 
   // Catat jobId di server: kalau tab ditutup, job ini bisa dilanjutkan lagi.
   if (typeof window !== 'undefined') {
@@ -1245,10 +1245,10 @@ export async function pollNexabotJob(
 
     const elapsedMs = Date.now() - startedAt
     if (transientStreak >= MAX_CONSECUTIVE_TRANSIENT) {
-      throw new Error(`NexaBot tidak merespons (${transientStreak} percobaan berturut-turut gagal) — cek status job ${jobId} di nexabot.id, lalu coba lagi.`)
+      throw new Error(`ARKX Nxbot tidak merespons (${transientStreak} percobaan berturut-turut gagal) — cek status job ${jobId} di nexabot.id, lalu coba lagi.`)
     }
     if (elapsedMs > maxTotalMs) {
-      throw new Error(`NexaBot polling timeout (${Math.round(elapsedMs / 1000)}s) — cek status job ${jobId} di nexabot.id.`)
+      throw new Error(`ARKX Nxbot polling timeout (${Math.round(elapsedMs / 1000)}s) — cek status job ${jobId} di nexabot.id.`)
     }
   }
 
@@ -1279,27 +1279,27 @@ export async function pollNexabotJob(
       const errText = await res.text().catch(() => '')
       // Yang ditolak relay adalah SESI APP kita (access token 15 menit mati —
       // tab yang dibekukan browser tidak menjalankan tick perpanjangan sesi di
-      // App.tsx), bukan kunci NexaBot. Segarkan sesi, lalu ulangi request ini.
+      // App.tsx), bukan kunci ARKX Nxbot. Segarkan sesi, lalu ulangi request ini.
       if (isNexabotRelayIdentityError(res.status, errText)) {
         if (identitasDiperbarui < MAKS_ULANG_IDENTITAS && (await segarkanSesiApp())) {
           identitasDiperbarui++
           continue
         }
         throw new NexabotAppSessionError(
-          `Sesi app kedaluwarsa di tengah job ${jobId.slice(0, 8)} — login ulang, hasilnya masih bisa diambil ±30 menit di nexabot.id. Kunci NexaBot Anda tidak bermasalah, jadi jangan ganti API key.`,
+          `Sesi app kedaluwarsa di tengah job ${jobId.slice(0, 8)} — login ulang, hasilnya masih bisa diambil ±30 menit di nexabot.id. Kunci ARKX Nxbot Anda tidak bermasalah, jadi jangan ganti API key.`,
         )
       }
       if (res.status === 401 || res.status === 403) {
         if (auth.master) {
-          throw new Error(jsonErrorMessage(errText) || `NexaBot: kunci server ditolak (HTTP ${res.status})`)
+          throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot: kunci server ditolak (HTTP ${res.status})`)
         }
-        throw new Error('NexaBot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru')
+        throw new Error('ARKX Nxbot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru')
       }
       if (auth.master) {
         const alasan = jsonErrorMessage(errText)
         if (alasan) throw new Error(alasan)
       }
-      throw new Error(`NexaBot job tidak ditemukan atau gagal — ${describeNexabotStatus(res.status)}${errText ? `: ${errText.slice(0, 120)}` : ''}`)
+      throw new Error(`ARKX Nxbot job tidak ditemukan atau gagal — ${describeNexabotStatus(res.status)}${errText ? `: ${errText.slice(0, 120)}` : ''}`)
     }
 
     if (verdict === 'retry') {
@@ -1316,14 +1316,14 @@ export async function pollNexabotJob(
     // Halaman HTML = halaman login (cookie mati). Dibiarkan fatal supaya lapisan
     // fallback session → API key bisa mengambil alih.
     if (!contentType.includes('application/json') || text.trim().startsWith('<')) {
-      throw new Error(`NexaBot API mengembalikan error (bukan JSON). Response: ${text.slice(0, 200)}`)
+      throw new Error(`ARKX Nxbot API mengembalikan error (bukan JSON). Response: ${text.slice(0, 200)}`)
     }
 
     let data: any
     try {
       data = JSON.parse(text)
     } catch {
-      throw new Error(`NexaBot API mengembalikan error (bukan JSON). Response: ${text.slice(0, 200)}`)
+      throw new Error(`ARKX Nxbot API mengembalikan error (bukan JSON). Response: ${text.slice(0, 200)}`)
     }
 
     if (!data.ok) {
@@ -1359,11 +1359,11 @@ export async function pollNexabotJob(
     }
 
     if (status === 'failed' || status === 'error' || status === 'cancelled' || status === 'canceled') {
-      throw Object.assign(new Error(`NexaBot job gagal: ${job.error || 'Unknown error'}`), { name: 'NexabotJobFailed' })
+      throw Object.assign(new Error(`ARKX Nxbot job gagal: ${job.error || 'Unknown error'}`), { name: 'NexabotJobFailed' })
     }
   }
 
-  throw new Error(`NexaBot polling timeout (${Math.round((Date.now() - startedAt) / 1000)}s, ${attempt} percobaan)`)
+  throw new Error(`ARKX Nxbot polling timeout (${Math.round((Date.now() - startedAt) / 1000)}s, ${attempt} percobaan)`)
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1393,7 +1393,7 @@ export async function downloadNexabotResult(
 ): Promise<{ ok: boolean; url?: string; error?: string; blobUrl?: string }> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
-  if (!apiKey && !cookies && !auth.master) return { ok: false, error: 'NexaBot: tidak ada API key / cookie session yang valid' }
+  if (!apiKey && !cookies && !auth.master) return { ok: false, error: 'ARKX Nxbot: tidak ada API key / cookie session yang valid' }
   try {
     const res = await fetch(`${NEXABOT_BASE}${path ?? `/download/${jobId}`}`, {
       method: 'GET',
@@ -1408,7 +1408,7 @@ export async function downloadNexabotResult(
 
     const contentType = res.headers.get('content-type') || ''
 
-    // NexaBot download endpoint returns binary video directly (not JSON)
+    // ARKX Nxbot download endpoint returns binary video directly (not JSON)
     if (contentType.includes('application/json')) {
       // Legacy: JSON response with URL
       const data = await res.json()
@@ -1436,7 +1436,7 @@ export async function downloadNexabotResult(
  *
  * Jalur lama mengunduh file ke browser (blob:) lalu mengunggahnya kembali,
  * jadi file besar melintasi koneksi member dua kali dan tahap "simpan ke CDN"
- * bisa makan menit-menitan. Di sini server yang menarik hasil dari NexaBot dan
+ * bisa makan menit-menitan. Di sini server yang menarik hasil dari ARKX Nxbot dan
  * menuliskannya ke R2/disk, jadi member hanya menunggu satu arah.
  */
 export async function saveNexabotResult(
@@ -1448,7 +1448,7 @@ export async function saveNexabotResult(
 ): Promise<{ ok: boolean; url?: string; error?: string }> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
-  if (!apiKey && !cookies && !auth.master) return { ok: false, error: 'NexaBot: tidak ada API key / cookie session yang valid' }
+  if (!apiKey && !cookies && !auth.master) return { ok: false, error: 'ARKX Nxbot: tidak ada API key / cookie session yang valid' }
   try {
     const { getAppAuthToken } = await import('./cdn')
     const appToken = await getAppAuthToken()
@@ -1481,7 +1481,7 @@ export async function saveNexabotResult(
 
 // ═══════════════════════════════════════════════════════════════════
 // IMAGE COMPRESSION FOR API (aggressive — target <500KB raw)
-// NexaBot API rejects payloads > ~2MB; base64 adds 33% overhead
+// ARKX Nxbot API rejects payloads > ~2MB; base64 adds 33% overhead
 // so raw image must be <500KB → base64 <667KB → JSON body <1MB
 // ═══════════════════════════════════════════════════════════════════
 
@@ -1607,7 +1607,7 @@ export async function submitNexabotGptImage(
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
   if (!apiKey && !cookies && !auth.master) {
-    throw new Error('NexaBot: tidak ada API key / cookie session yang valid — cek format di halaman Providers')
+    throw new Error('ARKX Nxbot: tidak ada API key / cookie session yang valid — cek format di halaman Providers')
   }
   const session = !!cookies
 
@@ -1641,25 +1641,25 @@ export async function submitNexabotGptImage(
       const errText = await res.text().catch(() => '')
       // Yang ditolak relay adalah SESI APP kita (access token 15 menit mati —
       // tab yang dibekukan browser tidak menjalankan tick perpanjangan sesi di
-      // App.tsx), bukan kunci NexaBot. Segarkan sesi, lalu ulangi request ini.
+      // App.tsx), bukan kunci ARKX Nxbot. Segarkan sesi, lalu ulangi request ini.
       if (isNexabotRelayIdentityError(res.status, errText)) {
         if (identitasDiperbarui < MAKS_ULANG_IDENTITAS && (await segarkanSesiApp())) {
           identitasDiperbarui++
           continue
         }
         throw new NexabotAppSessionError(
-          'Sesi app kedaluwarsa — login ulang lalu generate lagi. Kunci NexaBot Anda tidak bermasalah, jadi jangan ganti API key.',
+          'Sesi app kedaluwarsa — login ulang lalu generate lagi. Kunci ARKX Nxbot Anda tidak bermasalah, jadi jangan ganti API key.',
         )
       }
       if (res.status === 401 || res.status === 403) {
-        if (auth.master) throw new Error(jsonErrorMessage(errText) || `NexaBot: kunci server ditolak (HTTP ${res.status})`)
+        if (auth.master) throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot: kunci server ditolak (HTTP ${res.status})`)
         throw new Error(session
-          ? 'NexaBot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru'
-          : 'NexaBot: API key tidak valid')
+          ? 'ARKX Nxbot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru'
+          : 'ARKX Nxbot: API key tidak valid')
       }
       if (res.status === 402) {
-        if (auth.master) throw new Error(jsonErrorMessage(errText) || 'NexaBot: pembayaran generate belum terverifikasi server')
-        throw new Error('NexaBot: Kredit tidak cukup (perlu 0.1)')
+        if (auth.master) throw new Error(jsonErrorMessage(errText) || 'ARKX Nxbot: pembayaran generate belum terverifikasi server')
+        throw new Error('ARKX Nxbot: Kredit tidak cukup (perlu 0.1)')
       }
 
       // Retry HANYA untuk 429: upstream menolak rate-limited tanpa membuat job.
@@ -1687,16 +1687,16 @@ export async function submitNexabotGptImage(
           await sleep(keputusan.delayMs)
           continue
         }
-        throw new Error(keputusan.akhir || `NexaBot: ${keputusan.message}`)
+        throw new Error(keputusan.akhir || `ARKX Nxbot: ${keputusan.message}`)
       }
 
-      throw new Error(`NexaBot HTTP ${res.status}: ${errText.slice(0, 200)}`)
+      throw new Error(`ARKX Nxbot HTTP ${res.status}: ${errText.slice(0, 200)}`)
     }
 
     const data = await res.json()
     const id = data.id || data.job_id || data.taskId
     if (!data.ok || !id) {
-      throw new Error(data.error || 'NexaBot: submit GPT Image gagal')
+      throw new Error(data.error || 'ARKX Nxbot: submit GPT Image gagal')
     }
     return { ok: true, id, cost: data.cost, creditBalance: data.credit_balance }
   }
@@ -1715,7 +1715,7 @@ export async function pollNexabotGptImage(
   const { maxAttempts = 180, baseMs = 2000, maxMs = 10000, maxTotalMs = 6 * 60 * 1000, random, onRetry } = opts
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
-  if (!apiKey && !cookies && !auth.master) throw new Error('NexaBot: tidak ada API key / cookie session yang valid')
+  if (!apiKey && !cookies && !auth.master) throw new Error('ARKX Nxbot: tidak ada API key / cookie session yang valid')
 
   const attempts = Math.max(1, maxAttempts)
   const startedAt = Date.now()
@@ -1743,10 +1743,10 @@ export async function pollNexabotGptImage(
       delayMs = nexabotRetryDelayMs({ attempt: transientStreak, opts: { baseMs, maxMs, random } })
       onRetry?.({ attempt, status: null, delayMs, message: err?.message || 'koneksi terputus' })
       if (transientStreak >= MAX_CONSECUTIVE_TRANSIENT) {
-        throw new Error(`NexaBot tidak merespons (${transientStreak} percobaan berturut-turut gagal) — cek status GPT Image ${jobId} di nexabot.id.`)
+        throw new Error(`ARKX Nxbot tidak merespons (${transientStreak} percobaan berturut-turut gagal) — cek status GPT Image ${jobId} di nexabot.id.`)
       }
       if (Date.now() - startedAt > maxTotalMs) {
-        throw new Error(`NexaBot polling timeout (${Math.round((Date.now() - startedAt) / 1000)}s) — cek status GPT Image ${jobId} di nexabot.id.`)
+        throw new Error(`ARKX Nxbot polling timeout (${Math.round((Date.now() - startedAt) / 1000)}s) — cek status GPT Image ${jobId} di nexabot.id.`)
       }
       continue
     }
@@ -1756,34 +1756,34 @@ export async function pollNexabotGptImage(
       const errText = await res.text().catch(() => '')
       // Yang ditolak relay adalah SESI APP kita (access token 15 menit mati —
       // tab yang dibekukan browser tidak menjalankan tick perpanjangan sesi di
-      // App.tsx), bukan kunci NexaBot. Segarkan sesi, lalu ulangi request ini.
+      // App.tsx), bukan kunci ARKX Nxbot. Segarkan sesi, lalu ulangi request ini.
       if (isNexabotRelayIdentityError(res.status, errText)) {
         if (identitasDiperbarui < MAKS_ULANG_IDENTITAS && (await segarkanSesiApp())) {
           identitasDiperbarui++
           continue
         }
         throw new NexabotAppSessionError(
-          `Sesi app kedaluwarsa di tengah job GPT Image ${jobId.slice(0, 8)} — login ulang, hasilnya masih bisa diambil ±30 menit. Kunci NexaBot Anda tidak bermasalah, jadi jangan ganti API key.`,
+          `Sesi app kedaluwarsa di tengah job GPT Image ${jobId.slice(0, 8)} — login ulang, hasilnya masih bisa diambil ±30 menit. Kunci ARKX Nxbot Anda tidak bermasalah, jadi jangan ganti API key.`,
         )
       }
       if (res.status === 401 || res.status === 403) {
-        throw new Error('NexaBot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru')
+        throw new Error('ARKX Nxbot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru')
       }
-      throw new Error(`NexaBot GPT Image tidak ditemukan atau gagal — ${describeNexabotStatus(res.status)}${errText ? `: ${errText.slice(0, 120)}` : ''}`)
+      throw new Error(`ARKX Nxbot GPT Image tidak ditemukan atau gagal — ${describeNexabotStatus(res.status)}${errText ? `: ${errText.slice(0, 120)}` : ''}`)
     }
     if (verdict === 'retry') {
       transientStreak++
       delayMs = nexabotRetryDelayMs({ attempt: transientStreak, retryAfterHeader: res.headers.get('retry-after'), opts: { baseMs, maxMs, random } })
       onRetry?.({ attempt, status: res.status, delayMs, message: describeNexabotStatus(res.status) })
       if (transientStreak >= MAX_CONSECUTIVE_TRANSIENT || Date.now() - startedAt > maxTotalMs) {
-        throw new Error(`NexaBot tidak merespons (${describeNexabotStatus(res.status)}) — cek status GPT Image ${jobId} di nexabot.id.`)
+        throw new Error(`ARKX Nxbot tidak merespons (${describeNexabotStatus(res.status)}) — cek status GPT Image ${jobId} di nexabot.id.`)
       }
       continue
     }
 
     const data = await res.json().catch(() => null)
     if (!data?.ok || !data.job) {
-      throw new Error(data?.error || 'NexaBot: respons status GPT Image tidak valid')
+      throw new Error(data?.error || 'ARKX Nxbot: respons status GPT Image tidak valid')
     }
     const job: NexabotGptImageJob = data.job
     // URL hasil dialihkan ke relay (lihat gptImageDownloadUrl) begitu status
@@ -1797,7 +1797,7 @@ export async function pollNexabotGptImage(
     if (job.status === 'completed') return job
     if (job.status === 'failed') {
       const msg = typeof job.error === 'string' ? job.error : job.error?.message
-      throw new Error(msg || 'NexaBot: generate GPT Image gagal')
+      throw new Error(msg || 'ARKX Nxbot: generate GPT Image gagal')
     }
 
     transientStreak = 0
@@ -1811,11 +1811,11 @@ export async function pollNexabotGptImage(
     }
 
     if (Date.now() - startedAt > maxTotalMs) {
-      throw new Error(`NexaBot polling timeout (${Math.round((Date.now() - startedAt) / 1000)}s) — cek status GPT Image ${jobId} di nexabot.id.`)
+      throw new Error(`ARKX Nxbot polling timeout (${Math.round((Date.now() - startedAt) / 1000)}s) — cek status GPT Image ${jobId} di nexabot.id.`)
     }
   }
 
-  throw new Error(`NexaBot: polling GPT Image ${jobId} berhenti setelah ${attempts} percobaan.`)
+  throw new Error(`ARKX Nxbot: polling GPT Image ${jobId} berhenti setelah ${attempts} percobaan.`)
 }
 
 /**
@@ -1899,13 +1899,13 @@ function pesanGagalUpstream(status: number, text: string): string {
   const json = jsonErrorMessage(text)
   if (json) return json
   if (status === 502 || status === 503 || status === 504) {
-    return `Server NexaBot sedang gangguan (HTTP ${status}). Coba lagi beberapa saat.`
+    return `Server ARKX Nxbot sedang gangguan (HTTP ${status}). Coba lagi beberapa saat.`
   }
   if (status === 401) {
-    return 'Sesi web NexaBot kedaluwarsa. Login ulang di nexabot.id, lalu perbarui cookie di halaman Providers.'
+    return 'Sesi web ARKX Nxbot kedaluwarsa. Login ulang di nexabot.id, lalu perbarui cookie di halaman Providers.'
   }
-  if (status === 400) return 'Kredensial NexaBot belum lengkap (API key atau cookie).'
-  return `Permintaan ke NexaBot gagal (HTTP ${status}).`
+  if (status === 400) return 'Kredensial ARKX Nxbot belum lengkap (API key atau cookie).'
+  return `Permintaan ke ARKX Nxbot gagal (HTTP ${status}).`
 }
 
 function bacaIdVoice(v: any): string {
@@ -1971,7 +1971,7 @@ export async function fetchNexabotVoiceLibrary(
 ): Promise<NexabotVoiceLibrary> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   // Daftar terakhir yang berhasil disimpan di browser: `/voices` butuh sesi web
-  // NexaBot, jadi tanpa cadangan ini pemilih suara jadi kosong begitu sesi
+  // ARKX Nxbot, jadi tanpa cadangan ini pemilih suara jadi kosong begitu sesi
   // kedaluwarsa.
   const bacaCache = (): NexabotVoiceOption[] => {
     try {
@@ -2328,7 +2328,7 @@ export function augmentNexabotImageEditPrompt(prompt: string, refCount: number):
 }
 
 /**
- * Jalur edit gambar NexaBot berdasarkan kredensial & ada-tidaknya referensi.
+ * Jalur edit gambar ARKX Nxbot berdasarkan kredensial & ada-tidaknya referensi.
  *
  * - Tanpa referensi → 'legacy-job': jalur job /generate mode=img yang lama
  *   (text-to-image sudah bagus di sana, jangan diubah).
@@ -2361,7 +2361,7 @@ export async function generateNexabotImage(
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
   if (!apiKey && !cookies && !auth.master) {
-    throw new Error('NexaBot: tidak ada API key / cookie session yang valid — cek format di halaman Providers')
+    throw new Error('ARKX Nxbot: tidak ada API key / cookie session yang valid — cek format di halaman Providers')
   }
 
   const model = params.model || 'nano_banana_2'
@@ -2394,24 +2394,24 @@ export async function generateNexabotImage(
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '')
-    // Yang ditolak relay adalah SESI APP kita, bukan kunci NexaBot — segarkan, ulangi.
+    // Yang ditolak relay adalah SESI APP kita, bukan kunci ARKX Nxbot — segarkan, ulangi.
     if (isNexabotRelayIdentityError(res.status, errText)) {
       if (await segarkanSesiApp()) {
         return generateNexabotImage(params, authOverride)
       }
       throw new NexabotAppSessionError(
-        'Sesi app kedaluwarsa — login ulang lalu generate lagi. Kunci NexaBot Anda tidak bermasalah, jadi jangan ganti API key.',
+        'Sesi app kedaluwarsa — login ulang lalu generate lagi. Kunci ARKX Nxbot Anda tidak bermasalah, jadi jangan ganti API key.',
       )
     }
     if (res.status === 401 || res.status === 403) {
-      if (auth.master) throw new Error(jsonErrorMessage(errText) || `NexaBot: kunci server ditolak (HTTP ${res.status})`)
+      if (auth.master) throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot: kunci server ditolak (HTTP ${res.status})`)
       throw new Error(cookies
-        ? 'NexaBot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru'
-        : 'NexaBot: API key tidak valid')
+        ? 'ARKX Nxbot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru'
+        : 'ARKX Nxbot: API key tidak valid')
     }
     if (res.status === 402) {
-      if (auth.master) throw new Error(jsonErrorMessage(errText) || 'NexaBot: pembayaran generate belum terverifikasi server')
-      throw new Error('NexaBot: Kredit tidak cukup (perlu 0.1)')
+      if (auth.master) throw new Error(jsonErrorMessage(errText) || 'ARKX Nxbot: pembayaran generate belum terverifikasi server')
+      throw new Error('ARKX Nxbot: Kredit tidak cukup (perlu 0.1)')
     }
     if (res.status === 429) {
       const errJson = (() => { try { return JSON.parse(errText) } catch { return null } })()
@@ -2419,11 +2419,11 @@ export async function generateNexabotImage(
         const tunggu = Number(errJson?.retry_after_seconds) || 30
         throw new NexabotThrottleError(tunggu)
       }
-      throw new Error('NexaBot: terlalu banyak permintaan — coba lagi sebentar lagi')
+      throw new Error('ARKX Nxbot: terlalu banyak permintaan — coba lagi sebentar lagi')
     }
     if (res.status === 503) {
       const hasRefs = Array.isArray(body.reference_images) && body.reference_images.length > 0
-      throw new Error('NexaBot: mesin gambar sedang penuh' + (hasRefs ? ' (request dengan referensi — coba lagi 2–3 menit; kredit tidak terpotong)' : ''))
+      throw new Error('ARKX Nxbot: mesin gambar sedang penuh' + (hasRefs ? ' (request dengan referensi — coba lagi 2–3 menit; kredit tidak terpotong)' : ''))
     }
     // 524 / body HTML: jangan lempar HTML mentah ke log/user (lihat
     // sanitizeNexabotHttpError — dipakai jalur generators sejak PR #74).
@@ -2431,14 +2431,14 @@ export async function generateNexabotImage(
     throw new Error(
       res.status === 524 || /^\s*<!doctype html|^\s*<html/i.test(errText)
         ? sanitizeNexabotHttpError(res.status, errText)
-        : `NexaBot HTTP ${res.status}: ${errText.slice(0, 200)}`,
+        : `ARKX Nxbot HTTP ${res.status}: ${errText.slice(0, 200)}`,
     )
   }
 
   const data = await res.json()
   const url = data?.url
   if (data?.ok === false || !url) {
-    throw new Error(data?.error || 'NexaBot: generate gambar gagal')
+    throw new Error(data?.error || 'ARKX Nxbot: generate gambar gagal')
   }
   return {
     ok: true,
@@ -2500,7 +2500,7 @@ export function isNexabotCredentialRejection(message: string | undefined | null)
  * dan sama-sama 524).
  */
 export function isNexabotUpstreamTimeout(message: string | undefined | null): boolean {
-  return !!message && /HTTP 524|server NexaBot timeout|timed out|TimeoutError/i.test(message)
+  return !!message && /HTTP 524|server ARKX Nxbot timeout|timed out|TimeoutError/i.test(message)
 }
 
 /**
@@ -2551,11 +2551,11 @@ export async function generateNexabotGptImageJob(
       ...(modelDipakai ? { model: modelDipakai } : {}),
     }, authOverride)
     if (!submit.ok || !submit.id) {
-      throw new Error(submit.error || 'NexaBot: submit job GPT Image gagal')
+      throw new Error(submit.error || 'ARKX Nxbot: submit job GPT Image gagal')
     }
     const job = await pollNexabotGptImage(submit.id, authOverride, (msg) => onLog?.(`   ${msg}`), opts.poll)
     if (job.status !== 'completed') {
-      throw new Error('NexaBot: job GPT Image tidak selesai')
+      throw new Error('ARKX Nxbot: job GPT Image tidak selesai')
     }
     return { job, submit }
   }
@@ -2579,13 +2579,13 @@ export async function generateNexabotGptImageJob(
 
   const urlJob = hasil.job.images?.[0]?.url
   if (!urlJob) {
-    throw new Error('NexaBot: job GPT Image tidak menghasilkan gambar')
+    throw new Error('ARKX Nxbot: job GPT Image tidak menghasilkan gambar')
   }
   // URL hasil butuh kredensial (lihat gptImageDownloadUrl) — unduh sebagai
   // blob di sini, pemanggil menerima blob: URL yang siap dipakai <img>.
   const dl = await downloadNexabotGptImage(urlJob, authOverride)
   if (!dl.ok || !dl.blob) {
-    throw new Error(dl.error || 'NexaBot: gagal mengunduh hasil GPT Image')
+    throw new Error(dl.error || 'ARKX Nxbot: gagal mengunduh hasil GPT Image')
   }
   return {
     ok: true,
@@ -2598,7 +2598,7 @@ export async function generateNexabotGptImageJob(
 }
 
 /**
- * Edit gambar ber-referensi lewat endpoint web NexaBot /api/generators/image
+ * Edit gambar ber-referensi lewat endpoint web ARKX Nxbot /api/generators/image
  * (kontrak dibaca dari bundle halaman nexabot.id/image-generator, Des 2026):
  * POST {prompt, refs, aspect, use_unlimited} → {ok, image:{id, url}, credit_cost}.
  * Sinkron seperti /api/v1/image dan mengembalikan url akhir yang sama
@@ -2614,7 +2614,7 @@ export async function generateNexabotGeneratorsImage(
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
   if (!apiKey && !cookies && !auth.master) {
-    throw new Error('NexaBot: tidak ada API key / cookie session yang valid — cek format di halaman Providers')
+    throw new Error('ARKX Nxbot: tidak ada API key / cookie session yang valid — cek format di halaman Providers')
   }
 
   const referensi = (params.references || []).slice(0, 10)
@@ -2634,34 +2634,34 @@ export async function generateNexabotGeneratorsImage(
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '')
-    // Yang ditolak relay adalah SESI APP kita, bukan kunci NexaBot — segarkan, ulangi.
+    // Yang ditolak relay adalah SESI APP kita, bukan kunci ARKX Nxbot — segarkan, ulangi.
     if (isNexabotRelayIdentityError(res.status, errText)) {
       if (await segarkanSesiApp()) {
         return generateNexabotGeneratorsImage(params, authOverride)
       }
       throw new NexabotAppSessionError(
-        'Sesi app kedaluwarsa — login ulang lalu generate lagi. Kunci NexaBot Anda tidak bermasalah, jadi jangan ganti API key.',
+        'Sesi app kedaluwarsa — login ulang lalu generate lagi. Kunci ARKX Nxbot Anda tidak bermasalah, jadi jangan ganti API key.',
       )
     }
     if (res.status === 401 || res.status === 403) {
-      if (auth.master) throw new Error(jsonErrorMessage(errText) || `NexaBot: kunci server ditolak (HTTP ${res.status})`)
+      if (auth.master) throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot: kunci server ditolak (HTTP ${res.status})`)
       throw new Error(cookies
-        ? 'NexaBot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru'
-        : 'NexaBot: API key tidak valid')
+        ? 'ARKX Nxbot: session cookie kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru'
+        : 'ARKX Nxbot: API key tidak valid')
     }
     if (res.status === 402) {
-      if (auth.master) throw new Error(jsonErrorMessage(errText) || 'NexaBot: pembayaran generate belum terverifikasi server')
-      throw new Error('NexaBot: Kredit tidak cukup (perlu 0.1)')
+      if (auth.master) throw new Error(jsonErrorMessage(errText) || 'ARKX Nxbot: pembayaran generate belum terverifikasi server')
+      throw new Error('ARKX Nxbot: Kredit tidak cukup (perlu 0.1)')
     }
     if (res.status === 429) {
       const errJson = (() => { try { return JSON.parse(errText) } catch { return null } })()
       if (errJson?.queued) {
         throw new NexabotThrottleError(Number(errJson?.retry_after_seconds) || 30)
       }
-      throw new Error('NexaBot: terlalu banyak permintaan — coba lagi sebentar lagi')
+      throw new Error('ARKX Nxbot: terlalu banyak permintaan — coba lagi sebentar lagi')
     }
     if (res.status === 503) {
-      throw new Error('NexaBot: mesin gambar sedang penuh')
+      throw new Error('ARKX Nxbot: mesin gambar sedang penuh')
     }
     throw new Error(sanitizeNexabotHttpError(res.status, errText))
   }
@@ -2669,7 +2669,7 @@ export async function generateNexabotGeneratorsImage(
   const data = await res.json()
   const url = data?.image?.url || data?.url
   if (data?.ok === false || !url) {
-    throw new Error(data?.error || 'NexaBot: generate gambar gagal')
+    throw new Error(data?.error || 'ARKX Nxbot: generate gambar gagal')
   }
   return {
     ok: true,
@@ -2723,16 +2723,16 @@ export async function generateNexabotImageJobExperiment(
     ...(referensi.length ? { media: referensi, images: referensi } : {}),
   }, authOverride)
   if (!submitted.ok || !submitted.jobId) {
-    throw new Error('NexaBot: submit job gambar gagal')
+    throw new Error('ARKX Nxbot: submit job gambar gagal')
   }
   onLog?.(`   ✓ Job ID: ${submitted.jobId} (jalur job async)`)
   const job = await pollNexabotJob(submitted.jobId, authOverride, (msg) => onLog?.(`   ${msg}`), opts.poll)
   if (job.status === 'failed') {
-    throw new Error(job.error || 'NexaBot job gambar gagal')
+    throw new Error(job.error || 'ARKX Nxbot job gambar gagal')
   }
   const dl = await downloadNexabotResult(submitted.jobId, authOverride)
   if (!dl.ok || !dl.url) {
-    throw new Error(dl.error || 'NexaBot: gagal mengunduh hasil job gambar')
+    throw new Error(dl.error || 'ARKX Nxbot: gagal mengunduh hasil job gambar')
   }
   return {
     ok: true,
@@ -2760,7 +2760,7 @@ export async function generateNexabotImageResilient(
   opts: NexabotImageResilientOptions = {},
 ): Promise<NexabotImageResult> {
   const onLog = opts.onLog
-  // Dokumen resmi NexaBot (Des 2026): POST /api/v1/image ADALAH Nano Banana
+  // Dokumen resmi ARKX Nxbot (Des 2026): POST /api/v1/image ADALAH Nano Banana
   // Pro 2.1 — edit ber-referensi kuncinya model ini. Model yang dipilih di
   // halaman Edit Image dipetakan ke sini supaya edit tidak 400 bila upstream
   // memvalidasi model; jalur generator web juga selalu Pro 2.1.

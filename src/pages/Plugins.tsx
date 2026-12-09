@@ -212,11 +212,11 @@ const TOKEN_SCRIPTS: Record<string, { script: string; instructions: string[]; ur
   },
   nexabot: {
     url: 'https://nexabot.id',
-    // NexaBot memakai cookie session HttpOnly → Console TIDAK bisa membacanya.
+    // ARKX Nxbot memakai cookie session HttpOnly → Console TIDAK bisa membacanya.
     // Script ini hanya alat diagnosa; sumber cookie yang andal adalah extension
     // (chrome.cookies) di atas.
-    script: `// NexaBot Session Check — cookie sesi HttpOnly TIDAK terbaca dari Console.
-// Pakai extension "NexaBot Session Cookie Manager" (tombol Download ZIP di atas):
+    script: `// ARKX Nxbot Session Check — cookie sesi HttpOnly TIDAK terbaca dari Console.
+// Pakai extension "ARKX Nxbot Session Cookie Manager" (tombol Download ZIP di atas):
 // dia membaca cookie via chrome.cookies lalu auto-sync ke app.
 (async () => {
   try {
@@ -229,11 +229,11 @@ const TOKEN_SCRIPTS: Record<string, { script: string; instructions: string[]; ur
   }
 })();`,
     instructions: [
-      'Download & install extension "NexaBot Session Cookie Manager" di atas (Load unpacked)',
+      'Download & install extension "ARKX Nxbot Session Cookie Manager" di atas (Load unpacked)',
       'Buka app ARKXMotion ini di tab lain dan login — extension mengambil izin sync (JWT akunmu) dari tab itu sendiri, jadi tidak ada token yang perlu di-paste',
       'Buka nexabot.id dan login dengan akun yang punya paket Unlimited',
       'Cookie HttpOnly langsung terbaca lewat chrome.cookies — popup extension harus menunjukkan "sesi terdeteksi ✓"',
-      'Cookie otomatis terkirim ke app (maks. 10 detik) — panel Providers → NexaBot → Session terisi sendiri. Tombol "Copy Cookie Session" + "Hubungkan ke app" tersedia kalau perlu manual',
+      'Cookie otomatis terkirim ke app (maks. 10 detik) — panel Providers → ARKX Nxbot → Session terisi sendiri. Tombol "Copy Cookie Session" + "Hubungkan ke app" tersedia kalau perlu manual',
       'Buka panel Session di Providers, cek status paket, lalu generate seperti biasa',
     ],
   },
@@ -343,7 +343,7 @@ const PLUGINS: PluginInfo[] = [
   },
   {
     id: 'nexabot',
-    name: 'NexaBot',
+    name: 'ARKX Nxbot',
     icon: '🧠',
     color: '#00D4AA',
     description: 'Auto-grab cookie session nexabot.id (termasuk HttpOnly) + AUTO-SYNC ke panel Session — tanpa Copy as cURL',

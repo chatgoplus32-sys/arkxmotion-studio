@@ -1,4 +1,4 @@
-// ─── Klien wallet Seavi ─────────────────────────────────────────────────────
+// ─── Klien wallet ARKX SV labs ─────────────────────────────────────────────────────
 // Saldo TOKEN per user (1 token = Rp 1.700). Generate memotong N token sesuai
 // bobot model; paket token dibeli di halaman /topup/seavi dan dikredit admin.
 // Semua angka otoritatif datang dari server lewat /api/seavi/*.
@@ -40,7 +40,7 @@ export interface SeaviWallet {
   token_price: number
   packages: SeaviPackage[]
   /**
-   * Boleh tidaknya memakai kunci server Seavi tanpa API key sendiri.
+   * Boleh tidaknya memakai kunci server ARKX SV labs tanpa API key sendiri.
    * Dihitung server (top up / admin); UI hanya menampilkan apa adanya.
    */
   server_key?: { available: boolean; reason?: string }
@@ -105,9 +105,9 @@ export async function chargeSeaviWallet(
     body: JSON.stringify({ model: model || '', quantity, batch_id: batch }),
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || 'Gagal memotong token Seavi')
+  if (!res.ok) throw new Error(data.error || 'Gagal memotong token ARKX SV labs')
   // Simpan pasangan potongan → jobId untuk jaring pengaman tab-mati (P1-1):
-  // fondasi resume Seavi di masa depan; sweeper server yang me-refund.
+  // fondasi resume ARKX SV labs di masa depan; sweeper server yang me-refund.
   // Best-effort — cermin dirghiWallet.ts.
   rememberPendingCharge('seavi', {
     usageId: typeof data.usage_id === 'number' && data.usage_id > 0 ? data.usage_id : undefined,

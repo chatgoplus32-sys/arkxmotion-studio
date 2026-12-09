@@ -1,5 +1,5 @@
 /**
- * Pemantau latar belakang sesi NexaBot (mode cookie / paket Unlimited).
+ * Pemantau latar belakang sesi ARKX Nxbot (mode cookie / paket Unlimited).
  *
  * Cookie sesi nexabot.id bisa mati tanpa aba-aba — dan kalau mati saat job
  * sedang berjalan, generate harus beralih ke API key pay-as-you-go (lihat
@@ -8,7 +8,7 @@
  *
  *  - `expired`  : masa berlaku paket Unlimited sudah lewat → sesi pasti ditolak;
  *  - `expiring` : paket berakhir < 24 jam lagi → perbarui cookie dulu sebelum
- *                 job panjang (job NexaBot bisa berjalan menit-an);
+ *                 job panjang (job ARKX Nxbot bisa berjalan menit-an);
  *  - `stale`    : cookie sudah tersimpan > 24 jam tanpa pernah diperbarui —
  *                 heuristik "extension mungkin tidak jalan lagi".
  *
@@ -88,7 +88,7 @@ export interface NexabotSessionHealth {
 }
 
 /**
- * Probe sesi NexaBot sekali + tentukan peringatannya. Read-only terhadap status
+ * Probe sesi ARKX Nxbot sekali + tentukan peringatannya. Read-only terhadap status
  * anti-spam: pencatatannya dilakukan pemanggil setelah peringatan benar-benar
  * dikirim, supaya peringatan tidak "termakan" oleh pemanggil yang hanya ingin
  * membaca status.
@@ -133,7 +133,7 @@ async function runCheck(force = false): Promise<void> {
     const { warning, sig } = health
     useToastStore.getState().addToast(warning.message, warning.level === 'stale' ? 'info' : 'warning')
     if (warning.level !== 'stale') {
-      sendNotification('⚠️ Sesi NexaBot hampir berakhir', { body: warning.body })
+      sendNotification('⚠️ Sesi ARKX Nxbot hampir berakhir', { body: warning.body })
     }
     writeWarnState({ sig, at: Date.now() })
   } catch (err: any) {

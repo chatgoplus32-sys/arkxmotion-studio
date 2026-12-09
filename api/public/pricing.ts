@@ -1,6 +1,6 @@
 // ─── Harga efektif provider (publik, read-only) — versi Vercel ──────────────
 // Cermin dari server/routes/publicPricing.ts. Tanpa autentikasi dan tanpa
-// menulis apa pun ke DB: kalau `app_settings` belum ada, harga NexaBot jatuh ke
+// menulis apa pun ke DB: kalau `app_settings` belum ada, harga ARKX Nxbot jatuh ke
 // default dari shared/pricing.ts (bukan error).
 import type { VercelRequest, VercelResponse } from '../vercel-types.ts'
 import { neon } from '@neondatabase/serverless'
@@ -79,7 +79,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       updated_at: new Date().toISOString(),
       providers: {
         nexabot: {
-          name: 'NexaBot',
+          name: 'ARKX Nxbot',
           price_per_generate: nexabot.price,
           min_topup: NEXABOT_MIN_TOPUP,
           // `package` = varian utama (kompatibilitas klien lama), `packages` =
@@ -100,7 +100,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           models: { ...CREATEPULSE_MODEL_PRICES },
         },
         seavi: {
-          name: 'Seavi',
+          name: 'ARKX SV labs',
           min_topup: SEAVI_MIN_TOPUP,
           price_per_token: SEAVI_TOKEN_PRICE,
           default_charge: SEAVI_DEFAULT_CHARGE,
@@ -108,7 +108,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           models: { ...SEAVI_MODEL_TOKENS },
         },
         posbot: {
-          name: 'PosBot',
+          name: 'ARKX PSbot',
           min_topup: POSBOT_MIN_TOPUP,
           max_topup: POSBOT_TOPUP_MAX,
           default_charge: POSBOT_DEFAULT_CHARGE,
@@ -117,7 +117,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           models: { ...POSBOT_MODEL_PRICES },
         },
         dirghi: {
-          name: 'Dirghi Studio',
+          name: 'ARKX Drghi',
           min_topup: DIRGHI_MIN_TOPUP,
           max_topup: DIRGHI_TOPUP_MAX,
           default_charge: DIRGHI_DEFAULT_CHARGE,

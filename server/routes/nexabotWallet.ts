@@ -1,4 +1,4 @@
-// ─── Wallet NexaBot (prepaid Rp) ────────────────────────────────────────────
+// ─── Wallet ARKX Nxbot (prepaid Rp) ────────────────────────────────────────────
 // Pola sama seperti CreatePulse: user top up saldo Rupiah (approval admin),
 // lalu tiap generate memotong saldo itu. Bedanya:
 //  - saldo terpisah (tabel nexabot_*), jadi ledger CreatePulse tidak tersentuh;
@@ -57,7 +57,7 @@ import { walletUserIdFor } from '../lib/effectiveWallet.js'
 // endpoint publik /api/public/pricing tidak pernah beda angka.
 // Di bawah ini yang tersisa hanya pembacaan/penyimpanan (butuh `db`).
 //
-// Harga NexaBot TIDAK hardcode: admin mengaturnya dari halaman System Settings
+// Harga ARKX Nxbot TIDAK hardcode: admin mengaturnya dari halaman System Settings
 // dan nilainya hidup di tabel `app_settings`, jadi ubah tarif tidak perlu deploy
 // ulang. Server selalu membaca nilai efektif saat request (bukan saat boot).
 export { NEXABOT_MIN_TOPUP, NEXABOT_UNLIMITED_SLUG, NEXABOT_PRICING_DEFAULTS }
@@ -225,7 +225,7 @@ router.get('/balance', authenticateToken, (req: AuthRequest, res: Response) => {
 
     const balance = ensureBalanceRow(walletUserId)
     const pricing = getNexabotPricing()
-    // Kelayakan memakai kredensial NexaBot milik server. Dihitung dengan
+    // Kelayakan memakai kredensial ARKX Nxbot milik server. Dihitung dengan
     // kebijakan yang sama seperti relay, supaya UI hanya menawarkan jalur tanpa
     // API key ketika relay benar-benar akan menerimanya.
     const serverKey = serverKeyEligible(walletUserId)
@@ -234,7 +234,7 @@ router.get('/balance', authenticateToken, (req: AuthRequest, res: Response) => {
     // upstream. Kunci server jadi cadangan bila sesi tidak tersedia/ditolak.
     const serverCookie = serverCookieEligible(walletUserId)
     // `kind` harus mengikuti urutan yang benar-benar dipakai relay — kalau tidak,
-    // UI menyebut jalur yang berbeda dari yang menagih akun NexaBot.
+    // UI menyebut jalur yang berbeda dari yang menagih akun ARKX Nxbot.
     const kind = serverCookie.ok ? 'cookie' : serverKey.ok ? 'key' : null
     // Alasan yang menjelaskan keadaan sebenarnya: alasan cookie hanya dipakai
     // kalau ada akun yang memang punya sesi (sama seperti relay).
@@ -274,7 +274,7 @@ router.get('/balance', authenticateToken, (req: AuthRequest, res: Response) => {
       packages: pricing.packages,
     })
   } catch (error) {
-    console.error('NexaBot balance error:', error)
+    console.error('ARKX Nxbot balance error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -303,13 +303,13 @@ router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response)
       refId,
       userId,
       baseAmount: amount,
-      description: `Top up NexaBot — user #${userId}`,
+      description: `Top up ARKX Nxbot — user #${userId}`,
     })
 
     const topup = db.prepare('SELECT * FROM nexabot_topup WHERE id = ?').get(refId)
     res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS VelianPay, saldo masuk otomatis saat lunas' })
   } catch (error) {
-    console.error('NexaBot topup error:', error)
+    console.error('ARKX Nxbot topup error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -388,7 +388,7 @@ router.post('/package', authenticateToken, async (req: AuthRequest, res: Respons
     const pkg = db.prepare('SELECT * FROM nexabot_topup WHERE id = ?').get(refId)
     res.status(201).json({ package: pkg, velianpay, message: `Pembelian paket ${plan.label} dikirim — bayar QRIS VelianPay, paket aktif otomatis saat lunas` })
   } catch (error) {
-    console.error('NexaBot package error:', error)
+    console.error('ARKX Nxbot package error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -407,7 +407,7 @@ router.get('/topups/mine', authenticateToken, (req: AuthRequest, res: Response) 
       booster_unlimited: unlimitedPayload(getActivePackage(walletUserId, false)),
     })
   } catch (error) {
-    console.error('NexaBot list topups error:', error)
+    console.error('ARKX Nxbot list topups error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -425,7 +425,7 @@ export type PotongSaldo =
   | { ok: false; error: string; balance: number; required?: number; packages: NexabotPricing['packages'] }
 
 /**
- * Potong saldo NexaBot untuk satu generate — versi server-side dari
+ * Potong saldo ARKX Nxbot untuk satu generate — versi server-side dari
  * POST /deduct, dipakai worker antrean bulk (tidak ada request HTTP di sana).
  * Logika HARUS sama dengan route: paket Unlimited → gratis tapi tetap dicatat
  * usage Rp 0; saldo kurang / model dihapus → gagal TANPA menyentuh saldo.
@@ -445,7 +445,7 @@ export function potongSaldoNexabotServer(
   if (isRemovedNexabotModelName(model)) {
     return {
       ok: false,
-      error: 'Model video NexaBot tersebut sudah dihapus. Pilih Omni Flash 1.2 atau Omni Lama 10s.',
+      error: 'Model video ARKX Nxbot tersebut sudah dihapus. Pilih Omni Flash 1.2 atau Omni Lama 10s.',
       balance,
       packages: getNexabotPricing().packages,
     }
@@ -471,7 +471,7 @@ export function potongSaldoNexabotServer(
     const entry = daftar.reduce((a, b) => (b.price < a.price ? b : a), daftar[0])
     return {
       ok: false,
-      error: `Saldo NexaBot tidak cukup (Rp ${balance.toLocaleString('id-ID')}). Butuh Rp ${cost.toLocaleString('id-ID')} — top up dulu atau ambil Paket ${entry.label} Rp ${entry.price.toLocaleString('id-ID')} / ${entry.days} hari.`,
+      error: `Saldo ARKX Nxbot tidak cukup (Rp ${balance.toLocaleString('id-ID')}). Butuh Rp ${cost.toLocaleString('id-ID')} — top up dulu atau ambil Paket ${entry.label} Rp ${entry.price.toLocaleString('id-ID')} / ${entry.days} hari.`,
       balance,
       required: cost,
       packages: pricing.packages,
@@ -521,7 +521,7 @@ router.post('/deduct', authenticateToken, (req: AuthRequest, res: Response) => {
       expires_at: potong.hasil.expiresAt,
     })
   } catch (error) {
-    console.error('NexaBot deduct error:', error)
+    console.error('ARKX Nxbot deduct error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -567,7 +567,7 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
     }
 
     // Conditional update: dua panggilan bersamaan hanya satu yang berhasil
-    // mengkredit (pola Dirghi).
+    // mengkredit (pola ARKX Drghi).
     const changed = db.prepare("UPDATE nexabot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
     if (changed.changes === 0) return res.status(404).json({ error: 'Usage not found' })
     // Usage dari paket Unlimited ber-cost 0 → tidak ada yang perlu dikembalikan,
@@ -580,7 +580,7 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
     const updated = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(walletUserId) as { balance: number }
     res.json({ balance: updated.balance, refunded: usage.cost })
   } catch (error) {
-    console.error('NexaBot refund error:', error)
+    console.error('ARKX Nxbot refund error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -758,14 +758,14 @@ router.get('/admin/upstream-usage', authenticateToken, requireAdmin, (req: AuthR
       users: baris,
     })
   } catch (error) {
-    console.error('NexaBot upstream usage report error:', error)
+    console.error('ARKX Nxbot upstream usage report error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
 
 // ── Operasi admin: Lepas lane macet ─────────────────────────────────────────
-// Lane NexaBot adalah latch in-memory (shared/nexabotProxy.ts). Job yang sudah
-// selesai di sisi NexaBot tapi tidak pernah dipoll sampai selesai oleh
+// Lane ARKX Nxbot adalah latch in-memory (shared/nexabotProxy.ts). Job yang sudah
+// selesai di sisi ARKX Nxbot tapi tidak pernah dipoll sampai selesai oleh
 // kliennya (mis. member menutup tab setelah job selesai, lalu tidak kembali)
 // tinggal menghuni lane sampai idleMs (8 mnt) atau maxHoldMs (25 mnt).
 // Endpoint ini membebaskannya tanpa menunggu waktu habis; catatan: kalau ada
@@ -773,7 +773,7 @@ router.get('/admin/upstream-usage', authenticateToken, requireAdmin, (req: AuthR
 // oleh upstream (cooldown dipasang ulang) — tidak pernah membuat job ganda.
 router.post('/admin/lane/clear', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   const { jobs, cooldowns } = clearNexabotLanes()
-  console.warn(`[nexabot-wallet] admin ${req.user?.id} mengosongkan lane NexaBot (jobs=${jobs}, cooldowns=${cooldowns})`)
+  console.warn(`[nexabot-wallet] admin ${req.user?.id} mengosongkan lane ARKX Nxbot (jobs=${jobs}, cooldowns=${cooldowns})`)
   res.json({ ok: true, cleared_jobs: jobs, cleared_cooldowns: cooldowns })
 })
 

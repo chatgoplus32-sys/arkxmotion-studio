@@ -361,7 +361,7 @@ test('/submit: koneksi upstream putus → 502 yang menjelaskan risikonya', async
 
   assert.equal(res.status, 502)
   assert.equal(calls.length, 1, 'submit tetap sekali jalan (tidak pernah diulang)')
-  assert.match(res.body.error, /submit ke NexaBot/)
+  assert.match(res.body.error, /submit ke ARKX Nxbot/)
   assert.match(res.body.error, /ECONNRESET/, 'penyebab asli ikut terbaca')
   assert.match(res.body.error, /MUNGKIN sudah terbentuk/, 'jangan menyuruh retry buta')
 })

@@ -384,7 +384,7 @@ export default function AddonAkunPage() {
                                 ? 'bg-primary/15 text-primary'
                                 : 'text-muted-foreground hover:text-foreground'
                             }`}
-                            title="Potong saldo CreatePulse/NexaBot/Seavi/PosBot/RunningHub dari akun utama"
+                            title="Potong saldo CreatePulse/ARKX Nxbot/ARKX SV labs/ARKX PSbot/RunningHub dari akun utama"
                           >
                             {linkBusyId === link.addonUserId ? <Loader2 className="h-3 w-3 animate-spin" /> : <Users className="h-3 w-3" />} Akun Utama
                           </button>
@@ -407,7 +407,7 @@ export default function AddonAkunPage() {
                   </div>
                 ))}
                 <p className="text-[11px] text-muted-foreground">
-                  <b>Akun Utama</b> — generate dipotong dari saldo akun kamu (CreatePulse, NexaBot, Seavi, PosBot, RunningHub).
+                  <b>Akun Utama</b> — generate dipotong dari saldo akun kamu (CreatePulse, ARKX Nxbot, ARKX SV labs, ARKX PSbot, RunningHub).
                   <br /><b>Saldo Sendiri</b> — akun add-on top up &amp; memakai saldo miliknya sendiri.
                 </p>
               </div>

@@ -112,17 +112,17 @@ const RH_MODEL_LABELS: Record<string, string> = {
 }
 // Urutan tampil: model Motion Control dulu (sesuai menu), sisanya menurut antrian penambahan.
 const RH_MODEL_ORDER = Object.keys(RH_MODEL_LABELS)
-// Urutan tampil model lain (Seavi/PosBot/CreatePulse) — leksiografis lama.
+// Urutan tampil model lain (ARKX SV labs/ARKX PSbot/CreatePulse) — leksiografis lama.
 const sortirCatalog = (a: string, b: string) => a.localeCompare(b)
 
 const PP_PROVIDERS: { id: PpProviderId; name: string; desc: string; unit: string; flat?: boolean }[] = [
-  { id: 'seavi', name: 'Seavi', desc: 'Token per generate', unit: 'token' },
-  { id: 'posbot', name: 'PosBot', desc: 'Tarif per generate', unit: 'Rp' },
+  { id: 'seavi', name: 'ARKX SV labs', desc: 'Token per generate', unit: 'token' },
+  { id: 'posbot', name: 'ARKX PSbot', desc: 'Tarif per generate', unit: 'Rp' },
   { id: 'runninghub', name: 'RunningHub', desc: 'Harga per model (per fitur) — bisa diedit satu per satu, berlaku langsung', unit: 'Rp' },
   { id: 'createpulse', name: 'CreatePulse', desc: 'Tarif per generate', unit: 'Rp' },
   { id: 'muse', name: 'MuseAI', desc: 'Tarif chat / gambar / video', unit: 'Rp' },
   { id: 'kie', name: 'Kie AI', desc: 'Tarif per generate: Motion Control (Kling 2.6/3.0 & Aa2gen) & Edit Gambar Seedream 5.0 (Pro/Flash/Lite)', unit: 'Rp' },
-  { id: 'dirghi', name: 'Dirghi Studio', desc: 'Motion Rp1.500 flat; non-Motion tarif kredit × Rp1.000', unit: 'Rp' },
+  { id: 'dirghi', name: 'ARKX Drghi', desc: 'Motion Rp1.500 flat; non-Motion tarif kredit × Rp1.000', unit: 'Rp' },
   { id: 'universeai', name: 'ARKX Studio', desc: 'Tarif per combo model|mode|durasi|resolusi', unit: 'Rp' },
 ]
 
@@ -193,8 +193,8 @@ interface MasterCookieCheck {
   error?: string
 }
 
-// ─── Kunci server Seavi ────────────────────────────────────────────────
-// Pola yang sama dengan NexaBot: relay memasang kunci ini untuk member yang
+// ─── Kunci server ARKX SV labs ────────────────────────────────────────────────
+// Pola yang sama dengan ARKX Nxbot: relay memasang kunci ini untuk member yang
 // sudah top up. Server hanya melaporkan status — nilainya tidak pernah dikirim
 // balik ke browser, jadi input selalu kosong dan hanya diisi saat mengganti.
 
@@ -476,7 +476,7 @@ function MuseCredentialsSection({ token, addToast }: { token: string | null; add
   )
 }
 
-// ─── Pool akun NexaBot ────────────────────────────────────────────────
+// ─── Pool akun ARKX Nxbot ────────────────────────────────────────────────
 // Satu akun hanya boleh menjalankan satu job. Menambah akun di sini berarti
 // menambah lane: relay memilih akun yang sedang kosong, jadi dua job bisa jalan
 // bersamaan. Server hanya mengirim ringkasan (ada kunci / ada sesi) — nilai
@@ -635,12 +635,12 @@ function NexabotAccountPoolSection({
 
   return (
     <Section
-      title="Akun NexaBot Tambahan"
+      title="Akun ARKX Nxbot Tambahan"
       sub="Satu akun = satu lane. Tambah akun kedua dst. supaya beberapa generate bisa berjalan bersamaan"
     >
       <div className="rounded-xl border border-border bg-card/40 p-4">
         <p className="text-[12px] text-muted-foreground leading-relaxed">
-          NexaBot hanya mengizinkan <span className="font-medium text-foreground">satu job berjalan per akun</span>.
+          ARKX Nxbot hanya mengizinkan <span className="font-medium text-foreground">satu job berjalan per akun</span>.
           Relay memilih akun yang sedang kosong setiap kali ada submit, jadi N akun di sini berarti N job bisa
           paralel. Akun dicoba lewat sesi cookie lebih dulu; kalau tidak ada, lewat API key. Nilai kunci/sesi
           tidak pernah ditampilkan lagi dan tidak pernah dikirim ke browser.
@@ -1954,7 +1954,7 @@ export default function AdminSystemSettings() {
   const [settings, setSettings] = useState<AppSettings>({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  // Harga NexaBot punya jalur sendiri (`/api/admin/nexabot/config`) karena
+  // Harga ARKX Nxbot punya jalur sendiri (`/api/admin/nexabot/config`) karena
   // nilainya dipakai langsung oleh perhitungan charge di server. Tiap varian
   // paket Unlimited (Mingguan/Bulanan/Tahunan) punya harga & durasi sendiri.
   // Input dikosongkan sampai server menjawab: nilai fallback bisa saja lebih
@@ -1972,14 +1972,14 @@ export default function AdminSystemSettings() {
   // Kalau muat harga gagal, simpan DIBEKUKAN: form mungkin memegang angka
   // lama/fallback, dan menyimpannya akan menimpa harga yang justru berjalan.
   const [nbLoadError, setNbLoadError] = useState<string | null>(null)
-  // Harga semua provider (Seavi/PosBot/RunningHub/CreatePulse): disimpan di
+  // Harga semua provider (ARKX SV labs/ARKX PSbot/RunningHub/CreatePulse): disimpan di
   // app_settings, bisa diubah di sini tanpa deploy. Kejatuhan default = katalog
   // kode di shared/pricing.ts.
   const [ppData, setPpData] = useState<Record<PpProviderId, PpEffective> | null>(null)
   const [ppForms, setPpForms] = useState<Record<PpProviderId, PpFormState>>(ppFormAwal)
   const [ppSaving, setPpSaving] = useState<PpProviderId | null>(null)
   const [ppLoadError, setPpLoadError] = useState<string | null>(null)
-  // Antrean submit NexaBot (khusus admin): batas submit bersamaan per akun
+  // Antrean submit ARKX Nxbot (khusus admin): batas submit bersamaan per akun
   // pool, ditampilkan berdampingan dengan jumlah akun supaya admin tidak
   // mengira angka itu menambah job yang benar-benar paralel.
   const [nbQueueInput, setNbQueueInput] = useState('')
@@ -1989,7 +1989,7 @@ export default function AdminSystemSettings() {
   // yang diproses bersamaan satu run. Efektifnya tetap dibatasi akun pool.
   const [nbBulkInput, setNbBulkInput] = useState('')
   const [nbBulkEfektif, setNbBulkEfektif] = useState(0)
-  // Kunci induk NexaBot: server hanya melaporkan status, nilainya tidak pernah
+  // Kunci induk ARKX Nxbot: server hanya melaporkan status, nilainya tidak pernah
   // dikirim balik ke browser — jadi input selalu kosong dan hanya diisi saat
   // admin ingin mengganti.
   const [mkStatus, setMkStatus] = useState<MasterKeyStatus | null>(null)
@@ -2044,7 +2044,7 @@ export default function AdminSystemSettings() {
       if (!res.ok) {
         // Jangan biarkan admin mengedit angka yang mungkin bukan yang berjalan:
         // tampilkan kegagalan dan bekukan tombol simpan sampai muat ulang berhasil.
-        setNbLoadError(`Harga NexaBot gagal dimuat (HTTP ${res.status}) — angka yang tampil mungkin bukan yang sedang berlaku.`)
+        setNbLoadError(`Harga ARKX Nxbot gagal dimuat (HTTP ${res.status}) — angka yang tampil mungkin bukan yang sedang berlaku.`)
         return
       }
       const data = await res.json()
@@ -2065,7 +2065,7 @@ export default function AdminSystemSettings() {
         setNbBulkEfektif(Number(data.bulk_concurrency) || 0)
       }
     } catch (err: any) {
-      setNbLoadError(`Harga NexaBot gagal dimuat (${String(err?.message || err).slice(0, 120)}) — angka yang tampil mungkin bukan yang sedang berlaku.`)
+      setNbLoadError(`Harga ARKX Nxbot gagal dimuat (${String(err?.message || err).slice(0, 120)}) — angka yang tampil mungkin bukan yang sedang berlaku.`)
     }
   }, [token])
 
@@ -2083,7 +2083,7 @@ export default function AdminSystemSettings() {
       })
       const data = await res.json()
       if (res.ok) {
-        addToast(data.message || 'Antrean submit NexaBot disimpan', 'success')
+        addToast(data.message || 'Antrean submit ARKX Nxbot disimpan', 'success')
         setNbQueueInput(String(data.submit_concurrency))
         setNbAkunPool(Number(data.akun_pool) || 0)
         if (data.bulk_concurrency_setting !== undefined) {
@@ -2091,10 +2091,10 @@ export default function AdminSystemSettings() {
           setNbBulkEfektif(Number(data.bulk_concurrency) || 0)
         }
       } else {
-        addToast(data.error || 'Gagal menyimpan antrean submit NexaBot', 'error')
+        addToast(data.error || 'Gagal menyimpan antrean submit ARKX Nxbot', 'error')
       }
     } catch {
-      addToast('Gagal menyimpan antrean submit NexaBot', 'error')
+      addToast('Gagal menyimpan antrean submit ARKX Nxbot', 'error')
     } finally {
       setNbQueueSaving(false)
     }
@@ -2194,17 +2194,17 @@ export default function AdminSystemSettings() {
       })
       const data = await res.json()
       if (res.ok) {
-        addToast(data.message || 'Harga NexaBot disimpan', 'success')
+        addToast(data.message || 'Harga ARKX Nxbot disimpan', 'success')
         setNbLoadError(null)
         setNbActive(data.pricing)
         setNbForm({ price: String(data.pricing.price), packages: toPackageForm(data.pricing.packages) })
       } else {
-        addToast(data.error || 'Gagal menyimpan harga NexaBot', 'error')
+        addToast(data.error || 'Gagal menyimpan harga ARKX Nxbot', 'error')
         setNbLoadError(String(data.error || `Gagal menyimpan (HTTP ${res.status})`))
       }
     } catch {
-      addToast('Gagal menyimpan harga NexaBot', 'error')
-      setNbLoadError('Gagal menyimpan harga NexaBot — periksa koneksi lalu coba lagi.')
+      addToast('Gagal menyimpan harga ARKX Nxbot', 'error')
+      setNbLoadError('Gagal menyimpan harga ARKX Nxbot — periksa koneksi lalu coba lagi.')
     } finally {
       setNbSaving(false)
     }
@@ -2348,7 +2348,7 @@ export default function AdminSystemSettings() {
       })
       const data = await res.json()
       if (res.ok) {
-        addToast(data.message || 'Kunci server NexaBot disimpan', 'success')
+        addToast(data.message || 'Kunci server ARKX Nxbot disimpan', 'success')
         setMkStatus({
           configured: !!data.configured,
           source: data.source ?? 'none',
@@ -2373,7 +2373,7 @@ export default function AdminSystemSettings() {
 
   const handleClearMasterKey = async () => {
     if (!token) return
-    if (!window.confirm('Hapus kunci server NexaBot dari dashboard? Member tidak bisa generate pakai kunci server sampai kunci baru disimpan (atau .env dipakai kembali).')) return
+    if (!window.confirm('Hapus kunci server ARKX Nxbot dari dashboard? Member tidak bisa generate pakai kunci server sampai kunci baru disimpan (atau .env dipakai kembali).')) return
     setMkSaving(true)
     try {
       const res = await fetch('/api/admin/nexabot/master-key', {
@@ -2382,7 +2382,7 @@ export default function AdminSystemSettings() {
       })
       const data = await res.json()
       if (res.ok) {
-        addToast(data.message || 'Kunci server NexaBot dihapus', 'success')
+        addToast(data.message || 'Kunci server ARKX Nxbot dihapus', 'success')
         setMkStatus({
           configured: !!data.configured,
           source: data.source ?? 'none',
@@ -2429,7 +2429,7 @@ export default function AdminSystemSettings() {
       })
       const data = await res.json()
       if (res.ok) {
-        addToast(data.message || 'Sesi Unlimited NexaBot disimpan', 'success')
+        addToast(data.message || 'Sesi Unlimited ARKX Nxbot disimpan', 'success')
         setMcStatus({
           configured: !!data.configured,
           source: data.source ?? 'none',
@@ -2609,9 +2609,9 @@ export default function AdminSystemSettings() {
           </div>
         </Section>
 
-        {/* NexaBot Pricing */}
+        {/* ARKX Nxbot Pricing */}
         <Section
-          title="Harga NexaBot"
+          title="Harga ARKX Nxbot"
           sub="Tarif per generate dan tiap varian paket Unlimited — berlaku langsung tanpa deploy ulang"
         >
           <div>
@@ -2713,7 +2713,7 @@ export default function AdminSystemSettings() {
           <div className="flex flex-wrap items-center gap-3 mt-4">
             <Button size="sm" onClick={handleSaveNexabotPricing} disabled={nbSaving || !!nbLoadError || nbForm.packages.length === 0}>
               <Zap className={`h-4 w-4 mr-2 ${nbSaving ? 'animate-pulse' : ''}`} />
-              {nbSaving ? 'Menyimpan...' : 'Simpan Harga NexaBot'}
+              {nbSaving ? 'Menyimpan...' : 'Simpan Harga ARKX Nxbot'}
             </Button>
             <button
               type="button"
@@ -2743,7 +2743,7 @@ export default function AdminSystemSettings() {
         {/* Harga Token &amp; Wallet — semua provider tanpa deploy */}
         <Section
           title="Harga Token &amp; Wallet"
-          sub="Tarif Seavi, PosBot, RunningHub &amp; CreatePulse per generate — berlaku langsung tanpa deploy"
+          sub="Tarif ARKX SV labs, ARKX PSbot, RunningHub &amp; CreatePulse per generate — berlaku langsung tanpa deploy"
         >
           {ppLoadError && (
             <div className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-[12px] text-red-400 flex flex-wrap items-center justify-between gap-2">
@@ -2888,9 +2888,9 @@ export default function AdminSystemSettings() {
           </div>
         </Section>
 
-        {/* Antrean submit NexaBot — kapasitas nyata ada di jumlah akun pool */}
+        {/* Antrean submit ARKX Nxbot — kapasitas nyata ada di jumlah akun pool */}
         <Section
-          title="Antrean Submit NexaBot"
+          title="Antrean Submit ARKX Nxbot"
           sub="Berapa submit boleh jalan bersamaan per jalur kredensial — hanya admin yang melihatnya"
         >
           <div className="rounded-xl border border-border bg-card/40 p-4">
@@ -2940,7 +2940,7 @@ export default function AdminSystemSettings() {
                 {nbQueueSaving ? 'Menyimpan...' : 'Simpan Antrean Submit'}
               </Button>
               <span className="text-[11px] text-muted-foreground">
-                Naikkan angka ini hanya menambah slot antrean per akun. Satu akun NexaBot tetap
+                Naikkan angka ini hanya menambah slot antrean per akun. Satu akun ARKX Nxbot tetap
                 hanya menjalankan satu job, jadi paralelitas nyata = jumlah akun pool.
                 Video bulk bersamaan juga dibatasi akun pool — menaikkan angka bulk tanpa
                 menambah akun pool hanya menambah varian yang menunggu lane.
@@ -2949,9 +2949,9 @@ export default function AdminSystemSettings() {
           </div>
         </Section>
 
-        {/* Kunci Server NexaBot */}
+        {/* Kunci Server ARKX Nxbot */}
         <Section
-          title="Kunci Server NexaBot"
+          title="Kunci Server ARKX Nxbot"
           sub="Kunci induk yang dipakai member tanpa API key — disimpan di server, tidak pernah dikirim ke browser"
         >
           <div className="rounded-xl border border-border bg-card/40 p-4">
@@ -2986,7 +2986,7 @@ export default function AdminSystemSettings() {
                 type="password"
                 value={mkInput}
                 onChange={e => setMkInput(e.target.value)}
-                placeholder="Tempel API key NexaBot (nxb_...)"
+                placeholder="Tempel API key ARKX Nxbot (nxb_...)"
                 autoComplete="off"
                 className="flex-1 px-3 py-2 rounded-lg border border-border bg-card text-sm font-mono"
               />
@@ -3019,7 +3019,7 @@ export default function AdminSystemSettings() {
               <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-300 leading-relaxed">
                 Nilai yang tersimpan berbentuk <strong>cookie sesi</strong>, bukan API key — server
                 mengabaikannya sebagai kunci. Pindahkan nilai itu ke bagian “Sesi Unlimited Server
-                NexaBot”, lalu simpan API key NexaBot yang asli di sini.
+                ARKX Nxbot”, lalu simpan API key ARKX Nxbot yang asli di sini.
               </div>
             )}
 
@@ -3132,9 +3132,9 @@ export default function AdminSystemSettings() {
           </div>
         </Section>
 
-        {/* Sesi Unlimited NexaBot */}
+        {/* Sesi Unlimited ARKX Nxbot */}
         <Section
-          title="Sesi Unlimited Server NexaBot"
+          title="Sesi Unlimited Server ARKX Nxbot"
           sub="Cookie login nexabot.id untuk jalur web — melayani member Unlimited, dan member saldo pada mode default"
         >
           <div className="rounded-xl border border-border bg-card/40 p-4">
@@ -3282,12 +3282,12 @@ export default function AdminSystemSettings() {
           refreshSignal={`${mkStatus?.configured ? 1 : 0}-${mcStatus?.configured ? 1 : 0}`}
         />
 
-        <ProviderServerKeySection provider="seavi" label="Seavi Labs" token={token} addToast={addToast} />
+        <ProviderServerKeySection provider="seavi" label="ARKX SV labs" token={token} addToast={addToast} />
 
-        <ProviderServerKeySection provider="posbot" label="PosBot" token={token} addToast={addToast} />
+        <ProviderServerKeySection provider="posbot" label="ARKX PSbot" token={token} addToast={addToast} />
 
         <ProviderServerKeySection provider="clipper" label="Clipper" token={token} addToast={addToast} />
-        <ProviderServerKeySection provider="dirghi" label="Dirghi Studio" token={token} addToast={addToast} />
+        <ProviderServerKeySection provider="dirghi" label="ARKX Drghi" token={token} addToast={addToast} />
         <ProviderServerKeySection provider="universeai" label="ARKX Studio" token={token} addToast={addToast} />
 
         <MuseCredentialsSection token={token} addToast={addToast} />

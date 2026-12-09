@@ -249,7 +249,7 @@ async function checkOneOver(): Promise<ProviderHealth> {
   }
 }
 
-// ─── NexaBot ──────────────────────────────────────────────────────────
+// ─── ARKX Nxbot ──────────────────────────────────────────────────────────
 // Probe via credit endpoint — lightweight, read-only.
 async function checkNexabot(): Promise<ProviderHealth> {
   const keys = useProviderManager.getState().keys['nexabot' as any] || []
@@ -285,7 +285,7 @@ async function checkNexabot(): Promise<ProviderHealth> {
   }
 }
 
-// ─── Seavi ────────────────────────────────────────────────────────────
+// ─── ARKX SV labs ────────────────────────────────────────────────────────────
 // Probe via balance endpoint — lightweight, read-only.
 async function checkSeavi(): Promise<ProviderHealth> {
   const token = firstValidKey('seavi')
@@ -418,8 +418,8 @@ async function checkRunningHub(): Promise<ProviderHealth> {
   }
 }
 
-// ─── PosBot ─────────────────────────────────────────────────────────────
-// Probe read-only GET /balance. Saldo PosBot dalam Rupiah, bukan kredit app.
+// ─── ARKX PSbot ─────────────────────────────────────────────────────────────
+// Probe read-only GET /balance. Saldo ARKX PSbot dalam Rupiah, bukan kredit app.
 async function checkPosbot(): Promise<ProviderHealth> {
   const token = firstValidKey('posbot')
   if (!token) {
@@ -447,7 +447,7 @@ async function checkPosbot(): Promise<ProviderHealth> {
 async function checkDirghi(): Promise<ProviderHealth> {
   const appToken = typeof window === 'undefined' ? null : localStorage.getItem('arkxmotion_token')
   if (!appToken) {
-    return { provider: 'dirghi', status: 'nokey', detail: 'Login untuk memakai saldo Dirghi', checkedAt: Date.now() }
+    return { provider: 'dirghi', status: 'nokey', detail: 'Login untuk memakai saldo ARKX Drghi', checkedAt: Date.now() }
   }
   try {
     const { latencyMs, res } = await probe('/api/public/dirghi/balance', {

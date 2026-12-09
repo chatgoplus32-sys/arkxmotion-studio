@@ -9,7 +9,7 @@
  * admin.
  *
  * Mode per tabel (semuanya otomatis penuh):
- *  - 'credit' : wallet (CreatePulse/NexaBot saldo/Seavi/PosBot) → saldo masuk.
+ *  - 'credit' : wallet (CreatePulse/ARKX Nxbot saldo/ARKX SV labs/ARKX PSbot) → saldo masuk.
  *               Pengecualian: kind='unlimited' di nexabot_topup = AKTIVASI
  *               paket (penumpukan masa berlaku), bukan kredit saldo.
  *  - 'manual' : provider manual — uang masuk divalidasi lalu ditandai LUNAS
@@ -38,12 +38,12 @@ export const QRIS_TABLES: QrisTable[] = [
   { table: 'createpulse_topup', label: 'Top-up CreatePulse', mode: 'credit', balanceTable: 'createpulse_balance', creditColumn: 'amount' },
   { table: 'muse_topup', label: 'Top-up MuseAI', mode: 'credit', balanceTable: 'muse_balance', creditColumn: 'amount' },
   // kind='balance' → kredit saldo; kind='unlimited' → aktivasi paket.
-  { table: 'nexabot_topup', label: 'Top-up NexaBot', mode: 'credit', balanceTable: 'nexabot_balance', creditColumn: 'amount' },
-  { table: 'seavi_topup', label: 'Top-up Seavi', mode: 'credit', balanceTable: 'seavi_balance', creditColumn: 'tokens' },
-  { table: 'posbot_topup', label: 'Top-up PosBot', mode: 'credit', balanceTable: 'posbot_balance', creditColumn: 'amount' },
+  { table: 'nexabot_topup', label: 'Top-up ARKX Nxbot', mode: 'credit', balanceTable: 'nexabot_balance', creditColumn: 'amount' },
+  { table: 'seavi_topup', label: 'Top-up ARKX SV labs', mode: 'credit', balanceTable: 'seavi_balance', creditColumn: 'tokens' },
+  { table: 'posbot_topup', label: 'Top-up ARKX PSbot', mode: 'credit', balanceTable: 'posbot_balance', creditColumn: 'amount' },
   { table: 'runninghub_topup', label: 'Top-up RunningHub', mode: 'credit', balanceTable: 'runninghub_balance', creditColumn: 'amount' },
   { table: 'kie_topup', label: 'Top-up Kie AI', mode: 'credit', balanceTable: 'kie_balance', creditColumn: 'amount' },
-  { table: 'dirghi_topup', label: 'Top-up Dirghi Studio', mode: 'credit', balanceTable: 'dirghi_balance', creditColumn: 'amount' },
+  { table: 'dirghi_topup', label: 'Top-up ARKX Drghi', mode: 'credit', balanceTable: 'dirghi_balance', creditColumn: 'amount' },
   { table: 'universeai_topup', label: 'Top-up ARKX Studio', mode: 'credit', balanceTable: 'universeai_balance', creditColumn: 'amount' },
   // ARKX API reseller: saldo Rupiah partner portal.
   { table: 'arkx_api_topup', label: 'Top-up ARKX API', mode: 'credit', balanceTable: 'arkx_api_balance', creditColumn: 'amount' },
@@ -394,7 +394,7 @@ export function approveTopupRef(
 /** Bayar = saldo masuk: tandai lunas + kredit saldo + beri tahu user & admin. */
 function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: IncomingRef): { action: string; table: string; id: number; detail: string } {
   // Kredit yang diterima = apa yang benar-benar masuk (termasuk kode unik).
-  // Seavi dikredit dalam TOKEN (kolom tokens), bukan rupiah.
+  // ARKX SV labs dikredit dalam TOKEN (kolom tokens), bukan rupiah.
   let credit = t.creditColumn === 'tokens' ? Number(row?.tokens) || 0 : paid
   // Klaim kondisional pending -> approved DI DALAM transaksi yang sama dengan
   // kredit saldo + ledger: hanya pemenang klaim (changes === 1) yang boleh

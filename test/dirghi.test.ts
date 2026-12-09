@@ -317,7 +317,7 @@ test('pricing server/publik, QRIS registry, dan queue status Dirghi', () => {
   assert.deepEqual(getProviderPricing('dirghi').catalog, { ...DIRGHI_MODEL_PRICES })
 
   const pub = buildPublicPricing().providers.dirghi
-  assert.equal(pub.name, 'Dirghi Studio')
+  assert.equal(pub.name, 'ARKX Drghi')
   assert.deepEqual(pub.models, { ...DIRGHI_MODEL_PRICES })
   assert.deepEqual(pub.price_range, { min: 1000, max: 3500 })
 

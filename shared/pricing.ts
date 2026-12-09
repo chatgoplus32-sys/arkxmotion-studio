@@ -1,7 +1,7 @@
 // ─── Katalog harga provider (satu sumber untuk server & fungsi Vercel) ──────
 // File ini SENGAJA tidak mengimpor apa pun (tanpa db, tanpa driver Neon) supaya
 // bisa dipakai dari dua dunia: `server/` (Express + SQLite) dan `api/` (Vercel
-// + Neon). Yang berbeda hanya CARA membacanya — harga NexaBot hidup di tabel
+// + Neon). Yang berbeda hanya CARA membacanya — harga ARKX Nxbot hidup di tabel
 // `app_settings` (diatur admin), sedangkan CreatePulse masih konstanta kode.
 //
 // Dipakai oleh: server/routes/nexabotWallet.ts, server/routes/createpulse.ts,
@@ -29,7 +29,7 @@ export function getMusePriceRange(): { min: number; max: number } {
   return { min: Math.min(...values), max: Math.max(...values) }
 }
 
-// ── NexaBot ────────────────────────────────────────────────────────────────
+// ── ARKX Nxbot ────────────────────────────────────────────────────────────────
 
 /** Minimal top up saldo, mengikuti CreatePulse supaya seragam. */
 export const NEXABOT_MIN_TOPUP = 10000
@@ -55,7 +55,7 @@ export interface NexabotPackagePlan {
   daysKey: string
   /**
    * Bagian mana dari tagihan yang dibebaskan paket ini.
-   *  - 'all'     : semua mode NexaBot (Mingguan/Bulanan/Tahunan);
+   *  - 'all'     : semua mode ARKX Nxbot (Mingguan/Bulanan/Tahunan);
    *  - 'booster' : Omni Flash 1.2 + Omni Lama 10s + GPT Image — lihat
    *                `isBoosterModelName()`. Mode lain (music, tts) tetap
    *                Rp/generate.
@@ -174,7 +174,7 @@ export function isScopedPackage(slug: string | null | undefined): boolean {
 }
 
 /**
- * Apakah nama model ini model video NexaBot lama yang sudah dihapus?
+ * Apakah nama model ini model video ARKX Nxbot lama yang sudah dihapus?
  * Dipakai /deduct untuk menolak klien lama sebelum saldo/paket disentuh.
  * Riwayat usage lama tidak diubah.
  */
@@ -189,7 +189,7 @@ export function isRemovedNexabotModelName(model: string | null | undefined): boo
  */
 export const NEXABOT_OMNI_MODELS = ['t2v', 'sfv', 'i2v', 'r2v', 'extend']
 
-/** Varian GPT Image NexaBot: 2.5 ('gpt-image') dan generasi sebelumnya ('img'). */
+/** Varian GPT Image ARKX Nxbot: 2.5 ('gpt-image') dan generasi sebelumnya ('img'). */
 export const NEXABOT_IMAGE_MODELS = ['gpt-image', 'img']
 
 /**
@@ -246,7 +246,7 @@ export const NEXABOT_PRICING_KEYS = {
   unlimitedDays: NEXABOT_PACKAGES[0].daysKey,
 } as const
 
-/** Semua kunci app_settings yang perlu dibaca untuk menghitung harga NexaBot. */
+/** Semua kunci app_settings yang perlu dibaca untuk menghitung harga ARKX Nxbot. */
 export const NEXABOT_PRICING_SETTING_KEYS: string[] = [
   NEXABOT_PRICING_KEYS.price,
   ...NEXABOT_PACKAGES.flatMap((plan) => [plan.priceKey, plan.daysKey]),
@@ -358,12 +358,12 @@ export function describeNexabotPricing(pricing: NexabotPricing): string {
   const tiers = pricing.packages
     .map((p) => `${p.label} Rp ${p.price.toLocaleString('id-ID')}/${p.days} hari`)
     .join(' · ')
-  return `Harga NexaBot: Rp ${pricing.price.toLocaleString('id-ID')}/generate · ${tiers}`
+  return `Harga ARKX Nxbot: Rp ${pricing.price.toLocaleString('id-ID')}/generate · ${tiers}`
 }
 
 // ── CreatePulse ────────────────────────────────────────────────────────────
 // Catatan: harga per model di sisi server masih konstanta (belum bisa diatur
-// admin seperti NexaBot). Tarif di bawah adalah yang BENAR-BENAR dipotong oleh
+// admin seperti ARKX Nxbot). Tarif di bawah adalah yang BENAR-BENAR dipotong oleh
 // /api/createpulse/deduct dan server/routes/createpulse.ts.
 
 export const CREATEPULSE_MIN_TOPUP = 10000
@@ -389,16 +389,16 @@ export function getCreatepulsePriceRange(): { min: number; max: number } {
   return { min: Math.min(...values), max: Math.max(...values) }
 }
 
-// ── Seavi ────────────────────────────────────────────────────────────────
+// ── ARKX SV labs ────────────────────────────────────────────────────────────────
 // Wallet TOKEN (bukan Rp): 1 token = Rp 1.700. User membeli paket token,
 // generate memotong N token sesuai bobot model (lihat `tokens` di
 // src/lib/seavi.ts — angka di bawah harus selalu sama dengan spec itu).
 // Paket: Rp 3.400 = 2 token, Rp 8.500 = 5 token.
 
-/** Harga 1 token Seavi dalam Rupiah. */
+/** Harga 1 token ARKX SV labs dalam Rupiah. */
 export const SEAVI_TOKEN_PRICE = 1700
 
-/** Minimal top up Seavi (sama dengan paket terkecil: 2 token × Rp 1.700). */
+/** Minimal top up ARKX SV labs (sama dengan paket terkecil: 2 token × Rp 1.700). */
 export const SEAVI_MIN_TOPUP = 3400
 
 export interface SeaviPackagePlan {
@@ -424,7 +424,7 @@ export const SEAVI_PACKAGES: SeaviPackagePlan[] = [
 export const SEAVI_DEFAULT_CHARGE = 1
 
 /**
- * Bobot token per model id Seavi (tanpa prefix `sv:`), sesuai katalog live
+ * Bobot token per model id ARKX SV labs (tanpa prefix `sv:`), sesuai katalog live
  * /v1/models 22 Nov 2026 (25 model): 19 model 1 token, 6 model 2 token. Hanya
  * bobot yang BEDA dari SEAVI_DEFAULT_CHARGE yang didaftar (kontrak
  * /api/public/pricing); model 1 token jatuh ke default. Cermin `spec.tokens`
@@ -439,7 +439,7 @@ export const SEAVI_MODEL_TOKENS: Record<string, number> = {
   wan3_server23: 2,
 }
 
-/** Biaya satu generate Seavi dalam token (dikalikan `quantity` di server). */
+/** Biaya satu generate ARKX SV labs dalam token (dikalikan `quantity` di server). */
 export function getSeaviCharge(model?: string): number {
   if (!model) return SEAVI_DEFAULT_CHARGE
   // Client mengirim 'sv:xxx' atau id mentah 'xxx' — samakan dulu.
@@ -453,32 +453,32 @@ export function findSeaviPackage(slug?: string | null): SeaviPackagePlan | undef
   return SEAVI_PACKAGES.find((plan) => plan.slug === slug)
 }
 
-// ── PosBot ───────────────────────────────────────────────────────────────
-// Wallet Rupiah per member (sama sistemnya dengan Seavi: saldo di server,
+// ── ARKX PSbot ───────────────────────────────────────────────────────────────
+// Wallet Rupiah per member (sama sistemnya dengan ARKX SV labs: saldo di server,
 // dipotong per generate, relay menyuntik kunci server lewat tiket pembayaran).
-// Bedanya hanya SATUAN: PosBot menagih dalam Rupiah (tarif developer upstream
+// Bedanya hanya SATUAN: ARKX PSbot menagih dalam Rupiah (tarif developer upstream
 // = `saldo_generate` IDR), jadi saldo & tagihan dihitung Rp, bukan token.
 // Tarif di bawah WAJIB sama dengan `spec.price` di src/lib/posbot.ts — dijaga
 // tes kontrak silang (test/posbot.test.ts) supaya angka UI = angka potong server.
 
-/** Minimal top up saldo PosBot (Rp), sama dengan CreatePulse/NexaBot. */
+/** Minimal top up saldo ARKX PSbot (Rp), sama dengan CreatePulse/ARKX Nxbot. */
 export const POSBOT_MIN_TOPUP = 10000
 
-/** Batas atas satu pengajuan top up PosBot (Rp) — salah ketik tidak merusak billing. */
+/** Batas atas satu pengajuan top up ARKX PSbot (Rp) — salah ketik tidak merusak billing. */
 export const POSBOT_TOPUP_MAX = 5000000
 
-/** Nominal cepat yang ditawarkan di halaman Top Up PosBot. */
+/** Nominal cepat yang ditawarkan di halaman Top Up ARKX PSbot. */
 export const POSBOT_TOPUP_PRESETS = [25000, 50000, 100000, 250000, 500000, 1000000] as const
 
 /** Tarif default untuk model yang tidak punya harga terdaftar. */
 export const POSBOT_DEFAULT_CHARGE = 1000
 
 /**
- * Tarif Rupiah per generate tiap model PosBot. Cermin `spec.price` di
+ * Tarif Rupiah per generate tiap model ARKX PSbot. Cermin `spec.price` di
  * src/lib/posbot.ts (POSBOT_MODELS) — disinkron dengan katalog LIVE
  * /models + /models/status per 14 Nov 2026. Daftar LENGKAP di sini —
- * berbeda dari Seavi yang hanya mendaftarkan bobot > default — karena harga
- * PosBot bervariasi 350–6000 dan tidak ada satu angka yang bisa jadi default aman.
+ * berbeda dari ARKX SV labs yang hanya mendaftarkan bobot > default — karena harga
+ * ARKX PSbot bervariasi 350–6000 dan tidak ada satu angka yang bisa jadi default aman.
  * Entri "alias lama" dipertahankan supaya charge job lama tidak jatuh ke default.
  */
 export const POSBOT_MODEL_PRICES: Record<string, number> = {
@@ -570,7 +570,7 @@ export const POSBOT_MODEL_PRICES: Record<string, number> = {
   acestep_15: 400,
 }
 
-/** Biaya satu generate PosBot dalam Rupiah (dikalikan `quantity` di server). */
+/** Biaya satu generate ARKX PSbot dalam Rupiah (dikalikan `quantity` di server). */
 export function getPosbotCharge(model?: string): number {
   if (!model) return POSBOT_DEFAULT_CHARGE
   // Klien ada yang mengirim 'pb:xxx' atau id mentah 'xxx' — samakan dulu.
@@ -578,14 +578,14 @@ export function getPosbotCharge(model?: string): number {
   return POSBOT_MODEL_PRICES[id] ?? POSBOT_DEFAULT_CHARGE
 }
 
-/** Rentang harga efektif PosBot — dipakai endpoint publik & landing. */
+/** Rentang harga efektif ARKX PSbot — dipakai endpoint publik & landing. */
 export function getPosbotPriceRange(): { min: number; max: number } {
   const values = Object.values(POSBOT_MODEL_PRICES)
   return { min: Math.min(...values), max: Math.max(...values) }
 }
 
 // ── RunningHub ─────────────────────────────────────────────────────────────
-// Wallet Rupiah per member, mesinnya sama dengan PosBot: saldo di server,
+// Wallet Rupiah per member, mesinnya sama dengan ARKX PSbot: saldo di server,
 // dipotong per generate, relay memasang token master milik operator dari pool
 // (auto-rotate) lewat tiket pembayaran. Upstream menagih poin akun (±58 poin
 // per task video, bisa minus). Sejak 2026-11-16, member membayar Rp per
@@ -751,7 +751,7 @@ export function findClipperUnlimitedPackage(slug?: string | null): ClipperUnlimi
   return CLIPPER_UNLIMITED_PACKAGES.find((plan) => plan.slug === slug)
 }
 
-// ── Dirghi Studio ──────────────────────────────────────────────────────────
+// ── ARKX Drghi ──────────────────────────────────────────────────────────
 // Wallet Rupiah server-managed. Hanya 14 model Ready yang boleh tampil dan
 // diteruskan relay; model Offline sengaja tidak ada di katalog ini. Motion
 // Control flat Rp1.500/generate. Non-Motion mengikuti tarif kredit provider

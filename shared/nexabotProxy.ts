@@ -1,11 +1,11 @@
 /**
- * Kebijakan timeout & retry untuk proxy NexaBot.
+ * Kebijakan timeout & retry untuk proxy ARKX Nxbot.
  *
  * Dipakai DUA implementasi proxy yang harus berperilaku sama:
  *  - server/routes/nexabot.ts  (Express lokal, dev)
  *  - api/public/nexabot.ts     (fungsi Vercel, produksi)
  *
- * Kenapa perlu: NexaBot (nexabot.id) sering menggantung tanpa respons. Proxy
+ * Kenapa perlu: ARKX Nxbot (nexabot.id) sering menggantung tanpa respons. Proxy
  * kita dulu memakai satu timeout 20 detik untuk semua hal dan langsung menjawab
  * 504 — padahal hanya SATU percobaan. Akibatnya satu hiccup upstream langsung
  * terlihat oleh klien sebagai kegagalan job yang sebenarnya masih `queued`.
@@ -63,7 +63,7 @@ export const NEXABOT_PROXY_POLICY: Record<NexabotProxyAction, NexabotProxyPolicy
   modes: { timeoutMs: 20_000, attempts: 2, label: 'ambil daftar mode' },
   // Submit & generate: SATU percobaan. Kalau responsnya hilang, job bisa saja
   // sudah terbentuk upstream — mengulang berarti kredit terpotong dua kali.
-  submit: { timeoutMs: 180_000, attempts: 1, label: 'submit ke NexaBot' },
+  submit: { timeoutMs: 180_000, attempts: 1, label: 'submit ke ARKX Nxbot' },
   generate: { timeoutMs: 180_000, attempts: 1, label: 'generate via session' },
   // GPT Image 2.5 (nexabot.id/gpt-image): sekali jalan seperti submit —
   // respons hilang berarti job mungkin sudah terbentuk dan 0,1 cr terpotong.
@@ -83,7 +83,7 @@ export const NEXABOT_PROXY_POLICY: Record<NexabotProxyAction, NexabotProxyPolicy
   download: { timeoutMs: 180_000, attempts: 1, label: 'unduh hasil' },
   // Jalur cadangan (path yang tidak dikenali): tetap diberi timeout supaya tidak
   // menggantung tanpa batas, tapi tanpa retry karena isinya tidak diketahui.
-  generic: { timeoutMs: 180_000, attempts: 1, label: 'proxy NexaBot' },
+  generic: { timeoutMs: 180_000, attempts: 1, label: 'proxy ARKX Nxbot' },
 }
 
 // ── Model video ─────────────────────────────────────────────────────────────
@@ -217,7 +217,7 @@ export function nexabotRelayHeaders(upstream: Response): Record<string, string> 
 // ═══════════════════════════════════════════════════════════════════
 /**
  * Log lapangan (nexabot-local): begitu beberapa key dicek bersamaan, lima
- * request `/credit` menembak upstream sekaligus — dan NexaBot menggantung untuk
+ * request `/credit` menembak upstream sekaligus — dan ARKX Nxbot menggantung untuk
  * SEMUANYA (semua berakhir `timeout setelah 3×30s`). Padahal request yang persis
  * sama (key/sesi yang sama, dipicu cek-all + pemantau sesi + dashboard) tidak
  * perlu dua kali jalan sama sekali.
@@ -356,7 +356,7 @@ async function runSharedProbe(
     // attempts: 0 = tidak ada percobaan ke upstream sama sekali (tertahan antrean).
     // timeout: true → route menjawab 504, dan klien memperlakukannya transient.
     throw new NexabotUpstreamError(
-      `NexaBot ${label} gagal — antrean probe penuh (semua slot terpakai)`,
+      `ARKX Nxbot ${label} gagal — antrean probe penuh (semua slot terpakai)`,
       { attempts: 0, timeout: true },
     )
   }
@@ -371,7 +371,7 @@ async function runSharedProbe(
 // ANTREAN SUBMIT PER KREDENSIAL (jalur yang membuat job)
 // ═══════════════════════════════════════════════════════════════════
 /**
- * Dua member menekan "Generate" bersamaan → dua submit menembak AKUN NexaBot
+ * Dua member menekan "Generate" bersamaan → dua submit menembak AKUN ARKX Nxbot
  * yang sama dari IP yang sama → upstream membalas 429 `Rate limit` untuk
  * keduanya, dan generate gagal padahal tidak ada job yang terbentuk. Dengan
  * puluhan member yang berbagi kredensial server (sesi Unlimited + kunci induk)
@@ -520,7 +520,7 @@ export function nexabotSubmitLaneStats(laneKey: string): { active: number; waiti
 // ═══════════════════════════════════════════════════════════════════
 /**
  * Antrean submit di atas hanya menyerialkan REQUEST submit (±0,3 detik). Itu
- * tidak cukup: akun NexaBot (mode Unlimited) hanya boleh menjalankan SATU job
+ * tidak cukup: akun ARKX Nxbot (mode Unlimited) hanya boleh menjalankan SATU job
  * pada satu waktu — submit kedua selama job pertama berjalan dijawab
  * "Generate sedang berjalan. Tunggu selesai sebelum generate lagi (mode
  * unlimited)." Di produksi ini terlihat sebagai member ke-2..10 ditolak
@@ -702,7 +702,7 @@ export function nexabotLaneBusy(laneKey: string, nowMs: number = Date.now()): Ne
 /**
  * Body/jawaban upstream yang berarti "masih ada job berjalan / terlalu sering".
  * Dipakai untuk memasang cooldown singkat sehingga submit berikutnya ditahan
- * relay, bukan ditembakkan lalu ditolak NexaBot lagi.
+ * relay, bukan ditembakkan lalu ditolak ARKX Nxbot lagi.
  */
 export function isNexabotUpstreamBusyText(text: string): boolean {
   return /generate sedang berjalan|sudah ada job|masih berjalan|tunggu selesai|terlalu banyak permintaan|jeda mode unlimited|dibatasi permintaan \(rate limit\)|mode unlimited: tunggu/i
@@ -729,7 +729,7 @@ export function resetNexabotLaneJobs(): void {
   laneCooldowns.clear()
 }
 
-/** Operasi produksi (admin): kosongkan seluruh catatan lane dan cooldown. Dipakai saat lane macet — mis. job sudah selesai di sisi NexaBot tetapi tidak pernah dipoll sampai selesai (member menutup tab) sehingga latch tinggal. Aman kalaupun ada job yang benar-benar masih berjalan: submit berikutnya cukup ditolak sekali lagi oleh upstream (cooldown dipasang ulang), tanpa membuat job ganda. */
+/** Operasi produksi (admin): kosongkan seluruh catatan lane dan cooldown. Dipakai saat lane macet — mis. job sudah selesai di sisi ARKX Nxbot tetapi tidak pernah dipoll sampai selesai (member menutup tab) sehingga latch tinggal. Aman kalaupun ada job yang benar-benar masih berjalan: submit berikutnya cukup ditolak sekali lagi oleh upstream (cooldown dipasang ulang), tanpa membuat job ganda. */
 export function clearNexabotLanes(): { jobs: number; cooldowns: number } {
   const jobs = laneJobs.size
   const cooldowns = laneCooldowns.size
@@ -782,7 +782,7 @@ export function nexabotErrorAdvice(action: NexabotProxyAction): string {
     : action === 'gpt-image' || action === 'image' ? '0,1 cr'
     : action === 'submit' ? '0,3 cr/video Omni Flash 1.2 (0,15 cr non-video)'
     : '0,15 cr'
-  return `Respons NexaBot hilang — job MUNGKIN sudah terbentuk, jadi cek dulu di nexabot.id/riwayat; ulangi hanya kalau kamu yakin belum ada job, karena kredit ${biaya} bisa terpotong dua kali.`
+  return `Respons ARKX Nxbot hilang — job MUNGKIN sudah terbentuk, jadi cek dulu di nexabot.id/riwayat; ulangi hanya kalau kamu yakin belum ada job, karena kredit ${biaya} bisa terpotong dua kali.`
 }
 
 /** Error dari percobaan yang semuanya gagal (timeout / koneksi). */
@@ -828,7 +828,7 @@ export interface NexabotUpstreamCallResult {
 }
 
 /**
- * Panggil upstream NexaBot dengan timeout & retry sesuai `action`.
+ * Panggil upstream ARKX Nxbot dengan timeout & retry sesuai `action`.
  *
  * Probe read-only (credit/session/modes) lewat antrean + single-flight dulu
  * (lihat {@link isNexabotShareableProbe}); submit/generate/download langsung
@@ -940,9 +940,9 @@ async function runNexabotUpstream(
   const cause = timeout ? '' : nexabotErrorCause(lastError)
   const detail = timeout
     ? `timeout setelah ${attempts}×${Math.round(policy.timeoutMs / 1000)}s`
-    : [(lastError?.message || 'koneksi ke NexaBot gagal'), cause && `(${cause})`].filter(Boolean).join(' ')
+    : [(lastError?.message || 'koneksi ke ARKX Nxbot gagal'), cause && `(${cause})`].filter(Boolean).join(' ')
   throw new NexabotUpstreamError(
-    `NexaBot ${policy.label} gagal — ${detail}`,
+    `ARKX Nxbot ${policy.label} gagal — ${detail}`,
     { attempts, lastStatus, timeout },
   )
 }

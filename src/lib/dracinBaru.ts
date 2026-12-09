@@ -1,7 +1,7 @@
 /**
  * Dracin baru (drama Cina) — rebuild dari nol pakai struktur BBU.
  *
- * Mesin ARKX: cerita + prompt ditulis Gemini, video dibuat NexaBot
+ * Mesin ARKX: cerita + prompt ditulis Gemini, video dibuat ARKX Nxbot
  * Omni Flash 1.2. Lip sync dan suara dialog OTOMATIS dari model video —
  * tidak ada jalur TTS terpisah, tidak ada tempel audio, tidak ada
  * pemisahan suara per tokoh. Fokus file ini: prompt video yang benar.

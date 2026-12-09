@@ -162,7 +162,7 @@ export async function withTokenRotation<T>(
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     const currentKeys = useProviderManager.getState().keys[resolvedProvider] || []
-    // NexaBot: key dengan cookie session (paket Unlimited) dicoba lebih dulu
+    // ARKX Nxbot: key dengan cookie session (paket Unlimited) dicoba lebih dulu
     // supaya generate lewat /api/v1/generate dan tidak dipotong kredit.
     const sortedKeys = provider === 'nexabot'
       ? [...currentKeys].sort((a, b) => Number(!!b.cookies) - Number(!!a.cookies))

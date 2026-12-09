@@ -5,7 +5,7 @@ import { uploadToCatbox } from '@/lib/roboneo'
 /**
  * Tempel kembali audio video referensi ke hasil Motion Control yang senyap.
  *
- * Motion Control V3 · Server 23 (15 dtk) dari Seavi menjawab dengan mp4 tanpa
+ * Motion Control V3 · Server 23 (15 dtk) dari ARKX SV labs menjawab dengan mp4 tanpa
  * stream audio, padahal Server 10 (30 dtk) tetap membawa suara referensi — model
  * tidak punya parameter audio (supported_params kosong), jadi suaranya tidak bisa
  * diminta. Yang hilang dipasang kembali di browser: audio video referensi di-mux
@@ -15,7 +15,7 @@ import { uploadToCatbox } from '@/lib/roboneo'
  * dan hasil senyap lebih baik daripada tidak ada hasil sama sekali.
  *
  * Dipakai dua tempat:
- *  - Motion.tsx (otomatis setelah generate Seavi MC)
+ *  - Motion.tsx (otomatis setelah generate ARKX SV labs MC)
  *  - Assets.tsx (tombol "Perbaiki Suara" untuk hasil senyap yang sudah terlanjur)
  */
 export interface MotionAudioIO {

@@ -60,7 +60,7 @@ export const STALE_GENERATING_MINUTES = 30
 /**
  * Durasi video affiliate yang diizinkan (detik) — cermin
  * DURASI_VIDEO_AFFILIATE di server/lib/affiliateBulkWorker.ts.
- * NexaBot Omni Flash (1.2) di upstream hanya menerima 5/10/15 detik —
+ * ARKX Nxbot Omni Flash (1.2) di upstream hanya menerima 5/10/15 detik —
  * sama seperti QUALITY_OPTIONS `nb:t2v`/`nb:sfv`/`nb:i2v` di halaman
  * Image to Video. Nilai 20/30 detik DITOLAK upstream, jadi tidak lagi
  * ditawarkan di sini. Default 15 — perilaku lama; tarif wallet flat

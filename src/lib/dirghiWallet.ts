@@ -1,8 +1,8 @@
-// ─── Klien wallet Dirghi Studio ────────────────────────────────────────────────────
+// ─── Klien wallet ARKX Drghi ────────────────────────────────────────────────────
 // Saldo RUPIAH per user. Generate memotong tarif developer per model (lihat
 // shared/pricing.ts getDirghiCharge); top up lewat permintaan yang disetujui
 // admin. Sistemnya sama dengan provider lain — relay memasang kunci server dengan
-// tiket pembayaran dari /deduct — bedanya satuan: Dirghi Studio Rupiah, provider lain token.
+// tiket pembayaran dari /deduct — bedanya satuan: ARKX Drghi Rupiah, provider lain token.
 //
 // Dipakai halaman /topup/dirghi dan alur generate (Image to Video, Motion,
 // Upscaler).
@@ -17,7 +17,7 @@ export interface DirghiWallet {
   max_topup: number
   presets: number[]
   /**
-   * Boleh tidaknya memakai kunci server Dirghi Studio tanpa API key sendiri.
+   * Boleh tidaknya memakai kunci server ARKX Drghi tanpa API key sendiri.
    * Dihitung server (top up / admin); UI hanya menampilkan apa adanya.
    */
   server_key?: { available: boolean; reason?: string }
@@ -82,7 +82,7 @@ export async function chargeDirghiWallet(
     body: JSON.stringify({ model: model || '', quantity, batch_id: batch }),
   })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || 'Gagal memotong saldo Dirghi Studio')
+  if (!res.ok) throw new Error(data.error || 'Gagal memotong saldo ARKX Drghi')
   // Simpan pasangan potongan → jobId untuk jalur resume (refund otomatis bila job
   // gagal terminal saat aplikasi dibuka lagi). Best-effort.
   rememberPendingCharge('dirghi', {
@@ -118,7 +118,7 @@ export async function refundDirghiWallet(
 }
 
 /**
- * Apakah alur generate boleh menawarkan jalur kunci server Dirghi Studio. Sama seperti
+ * Apakah alur generate boleh menawarkan jalur kunci server ARKX Drghi. Sama seperti
  * provider lain: hanya kalau relay bilang layak (member sudah top up / admin) dan member
  * tidak membawa API key sendiri.
  */

@@ -18,8 +18,8 @@ import { addResult, startGenerationTask, removeActiveTask } from '@/lib/backgrou
 import { usePageActive } from '@/hooks/usePageActive'
 
 // Menu khusus musik ARKX Studio (UniverseAI): Suno v6 Studio/Mini/Wild dan
-// Nonax Cover. Sengaja terpisah dari Music Generator (NexaBot) dan AI Music
-// Studio (PosBot) supaya rapi per provider.
+// Nonax Cover. Sengaja terpisah dari Music Generator (ARKX Nxbot) dan AI Music
+// Studio (ARKX PSbot) supaya rapi per provider.
 const UA_MODELS = universeAiCatalogEntriesByKind('audio')
 
 interface HistoryItem {

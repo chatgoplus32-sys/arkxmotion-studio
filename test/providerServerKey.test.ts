@@ -245,7 +245,7 @@ test('tiket milik member lain ditolak', async () => {
 test('member tanpa token & tanpa pembayaran terakhir ditolak 402 dengan pesan token', async () => {
   const hasil = await submitSeavi({ 'X-App-Token': miskinToken(), 'X-Provider-Charge': '999' })
   assert.equal(hasil.status, 402, JSON.stringify(hasil.json))
-  assert.match(String(hasil.json?.error), /Token Seavi kosong/i)
+  assert.match(String(hasil.json?.error), /Token ARKX SV labs kosong/i)
 })
 
 test('request baca hanya butuh identitas (polling tetap jalan)', async () => {

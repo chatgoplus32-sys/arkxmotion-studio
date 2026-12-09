@@ -245,7 +245,7 @@ export default function UpscalerPage() {
   async function handleRun() {
     if (rows.length === 0 || running) return
     if (provider === 'nexabot' && authToken && user?.role !== 'admin' && nbWallet && !nbFreeForModel && nbWallet.balance < (nbWallet.price ?? NEXABOT_PRICE_FALLBACK)) {
-      addToast(`Saldo NexaBot tidak cukup (${formatRp(nbWallet.balance)}). Top up / ambil paket dulu sebelum generate GPT Image.`, 'error')
+      addToast(`Saldo ARKX Nxbot tidak cukup (${formatRp(nbWallet.balance)}). Top up / ambil paket dulu sebelum generate GPT Image.`, 'error')
       return
     }
     setRunning(true)
@@ -345,7 +345,7 @@ export default function UpscalerPage() {
           } else if (nbApiKey || nbCookies) {
             auth = { apiKey: nbApiKey, cookies: nbCookies, ticket: nbChargeTicket }
           } else {
-            throw new Error('NexaBot: tidak ada API key aktif dan kunci server belum tersedia — tambahkan API key di Providers atau top up / ambil paket dulu.')
+            throw new Error('ARKX Nxbot: tidak ada API key aktif dan kunci server belum tersedia — tambahkan API key di Providers atau top up / ambil paket dulu.')
           }
 
           const small = await compressForApi(item.file, 1024, 0.72)
@@ -366,7 +366,7 @@ export default function UpscalerPage() {
           const submit = await runWithNexabotThrottleRetry(() => submitNexabotGptImage({ prompt: enhancePrompt, aspect, references: [dataUrl] }, auth), {
             onThrottle: (s) => log(`⏳ throttle upstream — tunggu ${s}s lalu submit otomatis...`, 'warn'),
           })
-          if (!submit.ok || !submit.id) throw new Error(submit.error || 'Submit NexaBot GPT Image gagal')
+          if (!submit.ok || !submit.id) throw new Error(submit.error || 'Submit ARKX Nxbot GPT Image gagal')
           taskTid = submit.id
           log(`task ${submit.id.slice(0, 14)}… (biaya ${submit.cost ?? 0.1})`)
 
@@ -443,7 +443,7 @@ export default function UpscalerPage() {
           nbChargeTicket = null
           if (refundedBalance != null) {
             setNbWallet((w) => (w ? { ...w, balance: refundedBalance } : w))
-            log(`💸 saldo NexaBot dikembalikan — sisa ${formatRp(refundedBalance)}`, 'warn')
+            log(`💸 saldo ARKX Nxbot dikembalikan — sisa ${formatRp(refundedBalance)}`, 'warn')
           }
         }
         if (/timeout/i.test(msg) && taskTid) {
@@ -639,7 +639,7 @@ export default function UpscalerPage() {
                   disabled={running}
                   options={[
                     // Opsi RunningHub disembunyikan sementara: provider KOID.
-                    { value: 'nexabot', label: 'AI Enhance via GPT Image 2.5 (NexaBot)' },
+                    { value: 'nexabot', label: 'AI Enhance via GPT Image 2.5 (ARKX Nxbot)' },
                   ].filter(o => (SERVER_MANAGED_PROVIDERS as readonly string[]).includes(o.value))}
                 />
 
@@ -662,7 +662,7 @@ export default function UpscalerPage() {
                 {provider === 'nexabot' && !hasNexabotAuth && (
                   <div className="flex items-center gap-2 text-xs text-blue-400 bg-blue-500/10 rounded-lg p-2 border border-blue-500/20">
                     <Key className="h-4 w-4" />
-                    <span>GPT Image 2.5 butuh login (saldo/paket NexaBot) atau API key NexaBot di <b>Kelola Token</b> → provider <b>NexaBot</b>.</span>
+                    <span>GPT Image 2.5 butuh login (saldo/paket ARKX Nxbot) atau API key ARKX Nxbot di <b>Kelola Token</b> → provider <b>ARKX Nxbot</b>.</span>
                   </div>
                 )}
 
@@ -752,7 +752,7 @@ export default function UpscalerPage() {
                   </>
                 )}
 
-                {/* NexaBot GPT Image Settings */}
+                {/* ARKX Nxbot GPT Image Settings */}
                 {provider === 'nexabot' && (
                   <>
                     <Label>Aspect output</Label>
@@ -762,11 +762,11 @@ export default function UpscalerPage() {
                     <Textarea rows={3} value={nbPrompt} onChange={e => setNbPrompt(e.target.value)} disabled={running}
                       placeholder="Arahkan enhance, mis. 'keep skin texture natural, boost fabric detail'..." />
                     <p className="text-[11px] text-muted-foreground">
-                      GPT Image 2.5 (via NexaBot) menghasilkan ulang gambar dengan detil lebih tajam. Biaya ±0,1 kredit/gambar (0 bila paket Unlimited aktif). Aspect dikunci ke 1:1 / 16:9 / 9:16, jadi rasio non-standar akan di-crop.
+                      GPT Image 2.5 (via ARKX Nxbot) menghasilkan ulang gambar dengan detil lebih tajam. Biaya ±0,1 kredit/gambar (0 bila paket Unlimited aktif). Aspect dikunci ke 1:1 / 16:9 / 9:16, jadi rasio non-standar akan di-crop.
                     </p>
                     {nbWallet && user?.role !== 'admin' && (
                       <p className="text-[11px] text-muted-foreground">
-                        Saldo NexaBot: <b>{formatRp(nbWallet.balance)}</b>{nbFreeForModel ? ' · generate ini dicakup paket (gratis)' : ` · ±${formatRp(nbWallet.price ?? NEXABOT_PRICE_FALLBACK)}/gambar`}
+                        Saldo ARKX Nxbot: <b>{formatRp(nbWallet.balance)}</b>{nbFreeForModel ? ' · generate ini dicakup paket (gratis)' : ` · ±${formatRp(nbWallet.price ?? NEXABOT_PRICE_FALLBACK)}/gambar`}
                       </p>
                     )}
                   </>

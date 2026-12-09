@@ -299,7 +299,7 @@ const HealthAnimTool = () => {
   // === Mode Narasi Bebas: tempel narasi apa pun → AI deteksi tema & pecah
   // jadi langkah-langkah step by step. Mode 'topik' (kesehatan) di bawah
   // tidak diubah perilakunya; kedua mode memakai pipeline scene + video
-  // (NexaBot per scene, gabung via ffmpeg) yang sama.
+  // (ARKX Nxbot per scene, gabung via ffmpeg) yang sama.
   const MAKS_NARASI_BEBAS = 2000;
   const [omniMode, setOmniMode] = useState<'topik' | 'narasi'>('topik');
   const [omniNarasi, setOmniNarasi] = useState('');
@@ -640,7 +640,7 @@ const HealthAnimTool = () => {
     if (!omniIdea.trim() || loadingOmni || loadingOmniBatch) return;
     setAppError('');
     if (!authToken) {
-      setAppError('Login dulu untuk membuat video dengan saldo NexaBot.');
+      setAppError('Login dulu untuk membuat video dengan saldo ARKX Nxbot.');
       return;
     }
     setOmniConfirmMode('single');
@@ -655,7 +655,7 @@ const HealthAnimTool = () => {
     clearOmniVideo();
     const token = authToken;
     if (!token) {
-      setAppError('Login dulu untuk membuat video dengan saldo NexaBot.');
+      setAppError('Login dulu untuk membuat video dengan saldo ARKX Nxbot.');
       setLoadingOmni(false);
       return;
     }
@@ -664,7 +664,7 @@ const HealthAnimTool = () => {
     let jobTerakhir = '';
     // Daftarkan sebagai task berjalan: KeepAliveRoutes tidak akan membuang tab
     // ini saat user pindah menu, dan header menampilkan progresnya. Task ini
-    // ephemeral (poll NexaBot tidak bisa dilanjutkan setelah reload).
+    // ephemeral (poll ARKX Nxbot tidak bisa dilanjutkan setelah reload).
     const taskId = startGenerationTask({
       page: 'arkx-health',
       model: 'Omni Flash 1.2',
@@ -672,20 +672,20 @@ const HealthAnimTool = () => {
       provider: 'nexabot',
     });
     try {
-      // 1/3 — potong saldo NexaBot (gratis untuk admin / paket Unlimited).
+      // 1/3 — potong saldo ARKX Nxbot (gratis untuk admin / paket Unlimited).
       if (!admin) {
-        setOmniStatus('Memotong saldo NexaBot...');
+        setOmniStatus('Memotong saldo ARKX Nxbot...');
         const potong = await chargeNexabotWallet(token, 't2v');
         tiketPotong = potong.usageId ?? null;
         if (!potong.unlimited && potong.deducted > 0) {
-          setOmniStatus(`Saldo NexaBot terpotong ${new Intl.NumberFormat('id-ID').format(potong.deducted)}.`);
+          setOmniStatus(`Saldo ARKX Nxbot terpotong ${new Intl.NumberFormat('id-ID').format(potong.deducted)}.`);
         }
       }
 
-      // 2/3 — submit + poll + simpan hasil, semuanya lewat relay NexaBot.
+      // 2/3 — submit + poll + simpan hasil, semuanya lewat relay ARKX Nxbot.
       const url = await runNexabotJobWithSessionFallback<string>(
         async (auth, via) => {
-          setOmniStatus(`Mengirim permintaan video ke NexaBot (${via})...`);
+          setOmniStatus(`Mengirim permintaan video ke ARKX Nxbot (${via})...`);
           const submit = await runWithNexabotThrottleRetry(
             () =>
               submitNexabot(
@@ -706,14 +706,14 @@ const HealthAnimTool = () => {
               ),
             {
               onThrottle: (waitSeconds) => {
-                setOmniStatus(`Server NexaBot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`);
+                setOmniStatus(`Server ARKX Nxbot sedang dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`);
               }
             }
           );
-          if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot gagal membuat job video.');
+          if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'ARKX Nxbot gagal membuat job video.');
           jobTerakhir = submit.jobId;
 
-          setOmniStatus('Video sedang dibuat NexaBot (biasanya 1-3 menit)...');
+          setOmniStatus('Video sedang dibuat ARKX Nxbot (biasanya 1-3 menit)...');
           await pollNexabotJob(
             submit.jobId,
             auth,
@@ -725,13 +725,13 @@ const HealthAnimTool = () => {
             }
           );
 
-          // 3/3 — simpan permanen di server; fallback ke URL unduhan NexaBot.
+          // 3/3 — simpan permanen di server; fallback ke URL unduhan ARKX Nxbot.
           setOmniStatus('Menyimpan video ke server...');
           const saved = await saveNexabotResult(submit.jobId, auth, `arkx-health-${submit.jobId}.mp4`);
           if (saved.ok && saved.url) return saved.url;
 
           const unduh = await downloadNexabotResult(submit.jobId, auth);
-          if (!unduh.ok || !unduh.url) throw new Error(unduh.error || 'Hasil video NexaBot tidak bisa diunduh.');
+          if (!unduh.ok || !unduh.url) throw new Error(unduh.error || 'Hasil video ARKX Nxbot tidak bisa diunduh.');
           return unduh.url;
         },
         {
@@ -753,7 +753,7 @@ const HealthAnimTool = () => {
       let catatanRefund = '';
       if (tiketPotong != null && !admin) {
         const sisa = await refundNexabotWallet(token, tiketPotong).catch(() => null);
-        if (sisa !== null) catatanRefund = ' Saldo NexaBot yang terpotong sudah dikembalikan.';
+        if (sisa !== null) catatanRefund = ' Saldo ARKX Nxbot yang terpotong sudah dikembalikan.';
       }
       setAppError(`${pesan}${catatanRefund}`);
       setOmniStatus('');
@@ -766,7 +766,7 @@ const HealthAnimTool = () => {
   // ============================================================================
   // BATCH SCENE: N scene (3/4/6) → N video 15 detik (1 per scene, berurutan)
   // → gabung otomatis via ffmpeg.wasm menjadi satu video N×15 detik.
-  // Setiap scene memotong saldo NexaBot sendiri (Rp 150/video, gratis untuk
+  // Setiap scene memotong saldo ARKX Nxbot sendiri (Rp 150/video, gratis untuk
   // admin/Unlimited) dan di-refund otomatis bila gagal.
   // ============================================================================
   const generateOmniBatch = () => {
@@ -774,7 +774,7 @@ const HealthAnimTool = () => {
     if (omniScenes.length === 0) return;
     setAppError('');
     if (!authToken) {
-      setAppError('Login dulu untuk membuat video dengan saldo NexaBot.');
+      setAppError('Login dulu untuk membuat video dengan saldo ARKX Nxbot.');
       return;
     }
     setOmniConfirmMode('batch');
@@ -785,19 +785,19 @@ const HealthAnimTool = () => {
   // Mengurus saldonya sendiri: di-refund bila gagal.
   const runOmniBatchScene = async (videoPrompt: string, onStatus: (msg: string) => void, karakterMedia?: string): Promise<{ url: string; jobId: string }> => {
     const token = authToken;
-    if (!token) throw new Error('Login dulu untuk membuat video dengan saldo NexaBot.');
+    if (!token) throw new Error('Login dulu untuk membuat video dengan saldo ARKX Nxbot.');
     const admin = authUser?.role === 'admin';
     let tiketPotong: number | null = null;
     let jobTerakhir = '';
     try {
       if (!admin) {
-        onStatus('Memotong saldo NexaBot…');
+        onStatus('Memotong saldo ARKX Nxbot…');
         const potong = await chargeNexabotWallet(token, karakterMedia ? 'i2v' : 't2v');
         tiketPotong = potong.usageId ?? null;
       }
       const url = await runNexabotJobWithSessionFallback<string>(
         async (auth, via) => {
-          onStatus(`Mengirim prompt scene ke NexaBot (${via})…`);
+          onStatus(`Mengirim prompt scene ke ARKX Nxbot (${via})…`);
           const submit = await runWithNexabotThrottleRetry(
             () =>
               submitNexabot(
@@ -822,13 +822,13 @@ const HealthAnimTool = () => {
                 }
               ),
             {
-              onThrottle: (waitSeconds) => onStatus(`Server NexaBot dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis…`),
+              onThrottle: (waitSeconds) => onStatus(`Server ARKX Nxbot dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis…`),
             }
           );
-          if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'NexaBot gagal membuat job video.');
+          if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'ARKX Nxbot gagal membuat job video.');
           jobTerakhir = submit.jobId;
 
-          onStatus('Video sedang dibuat NexaBot (biasanya 1-3 menit)…');
+          onStatus('Video sedang dibuat ARKX Nxbot (biasanya 1-3 menit)…');
           await pollNexabotJob(
             submit.jobId,
             auth,
@@ -845,7 +845,7 @@ const HealthAnimTool = () => {
           if (saved.ok && saved.url) return saved.url;
 
           const unduh = await downloadNexabotResult(submit.jobId, auth);
-          if (!unduh.ok || !unduh.url) throw new Error(unduh.error || 'Hasil video NexaBot tidak bisa diunduh.');
+          if (!unduh.ok || !unduh.url) throw new Error(unduh.error || 'Hasil video ARKX Nxbot tidak bisa diunduh.');
           return unduh.url;
         },
         {
@@ -1049,7 +1049,7 @@ Aturan:
           karakterMedia = omniKarakterMediaRef.current.dataUri;
         } else {
           setOmniBatchStatus('Menyiapkan foto karakter referensi…');
-          // fileToBase64 lokal membuang prefix data URI; media NexaBot butuh data URI utuh.
+          // fileToBase64 lokal membuang prefix data URI; media ARKX Nxbot butuh data URI utuh.
           karakterMedia = `data:image/jpeg;base64,${await fileToBase64(await compressForApi(omniKarakterFoto))}`;
           omniKarakterMediaRef.current = { file: omniKarakterFoto, dataUri: karakterMedia };
         }
@@ -1345,15 +1345,15 @@ ATURAN MUTLAK:
   // GENERIK (bukan kesehatan); aturan anti-overclaim medis hanya berlaku
   // bila tema yang terdeteksi memang kesehatan. Hasilnya memakai state &
   // pipeline yang sama dengan mode topik (omniScenes → video per scene via
-  // NexaBot → gabung ffmpeg). Gaya animasi yang dipilih dijamin masuk ke
+  // ARKX Nxbot → gabung ffmpeg). Gaya animasi yang dipilih dijamin masuk ke
   // video_prompt tiap scene (ditambahkan bila Gemini lupa menyebutkannya).
   //
   // Gaya "Remotion Motion Graphics": aturan motion-design dari skill Remotion
   // (custom-skills/remotion-motion-graphics) diterjemahkan menjadi arahan
-  // prompt untuk NexaBot — BUKAN render Remotion sungguhan. Remotion adalah
+  // prompt untuk ARKX Nxbot — BUKAN render Remotion sungguhan. Remotion adalah
   // renderer berbasis kode (komposisi React frame-by-frame); membangun
   // pipeline render server-side-nya adalah pekerjaan besar yang terpisah.
-  // Video di sini tetap di-generate lewat NexaBot; yang diambil dari skill
+  // Video di sini tetap di-generate lewat ARKX Nxbot; yang diambil dari skill
   // hanya aturan gerakannya. Hal yang butuh kode React (spring() sungguhan,
   // komponen, render frame) tidak bisa diterjemahkan ke prompt dan tidak
   // dipaksakan.
@@ -1875,7 +1875,7 @@ ATURAN MUTLAK:
                     <div>
                       <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-100 text-xs font-bold mb-4"><Zap className="w-4 h-4" /> GOOGLE OMNI FLASH</div>
                       <h2 className="text-2xl font-bold text-slate-900 mb-2">{omniMode === 'narasi' ? 'Satu narasi. 3–6 scene. Skrip step by step.' : 'Satu ide. 3–6 scene. Narasi + prompt siap copy.'}</h2>
-                      <p className="text-sm font-medium text-slate-500 leading-relaxed">{omniMode === 'narasi' ? 'Tempel narasi apa pun — proses, cerita, tutorial, edukasi. AI mendeteksi temanya otomatis, memecahnya jadi Hook → langkah-langkah → penutup, lalu buatkan narasi dan prompt video tiap scene.' : 'Pilih jumlah scene, lalu dapatkan narasi dan prompt video tiap scene. Copy hasilnya, buka ARKX Studio, dan generate videonya di sana memakai NexaBot.'}</p>
+                      <p className="text-sm font-medium text-slate-500 leading-relaxed">{omniMode === 'narasi' ? 'Tempel narasi apa pun — proses, cerita, tutorial, edukasi. AI mendeteksi temanya otomatis, memecahnya jadi Hook → langkah-langkah → penutup, lalu buatkan narasi dan prompt video tiap scene.' : 'Pilih jumlah scene, lalu dapatkan narasi dan prompt video tiap scene. Copy hasilnya, buka ARKX Studio, dan generate videonya di sana memakai ARKX Nxbot.'}</p>
                     </div>
                     <div className="shrink-0 rounded-xl bg-indigo-50 border border-indigo-100 px-5 py-3 text-center">
                       <div className="text-3xl font-extrabold text-indigo-700">15<span className="text-sm ml-1">detik</span></div>
@@ -1909,8 +1909,8 @@ ATURAN MUTLAK:
                   </div>
 
                   <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 mb-6 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600">
-                    <span><strong className="text-slate-800">Model:</strong> <code>NexaBot · Omni Flash 1.2</code></span>
-                    <span><strong className="text-slate-800">API:</strong> Relay NexaBot (t2v)</span>
+                    <span><strong className="text-slate-800">Model:</strong> <code>ARKX Nxbot · Omni Flash 1.2</code></span>
+                    <span><strong className="text-slate-800">API:</strong> Relay ARKX Nxbot (t2v)</span>
                     <span><strong className="text-slate-800">Output:</strong> MP4 · 720p · audio native</span>
                   </div>
 
@@ -2117,18 +2117,18 @@ ATURAN MUTLAK:
                   {loadingOmni && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniStatus}</p><p className="text-xs mt-2 leading-relaxed">Biarkan tab terbuka. Generasi bisa memerlukan beberapa menit; 15 detik adalah durasi hasil video. Tidak ada retry generasi otomatis.</p></div>}
                   {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}</p><p className="text-xs mt-2 leading-relaxed">Generate berurutan per scene; tiap scene = 1 potongan saldo. Setelah semua jadi, video digabung otomatis via ffmpeg. Biarkan tab terbuka.</p></div>}
                   <div className="mt-4 text-xs text-slate-500 leading-relaxed space-y-2">
-                    <p>Video dibuat lewat <strong>relay NexaBot</strong> dengan kunci server; biayanya dipotong dari saldo NexaBot Anda per video (gratis bila paket Unlimited / admin). Jika narasi scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (N × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — narasi &amp; prompt scene disusun lewat <button onClick={() => { loadAiStatus(); setAiSettingsOpen(true); }} className="text-indigo-600 font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
-                    <p>Setiap pembuatan video meminta konfirmasi dan memotong saldo satu kali; bila gagal, saldo dikembalikan otomatis. Hasil disimpan permanen di server. <a href="https://nexabot.id/api-docs" target="_blank" rel="noopener noreferrer" className="text-indigo-600 font-bold hover:text-indigo-800">Dokumentasi NexaBot ↗</a></p>
+                    <p>Video dibuat lewat <strong>relay ARKX Nxbot</strong> dengan kunci server; biayanya dipotong dari saldo ARKX Nxbot Anda per video (gratis bila paket Unlimited / admin). Jika narasi scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (N × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — narasi &amp; prompt scene disusun lewat <button onClick={() => { loadAiStatus(); setAiSettingsOpen(true); }} className="text-indigo-600 font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
+                    <p>Setiap pembuatan video meminta konfirmasi dan memotong saldo satu kali; bila gagal, saldo dikembalikan otomatis. Hasil disimpan permanen di server. <a href="https://nexabot.id/api-docs" target="_blank" rel="noopener noreferrer" className="text-indigo-600 font-bold hover:text-indigo-800">Dokumentasi ARKX Nxbot ↗</a></p>
                   </div>
                 </div>
 
-                {loadingScenes && <div role="status" aria-live="polite" className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />`Menyusun narasi dan prompt ${omniSceneCount} scene…` <span className="font-semibold text-indigo-600">{omniStatus}</span></p><p className="text-xs mt-2 leading-relaxed">'Hanya narasi dan prompt yang dibuat di sini; setelah jadi, tekan tombol video di atas — setiap scene dibuat jadi 1 video (15 detik, NexaBot) lalu digabung otomatis jadi satu video (N × 15 detik) via ffmpeg.'</p></div>}
+                {loadingScenes && <div role="status" aria-live="polite" className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />`Menyusun narasi dan prompt ${omniSceneCount} scene…` <span className="font-semibold text-indigo-600">{omniStatus}</span></p><p className="text-xs mt-2 leading-relaxed">'Hanya narasi dan prompt yang dibuat di sini; setelah jadi, tekan tombol video di atas — setiap scene dibuat jadi 1 video (15 detik, ARKX Nxbot) lalu digabung otomatis jadi satu video (N × 15 detik) via ffmpeg.'</p></div>}
 
                 {omniScenes.length > 0 && <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Narasi dan prompt per scene">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
                     <div>
                       <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Check className="w-5 h-5 text-emerald-600" /> {omniScenes.length} scene siap dicopy</h3>
-                      <p className="text-xs text-slate-500 mt-1">{omniScenesSource === 'narasi' ? 'Prompt video sengaja tanpa suara bawaan model; suara narator tetap ditambahkan otomatis saat video dibuat dari halaman ini.' : 'Copy narasi & prompt, lalu generate videonya di ARKX Studio dengan NexaBot.'}</p>
+                      <p className="text-xs text-slate-500 mt-1">{omniScenesSource === 'narasi' ? 'Prompt video sengaja tanpa suara bawaan model; suara narator tetap ditambahkan otomatis saat video dibuat dari halaman ini.' : 'Copy narasi & prompt, lalu generate videonya di ARKX Studio dengan ARKX Nxbot.'}</p>
                       <p className="text-xs text-slate-500 mt-1">Gaya animasi: <strong className="text-slate-800">{globalPromptStyle}</strong>{omniScenesSource === 'narasi' && omniTema ? <> · Tema terdeteksi: <strong className="text-slate-800">{omniTema}</strong></> : null}{omniScenesSource === 'narasi' ? <> · Suara narator tetap: <strong className="text-slate-800">{omniNarasiVoice} · natural</strong></> : null}</p>
                     </div>
                     <CopyButton
@@ -2175,7 +2175,7 @@ ATURAN MUTLAK:
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
                     <div>
                       <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Video className="w-5 h-5 text-indigo-600" /> Video {omniBatch.length} scene → 1 video</h3>
-                      <p className="text-xs text-slate-500 mt-1">{omniBatch.length} scene · {omniBatch.length * 15} detik bila digabung · 1 video = 1 potongan saldo NexaBot · gagal = otomatis kembali.{omniBatchVoice ? <> Suara narator tetap: <strong className="text-slate-800">{omniBatchVoice} · natural</strong> untuk semua scene.</> : null}</p>
+                      <p className="text-xs text-slate-500 mt-1">{omniBatch.length} scene · {omniBatch.length * 15} detik bila digabung · 1 video = 1 potongan saldo ARKX Nxbot · gagal = otomatis kembali.{omniBatchVoice ? <> Suara narator tetap: <strong className="text-slate-800">{omniBatchVoice} · natural</strong> untuk semua scene.</> : null}</p>
                     </div>
                   </div>
                   <div className="grid gap-2 mb-4">
@@ -2192,7 +2192,7 @@ ATURAN MUTLAK:
                         <div className="flex-1 min-w-0">
                           {b.status === 'error'
                             ? <p className="text-xs text-rose-600 break-words">{b.error}</p>
-                            : <p className="text-xs text-slate-500 truncate">{b.status === 'done' ? `Job ${b.jobId || ''} · selesai` : b.status === 'running' ? 'Sedang dibuat NexaBot…' : 'Menunggu giliran…'}</p>}
+                            : <p className="text-xs text-slate-500 truncate">{b.status === 'done' ? `Job ${b.jobId || ''} · selesai` : b.status === 'running' ? 'Sedang dibuat ARKX Nxbot…' : 'Menunggu giliran…'}</p>}
                         </div>
                         {b.status === 'done' && b.url && <a href={b.url} download={`arkx-health-scene-${b.scene}.mp4`} className="text-xs font-bold text-indigo-600 hover:text-indigo-800 shrink-0">Unduh MP4</a>}
                       </div>
@@ -2254,18 +2254,18 @@ ATURAN MUTLAK:
                   </div>
                   <div className="rounded-xl overflow-hidden bg-slate-900 border border-slate-200 flex justify-center"><video src={omniVideo.url} controls playsInline preload="metadata" aria-label="Video Omni Flash 15 detik" className="w-full max-h-[560px]" /></div>
                   <p className="text-xs text-slate-500 mt-4 leading-relaxed">Unduh sebelum menutup tab atau membuat video baru. Hasil sementara berada di memori browser, bukan galeri publik.</p>
-                  {omniVideo.interactionId && <p className="text-xs text-slate-400 mt-2 break-all">Job ID NexaBot: {omniVideo.interactionId}</p>}
+                  {omniVideo.interactionId && <p className="text-xs text-slate-400 mt-2 break-all">Job ID ARKX Nxbot: {omniVideo.interactionId}</p>}
                 </section>}
 
                 {omniConfirmOpen && <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={event => { if (event.target === event.currentTarget) setOmniConfirmOpen(false); }}>
                   <section role="dialog" aria-modal="true" aria-labelledby="omni-confirm-title" aria-describedby="omni-confirm-note" className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
                     <div className="flex items-start justify-between gap-4 mb-4"><h3 id="omni-confirm-title" className="text-xl font-bold text-slate-900">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-slate-500 hover:bg-slate-100"><X className="w-5 h-5" /></button></div>
                     <p id="omni-confirm-note" className="text-sm text-slate-600 leading-relaxed mb-5">{omniConfirmMode === 'batch'
-                      ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat NexaBot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya dipotong dari <strong>saldo NexaBot</strong> Anda <strong>per video</strong> (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal.{omniScenesSource === 'narasi' ? <> Voice-over memakai <strong>satu suara natural yang sama ({omniNarasiVoice})</strong> untuk semua scene dan memakai kuota AI harian per scene; tidak ada potongan saldo NexaBot tambahan untuk suara.</> : null}</>
-                      : <>Anda akan membuat <strong>satu video 15 detik</strong> lewat NexaBot. Biaya dipotong dari <strong>saldo NexaBot</strong> Anda (gratis bila paket Unlimited aktif) dan dikembalikan otomatis bila gagal.</>}
+                      ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat ARKX Nxbot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya dipotong dari <strong>saldo ARKX Nxbot</strong> Anda <strong>per video</strong> (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal.{omniScenesSource === 'narasi' ? <> Voice-over memakai <strong>satu suara natural yang sama ({omniNarasiVoice})</strong> untuk semua scene dan memakai kuota AI harian per scene; tidak ada potongan saldo ARKX Nxbot tambahan untuk suara.</> : null}</>
+                      : <>Anda akan membuat <strong>satu video 15 detik</strong> lewat ARKX Nxbot. Biaya dipotong dari <strong>saldo ARKX Nxbot</strong> Anda (gratis bila paket Unlimited aktif) dan dikembalikan otomatis bila gagal.</>}
                     </p>
-                    <dl className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-slate-500">Model</dt><dd className="font-bold text-slate-800 text-xs">NexaBot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Output</dt><dd className="font-bold text-slate-800">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * 15} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Format</dt><dd className="font-bold text-slate-800">{omniAspectRatio} · 720p</dd></div>{omniConfirmMode === 'batch' && omniScenesSource === 'narasi' ? <div className="flex justify-between gap-3"><dt className="text-slate-500">Suara narator</dt><dd className="font-bold text-slate-800">{omniNarasiVoice} · natural · tetap</dd></div> : null}</dl>
-                    <p className="text-xs text-slate-500 leading-relaxed mb-6">Topik dikirim ke NexaBot memakai kunci server. Tidak ada permintaan sebelum Anda menekan tombol lanjut di bawah, dan submit tidak diulang otomatis setelah job terbentuk.</p>
+                    <dl className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-slate-500">Model</dt><dd className="font-bold text-slate-800 text-xs">ARKX Nxbot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Output</dt><dd className="font-bold text-slate-800">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * 15} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Format</dt><dd className="font-bold text-slate-800">{omniAspectRatio} · 720p</dd></div>{omniConfirmMode === 'batch' && omniScenesSource === 'narasi' ? <div className="flex justify-between gap-3"><dt className="text-slate-500">Suara narator</dt><dd className="font-bold text-slate-800">{omniNarasiVoice} · natural · tetap</dd></div> : null}</dl>
+                    <p className="text-xs text-slate-500 leading-relaxed mb-6">Topik dikirim ke ARKX Nxbot memakai kunci server. Tidak ada permintaan sebelum Anda menekan tombol lanjut di bawah, dan submit tidak diulang otomatis setelah job terbentuk.</p>
                     <div className="flex flex-col sm:flex-row gap-3"><button onClick={() => setOmniConfirmOpen(false)} className="px-4 py-3 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-bold">Batal</button><button onClick={() => omniConfirmMode === 'batch' ? confirmOmniBatch() : confirmOmniFlash()} className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">{omniConfirmMode === 'batch' ? `Lanjutkan · Buat ${omniScenes.length} Scene` : 'Lanjutkan · Buat 15 Detik'}</button></div>
                   </section>
                 </div>}
@@ -2777,7 +2777,7 @@ ATURAN MUTLAK:
             {!pengaturanDikunci && <p className="-mt-2 mb-4 text-[11px] text-slate-400 leading-relaxed">Kunci Gemini dikelola di <b>Admin → System Settings → AI Studio (Gemini)</b> — bukan di halaman ini. Halaman ini hanya memilih model.</p>}
             <form onSubmit={saveAiModel} className="space-y-4">
               <div><label htmlFor="gemini-model" className="block text-sm font-bold text-slate-700 mb-2">Model Gemini</label><input id="gemini-model" type="text" value={aiModel} onChange={e => setAiModel(e.target.value)} disabled={pengaturanDikunci} placeholder="gemini-3.1-flash-lite" className="w-full border border-slate-200 rounded-xl px-4 py-3 text-slate-900 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />{pengaturanDikunci && <p className="text-xs text-amber-700 mt-2 flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> Model dikunci oleh admin: member tidak bisa mengubahnya.</p>}</div>
-              <div className="rounded-xl bg-indigo-50 border border-indigo-100 p-4 text-xs text-indigo-800 leading-relaxed">Prompt dan file yang Anda proses dikirim lewat relay server ke Google Gemini (kunci milik server, kuota dihitung per member per hari). Video dibuat oleh NexaBot memakai saldo NexaBot Anda.</div>
+              <div className="rounded-xl bg-indigo-50 border border-indigo-100 p-4 text-xs text-indigo-800 leading-relaxed">Prompt dan file yang Anda proses dikirim lewat relay server ke Google Gemini (kunci milik server, kuota dihitung per member per hari). Video dibuat oleh ARKX Nxbot memakai saldo ARKX Nxbot Anda.</div>
               <div className="flex flex-wrap gap-3 pt-2"><button type="submit" className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">Simpan model</button><button type="button" onClick={() => setAiSettingsOpen(false)} className="px-4 py-3 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-semibold">Tutup</button></div>
             </form>
           </section>

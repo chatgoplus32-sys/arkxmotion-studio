@@ -1,6 +1,6 @@
 // ARKX Studio — server-managed only. Browser never sees the operator API
 // key; relay /api/public/universeai injects it after wallet charge ticket
-// checks (pola yang sama dengan Dirghi Studio di src/lib/dirghi.ts).
+// checks (pola yang sama dengan ARKX Drghi di src/lib/dirghi.ts).
 import { relayAuthHeaders, SERVER_KEY } from './providerServerKey.js'
 import {
   UNIVERSEAI_MODELS,

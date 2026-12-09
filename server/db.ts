@@ -62,7 +62,7 @@ if (!columns.some(c => c.name === 'payment_token')) {
 }
 
 db.exec(`
-  -- Job NexaBot/PosBot yang bisa dilanjutkan setelah tab ditutup.
+  -- Job ARKX Nxbot/ARKX PSbot yang bisa dilanjutkan setelah tab ditutup.
   CREATE TABLE IF NOT EXISTS generation_job (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
@@ -272,7 +272,7 @@ db.exec(`
   )
 `)
 
-// ─── Wallet NexaBot ────────────────────────────────────────────────────────
+// ─── Wallet ARKX Nxbot ────────────────────────────────────────────────────────
 // Sama seperti CreatePulse (prepaid Rp per generate), tapi saldo terpisah:
 // harga flat Rp 150/generate dan tidak menyentuh ledger CreatePulse.
 db.exec(`
@@ -342,7 +342,7 @@ db.exec(`
   )
 `)
 
-// ─── Tiket pembayaran relay NexaBot ────────────────────────────────────────
+// ─── Tiket pembayaran relay ARKX Nxbot ────────────────────────────────────────
 // Relay menyuntikkan kredensial server (kunci/sesi induk), jadi ia harus bisa
 // membuktikan bahwa generate ini sudah dibayar lewat /api/nexabot/deduct.
 // Klien mengirim `usage_id` itu sebagai header X-Nexabot-Charge; satu baris di
@@ -363,7 +363,7 @@ db.exec(`
   )
 `)
 
-// ─── Wallet Seavi (token, bukan Rp) ────────────────────────────────────────
+// ─── Wallet ARKX SV labs (token, bukan Rp) ────────────────────────────────────────
 // 1 token = Rp 1.700 (lihat shared/pricing.ts). `balance` dihitung dalam
 // TOKEN, sedangkan `amount` di seavi_topup adalah Rupiah yang dibayar dan
 // `tokens` adalah token yang dikreditkan saat admin approve.
@@ -418,7 +418,7 @@ db.exec(`
 `)
 
 // `units` = jumlah job yang sudah dibayar satu baris usage. Dipakai tiket
-// kunci server Seavi: satu potongan untuk Motion Control multi-slot
+// kunci server ARKX SV labs: satu potongan untuk Motion Control multi-slot
 // membayar beberapa job sekaligus, jadi batasnya harus ikut tercatat.
 for (const tabel of ['seavi_usage']) {
   const kolom = db.prepare(`PRAGMA table_info(${tabel})`).all() as { name: string }[]
@@ -427,12 +427,12 @@ for (const tabel of ['seavi_usage']) {
   }
 }
 
-// ─── Wallet PosBot (Rupiah, sistem sama dengan Seavi) ──────────────────────
-// Saldo per member dihitung dalam RUPIAH (tarif developer PosBot = IDR), tapi
-// seluruh mesinnya meniru Seavi: saldo di server, dipotong per generate lewat
+// ─── Wallet ARKX PSbot (Rupiah, sistem sama dengan ARKX SV labs) ──────────────────────
+// Saldo per member dihitung dalam RUPIAH (tarif developer ARKX PSbot = IDR), tapi
+// seluruh mesinnya meniru ARKX SV labs: saldo di server, dipotong per generate lewat
 // /deduct, relay memasang kunci server dengan tiket pembayaran. Bedanya cuma
 // satuan — `balance` di sini Rp, bukan token. `units` di posbot_usage dipakai
-// tiket multi-job provider_charge_ticket (jalur yang sama dengan Seavi).
+// tiket multi-job provider_charge_ticket (jalur yang sama dengan ARKX SV labs).
 db.exec(`
   CREATE TABLE IF NOT EXISTS posbot_balance (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -472,7 +472,7 @@ db.exec(`
   )
 `)
 
-// ─── Wallet RunningHub (Rupiah, mesin sama dengan PosBot) ─────────────────
+// ─── Wallet RunningHub (Rupiah, mesin sama dengan ARKX PSbot) ─────────────────
 // Member top up Rp, generate memotong tarif flat (shared/pricing.ts), relay
 // memasang token master operator dari pool runninghub_master_token.
 db.exec(`
@@ -651,7 +651,7 @@ db.exec(`
 `)
 db.exec('CREATE INDEX IF NOT EXISTS idx_kie_migrations_user ON kie_balance_migrations(user_id)')
 
-// ─── Wallet Dirghi Studio (Rupiah, server-managed) ───────────────────────
+// ─── Wallet ARKX Drghi (Rupiah, server-managed) ───────────────────────
 // API key operator disimpan admin; member membayar saldo Rupiah. Hanya model
 // Ready yang diterima relay. `units` dipakai tiket multi-job.
 db.exec(`
@@ -750,7 +750,7 @@ db.exec(`
   )
 `)
 
-// ─── Tiket pembayaran relay Seavi ─────────────────────────────────────────
+// ─── Tiket pembayaran relay ARKX SV labs ─────────────────────────────────────────
 // Relay menyuntikkan kunci server, jadi ia harus bisa membuktikan bahwa job
 // ini sudah dibayar lewat /deduct. `max_jobs`/`used_jobs` membatasi jumlah job
 // pada satu usage; klien tidak bisa mengarang jumlahnya karena angka itu
@@ -1103,7 +1103,7 @@ if (!notifColumns.some((c) => c.name === 'link')) {
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(user_id, read, created_at DESC)')
 
-// ── Biaya upstream NexaBot per job ────────────────────────────────────
+// ── Biaya upstream ARKX Nxbot per job ────────────────────────────────────
 // Pertanyaan yang tabel ini jawab: "paket Unlimited yang saya jual menutup biaya
 // atau saya yang mensubsidi?" Tanpa catatan ini, pemakaian member yang gratis
 // (biaya lokal 0) tidak meninggalkan jejak apa pun, padahal job-nya tetap
@@ -1619,8 +1619,8 @@ db.exec('UPDATE arkx_api_partner SET concurrent_limit = 12 WHERE concurrent_limi
   }
 }
 {
-  // Provider + akun upstream per task reseller (Omni Flash NexaBot butuh
-  // afinitas akun untuk polling; task lama = Dirghi).
+  // Provider + akun upstream per task reseller (Omni Flash ARKX Nxbot butuh
+  // afinitas akun untuk polling; task lama = ARKX Drghi).
   const taskCols = db.prepare('PRAGMA table_info(arkx_api_task)').all() as { name: string }[]
   if (!taskCols.some((c) => c.name === 'provider')) {
     db.exec("ALTER TABLE arkx_api_task ADD COLUMN provider TEXT NOT NULL DEFAULT 'dirghi'")

@@ -1,4 +1,4 @@
-// Dirghi Studio — server-managed only. Browser never sees the operator API
+// ARKX Drghi — server-managed only. Browser never sees the operator API
 // key; relay /api/public/dirghi injects it after wallet charge ticket checks.
 import { relayAuthHeaders, SERVER_KEY } from './providerServerKey.js'
 import { overrideFor } from './effectivePricing.js'
@@ -165,7 +165,7 @@ export interface DirghiBalance {
 
 export function parseDirghiBalance(data: any): DirghiBalance {
   if (!data || data.success === false || data.status === 'error') {
-    return { ok: false, error: data?.error || 'Gagal cek saldo Dirghi', code: data?.code }
+    return { ok: false, error: data?.error || 'Gagal cek saldo ARKX Drghi', code: data?.code }
   }
   return {
     ok: data.success === true,
@@ -173,7 +173,7 @@ export function parseDirghiBalance(data: any): DirghiBalance {
     maxConcurrent: Number(data.max_concurrent) || undefined,
     activeJobs: Number(data.active_jobs) || 0,
     accountStatus: data.account_status,
-    error: data.success === true ? undefined : 'Respons status Dirghi tidak valid',
+    error: data.success === true ? undefined : 'Respons status ARKX Drghi tidak valid',
   }
 }
 
@@ -184,7 +184,7 @@ export async function fetchDirghiBalance(): Promise<DirghiBalance> {
     if (!res.ok) return { ok: false, error: data?.error || `HTTP ${res.status}`, code: data?.code }
     return parseDirghiBalance(data)
   } catch (err: any) {
-    return { ok: false, error: err?.message || 'Gagal cek saldo Dirghi' }
+    return { ok: false, error: err?.message || 'Gagal cek saldo ARKX Drghi' }
   }
 }
 
@@ -226,12 +226,12 @@ export function dirghiErrorMessage(status: number, data: any): string {
   const code = String(data?.code || '')
   const upstream = typeof data?.error === 'string' ? data.error
     : data?.error?.message || data?.message || data?.hint || data?.data?.error || data?.data?.message
-  if (code === 'INVALID_API_KEY' || status === 401) return upstream || 'Akses Dirghi Studio milik server ditolak — hubungi admin.'
-  if (code === 'ACCOUNT_SUSPENDED' || status === 403) return upstream || 'Akun Dirghi Studio milik server ditangguhkan — hubungi admin.'
-  if (code === 'INSUFFICIENT_CREDITS' || status === 402) return upstream || 'Kredit Dirghi Studio milik server tidak cukup — hubungi admin.'
-  if (code === 'CONCURRENCY_LIMIT_REACHED' || status === 429) return 'Antrean Dirghi Studio penuh — coba lagi sebentar.'
-  if (code === 'TASK_NOT_FOUND' || status === 404) return 'Task Dirghi tidak ditemukan.'
-  return upstream || `Dirghi HTTP ${status}`
+  if (code === 'INVALID_API_KEY' || status === 401) return upstream || 'Akses ARKX Drghi milik server ditolak — hubungi admin.'
+  if (code === 'ACCOUNT_SUSPENDED' || status === 403) return upstream || 'Akun ARKX Drghi milik server ditangguhkan — hubungi admin.'
+  if (code === 'INSUFFICIENT_CREDITS' || status === 402) return upstream || 'Kredit ARKX Drghi milik server tidak cukup — hubungi admin.'
+  if (code === 'CONCURRENCY_LIMIT_REACHED' || status === 429) return 'Antrean ARKX Drghi penuh — coba lagi sebentar.'
+  if (code === 'TASK_NOT_FOUND' || status === 404) return 'Task ARKX Drghi tidak ditemukan.'
+  return upstream || `ARKX Drghi HTTP ${status}`
 }
 
 export interface DirghiSubmitResult {
@@ -248,9 +248,9 @@ export function parseDirghiSubmit(status: number, data: any): DirghiSubmitResult
     return { taskId: String(taskId) }
   }
   const code = data?.code || data?.data?.code ? String(data?.code || data?.data?.code) : undefined
-  // Dirghi bisa menolak dengan HTTP 200 + status error/success false. Itu
+  // ARKX Drghi bisa menolak dengan HTTP 200 + status error/success false. Itu
   // penolakan eksplisit sebelum task dibuat, jadi saldo aman di-refund dan
-  // pesan upstream (message/hint) harus tampil, bukan "Dirghi HTTP 200".
+  // pesan upstream (message/hint) harus tampil, bukan "ARKX Drghi HTTP 200".
   const ditolakEksplisit = data?.success === false || data?.data?.success === false ||
     ['error', 'failed', 'failure'].includes(statusText) || !!code
   const beforeTask = ditolakEksplisit ||
@@ -278,7 +278,7 @@ export async function submitDirghiGeneration(
       data = await res.json().catch(() => null)
     } catch (err: any) {
       // Ambiguous: task may exist. Caller must not blindly refund/retry.
-      throw new DirghiSubmitError(0, `Koneksi Dirghi terputus saat submit: ${err?.message || err}`, undefined, false)
+      throw new DirghiSubmitError(0, `Koneksi ARKX Drghi terputus saat submit: ${err?.message || err}`, undefined, false)
     }
     try {
       return parseDirghiSubmit(res.status, data)
@@ -319,12 +319,12 @@ export function parseDirghiStatus(data: any): DirghiStatusVerdict {
   if (status === 'failed') {
     const code = data?.code ? String(data.code) : undefined
     const messages: Record<string, string> = {
-      CONTENT_MODERATION_BLOCKED: 'Ditolak moderasi konten Dirghi — revisi prompt/media.',
-      FACE_NOT_DETECTED: 'Wajah tidak terdeteksi Dirghi — ganti foto yang lebih jelas.',
-      RENDER_TIMEOUT: 'Render Dirghi timeout.',
-      UPSTREAM_ENGINE_ERROR: 'Mesin render Dirghi gagal.',
+      CONTENT_MODERATION_BLOCKED: 'Ditolak moderasi konten ARKX Drghi — revisi prompt/media.',
+      FACE_NOT_DETECTED: 'Wajah tidak terdeteksi ARKX Drghi — ganti foto yang lebih jelas.',
+      RENDER_TIMEOUT: 'Render ARKX Drghi timeout.',
+      UPSTREAM_ENGINE_ERROR: 'Mesin render ARKX Drghi gagal.',
     }
-    return { kind: 'failed', code, message: (code && messages[code]) || data?.error || 'Job Dirghi gagal.' }
+    return { kind: 'failed', code, message: (code && messages[code]) || data?.error || 'Job ARKX Drghi gagal.' }
   }
   return { kind: 'unknown' }
 }
@@ -355,7 +355,7 @@ export async function pollDirghiStatus(taskId: string, opts: DirghiPollOptions =
     } catch (err: any) {
       if (opts.signal?.aborted) throw new Error('Dihentikan paksa lewat Settings (End Task)')
       transient++
-      opts.onLog?.(`Poll Dirghi #${attempt}: ${err?.message || 'koneksi terputus'}`, 'warn')
+      opts.onLog?.(`Poll ARKX Drghi #${attempt}: ${err?.message || 'koneksi terputus'}`, 'warn')
       if (transient >= 8) break
       continue
     }
@@ -364,7 +364,7 @@ export async function pollDirghiStatus(taskId: string, opts: DirghiPollOptions =
     }
     if (!res.ok) {
       transient++
-      opts.onLog?.(`Poll Dirghi #${attempt}: HTTP ${res.status}`, 'warn')
+      opts.onLog?.(`Poll ARKX Drghi #${attempt}: HTTP ${res.status}`, 'warn')
       if (transient >= 8) break
       continue
     }
@@ -385,10 +385,10 @@ export async function pollDirghiStatus(taskId: string, opts: DirghiPollOptions =
       }
       throw new DirghiJobFailed(taskId, verdict.message, verdict.code)
     }
-    opts.onStatus?.('Memproses di Dirghi Studio...', Math.min(95, 10 + attempt * 3))
-    if (attempt % 6 === 0) opts.onLog?.('⏳ Dirghi masih memproses...', 'debug')
+    opts.onStatus?.('Memproses di ARKX Drghi...', Math.min(95, 10 + attempt * 3))
+    if (attempt % 6 === 0) opts.onLog?.('⏳ ARKX Drghi masih memproses...', 'debug')
   }
-  throw new DirghiMonitoringInterrupted(taskId, `Pemantauan Dirghi terputus; job ${taskId} dapat dilanjutkan.`)
+  throw new DirghiMonitoringInterrupted(taskId, `Pemantauan ARKX Drghi terputus; job ${taskId} dapat dilanjutkan.`)
 }
 
 export interface DirghiGenerateOptions extends DirghiPayloadInput, DirghiPollOptions {
@@ -403,9 +403,9 @@ export async function generateWithDirghi(opts: DirghiGenerateOptions): Promise<s
   opts.onStatus?.(`Submit ${opts.spec.label}...`, 5)
   const submitted = await submitDirghiGeneration(payload, opts.chargeId)
   opts.onTaskId?.(submitted.taskId)
-  opts.onLog?.(`✅ Job Dirghi dibuat ✓ ${submitted.taskId}`, 'success')
+  opts.onLog?.(`✅ Job ARKX Drghi dibuat ✓ ${submitted.taskId}`, 'success')
   const result = await pollDirghiStatus(submitted.taskId, opts)
-  opts.onLog?.('✅ Video Dirghi selesai ✓', 'success')
+  opts.onLog?.('✅ Video ARKX Drghi selesai ✓', 'success')
   return result.url
 }
 

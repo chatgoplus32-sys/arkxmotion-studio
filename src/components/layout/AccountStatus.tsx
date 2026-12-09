@@ -10,11 +10,11 @@ import { cn } from '@/lib/utils'
 
 const WALLET_ROWS = [
   { key: 'createpulse', label: 'CreatePulse', href: '/topup/createpulse' },
-  { key: 'nexabot', label: 'NexaBot', href: '/topup/nexabot' },
-  { key: 'seavi', label: 'Seavi', href: '/topup/seavi' },
-  { key: 'posbot', label: 'PosBot', href: '/topup/posbot' },
+  { key: 'nexabot', label: 'ARKX Nxbot', href: '/topup/nexabot' },
+  { key: 'seavi', label: 'ARKX SV labs', href: '/topup/seavi' },
+  { key: 'posbot', label: 'ARKX PSbot', href: '/topup/posbot' },
   { key: 'kie', label: 'Kie AI', href: '/topup/kie' },
-  { key: 'dirghi', label: 'Dirghi Studio', href: '/topup/dirghi' },
+  { key: 'dirghi', label: 'ARKX Drghi', href: '/topup/dirghi' },
   { key: 'universeai', label: 'ARKX Studio', href: '/topup/universeai' },
 ] as const
 
@@ -335,7 +335,7 @@ export function AccountStatus() {
                 {loading
                   ? 'Memuat saldo…'
                   : allKnown
-                    ? `Seavi dihitung ${formatRp(wallets.tokenPrice)}/token`
+                    ? `ARKX SV labs dihitung ${formatRp(wallets.tokenPrice)}/token`
                     : 'Sebagian saldo belum termuat'}
               </p>
             </div>

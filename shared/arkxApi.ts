@@ -3,10 +3,10 @@
 // (/api/v1/*) semuanya membaca katalog ini lewat endpoint
 // GET /api/arkx-api/catalogue. Harga reseller khusus portal ini
 // (keputusan James 2026-12-06): Motion Control Standard Rp1.500/generate,
-// Pro Rp2.500/generate, Omni Flash NexaBot Rp500/generate. Fitur NexaBot
+// Pro Rp2.500/generate, Omni Flash ARKX Nxbot Rp500/generate. Fitur ARKX Nxbot
 // lain mengikuti harga katalog member ARKX yang berlaku (default
 // Rp150/generate, ElevenLabs Rp30/generate) dan dihitung server. Paket
-// unlimited NexaBot reseller Rp25.000/7 hari mencakup semua fitur NexaBot,
+// unlimited ARKX Nxbot reseller Rp25.000/7 hari mencakup semua fitur ARKX Nxbot,
 // bukan Motion Control.
 
 export const ARKX_API_MIN_TOPUP = 10000
@@ -27,17 +27,17 @@ export const ARKX_API_OMNI_FLASH_PRICE = 500
 export const ARKX_API_OMNI_FLASH_MODES = ['t2v', 'sfv', 'i2v', 'r2v', 'extend'] as const
 export type ArkxApiOmniFlashMode = (typeof ARKX_API_OMNI_FLASH_MODES)[number]
 export const ARKX_API_OMNI_LAMA_MODES = ['t2v', 'sfv'] as const
-/** Paket unlimited semua fitur NexaBot untuk reseller (bukan Motion Control). */
+/** Paket unlimited semua fitur ARKX Nxbot untuk reseller (bukan Motion Control). */
 export const ARKX_API_NEXABOT_UNLIMITED_PRICE = 25000
 export const ARKX_API_NEXABOT_UNLIMITED_DAYS = 7
-/** Model gambar premium NexaBot yang didukung server ARKX (/api/v1/image). */
+/** Model gambar premium ARKX Nxbot yang didukung server ARKX (/api/v1/image). */
 export const ARKX_API_NEXABOT_IMAGE_MODELS = [
   'nano_banana_2', 'nano_banana_2_lite', 'nano_banana_pro', 'nano_banana',
   'nano_banana_pro_2_1',
   'gpt_image_2', 'gpt_image_2_5_flare', 'gpt_image_2_5_sunburst',
   'mai_image_26_flash', 'mai_image_26', 'mai_image_25', 'mai_image_25_pro',
 ] as const
-/** Voice TTS NexaBot (mode tts) yang dikenal ARKX. */
+/** Voice TTS ARKX Nxbot (mode tts) yang dikenal ARKX. */
 export const ARKX_API_NEXABOT_TTS_VOICES = [
   'Achernar', 'Achird', 'Algenib', 'Algieba', 'Alnilam', 'Aoede', 'Autonoe',
   'Callirrhoe', 'Charon', 'Despina', 'Enceladus', 'Erinome', 'Fenrir', 'Gacrux',
@@ -52,7 +52,7 @@ export const ARKX_API_ELEVENLABS_MODELS = [
 export interface ArkxApiModel {
   id: string
   label: string
-  category: 'Motion Control' | 'NexaBot Video' | 'NexaBot Gambar' | 'NexaBot Audio' | 'NexaBot Voice'
+  category: 'Motion Control' | 'ARKX Nxbot Video' | 'ARKX Nxbot Gambar' | 'ARKX Nxbot Audio' | 'ARKX Nxbot Voice'
   provider: 'dirghi' | 'nexabot'
   kind: 'video' | 'image' | 'audio' | 'voice'
   resolution: string
@@ -62,7 +62,7 @@ export interface ArkxApiModel {
   modes?: readonly string[]
   /** Pilihan sub-model/voice yang diterima, bila ada. */
   options?: readonly string[]
-  /** Harga dasar Rupiah per generate; fitur NexaBot non-Omni dihitung server dari harga member berlaku. */
+  /** Harga dasar Rupiah per generate; fitur ARKX Nxbot non-Omni dihitung server dari harga member berlaku. */
   basePrice: number
   status: 'ready'
 }
@@ -118,8 +118,8 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
   },
   {
     id: 'omni_flash',
-    label: 'Omni Flash 1.2 (NexaBot)',
-    category: 'NexaBot Video',
+    label: 'Omni Flash 1.2 (ARKX Nxbot)',
+    category: 'ARKX Nxbot Video',
     provider: 'nexabot',
     kind: 'video',
     resolution: '720p/1080p',
@@ -133,8 +133,8 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
   },
   {
     id: 'omni_lama',
-    label: 'Omni Lama 10s (NexaBot)',
-    category: 'NexaBot Video',
+    label: 'Omni Lama 10s (ARKX Nxbot)',
+    category: 'ARKX Nxbot Video',
     provider: 'nexabot',
     kind: 'video',
     resolution: '720p/1080p',
@@ -146,8 +146,8 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
   },
   {
     id: 'nexabot_image',
-    label: 'Image Generator Premium (NexaBot)',
-    category: 'NexaBot Gambar',
+    label: 'Image Generator Premium (ARKX Nxbot)',
+    category: 'ARKX Nxbot Gambar',
     provider: 'nexabot',
     kind: 'image',
     resolution: '0.5K-4K (model tertentu)',
@@ -159,8 +159,8 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
   },
   {
     id: 'nexabot_gpt_image',
-    label: 'GPT Image (NexaBot)',
-    category: 'NexaBot Gambar',
+    label: 'GPT Image (ARKX Nxbot)',
+    category: 'ARKX Nxbot Gambar',
     provider: 'nexabot',
     kind: 'image',
     resolution: '-',
@@ -171,8 +171,8 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
   },
   {
     id: 'nexabot_music',
-    label: 'Music Generator (NexaBot)',
-    category: 'NexaBot Audio',
+    label: 'Music Generator (ARKX Nxbot)',
+    category: 'ARKX Nxbot Audio',
     provider: 'nexabot',
     kind: 'audio',
     resolution: '-',
@@ -184,8 +184,8 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
   },
   {
     id: 'nexabot_tts',
-    label: 'Voice Over / TTS (NexaBot)',
-    category: 'NexaBot Audio',
+    label: 'Voice Over / TTS (ARKX Nxbot)',
+    category: 'ARKX Nxbot Audio',
     provider: 'nexabot',
     kind: 'audio',
     resolution: '-',
@@ -198,8 +198,8 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
   },
   {
     id: 'nexabot_elevenlabs',
-    label: 'ElevenLabs TTS (NexaBot)',
-    category: 'NexaBot Voice',
+    label: 'ElevenLabs TTS (ARKX Nxbot)',
+    category: 'ARKX Nxbot Voice',
     provider: 'nexabot',
     kind: 'audio',
     resolution: '-',
@@ -211,8 +211,8 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
   },
   {
     id: 'nexabot_voice_clone',
-    label: 'Clone Voice (NexaBot)',
-    category: 'NexaBot Voice',
+    label: 'Clone Voice (ARKX Nxbot)',
+    category: 'ARKX Nxbot Voice',
     provider: 'nexabot',
     kind: 'voice',
     resolution: '-',
