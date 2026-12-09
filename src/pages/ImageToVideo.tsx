@@ -4118,7 +4118,7 @@ export default function ImageToVideoPage() {
             ) : isUniverseAi ? (
               <Section
                 title="🖼️ Media Input ARKX Studio"
-                sub={`${universeAiParsed?.mode.label || 'Video'} · ${universeAiImageMax === 0 ? 'tanpa foto' : `${universeAiImageMin}-${universeAiImageMax} foto`} · saldo ${formatRp(universeAiWallet?.balance ?? 0)}`}
+                sub={`${universeAiParsed?.mode.label || 'Video'} · ${universeAiImageMax === 0 ? 'tanpa foto' : `${universeAiImageMin}-${universeAiImageMax} foto`}${universeAiVideoRequired ? ' · video wajib 1' : universeAiVideoOptional ? ' · video opsional maks 1' : ''}${universeAiAudioRequired ? ' · audio wajib 1' : universeAiAudioOptional ? ' · audio opsional maks 1' : ''} · saldo ${formatRp(universeAiWallet?.balance ?? 0)}`}
               >
                 {universeAiImageMax > 0 ? (
                   <>
