@@ -579,6 +579,12 @@ export default function ImageToVideoPage() {
   const universeAiVideoOptional = universeAiParsed?.mode.video === 'optional'
   const universeAiVideoMax = universeAiVideoRequired || universeAiVideoOptional ? 1 : 0
   const universeAiAudioRequired = universeAiParsed?.mode.audio === 'required'
+  // Dashboard API selalu menampilkan zona video/audio yang didukung model
+  // (semua mode) — mode lain yang menerima video/audio dipakai untuk
+  // tombol pindah mode saat mode aktif tidak menerimanya.
+  const universeAiVideoModeLain = universeAiParsed?.spec.modes.find((m) => m.video === 'required' && m.value !== universeAiParsed.mode.value)
+    || universeAiParsed?.spec.modes.find((m) => m.video === 'optional' && m.value !== universeAiParsed.mode.value)
+  const universeAiAudioModeLain = universeAiParsed?.spec.modes.find((m) => m.audio && m.value !== universeAiParsed.mode.value)
   const universeAiAudioOptional = universeAiParsed?.mode.audio === 'optional'
   const universeAiAudioMax = universeAiAudioRequired || universeAiAudioOptional ? 1 : 0
   const universeAiVideoUrls = refFiles.flatMap((f, i) => f.type.startsWith('video/') ? [refUrls[i]] : [])
@@ -4185,6 +4191,20 @@ export default function ImageToVideoPage() {
                     )}
                   </div>
                 )}
+                {universeAiVideoMax === 0 && universeAiVideoModeLain && (
+                  <div className="mt-3 rounded-xl border border-dashed border-border/60 bg-card/20 px-4 py-3 text-center opacity-70">
+                    <div className="text-[11px] text-muted-foreground">
+                      🎬 Video Referensi — tidak dipakai di mode {universeAiParsed?.mode.label}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setModel(`ua:${universeAiParsed!.spec.id}:${universeAiVideoModeLain.value}`)}
+                      className="mt-1.5 text-[11px] font-medium text-primary hover:underline"
+                    >
+                      Pindah ke mode {universeAiVideoModeLain.label} untuk memakai video referensi →
+                    </button>
+                  </div>
+                )}
                 {universeAiAudioMax > 0 && (
                   <div className="mt-3">
                     <input ref={universeAiAudioInputRef} type="file" accept="audio/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setUniverseAiAudioFile(f); e.target.value = '' }} />
@@ -4207,6 +4227,20 @@ export default function ImageToVideoPage() {
                         <div><div className="text-sm">Tap untuk upload <b>audio referensi</b></div><div className="text-[11px] text-muted-foreground">MP3 / WAV / M4A · maks 1 file</div></div>
                       </button>
                     )}
+                  </div>
+                )}
+                {universeAiAudioMax === 0 && universeAiAudioModeLain && (
+                  <div className="mt-3 rounded-xl border border-dashed border-border/60 bg-card/20 px-4 py-3 text-center opacity-70">
+                    <div className="text-[11px] text-muted-foreground">
+                      🎵 Audio Referensi — tidak dipakai di mode {universeAiParsed?.mode.label}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setModel(`ua:${universeAiParsed!.spec.id}:${universeAiAudioModeLain.value}`)}
+                      className="mt-1.5 text-[11px] font-medium text-primary hover:underline"
+                    >
+                      Pindah ke mode {universeAiAudioModeLain.label} untuk memakai audio referensi →
+                    </button>
                   </div>
                 )}
                 <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
