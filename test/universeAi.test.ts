@@ -294,14 +294,14 @@ test('buildUniverseAiPayload motion: tanpa prompt/aspect, video wajib', () => {
   assert.equal(upBuilt.payload.resolution, '4K')
 })
 
-test('payload gambar: nano banana tanpa resolusi/durasi, GPT Image per resolusi', () => {
-  const nano = getUniverseAiParsed('ua:hq_nano_banana_21:image')!
+test('payload gambar: seedream tanpa resolusi/durasi, GPT Image per resolusi', () => {
+  const nano = getUniverseAiParsed('ua:hq_seedream_5_pro:image')!
   const nanoBuilt = buildUniverseAiPayload(nano, {
     prompt: 'kucing oranye di jendela', aspectRatio: '16:9',
     imageUrls: ['https://x.test/ref.jpg'],
   })
   assert.equal(nanoBuilt.price, 585)
-  assert.equal(nanoBuilt.comboKey, 'hq_nano_banana_21|image||')
+  assert.equal(nanoBuilt.comboKey, 'hq_seedream_5_pro|image||')
   assert.equal('resolution' in nanoBuilt.payload, false)
   assert.equal('duration' in nanoBuilt.payload, false)
   assert.equal(nanoBuilt.payload.aspect, '16:9')
@@ -395,9 +395,9 @@ test('HappyWAN harga per detik sesuai rumus docs + payload mode edit', () => {
   assert.equal(i2vBuilt.payload.audio, 'https://x.test/lagu.mp3')
 })
 
-test('entri Motion Control: 11 model, semua mode Motion Control, termurah Rp1.800', () => {
+test('entri Motion Control: 13 model, semua mode Motion Control, termurah Rp1.800', () => {
   const motion = universeAiMotionCatalogEntries()
-  assert.equal(motion.length, 11)
+  assert.equal(motion.length, 13)
   assert.ok(motion.every((e) => e.mode === 'image-to-video'))
   assert.equal(Math.min(...motion.map((e) => e.minPrice)), 1800)
   assert.ok(motion.some((e) => e.apiModel === 'kling_mc_26_std'))
