@@ -33,6 +33,8 @@ export function getUniverseAiParsed(value: string | undefined): UniverseAiParsed
 export interface UniverseAiPayloadInput {
   prompt?: string
   imageUrls?: string[]
+  /** Link video referensi (mode video-to-video/motion/r2v/extend/upscale). */
+  videoUrl?: string
   aspectRatio?: string
   /** Durasi numerik pilihan UI (detik) — dicocokkan ke combo katalog. */
   duration?: number
@@ -60,8 +62,16 @@ export function buildUniverseAiPayload(parsed: UniverseAiParsed, input: Universe
   if (images.length < mode.minImages || images.length > mode.maxImages) {
     throw new Error(`${spec.name} mode ${mode.label} membutuhkan ${mode.minImages}-${mode.maxImages} foto (diterima ${images.length})`)
   }
-  const aspect = input.aspectRatio || spec.defaults.aspect
-  if (!spec.aspects.includes(aspect)) {
+  const video = (input.videoUrl || '').trim()
+  if (mode.video === 'required' && !video) {
+    throw new Error(`${spec.name} mode ${mode.label} membutuhkan 1 video referensi`)
+  }
+  if (mode.video == null && video) {
+    throw new Error(`${spec.name} mode ${mode.label} tidak menerima video referensi`)
+  }
+  const aspectAutoOnlyPre = spec.aspects.length === 1 && spec.aspects[0] === 'auto'
+  const aspect = aspectAutoOnlyPre ? 'auto' : (input.aspectRatio || spec.defaults.aspect)
+  if (!aspectAutoOnlyPre && !spec.aspects.includes(aspect)) {
     throw new Error(`Aspek ${aspect} tidak didukung ${spec.name} (pilihan: ${spec.aspects.join(', ')})`)
   }
 
@@ -83,11 +93,12 @@ export function buildUniverseAiPayload(parsed: UniverseAiParsed, input: Universe
   const payload: Record<string, unknown> = {
     model: spec.id,
     mode: mode.value,
-    prompt,
     resolution: combo.resolution,
-    aspect,
   }
+  if (prompt) payload.prompt = prompt
+  if (!aspectAutoOnlyPre) payload.aspect = aspect
   if (images.length) payload.images = images
+  if (video) payload.video = video
   if (spec.sendDuration) payload.duration = combo.duration
 
   return {

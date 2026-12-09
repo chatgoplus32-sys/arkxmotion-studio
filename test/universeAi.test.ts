@@ -100,7 +100,7 @@ test('katalog: semua entri punya combo harga, parse combo & harga server sinkron
   assert.equal(getUniverseAiPrice('omni_flash_i2v', 't2v', '15 detik', '720p'), 540)
   assert.equal(getUniverseAiPrice('muse_ai', 'image-to-video', '10 detik', '720p'), 180)
   assert.equal(getUniverseAiPrice('seedance_pro_video', 'image-to-video', '15', '720p'), 21600)
-  assert.equal(getUniverseAiPrice('seedance_pro_video', 'video-to-video', '15', '720p'), null)
+  assert.equal(getUniverseAiPrice('seedance_pro_video', 'video-to-video', '15', '720p'), 39600)
   const combo = universeAiComboKey('seedance_flash_plus', 'image-to-video', '30', '720p')
   assert.deepEqual(parseUniverseAiComboKey(combo), {
     apiModel: 'seedance_flash_plus', mode: 'image-to-video', duration: '30', resolution: '720p', price: 24750,
@@ -155,10 +155,34 @@ test('validateUniverseAiPayload server: default resolusi, tolak mode di luar MVP
     assert.equal(ok.value.payload.resolution, '720p')
     assert.equal(ok.value.comboKey, 'seedance_official|text-to-video|15|720p')
   }
-  const v2v = validateUniverseAiPayload({
+  const v2vNoVideo = validateUniverseAiPayload({
     model: 'seedance_pro_video', mode: 'video-to-video', prompt: 'x', duration: '15', resolution: '720p', aspect: '9:16',
   })
-  assert.equal(v2v.ok, false)
+  assert.equal(v2vNoVideo.ok, false)
+  const v2v = validateUniverseAiPayload({
+    model: 'seedance_pro_video', mode: 'video-to-video', prompt: 'x', duration: '15', resolution: '720p', aspect: '9:16',
+    video: 'https://x.test/ref.mp4',
+  })
+  assert.equal(v2v.ok, true)
+  if (v2v.ok) {
+    assert.equal(v2v.value.payload.video, 'https://x.test/ref.mp4')
+    assert.equal(v2v.value.comboKey, 'seedance_pro_video|video-to-video|15|720p')
+  }
+  // Motion control: prompt opsional, aspect auto tidak dikirim, video wajib.
+  const motion = validateUniverseAiPayload({
+    model: 'kling_mc_26_std', mode: 'image-to-video', aspect: '9:16',
+    images: ['https://x.test/karakter.jpg'], video: 'https://x.test/gerakan.mp4',
+  })
+  assert.equal(motion.ok, true)
+  if (motion.ok) {
+    assert.equal('aspect' in motion.value.payload, false)
+    assert.equal('prompt' in motion.value.payload, false)
+    assert.equal(motion.value.comboKey, 'kling_mc_26_std|image-to-video|Ikut video (maks 30 detik)|720p')
+  }
+  const motionNoVideo = validateUniverseAiPayload({
+    model: 'kling_mc_26_std', mode: 'image-to-video', images: ['https://x.test/karakter.jpg'],
+  })
+  assert.equal(motionNoVideo.ok, false)
   const tooMany = validateUniverseAiPayload({
     model: 'muse_ai', mode: 'image-to-video', prompt: 'x', aspect: '9:16',
     images: ['a', 'b', 'c', 'd', 'e'].map((c) => `https://x.test/${c}.jpg`),
@@ -176,7 +200,7 @@ test('wallet: deduct per combo, combo asing ditolak, topup terdaftar di QRIS', a
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
   const bad = await fetch(`${base}/api/universeai-wallet/deduct`, {
     method: 'POST', headers,
-    body: JSON.stringify({ model: 'seedance_pro_video|video-to-video|15|720p', quantity: 1 }),
+    body: JSON.stringify({ model: 'seedance_pro_video|video-to-video|15|1080p', quantity: 1 }),
   })
   assert.equal(bad.status, 400)
 
@@ -247,6 +271,26 @@ test('queueWorker memetakan status task ARKX Studio', () => {
   assert.equal(petakanStatusUniverseAi({ status: 'failed', error: 'brok' }).keadaan, 'gagal')
   assert.equal(petakanStatusUniverseAi({ status: 'processing' }).keadaan, 'berjalan')
   assert.equal(petakanStatusUniverseAi(null).keadaan, 'sementara')
+})
+
+test('buildUniverseAiPayload motion: tanpa prompt/aspect, video wajib', () => {
+  const parsed = getUniverseAiParsed('ua:kling_mc_26_std:image-to-video')!
+  const built = buildUniverseAiPayload(parsed, {
+    imageUrls: ['https://x.test/karakter.jpg'], videoUrl: 'https://x.test/gerakan.mp4', aspectRatio: '9:16',
+  })
+  assert.equal(built.price, 1800)
+  assert.equal(built.comboKey, 'kling_mc_26_std|image-to-video|Ikut video (maks 30 detik)|720p')
+  assert.equal(built.payload.video, 'https://x.test/gerakan.mp4')
+  assert.equal('aspect' in built.payload, false)
+  assert.throws(
+    () => buildUniverseAiPayload(parsed, { imageUrls: ['https://x.test/karakter.jpg'] }),
+    /membutuhkan 1 video referensi/,
+  )
+  // Upscale: tanpa foto/prompt, video saja.
+  const upside = getUniverseAiParsed('ua:video_upscale:upscale')!
+  const upBuilt = buildUniverseAiPayload(upside, { videoUrl: 'https://x.test/v.mp4', resolution: '4K' })
+  assert.equal(upBuilt.price, 3600)
+  assert.equal(upBuilt.payload.resolution, '4K')
 })
 
 test('katalog client & server tidak drift dari spec bersama', () => {
