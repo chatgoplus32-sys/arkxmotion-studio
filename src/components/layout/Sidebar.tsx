@@ -90,7 +90,7 @@ const createNav: NavItem[] = [
   { label: 'Virtual Try-On', href: '/generate/virtual-tryon', icon: <Shirt className="h-4 w-4" /> },
   { label: 'Travel Photo', href: '/generate/travel-photo', icon: <Globe className="h-4 w-4" /> },
   { label: 'Auto Content', href: '/generate/auto-content', icon: <LayoutGrid className="h-4 w-4" /> },
-  { label: 'Clipper', href: '/tools/clipper', icon: <Scissors className="h-4 w-4" /> },
+  { label: 'Clipping', href: '/tools/clipper', icon: <Scissors className="h-4 w-4" /> },
 ]
 
 const audioNav: NavItem[] = [
