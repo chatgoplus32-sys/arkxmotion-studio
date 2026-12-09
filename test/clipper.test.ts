@@ -18,7 +18,7 @@ import {
   CLIPPER_TOPUP_MAX,
   CLIPPER_UNLIMITED_DAILY,
 } from '../shared/pricing.js'
-import { normalizeStringList } from '../src/lib/clipper.js'
+import { normalizeStringList, pickRenderOptions } from '../src/lib/clipper.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DB_PATH = path.join(__dirname, '..', 'data', 'test-clipper.db')
@@ -297,18 +297,19 @@ test('POST /renders: opsi render (layout/aspect/captions/captionStyle/hook/trim)
     token: userToken,
     body: {
       planId: 'p_1', candidateId: 'c1',
-      layout: 'face-tracking', aspect: '9:16', captions: true, captionStyle: 'bangers',
-      hook: 'Momen paling lucu!', startSeconds: 12, endSeconds: 45,
+      layout: 'face', aspect: '9:16', captions: true,
+      captionStyle: { preset: 'hormozi', effect: 'kinetic' },
+      hook: { enabled: true, style: 'boom', seconds: 3 }, startSeconds: 12, endSeconds: 45,
     },
   })
   assert.equal(res.status, 202)
   assert.equal(res.body.charged, CLIPPER_CLIP_PRICE)
   const sent = JSON.parse(String(calls[0].body))
-  assert.equal(sent.layout, 'face-tracking')
+  assert.equal(sent.layout, 'face')
   assert.equal(sent.aspect, '9:16')
   assert.equal(sent.captions, true)
-  assert.equal(sent.captionStyle, 'bangers')
-  assert.equal(sent.hook, 'Momen paling lucu!')
+  assert.deepEqual(sent.captionStyle, { preset: 'hormozi', effect: 'kinetic' })
+  assert.deepEqual(sent.hook, { enabled: true, style: 'boom', seconds: 3 })
   assert.equal(sent.startSeconds, 12)
   assert.equal(sent.endSeconds, 45)
   assert.equal(getBalance(), 50000 - CLIPPER_CLIP_PRICE)
@@ -323,13 +324,14 @@ test('POST /renders/batch: opsi render diteruskan ke upstream', async () => {
   }, 202)
   const res = await api('POST', '/api/public/clipper/renders/batch', {
     token: userToken,
-    body: { planId: 'p_1', candidateIds: ['c1'], layout: 'center', captions: false, captionStyle: 'minimal' },
+    body: { planId: 'p_1', candidateIds: ['c1'], layout: 'split', captions: false, captionStyle: 'clean', aspect: '1:1' },
   })
   assert.equal(res.status, 202)
   const sent = JSON.parse(String(calls[0].body))
-  assert.equal(sent.layout, 'center')
+  assert.equal(sent.layout, 'split')
+  assert.equal(sent.aspect, '1:1')
   assert.equal(sent.captions, false)
-  assert.equal(sent.captionStyle, 'minimal')
+  assert.equal(sent.captionStyle, 'clean')
 })
 
 test('GET /plans dan GET /renders: riwayat diteruskan dari upstream', async () => {
@@ -544,4 +546,25 @@ test('admin render gagal → refund server tidak mengkredit saldo member', async
 test('relay butuh login', async () => {
   const res = await api('POST', '/api/public/clipper/plans', { body: PLAN_BODY })
   assert.equal(res.status, 401)
+})
+
+test('pickRenderOptions: enum API diteruskan, field kosong dibuang, hook/effects/background objek utuh', () => {
+  assert.deepEqual(pickRenderOptions(undefined), {})
+  assert.deepEqual(pickRenderOptions({}), {})
+  const picked = pickRenderOptions({
+    layout: 'face', aspect: '1:1', captions: false,
+    captionStyle: { preset: 'hormozi', effect: 'kinetic' },
+    hook: { enabled: true, style: 'boom', seconds: 3 },
+    effects: { mode: 'emoji', intensity: 'high', animation: 'pop' },
+    background: { mode: 'color', color: '#112233' },
+    contentType: 'podcast',
+  })
+  assert.equal(picked.layout, 'face')
+  assert.equal(picked.aspect, '1:1')
+  assert.equal(picked.captions, false)
+  assert.deepEqual(picked.captionStyle, { preset: 'hormozi', effect: 'kinetic' })
+  assert.deepEqual(picked.hook, { enabled: true, style: 'boom', seconds: 3 })
+  assert.deepEqual(picked.effects, { mode: 'emoji', intensity: 'high', animation: 'pop' })
+  assert.deepEqual(picked.background, { mode: 'color', color: '#112233' })
+  assert.equal(picked.contentType, 'podcast')
 })

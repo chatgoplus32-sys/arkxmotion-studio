@@ -11,7 +11,7 @@ import { formatRp } from '@/lib/payment'
 import { useAuthStore } from '@/stores/authStore'
 import {
   analyzeClipperVideo, getClipperPlan, listClipperPlans, listClipperRenders,
-  pollClipperPlan, renderClipperClip, renderClipperBatch,
+  pollClipperPlan, renderClipperClip, renderClipperBatch, fetchClipperThumbnail,
   pollClipperRender, clipperErrorMessage, clipperDownloadUrl, ClipperApiError,
   normalizeStringList,
   type ClipperPlan, type ClipperCandidate, type ClipperRender, type ClipperRenderOptions,
@@ -19,34 +19,85 @@ import {
 import { useClipperWallet, formatClipperWib } from '@/lib/clipperWallet'
 import { startGenerationTask, removeActiveTask, getGenerationSignal } from '@/lib/backgroundTasks'
 
+// Enum contentType resmi Cuplik API (docs: auto|podcast|standup|gaming|vlog|tutorial|news|music).
 const CONTENT_TYPES = [
   { value: '', label: 'Otomatis (deteksi AI)' },
   { value: 'podcast', label: 'Podcast / Talkshow' },
-  { value: 'education', label: 'Edukasi' },
+  { value: 'standup', label: 'Stand-up Comedy' },
   { value: 'gaming', label: 'Gaming' },
-  { value: 'business', label: 'Bisnis' },
-  { value: 'comedy', label: 'Komedi' },
-  { value: 'kajian', label: 'Kajian' },
-  { value: 'technology', label: 'Teknologi' },
-  { value: 'culinary', label: 'Kuliner' },
-  { value: 'automotive', label: 'Otomotif' },
-  { value: 'entertainment', label: 'Hiburan' },
   { value: 'vlog', label: 'Vlog' },
-  { value: 'product', label: 'Produk / Review' },
+  { value: 'tutorial', label: 'Tutorial / Edukasi' },
+  { value: 'news', label: 'Berita' },
+  { value: 'music', label: 'Musik' },
 ]
 
-/** Pilihan render 9:16 — diteruskan ke upstream lewat relay (lihat RENDER_FIELDS). */
+/** Layout render — enum resmi Cuplik API: auto|face|split|screencast. */
 const FRAMING_OPTIONS = [
-  { value: '', label: 'Otomatis' },
-  { value: 'face-tracking', label: 'Face-tracking' },
-  { value: 'center', label: 'Tengah (Center)' },
+  { value: '', label: 'Otomatis (AI per adegan)' },
+  { value: 'face', label: 'Wajah di tengah (Face)' },
+  { value: 'split', label: 'Split (dua layar)' },
+  { value: 'screencast', label: 'Screencast' },
 ]
 
+const ASPECT_OPTIONS = [
+  { value: '9:16', label: 'Vertikal 9:16 (Shorts/TikTok/Reels)' },
+  { value: '1:1', label: 'Kotak 1:1 (Feed)' },
+  { value: '16:9', label: 'Lanskap 16:9 (YouTube)' },
+]
+
+// Preset captionStyle resmi API (docs): default, hormozi, pill, lime, oneword,
+// cine, clean, komik, bebas, heboh, gamer, hype, ketik, gelombang, warna,
+// balik, editorial, kinetik, naik.
 const CAPTION_STYLE_OPTIONS = [
-  { value: '', label: 'Otomatis' },
-  { value: 'bold', label: 'Tebal (Bold)' },
-  { value: 'minimal', label: 'Minimal' },
-  { value: 'bangers', label: 'Bangers' },
+  { value: '', label: 'Otomatis (default)' },
+  { value: 'default', label: 'Default' },
+  { value: 'hormozi', label: 'Hormozi' },
+  { value: 'pill', label: 'Pill' },
+  { value: 'lime', label: 'Lime' },
+  { value: 'oneword', label: 'One Word' },
+  { value: 'cine', label: 'Cine' },
+  { value: 'clean', label: 'Clean' },
+  { value: 'komik', label: 'Komik' },
+  { value: 'bebas', label: 'Bebas' },
+  { value: 'heboh', label: 'Heboh' },
+  { value: 'gamer', label: 'Gamer' },
+  { value: 'hype', label: 'Hype' },
+  { value: 'ketik', label: 'Ketik' },
+  { value: 'gelombang', label: 'Gelombang' },
+  { value: 'warna', label: 'Warna' },
+  { value: 'balik', label: 'Balik' },
+  { value: 'editorial', label: 'Editorial' },
+  { value: 'kinetik', label: 'Kinetik' },
+  { value: 'naik', label: 'Naik' },
+]
+
+const CAPTION_EFFECT_OPTIONS = [
+  { value: '', label: 'Ikuti preset' },
+  ...['karaoke', 'pop', 'highlight', 'glow', 'oneword', 'none', 'reveal', 'rise', 'bounce', 'slide', 'typewriter', 'shake', 'zoom', 'wave', 'behind', 'kinetic', 'scatter', 'neon', 'colorpop', 'emoji'].map((v) => ({ value: v, label: v })),
+]
+
+const HOOK_STYLE_OPTIONS = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'boom', label: 'Boom' },
+  { value: 'stamp', label: 'Stamp' },
+  { value: 'bw', label: 'Hitam-putih (BW)' },
+  { value: 'zoom', label: 'Zoom' },
+  { value: 'glitch', label: 'Glitch' },
+  { value: 'rewind', label: 'Rewind' },
+]
+
+const EFFECTS_MODE_OPTIONS = [
+  { value: 'off', label: 'Mati (Off)' },
+  { value: 'emoji', label: 'Emoji' },
+  { value: 'ai_image', label: 'Gambar AI' },
+  { value: 'mix', label: 'Campuran (Mix)' },
+]
+
+const BACKGROUND_MODE_OPTIONS = [
+  { value: 'original', label: 'Original' },
+  { value: 'blur', label: 'Blur' },
+  { value: 'color', label: 'Warna solid' },
+  { value: 'ai', label: 'AI (prompt)' },
 ]
 
 function formatClock(seconds: number | undefined): string {
@@ -245,7 +296,29 @@ function CandidateCard({
   )
 }
 
-function RenderResultCard({ render, onRecreate }: { render: ClipperRender; onRecreate: (candidateId: string) => void }) {
+function RenderResultCard({ render, token, onRecreate }: { render: ClipperRender; token: string | null; onRecreate: (candidateId: string) => void }) {
+  const [thumbUrl, setThumbUrl] = useState<string | null>(null)
+  const [thumbLoading, setThumbLoading] = useState(false)
+  const [thumbError, setThumbError] = useState<string | null>(null)
+  const buatCover = async () => {
+    if (!token) return
+    setThumbLoading(true)
+    setThumbError(null)
+    try {
+      const aspect = render.width && render.height
+        ? render.width > render.height ? '16:9' : render.width < render.height ? '9:16' : '1:1'
+        : '9:16'
+      const url = await fetchClipperThumbnail(token, render.id, {
+        aspect,
+        text: render.title?.slice(0, 60) || undefined,
+      })
+      setThumbUrl(url)
+    } catch (err) {
+      setThumbError(clipperErrorMessage(err))
+    } finally {
+      setThumbLoading(false)
+    }
+  }
   if (render.status === 'failed') {
     return (
       <div role="status" aria-live="polite" className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
@@ -305,7 +378,21 @@ function RenderResultCard({ render, onRecreate }: { render: ClipperRender; onRec
           {render.expiresAt && (
             <span className="text-[11px] text-muted-foreground">Link berlaku s/d {formatClipperWib(render.expiresAt, true)} WIB</span>
           )}
+          {token && (
+            <Button size="sm" variant="outline" onClick={buatCover} disabled={thumbLoading} className="min-h-[40px]">
+              {thumbLoading ? 'Membuat cover…' : '🖼️ Buat Cover AI'}
+            </Button>
+          )}
         </div>
+        {thumbError && <p className="mt-2 text-[11px] text-destructive">{thumbError}</p>}
+        {thumbUrl && (
+          <div className="mt-3">
+            <img src={thumbUrl} alt={`Cover AI ${render.title || 'klip'}`} className="max-h-[320px] w-full rounded-xl border border-border object-contain bg-black" />
+            <a href={thumbUrl} download={`cover-${render.id}.jpg`} className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+              <Download className="h-3.5 w-3.5" /> Unduh Cover (JPG)
+            </a>
+          </div>
+        )}
       </div>
     )
   }
@@ -336,8 +423,20 @@ export default function ClipperToolPage() {
   const [categories, setCategories] = useState('')
   const [topic, setTopic] = useState('')
   const [framing, setFraming] = useState('')
+  const [aspect, setAspect] = useState('9:16')
   const [captionStyle, setCaptionStyle] = useState('')
+  const [captionEffect, setCaptionEffect] = useState('')
   const [captionsOn, setCaptionsOn] = useState(true)
+  const [hookOn, setHookOn] = useState(false)
+  const [hookStyle, setHookStyle] = useState('auto')
+  const [hookSeconds, setHookSeconds] = useState(3)
+  const [effectsMode, setEffectsMode] = useState('off')
+  const [effectsIntensity, setEffectsIntensity] = useState('medium')
+  const [effectsAnimation, setEffectsAnimation] = useState('auto')
+  const [bgMode, setBgMode] = useState('original')
+  const [bgColor, setBgColor] = useState('#000000')
+  const [bgPrompt, setBgPrompt] = useState('')
+  const [renderContentType, setRenderContentType] = useState('')
   const [planSourceUrl, setPlanSourceUrl] = useState('')
 
   const [historyPlans, setHistoryPlans] = useState<ClipperPlan[]>([])
@@ -379,17 +478,28 @@ export default function ClipperToolPage() {
 
   useEffect(() => { void loadHistory() }, [loadHistory])
 
-  /** Opsi render global (dipilih sebelum render) + hook kandidat. */
-  const baseRenderOptions = useCallback(
-    (hook?: string): ClipperRenderOptions => ({
-      layout: framing || undefined,
-      aspect: '9:16',
-      captions: captionsOn,
-      captionStyle: captionStyle || undefined,
-      hook: hook || undefined,
-    }),
-    [framing, captionsOn, captionStyle],
-  )
+  /** Opsi render global mengikuti enum API Cuplik (layout/aspect/caption/
+   *  hook/effects/background/contentType). Field kosong tidak dikirim. */
+  const baseRenderOptions = useCallback((): ClipperRenderOptions => ({
+    layout: framing || undefined,
+    aspect,
+    captions: captionsOn,
+    captionStyle: captionEffect
+      ? { preset: captionStyle || 'default', effect: captionEffect }
+      : captionStyle || undefined,
+    hook: hookOn ? { enabled: true, style: hookStyle, seconds: hookSeconds } : undefined,
+    effects: effectsMode !== 'off'
+      ? { mode: effectsMode, intensity: effectsIntensity, animation: effectsAnimation }
+      : undefined,
+    background: bgMode !== 'original'
+      ? {
+          mode: bgMode,
+          ...(bgMode === 'color' ? { color: bgColor } : {}),
+          ...(bgMode === 'ai' ? { aiPrompt: bgPrompt.trim() || null } : {}),
+        }
+      : undefined,
+    contentType: renderContentType || undefined,
+  }), [framing, aspect, captionsOn, captionStyle, captionEffect, hookOn, hookStyle, hookSeconds, effectsMode, effectsIntensity, effectsAnimation, bgMode, bgColor, bgPrompt, renderContentType])
 
   const restorePlan = useCallback(async (id: string) => {
     if (!token) return
@@ -536,7 +646,7 @@ export default function ClipperToolPage() {
       const taskId = startGenerationTask({ page: 'clipper', model: 'Clipper render', provider: 'clipper' })
       try {
         const created = await renderClipperClip(token, plan.id, candidate.id, {
-          ...baseRenderOptions(candidate.hook),
+          ...baseRenderOptions(),
           ...(trim ?? {}),
         })
         await trackRender({ ...created, candidateId: candidate.id }, getGenerationSignal(taskId))
@@ -663,7 +773,7 @@ export default function ClipperToolPage() {
                   id="clipper-target"
                   type="number"
                   min={1}
-                  max={24}
+                  max={15}
                   value={targetClips}
                   onChange={(e) => setTargetClips(Number(e.target.value))}
                   className="mt-1.5 tabular-nums"
@@ -713,7 +823,7 @@ export default function ClipperToolPage() {
                   id="clipper-categories"
                   value={categories}
                   onChange={(e) => setCategories(e.target.value)}
-                  placeholder="mis. bisnis, motivasi, edukasi"
+                  placeholder="mis. Lucu, Edukasi, Motivasi, Kontroversial, Tips praktis"
                   className="mt-1.5"
                   disabled={analyzing}
                 />
@@ -738,13 +848,24 @@ export default function ClipperToolPage() {
             </Button>
           </Section>
 
-          <Section title="Opsi Render 9:16" icon={<Video className="h-4 w-4" />}>
+          <Section title="Opsi Render" icon={<Video className="h-4 w-4" />}>
             <p className="mb-3 text-[11px] text-muted-foreground">
-              Dipakai saat render klip (per klip maupun batch). Dikosongkan berarti memakai bawaan Cuplik.
+              Sama seperti opsi render di dashboard Cuplik — dipakai saat render klip (per klip maupun batch). Dikosongkan berarti memakai bawaan Cuplik.
             </p>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <Label htmlFor="clipper-framing">Framing 9:16</Label>
+                <Label htmlFor="clipper-aspect">Aspek</Label>
+                <Select
+                  id="clipper-aspect"
+                  className="mt-1.5"
+                  value={aspect}
+                  onChange={(e) => setAspect(e.target.value)}
+                  options={ASPECT_OPTIONS}
+                  disabled={analyzing}
+                />
+              </div>
+              <div>
+                <Label htmlFor="clipper-framing">Layout</Label>
                 <Select
                   id="clipper-framing"
                   className="mt-1.5"
@@ -765,6 +886,28 @@ export default function ClipperToolPage() {
                   disabled={analyzing}
                 />
               </div>
+              <div>
+                <Label htmlFor="clipper-caption-effect">Animasi Subtitle</Label>
+                <Select
+                  id="clipper-caption-effect"
+                  className="mt-1.5"
+                  value={captionEffect}
+                  onChange={(e) => setCaptionEffect(e.target.value)}
+                  options={CAPTION_EFFECT_OPTIONS}
+                  disabled={analyzing}
+                />
+              </div>
+              <div>
+                <Label htmlFor="clipper-render-type">Tipe Konten Render</Label>
+                <Select
+                  id="clipper-render-type"
+                  className="mt-1.5"
+                  value={renderContentType}
+                  onChange={(e) => setRenderContentType(e.target.value)}
+                  options={CONTENT_TYPES}
+                  disabled={analyzing}
+                />
+              </div>
               <div className="col-span-2">
                 <Checkbox
                   id="clipper-captions"
@@ -774,6 +917,122 @@ export default function ClipperToolPage() {
                   disabled={analyzing}
                 />
               </div>
+              <div className="col-span-2">
+                <Checkbox
+                  id="clipper-hook"
+                  label="Hook pembuka (potongan paling seru diputar dulu)"
+                  checked={hookOn}
+                  onChange={() => setHookOn((v) => !v)}
+                  disabled={analyzing}
+                />
+              </div>
+              {hookOn && (
+                <>
+                  <div>
+                    <Label htmlFor="clipper-hook-style">Gaya Hook</Label>
+                    <Select
+                      id="clipper-hook-style"
+                      className="mt-1.5"
+                      value={hookStyle}
+                      onChange={(e) => setHookStyle(e.target.value)}
+                      options={HOOK_STYLE_OPTIONS}
+                      disabled={analyzing}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="clipper-hook-seconds">Durasi Hook (detik)</Label>
+                    <Input
+                      id="clipper-hook-seconds"
+                      type="number"
+                      min={2}
+                      max={5}
+                      step={1}
+                      value={hookSeconds}
+                      onChange={(e) => setHookSeconds(Math.min(5, Math.max(2, Number(e.target.value) || 3)))}
+                      className="mt-1.5 tabular-nums"
+                      disabled={analyzing}
+                    />
+                  </div>
+                </>
+              )}
+              <div>
+                <Label htmlFor="clipper-effects">Efek AI</Label>
+                <Select
+                  id="clipper-effects"
+                  className="mt-1.5"
+                  value={effectsMode}
+                  onChange={(e) => setEffectsMode(e.target.value)}
+                  options={EFFECTS_MODE_OPTIONS}
+                  disabled={analyzing}
+                />
+              </div>
+              {effectsMode !== 'off' && (
+                <>
+                  <div>
+                    <Label htmlFor="clipper-effects-intensity">Intensitas Efek</Label>
+                    <Select
+                      id="clipper-effects-intensity"
+                      className="mt-1.5"
+                      value={effectsIntensity}
+                      onChange={(e) => setEffectsIntensity(e.target.value)}
+                      options={[
+                        { value: 'low', label: 'Rendah' },
+                        { value: 'medium', label: 'Sedang' },
+                        { value: 'high', label: 'Tinggi' },
+                      ]}
+                      disabled={analyzing}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="clipper-effects-animation">Animasi Efek</Label>
+                    <Select
+                      id="clipper-effects-animation"
+                      className="mt-1.5"
+                      value={effectsAnimation}
+                      onChange={(e) => setEffectsAnimation(e.target.value)}
+                      options={['auto', 'pop', 'fade', 'bounce', 'shake'].map((v) => ({ value: v, label: v }))}
+                      disabled={analyzing}
+                    />
+                  </div>
+                </>
+              )}
+              <div>
+                <Label htmlFor="clipper-background">Background</Label>
+                <Select
+                  id="clipper-background"
+                  className="mt-1.5"
+                  value={bgMode}
+                  onChange={(e) => setBgMode(e.target.value)}
+                  options={BACKGROUND_MODE_OPTIONS}
+                  disabled={analyzing}
+                />
+              </div>
+              {bgMode === 'color' && (
+                <div>
+                  <Label htmlFor="clipper-bg-color">Warna Background</Label>
+                  <Input
+                    id="clipper-bg-color"
+                    type="color"
+                    value={bgColor}
+                    onChange={(e) => setBgColor(e.target.value)}
+                    className="mt-1.5 h-10 w-full cursor-pointer"
+                    disabled={analyzing}
+                  />
+                </div>
+              )}
+              {bgMode === 'ai' && (
+                <div className="col-span-2">
+                  <Label htmlFor="clipper-bg-prompt" hint="Opsional">Prompt Background AI</Label>
+                  <Input
+                    id="clipper-bg-prompt"
+                    value={bgPrompt}
+                    onChange={(e) => setBgPrompt(e.target.value)}
+                    placeholder="mis. suasana kafe hangat, lampu bokeh"
+                    className="mt-1.5"
+                    disabled={analyzing}
+                  />
+                </div>
+              )}
             </div>
           </Section>
 
@@ -885,7 +1144,7 @@ export default function ClipperToolPage() {
             <Section title="Progres & Hasil Render" icon={<Video className="h-4 w-4" />}>
               <div className="space-y-3" aria-live="polite">
                 {renderList.map((r) => (
-                  <RenderResultCard key={r.id} render={r} onRecreate={(cid) => {
+                  <RenderResultCard key={r.id} render={r} token={token} onRecreate={(cid) => {
                     const c = candidates.find((x) => x.id === cid)
                     if (c) renderOne(c)
                   }} />

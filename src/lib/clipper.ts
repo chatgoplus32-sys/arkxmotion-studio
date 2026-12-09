@@ -117,17 +117,47 @@ export function normalizeStringList(value: unknown, max = 10): string[] | undefi
 
 /** Opsi render yang diteruskan ke upstream lewat relay server. Nilai yang
  *  tidak diisi tidak dikirim, supaya perilaku lama tetap berlaku. */
+export interface ClipperHookOptions {
+  enabled: boolean
+  style?: string
+  seconds?: number
+}
+
+export interface ClipperEffectsOptions {
+  mode?: string
+  intensity?: string
+  animation?: string
+}
+
+export interface ClipperBackgroundOptions {
+  mode?: string
+  color?: string
+  aiPrompt?: string | null
+}
+
+export interface ClipperLogoOptions {
+  position?: string
+  size?: number
+  opacity?: number
+}
+
+export interface ClipperCaptionStyleOptions {
+  preset?: string
+  effect?: string
+  [key: string]: unknown
+}
+
 export interface ClipperRenderOptions {
   layout?: string
   aspect?: string
   captions?: boolean
-  captionStyle?: string
-  hook?: string
-  effects?: string | string[]
-  background?: string
+  captionStyle?: string | ClipperCaptionStyleOptions
+  hook?: ClipperHookOptions
+  effects?: ClipperEffectsOptions
+  background?: ClipperBackgroundOptions
   backgroundAssetId?: string
   logoAssetId?: string
-  logo?: string
+  logo?: ClipperLogoOptions
   contentType?: string
   /** Trim sederhana per kandidat (detik, dalam rentang kandidat). */
   startSeconds?: number
@@ -142,7 +172,7 @@ const RENDER_FIELDS = [
   'startSeconds', 'endSeconds',
 ] as const
 
-function pickRenderOptions(options?: ClipperRenderOptions): Record<string, unknown> {
+export function pickRenderOptions(options?: ClipperRenderOptions): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   if (!options) return out
   const src = options as unknown as Record<string, unknown>
@@ -376,6 +406,42 @@ export async function pollClipperRender(token: string, id: string, opts: PollOpt
 // ─── Unduhan video ─────────────────────────────────────────────────────────
 // Link cuplik bertanda tangan + kedaluwarsa; `downloadUrl` sudah memaksa
 // Content-Disposition: attachment. Kalau hanya ada `videoUrl`, tempel `download=1`.
+export interface ClipperThumbnailOptions {
+  style?: string
+  aspect?: string
+  seed?: number
+  text?: string
+}
+
+/**
+ * Buat/diambil AI cover thumbnail render yang sudah done (gratis, di-cache
+ * upstream per style/aspect/seed/text). Mengembalikan object URL blob JPEG
+ * untuk ditampilkan/diunduh — token relay tidak diteruskan ke <img src>.
+ */
+export async function fetchClipperThumbnail(token: string, renderId: string, opts: ClipperThumbnailOptions = {}): Promise<string> {
+  const params = new URLSearchParams()
+  if (opts.style) params.set('style', opts.style)
+  if (opts.aspect) params.set('aspect', opts.aspect)
+  if (opts.seed != null) params.set('seed', String(opts.seed))
+  if (opts.text) params.set('text', opts.text.slice(0, 60))
+  const qs = params.toString() ? `?${params.toString()}` : ''
+  let res: Response
+  try {
+    res = await fetch(`${API}/renders/${encodeURIComponent(renderId)}/thumbnail${qs}`, { headers: authHeaders(token) })
+  } catch {
+    throw new ClipperApiError('Tidak bisa menghubungi server Clipper. Periksa koneksimu lalu coba lagi.', { status: 0, code: 'network_error' })
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => null)
+    throw new ClipperApiError(
+      (typeof data?.error === 'string' ? data.error : undefined) || data?.error?.message || 'Gagal membuat cover AI',
+      { status: res.status, code: data?.code || data?.error?.code },
+    )
+  }
+  const blob = await res.blob()
+  return URL.createObjectURL(blob)
+}
+
 export function clipperDownloadUrl(render: Pick<ClipperRender, 'videoUrl' | 'downloadUrl'>): string | undefined {
   if (render.downloadUrl) return render.downloadUrl
   if (!render.videoUrl) return undefined
