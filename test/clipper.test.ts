@@ -573,7 +573,7 @@ test('pickRenderOptions: enum API diteruskan, field kosong dibuang, hook/effects
 test('halaman Clipping punya galeri pratinjau preset/animasi + phone preview (bukan dropdown buta)', () => {
   const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'pages', 'ClipperTool.tsx'), 'utf8')
   const preview = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'clipper', 'ClipperPreview.tsx'), 'utf8')
-  for (const needle of ['Live Preview', 'MULAI DARI KEBIASAAN', 'KECIL INI', 'Jeda animasi', '01 · Tempel Link', '02 · Pilih Jenis Momen', '04 · Atur Tampilan', '05 · Export & Hasil', 'Lanjut ke Export', 'Pratinjau tampilan', 'clipper-preview', 'Tampilkan semua']) {
+  for (const needle of ['Live Preview', 'MULAI DARI KEBIASAAN', 'KECIL INI', 'Jeda animasi', '01 · Tempel Link', '02 · Pilih Jenis Momen', '04 · Atur Tampilan', '05 · Export & Hasil', 'Lanjut ke Export', 'Pratinjau tampilan', 'clipper-preview', 'Tampilkan semua', 'Render · Lihat Hasil Asli', 'Render Hasil Asli', 'hasil render asli Cuplik']) {
     assert.ok(page.includes(needle), `halaman Clipping kehilangan: ${needle}`)
   }
   assert.ok(page.includes('ClipperPhonePreview'), 'phone preview tidak dipasang di halaman')
