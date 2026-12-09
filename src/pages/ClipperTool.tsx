@@ -18,7 +18,9 @@ import {
 } from '@/lib/clipper'
 import { useClipperWallet, formatClipperWib } from '@/lib/clipperWallet'
 import {
-  CAPTION_PRESETS, CAPTION_EFFECTS, CaptionSample, ClipperPhonePreview,
+  CAPTION_PRESETS, CAPTION_EFFECTS, CAPTION_FONTS, SINGLE_WEIGHT_FONTS, FONT_STACKS,
+  CaptionSample, ClipperPhonePreview,
+  type CaptionCustomStyle,
 } from '@/components/clipper/ClipperPreview'
 import { startGenerationTask, removeActiveTask, getGenerationSignal } from '@/lib/backgroundTasks'
 
@@ -38,14 +40,18 @@ const CONTENT_TYPE_CHIPS = [
 const CATEGORY_PRESETS = ['Lucu', 'Kontroversial', 'Edukasi', 'Motivasi', 'Inspiratif', 'Cerita Personal', 'Drama', 'Tips Praktis']
 
 const HOOK_STYLE_OPTIONS = [
-  { value: 'auto', label: 'Auto' },
-  { value: 'boom', label: 'Boom' },
-  { value: 'stamp', label: 'Stamp' },
-  { value: 'bw', label: 'Hitam-putih (BW)' },
-  { value: 'zoom', label: 'Zoom' },
-  { value: 'glitch', label: 'Glitch' },
-  { value: 'rewind', label: 'Rewind' },
+  { value: 'auto', label: 'Otomatis', desc: 'AI pilih sesuai momen' },
+  { value: 'boom', label: 'Boom', desc: 'Zoom + flash + boom' },
+  { value: 'stamp', label: 'Stempel', desc: '"TUNGGU SAMPAI AKHIR"' },
+  { value: 'bw', label: 'Hitam-putih', desc: 'B&W + film grain' },
+  { value: 'zoom', label: 'Zoom Dramatis', desc: 'Push-in pelan + vignette' },
+  { value: 'glitch', label: 'Glitch', desc: 'RGB split + glitch' },
+  { value: 'rewind', label: 'Rewind VHS', desc: 'Diputar mundur ke awal' },
 ]
+
+/** Palet warna teks/highlight/outline ala dashboard Cuplik. */
+const TEXT_COLORS = ['#FFFFFF', '#FACC15', '#FDE047', '#22D3EE', '#C4B5FD', '#F9A8D4', '#FDBA74', '#FB923C', '#111827']
+const OUTLINE_COLORS = ['#000000', '#FFFFFF', '#2563EB', '#DC2626']
 
 const SAMPLE_CAPTION = 'Gue gapapa dapet satu juta views, gue maunya itu...'
 
@@ -112,9 +118,10 @@ export interface CandidateTrim {
 }
 
 function CandidateCard({
-  candidate, selected, clipPrice, freeUnlimited, disabled, renderState, sourceUrl, onToggle, onRender, onPreview, isPreview,
+  candidate, index, selected, clipPrice, freeUnlimited, disabled, renderState, sourceUrl, onToggle, onRender, onPreview, isPreview,
 }: {
   candidate: ClipperCandidate
+  index: number
   selected: boolean
   clipPrice: number
   freeUnlimited: boolean
@@ -143,116 +150,129 @@ function CandidateCard({
   }
 
   return (
-    <div className="flex flex-col gap-3.5 rounded-xl border border-border bg-card p-3.5 sm:flex-row">
-      <div className="flex items-start gap-3">
-        <Checkbox
-          id={`cand-${candidate.id}`}
-          checked={selected}
-          disabled={disabled}
-          onChange={() => onToggle(candidate.id)}
-          aria-label={`Pilih klip: ${candidate.title || candidate.id}`}
-          className="mt-1"
-        />
-        <div className="w-full sm:w-36">
-          {candidate.thumbnailUrl && !imgError ? (
-            <img
-              src={candidate.thumbnailUrl}
-              alt={`Cuplikan ${candidate.title || 'klip'}`}
-              loading="lazy"
-              onError={() => setImgError(true)}
-              className="aspect-video w-full rounded-lg border border-border bg-surface object-cover"
-            />
-          ) : (
-            <div className="grid aspect-video w-full place-items-center rounded-lg border border-border bg-surface text-muted-foreground/50">
-              <Video className="h-7 w-7" />
-            </div>
-          )}
+    <div className={`overflow-hidden rounded-2xl border bg-card transition ${selected ? 'border-primary ring-2 ring-primary/50' : 'border-border'}`}>
+      {/* Thumbnail dengan badge skor & durasi — seperti kartu kandidat Cuplik */}
+      <div className="relative">
+        {candidate.thumbnailUrl && !imgError ? (
+          <img
+            src={candidate.thumbnailUrl}
+            alt={`Cuplikan ${candidate.title || 'klip'}`}
+            loading="lazy"
+            onError={() => setImgError(true)}
+            className="aspect-video w-full bg-surface object-cover"
+          />
+        ) : (
+          <div className="grid aspect-video w-full place-items-center bg-gradient-to-b from-amber-950 via-zinc-900 to-black text-zinc-500">
+            <Video className="h-10 w-10" />
+          </div>
+        )}
+        {candidate.score !== undefined && (
+          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-black text-orange-300 backdrop-blur-sm">
+            🔥 {candidate.score}
+          </span>
+        )}
+        {candidate.durationSeconds !== undefined && (
+          <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-bold tabular-nums text-white backdrop-blur-sm">
+            ⏱ {formatDuration(candidate.durationSeconds)}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => onPreview(candidate.id)}
+          aria-label={`Pratinjau tampilan klip: ${candidate.title || candidate.id}`}
+          aria-pressed={isPreview}
+          className="absolute inset-0 m-auto grid h-12 w-12 place-items-center rounded-full bg-orange-500/90 text-white shadow-xl transition hover:scale-105 hover:bg-orange-500"
+        >
+          <Play className="ml-0.5 h-5 w-5 fill-current" />
+        </button>
+      </div>
+
+      <div className="p-3">
+        <div className="flex items-start gap-2">
+          <span className="text-xl font-black leading-none text-orange-400">{String(index + 1).padStart(2, '0')}</span>
+          <p className="line-clamp-2 min-w-0 text-sm font-bold leading-snug">{candidate.title || `Kandidat ${candidate.id}`}</p>
+        </div>
+        <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">
+          {candidate.startSeconds !== undefined
+            ? `${formatClock(candidate.startSeconds)}–${formatClock(candidate.endSeconds)} · ${formatDuration(candidate.durationSeconds)}`
+            : formatDuration(candidate.durationSeconds)}
+          {' · '}{freeUnlimited ? 'Gratis (Unlimited)' : formatRp(clipPrice)}
+        </p>
+        {candidate.hook && <p className="mt-1 line-clamp-1 text-xs font-medium text-primary">“{candidate.hook}”</p>}
+        {candidate.transcriptExcerpt && (
+          <p className="mt-1 line-clamp-2 text-[11px] italic text-muted-foreground">“{candidate.transcriptExcerpt}”</p>
+        )}
+        {candidate.reason && <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">{candidate.reason}</p>}
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onToggle(candidate.id)}
+            disabled={disabled}
+            aria-pressed={selected}
+            aria-label={`${selected ? 'Batal pilih' : 'Pilih'} klip: ${candidate.title || candidate.id}`}
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 text-xs font-bold transition disabled:opacity-50 ${selected ? 'bg-orange-500 text-white' : 'border border-orange-500/60 text-orange-400 hover:bg-orange-500/10'}`}
+          >
+            {selected ? '✓ Dipilih' : '+ Pilih'}
+          </button>
           <button
             type="button"
             onClick={() => onPreview(candidate.id)}
             aria-pressed={isPreview}
-            className={`mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium hover:underline ${isPreview ? 'text-primary' : 'text-muted-foreground'}`}
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition ${isPreview ? 'border-primary bg-primary/15 text-primary' : 'border-border text-foreground hover:border-primary/60'}`}
           >
-            <Play className="h-3 w-3" /> {isPreview ? 'Sedang dipratinjau' : 'Pratinjau tampilan'}
+            <Play className="h-3.5 w-3.5" /> Preview
           </button>
           {sourceUrl && (
             <a
               href={candidatePreviewUrl(sourceUrl, candidate.startSeconds)}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:underline"
             >
-              <Play className="h-3 w-3" /> Preview momen (gratis)
+              <ExternalLink className="h-3.5 w-3.5" /> Momen asli
             </a>
-          )}
-        </div>
-      </div>
-
-      <div className="min-w-0 flex-1">
-        <p className="line-clamp-2 text-sm font-semibold">{candidate.title || `Kandidat ${candidate.id}`}</p>
-        {candidate.hook && <p className="mt-1 text-xs font-medium text-primary">“{candidate.hook}”</p>}
-        {candidate.reason && <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">{candidate.reason}</p>}
-        {candidate.transcriptExcerpt && (
-          <p className="mt-1 line-clamp-2 text-[11px] italic text-muted-foreground">“{candidate.transcriptExcerpt}”</p>
-        )}
-        <div className="mt-1.5 flex flex-wrap items-center gap-2">
-          <Badge variant="default" className="tabular-nums">Skor {candidate.score ?? '—'}</Badge>
-          <Badge variant="secondary" className="tabular-nums">{formatDuration(candidate.durationSeconds)}</Badge>
-          <Badge variant="outline" className="tabular-nums">
-            {freeUnlimited ? 'Gratis (Unlimited)' : formatRp(clipPrice)}
-          </Badge>
-          {candidate.startSeconds !== undefined && (
-            <span className="text-[11px] tabular-nums text-muted-foreground">
-              {formatClock(candidate.startSeconds)} – {formatClock(candidate.endSeconds)}
-            </span>
           )}
         </div>
 
         {/* Trim sederhana: ubah rentang detik kandidat sebelum render. */}
         {candidate.startSeconds !== undefined && candidate.endSeconds !== undefined && (
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-            <span>Trim (detik):</span>
-            <label className="flex items-center gap-1">
-              Awal
-              <Input
-                type="number"
-                min={Math.floor(candidate.startSeconds)}
-                max={Math.floor(candidate.endSeconds) - 1}
-                value={trimStart}
-                onChange={(e) => setTrimStart(e.target.value)}
-                disabled={disabled}
-                aria-label={`Trim awal untuk ${candidate.title || candidate.id}`}
-                className="h-8 w-20 tabular-nums"
-              />
-            </label>
-            <label className="flex items-center gap-1">
-              Akhir
-              <Input
-                type="number"
-                min={Math.floor(candidate.startSeconds) + 1}
-                max={Math.floor(candidate.endSeconds)}
-                value={trimEnd}
-                onChange={(e) => setTrimEnd(e.target.value)}
-                disabled={disabled}
-                aria-label={`Trim akhir untuk ${candidate.title || candidate.id}`}
-                className="h-8 w-20 tabular-nums"
-              />
-            </label>
-            <span>dari {formatClock(candidate.startSeconds)} – {formatClock(candidate.endSeconds)}</span>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span>Trim:</span>
+            <Input
+              type="number"
+              min={Math.floor(candidate.startSeconds)}
+              max={Math.floor(candidate.endSeconds) - 1}
+              value={trimStart}
+              onChange={(e) => setTrimStart(e.target.value)}
+              disabled={disabled}
+              aria-label={`Trim awal untuk ${candidate.title || candidate.id}`}
+              className="h-8 w-[72px] tabular-nums"
+            />
+            <span>–</span>
+            <Input
+              type="number"
+              min={Math.floor(candidate.startSeconds) + 1}
+              max={Math.floor(candidate.endSeconds)}
+              value={trimEnd}
+              onChange={(e) => setTrimEnd(e.target.value)}
+              disabled={disabled}
+              aria-label={`Trim akhir untuk ${candidate.title || candidate.id}`}
+              className="h-8 w-[72px] tabular-nums"
+            />
+            <span>dtk</span>
           </div>
         )}
-      </div>
 
-      <div className="flex items-center sm:items-start">
         <Button
           size="sm"
           variant={renderState?.status === 'done' ? 'outline' : 'default'}
           disabled={disabled || rendering}
           loading={rendering}
           onClick={() => onRender(candidate, trim())}
-          className="min-h-[40px] w-full sm:w-auto"
+          className="mt-2.5 min-h-[40px] w-full"
         >
-          {rendering ? 'Merender…' : renderState?.status === 'done' ? 'Render Ulang' : 'Render Klip'}
+          {rendering ? 'Merender…' : renderState?.status === 'done' ? 'Render Ulang' : 'Render Klip Ini'}
         </Button>
       </div>
     </div>
@@ -402,6 +422,24 @@ export default function ClipperToolPage() {
   const [bgPrompt, setBgPrompt] = useState('')
   const [captionAlignment, setCaptionAlignment] = useState('')
   const [previewCandidateId, setPreviewCandidateId] = useState('')
+  // Kustomisasi editor (panel Font/Warna/Outline/Tipografi dashboard)
+  const [fontName, setFontName] = useState('')
+  const [fontQuery, setFontQuery] = useState('')
+  const [fontCat, setFontCat] = useState('Semua')
+  const [fontExpanded, setFontExpanded] = useState(false)
+  const [fontColor, setFontColor] = useState('#FFFFFF')
+  const [highlightColor, setHighlightColor] = useState('#FACC15')
+  const [borderColor, setBorderColor] = useState('#000000')
+  const [borderWidth, setBorderWidth] = useState(3)
+  const [shadowOn, setShadowOn] = useState(true)
+  const [shadowDepth, setShadowDepth] = useState(2)
+  const [uppercaseOn, setUppercaseOn] = useState(true)
+  const [letterSpacing, setLetterSpacing] = useState(0)
+  const [wordSpacing, setWordSpacing] = useState(1)
+  const [lineHeight, setLineHeight] = useState(1)
+  const [fontWeight, setFontWeight] = useState('')
+  const [animPaused, setAnimPaused] = useState(false)
+  const [sortByScore, setSortByScore] = useState(true)
   const [planSourceUrl, setPlanSourceUrl] = useState('')
 
   const [historyPlans, setHistoryPlans] = useState<ClipperPlan[]>([])
@@ -445,15 +483,35 @@ export default function ClipperToolPage() {
 
   /** Opsi render global mengikuti enum API Cuplik (layout/aspect/caption/
    *  hook/effects/background/contentType). Field kosong tidak dikirim. */
-  const baseRenderOptions = useCallback((): ClipperRenderOptions => ({
+  /** Kustomisasi yang dikirim sebagai bagian captionStyle (font/warna/
+   *  outline/bayangan/tipografi). Field bawaan dashboard tidak dikirim. */
+  const captionCustom = useCallback((): CaptionCustomStyle => ({
+    ...(fontName ? { fontName } : {}),
+    ...(fontColor !== '#FFFFFF' ? { fontColor } : {}),
+    ...(highlightColor !== '#FACC15' ? { highlightColor } : {}),
+    ...(borderColor !== '#000000' ? { borderColor } : {}),
+    ...(borderWidth !== 3 ? { borderWidth } : {}),
+    ...(!shadowOn ? { shadow: 0 } : shadowDepth !== 2 ? { shadow: shadowDepth } : {}),
+    ...(!uppercaseOn ? { uppercase: false } : {}),
+    ...(letterSpacing !== 0 ? { letterSpacing } : {}),
+    ...(wordSpacing !== 1 ? { wordSpacing } : {}),
+    ...(lineHeight !== 1 ? { lineHeight } : {}),
+    ...(fontWeight ? { fontWeight } : {}),
+  }), [fontName, fontColor, highlightColor, borderColor, borderWidth, shadowOn, shadowDepth, uppercaseOn, letterSpacing, wordSpacing, lineHeight, fontWeight])
+
+  const baseRenderOptions = useCallback((): ClipperRenderOptions => {
+    const custom = captionCustom()
+    const hasObjectStyle = !!(captionEffect || captionAlignment || Object.keys(custom).length > 0)
+    return {
     layout: framing || undefined,
     aspect,
     captions: captionsOn,
-    captionStyle: (captionEffect || captionAlignment)
+    captionStyle: hasObjectStyle
       ? {
           preset: captionStyle || 'default',
           ...(captionEffect ? { effect: captionEffect } : {}),
           ...(captionAlignment ? { alignment: captionAlignment } : {}),
+          ...custom,
         }
       : captionStyle || undefined,
     hook: hookOn ? { enabled: true, style: hookStyle, seconds: hookSeconds } : undefined,
@@ -468,7 +526,8 @@ export default function ClipperToolPage() {
         }
       : undefined,
     contentType: contentType || undefined,
-  }), [framing, aspect, captionsOn, captionStyle, captionEffect, captionAlignment, hookOn, hookStyle, hookSeconds, effectsMode, effectsIntensity, effectsAnimation, bgMode, bgColor, bgPrompt, contentType])
+    }
+  }, [framing, aspect, captionsOn, captionStyle, captionEffect, captionAlignment, captionCustom, hookOn, hookStyle, hookSeconds, effectsMode, effectsIntensity, effectsAnimation, bgMode, bgColor, bgPrompt, contentType])
 
   const restorePlan = useCallback(async (id: string) => {
     if (!token) return
@@ -673,6 +732,26 @@ export default function ClipperToolPage() {
   }
   const presetLabel = CAPTION_PRESETS.find((o) => o.value === captionStyle)?.label || 'Otomatis'
   const effectLabel = CAPTION_EFFECTS.find((o) => o.value === captionEffect)?.label || 'Ikuti preset'
+  const displayedCandidates = sortByScore
+    ? [...candidates].sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
+    : candidates
+  const layoutLabel = framing ? ({ face: 'Fokus wajah', split: 'Split 2 orang', screencast: 'Screencast', auto: 'Otomatis' } as Record<string, string>)[framing] || framing : 'Otomatis'
+  const summaryText = `Caption ${presetLabel}${fontName ? ` · ${fontName}` : ''}${captionEffect ? ` · ${effectLabel}` : ''} · ${aspect} · ${layoutLabel}${effectsMode !== 'off' ? ` · Efek ${effectsMode}` : ''} · Hook ${hookOn ? `${hookStyle} ${hookSeconds} dtk` : 'Mati'}`
+  const currentStep = renderList.length > 0 ? 5 : planReady ? 3 : analyzing ? 2 : url.trim() ? 2 : 1
+  const captionCustomValue: CaptionCustomStyle = {
+    fontName: fontName || undefined,
+    fontColor,
+    highlightColor,
+    borderColor,
+    borderWidth,
+    shadow: shadowOn ? shadowDepth : 0,
+    uppercase: uppercaseOn,
+    letterSpacing,
+    wordSpacing,
+    lineHeight,
+    fontWeight: fontWeight || undefined,
+  }
+  const scrollToPreview = () => document.getElementById('clipper-preview')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 
   return (
     <PageContent>
@@ -718,6 +797,26 @@ export default function ClipperToolPage() {
         </div>
       </div>
 
+      {/* Stepper 01–05 seperti dashboard Cuplik */}
+      <div className="mb-5 flex items-start gap-2" aria-label={`Langkah ${currentStep} dari 5`}>
+        {['Tempel link', 'Pilih jenis momen', 'Pilih momen', 'Atur tampilan', 'Export & hasil'].map((label, i) => {
+          const n = i + 1
+          const done = n < currentStep
+          const current = n === currentStep
+          return (
+            <div key={label} className="flex min-w-0 flex-1 items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border text-xs font-black ${done ? 'border-orange-500 bg-orange-500 text-white' : current ? 'border-orange-400 bg-orange-500/15 text-orange-400 ring-2 ring-orange-500/40' : 'border-border text-muted-foreground'}`}>
+                  {done ? '✓' : n}
+                </span>
+                <span className={`hidden truncate text-xs font-semibold sm:block ${current ? 'text-foreground' : 'text-muted-foreground'}`}>{label}</span>
+              </div>
+              {n < 5 && <div className={`h-0.5 min-w-3 flex-1 rounded ${done ? 'bg-orange-500' : 'bg-border'}`} aria-hidden="true" />}
+            </div>
+          )
+        })}
+      </div>
+
       {serverKeyBlocked && (
         <div className="mb-5">
           <Banner tone="warning">Layanan Clipper sedang belum siap (kunci server belum diatur admin). Analisis & render dinonaktifkan.</Banner>
@@ -727,7 +826,7 @@ export default function ClipperToolPage() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Panel kiri: input & opsi */}
         <div className="space-y-4 lg:col-span-5 xl:col-span-4">
-          <Section title="Link Video" icon={<Link2 className="h-4 w-4" />}>
+          <Section title="01 · Tempel Link" icon={<Link2 className="h-4 w-4" />}>
             <Label htmlFor="clipper-url">Link Video</Label>
             <Input
               id="clipper-url"
@@ -742,8 +841,10 @@ export default function ClipperToolPage() {
               leftIcon={<Link2 className="h-4 w-4" />}
             />
             <p className="mt-1.5 text-[11px] text-muted-foreground">Analisis link gratis. Mendukung YouTube, TikTok, Instagram, Facebook, Threads.</p>
+          </Section>
 
-            <div className="mt-4 grid grid-cols-2 gap-3">
+          <Section title="02 · Pilih Jenis Momen" icon={<Sparkles className="h-4 w-4" />}>
+            <div className="grid grid-cols-2 gap-3">
               <div>
                 <Label htmlFor="clipper-target">Jumlah Klip</Label>
                 <Input
@@ -873,12 +974,12 @@ export default function ClipperToolPage() {
             </Button>
           </Section>
 
-          <Section title="Tampilan & Render" icon={<Video className="h-4 w-4" />}>
+          <Section title="04 · Atur Tampilan — Caption, Layout & Efek" icon={<Video className="h-4 w-4" />}>
             <p className="mb-3 text-[11px] text-muted-foreground">
               Pilih gayanya seperti di dashboard Cuplik — pratinjau di panel kanan langsung berubah mengikuti pilihanmu. Baru setelah cocok, klik Render.
             </p>
 
-            {/* ── Subtitle ── */}
+            {/* ── Subtitle: preset, font, warna, outline, tipografi, animasi ── */}
             <div className="rounded-xl border border-border bg-surface/50 p-3">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-sm font-bold">Subtitle</p>
@@ -890,8 +991,8 @@ export default function ClipperToolPage() {
                   disabled={analyzing}
                 />
               </div>
-              <div className={`mt-3 ${captionsOn ? '' : 'opacity-40 pointer-events-none'}`}>
-                <Label>Posisi Subtitle</Label>
+              <div className={captionsOn ? '' : 'opacity-40 pointer-events-none'}>
+                <Label className="mt-3 block">Posisi Subtitle</Label>
                 <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Posisi subtitle">
                   {[{ value: '', label: 'Auto' }, { value: 'top', label: 'Atas' }, { value: 'middle', label: 'Tengah' }, { value: 'bottom', label: 'Bawah' }].map((o) => (
                     <button
@@ -900,15 +1001,15 @@ export default function ClipperToolPage() {
                       aria-pressed={captionAlignment === o.value}
                       disabled={analyzing}
                       onClick={() => setCaptionAlignment(o.value)}
-                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${captionAlignment === o.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:border-primary/60'}`}
+                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${captionAlignment === o.value ? 'border-orange-500 bg-orange-500 text-white' : 'border-border bg-card hover:border-orange-500/60'}`}
                     >
                       {o.label}
                     </button>
                   ))}
                 </div>
 
-                <Label className="mt-4 block">Gaya Subtitle — contohnya bisa diklik</Label>
-                <div className="mt-1.5 grid grid-cols-3 gap-2" role="group" aria-label="Gaya subtitle">
+                <p className="mt-4 text-xs font-black uppercase tracking-wider text-muted-foreground">Preset</p>
+                <div className="mt-1.5 grid grid-cols-3 gap-2" role="group" aria-label="Preset subtitle">
                   {CAPTION_PRESETS.map((o) => {
                     const on = captionStyle === o.value
                     return (
@@ -916,51 +1017,272 @@ export default function ClipperToolPage() {
                         key={o.value || 'auto'}
                         type="button"
                         aria-pressed={on}
-                        aria-label={`Gaya subtitle ${o.label}`}
+                        aria-label={`Preset subtitle ${o.label}`}
                         disabled={analyzing}
                         onClick={() => setCaptionStyle(o.value)}
-                        className={`rounded-xl border p-1.5 text-left transition disabled:opacity-50 ${on ? 'border-primary ring-2 ring-primary/50 bg-primary/10' : 'border-border bg-card hover:border-primary/60'}`}
+                        className={`relative rounded-xl border p-1.5 text-left transition disabled:opacity-50 ${on ? 'border-orange-500 ring-2 ring-orange-500/50 bg-orange-500/10' : 'border-border bg-card hover:border-orange-500/60'}`}
                       >
-                        <span className="grid h-14 place-items-center overflow-hidden rounded-lg bg-gradient-to-b from-[#3a2a24] to-[#17100e] px-1">
-                          <CaptionSample preset={o.value} effect="" text="dapet 1M views" size="sm" loopKey={`tile-${o.value}`} />
+                        {on && <span className="absolute right-1 top-1 z-10 grid h-5 w-5 place-items-center rounded-full bg-orange-500 text-[10px] font-black text-white" aria-hidden="true">✓</span>}
+                        <span className="grid h-24 place-items-center overflow-hidden rounded-lg bg-gradient-to-b from-[#101926] to-black px-1.5">
+                          <CaptionSample preset={o.value} effect="" text="MULAI DARI KEBIASAAN" size="md" loopKey={`preset-${o.value}`} />
                         </span>
-                        <span className="mt-1 block truncate text-center text-[11px] font-semibold">{o.label}</span>
+                        <span className="mt-1 block text-[11px] font-bold leading-tight">{o.label}</span>
+                        {o.desc && <span className="block truncate text-[10px] text-muted-foreground">{o.desc}</span>}
                       </button>
                     )
                   })}
                 </div>
 
-                <Label className="mt-4 block">Animasi Subtitle — geraknya bisa dilihat</Label>
-                <div className="mt-1.5 grid grid-cols-3 gap-2" role="group" aria-label="Animasi subtitle">
-                  {CAPTION_EFFECTS.map((o) => {
-                    const on = captionEffect === o.value
-                    return (
-                      <button
-                        key={o.value || 'follow'}
-                        type="button"
-                        aria-pressed={on}
-                        aria-label={`Animasi subtitle ${o.label}`}
-                        disabled={analyzing}
-                        onClick={() => setCaptionEffect(o.value)}
-                        className={`rounded-xl border p-1.5 text-left transition disabled:opacity-50 ${on ? 'border-primary ring-2 ring-primary/50 bg-primary/10' : 'border-border bg-card hover:border-primary/60'}`}
-                      >
-                        <span className="grid h-12 place-items-center overflow-hidden rounded-lg bg-gradient-to-b from-[#3a2a24] to-[#17100e] px-1">
-                          <CaptionSample preset={captionStyle} effect={o.value} text={o.value ? o.label : 'Timbul'} size="sm" loopKey={`fx-${o.value}-${captionStyle}`} />
-                        </span>
-                        <span className="mt-1 block truncate text-center text-[11px] font-semibold">{o.label}</span>
-                      </button>
-                    )
-                  })}
+                {/* ── Font ── */}
+                <p className="mt-5 text-xs font-black uppercase tracking-wider text-muted-foreground">Font</p>
+                <Input
+                  value={fontQuery}
+                  onChange={(e) => setFontQuery(e.target.value)}
+                  placeholder="🔍 Cari font…"
+                  className="mt-1.5"
+                  disabled={analyzing}
+                  aria-label="Cari font"
+                />
+                <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Kategori font">
+                  {['Semua', 'Tebal', 'Bersih', 'Lucu', 'Tulisan Tangan'].map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-pressed={fontCat === c}
+                      disabled={analyzing}
+                      onClick={() => setFontCat(c)}
+                      className={`min-h-[34px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${fontCat === c ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border bg-card hover:border-orange-500/60'}`}
+                    >
+                      {c}
+                    </button>
+                  ))}
                 </div>
+                <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-label="Pilihan font">
+                  {CAPTION_FONTS
+                    .filter((f) => (fontCat === 'Semua' || (f.cats as string[]).includes(fontCat)) && `${f.label} ${f.value}`.toLowerCase().includes(fontQuery.trim().toLowerCase()))
+                    .slice(0, fontExpanded || fontQuery.trim() ? undefined : 8)
+                    .map((f) => {
+                      const on = fontName === f.value
+                      return (
+                        <button
+                          key={f.value}
+                          type="button"
+                          aria-pressed={on}
+                          aria-label={`Font ${f.label}`}
+                          disabled={analyzing}
+                          onClick={() => setFontName(on ? '' : f.value)}
+                          className={`relative rounded-xl border p-2.5 text-left transition disabled:opacity-50 ${on ? 'border-orange-500 ring-2 ring-orange-500/50 bg-orange-500/10' : 'border-border bg-card hover:border-orange-500/60'}`}
+                        >
+                          {on && <span className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-orange-500 text-[10px] font-black text-white" aria-hidden="true">✓</span>}
+                          <span className="block truncate text-lg leading-tight text-white" style={{ fontFamily: FONT_STACKS[f.value], fontWeight: f.cats.includes('Tebal') ? 800 : 600 }}>ARKX 123</span>
+                          <span className={`mt-0.5 block text-[11px] ${on ? 'font-semibold text-orange-300' : 'text-muted-foreground'}`}>{f.label} · {f.cats[0]}</span>
+                        </button>
+                      )
+                    })}
+                </div>
+                {CAPTION_FONTS.filter((f) => (fontCat === 'Semua' || (f.cats as string[]).includes(fontCat))).length > 8 && !fontQuery.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setFontExpanded((v) => !v)}
+                    className="mt-2 text-xs font-bold text-orange-400 hover:underline"
+                  >
+                    {fontExpanded ? 'Sembunyikan font' : `Tampilkan semua ${CAPTION_FONTS.length} font`}
+                  </button>
+                )}
+                {fontName && SINGLE_WEIGHT_FONTS.has(fontName) && (
+                  <p className="mt-1 text-[11px] text-muted-foreground">Font {fontName} cuma punya satu ketebalan.</p>
+                )}
+
+                {/* ── Warna ── */}
+                <p className="mt-5 text-xs font-black uppercase tracking-wider text-muted-foreground">Warna</p>
+                <div className="mt-2 grid grid-cols-2 gap-3">
+                  <div>
+                    <p className="text-xs font-bold">Warna teks</p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      {TEXT_COLORS.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          aria-label={`Warna teks ${c}`}
+                          aria-pressed={fontColor === c}
+                          disabled={analyzing}
+                          onClick={() => setFontColor(c)}
+                          className={`h-8 w-8 rounded-full border transition disabled:opacity-50 ${fontColor === c ? 'border-orange-400 ring-2 ring-orange-500/60' : 'border-white/25'}`}
+                          style={{ backgroundColor: c }}
+                        />
+                      ))}
+                      <Input type="color" value={fontColor} onChange={(e) => setFontColor(e.target.value.toUpperCase())} className="h-8 w-10 shrink-0 cursor-pointer px-0.5" disabled={analyzing} aria-label="Warna teks kustom" />
+                    </div>
+                    <p className="mt-1 font-mono text-[11px] uppercase tabular-nums text-muted-foreground">{fontColor}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold">Warna highlight (kata aktif)</p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      {TEXT_COLORS.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          aria-label={`Warna highlight ${c}`}
+                          aria-pressed={highlightColor === c}
+                          disabled={analyzing}
+                          onClick={() => setHighlightColor(c)}
+                          className={`h-8 w-8 rounded-full border transition disabled:opacity-50 ${highlightColor === c ? 'border-orange-400 ring-2 ring-orange-500/60' : 'border-white/25'}`}
+                          style={{ backgroundColor: c }}
+                        />
+                      ))}
+                      <Input type="color" value={highlightColor} onChange={(e) => setHighlightColor(e.target.value.toUpperCase())} className="h-8 w-10 shrink-0 cursor-pointer px-0.5" disabled={analyzing} aria-label="Warna highlight kustom" />
+                    </div>
+                    <p className="mt-1 font-mono text-[11px] uppercase tabular-nums text-muted-foreground">{highlightColor}</p>
+                  </div>
+                </div>
+
+                {/* ── Outline & Efek ── */}
+                <p className="mt-5 text-xs font-black uppercase tracking-wider text-muted-foreground">Outline &amp; Efek</p>
+                <div className="mt-2 grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="clipper-border-width">Tebal outline</Label>
+                      <span className="rounded-md bg-surface px-1.5 py-0.5 text-[11px] font-bold tabular-nums">{borderWidth}</span>
+                    </div>
+                    <input id="clipper-border-width" type="range" min={0} max={10} step={1} value={borderWidth} onChange={(e) => setBorderWidth(Number(e.target.value))} disabled={analyzing} className="mt-1.5 w-full accent-orange-500" aria-label="Tebal outline" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold">Warna outline</p>
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      <span className="rounded-full border border-white/25 px-2 py-1 font-mono text-[10px] uppercase tabular-nums">{borderColor}</span>
+                      {OUTLINE_COLORS.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          aria-label={`Warna outline ${c}`}
+                          aria-pressed={borderColor === c}
+                          disabled={analyzing}
+                          onClick={() => setBorderColor(c)}
+                          className={`h-8 w-8 rounded-full border transition disabled:opacity-50 ${borderColor === c ? 'border-orange-400 ring-2 ring-orange-500/60' : 'border-white/25'}`}
+                          style={{ backgroundColor: c }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-3 rounded-xl border border-border bg-card p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-bold">Bayangan</p>
+                      <p className="text-[11px] text-muted-foreground">Drop shadow di belakang teks</p>
+                    </div>
+                    <Checkbox id="clipper-shadow" label="Aktif" checked={shadowOn} onChange={() => setShadowOn((v) => !v)} disabled={analyzing} />
+                  </div>
+                  <div className={!shadowOn ? 'opacity-40 pointer-events-none' : ''}>
+                    <div className="mt-2 flex items-center justify-between">
+                      <Label htmlFor="clipper-shadow-depth">Kedalaman bayangan</Label>
+                      <span className="rounded-md bg-surface px-1.5 py-0.5 text-[11px] font-bold tabular-nums">{shadowDepth}</span>
+                    </div>
+                    <input id="clipper-shadow-depth" type="range" min={0} max={6} step={1} value={shadowDepth} onChange={(e) => setShadowDepth(Number(e.target.value))} disabled={analyzing || !shadowOn} className="mt-1 w-full accent-orange-500" aria-label="Kedalaman bayangan" />
+                  </div>
+                  <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3">
+                    <div>
+                      <p className="text-xs font-black uppercase tracking-wide">Huruf Besar</p>
+                      <p className="text-[11px] text-muted-foreground">Ubah semua caption jadi kapital</p>
+                    </div>
+                    <Checkbox id="clipper-uppercase" label="Aktif" checked={uppercaseOn} onChange={() => setUppercaseOn((v) => !v)} disabled={analyzing} />
+                  </div>
+                </div>
+
+                {/* ── Tipografi ── */}
+                <p className="mt-5 text-xs font-black uppercase tracking-wider text-muted-foreground">Tipografi</p>
+                <div className="mt-2 grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="clipper-letter-spacing">Jarak huruf</Label>
+                      <span className="text-[11px] font-bold text-orange-300">{letterSpacing === 0 ? 'Normal' : `${letterSpacing > 0 ? '+' : ''}${letterSpacing}px`}</span>
+                    </div>
+                    <input id="clipper-letter-spacing" type="range" min={-4} max={20} step={1} value={letterSpacing} onChange={(e) => setLetterSpacing(Number(e.target.value))} disabled={analyzing} className="mt-1.5 w-full accent-orange-500" aria-label="Jarak huruf" />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="clipper-word-spacing">Jarak kata</Label>
+                      <span className="text-[11px] font-bold tabular-nums text-orange-300">{wordSpacing.toFixed(1)}×</span>
+                    </div>
+                    <input id="clipper-word-spacing" type="range" min={0.4} max={2.5} step={0.1} value={wordSpacing} onChange={(e) => setWordSpacing(Number(e.target.value))} disabled={analyzing} className="mt-1.5 w-full accent-orange-500" aria-label="Jarak kata" />
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="clipper-line-height">Tinggi baris</Label>
+                      <span className="text-[11px] font-bold tabular-nums text-orange-300">{lineHeight.toFixed(2).replace(/0$/, '')}×</span>
+                    </div>
+                    <input id="clipper-line-height" type="range" min={0.7} max={1.6} step={0.05} value={lineHeight} onChange={(e) => setLineHeight(Number(e.target.value))} disabled={analyzing} className="mt-1.5 w-full accent-orange-500" aria-label="Tinggi baris" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold">Ketebalan</p>
+                    <div className="mt-1.5 flex gap-1" role="group" aria-label="Ketebalan font">
+                      {[{ value: '', label: 'Regular' }, { value: 'bold', label: 'Bold' }, { value: 'black', label: 'Black' }].map((o) => (
+                        <button
+                          key={o.label}
+                          type="button"
+                          aria-pressed={fontWeight === o.value}
+                          disabled={analyzing}
+                          onClick={() => setFontWeight(o.value)}
+                          className={`min-h-[36px] flex-1 rounded-lg border px-2 text-xs font-semibold transition disabled:opacity-50 ${fontWeight === o.value ? 'border-orange-500 bg-orange-500/15 text-orange-300' : 'border-border bg-card hover:border-orange-500/60'}`}
+                        >
+                          {o.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* ── Animasi (dikelompokkan seperti dashboard) ── */}
+                <div className="mt-5 flex items-baseline justify-between gap-2">
+                  <p className="text-xs font-black uppercase tracking-wider text-muted-foreground">Animasi</p>
+                  <p className="text-[11px] italic text-muted-foreground">Preview pakai font &amp; warnamu</p>
+                </div>
+                {([
+                  { title: 'Klasik', values: ['', 'karaoke', 'pop', 'highlight', 'glow', 'oneword', 'none'] },
+                  { title: 'Animasi', values: ['reveal', 'rise', 'bounce', 'slide', 'typewriter', 'shake', 'zoom', 'wave'] },
+                  { title: 'Kreatif', values: ['behind', 'kinetic', 'scatter', 'neon', 'colorpop', 'emoji'] },
+                ] as const).map((group) => (
+                  <div key={group.title} className="mt-3">
+                    <p className="text-[11px] font-black uppercase tracking-wider text-muted-foreground">{group.title}</p>
+                    <div className="mt-1.5 grid grid-cols-3 gap-2" role="group" aria-label={`Animasi subtitle ${group.title}`}>
+                      {CAPTION_EFFECTS.filter((o) => (group.values as readonly string[]).includes(o.value)).map((o) => {
+                        const on = captionEffect === o.value
+                        return (
+                          <button
+                            key={o.value || 'follow'}
+                            type="button"
+                            aria-pressed={on}
+                            aria-label={`Animasi subtitle ${o.label}`}
+                            disabled={analyzing}
+                            onClick={() => setCaptionEffect(o.value)}
+                            className={`relative rounded-xl border p-1.5 text-left transition disabled:opacity-50 ${on ? 'border-orange-500 ring-2 ring-orange-500/50 bg-orange-500/10' : 'border-border bg-card hover:border-orange-500/60'}`}
+                          >
+                            {on && <span className="absolute right-1 top-1 z-10 grid h-5 w-5 place-items-center rounded-full bg-orange-500 text-[10px] font-black text-white" aria-hidden="true">✓</span>}
+                            <span className="grid h-20 place-items-center overflow-hidden rounded-lg bg-gradient-to-b from-[#101926] to-black px-1.5">
+                              <CaptionSample preset={captionStyle} effect={o.value} text="KECIL INI" size="md" loopKey={`fx-${o.value}-${captionStyle}-${fontName}`} custom={captionCustomValue} />
+                            </span>
+                            <span className="mt-1 block text-[11px] font-bold leading-tight">{o.label}</span>
+                            {o.desc && <span className="block truncate text-[10px] text-muted-foreground">{o.desc}</span>}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
 
-            {/* ── Hook ── */}
+            {/* ── Hook Pembuka ── */}
             <div className="mt-3 rounded-xl border border-border bg-surface/50 p-3">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-sm font-bold">Hook Pembuka</p>
-                  <p className="text-[11px] text-muted-foreground">Potongan paling seru diputar duluan di awal klip — penonton berhenti scroll.</p>
+                  <p className="flex items-center gap-2 text-sm font-bold">
+                    Hook Pembuka
+                    <Badge variant="warning">BARU</Badge>
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    Putar teaser di awal klip — AI ambil 2–5 dtk paling seru (punchline / reaksi), putar duluan dengan efek, lalu klip mulai dari awal.
+                  </p>
                 </div>
                 <Checkbox
                   id="clipper-hook"
@@ -971,21 +1293,61 @@ export default function ClipperToolPage() {
                 />
               </div>
               <div className={!hookOn ? 'opacity-40 pointer-events-none' : ''}>
-                <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Gaya hook">
-                  {HOOK_STYLE_OPTIONS.map((o) => (
-                    <button
-                      key={o.value}
-                      type="button"
-                      aria-pressed={hookStyle === o.value}
-                      disabled={analyzing || !hookOn}
-                      onClick={() => setHookStyle(o.value)}
-                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${hookStyle === o.value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:border-primary/60'}`}
-                    >
-                      {o.label}
-                    </button>
-                  ))}
+                <div className="mt-3 grid grid-cols-2 gap-2 min-[520px]:grid-cols-3" role="group" aria-label="Gaya hook">
+                  {HOOK_STYLE_OPTIONS.map((o) => {
+                    const on = hookStyle === o.value
+                    const thumb = previewCandidate?.thumbnailUrl
+                    return (
+                      <button
+                        key={o.value}
+                        type="button"
+                        aria-pressed={on}
+                        aria-label={`Gaya hook ${o.label} — ${o.desc}`}
+                        disabled={analyzing || !hookOn}
+                        onClick={() => setHookStyle(o.value)}
+                        className={`overflow-hidden rounded-xl border text-left transition disabled:opacity-50 ${on ? 'border-orange-500 ring-2 ring-orange-500/50' : 'border-border bg-card hover:border-orange-500/60'}`}
+                      >
+                        <span className="relative block h-20 overflow-hidden bg-gradient-to-b from-amber-950 via-zinc-900 to-black">
+                          {thumb ? (
+                            <img src={thumb} alt="" loading="lazy" className={`absolute inset-0 h-full w-full object-cover ${o.value === 'bw' ? 'grayscale contrast-125' : o.value === 'boom' ? 'scale-125' : o.value === 'zoom' ? 'scale-110' : ''}`} />
+                          ) : (
+                            <span className="absolute inset-0 grid place-items-center text-3xl" aria-hidden="true">🎙️</span>
+                          )}
+                          {o.value === 'auto' && <span className="absolute left-1.5 top-1.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[9px] font-black text-amber-300">✨ AI</span>}
+                          {o.value === 'boom' && <span className="absolute inset-0 bg-white/25" aria-hidden="true" />}
+                          {o.value === 'stamp' && (
+                            <span className="absolute inset-0 grid place-items-center" aria-hidden="true">
+                              <span className="-rotate-6 rounded border-2 border-red-500 bg-black/50 px-1.5 py-0.5 text-[9px] font-black tracking-wide text-red-400">TUNGGU SAMPAI AKHIR</span>
+                            </span>
+                          )}
+                          {o.value === 'bw' && <span className="absolute inset-0 opacity-25" style={{ backgroundImage: 'repeating-linear-gradient(0deg, transparent 0 2px, rgba(255,255,255,.35) 2px 3px)' }} aria-hidden="true" />}
+                          {o.value === 'zoom' && <span className="absolute inset-0 shadow-[inset_0_0_28px_rgba(0,0,0,.85)]" aria-hidden="true" />}
+                          {o.value === 'glitch' && thumb && (
+                            <>
+                              <img src={thumb} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full translate-x-1 object-cover opacity-60 mix-blend-screen hue-rotate-90" />
+                              <img src={thumb} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full -translate-x-1 object-cover opacity-60 mix-blend-screen hue-rotate-[-90deg]" />
+                            </>
+                          )}
+                          {o.value === 'rewind' && (
+                            <>
+                              <span className="absolute left-1.5 top-1 text-sm font-black text-white [text-shadow:0_1px_4px_#000]" aria-hidden="true">◀◀</span>
+                              <span className="absolute inset-0 opacity-20" style={{ backgroundImage: 'repeating-linear-gradient(0deg, transparent 0 3px, rgba(0,0,0,.8) 3px 4px)' }} aria-hidden="true" />
+                            </>
+                          )}
+                          {on && <span className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-orange-500 text-[10px] font-black text-white" aria-hidden="true">✓</span>}
+                        </span>
+                        <span className="block p-2">
+                          <span className="block text-xs font-bold leading-tight">{o.label}</span>
+                          <span className={`block truncate text-[10px] ${on ? 'font-semibold text-orange-300' : 'text-muted-foreground'}`}>{o.desc}</span>
+                        </span>
+                      </button>
+                    )
+                  })}
                 </div>
-                <Label htmlFor="clipper-hook-seconds" className="mt-3 block">Durasi Hook — {hookSeconds} detik</Label>
+                <div className="mt-3 flex items-center justify-between">
+                  <Label htmlFor="clipper-hook-seconds">Durasi hook</Label>
+                  <span className="text-xs font-black tabular-nums text-orange-300">{hookSeconds} dtk</span>
+                </div>
                 <input
                   id="clipper-hook-seconds"
                   type="range"
@@ -995,9 +1357,10 @@ export default function ClipperToolPage() {
                   value={hookSeconds}
                   onChange={(e) => setHookSeconds(Number(e.target.value))}
                   disabled={analyzing || !hookOn}
-                  className="mt-1 w-full accent-primary"
+                  className="mt-1 w-full accent-orange-500"
                   aria-label="Durasi hook dalam detik"
                 />
+                <p className="mt-1 text-[11px] text-muted-foreground">Durasi klip bertambah ±{hookSeconds} dtk (teaser + transisi singkat). Otomatis aktif hanya untuk momen Lucu/Kontroversial.</p>
               </div>
             </div>
 
@@ -1041,6 +1404,21 @@ export default function ClipperToolPage() {
                         {o.label}
                       </button>
                     ))}
+                  </div>
+                  <div className="mt-3 grid h-16 place-items-center overflow-hidden rounded-xl bg-gradient-to-b from-[#101926] to-black" aria-hidden="true">
+                    {effectsMode === 'ai_image' ? (
+                      <span className={`inline-flex flex-col items-center rounded-lg border border-white/25 bg-black/70 px-3 py-1.5 ${effectsAnimation === 'bounce' ? 'clipfx-bounce' : effectsAnimation === 'shake' ? 'clipfx-shake' : effectsAnimation === 'fade' ? 'clipfx-reveal' : 'clipfx-pop'}`}>
+                        <Sparkles className="h-4 w-4 text-fuchsia-300" />
+                        <span className="text-[9px] font-bold text-white">Gambar AI muncul di momen pas</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-2">
+                        {['😂', '🔥', '👀'].slice(0, effectsIntensity === 'high' ? 3 : effectsIntensity === 'low' ? 1 : 2).map((e, i) => (
+                          <span key={i} className={`text-2xl ${effectsAnimation === 'bounce' ? 'clipfx-bounce' : effectsAnimation === 'shake' ? 'clipfx-shake' : effectsAnimation === 'fade' ? 'clipfx-reveal' : 'clipfx-pop'} inline-block`} style={{ animationDelay: `${i * 0.3}s` }}>{e}</span>
+                        ))}
+                        {effectsMode === 'mix' && <span className="clipfx-pop inline-flex flex-col items-center"><Sparkles className="h-4 w-4 text-fuchsia-300" /><span className="text-[9px] font-bold text-white">+ Gambar AI</span></span>}
+                      </span>
+                    )}
                   </div>
                   <Label className="mt-3 block">Animasi Efek</Label>
                   <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Animasi efek">
@@ -1117,57 +1495,80 @@ export default function ClipperToolPage() {
               <p className="mt-2 text-[11px] text-muted-foreground">Mode <span className="font-semibold text-foreground">Gambar (upload)</span> hanya tersedia di dashboard Cuplik — API v1 belum mendukung upload aset, jadi tidak ditampilkan di sini.</p>
             </div>
 
-            {/* ── Rasio & Layout ── */}
+            {/* ── Layout & Format ── */}
             <div className="mt-3 rounded-xl border border-border bg-surface/50 p-3">
-              <p className="text-sm font-bold">Rasio Aspek &amp; Layout</p>
-              <Label className="mt-2 block">Rasio Aspek</Label>
-              <div className="mt-1.5 grid grid-cols-3 gap-2" role="group" aria-label="Rasio aspek">
+              <p className="text-xs font-black uppercase tracking-wider text-muted-foreground">Layout</p>
+              <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-label="Layout render">
                 {[
-                  { value: '9:16', label: '9:16 Vertikal', box: 'aspect-[9/16] h-12' },
-                  { value: '1:1', label: '1:1 Kotak', box: 'aspect-square h-12' },
-                  { value: '16:9', label: '16:9 Lanskap', box: 'aspect-video h-12' },
-                ].map((o) => (
-                  <button
-                    key={o.value}
-                    type="button"
-                    aria-pressed={aspect === o.value}
-                    disabled={analyzing}
-                    onClick={() => setAspect(o.value)}
-                    className={`rounded-xl border p-2 text-center transition disabled:opacity-50 ${aspect === o.value ? 'border-primary ring-2 ring-primary/50 bg-primary/10' : 'border-border bg-card hover:border-primary/60'}`}
-                  >
-                    <span className="mx-auto block w-fit">
-                      <span className={`block rounded border-2 ${aspect === o.value ? 'border-primary bg-primary/25' : 'border-muted-foreground/50 bg-surface'} ${o.box}`} style={{ width: o.value === '9:16' ? 28 : o.value === '1:1' ? 44 : 56 }} aria-hidden="true" />
-                    </span>
-                    <span className="mt-1 block text-[11px] font-semibold">{o.label}</span>
-                  </button>
-                ))}
+                  { value: '', label: 'Otomatis', desc: 'AI pilih per adegan' },
+                  { value: 'face', label: 'Fokus Wajah', desc: 'Crop ikut pembicara' },
+                  { value: 'split', label: 'Split 2 Orang', desc: 'Podcast / wawancara' },
+                  { value: 'screencast', label: 'Screencast', desc: 'Layar + wajah' },
+                ].map((o) => {
+                  const on = framing === o.value
+                  return (
+                    <button
+                      key={o.value || 'auto'}
+                      type="button"
+                      aria-pressed={on}
+                      disabled={analyzing}
+                      onClick={() => setFraming(o.value)}
+                      className={`relative flex flex-col items-center justify-center rounded-xl border p-3 text-center transition disabled:opacity-50 ${on ? 'border-orange-500 bg-gradient-to-b from-orange-500/25 to-orange-500/5 ring-2 ring-orange-500/40' : 'border-border bg-card hover:border-orange-500/60'}`}
+                    >
+                      {on && <span className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-orange-500 text-[10px] font-black text-white" aria-hidden="true">✓</span>}
+                      {o.value === 'split' ? (
+                        <span className={`relative block h-12 w-9 overflow-hidden rounded-md border-2 ${on ? 'border-orange-300' : 'border-muted-foreground/60'}`} aria-hidden="true">
+                          <span className="absolute inset-x-0 top-0 h-1/2 bg-sky-500/30"><span className="absolute left-1/2 top-1 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-white/80" /></span>
+                          <span className="absolute inset-x-0 bottom-0 h-1/2 bg-amber-500/30"><span className="absolute left-1/2 top-1 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-white/80" /></span>
+                        </span>
+                      ) : o.value === 'screencast' ? (
+                        <span className={`relative flex h-12 w-9 flex-col items-center overflow-hidden rounded-md border-2 ${on ? 'border-orange-300' : 'border-muted-foreground/60'}`} aria-hidden="true">
+                          <span className="mx-1 mt-1.5 block h-6 w-6 rounded-sm border border-cyan-300/80 bg-cyan-400/20" />
+                          <span className="mb-1 mt-auto h-2.5 w-2.5 rounded-full bg-white/70" />
+                        </span>
+                      ) : (
+                        <span className={`relative block h-12 w-9 overflow-hidden rounded-md border-2 ${on ? 'border-orange-300' : 'border-muted-foreground/60'}`} aria-hidden="true">
+                          {o.value === 'face' && <span className="absolute left-1/2 top-1.5 h-5 w-5 -translate-x-1/2 rounded-md border-2 border-dashed border-white/80" />}
+                          {o.value === '' && <span className="absolute right-1 top-1 text-[9px] text-amber-300">✨</span>}
+                          <span className={`absolute left-1/2 top-2.5 h-3 w-3 -translate-x-1/2 rounded-full ${on ? 'bg-amber-300' : 'bg-white/70'}`} />
+                          <span className={`absolute bottom-1 left-1/2 h-4 w-5 -translate-x-1/2 rounded-t-full ${on ? 'bg-orange-400/80' : 'bg-white/40'}`} />
+                        </span>
+                      )}
+                      <span className="mt-1.5 block text-sm font-bold leading-tight">{o.label}</span>
+                      <span className={`block text-[11px] ${on ? 'font-semibold text-orange-300' : 'text-muted-foreground'}`}>{o.desc}</span>
+                    </button>
+                  )
+                })}
               </div>
-              <Label className="mt-3 block">Layout</Label>
-              <div className="mt-1.5 grid grid-cols-4 gap-2" role="group" aria-label="Layout render">
+
+              <p className="mt-4 text-xs font-black uppercase tracking-wider text-muted-foreground">Format</p>
+              <div className="mt-2 grid grid-cols-3 gap-2" role="group" aria-label="Rasio aspek">
                 {[
-                  { value: '', label: 'Auto' },
-                  { value: 'face', label: 'Wajah' },
-                  { value: 'split', label: 'Split' },
-                  { value: 'screencast', label: 'Screencast' },
-                ].map((o) => (
-                  <button
-                    key={o.value || 'auto'}
-                    type="button"
-                    aria-pressed={framing === o.value}
-                    disabled={analyzing}
-                    onClick={() => setFraming(o.value)}
-                    className={`rounded-xl border p-2 text-center transition disabled:opacity-50 ${framing === o.value ? 'border-primary ring-2 ring-primary/50 bg-primary/10' : 'border-border bg-card hover:border-primary/60'}`}
-                  >
-                    <span className="relative mx-auto block h-10 w-9 overflow-hidden rounded border border-muted-foreground/50 bg-gradient-to-b from-zinc-700 to-zinc-900" aria-hidden="true">
-                      {(o.value === 'face' || o.value === '') && <span className="absolute left-1/2 top-2 h-4 w-4 -translate-x-1/2 rounded-full border border-dashed border-white/70" />}
-                      {o.value === 'split' && <><span className="absolute inset-y-0 left-0 w-1/2 bg-sky-500/40" /><span className="absolute inset-y-0 right-0 w-1/2 bg-amber-500/40" /></>}
-                      {o.value === 'screencast' && <span className="absolute inset-x-1.5 top-2 bottom-3 rounded-sm border border-cyan-300 bg-cyan-400/20" />}
-                    </span>
-                    <span className="mt-1 block text-[11px] font-semibold">{o.label}</span>
-                  </button>
-                ))}
+                  { value: '9:16', label: '9:16', desc: 'Shorts, TikTok, Reels', icon: '▯' },
+                  { value: '1:1', label: '1:1', desc: 'Feed Instagram', icon: '▢' },
+                  { value: '16:9', label: '16:9', desc: 'YouTube / landscape', icon: '▭' },
+                ].map((o) => {
+                  const on = aspect === o.value
+                  return (
+                    <button
+                      key={o.value}
+                      type="button"
+                      aria-pressed={on}
+                      disabled={analyzing}
+                      onClick={() => setAspect(o.value)}
+                      className={`relative rounded-xl border p-2.5 text-left transition disabled:opacity-50 ${on ? 'border-orange-500 bg-gradient-to-b from-orange-500/25 to-orange-500/5 ring-2 ring-orange-500/40' : 'border-border bg-card hover:border-orange-500/60'}`}
+                    >
+                      {on && <span className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-orange-500 text-[10px] font-black text-white" aria-hidden="true">✓</span>}
+                      <span className="flex items-center gap-1.5 font-black" aria-hidden="true">
+                        <span className={`text-base leading-none ${o.value === '9:16' ? '' : o.value === '1:1' ? 'scale-110' : '-rotate-0 scale-x-125'}`}>{o.icon}</span>
+                        {o.label}
+                      </span>
+                      <span className={`mt-0.5 block text-[10px] leading-tight ${on ? 'font-semibold text-orange-300' : 'text-muted-foreground'}`}>{o.desc}</span>
+                    </button>
+                  )
+                })}
               </div>
-              <p className="mt-1.5 text-[11px] text-muted-foreground">Tipe konten render mengikuti pilihan di Langkah 1: <span className="font-semibold text-foreground">{contentTypeLabel(contentType)}</span>.</p>
+              <p className="mt-2 text-[11px] text-muted-foreground">Tipe konten render mengikuti pilihan di Langkah 02: <span className="font-semibold text-foreground">{contentTypeLabel(contentType)}</span>.</p>
             </div>
 
             {/* ── Logo (arsip dashboard, belum bisa via API) ── */}
@@ -1192,7 +1593,11 @@ export default function ClipperToolPage() {
         {/* Panel tengah: pratinjau live — sticky di layar lebar */}
         <div className="lg:col-span-7 xl:col-span-3">
           <div className="xl:sticky xl:top-20">
-            <Section title="Pratinjau Render" icon={<Play className="h-4 w-4" />}>
+            <Section
+              title="Live Preview"
+              icon={<span className="inline-block h-2 w-2 rounded-full bg-red-500 animate-pulse" aria-hidden="true" />}
+              right={<Badge variant="outline">{presetLabel}{fontName ? ` · ${fontName}` : ''}</Badge>}
+            >
               <div id="clipper-preview" className="scroll-mt-24">
                 {candidates.length > 0 && (
                   <div className="mb-3">
@@ -1206,6 +1611,7 @@ export default function ClipperToolPage() {
                     />
                   </div>
                 )}
+                <div className={animPaused ? 'clip-anim-paused' : ''}>
                 <ClipperPhonePreview
                   aspect={aspect}
                   layout={framing}
@@ -1225,7 +1631,9 @@ export default function ClipperToolPage() {
                   text={previewText}
                   thumbnailUrl={previewCandidate?.thumbnailUrl}
                   title={previewCandidate?.hook || previewCandidate?.title}
+                  custom={captionCustomValue}
                 />
+                </div>
                 <div className="mt-3 flex flex-wrap justify-center gap-1.5" aria-live="polite">
                   <Badge variant="secondary">{aspect} · {framing ? ({ face: 'Wajah', split: 'Split', screencast: 'Screencast', auto: 'Auto' } as Record<string, string>)[framing] || framing : 'Layout Auto'}</Badge>
                   <Badge variant="outline">{presetLabel}{captionEffect ? ` + ${effectLabel}` : ''}</Badge>
@@ -1234,9 +1642,15 @@ export default function ClipperToolPage() {
                   {effectsMode !== 'off' && <Badge variant="secondary">Efek AI {effectsMode} · {effectsIntensity}</Badge>}
                   {bgMode !== 'original' && <Badge variant="outline">Background {bgMode}</Badge>}
                 </div>
+                <p className="mt-2 text-center text-[11px] tabular-nums text-muted-foreground">{summaryText}</p>
+                <div className="mt-2 flex justify-center">
+                  <Button size="sm" variant="outline" onClick={() => setAnimPaused((v) => !v)} aria-pressed={animPaused} className="min-h-[38px] rounded-full">
+                    {animPaused ? '▶ Putar animasi' : '⏸ Jeda animasi'}
+                  </Button>
+                </div>
                 <p className="mt-2 text-center text-[11px] text-muted-foreground">
                   {candidates.length > 0
-                    ? 'Klik “Pratinjau tampilan” pada kandidat untuk melihat teks & gambarnya di sini.'
+                    ? 'Klik tombol Preview pada kandidat untuk melihat teks & gambarnya di sini.'
                     : 'Tempel link & analisis dulu — pratinjau akan memakai transkrip kandidatnya.'}
                 </p>
               </div>
@@ -1260,7 +1674,7 @@ export default function ClipperToolPage() {
 
           {planReady && (
             <Section
-              title="Kandidat Klip"
+              title={`03 · Pilih Momen${candidates.length ? ` · ${candidates.length} Kandidat` : ''}`}
               sub={plan?.video?.title ? `${plan.video.title}${plan.video.author ? ` · ${plan.video.author}` : ''}` : undefined}
               right={
                 <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1274,17 +1688,28 @@ export default function ClipperToolPage() {
                 </div>
               }
             >
-              <div className="mb-3 flex items-center justify-between">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <Checkbox
                   id="pilih-semua"
                   label="Pilih Semua"
                   checked={selectedCount > 0 && selectedCount === candidates.length}
                   onChange={toggleAll}
                 />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSortByScore((v) => !v)}
+                    aria-pressed={sortByScore}
+                    title={sortByScore ? 'Urut skor tertinggi' : 'Urutan asli AI'}
+                    className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition ${sortByScore ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border text-muted-foreground hover:border-orange-500/60'}`}
+                  >
+                    🔥 Skor
+                  </button>
                 <Button size="sm" variant="outline" onClick={showMoreCandidates} disabled={analyzing || serverKeyBlocked} className="min-h-[36px]">
                   <RefreshCw className="h-3.5 w-3.5" />
                   {showMoreCount > 0 ? `Tampilkan kandidat lainnya (${showMoreCount}x)` : 'Tampilkan kandidat lainnya'}
                 </Button>
+                </div>
               </div>
 
               {plan?.video?.durationSeconds !== undefined && plan.video.durationSeconds > 0 && plan.video.durationSeconds < 60 && (
@@ -1312,10 +1737,11 @@ export default function ClipperToolPage() {
                 </div>
               )}
 
-              <div className="space-y-3">
-                {candidates.map((c) => (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {displayedCandidates.map((c, idx) => (
                   <CandidateCard
                     key={c.id}
+                    index={idx}
                     candidate={c}
                     selected={selected.has(c.id)}
                     clipPrice={clipPrice}
@@ -1344,7 +1770,7 @@ export default function ClipperToolPage() {
           )}
 
           {renderList.length > 0 && (
-            <Section title="Hasil Render" icon={<Video className="h-4 w-4" />}>
+            <Section title="05 · Export & Hasil" icon={<Video className="h-4 w-4" />}>
               <div className="space-y-3" aria-live="polite">
                 {renderList.map((r) => (
                   <RenderResultCard key={r.id} render={r} token={token} onRecreate={(cid) => {
@@ -1433,6 +1859,27 @@ export default function ClipperToolPage() {
           </div>
         </Section>
       </div>
+      {planReady && selectedCount > 0 && (
+        <div className="fixed inset-x-0 bottom-4 z-40 mx-auto w-[min(720px,94vw)]" role="status" aria-live="polite">
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-orange-500/40 bg-card/95 p-3 shadow-2xl backdrop-blur">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-black tabular-nums">
+                {selectedCount} KLIP · <span className="text-orange-400">{unlimitedFree ? 'GRATIS' : formatRp(totalCost)}</span>
+              </p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                Belum dibayar — atur tampilan dulu · {summaryText}
+              </p>
+            </div>
+            <Button size="sm" variant="outline" onClick={scrollToPreview} className="min-h-[40px] shrink-0">👁 Pratinjau</Button>
+            <Button size="sm" onClick={renderSelected} disabled={!canRender} className="min-h-[40px] shrink-0 bg-orange-500 text-white hover:bg-orange-600">
+              Lanjut ke Export →
+            </Button>
+          </div>
+          {saldoKurang && (
+            <p className="mt-1 text-center text-[11px] font-medium text-warning">Saldo Clipper tidak cukup ({formatRp(balance)}). <Link to="/topup/clipper" className="underline">Top Up →</Link></p>
+          )}
+        </div>
+      )}
     </PageContent>
   )
 }

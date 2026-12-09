@@ -298,7 +298,7 @@ test('POST /renders: opsi render (layout/aspect/captions/captionStyle/hook/trim)
     body: {
       planId: 'p_1', candidateId: 'c1',
       layout: 'face', aspect: '9:16', captions: true,
-      captionStyle: { preset: 'hormozi', effect: 'kinetic', alignment: 'top' },
+      captionStyle: { preset: 'hormozi', effect: 'kinetic', alignment: 'top', fontName: 'Archivo Black', fontColor: '#FFFFFF', highlightColor: '#22D3EE', borderWidth: 5, shadow: 3, uppercase: false, letterSpacing: 2, wordSpacing: 1.2, lineHeight: 1.1, fontWeight: 'black' },
       hook: { enabled: true, style: 'boom', seconds: 3 }, startSeconds: 12, endSeconds: 45,
     },
   })
@@ -308,7 +308,7 @@ test('POST /renders: opsi render (layout/aspect/captions/captionStyle/hook/trim)
   assert.equal(sent.layout, 'face')
   assert.equal(sent.aspect, '9:16')
   assert.equal(sent.captions, true)
-  assert.deepEqual(sent.captionStyle, { preset: 'hormozi', effect: 'kinetic', alignment: 'top' })
+  assert.deepEqual(sent.captionStyle, { preset: 'hormozi', effect: 'kinetic', alignment: 'top', fontName: 'Archivo Black', fontColor: '#FFFFFF', highlightColor: '#22D3EE', borderWidth: 5, shadow: 3, uppercase: false, letterSpacing: 2, wordSpacing: 1.2, lineHeight: 1.1, fontWeight: 'black' })
   assert.deepEqual(sent.hook, { enabled: true, style: 'boom', seconds: 3 })
   assert.equal(sent.startSeconds, 12)
   assert.equal(sent.endSeconds, 45)
@@ -553,7 +553,7 @@ test('pickRenderOptions: enum API diteruskan, field kosong dibuang, hook/effects
   assert.deepEqual(pickRenderOptions({}), {})
   const picked = pickRenderOptions({
     layout: 'face', aspect: '1:1', captions: false,
-    captionStyle: { preset: 'hormozi', effect: 'kinetic', alignment: 'top' },
+    captionStyle: { preset: 'hormozi', effect: 'kinetic', alignment: 'top', fontName: 'Archivo Black', fontColor: '#FFFFFF', highlightColor: '#22D3EE', borderWidth: 5, shadow: 3, uppercase: false, letterSpacing: 2, wordSpacing: 1.2, lineHeight: 1.1, fontWeight: 'black' },
     hook: { enabled: true, style: 'boom', seconds: 3 },
     effects: { mode: 'emoji', intensity: 'high', animation: 'pop' },
     background: { mode: 'color', color: '#112233' },
@@ -562,7 +562,7 @@ test('pickRenderOptions: enum API diteruskan, field kosong dibuang, hook/effects
   assert.equal(picked.layout, 'face')
   assert.equal(picked.aspect, '1:1')
   assert.equal(picked.captions, false)
-  assert.deepEqual(picked.captionStyle, { preset: 'hormozi', effect: 'kinetic', alignment: 'top' })
+  assert.deepEqual(picked.captionStyle, { preset: 'hormozi', effect: 'kinetic', alignment: 'top', fontName: 'Archivo Black', fontColor: '#FFFFFF', highlightColor: '#22D3EE', borderWidth: 5, shadow: 3, uppercase: false, letterSpacing: 2, wordSpacing: 1.2, lineHeight: 1.1, fontWeight: 'black' })
   assert.deepEqual(picked.hook, { enabled: true, style: 'boom', seconds: 3 })
   assert.deepEqual(picked.effects, { mode: 'emoji', intensity: 'high', animation: 'pop' })
   assert.deepEqual(picked.background, { mode: 'color', color: '#112233' })
@@ -573,7 +573,7 @@ test('pickRenderOptions: enum API diteruskan, field kosong dibuang, hook/effects
 test('halaman Clipping punya galeri pratinjau preset/animasi + phone preview (bukan dropdown buta)', () => {
   const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'pages', 'ClipperTool.tsx'), 'utf8')
   const preview = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'clipper', 'ClipperPreview.tsx'), 'utf8')
-  for (const needle of ['Pratinjau Render', 'Gaya Subtitle — contohnya bisa diklik', 'Animasi Subtitle — geraknya bisa dilihat', 'Pratinjau tampilan', 'clipper-preview']) {
+  for (const needle of ['Live Preview', 'MULAI DARI KEBIASAAN', 'KECIL INI', 'Jeda animasi', '01 · Tempel Link', '02 · Pilih Jenis Momen', '04 · Atur Tampilan', '05 · Export & Hasil', 'Lanjut ke Export', 'Pratinjau tampilan', 'clipper-preview', 'Tampilkan semua']) {
     assert.ok(page.includes(needle), `halaman Clipping kehilangan: ${needle}`)
   }
   assert.ok(page.includes('ClipperPhonePreview'), 'phone preview tidak dipasang di halaman')
@@ -585,4 +585,13 @@ test('halaman Clipping punya galeri pratinjau preset/animasi + phone preview (bu
     assert.ok(preview.includes(`value: '${v}'`), `animasi pratinjau hilang: ${v}`)
   }
   assert.ok(page.includes('captionAlignment') && page.includes('alignment: captionAlignment'), 'alignment subtitle tidak diteruskan')
+  // 26 font resmi API ada di komponen pratinjau & panel font terpasang di halaman.
+  for (const v of ['Archivo Black', 'Bebas Neue', 'Plus Jakarta Sans', 'Luckiest Guy', 'Permanent Marker', 'Caveat', 'Montserrat ExtraBold']) {
+    assert.ok(preview.includes(`value: '${v}'`), `font pratinjau hilang: ${v}`)
+  }
+  assert.equal((preview.match(/value: '/g) || []).length >= 26 + 19 + 21, true, 'jumlah opsi preset/animasi/font berubah')
+  for (const needle of ['fontName', 'fontColor', 'highlightColor', 'borderWidth', 'letterSpacing', 'wordSpacing', 'lineHeight', 'fontWeight', 'uppercase']) {
+    assert.ok(page.includes(needle), `panel editor kehilangan field: ${needle}`)
+  }
+  assert.ok(page.includes('captionCustomValue'), 'pratinjau tidak memakai font/warna pilihan member')
 })

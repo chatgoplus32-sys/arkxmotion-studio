@@ -1,6 +1,9 @@
 /* Batasi pemindaian kelas ke source aplikasi. Tanpa ini Tailwind memindai
    seluruh file di root proyek, sehingga file sisa/asing di VPS bisa mengubah
    CSS produksi dan hash asetnya. */
+/* 26 font caption Cuplik (pratinjau font di editor Clipping). Dimuat sebagai
+   satu stylesheet Google Fonts; browser hanya mengunduh subset terpakai. */
+@import url('https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Bangers&family=Baloo+2:wght@800&family=Bebas+Neue&family=Bricolage+Grotesque:wght@800&family=Caveat:wght@700&family=DM+Sans:wght@900&family=Fredoka:wght@600&family=Inter:wght@900&family=Kanit:wght@800&family=Lato:wght@900&family=Luckiest+Guy&family=Montserrat:wght@800&family=Nunito:wght@900&family=Oswald:wght@700&family=Permanent+Marker&family=Plus+Jakarta+Sans:wght@800&family=Poppins:wght@800;900&family=Raleway:wght@900&family=Righteous&family=Roboto:wght@900&family=Rubik:wght@800&family=Russo+One&family=Space+Grotesk:wght@700&display=swap');
 @import "tailwindcss" source(none);
 @source "../index.html";
 @source "./**/*.{ts,tsx}";
@@ -453,11 +456,23 @@ html { overflow-x: hidden; }
 .clipfx-word-highlight { animation: clipfx-glow 1.6s ease-in-out infinite; }
 .clipfx-caret { animation: clipfx-caret .8s steps(1) infinite; }
 .clipfx-emoji-pop { animation: clipfx-emoji 1.8s ease-out infinite; }
+@keyframes clipfx-word-pop { 0%,100% { transform: scale(1); } 22% { transform: scale(1.28) rotate(-1.5deg); } 48% { transform: scale(.94); } 72% { transform: scale(1.1); } }
+@keyframes clipfx-word-zoom { 0%,100% { transform: scale(1); } 28% { transform: scale(1.38); } 55% { transform: scale(.92); } 80% { transform: scale(1.12); } }
+@keyframes clipfx-word-bounce { 0% { transform: translateY(-9px); opacity: .35; } 38% { transform: translateY(3px) scaleY(.9); opacity: 1; } 62% { transform: translateY(-5px); } 82% { transform: translateY(1px); } 100% { transform: translateY(0); opacity: 1; } }
+@keyframes clipfx-word-reveal { 0% { opacity: 0; transform: translateY(8px) scale(.92); } 18%,88% { opacity: 1; transform: translateY(0) scale(1); } 100% { opacity: 0; } }
+.clipfx-word-pop { display: inline-block; animation: clipfx-word-pop 1.7s ease-in-out infinite; }
+.clipfx-word-zoom { display: inline-block; animation: clipfx-word-zoom 1.8s ease-in-out infinite; }
+.clipfx-word-bounce { display: inline-block; animation: clipfx-word-bounce 1.9s ease-in-out infinite; }
+.clipfx-word-reveal { display: inline-block; animation: clipfx-word-reveal 3.2s ease-out infinite; }
+.clipfx-word-glow { display: inline-block; animation: clipfx-glow 1.7s ease-in-out infinite; border-radius: 3px; }
+/* Tombol "Jeda animasi" pada Live Preview Clipper. */
+.clip-anim-paused, .clip-anim-paused * { animation-play-state: paused !important; }
 
 @media (prefers-reduced-motion: reduce) {
   .clipfx-pop, .clipfx-rise, .clipfx-bounce, .clipfx-shake, .clipfx-zoom,
   .clipfx-reveal, .clipfx-slide, .clipfx-glow, .clipfx-neon, .clipfx-kinetic,
   .clipfx-scatter, .clipfx-colorpop, .clipfx-behind, .clipfx-word-wave,
   .clipfx-word-karaoke, .clipfx-word-type, .clipfx-word-highlight,
-  .clipfx-caret, .clipfx-emoji-pop { animation: none !important; }
+  .clipfx-caret, .clipfx-emoji-pop, .clipfx-word-pop, .clipfx-word-zoom,
+  .clipfx-word-bounce, .clipfx-word-reveal, .clipfx-word-glow { animation: none !important; }
 }
