@@ -272,7 +272,7 @@ function CandidateCard({
           onClick={() => onRender(candidate, trim())}
           className="mt-2.5 min-h-[40px] w-full"
         >
-          {rendering ? 'Merender…' : renderState?.status === 'done' ? 'Render Ulang' : 'Render Klip Ini'}
+          {rendering ? 'Merender…' : renderState?.status === 'done' ? 'Render Ulang · Hasil Asli' : 'Render · Lihat Hasil Asli'}
         </Button>
       </div>
     </div>
@@ -1684,11 +1684,27 @@ export default function ClipperToolPage() {
                   {bgMode !== 'original' && <Badge variant="outline">Background {bgMode}</Badge>}
                 </div>
                 <p className="mt-2 text-center text-[11px] tabular-nums text-muted-foreground">{summaryText}</p>
-                <div className="mt-2 flex justify-center">
+                <div className="mt-2 flex flex-wrap justify-center gap-2">
                   <Button size="sm" variant="outline" onClick={() => setAnimPaused((v) => !v)} aria-pressed={animPaused} className="min-h-[38px] rounded-full">
                     {animPaused ? '▶ Putar animasi' : '⏸ Jeda animasi'}
                   </Button>
+                  {planReady && previewCandidate && (
+                    <Button
+                      size="sm"
+                      onClick={() => void renderOne(previewCandidate)}
+                      disabled={serverKeyBlocked || analyzing}
+                      className="min-h-[38px] rounded-full bg-orange-500 text-white hover:bg-orange-600"
+                      title="Render kandidat ini dengan tampilan pilihanmu — hasilnya persis dari mesin Cuplik"
+                    >
+                      Render Hasil Asli · {unlimitedFree ? 'Gratis' : formatRp(clipPrice)}
+                    </Button>
+                  )}
                 </div>
+                {planReady && previewCandidate && (
+                  <p className="mt-1.5 text-center text-[11px] text-muted-foreground">
+                    Tombol ini me-render kandidat “{previewCandidate.title || previewCandidate.id}” dengan tampilan di atas. Hasilnya tampil di bagian 05 — itulah pratinjau persisnya, bukan perkiraan browser.
+                  </p>
+                )}
                 <p className="mt-2 text-center text-[11px] text-muted-foreground">
                   {candidates.length > 0
                     ? 'Klik tombol Preview pada kandidat untuk melihat teks & gambarnya di sini.'
@@ -1753,6 +1769,14 @@ export default function ClipperToolPage() {
                 </div>
               </div>
 
+              {candidates.length > 1 && (
+                <div className="mb-3">
+                  <Banner tone="info">
+                    Tips: render <strong>1 kandidat dulu</strong> lewat tombol “Render · Lihat Hasil Asli” untuk melihat hasil persis dari Cuplik dengan tampilan pilihanmu. Setelah cocok, baru render (batch) sisanya.
+                  </Banner>
+                </div>
+              )}
+
               {plan?.video?.durationSeconds !== undefined && plan.video.durationSeconds > 0 && plan.video.durationSeconds < 60 && (
                 <div className="mb-3">
                   <Banner tone="info">
@@ -1811,7 +1835,11 @@ export default function ClipperToolPage() {
           )}
 
           {renderList.length > 0 && (
-            <Section title="05 · Export & Hasil" icon={<Video className="h-4 w-4" />}>
+            <Section
+              title="05 · Export & Hasil"
+              sub="Video di sini adalah hasil render asli Cuplik dengan tampilan pilihanmu. Belum cocok? Ubah pilihan di langkah 04, lalu Render Ulang kandidatnya."
+              icon={<Video className="h-4 w-4" />}
+            >
               <div className="space-y-3" aria-live="polite">
                 {renderList.map((r) => (
                   <RenderResultCard key={r.id} render={r} token={token} onRecreate={(cid) => {

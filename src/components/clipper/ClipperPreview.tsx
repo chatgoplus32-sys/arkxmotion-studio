@@ -561,7 +561,7 @@ export function ClipperPhonePreview(p: PhonePreviewProps) {
         </div>
       )}
       <p className="mt-2 text-center text-[11px] text-muted-foreground">
-        Pratinjau perkiraan di browser — hasil akhir dibakar mesin Cuplik saat export.
+        Pratinjau browser (perkiraan untuk membandingkan pilihan). Hasil persisnya hanya terlihat setelah Render — digambar mesin Cuplik yang sama seperti dashboard aslinya.
       </p>
     </div>
   )
