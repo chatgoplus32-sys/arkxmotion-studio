@@ -14,11 +14,13 @@ const { ensureMaamTables } = await import('../server/lib/maamDb.ts')
 const {
   createMaamGroup,
   deleteMaamGroup,
+  listMaamDirectMessages,
   listMaamGroupMessages,
   listMaamGroups,
   updateMaamWorkflow,
   appendMaamMessage,
 } = await import('../server/lib/maamGroups.ts')
+const { createMaamAccount } = await import('../server/lib/maamAccounts.ts')
 
 after(() => {
   db.close()
@@ -42,6 +44,21 @@ test('group CRUD is per-user', async () => {
   assert.equal(updated.workflow, 'review')
   assert.equal(updated.max_relay_hops, 2)
   await appendMaamMessage(1, g.id, null, 'user', 'halo')
+})
+
+test('listMaamDirectMessages: riwayat chat langsung per akun, user lain ditolak', async () => {
+  const a = await createMaamAccount(1, { provider: 'muse', alias: 'DirectA' })
+  const b = await createMaamAccount(1, { provider: 'muse', alias: 'DirectB' })
+  await appendMaamMessage(1, null, a.id, 'user', 'halo langsung')
+  await appendMaamMessage(1, null, a.id, 'agent', 'halo juga')
+  await appendMaamMessage(1, null, b.id, 'user', 'chat akun lain')
+  const msgs = await listMaamDirectMessages(1, a.id)
+  assert.equal(msgs.length, 2)
+  assert.equal(msgs[0]!.role, 'user')
+  assert.equal(msgs[0]!.text, 'halo langsung')
+  assert.equal(msgs[1]!.role, 'agent')
+  assert.equal(msgs[1]!.accountId, a.id)
+  await assert.rejects(() => listMaamDirectMessages(2, a.id), /not found/)
 })
 
 test('deleteMaamGroup menghapus grup+riwayat, grup user lain tidak tersentuh', async () => {

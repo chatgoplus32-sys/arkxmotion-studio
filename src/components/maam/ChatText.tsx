@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { ExternalLink, FileText, Loader2 } from 'lucide-react'
 import { parseChatTextSegments } from '@/lib/maamChatText'
 import { useAuthStore } from '@/stores/authStore'
@@ -50,16 +50,22 @@ export function ChatText({ text, accountId }: { text: string; accountId?: number
   const addToast = useToastStore((s) => s.addToast)
   const [openingHref, setOpeningHref] = useState<string | null>(null)
   const segments = parseChatTextSegments(text)
+  const openingTokenRef = useRef(0)
+  const openingPopupRef = useRef<Window | null>(null)
 
-  const openProxied = async (href: string, popup: Window | null) => {
-    if (openingHref) return
+  const openProxied = async (href: string, popup: Window | null, token: number) => {
     setOpeningHref(href)
     try {
-      const token = useAuthStore.getState().token
-      const res = await fetch(href, { headers: { Authorization: `Bearer ${token}` } })
+      const authToken = useAuthStore.getState().token
+      const res = await fetch(href, { headers: { Authorization: `Bearer ${authToken}` } })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const blob = await res.blob()
       const objUrl = URL.createObjectURL(blob)
+      // Klik yang lebih baru sudah menggantikan yang ini — jangan rebut tab.
+      if (token !== openingTokenRef.current) {
+        URL.revokeObjectURL(objUrl)
+        return
+      }
       // Blob URL dipertahankan cukup lama agar tab hasil tetap bisa dimuat ulang.
       setTimeout(() => URL.revokeObjectURL(objUrl), 10 * 60_000)
       if (popup && !popup.closed) {
@@ -75,11 +81,15 @@ export function ChatText({ text, accountId }: { text: string; accountId?: number
         a.remove()
       }
     } catch (e) {
+      if (token !== openingTokenRef.current) return
       const message = e instanceof Error ? `Gagal membuka file: ${e.message}` : 'Gagal membuka file'
       showPopupError(popup, message)
       addToast(message, 'error')
     } finally {
-      setOpeningHref(null)
+      if (token === openingTokenRef.current) {
+        setOpeningHref(null)
+        openingPopupRef.current = null
+      }
     }
   }
 
@@ -100,10 +110,15 @@ export function ChatText({ text, accountId }: { text: string; accountId?: number
             aria-busy={isProxied && isOpening ? true : undefined}
             onClick={isProxied ? (e) => {
               e.preventDefault()
-              if (openingHref) return
+              // Klik baru menggantikan pembukaan sebelumnya (tab lama ditutup),
+              // bukan digantung diam-diam sampai yang pertama selesai.
+              openingTokenRef.current += 1
+              const token = openingTokenRef.current
+              try { if (openingPopupRef.current && !openingPopupRef.current.closed) openingPopupRef.current.close() } catch { /* abaikan */ }
               // Sinkron dalam gestur klik: tab dibuka sekarang, bukan setelah fetch.
               const popup = preparePopupWindow()
-              void openProxied(href, popup)
+              openingPopupRef.current = popup
+              void openProxied(href, popup, token)
             } : undefined}
             className={`mx-0.5 inline-flex min-h-9 max-w-full touch-manipulation select-none items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1.5 align-middle font-medium text-primary underline-offset-2 hover:underline ${isOpening ? 'pointer-events-none opacity-70' : ''}`}
           >

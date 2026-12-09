@@ -284,11 +284,15 @@ async function scanScriptPaths(
   fetchFn: FetchFn,
   paths: string[],
   onScript?: (text: string) => void,
+  deadlineMs?: number,
 ): Promise<string | null> {
   let found: string | null = null
   let idx = 0
   const worker = async () => {
     while (!found) {
+      // Discovery dibatasi waktu total: bila Muse mengganti action lagi,
+      // tombol Uji tidak boleh menggantung memindai ratusan chunk.
+      if (deadlineMs && Date.now() > deadlineMs) return
       const cur = idx++
       if (cur >= paths.length) return
       try {
@@ -328,15 +332,16 @@ async function discoverMuseSubActionId(fetchFn: FetchFn): Promise<string | null>
   const seen = new Set(homePaths)
   const priorityRefs: string[] = []
   const extraRefs: string[] = []
+  const deadlineMs = Date.now() + 45_000
   const fromHome = await scanScriptPaths(fetchFn, homePaths, (text) => {
     const bucket = text.includes('preloadHatchSettingsData') ? priorityRefs : extraRefs
     for (const r of chunkRefsFromText(text)) {
       if (!seen.has(r) && !bucket.includes(r)) bucket.push(r)
     }
-  })
+  }, deadlineMs)
   if (fromHome) return fromHome
   const candidates = [...priorityRefs, ...extraRefs].filter((p, i, arr) => arr.indexOf(p) === i).slice(0, 600)
-  return scanScriptPaths(fetchFn, candidates)
+  return scanScriptPaths(fetchFn, candidates, undefined, deadlineMs)
 }
 
 async function postMuseSubAction(fetchFn: FetchFn, actionId: string): Promise<MuseQuotaDetail | null> {
