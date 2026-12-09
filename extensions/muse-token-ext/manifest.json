@@ -1,48 +1,44 @@
 {
-  "manifest_version": 3,
-  "name": "ARKXMotion — Muse Login Capture",
-  "description": "Login Muse/Meta di browser lalu akun otomatis terdaftar di Multi Agent Manager ARKXMotion",
-  "version": "1.1.0",
-  "permissions": [
-    "cookies",
-    "storage",
-    "tabs"
-  ],
-  "host_permissions": [
-    "*://muse.ai/*",
-    "*://*.muse.ai/*",
-    "*://meta.ai/*",
-    "*://*.meta.ai/*",
-    "https://arkxmotion-studio.win/*"
-  ],
   "action": {
-    "default_popup": "popup.html",
-    "default_title": "Muse Login Capture",
     "default_icon": {
       "16": "icon.png",
       "48": "icon.png",
       "128": "icon.png"
-    }
-  },
-  "icons": {
-    "16": "icon.png",
-    "48": "icon.png",
-    "128": "icon.png"
+    },
+    "default_popup": "popup.html",
+    "default_title": "Muse.ai Session Cookies"
   },
   "background": {
     "service_worker": "background.js"
   },
   "content_scripts": [
     {
-      "matches": ["*://muse.ai/*", "*://*.muse.ai/*", "*://meta.ai/*", "*://*.meta.ai/*"],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
+      "matches": [
+        "https://arkxmotion-studio.win/*"
+      ],
       "run_at": "document_idle"
-    },
-    {
-      "matches": ["https://arkxmotion-studio.win/*"],
-      "js": ["bridge.js"],
-      "run_at": "document_idle",
-      "all_frames": false
     }
-  ]
+  ],
+  "description": "Lihat dan ekspor session cookie akun muse.ai kamu sendiri — untuk diimpor ke MAAM / ARKX Multi-Agent. Bisa juga login via browser langsung dari halaman Multi-Agent: ekstensi membuka tab login Muse yang bersih, menangkap sesi setelah login, dan menyimpannya ke ARKX. Cookie tidak pernah dikirim ke mana pun selain ARKX milikmu.",
+  "host_permissions": [
+    "https://*.muse.ai/*",
+    "https://arkxmotion-studio.win/*"
+  ],
+  "icons": {
+    "16": "icon.png",
+    "48": "icon.png",
+    "128": "icon.png"
+  },
+  "manifest_version": 3,
+  "name": "Muse.ai Session Cookies",
+  "permissions": [
+    "cookies",
+    "storage",
+    "tabs",
+    "alarms"
+  ],
+  "version": "1.2.0"
 }

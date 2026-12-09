@@ -82,10 +82,17 @@ test('UI menyediakan Login via Browser dan extension Muse terdaftar', () => {
   const manifest = JSON.parse(fs.readFileSync('extensions/muse-token-ext/manifest.json', 'utf8'))
   const hosts = JSON.stringify(manifest.host_permissions || [])
   assert.ok(hosts.includes('muse.ai'))
-  // Deteksi login mengikuti auth_check MAAM asli: POST + body {"ok":true}.
+  // Flow "Login via Browser": halaman ARKX minta start, extension membuka tab
+  // login Muse yang bersih, menangkap sesi, lalu mengirim header cookie balik.
   const content = fs.readFileSync('extensions/muse-token-ext/content.js', 'utf8')
-  assert.ok(content.includes("method: 'POST'"))
-  assert.ok(content.includes('data.ok === true'))
+  assert.ok(content.includes('ARKX_MUSE_LOGIN_START'))
+  assert.ok(content.includes('ARKX_MUSE_LOGIN_DONE'))
   const background = fs.readFileSync('extensions/muse-token-ext/background.js', 'utf8')
-  assert.ok(background.includes('MUSE_CAPTURE_NOW'))
+  assert.ok(background.includes('clearMuseCookies'))
+  assert.ok(background.includes('maybeCapture'))
+  assert.ok(background.includes('chrome.cookies.onChanged'))
+  assert.ok(background.includes('chrome.alarms.onAlarm'))
+  const popup = fs.readFileSync('extensions/muse-token-ext/popup.html', 'utf8')
+  assert.ok(popup.includes('copy-header'), 'popup harus bisa menyalin header cookie')
+  assert.ok(!fs.existsSync('extensions/muse-token-ext/bridge.js'), 'bridge.js lama sudah diganti content.js protokol ARKX_MUSE')
 })

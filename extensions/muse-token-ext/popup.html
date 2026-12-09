@@ -1,18 +1,47 @@
 <!doctype html>
 <html lang="id">
-  <head>
-    <meta charset="utf-8" />
-    <style>
-      body { font-family: sans-serif; width: 280px; padding: 12px; font-size: 13px; }
-      button { margin-top: 8px; padding: 8px 12px; border-radius: 8px; border: 0; background: #0064e0; color: #fff; cursor: pointer; }
-      .muted { color: #64748b; font-size: 12px; margin-top: 6px; }
-    </style>
-  </head>
-  <body>
-    <div><strong>ARKXMotion — Muse Login Capture</strong></div>
-    <div id="status" class="muted">Belum ada capture sesi.</div>
-    <button id="open-login">Buka Login Muse</button>
-    <button id="capture-now" style="background:#059669">Ambil Sesi Sekarang</button>
-    <script src="popup.js"></script>
-  </body>
+<head>
+<meta charset="utf-8">
+<title>Muse.ai Session Cookies</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <h1>Muse.ai Cookies</h1>
+  <p class="sub">Akun muse.ai kamu sendiri, di browser ini.</p>
+</header>
+
+<div id="status" class="status loading">Memeriksa login muse.ai…</div>
+
+<div class="actions">
+  <button id="refresh">Muat ulang</button>
+  <button id="open-muse">Buka muse.ai</button>
+</div>
+
+<section id="list-wrap" hidden>
+  <h2>Cookie ditemukan (<span id="count">0</span>)</h2>
+  <ul id="list"></ul>
+</section>
+
+<section>
+  <h2>Ekspor — format impor MAAM</h2>
+  <p class="hint">MAAM (<code>import_account_cookies</code>) menerima ketiganya: header, Netscape, atau JSON. Tempel hasilnya di sana.</p>
+  <div class="actions">
+    <button id="copy-header" class="primary">Salin sebagai Header</button>
+    <button id="copy-json">Salin JSON</button>
+    <button id="copy-netscape">Salin Netscape (.txt)</button>
+  </div>
+  <div class="actions">
+    <button id="download-txt">Unduh cookies.txt</button>
+    <button id="download-json">Unduh cookies.json</button>
+  </div>
+  <textarea id="output" rows="7" readonly placeholder="Hasil ekspor muncul di sini…"></textarea>
+  <p id="copied" class="copied" hidden>Disalin ✓</p>
+</section>
+
+<footer>
+  <p>⚠️ Cookie = kunci sesi akunmu. Jangan dibagikan ke orang lain, jangan ditempel di chat publik. Ekstensi ini tidak mengirim cookie ke mana pun — semuanya hanya di browser kamu.</p>
+</footer>
+<script src="popup.js"></script>
+</body>
 </html>

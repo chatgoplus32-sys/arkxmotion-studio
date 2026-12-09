@@ -1,118 +1,203 @@
-/**
- * Background Muse Login Capture.
- * - Menyimpan token sesi ARKXMotion dari bridge (arkxmotion-studio.win).
- * - Saat content script muse.ai/meta.ai melaporkan sesi login (POST
- *   /api/auth/check -> {"ok":true}), mengambil semua cookie yang berlaku
- *   untuk muse.ai/meta.ai (termasuk HttpOnly, via chrome.cookies) lalu
- *   POST ke /api/maam/browser-capture — server mendaftarkan akunnya.
- * - Popup bisa memicu pengambilan manual ("Ambil Sesi Sekarang") untuk
- *   akun yang sesinya sudah terlanjur login sebelum extension terpasang.
- */
-'use strict';
+// background.js — service worker ekstensi "Muse.ai Session Cookies".
+//
+// Tugasnya untuk "Login via Browser": atas perintah halaman Multi-Agent
+// (ARKX_MUSE_LOGIN_START dari content script), hapus semua cookie muse.ai,
+// buka tab login Muse yang bersih, dan setelah login berhasil kirim header
+// cookie-nya kembali ke halaman ARKX supaya halaman yang menyimpannya lewat
+// API ARKX sendiri.
+//
+// PRIVASI: isi cookie TIDAK PERNAH ditulis ke log, TIDAK PERNAH dikirim ke
+// host lain, dan TIDAK PERNAH disimpan di storage ekstensi — header hanya
+// lewat di memori menuju tab ARKX. Ekstensi juga TIDAK PERNAH memegang token
+// login ARKX; pemanggilan API dilakukan halaman itu sendiri.
+//
+// Catatan MV3: service worker bisa dihentikan Chrome sewaktu-waktu, jadi
+// tidak ada setInterval polling. Penangkapan dipicu event (tabs.onUpdated,
+// cookies.onChanged, tabs.onRemoved, alarms), dan state login yang sedang
+// berjalan disimpan di chrome.storage.session (tahan restart worker selama
+// sesi browser; fallback memori bila API tidak tersedia, mis. browser lama).
 
-var API_BASE = 'https://arkxmotion-studio.win';
-var DOMAINS = ['muse.ai', '.muse.ai', 'meta.ai', '.meta.ai'];
-var URLS = ['https://muse.ai/', 'https://www.muse.ai/', 'https://meta.ai/', 'https://www.meta.ai/'];
-var SESSION_NAME_RE = /sess|auth|token|sid|session/i;
+const MUSE_LOGIN_URL = 'https://muse.ai/login'
+const MUSE_DOMAINS = ['muse.ai', '.muse.ai']
+const CAPTURE_TIMEOUT_MS = 10 * 60 * 1000
+const ALARM_NAME = 'arkx-muse-login-timeout'
+const STATE_KEY = 'arkxMuseLoginCapture'
 
-async function gatherCookies() {
-  var seen = new Map();
-  function add(list) {
-    for (var j = 0; j < list.length; j++) {
-      var c = list[j];
-      var key = c.name + '|' + c.domain + '|' + (c.path || '/');
-      if (!seen.has(key)) seen.set(key, c);
+let memState = null
+
+async function getState() {
+  if (chrome.storage && chrome.storage.session) {
+    const out = await chrome.storage.session.get(STATE_KEY)
+    return out[STATE_KEY] || null
+  }
+  return memState
+}
+
+async function setState(state) {
+  memState = state
+  if (chrome.storage && chrome.storage.session) {
+    if (state) await chrome.storage.session.set({ [STATE_KEY]: state })
+    else await chrome.storage.session.remove(STATE_KEY)
+  }
+}
+
+async function clearState() {
+  await setState(null)
+  try { await chrome.alarms.clear(ALARM_NAME) } catch (e) { /* abaikan */ }
+}
+
+function cookieUrl(c) {
+  return (c.secure ? 'https://' : 'http://') + c.domain.replace(/^\./, '') + c.path
+}
+
+async function readMuseCookies() {
+  const all = []
+  for (const domain of MUSE_DOMAINS) {
+    const found = await chrome.cookies.getAll({ domain })
+    for (const c of found) {
+      if (!all.some((x) => x.name === c.name && x.domain === c.domain)) all.push(c)
     }
   }
-  for (var i = 0; i < DOMAINS.length; i++) {
-    try { add(await chrome.cookies.getAll({ domain: DOMAINS[i] })); } catch (e) { /* abaikan */ }
-  }
-  for (var u = 0; u < URLS.length; u++) {
-    try { add(await chrome.cookies.getAll({ url: URLS[u] })); } catch (e) { /* abaikan */ }
-  }
-  return Array.from(seen.values());
+  return all
 }
 
-function looksLikeSession(cookies) {
-  return cookies.some(function (c) {
-    return SESSION_NAME_RE.test(c.name) || String(c.value || '').length >= 32;
-  });
+async function clearMuseCookies() {
+  const cookies = await readMuseCookies()
+  await Promise.all(
+    cookies.map((c) => chrome.cookies.remove({ url: cookieUrl(c), name: c.name }).catch(() => {})),
+  )
+  return cookies.length
 }
 
-async function captureSession(hint, manual) {
-  var stored = await chrome.storage.local.get(['arkxToken']);
-  var token = stored && stored.arkxToken;
-  if (!token) {
-    await chrome.storage.local.set({
-      museLastCapture: { at: Date.now(), ok: false, error: 'Buka ARKXMotion dulu agar extension terhubung' },
-    });
-    return;
+function buildCookieHeader(cookies) {
+  const seen = new Set()
+  const parts = []
+  for (const c of cookies) {
+    if (seen.has(c.name)) continue
+    seen.add(c.name)
+    parts.push(`${c.name}=${c.value}`)
   }
-  var jar = await gatherCookies();
-  var cookies = jar.map(function (c) { return c.name + '=' + c.value; }).join('; ');
-  if (!cookies || cookies.indexOf('=') === -1) {
-    await chrome.storage.local.set({
-      museLastCapture: { at: Date.now(), ok: false, error: 'Tidak ada cookie Muse/Meta ditemukan — sudah login?' },
-    });
-    return;
-  }
-  if (manual && !looksLikeSession(jar)) {
-    await chrome.storage.local.set({
-      museLastCapture: { at: Date.now(), ok: false, error: 'Sesi login belum terdeteksi — login dulu di tab Muse' },
-    });
-    return;
-  }
-
-  var body = { provider: 'muse', cookies: cookies };
-  if (hint) body.aliasHint = String(hint).slice(0, 80);
-
-  var res = await fetch(API_BASE + '/api/maam/browser-capture', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: 'Bearer ' + token,
-    },
-    body: JSON.stringify(body),
-  });
-  var data = await res.json().catch(function () { return {}; });
-  await chrome.storage.local.set({
-    museLastCapture: {
-      at: Date.now(),
-      ok: res.ok,
-      status: res.status,
-      created: data.created,
-      accountId: data.accountId,
-      error: res.ok ? '' : (data.error || 'HTTP ' + res.status),
-    },
-  });
+  return parts.join('; ')
 }
 
-chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
-  if (!msg || !msg.type) return undefined;
+// Cookie sesi asli bernilai panjang; flag pendek seperti persetujuan cookie
+// ("true", "1") bukan bukti login — jangan jadikan pemicu capture.
+function hasSessionCookies(cookies) {
+  return cookies.some((c) => c.value && c.value.length >= 10)
+}
 
-  if (msg.type === 'ARKX_MUSE_APP_TOKEN' && msg.token) {
-    chrome.storage.local.set({ arkxToken: msg.token });
-    return undefined;
+function isLoginUrl(url) {
+  return typeof url === 'string' && url.includes('muse.ai/login')
+}
+
+async function notifyArkx(tabId, msg) {
+  if (!tabId) return
+  try { await chrome.tabs.sendMessage(tabId, msg) } catch (e) { /* tab ARKX sudah tutup */ }
+}
+
+async function finishCapture(state, reason) {
+  // reason: 'done' | 'cancelled' | 'timeout' | 'tab_error'
+  if (reason === 'done') {
+    const cookies = await readMuseCookies()
+    const header = buildCookieHeader(cookies)
+    await notifyArkx(state.arkxTabId, {
+      type: 'ARKX_MUSE_LOGIN_DONE',
+      requestId: state.requestId,
+      cookies: header,
+      count: cookies.length,
+    })
+  } else {
+    await notifyArkx(state.arkxTabId, {
+      type: 'ARKX_MUSE_LOGIN_FAILED',
+      requestId: state.requestId,
+      reason,
+    })
   }
-
-  if (msg.type === 'MUSE_SESSION_OK') {
-    captureSession(msg.hint || '', false)
-      .then(function () { sendResponse({ ok: true }); })
-      .catch(function (e) {
-        chrome.storage.local.set({
-          museLastCapture: { at: Date.now(), ok: false, error: String((e && e.message) || e) },
-        });
-        sendResponse({ ok: false });
-      });
-    return true; // async response
+  await clearState()
+  if (state.loginTabId) {
+    try { await chrome.tabs.remove(state.loginTabId) } catch (e) { /* tab sudah tutup */ }
   }
+}
 
-  if (msg.type === 'MUSE_CAPTURE_NOW') {
-    captureSession('', true)
-      .then(function () { sendResponse({ ok: true }); })
-      .catch(function (e) { sendResponse({ ok: false, error: String((e && e.message) || e) }); });
-    return true;
+// Dipanggil setiap ada perubahan tab / cookie: kalau login sudah selesai
+// (tab keluar dari halaman login + cookie sesi ada), tangkap dan selesai.
+async function maybeCapture() {
+  const state = await getState()
+  if (!state) return
+  let tab
+  try {
+    tab = await chrome.tabs.get(state.loginTabId)
+  } catch (e) {
+    await finishCapture(state, 'cancelled')
+    return
   }
+  if (!tab || isLoginUrl(tab.url)) return
+  const cookies = await readMuseCookies()
+  if (!hasSessionCookies(cookies)) return
+  await finishCapture(state, 'done')
+}
 
-  return undefined;
-});
+async function startCapture(requestId, aliasHint, arkxTabId) {
+  const existing = await getState()
+  if (existing) {
+    await notifyArkx(arkxTabId, {
+      type: 'ARKX_MUSE_LOGIN_FAILED',
+      requestId,
+      reason: 'already_running',
+    })
+    return
+  }
+  await clearMuseCookies()
+  let tab
+  try {
+    tab = await chrome.tabs.create({ url: MUSE_LOGIN_URL })
+  } catch (e) {
+    await notifyArkx(arkxTabId, {
+      type: 'ARKX_MUSE_LOGIN_FAILED',
+      requestId,
+      reason: 'tab_error',
+    })
+    return
+  }
+  await setState({
+    requestId,
+    aliasHint: aliasHint || '',
+    arkxTabId,
+    loginTabId: tab.id,
+    startedAt: Date.now(),
+  })
+  try {
+    await chrome.alarms.create(ALARM_NAME, { when: Date.now() + CAPTURE_TIMEOUT_MS })
+  } catch (e) { /* alarm tidak tersedia — timeout halaman tetap berjaga */ }
+}
+
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (!msg || msg.type !== 'ARKX_MUSE_LOGIN_START') return false
+  void startCapture(msg.requestId, msg.aliasHint || '', sender.tab ? sender.tab.id : null)
+  return false
+})
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (!changeInfo.url && changeInfo.status !== 'complete') return
+  void maybeCapture()
+})
+
+chrome.cookies.onChanged.addListener((change) => {
+  if (!change.cookie || !MUSE_DOMAINS.some((d) => change.cookie.domain.endsWith(d))) return
+  void maybeCapture()
+})
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  void (async () => {
+    const state = await getState()
+    if (state && tabId === state.loginTabId) await finishCapture(state, 'cancelled')
+  })()
+})
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name !== ALARM_NAME) return
+  void (async () => {
+    const state = await getState()
+    if (state) await finishCapture(state, 'timeout')
+  })()
+})
