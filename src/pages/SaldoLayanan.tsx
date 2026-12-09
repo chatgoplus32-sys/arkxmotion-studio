@@ -9,13 +9,14 @@ import { fetchSeaviWallet } from '@/lib/seaviWallet'
 import { fetchPosbotWallet } from '@/lib/posbotWallet'
 import { fetchKieWallet } from '@/lib/kieWallet'
 import { fetchDirghiWallet } from '@/lib/dirghiWallet'
+import { fetchUniverseAiWallet } from '@/lib/universeaiWallet'
 import { fetchClipperWallet, formatClipperWib } from '@/lib/clipperWallet'
 import { cn } from '@/lib/utils'
 import {
   ArrowUpRight, Bot, Clapperboard, Coins, Loader2, RefreshCw, Scissors, Wallet, Zap,
 } from 'lucide-react'
 
-type ServiceKey = 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'clipper' | 'kie' | 'dirghi'
+type ServiceKey = 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'clipper' | 'kie' | 'dirghi' | 'universeai'
 
 interface ServiceDef {
   key: ServiceKey
@@ -78,6 +79,14 @@ const SERVICES: ServiceDef[] = [
     accent: 'border-fuchsia-500/25 bg-fuchsia-500/10 text-fuchsia-400',
   },
   {
+    key: 'universeai',
+    label: 'ARKX Studio',
+    desc: 'Saldo Rupiah ARKX Studio — video, gambar, musik & motion control, dipotong per combo sesuai harga provider (tanpa markup).',
+    href: '/topup/universeai',
+    icon: <Zap className="h-4 w-4" />,
+    accent: 'border-indigo-500/25 bg-indigo-500/10 text-indigo-400',
+  },
+  {
     key: 'clipper',
     label: 'Clipper',
     desc: 'Saldo Rupiah Clipper by cuplik.online — potong per klip; ada paket Unlimited harian.',
@@ -115,6 +124,7 @@ const EMPTY_STATE: Record<ServiceKey, ServiceState> = {
   clipper: { amount: null, unit: 'Rp', unitPrice: null, note: null },
   kie: { amount: null, unit: 'Rp', unitPrice: null, note: null },
   dirghi: { amount: null, unit: 'Rp', unitPrice: null, note: null },
+  universeai: { amount: null, unit: 'Rp', unitPrice: null, note: null },
 }
 
 async function fetchCreatePulseBalance(token: string): Promise<number | null> {
@@ -267,6 +277,15 @@ export default function SaldoLayananPage() {
           detail: 'Generate member memakai API key server Dirghi Studio.',
           unavailable: 'Kelola di Sistem → Kunci Server Dirghi Studio',
         },
+        universeai: {
+          amount: null,
+          unit: 'Rp',
+          unitPrice: null,
+          note: null,
+          provider: true,
+          detail: 'Generate member memakai API key server ARKX Studio.',
+          unavailable: 'Kelola di Sistem → Kunci Server ARKX Studio',
+        },
       })
       setUpdatedAt(Date.now())
       setLoading(false)
@@ -274,7 +293,7 @@ export default function SaldoLayananPage() {
       return
     }
 
-    const [createpulse, nexabot, seavi, posbot, clipper, kie, dirghi] = await Promise.all([
+    const [createpulse, nexabot, seavi, posbot, clipper, kie, dirghi, universeai] = await Promise.all([
       fetchCreatePulseBalance(token),
       fetchNexabotWallet(token),
       fetchSeaviWallet(token),
@@ -282,6 +301,7 @@ export default function SaldoLayananPage() {
       fetchClipperWallet(token),
       fetchKieWallet(token),
       fetchDirghiWallet(token),
+      fetchUniverseAiWallet(token),
     ])
     if (requestId !== requestRef.current) return
 
@@ -332,6 +352,12 @@ export default function SaldoLayananPage() {
       },
       dirghi: {
         amount: dirghi?.balance ?? null,
+        unit: 'Rp',
+        unitPrice: null,
+        note: null,
+      },
+      universeai: {
+        amount: universeai?.balance ?? null,
         unit: 'Rp',
         unitPrice: null,
         note: null,

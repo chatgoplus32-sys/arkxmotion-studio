@@ -111,13 +111,13 @@ export default function AdminTopupPage() {
   const [actionLoading, setActionLoading] = useState<number | null>(null)
   // Wallet mana yang sedang dibuka: CreatePulse (Rp), NexaBot (Rp), Seavi (token),
   // atau manual untuk provider tanpa dompet (Roboneo/Framia, dll.).
-  const [provider, setProvider] = useState<'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'manual'>('createpulse')
+  const [provider, setProvider] = useState<'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'universeai' | 'manual'>('createpulse')
 
   // Inject saldo langsung (promo) — hanya dompet member yang punya saldo.
   const [users, setUsers] = useState<{ id: number; email: string; name: string | null }[]>([])
   const [injUserFilter, setInjUserFilter] = useState('')
   const [injUserId, setInjUserId] = useState('')
-  const [injProvider, setInjProvider] = useState<'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi'>('createpulse')
+  const [injProvider, setInjProvider] = useState<'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'universeai'>('createpulse')
   const [injAmount, setInjAmount] = useState('')
   const [injNote, setInjNote] = useState('')
   const [injBalance, setInjBalance] = useState<number | null>(null)
@@ -476,11 +476,11 @@ export default function AdminTopupPage() {
       <PageHeader
         eyebrow="Admin"
         title="Approval Top Up"
-        highlight={provider === 'manual' ? 'Manual' : provider === 'nexabot' ? 'NexaBot' : provider === 'seavi' ? 'Seavi' : provider === 'posbot' ? 'PosBot' : provider === 'runninghub' ? 'RunningHub' : provider === 'clipper' ? 'Clipper' : provider === 'kie' ? 'Kie AI' : provider === 'dirghi' ? 'Dirghi Studio' : 'CreatePulse'}
+        highlight={provider === 'manual' ? 'Manual' : provider === 'nexabot' ? 'NexaBot' : provider === 'seavi' ? 'Seavi' : provider === 'posbot' ? 'PosBot' : provider === 'runninghub' ? 'RunningHub' : provider === 'clipper' ? 'Clipper' : provider === 'kie' ? 'Kie AI' : provider === 'dirghi' ? 'Dirghi Studio' : provider === 'universeai' ? 'ARKX Studio' : 'CreatePulse'}
         desc="Setujui atau tolak topup saldo member"
       />
 
-      <Section title="Inject Saldo Promo" sub="Kredit saldo layanan member langsung di luar alur top-up. Hanya CreatePulse / NexaBot / PosBot / RunningHub / Clipper / Kie AI / Dirghi Studio (Rp) & Seavi (token) yang punya dompet member.">
+      <Section title="Inject Saldo Promo" sub="Kredit saldo layanan member langsung di luar alur top-up. Hanya CreatePulse / NexaBot / PosBot / RunningHub / Clipper / Kie AI / Dirghi Studio / ARKX Studio (Rp) & Seavi (token) yang punya dompet member.">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <Label className="mb-1 block">Cari member</Label>
@@ -506,7 +506,7 @@ export default function AdminTopupPage() {
             <Label className="mb-1 block">Provider</Label>
             <Select
               value={injProvider}
-              onChange={(e) => setInjProvider(e.target.value as 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi')}
+              onChange={(e) => setInjProvider(e.target.value as 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'universeai')}
               options={[
                 { value: 'createpulse', label: 'CreatePulse (Rp)' },
                 { value: 'nexabot', label: 'NexaBot (Rp)' },
@@ -516,6 +516,7 @@ export default function AdminTopupPage() {
                 { value: 'clipper', label: 'Clipper (Rp)' },
                 { value: 'kie', label: 'Kie AI (Rp)' },
                 { value: 'dirghi', label: 'Dirghi Studio (Rp)' },
+                { value: 'universeai', label: 'ARKX Studio (Rp)' },
               ]}
             />
           </div>
@@ -543,7 +544,7 @@ export default function AdminTopupPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 mt-4">
           <div className="text-sm text-muted-foreground">
             {injUserId ? (
-              <>Saldo {injIsToken ? 'Seavi' : injProvider === 'nexabot' ? 'NexaBot' : injProvider === 'posbot' ? 'PosBot' : injProvider === 'runninghub' ? 'RunningHub' : injProvider === 'clipper' ? 'Clipper' : injProvider === 'kie' ? 'Kie AI' : injProvider === 'dirghi' ? 'Dirghi Studio' : 'CreatePulse'} saat ini: <b className="text-foreground">{injBalanceLabel}</b></>
+              <>Saldo {injIsToken ? 'Seavi' : injProvider === 'nexabot' ? 'NexaBot' : injProvider === 'posbot' ? 'PosBot' : injProvider === 'runninghub' ? 'RunningHub' : injProvider === 'clipper' ? 'Clipper' : injProvider === 'kie' ? 'Kie AI' : injProvider === 'dirghi' ? 'Dirghi Studio' : injProvider === 'universeai' ? 'ARKX Studio' : 'CreatePulse'} saat ini: <b className="text-foreground">{injBalanceLabel}</b></>
             ) : (
               'Pilih member untuk melihat saldo saat ini.'
             )}
@@ -727,6 +728,13 @@ export default function AdminTopupPage() {
           onClick={() => setProvider('dirghi')}
         >
           Dirghi Studio
+        </Button>
+        <Button
+          size="sm"
+          variant={provider === 'universeai' ? 'default' : 'outline'}
+          onClick={() => setProvider('universeai')}
+        >
+          ARKX Studio
         </Button>
         <Button
           size="sm"
