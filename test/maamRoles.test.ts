@@ -56,6 +56,52 @@ test('group member role override is stored', async () => {
   assert.equal(found?.memberDetails?.[0]?.role, 'SEO Writer')
 })
 
+function makeDeps(received: string[]): OrchestratorDeps {
+  return {
+    protocolFor: () => ({
+      async status() { return { auth: 'authenticated' as const } },
+      async *send(_a: any, _c: any, input: { prompt: string }) {
+        received.push(input.prompt)
+        yield { type: 'text' as const, text: 'hasil', at: Date.now() }
+        yield { type: 'done' as const, at: Date.now() }
+      },
+      async resolveApproval() {},
+      async logout() {},
+    }),
+    getCredentials: async () => ({}),
+    appendMessage: async () => 1,
+  }
+}
+
+test('route workflow memahami sinonim tugas: Excel/PPT masuk ke Analis Data, bukan fallback orang pertama', async () => {
+  const programmer = await createMaamAccount(1, { provider: 'muse', alias: 'Prog', role: 'Programmer' })
+  const analis = await createMaamAccount(1, { provider: 'muse', alias: 'Analis', role: 'Analis Data' })
+  const g = await createMaamGroup(1, {
+    name: 'Tim Data',
+    members: [{ accountId: programmer.id }, { accountId: analis.id }],
+    workflow: 'route',
+  })
+  const received: string[] = []
+  const { runId } = await startGroupRun(1, g.id, 'tolong olah Excel dan bikin PPT yang keren', { deps: makeDeps(received) })
+  await waitDone(runId)
+  assert.equal(received.length, 1)
+  assert.match(received[0]!, /Analis Data/)
+})
+
+test('route workflow tanpa kecocokan pada tim kecil tetap memanggil semua anggota', async () => {
+  const a = await createMaamAccount(1, { provider: 'muse', alias: 'R1', role: 'Programmer' })
+  const b = await createMaamAccount(1, { provider: 'muse', alias: 'R2', role: 'Desainer' })
+  const g = await createMaamGroup(1, {
+    name: 'Tim Kecil',
+    members: [{ accountId: a.id }, { accountId: b.id }],
+    workflow: 'route',
+  })
+  const received: string[] = []
+  const { runId } = await startGroupRun(1, g.id, 'halo semuanya', { deps: makeDeps(received) })
+  await waitDone(runId)
+  assert.equal(received.length, 2)
+})
+
 test('route workflow only calls the matching-role member and prepends role instructions', async () => {
   const peneliti = await createMaamAccount(1, {
     provider: 'muse', alias: 'P1', role: 'Peneliti', instructions: 'riset data sumber terpercaya',
