@@ -569,6 +569,17 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     ],
   },
 
+  wan30_premium_spicy: {
+    id: 'wan30_premium_spicy', name: 'WAN 3.0 Premium Spicy', stable: true, promptMax: 20000,
+    durations: ['15', '30'], resolutions: ['480p'], aspects: ASPECTS_2,
+    defaults: { duration: '15', resolution: '480p', aspect: '9:16' }, sendDuration: true,
+    modes: [i2v(1, 10)],
+    prices: [
+      { mode: 'image-to-video', duration: '15', resolution: '480p', price: 13500 },
+      { mode: 'image-to-video', duration: '30', resolution: '480p', price: 27000 },
+    ],
+  },
+
 }
 
 /** Kunci combo yang dibayar wallet: `<apiModel>|<mode>|<durasi>|<resolusi>`. */
