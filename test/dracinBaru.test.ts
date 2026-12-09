@@ -221,6 +221,29 @@ test('validasi rencana: lokasi scene tidak ada ditolak', () => {
   assert.ok(masalah.some((m) => /location_id tidak ada/.test(m)), `lokasi tak dikenal harus ditolak, dapat: ${masalah.join('; ')}`)
 })
 
+test('validasi rencana: nomor scene duplikat dan id lokasi duplikat ditolak', () => {
+  const nomorDuplikat: DracinRencana = {
+    ...RENCANA,
+    scenes: RENCANA.scenes.map((s, i) => (i === 1 ? { ...s, no: 1 } : s)),
+  }
+  const m1 = validasiRencanaDracin(nomorDuplikat, TOKOH.slice(0, 2))
+  assert.ok(m1.some((m) => /nomor scene harus tepat 1 sampai 6/.test(m)), `nomor duplikat harus ditolak, dapat: ${m1.join('; ')}`)
+
+  const lokasiDuplikat: DracinRencana = {
+    ...RENCANA,
+    locations: [LOKASI, { ...LOKASI, nama: 'Kafe Lain' }],
+  }
+  const m2 = validasiRencanaDracin(lokasiDuplikat, TOKOH.slice(0, 2))
+  assert.ok(m2.some((m) => /id lokasi harus unik/.test(m)), `id lokasi duplikat harus ditolak, dapat: ${m2.join('; ')}`)
+
+  const castDuplikat: DracinRencana = {
+    ...RENCANA,
+    scenes: RENCANA.scenes.map((s, i) => (i === 0 ? { ...s, cast: ['c1', 'c1'] } : s)),
+  }
+  const m3 = validasiRencanaDracin(castDuplikat, TOKOH.slice(0, 2))
+  assert.ok(m3.some((m) => /cast tidak boleh duplikat/.test(m)), `cast duplikat harus ditolak, dapat: ${m3.join('; ')}`)
+})
+
 test('bangun scene dari jawaban Gemini: data lengkap jadi scene, data kosong null', () => {
   const jadi = bangunSceneDracin(
     {

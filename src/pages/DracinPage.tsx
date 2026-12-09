@@ -123,20 +123,56 @@ export default function DracinPage() {
         setDracinTokoh(tersimpan.tokoh);
         if (Array.isArray(tersimpan?.lokasi)) setDracinLokasi(tersimpan.lokasi);
         if (Number.isFinite(Number(tersimpan?.episode))) setDracinEpisode(Math.max(1, Number(tersimpan.episode)));
+        // Prompt yang sudah jadi ikut dipulihkan supaya tidak perlu menulis
+        // ulang lewat Gemini (dan lanjut episode punya frame akhir).
+        if (tersimpan?.rencana && Array.isArray(tersimpan?.scenes) && tersimpan.scenes.length) {
+          setDracinRencana(tersimpan.rencana);
+          setDracinScenes(tersimpan.scenes);
+          const rencanaPulih = tersimpan.rencana as DracinRencana;
+          const rasioPulih = (() => { try { return localStorage.getItem('arkxHealthDracinRatio'); } catch { return null; } })();
+          const rasioFix: '9:16' | '16:9' = rasioPulih === '16:9' ? '16:9' : '9:16';
+          setOmniScenes((tersimpan.scenes as DracinScene[]).map((s) => {
+            const lokasi = (rencanaPulih.locations || []).find((l) => l.id === s.locationId);
+            const dialog = (s.lines || []).map((l) => {
+              const pembicara = (tersimpan.tokoh as DracinTokoh[]).find((t) => t.id === l.who);
+              return `${pembicara ? pembicara.nama : l.who}: "${l.text}"`;
+            }).join(' ');
+            return {
+              scene: s.no,
+              role: s.purpose || 'Drama',
+              voiceover: dialog,
+              visual: s.beat,
+              video_prompt: susunPromptVideoDracinBaru(s, lokasi, tersimpan.tokoh, rasioFix),
+            };
+          }));
+        }
       }
     } catch { /* riwayat rusak = mulai dari nol */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const simpanRiwayatDracin = (cerita: DracinCerita, tokoh: DracinTokoh[], lokasi: DracinLokasi[], episode: number) => {
+  const simpanRiwayatDracin = (
+    cerita: DracinCerita,
+    tokoh: DracinTokoh[],
+    lokasi: DracinLokasi[],
+    episode: number,
+    rencana: DracinRencana | null = null,
+    scenes: DracinScene[] = [],
+  ) => {
     try {
-      localStorage.setItem('arkxHealthDracinBaru', JSON.stringify({ cerita, tokoh, lokasi, episode }));
+      localStorage.setItem('arkxHealthDracinBaru', JSON.stringify({ cerita, tokoh, lokasi, episode, rencana, scenes }));
     } catch { /* penyimpanan lokal opsional */ }
   };
 
   // === State batch video (dracin-only) ===
-  const [omniAspectRatio, setOmniAspectRatio] = useState<'9:16' | '16:9'>('9:16');
+  const [omniAspectRatio, setOmniAspectRatio] = useState<'9:16' | '16:9'>(() => {
+    try { return localStorage.getItem('arkxHealthDracinRatio') === '16:9' ? '16:9' : '9:16'; } catch { return '9:16'; }
+  });
   // Foto karakter referensi (opsional): dikirim sebagai ingredient i2v yang
   // sama ke semua scene agar wajah/pakaian karakter konsisten.
   const [omniKarakterFoto, setOmniKarakterFoto] = useState<File | null>(null);
+  // Tokoh pemilik foto referensi: foto hanya ditempel ke scene yang memuat
+  // tokoh ini (kosong = semua scene, perilaku lama).
+  const [omniKarakterFotoUntuk, setOmniKarakterFotoUntuk] = useState('');
   const [omniKarakterPreview, setOmniKarakterPreview] = useState('');
   const omniKarakterPreviewRef = useRef('');
   const omniKarakterMediaRef = useRef<{ file: File; dataUri: string } | null>(null);
@@ -149,6 +185,7 @@ export default function DracinPage() {
       setAppError('Foto karakter maksimal 10MB.');
       return;
     }
+    if (file && !omniKarakterFotoUntuk && dracinTokoh.length) setOmniKarakterFotoUntuk(dracinTokoh[0]!.id);
     if (omniKarakterPreviewRef.current) URL.revokeObjectURL(omniKarakterPreviewRef.current);
     omniKarakterPreviewRef.current = file ? URL.createObjectURL(file) : '';
     omniKarakterMediaRef.current = null;
@@ -351,6 +388,11 @@ export default function DracinPage() {
     setDracinSheets([]);
     setDracinEpisode(1);
     setOmniScenes([]);
+    setOmniBatch([]);
+    setOmniBatchStatus('');
+    setOmniKarakterFotoUntuk('');
+    clearOmniMerged();
+    try { localStorage.removeItem('arkxHealthDracinBaru'); } catch { /* opsional */ }
   };
 
   const buatTokohDracin = async () => {
@@ -380,6 +422,10 @@ export default function DracinPage() {
       setDracinScenes([]);
       setDracinSheets([]);
       setOmniScenes([]);
+      setOmniBatch([]);
+      setOmniKarakterFotoUntuk(daftar[0]?.id || '');
+      clearOmniMerged();
+      simpanRiwayatDracin(dracinCerita, daftar, [], dracinEpisode, null, []);
     } catch (e) {
       handleApiError(e, 'Gagal membuat karakter Dracin.');
     } finally {
@@ -391,11 +437,15 @@ export default function DracinPage() {
   // Edit karakter manual: rencana & scene yang sudah dibuat tidak berlaku
   // lagi (tokoh berubah), jadi ikut direset supaya tidak ada prompt basi.
   const ubahTokohDracin = (id: string, patch: Partial<DracinTokoh>) => {
-    setDracinTokoh((sebelum) => sebelum.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+    const diperbarui = dracinTokoh.map((t) => (t.id === id ? { ...t, ...patch } : t));
+    setDracinTokoh(diperbarui);
     setDracinRencana(null);
     setDracinScenes([]);
     setDracinSheets([]);
     setOmniScenes([]);
+    setOmniBatch([]);
+    clearOmniMerged();
+    if (dracinCerita) simpanRiwayatDracin(dracinCerita, diperbarui, dracinLokasi, dracinEpisode, null, []);
   };
 
   const buatSheetDracin = () => {
@@ -406,7 +456,7 @@ export default function DracinPage() {
   // Petakan scene Dracin ke pipeline scene (omniScenes): video_prompt sudah
   // final dari susunPromptVideoDracinBaru, voiceover hanya gabungan teks
   // dialog untuk label UI (bukan untuk TTS).
-  const petakanSceneDracinKeOmni = (scenes: DracinScene[], rencana: DracinRencana) => {
+  const petakanSceneDracinKeOmni = (scenes: DracinScene[], rencana: DracinRencana, rasio: '9:16' | '16:9' = omniAspectRatio) => {
     setOmniScenes(scenes.map((s) => {
       const lokasi = rencana.locations.find((l) => l.id === s.locationId);
       const dialog = s.lines.map((l) => {
@@ -418,17 +468,25 @@ export default function DracinPage() {
         role: s.purpose || (s.no === 1 ? 'Hook' : s.no === DRACIN_JUMLAH_SCENE ? 'Cliffhanger' : 'Drama'),
         voiceover: dialog,
         visual: s.beat,
-        video_prompt: susunPromptVideoDracinBaru(s, lokasi, dracinTokoh, omniAspectRatio),
+        video_prompt: susunPromptVideoDracinBaru(s, lokasi, dracinTokoh, rasio),
       };
     }));
+  };
+
+  // Ganti rasio: prompt batch dibangun ulang dengan rasio baru supaya teks
+  // prompt, dialog konfirmasi, dan parameter submit selalu sinkron.
+  const pilihRasioDracin = (rasio: '9:16' | '16:9') => {
+    setOmniAspectRatio(rasio);
+    try { localStorage.setItem('arkxHealthDracinRatio', rasio); } catch { /* opsional */ }
+    if (dracinRencana && dracinScenes.length) petakanSceneDracinKeOmni(dracinScenes, dracinRencana, rasio);
   };
 
   // Tulis satu batch scene (maks 5) + validasi + ulang sekali bila ada
   // scene yang tidak valid, mengikuti pola BBU (writeScenes).
   const tulisSceneDracinBatch = async (nomor: number[], rencana: DracinRencana, akhirSebelumnya: string): Promise<DracinScene[]> => {
-    const tulisSekali = async (daftar: number[], catatan?: string) => {
+    const tulisSekali = async (daftar: number[], catatan?: string, akhir = akhirSebelumnya) => {
       const parsed = await callGeminiAPI(
-        promptSceneDracin(dracinCerita as DracinCerita, dracinTokoh, rencana, daftar, akhirSebelumnya, catatan),
+        promptSceneDracin(dracinCerita as DracinCerita, dracinTokoh, rencana, daftar, akhir, catatan),
         'Kamu penulis prompt produksi drama mikro Cina hasil AI. Output JSON sesuai skema. Dialog HANYA Bahasa Indonesia, percakapan langsung antar tokoh, bukan narasi penjelasan.',
         SKEMA_SCENE_DRACIN,
       );
@@ -458,7 +516,13 @@ export default function DracinPage() {
     };
     const pertama = await tulisSekali(nomor);
     if (!pertama.gagal.length) return pertama.jadi.sort((a, b) => a.no - b.no);
-    const kedua = await tulisSekali(pertama.gagal, pertama.catatanBaru.join('\n'));
+    // Retry scene lanjutan harus mulai dari frame akhir scene sebelumnya
+    // yang berhasil di percobaan pertama, bukan dari awal batch.
+    const gagalPertama = Math.min(...pertama.gagal);
+    const retryAkhir = [...pertama.jadi]
+      .filter((s) => s.no < gagalPertama)
+      .sort((a, b) => b.no - a.no)[0]?.endStateEn || akhirSebelumnya;
+    const kedua = await tulisSekali(pertama.gagal, pertama.catatanBaru.join('\n'), retryAkhir);
     if (kedua.gagal.length) {
       throw new Error(`Scene ${kedua.gagal.join(', ')} masih belum valid setelah diperbaiki — tekan "Buat prompt video" lagi.`);
     }
@@ -510,7 +574,7 @@ export default function DracinPage() {
       const semua = [...batch1, ...batch2].sort((a, b) => a.no - b.no);
       setDracinScenes(semua);
       petakanSceneDracinKeOmni(semua, rencana);
-      simpanRiwayatDracin(dracinCerita, dracinTokoh, rencana.locations, dracinEpisode);
+      simpanRiwayatDracin(dracinCerita, dracinTokoh, rencana.locations, dracinEpisode, rencana, semua);
     } catch (e) {
       handleApiError(e, 'Gagal membuat prompt video Dracin.');
     } finally {
@@ -568,7 +632,7 @@ export default function DracinPage() {
       clearOmniMerged();
       setOmniBatch([]);
       petakanSceneDracinKeOmni(semua, rencana);
-      simpanRiwayatDracin(dracinCerita, dracinTokoh, rencana.locations, episodeBaru);
+      simpanRiwayatDracin(dracinCerita, dracinTokoh, rencana.locations, episodeBaru, rencana, semua);
     } catch (e) {
       handleApiError(e, 'Gagal membuat episode lanjutan Dracin.');
     } finally {
@@ -741,11 +805,17 @@ export default function DracinPage() {
           // video). Tanpa TTS, tanpa tempel audio, tanpa subtitle, tanpa
           // musik — audio bawaan model dipertahankan.
           const promptDasar = scene.video_prompt;
-          const promptVideo = karakterMedia ? pastikanKarakterKonsisten(promptDasar) : promptDasar;
+          // Foto referensi hanya untuk tokoh pemiliknya: scene tanpa tokoh
+          // itu tidak boleh menerima wajah orang lain sebagai ingredient.
+          const castScene = dracinScenes[i]?.cast ?? [];
+          const karakterScene = karakterMedia && (!omniKarakterFotoUntuk || !dracinTokoh.length || castScene.includes(omniKarakterFotoUntuk))
+            ? karakterMedia
+            : undefined;
+          const promptVideo = karakterScene ? pastikanKarakterKonsisten(promptDasar) : promptDasar;
           const hasil = await runDracinBatchScene(
             promptVideo,
             (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
-            karakterMedia,
+            karakterScene,
           );
           next[i] = { ...next[i], status: 'done', url: hasil.url, jobId: hasil.jobId, error: undefined };
         } catch (e: any) {
@@ -837,11 +907,22 @@ export default function DracinPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mb-6">
             <div>
-              <label htmlFor="dracin-aspect" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Format Video</label>
-              <select id="dracin-aspect" value={omniAspectRatio} onChange={e => setOmniAspectRatio(e.target.value as '9:16' | '16:9')} disabled={loadingOmniBatch || mergingBatch} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-bold focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 cursor-pointer">
-                <option value="9:16">Vertikal 9:16 · Reels / Shorts</option>
-                <option value="16:9">Landscape 16:9 · YouTube</option>
-              </select>
+              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Format Video</span>
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Format Video">
+                {([['9:16', 'Vertikal 9:16 · Reels / Shorts'], ['16:9', 'Landscape 16:9 · YouTube']] as const).map(([nilai, label]) => (
+                  <button
+                    key={nilai}
+                    type="button"
+                    role="radio"
+                    aria-checked={omniAspectRatio === nilai}
+                    disabled={loadingDracin || loadingOmniBatch || mergingBatch}
+                    onClick={() => pilihRasioDracin(nilai)}
+                    className={`touch-manipulation rounded-xl border px-4 py-3 text-sm font-bold transition disabled:opacity-50 ${omniAspectRatio === nilai ? 'border-indigo-500 bg-indigo-600 text-white' : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div>
               <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Episode</span>
@@ -912,20 +993,46 @@ export default function DracinPage() {
               <div className="mt-3">
                 <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Foto Karakter Konsisten (opsional)</span>
                 {omniKarakterFoto ? (
-                  <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-                    <img src={omniKarakterPreview} alt="Foto karakter referensi" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-bold text-slate-800">{omniKarakterFoto.name}</p>
-                      <p className="text-[11px] text-slate-500 leading-relaxed">Karakter ini dipakai sama di semua scene (wajah, rambut, pakaian).</p>
+                  <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                    <div className="flex items-center gap-3">
+                      <img src={omniKarakterPreview} alt="Foto karakter referensi" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-bold text-slate-800">{omniKarakterFoto.name}</p>
+                        <p className="text-[11px] text-slate-500 leading-relaxed">Foto ini hanya ditempel ke scene yang menampilkan tokoh pemiliknya.</p>
+                      </div>
+                      <button type="button" onClick={() => pilihOmniKarakterFoto(null)} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="shrink-0 touch-manipulation rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Hapus</button>
                     </div>
-                    <button type="button" onClick={() => pilihOmniKarakterFoto(null)} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Hapus</button>
+                    <div>
+                      <span className="block text-[11px] font-bold text-slate-500 mb-1.5">Foto ini milik tokoh:</span>
+                      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Pemilik foto karakter">
+                        <button
+                          type="button" role="radio" aria-checked={omniKarakterFotoUntuk === ''}
+                          disabled={loadingDracin || loadingOmniBatch || mergingBatch}
+                          onClick={() => setOmniKarakterFotoUntuk('')}
+                          className={`touch-manipulation rounded-full border px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${omniKarakterFotoUntuk === '' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+                        >
+                          Semua scene
+                        </button>
+                        {dracinTokoh.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button" role="radio" aria-checked={omniKarakterFotoUntuk === t.id}
+                            disabled={loadingDracin || loadingOmniBatch || mergingBatch}
+                            onClick={() => setOmniKarakterFotoUntuk(t.id)}
+                            className={`touch-manipulation rounded-full border px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${omniKarakterFotoUntuk === t.id ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+                          >
+                            {t.nama || t.id}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 ) : (
                   <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-indigo-300">
                     <Upload className="h-5 w-5 shrink-0 text-slate-400" />
                     <span>
                       <span className="block text-sm font-bold text-slate-800">Upload foto karakter</span>
-                      <span className="block text-[11px] text-slate-500 leading-relaxed">Satu foto wajah/karakter jelas. Semua scene memakai karakter yang sama. Tanpa foto, karakter dibuat bebas oleh AI.</span>
+                      <span className="block text-[11px] text-slate-500 leading-relaxed">Satu foto wajah/karakter jelas, lalu pilih tokoh pemiliknya. Tanpa foto, karakter dibuat bebas oleh AI.</span>
                     </span>
                     <input type="file" accept="image/*" className="hidden" disabled={loadingDracin || loadingOmniBatch || mergingBatch} onChange={e => pilihOmniKarakterFoto(e.target.files?.[0] || null)} />
                   </label>
