@@ -97,6 +97,8 @@ export async function precheckProviderBalance(
       return precheckPosbotBalance(minCredits, { authToken: opts.authToken, isAdmin: opts.isAdmin })
     case 'dirghi':
       return precheckDirghiBalance(minCredits, { authToken: opts.authToken, isAdmin: opts.isAdmin })
+    case 'universeai':
+      return precheckUniverseAiBalance(minCredits, { authToken: opts.authToken, isAdmin: opts.isAdmin })
     case 'createpulse': {
       if (opts.isCpAdmin) return { ok: true }
       const balance = opts.cpBalance
@@ -393,6 +395,28 @@ export async function precheckPosbotBalance(
   }
 }
 
+export async function precheckUniverseAiBalance(
+  minIdr: number,
+  opts: { authToken?: string; isAdmin?: boolean } = {},
+): Promise<BalancePrecheckResult> {
+  if (opts.isAdmin) return { ok: true }
+  if (!opts.authToken) return { ok: false, error: 'Login lalu top up saldo UniverseAI untuk generate.' }
+  try {
+    const { fetchUniverseAiWallet } = await import('@/lib/universeaiWallet')
+    const wallet = await fetchUniverseAiWallet(opts.authToken)
+    if (!wallet) return { ok: true }
+    if (!wallet.server_key?.available) {
+      return { ok: false, balance: wallet.balance, error: wallet.server_key?.reason || 'Top up saldo UniverseAI dulu.' }
+    }
+    if (wallet.balance < minIdr) {
+      return { ok: false, balance: wallet.balance, error: `Saldo UniverseAI tidak cukup: butuh Rp ${minIdr.toLocaleString('id-ID')}, saldo Rp ${wallet.balance.toLocaleString('id-ID')}. Top up dulu.` }
+    }
+    return { ok: true, balance: wallet.balance }
+  } catch {
+    return { ok: true }
+  }
+}
+
 export async function precheckDirghiBalance(
   minIdr: number,
   opts: { authToken?: string; isAdmin?: boolean } = {},
@@ -431,6 +455,13 @@ export async function refreshProviderBalance(
     const wallet = opts.authToken ? await fetchDirghiWallet(opts.authToken) : null
     if (wallet) return { ok: true, balance: wallet.balance ?? 0 }
     return { ok: false, error: 'Login lalu top up saldo Dirghi Studio untuk generate.' }
+  }
+
+  if (provider === 'universeai') {
+    const { fetchUniverseAiWallet } = await import('@/lib/universeaiWallet')
+    const wallet = opts.authToken ? await fetchUniverseAiWallet(opts.authToken) : null
+    if (wallet) return { ok: true, balance: wallet.balance ?? 0 }
+    return { ok: false, error: 'Login lalu top up saldo UniverseAI untuk generate.' }
   }
 
   if (provider === 'posbot') {

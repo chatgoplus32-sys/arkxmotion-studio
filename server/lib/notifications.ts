@@ -60,6 +60,7 @@ const LABEL_PROVIDER: Record<string, string> = {
   nexabot: 'NexaBot',
   posbot: 'PosBot',
   dirghi: 'Dirghi Studio',
+  universeai: 'UniverseAI',
 }
 
 function labelProvider(provider: string): string {

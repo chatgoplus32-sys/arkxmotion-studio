@@ -9,7 +9,7 @@ const PROVIDER_COLORS: Record<string, string> = {
   galleri5: '#e879f9', leonardo: '#facc15', createpulse: '#c084fc',
   oneover: '#a78bfa', firefly: '#FF6A00',
   nexabot: '#00D4AA', seavi: '#7C6FE8',
-  posbot: '#14b8a6', dirghi: '#e879f9',
+  posbot: '#14b8a6', dirghi: '#e879f9', universeai: '#06b6d4',
 }
 
 const STATUS_PROVIDERS: Array<{ id: ProviderId; label: string }> = [
@@ -20,6 +20,7 @@ const STATUS_PROVIDERS: Array<{ id: ProviderId; label: string }> = [
   { id: 'nexabot', label: 'NexaBot' },
   { id: 'posbot', label: 'PosBot' },
   { id: 'dirghi', label: 'Dirghi Studio' },
+  { id: 'universeai', label: 'UniverseAI' },
 ]
 
 interface Props {

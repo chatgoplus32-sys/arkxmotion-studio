@@ -24,7 +24,7 @@ import db from '../db.js'
  * tanpa menyentuh VPS.
  */
 
-export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi'
+export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'universeai'
 
 interface ProviderSpec {
   label: string
@@ -104,6 +104,16 @@ export const PROVIDER_SPECS: Record<ServerKeyProvider, ProviderSpec> = {
     envKey: 'DIRGHI_MASTER_API_KEY',
     balanceTable: 'dirghi_balance',
     usageTable: 'dirghi_usage',
+  },
+  universeai: {
+    label: 'UniverseAI',
+    msgName: 'UniverseAI',
+    unit: 'saldo',
+    keyNoun: 'API key UniverseAI',
+    settingKey: 'universeai_master_api_key',
+    envKey: 'UNIVERSEAI_MASTER_API_KEY',
+    balanceTable: 'universeai_balance',
+    usageTable: 'universeai_usage',
   },
 }
 
@@ -269,6 +279,7 @@ const POSBOT_BASE = (process.env.POSBOT_BASE || 'https://api.posbot.web.id/api/v
 const CLIPPER_BASE = (process.env.CUPLIK_BASE || 'https://cuplik.online/api/v1').replace(/\/+$/, '')
 const KIE_CREDIT_URL = 'https://api.kie.ai/api/v1/chat/credit'
 const DIRGHI_BASE = (process.env.DIRGHI_BASE || 'https://dirghi-studio.web.id').replace(/\/+$/, '')
+const UNIVERSEAI_BASE = (process.env.UNIVERSEAI_BASE || 'https://api.universeai.id/v1').replace(/\/+$/, '')
 
 function probeRequest(provider: ServerKeyProvider, kunci: string): { url: string; headers: Record<string, string> } {
   const headers = { Authorization: `Bearer ${kunci}`, Accept: 'application/json' }
@@ -276,6 +287,7 @@ function probeRequest(provider: ServerKeyProvider, kunci: string): { url: string
   if (provider === 'clipper') return { url: `${CLIPPER_BASE}/me`, headers }
   if (provider === 'kie') return { url: KIE_CREDIT_URL, headers }
   if (provider === 'dirghi') return { url: `${DIRGHI_BASE}/api/v1/user/balance`, headers }
+  if (provider === 'universeai') return { url: `${UNIVERSEAI_BASE}/balance`, headers }
   return { url: `${SEAVI_BASE}/balance`, headers }
 }
 
@@ -287,6 +299,12 @@ function ringkasanAkun(provider: ServerKeyProvider, raw: any): string | undefine
   if (typeof raw.token_used === 'number') bagian.push(`terpakai ${raw.token_used} token`)
   if (provider === 'posbot' && typeof raw.saldo_generate === 'number') {
     bagian.push(`sisa Rp ${raw.saldo_generate.toLocaleString('id-ID')}`)
+  }
+  // UniverseAI: GET /balance → { data: { balance_rupiah, ... } }.
+  if (provider === 'universeai') {
+    const saldo = typeof raw.balance_rupiah === 'number' ? raw.balance_rupiah
+      : typeof raw.data?.balance_rupiah === 'number' ? raw.data.balance_rupiah : undefined
+    if (typeof saldo === 'number') bagian.push(`sisa Rp ${saldo.toLocaleString('id-ID')}`)
   }
   // Clipper: `GET /me` menjawab saldo akun cuplik (Rupiah) + harga per render.
   if (provider === 'clipper' && typeof raw.balance === 'number') {

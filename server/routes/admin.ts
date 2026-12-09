@@ -139,6 +139,10 @@ const hapusUserBesertaData = db.transaction((userId: string) => {
     'dirghi_topup',
     'dirghi_usage',
     'dirghi_task_owner',
+    'universeai_balance',
+    'universeai_topup',
+    'universeai_usage',
+    'universeai_task_owner',
     'clipper_balance',
     'clipper_topup',
     'clipper_usage',
@@ -744,7 +748,7 @@ router.post('/nexabot/master-accounts/:id/check', authenticateToken, requireAdmi
 // sudah top up, jadi nilainya tidak boleh ikut dalam respons mana pun —
 // termasuk respons admin. Yang boleh dibaca browser hanya statusnya.
 
-for (const provider of ['seavi', 'posbot', 'clipper', 'dirghi'] as ServerKeyProvider[]) {
+for (const provider of ['seavi', 'posbot', 'clipper', 'dirghi', 'universeai'] as ServerKeyProvider[]) {
   const label = providerMasterLabel(provider)
   const settingKey = providerSettingKey(provider)
 

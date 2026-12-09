@@ -834,3 +834,13 @@ export function getDirghiPriceRange(): { min: number; max: number } {
   const values = Object.values(DIRGHI_MODEL_PRICES)
   return { min: Math.min(...values), max: Math.max(...values) }
 }
+
+// ── UniverseAI ──────────────────────────────────────────────────────────────
+// Wallet Rupiah server-managed (saldo dipotong per combo model|mode|durasi|
+// resolusi). Spesifikasi + harga combo ada di shared/universeaiSpec.ts —
+// file ini sengaja tanpa import (dipakai server & fungsi Vercel), jadi preset
+// topup saja yang tinggal di sini; harga combo dibaca dari universeaiSpec.
+export const UNIVERSEAI_MIN_TOPUP = 10000
+export const UNIVERSEAI_TOPUP_MAX = 5000000
+export const UNIVERSEAI_TOPUP_PRESETS = [10000, 25000, 50000, 100000, 250000, 500000] as const
+export const UNIVERSEAI_DEFAULT_CHARGE = 1000

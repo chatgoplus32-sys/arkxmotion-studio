@@ -54,8 +54,8 @@ export function relayAuthHeaders(apiKey: string, chargeId?: number | null): Reco
  * Entri kunci semu supaya `withTokenRotation` bisa menjalankan satu percobaan
  * lewat relay tanpa kunci member. Tidak pernah disimpan ke providerManager.
  */
-export function serverKeyEntry(provider: 'seavi' | 'posbot' | 'kie' | 'dirghi'): ProviderKey {
-  const nama = provider === 'posbot' ? 'PosBot' : provider === 'kie' ? 'Kie AI' : provider === 'dirghi' ? 'Dirghi Studio' : 'Seavi'
+export function serverKeyEntry(provider: 'seavi' | 'posbot' | 'kie' | 'dirghi' | 'universeai'): ProviderKey {
+  const nama = provider === 'posbot' ? 'PosBot' : provider === 'kie' ? 'Kie AI' : provider === 'dirghi' ? 'Dirghi Studio' : provider === 'universeai' ? 'UniverseAI' : 'Seavi'
   return {
     id: `server-key:${provider}`,
     key: SERVER_KEY,

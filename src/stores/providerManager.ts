@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { RHTokenWallet } from '@/lib/runninghub'
 
-export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni' | 'kie' | 'clipper' | 'dirghi'
+export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni' | 'kie' | 'clipper' | 'dirghi' | 'universeai'
 
 // Provider yang disembunyikan sementara dari UI member (menu, landing & Providers).
 // Kode backend/page & token tersimpan tetap ada supaya bisa diaktifkan lagi
@@ -22,7 +22,7 @@ export const HIDDEN_PROVIDERS: ProviderId[] = ['muse', 'freebeat', 'weavy']
  * yang masih membutuhkan API key/token milik member.
  */
 export const SERVER_MANAGED_PROVIDERS: ProviderId[] = [
-  'nexabot', 'seavi', 'posbot', 'runninghub', 'clipper', 'dirghi',
+  'nexabot', 'seavi', 'posbot', 'runninghub', 'clipper', 'dirghi', 'universeai',
 ]
 
 export interface ProviderKey {
@@ -331,6 +331,16 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
     minCredits: 0,
     supportsBalance: true,
   },
+  universeai: {
+    id: 'universeai',
+    name: 'UniverseAI',
+    icon: '🌌',
+    description: 'Seedance 2.5, Wan 3.0, Kling 4, OmniFlash — API key diatur admin, member memakai saldo Rupiah',
+    keyPlaceholder: 'Kredensial diatur admin di System Settings',
+    keyFormat: 'Server-managed',
+    minCredits: 0,
+    supportsBalance: true,
+  },
 }
 
 function getDefaultMaintenance(): Record<ProviderId, MaintenanceInfo> {
@@ -362,6 +372,7 @@ function getDefaultMaintenance(): Record<ProviderId, MaintenanceInfo> {
     kie: { isMaintenance: false, message: '' },
     clipper: { isMaintenance: false, message: '' },
     dirghi: { isMaintenance: false, message: '' },
+    universeai: { isMaintenance: false, message: '' },
   }
 }
 
@@ -490,6 +501,7 @@ function loadKeysFromStorage(): Record<ProviderId, ProviderKey[]> {
     kie: [],
     clipper: [],
     dirghi: [],
+    universeai: [],
   }
   const validIds = Object.keys(defaults) as string[]
 

@@ -48,6 +48,7 @@ import { isNexabotJobFinishedText } from '../../shared/nexabotProxy.js'
 const NEXABOT_BASE = (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
 const POSBOT_BASE = (process.env.POSBOT_BASE || 'https://api.posbot.web.id/api/v1').replace(/\/+$/, '')
 const DIRGHI_BASE = (process.env.DIRGHI_BASE || 'https://dirghi-studio.web.id').replace(/\/+$/, '')
+const UNIVERSEAI_BASE = (process.env.UNIVERSEAI_BASE || 'https://api.universeai.id/v1').replace(/\/+$/, '')
 
 /** User-Agent yang dipakai relay untuk sesi cookie NexaBot (salin dari server/routes/nexabot.ts). */
 const NEXABOT_BROWSER_UA =
@@ -180,6 +181,46 @@ export async function pollDirghiJob(jobId: string, fetchFn: typeof fetch = fetch
   }
 }
 
+export function petakanStatusUniverseAi(data: unknown): PollHasil {
+  if (!data || typeof data !== 'object') return { keadaan: 'sementara' }
+  const j = data as { status?: unknown; output_url?: unknown; error?: unknown; error_code?: unknown }
+  const status = typeof j.status === 'string' ? j.status.trim().toLowerCase() : ''
+  if (status === 'succeeded') {
+    return { keadaan: 'selesai', resultUrl: typeof j.output_url === 'string' ? j.output_url : null }
+  }
+  if (status === 'failed') {
+    const pesan = typeof j.error === 'string' ? j.error : (j.error as { message?: unknown } | null)?.message
+    return {
+      keadaan: 'gagal',
+      error: typeof pesan === 'string' && pesan
+        ? `UniverseAI: ${pesan}`
+        : `UniverseAI: job gagal${j.error_code ? ` (${String(j.error_code)})` : ''}`,
+    }
+  }
+  if (!status) return { keadaan: 'sementara' }
+  return { keadaan: 'berjalan' }
+}
+
+export async function pollUniverseAiJob(jobId: string, fetchFn: typeof fetch = fetch): Promise<PollHasil> {
+  const kunci = masterKey('universeai')
+  if (!kunci) return { keadaan: 'tidak-tersedia' }
+  try {
+    const res = await fetchFn(`${UNIVERSEAI_BASE}/tasks/${encodeURIComponent(jobId)}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${kunci}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(POLL_TIMEOUT_POSBOT_MS),
+    })
+    if (res.status === 404) return { keadaan: 'tidak-ditemukan' }
+    if (res.status === 401 || res.status === 403) return { keadaan: 'tidak-tersedia' }
+    if (res.status === 429 || res.status >= 500) return { keadaan: 'sementara' }
+    if (!res.ok) return { keadaan: 'sementara' }
+    const data = await res.json().catch(() => null)
+    return petakanStatusUniverseAi((data as { data?: unknown } | null)?.data ?? data)
+  } catch {
+    return { keadaan: 'sementara' }
+  }
+}
+
 /**
  * Header upstream untuk satu akun server NexaBot. Cookie sesi didahulukan
  * seperti relay (kredensialAkun di server/routes/nexabot.ts): paket
@@ -301,6 +342,7 @@ async function pollUpstream(job: GenerationJobRow, fetchFn: typeof fetch): Promi
   if (job.provider === 'nexabot') return pollNexabotJob(job.job_id, fetchFn)
   if (job.provider === 'posbot') return pollPosbotJob(job.job_id, fetchFn)
   if (job.provider === 'dirghi') return pollDirghiJob(job.job_id, fetchFn)
+  if (job.provider === 'universeai') return pollUniverseAiJob(job.job_id, fetchFn)
   return { keadaan: 'sementara' }
 }
 
@@ -320,7 +362,7 @@ export function pilihJobUntukPoll(now = Date.now()): GenerationJobRow[] {
        WHERE status IN ('pending', 'processing')
          AND credential_source = 'server'
          AND server_poll = 1
-         AND provider IN ('nexabot', 'posbot', 'dirghi')
+         AND provider IN ('nexabot', 'posbot', 'dirghi', 'universeai')
          AND updated_at > ?
          AND (
            (status = 'pending' AND updated_at <= ?)
@@ -358,6 +400,10 @@ function terapkanTerminal(
     if (job.provider === 'dirghi' && status === 'failed') {
       const owner = db.prepare('SELECT usage_id FROM dirghi_task_owner WHERE task_id = ?').get(job.job_id) as { usage_id?: number } | undefined
       autoRefundUsage('dirghi_usage', 'dirghi_balance', owner?.usage_id)
+    }
+    if (job.provider === 'universeai' && status === 'failed') {
+      const owner = db.prepare('SELECT usage_id FROM universeai_task_owner WHERE task_id = ?').get(job.job_id) as { usage_id?: number } | undefined
+      autoRefundUsage('universeai_usage', 'universeai_balance', owner?.usage_id)
     }
     // P0-10: refund otomatis juga untuk NexaBot/PosBot kunci-server yang gagal
     // terminal saat dipoll worker (sebelumnya hanya jalur resume klien yang

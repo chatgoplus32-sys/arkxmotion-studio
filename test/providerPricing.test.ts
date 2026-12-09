@@ -246,7 +246,7 @@ test('provider asing ditolak dengan pesan yang jelas', () => {
 
 test('getAllProviderPricing mencakup semua wallet + bentuk respons admin', () => {
   const all = getAllProviderPricing()
-  assert.deepEqual(Object.keys(all).sort(), ['clipper', 'createpulse', 'dirghi', 'kie', 'muse', 'posbot', 'runninghub', 'seavi'])
+  assert.deepEqual(Object.keys(all).sort(), ['clipper', 'createpulse', 'dirghi', 'kie', 'muse', 'posbot', 'runninghub', 'seavi', 'universeai'])
   for (const p of PROVIDER_IDS) {
     const eff = all[p]
     assert.equal(eff.provider, p)
@@ -289,7 +289,7 @@ test('GET /api/admin/provider-pricing mengembalikan semua provider', async () =>
   assert.equal(res.status, 200)
   const body = await res.json() as any
   assert.equal(body.ok, true)
-  assert.deepEqual(Object.keys(body.providers).sort(), ['clipper', 'createpulse', 'dirghi', 'kie', 'muse', 'posbot', 'runninghub', 'seavi'])
+  assert.deepEqual(Object.keys(body.providers).sort(), ['clipper', 'createpulse', 'dirghi', 'kie', 'muse', 'posbot', 'runninghub', 'seavi', 'universeai'])
 })
 
 test('PATCH /api/admin/provider-pricing menyimpan & langsung dipakai charge', async () => {

@@ -7,6 +7,7 @@ export interface ProviderCardReadiness {
   seaviServerReady: boolean
   posbotServerReady: boolean
   dirghiServerReady?: boolean
+  universeAiServerReady?: boolean
 }
 
 /**
@@ -22,6 +23,7 @@ export function isProviderCardReady(input: ProviderCardReadiness): boolean {
     || (pid === 'seavi' && input.seaviServerReady)
     || (pid === 'posbot' && input.posbotServerReady)
     || (pid === 'dirghi' && !!input.dirghiServerReady)
+    || (pid === 'universeai' && !!input.universeAiServerReady)
 }
 
 /** Label status kartu: bedakan "belum ada saldo" dengan "belum ada API key". */
