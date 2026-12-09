@@ -210,14 +210,14 @@ export function batasCampaignError(userId: number, productId: number): BatasErro
  *  dulu dihitung dari affiliate_auto_variant.created_at, jadi buat 20 →
  *  hapus semua → buat 20 lagi lolos terus). */
 export function hitungScriptHariIni(userId: number): number {
-  const row = db.prepare("SELECT jumlah FROM affiliate_auto_daily_usage WHERE user_id = ? AND hari = date('now') AND jenis = 'script'").get(userId) as any
+  const row = db.prepare("SELECT jumlah FROM affiliate_auto_daily_usage WHERE user_id = ? AND hari = date('now', '+7 hours') AND jenis = 'script'").get(userId) as any
   return row?.jumlah ?? 0
 }
 
 export function catatScriptHariIni(userId: number, jumlah: number): void {
   db.prepare(
     `INSERT INTO affiliate_auto_daily_usage (user_id, hari, jenis, jumlah)
-     VALUES (?, date('now'), 'script', ?)
+     VALUES (?, date('now', '+7 hours'), 'script', ?)
      ON CONFLICT(user_id, hari, jenis) DO UPDATE SET jumlah = jumlah + excluded.jumlah`,
   ).run(userId, jumlah)
 }
@@ -232,14 +232,14 @@ export function batasScriptError(userId: number, jumlahBaru: number): BatasError
 
 /** Jumlah video yang mulai digenerate user hari ini (jam server). */
 export function hitungVideoHariIni(userId: number): number {
-  const row = db.prepare("SELECT jumlah FROM affiliate_auto_daily_usage WHERE user_id = ? AND hari = date('now') AND jenis = 'video'").get(userId) as any
+  const row = db.prepare("SELECT jumlah FROM affiliate_auto_daily_usage WHERE user_id = ? AND hari = date('now', '+7 hours') AND jenis = 'video'").get(userId) as any
   return row?.jumlah ?? 0
 }
 
 export function catatVideoHariIni(userId: number): void {
   db.prepare(
     `INSERT INTO affiliate_auto_daily_usage (user_id, hari, jenis, jumlah)
-     VALUES (?, date('now'), 'video', 1)
+     VALUES (?, date('now', '+7 hours'), 'video', 1)
      ON CONFLICT(user_id, hari, jenis) DO UPDATE SET jumlah = jumlah + 1`,
   ).run(userId)
 }

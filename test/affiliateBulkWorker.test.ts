@@ -274,7 +274,7 @@ test('berhenti di tengah poll: varian in-flight gagal + refund, run stopped', as
 test('cap video harian habis: run berakhir tanpa menyentuh varian dan tanpa potong saldo', async () => {
   const { userId, campaignId, ids } = seedCampaign(2)
   db.prepare(
-    "INSERT INTO affiliate_auto_daily_usage (user_id, hari, jenis, jumlah) VALUES (?, date('now'), 'video', 100)",
+    "INSERT INTO affiliate_auto_daily_usage (user_id, hari, jenis, jumlah) VALUES (?, date('now', '+7 hours'), 'video', 100)",
   ).run(userId)
   const run = buatBulkRun(userId, campaignId, 2)
   const { deps, calls } = depsStub()
@@ -335,7 +335,7 @@ test('resume tanpa job id: potongan lama direfund, varian diproses ulang dari aw
 test('klaimVarianBulk menolak saat cap harian habis dan mengembalikan capHabis', () => {
   const { userId, ids } = seedCampaign(1)
   db.prepare(
-    "INSERT INTO affiliate_auto_daily_usage (user_id, hari, jenis, jumlah) VALUES (?, date('now'), 'video', 100)",
+    "INSERT INTO affiliate_auto_daily_usage (user_id, hari, jenis, jumlah) VALUES (?, date('now', '+7 hours'), 'video', 100)",
   ).run(userId)
   const hasil = klaimVarianBulk(userId, ids[0])
   assert.equal(hasil.ok, false)
@@ -365,7 +365,7 @@ test('potongSaldoNexabotServer: saldo kurang ditolak tanpa memotong; cukup dipot
   const { userId } = seedCampaign(0)
   const kurang = potongSaldoNexabotServer(userId, 'i2v')
   assert.equal(kurang.ok, false)
-  if (!kurang.ok) assert.match(kurang.error, /Saldo NexaBot tidak cukup/)
+  if (!kurang.ok) assert.match(kurang.error, /Saldo ARKX Nxbot tidak cukup/)
 
   db.prepare('UPDATE nexabot_balance SET balance = 1000 WHERE user_id = ?').run(userId)
   const potong = potongSaldoNexabotServer(userId, 'i2v')
