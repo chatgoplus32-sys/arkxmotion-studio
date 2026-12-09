@@ -738,7 +738,7 @@ export interface ClipperUnlimitedPackage {
 export const CLIPPER_UNLIMITED_DAILY: ClipperUnlimitedPackage = {
   slug: 'clipper_unlimited_daily',
   label: 'Unlimited Clipper 1 hari',
-  price: 15000,
+  price: 10000,
   days: 1,
   dailyQuota: 20,
 }
