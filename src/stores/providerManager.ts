@@ -333,7 +333,7 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
   },
   universeai: {
     id: 'universeai',
-    name: 'UniverseAI',
+    name: 'ARKX Studio',
     icon: '🌌',
     description: 'Seedance 2.5, Wan 3.0, Kling 4, OmniFlash — API key diatur admin, member memakai saldo Rupiah',
     keyPlaceholder: 'Kredensial diatur admin di System Settings',

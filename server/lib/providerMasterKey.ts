@@ -106,10 +106,10 @@ export const PROVIDER_SPECS: Record<ServerKeyProvider, ProviderSpec> = {
     usageTable: 'dirghi_usage',
   },
   universeai: {
-    label: 'UniverseAI',
-    msgName: 'UniverseAI',
+    label: 'ARKX Studio',
+    msgName: 'ARKX Studio',
     unit: 'saldo',
-    keyNoun: 'API key UniverseAI',
+    keyNoun: 'API key ARKX Studio',
     settingKey: 'universeai_master_api_key',
     envKey: 'UNIVERSEAI_MASTER_API_KEY',
     balanceTable: 'universeai_balance',
@@ -300,7 +300,7 @@ function ringkasanAkun(provider: ServerKeyProvider, raw: any): string | undefine
   if (provider === 'posbot' && typeof raw.saldo_generate === 'number') {
     bagian.push(`sisa Rp ${raw.saldo_generate.toLocaleString('id-ID')}`)
   }
-  // UniverseAI: GET /balance → { data: { balance_rupiah, ... } }.
+  // ARKX Studio: GET /balance → { data: { balance_rupiah, ... } }.
   if (provider === 'universeai') {
     const saldo = typeof raw.balance_rupiah === 'number' ? raw.balance_rupiah
       : typeof raw.data?.balance_rupiah === 'number' ? raw.data.balance_rupiah : undefined

@@ -193,8 +193,8 @@ export function petakanStatusUniverseAi(data: unknown): PollHasil {
     return {
       keadaan: 'gagal',
       error: typeof pesan === 'string' && pesan
-        ? `UniverseAI: ${pesan}`
-        : `UniverseAI: job gagal${j.error_code ? ` (${String(j.error_code)})` : ''}`,
+        ? `ARKX Studio: ${pesan}`
+        : `ARKX Studio: job gagal${j.error_code ? ` (${String(j.error_code)})` : ''}`,
     }
   }
   if (!status) return { keadaan: 'sementara' }

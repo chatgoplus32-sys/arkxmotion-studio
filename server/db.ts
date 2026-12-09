@@ -701,7 +701,7 @@ db.exec(`
   )
 `)
 
-// ─── Wallet UniverseAI (Rupiah, server-managed) ────────────────────────────
+// ─── Wallet ARKX Studio (Rupiah, server-managed) ────────────────────────────
 // API key operator disimpan admin (app_settings/env); member membayar saldo
 // Rupiah per combo model|mode|durasi|resolusi. `units` dipakai tiket relay.
 db.exec(`

@@ -171,7 +171,7 @@ export async function resumePendingGenerationJobs(): Promise<void> {
     const taskId = page in GENERATION_PAGE_PATH
       ? startGenerationTask({
           page,
-          model: `${job.provider === 'posbot' ? 'PosBot' : job.provider === 'dirghi' ? 'Dirghi Studio' : job.provider === 'universeai' ? 'UniverseAI' : 'NexaBot'} · lanjut`,
+          model: `${job.provider === 'posbot' ? 'PosBot' : job.provider === 'dirghi' ? 'Dirghi Studio' : job.provider === 'universeai' ? 'ARKX Studio' : 'NexaBot'} · lanjut`,
           prompt: job.prompt || '',
           provider: job.provider,
         })

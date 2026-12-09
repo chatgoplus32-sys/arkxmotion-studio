@@ -400,16 +400,16 @@ export async function precheckUniverseAiBalance(
   opts: { authToken?: string; isAdmin?: boolean } = {},
 ): Promise<BalancePrecheckResult> {
   if (opts.isAdmin) return { ok: true }
-  if (!opts.authToken) return { ok: false, error: 'Login lalu top up saldo UniverseAI untuk generate.' }
+  if (!opts.authToken) return { ok: false, error: 'Login lalu top up saldo ARKX Studio untuk generate.' }
   try {
     const { fetchUniverseAiWallet } = await import('@/lib/universeaiWallet')
     const wallet = await fetchUniverseAiWallet(opts.authToken)
     if (!wallet) return { ok: true }
     if (!wallet.server_key?.available) {
-      return { ok: false, balance: wallet.balance, error: wallet.server_key?.reason || 'Top up saldo UniverseAI dulu.' }
+      return { ok: false, balance: wallet.balance, error: wallet.server_key?.reason || 'Top up saldo ARKX Studio dulu.' }
     }
     if (wallet.balance < minIdr) {
-      return { ok: false, balance: wallet.balance, error: `Saldo UniverseAI tidak cukup: butuh Rp ${minIdr.toLocaleString('id-ID')}, saldo Rp ${wallet.balance.toLocaleString('id-ID')}. Top up dulu.` }
+      return { ok: false, balance: wallet.balance, error: `Saldo ARKX Studio tidak cukup: butuh Rp ${minIdr.toLocaleString('id-ID')}, saldo Rp ${wallet.balance.toLocaleString('id-ID')}. Top up dulu.` }
     }
     return { ok: true, balance: wallet.balance }
   } catch {
@@ -461,7 +461,7 @@ export async function refreshProviderBalance(
     const { fetchUniverseAiWallet } = await import('@/lib/universeaiWallet')
     const wallet = opts.authToken ? await fetchUniverseAiWallet(opts.authToken) : null
     if (wallet) return { ok: true, balance: wallet.balance ?? 0 }
-    return { ok: false, error: 'Login lalu top up saldo UniverseAI untuk generate.' }
+    return { ok: false, error: 'Login lalu top up saldo ARKX Studio untuk generate.' }
   }
 
   if (provider === 'posbot') {

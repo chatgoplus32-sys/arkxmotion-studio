@@ -1,4 +1,4 @@
-// UniverseAI — server-managed only. Browser never sees the operator API
+// ARKX Studio — server-managed only. Browser never sees the operator API
 // key; relay /api/public/universeai injects it after wallet charge ticket
 // checks (pola yang sama dengan Dirghi Studio di src/lib/dirghi.ts).
 import { relayAuthHeaders, SERVER_KEY } from './providerServerKey.js'
@@ -128,7 +128,7 @@ export async function fetchUniverseAiBalance(): Promise<UniverseAiBalance> {
       maxConcurrent: Number(data.max_concurrent) || undefined,
     }
   } catch (err: any) {
-    return { ok: false, error: err?.message || 'Gagal cek saldo UniverseAI' }
+    return { ok: false, error: err?.message || 'Gagal cek saldo ARKX Studio' }
   }
 }
 
@@ -170,12 +170,12 @@ export function universeAiErrorMessage(status: number, data: any): string {
   const code = String(data?.code || '')
   const upstream = typeof data?.error === 'string' ? data.error : data?.error?.message || data?.message
   if (status === 401 || status === 403 || code === 'INVALID_KEY' || code === 'ACCESS_SUSPENDED') {
-    return upstream || 'Akses UniverseAI milik server ditolak — hubungi admin.'
+    return upstream || 'Akses ARKX Studio milik server ditolak — hubungi admin.'
   }
-  if (status === 402 || code === 'INSUFFICIENT_BALANCE') return upstream || 'Saldo UniverseAI milik server tidak cukup — hubungi admin.'
-  if (status === 404 || code === 'MODEL_NOT_FOUND') return upstream || 'Model UniverseAI tidak ditemukan / sedang maintenance.'
-  if (status === 429) return upstream || 'Antrean UniverseAI penuh — coba lagi sebentar.'
-  return upstream || `UniverseAI HTTP ${status}`
+  if (status === 402 || code === 'INSUFFICIENT_BALANCE') return upstream || 'Saldo ARKX Studio milik server tidak cukup — hubungi admin.'
+  if (status === 404 || code === 'MODEL_NOT_FOUND') return upstream || 'Model ARKX Studio tidak ditemukan / sedang maintenance.'
+  if (status === 429) return upstream || 'Antrean ARKX Studio penuh — coba lagi sebentar.'
+  return upstream || `ARKX Studio HTTP ${status}`
 }
 
 export interface UniverseAiSubmitResult {
@@ -229,7 +229,7 @@ export async function submitUniverseAiGeneration(
       })
       data = await res.json().catch(() => null)
     } catch (err: any) {
-      throw new UniverseAiSubmitError(0, `Koneksi UniverseAI terputus saat submit: ${err?.message || err}`, undefined, false)
+      throw new UniverseAiSubmitError(0, `Koneksi ARKX Studio terputus saat submit: ${err?.message || err}`, undefined, false)
     }
     try {
       return parseUniverseAiSubmit(res.status, data)
@@ -269,10 +269,10 @@ export function parseUniverseAiTask(data: any): UniverseAiTaskVerdict {
   if (status === 'failed') {
     const code = t.error_code ? String(t.error_code) : undefined
     const messages: Record<string, string> = {
-      CONTENT_POLICY: 'Konten ditolak moderasi UniverseAI — revisi prompt/foto, saldo kembali.',
-      GENERATION_FAILED: 'Generate UniverseAI gagal di server model — saldo kembali.',
+      CONTENT_POLICY: 'Konten ditolak moderasi ARKX Studio — revisi prompt/foto, saldo kembali.',
+      GENERATION_FAILED: 'Generate ARKX Studio gagal di server model — saldo kembali.',
     }
-    return { kind: 'failed', code, message: (code && messages[code]) || (typeof t.error === 'string' && t.error) || 'Job UniverseAI gagal.' }
+    return { kind: 'failed', code, message: (code && messages[code]) || (typeof t.error === 'string' && t.error) || 'Job ARKX Studio gagal.' }
   }
   return { kind: 'unknown' }
 }
@@ -283,7 +283,7 @@ async function materializeOutputUrl(taskId: string, url: string): Promise<string
   const res = await fetch(`${UNIVERSEAI_PROXY}/output/${encodeURIComponent(taskId)}`, {
     headers: relayAuthHeaders(SERVER_KEY),
   })
-  if (!res.ok) throw new UniverseAiMonitoringInterrupted(taskId, `Gagal mengunduh hasil UniverseAI (HTTP ${res.status})`)
+  if (!res.ok) throw new UniverseAiMonitoringInterrupted(taskId, `Gagal mengunduh hasil ARKX Studio (HTTP ${res.status})`)
   const blob = await res.blob()
   return URL.createObjectURL(blob)
 }
@@ -314,7 +314,7 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
     } catch (err: any) {
       if (opts.signal?.aborted) throw new Error('Dihentikan paksa lewat Settings (End Task)')
       transient++
-      opts.onLog?.(`Poll UniverseAI #${attempt}: ${err?.message || 'koneksi terputus'}`, 'warn')
+      opts.onLog?.(`Poll ARKX Studio #${attempt}: ${err?.message || 'koneksi terputus'}`, 'warn')
       if (transient >= 8) break
       continue
     }
@@ -323,7 +323,7 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
     }
     if (!res.ok) {
       transient++
-      opts.onLog?.(`Poll UniverseAI #${attempt}: HTTP ${res.status}`, 'warn')
+      opts.onLog?.(`Poll ARKX Studio #${attempt}: HTTP ${res.status}`, 'warn')
       if (transient >= 8) break
       continue
     }
@@ -345,10 +345,10 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
       }
       throw new UniverseAiJobFailed(taskId, verdict.message, verdict.code)
     }
-    opts.onStatus?.('Memproses di UniverseAI...', Math.min(95, 10 + attempt * 2))
-    if (attempt % 6 === 0) opts.onLog?.('⏳ UniverseAI masih memproses...', 'debug')
+    opts.onStatus?.('Memproses di ARKX Studio...', Math.min(95, 10 + attempt * 2))
+    if (attempt % 6 === 0) opts.onLog?.('⏳ ARKX Studio masih memproses...', 'debug')
   }
-  throw new UniverseAiMonitoringInterrupted(taskId, `Pemantauan UniverseAI terputus; job ${taskId} dapat dilanjutkan.`)
+  throw new UniverseAiMonitoringInterrupted(taskId, `Pemantauan ARKX Studio terputus; job ${taskId} dapat dilanjutkan.`)
 }
 
 export interface UniverseAiGenerateOptions extends UniverseAiPayloadInput, UniverseAiPollOptions {
@@ -363,8 +363,8 @@ export async function generateWithUniverseAi(opts: UniverseAiGenerateOptions): P
   opts.onStatus?.(`Submit ${opts.parsed.spec.name}...`, 5)
   const submitted = await submitUniverseAiGeneration(built.payload, opts.chargeId)
   opts.onTaskId?.(submitted.taskId)
-  opts.onLog?.(`✅ Job UniverseAI dibuat ✓ ${submitted.taskId}`, 'success')
+  opts.onLog?.(`✅ Job ARKX Studio dibuat ✓ ${submitted.taskId}`, 'success')
   const result = await pollUniverseAiStatus(submitted.taskId, opts)
-  opts.onLog?.('✅ Video UniverseAI selesai ✓', 'success')
+  opts.onLog?.('✅ Video ARKX Studio selesai ✓', 'success')
   return result.url
 }

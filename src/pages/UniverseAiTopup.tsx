@@ -8,7 +8,7 @@ import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/paymen
 import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
 import { fetchUniverseAiWallet, UNIVERSEAI_PRESET_FALLBACKS } from '@/lib/universeaiWallet'
 
-const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up saldo UniverseAI')
+const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up saldo ARKX Studio')
 
 interface Topup {
   id: number
@@ -160,10 +160,10 @@ export default function UniverseAiTopupPage() {
   return (
     <PageContent>
       <PageHeader
-        eyebrow="UniverseAI"
+        eyebrow="ARKX Studio"
         title="Top Up"
         highlight="Saldo"
-        desc="Isi saldo Rupiah khusus UniverseAI. Harga per combo model/durasi/resolusi (mis. OmniFlash Rp540, MuseAI Rp180, Seedance mulai Rp6.750)."
+        desc="Isi saldo Rupiah khusus ARKX Studio. Harga per combo model/durasi/resolusi (mis. OmniFlash Rp540, MuseAI Rp180, Seedance mulai Rp6.750)."
       />
 
       {/* Balance */}
@@ -173,22 +173,22 @@ export default function UniverseAiTopupPage() {
             <Wallet className="h-6 w-6 text-primary" />
           </div>
           <div>
-            <div className="text-xs text-muted-foreground">Saldo UniverseAI</div>
+            <div className="text-xs text-muted-foreground">Saldo ARKX Studio</div>
             <div className="text-2xl font-bold">{formatRp(balance)}</div>
           </div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
           <div>Tarif: <b className="text-foreground">Rp180–Rp39.600/generate</b></div>
-          <div>Berlaku: <b className="text-foreground">16 model UniverseAI (Seedance, Wan, Kling, OmniFlash)</b></div>
+          <div>Berlaku: <b className="text-foreground">16 model ARKX Studio (Seedance, Wan, Kling, OmniFlash)</b></div>
         </div>
         <div className="mt-3 text-[11px] leading-relaxed">
           {serverKey?.available ? (
             <span className="text-emerald-500">
-              ✓ Setelah saldo masuk, generate langsung jalan tanpa API key — relay memakai API key server UniverseAI dan saldo ini yang dipotong.
+              ✓ Setelah saldo masuk, generate langsung jalan tanpa API key — relay memakai API key server ARKX Studio dan saldo ini yang dipotong.
             </span>
           ) : (
             <span className="text-muted-foreground">
-              {serverKey?.reason || 'API key server UniverseAI belum diatur admin.'}
+              {serverKey?.reason || 'API key server ARKX Studio belum diatur admin.'}
             </span>
           )}
         </div>

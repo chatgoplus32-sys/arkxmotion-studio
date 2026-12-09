@@ -470,7 +470,7 @@ async function checkDirghi(): Promise<ProviderHealth> {
 async function checkUniverseAi(): Promise<ProviderHealth> {
   const appToken = typeof window === 'undefined' ? null : localStorage.getItem('arkxmotion_token')
   if (!appToken) {
-    return { provider: 'universeai', status: 'nokey', detail: 'Login untuk memakai saldo UniverseAI', checkedAt: Date.now() }
+    return { provider: 'universeai', status: 'nokey', detail: 'Login untuk memakai saldo ARKX Studio', checkedAt: Date.now() }
   }
   try {
     const { latencyMs, res } = await probe('/api/public/universeai/balance', {

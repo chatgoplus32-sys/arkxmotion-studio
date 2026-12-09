@@ -1,4 +1,4 @@
-// ─── Test provider UniverseAI ───────────────────────────────────────────────
+// ─── Test provider ARKX Studio ───────────────────────────────────────────────
 // Katalog MVP (teks/foto/frame saja) + wallet combo + relay tiket. Semua
 // fetch upstream di-stub lokal — tidak ada request ke api.universeai.id dan
 // tidak memakai API key asli.
@@ -72,7 +72,7 @@ const token = jwt.sign({ id: 1, email: 'universeai@test.local', role: 'user' }, 
 
 before(async () => {
   db.prepare(
-    "INSERT INTO users (id, email, password, name, role, approved) VALUES (1, 'universeai@test.local', 'x', 'UniverseAI Test', 'user', 1)",
+    "INSERT INTO users (id, email, password, name, role, approved) VALUES (1, 'universeai@test.local', 'x', 'ARKX Studio Test', 'user', 1)",
   ).run()
   db.prepare('INSERT INTO universeai_balance (user_id, balance) VALUES (1, 100000)').run()
   server = app.listen(0, '127.0.0.1')
@@ -240,7 +240,7 @@ test('relay: tiket combo tidak cocok ditolak; combo cocok diteruskan dengan Idem
   assert.equal(st.output_url, 'https://b2.example.test/out.mp4')
 })
 
-test('queueWorker memetakan status task UniverseAI', () => {
+test('queueWorker memetakan status task ARKX Studio', () => {
   assert.deepEqual(petakanStatusUniverseAi({ status: 'succeeded', output_url: 'https://b2.test/o.mp4' }), {
     keadaan: 'selesai', resultUrl: 'https://b2.test/o.mp4',
   })
