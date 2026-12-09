@@ -4120,6 +4120,17 @@ export default function ImageToVideoPage() {
                 title="🖼️ Media Input ARKX Studio"
                 sub={`${universeAiParsed?.mode.label || 'Video'} · ${universeAiImageMax === 0 ? 'tanpa foto' : `${universeAiImageMin}-${universeAiImageMax} foto`}${universeAiVideoRequired ? ' · video wajib 1' : universeAiVideoOptional ? ' · video opsional maks 1' : ''}${universeAiAudioRequired ? ' · audio wajib 1' : universeAiAudioOptional ? ' · audio opsional maks 1' : ''} · saldo ${formatRp(universeAiWallet?.balance ?? 0)}`}
               >
+                {universeAiParsed && (
+                  <div className="mb-3 rounded-lg border border-border/60 bg-card/40 px-3 py-2 text-[11px] leading-relaxed text-muted-foreground">
+                    <span className="font-medium text-foreground">Isian {universeAiParsed.spec.name} — {universeAiParsed.mode.label}: </span>
+                    Foto {universeAiImageMax === 0 ? '—' : universeAiImageMin === universeAiImageMax ? `${universeAiImageMax} foto` : `${universeAiImageMin}-${universeAiImageMax} foto`}
+                    {' · '}Video {universeAiVideoRequired ? 'wajib 1 file' : universeAiVideoOptional ? 'opsional maks 1' : '—'}
+                    {' · '}Audio {universeAiAudioRequired ? 'wajib 1 file' : universeAiAudioOptional ? 'opsional maks 1' : '—'}
+                    {universeAiParsed.spec.sendDuration && universeAiParsed.spec.durations.length > 0 && (<>{' · '}Durasi {universeAiParsed.spec.durations.join(', ')}</>)}
+                    {universeAiParsed.spec.resolutions.length > 0 && (<>{' · '}Resolusi {universeAiParsed.spec.resolutions.join(', ')}</>)}
+                    {universeAiParsed.spec.aspects.length > 0 && (<>{' · '}Aspek {universeAiParsed.spec.aspects.join(', ')}</>)}
+                  </div>
+                )}
                 {universeAiImageMax > 0 ? (
                   <>
                     <input ref={inputRef} type="file" accept="image/*" multiple={universeAiImageMax > 1} hidden onChange={(e) => { handleUniverseAiImagesChange(e.target.files); e.target.value = '' }} />
