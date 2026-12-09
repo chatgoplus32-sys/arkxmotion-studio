@@ -89,7 +89,7 @@ function buildMV3(id, name, icon, color, description, manifest, background, cont
 async function buildFromDir(targetId, sourceDir, manifestName, manifestDesc, iconColor, opts = {}) {
   const zip = new JSZip()
   const folder = zip.folder(targetId)
-  const files = ['manifest.json', 'background.js', 'content.js', 'bridge.js', 'popup.html', 'popup.js']
+  const files = ['manifest.json', 'background.js', 'content.js', 'bridge.js', 'popup.html', 'popup.css', 'popup.js']
   for (const file of files) {
     const filePath = path.join(sourceDir, file)
     if (!fs.existsSync(filePath)) continue
@@ -454,8 +454,8 @@ async function main() {
   if (want('muse')) {
     console.log('📦 Muse...');
     await buildFromDir('muse', MUSE_EXT_DIR, 'ARKXMotion — Muse',
-      'Login Muse/Meta di browser lalu akun otomatis terdaftar di Multi Agent Manager',
-      '#7c3aed', { label: '[MV3 — login capture]' });
+      'Login via Browser dari halaman Multi-Agent: tab login Muse bersih, sesi ditangkap lalu disimpan lewat halaman ARKX; popup juga bisa ekspor cookie manual',
+      '#7c3aed', { label: '[MV3 — login via browser]' });
   }
 
   console.log(`\n✅ Built ${only ? `only '${only}'` : `${builds.length + 4} extensions`} in public/downloads/\n`);
@@ -465,7 +465,7 @@ async function main() {
   console.log('  📄 framia-extension.zip    — MV2, original code');
   console.log('  📄 nexabot-extension.zip   — MV3, cookie session (HttpOnly)');
   console.log('  📄 weavy-extension.zip     — MV3, token + relay generate');
-  console.log('  📄 muse-extension.zip      — MV3, login capture');
+  console.log('  📄 muse-extension.zip      — MV3, login via browser + ekspor cookie');
   console.log(`\n  ⚙️  Sync URL: ${ARKX_CONFIG.API_URL}`);
 }
 
