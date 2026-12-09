@@ -298,7 +298,7 @@ test('POST /renders: opsi render (layout/aspect/captions/captionStyle/hook/trim)
     body: {
       planId: 'p_1', candidateId: 'c1',
       layout: 'face', aspect: '9:16', captions: true,
-      captionStyle: { preset: 'hormozi', effect: 'kinetic' },
+      captionStyle: { preset: 'hormozi', effect: 'kinetic', alignment: 'top' },
       hook: { enabled: true, style: 'boom', seconds: 3 }, startSeconds: 12, endSeconds: 45,
     },
   })
@@ -308,7 +308,7 @@ test('POST /renders: opsi render (layout/aspect/captions/captionStyle/hook/trim)
   assert.equal(sent.layout, 'face')
   assert.equal(sent.aspect, '9:16')
   assert.equal(sent.captions, true)
-  assert.deepEqual(sent.captionStyle, { preset: 'hormozi', effect: 'kinetic' })
+  assert.deepEqual(sent.captionStyle, { preset: 'hormozi', effect: 'kinetic', alignment: 'top' })
   assert.deepEqual(sent.hook, { enabled: true, style: 'boom', seconds: 3 })
   assert.equal(sent.startSeconds, 12)
   assert.equal(sent.endSeconds, 45)
@@ -553,7 +553,7 @@ test('pickRenderOptions: enum API diteruskan, field kosong dibuang, hook/effects
   assert.deepEqual(pickRenderOptions({}), {})
   const picked = pickRenderOptions({
     layout: 'face', aspect: '1:1', captions: false,
-    captionStyle: { preset: 'hormozi', effect: 'kinetic' },
+    captionStyle: { preset: 'hormozi', effect: 'kinetic', alignment: 'top' },
     hook: { enabled: true, style: 'boom', seconds: 3 },
     effects: { mode: 'emoji', intensity: 'high', animation: 'pop' },
     background: { mode: 'color', color: '#112233' },
@@ -562,9 +562,27 @@ test('pickRenderOptions: enum API diteruskan, field kosong dibuang, hook/effects
   assert.equal(picked.layout, 'face')
   assert.equal(picked.aspect, '1:1')
   assert.equal(picked.captions, false)
-  assert.deepEqual(picked.captionStyle, { preset: 'hormozi', effect: 'kinetic' })
+  assert.deepEqual(picked.captionStyle, { preset: 'hormozi', effect: 'kinetic', alignment: 'top' })
   assert.deepEqual(picked.hook, { enabled: true, style: 'boom', seconds: 3 })
   assert.deepEqual(picked.effects, { mode: 'emoji', intensity: 'high', animation: 'pop' })
   assert.deepEqual(picked.background, { mode: 'color', color: '#112233' })
   assert.equal(picked.contentType, 'podcast')
+})
+
+
+test('halaman Clipping punya galeri pratinjau preset/animasi + phone preview (bukan dropdown buta)', () => {
+  const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'pages', 'ClipperTool.tsx'), 'utf8')
+  const preview = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'clipper', 'ClipperPreview.tsx'), 'utf8')
+  for (const needle of ['Pratinjau Render', 'Gaya Subtitle — contohnya bisa diklik', 'Animasi Subtitle — geraknya bisa dilihat', 'Pratinjau tampilan', 'clipper-preview']) {
+    assert.ok(page.includes(needle), `halaman Clipping kehilangan: ${needle}`)
+  }
+  assert.ok(page.includes('ClipperPhonePreview'), 'phone preview tidak dipasang di halaman')
+  assert.ok(page.includes('CaptionSample'), 'contoh subtitle tidak dipasang di halaman')
+  for (const v of ['hormozi', 'pill', 'lime', 'oneword', 'cine', 'clean', 'komik', 'bebas', 'heboh', 'gamer', 'hype', 'ketik', 'gelombang', 'warna', 'balik', 'editorial', 'kinetik', 'naik']) {
+    assert.ok(preview.includes(`value: '${v}'`), `preset pratinjau hilang: ${v}`)
+  }
+  for (const v of ['karaoke', 'pop', 'highlight', 'glow', 'oneword', 'none', 'reveal', 'rise', 'bounce', 'slide', 'typewriter', 'shake', 'zoom', 'wave', 'behind', 'kinetic', 'scatter', 'neon', 'colorpop', 'emoji']) {
+    assert.ok(preview.includes(`value: '${v}'`), `animasi pratinjau hilang: ${v}`)
+  }
+  assert.ok(page.includes('captionAlignment') && page.includes('alignment: captionAlignment'), 'alignment subtitle tidak diteruskan')
 })
