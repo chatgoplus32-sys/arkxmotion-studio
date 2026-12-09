@@ -86,6 +86,7 @@ const LABELS: Record<string, [string, string, boolean?]> = {
   '/topup/kie': ['Top Up Kie AI', 'Top Up'],
   '/topup/dirghi': ['Top Up Dirghi Studio', 'Top Up'],
   '/topup/universeai': ['Top Up ARKX Studio', 'Top Up'],
+  '/generate/arkx-music': ['ARKX Studio Music', 'Buat'],
   '/topup/clipper': ['Top Up Clipper', 'Top Up'],
   '/topup/manual': ['Top Up Manual', 'Top Up'],
 }

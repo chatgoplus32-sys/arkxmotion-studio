@@ -60,6 +60,7 @@ const RESULTS_PAGE_SOURCE: Record<CompletedResult['page'], string> = {
   'voice-over': 'Voice Over',
   'clone-voice': 'Clone Voice',
   'music-generator': 'Music Generator',
+  'arkx-music': 'ARKX Studio Music',
   'music-studio': 'AI Music Studio',
   'suno-music': 'Suno Music',
   'auto-content': 'Auto Content',

@@ -91,6 +91,7 @@ const RunningHubTopupPage = lazyWithRetry(() => import('@/pages/RunningHubTopup'
 const KieTopupPage = lazyWithRetry(() => import('@/pages/KieTopup'))
 const DirghiTopupPage = lazyWithRetry(() => import('@/pages/DirghiTopup'))
 const UniverseAiTopupPage = lazyWithRetry(() => import('@/pages/UniverseAiTopup'))
+const ArkxMusicPage = lazyWithRetry(() => import('@/pages/ArkxMusic'))
 const PortalPage = lazyWithRetry(() => import('@/pages/Portal'))
 const PortalDocsPage = lazyWithRetry(() => import('@/pages/PortalDocs'))
 const PortalDashboardPage = lazyWithRetry(() => import('@/pages/PortalDashboard'))
@@ -365,6 +366,7 @@ export default function App() {
                         <Route path="/generate/voice-over" element={<VoiceOverPage />} />
                         <Route path="/generate/clone-voice" element={<CloneVoicePage />} />
                         <Route path="/generate/music-generator" element={<MusicGeneratorPage />} />
+                        <Route path="/generate/arkx-music" element={<ArkxMusicPage />} />
                         <Route path="/generate/music-studio" element={<MusicStudioPage />} />
                         <Route path="/generate/suno-music" element={<SunoMusicPage />} />
                         <Route path="/generate/auto-content" element={<AutoContentPage />} />

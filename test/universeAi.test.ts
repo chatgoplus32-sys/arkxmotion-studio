@@ -19,6 +19,7 @@ import {
   universeAiCatalogEntries,
   universeAiComboKey,
   universeAiMotionCatalogEntries,
+  universeAiImageToVideoCatalogEntries,
 } from '../shared/universeaiSpec.js'
 import {
   buildUniverseAiPayload,
@@ -397,6 +398,18 @@ test('HappyWAN harga per detik sesuai rumus docs + payload mode edit', () => {
   assert.equal(i2vBuilt.payload.audio, 'https://x.test/lagu.mp3')
 })
 
+test('katalog Image to Video: tanpa model gambar/musik/motion (hanya video biasa)', () => {
+  const entries = universeAiImageToVideoCatalogEntries()
+  assert.ok(entries.length > 20)
+  assert.ok(entries.every((e) => e.kind === 'video'))
+  assert.ok(entries.every((e) => !e.apiModel.startsWith('hq_')))
+  assert.ok(entries.every((e) => !e.apiModel.startsWith('suno')))
+  assert.ok(entries.every((e) => e.apiModel !== 'nonax_cover'))
+  assert.ok(entries.every((e) => UNIVERSEAI_MODELS[e.apiModel].modes.find((m) => m.value === e.mode)?.label !== 'Motion Control'))
+  assert.ok(entries.some((e) => e.apiModel === 'omni_flash_i2v'))
+  assert.ok(entries.some((e) => e.apiModel === 'seedance_pro_video'))
+})
+
 test('entri Motion Control: 13 model, semua mode Motion Control, termurah Rp1.800', () => {
   const motion = universeAiMotionCatalogEntries()
   assert.equal(motion.length, 13)
@@ -448,9 +461,12 @@ test('model gambar ARKX Studio ada di Edit Image, tidak lagi di AI Image Studio'
   assert.doesNotMatch(imageStudio, /universeai|ARKX Studio/)
 
   const musicGenerator = baca('src/pages/MusicGenerator.tsx')
-  assert.match(musicGenerator, /runUniverseAiMusic/)
-  assert.match(musicGenerator, /submitUniverseAiGeneration/)
-  assert.match(musicGenerator, /universeAiCatalogEntriesByKind\('audio'\)/)
+  assert.doesNotMatch(musicGenerator, /universeai|ARKX Studio/)
+
+  const arkxMusic = baca('src/pages/ArkxMusic.tsx')
+  assert.match(arkxMusic, /submitUniverseAiGeneration/)
+  assert.match(arkxMusic, /chargeUniverseAiWallet/)
+  assert.match(arkxMusic, /universeAiCatalogEntriesByKind\('audio'\)/)
 
   const musicStudio = baca('src/pages/MusicStudio.tsx')
   assert.doesNotMatch(musicStudio, /universeai|ARKX Studio/)

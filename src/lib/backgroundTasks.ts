@@ -65,6 +65,7 @@ export type GenerationPage =
   | 'voice-over'
   | 'clone-voice'
   | 'music-generator'
+  | 'arkx-music'
   | 'music-studio'
   | 'suno-music'
   | 'auto-content'
@@ -94,6 +95,7 @@ export const GENERATION_PAGE_KIND: Record<GenerationPage, GenerationKind> = {
   'voice-over': 'audio',
   'clone-voice': 'audio',
   'music-generator': 'audio',
+  'arkx-music': 'audio',
   'music-studio': 'audio',
   'suno-music': 'audio',
   'auto-content': 'video',
@@ -127,6 +129,7 @@ export const GENERATION_PAGE_PATH: Record<GenerationPage, string> = {
   'voice-over': '/generate/voice-over',
   'clone-voice': '/generate/clone-voice',
   'music-generator': '/generate/music-generator',
+  'arkx-music': '/generate/arkx-music',
   'music-studio': '/generate/music-studio',
   'suno-music': '/generate/suno-music',
   'auto-content': '/generate/auto-content',
