@@ -435,6 +435,19 @@ test('approval admin: provider universeai terdaftar (pending + approve kredit)',
   assert.equal(after, before + 50000)
 })
 
+test('model gambar ARKX Studio ada di Edit Image, tidak lagi di AI Image Studio', () => {
+  const baca = (f: string) => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')
+  const editImage = baca('src/pages/EditImage.tsx')
+  assert.match(editImage, /universeai.*ARKX Studio|ARKX Studio.*universeai/s)
+  assert.match(editImage, /handleGenerateUniverseAi/)
+  assert.match(editImage, /buildUniverseAiPayload/)
+  assert.match(editImage, /chargeUniverseAiWallet/)
+  assert.match(editImage, /universeAiCatalogEntriesByKind\('image'\)/)
+
+  const imageStudio = baca('src/pages/ImageStudio.tsx')
+  assert.doesNotMatch(imageStudio, /universeai|ARKX Studio/)
+})
+
 test('katalog client & server tidak drift dari spec bersama', () => {
   for (const spec of Object.values(UNIVERSEAI_MODELS)) {
     for (const price of spec.prices) {

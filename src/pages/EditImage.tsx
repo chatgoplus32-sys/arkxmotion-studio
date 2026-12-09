@@ -17,12 +17,17 @@ import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRe
 import { fetchKieWallet, chargeKieWallet, refundKieWallet, kiePreferServerKey, type KieWallet } from '@/lib/kieWallet'
 import { KIE_IMAGE_MODELS, KIE_IMAGE_ASPECTS, KIE_IMAGE_QUALITIES, KIE_IMAGE_FORMATS, augmentKieImageEditPrompt, buildKieImagePayload, kieImageModelCharge, uploadKieImageReference, submitKieImageTask, pollKieImageTask } from '@/lib/kieImage'
 import { formatRp } from '@/lib/payment'
+import {
+  buildUniverseAiPayload, getUniverseAiParsed, submitUniverseAiGeneration, pollUniverseAiStatus,
+  UniverseAiJobFailed, UniverseAiSubmitError, formatUniverseAiRupiah, universeAiCatalogEntriesByKind,
+} from '@/lib/universeai'
+import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, type UniverseAiWallet } from '@/lib/universeaiWallet'
 import { normalizeImage } from '@/lib/roboneo'
 import { addBgLog, getLogs, addResult, removeResult, persistResultToR2, clearLogs as clearBgLogs, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
 import { startBackgroundPolling } from '@/lib/backgroundPolling'
 import { loadVideoBlob } from '@/lib/videoStorage'
 
-type EditProvider = 'riverside' | 'nexabot' | 'runninghub' | 'seavi' | 'freebeat' | 'kie'
+type EditProvider = 'riverside' | 'nexabot' | 'runninghub' | 'seavi' | 'freebeat' | 'kie' | 'universeai'
 
 const SEAVI_IMAGE_UI_MODELS = [
   { value: 'sv:gpt_image_2_server15', label: 'GPT Image 2 · S15 (Seavi)', cr: 1, apiModel: 'gpt_image_2_server15' },
@@ -42,6 +47,7 @@ const PROVIDER_OPTIONS: Array<{ value: EditProvider; label: string; icon: string
   // (wallet /api/kie-wallet) — bukan SERVER_MANAGED_PROVIDERS murni, tapi
   // tetap tampil di sini karena alur server-key-nya sudah ada.
   { value: 'kie', label: 'Kie AI (Seedream 5.0)', icon: '✨' },
+  { value: 'universeai', label: 'ARKX Studio', icon: '🌌' },
 ].filter(o => ([...SERVER_MANAGED_PROVIDERS, 'kie'] as readonly string[]).includes(o.value)) as Array<{ value: EditProvider; label: string; icon: string }>
 
 interface ImageModelOption {
@@ -120,6 +126,15 @@ const KIE_IMAGE_UI_MODELS: ImageModelOption[] = KIE_IMAGE_MODELS.map((m) => ({
 
 // Freebeat: seluruh katalog live (31 model) — kredit dipotong langsung di
 // akun freebeat upstream (user paste API key sendiri), tanpa wallet lokal.
+// ARKX Studio (UniverseAI): katalog image live dari shared/universeaiSpec —
+// harga per combo dihitung dari resolusi terpilih di handler.
+const UNIVERSEAI_IMAGE_UI_MODELS: ImageModelOption[] = universeAiCatalogEntriesByKind('image').map((e) => ({
+  value: e.value,
+  label: `${e.name} (ARKX Studio)`,
+  cr: e.minPrice,
+  apiModel: e.apiModel,
+}))
+
 const FREEBEAT_UI_MODELS = FREEBEAT_IMAGE_MODELS.map((m) => ({
   value: `fb:${m.id}`,
   label: m.label,
@@ -134,6 +149,7 @@ const ALL_MODELS: Record<EditProvider, ImageModelOption[]> = {
   seavi: SEAVI_IMAGE_UI_MODELS,
   freebeat: FREEBEAT_UI_MODELS,
   kie: KIE_IMAGE_UI_MODELS,
+  universeai: UNIVERSEAI_IMAGE_UI_MODELS,
 }
 
 const PROVIDER_LABEL: Record<EditProvider, string> = {
@@ -143,6 +159,7 @@ const PROVIDER_LABEL: Record<EditProvider, string> = {
   seavi: 'Seavi Labs',
   freebeat: 'Freebeat AI',
   kie: 'Kie AI (Seedream 5.0)',
+  universeai: 'ARKX Studio',
 }
 
 const RIVERSIDE_PLAYGROUND_URL = 'https://riverside.com/dashboard/studios/surahs-studio-2hkky/playground?mode=image'
@@ -199,6 +216,11 @@ export default function EditImagePage() {
   const [kieWallet, setKieWallet] = useState<KieWallet | null>(null)
   // usage_id pemotongan Kie yang masih bisa di-refund kalau generate gagal.
   const kieChargeRef = useRef<number | null>(null)
+  // Wallet ARKX Studio (UniverseAI): harga per combo dari katalog live.
+  const [universeAiWallet, setUniverseAiWallet] = useState<UniverseAiWallet | null>(null)
+  const universeAiChargeRef = useRef<{ batchId: string; usageId: number | null } | null>(null)
+  const [uaAspect, setUaAspect] = useState('')
+  const [uaResolution, setUaResolution] = useState('')
 
   const [provider, setProvider] = useState<EditProvider>('nexabot')
   const [imgUrl, setImgUrl] = useState<string | null>(null)
@@ -221,6 +243,8 @@ export default function EditImagePage() {
     setModel(v)
     setSeaviAspect('')
     setFreebeatAspect('')
+    setUaAspect('')
+    setUaResolution('')
     const nm = NEXABOT_IMAGE_MODELS.find((m) => m.value === v)
     const up = nm?.upstreamModel || ''
     setNbAspect(up === 'nano_banana_2' || up === 'nano_banana_pro_2_1' ? 'auto' : '1:1')
@@ -246,6 +270,11 @@ export default function EditImagePage() {
   const nbAspectOptions = NB_NANO_NANO2.includes(nbUpstream) ? NB_ASPECTS_NANO2 : nbUpstream === 'nano_banana_pro_2_1' ? NB_ASPECTS_PRO21 : NB_ASPECTS_STANDARD
   const isSeavi = provider === 'seavi'
   const isKie = provider === 'kie'
+  const isUniverseAi = provider === 'universeai'
+  const uaParsed = isUniverseAi && currentModel ? getUniverseAiParsed(currentModel.value) : null
+  const uaCombos = uaParsed?.spec.prices.filter((c) => c.mode === uaParsed.mode.value) ?? []
+  const uaCombo = uaCombos.find((c) => c.resolution === (uaResolution || uaParsed?.spec.defaults.resolution)) ?? uaCombos[0]
+  const uaPriceNow = uaCombo?.price ?? currentModel?.cr ?? 0
   // Parameter Seedream 5.0 image-to-image (docs.kie.ai): rasio, kualitas
   // (basic = 2K, high = Ultra), format output.
   const [kieAspect, setKieAspect] = useState<string>('1:1')
@@ -258,9 +287,9 @@ export default function EditImagePage() {
   const freebeatSpec = isFreebeat && currentModel ? getFreebeatModel((currentModel as any).apiModel) : undefined
   const freebeatAspects = freebeatSpec?.aspects || []
   // Rasio tampil untuk model yang menerimanya (Seavi / Freebeat).
-  const aspectOptions = isSeavi ? seaviAspects : freebeatAspects
-  const aspectValue = isSeavi ? seaviAspect : freebeatAspect
-  const setAspectValue = (v: string) => { if (isSeavi) setSeaviAspect(v); else setFreebeatAspect(v) }
+  const aspectOptions = isSeavi ? seaviAspects : isUniverseAi ? (uaParsed?.spec.aspects ?? []) : freebeatAspects
+  const aspectValue = isSeavi ? seaviAspect : isUniverseAi ? uaAspect : freebeatAspect
+  const setAspectValue = (v: string) => { if (isSeavi) setSeaviAspect(v); else if (isUniverseAi) setUaAspect(v); else setFreebeatAspect(v) }
   const providerKeyCount = keys[provider]?.length || 0
   const hasActiveKey = keys[provider]?.some((k) => k.status !== 'invalid' && k.status !== 'expired') || false
   // Kunci NexaBot milik server: member yang punya saldo/Unlimited/Booster boleh
@@ -269,6 +298,7 @@ export default function EditImagePage() {
   // Kunci Kie AI milik server: member yang sudah top up saldo Kie boleh
   // generate tanpa API key pribadi. Kelayakannya dihitung relay lewat /balance.
   const kieServerReady = !!kieWallet?.server_key?.available
+  const universeAiServerReady = !!universeAiWallet?.server_key?.available
   // Jalur server dipakai hanya bila member tidak membawa API key Kie sendiri.
   const kieUseServer = kieWallet ? kiePreferServerKey(kieWallet, hasActiveKey) : false
   // Tarif (Rp) model Kie yang dipilih — harga per model dari wallet (override
@@ -298,6 +328,11 @@ export default function EditImagePage() {
   useEffect(() => {
     if (provider !== 'kie' || !authToken) { if (provider !== 'kie') setKieWallet(null); return }
     fetchKieWallet(authToken).then((w) => { if (w) setKieWallet(w) }).catch(() => {})
+  }, [provider, authToken])
+
+  useEffect(() => {
+    if (provider !== 'universeai' || !authToken) { if (provider !== 'universeai') setUniverseAiWallet(null); return }
+    fetchUniverseAiWallet(authToken).then((w) => { if (w) setUniverseAiWallet(w) }).catch(() => {})
   }, [provider, authToken])
 
   useEffect(() => {
@@ -391,7 +426,7 @@ export default function EditImagePage() {
   // Freebeat: text-to-image boleh tanpa gambar; model edit-only (Qwen Edit)
   // tetap wajib upload gambar input.
   const freebeatNeedsImage = isFreebeat && !!freebeatSpec?.editOnly
-  const canGenerate = ((provider === 'nexabot' || (isFreebeat && !freebeatNeedsImage) || !!imgFile) && !generating && !!prompt.trim() && (hasActiveKey || (provider === 'nexabot' && nexabotServerReady) || (provider === 'kie' && kieServerReady)))
+  const canGenerate = ((provider === 'nexabot' || provider === 'universeai' || (isFreebeat && !freebeatNeedsImage) || !!imgFile) && !generating && !!prompt.trim() && (hasActiveKey || (provider === 'nexabot' && nexabotServerReady) || (provider === 'kie' && kieServerReady) || (provider === 'universeai' && universeAiServerReady)))
 
   /**
    * Kredensial untuk satu job NexaBot. Generate yang ditanggung paket memakai
@@ -432,7 +467,7 @@ export default function EditImagePage() {
       addToast('Prompt harus diisi', 'error')
       return
     }
-    if (!hasActiveKey && !(provider === 'nexabot' && nexabotServerReady) && !(provider === 'kie' && kieServerReady)) {
+    if (!hasActiveKey && !(provider === 'nexabot' && nexabotServerReady) && !(provider === 'kie' && kieServerReady) && !(provider === 'universeai' && universeAiServerReady)) {
       addToast(`Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider]?.name || provider}`, 'error')
       return
     }
@@ -446,6 +481,11 @@ export default function EditImagePage() {
     // Kie AI: saldo dipotong di muka (server yang memutuskan harga).
     if (provider === 'kie' && user?.role !== 'admin' && kieWallet && kieUseServer && (kieWallet.balance < kieChargeNow)) {
       addToast(`Saldo Kie AI tidak cukup (${formatRp(kieWallet.balance)}). Top up di halaman Top Up Kie AI.`, 'error')
+      return
+    }
+    // ARKX Studio: saldo dipotong per combo di handler (harga live provider).
+    if (provider === 'universeai' && user?.role !== 'admin' && universeAiWallet && (universeAiWallet.balance < uaPriceNow)) {
+      addToast(`Saldo ARKX Studio tidak cukup (${formatRp(universeAiWallet.balance)}). Top up di halaman Top Up ARKX Studio.`, 'error')
       return
     }
 
@@ -482,6 +522,8 @@ export default function EditImagePage() {
         }
         if (isGpt25) await handleGenerateGpt25()
         else await handleGenerateNexabot()
+      } else if (provider === 'universeai') {
+        await handleGenerateUniverseAi()
       } else if (provider === 'kie') {
         // Billing Kie: 1 gambar = harga wallet (default Rp 1.500, harga
         // admin). Admin bebas. `usage_id` disimpan untuk refund dan dikirim
@@ -521,6 +563,15 @@ export default function EditImagePage() {
           setKieWallet((w) => (w ? { ...w, balance: refundedBalance } : w))
         }
       }
+      if (provider === 'universeai' && universeAiChargeRef.current && authToken &&
+        (err instanceof UniverseAiJobFailed || (err instanceof UniverseAiSubmitError && err.beforeTask))) {
+        const refundedBalance = await refundUniverseAiWallet(authToken, { batch_id: universeAiChargeRef.current.batchId })
+        universeAiChargeRef.current = null
+        if (refundedBalance != null) {
+          addLog(`💸 Saldo ARKX Studio dikembalikan ✓ sisa ${formatRp(refundedBalance)}`, 'warn')
+          setUniverseAiWallet((w) => (w ? { ...w, balance: refundedBalance } : w))
+        }
+      }
       addLog(`❌ Error: ${err.message}`, 'error')
       addToast(`Generate gagal: ${err.message}`, 'error')
     } finally {
@@ -528,6 +579,7 @@ export default function EditImagePage() {
       nbChargeRef.current = null
       nbCoveredRef.current = false
       kieChargeRef.current = null
+      universeAiChargeRef.current = null
       setGenerating(false)
     }
   }
@@ -860,6 +912,81 @@ export default function EditImagePage() {
   const uploadToCatboxFile = async (file: File): Promise<string> => {
     const { uploadToCatbox } = await import('@/lib/roboneo')
     return uploadToCatbox(file)
+  }
+
+  const handleGenerateUniverseAi = async () => {
+    if (!uaParsed) throw new Error('Model ARKX Studio tidak dikenal')
+    if (!authToken) throw new Error('Login dulu untuk memakai ARKX Studio (server-managed, tanpa API key member).')
+
+    addLog(`[1/3] 🖼️ Menyiapkan referensi...`, 'info')
+    const refInput = [imgFile, ...refFiles].filter((f): f is File => !!f).slice(0, uaParsed.mode.maxImages)
+    const imageUrls: string[] = []
+    for (const f of refInput) {
+      const u = await uploadToCatboxFile(f)
+      imageUrls.push(u)
+      addLog(`   ✓ Referensi terunggah: ${u.slice(0, 60)}...`, 'success')
+    }
+
+    const built = buildUniverseAiPayload(uaParsed, {
+      prompt: prompt.trim(),
+      imageUrls: imageUrls.length > 0 ? imageUrls : undefined,
+      aspectRatio: uaAspect || undefined,
+      resolution: uaResolution || undefined,
+    })
+
+    if (user?.role !== 'admin') {
+      if ((universeAiWallet?.balance ?? 0) < built.price) {
+        throw new Error(`Saldo ARKX Studio tidak cukup (${formatRp(universeAiWallet?.balance ?? 0)}, butuh ${formatRp(built.price)}). Top up di halaman Top Up ARKX Studio.`)
+      }
+      const charge = await chargeUniverseAiWallet(authToken, built.comboKey, 1)
+      universeAiChargeRef.current = { batchId: charge.batchId, usageId: charge.usageId ?? null }
+      setUniverseAiWallet((w) => (w ? { ...w, balance: charge.balance } : w))
+      addLog(`💰 Saldo ARKX Studio terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success')
+    } else {
+      addLog('⚡ Admin mode — skip saldo', 'info')
+    }
+
+    addLog(`[2/3] 🚀 Submit ${currentModel.label}...`, 'info')
+    const submitted = await submitUniverseAiGeneration(built.payload, universeAiChargeRef.current?.usageId ?? null)
+    addLog(`   ✓ Task: ${submitted.taskId.slice(0, 24)}...`, 'success')
+
+    addLog(`[3/3] ⏳ Polling status...`, 'info')
+    const { url } = await pollUniverseAiStatus(submitted.taskId, {
+      onLog: (m) => addLog(`   ${m}`, 'debug'),
+      onStatus: (t) => addLog(`   ${t}`, 'debug'),
+    })
+    addLog(`   ✓ Selesai!`, 'success')
+
+    let finalUrl = url
+    try {
+      const dl = await fetch(finalUrl)
+      if (dl.ok) finalUrl = URL.createObjectURL(await dl.blob())
+    } catch { /* pakai URL upstream kalau unduhan gagal */ }
+
+    const item: GalleryItem = {
+      id: `editimg-${Date.now()}`,
+      url: finalUrl,
+      prompt: prompt.trim(),
+      provider: 'universeai',
+      model: currentModel.label,
+      createdAt: new Date().toISOString(),
+    }
+    setGallery((prev) => {
+      const updated = [item, ...prev]
+      saveGallery(updated)
+      return updated
+    })
+    addResult({
+      id: item.id,
+      url: item.url,
+      prompt: item.prompt,
+      date: item.createdAt,
+      page: 'edit-image',
+      provider: 'universeai',
+      model: item.model,
+    })
+    window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
+    addToast('Gambar ARKX Studio selesai!', 'success')
   }
 
   const handleGenerateSeavi = async () => {
@@ -1304,7 +1431,9 @@ export default function EditImagePage() {
                               ? `${m.label} — ${getSeaviSpec((m as any).apiModel || '')?.tokens ?? (m as any).cr ?? 1} token`
                               : provider === 'kie'
                                 ? `${m.label} — ${formatRp(kieImageModelCharge(kieWallet, (m as any).apiModel || ''))}/gambar`
-                                : `${m.label} — $${((m as any).cr / 1000).toFixed(3)}`,
+                                : provider === 'universeai'
+                                  ? `${m.label} — mulai ${formatRp((m as any).cr)}/gambar`
+                                  : `${m.label} — $${((m as any).cr / 1000).toFixed(3)}`,
                     }
                   })}
                 />
@@ -1324,6 +1453,29 @@ export default function EditImagePage() {
                           {v || 'Default'}
                         </button>
                       ))}
+                    </div>
+                  </div>
+                )}
+
+                {isUniverseAi && uaParsed && uaParsed.spec.resolutions.length > 0 && (
+                  <div className="space-y-2">
+                    <Label>Resolusi</Label>
+                    <div className="flex flex-wrap gap-2">
+                      {uaParsed.spec.resolutions.map((r) => {
+                        const combo = uaCombos.find((c) => c.resolution === r)
+                        const selected = (uaResolution || uaParsed.spec.defaults.resolution) === r
+                        return (
+                          <button
+                            key={r}
+                            type="button"
+                            disabled={generating}
+                            onClick={() => setUaResolution(r)}
+                            className={`px-4 py-2 rounded-xl text-sm font-semibold border transition-all ${selected ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:bg-accent/40'}`}
+                          >
+                            {r}{combo ? ` · ${formatUniverseAiRupiah(combo.price)}` : ''}
+                          </button>
+                        )
+                      })}
                     </div>
                   </div>
                 )}
@@ -1520,6 +1672,11 @@ export default function EditImagePage() {
                     Generate memakai <b>kunci Kie AI milik server</b> — {formatRp(kieChargeNow)}/gambar dari saldo Kie AI. Top up di halaman Top Up Kie AI.
                   </div>
                 )}
+                {provider === 'universeai' && (
+                  <div className="text-[11px] text-blue-400 bg-blue-500/10 rounded-lg p-2 border border-blue-500/20">
+                    Generate memakai <b>kunci server ARKX Studio</b> — {formatRp(uaPriceNow)}/gambar dari saldo ARKX Studio. Top up di halaman Top Up ARKX Studio.
+                  </div>
+                )}
               </div>
             </Section>
           </div>
@@ -1527,8 +1684,8 @@ export default function EditImagePage() {
           {/* Image Panel */}
           <div className="lg:col-span-2 space-y-5">
             <Section
-              title={isGpt25 ? '🖼️ Gambar Referensi (Opsional)' : provider === 'nexabot' || isFreebeat ? '🖼️ Gambar (Opsional)' : '🖼️ Gambar Input'}
-              sub={isGpt25 ? 'Hingga 10 gambar — acuan karakter & gaya untuk image generator premium NexaBot' : provider === 'nexabot' ? 'Hingga 10 gambar — model premium NexaBot menerima referensi langsung' : isFreebeat ? 'Upload 1 gambar untuk mode edit — kosongkan untuk Text to Image' : 'Upload 1 gambar untuk diedit'}
+              title={isGpt25 || provider === 'universeai' ? '🖼️ Gambar Referensi (Opsional)' : provider === 'nexabot' || isFreebeat ? '🖼️ Gambar (Opsional)' : '🖼️ Gambar Input'}
+              sub={isGpt25 ? 'Hingga 10 gambar — acuan karakter & gaya untuk image generator premium NexaBot' : provider === 'universeai' ? 'Opsional — kosongkan untuk text-to-image, upload untuk edit dari referensi' : provider === 'nexabot' ? 'Hingga 10 gambar — model premium NexaBot menerima referensi langsung' : isFreebeat ? 'Upload 1 gambar untuk mode edit — kosongkan untuk Text to Image' : 'Upload 1 gambar untuk diedit'}
               right={
                 <button
                   onClick={() => (isGpt25 ? refPickerRef.current : filePickerRef.current)?.click()}
