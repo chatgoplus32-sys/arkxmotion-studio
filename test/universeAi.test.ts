@@ -446,6 +446,14 @@ test('model gambar ARKX Studio ada di Edit Image, tidak lagi di AI Image Studio'
 
   const imageStudio = baca('src/pages/ImageStudio.tsx')
   assert.doesNotMatch(imageStudio, /universeai|ARKX Studio/)
+
+  const musicGenerator = baca('src/pages/MusicGenerator.tsx')
+  assert.match(musicGenerator, /runUniverseAiMusic/)
+  assert.match(musicGenerator, /submitUniverseAiGeneration/)
+  assert.match(musicGenerator, /universeAiCatalogEntriesByKind\('audio'\)/)
+
+  const musicStudio = baca('src/pages/MusicStudio.tsx')
+  assert.doesNotMatch(musicStudio, /universeai|ARKX Studio/)
 })
 
 test('katalog client & server tidak drift dari spec bersama', () => {
