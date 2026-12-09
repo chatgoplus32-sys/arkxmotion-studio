@@ -646,6 +646,13 @@ export function universeAiCatalogEntriesByKind(kind: 'video' | 'image' | 'audio'
   return universeAiCatalogEntries().filter((e) => e.kind === kind)
 }
 
+/** Entri katalog khusus Motion Control (mode berlabel "Motion Control"). */
+export function universeAiMotionCatalogEntries(): UniverseAiCatalogEntry[] {
+  return universeAiCatalogEntries().filter(
+    (e) => UNIVERSEAI_MODELS[e.apiModel]?.modes.find((m) => m.value === e.mode)?.label === 'Motion Control',
+  )
+}
+
 /** Parse nilai model UI `ua:<apiModel>:<mode>` → spec model + mode. */
 export function parseUniverseAiModelValue(value: string): { spec: UniverseAiModelSpec; mode: UniverseAiModeSpec } | null {
   const m = /^ua:([^:]+):(.+)$/.exec(String(value || '').trim())

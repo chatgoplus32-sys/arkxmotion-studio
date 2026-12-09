@@ -29,6 +29,12 @@ import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet } from '@/lib
 import { fetchKieWallet, chargeKieWallet, refundKieWallet } from '@/lib/kieWallet'
 import { getDirghiSpec, buildDirghiPayload, submitDirghiGeneration, pollDirghiStatus, fetchDirghiBalance, DirghiJobFailed, DirghiSubmitError, DirghiMonitoringInterrupted } from '@/lib/dirghi'
 import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet } from '@/lib/dirghiWallet'
+import {
+  buildUniverseAiPayload, getUniverseAiParsed, submitUniverseAiGeneration, pollUniverseAiStatus,
+  fetchUniverseAiBalance, UniverseAiJobFailed, UniverseAiSubmitError, UniverseAiMonitoringInterrupted,
+} from '@/lib/universeai'
+import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet } from '@/lib/universeaiWallet'
+import { UNIVERSEAI_MODELS, universeAiMotionCatalogEntries } from '../../shared/universeaiSpec'
 import { isServerKey } from '@/lib/providerServerKey'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
@@ -144,6 +150,17 @@ const PROVIDERS = {
     { key: 'dg:kling_3.0_mc_std', label: 'Kling MC 3.0 Standard · 720p · 30 dtk (Dirghi)', cr: 1500 },
     { key: 'dg:kling_3.0_mc_pro', label: 'Kling MC 3.0 Pro · 1080p · 30 dtk (Dirghi)', cr: 1500 },
   ] },
+  // ARKX Studio (UniverseAI): cr = harga Rupiah combo motion termurah model itu.
+  universeai: { name: 'ARKX Studio', models: universeAiMotionCatalogEntries().map((e) => {
+    const spec = UNIVERSEAI_MODELS[e.apiModel]
+    const durLabel = spec.defaults.duration === 'Ikut video (maks 30 detik)' ? 'ikut video maks 30 dtk'
+      : spec.defaults.duration === '15 detik' ? '15 dtk' : spec.defaults.duration
+    return {
+      key: e.value,
+      label: `${spec.name} · ${spec.resolutions.join('/')} · ${durLabel} (ARKX Studio)`,
+      cr: e.minPrice,
+    }
+  }) },
 }
 
 // Provider yang tersedia di halaman Motion Control.
@@ -152,7 +169,7 @@ const PROVIDERS = {
 // RunningHub disembunyikan sementara karena provider-nya KOID; kode, saldo,
 // dan migrasi tetap utuh — kembalikan 'runninghub' ke daftar ini untuk
 // menampilkannya lagi.
-const MOTION_PROVIDER_IDS = ['dirghi', 'kie', 'seavi', 'posbot'] as const
+const MOTION_PROVIDER_IDS = ['dirghi', 'kie', 'seavi', 'posbot', 'universeai'] as const
 type MotionProviderId = (typeof MOTION_PROVIDER_IDS)[number]
 
 const MOTION_PROVIDER_INFO: Record<MotionProviderId | 'runninghub', { name: string; tagline: string; note: string; recommended?: boolean }> = {
@@ -182,6 +199,11 @@ const MOTION_PROVIDER_INFO: Record<MotionProviderId | 'runninghub', { name: stri
     tagline: 'Bayar pakai saldo Rupiah Dirghi',
     note: 'Server-managed — tanpa API key member. Top up saldo Dirghi, lalu generate Motion Control Rp 1.500/generate dari foto karakter + video referensi. Job gagal terminal direfund; hasil dipakai apa adanya dari Dirghi.',
   },
+  universeai: {
+    name: 'ARKX Studio',
+    tagline: 'Bayar pakai saldo Rupiah ARKX Studio',
+    note: 'Server-managed — tanpa API key member. Top up saldo ARKX Studio, lalu generate Motion Control (Kling MC, Nonax, MC v3) dari foto karakter + video referensi, mulai Rp 1.800/generate. Job gagal terminal direfund.',
+  },
 }
 
 // Default model tiap provider: pilih yang paling murah, bukan yang pertama di daftar.
@@ -191,6 +213,7 @@ const MOTION_RECOMMENDED_MODEL: Record<MotionProviderId | 'runninghub', string> 
   posbot: 'pb:motion_control_std',
   kie: 'kie:kling-2.6-motion',
   dirghi: 'dg:kling_3.0_mc_std',
+  universeai: 'ua:kling_mc_26_std:image-to-video',
 }
 
 // Aksi charge yang dipakai tiap key RunningHub di menu ini — harga efektifnya
@@ -261,7 +284,7 @@ function motionModelLabel(
     : 2500
   const price = providerId === 'seavi'
     ? `${model.cr} token`
-    : providerId === 'posbot' || providerId === 'dirghi'
+    : providerId === 'posbot' || providerId === 'dirghi' || providerId === 'universeai'
       ? formatRp(model.cr)
       : (providerId as string) === 'runninghub'
         ? `${formatRp(rhPrice)}/generate`
@@ -356,6 +379,8 @@ export default function MotionPage() {
   const [kieWallet, setKieWallet] = useState<{ balance: number; charge?: number } | null>(null)
   const [dirghiBalance, setDirghiBalance] = useState<number | null>(null)
   const [dirghiServerReason, setDirghiServerReason] = useState<string | null>(null)
+  const [universeAiBalance, setUniverseAiBalance] = useState<number | null>(null)
+  const [universeAiServerReason, setUniverseAiServerReason] = useState<string | null>(null)
 
   const { fetchMaintenance } = useProviderManager()
 
@@ -406,6 +431,18 @@ export default function MotionPage() {
       if (!alive || !w) return
       setDirghiBalance(w.balance)
       setDirghiServerReason(w.server_key?.reason || null)
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [provider, authToken])
+
+  useEffect(() => {
+    if (provider !== 'universeai') { setUniverseAiBalance(null); setUniverseAiServerReason(null); return }
+    if (!authToken) return
+    let alive = true
+    fetchUniverseAiWallet(authToken).then((w) => {
+      if (!alive || !w) return
+      setUniverseAiBalance(w.balance)
+      setUniverseAiServerReason(w.server_key?.reason || null)
     }).catch(() => {})
     return () => { alive = false }
   }, [provider, authToken])
@@ -844,6 +881,115 @@ export default function MotionPage() {
     }
 
     try {
+      if (provider === 'universeai') {
+        const parsed = getUniverseAiParsed(modelKey)
+        if (!parsed || parsed.mode.label !== 'Motion Control') throw new Error('Model ARKX Studio Motion tidak dikenal')
+        if (!authToken) throw new Error('Login dulu untuk memakai ARKX Studio (server-managed, tanpa API key member).')
+
+        const upstream = await fetchUniverseAiBalance().catch(() => null)
+        if (upstream?.ok && upstream.creditsAvailable === false) {
+          addLog('⚠️ Saldo server ARKX Studio habis — hubungi admin. Submit tetap dicoba; bila ditolak saldo Anda direfund.', 'warn')
+        }
+
+        const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
+        let uploadNo = 0
+        for (const slot of filledSlots) {
+          throwIfGenerationStopped(ephemeralTaskId)
+          uploadNo++
+          updateSlotStatus(slot.id, 'uploading img...')
+          const normImg = await normalizeImage(slot.image!, (msg) => addLog(`#${uploadNo} ${msg}`))
+          const imageUrl = await uploadToCatbox(normImg, 'image', (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          addLog(`#${uploadNo} ✅ Gambar ✓`, 'success')
+          updateSlotStatus(slot.id, 'uploading vid...')
+          const compVid = await compressVideo(slot.video!, 4, (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          const videoUrl = await uploadToCatbox(compVid, 'video', (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          addLog(`#${uploadNo} ✅ Video ✓`, 'success')
+          prepared.push({ slot, n: uploadNo, imageUrl, videoUrl })
+        }
+
+        buildUniverseAiPayload(parsed, {
+          imageUrls: [prepared[0].imageUrl], videoUrl: prepared[0].videoUrl, prompt: finalPrompt || undefined,
+        })
+
+        let okCount = 0
+        let unresolvedCount = 0
+        for (const item of prepared) {
+          throwIfGenerationStopped(ephemeralTaskId)
+          const { slot, n, imageUrl, videoUrl } = item
+          let batchId: string | null = null
+          let chargeId: number | null = null
+          try {
+            const built = buildUniverseAiPayload(parsed, {
+              imageUrls: [imageUrl], videoUrl, prompt: finalPrompt || undefined,
+            })
+            if (authRole !== 'admin') {
+              const charge = await chargeUniverseAiWallet(authToken, built.comboKey, 1)
+              batchId = charge.batchId
+              chargeId = charge.usageId ?? null
+              setUniverseAiBalance(charge.balance)
+              addLog(`💰 #${n} ${formatRp(charge.deducted)} dipotong · sisa ${formatRp(charge.balance)}`, 'info')
+            }
+            updateSlotStatus(slot.id, 'processing', 'Mengirim ke ARKX Studio...')
+            const submitted = await submitUniverseAiGeneration(built.payload, chargeId)
+            const taskId = submitted.taskId
+            addLog(`#${n} ✅ Job ARKX Studio dibuat ✓ ${taskId}`, 'success')
+            const { url } = await pollUniverseAiStatus(taskId, {
+              signal: registerGenerationController(ephemeralTaskId!),
+              onLog: (msg, level) => addLog(`#${n} ${msg}`, level as any),
+              onStatus: (text, pct) => updateSlotStatus(slot.id, 'processing', `${text} ${Math.round(pct || 0)}%`),
+            })
+            updateSlotStatus(slot.id, 'done')
+            addLog(`#${n} ✅ Selesai ✓`, 'success')
+            okCount++
+            const rid = `universeai-mc-${taskId}`
+            addResult({
+              id: rid, url, prompt: finalPrompt || '(motion control)', date: new Date().toISOString(),
+              page: 'motion', provider: 'universeai', model: parsed.spec.name,
+            })
+            persistResultToR2(rid, url)
+            setProgress(Math.round(((okCount + unresolvedCount) / prepared.length) * 100))
+          } catch (slotErr: any) {
+            const refundable = slotErr instanceof UniverseAiJobFailed ||
+              (slotErr instanceof UniverseAiSubmitError && slotErr.beforeTask)
+            const unresolved = slotErr instanceof UniverseAiMonitoringInterrupted ||
+              (slotErr instanceof UniverseAiSubmitError && !slotErr.beforeTask)
+            if (refundable && batchId && authToken) {
+              const refunded = await refundUniverseAiWallet(authToken, { batch_id: batchId })
+              if (refunded != null) {
+                setUniverseAiBalance(refunded)
+                addLog(`💸 #${n} saldo ARKX Studio dikembalikan ✓ sisa ${formatRp(refunded)}`, 'warn')
+              }
+            }
+            if (unresolved) {
+              unresolvedCount++
+              updateSlotStatus(slot.id, 'error', 'Belum jelas — jangan generate ulang slot ini')
+              addLog(`#${n} ⚠️ ${slotErr?.message || 'Hasil ARKX Studio belum jelas'} Saldo tidak di-refund dan slot tidak di-submit ulang.`, 'warn')
+            } else {
+              updateSlotStatus(slot.id, 'error', slotErr?.message || 'Gagal')
+              addLog(`#${n} ❌ ${slotErr?.message || 'Gagal'}`, 'error')
+            }
+          }
+        }
+        if (okCount > 0) successRef.current = true
+        addLog(okCount > 0 ? `Selesai — ${okCount} video${unresolvedCount ? ` · ${unresolvedCount} belum jelas` : ''}` : 'Tidak ada video yang berhasil', okCount > 0 ? 'success' : 'error')
+        if (logId) {
+          if (okCount > 0) logGenerationComplete(logId, { status: 'completed', duration_ms: Date.now() - startTime })
+          else logGenerationFailed(logId, unresolvedCount ? 'Job ARKX Studio belum jelas hasilnya' : 'Tidak ada video yang berhasil', Date.now() - startTime)
+        }
+        const segar = await fetchUniverseAiWallet(authToken).catch(() => null)
+        if (segar) { setUniverseAiBalance(segar.balance); setUniverseAiServerReason(segar.server_key?.reason || null) }
+        return
+      }
+
       if (provider === 'dirghi') {
         const spec = getDirghiSpec(modelKey.replace(/^dg:/, ''))
         if (!spec || spec.category !== 'motion') throw new Error('Model Dirghi Motion tidak dikenal')
@@ -2928,7 +3074,7 @@ export default function MotionPage() {
                     const minPrice = Math.min(...withEffectivePrices(id, PROVIDERS[id].models).map((m) => m.cr))
                     const priceLine = id === 'seavi'
                       ? `Mulai ${minPrice} token / video`
-                      : id === 'posbot' || id === 'dirghi'
+                      : id === 'posbot' || id === 'dirghi' || id === 'universeai'
                         ? `Mulai ${formatRp(minPrice)} / video`
                         : (id as string) === 'markastools'
                           ? 'Langganan MarkasTools'
@@ -2951,7 +3097,7 @@ export default function MotionPage() {
                           <span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg ${
                             isActive ? 'bg-primary/20 text-primary' : 'bg-card text-muted-foreground'
                           }`}>
-                            {id === 'seavi' || id === 'posbot' || id === 'dirghi'
+                            {id === 'seavi' || id === 'posbot' || id === 'dirghi' || id === 'universeai'
                               ? <Coins className="h-4 w-4" />
                               : <Zap className="h-4 w-4" />}
                           </span>
@@ -3021,7 +3167,7 @@ export default function MotionPage() {
 
               <MaintenanceBanner providerId={provider} />
 
-              {provider !== 'seavi' && provider !== 'posbot' && provider !== 'dirghi' && (
+              {provider !== 'seavi' && provider !== 'posbot' && provider !== 'dirghi' && provider !== 'universeai' && (
                 <div>
                   <Label>Character Orientation</Label>
                   <Select
@@ -3058,7 +3204,7 @@ export default function MotionPage() {
                     />
                   </div>
 
-                  {provider !== 'seavi' && provider !== 'dirghi' && (
+                  {provider !== 'seavi' && provider !== 'dirghi' && provider !== 'universeai' && (
                     <div>
                       <Label>Negative Prompt (opsional)</Label>
                       <Textarea
@@ -3072,7 +3218,7 @@ export default function MotionPage() {
                 </>
               )}
 
-              {provider !== 'seavi' && provider !== 'posbot' && provider !== 'dirghi' && (
+              {provider !== 'seavi' && provider !== 'posbot' && provider !== 'dirghi' && provider !== 'universeai' && (
               <label className="flex items-center gap-2.5 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -3309,6 +3455,10 @@ export default function MotionPage() {
                   <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${(dirghiBalance ?? 0) >= totalCredits ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400' : 'border-red-500/40 bg-red-500/10 text-red-400'}`}>
                     <Coins className="h-3 w-3" /> {dirghiBalance == null ? '…' : formatRp(dirghiBalance)}
                   </span>
+                ) : provider === 'universeai' && authRole !== 'admin' ? (
+                  <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${(universeAiBalance ?? 0) >= totalCredits ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400' : 'border-red-500/40 bg-red-500/10 text-red-400'}`}>
+                    <Coins className="h-3 w-3" /> {universeAiBalance == null ? '…' : formatRp(universeAiBalance)}
+                  </span>
                 ) : provider === 'kie' && authRole !== 'admin' ? (
                   <span
                     className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${
@@ -3319,7 +3469,7 @@ export default function MotionPage() {
                   >
                     <Coins className="h-3 w-3" /> {kieWallet == null ? '…' : formatRp(kieWallet.balance)}
                   </span>
-                ) : provider !== 'seavi' && provider !== 'posbot' && provider !== 'kie' && provider !== 'dirghi' ? (
+                ) : provider !== 'seavi' && provider !== 'posbot' && provider !== 'kie' && provider !== 'dirghi' && provider !== 'universeai' ? (
                   <BalanceBadge provider={provider} required={totalCredits} />
                 ) : null}
               </div>
@@ -3341,6 +3491,11 @@ export default function MotionPage() {
               {provider === 'dirghi' && authRole !== 'admin' && authToken && (dirghiBalance ?? 0) < totalCredits && (
                 <Link to="/topup/dirghi" className="text-center text-[11px] font-medium text-primary hover:underline">
                   Top Up Saldo Dirghi →
+                </Link>
+              )}
+              {provider === 'universeai' && authRole !== 'admin' && authToken && (universeAiBalance ?? 0) < totalCredits && (
+                <Link to="/topup/universeai" className="text-center text-[11px] font-medium text-primary hover:underline">
+                  Top Up Saldo ARKX Studio →
                 </Link>
               )}
             </div>
