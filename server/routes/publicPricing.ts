@@ -20,6 +20,9 @@ import {
   DIRGHI_MIN_TOPUP,
   DIRGHI_TOPUP_MAX,
   DIRGHI_TOPUP_PRESETS,
+  UNIVERSEAI_MIN_TOPUP,
+  UNIVERSEAI_TOPUP_MAX,
+  UNIVERSEAI_TOPUP_PRESETS,
   KIE_MIN_TOPUP,
   KIE_TOPUP_MAX,
   KIE_TOPUP_PRESETS,
@@ -46,6 +49,7 @@ export function buildPublicPricing() {
   const createpulse = getProviderPricing('createpulse')
   const muse = getProviderPricing('muse')
   const dirghi = getProviderPricing('dirghi')
+  const universeai = getProviderPricing('universeai')
 
   const createpulseModels = { ...createpulse.catalog }
   const museModels = { ...muse.catalog }
@@ -113,6 +117,15 @@ export function buildPublicPricing() {
         presets: [...DIRGHI_TOPUP_PRESETS],
         price_range: rentang([dirghi.default ?? 1, ...Object.values(dirghi.catalog)]),
         models: { ...dirghi.catalog },
+      },
+      universeai: {
+        name: 'ARKX Studio',
+        min_topup: UNIVERSEAI_MIN_TOPUP,
+        max_topup: UNIVERSEAI_TOPUP_MAX,
+        default_charge: universeai.default,
+        presets: [...UNIVERSEAI_TOPUP_PRESETS],
+        price_range: rentang([universeai.default ?? 1, ...Object.values(universeai.catalog)]),
+        models: { ...universeai.catalog },
       },
       kie: {
         name: 'Kie AI',
