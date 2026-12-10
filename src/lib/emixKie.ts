@@ -253,6 +253,7 @@ export async function submitEmixKieTask(input: EmixKieSubmitInput, chargeId?: nu
 export interface EmixKieStatus {
   state: 'waiting' | 'generating' | 'success' | 'fail'
   videoUrl?: string
+  /** Pesan gangguan sesaat saat polling (job tetap diproses upstream). */
   error?: string
 }
 
@@ -265,7 +266,10 @@ export interface EmixKieStatus {
  * key tetap bekerja seperti sebelum-sebelumnya.
  */
 function isTransientProxyError(err: unknown): boolean {
-  return /proxy 5\d\d|fetch failed|failed to fetch|network|timeout|econnreset|socket hang up/i
+  // "internal error, please try again later." adalah jawaban Kie saat status
+  // endpoint sedang bermasalah (audit 10 Des 2026) — sama-sama tidak bisa
+  // disembuhkan dengan rotasi token, jadi diulang di tempat yang sama.
+  return /proxy 5\d\d|fetch failed|failed to fetch|network|timeout|econnreset|socket hang up|internal error|try again later|temporarily|unavailable|bad gateway|gateway timeout|rate limit|\b(429|500|502|503|504)\b/i
     .test(String((err as any)?.message ?? err))
 }
 
@@ -296,14 +300,25 @@ export async function pollEmixKieTask(
   } catch (err) {
     // Record belum ditemukan ("recordInfo is null") = record belum
     // tertulis sesaat setelah createTask, bukan job gagal. Kembalikan
-    // waiting supaya loop polling halaman yang memutuskan —
-    // melempar di sini membuat withTokenRotation mengulang SELURUH
-    // submit dari awal dengan kunci lain (job + tagihan baru).
+    // waiting supaya loop polling halaman yang memutuskan.
     if (isKieRecordNotFoundError(err)) return { state: 'waiting' }
+    // Gangguan sesaat (5xx/429/jaringan/"internal error"): job sudah
+    // terbuat di upstream. Melempar di sini membuat withTokenRotation
+    // mengulang SELURUH submit dari awal dengan kunci lain (job + tagihan
+    // baru). Kembalikan waiting; loop halaman akan poll lagi.
+    if (isTransientProxyError(err)) return { state: 'waiting', error: String((err as any)?.message ?? err) }
     throw err
   }
   const payload = data?.data || data || {}
   const d = payload.recordInfo || payload
+  // Kie mengembalikan error sebagai HTTP 200 + kode/pesan di body. Tanpa
+  // recordInfo dan dengan kode >= 400, ini gangguan sesaat: bawa pesannya
+  // tapi tetap waiting supaya job tidak dianggap gagal.
+  const kodeBody = Number(payload?.code)
+  const pesanBody = String(payload?.msg || payload?.error || '')
+  if (!payload?.recordInfo && ((Number.isFinite(kodeBody) && kodeBody >= 400) || (!d.state && !d.status && pesanBody))) {
+    return { state: 'waiting', error: pesanBody || `Kie code ${kodeBody}` }
+  }
   const raw = String(d.state || d.status || '').toLowerCase()
   let state: EmixKieStatus['state'] = 'waiting'
   if (['success', 'succeeded', 'completed', 'done', 'first_success'].includes(raw)) state = 'success'
