@@ -9,13 +9,13 @@ import { formatRp } from '@/lib/payment'
 import { cn } from '@/lib/utils'
 
 const WALLET_ROWS = [
-  { key: 'createpulse', label: 'CreatePulse', href: '/topup/createpulse' },
   { key: 'nexabot', label: 'ARKX Nxbot', href: '/topup/nexabot' },
   { key: 'seavi', label: 'ARKX SV labs', href: '/topup/seavi' },
   { key: 'posbot', label: 'ARKX PSbot', href: '/topup/posbot' },
   { key: 'kie', label: 'Kie AI', href: '/topup/kie' },
   { key: 'dirghi', label: 'ARKX Drghi', href: '/topup/dirghi' },
   { key: 'universeai', label: 'ARKX Studio', href: '/topup/universeai' },
+  { key: 'sml', label: 'ARKX SML', href: '/topup/sml' },
 ] as const
 
 type WalletKey = (typeof WALLET_ROWS)[number]['key']
@@ -28,6 +28,7 @@ interface WalletAmounts {
   kie: number | null
   dirghi: number | null
   universeai: number | null
+  sml: number | null
   tokenPrice: number
 }
 
@@ -39,6 +40,7 @@ const INITIAL_WALLETS: WalletAmounts = {
   kie: null,
   dirghi: null,
   universeai: null,
+  sml: null,
   tokenPrice: 1700,
 }
 
@@ -100,7 +102,7 @@ export function AccountStatus() {
     if (silent) setRefreshing(true)
     else setLoading(true)
 
-    const [cp, nb, sv, pb, kie, dirghi, universeai] = await Promise.all([
+    const [cp, nb, sv, pb, kie, dirghi, universeai, sml] = await Promise.all([
       getJson('/api/createpulse/balance', token),
       getJson('/api/nexabot/balance', token),
       getJson('/api/seavi/balance', token),
@@ -108,6 +110,7 @@ export function AccountStatus() {
       getJson('/api/kie-wallet/balance', token),
       getJson('/api/dirghi-wallet/balance', token),
       getJson('/api/universeai-wallet/balance', token),
+      getJson('/api/sml/balance', token),
     ])
     if (requestId !== requestRef.current) return
 
@@ -119,9 +122,10 @@ export function AccountStatus() {
       kie: num(kie?.balance),
       dirghi: num(dirghi?.balance),
       universeai: num(universeai?.balance),
+      sml: num(sml?.balance),
       tokenPrice: num(sv?.token_price) ?? 1700,
     }
-    const anyKnown = [next.createpulse, next.nexabot, next.seavi, next.posbot, next.kie, next.dirghi, next.universeai].some((v) => v !== null)
+    const anyKnown = [next.nexabot, next.seavi, next.posbot, next.kie, next.dirghi, next.universeai, next.sml].some((v) => v !== null)
     lastLoadRef.current = Date.now()
     setWallets(next)
     setError(!anyKnown)
@@ -178,9 +182,10 @@ export function AccountStatus() {
   const proSince = formatProSince(user?.proSince)
   const initial = user?.name?.trim().charAt(0).toUpperCase() || user?.email?.charAt(0).toUpperCase() || 'U'
 
-  const known = [wallets.createpulse, wallets.nexabot, wallets.seavi, wallets.posbot, wallets.kie, wallets.dirghi, wallets.universeai]
+  const known = [wallets.nexabot, wallets.seavi, wallets.posbot, wallets.kie, wallets.dirghi, wallets.universeai, wallets.sml]
   const allKnown = known.every((v) => v !== null)
-  const total = (wallets.createpulse ?? 0) + (wallets.nexabot ?? 0) + (wallets.seavi ?? 0) * wallets.tokenPrice + (wallets.posbot ?? 0) + (wallets.kie ?? 0) + (wallets.dirghi ?? 0)
+  // CreatePulse sedang maintenance: tidak dihitung/ditampilkan. Saldo ARKX Studio & SML ikut dijumlahkan.
+  const total = (wallets.nexabot ?? 0) + (wallets.seavi ?? 0) * wallets.tokenPrice + (wallets.posbot ?? 0) + (wallets.kie ?? 0) + (wallets.dirghi ?? 0) + (wallets.universeai ?? 0) + (wallets.sml ?? 0)
   const chipAmount = loading ? 'Saldo' : allKnown ? compactRp(total) : '—'
 
   const toggle = () => {
