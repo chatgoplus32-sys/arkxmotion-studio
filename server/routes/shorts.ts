@@ -61,14 +61,15 @@ router.post('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
   if (source === 'script' && scriptText.length < 10) return res.status(400).json({ error: 'Tempel script sendiri minimal 10 karakter' })
   if (!DURASI.includes(seconds as any)) return res.status(400).json({ error: 'Durasi harus 15, 30, 45, atau 60 detik' })
   if (!voiceId) return res.status(400).json({ error: 'Pilih voice ElevenLabs dulu' })
-  const scenes = Math.min(10, Math.max(3, Math.floor(Number(req.body?.scenes)) || 4))
+  const scenes = Math.min(13, Math.max(3, Math.floor(Number(req.body?.scenes)) || 7))
   const imageStyle = teks(req.body?.imageStyle, 60) || 'auto'
   const voiceSpeed = Math.min(1.2, Math.max(0.7, Number(req.body?.voiceSpeed) || 1))
   const subStyle = ['karaoke', 'bold', 'box', 'neon', 'classic', 'none'].includes(String(req.body?.subStyle)) ? String(req.body?.subStyle) : 'karaoke'
   const subPosition = ['top', 'middle', 'bottom'].includes(String(req.body?.subPosition)) ? String(req.body?.subPosition) : 'bottom'
   const motion = req.body?.motion === 'none' ? 'none' : 'auto'
   const quality = Number(req.body?.quality) === 1080 ? 1080 : 720
-  const music = req.body?.music === 'none' ? 'none' : 'auto'
+  const music = ['auto', 'none', 'epic', 'lofi', 'pop', 'dark', 'piano', 'corporate'].includes(String(req.body?.music)) ? String(req.body?.music) : 'auto'
+  const transition = req.body?.transition === 'cut' ? 'cut' : 'smooth'
 
   const aktif = db.prepare("SELECT id FROM shorts_job WHERE user_id = ? AND status IN ('queued','running') LIMIT 1").get(userId)
   if (aktif) return res.status(429).json({ error: 'Masih ada short yang sedang diproses — tunggu selesai dulu' })
@@ -100,7 +101,7 @@ router.post('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
     'INSERT INTO shorts_job (user_id, input_json, usage_id) VALUES (?, ?, ?)',
   ).run(userId, JSON.stringify({
     topic, seconds, voiceId, language, tone, source, scriptText, scenes, imageStyle,
-    voiceSpeed, subStyle, subPosition, motion, quality, music,
+    voiceSpeed, subStyle, subPosition, motion, quality, music, transition,
   }), usageId)
   const row = db.prepare('SELECT * FROM shorts_job WHERE id = ?').get(Number(info.lastInsertRowid))
   kickShortsJob(Number(info.lastInsertRowid))

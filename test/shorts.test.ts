@@ -6,13 +6,17 @@ import fs from 'node:fs'
 process.env.ARKXMOTION_DB_PATH = ':memory:'
 const { jumlahScene, maksKataShorts, buatAss } = await import('../server/lib/shortsWorker.js')
 const { NEXABOT_MODEL_PRICES, nexabotPriceForModel } = await import('../shared/pricing.js')
+const { jumlahGambarUntukDurasi } = await import('../src/lib/shorts.js')
 
 test('short 15/30/45/60 dtk: jumlah scene dan batas kata konsisten', () => {
-  assert.equal(jumlahScene(15), 3)
-  assert.equal(jumlahScene(30), 4)
-  assert.equal(jumlahScene(45), 6)
-  assert.equal(jumlahScene(60), 8)
-  assert.equal(jumlahScene(99), 4, 'durasi tak dikenal memakai default 30 dtk')
+  // Sama dengan dashboard Nxbot: gambar otomatis mengikuti durasi.
+  assert.equal(jumlahScene(15), 4)
+  assert.equal(jumlahScene(30), 7)
+  assert.equal(jumlahScene(45), 10)
+  assert.equal(jumlahScene(60), 13)
+  assert.equal(jumlahScene(99), 7, 'durasi tak dikenal memakai default 30 dtk')
+  // Server dan UI harus memakai pemetaan yang sama.
+  for (const d of [15, 30, 45, 60, 99]) assert.equal(jumlahScene(d), jumlahGambarUntukDurasi(d), `pemetaan gambar ${d} dtk beda`)
   assert.equal(maksKataShorts(15), 27)
   assert.equal(maksKataShorts(30), 54)
   assert.equal(maksKataShorts(60), 108)
