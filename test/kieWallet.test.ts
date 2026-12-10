@@ -35,7 +35,7 @@ const kieWalletRoutes = (await import('../server/routes/kieWallet.js')).default
 const adminTopupRoutes = (await import('../server/routes/adminTopup.js')).default
 const adminRoutes = (await import('../server/routes/admin.js')).default
 const publicEmixKieRoutes = (await import('../server/routes/publicEmixKie.js')).default
-const { kiePoolAddBulk, kiePoolCandidates, kiePoolTokenById, parseKieCreditBalance, refreshStaleKieTokens } = await import('../server/lib/kiePool.js')
+const { kiePoolAddBulk, kiePoolCandidates, kiePoolTokenById, parseKieCreditBalance, refreshStaleKieTokens, kiePoolRetireLowCredit, KIE_MIN_CREDIT } = await import('../server/lib/kiePool.js')
 const { providerUnitCharge } = await import('../server/lib/providerPricing.js')
 
 const USER_ID = 1
@@ -692,7 +692,7 @@ test('kandidat diurutkan: token dengan kredit diketahui lebih banyak dicoba lebi
   const kaya = rows.find((r) => r.token === 'urut-kaya')
   const tipis = rows.find((r) => r.token === 'urut-tipis')
   db.prepare('UPDATE kie_master_token SET credit_balance = 500 WHERE id = ?').run(kaya.id)
-  db.prepare('UPDATE kie_master_token SET credit_balance = 1 WHERE id = ?').run(tipis.id)
+  db.prepare('UPDATE kie_master_token SET credit_balance = 10 WHERE id = ?').run(tipis.id)
   const list = kiePoolCandidates()
   const iKaya = list.findIndex((c) => c.id === kaya.id)
   const iTipis = list.findIndex((c) => c.id === tipis.id)
@@ -717,4 +717,37 @@ test('token cooldown karena kredit pulih otomatis setelah top up (probe berkala)
   assert.equal(sesudah.status, 'active')
   assert.equal(sesudah.credit_balance, 77)
   assert.ok(kiePoolCandidates().some((c) => c.id === row.id), 'token pulih harus ikut rotasi lagi')
+})
+
+
+test('token sisa kredit <= 5 pensiun otomatis: tidak dipakai rotasi & dihapus bila tak ada task', () => {
+  assert.equal(KIE_MIN_CREDIT, 5)
+  kiePoolAddBulk('tipis-token\ncukup-token', 'Pensiun uji')
+  const rows = db.prepare("SELECT id, token FROM kie_master_token WHERE token IN ('tipis-token','cukup-token')").all() as any[]
+  const tipis = rows.find((r) => r.token === 'tipis-token')
+  const cukup = rows.find((r) => r.token === 'cukup-token')
+  db.prepare('UPDATE kie_master_token SET credit_balance = 4 WHERE id = ?').run(tipis.id)
+  db.prepare('UPDATE kie_master_token SET credit_balance = 6 WHERE id = ?').run(cukup.id)
+  const list = kiePoolCandidates()
+  assert.ok(!list.some((c) => c.id === tipis.id), 'token <= 5 kredit tidak boleh masuk rotasi')
+  assert.ok(list.some((c) => c.id === cukup.id), 'token 6 kredit tetap dipakai')
+
+  const hasil = kiePoolRetireLowCredit()
+  assert.equal(hasil.deleted, 1)
+  assert.equal(hasil.rejected, 0)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM kie_master_token WHERE id = ?').get(tipis.id).n, 0)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM kie_master_token WHERE id = ?').get(cukup.id).n, 1)
+})
+
+test('token tipis yang masih dipakai task ditandai rejected (tidak dihapus) agar polling lama tetap jalan', () => {
+  kiePoolAddBulk('tipis-task', 'Pensiun task uji')
+  const row = db.prepare("SELECT id FROM kie_master_token WHERE token = 'tipis-task'").get() as any
+  db.prepare('UPDATE kie_master_token SET credit_balance = 2 WHERE id = ?').run(row.id)
+  db.prepare('INSERT INTO kie_task_token (task_id, token_id, created_at) VALUES (?, ?, ?)').run('task-lama', row.id, Date.now())
+  const hasil = kiePoolRetireLowCredit()
+  assert.equal(hasil.rejected, 1)
+  assert.equal(hasil.deleted, 0)
+  const sesudah = db.prepare('SELECT status, last_error FROM kie_master_token WHERE id = ?').get(row.id) as any
+  assert.equal(sesudah.status, 'rejected')
+  assert.match(sesudah.last_error, /Kredit tersisa/)
 })

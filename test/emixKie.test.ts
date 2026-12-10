@@ -72,3 +72,25 @@ test('pollEmixKieTask: error auth/validasi langsung dilempar tanpa retry', async
     globalThis.fetch = originalFetch
   }
 })
+
+test('pollEmixKieTask: "internal error, please try again later." tidak menggagalkan job (kembali waiting)', async () => {
+  const originalFetch = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = (async () => {
+    calls += 1
+    // Relay meneruskan error body-level Kie sebagai { ok:false, error } HTTP 200
+    // (audit 10 Des 2026: "internal error, please try again later.").
+    return new Response(JSON.stringify({ ok: false, error: 'internal error, please try again later.' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  }) as typeof fetch
+  try {
+    const result = await pollEmixKieTask('kie', 'key-test', 'task-abc')
+    assert.equal(result.state, 'waiting', 'gangguan sesaat harus waiting, bukan melempar ke rotasi token')
+    assert.match(String(result.error), /internal error/i)
+    assert.ok(calls >= 1)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})

@@ -20,8 +20,22 @@ export const KIE_POOL_MAX = (() => {
   return 1000
 })()
 
-/** Saldo kredit habis: tunggu top up operator, jangan dibuang. */
-const COOLDOWN_SALDO_MS = 60 * 60 * 1000
+/** Saldo kredit habis: jeda pendek supaya token tidak dihantam berulang.
+ *  Token yang benar-benar tipis (<= KIE_MIN_CREDIT) dipensiunkan otomatis,
+ *  bukan menunggu 1 jam. */
+const COOLDOWN_SALDO_MS = 5 * 60 * 1000
+
+/**
+ * Ambang kredit minimum: token dengan sisa kredit diketahui di bawah/sama
+ * dengan ini tidak dipakai lagi dan dipensiunkan otomatis. Bisa diubah
+ * lewat env KIE_MIN_CREDIT (default 5 kredit).
+ */
+export const KIE_MIN_CREDIT = (() => {
+  const raw = (process.env.KIE_MIN_CREDIT ?? '').trim()
+  if (!raw) return 5
+  const n = Number(raw)
+  return Number.isFinite(n) && n >= 0 ? n : 5
+})()
 /** Batas concurrent / rate limit upstream: sebentar saja. */
 const COOLDOWN_RATE_MS = 2 * 60 * 1000
 
@@ -102,7 +116,7 @@ export function kiePoolList(): KiePoolRow[] {
 export function kiePoolSummary() {
   const rows = kiePoolList()
   const now = Date.now()
-  const usable = rows.filter((r) => r.status !== 'rejected' && r.cooldown_until <= now).length
+  const usable = rows.filter((r) => r.status !== 'rejected' && r.cooldown_until <= now && (r.credit_balance == null || r.credit_balance > KIE_MIN_CREDIT)).length
   return {
     total: rows.length + (envToken() ? 1 : 0),
     usable: usable + (envToken() && !envHealth.rejected && envHealth.cooldownUntil <= now ? 1 : 0),
@@ -211,8 +225,8 @@ export function kiePoolCandidates(): KiePoolCandidate[] {
   }
 
   const rows = db
-    .prepare("SELECT * FROM kie_master_token WHERE status != 'rejected' AND cooldown_until <= ? ORDER BY id")
-    .all(now) as Array<KiePoolRow & { token: string }>
+    .prepare("SELECT * FROM kie_master_token WHERE status != 'rejected' AND cooldown_until <= ? AND (credit_balance IS NULL OR credit_balance > ?) ORDER BY id")
+    .all(now, KIE_MIN_CREDIT) as Array<KiePoolRow & { token: string }>
   for (const r of rows) {
     out.push({ id: r.id, token: r.token, kind: 'key', label: r.label || `Token #${r.id}`, credit: r.credit_balance })
   }
@@ -317,6 +331,15 @@ export function kiePoolRecordCheck(id: number, hasil: { ok: boolean; creditBalan
       ).run(now + COOLDOWN_SALDO_MS, 'Kredit Kie AI habis (0) — top up akun Kie lalu Cek lagi', hasil.creditBalance, now, now, id)
       return
     }
+    if (typeof hasil.creditBalance === 'number' && hasil.creditBalance <= KIE_MIN_CREDIT) {
+      // Kredit tersisa tipis: simpan angkanya lalu pensiunkan (hapus bila
+      // tidak ada task yang masih bergantung pada token ini).
+      db.prepare(
+        "UPDATE kie_master_token SET credit_balance = ?, credit_checked_at = ?, updated_at = ? WHERE id = ?",
+      ).run(hasil.creditBalance, now, now, id)
+      kiePoolRetireLowCredit()
+      return
+    }
     if (typeof hasil.creditBalance === 'number') {
       db.prepare(
         "UPDATE kie_master_token SET status = 'active', cooldown_until = 0, last_error = '', credit_balance = ?, credit_checked_at = ?, updated_at = ? WHERE id = ?",
@@ -419,6 +442,43 @@ export async function refreshStaleKieTokens(limit = 2): Promise<number> {
   }
   if (pulih > 0) console.log(`[kie-pool] ${pulih} token pulih setelah top up kredit`)
   return pulih
+}
+
+/**
+ * Pensiunkan token yang sisa kreditnya diketahui <= KIE_MIN_CREDIT supaya
+ * tidak pernah dipakai lagi dan pool tetap bersih.
+ *
+ * - Token tanpa afinitas task dihapus permanen dari pool.
+ * - Token yang masih punya baris `kie_task_token` TIDAK dihapus: polling task
+ *   lama membutuhkan token pembuatnya (kalau dihapus, status task jadi
+ *   "tidak ditemukan"). Token itu ditandai `rejected` dulu, dan bisa dihapus
+ *   admin lewat "Hapus yang ditolak" setelah task-nya selesai.
+ *
+ * Mengembalikan jumlah yang dihapus & ditandai.
+ */
+export function kiePoolRetireLowCredit(): { deleted: number; rejected: number } {
+  let deleted = 0
+  let rejected = 0
+  try {
+    const rows = db
+      .prepare("SELECT id FROM kie_master_token WHERE status != 'rejected' AND credit_balance IS NOT NULL AND credit_balance <= ?")
+      .all(KIE_MIN_CREDIT) as Array<{ id: number }>
+    for (const r of rows) {
+      const dipakai = (db.prepare('SELECT COUNT(*) AS n FROM kie_task_token WHERE token_id = ?').get(r.id) as { n: number }).n
+      if (dipakai > 0) {
+        db.prepare("UPDATE kie_master_token SET status = 'rejected', last_error = ?, updated_at = ? WHERE id = ?")
+          .run(`Kredit tersisa <= ${KIE_MIN_CREDIT} — dipensiunkan otomatis (masih dipakai polling task lama)`, Date.now(), r.id)
+        rejected += 1
+      } else {
+        db.prepare('DELETE FROM kie_master_token WHERE id = ?').run(r.id)
+        deleted += 1
+      }
+    }
+  } catch (err) {
+    console.error('[kie-pool] gagal memensiunkan token kredit tipis:', err)
+  }
+  if (deleted || rejected) console.log(`[kie-pool] pensiun token kredit <= ${KIE_MIN_CREDIT}: ${deleted} dihapus, ${rejected} ditandai ditolak`)
+  return { deleted, rejected }
 }
 
 /** Kode bisnis Kie dari body respons (angka), kalau ada. */
