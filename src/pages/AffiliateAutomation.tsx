@@ -368,7 +368,11 @@ export default function AffiliateAutomationPage() {
       toast(`${tersimpan} varian script tersimpan${dilewati ? ` (${dilewati} dilewati karena tidak lengkap)` : ''}`, 'success')
       await muat(); await muatVarian(camp.id)
     } catch (e: any) {
-      toast(`${e.message || 'Generate script gagal'}${tersimpan ? ` — ${tersimpan} varian yang sudah jadi tetap tersimpan.` : ''}`, 'error')
+      const pesanAsli = String(e.message || 'Generate script gagal')
+      const pesan = /high demand|overload|UNAVAILABLE|temporar/i.test(pesanAsli)
+        ? 'AI sedang sibuk (high demand). Coba lagi sebentar, atau tambah API key Gemini lain di menu Gemini API Keys supaya otomatis pindah key.'
+        : pesanAsli
+      toast(`${pesan}${tersimpan ? ` — ${tersimpan} varian yang sudah jadi tetap tersimpan.` : ''}`, 'error')
       await muat()
       if (campaignId) { try { await muatVarian(campaignId) } catch { /* abaikan */ } }
     }

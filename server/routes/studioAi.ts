@@ -119,7 +119,9 @@ router.post('/v1beta/models/:target', authenticateToken, async (req: AuthRequest
         body: JSON.stringify(req.body ?? {}),
       })
       usedModel = model
-      const bisaCadangan = i < models.length - 1 && (attempt.status === 404 || attempt.status === 429)
+      // 5xx ikut fallback: Gemini kadang membalas 503 "high demand" untuk model yang
+      // sedang sibuk, padahal model cadangan bisa melayani.
+      const bisaCadangan = i < models.length - 1 && [404, 429, 500, 502, 503, 504].includes(attempt.status)
       if (!bisaCadangan) { upstream = attempt; break }
       // Body wajib dibaca supaya koneksi upstream tidak menggantung.
       await attempt.text().catch(() => '')

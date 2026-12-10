@@ -82,3 +82,24 @@ test('segel: Affiliate Automation memakai rotasi key pribadi + menu Gemini Keys 
   assert.ok(menu.includes('addKey(\'gemini\''))
   assert.ok(menu.includes('removeKey(\'gemini\''))
 })
+
+test('model high demand (503 UNAVAILABLE) → pindah key tanpa menandai key rusak', async () => {
+  const statuses: string[] = []
+  let calls = 0
+  const fetchFn = (async () => {
+    calls++
+    if (calls === 1) {
+      return new Response(JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: 'This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.' } }), { status: 503 })
+    }
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"variants":[]}' }] } }] }), { status: 200 })
+  }) as unknown as typeof fetch
+  const r = await putarGemini({ body: {}, keys: [k1, k2], fetchFn, onStatus: (id, st) => statuses.push(`${id}:${st}`) })
+  assert.equal(r.ok, true)
+  assert.equal(r.key?.id, 'k2')
+  assert.deepEqual(statuses, ['k2:active'], 'key yang sibuk tidak boleh ditandai rusak/limit')
+})
+
+test('segel: relay ARKX juga fallback model saat 503 high demand', () => {
+  const relay = fs.readFileSync('server/routes/studioAi.ts', 'utf8')
+  assert.match(relay, /\[404, 429, 500, 502, 503, 504\]/)
+})

@@ -60,6 +60,15 @@ export function isGeminiQuotaError(httpStatus: number, data: any): boolean {
   return /quota|rate limit|resource.?exhausted|exceeded|limit/i.test(msg) && [400, 403, 429].includes(httpStatus)
 }
 
+/** Model sedang sibuk/overload (bukan salah key): layak dicoba key lain. */
+export function isGeminiTransientError(httpStatus: number, data: any): boolean {
+  const msg = String(data?.error?.message || data?.error || '')
+  const status = String(data?.error?.status || '')
+  if ([500, 502, 503, 504].includes(httpStatus)) return true
+  if (status === 'UNAVAILABLE' || status === 'INTERNAL') return true
+  return /high demand|overload|try again later|temporar|unavailable/i.test(msg)
+}
+
 /** Key ditolak (salah/tercabut) = tandai invalid lalu pindah key. */
 export function isGeminiKeyError(httpStatus: number, data: any): boolean {
   const msg = String(data?.error?.message || data?.error || '')
@@ -126,6 +135,11 @@ export async function putarGemini(opts: {
     }
     const alasan = String(data?.error?.message || data?.error || `HTTP ${res.status}`).slice(0, 200)
     terakhir = alasan
+    if (isGeminiTransientError(res.status, data)) {
+      // Sibuk/overload: jangan tandai key rusak, cukup pindah key berikutnya.
+      if (i + 1 < keys.length) opts.onSwitch?.(k, keys[i + 1], 'model sibuk')
+      continue
+    }
     if (isGeminiQuotaError(res.status, data)) {
       onStatus(k.id, 'empty', alasan)
       gagal.push({ id: k.id, status: 'empty', alasan })
