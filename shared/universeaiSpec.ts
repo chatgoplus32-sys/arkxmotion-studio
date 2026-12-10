@@ -132,7 +132,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     prices: [...seedancePrices(11700, 21600, 19800, 39600, ['image-to-video', 'first-end-frame', 'text-to-video']), ...seedancePrices(19800, 39600, 36000, 76500, ['video-to-video'])],
   },
   seedance_video: {
-    id: 'seedance_video', name: 'Seedance 2.5 Video', stable: false, promptMax: 15000,
+    id: 'seedance_video', name: 'Seedance 2.5 Video', stable: true, promptMax: 15000,
     durations: ['15', '30'], resolutions: ['480p'], aspects: ASPECTS_6,
     defaults: { duration: '15', resolution: '480p', aspect: '9:16' }, sendDuration: true,
     modes: [i2v(1, 10), fef(1, 2), t2v(), v2v(0, 10)],
@@ -146,7 +146,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     prices: [...seedancePrices(9450, 10350, 17550, 18450, ['image-to-video', 'text-to-video']), ...seedancePrices(13500, 14850, 25650, 27000, ['video-to-video'])],
   },
   seedance_flash_plus: {
-    id: 'seedance_flash_plus', name: 'Seedance 2.5 Flash Plus', stable: true, promptMax: 15000,
+    id: 'seedance_flash_plus', name: 'Seedance 2.5 Flash Plus', stable: false, promptMax: 15000,
     durations: ['15', '30'], resolutions: ['480p', '720p'], aspects: ASPECTS_6,
     defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
     modes: [i2v(1, 10)],
@@ -194,7 +194,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     ],
   },
   wan3_ref_720p: {
-    id: 'wan3_ref_720p', name: 'WAN 3.0 Reference 30s', stable: false, promptMax: 5000,
+    id: 'wan3_ref_720p', name: 'WAN 3.0 Reference 30s', stable: true, promptMax: 5000,
     durations: ['30'], resolutions: ['720p'], aspects: ASPECTS_2,
     defaults: { duration: '30', resolution: '720p', aspect: '9:16' }, sendDuration: true,
     modes: [i2v(1, 9, ['30']), v2v(0, 9, ['15'])],
@@ -284,7 +284,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     ]),
   },
   muse_ai: {
-    id: 'muse_ai', name: 'MuseAI Video 10s', stable: true, promptMax: 7000,
+    id: 'muse_ai', name: 'MuseAI Video 10s', stable: false, promptMax: 7000,
     durations: ['10 detik'], resolutions: ['720p'], aspects: ['auto', '9:16', '16:9'],
     defaults: { duration: '10 detik', resolution: '720p', aspect: 'auto' }, sendDuration: false,
     modes: [i2v(1, 4)],
@@ -347,7 +347,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     ],
   },
   omni_flash_r2v: {
-    id: 'omni_flash_r2v', name: 'Omni Flash Referens', stable: true, promptMax: 5000,
+    id: 'omni_flash_r2v', name: 'Omni Flash Referens', stable: false, promptMax: 5000,
     durations: ['10 detik'], resolutions: ['720p'], aspects: ASPECTS_2,
     defaults: { duration: '10 detik', resolution: '720p', aspect: '9:16' }, sendDuration: false,
     modes: [{ value: 'r2v', label: 'Referensi ke Video', minImages: 1, maxImages: 1, promptRequired: true, video: 'required' }],
@@ -431,7 +431,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     prices: [{ mode: 'image-to-video', duration: '15 detik', resolution: '720p', price: 1800 }],
   },
   video_upscale: {
-    id: 'video_upscale', name: 'Upscale Video', stable: false, promptMax: 2000,
+    id: 'video_upscale', name: 'Upscale Video', stable: true, promptMax: 2000,
     durations: ['Ikut video'], resolutions: ['1080p', '4K'], aspects: ['auto'],
     defaults: { duration: 'Ikut video', resolution: '1080p', aspect: 'auto' }, sendDuration: false,
     modes: [{ value: 'upscale', label: 'Upscale Video', minImages: 0, maxImages: 0, promptRequired: false, video: 'required' }],
@@ -442,7 +442,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
   },
 
   hq_seedream_5_pro: {
-    id: 'hq_seedream_5_pro', name: 'Seedream 5.0 Pro', kind: 'image', stable: false, promptMax: 3000,
+    id: 'hq_seedream_5_pro', name: 'Seedream 5.0 Pro', kind: 'image', stable: true, promptMax: 3000,
     durations: [], resolutions: [], aspects: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
     defaults: { duration: '', resolution: '', aspect: '1:1' }, sendDuration: false,
     modes: [{ value: 'image', label: 'Buat gambar', minImages: 0, maxImages: 10, promptRequired: true }],
@@ -461,7 +461,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     ],
   },
   hq_gpt_image_25_sunburst: {
-    id: 'hq_gpt_image_25_sunburst', name: 'GPT Image 2.5 Sunburst', kind: 'image', stable: false, promptMax: 20000,
+    id: 'hq_gpt_image_25_sunburst', name: 'GPT Image 2.5 Sunburst', kind: 'image', stable: true, promptMax: 20000,
     durations: [], resolutions: ['1K', '2K', '4K'],
     aspects: ['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9', '27:16', '16:27', '9:8', '8:9'],
     defaults: { duration: '', resolution: '1K', aspect: '9:16' }, sendDuration: false,
@@ -485,7 +485,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
   },
 
   suno_v6: {
-    id: 'suno_v6', name: 'Suno v6 Studio', kind: 'audio', stable: false, promptMax: 5000,
+    id: 'suno_v6', name: 'Suno v6 Studio', kind: 'audio', stable: true, promptMax: 5000,
     durations: [], resolutions: [], aspects: [],
     defaults: { duration: '', resolution: '', aspect: '' }, sendDuration: false,
     music: { lyrics: true, lyricsMax: 5000, title: true },
@@ -557,7 +557,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     prices: [{ mode: 'image-to-video', duration: 'Ikut video (maks 30 detik)', resolution: '1080p', price: 3600 }],
   },
   hq_seedream_55: {
-    id: 'hq_seedream_55', name: 'Seedream 5.5', kind: 'image', stable: false, promptMax: 5000,
+    id: 'hq_seedream_55', name: 'Seedream 5.5', kind: 'image', stable: true, promptMax: 5000,
     durations: [], resolutions: ['1K', '1.5K', '2K'],
     aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '2:3', '3:2', '21:9', 'auto'],
     defaults: { duration: '', resolution: '1K', aspect: '9:16' }, sendDuration: false,
@@ -570,7 +570,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
   },
 
   wan30_premium_spicy: {
-    id: 'wan30_premium_spicy', name: 'WAN 3.0 Premium Spicy', stable: true, promptMax: 20000,
+    id: 'wan30_premium_spicy', name: 'WAN 3.0 Premium Spicy', stable: false, promptMax: 20000,
     durations: ['15', '30'], resolutions: ['480p'], aspects: ASPECTS_2,
     defaults: { duration: '15', resolution: '480p', aspect: '9:16' }, sendDuration: true,
     modes: [i2v(1, 10)],
