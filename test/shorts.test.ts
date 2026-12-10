@@ -67,4 +67,11 @@ test('segel: route memotong wallet yt_short, worker refund saat gagal, ada rute 
   }
   const sidebar = fs.readFileSync('src/components/layout/Sidebar.tsx', 'utf8')
   assert.ok(sidebar.includes("'/generate/shorts'"), 'menu Shorts Studio harus terdaftar')
+  assert.match(sidebar, /href: '\/generate\/shorts'[^}]*comingSoon: true/, 'menu Shorts harus bertanda Soon')
+  const halamanSoon = fs.readFileSync('src/pages/ShortsStudio.tsx', 'utf8')
+  assert.match(halamanSoon, /SHORTS_COMING_SOON/)
+  assert.match(halamanSoon, /Shorts Studio segera hadir/)
+  const routeSoon = fs.readFileSync('server/routes/shorts.ts', 'utf8')
+  assert.match(routeSoon, /SHORTS_ENABLED/)
+  assert.match(routeSoon, /503.*segera hadir/s)
 })

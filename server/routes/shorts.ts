@@ -15,6 +15,11 @@ import { isAdminUser } from '../lib/nexabotChargeTicket.js'
 const router = Router()
 
 const DURASI = [15, 30, 45, 60] as const
+/**
+ * Ditahan sampai NEXABOT merilis API resmi YT Short (keputusan operator
+ * 10 Des 2026). Aktifkan dengan SHORTS_ENABLED=true di .env tanpa deploy.
+ */
+const SHORTS_ENABLED = process.env.SHORTS_ENABLED === 'true'
 const teks = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
 function publik(row: any) {
@@ -49,6 +54,9 @@ router.get('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
 })
 
 router.post('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
+  if (!SHORTS_ENABLED) {
+    return res.status(503).json({ error: 'Shorts Studio segera hadir — menunggu API resmi NEXABOT' })
+  }
   const userId = req.user!.id
   const topic = teks(req.body?.topic, 600)
   const seconds = Number(req.body?.seconds)

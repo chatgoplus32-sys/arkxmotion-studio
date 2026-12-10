@@ -4,6 +4,12 @@
 
 const API = '/api/shorts'
 
+/**
+ * Shorts Studio ditahan sampai NEXABOT merilis API resmi YT Short.
+ * Samakan dengan server/routes/shorts.ts (SHORTS_ENABLED) saat diaktifkan.
+ */
+export const SHORTS_COMING_SOON = true
+
 export interface ShortsVoice {
   id: string
   name: string
