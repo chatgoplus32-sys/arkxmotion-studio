@@ -296,7 +296,7 @@ export async function pollEmixKieTask(
   } catch (err) {
     // Record belum ditemukan ("recordInfo is null") = record belum
     // tertulis sesaat setelah createTask, bukan job gagal. Kembalikan
-    // waiting supaya loop polling halaman (90×) yang memutuskan —
+    // waiting supaya loop polling halaman yang memutuskan —
     // melempar di sini membuat withTokenRotation mengulang SELURUH
     // submit dari awal dengan kunci lain (job + tagihan baru).
     if (isKieRecordNotFoundError(err)) return { state: 'waiting' }

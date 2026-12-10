@@ -298,6 +298,10 @@ function motionModelLabel(
 }
 
 const MAX_SLOTS = 12
+// Kling Motion Control di Kie AI bisa 10-20 menit saat antrean padat. Batas
+// lama 90×5 dtk (7,5 menit) membuat member timeout berkali-kali padahal job
+// masih diproses upstream (audit 10 Des 2026: 6 percobaan member 04:15-05:02).
+const MOTION_POLL_MAX_ATTEMPTS = 240
 const MAX_VIDEO_REF_MB = 6
 const MAX_VIDEO_REF_BYTES = MAX_VIDEO_REF_MB * 1024 * 1024
 
@@ -2031,14 +2035,14 @@ export default function MotionPage() {
 
                 updateSlotStatus(slot.id, 'processing', 'polling...')
                 let resultUrl = ''
-                for (let attempt = 0; attempt < 90; attempt++) {
+                for (let attempt = 0; attempt < MOTION_POLL_MAX_ATTEMPTS; attempt++) {
                   const status = await pollEmixKieTask(spec.provider, apiKey, taskId, kieChargeUsageId)
                   if (status.state === 'success') { resultUrl = status.videoUrl || ''; break }
                   if (status.state === 'fail') throw new Error(status.error || 'Tugas gagal di penyedia')
                   if (attempt % 6 === 0) addLog(`#${slotNum} Status: ${status.state}`)
                   await new Promise((resolve) => setTimeout(resolve, 5000))
                 }
-                if (!resultUrl) throw new Error('Timeout menunggu hasil dari penyedia')
+                if (!resultUrl) throw new Error(`Waktu pantau habis (${MOTION_POLL_MAX_ATTEMPTS * 5 / 60} menit) untuk task ${taskId}. Tugas bisa masih diproses penyedia — saldo tidak otomatis dikembalikan karena tugas sudah dibuat, jadi cek hasilnya dulu sebelum generate ulang.`)
                 return { resultUrl, taskId }
               }, {
                 requiredCredits,
