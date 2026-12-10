@@ -353,8 +353,18 @@ export function CaptionSample({
         } else if (effect === 'behind') {
           extraStyle = { ...extraStyle, textShadow: '-2px -2px 0 rgba(0,0,0,.85), 2px 2px 0 rgba(0,0,0,.85)' }
         } else if (effect === 'typewriter' || preset === 'ketik') {
-          extraCls = 'clipfx-word-type'
-          extraStyle = { ...extraStyle, animationDelay: `${i * 0.18}s` }
+          // Mesin ketik: huruf muncul satu-satu, bukan kata utuh.
+          const mulai = words.slice(0, i).reduce((n, x) => n + x.length + 1, 0)
+          return (
+            <Fragment key={i}>
+              <span className={`${pw.cls}`} style={{ ...extraStyle, ...outlineStyle, ...shadowStyle }}>
+                {Array.from(w).map((ch, j) => (
+                  <span key={j} className="clipfx-char-type" style={{ animationDelay: `${(mulai + j) * 0.1}s` }}>{ch}</span>
+                ))}
+              </span>
+              {lineBreaks.has(i) && <span className="basis-full h-0" aria-hidden="true" />}
+            </Fragment>
+          )
         }
         // Warna teks kustom menimpa warna dasar preset non-kotak.
         if (custom?.fontColor && custom.fontColor !== '#FFFFFF' && !BOXED_PRESETS.has(preset) && effect !== 'colorpop' && effect !== 'neon' && preset !== 'warna' && preset !== 'gamer') {
