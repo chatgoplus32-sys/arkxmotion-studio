@@ -5,7 +5,7 @@ import { Section, Button, Badge, Input, Label, Select, ProgressBar, EmptyState, 
 import { useAuthStore } from '@/stores/authStore'
 import { formatRp } from '@/lib/payment'
 import {
-  createShortsJob, downloadShortsVideo, getShortsJob, listShortsJobs, listShortsVoices,
+  createShortsJob, downloadShortsVideo, getShortsJob, listShortsJobs, listShortsVoices, jumlahGambarUntukDurasi,
   type ShortsJob, type ShortsVoice,
 } from '@/lib/shorts'
 import { fetchNexabotWallet, type NexabotWallet } from '@/lib/nexabotWallet'
@@ -16,10 +16,24 @@ import {
 
 const DURASI = [15, 30, 45, 60] as const
 const TONES = [
-  { value: 'edukasi', label: 'Edukasi' },
-  { value: 'lucu', label: 'Lucu' },
-  { value: 'cerita', label: 'Cerita' },
   { value: 'fakta', label: 'Fakta menarik' },
+  { value: 'cerita', label: 'Cerita' },
+  { value: 'misteri', label: 'Misteri / horor' },
+  { value: 'motivasi', label: 'Motivasi' },
+  { value: 'edukasi', label: 'Penjelasan edukatif' },
+  { value: 'berita', label: 'Rekap berita' },
+  { value: 'lucu', label: 'Lucu' },
+]
+
+const MUSIK = [
+  { value: 'auto', label: 'AI pilih (sesuai script)' },
+  { value: 'epic', label: 'Epic sinematik' },
+  { value: 'lofi', label: 'Lo-fi santai' },
+  { value: 'pop', label: 'Upbeat pop' },
+  { value: 'dark', label: 'Suspense / gelap' },
+  { value: 'piano', label: 'Piano emosional' },
+  { value: 'corporate', label: 'Corporate / tech' },
+  { value: 'none', label: 'Tanpa musik' },
 ]
 const BAHASA = [
   { value: 'Indonesia', label: 'Indonesia' },
@@ -53,7 +67,7 @@ export default function ShortsStudioPage() {
   const [subPosition, setSubPosition] = useState('bottom')
   const [motion, setMotion] = useState<'auto' | 'none'>('auto')
   const [quality, setQuality] = useState(720)
-  const [music, setMusic] = useState<'auto' | 'none'>('auto')
+  const [music, setMusic] = useState('auto')
 
   const [voices, setVoices] = useState<ShortsVoice[]>([])
   const [voicesLoading, setVoicesLoading] = useState(false)
@@ -248,7 +262,7 @@ export default function ShortsStudioPage() {
                       key={d}
                       type="button"
                       aria-pressed={seconds === d}
-                      onClick={() => setSeconds(d)}
+                      onClick={() => { setSeconds(d); setSceneCount(jumlahGambarUntukDurasi(d)) }}
                       disabled={creating || !!berjalan}
                       className={`min-h-[36px] rounded-full border px-3 text-xs font-bold transition disabled:opacity-50 ${seconds === d ? 'border-orange-500 bg-orange-500 text-white' : 'border-border bg-card hover:border-orange-500/60'}`}
                     >
@@ -290,7 +304,7 @@ export default function ShortsStudioPage() {
                   className="mt-1.5"
                   value={String(sceneCount)}
                   onChange={(e) => setSceneCount(Number(e.target.value))}
-                  options={Array.from({ length: 8 }, (_, i) => ({ value: String(i + 3), label: `${i + 3} gambar` }))}
+                  options={Array.from({ length: 11 }, (_, i) => ({ value: String(i + 3), label: `${i + 3} gambar` }))}
                   disabled={creating || !!berjalan}
                 />
               </div>
@@ -407,12 +421,12 @@ export default function ShortsStudioPage() {
               <div className="col-span-2">
                 <Label>Musik latar</Label>
                 <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Musik latar">
-                  {[{ value: 'auto', label: 'AI pilih (sesuai script)' }, { value: 'none', label: 'Tanpa musik' }].map((o) => (
+                  {MUSIK.map((o) => (
                     <button
                       key={o.value}
                       type="button"
                       aria-pressed={music === o.value}
-                      onClick={() => setMusic(o.value as 'auto' | 'none')}
+                      onClick={() => setMusic(o.value)}
                       disabled={creating || !!berjalan}
                       className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${music === o.value ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border bg-card hover:border-orange-500/60'}`}
                     >

@@ -18,6 +18,8 @@ export interface ShortsScript {
   scenes: { narration: string; imagePrompt: string }[]
   caption: string
   hashtags: string
+  /** Durasi video hasil render (detik) — diisi worker saat selesai. */
+  renderedSeconds?: number
 }
 
 export interface ShortsInputPayload {
@@ -35,7 +37,8 @@ export interface ShortsInputPayload {
   subPosition?: string
   motion?: 'auto' | 'none'
   quality?: number
-  music?: 'auto' | 'none'
+  music?: string
+  transition?: 'smooth' | 'cut'
 }
 
 export interface ShortsJob {
@@ -100,4 +103,26 @@ export async function downloadShortsVideo(token: string, id: number): Promise<{ 
   if (!res.ok) throw new Error(`Unduhan gagal (HTTP ${res.status})`)
   const blob = await res.blob()
   return { url: URL.createObjectURL(blob), filename: `arkx-short-${id}.mp4` }
+}
+
+/** Jumlah gambar/scene otomatis per durasi (sama dengan dashboard Nxbot). */
+export function jumlahGambarUntukDurasi(seconds: number): number {
+  switch (Number(seconds)) {
+    case 15: return 4
+    case 30: return 7
+    case 45: return 10
+    case 60: return 13
+    default: return 7
+  }
+}
+
+/** Script siap simpan sebagai teks (hook, narasi per scene, caption, hashtag). */
+export function scriptKeTeks(s: ShortsScript | null): string {
+  if (!s) return ''
+  const baris = [s.title || 'Shorts', '']
+  if (s.hook) baris.push(`HOOK: ${s.hook}`, '')
+  s.scenes.forEach((sc, i) => baris.push(`SCENE ${i + 1}: ${sc.narration}`, `  Visual: ${sc.imagePrompt}`, ''))
+  if (s.caption) baris.push(`CAPTION: ${s.caption}`)
+  if (s.hashtags) baris.push(`HASHTAGS: ${s.hashtags}`)
+  return baris.join('\n').trim() + '\n'
 }

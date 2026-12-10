@@ -27,6 +27,17 @@ const exec = promisify(execFile)
 const tidur = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)))
 const APP_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
 
+/** Gaya musik pilihan member -> prompt musik Nxbot. */
+const MUSIK_PROMPT: Record<string, string> = {
+  auto: 'matching the mood of the script',
+  epic: 'epic cinematic orchestral trailer music, building drums',
+  lofi: 'lo-fi hip hop chill beat',
+  pop: 'upbeat pop instrumental',
+  dark: 'suspenseful dark ambient tension',
+  piano: 'emotional piano',
+  corporate: 'corporate tech upbeat',
+}
+
 export interface ShortsInput {
   topic: string
   seconds: number
@@ -47,8 +58,10 @@ export interface ShortsInput {
   subPosition?: string
   motion?: 'auto' | 'none'
   quality?: number
-  /** 'auto' = buat musik latar AI; 'none' = tanpa musik. */
-  music?: 'auto' | 'none'
+  /** 'auto' atau gaya musik; 'none' = tanpa musik. */
+  music?: string
+  /** 'smooth' = fade antar scene; 'cut' = potongan keras. */
+  transition?: 'smooth' | 'cut'
 }
 interface Scene { narration: string; imagePrompt: string }
 interface Script { title: string; hook: string; scenes: Scene[]; caption: string; hashtags: string }
@@ -63,10 +76,16 @@ interface JobRow {
   usage_id: number | null
 }
 
-/** Jumlah scene dari durasi: ±8 detik per scene, 3-8 scene. */
+/** Jumlah scene dari durasi — sama dengan dashboard Nxbot:
+ *  15 dtk = 4, 30 dtk = 7, 45 dtk = 10, 60 dtk = 13 gambar. */
 export function jumlahScene(seconds: number): number {
-  const d = [15, 30, 45, 60].includes(Number(seconds)) ? Number(seconds) : 30
-  return Math.min(8, Math.max(3, Math.round(d / 8)))
+  switch (Number(seconds)) {
+    case 15: return 4
+    case 30: return 7
+    case 45: return 10
+    case 60: return 13
+    default: return 7
+  }
 }
 
 /** Batas kata narasi untuk durasi (1,8 kata/detik, sama seperti affiliate). */
@@ -98,14 +117,15 @@ function scriptInput(row: JobRow): ShortsInput & { scenes: number } {
     tone: String(raw.tone || 'edukasi'),
     source: raw.source === 'script' ? 'script' : 'topic',
     scriptText: String(raw.scriptText || '').slice(0, 4000),
-    scenes: Math.min(10, Math.max(3, Math.floor(Number(raw.scenes)) || jumlahScene(seconds))),
+    scenes: Math.min(13, Math.max(3, Math.floor(Number(raw.scenes)) || jumlahScene(seconds))),
     imageStyle: String(raw.imageStyle || 'auto'),
     voiceSpeed: Math.min(1.2, Math.max(0.7, Number(raw.voiceSpeed) || 1)),
     subStyle: ['karaoke', 'bold', 'box', 'neon', 'classic', 'none'].includes(style) ? style : 'karaoke',
     subPosition: ['top', 'middle', 'bottom'].includes(String(raw.subPosition)) ? String(raw.subPosition) : 'bottom',
     motion: raw.motion === 'none' ? 'none' : 'auto',
     quality: Number(raw.quality) === 1080 ? 1080 : 720,
-    music: raw.music === 'none' ? 'none' : 'auto',
+    music: String(raw.music || 'auto').slice(0, 40),
+    transition: raw.transition === 'cut' ? 'cut' : 'smooth',
   }
 }
 
@@ -294,8 +314,8 @@ export function buatAss(
 async function rakitVideo(
   dir: string,
   scenes: { image: string; audio: string; narration: string }[],
-  opts: { width: number; height: number; motion?: string; subStyle: string; subPosition: string; musik?: string | null },
-): Promise<Buffer> {
+  opts: { width: number; height: number; motion?: string; subStyle: string; subPosition: string; musik?: string | null; transition?: 'smooth' | 'cut' },
+): Promise<{ buffer: Buffer; seconds: number }> {
   const W = opts.width, H = opts.height
   const srt: { narration: string; seconds: number }[] = []
   const segs: string[] = []
@@ -313,7 +333,7 @@ async function rakitVideo(
       '-loop', '1', '-i', path.join(dir, scenes[i].image),
       '-i', path.join(dir, scenes[i].audio),
       '-filter_complex',
-      `[0:v]${gerak},format=yuv420p,fade=t=in:st=0:d=0.3,fade=t=out:st=${fadeStart.toFixed(2)}:d=0.3[v]`,
+      `[0:v]${gerak},format=yuv420p${opts.transition === 'cut' ? '' : `,fade=t=in:st=0:d=0.3,fade=t=out:st=${fadeStart.toFixed(2)}:d=0.3`}[v]`,
       '-map', '[v]', '-map', '1:a',
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22',
       '-c:a', 'aac', '-b:a', '160k', '-shortest', path.join(dir, seg),
@@ -340,7 +360,9 @@ async function rakitVideo(
     args.push(...vf, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-c:a', 'copy', 'final.mp4')
   }
   await exec('ffmpeg', args, { cwd: dir })
-  return fs.readFileSync(path.join(dir, 'final.mp4'))
+  const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path.join(dir, 'final.mp4')])
+  const seconds = Math.round((Number(String(stdout).trim()) || 0) * 10) / 10
+  return { buffer: fs.readFileSync(path.join(dir, 'final.mp4')), seconds }
 }
 
 // ── Orkestrasi job ────────────────────────────────────────────────────────
@@ -383,11 +405,11 @@ async function proses(id: number): Promise<void> {
     }
 
     let musik: string | null = null
-    if (input.music === 'auto') {
+    if (input.music && input.music !== 'none') {
       setJob(id, { stage: 'Membuat musik latar', progress: 72 })
       try {
         const buf = await jalankanNexabot('nexabot_music', {
-          prompt: `instrumental background music, ${input.tone}, uplifting, no vocals, loopable`,
+          prompt: `instrumental background music, ${MUSIK_PROMPT[input.music] || input.tone}, no vocals, loopable`,
         })
         musik = 'music.mp3'
         fs.writeFileSync(path.join(dir, musik), buf)
@@ -399,14 +421,18 @@ async function proses(id: number): Promise<void> {
     }
 
     setJob(id, { stage: 'Merakit video', progress: 75 })
-    const mp4 = await rakitVideo(
+    const hasilRakit = await rakitVideo(
       dir,
       script.scenes.map((s, i) => ({ image: images[i], audio: audio[i], narration: s.narration })),
-      { width: input.quality === 1080 ? 1080 : 720, height: input.quality === 1080 ? 1920 : 1280, motion: input.motion, subStyle: input.subStyle || 'karaoke', subPosition: input.subPosition || 'bottom', musik },
+      { width: input.quality === 1080 ? 1080 : 720, height: input.quality === 1080 ? 1920 : 1280, motion: input.motion, subStyle: input.subStyle || 'karaoke', subPosition: input.subPosition || 'bottom', musik, transition: input.transition || 'smooth' },
     )
-    const stored = await storeMedia(mp4, { ext: 'mp4', mimeType: 'video/mp4', prefix: 'shorts' })
+    const stored = await storeMedia(hasilRakit.buffer, { ext: 'mp4', mimeType: 'video/mp4', prefix: 'shorts' })
     const url = stored.cdnUrl || `${APP_URL}${DISK_FILE_BASE}/${stored.key}`
-    setJob(id, { status: 'done', stage: 'Selesai', progress: 100, result_url: url })
+    // Simpan durasi hasil supaya UI bisa menampilkan berapa detik videonya.
+    setJob(id, {
+      status: 'done', stage: 'Selesai', progress: 100, result_url: url,
+      script_json: JSON.stringify({ ...script, renderedSeconds: hasilRakit.seconds }),
+    })
     notifikasi(row.user_id, true, `${script.title} — short kamu sudah jadi dan bisa diunduh.`, '/generate/shorts')
   } catch (err: any) {
     const pesan = String(err?.message || err).slice(0, 500)
