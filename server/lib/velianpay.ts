@@ -317,10 +317,12 @@ export function startVelianpayPoller(): () => void {
     console.log('[velianpay] Poller nonaktif — set VELIANPAY_ENABLED=true + VELIANPAY_API_KEY di .env.')
     return () => {}
   }
-  // 30 detik (bukan 2 menit): auto-approve terasa cepat setelah VelianPay
+  // 15 detik (bukan 2 menit): auto-approve terasa cepat setelah VelianPay
   // mencatat lunas. Murah karena poller hanya memeriksa baris pending
-  // (maks 25) dan berhenti total kalau tidak ada. Bisa diatur lewat env.
-  const intervalMs = Math.max(15_000, Number(process.env.VELIANPAY_POLL_MS) || 30_000)
+  // (maks 25) dan berhenti total kalau tidak ada. Bisa diatur lewat env
+  // (batas bawah 5 detik; lebih cepat dari itu tidak berguna tanpa webhook
+  // karena API VelianPay sendiri yang mencatat lunas).
+  const intervalMs = Math.max(5_000, Number(process.env.VELIANPAY_POLL_MS) || 15_000)
   console.log(`[velianpay] Poller aktif — cek payment pending tiap ${Math.round(intervalMs / 1000)} detik.`)
   const timer = setInterval(() => {
     pollVelianpayPayments().catch((e) => console.warn('[velianpay] poll gagal:', e))
