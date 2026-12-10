@@ -317,10 +317,14 @@ export function startVelianpayPoller(): () => void {
     console.log('[velianpay] Poller nonaktif — set VELIANPAY_ENABLED=true + VELIANPAY_API_KEY di .env.')
     return () => {}
   }
-  console.log('[velianpay] Poller aktif — cek payment pending tiap 2 menit.')
+  // 30 detik (bukan 2 menit): auto-approve terasa cepat setelah VelianPay
+  // mencatat lunas. Murah karena poller hanya memeriksa baris pending
+  // (maks 25) dan berhenti total kalau tidak ada. Bisa diatur lewat env.
+  const intervalMs = Math.max(15_000, Number(process.env.VELIANPAY_POLL_MS) || 30_000)
+  console.log(`[velianpay] Poller aktif — cek payment pending tiap ${Math.round(intervalMs / 1000)} detik.`)
   const timer = setInterval(() => {
     pollVelianpayPayments().catch((e) => console.warn('[velianpay] poll gagal:', e))
-  }, 2 * 60 * 1000)
+  }, intervalMs)
   timer.unref?.()
   // Baris yang telanjur expired tapi ternyata dibayar: cek tiap 30 menit.
   const lateTimer = setInterval(() => {
