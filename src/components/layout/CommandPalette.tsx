@@ -39,6 +39,7 @@ const COMMANDS: CmdItem[] = [
   { id: 'clipper-topup', label: 'Top Up Clipper', keywords: ['topup','clipper','cuplik','saldo','unlimited','isi'], route: '/topup/clipper', icon: Wallet, group: 'Navigasi' },
   { id: 'plugins', label: 'Plugins', keywords: ['plugin','ekstensi','extension'], route: '/plugins', icon: Puzzle, group: 'Navigasi' },
   { id: 'motion', label: 'Motion Control', keywords: ['motion','dance','gerakan','transfer'], route: '/generate/motion', icon: Video, group: 'Generate' },
+  { id: 'sml', label: 'ARKX SML', keywords: ['sml','wan 3.0','seedance','happy wan','video'], route: '/generate/sml', icon: Video, group: 'Generate' },
   { id: 'gemini-keys', label: 'Gemini API Keys', keywords: ['gemini','api key','google','ai studio','rotasi'], route: '/tools/gemini-keys', icon: KeyRound, group: 'Navigasi' },
   { id: 'shorts', label: 'Shorts Studio', keywords: ['shorts','yt short','youtube','short','studio','nxbot'], route: '/generate/shorts', icon: Clapperboard, group: 'Generate' },
   { id: 'image-to-video', label: 'Image to Video', keywords: ['image','gambar','animate','foto'], route: '/generate/image-to-video', icon: Image, group: 'Generate' },

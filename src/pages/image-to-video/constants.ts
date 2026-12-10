@@ -18,6 +18,7 @@ export interface ModelOption {
 }
 
 export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
+  sml: [],
   wavespeed: [
     { value: 'kling-2.1', label: 'Kling V2.1', cr: 26, provider: 'wavespeed' },
     { value: 'seedance', label: 'Seedance', cr: 30, provider: 'wavespeed' },
@@ -224,7 +225,7 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
   })),
   // ARKX Studio: satu entri per (model, mode) dari katalog shared — harga per
   // combo durasi/resolusi ada di QUALITY_OPTIONS di bawah, cr = harga termurah.
-  universeai: universeAiImageToVideoCatalogEntries().map((e) => ({
+  universeai:universeAiImageToVideoCatalogEntries().map((e) => ({
     value: e.value,
     label: `${e.label} (ARKX Studio)`,
     cr: e.minPrice,
@@ -234,6 +235,7 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
 }
 
 export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: string; label: string; mult: number; duration: number; cr?: number; resolution?: string; sound?: string; sizeTier?: string }>>> = {
+  sml: {},
   seavi: {
     'sv:kling3_server10': [
       { value: 'd6', label: '6 detik', mult: 1, duration: 6, cr: 1 },
@@ -795,7 +797,7 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
   // ARKX Studio: satu opsi per combo harga live (mode|durasi|resolusi).
   // Mode edit per-detik (HappyWAN): opsi hanya per resolusi — harga final
   // dihitung dari durasi video sumber ×2 saat generate.
-  universeai: Object.fromEntries(universeAiImageToVideoCatalogEntries().map((e) => {
+  universeai:Object.fromEntries(universeAiImageToVideoCatalogEntries().map((e) => {
     if (UNIVERSEAI_MODELS[e.apiModel]?.editMode === e.mode) {
       const perRes = new Map<string, number>()
       for (const c of e.combos) perRes.set(c.resolution, Math.min(perRes.get(c.resolution) ?? Infinity, c.price))
