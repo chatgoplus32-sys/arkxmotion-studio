@@ -27,6 +27,7 @@ const LABELS: Record<string, [string, string, boolean?]> = {
   '/addon-akun': ['Add-on Akun', 'Lainnya'],
   '/upgrade-pro': ['Upgrade Pro', 'Lainnya'],
   '/tools/affiliate': ['Affiliate Tools', 'Lainnya'],
+  '/tools/gemini-keys': ['Gemini API Keys', 'Lainnya'],
   '/tools/metadata-cleaner': ['Metadata Cleaner', 'Sempurnakan'],
   '/tools/gemini-tools': ['Gemini Tools', 'Sempurnakan'],
   '/tools/clip-genius': ['Clip Genius', 'Lainnya'],
