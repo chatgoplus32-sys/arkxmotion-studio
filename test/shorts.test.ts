@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
 process.env.ARKXMOTION_DB_PATH = ':memory:'
-const { jumlahScene, maksKataShorts, buatSrt } = await import('../server/lib/shortsWorker.js')
+const { jumlahScene, maksKataShorts, buatAss } = await import('../server/lib/shortsWorker.js')
 const { NEXABOT_MODEL_PRICES, nexabotPriceForModel } = await import('../shared/pricing.js')
 
 test('short 15/30/45/60 dtk: jumlah scene dan batas kata konsisten', () => {
@@ -18,15 +18,24 @@ test('short 15/30/45/60 dtk: jumlah scene dan batas kata konsisten', () => {
   assert.equal(maksKataShorts(60), 108)
 })
 
-test('SRT: narasi dipecah per ±6 kata dan waktunya menutup seluruh durasi', () => {
-  const srt = buatSrt([
+test('ASS: subtitle sinkron per kata (karaoke), gaya & posisi mengikuti pilihan', () => {
+  const ass = buatAss([
     { narration: 'satu dua tiga empat lima enam tujuh delapan', seconds: 4 },
     { narration: 'lanjut scene kedua', seconds: 2 },
-  ])
-  assert.match(srt, /^1\n00:00:00,000 --> 00:00:02,000\nsatu dua tiga empat lima enam\n/)
-  assert.match(srt, /\n2\n00:00:02,000 --> 00:00:04,000\ntujuh delapan\n/)
-  assert.match(srt, /\n3\n00:00:04,000 --> 00:00:06,000\nlanjut scene kedua\n/)
-  assert.ok(!srt.includes('\n0\n'), 'nomor SRT mulai dari 1')
+  ], 'karaoke', 'bottom')
+  assert.match(ass, /PlayResX: 720/)
+  assert.match(ass, /PlayResY: 1280/)
+  assert.match(ass, /Alignment, MarginL/, 'header style ASS lengkap')
+  const dialogue = ass.split('\n').filter((l) => l.startsWith('Dialogue:'))
+  assert.ok(dialogue.length >= 3, 'satu baris per ±3 kata')
+  assert.ok(dialogue.every((l) => l.includes('{\\k')), 'tiap kata punya tag karaoke \\k')
+  assert.match(dialogue[0], /0:00:00\.00,0:00:01\.33,Default/)
+  assert.match(dialogue[0], /satu/, 'kata asli ikut')
+  // Posisi atas -> Alignment 8 di baris Style; tengah -> 5.
+  assert.match(ass.split('\n').find((l) => l.startsWith('Style:')) || '', /,2,24,24,56,1$/, 'posisi bawah = Alignment 2')
+  const atas = buatAss([{ narration: 'a b c', seconds: 1 }], 'bold', 'top')
+  assert.match(atas.split('\n').find((l) => l.startsWith('Style:')) || '', /,8,24,24,64,1$/)
+  assert.equal(buatAss([{ narration: 'a', seconds: 1 }], 'none', 'bottom'), '', 'gaya none = tanpa subtitle')
 })
 
 test('harga YT Short Rp500 dan Unlimited membebaskan model ini', () => {
@@ -44,6 +53,13 @@ test('segel: route memotong wallet yt_short, worker refund saat gagal, ada rute 
   assert.match(worker, /jalankanNexabot\('nexabot_elevenlabs'/)
   assert.match(worker, /jalankanNexabot\('nexabot_image'/)
   assert.match(worker, /exec\('ffmpeg'/)
+  assert.match(worker, /sidechaincompress/, 'musik harus ducking saat voice berbunyi')
+  assert.match(route, /source === 'script'/)
+  assert.match(route, /voiceSpeed/)
+  const halaman = fs.readFileSync('src/pages/ShortsStudio.tsx', 'utf8')
+  for (const needle of ['Script saya sendiri', 'Jumlah gambar / scene', 'Gaya subtitle', 'Kecepatan voice', 'Musik latar', 'Kualitas']) {
+    assert.ok(halaman.includes(needle), `halaman Shorts kehilangan kontrol: ${needle}`)
+  }
   const sidebar = fs.readFileSync('src/components/layout/Sidebar.tsx', 'utf8')
   assert.ok(sidebar.includes("'/generate/shorts'"), 'menu Shorts Studio harus terdaftar')
 })

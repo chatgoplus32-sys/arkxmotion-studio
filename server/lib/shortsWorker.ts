@@ -33,6 +33,22 @@ export interface ShortsInput {
   voiceId: string
   language: string
   tone: string
+  /** 'topic' = AI menulis; 'script' = pakai script member sendiri. */
+  source?: 'topic' | 'script'
+  scriptText?: string
+  /** Jumlah gambar/scene (3-10). */
+  scenes?: number
+  imageStyle?: string
+  /** Kecepatan voice ElevenLabs 0,9-1,2. */
+  voiceSpeed?: number
+  /** karaoke|bold|box|neon|classic|none */
+  subStyle?: string
+  /** top|middle|bottom */
+  subPosition?: string
+  motion?: 'auto' | 'none'
+  quality?: number
+  /** 'auto' = buat musik latar AI; 'none' = tanpa musik. */
+  music?: 'auto' | 'none'
 }
 interface Scene { narration: string; imagePrompt: string }
 interface Script { title: string; hook: string; scenes: Scene[]; caption: string; hashtags: string }
@@ -73,13 +89,23 @@ function setJob(id: number, patch: { stage?: string; progress?: number; script_j
 function scriptInput(row: JobRow): ShortsInput & { scenes: number } {
   const raw = JSON.parse(row.input_json || '{}') as Partial<ShortsInput>
   const seconds = [15, 30, 45, 60].includes(Number(raw.seconds)) ? Number(raw.seconds) : 30
+  const style = String(raw.subStyle || 'karaoke')
   return {
     topic: String(raw.topic || ''),
     seconds,
     voiceId: String(raw.voiceId || ''),
     language: String(raw.language || 'Indonesia'),
     tone: String(raw.tone || 'edukasi'),
-    scenes: jumlahScene(seconds),
+    source: raw.source === 'script' ? 'script' : 'topic',
+    scriptText: String(raw.scriptText || '').slice(0, 4000),
+    scenes: Math.min(10, Math.max(3, Math.floor(Number(raw.scenes)) || jumlahScene(seconds))),
+    imageStyle: String(raw.imageStyle || 'auto'),
+    voiceSpeed: Math.min(1.2, Math.max(0.7, Number(raw.voiceSpeed) || 1)),
+    subStyle: ['karaoke', 'bold', 'box', 'neon', 'classic', 'none'].includes(style) ? style : 'karaoke',
+    subPosition: ['top', 'middle', 'bottom'].includes(String(raw.subPosition)) ? String(raw.subPosition) : 'bottom',
+    motion: raw.motion === 'none' ? 'none' : 'auto',
+    quality: Number(raw.quality) === 1080 ? 1080 : 720,
+    music: raw.music === 'none' ? 'none' : 'auto',
   }
 }
 
@@ -102,9 +128,15 @@ async function buatScript(input: ShortsInput & { scenes: number }): Promise<Scri
   const kata = maksKataShorts(input.seconds)
   const prompt = [
     `Buat script YouTube Short vertikal berdurasi ${input.seconds} detik dalam bahasa ${input.language} dengan tone ${input.tone}.`,
-    `Topik: ${input.topic}`,
+    input.source === 'script' && input.scriptText
+      ? `Pakai script milik member berikut, rapikan tanda baca dan bagi ke scene tanpa mengubah maksudnya (ringkas bila melebihi durasi): "${input.scriptText}"`
+      : `Topik: ${input.topic}`,
     `Total narasi MAKSIMAL ${kata} kata (1,8 kata/detik; WAJIB selesai sebelum detik terakhir). Bagi menjadi tepat ${input.scenes} scene.`,
     'Tiap scene: narration (1-2 kalimat pendek yang mengalir menyambung dari scene sebelumnya) dan imagePrompt (bahasa Inggris, deskripsi visual adegan untuk gambar 9:16, tanpa teks di gambar).',
+    `Jumlah scene tepat ${input.scenes}.`,
+    input.imageStyle && input.imageStyle !== 'auto'
+      ? `Gaya gambar untuk SEMUA imagePrompt: ${input.imageStyle}. Tulis di setiap imagePrompt.`
+      : 'Gaya gambar: sesuaikan dengan topik (fotorealistis atau ilustrasi yang cocok), konsisten antar scene.',
     'Hook adalah kalimat pembuka yang bikin berhenti scroll (maks 10 kata) dan WAJIB jadi bagian narasi scene pertama.',
     'caption siap posting + hashtags (5-10, dipisah spasi).',
     'Jangan mengarang klaim medis, garansi, 100%, atau superlatif. Bahasa natural, tanpa bullet.',
@@ -197,34 +229,74 @@ async function durasiAudio(file: string): Promise<number> {
   return Number.isFinite(d) && d > 0 ? d : 5
 }
 
-/** SRT per scene: narasi dipecah ±6 kata, durasinya dibagi rata di scene. */
-export function buatSrt(scenes: { narration: string; seconds: number }[]): string {
-  const fmt = (t: number) => {
-    const ms = Math.max(0, Math.round(t * 1000))
-    const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), s = Math.floor((ms % 60000) / 1000)
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${String(ms % 1000).padStart(3, '0')}`
+/** Format waktu ASS: H:MM:SS.cc */
+function assTime(t: number): string {
+  const cs = Math.max(0, Math.round(t * 100))
+  const h = Math.floor(cs / 360000), m = Math.floor((cs % 360000) / 6000), sec = Math.floor((cs % 6000) / 100), c = cs % 100
+  return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}.${String(c).padStart(2, '0')}`
+}
+
+/** Bersihkan teks untuk ASS (tag override `{}` dan baris baru). */
+function assEscape(text: string): string {
+  return text.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * Subtitle ASS dengan sinkronisasi per kata (karaoke) dan gaya ala dashboard:
+ * karaoke / bold / box / neon / classic / none, posisi atas/tengah/bawah.
+ * Waktu tiap kata dibagi proporsional sesuai panjang huruf dalam scene-nya,
+ * jadi sorotan bergerak mengikuti kata yang sedang diucapkan.
+ */
+export function buatAss(
+  scenes: { narration: string; seconds: number }[],
+  style = 'karaoke',
+  position = 'bottom',
+): string {
+  if (style === 'none') return ''
+  const align = position === 'top' ? 8 : position === 'middle' ? 5 : 2
+  const marginV = position === 'top' ? 64 : position === 'middle' ? 0 : 56
+  // Warna ASS = &HAABBGGRR. Kuning #FACC15 -> &H0015CCFA.
+  const preset: Record<string, { size: number; bold: number; primary: string; secondary: string; outline: number; shadow: number; border: number; back: string }> = {
+    karaoke: { size: 34, bold: 1, primary: '&H0015CCFA', secondary: '&H00FFFFFF', outline: 2, shadow: 1, border: 1, back: '&H80000000' },
+    bold: { size: 40, bold: 1, primary: '&H00FFFFFF', secondary: '&H00FFFFFF', outline: 3, shadow: 2, border: 1, back: '&H80000000' },
+    box: { size: 34, bold: 1, primary: '&H00FFFFFF', secondary: '&H00FFFFFF', outline: 0, shadow: 0, border: 3, back: '&HA0000000' },
+    neon: { size: 36, bold: 1, primary: '&H00FFFF00', secondary: '&H00FFFF00', outline: 3, shadow: 3, border: 1, back: '&H80000000' },
+    classic: { size: 26, bold: 0, primary: '&H00FFFFFF', secondary: '&H00FFFFFF', outline: 2, shadow: 1, border: 1, back: '&H80000000' },
   }
+  const st = preset[style] || preset.karaoke
+  const header = [
+    '[Script Info]', 'ScriptType: v4.00+', 'WrapStyle: 1', 'ScaledBorderAndShadow: yes', 'PlayResX: 720', 'PlayResY: 1280', '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: Default,DejaVu Sans,${st.size},${st.primary},${st.secondary},&H00000000,${st.back},${st.bold},0,0,0,100,100,0,0,${st.border},${st.outline},${st.shadow},${align},24,24,${marginV},1`, '',
+    '[Events]', 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+  ]
   let t = 0
-  let n = 0
-  const out: string[] = []
   for (const sc of scenes) {
-    const kata = sc.narration.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
-    const grup: string[] = []
-    for (let i = 0; i < kata.length; i += 6) grup.push(kata.slice(i, i + 6).join(' '))
+    const kata = assEscape(sc.narration).split(' ').filter(Boolean)
+    const grup: string[][] = []
+    for (let i = 0; i < kata.length; i += 3) grup.push(kata.slice(i, i + 3))
     const per = grup.length ? sc.seconds / grup.length : sc.seconds
     for (const g of grup) {
-      n += 1
-      out.push(String(n), `${fmt(t)} --> ${fmt(t + per)}`, g, '')
+      const total = g.reduce((n, w) => n + w.length + 1, 0)
+      let teks = ''
+      for (const w of g) {
+        const cs = Math.max(1, Math.round((per * 100 * (w.length + 1)) / total))
+        teks += `{\\k${cs}}${w} `
+      }
+      header.push(`Dialogue: 0,${assTime(t)},${assTime(t + per)},Default,,0,0,0,,${teks.trim()}`)
       t += per
     }
   }
-  return out.join('\n')
+  return header.join('\n') + '\n'
 }
 
 async function rakitVideo(
   dir: string,
   scenes: { image: string; audio: string; narration: string }[],
+  opts: { width: number; height: number; motion?: string; subStyle: string; subPosition: string; musik?: string | null },
 ): Promise<Buffer> {
+  const W = opts.width, H = opts.height
   const srt: { narration: string; seconds: number }[] = []
   const segs: string[] = []
   for (let i = 0; i < scenes.length; i++) {
@@ -232,14 +304,16 @@ async function rakitVideo(
     srt.push({ narration: scenes[i].narration, seconds: dur })
     const seg = `seg-${i}.mp4`
     const fadeStart = Math.max(0, dur - 0.3)
+    const gerak = opts.motion === 'none'
+      ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`
+      : `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},` +
+        `zoompan=z='min(zoom+0.0009,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=30`
     await exec('ffmpeg', [
       '-hide_banner', '-loglevel', 'error', '-y',
       '-loop', '1', '-i', path.join(dir, scenes[i].image),
       '-i', path.join(dir, scenes[i].audio),
       '-filter_complex',
-      `[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,` +
-      `zoompan=z='min(zoom+0.0009,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=720x1280:fps=30,` +
-      `format=yuv420p,fade=t=in:st=0:d=0.3,fade=t=out:st=${fadeStart.toFixed(2)}:d=0.3[v]`,
+      `[0:v]${gerak},format=yuv420p,fade=t=in:st=0:d=0.3,fade=t=out:st=${fadeStart.toFixed(2)}:d=0.3[v]`,
       '-map', '[v]', '-map', '1:a',
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22',
       '-c:a', 'aac', '-b:a', '160k', '-shortest', path.join(dir, seg),
@@ -247,13 +321,25 @@ async function rakitVideo(
     segs.push(seg)
   }
   fs.writeFileSync(path.join(dir, 'list.txt'), segs.map((s) => `file '${s}'`).join('\n'))
-  fs.writeFileSync(path.join(dir, 'subs.srt'), buatSrt(srt))
   await exec('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', 'list.txt', '-c', 'copy', 'gabung.mp4'], { cwd: dir })
-  await exec('ffmpeg', [
-    '-hide_banner', '-loglevel', 'error', '-y', '-i', 'gabung.mp4',
-    '-vf', "subtitles=subs.srt:force_style='FontName=DejaVu Sans,FontSize=15,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,Alignment=2,MarginV=48'",
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-c:a', 'copy', 'final.mp4',
-  ], { cwd: dir })
+
+  const ass = buatAss(srt, opts.subStyle, opts.subPosition)
+  if (ass) fs.writeFileSync(path.join(dir, 'subs.ass'), ass)
+  const adaMusik = !!opts.musik
+  const args = ['-hide_banner', '-loglevel', 'error', '-y', '-i', 'gabung.mp4']
+  if (adaMusik) args.push('-i', opts.musik!)
+  const vf = ass ? ['-vf', 'ass=subs.ass'] : []
+  if (adaMusik) {
+    args.push(
+      '-filter_complex',
+      '[0:a]asplit=2[voice][sc];[1:a]volume=0.4,aloop=loop=-1:size=2147483647[m];[m][sc]sidechaincompress=threshold=0.05:ratio=6:attack=20:release=400[duck];[voice][duck]amix=inputs=2:duration=first:dropout_transition=2[a]',
+      ...vf, '-map', '0:v', '-map', '[a]',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-c:a', 'aac', '-b:a', '192k', 'final.mp4',
+    )
+  } else {
+    args.push(...vf, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-c:a', 'copy', 'final.mp4')
+  }
+  await exec('ffmpeg', args, { cwd: dir })
   return fs.readFileSync(path.join(dir, 'final.mp4'))
 }
 
@@ -275,6 +361,7 @@ async function proses(id: number): Promise<void> {
         text: script.scenes[i].narration,
         speaker_id: input.voiceId,
         language_code: 'id-id',
+        speed: input.voiceSpeed,
       })
       audio[i] = `audio-${i}.mp3`
       fs.writeFileSync(path.join(dir, audio[i]), buf)
@@ -295,8 +382,28 @@ async function proses(id: number): Promise<void> {
       setJob(id, { progress: 45 + Math.round(25 * (i + 1) / script.scenes.length), stage: `Gambar ${i + 1}/${script.scenes.length}` })
     }
 
+    let musik: string | null = null
+    if (input.music === 'auto') {
+      setJob(id, { stage: 'Membuat musik latar', progress: 72 })
+      try {
+        const buf = await jalankanNexabot('nexabot_music', {
+          prompt: `instrumental background music, ${input.tone}, uplifting, no vocals, loopable`,
+        })
+        musik = 'music.mp3'
+        fs.writeFileSync(path.join(dir, musik), buf)
+      } catch (e) {
+        // Musik hanya pemanis: jangan gagalkan short yang sudah jadi.
+        console.warn('[shorts] musik latar dilewati:', (e as Error)?.message)
+        musik = null
+      }
+    }
+
     setJob(id, { stage: 'Merakit video', progress: 75 })
-    const mp4 = await rakitVideo(dir, script.scenes.map((s, i) => ({ image: images[i], audio: audio[i], narration: s.narration })))
+    const mp4 = await rakitVideo(
+      dir,
+      script.scenes.map((s, i) => ({ image: images[i], audio: audio[i], narration: s.narration })),
+      { width: input.quality === 1080 ? 1080 : 720, height: input.quality === 1080 ? 1920 : 1280, motion: input.motion, subStyle: input.subStyle || 'karaoke', subPosition: input.subPosition || 'bottom', musik },
+    )
     const stored = await storeMedia(mp4, { ext: 'mp4', mimeType: 'video/mp4', prefix: 'shorts' })
     const url = stored.cdnUrl || `${APP_URL}${DISK_FILE_BASE}/${stored.key}`
     setJob(id, { status: 'done', stage: 'Selesai', progress: 100, result_url: url })
