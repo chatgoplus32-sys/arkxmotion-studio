@@ -7,7 +7,7 @@ import { formatRp } from '@/lib/payment'
 import { Wallet, Loader2, RefreshCw } from 'lucide-react'
 
 interface TopupRow { id: number; amount: number; amount_total?: number; status: string; created_at: string }
-interface Checkout { checkout_url?: string; payable_amount?: number; qris_image?: string }
+interface Checkout { checkout_url?: string; payable_amount?: number; qris_image?: string; topupId?: number }
 
 const API = '/api/sml'
 
@@ -19,6 +19,7 @@ export default function SmlTopupPage() {
   const [amount, setAmount] = useState('')
   const [topups, setTopups] = useState<TopupRow[]>([])
   const [checkout, setCheckout] = useState<Checkout | null>(null)
+  const [sukses, setSukses] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -33,6 +34,23 @@ export default function SmlTopupPage() {
 
   useEffect(() => { void muat() }, [muat])
 
+  // Setelah QR tampil, pantau status: begitu pengajuan itu approved, QR
+  // diganti tampilan berhasil (sebelumnya QR tetap muncul walau sudah lunas).
+  useEffect(() => {
+    if (!checkout?.topupId) return
+    const row = topups.find((t) => t.id === checkout.topupId)
+    if (row && row.status === 'approved') {
+      setSukses(row.amount_total || row.amount)
+      setCheckout(null)
+    }
+  }, [topups, checkout])
+
+  useEffect(() => {
+    if (!checkout) return
+    const t = setInterval(() => { void muat() }, 15000)
+    return () => clearInterval(t)
+  }, [checkout, muat])
+
   const ajukan = async () => {
     if (!token || busy) return
     const n = Math.round(Number(amount))
@@ -46,7 +64,7 @@ export default function SmlTopupPage() {
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
-      setCheckout(data?.velianpay || null)
+      setCheckout(data?.velianpay ? { ...data.velianpay, topupId: data?.topup?.id } : null)
       setAmount('')
       await muat()
     } catch (e: any) { setError(e?.message || 'Gagal mengajukan top up') } finally { setBusy(false) }
@@ -76,6 +94,15 @@ export default function SmlTopupPage() {
             {error && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}
           </Section>
 
+          {sukses != null && (
+            <Section title="Top up berhasil" icon={<Wallet className="h-4 w-4" />}>
+              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-center">
+                <p className="text-sm font-black text-emerald-400">✅ Pembayaran diterima</p>
+                <p className="mt-1 text-2xl font-black tabular-nums">{formatRp(sukses)}</p>
+                <p className="mt-1 text-[11px] text-muted-foreground">Saldo ARKX SML sudah bertambah otomatis.</p>
+              </div>
+            </Section>
+          )}
           {checkout && (
             <Section title="Pembayaran" icon={<Wallet className="h-4 w-4" />}>
               <VelianpayCheckoutButton url={checkout.checkout_url} payable={checkout.payable_amount} image={checkout.qris_image} />
