@@ -7,9 +7,9 @@
 // konkurensi N varian bersamaan (pola yang sama dengan
 // server/lib/queueWorker.ts: guard sekali-jalan, jeda awal, setInterval
 // .unref()). N default 2, diatur admin (app_settings / env
-// NEXABOT_BULK_CONCURRENCY), dan dibatasi jumlah akun pool ARKX Nxbot —
+// NEXABOT_BULK_CONCURRENCY), dan dibatasi jumlah akun pool ber-cookie —
 // satu akun hanya menjalankan satu job, jadi paralel nyata =
-// min(N, akun pool). Tiap varian in-flight dilacak di tabel
+// min(N, akun pool ber-cookie). Tiap varian in-flight dilacak di tabel
 // `affiliate_auto_bulk_run_job` (bukan lagi satu set kolom current_* di
 // run, yang saling menimpa begitu 2+ varian jalan bersamaan).
 //
@@ -21,11 +21,15 @@
 //   2. potong wallet (kecuali admin) lewat potongSaldoNexabotServer —
 //      pemotongan yang sama dengan POST /deduct, usage_id disimpan di job
 //      supaya resume bisa me-refund;
-//   3. cek kelayakan kunci server (memberMayUseMasterKey + underDailyCap,
-//      aturan yang sama dengan relay) — tanpa ini, worker bisa memakai
-//      kredensial pool operator untuk member yang tidak berhak;
-//   4. submit ke ARKX Nxbot pool server (submitNexabotOmni — kredensial pool
-//      operator, BUKAN cookie sesi pribadi member yang hanya ada di browser);
+//   3. cek kelayakan sesi cookie server (serverCookieEligible — aturan yang
+//      sama dengan relay jalur cookie) — tanpa ini, worker bisa memakai
+//      sesi Unlimited operator untuk member yang tidak berhak;
+//   4. submit HANYA lewat session cookie akun ARKX Nxbot di pool server
+//      (submitNexabotOmniSession — endpoint web /api/v1/generate, menghormati
+//      paket Unlimited). API key TIDAK pernah jadi fallback: kalau cookie
+//      ditolak/kedaluwarsa, varian gagal + saldo direfund dan admin
+//      memperbarui cookie lewat dashboard. Nilai cookie tidak pernah
+//      dikirim ke browser maupun disimpan di baris run.
 //   5. poll sampai selesai/gagal (maks 20 menit, seperti polling frontend),
 //      lalu unduh hasil dan simpan ke R2/disk (storeMedia), dan tandai varian
 //      `done` dengan result_url yang sama validasinya dengan /complete.
@@ -60,15 +64,16 @@
 //     'failed' supaya tidak menggantung selamanya kalau upstream macet.
 import db from '../db.js'
 import {
-  submitNexabotOmni,
-  fetchNexabotOmniStatus,
-  fetchNexabotOmniDownload,
+  submitNexabotOmniSession,
+  fetchNexabotOmniStatusSession,
+  fetchNexabotOmniDownloadSession,
   validateOmniFlashPayload,
-  nexabotOmniAvailability,
+  nexabotOmniSessionAvailability,
   type NexabotSubmitResult,
   type NexabotStatusResult,
 } from './arkxNexabot.js'
-import { bulkConcurrencyEfektif } from './nexabotQueueSettings.js'
+import { bulkConcurrencyEfektifSession } from './nexabotQueueSettings.js'
+import { serverCookieEligible } from './nexabotAccounts.js'
 import { potongSaldoNexabotServer } from '../routes/nexabotWallet.js'
 import { autoRefundUsage } from './autoRefund.js'
 import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
@@ -80,7 +85,6 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
-import { memberMayUseMasterKey, underDailyCap } from './nexabotMasterKey.js'
 
 /** Jeda antar poll status ARKX Nxbot (frontend memakai backoff 3-15 detik). */
 export const BULK_JEDA_POLL_MS = 15_000
@@ -482,7 +486,8 @@ export interface BulkDeps {
   /** Simpan buffer video ke R2/disk; kembalikan URL publik permanen. */
   simpan: (buf: Buffer, nama: string) => Promise<string>
   ambilMedia: (url: string, label: string) => Promise<{ media?: string; gagal?: string }>
-  /** Kelayakan memakai kredensial pool server (aturan yang sama dengan relay). */
+  /** Kelayakan memakai session cookie server (aturan yang sama dengan relay
+   *  jalur cookie: paket/saldo + batas harian). */
   cekKelayakanKunci: (userId: number) => { ok: boolean; reason: string }
   /** Ada lane ARKX Nxbot bebas? Dipanggil SEBELUM potong saldo — varian tidak
    *  ditagih saat semua lane sibuk. */
@@ -512,18 +517,16 @@ export function buatDepsDefault(): BulkDeps {
       return { ok: true, usageId: hasil.hasil.usageId }
     },
     refund: (usageId) => { autoRefundUsage('nexabot_usage', 'nexabot_balance', usageId) },
-    submit: (payload) => submitNexabotOmni(payload),
-    pollStatus: (taskId, accountId) => fetchNexabotOmniStatus(taskId, accountId),
-    unduh: (taskId, accountId) => fetchNexabotOmniDownload(taskId, accountId),
+    // Session-cookie only: submit/poll/unduh semuanya lewat cookie sesi akun
+    // ARKX Nxbot di pool server. Tidak ada fallback API key pay-as-you-go.
+    submit: (payload) => submitNexabotOmniSession(payload),
+    pollStatus: (taskId, accountId) => fetchNexabotOmniStatusSession(taskId, accountId),
+    unduh: (taskId, accountId) => fetchNexabotOmniDownloadSession(taskId, accountId),
     simpan: simpanHasilDefault,
     ambilMedia: (url, label) => ambilMediaReferensi(url, label),
-    cekKelayakanKunci: (userId) => {
-      const layak = memberMayUseMasterKey(userId)
-      if (!layak.ok) return layak
-      return underDailyCap(userId)
-    },
-    cekKetersediaan: () => nexabotOmniAvailability(),
-    konkurensi: bulkConcurrencyEfektif(),
+    cekKelayakanKunci: (userId) => serverCookieEligible(userId),
+    cekKetersediaan: () => nexabotOmniSessionAvailability(),
+    konkurensi: bulkConcurrencyEfektifSession(),
     tidur: tidurNyata,
     jedaPollMs: BULK_JEDA_POLL_MS,
     maksPollMs: BULK_MAKS_POLL_MS,
@@ -757,7 +760,7 @@ export async function prosesSatuVarianBulk(
       simpanCurrent(runId, { current_usage_id: usageId })
       catatJobBulk(runId, variant.id, { usage_id: usageId })
 
-      // ── Kelayakan kunci server (aturan yang sama dengan relay).
+      // ── Kelayakan sesi cookie server (aturan yang sama dengan relay).
       const layak = deps.cekKelayakanKunci(userId)
       if (!layak.ok) {
         deps.refund(usageId)
@@ -767,7 +770,7 @@ export async function prosesSatuVarianBulk(
       }
     }
 
-    // ── Submit ke ARKX Nxbot pool server.
+    // ── Submit lewat session cookie akun ARKX Nxbot (pool server, cookie-only).
     const prompt = promptKonsistensiAffiliateServer({
       videoPrompt: variant.video_prompt,
       script: variant.script,

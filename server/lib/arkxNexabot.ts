@@ -52,7 +52,7 @@ interface Candidate {
   laneKey: string
 }
 
-function candidates(preferApiKey = false): Candidate[] {
+function candidates(preferApiKey = false, opts: { cookieOnly?: boolean } = {}): Candidate[] {
   const accounts = [...serverAccounts()].sort((a, b) =>
     preferApiKey
       ? Number(!!b.apiKey) - Number(!!a.apiKey)
@@ -60,9 +60,14 @@ function candidates(preferApiKey = false): Candidate[] {
   )
   const out: Candidate[] = []
   for (const account of accounts) {
-    const ordered: Array<['cookie' | 'api-key', string | undefined]> = preferApiKey
-      ? [['api-key', account.apiKey], ['cookie', account.cookie]]
-      : [['cookie', account.cookie], ['api-key', account.apiKey]]
+    // cookieOnly: jalur session-cookie saja (bulk Affiliate Automation) —
+    // kredensial API key tidak pernah dicoba, jadi tidak ada potong kredit
+    // pay-as-you-go diam-diam saat cookie sibuk/ditolak.
+    const ordered: Array<['cookie' | 'api-key', string | undefined]> = opts.cookieOnly
+      ? [['cookie', account.cookie]]
+      : preferApiKey
+        ? [['api-key', account.apiKey], ['cookie', account.cookie]]
+        : [['cookie', account.cookie], ['api-key', account.apiKey]]
     for (const [kind, secret] of ordered) {
       if (!secret) continue
       out.push({
@@ -92,12 +97,14 @@ function headersFor(candidate: Candidate): Record<string, string> {
 export type NexabotUpstreamKind = 'job' | 'gpt_image' | 'image_sync' | 'elevenlabs' | 'voice_clone'
 
 /** Ada akun server yang lane-nya bebas? Dicek sebelum saldo dipotong. */
-export function nexabotAvailability(kind: NexabotUpstreamKind = 'job'):
+export function nexabotAvailability(kind: NexabotUpstreamKind = 'job', opts: { cookieOnly?: boolean } = {}):
   | { ok: true }
   | { ok: false; status: number; code: string; error: string; retryAfterSeconds?: number } {
-  const list = candidates(kind === 'image_sync')
+  const list = candidates(kind === 'image_sync', opts)
   if (list.length === 0) {
-    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo tidak dipotong.' }
+    return opts.cookieOnly
+      ? { ok: false, status: 503, code: 'SESSION_UNAVAILABLE', error: 'Session cookie ARKX Nxbot server belum diatur admin. Saldo tidak dipotong.' }
+      : { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo tidak dipotong.' }
   }
   let retryAfter = Number.POSITIVE_INFINITY
   for (const candidate of list) {
@@ -116,6 +123,12 @@ export function nexabotAvailability(kind: NexabotUpstreamKind = 'job'):
 
 export function nexabotOmniAvailability() {
   return nexabotAvailability('job')
+}
+
+/** Ketersediaan khusus lane session cookie — dipakai worker bulk Affiliate
+ *  Automation yang hanya boleh memakai cookie sesi akun ARKX Nxbot. */
+export function nexabotOmniSessionAvailability() {
+  return nexabotAvailability('job', { cookieOnly: true })
 }
 
 // ── Validasi payload reseller ───────────────────────────────────────────────
@@ -674,10 +687,15 @@ function parseSubmitSuccess(
   }
 }
 
-export async function submitNexabotFeature(validated: ValidatedNexabot): Promise<NexabotSubmitResult> {
-  const list = candidates(validated.kind === 'image_sync')
+export async function submitNexabotFeature(
+  validated: ValidatedNexabot,
+  opts: { cookieOnly?: boolean } = {},
+): Promise<NexabotSubmitResult> {
+  const list = candidates(validated.kind === 'image_sync', opts)
   if (list.length === 0) {
-    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo direfund.' }
+    return opts.cookieOnly
+      ? { ok: false, status: 503, code: 'SESSION_UNAVAILABLE', error: 'Session cookie ARKX Nxbot server belum diatur admin — bulk tidak bisa jalan tanpa fallback API key. Saldo direfund.' }
+      : { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo direfund.' }
   }
   let lastBusyRetry = 15
   let sawBusy = false
@@ -774,8 +792,16 @@ export async function submitNexabotFeature(validated: ValidatedNexabot): Promise
       retryAfterSeconds: lastBusyRetry,
     }
   }
+  if (opts.cookieOnly && sawAuthReject) {
+    return {
+      ok: false, status: 503, code: 'SESSION_COOKIE_REJECTED',
+      error: 'Session cookie ARKX Nxbot ditolak/kedaluwarsa — login ulang di nexabot.id lalu perbarui cookie sesi di Admin. Saldo direfund.',
+    }
+  }
   if (sawAuthReject || sawUnsupported) {
-    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo direfund.' }
+    return opts.cookieOnly
+      ? { ok: false, status: 503, code: 'SESSION_UNAVAILABLE', error: 'Session cookie ARKX Nxbot server tidak tersedia untuk generate ini. Saldo direfund.' }
+      : { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo direfund.' }
   }
   return { ok: false, status: 502, code: 'GENERATE_REJECTED', error: 'Generate ARKX Nxbot ditolak mesin render. Saldo direfund.' }
 }
@@ -784,8 +810,20 @@ export async function submitNexabotOmni(payload: Record<string, unknown>): Promi
   return submitNexabotFeature({ kind: 'job', payload })
 }
 
-function candidateForAccount(accountId: string): Candidate[] {
-  const list = candidates()
+/**
+ * Submit Omni khusus session cookie (bulk Affiliate Automation):
+ * hanya kredensial cookie sesi akun ARKX Nxbot di pool server yang dicoba
+ * (endpoint web /api/v1/generate, menghormati paket Unlimited). API key
+ * tidak pernah dipakai sebagai fallback — kalau semua cookie ditolak,
+ * hasilnya gagal eksplisit supaya antrean me-refund dan admin memperbarui
+ * cookie, bukan diam-diam memotong kredit pay-as-you-go.
+ */
+export async function submitNexabotOmniSession(payload: Record<string, unknown>): Promise<NexabotSubmitResult> {
+  return submitNexabotFeature({ kind: 'job', payload }, { cookieOnly: true })
+}
+
+function candidateForAccount(accountId: string, opts: { cookieOnly?: boolean } = {}): Candidate[] {
+  const list = candidates(false, opts)
   const own = list.filter((c) => c.account.id === accountId)
   return own.length ? [...own, ...list.filter((c) => c.account.id !== accountId)] : list
 }
@@ -800,9 +838,10 @@ export async function fetchNexabotStatus(
   kind: string,
   upstreamTaskId: string,
   accountId: string,
+  opts: { cookieOnly?: boolean } = {},
 ): Promise<NexabotStatusResult> {
   const isGpt = kind === 'gpt_image'
-  for (const candidate of candidateForAccount(accountId)) {
+  for (const candidate of candidateForAccount(accountId, opts)) {
     let response: Response
     let text: string
     try {
@@ -854,14 +893,20 @@ export async function fetchNexabotOmniStatus(upstreamTaskId: string, accountId: 
   return fetchNexabotStatus('job', upstreamTaskId, accountId)
 }
 
+/** Poll status khusus session cookie — pasangan submitNexabotOmniSession. */
+export async function fetchNexabotOmniStatusSession(upstreamTaskId: string, accountId: string) {
+  return fetchNexabotStatus('job', upstreamTaskId, accountId, { cookieOnly: true })
+}
+
 /** Respons unduhan upstream (streaming) untuk diteruskan ke reseller. */
 export async function fetchNexabotDownload(
   kind: string,
   upstreamTaskId: string,
   accountId: string,
   internalPath = '',
+  opts: { cookieOnly?: boolean } = {},
 ): Promise<Response | null> {
-  for (const candidate of candidateForAccount(accountId)) {
+  for (const candidate of candidateForAccount(accountId, opts)) {
     const url = internalPath
       ? `${nexabotBase()}${internalPath.startsWith('/') ? internalPath : `/${internalPath}`}`
       : kind === 'gpt_image'
@@ -888,6 +933,11 @@ export async function fetchNexabotDownload(
 
 export async function fetchNexabotOmniDownload(upstreamTaskId: string, accountId: string) {
   return fetchNexabotDownload('job', upstreamTaskId, accountId)
+}
+
+/** Unduh hasil khusus session cookie — pasangan submitNexabotOmniSession. */
+export async function fetchNexabotOmniDownloadSession(upstreamTaskId: string, accountId: string) {
+  return fetchNexabotDownload('job', upstreamTaskId, accountId, '', { cookieOnly: true })
 }
 
 // ── Daftar / hapus voice ────────────────────────────────────────────────────

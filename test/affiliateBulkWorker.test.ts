@@ -15,11 +15,13 @@ import {
   prosesBulkRun,
   bacaBulkRunUntukKlien,
   durasiVideoAffiliate,
+  buatDepsDefault,
   buatSemaphore,
   BulkRunAktifError,
   type BulkDeps,
   type BulkRunRow,
 } from '../server/lib/affiliateBulkWorker.ts'
+import { submitNexabotOmniSession, nexabotOmniSessionAvailability } from '../server/lib/arkxNexabot.ts'
 import { varianAntrean, promptKonsistensiAffiliate } from '../src/lib/affiliateAuto.ts'
 import { potongSaldoNexabotServer } from '../server/routes/nexabotWallet.ts'
 import { autoRefundUsage } from '../server/lib/autoRefund.ts'
@@ -386,6 +388,7 @@ test('frontend memanggil endpoint bulk server dan punya tombol berhenti', () => 
   assert.ok(halaman.includes('/bulk-start'), 'bulk-start dipanggil')
   assert.ok(halaman.includes('/bulk-stop'), 'bulk-stop dipanggil')
   assert.ok(halaman.includes('Berjalan di server'), 'panel menjelaskan antrean jalan di server')
+  assert.ok(halaman.includes('session cookie ARKX Nxbot'), 'panel menjelaskan sumber generate = session cookie server')
   assert.ok(halaman.includes('hentikanAntrean'), 'tombol berhenti ada')
   // Loop lokal lama sudah tidak ada: tidak ada lagi generateSatuVarian di dalam antrean.
   assert.ok(!halaman.includes('Antrean bulk: semua varian'), 'komentar loop lokal lama terhapus')
@@ -524,6 +527,39 @@ test('resume paralel: 2 job lama di-re-attach tanpa submit/potong ulang', async 
     "SELECT COUNT(*) AS n FROM affiliate_auto_bulk_run_job WHERE run_id = ? AND status = 'done'",
   ).get(run.id) as { n: number }
   assert.equal(jobSelesai.n, 2, 'baris job ditandai selesai')
+})
+
+test('bulk session-cookie only: akun API-key saja TIDAK dipakai sebagai fallback', async () => {
+  // Pool hanya berisi akun API key (tanpa cookie): jalur session harus
+  // menolak SEBELUM jaringan disentuh — bukan diam-diam submit pay-as-you-go.
+  db.prepare(
+    `INSERT INTO app_settings (key, value, updated_at) VALUES ('nexabot_master_accounts', ?, CURRENT_TIMESTAMP)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`,
+  ).run(JSON.stringify([{ id: 'acc-key-only', label: 'Key only', api_key: 'nxb_testkey123456' }]))
+  try {
+    const siap = nexabotOmniSessionAvailability()
+    assert.equal(siap.ok, false)
+    if (!siap.ok) assert.equal(siap.code, 'SESSION_UNAVAILABLE')
+
+    const hasil = await submitNexabotOmniSession({ mode: 't2v', prompt: 'tes', ratio: 2, resolution: 720, duration: 5 })
+    assert.equal(hasil.ok, false)
+    if (!hasil.ok) {
+      assert.equal(hasil.code, 'SESSION_UNAVAILABLE')
+      assert.match(hasil.error, /Session cookie/)
+    }
+
+    // Deps default worker memakai jalur session yang sama persis.
+    const deps = buatDepsDefault()
+    const cek = deps.cekKetersediaan()
+    assert.equal(cek.ok, false)
+
+    // Preflight di route: bulk-start menolak sebelum run dibuat.
+    const route = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
+    assert.ok(route.includes('serverCookieEligible(req.user!.id)'), 'bulk-start preflight eligibility sesi cookie')
+    assert.ok(route.includes('tanpa fallback API key'), 'pesan penolakan menyebut tanpa fallback API key')
+  } finally {
+    db.prepare("DELETE FROM app_settings WHERE key = 'nexabot_master_accounts'").run()
+  }
 })
 
 test('buatSemaphore: pemegang bersamaan tidak pernah melebihi batas', async () => {
