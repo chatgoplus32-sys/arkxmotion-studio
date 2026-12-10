@@ -62,7 +62,7 @@ const toPackageForm = (packages?: NexabotPackage[]): NexabotPackageForm[] =>
     days: String(p.days),
   }))
 
-type PpProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse' | 'kie' | 'dirghi' | 'universeai'
+type PpProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse' | 'kie' | 'dirghi' | 'universeai' | 'sml'
 
 /** Cermin respons `GET /api/admin/provider-pricing` (lib/providerPricing.ts). */
 interface PpEffective {
@@ -124,6 +124,7 @@ const PP_PROVIDERS: { id: PpProviderId; name: string; desc: string; unit: string
   { id: 'kie', name: 'Kie AI', desc: 'Tarif per generate: Motion Control (Kling 2.6/3.0 & Aa2gen) & Edit Gambar Seedream 5.0 (Pro/Flash/Lite)', unit: 'Rp' },
   { id: 'dirghi', name: 'ARKX Drghi', desc: 'Motion Rp1.500 flat; non-Motion tarif kredit × Rp1.000', unit: 'Rp' },
   { id: 'universeai', name: 'ARKX Studio', desc: 'Tarif per combo model|mode|durasi|resolusi', unit: 'Rp' },
+  { id: 'sml', name: 'ARKX SML', desc: 'Tarif per model video (WAN 3.0, Seedance VIP, Happy WAN/Prime)', unit: 'Rp' },
 ]
 
 const PP_FORM_KOSONG: PpFormState = { flat: '', default: '', models: {} }
@@ -137,6 +138,7 @@ const ppFormAwal: Record<PpProviderId, PpFormState> = {
   kie: { ...PP_FORM_KOSONG },
   dirghi: { ...PP_FORM_KOSONG },
   universeai: { ...PP_FORM_KOSONG },
+  sml: { ...PP_FORM_KOSONG },
 }
 
 const ppFormDari = (e?: PpEffective): PpFormState => e
@@ -218,7 +220,7 @@ function ProviderServerKeySection({
   token,
   addToast,
 }: {
-  provider: 'seavi' | 'posbot' | 'clipper' | 'dirghi' | 'universeai'
+  provider: 'seavi' | 'posbot' | 'clipper' | 'dirghi' | 'universeai' | 'sml'
   label: string
   token: string | null
   addToast: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void
@@ -3289,6 +3291,7 @@ export default function AdminSystemSettings() {
         <ProviderServerKeySection provider="clipper" label="Clipper" token={token} addToast={addToast} />
         <ProviderServerKeySection provider="dirghi" label="ARKX Drghi" token={token} addToast={addToast} />
         <ProviderServerKeySection provider="universeai" label="ARKX Studio" token={token} addToast={addToast} />
+        <ProviderServerKeySection provider="sml" label="ARKX SML" token={token} addToast={addToast} />
 
         <MuseCredentialsSection token={token} addToast={addToast} />
 

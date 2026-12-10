@@ -291,6 +291,7 @@ const CLIPPER_BASE = (process.env.CUPLIK_BASE || 'https://cuplik.online/api/v1')
 const KIE_CREDIT_URL = 'https://api.kie.ai/api/v1/chat/credit'
 const DIRGHI_BASE = (process.env.DIRGHI_BASE || 'https://dirghi-studio.web.id').replace(/\/+$/, '')
 const UNIVERSEAI_BASE = (process.env.UNIVERSEAI_BASE || 'https://api.universeai.id/v1').replace(/\/+$/, '')
+const SML_BASE = (process.env.SML_BASE || 'https://api.smlgen1.biz.id/sml-api/v1').replace(/\/+$/, '')
 
 function probeRequest(provider: ServerKeyProvider, kunci: string): { url: string; headers: Record<string, string> } {
   const headers = { Authorization: `Bearer ${kunci}`, Accept: 'application/json' }
@@ -299,6 +300,7 @@ function probeRequest(provider: ServerKeyProvider, kunci: string): { url: string
   if (provider === 'kie') return { url: KIE_CREDIT_URL, headers }
   if (provider === 'dirghi') return { url: `${DIRGHI_BASE}/api/v1/user/balance`, headers }
   if (provider === 'universeai') return { url: `${UNIVERSEAI_BASE}/balance`, headers }
+  if (provider === 'sml') return { url: `${SML_BASE}/balance`, headers: { 'X-SML-Key': kunci, Accept: 'application/json' } }
   return { url: `${SEAVI_BASE}/balance`, headers }
 }
 
@@ -328,6 +330,11 @@ function ringkasanAkun(provider: ServerKeyProvider, raw: any): string | undefine
     if (typeof credits === 'number') bagian.push(`sisa ${credits} kredit ARKX Drghi`)
     if (typeof raw.max_concurrent === 'number') bagian.push(`maks ${raw.max_concurrent} job bersamaan`)
     if (typeof raw.active_jobs === 'number') bagian.push(`${raw.active_jobs} job aktif`)
+  }
+  if (provider === 'sml') {
+    if (typeof raw.balance === 'number') bagian.push(`sisa Rp ${raw.balance.toLocaleString('id-ID')}`)
+    if (raw.label) bagian.push(`akun ${raw.label}`)
+    if (raw.status) bagian.push(String(raw.status))
   }
   if (provider === 'kie') {
     const d = raw?.data && typeof raw.data === 'object' ? raw.data : raw

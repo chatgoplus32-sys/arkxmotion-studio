@@ -748,7 +748,7 @@ router.post('/nexabot/master-accounts/:id/check', authenticateToken, requireAdmi
 // sudah top up, jadi nilainya tidak boleh ikut dalam respons mana pun —
 // termasuk respons admin. Yang boleh dibaca browser hanya statusnya.
 
-for (const provider of ['seavi', 'posbot', 'clipper', 'dirghi', 'universeai'] as ServerKeyProvider[]) {
+for (const provider of ['seavi', 'posbot', 'clipper', 'dirghi', 'universeai', 'sml'] as ServerKeyProvider[]) {
   const label = providerMasterLabel(provider)
   const settingKey = providerSettingKey(provider)
 
