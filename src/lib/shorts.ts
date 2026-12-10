@@ -20,12 +20,30 @@ export interface ShortsScript {
   hashtags: string
 }
 
+export interface ShortsInputPayload {
+  topic?: string
+  seconds?: number
+  voiceId?: string
+  language?: string
+  tone?: string
+  source?: 'topic' | 'script'
+  scriptText?: string
+  scenes?: number
+  imageStyle?: string
+  voiceSpeed?: number
+  subStyle?: string
+  subPosition?: string
+  motion?: 'auto' | 'none'
+  quality?: number
+  music?: 'auto' | 'none'
+}
+
 export interface ShortsJob {
   id: number
   status: 'queued' | 'running' | 'done' | 'failed'
   stage: string
   progress: number
-  input: { topic?: string; seconds?: number; voiceId?: string; language?: string; tone?: string }
+  input: ShortsInputPayload
   script: ShortsScript | null
   result_url: string
   error: string
@@ -35,9 +53,10 @@ export interface ShortsJob {
 
 export interface ShortsCreateResult {
   job: ShortsJob
-  balance: number
+  balance: number | null
   deducted: number
   unlimited: boolean
+  admin?: boolean
 }
 
 function authHeaders(token: string): Record<string, string> {
@@ -62,7 +81,7 @@ export async function listShortsVoices(token: string): Promise<ShortsVoice[]> {
 
 export function createShortsJob(
   token: string,
-  input: { topic: string; seconds: number; voiceId: string; language?: string; tone?: string },
+  input: ShortsInputPayload & { seconds: number; voiceId: string },
 ): Promise<ShortsCreateResult> {
   return req<ShortsCreateResult>(token, '/jobs', { method: 'POST', body: input })
 }

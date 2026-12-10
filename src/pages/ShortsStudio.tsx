@@ -8,9 +8,10 @@ import {
   createShortsJob, downloadShortsVideo, getShortsJob, listShortsJobs, listShortsVoices,
   type ShortsJob, type ShortsVoice,
 } from '@/lib/shorts'
+import { fetchNexabotWallet, type NexabotWallet } from '@/lib/nexabotWallet'
 import {
   Sparkles, Loader2, Download, Play, RefreshCw, History, Video, Mic,
-  Image as ImageIcon, CheckCircle2, AlertTriangle, Wand2, Film,
+  Image as ImageIcon, CheckCircle2, AlertTriangle, Wand2, Film, ShieldCheck,
 } from 'lucide-react'
 
 const DURASI = [15, 30, 45, 60] as const
@@ -35,11 +36,24 @@ function statusBadge(j: ShortsJob) {
 
 export default function ShortsStudioPage() {
   const token = useAuthStore((s) => s.token)
+  const user = useAuthStore((s) => s.user)
+  const isAdmin = user?.role === 'admin'
+  const [wallet, setWallet] = useState<NexabotWallet | null>(null)
   const [topic, setTopic] = useState('')
   const [seconds, setSeconds] = useState<number>(30)
   const [tone, setTone] = useState('edukasi')
   const [language, setLanguage] = useState('Indonesia')
   const [voiceId, setVoiceId] = useState('')
+  const [source, setSource] = useState<'topic' | 'script'>('topic')
+  const [scriptText, setScriptText] = useState('')
+  const [sceneCount, setSceneCount] = useState(6)
+  const [imageStyle, setImageStyle] = useState('auto')
+  const [voiceSpeed, setVoiceSpeed] = useState(1)
+  const [subStyle, setSubStyle] = useState('karaoke')
+  const [subPosition, setSubPosition] = useState('bottom')
+  const [motion, setMotion] = useState<'auto' | 'none'>('auto')
+  const [quality, setQuality] = useState(720)
+  const [music, setMusic] = useState<'auto' | 'none'>('auto')
 
   const [voices, setVoices] = useState<ShortsVoice[]>([])
   const [voicesLoading, setVoicesLoading] = useState(false)
@@ -80,6 +94,12 @@ export default function ShortsStudioPage() {
   }, [token])
 
   useEffect(() => { void muatVoices(); void muatRiwayat() }, [muatVoices, muatRiwayat])
+  useEffect(() => {
+    if (!token) return
+    void fetchNexabotWallet(token).then(setWallet)
+  }, [token])
+  const unlimitedAktif = !!wallet?.unlimited?.active
+  const gratis = isAdmin || unlimitedAktif
   useEffect(() => () => { if (unduhanRef.current) URL.revokeObjectURL(unduhanRef.current.url) }, [])
 
   // Poll job aktif di server sampai selesai/gagal.
@@ -109,16 +129,26 @@ export default function ShortsStudioPage() {
 
   const mulai = async () => {
     if (!token || creating) return
-    if (topic.trim().length < 3) { setError('Tulis ide/topik short dulu (minimal 3 karakter).'); return }
+    if (source === 'topic' && topic.trim().length < 3) { setError('Tulis ide/topik short dulu (minimal 3 karakter).'); return }
+    if (source === 'script' && scriptText.trim().length < 10) { setError('Tempel script sendiri dulu (minimal 10 karakter).'); return }
     if (!voiceId) { setError('Pilih voice ElevenLabs dulu.'); return }
     setCreating(true)
     setError(null)
     setInfo(null)
     setUnduhan(null)
     try {
-      const res = await createShortsJob(token, { topic: topic.trim(), seconds, voiceId, language, tone })
+      const res = await createShortsJob(token, {
+        topic: topic.trim(), seconds, voiceId, language, tone,
+        source, scriptText: source === 'script' ? scriptText.trim() : undefined,
+        scenes: sceneCount, imageStyle, voiceSpeed, subStyle, subPosition, motion, quality, music,
+      })
       setJob(res.job)
-      setInfo(res.unlimited ? 'Paket Unlimited aktif — short ini gratis.' : `${formatRp(res.deducted)} dipotong dari saldo ARKX Nxbot · sisa ${formatRp(res.balance)}.`)
+      if (res.balance != null) setWallet((w) => (w ? { ...w, balance: res.balance! } : w))
+      setInfo(
+        res.admin ? 'Admin · short ini gratis.'
+          : res.unlimited ? 'Paket Unlimited aktif — short ini gratis.'
+            : `${formatRp(res.deducted)} dipotong dari saldo ARKX Nxbot · sisa ${formatRp(res.balance ?? 0)}.`,
+      )
       void muatRiwayat()
     } catch (e: any) {
       setError(e?.message || 'Gagal memulai short')
@@ -167,15 +197,48 @@ export default function ShortsStudioPage() {
         {/* Form */}
         <div className="space-y-4 xl:col-span-5">
           <Section title="01 · Ide & durasi" icon={<Wand2 className="h-4 w-4" />}>
-            <Label htmlFor="shorts-topic">Ide / topik short</Label>
-            <Textarea
-              id="shorts-topic"
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder="mis. 3 kebiasaan kecil yang bikin fokus kerja naik"
-              className="mt-1.5"
-              disabled={creating || !!berjalan}
-            />
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sumber script">
+              {([['topic', 'AI yang menulis'], ['script', 'Script saya sendiri']] as const).map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={source === v}
+                  onClick={() => setSource(v)}
+                  disabled={creating || !!berjalan}
+                  className={`min-h-[36px] rounded-full border px-3 text-xs font-bold transition disabled:opacity-50 ${source === v ? 'border-orange-500 bg-orange-500 text-white' : 'border-border bg-card hover:border-orange-500/60'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {source === 'topic' ? (
+              <>
+                <Label htmlFor="shorts-topic" className="mt-3 block">Short ini tentang apa?</Label>
+                <Textarea
+                  id="shorts-topic"
+                  value={topic}
+                  onChange={(e) => setTopic(e.target.value)}
+                  placeholder="mis. 5 fakta gurita yang kedengaran palsu tapi benar"
+                  className="mt-1.5"
+                  disabled={creating || !!berjalan}
+                />
+                <p className="mt-1 text-right text-[11px] tabular-nums text-muted-foreground">{topic.length}/600</p>
+              </>
+            ) : (
+              <>
+                <Label htmlFor="shorts-script" className="mt-3 block">Script kamu</Label>
+                <Textarea
+                  id="shorts-script"
+                  value={scriptText}
+                  onChange={(e) => setScriptText(e.target.value.slice(0, 4000))}
+                  placeholder="Tempel script/teks yang mau dijadikan short. AI akan membaginya ke scene dan membuat gambar per scene."
+                  className="mt-1.5"
+                  rows={5}
+                  disabled={creating || !!berjalan}
+                />
+                <p className="mt-1 text-right text-[11px] tabular-nums text-muted-foreground">{scriptText.length}/4000</p>
+              </>
+            )}
             <div className="mt-3 grid grid-cols-2 gap-3">
               <div>
                 <Label>Durasi</Label>
@@ -218,6 +281,150 @@ export default function ShortsStudioPage() {
             </div>
           </Section>
 
+          <Section title="Tampilan, subtitle & kualitas" icon={<Film className="h-4 w-4" />}>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="shorts-scenes">Jumlah gambar / scene</Label>
+                <Select
+                  id="shorts-scenes"
+                  className="mt-1.5"
+                  value={String(sceneCount)}
+                  onChange={(e) => setSceneCount(Number(e.target.value))}
+                  options={Array.from({ length: 8 }, (_, i) => ({ value: String(i + 3), label: `${i + 3} gambar` }))}
+                  disabled={creating || !!berjalan}
+                />
+              </div>
+              <div>
+                <Label htmlFor="shorts-style">Gaya gambar</Label>
+                <Select
+                  id="shorts-style"
+                  className="mt-1.5"
+                  value={imageStyle}
+                  onChange={(e) => setImageStyle(e.target.value)}
+                  options={[
+                    { value: 'auto', label: 'Auto (ikut ide)' },
+                    { value: 'cinematic photo', label: 'Sinematik' },
+                    { value: 'realistic photo', label: 'Realistis' },
+                    { value: 'anime illustration', label: 'Anime' },
+                    { value: '3d render', label: '3D Render' },
+                    { value: 'flat vector illustration', label: 'Flat Ilustrasi' },
+                    { value: 'product photography', label: 'Foto Produk' },
+                  ]}
+                  disabled={creating || !!berjalan}
+                />
+              </div>
+              <div className="col-span-2">
+                <Label>Kecepatan voice</Label>
+                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Kecepatan voice">
+                  {[0.9, 1, 1.1, 1.2].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      aria-pressed={voiceSpeed === v}
+                      onClick={() => setVoiceSpeed(v)}
+                      disabled={creating || !!berjalan}
+                      className={`min-h-[36px] rounded-full border px-3 text-xs font-bold tabular-nums transition disabled:opacity-50 ${voiceSpeed === v ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border bg-card hover:border-orange-500/60'}`}
+                    >
+                      {v.toFixed(1)}×
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="col-span-2">
+                <Label>Gaya subtitle</Label>
+                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Gaya subtitle">
+                  {[
+                    { value: 'karaoke', label: 'Karaoke' }, { value: 'bold', label: 'Bold Pop' },
+                    { value: 'box', label: 'Boxed' }, { value: 'neon', label: 'Neon' },
+                    { value: 'classic', label: 'Classic' }, { value: 'none', label: 'Tanpa subtitle' },
+                  ].map((o) => (
+                    <button
+                      key={o.value}
+                      type="button"
+                      aria-pressed={subStyle === o.value}
+                      onClick={() => setSubStyle(o.value)}
+                      disabled={creating || !!berjalan}
+                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${subStyle === o.value ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border bg-card hover:border-orange-500/60'}`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+                {subStyle !== 'none' && (
+                  <>
+                    <Label className="mt-2 block">Posisi subtitle</Label>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Posisi subtitle">
+                      {[{ value: 'top', label: 'Atas' }, { value: 'middle', label: 'Tengah' }, { value: 'bottom', label: 'Bawah' }].map((o) => (
+                        <button
+                          key={o.value}
+                          type="button"
+                          aria-pressed={subPosition === o.value}
+                          onClick={() => setSubPosition(o.value)}
+                          disabled={creating || !!berjalan}
+                          className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${subPosition === o.value ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border bg-card hover:border-orange-500/60'}`}
+                        >
+                          {o.label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+              <div>
+                <Label>Gerakan</Label>
+                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Gerakan kamera">
+                  {[{ value: 'auto', label: 'Auto' }, { value: 'none', label: 'Diam' }].map((o) => (
+                    <button
+                      key={o.value}
+                      type="button"
+                      aria-pressed={motion === o.value}
+                      onClick={() => setMotion(o.value as 'auto' | 'none')}
+                      disabled={creating || !!berjalan}
+                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${motion === o.value ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border bg-card hover:border-orange-500/60'}`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <Label>Kualitas</Label>
+                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Kualitas video">
+                  {[{ value: 720, label: '720p' }, { value: 1080, label: '1080p' }].map((o) => (
+                    <button
+                      key={o.value}
+                      type="button"
+                      aria-pressed={quality === o.value}
+                      onClick={() => setQuality(o.value)}
+                      disabled={creating || !!berjalan}
+                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${quality === o.value ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border bg-card hover:border-orange-500/60'}`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="col-span-2">
+                <Label>Musik latar</Label>
+                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Musik latar">
+                  {[{ value: 'auto', label: 'AI pilih (sesuai script)' }, { value: 'none', label: 'Tanpa musik' }].map((o) => (
+                    <button
+                      key={o.value}
+                      type="button"
+                      aria-pressed={music === o.value}
+                      onClick={() => setMusic(o.value as 'auto' | 'none')}
+                      disabled={creating || !!berjalan}
+                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${music === o.value ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border bg-card hover:border-orange-500/60'}`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1 text-[11px] text-muted-foreground">Musik otomatis mengecil saat suara berbicara (ducking), volume 40%.</p>
+              </div>
+            </div>
+          </Section>
+
           <Section title="02 · Voice & biaya" icon={<Mic className="h-4 w-4" />}>
             {voicesError && (
               <div className="mb-2 flex items-center gap-2 text-xs text-destructive">
@@ -235,13 +442,24 @@ export default function ShortsStudioPage() {
             {!voicesLoading && voiceOptions.length === 0 && !voicesError && (
               <p className="text-sm text-muted-foreground">Belum ada voice tersedia di akun ARKX Nxbot.</p>
             )}
-            <div className="mt-3 rounded-xl border border-border bg-surface/50 p-3 text-sm">
+            <div className={`mt-3 rounded-xl border p-3 text-sm ${gratis ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-border bg-surface/50'}`}>
               <div className="flex items-center justify-between">
                 <span className="font-semibold">Biaya generate</span>
-                <span className="font-black tabular-nums text-orange-400">{formatRp(HARGA_SHORT)}</span>
+                {gratis ? (
+                  <span className="inline-flex items-center gap-1 font-black text-emerald-400">
+                    <ShieldCheck className="h-4 w-4" /> {isAdmin ? 'Gratis · Admin' : 'Gratis (Unlimited)'}
+                  </span>
+                ) : (
+                  <span className="font-black tabular-nums text-orange-400">{formatRp(HARGA_SHORT)}</span>
+                )}
               </div>
               <p className="mt-1 text-[11px] text-muted-foreground">
-                Dipotong dari saldo ARKX Nxbot. Paket Unlimited aktif → gratis. Satu short berjalan per member.
+                {isAdmin
+                  ? 'Admin memakai akun server ARKX Nxbot yang sudah Unlimited.'
+                  : unlimitedAktif
+                    ? `Paket Unlimited aktif s/d ${wallet?.unlimited?.expires_at ? new Date(wallet.unlimited.expires_at.replace(' ', 'T') + 'Z').toLocaleString('id-ID') : 'masa aktif'} — short gratis.`
+                    : `Dipotong dari saldo ARKX Nxbot${wallet ? ` (saldo ${formatRp(wallet.balance)})` : ''}. Paket Unlimited aktif → gratis.`}
+                {' '}Satu short berjalan per akun.
               </p>
             </div>
             <Button onClick={mulai} disabled={creating || !!berjalan || voicesLoading} loading={creating} className="mt-3 min-h-[44px] w-full">

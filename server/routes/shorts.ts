@@ -10,6 +10,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { potongSaldoNexabotServer } from './nexabotWallet.js'
 import { kickShortsJob } from '../lib/shortsWorker.js'
 import { listNexabotVoices } from '../lib/arkxNexabot.js'
+import { isAdminUser } from '../lib/nexabotChargeTicket.js'
 
 const router = Router()
 
@@ -54,34 +55,56 @@ router.post('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
   const voiceId = teks(req.body?.voiceId, 200)
   const language = teks(req.body?.language, 40) || 'Indonesia'
   const tone = teks(req.body?.tone, 40) || 'edukasi'
-  if (topic.length < 3) return res.status(400).json({ error: 'Tulis ide/topik short minimal 3 karakter' })
+  const source = req.body?.source === 'script' ? 'script' : 'topic'
+  const scriptText = teks(req.body?.scriptText, 4000)
+  if (source === 'topic' && topic.length < 3) return res.status(400).json({ error: 'Tulis ide/topik short minimal 3 karakter' })
+  if (source === 'script' && scriptText.length < 10) return res.status(400).json({ error: 'Tempel script sendiri minimal 10 karakter' })
   if (!DURASI.includes(seconds as any)) return res.status(400).json({ error: 'Durasi harus 15, 30, 45, atau 60 detik' })
   if (!voiceId) return res.status(400).json({ error: 'Pilih voice ElevenLabs dulu' })
+  const scenes = Math.min(10, Math.max(3, Math.floor(Number(req.body?.scenes)) || 4))
+  const imageStyle = teks(req.body?.imageStyle, 60) || 'auto'
+  const voiceSpeed = Math.min(1.2, Math.max(0.7, Number(req.body?.voiceSpeed) || 1))
+  const subStyle = ['karaoke', 'bold', 'box', 'neon', 'classic', 'none'].includes(String(req.body?.subStyle)) ? String(req.body?.subStyle) : 'karaoke'
+  const subPosition = ['top', 'middle', 'bottom'].includes(String(req.body?.subPosition)) ? String(req.body?.subPosition) : 'bottom'
+  const motion = req.body?.motion === 'none' ? 'none' : 'auto'
+  const quality = Number(req.body?.quality) === 1080 ? 1080 : 720
+  const music = req.body?.music === 'none' ? 'none' : 'auto'
 
   const aktif = db.prepare("SELECT id FROM shorts_job WHERE user_id = ? AND status IN ('queued','running') LIMIT 1").get(userId)
   if (aktif) return res.status(429).json({ error: 'Masih ada short yang sedang diproses — tunggu selesai dulu' })
 
-  const potong = potongSaldoNexabotServer(userId, 'yt_short', 'shorts')
-  if (potong.ok === false) {
-    return res.status(402).json({
-      error: potong.error,
-      balance: potong.balance,
-      required: potong.required,
-      packages: potong.packages,
-    })
+  // Admin tidak dipotong (sama seperti fitur ARKX Nxbot lain): operatorm emakai
+  // akun server yang sudah Unlimited.
+  const admin = isAdminUser(userId)
+  let usageId: number | null = null
+  let balance: number | null = null
+  let deducted = 0
+  let unlimited = admin
+  if (!admin) {
+    const potong = potongSaldoNexabotServer(userId, 'yt_short', 'shorts')
+    if (potong.ok === false) {
+      return res.status(402).json({
+        error: potong.error,
+        balance: potong.balance,
+        required: potong.required,
+        packages: potong.packages,
+      })
+    }
+    usageId = potong.hasil.usageId
+    balance = potong.hasil.balance
+    deducted = potong.hasil.deducted
+    unlimited = potong.hasil.unlimited
   }
 
   const info = db.prepare(
     'INSERT INTO shorts_job (user_id, input_json, usage_id) VALUES (?, ?, ?)',
-  ).run(userId, JSON.stringify({ topic, seconds, voiceId, language, tone }), potong.hasil.usageId)
+  ).run(userId, JSON.stringify({
+    topic, seconds, voiceId, language, tone, source, scriptText, scenes, imageStyle,
+    voiceSpeed, subStyle, subPosition, motion, quality, music,
+  }), usageId)
   const row = db.prepare('SELECT * FROM shorts_job WHERE id = ?').get(Number(info.lastInsertRowid))
   kickShortsJob(Number(info.lastInsertRowid))
-  res.status(201).json({
-    job: publik(row),
-    balance: potong.hasil.balance,
-    deducted: potong.hasil.deducted,
-    unlimited: potong.hasil.unlimited,
-  })
+  res.status(201).json({ job: publik(row), balance, deducted, unlimited, admin })
 })
 
 router.get('/jobs/:id', authenticateToken, (req: AuthRequest, res: Response) => {
