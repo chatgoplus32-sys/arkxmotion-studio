@@ -467,6 +467,11 @@ html { overflow-x: hidden; }
 .clipfx-word-glow { display: inline-block; animation: clipfx-glow 1.7s ease-in-out infinite; border-radius: 3px; }
 /* Tombol "Jeda animasi" pada Live Preview Clipper. */
 .clip-anim-paused, .clip-anim-paused * { animation-play-state: paused !important; }
+/* Mode "Lambat": semua animasi contoh Clipper dipelankan supaya gerakan
+   kecil (pop, getar, gelombang) sempat terlihat mata. Delay tetap. */
+.clipfx-slow, .clipfx-slow * { animation-duration: 2.8s !important; }
+@keyframes clipfx-char-type { 0% { opacity: 0; } 10%,100% { opacity: 1; } }
+.clipfx-char-type { display: inline-block; animation: clipfx-char-type 2.4s steps(1) infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   .clipfx-pop, .clipfx-rise, .clipfx-bounce, .clipfx-shake, .clipfx-zoom,

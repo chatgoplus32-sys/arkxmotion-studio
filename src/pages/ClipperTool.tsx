@@ -235,10 +235,12 @@ function CandidateCard({
           )}
         </div>
 
-        {/* Trim sederhana: ubah rentang detik kandidat sebelum render. */}
+        {/* Trim sederhana: ubah rentang detik kandidat sebelum render.
+            startSeconds/endSeconds tidak ada di skema resmi API v1, jadi
+            ditandai eksperimental: penyedia bisa mengabaikannya. */}
         {candidate.startSeconds !== undefined && candidate.endSeconds !== undefined && (
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-            <span>Trim:</span>
+            <span>Trim <span className="font-semibold text-warning">(eksperimental)</span>:</span>
             <Input
               type="number"
               min={Math.floor(candidate.startSeconds)}
@@ -442,6 +444,10 @@ export default function ClipperToolPage() {
   const [maxChars, setMaxChars] = useState(0)
   const [baseOpacity, setBaseOpacity] = useState(1)
   const [animPaused, setAnimPaused] = useState(false)
+  // Gerakan kecil (pop/getar/gelombang) cepat sekali; mode lambat mempermudah
+  // membandingkan animasi sebelum render.
+  const [previewSlow, setPreviewSlow] = useState(false)
+  const [fontSample, setFontSample] = useState('ARKX 123')
   const [sortByScore, setSortByScore] = useState(true)
   const [planSourceUrl, setPlanSourceUrl] = useState('')
 
@@ -1066,6 +1072,14 @@ export default function ClipperToolPage() {
                     </button>
                   ))}
                 </div>
+                <Input
+                  value={fontSample}
+                  onChange={(e) => setFontSample(e.target.value.slice(0, 24))}
+                  placeholder="Contoh teks font…"
+                  className="mt-2"
+                  disabled={analyzing}
+                  aria-label="Contoh teks untuk galeri font"
+                />
                 <div className="mt-2 grid grid-cols-2 gap-2" role="group" aria-label="Pilihan font">
                   {CAPTION_FONTS
                     .filter((f) => (fontCat === 'Semua' || (f.cats as string[]).includes(fontCat)) && `${f.label} ${f.value}`.toLowerCase().includes(fontQuery.trim().toLowerCase()))
@@ -1083,7 +1097,7 @@ export default function ClipperToolPage() {
                           className={`relative rounded-xl border p-2.5 text-left transition disabled:opacity-50 ${on ? 'border-orange-500 ring-2 ring-orange-500/50 bg-orange-500/10' : 'border-border bg-card hover:border-orange-500/60'}`}
                         >
                           {on && <span className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-orange-500 text-[10px] font-black text-white" aria-hidden="true">✓</span>}
-                          <span className="block truncate text-lg leading-tight text-white" style={{ fontFamily: FONT_STACKS[f.value], fontWeight: f.cats.includes('Tebal') ? 800 : 600 }}>ARKX 123</span>
+                          <span className="block truncate text-lg leading-tight text-white" style={{ fontFamily: FONT_STACKS[f.value], fontWeight: f.cats.includes('Tebal') ? 800 : 600 }}>{fontSample || 'ARKX 123'}</span>
                           <span className={`mt-0.5 block text-[11px] ${on ? 'font-semibold text-orange-300' : 'text-muted-foreground'}`}>{f.label} · {f.cats[0]}</span>
                         </button>
                       )
@@ -1652,7 +1666,7 @@ export default function ClipperToolPage() {
                     />
                   </div>
                 )}
-                <div className={animPaused ? 'clip-anim-paused' : ''}>
+                <div className={`${animPaused ? 'clip-anim-paused' : ''} ${previewSlow ? 'clipfx-slow' : ''}`}>
                 <ClipperPhonePreview
                   aspect={aspect}
                   layout={framing}
@@ -1687,6 +1701,9 @@ export default function ClipperToolPage() {
                 <div className="mt-2 flex flex-wrap justify-center gap-2">
                   <Button size="sm" variant="outline" onClick={() => setAnimPaused((v) => !v)} aria-pressed={animPaused} className="min-h-[38px] rounded-full">
                     {animPaused ? '▶ Putar animasi' : '⏸ Jeda animasi'}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setPreviewSlow((v) => !v)} aria-pressed={previewSlow} className="min-h-[38px] rounded-full">
+                    {previewSlow ? '🐇 Normal' : '🐢 Lambat'}
                   </Button>
                   {planReady && previewCandidate && (
                     <Button
