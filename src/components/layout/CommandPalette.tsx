@@ -60,7 +60,6 @@ const COMMANDS: CmdItem[] = [
   { id: 'arkx-health', label: 'ARKX Animasi', keywords: ['health','animasi','kesehatan','video'], route: '/generate/arkx-health', icon: HeartPulse, group: 'Generate', proOnly: true },
   { id: 'dracin', label: 'Drama Cina', keywords: ['dracin','drama cina','cina','drama'], route: '/generate/dracin', icon: Drama, group: 'Generate', proOnly: true },
   { id: 'affiliate-automation', label: 'ARKX Affiliate Automation', keywords: ['affiliate','produk','campaign','shopee','tokopedia','tiktok','video promosi'], route: '/generate/affiliate-automation', icon: Megaphone, group: 'Generate', proOnly: true },
-  { id: 'topup-createpulse', label: 'Top Up CreatePulse', keywords: ['topup','createpulse','saldo'], route: '/topup/createpulse', icon: CreditCard, group: 'Top Up' },
   { id: 'topup-nexabot', label: 'Top Up ARKX Nxbot', keywords: ['topup','nexabot','saldo'], route: '/topup/nexabot', icon: Wallet, group: 'Top Up' },
   { id: 'topup-seavi', label: 'Top Up ARKX SV labs', keywords: ['topup','seavi','token','saldo'], route: '/topup/seavi', icon: Coins, group: 'Top Up' },
   { id: 'topup-posbot', label: 'Top Up ARKX PSbot', keywords: ['topup','posbot','saldo'], route: '/topup/posbot', icon: CreditCard, group: 'Top Up' },
