@@ -94,6 +94,84 @@ export function maksKataScriptAffiliate(durasiDetik: number): number {
   return Math.round((33 * durasiVideoAffiliate(durasiDetik)) / 15)
 }
 
+/** Struktur beat narasi untuk satu durasi video (detik): hook → inti → CTA. */
+function beatNarasi(durasiDetik: number): string {
+  const d = durasiVideoAffiliate(durasiDetik)
+  if (d === 5) return '0-1,5 dtk hook, 1,5-4 dtk inti pesan, 4-5 dtk CTA singkat'
+  if (d === 10) return '0-2 dtk hook, 2-7 dtk inti/cerita, 7-10 dtk CTA'
+  return '0-3 dtk hook, 3-11 dtk inti/cerita, 11-15 dtk CTA'
+}
+
+/** Panduan gaya narasi per "model" konten (UGC, Demo, Review, …). */
+const PANDUAN_NARASI: Record<string, string> = {
+  'UGC Product': 'Narasi orang pertama seperti pengguna asli yang merekam sendiri: bahasa sehari-hari, jujur, menyebut pengalaman memakai produk di tangan. Bukan iklan formal.',
+  'Product Demo': 'Peragakan produk langkah demi langkah (pegang → pakai → hasil terlihat), sebut fitur konkret dari data produk, tanpa klaim berlebihan.',
+  'Product Review': 'Review jujur ala kreator: kesan pertama, plus-minus yang masuk akal dari data produk, lalu rekomendasi untuk siapa produk ini cocok.',
+  'Unboxing': 'Mulai dari paket dibuka, reaksi pertama melihat produk, sentuhan detail kemasan, lalu kesan pemakaian pertama.',
+  'Listicle': 'Sebut 2-3 alasan/poin cepat yang jelas berbeda, masing-masing satu kalimat pendek, diakhiri CTA.',
+  'Comparison': 'Bandingkan "cara lama" vs produk ini secara adil: masalah umum, lalu kenapa produk ini masuk akal. Tanpa menjelekkan merek lain.',
+  'Problem Solution': 'Mulai dari masalah sehari-hari yang relatable, tunjukkan produk sebagai solusinya, tutup dengan hasil yang wajar.',
+  'Storytelling': 'Cerita mini: situasi → konflik kecil → produk muncul sebagai bagian cerita → akhir menyenangkan → CTA.',
+}
+
+/**
+ * Panduan prompt untuk menulis script/narasi affiliate yang MENGALIR dan pas
+ * dengan durasi video (per generate 15 detik secara bawaan). Dipakai halaman
+ * Affiliate Automation sebelum memanggil AI penulis script.
+ */
+export function panduanNarasiAffiliate(style: string, durasiDetik: number): string {
+  const d = durasiVideoAffiliate(durasiDetik)
+  const kata = maksKataScriptAffiliate(d)
+  const gaya = PANDUAN_NARASI[style] || 'Narasi natural sesuai gaya konten, mengalir, tanpa klaim berlebihan.'
+  return [
+    `DURASI: video ${d} detik. Script voiceover maksimal ${kata} kata (≈2,2 kata/detik) dan harus mengalir sebagai SATU narasi siap baca, bukan potongan bullet.`,
+    `STRUKTUR ${d} DETIK: ${beatNarasi(d)}. Frasa antar beat harus nyambung (ada jembatan kalimat), tidak melompat topik.`,
+    `GAYA "${style}": ${gaya}`,
+    'Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau").',
+  ].join('\n')
+}
+
+/** Aturan anti-overclaim yang ditempel ke prompt saat fitur diaktifkan. */
+export function aturanAntiOverclaim(): string {
+  return [
+    'ATURAN ANTI OVERCLAIM (wajib dipatuhi):',
+    '1. DILARANG klaim medis/garansi yang tidak tertulis di data produk: menyembuhkan, mengobati, sembuh, pasti ampuh, tanpa efek samping.',
+    '2. DILARANG superlatif absolut: 100%, dijamin, terbaik, nomor 1, termurah, tercepat, satu-satunya.',
+    '3. DILARANG mengarang testimoni, rating, jumlah pembeli, sertifikasi (BPOM/FDA), diskon, atau garansi.',
+    '4. Gunakan bahasa berhati-hati: "membantu", "dirancang untuk", "cocok untuk", "bisa jadi pilihan".',
+    '5. Hasil harus realistis: tanpa janji instan (langsung kurus/putih/sembuh) dan tanpa menakut-nakuti berlebihan.',
+  ].join(' ')
+}
+
+/** Pola klaim berlebihan (label tampilan + regex) untuk menandai varian. */
+const POLA_OVERCLAIM: { label: string; re: RegExp }[] = [
+  { label: '100%', re: /\b100(?:\s?%|\s?persen)/gi },
+  { label: 'dijamin/garansi', re: /\b(dijamin|terjamin|garansi|jaminan)\b/gi },
+  { label: 'janji pasti', re: /\bpasti\s+(sembuh|kurus|putih|berhasil|cocok|aman|harga)\b/gi },
+  { label: 'klaim medis', re: /\b(menyembuhkan|mengobati|sembuh|obat|penawar)\b/gi },
+  { label: 'tanpa risiko', re: /\b(tanpa\s+efek\s+samping|tanpa\s+risiko|0\s+risiko)\b/gi },
+  { label: 'superlatif', re: /\b(terbaik|nomor\s?1|no\.?\s?1|tercepat|termurah|terbesar|satu-satunya|paling\s+\w+)\b/gi },
+  { label: 'klaim instan', re: /\b(instan|seketika|langsung\s+(sembuh|kurus|putih|cerah))\b/gi },
+  { label: 'izin/sertifikat', re: /\b(bpom|fda|tersertifikasi|bersertifikat)\b/gi },
+  { label: 'diskon karangan', re: /\b(diskon\s+\d+\s?%|gratis\s+ongkir|harga\s+termurah)\b/gi },
+]
+
+/**
+ * Deteksi klaim berlebihan di hook/script/caption. Mengembalikan label
+ * unik (mis. ['100%', 'klaim medis']) untuk ditampilkan sebagai peringatan.
+ * Tidak memblokir apa pun: member tetap bisa mengedit sendiri.
+ */
+export function deteksiOverclaim(...teks: (string | null | undefined)[]): string[] {
+  const isi = teks.filter(Boolean).join(' \n ')
+  if (!isi) return []
+  const hasil: string[] = []
+  for (const { label, re } of POLA_OVERCLAIM) {
+    re.lastIndex = 0
+    if (re.test(isi)) hasil.push(label)
+  }
+  return hasil
+}
+
 /** Parse datetime SQLite (YYYY-MM-DD HH:MM:SS, UTC) jadi epoch ms. */
 function parseWaktuDb(waktu?: string): number | null {
   if (!waktu) return null
