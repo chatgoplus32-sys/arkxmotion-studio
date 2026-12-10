@@ -5,7 +5,7 @@ import { Section, Button, Badge, Input, Label, Select, ProgressBar, EmptyState, 
 import { useAuthStore } from '@/stores/authStore'
 import { formatRp } from '@/lib/payment'
 import {
-  createShortsJob, downloadShortsVideo, getShortsJob, listShortsJobs, listShortsVoices, jumlahGambarUntukDurasi,
+  createShortsJob, downloadShortsVideo, getShortsJob, listShortsJobs, listShortsVoices, jumlahGambarUntukDurasi, SHORTS_COMING_SOON,
   type ShortsJob, type ShortsVoice,
 } from '@/lib/shorts'
 import { fetchNexabotWallet, type NexabotWallet } from '@/lib/nexabotWallet'
@@ -208,6 +208,34 @@ export default function ShortsStudioPage() {
   }
 
   const berjalan = job && (job.status === 'queued' || job.status === 'running')
+
+  if (SHORTS_COMING_SOON) {
+    return (
+      <PageContent>
+        <PageHeader
+          eyebrow="ARKX NXBOT"
+          title="Shorts"
+          highlight="Studio"
+          desc="Generator YouTube Short 9:16: script AI, voice-over ElevenLabs, gambar/video per scene, subtitle, dan video jadi."
+        />
+        <Section title="Coming Soon" icon={<Film className="h-4 w-4" />}>
+          <div className="flex flex-col items-center gap-3 py-8 text-center">
+            <Badge variant="warning" className="text-xs">Coming Soon</Badge>
+            <h2 className="text-lg font-black">Shorts Studio segera hadir</h2>
+            <p className="max-w-md text-sm text-muted-foreground">
+              Menunggu API resmi NEXABOT untuk YT Short Generator supaya hasilnya sama persis dengan dashboard mereka.
+              Untuk sekarang, pakai fitur ARKX Nxbot yang sudah tersedia atau dashboard NEXABOT langsung.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Link to="/generate/affiliate-automation"><Button variant="outline" size="sm" className="min-h-[40px]">ARKX Affiliate Automation</Button></Link>
+              <Link to="/generate/motion"><Button variant="outline" size="sm" className="min-h-[40px]">Motion Control</Button></Link>
+              <Link to="/generate/image-to-video"><Button variant="outline" size="sm" className="min-h-[40px]">Image to Video</Button></Link>
+            </div>
+          </div>
+        </Section>
+      </PageContent>
+    )
+  }
 
   return (
     <PageContent>
