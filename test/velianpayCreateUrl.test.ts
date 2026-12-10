@@ -17,7 +17,7 @@ process.env.VELIANPAY_BASE_URL = 'https://velianpay.test'
 
 const realFetch = globalThis.fetch
 const { default: db } = await import('../server/db.js')
-const { createVelianpayPayment } = await import('../server/lib/velianpay.js')
+const { createVelianpayPayment, isPaidStatus } = await import('../server/lib/velianpay.js')
 
 // Data API dikendalikan per-tes lewat `apiData`; URL endpoint tak relevan.
 let apiData: Record<string, unknown> = {}
@@ -92,4 +92,15 @@ test('fallback qris_image_url juga divalidasi', async () => {
   assert.ok(r)
   assert.equal(r!.qris_image, '')
   assert.equal(payRow('ref-fallback').qris_image, '')
+})
+
+
+test('isPaidStatus: status lunas resmi, sinonim, dan paid_at', () => {
+  for (const status of ['paid', 'PAID', 'success', 'settled', 'completed', 'capture']) {
+    assert.equal(isPaidStatus({ status }), true, `status ${status} harus lunas`)
+  }
+  assert.equal(isPaidStatus({ status: 'pending', paid_at: '2026-12-10T11:40:00Z' }), true, 'paid_at terisi = lunas')
+  assert.equal(isPaidStatus({ status: 'pending', paid_at: null }), false)
+  assert.equal(isPaidStatus({ status: 'expired' }), false)
+  assert.equal(isPaidStatus(null), false)
 })

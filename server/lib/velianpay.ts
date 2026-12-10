@@ -139,8 +139,21 @@ export async function createVelianpayPayment(opts: {
   }
 }
 
-/** Status yang dianggap lunas oleh penyedia — dipakai untuk menandai bayar. */
-export const PAID_STATUSES = new Set(['paid'])
+/** Status yang dianggap lunas oleh penyedia. `paid` adalah yang resmi;
+ *  sinonim lain disiapkan karena API bisa mengganti istilah (success/
+ *  settled/completed) tanpa kita tahu. */
+export const PAID_STATUSES = new Set(['paid', 'success', 'settled', 'completed', 'capture'])
+
+/**
+ * Apakah respons order menyatakan lunas. `paid_at` ikut diperiksa: order
+ * yang sudah dibayar tetapi statusnya masih pending/istilah lain tetap
+ * dianggap lunas (audit 10 Des 2026).
+ */
+export function isPaidStatus(d: any): boolean {
+  if (!d) return false
+  if (d.paid_at) return true
+  return PAID_STATUSES.has(String(d.status || '').toLowerCase())
+}
 /** Status terminal (checkout ditutup penyedia). */
 export const CLOSED_STATUSES = new Set(['expired', 'failed', 'cancelled', 'canceled'])
 
@@ -206,7 +219,7 @@ export async function pollVelianpayPayments(): Promise<VelianpayPollResult> {
     db.prepare('UPDATE velianpay_payment SET updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(m.id)
     if (!st) continue
 
-    if (PAID_STATUSES.has(st)) {
+    if (isPaidStatus(d)) {
       // Simpan bukti lunas sebelum kredit; kegagalan kredit tetap bisa direkonsiliasi tanpa memanggil provider lagi.
       db.prepare('UPDATE velianpay_payment SET paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP) WHERE id = ?').run(m.id)
       try {
@@ -236,6 +249,68 @@ export async function pollVelianpayPayments(): Promise<VelianpayPollResult> {
   return result
 }
 
+export interface VelianpayLateResult {
+  checked: number
+  late: number
+  approved: number
+}
+
+/**
+ * Rekonsiliasi pembayaran yang lunas SETELAH checkout ditutup/expired.
+ *
+ * Kenapa perlu: poller utama hanya memeriksa baris berstatus `pending`. Kalau
+ * member membayar mendekati kedaluwarsa (atau webhook/provider terlambat),
+ * baris sudah ditandai `expired` dan pembayaran lunasnya tidak pernah dilihat
+ * lagi — uang masuk, saldo tidak. Fungsi ini memeriksa ulang baris yang baru
+ * expired (<= 72 jam): bila VelianPay menyatakan lunas, pengajuan disetujui
+ * otomatis; kalau pengajuannya sudah tidak pending, admin dinotifikasi untuk
+ * rekonsiliasi manual dan barisnya ditandai `paid_late` (tidak hilang).
+ *
+ * Dijalankan terpisah dari poller 2 menit (tiap 30 menit) supaya tidak
+ * menambah panggilan API untuk baris lama. Mengembalikan ringkasan.
+ */
+export async function pollVelianpayLatePayments(): Promise<VelianpayLateResult> {
+  const result: VelianpayLateResult = { checked: 0, late: 0, approved: 0 }
+  if (!velianpayReady()) return result
+  const rows = db.prepare(
+    `SELECT * FROM velianpay_payment
+      WHERE status IN ('expired', 'failed', 'cancelled', 'canceled')
+        AND created_at >= datetime('now', '-72 hours')
+      ORDER BY id DESC LIMIT 10`,
+  ).all() as Array<{ id: number; order_id: string; ref_table: string; ref_id: number; payable_amount: number }>
+
+  for (const m of rows) {
+    result.checked++
+    const d = await velianpayStatus(m.order_id)
+    if (!isPaidStatus(d)) continue
+    result.late++
+    const amount = Number(m.payable_amount) || 0
+    const r = approveTopupRef(m.ref_table, m.ref_id, amount, {
+      source: 'velianpay',
+      from: 'velianpay-late',
+      subject: m.order_id,
+    })
+    const ok = ['auto_approved', 'auto_activated', 'already_approved'].includes(r.action)
+    if (ok) result.approved++
+    db.prepare(
+      "UPDATE velianpay_payment SET status = ?, paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+    ).run(ok ? 'paid' : 'paid_late', m.id)
+    if (!ok) {
+      try {
+        db.prepare("INSERT INTO notifications (title, message, type, target) VALUES (?, ?, 'warning', 'admins')").run(
+          'Pembayaran VelianPay lunas setelah checkout ditutup',
+          `Order ${m.order_id} (${m.ref_table} #${m.ref_id}, Rp ${amount.toLocaleString('id-ID')}) LUNAS di VelianPay tetapi pengajuannya tidak lagi pending (${r.action}: ${r.detail}). Perlu rekonsiliasi manual.`,
+        )
+      } catch { /* notifikasi gagal tidak boleh menggagalkan poller */ }
+      logPaymentVerify({
+        source: 'velianpay', refTable: m.ref_table, refId: m.ref_id, amount,
+        action: 'late_paid_unreconciled', detail: `${r.action}: ${r.detail}`,
+      })
+    }
+  }
+  return result
+}
+
 /** Poller internal tiap 2 menit — dipanggil dari server/index.ts. */
 export function startVelianpayPoller(): () => void {
   if (!velianpayReady()) {
@@ -247,5 +322,10 @@ export function startVelianpayPoller(): () => void {
     pollVelianpayPayments().catch((e) => console.warn('[velianpay] poll gagal:', e))
   }, 2 * 60 * 1000)
   timer.unref?.()
-  return () => clearInterval(timer)
+  // Baris yang telanjur expired tapi ternyata dibayar: cek tiap 30 menit.
+  const lateTimer = setInterval(() => {
+    pollVelianpayLatePayments().catch((e) => console.warn('[velianpay] late poll gagal:', e))
+  }, 30 * 60 * 1000)
+  lateTimer.unref?.()
+  return () => { clearInterval(timer); clearInterval(lateTimer) }
 }

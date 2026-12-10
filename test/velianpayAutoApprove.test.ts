@@ -38,7 +38,7 @@ process.env.JWT_SECRET = 'test-only-admin-topup'
 const { default: db } = await import('../server/db.js')
 const { QRIS_TABLES, approveTopupRef, nextUniqueCode } = await import('../server/lib/qrisPayment.js')
 const adminTopupRoutes = (await import('../server/routes/adminTopup.js')).default
-const { pollVelianpayPayments } = await import('../server/lib/velianpay.js')
+const { pollVelianpayPayments, pollVelianpayLatePayments } = await import('../server/lib/velianpay.js')
 
 // VelianPay selalu menjawab "lunas" — tes ini soal EFEK approve, bukan
 // soal parsing response provider.
@@ -177,6 +177,7 @@ const SEED_EXTRA: Record<string, Record<string, string | number>> = {
   clipper_topup: { amount: 15000, kind: 'balance' },
   kie_topup: { amount: 36000 },
   dirghi_topup: { amount: 41000 },
+  universeai_topup: { amount: 55000 },
   arkx_api_topup: { amount: 150000 },
   membership_payments: { amount: 250000 },
   pro_payments: { amount: 150000 },
@@ -511,4 +512,23 @@ test('kode unik habis → gagal keras, bukan amount_total duplikat diam-diam', (
   } finally {
     db.prepare('DELETE FROM createpulse_topup WHERE user_id = ? AND amount = ?').run(userId, amount)
   }
+})
+
+
+test('pembayaran lunas SETELAH checkout expired tetap disetujui otomatis (tidak hilang)', async () => {
+  const userId = 990001
+  seedUser(userId)
+  const seeded = seedVelianpayPending('createpulse_topup', userId, SEED_EXTRA.createpulse_topup)
+  // Provider menutup checkout lebih dulu; pembayaran member baru tercatat sesudahnya.
+  db.prepare("UPDATE velianpay_payment SET status = 'expired', created_at = datetime('now', '-1 hour') WHERE order_id = ?")
+    .run(seeded.orderId)
+  const saldo0 = balanceOf('createpulse_balance', userId)
+  const r = await pollVelianpayLatePayments()
+  assert.ok(r.late >= 1, 'pembayaran telat harus terdeteksi')
+  assert.ok(r.approved >= 1, 'pembayaran telat harus disetujui otomatis')
+  const row = db.prepare('SELECT status FROM createpulse_topup WHERE id = ?').get(seeded.rowId) as { status: string }
+  assert.equal(row.status, 'approved')
+  assert.equal(balanceOf('createpulse_balance', userId), saldo0 + seeded.payable, 'saldo tetap masuk walau checkout sudah expired')
+  const pay = db.prepare('SELECT status FROM velianpay_payment WHERE order_id = ?').get(seeded.orderId) as { status: string }
+  assert.equal(pay.status, 'paid')
 })
