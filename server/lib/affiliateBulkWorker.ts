@@ -21,7 +21,8 @@
 //   2. potong wallet (kecuali admin) lewat potongSaldoNexabotServer —
 //      pemotongan yang sama dengan POST /deduct, usage_id disimpan di job
 //      supaya resume bisa me-refund;
-//   3. cek kelayakan kunci server (memberMayUseMasterKey + underDailyCap,
+//   3. cek kelayakan kunci server (kelayakanBulkAffiliate: Paket Unlimited
+//      aktif + jalur sesi cookie bila mode cookie saja aktif + underDailyCap,
 //      aturan yang sama dengan relay) — tanpa ini, worker bisa memakai
 //      kredensial pool operator untuk member yang tidak berhak;
 //   4. submit ke ARKX Nxbot pool server (submitNexabotOmni — kredensial pool
@@ -80,7 +81,11 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
-import { memberMayUseMasterKey, underDailyCap } from './nexabotMasterKey.js'
+import { hasActiveUnlimited, type Kelayakan } from './nexabotMasterKey.js'
+import { serverCookieEligible, serverCredentialEligibility } from './nexabotAccounts.js'
+import { cookieOnlyActive } from './nexabotCookiePool.js'
+import { walletUserIdFor } from './effectiveWallet.js'
+import { recordUpstreamUsageServer } from './nexabotUpstreamUsage.js'
 
 /** Jeda antar poll status ARKX Nxbot (frontend memakai backoff 3-15 detik). */
 export const BULK_JEDA_POLL_MS = 15_000
@@ -484,6 +489,11 @@ export interface BulkDeps {
   ambilMedia: (url: string, label: string) => Promise<{ media?: string; gagal?: string }>
   /** Kelayakan memakai kredensial pool server (aturan yang sama dengan relay). */
   cekKelayakanKunci: (userId: number) => { ok: boolean; reason: string }
+  /**
+   * Catat job yang sudah diterima upstream ke `nexabot_upstream_usage`
+   * (laporan admin + batas harian). Opsional supaya stub test lama tetap jalan.
+   */
+  catatPemakaian?: (userId: number, submit: Extract<NexabotSubmitResult, { ok: true }>) => void
   /** Ada lane ARKX Nxbot bebas? Dipanggil SEBELUM potong saldo — varian tidak
    *  ditagih saat semua lane sibuk. */
   cekKetersediaan: () => { ok: boolean; retryAfterSeconds?: number }
@@ -493,6 +503,40 @@ export interface BulkDeps {
   tidur: (ms: number) => Promise<void>
   jedaPollMs: number
   maksPollMs: number
+}
+
+/**
+ * Kelayakan antrean bulk Affiliate Automation memakai kredensial pool server.
+ *
+ * Affiliate Automation dijual sebagai fitur Paket Unlimited: generate lewat
+ * akun server HANYA untuk member dengan Paket Unlimited aktif (dibaca dari
+ * wallet penanggung — akun add-on mode 'parent' memakai paket akun utama).
+ * Admin lolos (kredensial server miliknya sendiri). Selain itu aturan relay
+ * tetap berlaku: jalur sesi cookie bila mode cookie saja aktif
+ * (`serverCookieEligible`), kalau tidak `serverCredentialEligibility`; keduanya
+ * sudah memeriksa batas harian.
+ */
+export function kelayakanBulkAffiliate(userId: number): Kelayakan {
+  if (isAdminUser(userId)) return { ok: true, reason: 'Admin — kredensial server miliknya sendiri' }
+  if (!hasActiveUnlimited(walletUserIdFor(userId))) {
+    return {
+      ok: false,
+      reason: 'Generate Affiliate Automation lewat server hanya untuk member dengan Paket Unlimited aktif. Saldo direfund.',
+    }
+  }
+  return cookieOnlyActive() ? serverCookieEligible(userId) : serverCredentialEligibility(userId)
+}
+
+function catatPemakaianDefault(userId: number, submit: Extract<NexabotSubmitResult, { ok: true }>): void {
+  if (!submit.credentialKind || !submit.credentialFingerprint) return
+  recordUpstreamUsageServer({
+    userId,
+    route: 'affiliate-bulk',
+    statusCode: 200,
+    credentialKind: submit.credentialKind,
+    credentialFingerprint: submit.credentialFingerprint,
+    credentialSource: 'master',
+  })
 }
 
 async function simpanHasilDefault(buf: Buffer, _nama: string): Promise<string> {
@@ -517,11 +561,8 @@ export function buatDepsDefault(): BulkDeps {
     unduh: (taskId, accountId) => fetchNexabotOmniDownload(taskId, accountId),
     simpan: simpanHasilDefault,
     ambilMedia: (url, label) => ambilMediaReferensi(url, label),
-    cekKelayakanKunci: (userId) => {
-      const layak = memberMayUseMasterKey(userId)
-      if (!layak.ok) return layak
-      return underDailyCap(userId)
-    },
+    cekKelayakanKunci: (userId) => kelayakanBulkAffiliate(userId),
+    catatPemakaian: catatPemakaianDefault,
     cekKetersediaan: () => nexabotOmniAvailability(),
     konkurensi: bulkConcurrencyEfektif(),
     tidur: tidurNyata,
@@ -822,6 +863,9 @@ export async function prosesSatuVarianBulk(
     }
     jobId = submit.upstreamTaskId
     accountId = submit.accountId
+    // Job sudah diterima upstream: catat pemakaiannya (dulu jalur bulk tidak
+    // tercatat sama sekali). Kegagalan pencatatan tidak menghentikan varian.
+    try { deps.catatPemakaian?.(userId, submit) } catch { /* abaikan */ }
     simpanCurrent(runId, { current_upstream_job_id: jobId, current_upstream_account_id: accountId })
     catatJobBulk(runId, variant.id, { upstream_job_id: jobId, upstream_account_id: accountId })
 

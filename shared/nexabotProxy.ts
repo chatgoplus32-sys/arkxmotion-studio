@@ -433,14 +433,25 @@ export interface NexabotLaneCredential {
   kind: 'api-key' | 'cookie'
   source: string
   secret: string
+  /**
+   * Id akun pool server pemilik kredensial ini (hanya untuk source 'master').
+   * Kalau ada, lane dikunci PER AKUN, bukan per kredensial: cookie dan API key
+   * dari akun yang sama berbagi satu lane, jadi satu akun tetap satu job.
+   */
+  accountId?: string
 }
 
 /**
  * Kunci lane = identitas akun upstream yang dipakai. Nilainya hanya jadi kunci
  * Map di memori proses — tidak pernah di-log maupun dikirim ke klien.
+ *
+ * Kredensial server yang membawa `accountId` memakai kunci `lane:acct:<id>`.
+ * Dulu kuncinya per kredensial, sehingga saat cookie akun A sibuk, API key
+ * akun A terlihat "bebas" dan submit berikutnya diam-diam lewat jalur berbayar.
  */
 export function nexabotSubmitLaneKey(credential: NexabotLaneCredential | null | undefined): string {
   if (!credential) return 'lane:tanpa-kredensial'
+  if (credential.source === 'master' && credential.accountId) return `lane:acct:${credential.accountId}`
   return `lane:${credential.kind}:${credential.secret}`
 }
 

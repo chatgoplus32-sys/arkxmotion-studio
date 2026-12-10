@@ -18,6 +18,7 @@ import {
 } from './membership.js'
 import { getNexabotPricing, setNexabotPricing } from './nexabotWallet.js'
 import { getNexabotSubmitQueueConfig, nexabotRealParallelism, setNexabotSubmitConcurrency, bulkConcurrencyEfektif, getNexabotBulkConcurrency, setNexabotBulkConcurrency } from '../lib/nexabotQueueSettings.js'
+import { akunSesiDitolak, cookieOnlyActive, cookieOnlySetting, lepasTandaSesi, setCookieOnlySetting } from '../lib/nexabotCookiePool.js'
 import {
   getAllProviderPricing,
   setProviderPricing,
@@ -436,6 +437,11 @@ router.get('/nexabot/config', authenticateToken, requireAdmin, (_req: AuthReques
       // Video bulk bersamaan: setelan apa adanya + angka efektif (dibatasi pool).
       bulk_concurrency: bulkConcurrencyEfektif(),
       bulk_concurrency_setting: getNexabotBulkConcurrency(),
+      // Mode cookie saja: setelan ('auto'|'on'|'off'), status efektif, dan akun
+      // yang sesinya sedang dilewati karena ditolak upstream (label saja).
+      cookie_only: cookieOnlySetting(),
+      cookie_only_active: cookieOnlyActive(),
+      sesi_ditolak: akunSesiDitolak(),
     })
   } catch (error) {
     console.error('Get ARKX Nxbot pricing error:', error)
@@ -500,7 +506,7 @@ router.patch('/nexabot/config', authenticateToken, requireAdmin, (req: AuthReque
 
 router.patch('/nexabot/queue', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
-    const body = (req.body || {}) as { concurrency?: unknown; bulk_concurrency?: unknown }
+    const body = (req.body || {}) as { concurrency?: unknown; bulk_concurrency?: unknown; cookie_only?: unknown }
     const pesan: string[] = []
     let submitConcurrency = getNexabotSubmitQueueConfig().concurrency
     if (body.concurrency !== undefined) {
@@ -510,6 +516,10 @@ router.patch('/nexabot/queue', authenticateToken, requireAdmin, (req: AuthReques
     if (body.bulk_concurrency !== undefined) {
       const bulk = setNexabotBulkConcurrency(body.bulk_concurrency)
       pesan.push(`Video bulk bersamaan: ${bulk} (efektif ${bulkConcurrencyEfektif()} — dibatasi ${nexabotRealParallelism()} akun di pool)`)
+    }
+    if (body.cookie_only !== undefined) {
+      const mode = setCookieOnlySetting(body.cookie_only)
+      pesan.push(`Generate lewat cookie saja: ${mode} (${cookieOnlyActive() ? 'aktif' : 'tidak aktif'})`)
     }
     if (pesan.length === 0) {
       return res.status(400).json({ error: 'Tidak ada pengaturan antrean yang dikirim' })
@@ -521,6 +531,9 @@ router.patch('/nexabot/queue', authenticateToken, requireAdmin, (req: AuthReques
       bulk_concurrency: bulkConcurrencyEfektif(),
       bulk_concurrency_setting: getNexabotBulkConcurrency(),
       akun_pool: nexabotRealParallelism(),
+      cookie_only: cookieOnlySetting(),
+      cookie_only_active: cookieOnlyActive(),
+      sesi_ditolak: akunSesiDitolak(),
       message: pesan.join(' · '),
     })
   } catch (error: any) {
@@ -735,6 +748,9 @@ router.post('/nexabot/master-accounts/:id/check', authenticateToken, requireAdmi
     const check = akun.cookie
       ? await checkMasterCookie(20000, akun.cookie)
       : await checkMasterKey(20000, akun.apiKey)
+    // Sesi terbukti sah lagi: lepas tanda "ditolak" supaya akun langsung
+    // kembali ke giliran tanpa menunggu jeda.
+    if (akun.cookie && check?.ok) lepasTandaSesi(akun.id)
     res.json({ ok: true, kind: akun.cookie ? 'cookie' : 'key', check })
   } catch (error: any) {
     console.error('[admin-nexabot-master-accounts] check error:', error?.message || error)
