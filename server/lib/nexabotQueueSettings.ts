@@ -60,6 +60,12 @@ export function nexabotRealParallelism(): number {
   return serverAccounts().length
 }
 
+/** Paralelitas nyata jalur session cookie: sebanyak akun pool yang punya
+ *  cookie sesi. Bulk Affiliate Automation hanya memakai jalur ini. */
+export function nexabotSessionParallelism(): number {
+  return serverAccounts().filter((a) => !!a.cookie).length
+}
+
 // ── Video bulk Affiliate Automation berjalan bersamaan ────────────────────
 //
 // Beda dengan `nexabot_submit_concurrency` di atas (slot antrean PER akun):
@@ -115,4 +121,10 @@ export function setNexabotBulkConcurrency(value: unknown): number {
  */
 export function bulkConcurrencyEfektif(): number {
   return Math.min(getNexabotBulkConcurrency(), Math.max(1, nexabotRealParallelism()))
+}
+
+/** Concurrency bulk efektif untuk jalur session cookie: dibatasi jumlah
+ *  akun pool yang benar-benar punya cookie sesi (bukan akun API-key saja). */
+export function bulkConcurrencyEfektifSession(): number {
+  return Math.min(getNexabotBulkConcurrency(), Math.max(1, nexabotSessionParallelism()))
 }

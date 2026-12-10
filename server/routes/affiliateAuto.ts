@@ -11,9 +11,11 @@ import {
   mintaBerhentiBulkRun,
   jalankanBulkRun,
   pilihVarianBulkRun,
+  tambahLogBulkRun,
   durasiVideoAffiliate,
   BulkRunAktifError,
 } from '../lib/affiliateBulkWorker.js'
+import { serverCookieEligible } from '../lib/nexabotAccounts.js'
 
 // ARKX Affiliate Automation (MVP): produk -> campaign -> varian script/video.
 // Terpisah dari affiliate referral/komisi (/api/affiliate). Tanpa scraping
@@ -625,16 +627,29 @@ router.delete('/variants/:id', authenticateToken, (req: AuthRequest, res: Respon
 // mati begitu tab ditutup. Sekarang antrean jalan di worker server
 // (affiliateBulkWorker): mulai di sini, progres dipoll lewat GET /bulk,
 // berhenti lewat POST /bulk-stop. Satu antrean aktif per campaign.
+// Generate berjalan di server TAPI tetap lewat session cookie akun ARKX
+// Nxbot milik server (jalur Unlimited): worker tidak pernah memakai API key
+// sebagai fallback, dan nilai cookie tidak pernah dikirim ke browser.
 router.post('/campaigns/:id/bulk-start', authenticateToken, (req: AuthRequest, res: Response) => {
   const id = idValid(req.params.id)
   if (!id || !campaignMilik(req.user!.id, id)) return res.status(404).json({ error: 'Campaign tidak ditemukan' })
   try {
+    // Preflight sesi cookie SEBELUM run dibuat: kalau belum diatur admin /
+    // user tidak berhak, tolak sekarang dengan alasan jelas — bukan gagal
+    // per varian setelah saldo terpotong (lalu direfund satu-satu).
+    const layak = serverCookieEligible(req.user!.id)
+    if (!layak.ok) {
+      return res.status(403).json({
+        error: `${layak.reason} — bulk Affiliate Automation memakai session cookie ARKX Nxbot server (tanpa fallback API key).`,
+      })
+    }
     const semua = db.prepare(
       'SELECT * FROM affiliate_auto_variant WHERE campaign_id = ? AND user_id = ? ORDER BY id ASC',
     ).all(id, req.user!.id) as any[]
     const antrean = pilihVarianBulkRun(semua)
     if (!antrean.length) return res.status(400).json({ error: 'Tidak ada varian yang perlu digenerate' })
     const run = buatBulkRun(req.user!.id, id, antrean.length)
+    tambahLogBulkRun(run.id, 'Sumber generate: session cookie ARKX Nxbot server (Unlimited) — tanpa fallback API key')
     // Loop jalan lepas dari request ini — respons tidak menunggu antrean selesai.
     jalankanBulkRun(run.id)
     res.status(201).json({ run: bacaBulkRunUntukKlien(run) })

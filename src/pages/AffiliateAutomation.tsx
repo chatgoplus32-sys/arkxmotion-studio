@@ -560,8 +560,8 @@ export default function AffiliateAutomationPage() {
     const gratis = !!wallet && nexabotFreeForModel(wallet, 'i2v')
     const estimasi = antre.length * (wallet?.price ?? NEXABOT_PRICE_FALLBACK)
     const lanjut = window.confirm(
-      `Generate ${antre.length} varian berurutan di server?\n` +
-      'Antrean tetap jalan walau tab ditutup; progresnya bisa dilihat lagi di sini.\n' +
+      `Generate ${antre.length} varian di server lewat session cookie ARKX Nxbot?\n` +
+      'Antrean tetap jalan walau tab ditutup; progresnya bisa dilihat lagi di sini. Generate memakai sesi cookie akun NexaBot server (Unlimited) — bukan API key.\n' +
       (admin
         ? 'Mode admin: tanpa potong saldo.'
         : gratis
@@ -573,7 +573,7 @@ export default function AffiliateAutomationPage() {
     try {
       const data = await api(`/campaigns/${campaignId}/bulk-start`, { method: 'POST' })
       setBulkRun(data.run)
-      toast('Antrean bulk dimulai di server', 'success')
+      toast('Antrean bulk dimulai di server (session cookie NexaBot)', 'success')
       mulaiPollBulk(campaignId)
     } catch (e: any) {
       toast(e.message || 'Gagal memulai antrean bulk', 'error')
@@ -876,7 +876,7 @@ export default function AffiliateAutomationPage() {
                 {logAntrean.map((baris, i) => <p key={i}>{baris}</p>)}
               </div>
             )}
-            <p className="text-xs text-muted-foreground mt-2">Berjalan di server — aman menutup tab; progres tersimpan dan bisa dilihat lagi. Berhenti membatalkan varian yang sedang jalan (saldo direfund).</p>
+            <p className="text-xs text-muted-foreground mt-2">Berjalan di server lewat session cookie ARKX Nxbot — aman menutup tab; progres tersimpan dan bisa dilihat lagi. Berhenti membatalkan varian yang sedang jalan (saldo direfund).</p>
           </div>
         )}
         <div className="space-y-3">
