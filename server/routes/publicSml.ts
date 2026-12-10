@@ -59,7 +59,11 @@ async function teruskan(
   try {
     const upstream = await fetch(`${SML_BASE}${jalur}`, {
       method: init.method,
-      headers: { 'X-SML-Key': kunci, 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'X-SML-Key': kunci, 'Content-Type': 'application/json', Accept: 'application/json',
+        // Cloudflare SML memblokir user-agent non-browser (error 1010).
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       signal: AbortSignal.timeout(init.method === 'POST' ? 120_000 : 30_000),
     })

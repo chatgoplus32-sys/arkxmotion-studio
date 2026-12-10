@@ -240,7 +240,9 @@ export default function SmlStudioPage() {
       const asli = String(e?.message || '')
       setError(/model.*(not allowed|tidak tersedia|not available|tidak diizinkan)/i.test(asli)
         ? 'Model ini belum dibuka untuk key SML server. Pilih model lain yang tersedia, atau minta admin mengaktifkannya di dashboard SML.'
-        : (asli || 'Gagal memulai render'))
+        : /insufficient|saldo|balance|credit/i.test(asli)
+          ? 'Saldo akun SML server habis / tidak cukup. Hubungi admin untuk top up akun SML, saldo wallet kamu aman.'
+          : (asli || 'Gagal memulai render'))
       // Render belum sempat dibuat → kembalikan tiket supaya saldo tidak hangus.
       if (usageId && !job) {
         await walletFetch(token, '/refund', { method: 'POST', body: { usage_id: usageId } }).catch(() => null)
