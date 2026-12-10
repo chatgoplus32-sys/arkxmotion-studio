@@ -16,7 +16,7 @@ import {
   ArrowUpRight, Bot, Clapperboard, Coins, Loader2, RefreshCw, Scissors, Wallet, Zap,
 } from 'lucide-react'
 
-type ServiceKey = 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'clipper' | 'kie' | 'dirghi' | 'universeai'
+type ServiceKey = 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'clipper' | 'kie' | 'dirghi' | 'universeai' | 'sml'
 
 interface ServiceDef {
   key: ServiceKey
@@ -79,6 +79,14 @@ const SERVICES: ServiceDef[] = [
     accent: 'border-fuchsia-500/25 bg-fuchsia-500/10 text-fuchsia-400',
   },
   {
+    key: 'sml',
+    label: 'ARKX SML',
+    desc: 'Saldo Rupiah ARKX SML — WAN 3.0, Seedance 2.5 VIP, Happy WAN/Prime.',
+    href: '/topup/sml',
+    icon: <Clapperboard className="h-4 w-4" />,
+    accent: 'border-teal-500/25 bg-teal-500/10 text-teal-400',
+  },
+  {
     key: 'universeai',
     label: 'ARKX Studio',
     desc: 'Saldo Rupiah ARKX Studio — video, gambar, musik & motion control, dipotong per combo sesuai harga provider (tanpa markup).',
@@ -125,6 +133,7 @@ const EMPTY_STATE: Record<ServiceKey, ServiceState> = {
   kie: { amount: null, unit: 'Rp', unitPrice: null, note: null },
   dirghi: { amount: null, unit: 'Rp', unitPrice: null, note: null },
   universeai: { amount: null, unit: 'Rp', unitPrice: null, note: null },
+  sml: { amount: null, unit: 'Rp', unitPrice: null, note: null },
 }
 
 async function fetchCreatePulseBalance(token: string): Promise<number | null> {
@@ -286,6 +295,15 @@ export default function SaldoLayananPage() {
           detail: 'Generate member memakai API key server ARKX Studio.',
           unavailable: 'Kelola di Sistem → Kunci Server ARKX Studio',
         },
+        sml: {
+          amount: null,
+          unit: 'Rp',
+          unitPrice: null,
+          note: null,
+          provider: true,
+          detail: 'Generate member memakai API key server ARKX SML.',
+          unavailable: 'Kelola di Sistem → Kunci Server ARKX SML',
+        },
       })
       setUpdatedAt(Date.now())
       setLoading(false)
@@ -362,6 +380,7 @@ export default function SaldoLayananPage() {
         unitPrice: null,
         note: null,
       },
+      sml: { amount: null, unit: 'Rp', unitPrice: null, note: null },
       clipper: {
         amount: clipper?.balance ?? null,
         unit: 'Rp',
