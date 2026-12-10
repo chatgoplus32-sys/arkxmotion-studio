@@ -451,9 +451,10 @@ test('durasi video affiliate: pilihan 5/10/15 (Omni Flash menolak 20/30), normal
   assert.equal(maksKataScriptAffiliate(99), 27)
   assert.equal(estimasiDetikBaca('satu dua tiga empat lima enam tujuh delapan sembilan'), 5)
   assert.equal(narasiKepanjangan('satu dua tiga', 15), null)
-  const lebih = narasiKepanjangan(Array.from({ length: 33 }, (_, i) => 'kata' + i).join(' '), 15)
+  // CTA ikut dihitung: 28 kata script + 5 CTA = 33 > 27.
+  const lebih = narasiKepanjangan(Array.from({ length: 28 }, (_, i) => 'kata' + i).join(' '), 15, 'beli sekarang di keranjang')
   assert.ok(lebih)
-  assert.deepEqual([lebih!.kata, lebih!.maks, lebih!.kelebihan], [33, 27, 6])
+  assert.deepEqual([lebih!.kata, lebih!.maks, lebih!.kelebihan], [32, 27, 5])
 })
 
 test('route campaign menyimpan dan mengubah durasi video', () => {
@@ -489,6 +490,8 @@ test('narasi affiliate mengikuti durasi video dan gaya konten', () => {
   const n15 = panduanNarasiAffiliate('UGC Product', 15)
   assert.ok(n15.includes('15 detik'))
   assert.ok(n15.includes('27 kata'), 'batas kata 15 dtk harus 27')
+  assert.ok(n15.includes('script + CTA'), 'anggaran harus gabungan script+CTA')
+  assert.ok(n15.includes('kalimat pertama script'), 'hook tidak boleh diulang')
   assert.ok(n15.includes('0-3 dtk hook'))
   assert.ok(n15.includes('UGC Product'))
   assert.ok(n15.includes('orang pertama'), 'gaya UGC harus punya panduan narasi khas')
