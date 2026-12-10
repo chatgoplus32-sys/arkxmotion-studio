@@ -1822,6 +1822,24 @@ db.exec(`
     UNIQUE (run_id, variant_id)
   );
   CREATE INDEX IF NOT EXISTS idx_affiliate_auto_bulk_run_job_run ON affiliate_auto_bulk_run_job(run_id);
+  -- ARKX Shorts Studio (ARKX Nxbot): satu baris per short yang digenerate.
+  -- Pipeline jalan di server (script AI -> voice ElevenLabs -> gambar -> ffmpeg),
+  -- jadi progres harus tahan refresh/tutup tab. usage_id dipakai refund otomatis.
+  CREATE TABLE IF NOT EXISTS shorts_job (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','done','failed')),
+    stage TEXT NOT NULL DEFAULT '',
+    progress INTEGER NOT NULL DEFAULT 0,
+    input_json TEXT NOT NULL DEFAULT '{}',
+    script_json TEXT NOT NULL DEFAULT '',
+    result_url TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    usage_id INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+  CREATE INDEX IF NOT EXISTS idx_shorts_job_user ON shorts_job(user_id, status);
 `)
 // Backfill job per varian dari kolom current_* run yang masih aktif (DB lama
 // dari era sekuensial): INSERT OR IGNORE + UNIQUE (run_id, variant_id)
