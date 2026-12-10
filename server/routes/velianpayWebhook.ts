@@ -36,6 +36,9 @@ router.post('/', async (req: Request, res: Response) => {
     : Buffer.from(typeof req.body === 'string' ? req.body : '')
 
   if (!signatureValid(raw, req.headers['x-velianpay-signature'])) {
+    // Tanpa log ini, webhook yang ditolak (secret beda / header beda) tidak
+    // terlihat sama sekali padahal pembayaran member bergantung padanya.
+    console.warn('[velianpay-webhook] signature tidak valid — event diabaikan (cek VELIANPAY_WEBHOOK_SECRET & header X-VelianPay-Signature)')
     return res.status(401).json({ ok: false, error: 'Signature tidak valid' })
   }
 

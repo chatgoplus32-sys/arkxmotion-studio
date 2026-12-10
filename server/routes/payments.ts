@@ -7,7 +7,7 @@ import {
   paymentEmailReady,
 } from '../lib/paymentEmailWatcher.js'
 import { QRIS_TABLES, extractAmounts, matchIncomingAmount, approveTopupRef, logPaymentVerify } from '../lib/qrisPayment.js'
-import { velianpayReady, velianpayStatus, PAID_STATUSES, pollVelianpayPayments, createVelianpayPayment } from '../lib/velianpay.js'
+import { velianpayReady, velianpayStatus, isPaidStatus, pollVelianpayPayments, createVelianpayPayment } from '../lib/velianpay.js'
 
 type VelianpayCheckout = {
   checkout_url: string
@@ -284,7 +284,7 @@ router.post(
 
       const d = await velianpayStatus(checkout.order_id)
       const st = String(d?.status || '').toLowerCase()
-      if (!PAID_STATUSES.has(st)) {
+      if (!isPaidStatus(d)) {
         return res.status(200).json({
           verified: false,
           status: st || 'unknown',
