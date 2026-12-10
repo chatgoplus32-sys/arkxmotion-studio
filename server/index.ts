@@ -29,6 +29,7 @@ import membershipRoutes from './routes/membership.js'
 import cronRoutes from './routes/cron.js'
 import syncTokensRoutes from './routes/syncTokens.js'
 import nexabotRoutes from './routes/nexabot.js'
+import shortsRoutes from './routes/shorts.js'
 import studioAiRoutes from './routes/studioAi.js'
 import { requireProPage } from './middleware/requireProPage.js'
 import nexabotWalletRoutes from './routes/nexabotWallet.js'
@@ -37,6 +38,7 @@ import posbotWalletRoutes from './routes/posbotWallet.js'
 import generationJobsRoutes from './routes/generationJobs.js'
 import notificationsRoutes from './routes/notifications.js'
 import { startQueueWorker } from './lib/queueWorker.js'
+import { pulihkanShortsJobs } from './lib/shortsWorker.js'
 import { startAffiliateBulkWorker } from './lib/affiliateBulkWorker.js'
 import runninghubWalletRoutes from './routes/runninghubWallet.js'
 import kieWalletRoutes from './routes/kieWallet.js'
@@ -186,6 +188,7 @@ app.use('/api/membership', membershipRoutes)
 app.use('/api/cron', cronRoutes)
 app.use('/api/sync-tokens', syncTokensRoutes)
 app.use('/api/public/nexabot', nexabotRoutes)
+app.use('/api/shorts', shortsRoutes)
 app.use('/api/public/studio-ai', studioAiRoutes)
 app.use('/api/public/pricing', publicPricingRoutes)
 app.use('/api/public/stats', publicStatsRoutes)
@@ -517,6 +520,7 @@ startQueueWorker()
 // setelah server restart. Tanpa gerbang env — run yang tertinggal harus
 // dilanjutkan di semua environment.
 startAffiliateBulkWorker()
+pulihkanShortsJobs()
 
 // Verifikasi otomatis pembayaran QRIS manual lewat email notifikasi bank.
 // Nonaktif (hanya mencetak catatan) kalau PAYMENT_IMAP_* belum diisi.

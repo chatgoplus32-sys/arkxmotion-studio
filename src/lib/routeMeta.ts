@@ -61,6 +61,7 @@ const LABELS: Record<string, [string, string, boolean?]> = {
   '/generate/arkx-health': ['ARKX Animasi', 'Buat'],
   '/generate/dracin': ['Drama Cina', 'Buat'],
   '/generate/affiliate-automation': ['ARKX Affiliate Automation', 'Buat'],
+  '/generate/shorts': ['Shorts Studio', 'Buat'],
   '/generate/video-edit': ['ARKX AUTO Studio', 'Buat'],
   '/generate/edit-video-auto-motion': ['Auto Motion (Gemini)', 'Buat'],
   '/admin/users': ['User Management', 'Admin'],
