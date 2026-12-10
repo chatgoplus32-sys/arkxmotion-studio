@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
 import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE } from '../src/lib/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim } from '../src/lib/affiliateAuto.ts'
 
 after(() => bersihkanTempDb())
 
@@ -462,7 +462,7 @@ test('route campaign menyimpan dan mengubah durasi video', () => {
   const halaman = baca('src/pages/AffiliateAutomation.tsx')
   assert.match(halaman, /Durasi video/)
   assert.match(halaman, /Biaya tetap Rp 150\/video/)
-  assert.match(halaman, /maksKataScriptAffiliate\(durasiVideoAffiliate\(camp\.video_duration\)\)/)
+  assert.match(halaman, /panduanNarasiAffiliate\(camp\.style, durasiScript\)/)
   assert.match(halaman, /duration: durasiVideoAffiliate\(camp\?\.video_duration\)/)
 })
 
@@ -477,4 +477,47 @@ test('input Jumlah varian: kosong dibiarkan saat diketik, bukan Number("") jadi 
   const route = baca('server/routes/affiliateAuto.ts')
   assert.match(route, /date\('now', '\+7 hours'\)/)
   assert.ok(!route.includes("hari = date('now')"), 'kuota masih memakai tanggal UTC polos')
+})
+
+test('narasi affiliate mengikuti durasi video dan gaya konten', () => {
+  const n15 = panduanNarasiAffiliate('UGC Product', 15)
+  assert.ok(n15.includes('15 detik'))
+  assert.ok(n15.includes('33 kata'), 'batas kata 15 dtk harus 33')
+  assert.ok(n15.includes('0-3 dtk hook'))
+  assert.ok(n15.includes('UGC Product'))
+  assert.ok(n15.includes('orang pertama'), 'gaya UGC harus punya panduan narasi khas')
+  assert.ok(n15.includes('nyambung'), 'harus meminta frasa antar beat nyambung')
+  // Gaya lain dapat panduan berbeda, durasi lain diskalakan.
+  const demo = panduanNarasiAffiliate('Product Demo', 10)
+  assert.ok(demo.includes('10 detik') && demo.includes('22 kata'))
+  assert.ok(demo.includes('langkah demi langkah'))
+  assert.notEqual(demo, panduanNarasiAffiliate('Storytelling', 10))
+  // Durasi lama 20/30 dinormalisasi ke 15.
+  assert.ok(panduanNarasiAffiliate('Unboxing', 30).includes('15 detik'))
+})
+
+test('anti overclaim: aturan prompt + deteksi klaim berlebihan', () => {
+  const aturan = aturanAntiOverclaim()
+  for (const kata of ['menyembuhkan', '100%', 'dijamin', 'terbaik', 'testimoni', 'membantu']) {
+    assert.ok(aturan.includes(kata), `aturan anti overclaim harus menyebut ${kata}`)
+  }
+  assert.deepEqual(deteksiOverclaim('Krim ini bikin kulit lebih lembap, cocok untuk malam hari.'), [])
+  const klaim = deteksiOverclaim('Dijamin sembuh dalam 3 hari, 100% ampuh dan terbaik!')
+  assert.ok(klaim.includes('100%'))
+  assert.ok(klaim.includes('dijamin/garansi'))
+  assert.ok(klaim.includes('klaim medis'))
+  assert.ok(klaim.includes('superlatif'))
+  // Tidak dobel walau frasa muncul berkali-kali.
+  assert.equal(deteksiOverclaim('100%!', '100% lagi').filter((k) => k === '100%').length, 1)
+})
+
+test('halaman affiliate memakai panduan durasi + tombol anti overclaim', () => {
+  const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
+  const halaman = baca('src/pages/AffiliateAutomation.tsx')
+  assert.match(halaman, /panduanNarasiAffiliate\(camp\.style, durasiScript\)/)
+  assert.match(halaman, /antiOverclaim \? \[aturanAntiOverclaim\(\)\] : \[\]/)
+  assert.match(halaman, /setAntiOverclaim\(\(v\) => !v\)/)
+  assert.match(halaman, /Anti Overclaim \{antiOverclaim \? 'ON' : 'OFF'\}/)
+  assert.match(halaman, /deteksiOverclaim\(v\.hook, v\.script, v\.caption\)/)
+  assert.match(halaman, /Narasi \{durasi\} dtk · maks \{maksKataScriptAffiliate\(durasi\)\} kata/)
 })

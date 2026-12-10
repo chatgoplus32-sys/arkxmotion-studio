@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
 import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateCcw, Sparkles, Trash2, Video, X } from 'lucide-react'
@@ -48,6 +48,9 @@ export default function AffiliateAutomationPage() {
   // (clamp 1..maks) saat blur. Number('') di onChange membuat field menghapus
   // jadi "0" lalu ketikan nempel ("010") — itu bug yang diperbaiki di sini.
   const [countText, setCountText] = useState('5')
+  // Anti Overclaim: prompt script diberi aturan bahasa hati-hati + varian
+  // yang mengandung klaim berlebihan ditandai peringatan (bisa diedit).
+  const [antiOverclaim, setAntiOverclaim] = useState(true)
   const [produk, setProduk] = useState({ url: '', name: '', description: '', price: '', image_url: '', category: '', affiliate_url: '' })
   const [campaign, setCampaign] = useState({ product_id: '', name: '', audience: '', language: 'Indonesia', style: 'UGC Product', character_note: '', character_image_url: '', video_duration: 15 })
   const [antrean, setAntrean] = useState<{ selesai: number; total: number } | null>(null)
@@ -313,15 +316,15 @@ export default function AffiliateAutomationPage() {
       for (let mulai = 0; mulai < jumlah; mulai += VARIAN_PER_PANGGILAN_SCRIPT) {
         const ukuranChunk = Math.min(VARIAN_PER_PANGGILAN_SCRIPT, jumlah - mulai)
         setStatus(`Membuat varian script ${mulai + 1}-${mulai + ukuranChunk} dari ${jumlah}…`)
+        const durasiScript = durasiVideoAffiliate(camp.video_duration)
         const prompt = [
-          `Buat ${ukuranChunk} variasi konten affiliate gaya "${camp.style}" dalam bahasa ${camp.language}.`,
+          `Buat ${ukuranChunk} variasi konten affiliate gaya "${camp.style}" dalam bahasa ${camp.language}, untuk video vertikal ${durasiScript} detik.`,
           `Produk: ${prod.name}. Deskripsi: ${prod.description || '-'}. Harga: ${prod.price || '-'}. Kategori: ${prod.category || '-'}.`,
           `Target audiens: ${camp.audience || 'umum'}. Catatan karakter: ${camp.character_note || '-'}.`,
-          'Setiap varian: hook 1 kalimat, script voiceover maksimal ' +
-          `${maksKataScriptAffiliate(durasiVideoAffiliate(camp.video_duration))} kata ` +
-          `(video ${durasiVideoAffiliate(camp.video_duration)} detik — script harus cukup panjang untuk mengisi seluruh durasi), ` +
-          'cta, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 yang menampilkan produk.',
+          panduanNarasiAffiliate(camp.style, durasiScript),
+          'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 yang menampilkan produk.',
           'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural, tiap varian berbeda sudutnya.',
+          ...(antiOverclaim ? [aturanAntiOverclaim()] : []),
         ].join('\n')
         const res = await fetch('/api/public/studio-ai/v1beta/models/gemini-3.1-flash-lite:generateContent', {
           method: 'POST',
@@ -795,6 +798,24 @@ export default function AffiliateAutomationPage() {
                 </select></div>
             )
           })()}
+          {campaignId && (() => {
+            const camp = campaigns.find((c) => c.id === campaignId)
+            const durasi = durasiVideoAffiliate(camp?.video_duration)
+            return (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[11px] font-semibold text-muted-foreground" title="Script dibuat untuk mengisi durasi video ini">
+                🎬 Narasi {durasi} dtk · maks {maksKataScriptAffiliate(durasi)} kata · {camp?.style || 'UGC Product'}
+              </span>
+            )
+          })()}
+          <button
+            type="button"
+            aria-pressed={antiOverclaim}
+            onClick={() => setAntiOverclaim((v) => !v)}
+            title="Prompt diberi aturan anti overclaim; varian yang mengandung klaim berlebihan ditandai"
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition ${antiOverclaim ? 'border-emerald-500 bg-emerald-500/15 text-emerald-400' : 'border-border text-muted-foreground hover:border-emerald-500/60'}`}
+          >
+            🛡 Anti Overclaim {antiOverclaim ? 'ON' : 'OFF'}
+          </button>
           <Button onClick={generateScript} disabled={!campaignId || !!busy || maksJumlahVarian <= 0}>
             {busy === 'script' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Generate script AI
           </Button>
@@ -843,6 +864,17 @@ export default function AffiliateAutomationPage() {
               <div className="flex items-center gap-2">
                 <Megaphone className="h-4 w-4" /><span className="text-sm font-semibold">Varian {i + 1}</span>
                 <Badge>{v.status}</Badge>
+                {(() => {
+                  const klaim = deteksiOverclaim(v.hook, v.script, v.caption)
+                  return klaim.length > 0 ? (
+                    <span
+                      className="inline-flex items-center gap-1 rounded-full border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-bold text-amber-400"
+                      title={`Klaim berlebihan terdeteksi: ${klaim.join(', ')}. Edit hook/script/caption sebelum diposting.`}
+                    >
+                      ⚠ Overclaim: {klaim.join(', ')}
+                    </span>
+                  ) : null
+                })()}
                 <span className="flex-1" />
                 <Button size="sm" variant="ghost" onClick={() => salin(`${v.caption}\n\n${v.hashtags}`)}><Copy className="h-4 w-4" /> Caption</Button>
                 {(v.status === 'failed' || v.status === 'generating') && (
