@@ -35,7 +35,7 @@ const kieWalletRoutes = (await import('../server/routes/kieWallet.js')).default
 const adminTopupRoutes = (await import('../server/routes/adminTopup.js')).default
 const adminRoutes = (await import('../server/routes/admin.js')).default
 const publicEmixKieRoutes = (await import('../server/routes/publicEmixKie.js')).default
-const { kiePoolAddBulk, kiePoolCandidates, kiePoolTokenById, parseKieCreditBalance } = await import('../server/lib/kiePool.js')
+const { kiePoolAddBulk, kiePoolCandidates, kiePoolTokenById, parseKieCreditBalance, refreshStaleKieTokens } = await import('../server/lib/kiePool.js')
 const { providerUnitCharge } = await import('../server/lib/providerPricing.js')
 
 const USER_ID = 1
@@ -683,4 +683,38 @@ test('migrate-all memproses per batch maks 100 dan melaporkan sisa', async () =>
   const preview = await api('GET', '/api/kie-wallet/migrate-preview', { token: adminToken })
   assert.equal(preview.data.preview.toMigrateCount, 0)
   assert.equal(preview.data.preview.remainingRunninghubTotal, 0)
+})
+
+
+test('kandidat diurutkan: token dengan kredit diketahui lebih banyak dicoba lebih dulu', () => {
+  kiePoolAddBulk('urut-kaya\nurut-tipis', 'Urut uji')
+  const rows = db.prepare("SELECT id, token FROM kie_master_token WHERE token IN ('urut-kaya','urut-tipis')").all() as any[]
+  const kaya = rows.find((r) => r.token === 'urut-kaya')
+  const tipis = rows.find((r) => r.token === 'urut-tipis')
+  db.prepare('UPDATE kie_master_token SET credit_balance = 500 WHERE id = ?').run(kaya.id)
+  db.prepare('UPDATE kie_master_token SET credit_balance = 1 WHERE id = ?').run(tipis.id)
+  const list = kiePoolCandidates()
+  const iKaya = list.findIndex((c) => c.id === kaya.id)
+  const iTipis = list.findIndex((c) => c.id === tipis.id)
+  assert.ok(iKaya >= 0 && iTipis >= 0)
+  assert.ok(iKaya < iTipis, 'token berkredit besar harus dicoba lebih dulu')
+})
+
+test('token cooldown karena kredit pulih otomatis setelah top up (probe berkala)', async () => {
+  kiePoolAddBulk('pulih-token', 'Pulih uji')
+  const row = db.prepare("SELECT id FROM kie_master_token WHERE token = 'pulih-token'").get() as any
+  db.prepare("UPDATE kie_master_token SET status = 'cooldown', cooldown_until = ?, last_error = 'Credits insufficient', credit_checked_at = 0 WHERE id = ?")
+    .run(Date.now() + 3600_000, row.id)
+  assert.ok(!kiePoolCandidates().some((c) => c.id === row.id))
+  const restore = mockKieFetch((url) => {
+    if (url.includes('/chat/credit')) return jsonRes({ code: 200, msg: 'success', data: 77 })
+    return null
+  })
+  try {
+    assert.equal(await refreshStaleKieTokens(1), 1)
+  } finally { restore() }
+  const sesudah = db.prepare('SELECT * FROM kie_master_token WHERE id = ?').get(row.id) as any
+  assert.equal(sesudah.status, 'active')
+  assert.equal(sesudah.credit_balance, 77)
+  assert.ok(kiePoolCandidates().some((c) => c.id === row.id), 'token pulih harus ikut rotasi lagi')
 })

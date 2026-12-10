@@ -93,6 +93,7 @@ import featureRequestRoutes from './routes/featureRequests.js'
 import runninghubDailyClaimRoutes from './routes/runninghubDailyClaim.js'
 import { startRunningHubDailyClaimScheduler } from './lib/runninghubDailyClaim.js'
 import { startStuckChargeSweeper } from './lib/stuckChargeSweeper.js'
+import { refreshStaleKieTokens } from './lib/kiePool.js'
 import paymentsRoutes from './routes/payments.js'
 import { startPaymentEmailWatcher } from './lib/paymentEmailWatcher.js'
 import paymentIngestRoutes from './routes/paymentIngest.js'
@@ -491,6 +492,10 @@ if (UPLOAD_RETENTION_DAYS > 0) {
   jalankanRetention()
   setInterval(jalankanRetention, 6 * 60 * 60 * 1000).unref()
 }
+
+// Token pool Kie yang kehabisan kredit diprobe berkala (maks 2 tiap 10 menit):
+// begitu operator top up, token otomatis aktif lagi tanpa menekan "Cek".
+setInterval(() => { void refreshStaleKieTokens(2) }, 10 * 60 * 1000).unref()
 
 // Sweeper tiket charge ARKX SV labs/RunningHub yang macet (P1-1): refund saldo yang
 // hangus karena tab ditutup di tengah generate. Jalan seiring retention.
