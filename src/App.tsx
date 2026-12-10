@@ -77,6 +77,7 @@ const DracinPage = lazyWithRetry(() => import('@/pages/DracinPage'))
 const AffiliateAutomationPage = lazyWithRetry(() => import('@/pages/AffiliateAutomation'))
 const ShortsStudioPage = lazyWithRetry(() => import('@/pages/ShortsStudio'))
 const GeminiKeysPage = lazyWithRetry(() => import('@/pages/GeminiKeys'))
+const SmlStudioPage = lazyWithRetry(() => import('@/pages/SmlStudio'))
 const MultiAgentPage = lazyWithRetry(() => import('@/pages/MultiAgent'))
 const GeminiToolsPage = lazyWithRetry(() => import('@/pages/GeminiTools'))
 const UpgradeProPage = lazyWithRetry(() => import('@/pages/UpgradePro'))
@@ -383,6 +384,7 @@ export default function App() {
                         <Route path="/generate/affiliate-automation" element={<ProRoute><AffiliateAutomationPage /></ProRoute>} />
                         <Route path="/generate/shorts" element={<ShortsStudioPage />} />
                         <Route path="/tools/gemini-keys" element={<GeminiKeysPage />} />
+                        <Route path="/generate/sml" element={<SmlStudioPage />} />
                         <Route path="/generate/multi-agent" element={<ProRoute><MultiAgentPage /></ProRoute>} />
                         <Route path="/generate/image" element={<TextToVideoPage />} />
                         <Route path="/generate/edit-image" element={<EditImagePage />} />

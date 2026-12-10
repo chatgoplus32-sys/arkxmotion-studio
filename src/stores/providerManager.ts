@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { RHTokenWallet } from '@/lib/runninghub'
 
-export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni' | 'kie' | 'clipper' | 'dirghi' | 'universeai'
+export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni' | 'kie' | 'clipper' | 'dirghi' | 'universeai' | 'sml'
 
 // Provider yang disembunyikan sementara dari UI member (menu, landing & Providers).
 // Kode backend/page & token tersimpan tetap ada supaya bisa diaktifkan lagi
@@ -169,6 +169,16 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
     keyPlaceholder: 'Paste your Leonardo Bearer JWT (eyJ...eyJ...)',
     keyFormat: 'Bearer JWT (Cognito)',
     minCredits: 10,
+    supportsBalance: true,
+  },
+  sml: {
+    id: 'sml',
+    name: 'ARKX SML',
+    icon: '🎞️',
+    description: 'WAN 3.0, Seedance 2.5 VIP, Happy WAN & Happy WAN Prime (api.smlgen1.biz.id)',
+    keyPlaceholder: 'Tempel API key ARKX SML (Sml-…)',
+    keyFormat: 'API key',
+    minCredits: 0,
     supportsBalance: true,
   },
   gemini: {
@@ -373,6 +383,7 @@ function getDefaultMaintenance(): Record<ProviderId, MaintenanceInfo> {
     clipper: { isMaintenance: false, message: '' },
     dirghi: { isMaintenance: false, message: '' },
     universeai: { isMaintenance: false, message: '' },
+    sml: { isMaintenance: false, message: '' },
   }
 }
 
@@ -502,6 +513,7 @@ function loadKeysFromStorage(): Record<ProviderId, ProviderKey[]> {
     clipper: [],
     dirghi: [],
     universeai: [],
+    sml: [],
   }
   const validIds = Object.keys(defaults) as string[]
 
