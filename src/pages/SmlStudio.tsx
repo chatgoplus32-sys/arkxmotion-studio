@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { PageHeader, PageContent } from '@/components/layout'
 import { Section, Button, Badge, Input, Label, Select, Textarea, EmptyState } from '@/components/ui'
 import { useAuthStore } from '@/stores/authStore'
+import { SML_MODEL_PRICES, isSmlModel } from '../../shared/pricing'
 import { uploadBlobToCdn } from '@/lib/cdn'
 import {
   Sparkles, Loader2, Download, Play, Video, Image as ImageIcon, Music, AlertTriangle, KeyRound, RefreshCw,
@@ -137,6 +138,7 @@ export default function SmlStudioPage() {
   const [unggah, setUnggah] = useState<MediaKind | ''>('')
   const [saldo, setSaldo] = useState<number | null>(null)
   const [hargaModel, setHargaModel] = useState<Record<string, number>>({})
+  const [saldoError, setSaldoError] = useState(false)
   const [dipotong, setDipotong] = useState<number | null>(null)
   const [harga, setHarga] = useState<string>('')
 
@@ -156,7 +158,7 @@ export default function SmlStudioPage() {
     if (!token) return
     void walletFetch<{ balance?: number; server_key?: { available: boolean; reason?: string } }>(token, '/balance')
       .then((d: any) => { setSaldo(Number(d?.balance) || 0); setServerKey(d?.server_key || { available: false }); setHargaModel(d?.prices || {}) })
-      .catch(() => setSaldo(null))
+      .catch(() => { setSaldo(null); setSaldoError(true) })
     void smlFetch<any>(token, '/prices').then((d) => {
       const h = d?.prices?.[modelId]
       setHarga(h ? Object.entries(h).map(([r, v]) => `${r}: ${v}`).join(' · ') : '')
@@ -264,7 +266,7 @@ export default function SmlStudioPage() {
   return (
     <PageContent>
       <PageHeader eyebrow="ARKX PROVIDER" title="ARKX" highlight="SML"
-        desc="WAN 3.0, Seedance 2.5 VIP, Happy WAN & Happy WAN Prime — pakai API key SML milikmu." />
+        desc="WAN 3.0, Seedance 2.5 VIP, Happy WAN & Happy WAN Prime — dibayar dari saldo wallet ARKX SML." />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="space-y-4 xl:col-span-5">
@@ -273,8 +275,14 @@ export default function SmlStudioPage() {
               <span className="text-muted-foreground">Saldo ARKX SML</span>
               <span className="font-black tabular-nums">{saldo == null ? '—' : `Rp ${saldo.toLocaleString('id-ID')}`}</span>
             </div>
+            {saldoError && (
+              <p className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-400">
+                <AlertTriangle className="h-3 w-3" /> Saldo gagal dimuat (sesi mungkin kedaluwarsa).
+                <button type="button" onClick={() => window.location.reload()} className="font-bold underline">Muat ulang</button>
+              </p>
+            )}
             <p className="mt-1 text-[11px] text-muted-foreground">
-              Biaya model ini: <b className="text-foreground">Rp {(hargaModel[modelId] ?? 0).toLocaleString('id-ID')}</b>
+              Biaya model ini: <b className="text-foreground">Rp {(hargaModel[modelId] ?? (isSmlModel(modelId) ? SML_MODEL_PRICES[modelId] : 0)).toLocaleString('id-ID')}</b>
               {dipotong != null ? ` · terakhir dipotong Rp ${dipotong.toLocaleString('id-ID')}` : ''}
               {' · '}<Link to="/topup/sml" className="font-semibold text-primary underline">Top up saldo</Link>
             </p>
