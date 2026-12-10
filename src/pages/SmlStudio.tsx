@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PageHeader, PageContent } from '@/components/layout'
 import { Section, Button, Badge, Input, Label, Select, Textarea, EmptyState } from '@/components/ui'
-import { useProviderManager } from '@/stores/providerManager'
+import { useAuthStore } from '@/stores/authStore'
 import { uploadBlobToCdn } from '@/lib/cdn'
 import {
   Sparkles, Loader2, Download, Play, Video, Image as ImageIcon, Music, AlertTriangle, KeyRound, RefreshCw,
@@ -92,14 +92,30 @@ interface SmlJob {
   error?: string
 }
 
-async function smlFetch<T>(key: string, path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+/** Panggil relay SML: jalur server memakai X-App-Token (+ tiket untuk render). */
+async function smlFetch<T>(token: string, path: string, init?: { method?: string; body?: unknown; chargeId?: number }): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     method: init?.method || 'GET',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-App-Token': token,
+      ...(init?.chargeId ? { 'X-Provider-Charge': String(init.chargeId) } : {}),
+    },
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
   })
   const data = await res.json().catch(() => null)
   if (!res.ok || data?.ok === false) throw new Error(data?.error || `HTTP ${res.status}`)
+  return data as T
+}
+
+async function walletFetch<T>(token: string, path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  const res = await fetch(`/api/sml${path}`, {
+    method: init?.method || 'GET',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
   return data as T
 }
 
@@ -108,8 +124,8 @@ const MEDIA_LABEL: Record<MediaKind, string> = { images: 'Foto referensi', video
 const MEDIA_ACCEPT: Record<MediaKind, string> = { images: 'image/*', videos: 'video/*', audios: 'audio/*' }
 
 export default function SmlStudioPage() {
-  const keys = useProviderManager((s) => s.keys.sml || [])
-  const kunci = keys.find((k) => k.key && k.status !== 'invalid' && k.status !== 'expired')?.key || ''
+  const token = useAuthStore((s) => s.token)
+  const [serverKey, setServerKey] = useState<{ available: boolean; reason?: string } | null>(null)
 
   const [modelId, setModelId] = useState(SML_MODELS[0].id)
   const model = useMemo(() => SML_MODELS.find((m) => m.id === modelId) || SML_MODELS[0], [modelId])
@@ -120,6 +136,8 @@ export default function SmlStudioPage() {
   const [media, setMedia] = useState<Record<MediaKind, string[]>>({ images: [], videos: [], audios: [] })
   const [unggah, setUnggah] = useState<MediaKind | ''>('')
   const [saldo, setSaldo] = useState<number | null>(null)
+  const [hargaModel, setHargaModel] = useState<Record<string, number>>({})
+  const [dipotong, setDipotong] = useState<number | null>(null)
   const [harga, setHarga] = useState<string>('')
 
   const [job, setJob] = useState<SmlJob | null>(null)
@@ -135,18 +153,20 @@ export default function SmlStudioPage() {
   }, [model])
 
   useEffect(() => {
-    if (!kunci) return
-    void smlFetch<{ balance?: number }>(kunci, '/balance').then((d) => setSaldo(Number(d?.balance) || 0)).catch(() => setSaldo(null))
-    void smlFetch<any>(kunci, '/prices').then((d) => {
+    if (!token) return
+    void walletFetch<{ balance?: number; server_key?: { available: boolean; reason?: string } }>(token, '/balance')
+      .then((d: any) => { setSaldo(Number(d?.balance) || 0); setServerKey(d?.server_key || { available: false }); setHargaModel(d?.prices || {}) })
+      .catch(() => setSaldo(null))
+    void smlFetch<any>(token, '/prices').then((d) => {
       const h = d?.prices?.[modelId]
       setHarga(h ? Object.entries(h).map(([r, v]) => `${r}: ${v}`).join(' · ') : '')
     }).catch(() => setHarga(''))
-  }, [kunci, modelId])
+  }, [token, modelId])
 
   useEffect(() => () => { if (timerRef.current) clearInterval(timerRef.current) }, [])
 
   const tambahFile = async (kind: MediaKind, files: FileList | null) => {
-    if (!files?.length || !kunci) return
+    if (!files?.length || !token) return
     const sisa = Math.max(0, model.limits[kind].max - media[kind].length)
     if (sisa <= 0) { setError(`Batas ${MEDIA_LABEL[kind].toLowerCase()} untuk ${model.label} sudah penuh (maks ${model.limits[kind].max}).`); return }
     setUnggah(kind)
@@ -165,7 +185,7 @@ export default function SmlStudioPage() {
   }
 
   const mulai = useCallback(async () => {
-    if (!kunci || busy) return
+    if (!token || busy) return
     if (!prompt.trim()) { setError('Isi prompt dulu.'); return }
     if (prompt.length > model.promptMax) { setError(`Prompt ${model.label} maksimal ${model.promptMax.toLocaleString('id-ID')} karakter.`); return }
     for (const kind of ['images', 'videos', 'audios'] as MediaKind[]) {
@@ -176,12 +196,22 @@ export default function SmlStudioPage() {
     setBusy(true)
     setError(null)
     setJob(null)
+    setDipotong(null)
+    let usageId: number | null = null
     try {
+      // Potong wallet DULU (server menghitung harga model), lalu render dengan
+      // tiket itu. Kalau render ditolak pasti, relay mengembalikan saldo.
+      const potong = await walletFetch<{ usage_id: number; deducted: number; balance: number }>(token, '/deduct', {
+        method: 'POST', body: { model: model.id, quantity: 1 },
+      })
+      usageId = potong.usage_id
+      setDipotong(potong.deducted)
+      setSaldo(potong.balance)
       const body: Record<string, unknown> = {
         type: model.id, prompt: prompt.trim(), duration, resolution, aspect_ratio: aspect,
       }
       for (const k of ['images', 'videos', 'audios'] as MediaKind[]) if (media[k].length) body[k] = media[k]
-      const created = await smlFetch<{ job_id: string }>(kunci, '/render', { method: 'POST', body })
+      const created = await smlFetch<{ job_id: string }>(token, '/render', { method: 'POST', body, chargeId: usageId })
       const id = created.job_id
       setJob({ job_id: id, status: 'queued' })
       let n = 0
@@ -189,7 +219,7 @@ export default function SmlStudioPage() {
       timerRef.current = setInterval(async () => {
         n += 1
         try {
-          const st = await smlFetch<SmlJob>(kunci, `/status/${encodeURIComponent(id)}`)
+          const st = await smlFetch<SmlJob>(token, `/status/${encodeURIComponent(id)}`)
           setJob(st)
           if (st.status === 'done' || st.status === 'failed' || st.status === 'error' || n >= 180) {
             if (timerRef.current) clearInterval(timerRef.current)
@@ -201,21 +231,31 @@ export default function SmlStudioPage() {
       }, 5000)
     } catch (e: any) {
       setError(e?.message || 'Gagal memulai render')
+      // Render belum sempat dibuat → kembalikan tiket supaya saldo tidak hangus.
+      if (usageId && !job) {
+        await walletFetch(token, '/refund', { method: 'POST', body: { usage_id: usageId } }).catch(() => null)
+      }
       setBusy(false)
     }
-  }, [kunci, busy, prompt, model, duration, resolution, aspect, media])
+  }, [token, busy, prompt, model, duration, resolution, aspect, media, job])
 
-  if (!kunci) {
+  if (!token) {
     return (
       <PageContent>
         <PageHeader eyebrow="ARKX PROVIDER" title="ARKX" highlight="SML" desc="WAN 3.0, Seedance 2.5 VIP, Happy WAN & Happy WAN Prime." />
         <Section>
-          <EmptyState
-            icon={<KeyRound className="h-8 w-8" />}
-            title="API key ARKX SML belum dipasang"
-            description="Tambahkan API key SML milikmu di halaman Providers (menu ARKX SML), lalu kembali ke sini."
-          />
-          <div className="mt-3 text-center"><Link to="/providers"><Button variant="outline" size="sm" className="min-h-[40px]">Buka Providers</Button></Link></div>
+          <EmptyState icon={<KeyRound className="h-8 w-8" />} title="Login dulu" description="Masuk ke akun ARKX untuk memakai ARKX SML dengan saldo wallet." />
+        </Section>
+      </PageContent>
+    )
+  }
+  if (serverKey && !serverKey.available) {
+    return (
+      <PageContent>
+        <PageHeader eyebrow="ARKX PROVIDER" title="ARKX" highlight="SML" desc="WAN 3.0, Seedance 2.5 VIP, Happy WAN & Happy WAN Prime." />
+        <Section>
+          <EmptyState icon={<KeyRound className="h-8 w-8" />} title="ARKX SML belum siap" description={serverKey.reason || 'Kunci server SML belum diatur admin di System Settings.'} />
+          <div className="mt-3 text-center"><Link to="/topup/sml"><Button variant="outline" size="sm" className="min-h-[40px]">Buka Saldo Layanan</Button></Link></div>
         </Section>
       </PageContent>
     )
@@ -230,9 +270,14 @@ export default function SmlStudioPage() {
         <div className="space-y-4 xl:col-span-5">
           <Section title="Pengaturan render" icon={<Sparkles className="h-4 w-4" />}>
             <div className="flex items-center justify-between rounded-xl border border-border bg-surface/50 p-3 text-sm">
-              <span className="text-muted-foreground">Saldo SML kamu</span>
+              <span className="text-muted-foreground">Saldo ARKX SML</span>
               <span className="font-black tabular-nums">{saldo == null ? '—' : `Rp ${saldo.toLocaleString('id-ID')}`}</span>
             </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Biaya model ini: <b className="text-foreground">Rp {(hargaModel[modelId] ?? 0).toLocaleString('id-ID')}</b>
+              {dipotong != null ? ` · terakhir dipotong Rp ${dipotong.toLocaleString('id-ID')}` : ''}
+              {' · '}<Link to="/topup/sml" className="font-semibold text-primary underline">Top up saldo</Link>
+            </p>
             <Label htmlFor="sml-model" className="mt-3 block">Model</Label>
             <Select id="sml-model" className="mt-1.5" value={modelId} onChange={(e) => setModelId(e.target.value)} options={SML_MODELS.map((m) => ({ value: m.id, label: m.label }))} />
             <p className="mt-1 text-[11px] text-muted-foreground">{model.note}</p>

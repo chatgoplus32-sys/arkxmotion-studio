@@ -3740,6 +3740,15 @@ export default function ImageToVideoPage() {
         desc="1 gambar → pilih provider, model, aspek rasio, durasi, prompt → generate video."
       />
 
+      {/* ARKX SML punya halaman sendiri (foto + video + audio referensi), tidak diduplikasi di sini. */}
+      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-3 py-2.5">
+        <span className="text-base" aria-hidden="true">🎞️</span>
+        <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
+          <b className="text-foreground">ARKX SML</b> (WAN 3.0, Seedance 2.5 VIP, Happy WAN/Prime) bisa dipakai dari halamannya sendiri dengan foto, video, dan audio referensi.
+        </p>
+        <Link to="/generate/sml"><Button size="sm" variant="outline" className="min-h-[36px]">Buka ARKX SML</Button></Link>
+      </div>
+
       {/* Provider Selection */}
       <Section
         title="1 · Pilih Layanan Video"

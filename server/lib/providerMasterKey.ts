@@ -24,7 +24,7 @@ import db from '../db.js'
  * tanpa menyentuh VPS.
  */
 
-export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'universeai'
+export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'universeai' | 'sml'
 
 interface ProviderSpec {
   label: string
@@ -104,6 +104,17 @@ export const PROVIDER_SPECS: Record<ServerKeyProvider, ProviderSpec> = {
     envKey: 'DIRGHI_MASTER_API_KEY',
     balanceTable: 'dirghi_balance',
     usageTable: 'dirghi_usage',
+  },
+  sml: {
+    label: 'ARKX SML',
+    msgName: 'ARKX SML',
+    unit: 'saldo',
+    keyNoun: 'API key ARKX SML',
+    settingKey: 'sml_master_api_key',
+    envKey: 'SML_API_KEY',
+    balanceTable: 'sml_balance',
+    usageTable: 'sml_usage',
+    usageAmountColumn: 'amount',
   },
   universeai: {
     label: 'ARKX Studio',

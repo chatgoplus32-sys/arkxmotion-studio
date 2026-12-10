@@ -27,6 +27,7 @@ const WALLETS = {
   kie: { topup: 'kie_topup', balance: 'kie_balance', credit: 'amount' },
   dirghi: { topup: 'dirghi_topup', balance: 'dirghi_balance', credit: 'amount' },
   universeai: { topup: 'universeai_topup', balance: 'universeai_balance', credit: 'amount' },
+  sml: { topup: 'sml_topup', balance: 'sml_balance', credit: 'amount' },
   // ARKX API reseller: saldo Rupiah partner portal.
   arkxapi: { topup: 'arkx_api_topup', balance: 'arkx_api_balance', credit: 'amount' },
   // Clipper: saldo Rupiah untuk potong klip (kind='unlimited' = paket harian).

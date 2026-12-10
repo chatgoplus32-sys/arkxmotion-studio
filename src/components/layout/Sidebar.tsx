@@ -81,7 +81,6 @@ const createNav: NavItem[] = [
   { label: 'Drama Cina', href: '/generate/dracin', icon: <Drama className="h-4 w-4" />, pro: true },
   { label: 'Motion Control', href: '/generate/motion', icon: <Video className="h-4 w-4" /> },
   { label: 'Shorts Studio', href: '/generate/shorts', icon: <Clapperboard className="h-4 w-4" />, comingSoon: true },
-  { label: 'ARKX SML', href: '/generate/sml', icon: <Video className="h-4 w-4" /> },
   { label: 'Image to Video', href: '/generate/image-to-video', icon: <Image className="h-4 w-4" /> },
   { label: 'AI Image Studio', href: '/generate/image-studio', icon: <Image className="h-4 w-4" /> },
   { label: 'ARKX AUTO Studio', href: '/generate/video-edit', icon: <Clapperboard className="h-4 w-4" />, pro: true },
