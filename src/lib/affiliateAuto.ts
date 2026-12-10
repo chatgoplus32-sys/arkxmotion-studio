@@ -108,13 +108,16 @@ export function estimasiDetikBaca(teks: string): number {
 
 /**
  * Apakah narasi melebihi durasi video (berisiko kata terpotong)?
+ * `tambahan` untuk bagian yang ikut diucapkan tapi bukan field script,
+ * mis. CTA: semuanya dijumlahkan karena semuanya masuk audio.
  * Mengembalikan null bila aman, atau detail kelebihan untuk ditampilkan.
  */
 export function narasiKepanjangan(
   teks: string,
   durasiDetik: number,
+  tambahan = '',
 ): { kata: number; maks: number; kelebihan: number; persen: number } | null {
-  const kata = String(teks || '').trim().split(/\s+/).filter(Boolean).length
+  const kata = `${teks || ''} ${tambahan || ''}`.trim().split(/\s+/).filter(Boolean).length
   const maks = maksKataScriptAffiliate(durasiDetik)
   if (kata <= maks) return null
   return { kata, maks, kelebihan: kata - maks, persen: Math.round((kata / maks) * 100) }
@@ -149,13 +152,14 @@ export function panduanNarasiAffiliate(style: string, durasiDetik: number): stri
   const d = durasiVideoAffiliate(durasiDetik)
   const kata = maksKataScriptAffiliate(d)
   const gaya = PANDUAN_NARASI[style] || 'Narasi natural sesuai gaya konten, mengalir, tanpa klaim berlebihan.'
-  const hook = Math.max(4, Math.round(kata * 0.22))
-  const cta = Math.max(3, Math.round(kata * 0.2))
+  const hook = Math.max(4, Math.round(kata * 0.2))
+  const cta = Math.max(3, Math.round(kata * 0.18))
   const inti = kata - hook - cta
   return [
     `DURASI: video ${d} detik. Script voiceover MAKSIMAL ${kata} kata (1,8 kata/detik, bahasa Indonesia) — WAJIB selesai sebelum detik terakhir supaya TIDAK ADA kata yang terpotong. Kalimat terakhir harus utuh, bukan menggantung.`,
     `STRUKTUR ${d} DETIK: ${beatNarasi(d)}. Frasa antar beat harus nyambung (ada jembatan kalimat), tidak melompat topik.`,
-    `JATAH KATA per bagian: hook ≤ ${hook} kata (1 kalimat pendek), inti ≤ ${inti} kata, CTA ≤ ${cta} kata (1 kalimat). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat.`,
+    `TOTAL kata yang DIUCAPKAN = script + CTA ≤ ${kata}. Ini anggaran gabungan: kalau script memakai ${kata - cta} kata, CTA maks ${cta} kata. Jangan melebihi.`,
+    `JATAH KATA per bagian: hook ≤ ${hook} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script — jangan diulang di tempat lain), inti ≤ ${inti} kata, CTA ≤ ${cta} kata (1 kalimat). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat.`,
     `GAYA "${style}": ${gaya}`,
     `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.`,
     'Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau").',

@@ -877,11 +877,11 @@ export default function AffiliateAutomationPage() {
                 })()}
                 {(() => {
                   const dur = durasiVideoAffiliate(campaigns.find((c) => c.id === v.campaign_id)?.video_duration)
-                  const lebih = narasiKepanjangan(v.script, dur)
+                  const lebih = narasiKepanjangan(v.script, dur, v.cta)
                   return lebih ? (
                     <span
                       className="inline-flex items-center gap-1 rounded-full border border-destructive/50 bg-destructive/10 px-2 py-0.5 text-[11px] font-bold text-destructive"
-                      title={`Narasi ±${estimasiDetikBaca(v.script)} detik untuk video ${dur} detik (${lebih.persen}% dari batas aman) — rawan terpotong. Persingkat script sebelum generate video.`}
+                      title={`Narasi ±${estimasiDetikBaca(`${v.script} ${v.cta}`)} detik (script+CTA) untuk video ${dur} detik (${lebih.persen}% dari batas aman) — rawan terpotong. Persingkat script sebelum generate video.`}
                     >
                       ⚠ Narasi {lebih.kata}/{lebih.maks} kata
                     </span>
