@@ -82,16 +82,42 @@ export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
 }
 
 /**
- * Batas kata script voiceover untuk satu durasi video.
- * ~150 kata/menit → 15 detik ≈ 37 kata; 33 kata memberi ruang jeda & napas
- * (aturan yang sama dengan MAKS_KATA_VOICEOVER di omniScript.ts).
- * Diskalakan proporsional: 5 detik → 11 kata, 10 detik → 22 kata,
- * 15 detik → 33 kata. Input di luar daftar (mis. 20/30 lama) dinormalisasi
+ * Kecepatan baca narasi Indonesia yang aman untuk TTS (kata/detik).
+ * 2,2 kata/detik (33 kata / 15 dtk) ternyata terlalu padat: hasil video
+ * 15 detik memotong kata terakhir. 1,8 kata/detik menyisakan jeda napas
+ * dan bagian CTA tetap terdengar utuh.
+ */
+export const KATA_PER_DETIK_NARASI = 1.8
+
+/**
+ * Batas kata script voiceover untuk satu durasi video (konservatif supaya
+ * TIDAK ADA kata terpotong): 5 detik → 9 kata, 10 detik → 18 kata,
+ * 15 detik → 27 kata. Input di luar daftar (mis. 20/30 lama) dinormalisasi
  * dulu ke 15, jadi skrip tidak pernah dibuat lebih panjang dari video
  * yang benar-benar bisa digenerate.
  */
 export function maksKataScriptAffiliate(durasiDetik: number): number {
-  return Math.round((33 * durasiVideoAffiliate(durasiDetik)) / 15)
+  return Math.round(KATA_PER_DETIK_NARASI * durasiVideoAffiliate(durasiDetik))
+}
+
+/** Perkiraan detik yang dibutuhkan untuk membacakan narasi (1,8 kata/detik). */
+export function estimasiDetikBaca(teks: string): number {
+  const kata = String(teks || '').trim().split(/\s+/).filter(Boolean).length
+  return Math.round((kata / KATA_PER_DETIK_NARASI) * 10) / 10
+}
+
+/**
+ * Apakah narasi melebihi durasi video (berisiko kata terpotong)?
+ * Mengembalikan null bila aman, atau detail kelebihan untuk ditampilkan.
+ */
+export function narasiKepanjangan(
+  teks: string,
+  durasiDetik: number,
+): { kata: number; maks: number; kelebihan: number; persen: number } | null {
+  const kata = String(teks || '').trim().split(/\s+/).filter(Boolean).length
+  const maks = maksKataScriptAffiliate(durasiDetik)
+  if (kata <= maks) return null
+  return { kata, maks, kelebihan: kata - maks, persen: Math.round((kata / maks) * 100) }
 }
 
 /** Struktur beat narasi untuk satu durasi video (detik): hook → inti → CTA. */
@@ -123,10 +149,15 @@ export function panduanNarasiAffiliate(style: string, durasiDetik: number): stri
   const d = durasiVideoAffiliate(durasiDetik)
   const kata = maksKataScriptAffiliate(d)
   const gaya = PANDUAN_NARASI[style] || 'Narasi natural sesuai gaya konten, mengalir, tanpa klaim berlebihan.'
+  const hook = Math.max(4, Math.round(kata * 0.22))
+  const cta = Math.max(3, Math.round(kata * 0.2))
+  const inti = kata - hook - cta
   return [
-    `DURASI: video ${d} detik. Script voiceover maksimal ${kata} kata (≈2,2 kata/detik) dan harus mengalir sebagai SATU narasi siap baca, bukan potongan bullet.`,
+    `DURASI: video ${d} detik. Script voiceover MAKSIMAL ${kata} kata (1,8 kata/detik, bahasa Indonesia) — WAJIB selesai sebelum detik terakhir supaya TIDAK ADA kata yang terpotong. Kalimat terakhir harus utuh, bukan menggantung.`,
     `STRUKTUR ${d} DETIK: ${beatNarasi(d)}. Frasa antar beat harus nyambung (ada jembatan kalimat), tidak melompat topik.`,
+    `JATAH KATA per bagian: hook ≤ ${hook} kata (1 kalimat pendek), inti ≤ ${inti} kata, CTA ≤ ${cta} kata (1 kalimat). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat.`,
     `GAYA "${style}": ${gaya}`,
+    `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.`,
     'Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau").',
   ].join('\n')
 }
