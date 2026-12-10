@@ -31,6 +31,7 @@ import syncTokensRoutes from './routes/syncTokens.js'
 import nexabotRoutes from './routes/nexabot.js'
 import shortsRoutes from './routes/shorts.js'
 import publicSmlRoutes from './routes/publicSml.js'
+import smlWalletRoutes from './routes/smlWallet.js'
 import studioAiRoutes from './routes/studioAi.js'
 import { requireProPage } from './middleware/requireProPage.js'
 import nexabotWalletRoutes from './routes/nexabotWallet.js'
@@ -191,6 +192,7 @@ app.use('/api/sync-tokens', syncTokensRoutes)
 app.use('/api/public/nexabot', nexabotRoutes)
 app.use('/api/shorts', shortsRoutes)
 app.use('/api/public/sml', publicSmlRoutes)
+app.use('/api/sml', smlWalletRoutes)
 app.use('/api/public/studio-ai', studioAiRoutes)
 app.use('/api/public/pricing', publicPricingRoutes)
 app.use('/api/public/stats', publicStatsRoutes)

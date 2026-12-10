@@ -838,6 +838,33 @@ export function getDirghiPriceRange(): { min: number; max: number } {
   return { min: Math.min(...values), max: Math.max(...values) }
 }
 
+// ── ARKX SML (api.smlgen1.biz.id) ────────────────────────────────────────────
+// Wallet Rupiah server-managed; kunci master di System Settings. Harga default
+// = harga upstream per video (tanpa markup, keputusan operator 10 Des 2026),
+// bisa diubah admin lewat Harga Token & Wallet.
+export const SML_MIN_TOPUP = 10000
+export const SML_TOPUP_MAX = 5000000
+export const SML_TOPUP_PRESETS = [10000, 25000, 50000, 100000, 250000, 500000] as const
+export const SML_DEFAULT_CHARGE = 7000
+
+export const SML_MODELS = ['wan-3.0', 'seedance-2.5-vip', 'happy-wan', 'happy-wan-prime'] as const
+export type SmlModel = (typeof SML_MODELS)[number]
+
+export const SML_MODEL_PRICES: Record<SmlModel, number> = {
+  'wan-3.0': 7000,
+  'seedance-2.5-vip': 14000,
+  'happy-wan': 10000,
+  'happy-wan-prime': 10000,
+}
+
+export function isSmlModel(model: string | null | undefined): model is SmlModel {
+  return (SML_MODELS as readonly string[]).includes(String(model || ''))
+}
+
+export function getSmlCharge(model?: string): number {
+  return isSmlModel(model) ? SML_MODEL_PRICES[model] : SML_DEFAULT_CHARGE
+}
+
 // ── ARKX Studio ──────────────────────────────────────────────────────────────
 // Wallet Rupiah server-managed (saldo dipotong per combo model|mode|durasi|
 // resolusi). Spesifikasi + harga combo ada di shared/universeaiSpec.ts —

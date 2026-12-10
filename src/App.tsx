@@ -93,6 +93,7 @@ const PosBotTopupPage = lazyWithRetry(() => import('@/pages/PosBotTopup'))
 const RunningHubTopupPage = lazyWithRetry(() => import('@/pages/RunningHubTopup'))
 const KieTopupPage = lazyWithRetry(() => import('@/pages/KieTopup'))
 const DirghiTopupPage = lazyWithRetry(() => import('@/pages/DirghiTopup'))
+const SmlTopupPage = lazyWithRetry(() => import('@/pages/SmlTopup'))
 const UniverseAiTopupPage = lazyWithRetry(() => import('@/pages/UniverseAiTopup'))
 const ArkxMusicPage = lazyWithRetry(() => import('@/pages/ArkxMusic'))
 const PortalPage = lazyWithRetry(() => import('@/pages/Portal'))
@@ -403,6 +404,7 @@ export default function App() {
                         <Route path="/topup/runninghub" element={<RunningHubTopupPage />} />
                         <Route path="/topup/kie" element={<KieTopupPage />} />
                         <Route path="/topup/dirghi" element={<DirghiTopupPage />} />
+                        <Route path="/topup/sml" element={<SmlTopupPage />} />
                         <Route path="/topup/universeai" element={<UniverseAiTopupPage />} />
                         <Route path="/tools/clipper" element={<ClipperToolPage />} />
                         <Route path="/tools/multi-agent" element={<ProRoute><MultiAgentPage /></ProRoute>} />

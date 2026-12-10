@@ -39,12 +39,14 @@ import {
   CLIPPER_CLIP_PRICE,
   DIRGHI_MODEL_PRICES,
   DIRGHI_DEFAULT_CHARGE,
+  SML_MODEL_PRICES,
+  SML_DEFAULT_CHARGE,
 } from '../../shared/pricing.js'
 import { UNIVERSEAI_MODEL_PRICES, UNIVERSEAI_DEFAULT_CHARGE } from '../../shared/universeaiSpec.js'
 
-export type ProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse' | 'clipper' | 'kie' | 'dirghi' | 'universeai'
+export type ProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse' | 'clipper' | 'kie' | 'dirghi' | 'universeai' | 'sml'
 
-export const PROVIDER_IDS: ProviderId[] = ['seavi', 'posbot', 'runninghub', 'createpulse', 'muse', 'clipper', 'kie', 'dirghi', 'universeai']
+export const PROVIDER_IDS: ProviderId[] = ['seavi', 'posbot', 'runninghub', 'createpulse', 'muse', 'clipper', 'kie', 'dirghi', 'universeai', 'sml']
 
 interface ProviderPriceConfig {
   flat?: number | null
@@ -66,6 +68,7 @@ const LIMITS: Record<ProviderId, { min: number; max: number }> = {
   kie: { min: 1, max: 10_000_000 }, // Rp per generate Motion Control
   dirghi: { min: 1, max: 10_000_000 }, // Rp per generate
   universeai: { min: 1, max: 10_000_000 }, // Rp per generate (per combo)
+  sml: { min: 1, max: 10_000_000 }, // Rp per video SML
 }
 
 const SPECS: Record<
@@ -92,6 +95,7 @@ const SPECS: Record<
   // shared/universeaiSpec.ts (snapshot GET /models). Admin bisa override
   // angka per combo di System Settings seperti provider lain.
   universeai: { kind: 'model', default: UNIVERSEAI_DEFAULT_CHARGE, models: UNIVERSEAI_MODEL_PRICES },
+  sml: { kind: 'model', default: SML_DEFAULT_CHARGE, models: SML_MODEL_PRICES },
 }
 
 const MAX_MODELS = 2000
