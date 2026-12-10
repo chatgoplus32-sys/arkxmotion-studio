@@ -139,6 +139,8 @@ export default function SmlStudioPage() {
   const [saldo, setSaldo] = useState<number | null>(null)
   const [hargaModel, setHargaModel] = useState<Record<string, number>>({})
   const [saldoError, setSaldoError] = useState(false)
+  // Model yang memang terbuka untuk key server (dari GET /prices). Null = belum tahu.
+  const [modelAktif, setModelAktif] = useState<string[] | null>(null)
   const [dipotong, setDipotong] = useState<number | null>(null)
   const [harga, setHarga] = useState<string>('')
 
@@ -160,9 +162,12 @@ export default function SmlStudioPage() {
       .then((d: any) => { setSaldo(Number(d?.balance) || 0); setServerKey(d?.server_key || { available: false }); setHargaModel(d?.prices || {}) })
       .catch(() => { setSaldo(null); setSaldoError(true) })
     void smlFetch<any>(token, '/prices').then((d) => {
+      const daftar = d?.prices && typeof d.prices === 'object' ? Object.keys(d.prices) : []
+      setModelAktif(daftar)
+      if (daftar.length && !daftar.includes(modelId)) setModelId(daftar[0])
       const h = d?.prices?.[modelId]
       setHarga(h ? Object.entries(h).map(([r, v]) => `${r}: ${v}`).join(' · ') : '')
-    }).catch(() => setHarga(''))
+    }).catch(() => { setHarga(''); setModelAktif(null) })
   }, [token, modelId])
 
   useEffect(() => () => { if (timerRef.current) clearInterval(timerRef.current) }, [])
@@ -232,7 +237,10 @@ export default function SmlStudioPage() {
         }
       }, 5000)
     } catch (e: any) {
-      setError(e?.message || 'Gagal memulai render')
+      const asli = String(e?.message || '')
+      setError(/model.*(not allowed|tidak tersedia|not available|tidak diizinkan)/i.test(asli)
+        ? 'Model ini belum dibuka untuk key SML server. Pilih model lain yang tersedia, atau minta admin mengaktifkannya di dashboard SML.'
+        : (asli || 'Gagal memulai render'))
       // Render belum sempat dibuat → kembalikan tiket supaya saldo tidak hangus.
       if (usageId && !job) {
         await walletFetch(token, '/refund', { method: 'POST', body: { usage_id: usageId } }).catch(() => null)
@@ -287,7 +295,7 @@ export default function SmlStudioPage() {
               {' · '}<Link to="/topup/sml" className="font-semibold text-primary underline">Top up saldo</Link>
             </p>
             <Label htmlFor="sml-model" className="mt-3 block">Model</Label>
-            <Select id="sml-model" className="mt-1.5" value={modelId} onChange={(e) => setModelId(e.target.value)} options={SML_MODELS.map((m) => ({ value: m.id, label: m.label }))} />
+            <Select id="sml-model" className="mt-1.5" value={modelId} onChange={(e) => setModelId(e.target.value)} options={SML_MODELS.filter((m) => !modelAktif || modelAktif.includes(m.id)).map((m) => ({ value: m.id, label: m.label }))} />
             <p className="mt-1 text-[11px] text-muted-foreground">{model.note}</p>
             {harga && <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">Harga key: {harga}</p>}
 
