@@ -58,10 +58,11 @@ test('segel: route memotong wallet yt_short, worker refund saat gagal, ada rute 
   assert.match(worker, /jalankanNexabot\('nexabot_image'/)
   assert.match(worker, /exec\('ffmpeg'/)
   assert.match(worker, /sidechaincompress/, 'musik harus ducking saat voice berbunyi')
+  assert.match(worker, /mode: 't2v'/, 'mode video per scene harus lewat Nxbot t2v')
   assert.match(route, /source === 'script'/)
   assert.match(route, /voiceSpeed/)
   const halaman = fs.readFileSync('src/pages/ShortsStudio.tsx', 'utf8')
-  for (const needle of ['Script saya sendiri', 'Jumlah gambar / scene', 'Gaya subtitle', 'Kecepatan voice', 'Musik latar', 'Kualitas']) {
+  for (const needle of ['Script saya sendiri', 'Jumlah gambar / scene', 'Gaya subtitle', 'Kecepatan voice', 'Musik latar', 'Kualitas', 'Video AI Nxbot (t2v)', 'SubSample']) {
     assert.ok(halaman.includes(needle), `halaman Shorts kehilangan kontrol: ${needle}`)
   }
   const sidebar = fs.readFileSync('src/components/layout/Sidebar.tsx', 'utf8')

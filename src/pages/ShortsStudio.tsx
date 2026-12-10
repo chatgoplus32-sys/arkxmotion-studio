@@ -48,6 +48,16 @@ function statusBadge(j: ShortsJob) {
   return <Badge variant="secondary">Antre</Badge>
 }
 
+/** Contoh visual gaya subtitle (bukan sekadar nama), mengikuti dashboard Nxbot. */
+function SubSample({ style }: { style: string }) {
+  if (style === 'karaoke') return <span className="text-sm font-extrabold uppercase leading-tight"><span className="text-yellow-300">this</span> <span className="rounded-sm bg-yellow-300 px-0.5 text-black">word</span></span>
+  if (style === 'bold') return <span className="text-2xl font-black uppercase text-white [text-shadow:2px_2px_0_#000]">WOW</span>
+  if (style === 'box') return <span className="rounded bg-black/85 px-2 py-1 text-sm font-black uppercase text-white">SO COOL</span>
+  if (style === 'neon') return <span className="text-lg font-black uppercase text-cyan-300" style={{ textShadow: '0 0 8px #22d3ee, 0 0 18px #22d3ee' }}>glow on</span>
+  if (style === 'classic') return <span className="text-sm font-semibold text-white">Simple line</span>
+  return <span className="text-sm font-semibold text-muted-foreground">Off</span>
+}
+
 export default function ShortsStudioPage() {
   const token = useAuthStore((s) => s.token)
   const user = useAuthStore((s) => s.user)
@@ -68,6 +78,7 @@ export default function ShortsStudioPage() {
   const [motion, setMotion] = useState<'auto' | 'none'>('auto')
   const [quality, setQuality] = useState(720)
   const [music, setMusic] = useState('auto')
+  const [visual, setVisual] = useState<'image' | 'video'>('image')
 
   const [voices, setVoices] = useState<ShortsVoice[]>([])
   const [voicesLoading, setVoicesLoading] = useState(false)
@@ -154,7 +165,7 @@ export default function ShortsStudioPage() {
       const res = await createShortsJob(token, {
         topic: topic.trim(), seconds, voiceId, language, tone,
         source, scriptText: source === 'script' ? scriptText.trim() : undefined,
-        scenes: sceneCount, imageStyle, voiceSpeed, subStyle, subPosition, motion, quality, music,
+        scenes: sceneCount, imageStyle, voiceSpeed, subStyle, subPosition, motion, quality, music, visual,
       })
       setJob(res.job)
       if (res.balance != null) setWallet((w) => (w ? { ...w, balance: res.balance! } : w))
@@ -346,7 +357,7 @@ export default function ShortsStudioPage() {
               </div>
               <div className="col-span-2">
                 <Label>Gaya subtitle</Label>
-                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Gaya subtitle">
+                <div className="mt-1.5 grid grid-cols-3 gap-2" role="group" aria-label="Gaya subtitle">
                   {[
                     { value: 'karaoke', label: 'Karaoke' }, { value: 'bold', label: 'Bold Pop' },
                     { value: 'box', label: 'Boxed' }, { value: 'neon', label: 'Neon' },
@@ -356,11 +367,15 @@ export default function ShortsStudioPage() {
                       key={o.value}
                       type="button"
                       aria-pressed={subStyle === o.value}
+                      aria-label={`Gaya subtitle ${o.label}`}
                       onClick={() => setSubStyle(o.value)}
                       disabled={creating || !!berjalan}
-                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${subStyle === o.value ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border bg-card hover:border-orange-500/60'}`}
+                      className={`rounded-xl border p-1.5 text-left transition disabled:opacity-50 ${subStyle === o.value ? 'border-orange-500 ring-2 ring-orange-500/50 bg-orange-500/10' : 'border-border bg-card hover:border-orange-500/60'}`}
                     >
-                      {o.label}
+                      <span className="grid h-16 place-items-center overflow-hidden rounded-lg bg-gradient-to-b from-[#1a2233] to-black px-1">
+                        <SubSample style={o.value} />
+                      </span>
+                      <span className="mt-1 block text-center text-[11px] font-bold">{o.label}</span>
                     </button>
                   ))}
                 </div>
@@ -400,6 +415,29 @@ export default function ShortsStudioPage() {
                     </button>
                   ))}
                 </div>
+              </div>
+              <div className="col-span-2">
+                <Label>Visual per scene</Label>
+                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Visual per scene">
+                  {[
+                    { value: 'image', label: 'Gambar + gerakan (hemat)' },
+                    { value: 'video', label: 'Video AI Nxbot (t2v)' },
+                  ].map((o) => (
+                    <button
+                      key={o.value}
+                      type="button"
+                      aria-pressed={visual === o.value}
+                      onClick={() => setVisual(o.value as 'image' | 'video')}
+                      disabled={creating || !!berjalan}
+                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${visual === o.value ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border bg-card hover:border-orange-500/60'}`}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+                {visual === 'video' && (
+                  <p className="mt-1 text-[11px] text-amber-400">Mode video: tiap scene digenerate video AI Nxbot (t2v). Lebih hidup, tapi lebih lambat dan memakai kredit upstream jauh lebih banyak daripada gambar.</p>
+                )}
               </div>
               <div>
                 <Label>Kualitas</Label>

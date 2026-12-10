@@ -39,6 +39,8 @@ export interface ShortsInputPayload {
   quality?: number
   music?: string
   transition?: 'smooth' | 'cut'
+  /** 'image' = gambar + Ken Burns; 'video' = video AI Nxbot t2v per scene. */
+  visual?: 'image' | 'video'
 }
 
 export interface ShortsJob {
