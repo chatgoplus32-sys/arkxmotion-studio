@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, narasiKepanjangan, estimasiDetikBaca } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
 import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateCcw, Sparkles, Trash2, Video, X } from 'lucide-react'
@@ -872,6 +872,18 @@ export default function AffiliateAutomationPage() {
                       title={`Klaim berlebihan terdeteksi: ${klaim.join(', ')}. Edit hook/script/caption sebelum diposting.`}
                     >
                       ⚠ Overclaim: {klaim.join(', ')}
+                    </span>
+                  ) : null
+                })()}
+                {(() => {
+                  const dur = durasiVideoAffiliate(campaigns.find((c) => c.id === v.campaign_id)?.video_duration)
+                  const lebih = narasiKepanjangan(v.script, dur)
+                  return lebih ? (
+                    <span
+                      className="inline-flex items-center gap-1 rounded-full border border-destructive/50 bg-destructive/10 px-2 py-0.5 text-[11px] font-bold text-destructive"
+                      title={`Narasi ±${estimasiDetikBaca(v.script)} detik untuk video ${dur} detik (${lebih.persen}% dari batas aman) — rawan terpotong. Persingkat script sebelum generate video.`}
+                    >
+                      ⚠ Narasi {lebih.kata}/{lebih.maks} kata
                     </span>
                   ) : null
                 })()}

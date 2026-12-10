@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
 import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim } from '../src/lib/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, narasiKepanjangan, estimasiDetikBaca } from '../src/lib/affiliateAuto.ts'
 
 after(() => bersihkanTempDb())
 
@@ -442,12 +442,18 @@ test('durasi video affiliate: pilihan 5/10/15 (Omni Flash menolak 20/30), normal
   assert.equal(durasiVideoAffiliate(25), 15)
   assert.equal(durasiVideoAffiliate(undefined), 15)
   // ~150 kata/menit, 33 kata untuk 15 detik — skala proporsional.
-  assert.equal(maksKataScriptAffiliate(5), 11)
-  assert.equal(maksKataScriptAffiliate(10), 22)
-  assert.equal(maksKataScriptAffiliate(15), 33)
-  assert.equal(maksKataScriptAffiliate(20), 33)
-  assert.equal(maksKataScriptAffiliate(30), 33)
-  assert.equal(maksKataScriptAffiliate(99), 33)
+  // 1,8 kata/detik: konservatif supaya narasi tidak terpotong di akhir video.
+  assert.equal(maksKataScriptAffiliate(5), 9)
+  assert.equal(maksKataScriptAffiliate(10), 18)
+  assert.equal(maksKataScriptAffiliate(15), 27)
+  assert.equal(maksKataScriptAffiliate(20), 27)
+  assert.equal(maksKataScriptAffiliate(30), 27)
+  assert.equal(maksKataScriptAffiliate(99), 27)
+  assert.equal(estimasiDetikBaca('satu dua tiga empat lima enam tujuh delapan sembilan'), 5)
+  assert.equal(narasiKepanjangan('satu dua tiga', 15), null)
+  const lebih = narasiKepanjangan(Array.from({ length: 33 }, (_, i) => 'kata' + i).join(' '), 15)
+  assert.ok(lebih)
+  assert.deepEqual([lebih!.kata, lebih!.maks, lebih!.kelebihan], [33, 27, 6])
 })
 
 test('route campaign menyimpan dan mengubah durasi video', () => {
@@ -482,14 +488,14 @@ test('input Jumlah varian: kosong dibiarkan saat diketik, bukan Number("") jadi 
 test('narasi affiliate mengikuti durasi video dan gaya konten', () => {
   const n15 = panduanNarasiAffiliate('UGC Product', 15)
   assert.ok(n15.includes('15 detik'))
-  assert.ok(n15.includes('33 kata'), 'batas kata 15 dtk harus 33')
+  assert.ok(n15.includes('27 kata'), 'batas kata 15 dtk harus 27')
   assert.ok(n15.includes('0-3 dtk hook'))
   assert.ok(n15.includes('UGC Product'))
   assert.ok(n15.includes('orang pertama'), 'gaya UGC harus punya panduan narasi khas')
   assert.ok(n15.includes('nyambung'), 'harus meminta frasa antar beat nyambung')
   // Gaya lain dapat panduan berbeda, durasi lain diskalakan.
   const demo = panduanNarasiAffiliate('Product Demo', 10)
-  assert.ok(demo.includes('10 detik') && demo.includes('22 kata'))
+  assert.ok(demo.includes('10 detik') && demo.includes('18 kata'))
   assert.ok(demo.includes('langkah demi langkah'))
   assert.notEqual(demo, panduanNarasiAffiliate('Storytelling', 10))
   // Durasi lama 20/30 dinormalisasi ke 15.
