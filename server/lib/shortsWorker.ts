@@ -62,6 +62,8 @@ export interface ShortsInput {
   music?: string
   /** 'smooth' = fade antar scene; 'cut' = potongan keras. */
   transition?: 'smooth' | 'cut'
+  /** 'image' (bawaan) atau 'video' = t2v Nxbot per scene. */
+  visual?: 'image' | 'video'
 }
 interface Scene { narration: string; imagePrompt: string }
 interface Script { title: string; hook: string; scenes: Scene[]; caption: string; hashtags: string }
@@ -126,6 +128,7 @@ function scriptInput(row: JobRow): ShortsInput & { scenes: number } {
     quality: Number(raw.quality) === 1080 ? 1080 : 720,
     music: String(raw.music || 'auto').slice(0, 40),
     transition: raw.transition === 'cut' ? 'cut' : 'smooth',
+    visual: raw.visual === 'video' ? 'video' : 'image',
   }
 }
 
@@ -313,7 +316,7 @@ export function buatAss(
 
 async function rakitVideo(
   dir: string,
-  scenes: { image: string; audio: string; narration: string }[],
+  scenes: { image?: string; video?: string; audio: string; narration: string }[],
   opts: { width: number; height: number; motion?: string; subStyle: string; subPosition: string; musik?: string | null; transition?: 'smooth' | 'cut' },
 ): Promise<{ buffer: Buffer; seconds: number }> {
   const W = opts.width, H = opts.height
@@ -324,16 +327,19 @@ async function rakitVideo(
     srt.push({ narration: scenes[i].narration, seconds: dur })
     const seg = `seg-${i}.mp4`
     const fadeStart = Math.max(0, dur - 0.3)
-    const gerak = opts.motion === 'none'
-      ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`
-      : `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},` +
-        `zoompan=z='min(zoom+0.0009,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=30`
+    const video = !!scenes[i].video
+    const gerak = video
+      ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=30`
+      : opts.motion === 'none'
+        ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`
+        : `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},` +
+          `zoompan=z='min(zoom+0.0009,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=30`
     await exec('ffmpeg', [
       '-hide_banner', '-loglevel', 'error', '-y',
-      '-loop', '1', '-i', path.join(dir, scenes[i].image),
+      ...(video ? ['-i', path.join(dir, scenes[i].video!)] : ['-loop', '1', '-i', path.join(dir, scenes[i].image!)]),
       '-i', path.join(dir, scenes[i].audio),
       '-filter_complex',
-      `[0:v]${gerak},format=yuv420p${opts.transition === 'cut' ? '' : `,fade=t=in:st=0:d=0.3,fade=t=out:st=${fadeStart.toFixed(2)}:d=0.3`}[v]`,
+      `[0:v]${gerak},trim=duration=${dur.toFixed(2)},setpts=PTS-STARTPTS,format=yuv420p${opts.transition === 'cut' ? '' : `,fade=t=in:st=0:d=0.3,fade=t=out:st=${fadeStart.toFixed(2)}:d=0.3`}[v]`,
       '-map', '[v]', '-map', '1:a',
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22',
       '-c:a', 'aac', '-b:a', '160k', '-shortest', path.join(dir, seg),
@@ -390,18 +396,34 @@ async function proses(id: number): Promise<void> {
       setJob(id, { progress: 15 + perScene * (i + 1), stage: `Voice-over ${i + 1}/${script.scenes.length}` })
     }
 
-    setJob(id, { stage: 'Membuat gambar', progress: 45 })
-    const images: string[] = []
+    const pakaiVideo = input.visual === 'video'
+    setJob(id, { stage: pakaiVideo ? 'Membuat video per scene' : 'Membuat gambar', progress: 45 })
+    const visuals: { image?: string; video?: string }[] = []
     for (let i = 0; i < script.scenes.length; i++) {
-      const buf = await jalankanNexabot('nexabot_image', {
-        prompt: script.scenes[i].imagePrompt,
-        image_model: 'nano_banana_2',
-        aspect_ratio: '9:16',
-        resolution: '1K',
-      })
-      images[i] = `img-${i}.jpg`
-      fs.writeFileSync(path.join(dir, images[i]), buf)
-      setJob(id, { progress: 45 + Math.round(25 * (i + 1) / script.scenes.length), stage: `Gambar ${i + 1}/${script.scenes.length}` })
+      if (pakaiVideo) {
+        // Durasi video mengikuti panjang voice-over scene (dipotong lagi saat rakit).
+        const dur = Math.min(60, Math.max(5, Math.ceil(await durasiAudio(path.join(dir, audio[i])))))
+        const buf = await jalankanNexabot('omni_flash', {
+          model: 'omni_flash',
+          mode: 't2v',
+          prompt: `${script.scenes[i].imagePrompt}. Vertical 9:16 short, natural cinematic camera motion.`,
+          aspect_ratio: '9:16',
+          resolution: input.quality === 1080 ? 1080 : 720,
+          duration: dur,
+        })
+        visuals[i] = { video: `vid-${i}.mp4` }
+        fs.writeFileSync(path.join(dir, visuals[i].video!), buf)
+      } else {
+        const buf = await jalankanNexabot('nexabot_image', {
+          prompt: script.scenes[i].imagePrompt,
+          image_model: 'nano_banana_2',
+          aspect_ratio: '9:16',
+          resolution: '1K',
+        })
+        visuals[i] = { image: `img-${i}.jpg` }
+        fs.writeFileSync(path.join(dir, visuals[i].image!), buf)
+      }
+      setJob(id, { progress: 45 + Math.round(25 * (i + 1) / script.scenes.length), stage: `${pakaiVideo ? 'Video' : 'Gambar'} ${i + 1}/${script.scenes.length}` })
     }
 
     let musik: string | null = null
@@ -423,7 +445,7 @@ async function proses(id: number): Promise<void> {
     setJob(id, { stage: 'Merakit video', progress: 75 })
     const hasilRakit = await rakitVideo(
       dir,
-      script.scenes.map((s, i) => ({ image: images[i], audio: audio[i], narration: s.narration })),
+      script.scenes.map((s, i) => ({ ...visuals[i], audio: audio[i], narration: s.narration })),
       { width: input.quality === 1080 ? 1080 : 720, height: input.quality === 1080 ? 1920 : 1280, motion: input.motion, subStyle: input.subStyle || 'karaoke', subPosition: input.subPosition || 'bottom', musik, transition: input.transition || 'smooth' },
     )
     const stored = await storeMedia(hasilRakit.buffer, { ext: 'mp4', mimeType: 'video/mp4', prefix: 'shorts' })

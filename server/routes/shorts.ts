@@ -70,6 +70,7 @@ router.post('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
   const quality = Number(req.body?.quality) === 1080 ? 1080 : 720
   const music = ['auto', 'none', 'epic', 'lofi', 'pop', 'dark', 'piano', 'corporate'].includes(String(req.body?.music)) ? String(req.body?.music) : 'auto'
   const transition = req.body?.transition === 'cut' ? 'cut' : 'smooth'
+  const visual = req.body?.visual === 'video' ? 'video' : 'image'
 
   const aktif = db.prepare("SELECT id FROM shorts_job WHERE user_id = ? AND status IN ('queued','running') LIMIT 1").get(userId)
   if (aktif) return res.status(429).json({ error: 'Masih ada short yang sedang diproses — tunggu selesai dulu' })
@@ -101,7 +102,7 @@ router.post('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
     'INSERT INTO shorts_job (user_id, input_json, usage_id) VALUES (?, ?, ?)',
   ).run(userId, JSON.stringify({
     topic, seconds, voiceId, language, tone, source, scriptText, scenes, imageStyle,
-    voiceSpeed, subStyle, subPosition, motion, quality, music, transition,
+    voiceSpeed, subStyle, subPosition, motion, quality, music, transition, visual,
   }), usageId)
   const row = db.prepare('SELECT * FROM shorts_job WHERE id = ?').get(Number(info.lastInsertRowid))
   kickShortsJob(Number(info.lastInsertRowid))
