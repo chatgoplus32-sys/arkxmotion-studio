@@ -71,6 +71,15 @@ test('status memakai path tetap dan kunci member; id divalidasi', async () => {
 test('segel: 4 model SML terdaftar di halaman dan provider member', () => {
   const halaman = fs.readFileSync('src/pages/SmlStudio.tsx', 'utf8')
   for (const m of ['wan-3.0', 'seedance-2.5-vip', 'happy-wan', 'happy-wan-prime']) assert.ok(halaman.includes(m), `model ${m} hilang`)
+  // Batas media per model persis dokumentasi SML.
+  for (const frag of [
+    "images: { min: 1, max: 10 }", "videos: { min: 0, max: 5, totalSeconds: 15 }",
+    "images: { min: 0, max: 30 }", "videos: { min: 0, max: 10, totalSeconds: 30 }",
+    "images: { min: 0, max: 50 }", "perFileSeconds: 45",
+    "promptMax: 17000", "promptMax: 14000", "promptMax: 23000",
+  ]) assert.ok(halaman.includes(frag), `batas model hilang: ${frag}`)
+  assert.match(halaman, /wajib minimal \$\{lim\.min\}/, 'validasi minimal media harus ada')
+  assert.match(halaman, /maksimal \$\{lim\.max\}/, 'validasi maksimal media harus ada')
   const store = fs.readFileSync('src/stores/providerManager.ts', 'utf8')
   assert.match(store, /name: 'ARKX SML'/)
   assert.ok(!fs.readFileSync('server/routes/publicSml.ts', 'utf8').includes('console.log'), 'relay tidak boleh mencatat apa pun (kunci)')

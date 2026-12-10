@@ -10,23 +10,79 @@ import {
 
 const API = '/api/public/sml'
 
+interface SmlMediaLimit {
+  min: number
+  max: number
+  /** Total detik video referensi yang diizinkan (dipotong otomatis upstream). */
+  totalSeconds?: number
+  /** Batas detik per file video/audio (Happy WAN). */
+  perFileSeconds?: number
+}
+
 interface SmlModel {
   id: string
   label: string
   durations: number[]
+  defaultDuration: number
   resolutions: string[]
   aspects: string[]
   defaultAspect: string
   note: string
+  promptMax: number
+  limits: { images: SmlMediaLimit; videos: SmlMediaLimit; audios: SmlMediaLimit }
 }
 
 const LANGSUNG = Array.from({ length: 26 }, (_, i) => i + 5) // 5..30
 
 const SML_MODELS: SmlModel[] = [
-  { id: 'wan-3.0', label: 'WAN 3.0', durations: [5, 15, 25, 30], resolutions: ['720p', '1080p'], aspects: ['9:16', '16:9', '1:1', '3:4', '4:3', '21:9'], defaultAspect: '9:16', note: 'Foto wajib 1–10 · video maks 5 (total 15 dtk) · audio maks 5' },
-  { id: 'seedance-2.5-vip', label: 'Seedance 2.5 VIP', durations: LANGSUNG, resolutions: ['720p', '1080p'], aspects: ['9:16', '16:9', '1:1', '3:4', '4:3', '21:9', '4:5'], defaultAspect: '16:9', note: 'Prompt wajib · foto maks 30 · video maks 10 (30 dtk) · audio maks 10' },
-  { id: 'happy-wan', label: 'Happy WAN', durations: [5, 15, 25, 30, 35, 45], resolutions: ['480p', '720p', '1080p'], aspects: ['9:16', '16:9', '1:1', '3:4', '4:3', '21:9', '4:5', 'Adaptive'], defaultAspect: '9:16', note: 'Foto maks 50 · video/audio maks 10 (45 dtk per file)' },
-  { id: 'happy-wan-prime', label: 'Happy WAN Prime', durations: [5, 15, 25, 30, 35, 45], resolutions: ['480p', '720p', '1080p'], aspects: ['9:16', '16:9', '1:1', '3:4', '4:3', '21:9', '4:5', 'Adaptive'], defaultAspect: '9:16', note: 'Varian Prime Happy WAN · foto maks 50 · video/audio maks 10' },
+  {
+    id: 'wan-3.0', label: 'WAN 3.0', durations: [5, 15, 25, 30], defaultDuration: 5,
+    resolutions: ['720p', '1080p'],
+    aspects: ['9:16', '16:9', '1:1', '3:4', '4:3', '21:9'], defaultAspect: '9:16',
+    note: 'Foto wajib 1–10 · video maks 5 (total 15 dtk, dipotong otomatis) · audio maks 5 (2–30 dtk)',
+    promptMax: 17000,
+    limits: {
+      images: { min: 1, max: 10 },
+      videos: { min: 0, max: 5, totalSeconds: 15 },
+      audios: { min: 0, max: 5 },
+    },
+  },
+  {
+    id: 'seedance-2.5-vip', label: 'Seedance 2.5 VIP', durations: LANGSUNG, defaultDuration: 30,
+    resolutions: ['720p', '1080p'],
+    aspects: ['9:16', '16:9', '1:1', '3:4', '4:3', '21:9', '4:5'], defaultAspect: '16:9',
+    note: 'Prompt wajib · foto maks 30 · video maks 10 (total 30 dtk) · audio maks 10',
+    promptMax: 14000,
+    limits: {
+      images: { min: 0, max: 30 },
+      videos: { min: 0, max: 10, totalSeconds: 30 },
+      audios: { min: 0, max: 10 },
+    },
+  },
+  {
+    id: 'happy-wan', label: 'Happy WAN', durations: [5, 15, 25, 30, 35, 45], defaultDuration: 30,
+    resolutions: ['480p', '720p', '1080p'],
+    aspects: ['9:16', '16:9', '1:1', '3:4', '4:3', '21:9', '4:5', 'Adaptive'], defaultAspect: '9:16',
+    note: 'Foto maks 50 · video/audio maks 10 (maks 45 dtk per file)',
+    promptMax: 23000,
+    limits: {
+      images: { min: 0, max: 50 },
+      videos: { min: 0, max: 10, perFileSeconds: 45 },
+      audios: { min: 0, max: 10, perFileSeconds: 45 },
+    },
+  },
+  {
+    id: 'happy-wan-prime', label: 'Happy WAN Prime', durations: [5, 15, 25, 30, 35, 45], defaultDuration: 30,
+    resolutions: ['480p', '720p', '1080p'],
+    aspects: ['9:16', '16:9', '1:1', '3:4', '4:3', '21:9', '4:5', 'Adaptive'], defaultAspect: '9:16',
+    note: 'Varian Prime Happy WAN · foto maks 50 · video/audio maks 10 (maks 45 dtk per file)',
+    promptMax: 23000,
+    limits: {
+      images: { min: 0, max: 50 },
+      videos: { min: 0, max: 10, perFileSeconds: 45 },
+      audios: { min: 0, max: 10, perFileSeconds: 45 },
+    },
+  },
 ]
 
 interface SmlJob {
@@ -73,7 +129,7 @@ export default function SmlStudioPage() {
 
   // Saat model berganti, durasi/rasio/resolusi menyesuaikan daftar yang sah.
   useEffect(() => {
-    setDuration((d) => (model.durations.includes(d) ? d : model.durations[0]))
+    setDuration((d) => (model.durations.includes(d) ? d : model.defaultDuration))
     setResolution((r) => (model.resolutions.includes(r) ? r : model.resolutions[0]))
     setAspect((a) => (model.aspects.includes(a) ? a : model.defaultAspect))
   }, [model])
@@ -91,11 +147,13 @@ export default function SmlStudioPage() {
 
   const tambahFile = async (kind: MediaKind, files: FileList | null) => {
     if (!files?.length || !kunci) return
+    const sisa = Math.max(0, model.limits[kind].max - media[kind].length)
+    if (sisa <= 0) { setError(`Batas ${MEDIA_LABEL[kind].toLowerCase()} untuk ${model.label} sudah penuh (maks ${model.limits[kind].max}).`); return }
     setUnggah(kind)
     setError(null)
     try {
       const urls: string[] = []
-      for (const f of Array.from(files)) {
+      for (const f of Array.from(files).slice(0, sisa)) {
         const up = await uploadBlobToCdn(f, f.name)
         if (!up.ok || !up.url) throw new Error(up.error || `Gagal upload ${f.name}`)
         urls.push(up.url)
@@ -109,7 +167,12 @@ export default function SmlStudioPage() {
   const mulai = useCallback(async () => {
     if (!kunci || busy) return
     if (!prompt.trim()) { setError('Isi prompt dulu.'); return }
-    if (model.id === 'wan-3.0' && media.images.length === 0) { setError('WAN 3.0 wajib minimal 1 foto referensi.'); return }
+    if (prompt.length > model.promptMax) { setError(`Prompt ${model.label} maksimal ${model.promptMax.toLocaleString('id-ID')} karakter.`); return }
+    for (const kind of ['images', 'videos', 'audios'] as MediaKind[]) {
+      const lim = model.limits[kind]
+      if (media[kind].length < lim.min) { setError(`${model.label} wajib minimal ${lim.min} ${MEDIA_LABEL[kind].toLowerCase()}.`); return }
+      if (media[kind].length > lim.max) { setError(`${model.label} maksimal ${lim.max} ${MEDIA_LABEL[kind].toLowerCase()} (sekarang ${media[kind].length}).`); return }
+    }
     setBusy(true)
     setError(null)
     setJob(null)
@@ -176,7 +239,8 @@ export default function SmlStudioPage() {
             {harga && <p className="mt-1 text-[11px] tabular-nums text-muted-foreground">Harga key: {harga}</p>}
 
             <Label htmlFor="sml-prompt" className="mt-3 block">Prompt</Label>
-            <Textarea id="sml-prompt" className="mt-1.5" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Deskripsikan gerakan/adegan, mis. gerakan alami dan sinematik" disabled={busy} />
+            <Textarea id="sml-prompt" className="mt-1.5" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value.slice(0, model.promptMax))} placeholder="Deskripsikan gerakan/adegan, mis. gerakan alami dan sinematik" disabled={busy} />
+            <p className="mt-1 text-right text-[11px] tabular-nums text-muted-foreground">{prompt.length}/{model.promptMax}</p>
 
             <div className="mt-3 grid grid-cols-3 gap-2">
               <div>
@@ -195,11 +259,20 @@ export default function SmlStudioPage() {
           </Section>
 
           {(['images', 'videos', 'audios'] as MediaKind[]).map((kind) => (
-            <Section key={kind} title={`${MEDIA_LABEL[kind]} (${media[kind].length})`} icon={kind === 'images' ? <ImageIcon className="h-4 w-4" /> : kind === 'videos' ? <Video className="h-4 w-4" /> : <Music className="h-4 w-4" />}>
-              <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium text-primary hover:border-primary/60">
+            <Section
+              key={kind}
+              title={`${MEDIA_LABEL[kind]} (${media[kind].length}/${model.limits[kind].max})`}
+              icon={kind === 'images' ? <ImageIcon className="h-4 w-4" /> : kind === 'videos' ? <Video className="h-4 w-4" /> : <Music className="h-4 w-4" />}
+            >
+              <p className="mb-2 text-[11px] text-muted-foreground">
+                {model.limits[kind].min > 0 ? `Wajib minimal ${model.limits[kind].min} · ` : ''}maks {model.limits[kind].max}
+                {model.limits[kind].totalSeconds ? ` · total video maks ${model.limits[kind].totalSeconds} dtk` : ''}
+                {model.limits[kind].perFileSeconds ? ` · maks ${model.limits[kind].perFileSeconds} dtk per file` : ''}
+              </p>
+              <label className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium ${media[kind].length >= model.limits[kind].max ? 'cursor-not-allowed text-muted-foreground opacity-50' : 'cursor-pointer text-primary hover:border-primary/60'}`}>
                 {unggah === kind ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                 Upload {MEDIA_LABEL[kind].toLowerCase()}
-                <input type="file" accept={MEDIA_ACCEPT[kind]} multiple className="hidden" disabled={!!unggah || busy}
+                <input type="file" accept={MEDIA_ACCEPT[kind]} multiple className="hidden" disabled={!!unggah || busy || media[kind].length >= model.limits[kind].max}
                   onChange={(e) => { void tambahFile(kind, e.target.files); e.target.value = '' }} />
               </label>
               {media[kind].length > 0 && (
