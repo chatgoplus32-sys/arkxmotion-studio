@@ -45,6 +45,7 @@ import { autoRefundUsage } from '../lib/autoRefund.js'
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
+import { cookieOnlyActive, cookieUsable, tandaiSesiDitolak, urutanBergilir } from '../lib/nexabotCookiePool.js'
 
 const router = Router()
 // Bisa diarahkan ke host lain: tes menembak upstream tiruan, dan operator bisa
@@ -172,6 +173,22 @@ async function relayUpstream(
     // membuat setiap poll berikutnya 401 lalu fallback lagi.
     let akunTerpakai = opts.accountId
 
+    // Sesi cookie SERVER yang ditolak (401/403) saat membuat job = kedaluwarsa
+    // atau dicabut: akun ditandai supaya dilewati sementara dan admin diberi
+    // notifikasi. Hanya aksi yang membuat job — 403 di rute baca bisa berarti
+    // "job milik akun lain", bukan sesi mati.
+    const catatSesiDitolak = (status: number, kred: ResolvedCredential | null | undefined, akunId?: string) => {
+      if (
+        (status === 401 || status === 403) &&
+        kred?.source === 'master' &&
+        kred.kind === 'cookie' &&
+        isNexabotNonIdempotentAction(action)
+      ) {
+        tandaiSesiDitolak(akunId ?? kred.accountId, kred.secret)
+      }
+    }
+    catatSesiDitolak(response.status, credential, akunTerpakai)
+
     // Kredensial utama ditolak → coba kredensial server lainnya sebelum
     // menyimpulkan admin salah konfigurasi. Kunci yang kedaluwarsa/salah tempel
     // tidak lagi mematikan jalur generate selama sesi cookie masih sah.
@@ -200,6 +217,7 @@ async function relayUpstream(
       text = await response.text()
       credential = opts.cadangan!.credential
       akunTerpakai = opts.cadangan!.accountId ?? akunTerpakai
+      catatSesiDitolak(response.status, credential, opts.cadangan!.accountId)
     }
 
     // Job baru yang sah MENGUNCI lane sampai selesai (akun Unlimited hanya
@@ -454,13 +472,22 @@ function bolehBacaDenganKunciInduk(req: Request): { ok: boolean; reason: string 
  */
 function kredensialAkun(
   akun: ServerAccount,
-  opts?: { kunciSaja?: boolean },
+  opts?: { kunciSaja?: boolean; cookieSaja?: boolean },
 ): ResolvedCredential | null {
   if (opts?.kunciSaja) {
-    return akun.apiKey ? { kind: 'api-key', source: 'master', secret: akun.apiKey } : null
+    return akun.apiKey ? { kind: 'api-key', source: 'master', secret: akun.apiKey, accountId: akun.id } : null
   }
-  if (akun.cookie) return { kind: 'cookie', source: 'master', secret: akun.cookie }
-  if (akun.apiKey) return { kind: 'api-key', source: 'master', secret: akun.apiKey }
+  // Mode cookie saja (job generate): hanya sesi yang masih sah. Tanpa sesi,
+  // akun ini tidak dipakai sama sekali — tidak jatuh ke API key berbayar.
+  if (opts?.cookieSaja) {
+    return akun.cookie && cookieUsable(akun)
+      ? { kind: 'cookie', source: 'master', secret: akun.cookie, accountId: akun.id }
+      : null
+  }
+  // Mode biasa tidak berubah: rute baca (poll/unduh) harus tetap memakai jalur
+  // yang sama dengan pembuat job, jadi tanda "sesi ditolak" tidak dipakai di sini.
+  if (akun.cookie) return { kind: 'cookie', source: 'master', secret: akun.cookie, accountId: akun.id }
+  if (akun.apiKey) return { kind: 'api-key', source: 'master', secret: akun.apiKey, accountId: akun.id }
   return null
 }
 
@@ -471,7 +498,7 @@ function headersUntuk(kredensial: ResolvedCredential): Record<string, string> {
 /** Kredensial server yang disuntikkan relay — klien tidak pernah melihat nilainya. */
 function authDariAkun(
   akun: ServerAccount,
-  opts?: { kunciSaja?: boolean },
+  opts?: { kunciSaja?: boolean; cookieSaja?: boolean },
 ): ResolvedUpstreamAuth {
   const utama = kredensialAkun(akun, opts)
   if (!utama) {
@@ -480,7 +507,10 @@ function authDariAkun(
       credential: null,
       error: opts?.kunciSaja
         ? 'Akun server ARKX Nxbot tidak punya API key (endpoint ini menolak sesi cookie)'
-        : 'Akun server ARKX Nxbot tidak punya kunci atau sesi',
+        : opts?.cookieSaja
+          ? 'Sesi Unlimited ARKX Nxbot milik server sedang tidak tersedia (belum diatur atau kedaluwarsa). ' +
+            'Generate tidak dialihkan ke API key berbayar — hubungi admin.'
+          : 'Akun server ARKX Nxbot tidak punya kunci atau sesi',
     }
   }
   // Pada jalur khusus kunci, cookie bukan cadangan: endpointnya menolak sesi.
@@ -494,11 +524,14 @@ function authDariAkun(
       cadangan: cadanganKunciPool(utama.secret),
     }
   }
-  const lain: ResolvedCredential | null =
-    utama.kind === 'cookie' && akun.apiKey
-      ? { kind: 'api-key', source: 'master', secret: akun.apiKey }
-      : utama.kind === 'api-key' && akun.cookie
-        ? { kind: 'cookie', source: 'master', secret: akun.cookie }
+  // Mode cookie saja: cadangan API key akun yang sama TIDAK dipakai (itu jalur
+  // bayar per video). Cadangannya hanya akun cookie lain di bawah.
+  const lain: ResolvedCredential | null = opts?.cookieSaja
+    ? null
+    : utama.kind === 'cookie' && akun.apiKey
+      ? { kind: 'api-key', source: 'master', secret: akun.apiKey, accountId: akun.id }
+      : utama.kind === 'api-key' && akun.cookie && cookieUsable(akun)
+        ? { kind: 'cookie', source: 'master', secret: akun.cookie, accountId: akun.id }
         : null
 
   // Failover AKUN LAIN saat sesi penuh (429 "Generate sedang berjalan" /
@@ -509,7 +542,7 @@ function authDariAkun(
     : undefined
   if (!opts?.kunciSaja && utama.kind === 'cookie') {
     for (const calon of serverAccounts()) {
-      if (calon.id === akun.id || !calon.cookie) continue
+      if (calon.id === akun.id || !calon.cookie || !cookieUsable(calon)) continue
       const kredensialCalon = kredensialAkun(calon, opts)
       if (!kredensialCalon) continue
       const sibuk = nexabotLaneBusy(nexabotSubmitLaneKey(kredensialCalon))
@@ -614,7 +647,7 @@ function lepasReservasi(accountId?: string | null) {
  */
 function pilihAkunServer(
   daftar: ServerAccount[],
-  opts: { membuatJob?: boolean; jobId?: string; kunciSaja?: boolean },
+  opts: { membuatJob?: boolean; jobId?: string; kunciSaja?: boolean; cookieSaja?: boolean },
 ): ServerAccount | null {
   if (opts.jobId) {
     const pemilik = akunJob.get(opts.jobId)
@@ -627,11 +660,28 @@ function pilihAkunServer(
   // Akun bersesi cookie didahulukan: paket Unlimited hanya dihormati di jalur
   // web, jadi generate tidak memotong kredit upstream operator. Endpoint khusus
   // kunci membalik urutannya — akun tanpa API key tidak bisa melayaninya.
+  // Mode cookie saja: hanya akun bersesi cookie yang masih sah, dengan titik
+  // mulai bergiliran supaya job tersebar ke semua akun Unlimited. Kalau tidak
+  // ada satu pun, akun pertama dikembalikan supaya authDariAkun memberi pesan
+  // "sesi tidak tersedia" yang jujur (bukan antrean palsu).
+  if (opts.cookieSaja && opts.membuatJob) {
+    const sehat = daftar.filter((a) => cookieUsable(a))
+    if (sehat.length === 0) return daftar[0] ?? null
+    return pilihAkunBebas(urutanBergilir(sehat), daftar.length, opts)
+  }
   const urut = opts.kunciSaja
     ? [...daftar].sort((a, b) => Number(!!b.apiKey) - Number(!!a.apiKey))
     : [...daftar].sort((a, b) => Number(!!b.cookie) - Number(!!a.cookie))
   if (!opts.membuatJob) return urut[0] ?? null
+  return pilihAkunBebas(urut, daftar.length, opts)
+}
 
+/** Akun pertama di `urut` yang lane-nya kosong; kalau semua sibuk, antrean terpendek. */
+function pilihAkunBebas(
+  urut: ServerAccount[],
+  jumlahAkun: number,
+  opts: { kunciSaja?: boolean; cookieSaja?: boolean },
+): ServerAccount | null {
   let cadangan: ServerAccount | null = null
   let sisaTerpendek = Number.POSITIVE_INFINITY
   let adaYangBebasReservasi = false
@@ -663,7 +713,7 @@ function pilihAkunServer(
   }
   const akun = cadangan ?? urut[0]
   console.warn(
-    `[nexabot-local] semua ${daftar.length} akun server sibuk — submit ditahan di "${akun.label}" (±${sisaTerpendek}s)`,
+    `[nexabot-local] semua ${jumlahAkun} akun server sibuk — submit ditahan di "${akun.label}" (±${sisaTerpendek}s)`,
   )
   return akun
 }
@@ -774,7 +824,7 @@ function cadanganKunciPool(kecuali: string): ResolvedUpstreamAuth['cadangan'] {
   if (!akun?.apiKey) return undefined
   return {
     headers: { 'x-api-key': akun.apiKey },
-    credential: { kind: 'api-key', source: 'master', secret: akun.apiKey },
+    credential: { kind: 'api-key', source: 'master', secret: akun.apiKey, accountId: akun.id },
     accountId: akun.id,
   }
 }
@@ -797,7 +847,13 @@ function authDariPool(
   const izin = izinKredensialServer(req, opts)
   if (!izin.ok) return { headers: {}, credential: null, error: izin.reason }
 
-  const akun = pilihAkunServer(daftar, opts)
+  // Job generate lewat kredensial server wajib lewat sesi cookie (paket
+  // Unlimited) bila mode cookie saja aktif. Endpoint khusus kunci tidak ikut.
+  const efektif = {
+    ...opts,
+    cookieSaja: !!opts.membuatJob && !opts.kunciSaja && cookieOnlyActive(daftar),
+  }
+  const akun = pilihAkunServer(daftar, efektif)
   // Semua akun sudah dipesan submit lain yang belum dapat id job: tidak ada
   // akun yang aman ditembak. Route menjawab 429 antrean (bukan 400) supaya
   // klien mengulang dengan sabar.
@@ -809,7 +865,7 @@ function authDariPool(
       error: 'Semua akun ARKX Nxbot server sedang dipakai generate lain — permintaan diulang otomatis sebentar lagi',
     }
   }
-  return authDariAkun(akun, opts)
+  return authDariAkun(akun, efektif)
 }
 
 

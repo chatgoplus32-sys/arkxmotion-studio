@@ -35,6 +35,8 @@ import {
 } from '../../shared/arkxApi.js'
 import { serverAccounts, type ServerAccount } from './nexabotAccounts.js'
 import { getNexabotSubmitQueueConfig } from './nexabotQueueSettings.js'
+import { cookieOnlyActive, cookieUsable, tandaiSesiDitolak, urutanBergilir } from './nexabotCookiePool.js'
+import { credentialFingerprint } from './nexabotUpstreamUsage.js'
 
 function nexabotBase(): string {
   return (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
@@ -52,7 +54,37 @@ interface Candidate {
   laneKey: string
 }
 
-function candidates(preferApiKey = false): Candidate[] {
+/** Kunci lane PER AKUN: cookie dan API key satu akun berbagi satu lane. */
+function laneAkun(account: ServerAccount, kind: 'cookie' | 'api-key', secret: string): string {
+  return nexabotSubmitLaneKey({ kind, source: 'master', secret, accountId: account.id })
+}
+
+/**
+ * Mode cookie saja berlaku untuk job generate. `image_sync` (endpoint sinkron
+ * ARKX API reseller yang lebih dulu memakai API key, dan jalur cookie-nya tidak
+ * bisa meneruskan referensi https) sengaja tidak ikut.
+ */
+function cookieSajaUntuk(kind: NexabotUpstreamKind): boolean {
+  return kind !== 'image_sync' && cookieOnlyActive()
+}
+
+function candidates(
+  preferApiKey = false,
+  opts: { cookieSaja?: boolean; bergilir?: boolean } = {},
+): Candidate[] {
+  // Mode cookie saja: HANYA sesi cookie yang masih sah, lintas semua akun,
+  // dimulai dari giliran berikutnya. API key tidak pernah masuk daftar, jadi
+  // tidak ada jalan diam-diam ke jalur bayar per video.
+  if (opts.cookieSaja) {
+    const pakaiCookie = serverAccounts().filter((a) => cookieUsable(a))
+    const urut = opts.bergilir ? urutanBergilir(pakaiCookie) : pakaiCookie
+    return urut.map((account) => ({
+      account,
+      kind: 'cookie' as const,
+      secret: account.cookie as string,
+      laneKey: laneAkun(account, 'cookie', account.cookie as string),
+    }))
+  }
   const accounts = [...serverAccounts()].sort((a, b) =>
     preferApiKey
       ? Number(!!b.apiKey) - Number(!!a.apiKey)
@@ -65,15 +97,33 @@ function candidates(preferApiKey = false): Candidate[] {
       : [['cookie', account.cookie], ['api-key', account.apiKey]]
     for (const [kind, secret] of ordered) {
       if (!secret) continue
+      // Sesi yang baru ditolak upstream tidak dicoba ulang sampai jedanya lewat
+      // atau admin menempel cookie baru.
+      if (kind === 'cookie' && !cookieUsable(account)) continue
       out.push({
         account,
         kind,
         secret,
-        laneKey: nexabotSubmitLaneKey({ kind, source: 'master', secret }),
+        laneKey: laneAkun(account, kind, secret),
       })
     }
   }
   return out
+}
+
+/**
+ * Urutan kandidat submit apa adanya, TANPA nilai rahasia — untuk test dan
+ * diagnosa. `bergilir` memajukan giliran seperti submit sungguhan.
+ */
+export function urutanKandidatSubmit(
+  kind: NexabotUpstreamKind = 'job',
+  opts: { bergilir?: boolean } = {},
+): Array<{ accountId: string; kind: 'cookie' | 'api-key'; laneKey: string }> {
+  return candidates(kind === 'image_sync', { cookieSaja: cookieSajaUntuk(kind), bergilir: opts.bergilir }).map((c) => ({
+    accountId: c.account.id,
+    kind: c.kind,
+    laneKey: c.laneKey,
+  }))
 }
 
 function headersFor(candidate: Candidate): Record<string, string> {
@@ -95,9 +145,15 @@ export type NexabotUpstreamKind = 'job' | 'gpt_image' | 'image_sync' | 'elevenla
 export function nexabotAvailability(kind: NexabotUpstreamKind = 'job'):
   | { ok: true }
   | { ok: false; status: number; code: string; error: string; retryAfterSeconds?: number } {
-  const list = candidates(kind === 'image_sync')
+  const cookieSaja = cookieSajaUntuk(kind)
+  const list = candidates(kind === 'image_sync', { cookieSaja })
   if (list.length === 0) {
-    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo tidak dipotong.' }
+    return {
+      ok: false, status: 503, code: 'MODEL_UNAVAILABLE',
+      error: cookieSaja
+        ? 'Sesi Unlimited ARKX Nxbot milik server sedang tidak tersedia (belum diatur atau kedaluwarsa). Saldo tidak dipotong.'
+        : 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo tidak dipotong.',
+    }
   }
   let retryAfter = Number.POSITIVE_INFINITY
   for (const candidate of list) {
@@ -446,6 +502,10 @@ export type NexabotSubmitResult =
       upstreamTaskId: string
       accountId: string
       upstreamKind: NexabotUpstreamKind
+      /** Jenis kredensial yang membuat job (untuk pencatatan pemakaian). */
+      credentialKind?: 'cookie' | 'api-key'
+      /** Sidik jari kredensial — nilainya sendiri tidak pernah keluar modul ini. */
+      credentialFingerprint?: string
       completed?: boolean
       resultUrl?: string
       resultData?: Record<string, unknown>
@@ -675,9 +735,13 @@ function parseSubmitSuccess(
 }
 
 export async function submitNexabotFeature(validated: ValidatedNexabot): Promise<NexabotSubmitResult> {
-  const list = candidates(validated.kind === 'image_sync')
+  const cookieSaja = cookieSajaUntuk(validated.kind)
+  const list = candidates(validated.kind === 'image_sync', { cookieSaja, bergilir: true })
+  const pesanTakTersedia = cookieSaja
+    ? 'Sesi Unlimited ARKX Nxbot milik server sedang tidak tersedia (belum diatur atau kedaluwarsa). Generate tidak dialihkan ke API key berbayar. Saldo direfund.'
+    : 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo direfund.'
   if (list.length === 0) {
-    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo direfund.' }
+    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: pesanTakTersedia }
   }
   let lastBusyRetry = 15
   let sawBusy = false
@@ -732,7 +796,15 @@ export async function submitNexabotFeature(validated: ValidatedNexabot): Promise
       try { data = JSON.parse(text) } catch { /* body bukan JSON */ }
       if (response.status >= 200 && response.status < 300 && data?.ok !== false) {
         const parsed = parseSubmitSuccess(request.kind, data, candidate)
-        if (parsed) return parsed
+        if (parsed) {
+          return parsed.ok === true
+            ? {
+                ...parsed,
+                credentialKind: candidate.kind,
+                credentialFingerprint: credentialFingerprint(candidate.kind, candidate.secret),
+              }
+            : parsed
+        }
         // 2xx tapi bentuk tak dikenal / tanpa id-hasil: mungkin diterima.
         return {
           ok: false, status: 502, code: 'SUBMIT_AMBIGUOUS', ambiguous: true,
@@ -753,6 +825,9 @@ export async function submitNexabotFeature(validated: ValidatedNexabot): Promise
       }
       if (response.status === 401 || response.status === 403) {
         sawAuthReject = true
+        // Sesi cookie ditolak = kedaluwarsa/dicabut: lewati akun ini sementara
+        // dan beri tahu admin. Lanjut ke akun cookie berikutnya.
+        if (candidate.kind === 'cookie') tandaiSesiDitolak(candidate.account.id, candidate.secret)
         continue
       }
       // Sisa 4xx / ok:false eksplisit = penolakan pasti sebelum job dibuat.
@@ -775,7 +850,7 @@ export async function submitNexabotFeature(validated: ValidatedNexabot): Promise
     }
   }
   if (sawAuthReject || sawUnsupported) {
-    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo direfund.' }
+    return { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: pesanTakTersedia }
   }
   return { ok: false, status: 502, code: 'GENERATE_REJECTED', error: 'Generate ARKX Nxbot ditolak mesin render. Saldo direfund.' }
 }

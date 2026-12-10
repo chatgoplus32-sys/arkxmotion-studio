@@ -342,8 +342,16 @@ test('sesi cookie server didahulukan: kredit upstream tidak terpotong lewat jalu
   }
 })
 
+// Perilaku "API key sebagai cadangan" kini hanya berlaku bila mode cookie saja
+// DIMATIKAN admin (app_settings.nexabot_cookie_only = 'off'). Dengan mode
+// default ('auto' + ada akun cookie) relay tidak pernah pindah ke API key —
+// itu diuji di test/nexabotCookieOnly.test.ts.
 test('sesi cookie kedaluwarsa: relay ulang sekali dengan kunci server, bukan menyerah', async () => {
   simpanKuki(KUKI_KEDALUWARSA)
+  jalankanSql(
+    `INSERT INTO app_settings (key, value, updated_at) VALUES ('nexabot_cookie_only', 'off', CURRENT_TIMESTAMP)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`,
+  )
   try {
     const sebelum = diterima.length
     const hasil = await submit()
@@ -366,6 +374,7 @@ test('sesi cookie kedaluwarsa: relay ulang sekali dengan kunci server, bukan men
     assert.equal(rows[0].status_code, 200)
   } finally {
     hapusKuki()
+    jalankanSql(`DELETE FROM app_settings WHERE key = 'nexabot_cookie_only'`)
   }
 })
 

@@ -1989,6 +1989,11 @@ export default function AdminSystemSettings() {
   // yang diproses bersamaan satu run. Efektifnya tetap dibatasi akun pool.
   const [nbBulkInput, setNbBulkInput] = useState('')
   const [nbBulkEfektif, setNbBulkEfektif] = useState(0)
+  // Mode cookie saja: generate lewat akun server hanya memakai sesi Unlimited
+  // (cookie), tidak pernah dialihkan ke API key berbayar.
+  const [nbCookieOnly, setNbCookieOnly] = useState<'auto' | 'on' | 'off'>('auto')
+  const [nbCookieOnlyAktif, setNbCookieOnlyAktif] = useState(false)
+  const [nbSesiDitolak, setNbSesiDitolak] = useState<string[]>([])
   // Kunci induk ARKX Nxbot: server hanya melaporkan status, nilainya tidak pernah
   // dikirim balik ke browser — jadi input selalu kosong dan hanya diisi saat
   // admin ingin mengganti.
@@ -2064,6 +2069,11 @@ export default function AdminSystemSettings() {
         setNbBulkInput(String(data.bulk_concurrency_setting))
         setNbBulkEfektif(Number(data.bulk_concurrency) || 0)
       }
+      if (data.cookie_only !== undefined) {
+        setNbCookieOnly(data.cookie_only === 'on' || data.cookie_only === 'off' ? data.cookie_only : 'auto')
+        setNbCookieOnlyAktif(!!data.cookie_only_active)
+        setNbSesiDitolak(Array.isArray(data.sesi_ditolak) ? data.sesi_ditolak.map(String) : [])
+      }
     } catch (err: any) {
       setNbLoadError(`Harga ARKX Nxbot gagal dimuat (${String(err?.message || err).slice(0, 120)}) — angka yang tampil mungkin bukan yang sedang berlaku.`)
     }
@@ -2079,6 +2089,7 @@ export default function AdminSystemSettings() {
         body: JSON.stringify({
           ...(nbQueueInput === '' ? {} : { concurrency: Number(nbQueueInput) }),
           ...(nbBulkInput === '' ? {} : { bulk_concurrency: Number(nbBulkInput) }),
+          cookie_only: nbCookieOnly,
         }),
       })
       const data = await res.json()
@@ -2089,6 +2100,11 @@ export default function AdminSystemSettings() {
         if (data.bulk_concurrency_setting !== undefined) {
           setNbBulkInput(String(data.bulk_concurrency_setting))
           setNbBulkEfektif(Number(data.bulk_concurrency) || 0)
+        }
+        if (data.cookie_only !== undefined) {
+          setNbCookieOnly(data.cookie_only === 'on' || data.cookie_only === 'off' ? data.cookie_only : 'auto')
+          setNbCookieOnlyAktif(!!data.cookie_only_active)
+          setNbSesiDitolak(Array.isArray(data.sesi_ditolak) ? data.sesi_ditolak.map(String) : [])
         }
       } else {
         addToast(data.error || 'Gagal menyimpan antrean submit ARKX Nxbot', 'error')
@@ -2934,8 +2950,33 @@ export default function AdminSystemSettings() {
                 </div>
               </div>
             </div>
+            <div className="grid sm:grid-cols-2 gap-3 mt-3">
+              <div>
+                <label className="block text-[11px] text-muted-foreground mb-1">Generate lewat sesi cookie saja (Unlimited)</label>
+                <select
+                  value={nbCookieOnly}
+                  onChange={e => setNbCookieOnly(e.target.value as 'auto' | 'on' | 'off')}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-card text-sm"
+                >
+                  <option value="auto">Otomatis — aktif bila ada akun bersesi cookie</option>
+                  <option value="on">Selalu aktif — tidak pernah pakai API key berbayar</option>
+                  <option value="off">Mati — API key boleh jadi cadangan (perilaku lama)</option>
+                </select>
+              </div>
+              <div>
+                <div className="block text-[11px] text-muted-foreground mb-1">Status sekarang</div>
+                <div className="px-3 py-2 rounded-lg border border-border bg-card text-sm font-semibold">
+                  {nbCookieOnlyAktif ? 'Aktif — generate bergiliran di akun cookie' : 'Tidak aktif'}
+                </div>
+              </div>
+            </div>
+            {nbSesiDitolak.length > 0 && (
+              <div className="mt-2 text-[11px] text-amber-600">
+                Sesi kedaluwarsa/ditolak (sementara dilewati): {nbSesiDitolak.join(', ')} — tempel cookie baru di daftar akun lalu tekan Cek.
+              </div>
+            )}
             <div className="mt-3 flex flex-wrap items-center gap-3">
-              <Button size="sm" onClick={handleSaveNexabotQueue} disabled={nbQueueSaving || (nbQueueInput === '' && nbBulkInput === '')}>
+              <Button size="sm" onClick={handleSaveNexabotQueue} disabled={nbQueueSaving}>
                 <Zap className={`h-4 w-4 mr-2 ${nbQueueSaving ? 'animate-pulse' : ''}`} />
                 {nbQueueSaving ? 'Menyimpan...' : 'Simpan Antrean Submit'}
               </Button>

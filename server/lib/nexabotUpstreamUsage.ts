@@ -33,7 +33,10 @@ export { userIdFromRequest }
  */
 
 /** Rute yang mengonsumsi kuota upstream. Poll job/health/credit sengaja tidak. */
-export type ConsumingRoute = 'generate' | 'submit' | 'gpt-image' | 'generators-image' | 'image' | 'voice-clone' | 'veo'
+export type ConsumingRoute =
+  | 'generate' | 'submit' | 'gpt-image' | 'generators-image' | 'image' | 'voice-clone' | 'veo'
+  // Antrean bulk Affiliate Automation (worker server, tanpa Request express).
+  | 'affiliate-bulk'
 
 const EVIDENCE_MAX = 300
 
@@ -97,6 +100,8 @@ export interface ResolvedCredential {
    */
   source: 'own-key' | 'own-cookie' | 'master' | 'client-master'
   secret: string
+  /** Akun pool server pemilik kredensial (hanya 'master'); dipakai kunci lane per akun. */
+  accountId?: string
 }
 
 export interface UpstreamUsageInput {
@@ -155,5 +160,50 @@ export function recordUpstreamUsage({ req, route, statusCode, bodyText, credenti
     )
   } catch (error) {
     console.error('[nexabot-upstream] gagal mencatat pemakaian:', error)
+  }
+}
+
+/**
+ * Pencatatan untuk jalur server yang TIDAK punya Request express — mis. worker
+ * antrean bulk Affiliate Automation. Dulu jalur itu sama sekali tidak tercatat,
+ * sehingga job bulk tidak terlihat di laporan pemakaian upstream dan tidak
+ * dihitung batas harian (`underDailyCap` membaca tabel ini).
+ *
+ * Rahasia kredensial tidak pernah diterima di sini: pemanggil menyerahkan sidik
+ * jarinya saja. Sama seperti `recordUpstreamUsage`, kegagalan ditelan.
+ */
+export interface ServerUpstreamUsageInput {
+  /** User yang LOGIN; dipetakan ke wallet penanggung (akun add-on mode 'parent'). */
+  userId: number | null
+  route: ConsumingRoute
+  statusCode: number
+  credentialKind: 'cookie' | 'api-key'
+  credentialFingerprint: string
+  credentialSource: ResolvedCredential['source']
+  bodyText?: string
+}
+
+export function recordUpstreamUsageServer(input: ServerUpstreamUsageInput): void {
+  try {
+    const biaya = input.bodyText ? extractCost(input.bodyText) : null
+    const walletUserId = input.userId == null ? null : walletUserIdFor(input.userId)
+    db.prepare(
+      `INSERT INTO nexabot_upstream_usage
+         (user_id, route, credential_kind, credential_fingerprint, credential_source, status_code, cost_field, cost_value, evidence, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      walletUserId,
+      input.route,
+      input.credentialKind,
+      input.credentialFingerprint,
+      input.credentialSource,
+      input.statusCode,
+      biaya?.field ?? null,
+      biaya?.value ?? null,
+      biaya?.evidence ?? null,
+      Date.now(),
+    )
+  } catch (error) {
+    console.error('[nexabot-upstream] gagal mencatat pemakaian server:', error)
   }
 }
