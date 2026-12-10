@@ -121,6 +121,7 @@ const enhanceNav: NavItem[] = [
 // Premium Booster dan Token Bank tidak dijual → menu mati dihapus.
 const toolsNavBase: NavItem[] = [
   { label: 'Providers', href: '/providers', icon: <Zap className="h-4 w-4" /> },
+  { label: 'Gemini API Keys', href: '/tools/gemini-keys', icon: <Key className="h-4 w-4" /> },
   { label: 'Saldo Layanan', href: '/saldo', icon: <Wallet className="h-4 w-4" /> },
   { label: 'Add-on Akun', href: '/addon-akun', icon: <MailPlus className="h-4 w-4" /> },
   { label: 'Affiliate Tools', href: '/tools/affiliate', icon: <Share2 className="h-4 w-4" /> },

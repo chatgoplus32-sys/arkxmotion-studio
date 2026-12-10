@@ -12,6 +12,7 @@ import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
 import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, narasiKepanjangan, estimasiDetikBaca } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
+import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
 import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateCcw, Sparkles, Trash2, Video, X } from 'lucide-react'
 
@@ -326,18 +327,34 @@ export default function AffiliateAutomationPage() {
           'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural, tiap varian berbeda sudutnya.',
           ...(antiOverclaim ? [aturanAntiOverclaim()] : []),
         ].join('\n')
-        const res = await fetch('/api/public/studio-ai/v1beta/models/gemini-3.1-flash-lite:generateContent', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            systemInstruction: { parts: [{ text: 'Kamu penulis konten affiliate. Output JSON sesuai skema.' }] },
-            generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.8 },
-          }),
-          signal: AbortSignal.timeout(90000),
-        })
-        const hasil = await res.json().catch(() => null)
-        if (!res.ok) throw new Error(hasil?.error?.message || `Gemini HTTP ${res.status}`)
+        const geminiBody = {
+          contents: [{ parts: [{ text: prompt }] }],
+          systemInstruction: { parts: [{ text: 'Kamu penulis konten affiliate. Output JSON sesuai skema.' }] },
+          generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.8 },
+        }
+        // API Gemini pribadi member lebih dulu (banyak key = rotasi saat limit);
+        // kalau tidak ada / semua gagal, pakai relay AI ARKX seperti sebelumnya.
+        let hasil: any = null
+        const kunciPribadi = kunciGeminiPribadi()
+        if (kunciPribadi.length > 0) {
+          setStatus(`Membuat script dengan Gemini pribadi (${kunciPribadi.length} key)…`)
+          const rotasi = await putarGemini({
+            body: geminiBody,
+            onSwitch: (from, to, alasan) => setStatus(`Key Gemini ${from.name || from.id} gagal (${alasan.slice(0, 60)}) → pindah ke ${to.name || to.id}…`),
+          })
+          if (rotasi.ok) hasil = rotasi.data
+          else toast(`Semua API Gemini pribadi gagal: ${rotasi.error} — memakai AI ARKX`, 'error')
+        }
+        if (!hasil) {
+          const res = await fetch('/api/public/studio-ai/v1beta/models/gemini-3.1-flash-lite:generateContent', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify(geminiBody),
+            signal: AbortSignal.timeout(90000),
+          })
+          hasil = await res.json().catch(() => null)
+          if (!res.ok) throw new Error(hasil?.error?.message || `Gemini HTTP ${res.status}`)
+        }
         const teks = (hasil.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || '').join('')
         const parsed = JSON.parse(teks)
         const mentah = (Array.isArray(parsed.variants) ? parsed.variants : []).slice(0, ukuranChunk)
