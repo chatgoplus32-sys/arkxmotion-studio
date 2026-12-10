@@ -220,7 +220,20 @@ export function kiePoolCandidates(): KiePoolCandidate[] {
   if (out.length === 0) return out
   const mulai = cursor % out.length
   cursor = (cursor + 1) % Math.max(1, out.length)
-  return [...out.slice(mulai), ...out.slice(0, mulai)]
+  const rotasi = [...out.slice(mulai), ...out.slice(0, mulai)]
+  // Rotasi dulu (keadilan antar token), lalu urutkan stabil per skor kredit:
+  // token yang diketahui kaya kredit dicoba lebih dulu, token bersisa tipis
+  // paling akhir. Tanpa ini token sisa 4 kredit bisa dicoba untuk job 84
+  // kredit, gagal, dan baru pindah token berikutnya (audit 10 Des 2026).
+  // Kredit tidak diketahui (null) dianggap 1: masih lebih baik daripada token
+  // yang sudah terbukti tinggal sedikit, tapi di bawah token yang terbukti ada.
+  return rotasi.sort((a, b) => skorKredit(b) - skorKredit(a))
+}
+
+/** Skor prioritas kredit: terbukti banyak mengalahkan tidak diketahui,
+ *  tidak diketahui mengalahkan terbukti tinggal sedikit. */
+function skorKredit(c: KiePoolCandidate): number {
+  return c.credit == null ? 1 : Math.max(0, c.credit)
 }
 
 /**
@@ -364,6 +377,48 @@ export function parseKieCreditBalance(data: unknown): number | null {
     }
   }
   return null
+}
+
+/**
+ * Segarkan token yang sedang cooldown karena kredit habis: probe sisa kredit
+ * (gratis, GET /chat/credit) lalu pulihkan statusnya bila operator sudah top up.
+ * Dipanggil berkala dari server (bukan menunggu admin menekan "Cek"), supaya
+ * token yang kehabisan kredit otomatis ikut rotasi lagi setelah diisi.
+ *
+ * Hanya menyentuh token dengan pesan kegagalan berbau kredit dan cooldown
+ * yang masih jauh (cooldown rate-limit 2 menit tidak perlu diprobe).
+ * Mengembalikan jumlah token yang pulih.
+ */
+export async function refreshStaleKieTokens(limit = 2): Promise<number> {
+  const now = Date.now()
+  let rows: Array<{ id: number; token: string }>
+  try {
+    rows = db
+      .prepare(
+        `SELECT id, token FROM kie_master_token
+         WHERE status = 'cooldown' AND cooldown_until > ?
+           AND (last_error LIKE '%insufficient%' OR last_error LIKE '%redit%'
+                OR last_error LIKE '%saldo%' OR last_error LIKE '%402%')
+         ORDER BY COALESCE(credit_checked_at, 0) ASC, id ASC
+         LIMIT ?`,
+      )
+      .all(now, Math.max(1, Math.floor(limit))) as Array<{ id: number; token: string }>
+  } catch {
+    return 0
+  }
+  let pulih = 0
+  for (const r of rows) {
+    const hasil = await kieProbePoolToken(r.token, { retries: 0 })
+    kiePoolRecordCheck(r.id, {
+      ok: hasil.ok,
+      creditBalance: hasil.creditBalance,
+      message: hasil.message,
+      rejected: hasil.rejected,
+    })
+    if (hasil.ok && (hasil.creditBalance ?? 0) > 0) pulih += 1
+  }
+  if (pulih > 0) console.log(`[kie-pool] ${pulih} token pulih setelah top up kredit`)
+  return pulih
 }
 
 /** Kode bisnis Kie dari body respons (angka), kalau ada. */
