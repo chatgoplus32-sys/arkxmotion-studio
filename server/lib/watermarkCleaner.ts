@@ -309,6 +309,26 @@ async function prosesBlurRegion(
 }
 
 /**
+ * Bersihkan HANYA bila buffer adalah video; jenis lain (musik, gambar, ...)
+ * dikembalikan apa adanya tanpa menyentuh FFmpeg. Dipakai jalur simpan
+ * hasil relay NexaBot (`/save`, `/veo/save`) supaya semua hasil video
+ * Animasi otomatis bersih, sementara hasil non-video tidak berubah.
+ */
+export async function cleanVideoIfVideo(
+  input: Buffer,
+  mimeType: string,
+  ext: string,
+): Promise<CleanVideoResult> {
+  const mime = (mimeType || '').split(';')[0].trim().toLowerCase()
+  const e = (ext || '').toLowerCase().replace(/^\./, '')
+  const isVideo = mime.startsWith('video/') || ['mp4', 'webm', 'mov', 'mkv'].includes(e)
+  if (!isVideo) {
+    return { buffer: input, applied: false, via: 'none', reason: 'bukan video' }
+  }
+  return cleanVideoWatermark(input)
+}
+
+/**
  * Bersihkan watermark dari satu buffer video MP4. Urutan: exact Gemini
  * (plan dari frame sampel di awal/tengah/akhir) -> fallback blur region
  * katalog. Selalu mengembalikan buffer yang bisa diputar; `applied=false`

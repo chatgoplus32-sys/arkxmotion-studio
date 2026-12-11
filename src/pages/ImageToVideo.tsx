@@ -3191,12 +3191,15 @@ export default function ImageToVideoPage() {
                   },
                 })
 
-                setStatus((s) => ({ ...s, pct: 90, text: 'Menyimpan hasil...' }))
-                addLog(`[3/3] 📤 Menyimpan hasil permanen ke CDN...`, 'info', 'nexabot')
+                setStatus((s) => ({ ...s, pct: 90, text: 'Membersihkan watermark & menyimpan hasil...' }))
+                addLog(`[3/3] 📤 Menyimpan hasil permanen ke CDN (termasuk pembersihan watermark di server)...`, 'info', 'nexabot')
                 const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : undefined)
                 if (saved.ok && saved.url) {
                   setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
                   addLog(`[3/3] 📤 Hasil tersimpan permanen ✓`, 'success', 'nexabot')
+                  if (saved.watermark?.applied) {
+                    addLog(`[3/3] 🧽 Watermark sudah dibersihkan server (${saved.watermark.via === 'gemini-exact' ? 'exact Gemini' : 'blur region'})`, 'success', 'nexabot')
+                  }
                   addLog(`[3/3] ✅ Selesai ✓ ${saved.url.slice(0, 60)}...`, 'success', 'nexabot')
                   return saved.url
                 }

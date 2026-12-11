@@ -1445,7 +1445,7 @@ export async function saveNexabotResult(
   filename?: string,
   /** Override path relay simpan bila bukan `/save/:id` (Seedance). */
   path?: string
-): Promise<{ ok: boolean; url?: string; error?: string }> {
+): Promise<{ ok: boolean; url?: string; error?: string; watermark?: { applied: boolean; via: string } }> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
   if (!apiKey && !cookies && !auth.master) return { ok: false, error: 'ARKX Nxbot: tidak ada API key / cookie session yang valid' }
@@ -1473,7 +1473,13 @@ export async function saveNexabotResult(
       void import('./jobTracking').then(({ finishGenerationJob }) =>
         finishGenerationJob({ provider: 'nexabot', jobId, status: 'done', resultUrl: data.url })).catch(() => {})
     }
-    return { ok: true, url: data.url }
+    return {
+      ok: true,
+      url: data.url,
+      // Server relay membersihkan watermark video sebelum menyimpan
+      // (jalur yang sama dengan bulk Affiliate Automation).
+      watermark: data.watermark && typeof data.watermark === 'object' ? data.watermark : undefined,
+    }
   } catch (err: any) {
     return { ok: false, error: err?.message || String(err) }
   }

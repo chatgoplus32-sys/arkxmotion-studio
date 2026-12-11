@@ -9,6 +9,7 @@ import {
   applyReverseAlphaToFrame,
   buatPlanDariFrame,
   cleanVideoWatermark,
+  cleanVideoIfVideo,
 } from '../server/lib/watermarkCleaner.ts'
 
 after(() => bersihkanTempDb())
@@ -210,6 +211,25 @@ test('cleanVideoWatermark: jalur exact menghapus watermark sintetis dari video (
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('cleanVideoIfVideo: non-video dilewati apa adanya tanpa FFmpeg', async () => {
+  const mp3 = Buffer.from('bukan video sama sekali')
+  const hasil = await cleanVideoIfVideo(mp3, 'audio/mpeg', 'mp3')
+  assert.equal(hasil.applied, false)
+  assert.deepEqual(hasil.buffer, mp3)
+  const wav = await cleanVideoIfVideo(mp3, '', 'wav')
+  assert.equal(wav.applied, false)
+  assert.deepEqual(wav.buffer, mp3)
+})
+
+test('route relay /save memakai cleanVideoIfVideo di simpanHasilJob (jalur ARKX Animasi)', () => {
+  const route = fs.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
+  assert.ok(route.includes("import { cleanVideoIfVideo } from '../lib/watermarkCleaner.js'"), 'route mengimpor cleaner server')
+  assert.ok(route.includes('cleanVideoIfVideo(bufferHasil, mimeType, ext)'), 'simpanHasilJob membersihkan sebelum storeMedia')
+  // Kedua endpoint simpan (Omni dan Veo) berbagi simpanHasilJob yang sama.
+  assert.ok(route.includes("router.post('/save/:id'"), 'endpoint /save ada')
+  assert.ok(route.includes("router.post('/veo/save/:id'"), 'endpoint /veo/save ada')
 })
 
 test('cleanVideoWatermark: input rusak menghasilkan buffer asli (applied=false), bukan throw', async () => {

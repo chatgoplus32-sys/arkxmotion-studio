@@ -4,6 +4,7 @@ import path from 'path'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { MAX_UPLOAD_BYTES, resolveMediaType, takeUploadSlot } from '../lib/uploadGuards.js'
 import { diskPublicUrl, storeMedia } from '../lib/mediaStorage.js'
+import { cleanVideoIfVideo } from '../lib/watermarkCleaner.js'
 import {
   NEXABOT_PROXY_POLICY,
   NexabotUpstreamError,
@@ -2144,11 +2145,37 @@ async function simpanHasilJob(
     }
     if (total === 0) return res.status(502).json({ ok: false, error: 'Hasil kosong' })
 
-    const stored = await storeMedia(Buffer.concat(chunks), { ext, mimeType })
+    // Jalur server ARKX Animasi (sama seperti bulk Affiliate Automation):
+    // hasil video Omni/Veo dibersihkan dari watermark SEBELUM disimpan
+    // permanen — exact Gemini per frame, fallback blur region katalog.
+    // Non-video (musik/gambar) dilewati apa adanya oleh cleanVideoIfVideo.
+    // Pembersih gagal tidak menggagalkan simpan: video asli tetap disimpan
+    // dan `watermark.applied=false` di respons + log yang mencatatnya.
+    let bufferHasil: Buffer = Buffer.concat(chunks)
+    let extHasil = ext
+    let mimeHasil = mimeType
+    let watermark = { applied: false, via: 'none' as string }
+    try {
+      const bersih = await cleanVideoIfVideo(bufferHasil, mimeType, ext)
+      watermark = { applied: bersih.applied, via: bersih.via }
+      if (bersih.applied) {
+        bufferHasil = bersih.buffer
+        extHasil = 'mp4'
+        mimeHasil = 'video/mp4'
+      }
+      console.log(
+        `[nexabot-local] save ${jobId} watermark: ${bersih.via}` +
+        (bersih.applied ? '' : ` (tidak dibersihkan${bersih.reason ? `: ${String(bersih.reason).slice(0, 120)}` : ''})`),
+      )
+    } catch (e: any) {
+      console.warn(`[nexabot-local] save ${jobId} pembersih watermark gagal — video asli disimpan:`, e?.message || e)
+    }
+
+    const stored = await storeMedia(bufferHasil, { ext: extHasil, mimeType: mimeHasil })
     const url = stored.cdnUrl || diskPublicUrl(req, stored.key)
     if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] simpan ${jobId} sukses — kunci lane dilepas`)
-    console.log(`[nexabot-local] save ${jobId} → ${stored.storage} ${(total / 1024 / 1024).toFixed(1)} MB`)
-    return res.status(200).json({ ok: true, url, key: stored.key, storage: stored.storage, bytes: total })
+    console.log(`[nexabot-local] save ${jobId} → ${stored.storage} ${(bufferHasil.length / 1024 / 1024).toFixed(1)} MB`)
+    return res.status(200).json({ ok: true, url, key: stored.key, storage: stored.storage, bytes: bufferHasil.length, watermark })
   } catch (err: any) {
     const cause = nexabotErrorCause(err)
     console.error(`[nexabot-local] save error:`, err.message, cause ? `(cause: ${cause})` : '')
