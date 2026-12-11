@@ -1,6 +1,7 @@
 // ARKX SV labs REST API client — api.seavilabs.site via relay /api/public/seavi
 // Kontrak terverifikasi dari docs resmi + probe nyata (submit 202 → poll progress → result.url).
-// Katalog = probe langsung GET /v1/models 22 Nov 2026 (25 model).
+// Katalog = probe langsung GET /v1/models 22 Nov 2026 (25 model);
+// diperbarui 11 Des 2026: seedance25_server10 kembali muncul di /v1/models.
 // PERUBAHAN 22 Nov 2026 (hasil probe /v1/models — sinkronisasi penuh):
 //   • Seedance 2.5 (seedance25_server19/server10) DICABUT upstream — tidak ada
 //     lagi di /v1/models. Yang ada: seedance2_mini_omni_server23, sd2_omni_s15,
@@ -149,6 +150,22 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     durations: [5, 10, 15],
     aspects: ['9:16', '16:9', '1:1', '3:4', '4:3'],
     promptMax: 7000,
+    promptRequired: true,
+  },
+  // Kembali muncul di GET /v1/models 11 Des 2026 (sebelumnya dicabut).
+  seedance25_server10: {
+    id: 'seedance25_server10',
+    label: 'Seedance 2.5 · Server 10',
+    category: 'video_generation',
+    inputType: 'multimodal_to_video',
+    tokens: 2,
+    imageMode: 'multi',
+    imageMin: 1,
+    imageMax: 20,
+    videoMode: 'none',
+    durations: [5, 10, 15],
+    aspects: ['9:16', '16:9', '1:1', '3:4', '4:3'],
+    promptMax: 2000,
     promptRequired: true,
   },
   wan30_server19: {
