@@ -314,3 +314,23 @@ export const PORTAL_PLATFORM_TYPES = [
   'Lainnya',
 ]
 export const PORTAL_ESTIMATES = ['10-50', '50-200', '>200']
+
+/**
+ * Unduh hasil task lewat sesi portal/member (bukan API key eksternal).
+ * Server mengembalikan file — untuk ARKX Nxbot sudah dibersihkan watermark.
+ */
+export async function downloadArkxTaskResult(taskId: string, memberToken?: string | null): Promise<{ url: string; filename: string }> {
+  const token = getPortalToken() || memberToken
+  const res = await fetch(`/api/arkx-api/tasks/${encodeURIComponent(taskId)}/download`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    redirect: 'follow',
+  })
+  if (!res.ok) {
+    const data = await res.json().catch(() => null)
+    throw arkxApiError(data?.error || `Unduhan gagal (HTTP ${res.status})`, res.status, data?.code)
+  }
+  const ct = res.headers.get('content-type') || ''
+  const ext = ct.includes('image/png') ? 'png' : ct.includes('image/') ? 'jpg' : ct.includes('audio/mpeg') ? 'mp3' : ct.includes('audio/') ? 'wav' : 'mp4'
+  const blob = await res.blob()
+  return { url: URL.createObjectURL(blob), filename: `arkx-${taskId}.${ext}` }
+}

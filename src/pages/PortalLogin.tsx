@@ -31,7 +31,7 @@ export default function PortalLoginPage() {
         <p className="mt-1 text-sm text-muted-foreground">
           Akun portal reseller terpisah dari akun member ARKX Motion Studio.
         </p>
-        <div className="mt-5 space-y-4">
+        <form className="mt-5 space-y-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
           <label className="block text-sm font-medium">
             Username / email
             <Input
@@ -40,7 +40,6 @@ export default function PortalLoginPage() {
               onChange={(e) => setIdentifier(e.target.value)}
               placeholder="username atau email portal"
               autoComplete="username"
-              onKeyDown={(e) => e.key === 'Enter' && submit()}
             />
           </label>
           <label className="block text-sm font-medium">
@@ -52,10 +51,9 @@ export default function PortalLoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password akun portal"
               autoComplete="current-password"
-              onKeyDown={(e) => e.key === 'Enter' && submit()}
             />
           </label>
-          <Button className="w-full" loading={submitting} onClick={submit}>
+          <Button type="submit" className="w-full" loading={submitting}>
             Masuk
           </Button>
           <p className="text-center text-sm text-muted-foreground">
@@ -70,7 +68,7 @@ export default function PortalLoginPage() {
               Daftar sebagai reseller API
             </Link>
           </p>
-        </div>
+        </form>
       </div>
     </PortalLayout>
   )

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { getPortalToken, portalLogout } from '@/lib/arkxApi'
+import { useAuthStore } from '@/stores/authStore'
 
 // Shell portal API reseller yang berdiri sendiri: header minimal saja
 // (Portal, Docs, Masuk/Daftar atau Dashboard/Keluar), tanpa sidebar/header
@@ -8,7 +9,8 @@ import { getPortalToken, portalLogout } from '@/lib/arkxApi'
 export default function PortalLayout({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const loggedIn = Boolean(getPortalToken())
+  const memberToken = useAuthStore((st) => st.token)
+  const loggedIn = Boolean(getPortalToken() || memberToken)
 
   const logout = async () => {
     await portalLogout()
@@ -16,7 +18,7 @@ export default function PortalLayout({ children, wide = false }: { children: Rea
   }
 
   const linkClass = (path: string) =>
-    `rounded-lg border px-3 py-2 hover:bg-muted ${location.pathname === path ? 'border-primary font-semibold' : 'border-border'}`
+    `inline-flex min-h-[44px] items-center rounded-lg border px-3 py-2 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${location.pathname === path ? 'border-primary font-semibold' : 'border-border'}`
 
   return (
     <div className={`mx-auto w-full px-4 py-8 sm:px-6 sm:py-12 ${wide ? 'max-w-6xl' : 'max-w-4xl'}`}>
@@ -33,7 +35,7 @@ export default function PortalLayout({ children, wide = false }: { children: Rea
           {loggedIn ? (
             <>
               <Link to="/portal/dashboard" className={linkClass('/portal/dashboard')}>Dashboard</Link>
-              <button onClick={logout} className="rounded-lg border border-border px-3 py-2 hover:bg-muted">
+              <button onClick={logout} className="inline-flex min-h-[44px] items-center rounded-lg border border-border px-3 py-2 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                 Keluar
               </button>
             </>
@@ -42,7 +44,7 @@ export default function PortalLayout({ children, wide = false }: { children: Rea
               <Link to="/portal/login" className={linkClass('/portal/login')}>Masuk</Link>
               <Link
                 to="/portal/register"
-                className="rounded-lg bg-primary px-3 py-2 font-semibold text-primary-foreground"
+                className="inline-flex min-h-[44px] items-center rounded-lg bg-primary px-3 py-2 font-semibold text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 Daftar
               </Link>

@@ -51,7 +51,7 @@ export default function PortalResetPasswordPage() {
             .
           </p>
         ) : (
-          <div className="mt-5 space-y-4">
+          <form className="mt-5 space-y-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
             <label className="block text-sm font-medium">
               Password baru
               <Input
@@ -72,13 +72,12 @@ export default function PortalResetPasswordPage() {
                 onChange={(e) => setConfirm(e.target.value)}
                 placeholder="Ulangi password baru"
                 autoComplete="new-password"
-                onKeyDown={(e) => e.key === 'Enter' && submit()}
               />
             </label>
-            <Button className="w-full" loading={submitting} onClick={submit}>
+            <Button type="submit" className="w-full" loading={submitting}>
               Simpan Password Baru
             </Button>
-          </div>
+          </form>
         )}
       </div>
     </PortalLayout>

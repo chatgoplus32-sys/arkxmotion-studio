@@ -45,6 +45,7 @@ export default function PortalRegisterPage() {
           Buat akun portal khusus API — tidak perlu akun member. Pengajuan ditinjau manual oleh admin
           berdasarkan aktivitas bot/web kamu; setelah disetujui kamu bisa membuat API key dan top up saldo.
         </p>
+        <form onSubmit={(e) => { e.preventDefault(); submit() }}>
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label className="text-sm font-medium">
             Username
@@ -98,7 +99,7 @@ export default function PortalRegisterPage() {
           </label>
         </div>
         <div className="mt-6 flex flex-wrap items-center gap-3">
-          <Button loading={submitting} onClick={submit}>
+          <Button type="submit" loading={submitting}>
             Daftar & Ajukan Akses API
           </Button>
           <p className="text-sm text-muted-foreground">
@@ -108,6 +109,7 @@ export default function PortalRegisterPage() {
             </Link>
           </p>
         </div>
+        </form>
       </div>
     </PortalLayout>
   )

@@ -5,7 +5,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { formatRp } from '@/lib/payment'
 import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
-import { arkxPartnerFetch, clearPortalTokens, createIdempotencyKey, fetchArkxCatalogue, getPortalToken, isArkxAuthError, PORTAL_ESTIMATES, PORTAL_PLATFORM_TYPES, type ArkxApiModel, type ArkxMe } from '@/lib/arkxApi'
+import { arkxPartnerFetch, downloadArkxTaskResult, clearPortalTokens, createIdempotencyKey, fetchArkxCatalogue, getPortalToken, isArkxAuthError, PORTAL_ESTIMATES, PORTAL_PLATFORM_TYPES, type ArkxApiModel, type ArkxMe, type ArkxTask } from '@/lib/arkxApi'
 import PortalLayout from './PortalLayout'
 import { KeyRound, RefreshCw, Trash2, Wallet } from 'lucide-react'
 
@@ -24,6 +24,7 @@ export default function PortalDashboardPage() {
   const [keyLoading, setKeyLoading] = useState(false)
   const [packageLoading, setPackageLoading] = useState(false)
   const [revokingKeyId, setRevokingKeyId] = useState<number | null>(null)
+  const [downloadingTaskId, setDownloadingTaskId] = useState<string | null>(null)
   const [rotatingKeyId, setRotatingKeyId] = useState<number | null>(null)
   const [models, setModels] = useState<ArkxApiModel[]>([])
   const [modelsError, setModelsError] = useState(false)
@@ -174,6 +175,31 @@ export default function PortalDashboardPage() {
         setRevokingKeyId(null)
       }
     })
+
+  const unduhTask = async (t: ArkxTask) => {
+    if (downloadingTaskId) return
+    setDownloadingTaskId(t.task_id)
+    try {
+      const hasil = await downloadArkxTaskResult(t.task_id, memberToken)
+      const a = document.createElement('a')
+      a.href = hasil.url
+      a.download = hasil.filename
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(hasil.url), 5000)
+    } catch (e: any) {
+      // Fallback terakhir: file hasil publik (provider lain mentah).
+      if (t.result_url) {
+        window.open(t.result_url, '_blank', 'noopener')
+        addToast('Dibuka dari penyimpanan hasil.', 'info')
+      } else {
+        addToast(e?.message || 'Unduhan gagal.', 'error')
+      }
+    } finally {
+      setDownloadingTaskId(null)
+    }
+  }
 
   const [reapply, setReapply] = useState({
     platformType: PORTAL_PLATFORM_TYPES[0],
@@ -351,7 +377,7 @@ export default function PortalDashboardPage() {
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <p className="text-sm text-muted-foreground">
                     {me.nexabotPackage.active && me.nexabotPackage.expiresAt
-                      ? <>Status <Badge variant="success">aktif</Badge> sampai <b>{new Date(me.nexabotPackage.expiresAt).toLocaleString('id-ID')}</b>. Beli lagi untuk memperpanjang 7 hari dari expiry ini.</>
+                      ? <>Status <Badge variant="success">aktif</Badge> sampai <b>{new Date(me.nexabotPackage.expiresAt).toLocaleString('id-ID')}</b>. Beli lagi untuk memperpanjang {me.nexabotPackage.days} hari dari expiry ini.</>
                       : <>Status <Badge>tidak aktif</Badge>. Setelah kedaluwarsa, harga per generate ARKX Nxbot berlaku lagi otomatis.</>}
                   </p>
                   <Button loading={packageLoading} onClick={buyPackage}>
@@ -393,6 +419,7 @@ export default function PortalDashboardPage() {
               <div className="flex flex-col gap-3 sm:flex-row">
                 <div className="flex-1">
                   <Input
+                    aria-label="Nominal top up lain"
                     inputMode="numeric"
                     placeholder={`Nominal lain (min ${formatRp(me.minTopup)})`}
                     value={customAmount}
@@ -421,9 +448,13 @@ export default function PortalDashboardPage() {
                     <code className="min-w-0 flex-1 break-all rounded-lg bg-black/70 px-3 py-2 text-xs text-emerald-200">{newKey}</code>
                     <Button
                       size="sm"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(newKey)
-                        addToast('API key disalin.', 'success')
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(newKey)
+                          addToast('API key disalin.', 'success')
+                        } catch {
+                          addToast('Gagal menyalin otomatis — seleksi teks key lalu salin manual.', 'error')
+                        }
                       }}
                     >
                       Salin
@@ -434,7 +465,7 @@ export default function PortalDashboardPage() {
               )}
               <div className="mb-4 flex flex-col gap-3 sm:flex-row">
                 <div className="flex-1">
-                  <Input placeholder="Nama key (mis. bot-telegram)" value={keyName} onChange={(e) => setKeyName(e.target.value)} />
+                  <Input aria-label="Nama API key" placeholder="Nama key (mis. bot-telegram)" value={keyName} onChange={(e) => setKeyName(e.target.value)} />
                 </div>
                 <Button loading={keyLoading && rotatingKeyId === null} disabled={keyLoading || revokingKeyId !== null} onClick={() => createKey()}>
                   <KeyRound className="mr-1 h-4 w-4" /> Buat API Key
@@ -478,7 +509,7 @@ export default function PortalDashboardPage() {
                           <Badge variant={t.status === 'success' ? 'success' : t.status === 'failed' ? 'destructive' : 'warning'}>{t.status}</Badge>
                           {t.refunded && <span className="ml-1 text-xs text-muted-foreground">refund</span>}
                           {t.package_covered && <span className="ml-1 text-xs text-emerald-500">paket unlimited</span>}
-                          {t.result_url && <a className="ml-2 text-primary underline" href={t.result_url} target="_blank" rel="noreferrer">hasil</a>}
+                          {t.status === 'success' && <Button size="sm" variant="outline" className="ml-2" loading={downloadingTaskId === t.task_id} disabled={downloadingTaskId !== null} onClick={() => void unduhTask(t)}>Unduh bersih</Button>}
                           {typeof t.result?.voice_id === 'string' && <span className="ml-2 text-xs text-muted-foreground">voice_id: {t.result.voice_id}</span>}
                         </td>
                         <td className="p-2">{formatRp(t.charge_amount)}</td>

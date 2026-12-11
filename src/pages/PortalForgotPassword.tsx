@@ -35,7 +35,7 @@ export default function PortalForgotPasswordPage() {
         <p className="mt-1 text-sm text-muted-foreground">
           Masukkan email akun portal reseller. Link reset berlaku 15 menit.
         </p>
-        <div className="mt-5 space-y-4">
+        <form className="mt-5 space-y-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
           <label className="block text-sm font-medium">
             Email portal
             <Input
@@ -45,10 +45,9 @@ export default function PortalForgotPasswordPage() {
               onChange={(e) => setEmail(e.target.value)}
               placeholder="email@contoh.com"
               autoComplete="email"
-              onKeyDown={(e) => e.key === 'Enter' && submit()}
             />
           </label>
-          <Button className="w-full" loading={submitting} onClick={submit}>
+          <Button type="submit" className="w-full" loading={submitting}>
             Kirim Link Reset
           </Button>
           {sent && (
@@ -76,7 +75,7 @@ export default function PortalForgotPasswordPage() {
               Masuk portal
             </Link>
           </p>
-        </div>
+        </form>
       </div>
     </PortalLayout>
   )

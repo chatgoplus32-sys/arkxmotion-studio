@@ -1283,3 +1283,18 @@ test('segel: download reseller Nxbot dibersihkan watermark; docs memuat kode err
     assert.ok(docs.includes(needle), `docs kehilangan kode: ${needle}`)
   }
 })
+
+test('segel UI portal: form auth semantik, unduh bersih di dashboard, label dinamis', () => {
+  const baca = (rel: string) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8')
+  for (const rel of ['../src/pages/PortalLogin.tsx', '../src/pages/PortalRegister.tsx', '../src/pages/PortalForgotPassword.tsx', '../src/pages/PortalResetPassword.tsx']) {
+    const s = baca(rel)
+    assert.ok(s.includes('<form'), `${rel} harus memakai <form> agar Enter submit berfungsi`)
+    assert.ok(!s.includes("e.key === 'Enter'"), `${rel} tidak boleh lagi memakai handler Enter manual`)
+  }
+  const dash = baca('../src/pages/PortalDashboard.tsx')
+  assert.ok(dash.includes('downloadArkxTaskResult'), 'dashboard mengunduh lewat sesi portal')
+  assert.ok(dash.includes('Unduh bersih'), 'tombol unduh hasil bersih ada di riwayat generate')
+  assert.ok(dash.includes('me.nexabotPackage.days'), 'durasi paket dinamis dari server, bukan hardcode 7 hari')
+  const layout = baca('../src/pages/PortalLayout.tsx')
+  assert.ok(layout.includes('memberToken'), 'header portal mengenali sesi member')
+})

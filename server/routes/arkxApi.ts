@@ -849,6 +849,36 @@ router.get('/topups/mine', authenticatePartner, (req: ArkxIdentityRequest, res) 
   res.json({ success: true, topups, balance: partner ? ensureArkxApiBalanceForPartner(partner) : 0 })
 })
 
+/**
+ * Unduh hasil task milik partner sendiri dari dashboard portal (auth sesi
+ * portal/member, bukan API key). Hasil ARKX Nxbot dikirim bersih watermark
+ * lewat helper yang sama dengan endpoint eksternal; provider lain di-redirect.
+ */
+router.get('/tasks/:id/download', authenticatePartner, async (req: ArkxIdentityRequest, res) => {
+  const partner = identityPartner(req)
+  if (!partner) return structuredError(res, 401, 'UNAUTHORIZED', 'Sesi tidak valid.')
+  const task = arkxTaskForPartner(String(req.params.id), partner.id)
+  if (!task) return structuredError(res, 404, 'TASK_NOT_FOUND', 'Task tidak ditemukan.')
+  const refreshed = await refreshTaskFromUpstream(task)
+  if (refreshed.status !== 'success') {
+    return structuredError(res, 409, 'RESULT_NOT_READY', 'Hasil belum siap diunduh.', { task_id: refreshed.id, status: refreshed.status })
+  }
+  if (refreshed.provider === 'nexabot') {
+    try {
+      const terkirim = await kirimHasilNexabotBersih(res, refreshed)
+      if (terkirim) return
+    } catch (e: any) {
+      if (!res.headersSent) {
+        return structuredError(res, 502, 'UPSTREAM_UNAVAILABLE', 'Gagal mengambil hasil dari mesin render. Coba lagi sebentar lagi.')
+      }
+      return res.destroy()
+    }
+    return structuredError(res, 409, 'RESULT_NOT_READY', 'Hasil belum siap diunduh.', { task_id: refreshed.id, status: refreshed.status })
+  }
+  if (refreshed.result_url) return res.redirect(302, refreshed.result_url)
+  return structuredError(res, 409, 'RESULT_NOT_READY', 'Hasil belum siap diunduh.', { task_id: refreshed.id, status: refreshed.status })
+})
+
 router.post('/package/nexabot-unlimited', authenticatePartner, (req: ArkxIdentityRequest, res) => {
   const partner = requireApprovedPartner(req, res)
   if (!partner) return
@@ -1599,6 +1629,62 @@ function extDariContentType(ct: string): string {
     : 'mp4'
 }
 
+/**
+ * Unduh hasil task ARKX Nxbot, bersihkan watermark-nya, lalu kirim sebagai
+ * attachment. Dipakai endpoint download eksternal (/api/v1) dan portal
+ * (auth sesi partner) supaya keduanya sama-sama bersih. Return false bila
+ * file tidak tersedia sama sekali (pemanggil membalas 409).
+ */
+async function kirimHasilNexabotBersih(res: ExpressResponse, refreshed: ArkxTaskRow): Promise<boolean> {
+  let buf: Buffer | null = null
+  let contentType = 'video/mp4'
+  if (refreshed.result_url) {
+    const direct = await fetch(refreshed.result_url, { signal: AbortSignal.timeout(180_000), redirect: 'follow' }).catch(() => null)
+    if (direct?.ok) {
+      contentType = direct.headers.get('content-type') || contentType
+      buf = await bacaBodyTerbatasArk(direct)
+    }
+  }
+  if (!buf) {
+    let internalPath = ''
+    try {
+      internalPath = String(JSON.parse(refreshed.result_data || '{}')._internal_result_path || '')
+    } catch { /* result_data rusak: abaikan */ }
+    const upstream = refreshed.upstream_task_id || internalPath
+      ? await fetchNexabotDownload(
+          refreshed.upstream_kind || 'job',
+          refreshed.upstream_task_id,
+          refreshed.upstream_account_id || '',
+          internalPath,
+        )
+      : null
+    if (upstream?.body) {
+      contentType = upstream.headers.get('content-type') || contentType
+      buf = await bacaBodyTerbatasArk(upstream)
+    }
+  }
+  if (!buf) return false
+  let ext = extDariContentType(contentType)
+  let mime = contentType.split(';')[0].trim() || 'video/mp4'
+  try {
+    const bersih = await cleanVideoIfVideo(buf, mime, ext)
+    if (bersih.applied) {
+      buf = bersih.buffer
+      ext = 'mp4'
+      mime = 'video/mp4'
+    }
+  } catch (e: any) {
+    console.warn(`[arkx-api] download ${refreshed.id} pembersih watermark gagal — file asli dikirim:`, e?.message || e)
+  }
+  res.writeHead(200, {
+    'Content-Type': mime,
+    'Content-Disposition': `attachment; filename="arkx-${refreshed.id}.${ext}"`,
+    'Content-Length': String(buf.length),
+  })
+  res.end(buf)
+  return true
+}
+
 arkxApiExternalRoutes.get('/video/download/:taskId', externalAuth, async (req: ArkxExternalRequest, res) => {
   const auth = req.arkxAuth!
   const task = arkxTaskForPartner(String(req.params.taskId), auth.partner.id)
@@ -1612,61 +1698,9 @@ arkxApiExternalRoutes.get('/video/download/:taskId', externalAuth, async (req: A
   // member arkxmotion-studio.win), baru dikirim sebagai attachment. Provider
   // lain tetap redirect/streaming seperti sebelumnya.
   if (refreshed.provider === 'nexabot') {
-    try {
-      let buf: Buffer | null = null
-      let contentType = 'video/mp4'
-      if (refreshed.result_url) {
-        const direct = await fetch(refreshed.result_url, { signal: AbortSignal.timeout(180_000), redirect: 'follow' }).catch(() => null)
-        if (direct?.ok) {
-          contentType = direct.headers.get('content-type') || contentType
-          buf = await bacaBodyTerbatasArk(direct)
-        }
-      }
-      if (!buf) {
-        let internalPath = ''
-        try {
-          internalPath = String(JSON.parse(refreshed.result_data || '{}')._internal_result_path || '')
-        } catch { /* result_data rusak: abaikan */ }
-        const upstream = refreshed.upstream_task_id || internalPath
-          ? await fetchNexabotDownload(
-              refreshed.upstream_kind || 'job',
-              refreshed.upstream_task_id,
-              refreshed.upstream_account_id || '',
-              internalPath,
-            )
-          : null
-        if (upstream?.body) {
-          contentType = upstream.headers.get('content-type') || contentType
-          buf = await bacaBodyTerbatasArk(upstream)
-        }
-      }
-      if (!buf) {
-        return structuredError(res, 409, 'RESULT_NOT_READY', 'Hasil belum siap diunduh.', { task_id: refreshed.id, status: refreshed.status })
-      }
-      let ext = extDariContentType(contentType)
-      let mime = contentType.split(';')[0].trim() || 'video/mp4'
-      try {
-        const bersih = await cleanVideoIfVideo(buf, mime, ext)
-        if (bersih.applied) {
-          buf = bersih.buffer
-          ext = 'mp4'
-          mime = 'video/mp4'
-        }
-      } catch (e: any) {
-        console.warn(`[arkx-api] download ${refreshed.id} pembersih watermark gagal — file asli dikirim:`, e?.message || e)
-      }
-      res.writeHead(200, {
-        'Content-Type': mime,
-        'Content-Disposition': `attachment; filename="arkx-${refreshed.id}.${ext}"`,
-        'Content-Length': String(buf.length),
-      })
-      return res.end(buf)
-    } catch (e: any) {
-      if (!res.headersSent) {
-        return structuredError(res, 502, 'UPSTREAM_UNAVAILABLE', 'Gagal mengambil hasil dari mesin render. Coba lagi sebentar lagi.')
-      }
-      return res.destroy()
-    }
+    const terkirim = await kirimHasilNexabotBersih(res, refreshed)
+    if (terkirim) return
+    return structuredError(res, 409, 'RESULT_NOT_READY', 'Hasil belum siap diunduh.', { task_id: refreshed.id, status: refreshed.status })
   }
   if (refreshed.result_url) return res.redirect(302, refreshed.result_url)
   return structuredError(res, 409, 'RESULT_NOT_READY', 'Hasil belum siap diunduh.', { task_id: refreshed.id, status: refreshed.status })

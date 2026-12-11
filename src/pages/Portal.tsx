@@ -11,6 +11,7 @@ import {
   type ArkxPartner,
 } from '@/lib/arkxApi'
 import { KeyRound, Search, ShieldCheck, Wallet, Zap } from 'lucide-react'
+import { useAuthStore } from '@/stores/authStore'
 import PortalLayout from './PortalLayout'
 
 export default function PortalPage() {
@@ -26,7 +27,8 @@ export default function PortalPage() {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('Semua')
   const [partner, setPartner] = useState<ArkxPartner | null>(null)
-  const loggedIn = Boolean(getPortalToken())
+  const memberToken = useAuthStore((st) => st.token)
+  const loggedIn = Boolean(getPortalToken() || memberToken)
 
   const loadCatalogue = useCallback(() => {
     setCatalogueState('loading')
@@ -131,14 +133,14 @@ export default function PortalPage() {
         <p className="mb-4 text-sm text-muted-foreground">Harga per generate, sama persis dengan yang dipotong API.</p>
         <div className="mb-4 flex flex-col gap-3 sm:flex-row">
           <div className="flex-1">
-            <Input placeholder="Cari model…" value={query} onChange={(e) => setQuery(e.target.value)} leftIcon={<Search className="h-4 w-4" />} />
+            <Input aria-label="Cari model" placeholder="Cari model…" value={query} onChange={(e) => setQuery(e.target.value)} leftIcon={<Search className="h-4 w-4" />} />
           </div>
           <div className="flex flex-wrap gap-2">
             {categories.map((c) => (
               <button
                 key={c}
                 onClick={() => setCategory(c)}
-                className={`rounded-lg border px-3 py-2 text-sm ${category === c ? 'border-primary bg-primary/10 font-semibold' : 'border-border'}`}
+                className={`inline-flex min-h-[40px] items-center rounded-lg border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${category === c ? 'border-primary bg-primary/10 font-semibold' : 'border-border'}`}
               >
                 {c}
               </button>
