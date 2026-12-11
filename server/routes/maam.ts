@@ -41,6 +41,7 @@ import {
   maskProxyUrl,
   proxyUrlHasCredentials,
 } from '../lib/maamCrypto.js'
+import { hapusMaamProxyPool } from '../lib/maamProxy.js'
 
 export interface MaamProviderInfo {
   id: string
@@ -116,7 +117,7 @@ export const MAAM_COMMANDS = new Set([
 const IMPLEMENTED_COMMANDS = new Set([
   'get_manager_state', 'select_provider', 'add_account', 'rename_account',
   'remove_account', 'reorder_accounts', 'switch_account', 'update_app_settings',
-  'set_app_theme', 'set_app_language', 'set_ui_zoom',
+  'set_app_theme', 'set_app_language', 'set_ui_zoom', 'delete_proxy_pool',
 ])
 
 const NOT_IMPLEMENTED_REASONS: Record<string, string> = {
@@ -502,6 +503,13 @@ function handleSwitchAccount(userId: number, args: Record<string, unknown>): Rec
   return buildManagerSnapshot(userId)
 }
 
+function handleDeleteProxyPool(userId: number, args: Record<string, unknown>): Record<string, unknown> {
+  const poolId = Number(args.poolId ?? args.id)
+  if (!Number.isInteger(poolId) || poolId <= 0) throw badRequest("Field 'poolId' wajib diisi")
+  if (!hapusMaamProxyPool(userId, poolId)) throw notFound('Pool proxy tidak ditemukan')
+  return buildManagerSnapshot(userId)
+}
+
 function handleSelectProvider(userId: number, args: Record<string, unknown>): Record<string, unknown> {
   const providerId = requireString(args, 'providerId')
   if (!isKnownProvider(userId, providerId)) throw badRequest(`Provider '${providerId}' tidak dikenal`)
@@ -607,6 +615,7 @@ export function dispatchMaamCommand(
         case 'set_app_theme': return { status: 200, body: handleSetTheme(userId, args) }
         case 'set_app_language': return { status: 200, body: handleSetLanguage(userId, args) }
         case 'set_ui_zoom': return { status: 200, body: handleSetUiZoom(userId, args) }
+        case 'delete_proxy_pool': return { status: 200, body: handleDeleteProxyPool(userId, args) }
         default: break
       }
     }

@@ -3,6 +3,12 @@ import { ProxyAgent } from 'undici'
 import db from '../db.js'
 import { ensureMaamTables } from './maamDb.js'
 import { getMaamAccountRow } from './maamAccounts.js'
+import {
+  decryptMaamSecret,
+  encryptMaamSecret,
+  isEncryptedMaamSecret,
+  proxyUrlHasCredentials,
+} from './maamCrypto.js'
 import type { MaamAccount } from './maamTypes.js'
 
 ensureMaamTables()
@@ -53,6 +59,37 @@ export function validateMaamProxyUrl(raw: string): void {
   if (isBlockedIp(parsed.host)) throw new Error('Alamat proxy tidak diizinkan')
 }
 
+/**
+ * URL proxy berkredensial disimpan terenkripsi (skema yang sama dengan
+ * proxy akun Fase 1); tanpa kredensial disimpan apa adanya. Kunci tidak
+ * dikonfigurasi -> encrypt melempar (fail-closed), bukan plaintext diam-diam.
+ */
+export function encodeProxyUrlForStorage(url: string): string {
+  return proxyUrlHasCredentials(url) ? encryptMaamSecret(url) : url
+}
+
+/** Kebalikan encode di atas; nilai lama plaintext dibaca apa adanya. */
+export function decodeProxyUrlFromStorage(stored: string): string {
+  return isEncryptedMaamSecret(stored) ? decryptMaamSecret(stored) : stored
+}
+
+/**
+ * Hapus pool milik user: akun yang menunjuk ke pool ini dijadikan direct,
+ * semua node-nya ikut terhapus. Kembalikan false bila pool tidak ditemukan
+ * (termasuk milik user lain) — pemanggil membalas 404.
+ */
+export function hapusMaamProxyPool(userId: number, poolId: number): boolean {
+  return db.transaction(() => {
+    const pool = db.prepare('SELECT id FROM maam_proxy_pools WHERE id = ? AND user_id = ?').get(poolId, userId)
+    if (!pool) return false
+    db.prepare('UPDATE maam_accounts SET proxy_pool_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE proxy_pool_id = ? AND user_id = ?')
+      .run(poolId, userId)
+    db.prepare('DELETE FROM maam_proxy_nodes WHERE pool_id = ? AND user_id = ?').run(poolId, userId)
+    db.prepare('DELETE FROM maam_proxy_pools WHERE id = ? AND user_id = ?').run(poolId, userId)
+    return true
+  })()
+}
+
 function fnv1a(value: string): number {
   let hash = 2166136261
   for (let i = 0; i < value.length; i++) {
@@ -91,10 +128,11 @@ export async function resolveMaamProxy(
   if (!account.proxy_pool_id) return null
 
   const now = Date.now()
-  const rows = db.prepare(
+  const rows = (db.prepare(
     `SELECT id, url, fail_count, cooldown_until FROM maam_proxy_nodes
      WHERE user_id = ? AND pool_id = ? AND cooldown_until <= ? ORDER BY id ASC`,
-  ).all(userId, account.proxy_pool_id, now) as ProxyRow[]
+  ).all(userId, account.proxy_pool_id, now) as ProxyRow[])
+    .map((r) => ({ ...r, url: decodeProxyUrlFromStorage(r.url) }))
   if (rows.length === 0) throw new Error('Semua proxy node sedang cooldown — direct connection diblokir')
 
   const chosen = pinNodeForAccount(account.uuid, rows.map((r) => r.url))

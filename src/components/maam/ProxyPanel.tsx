@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
+import { Trash2 } from 'lucide-react'
 import {
   addMaamProxyNode,
   bindMaamAccountProxy,
   createMaamProxyPool,
+  deleteMaamProxyNode,
+  deleteMaamProxyPool,
+  listMaamProxyPoolNodes,
   listMaamProxyPools,
+  type MaamProxyNode,
   type MaamProxyPool,
   type MaamStateAccount,
 } from '@/lib/maam'
@@ -13,6 +18,7 @@ import {
 export function ProxyPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const addToast = useToastStore((s) => s.addToast)
   const [pools, setPools] = useState<MaamProxyPool[]>([])
+  const [nodes, setNodes] = useState<MaamProxyNode[]>([])
   const [name, setName] = useState('')
   const [poolId, setPoolId] = useState<number | ''>('')
   const [url, setUrl] = useState('')
@@ -22,6 +28,12 @@ export function ProxyPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     try { setPools(await listMaamProxyPools()) } catch { /* kosong */ }
   }
   useEffect(() => { load() }, [])
+
+  const loadNodes = async (id: number | '') => {
+    if (!id) { setNodes([]); return }
+    try { setNodes(await listMaamProxyPoolNodes(Number(id))) } catch { setNodes([]) }
+  }
+  useEffect(() => { loadNodes(poolId) }, [poolId])
 
   const create = async () => {
     try {
@@ -39,6 +51,25 @@ export function ProxyPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       await addMaamProxyNode(Number(poolId), url.trim())
       setUrl('')
       addToast('Node ditambahkan', 'success')
+      loadNodes(poolId)
+    } catch (e) { addToast(e instanceof Error ? e.message : 'Gagal', 'error') }
+  }
+
+  const hapusPool = async (p: MaamProxyPool) => {
+    if (!window.confirm(`Hapus pool "${p.name}"? Semua node di dalamnya ikut terhapus, dan akun yang menunjuk ke pool ini menjadi direct (tanpa proxy).`)) return
+    try {
+      await deleteMaamProxyPool(p.id)
+      if (poolId === p.id) setPoolId('')
+      addToast('Pool dihapus', 'success')
+      load()
+    } catch (e) { addToast(e instanceof Error ? e.message : 'Gagal', 'error') }
+  }
+
+  const hapusNode = async (n: MaamProxyNode) => {
+    try {
+      await deleteMaamProxyNode(n.id)
+      addToast('Node dihapus', 'success')
+      loadNodes(poolId)
     } catch (e) { addToast(e instanceof Error ? e.message : 'Gagal', 'error') }
   }
 
@@ -58,6 +89,18 @@ export function ProxyPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama pool" className="rounded-xl border border-input bg-background px-3 py-2 text-sm" />
         <Button onClick={create}>Buat Pool</Button>
       </div>
+      {pools.length > 0 && (
+        <div className="space-y-1">
+          {pools.map((p) => (
+            <div key={p.id} className="flex items-center gap-2 text-sm">
+              <span className="flex-1 truncate">{p.name}</span>
+              <Button size="sm" variant="ghost" onClick={() => hapusPool(p)} title="Hapus pool">
+                <Trash2 className="h-3.5 w-3.5" /> Hapus
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
       <select value={poolId} onChange={(e) => setPoolId(e.target.value ? Number(e.target.value) : '')} className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm">
         <option value="">Pilih pool…</option>
         {pools.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -66,6 +109,20 @@ export function ProxyPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://user:pass@host:port atau socks5://…" className="flex-1 rounded-xl border border-input bg-background px-3 py-2 text-sm" />
         <Button onClick={addNode} disabled={!poolId}>Tambah Node</Button>
       </div>
+      {poolId !== '' && (
+        <div className="space-y-1">
+          <div className="text-xs font-medium text-muted-foreground">Node di pool terpilih ({nodes.length})</div>
+          {nodes.length === 0 && <div className="text-xs text-muted-foreground">Belum ada node.</div>}
+          {nodes.map((n) => (
+            <div key={n.id} className="flex items-center gap-2 text-sm">
+              <span className="flex-1 truncate font-mono text-xs">{n.url}</span>
+              <Button size="sm" variant="ghost" onClick={() => hapusNode(n)} title="Hapus node">
+                <Trash2 className="h-3.5 w-3.5" /> Hapus
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2">
         <select value={accountId} onChange={(e) => setAccountId(e.target.value ? Number(e.target.value) : '')} className="rounded-xl border border-input bg-background px-3 py-2 text-sm">
           <option value="">Pilih akun…</option>

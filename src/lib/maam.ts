@@ -277,6 +277,27 @@ export async function addMaamProxyNode(poolId: number, url: string): Promise<voi
   await request(`/proxy/pools/${poolId}/nodes`, { method: 'POST', body: JSON.stringify({ url }) })
 }
 
+export interface MaamProxyNode {
+  id: number
+  url: string
+  fail_count: number
+  cooldown_until: number
+  latency_ms: number | null
+}
+
+export async function listMaamProxyPoolNodes(poolId: number): Promise<MaamProxyNode[]> {
+  const data = await request<{ nodes: MaamProxyNode[] }>(`/proxy/pools/${poolId}`)
+  return data.nodes
+}
+
+export async function deleteMaamProxyPool(poolId: number): Promise<void> {
+  await request(`/proxy/pools/${poolId}`, { method: 'DELETE' })
+}
+
+export async function deleteMaamProxyNode(nodeId: number): Promise<void> {
+  await request(`/proxy/nodes/${nodeId}`, { method: 'DELETE' })
+}
+
 export async function bindMaamAccountProxy(accountId: number, poolId: number | null): Promise<void> {
   await request(`/accounts/${accountId}/proxy`, { method: 'PATCH', body: JSON.stringify({ proxy_pool_id: poolId }) })
 }

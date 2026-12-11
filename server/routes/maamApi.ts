@@ -16,7 +16,14 @@ import { protocolFor } from '../lib/maamProtocols/index.js'
 import { getMaamAccountRow, getMaamCredentials } from '../lib/maamAccounts.js'
 import { createMaamGroup, deleteMaamGroup, listMaamDirectMessages, listMaamGroupMessages, listMaamGroups, updateMaamWorkflow } from '../lib/maamGroups.js'
 import { resolveMaamApproval, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
-import { dispatcherForAccount, testMaamProxyNode, validateMaamProxyUrl } from '../lib/maamProxy.js'
+import {
+  dispatcherForAccount,
+  testMaamProxyNode,
+  validateMaamProxyUrl,
+  encodeProxyUrlForStorage,
+  decodeProxyUrlFromStorage,
+  hapusMaamProxyPool,
+} from '../lib/maamProxy.js'
 import {
   connectMuseNoise,
   guessMimeByName,
@@ -541,6 +548,13 @@ router.post('/proxy/pools', (req: AuthRequest, res: Response) => {
   } catch (e) { fail(res, e) }
 })
 
+router.delete('/proxy/pools/:id', (req: AuthRequest, res: Response) => {
+  try {
+    if (!hapusMaamProxyPool(userId(req), Number(req.params.id))) throw new Error('not found')
+    res.json({ ok: true })
+  } catch (e) { fail(res, e) }
+})
+
 router.get('/proxy/pools/:id', (req: AuthRequest, res: Response) => {
   try {
     const uid = userId(req)
@@ -549,7 +563,7 @@ router.get('/proxy/pools/:id', (req: AuthRequest, res: Response) => {
     if (!pool) throw new Error('not found')
     const nodes = db.prepare('SELECT id, url, fail_count, cooldown_until, latency_ms FROM maam_proxy_nodes WHERE pool_id = ? AND user_id = ?')
       .all(id, uid) as { url: string }[]
-    res.json({ pool, nodes: nodes.map((n) => ({ ...n, url: maskProxyUrl(n.url) })) })
+    res.json({ pool, nodes: nodes.map((n) => ({ ...n, url: maskProxyUrl(decodeProxyUrlFromStorage(n.url)) })) })
   } catch (e) { fail(res, e) }
 })
 
@@ -561,7 +575,7 @@ router.post('/proxy/pools/:id/nodes', (req: AuthRequest, res: Response) => {
     const url = String(req.body?.url || '')
     validateMaamProxyUrl(url)
     const result = db.prepare('INSERT INTO maam_proxy_nodes (user_id, pool_id, url) VALUES (?, ?, ?)')
-      .run(uid, poolId, url)
+      .run(uid, poolId, encodeProxyUrlForStorage(url))
     res.status(201).json({ id: Number(result.lastInsertRowid), url: maskProxyUrl(url) })
   } catch (e) { fail(res, e) }
 })
@@ -580,7 +594,7 @@ router.post('/proxy/nodes/:id/test', async (req: AuthRequest, res: Response) => 
     const row = db.prepare('SELECT url FROM maam_proxy_nodes WHERE id = ? AND user_id = ?')
       .get(Number(req.params.id), userId(req)) as { url: string } | undefined
     if (!row) throw new Error('not found')
-    res.json(await testMaamProxyNode(row.url))
+    res.json(await testMaamProxyNode(decodeProxyUrlFromStorage(row.url)))
   } catch (e) { fail(res, e) }
 })
 
@@ -595,8 +609,12 @@ router.patch('/accounts/:id/proxy', (req: AuthRequest, res: Response) => {
     if (poolId) {
       if (!db.prepare('SELECT 1 FROM maam_proxy_pools WHERE id = ? AND user_id = ?').get(poolId, uid)) throw new Error('not found')
     }
-    db.prepare('UPDATE maam_accounts SET proxy_url = ?, proxy_pool_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?')
-      .run(proxyUrl, poolId, id, uid)
+    db.prepare('UPDATE maam_accounts SET proxy_url = ?, proxy_display = ?, proxy_pool_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?')
+      .run(
+        proxyUrl ? encodeProxyUrlForStorage(proxyUrl) : null,
+        proxyUrl ? maskProxyUrl(proxyUrl) : null,
+        poolId, id, uid,
+      )
     res.json({ ok: true })
   } catch (e) { fail(res, e) }
 })

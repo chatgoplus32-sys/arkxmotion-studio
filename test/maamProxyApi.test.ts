@@ -10,6 +10,7 @@ const DB_PATH = path.join(os.tmpdir(), `arkxmotion-maam-proxyapi-${process.pid}-
 process.env.ARKXMOTION_DB_PATH = DB_PATH
 process.env.JWT_SECRET = 'test-maam-proxyapi'
 process.env.MAAM_ENABLED = '1'
+process.env.MAAM_ENCRYPTION_KEY = 'ab'.repeat(32)
 
 const db = (await import('../server/db.js')).default
 const maamRoutes = (await import('../server/routes/maam.js')).default
@@ -53,7 +54,42 @@ test('proxy pool API masks credentials and isolates users', async () => {
   assert.equal(p.status, 201)
   const node = await api(1, 'POST', `/api/maam/proxy/pools/${p.body.id}/nodes`, { url: 'http://user:pass@proxy.example:8080' })
   assert.equal(node.status, 201)
+  // Kredensial node terenkripsi di DB, bukan plaintext.
+  const rawNode = db.prepare('SELECT url FROM maam_proxy_nodes WHERE pool_id = ?').get(p.body.id) as { url: string }
+  assert.ok(rawNode.url.startsWith('v1:'), 'url node berkredensial harus terenkripsi di DB')
+  assert.ok(!rawNode.url.includes('pass'))
+  const detail = await api(1, 'GET', `/api/maam/proxy/pools/${p.body.id}`)
+  assert.ok(!JSON.stringify(detail.body).includes('pass'), 'respons detail tidak membocorkan password')
   const res = await api(1, 'GET', '/api/maam/accounts/1/proxy')
   assert.ok(!JSON.stringify(res.body).includes('pass'))
   assert.equal((await api(2, 'GET', `/api/maam/proxy/pools/${p.body.id}`)).status, 404)
+})
+
+test('hapus pool: node ikut terhapus, akun jadi direct, user lain tidak bisa', async () => {
+  const p = await api(1, 'POST', '/api/maam/proxy/pools', { name: 'PoolHapus' })
+  assert.equal(p.status, 201)
+  const poolId = p.body.id
+  assert.equal((await api(1, 'POST', `/api/maam/proxy/pools/${poolId}/nodes`, { url: 'http://proxy.example:8080' })).status, 201)
+  assert.equal((await api(1, 'PATCH', '/api/maam/accounts/1/proxy', { proxy_pool_id: poolId })).status, 200)
+  assert.equal((await api(1, 'GET', '/api/maam/accounts/1/proxy')).body.mode, 'pool')
+
+  // User lain tidak bisa menghapus pool milik user 1.
+  assert.equal((await api(2, 'DELETE', `/api/maam/proxy/pools/${poolId}`)).status, 404)
+
+  const hapus = await api(1, 'DELETE', `/api/maam/proxy/pools/${poolId}`)
+  assert.equal(hapus.status, 200)
+  assert.equal(hapus.body.ok, true)
+  assert.equal((await api(1, 'GET', `/api/maam/proxy/pools/${poolId}`)).status, 404)
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM maam_proxy_nodes WHERE pool_id = ?').get(poolId).n, 0, 'node ikut terhapus')
+  assert.equal((await api(1, 'GET', '/api/maam/accounts/1/proxy')).body.mode, 'direct', 'akun yang menunjuk pool menjadi direct')
+  // Hapus kedua kali -> 404.
+  assert.equal((await api(1, 'DELETE', `/api/maam/proxy/pools/${poolId}`)).status, 404)
+})
+
+test('RPC delete_proxy_pool menghapus pool milik sendiri', async () => {
+  const p = await api(1, 'POST', '/api/maam/proxy/pools', { name: 'PoolRpc' })
+  assert.equal(p.status, 201)
+  const res = await api(1, 'POST', '/api/maam/delete_proxy_pool', { args: { poolId: p.body.id } })
+  assert.equal(res.status, 200)
+  assert.equal((await api(1, 'GET', `/api/maam/proxy/pools/${p.body.id}`)).status, 404)
 })
