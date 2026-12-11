@@ -4,7 +4,7 @@ import { Section, Button, Badge, Select, Label } from '@/components/ui'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { CheckCircle, XCircle, Clock, Wallet, Sparkles } from 'lucide-react'
-import { nexabotPackageName } from '@/lib/nexabotWallet'
+import { fetchNexabotWallet, NEXABOT_PACKAGE_FALLBACKS, nexabotPackageName, type NexabotPackage } from '@/lib/nexabotWallet'
 import { manualProviderLabel } from '@/lib/manualTopup'
 
 interface Topup {
@@ -122,6 +122,10 @@ export default function AdminTopupPage() {
   const [injNote, setInjNote] = useState('')
   const [injBalance, setInjBalance] = useState<number | null>(null)
   const [injBusy, setInjBusy] = useState(false)
+  // Jenis inject: saldo (semua provider) atau Paket Unlimited (khusus ARKX Nxbot).
+  const [injKind, setInjKind] = useState<'saldo' | 'unlimited'>('saldo')
+  const [injPackages, setInjPackages] = useState<NexabotPackage[]>(NEXABOT_PACKAGE_FALLBACKS)
+  const [injPackageSlug, setInjPackageSlug] = useState('unlimited_monthly')
 
   // Panel verifikasi otomatis pembayaran QRIS manual (kode unik + email).
   const [payStatus, setPayStatus] = useState<PaymentStatus | null>(null)
@@ -412,6 +416,17 @@ export default function AdminTopupPage() {
       .catch((e) => console.error('[AdminTopup] Failed to load members:', e))
   }, [headers])
 
+  // Katalog paket Unlimited efektif (harga/hari dari setelan server) untuk pilihan inject.
+  useEffect(() => {
+    if (!token) return
+    fetchNexabotWallet(token).then((w) => {
+      if (w.packages?.length) {
+        setInjPackages(w.packages)
+        setInjPackageSlug((prev) => (w.packages.some((pk) => pk.slug === prev) ? prev : w.packages[0].slug))
+      }
+    }).catch(() => { /* katalog fallback tetap dipakai */ })
+  }, [token])
+
   // Pratinjau saldo target setiap member/provider berubah.
   useEffect(() => {
     if (!injUserId) { setInjBalance(null); return }
@@ -428,6 +443,32 @@ export default function AdminTopupPage() {
   }, [users, injUserFilter])
 
   const handleInject = async () => {
+    if (injKind === 'unlimited') {
+      if (!injUserId) { addToast('Pilih member dulu', 'warning'); return }
+      const plan = injPackages.find((pk) => pk.slug === injPackageSlug)
+      if (!plan) { addToast('Pilih paket Unlimited dulu', 'warning'); return }
+      const memberLabel = users.find((u) => String(u.id) === injUserId)
+      if (!window.confirm(`Aktifkan Paket Unlimited ${plan.label} (${plan.days} hari) untuk ${memberLabel?.name || memberLabel?.email || 'member ini'}? Masa berlaku menumpuk di atas paket aktif sekelas.`)) return
+      setInjBusy(true)
+      try {
+        const res = await fetch(`${API}/inject`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ user_id: Number(injUserId), provider: 'nexabot', kind: 'unlimited', package_slug: injPackageSlug, note: injNote }),
+        })
+        const data = await res.json()
+        if (res.ok) {
+          addToast(data.message || 'Paket Unlimited diaktifkan', 'success')
+          setInjBalance(Number(data.balance) || 0)
+          setInjNote('')
+          fetchTopups()
+        } else {
+          addToast(data.error || 'Gagal inject paket Unlimited', 'error')
+        }
+      } catch { addToast('Network error', 'error') }
+      setInjBusy(false)
+      return
+    }
     const amount = Math.round(Number(injAmount))
     if (!injUserId) { addToast('Pilih member dulu', 'warning'); return }
     if (!Number.isFinite(amount) || amount <= 0) { addToast('Nominal tidak valid', 'warning'); return }
@@ -480,7 +521,7 @@ export default function AdminTopupPage() {
         desc="Setujui atau tolak topup saldo member"
       />
 
-      <Section title="Inject Saldo Promo" sub="Kredit saldo layanan member langsung di luar alur top-up. Hanya CreatePulse / ARKX Nxbot / ARKX PSbot / RunningHub / Clipper / Kie AI / ARKX Drghi / ARKX Studio (Rp) & ARKX SV labs (token) yang punya dompet member.">
+      <Section title="Inject Promo (Saldo / Paket Unlimited)" sub="Kredit saldo atau aktifkan Paket Unlimited ARKX Nxbot untuk member langsung di luar alur top-up. Hanya CreatePulse / ARKX Nxbot / ARKX PSbot / RunningHub / Clipper / Kie AI / ARKX Drghi / ARKX Studio (Rp) & ARKX SV labs (token) yang punya dompet member.">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
             <Label className="mb-1 block">Cari member</Label>
@@ -506,7 +547,7 @@ export default function AdminTopupPage() {
             <Label className="mb-1 block">Provider</Label>
             <Select
               value={injProvider}
-              onChange={(e) => setInjProvider(e.target.value as 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'universeai')}
+              onChange={(e) => { const v = e.target.value as typeof injProvider; setInjProvider(v); if (v !== 'nexabot') setInjKind('saldo') }}
               options={[
                 { value: 'createpulse', label: 'CreatePulse (Rp)' },
                 { value: 'nexabot', label: 'ARKX Nxbot (Rp)' },
@@ -521,6 +562,36 @@ export default function AdminTopupPage() {
               ]}
             />
           </div>
+          {injProvider === 'nexabot' && (
+            <div>
+              <Label className="mb-1 block">Jenis inject</Label>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Jenis inject">
+                {([['saldo', 'Saldo (Rp)'], ['unlimited', 'Paket Unlimited']] as const).map(([v, label]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    aria-pressed={injKind === v}
+                    onClick={() => setInjKind(v)}
+                    disabled={injBusy}
+                    className={`min-h-[40px] rounded-full border px-3.5 text-xs font-bold transition disabled:opacity-50 ${injKind === v ? 'border-orange-500 bg-orange-500 text-white' : 'border-border bg-card hover:border-orange-500/60'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {injKind === 'unlimited' && injProvider === 'nexabot' ? (
+            <div>
+              <Label className="mb-1 block">Paket Unlimited</Label>
+              <Select
+                value={injPackageSlug}
+                onChange={(e) => setInjPackageSlug(e.target.value)}
+                options={injPackages.map((pk) => ({ value: pk.slug, label: `${pk.label} — ${pk.days} hari · ${formatRp(pk.price)}` }))}
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">Masa berlaku menumpuk di atas paket sekelas yang masih aktif.</p>
+            </div>
+          ) : (
           <div>
             <Label className="mb-1 block">Jumlah ({injUnit})</Label>
             <input
@@ -532,6 +603,7 @@ export default function AdminTopupPage() {
               className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm"
             />
           </div>
+          )}
           <div className="md:col-span-2">
             <Label className="mb-1 block">Catatan (opsional)</Label>
             <input
@@ -550,9 +622,9 @@ export default function AdminTopupPage() {
               'Pilih member untuk melihat saldo saat ini.'
             )}
           </div>
-          <Button onClick={handleInject} disabled={injBusy || !injUserId || !injAmount}>
+          <Button onClick={handleInject} disabled={injBusy || !injUserId || (injKind === 'unlimited' ? !injPackageSlug : !injAmount)}>
             <Sparkles className="h-4 w-4 mr-1" />
-            {injBusy ? 'Memproses…' : 'Kredit Saldo'}
+            {injBusy ? 'Memproses…' : injKind === 'unlimited' ? 'Inject Paket Unlimited' : 'Kredit Saldo'}
           </Button>
         </div>
       </Section>

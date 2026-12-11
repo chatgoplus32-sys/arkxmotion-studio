@@ -2,6 +2,7 @@ import { Router, Response } from 'express'
 import db from '../db.js'
 import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth.js'
 import { activateUnlimitedTopup } from '../lib/unlimitedActivation.js'
+import { getNexabotPricing } from './nexabotWallet.js'
 import { activateClipperUnlimited, ensureClipperTables } from '../lib/clipperDb.js'
 import { arkxApiTopupCredit } from '../lib/arkxApi.js'
 
@@ -303,6 +304,53 @@ router.post('/inject', authenticateToken, requireAdmin, (req: AuthRequest, res: 
       return res.status(400).json({ error: 'Provider ini tidak punya saldo layanan — yang bisa di-inject hanya CreatePulse / ARKX Nxbot / ARKX PSbot / RunningHub / Clipper / Kie AI / ARKX Drghi / ARKX Studio (Rp) atau ARKX SV labs (token).' })
     }
     const w = WALLETS[providerKey as WalletKey]
+
+    // ── Inject Paket Unlimited ARKX Nxbot ──────────────────────────────────
+    // Admin mengaktifkan paket unlimited untuk member langsung (promo/ganti
+    // rugi) tanpa alur top-up: baris nexabot_topup kind='unlimited' dibuat
+    // approved + diaktivasi dengan penumpukan masa berlaku yang sama seperti
+    // approve manual. Durasi dari katalog harga efektif server (bisa diatur
+    // admin di pricing), bukan dari klien.
+    if (String(req.body?.kind || 'balance') === 'unlimited') {
+      if (providerKey !== 'nexabot') {
+        return res.status(400).json({ error: 'Inject paket Unlimited saat ini khusus provider ARKX Nxbot' })
+      }
+      const slug = String(req.body?.package_slug || '')
+      const plan = getNexabotPricing().packages.find((p: any) => p.slug === slug)
+      if (!plan) return res.status(400).json({ error: 'Paket Unlimited tidak dikenal' })
+      const userIdU = Number(req.body?.user_id)
+      if (!Number.isInteger(userIdU) || userIdU <= 0) return res.status(400).json({ error: 'Member tidak valid' })
+      const userU = db.prepare('SELECT id, email, name FROM users WHERE id = ?').get(userIdU) as { id: number; email: string; name: string } | undefined
+      if (!userU) return res.status(404).json({ error: 'Member tidak ditemukan' })
+      const noteU = String(req.body?.note || '').trim().slice(0, 300)
+      const adminNoteU = noteU || 'Inject paket Unlimited oleh admin'
+      const act = db.transaction(() => {
+        const info = db.prepare(
+          `INSERT INTO nexabot_topup (user_id, amount, kind, days, package_slug, status, proof_note, admin_note)
+           VALUES (?, ?, 'unlimited', ?, ?, 'approved', '[inject]', ?)`,
+        ).run(userIdU, Number(plan.price) || 0, Number(plan.days) || 7, slug, adminNoteU)
+        const row = db.prepare('SELECT * FROM nexabot_topup WHERE id = ?').get(Number(info.lastInsertRowid)) as any
+        return activateUnlimitedTopup(row, adminNoteU)
+      })()
+      try {
+        db.prepare("INSERT INTO notifications (title, message, type, target, user_id) VALUES (?, ?, 'success', 'users', ?)").run(
+          'Paket Unlimited Aktif ✅',
+          `Paket ${act.name} aktif sampai ${act.expires_at || '-'} (${act.days_left} hari). Selamat menikmati!`,
+          userIdU,
+        )
+      } catch (e) { console.warn('[adminTopup] Gagal kirim notifikasi inject unlimited:', e) }
+      const balU = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(userIdU) as { balance: number } | undefined
+      return res.json({
+        message: `Paket ${act.name} aktif sampai ${act.expires_at || '-'} untuk ${userU.name || userU.email}`,
+        provider: providerKey,
+        user_id: userIdU,
+        kind: 'unlimited',
+        package_slug: slug,
+        unlimited: { active: true, expires_at: act.expires_at, days_left: act.days_left },
+        balance: balU?.balance || 0,
+      })
+    }
+
     const isSeavi = providerKey === 'seavi'
     const unit = isSeavi ? 'token' : 'Rp'
     const max = isSeavi ? INJECT_MAX_TOKENS : INJECT_MAX_RP
