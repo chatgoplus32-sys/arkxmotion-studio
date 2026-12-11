@@ -16,10 +16,11 @@ const router = Router()
 
 const DURASI = [15, 30, 45, 60] as const
 /**
- * Ditahan sampai NEXABOT merilis API resmi YT Short (keputusan operator
- * 10 Des 2026). Aktifkan dengan SHORTS_ENABLED=true di .env tanpa deploy.
+ * Shorts Studio HIDUP lewat API resmi YT Short NexaBot (dirilis operator —
+ * sebelumnya ditahan menunggu API ini, 10 Des 2026). Tetap bisa dimatikan
+ * darurat dengan SHORTS_ENABLED=false di .env tanpa deploy.
  */
-const SHORTS_ENABLED = process.env.SHORTS_ENABLED === 'true'
+const SHORTS_ENABLED = process.env.SHORTS_ENABLED !== 'false'
 const teks = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
 function publik(row: any) {
@@ -55,7 +56,7 @@ router.get('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
 
 router.post('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
   if (!SHORTS_ENABLED) {
-    return res.status(503).json({ error: 'Shorts Studio segera hadir — menunggu API resmi NEXABOT' })
+    return res.status(503).json({ error: 'Shorts Studio sedang nonaktif di server' })
   }
   const userId = req.user!.id
   const topic = teks(req.body?.topic, 600)
@@ -66,17 +67,24 @@ router.post('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
   const source = req.body?.source === 'script' ? 'script' : 'topic'
   const scriptText = teks(req.body?.scriptText, 4000)
   if (source === 'topic' && topic.length < 3) return res.status(400).json({ error: 'Tulis ide/topik short minimal 3 karakter' })
-  if (source === 'script' && scriptText.length < 10) return res.status(400).json({ error: 'Tempel script sendiri minimal 10 karakter' })
+  if (source === 'script') {
+    // Kontrak API resmi: script minimal 8 kata, ~2,3-2,5 kata/detik.
+    const jumlahKata = scriptText.split(/\s+/).filter(Boolean).length
+    if (jumlahKata < 8) return res.status(400).json({ error: 'Script sendiri minimal 8 kata' })
+    if (DURASI.includes(seconds as any) && jumlahKata > seconds * 4) {
+      return res.status(400).json({ error: `Script terlalu panjang untuk durasi ${seconds} detik (maks sekitar ${seconds * 4} kata)` })
+    }
+  }
   if (!DURASI.includes(seconds as any)) return res.status(400).json({ error: 'Durasi harus 15, 30, 45, atau 60 detik' })
   if (!voiceId) return res.status(400).json({ error: 'Pilih voice ElevenLabs dulu' })
-  const scenes = Math.min(13, Math.max(3, Math.floor(Number(req.body?.scenes)) || 7))
+  const scenes = Math.min(15, Math.max(3, Math.floor(Number(req.body?.scenes)) || 7))
   const imageStyle = teks(req.body?.imageStyle, 60) || 'auto'
-  const voiceSpeed = Math.min(1.2, Math.max(0.7, Number(req.body?.voiceSpeed) || 1))
+  const voiceSpeed = Math.min(1.25, Math.max(0.8, Number(req.body?.voiceSpeed) || 1))
   const subStyle = ['karaoke', 'bold', 'box', 'neon', 'classic', 'none'].includes(String(req.body?.subStyle)) ? String(req.body?.subStyle) : 'karaoke'
   const subPosition = ['top', 'middle', 'bottom'].includes(String(req.body?.subPosition)) ? String(req.body?.subPosition) : 'bottom'
   const motion = req.body?.motion === 'none' ? 'none' : 'auto'
   const quality = Number(req.body?.quality) === 1080 ? 1080 : 720
-  const music = ['auto', 'none', 'epic', 'lofi', 'pop', 'dark', 'piano', 'corporate'].includes(String(req.body?.music)) ? String(req.body?.music) : 'auto'
+  const music = ['auto', 'none', 'epic', 'lofi', 'pop', 'dark', 'piano', 'corporate', 'upbeat', 'suspense'].includes(String(req.body?.music)) ? String(req.body?.music) : 'auto'
   const transition = req.body?.transition === 'cut' ? 'cut' : 'smooth'
   const visual = req.body?.visual === 'video' ? 'video' : 'image'
 

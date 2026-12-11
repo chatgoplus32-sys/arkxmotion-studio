@@ -5,7 +5,7 @@ import { Section, Button, Badge, Input, Label, Select, ProgressBar, EmptyState, 
 import { useAuthStore } from '@/stores/authStore'
 import { formatRp } from '@/lib/payment'
 import {
-  createShortsJob, downloadShortsVideo, getShortsJob, listShortsJobs, listShortsVoices, jumlahGambarUntukDurasi, SHORTS_COMING_SOON,
+  createShortsJob, downloadShortsVideo, getShortsJob, listShortsJobs, listShortsVoices, jumlahGambarUntukDurasi,
   type ShortsJob, type ShortsVoice,
 } from '@/lib/shorts'
 import { fetchNexabotWallet, type NexabotWallet } from '@/lib/nexabotWallet'
@@ -78,7 +78,6 @@ export default function ShortsStudioPage() {
   const [motion, setMotion] = useState<'auto' | 'none'>('auto')
   const [quality, setQuality] = useState(720)
   const [music, setMusic] = useState('auto')
-  const [visual, setVisual] = useState<'image' | 'video'>('image')
 
   const [voices, setVoices] = useState<ShortsVoice[]>([])
   const [voicesLoading, setVoicesLoading] = useState(false)
@@ -165,7 +164,7 @@ export default function ShortsStudioPage() {
       const res = await createShortsJob(token, {
         topic: topic.trim(), seconds, voiceId, language, tone,
         source, scriptText: source === 'script' ? scriptText.trim() : undefined,
-        scenes: sceneCount, imageStyle, voiceSpeed, subStyle, subPosition, motion, quality, music, visual,
+        scenes: sceneCount, imageStyle, voiceSpeed, subStyle, subPosition, motion, quality, music,
       })
       setJob(res.job)
       if (res.balance != null) setWallet((w) => (w ? { ...w, balance: res.balance! } : w))
@@ -209,41 +208,13 @@ export default function ShortsStudioPage() {
 
   const berjalan = job && (job.status === 'queued' || job.status === 'running')
 
-  if (SHORTS_COMING_SOON) {
-    return (
-      <PageContent>
-        <PageHeader
-          eyebrow="ARKX NXBOT"
-          title="Shorts"
-          highlight="Studio"
-          desc="Generator YouTube Short 9:16: script AI, voice-over ElevenLabs, gambar/video per scene, subtitle, dan video jadi."
-        />
-        <Section title="Coming Soon" icon={<Film className="h-4 w-4" />}>
-          <div className="flex flex-col items-center gap-3 py-8 text-center">
-            <Badge variant="warning" className="text-xs">Coming Soon</Badge>
-            <h2 className="text-lg font-black">Shorts Studio segera hadir</h2>
-            <p className="max-w-md text-sm text-muted-foreground">
-              Menunggu API resmi NEXABOT untuk YT Short Generator supaya hasilnya sama persis dengan dashboard mereka.
-              Untuk sekarang, pakai fitur ARKX Nxbot yang sudah tersedia atau dashboard NEXABOT langsung.
-            </p>
-            <div className="flex flex-wrap justify-center gap-2">
-              <Link to="/generate/affiliate-automation"><Button variant="outline" size="sm" className="min-h-[40px]">ARKX Affiliate Automation</Button></Link>
-              <Link to="/generate/motion"><Button variant="outline" size="sm" className="min-h-[40px]">Motion Control</Button></Link>
-              <Link to="/generate/image-to-video"><Button variant="outline" size="sm" className="min-h-[40px]">Image to Video</Button></Link>
-            </div>
-          </div>
-        </Section>
-      </PageContent>
-    )
-  }
-
   return (
     <PageContent>
       <PageHeader
         eyebrow="ARKX NXBOT"
         title="Shorts"
         highlight="Studio"
-        desc="Satu ide jadi YouTube Short 9:16 utuh: AI menulis script, ElevenLabs merekam suara, gambar per scene, subtitle, lalu video digabung."
+        desc="Satu ide jadi YouTube Short 9:16 utuh: kirim topik atau script kamu, NexaBot menulis script, merekam voice-over, membuat gambar per scene, musik, dan subtitle — lalu video dirender dan otomatis dibersihkan dari watermark."
       />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
@@ -443,29 +414,6 @@ export default function ShortsStudioPage() {
                     </button>
                   ))}
                 </div>
-              </div>
-              <div className="col-span-2">
-                <Label>Visual per scene</Label>
-                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Visual per scene">
-                  {[
-                    { value: 'image', label: 'Gambar + gerakan (hemat)' },
-                    { value: 'video', label: 'Video AI Nxbot (t2v)' },
-                  ].map((o) => (
-                    <button
-                      key={o.value}
-                      type="button"
-                      aria-pressed={visual === o.value}
-                      onClick={() => setVisual(o.value as 'image' | 'video')}
-                      disabled={creating || !!berjalan}
-                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${visual === o.value ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border bg-card hover:border-orange-500/60'}`}
-                    >
-                      {o.label}
-                    </button>
-                  ))}
-                </div>
-                {visual === 'video' && (
-                  <p className="mt-1 text-[11px] text-amber-400">Mode video: tiap scene digenerate video AI Nxbot (t2v). Lebih hidup, tapi lebih lambat dan memakai kredit upstream jauh lebih banyak daripada gambar.</p>
-                )}
               </div>
               <div>
                 <Label>Kualitas</Label>

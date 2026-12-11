@@ -1,42 +1,38 @@
-// ─── ARKX Shorts Studio: worker pipeline ────────────────────────────────────
-// Satu "short" dibangun bertahap di server supaya tab boleh ditutup:
-//   1. script & rencana scene  → Gemini (relay AI Studio, kunci server)
-//   2. voice-over per scene   → ElevenLabs lewat ARKX Nxbot (jalur /elevenlabs)
-//   3. gambar per scene       → ARKX Nxbot image (9:16)
-//   4. rakit video            → ffmpeg (Ken Burns + subtitle dibakar + audio)
-//   5. simpan hasil           → mediaStorage (R2/disk), job jadi done
-// Gagal di tahap mana pun: status failed, saldo direfund lewat autoRefundUsage,
-// dan pemilik diberi notifikasi. Progres + script disimpan di DB sehingga UI
-// bisa poll/resume tanpa menyimpan apa pun di browser.
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-
+// ─── ARKX Shorts Studio: worker API resmi YT Short ARKX Nxbot ─────────────
+// Satu "short" dibuat PENUH oleh API resmi Nxbot (POST /api/v1/yt-short):
+// script AI/suai member -> voice-over -> gambar per scene -> musik ducking ->
+// Ken Burns + transisi + subtitle teranimasi -> render MP4 9:16.
+// Worker di sini hanya mengorkestrasi: submit (kandidat API key pool server),
+// poll progres, unduh hasil, BERSIHKAN watermark (jalur yang sama dengan
+// bulk Affiliate Automation), simpan permanen, tandai done. Server restart
+// di tengah jalan bisa dilanjutkan dari upstream_job_id yang tersimpan —
+// bukan gagal+refund membabi-buta. Gagal total: status failed, saldo member
+// direfund lewat autoRefundUsage, pemilik diberi notifikasi.
+// (Pipeline lama — script Gemini + TTS/gambar per scene + rakit ffmpeg
+// sendiri — digantikan API resmi ini sejak fitur dihidupkan kembali.)
 import db from '../db.js'
-import { GEMINI_BASE, studioGeminiKey, studioModelOrder } from './studioAi.js'
 import {
-  validateNexabotPayload, submitNexabotFeature, fetchNexabotStatus, fetchNexabotDownload,
-} from './arkxNexabot.js'
+  acquireNexabotSubmitSlot,
+  fetchNexabotUpstream,
+  markNexabotJobFinished,
+  markNexabotJobRunning,
+  nexabotLaneBusy,
+  nexabotSubmitLaneKey,
+} from '../../shared/nexabotProxy.js'
+import { serverAccounts, type ServerAccount } from './nexabotAccounts.js'
+import { getNexabotSubmitQueueConfig } from './nexabotQueueSettings.js'
 import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
 import { autoRefundUsage } from './autoRefund.js'
 import { createNotification } from './notifications.js'
+import { cleanVideoIfVideo } from './watermarkCleaner.js'
 
-const exec = promisify(execFile)
 const tidur = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)))
 const APP_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
-
-/** Gaya musik pilihan member -> prompt musik Nxbot. */
-const MUSIK_PROMPT: Record<string, string> = {
-  auto: 'matching the mood of the script',
-  epic: 'epic cinematic orchestral trailer music, building drums',
-  lofi: 'lo-fi hip hop chill beat',
-  pop: 'upbeat pop instrumental',
-  dark: 'suspenseful dark ambient tension',
-  piano: 'emotional piano',
-  corporate: 'corporate tech upbeat',
-}
+const NEXABOT_BASE = () => (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
+const POLL_INTERVAL_MS = 8_000
+const MAKS_POLL_MS = 12 * 60 * 1000
+const MAKS_TUNGGU_SUBMIT_MS = 10 * 60 * 1000
+const MAKS_HASIL_BYTES = 200 * 1024 * 1024
 
 export interface ShortsInput {
   topic: string
@@ -47,10 +43,10 @@ export interface ShortsInput {
   /** 'topic' = AI menulis; 'script' = pakai script member sendiri. */
   source?: 'topic' | 'script'
   scriptText?: string
-  /** Jumlah gambar/scene (3-10). */
+  /** Jumlah gambar/scene (3-15). */
   scenes?: number
   imageStyle?: string
-  /** Kecepatan voice ElevenLabs 0,9-1,2. */
+  /** Kecepatan voice 0,8-1,25. */
   voiceSpeed?: number
   /** karaoke|bold|box|neon|classic|none */
   subStyle?: string
@@ -62,11 +58,11 @@ export interface ShortsInput {
   music?: string
   /** 'smooth' = fade antar scene; 'cut' = potongan keras. */
   transition?: 'smooth' | 'cut'
-  /** 'image' (bawaan) atau 'video' = t2v Nxbot per scene. */
+  /** Diabaikan sejak API resmi (selalu gambar per scene + gerakan). */
   visual?: 'image' | 'video'
 }
 interface Scene { narration: string; imagePrompt: string }
-interface Script { title: string; hook: string; scenes: Scene[]; caption: string; hashtags: string }
+interface Script { title: string; hook: string; scenes: Scene[]; caption: string; hashtags: string; renderedSeconds?: number }
 
 interface JobRow {
   id: number
@@ -76,6 +72,8 @@ interface JobRow {
   script_json: string
   result_url: string
   usage_id: number | null
+  upstream_job_id?: string
+  upstream_account_id?: string
 }
 
 /** Jumlah scene dari durasi — sama dengan dashboard Nxbot:
@@ -95,164 +93,7 @@ export function maksKataShorts(seconds: number): number {
   return Math.round(1.8 * (Number(seconds) || 30))
 }
 
-function setJob(id: number, patch: { stage?: string; progress?: number; script_json?: string; result_url?: string; error?: string; status?: string }): void {
-  const sets: string[] = []
-  const args: unknown[] = []
-  for (const [k, v] of Object.entries(patch)) {
-    if (v === undefined) continue
-    sets.push(`${k} = ?`)
-    args.push(v)
-  }
-  sets.push('updated_at = CURRENT_TIMESTAMP')
-  db.prepare(`UPDATE shorts_job SET ${sets.join(', ')} WHERE id = ?`).run(...args, id)
-}
-
-function scriptInput(row: JobRow): ShortsInput & { scenes: number } {
-  const raw = JSON.parse(row.input_json || '{}') as Partial<ShortsInput>
-  const seconds = [15, 30, 45, 60].includes(Number(raw.seconds)) ? Number(raw.seconds) : 30
-  const style = String(raw.subStyle || 'karaoke')
-  return {
-    topic: String(raw.topic || ''),
-    seconds,
-    voiceId: String(raw.voiceId || ''),
-    language: String(raw.language || 'Indonesia'),
-    tone: String(raw.tone || 'edukasi'),
-    source: raw.source === 'script' ? 'script' : 'topic',
-    scriptText: String(raw.scriptText || '').slice(0, 4000),
-    scenes: Math.min(13, Math.max(3, Math.floor(Number(raw.scenes)) || jumlahScene(seconds))),
-    imageStyle: String(raw.imageStyle || 'auto'),
-    voiceSpeed: Math.min(1.2, Math.max(0.7, Number(raw.voiceSpeed) || 1)),
-    subStyle: ['karaoke', 'bold', 'box', 'neon', 'classic', 'none'].includes(style) ? style : 'karaoke',
-    subPosition: ['top', 'middle', 'bottom'].includes(String(raw.subPosition)) ? String(raw.subPosition) : 'bottom',
-    motion: raw.motion === 'none' ? 'none' : 'auto',
-    quality: Number(raw.quality) === 1080 ? 1080 : 720,
-    music: String(raw.music || 'auto').slice(0, 40),
-    transition: raw.transition === 'cut' ? 'cut' : 'smooth',
-    visual: raw.visual === 'video' ? 'video' : 'image',
-  }
-}
-
-function notifikasi(userId: number, ok: boolean, message: string, link: string): void {
-  try {
-    createNotification({
-      userId,
-      type: ok ? 'success' : 'error',
-      title: ok ? 'Shorts selesai' : 'Shorts gagal',
-      message,
-      link,
-    })
-  } catch { /* notifikasi tidak boleh menggagalkan worker */ }
-}
-
-// ── 1. Script ──────────────────────────────────────────────────────────────
-async function buatScript(input: ShortsInput & { scenes: number }): Promise<Script> {
-  const key = studioGeminiKey()
-  if (!key) throw new Error('Kunci Gemini server belum diatur admin')
-  const kata = maksKataShorts(input.seconds)
-  const prompt = [
-    `Buat script YouTube Short vertikal berdurasi ${input.seconds} detik dalam bahasa ${input.language} dengan tone ${input.tone}.`,
-    input.source === 'script' && input.scriptText
-      ? `Pakai script milik member berikut, rapikan tanda baca dan bagi ke scene tanpa mengubah maksudnya (ringkas bila melebihi durasi): "${input.scriptText}"`
-      : `Topik: ${input.topic}`,
-    `Total narasi MAKSIMAL ${kata} kata (1,8 kata/detik; WAJIB selesai sebelum detik terakhir). Bagi menjadi tepat ${input.scenes} scene.`,
-    'Tiap scene: narration (1-2 kalimat pendek yang mengalir menyambung dari scene sebelumnya) dan imagePrompt (bahasa Inggris, deskripsi visual adegan untuk gambar 9:16, tanpa teks di gambar).',
-    `Jumlah scene tepat ${input.scenes}.`,
-    input.imageStyle && input.imageStyle !== 'auto'
-      ? `Gaya gambar untuk SEMUA imagePrompt: ${input.imageStyle}. Tulis di setiap imagePrompt.`
-      : 'Gaya gambar: sesuaikan dengan topik (fotorealistis atau ilustrasi yang cocok), konsisten antar scene.',
-    'Hook adalah kalimat pembuka yang bikin berhenti scroll (maks 10 kata) dan WAJIB jadi bagian narasi scene pertama.',
-    'caption siap posting + hashtags (5-10, dipisah spasi).',
-    'Jangan mengarang klaim medis, garansi, 100%, atau superlatif. Bahasa natural, tanpa bullet.',
-  ].join('\n')
-  const schema = {
-    type: 'OBJECT',
-    properties: {
-      title: { type: 'STRING' },
-      hook: { type: 'STRING' },
-      scenes: {
-        type: 'ARRAY',
-        items: {
-          type: 'OBJECT',
-          properties: { narration: { type: 'STRING' }, imagePrompt: { type: 'STRING' } },
-          required: ['narration', 'imagePrompt'],
-        },
-      },
-      caption: { type: 'STRING' },
-      hashtags: { type: 'STRING' },
-    },
-    required: ['title', 'hook', 'scenes', 'caption', 'hashtags'],
-  }
-  let lastError = ''
-  for (const model of studioModelOrder('gemini-3.1-flash-lite')) {
-    const res = await fetch(`${GEMINI_BASE}/v1beta/models/${model}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key, Accept: 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        systemInstruction: { parts: [{ text: 'Kamu penulis script YouTube Shorts. Output JSON sesuai skema.' }] },
-        generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.8 },
-      }),
-      signal: AbortSignal.timeout(90_000),
-    })
-    if (res.status === 404 || res.status === 429) { lastError = `AI HTTP ${res.status}`; continue }
-    if (!res.ok) throw new Error(`AI script gagal (HTTP ${res.status})`)
-    const data: any = await res.json()
-    const teks = (data.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || '').join('')
-    const parsed = JSON.parse(teks) as Script
-    const scenes = (Array.isArray(parsed.scenes) ? parsed.scenes : [])
-      .map((s) => ({ narration: String(s?.narration || '').trim(), imagePrompt: String(s?.imagePrompt || '').trim() }))
-      .filter((s) => s.narration)
-    if (scenes.length === 0) throw new Error('AI tidak mengembalikan scene yang lengkap')
-    return {
-      title: String(parsed.title || 'Shorts').slice(0, 120),
-      hook: String(parsed.hook || '').slice(0, 200),
-      scenes: scenes.slice(0, input.scenes),
-      caption: String(parsed.caption || '').slice(0, 1000),
-      hashtags: String(parsed.hashtags || '').slice(0, 300),
-    }
-  }
-  throw new Error(`Semua model AI script sedang sibuk${lastError ? ` (${lastError})` : ''}`)
-}
-
-// ── 2/3. Nxbot: submit → poll → unduh ──────────────────────────────────────
-async function jalankanNexabot(modelId: string, payload: Record<string, unknown>): Promise<Buffer> {
-  const valid = validateNexabotPayload(modelId, payload)
-  if (!valid.ok) throw new Error('error' in valid ? valid.error : 'Payload ARKX Nxbot tidak valid')
-  const sub = await submitNexabotFeature(valid.value)
-  if (!sub.ok) throw new Error('error' in sub ? sub.error : 'Generate ARKX Nxbot gagal')
-  if (sub.completed && sub.resultUrl) {
-    const res = await fetch(sub.resultUrl, { signal: AbortSignal.timeout(120_000) })
-    if (!res.ok) throw new Error(`Gagal mengunduh hasil ARKX Nxbot (HTTP ${res.status})`)
-    return Buffer.from(await res.arrayBuffer())
-  }
-  const taskId = sub.upstreamTaskId
-  const accountId = sub.accountId
-  const tenggat = Date.now() + 8 * 60 * 1000
-  while (Date.now() < tenggat) {
-    const st = await fetchNexabotStatus(valid.value.kind, taskId, accountId)
-    if (st.state === 'success') {
-      if (st.resultUrl) {
-        const res = await fetch(st.resultUrl, { signal: AbortSignal.timeout(120_000) })
-        if (res.ok) return Buffer.from(await res.arrayBuffer())
-      }
-      const resp = await fetchNexabotDownload(valid.value.kind, taskId, accountId)
-      if (resp) return Buffer.from(await resp.arrayBuffer())
-      throw new Error('Hasil ARKX Nxbot kosong')
-    }
-    if (st.state === 'failed') throw new Error(st.error || 'Generate ARKX Nxbot gagal')
-    await tidur(3000)
-  }
-  throw new Error('Waktu tunggu ARKX Nxbot habis')
-}
-
-// ── 4. ffmpeg ─────────────────────────────────────────────────────────────
-async function durasiAudio(file: string): Promise<number> {
-  const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file])
-  const d = Number(String(stdout).trim())
-  return Number.isFinite(d) && d > 0 ? d : 5
-}
-
-/** Format waktu ASS: H:MM:SS.cc */
+/** Format waktu ASS: H:MM:SS.cc (dipertahankan untuk kompatibilitas ekspor). */
 function assTime(t: number): string {
   const cs = Math.max(0, Math.round(t * 100))
   const h = Math.floor(cs / 360000), m = Math.floor((cs % 360000) / 6000), sec = Math.floor((cs % 6000) / 100), c = cs % 100
@@ -265,10 +106,8 @@ function assEscape(text: string): string {
 }
 
 /**
- * Subtitle ASS dengan sinkronisasi per kata (karaoke) dan gaya ala dashboard:
- * karaoke / bold / box / neon / classic / none, posisi atas/tengah/bawah.
- * Waktu tiap kata dibagi proporsional sesuai panjang huruf dalam scene-nya,
- * jadi sorotan bergerak mengikuti kata yang sedang diucapkan.
+ * Subtitle ASS dengan sinkronisasi per kata (karaoke) — dipertahankan sebagai
+ * helper ekspor; render utama kini dilakukan API YT Short Nxbot.
  */
 export function buatAss(
   scenes: { narration: string; seconds: number }[],
@@ -314,146 +153,331 @@ export function buatAss(
   return header.join('\n') + '\n'
 }
 
-async function rakitVideo(
-  dir: string,
-  scenes: { image?: string; video?: string; audio: string; narration: string }[],
-  opts: { width: number; height: number; motion?: string; subStyle: string; subPosition: string; musik?: string | null; transition?: 'smooth' | 'cut' },
-): Promise<{ buffer: Buffer; seconds: number }> {
-  const W = opts.width, H = opts.height
-  const srt: { narration: string; seconds: number }[] = []
-  const segs: string[] = []
-  for (let i = 0; i < scenes.length; i++) {
-    const dur = await durasiAudio(path.join(dir, scenes[i].audio))
-    srt.push({ narration: scenes[i].narration, seconds: dur })
-    const seg = `seg-${i}.mp4`
-    const fadeStart = Math.max(0, dur - 0.3)
-    const video = !!scenes[i].video
-    const gerak = video
-      ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},fps=30`
-      : opts.motion === 'none'
-        ? `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`
-        : `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},` +
-          `zoompan=z='min(zoom+0.0009,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${W}x${H}:fps=30`
-    await exec('ffmpeg', [
-      '-hide_banner', '-loglevel', 'error', '-y',
-      ...(video ? ['-i', path.join(dir, scenes[i].video!)] : ['-loop', '1', '-i', path.join(dir, scenes[i].image!)]),
-      '-i', path.join(dir, scenes[i].audio),
-      '-filter_complex',
-      `[0:v]${gerak},trim=duration=${dur.toFixed(2)},setpts=PTS-STARTPTS,format=yuv420p${opts.transition === 'cut' ? '' : `,fade=t=in:st=0:d=0.3,fade=t=out:st=${fadeStart.toFixed(2)}:d=0.3`}[v]`,
-      '-map', '[v]', '-map', '1:a',
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22',
-      '-c:a', 'aac', '-b:a', '160k', '-shortest', path.join(dir, seg),
-    ])
-    segs.push(seg)
-  }
-  fs.writeFileSync(path.join(dir, 'list.txt'), segs.map((s) => `file '${s}'`).join('\n'))
-  await exec('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', 'list.txt', '-c', 'copy', 'gabung.mp4'], { cwd: dir })
+// ── Pemetaan input UI -> payload API YT Short ───────────────────────────────
+const BAHASA_API: Record<string, string> = {
+  indonesia: 'id', id: 'id', english: 'en', en: 'en', melayu: 'ms', malay: 'ms', ms: 'ms',
+  es: 'es', pt: 'pt', fr: 'fr', de: 'de', hi: 'hi', ar: 'ar', ja: 'ja', ko: 'ko',
+}
+const TONE_API: Record<string, string> = {
+  fakta: 'facts', facts: 'facts', cerita: 'story', story: 'story',
+  misteri: 'mystery', mystery: 'mystery', horor: 'mystery',
+  motivasi: 'motivation', motivation: 'motivation', edukasi: 'education', education: 'education',
+  berita: 'news', news: 'news', lucu: 'funny', funny: 'funny',
+}
+const MUSIC_API: Record<string, string> = {
+  auto: 'auto', epic: 'epic', lofi: 'lofi', pop: 'upbeat', upbeat: 'upbeat',
+  dark: 'suspense', suspense: 'suspense', piano: 'piano', corporate: 'corporate', none: 'none',
+}
+const IMAGE_STYLE_API = new Set(['auto', 'cinematic', 'documentary', 'anime', '3d', 'comic', 'watercolor', 'neon', 'flat', 'history'])
 
-  const ass = buatAss(srt, opts.subStyle, opts.subPosition)
-  if (ass) fs.writeFileSync(path.join(dir, 'subs.ass'), ass)
-  const adaMusik = !!opts.musik
-  const args = ['-hide_banner', '-loglevel', 'error', '-y', '-i', 'gabung.mp4']
-  if (adaMusik) args.push('-i', opts.musik!)
-  const vf = ass ? ['-vf', 'ass=subs.ass'] : []
-  if (adaMusik) {
-    args.push(
-      '-filter_complex',
-      '[0:a]asplit=2[voice][sc];[1:a]volume=0.4,aloop=loop=-1:size=2147483647[m];[m][sc]sidechaincompress=threshold=0.05:ratio=6:attack=20:release=400[duck];[voice][duck]amix=inputs=2:duration=first:dropout_transition=2[a]',
-      ...vf, '-map', '0:v', '-map', '[a]',
-      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-c:a', 'aac', '-b:a', '192k', 'final.mp4',
-    )
-  } else {
-    args.push(...vf, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-c:a', 'copy', 'final.mp4')
+export function payloadYtShort(input: ShortsInput & { scenes: number }): Record<string, unknown> {
+  const source = input.source === 'script' ? 'script' : 'topic'
+  const language = BAHASA_API[String(input.language || '').toLowerCase()] || 'id'
+  const imageStyle = IMAGE_STYLE_API.has(String(input.imageStyle || '')) ? String(input.imageStyle) : 'auto'
+  const payload: Record<string, unknown> = {
+    prompt: source === 'script' ? (input.scriptText || '') : (input.topic || ''),
+    source,
+    language,
+    seconds: [15, 30, 45, 60].includes(Number(input.seconds)) ? Number(input.seconds) : 45,
+    scenes: Math.min(15, Math.max(3, Math.floor(Number(input.scenes)) || jumlahScene(input.seconds))),
+    tone: TONE_API[String(input.tone || '').toLowerCase()] || 'facts',
+    image_style: imageStyle,
+    voice_speed: Math.min(1.25, Math.max(0.8, Number(input.voiceSpeed) || 1)),
+    subtitle_style: ['karaoke', 'bold', 'box', 'neon', 'classic', 'none'].includes(String(input.subStyle))
+      ? String(input.subStyle) : 'karaoke',
+    subtitle_position: ['top', 'middle', 'bottom'].includes(String(input.subPosition))
+      ? String(input.subPosition) : 'bottom',
+    motion: input.motion === 'none' ? 'none' : 'auto',
+    transition: input.transition === 'cut' ? 'none' : 'smooth',
+    music: MUSIC_API[String(input.music || 'auto').toLowerCase()] || 'auto',
+    resolution: Number(input.quality) === 1080 ? 1080 : 720,
   }
-  await exec('ffmpeg', args, { cwd: dir })
-  const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path.join(dir, 'final.mp4')])
-  const seconds = Math.round((Number(String(stdout).trim()) || 0) * 10) / 10
-  return { buffer: fs.readFileSync(path.join(dir, 'final.mp4')), seconds }
+  if (input.voiceId) payload.voice_id = input.voiceId
+  return payload
+}
+
+/** Persentase progres dari status + teks tahap upstream (untuk UI kita). */
+export function progressDariStatusYtShort(status: string, progressText: string): number {
+  const s = String(status || '').toLowerCase()
+  const t = String(progressText || '').toLowerCase()
+  if (s === 'done' || s === 'completed' || s === 'success') return 100
+  if (s === 'queued' || s === 'pending') return 5
+  if (t.includes('render') || t.includes('editing')) return 85
+  const frac = /(\d+)\s*\/\s*(\d+)/.exec(t)
+  if ((t.includes('voice') || t.includes('image') || t.includes('music')) && frac) {
+    const total = Number(frac[2])
+    const now = Number(frac[1])
+    if (total > 0) return Math.min(80, 30 + Math.round(50 * (now / total)))
+  }
+  if (t.includes('voice') || t.includes('music') || t.includes('image')) return 50
+  if (t.includes('script')) return 20
+  return 40
+}
+
+function setJob(id: number, patch: {
+  stage?: string; progress?: number; script_json?: string; result_url?: string
+  error?: string; status?: string; upstream_job_id?: string; upstream_account_id?: string
+}): void {
+  const sets: string[] = []
+  const args: unknown[] = []
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === undefined) continue
+    sets.push(`${k} = ?`)
+    args.push(v)
+  }
+  sets.push('updated_at = CURRENT_TIMESTAMP')
+  db.prepare(`UPDATE shorts_job SET ${sets.join(', ')} WHERE id = ?`).run(...args, id)
+}
+
+function scriptInput(row: JobRow): ShortsInput & { scenes: number } {
+  const raw = JSON.parse(row.input_json || '{}') as Partial<ShortsInput>
+  const seconds = [15, 30, 45, 60].includes(Number(raw.seconds)) ? Number(raw.seconds) : 30
+  const style = String(raw.subStyle || 'karaoke')
+  return {
+    topic: String(raw.topic || ''),
+    seconds,
+    voiceId: String(raw.voiceId || ''),
+    language: String(raw.language || 'Indonesia'),
+    tone: String(raw.tone || 'edukasi'),
+    source: raw.source === 'script' ? 'script' : 'topic',
+    scriptText: String(raw.scriptText || '').slice(0, 4000),
+    scenes: Math.min(15, Math.max(3, Math.floor(Number(raw.scenes)) || jumlahScene(seconds))),
+    imageStyle: String(raw.imageStyle || 'auto'),
+    voiceSpeed: Math.min(1.25, Math.max(0.8, Number(raw.voiceSpeed) || 1)),
+    subStyle: ['karaoke', 'bold', 'box', 'neon', 'classic', 'none'].includes(style) ? style : 'karaoke',
+    subPosition: ['top', 'middle', 'bottom'].includes(String(raw.subPosition)) ? String(raw.subPosition) : 'bottom',
+    motion: raw.motion === 'none' ? 'none' : 'auto',
+    quality: Number(raw.quality) === 1080 ? 1080 : 720,
+    music: String(raw.music || 'auto').slice(0, 40),
+    transition: raw.transition === 'cut' ? 'cut' : 'smooth',
+    visual: raw.visual === 'video' ? 'video' : 'image',
+  }
+}
+
+function notifikasi(userId: number, ok: boolean, message: string, link: string): void {
+  try {
+    createNotification({
+      userId,
+      type: ok ? 'success' : 'error',
+      title: ok ? 'Shorts selesai' : 'Shorts gagal',
+      message,
+      link,
+    })
+  } catch { /* notifikasi tidak boleh menggagalkan worker */ }
+}
+
+// ── Klien API YT Short (kandidat API key pool server, lane-aware) ───────────
+interface Kandidat { account: ServerAccount; apiKey: string; laneKey: string }
+
+function kandidatApiKey(): Kandidat[] {
+  return serverAccounts()
+    .filter((a) => !!a.apiKey)
+    .map((a) => ({
+      account: a,
+      apiKey: a.apiKey!,
+      laneKey: nexabotSubmitLaneKey({ kind: 'api-key', source: 'master', secret: a.apiKey! }),
+    }))
+}
+
+function urutKandidat(daftar: Kandidat[], accountId?: string): Kandidat[] {
+  if (!accountId) return daftar
+  const own = daftar.filter((k) => k.account.id === accountId)
+  return own.length ? [...own, ...daftar.filter((k) => k.account.id !== accountId)] : daftar
+}
+
+async function submitYtShort(
+  payload: Record<string, unknown>,
+  onBusy?: () => void,
+): Promise<{ jobId: string; kandidat: Kandidat }> {
+  const tenggat = Date.now() + MAKS_TUNGGU_SUBMIT_MS
+  for (;;) {
+    const daftar = kandidatApiKey()
+    if (daftar.length === 0) {
+      throw new Error('Kunci API ARKX Nxbot server belum diatur admin — Shorts tidak bisa dibuat')
+    }
+    let sibuk = false
+    let kreditHabis = false
+    let authDitolak = false
+    for (const kandidat of daftar) {
+      if (nexabotLaneBusy(kandidat.laneKey).busy) { sibuk = true; continue }
+      const slot = await acquireNexabotSubmitSlot(kandidat.laneKey, getNexabotSubmitQueueConfig())
+      if (!slot) { sibuk = true; continue }
+      try {
+        const { response } = await fetchNexabotUpstream(`${NEXABOT_BASE()}/api/v1/yt-short`, {
+          method: 'POST',
+          headers: { 'x-api-key': kandidat.apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(payload),
+        }, { action: 'submit' })
+        const text = await response.text()
+        let json: any = null
+        try { json = JSON.parse(text) } catch { /* body bukan JSON */ }
+        const jobId = String(json?.job_id || json?.job?.id || '')
+        if ((response.status === 202 || response.status === 200) && jobId) {
+          markNexabotJobRunning(kandidat.laneKey, jobId, { estSeconds: Number(json?.est_seconds) || null })
+          return { jobId, kandidat }
+        }
+        if (response.status === 429) { sibuk = true; continue }
+        if (response.status === 402) { kreditHabis = true; continue }
+        if (response.status === 401 || response.status === 403) { authDitolak = true; continue }
+        // Penolakan pasti (400 dsb) — kandidat lain akan menolak hal yang sama.
+        throw new Error(String(json?.error || `YT Short ditolak upstream (HTTP ${response.status})`).slice(0, 300))
+      } catch (e: any) {
+        if (e?.message && !/YT Short ditolak/.test(e.message) && !/fetch|network|timeout|timed out|ECONN|socket/i.test(e.message)) throw e
+        if (/YT Short ditolak/.test(e?.message || '')) throw e
+        // Jaringan putus sesudah POST: job bisa sudah terbentuk tanpa id —
+        // gagalkan (refund) daripada submit ulang dan menagih dobel.
+        throw new Error(`Submit YT Short tidak terkonfirmasi (${String(e?.message || e).slice(0, 160)})`)
+      } finally {
+        slot.release()
+      }
+    }
+    if (Date.now() >= tenggat) {
+      throw new Error(
+        kreditHabis && !sibuk
+          ? 'Kredit ARKX Nxbot server habis untuk YT Short (0,3 kredit/video) — hubungi admin'
+          : authDitolak && !sibuk
+            ? 'Kunci API ARKX Nxbot server ditolak upstream — hubungi admin'
+            : 'Semua slot YT Short sibuk lebih dari 10 menit — coba lagi nanti',
+      )
+    }
+    onBusy?.()
+    await tidur(15_000)
+  }
+}
+
+async function pollYtShort(jobId: string, kandidatUtama: Kandidat | undefined): Promise<any> {
+  const daftar = urutKandidat(kandidatApiKey(), kandidatUtama?.account.id)
+  let terakhir = ''
+  for (const kandidat of daftar) {
+    try {
+      const { response } = await fetchNexabotUpstream(
+        `${NEXABOT_BASE()}/api/v1/yt-short/${encodeURIComponent(jobId)}`,
+        { method: 'GET', headers: { 'x-api-key': kandidat.apiKey, Accept: 'application/json' } },
+        { action: 'job' },
+      )
+      const text = await response.text()
+      if (response.status === 401 || response.status === 403 || response.status === 404) {
+        terakhir = `HTTP ${response.status}`
+        continue
+      }
+      if (!response.ok) { terakhir = `HTTP ${response.status}`; continue }
+      const json = JSON.parse(text)
+      return json?.job ?? json
+    } catch (e: any) {
+      terakhir = String(e?.message || e)
+    }
+  }
+  throw new Error(`Status YT Short tidak bisa diambil${terakhir ? ` (${terakhir})` : ''}`)
+}
+
+async function bacaBufferTerbatas(res: Response): Promise<Buffer> {
+  if (!res.body) throw new Error('ARKX Nxbot tidak mengirim data')
+  const reader = res.body.getReader()
+  const chunks: Buffer[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > MAKS_HASIL_BYTES) {
+      await reader.cancel().catch(() => {})
+      throw new Error('Hasil video terlalu besar untuk disimpan (maks 200 MB)')
+    }
+    chunks.push(Buffer.from(value))
+  }
+  if (total === 0) throw new Error('Hasil video kosong')
+  return Buffer.concat(chunks)
+}
+
+async function unduhHasilYtShort(job: any, kandidat: Kandidat | undefined): Promise<Buffer> {
+  const videoUrl = String(job?.video_url || '')
+  if (videoUrl) {
+    const res = await fetch(videoUrl, { signal: AbortSignal.timeout(180_000) })
+    if (res.ok) return bacaBufferTerbatas(res)
+    console.warn(`[shorts] video_url langsung HTTP ${res.status} — coba endpoint download`)
+  }
+  const daftar = urutKandidat(kandidatApiKey(), kandidat?.account.id)
+  for (const k of daftar) {
+    const { response } = await fetchNexabotUpstream(
+      `${NEXABOT_BASE()}/api/v1/yt-short/${encodeURIComponent(String(job?.id || ''))}/download`,
+      { method: 'GET', headers: { 'x-api-key': k.apiKey, Accept: '*/*' }, redirect: 'follow' },
+      { action: 'download' },
+    )
+    if (response.ok) return bacaBufferTerbatas(response)
+    try { await response.body?.cancel() } catch { /* abaikan */ }
+  }
+  throw new Error('Hasil YT Short tidak bisa diunduh dari ARKX Nxbot')
 }
 
 // ── Orkestrasi job ────────────────────────────────────────────────────────
 async function proses(id: number): Promise<void> {
   const row = db.prepare('SELECT * FROM shorts_job WHERE id = ?').get(id) as JobRow | undefined
-  if (!row || row.status !== 'queued') return
+  if (!row) return
+  // Resume setelah restart hanya untuk job yang sudah punya upstream id;
+  // job running tanpa upstream id tidak bisa dilacak -> gagal+refund di pulihkan.
+  if (row.status !== 'queued' && row.status !== 'running') return
   const input = scriptInput(row)
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-shorts-'))
   try {
-    setJob(id, { status: 'running', stage: 'Membuat script', progress: 5 })
-    const script = await buatScript(input)
-    setJob(id, { script_json: JSON.stringify(script), stage: 'Membuat voice-over', progress: 15 })
-
-    const perScene = Math.max(8, Math.round(65 / script.scenes.length))
-    const audio: string[] = []
-    for (let i = 0; i < script.scenes.length; i++) {
-      const buf = await jalankanNexabot('nexabot_elevenlabs', {
-        text: script.scenes[i].narration,
-        speaker_id: input.voiceId,
-        language_code: 'id-id',
-        speed: input.voiceSpeed,
+    let upstreamJobId = String(row.upstream_job_id || '')
+    let kandidat: Kandidat | undefined
+    if (!upstreamJobId) {
+      setJob(id, { status: 'running', stage: 'Mengirim ke YT Short Nxbot', progress: 5 })
+      const sub = await submitYtShort(payloadYtShort(input), () => {
+        setJob(id, { stage: 'Menunggu slot YT Short…', progress: 5 })
       })
-      audio[i] = `audio-${i}.mp3`
-      fs.writeFileSync(path.join(dir, audio[i]), buf)
-      setJob(id, { progress: 15 + perScene * (i + 1), stage: `Voice-over ${i + 1}/${script.scenes.length}` })
+      upstreamJobId = sub.jobId
+      kandidat = sub.kandidat
+      setJob(id, { upstream_job_id: upstreamJobId, upstream_account_id: kandidat.account.id })
+    } else {
+      setJob(id, { status: 'running', stage: 'Melanjutkan YT Short', progress: 40 })
+      kandidat = kandidatApiKey().find((k) => k.account.id === String(row.upstream_account_id || ''))
     }
 
-    const pakaiVideo = input.visual === 'video'
-    setJob(id, { stage: pakaiVideo ? 'Membuat video per scene' : 'Membuat gambar', progress: 45 })
-    const visuals: { image?: string; video?: string }[] = []
-    for (let i = 0; i < script.scenes.length; i++) {
-      if (pakaiVideo) {
-        // Durasi video mengikuti panjang voice-over scene (dipotong lagi saat rakit).
-        const dur = Math.min(60, Math.max(5, Math.ceil(await durasiAudio(path.join(dir, audio[i])))))
-        const buf = await jalankanNexabot('omni_flash', {
-          model: 'omni_flash',
-          mode: 't2v',
-          prompt: `${script.scenes[i].imagePrompt}. Vertical 9:16 short, natural cinematic camera motion.`,
-          aspect_ratio: '9:16',
-          resolution: input.quality === 1080 ? 1080 : 720,
-          duration: dur,
-        })
-        visuals[i] = { video: `vid-${i}.mp4` }
-        fs.writeFileSync(path.join(dir, visuals[i].video!), buf)
-      } else {
-        const buf = await jalankanNexabot('nexabot_image', {
-          prompt: script.scenes[i].imagePrompt,
-          image_model: 'nano_banana_2',
-          aspect_ratio: '9:16',
-          resolution: '1K',
-        })
-        visuals[i] = { image: `img-${i}.jpg` }
-        fs.writeFileSync(path.join(dir, visuals[i].image!), buf)
+    const tenggat = Date.now() + MAKS_POLL_MS
+    let job: any = null
+    for (;;) {
+      job = await pollYtShort(upstreamJobId, kandidat)
+      const status = String(job?.status || '').toLowerCase()
+      const teksProgres = String(job?.progress || '')
+      if (status === 'done' || status === 'completed' || status === 'success') break
+      if (status === 'failed' || status === 'error') {
+        throw new Error(String(job?.error || 'YT Short gagal di upstream').slice(0, 300))
       }
-      setJob(id, { progress: 45 + Math.round(25 * (i + 1) / script.scenes.length), stage: `${pakaiVideo ? 'Video' : 'Gambar'} ${i + 1}/${script.scenes.length}` })
+      setJob(id, {
+        stage: (teksProgres || status).slice(0, 120),
+        progress: progressDariStatusYtShort(status, teksProgres),
+      })
+      if (Date.now() >= tenggat) throw new Error('Waktu tunggu YT Short habis (12 menit) — coba lagi')
+      await tidur(POLL_INTERVAL_MS)
     }
 
-    let musik: string | null = null
-    if (input.music && input.music !== 'none') {
-      setJob(id, { stage: 'Membuat musik latar', progress: 72 })
-      try {
-        const buf = await jalankanNexabot('nexabot_music', {
-          prompt: `instrumental background music, ${MUSIK_PROMPT[input.music] || input.tone}, no vocals, loopable`,
-        })
-        musik = 'music.mp3'
-        fs.writeFileSync(path.join(dir, musik), buf)
-      } catch (e) {
-        // Musik hanya pemanis: jangan gagalkan short yang sudah jadi.
-        console.warn('[shorts] musik latar dilewati:', (e as Error)?.message)
-        musik = null
-      }
+    setJob(id, { stage: 'Mengunduh & membersihkan watermark', progress: 92 })
+    const mentah = await unduhHasilYtShort({ ...job, id: upstreamJobId }, kandidat)
+    let bufferHasil = mentah
+    try {
+      const bersih = await cleanVideoIfVideo(mentah, 'video/mp4', 'mp4')
+      bufferHasil = bersih.buffer
+      console.log(
+        `[shorts] job ${id} watermark: ${bersih.via}` +
+        (bersih.applied ? '' : ` (tidak dibersihkan${bersih.reason ? `: ${String(bersih.reason).slice(0, 120)}` : ''})`),
+      )
+    } catch (e: any) {
+      console.warn(`[shorts] job ${id} pembersih watermark gagal — video asli disimpan:`, e?.message || e)
     }
-
-    setJob(id, { stage: 'Merakit video', progress: 75 })
-    const hasilRakit = await rakitVideo(
-      dir,
-      script.scenes.map((s, i) => ({ ...visuals[i], audio: audio[i], narration: s.narration })),
-      { width: input.quality === 1080 ? 1080 : 720, height: input.quality === 1080 ? 1920 : 1280, motion: input.motion, subStyle: input.subStyle || 'karaoke', subPosition: input.subPosition || 'bottom', musik, transition: input.transition || 'smooth' },
-    )
-    const stored = await storeMedia(hasilRakit.buffer, { ext: 'mp4', mimeType: 'video/mp4', prefix: 'shorts' })
+    const stored = await storeMedia(bufferHasil, { ext: 'mp4', mimeType: 'video/mp4', prefix: 'shorts' })
     const url = stored.cdnUrl || `${APP_URL}${DISK_FILE_BASE}/${stored.key}`
-    // Simpan durasi hasil supaya UI bisa menampilkan berapa detik videonya.
+    try { markNexabotJobFinished(upstreamJobId) } catch { /* lane best-effort */ }
+    const script: Script = {
+      title: String(job?.title || input.topic || 'Shorts').slice(0, 120),
+      hook: '',
+      scenes: [],
+      caption: '',
+      hashtags: '',
+      renderedSeconds: Number(job?.duration) || input.seconds,
+    }
     setJob(id, {
       status: 'done', stage: 'Selesai', progress: 100, result_url: url,
-      script_json: JSON.stringify({ ...script, renderedSeconds: hasilRakit.seconds }),
+      script_json: JSON.stringify(script),
     })
     notifikasi(row.user_id, true, `${script.title} — short kamu sudah jadi dan bisa diunduh.`, '/generate/shorts')
   } catch (err: any) {
@@ -463,12 +487,10 @@ async function proses(id: number): Promise<void> {
       try { autoRefundUsage('nexabot_usage', 'nexabot_balance', row.usage_id) } catch { /* refund dicatat terpisah */ }
     }
     notifikasi(row.user_id, false, `Short gagal dibuat: ${pesan}. Saldo otomatis dikembalikan.`, '/generate/shorts')
-  } finally {
-    try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* abaikan */ }
   }
 }
 
-// Satu job berat (ffmpeg) pada satu waktu; sisanya antre berurutan.
+// Satu job pada satu waktu dalam proses ini; sisanya antre berurutan.
 let rantai: Promise<void> = Promise.resolve()
 
 /** Masukkan job ke antrean proses. Tidak melempar. */
@@ -477,12 +499,17 @@ export function kickShortsJob(id: number): void {
 }
 
 /**
- * Pemulihan saat boot: job yang masih `running` dianggap mati bersama proses
- * lama → gagal + refund; job `queued` dimasukkan lagi ke antrean.
+ * Pemulihan saat boot: job `running` DENGAN upstream_job_id dilanjutkan
+ * polling-nya (job di upstream tetap hidup); sisanya gagal + refund.
+ * Job `queued` dimasukkan lagi ke antrean.
  */
 export function pulihkanShortsJobs(): void {
-  const mati = db.prepare("SELECT id, user_id, usage_id FROM shorts_job WHERE status = 'running'").all() as JobRow[]
+  const mati = db.prepare("SELECT id, user_id, usage_id, upstream_job_id FROM shorts_job WHERE status = 'running'").all() as JobRow[]
   for (const m of mati) {
+    if (m.upstream_job_id) {
+      kickShortsJob(m.id)
+      continue
+    }
     setJob(m.id, { status: 'failed', stage: 'Gagal', error: 'Server restart saat proses berjalan' })
     if (m.usage_id) { try { autoRefundUsage('nexabot_usage', 'nexabot_balance', m.usage_id) } catch { /* abaikan */ } }
     notifikasi(m.user_id, false, 'Short gagal karena server restart. Saldo otomatis dikembalikan.', '/generate/shorts')

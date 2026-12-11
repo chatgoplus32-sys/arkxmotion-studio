@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
 process.env.ARKXMOTION_DB_PATH = ':memory:'
-const { jumlahScene, maksKataShorts, buatAss } = await import('../server/lib/shortsWorker.js')
+const { jumlahScene, maksKataShorts, buatAss, payloadYtShort, progressDariStatusYtShort } = await import('../server/lib/shortsWorker.js')
 const { NEXABOT_MODEL_PRICES, nexabotPriceForModel } = await import('../shared/pricing.js')
 const { jumlahGambarUntukDurasi } = await import('../src/lib/shorts.js')
 
@@ -47,31 +47,72 @@ test('harga YT Short Rp500 dan Unlimited membebaskan model ini', () => {
   assert.equal(nexabotPriceForModel('yt_short', 150), 500)
 })
 
-test('segel: route memotong wallet yt_short, worker refund saat gagal, ada rute unduh', () => {
+test('payloadYtShort memetakan pilihan UI ke kontrak API resmi', () => {
+  const p = payloadYtShort({
+    topic: 'fakta lubang hitam', seconds: 45, voiceId: 'voice-1', language: 'Indonesia',
+    tone: 'edukasi', source: 'topic', scenes: 10, imageStyle: 'cinematic', voiceSpeed: 1.1,
+    subStyle: 'karoke' as never, subPosition: 'bottom', motion: 'auto', quality: 1080,
+    music: 'pop', transition: 'cut',
+  } as never)
+  assert.equal(p.prompt, 'fakta lubang hitam')
+  assert.equal(p.source, 'topic')
+  assert.equal(p.language, 'id')
+  assert.equal(p.tone, 'education', 'tone Indonesia dipetakan ke nilai API')
+  assert.equal(p.image_style, 'cinematic')
+  assert.equal(p.subtitle_style, 'karaoke', 'nilai tak dikenal jatuh ke default API')
+  assert.equal(p.subtitle_position, 'bottom')
+  assert.equal(p.transition, 'none', 'cut lokal = tanpa transisi di API')
+  assert.equal(p.music, 'upbeat', 'pop lokal = upbeat API')
+  assert.equal(p.resolution, 1080)
+  assert.equal(p.voice_id, 'voice-1')
+  assert.equal(p.voice_speed, 1.1)
+
+  const skrip = payloadYtShort({
+    topic: '', seconds: 30, voiceId: '', language: 'English', tone: 'lucu',
+    source: 'script', scriptText: 'narasi saya sendiri', scenes: 99, imageStyle: 'aneh',
+    voiceSpeed: 2, subStyle: 'bold', subPosition: 'top', motion: 'none', quality: 720,
+    music: 'dark', transition: 'smooth',
+  })
+  assert.equal(skrip.prompt, 'narasi saya sendiri')
+  assert.equal(skrip.language, 'en')
+  assert.equal(skrip.tone, 'funny')
+  assert.equal(skrip.scenes, 15, 'scene dijepit ke maksimum API')
+  assert.equal(skrip.image_style, 'auto')
+  assert.equal(skrip.voice_speed, 1.25, 'kecepatan dijepit ke maksimum API')
+  assert.equal(skrip.music, 'suspense')
+  assert.equal(skrip.resolution, 720)
+  assert.ok(!('voice_id' in skrip), 'voice kosong tidak dikirim')
+})
+
+test('progressDariStatusYtShort memetakan tahap upstream ke persen UI', () => {
+  assert.equal(progressDariStatusYtShort('queued', ''), 5)
+  assert.equal(progressDariStatusYtShort('processing', 'Writing the script…'), 20)
+  assert.equal(progressDariStatusYtShort('processing', 'Generating voice, music & images 4/10…'), 50)
+  assert.equal(progressDariStatusYtShort('processing', 'Editing & rendering the video…'), 85)
+  assert.equal(progressDariStatusYtShort('done', 'Done'), 100)
+})
+
+test('segel: route memotong wallet yt_short, worker API resmi + bersih watermark + refund, ada rute unduh', () => {
   const route = fs.readFileSync('server/routes/shorts.ts', 'utf8')
   assert.match(route, /potongSaldoNexabotServer\(userId, 'yt_short'/)
   assert.match(route, /kickShortsJob/)
   assert.match(route, /jobs\/:id\/download/)
-  const worker = fs.readFileSync('server/lib/shortsWorker.ts', 'utf8')
-  assert.match(worker, /autoRefundUsage\('nexabot_usage', 'nexabot_balance'/)
-  assert.match(worker, /jalankanNexabot\('nexabot_elevenlabs'/)
-  assert.match(worker, /jalankanNexabot\('nexabot_image'/)
-  assert.match(worker, /exec\('ffmpeg'/)
-  assert.match(worker, /sidechaincompress/, 'musik harus ducking saat voice berbunyi')
-  assert.match(worker, /mode: 't2v'/, 'mode video per scene harus lewat Nxbot t2v')
   assert.match(route, /source === 'script'/)
   assert.match(route, /voiceSpeed/)
+  assert.doesNotMatch(route, /segera hadir/, 'gerbang Coming Soon harus sudah dicabut')
+  const worker = fs.readFileSync('server/lib/shortsWorker.ts', 'utf8')
+  assert.match(worker, /autoRefundUsage\('nexabot_usage', 'nexabot_balance'/)
+  assert.match(worker, /\/api\/v1\/yt-short/, 'worker memakai API resmi YT Short')
+  assert.match(worker, /cleanVideoIfVideo/, 'hasil dibersihkan watermark sebelum disimpan')
+  assert.match(worker, /upstream_job_id/, 'upstream id tersimpan untuk resume pasca-restart')
   const halaman = fs.readFileSync('src/pages/ShortsStudio.tsx', 'utf8')
-  for (const needle of ['Script saya sendiri', 'Jumlah gambar / scene', 'Gaya subtitle', 'Kecepatan voice', 'Musik latar', 'Kualitas', 'Video AI Nxbot (t2v)', 'SubSample']) {
+  for (const needle of ['Script saya sendiri', 'Jumlah gambar / scene', 'Gaya subtitle', 'Kecepatan voice', 'Musik latar', 'Kualitas', 'SubSample']) {
     assert.ok(halaman.includes(needle), `halaman Shorts kehilangan kontrol: ${needle}`)
   }
+  assert.ok(!halaman.includes('SHORTS_COMING_SOON'), 'halaman tidak lagi menampilkan Coming Soon')
   const sidebar = fs.readFileSync('src/components/layout/Sidebar.tsx', 'utf8')
   assert.ok(sidebar.includes("'/generate/shorts'"), 'menu Shorts Studio harus terdaftar')
-  assert.match(sidebar, /href: '\/generate\/shorts'[^}]*comingSoon: true/, 'menu Shorts harus bertanda Soon')
-  const halamanSoon = fs.readFileSync('src/pages/ShortsStudio.tsx', 'utf8')
-  assert.match(halamanSoon, /SHORTS_COMING_SOON/)
-  assert.match(halamanSoon, /Shorts Studio segera hadir/)
-  const routeSoon = fs.readFileSync('server/routes/shorts.ts', 'utf8')
-  assert.match(routeSoon, /SHORTS_ENABLED/)
-  assert.match(routeSoon, /503.*segera hadir/s)
+  assert.doesNotMatch(sidebar, /href: '\/generate\/shorts'[^}]*comingSoon/, 'menu Shorts tidak lagi bertanda Soon')
+  const lib = fs.readFileSync('src/lib/shorts.ts', 'utf8')
+  assert.match(lib, /SHORTS_COMING_SOON = false/)
 })

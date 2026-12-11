@@ -1878,6 +1878,15 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_shorts_job_user ON shorts_job(user_id, status);
 `)
+// Job Shorts via API resmi YT Short Nxbot: upstream id disimpan agar poll
+// bisa dilanjutkan setelah restart, bukan gagal+refund membabi-buta.
+const kolomShortsJob = db.prepare('PRAGMA table_info(shorts_job)').all() as { name: string }[]
+if (!kolomShortsJob.some((c) => c.name === 'upstream_job_id')) {
+  db.exec("ALTER TABLE shorts_job ADD COLUMN upstream_job_id TEXT NOT NULL DEFAULT ''")
+}
+if (!kolomShortsJob.some((c) => c.name === 'upstream_account_id')) {
+  db.exec("ALTER TABLE shorts_job ADD COLUMN upstream_account_id TEXT NOT NULL DEFAULT ''")
+}
 // Backfill job per varian dari kolom current_* run yang masih aktif (DB lama
 // dari era sekuensial): INSERT OR IGNORE + UNIQUE (run_id, variant_id)
 // membuatnya idempotent di tiap boot.
