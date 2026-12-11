@@ -157,7 +157,7 @@ export function gantiPlaceholderTokoh(teks: string, tokoh: DracinTokoh[]): strin
 }
 
 const NEGATIVE_PROMPT_DRACIN = (setting: string): string =>
-  `NEGATIVE PROMPT (strict, applies to the whole video): music of any kind (ABSOLUTELY NO MUSIC), background music, soundtrack, score, theme song, singing, humming, musical instruments, melody, rhythmic beat; text, subtitles, captions, titles, logos, watermarks, signs or paper with writing, letters or numbers anywhere in frame; extra people, background people, crowds, any character not listed for this scene; wrong speaker, a listener whose lips move, two people talking at once; a listener looking away from the speaker, wrong or unnatural viewing direction, mirrored or flipped screen positions, characters swapping places; face, hairstyle or outfit changing between frames, characters swapping faces, non-Chinese people; location change, different room layout, objects appearing or vanishing; jump cuts, scene transitions, fade in, fade out, black frames; repeated actions, looping, duplicated movements, freezing, stuttering, flicker, morphing, glitches; distorted faces, deformed hands, extra fingers, extra limbs, blurry, low quality, cartoon, anime, CGI look; clothing or objects that do not belong to ${setting}.`
+  `NEGATIVE PROMPT (strict, applies to the whole video): music of any kind (ABSOLUTELY NO MUSIC), background music, soundtrack, score, theme song, singing, humming, musical instruments, melody, rhythmic beat; Mandarin speech, Chinese dialogue, Chinese narration, Cantonese, Chinese accent, speaking in Chinese; text, subtitles, captions, titles, logos, watermarks, signs or paper with writing, letters or numbers anywhere in frame; extra people, background people, crowds, any character not listed for this scene; wrong speaker, a listener whose lips move, two people talking at once; a listener looking away from the speaker, wrong or unnatural viewing direction, mirrored or flipped screen positions, characters swapping places; face, hairstyle or outfit changing between frames, characters swapping faces, non-Chinese people; location change, different room layout, objects appearing or vanishing; jump cuts, scene transitions, fade in, fade out, black frames; repeated actions, looping, duplicated movements, freezing, stuttering, flicker, morphing, glitches; distorted faces, deformed hands, extra fingers, extra limbs, blurry, low quality, cartoon, anime, CGI look; clothing or objects that do not belong to ${setting}.`
 
 /**
  * Susun prompt video Dracin dari data scene yang sudah tervalidasi.
@@ -195,6 +195,7 @@ export function susunPromptVideoDracinBaru(
   const deskripsiLokasi = lokasi ? lokasi.descriptionEn : ''
   return [
     `HARD RULES: ONE continuous ${durasi}-second shot, aspect ratio ${rasio}. NO music of any kind. NO text on screen. NO repeated or looping action. The location never changes. Only the speaker's lips move.`,
+    `SPOKEN LANGUAGE LOCK: every spoken word must be Bahasa Indonesia (Indonesian), with a natural Indonesian accent. NEVER speak Mandarin, Cantonese or any Chinese language, even though the characters and setting are Chinese. Chinese names are written on screen only; when spoken, pronounce them in Indonesian spelling.`,
     `STYLE: photorealistic live-action Chinese drama, cinematic natural lighting, natural performance, stable camera, 24 fps.`,
     `REFERENCE IMAGES (upload in this order):\n${refs}\nKeep each character's face, hairstyle, body and outfit identical to their reference image in every frame. All characters are Han Chinese.`,
     `LOCATION (locked, identical in every scene at this location; do not change its layout, objects, colors or lighting): ${deskripsiLokasi}`,
@@ -285,6 +286,7 @@ export function validasiSceneDracin(
     const butuh = kata / 2.5
     if (!cast.includes(l.who)) masalah.push(`baris ${i + 1}: pembicara ${l.who} bukan anggota cast adegan ini`)
     if (!String(l.text || '').trim()) masalah.push(`baris ${i + 1}: teks kosong`)
+    if (/[\u4e00-\u9fff]/.test(String(l.text || ''))) masalah.push(`baris ${i + 1}: dialog wajib Bahasa Indonesia (ada aksara Cina)`)
     if (!(mulai >= 0 && selesai > mulai && selesai <= durasi - 0.5)) {
       masalah.push(`baris ${i + 1}: waktu harus 0 <= mulai < selesai <= ${durasi - 0.5}`)
     }
@@ -437,6 +439,7 @@ ${konteksLanjut}
 TUGAS: rencanakan cerita LENGKAP sebagai TEPAT ${DRACIN_JUMLAH_SCENE} scene. Tiap scene adalah SATU shot sinambung ${DRACIN_DURASI_SCENE} detik. Seluruh cerita harus diceritakan dan selesai dalam tepat ${DRACIN_JUMLAH_SCENE} scene: scene 1 mengait penonton, scene ${DRACIN_JUMLAH_SCENE} adalah akhir yang jelas dengan penutup (tanpa cliffhanger gantung, tanpa "bersambung" — kecuali ini episode lanjutan, maka scene ${DRACIN_JUMLAH_SCENE} boleh berakhir di cliffhanger untuk episode berikut). Alur: Scene 1 = Hook; Scene 2 = Pertemuan; Scene 3 = Konflik; Scene 4 = Salah Paham; Scene 5 = Pengakuan; Scene 6 = Cliffhanger/Penutup.
 
 ATURAN:
+- SEMUA dialog (lines[].text) WAJIB Bahasa Indonesia baku yang natural, dilarang aksara Han/Mandarin di lines[].text (nama tokoh pinyin boleh, tapi diucapkan gaya Indonesia). Cerita boleh berlatar Tiongkok; yang berbahasa Indonesia adalah dialog yang diucapkan model video.
 - "scenes" berisi tepat ${DRACIN_JUMLAH_SCENE} item, bernomor 1 sampai ${DRACIN_JUMLAH_SCENE}.
 - Satu scene adalah satu momen sederhana yang bisa dimainkan dalam ${DRACIN_DURASI_SCENE} detik: satu lokasi, satu beat aksi utama, maksimal 2 atau 3 baris dialog pendek. Tanpa lompatan waktu di dalam scene, tanpa montase, tanpa kerumunan. Hanya anggota cast yang tampil di layar.
 - Lokasi sesedikit mungkin: 1 sampai 3. Deskripsikan tiap lokasi SEKALI di sini; dipakai ulang tanpa berubah oleh setiap scene di lokasi itu. Lokasi yang sama di waktu berbeda harus jadi entri lokasi sendiri.
