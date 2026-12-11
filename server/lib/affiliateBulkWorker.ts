@@ -31,8 +31,12 @@
 //      memperbarui cookie lewat dashboard. Nilai cookie tidak pernah
 //      dikirim ke browser maupun disimpan di baris run.
 //   5. poll sampai selesai/gagal (maks 20 menit, seperti polling frontend),
-//      lalu unduh hasil dan simpan ke R2/disk (storeMedia), dan tandai varian
-//      `done` dengan result_url yang sama validasinya dengan /complete.
+//      lalu unduh hasil, BERSIHKAN watermark-nya (watermarkCleaner: exact
+//      Gemini reverse-alpha per frame, fallback blur region katalog), baru
+//      simpan ke R2/disk (storeMedia) dan tandai varian `done` dengan
+//      result_url yang sama validasinya dengan /complete. Pembersih gagal
+//      TIDAK menggagalkan varian — video asli tetap disimpan dan log run
+//      mencatatnya, karena video itu sudah dibayar.
 //   Satu varian gagal TIDAK menghentikan antrean; saldo varian gagal
 //   di-refund (autoRefundUsage, idempoten).
 //
@@ -77,6 +81,7 @@ import { serverCookieEligible } from './nexabotAccounts.js'
 import { potongSaldoNexabotServer } from '../routes/nexabotWallet.js'
 import { autoRefundUsage } from './autoRefund.js'
 import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
+import { cleanVideoWatermark, type CleanVideoResult } from './watermarkCleaner.js'
 import { createNotification } from './notifications.js'
 import {
   batasVideoError,
@@ -483,6 +488,10 @@ export interface BulkDeps {
   pollStatus: (taskId: string, accountId: string) => Promise<NexabotStatusResult>
   /** Unduh hasil video upstream (streaming); null bila upstream menolak. */
   unduh: (taskId: string, accountId: string) => Promise<Response | null>
+  /** Bersihkan watermark dari buffer hasil generate. Default: exact Gemini
+   *  reverse-alpha per frame, fallback blur region katalog; applied=false
+   *  berarti buffer asli dikembalikan apa adanya. */
+  bersihkan: (buf: Buffer) => Promise<CleanVideoResult>
   /** Simpan buffer video ke R2/disk; kembalikan URL publik permanen. */
   simpan: (buf: Buffer, nama: string) => Promise<string>
   ambilMedia: (url: string, label: string) => Promise<{ media?: string; gagal?: string }>
@@ -522,6 +531,7 @@ export function buatDepsDefault(): BulkDeps {
     submit: (payload) => submitNexabotOmniSession(payload),
     pollStatus: (taskId, accountId) => fetchNexabotOmniStatusSession(taskId, accountId),
     unduh: (taskId, accountId) => fetchNexabotOmniDownloadSession(taskId, accountId),
+    bersihkan: (buf) => cleanVideoWatermark(buf),
     simpan: simpanHasilDefault,
     ambilMedia: (url, label) => ambilMediaReferensi(url, label),
     cekKelayakanKunci: (userId) => serverCookieEligible(userId),
@@ -866,7 +876,25 @@ export async function prosesSatuVarianBulk(
       try {
         const res = await deps.unduh(jobId, accountId)
         if (!res) throw new Error('Hasil video tidak bisa diunduh dari ARKX Nxbot.')
-        const buf = await bacaBufferTerbatas(res)
+        const bufMentah = await bacaBufferTerbatas(res)
+        // Bersihkan watermark SEBELUM disimpan sebagai hasil final — di
+        // dalam semaphore unduhan yang sama, supaya video yang sedang
+        // dibersihkan (CPU + dua buffer di memori) ikut terbatasi 2 proses.
+        // Gagal bersih BUKAN gagal varian: video sudah dibayar, jadi video
+        // asli tetap disimpan dan kegagalannya dicatat di log run.
+        let buf = bufMentah
+        try {
+          const bersih = await deps.bersihkan(bufMentah)
+          buf = bersih.buffer
+          tambahLogBulkRun(
+            runId,
+            bersih.applied
+              ? `Watermark dibersihkan (${bersih.via === 'gemini-exact' ? 'exact Gemini' : 'blur region'}): ${label}`
+              : `Watermark tidak dibersihkan (${bersih.reason || bersih.via}) — video asli disimpan: ${label}`,
+          )
+        } catch (e: any) {
+          tambahLogBulkRun(runId, `Pembersih watermark gagal (${String(e?.message || e).slice(0, 120)}) — video asli disimpan: ${label}`)
+        }
         const url = await deps.simpan(buf, `affiliate-auto-${jobId}.mp4`)
         if (!selesaikanVarian(variant.id, userId, url)) {
           throw new Error(`URL hasil tidak valid atau varian berubah di tengah generate (job ${jobId}).`)

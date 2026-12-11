@@ -59,6 +59,8 @@ function depsStub(overrides: Partial<BulkDeps> = {}) {
     poll: 0,
     unduh: 0,
     simpan: 0,
+    simpanBuf: [] as number[][],
+    bersihkan: 0,
     media: 0,
     ketersediaan: 0,
   }
@@ -74,7 +76,8 @@ function depsStub(overrides: Partial<BulkDeps> = {}) {
       calls.unduh += 1
       return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'video/mp4' } })
     },
-    simpan: async () => { calls.simpan += 1; return 'https://bucket.test.r2.dev/video.mp4' },
+    bersihkan: async (buf: Buffer) => { calls.bersihkan += 1; return { buffer: buf, applied: true, via: 'gemini-exact' as const } },
+    simpan: async (buf: Buffer) => { calls.simpan += 1; calls.simpanBuf.push([...buf]); return 'https://bucket.test.r2.dev/video.mp4' },
     ambilMedia: async () => { calls.media += 1; return {} },
     cekKelayakanKunci: () => ({ ok: true, reason: 'ok' }),
     cekKetersediaan: () => { calls.ketersediaan += 1; return { ok: true } },
@@ -225,6 +228,37 @@ test('durasiVideoAffiliate: hanya 5/10/15 yang lolos, sisanya default 15', () =>
   assert.equal(durasiVideoAffiliate(undefined), 15)
   assert.equal(durasiVideoAffiliate(null), 15)
   assert.equal(durasiVideoAffiliate('tiga puluh'), 15)
+})
+
+test('hasil generate dibersihkan dari watermark sebelum disimpan sebagai done', async () => {
+  const { userId, campaignId, ids } = seedCampaign(1)
+  const run = buatBulkRun(userId, campaignId, 1)
+  const { deps, calls } = depsStub({
+    bersihkan: async () => ({ buffer: Buffer.from([9, 9, 9]), applied: true, via: 'gemini-exact' as const }),
+  })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'done')
+  assert.equal(varianDb(ids[0]).status, 'done')
+  // Yang disimpan adalah buffer HASIL cleaner, bukan buffer mentah unduhan.
+  assert.deepEqual(calls.simpanBuf, [[9, 9, 9]])
+  assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('Watermark dibersihkan (exact Gemini)')))
+})
+
+test('pembersih watermark gagal: video asli tetap disimpan, varian tetap done', async () => {
+  const { userId, campaignId, ids } = seedCampaign(1)
+  const run = buatBulkRun(userId, campaignId, 1)
+  const { deps, calls } = depsStub({
+    bersihkan: async () => { throw new Error('ffmpeg mati') },
+  })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'done')
+  assert.equal(akhir.berhasil, 1)
+  assert.equal(varianDb(ids[0]).status, 'done')
+  assert.deepEqual(calls.simpanBuf, [[1, 2, 3]], 'buffer asli dari unduhan yang disimpan')
+  assert.deepEqual(calls.refund, [], 'saldo tidak direfund — video tetap jadi')
+  assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('video asli disimpan')))
 })
 
 test('satu varian gagal tidak menghentikan antrean; saldo varian gagal direfund', async () => {

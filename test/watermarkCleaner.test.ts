@@ -1,0 +1,221 @@
+import { bersihkanTempDb } from './helpers/tempDb.ts'
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { execFileSync, spawn } from 'node:child_process'
+import {
+  applyReverseAlphaToFrame,
+  buatPlanDariFrame,
+  cleanVideoWatermark,
+} from '../server/lib/watermarkCleaner.ts'
+
+after(() => bersihkanTempDb())
+
+function adaCommand(cmd: string, arg = '-version'): boolean {
+  try {
+    execFileSync(cmd, [arg], { stdio: 'ignore', timeout: 10000 })
+    return true
+  } catch {
+    return false
+  }
+}
+
+const ADA_FFMPEG = adaCommand('ffmpeg') && adaCommand('ffprobe')
+
+test('applyReverseAlphaToFrame memulihkan piksel asli dari blend watermark', () => {
+  // Frame 4x2, ROI 2x2 di kanan bawah. Blend: out = orig*(1-a) + 255*a.
+  const W = 4
+  const H = 2
+  const plan = {
+    x: 2, y: 0, width: 2, height: 2,
+    alphaMap: new Float32Array([0.5, 0.25, 0, 0.8]),
+    alphaGain: 1,
+  }
+  const asal = new Uint8Array(W * H * 4)
+  for (let i = 0; i < asal.length; i++) asal[i] = 100 + (i % 5)
+  for (let i = 0; i < asal.length; i += 4) asal[i + 3] = 255
+  const frame = new Uint8Array(asal)
+  // Terapkan blend watermark sintetis hanya di ROI.
+  for (let py = 0; py < 2; py++) {
+    for (let px = 0; px < 2; px++) {
+      const a = plan.alphaMap[py * 2 + px]
+      const idx = (py * W + (2 + px)) * 4
+      for (let c = 0; c < 3; c++) frame[idx + c] = Math.round(frame[idx + c] * (1 - a) + 255 * a)
+    }
+  }
+  applyReverseAlphaToFrame(frame, W, plan)
+  // Di luar ROI tidak berubah sama sekali.
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < 2; x++) {
+      const idx = (y * W + x) * 4
+      assert.deepEqual([...frame.subarray(idx, idx + 4)], [...asal.subarray(idx, idx + 4)])
+    }
+  }
+  // Di dalam ROI kembali mendekati piksel asli (galat pembulatan saja).
+  for (let py = 0; py < 2; py++) {
+    for (let px = 0; px < 2; px++) {
+      const idx = (py * W + (2 + px)) * 4
+      for (let c = 0; c < 3; c++) {
+        assert.ok(Math.abs(frame[idx + c] - asal[idx + c]) <= 2, `piksel ${idx + c}: ${frame[idx + c]} vs ${asal[idx + c]}`)
+      }
+    }
+  }
+})
+
+test('buatPlanDariFrame mendeteksi watermark Gemini sintetis (paritas frontend)', async () => {
+  const W = 720
+  const H = 1280
+  const data = new Uint8ClampedArray(W * H * 4)
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4
+      data[i] = x % 256
+      data[i + 1] = y % 256
+      data[i + 2] = 128
+      data[i + 3] = 255
+    }
+  }
+  // Blend memakai alpha map engine sendiri pada posisi katalognya —
+  // persis cara watermark asli ditempelkan ke frame.
+  const { detectWatermarkConfig, calculateWatermarkPosition, WatermarkEngine } =
+    await import('@pilio/gemini-watermark-remover')
+  const cfg = detectWatermarkConfig(W, H)
+  const pos = calculateWatermarkPosition(W, H, cfg)
+  const engine = await WatermarkEngine.create()
+  const alphaMap = await engine.getAlphaMap((cfg as any).logoSize)
+  for (let py = 0; py < pos.height; py++) {
+    for (let px = 0; px < pos.width; px++) {
+      const a = Math.abs(alphaMap[py * pos.width + px])
+      if (a < 0.01) continue
+      const idx = ((pos.y + py) * W + (pos.x + px)) * 4
+      for (let c = 0; c < 3; c++) data[idx + c] = Math.round(data[idx + c] * (1 - a) + 255 * a)
+    }
+  }
+  const plan = await buatPlanDariFrame(W, H, data)
+  assert.ok(plan, 'plan exact harus terdeteksi')
+  assert.equal(plan.width, pos.width)
+  assert.equal(plan.height, pos.height)
+  assert.equal(plan.alphaMap.length, pos.width * pos.height)
+})
+
+test('cleanVideoWatermark: video polos tanpa watermark tetap valid setelah fallback blur', { skip: !ADA_FFMPEG }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-wm-test-'))
+  try {
+    const inFile = path.join(dir, 'in.mp4')
+    execFileSync('ffmpeg', [
+      '-y', '-v', 'error', '-f', 'lavfi',
+      '-i', 'testsrc=duration=1:size=320x568:rate=12',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', inFile,
+    ], { timeout: 60000 })
+    const input = fs.readFileSync(inFile)
+    const hasil = await cleanVideoWatermark(input)
+    assert.ok(hasil.buffer.length > 0)
+    assert.equal(hasil.applied, true)
+    // Output harus bisa diprobe ulang sebagai video 320x568.
+    const outFile = path.join(dir, 'out.mp4')
+    fs.writeFileSync(outFile, hasil.buffer)
+    const probe = execFileSync('ffprobe', [
+      '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height',
+      '-of', 'csv=p=0', outFile,
+    ], { encoding: 'utf8', timeout: 30000 }).trim()
+    assert.equal(probe, '320,568')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('cleanVideoWatermark: jalur exact menghapus watermark sintetis dari video (galat ROI turun besar)', { skip: !ADA_FFMPEG }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-wm-exact-'))
+  try {
+    const W = 720
+    const H = 1280
+    const FB = W * H * 4
+    const cleanFile = path.join(dir, 'clean.mp4')
+    execFileSync('ffmpeg', [
+      '-y', '-v', 'error', '-f', 'lavfi',
+      '-i', 'gradients=s=720x1280:d=1:r=12:c0=red:c1=blue:c2=green:c3=yellow',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', cleanFile,
+    ], { timeout: 60000 })
+
+    // Tempel watermark sintetis (alpha map engine pada posisi katalognya).
+    const { detectWatermarkConfig, calculateWatermarkPosition, WatermarkEngine } =
+      await import('@pilio/gemini-watermark-remover')
+    const cfg = detectWatermarkConfig(W, H)
+    const pos = calculateWatermarkPosition(W, H, cfg)
+    const engine = await WatermarkEngine.create()
+    const alphaMap = await engine.getAlphaMap((cfg as any).logoSize)
+    const markedFile = path.join(dir, 'marked.mp4')
+    const dec = spawn('ffmpeg', ['-v', 'error', '-i', cleanFile, '-an', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'])
+    const enc = spawn('ffmpeg', [
+      '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', '12', '-i', 'pipe:0',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '10', '-pix_fmt', 'yuv420p', markedFile,
+    ])
+    let chunks: Buffer[] = []
+    let tot = 0
+    for await (const chunk of dec.stdout as AsyncIterable<Buffer>) {
+      chunks.push(chunk)
+      tot += chunk.length
+      while (tot >= FB) {
+        const all = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, tot)
+        const f = all.subarray(0, FB)
+        for (let py = 0; py < pos.height; py++) {
+          for (let px = 0; px < pos.width; px++) {
+            const a = Math.abs(alphaMap[py * pos.width + px])
+            if (a < 0.01) continue
+            const idx = ((pos.y + py) * W + (pos.x + px)) * 4
+            for (let c = 0; c < 3; c++) f[idx + c] = Math.round(f[idx + c] * (1 - a) + 255 * a)
+          }
+        }
+        if (!enc.stdin.write(f)) await new Promise<void>((r) => enc.stdin.once('drain', () => r()))
+        const rest = all.subarray(FB)
+        chunks = rest.length ? [Buffer.from(rest)] : []
+        tot = rest.length
+      }
+    }
+    enc.stdin.end()
+    await new Promise<void>((r) => enc.on('close', () => r()))
+
+    const hasil = await cleanVideoWatermark(fs.readFileSync(markedFile))
+    assert.equal(hasil.via, 'gemini-exact')
+    assert.equal(hasil.applied, true)
+
+    // Galat piksel ROI dibanding video bersih asli harus turun besar.
+    const finalFile = path.join(dir, 'final.mp4')
+    fs.writeFileSync(finalFile, hasil.buffer)
+    const frameDi = (file: string, t: number) => {
+      const out = path.join(dir, `f-${Math.random().toString(36).slice(2)}.rgba`)
+      execFileSync('ffmpeg', ['-y', '-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', out], { timeout: 60000 })
+      return fs.readFileSync(out)
+    }
+    const maeRoi = (a: Buffer, b: Buffer) => {
+      let s = 0
+      let n = 0
+      for (let py = pos.y; py < pos.y + pos.height; py++) {
+        for (let px = pos.x; px < pos.x + pos.width; px++) {
+          const idx = (py * W + px) * 4
+          for (let c = 0; c < 3; c++) { s += Math.abs(a[idx + c] - b[idx + c]); n++ }
+        }
+      }
+      return s / n
+    }
+    const bersih = frameDi(cleanFile, 0.5)
+    const bertanda = frameDi(markedFile, 0.5)
+    const sudahBersih = frameDi(finalFile, 0.5)
+    const maeBertanda = maeRoi(bertanda, bersih)
+    const maeFinal = maeRoi(sudahBersih, bersih)
+    assert.ok(maeBertanda > 10, `video bertanda harus jauh dari asli (MAE ${maeBertanda})`)
+    assert.ok(maeFinal < maeBertanda * 0.25, `hasil bersih MAE ${maeFinal} harus jauh lebih dekat ke asli daripada ${maeBertanda}`)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('cleanVideoWatermark: input rusak menghasilkan buffer asli (applied=false), bukan throw', async () => {
+  const sampah = Buffer.from('ini bukan video mp4 sama sekali')
+  const hasil = await cleanVideoWatermark(sampah)
+  assert.equal(hasil.applied, false)
+  assert.equal(hasil.via, 'none')
+  assert.deepEqual(hasil.buffer, sampah)
+})

@@ -561,7 +561,7 @@ export default function AffiliateAutomationPage() {
     const estimasi = antre.length * (wallet?.price ?? NEXABOT_PRICE_FALLBACK)
     const lanjut = window.confirm(
       `Generate ${antre.length} varian di server lewat session cookie ARKX Nxbot?\n` +
-      'Antrean tetap jalan walau tab ditutup; progresnya bisa dilihat lagi di sini. Generate memakai sesi cookie akun NexaBot server (Unlimited) — bukan API key.\n' +
+      'Antrean tetap jalan walau tab ditutup; progresnya bisa dilihat lagi di sini. Generate memakai sesi cookie akun NexaBot server (Unlimited) — bukan API key. Hasil video otomatis dibersihkan dari watermark sebelum tersimpan.\n' +
       (admin
         ? 'Mode admin: tanpa potong saldo.'
         : gratis
@@ -876,7 +876,7 @@ export default function AffiliateAutomationPage() {
                 {logAntrean.map((baris, i) => <p key={i}>{baris}</p>)}
               </div>
             )}
-            <p className="text-xs text-muted-foreground mt-2">Berjalan di server lewat session cookie ARKX Nxbot — aman menutup tab; progres tersimpan dan bisa dilihat lagi. Berhenti membatalkan varian yang sedang jalan (saldo direfund).</p>
+            <p className="text-xs text-muted-foreground mt-2">Berjalan di server lewat session cookie ARKX Nxbot — aman menutup tab; progres tersimpan dan bisa dilihat lagi. Tiap video yang selesai otomatis dibersihkan dari watermark sebelum tersimpan. Berhenti membatalkan varian yang sedang jalan (saldo direfund).</p>
           </div>
         )}
         <div className="space-y-3">

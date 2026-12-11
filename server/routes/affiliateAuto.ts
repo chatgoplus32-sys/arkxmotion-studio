@@ -649,7 +649,7 @@ router.post('/campaigns/:id/bulk-start', authenticateToken, (req: AuthRequest, r
     const antrean = pilihVarianBulkRun(semua)
     if (!antrean.length) return res.status(400).json({ error: 'Tidak ada varian yang perlu digenerate' })
     const run = buatBulkRun(req.user!.id, id, antrean.length)
-    tambahLogBulkRun(run.id, 'Sumber generate: session cookie ARKX Nxbot server (Unlimited) — tanpa fallback API key')
+    tambahLogBulkRun(run.id, 'Sumber generate: session cookie ARKX Nxbot server (Unlimited) — tanpa fallback API key; hasil otomatis dibersihkan dari watermark')
     // Loop jalan lepas dari request ini — respons tidak menunggu antrean selesai.
     jalankanBulkRun(run.id)
     res.status(201).json({ run: bacaBulkRunUntukKlien(run) })
