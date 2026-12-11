@@ -5,7 +5,10 @@
 // GET  /jobs/:id/download → file MP4 hasil.
 // GET  /voices → daftar voice ElevenLabs dari ARKX Nxbot.
 import { Router, Response } from 'express'
+import fs from 'node:fs'
+import path from 'node:path'
 import db from '../db.js'
+import { DISK_FILE_BASE, UPLOAD_DIR } from '../lib/mediaStorage.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { potongSaldoNexabotServer } from './nexabotWallet.js'
 import { kickShortsJob } from '../lib/shortsWorker.js'
@@ -133,13 +136,96 @@ router.get('/jobs/:id', authenticateToken, (req: AuthRequest, res: Response) => 
   res.json({ job: publik(row) })
 })
 
-router.get('/jobs/:id/download', authenticateToken, (req: AuthRequest, res: Response) => {
+/**
+ * Hapus file hasil lokal (disk) milik satu job — best-effort. File di R2
+ * tidak dihapus dari sini (tidak ada deleter objek di mediaStorage); baris
+ * DB tetap sumber kebenaran tampilannya di riwayat.
+ */
+function hapusFileHasil(resultUrl: string): void {
+  try {
+    if (!resultUrl) return
+    const marker = `${DISK_FILE_BASE}/`
+    const idx = resultUrl.indexOf(marker)
+    if (idx < 0) return
+    const key = resultUrl.slice(idx + marker.length).split(/[?#]/)[0]
+    const abs = path.join(UPLOAD_DIR, key)
+    if (abs.startsWith(UPLOAD_DIR) && fs.existsSync(abs)) fs.unlinkSync(abs)
+  } catch { /* cleanup file tidak boleh menggagalkan hapus riwayat */ }
+}
+
+router.delete('/jobs/:id', authenticateToken, (req: AuthRequest, res: Response) => {
+  const id = Number(req.params.id)
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID tidak valid' })
+  const row = db.prepare('SELECT * FROM shorts_job WHERE id = ? AND user_id = ?').get(id, req.user!.id) as any
+  if (!row) return res.status(404).json({ error: 'Short tidak ditemukan' })
+  if (row.status === 'running') {
+    return res.status(409).json({ error: 'Short masih diproses — tunggu selesai dulu untuk menghapusnya' })
+  }
+  db.prepare('DELETE FROM shorts_job WHERE id = ? AND user_id = ?').run(id, req.user!.id)
+  hapusFileHasil(String(row.result_url || ''))
+  res.json({ ok: true })
+})
+
+router.delete('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
+  const rows = db.prepare("SELECT result_url FROM shorts_job WHERE user_id = ? AND status NOT IN ('queued','running')")
+    .all(req.user!.id) as { result_url: string }[]
+  const info = db.prepare("DELETE FROM shorts_job WHERE user_id = ? AND status NOT IN ('queued','running')")
+    .run(req.user!.id)
+  for (const r of rows) hapusFileHasil(String(r.result_url || ''))
+  const kept = (db.prepare("SELECT COUNT(*) AS n FROM shorts_job WHERE user_id = ? AND status IN ('queued','running')")
+    .get(req.user!.id) as { n: number }).n
+  res.json({ ok: true, deleted: info.changes, kept })
+})
+
+const APP_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
+
+router.get('/jobs/:id/download', authenticateToken, async (req: AuthRequest, res: Response) => {
   const id = Number(req.params.id)
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID tidak valid' })
   const row = db.prepare('SELECT * FROM shorts_job WHERE id = ? AND user_id = ?').get(id, req.user!.id) as any
   if (!row) return res.status(404).json({ error: 'Short tidak ditemukan' })
   if (row.status !== 'done' || !row.result_url) return res.status(409).json({ error: 'Short belum selesai' })
-  res.redirect(row.result_url)
+  const resultUrl = String(row.result_url)
+
+  // Mode stream (?stream=1, dipakai tombol Unduh di UI): file dialirkan
+  // server dengan Content-Disposition attachment. Tanpa ini browser fetch
+  // diblokir CORS saat redirect menyentuh storage eksternal (R2) dan klik
+  // Unduh terasa tidak berfungsi sama sekali. Tanpa stream: redirect biasa.
+  if (String(req.query.stream || '') !== '1') {
+    return res.redirect(resultUrl)
+  }
+  const filename = `arkx-short-${id}.mp4`
+  try {
+    const marker = `${DISK_FILE_BASE}/`
+    const idx = resultUrl.indexOf(marker)
+    if (idx >= 0) {
+      const key = resultUrl.slice(idx + marker.length).split(/[?#]/)[0]
+      const abs = path.join(UPLOAD_DIR, key)
+      if (abs.startsWith(UPLOAD_DIR) && fs.existsSync(abs)) {
+        res.setHeader('Content-Type', 'video/mp4')
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+        res.setHeader('Content-Length', String(fs.statSync(abs).size))
+        return fs.createReadStream(abs).pipe(res)
+      }
+    }
+    const upstreamUrl = /^https?:\/\//i.test(resultUrl) ? resultUrl : `${APP_URL}${resultUrl}`
+    const upstream = await fetch(upstreamUrl, { signal: AbortSignal.timeout(180_000), redirect: 'follow' })
+    if (!upstream.ok || !upstream.body) {
+      return res.status(502).json({ error: 'Gagal mengambil file hasil dari penyimpanan' })
+    }
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'video/mp4')
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    const len = upstream.headers.get('content-length')
+    if (len) res.setHeader('Content-Length', len)
+    const { Readable } = await import('node:stream')
+    Readable.fromWeb(upstream.body as any).pipe(res)
+    return undefined
+  } catch (e: any) {
+    if (!res.headersSent) {
+      return res.status(502).json({ error: `Gagal mengunduh file hasil (${String(e?.message || e).slice(0, 160)})` })
+    }
+    return res.destroy()
+  }
 })
 
 export default router

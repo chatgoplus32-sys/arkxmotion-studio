@@ -105,9 +105,21 @@ export function listShortsJobs(token: string): Promise<{ jobs: ShortsJob[] }> {
   return req<{ jobs: ShortsJob[] }>(token, '/jobs')
 }
 
-/** Unduh hasil lewat fetch ber-JWT (link langsung butuh header Authorization). */
+export function deleteShortsJob(token: string, id: number): Promise<{ ok: boolean }> {
+  return req<{ ok: boolean }>(token, `/jobs/${id}`, { method: 'DELETE' })
+}
+
+export function deleteAllShortsJobs(token: string): Promise<{ ok: boolean; deleted: number; kept: number }> {
+  return req<{ ok: boolean; deleted: number; kept: number }>(token, '/jobs', { method: 'DELETE' })
+}
+
+/**
+ * Unduh hasil lewat fetch ber-JWT. Server mengalirkan file (?stream=1)
+ * supaya tidak kena CORS/storage eksternal — fetch blob lintas origin
+ * ke R2 sebelumnya gagal diam-diam di browser.
+ */
 export async function downloadShortsVideo(token: string, id: number): Promise<{ url: string; filename: string }> {
-  const res = await fetch(`${API}/jobs/${id}/download`, { headers: authHeaders(token), redirect: 'follow' })
+  const res = await fetch(`${API}/jobs/${id}/download?stream=1`, { headers: authHeaders(token), redirect: 'follow' })
   if (!res.ok) throw new Error(`Unduhan gagal (HTTP ${res.status})`)
   const blob = await res.blob()
   return { url: URL.createObjectURL(blob), filename: `arkx-short-${id}.mp4` }

@@ -97,6 +97,10 @@ test('segel: route memotong wallet yt_short, worker API resmi + bersih watermark
   assert.match(route, /potongSaldoNexabotServer\(userId, 'yt_short'/)
   assert.match(route, /kickShortsJob/)
   assert.match(route, /jobs\/:id\/download/)
+  assert.match(route, /stream=1|req\.query\.stream/, 'unduh mengalirkan file dari server (anti-CORS diam-diam gagal)')
+  assert.match(route, /Content-Disposition/, 'unduhan berupa attachment')
+  assert.match(route, /router\.delete\('\/jobs\/:id'/, 'hapus satu job ada')
+  assert.match(route, /router\.delete\('\/jobs'/, 'hapus semua job ada')
   assert.match(route, /source === 'script'/)
   assert.match(route, /voiceSpeed/)
   assert.doesNotMatch(route, /segera hadir/, 'gerbang Coming Soon harus sudah dicabut')
@@ -106,7 +110,7 @@ test('segel: route memotong wallet yt_short, worker API resmi + bersih watermark
   assert.match(worker, /cleanVideoIfVideo/, 'hasil dibersihkan watermark sebelum disimpan')
   assert.match(worker, /upstream_job_id/, 'upstream id tersimpan untuk resume pasca-restart')
   const halaman = fs.readFileSync('src/pages/ShortsStudio.tsx', 'utf8')
-  for (const needle of ['Script saya sendiri', 'Jumlah gambar / scene', 'Gaya subtitle', 'Kecepatan voice', 'Musik latar', 'Kualitas', 'SubSample']) {
+  for (const needle of ['Script saya sendiri', 'Jumlah gambar / scene', 'Gaya subtitle', 'Kecepatan voice', 'Musik latar', 'Kualitas', 'SubSample', 'Hapus semua', 'deleteShortsJob', 'deleteAllShortsJobs']) {
     assert.ok(halaman.includes(needle), `halaman Shorts kehilangan kontrol: ${needle}`)
   }
   assert.ok(!halaman.includes('SHORTS_COMING_SOON'), 'halaman tidak lagi menampilkan Coming Soon')

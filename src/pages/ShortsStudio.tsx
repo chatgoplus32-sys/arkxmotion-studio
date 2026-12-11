@@ -5,12 +5,12 @@ import { Section, Button, Badge, Input, Label, Select, ProgressBar, EmptyState, 
 import { useAuthStore } from '@/stores/authStore'
 import { formatRp } from '@/lib/payment'
 import {
-  createShortsJob, downloadShortsVideo, getShortsJob, listShortsJobs, listShortsVoices, jumlahGambarUntukDurasi,
+  createShortsJob, deleteAllShortsJobs, deleteShortsJob, downloadShortsVideo, getShortsJob, listShortsJobs, listShortsVoices, jumlahGambarUntukDurasi,
   type ShortsJob, type ShortsVoice,
 } from '@/lib/shorts'
 import { fetchNexabotWallet, type NexabotWallet } from '@/lib/nexabotWallet'
 import {
-  Sparkles, Loader2, Download, Play, RefreshCw, History, Video, Mic,
+  Sparkles, Loader2, Download, Play, RefreshCw, History, Video, Mic, Trash2,
   Image as ImageIcon, CheckCircle2, AlertTriangle, Wand2, Film, ShieldCheck,
 } from 'lucide-react'
 
@@ -181,6 +181,37 @@ export default function ShortsStudioPage() {
     }
   }
 
+  const bersihkanJobTerpilih = useCallback((id: number) => {
+    setJob((cur) => (cur?.id === id ? null : cur))
+    if (unduhanRef.current) { URL.revokeObjectURL(unduhanRef.current.url); unduhanRef.current = null }
+    setUnduhan(null)
+  }, [])
+
+  const hapusSatu = async (h: ShortsJob) => {
+    if (!token) return
+    const judul = h.script?.title || h.input?.topic || `Short #${h.id}`
+    if (!window.confirm(`Hapus "${judul}" dari riwayat dan hapus file hasilnya? Tindakan ini tidak bisa dibatalkan.`)) return
+    try {
+      await deleteShortsJob(token, h.id)
+      bersihkanJobTerpilih(h.id)
+      setInfo('Short dihapus dari riwayat.')
+      await muatRiwayat()
+    } catch (e: any) { setError(e?.message || 'Gagal menghapus short') }
+  }
+
+  const hapusSemua = async () => {
+    if (!token) return
+    const bisaHapus = history.filter((h) => h.status === 'done' || h.status === 'failed')
+    if (!bisaHapus.length) { setInfo('Tidak ada riwayat selesai/gagal yang bisa dihapus.'); return }
+    if (!window.confirm(`Hapus SEMUA riwayat short yang sudah selesai/gagal (${bisaHapus.length} item)? Short yang masih diproses tidak ikut terhapus. Tindakan ini tidak bisa dibatalkan.`)) return
+    try {
+      const r = await deleteAllShortsJobs(token)
+      if (job && (job.status === 'done' || job.status === 'failed')) bersihkanJobTerpilih(job.id)
+      setInfo(`Riwayat dibersihkan: ${r.deleted} item dihapus${r.kept ? ` · ${r.kept} yang masih berjalan tetap ada` : ''}.`)
+      await muatRiwayat()
+    } catch (e: any) { setError(e?.message || 'Gagal menghapus riwayat') }
+  }
+
   const bukaJob = async (id: number) => {
     if (!token) return
     setError(null); setInfo(null); setUnduhan(null)
@@ -199,8 +230,30 @@ export default function ShortsStudioPage() {
       if (unduhanRef.current) URL.revokeObjectURL(unduhanRef.current.url)
       unduhanRef.current = hasil
       setUnduhan(hasil)
+      // Auto-klik supaya satu klik benar-benar mengunduh (bukan diam saja
+      // menunggu klik kedua di tautan "Simpan ..." di bawah).
+      const a = document.createElement('a')
+      a.href = hasil.url
+      a.download = hasil.filename
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
     } catch (e: any) {
-      setError(e?.message || 'Unduhan gagal')
+      // Fallback terakhir: file hasil memang publik — buka langsung.
+      // Dulu kegagalan fetch hanya menulis teks kecil di kolom form
+      // (di luar layar hasil) sehingga klik terasa tidak berfungsi.
+      if (job.result_url) {
+        const a = document.createElement('a')
+        a.href = job.result_url
+        a.target = '_blank'
+        a.rel = 'noopener noreferrer'
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        setInfo('Unduhan dibuka langsung dari penyimpanan hasil.')
+      } else {
+        setError(e?.message || 'Unduhan gagal')
+      }
     } finally {
       setDownloading(false)
     }
@@ -500,26 +553,47 @@ export default function ShortsStudioPage() {
           <Section
             title="Riwayat"
             icon={<History className="h-4 w-4" />}
-            right={<Button size="sm" variant="outline" onClick={() => void muatRiwayat()} className="min-h-[36px]"><RefreshCw className="h-3.5 w-3.5" /> Muat</Button>}
+            right={(
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="ghost" onClick={() => void hapusSemua()} disabled={!history.some((h) => h.status === 'done' || h.status === 'failed')} className="min-h-[36px] text-destructive hover:text-destructive">
+                  <Trash2 className="h-3.5 w-3.5" /> Hapus semua
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => void muatRiwayat()} className="min-h-[36px]"><RefreshCw className="h-3.5 w-3.5" /> Muat</Button>
+              </div>
+            )}
           >
             {history.length === 0 ? (
               <p className="text-sm text-muted-foreground">Belum ada short. Riwayat tersimpan per akun.</p>
             ) : (
               <div className="space-y-2">
                 {history.map((h) => (
-                  <button
+                  <div
                     key={h.id}
-                    type="button"
-                    onClick={() => void bukaJob(h.id)}
-                    className={`flex w-full items-center gap-2 rounded-lg border p-2.5 text-left transition hover:border-orange-500/60 ${job?.id === h.id ? 'border-orange-500/60 bg-orange-500/5' : 'border-border'}`}
+                    className={`flex w-full items-center gap-2 rounded-lg border p-2.5 transition hover:border-orange-500/60 ${job?.id === h.id ? 'border-orange-500/60 bg-orange-500/5' : 'border-border'}`}
                   >
-                    <Film className="h-4 w-4 shrink-0 text-orange-400" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold">{h.script?.title || h.input?.topic || `Short #${h.id}`}</span>
-                      <span className="block truncate text-[11px] text-muted-foreground">{new Date(h.created_at.replace(' ', 'T') + 'Z').toLocaleString('id-ID')} · {h.input?.seconds || '?'} dtk</span>
-                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void bukaJob(h.id)}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    >
+                      <Film className="h-4 w-4 shrink-0 text-orange-400" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold">{h.script?.title || h.input?.topic || `Short #${h.id}`}</span>
+                        <span className="block truncate text-[11px] text-muted-foreground">{new Date(h.created_at.replace(' ', 'T') + 'Z').toLocaleString('id-ID')} · {h.input?.seconds || '?'} dtk</span>
+                      </span>
+                    </button>
                     {statusBadge(h)}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => void hapusSatu(h)}
+                      disabled={h.status === 'running' || h.status === 'queued'}
+                      title={h.status === 'running' || h.status === 'queued' ? 'Tunggu selesai dulu untuk menghapus' : 'Hapus dari riwayat'}
+                      aria-label={`Hapus ${h.script?.title || h.input?.topic || `Short ${h.id}`}`}
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 ))}
               </div>
             )}
@@ -546,7 +620,7 @@ export default function ShortsStudioPage() {
             >
               {(job.status === 'queued' || job.status === 'running') && (
                 <div aria-live="polite">
-                  <ProgressBar value={job.progress} label={job.stage || 'Mengantre…'} hint="Script → voice-over ElevenLabs → gambar → rakit video. Boleh tutup tab; progres tersimpan." />
+                  <ProgressBar value={job.progress} label={job.stage || 'Mengantre…'} hint="AI menulis script → voice, musik & gambar → render video (server NexaBot). Boleh tutup tab; progres tersimpan." />
                   <p className="mt-2 text-[11px] text-muted-foreground">Kalau kamu menutup halaman, short tetap diproses dan muncul lagi di Riwayat.</p>
                 </div>
               )}
@@ -616,10 +690,10 @@ export default function ShortsStudioPage() {
 
           <Section title="Cara kerja" icon={<Sparkles className="h-4 w-4" />}>
             <ol className="list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
-              <li>AI menulis script per scene sesuai durasi (tidak ada kata terpotong).</li>
-              <li>ElevenLabs merekam voice-over tiap scene.</li>
-              <li>ARKX Nxbot membuat gambar 9:16 untuk tiap scene.</li>
-              <li>ffmpeg menggabungkan: gerakan halus, subtitle dibakar, audio sinkron.</li>
+              <li>NexaBot menulis script dari topikmu (atau membaca script yang kamu tempel).</li>
+              <li>Voice-over, musik latar, dan gambar per scene dibuat otomatis sesuai gaya pilihanmu.</li>
+              <li>Video 9:16 dirender dengan subtitle teranimasi — lalu otomatis dibersihkan dari watermark sebelum tersimpan di riwayat.</li>
+              <li>Semua proses berjalan di server: setelah selesai kamu dapat notifikasi dan bisa unduh MP4-nya.</li>
             </ol>
             <p className="mt-2 text-xs text-muted-foreground">
               Butuh saldo ARKX Nxbot? <Link to="/topup/nexabot" className="font-semibold text-primary underline">Top up di sini</Link>.
