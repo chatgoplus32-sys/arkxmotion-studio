@@ -1,10 +1,10 @@
-// ─── Jalur kredensial NexaBot untuk member berpakat ─────────────────────────
+// ─── Jalur kredensial NexaBot: selalu server bila relay siap ───────────────
 //
-// Bug yang dijaga: member Premium Booster/Unlimited yang juga punya API key
-// pribadi dipaksa memakai kunci itu, lalu gagal di upstream dengan 402 "Kredit
-// tidak cukup" padahal paketnya sudah menanggung biaya generate. Aturannya:
-// generate yang ditanggung paket dibayar kunci server; tanpa paket kunci
-// pribadi tetap didahulukan supaya biaya upstream tidak jatuh ke operator.
+// Keputusan operator: semua generate ARKX Nxbot berjalan lewat server dengan
+// session pool milik operator (sama seperti bulk Affiliate Automation),
+// untuk member berpakat maupun bersaldo. Billing tetap di /deduct: paket
+// yang menanggung model = Rp0, tanpa paket = saldo terpotong per generate.
+// Kunci pribadi hanya cadangan bila relay server belum siap.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { nexabotPreferServerKey } from '../src/lib/nexabotWallet.js'
@@ -16,10 +16,14 @@ test('paket aktif → kunci server walau member punya API key sendiri', () => {
   )
 })
 
-test('tanpa paket → kunci pribadi tetap dipakai', () => {
+test('tanpa paket pun → tetap kunci server bila relay siap (billing saldo lewat /deduct)', () => {
   assert.equal(
     nexabotPreferServerKey({ hasOwnKey: true, serverReady: true, coveredByPackage: false }),
-    false
+    true
+  )
+  assert.equal(
+    nexabotPreferServerKey({ hasOwnKey: true, serverReady: true, coveredByPackage: false, isAdmin: true }),
+    true
   )
 })
 

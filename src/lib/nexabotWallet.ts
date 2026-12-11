@@ -101,17 +101,19 @@ export function nexabotFreeForModel(wallet: NexabotWallet | null | undefined, mo
 }
 
 /**
- * Jalur kredensial untuk satu job ARKX Nxbot.
+ * Jalur kredensial untuk satu job ARKX Nxbot — SELALU server bila relay siap.
  *
- * Saat paket (Unlimited / Premium Booster) menanggung biaya generate ini, biaya
- * upstream dibayar kunci milik server. API key pribadi member TIDAK dipakai di
- * situ: saldonya bisa kosong dan generate yang sudah dibayar lewat paket gagal
- * di upstream dengan 402 "Kredit tidak cukup". Tanpa paket, kunci pribadi tetap
- * didahulukan seperti biasa.
+ * Keputusan operator: semua generate ARKX Nxbot (Animasi satuan & antrean)
+ * berjalan lewat server dengan session pool milik operator (cookie sesi
+ * Unlimited), sama seperti bulk Affiliate Automation — bukan kunci pribadi
+ * member. Biaya upstream sesi Unlimited tidak dipotong kredit, jadi jalur
+ * ini aman untuk semua member.
  *
- * Admin juga memakai kunci server kalau tersedia: admin sengaja SKIP pemotongan
- * saldo (`coveredByPackage` tetap false), jadi tanpa pengecualian ini API key
- * pribadi admin yang terpakai → pay-as-you-go → kredit upstream terpotong.
+ * Billing TETAP ditentukan potongan wallet di server (`/deduct`), bukan
+ * jalur kredensial ini: member berpaket Unlimited yang menanggung model ini
+ * membayar Rp0, member bersaldo saja tetap terpotong per generate. Jalur
+ * pribadi hanya jadi cadangan bila relay server belum siap (kredensial
+ * server belum diatur / mode master off).
  */
 export function nexabotPreferServerKey(opts: {
   hasOwnKey: boolean
@@ -119,7 +121,10 @@ export function nexabotPreferServerKey(opts: {
   coveredByPackage: boolean
   isAdmin?: boolean
 }): boolean {
-  return opts.serverReady && (opts.isAdmin === true || opts.coveredByPackage || !opts.hasOwnKey)
+  void opts.hasOwnKey
+  void opts.coveredByPackage
+  void opts.isAdmin
+  return opts.serverReady
 }
 
 /**

@@ -2963,8 +2963,9 @@ export default function ImageToVideoPage() {
         // aktif, ditegakkan server). Admin bebas. `usage_id`-nya disimpan supaya
         // pemotongan ini bisa di-refund tepat kalau generate gagal.
         //
-        // `gratisKarenaPaket` juga menentukan jalur kredensial di bawah: generate
-        // yang ditanggung paket dibayar kunci server, bukan API key pribadi member.
+        // Jalur kredensial selalu server bila relay siap (session pool
+        // operator — lihat nexabotPreferServerKey); `gratisKarenaPaket` di
+        // sini hanya untuk pesan log billing.
         let gratisKarenaPaket = false
         if (authToken && currentUser?.role !== 'admin') {
           const charge = await chargeNexabotWallet(authToken, currentModel?.apiModel || 't2v')
@@ -3294,9 +3295,7 @@ export default function ImageToVideoPage() {
           // Paket menanggung biaya generate ini: biaya upstream dibayar kunci
           // server. API key pribadi member yang kosong tidak boleh menggagalkan
           // generate yang sudah dia bayar lewat paket.
-          addLog(hasActiveKey
-            ? '🏦 Paket aktif menanggung biaya upstream — memakai kunci ARKX Nxbot milik server (API key pribadi dilewati)'
-            : '🏦 Menjalankan job dengan kunci ARKX Nxbot milik server...', 'info', 'nexabot')
+          addLog('🏦 Menjalankan job lewat server dengan session cookie ARKX Nxbot milik server...', 'info', 'nexabot')
           nexabotResult = await runNexabotJob(null, null, true)
         } else if (hasActiveKey) {
           const rotation = await withTokenRotation<string>(
