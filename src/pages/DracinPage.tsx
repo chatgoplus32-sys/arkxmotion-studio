@@ -991,28 +991,28 @@ export default function DracinPage() {
       )}
 
       <div className="space-y-6">
-        <div className="workspace-panel bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+        <div className="workspace-panel bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6">
             <div>
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-100 text-xs font-bold mb-4">NEXABOT · OMNI FLASH 1.2</div>
-              <h2 className="text-2xl font-bold text-slate-900 mb-2">Drama Cina · 6 scene × 15 detik.</h2>
-              <p className="text-sm font-medium text-slate-500 leading-relaxed">Pilih cerita, susun karakter, lalu Gemini menulis prompt video per adegan — lokasi dikunci, dialog ber-timestamp, lip sync otomatis dari model video (ARKX Nxbot Omni Flash 1.2).</p>
+              <h2 className="text-2xl font-bold text-foreground mb-2">Drama Cina · 6 scene × 15 detik.</h2>
+              <p className="text-sm font-medium text-muted-foreground leading-relaxed">Pilih cerita, susun karakter, lalu Gemini menulis prompt video per adegan — lokasi dikunci, dialog ber-timestamp, lip sync otomatis dari model video (ARKX Nxbot Omni Flash 1.2).</p>
             </div>
-            <div className="shrink-0 rounded-xl bg-indigo-50 border border-indigo-100 px-5 py-3 text-center">
+            <div className="shrink-0 rounded-xl bg-primary/10 border border-indigo-100 px-5 py-3 text-center">
               <div className="text-3xl font-extrabold text-indigo-700">15<span className="text-sm ml-1">detik</span></div>
               <div className="text-xs font-semibold text-indigo-500 mt-1">per scene · 6 scene</div>
             </div>
           </div>
 
-          <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 mb-6 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600">
-            <span><strong className="text-slate-800">Model:</strong> <code>ARKX Nxbot · Omni Flash 1.2</code></span>
-            <span><strong className="text-slate-800">API:</strong> Relay ARKX Nxbot (t2v/i2v)</span>
-            <span><strong className="text-slate-800">Output:</strong> MP4 · 720p · audio native</span>
+          <div className="bg-surface border border-border rounded-xl px-4 py-3 mb-6 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
+            <span><strong className="text-foreground">Model:</strong> <code>ARKX Nxbot · Omni Flash 1.2</code></span>
+            <span><strong className="text-foreground">API:</strong> Relay ARKX Nxbot (t2v/i2v)</span>
+            <span><strong className="text-foreground">Output:</strong> MP4 · 720p · audio native</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mb-6">
             <div>
-              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Format Video</span>
+              <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Format Video</span>
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Format Video">
                 {([['9:16', 'Vertikal 9:16 · Reels / Shorts'], ['16:9', 'Landscape 16:9 · YouTube']] as const).map(([nilai, label]) => (
                   <button
@@ -1022,7 +1022,7 @@ export default function DracinPage() {
                     aria-checked={omniAspectRatio === nilai}
                     disabled={loadingDracin || loadingOmniBatch || mergingBatch}
                     onClick={() => pilihRasioDracin(nilai)}
-                    className={`touch-manipulation rounded-xl border px-4 py-3 text-sm font-bold transition disabled:opacity-50 ${omniAspectRatio === nilai ? 'border-indigo-500 bg-indigo-600 text-white' : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'}`}
+                    className={`touch-manipulation rounded-xl border px-4 py-3 text-sm font-bold transition disabled:opacity-50 ${omniAspectRatio === nilai ? 'border-indigo-500 bg-indigo-600 text-white' : 'border-border bg-surface text-foreground hover:bg-secondary'}`}
                   >
                     {label}
                   </button>
@@ -1030,18 +1030,18 @@ export default function DracinPage() {
               </div>
             </div>
             <div>
-              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Episode</span>
-              <p className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-bold">6 scene × 15 detik = 90 detik per episode</p>
-              <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Dialog Bahasa Indonesia, satu pembicara dalam satu waktu.</p>
+              <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Episode</span>
+              <p className="bg-surface border border-border rounded-xl px-4 py-3.5 text-foreground font-bold">6 scene × 15 detik = 90 detik per episode</p>
+              <p className="text-[11px] text-muted-foreground mt-1.5 leading-relaxed">Dialog Bahasa Indonesia, satu pembicara dalam satu waktu.</p>
             </div>
           </div>
 
           <div className="mb-5 space-y-6">
             {/* Langkah 1 — Cerita */}
             <div>
-              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Langkah 1 · Cerita</span>
+              <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Langkah 1 · Cerita</span>
               <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={buatIdeCeritaDracin} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-bold px-4 py-2.5">
+                <button type="button" onClick={buatIdeCeritaDracin} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-sm font-bold px-4 py-2.5">
                   {loadingDracin ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                   {judulSendiri.trim() || konsepSendiri.trim()
                     ? 'Buat 10 rekomendasi dari ide saya'
@@ -1049,15 +1049,15 @@ export default function DracinPage() {
                 </button>
                 {dracinCerita && <span className="inline-flex items-center rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">Terpilih: {dracinCerita.judul}</span>}
               </div>
-              <div className="mt-3 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/60 p-3 space-y-2">
+              <div className="mt-3 rounded-xl border border-dashed border-primary/50 bg-primary/10 p-3 space-y-2">
                 <p className="text-xs font-bold text-indigo-800">Atau tulis cerita Anda sendiri</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <label className="block"><span className="text-[11px] font-bold text-slate-500">Judul cerita saya</span><input type="text" value={judulSendiri} onChange={e => setJudulSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} placeholder="mis. Cinta di Kampung Halaman" className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm font-bold text-slate-900" /></label>
-                  <label className="block"><span className="text-[11px] font-bold text-slate-500">Judul Cina (opsional)</span><input type="text" value={judulCinaSendiri} onChange={e => setJudulCinaSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} placeholder="mis. 乡下爱情" className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900" /></label>
+                  <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Judul cerita saya</span><input type="text" value={judulSendiri} onChange={e => setJudulSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} placeholder="mis. Cinta di Kampung Halaman" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm font-bold text-foreground" /></label>
+                  <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Judul Cina (opsional)</span><input type="text" value={judulCinaSendiri} onChange={e => setJudulCinaSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} placeholder="mis. 乡下爱情" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
                 </div>
-                <label className="block"><span className="text-[11px] font-bold text-slate-500">Konsep / sinopsis saya (Bahasa Indonesia)</span><textarea value={konsepSendiri} onChange={e => setKonsepSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} rows={3} placeholder="Tulis konsep drama Cina versi Indonesia Anda: siapa tokohnya, konfliknya, dan akhir ceritanya. Narasi dan dialognya Bahasa Indonesia." className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900 resize-y" /></label>
-                <label className="block"><span className="text-[11px] font-bold text-slate-500">Latar (EN, opsional)</span><input type="text" value={latarSendiri} onChange={e => setLatarSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} placeholder="Kosongkan untuk modern-day Indonesia, present day" className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900" /></label>
-                <button type="button" onClick={pakaiKonsepSendiriDracin} disabled={!judulSendiri.trim() || !konsepSendiri.trim() || loadingDracin || loadingOmniBatch} className="inline-flex touch-manipulation items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-bold px-4 py-2.5">Pakai judul &amp; konsep saya</button>
+                <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Konsep / sinopsis saya (Bahasa Indonesia)</span><textarea value={konsepSendiri} onChange={e => setKonsepSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} rows={3} placeholder="Tulis konsep drama Cina versi Indonesia Anda: siapa tokohnya, konfliknya, dan akhir ceritanya. Narasi dan dialognya Bahasa Indonesia." className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground resize-y" /></label>
+                <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Latar (EN, opsional)</span><input type="text" value={latarSendiri} onChange={e => setLatarSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} placeholder="Kosongkan untuk modern-day Indonesia, present day" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
+                <button type="button" onClick={pakaiKonsepSendiriDracin} disabled={!judulSendiri.trim() || !konsepSendiri.trim() || loadingDracin || loadingOmniBatch} className="inline-flex touch-manipulation items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-sm font-bold px-4 py-2.5">Pakai judul &amp; konsep saya</button>
               </div>
               {dracinCeritas.length > 0 && (
                 <div className="grid gap-2 mt-3">
@@ -1075,11 +1075,11 @@ export default function DracinPage() {
                         aria-label={`${terpilih ? 'Cerita terpilih' : 'Pilih cerita ini'}: ${cerita.judul}`}
                         onClick={() => { if (!loadingDracin) pilihCeritaDracin(cerita); }}
                         onKeyDown={(e) => { if (!loadingDracin && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pilihCeritaDracin(cerita); } }}
-                        className={`cursor-pointer touch-manipulation rounded-xl border p-3 transition ${terpilih ? 'border-indigo-400 bg-indigo-50 ring-2 ring-indigo-200' : 'border-slate-200 bg-slate-50 hover:border-indigo-300 hover:bg-indigo-50/60'} ${loadingDracin ? 'pointer-events-none opacity-60' : ''}`}
+                        className={`cursor-pointer touch-manipulation rounded-xl border p-3 transition ${terpilih ? 'border-primary/60 bg-primary/10 ring-2 ring-primary/30' : 'border-border bg-surface hover:border-primary/50 hover:bg-primary/10'} ${loadingDracin ? 'pointer-events-none opacity-60' : ''}`}
                       >
-                        <p className="text-sm font-extrabold text-slate-900">{cerita.judulZh} · {cerita.judul}</p>
+                        <p className="text-sm font-extrabold text-foreground">{cerita.judulZh} · {cerita.judul}</p>
                         <p className="text-[11px] font-bold text-indigo-600 mt-0.5">{cerita.genre}</p>
-                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">{cerita.sinopsis}</p>
+                        <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{cerita.sinopsis}</p>
                         <span className="mt-2 inline-block text-xs font-bold text-indigo-600">{terpilih ? '✓ Cerita terpilih — ketuk untuk memilih ulang' : 'Ketuk kartu ini untuk memilih cerita'}</span>
                       </div>
                     );
@@ -1089,43 +1089,43 @@ export default function DracinPage() {
             </div>
             {/* Langkah 2 — Karakter */}
             <div>
-              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Langkah 2 · Karakter (maks 3)</span>
-              <button type="button" onClick={buatTokohDracin} disabled={!dracinCerita || loadingDracin || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 text-sm font-bold px-4 py-2.5">
+              <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Langkah 2 · Karakter (maks 3)</span>
+              <button type="button" onClick={buatTokohDracin} disabled={!dracinCerita || loadingDracin || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-primary/10 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 text-sm font-bold px-4 py-2.5">
                 {loadingDracin ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                 {dracinTokoh.length ? 'Buat ulang karakter' : 'Buat karakter otomatis'}
               </button>
-              {!dracinCerita && <p className="text-[11px] text-slate-400 mt-1.5">Pilih cerita dulu di langkah 1.</p>}
+              {!dracinCerita && <p className="text-[11px] text-muted-foreground mt-1.5">Pilih cerita dulu di langkah 1.</p>}
               {dracinCerita && (
-                <div className="mt-3 rounded-xl border border-dashed border-indigo-300 bg-indigo-50/60 p-3 space-y-2">
+                <div className="mt-3 rounded-xl border border-dashed border-primary/50 bg-primary/10 p-3 space-y-2">
                   <p className="text-xs font-bold text-indigo-800">Atau tambah tokoh dengan nama Anda sendiri</p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <label className="block"><span className="text-[11px] font-bold text-slate-500">Nama tokoh</span><input type="text" value={namaTokohManual} onChange={e => setNamaTokohManual(e.target.value)} disabled={loadingDracin || dracinTokoh.length >= 3} placeholder="mis. Sari" className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm font-bold text-slate-900" /></label>
-                    <label className="block"><span className="text-[11px] font-bold text-slate-500">Nama Cina (opsional)</span><input type="text" value={namaCinaTokohManual} onChange={e => setNamaCinaTokohManual(e.target.value)} disabled={loadingDracin || dracinTokoh.length >= 3} placeholder="mis. 小丽" className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900" /></label>
-                    <label className="block"><span className="text-[11px] font-bold text-slate-500">Perannya</span><input type="text" value={peranTokohManual} onChange={e => setPeranTokohManual(e.target.value)} disabled={loadingDracin || dracinTokoh.length >= 3} placeholder="mis. Gadis desa yang berani" className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900" /></label>
+                    <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Nama tokoh</span><input type="text" value={namaTokohManual} onChange={e => setNamaTokohManual(e.target.value)} disabled={loadingDracin || dracinTokoh.length >= 3} placeholder="mis. Sari" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm font-bold text-foreground" /></label>
+                    <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Nama Cina (opsional)</span><input type="text" value={namaCinaTokohManual} onChange={e => setNamaCinaTokohManual(e.target.value)} disabled={loadingDracin || dracinTokoh.length >= 3} placeholder="mis. 小丽" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
+                    <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Perannya</span><input type="text" value={peranTokohManual} onChange={e => setPeranTokohManual(e.target.value)} disabled={loadingDracin || dracinTokoh.length >= 3} placeholder="mis. Gadis desa yang berani" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
                   </div>
-                  <button type="button" onClick={tambahTokohManualDracin} disabled={!namaTokohManual.trim() || dracinTokoh.length >= 3 || loadingDracin} className="inline-flex touch-manipulation items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-bold px-4 py-2.5">Tambah tokoh sendiri{dracinTokoh.length >= 3 ? ' (maks 3)' : ''}</button>
-                  <p className="text-[11px] text-slate-500">Penampilan dan outfit awalnya generik — lengkapi di kartu tokoh di bawah.</p>
+                  <button type="button" onClick={tambahTokohManualDracin} disabled={!namaTokohManual.trim() || dracinTokoh.length >= 3 || loadingDracin} className="inline-flex touch-manipulation items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-sm font-bold px-4 py-2.5">Tambah tokoh sendiri{dracinTokoh.length >= 3 ? ' (maks 3)' : ''}</button>
+                  <p className="text-[11px] text-muted-foreground">Penampilan dan outfit awalnya generik — lengkapi di kartu tokoh di bawah.</p>
                 </div>
               )}
               {dracinTokoh.length > 0 && (
                 <div className="grid gap-3 mt-3">
                   {dracinTokoh.map((tokoh) => (
-                    <div key={tokoh.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3 grid gap-2">
+                    <div key={tokoh.id} className="rounded-xl border border-border bg-surface p-3 grid gap-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Tokoh {tokoh.id}</span>
-                        <button type="button" onClick={() => hapusTokohDracin(tokoh.id)} disabled={loadingDracin} className="touch-manipulation shrink-0 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50">Hapus tokoh</button>
+                        <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Tokoh {tokoh.id}</span>
+                        <button type="button" onClick={() => hapusTokohDracin(tokoh.id)} disabled={loadingDracin} className="touch-manipulation shrink-0 rounded-lg border border-rose-200 bg-card px-2.5 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50">Hapus tokoh</button>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        <label className="block"><span className="text-[11px] font-bold text-slate-500">Nama</span><input type="text" value={tokoh.nama} onChange={e => ubahTokohDracin(tokoh.id, { nama: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm font-bold text-slate-900" /></label>
-                        <label className="block"><span className="text-[11px] font-bold text-slate-500">Nama Cina</span><input type="text" value={tokoh.namaZh} onChange={e => ubahTokohDracin(tokoh.id, { namaZh: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm font-bold text-slate-900" /></label>
+                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Nama</span><input type="text" value={tokoh.nama} onChange={e => ubahTokohDracin(tokoh.id, { nama: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm font-bold text-foreground" /></label>
+                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Nama Cina</span><input type="text" value={tokoh.namaZh} onChange={e => ubahTokohDracin(tokoh.id, { namaZh: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm font-bold text-foreground" /></label>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        <label className="block"><span className="text-[11px] font-bold text-slate-500">Peran</span><input type="text" value={tokoh.peran} onChange={e => ubahTokohDracin(tokoh.id, { peran: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900" /></label>
-                        <label className="block"><span className="text-[11px] font-bold text-slate-500">Umur</span><input type="number" min={1} max={99} value={tokoh.umur || ''} onChange={e => ubahTokohDracin(tokoh.id, { umur: Number(e.target.value) || 0 })} disabled={loadingDracin} className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900" /></label>
+                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Peran</span><input type="text" value={tokoh.peran} onChange={e => ubahTokohDracin(tokoh.id, { peran: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
+                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Umur</span><input type="number" min={1} max={99} value={tokoh.umur || ''} onChange={e => ubahTokohDracin(tokoh.id, { umur: Number(e.target.value) || 0 })} disabled={loadingDracin} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
                       </div>
-                      <label className="block"><span className="text-[11px] font-bold text-slate-500">Sifat (pisah dengan koma)</span><input type="text" value={tokoh.sifat.join(', ')} onChange={e => ubahTokohDracin(tokoh.id, { sifat: e.target.value.split(',').map(s => s.trim()).filter(Boolean) })} disabled={loadingDracin} className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-sm text-slate-900" /></label>
-                      <label className="block"><span className="text-[11px] font-bold text-slate-500">Penampilan (EN, untuk image generator)</span><textarea value={tokoh.penampilanEn} onChange={e => ubahTokohDracin(tokoh.id, { penampilanEn: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 resize-y min-h-[64px]" /></label>
-                      <label className="block"><span className="text-[11px] font-bold text-slate-500">Outfit (EN, untuk image generator)</span><textarea value={tokoh.outfitEn} onChange={e => ubahTokohDracin(tokoh.id, { outfitEn: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-900 resize-y min-h-[64px]" /></label>
+                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Sifat (pisah dengan koma)</span><input type="text" value={tokoh.sifat.join(', ')} onChange={e => ubahTokohDracin(tokoh.id, { sifat: e.target.value.split(',').map(s => s.trim()).filter(Boolean) })} disabled={loadingDracin} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
+                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Penampilan (EN, untuk image generator)</span><textarea value={tokoh.penampilanEn} onChange={e => ubahTokohDracin(tokoh.id, { penampilanEn: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground resize-y min-h-[64px]" /></label>
+                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Outfit (EN, untuk image generator)</span><textarea value={tokoh.outfitEn} onChange={e => ubahTokohDracin(tokoh.id, { outfitEn: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground resize-y min-h-[64px]" /></label>
                     </div>
                   ))}
                 </div>
@@ -1133,28 +1133,28 @@ export default function DracinPage() {
             </div>
             {/* Langkah 3 — Pengaturan + foto referensi */}
             <div>
-              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Langkah 3 · Pengaturan</span>
-              <p className="text-xs text-slate-500 leading-relaxed">Tetap 6 scene × 15 detik = 90 detik per episode. Format video mengikuti pilihan di atas ({omniAspectRatio}). Dialog Bahasa Indonesia, satu pembicara dalam satu waktu.</p>
+              <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Langkah 3 · Pengaturan</span>
+              <p className="text-xs text-muted-foreground leading-relaxed">Tetap 6 scene × 15 detik = 90 detik per episode. Format video mengikuti pilihan di atas ({omniAspectRatio}). Dialog Bahasa Indonesia, satu pembicara dalam satu waktu.</p>
               <div className="mt-3">
-                <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Foto Karakter Konsisten (opsional)</span>
+                <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Foto Karakter Konsisten (opsional)</span>
                 {omniKarakterFoto ? (
                   <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
                     <div className="flex items-center gap-3">
                       <img src={omniKarakterPreview} alt="Foto karakter referensi" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-bold text-slate-800">{omniKarakterFoto.name}</p>
-                        <p className="text-[11px] text-slate-500 leading-relaxed">Foto ini hanya ditempel ke scene yang menampilkan tokoh pemiliknya.</p>
+                        <p className="truncate text-sm font-bold text-foreground">{omniKarakterFoto.name}</p>
+                        <p className="text-[11px] text-muted-foreground leading-relaxed">Foto ini hanya ditempel ke scene yang menampilkan tokoh pemiliknya.</p>
                       </div>
-                      <button type="button" onClick={() => pilihOmniKarakterFoto(null)} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="shrink-0 touch-manipulation rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Hapus</button>
+                      <button type="button" onClick={() => pilihOmniKarakterFoto(null)} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="shrink-0 touch-manipulation rounded-lg border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-surface disabled:opacity-50">Hapus</button>
                     </div>
                     <div>
-                      <span className="block text-[11px] font-bold text-slate-500 mb-1.5">Foto ini milik tokoh:</span>
+                      <span className="block text-[11px] font-bold text-muted-foreground mb-1.5">Foto ini milik tokoh:</span>
                       <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Pemilik foto karakter">
                         <button
                           type="button" role="radio" aria-checked={omniKarakterFotoUntuk === ''}
                           disabled={loadingDracin || loadingOmniBatch || mergingBatch}
                           onClick={() => setOmniKarakterFotoUntuk('')}
-                          className={`touch-manipulation rounded-full border px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${omniKarakterFotoUntuk === '' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+                          className={`touch-manipulation rounded-full border px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${omniKarakterFotoUntuk === '' ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-border bg-card text-muted-foreground hover:bg-surface'}`}
                         >
                           Semua scene
                         </button>
@@ -1164,7 +1164,7 @@ export default function DracinPage() {
                             type="button" role="radio" aria-checked={omniKarakterFotoUntuk === t.id}
                             disabled={loadingDracin || loadingOmniBatch || mergingBatch}
                             onClick={() => setOmniKarakterFotoUntuk(t.id)}
-                            className={`touch-manipulation rounded-full border px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${omniKarakterFotoUntuk === t.id ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
+                            className={`touch-manipulation rounded-full border px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${omniKarakterFotoUntuk === t.id ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-border bg-card text-muted-foreground hover:bg-surface'}`}
                           >
                             {t.nama || t.id}
                           </button>
@@ -1173,11 +1173,11 @@ export default function DracinPage() {
                     </div>
                   </div>
                 ) : (
-                  <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-indigo-300">
-                    <Upload className="h-5 w-5 shrink-0 text-slate-400" />
+                  <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border bg-surface px-4 py-3 hover:border-primary/50">
+                    <Upload className="h-5 w-5 shrink-0 text-muted-foreground" />
                     <span>
-                      <span className="block text-sm font-bold text-slate-800">Upload foto karakter</span>
-                      <span className="block text-[11px] text-slate-500 leading-relaxed">Satu foto wajah/karakter jelas, lalu pilih tokoh pemiliknya. Tanpa foto, karakter dibuat bebas oleh AI.</span>
+                      <span className="block text-sm font-bold text-foreground">Upload foto karakter</span>
+                      <span className="block text-[11px] text-muted-foreground leading-relaxed">Satu foto wajah/karakter jelas, lalu pilih tokoh pemiliknya. Tanpa foto, karakter dibuat bebas oleh AI.</span>
                     </span>
                     <input type="file" accept="image/*" className="hidden" disabled={loadingDracin || loadingOmniBatch || mergingBatch} onChange={e => pilihOmniKarakterFoto(e.target.files?.[0] || null)} />
                   </label>
@@ -1186,18 +1186,18 @@ export default function DracinPage() {
             </div>
             {/* Langkah 4 — Character sheet */}
             <div>
-              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Langkah 4 · Character Sheet</span>
-              <button type="button" onClick={buatSheetDracin} disabled={!dracinTokoh.length || loadingDracin} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 text-sm font-bold px-4 py-2.5">
+              <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Langkah 4 · Character Sheet</span>
+              <button type="button" onClick={buatSheetDracin} disabled={!dracinTokoh.length || loadingDracin} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-primary/10 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 text-sm font-bold px-4 py-2.5">
                 <ImageIcon className="w-4 h-4" />
                 {dracinSheets.length ? 'Buat ulang prompt sheet' : 'Buat prompt character sheet'}
               </button>
-              <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Satu prompt untuk satu gambar 16:9 per karakter. Buat gambarnya, simpan, lalu upload sebagai foto referensi di langkah 3.</p>
+              <p className="text-[11px] text-muted-foreground mt-1.5 leading-relaxed">Satu prompt untuk satu gambar 16:9 per karakter. Buat gambarnya, simpan, lalu upload sebagai foto referensi di langkah 3.</p>
               {dracinSheets.length > 0 && (
                 <div className="grid gap-2 mt-3">
                   {dracinSheets.map(({ tokoh, prompt }) => (
-                    <div key={tokoh.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                      <p className="text-sm font-extrabold text-slate-900">{tokoh.nama} ({tokoh.namaZh})</p>
-                      <p className="text-xs text-emerald-700 font-mono bg-emerald-50 p-3 rounded-xl border border-emerald-100 leading-relaxed mt-2 whitespace-pre-wrap">{prompt}</p>
+                    <div key={tokoh.id} className="rounded-xl border border-border bg-surface p-3">
+                      <p className="text-sm font-extrabold text-foreground">{tokoh.nama} ({tokoh.namaZh})</p>
+                      <p className="text-xs text-emerald-700 font-mono bg-emerald-50 p-3 rounded-xl border border-emerald-500/30 leading-relaxed mt-2 whitespace-pre-wrap">{prompt}</p>
                       <div className="mt-2"><CopyButton text={prompt} label={`Copy prompt ${tokoh.nama}`} className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-4 py-2 rounded-xl" /></div>
                     </div>
                   ))}
@@ -1206,24 +1206,24 @@ export default function DracinPage() {
             </div>
             {/* Langkah 5 — Prompt video */}
             <div>
-              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Langkah 5 · Prompt Video (6 scene)</span>
-              <button type="button" onClick={buatSceneDracin} disabled={!dracinCerita || !dracinTokoh.length || loadingDracin || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-sm font-bold px-4 py-2.5">
+              <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Langkah 5 · Prompt Video (6 scene)</span>
+              <button type="button" onClick={buatSceneDracin} disabled={!dracinCerita || !dracinTokoh.length || loadingDracin || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-sm font-bold px-4 py-2.5">
                 {loadingDracin ? <Loader2 className="w-4 h-4 animate-spin" /> : <List className="w-4 h-4" />}
                 {loadingDracin ? (dracinStatus || 'Menyusun…') : dracinScenes.length ? 'Buat ulang prompt video 6 scene' : 'Buat prompt video 6 scene'}
               </button>
-              {dracinRencana && <p className="text-xs text-slate-500 mt-2 leading-relaxed">Inti cerita: <strong className="text-slate-800">{dracinRencana.logline}</strong></p>}
+              {dracinRencana && <p className="text-xs text-muted-foreground mt-2 leading-relaxed">Inti cerita: <strong className="text-foreground">{dracinRencana.logline}</strong></p>}
               {dracinScenes.length > 0 && (
                 <div className="grid gap-3 mt-3">
                   {dracinScenes.map((scene) => {
                     const lokasi = dracinLokasi.find((l) => l.id === scene.locationId);
                     return (
-                      <div key={scene.no} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                        <p className="text-sm font-extrabold text-slate-900">Scene {scene.no} · {scene.purpose}</p>
+                      <div key={scene.no} className="rounded-xl border border-border bg-surface p-3">
+                        <p className="text-sm font-extrabold text-foreground">Scene {scene.no} · {scene.purpose}</p>
                         <p className="text-[11px] font-bold text-indigo-600 mt-0.5">Lokasi: {lokasi?.nama || scene.locationId}</p>
-                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">{scene.beat}</p>
+                        <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{scene.beat}</p>
                         <div className="mt-2 space-y-1">
                           {scene.beats.map((b, i) => (
-                            <p key={i} className="text-xs text-slate-600 leading-relaxed"><span className="font-mono font-bold text-slate-800">{Number.isInteger(b.start) ? b.start : b.start.toFixed(1)}–{Number.isInteger(b.end) ? b.end : b.end.toFixed(1)} dtk:</span> {b.en}</p>
+                            <p key={i} className="text-xs text-muted-foreground leading-relaxed"><span className="font-mono font-bold text-foreground">{Number.isInteger(b.start) ? b.start : b.start.toFixed(1)}–{Number.isInteger(b.end) ? b.end : b.end.toFixed(1)} dtk:</span> {b.en}</p>
                           ))}
                         </div>
                         {scene.lines.length > 0 && (
@@ -1231,7 +1231,7 @@ export default function DracinPage() {
                             {scene.lines.map((l, i) => {
                               const pembicara = dracinTokoh.find((t) => t.id === l.who);
                               return (
-                                <p key={i} className="text-xs leading-relaxed"><span className="font-bold text-indigo-700">{pembicara ? pembicara.nama : l.who}</span> <span className="font-mono text-slate-500">({l.start}–{l.end} dtk)</span>: <span className="text-slate-800">“{l.text}”</span></p>
+                                <p key={i} className="text-xs leading-relaxed"><span className="font-bold text-indigo-700">{pembicara ? pembicara.nama : l.who}</span> <span className="font-mono text-muted-foreground">({l.start}–{l.end} dtk)</span>: <span className="text-foreground">“{l.text}”</span></p>
                               );
                             })}
                           </div>
@@ -1243,15 +1243,15 @@ export default function DracinPage() {
                 </div>
               )}
             </div>
-            {loadingDracin && <div role="status" aria-live="polite" className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{dracinStatus || 'Memproses…'}</p></div>}
+            {loadingDracin && <div role="status" aria-live="polite" className="bg-primary/10 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{dracinStatus || 'Memproses…'}</p></div>}
           </div>
 
-          <button onClick={generateDracinBatch} disabled={loadingDracin || loadingOmniBatch || mergingBatch || omniScenes.length === 0} className="w-full mt-3 py-3 border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 font-bold rounded-xl flex items-center justify-center gap-2 transition-all">
+          <button onClick={generateDracinBatch} disabled={loadingDracin || loadingOmniBatch || mergingBatch || omniScenes.length === 0} className="w-full mt-3 py-3 border border-indigo-200 bg-primary/10 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 font-bold rounded-xl flex items-center justify-center gap-2 transition-all">
             {loadingOmniBatch ? <Loader2 className="w-5 h-5 animate-spin" /> : <Video className="w-5 h-5" />}
             {loadingOmniBatch ? 'Membuat video per scene…' : omniScenes.length > 0 ? `Buat Video ${omniScenes.length} Scene · ${omniScenes.length * 15} Detik — Gabung Otomatis` : 'Buat prompt video Dracin dulu untuk membuat video'}
           </button>
           {aiCallInfo && (
-            <div role="status" aria-live="polite" className={`mt-3 rounded-xl border px-3 py-2 text-xs leading-relaxed ${aiCallInfo.status === 'ok' ? 'border-emerald-100 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900'}`}>
+            <div role="status" aria-live="polite" className={`mt-3 rounded-xl border px-3 py-2 text-xs leading-relaxed ${aiCallInfo.status === 'ok' ? 'border-emerald-500/30 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900'}`}>
               {aiCallInfo.status === 'ok' ? (
                 <>Model Gemini: <strong>{aiCallInfo.model}</strong> · selesai dalam <strong>{(aiCallInfo.ms / 1000).toFixed(1)} detik</strong>{aiCallInfo.dicoba.length > 1 ? <> · cadangan dipakai: {aiCallInfo.dicoba.join(' → ')}</> : null}</>
               ) : (
@@ -1259,33 +1259,33 @@ export default function DracinPage() {
               )}
             </div>
           )}
-          {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}</p><p className="text-xs mt-2 leading-relaxed">Generate berurutan per scene; tiap scene = 1 potongan saldo. Setelah semua jadi, video digabung otomatis via ffmpeg. Biarkan tab terbuka.</p></div>}
-          <div className="mt-4 text-xs text-slate-500 leading-relaxed space-y-2">
+          {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-primary/10 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}</p><p className="text-xs mt-2 leading-relaxed">Generate berurutan per scene; tiap scene = 1 potongan saldo. Setelah semua jadi, video digabung otomatis via ffmpeg. Biarkan tab terbuka.</p></div>}
+          <div className="mt-4 text-xs text-muted-foreground leading-relaxed space-y-2">
             <p>Video dibuat lewat <strong>relay ARKX Nxbot</strong> dengan kunci server; biayanya dipotong dari saldo ARKX Nxbot Anda per video (gratis bila paket Unlimited / admin). Jika prompt video scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (6 × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — cerita &amp; prompt scene disusun lewat <button onClick={() => { void loadAiStatus(); setAiSettingsOpen(true); }} className="text-indigo-600 font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
             <p>Setiap pembuatan video meminta konfirmasi dan memotong saldo satu kali; bila gagal, saldo dikembalikan otomatis. Hasil disimpan permanen di server. <a href="https://nexabot.id/api-docs" target="_blank" rel="noopener noreferrer" className="text-indigo-600 font-bold hover:text-indigo-800">Dokumentasi ARKX Nxbot ↗</a></p>
           </div>
         </div>
 
-        {omniScenes.length > 0 && <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Dialog dan prompt per scene">
+        {omniScenes.length > 0 && <section className="bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Dialog dan prompt per scene">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
             <div>
-              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Check className="w-5 h-5 text-emerald-600" /> {omniScenes.length} scene siap dicopy · Episode {dracinEpisode}</h3>
-              <p className="text-xs text-slate-500 mt-1">Dialog &amp; lip sync berasal dari model video (Omni Flash 1.2); audio tidak ditempel terpisah. Lokasi dikunci dan dialog ber-timestamp per adegan.</p>
+              <h3 className="text-lg font-bold text-foreground flex items-center gap-2"><Check className="w-5 h-5 text-emerald-600" /> {omniScenes.length} scene siap dicopy · Episode {dracinEpisode}</h3>
+              <p className="text-xs text-muted-foreground mt-1">Dialog &amp; lip sync berasal dari model video (Omni Flash 1.2); audio tidak ditempel terpisah. Lokasi dikunci dan dialog ber-timestamp per adegan.</p>
             </div>
             <CopyButton
               text={omniScenes.map(s2 => `Scene ${s2.scene} (${s2.role} · 15 detik)\nNarasi: ${s2.voiceover}\nVisual: ${s2.visual}\nVideo Prompt: ${s2.video_prompt}`).join('\n\n---\n\n')}
               label="Copy Semua Scene"
-              className="inline-flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors shadow-sm"
+              className="inline-flex items-center justify-center gap-2 bg-secondary hover:bg-secondary text-foreground px-4 py-2.5 rounded-xl text-xs font-bold transition-colors shadow-sm"
             />
           </div>
           <div className="grid gap-4">
             {omniScenes.map(scene => (
-              <div key={scene.scene} className="rounded-2xl border border-slate-200 overflow-hidden">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 bg-slate-50 border-b border-slate-200">
+              <div key={scene.scene} className="rounded-2xl border border-border overflow-hidden">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 bg-surface border-b border-border">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-slate-900">Scene {scene.scene}</span>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 border border-indigo-100 rounded px-2 py-0.5">{scene.role}</span>
-                    <span className="text-xs text-slate-500">15 detik</span>
+                    <span className="text-sm font-bold text-foreground">Scene {scene.scene}</span>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 bg-primary/10 border border-indigo-100 rounded px-2 py-0.5">{scene.role}</span>
+                    <span className="text-xs text-muted-foreground">15 detik</span>
                   </div>
                   <CopyButton
                     text={`Scene ${scene.scene} (${scene.role} · 15 detik)\nNarasi: ${scene.voiceover}\nVisual: ${scene.visual}\nVideo Prompt: ${scene.video_prompt}`}
@@ -1295,16 +1295,16 @@ export default function DracinPage() {
                 </div>
                 <div className="p-4 grid gap-3">
                   <div>
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1">Dialog</span>
-                    <p className="text-sm text-slate-800 leading-relaxed">{scene.voiceover}</p>
+                    <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1">Dialog</span>
+                    <p className="text-sm text-foreground leading-relaxed">{scene.voiceover}</p>
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1">Visual</span>
-                    <p className="text-xs text-slate-600 leading-relaxed">{scene.visual}</p>
+                    <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1">Visual</span>
+                    <p className="text-xs text-muted-foreground leading-relaxed">{scene.visual}</p>
                   </div>
                   <div>
                     <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest block mb-1">Prompt Video (EN)</span>
-                    <p className="text-xs text-emerald-700 font-mono bg-emerald-50 p-3 rounded-xl border border-emerald-100 leading-relaxed">{scene.video_prompt}</p>
+                    <p className="text-xs text-emerald-700 font-mono bg-emerald-50 p-3 rounded-xl border border-emerald-500/30 leading-relaxed">{scene.video_prompt}</p>
                   </div>
                 </div>
               </div>
@@ -1312,28 +1312,28 @@ export default function DracinPage() {
           </div>
         </section>}
 
-        {omniBatch.length > 0 && <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Video per scene dan hasil gabungan">
+        {omniBatch.length > 0 && <section className="bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Video per scene dan hasil gabungan">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
             <div>
-              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Video className="w-5 h-5 text-indigo-600" /> Video {omniBatch.length} scene → 1 video</h3>
-              <p className="text-xs text-slate-500 mt-1">{omniBatch.length} scene · {omniBatch.length * 15} detik bila digabung · 1 video = 1 potongan saldo ARKX Nxbot · gagal = otomatis kembali.</p>
+              <h3 className="text-lg font-bold text-foreground flex items-center gap-2"><Video className="w-5 h-5 text-indigo-600" /> Video {omniBatch.length} scene → 1 video</h3>
+              <p className="text-xs text-muted-foreground mt-1">{omniBatch.length} scene · {omniBatch.length * 15} detik bila digabung · 1 video = 1 potongan saldo ARKX Nxbot · gagal = otomatis kembali.</p>
             </div>
           </div>
           <div className="grid gap-2 mb-4">
             {omniBatch.map((b, i) => (
-              <div key={i} className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 bg-slate-50">
+              <div key={i} className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border border-border px-4 py-2.5 bg-surface">
                 <div className="flex items-center gap-2 min-w-[140px]">
                   {b.status === 'done' && <Check className="w-4 h-4 text-emerald-600 shrink-0" />}
                   {b.status === 'running' && <Loader2 className="w-4 h-4 text-indigo-600 animate-spin shrink-0" />}
                   {b.status === 'error' && <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />}
-                  {b.status === 'idle' && <span className="w-4 h-4 inline-block rounded-full border border-slate-300 shrink-0" />}
-                  <span className="text-sm font-bold text-slate-900">Scene {b.scene}</span>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 border border-indigo-100 rounded px-2 py-0.5">{b.role}</span>
+                  {b.status === 'idle' && <span className="w-4 h-4 inline-block rounded-full border border-border shrink-0" />}
+                  <span className="text-sm font-bold text-foreground">Scene {b.scene}</span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 bg-primary/10 border border-indigo-100 rounded px-2 py-0.5">{b.role}</span>
                 </div>
                 <div className="flex-1 min-w-0">
                   {b.status === 'error'
                     ? <p className="text-xs text-rose-600 break-words">{b.error}</p>
-                    : <p className="text-xs text-slate-500 truncate">{b.status === 'done' ? `Job ${b.jobId || ''} · selesai` : b.status === 'running' ? 'Sedang dibuat ARKX Nxbot…' : 'Menunggu giliran…'}</p>}
+                    : <p className="text-xs text-muted-foreground truncate">{b.status === 'done' ? `Job ${b.jobId || ''} · selesai` : b.status === 'running' ? 'Sedang dibuat ARKX Nxbot…' : 'Menunggu giliran…'}</p>}
                 </div>
                 {b.status === 'done' && b.url && <a href={b.url} download={`dracin-scene-${b.scene}.mp4`} className="text-xs font-bold text-indigo-600 hover:text-indigo-800 shrink-0">Unduh MP4</a>}
               </div>
@@ -1348,7 +1348,7 @@ export default function DracinPage() {
             <button
               onClick={() => mergeBatchVideos(omniBatch.filter(b => b.status === 'done' && b.url).map(b => b.url as string))}
               disabled={loadingOmniBatch || mergingBatch || omniBatch.filter(b => b.status === 'done' && b.url).length < 2}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold rounded-xl transition-colors shadow-sm"
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-xs font-bold rounded-xl transition-colors shadow-sm"
             >
               {mergingBatch ? <Loader2 className="w-4 h-4 animate-spin" /> : <Video className="w-4 h-4" />}
               Gabungkan {omniBatch.filter(b => b.status === 'done' && b.url).length} Scene Jadi 1 Video ({omniBatch.filter(b => b.status === 'done' && b.url).length * 15} dtk)
@@ -1360,15 +1360,15 @@ export default function DracinPage() {
                 <p className="text-sm font-bold text-emerald-800"><Check className="w-4 h-4 inline mr-1" />Gabungan {omniMerged.scenes} scene siap — {omniMerged.scenes * 15} detik</p>
                 <a href={omniMerged.url} download={`dracin-anim-${omniMerged.scenes}-scene-${omniMerged.scenes * 15}detik.mp4`} className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors"><Video className="w-4 h-4" /> Unduh MP4</a>
               </div>
-              <div className="rounded-xl overflow-hidden bg-slate-900 border border-emerald-100 flex justify-center"><video src={omniMerged.url} controls playsInline preload="metadata" aria-label="Video gabungan semua scene" className="w-full max-h-[480px]" /></div>
+              <div className="rounded-xl overflow-hidden bg-slate-900 border border-emerald-500/30 flex justify-center"><video src={omniMerged.url} controls playsInline preload="metadata" aria-label="Video gabungan semua scene" className="w-full max-h-[480px]" /></div>
               <p className="text-[11px] text-emerald-800/80 mt-2">Hasil gabungan tersimpan sementara di memori browser — unduh sebelum menutup tab.</p>
             </div>
           )}
           {omniMerged && (
-            <div className="mt-5 rounded-xl border border-indigo-200 bg-indigo-50 p-4">
+            <div className="mt-5 rounded-xl border border-indigo-200 bg-primary/10 p-4">
               <p className="text-sm font-bold text-indigo-900">Episode {dracinEpisode} selesai — cerita bisa lanjut ke Episode {dracinEpisode + 1}.</p>
               <p className="text-[11px] text-indigo-800/80 mt-1 leading-relaxed">Judul, tokoh, dan lokasi dikunci — Gemini merencanakan 6 scene baru yang lanjut dari frame akhir episode ini.</p>
-              <button type="button" onClick={lanjutEpisodeDracin} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold px-4 py-2.5">
+              <button type="button" onClick={lanjutEpisodeDracin} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-3 inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-xs font-bold px-4 py-2.5">
                 {loadingDracin ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
                 {loadingDracin ? (dracinStatus || 'Menyusun…') : `Lanjut Episode Berikutnya (Episode ${dracinEpisode + 1})`}
               </button>
@@ -1377,35 +1377,35 @@ export default function DracinPage() {
         </section>}
 
         {omniConfirmOpen && <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={event => { if (event.target === event.currentTarget) setOmniConfirmOpen(false); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="dracin-confirm-title" aria-describedby="dracin-confirm-note" className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
-            <div className="flex items-start justify-between gap-4 mb-4"><h3 id="dracin-confirm-title" className="text-xl font-bold text-slate-900">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-slate-500 hover:bg-slate-100"><X className="w-5 h-5" /></button></div>
-            <p id="dracin-confirm-note" className="text-sm text-slate-600 leading-relaxed mb-5">Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat ARKX Nxbot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya dipotong dari <strong>saldo ARKX Nxbot</strong> Anda <strong>per video</strong> (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal. Audio & lip sync berasal dari model video (Omni Flash 1.2) — tanpa TTS terpisah dan tanpa kuota Google untuk suara.</p>
-            <dl className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-slate-500">Model</dt><dd className="font-bold text-slate-800 text-xs">ARKX Nxbot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Output</dt><dd className="font-bold text-slate-800">{omniScenes.length} video · {omniScenes.length * 15} detik (digabung jadi 1)</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Format</dt><dd className="font-bold text-slate-800">{omniAspectRatio} · 720p</dd></div></dl>
-            <p className="text-xs text-slate-500 leading-relaxed mb-6">Topik dikirim ke ARKX Nxbot memakai kunci server. Tidak ada permintaan sebelum Anda menekan tombol lanjut di bawah, dan submit tidak diulang otomatis setelah job terbentuk.</p>
-            <div className="flex flex-col sm:flex-row gap-3"><button onClick={() => setOmniConfirmOpen(false)} className="px-4 py-3 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-bold">Batal</button><button onClick={() => void confirmDracinBatch()} className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">{`Lanjutkan · Buat ${omniScenes.length} Scene`}</button></div>
+          <section role="dialog" aria-modal="true" aria-labelledby="dracin-confirm-title" aria-describedby="dracin-confirm-note" className="w-full max-w-lg bg-card border border-border rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-4 mb-4"><h3 id="dracin-confirm-title" className="text-xl font-bold text-foreground">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-muted-foreground hover:bg-secondary"><X className="w-5 h-5" /></button></div>
+            <p id="dracin-confirm-note" className="text-sm text-muted-foreground leading-relaxed mb-5">Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat ARKX Nxbot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya dipotong dari <strong>saldo ARKX Nxbot</strong> Anda <strong>per video</strong> (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal. Audio & lip sync berasal dari model video (Omni Flash 1.2) — tanpa TTS terpisah dan tanpa kuota Google untuk suara.</p>
+            <dl className="bg-surface border border-border rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Model</dt><dd className="font-bold text-foreground text-xs">ARKX Nxbot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Output</dt><dd className="font-bold text-foreground">{omniScenes.length} video · {omniScenes.length * 15} detik (digabung jadi 1)</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Format</dt><dd className="font-bold text-foreground">{omniAspectRatio} · 720p</dd></div></dl>
+            <p className="text-xs text-muted-foreground leading-relaxed mb-6">Topik dikirim ke ARKX Nxbot memakai kunci server. Tidak ada permintaan sebelum Anda menekan tombol lanjut di bawah, dan submit tidak diulang otomatis setelah job terbentuk.</p>
+            <div className="flex flex-col sm:flex-row gap-3"><button onClick={() => setOmniConfirmOpen(false)} className="px-4 py-3 border border-border rounded-xl text-muted-foreground hover:bg-surface font-bold">Batal</button><button onClick={() => void confirmDracinBatch()} className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">{`Lanjutkan · Buat ${omniScenes.length} Scene`}</button></div>
           </section>
         </div>}
       </div>
 
       {aiSettingsOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={event => { if (event.target === event.currentTarget) setAiSettingsOpen(false); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="ai-settings-title" className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between gap-3 mb-3"><h2 id="ai-settings-title" className="text-xl font-bold text-slate-900 flex items-center gap-2"><KeyRound className="w-5 h-5 text-indigo-600" /> Pengaturan AI</h2><button onClick={() => setAiSettingsOpen(false)} aria-label="Tutup pengaturan AI" className="p-2 rounded-lg hover:bg-slate-100 text-slate-500"><X className="w-5 h-5" /></button></div>
-            <p className="text-sm text-slate-500 leading-relaxed mb-6">Cerita &amp; prompt scene dibuat lewat relay <code>/api/public/studio-ai</code> dengan kunci Gemini milik server — member tidak perlu (dan tidak bisa) menyimpan key sendiri. Refresh / login ulang tidak akan meminta isi key lagi.</p>
+          <section role="dialog" aria-modal="true" aria-labelledby="ai-settings-title" className="w-full max-w-lg bg-card border border-border rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-3 mb-3"><h2 id="ai-settings-title" className="text-xl font-bold text-foreground flex items-center gap-2"><KeyRound className="w-5 h-5 text-indigo-600" /> Pengaturan AI</h2><button onClick={() => setAiSettingsOpen(false)} aria-label="Tutup pengaturan AI" className="p-2 rounded-lg hover:bg-secondary text-muted-foreground"><X className="w-5 h-5" /></button></div>
+            <p className="text-sm text-muted-foreground leading-relaxed mb-6">Cerita &amp; prompt scene dibuat lewat relay <code>/api/public/studio-ai</code> dengan kunci Gemini milik server — member tidak perlu (dan tidak bisa) menyimpan key sendiri. Refresh / login ulang tidak akan meminta isi key lagi.</p>
             {aiServer.loading ? (
-              <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500 text-center">Memeriksa status kunci server…</div>
+              <div className="mb-4 rounded-xl border border-border bg-surface px-4 py-3 text-xs text-muted-foreground text-center">Memeriksa status kunci server…</div>
             ) : aiServer.configured ? (
               <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 leading-relaxed">✅ <b>Kunci Gemini server AKTIF</b>{aiDailyCap != null && <> — batas <b>{aiDailyCap} panggilan/hari</b> per member</>}{aiUsed != null && <> (hari ini kamu terpakai <b>{aiUsed}{aiDailyCap != null ? `/${aiDailyCap}` : ''}</b>)</>}. Fitur generasi siap dipakai.</div>
             ) : aiServer.configured === false ? (
               <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 leading-relaxed">⚠️ <b>Kunci Gemini server BELUM diisi.</b> {pengaturanDikunci ? <>Minta admin menambahkan <code>"studio_gemini_key"</code> di <b>System Settings → AI Studio (Gemini)</b>.</> : <>Isi di <b>System Settings → AI Studio (Gemini)</b> supaya fitur generasi aktif untuk semua member Pro / Unlimited.</>}</div>
             ) : (
-              <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500 leading-relaxed">Tidak bisa menghubungi server untuk memeriksa status kunci. Coba muat ulang halaman.</div>
+              <div className="mb-4 rounded-xl border border-border bg-surface px-4 py-3 text-xs text-muted-foreground leading-relaxed">Tidak bisa menghubungi server untuk memeriksa status kunci. Coba muat ulang halaman.</div>
             )}
-            {!pengaturanDikunci && <p className="-mt-2 mb-4 text-[11px] text-slate-400 leading-relaxed">Kunci Gemini dikelola di <b>Admin → System Settings → AI Studio (Gemini)</b> — bukan di halaman ini. Halaman ini hanya memilih model.</p>}
+            {!pengaturanDikunci && <p className="-mt-2 mb-4 text-[11px] text-muted-foreground leading-relaxed">Kunci Gemini dikelola di <b>Admin → System Settings → AI Studio (Gemini)</b> — bukan di halaman ini. Halaman ini hanya memilih model.</p>}
             <form onSubmit={saveAiModel} className="space-y-4">
-              <div><label htmlFor="gemini-model" className="block text-sm font-bold text-slate-700 mb-2">Model Gemini</label><input id="gemini-model" type="text" value={aiModel} onChange={e => setAiModel(e.target.value)} disabled={pengaturanDikunci} placeholder="gemini-3.1-flash-lite" className="w-full border border-slate-200 rounded-xl px-4 py-3 text-slate-900 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />{pengaturanDikunci && <p className="text-xs text-amber-700 mt-2 flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> Model dikunci oleh admin: member tidak bisa mengubahnya.</p>}</div>
-              <div className="rounded-xl bg-indigo-50 border border-indigo-100 p-4 text-xs text-indigo-800 leading-relaxed">Prompt dan file yang Anda proses dikirim lewat relay server ke Google Gemini (kunci milik server, kuota dihitung per member per hari). Video dibuat oleh ARKX Nxbot memakai saldo ARKX Nxbot Anda.</div>
-              <div className="flex flex-wrap gap-3 pt-2"><button type="submit" className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">Simpan model</button><button type="button" onClick={() => setAiSettingsOpen(false)} className="px-4 py-3 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-semibold">Tutup</button></div>
+              <div><label htmlFor="gemini-model" className="block text-sm font-bold text-foreground mb-2">Model Gemini</label><input id="gemini-model" type="text" value={aiModel} onChange={e => setAiModel(e.target.value)} disabled={pengaturanDikunci} placeholder="gemini-3.1-flash-lite" className="w-full border border-border rounded-xl px-4 py-3 text-foreground focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-primary/60 disabled:bg-secondary disabled:text-muted-foreground disabled:cursor-not-allowed" />{pengaturanDikunci && <p className="text-xs text-amber-700 mt-2 flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> Model dikunci oleh admin: member tidak bisa mengubahnya.</p>}</div>
+              <div className="rounded-xl bg-primary/10 border border-indigo-100 p-4 text-xs text-indigo-800 leading-relaxed">Prompt dan file yang Anda proses dikirim lewat relay server ke Google Gemini (kunci milik server, kuota dihitung per member per hari). Video dibuat oleh ARKX Nxbot memakai saldo ARKX Nxbot Anda.</div>
+              <div className="flex flex-wrap gap-3 pt-2"><button type="submit" className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">Simpan model</button><button type="button" onClick={() => setAiSettingsOpen(false)} className="px-4 py-3 border border-border rounded-xl text-muted-foreground hover:bg-surface font-semibold">Tutup</button></div>
             </form>
           </section>
         </div>
