@@ -338,3 +338,19 @@ test('file dracinBaru: tidak ada pemisahan suara per tokoh', () => {
   assert.ok(!/dracinTts/i.test(sumber), 'dracinBaru.ts tidak boleh menghidupkan lagi dracinTts')
   assert.ok(!/posbot/i.test(sumber), 'dracinBaru.ts tidak boleh memakai PosBot')
 })
+
+test('validasi scene: dialog beraksara Cina ditolak (wajib Bahasa Indonesia)', () => {
+  const rusak: DracinScene = {
+    ...SCENE,
+    lines: [{ who: 'c1', start: 1, end: 4, text: '你在这里吗？', deliveryEn: '' }],
+  }
+  const masalah = validasiSceneDracin(rusak)
+  assert.ok(masalah.some((m) => /aksara Cina/.test(m)), `dialog Mandarin harus ditolak, dapat: ${masalah.join('; ')}`)
+})
+
+test('prompt video mengunci bahasa Indonesia walau settingnya drama Cina', () => {
+  const prompt = susunPromptVideoDracinBaru(SCENE, LOKASI, TOKOH, '9:16')
+  assert.ok(prompt.includes('SPOKEN LANGUAGE LOCK'), 'harus ada kunci bahasa')
+  assert.match(prompt, /NEVER speak Mandarin/i)
+  assert.match(prompt, /Chinese dialogue/i, 'negative prompt harus melarang dialog Cina')
+})
