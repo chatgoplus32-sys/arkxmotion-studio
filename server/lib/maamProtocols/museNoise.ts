@@ -12,10 +12,11 @@
 // Batasan v1 (disengaja, jujur di UI): teks saja — unggah lampiran biner
 // lewat FS daemon dan jalur CVM (delegation.*) tidak didukung; approval
 // dibaca lewat unary GET /approvals (service sentinel) dan dijawab lewat
-// POST /approvals/{id}/decide. WebSocket memakai koneksi langsung
-// (dispatcher proxy hanya untuk HTTP kredensial; gateway umumnya
-// terjangkau langsung).
+// POST /approvals/{id}/decide. WebSocket gateway memakai dispatcher proxy
+// akun bila ada (undici WebSocket mendukung opsi dispatcher — CONNECT
+// tunnel untuk http://, dan untuk socks5:// agen undici yang sama).
 import crypto from 'node:crypto'
+import { WebSocket as UndiciWebSocket } from 'undici'
 import { maamSafeFetch, providerBase } from './http.js'
 
 const BASE = () => providerBase('muse', 'https://muse.ai')
@@ -605,10 +606,13 @@ class WsQueue {
   }
 }
 
-function openWebSocket(url: string): Promise<{ ws: WsLike; queue: WsQueue }> {
-  const Ctor = (globalThis as any).WebSocket as new (u: string) => WsLike
+export function openWebSocket(url: string, dispatcher?: unknown): Promise<{ ws: WsLike; queue: WsQueue }> {
   return new Promise((resolve, reject) => {
-    const ws = new Ctor(url)
+    // Dengan dispatcher (proxy akun/VPN), pakai WebSocket undici yang
+    // mendukung opsi dispatcher; tanpa dispatcher, WebSocket global.
+    const ws = (dispatcher
+      ? new (UndiciWebSocket as any)(url, { dispatcher })
+      : new ((globalThis as any).WebSocket as new (u: string) => WsLike)(url)) as WsLike
     ws.binaryType = 'arraybuffer'
     const queue = new WsQueue()
     const cleanup = () => { clearTimeout(timer) }
@@ -976,7 +980,7 @@ export async function connectMuseNoise(cookie: string, dispatcher?: unknown): Pr
       url.searchParams.set('app_id', 'hatch-web')
       url.searchParams.set('request_id', crypto.randomUUID())
 
-      const { ws, queue } = await openWebSocket(url.toString())
+      const { ws, queue } = await openWebSocket(url.toString(), dispatcher)
       try {
         const hs = new NoiseXXInitiator()
         ws.send(new Uint8Array(hs.writeMessage1()))

@@ -24,12 +24,16 @@ export function verifyDotState(state: string): boolean {
   return !!row && row.expires_at > Date.now()
 }
 
-export async function exchangeDotCode(code: string, verifier: string): Promise<{ accessToken: string; refreshToken: string }> {
+export async function exchangeDotCode(
+  code: string,
+  verifier: string,
+  dispatcher?: unknown,
+): Promise<{ accessToken: string; refreshToken: string }> {
   const res = await maamSafeFetch(`${BASE()}/oauth/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ code, code_verifier: verifier, grant_type: 'authorization_code' }),
-  }, 'dot')
+  }, 'dot', { dispatcher })
   const data = await res.json().catch(() => ({})) as any
   if (!data?.access_token) throw new Error('Token exchange gagal')
   return { accessToken: String(data.access_token), refreshToken: String(data.refresh_token || '') }

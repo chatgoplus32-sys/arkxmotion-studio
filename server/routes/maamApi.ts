@@ -138,7 +138,13 @@ router.get('/oauth/:provider/callback', async (req: Request, res: Response) => {
     })()
     if (!row || row.provider !== provider) return res.status(400).send('State OAuth tidak cocok')
     if (provider === 'dot') {
-      const tokens = await exchangeDotCode(code, row.code_verifier)
+      // Exchange token lewat proxy/VPN akun bila terpasang — IP penukar kode
+      // harus konsisten dengan IP pemakaian akun nantinya.
+      let dispatcher: unknown
+      try {
+        dispatcher = await dispatcherForAccount(getMaamAccountRow(row.user_id, row.account_id))
+      } catch { /* tanpa proxy akun */ }
+      const tokens = await exchangeDotCode(code, row.code_verifier, dispatcher)
       await saveMaamSecret(row.user_id, row.account_id, 'oauth', JSON.stringify({
         accessToken: tokens.accessToken,
         refreshToken: tokens.refreshToken,

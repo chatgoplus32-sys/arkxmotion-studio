@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
+import http from 'node:http'
+import net from 'node:net'
+import { ProxyAgent } from 'undici'
 import {
   AeadState,
   buildMuseUploadRelPath,
@@ -14,6 +17,7 @@ import {
   NoiseXXInitiator,
   noiseHash,
   noiseHkdf2,
+  openWebSocket,
   pbDecode,
   pbGet,
   pbInt,
@@ -261,4 +265,57 @@ test('muse send tanpa cookie menghasilkan error yang jujur', async () => {
   assert.equal(first.value.type, 'error')
   assert.match(first.value.text || '', /Belum ada cookie Muse/)
   await gen.return(undefined)
+})
+
+test('openWebSocket dengan dispatcher melewati CONNECT proxy (VOCAB VPN akun)', async () => {
+  // Server WebSocket mentah: jawab upgrade lalu kirim satu frame biner.
+  const sockets = new Set<net.Socket>()
+  const wsServer = http.createServer()
+  wsServer.on('upgrade', (req, socket) => {
+    sockets.add(socket)
+    socket.on('close', () => sockets.delete(socket))
+    const accept = crypto.createHash('sha1')
+      .update(String(req.headers['sec-websocket-key']) + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+      .digest('base64')
+    socket.write(
+      'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
+      `Sec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    )
+    socket.write(Buffer.concat([Buffer.from([0x82, 0x04]), Buffer.from('test')]))
+  })
+  await new Promise<void>((r) => wsServer.listen(0, '127.0.0.1', r))
+  const wsPort = (wsServer.address() as any).port
+
+  // Proxy CONNECT mini yang mencatat tunnel.
+  let tunneled = false
+  const proxy = http.createServer()
+  proxy.on('connect', (req, clientSocket, head) => {
+    tunneled = true
+    sockets.add(clientSocket as net.Socket)
+    clientSocket.on('close', () => sockets.delete(clientSocket as net.Socket))
+    const [host, port] = String(req.url).split(':')
+    const upstream = net.connect(Number(port), host, () => {
+      clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+      if (head?.length) upstream.write(head)
+      upstream.pipe(clientSocket)
+      clientSocket.pipe(upstream)
+    })
+    upstream.on('error', () => clientSocket.destroy())
+    clientSocket.on('error', () => upstream.destroy())
+  })
+  await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', r))
+  const proxyPort = (proxy.address() as any).port
+
+  try {
+    const agent = new ProxyAgent(`http://127.0.0.1:${proxyPort}`)
+    const { ws, queue } = await openWebSocket(`ws://127.0.0.1:${wsPort}/`, agent)
+    const msg = await queue.next(3000)
+    assert.equal(msg?.toString(), 'test')
+    assert.equal(tunneled, true, 'koneksi WebSocket harus melewati proxy CONNECT')
+    ws.close()
+  } finally {
+    for (const s of sockets) s.destroy()
+    wsServer.close()
+    proxy.close()
+  }
 })

@@ -31,8 +31,8 @@ async function get(path: string, creds: MaamCredential, dispatcher?: unknown): P
   return res.json().catch(() => ({}))
 }
 
-export async function startXiaodouQr(_userId: number): Promise<{ qrUrl: string; pollToken: string }> {
-  const res = await maamSafeFetch(`${BASE()}/passport/mobile/get_qrcode`, { headers: APP_HEADERS }, 'xiaodou')
+export async function startXiaodouQr(_userId: number, dispatcher?: unknown): Promise<{ qrUrl: string; pollToken: string }> {
+  const res = await maamSafeFetch(`${BASE()}/passport/mobile/get_qrcode`, { headers: APP_HEADERS }, 'xiaodou', { dispatcher })
   const data = await res.json().catch(() => ({})) as any
   return {
     qrUrl: String(data?.data?.qrcode || data?.qrUrl || ''),
@@ -40,7 +40,7 @@ export async function startXiaodouQr(_userId: number): Promise<{ qrUrl: string; 
   }
 }
 
-export async function pollXiaodouQr(pollToken: string): Promise<{
+export async function pollXiaodouQr(pollToken: string, dispatcher?: unknown): Promise<{
   state: 'waiting' | 'scanned' | 'confirmed' | 'expired' | 'refused'
   cookies?: string
 }> {
@@ -48,7 +48,7 @@ export async function pollXiaodouQr(pollToken: string): Promise<{
     method: 'POST',
     headers: APP_HEADERS,
     body: JSON.stringify({ token: pollToken }),
-  }, 'xiaodou')
+  }, 'xiaodou', { dispatcher })
   const data = await res.json().catch(() => ({})) as any
   const state = String(data?.data?.state || 'waiting') as 'waiting' | 'scanned' | 'confirmed' | 'expired' | 'refused'
   return { state, cookies: data?.data?.cookies }

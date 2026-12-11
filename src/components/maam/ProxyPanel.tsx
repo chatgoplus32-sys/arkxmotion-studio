@@ -45,6 +45,23 @@ export function ProxyPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     } catch (e) { addToast(e instanceof Error ? e.message : 'Gagal', 'error') }
   }
 
+  // Pool preset per negara: hanya wadah bernama — endpoint VPN/proxy negara
+  // tersebut tetap ditambahkan manual sebagai node (format http/socks5).
+  const buatAtauPilihPreset = async (presetName: string) => {
+    const existing = pools.find((p) => p.name === presetName)
+    if (existing) {
+      setPoolId(existing.id)
+      addToast(`Pool ${presetName} dipilih`, 'success')
+      return
+    }
+    try {
+      const p = await createMaamProxyPool(presetName)
+      setPoolId(p.id)
+      addToast(`Pool ${presetName} dibuat — tambahkan node VPN/proxy-nya`, 'success')
+      load()
+    } catch (e) { addToast(e instanceof Error ? e.message : 'Gagal', 'error') }
+  }
+
   const addNode = async () => {
     if (!poolId || !url.trim()) return
     try {
@@ -88,7 +105,10 @@ export function ProxyPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       <div className="flex flex-wrap gap-2">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama pool" className="rounded-xl border border-input bg-background px-3 py-2 text-sm" />
         <Button onClick={create}>Buat Pool</Button>
+        <Button variant="outline" onClick={() => buatAtauPilihPreset('VPN USA')}>Pool VPN USA</Button>
+        <Button variant="outline" onClick={() => buatAtauPilihPreset('VPN Canada')}>Pool VPN Canada</Button>
       </div>
+      <div className="text-[11px] text-muted-foreground">Pool preset hanya wadah kelompok — isi node-nya dengan endpoint VPN/proxy negara itu (http:// atau socks5://), lalu Bind akun ke pool tersebut.</div>
       {pools.length > 0 && (
         <div className="space-y-1">
           {pools.map((p) => (
