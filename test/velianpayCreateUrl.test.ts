@@ -95,6 +95,32 @@ test('fallback qris_image_url juga divalidasi', async () => {
 })
 
 
+test('create gagal (jaringan): tercatat create_failed + alert admin, return null', async () => {
+  const id = seedPendingTopup()
+  globalThis.fetch = async () => { throw new Error('ECONNRESET simulasi') }
+  try {
+    const r = await createVelianpayPayment({
+      refTable: 'runninghub_topup', refId: id, userId: 1, baseAmount: 1000, description: 'test alert',
+    })
+    assert.equal(r, null)
+  } finally {
+    globalThis.fetch = async () =>
+      Response.json({ success: true, data: { reference: 'ref-url-1', final_amount: 1100, ...apiData } })
+  }
+  const log = db.prepare(
+    "SELECT ref_table, ref_id, detail FROM payment_verify_log WHERE source='velianpay' AND action='create_failed' ORDER BY id DESC LIMIT 1",
+  ).get() as { ref_table: string; ref_id: number; detail: string } | undefined
+  assert.ok(log, 'kegagalan jaringan harus tercatat sebagai create_failed (dulu hanya console.warn)')
+  assert.equal(log.ref_table, 'runninghub_topup')
+  assert.equal(log.ref_id, id)
+  assert.match(log.detail, /ECONNRESET/)
+  const notif = db.prepare(
+    "SELECT title, message FROM notifications WHERE target='admins' AND title LIKE '%VelianPay%' ORDER BY id DESC LIMIT 1",
+  ).get() as { title: string; message: string } | undefined
+  assert.ok(notif, 'admin harus dapat alert saat checkout gagal dibuat')
+  assert.match(notif.message, /ECONNRESET/)
+})
+
 test('isPaidStatus: status lunas resmi, sinonim, dan paid_at', () => {
   for (const status of ['paid', 'PAID', 'success', 'settled', 'completed', 'capture']) {
     assert.equal(isPaidStatus({ status }), true, `status ${status} harus lunas`)

@@ -77,6 +77,32 @@ function safeHttpUrl(raw: unknown): string {
 }
 
 /**
+ * Alert admin saat pembuatan checkout VelianPay gagal — tanpa ini, kegagalan
+ * hanya terlihat setelah user komplain "QRIS belum siap". Di-throttle 60
+ * detik global: VelianPay down akan menggagalkan banyak order berurutan,
+ * dan notifikasi per order hanya mengubur notifikasi pertamanya.
+ */
+let alertCreateTerakhirMs = 0
+function alertCreateGagalVelianpay(
+  opts: { refTable: string; refId: number; baseAmount: number },
+  detail: string,
+): void {
+  const sekarang = Date.now()
+  if (sekarang - alertCreateTerakhirMs < 60_000) return
+  alertCreateTerakhirMs = sekarang
+  try {
+    const t = QRIS_TABLES.find((x) => x.table === opts.refTable)
+    const label = t?.label || opts.refTable
+    db.prepare("INSERT INTO notifications (title, message, type, target) VALUES (?, ?, 'warning', 'admins')").run(
+      `Checkout QRIS VelianPay gagal dibuat (${label})`,
+      `Pembuatan checkout untuk ${label} #${opts.refId} (Rp ${Math.round(opts.baseAmount).toLocaleString('id-ID')}) gagal: ${detail.slice(0, 200)} — user melihat panel "QRIS belum siap". Cek API key/koneksi VelianPay di server.`,
+    )
+  } catch (e) {
+    console.warn('[velianpay] alert create gagal gagal:', e)
+  }
+}
+
+/**
  * Buat pembayaran VelianPay untuk sebuah baris top-up yang baru diajukan.
  * Mengembalikan checkout (link + nominal bayar + QR) atau null bila gagal
  * (caller boleh lanjut dengan perilaku kode unik lokal).
@@ -104,7 +130,12 @@ export async function createVelianpayPayment(opts: {
     const payable = Number(data?.final_amount)
     if (!json?.success || !reference || !Number.isFinite(payable) || payable <= 0) {
       console.warn('[velianpay] create gagal:', status, JSON.stringify(json).slice(0, 300))
-      logPaymentVerify({ source: 'velianpay', action: 'create_failed', detail: JSON.stringify(json).slice(0, 300) })
+      logPaymentVerify({
+        source: 'velianpay', refTable: opts.refTable, refId: opts.refId,
+        amount: Math.round(opts.baseAmount), action: 'create_failed',
+        detail: `HTTP ${status} ${JSON.stringify(json).slice(0, 300)}`,
+      })
+      alertCreateGagalVelianpay(opts, `HTTP ${status} ${JSON.stringify(json).slice(0, 200)}`)
       return null
     }
     const code = Math.max(0, payable - Math.round(opts.baseAmount))
@@ -134,7 +165,16 @@ export async function createVelianpayPayment(opts: {
     })
     return { checkout_url: checkout, payable_amount: payable, unique_code: code, qris_image: qrisImage }
   } catch (e: any) {
+    // Dulu cabang ini hanya console.warn — kegagalan jaringan/timeout ke
+    // VelianPay tidak tercatat sama sekali, jadi terlihat seperti "tidak
+    // pernah gagal" padahal user melihat QRIS belum siap.
     console.warn('[velianpay] create error:', e?.message)
+    logPaymentVerify({
+      source: 'velianpay', refTable: opts.refTable, refId: opts.refId,
+      amount: Math.round(opts.baseAmount), action: 'create_failed',
+      detail: String(e?.message || e).slice(0, 300),
+    })
+    alertCreateGagalVelianpay(opts, String(e?.message || e))
     return null
   }
 }
