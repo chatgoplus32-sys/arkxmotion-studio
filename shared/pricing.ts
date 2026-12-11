@@ -850,8 +850,11 @@ export const SML_DEFAULT_CHARGE = 7000
 export const SML_MODELS = ['wan-3.0', 'seedance-2.5-vip', 'happy-wan', 'happy-wan-prime'] as const
 export type SmlModel = (typeof SML_MODELS)[number]
 
-export const SML_MODEL_PRICES: Record<SmlModel, number> = {
+// Kunci `model|resolusi` menimpa tarif dasar untuk resolusi tertentu
+// (harga upstream per key: WAN 3.0 720p Rp7.000, 1080p Rp8.700).
+export const SML_MODEL_PRICES: Record<string, number> = {
   'wan-3.0': 7000,
+  'wan-3.0|1080p': 8700,
   'seedance-2.5-vip': 14000,
   'happy-wan': 10000,
   'happy-wan-prime': 10000,
@@ -861,7 +864,9 @@ export function isSmlModel(model: string | null | undefined): model is SmlModel 
   return (SML_MODELS as readonly string[]).includes(String(model || ''))
 }
 
-export function getSmlCharge(model?: string): number {
+export function getSmlCharge(model?: string, resolution?: string): number {
+  const combo = resolution ? `${model}|${resolution}` : ''
+  if (combo && SML_MODEL_PRICES[combo] != null) return SML_MODEL_PRICES[combo]
   return isSmlModel(model) ? SML_MODEL_PRICES[model] : SML_DEFAULT_CHARGE
 }
 
