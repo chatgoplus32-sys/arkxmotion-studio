@@ -7,6 +7,7 @@ import {
   SML_TOPUP_PRESETS,
   isSmlModel,
   SML_MODELS,
+  SML_MODEL_PRICES,
 } from '../../shared/pricing.js'
 import { providerUnitCharge } from '../lib/providerPricing.js'
 import { keyEligibility, isAdminUser } from '../lib/providerMasterKey.js'
@@ -35,7 +36,7 @@ router.get('/balance', authenticateToken, (req: AuthRequest, res: Response) => {
     const walletUserId = walletUserIdFor(userId)
     const balance = ensureBalance(walletUserId)
     const kunciServer = keyEligibility('sml', walletUserId)
-    const prices = Object.fromEntries(SML_MODELS.map((m) => [m, providerUnitCharge('sml', m)]))
+    const prices = Object.fromEntries(Object.keys(SML_MODEL_PRICES).map((m) => [m, providerUnitCharge('sml', m)]))
     res.json({
       balance,
       presets: SML_TOPUP_PRESETS,
@@ -101,7 +102,7 @@ router.post('/deduct', authenticateToken, (req: AuthRequest, res: Response) => {
     if (!userId) return res.status(401).json({ error: 'Unauthorized' })
     const walletUserId = walletUserIdFor(userId)
     const model = normalisasiModelSml(req.body?.model)
-    if (!isSmlModel(model)) {
+    if (!isSmlModel(model.split('|')[0])) {
       return res.status(400).json({ error: 'Model ARKX SML tidak tersedia (hanya model Ready yang didukung)' })
     }
     const units = Math.max(1, Math.min(50, Math.floor(Number(req.body?.quantity) || 1)))

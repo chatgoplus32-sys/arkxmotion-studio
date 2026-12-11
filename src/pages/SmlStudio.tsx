@@ -208,8 +208,10 @@ export default function SmlStudioPage() {
     try {
       // Potong wallet DULU (server menghitung harga model), lalu render dengan
       // tiket itu. Kalau render ditolak pasti, relay mengembalikan saldo.
+      // Harga bisa beda per resolusi (mis. WAN 3.0 1080p): kirim kunci combo.
+      const hargaKey = `${model.id}|${resolution}`
       const potong = await walletFetch<{ usage_id: number; deducted: number; balance: number }>(token, '/deduct', {
-        method: 'POST', body: { model: model.id, quantity: 1 },
+        method: 'POST', body: { model: hargaModel[hargaKey] != null ? hargaKey : model.id, quantity: 1 },
       })
       usageId = potong.usage_id
       setDipotong(potong.deducted)
@@ -294,7 +296,7 @@ export default function SmlStudioPage() {
               </p>
             )}
             <p className="mt-1 text-[11px] text-muted-foreground">
-              Biaya model ini: <b className="text-foreground">Rp {(hargaModel[modelId] ?? (isSmlModel(modelId) ? SML_MODEL_PRICES[modelId] : 0)).toLocaleString('id-ID')}</b>
+              Biaya model ini: <b className="text-foreground">Rp {(hargaModel[`${modelId}|${resolution}`] ?? hargaModel[modelId] ?? (isSmlModel(modelId) ? SML_MODEL_PRICES[modelId] : 0)).toLocaleString('id-ID')}</b>
               {dipotong != null ? ` · terakhir dipotong Rp ${dipotong.toLocaleString('id-ID')}` : ''}
               {' · '}<Link to="/topup/sml" className="font-semibold text-primary underline">Top up saldo</Link>
             </p>
