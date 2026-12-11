@@ -911,7 +911,9 @@ export async function fetchNexabotDownload(
       ? `${nexabotBase()}${internalPath.startsWith('/') ? internalPath : `/${internalPath}`}`
       : kind === 'gpt_image'
         ? `${nexabotBase()}/api/v1/gpt-image/${encodeURIComponent(upstreamTaskId)}/download?index=0`
-        : `${nexabotBase()}/api/v1/jobs/${encodeURIComponent(upstreamTaskId)}/download`
+        : kind === 'veo'
+          ? `${nexabotBase()}/api/v1/veo/jobs/${encodeURIComponent(upstreamTaskId)}/download`
+          : `${nexabotBase()}/api/v1/jobs/${encodeURIComponent(upstreamTaskId)}/download`
     try {
       const { response } = await fetchNexabotUpstream(
         url,
@@ -938,6 +940,12 @@ export async function fetchNexabotOmniDownload(upstreamTaskId: string, accountId
 /** Unduh hasil khusus session cookie — pasangan submitNexabotOmniSession. */
 export async function fetchNexabotOmniDownloadSession(upstreamTaskId: string, accountId: string) {
   return fetchNexabotDownload('job', upstreamTaskId, accountId, '', { cookieOnly: true })
+}
+
+/** Unduh hasil Veo 3.1 khusus session cookie — dipakai finalisasi server
+ *  antrean (jalur `/api/v1/veo/jobs/:id/download` berbeda dari Omni). */
+export async function fetchNexabotVeoDownloadSession(upstreamTaskId: string, accountId: string) {
+  return fetchNexabotDownload('veo', upstreamTaskId, accountId, '', { cookieOnly: true })
 }
 
 // ── Daftar / hapus voice ────────────────────────────────────────────────────

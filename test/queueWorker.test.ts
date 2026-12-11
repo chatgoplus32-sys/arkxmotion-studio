@@ -169,6 +169,69 @@ test('worker: job NexaBot kunci-server selesai → done, result_url tetap kosong
   assert.equal(panggilan.length, 1)
 })
 
+test('worker: job NexaBot selesai difinalisasi server (unduh session → bersih → simpan)', async () => {
+  seedJob({ provider: 'nexabot', jobId: 'nx-final-1', prompt: 'animasi bersih' })
+  const { fn } = fetchPalsu((url) => {
+    assert.match(url, /nexabot\.id\/api\/v1\/jobs\/nx-final-1/)
+    return { status: 200, body: { job: { status: 'completed' } } }
+  })
+  const terlihat: { bersihDari?: number[]; simpanDari?: number[] } = {}
+  const deps = {
+    unduhOmni: async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'video/mp4' } }),
+    unduhVeo: async () => null,
+    bersihkan: async (buf: Buffer) => {
+      terlihat.bersihDari = [...buf]
+      return { buffer: Buffer.from([9, 9]), applied: true, via: 'gemini-exact' as const }
+    },
+    simpan: async (buf: Buffer) => {
+      terlihat.simpanDari = [...buf]
+      return 'https://bucket.test.r2.dev/bersih.mp4'
+    },
+  }
+  const hasil = await worker.jalankanTickSekali(fn, deps as any)
+  assert.equal(hasil.selesai, 1)
+  const job = bacaJob('nx-final-1')
+  assert.equal(job.status, 'done')
+  assert.equal(job.result_url, 'https://bucket.test.r2.dev/bersih.mp4', 'result_url harus URL tersimpan hasil finalisasi, bukan kosong/upstream')
+  assert.deepEqual(terlihat.bersihDari, [1, 2, 3], 'buffer unduhan yang dibersihkan')
+  assert.deepEqual(terlihat.simpanDari, [9, 9], 'buffer bersih yang disimpan')
+})
+
+test('worker: finalisasi NexaBot jatuh ke unduhan Veo bila Omni menolak', async () => {
+  seedJob({ provider: 'nexabot', jobId: 'nx-final-veo', prompt: 'veo bersih' })
+  const { fn } = fetchPalsu(() => ({ status: 200, body: { job: { status: 'completed' } } }))
+  let veoDipanggil = 0
+  const deps = {
+    unduhOmni: async () => null,
+    unduhVeo: async () => {
+      veoDipanggil += 1
+      return new Response(new Uint8Array([5]), { headers: { 'content-type': 'video/mp4' } })
+    },
+    bersihkan: async (buf: Buffer) => ({ buffer: buf, applied: true, via: 'seam-area' as const }),
+    simpan: async () => 'https://bucket.test.r2.dev/veo-bersih.mp4',
+  }
+  const hasil = await worker.jalankanTickSekali(fn, deps as any)
+  assert.equal(hasil.selesai, 1)
+  assert.equal(veoDipanggil, 1)
+  assert.equal(bacaJob('nx-final-veo').result_url, 'https://bucket.test.r2.dev/veo-bersih.mp4')
+})
+
+test('worker: finalisasi NexaBot gagal total → tetap done (resume klien bisa menyimpan)', async () => {
+  seedJob({ provider: 'nexabot', jobId: 'nx-final-gagal', prompt: 'tetap done' })
+  const { fn } = fetchPalsu(() => ({ status: 200, body: { job: { status: 'completed' } } }))
+  const deps = {
+    unduhOmni: async () => null,
+    unduhVeo: async () => null,
+    bersihkan: async (buf: Buffer) => ({ buffer: buf, applied: false, via: 'none' as const }),
+    simpan: async () => 'https://bucket.test.r2.dev/tidak-dipakai.mp4',
+  }
+  const hasil = await worker.jalankanTickSekali(fn, deps as any)
+  assert.equal(hasil.selesai, 1)
+  const job = bacaJob('nx-final-gagal')
+  assert.equal(job.status, 'done')
+  assert.equal(job.result_url, '')
+})
+
 test('worker: job gagal upstream → failed + notifikasi error', async () => {
   seedJob({ provider: 'posbot', jobId: 'pb-300' })
   const { fn } = fetchPalsu(() => ({ status: 200, body: { status: 'failed', error: 'model ditolak' } }))

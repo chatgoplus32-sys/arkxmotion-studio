@@ -503,10 +503,24 @@ export default function AffiliateAutomationPage() {
             // sesi supaya user masih bisa unduh manual, lalu lempar error:
             // catch di bawah menandai varian `failed` (tidak macet di
             // `generating`) dan saldo di-refund seperti kegagalan lain.
+            // Blob manual ini pun dibersihkan dulu (tangga yang sama dengan
+            // tombol hapus watermark) supaya salinan unduhan user juga bersih;
+            // gagal bersih -> blob asli tetap disajikan apa adanya.
+            let urlManual = urlUnduh
+            try {
+              setStatus('Membersihkan watermark video…')
+              const blobAsli = await (await fetch(urlUnduh)).blob()
+              const { autoRemoveWatermarkFromVideo } = await import('@/lib/auto-watermark')
+              const bersih = await autoRemoveWatermarkFromVideo(
+                new File([blobAsli], `affiliate-auto-${submit.jobId}.mp4`, { type: blobAsli.type || 'video/mp4' }),
+                { onProgress: (stage) => setStatus(stage) },
+              )
+              urlManual = URL.createObjectURL(bersih.blob)
+            } catch { /* pembersihan hanya bonus di jalur darurat ini */ }
             setUnduhanSementara((prev) => {
               const lama = prev[v.id]
               if (lama) URL.revokeObjectURL(lama.url)
-              return { ...prev, [v.id]: { url: urlUnduh, nama: `affiliate-auto-${submit.jobId}.mp4` } }
+              return { ...prev, [v.id]: { url: urlManual, nama: `affiliate-auto-${submit.jobId}.mp4` } }
             })
             throw new Error('Video berhasil digenerate tapi tidak tersimpan ke server (simpan ke R2/CDN gagal). Unduh manual lewat tautan di bawah sebelum menutup tab, lalu coba Retry.')
           }

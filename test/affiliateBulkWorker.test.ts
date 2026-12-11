@@ -425,6 +425,7 @@ test('frontend memanggil endpoint bulk server dan punya tombol berhenti', () => 
   assert.ok(halaman.includes('/bulk-stop'), 'bulk-stop dipanggil')
   assert.ok(halaman.includes('Berjalan di server'), 'panel menjelaskan antrean jalan di server')
   assert.ok(halaman.includes('session cookie ARKX Nxbot'), 'panel menjelaskan sumber generate = session cookie server')
+  assert.ok(halaman.includes('autoRemoveWatermarkFromVideo'), 'fallback unduh Affiliasi satuan dibersihkan sebelum disajikan')
   assert.ok(halaman.includes('hentikanAntrean'), 'tombol berhenti ada')
   // Loop lokal lama sudah tidak ada: tidak ada lagi generateSatuVarian di dalam antrean.
   assert.ok(!halaman.includes('Antrean bulk: semua varian'), 'komentar loop lokal lama terhapus')

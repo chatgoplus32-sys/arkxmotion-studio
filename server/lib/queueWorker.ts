@@ -18,9 +18,11 @@
 //     notifikasinya di sini, sekali saja (dijaga kolom `notified_at`).
 //
 // Batasan yang disengaja (lihat DESIGN.md):
-//  - Worker TIDAK mengunduh/menyimpan hasil ARKX Nxbot: simpan hasil tetap
-//    lewat alur resume klien (saveNexabotResult) saat aplikasi dibuka lagi.
-//    Worker hanya menandai `done` + memberi notifikasi ke /queue.
+//  - Hasil ARKX Nxbot kunci-server DIFINALISASI worker seperti bulk Affiliate:
+//    unduh lewat session cookie pool -> bersihkan watermark -> simpan
+//    permanen, baru tandai `done` dengan URL tersimpan itu. Gagal unduh/
+//    bersih/simpan -> perilaku lama (done dengan result_url apa adanya,
+//    resume klien tetap bisa menyimpan lewat saveNexabotResult).
 //  - Respons 404 upstream TIDAK PERNAH menandai job gagal: bisa jadi worker
 //    memakai akun pool yang salah (afinitas job→akun hanya diingat di memori
 //    relay dan hilang saat restart). 404 hanya dihitung sebagai "miss";
@@ -37,6 +39,9 @@ import { serverAccounts, type ServerAccount } from './nexabotAccounts.js'
 import { masterKey } from './providerMasterKey.js'
 import { autoRefundUsage } from './autoRefund.js'
 import { buatNotifikasiJob, pruneOldNotifications } from './notifications.js'
+import { fetchNexabotOmniDownloadSession, fetchNexabotVeoDownloadSession } from './arkxNexabot.js'
+import { cleanVideoIfVideo, type CleanVideoResult } from './watermarkCleaner.js'
+import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
 import {
   CLAIM_TTL_MS,
   RESUME_MAX_AGE_MS,
@@ -374,6 +379,78 @@ export function pilihJobUntukPoll(now = Date.now()): GenerationJobRow[] {
     .all(now - RESUME_MAX_AGE_MS, now - TRACK_GRACE_MS, now - CLAIM_TTL_MS, MAX_JOB_PER_TICK) as GenerationJobRow[]
 }
 
+/** Dependensi finalisasi hasil NexaBot — bisa diganti stub di test. */
+export interface FinalizeDeps {
+  /** Unduh hasil Omni (session cookie); null bila upstream menolak. */
+  unduhOmni: (jobId: string) => Promise<Response | null>
+  /** Unduh hasil Veo 3.1 (session cookie); null bila upstream menolak. */
+  unduhVeo: (jobId: string) => Promise<Response | null>
+  bersihkan: (buf: Buffer, contentType: string) => Promise<CleanVideoResult>
+  simpan: (buf: Buffer, ext: string, mimeType: string) => Promise<string>
+}
+
+const MAKS_HASIL_BYTES = 200 * 1024 * 1024
+
+async function bacaHasilTerbatas(res: Response): Promise<Buffer> {
+  if (!res.body) throw new Error('ARKX Nxbot tidak mengirim data')
+  const reader = res.body.getReader()
+  const chunks: Buffer[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > MAKS_HASIL_BYTES) {
+      await reader.cancel().catch(() => {})
+      throw new Error('Hasil video terlalu besar untuk disimpan (maks 200 MB)')
+    }
+    chunks.push(Buffer.from(value))
+  }
+  if (total === 0) throw new Error('Hasil video kosong')
+  return Buffer.concat(chunks)
+}
+
+async function simpanHasilDefault(buf: Buffer, ext: string, mimeType: string): Promise<string> {
+  const stored = await storeMedia(buf, { ext, mimeType, prefix: 'queue' })
+  return stored.cdnUrl ?? `${DISK_FILE_BASE}/${stored.key}`
+}
+
+export const finalizeDepsDefault: FinalizeDeps = {
+  // accountId '' = tidak ada afinitas yang disimpan di baris job; helper
+  // mencoba kandidat cookie pool secara berurutan sampai satu diterima.
+  unduhOmni: (jobId) => fetchNexabotOmniDownloadSession(jobId, ''),
+  unduhVeo: (jobId) => fetchNexabotVeoDownloadSession(jobId, ''),
+  bersihkan: (buf, contentType) => cleanVideoIfVideo(buf, contentType, 'mp4'),
+  simpan: simpanHasilDefault,
+}
+
+/**
+ * Finalisasi server hasil NexaBot yang selesai: unduh lewat session cookie
+ * (Omni dulu, Veo bila Omni menolak) -> bersihkan watermark -> simpan
+ * permanen. Kembalikan URL tersimpan, atau null bila semua percobaan gagal
+ * (pemanggil memakai perilaku lama: done + resume klien menyimpan).
+ * Kegagalan di sini TIDAK boleh menggagalkan job yang sudah selesai —
+ * video upstream tetap bisa diambil klien lewat saveNexabotResult.
+ */
+export async function finalisasiHasilNexabot(
+  jobId: string,
+  deps: FinalizeDeps = finalizeDepsDefault,
+): Promise<string | null> {
+  const res = (await deps.unduhOmni(jobId)) ?? (await deps.unduhVeo(jobId))
+  if (!res) return null
+  const contentType = res.headers.get('content-type') || 'video/mp4'
+  const mentah = await bacaHasilTerbatas(res)
+  const bersih = await deps.bersihkan(mentah, contentType)
+  const ext = bersih.applied ? 'mp4' : contentType.includes('webm') ? 'webm' : 'mp4'
+  const mime = bersih.applied ? 'video/mp4' : contentType.split(';')[0].trim() || 'video/mp4'
+  const url = await deps.simpan(bersih.buffer, ext, mime)
+  console.log(
+    `[queue-worker] ${jobId} difinalisasi server: watermark ${bersih.via}` +
+    (bersih.applied ? '' : ` (tidak dibersihkan${bersih.reason ? `: ${String(bersih.reason).slice(0, 120)}` : ''})`),
+  )
+  return url
+}
+
 /**
  * Terapkan transisi terminal + buat notifikasi dalam SATU transaksi:
  * klaim baris dulu (UPDATE dengan guard status), lalu klaim
@@ -494,8 +571,12 @@ export interface TickRingkasan {
 
 let terakhirPrune = 0
 
-/** Satu putaran worker. `fetchFn` bisa diganti stub di test. */
-export async function jalankanTickSekali(fetchFn: typeof fetch = fetch): Promise<TickRingkasan> {
+/** Satu putaran worker. `fetchFn` bisa diganti stub di test;
+ *  `finalizeDeps` hanya dipakai test finalisasi NexaBot. */
+export async function jalankanTickSekali(
+  fetchFn: typeof fetch = fetch,
+  finalizeDeps: FinalizeDeps = finalizeDepsDefault,
+): Promise<TickRingkasan> {
   const ringkasan: TickRingkasan = { dipoll: 0, selesai: 0, gagal: 0, diberitahu: 0, dilewati: 0 }
 
   // Bersihkan notifikasi lama (maks 1x/jam).
@@ -531,7 +612,23 @@ export async function jalankanTickSekali(fetchFn: typeof fetch = fetch): Promise
     }
     try {
       if (hasil.keadaan === 'selesai') {
-        if (terapkanTerminal(job, 'done', hasil.resultUrl ?? null, '')) ringkasan.selesai += 1
+        // NexaBot kunci-server: finalisasi PENUH di server seperti bulk
+        // Affiliate (unduh session -> bersih watermark -> simpan), supaya
+        // hasil `done` langsung file final bersih — bukan menunggu client
+        // resume. Gagal finalisasi -> URL apa adanya (perilaku lama).
+        let urlFinal: string | null = hasil.resultUrl ?? null
+        if (job.provider === 'nexabot') {
+          try {
+            const urlTersimpan = await finalisasiHasilNexabot(job.job_id, finalizeDeps)
+            if (urlTersimpan) urlFinal = urlTersimpan
+          } catch (err) {
+            console.warn(
+              `[queue-worker] finalisasi ${job.job_id} gagal — done dengan URL apa adanya, resume klien tetap bisa menyimpan:`,
+              (err as Error)?.message || err,
+            )
+          }
+        }
+        if (terapkanTerminal(job, 'done', urlFinal, '')) ringkasan.selesai += 1
       } else if (hasil.keadaan === 'gagal') {
         if (terapkanTerminal(job, 'failed', null, hasil.error || '')) ringkasan.gagal += 1
       } else if (hasil.keadaan === 'tidak-ditemukan') {
