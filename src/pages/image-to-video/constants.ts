@@ -140,6 +140,7 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     { value: 'sv:kling25_turbo_server23', label: '⚡ Kling 2.5 Turbo · S23 — 5/10s, 1 token (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'kling25_turbo_server23' },
     // Multi-image / multimodal — Seedance 2 (Seedance 2.5 sudah dicabut 22 Nov)
     { value: 'sv:seedance2_multi_s15', label: 'Seedance 2 Multi · S15 — 1-3 img (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'seedance2_multi_s15' },
+    { value: 'sv:seedance25_server10', label: 'Seedance 2.5 · S10 — 1-20 img · 5/10/15s (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'seedance25_server10' },
     { value: 'sv:sd2_omni_s15', label: 'Seedance 2 Omni · S15 — gambar+video, s/d 15s, 1 token (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'sd2_omni_s15' },
     { value: 'sv:seedance2_mini_omni_server23', label: 'Seedance 2 Mini Omni · S23 — gambar+audio, s/d 15s, 1 token (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'seedance2_mini_omni_server23' },
     { value: 'sv:wan30_server19', label: 'Wan 3.0 · S19 — audio, 5/10/15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'wan30_server19' },
@@ -251,6 +252,11 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
       { value: 'd15', label: '15 detik', mult: 1, duration: 15, cr: 1 },
     ],
     'sv:sora2_server10': [{ value: 'd10', label: '10 detik', mult: 1, duration: 10, cr: 1 }],
+    'sv:seedance25_server10': [
+      { value: 'd5', label: '5 detik', mult: 1, duration: 5, cr: 2 },
+      { value: 'd10', label: '10 detik', mult: 1, duration: 10, cr: 2 },
+      { value: 'd15', label: '15 detik', mult: 1, duration: 15, cr: 2 },
+    ],
     'sv:seedance2_multi_s15': [
       { value: 'd5', label: '5 detik', mult: 1, duration: 5, cr: 1 },
       { value: 'd10', label: '10 detik', mult: 1, duration: 10, cr: 1 },
