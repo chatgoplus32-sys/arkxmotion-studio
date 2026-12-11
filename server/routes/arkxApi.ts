@@ -27,6 +27,7 @@ import { authenticateToken, requireAdmin } from '../middleware/auth.js'
 import { sendEmail, appUrl, allowDevMailLink } from '../mailer.js'
 import { nextUniqueCode } from '../lib/qrisPayment.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
+import { cleanVideoIfVideo } from '../lib/watermarkCleaner.js'
 import { masterKey } from '../lib/providerMasterKey.js'
 import { fetchWithProviderRetry } from '../lib/fetchTimeout.js'
 import { validateDirghiPayload } from './publicDirghi.js'
@@ -1570,6 +1571,34 @@ arkxApiExternalRoutes.get('/video/result/:taskId', externalAuth, async (req: Ark
   })
 })
 
+/** Baca body respons sampai habis dengan batas 200 MB (hasil download). */
+async function bacaBodyTerbatasArk(res: Response): Promise<Buffer> {
+  if (!res.body) throw new Error('Upstream tidak mengirim data')
+  const reader = res.body.getReader()
+  const chunks: Buffer[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > 200 * 1024 * 1024) {
+      await reader.cancel().catch(() => {})
+      throw new Error('Hasil terlalu besar untuk diunduh (maks 200 MB)')
+    }
+    chunks.push(Buffer.from(value))
+  }
+  return Buffer.concat(chunks)
+}
+
+function extDariContentType(ct: string): string {
+  return ct.includes('image/png') ? 'png'
+    : ct.includes('image/') ? 'jpg'
+    : ct.includes('audio/mpeg') ? 'mp3'
+    : ct.includes('audio/') ? 'wav'
+    : ct.includes('webm') ? 'webm'
+    : 'mp4'
+}
+
 arkxApiExternalRoutes.get('/video/download/:taskId', externalAuth, async (req: ArkxExternalRequest, res) => {
   const auth = req.arkxAuth!
   const task = arkxTaskForPartner(String(req.params.taskId), auth.partner.id)
@@ -1578,40 +1607,68 @@ arkxApiExternalRoutes.get('/video/download/:taskId', externalAuth, async (req: A
   if (refreshed.status !== 'success') {
     return structuredError(res, 409, 'RESULT_NOT_READY', 'Hasil belum siap diunduh.', { task_id: refreshed.id, status: refreshed.status })
   }
-  if (refreshed.result_url) return res.redirect(302, refreshed.result_url)
+  // Hasil ARKX Nxbot TIDAK pernah di-redirect mentah: file diunduh server,
+  // dibersihkan dari watermark (exact Gemini/blur — sama seperti jalur
+  // member arkxmotion-studio.win), baru dikirim sebagai attachment. Provider
+  // lain tetap redirect/streaming seperti sebelumnya.
   if (refreshed.provider === 'nexabot') {
-    let internalPath = ''
     try {
-      internalPath = String(JSON.parse(refreshed.result_data || '{}')._internal_result_path || '')
-    } catch { /* result_data rusak: abaikan */ }
-    const upstream = refreshed.upstream_task_id || internalPath
-      ? await fetchNexabotDownload(
-          refreshed.upstream_kind || 'job',
-          refreshed.upstream_task_id,
-          refreshed.upstream_account_id || '',
-          internalPath,
-        )
-      : null
-    if (upstream?.body) {
-      const contentType = upstream.headers.get('content-type') || 'application/octet-stream'
-      const ext = contentType.includes('image/png') ? 'png'
-        : contentType.includes('image/') ? 'jpg'
-        : contentType.includes('audio/mpeg') ? 'mp3'
-        : contentType.includes('audio/') ? 'wav'
-        : 'mp4'
-      res.writeHead(200, {
-        'Content-Type': contentType,
-        'Content-Disposition': `attachment; filename="arkx-${refreshed.id}.${ext}"`,
-      })
-      const reader = upstream.body.getReader()
-      while (!res.destroyed && !res.writableEnded) {
-        const { done, value } = await reader.read()
-        if (done) break
-        res.write(value)
+      let buf: Buffer | null = null
+      let contentType = 'video/mp4'
+      if (refreshed.result_url) {
+        const direct = await fetch(refreshed.result_url, { signal: AbortSignal.timeout(180_000), redirect: 'follow' }).catch(() => null)
+        if (direct?.ok) {
+          contentType = direct.headers.get('content-type') || contentType
+          buf = await bacaBodyTerbatasArk(direct)
+        }
       }
-      return res.end()
+      if (!buf) {
+        let internalPath = ''
+        try {
+          internalPath = String(JSON.parse(refreshed.result_data || '{}')._internal_result_path || '')
+        } catch { /* result_data rusak: abaikan */ }
+        const upstream = refreshed.upstream_task_id || internalPath
+          ? await fetchNexabotDownload(
+              refreshed.upstream_kind || 'job',
+              refreshed.upstream_task_id,
+              refreshed.upstream_account_id || '',
+              internalPath,
+            )
+          : null
+        if (upstream?.body) {
+          contentType = upstream.headers.get('content-type') || contentType
+          buf = await bacaBodyTerbatasArk(upstream)
+        }
+      }
+      if (!buf) {
+        return structuredError(res, 409, 'RESULT_NOT_READY', 'Hasil belum siap diunduh.', { task_id: refreshed.id, status: refreshed.status })
+      }
+      let ext = extDariContentType(contentType)
+      let mime = contentType.split(';')[0].trim() || 'video/mp4'
+      try {
+        const bersih = await cleanVideoIfVideo(buf, mime, ext)
+        if (bersih.applied) {
+          buf = bersih.buffer
+          ext = 'mp4'
+          mime = 'video/mp4'
+        }
+      } catch (e: any) {
+        console.warn(`[arkx-api] download ${refreshed.id} pembersih watermark gagal — file asli dikirim:`, e?.message || e)
+      }
+      res.writeHead(200, {
+        'Content-Type': mime,
+        'Content-Disposition': `attachment; filename="arkx-${refreshed.id}.${ext}"`,
+        'Content-Length': String(buf.length),
+      })
+      return res.end(buf)
+    } catch (e: any) {
+      if (!res.headersSent) {
+        return structuredError(res, 502, 'UPSTREAM_UNAVAILABLE', 'Gagal mengambil hasil dari mesin render. Coba lagi sebentar lagi.')
+      }
+      return res.destroy()
     }
   }
+  if (refreshed.result_url) return res.redirect(302, refreshed.result_url)
   return structuredError(res, 409, 'RESULT_NOT_READY', 'Hasil belum siap diunduh.', { task_id: refreshed.id, status: refreshed.status })
 })
 

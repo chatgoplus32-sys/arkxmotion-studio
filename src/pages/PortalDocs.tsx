@@ -137,6 +137,7 @@ export default function PortalDocsPage() {
             <code> aspect_ratio</code> 9:16 atau 16:9, <code>prompt</code> opsional maks 2500 karakter.
             Saldo dipotong sekali saat task diterima; respons 202 berisi <code>task_id</code>.
             Kirim header <code>Idempotency-Key</code> unik per pesanan agar retry tidak memotong dua kali.
+            Permintaan ulang dengan key yang sama mengembalikan task yang sama dengan <code>idempotent_replay: true</code> tanpa potongan kedua.
           </p>
           <Code>{`curl -X POST ${BASE}/api/v1/video/generate \\
   -H "Authorization: Bearer arkx-live-xxxxxxxx" \\
@@ -234,7 +235,7 @@ curl -X DELETE ${BASE}/api/v1/nexabot/voices/VOICE_ID \\
           <h2 className="mb-2 text-xl font-black">Status, Hasil & Unduh</h2>
           <p className="mb-3 text-muted-foreground">
             Polling status tiap 3–5 detik sampai <code>success</code> atau <code>failed</code>. Respons sukses berisi <code>download_url</code> bila ada file hasil dan <code>result</code> untuk data tambahan (mis. voice_id clone, timestamp ElevenLabs); <code>result_url</code> bisa kosong untuk fitur ARKX Nxbot, jadi unduh lewat endpoint download dengan API key yang sama.
-            Task yang gagal direfund otomatis ke saldo. Segera unduh dan simpan hasil di storage kamu sendiri.
+            Task yang gagal direfund otomatis ke saldo. Segera unduh dan simpan hasil di storage kamu sendiri. Untuk hasil ARKX Nxbot, selalu unduh lewat endpoint download ini: file dibersihkan dari watermark oleh server sebelum dikirim — <code>result_url</code> mentah bisa masih berwatermark.
           </p>
           <Code>{`# Status
 curl ${BASE}/api/v1/video/status/arkx_TASK_ID \\
@@ -261,6 +262,12 @@ curl -L ${BASE}/api/v1/video/download/arkx_TASK_ID \\
             <li><code>400 MODEL_NOT_AVAILABLE / VALIDATION_ERROR</code> — model/payload tidak valid, saldo tidak dipotong.</li>
             <li><code>429 RATE_LIMITED / CONCURRENCY_LIMIT / MODEL_BUSY</code> — tunggu lalu coba lagi.</li>
             <li><code>404 TASK_NOT_FOUND</code> — task bukan milik akunmu atau tidak ada.</li>
+            <li><code>409 TASK_PROCESSING / RESULT_NOT_READY</code> — hasil belum siap, polling lagi nanti.</li>
+            <li><code>422 TASK_FAILED</code> — generate gagal final (saldo sudah direfund bila sempat terpotong).</li>
+            <li><code>502 GENERATE_REJECTED / UPSTREAM_UNAVAILABLE</code> — mesin render menolak atau sedang tidak tersedia.</li>
+            <li><code>503 MODEL_UNAVAILABLE</code> — model atau daftar voice tidak tersedia; saldo tidak dipotong.</li>
+            <li><code>403 VOICE_NOT_ALLOWED</code> — <code>speaker_id</code> bukan voice preset atau clone milik akunmu.</li>
+            <li>Submit yang tidak terkonfirmasi membalas <b>202</b> dengan <code>code: SUBMIT_AMBIGUOUS</code> — task tetap <code>processing</code>, polling status; bila akhirnya gagal/basi, saldo direfund otomatis.</li>
           </ul>
         </section>
 

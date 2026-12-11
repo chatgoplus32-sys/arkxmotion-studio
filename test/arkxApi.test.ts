@@ -292,7 +292,7 @@ test('katalog: portal/docs/API satu sumber, semua fitur NexaBot + harga + paket'
   })
   assert.deepEqual(catalogue.data.nexabotUnlimitedPackage, { price: 25000, days: 7, scope: 'nexabot' })
   const omni = catalogue.data.models.find((m: any) => m.id === 'omni_flash')
-  assert.equal(omni.category, 'NexaBot Video')
+  assert.equal(omni.category, 'ARKX Nxbot Video')
   assert.deepEqual(omni.modes, ['t2v', 'sfv', 'i2v', 'r2v', 'extend'])
   // Portal & docs membaca endpoint katalog yang sama, bukan harga hardcode.
   for (const file of ['src/pages/Portal.tsx', 'src/pages/PortalDocs.tsx', 'src/pages/PortalDashboard.tsx']) {
@@ -1272,4 +1272,14 @@ test('reaper: task paket Rp0 basi gagal dan slot bebas, tepat sekali', async () 
   const row = db.prepare('SELECT status, refunded FROM arkx_api_task WHERE id = ?').get(staleId)
   assert.equal(row.status, 'failed')
   assert.equal(reapStaleArkxApiTasks({ partnerId }).reaped, 0)
+})
+
+test('segel: download reseller Nxbot dibersihkan watermark; docs memuat kode error aktual', () => {
+  const route = fs.readFileSync(new URL('../server/routes/arkxApi.ts', import.meta.url), 'utf8')
+  assert.match(route, /cleanVideoIfVideo/, 'download ARKX Nxbot harus melewati pembersih watermark')
+  assert.match(route, /bacaBodyTerbatasArk/, 'download dibaca terbuffer dengan batas ukuran')
+  const docs = fs.readFileSync(new URL('../src/pages/PortalDocs.tsx', import.meta.url), 'utf8')
+  for (const needle of ['TASK_PROCESSING', 'TASK_FAILED', 'MODEL_UNAVAILABLE', 'SUBMIT_AMBIGUOUS', 'VOICE_NOT_ALLOWED', 'idempotent_replay']) {
+    assert.ok(docs.includes(needle), `docs kehilangan kode: ${needle}`)
+  }
 })
