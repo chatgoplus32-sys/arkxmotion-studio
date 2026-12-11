@@ -50,8 +50,8 @@ test('secret decryption reports key mismatch clearly', () => {
 test('sync import restores groups', async () => {
   const a = await createMaamAccount(1, { provider: 'hark', alias: 'A' })
   await createMaamGroup(1, { name: 'G', memberAccountIds: [a.id] })
-  const bundle = await exportMaamBundle(1, 'rahasia')
-  const res = await importMaamBundle(2, bundle.bytes, 'rahasia')
+  const bundle = await exportMaamBundle(1, 'rahasia-kuat-123')
+  const res = await importMaamBundle(2, bundle.bytes, 'rahasia-kuat-123')
   assert.equal(res.groups, 1)
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM maam_groups WHERE user_id = 2').get() as { n: number }).n, 1)
 })

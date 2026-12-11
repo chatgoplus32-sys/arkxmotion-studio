@@ -25,7 +25,10 @@ export async function exportMaamBundle(
   passphrase: string,
   _options?: { includeProxy?: boolean },
 ): Promise<{ filename: string; bytes: Buffer; accountCount: number }> {
-  if (String(passphrase).length < 4) throw new Error('Passphrase minimal 4 karakter')
+  // Bundle berisi ciphertext secret semua akun — passphrase pendek (dulu
+  // minimal 4) bisa di-brute-force offline. Import tetap menerima passphrase
+  // berapa pun panjangnya supaya bundle lama tetap bisa dibuka.
+  if (String(passphrase).length < 12) throw new Error('Passphrase minimal 12 karakter')
   const payload: BundlePayload = {
     accounts: db.prepare('SELECT * FROM maam_accounts WHERE user_id = ?').all(userId) as Record<string, unknown>[],
     secrets: db.prepare('SELECT account_id, kind, ciphertext, iv, auth_tag, fingerprint, key_fp FROM maam_secrets WHERE user_id = ?')
@@ -85,11 +88,21 @@ export async function importMaamBundle(
   } catch {
     throw new Error('Passphrase salah atau bundle rusak')
   }
+  // Struktur payload harus array — bundle asing/rusak ditolak sebelum tulis DB.
+  for (const key of ['accounts', 'secrets', 'groups', 'messages'] as const) {
+    if (!Array.isArray((payload as any)[key])) throw new Error('Bundle tidak valid')
+  }
+  if (payload.accounts.length > 200 || payload.secrets.length > 2000 || payload.groups.length > 200) {
+    throw new Error('Bundle tidak valid')
+  }
 
   const conflicts: string[] = []
   const groupIdMap = new Map<number, number>()
   let accounts = 0
   db.transaction(() => {
+    // Batas yang sama dengan createMaamAccount (100/user) — import bundle
+    // tidak boleh menjadi jalan pintas menembus batas itu.
+    let totalAkun = (db.prepare('SELECT COUNT(*) AS n FROM maam_accounts WHERE user_id = ?').get(userId) as { n: number }).n
     for (const a of payload.accounts) {
       const uuid = String(a.uuid || '')
       if (uuid && db.prepare('SELECT 1 FROM maam_accounts WHERE user_id = ? AND uuid = ?').get(userId, uuid)) {
@@ -116,6 +129,8 @@ export async function importMaamBundle(
       )
       const newId = Number(result.lastInsertRowid)
       accounts++
+      totalAkun++
+      if (totalAkun > 100) throw new Error('ACCOUNT_LIMIT')
       for (const s of payload.secrets.filter((x) => Number(x.account_id) === Number(a.id))) {
         db.prepare(
           `INSERT INTO maam_secrets (user_id, account_id, kind, ciphertext, iv, auth_tag, fingerprint, key_fp)

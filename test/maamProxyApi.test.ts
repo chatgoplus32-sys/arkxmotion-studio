@@ -86,6 +86,24 @@ test('hapus pool: node ikut terhapus, akun jadi direct, user lain tidak bisa', a
   assert.equal((await api(1, 'DELETE', `/api/maam/proxy/pools/${poolId}`)).status, 404)
 })
 
+test('MAAM_ENABLED=0: /state jujur false dan endpoint data 503 (bukan selalu aktif)', async () => {
+  process.env.MAAM_ENABLED = '0'
+  try {
+    const state = await api(1, 'GET', '/api/maam/state')
+    assert.equal(state.status, 200)
+    assert.equal(state.body.enabled, false)
+    assert.deepEqual(state.body.accounts, [])
+    const pools = await api(1, 'GET', '/api/maam/proxy/pools')
+    assert.equal(pools.status, 503)
+    assert.equal(pools.body.code, 'MAAM_DISABLED')
+    const rpc = await api(1, 'POST', '/api/maam/get_manager_state', {})
+    assert.equal(rpc.status, 503)
+    assert.equal(rpc.body.code, 'MAAM_DISABLED')
+  } finally {
+    process.env.MAAM_ENABLED = '1'
+  }
+})
+
 test('RPC delete_proxy_pool menghapus pool milik sendiri', async () => {
   const p = await api(1, 'POST', '/api/maam/proxy/pools', { name: 'PoolRpc' })
   assert.equal(p.status, 201)

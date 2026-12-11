@@ -30,11 +30,29 @@ test.after(() => {
 })
 
 test('bundle roundtrip, wrong passphrase, size cap', async () => {
-  const bundle = await exportMaamBundle(1, 'rahasia')
+  const bundle = await exportMaamBundle(1, 'rahasia-kuat-123')
   assert.match(bundle.filename, /arkxmotion-maam-.*\.maam/)
-  const res = await importMaamBundle(2, bundle.bytes, 'rahasia')
+  const res = await importMaamBundle(2, bundle.bytes, 'rahasia-kuat-123')
   assert.equal(res.accounts, 1)
   assert.deepEqual(res.conflicts, [])
   await assert.rejects(() => importMaamBundle(2, bundle.bytes, 'salah'), /passphrase/i)
-  await assert.rejects(() => importMaamBundle(2, Buffer.alloc(17 * 1024 * 1024), 'rahasia'), /16 MB|ukuran/i)
+  await assert.rejects(() => importMaamBundle(2, Buffer.alloc(17 * 1024 * 1024), 'rahasia-kuat-123'), /16 MB|ukuran/i)
+})
+
+test('export passphrase pendek ditolak; import menghormati batas 100 akun/user', async () => {
+  await assert.rejects(() => exportMaamBundle(1, 'pendek'), /12 karakter/)
+  // User 2 saat ini punya 1 akun hasil roundtrip di atas — isi sampai 99.
+  const ada = (db.prepare('SELECT COUNT(*) n FROM maam_accounts WHERE user_id = 2').get() as { n: number }).n
+  const ins = db.prepare('INSERT INTO maam_accounts (user_id, provider_id, alias, uuid) VALUES (2, ?, ?, ?)')
+  for (let i = ada; i < 99; i++) ins.run('hark', `Filler${i}`, `uuid-filler-${i}`)
+  // Akun BARU di user 1 (uuid belum ada di user 2) supaya import benar-benar
+  // menyisipkan akun baru dan menembus batas — bukan konflik UUID lama.
+  db.prepare('INSERT INTO maam_accounts (user_id, provider_id, alias, uuid) VALUES (1, ?, ?, ?)')
+    .run('hark', 'Baru', 'uuid-sync-baru')
+  // Isi satu lagi supaya total user 2 tepat 100 sebelum import.
+  ins.run('hark', 'Filler100', 'uuid-filler-100')
+  const bundle = await exportMaamBundle(1, 'rahasia-kuat-123')
+  await assert.rejects(() => importMaamBundle(2, bundle.bytes, 'rahasia-kuat-123'), /ACCOUNT_LIMIT/)
+  const total = (db.prepare('SELECT COUNT(*) n FROM maam_accounts WHERE user_id = 2').get() as { n: number }).n
+  assert.equal(total, 100)
 })

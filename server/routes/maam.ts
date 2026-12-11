@@ -42,6 +42,7 @@ import {
   proxyUrlHasCredentials,
 } from '../lib/maamCrypto.js'
 import { hapusMaamProxyPool } from '../lib/maamProxy.js'
+import { maamEnabled } from '../lib/maamConfig.js'
 
 export interface MaamProviderInfo {
   id: string
@@ -652,6 +653,9 @@ export function dispatchMaamCommand(
 const router = Router()
 
 router.post('/:cmd', authenticateToken, requireMaamPro, (req: AuthRequest, res: Response) => {
+  if (!maamEnabled()) {
+    return res.status(503).json({ error: 'Fitur Multi-Agent belum aktif di server', code: 'MAAM_DISABLED' })
+  }
   const userId = req.user?.id
   if (!userId) return res.status(401).json({ error: 'Access token required' })
   const body = (req.body ?? {}) as Record<string, unknown>

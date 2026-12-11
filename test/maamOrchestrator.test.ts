@@ -16,7 +16,7 @@ const db = (await import('../server/db.ts')).default
 const { ensureMaamTables } = await import('../server/lib/maamDb.ts')
 const { createMaamAccount } = await import('../server/lib/maamAccounts.ts')
 const { appendMaamMessage, createMaamGroup, listMaamGroupMessages } = await import('../server/lib/maamGroups.ts')
-const { startGroupRun, subscribeRun } = await import('../server/lib/maamOrchestrator.ts')
+const { startGroupRun, subscribeRun, resolveMaamApproval } = await import('../server/lib/maamOrchestrator.ts')
 
 after(() => {
   db.close()
@@ -194,6 +194,101 @@ test('subscribeRun memutar ulang event yang terlewat dengan nomor urut', async (
   assert.ok(seqs.length >= 2)
   assert.deepEqual(seqs, [...seqs].sort((x, y) => x - y))
   assert.equal(new Set(seqs).size, seqs.length)
+})
+
+test('parallel dibatasi batch: maksimum 3 anggota jalan bersamaan', async () => {
+  const ids: number[] = []
+  for (let i = 0; i < 5; i++) {
+    ids.push((await createMaamAccount(1, { provider: 'hark', alias: `Batch${i}` })).id)
+  }
+  const g = await createMaamGroup(1, { name: 'GBatch', memberAccountIds: ids, workflow: 'parallel' })
+  let aktif = 0
+  let maksAktif = 0
+  let selesai = 0
+  const deps: OrchestratorDeps = {
+    protocolFor: () => ({
+      async status() { return { auth: 'authenticated' as const } },
+      async *send() {
+        aktif++
+        maksAktif = Math.max(maksAktif, aktif)
+        await new Promise((r) => setTimeout(r, 30))
+        aktif--
+        selesai++
+        yield { type: 'text' as const, text: 'ok', at: Date.now() }
+        yield { type: 'done' as const, at: Date.now() }
+      },
+      async resolveApproval() {},
+      async logout() {},
+    }),
+    getCredentials: async () => ({}),
+    appendMessage: async () => 1,
+  }
+  const { runId } = await startGroupRun(1, g.id, 'halo batch', { deps })
+  await waitDone(runId)
+  assert.equal(selesai, 5)
+  assert.ok(maksAktif <= 3, `bersamaan maks ${maksAktif} melebihi batas 3`)
+  assert.ok(maksAktif >= 2, 'batch tetap benar-benar paralel')
+})
+
+test('run timeout: stream provider menggantung berakhir error, bukan running selamanya', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'Hang' })
+  const g = await createMaamGroup(1, { name: 'GHang', memberAccountIds: [a1.id], workflow: 'parallel' })
+  const deps: OrchestratorDeps = {
+    protocolFor: () => ({
+      async status() { return { auth: 'authenticated' as const } },
+      async *send() {
+        await new Promise(() => { /* tidak pernah selesai */ })
+        yield { type: 'text' as const, text: 'tidak sampai', at: Date.now() }
+      },
+      async resolveApproval() {},
+      async logout() {},
+    }),
+    getCredentials: async () => ({}),
+    appendMessage: async () => 1,
+  }
+  const { runId } = await startGroupRun(1, g.id, 'halo hang', { deps, runTimeoutMs: 80 })
+  await waitDone(runId)
+  const row = db.prepare('SELECT status FROM maam_group_runs WHERE group_id = ? ORDER BY id DESC LIMIT 1')
+    .get(g.id) as { status: string }
+  assert.equal(row.status, 'error')
+})
+
+test('approval: resolveApproval upstream gagal tidak menggantung turn', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'Appr' })
+  const g = await createMaamGroup(1, { name: 'GAppr', memberAccountIds: [a1.id], workflow: 'parallel' })
+  let panggilanSend = 0
+  const deps: OrchestratorDeps = {
+    protocolFor: () => ({
+      async status() { return { auth: 'authenticated' as const } },
+      async *send() {
+        panggilanSend++
+        if (panggilanSend === 1) {
+          yield { type: 'approval' as const, approvalId: 'ap-1', text: 'setuju?', at: Date.now() }
+          return
+        }
+        yield { type: 'text' as const, text: 'lanjut sesudah approval', at: Date.now() }
+        yield { type: 'done' as const, at: Date.now() }
+      },
+      async resolveApproval() { throw new Error('upstream menolak resolve') },
+      async logout() {},
+    }),
+    getCredentials: async () => ({}),
+    appendMessage: async () => 1,
+  }
+  const { runId } = await startGroupRun(1, g.id, 'butuh approval', { deps })
+  const selesaiPromise = waitDone(runId)
+  // Tunggu event approval muncul lalu jawab — resolve upstream sengaja gagal.
+  await new Promise<void>((resolve) => {
+    const off = subscribeRun(runId, (e: MaamEvent) => {
+      if (e.type === 'approval') { off(); resolve() }
+    }, 1)
+  })
+  await resolveMaamApproval(1, runId, 'ap-1', 'approve')
+  await Promise.race([
+    selesaiPromise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('run menggantung setelah approval gagal')), 3000)),
+  ])
+  assert.equal(panggilanSend, 2, 'turn lanjut ke ronde berikutnya meski resolve upstream gagal')
 })
 
 test('a2a relay never exceeds maxRelayHops', async () => {

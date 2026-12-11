@@ -45,10 +45,10 @@ test('sync API requires passphrase and returns honest cloud flag', async () => {
   assert.equal((await api('POST', '/api/maam/sync/export', {})).status, 400)
   const info = await api('GET', '/api/maam/sync/info')
   assert.equal(info.body.cloudSync, false)
-  const exported = await api('POST', '/api/maam/sync/export', { passphrase: 'rahasia' })
+  const exported = await api('POST', '/api/maam/sync/export', { passphrase: 'rahasia-kuat-123' })
   assert.equal(exported.status, 200)
   const imported = await api('POST', '/api/maam/sync/import', {
-    passphrase: 'rahasia',
+    passphrase: 'rahasia-kuat-123',
     bundle: exported.body.bundle,
   })
   assert.equal(imported.status, 200)

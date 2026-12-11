@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from 'express'
+import { Router, type NextFunction, type Request, type Response } from 'express'
 import { authenticateToken, type AuthRequest } from '../middleware/auth.js'
 import { requireMaamPro } from './maam.js'
 import {
@@ -41,6 +41,7 @@ import {
 } from '../lib/maamAttachments.js'
 import type { MaamAccount } from '../lib/maamTypes.js'
 import { fingerprintMaamSecret } from '../lib/maamCrypto.js'
+import { maamEnabled } from '../lib/maamConfig.js'
 import { UploadError } from '../lib/uploadGuards.js'
 import db from '../db.js'
 
@@ -115,6 +116,7 @@ function ownedCheck(userId: number, accountId: number): void {
 
 /** Callback tidak memakai Bearer: identitas dibuktikan oleh state yang disimpan server. */
 router.get('/oauth/:provider/callback', async (req: Request, res: Response) => {
+  if (!maamEnabled()) return res.status(503).send('Fitur Multi-Agent belum aktif di server')
   try {
     const provider = String(req.params.provider || '')
     const state = String(req.query.state || '')
@@ -160,8 +162,20 @@ function userId(req: AuthRequest): number {
 
 router.get('/state', async (req: AuthRequest, res: Response) => {
   try {
+    // Satu-satunya endpoint yang menjawab saat fitur nonaktif (UI menampilkan
+    // panel "belum aktif" dari flag ini) — sisanya digerbang di bawah.
+    if (!maamEnabled()) return res.json({ enabled: false, accounts: [] })
     res.json({ enabled: true, accounts: await listMaamAccounts(userId(req)) })
   } catch (e) { fail(res, e) }
+})
+
+// Gerbang MAAM_ENABLED untuk semua endpoint data berikutnya: tanpa flag ini
+// fitur tidak bisa dimatikan dari server (dulu enabled selalu true).
+router.use((_req: Request, res: Response, next: NextFunction) => {
+  if (!maamEnabled()) {
+    return res.status(503).json({ error: 'Fitur Multi-Agent belum aktif di server', code: 'MAAM_DISABLED' })
+  }
+  next()
 })
 
 router.get('/accounts', async (req: AuthRequest, res: Response) => {
@@ -511,7 +525,11 @@ router.get('/groups/:id/export.md', (req: AuthRequest, res: Response) => {
   try {
     const uid = userId(req)
     const groupId = Number(req.params.id)
-    ownedCheck(uid, groupId)
+    // Kepemilikan GRUP (bukan akun — ownedCheck memeriksa maam_accounts dan
+    // dulu dipakai di sini dengan id grup: export hanya lolos bila kebetulan
+    // ada akun dengan id yang sama).
+    const grp = db.prepare('SELECT id FROM maam_groups WHERE id = ? AND user_id = ?').get(groupId, uid)
+    if (!grp) throw new Error('not found')
     const rows = db.prepare(
       `SELECT role, text, created_at FROM maam_messages
        WHERE user_id = ? AND group_id = ? ORDER BY id ASC`,
@@ -642,7 +660,7 @@ router.get('/sync/info', (_req: AuthRequest, res: Response) => {
 router.post('/sync/export', async (req: AuthRequest, res: Response) => {
   try {
     const passphrase = String(req.body?.passphrase || '')
-    if (passphrase.length < 4) return res.status(400).json({ error: 'Passphrase minimal 4 karakter' })
+    if (passphrase.length < 12) return res.status(400).json({ error: 'Passphrase minimal 12 karakter' })
     const bundle = await exportMaamBundle(userId(req), passphrase, { includeProxy: !!req.body?.includeProxy })
     res.json({
       filename: bundle.filename,

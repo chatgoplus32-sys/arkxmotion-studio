@@ -9,6 +9,7 @@ import jwt from 'jsonwebtoken'
 const DB_PATH = path.join(os.tmpdir(), `arkxmotion-maam-capture-${process.pid}-${Date.now()}.db`)
 process.env.ARKXMOTION_DB_PATH = DB_PATH
 process.env.JWT_SECRET = 'test-maam-capture'
+process.env.MAAM_ENABLED = '1'
 process.env.MAAM_ENCRYPTION_KEY = 'ab'.repeat(32)
 
 const db = (await import('../server/db.js')).default

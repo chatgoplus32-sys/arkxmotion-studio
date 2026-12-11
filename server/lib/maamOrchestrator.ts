@@ -28,6 +28,8 @@ export interface GroupRunOptions {
   attachments?: OrchestratorAttachment[]
   /** Target satu anggota saja (chip @anggota) — abaikan workflow, tetap tercatat di riwayat grup. */
   targetAccountId?: number
+  /** Override batas waktu total run (test). Default RUN_TIMEOUT_MS. */
+  runTimeoutMs?: number
 }
 
 function withAttachments(prompt: string, attachments?: { name: string; url: string }[]): string {
@@ -158,6 +160,28 @@ interface PendingApproval {
 const pendingApprovals = new Map<string, PendingApproval>()
 /** Batas menunggu keputusan approval dari pengguna sebelum ditolak otomatis. */
 export const APPROVAL_TIMEOUT_MS = 5 * 60_000
+/** Batas total satu run (direct/grup) — stream provider yang menggantung
+ *  tidak boleh menahan run selamanya. */
+export const RUN_TIMEOUT_MS = 10 * 60_000
+/** Anggota yang boleh jalan bersamaan pada workflow parallel — sisanya
+ *  bergiliran per batch supaya satu grup besar tidak menembaki semua akun
+ *  provider sekaligus. */
+export const MAKS_PARALLEL_ANGGOTA = 3
+
+/** Balap janji melawan tenggat; hasil janji yang telat datang diabaikan
+ *  pemanggil (append dijaga cek tenggat), bukan membatalkan stream-nya. */
+export async function denganBatasWaktu<T>(janji: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const batas = new Promise<never>((_, reject) => {
+    // Sengaja ref'd: timer inilah yang menjamin run menggantung tetap selesai.
+    timer = setTimeout(() => reject(new Error('Batas waktu run habis')), Math.max(0, ms))
+  })
+  try {
+    return await Promise.race([janji, batas])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
 
 function memberPrompt(prompt: string, account: MaamAccount, member?: { role: string; instructions: string }): string {
   const role = (member?.role || account.role || '').trim()
@@ -303,6 +327,11 @@ export async function startGroupRun(
   const workflow = options.workflow || group.workflow
   const maxHops = Math.max(1, Math.min(3, options.maxRelayHops ?? group.max_relay_hops))
   const append = deps.appendMessage || appendMaamMessage
+  const tenggat = Date.now() + (options.runTimeoutMs ?? RUN_TIMEOUT_MS)
+  const cekTenggat = () => {
+    if (Date.now() > tenggat) throw new Error('Batas waktu run habis — stream provider tidak selesai tepat waktu')
+  }
+  const turnTerbatas = (janji: Promise<string>) => denganBatasWaktu(janji, Math.max(0, tenggat - Date.now()))
 
   const fullPrompt = withAttachments(prompt, options.attachments)
   setImmediate(async () => {
@@ -318,19 +347,29 @@ export async function startGroupRun(
         : allMembers
       if (workflow === 'route') {
         for (const m of routeMembers(prompt, members)) {
-          const out = await memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments)
+          cekTenggat()
+          const out = await turnTerbatas(memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments))
+          cekTenggat()
           if (out) await append(userId, groupId, m.account.id, 'agent', out)
         }
       } else if (workflow === 'parallel') {
-        await Promise.all(members.map(async (m) => {
-          const out = await memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments)
-          if (out) await append(userId, groupId, m.account.id, 'agent', out)
-        }))
+        // Batch MAKS_PARALLEL_ANGGOTA — grup besar tidak lagi menembaki
+        // semua akun provider dalam satu Promise.all raksasa.
+        for (let i = 0; i < members.length; i += MAKS_PARALLEL_ANGGOTA) {
+          cekTenggat()
+          await Promise.all(members.slice(i, i + MAKS_PARALLEL_ANGGOTA).map(async (m) => {
+            const out = await turnTerbatas(memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments))
+            cekTenggat()
+            if (out) await append(userId, groupId, m.account.id, 'agent', out)
+          }))
+        }
       } else {
         let current = fullPrompt
         const count = workflow === 'a2a_relay' ? Math.min(maxHops, members.length) : members.length
         for (let i = 0; i < count; i++) {
-          const out = await memberTurn(userId, members[i]!.account, current, deps, runId, members[i], options.attachments)
+          cekTenggat()
+          const out = await turnTerbatas(memberTurn(userId, members[i]!.account, current, deps, runId, members[i], options.attachments))
+          cekTenggat()
           if (out) {
             await append(userId, groupId, members[i]!.account.id, 'agent', out)
             current = `${fullPrompt}\n\nKonteks sebelumnya:\n${out}`
@@ -356,6 +395,7 @@ export async function startDirectRun(
   accountId: number,
   prompt: string,
   attachments?: OrchestratorAttachment[],
+  options?: { runTimeoutMs?: number; deps?: OrchestratorDeps },
 ): Promise<{ runId: string }> {
   const account = accountOf(userId, accountId)
   const runId = randomUUID()
@@ -364,7 +404,10 @@ export async function startDirectRun(
   setImmediate(async () => {
     try {
       await appendMaamMessage(userId, null, accountId, 'user', fullPrompt)
-      const out = await memberTurn(userId, account, fullPrompt, {}, runId, undefined, attachments)
+      const out = await denganBatasWaktu(
+        memberTurn(userId, account, fullPrompt, options?.deps || {}, runId, undefined, attachments),
+        options?.runTimeoutMs ?? RUN_TIMEOUT_MS,
+      )
       if (out) await appendMaamMessage(userId, null, accountId, 'agent', out)
     } catch (e) {
       emit(runId, { type: 'error', text: e instanceof Error ? e.message.slice(0, 160) : 'Error', at: Date.now() })
@@ -387,6 +430,14 @@ export async function resolveMaamApproval(
   const pending = pendingApprovals.get(key)
   if (!pending) throw new Error('not found')
   pendingApprovals.delete(key)
-  await pending.protocol.resolveApproval(pending.account, pending.creds, approvalId, decision)
-  pending.resolve(decision)
+  // Keputusan lokal SELALU diteruskan ke memberTurn yang menunggu — dulu
+  // resolveApproval upstream yang gagal membuat turn menggantung sampai
+  // timeout approval 5 menit. Kegagalan upstream hanya dicatat.
+  try {
+    await pending.protocol.resolveApproval(pending.account, pending.creds, approvalId, decision)
+  } catch (e) {
+    console.warn('[maam] resolve approval upstream gagal:', (e as Error)?.message || e)
+  } finally {
+    pending.resolve(decision)
+  }
 }

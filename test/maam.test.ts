@@ -15,6 +15,7 @@ import {
 } from '../server/lib/maamCrypto.ts'
 
 process.env.JWT_SECRET = 'maam-test-jwt-secret'
+process.env.MAAM_ENABLED = '1'
 process.env.MAAM_ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
 
 const app = express()
