@@ -234,7 +234,7 @@ async function prosesExact(
     ...(info.width % 2 || info.height % 2
       ? ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2']
       : []),
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', 'superfast', '-crf', '17', '-pix_fmt', 'yuv420p',
     ...(info.hasAudio ? ['-c:a', 'copy'] : []),
     '-shortest', outFile,
   )
@@ -301,7 +301,7 @@ async function prosesBlurRegion(
     '-filter_complex', filter,
     '-map', '[v]',
     ...(info.hasAudio ? ['-map', '0:a?'] : []),
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '17', '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', 'superfast', '-crf', '17', '-pix_fmt', 'yuv420p',
     ...(info.hasAudio ? ['-c:a', 'copy'] : []),
     outFile,
   ]

@@ -93,15 +93,30 @@ import { isAdminUser } from './nexabotChargeTicket.js'
 
 /** Jeda antar poll status ARKX Nxbot (frontend memakai backoff 3-15 detik). */
 export const BULK_JEDA_POLL_MS = 15_000
+
+/**
+ * Jeda poll adaptif: video pendek sering selesai jauh di bawah 1 menit,
+ * jadi menunggu 15 detik penuh setelah job selesai hanya menambah jeda
+ * mati rata-rata ~7 detik per video. Awal poll tiap 5 detik (45 detik
+ * pertama), lalu 10 detik, lalu jeda dasar — beban ke upstream tetap kecil
+ * karena yang dicek hanya status job sendiri.
+ */
+export function jedaPollBulkBerikutnya(msBerlalu: number, jedaDasar: number = BULK_JEDA_POLL_MS): number {
+  if (msBerlalu < 45_000) return Math.min(5_000, jedaDasar)
+  if (msBerlalu < 150_000) return Math.min(10_000, jedaDasar)
+  return jedaDasar
+}
 /** Batas poll satu varian — sama dengan polling frontend (20 menit). */
 export const BULK_MAKS_POLL_MS = 20 * 60 * 1000
 /** Batas menunggu lane ARKX Nxbot bebas per varian (pre-check + retry submit
  *  MODEL_BUSY digabung). Sesudah ini varian digagalkan + refund — lane yang
  *  macet tidak boleh menahan slot konkurensi selamanya. */
 export const BULK_MAKS_TUNGGU_LANE_MS = 10 * 60 * 1000
-/** Unduhan video bersamaan — tiap video ditahan penuh di memori (maks
- *  200 MB); 10 unduhan berbarengan bisa ~2 GB di VPS 10 GB. */
-export const BULK_MAKS_UNDUH_BERSAMAAN = 2
+/** Unduhan + pembersihan video bersamaan — tiap video ditahan penuh di
+ *  memori (maks 200 MB) plus satu proses FFmpeg. 3 bersamaan tetap jauh di
+ *  bawah anggaran VPS 10 GB, dan tidak lagi jadi titik sempit saat 4 lane
+ *  cookie selesai hampir bersamaan. */
+export const BULK_MAKS_UNDUH_BERSAMAAN = 3
 /** Batas umur satu run sebelum dihentikan paksa. */
 export const BULK_MAKS_RUN_MS = 12 * 60 * 60 * 1000
 /** Jeda tick worker yang mengecek run aktif. */
@@ -924,7 +939,7 @@ export async function prosesSatuVarianBulk(
       return 'gagal'
     }
     sentuhBulkRun(runId)
-    await deps.tidur(deps.jedaPollMs)
+    await deps.tidur(jedaPollBulkBerikutnya(Date.now() - mulaiPoll, deps.jedaPollMs))
   }
 }
 

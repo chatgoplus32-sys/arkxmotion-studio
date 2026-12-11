@@ -17,6 +17,8 @@ import {
   durasiVideoAffiliate,
   buatDepsDefault,
   buatSemaphore,
+  jedaPollBulkBerikutnya,
+  BULK_JEDA_POLL_MS,
   BulkRunAktifError,
   type BulkDeps,
   type BulkRunRow,
@@ -594,6 +596,17 @@ test('bulk session-cookie only: akun API-key saja TIDAK dipakai sebagai fallback
   } finally {
     db.prepare("DELETE FROM app_settings WHERE key = 'nexabot_master_accounts'").run()
   }
+})
+
+test('jedaPollBulkBerikutnya: cepat di awal, lalu kembali ke jeda dasar', () => {
+  assert.equal(jedaPollBulkBerikutnya(0), 5_000)
+  assert.equal(jedaPollBulkBerikutnya(44_000), 5_000)
+  assert.equal(jedaPollBulkBerikutnya(45_000), 10_000)
+  assert.equal(jedaPollBulkBerikutnya(149_000), 10_000)
+  assert.equal(jedaPollBulkBerikutnya(150_000), BULK_JEDA_POLL_MS)
+  // Jeda dasar dari deps (mis. stub test 0) tidak pernah dinaikkan.
+  assert.equal(jedaPollBulkBerikutnya(0, 0), 0)
+  assert.equal(jedaPollBulkBerikutnya(60_000, 3_000), 3_000)
 })
 
 test('buatSemaphore: pemegang bersamaan tidak pernah melebihi batas', async () => {
