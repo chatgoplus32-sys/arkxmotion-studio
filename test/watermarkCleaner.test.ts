@@ -232,6 +232,19 @@ test('route relay /save memakai cleanVideoIfVideo di simpanHasilJob (jalur ARKX 
   assert.ok(route.includes("router.post('/veo/save/:id'"), 'endpoint /veo/save ada')
 })
 
+test('ImageToVideo: jalur fallback unduh-blob dibersihkan SEBELUM upload CDN', () => {
+  const src = fs.readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
+  const fb = src.indexOf('fallback unduh + unggah')
+  assert.ok(fb >= 0, 'jalur fallback unduh ditemukan')
+  const setelah = src.slice(fb)
+  const idxBersih = setelah.indexOf('autoRemoveWatermarkFromVideo')
+  const idxUpload = setelah.indexOf('uploadBlobToCdn(blob')
+  assert.ok(idxBersih >= 0, 'fallback membersihkan watermark')
+  assert.ok(idxUpload > idxBersih, 'pembersihan terjadi sebelum upload CDN')
+  // Jalur utama tetap lewat relay save server (sudah dibersihkan di server).
+  assert.ok(src.includes('saveNexabotResult(jobId, auth, hasilName'), 'jalur utama Animasi via saveNexabotResult')
+})
+
 test('cleanVideoWatermark: input rusak menghasilkan buffer asli (applied=false), bukan throw', async () => {
   const sampah = Buffer.from('ini bukan video mp4 sama sekali')
   const hasil = await cleanVideoWatermark(sampah)

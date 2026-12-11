@@ -3209,10 +3209,32 @@ export default function ImageToVideoPage() {
                 if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'ARKX Nxbot download gagal')
 
                 let finalUrl = dl.url
-                if (dl.url.startsWith('blob:')) {
+                {
+                  // Fallback ini sebelumnya mengupload file mentah apa adanya —
+                  // satu-satunya jalur ARKX Nxbot yang masih berwatermark.
+                  // Samakan dengan jalur utama (dan bulk Affiliate): bersihkan
+                  // dulu di browser (tangga yang sama dengan tombol hapus
+                  // watermark manual), baru upload. Gagal bersih -> tetap
+                  // upload video asli + log, bukan menggagalkan hasil.
                   try {
-                    const blobRes = await fetch(dl.url)
-                    const blob = await blobRes.blob()
+                    let blob: Blob = dl.url.startsWith('blob:')
+                      ? await (await fetch(dl.url)).blob()
+                      : await fetchItemVideo(dl.url)
+                    try {
+                      setStatus((s) => ({ ...s, text: 'Membersihkan watermark...', pct: 92 }))
+                      const { autoRemoveWatermarkFromVideo } = await import('@/lib/auto-watermark')
+                      const bersih = await autoRemoveWatermarkFromVideo(
+                        new File([blob], hasilName, { type: blob.type || 'video/mp4' }),
+                        {
+                          onProgress: (stage) => setStatus((s) => ({ ...s, text: stage, pct: 92 })),
+                          onNotice: (message, tone) => addLog(message, tone === 'warning' ? 'warn' : 'info', 'nexabot'),
+                        },
+                      )
+                      blob = bersih.blob
+                      addLog(`[3/3] 🧽 Watermark dibersihkan (${cleanupPathLabel(bersih.via)}, ${bersih.frames} frame)`, 'success', 'nexabot')
+                    } catch (e: any) {
+                      addLog(`[3/3] ⚠️ Pembersihan watermark gagal (${e?.message || e}) — video asli diupload`, 'warn', 'nexabot')
+                    }
                     const { uploadBlobToCdn } = await import('@/lib/cdn')
                     const up = await uploadBlobToCdn(blob, hasilName, (pct) => {
                       setStatus((s) => ({ ...s, text: `Upload CDN ${pct}%...`, pct: 90 + Math.round(pct / 10) }))
