@@ -9,7 +9,7 @@ import {
   SML_MODELS,
 } from '../../shared/pricing.js'
 import { providerUnitCharge } from '../lib/providerPricing.js'
-import { keyEligibility } from '../lib/providerMasterKey.js'
+import { keyEligibility, isAdminUser } from '../lib/providerMasterKey.js'
 import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
 import { canClientRefund } from '../lib/refundGuard.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
@@ -105,19 +105,23 @@ router.post('/deduct', authenticateToken, (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Model ARKX SML tidak tersedia (hanya model Ready yang didukung)' })
     }
     const units = Math.max(1, Math.min(50, Math.floor(Number(req.body?.quantity) || 1)))
-    const cost = providerUnitCharge('sml', model) * units
+    // Admin memakai akun server tanpa potongan (sama seperti provider lain).
+    const admin = isAdminUser(userId)
+    const cost = admin ? 0 : providerUnitCharge('sml', model) * units
     ensureBalance(walletUserId)
-    const deducted = db.prepare(
-      'UPDATE sml_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND balance >= ?',
-    ).run(cost, walletUserId, cost)
-    if (deducted.changes === 0) {
-      const balance = ensureBalance(walletUserId)
-      return res.status(400).json({ error: 'Saldo ARKX SML tidak cukup', balance, required: cost })
+    if (!admin) {
+      const deducted = db.prepare(
+        'UPDATE sml_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND balance >= ?',
+      ).run(cost, walletUserId, cost)
+      if (deducted.changes === 0) {
+        const balance = ensureBalance(walletUserId)
+        return res.status(400).json({ error: 'Saldo ARKX SML tidak cukup', balance, required: cost })
+      }
     }
     const insert = db.prepare(
       'INSERT INTO sml_usage (user_id, model, cost, units, batch_id, status) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(walletUserId, model, cost, units, String(req.body?.batch_id || ''), 'used')
-    res.json({ balance: ensureBalance(walletUserId), deducted: cost, usage_id: Number(insert.lastInsertRowid) })
+    res.json({ balance: ensureBalance(walletUserId), deducted: cost, usage_id: Number(insert.lastInsertRowid), admin })
   } catch (error) {
     console.error('ARKX SML deduct error:', error)
     res.status(500).json({ error: 'Internal server error' })
