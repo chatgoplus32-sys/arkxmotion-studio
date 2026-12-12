@@ -404,8 +404,9 @@ export default function DashboardPage() {
       )}
 
       {/* ============ MAIN GRID ============ */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 xl:grid-cols-4">
-        <div className="space-y-5 lg:col-span-2 xl:col-span-3">
+      <div className="flex flex-col">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 xl:grid-cols-4 max-lg:contents">
+        <div className="space-y-5 lg:col-span-2 xl:col-span-3 max-lg:order-1">
 
           {/* QUICK GENERATE */}
           <Card variant="bordered" className="panel overflow-hidden bg-surface">
@@ -560,7 +561,7 @@ export default function DashboardPage() {
         </div>
 
         {/* ============ RIGHT RAIL ============ */}
-        <aside className="space-y-5">
+        <aside className="space-y-5 max-lg:order-3">
           {/* Paket Saya */}
           <div className="panel relative overflow-hidden rounded-3xl border-violet/30 bg-gradient-to-br from-violet/20 via-surface to-primary/10 p-5 shadow-[0_24px_70px_-44px_rgba(139,92,246,0.9)]">
             <div className="pointer-events-none absolute -right-8 -top-10 h-36 w-36 rounded-full bg-violet/25 blur-2xl" />
@@ -647,7 +648,8 @@ export default function DashboardPage() {
         </aside>
       </div>
 
-      {/* ============ STATS ROW ============ */}
+      {/* ============ STATS ROW (di HP naik sebelum rail kanan) ============ */}
+      <div className="max-lg:order-2 max-lg:mt-5">
       {genStats === null ? (
         <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
           {[1, 2, 3, 4].map(i => <div key={i} className="panel h-[110px] animate-pulse sm:h-[92px]" />)}
@@ -692,6 +694,8 @@ export default function DashboardPage() {
       )}
 
 
+      </div>
+      </div>
       {/* Request Fitur — masukan ketik member, masuk ke Notifikasi admin */}
       {featureOpen && (
         <div

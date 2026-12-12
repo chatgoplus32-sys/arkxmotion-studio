@@ -95,3 +95,15 @@ test('audit ulang bar: search ikon-saja di HP, spacer safe-area, toast offset, d
   const dash = baca7('../src/pages/Dashboard.tsx')
   assert.ok(dash.includes('belum terhubung'), 'ringkasan status HP lengkap')
 })
+
+test('sisa audit: urutan statistik HP, judul tablet lg, label portal, cap badge aktivitas', () => {
+  const baca8 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+  const dash = baca8('../src/pages/Dashboard.tsx')
+  assert.ok(dash.includes('max-lg:contents') && dash.includes('max-lg:order-2'), 'statistik naik sebelum rail di HP via order')
+  assert.ok(dash.includes('max-lg:order-3'), 'rail kanan tetap terakhir di HP')
+  assert.ok(baca8('../src/components/layout/Header.tsx').includes('hidden min-w-0 flex-1 lg:block'), 'judul header tampil >=lg (tidak terhimpit di tablet)')
+  const portal = baca8('../src/pages/PortalDashboard.tsx')
+  assert.ok(portal.includes('data-label="Periode"') && portal.includes('data-label="Status"'), 'label kolom portal lengkap')
+  assert.ok(baca8('../src/components/ui/NotificationPanel.tsx').includes("localNotifs.length > 99 ? '99+'"), 'badge Aktivitas di-cap 99+')
+  assert.ok(baca8('../src/components/layout/Sidebar.tsx').includes('min-h-16'), 'brand mini tidak meluber')
+})

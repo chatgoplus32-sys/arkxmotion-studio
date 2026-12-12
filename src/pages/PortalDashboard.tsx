@@ -346,11 +346,11 @@ export default function PortalDashboardPage() {
                         ['30 hari terakhir', me.usageSummary.last30Days],
                       ] as const).map(([label, w]) => (
                         <tr key={label} className="border-t border-border">
-                          <td className="p-2 font-medium">{label}</td>
-                          <td className="p-2">{w.tasks}</td>
-                          <td className="p-2">{w.success}</td>
-                          <td className="p-2">{w.failed}</td>
-                          <td className="p-2">{formatRp(w.spend)}</td>
+                          <td data-label="Periode" className="p-2 font-medium">{label}</td>
+                          <td data-label="Task" className="p-2">{w.tasks}</td>
+                          <td data-label="Sukses" className="p-2">{w.success}</td>
+                          <td data-label="Gagal" className="p-2">{w.failed}</td>
+                          <td data-label="Belanja" className="p-2">{formatRp(w.spend)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -503,17 +503,17 @@ export default function PortalDashboardPage() {
                   <tbody>
                     {me.tasks.map((t) => (
                       <tr key={t.task_id} className="border-t border-border">
-                        <td className="max-w-[180px] truncate p-2"><code className="text-xs">{t.task_id}</code></td>
-                        <td className="p-2">{t.model}</td>
-                        <td className="p-2">
+                        <td data-label="Task" className="max-w-[180px] truncate p-2"><code className="text-xs">{t.task_id}</code></td>
+                        <td data-label="Model" className="p-2">{t.model}</td>
+                        <td data-label="Status" className="p-2">
                           <Badge variant={t.status === 'success' ? 'success' : t.status === 'failed' ? 'destructive' : 'warning'}>{t.status}</Badge>
                           {t.refunded && <span className="ml-1 text-xs text-muted-foreground">refund</span>}
                           {t.package_covered && <span className="ml-1 text-xs text-emerald-500">paket unlimited</span>}
                           {t.status === 'success' && <Button size="sm" variant="outline" className="ml-2" loading={downloadingTaskId === t.task_id} disabled={downloadingTaskId !== null} onClick={() => void unduhTask(t)}>Unduh bersih</Button>}
                           {typeof t.result?.voice_id === 'string' && <span className="ml-2 text-xs text-muted-foreground">voice_id: {t.result.voice_id}</span>}
                         </td>
-                        <td className="p-2">{formatRp(t.charge_amount)}</td>
-                        <td className="p-2 text-muted-foreground">{new Date(t.created_at).toLocaleString('id-ID')}</td>
+                        <td data-label="Biaya" className="p-2">{formatRp(t.charge_amount)}</td>
+                        <td data-label="Waktu" className="p-2 text-muted-foreground">{new Date(t.created_at).toLocaleString('id-ID')}</td>
                       </tr>
                     ))}
                     {me.tasks.length === 0 && <tr><td className="p-2 text-muted-foreground" colSpan={5}>Belum ada generate lewat API.</td></tr>}

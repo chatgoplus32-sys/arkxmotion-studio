@@ -369,7 +369,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
       )}
     >
       {/* Brand + toggle mode mini */}
-      <div className={cn('relative flex h-16 shrink-0 items-center border-b border-border/70 px-4', mini && 'justify-center px-2')}>
+      <div className={cn('relative flex min-h-16 shrink-0 items-center border-b border-border/70 px-4 py-1', mini && 'justify-center px-2')}>
         {mini ? (
           <div className="flex w-full flex-col items-center gap-1">
             <img src="/favicon-64.png" alt="ARKXMotion" className="h-7 w-7 object-contain" />

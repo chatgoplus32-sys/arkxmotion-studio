@@ -235,7 +235,7 @@ export function NotificationPanel() {
               Aktivitas
               {localNotifs.length > 0 && (
                 <span className="ml-1.5 inline-flex items-center justify-center h-4 min-w-[16px] px-1 rounded-full bg-muted text-[11px] font-bold text-muted-foreground">
-                  {localNotifs.length}
+                  {localNotifs.length > 99 ? '99+' : localNotifs.length}
                 </span>
               )}
               {activeTab === 'local' && <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-primary" />}

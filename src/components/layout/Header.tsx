@@ -47,8 +47,8 @@ export function Header({ title, section, subtitle, actions, collapsed, onToggleS
         {title ? (
           <>
             {/* Di HP judul tetap berada di PageHeader halaman masing-masing. */}
-            <div className="flex-1 md:hidden" />
-            <div className="hidden min-w-0 flex-1 md:block">
+            <div className="flex-1 lg:hidden" />
+            <div className="hidden min-w-0 flex-1 lg:block">
               <nav aria-label="Breadcrumb" className="mb-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
                 <span>ARKXMOTION</span>
                 {section && <><ChevronRight className="h-3 w-3" aria-hidden /><span>{section}</span></>}
