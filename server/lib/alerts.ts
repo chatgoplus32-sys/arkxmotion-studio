@@ -13,6 +13,10 @@
 import { isMaamEncryptionConfigured } from './maamCrypto.js'
 
 const WEBHOOK_URL = process.env.ALERT_WEBHOOK_URL || ''
+// Telegram Bot API langsung (jalur utama notifikasi pembayaran):
+// TELEGRAM_BOT_TOKEN dari @BotFather + TELEGRAM_CHAT_ID chat admin/group tujuan.
+const TELEGRAM_BOT_TOKEN = () => (process.env.TELEGRAM_BOT_TOKEN || '').trim()
+const TELEGRAM_CHAT_ID = () => (process.env.TELEGRAM_CHAT_ID || process.env.ALERT_TELEGRAM_CHAT_ID || '').trim()
 const SERVER_NAME = process.env.SERVER_NAME || 'arkxmotion-studio'
 
 // Cooldown: don't spam same alert within 5 minutes
@@ -21,6 +25,29 @@ const COOLDOWN_MS = 5 * 60 * 1000
 
 // ── Send alert ────────────────────────────────────────────────
 async function sendAlert(title: string, message: string, level: 'error' | 'warn' | 'info' = 'error') {
+  // Prioritas 1: Telegram Bot API langsung ke chat admin.
+  const botToken = TELEGRAM_BOT_TOKEN()
+  const chatId = TELEGRAM_CHAT_ID()
+  if (botToken && chatId) {
+    const emoji = level === 'error' ? '🔴' : level === 'warn' ? '🟡' : '🟢'
+    try {
+      const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: `${emoji} ${title}\n\n${message}\n\nServer: ${SERVER_NAME}`,
+          disable_web_page_preview: true,
+        }),
+        signal: AbortSignal.timeout(10000),
+      })
+      if (!res.ok) console.error('[alert] Telegram Bot API gagal:', res.status, (await res.text()).slice(0, 200))
+      return
+    } catch (err: any) {
+      console.error('[alert] Telegram Bot API error:', err.message)
+      // jatuh ke webhook di bawah bila terpasang
+    }
+  }
   if (!WEBHOOK_URL) {
     console.log(`[alert:${level}] ${title}: ${message}`)
     return

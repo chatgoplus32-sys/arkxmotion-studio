@@ -24,6 +24,7 @@
 import db from '../db.js'
 import QRCode from 'qrcode'
 import { approveTopupRef, logPaymentVerify, QRIS_TABLES } from './qrisPayment.js'
+import { alertInfo } from './alerts.js'
 
 const baseUrl = () => (process.env.VELIANPAY_BASE_URL || 'https://velianpay.my.id').replace(/\/+$/, '')
 const apiKey = () => (process.env.VELIANPAY_API_KEY || '').trim()
@@ -198,6 +199,13 @@ async function createPaygatemePayment(opts: {
       action: 'payment_created',
       detail: `PayGateMe ${paymentId} reference ${reference} → QRIS ${qrisImage ? 'tersedia' : 'kosong'}`,
     })
+    alertInfo('🧾 Pembayaran Baru di Web (menunggu bayar)', {
+      jenis: String(QRIS_TABLES.find((x) => x.table === opts.refTable)?.label || opts.refTable),
+      id: String(opts.refId),
+      nominal: `Rp ${Math.round(payable).toLocaleString('id-ID')}`,
+      user_id: String(opts.userId),
+      gateway: 'PayGateMe',
+    })
     return { checkout_url: checkout, payable_amount: payable, unique_code: code, qris_image: qrisImage }
   } catch (e: any) {
     console.warn('[paygateme] create error:', e?.message)
@@ -274,6 +282,13 @@ export async function createVelianpayPayment(opts: {
       amount: payable,
       action: 'payment_created',
       detail: `reference ${reference} → checkout ${checkout ? 'tersedia' : 'kosong'}`,
+    })
+    alertInfo('🧾 Pembayaran Baru di Web (menunggu bayar)', {
+      jenis: String(QRIS_TABLES.find((x) => x.table === opts.refTable)?.label || opts.refTable),
+      id: String(opts.refId),
+      nominal: `Rp ${Math.round(payable).toLocaleString('id-ID')}`,
+      user_id: String(opts.userId),
+      gateway: 'VelianPay',
     })
     return { checkout_url: checkout, payable_amount: payable, unique_code: code, qris_image: qrisImage }
   } catch (e: any) {

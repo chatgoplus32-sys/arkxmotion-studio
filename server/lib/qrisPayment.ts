@@ -265,6 +265,31 @@ function handleRow(
   paid: number,
   ref: IncomingRef,
 ): { action: string; table?: string; id?: number; detail: string } {
+  const hasil = handleRowJenis(t, row, paid, ref)
+  // SATU notifikasi Telegram untuk SEMUA pembayaran lunas (topup wallet,
+  // portal, unlimited, join/upgrade Pro, add-on, token bank, provider
+  // manual) — terpusat di sini supaya tidak ada jalur yang lupa memberi
+  // tahu admin.
+  if (hasil.action === 'auto_approved' || hasil.action === 'auto_activated') {
+    alertInfo('💰 Pembayaran Masuk — ARKXMOTION STUDIO', {
+      jenis: t.label,
+      id: String(hasil.id ?? row.id),
+      nominal: `Rp ${Math.round(paid).toLocaleString('id-ID')}`,
+      user_id: String(row.user_id ?? '-'),
+      sumber: ref.source || 'gateway',
+      status: hasil.action === 'auto_activated' ? 'LUNAS — paket/akun aktif otomatis' : 'LUNAS — saldo dikredit otomatis',
+      detail: hasil.detail,
+    })
+  }
+  return hasil
+}
+
+function handleRowJenis(
+  t: QrisTable,
+  row: PendingRow,
+  paid: number,
+  ref: IncomingRef,
+): { action: string; table?: string; id?: number; detail: string } {
   // Member → akun langsung Pro; Upgrade Pro → plan Pro. Keduanya kirim email
   // + notifikasi sendiri, jadi lewat wrapper di bawah (bukan approveManual).
   if (t.table === 'membership_payments') {
@@ -318,12 +343,6 @@ function activateUnlimitedRef(
     'admins',
     null,
   )
-  alertInfo('Paket Unlimited aktif otomatis', {
-    tabel: t.table,
-    id: String(row.id),
-    paket: act.name,
-    aktif_sampai: act.expires_at || '-',
-  })
   logPaymentVerify({
     source: ref.source || 'email',
     refTable: t.table,
@@ -359,12 +378,6 @@ function activateClipperRef(
     'admins',
     null,
   )
-  alertInfo('Paket Unlimited Clipper aktif otomatis', {
-    tabel: t.table,
-    id: String(row.id),
-    paket: act.name,
-    aktif_sampai: act.expires_at || '-',
-  })
   logPaymentVerify({
     source: ref.source || 'email',
     refTable: t.table,
@@ -478,12 +491,6 @@ function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: Incomin
     'admins',
     null,
   )
-  alertInfo('Pembayaran QRIS masuk (auto-verified)', {
-    tabel: t.table,
-    id: String(row.id),
-    nominal: `Rp ${paid.toLocaleString('id-ID')}`,
-    user_id: String(row.user_id),
-  })
 
   logPaymentVerify({
     source: ref.source || 'email',
@@ -528,12 +535,6 @@ function approveManual(t: QrisTable, row: PendingRow, paid: number, ref: Incomin
     'admins',
     null,
   )
-  alertInfo('Pembayaran manual auto-approved', {
-    tabel: t.table,
-    id: String(row.id),
-    nominal: `Rp ${paid.toLocaleString('id-ID')}`,
-    user_id: String(row.user_id),
-  })
 
   logPaymentVerify({
     source: ref.source || 'email',
