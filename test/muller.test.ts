@@ -51,6 +51,9 @@ test('segel: relay tetap ke host Muller, kunci tidak disimpan, admin pakai kunci
   assert.ok(!/console\.log/.test(relay), 'relay tidak boleh mencatat apa pun (kunci)')
   assert.match(relay, /muller_master_api_key/)
   assert.match(relay, /isAdminUser/)
+  // Bukan menu sidebar: diakses dari kartu provider di Image to Video.
   const sidebar = fs.readFileSync('src/components/layout/Sidebar.tsx', 'utf8')
-  assert.ok(sidebar.includes("'/generate/muller'"))
+  assert.ok(!sidebar.includes("'/generate/muller'"), 'Muller tidak boleh jadi menu sidebar sendiri')
+  const i2v = fs.readFileSync('src/pages/ImageToVideo.tsx', 'utf8')
+  assert.ok(i2v.includes("to=\"/generate/muller\""), 'kartu Muller harus ada di Image to Video')
 })
