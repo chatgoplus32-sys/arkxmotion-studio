@@ -234,6 +234,18 @@ export default function ImageToVideoPage() {
   const [gallerySearch, setGallerySearch] = useState('')
   const [showPreview, setShowPreview] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
+  const [ctaTerlihat, setCtaTerlihat] = useState(true)
+  const ctaUtamaRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = ctaUtamaRef.current
+    if (!el) return
+    const obs = new IntersectionObserver(
+      (entries) => setCtaTerlihat(entries[0]?.isIntersecting ?? true),
+      { threshold: 0.15 },
+    )
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [])
   const [status, setStatus] = useState({ show: false, text: '', pct: 0, time: '' })
   const [compressDialog, setCompressDialog] = useState<{ msg: string; pct?: number } | null>(null)
   const [generating, setGenerating] = useState(() => getActiveTasks().filter((t) => t.page === 'image-to-video').length > 0)
@@ -4706,7 +4718,7 @@ export default function ImageToVideoPage() {
               />
             </div>
 
-            <div className="flex items-center gap-3 mt-4 flex-wrap">
+            <div ref={ctaUtamaRef} className="flex items-center gap-3 mt-4 flex-wrap">
               <Button
                 onClick={() => setShowPreview(true)}
                 disabled={(provider !== 'dirghi' && !prompt.trim()) || generating || posbotUnresolved || dirghiUnresolved}
@@ -5085,7 +5097,9 @@ export default function ImageToVideoPage() {
         )}
       </Section>
 
-      {/* B3: bilah aksi lengket HP — tombol utama + biaya selalu terlihat */}
+      {/* B3: bilah aksi lengket HP — hanya muncul setelah tombol utama di
+          form lewat dari layar, supaya tidak menimpa konten di bagian atas */}
+      {!ctaTerlihat && (
       <div className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-40 border-t border-border bg-background/95 px-4 pb-3 pt-3 backdrop-blur-xl lg:bottom-0 lg:hidden">
         <div className="flex items-center gap-3">
           <div className="min-w-0 flex-1">
@@ -5102,6 +5116,7 @@ export default function ImageToVideoPage() {
           </Button>
         </div>
       </div>
+      )}
       <div className="h-[140px] lg:hidden" aria-hidden />
 
     </PageContent>

@@ -61,6 +61,7 @@ test('bilah Buat Video ITV di atas bottom-nav + Hapus Semua di Hasil', () => {
   const baca4 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
   const itv = baca4('../src/pages/ImageToVideo.tsx')
   assert.ok(itv.includes('bottom-[calc(56px+env(safe-area-inset-bottom))]'), 'CTA lengket duduk di atas navigasi bawah HP')
+  assert.ok(itv.includes('ctaTerlihat') && itv.includes('IntersectionObserver'), 'CTA lengket hanya muncul setelah tombol utama lewat layar')
   const assets = baca4('../src/pages/Assets.tsx')
   assert.ok(assets.includes('Hapus Semua'), 'tombol Hapus Semua ada di Hasil')
   assert.ok(assets.includes('hapusSemuaFiltered'), 'handler hapus semua ada')
