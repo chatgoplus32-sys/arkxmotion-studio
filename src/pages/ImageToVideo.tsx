@@ -233,6 +233,7 @@ export default function ImageToVideoPage() {
   const [galleryFilter, setGalleryFilter] = useState<string>('all')
   const [gallerySearch, setGallerySearch] = useState('')
   const [showPreview, setShowPreview] = useState(false)
+  const [showAdvanced, setShowAdvanced] = useState(false)
   const [status, setStatus] = useState({ show: false, text: '', pct: 0, time: '' })
   const [compressDialog, setCompressDialog] = useState<{ msg: string; pct?: number } | null>(null)
   const [generating, setGenerating] = useState(() => getActiveTasks().filter((t) => t.page === 'image-to-video').length > 0)
@@ -1227,7 +1228,7 @@ export default function ImageToVideoPage() {
 
       batchId = submitData.batchId
       addLog(`[3/4] ✅ Task created ✓ batchId=${batchId}`, 'success', 'createpulse')
-      setStatus((s) => ({ ...s, text: `Processing... (batch: ${batchId.slice(0, 8)}...)`, pct: 40 }))
+      setStatus((s) => ({ ...s, text: `Sedang membuat… (batch: ${batchId.slice(0, 8)}…)`, pct: 40 }))
 
       addLog(`[4/4] ⏳ Polling for result...`, 'info', 'createpulse')
       const maxPolls = 300
@@ -1678,7 +1679,7 @@ export default function ImageToVideoPage() {
              activeTaskId = taskId
 
              addLog(`[3/3] ⏳ Polling for result...`, 'info', 'roboneo')
-             setStatus((s) => ({ ...s, text: 'Processing...', pct: 25 }))
+             setStatus((s) => ({ ...s, text: 'Sedang membuat…', pct: 25 }))
              const videoUrl = await pollRoboneoI2V(
                apiKey, taskId, roomId,
                (status, pct) => {
@@ -2472,7 +2473,7 @@ export default function ImageToVideoPage() {
             } catch { /* keep original */ }
 
             addLog(`[2/2] ✅ Job submitted ✓`, 'success', 'firefly')
-            setStatus((s) => ({ ...s, text: 'Processing...', pct: 40 }))
+            setStatus((s) => ({ ...s, text: 'Sedang membuat…', pct: 40 }))
 
             addLog(`⏳ Polling for result...`, 'info', 'firefly')
             const fireflyPollFetch = () => fetch('/api/public/firefly', {
@@ -2664,7 +2665,7 @@ export default function ImageToVideoPage() {
             activeTaskId = taskId
 
             addLog(`[3/3] ⏳ Polling for result...`, 'info', 'galleri5')
-            setStatus((s) => ({ ...s, text: 'Processing...', pct: 25 }))
+            setStatus((s) => ({ ...s, text: 'Sedang membuat…', pct: 25 }))
 
             let videoUrl: string
             if (/^https?:\/\//i.test(taskId)) {
@@ -3377,7 +3378,7 @@ export default function ImageToVideoPage() {
             activeTaskId = taskId
 
             addLog(`[3/3] ⏳ Polling for result...`, 'info', 'runninghub')
-            setStatus((s) => ({ ...s, text: 'Processing...', pct: 25 }))
+            setStatus((s) => ({ ...s, text: 'Sedang membuat…', pct: 25 }))
 
             const videoUrl = await pollRunningHubTask(taskId, (status, pct) => {
               addLog(`⏳ RH ${status} (${pct}%)`, 'debug', 'runninghub')
@@ -3464,7 +3465,7 @@ export default function ImageToVideoPage() {
             activeTaskId = taskId
 
             addLog(`[3/3] ⏳ Polling for result...`, 'info', 'runninghub')
-            setStatus((s) => ({ ...s, text: 'Processing...', pct: 25 }))
+            setStatus((s) => ({ ...s, text: 'Sedang membuat…', pct: 25 }))
 
             const videoUrl = await pollRunningHubTask(taskId, (status, pct) => {
               addLog(`⏳ RH ${status} (${pct}%)`, 'debug', 'runninghub')
@@ -3550,7 +3551,7 @@ export default function ImageToVideoPage() {
             activeTaskId = taskId
 
             addLog(`[3/3] ⏳ Polling for result...`, 'info', 'runninghub')
-            setStatus((s) => ({ ...s, text: 'Processing...', pct: 25 }))
+            setStatus((s) => ({ ...s, text: 'Sedang membuat…', pct: 25 }))
 
             const videoUrl = await pollRunningHubTask(taskId, (status, pct) => {
               addLog(`⏳ RH ${status} (${pct}%)`, 'debug', 'runninghub')
@@ -3700,7 +3701,7 @@ export default function ImageToVideoPage() {
           }
         }
        addLog(`❌ Error: ${err.message}`, 'error', provider)
-       addToast(`Generate gagal: ${err.message}`, 'error')
+       addToast(`Video belum berhasil dibuat — ${err.message}. Coba lagi, atau hubungi admin bila terus berulang.`, 'error')
        if (logId) logGenerationFailed(logId, err.message, Date.now() - startTime)
        if (['roboneo', 'framia', 'createpulse'].includes(provider)) {
          addLog('⚠️ Credit mungkin sudah terpotong oleh server provider. Hubungi provider untuk refund jika gagal.', 'warn', provider)
@@ -4082,7 +4083,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isDirghi ? (
               <Section
-                title="🖼️ Media Input ARKX Drghi"
+                title="Media Input ARKX Drghi"
                 sub={`${dirghiModeSpec?.label || 'Video'} · ${dirghiImageMax === 0 ? 'tanpa foto' : `${dirghiImageMin}-${dirghiImageMax} foto`}${dirghiVideoMax > 0 ? ` · ${dirghiVideoRequired ? '1' : `0-${dirghiVideoMax}`} video referensi` : ''} · saldo ${formatRp(dirghiWallet?.balance ?? 0)}`}
               >
                 {dirghiSpec && dirghiSpec.modes.length > 1 && (
@@ -4165,7 +4166,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isUniverseAi ? (
               <Section
-                title="🖼️ Media Input ARKX Studio"
+                title="Media Input ARKX Studio"
                 sub={`${universeAiParsed?.mode.label || 'Video'} · ${universeAiImageMax === 0 ? 'tanpa foto' : `${universeAiImageMin}-${universeAiImageMax} foto`}${universeAiVideoRequired ? ' · video wajib 1' : universeAiVideoOptional ? ' · video opsional maks 1' : ''}${universeAiAudioRequired ? ' · audio wajib 1' : universeAiAudioOptional ? ' · audio opsional maks 1' : ''} · saldo ${formatRp(universeAiWallet?.balance ?? 0)}`}
               >
                 {universeAiParsed && (
@@ -4294,7 +4295,7 @@ export default function ImageToVideoPage() {
             ) : isPosbot ? (
               /* ARKX PSbot: input mengikuti matriks mode model (T2V/I2V/SFV/F2F/R2V/V2V) */
               <Section
-                title="🖼️ Media Input ARKX PSbot"
+                title="Media Input ARKX PSbot"
                 sub={`Mode: ${posbotModeSummary(posbotSpec!)}${posbotImageMax > 0
                   ? ` · ${posbotImageMax === 1 ? '1 gambar' : `${posbotImageMin}-${posbotImageMax} gambar`}`
                   : ' · tanpa gambar'}${posbotVideoOk ? ` · video referensi ${posbotSpec?.videoOptional ? 'opsional' : 'wajib'}` : ''}`}
@@ -4374,7 +4375,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isNb ? (
               /* ARKX Nxbot: input mengikuti 4 jenis video-generator */
-              <Section title="🖼️ Gambar / Video Input" sub={
+              <Section title="Gambar / Video Input" sub={
                 isNbVeo ? (nbApiModel === 'veo_i2v' ? 'Veo 3.1 Image to Video — 1-3 gambar' : 'Veo 3.1 Text to Video — tanpa input media')
                 : isNbT2V ? 'Text to Video — tanpa input media'
                 : isNbSFV ? 'Start Frame to Video — 1 gambar wajib'
@@ -4444,7 +4445,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isSeavi ? (
               /* ARKX SV labs: gambar multi + video referensi mengikuti model */
-              <Section title="🖼️ Media Input" sub={`Gambar: ${seaviImageMax === 0 ? 'tidak dipakai' : seaviImageMax === 1 ? '1 (wajib)' : `${seaviSpec?.imageMin ?? 0}-${seaviImageMax} (sesuai model)`}${seaviVideoMode !== 'none' ? ' · Video referensi didukung' : ''}`}>
+              <Section title="Media Input" sub={`Gambar: ${seaviImageMax === 0 ? 'tidak dipakai' : seaviImageMax === 1 ? '1 (wajib)' : `${seaviSpec?.imageMin ?? 0}-${seaviImageMax} (sesuai model)`}${seaviVideoMode !== 'none' ? ' · Video referensi didukung' : ''}`}>
                 <input ref={inputRef} type="file" accept="image/*" multiple={(seaviImageMax ?? 0) > 1} hidden onChange={(e) => handleSeaviImagesChange(e.target.files)} />
                 {nbImageUrls.length > 0 ? (
                   <div className="grid grid-cols-3 gap-2">
@@ -4563,7 +4564,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : (
               /* Default UI for other providers */
-              <Section title="🖼️ Gambar / Video Input" sub="1 file (JPG / PNG / WEBP / MP4) — optional untuk text-to-video">
+              <Section title="Gambar / Video Input" sub="1 file (JPG / PNG / WEBP / MP4) — optional untuk text-to-video">
                 <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => handleFileChange(e.target.files)} />
                 {imgUrl ? (
                   <div className="relative aspect-[9/16] rounded-2xl overflow-hidden border border-border">
@@ -4608,7 +4609,12 @@ export default function ImageToVideoPage() {
             {/* Default Settings */}
             <div className="lg:col-span-2">
               <Section title="2 · Atur Video">
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <button type="button" onClick={() => setShowAdvanced((v) => !v)} aria-expanded={showAdvanced} className="mb-3 flex min-h-[44px] w-full flex-wrap items-center gap-2 rounded-xl border border-border bg-background/40 px-3 py-2 text-left text-xs transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  <span className="font-bold text-foreground">Pengaturan lanjutan</span>
+                  <span className="text-muted-foreground">{models.find((m) => m.value === model)?.label || 'model default'} · rasio {ratio}</span>
+                  <span className="ml-auto text-primary">{showAdvanced ? 'Sembunyikan' : 'Tampilkan'}</span>
+                </button>
+                <div className={`${showAdvanced ? 'grid' : 'hidden'} grid-cols-1 lg:grid-cols-2 gap-4`}>
                   <div>
                     <Label>Model AI ({PROVIDER_CONFIGS[provider].name})</Label>
                     <Select
@@ -4708,17 +4714,17 @@ export default function ImageToVideoPage() {
                 {generating ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Processing...
+                    Sedang membuat…
                   </>
                 ) : (
                   <>
                     <Rocket className="h-4 w-4" />
-                    Generate Video
+                    Buat Video
                   </>
                 )}
               </Button>
               <div className="text-xs text-muted-foreground">
-                Est. Cost: <b className="text-foreground font-mono">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' || provider === 'dirghi' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'runninghub' ? formatRp(rhCost) : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</b>
+                Perkiraan biaya: <b className="text-foreground font-mono">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' || provider === 'dirghi' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'runninghub' ? formatRp(rhCost) : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</b>
                 {provider !== 'createpulse' && <BalanceBadge provider={provider} required={totalCredits} />}
               </div>
               {!hasActiveKey && provider !== 'createpulse' && !pakaiKunciServer && (
@@ -4794,7 +4800,7 @@ export default function ImageToVideoPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm" onClick={() => setShowPreview(false)}>
           <div className="w-[min(480px,92%)] rounded-2xl border border-border bg-card shadow-2xl p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
-              <h3 className="font-display text-base font-semibold">🚀 Konfirmasi Generate</h3>
+              <h3 className="font-display text-base font-semibold">Konfirmasi Generate</h3>
               <button onClick={() => setShowPreview(false)} className="p-1 rounded-lg hover:bg-muted transition">
                 <X className="h-4 w-4" />
               </button>

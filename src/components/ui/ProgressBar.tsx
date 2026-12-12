@@ -26,6 +26,7 @@ function ProgressBar({ value, label, hint, className }: ProgressBarProps) {
       )}
       <div
         role="progressbar"
+        aria-label={label || 'Kemajuan proses'}
         aria-valuenow={indeterminate ? undefined : pct}
         aria-valuemin={0}
         aria-valuemax={100}

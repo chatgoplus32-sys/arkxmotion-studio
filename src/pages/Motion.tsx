@@ -2889,7 +2889,7 @@ export default function MotionPage() {
 
      } catch (genErr: any) {
       addLog(`Generation error: ${genErr.message}`, 'error')
-      addToast(`Generate gagal: ${genErr.message}`, 'error')
+      addToast(`Video belum berhasil dibuat — ${genErr.message}. Coba lagi, atau hubungi admin bila terus berulang.`, 'error')
       if (logId) logGenerationFailed(logId, genErr.message, Date.now() - startTime)
     } finally {
       if (ephemeralTaskId) removeActiveTask(ephemeralTaskId)
@@ -2998,7 +2998,7 @@ export default function MotionPage() {
           highlight="Control"
           desc="Kling Motion Control — transfer gerakan karakter dari video / gambar referensi."
         />
-        <EmptyState icon={<Video className="h-10 w-10" />} title="Pilih provider motion control" description="Tidak ada model yang tersedia untuk provider ini." />
+        <EmptyState icon={<Video className="h-10 w-10" />} title="Belum ada layanan yang bisa dipakai" description="Belum ada layanan video yang terhubung untuk akunmu. Hubungkan layanan AI atau isi saldo dulu, lalu kembali ke halaman ini." action={<div className="flex flex-wrap justify-center gap-2"><Link to="/providers"><Button size="sm">Hubungkan Layanan AI</Button></Link><Link to="/saldo"><Button size="sm" variant="outline">Cek Saldo Layanan</Button></Link></div>} />
       </PageContent>
     )
   }
@@ -3391,7 +3391,7 @@ export default function MotionPage() {
                 ) : (
                   <>
                     <Rocket className="h-4 w-4" />
-                    Generate Semua
+                    Buat Semua Video
                   </>
                 )}
               </Button>

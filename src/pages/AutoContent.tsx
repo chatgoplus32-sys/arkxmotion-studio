@@ -482,7 +482,7 @@ export default function AutoContentPage() {
       )}
 
       {/* ── 1. Pilih template ── */}
-      <Section title="1️⃣ Pilih Template" className="!p-6 mb-6">
+      <Section title="1. Pilih Template" className="!p-6 mb-6">
         <div className="flex flex-wrap gap-1.5 mb-4">
           {[{ id: 'all', name: 'Semua' }, ...AUTO_CONTENT_CATEGORIES].map((c) => (
             <button
@@ -543,7 +543,7 @@ export default function AutoContentPage() {
         <>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* ── 2. Isi konten ── */}
-            <Section title={`2️⃣ Isi Konten — ${template.name}`} className="!p-6">
+            <Section title={`2. Isi Konten — ${template.name}`} className="!p-6">
               <p className="text-[11px] text-muted-foreground mb-4">{template.description}</p>
 
               {fields.map((f) => (
@@ -626,7 +626,7 @@ export default function AutoContentPage() {
             </Section>
 
             {/* ── 3. Pengaturan ── */}
-            <Section title="3️⃣ Pengaturan Video" className="!p-6">
+            <Section title="3. Pengaturan Video" className="!p-6">
               <div className="grid grid-cols-3 gap-3 mb-4">
                 <div>
                   <Label className="mb-1 block">Rasio</Label>
