@@ -3009,8 +3009,16 @@ export default function MotionPage() {
         eyebrow="Generate"
         title="Motion"
         highlight="Control"
-        desc="Kling Motion Control — transfer gerakan karakter dari video / gambar referensi."
+        desc="Karakter di fotomu bergerak mengikuti gerakan di video referensi."
       />
+
+      <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai Motion Control">
+        <li><b className="text-foreground">1.</b> Siapkan foto karakter & video referensi gerakan</li>
+        <li aria-hidden="true">→</li>
+        <li><b className="text-foreground">2.</b> Klik <b className="text-foreground">Buat Video</b></li>
+        <li aria-hidden="true">→</li>
+        <li>Hasil muncul di <b className="text-foreground">Hasil Saya</b></li>
+      </ol>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Reference Slots */}

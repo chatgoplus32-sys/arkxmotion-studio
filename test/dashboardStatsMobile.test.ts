@@ -25,7 +25,7 @@ const DASHBOARD = readFileSync(path.join(ROOT, 'src/pages/Dashboard.tsx'), 'utf8
 // (mis. judul aktivitas atau provider) yang memang disengaja.
 function statsBlock(): string {
   const start = DASHBOARD.indexOf('STATS ROW')
-  const end = DASHBOARD.indexOf('MAIN GRID', start)
+  const end = DASHBOARD.indexOf('Request Fitur', start)
   assert.ok(start !== -1 && end !== -1, 'Blok STATS ROW tidak ditemukan di Dashboard.tsx')
   return DASHBOARD.slice(start, end)
 }

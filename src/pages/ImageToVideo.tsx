@@ -3761,8 +3761,17 @@ export default function ImageToVideoPage() {
         eyebrow="Generate"
         title="Image To"
         highlight="Video"
-        desc="1 gambar → pilih provider, model, aspek rasio, durasi, prompt → generate video."
+        desc="Ubah foto menjadi video. Unggah foto, tulis keinginanmu, lalu klik Buat Video."
       />
+
+      <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai Image to Video">
+        <li><b className="text-foreground">1.</b> Pilih layanan & unggah foto/video</li>
+        <li aria-hidden="true">→</li>
+        <li><b className="text-foreground">2.</b> Tulis deskripsi hasil yang kamu mau</li>
+        <li aria-hidden="true">→</li>
+        <li><b className="text-foreground">3.</b> Klik <b className="text-foreground">Buat Video</b></li>
+      </ol>
+
 
       {/* ARKX SML punya halaman sendiri (foto + video + audio referensi), tidak diduplikasi di sini. */}
       <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-3 py-2.5">

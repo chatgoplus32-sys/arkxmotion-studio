@@ -17,7 +17,7 @@ import {
   CheckCircle2, Gauge, ChevronRight,
   Play, Crown, Sparkles, Gift, Headphones, ArrowUpRight, Scissors,
   MessageCircle, ArrowUp, BookOpen, Shield,
-  Send, X, Lock
+  Send, X, Lock, Clapperboard, LayoutGrid, ChevronDown
 } from 'lucide-react'
 
 const STATUS_META: Record<string, { dot: string; label: string; text: string }> = {
@@ -154,6 +154,8 @@ const QUICK_TOOLS = [
   { label: 'Voice Over', desc: 'AI voice · podcast & karaoke', icon: <Headphones className="h-6 w-6" />, href: '/generate/voice-over', grad: 'from-primary to-violet' },
   { label: 'AI Upscaler', desc: 'Upscale & retouch foto', icon: <Wand2 className="h-6 w-6" />, href: '/generate/upscaler', grad: 'from-violet to-purple-400' },
   { label: 'Music Generator', desc: 'Buat musik dengan AI', icon: <Music className="h-6 w-6" />, href: '/generate/music-generator', grad: 'from-amber-500 to-warning' },
+  { label: 'Shorts Studio', desc: 'Video pendek vertikal', icon: <Clapperboard className="h-6 w-6" />, href: '/generate/shorts', grad: 'from-pink-500 to-rose-500' },
+  { label: 'Auto Content', desc: 'Konten terjadwal otomatis', icon: <LayoutGrid className="h-6 w-6" />, href: '/generate/auto-content', grad: 'from-teal-500 to-emerald-500' },
 ]
 
 function timeAgo(iso: string): string {
@@ -188,6 +190,7 @@ export default function DashboardPage() {
   const [healthLoading, setHealthLoading] = useState(true)
   const [healthAt, setHealthAt] = useState<number | null>(null)
   const addToast = useToastStore((s) => s.addToast)
+  const [detailOpen, setDetailOpen] = useState(false)
   const [featureOpen, setFeatureOpen] = useState(false)
   const [featureText, setFeatureText] = useState('')
   const [featureSending, setFeatureSending] = useState(false)
@@ -367,7 +370,7 @@ export default function DashboardPage() {
                 <BookOpen className="h-4 w-4 text-primary" /> Tutorial
               </button>
               <span className="ml-auto inline-flex items-center gap-2 text-[11px] font-semibold text-muted-foreground">
-                <Shield className="h-3.5 w-3.5 text-success" /> {healthLoading && !healthSummary.checked ? 'Memeriksa status provider…' : `${healthSummary.online}/${healthSummary.total} provider online`}
+                <Shield className="h-3.5 w-3.5 text-success" /> {healthLoading && !healthSummary.checked ? 'Memeriksa status provider…' : healthSummary.down > 0 ? `${healthSummary.online} layanan siap dipakai · ${healthSummary.down} sedang bermasalah` : `${healthSummary.online} layanan siap dipakai`}
               </span>
             </div>
           </div>
@@ -395,50 +398,6 @@ export default function DashboardPage() {
         </section>
       )}
 
-      {/* ============ STATS ROW ============ */}
-      {genStats === null ? (
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
-          {[1, 2, 3, 4].map(i => <div key={i} className="panel h-[110px] animate-pulse sm:h-[92px]" />)}
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
-          {[
-            { label: 'Kredit Terpakai', value: genStats.totalCredits || 0, icon: Coins, tone: 'text-warning', grad: 'from-warning/20 to-transparent' },
-            { label: 'Paket Aktif', value: planName, isText: true, icon: Crown, tone: 'text-violet', grad: 'from-violet/20 to-transparent' },
-            { label: 'Total Generate', value: genStats.totalGenerates || 0, icon: Video, tone: 'text-primary', grad: 'from-primary/20 to-transparent' },
-            { label: 'Tingkat Berhasil', value: genStats.successRate || 0, suffix: '%', icon: Target, tone: 'text-success', grad: 'from-success/20 to-transparent' },
-          ].map((c, i) => (
-            <div key={c.label} className={`panel group overflow-hidden p-3 transition duration-300 hover:-translate-y-0.5 hover:border-primary/30 sm:p-4`} style={{ animationDelay: `${i * 50}ms` }}>
-              <span className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${c.grad} opacity-70`} aria-hidden />
-              {/* Di layar HP kartu hanya ~174px lebar; layout horizontal lama
-                  (ikon 40px + gap + padding) menyisakan ~90px untuk teks,
-                  sehingga label "CREDITS TERPAKAI" dan nilai "Unlimited
-                  Member Pro" terpotong elipsis ("CREDITS T…", "Unlimited
-                  M…"). Di bawah sm isi kartu ditumpuk vertikal agar teks
-                  memakai lebar penuh kartu; mulai sm kembali horizontal
-                  seperti semula. Tanpa pemotongan elipsis: label/nilai yang
-                  panjang membungkus ke baris berikut, bukan hilang. */}
-              <div className="relative flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-background/50 sm:h-10 sm:w-10">
-                  <c.icon className={`h-4 w-4 ${c.tone}`} />
-                </span>
-                <span className="w-full min-w-0">
-                  <span className="eyebrow block">{c.label}</span>
-                  {/* Baris nilai setinggi minimal tetap (min-h-7) agar keempat
-                      kartu sejajar di desktop; min-h (bukan h) supaya nilai
-                      yang membungkus dua baris di HP tidak terpotong.
-                      Nilai teks (nama paket) memakai ukuran lebih kecil
-                      supaya muat satu baris. */}
-                  <span className={`mt-0.5 flex min-h-7 items-center break-words font-black leading-tight ${c.isText ? 'text-sm sm:text-[15px]' : 'text-xl'} ${c.tone}`}>
-                    {c.isText ? c.value : <><AnimatedCounter value={c.value as number} />{c.suffix || ''}</>}
-                  </span>
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
       {/* ============ MAIN GRID ============ */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <div className="space-y-5 lg:col-span-2">
@@ -455,7 +414,7 @@ export default function DashboardPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 {QUICK_TOOLS.map((tool) => (
                   <button key={tool.label} onClick={() => navigate(tool.href)} className="group relative overflow-hidden rounded-2xl border border-border bg-background/40 p-3 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-elevated/70 hover:shadow-[0_14px_36px_-20px_rgba(34,167,240,0.9)]">
                     <span className={`grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br ${tool.grad} text-white icon-glow transition-transform group-hover:scale-110`}>{tool.icon}</span>
@@ -507,7 +466,14 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
 
-          {/* STATS CHART + PROVIDER HEALTH */}
+          {/* Detail penggunaan (statistik + status layanan) — default tertutup */}
+          <button type="button" onClick={() => setDetailOpen((v) => !v)} aria-expanded={detailOpen} className="flex min-h-[44px] w-full items-center gap-2 rounded-2xl border border-border bg-surface px-4 py-2.5 text-left transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <BarChart3 className="h-4 w-4 text-primary" />
+            <span className="text-sm font-bold">Detail Penggunaan</span>
+            <span className="text-[11px] text-muted-foreground">statistik generate & status layanan</span>
+            <ChevronDown className={`ml-auto h-4 w-4 text-muted-foreground transition-transform ${detailOpen ? 'rotate-180' : ''}`} />
+          </button>
+          {detailOpen && (
           <div className="grid grid-cols-1 gap-5 md:grid-cols-5">
             <Card variant="bordered" className="panel overflow-hidden bg-surface md:col-span-2">
               <CardHeader className="pb-2">
@@ -551,7 +517,7 @@ export default function DashboardPage() {
                     <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="Online"><span className="h-2 w-2 rounded-full bg-success shadow-[0_0_6px_rgba(52,211,153,0.6)]" /><span className="font-bold text-success">{healthSummary.online}</span></span>
                     <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="Sibuk"><span className="h-2 w-2 rounded-full bg-warning" /><span className="font-bold text-warning">{healthSummary.busy}</span></span>
                     <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="Down"><span className="h-2 w-2 rounded-full bg-destructive" /><span className="font-bold text-destructive">{healthSummary.down}</span></span>
-                    <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="No key — provider tanpa API key"><span className="h-2 w-2 rounded-full bg-muted-foreground/50" /><span className="font-bold text-muted-foreground">{healthSummary.nokey}</span></span>
+                    <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="Belum terhubung"><span className="h-2 w-2 rounded-full bg-muted-foreground/50" /><span className="font-bold text-muted-foreground">{healthSummary.nokey}</span></span>
                     <button onClick={runHealth} disabled={healthLoading} className="grid h-9 w-9 place-items-center rounded-lg border border-border bg-background/50 transition hover:bg-elevated disabled:opacity-50" aria-label="Perbarui status provider" title="Perbarui status provider">
                       {healthLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                     </button>
@@ -573,8 +539,8 @@ export default function DashboardPage() {
                           {h?.creditsLabel && <span className="block truncate font-mono text-[8.5px] text-success/90">{h.creditsLabel}</span>}
                         </span>
                         <span className="flex shrink-0 items-center gap-1.5">
-                          {h ? <span className={`text-[9px] font-bold ${meta.text}`}>{meta.label}</span> : <span className="font-mono text-[9px] text-muted-foreground">{k.length > 0 ? `${active}/${k.length}` : 'no key'}</span>}
-                          <span className={`font-mono text-[9px] ${latencyColor}`}>{h?.latencyMs ?? '—'}ms</span>
+                          {h ? <span className={`text-[9px] font-bold ${meta.text}`}>{meta.label}</span> : <span className="font-mono text-[9px] text-muted-foreground">{k.length > 0 ? `${active}/${k.length}` : 'belum terhubung'}</span>}
+                          <span className={`sr-only`}>respons {h?.latencyMs ?? '-'} milidetik</span>
                           <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
                         </span>
                       </a>
@@ -584,6 +550,7 @@ export default function DashboardPage() {
               </CardContent>
             </Card>
           </div>
+          )}
         </div>
 
         {/* ============ RIGHT RAIL ============ */}
@@ -673,6 +640,51 @@ export default function DashboardPage() {
           </Card>
         </aside>
       </div>
+
+      {/* ============ STATS ROW ============ */}
+      {genStats === null ? (
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+          {[1, 2, 3, 4].map(i => <div key={i} className="panel h-[110px] animate-pulse sm:h-[92px]" />)}
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+          {[
+            { label: 'Kredit Terpakai', value: genStats.totalCredits || 0, icon: Coins, tone: 'text-warning', grad: 'from-warning/20 to-transparent' },
+            { label: 'Paket Aktif', value: planName, isText: true, icon: Crown, tone: 'text-violet', grad: 'from-violet/20 to-transparent' },
+            { label: 'Total Generate', value: genStats.totalGenerates || 0, icon: Video, tone: 'text-primary', grad: 'from-primary/20 to-transparent' },
+            { label: 'Tingkat Berhasil', value: genStats.successRate || 0, suffix: '%', icon: Target, tone: 'text-success', grad: 'from-success/20 to-transparent' },
+          ].map((c, i) => (
+            <div key={c.label} className={`panel group overflow-hidden p-3 transition duration-300 hover:-translate-y-0.5 hover:border-primary/30 sm:p-4`} style={{ animationDelay: `${i * 50}ms` }}>
+              <span className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${c.grad} opacity-70`} aria-hidden />
+              {/* Di layar HP kartu hanya ~174px lebar; layout horizontal lama
+                  (ikon 40px + gap + padding) menyisakan ~90px untuk teks,
+                  sehingga label "CREDITS TERPAKAI" dan nilai "Unlimited
+                  Member Pro" terpotong elipsis ("CREDITS T…", "Unlimited
+                  M…"). Di bawah sm isi kartu ditumpuk vertikal agar teks
+                  memakai lebar penuh kartu; mulai sm kembali horizontal
+                  seperti semula. Tanpa pemotongan elipsis: label/nilai yang
+                  panjang membungkus ke baris berikut, bukan hilang. */}
+              <div className="relative flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-background/50 sm:h-10 sm:w-10">
+                  <c.icon className={`h-4 w-4 ${c.tone}`} />
+                </span>
+                <span className="w-full min-w-0">
+                  <span className="eyebrow block">{c.label}</span>
+                  {/* Baris nilai setinggi minimal tetap (min-h-7) agar keempat
+                      kartu sejajar di desktop; min-h (bukan h) supaya nilai
+                      yang membungkus dua baris di HP tidak terpotong.
+                      Nilai teks (nama paket) memakai ukuran lebih kecil
+                      supaya muat satu baris. */}
+                  <span className={`mt-0.5 flex min-h-7 items-center break-words font-black leading-tight ${c.isText ? 'text-sm sm:text-[15px]' : 'text-xl'} ${c.tone}`}>
+                    {c.isText ? c.value : <><AnimatedCounter value={c.value as number} />{c.suffix || ''}</>}
+                  </span>
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
 
       {/* Request Fitur — masukan ketik member, masuk ke Notifikasi admin */}
       {featureOpen && (
