@@ -5,7 +5,7 @@ import { Section, Button, Badge, Input, Label, Select, ProgressBar, EmptyState, 
 import { useAuthStore } from '@/stores/authStore'
 import { formatRp } from '@/lib/payment'
 import {
-  createShortsJob, deleteAllShortsJobs, deleteShortsJob, downloadShortsVideo, getShortsJob, listShortsJobs, listShortsVoices, jumlahGambarUntukDurasi,
+  createShortsJob, deleteAllShortsJobs, deleteShortsJob, downloadShortsVideo, getShortsJob, listShortsJobs, listShortsVoices, jumlahGambarUntukDurasi, scriptKeTeks,
   type ShortsJob, type ShortsVoice,
 } from '@/lib/shorts'
 import { fetchNexabotWallet, type NexabotWallet } from '@/lib/nexabotWallet'
@@ -673,6 +673,24 @@ export default function ShortsStudioPage() {
                     <Button size="sm" onClick={() => void unduh()} disabled={downloading} className="min-h-[40px]">
                       {downloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Unduh MP4
                     </Button>
+                    {job.script && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          const blob = new Blob([scriptKeTeks(job.script)], { type: 'text/plain;charset=utf-8' })
+                          const url = URL.createObjectURL(blob)
+                          const a = document.createElement('a')
+                          a.href = url
+                          a.download = `arkx-short-${job.id}-script.txt`
+                          document.body.appendChild(a); a.click(); a.remove()
+                          setTimeout(() => URL.revokeObjectURL(url), 1000)
+                        }}
+                        className="min-h-[40px]"
+                      >
+                        <Download className="h-4 w-4" /> Unduh Script
+                      </Button>
+                    )}
                     {unduhan && (
                       <a href={unduhan.url} download={unduhan.filename} className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
                         <Download className="h-3.5 w-3.5" /> Simpan {unduhan.filename}
