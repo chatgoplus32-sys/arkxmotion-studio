@@ -90,7 +90,7 @@ export default function MuseTopupPage() {
         </Section>
       )}
       {step === 'pay' && (
-        <Section title="Bayar via QRIS VelianPay" sub="Klik Bayar → checkout, saldo otomatis masuk saat lunas">
+        <Section title="Bayar via QRIS PayGateMe" sub="Klik Bayar → checkout, saldo otomatis masuk saat lunas">
           <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
           {!(velianpay?.checkout_url || velianpay?.qris_image) && <QrisPanel exactAmount={submitted?.amount_total ?? undefined} onRetry={retry} retrying={retrying} />}
           <Button variant="outline" className="mt-3" onClick={() => setStep('select')}>Kembali</Button>

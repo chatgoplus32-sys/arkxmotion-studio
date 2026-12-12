@@ -1,9 +1,9 @@
 export const ADMIN_WHATSAPP = '6285156207924'
 
 /**
- * Data checkout VelianPay (QRIS dinamis) yang dipakai halaman pembayaran.
+ * Data checkout PayGateMe (QRIS dinamis) yang dipakai halaman pembayaran.
  * QRIS statis lama sengaja TIDAK punya representasi di sini — semua bayar
- * lewat VelianPay supaya nominal unik + verifikasi otomatis.
+ * lewat PayGateMe supaya nominal unik + verifikasi otomatis.
  */
 export type VelianpayCheckout = {
   checkout_url?: string
@@ -13,7 +13,7 @@ export type VelianpayCheckout = {
 }
 
 /**
- * Siapkan ulang QRIS VelianPay untuk pengajuan yang sudah ada (tombol
+ * Siapkan ulang QRIS PayGateMe untuk pengajuan yang sudah ada (tombol
  * "Coba lagi" saat checkout pertama gagal dibuat). Tidak membuat baris
  * pengajuan baru. Mengembalikan null bila masih gagal.
  */
@@ -38,7 +38,7 @@ export async function recreateVelianpayQris(
 }
 
 /**
- * QRIS VelianPay pembayaran join Pro untuk halaman status pendaftaran
+ * QRIS PayGateMe pembayaran join Pro untuk halaman status pendaftaran
  * (belum login — identitasnya email). Membuat checkout bila belum ada.
  */
 export async function fetchMembershipQris(email: string): Promise<VelianpayCheckout | null> {

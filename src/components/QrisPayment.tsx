@@ -2,9 +2,9 @@ import { ExternalLink, ArrowUpRight, QrCode, RefreshCw, MessageCircle } from 'lu
 import { adminWhatsappLink } from '@/lib/payment'
 
 /**
- * Panel bayar VelianPay.
+ * Panel bayar PayGateMe.
  *
- * QR dinamis (`qris_image` = qris_branded_image_url dari API VelianPay) tampil
+ * QR dinamis (`qris_image` = qris_branded_image_url dari API PayGateMe) tampil
  * LANGSUNG di halaman — user tidak perlu membuka link checkout dulu. URL PNG
  * ini unik per order dan berasal dari checkout yang sama dengan `url`, jadi
  * tidak ada risiko QR lama/beda order seperti pada QRIS statis.
@@ -31,7 +31,7 @@ export function VelianpayCheckoutButton({ url, payable, image }: { url?: string 
         <div className="flex justify-center bg-white/95 px-4 py-4">
           <img
             src={image}
-            alt="QRIS VelianPay — pindai untuk membayar"
+            alt="QRIS PayGateMe — pindai untuk membayar"
             className="h-56 w-56 rounded-lg object-contain"
           />
         </div>
@@ -43,7 +43,7 @@ export function VelianpayCheckoutButton({ url, payable, image }: { url?: string 
           rel="noopener noreferrer"
           className="flex items-center justify-center gap-2 bg-emerald-500 px-4 py-3 text-sm font-bold text-white transition hover:bg-emerald-400"
         >
-          <ExternalLink className="h-4 w-4" /> {image ? 'Buka halaman checkout VelianPay' : 'Bayar via QRIS VelianPay'} <ArrowUpRight className="h-4 w-4" />
+          <ExternalLink className="h-4 w-4" /> {image ? 'Buka halaman checkout PayGateMe' : 'Bayar via QRIS PayGateMe'} <ArrowUpRight className="h-4 w-4" />
         </a>
       )}
       <div className="flex items-start gap-2 px-4 py-2.5 text-[10px] leading-relaxed text-muted-foreground">
@@ -51,7 +51,7 @@ export function VelianpayCheckoutButton({ url, payable, image }: { url?: string 
         <span>
           {image
             ? 'Pindai QR di atas dengan aplikasi pembayaranmu. Nominal sudah unik untuk pengajuan ini — jangan dibulatkan atau diganti.'
-            : 'Buka halaman checkout VelianPay lalu pindai QR di sana — jangan pakai QR dari tempat lain, karena nominalnya harus tepat untuk terdeteksi otomatis.'}
+            : 'Buka halaman checkout PayGateMe lalu pindai QR di sana — jangan pakai QR dari tempat lain, karena nominalnya harus tepat untuk terdeteksi otomatis.'}
         </span>
       </div>
     </div>
@@ -60,17 +60,17 @@ export function VelianpayCheckoutButton({ url, payable, image }: { url?: string 
 
 /**
  * QRIS statis merchant ARKXMotion Studio (NMID terdaftar) — HANYA untuk
- * fallback darurat saat VelianPay tidak tersedia. Identitas pembayaran di
+ * fallback darurat saat PayGateMe tidak tersedia. Identitas pembayaran di
  * jalur manual adalah NOMINAL UNIK per pengajuan (`amount_total` baris
  * topup, sudah termasuk kode unik), yang dicocokkan otomatis dari
  * mutasi/email atau dikonfirmasi admin di Approval Top Up. Jalur utama
- * selalu QR dinamis VelianPay bila checkout berhasil dibuat — panel ini
+ * selalu QR dinamis PayGateMe bila checkout berhasil dibuat — panel ini
  * hanya muncul saat checkout dinamis tidak tersedia.
  */
 export const QRIS_MANUAL_SRC = '/qris-arkx.jpg'
 
 /**
- * Panel fallback manual — dipakai saat checkout dinamis VelianPay belum
+ * Panel fallback manual — dipakai saat checkout dinamis PayGateMe belum
  * bisa ditampilkan (request gagal / gateway sedang bermasalah). Menampilkan
  * QRIS statis merchant + nominal unik pengajuan ini; pembayaran diverifikasi
  * otomatis dari mutasi/email atau dikonfirmasi admin.
@@ -83,7 +83,7 @@ export function QrisPanel({
 }: {
   amountLabel?: string
   exactAmount?: number
-  /** Siapkan ulang checkout VelianPay untuk pengajuan ini (tanpa baris baru). */
+  /** Siapkan ulang checkout PayGateMe untuk pengajuan ini (tanpa baris baru). */
   onRetry?: () => void
   retrying?: boolean
 }) {

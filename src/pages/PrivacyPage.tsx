@@ -7,7 +7,7 @@ import { WA_NUMBER } from '@/lib/membership'
  * Isi halaman ini hanya menyatakan praktik data yang benar-benar berjalan:
  * kunci API provider tersimpan di localStorage perangkat member, saldo dan
  * riwayat top up tercatat di server untuk menjalankan layanan, dan
- * pembayaran diproses pihak ketiga (QRIS VelianPay). Jangan tambahkan klaim
+ * pembayaran diproses pihak ketiga (QRIS PayGateMe). Jangan tambahkan klaim
  * (mis. "data dienkripsi end-to-end") yang belum diverifikasi di kode.
  */
 const WA_ADMIN_URL = `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(
@@ -36,7 +36,7 @@ const SECTIONS: { title: string; body: string[] }[] = [
   {
     title: '3. Pembayaran pihak ketiga',
     body: [
-      'Pembayaran diproses melalui QRIS (VelianPay). Data pembayaran Anda diproses oleh penyedia pembayaran tersebut sesuai kebijakannya; kami hanya menerima status pembayaran untuk mengaktifkan saldo atau membership.',
+      'Pembayaran diproses melalui QRIS (PayGateMe). Data pembayaran Anda diproses oleh penyedia pembayaran tersebut sesuai kebijakannya; kami hanya menerima status pembayaran untuk mengaktifkan saldo atau membership.',
     ],
   },
   {

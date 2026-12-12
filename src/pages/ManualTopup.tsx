@@ -132,7 +132,7 @@ export default function ManualTopupPage() {
       : `Halo admin, saya sudah ajukan top up manual ${manualProviderLabel(provider)} ${formatRp(nominal || 0)}. Mohon diverifikasi.`,
   )
 
-  // Checkout VelianPay gagal dibuat (jaringan/API)? Siapkan ulang untuk baris
+  // Checkout PayGateMe gagal dibuat (jaringan/API)? Siapkan ulang untuk baris
   // yang sama — tanpa mengajukan top up baru dan tanpa QRIS statis lama.
   const handleRetryQris = async () => {
     if (!token || !lastSubmitted || qrRetrying) return
@@ -141,9 +141,9 @@ export default function ManualTopupPage() {
     setQrRetrying(false)
     if (bp) {
       setVelianpay(bp)
-      addToast('QRIS VelianPay siap — bayar sesuai nominal', 'success')
+      addToast('QRIS PayGateMe siap — bayar sesuai nominal', 'success')
     } else {
-      addToast('QRIS VelianPay masih gagal disiapkan — coba lagi', 'error')
+      addToast('QRIS PayGateMe masih gagal disiapkan — coba lagi', 'error')
     }
   }
 
@@ -158,7 +158,7 @@ export default function ManualTopupPage() {
 
       <div className="grid gap-4 lg:grid-cols-5">
         <div className="lg:col-span-3">
-          <Section title="📝 Ajukan Top Up Manual" sub="Pilih provider dan nominal, lalu bayar lewat QRIS VelianPay.">
+          <Section title="📝 Ajukan Top Up Manual" sub="Pilih provider dan nominal, lalu bayar lewat QRIS PayGateMe.">
             <div className="space-y-4">
               <div>
                 <label htmlFor="manual-provider" className="mb-1.5 block text-xs font-medium text-muted-foreground">

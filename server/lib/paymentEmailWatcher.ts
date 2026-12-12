@@ -270,7 +270,7 @@ export async function checkPaymentEmailOnce(opts?: {
               })
               notifyAdmins(
                 'Pembayaran masuk via email — butuh review',
-                `Email dari ${from || '(pengirim tidak dikenal)'} ("${subject.slice(0, 80)}") cocok dengan ${candidate.table}#${candidate.id} Rp ${candidateAmount.toLocaleString('id-ID')}. Verifikasi & approve manual di panel admin (VelianPay / match-text).`,
+                `Email dari ${from || '(pengirim tidak dikenal)'} ("${subject.slice(0, 80)}") cocok dengan ${candidate.table}#${candidate.id} Rp ${candidateAmount.toLocaleString('id-ID')}. Verifikasi & approve manual di panel admin (PayGateMe / match-text).`,
               )
             } else {
               logPaymentVerify({

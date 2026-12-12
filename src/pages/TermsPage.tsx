@@ -6,7 +6,7 @@ import { WA_NUMBER } from '@/lib/membership'
  *
  * Isi halaman ini hanya menyatakan fakta layanan yang sudah berjalan di
  * situs: Pro sekali bayar permanen, token generate terpisah, top up via
- * QRIS VelianPay dengan verifikasi otomatis, dan Watermark Remover hanya
+ * QRIS PayGateMe dengan verifikasi otomatis, dan Watermark Remover hanya
  * untuk video milik sendiri. Jangan tambahkan klaim kebijakan (mis. garansi
  * refund) yang belum diputuskan admin — ubah halaman ini bila kebijakannya
  * berubah.
@@ -48,7 +48,7 @@ const SECTIONS: { title: string; body: string[] }[] = [
   {
     title: '5. Pembayaran',
     body: [
-      'Pembayaran membership dan top up diproses melalui QRIS (VelianPay). ARKXMotion Studio tidak menyimpan nomor kartu atau data rekening Anda.',
+      'Pembayaran membership dan top up diproses melalui QRIS (PayGateMe). ARKXMotion Studio tidak menyimpan nomor kartu atau data rekening Anda.',
       'Harga yang tampil di halaman utama dan halaman top up adalah harga yang berlaku. Bila ada selisih antara harga yang tampil dan yang tertagih, hubungi admin lewat WhatsApp.',
     ],
   },

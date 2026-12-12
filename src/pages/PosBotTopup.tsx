@@ -80,7 +80,7 @@ export default function PosBotTopupPage() {
     fetchTopups()
   }, [fetchWallet, fetchTopups])
 
-  // Auto-refresh: begitu pembayaran diverifikasi otomatis (VelianPay /
+  // Auto-refresh: begitu pembayaran diverifikasi otomatis (PayGateMe /
   // notifikasi bank), saldo & status baris berubah tanpa reload halaman.
   // Polling hanya jalan selama ada yang menunggu — begitu lunas, berhenti.
   const adaPending = topups.some((t) => t.status === 'pending')
@@ -139,7 +139,7 @@ export default function PosBotTopupPage() {
     if (lunas && step === 'pay') setStep('confirm')
   }, [lunas, step])
 
-  // Checkout VelianPay gagal dibuat (jaringan/API)? Siapkan ulang untuk baris
+  // Checkout PayGateMe gagal dibuat (jaringan/API)? Siapkan ulang untuk baris
   // yang sama — tanpa mengajukan top up baru dan tanpa QRIS statis lama.
   const handleRetryQris = async () => {
     if (!token || !submitted || qrRetrying) return
@@ -148,9 +148,9 @@ export default function PosBotTopupPage() {
     setQrRetrying(false)
     if (bp) {
       setVelianpay(bp)
-      addToast('QRIS VelianPay siap — bayar sesuai nominal', 'success')
+      addToast('QRIS PayGateMe siap — bayar sesuai nominal', 'success')
     } else {
-      addToast('QRIS VelianPay masih gagal disiapkan — coba lagi', 'error')
+      addToast('QRIS PayGateMe masih gagal disiapkan — coba lagi', 'error')
     }
   }
 
@@ -236,8 +236,8 @@ export default function PosBotTopupPage() {
 
       {step === 'pay' && (
         <Section
-          title="Pembayaran via QRIS VelianPay"
-          sub="Klik Bayar → checkout VelianPay, nominal TEPAT & terverifikasi otomatis"
+          title="Pembayaran via QRIS PayGateMe"
+          sub="Klik Bayar → checkout PayGateMe, nominal TEPAT & terverifikasi otomatis"
         >
           <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
 

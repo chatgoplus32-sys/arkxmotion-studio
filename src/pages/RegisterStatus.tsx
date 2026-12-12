@@ -31,7 +31,7 @@ export default function RegisterStatusPage() {
   const [error, setError] = useState('')
   const [payNote, setPayNote] = useState('')
   const [fee, setFee] = useState(DEFAULT_MEMBERSHIP_FEE)
-  // QRIS VelianPay milik pembayaran yang sedang menunggu (bukan QRIS statis).
+  // QRIS PayGateMe milik pembayaran yang sedang menunggu (bukan QRIS statis).
   const [checkout, setCheckout] = useState<VelianpayCheckout | null>(null)
   const [checkoutLoading, setCheckoutLoading] = useState(false)
   const [checkoutError, setCheckoutError] = useState(false)
@@ -47,7 +47,7 @@ export default function RegisterStatusPage() {
       : 'Halo admin, QRIS otomatis belum tersedia. Mohon bantu aktivasi pembayaran Pro saya.',
   )
 
-  // Muat QRIS VelianPay untuk pendaftaran ini (sekali, atau saat "coba lagi").
+  // Muat QRIS PayGateMe untuk pendaftaran ini (sekali, atau saat "coba lagi").
   const loadCheckout = useCallback(async (force = false) => {
     if (!force && checkoutFetchedFor.current === email) return
     checkoutFetchedFor.current = email
@@ -83,7 +83,7 @@ export default function RegisterStatusPage() {
     return () => clearInterval(t)
   }, [result, email])
 
-  // Begitu ada pembayaran pending, siapkan QRIS VelianPay sekali (detail QR
+  // Begitu ada pembayaran pending, siapkan QRIS PayGateMe sekali (detail QR
   // tidak berubah; polling hanya menyegarkan status).
   useEffect(() => {
     if (result?.found && !result.approved) void loadCheckout()
@@ -255,7 +255,7 @@ export default function RegisterStatusPage() {
                             ? `Ditolak admin: ${result.payment.adminNote || 'tanpa keterangan'}. Kirim ulang pembayaran atau hubungi admin.`
                             : result.payment
                               ? 'Pembayaran diverifikasi otomatis — akun aktif begitu dana masuk.'
-                              : 'Bayar via QRIS VelianPay — klik tombol Bayar, akun aktif otomatis.'}
+                              : 'Bayar via QRIS PayGateMe — klik tombol Bayar, akun aktif otomatis.'}
                       </p>
                     </div>
                   </div>
@@ -270,7 +270,7 @@ export default function RegisterStatusPage() {
                     <span className="text-sm font-medium">Konfirmasi Pembayaran (QRIS)</span>
                   </div>
                   <p className="text-xs text-muted-foreground mb-3">
-                    Belum bayar? Klik tombol Bayar untuk membuka checkout VelianPay — akun aktif otomatis begitu pembayaran masuk.
+                    Belum bayar? Klik tombol Bayar untuk membuka checkout PayGateMe — akun aktif otomatis begitu pembayaran masuk.
                   </p>
                   {checkout ? (
                     <div className="mb-3">
@@ -284,8 +284,8 @@ export default function RegisterStatusPage() {
                         <>
                           <p className="text-xs text-muted-foreground">
                             {checkoutError
-                              ? 'QRIS VelianPay belum siap — coba muat ulang.'
-                              : 'QRIS VelianPay tidak tersedia untuk email ini.'}
+                              ? 'QRIS PayGateMe belum siap — coba muat ulang.'
+                              : 'QRIS PayGateMe tidak tersedia untuk email ini.'}
                           </p>
                           <button
                             type="button"

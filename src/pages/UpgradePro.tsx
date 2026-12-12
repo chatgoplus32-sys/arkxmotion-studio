@@ -40,7 +40,7 @@ const BENEFITS = [
 ]
 
 const STEPS = [
-  { title: 'Scan & bayar', desc: 'Bayar TEPAT nominal lewat QRIS VelianPay — termasuk kode unik, jangan dibulatkan.' },
+  { title: 'Scan & bayar', desc: 'Bayar TEPAT nominal lewat QRIS PayGateMe — termasuk kode unik, jangan dibulatkan.' },
   { title: 'Kirim konfirmasi', desc: 'Isi catatan pembayaran lalu kirim konfirmasi dari halaman ini.' },
   { title: 'Akun aktif otomatis', desc: 'Begitu pembayaran terverifikasi, akun langsung jadi Pro dan seluruh fitur premium terbuka.' },
 ]
@@ -88,7 +88,7 @@ export default function UpgradeProPage() {
   const [fee, setFee] = useState(DEFAULT_PRO_FEE)
   const [note, setNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  // Link checkout VelianPay dari response submit — hilang saat refresh, tapi
+  // Link checkout PayGateMe dari response submit — hilang saat refresh, tapi
   // nominal TEPAT & kode unik tetap terbawa lewat status.payment (server).
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null)
   const [checkoutImage, setCheckoutImage] = useState<string | null>(null)
@@ -127,7 +127,7 @@ export default function UpgradeProPage() {
     return () => clearInterval(timer)
   }, [pendingPayment, loadStatus])
 
-  // Checkout VelianPay gagal dibuat? Siapkan ulang untuk pengajuan Pro ini.
+  // Checkout PayGateMe gagal dibuat? Siapkan ulang untuk pengajuan Pro ini.
   const handleRetryQris = async () => {
     const paymentId = status?.payment?.id
     if (!paymentId || qrRetrying || !token) return
@@ -137,9 +137,9 @@ export default function UpgradeProPage() {
     if (bp) {
       setCheckoutUrl(bp.checkout_url ?? null)
       setCheckoutImage(bp.qris_image ?? null)
-      addToast('QRIS VelianPay siap — bayar sesuai nominal', 'success')
+      addToast('QRIS PayGateMe siap — bayar sesuai nominal', 'success')
     } else {
-      addToast('QRIS VelianPay masih gagal disiapkan — coba lagi', 'error')
+      addToast('QRIS PayGateMe masih gagal disiapkan — coba lagi', 'error')
     }
   }
 
@@ -351,7 +351,7 @@ export default function UpgradeProPage() {
               )}
 
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-center text-xs text-amber-400">
-                Klik “Saya sudah bayar — Kirim Konfirmasi” di bawah — QRIS VelianPay dengan nominal TEPAT{' '}
+                Klik “Saya sudah bayar — Kirim Konfirmasi” di bawah — QRIS PayGateMe dengan nominal TEPAT{' '}
                 (harga Pro + kode unik) dibuat saat itu juga dan ditampilkan di langkah ini.
               </div>
 

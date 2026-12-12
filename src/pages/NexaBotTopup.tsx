@@ -100,7 +100,7 @@ export default function NexaBotTopupPage() {
     fetchTopups()
   }, [fetchBalance, fetchTopups])
 
-  // Auto-refresh: begitu pembayaran diverifikasi otomatis (VelianPay /
+  // Auto-refresh: begitu pembayaran diverifikasi otomatis (PayGateMe /
   // notifikasi bank), saldo/paket & status baris berubah tanpa reload
   // halaman. Polling hanya jalan selama ada yang menunggu — begitu lunas,
   // berhenti.
@@ -176,7 +176,7 @@ export default function NexaBotTopupPage() {
     setStep('pay')
   }
 
-  // Checkout VelianPay gagal dibuat (jaringan/API)? Siapkan ulang untuk baris
+  // Checkout PayGateMe gagal dibuat (jaringan/API)? Siapkan ulang untuk baris
   // yang sama — tanpa mengajukan top up baru dan tanpa QRIS statis lama.
   const handleRetryQris = async () => {
     if (!token || !submitted || qrRetrying) return
@@ -185,9 +185,9 @@ export default function NexaBotTopupPage() {
     setQrRetrying(false)
     if (bp) {
       setVelianpay(bp)
-      addToast('QRIS VelianPay siap — bayar sesuai nominal', 'success')
+      addToast('QRIS PayGateMe siap — bayar sesuai nominal', 'success')
     } else {
-      addToast('QRIS VelianPay masih gagal disiapkan — coba lagi', 'error')
+      addToast('QRIS PayGateMe masih gagal disiapkan — coba lagi', 'error')
     }
   }
 
@@ -379,10 +379,10 @@ export default function NexaBotTopupPage() {
       {step === 'pay' && (
         <Section
           title="Buat Pengajuan"
-          sub="QRIS VelianPay — nominal tepat (termasuk kode unik) muncul di langkah berikutnya"
+          sub="QRIS PayGateMe — nominal tepat (termasuk kode unik) muncul di langkah berikutnya"
         >
           {/* Nominal TEPAT (dengan kode unik) baru diketahui setelah pengajuan
-              dibuat di server, jadi QRIS VelianPay tampil di langkah berikutnya.
+              dibuat di server, jadi QRIS PayGateMe tampil di langkah berikutnya.
               Membayar nominal bulat di langkah ini tidak akan cocok dengan
               notifikasi bank dan verifikasi otomatisnya gagal. */}
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 mb-4 text-sm">
