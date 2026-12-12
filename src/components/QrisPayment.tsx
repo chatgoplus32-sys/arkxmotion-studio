@@ -92,7 +92,7 @@ export function QrisPanel({
   // (kode unik per pengajuan), sama seperti jalur verifikasi email/paste.
   const manualLink = adminWhatsappLink(
     nominal
-      ? `Halo admin, checkout QRIS otomatis belum tersedia. Saya ingin bayar manual dengan nominal TEPAT Rp ${nominal.toLocaleString('id-ID')}. Mohon konfirmasi setelah pembayaran masuk.`
+      ? `Halo admin, checkout QRIS dinamis belum tersedia. Saya ingin bayar manual dengan nominal TEPAT Rp ${nominal.toLocaleString('id-ID')}. Mohon konfirmasi setelah pembayaran masuk.`
       : 'Halo admin, checkout QRIS otomatis belum tersedia. Mohon bantu pembayaran manual untuk pengajuan saya.',
   )
   return (

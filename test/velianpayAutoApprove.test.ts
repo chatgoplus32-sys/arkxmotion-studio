@@ -533,3 +533,12 @@ test('pembayaran lunas SETELAH checkout expired tetap disetujui otomatis (tidak 
   const pay = db.prepare('SELECT status FROM velianpay_payment WHERE order_id = ?').get(seeded.orderId) as { status: string }
   assert.equal(pay.status, 'paid')
 })
+
+test('segel PayGateMe: gateway utama marilang, qris EMV dirender jadi gambar, status via payment_id', () => {
+  const src = readFileSync(new URL('../server/lib/velianpay.ts', import.meta.url), 'utf8')
+  for (const needle of ['payget.marilang.com', 'PAYGATEME_API_KEY', '/v1/payments', 'paygatemeRequest', 'qrisImageDariGateway', 'QRCode.toDataURL', 'pay_amount']) {
+    assert.ok(src.includes(needle), `velianpay.ts harus memuat ${needle} (transport PayGateMe)`)
+  }
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.ok(pkg.dependencies?.qrcode, 'paket qrcode harus jadi dependensi server')
+})

@@ -83,7 +83,7 @@ router.post('/check-now', authenticateToken, requireAdmin, async (_req: AuthRequ
     const bpReady = velianpayReady()
     const emailReady = paymentEmailReady()
     if (!bpReady && !emailReady) {
-      return res.status(400).json({ error: 'Belum ada jalur verifikasi aktif — set VELIANPAY_* atau PAYMENT_IMAP_* di .env' })
+      return res.status(400).json({ error: 'Belum ada jalur verifikasi aktif — set PAYGATEME_API_KEY / VELIANPAY_* atau PAYMENT_IMAP_* di .env' })
     }
     const velianpay = bpReady ? await pollVelianpayPayments() : null
     const email = emailReady ? await checkPaymentEmailOnce() : null
@@ -179,7 +179,7 @@ router.post('/qris/recreate', authenticateToken, async (req: AuthRequest, res: R
     if (existing?.checkout_url) return res.json(existing)
 
     if (!velianpayReady()) {
-      return res.status(503).json({ error: 'QRIS VelianPay sedang tidak tersedia — hubungi admin' })
+      return res.status(503).json({ error: 'QRIS dinamis sedang tidak tersedia — hubungi admin' })
     }
     const bp = await createVelianpayPayment({
       refTable,
@@ -188,7 +188,7 @@ router.post('/qris/recreate', authenticateToken, async (req: AuthRequest, res: R
       baseAmount: row.amount,
       description: t.label,
     })
-    if (!bp) return res.status(502).json({ error: 'QRIS VelianPay gagal disiapkan — coba lagi' })
+    if (!bp) return res.status(502).json({ error: 'QRIS dinamis gagal disiapkan — coba lagi' })
     res.json(bp)
   } catch (error) {
     console.error('Velianpay recreate error:', error)
@@ -222,7 +222,7 @@ router.post('/qris/membership', async (req, res: Response) => {
     if (existing?.checkout_url) return res.json(existing)
 
     if (!velianpayReady()) {
-      return res.status(503).json({ error: 'QRIS VelianPay sedang tidak tersedia — hubungi admin' })
+      return res.status(503).json({ error: 'QRIS dinamis sedang tidak tersedia — hubungi admin' })
     }
     const bp = await createVelianpayPayment({
       refTable: 'membership_payments',
@@ -231,7 +231,7 @@ router.post('/qris/membership', async (req, res: Response) => {
       baseAmount: payment.amount,
       description: `Join Pro — ${email}`,
     })
-    if (!bp) return res.status(502).json({ error: 'QRIS VelianPay gagal disiapkan — coba lagi' })
+    if (!bp) return res.status(502).json({ error: 'QRIS dinamis gagal disiapkan — coba lagi' })
     res.json(bp)
   } catch (error) {
     console.error('Velianpay membership QR error:', error)
@@ -275,11 +275,11 @@ router.post(
         | { id: number; order_id: string; payable_amount: number }
         | undefined
       if (!checkout) {
-        return res.status(404).json({ error: 'Checkout VelianPay pending tidak ditemukan' })
+        return res.status(404).json({ error: 'Checkout QRIS pending tidak ditemukan' })
       }
 
       if (!velianpayReady()) {
-        return res.status(503).json({ error: 'QRIS VelianPay sedang tidak tersedia' })
+        return res.status(503).json({ error: 'QRIS dinamis sedang tidak tersedia' })
       }
 
       const d = await velianpayStatus(checkout.order_id)
@@ -288,7 +288,7 @@ router.post(
         return res.status(200).json({
           verified: false,
           status: st || 'unknown',
-          detail: 'VelianPay belum melaporkan lunas — coba lagi nanti.',
+          detail: 'Gateway belum melaporkan lunas — coba lagi nanti.',
         })
       }
 
