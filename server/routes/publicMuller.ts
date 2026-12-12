@@ -101,6 +101,11 @@ router.get('/tasks/:id', (req: Request, res: Response) => {
   void teruskan(req, res, `/tasks/${encodeURIComponent(id)}`, { method: 'GET' })
 })
 
+/** Saldo Kredit akun Muller. */
+router.get('/balance', (req: Request, res: Response) => {
+  void teruskan(req, res, '/balance', { method: 'GET' })
+})
+
 /** Riwayat potongan kredit akun Muller member. */
 router.get('/ledger', (req: Request, res: Response) => {
   void teruskan(req, res, '/ledger', { method: 'GET' })

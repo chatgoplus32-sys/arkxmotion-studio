@@ -5,14 +5,14 @@ import { useProviderManager } from '@/stores/providerManager'
 import { useAuthStore } from '@/stores/authStore'
 import {
   normalizeMullerModels, mullerModelMeta, mullerTaskId, mullerOutputUrl, mullerStatus, mullerError,
-  mullerModels, mullerCreateTask, mullerTask, type MullerModel,
+  mullerModels, mullerCreateTask, mullerTask, mullerBalance, mullerProgress, mullerBiaya, type MullerModel,
 } from '@/lib/muller'
 import { Sparkles, Loader2, Download, Play, Video, Image as ImageIcon, Music, AlertTriangle, KeyRound, RefreshCw } from 'lucide-react'
 
 const ASPEK = ['9:16', '16:9', '1:1', '3:4', '4:3', '2:3', '3:2', '21:9']
 const RESOLUSI = ['720p', '1080p', '1k', '2k', '4k']
 
-interface TaskState { id: string; status: string; url?: string; error?: string }
+interface TaskState { id: string; status: string; url?: string; error?: string; progress?: string; cost?: number; refunded?: number }
 
 export default function MullerStudioPage() {
   const keys = useProviderManager((s) => s.keys.muller || [])
@@ -36,6 +36,7 @@ export default function MullerStudioPage() {
   const [task, setTask] = useState<TaskState | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [saldo, setSaldo] = useState<number | null>(null)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const model = useMemo(() => models.find((m) => m.id === modelId) || null, [models, modelId])
@@ -53,6 +54,10 @@ export default function MullerStudioPage() {
   }, [kunci])
 
   useEffect(() => { void muatModels() }, [muatModels])
+  useEffect(() => {
+    if (!kunci) return
+    void mullerBalance(kunci).then((d) => setSaldo(Number(d?.balance) || 0)).catch(() => setSaldo(null))
+  }, [kunci])
   useEffect(() => () => { if (timerRef.current) clearInterval(timerRef.current) }, [])
 
   // Opsi mengikuti model yang dipilih.
@@ -67,6 +72,12 @@ export default function MullerStudioPage() {
 
   const mulai = async () => {
     if (!kunci || busy || !model) return
+    // Aturan media per model dari GET /models (foto min/maks, video/suara wajib).
+    const imCount = barisUrl(images).length, viCount = barisUrl(videos).length, auCount = barisUrl(audios).length
+    if (meta.images.min > 0 && imCount < meta.images.min) { setError(`Model ini wajib minimal ${meta.images.min} foto.`); return }
+    if (meta.images.max > 0 && imCount > meta.images.max) { setError(`Model ini maksimal ${meta.images.max} foto (sekarang ${imCount}).`); return }
+    if (meta.video.required && viCount === 0) { setError('Model ini wajib video referensi.'); return }
+    if (meta.audio.required && auCount === 0) { setError('Model ini wajib audio referensi.'); return }
     setBusy(true); setError(null); setTask(null)
     try {
       const body: Record<string, unknown> = { model: model.id, prompt: prompt.trim() }
@@ -83,7 +94,9 @@ export default function MullerStudioPage() {
       const data = await mullerCreateTask(kunci, body)
       const id = mullerTaskId(data)
       if (!id) throw new Error('Muller tidak mengembalikan ID task')
-      setTask({ id, status: 'processing' })
+      const biaya = mullerBiaya(data)
+      setTask({ id, status: 'processing', cost: biaya.cost || undefined })
+      if (typeof data?.balance_after === 'number') setSaldo(data.balance_after)
       let n = 0
       if (timerRef.current) clearInterval(timerRef.current)
       timerRef.current = setInterval(async () => {
@@ -91,7 +104,9 @@ export default function MullerStudioPage() {
         try {
           const st = await mullerTask(kunci, id)
           const status = mullerStatus(st)
-          setTask({ id, status, url: mullerOutputUrl(st) || undefined, error: status === 'failed' ? mullerError(st) : undefined })
+          const biaya = mullerBiaya(st)
+          setTask({ id, status, url: mullerOutputUrl(st) || undefined, error: status === 'failed' ? mullerError(st) : undefined,
+            progress: mullerProgress(st), cost: biaya.cost || undefined, refunded: biaya.refunded || undefined })
           if (status !== 'processing' || n >= 450) { if (timerRef.current) clearInterval(timerRef.current); setBusy(false) }
         } catch (e: any) {
           setError(e?.message || 'Gagal cek status')
@@ -128,6 +143,10 @@ export default function MullerStudioPage() {
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="space-y-4 xl:col-span-5">
           <Section title="Model & prompt" icon={<Sparkles className="h-4 w-4" />}>
+            <div className="mb-3 flex items-center justify-between rounded-xl border border-border bg-surface/50 p-3 text-sm">
+              <span className="text-muted-foreground">Saldo Muller (Kredit)</span>
+              <span className="font-black tabular-nums">{saldo == null ? '—' : saldo.toLocaleString('id-ID')}</span>
+            </div>
             {modelsLoading && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Memuat katalog Muller…</p>}
             {modelsError && (
               <div className="flex items-center gap-2 text-xs text-destructive">
@@ -197,8 +216,13 @@ export default function MullerStudioPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={task.status === 'success' ? 'success' : task.status === 'failed' ? 'destructive' : 'warning'}>{task.status}</Badge>
                   <span className="font-mono text-[11px] text-muted-foreground">{task.id}</span>
-                  {task.status === 'processing' && <span className="flex items-center gap-1 text-[11px] text-muted-foreground"><RefreshCw className="h-3 w-3 animate-spin" /> dicek tiap 4 dtk</span>}
+                  {task.status === 'processing' && <span className="flex items-center gap-1 text-[11px] text-muted-foreground"><RefreshCw className="h-3 w-3 animate-spin" /> {task.progress || 'dicek tiap 4 dtk'}</span>}
                 </div>
+                {(task.cost != null || task.refunded != null) && (
+                  <p className="text-[11px] tabular-nums text-muted-foreground">
+                    Biaya: {task.cost?.toLocaleString('id-ID') ?? '0'} Kredit{task.refunded ? ` · dikembalikan ${task.refunded.toLocaleString('id-ID')} Kredit` : ''}
+                  </p>
+                )}
                 {task.url && (isVideo ? (
                   <video src={task.url} controls playsInline className="max-h-[520px] w-full rounded-xl bg-black" />
                 ) : (
