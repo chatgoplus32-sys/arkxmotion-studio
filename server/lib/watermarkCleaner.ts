@@ -49,6 +49,10 @@ export interface FramePlan {
   height: number
   alphaMap: Float32Array
   alphaGain: number
+  /** Plan berasal dari deteksi skala-lain (mis. 1080p via 720p): setelah
+   *  reverse-alpha, area patch diblur lembut bermasker-alpha untuk
+   *  menghilangkan sisa outline tepi akibat resampling. */
+  blurResidual?: boolean
 }
 
 // Konstanta identik dengan applyReverseAlphaToRegion di
@@ -88,6 +92,39 @@ export function applyReverseAlphaToFrame(
       }
     }
   }
+
+  if (plan.blurResidual) {
+    // Blur residual bermasker: salin ROI, box-blur radius 5, lalu campur
+    // hanya pada piksel yang penopeng alpha-nya (didilasi 2px) berarti.
+    const frameHeight = Math.floor(frame.length / 4 / frameWidth)
+    const src = frame.slice()
+    const R = 5
+    const punyaAlpha = (px: number, py: number) => {
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const qx = px + dx, qy = py + dy
+        if (qx >= 0 && qx < width && qy >= 0 && qy < height && Math.abs(alphaMap[qy * width + qx]) > 0.02) return true
+      }
+      return false
+    }
+    for (let py = 0; py < height; py++) {
+      for (let px = 0; px < width; px++) {
+        if (!punyaAlpha(px, py)) continue
+        const gx = x + px, gy = y + py
+        let r = 0, g = 0, b = 0, n = 0
+        for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+          const qx = gx + dx, qy = gy + dy
+          if (qx < 0 || qx >= frameWidth || qy < 0 || qy >= frameHeight) continue
+          const si = (qy * frameWidth + qx) * 4
+          r += src[si]; g += src[si + 1]; b += src[si + 2]; n++
+        }
+        if (!n) continue
+        const di = (gy * frameWidth + gx) * 4
+        frame[di] = Math.round((r / n) * 0.95 + src[di] * 0.05)
+        frame[di + 1] = Math.round((g / n) * 0.95 + src[di + 1] * 0.05)
+        frame[di + 2] = Math.round((b / n) * 0.95 + src[di + 2] * 0.05)
+      }
+    }
+  }
 }
 
 let enginePromise: Promise<WatermarkEngine> | null = null
@@ -119,30 +156,99 @@ async function resolveAlphaMap(
   return getMap(size)
 }
 
+/** Turunkan frame ke lebar target (nearest-neighbour) untuk deteksi skala lain. */
+function turunkanFrame(rgba: Uint8Array, width: number, height: number, targetW: number): { data: Uint8ClampedArray; width: number; height: number } {
+  const scale = targetW / width
+  const nw = Math.max(2, Math.round(width * scale))
+  const nh = Math.max(2, Math.round(height * scale))
+  const out = new Uint8ClampedArray(nw * nh * 4)
+  for (let y = 0; y < nh; y++) {
+    const sy = Math.min(height - 1, Math.floor(y / scale))
+    for (let x = 0; x < nw; x++) {
+      const sx = Math.min(width - 1, Math.floor(x / scale))
+      const si = (sy * width + sx) * 4
+      const di = (y * nw + x) * 4
+      out[di] = rgba[si]; out[di + 1] = rgba[si + 1]; out[di + 2] = rgba[si + 2]; out[di + 3] = rgba[si + 3]
+    }
+  }
+  return { data: out, width: nw, height: nh }
+}
+
+/** Resample peta alpha (bilinear) dari ukuran deteksi ke ukuran patch asli. */
+export function resampleAlphaBilinear(map: Float32Array, pw: number, ph: number, nw: number, nh: number): Float32Array {
+  const out = new Float32Array(nw * nh)
+  if (pw <= 0 || ph <= 0 || nw <= 0 || nh <= 0) return out
+  for (let y = 0; y < nh; y++) {
+    const fy = nw > 0 ? ((y + 0.5) * ph) / nh - 0.5 : 0
+    const y0 = Math.max(0, Math.floor(fy)), y1 = Math.min(ph - 1, y0 + 1), ty = Math.min(1, Math.max(0, fy - y0))
+    for (let x = 0; x < nw; x++) {
+      const fx = ((x + 0.5) * pw) / nw - 0.5
+      const x0 = Math.max(0, Math.floor(fx)), x1 = Math.min(pw - 1, x0 + 1), tx = Math.min(1, Math.max(0, fx - x0))
+      const v00 = map[y0 * pw + x0], v10 = map[y0 * pw + x1], v01 = map[y1 * pw + x0], v11 = map[y1 * pw + x1]
+      out[y * nw + x] = (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty
+    }
+  }
+  return out
+}
+
 /** Buat plan exact dari satu frame RGBA, atau null bila tidak terdeteksi. */
 export async function buatPlanDariFrame(
   width: number,
   height: number,
   rgba: Uint8Array,
 ): Promise<FramePlan | null> {
-  const frame = { width, height, data: new Uint8ClampedArray(rgba) }
-  const result = removeWatermarkFromImageDataSync(frame as any)
-  const meta: any = result.meta
-  if (!meta?.applied || !meta.position || !meta.size) return null
-  const variant = meta.config?.alphaVariant as string | undefined
-  const alphaMap = await resolveAlphaMap(meta.size, variant)
-  if (!alphaMap) return null
-  const { x, y, width: pw, height: ph } = meta.position
-  if (
-    alphaMap.length !== pw * ph ||
-    x < 0 || y < 0 ||
-    x + pw > width ||
-    y + ph > height
-  ) {
-    return null
+  const cobaDeteksi = async (w: number, h: number, data: Uint8ClampedArray): Promise<FramePlan | null> => {
+    const frame = { width: w, height: h, data }
+    const result = removeWatermarkFromImageDataSync(frame as any)
+    const meta: any = result.meta
+    if (!meta?.applied || !meta.position || !meta.size) return null
+    const variant = meta.config?.alphaVariant as string | undefined
+    const alphaMap = await resolveAlphaMap(meta.size, variant)
+    if (!alphaMap) return null
+    const { x, y, width: pw, height: ph } = meta.position
+    if (
+      alphaMap.length !== pw * ph ||
+      x < 0 || y < 0 ||
+      x + pw > w ||
+      y + ph > h
+    ) {
+      return null
+    }
+    const alphaGain = Number.isFinite(meta.alphaGain) && meta.alphaGain > 0 ? meta.alphaGain : 1
+    return { x, y, width: pw, height: ph, alphaMap, alphaGain }
   }
-  const alphaGain = Number.isFinite(meta.alphaGain) && meta.alphaGain > 0 ? meta.alphaGain : 1
-  return { x, y, width: pw, height: ph, alphaMap, alphaGain }
+
+  const langsung = await cobaDeteksi(width, height, new Uint8ClampedArray(rgba))
+  if (langsung) return langsung
+
+  // Detektor exact hanya mengenal pola ukuran tertentu (48/96); pada frame
+  // 1080p patch watermark diskalakan sehingga deteksi/formatnya meleset dan
+  // plan kosong (fallback blur pun sering luput). Turunkan frame ke lebar
+  // 720 — resolusi yang terbukti terdeteksi — lalu skalakan kembali
+  // geometri + peta alpha-nya ke ukuran asli (resolusi 1080p).
+  if (width > 760) {
+    try {
+      const kecil = turunkanFrame(rgba, width, height, 720)
+      const planKecil = await cobaDeteksi(kecil.width, kecil.height, kecil.data)
+      if (planKecil) {
+        const sx = width / kecil.width
+        const sy = height / kecil.height
+        const x = Math.round(planKecil.x * sx)
+        const y = Math.round(planKecil.y * sy)
+        const pw = Math.max(2, Math.round(planKecil.width * sx))
+        const ph = Math.max(2, Math.round(planKecil.height * sy))
+        if (x >= 0 && y >= 0 && x + pw <= width && y + ph <= height) {
+          return {
+            x, y, width: pw, height: ph,
+            alphaMap: resampleAlphaBilinear(planKecil.alphaMap, planKecil.width, planKecil.height, pw, ph),
+            alphaGain: planKecil.alphaGain,
+            blurResidual: true,
+          }
+        }
+      }
+    } catch { /* deteksi skala turun hanya jalur tambahan */ }
+  }
+  return null
 }
 
 interface ProbeInfo {

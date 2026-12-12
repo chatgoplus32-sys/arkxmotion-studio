@@ -252,3 +252,14 @@ test('cleanVideoWatermark: input rusak menghasilkan buffer asli (applied=false),
   assert.equal(hasil.via, 'none')
   assert.deepEqual(hasil.buffer, sampah)
 })
+
+test('segel 1080p: resample alpha bilinear menjaga ukuran & rentang nilai', async () => {
+  const mod = await import('../server/lib/watermarkCleaner.ts').catch(() => null as any)
+  assert.ok(mod?.resampleAlphaBilinear, 'resampleAlphaBilinear harus tereksport')
+  const src = new Float32Array([0, 1, 1, 0]) // 2x2
+  const out = mod.resampleAlphaBilinear(src, 2, 2, 4, 4)
+  assert.equal(out.length, 16)
+  assert.ok(Math.min(...out) >= 0 && Math.max(...out) <= 1, 'nilai alpha tetap 0..1')
+  const sama = mod.resampleAlphaBilinear(src, 2, 2, 2, 2)
+  assert.deepEqual([...sama], [0, 1, 1, 0], 'resample identitas tidak mengubah peta')
+})
