@@ -208,6 +208,163 @@ function attachPayment(user: any): any {
   }
 }
 
+
+// ── Ringkasan seluruh member: saldo per layanan, paket aktif, generate ────
+// Satu baris per user menggabungkan semua wallet (Rp/token), paket
+// Unlimited yang masih berlaku, dan total generate (berhasil = usage
+// 'used', gagal = 'refunded') dari seluruh tabel usage provider.
+router.get('/member-overview', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
+  try {
+    const hasTable = (name: string) =>
+      !!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name)
+    const q = String(req.query.q || '').trim()
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100))
+    const offset = Math.max(0, Number(req.query.offset) || 0)
+
+    const WALLETS: Array<{ key: string; label: string; balanceTable: string; usageTable: string; unit: 'rp' | 'token' }> = [
+      { key: 'nexabot', label: 'ARKX Nxbot', balanceTable: 'nexabot_balance', usageTable: 'nexabot_usage', unit: 'rp' },
+      { key: 'createpulse', label: 'CreatePulse', balanceTable: 'createpulse_balance', usageTable: 'createpulse_usage', unit: 'rp' },
+      { key: 'muse', label: 'MuseAI', balanceTable: 'muse_balance', usageTable: 'muse_usage', unit: 'rp' },
+      { key: 'seavi', label: 'ARKX SV labs', balanceTable: 'seavi_balance', usageTable: 'seavi_usage', unit: 'token' },
+      { key: 'posbot', label: 'ARKX PSbot', balanceTable: 'posbot_balance', usageTable: 'posbot_usage', unit: 'rp' },
+      { key: 'runninghub', label: 'RunningHub', balanceTable: 'runninghub_balance', usageTable: 'runninghub_usage', unit: 'rp' },
+      { key: 'kie', label: 'Kie AI', balanceTable: 'kie_balance', usageTable: 'kie_usage', unit: 'rp' },
+      { key: 'dirghi', label: 'ARKX Drghi', balanceTable: 'dirghi_balance', usageTable: 'dirghi_usage', unit: 'rp' },
+      { key: 'sml', label: 'ARKX SML', balanceTable: 'sml_balance', usageTable: 'sml_usage', unit: 'rp' },
+      { key: 'universeai', label: 'ARKX Studio', balanceTable: 'universeai_balance', usageTable: 'universeai_usage', unit: 'rp' },
+      { key: 'clipper', label: 'Clipper', balanceTable: 'clipper_balance', usageTable: 'clipper_usage', unit: 'rp' },
+    ]
+
+    interface Agg {
+      balances: Record<string, number>
+      usage: Record<string, { total: number; used: number; refunded: number; cost: number }>
+    }
+    const agg = new Map<number, Agg>()
+    const slot = (uid: number): Agg => {
+      let a = agg.get(uid)
+      if (!a) { a = { balances: {}, usage: {} }; agg.set(uid, a) }
+      return a
+    }
+
+    for (const w of WALLETS) {
+      if (hasTable(w.balanceTable)) {
+        for (const r of db.prepare(`SELECT user_id, balance FROM ${w.balanceTable}`).all() as Array<{ user_id: number; balance: number }>) {
+          slot(r.user_id).balances[w.key] = Number(r.balance) || 0
+        }
+      }
+      if (hasTable(w.usageTable)) {
+        const rows = db.prepare(
+          `SELECT user_id, COUNT(*) AS total,
+                  COALESCE(SUM(CASE WHEN status = 'used' THEN 1 ELSE 0 END), 0) AS used,
+                  COALESCE(SUM(CASE WHEN status = 'refunded' THEN 1 ELSE 0 END), 0) AS refunded,
+                  COALESCE(SUM(cost), 0) AS cost
+             FROM ${w.usageTable} GROUP BY user_id`,
+        ).all() as Array<{ user_id: number; total: number; used: number; refunded: number; cost: number }>
+        for (const r of rows) {
+          slot(r.user_id).usage[w.key] = { total: r.total, used: r.used, refunded: r.refunded, cost: Number(r.cost) || 0 }
+        }
+      }
+    }
+
+    // Saldo portal ARKX API (terikat partner; partner tertaut ke user).
+    const arkxByUser = new Map<number, number>()
+    if (hasTable('arkx_api_balance') && hasTable('arkx_api_partner')) {
+      const rows = db.prepare(
+        `SELECT p.user_id AS user_id, b.balance AS balance
+           FROM arkx_api_balance b JOIN arkx_api_partner p ON p.id = b.partner_id
+          WHERE p.user_id IS NOT NULL`,
+      ).all() as Array<{ user_id: number; balance: number }>
+      for (const r of rows) {
+        arkxByUser.set(r.user_id, (arkxByUser.get(r.user_id) || 0) + (Number(r.balance) || 0))
+        slot(r.user_id).balances.arkxapi = arkxByUser.get(r.user_id)!
+      }
+    }
+
+    // Paket aktif per user.
+    const daysLeft = (exp: string | null | undefined) => {
+      if (!exp) return 0
+      const end = new Date(String(exp).replace(' ', 'T') + 'Z').getTime()
+      return Number.isFinite(end) ? Math.max(0, Math.ceil((end - Date.now()) / 86400000)) : 0
+    }
+    const nxUnlimited = new Map<number, { expires_at: string | null; slug: string }>()
+    if (hasTable('nexabot_topup')) {
+      const rows = db.prepare(
+        `SELECT user_id, MAX(expires_at) AS expires_at FROM nexabot_topup
+          WHERE kind = 'unlimited' AND status = 'approved' GROUP BY user_id`,
+      ).all() as Array<{ user_id: number; expires_at: string | null }>
+      for (const r of rows) {
+        const latest = db.prepare(
+          `SELECT package_slug FROM nexabot_topup WHERE user_id = ? AND kind = 'unlimited' AND status = 'approved' ORDER BY id DESC LIMIT 1`,
+        ).get(r.user_id) as { package_slug: string } | undefined
+        nxUnlimited.set(r.user_id, { expires_at: r.expires_at, slug: latest?.package_slug || '' })
+      }
+    }
+    const clipUnlimited = new Map<number, string | null>()
+    if (hasTable('clipper_unlimited')) {
+      for (const r of db.prepare('SELECT user_id, expires_at FROM clipper_unlimited').all() as Array<{ user_id: number; expires_at: string | null }>) {
+        clipUnlimited.set(r.user_id, r.expires_at)
+      }
+    }
+    const arkxPkg = new Map<number, string | null>()
+    if (hasTable('arkx_api_package')) {
+      for (const r of db.prepare('SELECT user_id, MAX(expires_at) AS expires_at FROM arkx_api_package GROUP BY user_id').all() as Array<{ user_id: number | null; expires_at: string | null }>) {
+        if (r.user_id) arkxPkg.set(r.user_id, r.expires_at)
+      }
+    }
+
+    const users = db.prepare(
+      `SELECT id, name, email, role, approved, plan, created_at FROM users
+        ${q ? 'WHERE name LIKE ? OR email LIKE ?' : ''}
+        ORDER BY approved DESC, name ASC`,
+    ).all(...(q ? [`%${q}%`, `%${q}%`] : [])) as Array<Record<string, any>>
+
+    const members = users.map((u) => {
+      const a = agg.get(u.id) || { balances: {}, usage: {} }
+      let totalRp = 0
+      for (const w of WALLETS) if (w.unit === 'rp') totalRp += a.balances[w.key] || 0
+      totalRp += a.balances.arkxapi || 0
+      let genTotal = 0, genUsed = 0, genRefunded = 0, spentRp = 0
+      for (const w of WALLETS) {
+        const x = a.usage[w.key]
+        if (!x) continue
+        genTotal += x.total; genUsed += x.used; genRefunded += x.refunded
+        if (w.unit === 'rp') spentRp += x.cost
+      }
+      const nx = nxUnlimited.get(u.id)
+      const cu = clipUnlimited.get(u.id)
+      const ap = arkxPkg.get(u.id)
+      return {
+        id: u.id, name: u.name, email: u.email, role: u.role,
+        approved: !!u.approved, plan: u.plan, created_at: u.created_at,
+        balances: a.balances,
+        balance_rp_total: totalRp,
+        seavi_tokens: a.balances.seavi || 0,
+        usage: a.usage,
+        generate: { total: genTotal, berhasil: genUsed, gagal: genRefunded, terpakai_rp: spentRp },
+        packages: {
+          nexabot_unlimited: nx?.expires_at ? { expires_at: nx.expires_at, days_left: daysLeft(nx.expires_at), slug: nx.slug } : null,
+          clipper_unlimited: cu ? { expires_at: cu, days_left: daysLeft(cu) } : null,
+          arkxapi_package: ap ? { expires_at: ap, days_left: daysLeft(ap) } : null,
+        },
+      }
+    })
+
+    const summary = {
+      total_member: members.length,
+      total_saldo_rp: members.reduce((s, m) => s + m.balance_rp_total, 0),
+      total_generate: members.reduce((s, m) => s + m.generate.total, 0),
+      total_berhasil: members.reduce((s, m) => s + m.generate.berhasil, 0),
+      total_gagal: members.reduce((s, m) => s + m.generate.gagal, 0),
+    }
+    summary.total_member = (db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n
+
+    res.json({ members: members.slice(offset, offset + limit), summary, total: members.length })
+  } catch (e: any) {
+    console.error('[admin/member-overview]', e)
+    res.status(500).json({ error: 'Gagal memuat ringkasan member' })
+  }
+})
+
 router.get('/users', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
   try {
     const users = db.prepare(

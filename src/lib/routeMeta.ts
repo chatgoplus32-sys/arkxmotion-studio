@@ -16,6 +16,7 @@ const SECTIONS: Record<string, string> = {
 
 const LABELS: Record<string, [string, string, boolean?]> = {
   '/dashboard': ['Dashboard', 'Utama'],
+  '/admin/member-overview': ['Member & Saldo', 'Admin'],
   '/hasil': ['Hasil Saya', 'Utama'],
   '/queue': ['Antrean Generate', 'Utama'],
   '/command': ['Command Center', 'Utama'],

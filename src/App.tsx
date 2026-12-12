@@ -59,6 +59,7 @@ const ProvidersPage = lazyWithRetry(() => import('@/pages/Providers'))
 const RoutingProviderPage = lazyWithRetry(() => import('@/pages/RoutingProvider'))
 const SettingsPage = lazyWithRetry(() => import('@/pages/Settings'))
 const AdminUsersPage = lazyWithRetry(() => import('@/pages/AdminUsers'))
+const AdminMemberOverviewPage = lazyWithRetry(() => import('@/pages/AdminMemberOverview'))
 const AdminMembershipPage = lazyWithRetry(() => import('@/pages/AdminMembership'))
 const AdminTokensPage = lazyWithRetry(() => import('@/pages/AdminTokens'))
 const AdminOrderTokensPage = lazyWithRetry(() => import('@/pages/AdminOrderTokens'))
@@ -417,6 +418,7 @@ export default function App() {
 
                         <Route path="/tools/clip-genius" element={<ClipGeniusPage />} />
                         <Route path="/admin/users" element={<AdminUsersPage />} />
+                        <Route path="/admin/member-overview" element={<AdminMemberOverviewPage />} />
                         <Route path="/admin/membership" element={<AdminMembershipPage />} />
                         <Route path="/admin/tokens" element={<AdminTokensPage />} />
                         <Route path="/admin/orders" element={<AdminOrderTokensPage />} />
