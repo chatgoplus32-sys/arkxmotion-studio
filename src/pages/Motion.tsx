@@ -3050,7 +3050,7 @@ export default function MotionPage() {
               />
             ))}
             {compressDialog && (
-              <div role="dialog" aria-modal="true" aria-live="polite" className="absolute inset-0 z-30 flex items-center justify-center rounded-2xl bg-background/70 backdrop-blur-sm">
+              <div role="dialog" aria-modal="true" aria-live="polite" className="fixed inset-0 z-[80] flex items-center justify-center bg-background/70 px-4 backdrop-blur-sm">
                 <div className="w-[min(360px,90%)] rounded-2xl border border-primary/40 bg-card/95 p-5 shadow-2xl shadow-primary/20">
                   <div className="flex items-center gap-3">
                     <Loader2 className="h-5 w-5 shrink-0 animate-spin text-primary" />
@@ -3374,7 +3374,7 @@ export default function MotionPage() {
               {provider === 'dirghi' && (
                 <p className="text-[11px] text-muted-foreground">
                   Saldo ARKX Drghi dipakai dari wallet <Link to="/topup/dirghi" className="text-primary hover:underline">Top Up ARKX Drghi</Link> — server-managed, tanpa API key member. Motion Control {formatRp(currentModel.cr)}/generate.
-                  {dirghiServerReason ? <span className="block mt-1 text-amber-500">{dirghiServerReason}</span> : null}
+                  {dirghiServerReason ? <span className="block mt-1 text-warning">{dirghiServerReason}</span> : null}
                 </p>
               )}
 
@@ -3447,8 +3447,8 @@ export default function MotionPage() {
                   <span
                     className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${
                       (seaviTokens ?? 0) >= totalCredits
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
-                        : 'border-red-500/40 bg-red-500/10 text-red-400'
+                        ? 'border-success/40 bg-success/10 text-success'
+                        : 'border-destructive/40 bg-destructive/10 text-destructive'
                     }`}
                   >
                     <Coins className="h-3 w-3" /> {seaviTokens ?? '…'} token
@@ -3457,26 +3457,26 @@ export default function MotionPage() {
                   <span
                     className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${
                       (posbotBalance ?? 0) >= totalCredits
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
-                        : 'border-red-500/40 bg-red-500/10 text-red-400'
+                        ? 'border-success/40 bg-success/10 text-success'
+                        : 'border-destructive/40 bg-destructive/10 text-destructive'
                     }`}
                   >
                     <Coins className="h-3 w-3" /> {posbotBalance == null ? '…' : formatPosbotRupiah(posbotBalance)}
                   </span>
                 ) : provider === 'dirghi' && authRole !== 'admin' ? (
-                  <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${(dirghiBalance ?? 0) >= totalCredits ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400' : 'border-red-500/40 bg-red-500/10 text-red-400'}`}>
+                  <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${(dirghiBalance ?? 0) >= totalCredits ? 'border-success/40 bg-success/10 text-success' : 'border-destructive/40 bg-destructive/10 text-destructive'}`}>
                     <Coins className="h-3 w-3" /> {dirghiBalance == null ? '…' : formatRp(dirghiBalance)}
                   </span>
                 ) : provider === 'universeai' && authRole !== 'admin' ? (
-                  <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${(universeAiBalance ?? 0) >= totalCredits ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400' : 'border-red-500/40 bg-red-500/10 text-red-400'}`}>
+                  <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${(universeAiBalance ?? 0) >= totalCredits ? 'border-success/40 bg-success/10 text-success' : 'border-destructive/40 bg-destructive/10 text-destructive'}`}>
                     <Coins className="h-3 w-3" /> {universeAiBalance == null ? '…' : formatRp(universeAiBalance)}
                   </span>
                 ) : provider === 'kie' && authRole !== 'admin' ? (
                   <span
                     className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] ${
                       (kieWallet?.balance ?? 0) >= kieTotalCost
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
-                        : 'border-red-500/40 bg-red-500/10 text-red-400'
+                        ? 'border-success/40 bg-success/10 text-success'
+                        : 'border-destructive/40 bg-destructive/10 text-destructive'
                     }`}
                   >
                     <Coins className="h-3 w-3" /> {kieWallet == null ? '…' : formatRp(kieWallet.balance)}
@@ -3546,11 +3546,11 @@ export default function MotionPage() {
                     key={i}
                     className={`whitespace-pre-wrap break-all min-w-0 ${
                       log.level === 'error'
-                        ? 'text-red-400'
+                        ? 'text-destructive'
                         : log.level === 'warn'
-                        ? 'text-blue-400'
+                        ? 'text-primary'
                         : log.level === 'success'
-                        ? 'text-emerald-400'
+                        ? 'text-success'
                         : 'text-muted-foreground'
                     }`}
                   >
@@ -3642,7 +3642,7 @@ export default function MotionPage() {
                       <a
                         onClick={(e) => { e.preventDefault(); handleDownload(result.url, result.id) }}
                         href="#"
-                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/5 hover:bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-500 transition"
+                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-success/30 bg-success/5 hover:bg-success/10 px-3 py-2 text-xs font-medium text-success transition"
                       >
                         <Download className="h-3.5 w-3.5" /> Download
                       </a>
@@ -3718,10 +3718,10 @@ function SlotCard({
   const imageRef = useRef<HTMLInputElement>(null)
   const videoRef = useRef<HTMLInputElement>(null)
 
-  const statusColor = slot.status === 'done' ? 'text-emerald-400 border-emerald-500/40'
-    : slot.status === 'error' ? 'text-red-400 border-red-500/40'
+  const statusColor = slot.status === 'done' ? 'text-success border-success/40'
+    : slot.status === 'error' ? 'text-destructive border-destructive/40'
     : slot.status === 'idle' ? 'text-muted-foreground border-border'
-    : 'text-blue-400 border-blue-500/40'
+    : 'text-primary border-primary/40'
 
   return (
     <div className="rounded-2xl border border-border/70 bg-card/30 p-4">
@@ -3829,7 +3829,7 @@ function TikTokImportRow({ onImport }: { onImport: (link: string) => Promise<voi
         </Button>
       </div>
       {error ? (
-        <p className="text-[10px] leading-snug text-red-400">{error}</p>
+        <p className="text-[10px] leading-snug text-destructive">{error}</p>
       ) : (
         <p className="text-[10px] leading-snug text-muted-foreground">
           HD tanpa watermark otomatis jadi video referensi

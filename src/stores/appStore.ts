@@ -14,7 +14,15 @@ interface AppState {
 const MINI_KEY = 'arkx:sidebar-mini'
 
 function initialMini(): boolean {
-  try { return localStorage.getItem(MINI_KEY) === '1' } catch { return false }
+  try {
+    const tersimpan = localStorage.getItem(MINI_KEY)
+    if (tersimpan !== null) return tersimpan === '1'
+    // Zona 1024-1279px: sidebar 264px memakan ~26% layar; default ke rail
+    // ikon 76px memberi ruang lebih lapang sampai pengguna memilih sendiri.
+    return window.innerWidth >= 1024 && window.innerWidth < 1280
+  } catch {
+    return false
+  }
 }
 
 function simpanMini(v: boolean): void {

@@ -332,7 +332,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
             aria-current={active ? 'page' : undefined}
             onClick={() => { onClose?.(); trackCmdUse(item.href) }}
             className={baseClass}
-            title={mini ? `${item.label}${item.pro && !isPro ? ' (Pro)' : ''}` : undefined}
+            title={mini ? `${item.label}${item.pro && !isPro ? ' (Pro)' : ''}` : (item.desc ? `${item.label} — ${item.desc}` : undefined)}
             onMouseEnter={showMiniTip(item.desc ? `${item.label} — ${item.desc}` : item.label)}
             onMouseLeave={hideMiniTip}
             onFocus={showMiniTip(item.desc ? `${item.label} — ${item.desc}` : item.label)}
@@ -415,31 +415,32 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
 
       <nav className="flex-1 space-y-1 overflow-y-auto px-2.5 py-2">
         {frequentItems.length > 0 && !mini && (
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 px-3 pb-1 pt-2">
+          <div className="px-3 pb-1 pt-2">
+            <div className="mb-1.5 flex items-center gap-2">
               <Zap className="h-3 w-3 text-warning" fill="currentColor" />
               <span className="eyebrow text-warning/80">Sering Dipakai</span>
               <span className="h-px flex-1 bg-gradient-to-r from-warning/20 to-transparent" aria-hidden />
             </div>
-            {frequentItems.slice(0, 5).map((item) => (
-              <Link
-                key={`fav-${item.href}`}
-                to={item.href}
-                aria-current={isActive(item.href) ? 'page' : undefined}
-                onClick={() => { onClose?.(); trackCmdUse(item.href) }}
-                className={cn(
-                  'flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-[13px] transition-all',
-                  isActive(item.href)
-                    ? 'bg-warning/10 font-semibold text-warning'
-                    : 'text-muted-foreground hover:bg-accent/70 hover:text-foreground'
-                )}
-                title={item.label}
-              >
-                <span className="shrink-0 text-warning">{item.icon}</span>
-                <span className="truncate">{item.label}</span>
-                <ChevronRight className="ml-auto h-3 w-3 opacity-40" />
-              </Link>
-            ))}
+            <div className="flex flex-wrap gap-1.5">
+              {frequentItems.slice(0, 5).map((item) => (
+                <Link
+                  key={`fav-${item.href}`}
+                  to={item.href}
+                  aria-current={isActive(item.href) ? 'page' : undefined}
+                  onClick={() => { onClose?.(); trackCmdUse(item.href) }}
+                  className={cn(
+                    'inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-2 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                    isActive(item.href)
+                      ? 'border-primary/25 bg-primary/10 text-primary'
+                      : 'border-border text-muted-foreground hover:border-primary/30 hover:text-foreground'
+                  )}
+                  title={item.desc ? `${item.label} — ${item.desc}` : item.label}
+                >
+                  <span className="shrink-0 text-primary">{item.icon}</span>
+                  <span className="max-w-[110px] truncate">{item.label}</span>
+                </Link>
+              ))}
+            </div>
           </div>
         )}
         {renderNavGroup(mainNav)}

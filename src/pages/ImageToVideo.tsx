@@ -3829,7 +3829,7 @@ export default function ImageToVideoPage() {
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-sm font-semibold">{config.name}</span>
                       {hint?.recommended && (
-                        <span className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-500">
+                        <span className="rounded-full border border-success/20 bg-success/10 px-1.5 py-0.5 text-[9px] font-semibold text-success">
                           Disarankan
                         </span>
                       )}
@@ -3846,10 +3846,10 @@ export default function ImageToVideoPage() {
                   <span className="text-[10px] text-muted-foreground">{providerModels.length} pilihan model</span>
                   <span className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
                     ready
-                      ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-500'
-                      : 'border-amber-500/20 bg-amber-500/10 text-amber-500'
+                      ? 'border-success/20 bg-success/10 text-success'
+                      : 'border-warning/20 bg-warning/10 text-warning'
                   }`}>
-                    <span className={`h-1.5 w-1.5 rounded-full ${ready ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                    <span className={`h-1.5 w-1.5 rounded-full ${ready ? 'bg-success' : 'bg-warning'}`} />
                     <span title={statusReason || undefined}>{statusLabel}</span>
                   </span>
                 </div>
@@ -3872,18 +3872,18 @@ export default function ImageToVideoPage() {
           </div>
           <div>
             {provider === 'createpulse' ? (
-              <>Akses: <b className="text-emerald-500">tanpa API key</b></>
+              <>Akses: <b className="text-success">tanpa API key</b></>
             ) : hasActiveKey ? (
-              <>Akses: <b className="text-emerald-500">{providerKeyCount} API key aktif</b></>
+              <>Akses: <b className="text-success">{providerKeyCount} API key aktif</b></>
             ) : serverKeyReady ? (
-              <>Akses: <b className="text-emerald-500">{nbWallet?.server_key?.kind === 'cookie' ? 'sesi server' : 'kunci server'}</b></>
+              <>Akses: <b className="text-success">{nbWallet?.server_key?.kind === 'cookie' ? 'sesi server' : 'kunci server'}</b></>
             ) : (
-              <>Akses: <b className="text-amber-500">belum ada API key</b></>
+              <>Akses: <b className="text-warning">belum ada API key</b></>
             )}
           </div>
           <div>
             Status: <b
-              className={summaryReady ? 'text-emerald-500' : 'text-amber-500'}
+              className={summaryReady ? 'text-success' : 'text-warning'}
               title={summaryReason || undefined}
             >
               {summaryLabel}
@@ -3893,7 +3893,7 @@ export default function ImageToVideoPage() {
             onClick={toggleNotifications}
             className={`flex min-h-[44px] items-center gap-1.5 px-2.5 py-2 rounded-lg border text-[11px] transition sm:min-h-0 sm:py-1 ${
               notifEnabled
-                ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-500'
+                ? 'border-success/30 bg-success/5 text-success'
                 : 'border-border text-muted-foreground hover:border-primary/30'
             }`}
           >
@@ -3908,7 +3908,7 @@ export default function ImageToVideoPage() {
               <div className="text-xs font-medium text-primary">💜 CreatePulse {user?.role === 'admin' && '(Admin — Free)'}</div>
               {user?.role !== 'admin' && (
                 <div className="text-xs">
-                  Saldo: <b className={`font-bold ${cpBalance >= cpCost(currentModel?.apiModel) ? 'text-emerald-500' : 'text-destructive'}`}>
+                  Saldo: <b className={`font-bold ${cpBalance >= cpCost(currentModel?.apiModel) ? 'text-success' : 'text-destructive'}`}>
                     Rp {cpBalance.toLocaleString('id-ID')}
                   </b>
                 </div>
@@ -3916,7 +3916,7 @@ export default function ImageToVideoPage() {
             </div>
             <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
               <div>Seedance 2.0 (FAST · 10s): <b className="text-foreground">{user?.role === 'admin' ? 'GRATIS' : `Rp ${cpCost('dreamina-seedance-2.0').toLocaleString('id-ID')}`}</b></div>
-              {user?.role !== 'admin' && <div>Failed generations: <b className="text-emerald-500">auto-refunded</b></div>}
+              {user?.role !== 'admin' && <div>Failed generations: <b className="text-success">auto-refunded</b></div>}
             </div>
             {user?.role !== 'admin' && cpBalance < cpCost(currentModel?.apiModel) && (
               <div className="mt-2 text-[11px]">
@@ -3947,23 +3947,23 @@ export default function ImageToVideoPage() {
             </div>
             <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
               <div>
-                Saldo: <b className={`font-bold ${nbFreeForCurrentMode || (nbWallet?.balance ?? 0) >= (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK) ? 'text-emerald-500' : 'text-destructive'}`}>
+                Saldo: <b className={`font-bold ${nbFreeForCurrentMode || (nbWallet?.balance ?? 0) >= (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK) ? 'text-success' : 'text-destructive'}`}>
                   {formatRp(nbWallet?.balance ?? 0)}
                 </b>
               </div>
               {nbWallet?.unlimited.active ? (
-                <div>Paket Unlimited {nbWallet?.package.days ?? 7} hari: <b className="text-emerald-500">Aktif</b></div>
+                <div>Paket Unlimited {nbWallet?.package.days ?? 7} hari: <b className="text-success">Aktif</b></div>
               ) : nbFreeForCurrentMode ? (
-                <div>Premium Booster: <b className="text-emerald-500">Aktif</b></div>
+                <div>Premium Booster: <b className="text-success">Aktif</b></div>
               ) : (
                 <div>Top Up: <b className="text-foreground">{formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate</b></div>
               )}
               {nbWallet?.unlimited.active ? (
-                <div>Status: <b className="text-emerald-500">GRATIS sampai paket habis</b></div>
+                <div>Status: <b className="text-success">GRATIS sampai paket habis</b></div>
               ) : nbFreeForCurrentMode ? (
-                <div>Status: <b className="text-emerald-500">{currentModel?.label?.split('—')[0]?.trim() || 'Mode ini'} gratis · music/tts potong saldo</b></div>
+                <div>Status: <b className="text-success">{currentModel?.label?.split('—')[0]?.trim() || 'Mode ini'} gratis · music/tts potong saldo</b></div>
               ) : (
-                <div>Failed generations: <b className="text-emerald-500">auto-refunded</b></div>
+                <div>Failed generations: <b className="text-success">auto-refunded</b></div>
               )}
             </div>
             {user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK) && (
@@ -3985,7 +3985,7 @@ export default function ImageToVideoPage() {
               </div>
               {user?.role !== 'admin' && authToken && (
                 <div className="text-xs">
-                  Token: <b className={`font-bold ${(seaviTokens ?? 0) >= (seaviSpec?.tokens ?? 1) ? 'text-emerald-500' : 'text-destructive'}`}>
+                  Token: <b className={`font-bold ${(seaviTokens ?? 0) >= (seaviSpec?.tokens ?? 1) ? 'text-success' : 'text-destructive'}`}>
                     {seaviTokens ?? '…'} token
                   </b>
                 </div>
@@ -3993,7 +3993,7 @@ export default function ImageToVideoPage() {
             </div>
             <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
               <div>Semua model ARKX SV labs: <b className="text-foreground">1 token per generate</b></div>
-              {user?.role !== 'admin' && <div>Failed generations: <b className="text-emerald-500">auto-refunded</b></div>}
+              {user?.role !== 'admin' && <div>Failed generations: <b className="text-success">auto-refunded</b></div>}
             </div>
             {user?.role !== 'admin' && authToken && (seaviTokens ?? 0) < (seaviSpec?.tokens ?? 1) && (
               <div className="mt-2 text-[11px]">
@@ -4162,7 +4162,7 @@ export default function ImageToVideoPage() {
                   <span>Saldo ARKX Drghi: <b className="text-foreground">{formatRp(dirghiWallet?.balance ?? 0)}</b></span>
                   <Link to="/topup/dirghi" className="font-medium text-primary hover:underline">Top Up ARKX Drghi →</Link>
                 </div>
-                {dirghiServerReason && <div className="mt-2 text-[11px] text-amber-500">{dirghiServerReason}</div>}
+                {dirghiServerReason && <div className="mt-2 text-[11px] text-warning">{dirghiServerReason}</div>}
               </Section>
             ) : isUniverseAi ? (
               <Section
@@ -4259,7 +4259,7 @@ export default function ImageToVideoPage() {
                         <div className="flex items-center gap-2 mb-2">
                           <Music className="h-4 w-4 text-muted-foreground shrink-0" />
                           <span className="text-xs text-muted-foreground truncate flex-1">{universeAiAudioFile.name} ({(universeAiAudioFile.size / 1024 / 1024).toFixed(1)}MB)</span>
-                          <button type="button" onClick={() => setUniverseAiAudioFile(null)} className="p-1 rounded-full hover:bg-red-500/80 transition-colors" aria-label="Hapus audio">
+                          <button type="button" onClick={() => setUniverseAiAudioFile(null)} className="p-1 rounded-full hover:bg-destructive/80 transition-colors" aria-label="Hapus audio">
                             <X className="h-3.5 w-3.5" />
                           </button>
                         </div>
@@ -4290,7 +4290,7 @@ export default function ImageToVideoPage() {
                   <span>Saldo ARKX Studio: <b className="text-foreground">{formatRp(universeAiWallet?.balance ?? 0)}</b></span>
                   <Link to="/topup/universeai" className="font-medium text-primary hover:underline">Top Up ARKX Studio →</Link>
                 </div>
-                {universeAiServerReason && <div className="mt-2 text-[11px] text-amber-500">{universeAiServerReason}</div>}
+                {universeAiServerReason && <div className="mt-2 text-[11px] text-warning">{universeAiServerReason}</div>}
               </Section>
             ) : isPosbot ? (
               /* ARKX PSbot: input mengikuti matriks mode model (T2V/I2V/SFV/F2F/R2V/V2V) */
@@ -4662,7 +4662,7 @@ export default function ImageToVideoPage() {
                     )}
                   </div>
                   <div>
-                    <Label>Aspek Rasio {isVeoI2V && <span className="text-[10px] text-blue-400 font-normal ml-1">(16:9 only)</span>}</Label>
+                    <Label>Aspek Rasio {isVeoI2V && <span className="text-[10px] text-primary font-normal ml-1">(16:9 only)</span>}</Label>
                     <Select
                       value={ratio}
                       onChange={(e) => setRatio(e.target.value)}
@@ -4760,7 +4760,7 @@ export default function ImageToVideoPage() {
                    </Button>
                  )}
                  {dirghiAmbiguous && (
-                   <div className="mt-3 text-xs text-amber-500">Submit ARKX Drghi belum jelas hasilnya. Generate ulang diblokir agar tidak dobel; hubungi admin untuk cek task/saldo.</div>
+                   <div className="mt-3 text-xs text-warning">Submit ARKX Drghi belum jelas hasilnya. Generate ulang diblokir agar tidak dobel; hubungi admin untuk cek task/saldo.</div>
                  )}
                  {!posbotUnresolved && !dirghiUnresolved && !generating && status.pct === 100 && results.length > 0 && (
                    <Button
@@ -4775,7 +4775,7 @@ export default function ImageToVideoPage() {
              )}
  
               {compressDialog && (
-                <div role="dialog" aria-modal="true" aria-live="polite" className="absolute inset-0 z-30 flex items-center justify-center rounded-2xl bg-background/70 backdrop-blur-sm">
+                <div role="dialog" aria-modal="true" aria-live="polite" className="fixed inset-0 z-[80] flex items-center justify-center bg-background/70 px-4 backdrop-blur-sm">
                   <div className="w-[min(360px,90%)] rounded-2xl border border-primary/40 bg-card/95 p-5 shadow-2xl shadow-primary/20">
                     <div className="flex items-center gap-3">
                       <Loader2 className="h-5 w-5 shrink-0 animate-spin text-primary" />
@@ -4888,11 +4888,11 @@ export default function ImageToVideoPage() {
                 key={i}
                 className={`break-all leading-relaxed ${
                   log.level === 'error'
-                    ? 'text-red-400'
+                    ? 'text-destructive'
                     : log.level === 'success'
-                    ? 'text-emerald-400'
+                    ? 'text-success'
                     : log.level === 'warn'
-                    ? 'text-blue-400'
+                    ? 'text-primary'
                     : log.level === 'debug'
                     ? 'text-slate-500'
                     : 'text-slate-400'
@@ -5000,7 +5000,7 @@ export default function ImageToVideoPage() {
                         <button
                           onClick={() => handleDownload(item.url, 0, item.id)}
                           disabled={downloadingId === item.id}
-                          className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/5 hover:bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-500 transition disabled:opacity-50"
+                          className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-success/30 bg-success/5 hover:bg-success/10 px-3 py-2 text-xs font-medium text-success transition disabled:opacity-50"
                         >
                           {downloadingId === item.id ? (
                             <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading...</>
@@ -5024,7 +5024,7 @@ export default function ImageToVideoPage() {
                         {cdnUrls[item.id] ? (
                           <button
                             onClick={() => handleCopyCdnUrl(cdnUrls[item.id])}
-                            className="w-full inline-flex items-center justify-center gap-1 rounded-lg border border-blue-500/30 bg-blue-500/5 hover:bg-blue-500/10 px-3 py-1.5 text-[11px] font-medium text-blue-500 transition"
+                            className="w-full inline-flex items-center justify-center gap-1 rounded-lg border border-primary/30 bg-primary/5 hover:bg-primary/10 px-3 py-1.5 text-[11px] font-medium text-primary transition"
                           >
                             🔗 Copy CDN Link
                           </button>
@@ -5047,7 +5047,7 @@ export default function ImageToVideoPage() {
                           onClick={() => handleRemoveWatermark(item)}
                           disabled={!!wmBusy[item.id]}
                           title="Deteksi & bersihkan watermark otomatis, lalu unduh video bersih"
-                          className="w-full inline-flex items-center justify-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/5 hover:bg-amber-500/10 px-3 py-1.5 text-[11px] font-medium text-amber-500 transition disabled:opacity-70"
+                          className="w-full inline-flex items-center justify-center gap-1 rounded-lg border border-warning/30 bg-warning/5 hover:bg-warning/10 px-3 py-1.5 text-[11px] font-medium text-warning transition disabled:opacity-70"
                         >
                           {wmBusy[item.id] ? (
                             <>
@@ -5065,7 +5065,7 @@ export default function ImageToVideoPage() {
                             onClick={() => handleForceEngine(item)}
                             disabled={!!wmBusy[item.id]}
                             title="Paksa mesin AI meski deteksinya kurang yakin — hasilnya bisa lebih buruk dari video asal"
-                            className="w-full inline-flex items-center justify-center gap-1 rounded-lg border border-purple-500/30 bg-purple-500/5 hover:bg-purple-500/10 px-3 py-1.5 text-[11px] font-medium text-purple-500 transition disabled:opacity-70"
+                            className="w-full inline-flex items-center justify-center gap-1 rounded-lg border border-violet/30 bg-violet/5 hover:bg-violet/10 px-3 py-1.5 text-[11px] font-medium text-violet transition disabled:opacity-70"
                           >
                             {wmBusy[item.id] ? (
                               <><Loader2 className="h-3 w-3 animate-spin" /> {wmBusy[item.id].stage} {wmBusy[item.id].pct}%</>

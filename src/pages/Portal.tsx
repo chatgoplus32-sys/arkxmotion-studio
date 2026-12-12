@@ -119,7 +119,7 @@ export default function PortalPage() {
             { icon: <Wallet className="h-5 w-5" />, title: 'Saldo Rupiah + QRIS', body: catalogueReady ? `Top up pertama minimal ${formatRp(firstTopupMin)}, saldo masuk ${formatRp(firstTopupMin - firstTopupDeduction)}. Berikutnya mulai ${formatRp(minTopup)}, saldo masuk penuh.` : catalogueState === 'error' ? 'Nominal top up gagal dimuat — coba muat ulang katalog.' : 'Memuat nominal top up…' },
             { icon: <ShieldCheck className="h-5 w-5" />, title: 'Refund otomatis', body: 'Generate yang ditolak atau render gagal mengembalikan saldo tepat sekali.' },
           ].map((f) => (
-            <div key={f.title} className="rounded-2xl border border-border bg-card p-5">
+            <div key={f.title} className="rounded-[20px] border border-border bg-card p-5">
               <div className="mb-2 text-primary">{f.icon}</div>
               <div className="font-bold">{f.title}</div>
               <p className="mt-1 text-sm text-muted-foreground">{f.body}</p>
@@ -149,7 +149,7 @@ export default function PortalPage() {
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {visible.map((m) => (
-            <article key={m.id} className="rounded-2xl border border-border bg-card p-5">
+            <article key={m.id} className="rounded-[20px] border border-border bg-card p-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="font-bold">{m.label}</div>
@@ -181,7 +181,7 @@ export default function PortalPage() {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-border bg-card p-5 sm:p-8">
+      <section className="rounded-[20px] border border-border bg-card p-5 sm:p-8">
         <h2 className="text-2xl font-black">Cara jadi reseller API</h2>
         <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
           <li>Daftar akun portal API dan isi data bot/web kamu.</li>

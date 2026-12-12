@@ -278,20 +278,20 @@ export default function AdminUsersPage() {
           )}
           {/* Stats summary */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-            <div className="rounded-xl border border-cyan-400/15 bg-gradient-to-br from-[#0B1526] to-[#0A1128] p-3">
-              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-cyan-300/70"><Key className="h-3 w-3" /> Users</div>
+            <div className="rounded-xl border border-primary/15 bg-primary/5 p-3">
+              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-primary/70"><Key className="h-3 w-3" /> Users</div>
               <div className="mt-1 text-2xl font-bold">{users.length}</div>
             </div>
-            <div className="rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-3">
-              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-yellow-400/80"><Clock className="h-3 w-3" /> Pending</div>
+            <div className="rounded-xl border border-warning/20 bg-warning/5 p-3">
+              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-warning/80"><Clock className="h-3 w-3" /> Pending</div>
               <div className="mt-1 text-2xl font-bold text-yellow-400">{pendingCount}</div>
             </div>
-            <div className="rounded-xl border border-green-500/20 bg-green-500/5 p-3">
-              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-green-400/80"><CheckCircle className="h-3 w-3" /> Approved</div>
+            <div className="rounded-xl border border-success/20 bg-success/5 p-3">
+              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-success/80"><CheckCircle className="h-3 w-3" /> Approved</div>
               <div className="mt-1 text-2xl font-bold text-green-400">{approvedCount}</div>
             </div>
-            <div className="rounded-xl border border-purple-500/20 bg-purple-500/5 p-3">
-              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-purple-400/80"><Shield className="h-3 w-3" /> Admin</div>
+            <div className="rounded-xl border border-violet/20 bg-violet/5 p-3">
+              <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-violet/80"><Shield className="h-3 w-3" /> Admin</div>
               <div className="mt-1 text-2xl font-bold text-purple-400">{adminCount}</div>
             </div>
           </div>

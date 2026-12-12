@@ -132,3 +132,18 @@ test('audit desktop: CSS aksen pulih, token light lengkap, layout lg lega, stati
   assert.ok(dash.indexOf('STATS ROW') < dash.indexOf('MAIN GRID'), 'statistik di atas grid utama di desktop')
   assert.ok(baca10('../src/components/layout/Header.tsx').includes('sm:w-[180px] xl:w-[250px]'), 'header ringan di lg')
 })
+
+test('10/10 polish desktop: overlay viewport, chip favorit, token warna, radius portal, mini otomatis', () => {
+  const baca11 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+  for (const f of ['../src/pages/ImageToVideo.tsx', '../src/pages/Motion.tsx']) {
+    assert.ok(baca11(f).includes('fixed inset-0 z-[80]'), `${f} overlay kompres terkunci viewport`)
+  }
+  const sb = baca11('../src/components/layout/Sidebar.tsx')
+  assert.ok(sb.includes('Sering Dipakai') && sb.includes('flex flex-wrap gap-1.5'), 'favorit jadi chip ringkas')
+  assert.ok(!sb.includes('bg-warning/10 font-semibold text-warning'), 'gaya aktif favorit tidak dobel')
+  const itv = baca11('../src/pages/ImageToVideo.tsx')
+  assert.ok(!/emerald-|amber-500|purple-400/.test(itv), 'paleta ImageToVideo memakai token')
+  assert.ok(!/emerald-|amber-500|purple-400/.test(baca11('../src/pages/Motion.tsx')), 'paleta Motion memakai token')
+  assert.ok(baca11('../src/pages/Portal.tsx').includes('rounded-[20px]'), 'radius Portal selaras 20px')
+  assert.ok(baca11('../src/stores/appStore.ts').includes('window.innerWidth < 1280'), 'mini-rail otomatis di zona 1024-1279')
+})
