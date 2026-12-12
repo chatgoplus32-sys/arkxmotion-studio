@@ -122,8 +122,8 @@ function alertCreateGagalVelianpay(
     const t = QRIS_TABLES.find((x) => x.table === opts.refTable)
     const label = t?.label || opts.refTable
     db.prepare("INSERT INTO notifications (title, message, type, target) VALUES (?, ?, 'warning', 'admins')").run(
-      `Checkout QRIS VelianPay gagal dibuat (${label})`,
-      `Pembuatan checkout untuk ${label} #${opts.refId} (Rp ${Math.round(opts.baseAmount).toLocaleString('id-ID')}) gagal: ${detail.slice(0, 200)} — user melihat panel "QRIS belum siap". Cek API key/koneksi VelianPay di server.`,
+      `Checkout QRIS PayGateMe gagal dibuat (${label})`,
+      `Pembuatan checkout untuk ${label} #${opts.refId} (Rp ${Math.round(opts.baseAmount).toLocaleString('id-ID')}) gagal: ${detail.slice(0, 200)} — user melihat panel QRIS manual. Cek API key/koneksi PayGateMe di server.`,
     )
   } catch (e) {
     console.warn('[velianpay] alert create gagal gagal:', e)
@@ -326,7 +326,7 @@ export const CLOSED_STATUSES = new Set(['expired', 'failed', 'cancelled', 'cance
 
 /**
  * Checkout ditutup penyedia TAPI baris top-up masih pending — kemungkinan
- * member sudah bayar (mis. QRIS lunas di DANA) tapi tidak terdeteksi VelianPay.
+ * member sudah bayar (mis. QRIS lunas di DANA) tapi tidak terdeteksi PayGateMe.
  * Beri tahu admin supaya rekonsiliasi manual DANA/bank tidak terlewat.
  */
 function alertCheckoutClosed(m: { ref_table: string; ref_id: number; payable_amount: number; order_id: string }, st: string): void {
@@ -338,7 +338,7 @@ function alertCheckoutClosed(m: { ref_table: string; ref_id: number; payable_amo
     const amount = Number(m.payable_amount) || 0
     db.prepare("INSERT INTO notifications (title, message, type, target) VALUES (?, ?, 'warning', 'admins')").run(
       `Checkout ${t.label} ditutup (${st}) — cek mutasi`,
-      `Order ${m.order_id} (${t.label} #${m.ref_id}, Rp ${amount.toLocaleString('id-ID')}) berakhir dengan status '${st}'. Member kemungkinan sudah membayar (tidak terdeteksi VelianPay) — periksa mutasi DANA/bank lalu approve manual di Admin.`,
+      `Order ${m.order_id} (${t.label} #${m.ref_id}, Rp ${amount.toLocaleString('id-ID')}) berakhir dengan status '${st}'. Member kemungkinan sudah membayar (tidak terdeteksi PayGateMe) — periksa mutasi bank/e-wallet lalu approve manual di Admin.`,
     )
     logPaymentVerify({
       source: 'velianpay',
@@ -346,7 +346,7 @@ function alertCheckoutClosed(m: { ref_table: string; ref_id: number; payable_amo
       refId: m.ref_id,
       amount,
       action: 'checkout_closed',
-      detail: `Checkout ditutup penyedia (${st}); baris masih pending — kemungkinan perlu rekonsiliasi manual mutasi DANA/bank`,
+      detail: `Checkout ditutup penyedia (${st}); baris masih pending — kemungkinan perlu rekonsiliasi manual mutasi bank/e-wallet`,
     })
   } catch (e) {
     console.warn('[velianpay] alert checkout closed gagal:', e)
@@ -488,8 +488,8 @@ export async function pollVelianpayLatePayments(): Promise<VelianpayLateResult> 
     if (!ok) {
       try {
         db.prepare("INSERT INTO notifications (title, message, type, target) VALUES (?, ?, 'warning', 'admins')").run(
-          'Pembayaran VelianPay lunas setelah checkout ditutup',
-          `Order ${m.order_id} (${m.ref_table} #${m.ref_id}, Rp ${amount.toLocaleString('id-ID')}) LUNAS di VelianPay tetapi pengajuannya tidak lagi pending (${r.action}: ${r.detail}). Perlu rekonsiliasi manual.`,
+          'Pembayaran PayGateMe lunas setelah checkout ditutup',
+          `Order ${m.order_id} (${m.ref_table} #${m.ref_id}, Rp ${amount.toLocaleString('id-ID')}) LUNAS di PayGateMe tetapi pengajuannya tidak lagi pending (${r.action}: ${r.detail}). Perlu rekonsiliasi manual.`,
         )
       } catch { /* notifikasi gagal tidak boleh menggagalkan poller */ }
       logPaymentVerify({

@@ -23,6 +23,7 @@ test('qrisPayment: satu alert terpusat di handleRow untuk semua tabel', () => {
   assert.ok(s.includes("alertInfo('💰 Pembayaran Masuk — ARKXMOTION STUDIO'"), 'alert lunas terpusat ada')
   const n = (s.match(/alertInfo\(/g) || []).length
   assert.equal(n, 1, `alertInfo di qrisPayment harus tepat 1 (terpusat), ditemukan ${n}`)
+  assert.ok(s.includes("ref.source === 'velianpay' ? 'PayGateMe'"), 'sumber tampil harus PayGateMe, bukan velianpay')
 })
 
 test('gateway: pembuatan pembayaran memicu notif pending', () => {
