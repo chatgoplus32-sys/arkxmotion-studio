@@ -1279,6 +1279,10 @@ test('segel: download reseller Nxbot dibersihkan watermark; docs memuat kode err
   assert.match(route, /cleanVideoIfVideo/, 'download ARKX Nxbot harus melewati pembersih watermark')
   assert.match(route, /bacaBodyTerbatasArk/, 'download dibaca terbuffer dengan batas ukuran')
   const docs = fs.readFileSync(new URL('../src/pages/PortalDocs.tsx', import.meta.url), 'utf8')
+  const sidebar = fs.readFileSync(new URL('../src/components/layout/Sidebar.tsx', import.meta.url), 'utf8')
+  assert.ok(sidebar.includes('Portal Reseller'), 'menu admin harus memuat tautan Portal Reseller')
+  assert.ok(sidebar.includes('https://arkxmotion-studio.win/portal'), 'tautan portal harus URL absolut (tab baru)')
+
   for (const needle of ['TASK_PROCESSING', 'TASK_FAILED', 'MODEL_UNAVAILABLE', 'SUBMIT_AMBIGUOUS', 'VOICE_NOT_ALLOWED', 'idempotent_replay', 'arkx-api-docs.txt', 'Unduh Dokumentasi (.txt)', 'Memperbarui katalog']) {
     assert.ok(docs.includes(needle), `docs kehilangan kode: ${needle}`)
   }

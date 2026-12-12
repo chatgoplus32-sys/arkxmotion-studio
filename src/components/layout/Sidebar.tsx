@@ -230,6 +230,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
     { label: 'User Management', href: '/admin/users', icon: <Shield className="h-4 w-4" />, badge: pendingCount > 0 ? String(pendingCount) : undefined },
     { label: 'Approval TopUp', href: '/admin/topup', icon: <Banknote className="h-4 w-4" /> },
     { label: 'Partner ARKX API', href: '/admin/api-partners', icon: <Key className="h-4 w-4" /> },
+    { label: 'Portal Reseller', href: 'https://arkxmotion-studio.win/portal', icon: <Globe className="h-4 w-4" /> },
     { label: 'Membership', href: '/admin/membership', icon: <Users className="h-4 w-4" /> },
     { label: 'Upload Token', href: '/admin/tokens', icon: <Key className="h-4 w-4" /> },
     { label: 'Order Token', href: '/admin/orders', icon: <ClipboardCheck className="h-4 w-4" /> },
