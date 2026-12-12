@@ -16,6 +16,11 @@ import {
   BulkRunAktifError,
 } from '../lib/affiliateBulkWorker.js'
 import { serverCookieEligible } from '../lib/nexabotAccounts.js'
+import {
+  addSocialConnection, listSocialConnections, deleteSocialConnection,
+  addScheduledPost, listScheduledPosts, deleteScheduledPost, getSocialConnectionFull,
+  socialCryptoReady, type SocialPlatform,
+} from '../lib/socialPosting.js'
 
 // ARKX Affiliate Automation (MVP): produk -> campaign -> varian script/video.
 // Terpisah dari affiliate referral/komisi (/api/affiliate). Tanpa scraping
@@ -676,6 +681,95 @@ router.post('/campaigns/:id/bulk-stop', authenticateToken, (req: AuthRequest, re
   const run = mintaBerhentiBulkRun(aktif.id, req.user!.id)
   if (!run) return res.status(400).json({ error: 'Tidak ada antrean yang sedang berjalan' })
   res.json({ run: bacaBulkRunUntukKlien(run) })
+})
+
+
+// ── Posting terjadwal (eksperimen): koneksi platform + jadwal per varian ──
+const SOCIAL_PLATFORMS: SocialPlatform[] = ['youtube', 'facebook', 'tiktok']
+
+router.get('/social/connections', authenticateToken, (req: AuthRequest, res: Response) => {
+  const userId = req.user?.id
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+  res.json({
+    connections: listSocialConnections(userId),
+    cryptoReady: socialCryptoReady(),
+  })
+})
+
+router.post('/social/connections', authenticateToken, (req: AuthRequest, res: Response) => {
+  const userId = req.user?.id
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+  if (!socialCryptoReady()) {
+    return res.status(503).json({ error: 'Enkripsi token belum dikonfigurasi di server (MAAM_ENCRYPTION_KEY) — hubungi admin' })
+  }
+  const platform = String(req.body?.platform || '') as SocialPlatform
+  const label = String(req.body?.label || '').trim()
+  const accessToken = String(req.body?.accessToken || '').trim()
+  const externalId = String(req.body?.externalId || '').trim()
+  if (!SOCIAL_PLATFORMS.includes(platform)) return res.status(400).json({ error: 'Platform tidak dikenal' })
+  if (!label) return res.status(400).json({ error: 'Label koneksi wajib diisi (mis. nama channel/halAkun)' })
+  if (accessToken.length < 10) return res.status(400).json({ error: 'Token akses terlalu pendek — tempel token lengkap dari aplikasi platform kamu' })
+  if (platform === 'facebook' && !externalId) return res.status(400).json({ error: 'ID Halaman Facebook wajib diisi untuk posting ke Page' })
+  try {
+    const id = addSocialConnection({ userId, platform, label, externalId, accessToken })
+    res.json({ success: true, id })
+  } catch (e: any) {
+    console.error('[social] simpan koneksi gagal:', e?.message || e)
+    res.status(500).json({ error: 'Gagal menyimpan koneksi' })
+  }
+})
+
+router.delete('/social/connections/:id', authenticateToken, (req: AuthRequest, res: Response) => {
+  const userId = req.user?.id
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+  const ok = deleteSocialConnection(Number(req.params.id), userId)
+  if (!ok) return res.status(404).json({ error: 'Koneksi tidak ditemukan' })
+  res.json({ success: true })
+})
+
+router.post('/social/schedule', authenticateToken, (req: AuthRequest, res: Response) => {
+  const userId = req.user?.id
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+  const connectionId = Number(req.body?.connectionId)
+  const variantIds = Array.isArray(req.body?.variantIds) ? req.body.variantIds.map(Number).filter((n: number) => Number.isFinite(n) && n > 0) : []
+  const scheduledAt = String(req.body?.scheduledAt || '')
+  const captionOverride = String(req.body?.caption || '').trim()
+  const conn = connectionId > 0 ? getSocialConnectionFull(connectionId, userId) : null
+  if (!conn) return res.status(404).json({ error: 'Koneksi platform tidak ditemukan' })
+  if (!variantIds.length) return res.status(400).json({ error: 'Belum ada video dipilih' })
+  const waktu = new Date(scheduledAt)
+  if (!scheduledAt || Number.isNaN(waktu.getTime())) return res.status(400).json({ error: 'Waktu jadwal tidak valid' })
+  if (waktu.getTime() < Date.now() - 60_000) return res.status(400).json({ error: 'Waktu jadwal sudah lewat — pilih waktu di masa depan' })
+
+  const created: number[] = []
+  const skipped: number[] = []
+  for (const vid of variantIds) {
+    const v = db.prepare('SELECT id, status, result_url, caption, hashtags FROM affiliate_auto_variant WHERE id = ? AND user_id = ?').get(vid, userId) as
+      | { id: number; status: string; result_url: string; caption: string; hashtags: string } | undefined
+    if (!v || v.status !== 'done' || !v.result_url) { skipped.push(vid); continue }
+    const caption = captionOverride || [v.caption || '', v.hashtags || ''].filter(Boolean).join('\n\n')
+    const id = addScheduledPost({
+      userId, variantId: vid, connectionId, platform: conn.platform,
+      caption, scheduledAtIso: waktu.toISOString(),
+    })
+    created.push(id)
+  }
+  res.json({ success: true, created: created.length, skipped: skipped.length, ids: created })
+})
+
+router.get('/social/posts', authenticateToken, (req: AuthRequest, res: Response) => {
+  const userId = req.user?.id
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+  res.json({ posts: listScheduledPosts(userId, 50) })
+})
+
+router.delete('/social/posts/:id', authenticateToken, (req: AuthRequest, res: Response) => {
+  const userId = req.user?.id
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+  if (!deleteScheduledPost(Number(req.params.id), userId)) {
+    return res.status(404).json({ error: 'Jadwal tidak ditemukan atau sudah berjalan' })
+  }
+  res.json({ success: true })
 })
 
 export default router

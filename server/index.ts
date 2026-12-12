@@ -42,6 +42,7 @@ import notificationsRoutes from './routes/notifications.js'
 import { startQueueWorker } from './lib/queueWorker.js'
 import { pulihkanShortsJobs } from './lib/shortsWorker.js'
 import { startAffiliateBulkWorker } from './lib/affiliateBulkWorker.js'
+import { startSocialPostingWorker } from './lib/socialPosting.js'
 import runninghubWalletRoutes from './routes/runninghubWallet.js'
 import kieWalletRoutes from './routes/kieWallet.js'
 import dirghiWalletRoutes from './routes/dirghiWallet.js'
@@ -524,6 +525,7 @@ startQueueWorker()
 // setelah server restart. Tanpa gerbang env — run yang tertinggal harus
 // dilanjutkan di semua environment.
 startAffiliateBulkWorker()
+startSocialPostingWorker()
 pulihkanShortsJobs()
 
 // Verifikasi otomatis pembayaran QRIS manual lewat email notifikasi bank.

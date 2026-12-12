@@ -14,7 +14,7 @@ import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanita
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
-import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateCcw, Sparkles, Trash2, Video, X } from 'lucide-react'
+import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateCcw, Sparkles, Trash2, Video, X, Share2, CalendarClock } from 'lucide-react'
 
 // ARKX Affiliate Automation (MVP): link produk -> campaign -> varian script
 // (Gemini via relay studio-ai, pola HealthAnimPage) -> generate video per
@@ -24,6 +24,8 @@ import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateC
 interface Product { id: number; url: string; marketplace: string; name: string; description: string; price: string; image_url: string; category: string; affiliate_url: string }
 interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; video_duration?: number; product_name?: string; product_image_url?: string; variant_count?: number }
 interface Variant { id: number; campaign_id: number; hook: string; script: string; cta: string; caption: string; hashtags: string; video_prompt: string; status: string; result_url: string; error: string; updated_at?: string }
+interface SocialConnection { id: number; platform: string; label: string; external_id: string; created_at: string }
+interface ScheduledPost { id: number; variant_id: number; platform: string; caption: string; scheduled_at: string; status: string; posted_url: string; error: string; attempts: number }
 interface BulkRun { id: number; status: string; total: number; selesai: number; berhasil: number; gagal: number; log_lines: string[]; error: string }
 interface Summary { products: number; campaigns: number; variants: number; done: number; failed: number; generating: number; scriptHariIni?: number; scriptCap?: number; videoHariIni?: number; videoCap?: number }
 
@@ -57,6 +59,11 @@ export default function AffiliateAutomationPage() {
   const [antrean, setAntrean] = useState<{ selesai: number; total: number } | null>(null)
   const [logAntrean, setLogAntrean] = useState<string[]>([])
   const [bulkRun, setBulkRun] = useState<BulkRun | null>(null)
+  const [socialConnections, setSocialConnections] = useState<SocialConnection[]>([])
+  const [scheduledPosts, setScheduledPosts] = useState<ScheduledPost[]>([])
+  const [connForm, setConnForm] = useState({ platform: 'youtube', label: '', externalId: '', accessToken: '' })
+  const [scheduleForm, setScheduleForm] = useState({ connectionId: '', scheduledAt: '' })
+  const [selectedVariants, setSelectedVariants] = useState<Set<number>>(new Set())
   // Poll status antrean server (3 detik). Interval disimpan di ref supaya
   // bisa dihentikan saat ganti campaign / unmount; guard cegah dua cek
   // bersamaan kalau request sebelumnya belum kembali.
@@ -108,6 +115,67 @@ export default function AffiliateAutomationPage() {
   }, [api, token, toast])
 
   useEffect(() => { void muat() }, [muat])
+
+  const muatSocial = useCallback(async () => {
+    if (!token) return
+    try {
+      const [c, p] = await Promise.all([api('/social/connections'), api('/social/posts')])
+      setSocialConnections(c.connections || [])
+      setScheduledPosts(p.posts || [])
+      if (!scheduleForm.connectionId && c.connections?.[0]) setScheduleForm((f) => ({ ...f, connectionId: String(c.connections[0].id) }))
+    } catch (e: any) { toast(e.message, 'error') }
+  }, [api, token, toast]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { void muatSocial() }, [muatSocial])
+
+  const simpanKoneksi = async () => {
+    if (busy) return
+    aturBusy('social-conn')
+    try {
+      await api('/social/connections', { method: 'POST', body: JSON.stringify(connForm) })
+      toast('Koneksi platform tersimpan (token terenkripsi di server)', 'success')
+      setConnForm({ platform: 'youtube', label: '', externalId: '', accessToken: '' })
+      await muatSocial()
+    } catch (e: any) { toast(e.message, 'error') } finally { aturBusy('') }
+  }
+
+  const hapusKoneksi = async (id: number) => {
+    if (busy) return
+    aturBusy('social-del')
+    try {
+      await api(`/social/connections/${id}`, { method: 'DELETE' })
+      toast('Koneksi dihapus. Jadwal yang belum jalan ikut dibatalkan.', 'success')
+      await muatSocial()
+    } catch (e: any) { toast(e.message, 'error') } finally { aturBusy('') }
+  }
+
+  const jadwalkanTerpilih = async () => {
+    if (busy) return
+    aturBusy('social-sched')
+    try {
+      const data = await api('/social/schedule', {
+        method: 'POST',
+        body: JSON.stringify({
+          connectionId: Number(scheduleForm.connectionId),
+          variantIds: [...selectedVariants],
+          scheduledAt: scheduleForm.scheduledAt,
+        }),
+      })
+      toast(`${data.created} video dijadwalkan${data.skipped ? `, ${data.skipped} dilewati (belum selesai)` : ''}`, 'success')
+      setSelectedVariants(new Set())
+      await muatSocial()
+    } catch (e: any) { toast(e.message, 'error') } finally { aturBusy('') }
+  }
+
+  const hapusJadwal = async (id: number) => {
+    if (busy) return
+    aturBusy('social-post-del')
+    try {
+      await api(`/social/posts/${id}`, { method: 'DELETE' })
+      toast('Jadwal dibatalkan', 'success')
+      await muatSocial()
+    } catch (e: any) { toast(e.message, 'error') } finally { aturBusy('') }
+  }
 
   // Poll status antrean server tiap 3 detik sampai terminal (done/stopped/
   // failed). Satu cek yang gagal (mis. jaringan putus sebentar) tidak
@@ -962,6 +1030,125 @@ export default function AffiliateAutomationPage() {
           {campaignId && variants.length === 0 && <p className="text-sm text-muted-foreground">Belum ada varian. Generate script AI untuk mulai.</p>}
         </div>
       </Section>
+
+      {/* ============ 4. POSTING TERJADWAL (eksperimen) ============ */}
+      <Section title="4. Posting Terjadwal" className="mb-4">
+        <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
+          Pilih video yang sudah jadi di atas, lalu jadwalkan posting otomatis ke YouTube, Facebook, atau TikTok.
+          Sambungkan akunmu dengan menempel token dari aplikasi platform milikmu sendiri — token tersimpan terenkripsi di server dan tidak pernah ditampilkan lagi.
+          Demi keamanan eksperimen: YouTube diposting sebagai <b className="text-foreground">Pribadi</b> dan TikTok sebagai <b className="text-foreground">hanya saya</b> — ubah visibilitasnya manual di aplikasi platform setelah posting berhasil. Facebook memposting ke Halaman (Page) yang ID-nya kamu isi.
+        </p>
+
+        <div className="mb-4 grid gap-3 sm:grid-cols-2">
+          <div>
+            <Label>Platform</Label>
+            <select className={inputCls} value={connForm.platform} onChange={(e) => setConnForm({ ...connForm, platform: e.target.value })} aria-label="Platform">
+              <option value="youtube">YouTube</option>
+              <option value="facebook">Facebook (Halaman)</option>
+              <option value="tiktok">TikTok</option>
+            </select>
+          </div>
+          <div>
+            <Label>Label koneksi *</Label>
+            <Input value={connForm.label} onChange={(e) => setConnForm({ ...connForm, label: e.target.value })} placeholder="mis. Channel utama / Page toko" />
+          </div>
+          <div>
+            <Label>Token akses *</Label>
+            <Input type="password" autoComplete="off" value={connForm.accessToken} onChange={(e) => setConnForm({ ...connForm, accessToken: e.target.value })} placeholder="Tempel token dari aplikasi platform kamu" />
+          </div>
+          {connForm.platform === 'facebook' && (
+            <div>
+              <Label>ID Halaman Facebook *</Label>
+              <Input value={connForm.externalId} onChange={(e) => setConnForm({ ...connForm, externalId: e.target.value })} placeholder="mis. 123456789012345" />
+            </div>
+          )}
+        </div>
+        <Button onClick={simpanKoneksi} disabled={!!busy} className="min-h-[44px]">
+          {busy === 'social-conn' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
+          Simpan koneksi
+        </Button>
+
+        {socialConnections.length > 0 && (
+          <div className="mt-4 space-y-1.5">
+            {socialConnections.map((c) => (
+              <div key={c.id} className="flex min-h-[44px] items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm">
+                <span className="font-semibold capitalize">{c.platform}</span>
+                <span className="min-w-0 flex-1 truncate text-muted-foreground">{c.label}{c.external_id ? ` · Page ${c.external_id}` : ''}</span>
+                <button type="button" onClick={() => void hapusKoneksi(c.id)} disabled={!!busy} aria-label={`Hapus koneksi ${c.label}`} className="min-h-[44px] rounded-lg px-2.5 text-xs font-semibold text-destructive transition hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive">Hapus</button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-5 border-t border-border pt-4">
+          <p className="mb-2 text-sm font-semibold">Video selesai — centang untuk dijadwalkan</p>
+          {variants.filter((v) => v.status === 'done' && v.result_url).length === 0 ? (
+            <p className="text-xs text-muted-foreground">Belum ada video selesai di campaign ini. Generate dulu di bagian 3, lalu kembali ke sini.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {variants.filter((v) => v.status === 'done' && v.result_url).map((v, i) => (
+                <label key={v.id} className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-border px-3 py-2 text-sm transition hover:border-primary/40">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 shrink-0 accent-primary"
+                    checked={selectedVariants.has(v.id)}
+                    onChange={(e) => setSelectedVariants((prev) => {
+                      const next = new Set(prev)
+                      if (e.target.checked) next.add(v.id); else next.delete(v.id)
+                      return next
+                    })}
+                    aria-label={`Pilih varian ${i + 1} untuk dijadwalkan`}
+                  />
+                  <span className="min-w-0 flex-1 truncate">Varian {i + 1} — {v.hook || v.caption || 'tanpa judul'}</span>
+                </label>
+              ))}
+            </div>
+          )}
+
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div>
+              <Label>Kirim ke koneksi</Label>
+              <select className={inputCls} value={scheduleForm.connectionId} onChange={(e) => setScheduleForm({ ...scheduleForm, connectionId: e.target.value })} aria-label="Koneksi tujuan">
+                <option value="">— pilih koneksi —</option>
+                {socialConnections.map((c) => <option key={c.id} value={c.id}>{c.platform}: {c.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <Label>Waktu posting *</Label>
+              <Input type="datetime-local" aria-label="Waktu posting" value={scheduleForm.scheduledAt} onChange={(e) => setScheduleForm({ ...scheduleForm, scheduledAt: e.target.value })} />
+            </div>
+          </div>
+          <Button onClick={jadwalkanTerpilih} disabled={!!busy || selectedVariants.size === 0 || !scheduleForm.connectionId || !scheduleForm.scheduledAt} className="mt-3 min-h-[44px]">
+            {busy === 'social-sched' ? <Loader2 className="h-4 w-4 animate-spin" /> : <CalendarClock className="h-4 w-4" />}
+            Jadwalkan {selectedVariants.size} video terpilih
+          </Button>
+        </div>
+
+        {scheduledPosts.length > 0 && (
+          <div className="mt-5 border-t border-border pt-4">
+            <p className="mb-2 text-sm font-semibold">Riwayat & jadwal posting</p>
+            <div className="space-y-1.5">
+              {scheduledPosts.map((post) => (
+                <div key={post.id} className="rounded-xl border border-border px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold capitalize">{post.platform}</span>
+                    <span>jadwal {new Date(post.scheduled_at).toLocaleString('id-ID')}</span>
+                    <span className={post.status === 'posted' ? 'font-bold text-success' : post.status === 'failed' ? 'font-bold text-destructive' : 'font-bold text-warning'}>{post.status}</span>
+                    {post.status === 'queued' && (
+                      <button type="button" onClick={() => void hapusJadwal(post.id)} disabled={!!busy} className="ml-auto min-h-[36px] rounded-lg px-2 font-semibold text-destructive transition hover:bg-destructive/10" aria-label="Batalkan jadwal ini">Batalkan</button>
+                    )}
+                  </div>
+                  {post.posted_url && post.posted_url.startsWith('http') && (
+                    <a href={post.posted_url} target="_blank" rel="noreferrer" className="mt-0.5 block truncate text-primary underline">{post.posted_url}</a>
+                  )}
+                  {post.error && <p className="mt-0.5 text-destructive">{post.error}</p>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Section>
+
     </PageContent>
   )
 }
