@@ -284,15 +284,15 @@ export default function AdminUsersPage() {
             </div>
             <div className="rounded-xl border border-warning/20 bg-warning/5 p-3">
               <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-warning/80"><Clock className="h-3 w-3" /> Pending</div>
-              <div className="mt-1 text-2xl font-bold text-yellow-400">{pendingCount}</div>
+              <div className="mt-1 text-2xl font-bold text-warning">{pendingCount}</div>
             </div>
             <div className="rounded-xl border border-success/20 bg-success/5 p-3">
               <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-success/80"><CheckCircle className="h-3 w-3" /> Approved</div>
-              <div className="mt-1 text-2xl font-bold text-green-400">{approvedCount}</div>
+              <div className="mt-1 text-2xl font-bold text-success">{approvedCount}</div>
             </div>
             <div className="rounded-xl border border-violet/20 bg-violet/5 p-3">
               <div className="flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-violet/80"><Shield className="h-3 w-3" /> Admin</div>
-              <div className="mt-1 text-2xl font-bold text-purple-400">{adminCount}</div>
+              <div className="mt-1 text-2xl font-bold text-violet">{adminCount}</div>
             </div>
           </div>
           <div className="flex items-center gap-3 mb-4 flex-wrap">
