@@ -19,6 +19,8 @@ test('endpoint member-overview menggabungkan saldo, paket, generate', () => {
     assert.ok(s.includes(t), `endpoint harus membaca ${t}`)
   }
   assert.ok(s.includes('balance_rp_total'), 'total saldo rupiah per member ada')
+  assert.ok(s.includes("costColumn: 'amount'"), 'Clipper memakai kolom amount')
+  assert.ok(s.includes('kolomBiaya'), 'kolom biaya per tabel dipakai di agregat')
   assert.ok(s.includes('berhasil') && s.includes('gagal'), 'ringkasan generate berhasil/gagal ada')
 })
 

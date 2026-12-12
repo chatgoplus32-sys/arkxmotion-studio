@@ -221,7 +221,7 @@ router.get('/member-overview', authenticateToken, requireAdmin, (req: AuthReques
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100))
     const offset = Math.max(0, Number(req.query.offset) || 0)
 
-    const WALLETS: Array<{ key: string; label: string; balanceTable: string; usageTable: string; unit: 'rp' | 'token' }> = [
+    const WALLETS: Array<{ key: string; label: string; balanceTable: string; usageTable: string; unit: 'rp' | 'token'; costColumn?: string }> = [
       { key: 'nexabot', label: 'ARKX Nxbot', balanceTable: 'nexabot_balance', usageTable: 'nexabot_usage', unit: 'rp' },
       { key: 'createpulse', label: 'CreatePulse', balanceTable: 'createpulse_balance', usageTable: 'createpulse_usage', unit: 'rp' },
       { key: 'muse', label: 'MuseAI', balanceTable: 'muse_balance', usageTable: 'muse_usage', unit: 'rp' },
@@ -232,7 +232,7 @@ router.get('/member-overview', authenticateToken, requireAdmin, (req: AuthReques
       { key: 'dirghi', label: 'ARKX Drghi', balanceTable: 'dirghi_balance', usageTable: 'dirghi_usage', unit: 'rp' },
       { key: 'sml', label: 'ARKX SML', balanceTable: 'sml_balance', usageTable: 'sml_usage', unit: 'rp' },
       { key: 'universeai', label: 'ARKX Studio', balanceTable: 'universeai_balance', usageTable: 'universeai_usage', unit: 'rp' },
-      { key: 'clipper', label: 'Clipper', balanceTable: 'clipper_balance', usageTable: 'clipper_usage', unit: 'rp' },
+      { key: 'clipper', label: 'Clipper', balanceTable: 'clipper_balance', usageTable: 'clipper_usage', unit: 'rp', costColumn: 'amount' },
     ]
 
     interface Agg {
@@ -247,23 +247,30 @@ router.get('/member-overview', authenticateToken, requireAdmin, (req: AuthReques
     }
 
     for (const w of WALLETS) {
-      if (hasTable(w.balanceTable)) {
-        for (const r of db.prepare(`SELECT user_id, balance FROM ${w.balanceTable}`).all() as Array<{ user_id: number; balance: number }>) {
-          slot(r.user_id).balances[w.key] = Number(r.balance) || 0
+      // Per-tabel dibungkus try/catch: satu tabel yang bentuknya berubah
+      // tidak boleh mematikan seluruh ringkasan member.
+      try {
+        if (hasTable(w.balanceTable)) {
+          for (const r of db.prepare(`SELECT user_id, balance FROM ${w.balanceTable}`).all() as Array<{ user_id: number; balance: number }>) {
+            slot(r.user_id).balances[w.key] = Number(r.balance) || 0
+          }
         }
-      }
-      if (hasTable(w.usageTable)) {
-        const rows = db.prepare(
-          `SELECT user_id, COUNT(*) AS total,
-                  COALESCE(SUM(CASE WHEN status = 'used' THEN 1 ELSE 0 END), 0) AS used,
-                  COALESCE(SUM(CASE WHEN status = 'refunded' THEN 1 ELSE 0 END), 0) AS refunded,
-                  COALESCE(SUM(cost), 0) AS cost
-             FROM ${w.usageTable} GROUP BY user_id`,
-        ).all() as Array<{ user_id: number; total: number; used: number; refunded: number; cost: number }>
-        for (const r of rows) {
-          slot(r.user_id).usage[w.key] = { total: r.total, used: r.used, refunded: r.refunded, cost: Number(r.cost) || 0 }
+      } catch (e) { console.warn(`[member-overview] saldo ${w.balanceTable} gagal dibaca:`, e) }
+      try {
+        if (hasTable(w.usageTable)) {
+          const kolomBiaya = w.costColumn || 'cost'
+          const rows = db.prepare(
+            `SELECT user_id, COUNT(*) AS total,
+                    COALESCE(SUM(CASE WHEN status = 'used' THEN 1 ELSE 0 END), 0) AS used,
+                    COALESCE(SUM(CASE WHEN status = 'refunded' THEN 1 ELSE 0 END), 0) AS refunded,
+                    COALESCE(SUM(${kolomBiaya}), 0) AS cost
+               FROM ${w.usageTable} GROUP BY user_id`,
+          ).all() as Array<{ user_id: number; total: number; used: number; refunded: number; cost: number }>
+          for (const r of rows) {
+            slot(r.user_id).usage[w.key] = { total: r.total, used: r.used, refunded: r.refunded, cost: Number(r.cost) || 0 }
+          }
         }
-      }
+      } catch (e) { console.warn(`[member-overview] usage ${w.usageTable} gagal dibaca:`, e) }
     }
 
     // Saldo portal ARKX API (terikat partner; partner tertaut ke user).
