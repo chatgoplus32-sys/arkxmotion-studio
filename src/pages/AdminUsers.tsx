@@ -265,7 +265,7 @@ export default function AdminUsersPage() {
           {selectedIds.size > 0 && (
             <div className="flex items-center gap-2 mb-3 p-2 rounded-lg bg-primary/5 border border-primary/20">
               <span className="text-sm text-primary font-medium">{selectedIds.size} dipilih</span>
-              <Button variant="outline" size="sm" onClick={() => handleBulkAction('approve')} disabled={bulkLoading} className="text-green-500 hover:text-green-600 hover:bg-green-500/10">
+              <Button variant="outline" size="sm" onClick={() => handleBulkAction('approve')} disabled={bulkLoading} className="text-success hover:text-success hover:bg-success/10">
                 <CheckCircle className="h-3.5 w-3.5 mr-1" /> Approve All
               </Button>
               <Button variant="outline" size="sm" onClick={() => handleBulkAction('delete')} disabled={bulkLoading} className="text-destructive hover:bg-destructive/10">
@@ -322,7 +322,7 @@ export default function AdminUsersPage() {
                 onClick={() => setFilter('pending')}
                 className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${
                   filter === 'pending'
-                    ? 'bg-yellow-500/20 text-yellow-500'
+                    ? 'bg-warning/20 text-warning'
                     : 'bg-secondary text-muted-foreground hover:text-foreground'
                 }`}
               >
@@ -333,7 +333,7 @@ export default function AdminUsersPage() {
                 onClick={() => setFilter('approved')}
                 className={`px-3 py-1.5 text-sm rounded-lg transition-colors ${
                   filter === 'approved'
-                    ? 'bg-green-500/20 text-green-500'
+                    ? 'bg-success/20 text-success'
                     : 'bg-secondary text-muted-foreground hover:text-foreground'
                 }`}
               >
@@ -411,8 +411,8 @@ export default function AdminUsersPage() {
                       <td className="py-3 px-4">
                         <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${
                           user.approved
-                            ? 'bg-green-500/10 text-green-500'
-                            : 'bg-yellow-500/10 text-yellow-500'
+                            ? 'bg-success/10 text-success'
+                            : 'bg-warning/10 text-warning'
                         }`}>
                           {user.approved ? (
                             <><CheckCircle className="h-3 w-3" /> Approved</>
@@ -427,10 +427,10 @@ export default function AdminUsersPage() {
                             <span className="text-xs font-mono">Rp {user.payment.amount.toLocaleString('id-ID')}</span>
                             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[12px] font-medium ${
                               user.payment.status === 'approved'
-                                ? 'bg-emerald-500/10 text-emerald-500'
+                                ? 'bg-success/10 text-success'
                                 : user.payment.status === 'rejected'
-                                  ? 'bg-red-500/10 text-red-500'
-                                  : 'bg-yellow-500/10 text-yellow-500'
+                                  ? 'bg-destructive/10 text-destructive'
+                                  : 'bg-warning/10 text-warning'
                             }`}>
                               {user.payment.status === 'approved' ? (
                                 <><BadgeCheck className="h-3 w-3" /> Diterima</>
@@ -446,7 +446,7 @@ export default function AdminUsersPage() {
                                   onClick={() => handleApprovePayment(user.payment!.id, user.email)}
                                   disabled={actionLoading === user.payment.id}
                                   title="Setujui pembayaran & aktifkan akun"
-                                  className="inline-flex min-h-[44px] items-center gap-1 px-3 py-2 rounded-md bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 text-[12px] font-medium transition disabled:opacity-50 sm:min-h-0 sm:py-0.5"
+                                  className="inline-flex min-h-[44px] items-center gap-1 px-3 py-2 rounded-md bg-success/10 text-success hover:bg-success/20 text-[12px] font-medium transition disabled:opacity-50 sm:min-h-0 sm:py-0.5"
                                 >
                                   <BadgeCheck className="h-3 w-3" /> Approve
                                 </button>
@@ -454,7 +454,7 @@ export default function AdminUsersPage() {
                                   onClick={() => handleRejectPayment(user.payment.id, user.email)}
                                   disabled={actionLoading === user.payment.id}
                                   title="Tolak pembayaran"
-                                  className="inline-flex min-h-[44px] items-center gap-1 px-3 py-2 rounded-md bg-red-500/10 text-red-500 hover:bg-red-500/20 text-[12px] font-medium transition disabled:opacity-50 sm:min-h-0 sm:py-0.5"
+                                  className="inline-flex min-h-[44px] items-center gap-1 px-3 py-2 rounded-md bg-destructive/10 text-destructive hover:bg-destructive/20 text-[12px] font-medium transition disabled:opacity-50 sm:min-h-0 sm:py-0.5"
                                 >
                                   <Ban className="h-3 w-3" /> Tolak
                                 </button>
@@ -474,7 +474,7 @@ export default function AdminUsersPage() {
                                 size="sm"
                                 onClick={() => handleApprove(user.id)}
                                 disabled={actionLoading === user.id}
-                                className="text-green-500 hover:text-green-600 hover:bg-green-500/10"
+                                className="text-success hover:text-success hover:bg-success/10"
                               >
                                 <CheckCircle className="h-4 w-4" />
                               </Button>
@@ -485,7 +485,7 @@ export default function AdminUsersPage() {
                                 size="sm"
                                 onClick={() => handleReject(user.id)}
                                 disabled={actionLoading === user.id}
-                                className="text-yellow-500 hover:text-yellow-600 hover:bg-yellow-500/10"
+                                className="text-warning hover:text-warning hover:bg-warning/10"
                               >
                                 <XCircle className="h-4 w-4" />
                               </Button>
@@ -496,7 +496,7 @@ export default function AdminUsersPage() {
                               size="sm"
                               onClick={() => handleResetPassword(user.id, user.name)}
                               disabled={actionLoading === user.id}
-                              className="text-blue-500 hover:text-blue-600 hover:bg-blue-500/10"
+                              className="text-primary hover:text-primary hover:bg-primary/10"
                             >
                               <Key className="h-4 w-4" />
                             </Button>
