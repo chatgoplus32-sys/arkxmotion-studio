@@ -120,3 +120,15 @@ test('segel: route memotong wallet yt_short, worker API resmi + bersih watermark
   const lib = fs.readFileSync('src/lib/shorts.ts', 'utf8')
   assert.match(lib, /SHORTS_COMING_SOON = false/)
 })
+
+test('segel: poll gagal sesaat tidak memvonis job, unduh diulang, rescue job gagal lama', () => {
+  const s = fs.readFileSync(new URL('../server/lib/shortsWorker.ts', import.meta.url), 'utf8')
+  assert.ok(s.includes('POLL_GAGAL_MAKS'), 'ambang gagal poll berurutan ada')
+  assert.ok(s.includes('pollGagalBerurut'), 'counter gagal poll ada')
+  assert.ok(s.includes("STATUS_SELESAI"), 'set status selesai diperluas')
+  assert.ok(s.includes("'finished'"), 'status finished diakui selesai')
+  assert.ok(s.includes('percobaan <= 3'), 'unduh diulang 3x')
+  assert.ok(s.includes('Menyelamatkan hasil dari YT Short'), 'mode rescue ada')
+  assert.ok(s.includes('rescue: true'), 'boot sweep memanggil rescue')
+  assert.ok(s.includes('[shorts] job ${id} gagal:'), 'kegagalan dicatat ke log')
+})

@@ -30,7 +30,13 @@ const tidur = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0,
 const APP_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
 const NEXABOT_BASE = () => (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
 const POLL_INTERVAL_MS = 8_000
-const MAKS_POLL_MS = 12 * 60 * 1000
+const MAKS_POLL_MS = 20 * 60 * 1000
+/** Poll status yang gagal berurutan sebelum job divonis gagal. Satu poll
+ *  gagal sesaat (restart deploy, jaringan upstream putus sebentar) TIDAK
+ *  boleh mematikan job yang di upstream-nya sedang/ sudah berhasil. */
+const POLL_GAGAL_MAKS = 12
+const STATUS_SELESAI = new Set(['done', 'completed', 'success', 'finished', 'complete', 'succeeded', 'ready'])
+const STATUS_GAGAL = new Set(['failed', 'error', 'cancelled', 'canceled'])
 const MAKS_TUNGGU_SUBMIT_MS = 10 * 60 * 1000
 const MAKS_HASIL_BYTES = 200 * 1024 * 1024
 
@@ -410,12 +416,19 @@ async function unduhHasilYtShort(job: any, kandidat: Kandidat | undefined): Prom
 }
 
 // ── Orkestrasi job ────────────────────────────────────────────────────────
-async function proses(id: number): Promise<void> {
+async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
   const row = db.prepare('SELECT * FROM shorts_job WHERE id = ?').get(id) as JobRow | undefined
   if (!row) return
   // Resume setelah restart hanya untuk job yang sudah punya upstream id;
   // job running tanpa upstream id tidak bisa dilacak -> gagal+refund di pulihkan.
-  if (row.status !== 'queued' && row.status !== 'running') return
+  // Rescue: job yang terlanjur 'failed' padahal upstream-nya berhasil
+  // (poll/unduh gagal sesaat) — dicoba diselesaikan lagi dari upstream id.
+  const rescue = !!opts?.rescue && row.status === 'failed' && !!row.upstream_job_id
+  if (row.status !== 'queued' && row.status !== 'running' && !rescue) return
+  if (rescue) {
+    setJob(id, { status: 'running', stage: 'Menyelamatkan hasil dari YT Short…' })
+    console.warn(`[shorts] job ${id} diselamatkan — upstream ${row.upstream_job_id} dicek ulang`)
+  }
   const input = scriptInput(row)
   try {
     let upstreamJobId = String(row.upstream_job_id || '')
@@ -435,24 +448,52 @@ async function proses(id: number): Promise<void> {
 
     const tenggat = Date.now() + MAKS_POLL_MS
     let job: any = null
+    let pollGagalBerurut = 0
     for (;;) {
-      job = await pollYtShort(upstreamJobId, kandidat)
+      try {
+        job = await pollYtShort(upstreamJobId, kandidat)
+        pollGagalBerurut = 0
+      } catch (e: any) {
+        // Gangguan sesaat (deploy/restart, jaringan): jangan vonis gagal.
+        // Tetap hidupkan job dan coba lagi pada tick berikutnya.
+        pollGagalBerurut++
+        if (pollGagalBerurut >= POLL_GAGAL_MAKS) {
+          throw new Error(`Status YT Short tidak bisa diambil berurutan ${pollGagalBerurut}x (${String(e?.message || e).slice(0, 160)}) — job upstream ${upstreamJobId} mungkin sudah selesai, akan diselamatkan otomatis`)
+        }
+        setJob(id, { stage: 'Menghubungkan ulang ke YT Short…', progress: 45 })
+        if (Date.now() >= tenggat) throw new Error('Waktu tunggu YT Short habis (20 menit) — coba lagi')
+        await tidur(POLL_INTERVAL_MS)
+        continue
+      }
       const status = String(job?.status || '').toLowerCase()
       const teksProgres = String(job?.progress || '')
-      if (status === 'done' || status === 'completed' || status === 'success') break
-      if (status === 'failed' || status === 'error') {
+      if (STATUS_SELESAI.has(status)) break
+      if (STATUS_GAGAL.has(status)) {
         throw new Error(String(job?.error || 'YT Short gagal di upstream').slice(0, 300))
       }
       setJob(id, {
         stage: (teksProgres || status).slice(0, 120),
         progress: progressDariStatusYtShort(status, teksProgres),
       })
-      if (Date.now() >= tenggat) throw new Error('Waktu tunggu YT Short habis (12 menit) — coba lagi')
+      if (Date.now() >= tenggat) throw new Error('Waktu tunggu YT Short habis (20 menit) — coba lagi')
       await tidur(POLL_INTERVAL_MS)
     }
 
     setJob(id, { stage: 'Mengunduh & membersihkan watermark', progress: 92 })
-    const mentah = await unduhHasilYtShort({ ...job, id: upstreamJobId }, kandidat)
+    let mentah: Buffer | null = null
+    let unduhErr: any = null
+    for (let percobaan = 1; percobaan <= 3 && !mentah; percobaan++) {
+      try {
+        mentah = await unduhHasilYtShort({ ...job, id: upstreamJobId }, kandidat)
+      } catch (e: any) {
+        unduhErr = e
+        if (percobaan < 3) {
+          console.warn(`[shorts] job ${id} unduh percobaan ${percobaan} gagal — diulang:`, e?.message || e)
+          await tidur(15_000)
+        }
+      }
+    }
+    if (!mentah) throw unduhErr || new Error('Hasil YT Short tidak bisa diunduh dari ARKX Nxbot')
     let bufferHasil = mentah
     try {
       const bersih = await cleanVideoIfVideo(mentah, 'video/mp4', 'mp4')
@@ -482,11 +523,14 @@ async function proses(id: number): Promise<void> {
     notifikasi(row.user_id, true, `${script.title} — short kamu sudah jadi dan bisa diunduh.`, '/generate/shorts')
   } catch (err: any) {
     const pesan = String(err?.message || err).slice(0, 500)
+    console.error(`[shorts] job ${id} gagal: ${pesan} (upstream ${String(row.upstream_job_id || 'belum ada')}${rescue ? ', mode rescue — refund tidak diulang' : ''})`)
     setJob(id, { status: 'failed', stage: 'Gagal', error: pesan })
-    if (row.usage_id) {
+    if (row.usage_id && !rescue) {
       try { autoRefundUsage('nexabot_usage', 'nexabot_balance', row.usage_id) } catch { /* refund dicatat terpisah */ }
     }
-    notifikasi(row.user_id, false, `Short gagal dibuat: ${pesan}. Saldo otomatis dikembalikan.`, '/generate/shorts')
+    if (!rescue) {
+      notifikasi(row.user_id, false, `Short gagal dibuat: ${pesan}. Saldo otomatis dikembalikan.`, '/generate/shorts')
+    }
   }
 }
 
@@ -504,6 +548,20 @@ export function kickShortsJob(id: number): void {
  * Job `queued` dimasukkan lagi ke antrean.
  */
 export function pulihkanShortsJobs(): void {
+  // Selamatkan job gagal yang upstream-nya mungkin sudah berhasil tapi
+  // gagal diambil/diunduh di percobaan pertama (7 hari terakhir saja).
+  try {
+    const gagal = db.prepare(
+      `SELECT id FROM shorts_job
+        WHERE status = 'failed' AND upstream_job_id IS NOT NULL AND upstream_job_id != ''
+          AND created_at >= datetime('now', '-7 days')
+        ORDER BY id DESC LIMIT 10`,
+    ).all() as { id: number }[]
+    for (const g of gagal) {
+      rantai = rantai.then(() => proses(g.id, { rescue: true })).catch((e) => console.error('[shorts] rescue gagal:', e))
+    }
+    if (gagal.length) console.log(`[shorts] ${gagal.length} job gagal lama dicek ulang ke upstream untuk diselamatkan`)
+  } catch (e) { console.warn('[shorts] cek penyelamatan gagal:', e) }
   const mati = db.prepare("SELECT id, user_id, usage_id, upstream_job_id FROM shorts_job WHERE status = 'running'").all() as JobRow[]
   for (const m of mati) {
     if (m.upstream_job_id) {
