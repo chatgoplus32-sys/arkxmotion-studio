@@ -279,7 +279,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
           type="button"
           onClick={opts.onToggle}
           aria-expanded={opts.open}
-          className="flex w-full items-center gap-2 px-3 pb-1 pt-3 text-left"
+          className="flex min-h-[44px] w-full items-center gap-2 px-3 pb-1 pt-3 text-left"
           title={opts.open ? 'Ciutkan grup' : 'Bentangkan grup'}
         >
           {label.startsWith('Admin') && <ShieldCheck className="h-3 w-3 text-violet" />}
@@ -348,7 +348,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
                 <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-primary ring-2 ring-card" aria-hidden />
               )}
             </span>
-            {!mini && <span>{item.label}</span>}
+            {!mini && (<span className="min-w-0 flex-1"><span className="block truncate">{item.label}</span>{item.desc && <span className="block truncate text-[10px] font-normal leading-tight text-muted-foreground/80">{item.desc}</span>}</span>)}
             {item.pro && !isPro && !mini && (
               <span className="ml-auto rounded-md border border-violet/25 bg-violet/15 px-1.5 py-px text-[9px] font-black tracking-wide text-violet">PRO</span>
             )}
@@ -428,7 +428,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
                 aria-current={isActive(item.href) ? 'page' : undefined}
                 onClick={() => { onClose?.(); trackCmdUse(item.href) }}
                 className={cn(
-                  'flex items-center gap-3 rounded-xl px-3 py-2 text-[13px] transition-all',
+                  'flex min-h-[44px] items-center gap-3 rounded-xl px-3 py-2 text-[13px] transition-all',
                   isActive(item.href)
                     ? 'bg-warning/10 font-semibold text-warning'
                     : 'text-muted-foreground hover:bg-accent/70 hover:text-foreground'

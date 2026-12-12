@@ -9,11 +9,11 @@ import { readFileSync } from 'node:fs'
 
 const baca = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 
-test('topbar: tombol 44px dan label Cari terlihat di HP', () => {
+test('topbar: tombol 44px dan label Cari ringkas di HP', () => {
   const h = baca('../src/components/layout/Header.tsx')
   assert.ok(h.includes('min-h-11 min-w-11'), 'tombol toggle sidebar minimal 44px')
   assert.ok(h.includes('flex h-11 min-w-0 flex-1'), 'tombol pencarian setinggi 44px & fleksibel di HP')
-  assert.ok(h.includes('>Cari<span'), 'label "Cari" terlihat di HP (bukan ikon saja)')
+  assert.ok(h.includes('hidden flex-1 text-left sm:inline'), 'label Cari hanya >=sm agar klaster HP muat')
   assert.ok(baca('../src/components/ui/ThemeToggle.tsx').includes('h-11 w-11'), 'ThemeToggle 44px')
   assert.ok(baca('../src/components/ui/NotificationPanel.tsx').includes('h-11 w-11'), 'NotificationPanel 44px')
   assert.ok(baca('../src/components/layout/GenerationIndicator.tsx').includes('min-h-[44px]'), 'GenerationIndicator 44px')
@@ -81,4 +81,17 @@ test('kartu saldo CreatePulse dihilangkan dari halaman Saldo', () => {
   const s = baca6('../src/pages/SaldoLayanan.tsx')
   assert.ok(!s.includes("key: 'createpulse',\n    label: 'CreatePulse'"), 'definisi kartu CreatePulse harus hilang dari SERVICES')
   assert.ok(s.includes("key: 'nexabot'"), 'kartu lain tetap ada')
+})
+
+test('audit ulang bar: search ikon-saja di HP, spacer safe-area, toast offset, desc internal tampil', () => {
+  const baca7 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+  const h = baca7('../src/components/layout/Header.tsx')
+  assert.ok(h.includes('hidden flex-1 text-left sm:inline'), 'teks Cari hanya >=sm (ikon saja di HP)')
+  assert.ok(baca7('../src/App.tsx').includes('56px+env(safe-area-inset-bottom)+12px'), 'spacer bawah safe-area penuh')
+  assert.ok(baca7('../src/components/ui/Toast.tsx').includes('bottom-[calc(56px+env(safe-area-inset-bottom)+16px)]'), 'toast di atas bottom-nav')
+  const sb = baca7('../src/components/layout/Sidebar.tsx')
+  const internal = sb.slice(sb.indexOf('return (\n          <Link'))
+  assert.ok(internal.includes('item.desc'), 'menu internal kini me-render desc')
+  const dash = baca7('../src/pages/Dashboard.tsx')
+  assert.ok(dash.includes('belum terhubung'), 'ringkasan status HP lengkap')
 })

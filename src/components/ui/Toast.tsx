@@ -69,7 +69,7 @@ export function ToastContainer() {
     <div
       aria-live="polite"
       aria-atomic="false"
-      className="safe-bottom fixed bottom-4 right-4 z-[60] flex max-h-[70dvh] max-w-sm flex-col gap-2 overflow-y-auto pr-1"
+      className="safe-bottom fixed bottom-[calc(56px+env(safe-area-inset-bottom)+16px)] right-4 z-[60] flex max-h-[70dvh] max-w-sm flex-col gap-2 overflow-y-auto pr-1 lg:bottom-4"
     >
       {toasts.map((toast) => (
         <ToastItem key={toast.id} toast={toast} onRemove={removeToast} />

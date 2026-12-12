@@ -1152,7 +1152,7 @@ export default function AssetsPage() {
       />
 
       {fixing && (
-        <div className="fixed bottom-4 left-1/2 z-[90] flex w-[min(92vw,26rem)] -translate-x-1/2 items-center gap-3 rounded-2xl border border-primary/30 bg-card/95 px-4 py-3 shadow-2xl backdrop-blur">
+        <div className="fixed bottom-[calc(56px+env(safe-area-inset-bottom)+16px)] left-1/2 z-[90] flex w-[min(92vw,26rem)] -translate-x-1/2 items-center gap-3 rounded-2xl border border-primary/30 bg-card/95 px-4 py-3 shadow-2xl backdrop-blur lg:bottom-4">
           <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
           <div className="min-w-0">
             <p className="text-xs font-semibold">Menempel audio referensi...</p>

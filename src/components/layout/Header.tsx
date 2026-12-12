@@ -72,7 +72,7 @@ export function Header({ title, section, subtitle, actions, collapsed, onToggleS
             aria-label={`Buka command palette (${SHORTCUT_LABEL})`}
           >
             <Search className="h-3.5 w-3.5 shrink-0 transition group-hover:text-primary" />
-            <span className="flex-1 text-left">Cari<span className="hidden sm:inline"> tools, halaman, aksi…</span></span>
+            <span className="hidden flex-1 text-left sm:inline">Cari tools, halaman, aksi…</span>
             <kbd className="hidden items-center rounded-md border border-border bg-background/60 px-1.5 py-0.5 font-mono text-[9px] sm:inline-flex">{SHORTCUT_LABEL}</kbd>
           </button>
           <span className="mx-0.5 hidden h-5 w-px bg-border sm:block" aria-hidden />

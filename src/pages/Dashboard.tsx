@@ -396,7 +396,7 @@ export default function DashboardPage() {
                 Ikuti panduan 3 langkah — dari pertama buka sampai dapat <span className="brand-text">video AI kamu sendiri</span> dalam 2 menit.
               </h2>
             </div>
-            <button onClick={() => navigate('/quick-start')} className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl border border-primary/30 bg-primary/10 px-3 py-2 text-[11px] font-bold text-primary transition hover:border-primary/50 sm:self-center">
+            <button onClick={() => navigate('/quick-start')} className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl border border-primary/30 bg-primary/10 min-h-[44px] px-4 py-2 text-[11px] font-bold text-primary transition hover:border-primary/50 sm:self-center">
               Lihat Panduan 3 Langkah <ArrowRight className="h-3 w-3" />
             </button>
           </div>
@@ -413,7 +413,7 @@ export default function DashboardPage() {
               <CardTitle className="flex items-center gap-3">
                 <span className="grid h-9 w-9 place-items-center rounded-xl brand-gradient text-white icon-glow"><Zap className="h-4 w-4" /></span>
                 <span className="text-sm font-bold">Quick Generate</span>
-                <button onClick={() => navigate('/quick-start')} className="ml-auto flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-primary transition hover:text-cyan">
+                <button onClick={() => navigate('/quick-start')} className="ml-auto flex min-h-[44px] items-center px-2 gap-1 text-[10px] font-bold uppercase tracking-wider text-primary transition hover:text-cyan">
                   Semua Mode <ChevronRight className="h-3 w-3" />
                 </button>
               </CardTitle>
@@ -519,7 +519,7 @@ export default function DashboardPage() {
                     </span>
                   )}
                   <div className="ml-auto flex items-center gap-1.5">
-                    <span className="text-[10px] font-bold text-muted-foreground sm:hidden">{healthSummary.online} online · {healthSummary.busy} sibuk · {healthSummary.down} down</span>
+                    <span className="text-[10px] font-bold text-muted-foreground sm:hidden">{healthSummary.online} online · {healthSummary.busy} sibuk · {healthSummary.down} down · {healthSummary.nokey} belum terhubung</span>
                     <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="Online"><span className="h-2 w-2 rounded-full bg-success shadow-[0_0_6px_rgba(52,211,153,0.6)]" /><span className="font-bold text-success">{healthSummary.online}</span></span>
                     <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="Sibuk"><span className="h-2 w-2 rounded-full bg-warning" /><span className="font-bold text-warning">{healthSummary.busy}</span></span>
                     <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="Down"><span className="h-2 w-2 rounded-full bg-destructive" /><span className="font-bold text-destructive">{healthSummary.down}</span></span>

@@ -204,7 +204,7 @@ export function AccountStatus() {
         aria-haspopup="dialog"
         title={allKnown ? `${planLabel} · Total saldo ${formatRp(total)}` : `Status akun ${planLabel}`}
         className={cn(
-          'flex h-9 items-center gap-1.5 rounded-lg px-1.5 transition-colors sm:gap-2 sm:px-2.5',
+          'flex min-h-11 items-center gap-1.5 rounded-lg px-1.5 transition-colors sm:gap-2 sm:px-2.5',
           isPro ? 'text-amber-400 hover:bg-amber-400/10' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
           open && 'bg-accent',
         )}

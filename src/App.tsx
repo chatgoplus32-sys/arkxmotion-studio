@@ -476,7 +476,7 @@ export default function App() {
                         <Route path="*" element={<NotFoundPage />} />
                     </KeepAliveRoutes>
                     </div>
-                  <div className="h-[68px] lg:hidden" aria-hidden />
+                  <div className="h-[calc(56px+env(safe-area-inset-bottom)+12px)] lg:hidden" aria-hidden />
                   </main>
                 <MobileBottomNav />
                 </div>

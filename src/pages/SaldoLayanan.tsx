@@ -454,7 +454,7 @@ export default function SaldoLayananPage() {
             type="button"
             onClick={() => load(true)}
             disabled={loading || refreshing}
-            className="flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-accent hover:text-foreground disabled:opacity-60"
+            className="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground transition hover:bg-accent hover:text-foreground disabled:opacity-60"
           >
             <RefreshCw className={cn('h-3.5 w-3.5', (loading || refreshing) && 'animate-spin')} />
             Muat ulang
@@ -526,7 +526,7 @@ export default function SaldoLayananPage() {
                 {!state.provider && (
                   <Link
                     to={service.href}
-                    className="mt-3 flex items-center justify-center gap-1.5 rounded-lg bg-secondary/70 px-2 py-2 text-xs font-medium text-foreground transition hover:bg-secondary"
+                    className="mt-auto flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-secondary/70 px-2 py-2 pt-3 text-xs font-medium text-foreground transition hover:bg-secondary"
                   >
                     Top Up
                     <ArrowUpRight className="h-3.5 w-3.5" />

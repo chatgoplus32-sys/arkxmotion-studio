@@ -162,7 +162,7 @@ export function NotificationPanel() {
       >
         <Bell className="h-4 w-4" />
         {totalBadge > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 rounded-full bg-destructive text-[12px] font-bold text-white flex items-center justify-center px-1">
+          <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-4 rounded-full bg-destructive text-[10px] font-bold text-white flex items-center justify-center px-1">
             {totalBadge > 99 ? '99+' : totalBadge}
           </span>
         )}
