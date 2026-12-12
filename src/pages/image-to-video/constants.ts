@@ -167,10 +167,6 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     // (tanpa field ini upstream mengira ini omni_flash).
     { value: 'nb:lama_t2v', label: '✍️ Text to Video — Omni Lama 10s (ARKX Nxbot)', cr: 0.2, provider: 'nexabot', apiModel: 't2v', upstreamModel: 'omni_lama' },
     { value: 'nb:lama_sfv', label: '🖼️ Start Frame to Video — Omni Lama 10s (ARKX Nxbot)', cr: 0.2, provider: 'nexabot', apiModel: 'sfv', upstreamModel: 'omni_lama' },
-    // Veo 3.1 (endpoint khusus /api/v1/veo): t2v/i2v 1-3 gambar, 4/6/8 detik,
-    // audio native, 0,05 kredit upstream. Harga member Rp100/generate.
-    { value: 'nb:veo_t2v', label: '🎥 Text to Video — Veo 3.1 (ARKX Nxbot)', cr: 0.05, provider: 'nexabot', apiModel: 'veo_t2v' },
-    { value: 'nb:veo_i2v', label: '🎥 Image to Video (1-3 img) — Veo 3.1 (ARKX Nxbot)', cr: 0.05, provider: 'nexabot', apiModel: 'veo_i2v' },
   ],
   // MarkasTools (ai.markastools.id): model Motion Control "Markasflow"
   // (MarkasFlow Motion HD/V2.5, Markas H3 Studio, Kling 2.6/V3, Seedance 2.0)
@@ -717,17 +713,6 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
     'nb:lama_sfv': [
       { value: '10-720', label: '10 detik · 720p — model omni_lama', mult: 1, duration: 10, cr: 0.2, resolution: '720' },
       { value: '10-1080', label: '10 detik · 1080p — model omni_lama', mult: 1, duration: 10, cr: 0.2, resolution: '1080' },
-    ],
-    // Veo 3.1: durasi 4/6/8 detik saja (docs /api/v1/veo), tanpa pilihan resolusi.
-    'nb:veo_t2v': [
-      { value: '8', label: '8 detik — Veo 3.1', mult: 1, duration: 8, cr: 0.05 },
-      { value: '6', label: '6 detik — Veo 3.1', mult: 1, duration: 6, cr: 0.05 },
-      { value: '4', label: '4 detik — Veo 3.1', mult: 1, duration: 4, cr: 0.05 },
-    ],
-    'nb:veo_i2v': [
-      { value: '8', label: '8 detik — Veo 3.1', mult: 1, duration: 8, cr: 0.05 },
-      { value: '6', label: '6 detik — Veo 3.1', mult: 1, duration: 6, cr: 0.05 },
-      { value: '4', label: '4 detik — Veo 3.1', mult: 1, duration: 4, cr: 0.05 },
     ],
     // `default` = mode non-video (img/music/tts): 0,15 kredit per request.
     default: [

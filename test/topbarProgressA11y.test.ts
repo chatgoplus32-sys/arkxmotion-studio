@@ -107,3 +107,12 @@ test('sisa audit: urutan statistik HP, judul tablet lg, label portal, cap badge 
   assert.ok(baca8('../src/components/ui/NotificationPanel.tsx').includes("localNotifs.length > 99 ? '99+'"), 'badge Aktivitas di-cap 99+')
   assert.ok(baca8('../src/components/layout/Sidebar.tsx').includes('min-h-16'), 'brand mini tidak meluber')
 })
+
+test('model Veo 3.1 ARKX Nxbot dihilangkan dari picker Image to Video', () => {
+  const baca9 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+  const c = baca9('../src/pages/image-to-video/constants.ts')
+  assert.ok(!c.includes("value: 'nb:veo_t2v'"), 'veo_t2v hilang dari daftar model')
+  assert.ok(!c.includes("value: 'nb:veo_i2v'"), 'veo_i2v hilang dari daftar model')
+  assert.ok(c.includes('omni_flash') || c.includes('Omni Flash'), 'model Omni tetap ada')
+  assert.ok(!c.includes('nb:veo_t2v') && !c.includes('nb:veo_i2v'), 'konfigurasi durasi Veo juga dibersihkan')
+})
