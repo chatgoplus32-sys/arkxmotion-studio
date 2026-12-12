@@ -244,6 +244,19 @@ test('parser balance/submit/status dan error mapping', () => {
     if (verdict.kind === 'failed') assert.equal(verdict.code, code)
   }
   assert.match(dirghiErrorMessage(401, { code: 'INVALID_API_KEY' }), /server/)
+
+  // Bentuk asli ARKX Drghi (11-12 Des 2026): status & URL ada di dalam `job`.
+  assert.deepEqual(
+    parseDirghiStatus({
+      code: null, error: null,
+      download_url: 'https://cdn.dirghi-studio.web.id/WAN_1.mp4',
+      result_video_url: 'https://cdn.dirghi-studio.web.id/WAN_1.mp4',
+      video_url: 'https://cdn.dirghi-studio.web.id/WAN_1.mp4',
+      job: { task_id: 'DS-49485', status: 'success', video_url: 'https://cdn.dirghi-studio.web.id/WAN_1.mp4', download_url: 'https://cdn.dirghi-studio.web.id/WAN_1.mp4' },
+    }),
+    { kind: 'success', url: 'https://cdn.dirghi-studio.web.id/WAN_1.mp4', downloadUrl: 'https://cdn.dirghi-studio.web.id/WAN_1.mp4' },
+  )
+  assert.deepEqual(parseDirghiStatus({ job: { status: 'processing' } }), { kind: 'processing' })
   assert.match(dirghiErrorMessage(403, { code: 'ACCOUNT_SUSPENDED' }), /ditangguhkan/)
   assert.match(dirghiErrorMessage(402, { code: 'INSUFFICIENT_CREDITS' }), /tidak cukup/)
   assert.match(dirghiErrorMessage(429, { code: 'CONCURRENCY_LIMIT_REACHED' }), /penuh/)

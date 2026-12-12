@@ -309,22 +309,30 @@ export type DirghiStatusVerdict =
   | { kind: 'unknown' }
 
 export function parseDirghiStatus(data: any): DirghiStatusVerdict {
-  const status = String(data?.status || '').toLowerCase()
-  if (status === 'processing') return { kind: 'processing' }
-  if (status === 'success' && data?.success === true) {
-    const url = data.video_url || data.download_url
-    if (url) return { kind: 'success', url: String(url), downloadUrl: data.download_url ? String(data.download_url) : undefined }
+  // ARKX Drghi membungkus hasil di `job` (job.status/...), bukan di level atas.
+  const job = data?.job && typeof data.job === 'object' ? data.job : data
+  const status = String(job?.status ?? data?.status ?? '').toLowerCase()
+  if (status === 'processing' || status === 'pending' || status === 'queued' || status === 'running') {
+    return { kind: 'processing' }
+  }
+  if (['success', 'succeeded', 'completed', 'done'].includes(status)) {
+    const url = job?.video_url || job?.result_video_url || job?.download_url ||
+      data?.video_url || data?.result_video_url || data?.download_url
+    if (url) {
+      const download = job?.download_url || data?.download_url
+      return { kind: 'success', url: String(url), downloadUrl: download ? String(download) : undefined }
+    }
     return { kind: 'unknown' }
   }
-  if (status === 'failed') {
-    const code = data?.code ? String(data.code) : undefined
+  if (['failed', 'error', 'cancelled', 'canceled'].includes(status)) {
+    const code = job?.code || data?.code ? String(job?.code || data?.code) : undefined
     const messages: Record<string, string> = {
       CONTENT_MODERATION_BLOCKED: 'Ditolak moderasi konten ARKX Drghi — revisi prompt/media.',
       FACE_NOT_DETECTED: 'Wajah tidak terdeteksi ARKX Drghi — ganti foto yang lebih jelas.',
       RENDER_TIMEOUT: 'Render ARKX Drghi timeout.',
       UPSTREAM_ENGINE_ERROR: 'Mesin render ARKX Drghi gagal.',
     }
-    return { kind: 'failed', code, message: (code && messages[code]) || data?.error || 'Job ARKX Drghi gagal.' }
+    return { kind: 'failed', code, message: (code && messages[code]) || job?.error || data?.error || 'Job ARKX Drghi gagal.' }
   }
   return { kind: 'unknown' }
 }
