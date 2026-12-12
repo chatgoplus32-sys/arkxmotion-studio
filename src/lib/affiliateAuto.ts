@@ -51,6 +51,15 @@ export function promptKonsistensiAffiliate(opts: {
   baris.push(`Product: ${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`)
   if (opts.catatanKarakter) baris.push(`Character note: ${opts.catatanKarakter}`)
   baris.push(`Voiceover script (spoken naturally): "${opts.script}"`)
+  if (opts.adaKarakter) {
+    baris.push(
+      'SPEAKING: The character is on screen facing the camera for the whole video, holding/showing the product, and speaks the voiceover script above herself in Indonesian, word for word. Her mouth visibly articulates every word in natural lip-sync with the spoken lines. She does not turn her back to the camera; keep her face clearly visible while speaking. No other dialogue.',
+    )
+  } else {
+    baris.push(
+      'SPEAKING: A clear Indonesian voiceover narrates the script above word for word, naturally paced to the video duration. The voice is the only speech track.',
+    )
+  }
   return baris.filter(Boolean).join('\n')
 }
 

@@ -625,3 +625,24 @@ test('buatSemaphore: pemegang bersamaan tidak pernah melebihi batas', async () =
   await Promise.all([kerja(), kerja(), kerja(), kerja(), kerja()])
   assert.equal(maks, 2)
 })
+
+test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan & tanpa karakter)', () => {
+  assert.equal(typeof promptKonsistensiAffiliateServer, 'function', 'promptKonsistensiAffiliateServer harus tereksport')
+  const dgnKarakter = promptKonsistensiAffiliateServer({
+    videoPrompt: 'Vertical 9:16 video. Beat 1: smiling at camera.',
+    script: 'Lapar tapi mager keluar? Ambil Fukumi saja.',
+    namaProduk: 'Fukumi',
+    adaKarakter: true,
+    adaProduk: true,
+  })
+  assert.ok(dgnKarakter.includes('lip-sync'), 'prompt dengan karakter wajib menyebut lip-sync')
+  assert.ok(dgnKarakter.includes('speaks the voiceover script above herself'), 'karakter diminta bicara sendiri')
+  const tanpaKarakter = promptKonsistensiAffiliateServer({
+    videoPrompt: 'Vertical 9:16 video. Product on table.',
+    script: 'Narasi produk ini bagus.',
+    namaProduk: 'Fukumi',
+    adaKarakter: false,
+    adaProduk: true,
+  })
+  assert.ok(tanpaKarakter.includes('voiceover narrates the script above word for word'), 'tanpa karakter: voiceover eksplisit')
+})

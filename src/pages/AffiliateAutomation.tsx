@@ -392,7 +392,7 @@ export default function AffiliateAutomationPage() {
           `Produk: ${prod.name}. Deskripsi: ${prod.description || '-'}. Harga: ${prod.price || '-'}. Kategori: ${prod.category || '-'}.`,
           `Target audiens: ${camp.audience || 'umum'}. Catatan karakter: ${camp.character_note || '-'}.`,
           panduanNarasiAffiliate(camp.style, durasiScript),
-          'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 yang menampilkan produk.',
+          'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16: presenter SELALU menghadap kamera sambil memegang produk dan berbicara ke kamera di setiap beat (bukan adegan membelakangi/b-roll bisu), wajah terlihat jelas agar gerakan bibirnya mengikuti narasi.',
           'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural, tiap varian berbeda sudutnya.',
           ...(antiOverclaim ? [aturanAntiOverclaim()] : []),
         ].join('\n')
