@@ -37,6 +37,7 @@ const COMMANDS: CmdItem[] = [
   { id: 'multi-agent', label: 'Multi Agent', keywords: ['multi','agent','akun','muse','hark','cue','dot','xiaodou','maam'], route: '/tools/multi-agent', icon: Users, group: 'Navigasi', proOnly: true },
   { id: 'clipper-topup', label: 'Top Up Clipper', keywords: ['topup','clipper','cuplik','saldo','unlimited','isi'], route: '/topup/clipper', icon: Wallet, group: 'Navigasi' },
   { id: 'plugins', label: 'Plugin', keywords: ['plugin','ekstensi','extension'], route: '/plugins', icon: Puzzle, group: 'Navigasi' },
+  { id: 'muller', label: 'ARKX Muller', keywords: ['muller','video','gambar','kling','seedance','wan','veo','minimax','upscale','face swap'], route: '/generate/muller', icon: Video, group: 'Generate' },
   { id: 'motion', label: 'Motion Control', keywords: ['motion','dance','gerakan','transfer'], route: '/generate/motion', icon: Video, group: 'Generate' },
   { id: 'gemini-keys', label: 'Kunci Gemini API', keywords: ['gemini','api key','google','ai studio','rotasi'], route: '/tools/gemini-keys', icon: KeyRound, group: 'Navigasi' },
   { id: 'shorts', label: 'Shorts Studio', keywords: ['shorts','yt short','youtube','short','studio','nxbot'], route: '/generate/shorts', icon: Clapperboard, group: 'Generate' },

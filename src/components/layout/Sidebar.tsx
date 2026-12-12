@@ -85,6 +85,7 @@ const mainNav: NavItem[] = [
 const createNav: NavItem[] = [
   { label: 'Drama Cina', desc: 'Buat video drama bersambung', href: '/generate/dracin', icon: <Drama className="h-4 w-4" />, pro: true },
   { label: 'Motion Control', desc: 'Karakter bergerak mengikuti video referensi', href: '/generate/motion', icon: <Video className="h-4 w-4" /> },
+  { label: 'ARKX Muller', desc: 'Video, gambar & alat foto Muller AI', href: '/generate/muller', icon: <Video className="h-4 w-4" /> },
   { label: 'Shorts Studio', desc: 'Video pendek vertikal untuk Shorts/Reels', href: '/generate/shorts', icon: <Clapperboard className="h-4 w-4" /> },
   { label: 'Image to Video', desc: 'Ubah foto menjadi video', href: '/generate/image-to-video', icon: <Image className="h-4 w-4" /> },
   { label: 'AI Image Studio', desc: 'Buat gambar dari teks', href: '/generate/image-studio', icon: <Sparkles className="h-4 w-4" /> },
