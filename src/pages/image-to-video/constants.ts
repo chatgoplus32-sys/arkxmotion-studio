@@ -19,6 +19,7 @@ export interface ModelOption {
 
 export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
   sml: [],
+  muller: [],
   wavespeed: [
     { value: 'kling-2.1', label: 'Kling V2.1', cr: 26, provider: 'wavespeed' },
     { value: 'seedance', label: 'Seedance', cr: 30, provider: 'wavespeed' },
@@ -232,6 +233,7 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
 }
 
 export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: string; label: string; mult: number; duration: number; cr?: number; resolution?: string; sound?: string; sizeTier?: string }>>> = {
+  muller: {},
   sml: {},
   seavi: {
     'sv:kling3_server10': [

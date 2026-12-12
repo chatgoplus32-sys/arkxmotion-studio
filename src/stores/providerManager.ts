@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { RHTokenWallet } from '@/lib/runninghub'
 
-export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni' | 'kie' | 'clipper' | 'dirghi' | 'universeai' | 'sml'
+export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runninghub' | 'createpulse' | 'muse' | 'framia' | 'firefly' | 'leonardo' | 'gemini' | 'openai' | 'shotstack' | 'creatomate' | 'galleri5' | 'oneover' | 'genspark' | 'riverside' | 'nexabot' | 'seavi' | 'markastools' | 'freebeat' | 'posbot' | 'omni' | 'kie' | 'clipper' | 'dirghi' | 'universeai' | 'sml' | 'muller'
 
 // Provider yang disembunyikan sementara dari UI member (menu, landing & Providers).
 // Kode backend/page & token tersimpan tetap ada supaya bisa diaktifkan lagi
@@ -170,6 +170,16 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
     keyPlaceholder: 'Paste your Leonardo Bearer JWT (eyJ...eyJ...)',
     keyFormat: 'Bearer JWT (Cognito)',
     minCredits: 10,
+    supportsBalance: true,
+  },
+  muller: {
+    id: 'muller',
+    name: 'ARKX Muller',
+    icon: '🀄',
+    description: 'Muller AI Open API — video, gambar & alat foto (mullerai.id)',
+    keyPlaceholder: 'Tempel API key Muller (mlr_live_…)',
+    keyFormat: 'API key',
+    minCredits: 0,
     supportsBalance: true,
   },
   sml: {
@@ -385,6 +395,7 @@ function getDefaultMaintenance(): Record<ProviderId, MaintenanceInfo> {
     dirghi: { isMaintenance: false, message: '' },
     universeai: { isMaintenance: false, message: '' },
     sml: { isMaintenance: false, message: '' },
+    muller: { isMaintenance: false, message: '' },
   }
 }
 
@@ -515,6 +526,7 @@ function loadKeysFromStorage(): Record<ProviderId, ProviderKey[]> {
     dirghi: [],
     universeai: [],
     sml: [],
+    muller: [],
   }
   const validIds = Object.keys(defaults) as string[]
 

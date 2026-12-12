@@ -118,6 +118,7 @@ const ShortsStudioPage = lazyWithRetry(() => import('@/pages/ShortsStudio'))
 const FeaturePausedPage = lazyWithRetry(() => import('@/pages/FeaturePaused'))
 const GeminiKeysPage = lazyWithRetry(() => import('@/pages/GeminiKeys'))
 const SmlStudioPage = lazyWithRetry(() => import('@/pages/SmlStudio'))
+const MullerStudioPage = lazyWithRetry(() => import('@/pages/MullerStudio'))
 const MultiAgentPage = lazyWithRetry(() => import('@/pages/MultiAgent'))
 const GeminiToolsPage = lazyWithRetry(() => import('@/pages/GeminiTools'))
 const UpgradeProPage = lazyWithRetry(() => import('@/pages/UpgradePro'))
@@ -428,6 +429,7 @@ export default function App() {
                         <Route path="/generate/shorts" element={<ShortsStudioPage />} />
                         <Route path="/tools/gemini-keys" element={<GeminiKeysPage />} />
                         <Route path="/generate/sml" element={<SmlStudioPage />} />
+                        <Route path="/generate/muller" element={<MullerStudioPage />} />
                         <Route path="/generate/multi-agent" element={<ProRoute><MultiAgentPage /></ProRoute>} />
                         <Route path="/generate/image" element={<TextToVideoPage />} />
                         <Route path="/generate/edit-image" element={<EditImagePage />} />
