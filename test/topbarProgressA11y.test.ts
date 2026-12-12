@@ -56,3 +56,13 @@ test('B1-B5: state drawer terpisah, bottom-nav HP, tabel kartu, CTA lengket ITV,
   assert.ok(baca3('../src/pages/ImageToVideo.tsx').includes('bilah aksi lengket HP'), 'CTA lengket ITV ada')
   assert.ok(baca3('../src/pages/Dashboard.tsx').includes('xl:grid-cols-4'), 'dashboard punya tingkat xl')
 })
+
+test('bilah Buat Video ITV di atas bottom-nav + Hapus Semua di Hasil', () => {
+  const baca4 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+  const itv = baca4('../src/pages/ImageToVideo.tsx')
+  assert.ok(itv.includes('bottom-[calc(56px+env(safe-area-inset-bottom))]'), 'CTA lengket duduk di atas navigasi bawah HP')
+  const assets = baca4('../src/pages/Assets.tsx')
+  assert.ok(assets.includes('Hapus Semua'), 'tombol Hapus Semua ada di Hasil')
+  assert.ok(assets.includes('hapusSemuaFiltered'), 'handler hapus semua ada')
+  assert.ok(assets.includes('confirmHapusSemua'), 'konfirmasi dua langkah hapus semua ada')
+})

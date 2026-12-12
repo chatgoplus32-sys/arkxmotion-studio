@@ -562,7 +562,7 @@ export default function AssetsPage() {
     }
   }
 
-  const handleDelete = (asset: AssetItem) => {
+  const handleDelete = (asset: AssetItem, senyap = false) => {
     const removeUrls = new Set<string>([asset.url, ...asset.refs.map((r) => r.url)])
 
     for (const ref of asset.refs) {
@@ -592,7 +592,25 @@ export default function AssetsPage() {
     setPreviewKey(null)
     setConfirmKey(null)
     sync()
-    addToast('Hasil dihapus', 'success')
+    if (!senyap) addToast('Hasil dihapus', 'success')
+  }
+
+  const [confirmHapusSemua, setConfirmHapusSemua] = useState(false)
+  useEffect(() => {
+    if (!confirmHapusSemua) return
+    const t = setTimeout(() => setConfirmHapusSemua(false), 4000)
+    return () => clearTimeout(t)
+  }, [confirmHapusSemua])
+
+  const hapusSemuaFiltered = () => {
+    if (!confirmHapusSemua) {
+      setConfirmHapusSemua(true)
+      return
+    }
+    const targets = filtered
+    for (const a of targets) handleDelete(a, true)
+    setConfirmHapusSemua(false)
+    addToast(`${targets.length} hasil dihapus`, 'success')
   }
 
   const openInTab = (asset: AssetItem) => {
@@ -721,6 +739,17 @@ export default function AssetsPage() {
               aria-label="Filter sumber hasil"
               className="h-9 w-full sm:w-[170px]"
             />
+            <Button
+              variant="outline"
+              onClick={hapusSemuaFiltered}
+              disabled={filtered.length === 0}
+              aria-label={confirmHapusSemua ? 'Konfirmasi hapus semua hasil sesuai filter' : 'Hapus semua hasil sesuai filter'}
+              title={confirmHapusSemua ? 'Klik lagi untuk mengonfirmasi hapus semua' : 'Hapus semua hasil sesuai filter saat ini'}
+              className={`min-h-[44px] shrink-0 px-3 text-xs font-semibold ${confirmHapusSemua ? 'border-destructive bg-destructive/15 text-destructive' : 'text-destructive hover:border-destructive/50'}`}
+            >
+              <Trash2 className="mr-1.5 h-4 w-4" />
+              {confirmHapusSemua ? 'Yakin? Klik lagi' : `Hapus Semua (${filtered.length})`}
+            </Button>
             <Button variant="outline" size="icon" onClick={sync} aria-label="Muat ulang hasil" title="Muat ulang" className="h-9 w-9 shrink-0">
               <RefreshCw className="h-4 w-4" />
             </Button>
