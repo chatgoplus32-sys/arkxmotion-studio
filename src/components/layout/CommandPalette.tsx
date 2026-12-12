@@ -34,7 +34,6 @@ const COMMANDS: CmdItem[] = [
   { id: 'addon', label: 'Add-on Akun', keywords: ['addon','tambah','akun','member'], route: '/addon-akun', icon: MailPlus, group: 'Navigasi' },
   { id: 'affiliate', label: 'Affiliate Tools', keywords: ['afiliasi','affiliate','referral','komisi'], route: '/tools/affiliate', icon: Share2, group: 'Navigasi' },
   { id: 'metadata', label: 'Bersihkan Metadata', keywords: ['metadata','exif','hapus','bersihkan'], route: '/tools/metadata-cleaner', icon: FileCog, group: 'Navigasi' },
-  { id: 'clipper', label: 'Clipping', keywords: ['clipper','clipping','cuplik','klip','shorts','reels','potong','youtube'], route: '/tools/clipper', icon: Scissors, group: 'Navigasi' },
   { id: 'multi-agent', label: 'Multi Agent', keywords: ['multi','agent','akun','muse','hark','cue','dot','xiaodou','maam'], route: '/tools/multi-agent', icon: Users, group: 'Navigasi', proOnly: true },
   { id: 'clipper-topup', label: 'Top Up Clipper', keywords: ['topup','clipper','cuplik','saldo','unlimited','isi'], route: '/topup/clipper', icon: Wallet, group: 'Navigasi' },
   { id: 'plugins', label: 'Plugin', keywords: ['plugin','ekstensi','extension'], route: '/plugins', icon: Puzzle, group: 'Navigasi' },
