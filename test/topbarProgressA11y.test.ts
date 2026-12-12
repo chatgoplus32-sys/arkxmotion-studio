@@ -75,3 +75,10 @@ test('saldo SML benar-benar di-fetch di halaman Saldo (bukan hardcode null)', ()
   assert.ok(s.includes('sml: { amount: sml,'), 'state sml memakai hasil fetch')
   assert.ok(s.includes("cache: 'no-store'"), 'fetch SML no-store (hindari jebakan 304)')
 })
+
+test('kartu saldo CreatePulse dihilangkan dari halaman Saldo', () => {
+  const baca6 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+  const s = baca6('../src/pages/SaldoLayanan.tsx')
+  assert.ok(!s.includes("key: 'createpulse',\n    label: 'CreatePulse'"), 'definisi kartu CreatePulse harus hilang dari SERVICES')
+  assert.ok(s.includes("key: 'nexabot'"), 'kartu lain tetap ada')
+})

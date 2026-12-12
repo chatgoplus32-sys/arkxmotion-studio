@@ -30,14 +30,8 @@ interface ServiceDef {
 // Saldo ini benar-benar terpisah di server. Jangan pernah menjumlahkannya
 // jadi satu angka — nilai Rupiah dan token punya satuan berbeda.
 const SERVICES: ServiceDef[] = [
-  {
-    key: 'createpulse',
-    label: 'CreatePulse',
-    desc: 'Video, image, dan model CreatePulse.',
-    href: '/topup/createpulse',
-    icon: <Zap className="h-4 w-4" />,
-    accent: 'border-sky-500/25 bg-sky-500/10 text-sky-400',
-  },
+  // CreatePulse dihilangkan dari halaman Saldo atas permintaan operator (kartu saldo saja;
+  // dompet & halaman topup-nya tidak diubah).
   {
     key: 'nexabot',
     label: 'ARKX Nxbot',
