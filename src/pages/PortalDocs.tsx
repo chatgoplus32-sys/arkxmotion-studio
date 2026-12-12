@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatRp } from '@/lib/payment'
+import { Button } from '@/components/ui'
+import { Download } from 'lucide-react'
 import { fetchArkxCatalogue, type ArkxApiModel } from '@/lib/arkxApi'
 import PortalLayout from './PortalLayout'
 
@@ -35,6 +37,163 @@ export default function PortalDocsPage() {
   useEffect(() => { loadCatalogue() }, [loadCatalogue])
   const exampleModel = models[0]?.id || 'kling_2.6_std'
 
+  // Satu file .txt berisi seluruh dokumentasi (termasuk tabel harga dari
+  // katalog live) supaya reseller tidak perlu menyalin contoh satu per satu.
+  const unduhTxt = () => {
+    const L: string[] = []
+    L.push(
+      'ARKX API - Dokumentasi Reseller',
+      'ARKX Motion Studio — ' + BASE,
+      'Dibuat otomatis dari katalog server saat diunduh. Harga selalu mengikuti GET /api/v1/models.',
+      '',
+      '== AUTENTIKASI ==',
+      'Kirim API key sebagai header Authorization: Bearer arkx-live-... atau X-API-Key.',
+      'Simpan key di server kamu saja — jangan taruh di kode frontend publik.',
+      '',
+      'Cek saldo:',
+      'curl ' + BASE + '/api/v1/user/balance \\',
+      '  -H "Authorization: Bearer arkx-live-xxxxxxxx"',
+      '',
+      '== MODEL & HARGA (per generate) ==',
+    )
+    if (models.length) {
+      for (const m of models) {
+        L.push('- ' + m.id + ' — ' + m.label + ' | ' + formatRp(m.price) + '/generate' + (m.provider === 'nexabot' ? ' | termasuk paket unlimited' : ''))
+      }
+    } else {
+      L.push('(katalog belum termuat di browser ini — ambil daftar terkini dari GET /api/v1/models)')
+    }
+    L.push('', '== SALDO & TOP UP ==')
+    if (topup && pkg) {
+      L.push(
+        'Top up pertama minimal ' + formatRp(topup.firstTopupMin) + ', saldo masuk ' + formatRp(topup.firstTopupMin - topup.firstTopupDeduction) + ' (nominal dikurangi ' + formatRp(topup.firstTopupDeduction) + ').',
+        'Top up berikutnya minimal ' + formatRp(topup.minTopup) + ', saldo masuk penuh.',
+        'Paket unlimited ARKX Nxbot ' + formatRp(pkg.price) + '/' + pkg.days + ' hari: beli/perpanjang dari dashboard partner memakai saldo wallet.',
+        'Selama paket aktif, semua fitur ARKX Nxbot dipotong Rp0 dan task ditandai package_covered: true. Motion Control tetap per generate.',
+        'Status paket juga ada di GET /api/v1/user/balance.',
+      )
+    } else {
+      L.push('(nominal top up/paket belum termuat — lihat GET /api/v1/models atau dashboard partner)')
+    }
+    L.push(
+      '',
+      '== GENERATE VIDEO (Motion Control) ==',
+      'POST /api/v1/video/generate — butuh image_url (foto karakter) dan video_url (video referensi gerak), URL http/https publik.',
+      'aspect_ratio 9:16 atau 16:9, prompt opsional maks 2500 karakter. Saldo dipotong sekali saat task diterima; respons 202 berisi task_id.',
+      'Kirim header Idempotency-Key unik per pesanan agar retry tidak memotong dua kali (respons replay berisi idempotent_replay: true).',
+      '',
+      'curl -X POST ' + BASE + '/api/v1/video/generate \\',
+      '  -H "Authorization: Bearer arkx-live-xxxxxxxx" \\',
+      '  -H "Content-Type: application/json" \\',
+      '  -H "Idempotency-Key: order-12345" \\',
+      "  -d '{",
+      '    "model": "' + exampleModel + '",',
+      '    "image_url": "https://contoh.com/foto-karakter.jpg",',
+      '    "video_url": "https://contoh.com/video-referensi.mp4",',
+      '    "aspect_ratio": "9:16",',
+      '    "prompt": "karakter mengikuti gerakan video referensi"',
+      "  }'",
+      '',
+      '== GENERATE OMNI FLASH ==',
+      'Model omni_flash memakai field mode dan media array base64 data URI (data:image/...;base64,... atau data:video/...;base64,...), bukan URL.',
+      'Mode: t2v tanpa media, sfv tepat 1 gambar, i2v 1-5 gambar, r2v 1 video + maks 1 gambar, extend tepat 1 video.',
+      'prompt wajib. aspect_ratio 9:16 atau 16:9. resolution 720 atau 1080 untuk t2v/sfv/i2v/r2v (extend selalu 1080p).',
+      'duration 1-60 detik default 15 untuk t2v/sfv/i2v/extend; r2v mengikuti video sumber.',
+      '',
+      'curl -X POST ' + BASE + '/api/v1/video/generate \\',
+      '  -H "Authorization: Bearer arkx-live-xxxxxxxx" \\',
+      '  -H "Content-Type: application/json" \\',
+      '  -H "Idempotency-Key: order-omni-12345" \\',
+      "  -d '{",
+      '    "model": "omni_flash",',
+      '    "mode": "i2v",',
+      '    "prompt": "karakter tersenyum lalu melambai ke kamera",',
+      '    "media": ["data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ..."],',
+      '    "aspect_ratio": "9:16",',
+      '    "resolution": 720,',
+      '    "duration": 15',
+      "  }'",
+      '',
+      '== SEMUA FITUR ARKX Nxbot ==',
+      'Semua fitur memakai POST /api/v1/video/generate dengan model dari tabel di atas, lalu status/result/download yang sama.',
+      'Media selalu base64 data URI, bukan URL, kecuali reference_images gambar premium yang juga menerima URL https.',
+      '- omni_lama: mode t2v tanpa media atau sfv tepat 1 gambar; durasi tetap 10 detik, aspect_ratio 9:16/16:9, resolution 720/1080.',
+      '- nexabot_image: prompt maks 3000 karakter, image_model salah satu opsi di GET /api/v1/models (default nano_banana_2). Model nano memakai aspect_ratio (+ resolution 0.5K/1K/2K/4K khusus nano_banana_2/pro); model gpt/mai memakai image_size. reference_images maks 10.',
+      '- nexabot_gpt_image: prompt, aspect_ratio 1:1/16:9/9:16, references maks 10 data URI gambar.',
+      '- nexabot_music: cukup prompt deskripsi musik.',
+      '- nexabot_tts: prompt teks yang dibacakan + voice opsional (default Achernar; daftar ada di opsi model GET /api/v1/models).',
+      '- nexabot_elevenlabs: text + speaker_id wajib; opsional language_code (default id-id), elevenlabs_model, style/stability/similarity_boost 0-1, speed 0.7-1.2, pitch -12..12. Hasil berisi result.timestamps bila upstream mengirimnya.',
+      '- nexabot_voice_clone: name, gender female/male, audio data URI wav/mp3/m4a (sample 15-60 detik, maks 10 MB). Hasil berisi result.voice_id.',
+      '',
+      '# Musik / TTS / gambar',
+      'curl -X POST ' + BASE + '/api/v1/video/generate \\',
+      '  -H "Authorization: Bearer arkx-live-xxxxxxxx" \\',
+      '  -H "Content-Type: application/json" \\',
+      '  -d \'{"model": "nexabot_music", "prompt": "lo-fi piano santai untuk kafe"}\'',
+      '',
+      'curl -X POST ' + BASE + '/api/v1/video/generate \\',
+      '  -H "Authorization: Bearer arkx-live-xxxxxxxx" \\',
+      '  -H "Content-Type: application/json" \\',
+      '  -d \'{"model": "nexabot_image", "image_model": "nano_banana_2", "prompt": "poster kopi minimalis", "aspect_ratio": "9:16", "resolution": "2K"}\'',
+      '',
+      '# Daftar voice ElevenLabs (preset + clone milik akunmu)',
+      'curl ' + BASE + '/api/v1/nexabot/voices \\',
+      '  -H "Authorization: Bearer arkx-live-xxxxxxxx"',
+      '',
+      '# Hapus voice clone milik akunmu',
+      'curl -X DELETE ' + BASE + '/api/v1/nexabot/voices/VOICE_ID \\',
+      '  -H "Authorization: Bearer arkx-live-xxxxxxxx"',
+      '',
+      '== STATUS, HASIL & UNDUH ==',
+      'Polling status tiap 3-5 detik sampai success atau failed. Respons sukses berisi download_url bila ada file hasil dan result untuk data tambahan; result_url bisa kosong untuk fitur ARKX Nxbot, jadi unduh lewat endpoint download dengan API key yang sama.',
+      'Untuk hasil ARKX Nxbot, selalu unduh lewat endpoint download ini: file dibersihkan dari watermark oleh server sebelum dikirim — result_url mentah bisa masih berwatermark.',
+      'Task yang gagal direfund otomatis ke saldo. Segera unduh dan simpan hasil di storage kamu sendiri.',
+      '',
+      '# Status',
+      'curl ' + BASE + '/api/v1/video/status/arkx_TASK_ID \\',
+      '  -H "Authorization: Bearer arkx-live-xxxxxxxx"',
+      '',
+      '# Hasil (JSON berisi result_url)',
+      'curl ' + BASE + '/api/v1/video/result/arkx_TASK_ID \\',
+      '  -H "Authorization: Bearer arkx-live-xxxxxxxx"',
+      '',
+      '# Unduh (redirect 302 ke file hasil bersih)',
+      'curl -L ' + BASE + '/api/v1/video/download/arkx_TASK_ID \\',
+      '  -H "Authorization: Bearer arkx-live-xxxxxxxx" -o hasil.mp4',
+      '',
+      '== ERROR ==',
+      'Semua error berbentuk { success: false, code, error }. Kode yang umum:',
+      '- 401 INVALID_API_KEY / API_KEY_REVOKED — key salah atau sudah dicabut.',
+      '- 402 INSUFFICIENT_BALANCE — saldo kurang, top up lewat dashboard partner.',
+      '- 403 PARTNER_SUSPENDED — akun partner ditangguhkan admin.',
+      '- 403 VOICE_NOT_ALLOWED — speaker_id bukan voice preset atau clone milik akunmu.',
+      '- 400 MODEL_NOT_AVAILABLE / VALIDATION_ERROR — model/payload tidak valid, saldo tidak dipotong.',
+      '- 429 RATE_LIMITED / CONCURRENCY_LIMIT / MODEL_BUSY — tunggu lalu coba lagi.',
+      '- 404 TASK_NOT_FOUND — task bukan milik akunmu atau tidak ada.',
+      '- 409 TASK_PROCESSING / RESULT_NOT_READY — hasil belum siap, polling lagi nanti.',
+      '- 422 TASK_FAILED — generate gagal final (saldo sudah direfund bila sempat terpotong).',
+      '- 502 GENERATE_REJECTED / UPSTREAM_UNAVAILABLE — mesin render menolak atau sedang tidak tersedia.',
+      '- 503 MODEL_UNAVAILABLE — model atau daftar voice tidak tersedia; saldo tidak dipotong.',
+      '- Submit yang tidak terkonfirmasi membalas 202 dengan code: SUBMIT_AMBIGUOUS — task tetap processing, polling status; bila akhirnya gagal/basi, saldo direfund otomatis.',
+      '',
+      '== PRAKTIK BAIK ==',
+      '- Cek saldo sebelum generate massal; tangani 402 dengan pesan top up ke pengguna kamu.',
+      '- Pakai Idempotency-Key per pesanan pengguna agar retry aman.',
+      '- Hormati slot bersamaan akunmu; antrekan sisanya di sistem kamu.',
+      '- Unduh hasil segera setelah sukses dan sajikan dari CDN/storage kamu sendiri.',
+      '',
+    )
+    const blob = new Blob([L.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'arkx-api-docs.txt'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+
   return (
     <PortalLayout>
 
@@ -46,6 +205,12 @@ export default function PortalDocsPage() {
             Daftar akun portal di <Link className="text-primary underline" to="/portal/register">portal reseller</Link>, buat API key
             setelah disetujui, top up saldo lewat QRIS, lalu panggil endpoint di bawah.
           </p>
+          <div className="mt-4">
+            <Button variant="outline" onClick={unduhTxt} className="min-h-[44px]">
+              <Download className="mr-1.5 h-4 w-4" /> Unduh Dokumentasi (.txt)
+            </Button>
+            <span className="ml-3 text-xs text-muted-foreground">Satu file teks lengkap — tidak perlu menyalin contoh satu per satu.</span>
+          </div>
         </section>
 
         <section>
@@ -214,12 +379,12 @@ export default function PortalDocsPage() {
 curl -X POST ${BASE}/api/v1/video/generate \\
   -H "Authorization: Bearer <redacted>" \\
   -H "Content-Type: application/json" \\
-  -d '{ "model": "nexabot_music", "prompt": "lo-fi piano santai untuk kafe" }'
+      '  -d \'{"model": "nexabot_music", "prompt": "lo-fi piano santai untuk kafe"}\'',
 
 curl -X POST ${BASE}/api/v1/video/generate \\
   -H "Authorization: Bearer <redacted>" \\
   -H "Content-Type: application/json" \\
-  -d '{ "model": "nexabot_image", "image_model": "nano_banana_2",
+      '  -d \'{"model": "nexabot_image", "image_model": "nano_banana_2", "prompt": "poster kopi minimalis", "aspect_ratio": "9:16", "resolution": "2K"}\'',
         "prompt": "poster kopi minimalis", "aspect_ratio": "9:16", "resolution": "2K" }'`}</Code>
             <Code>{`# Daftar voice ElevenLabs (preset + clone milik akunmu)
 curl ${BASE}/api/v1/nexabot/voices \\

@@ -1279,7 +1279,7 @@ test('segel: download reseller Nxbot dibersihkan watermark; docs memuat kode err
   assert.match(route, /cleanVideoIfVideo/, 'download ARKX Nxbot harus melewati pembersih watermark')
   assert.match(route, /bacaBodyTerbatasArk/, 'download dibaca terbuffer dengan batas ukuran')
   const docs = fs.readFileSync(new URL('../src/pages/PortalDocs.tsx', import.meta.url), 'utf8')
-  for (const needle of ['TASK_PROCESSING', 'TASK_FAILED', 'MODEL_UNAVAILABLE', 'SUBMIT_AMBIGUOUS', 'VOICE_NOT_ALLOWED', 'idempotent_replay']) {
+  for (const needle of ['TASK_PROCESSING', 'TASK_FAILED', 'MODEL_UNAVAILABLE', 'SUBMIT_AMBIGUOUS', 'VOICE_NOT_ALLOWED', 'idempotent_replay', 'arkx-api-docs.txt', 'Unduh Dokumentasi (.txt)']) {
     assert.ok(docs.includes(needle), `docs kehilangan kode: ${needle}`)
   }
 })
