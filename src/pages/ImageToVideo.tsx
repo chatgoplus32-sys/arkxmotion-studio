@@ -3782,6 +3782,13 @@ export default function ImageToVideoPage() {
         </p>
         <Link to="/generate/sml"><Button size="sm" variant="outline" className="min-h-[36px]">Buka ARKX SML</Button></Link>
       </div>
+      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-violet-500/25 bg-violet-500/10 px-3 py-2.5">
+        <span className="text-base" aria-hidden="true">🀄</span>
+        <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
+          <b className="text-foreground">ARKX Muller</b> (Kling, Seedance, Wan, Veo, MiniMax, gambar & alat foto) bisa dipakai dari halamannya sendiri.
+        </p>
+        <Link to="/generate/muller"><Button size="sm" variant="outline" className="min-h-[36px]">Buka ARKX Muller</Button></Link>
+      </div>
 
       {/* Provider Selection */}
       <Section

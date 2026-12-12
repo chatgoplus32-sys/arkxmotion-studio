@@ -75,8 +75,11 @@ export default function MullerStudioPage() {
       if (resolution) body.resolution = resolution
       if (aspect) body.aspect_ratio = aspect
       const im = barisUrl(images); if (im.length) body.images = im
-      const vi = barisUrl(videos); if (vi.length) body.videos = vi
-      const au = barisUrl(audios); if (au.length) body.audios = au
+      // API Muller menerima SATU video dan SATU audio (string), bukan array.
+      const vi = barisUrl(videos); if (vi.length) body.video = vi[0]
+      const au = barisUrl(audios); if (au.length) body.audio = au[0]
+      // Hasil jangan dikirim ke Telegram pemilik key (privasi member).
+      body.send_to_telegram = false
       const data = await mullerCreateTask(kunci, body)
       const id = mullerTaskId(data)
       if (!id) throw new Error('Muller tidak mengembalikan ID task')
