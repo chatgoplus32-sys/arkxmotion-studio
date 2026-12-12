@@ -114,7 +114,8 @@ export const PROVIDER_SPECS: Record<ServerKeyProvider, ProviderSpec> = {
     envKey: 'SML_API_KEY',
     balanceTable: 'sml_balance',
     usageTable: 'sml_usage',
-    usageAmountColumn: 'amount',
+    // sml_usage memakai kolom `cost` (bukan `amount` seperti clipper_usage) —
+    // nilai salah di sini membuat /balance 500 untuk member bersaldo 0.
   },
   universeai: {
     label: 'ARKX Studio',
@@ -223,17 +224,23 @@ export function balanceOf(provider: ServerKeyProvider, userId: number): number {
  * menolak job yang sudah dibayar hanya karena `balanceOf()` membaca 0.
  */
 export function hasRecentPaidUsage(provider: ServerKeyProvider, userId: number, withinMinutes = 15): boolean {
-  const menit = Math.max(1, Math.floor(withinMinutes))
-  const kolom = PROVIDER_SPECS[provider].usageAmountColumn || 'cost'
-  const row = db
-    .prepare(
-      `SELECT 1 FROM ${PROVIDER_SPECS[provider].usageTable}
-       WHERE user_id = ? AND status = 'used' AND ${kolom} > 0
-         AND created_at >= datetime('now', ?)
-       LIMIT 1`,
-    )
-    .get(userId, `-${menit} minutes`)
-  return !!row
+  try {
+    const menit = Math.max(1, Math.floor(withinMinutes))
+    const kolom = PROVIDER_SPECS[provider].usageAmountColumn || 'cost'
+    const row = db
+      .prepare(
+        `SELECT 1 FROM ${PROVIDER_SPECS[provider].usageTable}
+         WHERE user_id = ? AND status = 'used' AND ${kolom} > 0
+           AND created_at >= datetime('now', ?)
+         LIMIT 1`,
+      )
+      .get(userId, `-${menit} minutes`)
+    return !!row
+  } catch {
+    // Kolom/tabel provider berubah bentuk: jangan sampai endpoint saldo
+    // ikut 500 hanya karena pemeriksaan jendela ini gagal.
+    return false
+  }
 }
 
 export interface Kelayakan {

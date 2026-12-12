@@ -29,3 +29,10 @@ test('halaman + routing + menu terdaftar', () => {
   assert.ok(baca('../src/App.tsx').includes('/admin/member-overview'), 'route App ada')
   assert.ok(baca('../src/components/layout/Sidebar.tsx').includes("label: 'Member & Saldo'"), 'menu sidebar ada')
 })
+
+test('segel: spesifikasi SML memakai kolom cost, bukan amount', () => {
+  const s = baca('../server/lib/providerMasterKey.ts')
+  const blok = s.slice(s.indexOf('sml: {'), s.indexOf('universeai: {'))
+  assert.ok(!blok.includes("usageAmountColumn: 'amount'"), 'SML tidak boleh memakai kolom amount')
+  assert.ok(s.includes('catch {') && s.includes('return false'), 'hasRecentPaidUsage tahan error skema')
+})
