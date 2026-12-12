@@ -3891,7 +3891,7 @@ export default function ImageToVideoPage() {
           </div>
           <button
             onClick={toggleNotifications}
-            className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] transition ${
+            className={`flex min-h-[44px] items-center gap-1.5 px-2.5 py-2 rounded-lg border text-[11px] transition sm:min-h-0 sm:py-1 ${
               notifEnabled
                 ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-500'
                 : 'border-border text-muted-foreground hover:border-primary/30'
@@ -4020,7 +4020,7 @@ export default function ImageToVideoPage() {
                     {startFrameUrl ? (
                       <div className="relative aspect-square rounded-xl overflow-hidden border border-border">
                         <img src={startFrameUrl} alt="Start" className="w-full h-full object-cover" />
-                        <button onClick={() => { setStartFrameFile(null); setStartFrameUrl(null) }} className="absolute top-1 right-1 rounded-full w-5 h-5 bg-black/60 text-white text-[10px] grid place-items-center hover:bg-black/80">×</button>
+                        <button onClick={() => { setStartFrameFile(null); setStartFrameUrl(null) }} className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                       </div>
                     ) : (
                       <button onClick={() => startFrameRef.current?.click()} className="w-full aspect-square rounded-xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition">
@@ -4038,7 +4038,7 @@ export default function ImageToVideoPage() {
                     {endFrameUrl ? (
                       <div className="relative aspect-square rounded-xl overflow-hidden border border-border">
                         <img src={endFrameUrl} alt="End" className="w-full h-full object-cover" />
-                        <button onClick={() => { setEndFrameFile(null); setEndFrameUrl(null) }} className="absolute top-1 right-1 rounded-full w-5 h-5 bg-black/60 text-white text-[10px] grid place-items-center hover:bg-black/80">×</button>
+                        <button onClick={() => { setEndFrameFile(null); setEndFrameUrl(null) }} className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                       </div>
                     ) : (
                       <button onClick={() => endFrameRef.current?.click()} className="w-full aspect-square rounded-xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition">
@@ -4058,7 +4058,7 @@ export default function ImageToVideoPage() {
                         {refUrls.map((url, i) => (
                           <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-border">
                             <img src={url} alt={`Ref ${i + 1}`} className="w-full h-full object-cover" />
-                            <button onClick={() => removeRef(i)} className="absolute top-1 right-1 rounded-full w-5 h-5 bg-black/60 text-white text-[10px] grid place-items-center hover:bg-black/80">×</button>
+                            <button onClick={() => removeRef(i)} className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                           </div>
                         ))}
                         {refFiles.length < 4 && (

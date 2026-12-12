@@ -300,7 +300,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
         const external = item.href.startsWith('http')
         const active = !external && isActive(item.href)
         const baseClass = cn(
-          'group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] transition-all duration-200',
+          'group relative flex items-center gap-3 rounded-xl px-3 py-3 text-[13px] transition-all duration-200',
           mini && 'justify-center px-0',
           active
             ? 'border border-primary/25 bg-gradient-to-r from-primary/[0.16] to-violet/[0.08] font-semibold text-foreground shadow-[0_10px_28px_-18px_rgba(34,167,240,0.85)]'
@@ -405,7 +405,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
         {onClose && (
           <button
             onClick={onClose}
-            className={cn('shrink-0 rounded-lg p-1.5 text-muted-foreground transition hover:bg-accent hover:text-foreground lg:hidden', mini ? 'absolute right-0 top-1' : 'ml-1')}
+            className={cn('grid min-h-11 min-w-11 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden', mini ? 'absolute right-0 top-1' : 'ml-1')}
             title="Tutup menu"
             aria-label="Tutup menu"
           >

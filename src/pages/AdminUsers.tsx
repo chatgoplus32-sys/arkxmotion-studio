@@ -355,7 +355,7 @@ export default function AdminUsersPage() {
             <div className="text-center py-8 text-muted-foreground">No users found</div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full min-w-[720px] text-sm">
                 <thead>
                   <tr className="border-b border-border">
                     <th className="py-3 px-2 w-8">
@@ -446,7 +446,7 @@ export default function AdminUsersPage() {
                                   onClick={() => handleApprovePayment(user.payment!.id, user.email)}
                                   disabled={actionLoading === user.payment.id}
                                   title="Setujui pembayaran & aktifkan akun"
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 text-[12px] font-medium transition disabled:opacity-50"
+                                  className="inline-flex min-h-[44px] items-center gap-1 px-3 py-2 rounded-md bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20 text-[12px] font-medium transition disabled:opacity-50 sm:min-h-0 sm:py-0.5"
                                 >
                                   <BadgeCheck className="h-3 w-3" /> Approve
                                 </button>
@@ -454,7 +454,7 @@ export default function AdminUsersPage() {
                                   onClick={() => handleRejectPayment(user.payment.id, user.email)}
                                   disabled={actionLoading === user.payment.id}
                                   title="Tolak pembayaran"
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-500/10 text-red-500 hover:bg-red-500/20 text-[12px] font-medium transition disabled:opacity-50"
+                                  className="inline-flex min-h-[44px] items-center gap-1 px-3 py-2 rounded-md bg-red-500/10 text-red-500 hover:bg-red-500/20 text-[12px] font-medium transition disabled:opacity-50 sm:min-h-0 sm:py-0.5"
                                 >
                                   <Ban className="h-3 w-3" /> Tolak
                                 </button>

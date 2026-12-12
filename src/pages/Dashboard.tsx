@@ -97,11 +97,11 @@ function HistoryThumb({ item }: { item: RecentActivity }) {
         <div className="grid h-full w-full place-items-center px-2 text-center">
           <div className="flex flex-col items-center gap-1 text-muted-foreground">
             <Icon className="h-7 w-7" aria-hidden />
-            <span className="line-clamp-2 text-[9px] leading-tight">{item.title}</span>
+            <span className="line-clamp-2 text-[10px] leading-tight">{item.title}</span>
           </div>
         </div>
       )}
-      <span className={`absolute bottom-1 right-1 rounded-full border px-1.5 py-0.5 text-[9px] font-bold ${item.status === 'done' ? 'border-success/30 bg-success/20 text-success' : 'border-destructive/30 bg-destructive/20 text-destructive'}`}>
+      <span className={`absolute bottom-1 right-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${item.status === 'done' ? 'border-success/30 bg-success/20 text-success' : 'border-destructive/30 bg-destructive/20 text-destructive'}`}>
         {item.status === 'done' ? 'Selesai' : 'Error'}
       </span>
     </div>
@@ -437,7 +437,7 @@ export default function DashboardPage() {
               <CardTitle className="flex items-center gap-3">
                 <span className="grid h-9 w-9 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary"><Clock3 className="h-4 w-4" /></span>
                 <span className="text-sm font-bold">Riwayat Generate Terbaru</span>
-                <button onClick={() => navigate('/hasil')} className="ml-auto flex min-h-8 items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-primary transition hover:bg-primary/10 hover:text-cyan">Semua <ChevronRight className="h-3 w-3" /></button>
+                <button onClick={() => navigate('/hasil')} className="ml-auto flex min-h-[44px] items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold text-primary transition hover:bg-primary/10 hover:text-cyan focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">Semua <ChevronRight className="h-3 w-3" /></button>
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -462,7 +462,7 @@ export default function DashboardPage() {
                       <HistoryThumb item={item} />
                       <div className="mt-1.5 px-0.5">
                         <span className="block truncate text-[10px] font-medium">{item.title}</span>
-                        <span className="mt-0.5 block text-[9px] text-muted-foreground">{timeAgo(item.time)}</span>
+                        <span className="mt-0.5 block text-[10px] text-muted-foreground">{timeAgo(item.time)}</span>
                       </div>
                     </button>
                   ))}
@@ -493,7 +493,7 @@ export default function DashboardPage() {
                   <>
                     <div className="flex items-end justify-between">
                       <div><div className="text-2xl font-black"><AnimatedCounter value={genStats.totalGenerates} /></div><div className="eyebrow mt-0.5">Total Generate</div></div>
-                      {hasData && <div className="text-right text-success"><span className="text-sm font-black">{genStats.successRate}%</span><span className="block text-[9px] text-muted-foreground">Success rate</span></div>}
+                      {hasData && <div className="text-right text-success"><span className="text-sm font-black">{genStats.successRate}%</span><span className="block text-[10px] text-muted-foreground">Tingkat berhasil</span></div>}
                     </div>
                     <MiniBarChart data={genStats.generatesByDay} maxBars={10} />
                     <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border pt-3 text-center">
@@ -519,6 +519,7 @@ export default function DashboardPage() {
                     </span>
                   )}
                   <div className="ml-auto flex items-center gap-1.5">
+                    <span className="text-[10px] font-bold text-muted-foreground sm:hidden">{healthSummary.online} online · {healthSummary.busy} sibuk · {healthSummary.down} down</span>
                     <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="Online"><span className="h-2 w-2 rounded-full bg-success shadow-[0_0_6px_rgba(52,211,153,0.6)]" /><span className="font-bold text-success">{healthSummary.online}</span></span>
                     <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="Sibuk"><span className="h-2 w-2 rounded-full bg-warning" /><span className="font-bold text-warning">{healthSummary.busy}</span></span>
                     <span className="hidden items-center gap-1.5 text-[10px] sm:flex" title="Down"><span className="h-2 w-2 rounded-full bg-destructive" /><span className="font-bold text-destructive">{healthSummary.down}</span></span>
@@ -541,10 +542,10 @@ export default function DashboardPage() {
                       <a key={provider} href="/providers" title={h?.detail} className="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/40 px-2 py-1.5 transition-all hover:border-primary/30 hover:bg-elevated/60">
                         <span className="min-w-0">
                           <span className="block truncate text-[10px] font-semibold">{provider}</span>
-                          {h?.creditsLabel && <span className="block truncate font-mono text-[8.5px] text-success/90">{h.creditsLabel}</span>}
+                          {h?.creditsLabel && <span className="block truncate font-mono text-[10px] text-success/90">{h.creditsLabel}</span>}
                         </span>
                         <span className="flex shrink-0 items-center gap-1.5">
-                          {h ? <span className={`text-[9px] font-bold ${meta.text}`}>{meta.label}</span> : <span className="font-mono text-[9px] text-muted-foreground">{k.length > 0 ? `${active}/${k.length}` : 'belum terhubung'}</span>}
+                          {h ? <span className={`text-[10px] font-bold ${meta.text}`}>{meta.label}</span> : <span className="font-mono text-[10px] text-muted-foreground">{k.length > 0 ? `${active}/${k.length}` : 'belum terhubung'}</span>}
                           <span className={`sr-only`}>respons {h?.latencyMs ?? '-'} milidetik</span>
                           <span className={`h-2 w-2 rounded-full ${meta.dot}`} />
                         </span>

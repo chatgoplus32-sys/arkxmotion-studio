@@ -12,7 +12,7 @@ const baca = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8'
 test('topbar: tombol 44px dan label Cari terlihat di HP', () => {
   const h = baca('../src/components/layout/Header.tsx')
   assert.ok(h.includes('min-h-11 min-w-11'), 'tombol toggle sidebar minimal 44px')
-  assert.ok(h.includes('h-11 items-center'), 'tombol pencarian setinggi 44px')
+  assert.ok(h.includes('flex h-11 min-w-0 flex-1'), 'tombol pencarian setinggi 44px & fleksibel di HP')
   assert.ok(h.includes('>Cari<span'), 'label "Cari" terlihat di HP (bukan ikon saja)')
   assert.ok(baca('../src/components/ui/ThemeToggle.tsx').includes('h-11 w-11'), 'ThemeToggle 44px')
   assert.ok(baca('../src/components/ui/NotificationPanel.tsx').includes('h-11 w-11'), 'NotificationPanel 44px')
@@ -25,4 +25,19 @@ test('bar progres bersemantik di semua halaman generate', () => {
   assert.ok((itv.match(/role="progressbar"/g) || []).length >= 2, 'ImageToVideo punya >=2 progressbar (generate + kompres)')
   assert.ok(baca('../src/components/layout/GenerationIndicator.tsx').includes('role="progressbar"'), 'GenerationIndicator punya progressbar')
   assert.ok(baca('../src/components/layout/Sidebar.tsx').includes('min-h-[36px] w-11'), 'toggle mini sidebar lebih besar')
+})
+
+test('quick wins responsif: komponen 44px, hapus foto ITV 40px, tabel admin min-w, teks dashboard >=10px', () => {
+  const baca2 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+  assert.ok(baca2('../src/components/ui/Button.tsx').includes("'h-11 px-3 text-xs sm:h-8'"), 'Button sm 44px di HP')
+  assert.ok(baca2('../src/components/ui/Button.tsx').includes("'h-11 w-11'"), 'Button icon 44px')
+  assert.ok(baca2('../src/components/ui/Input.tsx').includes('text-base sm:h-10 sm:text-sm'), 'Input 44px + 16px di HP')
+  assert.ok(baca2('../src/components/ui/Select.tsx').includes('text-base sm:h-10 sm:text-sm'), 'Select 16px di HP')
+  assert.ok(baca2('../src/components/layout/Sidebar.tsx').includes('min-h-11 min-w-11'), 'tombol tutup drawer 44px')
+  const itv = baca2('../src/pages/ImageToVideo.tsx')
+  assert.ok(!itv.includes('rounded-full w-5 h-5 bg-black/60'), 'hapus foto 20px hilang')
+  assert.ok(baca2('../src/pages/AdminUsers.tsx').includes('min-w-[720px]'), 'tabel admin min-w')
+  const dash = baca2('../src/pages/Dashboard.tsx')
+  assert.ok(!dash.includes('text-[8.5px]') && !dash.includes('text-[9px]'), 'teks dashboard min 10px')
+  assert.ok(dash.includes('online ·'), 'ringkasan status 1 baris di HP')
 })

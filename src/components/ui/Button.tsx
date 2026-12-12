@@ -25,10 +25,10 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
             'bg-destructive text-destructive-foreground hover:bg-destructive/90 hover:-translate-y-0.5': variant === 'destructive',
           },
           {
-            'h-8 px-3 text-xs': size === 'sm',
-            'h-10 px-4 text-sm': size === 'md',
+            'h-11 px-3 text-xs sm:h-8': size === 'sm',
+            'h-11 px-4 text-sm': size === 'md',
             'h-12 px-6 text-base': size === 'lg',
-            'h-10 w-10': size === 'icon',
+            'h-11 w-11': size === 'icon',
           },
           className
         )}
