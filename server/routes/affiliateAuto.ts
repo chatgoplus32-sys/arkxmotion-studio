@@ -18,7 +18,7 @@ import {
 import { serverCookieEligible } from '../lib/nexabotAccounts.js'
 import {
   addSocialConnection, listSocialConnections, deleteSocialConnection,
-  addScheduledPost, listScheduledPosts, deleteScheduledPost, getSocialConnectionFull,
+  addScheduledPost, listScheduledPosts, deleteScheduledPost, getSocialConnectionFull, listPippitAccounts,
   socialCryptoReady, type SocialPlatform,
 } from '../lib/socialPosting.js'
 
@@ -685,7 +685,7 @@ router.post('/campaigns/:id/bulk-stop', authenticateToken, (req: AuthRequest, re
 
 
 // ── Posting terjadwal (eksperimen): koneksi platform + jadwal per varian ──
-const SOCIAL_PLATFORMS: SocialPlatform[] = ['youtube', 'facebook', 'tiktok']
+const SOCIAL_PLATFORMS: SocialPlatform[] = ['youtube', 'facebook', 'tiktok', 'pippit']
 
 router.get('/social/connections', authenticateToken, (req: AuthRequest, res: Response) => {
   const userId = req.user?.id
@@ -710,12 +710,29 @@ router.post('/social/connections', authenticateToken, (req: AuthRequest, res: Re
   if (!label) return res.status(400).json({ error: 'Label koneksi wajib diisi (mis. nama channel/halAkun)' })
   if (accessToken.length < 10) return res.status(400).json({ error: 'Token akses terlalu pendek — tempel token lengkap dari aplikasi platform kamu' })
   if (platform === 'facebook' && !externalId) return res.status(400).json({ error: 'ID Halaman Facebook wajib diisi untuk posting ke Page' })
+  if (platform === 'pippit') {
+    const [target, uid] = externalId.split(':')
+    if (!['tiktok', 'facebook', 'instagram'].includes(target) || !uid) {
+      return res.status(400).json({ error: 'Untuk Pippit, isi juga akun platform dari daftar akun Pippit (pilih dari tombol "Ambil akun Pippit")' })
+    }
+  }
   try {
     const id = addSocialConnection({ userId, platform, label, externalId, accessToken })
     res.json({ success: true, id })
   } catch (e: any) {
     console.error('[social] simpan koneksi gagal:', e?.message || e)
     res.status(500).json({ error: 'Gagal menyimpan koneksi' })
+  }
+})
+
+router.post('/social/pippit-accounts', authenticateToken, async (req: AuthRequest, res: Response) => {
+  const accessKey = String(req.body?.accessKey || '').trim()
+  if (accessKey.length < 10) return res.status(400).json({ error: 'Access key Pippit terlalu pendek' })
+  try {
+    const accounts = await listPippitAccounts(accessKey)
+    res.json({ accounts })
+  } catch (e: any) {
+    res.status(502).json({ error: String(e?.message || e).slice(0, 300) })
   }
 })
 
@@ -748,8 +765,11 @@ router.post('/social/schedule', authenticateToken, (req: AuthRequest, res: Respo
       | { id: number; status: string; result_url: string; caption: string; hashtags: string } | undefined
     if (!v || v.status !== 'done' || !v.result_url) { skipped.push(vid); continue }
     const caption = captionOverride || [v.caption || '', v.hashtags || ''].filter(Boolean).join('\n\n')
+    const targetPlatform = conn.platform === 'pippit'
+      ? (conn.external_id.split(':')[0] as 'tiktok' | 'facebook' | 'instagram')
+      : conn.platform
     const id = addScheduledPost({
-      userId, variantId: vid, connectionId, platform: conn.platform,
+      userId, variantId: vid, connectionId, platform: targetPlatform,
       caption, scheduledAtIso: waktu.toISOString(),
     })
     created.push(id)

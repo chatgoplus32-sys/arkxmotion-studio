@@ -17,7 +17,9 @@
 import db from '../db.js'
 import { encryptMaamSecret, decryptMaamSecret, isMaamEncryptionConfigured } from './maamCrypto.js'
 
-export type SocialPlatform = 'youtube' | 'facebook' | 'tiktok'
+export type SocialPlatform = 'youtube' | 'facebook' | 'tiktok' | 'pippit'
+/** Platform tujuan posting (untuk koneksi langsung maupun via Pippit). */
+export type SocialTarget = 'youtube' | 'facebook' | 'tiktok' | 'instagram'
 
 export interface SocialConnectionRow {
   id: number
@@ -34,7 +36,7 @@ export interface ScheduledPostRow {
   user_id: number
   variant_id: number
   connection_id: number
-  platform: SocialPlatform
+  platform: SocialTarget
   caption: string
   scheduled_at: string
   status: 'queued' | 'posting' | 'posted' | 'failed'
@@ -51,7 +53,7 @@ export function ensureSocialTables(): void {
     CREATE TABLE IF NOT EXISTS social_connections (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL,
-      platform TEXT NOT NULL CHECK(platform IN ('youtube','facebook','tiktok')),
+      platform TEXT NOT NULL CHECK(platform IN ('youtube','facebook','tiktok','pippit')),
       label TEXT NOT NULL DEFAULT '',
       external_id TEXT NOT NULL DEFAULT '',
       access_token_enc TEXT NOT NULL,
@@ -63,7 +65,7 @@ export function ensureSocialTables(): void {
       user_id INTEGER NOT NULL,
       variant_id INTEGER NOT NULL,
       connection_id INTEGER NOT NULL,
-      platform TEXT NOT NULL CHECK(platform IN ('youtube','facebook','tiktok')),
+      platform TEXT NOT NULL CHECK(platform IN ('youtube','facebook','tiktok','instagram')),
       caption TEXT NOT NULL DEFAULT '',
       scheduled_at DATETIME NOT NULL,
       status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','posting','posted','failed')),
@@ -78,6 +80,38 @@ export function ensureSocialTables(): void {
     CREATE INDEX IF NOT EXISTS idx_scheduled_posts_due ON scheduled_posts(status, scheduled_at);
     CREATE INDEX IF NOT EXISTS idx_scheduled_posts_user ON scheduled_posts(user_id, created_at DESC);
   `)
+  // Migrasi: tabel scheduled_posts versi pertama hanya mengizinkan
+  // youtube/facebook/tiktok — bangun ulang supaya instagram (tujuan Pippit)
+  // sah, tanpa kehilangan jadwal yang sudah ada.
+  try {
+    const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'scheduled_posts'").get() as { sql: string } | undefined
+    if (row?.sql && !row.sql.includes("'instagram'")) {
+      db.exec(`
+        ALTER TABLE scheduled_posts RENAME TO scheduled_posts_old;
+        CREATE TABLE scheduled_posts (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL,
+          variant_id INTEGER NOT NULL,
+          connection_id INTEGER NOT NULL,
+          platform TEXT NOT NULL CHECK(platform IN ('youtube','facebook','tiktok','instagram')),
+          caption TEXT NOT NULL DEFAULT '',
+          scheduled_at DATETIME NOT NULL,
+          status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','posting','posted','failed')),
+          posted_url TEXT NOT NULL DEFAULT '',
+          error TEXT NOT NULL DEFAULT '',
+          attempts INTEGER NOT NULL DEFAULT 0,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (user_id) REFERENCES users(id),
+          FOREIGN KEY (connection_id) REFERENCES social_connections(id)
+        );
+        INSERT INTO scheduled_posts SELECT * FROM scheduled_posts_old;
+        DROP TABLE scheduled_posts_old;
+        CREATE INDEX IF NOT EXISTS idx_scheduled_posts_due ON scheduled_posts(status, scheduled_at);
+        CREATE INDEX IF NOT EXISTS idx_scheduled_posts_user ON scheduled_posts(user_id, created_at DESC);
+      `)
+    }
+  } catch (e) { console.warn('[social-posting] migrasi scheduled_posts gagal:', e) }
   tablesReady = true
 }
 
@@ -129,7 +163,7 @@ export function addScheduledPost(opts: {
   userId: number
   variantId: number
   connectionId: number
-  platform: SocialPlatform
+  platform: SocialTarget
   caption: string
   scheduledAtIso: string
 }): number {
@@ -259,10 +293,113 @@ async function postToTikTok(token: string, caption: string, videoUrl: string): P
   throw new Error('TikTok belum selesai memproses setelah ±2 menit (publish_id tersimpan di log) — cek aplikasi TikTok kamu')
 }
 
+
+// ── Pippit (jalur eksperimen utama): akun TikTok/FB/IG terhubung di sisi
+// Pippit (aplikasi mereka yang sudah diaudit platform), ARKXMotion hanya
+// mengunggah file + membuat tugas terjadwal lewat API resmi Pippit.
+// Docs: github.com/Pippit-dev/pippit-skills (publishing-api.md).
+const PIPPIT_BASE = () => (process.env.PIPPIT_BASE_URL || 'https://www.pippit.ai').replace(/\/+$/, '')
+const PIPPIT_PLATFORM_TYPE: Record<string, number> = { tiktok: 1, facebook: 301, instagram: 311 }
+
+async function pippitRequest(path: string, accessKey: string, body: any): Promise<any> {
+  const res = await fetch(`${PIPPIT_BASE()}${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(120_000),
+  })
+  const json: any = await res.json().catch(() => null)
+  if (!res.ok || (json && json.ret !== undefined && String(json.ret) !== '0')) {
+    throw new Error(`Pippit menolak request (HTTP ${res.status}): ${JSON.stringify(json?.message || json?.error || json).slice(0, 300)}`)
+  }
+  return json?.data ?? json
+}
+
+export interface PippitPlatformAccount {
+  platform_name: string
+  platform_user_id: string
+  platform_nick_name: string
+  platform_email: string
+  status: number
+}
+
+/** Daftar akun platform yang sudah terhubung di Pippit milik pemegang key. */
+export async function listPippitAccounts(accessKey: string): Promise<PippitPlatformAccount[]> {
+  const key = accessKey.trim()
+  if (!key) throw new Error('Access key Pippit kosong')
+  const data = await pippitRequest('/api/biz/v1/common/skill/list_user_platform_account', key, {})
+  const list = Array.isArray(data) ? data : data?.list || data?.accounts || []
+  return list.map((a: any) => ({
+    platform_name: String(a.platform_name || ''),
+    platform_user_id: String(a.platform_user_id || ''),
+    platform_nick_name: String(a.platform_nick_name || ''),
+    platform_email: String(a.platform_email || ''),
+    status: Number(a.status ?? 0),
+  })).filter((a: PippitPlatformAccount) => a.platform_user_id)
+}
+
+async function postViaPippit(accessKey: string, target: string, platformUserId: string, caption: string, scheduledAtIso: string, bytes: Buffer, filename: string): Promise<string> {
+  const platformType = PIPPIT_PLATFORM_TYPE[target]
+  if (!platformType) throw new Error(`Platform tujuan Pippit tidak dikenal: ${target}`)
+  if (!platformUserId) throw new Error('ID akun Pippit (platform_user_id) belum diisi pada koneksi ini')
+
+  const form = new FormData()
+  form.append('file', new Blob([new Uint8Array(bytes)], { type: 'video/mp4' }), filename.endsWith('.mp4') ? filename : `${filename}.mp4`)
+  form.append('asset_type', '1')
+  const upRes = await fetch(`${PIPPIT_BASE()}/api/biz/v1/skill/upload_file`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessKey}` },
+    body: form,
+    signal: AbortSignal.timeout(600_000),
+  })
+  const upJson: any = await upRes.json().catch(() => null)
+  const assetId = String(upJson?.data?.asset_id || upJson?.asset_id || '')
+  if (!upRes.ok || !assetId) {
+    throw new Error(`Pippit menolak upload video (HTTP ${upRes.status}): ${JSON.stringify(upJson?.message || upJson?.error || upJson).slice(0, 300)}`)
+  }
+
+  const scheduleMs = new Date(scheduledAtIso).getTime()
+  const platformParam: Record<string, any> =
+    target === 'tiktok'
+      ? { title: caption.slice(0, 2200), privacy_level: 1, disable_comment: false, disable_duet: true, disable_stitch: true, asset_id_list: [assetId], schedule_time: scheduleMs }
+      : target === 'instagram'
+        ? { title: caption.slice(0, 2200), media_type: 1, share_to_feed: true }
+        : { media_type: 1, description: caption.slice(0, 5000) }
+  const paramKey = target === 'tiktok' ? 'publish_tiktok_param' : target === 'instagram' ? 'publish_instagram_param' : 'publish_facebook_param'
+
+  const data: any = await pippitRequest('/api/biz/v1/publish/skill/batchcreate_schedule_task', accessKey, {
+    requests: [{
+      task_type: 1,
+      publish_media_param: {
+        platform_type: platformType,
+        publish_type: 2,
+        platform_user_ids: [platformUserId],
+        file_type: 1,
+        asset_id_list: [assetId],
+        schedule_time: scheduleMs,
+        action_type: 2,
+        action_from: 0,
+        [paramKey]: platformParam,
+      },
+    }],
+  })
+  const taskId = JSON.stringify(data).match(/\d{6,}/)?.[0] || ''
+  return `Terjadwal di Pippit (${target})${taskId ? ` · task ${taskId}` : ''} — ${new Date(scheduleMs).toLocaleString('id-ID')}`
+}
+
 async function executePost(post: ScheduledPostRow & { result_url: string }): Promise<string> {
   const conn = getSocialConnectionFull(post.connection_id, post.user_id)
   if (!conn) throw new Error('Koneksi platform tidak ditemukan (mungkin sudah dihapus)')
   const token = decryptMaamSecret(conn.access_token_enc)
+
+  // Jalur Pippit: external_id berbentuk "<target>:<platform_user_id>".
+  if (conn.platform === 'pippit') {
+    const [target, platformUserId] = conn.external_id.split(':')
+    const key = token || (process.env.PIPPIT_ACCESS_KEY || '').trim()
+    if (!key) throw new Error('Access key Pippit kosong pada koneksi ini')
+    const fname = post.result_url.split('/').pop()?.split('?')[0] || `arkx-${post.variant_id}.mp4`
+    return postViaPippit(key, target || post.platform, platformUserId || '', post.caption, post.scheduled_at, await fetchResultBytes(post.result_url), fname)
+  }
   const videoUrl = absoluteResultUrl(post.result_url)
   if (post.platform === 'youtube') {
     return postToYouTube(token, post.caption, await fetchResultBytes(post.result_url))
@@ -271,7 +408,7 @@ async function executePost(post: ScheduledPostRow & { result_url: string }): Pro
     if (!conn.external_id) throw new Error('ID Halaman Facebook belum diisi pada koneksi ini')
     return postToFacebook(conn.external_id, token, post.caption, videoUrl)
   }
-  return postToTikTok(token, post.caption, videoUrl)
+  return postToTikTok(token, post.caption, videoUrl) // platform instagram hanya lewat Pippit
 }
 
 let workerRunning = false

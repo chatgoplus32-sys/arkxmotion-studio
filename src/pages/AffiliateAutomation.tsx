@@ -64,6 +64,7 @@ export default function AffiliateAutomationPage() {
   const [connForm, setConnForm] = useState({ platform: 'youtube', label: '', externalId: '', accessToken: '' })
   const [scheduleForm, setScheduleForm] = useState({ connectionId: '', scheduledAt: '' })
   const [selectedVariants, setSelectedVariants] = useState<Set<number>>(new Set())
+  const [pippitAccounts, setPippitAccounts] = useState<Array<{ platform_name: string; platform_user_id: string; platform_nick_name: string }>>([])
   // Poll status antrean server (3 detik). Interval disimpan di ref supaya
   // bisa dihentikan saat ganti campaign / unmount; guard cegah dua cek
   // bersamaan kalau request sebelumnya belum kembali.
@@ -1036,7 +1037,7 @@ export default function AffiliateAutomationPage() {
         <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
           Pilih video yang sudah jadi di atas, lalu jadwalkan posting otomatis ke YouTube, Facebook, atau TikTok.
           Sambungkan akunmu dengan menempel token dari aplikasi platform milikmu sendiri — token tersimpan terenkripsi di server dan tidak pernah ditampilkan lagi.
-          Demi keamanan eksperimen: YouTube diposting sebagai <b className="text-foreground">Pribadi</b> dan TikTok sebagai <b className="text-foreground">hanya saya</b> — ubah visibilitasnya manual di aplikasi platform setelah posting berhasil. Facebook memposting ke Halaman (Page) yang ID-nya kamu isi.
+          Demi keamanan eksperimen: YouTube diposting sebagai <b className="text-foreground">Pribadi</b> dan TikTok langsung sebagai <b className="text-foreground">hanya saya</b> — ubah visibilitasnya manual di aplikasi platform setelah posting berhasil. Facebook memposting ke Halaman (Page) yang ID-nya kamu isi. Jalur <b className="text-foreground">Pippit</b>: hubungkan akun TikTok/Facebook/Instagram sekali di pippit.ai (gratis), lalu ARKXMotion yang mengunggah video + membuat jadwalnya lewat API resmi Pippit — tanpa perlu audit aplikasi sendiri.
         </p>
 
         <div className="mb-4 grid gap-3 sm:grid-cols-2">
@@ -1046,6 +1047,7 @@ export default function AffiliateAutomationPage() {
               <option value="youtube">YouTube</option>
               <option value="facebook">Facebook (Halaman)</option>
               <option value="tiktok">TikTok</option>
+              <option value="pippit">Pippit (TikTok / Facebook / Instagram)</option>
             </select>
           </div>
           <div>
@@ -1056,6 +1058,33 @@ export default function AffiliateAutomationPage() {
             <Label>Token akses *</Label>
             <Input type="password" autoComplete="off" value={connForm.accessToken} onChange={(e) => setConnForm({ ...connForm, accessToken: e.target.value })} placeholder="Tempel token dari aplikasi platform kamu" />
           </div>
+          {connForm.platform === 'pippit' && (
+            <div className="sm:col-span-2">
+              <Label>Akun terhubung di Pippit</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" size="sm" variant="outline" className="min-h-[44px]" disabled={busy === 'pippit-acc' || connForm.accessToken.trim().length < 10} onClick={() => void (async () => {
+                  aturBusy('pippit-acc')
+                  try {
+                    const data = await api('/social/pippit-accounts', { method: 'POST', body: JSON.stringify({ accessKey: connForm.accessToken }) })
+                    setPippitAccounts(data.accounts || [])
+                    toast(data.accounts?.length ? `${data.accounts.length} akun Pippit ditemukan — pilih di bawah` : 'Belum ada akun terhubung di Pippit. Hubungkan dulu di pippit.ai → Publisher → Authorize.', data.accounts?.length ? 'success' : 'error')
+                  } catch (e: any) { toast(e.message, 'error') } finally { aturBusy('') }
+                })()}>
+                  {busy === 'pippit-acc' ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Ambil akun Pippit
+                </Button>
+                {pippitAccounts.length > 0 && (
+                  <select className={inputCls + ' max-w-xs'} aria-label="Akun Pippit" value={connForm.externalId} onChange={(e) => setConnForm({ ...connForm, externalId: e.target.value })}>
+                    <option value="">— pilih akun —</option>
+                    {pippitAccounts.map((a) => {
+                      const plat = String(a.platform_name || '').toLowerCase().includes('tiktok') ? 'tiktok' : String(a.platform_name || '').toLowerCase().includes('instagram') ? 'instagram' : 'facebook'
+                      return <option key={a.platform_user_id} value={`${plat}:${a.platform_user_id}`}>{plat}: {a.platform_nick_name || a.platform_user_id}</option>
+                    })}
+                  </select>
+                )}
+              </div>
+              <p className="mt-1 text-[11px] text-muted-foreground">Belum punya? Buat akun gratis di pippit.ai → menu Publisher → Authorize (TikTok/Facebook/Instagram) — tanpa kartu kredit.</p>
+            </div>
+          )}
           {connForm.platform === 'facebook' && (
             <div>
               <Label>ID Halaman Facebook *</Label>

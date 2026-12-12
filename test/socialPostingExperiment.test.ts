@@ -34,3 +34,15 @@ test('UI affiliate bagian 4: koneksi, centang video, jadwal', () => {
   assert.ok(ui.includes('Jadwalkan'), 'tombol jadwal ada')
   assert.ok(ui.includes("platform: 'youtube'"), 'form koneksi default youtube')
 })
+
+test('jalur Pippit: upload + batchcreate, platform 1/301/311, migrasi instagram', () => {
+  const s = baca('../server/lib/socialPosting.ts')
+  assert.ok(s.includes('/api/biz/v1/skill/upload_file'), 'upload Pippit ada')
+  assert.ok(s.includes('/api/biz/v1/publish/skill/batchcreate_schedule_task'), 'batchcreate Pippit ada')
+  assert.ok(s.includes('list_user_platform_account'), 'daftar akun Pippit ada')
+  assert.ok(s.includes('tiktok: 1, facebook: 301, instagram: 311'), 'enum platform Pippit benar')
+  assert.ok(s.includes("'instagram'"), 'migrasi mengizinkan instagram')
+  const ui = baca('../src/pages/AffiliateAutomation.tsx')
+  assert.ok(ui.includes('Ambil akun Pippit'), 'UI punya tombol ambil akun Pippit')
+  assert.ok(ui.includes("value=\"pippit\""), 'UI punya opsi Pippit')
+})
