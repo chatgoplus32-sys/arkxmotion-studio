@@ -1,7 +1,9 @@
-// ─── Klien ARKX Muller (BYOK) ──────────────────────────────────────────────
-// API key Muller milik member dibaca dari providerManager (localStorage) dan
-// dikirim lewat relay same-origin /api/public/muller. Katalog model dinamis
-// dari GET /models, jadi UI tidak menyimpan snapshot yang bisa basi.
+// ─── Klien ARKX Muller ─────────────────────────────────────────────────────
+// Server-managed: generate memakai kunci server lewat relay same-origin
+// /api/public/muller setelah wallet member dipotong sebesar harga live
+// Muller (1 Kredit = Rp1). Kunci member sendiri (providerManager) tetap
+// diterima relay apa adanya. Katalog model dinamis dari GET /models, jadi
+// UI tidak menyimpan snapshot yang bisa basi.
 
 import { useAuthStore } from '@/stores/authStore'
 
@@ -123,13 +125,13 @@ export function mullerError(data: any): string {
   return String(d?.error || d?.message || d?.task?.error || '')
 }
 
-async function req<T>(key: string, path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+async function req<T>(key: string, path: string, init?: { method?: string; body?: unknown; chargeId?: number }): Promise<T> {
   const res = await fetch(`${API}${path}`, {
     method: init?.method || 'GET',
     headers: {
       'Content-Type': 'application/json',
-      // Key member bila ada; selain itu identitas app (admin memakai kunci server).
       ...(key ? { Authorization: `Bearer ${key}` } : { 'X-App-Token': useAuthStore.getState().token || '' }),
+      ...(init?.chargeId ? { 'X-Provider-Charge': String(init.chargeId) } : {}),
     },
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
   })
@@ -146,8 +148,40 @@ export function mullerBalance(key: string): Promise<any> {
   return req<any>(key, '/balance')
 }
 
-export function mullerCreateTask(key: string, body: Record<string, unknown>): Promise<any> {
-  return req<any>(key, '/tasks', { method: 'POST', body })
+export function mullerCreateTask(key: string, body: Record<string, unknown>, chargeId?: number): Promise<any> {
+  return req<any>(key, '/tasks', { method: 'POST', body, chargeId })
+}
+
+/** Saldo wallet ARKX Muller milik member (Rupiah/Kredit). */
+export async function mullerWallet(token: string): Promise<{ balance: number }> {
+  const res = await fetch('/api/muller/balance', { headers: { Authorization: `Bearer ${token}` } })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
+  return data as { balance: number }
+}
+
+/** Potong wallet dari harga live Muller (mode/durasi/resolusi ikut). */
+export async function mullerDeduct(
+  token: string,
+  input: { model: string; mode?: string; duration?: number; resolution?: string; mediaSeconds?: number },
+): Promise<{ usage_id: number; deducted: number; balance: number }> {
+  const res = await fetch('/api/muller/deduct', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(input),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
+  return data as { usage_id: number; deducted: number; balance: number }
+}
+
+/** Kembalikan tiket yang belum sempat jadi job. */
+export async function mullerRefund(token: string, usageId: number): Promise<void> {
+  await fetch('/api/muller/refund', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ usage_id: usageId }),
+  }).catch(() => undefined)
 }
 
 export function mullerTask(key: string, id: string): Promise<any> {

@@ -38,6 +38,7 @@ const CONSUMING_PATH: Record<ServerKeyProvider, RegExp> = {
   dirghi: /^video\/generate\/?$/,
   universeai: /^generate\/?$/,
   sml: /^render\/?$/,
+  muller: /^tasks\/?$/,
 }
 
 export function isConsumingRequest(provider: ServerKeyProvider, method: string, subpath: string): boolean {

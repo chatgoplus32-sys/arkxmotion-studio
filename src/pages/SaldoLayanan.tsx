@@ -16,7 +16,7 @@ import {
   ArrowUpRight, Bot, Clapperboard, Coins, Loader2, RefreshCw, Scissors, Wallet, Zap,
 } from 'lucide-react'
 
-type ServiceKey = 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'clipper' | 'kie' | 'dirghi' | 'universeai' | 'sml'
+type ServiceKey = 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'clipper' | 'kie' | 'dirghi' | 'universeai' | 'sml' | 'muller'
 
 interface ServiceDef {
   key: ServiceKey
@@ -81,6 +81,14 @@ const SERVICES: ServiceDef[] = [
     accent: 'border-teal-500/25 bg-teal-500/10 text-teal-400',
   },
   {
+    key: 'muller',
+    label: 'ARKX Muller',
+    desc: 'Saldo Rupiah ARKX Muller — dipotong sebesar harga live Muller (1 Kredit = Rp1) per generate.',
+    href: '/topup/muller',
+    icon: <Clapperboard className="h-4 w-4" />,
+    accent: 'border-sky-500/25 bg-sky-500/10 text-sky-400',
+  },
+  {
     key: 'universeai',
     label: 'ARKX Studio',
     desc: 'Saldo Rupiah ARKX Studio — video, gambar, musik & motion control, dipotong per combo sesuai harga provider (tanpa markup).',
@@ -120,11 +128,12 @@ const EMPTY_STATE: Record<ServiceKey, ServiceState> = {
   dirghi: { amount: null, unit: 'Rp', unitPrice: null, note: null },
   universeai: { amount: null, unit: 'Rp', unitPrice: null, note: null },
   sml: { amount: null, unit: 'Rp', unitPrice: null, note: null },
+  muller: { amount: null, unit: 'Rp', unitPrice: null, note: null },
 }
 
-async function fetchSmlBalance(token: string): Promise<number | null> {
+async function fetchWalletBalance(token: string, path: string): Promise<number | null> {
   try {
-    const res = await fetch('/api/sml/balance', {
+    const res = await fetch(path, {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(8000),
       cache: 'no-store',
@@ -305,6 +314,15 @@ export default function SaldoLayananPage() {
           detail: 'Generate member memakai API key server ARKX SML.',
           unavailable: 'Kelola di Sistem → Kunci Server ARKX SML',
         },
+        muller: {
+          amount: null,
+          unit: 'Rp',
+          unitPrice: null,
+          note: null,
+          provider: true,
+          detail: 'Generate member memakai API key server ARKX Muller.',
+          unavailable: 'Kelola di Sistem → Kunci Server ARKX Muller',
+        },
       })
       setUpdatedAt(Date.now())
       setLoading(false)
@@ -312,7 +330,7 @@ export default function SaldoLayananPage() {
       return
     }
 
-    const [createpulse, nexabot, seavi, posbot, clipper, kie, dirghi, universeai, sml] = await Promise.all([
+    const [createpulse, nexabot, seavi, posbot, clipper, kie, dirghi, universeai, sml, muller] = await Promise.all([
       fetchCreatePulseBalance(token),
       fetchNexabotWallet(token),
       fetchSeaviWallet(token),
@@ -321,7 +339,8 @@ export default function SaldoLayananPage() {
       fetchKieWallet(token),
       fetchDirghiWallet(token),
       fetchUniverseAiWallet(token),
-      fetchSmlBalance(token),
+      fetchWalletBalance(token, '/api/sml/balance'),
+      fetchWalletBalance(token, '/api/muller/balance'),
     ])
     if (requestId !== requestRef.current) return
 
@@ -383,6 +402,7 @@ export default function SaldoLayananPage() {
         note: null,
       },
       sml: { amount: sml, unit: 'Rp', unitPrice: null, note: null },
+      muller: { amount: muller, unit: 'Rp', unitPrice: null, note: null },
       clipper: {
         amount: clipper?.balance ?? null,
         unit: 'Rp',
@@ -427,7 +447,7 @@ export default function SaldoLayananPage() {
         highlight="Layanan"
         desc={isAdmin
           ? 'Akun admin — angka dibaca langsung dari penyedia, bukan dari dompet internal.'
-          : 'Tujuh dompet terpisah — saldo tiap layanan tidak digabung.'}
+          : 'Delapan dompet terpisah — saldo tiap layanan tidak digabung.'}
       />
 
       {!isAdmin && (
@@ -461,7 +481,7 @@ export default function SaldoLayananPage() {
           </button>
         }
       >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-7">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-8">
           {SERVICES.map((service) => {
             const state = services[service.key]
             // `unknown` = gagal memuat. Angka yang memang tidak tersedia dari
@@ -559,7 +579,7 @@ export default function SaldoLayananPage() {
           <p className="text-[11px] leading-relaxed text-muted-foreground">
             {isAdmin
               ? 'Akun admin: ARKX SV labs dan ARKX Nxbot dibaca langsung dari penyedia; ARKX PSbot dibaca dari /balance bila kunci induknya sudah diatur (Sistem → Kunci Server ARKX PSbot), dan selama belum diatur memakai angka dari dashboard Anda; CreatePulse belum punya endpoint saldo di integrasi kita. Clipper dan ARKX Drghi memakai wallet internal member — kunci servernya diatur di Sistem → Kunci Server Clipper/ARKX Drghi. Dompet member tidak berubah.'
-              : 'Saldo CreatePulse, ARKX Nxbot, ARKX PSbot, Kie AI, ARKX Drghi, dan Clipper dalam Rupiah; ARKX SV labs dalam token. Tiap layanan punya dompet sendiri, jadi saldo tidak bisa dipindah atau dijumlahkan.'}
+              : 'Saldo CreatePulse, ARKX Nxbot, ARKX PSbot, Kie AI, ARKX Drghi, ARKX SML, ARKX Muller, ARKX Studio, dan Clipper dalam Rupiah; ARKX SV labs dalam token. Tiap layanan punya dompet sendiri, jadi saldo tidak bisa dipindah atau dijumlahkan.'}
           </p>
           <span className="shrink-0 text-[10px] text-muted-foreground">
             {allFailed

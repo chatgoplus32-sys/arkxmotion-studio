@@ -179,6 +179,7 @@ const SEED_EXTRA: Record<string, Record<string, string | number>> = {
   dirghi_topup: { amount: 41000 },
   universeai_topup: { amount: 55000 },
   sml_topup: { amount: 30000 },
+  muller_topup: { amount: 40000 },
   arkx_api_topup: { amount: 150000 },
   membership_payments: { amount: 250000 },
   pro_payments: { amount: 150000 },

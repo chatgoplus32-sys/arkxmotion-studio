@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { PageHeader, PageContent } from '@/components/layout'
 import { Section, Button, Badge, Input, Label, Select, Textarea, EmptyState } from '@/components/ui'
-import { useProviderManager } from '@/stores/providerManager'
 import { useAuthStore } from '@/stores/authStore'
 import {
   normalizeMullerModels, mullerModelMeta, mullerTaskId, mullerOutputUrl, mullerStatus, mullerError,
-  mullerModels, mullerCreateTask, mullerTask, mullerBalance, mullerProgress, mullerBiaya, type MullerModel,
+  mullerModels, mullerCreateTask, mullerTask, mullerWallet, mullerDeduct, mullerRefund, mullerProgress, mullerBiaya, type MullerModel,
 } from '@/lib/muller'
 import { Sparkles, Loader2, Download, Play, Video, Image as ImageIcon, Music, AlertTriangle, KeyRound, RefreshCw } from 'lucide-react'
 
@@ -15,9 +15,7 @@ const RESOLUSI = ['720p', '1080p', '1k', '2k', '4k']
 interface TaskState { id: string; status: string; url?: string; error?: string; progress?: string; cost?: number; refunded?: number }
 
 export default function MullerStudioPage() {
-  const keys = useProviderManager((s) => s.keys.muller || [])
-  const kunci = keys.find((k) => k.key && k.status !== 'invalid' && k.status !== 'expired')?.key || ''
-  const isAdmin = useAuthStore((s) => s.user?.role === 'admin')
+  const token = useAuthStore((s) => s.token)
 
   const [models, setModels] = useState<MullerModel[]>([])
   const [modelsLoading, setModelsLoading] = useState(false)
@@ -27,6 +25,7 @@ export default function MullerStudioPage() {
   const [prompt, setPrompt] = useState('')
   const [mode, setMode] = useState('')
   const [duration, setDuration] = useState('')
+  const [mediaSeconds, setMediaSeconds] = useState('')
   const [resolution, setResolution] = useState('')
   const [aspect, setAspect] = useState('9:16')
   const [images, setImages] = useState('')
@@ -37,27 +36,28 @@ export default function MullerStudioPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saldo, setSaldo] = useState<number | null>(null)
+  const [dipotong, setDipotong] = useState<number | null>(null)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const model = useMemo(() => models.find((m) => m.id === modelId) || null, [models, modelId])
   const meta = useMemo(() => mullerModelMeta(model), [model])
 
   const muatModels = useCallback(async () => {
-    if (!kunci) return
+    if (!token) return
     setModelsLoading(true); setModelsError(null)
     try {
-      const data = await mullerModels(kunci)
+      const data = await mullerModels('')
       const list = normalizeMullerModels(data)
       setModels(list)
       setModelId((prev) => (list.some((m) => m.id === prev) ? prev : list[0]?.id || ''))
     } catch (e: any) { setModelsError(e?.message || 'Gagal memuat model') } finally { setModelsLoading(false) }
-  }, [kunci])
+  }, [token])
 
   useEffect(() => { void muatModels() }, [muatModels])
   useEffect(() => {
-    if (!kunci) return
-    void mullerBalance(kunci).then((d) => setSaldo(Number(d?.balance) || 0)).catch(() => setSaldo(null))
-  }, [kunci])
+    if (!token) return
+    void mullerWallet(token).then((w) => setSaldo(Number(w.balance) || 0)).catch(() => setSaldo(null))
+  }, [token])
   useEffect(() => () => { if (timerRef.current) clearInterval(timerRef.current) }, [])
 
   // Opsi mengikuti model yang dipilih.
@@ -71,7 +71,7 @@ export default function MullerStudioPage() {
   const barisUrl = (v: string) => v.split('\n').map((x) => x.trim()).filter((x) => /^https?:\/\//i.test(x))
 
   const mulai = async () => {
-    if (!kunci || busy || !model) return
+    if (!token || busy || !model) return
     // Aturan media per model dari GET /models (foto min/maks, video/suara wajib).
     const imCount = barisUrl(images).length, viCount = barisUrl(videos).length, auCount = barisUrl(audios).length
     if (meta.images.min > 0 && imCount < meta.images.min) { setError(`Model ini wajib minimal ${meta.images.min} foto.`); return }
@@ -79,6 +79,7 @@ export default function MullerStudioPage() {
     if (meta.video.required && viCount === 0) { setError('Model ini wajib video referensi.'); return }
     if (meta.audio.required && auCount === 0) { setError('Model ini wajib audio referensi.'); return }
     setBusy(true); setError(null); setTask(null)
+    let usageId: number | null = null
     try {
       const body: Record<string, unknown> = { model: model.id, prompt: prompt.trim() }
       if (mode) body.mode = mode
@@ -91,7 +92,19 @@ export default function MullerStudioPage() {
       const au = barisUrl(audios); if (au.length) body.audio = au[0]
       // Hasil jangan dikirim ke Telegram pemilik key (privasi member).
       body.send_to_telegram = false
-      const data = await mullerCreateTask(kunci, body)
+      // Potong wallet DULU dari harga live Muller (1 Kredit = Rp1), lalu order
+      // membawa tiketnya. Kalau order ditolak pasti, relay mengembalikan saldo.
+      const potong = await mullerDeduct(token, {
+        model: model.id,
+        mode: mode || undefined,
+        duration: duration ? Number(duration) : undefined,
+        resolution: resolution || undefined,
+        mediaSeconds: mediaSeconds ? Number(mediaSeconds) : undefined,
+      })
+      usageId = potong.usage_id
+      setSaldo(potong.balance)
+      setDipotong(potong.deducted)
+      const data = await mullerCreateTask('', body, potong.usage_id)
       const id = mullerTaskId(data)
       if (!id) throw new Error('Muller tidak mengembalikan ID task')
       const biaya = mullerBiaya(data)
@@ -102,7 +115,7 @@ export default function MullerStudioPage() {
       timerRef.current = setInterval(async () => {
         n += 1
         try {
-          const st = await mullerTask(kunci, id)
+          const st = await mullerTask('', id)
           const status = mullerStatus(st)
           const biaya = mullerBiaya(st)
           setTask({ id, status, url: mullerOutputUrl(st) || undefined, error: status === 'failed' ? mullerError(st) : undefined,
@@ -114,19 +127,21 @@ export default function MullerStudioPage() {
       }, 4000)
     } catch (e: any) {
       setError(e?.message || 'Gagal membuat task')
+      // Order belum tentu terbentuk → kembalikan tiket supaya saldo tidak hangus.
+      if (usageId) await mullerRefund(token, usageId)
       setBusy(false)
     }
   }
 
-  if (!kunci && !isAdmin) {
+  if (!token) {
     return (
       <PageContent>
         <PageHeader eyebrow="ARKX PROVIDER" title="ARKX" highlight="Muller" desc="Video, gambar & alat foto dari Muller AI Open API." />
         <Section>
           <EmptyState
             icon={<KeyRound className="h-8 w-8" />}
-            title="API key ARKX Muller belum dipasang"
-            description="Tambahkan API key Muller (mlr_live_…) di halaman Providers → ARKX Muller, lalu kembali ke sini."
+            title="Masuk untuk memakai ARKX Muller"
+            description="Generate memakai saldo wallet ARKX Muller (harga live Muller, 1 Kredit = Rp1). Masuk dulu, top up saldo di Top Up ARKX Muller, lalu kembali ke sini."
           />
         </Section>
       </PageContent>
@@ -138,14 +153,17 @@ export default function MullerStudioPage() {
   return (
     <PageContent>
       <PageHeader eyebrow="ARKX PROVIDER" title="ARKX" highlight="Muller"
-        desc="Katalog model live Muller AI: video, gambar, dan alat foto. Pakai API key Muller milikmu." />
+        desc="Katalog model live Muller AI: video, gambar, dan alat foto. Saldo dipotong dari wallet ARKX Muller sebesar harga live Muller (1 Kredit = Rp1)." />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="space-y-4 xl:col-span-5">
           <Section title="Model & prompt" icon={<Sparkles className="h-4 w-4" />}>
             <div className="mb-3 flex items-center justify-between rounded-xl border border-border bg-surface/50 p-3 text-sm">
-              <span className="text-muted-foreground">Saldo Muller (Kredit)</span>
-              <span className="font-black tabular-nums">{saldo == null ? '—' : saldo.toLocaleString('id-ID')}</span>
+              <span className="text-muted-foreground">Saldo Muller (Kredit) <Link to="/topup/muller" className="ml-1 font-semibold text-primary hover:underline">Top Up</Link></span>
+              <span className="text-right">
+                <span className="block font-black tabular-nums">{saldo == null ? '—' : saldo.toLocaleString('id-ID')}</span>
+                {dipotong != null && <span className="block text-[10px] font-medium text-muted-foreground">terakhir dipotong {dipotong.toLocaleString('id-ID')}</span>}
+              </span>
             </div>
             {modelsLoading && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Memuat katalog Muller…</p>}
             {modelsError && (
@@ -179,6 +197,10 @@ export default function MullerStudioPage() {
               <div>
                 <Label htmlFor="muller-res">Resolusi</Label>
                 <Select id="muller-res" className="mt-1.5" value={resolution} onChange={(e) => setResolution(e.target.value)} options={[{ value: '', label: 'Bawaan' }, ...(meta.resolutions.length ? meta.resolutions : RESOLUSI).map((r) => ({ value: r, label: r }))]} disabled={busy} />
+              </div>
+              <div className="col-span-2">
+                <Label htmlFor="muller-media-sec" hint="Untuk model per detik (Muller Motion/Lipsync)">Durasi media acuan (detik)</Label>
+                <Input id="muller-media-sec" type="number" min={1} max={600} value={mediaSeconds} onChange={(e) => setMediaSeconds(e.target.value)} placeholder="mis. 12" className="mt-1.5 tabular-nums" disabled={busy} />
               </div>
               <div className="col-span-2">
                 <Label htmlFor="muller-duration">Durasi (detik)</Label>
