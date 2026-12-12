@@ -67,6 +67,7 @@
 //   - Batas umur run 12 jam: run yang lebih tua dari itu dihentikan sebagai
 //     'failed' supaya tidak menggantung selamanya kalau upstream macet.
 import db from '../db.js'
+import { alertGenerateBerhasil } from './alerts.js'
 import {
   submitNexabotOmniSession,
   fetchNexabotOmniStatusSession,
@@ -602,6 +603,18 @@ function gagalkanVarian(variantId: number, userId: number, error: string): void 
   ).run(error.slice(0, 500), variantId, userId)
 }
 
+function notifGenerateSelesai(userId: number, variantId: number, usageId: number | null | undefined): void {
+  try {
+    const u = usageId ? db.prepare('SELECT id, cost FROM nexabot_usage WHERE id = ?').get(usageId) as { id: number; cost: number } | undefined : undefined
+    alertGenerateBerhasil({
+      userId,
+      trxId: u ? `AM-${u.id}` : `AM-${variantId}`,
+      model: 'Video Affiliate (ARKX Nxbot)',
+      hargaLabel: u ? (u.cost > 0 ? `Rp ${u.cost.toLocaleString('id-ID')}` : 'Paket Unlimited (Rp0)') : 'Sesuai saldo/paket',
+    })
+  } catch { /* notifikasi tidak boleh menggagalkan bulk */ }
+}
+
 function selesaikanVarian(variantId: number, userId: number, resultUrl: string): boolean {
   if (!resultUrlValid(resultUrl)) return false
   const info = db.prepare(
@@ -865,6 +878,7 @@ export async function prosesSatuVarianBulk(
     // Submit yang langsung selesai (hasil sinkron) — tanpa poll.
     if (submit.completed && submit.resultUrl) {
       const ok = selesaikanVarian(variant.id, userId, submit.resultUrl)
+      if (ok) notifGenerateSelesai(userId, variant.id, usageId)
       if (ok) {
         tambahLogBulkRun(runId, `Selesai: ${label}`)
         return 'selesai'
@@ -923,6 +937,7 @@ export async function prosesSatuVarianBulk(
         if (!selesaikanVarian(variant.id, userId, url)) {
           throw new Error(`URL hasil tidak valid atau varian berubah di tengah generate (job ${jobId}).`)
         }
+        notifGenerateSelesai(userId, variant.id, usageId)
         tambahLogBulkRun(runId, `Selesai: ${label}`)
         return 'selesai'
       } catch (e: any) {

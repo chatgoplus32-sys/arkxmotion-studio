@@ -11,6 +11,7 @@
  */
 
 import { isMaamEncryptionConfigured } from './maamCrypto.js'
+import db from '../db.js'
 
 const WEBHOOK_URL = process.env.ALERT_WEBHOOK_URL || ''
 // Telegram Bot API langsung (jalur utama notifikasi pembayaran):
@@ -91,6 +92,90 @@ async function sendAlert(title: string, message: string, level: 'error' | 'warn'
 }
 
 // ── Public API ────────────────────────────────────────────────
+
+/** Samarkan identitas client seperti contoh: dua huruf pertama + bintang. */
+export function samarkanClient(label: string): string {
+  const bersih = String(label || '').trim()
+  if (!bersih) return '****'
+  const inti = bersih.includes('@') ? bersih.split('@')[0] : bersih.split(/\s+/)[0]
+  return `${inti.slice(0, 2)}****`
+}
+
+/** Waktu Jakarta format screenshot: 12/12/2026 10:40 WIB. */
+export function formatWaktuWib(d: Date = new Date()): string {
+  const fmt = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta', day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  })
+  const parts = Object.fromEntries(fmt.formatToParts(d).map((x) => [x.type, x.value]))
+  return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute} WIB`
+}
+
+/**
+ * Notifikasi Telegram "GENERATE BERHASIL" untuk semua generate yang selesai
+ * di ARKXMotion Studio (relay save, queue worker, bulk affiliate, Shorts).
+ * Format mengikuti contoh reseller: Trx ID, Client tersamar, Model, Harga,
+ * Status, Waktu (WIB), ajakan join @ykkkkkoo, dan tombol inline Buka Web.
+ * Gagal di sini tidak boleh menggagalkan generate — pemanggil membungkusnya.
+ */
+export function alertGenerateBerhasil(opts: {
+  userId: number
+  trxId: string
+  model: string
+  hargaLabel: string
+  clientLabel?: string
+}): void {
+  let client = opts.clientLabel || ''
+  if (!client) {
+    try {
+      const u = db.prepare('SELECT name, email FROM users WHERE id = ?').get(opts.userId) as { name: string; email: string } | undefined
+      client = u?.email || u?.name || ''
+    } catch { /* lookup gagal: client tersamar kosong */ }
+  }
+  const text = [
+    '✨ GENERATE BERHASIL',
+    '———————————————',
+    `🎞️ Trx ID:  ${opts.trxId}`,
+    `👤 Client:  ${samarkanClient(client)}`,
+    `🎬 Model:  ${opts.model}`,
+    `💰 Harga:  ${opts.hargaLabel}`,
+    '🔄 Status:  Selesai & Terkirim',
+    `🗓️ Waktu:  ${formatWaktuWib()}`,
+    '———————————————',
+    'Ingin join ARKXMOTION STUDIO juga?',
+    'Yuk gabung di ARKXMOTION STUDIO hub @ykkkkkoo',
+  ].join('\n')
+  void kirimTelegramGenerate(text)
+}
+
+async function kirimTelegramGenerate(text: string): Promise<void> {
+  // Bot khusus generate bila dikonfigurasi, selain itu bot pembayaran.
+  const botToken = (process.env.TELEGRAM_BOT_TOKEN_GENERATE || '').trim() || TELEGRAM_BOT_TOKEN()
+  const chatId = (process.env.TELEGRAM_CHAT_ID_GENERATE || '').trim() || TELEGRAM_CHAT_ID()
+  if (!botToken || !chatId) {
+    console.log(`[alert:info] ${text}`)
+    return
+  }
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        disable_web_page_preview: true,
+        reply_markup: {
+          inline_keyboard: [[{ text: '✨ Buka Web ARKXMOTION STUDIO', url: 'https://arkxmotion-studio.win/' }]],
+        },
+      }),
+      signal: AbortSignal.timeout(10000),
+    })
+    if (!res.ok) console.error('[alert] Telegram generate gagal:', res.status, (await res.text()).slice(0, 200))
+  } catch (err: any) {
+    console.error('[alert] Telegram generate error:', err.message)
+  }
+}
+
 /**
  * Info biasa (tanpa cooldown) untuk kejadian yang bukan error — mis. ada
  * pembayaran QRIS masuk. Kalau webhook belum diset, cukup dicatat ke log.

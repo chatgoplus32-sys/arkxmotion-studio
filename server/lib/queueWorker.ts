@@ -35,6 +35,7 @@
 // Pola scheduler mengikuti server/lib/runninghubDailyClaim.ts: guard
 // anti-tick-ganda, jeda awal saat boot, setInterval .unref(), gerbang env.
 import db from '../db.js'
+import { alertGenerateBerhasil } from './alerts.js'
 import { serverAccounts, type ServerAccount } from './nexabotAccounts.js'
 import { masterKey } from './providerMasterKey.js'
 import { autoRefundUsage } from './autoRefund.js'
@@ -628,7 +629,18 @@ export async function jalankanTickSekali(
             )
           }
         }
-        if (terapkanTerminal(job, 'done', urlFinal, '')) ringkasan.selesai += 1
+        if (terapkanTerminal(job, 'done', urlFinal, '')) {
+          ringkasan.selesai += 1
+          try {
+            const u = db.prepare('SELECT id, cost FROM nexabot_usage WHERE batch_id = ? ORDER BY id DESC LIMIT 1').get(job.job_id) as { id: number; cost: number } | undefined
+            alertGenerateBerhasil({
+              userId: job.user_id,
+              trxId: u ? `AM-${u.id}` : `AM-${job.id}`,
+              model: job.model || job.provider,
+              hargaLabel: u ? (u.cost > 0 ? `Rp ${u.cost.toLocaleString('id-ID')}` : 'Paket Unlimited (Rp0)') : 'Sesuai saldo/paket',
+            })
+          } catch { /* notifikasi tidak boleh menggagalkan worker */ }
+        }
       } else if (hasil.keadaan === 'gagal') {
         if (terapkanTerminal(job, 'failed', null, hasil.error || '')) ringkasan.gagal += 1
       } else if (hasil.keadaan === 'tidak-ditemukan') {

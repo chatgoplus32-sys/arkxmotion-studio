@@ -34,3 +34,16 @@ test('gateway: pembuatan pembayaran memicu notif pending', () => {
   assert.ok((s.match(/Pembayaran Baru di Web/g) || []).length >= 2, 'notif pending untuk PayGateMe dan fallback VelianPay')
   assert.ok(s.includes('infoUserPending'), 'notif pending harus menyertakan nama+email pembayar')
 })
+
+test('notif generate: format screenshot (tersamar, WIB, footer, tombol web) + hook 4 jalur', async () => {
+  const alerts = await import('../server/lib/alerts.ts')
+  assert.equal(alerts.samarkanClient('admin@arkxmotion-studio.win'), 'ad****')
+  assert.equal(alerts.samarkanClient('Budi Santoso'), 'Bu****')
+  assert.match(alerts.formatWaktuWib(new Date('2026-12-12T03:40:00Z')), /12\/12\/2026 10:40 WIB/)
+  const baca = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+  for (const f of ['../server/routes/nexabot.ts', '../server/lib/queueWorker.ts', '../server/lib/affiliateBulkWorker.ts', '../server/lib/shortsWorker.ts']) {
+    assert.ok(baca(f).includes('alertGenerateBerhasil'), `${f} harus memanggil alertGenerateBerhasil`)
+  }
+  assert.ok(baca('../server/lib/alerts.ts').includes('@ykkkkkoo'), 'footer ajakan @ykkkkkoo ada')
+  assert.ok(baca('../server/lib/alerts.ts').includes('Buka Web ARKXMOTION STUDIO'), 'tombol buka web ada')
+})

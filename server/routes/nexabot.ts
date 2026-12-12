@@ -5,6 +5,8 @@ import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { MAX_UPLOAD_BYTES, resolveMediaType, takeUploadSlot } from '../lib/uploadGuards.js'
 import { diskPublicUrl, storeMedia } from '../lib/mediaStorage.js'
 import { cleanVideoIfVideo } from '../lib/watermarkCleaner.js'
+import db from '../db.js'
+import { alertGenerateBerhasil } from '../lib/alerts.js'
 import {
   NEXABOT_PROXY_POLICY,
   NexabotUpstreamError,
@@ -2173,6 +2175,15 @@ async function simpanHasilJob(
 
     const stored = await storeMedia(bufferHasil, { ext: extHasil, mimeType: mimeHasil })
     const url = stored.cdnUrl || diskPublicUrl(req, stored.key)
+    try {
+      const u = db.prepare('SELECT id, cost FROM nexabot_usage WHERE batch_id = ? ORDER BY id DESC LIMIT 1').get(jobId) as { id: number; cost: number } | undefined
+      alertGenerateBerhasil({
+        userId,
+        trxId: u ? `AM-${u.id}` : `AM-${jobId.slice(0, 8).toUpperCase()}`,
+        model: upstreamUrl.includes('/veo/') ? 'Veo (ARKX Nxbot)' : 'Omni Flash (ARKX Nxbot)',
+        hargaLabel: u ? (u.cost > 0 ? `Rp ${u.cost.toLocaleString('id-ID')}` : 'Paket Unlimited (Rp0)') : 'Sesuai saldo/paket',
+      })
+    } catch { /* notifikasi tidak boleh menggagalkan simpan */ }
     if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] simpan ${jobId} sukses — kunci lane dilepas`)
     console.log(`[nexabot-local] save ${jobId} → ${stored.storage} ${(bufferHasil.length / 1024 / 1024).toFixed(1)} MB`)
     return res.status(200).json({ ok: true, url, key: stored.key, storage: stored.storage, bytes: bufferHasil.length, watermark })

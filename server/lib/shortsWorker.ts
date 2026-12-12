@@ -11,6 +11,7 @@
 // (Pipeline lama — script Gemini + TTS/gambar per scene + rakit ffmpeg
 // sendiri — digantikan API resmi ini sejak fitur dihidupkan kembali.)
 import db from '../db.js'
+import { alertGenerateBerhasil } from './alerts.js'
 import {
   acquireNexabotSubmitSlot,
   fetchNexabotUpstream,
@@ -521,6 +522,15 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
       script_json: JSON.stringify(script),
     })
     notifikasi(row.user_id, true, `${script.title} — short kamu sudah jadi dan bisa diunduh.`, '/generate/shorts')
+    try {
+      const u = row.usage_id ? db.prepare('SELECT id, cost FROM nexabot_usage WHERE id = ?').get(row.usage_id) as { id: number; cost: number } | undefined : undefined
+      alertGenerateBerhasil({
+        userId: row.user_id,
+        trxId: u ? `AM-${u.id}` : `AM-${id}`,
+        model: 'YT Short (ARKX Nxbot)',
+        hargaLabel: u ? (u.cost > 0 ? `Rp ${u.cost.toLocaleString('id-ID')}` : 'Paket Unlimited (Rp0)') : 'Sesuai saldo/paket',
+      })
+    } catch { /* notifikasi tidak boleh menggagalkan worker */ }
   } catch (err: any) {
     const pesan = String(err?.message || err).slice(0, 500)
     console.error(`[shorts] job ${id} gagal: ${pesan} (upstream ${String(row.upstream_job_id || 'belum ada')}${rescue ? ', mode rescue — refund tidak diulang' : ''})`)
