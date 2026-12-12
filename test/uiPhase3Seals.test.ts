@@ -52,3 +52,14 @@ test('ProgressBar bersama berlabel & ITV pengaturan lanjutan', () => {
   assert.ok(itv.includes('Pengaturan lanjutan'), 'ITV punya Pengaturan lanjutan')
   assert.ok(itv.includes('showAdvanced'), 'ITV state showAdvanced ada')
 })
+
+test('promosi AUTO Studio di dashboard + a11y & versi SW studio', () => {
+  const dash = baca('../src/pages/Dashboard.tsx')
+  assert.ok(dash.includes("navigate('/generate/video-edit')"), 'dashboard menautkan AUTO Studio')
+  assert.ok(dash.includes('ARKX AUTO Studio'), 'label AUTO Studio di dashboard')
+  const studio = baca('../public/studio/index.html')
+  assert.ok(studio.includes('aria-label="Putar atau jeda pratinjau"'), 'btnPlay berlabel')
+  assert.ok(studio.includes('aria-label="Kembali ke awal video"'), 'btnStart berlabel')
+  assert.ok(baca('../public/studio/sw.js').includes("const VERSION = 'v5'"), 'SW studio versi mutakhir')
+  assert.ok(baca('../public/studio/README.md').includes('bundle'), 'README provenance bundle ada')
+})

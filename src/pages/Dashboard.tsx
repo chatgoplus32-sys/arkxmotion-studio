@@ -16,7 +16,7 @@ import {
   BarChart3, Target, Clock3, Coins, RefreshCw, Loader2,
   CheckCircle2, Gauge, ChevronRight,
   Play, Crown, Sparkles, Gift, Headphones, ArrowUpRight, Scissors,
-  MessageCircle, ArrowUp, BookOpen, Shield,
+  MessageCircle, ArrowUp, BookOpen, Shield, Film,
   Send, X, Lock, Clapperboard, LayoutGrid, ChevronDown
 } from 'lucide-react'
 
@@ -369,6 +369,11 @@ export default function DashboardPage() {
               <button onClick={() => navigate('/quick-start')} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-border bg-background/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary px-4 text-[12px] font-semibold transition hover:border-primary/40 hover:bg-elevated/60">
                 <BookOpen className="h-4 w-4 text-primary" /> Tutorial
               </button>
+              {isPro && (
+                <button onClick={() => navigate('/generate/video-edit')} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-violet/40 bg-violet/10 px-4 text-[12px] font-semibold text-violet transition hover:bg-violet/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet">
+                  <Film className="h-4 w-4" /> ARKX AUTO Studio
+                </button>
+              )}
               <span className="ml-auto inline-flex items-center gap-2 text-[11px] font-semibold text-muted-foreground">
                 <Shield className="h-3.5 w-3.5 text-success" /> {healthLoading && !healthSummary.checked ? 'Memeriksa status provider…' : healthSummary.down > 0 ? `${healthSummary.online} layanan siap dipakai · ${healthSummary.down} sedang bermasalah` : `${healthSummary.online} layanan siap dipakai`}
               </span>
