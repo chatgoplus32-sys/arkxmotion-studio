@@ -258,6 +258,30 @@ function confirmTokenBankBulk(
   return { action: 'auto_approved', table: 'token_orders', id: row.id, detail: `${orders.length} token dikonfirmasi` }
 }
 
+
+/** Identitas pembayar untuk notif Telegram: nama + email akun (partner
+ *  portal memakai akun user tertautnya). Kegagalan lookup tidak boleh
+ *  menggagalkan pembayaran — cukup user_id seperti sebelumnya. */
+function infoUserAlert(row: PendingRow): Record<string, string> {
+  const out: Record<string, string> = { user_id: String(row.user_id ?? '-') }
+  try {
+    let uid = row.user_id ? Number(row.user_id) : 0
+    if (!uid && row.partner_id) {
+      const pr = db.prepare('SELECT user_id FROM arkx_api_partner WHERE id = ?').get(row.partner_id) as { user_id: number | null } | undefined
+      if (pr?.user_id) uid = Number(pr.user_id)
+    }
+    if (uid) {
+      out.user_id = String(uid)
+      const u = db.prepare('SELECT name, email FROM users WHERE id = ?').get(uid) as { name: string; email: string } | undefined
+      if (u) {
+        if (u.name) out.nama = u.name
+        if (u.email) out.email = u.email
+      }
+    }
+  } catch { /* lookup gagal: notif tetap terkirim dengan user_id */ }
+  return out
+}
+
 /** Satu pintu keputusan: semaunya benar-benar otomatis penuh. */
 function handleRow(
   t: QrisTable,
@@ -275,7 +299,7 @@ function handleRow(
       jenis: t.label,
       id: String(hasil.id ?? row.id),
       nominal: `Rp ${Math.round(paid).toLocaleString('id-ID')}`,
-      user_id: String(row.user_id ?? '-'),
+      ...infoUserAlert(row),
       sumber: ref.source === 'velianpay' ? 'PayGateMe' : ref.source || 'gateway',
       status: hasil.action === 'auto_activated' ? 'LUNAS — paket/akun aktif otomatis' : 'LUNAS — saldo dikredit otomatis',
       detail: hasil.detail,

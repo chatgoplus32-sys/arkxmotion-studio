@@ -24,10 +24,13 @@ test('qrisPayment: satu alert terpusat di handleRow untuk semua tabel', () => {
   const n = (s.match(/alertInfo\(/g) || []).length
   assert.equal(n, 1, `alertInfo di qrisPayment harus tepat 1 (terpusat), ditemukan ${n}`)
   assert.ok(s.includes("ref.source === 'velianpay' ? 'PayGateMe'"), 'sumber tampil harus PayGateMe, bukan velianpay')
+  assert.ok(s.includes('infoUserAlert'), 'notif lunas harus menyertakan nama+email pembayar')
+  assert.ok(s.includes('SELECT name, email FROM users'), 'identitas diambil dari tabel users')
 })
 
 test('gateway: pembuatan pembayaran memicu notif pending', () => {
   const s = baca('../server/lib/velianpay.ts')
   assert.ok(s.includes('Pembayaran Baru di Web (menunggu bayar)'), 'notif pending ada di konektor gateway')
   assert.ok((s.match(/Pembayaran Baru di Web/g) || []).length >= 2, 'notif pending untuk PayGateMe dan fallback VelianPay')
+  assert.ok(s.includes('infoUserPending'), 'notif pending harus menyertakan nama+email pembayar')
 })

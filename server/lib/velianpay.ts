@@ -148,6 +148,18 @@ async function qrisImageDariGateway(raw: unknown): Promise<string> {
   }
 }
 
+
+/** Nama + email pembayar untuk notif Telegram pembayaran baru. */
+function infoUserPending(userId: number): Record<string, string> {
+  const out: Record<string, string> = { user_id: String(userId) }
+  try {
+    const u = db.prepare('SELECT name, email FROM users WHERE id = ?').get(userId) as { name: string; email: string } | undefined
+    if (u?.name) out.nama = u.name
+    if (u?.email) out.email = u.email
+  } catch { /* notif tetap terkirim dengan user_id */ }
+  return out
+}
+
 /**
  * Buat pembayaran PayGateMe (pengganti VelianPay). Reference deterministik
  * per percobaan (`<tabel>-<id>-<suffix>`, maks 80 karakter) supaya retry
@@ -203,7 +215,7 @@ async function createPaygatemePayment(opts: {
       jenis: String(QRIS_TABLES.find((x) => x.table === opts.refTable)?.label || opts.refTable),
       id: String(opts.refId),
       nominal: `Rp ${Math.round(payable).toLocaleString('id-ID')}`,
-      user_id: String(opts.userId),
+      ...infoUserPending(opts.userId),
       gateway: 'PayGateMe',
     })
     return { checkout_url: checkout, payable_amount: payable, unique_code: code, qris_image: qrisImage }
@@ -287,7 +299,7 @@ export async function createVelianpayPayment(opts: {
       jenis: String(QRIS_TABLES.find((x) => x.table === opts.refTable)?.label || opts.refTable),
       id: String(opts.refId),
       nominal: `Rp ${Math.round(payable).toLocaleString('id-ID')}`,
-      user_id: String(opts.userId),
+      ...infoUserPending(opts.userId),
       gateway: 'VelianPay',
     })
     return { checkout_url: checkout, payable_amount: payable, unique_code: code, qris_image: qrisImage }
