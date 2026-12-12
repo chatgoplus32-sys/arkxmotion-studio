@@ -26,7 +26,7 @@ test('meta model: mode/durasi/resolusi/aspek dari berbagai bentuk', () => {
   assert.deepEqual(meta.durations, [5, 10, 15])
   assert.deepEqual(meta.resolutions, ['720p', '1080p'])
   assert.deepEqual(meta.aspects, ['9:16', '16:9'])
-  assert.deepEqual(mullerModelMeta(null), { modes: [], durations: [], resolutions: [], aspects: [] })
+  assert.deepEqual(mullerModelMeta(null), { modes: [], durations: [], resolutions: [], aspects: [], images: { min: 0, max: 0 }, video: { required: false, maxSeconds: 0 }, audio: { required: false, maxSeconds: 0 } })
 })
 
 test('ID task, URL hasil, dan status dari bentuk respons Muller', () => {

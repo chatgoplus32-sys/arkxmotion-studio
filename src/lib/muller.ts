@@ -42,18 +42,48 @@ export function mullerModelMeta(m: MullerModel | null | undefined): {
   durations: number[]
   resolutions: string[]
   aspects: string[]
+  images: { min: number; max: number }
+  video: { required: boolean; maxSeconds: number }
+  audio: { required: boolean; maxSeconds: number }
 } {
   const raw = m?.raw || {}
   const ambil = (v: unknown): string[] =>
     daftar(v).map((x) => String(typeof x === 'object' && x ? (x.id ?? x.value ?? x.name ?? '') : x)).filter(Boolean)
   const nums = (v: unknown): number[] =>
     daftar(v).map((x) => Number(typeof x === 'object' && x ? (x.duration ?? x.value ?? x.seconds) : x)).filter((n) => Number.isFinite(n) && n > 0)
+  const batas = (v: any, medan: string[]) => {
+    const o = typeof v === 'object' && v ? v : {}
+    const angka = (k: string) => {
+      for (const f of medan) { const n = Number(o?.[`${k}_${f}`] ?? o?.[f]); if (Number.isFinite(n)) return n }
+      return 0
+    }
+    return { o, angka }
+  }
+  const img = batas(raw.images, ['min', 'max'])
+  const vid = batas(raw.video, ['min_seconds', 'max_seconds'])
+  const aud = batas(raw.audio, ['max_seconds'])
+  const wajibVideo = raw.video === true || Number(vid.o?.min_seconds) > 0 || vid.angka('min') > 0
+  const wajibAudio = raw.audio === true || Number(aud.o?.min_seconds) > 0 || aud.angka('min') > 0
   return {
     modes: ambil(raw.modes ?? raw.mode),
     durations: [...new Set(nums(raw.durations ?? raw.duration))],
     resolutions: ambil(raw.resolutions ?? raw.resolution),
     aspects: ambil(raw.aspects ?? raw.aspect_ratio ?? raw.aspectRatios),
+    images: { min: img.angka('min') || 0, max: img.angka('max') || 0 },
+    video: { required: wajibVideo, maxSeconds: vid.angka('max') || 0 },
+    audio: { required: wajibAudio, maxSeconds: aud.angka('max') || 0 },
   }
+}
+
+/** Progres task (antrean/render) untuk ditampilkan ke user. */
+export function mullerProgress(data: any): string {
+  const d = data?.data ?? data
+  const p = d?.progress
+  if (!p) return ''
+  const stage = String(p.stage || '')
+  if (stage === 'waiting') return `Menunggu antrean${p.queue_ahead ? ` (${p.queue_ahead} di depan)` : ''}`
+  if (stage === 'rendering') return `Merender${p.percent ? ` ${p.percent}%` : ''}`
+  return stage || 'Diproses'
 }
 
 /** ID task dari jawaban POST /tasks (beberapa bentuk field). */
@@ -63,6 +93,12 @@ export function mullerTaskId(data: any): string {
 }
 
 /** URL hasil dari jawaban GET /tasks/{id}. */
+/** Biaya & refund dari respons task (0 bila tidak ada). */
+export function mullerBiaya(data: any): { cost: number; refunded: number } {
+  const d = data?.data ?? data
+  return { cost: Number(d?.cost) || 0, refunded: Number(d?.refunded) || 0 }
+}
+
 export function mullerOutputUrl(data: any): string {
   const d = data?.data ?? data
   const out = d?.output ?? d?.result ?? {}
@@ -104,6 +140,10 @@ async function req<T>(key: string, path: string, init?: { method?: string; body?
 
 export function mullerModels(key: string): Promise<any> {
   return req<any>(key, '/models')
+}
+
+export function mullerBalance(key: string): Promise<any> {
+  return req<any>(key, '/balance')
 }
 
 export function mullerCreateTask(key: string, body: Record<string, unknown>): Promise<any> {
