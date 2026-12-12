@@ -870,6 +870,14 @@ export function getSmlCharge(model?: string, resolution?: string): number {
   return isSmlModel(model) ? SML_MODEL_PRICES[model] : SML_DEFAULT_CHARGE
 }
 
+// ── ARKX Muller ─────────────────────────────────────────────────────────────
+// Wallet Rupiah server-managed. Harga generate = harga live Muller (1 Kredit =
+// Rp1, tanpa markup), dibaca dari GET /pricing saat potong saldo.
+export const MULLER_MIN_TOPUP = 10000
+export const MULLER_TOPUP_MAX = 5000000
+export const MULLER_TOPUP_PRESETS = [10000, 25000, 50000, 100000, 250000, 500000] as const
+
+
 // ── ARKX Studio ──────────────────────────────────────────────────────────────
 // Wallet Rupiah server-managed (saldo dipotong per combo model|mode|durasi|
 // resolusi). Spesifikasi + harga combo ada di shared/universeaiSpec.ts —

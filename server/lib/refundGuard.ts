@@ -44,6 +44,7 @@ export type RefundGuardProvider =
   | 'kie'
   | 'dirghi'
   | 'sml'
+  | 'muller'
   | 'universeai'
   | 'createpulse'
   | 'nexabot'

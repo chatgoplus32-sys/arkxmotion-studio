@@ -1,13 +1,14 @@
 // ─── Relay ARKX Muller (mullerai.id/api/open/v1) ──────────────────────────
-// Provider berkunci milik member: API key Muller dikirim dari browser
-// (Authorization: Bearer mlr_live_… atau X-Muller-Key) dan TIDAK disimpan di
-// server. Relay hanya meneruskan ke host tetap di bawah (tanpa SSRF), tidak
-// pernah mencatat kunci, dan meneruskan status + body upstream apa adanya.
+// Server-managed: member tanpa kunci sendiri memakai kunci server (System
+// Settings) setelah tiket wallet terverifikasi; kunci member (mlr_live_… via
+// Authorization/X-Muller-Key) tetap diterima apa adanya. Relay hanya
+// meneruskan ke host tetap di bawah (tanpa SSRF), tidak pernah mencatat
+// kunci, dan meneruskan status + body upstream apa adanya.
 import { Router, Request, Response } from 'express'
 import crypto from 'node:crypto'
-import db from '../db.js'
-import { userIdFromToken } from '../lib/appToken.js'
-import { isAdminUser } from '../lib/nexabotChargeTicket.js'
+import { decideCredential } from '../lib/providerRelay.js'
+import { noteChargeTicketJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { autoRefundUsage } from '../lib/autoRefund.js'
 
 const router = Router()
 const MULLER_BASE = (process.env.MULLER_BASE || 'https://mullerai.id/api/open/v1').replace(/\/+$/, '')
@@ -21,33 +22,21 @@ function kunciKlien(req: Request): string {
   return m ? m[1].trim() : ''
 }
 
-/** Kunci master Muller (System Settings) — hanya dipakai untuk admin. */
-function kunciServer(): string {
-  const row = db.prepare("SELECT value FROM app_settings WHERE key = 'muller_master_api_key'").get() as { value: string } | undefined
-  return (row?.value || process.env.MULLER_API_KEY || '').trim()
-}
-
-function appUserId(req: Request): number | null {
-  const h = req.headers['x-app-token']
-  return userIdFromToken(Array.isArray(h) ? h[0] : h)
-}
-
 async function teruskan(
   req: Request,
   res: Response,
   jalur: string,
   init: { method: string; body?: unknown; idempotencyKey?: string },
+  consuming = false,
 ): Promise<void> {
-  let kunci = kunciKlien(req)
-  if (!kunci) {
-    // Member login tanpa key sendiri: admin memakai kunci server (System Settings).
-    const uid = appUserId(req)
-    if (uid && isAdminUser(uid)) kunci = kunciServer()
-  }
-  if (!kunci || /\s/.test(kunci)) {
-    res.status(401).json({ ok: false, error: 'API key ARKX Muller belum diisi — tambahkan di halaman Providers.' })
+  const kunciMember = kunciKlien(req)
+  const keputusan = decideCredential('muller', req, !!kunciMember, consuming)
+  if (keputusan.kind === 'reject') {
+    res.status(keputusan.status).json({ ok: false, error: keputusan.error })
     return
   }
+  const kunci = keputusan.kind === 'server' ? keputusan.secret : kunciMember
+  const usageId = keputusan.kind === 'server' ? keputusan.usageId : null
   try {
     const upstream = await fetch(`${MULLER_BASE}${jalur}`, {
       method: init.method,
@@ -61,6 +50,18 @@ async function teruskan(
       signal: AbortSignal.timeout(init.method === 'POST' ? 60_000 : 30_000),
     })
     const teks = await upstream.text()
+    let data: any = null
+    try { data = teks ? JSON.parse(teks) : null } catch { /* teks mentah */ }
+    const jobId = String(data?.job_id || data?.id || '')
+    if (upstream.ok && data?.ok !== false && jobId) {
+      if (usageId != null) noteChargeTicketJob('muller', usageId, jobId)
+    } else if ((!upstream.ok || data?.ok === false) && upstream.status < 500) {
+      // Ditolak pasti sebelum job dibuat → lepas tiket & kembalikan saldo.
+      if (usageId != null) {
+        releaseChargeTicket('muller', usageId)
+        autoRefundUsage('muller_usage', 'muller_balance', usageId)
+      }
+    }
     res.status(upstream.status)
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json')
     res.setHeader('Cache-Control', 'no-store')
@@ -89,7 +90,7 @@ router.post('/tasks', (req: Request, res: Response) => {
   // Idempotency-Key wajib di API Muller: pakai dari klien bila ada, kalau tidak
   // buat unik per request supaya kirim ulang tidak menagih dua kali.
   const idem = String((req.headers['idempotency-key'] as string | undefined) || req.headers['x-idempotency-key'] || crypto.randomUUID()).slice(0, 80)
-  void teruskan(req, res, '/tasks', { method: 'POST', body, idempotencyKey: idem })
+  void teruskan(req, res, '/tasks', { method: 'POST', body, idempotencyKey: idem }, true)
 })
 
 router.get('/tasks/:id', (req: Request, res: Response) => {

@@ -231,6 +231,7 @@ router.get('/member-overview', authenticateToken, requireAdmin, (req: AuthReques
       { key: 'kie', label: 'Kie AI', balanceTable: 'kie_balance', usageTable: 'kie_usage', unit: 'rp' },
       { key: 'dirghi', label: 'ARKX Drghi', balanceTable: 'dirghi_balance', usageTable: 'dirghi_usage', unit: 'rp' },
       { key: 'sml', label: 'ARKX SML', balanceTable: 'sml_balance', usageTable: 'sml_usage', unit: 'rp' },
+      { key: 'muller', label: 'ARKX Muller', balanceTable: 'muller_balance', usageTable: 'muller_usage', unit: 'rp' },
       { key: 'universeai', label: 'ARKX Studio', balanceTable: 'universeai_balance', usageTable: 'universeai_usage', unit: 'rp' },
       { key: 'clipper', label: 'Clipper', balanceTable: 'clipper_balance', usageTable: 'clipper_usage', unit: 'rp', costColumn: 'amount' },
     ]
@@ -912,7 +913,7 @@ router.post('/nexabot/master-accounts/:id/check', authenticateToken, requireAdmi
 // sudah top up, jadi nilainya tidak boleh ikut dalam respons mana pun —
 // termasuk respons admin. Yang boleh dibaca browser hanya statusnya.
 
-for (const provider of ['seavi', 'posbot', 'clipper', 'dirghi', 'universeai', 'sml'] as ServerKeyProvider[]) {
+for (const provider of ['seavi', 'posbot', 'clipper', 'dirghi', 'universeai', 'sml', 'muller'] as ServerKeyProvider[]) {
   const label = providerMasterLabel(provider)
   const settingKey = providerSettingKey(provider)
 

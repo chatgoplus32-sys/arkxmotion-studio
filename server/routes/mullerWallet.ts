@@ -1,0 +1,173 @@
+import { Router, Response } from 'express'
+import db from '../db.js'
+import { authenticateToken, AuthRequest } from '../middleware/auth.js'
+import {
+  MULLER_MIN_TOPUP,
+  MULLER_TOPUP_MAX,
+  MULLER_TOPUP_PRESETS,
+} from '../../shared/pricing.js'
+import { hargaMuller } from '../lib/mullerPricing.js'
+import { keyEligibility, isAdminUser } from '../lib/providerMasterKey.js'
+import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
+import { canClientRefund } from '../lib/refundGuard.js'
+import { createVelianpayPayment } from '../lib/velianpay.js'
+import { walletUserIdFor } from '../lib/effectiveWallet.js'
+
+const router = Router()
+
+function ensureBalance(userId: number): number {
+  db.prepare('INSERT OR IGNORE INTO muller_balance (user_id, balance) VALUES (?, 0)').run(userId)
+  const row = db.prepare('SELECT balance FROM muller_balance WHERE user_id = ?').get(userId) as { balance: number }
+  return row.balance
+}
+
+router.get('/balance', authenticateToken, (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+    const walletUserId = walletUserIdFor(userId)
+    const balance = ensureBalance(walletUserId)
+    const kunciServer = keyEligibility('muller', walletUserId)
+    res.json({
+      balance,
+      presets: MULLER_TOPUP_PRESETS,
+      min_topup: MULLER_MIN_TOPUP,
+      max_topup: MULLER_TOPUP_MAX,
+      server_key: { available: kunciServer.ok, reason: kunciServer.reason },
+    })
+  } catch (error) {
+    console.error('Get muller balance error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+    const { amount, proof_note } = req.body
+    const topupAmount = Math.round(Number(amount))
+    if (!Number.isInteger(topupAmount) || topupAmount < MULLER_MIN_TOPUP) {
+      return res.status(400).json({ error: `Minimal topup Rp ${MULLER_MIN_TOPUP.toLocaleString('id-ID')}` })
+    }
+    if (topupAmount > MULLER_TOPUP_MAX) {
+      return res.status(400).json({ error: `Maksimal topup Rp ${MULLER_TOPUP_MAX.toLocaleString('id-ID')}` })
+    }
+    const walletUserId = walletUserIdFor(userId)
+    const { unique_code, amount_total } = nextUniqueCode(topupAmount)
+    const result = db.prepare(
+      'INSERT INTO muller_topup (user_id, amount, unique_code, amount_total, proof_note, status) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(walletUserId, topupAmount, unique_code, amount_total, proof_note || '', 'pending')
+    const refId = Number(result.lastInsertRowid)
+    const velianpay = await createVelianpayPayment({
+      refTable: 'muller_topup',
+      refId,
+      userId: walletUserId,
+      baseAmount: topupAmount,
+      description: `Top up ARKX Muller — user #${userId}`,
+    })
+    const topup = db.prepare('SELECT * FROM muller_topup WHERE id = ?').get(refId)
+    res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS, saldo masuk otomatis saat lunas' })
+  } catch (error) {
+    console.error('ARKX Muller topup error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.get('/topups/mine', authenticateToken, (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+    const topups = db.prepare('SELECT * FROM muller_topup WHERE user_id = ? ORDER BY created_at DESC').all(walletUserIdFor(userId))
+    res.json({ topups })
+  } catch (error) {
+    console.error('List my muller topups error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+    const walletUserId = walletUserIdFor(userId)
+    const model = String(req.body?.model || '').trim().slice(0, 80)
+    if (!model) return res.status(400).json({ error: 'Model ARKX Muller wajib diisi' })
+    const units = 1
+    // Admin memakai akun server tanpa potongan (sama seperti provider lain).
+    const admin = isAdminUser(userId)
+    let cost = 0
+    if (!admin) {
+      const harga = await hargaMuller({
+        model,
+        mode: req.body?.mode ? String(req.body.mode) : undefined,
+        duration: Number(req.body?.duration) || undefined,
+        resolution: req.body?.resolution ? String(req.body.resolution) : undefined,
+        mediaSeconds: Number(req.body?.mediaSeconds) || undefined,
+      })
+      if (!harga.ok) return res.status(400).json({ error: 'error' in harga ? harga.error : 'Harga model tidak terbaca' })
+      cost = harga.price * units
+    }
+    ensureBalance(walletUserId)
+    if (!admin) {
+      const deducted = db.prepare(
+        'UPDATE muller_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND balance >= ?',
+      ).run(cost, walletUserId, cost)
+      if (deducted.changes === 0) {
+        const balance = ensureBalance(walletUserId)
+        return res.status(400).json({ error: 'Saldo ARKX Muller tidak cukup', balance, required: cost })
+      }
+    }
+    const insert = db.prepare(
+      'INSERT INTO muller_usage (user_id, model, cost, units, batch_id, status) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(walletUserId, model, cost, units, String(req.body?.batch_id || ''), 'used')
+    res.json({ balance: ensureBalance(walletUserId), deducted: cost, usage_id: Number(insert.lastInsertRowid), admin })
+  } catch (error) {
+    console.error('ARKX Muller deduct error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+    const walletUserId = walletUserIdFor(userId)
+    const usageId = Number(req.body?.usage_id)
+    const batchId = String(req.body?.batch_id || '')
+    const model = String(req.body?.model || '').trim()
+    let usage: { id: number; cost: number } | undefined
+    if (Number.isInteger(usageId) && usageId > 0) {
+      usage = db.prepare("SELECT * FROM muller_usage WHERE id = ? AND user_id = ? AND status = 'used'")
+        .get(usageId, walletUserId) as { id: number; cost: number } | undefined
+    } else if (batchId) {
+      usage = db.prepare("SELECT * FROM muller_usage WHERE user_id = ? AND batch_id = ? AND status = 'used'")
+        .get(walletUserId, batchId) as { id: number; cost: number } | undefined
+    } else if (model) {
+      usage = db.prepare("SELECT * FROM muller_usage WHERE user_id = ? AND model = ? AND status = 'used' ORDER BY id DESC LIMIT 1")
+        .get(walletUserId, model) as { id: number; cost: number } | undefined
+    }
+    if (!usage) return res.status(404).json({ error: 'Usage not found' })
+    // P0-10: tolak refund klien bila job sudah dibuat upstream (bukti tiket
+    // relay). Refund tetap boleh untuk job yang tidak pernah dibuat / gagal
+    // sebelum submit — jalur resume & catch error frontend mengandalkan ini.
+    const gate = canClientRefund('muller', usage.id)
+    if (gate.ok === false) {
+      logPaymentVerify({ source: 'muller-wallet', refTable: 'muller_usage', refId: usage.id, amount: usage.cost, action: 'client_refund_denied', detail: gate.error })
+      return res.status(409).json({ error: gate.error })
+    }
+    // Conditional update makes refund idempotent under concurrent calls.
+    const changed = db.prepare("UPDATE muller_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
+    if (changed.changes === 0) return res.status(404).json({ error: 'Usage not found' })
+    ensureBalance(walletUserId)
+    db.prepare('UPDATE muller_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+      .run(usage.cost, walletUserId)
+    logPaymentVerify({ source: 'muller-wallet', refTable: 'muller_usage', refId: usage.id, amount: usage.cost, action: 'client_refund' })
+    res.json({ balance: ensureBalance(walletUserId), refunded: usage.cost })
+  } catch (error) {
+    console.error('ARKX Muller refund error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+export default router

@@ -24,7 +24,7 @@ import db from '../db.js'
  * tanpa menyentuh VPS.
  */
 
-export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'universeai' | 'sml'
+export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'universeai' | 'sml' | 'muller'
 
 interface ProviderSpec {
   label: string
@@ -104,6 +104,17 @@ export const PROVIDER_SPECS: Record<ServerKeyProvider, ProviderSpec> = {
     envKey: 'DIRGHI_MASTER_API_KEY',
     balanceTable: 'dirghi_balance',
     usageTable: 'dirghi_usage',
+  },
+  muller: {
+    label: 'ARKX Muller',
+    msgName: 'ARKX Muller',
+    unit: 'saldo',
+    keyNoun: 'API key ARKX Muller',
+    settingKey: 'muller_master_api_key',
+    envKey: 'MULLER_API_KEY',
+    balanceTable: 'muller_balance',
+    usageTable: 'muller_usage',
+    usageAmountColumn: 'amount',
   },
   sml: {
     label: 'ARKX SML',
@@ -299,6 +310,7 @@ const KIE_CREDIT_URL = 'https://api.kie.ai/api/v1/chat/credit'
 const DIRGHI_BASE = (process.env.DIRGHI_BASE || 'https://dirghi-studio.web.id').replace(/\/+$/, '')
 const UNIVERSEAI_BASE = (process.env.UNIVERSEAI_BASE || 'https://api.universeai.id/v1').replace(/\/+$/, '')
 const SML_BASE = (process.env.SML_BASE || 'https://api.smlgen1.biz.id/sml-api/v1').replace(/\/+$/, '')
+const MULLER_BASE = (process.env.MULLER_BASE || 'https://mullerai.id/api/open/v1').replace(/\/+$/, '')
 
 function probeRequest(provider: ServerKeyProvider, kunci: string): { url: string; headers: Record<string, string> } {
   const headers = { Authorization: `Bearer ${kunci}`, Accept: 'application/json' }
@@ -308,6 +320,7 @@ function probeRequest(provider: ServerKeyProvider, kunci: string): { url: string
   if (provider === 'dirghi') return { url: `${DIRGHI_BASE}/api/v1/user/balance`, headers }
   if (provider === 'universeai') return { url: `${UNIVERSEAI_BASE}/balance`, headers }
   if (provider === 'sml') return { url: `${SML_BASE}/balance`, headers: { 'X-SML-Key': kunci, Accept: 'application/json' } }
+  if (provider === 'muller') return { url: `${MULLER_BASE}/balance`, headers }
   return { url: `${SEAVI_BASE}/balance`, headers }
 }
 
@@ -342,6 +355,10 @@ function ringkasanAkun(provider: ServerKeyProvider, raw: any): string | undefine
     if (typeof raw.balance === 'number') bagian.push(`sisa Rp ${raw.balance.toLocaleString('id-ID')}`)
     if (raw.label) bagian.push(`akun ${raw.label}`)
     if (raw.status) bagian.push(String(raw.status))
+  }
+  if (provider === 'muller') {
+    const saldoMuller = typeof raw.balance === 'number' ? raw.balance : typeof raw.data?.balance === 'number' ? raw.data.balance : undefined
+    if (typeof saldoMuller === 'number') bagian.push(`sisa ${saldoMuller.toLocaleString('id-ID')} Kredit ARKX Muller`)
   }
   if (provider === 'kie') {
     const d = raw?.data && typeof raw.data === 'object' ? raw.data : raw

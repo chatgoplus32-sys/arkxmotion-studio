@@ -45,12 +45,16 @@ test('ID task, URL hasil, dan status dari bentuk respons Muller', () => {
   assert.equal(mullerStatus({ data: { status: 'failed' } }), 'failed')
 })
 
-test('segel: relay tetap ke host Muller, kunci tidak disimpan, admin pakai kunci server', () => {
+test('segel: relay tetap ke host Muller, kunci server lewat providerMasterKey + tiket wallet', () => {
   const relay = fs.readFileSync('server/routes/publicMuller.ts', 'utf8')
   assert.match(relay, /mullerai\.id\/api\/open\/v1/)
   assert.ok(!/console\.log/.test(relay), 'relay tidak boleh mencatat apa pun (kunci)')
-  assert.match(relay, /muller_master_api_key/)
-  assert.match(relay, /isAdminUser/)
+  // Kunci induk tidak dibaca manual di relay; keputusan kredensial dan tiket
+  // walletnya lewat providerRelay, dan kunci server hidup di providerMasterKey.
+  assert.ok(!relay.includes('muller_master_api_key'), 'relay tidak boleh membaca kunci server langsung')
+  assert.match(relay, /decideCredential\('muller'/)
+  assert.match(relay, /noteChargeTicketJob\('muller'/)
+  assert.match(fs.readFileSync('server/lib/providerMasterKey.ts', 'utf8'), /muller_master_api_key/)
   // Bukan menu sidebar: diakses dari kartu provider di Image to Video.
   const sidebar = fs.readFileSync('src/components/layout/Sidebar.tsx', 'utf8')
   assert.ok(!sidebar.includes("'/generate/muller'"), 'Muller tidak boleh jadi menu sidebar sendiri')
