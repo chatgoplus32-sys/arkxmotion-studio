@@ -128,6 +128,21 @@ const EMPTY_STATE: Record<ServiceKey, ServiceState> = {
   sml: { amount: null, unit: 'Rp', unitPrice: null, note: null },
 }
 
+async function fetchSmlBalance(token: string): Promise<number | null> {
+  try {
+    const res = await fetch('/api/sml/balance', {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(8000),
+      cache: 'no-store',
+    })
+    if (!res.ok) return null
+    const data = await res.json()
+    return typeof data?.balance === 'number' ? data.balance : null
+  } catch {
+    return null
+  }
+}
+
 async function fetchCreatePulseBalance(token: string): Promise<number | null> {
   try {
     const res = await fetch('/api/createpulse/balance', {
@@ -303,7 +318,7 @@ export default function SaldoLayananPage() {
       return
     }
 
-    const [createpulse, nexabot, seavi, posbot, clipper, kie, dirghi, universeai] = await Promise.all([
+    const [createpulse, nexabot, seavi, posbot, clipper, kie, dirghi, universeai, sml] = await Promise.all([
       fetchCreatePulseBalance(token),
       fetchNexabotWallet(token),
       fetchSeaviWallet(token),
@@ -312,6 +327,7 @@ export default function SaldoLayananPage() {
       fetchKieWallet(token),
       fetchDirghiWallet(token),
       fetchUniverseAiWallet(token),
+      fetchSmlBalance(token),
     ])
     if (requestId !== requestRef.current) return
 
@@ -372,7 +388,7 @@ export default function SaldoLayananPage() {
         unitPrice: null,
         note: null,
       },
-      sml: { amount: null, unit: 'Rp', unitPrice: null, note: null },
+      sml: { amount: sml, unit: 'Rp', unitPrice: null, note: null },
       clipper: {
         amount: clipper?.balance ?? null,
         unit: 'Rp',
