@@ -3403,7 +3403,7 @@ export default function MotionPage() {
                     {generating && <span className="font-mono font-semibold text-foreground shrink-0">{slotProgress}% <span className="text-muted-foreground font-normal">· {elapsed}</span></span>}
                   </div>
                   {generating && (
-                    <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden">
+                    <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={slotProgress} className="h-2.5 w-full rounded-full bg-muted overflow-hidden">
                       <div
                         className="h-full rounded-full bg-primary transition-all duration-500 ease-out"
                         style={{ width: `${slotProgress}%` }}

@@ -375,7 +375,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
             <img src="/favicon-64.png" alt="ARKXMotion" className="h-7 w-7 object-contain" />
             <button
               onClick={() => onToggleMini?.()}
-              className="grid h-5 w-10 place-items-center rounded-md border border-border bg-elevated text-muted-foreground transition hover:border-primary/40 hover:text-primary"
+              className="grid min-h-[36px] w-11 place-items-center rounded-md border border-border bg-elevated text-muted-foreground transition hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               title="Perluas menu"
               aria-label="Perluas menu"
             >

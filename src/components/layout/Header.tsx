@@ -27,7 +27,7 @@ export function Header({ title, section, subtitle, actions, collapsed, onToggleS
         <Button
           variant="ghost"
           size="icon"
-          className="shrink-0"
+          className="min-h-11 min-w-11 shrink-0"
           onClick={onToggleSidebar}
           aria-label={collapsed ? 'Buka menu' : 'Tutup menu'}
           aria-expanded={!collapsed}
@@ -49,7 +49,7 @@ export function Header({ title, section, subtitle, actions, collapsed, onToggleS
             {/* Di HP judul tetap berada di PageHeader halaman masing-masing. */}
             <div className="flex-1 md:hidden" />
             <div className="hidden min-w-0 flex-1 md:block">
-              <nav aria-label="Breadcrumb" className="mb-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
+              <nav aria-label="Breadcrumb" className="mb-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
                 <span>ARKXMOTION</span>
                 {section && <><ChevronRight className="h-3 w-3" aria-hidden /><span>{section}</span></>}
                 <ChevronRight className="h-3 w-3" aria-hidden />
@@ -68,11 +68,11 @@ export function Header({ title, section, subtitle, actions, collapsed, onToggleS
           {actions}
           <button
             onClick={() => window.dispatchEvent(new CustomEvent('arkx:open-palette'))}
-            className="group flex h-9 items-center gap-2 rounded-xl border border-border bg-surface/70 px-2.5 text-[11px] text-muted-foreground transition-all hover:border-primary/40 hover:bg-elevated hover:text-foreground sm:w-[210px] sm:px-3 lg:w-[250px]"
+            className="group flex h-11 items-center gap-2 rounded-xl border border-border bg-surface/70 px-3 text-[11px] text-muted-foreground transition-all hover:border-primary/40 hover:bg-elevated hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:w-[210px] lg:w-[250px]"
             aria-label={`Buka command palette (${SHORTCUT_LABEL})`}
           >
             <Search className="h-3.5 w-3.5 shrink-0 transition group-hover:text-primary" />
-            <span className="hidden flex-1 text-left sm:inline">Cari tools, halaman, aksi…</span>
+            <span className="flex-1 text-left">Cari<span className="hidden sm:inline"> tools, halaman, aksi…</span></span>
             <kbd className="hidden items-center rounded-md border border-border bg-background/60 px-1.5 py-0.5 font-mono text-[9px] sm:inline-flex">{SHORTCUT_LABEL}</kbd>
           </button>
           <span className="mx-0.5 hidden h-5 w-px bg-border sm:block" aria-hidden />

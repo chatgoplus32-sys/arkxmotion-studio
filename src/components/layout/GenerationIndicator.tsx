@@ -181,7 +181,7 @@ export function GenerationIndicator() {
         aria-haspopup="dialog"
         title={title}
         className={cn(
-          'relative flex h-9 items-center gap-2 rounded-lg px-2.5 transition-colors',
+          'relative flex min-h-[44px] items-center gap-2 rounded-lg px-2.5 transition-colors',
           running > 0
             ? 'bg-primary/10 text-primary hover:bg-primary/15'
             : perluDiulang > 0
@@ -267,7 +267,7 @@ export function GenerationIndicator() {
                           <Loader2 className="h-3 w-3 animate-spin text-primary" />
                           {meta.label} · {formatElapsed(now - startedAt)}
                         </span>
-                        <span className="mt-1.5 block h-0.5 w-full overflow-hidden rounded-full bg-primary/10">
+                        <span role="progressbar" aria-label="Sedang membuat, belum selesai" className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-primary/10">
                           <span className="animate-generation-sweep block h-full w-1/3 rounded-full bg-gradient-to-r from-primary/30 via-primary to-primary/30 shadow-[0_0_8px_rgba(0,168,255,0.5)]" />
                         </span>
                       </span>

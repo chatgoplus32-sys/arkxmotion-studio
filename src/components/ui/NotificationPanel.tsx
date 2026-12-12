@@ -156,7 +156,7 @@ export function NotificationPanel() {
         aria-expanded={isOpen}
         aria-haspopup="dialog"
         className={cn(
-          'relative flex h-9 w-9 items-center justify-center rounded-lg transition-colors',
+          'relative flex h-11 w-11 items-center justify-center rounded-lg transition-colors',
           isOpen ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground'
         )}
       >

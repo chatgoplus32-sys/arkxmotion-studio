@@ -4737,7 +4737,7 @@ export default function ImageToVideoPage() {
                    <span>{status.text}</span>
                    <span className="font-mono text-muted-foreground">{status.time}</span>
                  </div>
-                 <div className="h-1 rounded-full bg-border overflow-hidden">
+                 <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.pct} className="h-1 rounded-full bg-border overflow-hidden">
                    <div
                      className="h-full transition-all bg-primary"
                      style={{ width: `${status.pct}%` }}
@@ -4776,7 +4776,7 @@ export default function ImageToVideoPage() {
                       <div className="font-display text-sm text-foreground">Mengompres file.</div>
                     </div>
                     <div className="mt-3 text-xs text-muted-foreground break-words">{compressDialog.msg}</div>
-                    <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div role="progressbar" aria-label="Kemajuan mengompres file" aria-valuemin={0} aria-valuemax={100} aria-valuenow={typeof compressDialog.pct === 'number' ? Math.max(0, Math.min(100, compressDialog.pct)) : undefined} className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
                       <div
                         className={`h-full bg-primary transition-all ${typeof compressDialog.pct === 'number' ? '' : 'animate-pulse'}`}
                         style={{ width: typeof compressDialog.pct === 'number' ? `${Math.max(0, Math.min(100, compressDialog.pct))}%` : '100%' }}
