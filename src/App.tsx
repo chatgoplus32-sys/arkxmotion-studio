@@ -35,9 +35,6 @@ import NotFoundPage from '@/pages/NotFound'
  *  Menggantikan ketergantungan penuh pada drawer 45 item di layar kecil. */
 function MobileBottomNav() {
   const { pathname } = useLocation()
-  // Halaman Image to Video punya bilah aksi lengket sendiri (Buat Video +
-  // biaya) — dua baris bawah bertumpuk justru menutup konten & membingungkan.
-  if (pathname.startsWith('/generate/image-to-video')) return null
   const { mobileNavOpen, toggleMobileNav } = useAppStore()
   const items = [
     { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
