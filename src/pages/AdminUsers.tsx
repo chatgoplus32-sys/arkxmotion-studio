@@ -355,7 +355,7 @@ export default function AdminUsersPage() {
             <div className="text-center py-8 text-muted-foreground">No users found</div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[720px] text-sm">
+              <table className="responsive-table w-full min-w-[720px] text-sm">
                 <thead>
                   <tr className="border-b border-border">
                     <th className="py-3 px-2 w-8">
@@ -388,8 +388,8 @@ export default function AdminUsersPage() {
                           />
                         )}
                       </td>
-                      <td className="py-3 px-4 font-medium">{user.name}</td>
-                      <td className="py-3 px-4 text-muted-foreground">{user.email}</td>
+                      <td data-label="Nama" className="py-3 px-4 font-medium">{user.name}</td>
+                      <td data-label="Email" className="py-3 px-4 text-muted-foreground">{user.email}</td>
                       <td className="py-3 px-4">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
                           user.role === 'admin'

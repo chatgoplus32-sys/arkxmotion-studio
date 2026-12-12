@@ -41,3 +41,18 @@ test('quick wins responsif: komponen 44px, hapus foto ITV 40px, tabel admin min-
   assert.ok(!dash.includes('text-[8.5px]') && !dash.includes('text-[9px]'), 'teks dashboard min 10px')
   assert.ok(dash.includes('online ·'), 'ringkasan status 1 baris di HP')
 })
+
+test('B1-B5: state drawer terpisah, bottom-nav HP, tabel kartu, CTA lengket ITV, xl dashboard', () => {
+  const baca3 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+  const store = baca3('../src/stores/appStore.ts')
+  assert.ok(store.includes('mobileNavOpen'), 'store punya state drawer mobile terpisah')
+  assert.ok(store.includes('arkx:sidebar-mini'), 'preferensi mini desktop tersimpan')
+  const app = baca3('../src/App.tsx')
+  assert.ok(!app.includes('setSidebarCollapsed(mq.matches)'), 'resize tidak lagi menimpa preferensi mini')
+  assert.ok(app.includes('MobileBottomNav'), 'bottom nav HP ada')
+  assert.ok(baca3('../src/index.css').includes('.responsive-table'), 'CSS tabel kartu ada')
+  assert.ok(baca3('../src/pages/AdminMemberOverview.tsx').includes('responsive-table'), 'Member&Saldo pakai tabel responsif')
+  assert.ok(baca3('../src/pages/AdminUsers.tsx').includes('responsive-table'), 'AdminUsers pakai tabel responsif')
+  assert.ok(baca3('../src/pages/ImageToVideo.tsx').includes('bilah aksi lengket HP'), 'CTA lengket ITV ada')
+  assert.ok(baca3('../src/pages/Dashboard.tsx').includes('xl:grid-cols-4'), 'dashboard punya tingkat xl')
+})

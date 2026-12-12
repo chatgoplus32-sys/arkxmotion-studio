@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom'
+import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom'
+import { LayoutDashboard, Images, Wallet, Menu, Clapperboard } from 'lucide-react'
 import { Sidebar, Header } from '@/components/layout'
 import { KeepAliveRoutes } from '@/components/layout/KeepAliveRoutes'
 import CommandPalette from '@/components/layout/CommandPalette'
@@ -29,15 +30,52 @@ import PrivacyPage from '@/pages/PrivacyPage'
 import RouteMeta from '@/components/seo/RouteMeta'
 import NotFoundPage from '@/pages/NotFound'
 
+
+/** Navigasi bawah khusus HP (<lg): pintasan 4 halaman utama + Menu (drawer).
+ *  Menggantikan ketergantungan penuh pada drawer 45 item di layar kecil. */
+function MobileBottomNav() {
+  const { pathname } = useLocation()
+  const { mobileNavOpen, toggleMobileNav } = useAppStore()
+  const items = [
+    { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/generate/image-to-video', label: 'Buat', icon: Clapperboard },
+    { to: '/hasil', label: 'Hasil', icon: Images },
+    { to: '/saldo', label: 'Saldo', icon: Wallet },
+  ]
+  return (
+    <nav aria-label="Navigasi bawah" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden">
+      {items.map((it) => {
+        const active = pathname === it.to || pathname.startsWith(it.to + '/')
+        return (
+          <Link
+            key={it.to}
+            to={it.to}
+            aria-current={active ? 'page' : undefined}
+            className={cn('flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary', active ? 'text-primary' : 'text-muted-foreground')}
+          >
+            <it.icon className="h-5 w-5" />
+            {it.label}
+          </Link>
+        )
+      })}
+      <button type="button" onClick={toggleMobileNav} aria-expanded={mobileNavOpen} aria-controls="main-sidebar" className={cn('flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary', mobileNavOpen ? 'text-primary' : 'text-muted-foreground')}>
+        <Menu className="h-5 w-5" />
+        Menu
+      </button>
+    </nav>
+  )
+}
+
 /** Header sadar-route — harus dirender di dalam <Router>. */
 function AppHeader() {
-  const { sidebarCollapsed, toggleSidebar } = useAppStore()
+  const { sidebarCollapsed, mobileNavOpen, toggleSidebar, toggleMobileNav } = useAppStore()
   const { pathname } = useLocation()
   const info = getRouteInfo(pathname)
+  const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches
   return (
     <Header
-      collapsed={sidebarCollapsed}
-      onToggleSidebar={toggleSidebar}
+      collapsed={isMobile ? !mobileNavOpen : sidebarCollapsed}
+      onToggleSidebar={isMobile ? toggleMobileNav : toggleSidebar}
       title={info.label}
       section={info.section}
     />
@@ -128,9 +166,9 @@ const H3MusicAvatarPage = lazyWithRetry(() => import('@/pages/H3MusicAvatar'))
 initChunkErrorInterceptor()
 
 export default function App() {
-  const { sidebarCollapsed, toggleSidebar } = useAppStore()
+  const { sidebarCollapsed, mobileNavOpen, toggleSidebar, toggleMobileNav, setMobileNavOpen } = useAppStore()
   const closeMobileSidebar = () => {
-    if (window.matchMedia('(max-width: 1023px)').matches) toggleSidebar()
+    if (window.matchMedia('(max-width: 1023px)').matches) setMobileNavOpen(false)
   }
   const addToast = useToastStore((s) => s.addToast)
   const startX = useRef(0)
@@ -143,8 +181,9 @@ export default function App() {
     const mq = window.matchMedia('(max-width: 1023px)')
     const onChange = () => {
       setIsMobileViewport(mq.matches)
-      // Jaga state sidebar tetap relevan saat resize desktop ↔ mobile.
-      useAppStore.getState().setSidebarCollapsed(mq.matches)
+      // Resize hanya mengubah mode viewport; preferensi mini-rail desktop
+      // TIDAK lagi ditimpa (state drawer mobile terpisah).
+      if (!mq.matches) useAppStore.getState().setMobileNavOpen(false)
     }
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
@@ -155,14 +194,14 @@ export default function App() {
   useEffect(() => {
     if (!isMobileViewport) return
     const wrapper = sidebarWrapperRef.current
-    if (!sidebarCollapsed) {
+    if (mobileNavOpen) {
       wrapper?.querySelector<HTMLElement>('a[href], button:not([disabled])')?.focus()
       return
     }
     if (wrapper?.contains(document.activeElement)) {
       document.querySelector<HTMLElement>('button[aria-controls="main-sidebar"]')?.focus()
     }
-  }, [sidebarCollapsed, isMobileViewport])
+  }, [mobileNavOpen, isMobileViewport])
 
   // Riverside: auto-refresh JWT session yang mendekati expired (hanya untuk
   // key bertipe refresh-token / AMf-; JWT session murni di-refresh oleh
@@ -264,18 +303,21 @@ export default function App() {
     const onStart = (e: TouchEvent) => { startX.current = e.touches[0].clientX }
     const onMove = (e: TouchEvent) => {
       const dx = e.touches[0].clientX - startX.current
-      if (startX.current < 28 && dx > 72 && sidebarCollapsed) toggleSidebar()
-      if (!sidebarCollapsed && dx < -72 && startX.current < 300) toggleSidebar()
+      if (startX.current < 28 && dx > 72 && !mobileNavOpen) setMobileNavOpen(true)
+      if (mobileNavOpen && dx < -72 && startX.current < 300) setMobileNavOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
       // Ctrl/⌘+K ditangani CommandPalette saja. Handler lama di sini juga
       // mengarahkan ke /command → palette terbuka + full reload sekaligus.
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') { e.preventDefault(); toggleSidebar() }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault()
+        if (isMobileViewport) toggleMobileNav(); else toggleSidebar()
+      }
       // Drawer mobile: Escape menutup, Tab tidak boleh keluar ke halaman di baliknya.
-      if (isMobileViewport && !sidebarCollapsed) {
+      if (isMobileViewport && mobileNavOpen) {
         if (e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
           e.preventDefault()
-          toggleSidebar()
+          setMobileNavOpen(false)
         }
         if (e.key === 'Tab') {
           const nodes = sidebarWrapperRef.current?.querySelectorAll<HTMLElement>(
@@ -294,7 +336,7 @@ export default function App() {
     window.addEventListener('touchmove', onMove as any, { passive: true })
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('touchstart', onStart as any); window.removeEventListener('touchmove', onMove as any); window.removeEventListener('keydown', onKey) }
-  }, [sidebarCollapsed, toggleSidebar, isMobileViewport])
+  }, [mobileNavOpen, toggleSidebar, toggleMobileNav, setMobileNavOpen, isMobileViewport])
 
   return (
     <ErrorBoundary>
@@ -326,23 +368,23 @@ export default function App() {
             <ProtectedRoute>
               <div className="relative flex min-h-screen bg-background">
                 <div className="grid-glow pointer-events-none fixed inset-0 opacity-70" aria-hidden />
-                {!sidebarCollapsed && (
+                {mobileNavOpen && (
                   <div
                     className="fixed inset-0 z-40 bg-black/60 backdrop-blur-[2px] lg:hidden"
-                    onClick={toggleSidebar}
+                    onClick={closeMobileSidebar}
                   />
                 )}
                 <div
                   id="main-sidebar"
                   ref={sidebarWrapperRef}
-                  aria-hidden={isMobileViewport && sidebarCollapsed ? true : undefined}
-                  inert={isMobileViewport && sidebarCollapsed}
+                  aria-hidden={isMobileViewport && !mobileNavOpen ? true : undefined}
+                  inert={isMobileViewport && !mobileNavOpen}
                   className={cn(
                     'fixed lg:sticky top-0 z-50 h-screen transition-transform duration-300 lg:translate-x-0',
-                    sidebarCollapsed ? '-translate-x-full' : 'translate-x-0'
+                    mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
                   )}
                 >
-                  <Sidebar collapsed={sidebarCollapsed} onToggleMini={toggleSidebar} onClose={closeMobileSidebar} />
+                  <Sidebar collapsed={isMobileViewport ? false : sidebarCollapsed} onToggleMini={toggleSidebar} onClose={closeMobileSidebar} />
                 </div>
                 <div className="relative z-10 flex min-w-0 flex-1 flex-col">
                   <AppHeader />
@@ -435,7 +477,9 @@ export default function App() {
                         <Route path="*" element={<NotFoundPage />} />
                     </KeepAliveRoutes>
                     </div>
+                  <div className="h-[68px] lg:hidden" aria-hidden />
                   </main>
+                <MobileBottomNav />
                 </div>
               </div>
             </ProtectedRoute>

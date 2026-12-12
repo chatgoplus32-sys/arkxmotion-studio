@@ -481,3 +481,30 @@ html { overflow-x: hidden; }
   .clipfx-caret, .clipfx-emoji-pop, .clipfx-word-pop, .clipfx-word-zoom,
   .clipfx-word-bounce, .clipfx-word-reveal, .clipfx-word-glow { animation: none !important; }
 }
+
+/* Tabel responsif: di HP (<md) baris menjadi kartu bertumpuk dengan label
+   kolom dari data-label — menghilangkan scroll horizontal 2x lebar layar. */
+@media (max-width: 767px) {
+  .responsive-table { min-width: 0 !important; }
+  .responsive-table thead { display: none; }
+  .responsive-table, .responsive-table tbody, .responsive-table tr, .responsive-table td { display: block; width: 100%; }
+  .responsive-table tr {
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    margin-bottom: 12px;
+    padding: 6px 4px;
+    background: var(--color-card, transparent);
+  }
+  .responsive-table td { border: 0 !important; padding: 6px 10px !important; }
+  .responsive-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--color-muted-foreground);
+    margin-bottom: 2px;
+  }
+  .responsive-table .overflow-x-auto { overflow-x: visible; }
+}

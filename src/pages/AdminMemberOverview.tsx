@@ -129,7 +129,7 @@ export default function AdminMemberOverviewPage() {
           <div className="py-10 text-center text-sm text-muted-foreground">Tidak ada member yang cocok.</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] text-left text-[13px]">
+            <table className="responsive-table w-full min-w-[860px] text-left text-[13px]">
               <thead>
                 <tr className="border-b border-border text-[11px] uppercase tracking-wide text-muted-foreground">
                   <th className="px-2 py-2 font-semibold">Member</th>
@@ -146,7 +146,7 @@ export default function AdminMemberOverviewPage() {
                   return (
                     <Fragment key={m.id}>
                       <tr className="border-b border-border/60 align-top">
-                        <td className="px-2 py-2.5">
+                        <td data-label="Member" className="px-2 py-2.5">
                           <div className="flex flex-wrap items-center gap-1.5 font-semibold">{m.name}</div>
                           <div className="text-[11px] text-muted-foreground">{m.email}</div>
                           <div className="mt-1 flex flex-wrap gap-1">
@@ -154,7 +154,7 @@ export default function AdminMemberOverviewPage() {
                             {!m.approved && <Badge variant="warning">Belum disetujui</Badge>}
                           </div>
                         </td>
-                        <td className="px-2 py-2.5">
+                        <td data-label="Saldo tersisa" className="px-2 py-2.5">
                           <div className="font-bold">{formatRp(m.balance_rp_total)}</div>
                           {m.seavi_tokens > 0 && <div className="text-[11px] text-muted-foreground">+ {m.seavi_tokens.toLocaleString('id-ID')} token SV labs</div>}
                           <div className="mt-1 flex flex-wrap gap-1">
@@ -166,7 +166,7 @@ export default function AdminMemberOverviewPage() {
                             {positiveBalances.length === 0 && <span className="text-[11px] text-muted-foreground">semua saldo kosong</span>}
                           </div>
                         </td>
-                        <td className="px-2 py-2.5">
+                        <td data-label="Paket aktif" className="px-2 py-2.5">
                           <div className="flex flex-col items-start gap-1">
                             {m.packages.nexabot_unlimited && <Badge variant="success">Nxbot Unlimited s/d {fmtDate(m.packages.nexabot_unlimited.expires_at)} ({m.packages.nexabot_unlimited.days_left} hari)</Badge>}
                             {m.packages.clipper_unlimited && <Badge variant="success">Clipper Unlimited s/d {fmtDate(m.packages.clipper_unlimited.expires_at)} ({m.packages.clipper_unlimited.days_left} hari)</Badge>}
@@ -174,7 +174,7 @@ export default function AdminMemberOverviewPage() {
                             {!m.packages.nexabot_unlimited && !m.packages.clipper_unlimited && !m.packages.arkxapi_package && <span className="text-[11px] text-muted-foreground">tidak ada paket aktif</span>}
                           </div>
                         </td>
-                        <td className="px-2 py-2.5">
+                        <td data-label="Generate" className="px-2 py-2.5">
                           <div className="font-bold">{m.generate.total.toLocaleString('id-ID')} kali</div>
                           <div className="text-[11px] text-success">berhasil {m.generate.berhasil.toLocaleString('id-ID')}</div>
                           <div className="text-[11px] text-destructive">gagal {m.generate.gagal.toLocaleString('id-ID')}</div>

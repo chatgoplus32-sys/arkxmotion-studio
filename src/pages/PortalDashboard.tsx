@@ -337,7 +337,7 @@ export default function PortalDashboardPage() {
             {me.usageSummary && (
               <Section title="Ringkasan Usage" sub="Jumlah task dan belanja saldo (task refund tidak dihitung belanja).">
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[520px] text-left text-sm">
+                  <table className="responsive-table w-full min-w-[520px] text-left text-sm">
                     <thead><tr className="text-muted-foreground"><th className="p-2">Periode</th><th className="p-2">Task</th><th className="p-2">Sukses</th><th className="p-2">Gagal</th><th className="p-2">Belanja</th></tr></thead>
                     <tbody>
                       {([
@@ -498,7 +498,7 @@ export default function PortalDashboardPage() {
 
             <Section title="Riwayat Generate">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] text-left text-sm">
+                <table className="responsive-table w-full min-w-[560px] text-left text-sm">
                   <thead><tr className="text-muted-foreground"><th className="p-2">Task</th><th className="p-2">Model</th><th className="p-2">Status</th><th className="p-2">Biaya</th><th className="p-2">Waktu</th></tr></thead>
                   <tbody>
                     {me.tasks.map((t) => (

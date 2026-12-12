@@ -404,8 +404,8 @@ export default function DashboardPage() {
       )}
 
       {/* ============ MAIN GRID ============ */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <div className="space-y-5 lg:col-span-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 xl:grid-cols-4">
+        <div className="space-y-5 lg:col-span-2 xl:col-span-3">
 
           {/* QUICK GENERATE */}
           <Card variant="bordered" className="panel overflow-hidden bg-surface">

@@ -5085,6 +5085,25 @@ export default function ImageToVideoPage() {
         )}
       </Section>
 
+      {/* B3: bilah aksi lengket HP — tombol utama + biaya selalu terlihat */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 backdrop-blur-xl lg:hidden">
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[11px] text-muted-foreground">{PROVIDER_CONFIGS[provider].name}</div>
+            <div className="truncate text-xs font-bold">Perkiraan biaya: {provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' || provider === 'dirghi' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'runninghub' ? formatRp(rhCost) : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</div>
+          </div>
+          <Button
+            onClick={() => setShowPreview(true)}
+            disabled={(provider !== 'dirghi' && !prompt.trim()) || generating || posbotUnresolved || dirghiUnresolved}
+            className="min-h-[48px] shrink-0 px-5"
+          >
+            {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
+            Buat Video
+          </Button>
+        </div>
+      </div>
+      <div className="h-[76px] lg:hidden" aria-hidden />
+
     </PageContent>
   )
 }
