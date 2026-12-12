@@ -29,7 +29,7 @@ test('bar progres bersemantik di semua halaman generate', () => {
 
 test('quick wins responsif: komponen 44px, hapus foto ITV 40px, tabel admin min-w, teks dashboard >=10px', () => {
   const baca2 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
-  assert.ok(baca2('../src/components/ui/Button.tsx').includes("'h-11 px-3 text-xs sm:h-8'"), 'Button sm 44px di HP')
+  assert.ok(baca2('../src/components/ui/Button.tsx').includes("'h-11 px-3 text-xs sm:h-9'"), 'Button sm 44px HP / 36px desktop')
   assert.ok(baca2('../src/components/ui/Button.tsx').includes("'h-11 w-11'"), 'Button icon 44px')
   assert.ok(baca2('../src/components/ui/Input.tsx').includes('text-base sm:h-10 sm:text-sm'), 'Input 44px + 16px di HP')
   assert.ok(baca2('../src/components/ui/Select.tsx').includes('text-base sm:h-10 sm:text-sm'), 'Select 16px di HP')
@@ -115,4 +115,20 @@ test('model Veo 3.1 ARKX Nxbot dihilangkan dari picker Image to Video', () => {
   assert.ok(!c.includes("value: 'nb:veo_i2v'"), 'veo_i2v hilang dari daftar model')
   assert.ok(c.includes('omni_flash') || c.includes('Omni Flash'), 'model Omni tetap ada')
   assert.ok(!c.includes('nb:veo_t2v') && !c.includes('nb:veo_i2v'), 'konfigurasi durasi Veo juga dibersihkan')
+})
+
+test('audit desktop: CSS aksen pulih, token light lengkap, layout lg lega, statistik naik', () => {
+  const baca10 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+  const css = baca10('../src/index.css')
+  assert.ok(css.includes('@layer base {\n  * { border-color: var(--color-border); }'), 'reset border masuk @layer base')
+  assert.ok(css.includes('background-color: var(--color-surface)'), '.panel pakai background-color (gradient hidup)')
+  assert.ok(css.includes('--color-surface: #ffffff') && css.includes('--color-ring: #0080cc'), 'token light lengkap')
+  assert.ok(css.includes('--gradient-neon:'), 'token ghost didefinisikan')
+  const itv = baca10('../src/pages/ImageToVideo.tsx')
+  assert.ok(itv.includes('lg:grid-cols-2 xl:grid-cols-3 gap-3'), 'grid form lega di lg')
+  assert.ok(itv.includes('[&>*]:min-w-[64px]'), 'thumbnail input >=64px')
+  assert.ok(baca10('../src/pages/Motion.tsx').includes('lg:grid-cols-[minmax(0,1fr)_320px]'), 'rail Motion lebih kecil di lg')
+  const dash = baca10('../src/pages/Dashboard.tsx')
+  assert.ok(dash.indexOf('STATS ROW') < dash.indexOf('MAIN GRID'), 'statistik di atas grid utama di desktop')
+  assert.ok(baca10('../src/components/layout/Header.tsx').includes('sm:w-[180px] xl:w-[250px]'), 'header ringan di lg')
 })

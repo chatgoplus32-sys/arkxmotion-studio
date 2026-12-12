@@ -211,7 +211,7 @@ export function AccountStatus() {
       >
         <span className="flex items-center gap-1.5">
           {isAdmin ? <Shield className="h-4 w-4" /> : isPro ? <Crown className="h-4 w-4" /> : <Gem className="h-4 w-4" />}
-          <span className="hidden text-xs font-semibold sm:inline">{planLabel}</span>
+          <span className="hidden text-xs font-semibold xl:inline">{planLabel}</span>
         </span>
         <span className="h-4 w-px bg-border" aria-hidden />
         <span className="flex items-center gap-1">

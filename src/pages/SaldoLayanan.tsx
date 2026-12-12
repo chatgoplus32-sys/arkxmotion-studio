@@ -500,7 +500,7 @@ export default function SaldoLayananPage() {
                     </div>
                   ) : (
                     <div className={cn(
-                      'font-mono text-xl font-bold tabular-nums',
+                      'font-mono text-lg font-bold tabular-nums 2xl:text-base',
                       (unknown || state.unavailable) && 'text-muted-foreground',
                     )}>
                       {amountLabel(state, loading)}

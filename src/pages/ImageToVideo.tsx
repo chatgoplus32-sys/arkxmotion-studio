@@ -4006,14 +4006,14 @@ export default function ImageToVideoPage() {
         )}
       </Section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 sm:gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 [&>*]:min-w-[64px] sm:gap-5">
             {(provider === 'createpulse' || model === 'seedance-mini') ? (
               /* CreatePulse / Seedance Mini: Frames & References */
               <Section title="Frames & References" sub="Start frame, end frame, dan referensi gambar (opsional)">
                 <input ref={startFrameRef} type="file" accept="image/*" hidden onChange={(e) => handleStartFrameChange(e.target.files)} />
                 <input ref={endFrameRef} type="file" accept="image/*" hidden onChange={(e) => handleEndFrameChange(e.target.files)} />
                 <input ref={refInputRef} type="file" accept="image/*" multiple hidden onChange={(e) => handleRefChange(e.target.files)} />
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-3 gap-3 [&>*]:min-w-[64px]">
                   {/* Start Frame */}
                   <div>
                     <div className="text-[11px] text-muted-foreground mb-1.5 text-center">Start*</div>
@@ -4607,7 +4607,7 @@ export default function ImageToVideoPage() {
             )}
 
             {/* Default Settings */}
-            <div className="lg:col-span-2">
+            <div className="xl:col-span-2">
               <Section title="2 · Atur Video">
                 <button type="button" onClick={() => setShowAdvanced((v) => !v)} aria-expanded={showAdvanced} className="mb-3 flex min-h-[44px] w-full flex-wrap items-center gap-2 rounded-xl border border-border bg-background/40 px-3 py-2 text-left text-xs transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                   <span className="font-bold text-foreground">Pengaturan lanjutan</span>
@@ -4961,7 +4961,7 @@ export default function ImageToVideoPage() {
             <div className="sm:hidden text-[10px] text-muted-foreground text-center mb-2">
               💡 Swipe kanan = Download, Swipe kiri = Hapus
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 [&>*]:min-w-[64px]">
             {filteredGallery.map((item) => {
               const isBlobUrl = item.url.startsWith('blob:')
               const alreadyProxied = item.url.includes('/api/public/video-proxy')

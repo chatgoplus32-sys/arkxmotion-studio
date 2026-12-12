@@ -47,10 +47,12 @@ select, select option {
   --radius-xl: 1rem;
   --radius-2xl: 1.25rem;
   --radius-3xl: 1.5rem;
+  --gradient-neon: linear-gradient(135deg, var(--color-primary), var(--color-violet));
+  --color-surface-secondary: var(--color-elevated);
 }
 
-* {
-  border-color: var(--color-border);
+@layer base {
+  * { border-color: var(--color-border); }
 }
 
 body {
@@ -80,10 +82,18 @@ body {
   --color-accent-foreground: #1a1a1a;
   --color-border: #e0e0e0;
   --color-input: #e0e0e0;
+  --color-surface: #ffffff;
+  --color-elevated: #f4f6f9;
+  --color-violet: #7c3aed;
+  --color-cyan: #0891b2;
+  --color-success: #059669;
+  --color-warning: #d97706;
+  --color-destructive: #e11d48;
+  --color-ring: #0080cc;
 }
 
-.light * {
-  border-color: #e0e0e0;
+@layer base {
+  .light * { border-color: #e0e0e0; }
 }
 
 .light .neumorph {
@@ -175,7 +185,7 @@ body {
 /* Kartu dengan aksen cahaya tipis di pinggir atas. */
 .panel {
   position: relative;
-  background: var(--color-surface);
+  background-color: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-2xl);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.035) inset, 0 14px 40px -24px rgba(0, 0, 0, 0.9);

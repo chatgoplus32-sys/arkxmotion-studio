@@ -3020,7 +3020,7 @@ export default function MotionPage() {
         <li>Hasil muncul di <b className="text-foreground">Hasil Saya</b></li>
       </ol>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_380px]">
         {/* Reference Slots */}
         <Section
           title={`Referensi (${slots.length}/${MAX_SLOTS})`}
@@ -3685,7 +3685,7 @@ export default function MotionPage() {
               <button onClick={() => setConfirmDialog(null)} className="rounded-full px-4 py-1.5 text-xs font-semibold border border-border bg-card hover:bg-card/80 transition">
                 Batal
               </button>
-              <button onClick={confirmDialog.onConfirm} className="rounded-full px-4 py-1.5 text-xs font-semibold text-primary-foreground" style={{ background: 'var(--gradient-neon)' }}>
+              <button onClick={confirmDialog.onConfirm} className="rounded-full px-4 py-1.5 text-xs font-semibold text-primary-foreground" style={{ background: 'var(--gradient-neon, linear-gradient(135deg, #22a7f0, #8b5cf6))' }}>
                 OK
               </button>
             </div>

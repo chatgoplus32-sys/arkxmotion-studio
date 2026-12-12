@@ -68,7 +68,7 @@ export function Header({ title, section, subtitle, actions, collapsed, onToggleS
           {actions}
           <button
             onClick={() => window.dispatchEvent(new CustomEvent('arkx:open-palette'))}
-            className="group flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-border bg-surface/70 px-3 text-[11px] text-muted-foreground transition-all hover:border-primary/40 hover:bg-elevated hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:flex-none sm:w-[210px] lg:w-[250px]"
+            className="group flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-border bg-surface/70 px-3 text-[11px] text-muted-foreground transition-all hover:border-primary/40 hover:bg-elevated hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:flex-none sm:w-[180px] xl:w-[250px]"
             aria-label={`Buka command palette (${SHORTCUT_LABEL})`}
           >
             <Search className="h-3.5 w-3.5 shrink-0 transition group-hover:text-primary" />
