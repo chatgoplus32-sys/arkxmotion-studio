@@ -4,6 +4,7 @@
 // server. Relay hanya meneruskan ke host tetap di bawah (tanpa SSRF), tidak
 // pernah mencatat kunci, dan meneruskan status + body upstream apa adanya.
 import { Router, Request, Response } from 'express'
+import crypto from 'node:crypto'
 import db from '../db.js'
 import { userIdFromToken } from '../lib/appToken.js'
 import { isAdminUser } from '../lib/nexabotChargeTicket.js'
@@ -35,7 +36,7 @@ async function teruskan(
   req: Request,
   res: Response,
   jalur: string,
-  init: { method: string; body?: unknown },
+  init: { method: string; body?: unknown; idempotencyKey?: string },
 ): Promise<void> {
   let kunci = kunciKlien(req)
   if (!kunci) {
@@ -54,6 +55,7 @@ async function teruskan(
         Authorization: `Bearer ${kunci}`,
         'Content-Type': 'application/json',
         Accept: 'application/json',
+        ...(init.idempotencyKey ? { 'Idempotency-Key': init.idempotencyKey } : {}),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       signal: AbortSignal.timeout(init.method === 'POST' ? 60_000 : 30_000),
@@ -84,7 +86,10 @@ router.post('/tasks', (req: Request, res: Response) => {
     res.status(400).json({ ok: false, error: 'model wajib diisi' })
     return
   }
-  void teruskan(req, res, '/tasks', { method: 'POST', body })
+  // Idempotency-Key wajib di API Muller: pakai dari klien bila ada, kalau tidak
+  // buat unik per request supaya kirim ulang tidak menagih dua kali.
+  const idem = String((req.headers['idempotency-key'] as string | undefined) || req.headers['x-idempotency-key'] || crypto.randomUUID()).slice(0, 80)
+  void teruskan(req, res, '/tasks', { method: 'POST', body, idempotencyKey: idem })
 })
 
 router.get('/tasks/:id', (req: Request, res: Response) => {
