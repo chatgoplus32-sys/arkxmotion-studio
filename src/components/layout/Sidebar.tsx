@@ -59,49 +59,54 @@ import {
   Users,
   AudioWaveform,
   ListMusic,
+  Sparkles,
+  Film,
+  Headphones,
+  BookOpen,
 } from 'lucide-react'
 
 interface NavItem {
   label: string
   href: string
   icon: ReactNode
+  /** Penjelasan satu baris berbahasa awam — tampil di bawah label & tooltip. */
+  desc?: string
   badge?: string
   comingSoon?: boolean
   pro?: boolean
 }
 
 const mainNav: NavItem[] = [
-  { label: 'Dashboard', href: '/dashboard', icon: <LayoutDashboard className="h-4 w-4" /> },
-  { label: 'Hasil', href: '/hasil', icon: <Images className="h-4 w-4" /> },
-  // Antrean generasi (ARKX Nxbot/ARKX PSbot): job yang masih berjalan, selesai, gagal.
-  { label: 'Antrean', href: '/queue', icon: <ListOrdered className="h-4 w-4" /> },
+  { label: 'Dashboard', desc: 'Ringkasan aktivitas & pintasan fitur', href: '/dashboard', icon: <LayoutDashboard className="h-4 w-4" /> },
+  { label: 'Hasil Saya', desc: 'Semua hasil yang sudah kamu buat', href: '/hasil', icon: <Images className="h-4 w-4" /> },
+  { label: 'Antrean Generate', desc: 'Proses pembuatan yang sedang berjalan', href: '/queue', icon: <ListOrdered className="h-4 w-4" /> },
 ]
 
 const createNav: NavItem[] = [
-  { label: 'Drama Cina', href: '/generate/dracin', icon: <Drama className="h-4 w-4" />, pro: true },
-  { label: 'Motion Control', href: '/generate/motion', icon: <Video className="h-4 w-4" /> },
-  { label: 'Shorts Studio', href: '/generate/shorts', icon: <Clapperboard className="h-4 w-4" /> },
-  { label: 'Image to Video', href: '/generate/image-to-video', icon: <Image className="h-4 w-4" /> },
-  { label: 'AI Image Studio', href: '/generate/image-studio', icon: <Image className="h-4 w-4" /> },
-  { label: 'ARKX AUTO Studio', href: '/generate/video-edit', icon: <Clapperboard className="h-4 w-4" />, pro: true },
-  { label: 'ARKX Animasi', href: '/generate/arkx-health', icon: <HeartPulse className="h-4 w-4" />, pro: true },
-  { label: 'ARKX Affiliate Automation', href: '/generate/affiliate-automation', icon: <Megaphone className="h-4 w-4" />, pro: true },
-  { label: 'Multi-Agent', href: '/generate/multi-agent', icon: <Users className="h-4 w-4" />, pro: true },
-  { label: 'Edit Image', href: '/generate/edit-image', icon: <ImagePlus className="h-4 w-4" /> },
-  { label: 'Virtual Try-On', href: '/generate/virtual-tryon', icon: <Shirt className="h-4 w-4" /> },
-  { label: 'Travel Photo', href: '/generate/travel-photo', icon: <Globe className="h-4 w-4" /> },
-  { label: 'Auto Content', href: '/generate/auto-content', icon: <LayoutGrid className="h-4 w-4" /> },
-  { label: 'Clipping', href: '/tools/clipper', icon: <Scissors className="h-4 w-4" /> },
+  { label: 'Drama Cina', desc: 'Buat video drama bersambung', href: '/generate/dracin', icon: <Drama className="h-4 w-4" />, pro: true },
+  { label: 'Motion Control', desc: 'Karakter bergerak mengikuti video referensi', href: '/generate/motion', icon: <Video className="h-4 w-4" /> },
+  { label: 'Shorts Studio', desc: 'Video pendek vertikal untuk Shorts/Reels', href: '/generate/shorts', icon: <Clapperboard className="h-4 w-4" /> },
+  { label: 'Image to Video', desc: 'Ubah foto menjadi video', href: '/generate/image-to-video', icon: <Image className="h-4 w-4" /> },
+  { label: 'AI Image Studio', desc: 'Buat gambar dari teks', href: '/generate/image-studio', icon: <Sparkles className="h-4 w-4" /> },
+  { label: 'ARKX AUTO Studio', desc: 'Video otomatis dari satu ide', href: '/generate/video-edit', icon: <Film className="h-4 w-4" />, pro: true },
+  { label: 'ARKX Animasi', desc: 'Animasi dari gambar yang kamu unggah', href: '/generate/arkx-health', icon: <HeartPulse className="h-4 w-4" />, pro: true },
+  { label: 'ARKX Affiliate Automation', desc: 'Video produk massal untuk afiliasi', href: '/generate/affiliate-automation', icon: <Megaphone className="h-4 w-4" />, pro: true },
+  { label: 'Multi-Agent', desc: 'Beberapa AI bekerja bersama untuk kontenmu', href: '/generate/multi-agent', icon: <Users className="h-4 w-4" />, pro: true },
+  { label: 'Edit Image', desc: 'Ubah & perbaiki gambar dengan AI', href: '/generate/edit-image', icon: <ImagePlus className="h-4 w-4" /> },
+  { label: 'Virtual Try-On', desc: 'Coba pakaian secara virtual di foto', href: '/generate/virtual-tryon', icon: <Shirt className="h-4 w-4" /> },
+  { label: 'Travel Photo', desc: 'Foto perjalanan sinematik dari potretmu', href: '/generate/travel-photo', icon: <Globe className="h-4 w-4" /> },
+  { label: 'Auto Content', desc: 'Konten terjadwal, dibuat otomatis', href: '/generate/auto-content', icon: <LayoutGrid className="h-4 w-4" /> },
+  { label: 'Clipping', desc: 'Potong video panjang jadi klip pendek', href: '/tools/clipper', icon: <Scissors className="h-4 w-4" /> },
 ]
 
 const audioNav: NavItem[] = [
   // AI Song Cover & H3 Music Avatar disembunyikan sementara: hanya RunningHub (KOID).
-  { label: 'Voice Over', href: '/generate/voice-over', icon: <Volume2 className="h-4 w-4" /> },
-  { label: 'Clone Voice', href: '/generate/clone-voice', icon: <Mic className="h-4 w-4" /> },
-  { label: 'Music Generator', href: '/generate/music-generator', icon: <Music className="h-4 w-4" /> },
-  { label: 'AI Music Studio', href: '/generate/music-studio', icon: <ListMusic className="h-4 w-4" /> },
-  { label: 'Suno Music', href: '/generate/suno-music', icon: <AudioWaveform className="h-4 w-4" /> },
-  { label: 'ARKX Studio Music', href: '/generate/arkx-music', icon: <AudioWaveform className="h-4 w-4" /> },
+  { label: 'Voice Over', desc: 'Ubah teks menjadi suara narasi', href: '/generate/voice-over', icon: <Volume2 className="h-4 w-4" /> },
+  { label: 'Clone Voice', desc: 'Duplikasi suaramu untuk dibaca AI', href: '/generate/clone-voice', icon: <Mic className="h-4 w-4" /> },
+  { label: 'Music Generator', desc: 'Buat musik dari deskripsi teks', href: '/generate/music-generator', icon: <Music className="h-4 w-4" /> },
+  { label: 'AI Music Studio', desc: 'Studio musik AI lengkap', href: '/generate/music-studio', icon: <ListMusic className="h-4 w-4" /> },
+  { label: 'Suno Music', desc: 'Musik & lagu dengan Suno', href: '/generate/suno-music', icon: <AudioWaveform className="h-4 w-4" /> },
+  { label: 'ARKX Studio Music', desc: 'Musik orisinal ARKX Studio', href: '/generate/arkx-music', icon: <Headphones className="h-4 w-4" /> },
 ]
 
 // Grup "ARKX PSbot AI" lama hanya berisi 1 item — dibubarkan. Kedua tool upscale
@@ -109,24 +114,30 @@ const audioNav: NavItem[] = [
 // jadi keduanya tinggal di sini dengan label yang menyebut providernya,
 // bukan dua label nyaris identik ("Video Upscaler" vs "Upscale Video").
 const enhanceNav: NavItem[] = [
-  { label: 'Watermark Remover', href: '/generate/watermark-remover', icon: <Eraser className="h-4 w-4" /> },
+  { label: 'Menghapus Watermark', desc: 'Bersihkan watermark dari video/gambar', href: '/generate/watermark-remover', icon: <Eraser className="h-4 w-4" /> },
   // Video Upscale (RunningHub) disembunyikan sementara: provider KOID, pakai ARKX PSbot.
-  { label: 'Upscale Video (ARKX PSbot)', href: '/generate/upscale-video', icon: <ArrowUpFromLine className="h-4 w-4" /> },
-  { label: 'AI Upscaler', href: '/generate/upscaler', icon: <Wand2 className="h-4 w-4" /> },
-  { label: 'Gemini Tools', href: '/tools/gemini-tools', icon: <Gem className="h-4 w-4" />, pro: true },
-  { label: 'Metadata Cleaner', href: '/tools/metadata-cleaner', icon: <FileCog className="h-4 w-4" /> },
+  { label: 'Tingkatkan Kualitas Video', desc: 'Video jadi lebih tajam (hingga HD/4K)', href: '/generate/upscale-video', icon: <ArrowUpFromLine className="h-4 w-4" /> },
+  { label: 'Tingkatkan Kualitas Foto', desc: 'Foto jadi lebih tajam & detail', href: '/generate/upscaler', icon: <Wand2 className="h-4 w-4" /> },
+  { label: 'Gemini Tools', desc: 'Alat bantu AI Gemini lainnya', href: '/tools/gemini-tools', icon: <Gem className="h-4 w-4" />, pro: true },
+  { label: 'Bersihkan Metadata', desc: 'Hapus info tersembunyi dari file', href: '/tools/metadata-cleaner', icon: <FileCog className="h-4 w-4" /> },
 ]
 
 // Top up per layanan diakses dari panel saldo di header & halaman Saldo Layanan.
 // Premium Booster dan Token Bank tidak dijual → menu mati dihapus.
+// Item harian untuk semua member.
 const toolsNavBase: NavItem[] = [
-  { label: 'Providers', href: '/providers', icon: <Zap className="h-4 w-4" /> },
-  { label: 'Gemini API Keys', href: '/tools/gemini-keys', icon: <Key className="h-4 w-4" /> },
-  { label: 'Saldo Layanan', href: '/saldo', icon: <Wallet className="h-4 w-4" /> },
-  { label: 'Add-on Akun', href: '/addon-akun', icon: <MailPlus className="h-4 w-4" /> },
-  { label: 'Affiliate Tools', href: '/tools/affiliate', icon: <Share2 className="h-4 w-4" /> },
-  { label: 'Settings', href: '/settings', icon: <Settings className="h-4 w-4" /> },
-  { label: 'Plugins', href: '/plugins', icon: <Puzzle className="h-4 w-4" /> },
+  { label: 'Saldo Layanan', desc: 'Saldo, paket & riwayat pembayaran', href: '/saldo', icon: <Wallet className="h-4 w-4" /> },
+  { label: 'Add-on Akun', desc: 'Email siap pakai untuk akun tambahan', href: '/addon-akun', icon: <MailPlus className="h-4 w-4" /> },
+  { label: 'Affiliate Tools', desc: 'Alat bantu untuk affiliate', href: '/tools/affiliate', icon: <Share2 className="h-4 w-4" /> },
+]
+
+// Item teknis: digabung ke grup "Lanjutan" yang default tertutup supaya
+// member awam tidak kewalahan — tetap satu klik untuk yang butuh.
+const advancedNav: NavItem[] = [
+  { label: 'Akun Layanan AI', desc: 'Hubungkan akun AI (token/API key) milikmu', href: '/providers', icon: <Zap className="h-4 w-4" /> },
+  { label: 'Kunci Gemini API', desc: 'API key Gemini pribadi', href: '/tools/gemini-keys', icon: <Key className="h-4 w-4" /> },
+  { label: 'Pengaturan', desc: 'Profil & pengaturan akun', href: '/settings', icon: <Settings className="h-4 w-4" /> },
+  { label: 'Plugin', desc: 'Plugin & ekstensi tambahan', href: '/plugins', icon: <Puzzle className="h-4 w-4" /> },
 ]
 
 interface SidebarProps {
@@ -146,6 +157,16 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
   const [adminSystemOpen, setAdminSystemOpen] = useState<boolean>(() => {
     try { return localStorage.getItem('arkxmotion.sidebar.adminSystemOpen') === '1' } catch { return false }
   })
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(() => {
+    try { return localStorage.getItem('arkxmotion.sidebar.advancedOpen') === '1' } catch { return false }
+  })
+  const toggleAdvanced = () => {
+    setAdvancedOpen((v) => {
+      const next = !v
+      try { localStorage.setItem('arkxmotion.sidebar.advancedOpen', next ? '1' : '0') } catch { /* abaikan */ }
+      return next
+    })
+  }
   const toggleAdminSystem = () => {
     setAdminSystemOpen((v) => {
       const next = !v
@@ -172,13 +193,12 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
 
   const isPro = user?.role === 'admin' || user?.plan === 'pro'
 
-  const toolsNav = toolsNavBase.map((item) => {
-    // Badge unread auto-sync token (Providers) — realtime, hilang saat dibuka
-    if (item.href === '/providers' && syncUnread > 0) {
-      return { ...item, badge: syncUnread > 99 ? '99+' : String(syncUnread) }
-    }
-    return item
-  })
+  const withSyncBadge = (item: NavItem) =>
+    item.href === '/providers' && syncUnread > 0
+      ? { ...item, badge: syncUnread > 99 ? '99+' : String(syncUnread) }
+      : item
+  const toolsNav = toolsNavBase.map(withSyncBadge)
+  const advancedNavShown = advancedNav.map(withSyncBadge)
 
   const handleLogout = () => {
     logout()
@@ -246,7 +266,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
     { label: 'Notifications', href: '/admin/notifications', icon: <Bell className="h-4 w-4" /> },
   ]
 
-  const allNavItems = [...mainNav, ...createNav, ...audioNav, ...enhanceNav, ...toolsNav, ...adminNav, ...adminSystemNav]
+  const allNavItems = [...mainNav, ...createNav, ...audioNav, ...enhanceNav, ...toolsNav, ...advancedNavShown, ...adminNav, ...adminSystemNav]
   const byHref = new Map(allNavItems.map((i) => [i.href, i]))
   const frequentItems = topFrequent(6).map((href) => byHref.get(href)).filter(Boolean) as NavItem[]
 
@@ -262,8 +282,8 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
           className="flex w-full items-center gap-2 px-3 pb-1 pt-3 text-left"
           title={opts.open ? 'Ciutkan grup' : 'Bentangkan grup'}
         >
-          <ShieldCheck className="h-3 w-3 text-violet" />
-          <span className="eyebrow text-violet/80">{label}</span>
+          {label.startsWith('Admin') && <ShieldCheck className="h-3 w-3 text-violet" />}
+          <span className={cn('eyebrow', label.startsWith('Admin') && 'text-violet/80')}>{label}</span>
           <span className="rounded-md border border-border px-1.5 py-px text-[10px] font-bold text-muted-foreground">{items.length}</span>
           <ChevronDown className={cn('ml-auto h-3.5 w-3.5 text-muted-foreground transition-transform', opts.open && 'rotate-180')} />
         </button>
@@ -300,7 +320,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
           return (
             <a key={item.href} href={item.href} target="_blank" rel="noopener noreferrer" className={baseClass} title={mini ? item.label : `${item.label} — buka di tab baru`} onMouseEnter={showMiniTip(item.label)} onMouseLeave={hideMiniTip} onFocus={showMiniTip(item.label)} onBlur={hideMiniTip}>
               <span className="grid shrink-0 place-items-center text-muted-foreground group-hover:text-violet">{item.icon}</span>
-              {!mini && <span>{item.label}</span>}
+              {!mini && (<span className="min-w-0 flex-1"><span className="block truncate">{item.label}</span>{item.desc && <span className="block truncate text-[10px] font-normal leading-tight text-muted-foreground/80">{item.desc}</span>}</span>)}
               {!mini && <ExternalLink className="ml-auto h-3.5 w-3.5 opacity-45 group-hover:opacity-90" />}
             </a>
           )
@@ -313,9 +333,9 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
             onClick={() => { onClose?.(); trackCmdUse(item.href) }}
             className={baseClass}
             title={mini ? `${item.label}${item.pro && !isPro ? ' (Pro)' : ''}` : undefined}
-            onMouseEnter={showMiniTip(item.label)}
+            onMouseEnter={showMiniTip(item.desc ? `${item.label} — ${item.desc}` : item.label)}
             onMouseLeave={hideMiniTip}
-            onFocus={showMiniTip(item.label)}
+            onFocus={showMiniTip(item.desc ? `${item.label} — ${item.desc}` : item.label)}
             onBlur={hideMiniTip}
           >
             {active && <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full brand-gradient" aria-hidden />}
@@ -426,7 +446,8 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
         {renderNavGroup(createNav, 'Buat')}
         {renderNavGroup(audioNav, 'Audio')}
         {renderNavGroup(enhanceNav, 'Sempurnakan')}
-        {renderNavGroup(toolsNav, 'Lainnya')}
+        {renderNavGroup(toolsNav, 'Akun & Saldo')}
+        {renderNavGroup(advancedNavShown, 'Lanjutan', { collapsible: true, open: advancedOpen, onToggle: toggleAdvanced })}
         {user?.role === 'admin' && renderNavGroup(adminNav, 'Admin')}
         {user?.role === 'admin' && renderNavGroup(adminSystemNav, 'Admin · Sistem', { collapsible: true, open: adminSystemOpen, onToggle: toggleAdminSystem })}
       </nav>

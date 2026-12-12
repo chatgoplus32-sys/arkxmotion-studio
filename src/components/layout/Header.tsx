@@ -50,12 +50,12 @@ export function Header({ title, section, subtitle, actions, collapsed, onToggleS
             <div className="flex-1 md:hidden" />
             <div className="hidden min-w-0 flex-1 md:block">
               <nav aria-label="Breadcrumb" className="mb-0.5 flex items-center gap-1 text-[10px] text-muted-foreground">
-                <span>Workspace</span>
+                <span>ARKXMOTION</span>
                 {section && <><ChevronRight className="h-3 w-3" aria-hidden /><span>{section}</span></>}
                 <ChevronRight className="h-3 w-3" aria-hidden />
                 <span className="text-foreground/80">{title}</span>
               </nav>
-              <h1 className="truncate text-sm font-bold">{title}</h1>
+              <p className="truncate text-sm font-bold" aria-hidden="true">{title}</p>
               {subtitle && <p className="truncate text-[11px] text-muted-foreground">{subtitle}</p>}
             </div>
           </>

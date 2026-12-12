@@ -4097,7 +4097,7 @@ export default function ImageToVideoPage() {
                         {nbImageUrls.map((u, i) => (
                           <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-border">
                             <img src={u} alt={`foto ${i + 1}`} className="w-full h-full object-cover" />
-                            <button onClick={() => removeNbImage(i)} aria-label="Hapus foto" className="absolute top-1 right-1 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                            <button onClick={() => removeNbImage(i)} aria-label="Hapus foto" className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                           </div>
                         ))}
                         {nbImageUrls.length < dirghiImageMax && (
@@ -4132,7 +4132,7 @@ export default function ImageToVideoPage() {
                         {dirghiVideoUrls.map((u, i) => (
                           <div key={i} className="relative aspect-video rounded-2xl overflow-hidden border border-border">
                             <video src={u} className="w-full h-full object-cover" controls />
-                            <button onClick={() => removeRef(nbImageUrls.length + i)} aria-label="Hapus video" className="absolute top-2 right-2 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                            <button onClick={() => removeRef(nbImageUrls.length + i)} aria-label="Hapus video" className="absolute top-2 right-2 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                           </div>
                         ))}
                         {dirghiVideoUrls.length < dirghiVideoMax && (
@@ -4178,7 +4178,7 @@ export default function ImageToVideoPage() {
                         {nbImageUrls.map((u, i) => (
                           <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-border">
                             <img src={u} alt={`foto ${i + 1}`} className="w-full h-full object-cover" />
-                            <button onClick={() => removeNbImage(i)} aria-label="Hapus foto" className="absolute top-1 right-1 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                            <button onClick={() => removeNbImage(i)} aria-label="Hapus foto" className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                           </div>
                         ))}
                         {nbImageUrls.length < universeAiImageMax && (
@@ -4213,7 +4213,7 @@ export default function ImageToVideoPage() {
                         {universeAiVideoUrls.map((u, i) => (
                           <div key={i} className="relative aspect-video rounded-2xl overflow-hidden border border-border">
                             <video src={u} className="w-full h-full object-cover" controls />
-                            <button onClick={() => removeRef(nbImageUrls.length + i)} aria-label="Hapus video" className="absolute top-2 right-2 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                            <button onClick={() => removeRef(nbImageUrls.length + i)} aria-label="Hapus video" className="absolute top-2 right-2 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                           </div>
                         ))}
                       </div>
@@ -4308,7 +4308,7 @@ export default function ImageToVideoPage() {
                         {nbImageUrls.map((u, i) => (
                           <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-border">
                             <img src={u} alt={`gambar ${i + 1}`} className="w-full h-full object-cover" />
-                            <button onClick={() => removeNbImage(i)} aria-label="Hapus gambar" className="absolute top-1 right-1 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                            <button onClick={() => removeNbImage(i)} aria-label="Hapus gambar" className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                           </div>
                         ))}
                         {nbImageUrls.length < posbotImageMax && (
@@ -4349,7 +4349,7 @@ export default function ImageToVideoPage() {
                     {nbVideoUrl ? (
                       <div className="relative aspect-video rounded-2xl overflow-hidden border border-border">
                         <video src={nbVideoUrl} className="w-full h-full object-cover" controls />
-                        <button onClick={() => removeRef(nbVideoIdx)} className="absolute top-2 right-2 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                        <button onClick={() => removeRef(nbVideoIdx)} className="absolute top-2 right-2 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                       </div>
                     ) : (
                       <button onClick={() => videoRefInputRef.current?.click()} className="w-full aspect-video rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">
@@ -4380,7 +4380,7 @@ export default function ImageToVideoPage() {
                         {nbImageUrls.map((u, i) => (
                           <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-border">
                             <img src={u} alt={`gambar ${i + 1}`} className="w-full h-full object-cover" />
-                            <button onClick={() => removeNbImage(i)} aria-label="Hapus gambar" className="absolute top-1 right-1 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                            <button onClick={() => removeNbImage(i)} aria-label="Hapus gambar" className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                           </div>
                         ))}
                         {isNbI2V && nbImageUrls.length < 3 && (
@@ -4410,7 +4410,7 @@ export default function ImageToVideoPage() {
                     {nbVideoUrl ? (
                       <div className="relative aspect-video rounded-2xl overflow-hidden border border-border">
                         <video src={nbVideoUrl} className="w-full h-full object-cover" controls />
-                        <button onClick={() => removeRef(nbVideoIdx)} className="absolute top-2 right-2 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                        <button onClick={() => removeRef(nbVideoIdx)} className="absolute top-2 right-2 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                       </div>
                     ) : (
                       <button onClick={() => videoRefInputRef.current?.click()} className="w-full aspect-video rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">
@@ -4442,7 +4442,7 @@ export default function ImageToVideoPage() {
                     {nbImageUrls.map((u, i) => (
                       <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-border">
                         <img src={u} alt={`gambar ${i + 1}`} className="w-full h-full object-cover" />
-                        <button onClick={() => removeNbImage(i)} aria-label="Hapus gambar" className="absolute top-1 right-1 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                        <button onClick={() => removeNbImage(i)} aria-label="Hapus gambar" className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                       </div>
                     ))}
                     {nbImageUrls.length < (seaviImageMax || 1) && (
@@ -4479,7 +4479,7 @@ export default function ImageToVideoPage() {
                     {nbVideoUrl ? (
                       <div className="relative aspect-video rounded-2xl overflow-hidden border border-border">
                         <video src={nbVideoUrl} className="w-full h-full object-cover" controls />
-                        <button onClick={() => removeRef(nbVideoIdx)} className="absolute top-2 right-2 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                        <button onClick={() => removeRef(nbVideoIdx)} className="absolute top-2 right-2 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                       </div>
                     ) : (
                       <button onClick={() => videoRefInputRef.current?.click()} className="w-full aspect-video rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">
@@ -4530,7 +4530,7 @@ export default function ImageToVideoPage() {
                     {sd26Urls.map((u, i) => (
                       <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-border">
                         <img src={u} alt={`referensi ${i + 1}`} className="w-full h-full object-cover" />
-                        <button onClick={() => removeSd26(i)} aria-label="Hapus gambar" className="absolute top-1 right-1 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                        <button onClick={() => removeSd26(i)} aria-label="Hapus gambar" className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                       </div>
                     ))}
                     {sd26Urls.length < SD26_MAX_IMAGES && (
@@ -4580,7 +4580,7 @@ export default function ImageToVideoPage() {
                     {nbVideoUrl ? (
                       <div className="relative aspect-video rounded-2xl overflow-hidden border border-border">
                         <video src={nbVideoUrl} className="w-full h-full object-cover" controls />
-                        <button onClick={() => removeRef(nbVideoIdx)} className="absolute top-2 right-2 rounded-full w-6 h-6 bg-black/60 text-white text-xs grid place-items-center hover:bg-black/80">×</button>
+                        <button onClick={() => removeRef(nbVideoIdx)} className="absolute top-2 right-2 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                       </div>
                     ) : (
                       <button onClick={() => videoRefInputRef.current?.click()} className="w-full aspect-video rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">

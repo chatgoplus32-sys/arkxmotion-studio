@@ -56,7 +56,7 @@ test('kartu ringkasan: nama paket lebih kecil di HP agar muat satu baris', () =>
 
 test('kartu ringkasan: keempat label dan grid 2 kolom di HP tetap ada', () => {
   const block = statsBlock()
-  for (const label of ['Credits Terpakai', 'Paket Aktif', 'Total Generate', 'Success Rate']) {
+  for (const label of ['Kredit Terpakai', 'Paket Aktif', 'Total Generate', 'Tingkat Berhasil']) {
     assert.ok(block.includes(`label: '${label}'`), `Label kartu ringkasan "${label}" hilang`)
   }
   assert.ok(block.includes('grid grid-cols-2'), 'Grid kartu ringkasan tidak lagi 2 kolom di HP')

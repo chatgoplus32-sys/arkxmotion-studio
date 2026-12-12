@@ -448,7 +448,7 @@ export default function AutoContentPage() {
   return (
     <PageContent>
       <PageHeader
-        title="🪄 Auto Content"
+        title="Auto Content"
         desc="Pilih template iklan, isi brief produk, unggah foto referensi — video jadi otomatis lewat ARKX Nxbot Omni Flash. Prompt disusun otomatis dari jawaban Anda."
       />
 
@@ -592,7 +592,7 @@ export default function AutoContentPage() {
                         <div className="flex items-center justify-between gap-1 mb-1">
                           <p className="text-[11px] font-medium truncate">{s.label}{s.required && <span className="text-red-500"> *</span>}</p>
                           {uploads[s.id] && (
-                            <button type="button" onClick={() => clearImage(s.id)} className="text-muted-foreground hover:text-red-500 shrink-0" title="Hapus foto">
+                            <button type="button" onClick={() => clearImage(s.id)} className="-m-1.5 p-2.5 text-muted-foreground hover:text-red-500 shrink-0" title="Hapus foto" aria-label="Hapus foto">
                               <X className="h-3.5 w-3.5" />
                             </button>
                           )}

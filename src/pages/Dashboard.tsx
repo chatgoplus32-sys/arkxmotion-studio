@@ -24,7 +24,7 @@ const STATUS_META: Record<string, { dot: string; label: string; text: string }> 
   online: { dot: 'bg-success shadow-[0_0_8px_rgba(52,211,153,0.6)]', label: 'Online', text: 'text-success' },
   busy: { dot: 'bg-warning shadow-[0_0_8px_rgba(251,191,36,0.6)]', label: 'Sibuk', text: 'text-warning' },
   down: { dot: 'bg-destructive shadow-[0_0_8px_rgba(244,63,94,0.6)]', label: 'Down', text: 'text-destructive' },
-  nokey: { dot: 'bg-muted-foreground/30', label: 'No key', text: 'text-muted-foreground' },
+  nokey: { dot: 'bg-muted-foreground/30', label: 'Belum Terhubung', text: 'text-muted-foreground' },
 }
 
 function AnimatedCounter({ value, duration = 600 }: { value: number; duration?: number }) {
@@ -151,7 +151,7 @@ const QUICK_TOOLS = [
   { label: 'Image to Video', desc: 'Foto jadi video sinematik', icon: <Video className="h-6 w-6" />, href: '/generate/image-to-video', grad: 'from-violet to-fuchsia-500' },
   { label: 'Edit Image', desc: 'Edit gambar dengan AI', icon: <Image className="h-6 w-6" />, href: '/generate/edit-image', grad: 'from-emerald-500 to-success' },
   { label: 'Video Upscale', desc: '4K / HD · 30 fps', icon: <ArrowUp className="h-6 w-6" />, href: '/generate/upscale-video', grad: 'from-primary to-cyan' },
-  { label: 'Voice Over', desc: 'AI voice · podcast & karaoke', icon: <Music className="h-6 w-6" />, href: '/generate/voice-over', grad: 'from-primary to-violet' },
+  { label: 'Voice Over', desc: 'AI voice · podcast & karaoke', icon: <Headphones className="h-6 w-6" />, href: '/generate/voice-over', grad: 'from-primary to-violet' },
   { label: 'AI Upscaler', desc: 'Upscale & retouch foto', icon: <Wand2 className="h-6 w-6" />, href: '/generate/upscaler', grad: 'from-violet to-purple-400' },
   { label: 'Music Generator', desc: 'Buat musik dengan AI', icon: <Music className="h-6 w-6" />, href: '/generate/music-generator', grad: 'from-amber-500 to-warning' },
 ]
@@ -172,7 +172,7 @@ type HelpLink = { label: string; icon: React.ReactNode; href?: string; action?: 
 
 const HELP_LINKS: HelpLink[] = [
   { label: 'Pusat Bantuan', icon: <BookOpen className="h-4 w-4" />, href: '/quick-start' },
-  { label: 'Top Up & Saldo', icon: <Coins className="h-4 w-4" />, href: '/saldo' },
+  { label: 'Saldo Layanan', icon: <Coins className="h-4 w-4" />, href: '/saldo' },
   { label: 'Hubungi Support', icon: <MessageCircle className="h-4 w-4" />, href: adminWhatsappLink('Halo admin ARKXMotion, saya butuh bantuan') },
   { label: 'Request Fitur', icon: <Sparkles className="h-4 w-4" />, action: 'featureRequest' },
 ]
@@ -360,10 +360,10 @@ export default function DashboardPage() {
             )}
 
             <div className="mt-4 flex flex-wrap items-center gap-2.5">
-              <button onClick={() => navigate('/saldo')} className="inline-flex h-9 items-center gap-2 rounded-xl border border-border bg-elevated/60 px-4 text-[12px] font-semibold transition hover:border-primary/40 hover:bg-elevated">
-                <Coins className="h-4 w-4 text-warning" /> Cek Saldo
+              <button onClick={() => navigate('/saldo')} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-border bg-elevated/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary px-4 text-[12px] font-semibold transition hover:border-primary/40 hover:bg-elevated">
+                <Coins className="h-4 w-4 text-warning" /> Saldo Layanan
               </button>
-              <button onClick={() => navigate('/quick-start')} className="inline-flex h-9 items-center gap-2 rounded-xl border border-border bg-background/40 px-4 text-[12px] font-semibold transition hover:border-primary/40 hover:bg-elevated/60">
+              <button onClick={() => navigate('/quick-start')} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-border bg-background/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary px-4 text-[12px] font-semibold transition hover:border-primary/40 hover:bg-elevated/60">
                 <BookOpen className="h-4 w-4 text-primary" /> Tutorial
               </button>
               <span className="ml-auto inline-flex items-center gap-2 text-[11px] font-semibold text-muted-foreground">
@@ -403,10 +403,10 @@ export default function DashboardPage() {
       ) : (
         <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
           {[
-            { label: 'Credits Terpakai', value: genStats.totalCredits || 0, icon: Coins, tone: 'text-warning', grad: 'from-warning/20 to-transparent' },
+            { label: 'Kredit Terpakai', value: genStats.totalCredits || 0, icon: Coins, tone: 'text-warning', grad: 'from-warning/20 to-transparent' },
             { label: 'Paket Aktif', value: planName, isText: true, icon: Crown, tone: 'text-violet', grad: 'from-violet/20 to-transparent' },
             { label: 'Total Generate', value: genStats.totalGenerates || 0, icon: Video, tone: 'text-primary', grad: 'from-primary/20 to-transparent' },
-            { label: 'Success Rate', value: genStats.successRate || 0, suffix: '%', icon: Target, tone: 'text-success', grad: 'from-success/20 to-transparent' },
+            { label: 'Tingkat Berhasil', value: genStats.successRate || 0, suffix: '%', icon: Target, tone: 'text-success', grad: 'from-success/20 to-transparent' },
           ].map((c, i) => (
             <div key={c.label} className={`panel group overflow-hidden p-3 transition duration-300 hover:-translate-y-0.5 hover:border-primary/30 sm:p-4`} style={{ animationDelay: `${i * 50}ms` }}>
               <span className={`pointer-events-none absolute inset-0 bg-gradient-to-br ${c.grad} opacity-70`} aria-hidden />

@@ -127,7 +127,7 @@ test('menu: Drama Cina item pertama grup Buat, route /generate/dracin Pro', () =
   const createNav = SIDEBAR.slice(createAt)
   const firstLabel = createNav.match(/\{\s*label: '([^']+)'/)?.[1]
   assert.equal(firstLabel, 'Drama Cina', 'item pertama grup Buat harus Drama Cina')
-  assert.ok(SIDEBAR.includes("{ label: 'Drama Cina', href: '/generate/dracin'"), 'entri Drama Cina tidak ditemukan di Sidebar')
+  assert.ok(SIDEBAR.includes("label: 'Drama Cina'") && SIDEBAR.includes("href: '/generate/dracin'"), 'entri Drama Cina tidak ditemukan di Sidebar')
   assert.ok(SIDEBAR.includes("icon: <Drama className=\"h-4 w-4\" />"), 'ikon Drama tidak dipakai di Sidebar')
   assert.ok(APP.includes("const DracinPage = lazyWithRetry(() => import('@/pages/DracinPage'))"), 'lazy import DracinPage tidak ada di App.tsx')
   assert.ok(APP.includes('<Route path="/generate/dracin" element={<ProRoute><DracinPage /></ProRoute>} />'), 'route /generate/dracin (ProRoute) tidak ada di App.tsx')

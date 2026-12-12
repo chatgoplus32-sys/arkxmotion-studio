@@ -49,10 +49,11 @@ test('grup satu item "PosBot AI" sudah dibubarkan', () => {
 test('upscale video ARKX PSbot tampil, RunningHub disembunyikan sementara (KOID)', () => {
   for (const src of [SIDEBAR, PALETTE]) {
     assert.ok(!src.includes("label: 'Video Upscale (RunningHub)'"), 'Menu Video Upscale RunningHub harus disembunyikan')
-    assert.ok(src.includes('Upscale Video (ARKX PSbot)'), 'Label "Upscale Video (ARKX PSbot)" hilang')
+    assert.ok(src.includes('Tingkatkan Kualitas Video'), 'Label "Tingkatkan Kualitas Video" hilang')
   }
   assert.ok(!SIDEBAR.includes("label: 'Video Upscaler'"), 'Label ambigu "Video Upscaler" masih ada di sidebar')
   assert.ok(!SIDEBAR.includes("label: 'Upscale Video',"), 'Label ambigu "Upscale Video" masih ada di sidebar')
+  assert.ok(!SIDEBAR.includes('Upscale Video (ARKX PSbot)'), 'Label jargon provider di menu harus diganti label awam')
 })
 
 test('grup Admin dipecah: item harian terlihat, item sistem bisa diciutkan', () => {
@@ -100,7 +101,7 @@ test('kartu ringkasan sejajar: baris nilai setinggi minimal tetap, nama paket le
 
 test('routeMeta sejalan dengan sidebar (label & grup)', () => {
   assert.deepEqual(getRouteInfo('/generate/dracin'), { label: 'Drama Cina', section: 'Buat' })
-  assert.deepEqual(getRouteInfo('/generate/video-upscaler'), { label: 'Video Upscale (RunningHub)', section: 'Sempurnakan' })
+  assert.deepEqual(getRouteInfo('/generate/video-upscaler'), { label: 'Tingkatkan Kualitas Video', section: 'Sempurnakan' })
   assert.deepEqual(getRouteInfo('/admin/affiliate'), { label: 'Affiliate Admin', section: 'Admin' })
   assert.equal(getRouteInfo('/generate/auto-content').section, 'Buat')
   assert.equal(getRouteInfo('/generate/h3-music-avatar').section, 'Audio')
