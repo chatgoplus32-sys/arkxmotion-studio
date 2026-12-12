@@ -67,7 +67,7 @@ export function VelianpayCheckoutButton({ url, payable, image }: { url?: string 
  * selalu QR dinamis PayGateMe bila checkout berhasil dibuat — panel ini
  * hanya muncul saat checkout dinamis tidak tersedia.
  */
-export const QRIS_MANUAL_SRC = '/qris-arkx.jpg'
+export const QRIS_MANUAL_SRC = '/qris-gopay-arkx.png'
 
 /**
  * Panel fallback manual — dipakai saat checkout dinamis PayGateMe belum

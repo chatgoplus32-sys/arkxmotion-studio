@@ -1,6 +1,6 @@
 /**
  * SEGEL: jalur utama pembayaran adalah QRIS dinamis VelianPay (nominal unik
- * + verifikasi otomatis). QRIS statis merchant (/qris-arkx.jpg) HANYA boleh
+ * + verifikasi otomatis). QRIS statis merchant (/qris-gopay-arkx.png) HANYA boleh
  * dirender sebagai fallback manual darurat di SATU tempat: QrisPanel
  * (src/components/QrisPayment.tsx), saat checkout dinamis tidak tersedia.
  * Di jalur manual, identitas pembayaran adalah nominal unik per pengajuan
@@ -56,14 +56,14 @@ test('tidak ada referensi QRIS statis / metode DANA di src', () => {
   }
 })
 
-test('qris-arkx hanya boleh dirujuk QRIS_MANUAL_SRC di QrisPayment (fallback manual)', () => {
+test('qris-gopay-arkx hanya boleh dirujuk QRIS_MANUAL_SRC di QrisPayment (fallback manual)', () => {
   const pengecualian = join(ROOT, 'src/components/QrisPayment.tsx')
   for (const file of SRC_FILES) {
     if (file === pengecualian) continue
     const src = readFileSync(file, 'utf8')
-    assert.ok(!src.includes('qris-arkx'), `${rel(file)} mereferensikan aset QRIS statis di luar fallback manual`)
+    assert.ok(!src.includes('qris-gopay-arkx'), `${rel(file)} mereferensikan aset QRIS statis di luar fallback manual`)
   }
   const panel = readFileSync(pengecualian, 'utf8')
-  assert.ok(panel.includes("const QRIS_MANUAL_SRC = '/qris-arkx.jpg'"), 'konstanta fallback manual harus terpusat')
+  assert.ok(panel.includes("const QRIS_MANUAL_SRC = '/qris-gopay-arkx.png'"), 'konstanta fallback manual harus terpusat')
   assert.ok(panel.includes('src={QRIS_MANUAL_SRC}'), 'QrisPanel harus merender QRIS_MANUAL_SRC')
 })
