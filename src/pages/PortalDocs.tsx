@@ -23,6 +23,7 @@ export default function PortalDocsPage() {
   const [topup, setTopup] = useState<{ minTopup: number; firstTopupMin: number; firstTopupDeduction: number } | null>(null)
   const [pkg, setPkg] = useState<{ price: number; days: number } | null>(null)
   const [catalogueState, setCatalogueState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [unduhLoading, setUnduhLoading] = useState(false)
   const loadCatalogue = useCallback(() => {
     setCatalogueState('loading')
     fetchArkxCatalogue()
@@ -39,7 +40,20 @@ export default function PortalDocsPage() {
 
   // Satu file .txt berisi seluruh dokumentasi (termasuk tabel harga dari
   // katalog live) supaya reseller tidak perlu menyalin contoh satu per satu.
-  const unduhTxt = () => {
+  const unduhTxt = async () => {
+    setUnduhLoading(true)
+    try {
+    // Selalu katalog TERBARU dari server saat tombol diklik — model/harga
+    // yang berubah di server langsung ikut ke file, tanpa refresh halaman.
+    let katalogModels = models
+    let katalogTopup = topup
+    let katalogPkg = pkg
+    try {
+      const c = await fetchArkxCatalogue()
+      katalogModels = c.models
+      katalogTopup = { minTopup: c.minTopup, firstTopupMin: c.firstTopupMin, firstTopupDeduction: c.firstTopupDeduction }
+      katalogPkg = c.nexabotUnlimitedPackage
+    } catch { /* jaringan gagal: pakai katalog yang sudah termuat di halaman */ }
     const L: string[] = []
     L.push(
       'ARKX API - Dokumentasi Reseller',
@@ -56,19 +70,19 @@ export default function PortalDocsPage() {
       '',
       '== MODEL & HARGA (per generate) ==',
     )
-    if (models.length) {
-      for (const m of models) {
+    if (katalogModels.length) {
+      for (const m of katalogModels) {
         L.push('- ' + m.id + ' — ' + m.label + ' | ' + formatRp(m.price) + '/generate' + (m.provider === 'nexabot' ? ' | termasuk paket unlimited' : ''))
       }
     } else {
       L.push('(katalog belum termuat di browser ini — ambil daftar terkini dari GET /api/v1/models)')
     }
     L.push('', '== SALDO & TOP UP ==')
-    if (topup && pkg) {
+    if (katalogTopup && katalogPkg) {
       L.push(
-        'Top up pertama minimal ' + formatRp(topup.firstTopupMin) + ', saldo masuk ' + formatRp(topup.firstTopupMin - topup.firstTopupDeduction) + ' (nominal dikurangi ' + formatRp(topup.firstTopupDeduction) + ').',
-        'Top up berikutnya minimal ' + formatRp(topup.minTopup) + ', saldo masuk penuh.',
-        'Paket unlimited ARKX Nxbot ' + formatRp(pkg.price) + '/' + pkg.days + ' hari: beli/perpanjang dari dashboard partner memakai saldo wallet.',
+        'Top up pertama minimal ' + formatRp(katalogTopup.firstTopupMin) + ', saldo masuk ' + formatRp(katalogTopup.firstTopupMin - katalogTopup.firstTopupDeduction) + ' (nominal dikurangi ' + formatRp(katalogTopup.firstTopupDeduction) + ').',
+        'Top up berikutnya minimal ' + formatRp(katalogTopup.minTopup) + ', saldo masuk penuh.',
+        'Paket unlimited ARKX Nxbot ' + formatRp(katalogPkg.price) + '/' + katalogPkg.days + ' hari: beli/perpanjang dari dashboard partner memakai saldo wallet.',
         'Selama paket aktif, semua fitur ARKX Nxbot dipotong Rp0 dan task ditandai package_covered: true. Motion Control tetap per generate.',
         'Status paket juga ada di GET /api/v1/user/balance.',
       )
@@ -192,6 +206,9 @@ export default function PortalDocsPage() {
     a.click()
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 5000)
+    } finally {
+      setUnduhLoading(false)
+    }
   }
 
   return (
@@ -206,8 +223,8 @@ export default function PortalDocsPage() {
             setelah disetujui, top up saldo lewat QRIS, lalu panggil endpoint di bawah.
           </p>
           <div className="mt-4">
-            <Button variant="outline" onClick={unduhTxt} className="min-h-[44px]">
-              <Download className="mr-1.5 h-4 w-4" /> Unduh Dokumentasi (.txt)
+            <Button variant="outline" onClick={() => void unduhTxt()} loading={unduhLoading} disabled={unduhLoading} className="min-h-[44px]">
+              <Download className="mr-1.5 h-4 w-4" /> {unduhLoading ? 'Memperbarui katalog…' : 'Unduh Dokumentasi (.txt)'}
             </Button>
             <span className="ml-3 text-xs text-muted-foreground">Satu file teks lengkap — tidak perlu menyalin contoh satu per satu.</span>
           </div>
