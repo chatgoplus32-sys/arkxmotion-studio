@@ -94,14 +94,6 @@ const SERVICES: ServiceDef[] = [
     icon: <Zap className="h-4 w-4" />,
     accent: 'border-indigo-500/25 bg-indigo-500/10 text-indigo-400',
   },
-  {
-    key: 'clipper',
-    label: 'Clipper',
-    desc: 'Saldo Rupiah Clipper by cuplik.online — potong per klip; ada paket Unlimited harian.',
-    href: '/topup/clipper',
-    icon: <Scissors className="h-4 w-4" />,
-    accent: 'border-rose-500/25 bg-rose-500/10 text-rose-400',
-  },
 ]
 
 type Satuan = 'Rp' | 'token' | 'kredit'

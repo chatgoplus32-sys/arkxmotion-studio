@@ -115,6 +115,7 @@ const HealthAnimPage = lazyWithRetry(() => import('@/pages/HealthAnimPage'))
 const DracinPage = lazyWithRetry(() => import('@/pages/DracinPage'))
 const AffiliateAutomationPage = lazyWithRetry(() => import('@/pages/AffiliateAutomation'))
 const ShortsStudioPage = lazyWithRetry(() => import('@/pages/ShortsStudio'))
+const FeaturePausedPage = lazyWithRetry(() => import('@/pages/FeaturePaused'))
 const GeminiKeysPage = lazyWithRetry(() => import('@/pages/GeminiKeys'))
 const SmlStudioPage = lazyWithRetry(() => import('@/pages/SmlStudio'))
 const MultiAgentPage = lazyWithRetry(() => import('@/pages/MultiAgent'))
@@ -143,8 +144,6 @@ const PortalRegisterPage = lazyWithRetry(() => import('@/pages/PortalRegister'))
 const PortalForgotPasswordPage = lazyWithRetry(() => import('@/pages/PortalForgotPassword'))
 const PortalResetPasswordPage = lazyWithRetry(() => import('@/pages/PortalResetPassword'))
 const AdminApiPartnersPage = lazyWithRetry(() => import('@/pages/AdminApiPartners'))
-const ClipperToolPage = lazyWithRetry(() => import('@/pages/ClipperTool'))
-const ClipperTopupPage = lazyWithRetry(() => import('@/pages/ClipperTopup'))
 const ManualTopupPage = lazyWithRetry(() => import('@/pages/ManualTopup'))
 const SaldoLayananPage = lazyWithRetry(() => import('@/pages/SaldoLayanan'))
 const PluginsPage = lazyWithRetry(() => import('@/pages/Plugins'))
@@ -449,11 +448,11 @@ export default function App() {
                         <Route path="/topup/dirghi" element={<DirghiTopupPage />} />
                         <Route path="/topup/sml" element={<SmlTopupPage />} />
                         <Route path="/topup/universeai" element={<UniverseAiTopupPage />} />
-                        <Route path="/tools/clipper" element={<ClipperToolPage />} />
+                        <Route path="/tools/clipper" element={<FeaturePausedPage />} />
                         <Route path="/tools/multi-agent" element={<ProRoute><MultiAgentPage /></ProRoute>} />
                         <Route path="/tools/maam" element={<ProRoute><MultiAgentPage /></ProRoute>} />
-                        <Route path="/dashboard/clipping" element={<ClipperToolPage />} />
-                        <Route path="/topup/clipper" element={<ClipperTopupPage />} />
+                        <Route path="/dashboard/clipping" element={<FeaturePausedPage />} />
+                        <Route path="/topup/clipper" element={<FeaturePausedPage />} />
                         <Route path="/topup/manual" element={<ManualTopupPage />} />
                         {/* Token Bank belum aktif: tautan lama diarahkan ke Saldo Layanan. */}
                         <Route path="/plugins" element={<PluginsPage />} />

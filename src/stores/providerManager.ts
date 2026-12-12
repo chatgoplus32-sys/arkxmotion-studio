@@ -15,7 +15,7 @@ export type ProviderId = 'weavy' | 'wavespeed' | 'magnific' | 'roboneo' | 'runni
 //             api.weavy.ai diblok WAF; jembatan browser sudah dibangun tapi
 //             belum distabilkan untuk member. Kode & token tersimpan tetap ada.
 // createpulse: provider sedang maintenance (11 Des 2026) — tampilkan hanya yang aktif.
-export const HIDDEN_PROVIDERS: ProviderId[] = ['muse', 'freebeat', 'weavy', 'createpulse']
+export const HIDDEN_PROVIDERS: ProviderId[] = ['muse', 'freebeat', 'weavy', 'createpulse', 'clipper']
 
 /**
  * Member TIDAK mengelola kredensial — semuanya dipegang server dan diisi admin

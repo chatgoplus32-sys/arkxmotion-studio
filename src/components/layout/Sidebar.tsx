@@ -96,7 +96,6 @@ const createNav: NavItem[] = [
   { label: 'Virtual Try-On', desc: 'Coba pakaian secara virtual di foto', href: '/generate/virtual-tryon', icon: <Shirt className="h-4 w-4" /> },
   { label: 'Travel Photo', desc: 'Foto perjalanan sinematik dari potretmu', href: '/generate/travel-photo', icon: <Globe className="h-4 w-4" /> },
   { label: 'Auto Content', desc: 'Konten terjadwal, dibuat otomatis', href: '/generate/auto-content', icon: <LayoutGrid className="h-4 w-4" /> },
-  { label: 'Clipping', desc: 'Potong video panjang jadi klip pendek', href: '/tools/clipper', icon: <Scissors className="h-4 w-4" /> },
 ]
 
 const audioNav: NavItem[] = [
