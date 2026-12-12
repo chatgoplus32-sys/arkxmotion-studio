@@ -60,7 +60,8 @@ test('B1-B5: state drawer terpisah, bottom-nav HP, tabel kartu, CTA lengket ITV,
 test('bilah Buat Video ITV di atas bottom-nav + Hapus Semua di Hasil', () => {
   const baca4 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
   const itv = baca4('../src/pages/ImageToVideo.tsx')
-  assert.ok(itv.includes('bottom-[calc(56px+env(safe-area-inset-bottom))]'), 'CTA lengket duduk di atas navigasi bawah HP')
+  assert.ok(itv.includes('fixed inset-x-0 bottom-0'), 'CTA lengket di dasar layar')
+  assert.ok(baca4('../src/App.tsx').includes("pathname.startsWith('/generate/image-to-video')"), 'bottom-nav disembunyikan di ITV agar bar tidak dobel')
   const assets = baca4('../src/pages/Assets.tsx')
   assert.ok(assets.includes('Hapus Semua'), 'tombol Hapus Semua ada di Hasil')
   assert.ok(assets.includes('hapusSemuaFiltered'), 'handler hapus semua ada')

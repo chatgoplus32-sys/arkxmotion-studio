@@ -5086,7 +5086,7 @@ export default function ImageToVideoPage() {
       </Section>
 
       {/* B3: bilah aksi lengket HP — tombol utama + biaya selalu terlihat */}
-      <div className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-40 border-t border-border bg-background/95 px-4 pb-3 pt-3 backdrop-blur-xl lg:bottom-0 lg:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 px-4 pb-[max(env(safe-area-inset-bottom),12px)] pt-3 backdrop-blur-xl lg:hidden">
         <div className="flex items-center gap-3">
           <div className="min-w-0 flex-1">
             <div className="truncate text-[11px] text-muted-foreground">{PROVIDER_CONFIGS[provider].name}</div>
@@ -5102,7 +5102,7 @@ export default function ImageToVideoPage() {
           </Button>
         </div>
       </div>
-      <div className="h-[140px] lg:hidden" aria-hidden />
+      <div className="h-[84px] lg:hidden" aria-hidden />
 
     </PageContent>
   )
