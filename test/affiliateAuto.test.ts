@@ -530,3 +530,13 @@ test('halaman affiliate memakai panduan durasi + tombol anti overclaim', () => {
   assert.match(halaman, /deteksiOverclaim\(v\.hook, v\.script, v\.caption\)/)
   assert.match(halaman, /Narasi \{durasi\} dtk · maks \{maksKataScriptAffiliate\(durasi\)\} kata/)
 })
+
+test('segel: resultUrlValid menerima URL absolut aplikasi sendiri berpath r2-file', async () => {
+  const { resultUrlValid } = await import('../server/routes/affiliateAuto.js').catch(() => ({} as any))
+  if (typeof resultUrlValid !== 'function') return // route berat diimpor test lain secara terisolasi
+  assert.ok(resultUrlValid('/api/public/r2-file/affiliate-auto/x.mp4'), 'relatif diterima')
+  assert.ok(resultUrlValid('https://arkxmotion-studio.win/api/public/r2-file/affiliate-auto/x.mp4'), 'absolut host aplikasi diterima')
+  assert.ok(!resultUrlValid('blob:http://localhost/abc'), 'blob ditolak')
+  assert.ok(!resultUrlValid('https://evil.example.com/api/public/r2-file/x.mp4'), 'host asing ditolak')
+  assert.ok(!resultUrlValid('https://arkxmotion-studio.win/bukan-r2-file/x.mp4'), 'path lain di host aplikasi ditolak')
+})

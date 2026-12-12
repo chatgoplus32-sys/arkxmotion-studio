@@ -586,6 +586,11 @@ router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Re
 const R2_PUBLIC_HOST = (() => {
   try { return new URL(process.env.R2_PUBLIC_URL || '').hostname.toLowerCase() } catch { return '' }
 })()
+const APP_HOSTS = new Set(
+  ['https://arkxmotion-studio.win', process.env.APP_URL || '']
+    .map((b) => { try { return new URL(b).hostname.toLowerCase() } catch { return '' } })
+    .filter(Boolean),
+)
 export function resultUrlValid(url: string): boolean {
   if (!url) return false
   if (url.startsWith('/api/public/r2-file/')) return true
@@ -593,6 +598,10 @@ export function resultUrlValid(url: string): boolean {
     const u = new URL(url)
     if (u.protocol !== 'https:') return false
     const host = u.hostname.toLowerCase()
+    // URL absolut milik aplikasi sendiri (bentuk yang dikembalikan endpoint
+    // simpan relay: https://<host-aplikasi>/api/public/r2-file/<key>) — dulu
+    // ditolak padahal file-nya sudah tersimpan permanen di server.
+    if (u.pathname.startsWith('/api/public/r2-file/') && (APP_HOSTS.has(host) || host.endsWith('.arkxmotion-studio.win'))) return true
     if (host.endsWith('.r2.dev')) return true
     if (R2_PUBLIC_HOST && host === R2_PUBLIC_HOST) return true
     return false

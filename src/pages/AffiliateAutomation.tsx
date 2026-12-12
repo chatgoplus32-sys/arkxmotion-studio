@@ -598,7 +598,14 @@ export default function AffiliateAutomationPage() {
         { master: true, ticket: tiket, hooks: { log: (m, l) => console.log('[affiliate-auto]', l || 'info', m), notify: () => {} } },
       )
       throwIfGenerationStopped(taskId)
-      const selesai = await api(`/variants/${v.id}/complete`, { method: 'POST', body: JSON.stringify({ result_url: url }) })
+      const urlSimpan = (() => {
+        try {
+          const u = new URL(url)
+          if (u.pathname.startsWith('/api/public/r2-file/')) return u.pathname + u.search
+        } catch { /* url relatif: pakai apa adanya */ }
+        return url
+      })()
+      const selesai = await api(`/variants/${v.id}/complete`, { method: 'POST', body: JSON.stringify({ result_url: urlSimpan }) })
       setVariants((rows) => rows.map((r) => (r.id === v.id ? selesai.variant : r)))
       hapusUnduhanSementara(v.id)
       return url
