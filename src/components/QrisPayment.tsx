@@ -12,7 +12,8 @@ import { adminWhatsappLink } from '@/lib/payment'
  * `url` tetap disediakan sebagai jalur alternatif (mis. QR gagal dimuat atau
  * user ingin membuka halaman pembayaran penuh).
  *
- * QRIS statis lama TIDAK pernah dirender (segelnya: test/noStaticQris.test.ts).
+ * QRIS statis hanya dirender panel fallback manual darurat (QrisPanel di
+ * bawah) saat checkout dinamis tidak tersedia (segelnya: test/noStaticQris.test.ts).
  */
 export function VelianpayCheckoutButton({ url, payable, image }: { url?: string | null; payable?: number | null; image?: string | null }) {
   if (!url && !image) return null
@@ -58,13 +59,21 @@ export function VelianpayCheckoutButton({ url, payable, image }: { url?: string 
 }
 
 /**
- * Panel "QRIS VelianPay belum siap" — dipakai saat checkout belum bisa
- * ditampilkan (request gagal / server VelianPay sedang bermasalah).
- *
- * Sengaja TIDAK menampilkan QRIS statis: pembayaran harus selalu lewat QR
- * dinamis VelianPay supaya nominalnya unik dan verifikasinya otomatis.
- * Kalau tetap menampilkan QRIS lama, nominalnya tidak terikat ke pengajuan
- * ini dan saldo tidak akan masuk sendiri.
+ * QRIS statis merchant ARKXMotion Studio (NMID terdaftar) — HANYA untuk
+ * fallback darurat saat VelianPay tidak tersedia. Identitas pembayaran di
+ * jalur manual adalah NOMINAL UNIK per pengajuan (`amount_total` baris
+ * topup, sudah termasuk kode unik), yang dicocokkan otomatis dari
+ * mutasi/email atau dikonfirmasi admin di Approval Top Up. Jalur utama
+ * selalu QR dinamis VelianPay bila checkout berhasil dibuat — panel ini
+ * hanya muncul saat checkout dinamis tidak tersedia.
+ */
+export const QRIS_MANUAL_SRC = '/qris-arkx.jpg'
+
+/**
+ * Panel fallback manual — dipakai saat checkout dinamis VelianPay belum
+ * bisa ditampilkan (request gagal / gateway sedang bermasalah). Menampilkan
+ * QRIS statis merchant + nominal unik pengajuan ini; pembayaran diverifikasi
+ * otomatis dari mutasi/email atau dikonfirmasi admin.
  */
 export function QrisPanel({
   amountLabel,
@@ -89,10 +98,11 @@ export function QrisPanel({
   return (
     <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-5 text-center">
       <QrCode className="mx-auto mb-2 h-10 w-10 text-amber-400" />
-      <div className="text-sm font-semibold text-amber-400">QRIS VelianPay belum siap</div>
+      <div className="text-sm font-semibold text-amber-400">Bayar Manual via QRIS (Konfirmasi Admin)</div>
       <p className="mt-1 text-xs text-muted-foreground">
-        QR dinamis sedang disiapkan. Semua pembayaran hanya lewat QRIS VelianPay — nominal terikat ke
-        pengajuan kamu sehingga verifikasinya otomatis.
+        Checkout QRIS dinamis sedang tidak tersedia. Scan QRIS statis di bawah dan bayar TEPAT
+        nominal unik pengajuanmu — pembayaran dicocokkan otomatis dari mutasi/email, atau
+        dikonfirmasi admin bila perlu.
       </p>
       {nominal ? (
         <div className="mt-2 text-sm text-muted-foreground">
@@ -103,6 +113,15 @@ export function QrisPanel({
           Siap bayar: <b className="text-foreground">{amountLabel}</b>
         </div>
       ) : null}
+      <img
+        src={QRIS_MANUAL_SRC}
+        alt="QRIS statis ARKXMotion Studio — scan untuk membayar sesuai nominal unik di atas"
+        className="mx-auto mt-3 w-full max-w-[240px] rounded-xl border border-border bg-white object-contain"
+        loading="lazy"
+      />
+      <p className="mt-2 text-[11px] text-muted-foreground">
+        Scan QRIS di atas dengan aplikasi pembayaranmu, lalu bayar TEPAT nominal uniknya.
+      </p>
       {onRetry && (
         <button
           type="button"
@@ -123,7 +142,8 @@ export function QrisPanel({
         <MessageCircle className="h-3.5 w-3.5" /> Bayar manual via Admin
       </a>
       <p className="mt-2 text-[10px] text-muted-foreground">
-        Kirim bukti transfer ke admin dengan nominal unik di atas — pembayaran tetap diverifikasi otomatis oleh sistem.
+        Setelah membayar TEPAT nominal unik di atas, kirim bukti transfer ke admin bila diminta —
+        pembayaran diverifikasi otomatis dari mutasi/email atau dikonfirmasi admin, lalu saldo/paketmu aktif.
       </p>
     </div>
   )

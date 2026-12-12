@@ -1,14 +1,14 @@
 /**
- * SEGEL: kode frontend tidak boleh menampilkan QRIS statis lama atau metode
- * bayar DANA. Semua pembayaran harus lewat QRIS dinamis VelianPay (nominal
- * unik + verifikasi otomatis).
+ * SEGEL: jalur utama pembayaran adalah QRIS dinamis VelianPay (nominal unik
+ * + verifikasi otomatis). QRIS statis merchant (/qris-arkx.jpg) HANYA boleh
+ * dirender sebagai fallback manual darurat di SATU tempat: QrisPanel
+ * (src/components/QrisPayment.tsx), saat checkout dinamis tidak tersedia.
+ * Di jalur manual, identitas pembayaran adalah nominal unik per pengajuan
+ * (amount_total baris topup) yang dicocokkan dari mutasi/email atau
+ * dikonfirmasi admin — bukan QR-nya yang unik.
  *
- * QRIS statis lama (/qris-arkx.jpg, NMID merchant) tidak terikat ke nominal
- * pengajuan tertentu, jadi pembayaran lewat situ TIDAK BISA dicocokkan
- * otomatis — itu sebabnya tidak boleh pernah dirender lagi, di mana pun.
- *
- * Tes ini juga melarang referensi metode bayar DANA (nomor/nama penerima),
- * karena seluruh pembayaran harus lewat QRIS VelianPay.
+ * Di luar pengecualian sempit itu, referensi QRIS statis lain dan metode
+ * bayar DANA (nomor/nama penerima) tetap dilarang di seluruh src.
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -32,7 +32,6 @@ const SRC_FILES = walkTs(join(ROOT, 'src'))
 const rel = (p: string) => relative(ROOT, p).replaceAll('\\', '/')
 
 const FORBIDDEN: Array<[string, string]> = [
-  ['qris-arkx', 'aset QRIS statis lama'],
   ['QRIS_IMG', 'konstanta gambar QRIS statis'],
   ['QRIS_MERCHANT', 'nama merchant QRIS statis'],
   ['QRIS_NMID', 'NMID QRIS statis'],
@@ -51,16 +50,20 @@ test('tidak ada referensi QRIS statis / metode DANA di src', () => {
       assert.ok(
         !src.includes(token),
         `${rel(file)} masih mengandung ${label} (${token}) — ` +
-          'semua pembayaran harus lewat QRIS dinamis VelianPay',
+          'pembayaran utama harus lewat QRIS dinamis VelianPay (statis hanya fallback manual terpusat)',
       )
     }
   }
 })
 
-test('public/qris-arkx.jpg tidak direferensikan kode mana pun', () => {
-  // Asetnya boleh saja masih ada di public/, tapi tidak boleh pernah dipakai.
+test('qris-arkx hanya boleh dirujuk QRIS_MANUAL_SRC di QrisPayment (fallback manual)', () => {
+  const pengecualian = join(ROOT, 'src/components/QrisPayment.tsx')
   for (const file of SRC_FILES) {
+    if (file === pengecualian) continue
     const src = readFileSync(file, 'utf8')
-    assert.ok(!src.includes('qris-arkx'), `${rel(file)} masih mereferensikan aset QRIS statis`)
+    assert.ok(!src.includes('qris-arkx'), `${rel(file)} mereferensikan aset QRIS statis di luar fallback manual`)
   }
+  const panel = readFileSync(pengecualian, 'utf8')
+  assert.ok(panel.includes("const QRIS_MANUAL_SRC = '/qris-arkx.jpg'"), 'konstanta fallback manual harus terpusat')
+  assert.ok(panel.includes('src={QRIS_MANUAL_SRC}'), 'QrisPanel harus merender QRIS_MANUAL_SRC')
 })
