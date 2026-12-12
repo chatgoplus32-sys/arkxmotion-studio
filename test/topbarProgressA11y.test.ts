@@ -53,15 +53,15 @@ test('B1-B5: state drawer terpisah, bottom-nav HP, tabel kartu, CTA lengket ITV,
   assert.ok(baca3('../src/index.css').includes('.responsive-table'), 'CSS tabel kartu ada')
   assert.ok(baca3('../src/pages/AdminMemberOverview.tsx').includes('responsive-table'), 'Member&Saldo pakai tabel responsif')
   assert.ok(baca3('../src/pages/AdminUsers.tsx').includes('responsive-table'), 'AdminUsers pakai tabel responsif')
-  assert.ok(baca3('../src/pages/ImageToVideo.tsx').includes('bilah aksi lengket HP'), 'CTA lengket ITV ada')
+  assert.ok(!baca3('../src/pages/ImageToVideo.tsx').includes('bilah aksi lengket HP'), 'bilah lengket ITV dihilangkan total')
   assert.ok(baca3('../src/pages/Dashboard.tsx').includes('xl:grid-cols-4'), 'dashboard punya tingkat xl')
 })
 
 test('bilah Buat Video ITV di atas bottom-nav + Hapus Semua di Hasil', () => {
   const baca4 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
   const itv = baca4('../src/pages/ImageToVideo.tsx')
-  assert.ok(itv.includes('bottom-[calc(56px+env(safe-area-inset-bottom))]'), 'CTA lengket duduk di atas navigasi bawah HP')
-  assert.ok(itv.includes('ctaTerlihat') && itv.includes('IntersectionObserver'), 'CTA lengket hanya muncul setelah tombol utama lewat layar')
+  assert.ok(!itv.includes('bilah aksi lengket'), 'bilah Buat Video lengket dihilangkan total dari ITV')
+  assert.ok(!itv.includes('ctaTerlihat'), 'observer bilah lengket dihapus')
   const assets = baca4('../src/pages/Assets.tsx')
   assert.ok(assets.includes('Hapus Semua'), 'tombol Hapus Semua ada di Hasil')
   assert.ok(assets.includes('hapusSemuaFiltered'), 'handler hapus semua ada')
