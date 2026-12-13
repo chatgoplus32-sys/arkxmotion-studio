@@ -124,6 +124,17 @@ export const NEXABOT_PACKAGES: NexabotPackagePlan[] = [
     daysKey: 'nexabot_unlimited_seedance_daily_days',
     scope: 'booster',
   },
+  {
+    // Unlimited harian ARKX Nxbot — satu hari penuh, SEMUA mode (scope 'all',
+    // bukan Booster). Harga Rp 7.000 berlaku sebagai default sampai admin
+    // mengubahnya lewat kunci nexabot_unlimited_daily_* di app_settings.
+    slug: 'unlimited_daily',
+    label: 'Harian',
+    days: 1,
+    defaultPrice: 7000,
+    priceKey: 'nexabot_unlimited_daily_price',
+    daysKey: 'nexabot_unlimited_daily_days',
+  },
 ]
 
 /** Slug paket Booster (Omni + GPT Image), bukan Unlimited semua mode. */

@@ -95,6 +95,7 @@ test('harga tiap varian dibaca terpisah (tidak saling bocor)', () => {
       // Varian ber-scope tidak punya kunci lama, jadi tetap default sampai admin
       // mengubahnya lewat kunci nexabot_unlimited_seedance_daily_*.
       ['unlimited_seedance_daily', 15000, 1],
+      ['unlimited_daily', 7000, 1],
     ],
   )
 })
@@ -339,4 +340,26 @@ test('getSeaviCharge selaras dengan spec.tokens src/lib/seavi.ts', async () => {
       `charge ${spec.id} harus ${spec.tokens} token`,
     )
   }
+})
+
+
+test('katalog: Unlimited Harian = Rp 7.000 / 1 hari, semua mode (bukan Booster)', () => {
+  const harian = NEXABOT_PACKAGES.find((p) => p.slug === 'unlimited_daily')
+  assert.ok(harian, 'varian Harian harus ada di katalog')
+  assert.equal(harian.label, 'Harian')
+  assert.equal(harian.defaultPrice, 7000)
+  assert.equal(harian.days, 1)
+  assert.equal(harian.scope || 'all', 'all', 'Harian membebaskan semua mode')
+  assert.equal(isBoosterPackage('unlimited_daily'), false)
+  assert.equal(NEXABOT_SCOPED_SLUGS.includes('unlimited_daily'), false)
+  assert.equal(findNexabotPackage('unlimited_daily')?.slug, 'unlimited_daily')
+  assert.equal(nexabotPackageName('unlimited_daily', 1), 'Harian 1 hari')
+
+  const pricing = parseNexabotPricing({
+    nexabot_unlimited_daily_price: '9000',
+    nexabot_unlimited_daily_days: '2',
+  })
+  const tier = pricing.packages.find((p) => p.slug === 'unlimited_daily')
+  assert.deepEqual([tier?.price, tier?.days], [9000, 2], 'harga/durasi dibaca dari kunci sendiri')
+  assert.equal(pricing.packages[0].price, NEXABOT_PACKAGES[0].defaultPrice, 'tidak menular ke varian lain')
 })

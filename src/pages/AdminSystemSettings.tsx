@@ -48,6 +48,7 @@ const NB_PACKAGE_FALLBACKS: NexabotPackage[] = [
   { slug: 'unlimited_yearly', label: 'Tahunan', price: 899000, days: 365 },
   // Ber-scope: Booster membebaskan Omni + GPT Image (server yang menegakkan).
   { slug: 'unlimited_seedance_daily', label: 'Booster', price: 15000, days: 1 },
+  { slug: 'unlimited_daily', label: 'Harian', price: 7000, days: 1 },
 ]
 
 /** Paket dari server, atau katalog fallback kalau server belum mengirim. */

@@ -16,7 +16,7 @@ import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
 import jwt from 'jsonwebtoken'
-import { NEXABOT_PACKAGES, parseNexabotPricing } from '../shared/pricing.js'
+import { NEXABOT_PACKAGES, NEXABOT_SCOPED_SLUGS, parseNexabotPricing } from '../shared/pricing.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DB_PATH = path.join(__dirname, '..', 'data', 'test-nexabot-wallet.db')
@@ -25,6 +25,13 @@ for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: 
 process.env.ARKXMOTION_DB_PATH = DB_PATH
 const JWT_SECRET = 'test-secret-nexabot-wallet'
 process.env.JWT_SECRET = JWT_SECRET
+
+/** Varian semua-mode termurah — pesan "saldo kurang" wajib menyebutnya.
+ *  Dihitung dari katalog, bukan teks beku, supaya perubahan harga tidak
+ *  membuat test ikut salah (sekarang: Paket Harian Rp 7.000 / 1 hari). */
+const PAKET_TERMURAH = parseNexabotPricing({}).packages
+  .filter((p) => !NEXABOT_SCOPED_SLUGS.includes(p.slug))
+  .reduce((a, b) => (b.price < a.price ? b : a))
 
 const db = (await import('../server/db.js')).default as any
 const nexabotWalletRoutes = (await import('../server/routes/nexabotWallet.js')).default
@@ -282,7 +289,7 @@ test('POST /deduct: saldo kurang → 400 (tanpa memotong apa pun)', async () => 
   assert.equal(status, 400)
   assert.equal(body.required, 150)
   assert.match(body.error, /Saldo ARKX Nxbot tidak cukup/)
-  assert.match(body.error, /Paket Mingguan/, 'sebut varian termurah sebagai jalan keluar')
+  assert.match(body.error, new RegExp(`Paket ${PAKET_TERMURAH.label}`), 'sebut varian termurah sebagai jalan keluar')
   assert.equal(getBalance(), 100)
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM nexabot_usage').get().n, 0)
 })
@@ -493,7 +500,7 @@ test('pass Booster saja: /balance tidak mengaku Unlimited, dan music tidak ditaw
 
   const ditagih = await api('POST', '/api/nexabot/deduct', { token: userToken, body: { model: 'music' } })
   assert.equal(ditagih.status, 400)
-  assert.match(ditagih.body.error, /Paket Mingguan/, 'tawarkan varian semua mode termurah')
+  assert.match(ditagih.body.error, new RegExp(`Paket ${PAKET_TERMURAH.label}`), 'tawarkan varian semua mode termurah')
   assert.doesNotMatch(ditagih.body.error, /Booster/, 'Booster tidak menolong music — jangan ditawarkan')
 
   // Untuk keluarga Booster, justru paket itu jalan keluarnya.

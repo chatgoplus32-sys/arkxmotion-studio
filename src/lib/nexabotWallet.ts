@@ -44,6 +44,7 @@ export const NEXABOT_PACKAGE_FALLBACKS: NexabotPackage[] = [
   { slug: 'unlimited_monthly', label: 'Bulanan', price: 119000, days: 30 },
   { slug: 'unlimited_yearly', label: 'Tahunan', price: 899000, days: 365 },
   { slug: 'unlimited_seedance_daily', label: 'Booster', price: 15000, days: 1 },
+  { slug: 'unlimited_daily', label: 'Harian', price: 7000, days: 1 },
 ]
 
 /**
