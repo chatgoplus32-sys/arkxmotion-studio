@@ -2042,6 +2042,7 @@ db.exec(`
 const kolomMaamAccounts = db.prepare('PRAGMA table_info(maam_accounts)').all() as { name: string }[]
 if (!kolomMaamAccounts.some((c) => c.name === 'proxy_display')) {
   db.exec('ALTER TABLE maam_accounts ADD COLUMN proxy_display TEXT')
+}
 
 // ─── License System V1 (khusus MEMBER BARU — additive, terpisah) ───────────
 // Addendum proteksi existing: modul ini TIDAK mengubah tabel/kolom existing.

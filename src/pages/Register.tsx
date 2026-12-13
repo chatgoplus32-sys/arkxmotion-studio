@@ -158,7 +158,6 @@ export default function RegisterPage() {
     } catch {
       setQrRetrying(false)
       addToast('QRIS masih gagal disiapkan — coba lagi', 'error')
->>>>>>> 42779ba (feat(license): lisensi bulanan member baru via PayGateMe + VelianPay, existing dilindungi)
     }
   }
 
