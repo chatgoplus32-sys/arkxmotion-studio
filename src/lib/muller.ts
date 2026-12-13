@@ -38,6 +38,57 @@ export function normalizeMullerModels(data: any): MullerModel[] {
     .filter((m) => !!m.id)
 }
 
+/** Metadata satu mode dari GET /models (bentuk asli: modes[] berisi objek
+ *  {mode,label,prompt,images{min,max},video{required,min_seconds,max_seconds},
+ *  audio{required,max_seconds},variants[]}). */
+export interface MullerModeMeta {
+  mode: string
+  label: string
+  prompt: 'required' | 'optional' | 'not_used'
+  images: { min: number; max: number }
+  video: { required: boolean; minSeconds: number; maxSeconds: number }
+  audio: { required: boolean; maxSeconds: number }
+}
+
+export function mullerModes(m: MullerModel | null | undefined): MullerModeMeta[] {
+  const raw = m?.raw || {}
+  const arr = daftar(raw.modes ?? raw.mode)
+  return arr.map((x: any) => {
+    if (typeof x === 'string') {
+      return { mode: x, label: x, prompt: 'optional' as const, images: { min: 0, max: 0 }, video: { required: false, minSeconds: 0, maxSeconds: 0 }, audio: { required: false, maxSeconds: 0 } }
+    }
+    const o = x || {}
+    const mode = String(o.mode ?? o.id ?? o.value ?? o.name ?? '')
+    const img = o.images && typeof o.images === 'object' ? o.images : {}
+    const vid = o.video && typeof o.video === 'object' ? o.video : null
+    const aud = o.audio && typeof o.audio === 'object' ? o.audio : null
+    const promptRaw = String(o.prompt ?? 'optional')
+    return {
+      mode,
+      label: String(o.label ?? mode),
+      prompt: (promptRaw === 'required' || promptRaw === 'not_used' ? promptRaw : 'optional') as MullerModeMeta['prompt'],
+      images: { min: Number(img.min) || 0, max: Number(img.max) || 0 },
+      video: {
+        required: vid ? vid.required === true || Number(vid.min_seconds) > 0 : o.video === true,
+        minSeconds: vid ? Number(vid.min_seconds) || 0 : 0,
+        maxSeconds: vid ? Number(vid.max_seconds) || 0 : 0,
+      },
+      audio: {
+        required: aud ? aud.required === true || Number(aud.min_seconds) > 0 : o.audio === true,
+        maxSeconds: aud ? Number(aud.max_seconds) || 0 : 0,
+      },
+    }
+  }).filter((x) => !!x.mode)
+}
+
+/** Meta mode terpilih (atau default_mode model, atau mode pertama). */
+export function mullerModeMeta(m: MullerModel | null | undefined, mode?: string): MullerModeMeta | null {
+  const modes = mullerModes(m)
+  if (!modes.length) return null
+  const want = mode || String(m?.raw?.default_mode || '') || modes[0].mode
+  return modes.find((x) => x.mode === want) || modes[0]
+}
+
 /** Opsi pilihan model (mode/durasi/resolusi/aspect) bila disediakan upstream. */
 export function mullerModelMeta(m: MullerModel | null | undefined): {
   modes: string[]
@@ -50,7 +101,7 @@ export function mullerModelMeta(m: MullerModel | null | undefined): {
 } {
   const raw = m?.raw || {}
   const ambil = (v: unknown): string[] =>
-    daftar(v).map((x) => String(typeof x === 'object' && x ? (x.id ?? x.value ?? x.name ?? '') : x)).filter(Boolean)
+    daftar(v).map((x) => String(typeof x === 'object' && x ? (x.id ?? x.value ?? x.name ?? x.mode ?? '') : x)).filter(Boolean)
   const nums = (v: unknown): number[] =>
     daftar(v).map((x) => Number(typeof x === 'object' && x ? (x.duration ?? x.value ?? x.seconds) : x)).filter((n) => Number.isFinite(n) && n > 0)
   const batas = (v: any, medan: string[]) => {
@@ -61,19 +112,141 @@ export function mullerModelMeta(m: MullerModel | null | undefined): {
     }
     return { o, angka }
   }
+  const modeList = mullerModes(m)
   const img = batas(raw.images, ['min', 'max'])
   const vid = batas(raw.video, ['min_seconds', 'max_seconds'])
   const aud = batas(raw.audio, ['max_seconds'])
-  const wajibVideo = raw.video === true || Number(vid.o?.min_seconds) > 0 || vid.angka('min') > 0
-  const wajibAudio = raw.audio === true || Number(aud.o?.min_seconds) > 0 || aud.angka('min') > 0
+  const wajibVideoLama = raw.video === true || Number(vid.o?.min_seconds) > 0 || vid.angka('min') > 0
+  const wajibAudioLama = raw.audio === true || Number(aud.o?.min_seconds) > 0 || aud.angka('min') > 0
+  // Durasi gabungan: field lama + variants per mode (bentuk asli) + default_duration.
+  const durasiVariants: number[] = []
+  for (const md of daftar(raw.modes)) {
+    if (md && typeof md === 'object') {
+      for (const v of daftar(md.variants)) {
+        const d = Number((v as any)?.duration)
+        if (Number.isFinite(d) && d > 0) durasiVariants.push(d)
+      }
+    }
+  }
+  const defaultDurasi = Number(raw.default_duration)
   return {
-    modes: ambil(raw.modes ?? raw.mode),
-    durations: [...new Set(nums(raw.durations ?? raw.duration))],
+    modes: modeList.length ? modeList.map((x) => x.mode) : ambil(raw.modes ?? raw.mode),
+    durations: [...new Set([...nums(raw.durations ?? raw.duration), ...durasiVariants, ...(Number.isFinite(defaultDurasi) && defaultDurasi > 0 ? [defaultDurasi] : [])])],
     resolutions: ambil(raw.resolutions ?? raw.resolution),
-    aspects: ambil(raw.aspects ?? raw.aspect_ratio ?? raw.aspectRatios),
-    images: { min: img.angka('min') || 0, max: img.angka('max') || 0 },
-    video: { required: wajibVideo, maxSeconds: vid.angka('max') || 0 },
-    audio: { required: wajibAudio, maxSeconds: aud.angka('max') || 0 },
+    aspects: ambil(raw.aspect_ratios ?? raw.aspect_ratio ?? raw.aspects ?? raw.aspectRatios),
+    images: modeList.length ? modeList[0].images : { min: img.angka('min') || 0, max: img.angka('max') || 0 },
+    video: {
+      required: modeList.length ? modeList.some((x) => x.video.required) : wajibVideoLama,
+      maxSeconds: modeList.length ? Math.max(0, ...modeList.map((x) => x.video.maxSeconds)) : (vid.angka('max') || 0),
+    },
+    audio: {
+      required: modeList.length ? modeList.some((x) => x.audio.required) : wajibAudioLama,
+      maxSeconds: modeList.length ? Math.max(0, ...modeList.map((x) => x.audio.maxSeconds)) : (aud.angka('max') || 0),
+    },
+  }
+}
+
+export type MullerKategori = 'gambar' | 'video' | 'motion' | 'lipsync' | 'upscale-foto' | 'upscale-video' | 'face-swap'
+
+/**
+ * Kategori penempatan fitur Muller di ARKX (sesuai situs & katalog resmi):
+ * gambar → Edit Image, video → Image to Video, motion → Motion Control,
+ * lipsync → menu Lip Sync, upscale-* → halaman upscale/edit masing-masing.
+ */
+export function mullerKategori(m: MullerModel | null | undefined): MullerKategori {
+  const id = String(m?.id || '').toLowerCase()
+  const name = String(m?.name || m?.raw?.name || '').toLowerCase()
+  const kind = String(m?.kind || m?.raw?.kind || '').toLowerCase()
+  if (/lipsync|lip-sync|lip sync/.test(id) || /lipsync|lip-sync/.test(name)) return 'lipsync'
+  if (id.includes('upscaler')) return 'upscale-video'
+  if (kind === 'image' && id.startsWith('upscale')) return 'upscale-foto'
+  if (id === 'face-swap') return 'face-swap'
+  if (
+    id === 'muller-motion' || id.includes('motion-control') || id.startsWith('mc-') || id.startsWith('mc_')
+    || id.includes('mc-kling') || id.includes('kling-mc') || id.includes('betamotion')
+    || id.includes('motion-pro') || id.startsWith('wan-motion')
+  ) return 'motion'
+  if (kind === 'image') return 'gambar'
+  if (kind === 'video') return 'video'
+  const modes = mullerModes(m)
+  if (modes.some((x) => x.audio.required)) return 'lipsync'
+  if (modes.some((x) => x.video.required) && modes.every((x) => x.images.max <= 1)) return 'motion'
+  if (String(m?.raw?.billing || '') === 'per_image') return 'gambar'
+  return 'video'
+}
+
+/** Model sedang bisa diorder (status katalog bukan 'unavailable'). */
+export function mullerTersedia(m: MullerModel | null | undefined): boolean {
+  return String(m?.raw?.status || 'available') !== 'unavailable'
+}
+
+/** Harga variant termurah untuk label menu (0 bila tidak ada variant berharga). */
+export function mullerHargaMulai(m: MullerModel | null | undefined): number {
+  const raw = m?.raw || {}
+  let best = 0
+  for (const md of daftar(raw.modes)) {
+    if (!md || typeof md !== 'object') continue
+    for (const v of daftar(md.variants)) {
+      const harga = Number((v as any)?.price)
+      if (Number.isFinite(harga) && harga > 0 && ((v as any)?.available !== false)) {
+        if (!best || harga < best) best = harga
+      }
+    }
+  }
+  return best
+}
+
+/** Harga variant yang cocok dengan mode/durasi/resolusi (0 bila tidak ada). */
+export function mullerVariantPrice(
+  m: MullerModel | null | undefined,
+  mode?: string,
+  duration?: number,
+  resolution?: string,
+): number {
+  const raw = m?.raw || {}
+  let best = 0
+  for (const md of daftar(raw.modes)) {
+    if (!md || typeof md !== 'object') continue
+    if (mode && String(md.mode) !== mode) continue
+    for (const v of daftar(md.variants)) {
+      if ((v as any)?.available === false) continue
+      if (duration != null && Number((v as any)?.duration) !== Number(duration)) continue
+      if (resolution && String((v as any)?.resolution) !== resolution) continue
+      const harga = Number((v as any)?.price)
+      if (Number.isFinite(harga) && harga > 0 && (!best || harga < best)) best = harga
+    }
+  }
+  return best
+}
+
+/** Pilihan durasi/resolusi untuk satu mode (dari variants katalog). */
+export function mullerModeOptions(
+  m: MullerModel | null | undefined,
+  mode?: string,
+): { durations: number[]; resolutions: string[] } {
+  const raw = m?.raw || {}
+  const modes = daftar(raw.modes)
+  const kumpul = (list: any[]) => {
+    const durations = new Set<number>()
+    const resolutions = new Set<string>()
+    for (const md of list) {
+      if (!md || typeof md !== 'object') continue
+      for (const v of daftar(md.variants)) {
+        const d = Number((v as any)?.duration)
+        if (Number.isFinite(d) && d > 0) durations.add(d)
+        const r = String((v as any)?.resolution || '')
+        if (r) resolutions.add(r)
+      }
+    }
+    return { durations: [...durations].sort((a, b) => a - b), resolutions: [...resolutions] }
+  }
+  const target = modes.find((md) => String((md as any)?.mode) === (mode || String(raw.default_mode || ''))) || modes[0]
+  const own = target ? kumpul([target]) : { durations: [] as number[], resolutions: [] as string[] }
+  if (own.durations.length && own.resolutions.length) return own
+  const all = kumpul(modes)
+  return {
+    durations: own.durations.length ? own.durations : all.durations,
+    resolutions: own.resolutions.length ? own.resolutions : all.resolutions,
   }
 }
 
@@ -153,11 +326,11 @@ export function mullerCreateTask(key: string, body: Record<string, unknown>, cha
 }
 
 /** Saldo wallet ARKX Muller milik member (Rupiah/Kredit). */
-export async function mullerWallet(token: string): Promise<{ balance: number }> {
+export async function mullerWallet(token: string): Promise<{ balance: number; server_key?: { available: boolean; reason?: string } }> {
   const res = await fetch('/api/muller/balance', { headers: { Authorization: `Bearer ${token}` } })
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
-  return data as { balance: number }
+  return data as { balance: number; server_key?: { available: boolean; reason?: string } }
 }
 
 /** Potong wallet dari harga live Muller (mode/durasi/resolusi ikut). */
@@ -190,4 +363,65 @@ export function mullerTask(key: string, id: string): Promise<any> {
 
 export function mullerLedger(key: string): Promise<any> {
   return req<any>(key, '/ledger')
+}
+
+/** Poll satu task Muller sampai selesai/gagal (dipakai semua halaman fitur). */
+export async function pollMullerTask(
+  id: string,
+  opts?: { signal?: AbortSignal; onStatus?: (text: string, pct: number, raw: any) => void; intervalMs?: number; timeoutMs?: number },
+): Promise<{ url: string; raw: any }> {
+  const interval = opts?.intervalMs ?? 4000
+  const timeout = opts?.timeoutMs ?? 120 * 60_000
+  const mulai = Date.now()
+  for (;;) {
+    if (opts?.signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError')
+    let st: any = null
+    try {
+      st = await mullerTask('', id)
+    } catch (e: any) {
+      // Gangguan sesaat saat polling tidak boleh menggagalkan task yang berjalan.
+      if (Date.now() - mulai > timeout) throw e
+      opts?.onStatus?.(`Mengecek status… (${e?.message || 'jaringan'})`, 0, null)
+      await new Promise((r) => setTimeout(r, interval))
+      continue
+    }
+    const status = mullerStatus(st)
+    const d = st?.data ?? st
+    const pct = Number(d?.progress?.percent) || 0
+    opts?.onStatus?.(mullerProgress(st) || (status === 'processing' ? 'Diproses Muller…' : status), pct, st)
+    if (status === 'success') {
+      const url = mullerOutputUrl(st)
+      if (url) return { url, raw: st }
+    }
+    if (status === 'failed') {
+      const err: any = new Error(mullerError(st) || 'Task Muller gagal di server provider')
+      err.mullerRaw = st
+      throw err
+    }
+    if (Date.now() - mulai > timeout) throw new Error('Batas waktu pantau status habis — hasil bisa dicek di riwayat generate')
+    await new Promise((r) => setTimeout(r, interval))
+  }
+}
+
+/** Durasi media (detik) dari file lokal — untuk tarif per detik (motion/lipsync/upscale). */
+export function deteksiDurasiMedia(file: File): Promise<number | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file)
+    const el = document.createElement(file.type.startsWith('video') ? 'video' : 'audio') as HTMLMediaElement
+    const selesai = (v: number | null) => {
+      URL.revokeObjectURL(url)
+      resolve(v)
+    }
+    const timer = setTimeout(() => selesai(null), 10_000)
+    el.preload = 'metadata'
+    el.onloadedmetadata = () => {
+      clearTimeout(timer)
+      selesai(Number.isFinite(el.duration) ? el.duration : null)
+    }
+    el.onerror = () => {
+      clearTimeout(timer)
+      selesai(null)
+    }
+    el.src = url
+  })
 }

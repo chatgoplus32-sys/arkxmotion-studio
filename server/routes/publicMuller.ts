@@ -6,6 +6,7 @@
 // kunci, dan meneruskan status + body upstream apa adanya.
 import { Router, Request, Response } from 'express'
 import crypto from 'node:crypto'
+import db from '../db.js'
 import { decideCredential } from '../lib/providerRelay.js'
 import { noteChargeTicketJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
@@ -60,6 +61,21 @@ async function teruskan(
       if (usageId != null) {
         releaseChargeTicket('muller', usageId)
         autoRefundUsage('muller_usage', 'muller_balance', usageId)
+      }
+    }
+    // Task gagal terminal di upstream: kredit Muller direfund ke akun server,
+    // jadi tiket wallet member ikut dikembalikan (idempoten via status usage).
+    if (init.method === 'GET' && jalur.startsWith('/tasks/')) {
+      const stTask = String(data?.status ?? data?.data?.status ?? '').toLowerCase()
+      if (['failed', 'error', 'cancelled', 'canceled', 'timeout'].includes(stTask)) {
+        try {
+          const jid = decodeURIComponent(jalur.slice('/tasks/'.length))
+          const rowTiket = db.prepare("SELECT usage_id FROM provider_charge_ticket WHERE provider = 'muller' AND last_job_id = ?").get(jid) as { usage_id: number } | undefined
+          if (rowTiket) {
+            releaseChargeTicket('muller', rowTiket.usage_id)
+            autoRefundUsage('muller_usage', 'muller_balance', rowTiket.usage_id)
+          }
+        } catch { /* refund jalur lain tetap menangani */ }
       }
     }
     res.status(upstream.status)

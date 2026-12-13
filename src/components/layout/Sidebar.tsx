@@ -102,6 +102,7 @@ const audioNav: NavItem[] = [
   // AI Song Cover & H3 Music Avatar disembunyikan sementara: hanya RunningHub (KOID).
   { label: 'Voice Over', desc: 'Ubah teks menjadi suara narasi', href: '/generate/voice-over', icon: <Volume2 className="h-4 w-4" /> },
   { label: 'Clone Voice', desc: 'Duplikasi suaramu untuk dibaca AI', href: '/generate/clone-voice', icon: <Mic className="h-4 w-4" /> },
+  { label: 'Lip Sync', desc: 'Foto wajah berbicara mengikuti audio (ARKX Muller)', href: '/generate/lip-sync', icon: <Video className="h-4 w-4" /> },
   { label: 'Music Generator', desc: 'Buat musik dari deskripsi teks', href: '/generate/music-generator', icon: <Music className="h-4 w-4" /> },
   { label: 'AI Music Studio', desc: 'Studio musik AI lengkap', href: '/generate/music-studio', icon: <ListMusic className="h-4 w-4" /> },
   { label: 'Suno Music', desc: 'Musik & lagu dengan Suno', href: '/generate/suno-music', icon: <AudioWaveform className="h-4 w-4" /> },

@@ -74,6 +74,7 @@ export type GenerationPage =
   | 'clip-genius'
   | 'video-edit'
   | 'upscale-video'
+  | 'lip-sync'
   | 'arkx-health'
   | 'dracin'
   | 'affiliate-automation'
@@ -104,6 +105,7 @@ export const GENERATION_PAGE_KIND: Record<GenerationPage, GenerationKind> = {
   'video-edit': 'video',
   'clip-genius': 'video',
   'upscale-video': 'video',
+  'lip-sync': 'video',
   'arkx-health': 'video',
   dracin: 'video',
   'affiliate-automation': 'video',
@@ -138,6 +140,7 @@ export const GENERATION_PAGE_PATH: Record<GenerationPage, string> = {
   'clip-genius': '/tools/clip-genius',
   'video-edit': '/generate/video-edit',
   'upscale-video': '/generate/upscale-video',
+  'lip-sync': '/generate/lip-sync',
   'arkx-health': '/generate/arkx-health',
   dracin: '/generate/dracin',
   'affiliate-automation': '/generate/affiliate-automation',

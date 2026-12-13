@@ -34,6 +34,7 @@ import {
   fetchUniverseAiBalance, UniverseAiJobFailed, UniverseAiSubmitError, UniverseAiMonitoringInterrupted,
 } from '@/lib/universeai'
 import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet } from '@/lib/universeaiWallet'
+import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerModeMeta, mullerModeOptions, mullerHargaMulai, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, deteksiDurasiMedia, type MullerModel } from '@/lib/muller'
 import { UNIVERSEAI_MODELS, universeAiMotionCatalogEntries } from '../../shared/universeaiSpec'
 import { isServerKey } from '@/lib/providerServerKey'
 import { useLocalStorage } from '@/lib/useLocalStorage'
@@ -150,6 +151,7 @@ const PROVIDERS = {
     { key: 'dg:kling_3.0_mc_std', label: 'Kling MC 3.0 Standard · 720p · 30 dtk (ARKX Drghi)', cr: 1500 },
     { key: 'dg:kling_3.0_mc_pro', label: 'Kling MC 3.0 Pro · 1080p · 30 dtk (ARKX Drghi)', cr: 1500 },
   ] },
+  muller: { name: 'ARKX Muller', models: [{ key: 'mlr:muller-motion', label: 'Muller Motion (ARKX Muller)', cr: 250 }] },
   // ARKX Studio (UniverseAI): cr = harga Rupiah combo motion termurah model itu.
   universeai: { name: 'ARKX Studio', models: universeAiMotionCatalogEntries().map((e) => {
     const spec = UNIVERSEAI_MODELS[e.apiModel]
@@ -169,7 +171,7 @@ const PROVIDERS = {
 // RunningHub disembunyikan sementara karena provider-nya KOID; kode, saldo,
 // dan migrasi tetap utuh — kembalikan 'runninghub' ke daftar ini untuk
 // menampilkannya lagi.
-const MOTION_PROVIDER_IDS = ['dirghi', 'kie', 'seavi', 'posbot', 'universeai'] as const
+const MOTION_PROVIDER_IDS = ['dirghi', 'kie', 'seavi', 'posbot', 'universeai', 'muller'] as const
 type MotionProviderId = (typeof MOTION_PROVIDER_IDS)[number]
 
 const MOTION_PROVIDER_INFO: Record<MotionProviderId | 'runninghub', { name: string; tagline: string; note: string; recommended?: boolean }> = {
@@ -199,6 +201,11 @@ const MOTION_PROVIDER_INFO: Record<MotionProviderId | 'runninghub', { name: stri
     tagline: 'Bayar pakai saldo Rupiah ARKX Drghi',
     note: 'Server-managed — tanpa API key member. Top up saldo ARKX Drghi, lalu generate Motion Control Rp 1.500/generate dari foto karakter + video referensi. Job gagal terminal direfund; hasil dipakai apa adanya dari ARKX Drghi.',
   },
+  muller: {
+    name: 'ARKX Muller',
+    tagline: 'Bayar pakai saldo Rupiah ARKX Muller (harga live Muller)',
+    note: 'Server-managed — tanpa API key member. Top up saldo ARKX Muller, lalu gerakkan foto karakter mengikuti video referensi (Muller Motion per detik video acuan; Kling MC per video). Job gagal direfund otomatis.',
+  },
   universeai: {
     name: 'ARKX Studio',
     tagline: 'Bayar pakai saldo Rupiah ARKX Studio',
@@ -214,6 +221,7 @@ const MOTION_RECOMMENDED_MODEL: Record<MotionProviderId | 'runninghub', string> 
   kie: 'kie:kling-2.6-motion',
   dirghi: 'dg:kling_3.0_mc_std',
   universeai: 'ua:kling_mc_26_std:image-to-video',
+  muller: 'mlr:muller-motion',
 }
 
 // Aksi charge yang dipakai tiap key RunningHub di menu ini — harga efektifnya
@@ -284,7 +292,7 @@ function motionModelLabel(
     : 2500
   const price = providerId === 'seavi'
     ? `${model.cr} token`
-    : providerId === 'posbot' || providerId === 'dirghi' || providerId === 'universeai'
+    : providerId === 'posbot' || providerId === 'dirghi' || providerId === 'universeai' || providerId === 'muller'
       ? formatRp(model.cr)
       : (providerId as string) === 'runninghub'
         ? `${formatRp(rhPrice)}/generate`
@@ -385,6 +393,8 @@ export default function MotionPage() {
   const [dirghiServerReason, setDirghiServerReason] = useState<string | null>(null)
   const [universeAiBalance, setUniverseAiBalance] = useState<number | null>(null)
   const [universeAiServerReason, setUniverseAiServerReason] = useState<string | null>(null)
+  const [mullerBalance, setMullerBalance] = useState<number | null>(null)
+  const [mullerCatalog, setMullerCatalog] = useState<MullerModel[]>([])
 
   const { fetchMaintenance } = useProviderManager()
 
@@ -452,6 +462,18 @@ export default function MotionPage() {
   }, [provider, authToken])
 
   useEffect(() => {
+    if (provider !== 'muller') { setMullerBalance(null); return }
+    if (!authToken) return
+    let alive = true
+    mullerWallet(authToken).then((w) => { if (alive && w) setMullerBalance(w.balance) }).catch(() => {})
+    mullerModels('').then((d) => {
+      if (!alive) return
+      setMullerCatalog(normalizeMullerModels(d).filter((m) => mullerTersedia(m) && mullerKategori(m) === 'motion'))
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [provider, authToken])
+
+  useEffect(() => {
     fetchMaintenance()
     // Provider Emix dihapus 2026-12-08 — member yang tersimpan 'emix'
     // jatuh ke Kie (pengganti langsung), bukan ke ARKX Drghi. Nilai tersimpan
@@ -472,7 +494,7 @@ export default function MotionPage() {
       setModelKey(MOTION_RECOMMENDED_MODEL.dirghi)
       return
     }
-    if (!p.models.some((m) => m.key === modelKey)) {
+    if (!p.models.some((m) => m.key === modelKey) && provider !== 'muller') {
       setModelKey(MOTION_RECOMMENDED_MODEL[provider as MotionProviderId])
     }
   }, [fetchMaintenance, provider, modelKey, setProvider, setModelKey])
@@ -554,7 +576,10 @@ export default function MotionPage() {
     return () => { if (elapsedRef.current) clearInterval(elapsedRef.current) }
   }, [generating])
 
-  const currentProviderRaw = (MOTION_PROVIDER_IDS as readonly string[]).includes(provider) ? (PROVIDERS[provider as keyof typeof PROVIDERS] || PROVIDERS.dirghi) : PROVIDERS.dirghi
+  const currentProviderRawBase = (MOTION_PROVIDER_IDS as readonly string[]).includes(provider) ? (PROVIDERS[provider as keyof typeof PROVIDERS] || PROVIDERS.dirghi) : PROVIDERS.dirghi
+  const currentProviderRaw = provider === 'muller'
+    ? { name: 'ARKX Muller', models: mullerCatalog.map((m) => ({ key: `mlr:${m.id}`, label: m.name || m.id, cr: mullerHargaMulai(m) })) }
+    : currentProviderRawBase
   const currentProvider = { ...currentProviderRaw, models: withEffectivePrices(provider, currentProviderRaw.models) }
   const recommendedModelKey = MOTION_RECOMMENDED_MODEL[provider as MotionProviderId] || ''
   const currentModel = currentProvider.models.find((m) => m.key === modelKey) || currentProvider.models[0]
@@ -1104,6 +1129,129 @@ export default function MotionPage() {
         }
         const segar = await fetchDirghiWallet(authToken).catch(() => null)
         if (segar) { setDirghiBalance(segar.balance); setDirghiServerReason(segar.server_key?.reason || null) }
+        return
+      }
+
+      if (provider === 'muller') {
+        const mullerId = modelKey.replace(/^mlr:/, '')
+        const mObj = mullerCatalog.find((m) => m.id === mullerId)
+        if (!mObj) throw new Error('Model ARKX Muller tidak dikenal — muat ulang katalog dulu')
+        if (!authToken) throw new Error('Login dulu untuk memakai ARKX Muller (server-managed, tanpa API key member).')
+        const isPerSecond = String(mObj.raw.billing || '') === 'per_second'
+
+        const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
+        let uploadNo = 0
+        for (const slot of filledSlots) {
+          throwIfGenerationStopped(ephemeralTaskId)
+          uploadNo++
+          updateSlotStatus(slot.id, 'uploading img...')
+          const normImg = await normalizeImage(slot.image!, (msg) => addLog(`#${uploadNo} ${msg}`))
+          const imageUrl = await uploadToCatbox(normImg, 'image', (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading img...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          addLog(`#${uploadNo} ✅ Gambar ✓`, 'success')
+          updateSlotStatus(slot.id, 'uploading vid...')
+          const compVid = await compressVideo(slot.video!, 4, (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          const videoUrl = await uploadToCatbox(compVid, 'video', (msg, pct) => {
+            updateSlotStatus(slot.id, 'uploading vid...', pct != null ? `${msg} ${pct}%` : msg)
+            addLog(`#${uploadNo} ${msg}${pct != null ? ` ${pct}%` : ''}`)
+          })
+          addLog(`#${uploadNo} ✅ Video ✓`, 'success')
+          prepared.push({ slot, n: uploadNo, imageUrl, videoUrl })
+        }
+
+        let okCount = 0
+        let unresolvedCount = 0
+        for (const item of prepared) {
+          throwIfGenerationStopped(ephemeralTaskId)
+          const { slot, n, imageUrl, videoUrl } = item
+          let usageId: number | null = null
+          let taskCreated = false
+          try {
+            // Muller Motion ditagih per detik video acuan: mode dipilih dari
+            // panjang video (≤23 dtk → 23s, selebihnya 30s), durasi dibaca
+            // dari file lokal. Model MC lain flat per video (durasi variant).
+            let mode = mullerModeMeta(mObj)?.mode || undefined
+            let mediaSeconds: number | undefined
+            if (isPerSecond) {
+              const dtk = slot.video ? Math.floor((await deteksiDurasiMedia(slot.video)) ?? 0) : 0
+              if (dtk < 3) throw new Error('Durasi video referensi tidak terbaca / di bawah 3 detik untuk Muller Motion')
+              mediaSeconds = dtk
+              if (mObj.id === 'muller-motion') mode = dtk <= 23 ? '23s' : '30s'
+            }
+            const modeMeta = mullerModeMeta(mObj, mode)
+            const modeOpts = mullerModeOptions(mObj, mode)
+            const duration = !isPerSecond
+              ? (typeof mObj.raw.default_duration === 'number' ? mObj.raw.default_duration : modeOpts.durations[0])
+              : undefined
+            const resolution = typeof mObj.raw.default_resolution === 'string'
+              ? mObj.raw.default_resolution
+              : modeOpts.resolutions[0]
+            const body: Record<string, unknown> = { model: mObj.id, send_to_telegram: false, images: [imageUrl], video: videoUrl }
+            if (mode) body.mode = mode
+            if (modeMeta?.prompt !== 'not_used' && finalPrompt) body.prompt = finalPrompt
+            if (duration != null) body.duration = duration
+            if (resolution) body.resolution = resolution
+
+            const potong = await mullerDeduct(authToken, { model: mObj.id, mode, duration, resolution, mediaSeconds })
+            usageId = potong.usage_id
+            if (authRole !== 'admin') {
+              setMullerBalance(potong.balance)
+              addLog(`💰 #${n} ${formatRp(potong.deducted)} dipotong · sisa ${formatRp(potong.balance)}`, 'info')
+            } else {
+              addLog(`⚡ #${n} Admin mode — skip saldo`, 'info')
+            }
+            updateSlotStatus(slot.id, 'processing', 'Mengirim ke ARKX Muller...')
+            const data = await mullerCreateTask('', body, usageId)
+            const taskId = mullerTaskId(data)
+            if (!taskId) throw new Error('Muller tidak mengembalikan ID task')
+            taskCreated = true
+            addLog(`#${n} ✅ Job ARKX Muller dibuat ✓ ${taskId}`, 'success')
+            const { url } = await pollMullerTask(taskId, {
+              signal: registerGenerationController(ephemeralTaskId!),
+              timeoutMs: 120 * 60_000,
+              onStatus: (text, pct) => updateSlotStatus(slot.id, 'processing', `${text} ${Math.round(pct || 0)}%`),
+            })
+            updateSlotStatus(slot.id, 'done')
+            addLog(`#${n} ✅ Selesai ✓`, 'success')
+            okCount++
+            const rid = `muller-mc-${taskId}`
+            addResult({
+              id: rid, url, prompt: finalPrompt || '(motion control)', date: new Date().toISOString(),
+              page: 'motion', provider: 'muller', model: mObj.name || mObj.id,
+            })
+            persistResultToR2(rid, url)
+            setProgress(Math.round(((okCount + unresolvedCount) / prepared.length) * 100))
+          } catch (slotErr: any) {
+            const gagalTerminal = !!(slotErr as any)?.mullerRaw
+            if (usageId) await mullerRefund(authToken, usageId)
+            if (!taskCreated) {
+              updateSlotStatus(slot.id, 'error', slotErr?.message || 'Gagal')
+              addLog(`#${n} ❌ ${slotErr?.message || 'Gagal'}`, 'error')
+            } else if (gagalTerminal) {
+              // Task gagal terminal di provider — kredit direfund relay saat
+              // status gagal terdeteksi; tiket di atas sudah dicoba kembali.
+              updateSlotStatus(slot.id, 'error', slotErr?.message || 'Gagal di provider')
+              addLog(`#${n} ❌ Gagal di ARKX Muller: ${slotErr?.message || 'gagal'} (saldo direfund otomatis)`, 'error')
+            } else {
+              unresolvedCount++
+              updateSlotStatus(slot.id, 'error', 'Belum jelas — jangan generate ulang slot ini')
+              addLog(`#${n} ⚠️ ${slotErr?.message || 'Hasil ARKX Muller belum jelas'} — jangan generate ulang slot ini, hubungi admin bila saldo belum kembali.`, 'warn')
+            }
+          }
+        }
+        if (okCount > 0) successRef.current = true
+        addLog(okCount > 0 ? `Selesai — ${okCount} video${unresolvedCount ? ` · ${unresolvedCount} belum jelas` : ''}` : 'Tidak ada video yang berhasil', okCount > 0 ? 'success' : 'error')
+        if (logId) {
+          if (okCount > 0) logGenerationComplete(logId, { status: 'completed', duration_ms: Date.now() - startTime })
+          else logGenerationFailed(logId, unresolvedCount ? 'Job ARKX Muller belum jelas hasilnya' : 'Tidak ada video yang berhasil', Date.now() - startTime)
+        }
+        const segarMuller = await mullerWallet(authToken).catch(() => null)
+        if (segarMuller) setMullerBalance(segarMuller.balance)
         return
       }
 
