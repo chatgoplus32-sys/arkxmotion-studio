@@ -99,6 +99,30 @@ export async function precheckProviderBalance(
       return precheckDirghiBalance(minCredits, { authToken: opts.authToken, isAdmin: opts.isAdmin })
     case 'universeai':
       return precheckUniverseAiBalance(minCredits, { authToken: opts.authToken, isAdmin: opts.isAdmin })
+    case 'muller': {
+      // ARKX Muller server-managed: kuncinya milik operator (System Settings),
+      // bukan API key member di halaman Providers. Jangan salah arahkan user.
+      const keys = useProviderManager.getState().keys.muller || []
+      if (keys.some((k) => k.status !== 'invalid' && k.status !== 'expired')) return { ok: true }
+      if (opts.serverKey) return { ok: true }
+      if (opts.authToken) {
+        try {
+          const { mullerWallet } = await import('@/lib/muller')
+          const wallet = await mullerWallet(opts.authToken)
+          if (wallet?.server_key?.available) return { ok: true }
+          return {
+            ok: false,
+            balance: wallet?.balance ?? null,
+            error: wallet?.server_key?.reason
+              || 'Kunci server ARKX Muller belum diatur admin (System Settings → Kunci Server), atau saldo ARKX Muller habis. Top up dulu di halaman ARKX Muller.',
+          }
+        } catch {
+          // Wallet tak terbaca (jaringan) → biarkan alur generate memutuskan.
+          return { ok: true }
+        }
+      }
+      return { ok: false, error: 'Login dulu untuk memakai ARKX Muller (server-managed), atau tambahkan API key Muller di halaman Providers.' }
+    }
     case 'createpulse': {
       if (opts.isCpAdmin) return { ok: true }
       const balance = opts.cpBalance

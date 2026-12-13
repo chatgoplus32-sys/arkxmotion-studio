@@ -23,6 +23,8 @@ test('Image to Video: input per mode + validasi durasi + clamp payload', () => {
   // Durasi divalidasi dari metadata file
   assert.ok(s.includes('deteksiDurasiMedia(f)'), 'durasi media dideteksi dari file')
   assert.ok(s.includes('melebihi batas mode ini'), 'video/audio terlalu panjang ditolak dengan pesan jelas')
+  assert.ok(s.includes('terlalu pendek untuk mode ini'), 'video di bawah batas minimum ditolak')
+  assert.ok(s.includes("setMullerDuration('')") && s.includes("setMullerResolution('')"), 'durasi/resolusi di-reset saat ganti model')
   // Payload hanya media yang didukung
   assert.ok(s.includes('mullerBody.images = mullerImageUrls.slice(0, mullerModeSpec.images.max)'), 'payload foto di-clamp')
   assert.ok(s.includes('if (mullerVideoUrl && (mullerModeSpec.video.required'), 'payload video dijaga mode')

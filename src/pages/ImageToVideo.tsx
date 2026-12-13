@@ -888,6 +888,11 @@ export default function ImageToVideoPage() {
     setMullerVideo(null)
     setMullerAudio(null)
     setMullerMediaDurasi({})
+    // Durasi/resolusi/aspek milik model lama tidak boleh terbawa: variant
+    // model baru bisa berbeda dan harga akan salah.
+    setMullerDuration('')
+    setMullerResolution('')
+    setMullerAspect('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMuller, mullerObj?.id])
 
@@ -1550,7 +1555,7 @@ export default function ImageToVideoPage() {
       const lewatiPrecheck = provider === 'nexabot' && nbFreeForCurrentMode && nexabotServerReady
       if (!lewatiPrecheck) {
         const preOpts = {
-          serverKey: provider === 'nexabot' && nexabotServerReady,
+          serverKey: (provider === 'nexabot' && nexabotServerReady) || (provider === 'muller' && !!mullerSaldo?.server_key?.available),
           // RunningHub: tanpa key sendiri, precheck cek wallet (token master
           // server untuk member yang sudah top up / admin).
           authToken: authToken || undefined,
@@ -4327,7 +4332,7 @@ export default function ImageToVideoPage() {
                 {mullerModeSpec && (mullerModeSpec.video.required || mullerModeSpec.video.maxSeconds > 0) && (
                   <div className="mt-3">
                     <div className="text-[11px] text-muted-foreground mb-1.5">
-                      🎬 Video Referensi ({mullerModeSpec.video.required ? 'wajib 1' : `opsional${mullerModeSpec.video.maxSeconds ? `, maks ${mullerModeSpec.video.maxSeconds} dtk` : ''}`})
+                      🎬 Video Referensi ({mullerModeSpec.video.required ? 'wajib 1' : 'opsional'}{mullerModeSpec.video.maxSeconds ? `, maks ${mullerModeSpec.video.maxSeconds} dtk` : ''}{mullerModeSpec.video.minSeconds ? `, min ${mullerModeSpec.video.minSeconds} dtk` : ''})
                     </div>
                     {mullerVideo ? (
                       <div className="relative aspect-video rounded-2xl overflow-hidden border border-border">
@@ -4348,9 +4353,14 @@ export default function ImageToVideoPage() {
                             e.target.value = ''
                             if (!f) return
                             const maks = mullerModeSpec?.video.maxSeconds || 0
+                            const min = mullerModeSpec?.video.minSeconds || 0
                             const d = await deteksiDurasiMedia(f)
                             if (maks && d && d > maks + 0.5) {
                               addToast(`Video referensi ${Math.round(d)} dtk melebihi batas mode ini (maks ${maks} dtk)`, 'error')
+                              return
+                            }
+                            if (min && d && d + 0.5 < min) {
+                              addToast(`Video referensi ${Math.round(d)} dtk terlalu pendek untuk mode ini (min ${min} dtk)`, 'error')
                               return
                             }
                             setMullerVideo({ file: f, url: URL.createObjectURL(f) })
