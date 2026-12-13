@@ -334,7 +334,7 @@ export default function DashboardPage() {
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 right-[-14%] hidden h-full w-[48%] object-cover object-[62%_38%] opacity-20 sm:block"
         />
-        <div className="relative p-5 sm:p-7">
+        <div className="relative grid gap-4 p-5 sm:p-7 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-center lg:gap-6">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-[0.24em] text-primary">
@@ -348,9 +348,11 @@ export default function DashboardPage() {
             <p className="mt-2 max-w-md text-[13px] leading-relaxed text-muted-foreground">
               Mau lanjut proyek terakhir, atau bikin yang baru? Semua tools AI ada di satu tempat.
             </p>
+          </div>
 
+          <div className="min-w-0 space-y-2.5">
             {activity[0] && (
-              <button onClick={() => openActivity(activity[0])} className="group mt-4 flex w-full max-w-md items-center gap-3 rounded-2xl border border-border bg-background/50 p-3 text-left transition-all hover:border-primary/40 hover:bg-elevated">
+              <button onClick={() => openActivity(activity[0])} className="group flex w-full items-center gap-3 rounded-2xl border border-border bg-background/50 p-3 text-left transition-all hover:border-primary/40 hover:bg-elevated">
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl brand-gradient text-white icon-glow">
                   <Play className="h-4 w-4" fill="currentColor" />
                 </span>
@@ -362,7 +364,7 @@ export default function DashboardPage() {
               </button>
             )}
 
-            <div className="mt-4 flex flex-wrap items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <button onClick={() => navigate('/saldo')} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-border bg-elevated/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary px-4 text-[12px] font-semibold transition hover:border-primary/40 hover:bg-elevated">
                 <Coins className="h-4 w-4 text-warning" /> Saldo Layanan
               </button>
@@ -374,7 +376,7 @@ export default function DashboardPage() {
                   <Film className="h-4 w-4" /> ARKX AUTO Studio
                 </button>
               )}
-              <span className="ml-auto inline-flex items-center gap-2 text-[11px] font-semibold text-muted-foreground">
+              <span className="inline-flex w-full items-center gap-2 text-[11px] font-semibold text-muted-foreground">
                 <Shield className="h-3.5 w-3.5 text-success" /> {healthLoading && !healthSummary.checked ? 'Memeriksa status provider…' : healthSummary.down > 0 ? `${healthSummary.online} layanan siap dipakai · ${healthSummary.down} sedang bermasalah` : `${healthSummary.online} layanan siap dipakai`}
               </span>
             </div>
@@ -519,14 +521,14 @@ export default function DashboardPage() {
           </Card>
 
           {/* Detail penggunaan (statistik + status layanan) — default tertutup */}
-          <button type="button" onClick={() => setDetailOpen((v) => !v)} aria-expanded={detailOpen} className="flex min-h-[44px] w-full items-center gap-2 rounded-2xl border border-border bg-surface px-4 py-2.5 text-left transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <button type="button" onClick={() => setDetailOpen((v) => !v)} aria-expanded={detailOpen} aria-controls="detail-penggunaan" className={`flex min-h-[44px] w-full items-center gap-2 rounded-2xl border px-4 py-2.5 text-left transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${detailOpen ? 'border-primary/40 bg-elevated' : 'border-border bg-surface'}`}>
             <BarChart3 className="h-4 w-4 text-primary" />
             <span className="text-sm font-bold">Detail Penggunaan</span>
             <span className="text-[11px] text-muted-foreground">statistik generate & status layanan</span>
             <ChevronDown className={`ml-auto h-4 w-4 text-muted-foreground transition-transform ${detailOpen ? 'rotate-180' : ''}`} />
           </button>
           {detailOpen && (
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-5">
+          <div id="detail-penggunaan" className="grid grid-cols-1 gap-5 md:grid-cols-5">
             <Card variant="bordered" className="panel overflow-hidden bg-surface md:col-span-2">
               <CardHeader className="pb-2">
                 <CardTitle className="flex items-center gap-3">

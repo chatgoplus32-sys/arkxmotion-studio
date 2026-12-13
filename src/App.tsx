@@ -43,7 +43,8 @@ function MobileBottomNav() {
     { to: '/saldo', label: 'Saldo', icon: Wallet },
   ]
   return (
-    <nav aria-label="Navigasi bawah" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden">
+    <nav aria-label="Navigasi bawah" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border/80 bg-surface/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden">
+      <span className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" aria-hidden />
       {items.map((it) => {
         const active = pathname === it.to || pathname.startsWith(it.to + '/')
         return (
@@ -51,15 +52,19 @@ function MobileBottomNav() {
             key={it.to}
             to={it.to}
             aria-current={active ? 'page' : undefined}
-            className={cn('flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary', active ? 'text-primary' : 'text-muted-foreground')}
+            className={cn('group flex min-h-[56px] flex-col items-center justify-center gap-1 text-[10px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary', active ? 'text-primary' : 'text-muted-foreground hover:text-foreground')}
           >
-            <it.icon className="h-5 w-5" />
+            <span className={cn('grid h-7 w-12 place-items-center rounded-full transition-all duration-200', active ? 'bg-primary/15 shadow-[0_0_18px_-6px_rgba(34,167,240,0.85)]' : 'group-hover:bg-accent/60')}>
+              <it.icon className="h-[18px] w-[18px]" />
+            </span>
             {it.label}
           </Link>
         )
       })}
-      <button type="button" onClick={toggleMobileNav} aria-expanded={mobileNavOpen} aria-controls="main-sidebar" className={cn('flex min-h-[56px] flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary', mobileNavOpen ? 'text-primary' : 'text-muted-foreground')}>
-        <Menu className="h-5 w-5" />
+      <button type="button" onClick={toggleMobileNav} aria-expanded={mobileNavOpen} aria-controls="main-sidebar" className={cn('group flex min-h-[56px] flex-col items-center justify-center gap-1 text-[10px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary', mobileNavOpen ? 'text-primary' : 'text-muted-foreground hover:text-foreground')}>
+        <span className={cn('grid h-7 w-12 place-items-center rounded-full transition-all duration-200', mobileNavOpen ? 'bg-primary/15 shadow-[0_0_18px_-6px_rgba(34,167,240,0.85)]' : 'group-hover:bg-accent/60')}>
+          <Menu className="h-[18px] w-[18px]" />
+        </span>
         Menu
       </button>
     </nav>

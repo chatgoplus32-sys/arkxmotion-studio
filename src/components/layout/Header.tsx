@@ -23,6 +23,7 @@ export function Header({ title, section, subtitle, actions, collapsed, onToggleS
   return (
     <header className="glass-panel sticky top-0 z-30 h-16 shrink-0 border-b border-border/70 backdrop-blur-xl">
       <span className="brand-gradient absolute inset-x-0 top-0 h-px opacity-40" aria-hidden />
+      <span className="pointer-events-none absolute inset-x-0 -bottom-3 h-3 bg-gradient-to-b from-background/70 to-transparent" aria-hidden />
       <div className="mx-auto flex h-full w-full max-w-[1600px] items-center gap-2 px-3 sm:gap-3 sm:px-6 lg:px-8">
         <Button
           variant="ghost"
