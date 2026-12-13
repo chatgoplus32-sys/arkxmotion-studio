@@ -18,6 +18,8 @@ import {
   UniverseAiJobFailed, UniverseAiSubmitError, formatUniverseAiRupiah,
 } from '@/lib/universeai'
 import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, type UniverseAiWallet } from '@/lib/universeaiWallet'
+import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerModeMeta, mullerModeOptions, mullerVariantPrice, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
+import { formatRp } from '@/lib/payment'
 import { useProviderPricing } from '@/lib/effectivePricing'
 import { withTokenRotation, detectTokenError } from '@/lib/tokenRotation'
 import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '@/lib/generationLog'
@@ -49,7 +51,12 @@ export default function UpscaleVideoPage() {
   const [resultUrl, setResultUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [wallet, setWallet] = useState<PosbotWallet | null>(null)
-  const [providerTab, setProviderTab] = useState<'posbot' | 'universeai'>('posbot')
+  const [providerTab, setProviderTab] = useState<'posbot' | 'universeai' | 'muller'>('posbot')
+  const [mullerCatalog, setMullerCatalog] = useState<MullerModel[]>([])
+  const [mullerModelId, setMullerModelId] = useState('video-upscaler-v13')
+  const [mullerResolution, setMullerResolution] = useState('1080p')
+  const [mullerSaldo, setMullerSaldo] = useState<{ balance: number } | null>(null)
+  const mullerChargeRef = useRef<number | null>(null)
   const [uaResolution, setUaResolution] = useState('1080p')
   const [universeAiWallet, setUniverseAiWallet] = useState<UniverseAiWallet | null>(null)
   const uaChargeRef = useRef<{ batchId: string; usageId: number | null } | null>(null)
@@ -66,6 +73,12 @@ export default function UpscaleVideoPage() {
     if (!authToken) return
     fetchPosbotWallet(authToken).then((w) => { if (w) setWallet(w) }).catch(() => {})
     fetchUniverseAiWallet(authToken).then((w) => { if (w) setUniverseAiWallet(w) }).catch(() => {})
+    mullerWallet(authToken).then((w) => { if (w) setMullerSaldo(w) }).catch(() => {})
+    mullerModels('').then((d) => {
+      const list = normalizeMullerModels(d).filter((m) => mullerTersedia(m) && mullerKategori(m) === 'upscale-video')
+      setMullerCatalog(list)
+      setMullerModelId((prev) => (list.some((m) => m.id === prev) ? prev : list[0]?.id || prev))
+    }).catch(() => {})
   }, [authToken])
 
   const handleVideoSelect = (file: File) => {
@@ -74,8 +87,9 @@ export default function UpscaleVideoPage() {
     el.onloadedmetadata = () => {
       setVideoDuration(el.duration)
       URL.revokeObjectURL(url)
-      if (el.duration > 30) {
-        addToast(`⚠️ Video ${el.duration.toFixed(1)} detik melebihi batas 30 detik.`, 'warning')
+      const batasDetik = providerTab === 'muller' ? 60 : 30
+      if (el.duration > batasDetik) {
+        addToast(`⚠️ Video ${el.duration.toFixed(1)} detik melebihi batas ${batasDetik} detik.`, 'warning')
       }
     }
     el.onerror = () => URL.revokeObjectURL(url)
@@ -84,13 +98,20 @@ export default function UpscaleVideoPage() {
   }
 
   const isUa = providerTab === 'universeai'
+  const isMuller = providerTab === 'muller'
+  const mullerObj = mullerCatalog.find((m) => m.id === mullerModelId) || null
+  const mullerMode0 = mullerObj ? mullerModeMeta(mullerObj) : null
+  const mullerResOptions = mullerObj ? mullerModeOptions(mullerObj, mullerMode0?.mode).resolutions : []
+  const mullerRate = mullerObj ? mullerVariantPrice(mullerObj, mullerMode0?.mode, undefined, mullerResolution) : 0
+  const mullerDetik = videoDuration != null ? Math.max(1, Math.floor(videoDuration)) : 1
+  const mullerPriceNow = mullerRate > 0 ? mullerRate * mullerDetik : 0
   const uaParsed = isUa ? getUniverseAiParsed('ua:video_upscale:upscale') : null
   const uaCombo = uaParsed?.spec.prices.find((c) => c.resolution === uaResolution) ?? uaParsed?.spec.prices[0]
   const uaPriceNow = uaCombo?.price ?? 1800
-  const activePrice = isUa ? uaPriceNow : SPEC.price
-  const activeWallet = isUa ? universeAiWallet : wallet
+  const activePrice = isMuller ? mullerPriceNow : isUa ? uaPriceNow : SPEC.price
+  const activeWallet = isMuller ? mullerSaldo : isUa ? universeAiWallet : wallet
   const enough = isAdmin || !activeWallet || (activeWallet.balance ?? 0) >= activePrice
-  const videoOk = !!videoFile && (videoDuration == null || videoDuration <= 30) && videoFile.size <= MAX_VIDEO_MB * 1024 * 1024
+  const videoOk = !!videoFile && (videoDuration == null || videoDuration <= (isMuller ? 60 : 30)) && videoFile.size <= MAX_VIDEO_MB * 1024 * 1024
   const canRun = videoOk && !!authToken && !loading && enough
 
   const runUpscale = async () => {
@@ -102,8 +123,8 @@ export default function UpscaleVideoPage() {
       addToast('⚠️ Upload video dulu!', 'warning')
       return
     }
-    if (videoDuration != null && videoDuration > 30) {
-      addToast('⚠️ Video maksimal 30 detik.', 'warning')
+    if (videoDuration != null && videoDuration > (isMuller ? 60 : 30)) {
+      addToast(`⚠️ Video maksimal ${isMuller ? 60 : 30} detik.`, 'warning')
       return
     }
     if (videoFile.size > MAX_VIDEO_MB * 1024 * 1024) {
@@ -111,7 +132,9 @@ export default function UpscaleVideoPage() {
       return
     }
     if (!isAdmin && activeWallet && (activeWallet.balance ?? 0) < activePrice) {
-      const msg = isUa
+      const msg = isMuller
+        ? `Saldo ARKX Muller tidak cukup (${formatRp(activeWallet.balance ?? 0)}, butuh ~${formatRp(activePrice)}). Top up di halaman Top Up ARKX Muller.`
+        : isUa
         ? `Saldo ARKX Studio tidak cukup (${formatUniverseAiRupiah(activeWallet.balance ?? 0)}, butuh ${formatUniverseAiRupiah(activePrice)}). Top up di halaman Top Up ARKX Studio.`
         : `Saldo ARKX PSbot tidak cukup (${formatPosbotRupiah(activeWallet.balance ?? 0)}, butuh ${formatPosbotRupiah(activePrice)}). Top up di halaman Top Up ARKX PSbot.`
       addToast(`⚠️ ${msg}`, 'warning')
@@ -127,13 +150,15 @@ export default function UpscaleVideoPage() {
 
     const trackId = startGenerationTask({
       page: 'upscale-video',
-      model: isUa ? 'Upscale Video (ARKX Studio)' : SPEC.label,
+      model: isUa ? 'Upscale Video (ARKX Studio)' : isMuller ? 'Upscale Video (ARKX Muller)' : SPEC.label,
       prompt: 'Upscale Video',
-      provider: isUa ? 'universeai' : 'posbot',
+      provider: isUa ? 'universeai' : isMuller ? 'muller' : 'posbot',
     })
     const startTime = Date.now()
 
-    addLog(isUa
+    addLog(isMuller
+      ? `⏫ Upscale Video — ARKX Muller (~${formatRp(mullerPriceNow)} · ${mullerRate}/detik × ${mullerDetik} dtk) · ${mullerResolution}`
+      : isUa
       ? `⏫ Upscale Video — ARKX Studio (${formatUniverseAiRupiah(uaPriceNow)}) · ${uaResolution}`
       : `⏫ Upscale Video — ${SPEC.label} (${formatPosbotRupiah(SPEC.price)}) · fps ${fps}`, 'info')
 
@@ -166,6 +191,74 @@ export default function UpscaleVideoPage() {
       addLog(`❌ Upload gagal: ${e?.message || e}`, 'error')
       removeActiveTask(trackId)
       setLoading(false)
+      return
+    }
+
+    if (isMuller) {
+      // ── Jalur ARKX Muller: video terunggah → potong wallet harga live
+      // (per detik × durasi video) → submit+poll via relay kunci server.
+      if (!mullerObj) {
+        setError('Model Upscale ARKX Muller sedang tidak tersedia — coba provider lain.')
+        setTaskStatus('error')
+        removeActiveTask(trackId)
+        setLoading(false)
+        return
+      }
+      if (videoDuration == null) {
+        setError('Durasi video belum terbaca — tunggu sebentar, lalu coba lagi.')
+        setTaskStatus('error')
+        removeActiveTask(trackId)
+        setLoading(false)
+        return
+      }
+      const muLogId = await logGenerationStart({
+        page: 'upscale-video', provider: 'muller', model: mullerObj.id,
+        prompt: `Upscale Video ${mullerResolution}`, credits: 0, slot_count: 1,
+      })
+      let muUsageId: number | undefined
+      try {
+        const potong = await mullerDeduct(authToken, {
+          model: mullerObj.id, mode: mullerMode0?.mode, resolution: mullerResolution, mediaSeconds: mullerDetik,
+        })
+        muUsageId = potong.usage_id
+        mullerChargeRef.current = muUsageId
+        setMullerSaldo((w) => (w ? { ...w, balance: potong.balance } : w))
+        if (!isAdmin) addLog(`💰 ${formatRp(potong.deducted)} dipotong · sisa ${formatRp(potong.balance)}`, 'info')
+        setTaskStatus('running')
+        setStatusText('Submit ke ARKX Muller...')
+        const muBody: Record<string, unknown> = { model: mullerObj.id, video: videoUrl, resolution: mullerResolution, send_to_telegram: false }
+        if (mullerMode0?.mode) muBody.mode = mullerMode0.mode
+        const muData = await mullerCreateTask('', muBody, muUsageId)
+        const muTaskId = mullerTaskId(muData)
+        if (!muTaskId) throw new Error('Muller tidak mengembalikan ID task')
+        const { url } = await pollMullerTask(muTaskId, {
+          timeoutMs: 70 * 60_000,
+          onStatus: (text, pct) => setStatusText(`${text} ${Math.round(pct || 0)}%`),
+        })
+        setResultUrl(url)
+        setTaskStatus('success')
+        setStatusText('')
+        addLog(`✅ Selesai ✓ ${url.slice(0, 60)}...`, 'success')
+        addResult({
+          id: `upscale-video-muller-${muTaskId}`, url,
+          prompt: `Upscale Video ${mullerResolution}`,
+          date: new Date().toISOString(), page: 'upscale-video', kind: 'video',
+          provider: 'muller', model: 'Upscale Video (ARKX Muller)',
+        })
+        if (muLogId) logGenerationComplete(muLogId, { status: 'completed', result_url: url, duration_ms: Date.now() - startTime })
+        addToast('✅ Upscale Video ARKX Muller selesai!', 'success')
+      } catch (muErr: any) {
+        if (muUsageId) await mullerRefund(authToken, muUsageId)
+        setTaskStatus('error')
+        setError(muErr.message || 'Unknown error')
+        addLog(`❌ Gagal: ${muErr.message || muErr}`, 'error')
+        if (muLogId) logGenerationFailed(muLogId, muErr.message || 'Unknown error', Date.now() - startTime)
+        addToast(`❌ ${muErr.message || 'Upscale Video gagal'}`, 'error')
+      } finally {
+        mullerChargeRef.current = null
+        removeActiveTask(trackId)
+        setLoading(false)
+      }
       return
     }
 
@@ -363,7 +456,7 @@ export default function UpscaleVideoPage() {
     <PageContent>
       <PageHeader
         title="⏫ Upscale Video"
-        desc="Perbesar video otomatis hingga 4K — ARKX PSbot (pilih FPS) atau ARKX Studio (1080p/4K). Saldo dipotong per generate sesuai provider terpilih."
+        desc="Perbesar video otomatis hingga 4K — ARKX PSbot (pilih FPS), ARKX Studio (1080p/4K), atau ARKX Muller (per detik video, hingga 4K). Saldo dipotong sesuai provider terpilih."
       />
 
       <div className="flex flex-wrap gap-2 mb-6">
@@ -371,7 +464,7 @@ export default function UpscaleVideoPage() {
           '🔍 Auto 2x/4x Upscale',
           '🎥 Hingga 4K',
           '⏱️ Maks 30 Detik',
-          isUa ? `💠 ${formatUniverseAiRupiah(uaPriceNow)}/generate` : `💠 ${formatPosbotRupiah(SPEC.price)}/generate`,
+          isMuller ? `💠 ~${formatRp(mullerPriceNow)} (per detik)` : isUa ? `💠 ${formatUniverseAiRupiah(uaPriceNow)}/generate` : `💠 ${formatPosbotRupiah(SPEC.price)}/generate`,
         ].map((badge) => (
           <span key={badge} className="px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-medium">{badge}</span>
         ))}
@@ -384,7 +477,9 @@ export default function UpscaleVideoPage() {
       )}
       {authToken && !isAdmin && activeWallet && (activeWallet.balance ?? 0) < activePrice && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm">
-          {isUa ? (
+          {isMuller ? (
+            <>⚠️ Saldo ARKX Muller tidak cukup ({formatRp(activeWallet.balance ?? 0)}, butuh ~{formatRp(activePrice)}). Top up di halaman <strong>Top Up ARKX Muller</strong>.</>
+          ) : isUa ? (
             <>⚠️ Saldo ARKX Studio tidak cukup ({formatUniverseAiRupiah(activeWallet.balance ?? 0)}, butuh {formatUniverseAiRupiah(activePrice)}). Top up di halaman <strong>Top Up ARKX Studio</strong>.</>
           ) : (
             <>⚠️ Saldo ARKX PSbot tidak cukup ({formatPosbotRupiah(activeWallet.balance ?? 0)}, butuh {formatPosbotRupiah(activePrice)}). Top up di halaman <strong>Top Up ARKX PSbot</strong>.</>
@@ -401,6 +496,7 @@ export default function UpscaleVideoPage() {
               {([
                 { id: 'posbot' as const, label: 'ARKX PSbot' },
                 { id: 'universeai' as const, label: 'ARKX Studio' },
+                { id: 'muller' as const, label: 'ARKX Muller' },
               ]).map((t) => (
                 <button
                   key={t.id}
@@ -431,16 +527,58 @@ export default function UpscaleVideoPage() {
               <div onClick={() => videoInputRef.current?.click()} className="border-2 border-dashed border-border rounded-lg p-6 text-center cursor-pointer hover:border-primary/50 transition-colors">
                 <div className="flex justify-center text-muted-foreground mb-2"><ArrowUpFromLine className="h-8 w-8" /></div>
                 <div className="text-sm text-muted-foreground">Klik untuk upload video</div>
-                <div className="text-xs text-muted-foreground mt-1">MP4 / WEBM — maksimal 30 detik, {MAX_VIDEO_MB}MB</div>
+                <div className="text-xs text-muted-foreground mt-1">MP4 / WEBM — maksimal {isMuller ? 60 : 30} detik, {MAX_VIDEO_MB}MB</div>
               </div>
             )}
             <input ref={videoInputRef} type="file" accept="video/mp4,video/webm,video/*" className="hidden" onChange={(e) => e.target.files?.[0] && handleVideoSelect(e.target.files[0])} />
-            {videoDuration != null && videoDuration > 30 && (
-              <div className="mt-2 text-xs text-red-400">⚠️ Video {videoDuration.toFixed(1)} detik melebihi batas 30 detik.</div>
+            {videoDuration != null && videoDuration > (isMuller ? 60 : 30) && (
+              <div className="mt-2 text-xs text-red-400">⚠️ Video {videoDuration.toFixed(1)} detik melebihi batas {isMuller ? 60 : 30} detik.</div>
             )}
           </div>
 
-          {isUa ? (
+          {isMuller ? (
+            <div className="mb-4">
+              <Label className="mb-2 block">🎨 Model & Resolusi Output (ARKX Muller)</Label>
+              {mullerCatalog.length > 1 && (
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {mullerCatalog.map((m) => (
+                    <button
+                      key={m.id}
+                      onClick={() => setMullerModelId(m.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${mullerModelId === m.id ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}
+                    >
+                      {m.name || m.id}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {mullerObj ? (
+                <div className="grid grid-cols-3 gap-2">
+                  {mullerResOptions.map((r) => {
+                    const rate = mullerVariantPrice(mullerObj, mullerMode0?.mode, undefined, r)
+                    const selected = mullerResolution === r
+                    return (
+                      <button
+                        key={r}
+                        onClick={() => setMullerResolution(r)}
+                        className={`flex flex-col items-start px-3 py-2 rounded-lg text-left transition-colors ${selected ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}
+                      >
+                        <span className="text-sm font-semibold">{r}</span>
+                        <span className={`text-[10px] ${selected ? 'text-primary-foreground/80' : 'text-muted-foreground/70'}`}>
+                          {rate ? `${formatRp(rate)}/detik` : ''}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">Model Upscale ARKX Muller sedang tidak tersedia.</p>
+              )}
+              <p className="text-[11px] text-muted-foreground mt-2">
+                Ditagih per detik video ({mullerDetik} dtk terbaca) — saldo {formatRp(mullerSaldo?.balance ?? 0)}. Top up di <a href="/topup/muller" className="text-primary hover:underline">Top Up ARKX Muller</a>.
+              </p>
+            </div>
+          ) : isUa ? (
             <div className="mb-4">
               <Label className="mb-2 block">🎨 Resolusi Output</Label>
               <div className="grid grid-cols-2 gap-2">

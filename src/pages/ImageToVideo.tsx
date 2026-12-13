@@ -57,6 +57,7 @@ import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/se
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet, type PosbotWallet } from '@/lib/posbotWallet'
 import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet, type DirghiWallet } from '@/lib/dirghiWallet'
 import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, type UniverseAiWallet } from '@/lib/universeaiWallet'
+import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerModes, mullerModeMeta, mullerModelMeta, mullerModeOptions, mullerHargaMulai, mullerVariantPrice, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
 import { isServerKey } from '@/lib/providerServerKey'
 import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
@@ -72,7 +73,7 @@ import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadines
 const NEXABOT_DEFAULT_VOICE = 'Achernar'
 
 // Provider yang tampil di halaman Image to Video.
-const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi', 'universeai']
+const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi', 'universeai', 'muller']
 
 // Bahasa sehari-hari untuk pemilih provider — hindari istilah model/keys mentah.
 const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommended?: boolean }>> = {
@@ -159,6 +160,10 @@ export default function ImageToVideoPage() {
   const [dirghiServerReady, setDirghiServerReady] = useState(false)
   const [dirghiServerReason, setDirghiServerReason] = useState<string | null>(null)
   const [dirghiWallet, setDirghiWallet] = useState<DirghiWallet | null>(null)
+  // ARKX Muller (server-managed): katalog video live + wallet Rupiah (harga live Muller).
+  const [mullerSaldo, setMullerSaldo] = useState<{ balance: number; server_key?: { available: boolean; reason?: string } } | null>(null)
+  const [mullerCatalog, setMullerCatalog] = useState<MullerModel[]>([])
+  const mullerChargeRef = useRef<number | null>(null)
   const dirghiChargeRef = useRef<string | null>(null)
   const dirghiChargeIdRef = useRef<number | null>(null)
   const dirghiRecoveryRef = useRef<{ taskId: string; run: () => Promise<void>; fail: (error: Error) => Promise<void> } | null>(null)
@@ -204,6 +209,13 @@ export default function ImageToVideoPage() {
   // ARKX PSbot: mode aktif (t2v/i2v/sfv/f2f/r2v) untuk model yang mendukung >1 mode.
   const [posbotMode, setPosbotMode] = useState('')
   const [dirghiMode, setDirghiMode] = useState('')
+  const [mullerMode, setMullerMode] = useState('')
+  const [mullerDuration, setMullerDuration] = useState('')
+  const [mullerResolution, setMullerResolution] = useState('')
+  const [mullerAspect, setMullerAspect] = useState('')
+  const [mullerImages, setMullerImages] = useState<Array<{ file: File; url: string }>>([])
+  const [mullerVideo, setMullerVideo] = useState<{ file: File; url: string } | null>(null)
+  const [mullerAudio, setMullerAudio] = useState<{ file: File; url: string } | null>(null)
   const [tplIdx, setTplIdx] = useState(0)
   const [prompt, setPrompt] = useState('')
   const [results, setResults] = useState<string[]>(() => {
@@ -535,6 +547,9 @@ export default function ImageToVideoPage() {
   // `priceTick` memicu re-render begitu data /api/public/pricing masuk sehingga
   // angka di menu model ikut berubah tanpa reload.
   const models = useMemo(() => {
+    if (provider === 'muller') {
+      return mullerCatalog.map((m) => ({ value: m.id, label: m.name || m.id, cr: mullerHargaMulai(m), provider: 'muller' as ProviderId, apiModel: m.id, upstreamModel: undefined }))
+    }
     const base = PROVIDER_MODELS[provider] || []
     if (provider !== 'posbot' && provider !== 'seavi' && provider !== 'dirghi') return base
     return base.map((m) => {
@@ -544,7 +559,7 @@ export default function ImageToVideoPage() {
     })
     // priceTick memicu recompute dari cache terbaru
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provider, priceTick])
+  }, [provider, priceTick, mullerCatalog])
   const currentModel = models.find((m) => m.value === model) || models[0]
   // ARKX Nxbot Omni Flash 1.2 — 4 jenis mengikuti nexabot.id/video-generator:
   const isNb = provider === 'nexabot'
@@ -589,6 +604,13 @@ export default function ImageToVideoPage() {
   const universeAiAudioOptional = universeAiParsed?.mode.audio === 'optional'
   const universeAiAudioMax = universeAiAudioRequired || universeAiAudioOptional ? 1 : 0
   const universeAiVideoUrls = refFiles.flatMap((f, i) => f.type.startsWith('video/') ? [refUrls[i]] : [])
+  const isMuller = provider === 'muller'
+  const mullerObj = isMuller && currentModel ? mullerCatalog.find((m) => m.id === (currentModel.apiModel || model)) || null : null
+  const mullerModeSpec = mullerObj ? mullerModeMeta(mullerObj, mullerMode || undefined) : null
+  const mullerMetaAll = mullerObj ? mullerModelMeta(mullerObj) : null
+  const mullerModeOpts = mullerObj && mullerModeSpec ? mullerModeOptions(mullerObj, mullerModeSpec.mode) : { durations: [] as number[], resolutions: [] as string[] }
+  const mullerDurationEff = mullerDuration ? Number(mullerDuration) : (typeof mullerObj?.raw.default_duration === 'number' ? mullerObj.raw.default_duration : mullerModeOpts.durations[0])
+  const mullerResolutionEff = mullerResolution || (typeof mullerObj?.raw.default_resolution === 'string' ? mullerObj.raw.default_resolution : undefined) || mullerModeOpts.resolutions[0]
   const universeAiIsEdit = !!(universeAiParsed && universeAiParsed.spec.editMode === universeAiParsed.mode.value)
   const seaviImageMax = seaviSpec ? (seaviSpec.imageMode === 'none' ? 0 : seaviSpec.imageMode === 'single' ? 1 : seaviSpec.imageMax ?? 0) : 0
   const seaviVideoMode = seaviSpec ? seaviSpec.videoMode : 'none'
@@ -671,6 +693,7 @@ export default function ImageToVideoPage() {
     || (provider === 'posbot' && posbotServerReady)
     || (provider === 'dirghi' && dirghiServerReady)
     || (provider === 'universeai' && universeAiServerReady)
+    || (provider === 'muller' && !!mullerSaldo?.server_key?.available)
   // Kredensial ALL server-managed: UI tidak boleh memblokir hanya karena flag
   // wallet belum termuat/basi. Relay yang memutuskan kelayakan (saldo/admin)
   // dan mengembalikan pesan yang jelas bila kunci server belum diatur.
@@ -809,6 +832,7 @@ export default function ImageToVideoPage() {
       setUniverseAiServerReason(w?.server_key?.reason || null)
       if (w) setUniverseAiWallet(w)
     }).catch(() => {})
+    mullerWallet(authToken).then((w) => { if (w) setMullerSaldo(w) }).catch(() => {})
   }, [provider, authToken])
 
   useEffect(() => {
@@ -840,6 +864,26 @@ export default function ImageToVideoPage() {
       setUniverseAiServerReason(w.server_key?.reason || null)
     }).catch(() => {})
   }, [provider, authToken])
+
+  useEffect(() => {
+    if (provider !== 'muller' || !authToken) return
+    mullerModels('').then((d) => {
+      setMullerCatalog(normalizeMullerModels(d).filter((m) => mullerTersedia(m) && mullerKategori(m) === 'video'))
+    }).catch(() => {})
+    mullerWallet(authToken).then((w) => setMullerSaldo(w)).catch(() => {})
+  }, [provider, authToken])
+
+  // Ganti model Muller: mode/durasi/resolusi ikut default katalog, media dikosongkan.
+  useEffect(() => {
+    if (!isMuller || !mullerObj) return
+    const modes = mullerModes(mullerObj)
+    const want = typeof mullerObj.raw.default_mode === 'string' ? mullerObj.raw.default_mode : modes[0]?.mode || ''
+    setMullerMode((prev) => (modes.some((x) => x.mode === prev) ? prev : want))
+    setMullerImages([])
+    setMullerVideo(null)
+    setMullerAudio(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isMuller, mullerObj?.id])
 
   // Ukur durasi video referensi untuk harga mode edit HappyWAN (2× sumber).
   useEffect(() => {
@@ -1301,7 +1345,7 @@ export default function ImageToVideoPage() {
   }
 
   const validateGenerate = (): string | null => {
-    if (provider !== 'dirghi' && !(provider === 'universeai' && universeAiParsed && !universeAiParsed.mode.promptRequired) && !prompt.trim()) return 'Prompt harus diisi'
+    if (provider !== 'dirghi' && !(provider === 'universeai' && universeAiParsed && !universeAiParsed.mode.promptRequired) && !(provider === 'muller' && mullerModeSpec && mullerModeSpec.prompt !== 'required') && !prompt.trim()) return 'Prompt harus diisi'
     if (!hasActiveKey && !pakaiKunciServer && provider !== 'roboneo' && provider !== 'createpulse')
       return `Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider].name}`
     if (provider === 'createpulse' && !authToken) return 'Login dulu untuk memakai CreatePulse'
@@ -1389,6 +1433,19 @@ export default function ImageToVideoPage() {
       } catch (e: any) { return e?.message || 'Media input tidak sesuai model ARKX Studio' }
       if (user?.role !== 'admin' && universeAiWallet && universeAiWallet.balance < built.price) {
         return `Saldo ARKX Studio tidak cukup (${formatRp(universeAiWallet.balance)}, butuh ${formatRp(built.price)}). Top up di halaman Top Up ARKX Studio.`
+      }
+    }
+    if (provider === 'muller') {
+      if (!authToken) return 'Login dulu untuk memakai ARKX Muller (server-managed, tanpa API key member).'
+      if (!mullerObj || !mullerModeSpec) return 'Model ARKX Muller tidak dikenal — muat ulang katalog'
+      if (mullerModeSpec.prompt === 'required' && !prompt.trim()) return 'Prompt wajib diisi untuk model ini'
+      if (mullerImages.length < mullerModeSpec.images.min) return `Mode ${mullerModeSpec.label} butuh minimal ${mullerModeSpec.images.min} foto`
+      if (mullerModeSpec.images.max > 0 && mullerImages.length > mullerModeSpec.images.max) return `Mode ${mullerModeSpec.label} maksimal ${mullerModeSpec.images.max} foto`
+      if (mullerModeSpec.video.required && !mullerVideo) return 'Mode ini wajib video referensi'
+      if (mullerModeSpec.audio.required && !mullerAudio) return 'Mode ini wajib audio referensi'
+      const harga = mullerVariantPrice(mullerObj, mullerModeSpec.mode, mullerDurationEff, mullerResolutionEff)
+      if (user?.role !== 'admin' && harga > 0 && (mullerSaldo?.balance ?? 0) < harga) {
+        return `Saldo ARKX Muller tidak cukup (${formatRp(mullerSaldo?.balance ?? 0)}, butuh ~${formatRp(harga)}). Top up di halaman Top Up ARKX Muller.`
       }
     }
     if (provider === 'runninghub' && isRhSeedance26) {
@@ -2162,6 +2219,68 @@ export default function ImageToVideoPage() {
         setStatus((s) => ({ ...s, pct: 100, text: 'Selesai!' }))
         notifyGenerationComplete(currentModel?.label || model, 'ARKX Studio')
         if (logId) logGenerationComplete(logId, { status: 'completed', result_url: videoUrl, duration_ms: Date.now() - startTime })
+      } else if (provider === 'muller') {
+        if (!mullerObj || !mullerModeSpec) throw new Error('Model ARKX Muller tidak dikenal')
+        if (!authToken) throw new Error('Login dulu untuk memakai ARKX Muller')
+        addLog(`[1/3] 🖼️ Menyiapkan media ARKX Muller (${mullerModeSpec.label})...`, 'info', 'muller')
+        const mullerImageUrls: string[] = []
+        for (const it of mullerImages.slice(0, mullerModeSpec.images.max || mullerImages.length)) {
+          mullerImageUrls.push(await uploadToCatbox(it.file))
+          addLog(`[1/3] ✅ Foto terunggah ✓`, 'success', 'muller')
+        }
+        let mullerVideoUrl: string | undefined
+        if (mullerVideo) {
+          mullerVideoUrl = await uploadToCatbox(mullerVideo.file)
+          addLog(`[1/3] ✅ Video referensi terunggah ✓`, 'success', 'muller')
+        }
+        let mullerAudioUrl: string | undefined
+        if (mullerAudio) {
+          mullerAudioUrl = await uploadToCatbox(mullerAudio.file, 'audio')
+          addLog(`[1/3] ✅ Audio referensi terunggah ✓`, 'success', 'muller')
+        }
+        const mullerBody: Record<string, unknown> = { model: mullerObj.id, mode: mullerModeSpec.mode, send_to_telegram: false }
+        if (prompt.trim()) mullerBody.prompt = prompt.trim()
+        if (mullerImageUrls.length) mullerBody.images = mullerImageUrls
+        if (mullerVideoUrl) mullerBody.video = mullerVideoUrl
+        if (mullerAudioUrl) mullerBody.audio = mullerAudioUrl
+        if (mullerDurationEff != null) mullerBody.duration = mullerDurationEff
+        if (mullerResolutionEff) mullerBody.resolution = mullerResolutionEff
+        if (mullerAspect) mullerBody.aspect_ratio = mullerAspect
+
+        const potong = await mullerDeduct(authToken, {
+          model: mullerObj.id, mode: mullerModeSpec.mode,
+          duration: mullerDurationEff, resolution: mullerResolutionEff,
+        })
+        mullerChargeRef.current = potong.usage_id
+        if (user?.role !== 'admin') {
+          addLog(`[1/3] 💰 Saldo ARKX Muller terpotong ${formatRp(potong.deducted)} ✓ sisa ${formatRp(potong.balance)}`, 'success', 'muller')
+        } else {
+          addLog(`[1/3] ⚡ Admin mode — skip potongan saldo`, 'info', 'muller')
+        }
+        setMullerSaldo((w) => (w ? { ...w, balance: potong.balance } : w))
+
+        addLog(`[2/3] 🚀 Submit ${mullerObj.name || mullerObj.id}...`, 'info', 'muller')
+        const mullerData = await mullerCreateTask('', mullerBody, potong.usage_id)
+        const mullerTaskIdVal = mullerTaskId(mullerData)
+        if (!mullerTaskIdVal) throw new Error('Muller tidak mengembalikan ID task')
+        addLog(`[2/3] ✅ Job ARKX Muller dibuat ✓ ${mullerTaskIdVal}`, 'success', 'muller')
+        const { url: mullerUrl } = await pollMullerTask(mullerTaskIdVal, {
+          signal: registerGenerationController(ephemeralTaskId!),
+          timeoutMs: 120 * 60_000,
+          onStatus: (text, pct) => setStatus((s) => ({ ...s, pct: pct || s.pct, text: `[ARKX Muller] ${text}` })),
+        })
+        setResults((prev) => prev.includes(mullerUrl) ? prev : [mullerUrl, ...prev])
+        addResult({
+          id: `muller-${mullerTaskIdVal}`, url: mullerUrl, prompt: prompt.trim() || '(no prompt)', date: new Date().toISOString(),
+          page: 'image-to-video', provider: 'muller', model: mullerObj.name || mullerObj.id,
+          ratio: mullerAspect || ratio, duration: mullerDurationEff, credits: mullerVariantPrice(mullerObj, mullerModeSpec.mode, mullerDurationEff, mullerResolutionEff) || 0,
+        }, { notify: false })
+        persistResultToR2(`muller-${mullerTaskIdVal}`, mullerUrl)
+        refreshGallery()
+        successRef.current = true
+        setStatus((s) => ({ ...s, pct: 100, text: 'Selesai!' }))
+        notifyGenerationComplete(mullerObj.name || mullerObj.id, 'ARKX Muller')
+        if (logId) logGenerationComplete(logId, { status: 'completed', result_url: mullerUrl, duration_ms: Date.now() - startTime })
       } else if (provider === 'framia') {
         addLog(`[1/2] 🖼️ Preparing image...`, 'info', 'framia')
         let imageUrl: string | undefined
@@ -3700,6 +3819,16 @@ export default function ImageToVideoPage() {
             setUniverseAiWallet((w) => (w ? { ...w, balance: refunded } : w))
           }
         }
+        if (provider === 'muller' && mullerChargeRef.current && authToken && !isGenerationStopped(ephemeralTaskId)) {
+          const usageIdMuller = mullerChargeRef.current
+          mullerChargeRef.current = null
+          await mullerRefund(authToken, usageIdMuller)
+          const segarMuller = await mullerWallet(authToken).catch(() => null)
+          if (segarMuller) {
+            addLog(`💸 Saldo ARKX Muller dikembalikan ✓ sisa ${formatRp(segarMuller.balance)}`, 'warn', 'muller')
+            setMullerSaldo(segarMuller)
+          }
+        }
        addLog(`❌ Error: ${err.message}`, 'error', provider)
        addToast(`Video belum berhasil dibuat — ${err.message}. Coba lagi, atau hubungi admin bila terus berulang.`, 'error')
        if (logId) logGenerationFailed(logId, err.message, Date.now() - startTime)
@@ -3721,6 +3850,7 @@ export default function ImageToVideoPage() {
          dirghiChargeRef.current = null
          dirghiChargeIdRef.current = null
        }
+       mullerChargeRef.current = null
        // Saldo/status paket berubah setiap generate: baca ulang dari server
        // supaya panel tidak menampilkan angka lama.
        if (provider === 'nexabot' && authToken) {
@@ -3734,6 +3864,10 @@ export default function ImageToVideoPage() {
            setDirghiServerReady(!!segar.server_key?.available)
            setDirghiServerReason(segar.server_key?.reason || null)
          }
+       }
+       if (provider === 'muller' && authToken) {
+         const segarMuller = await mullerWallet(authToken).catch(() => null)
+         if (segarMuller) setMullerSaldo(segarMuller)
        }
       setCompressDialog(null)
       const wasGenerating = generatingRef.current
@@ -3785,9 +3919,9 @@ export default function ImageToVideoPage() {
       <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-violet-500/25 bg-violet-500/10 px-3 py-2.5">
         <span className="text-base" aria-hidden="true">🀄</span>
         <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
-          <b className="text-foreground">ARKX Muller</b> (Kling, Seedance, Wan, Veo, MiniMax, gambar & alat foto) bisa dipakai dari halamannya sendiri.
+          <b className="text-foreground">ARKX Muller</b> (Kling, Seedance, Wan, Veo, MiniMax) tinggal di halaman ini — gambarnya ada di <Link to="/generate/edit-image" className="font-medium text-primary hover:underline">Edit Image</Link>, gerak karakternya di <Link to="/generate/motion" className="font-medium text-primary hover:underline">Motion Control</Link>, dan lip-sync di menu <Link to="/generate/lip-sync" className="font-medium text-primary hover:underline">Lip Sync</Link>.
         </p>
-        <Link to="/generate/muller"><Button size="sm" variant="outline" className="min-h-[36px]">Buka ARKX Muller</Button></Link>
+        <Button size="sm" variant="outline" className="min-h-[36px]" onClick={() => setProvider('muller')}>Buka ARKX Muller</Button>
       </div>
 
       {/* Provider Selection */}
@@ -4086,6 +4220,157 @@ export default function ImageToVideoPage() {
                       </button>
                     )}
                   </div>
+                </div>
+              </Section>
+            ) : isMuller ? (
+              <Section
+                title="Media Input ARKX Muller"
+                sub={`${mullerModeSpec?.label || 'Video'} · ${mullerModeSpec ? (mullerModeSpec.images.max === 0 ? 'tanpa foto' : `${mullerModeSpec.images.min}-${mullerModeSpec.images.max} foto`) : ''}${mullerModeSpec?.video.required ? ' · video referensi wajib' : mullerModeSpec && mullerModeSpec.video.maxSeconds > 0 ? ' · video referensi opsional' : ''}${mullerModeSpec?.audio.required ? ' · audio referensi wajib' : mullerModeSpec && mullerModeSpec.audio.maxSeconds > 0 ? ' · audio referensi opsional' : ''} · harga live Muller per video`}
+              >
+                {mullerObj && mullerModes(mullerObj).length > 1 && (
+                  <div className="mb-3">
+                    <Label>Mode</Label>
+                    <Select
+                      value={mullerModeSpec?.mode || ''}
+                      onChange={(e) => { setMullerMode(e.target.value); setMullerDuration(''); setMullerResolution('') }}
+                      options={mullerModes(mullerObj).map((mm) => ({ value: mm.mode, label: mm.label }))}
+                    />
+                  </div>
+                )}
+                {(mullerModeOpts.durations.length > 1 || mullerModeOpts.resolutions.length > 0 || (mullerMetaAll?.aspects.length ?? 0) > 1) && (
+                  <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    {mullerModeOpts.durations.length > 1 && (
+                      <div>
+                        <Label>Durasi (detik)</Label>
+                        <Select
+                          value={String(mullerDurationEff ?? '')}
+                          onChange={(e) => setMullerDuration(e.target.value)}
+                          options={mullerModeOpts.durations.map((d) => ({ value: String(d), label: `${d} dtk · ~${formatRp(mullerVariantPrice(mullerObj, mullerModeSpec?.mode, d, mullerResolutionEff))}` }))}
+                        />
+                      </div>
+                    )}
+                    {mullerModeOpts.resolutions.length > 0 && (
+                      <div>
+                        <Label>Resolusi</Label>
+                        <Select
+                          value={mullerResolutionEff || ''}
+                          onChange={(e) => setMullerResolution(e.target.value)}
+                          options={mullerModeOpts.resolutions.map((r) => ({ value: r, label: r }))}
+                        />
+                      </div>
+                    )}
+                    {(mullerMetaAll?.aspects.length ?? 0) > 1 && (
+                      <div>
+                        <Label>Aspek Rasio</Label>
+                        <Select
+                          value={mullerAspect}
+                          onChange={(e) => setMullerAspect(e.target.value)}
+                          options={[{ value: '', label: 'Default model' }, ...(mullerMetaAll?.aspects || []).map((a) => ({ value: a, label: a }))]}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+                {mullerModeSpec && mullerModeSpec.images.max > 0 ? (
+                  <div>
+                    <div className="text-[11px] text-muted-foreground mb-1.5">
+                      🖼️ Foto ({mullerModeSpec.images.min}-{mullerModeSpec.images.max}{mullerModeSpec.images.min > 0 ? ', wajib' : ', opsional'})
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {mullerImages.map((it, i) => (
+                        <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-border">
+                          <img src={it.url} alt={`foto ${i + 1}`} className="w-full h-full object-cover" />
+                          <button type="button" onClick={() => setMullerImages((prev) => prev.filter((_, x) => x !== i))} aria-label="Hapus foto" className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
+                        </div>
+                      ))}
+                      {mullerImages.length < mullerModeSpec.images.max && (
+                        <label className="aspect-square rounded-xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition cursor-pointer text-center px-2">
+                          <div>
+                            <div className="text-2xl">➕</div>
+                            <div className="text-[10px] mt-0.5">Tambah ({mullerImages.length}/{mullerModeSpec.images.max})</div>
+                          </div>
+                          <input
+                            type="file" accept="image/*" multiple={mullerModeSpec.images.max > 1} hidden
+                            onChange={(e) => {
+                              const fs = Array.from(e.target.files || [])
+                              setMullerImages((prev) => [...prev, ...fs.map((file) => ({ file, url: URL.createObjectURL(file) }))].slice(0, mullerModeSpec.images.max))
+                              e.target.value = ''
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                    {mullerImages.length === 0 && (
+                      <p className="text-[11px] text-muted-foreground mt-1.5">Tap kotak + untuk upload foto{mullerModeSpec.images.min > 0 ? ' (wajib)' : ''} — JPG / PNG / WEBP.</p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="aspect-[9/16] rounded-2xl border border-dashed border-border/60 bg-card/20 grid place-items-center text-center px-4">
+                    <div><div className="text-3xl">✍️</div><div className="text-sm mt-1 text-muted-foreground">Mode ini tanpa foto — teks saja</div></div>
+                  </div>
+                )}
+                {mullerModeSpec && (mullerModeSpec.video.required || mullerModeSpec.video.maxSeconds > 0) && (
+                  <div className="mt-3">
+                    <div className="text-[11px] text-muted-foreground mb-1.5">
+                      🎬 Video Referensi ({mullerModeSpec.video.required ? 'wajib 1' : `opsional${mullerModeSpec.video.maxSeconds ? `, maks ${mullerModeSpec.video.maxSeconds} dtk` : ''}`})
+                    </div>
+                    {mullerVideo ? (
+                      <div className="relative aspect-video rounded-2xl overflow-hidden border border-border">
+                        <video src={mullerVideo.url} className="w-full h-full object-cover" controls />
+                        <button type="button" onClick={() => setMullerVideo(null)} aria-label="Hapus video" className="absolute top-2 right-2 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
+                      </div>
+                    ) : (
+                      <label className="w-full aspect-video rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4 cursor-pointer">
+                        <div>
+                          <div className="text-3xl">🎬</div>
+                          <div className="text-sm mt-1">Tap untuk upload <b>video referensi</b></div>
+                          <div className="text-[11px] text-muted-foreground">MP4 / WEBM / MOV — gerakan & gaya ikut video ini</div>
+                        </div>
+                        <input
+                          type="file" accept="video/*" hidden
+                          onChange={(e) => {
+                            const f = e.target.files?.[0]
+                            if (f) setMullerVideo({ file: f, url: URL.createObjectURL(f) })
+                            e.target.value = ''
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                )}
+                {mullerModeSpec && (mullerModeSpec.audio.required || mullerModeSpec.audio.maxSeconds > 0) && (
+                  <div className="mt-3">
+                    <div className="text-[11px] text-muted-foreground mb-1.5">
+                      🎵 Audio Referensi ({mullerModeSpec.audio.required ? 'wajib 1' : `opsional${mullerModeSpec.audio.maxSeconds ? `, maks ${mullerModeSpec.audio.maxSeconds} dtk` : ''}`})
+                    </div>
+                    {mullerAudio ? (
+                      <div className="relative rounded-2xl border border-border bg-card/40 px-3 py-2.5">
+                        <div className="text-xs truncate pr-10">{mullerAudio.file.name}</div>
+                        <audio src={mullerAudio.url} controls className="w-full mt-1.5" />
+                        <button type="button" onClick={() => setMullerAudio(null)} aria-label="Hapus audio" className="absolute top-2 right-2 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
+                      </div>
+                    ) : (
+                      <label className="w-full rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4 py-5 cursor-pointer">
+                        <div>
+                          <div className="text-2xl">🎵</div>
+                          <div className="text-sm mt-1">Tap untuk upload <b>audio referensi</b></div>
+                          <div className="text-[11px] text-muted-foreground">MP3 / WAV — suara/irama ikut audio ini (Seedance)</div>
+                        </div>
+                        <input
+                          type="file" accept="audio/*" hidden
+                          onChange={(e) => {
+                            const f = e.target.files?.[0]
+                            if (f) setMullerAudio({ file: f, url: URL.createObjectURL(f) })
+                            e.target.value = ''
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                )}
+                <div className="mt-3 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span>Saldo ARKX Muller: <b className="text-foreground">{formatRp(mullerSaldo?.balance ?? 0)}</b> · harga final dari katalog live Muller</span>
+                  <Link to="/topup/muller" className="font-medium text-primary hover: underline">Top Up ARKX Muller →</Link>
                 </div>
               </Section>
             ) : isDirghi ? (
@@ -4668,6 +4953,7 @@ export default function ImageToVideoPage() {
                       </div>
                     )}
                   </div>
+                  {!isMuller && (
                   <div>
                     <Label>Aspek Rasio {isVeoI2V && <span className="text-[10px] text-primary font-normal ml-1">(16:9 only)</span>}</Label>
                     <Select
@@ -4677,6 +4963,8 @@ export default function ImageToVideoPage() {
                       disabled={isVeoI2V}
                     />
                   </div>
+                  )}
+                  {!isMuller && (
                   <div>
                     <Label>{isNb ? 'Resolusi' : 'Durasi'}</Label>
                     <Select
@@ -4685,6 +4973,7 @@ export default function ImageToVideoPage() {
                       options={qualityOptions.map((q) => ({ value: q.value, label: q.label }))}
                     />
                   </div>
+                  )}
                   <div>
                     <Label>Template Prompt</Label>
                     <div className="flex gap-2">

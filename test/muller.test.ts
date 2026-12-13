@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
-const { normalizeMullerModels, mullerModelMeta, mullerTaskId, mullerOutputUrl, mullerStatus } = await import('../src/lib/muller.js')
+const { normalizeMullerModels, mullerModelMeta, mullerModes, mullerModeMeta, mullerKategori, mullerTersedia, mullerHargaMulai, mullerTaskId, mullerOutputUrl, mullerStatus } = await import('../src/lib/muller.js')
 
 test('normalisasi /models: array polos, dibungkus models/data, string, buang kosong', () => {
   assert.deepEqual(normalizeMullerModels([{ id: 'kling-4-0', name: 'Kling 4.0', kind: 'video' }, 'wan-3-0', {}]).map((m) => m.id), ['kling-4-0', 'wan-3-0'])
@@ -27,6 +27,57 @@ test('meta model: mode/durasi/resolusi/aspek dari berbagai bentuk', () => {
   assert.deepEqual(meta.resolutions, ['720p', '1080p'])
   assert.deepEqual(meta.aspects, ['9:16', '16:9'])
   assert.deepEqual(mullerModelMeta(null), { modes: [], durations: [], resolutions: [], aspects: [], images: { min: 0, max: 0 }, video: { required: false, maxSeconds: 0 }, audio: { required: false, maxSeconds: 0 } })
+})
+
+test('bentuk asli /models: modes[].mode, aspect_ratios, variants, syarat per mode', () => {
+  const kling = normalizeMullerModels([{
+    id: 'kling-4-0', name: 'Kling 4.0', kind: 'video', status: 'available', billing: 'per_video',
+    aspect_ratios: ['16:9', '9:16', '1:1'], resolutions: ['720p', '1080p'], default_resolution: '720p',
+    default_duration: 5, default_mode: 't2v',
+      modes: [
+        { mode: 't2v', label: 'Teks ke Video', prompt: 'optional', images: { min: 0, max: 10 }, variants: [{ available: true, price: 15379, duration: 5, resolution: '720p' }, { available: true, price: 92372, duration: 30, resolution: '720p' }] },
+        { mode: 'r2v', label: 'Referensi Multi', prompt: 'optional', images: { min: 0, max: 10 }, video: { required: false, max_seconds: 15 }, variants: [{ available: true, price: 15379, duration: 5, resolution: '720p' }] },
+        { mode: 'v2v', label: 'Video ke Video', prompt: 'optional', images: { min: 1, max: 9 }, video: { required: true, max_seconds: 15 }, variants: [{ available: true, price: 4047, duration: 5, resolution: '480p' }] },
+      ],
+  }])[0]
+  const meta = mullerModelMeta(kling as any)
+  assert.deepEqual(meta.modes, ['t2v', 'r2v', 'v2v'])
+  assert.deepEqual(meta.durations, [5, 30])
+  assert.deepEqual(meta.resolutions, ['720p', '1080p'])
+  assert.deepEqual(meta.aspects, ['16:9', '9:16', '1:1'])
+  assert.equal(meta.video.required, true)
+  assert.equal(meta.video.maxSeconds, 15)
+  assert.deepEqual(mullerModes(kling as any).map((m) => m.mode), ['t2v', 'r2v', 'v2v'])
+  assert.equal(mullerModeMeta(kling as any, 'r2v')?.video.required, false)
+  assert.equal(mullerModeMeta(kling as any, 'r2v')?.video.maxSeconds, 15)
+  assert.equal(mullerModeMeta(kling as any, 'v2v')?.video.required, true)
+  assert.equal(mullerModeMeta(kling as any)?.mode, 't2v')
+  assert.equal(mullerHargaMulai(kling as any), 4047)
+  assert.equal(mullerTersedia(kling as any), true)
+  assert.equal(mullerTersedia({ id: 'x', raw: { status: 'unavailable' } } as any), false)
+})
+
+test('kategori penempatan: gambar/video/motion/lipsync/upscale/face-swap', () => {
+  const kat = (id: string, kind?: string, name?: string) => mullerKategori({ id, name: name || id, kind, raw: { kind, name: name || id } } as any)
+  assert.equal(kat('nano-banana-pro', 'image'), 'gambar')
+  assert.equal(kat('gpt-image-2-6-flare', 'image'), 'gambar')
+  assert.equal(kat('seedream-5-pro', 'image'), 'gambar')
+  assert.equal(kat('grok-image-2', 'image'), 'gambar')
+  assert.equal(kat('upscale-hd', 'image'), 'upscale-foto')
+  assert.equal(kat('upscale-pro-ultra', 'image'), 'upscale-foto')
+  assert.equal(kat('face-swap', 'image'), 'face-swap')
+  assert.equal(kat('kling-4-0', 'video'), 'video')
+  assert.equal(kat('seedance-2-5', 'video'), 'video')
+  assert.equal(kat('wan-3-0', 'video'), 'video')
+  assert.equal(kat('veo-3-1-lite-v7', 'video'), 'video')
+  assert.equal(kat('muller-motion'), 'motion')
+  assert.equal(kat('mc-kling-2-6-pro-r3', 'video'), 'motion')
+  assert.equal(kat('kling-mc-2-6-std-v8', 'video'), 'motion')
+  assert.equal(kat('wan-motion-15s-v11', 'video'), 'motion')
+  assert.equal(kat('lipsync-hd'), 'lipsync')
+  assert.equal(kat('muller-lipsync'), 'lipsync')
+  assert.equal(kat('minimax-lipsync-pro-30s-v5', 'video'), 'lipsync')
+  assert.equal(kat('video-upscaler-v13', 'video'), 'upscale-video')
 })
 
 test('ID task, URL hasil, dan status dari bentuk respons Muller', () => {
@@ -57,7 +108,10 @@ test('segel: relay tetap ke host Muller, kunci server lewat providerMasterKey + 
   assert.match(fs.readFileSync('server/lib/providerMasterKey.ts', 'utf8'), /muller_master_api_key/)
   // Bukan menu sidebar: diakses dari kartu provider di Image to Video.
   const sidebar = fs.readFileSync('src/components/layout/Sidebar.tsx', 'utf8')
-  assert.ok(!sidebar.includes("'/generate/muller'"), 'Muller tidak boleh jadi menu sidebar sendiri')
+  assert.ok(!sidebar.includes("'/generate/muller'"), 'halaman campur Muller tidak boleh jadi menu sidebar sendiri')
+  assert.ok(sidebar.includes("'/generate/lip-sync'"), 'menu Lip Sync harus ada di sidebar')
+  assert.ok(!fs.existsSync('src/pages/MullerStudio.tsx'), 'halaman campur MullerStudio sudah dihapus — fitur tersebar ke halaman kanonis')
   const i2v = fs.readFileSync('src/pages/ImageToVideo.tsx', 'utf8')
-  assert.ok(i2v.includes("to=\"/generate/muller\""), 'kartu Muller harus ada di Image to Video')
+  assert.ok(i2v.includes("setProvider('muller')"), 'kartu Muller memilih provider di Image to Video')
+  assert.ok(!i2v.includes('to="/generate/muller"'), 'halaman campur lama tidak boleh dirujuk lagi')
 })

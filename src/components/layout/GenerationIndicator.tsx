@@ -38,6 +38,7 @@ const PAGE_META: Record<ActiveTask['page'], { href: string; label: string; icon:
   'clip-genius': { href: '/tools/clip-genius', label: 'Clip Genius', icon: Layers },
   'video-edit': { href: '/generate/video-edit', label: 'ARKX AUTO Studio', icon: Clapperboard },
   'upscale-video': { href: '/generate/upscale-video', label: 'Upscale Video', icon: Clapperboard },
+  'lip-sync': { href: '/generate/lip-sync', label: 'Lip Sync', icon: Mic },
   'arkx-health': { href: '/generate/arkx-health', label: 'ARKX Animasi', icon: Film },
   dracin: { href: '/generate/dracin', label: 'Drama Cina', icon: Film },
   'affiliate-automation': { href: '/generate/affiliate-automation', label: 'ARKX Affiliate Automation', icon: Film },

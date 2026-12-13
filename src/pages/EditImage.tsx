@@ -22,12 +22,13 @@ import {
   UniverseAiJobFailed, UniverseAiSubmitError, formatUniverseAiRupiah, universeAiCatalogEntriesByKind,
 } from '@/lib/universeai'
 import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, type UniverseAiWallet } from '@/lib/universeaiWallet'
+import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerModeMeta, mullerModelMeta, mullerHargaMulai, mullerVariantPrice, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
 import { normalizeImage } from '@/lib/roboneo'
 import { addBgLog, getLogs, addResult, removeResult, persistResultToR2, clearLogs as clearBgLogs, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
 import { startBackgroundPolling } from '@/lib/backgroundPolling'
 import { loadVideoBlob } from '@/lib/videoStorage'
 
-type EditProvider = 'riverside' | 'nexabot' | 'runninghub' | 'seavi' | 'freebeat' | 'kie' | 'universeai'
+type EditProvider = 'riverside' | 'nexabot' | 'runninghub' | 'seavi' | 'freebeat' | 'kie' | 'universeai' | 'muller'
 
 const SEAVI_IMAGE_UI_MODELS = [
   { value: 'sv:gpt_image_2_server15', label: 'GPT Image 2 · S15 (ARKX SV labs)', cr: 1, apiModel: 'gpt_image_2_server15' },
@@ -48,6 +49,7 @@ const PROVIDER_OPTIONS: Array<{ value: EditProvider; label: string; icon: string
   // tetap tampil di sini karena alur server-key-nya sudah ada.
   { value: 'kie', label: 'Kie AI (Seedream 5.0)', icon: '✨' },
   { value: 'universeai', label: 'ARKX Studio', icon: '🌌' },
+  { value: 'muller', label: 'ARKX Muller', icon: '🎬' },
 ].filter(o => ([...SERVER_MANAGED_PROVIDERS, 'kie'] as readonly string[]).includes(o.value)) as Array<{ value: EditProvider; label: string; icon: string }>
 
 interface ImageModelOption {
@@ -150,6 +152,8 @@ const ALL_MODELS: Record<EditProvider, ImageModelOption[]> = {
   freebeat: FREEBEAT_UI_MODELS,
   kie: KIE_IMAGE_UI_MODELS,
   universeai: UNIVERSEAI_IMAGE_UI_MODELS,
+  // ARKX Muller: katalog dinamis dari GET /models (kategori gambar) — lihat mullerCatalog.
+  muller: [],
 }
 
 const PROVIDER_LABEL: Record<EditProvider, string> = {
@@ -160,6 +164,7 @@ const PROVIDER_LABEL: Record<EditProvider, string> = {
   freebeat: 'Freebeat AI',
   kie: 'Kie AI (Seedream 5.0)',
   universeai: 'ARKX Studio',
+  muller: 'ARKX Muller',
 }
 
 const RIVERSIDE_PLAYGROUND_URL = 'https://riverside.com/dashboard/studios/surahs-studio-2hkky/playground?mode=image'
@@ -221,6 +226,12 @@ export default function EditImagePage() {
   const universeAiChargeRef = useRef<{ batchId: string; usageId: number | null } | null>(null)
   const [uaAspect, setUaAspect] = useState('')
   const [uaResolution, setUaResolution] = useState('')
+  // ARKX Muller (server-managed): katalog gambar live + wallet Rupiah.
+  const [mullerCatalog, setMullerCatalog] = useState<MullerModel[]>([])
+  const [mullerSaldo, setMullerSaldo] = useState<{ balance: number; server_key?: { available: boolean; reason?: string } } | null>(null)
+  const mullerChargeRef = useRef<number | null>(null)
+  const [muAspect, setMuAspect] = useState('')
+  const [muResolution, setMuResolution] = useState('')
 
   const [provider, setProvider] = useState<EditProvider>('nexabot')
   const [imgUrl, setImgUrl] = useState<string | null>(null)
@@ -245,6 +256,8 @@ export default function EditImagePage() {
     setFreebeatAspect('')
     setUaAspect('')
     setUaResolution('')
+    setMuAspect('')
+    setMuResolution('')
     const nm = NEXABOT_IMAGE_MODELS.find((m) => m.value === v)
     const up = nm?.upstreamModel || ''
     setNbAspect(up === 'nano_banana_2' || up === 'nano_banana_pro_2_1' ? 'auto' : '1:1')
@@ -259,7 +272,10 @@ export default function EditImagePage() {
   const [logCopied, setLogCopied] = useState(false)
   const filePickerRef = useRef<HTMLInputElement | null>(null)
 
-  const currentModel = ALL_MODELS[provider].find((m) => m.value === model) || ALL_MODELS[provider][0]
+  const editModels: ImageModelOption[] = provider === 'muller'
+    ? mullerCatalog.map((m) => ({ value: m.id, label: m.name || m.id, cr: mullerHargaMulai(m), apiModel: m.id }))
+    : ALL_MODELS[provider]
+  const currentModel = editModels.find((m) => m.value === model) || editModels[0]
   // Semua model ARKX Nxbot kecuali jalur lama `nb:img` memakai endpoint premium
   // `/api/v1/image` (sinkron, dokumentasi publik). Keluarga model menentukan
   // parameter yang dikirim: nano_banana_* (aspect/resolution) vs gpt/mai (image_size).
@@ -271,6 +287,12 @@ export default function EditImagePage() {
   const isSeavi = provider === 'seavi'
   const isKie = provider === 'kie'
   const isUniverseAi = provider === 'universeai'
+  const isMuller = provider === 'muller'
+  const mullerObj = isMuller ? mullerCatalog.find((m) => m.id === model) || null : null
+  const mullerMeta = mullerObj ? mullerModelMeta(mullerObj) : null
+  const mullerMode0 = mullerObj ? mullerModeMeta(mullerObj) : null
+  const mullerPromptRequired = mullerMode0?.prompt === 'required'
+  const mullerServerReady = !!mullerSaldo?.server_key?.available
   const uaParsed = isUniverseAi && currentModel ? getUniverseAiParsed(currentModel.value) : null
   const uaCombos = uaParsed?.spec.prices.filter((c) => c.mode === uaParsed.mode.value) ?? []
   const uaCombo = uaCombos.find((c) => c.resolution === (uaResolution || uaParsed?.spec.defaults.resolution)) ?? uaCombos[0]
@@ -287,9 +309,9 @@ export default function EditImagePage() {
   const freebeatSpec = isFreebeat && currentModel ? getFreebeatModel((currentModel as any).apiModel) : undefined
   const freebeatAspects = freebeatSpec?.aspects || []
   // Rasio tampil untuk model yang menerimanya (ARKX SV labs / Freebeat).
-  const aspectOptions = isSeavi ? seaviAspects : isUniverseAi ? (uaParsed?.spec.aspects ?? []) : freebeatAspects
-  const aspectValue = isSeavi ? seaviAspect : isUniverseAi ? uaAspect : freebeatAspect
-  const setAspectValue = (v: string) => { if (isSeavi) setSeaviAspect(v); else if (isUniverseAi) setUaAspect(v); else setFreebeatAspect(v) }
+  const aspectOptions = isMuller ? (mullerMeta?.aspects ?? []) : isSeavi ? seaviAspects : isUniverseAi ? (uaParsed?.spec.aspects ?? []) : freebeatAspects
+  const aspectValue = isMuller ? muAspect : isSeavi ? seaviAspect : isUniverseAi ? uaAspect : freebeatAspect
+  const setAspectValue = (v: string) => { if (isMuller) setMuAspect(v); else if (isSeavi) setSeaviAspect(v); else if (isUniverseAi) setUaAspect(v); else setFreebeatAspect(v) }
   const providerKeyCount = keys[provider]?.length || 0
   const hasActiveKey = keys[provider]?.some((k) => k.status !== 'invalid' && k.status !== 'expired') || false
   // Kunci ARKX Nxbot milik server: member yang punya saldo/Unlimited/Booster boleh
@@ -333,6 +355,16 @@ export default function EditImagePage() {
   useEffect(() => {
     if (provider !== 'universeai' || !authToken) { if (provider !== 'universeai') setUniverseAiWallet(null); return }
     fetchUniverseAiWallet(authToken).then((w) => { if (w) setUniverseAiWallet(w) }).catch(() => {})
+  }, [provider, authToken])
+
+  useEffect(() => {
+    if (provider !== 'muller' || !authToken) { if (provider !== 'muller') setMullerSaldo(null); return }
+    mullerWallet(authToken).then((w) => setMullerSaldo(w)).catch(() => {})
+    mullerModels('').then((d) => {
+      const list = normalizeMullerModels(d).filter((m) => mullerTersedia(m) && ['gambar', 'upscale-foto', 'face-swap'].includes(mullerKategori(m)))
+      setMullerCatalog(list)
+      setModel((prev) => (list.some((m) => m.id === prev) ? prev : list[0]?.id || prev))
+    }).catch(() => {})
   }, [provider, authToken])
 
   useEffect(() => {
@@ -426,7 +458,7 @@ export default function EditImagePage() {
   // Freebeat: text-to-image boleh tanpa gambar; model edit-only (Qwen Edit)
   // tetap wajib upload gambar input.
   const freebeatNeedsImage = isFreebeat && !!freebeatSpec?.editOnly
-  const canGenerate = ((provider === 'nexabot' || provider === 'universeai' || (isFreebeat && !freebeatNeedsImage) || !!imgFile) && !generating && !!prompt.trim() && (hasActiveKey || (provider === 'nexabot' && nexabotServerReady) || (provider === 'kie' && kieServerReady) || (provider === 'universeai' && universeAiServerReady)))
+  const canGenerate = ((provider === 'nexabot' || provider === 'universeai' || (isMuller && (mullerMode0?.images.min ?? 0) === 0) || (isFreebeat && !freebeatNeedsImage) || !!imgFile) && !generating && (!!prompt.trim() || (isMuller && !mullerPromptRequired)) && (hasActiveKey || (provider === 'nexabot' && nexabotServerReady) || (provider === 'kie' && kieServerReady) || (provider === 'universeai' && universeAiServerReady) || (isMuller && mullerServerReady)))
 
   /**
    * Kredensial untuk satu job ARKX Nxbot. Generate yang ditanggung paket memakai
@@ -463,11 +495,11 @@ export default function EditImagePage() {
   }
 
   const handleGenerate = async () => {
-    if (!prompt.trim()) {
+    if (!prompt.trim() && !(isMuller && !mullerPromptRequired)) {
       addToast('Prompt harus diisi', 'error')
       return
     }
-    if (!hasActiveKey && !(provider === 'nexabot' && nexabotServerReady) && !(provider === 'kie' && kieServerReady) && !(provider === 'universeai' && universeAiServerReady)) {
+    if (!hasActiveKey && !(provider === 'nexabot' && nexabotServerReady) && !(provider === 'kie' && kieServerReady) && !(provider === 'universeai' && universeAiServerReady) && !(isMuller && mullerServerReady)) {
       addToast(`Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider]?.name || provider}`, 'error')
       return
     }
@@ -524,6 +556,8 @@ export default function EditImagePage() {
         else await handleGenerateNexabot()
       } else if (provider === 'universeai') {
         await handleGenerateUniverseAi()
+      } else if (provider === 'muller') {
+        await handleGenerateMuller()
       } else if (provider === 'kie') {
         // Billing Kie: 1 gambar = harga wallet (default Rp 1.500, harga
         // admin). Admin bebas. `usage_id` disimpan untuk refund dan dikirim
@@ -572,6 +606,15 @@ export default function EditImagePage() {
           setUniverseAiWallet((w) => (w ? { ...w, balance: refundedBalance } : w))
         }
       }
+      if (provider === 'muller' && mullerChargeRef.current && authToken) {
+        await mullerRefund(authToken, mullerChargeRef.current)
+        mullerChargeRef.current = null
+        const segar = await mullerWallet(authToken).catch(() => null)
+        if (segar) {
+          addLog(`💸 Saldo ARKX Muller dikembalikan ✓ sisa ${formatRp(segar.balance)}`, 'warn')
+          setMullerSaldo(segar)
+        }
+      }
       addLog(`❌ Error: ${err.message}`, 'error')
       addToast(`Generate gagal: ${err.message}`, 'error')
     } finally {
@@ -580,6 +623,7 @@ export default function EditImagePage() {
       nbCoveredRef.current = false
       kieChargeRef.current = null
       universeAiChargeRef.current = null
+      mullerChargeRef.current = null
       setGenerating(false)
     }
   }
@@ -989,6 +1033,98 @@ export default function EditImagePage() {
     addToast('Gambar ARKX Studio selesai!', 'success')
   }
 
+  const handleGenerateMuller = async () => {
+    if (!authToken) throw new Error('Login dulu untuk memakai ARKX Muller (server-managed, tanpa API key member).')
+    const mObj = mullerCatalog.find((m) => m.id === model)
+    if (!mObj) throw new Error('Model ARKX Muller tidak dikenal — muat ulang katalog dulu')
+    const modeMeta = mullerModeMeta(mObj)
+    const mode = modeMeta?.mode || undefined
+    const resolution = muResolution || (typeof mObj.raw.default_resolution === 'string' ? mObj.raw.default_resolution : undefined) || undefined
+    if (modeMeta?.prompt === 'required' && !prompt.trim()) throw new Error('Prompt wajib diisi untuk model ini')
+    const maxImages = modeMeta?.images.max ?? 3
+    const minImages = modeMeta?.images.min ?? 0
+
+    addLog(`[1/3] 🖼️ Menyiapkan referensi ARKX Muller...`, 'info')
+    const refInput = [imgFile, ...refFiles].filter((f): f is File => !!f).slice(0, Math.max(maxImages, 0))
+    if (refInput.length < minImages) throw new Error(`Model ini butuh minimal ${minImages} gambar referensi`)
+    const imageUrls: string[] = []
+    for (const f of refInput) {
+      const u = await uploadToCatboxFile(f)
+      imageUrls.push(u)
+      addLog(`   ✓ Referensi terunggah: ${u.slice(0, 60)}...`, 'success')
+    }
+
+    const body: Record<string, unknown> = { model: mObj.id, send_to_telegram: false }
+    if (mode) body.mode = mode
+    if (prompt.trim()) body.prompt = prompt.trim()
+    if (imageUrls.length) body.images = imageUrls
+    if (resolution) body.resolution = resolution
+    if (muAspect) body.aspect_ratio = muAspect
+
+    let usageId: number | undefined
+    try {
+      // Harga live Muller (1 Kredit = Rp1) ditahan dari wallet sebelum order.
+      const potong = await mullerDeduct(authToken, { model: mObj.id, mode, resolution })
+      usageId = potong.usage_id
+      mullerChargeRef.current = usageId
+      if (user?.role !== 'admin') {
+        addLog(`💰 Saldo ARKX Muller terpotong ${formatRp(potong.deducted)} ✓ sisa ${formatRp(potong.balance)}`, 'success')
+      } else {
+        addLog('⚡ Admin mode — skip saldo', 'info')
+      }
+      setMullerSaldo((w) => (w ? { ...w, balance: potong.balance } : w))
+
+      addLog(`[2/3] 🚀 Submit ${mObj.name || mObj.id}...`, 'info')
+      const data = await mullerCreateTask('', body, usageId)
+      const taskId = mullerTaskId(data)
+      if (!taskId) throw new Error('Muller tidak mengembalikan ID task')
+      addLog(`   ✓ Task: ${taskId.slice(0, 24)}...`, 'success')
+
+      addLog(`[3/3] ⏳ Polling status...`, 'info')
+      const { url } = await pollMullerTask(taskId, {
+        timeoutMs: 15 * 60_000,
+        onStatus: (t) => addLog(`   ${t}`, 'debug'),
+      })
+      addLog(`   ✓ Selesai!`, 'success')
+
+      let finalUrl = url
+      try {
+        const dl = await fetch(finalUrl)
+        if (dl.ok) finalUrl = URL.createObjectURL(await dl.blob())
+      } catch { /* pakai URL upstream kalau unduhan gagal */ }
+
+      const item: GalleryItem = {
+        id: `editimg-muller-${taskId}`,
+        url: finalUrl,
+        prompt: prompt.trim(),
+        provider: 'muller',
+        model: mObj.name || mObj.id,
+        createdAt: new Date().toISOString(),
+      }
+      setGallery((prev) => {
+        const updated = [item, ...prev]
+        saveGallery(updated)
+        return updated
+      })
+      addResult({
+        id: item.id,
+        url: item.url,
+        prompt: item.prompt,
+        date: item.createdAt,
+        page: 'edit-image',
+        provider: 'muller',
+        model: item.model,
+      })
+      window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
+      addToast('Gambar ARKX Muller selesai!', 'success')
+    } catch (e: any) {
+      // Belum/ditolak pasti sebelum job terbentuk → tiket dikembalikan
+      // (relay juga mengembalikan otomatis untuk penolakan pasti).
+      if (usageId) await mullerRefund(authToken, usageId)
+      throw e
+    }
+  }
+
   const handleGenerateSeavi = async () => {
     if (!seaviSpec) throw new Error('Model ARKX SV labs tidak dikenal')
 
@@ -1394,7 +1530,7 @@ export default function EditImagePage() {
                   onChange={(e) => {
                     const newProvider = e.target.value as EditProvider
                     setProvider(newProvider)
-                    setModel(ALL_MODELS[newProvider][0].value)
+                    setModel(ALL_MODELS[newProvider][0]?.value || '')
                   }}
                   disabled={generating}
                   options={PROVIDER_OPTIONS.map((p) => ({
@@ -1417,7 +1553,7 @@ export default function EditImagePage() {
                   value={model}
                   onChange={(e) => handleModelChange(e.target.value)}
                   disabled={generating}
-                  options={ALL_MODELS[provider].map((m) => {
+                  options={editModels.map((m) => {
                     const fb = provider === 'freebeat' ? getFreebeatModel((m as any).apiModel) : undefined
                     return {
                       value: m.value,
@@ -1431,7 +1567,9 @@ export default function EditImagePage() {
                               ? `${m.label} — ${getSeaviSpec((m as any).apiModel || '')?.tokens ?? (m as any).cr ?? 1} token`
                               : provider === 'kie'
                                 ? `${m.label} — ${formatRp(kieImageModelCharge(kieWallet, (m as any).apiModel || ''))}/gambar`
-                                : provider === 'universeai'
+                                : provider === 'muller'
+                                  ? `${m.label} — mulai ${formatRp((m as any).cr)}/gambar (harga live Muller)`
+                                  : provider === 'universeai'
                                   ? `${m.label} — mulai ${formatRp((m as any).cr)}/gambar`
                                   : `${m.label} — $${((m as any).cr / 1000).toFixed(3)}`,
                     }
@@ -1473,6 +1611,30 @@ export default function EditImagePage() {
                             className={`px-4 py-2 rounded-xl text-sm font-semibold border transition-all ${selected ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:bg-accent/40'}`}
                           >
                             {r}{combo ? ` · ${formatUniverseAiRupiah(combo.price)}` : ''}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {isMuller && mullerObj && mullerMeta && mullerMeta.resolutions.length > 0 && (
+                  <div className="space-y-2">
+                    <Label>Resolusi</Label>
+                    <div className="flex flex-wrap gap-2">
+                      {mullerMeta.resolutions.map((r) => {
+                        const harga = mullerVariantPrice(mullerObj, mullerMode0?.mode, undefined, r)
+                        const defRes = typeof mullerObj.raw.default_resolution === 'string' ? mullerObj.raw.default_resolution : mullerMeta.resolutions[0]
+                        const selected = (muResolution || defRes) === r
+                        return (
+                          <button
+                            key={r}
+                            type="button"
+                            disabled={generating}
+                            onClick={() => setMuResolution(r)}
+                            className={`px-4 py-2 rounded-xl text-sm font-semibold border transition-all ${selected ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:bg-accent/40'}`}
+                          >
+                            {r}{harga ? ` · ~${formatRp(harga)}` : ''}
                           </button>
                         )
                       })}
@@ -1677,6 +1839,11 @@ export default function EditImagePage() {
                     Generate memakai <b>kunci server ARKX Studio</b> — {formatRp(uaPriceNow)}/gambar dari saldo ARKX Studio. Top up di halaman Top Up ARKX Studio.
                   </div>
                 )}
+                {provider === 'muller' && (
+                  <div className="text-[11px] text-blue-400 bg-blue-500/10 rounded-lg p-2 border border-blue-500/20">
+                    Generate memakai <b>kunci server ARKX Muller</b> — harga live Muller per gambar (1 Kredit = Rp1) dari saldo ARKX Muller (saldo {formatRp(mullerSaldo?.balance ?? 0)}). Top up di halaman <a href="/topup/muller" className="underline">Top Up ARKX Muller</a>.
+                  </div>
+                )}
               </div>
             </Section>
           </div>
@@ -1684,8 +1851,8 @@ export default function EditImagePage() {
           {/* Image Panel */}
           <div className="lg:col-span-2 space-y-5">
             <Section
-              title={isGpt25 || provider === 'universeai' ? '🖼️ Gambar Referensi (Opsional)' : provider === 'nexabot' || isFreebeat ? '🖼️ Gambar (Opsional)' : '🖼️ Gambar Input'}
-              sub={isGpt25 ? 'Hingga 10 gambar — acuan karakter & gaya untuk image generator premium ARKX Nxbot' : provider === 'universeai' ? 'Opsional — kosongkan untuk text-to-image, upload untuk edit dari referensi' : provider === 'nexabot' ? 'Hingga 10 gambar — model premium ARKX Nxbot menerima referensi langsung' : isFreebeat ? 'Upload 1 gambar untuk mode edit — kosongkan untuk Text to Image' : 'Upload 1 gambar untuk diedit'}
+              title={isGpt25 || provider === 'universeai' || provider === 'muller' ? '🖼️ Gambar Referensi (Opsional)' : provider === 'nexabot' || isFreebeat ? '🖼️ Gambar (Opsional)' : '🖼️ Gambar Input'}
+              sub={isGpt25 ? 'Hingga 10 gambar — acuan karakter & gaya untuk image generator premium ARKX Nxbot' : provider === 'universeai' ? 'Opsional — kosongkan untuk text-to-image, upload untuk edit dari referensi' : provider === 'muller' ? 'Sesuai model Muller: kosongkan untuk text-to-image, upload untuk edit/upscale/face swap' : provider === 'nexabot' ? 'Hingga 10 gambar — model premium ARKX Nxbot menerima referensi langsung' : isFreebeat ? 'Upload 1 gambar untuk mode edit — kosongkan untuk Text to Image' : 'Upload 1 gambar untuk diedit'}
               right={
                 <button
                   onClick={() => (isGpt25 ? refPickerRef.current : filePickerRef.current)?.click()}
