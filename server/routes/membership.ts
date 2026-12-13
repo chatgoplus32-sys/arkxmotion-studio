@@ -4,6 +4,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { nextUniqueCode } from '../lib/qrisPayment.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
 import { effectiveWallet } from '../lib/effectiveWallet.js'
+import { getLicenseState } from '../lib/license.js'
 
 const router = Router()
 
@@ -146,6 +147,16 @@ router.post('/payment', async (req, res: Response) => {
 
     if (user.approved) {
       return res.status(400).json({ error: 'Akun kamu sudah aktif — tidak perlu konfirmasi pembayaran' })
+    }
+
+    // Member baru (terklasifikasi MONTHLY_LICENSE) mengaktifkan akun lewat
+    // pembayaran lisensi, bukan fee join lama. Member existing/pra-lisensi
+    // (tanpa baris klasifikasi) tetap memakai alur ini persis seperti semula.
+    if (getLicenseState(user.id).kind === 'MONTHLY_LICENSE') {
+      return res.status(400).json({
+        code: 'LICENSE_REQUIRED',
+        error: 'Akun baru diaktifkan lewat lisensi bulanan — selesaikan pembayaran lisensi di halaman ini.',
+      })
     }
 
     const pending = db.prepare(

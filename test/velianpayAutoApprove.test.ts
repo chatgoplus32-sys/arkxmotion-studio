@@ -185,6 +185,7 @@ const SEED_EXTRA: Record<string, Record<string, string | number>> = {
   pro_payments: { amount: 150000 },
   account_addon_payments: { amount: 100000 },
   token_orders: { amount: 25000 },
+  license_payments: { amount: 75000 },
 }
 
 const UNIQUE_CODE = 137
@@ -280,6 +281,24 @@ QRIS_TABLES.forEach((t, i) => {
         period_end: string | null
       }
       assert.ok(p.period_end, 'periode add-on 30 hari terisi otomatis')
+    } else if (t.table === 'license_payments') {
+      const p = db.prepare('SELECT period_end FROM license_payments WHERE id = ?').get(seeded.rowId) as {
+        period_end: string | null
+      }
+      assert.ok(p.period_end, 'periode lisensi 30 hari terisi otomatis')
+      const lic = db
+        .prepare('SELECT kind, status, period_end FROM license_memberships WHERE user_id = ?')
+        .get(userId) as { kind: string; status: string; period_end: string | null } | undefined
+      assert.ok(lic, 'klasifikasi lisensi member baru tercatat')
+      assert.equal(lic.kind, 'MONTHLY_LICENSE')
+      assert.equal(lic.status, 'ACTIVE')
+      assert.ok(lic.period_end, 'masa aktif lisensi terisi')
+      const u = db.prepare('SELECT plan, approved FROM users WHERE id = ?').get(userId) as { plan: string; approved: number }
+      // Pembayaran lisensi PERTAMA adalah join member baru: akun langsung
+      // aktif + Pro (menggantikan fee join lama), tapi tidak pernah
+      // menyentuh saldo/transaksi top up existing.
+      assert.equal(u.plan, 'pro', 'join via lisensi mengaktifkan plan Pro')
+      assert.equal(u.approved, 1, 'join via lisensi langsung menyetujui akun')
     } else if (t.mode === 'credit') {
       const credit = t.table === 'arkx_api_topup' ? 100000 : t.creditColumn === 'tokens' ? Number(extra.tokens) || 0 : seeded.payable
       assert.ok(t.balanceTable)

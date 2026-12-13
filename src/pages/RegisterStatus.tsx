@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Link } from 'react-router-dom'
+import QRCode from 'qrcode'
 import { Search, Mail, Loader2, CheckCircle, Clock, XCircle, AlertCircle, MessageCircle } from 'lucide-react'
+import { DEFAULT_LICENSE_FEE, fetchLicenseConfig } from '@/lib/license'
 import {
   DEFAULT_MEMBERSHIP_FEE,
   formatRp,
@@ -18,11 +20,27 @@ interface PaymentInfo {
   proofNote: string
   adminNote: string
   createdAt: string
+  // Field lisensi (hanya terisi untuk pembayaran lisensi member baru).
+  id?: number
+  channel?: string
+  qrisPayload?: string | null
+  checkoutUrl?: string | null
+  qrisImage?: string | null
 }
 
 type StatusResult =
   | { found: false }
-  | { found: true; approved: boolean; isAdmin: boolean; plan: 'free' | 'pro'; payment: PaymentInfo | null }
+  | {
+      found: true
+      approved: boolean
+      isAdmin: boolean
+      plan: 'free' | 'pro'
+      payment: PaymentInfo | null
+      licenseKind?: 'EXISTING' | 'MONTHLY_LICENSE'
+      licenseStatus?: string
+      licensePeriodEnd?: string | null
+      licensePayment?: (PaymentInfo & { id: number }) | null
+    }
 
 export default function RegisterStatusPage() {
   const [email, setEmail] = useState('')
@@ -31,7 +49,10 @@ export default function RegisterStatusPage() {
   const [error, setError] = useState('')
   const [payNote, setPayNote] = useState('')
   const [fee, setFee] = useState(DEFAULT_MEMBERSHIP_FEE)
-  // QRIS PayGateMe milik pembayaran yang sedang menunggu (bukan QRIS statis).
+  const [licenseFee, setLicenseFee] = useState(DEFAULT_LICENSE_FEE)
+  const [licenseCreating, setLicenseCreating] = useState(false)
+  const [licenseQrUrl, setLicenseQrUrl] = useState<string | null>(null)
+  // QRIS gateway milik pembayaran yang sedang menunggu (bukan QRIS statis).
   const [checkout, setCheckout] = useState<VelianpayCheckout | null>(null)
   const [checkoutLoading, setCheckoutLoading] = useState(false)
   const [checkoutError, setCheckoutError] = useState(false)
@@ -46,6 +67,10 @@ export default function RegisterStatusPage() {
       ? `Halo admin, QRIS otomatis belum tersedia. Saya ingin bayar aktivasi Pro dengan nominal TEPAT ${formatRp(nominalTagihan)} untuk email ${email || '(lihat email di form)'}. Mohon konfirmasi setelah pembayaran masuk.`
       : 'Halo admin, QRIS otomatis belum tersedia. Mohon bantu aktivasi pembayaran Pro saya.',
   )
+  // Member baru (MONTHLY_LICENSE) membayar lisensi; pendaftar lama tetap
+  // menampilkan pembayaran join lama. Satu blok status, sumber data berganti.
+  const isLic = !!(result?.found && result.licenseKind === 'MONTHLY_LICENSE')
+  const displayPayment = isLic ? (result.licensePayment ?? null) : result?.found ? result.payment : null
 
   // Muat QRIS PayGateMe untuk pendaftaran ini (sekali, atau saat "coba lagi").
   const loadCheckout = useCallback(async (force = false) => {
@@ -63,7 +88,44 @@ export default function RegisterStatusPage() {
     getMembershipPricing()
       .then((pricing) => setFee(pricing.fee))
       .catch(() => {})
+    fetchLicenseConfig()
+      .then((c) => setLicenseFee(c.fee))
+      .catch(() => {})
   }, [])
+
+  // Render payload QRIS dinamis PayGateMe menjadi gambar QR.
+  useEffect(() => {
+    const payload = isLic && displayPayment?.channel === 'PAYGATEME' ? displayPayment.qrisPayload : null
+    if (!payload) { setLicenseQrUrl(null); return }
+    let alive = true
+    QRCode.toDataURL(payload, { width: 240, margin: 2 })
+      .then((url) => { if (alive) setLicenseQrUrl(url) })
+      .catch(() => { if (alive) setLicenseQrUrl(null) })
+    return () => { alive = false }
+  }, [isLic, displayPayment?.channel, displayPayment?.qrisPayload])
+
+  const handleCreateLicensePayment = async () => {
+    if (licenseCreating) return
+    setLicenseCreating(true)
+    setError('')
+    try {
+      const res = await fetch('/api/license/payment-by-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data?.payment) {
+        setError(data?.error || 'Gagal membuat QRIS lisensi')
+        return
+      }
+      setResult((prev) => (prev?.found ? { ...prev, licensePayment: data.payment } : prev))
+    } catch {
+      setError('Network error. Please try again.')
+    } finally {
+      setLicenseCreating(false)
+    }
+  }
 
   // Auto-polling selama belum approved — begitu pembayaran terdeteksi, halaman
   // ini langsung berubah jadi "akun aktif" tanpa perlu refresh manual.
@@ -83,10 +145,11 @@ export default function RegisterStatusPage() {
     return () => clearInterval(t)
   }, [result, email])
 
-  // Begitu ada pembayaran pending, siapkan QRIS PayGateMe sekali (detail QR
-  // tidak berubah; polling hanya menyegarkan status).
+  // Begitu ada pembayaran pending, siapkan QRIS gateway sekali (detail QR
+  // tidak berubah; polling hanya menyegarkan status). Khusus alur join lama —
+  // member berlisensi memakai panel lisensi sendiri di bawah.
   useEffect(() => {
-    if (result?.found && !result.approved) void loadCheckout()
+    if (result?.found && !result.approved && result.licenseKind !== 'MONTHLY_LICENSE') void loadCheckout()
   }, [result, loadCheckout])
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -223,47 +286,97 @@ export default function RegisterStatusPage() {
                       </p>
                     </div>
                   </div>
-                  {/* Status pembayaran member */}
+                  {/* Status pembayaran (lisensi untuk member baru, join lama selainnya) */}
                   <div className="flex items-start gap-3">
-                    {result.payment && result.payment.status === 'approved' ? (
+                    {displayPayment && displayPayment.status === 'approved' ? (
                       <CheckCircle className="h-5 w-5 text-emerald-400 shrink-0 mt-0.5" />
-                    ) : result.payment && result.payment.status === 'rejected' ? (
+                    ) : displayPayment && displayPayment.status === 'rejected' ? (
                       <XCircle className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
                     ) : (
                       <Clock className="h-5 w-5 text-yellow-400 shrink-0 mt-0.5" />
                     )}
                     <div>
                       <div className={`text-sm font-medium ${
-                        result.payment && result.payment.status === 'approved'
+                        displayPayment && displayPayment.status === 'approved'
                           ? 'text-emerald-400'
-                          : result.payment && result.payment.status === 'rejected'
+                          : displayPayment && displayPayment.status === 'rejected'
                             ? 'text-red-400'
                             : 'text-yellow-400'
                       }`}>
-                        {result.payment && result.payment.status === 'approved'
-                          ? `Pembayaran disetujui (${formatRp(result.payment.amountTotal ?? result.payment.amount)})`
-                          : result.payment && result.payment.status === 'rejected'
-                            ? `Pembayaran ditolak (${formatRp(result.payment.amountTotal ?? result.payment.amount)})`
-                            : result.payment
-                              ? `Menunggu pembayaran (${formatRp(result.payment.amountTotal ?? result.payment.amount)})`
+                        {displayPayment && displayPayment.status === 'approved'
+                          ? `Pembayaran disetujui (${formatRp(displayPayment.amountTotal ?? displayPayment.amount)})`
+                          : displayPayment && displayPayment.status === 'rejected'
+                            ? `Pembayaran ditolak (${formatRp(displayPayment.amountTotal ?? displayPayment.amount)})`
+                            : displayPayment
+                              ? `Menunggu pembayaran (${formatRp(displayPayment.amountTotal ?? displayPayment.amount)})`
                               : 'Belum ada konfirmasi pembayaran'}
                       </div>
                       <p className="text-xs text-muted-foreground mt-1">
-                        {result.payment && result.payment.status === 'approved'
+                        {displayPayment && displayPayment.status === 'approved'
                           ? 'Pembayaran kamu sudah diterima admin.'
-                          : result.payment && result.payment.status === 'rejected'
-                            ? `Ditolak admin: ${result.payment.adminNote || 'tanpa keterangan'}. Kirim ulang pembayaran atau hubungi admin.`
-                            : result.payment
+                          : displayPayment && displayPayment.status === 'rejected'
+                            ? `Ditolak admin: ${displayPayment.adminNote || 'tanpa keterangan'}. Kirim ulang pembayaran atau hubungi admin.`
+                            : displayPayment
                               ? 'Pembayaran diverifikasi otomatis — akun aktif begitu dana masuk.'
-                              : 'Bayar via QRIS PayGateMe — klik tombol Bayar, akun aktif otomatis.'}
+                              : isLic
+                                ? `Bayar lisensi ${formatRp(licenseFee)} via QRIS di panel bawah — akun aktif otomatis.`
+                                : 'Bayar via QRIS gateway — klik tombol Bayar, akun aktif otomatis.'}
                       </p>
                     </div>
                   </div>
                 </div>
               )}
 
-              {/* Konfirmasi pembayaran via QRIS + WhatsApp */}
-              {result.found && !result.approved && result.payment?.status !== 'approved' && (
+              {/* Panel lisensi member baru: QRIS lisensi (PayGateMe/VelianPay) */}
+              {result.found && !result.approved && isLic && displayPayment?.status !== 'approved' && (
+                <div className="mt-6 p-4 rounded-xl border border-border bg-secondary/30">
+                  <div className="flex items-center gap-2 mb-2">
+                    <MessageCircle className="h-4 w-4 text-emerald-400" />
+                    <span className="text-sm font-medium">Pembayaran Lisensi Bulanan (QRIS)</span>
+                  </div>
+                  <p className="text-xs text-muted-foreground mb-3">
+                    Member baru mengaktifkan akun lewat lisensi {formatRp(licenseFee)} per 30 hari — bukan fee join lama.
+                    {displayPayment?.status === 'pending'
+                      ? ' Bayar TEPAT nominal di bawah; halaman ini ter-update sendiri begitu terdeteksi.'
+                      : ' Klik tombol di bawah untuk membuat QRIS lisensi kamu.'}
+                  </p>
+                  {displayPayment?.status === 'pending' ? (
+                    <div>
+                      <div className="mb-3 text-center text-sm">
+                        Bayar <b>TEPAT {formatRp(displayPayment.amountTotal ?? displayPayment.amount)}</b>
+                      </div>
+                      {displayPayment.channel === 'PAYGATEME' ? (
+                        <div className="flex flex-col items-center gap-2">
+                          {licenseQrUrl ? (
+                            <img src={licenseQrUrl} alt="QRIS PayGateMe" className="rounded-xl bg-white p-2" width={210} height={210} />
+                          ) : displayPayment.qrisPayload ? (
+                            <code className="block max-w-full break-all rounded-lg bg-secondary/60 p-2 text-[10px] text-muted-foreground">{displayPayment.qrisPayload}</code>
+                          ) : null}
+                          <p className="text-center text-[11px] text-muted-foreground">QRIS PayGateMe — GoPay/ShopeePay/aplikasi QRIS apa pun, nominal wajib TEPAT.</p>
+                        </div>
+                      ) : (
+                        <VelianpayCheckoutButton url={displayPayment.checkoutUrl} payable={displayPayment.amountTotal ?? null} image={displayPayment.qrisImage} />
+                      )}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleCreateLicensePayment()}
+                      disabled={licenseCreating}
+                      className="w-full py-2 px-3 bg-emerald-500 text-white font-medium rounded-lg hover:bg-emerald-600 transition-colors text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                    >
+                      {licenseCreating ? (
+                        <span className="inline-flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Membuat QRIS…</span>
+                      ) : (
+                        `Buat QRIS Lisensi · ${formatRp(licenseFee)}`
+                      )}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Konfirmasi pembayaran via QRIS + WhatsApp (alur join lama) */}
+              {result.found && !result.approved && !isLic && result.payment?.status !== 'approved' && (
                 <form onSubmit={handlePayConfirm} className="mt-6 p-4 rounded-xl border border-border bg-secondary/30">
                   <div className="flex items-center gap-2 mb-2">
                     <MessageCircle className="h-4 w-4 text-emerald-400" />

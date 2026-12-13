@@ -129,6 +129,8 @@ const QueuePage = lazyWithRetry(() => import('@/pages/Queue'))
 const CreatePulseTopupPage = lazyWithRetry(() => import('@/pages/CreatePulseTopup'))
 const NexaBotTopupPage = lazyWithRetry(() => import('@/pages/NexaBotTopup'))
 const AddonAkunPage = lazyWithRetry(() => import('@/pages/AddonAkun'))
+const LicensePage = lazyWithRetry(() => import('@/pages/License'))
+const AdminLicensePage = lazyWithRetry(() => import('@/pages/AdminLicense'))
 const AffiliateToolsPage = lazyWithRetry(() => import('@/pages/AffiliateTools'))
 const SeaviTopupPage = lazyWithRetry(() => import('@/pages/SeaviTopup'))
 const PosBotTopupPage = lazyWithRetry(() => import('@/pages/PosBotTopup'))
@@ -446,6 +448,7 @@ export default function App() {
                         <Route path="/topup/muse" element={<Navigate to="/saldo" replace />} />
                         <Route path="/topup/nexabot" element={<NexaBotTopupPage />} />
                         <Route path="/addon-akun" element={<AddonAkunPage />} />
+                        <Route path="/license" element={<LicensePage />} />
                         <Route path="/tools/affiliate" element={<AffiliateToolsPage />} />
                         <Route path="/topup/seavi" element={<SeaviTopupPage />} />
                         <Route path="/topup/posbot" element={<PosBotTopupPage />} />
@@ -468,6 +471,7 @@ export default function App() {
                         <Route path="/admin/users" element={<AdminUsersPage />} />
                         <Route path="/admin/member-overview" element={<AdminMemberOverviewPage />} />
                         <Route path="/admin/membership" element={<AdminMembershipPage />} />
+                        <Route path="/admin/license" element={<AdminLicensePage />} />
                         <Route path="/admin/tokens" element={<AdminTokensPage />} />
                         <Route path="/admin/orders" element={<AdminOrderTokensPage />} />
                         <Route path="/admin/status" element={<AdminProviderStatusPage />} />

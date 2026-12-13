@@ -22,6 +22,7 @@ import { activateUnlimitedTopup } from './unlimitedActivation.js'
 import { activateClipperUnlimited } from './clipperDb.js'
 import { approveMembershipPaymentRow, approveProPaymentRow, approveAddonPaymentRow } from './membershipActivation.js'
 import { arkxApiTopupCredit } from './arkxApi.js'
+import { approveLicensePaymentRow } from './license.js'
 
 // ── Registry tabel top-up yang bisa diverifikasi ──────────────────────────
 interface QrisTable {
@@ -58,6 +59,11 @@ export const QRIS_TABLES: QrisTable[] = [
   { table: 'account_addon_payments', label: 'Add-on Akun (3 Email/Bulan)', mode: 'manual' },
   // Token Bank — pembayaran mengonfirmasi SEMUA order dalam satu bulk_id.
   { table: 'token_orders', label: 'Beli Token', mode: 'manual' },
+  // License System V1 — pembayaran lisensi member BARU (Rp75rb/30 hari).
+  // Terdaftar supaya poller/webhook VelianPay + pencocokan nominal existing
+  // bisa memprosesnya; handleRow mengaktifkannya via approveLicensePaymentRow
+  // yang TIDAK menyentuh saldo wallet / plan existing mana pun.
+  { table: 'license_payments', label: 'Lisensi Bulanan (Member Baru)', mode: 'manual' },
 ]
 
 /** Baris pending hanya dicocokkan selama jendela ini sejak diajukan. */
@@ -340,6 +346,12 @@ function handleRowJenis(
   }
   if (t.table === 'clipper_topup' && row.kind === 'unlimited') {
     return activateClipperRef(t, row, paid, ref)
+  }
+  if (t.table === 'license_payments') {
+    const r = approveLicensePaymentRow(row.id, ref.source || 'manual', paid)
+    return r.ok
+      ? { action: 'auto_activated', table: t.table, id: row.id, detail: `Lisensi aktif sampai ${r.periodEnd}` }
+      : { action: 'activate_failed', table: t.table, id: row.id, detail: r.reason || 'gagal aktivasi lisensi' }
   }
   if (t.table === 'token_orders') return confirmTokenBankBulk(row, paid, ref)
   if (t.mode === 'credit') return approveCredit(t, row, paid, ref)

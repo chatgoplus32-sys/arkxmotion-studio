@@ -9,6 +9,7 @@ import { sendEmail, appUrl, allowDevMailLink } from '../mailer.js'
 import { findAddonProvisioning } from '../lib/effectiveWallet.js'
 import { resolveArkxClientIp } from '../lib/arkxApi.js'
 import { assignReferralCode, resolveReferralCode } from '../lib/affiliate.js'
+import { classifyNewUser, getLicenseState } from '../lib/license.js'
 const ADMIN_WHATSAPP = '6285156207924'
 const adminWhatsappLink = (message: string) =>
   `https://wa.me/${ADMIN_WHATSAPP}?text=${encodeURIComponent(message)}`
@@ -210,6 +211,13 @@ router.post('/register', async (req, res: Response) => {
     const result = db.prepare(
       'INSERT INTO users (email, password, name, role, approved, email_verified, payment_token, referred_by) VALUES (?, ?, ?, ?, 0, 1, ?, ?)'
     ).run(email, hashedPassword, name, 'user', paymentToken, referredBy)
+
+    // License System V1: registrasi normal SETELAH modul aktif = member baru
+    // MONTHLY_LICENSE (PENDING_PAYMENT). Akun existing tidak punya baris ini
+    // dan selalu diperlakukan EXISTING oleh guard. Jalur add-on di atas
+    // sengaja TIDAK diklasifikasikan (bagian sistem existing). Kegagalan
+    // klasifikasi tidak boleh menggagalkan registrasi yang sudah berhasil.
+    try { classifyNewUser(Number(result.lastInsertRowid)) } catch (e) { console.warn('[license] klasifikasi member baru gagal:', e) }
 
     try { assignReferralCode(Number(result.lastInsertRowid)) } catch (e) { console.warn('[affiliate] kode referral gagal:', e) }
 
@@ -415,6 +423,23 @@ router.post('/status', (req, res: Response) => {
       'SELECT amount, unique_code, amount_total, status, proof_note, admin_note, created_at FROM membership_payments WHERE user_id = ? ORDER BY id DESC LIMIT 1'
     ).get(user.id) as { amount: number; unique_code: number | null; amount_total: number | null; status: string; proof_note: string; admin_note: string; created_at: string } | undefined
 
+    // License System V1 (aditif): member baru berklasifikasi MONTHLY_LICENSE
+    // membayar lisensi, bukan fee join. Sertakan status + pembayaran lisensi
+    // terakhir supaya halaman status bisa menampilkan QRIS yang benar.
+    const licState = getLicenseState(user.id)
+    const licPayment = licState.kind === 'MONTHLY_LICENSE'
+      ? db.prepare(
+          'SELECT id, channel, qris_payload, amount, unique_code, amount_total, status, created_at FROM license_payments WHERE user_id = ? ORDER BY id DESC LIMIT 1',
+        ).get(user.id) as
+          | { id: number; channel: string; qris_payload: string; amount: number; unique_code: number | null; amount_total: number | null; status: string; created_at: string }
+          | undefined
+      : undefined
+    const licCheckout = licPayment?.status === 'pending'
+      ? db.prepare(
+          "SELECT checkout_url, qris_image FROM velianpay_payment WHERE ref_table = 'license_payments' AND ref_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
+        ).get(licPayment.id) as { checkout_url?: string; qris_image?: string } | undefined
+      : undefined
+
     res.json({
       found: true,
       approved: !!user.approved,
@@ -430,6 +455,23 @@ router.post('/status', (req, res: Response) => {
             proofNote: payment.proof_note,
             adminNote: payment.admin_note,
             createdAt: payment.created_at,
+          }
+        : null,
+      licenseKind: licState.kind,
+      licenseStatus: licState.status,
+      licensePeriodEnd: licState.periodEnd,
+      licensePayment: licPayment
+        ? {
+            id: licPayment.id,
+            channel: licPayment.channel || 'VELIANPAY',
+            qrisPayload: licPayment.qris_payload || null,
+            amount: licPayment.amount,
+            uniqueCode: licPayment.unique_code,
+            amountTotal: licPayment.amount_total,
+            status: licPayment.status,
+            createdAt: licPayment.created_at,
+            checkoutUrl: licCheckout?.checkout_url || null,
+            qrisImage: licCheckout?.qris_image || null,
           }
         : null,
     })

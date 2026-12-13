@@ -7,6 +7,7 @@ import {
 import MotionControlDemo from '@/components/landing/MotionControlDemo'
 import { DEFAULT_MEMBERSHIP_FEE, DEFAULT_MEMBERSHIP_FEE_ORIGINAL, WA_NUMBER } from '@/lib/membership'
 import { DEFAULT_PRO_FEE } from '@/lib/pro'
+import { DEFAULT_LICENSE_FEE } from '@/lib/license'
 import { isBoosterPackage, NEXABOT_BOOSTER_COMING_SOON } from '@/lib/nexabotWallet'
 import { PROVIDER_CONFIGS, HIDDEN_PROVIDERS } from '@/stores/providerManager'
 import { formatPublicCount, usePublicStats } from '@/lib/publicStats'
@@ -222,6 +223,8 @@ interface MemberPricing {
   proFee: number
   /** Harga normal sebelum promo — ditampilkan sebagai harga coret. */
   originalFee: number
+  /** Lisensi bulanan member baru (pengganti fee join untuk pendaftar baru). */
+  licenseFee: number
 }
 
 interface PricingPlan {
@@ -239,13 +242,11 @@ interface PricingPlan {
 
 const buildPricing = (p: MemberPricing): PricingPlan[] => [
   {
-    name: 'Join Pro Baru',
-    price: rp(p.fee),
-    was: p.originalFee > p.fee ? rp(p.originalFee) : undefined,
-    saving: p.originalFee > p.fee ? `Hemat ${rp(p.originalFee - p.fee)}` : undefined,
-    sub: 'sekali bayar · permanen',
-    features: ['Semua fitur AI terbuka', 'Motion, I2V & image editing', 'Virtual Try-On, AI Music, Voice Over & ARKX AUTO Studio', 'Semua provider & routing otomatis', 'Support WA 1 jam', 'Token generate dibayar terpisah'],
-    cta: 'Daftar Pro',
+    name: 'Member Baru — Lisensi',
+    price: rp(p.licenseFee),
+    sub: 'lisensi bulanan · per 30 hari',
+    features: ['Akun aktif + semua fitur AI selama lisensi aktif', 'Motion, I2V & image editing', 'Virtual Try-On, AI Music, Voice Over & ARKX AUTO Studio', 'Semua provider & routing otomatis', 'Support WA 1 jam', 'Token generate dibayar terpisah', 'Saldo tidak hangus — perpanjang kapan saja'],
+    cta: 'Daftar & Aktifkan',
     highlight: true,
     to: '/register',
   },
@@ -273,8 +274,8 @@ const buildFaqs = (p: MemberPricing) => [
   { q: 'Apa itu ARKXMotion Studio?', a: `Platform all-in-one untuk generate video AI. Satu dashboard untuk akses ${PROVIDER_COUNT} provider — ARKX Drghi, Kie AI, Clipper, Roboneo, CreatePulse, ARKX Nxbot, ARKX SV labs, ARKX PSbot, G5 AI Studio, Leonardo, OneOver, Framia, Magnific, Wavespeed, Shotstack, Creatomate dan lainnya — dengan token rotation & routing otomatis.` },
   { q: 'Bagaimana sistem token & credits?', a: 'Saldo CreatePulse, ARKX Nxbot, ARKX SV labs, ARKX PSbot, Kie AI, ARKX Drghi, dan Clipper diisi lewat halaman Saldo Layanan dengan QRIS dan terverifikasi otomatis begitu pembayaran masuk. Provider lain (Roboneo, Framia, dll.) memakai kunci milikmu sendiri. Sistem cek balance realtime sebelum generate dan auto-fallback ke kunci/token lain jika habis atau error.' },
   { q: 'Apakah ada watermark?', a: 'ARKXMotion Studio tidak menambahkan watermark ke hasil generate. Tool Watermark Remover juga tersedia untuk video dari sumber lain.' },
-  { q: `Saya sudah punya akun, apa tetap bayar ${rp(p.fee)}?`, a: `Tidak. Harga join ${rp(p.fee)} untuk pendaftar baru. Member lama cukup upgrade ${rp(p.proFee)} sekali bayar untuk membuka ARKX AUTO Studio, ARKX Animasi, dan Gemini Tools — fitur AI lainnya tetap terbuka tanpa upgrade. Biaya token generate tetap terpisah sesuai pemakaian.` },
-  { q: 'Apa saja yang terbuka setelah jadi Pro?', a: 'Pendaftar baru yang join Pro langsung mendapat semua fitur AI. Member lama yang upgrade membuka tiga fitur premium: ARKX AUTO Studio, ARKX Animasi, dan Gemini Tools. Sekali bayar, tanpa biaya bulanan.' },
+  { q: `Saya sudah punya akun, apa tetap bayar lisensi ${rp(p.licenseFee)}?`, a: `Tidak. Lisensi bulanan ${rp(p.licenseFee)} hanya untuk pendaftar baru. Member lama tidak pernah ditagih lisensi — hak aksesnya tetap seperti sebelumnya, dan cukup upgrade ${rp(p.proFee)} sekali bayar untuk membuka ARKX AUTO Studio, Gemini Tools, dan fitur premium lainnya. Biaya token generate tetap terpisah sesuai pemakaian.` },
+  { q: 'Apa saja yang terbuka setelah pembayaran pertama?', a: `Pendaftar baru mendapat semua fitur AI begitu akun aktif lewat lisensi ${rp(p.licenseFee)} dan selama lisensi aktif. Member lama yang upgrade membuka fitur premium (ARKX AUTO Studio, ARKX Animasi, Gemini Tools) — sekali bayar, permanen, tanpa lisensi bulanan.` },
 ]
 
 /** Pita film dekoratif — perforasi berulang, dipakai di banner CTA bawah. */
@@ -312,6 +313,7 @@ export default function LandingPage() {
     fee: DEFAULT_MEMBERSHIP_FEE,
     proFee: DEFAULT_PRO_FEE,
     originalFee: DEFAULT_MEMBERSHIP_FEE_ORIGINAL,
+    licenseFee: DEFAULT_LICENSE_FEE,
   })
   const pricing = buildPricing(memberPricing)
   const faqs = buildFaqs(memberPricing)
@@ -411,11 +413,28 @@ export default function LandingPage() {
         const fee = Number(d.membershipFee)
         const proFee = Number(d.proFee)
         const originalFee = Number(d.membershipFeeOriginal)
-        setMemberPricing({
+        setMemberPricing((prev) => ({
           fee: Number.isFinite(fee) && fee > 0 ? fee : DEFAULT_MEMBERSHIP_FEE,
           proFee: Number.isFinite(proFee) && proFee > 0 ? proFee : DEFAULT_PRO_FEE,
           originalFee: Number.isFinite(originalFee) && originalFee > 0 ? originalFee : DEFAULT_MEMBERSHIP_FEE_ORIGINAL,
-        })
+          licenseFee: prev.licenseFee,
+        }))
+      })
+      .catch(() => { /* pakai harga default */ })
+    return () => { alive = false }
+  }, [])
+
+  // Harga lisensi bulanan member baru dari server (bisa diubah admin).
+  useEffect(() => {
+    let alive = true
+    fetch('/api/license/config')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (!alive || !d) return
+        const licenseFee = Number(d.fee)
+        if (Number.isFinite(licenseFee) && licenseFee > 0) {
+          setMemberPricing((prev) => ({ ...prev, licenseFee }))
+        }
       })
       .catch(() => { /* pakai harga default */ })
     return () => { alive = false }
@@ -804,8 +823,8 @@ export default function LandingPage() {
       <section id="pricing" className="scroll-mt-24 px-5 py-16 sm:px-6 sm:py-20">
         <div className="mx-auto max-w-[1240px]">
           <div className="mx-auto max-w-[640px] text-center">
-            <h2 className="text-[26px] font-black italic tracking-tight sm:text-[30px] md:text-[40px]">Pricing jelas — Pro sekali bayar</h2>
-            <p className="mt-3 text-[14px] text-white/50 sm:text-[15px]">Buat akun gratis. Aktifkan Pro dengan pembayaran sekali bayar untuk membuka semua fitur AI; token generate dibeli terpisah sesuai pemakaian. Bayar via QRIS PayGateMe dan akun Pro aktif otomatis setelah pembayaran masuk.</p>
+            <h2 className="text-[26px] font-black italic tracking-tight sm:text-[30px] md:text-[40px]">Pricing jelas — member baru lisensi bulanan</h2>
+            <p className="mt-3 text-[14px] text-white/50 sm:text-[15px]">Buat akun gratis. Pendaftar baru mengaktifkan akun dengan lisensi bulanan untuk membuka semua fitur AI; token generate dibeli terpisah sesuai pemakaian. Bayar via QRIS PayGateMe dan akun aktif otomatis begitu pembayaran masuk. Member lama tidak ditagih lisensi.</p>
           </div>
           <div className="mt-10 grid gap-4 md:grid-cols-3 sm:gap-5">
             {pricing.map((p) => (

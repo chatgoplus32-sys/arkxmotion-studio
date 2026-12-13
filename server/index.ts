@@ -26,6 +26,8 @@ import { checkHealth } from './lib/alerts.js'
 import { isMaamEncryptionConfigured } from './lib/maamCrypto.js'
 import generationLogRoutes from './routes/generationLogs.js'
 import membershipRoutes from './routes/membership.js'
+import licenseRoutes from './routes/license.js'
+import { licenseGuard } from './middleware/licenseGuard.js'
 import cronRoutes from './routes/cron.js'
 import syncTokensRoutes from './routes/syncTokens.js'
 import nexabotRoutes from './routes/nexabot.js'
@@ -169,6 +171,13 @@ app.use('/api/public/velianpay/webhook', express.raw({ type: '*/*' }), velianpay
 app.use(monitorMiddleware)
 app.use(express.json({ limit: '50mb' }))
 
+// License Guard (License System V1, khusus member MONTHLY_LICENSE): memeriksa
+// akses generate SEBELUM route mana pun di bawah berjalan. Member existing &
+// admin selalu lolos; request tanpa token diteruskan persis seperti semula.
+// Harus sesudah express.json (butuh header saja, bukan body) dan sebelum semua
+// mount /api di bawah. Saklar darurat: app_settings license_guard_enabled=0.
+app.use('/api', licenseGuard)
+
 // --- API Routes ---
 app.use('/api/auth', authRoutes)
 app.use('/api/affiliate', affiliateRoutes)
@@ -190,6 +199,7 @@ app.use('/api/createpulse', createpulseRoutes)
 app.use('/api/muse', museWalletRoutes)
 app.use('/api/logs/generation', generationLogRoutes)
 app.use('/api/membership', membershipRoutes)
+app.use('/api/license', licenseRoutes)
 app.use('/api/cron', cronRoutes)
 app.use('/api/sync-tokens', syncTokensRoutes)
 app.use('/api/public/nexabot', nexabotRoutes)

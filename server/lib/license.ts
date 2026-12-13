@@ -1,0 +1,258 @@
+/**
+ * License System V1 — KHUSUS MEMBER BARU (addendum proteksi existing).
+ *
+ * Prinsip yang dikunci modul ini:
+ *  - Klasifikasi hidup di `license_memberships`, BUKAN di `users.plan`.
+ *    `plan='pro'` existing tidak pernah ditimpa/diturunkan modul ini.
+ *  - Akun TANPA baris klasifikasi = member EXISTING. License Guard selalu
+ *    meloloskan mereka (fail-open), termasuk saat tabel modul ini belum ada
+ *    di DB lama — kegagalan modul lisensi tidak boleh mengunci member lama.
+ *  - Hanya registrasi normal setelah modul aktif yang diklasifikasikan
+ *    MONTHLY_LICENSE (lihat classifyNewUser, dipanggil auth.ts setelah
+ *    INSERT user berhasil, dalam try/catch terpisah).
+ *  - Pembayaran lisensi (tabel license_payments) terpisah tegas dari top up:
+ *    approve di sini TIDAK menyentuh saldo wallet provider mana pun, dan
+ *    top up existing TIDAK PERNAH memperpanjang lisensi.
+ *  - Aktivasi otomatis saat pembayaran terverifikasi (VelianPay poll/webhook
+ *    existing lewat approveTopupRef, atau pencocokan nominal email/paste),
+ *    sesuai keputusan owner "auto approve". Approve/reject manual admin di
+ *    routes/license.ts tetap ada sebagai jalur rekonsiliasi.
+ */
+import db from '../db.js'
+import { sendEmail, appUrl } from '../mailer.js'
+
+export const LICENSE_PERIOD_DAYS = 30
+export const LICENSE_FEE_DEFAULT = 75000
+
+// ── Harga & saklar guard (app_settings, pola sama dengan membership) ───────
+
+export function getLicenseFee(): number {
+  try {
+    const row = db.prepare("SELECT value FROM app_settings WHERE key = 'license_fee'").get() as { value: string } | undefined
+    const fee = Number(row?.value)
+    return Number.isFinite(fee) && fee > 0 ? fee : LICENSE_FEE_DEFAULT
+  } catch {
+    return LICENSE_FEE_DEFAULT
+  }
+}
+
+export function setLicenseFee(fee: number): void {
+  db.prepare(
+    "INSERT INTO app_settings (key, value, updated_at) VALUES ('license_fee', ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+  ).run(String(Math.round(fee)))
+}
+
+/** Saklar rollback: '0' = guard tidak memblokir siapa pun. Default aktif. */
+export function isLicenseGuardEnabled(): boolean {
+  try {
+    const row = db.prepare("SELECT value FROM app_settings WHERE key = 'license_guard_enabled'").get() as { value: string } | undefined
+    if (!row) return true
+    return String(row.value).trim().toLowerCase() !== '0'
+  } catch {
+    // Modul/tabel belum siap: jangan pernah mengunci siapa pun karena lisensi.
+    return false
+  }
+}
+
+export function setLicenseGuardEnabled(enabled: boolean): void {
+  db.prepare(
+    "INSERT INTO app_settings (key, value, updated_at) VALUES ('license_guard_enabled', ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+  ).run(enabled ? '1' : '0')
+}
+
+// ── Tanggal DB ──────────────────────────────────────────────────────────────
+
+function parseDbDate(value: string | null | undefined): Date | null {
+  if (!value) return null
+  const d = new Date(value.includes('T') ? value : value.replace(' ', 'T') + 'Z')
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+function formatDbDate(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return (
+    `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ` +
+    `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`
+  )
+}
+
+// ── Klasifikasi & status efektif ────────────────────────────────────────────
+
+export type LicenseKind = 'EXISTING' | 'MONTHLY_LICENSE'
+
+export interface LicenseState {
+  /** EXISTING bila tidak ada baris klasifikasi — termasuk semua akun lama. */
+  kind: LicenseKind
+  /** Status efektif: periode lampau selalu terbaca EXPIRED walau kolom status belum diperbarui cron. */
+  status: 'EXISTING' | 'PENDING_PAYMENT' | 'ACTIVE' | 'EXPIRED'
+  isActive: boolean
+  periodStart: string | null
+  periodEnd: string | null
+}
+
+interface LicenseRow {
+  kind: string
+  status: string
+  period_start: string | null
+  period_end: string | null
+}
+
+/**
+ * Klasifikasikan user yang BARU terdaftar setelah modul aktif.
+ * INSERT OR IGNORE: aman dipanggil ulang, tidak pernah mengklasifikasi ulang
+ * akun yang sudah punya baris. Pemanggil wajib membungkus try/catch supaya
+ * kegagalan modul lisensi tidak menggagalkan registrasi existing.
+ */
+export function classifyNewUser(userId: number): void {
+  db.prepare(
+    "INSERT OR IGNORE INTO license_memberships (user_id, kind, status) VALUES (?, 'MONTHLY_LICENSE', 'PENDING_PAYMENT')",
+  ).run(userId)
+}
+
+export function getLicenseState(userId: number): LicenseState {
+  let row: LicenseRow | undefined
+  try {
+    row = db.prepare('SELECT kind, status, period_start, period_end FROM license_memberships WHERE user_id = ?').get(userId) as LicenseRow | undefined
+  } catch {
+    row = undefined
+  }
+  if (!row || row.kind !== 'MONTHLY_LICENSE') {
+    return { kind: 'EXISTING', status: 'EXISTING', isActive: true, periodStart: null, periodEnd: null }
+  }
+  const end = parseDbDate(row.period_end)
+  const active = !!end && end.getTime() > Date.now()
+  return {
+    kind: 'MONTHLY_LICENSE',
+    status: active ? 'ACTIVE' : end ? 'EXPIRED' : 'PENDING_PAYMENT',
+    isActive: active,
+    periodStart: row.period_start,
+    periodEnd: row.period_end,
+  }
+}
+
+// ── Log audit (tulis langsung; hindari siklus impor dengan qrisPayment) ────
+
+function logLicenseVerify(entry: { source: string; refId: number; amount?: number; action: string; detail: string }): void {
+  try {
+    db.prepare(
+      'INSERT INTO payment_verify_log (source, ref_table, ref_id, amount, action, email_from, email_subject, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(entry.source || 'manual', 'license_payments', entry.refId, Math.round(entry.amount || 0), entry.action, '', '', entry.detail.slice(0, 500))
+  } catch (e) {
+    console.warn('[license] Gagal menulis payment_verify_log:', e)
+  }
+}
+
+function notifyUsers(title: string, message: string, type: string, userId: number | null): void {
+  try {
+    db.prepare("INSERT INTO notifications (title, message, type, target, user_id) VALUES (?, ?, ?, ?, ?)").run(
+      title, message, type, userId ? 'users' : 'admins', userId,
+    )
+  } catch (e) {
+    console.warn('[license] notif gagal:', e)
+  }
+}
+
+// ── Aktivasi / penolakan ────────────────────────────────────────────────────
+
+export interface LicenseActivationResult {
+  ok: boolean
+  reason?: string
+  email?: string
+  name?: string
+  userId?: number
+  periodEnd?: string
+}
+
+/**
+ * Setujui satu pembayaran lisensi + aktifkan/perpanjang 30 hari.
+ * Perpanjangan dihitung dari period_end terakhir bila masih aktif,
+ * jadi member yang memperpanjang lebih awal tidak kehilangan sisa masa.
+ *
+ * Untuk member baru, pembayaran lisensi pertama ADALAH pembayaran join
+ * (pengganti fee join lama): akun sekaligus disetujui + Pro persis seperti
+ * approveMembershipPaymentRow, supaya ia bisa login. Ini hanya berlaku
+ * untuk akun MONTHLY_LICENSE (pembayaran lisensi tidak pernah dibuat
+ * untuk member existing/admin), dan pada perpanjangan statement-nya no-op
+ * (approved/pro_since dipertahankan). Semua tabel *_balance/*_topup
+ * existing tetap tidak disentuh.
+ */
+export function approveLicensePaymentRow(id: number | string, source = 'manual', paidAmount?: number): LicenseActivationResult {
+  const pid = Number(id)
+  if (!Number.isInteger(pid) || pid <= 0) return { ok: false, reason: 'id_tidak_valid' }
+  const payment = db.prepare(
+    'SELECT lp.id, lp.user_id, lp.status, lp.amount, lp.amount_total, u.email, u.name, u.role FROM license_payments lp JOIN users u ON u.id = lp.user_id WHERE lp.id = ?',
+  ).get(pid) as
+    | { id: number; user_id: number; status: string; amount: number; amount_total: number | null; email: string; name: string; role: string }
+    | undefined
+  if (!payment) return { ok: false, reason: 'tidak_ditemukan' }
+  if (payment.status === 'approved') return { ok: false, reason: 'sudah_approve' }
+  if (payment.status !== 'pending') return { ok: false, reason: 'sudah_diproses' }
+
+  const paid = Math.round(paidAmount && paidAmount > 0 ? paidAmount : payment.amount_total || payment.amount || 0)
+
+  const current = (() => {
+    try {
+      return db.prepare('SELECT period_end FROM license_memberships WHERE user_id = ?').get(payment.user_id) as { period_end: string | null } | undefined
+    } catch {
+      return undefined
+    }
+  })()
+  const now = new Date()
+  const currentEnd = parseDbDate(current?.period_end)
+  const periodStart = currentEnd && currentEnd > now ? currentEnd : now
+  const periodEnd = new Date(periodStart.getTime() + LICENSE_PERIOD_DAYS * 24 * 60 * 60 * 1000)
+  const startText = formatDbDate(periodStart)
+  const endText = formatDbDate(periodEnd)
+
+  db.transaction(() => {
+    db.prepare(
+      "UPDATE license_payments SET status = 'approved', paid_amount = ?, paid_at = CURRENT_TIMESTAMP, period_start = ?, period_end = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
+    ).run(paid || null, startText, endText, pid)
+    db.prepare(
+      `INSERT INTO license_memberships (user_id, kind, status, period_start, period_end, updated_at)
+       VALUES (?, 'MONTHLY_LICENSE', 'ACTIVE', ?, ?, CURRENT_TIMESTAMP)
+       ON CONFLICT(user_id) DO UPDATE SET kind = 'MONTHLY_LICENSE', status = 'ACTIVE',
+         period_start = excluded.period_start, period_end = excluded.period_end, updated_at = CURRENT_TIMESTAMP`,
+    ).run(payment.user_id, startText, endText)
+    // Join member baru: lunas lisensi pertama = akun aktif + Pro (bukan
+    // hanya lisensi) — sama seperti pembayaran join lama. COALESCE menjaga
+    // pro_since asli pada perpanjangan berikutnya.
+    db.prepare(
+      "UPDATE users SET approved = 1, email_verified = 1, plan = 'pro', pro_since = COALESCE(pro_since, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND role <> 'admin'",
+    ).run(payment.user_id)
+  })()
+
+  const endLabel = periodEnd.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+  void sendEmail({
+    to: payment.email,
+    subject: 'Lisensi Bulanan Aktif — ARKXMotion Studio ✅',
+    text: `Halo ${payment.name},\n\nPembayaran lisensi bulanan kamu telah diterima dan lisensi aktif sampai ${endLabel}. Semua fitur generate sudah terbuka.\n\nBuka: ${appUrl()}/license\n— ARKXMotion Studio`,
+    html: `<p>Halo <b>${payment.name}</b>,</p><p>Pembayaran <b>lisensi bulanan</b> kamu diterima. Lisensi aktif sampai <b>${endLabel}</b> dan semua fitur generate sudah terbuka.</p><p><a href="${appUrl()}/license" style="background:#d4a017;color:#000;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700">Buka Lisensi Saya</a></p>`,
+  }).catch((e) => console.warn('[license] email gagal:', e?.message || e))
+
+  notifyUsers('Lisensi Bulanan Aktif ✅', `Pembayaran lisensi kamu disetujui — lisensi aktif sampai ${endLabel}.`, 'success', payment.user_id)
+  notifyUsers('Lisensi Bulanan Masuk (auto)', `Member ${payment.name} (${payment.email}) — license_payments #${pid} aktif sampai ${endText} (${source}).`, 'success', null)
+
+  logLicenseVerify({ source, refId: pid, amount: paid, action: 'auto_activated', detail: `Lisensi aktif sampai ${endText}` })
+  return { ok: true, email: payment.email, name: payment.name, userId: payment.user_id, periodEnd: endText }
+}
+
+/** Tolak pembayaran lisensi pending (jalur manual admin). */
+export function rejectLicensePaymentRow(id: number | string, adminNote = '', source = 'manual'): LicenseActivationResult {
+  const pid = Number(id)
+  if (!Number.isInteger(pid) || pid <= 0) return { ok: false, reason: 'id_tidak_valid' }
+  const payment = db.prepare(
+    'SELECT lp.id, lp.user_id, lp.status, u.email, u.name FROM license_payments lp JOIN users u ON u.id = lp.user_id WHERE lp.id = ?',
+  ).get(pid) as { id: number; user_id: number; status: string; email: string; name: string } | undefined
+  if (!payment) return { ok: false, reason: 'tidak_ditemukan' }
+  if (payment.status !== 'pending') return { ok: false, reason: 'sudah_diproses' }
+
+  db.prepare(
+    "UPDATE license_payments SET status = 'rejected', admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
+  ).run(String(adminNote || '').slice(0, 500), pid)
+
+  notifyUsers('Pembayaran Lisensi Ditolak', `Pembayaran lisensi kamu ditolak${adminNote ? `: ${adminNote}` : '.'} Silakan bayar ulang dari halaman Lisensi.`, 'error', payment.user_id)
+  logLicenseVerify({ source, refId: pid, action: 'rejected', detail: String(adminNote || '').slice(0, 300) })
+  return { ok: true, email: payment.email, name: payment.name, userId: payment.user_id }
+}

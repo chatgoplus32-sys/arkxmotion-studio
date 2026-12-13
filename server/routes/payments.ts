@@ -8,6 +8,7 @@ import {
 } from '../lib/paymentEmailWatcher.js'
 import { QRIS_TABLES, extractAmounts, matchIncomingAmount, approveTopupRef, logPaymentVerify } from '../lib/qrisPayment.js'
 import { velianpayReady, velianpayStatus, isPaidStatus, pollVelianpayPayments, createVelianpayPayment } from '../lib/velianpay.js'
+import { getLicenseState } from '../lib/license.js'
 
 type VelianpayCheckout = {
   checkout_url: string
@@ -212,6 +213,12 @@ router.post('/qris/membership', async (req, res: Response) => {
       | { id: number }
       | undefined
     if (!user) return res.status(404).json({ error: 'Pendaftaran dengan email itu tidak ditemukan atau sudah aktif' })
+
+    // Member baru berlisensi tidak lagi membayar fee join lama di jalur ini;
+    // QRIS lisensinya dibuat lewat POST /api/license/payment-by-token.
+    if (getLicenseState(user.id).kind === 'MONTHLY_LICENSE') {
+      return res.status(400).json({ code: 'LICENSE_REQUIRED', error: 'Akun baru memakai lisensi bulanan, bukan fee join.' })
+    }
 
     const payment = db.prepare(
       "SELECT id, amount, amount_total FROM membership_payments WHERE user_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",

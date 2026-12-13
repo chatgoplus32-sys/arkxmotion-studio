@@ -1,0 +1,4 @@
+# Clone upstream + sesi merchant (rahasia) tidak pernah masuk git.
+paygateme/
+session*.json
+*.session.json

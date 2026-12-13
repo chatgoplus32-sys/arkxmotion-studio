@@ -1,16 +1,12 @@
 import { useState, useEffect } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import QRCode from 'qrcode'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
-import { UserPlus, Mail, Lock, User, Gift, AlertCircle, CheckCircle, CheckCircle2, MessageCircle, Crown, ArrowRight, ShieldCheck, Zap } from 'lucide-react'
+import { UserPlus, Mail, Lock, User, Gift, AlertCircle, CheckCircle, CheckCircle2, MessageCircle, ArrowRight, ShieldCheck, Zap, KeyRound } from 'lucide-react'
 import { VelianpayCheckoutButton, QrisPanel } from '@/components/QrisPayment'
-import { fetchMembershipQris } from '@/lib/payment'
-import {
-  DEFAULT_MEMBERSHIP_FEE,
-  formatRp,
-  buildWaPaymentUrl,
-  getMembershipPricing,
-} from '@/lib/membership'
+import { formatRp, buildWaPaymentUrl } from '@/lib/membership'
+import { DEFAULT_LICENSE_FEE, fetchLicenseConfig } from '@/lib/license'
 import { formatPublicCount, usePublicStats } from '@/lib/publicStats'
 
 export default function RegisterPage() {
@@ -25,12 +21,15 @@ export default function RegisterPage() {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
   const [payNote, setPayNote] = useState('')
-  const [fee, setFee] = useState(DEFAULT_MEMBERSHIP_FEE)
+  // Member baru mengaktifkan akun lewat LISENSI BULANAN (Rp75.000/30 hari),
+  // bukan fee join lama — harga dari server (/api/license/config).
+  const [licenseFee, setLicenseFee] = useState(DEFAULT_LICENSE_FEE)
   const [isLoading, setIsLoading] = useState(false)
   const [paymentToken, setPaymentToken] = useState<string | null>(null)
   const [addonLinked, setAddonLinked] = useState(false)
-  // Response /api/membership/payment — nominal TEPAT (dengan kode unik) + checkout PayGateMe.
-  const [payFlow, setPayFlow] = useState<{ amountTotal: number; fee: number; checkoutUrl?: string | null; qrisImage?: string | null } | null>(null)
+  // Response pembayaran lisensi-by-token — nominal TEPAT + QR PayGateMe/VelianPay.
+  const [payFlow, setPayFlow] = useState<{ amountTotal: number; fee: number; channel?: string; qrisPayload?: string | null; checkoutUrl?: string | null; qrisImage?: string | null } | null>(null)
+  const [pgmQrDataUrl, setPgmQrDataUrl] = useState<string | null>(null)
   const [qrRetrying, setQrRetrying] = useState(false)
   // Akun berubah Pro begitu pembayaran terdeteksi → layar otomatis jadi konfirmasi.
   const [proActive, setProActive] = useState(false)
@@ -39,35 +38,69 @@ export default function RegisterPage() {
   const stats = usePublicStats()
 
   useEffect(() => {
-    getMembershipPricing()
-      .then((pricing) => setFee(pricing.fee))
+    fetchLicenseConfig()
+      .then((c) => setLicenseFee(c.fee))
       .catch(() => {})
   }, [])
 
-  // Begitu akun jadi dibuat, langsung buat pengajuan pembayaran + checkout
-  // PayGateMe (kalau aktif). Tanpa ini, pembayaran member tidak akan
-  // terdeteksi otomatis karena belum ada baris payment yang cocok.
+  // Render payload QRIS dinamis PayGateMe menjadi gambar QR.
+  useEffect(() => {
+    const payload = payFlow?.channel === 'PAYGATEME' ? payFlow.qrisPayload : null
+    if (!payload) { setPgmQrDataUrl(null); return }
+    let alive = true
+    QRCode.toDataURL(payload, { width: 260, margin: 2 })
+      .then((url) => { if (alive) setPgmQrDataUrl(url) })
+      .catch(() => { if (alive) setPgmQrDataUrl(null) })
+    return () => { alive = false }
+  }, [payFlow?.channel, payFlow?.qrisPayload])
+
+  // Begitu akun jadi dibuat, langsung buat pengajuan pembayaran LISENSI +
+  // QRIS-nya (PayGateMe/VelianPay sesuai konfigurasi server). Tanpa ini,
+  // pembayaran tidak akan terdeteksi otomatis karena belum ada baris
+  // payment yang cocok. Akun member existing/pra-lisensi (langka di halaman
+  // ini) jatuh ke alur fee join lama lewat respons EXISTING_MEMBER.
   useEffect(() => {
     if (!success || !paymentToken) return
     let cancelled = false
-    fetch('/api/membership/payment', {
+    const applyPayment = (p: any, velianpay: any) => {
+      if (cancelled || !p) return
+      setPayFlow({
+        amountTotal: Number(p.amountTotal) || licenseFee,
+        fee: Number(p.amount) || licenseFee,
+        channel: p.channel || 'VELIANPAY',
+        qrisPayload: p.qrisPayload || null,
+        checkoutUrl: p.checkoutUrl || velianpay?.checkout_url || null,
+        qrisImage: p.qrisImage || velianpay?.qris_image || null,
+      })
+    }
+    fetch('/api/license/payment-by-token', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: paymentToken }),
     })
-      .then((res) => res.json())
-      .then((data) => {
-        if (cancelled || !data?.ok) return
-        setPayFlow({
-          amountTotal: Number(data.amountTotal) || fee,
-          fee: Number(data.amount) || fee,
-          checkoutUrl: data.velianpay?.checkout_url || null,
-          qrisImage: data.velianpay?.qris_image || null,
-        })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}))
+        if (cancelled) return
+        if (res.ok && data?.ok && data.payment) { applyPayment(data.payment, data.velianpay); return }
+        if (data?.code === 'EXISTING_MEMBER') {
+          const legacy = await fetch('/api/membership/payment', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: paymentToken }),
+          }).then((r) => r.json()).catch(() => null)
+          if (cancelled || !legacy?.ok) return
+          setPayFlow({
+            amountTotal: Number(legacy.amountTotal) || licenseFee,
+            fee: Number(legacy.amount) || licenseFee,
+            channel: 'VELIANPAY',
+            checkoutUrl: legacy.velianpay?.checkout_url || null,
+            qrisImage: legacy.velianpay?.qris_image || null,
+          })
+        }
       })
       .catch(() => {})
     return () => { cancelled = true }
-  }, [success, paymentToken, fee])
+  }, [success, paymentToken, licenseFee])
 
   // Setelah pembayaran terdeteksi PayGateMe, akun otomatis Pro — tampilkan
   // konfirmasi tanpa menunggu pengguna refresh manual.
@@ -90,23 +123,42 @@ export default function RegisterPage() {
     return () => { stop = true; clearInterval(timer) }
   }, [success, email, proActive])
 
-  // Checkout PayGateMe gagal/belum tampil? Muat ulang lewat status email —
-  // tanpa membuat pengajuan pembayaran baru.
+  // QRIS belum tampil? Minta ulang lewat endpoint lisensi-by-token — ia
+  // idempoten: pengajuan pending yang sama dikembalikan (checkout-nya ikut),
+  // tidak pernah membuat baris pembayaran baru.
   const retryQris = async () => {
-    if (qrRetrying) return
+    if (qrRetrying || !paymentToken) return
+    if (payFlow?.channel === 'PAYGATEME') {
+      addToast('QRIS PayGateMe sudah tampil di atas', 'success')
+      return
+    }
     setQrRetrying(true)
-    const bp = await fetchMembershipQris(email)
-    setQrRetrying(false)
-    if (bp) {
-      setPayFlow({
-        amountTotal: bp.payable_amount ?? payFlow?.amountTotal ?? fee,
-        fee: payFlow?.fee ?? fee,
-        checkoutUrl: bp.checkout_url ?? null,
-        qrisImage: bp.qris_image ?? null,
+    try {
+      const res = await fetch('/api/license/payment-by-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: paymentToken }),
       })
-      addToast('QRIS PayGateMe siap — bayar sesuai nominal', 'success')
-    } else {
-      addToast('QRIS PayGateMe masih gagal disiapkan — coba lagi', 'error')
+      const data = await res.json().catch(() => ({}))
+      setQrRetrying(false)
+      const p = data?.payment
+      if (res.ok && p) {
+        setPayFlow({
+          amountTotal: Number(p.amountTotal) || payFlow?.amountTotal || licenseFee,
+          fee: Number(p.amount) || payFlow?.fee || licenseFee,
+          channel: p.channel || 'VELIANPAY',
+          qrisPayload: p.qrisPayload || null,
+          checkoutUrl: p.checkoutUrl || data.velianpay?.checkout_url || null,
+          qrisImage: p.qrisImage || data.velianpay?.qris_image || null,
+        })
+        addToast('QRIS siap — bayar sesuai nominal', 'success')
+      } else {
+        addToast('QRIS masih gagal disiapkan — coba lagi', 'error')
+      }
+    } catch {
+      setQrRetrying(false)
+      addToast('QRIS masih gagal disiapkan — coba lagi', 'error')
+>>>>>>> 42779ba (feat(license): lisensi bulanan member baru via PayGateMe + VelianPay, existing dilindungi)
     }
   }
 
@@ -146,12 +198,12 @@ export default function RegisterPage() {
     if (result.paymentToken) setPaymentToken(result.paymentToken)
     setSuccess(true)
     setIsLoading(false)
-    addToast('Registrasi berhasil! Bayar QRIS — akun Pro aktif otomatis begitu pembayaran masuk.', 'success')
+    addToast('Registrasi berhasil! Bayar QRIS lisensi — akun aktif otomatis begitu pembayaran masuk.', 'success')
   }
 
   const handlePayConfirm = (e: React.FormEvent) => {
     e.preventDefault()
-    const waUrl = buildWaPaymentUrl({ name, email, note: payNote, fee: payFlow?.amountTotal ?? fee })
+    const waUrl = buildWaPaymentUrl({ name, email, note: payNote, fee: payFlow?.amountTotal ?? licenseFee })
     window.open(waUrl, '_blank')
     addToast('Konfirmasi pembayaran dibuka di WhatsApp', 'success')
   }
@@ -167,15 +219,15 @@ export default function RegisterPage() {
         </div>
 
         <div className="max-w-[470px]">
-            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-purple-400/30 bg-purple-500/10 px-3 py-1 text-[11px] font-bold text-purple-300"><Crown className="h-3.5 w-3.5" /> Aktivasi Pro — Sekali Bayar</div>
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-purple-400/30 bg-purple-500/10 px-3 py-1 text-[11px] font-bold text-purple-300"><KeyRound className="h-3.5 w-3.5" /> Lisensi Bulanan — Aktif Otomatis</div>
           <h1 className="text-[40px] font-black italic leading-[0.98] tracking-tight">
             <span className="text-white">Buka Semua</span><br />
             <span className="bg-gradient-to-r from-[#00A8FF] via-cyan-300 to-[#7B2FFF] bg-clip-text text-transparent">Fitur Premium</span>
           </h1>
-          <p className="mt-4 text-[14px] leading-relaxed text-white/60">Setelah pembayaran disetujui, akunmu otomatis jadi Pro dan semua fitur AI terbuka permanen. Mulai dari video AI sinematik, animasi, sampai konten kreatif.</p>
+          <p className="mt-4 text-[14px] leading-relaxed text-white/60">Setelah pembayaran lisensi terdeteksi, akunmu langsung aktif dan semua fitur AI terbuka selama 30 hari. Mulai dari video AI sinematik, animasi, sampai konten kreatif.</p>
 
           <ul className="mt-6 space-y-2.5 text-[13px] text-white/70">
-            <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Sekali bayar — permanen seumur hidup</li>
+            <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Lisensi bulanan — perpanjang kapan saja, saldo tidak hangus</li>
             <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Akses model premium (Kling, Wan, Sora, dsb.)</li>
             <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Prioritas server & kualitas 4K</li>
             <li className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-400" /> Dukungan & komunitas kreator ARKX</li>
@@ -205,7 +257,7 @@ export default function RegisterPage() {
                 {addonLinked ? (
                   <>Akun <span className="bg-gradient-to-r from-emerald-400 to-cyan-300 bg-clip-text text-transparent">Add-on Siap!</span></>
                 ) : proActive ? (
-                  <>Akun <span className="bg-gradient-to-r from-emerald-400 to-cyan-300 bg-clip-text text-transparent">Pro Aktif!</span></>
+                  <>Akun &amp; Lisensi <span className="bg-gradient-to-r from-emerald-400 to-cyan-300 bg-clip-text text-transparent">Aktif!</span></>
                 ) : (
                   <>Pendaftaran <span className="bg-gradient-to-r from-emerald-400 to-cyan-300 bg-clip-text text-transparent">Berhasil!</span></>
                 )}
@@ -214,8 +266,8 @@ export default function RegisterPage() {
                 {addonLinked
                   ? 'Email add-on kamu berhasil terdaftar sebagai akun Pro yang tertaut ke akun utama member. Silakan login — saldo akun utama yang dipakai secara default, bisa diubah nanti dari menu Add-on Akun.'
                   : proActive
-                  ? 'Pembayaran terdeteksi — akunmu langsung aktif sebagai Pro dan semua fitur AI terbuka. Silakan login.'
-                  : 'Akun kamu sudah dibuat. Begitu pembayaran masuk, akun langsung jadi Pro secara otomatis — tidak perlu menunggu admin.'}
+                  ? 'Pembayaran terdeteksi — akunmu langsung aktif dan lisensi berjalan 30 hari. Silakan login.'
+                  : 'Akun kamu sudah dibuat. Begitu pembayaran lisensi masuk, akun langsung aktif otomatis — tidak perlu menunggu admin.'}
               </p>
               {proActive || addonLinked ? (
                 <>
@@ -223,18 +275,31 @@ export default function RegisterPage() {
                 </>
               ) : (
               <form onSubmit={handlePayConfirm} className="mb-4 mt-5 w-full rounded-2xl border border-emerald-400/20 bg-emerald-500/5 p-4 text-left">
-                <div className="mb-2 flex items-center gap-2"><MessageCircle className="h-4 w-4 text-emerald-400" /><span className="text-sm font-semibold">Pembayaran Aktivasi Pro (QRIS)</span></div>
+                <div className="mb-2 flex items-center gap-2"><MessageCircle className="h-4 w-4 text-emerald-400" /><span className="text-sm font-semibold">Pembayaran Lisensi Aktivasi (QRIS)</span></div>
                 <p className="mb-3 text-[11px] text-white/50">
-                  Bayar <b className="text-white">{payFlow ? formatRp(payFlow.amountTotal) : formatRp(fee)}</b> via QRIS —
-                  <b className="text-emerald-300"> akun otomatis Pro begitu pembayaran masuk</b>, tidak perlu konfirmasi admin.
+                  Bayar <b className="text-white">{payFlow ? formatRp(payFlow.amountTotal) : formatRp(licenseFee)}</b> via QRIS —
+                  <b className="text-emerald-300"> akun aktif + lisensi 30 hari begitu pembayaran masuk</b>, tidak perlu konfirmasi admin.
                 </p>
-                <VelianpayCheckoutButton url={payFlow?.checkoutUrl} payable={payFlow?.amountTotal ?? null} image={payFlow?.qrisImage} />
-                {!payFlow?.qrisImage && (
-                  <QrisPanel amountLabel={`Aktivasi Pro — ${formatRp(payFlow ? payFlow.amountTotal : fee)}`} exactAmount={payFlow?.amountTotal} onRetry={retryQris} retrying={qrRetrying} />
+                {payFlow?.channel === 'PAYGATEME' ? (
+                  <div className="mb-3 flex flex-col items-center gap-2">
+                    {pgmQrDataUrl ? (
+                      <img src={pgmQrDataUrl} alt="QRIS PayGateMe" className="rounded-xl bg-white p-2" width={220} height={220} />
+                    ) : payFlow.qrisPayload ? (
+                      <code className="block max-w-full break-all rounded-lg bg-white/[0.04] p-2 text-[10px] text-white/60">{payFlow.qrisPayload}</code>
+                    ) : null}
+                    <p className="text-center text-[10px] text-white/40">QRIS PayGateMe — bayar TEPAT nominal di atas dengan GoPay/ShopeePay/aplikasi QRIS apa pun.</p>
+                  </div>
+                ) : (
+                  <>
+                    <VelianpayCheckoutButton url={payFlow?.checkoutUrl} payable={payFlow?.amountTotal ?? null} image={payFlow?.qrisImage} />
+                    {!payFlow?.qrisImage && (
+                      <QrisPanel amountLabel={`Lisensi Aktivasi — ${formatRp(payFlow ? payFlow.amountTotal : licenseFee)}`} exactAmount={payFlow?.amountTotal} onRetry={retryQris} retrying={qrRetrying} />
+                    )}
+                  </>
                 )}
                 <div className="mb-3 flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2">
-                  <span className="text-xs text-white/50">Biaya aktivasi Pro</span>
-                  <span className="text-sm font-bold text-emerald-300">{payFlow ? formatRp(payFlow.amountTotal) : formatRp(fee)}</span>
+                  <span className="text-xs text-white/50">Biaya lisensi (30 hari)</span>
+                  <span className="text-sm font-bold text-emerald-300">{payFlow ? formatRp(payFlow.amountTotal) : formatRp(licenseFee)}</span>
                 </div>
                 <label className="mb-1 block text-[11px] text-white/50">Catatan (opsional)</label>
                 <textarea value={payNote} onChange={(e) => setPayNote(e.target.value)} placeholder="mis. Pembayaran atas nama Koko, jam 14:30" rows={2} className="mb-3 w-full resize-none rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-white placeholder:text-white/25 outline-none focus:border-emerald-400/50 focus:ring-2 focus:ring-emerald-400/20" />
@@ -270,15 +335,15 @@ export default function RegisterPage() {
           <div className="rounded-[24px] border border-cyan-400/15 bg-[#0B1526]/80 p-6 shadow-[0_0_60px_rgba(0,168,255,0.12)] backdrop-blur-xl sm:p-8">
             <div className="mb-5">
               <h2 className="flex items-center gap-2 text-[22px] font-black italic tracking-tight"><UserPlus className="h-5 w-5 text-cyan-300" /> Buat <span className="bg-gradient-to-r from-[#00A8FF] to-cyan-300 bg-clip-text text-transparent">Akun</span></h2>
-              <p className="mt-1 text-[13px] leading-relaxed text-white/50">Pembuatan akun gratis. Aktivasi Pro {formatRp(fee)} sekali bayar; token generate dibeli terpisah sesuai pemakaian. Setelah membuat akun, lanjutkan pembayaran Pro.</p>
+              <p className="mt-1 text-[13px] leading-relaxed text-white/50">Pembuatan akun gratis. Aktivasi lewat lisensi bulanan {formatRp(licenseFee)} per 30 hari; token generate dibeli terpisah sesuai pemakaian. Setelah membuat akun, lanjutkan pembayaran lisensi.</p>
             </div>
 
             <div className="mb-5 flex items-center gap-3 rounded-2xl border border-purple-400/25 bg-gradient-to-br from-[#7B2FFF]/15 to-[#8B5CF6]/10 p-3.5">
-              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#7B2FFF] to-[#B44DFF] shadow-[0_0_20px_rgba(123,47,255,0.4)]"><Crown className="h-5 w-5 text-white" fill="currentColor" /></div>
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#7B2FFF] to-[#B44DFF] shadow-[0_0_20px_rgba(123,47,255,0.4)]"><KeyRound className="h-5 w-5 text-white" /></div>
               <div className="min-w-0 flex-1">
-                <div className="text-[9px] font-black uppercase tracking-[0.22em] text-purple-300">Aktivasi Pro — Sekali Bayar</div>
-                <div className="mt-0.5 text-[22px] font-black text-white leading-none">{formatRp(fee)}</div>
-                <div className="mt-1 text-[11px] leading-tight text-white/50">Setelah disetujui, akun otomatis Pro dan semua fitur AI terbuka permanen.</div>
+                <div className="text-[9px] font-black uppercase tracking-[0.22em] text-purple-300">Lisensi Bulanan — Member Baru</div>
+                <div className="mt-0.5 text-[22px] font-black text-white leading-none">{formatRp(licenseFee)}<span className="text-[12px] font-bold text-white/50"> /30 hari</span></div>
+                <div className="mt-1 text-[11px] leading-tight text-white/50">Pembayaran pertama mengaktifkan akun + semua fitur AI selama 30 hari. Perpanjang bulanan untuk tetap aktif.</div>
               </div>
             </div>
 
@@ -309,7 +374,7 @@ export default function RegisterPage() {
                 <p className="mt-1.5 text-[11px] text-white/35">Diisi otomatis kalau kamu membuka link afiliasi teman.</p>
               </div>
               <button type="submit" disabled={isLoading} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0066FF] via-[#00C6FF] to-[#8B5CF6] py-3 text-sm font-bold text-white shadow-[0_0_28px_rgba(0,102,255,0.45)] transition-all hover:-translate-y-0.5 hover:shadow-[0_0_44px_rgba(0,198,255,0.6)] disabled:opacity-50">
-                <UserPlus className="h-4 w-4" /> {isLoading ? 'Membuat akun…' : 'Buat akun & lanjut ke Pro'}
+                <UserPlus className="h-4 w-4" /> {isLoading ? 'Membuat akun…' : 'Buat akun & lanjut ke Lisensi'}
               </button>
             </form>
 

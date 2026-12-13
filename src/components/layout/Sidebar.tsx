@@ -17,6 +17,7 @@ import {
   Shield,
   ShieldCheck,
   Key,
+  KeyRound,
   ClipboardCheck,
   Activity,
   Lock,
@@ -129,6 +130,7 @@ const enhanceNav: NavItem[] = [
 const toolsNavBase: NavItem[] = [
   { label: 'Saldo Layanan', desc: 'Saldo, paket & riwayat pembayaran', href: '/saldo', icon: <Wallet className="h-4 w-4" /> },
   { label: 'Add-on Akun', desc: 'Email siap pakai untuk akun tambahan', href: '/addon-akun', icon: <MailPlus className="h-4 w-4" /> },
+  { label: 'Lisensi Bulanan', desc: 'Lisensi member baru (PayGateMe/VelianPay)', href: '/license', icon: <KeyRound className="h-4 w-4" /> },
   { label: 'Affiliate Tools', desc: 'Alat bantu untuk affiliate', href: '/tools/affiliate', icon: <Share2 className="h-4 w-4" /> },
   { label: 'Riset TikTok Shop', desc: 'Produk, kreator, video & live TikTok Shop yang sedang laku (ARKX Muller)', href: '/tools/riset-tiktok', icon: <Search className="h-4 w-4" /> },
 ]
@@ -255,6 +257,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
     { label: 'Partner ARKX API', href: '/admin/api-partners', icon: <Key className="h-4 w-4" /> },
     { label: 'Portal Reseller', href: 'https://arkxmotion-studio.win/portal', icon: <Globe className="h-4 w-4" /> },
     { label: 'Membership', href: '/admin/membership', icon: <Users className="h-4 w-4" /> },
+    { label: 'Lisensi Member Baru', href: '/admin/license', icon: <KeyRound className="h-4 w-4" /> },
     { label: 'Upload Token', href: '/admin/tokens', icon: <Key className="h-4 w-4" /> },
     { label: 'Order Token', href: '/admin/orders', icon: <ClipboardCheck className="h-4 w-4" /> },
   ]

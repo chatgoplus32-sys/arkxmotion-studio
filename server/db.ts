@@ -2042,6 +2042,91 @@ db.exec(`
 const kolomMaamAccounts = db.prepare('PRAGMA table_info(maam_accounts)').all() as { name: string }[]
 if (!kolomMaamAccounts.some((c) => c.name === 'proxy_display')) {
   db.exec('ALTER TABLE maam_accounts ADD COLUMN proxy_display TEXT')
+
+// ─── License System V1 (khusus MEMBER BARU — additive, terpisah) ───────────
+// Addendum proteksi existing: modul ini TIDAK mengubah tabel/kolom existing.
+// Klasifikasi hidup di tabel sendiri; akun TANPA baris di license_memberships
+// diperlakukan sebagai member EXISTING (fail-open) oleh License Guard, jadi
+// semua akun yang sudah ada saat modul ini dipasang tetap normal selamanya.
+// Hanya registrasi normal SETELAH modul aktif yang ditulis auth.ts sebagai
+// MONTHLY_LICENSE. Kolom users.plan TIDAK PERNAH ditimpa modul ini.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS license_memberships (
+    user_id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL DEFAULT 'MONTHLY_LICENSE' CHECK(kind IN ('EXISTING', 'MONTHLY_LICENSE')),
+    status TEXT NOT NULL DEFAULT 'PENDING_PAYMENT' CHECK(status IN ('PENDING_PAYMENT', 'ACTIVE', 'EXPIRED')),
+    period_start DATETIME,
+    period_end DATETIME,
+    classified_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_license_memberships_kind ON license_memberships(kind, status)')
+
+// Pembayaran lisensi Rp75.000/30 hari — transaksi TERPISAH dari top up wallet.
+// Kolom unique_code/amount_total/paid_amount/paid_at/pay_ref sengaja sama
+// bentuknya dengan tabel QRIS existing supaya createVelianpayPayment +
+// poller existing bisa memprosesnya via ref_table='license_payments' tanpa
+// mengubah velianpay.ts / webhook. Transaksi ini TIDAK PERNAH menyentuh
+// saldo wallet provider mana pun (lihat approveLicensePaymentRow).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS license_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    transaction_type TEXT NOT NULL DEFAULT 'LICENSE_PAYMENT',
+    channel TEXT NOT NULL DEFAULT 'VELIANPAY' CHECK(channel IN ('VELIANPAY', 'PAYGATEME')),
+    qris_payload TEXT NOT NULL DEFAULT '',
+    amount INTEGER NOT NULL DEFAULT 0,
+    unique_code INTEGER,
+    amount_total INTEGER,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+    proof_note TEXT NOT NULL DEFAULT '',
+    admin_note TEXT NOT NULL DEFAULT '',
+    paid_amount INTEGER,
+    paid_at DATETIME,
+    pay_ref TEXT NOT NULL DEFAULT '',
+    gateway_ref TEXT NOT NULL DEFAULT '',
+    period_start DATETIME,
+    period_end DATETIME,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_license_payments_user ON license_payments(user_id)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_license_payments_status ON license_payments(status)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_license_payments_amount_total ON license_payments(amount_total, status)')
+// Migrasi aditif bila tabel license_payments telanjur dibuat versi sebelumnya.
+{
+  const cols = db.prepare("PRAGMA table_info(license_payments)").all() as { name: string }[]
+  if (!cols.some((c) => c.name === 'channel')) {
+    db.exec("ALTER TABLE license_payments ADD COLUMN channel TEXT NOT NULL DEFAULT 'VELIANPAY'")
+  }
+  if (!cols.some((c) => c.name === 'qris_payload')) {
+    db.exec("ALTER TABLE license_payments ADD COLUMN qris_payload TEXT NOT NULL DEFAULT ''")
+  }
+}
+
+// Harga lisensi + saklar guard. Guard default '1' (aktif untuk member baru)
+// sesuai keputusan owner; matikan via app_settings license_guard_enabled='0'
+// untuk rollback tanpa deploy ulang. Member existing tidak terpengaruh saklar
+// ini dalam keadaan apa pun (tidak punya baris license_memberships).
+const licenseFeeRow = db.prepare("SELECT value FROM app_settings WHERE key = 'license_fee'").get() as { value: string } | undefined
+if (!licenseFeeRow) {
+  db.prepare("INSERT INTO app_settings (key, value) VALUES ('license_fee', '75000')").run()
+}
+const licenseGuardRow = db.prepare("SELECT value FROM app_settings WHERE key = 'license_guard_enabled'").get() as { value: string } | undefined
+if (!licenseGuardRow) {
+  db.prepare("INSERT INTO app_settings (key, value) VALUES ('license_guard_enabled', '1')").run()
+}
+// PayGateMe (channel lisensi terpisah): default MATI sampai owner mengisi
+// QRIS statis merchant sendiri / menjalankan sidecar. Static QRIS sendiri
+// bukan rahasia (memang dicetak sebagai QR), tapi disimpan di settings
+// server-side dan tidak pernah dikembalikan ke client.
+const paygatemeEnabledRow = db.prepare("SELECT value FROM app_settings WHERE key = 'paygateme_enabled'").get() as { value: string } | undefined
+if (!paygatemeEnabledRow) {
+  db.prepare("INSERT INTO app_settings (key, value) VALUES ('paygateme_enabled', '0')").run()
 }
 
 export default db
