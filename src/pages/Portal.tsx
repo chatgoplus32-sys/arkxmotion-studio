@@ -67,7 +67,8 @@ export default function PortalPage() {
 
   return (
     <PortalLayout wide>
-      <section className="mb-12">
+      <section className="relative mb-12">
+        <div className="pointer-events-none absolute -left-12 -top-16 h-52 w-52 rounded-full bg-primary/10 blur-3xl" aria-hidden />
         <Badge className="mb-4">Untuk pemilik bot & web generator AI</Badge>
         <h1 className="max-w-3xl text-3xl font-black leading-tight sm:text-5xl">
           API Motion Control & semua fitur ARKX Nxbot untuk platform kamu, bayar Rupiah per generate atau unlimited mingguan.
@@ -119,8 +120,8 @@ export default function PortalPage() {
             { icon: <Wallet className="h-5 w-5" />, title: 'Saldo Rupiah + QRIS', body: catalogueReady ? `Top up pertama minimal ${formatRp(firstTopupMin)}, saldo masuk ${formatRp(firstTopupMin - firstTopupDeduction)}. Berikutnya mulai ${formatRp(minTopup)}, saldo masuk penuh.` : catalogueState === 'error' ? 'Nominal top up gagal dimuat — coba muat ulang katalog.' : 'Memuat nominal top up…' },
             { icon: <ShieldCheck className="h-5 w-5" />, title: 'Refund otomatis', body: 'Generate yang ditolak atau render gagal mengembalikan saldo tepat sekali.' },
           ].map((f) => (
-            <div key={f.title} className="rounded-[20px] border border-border bg-card p-5">
-              <div className="mb-2 text-primary">{f.icon}</div>
+            <div key={f.title} className="group rounded-[20px] border border-border/70 bg-card/60 p-5 transition hover:-translate-y-0.5 hover:border-primary/40">
+              <div className="mb-3 grid h-10 w-10 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary transition group-hover:border-primary/40">{f.icon}</div>
               <div className="font-bold">{f.title}</div>
               <p className="mt-1 text-sm text-muted-foreground">{f.body}</p>
             </div>
@@ -140,7 +141,7 @@ export default function PortalPage() {
               <button
                 key={c}
                 onClick={() => setCategory(c)}
-                className={`inline-flex min-h-[40px] items-center rounded-lg border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${category === c ? 'border-primary bg-primary/10 font-semibold' : 'border-border'}`}
+                className={`inline-flex min-h-[40px] items-center rounded-lg border px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${category === c ? 'border-primary/50 bg-primary/10 font-semibold text-primary' : 'border-border/70 text-muted-foreground hover:border-primary/30 hover:text-foreground'}`}
               >
                 {c}
               </button>
@@ -149,7 +150,7 @@ export default function PortalPage() {
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {visible.map((m) => (
-            <article key={m.id} className="rounded-[20px] border border-border bg-card p-5">
+            <article key={m.id} className="rounded-[20px] border border-border bg-card p-5 transition hover:border-primary/40 hover:bg-elevated/40">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="font-bold">{m.label}</div>
@@ -165,7 +166,7 @@ export default function PortalPage() {
                 {m.modes?.length ? <span>mode {m.modes.join(', ')}</span> : null}
                 {m.provider === 'nexabot' && <span>termasuk paket unlimited</span>}
               </div>
-              <div className="mt-4 flex items-center gap-1 text-lg font-black">
+              <div className="mt-4 flex items-center gap-1 border-t border-border/60 pt-3 text-lg font-black">
                 <Zap className="h-4 w-4 text-primary" /> {formatRp(m.price)}
                 <span className="text-sm font-medium text-muted-foreground">/generate</span>
               </div>

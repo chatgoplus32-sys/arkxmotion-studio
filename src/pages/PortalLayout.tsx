@@ -18,11 +18,11 @@ export default function PortalLayout({ children, wide = false }: { children: Rea
   }
 
   const linkClass = (path: string) =>
-    `inline-flex min-h-[44px] items-center rounded-lg border px-3 py-2 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${location.pathname === path ? 'border-primary font-semibold' : 'border-border'}`
+    `inline-flex min-h-[44px] items-center rounded-lg border px-3 py-2 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${location.pathname === path ? 'border-primary/40 bg-primary/10 font-semibold text-primary' : 'border-transparent text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground'}`
 
   return (
-    <div className={`mx-auto w-full px-4 py-8 sm:px-6 sm:py-12 ${wide ? 'max-w-6xl' : 'max-w-4xl'}`}>
-      <header className="mb-10 flex flex-wrap items-center justify-between gap-3">
+    <div className={`mx-auto w-full px-4 py-6 sm:px-6 sm:py-10 ${wide ? 'max-w-6xl' : 'max-w-4xl'}`}>
+      <header className="sticky top-3 z-40 mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-background/85 px-3 py-2.5 shadow-[0_18px_50px_-30px_rgba(0,0,0,0.9)] backdrop-blur-md sm:top-4 sm:px-4">
         <Link to="/portal" className="text-lg font-black tracking-tight">
           ARKX MOTION <span className="text-primary">API</span>
           <span className="ml-2 align-middle text-xs font-semibold uppercase tracking-wide text-muted-foreground">

@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { ReadingProgress } from '@/components/ui/ReadingProgress'
 import { WA_NUMBER } from '@/lib/membership'
 
 /**
@@ -69,7 +70,9 @@ const SECTIONS: { title: string; body: string[] }[] = [
 export default function PrivacyPage() {
   return (
     <div className="min-h-screen bg-[#050816] text-white">
-      <header className="border-b border-white/5 px-5 py-5 sm:px-6">
+      <ReadingProgress />
+      <header className="sticky top-0 z-50 border-b border-white/5 bg-[#050816]/80 backdrop-blur-md sm:backdrop-blur-xl">
+        <div className="px-5 py-5 sm:px-6">
         <div className="mx-auto flex max-w-[820px] items-center justify-between">
           <Link to="/" className="flex items-center">
             <img src="/landing/arkx-logo-brand.webp" alt="ARKX Motion Studio" width={640} height={214} className="h-8 w-auto object-contain" />
@@ -78,12 +81,13 @@ export default function PrivacyPage() {
             ← Kembali ke Beranda
           </Link>
         </div>
+        </div>
       </header>
       <main className="mx-auto max-w-[820px] px-5 py-10 sm:px-6 sm:py-14">
         <h1 className="text-[28px] font-black italic tracking-tight sm:text-[34px]">Kebijakan Privasi</h1>
         <p className="mt-2 text-[13px] text-white/50">Terakhir diperbarui: 5 Desember 2026</p>
         {SECTIONS.map((s) => (
-          <section key={s.title} className="mt-8">
+          <section key={s.title} className="mt-5 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-5 transition hover:border-cyan-300/20">
             <h2 className="text-[17px] font-bold">{s.title}</h2>
             {s.body.map((p) => (
               <p key={p.slice(0, 32)} className="mt-2 text-[14px] leading-relaxed text-white/65">
