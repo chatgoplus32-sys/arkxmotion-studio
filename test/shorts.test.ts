@@ -47,6 +47,29 @@ test('harga YT Short Rp500 dan Unlimited membebaskan model ini', () => {
   assert.equal(nexabotPriceForModel('yt_short', 150), 500)
 })
 
+test('pilihan IMG style Shorts mengikuti picker Nxbot & kode API yang diterima worker', () => {
+  const ui = fs.readFileSync('src/pages/ShortsStudio.tsx', 'utf8')
+  const pasangan: Array<[string, string]> = [
+    ['auto', 'Auto (follow my idea)'],
+    ['documentary', 'Dark documentary'],
+    ['anime', 'Anime'],
+    ['3d', '3D cartoon'],
+    ['comic', 'Comic book'],
+    ['watercolor', 'Watercolor'],
+    ['neon', 'Cyberpunk neon'],
+    ['flat', 'Minimal flat'],
+    ['history', 'Historical painting'],
+  ]
+  for (const [kode, label] of pasangan) {
+    assert.ok(ui.includes(`{ value: '${kode}', label: '${label}' }`), `${kode} → ${label} harus ada di picker`)
+    const p = payloadYtShort({ topic: 'x', scenes: 5, imageStyle: kode } as never)
+    assert.equal(p.image_style, kode, `kode ${kode} tidak boleh jatuh ke auto`)
+  }
+  for (const usang of ['cinematic photo', 'realistic photo', 'anime illustration', '3d render', 'flat vector illustration', 'product photography']) {
+    assert.ok(!ui.includes(usang), `label usang masih ada: ${usang}`)
+  }
+})
+
 test('payloadYtShort memetakan pilihan UI ke kontrak API resmi', () => {
   const p = payloadYtShort({
     topic: 'fakta lubang hitam', seconds: 45, voiceId: 'voice-1', language: 'Indonesia',
