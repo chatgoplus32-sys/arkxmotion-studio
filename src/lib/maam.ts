@@ -84,6 +84,11 @@ export async function updateMaamAccountRole(id: number, role: string): Promise<v
   await request(`/accounts/${id}`, { method: 'PATCH', body: JSON.stringify({ role }) })
 }
 
+/** Isi/ubah email akun yang sudah ada (mis. akun lama yang alias-nya "Akun 1"). */
+export async function updateMaamAccountEmail(id: number, email: string): Promise<void> {
+  await request(`/accounts/${id}`, { method: 'PATCH', body: JSON.stringify({ email: email.trim() }) })
+}
+
 export async function saveMaamSecret(id: number, kind: MaamSecretKind, value: string): Promise<void> {
   await request(`/accounts/${id}/secrets`, { method: 'POST', body: JSON.stringify({ kind, value }) })
 }
