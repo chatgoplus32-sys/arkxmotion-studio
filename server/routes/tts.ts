@@ -11,6 +11,7 @@ import { Router, Request, Response } from 'express'
 import jwt from 'jsonwebtoken'
 import db from '../db.js'
 import { recordStudioUsage, studioDailyCap, studioGeminiKey, studioUsageToday } from '../lib/studioAi.js'
+import { getLicenseState } from '../lib/license.js'
 
 const router = Router()
 
@@ -88,6 +89,11 @@ function requireProApi(req: Request, res: Response): ProContext | null {
     const isPro = row.role === 'admin' || row.plan === 'pro'
     if (!isPro) {
       res.status(403).json({ error: 'pro_required' })
+      return null
+    }
+    const lic = getLicenseState(payload.id)
+    if (lic.kind === 'MONTHLY_LICENSE' && !lic.isActive) {
+      res.status(403).json({ error: 'license_expired', licensePath: '/license' })
       return null
     }
     return { id: payload.id, ok: true }

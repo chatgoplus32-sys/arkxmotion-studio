@@ -74,6 +74,9 @@ router.post('/v1beta/models/:target', authenticateToken, async (req: AuthRequest
     if (ent.reason === 'login') {
       return res.status(401).json(geminiError(401, 'Sesi login tidak dikenali — muat ulang aplikasi lalu coba lagi.', 'UNAUTHENTICATED'))
     }
+    if (ent.reason === 'license') {
+      return res.status(403).json(geminiError(403, 'Lisensi bulanan kamu sudah berakhir — perpanjang di halaman Lisensi untuk memakai AI Studio kembali.', 'PERMISSION_DENIED'))
+    }
     return res
       .status(402)
       .json(geminiError(402, 'AI Studio memakai kunci server dan hanya tersedia untuk member Pro / Unlimited. Upgrade dulu untuk memakainya.', 'PERMISSION_DENIED'))

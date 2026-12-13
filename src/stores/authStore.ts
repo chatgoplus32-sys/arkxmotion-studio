@@ -9,6 +9,12 @@ interface User {
   approved: boolean
   plan?: 'free' | 'pro'
   proSince?: string | null
+  license?: {
+    kind: 'EXISTING' | 'MONTHLY_LICENSE'
+    status: string
+    isActive: boolean
+    periodEnd: string | null
+  }
 }
 
 interface AuthState {

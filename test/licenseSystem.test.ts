@@ -28,6 +28,8 @@ process.env.VELIANPAY_API_KEY = 'test-only'
 const { default: db } = await import('../server/db.js')
 const { classifyNewUser, getLicenseState, approveLicensePaymentRow, rejectLicensePaymentRow, setLicenseGuardEnabled } = await import('../server/lib/license.js')
 const { licenseGuard, isGuardedGenerateRequest } = await import('../server/middleware/licenseGuard.js')
+const { requireProPage } = await import('../server/middleware/requireProPage.js')
+const { studioEntitlement } = await import('../server/lib/studioAi.js')
 const { pollVelianpayPayments } = await import('../server/lib/velianpay.js')
 const jwt = (await import('jsonwebtoken')).default
 
@@ -309,4 +311,94 @@ test('registrasi normal baru terklasifikasi MONTHLY_LICENSE; alur join existing 
     server.close()
     ;(server as any).closeAllConnections?.()
   }
+})
+
+// ── Expired benar-benar mengunci semua pintu, bukan cuma API generate ──────
+
+function makeExpiredMember(id: number) {
+  seedUser(id, { plan: 'pro', approved: 1 })
+  classifyNewUser(id)
+  db.prepare("UPDATE license_memberships SET status = 'ACTIVE', period_end = datetime('now', '-1 day') WHERE user_id = ?").run(id)
+  return id
+}
+
+test('expired: /auth/me & /auth/login mengirim status lisensi ke klien', async () => {
+  const id = 930001
+  makeExpiredMember(id)
+  const state = getLicenseState(id)
+  assert.equal(state.status, 'EXPIRED')
+  assert.equal(state.isActive, false)
+
+  const { default: authRoutes } = await import('../server/routes/auth.js')
+  const express = (await import('express')).default
+  const app = express()
+  app.use(express.json())
+  app.use('/api/auth', authRoutes)
+  const srv = app.listen(0, '127.0.0.1')
+  await new Promise<void>((resolve) => srv.once('listening', () => resolve()))
+  const port = (srv.address() as any).port
+  try {
+    const me = await originalFetch(`http://127.0.0.1:${port}/api/auth/me`, { headers: { Authorization: `Bearer ${tokenFor(id)}` } })
+    const data = await me.json() as any
+    assert.equal(me.status, 200)
+    assert.equal(data.user.plan, 'pro', 'plan lama tidak diubah modul lisensi')
+    assert.equal(data.user.license.kind, 'MONTHLY_LICENSE')
+    assert.equal(data.user.license.isActive, false, 'klien harus tahu lisensi sudah habis agar UI terkunci')
+    assert.equal(data.user.license.status, 'EXPIRED')
+
+    const bcrypt = (await import('bcryptjs')).default
+    db.prepare('UPDATE users SET password = ? WHERE id = ?').run(await bcrypt.hash('x', 10), id)
+    const login = await originalFetch(`http://127.0.0.1:${port}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `license${id}@example.test`, password: 'x' }),
+    })
+    assert.equal(login.status, 200)
+    const loginData = await login.json() as any
+    assert.equal(loginData.user.license.isActive, false)
+  } finally {
+    srv.close()
+    ;(srv as any).closeAllConnections?.()
+  }
+})
+
+test('expired: gerbang halaman studio menolak dengan halaman perpanjang', () => {
+  const id = 930002
+  makeExpiredMember(id)
+  const refresh = jwt.sign({ id, role: 'user', kind: 'refresh' }, (process.env.JWT_SECRET || '') + '-refresh', { expiresIn: '7d' })
+  db.prepare('UPDATE users SET refresh_token = ? WHERE id = ?').run(refresh, id)
+  let statusCode = 0
+  let body = ''
+  const req: any = { headers: { cookie: `arkx_session=${refresh}` }, originalUrl: '/studio/index.html' }
+  const res: any = {
+    status(c: number) { statusCode = c; return this },
+    set() { return this },
+    send(html: string) { body = html; return this },
+    redirect() { return this },
+  }
+  requireProPage(req, res, () => { statusCode = 200 })
+  assert.equal(statusCode, 403, 'halaman studio statis harus terkunci')
+  assert.match(body, /Lisensi bulanan berakhir/)
+  assert.match(body, /\/license/)
+
+  // Member existing dengan plan pro tetap lolos (tidak terkena aturan lisensi).
+  const existing = 930003
+  seedUser(existing, { plan: 'pro', approved: 1 })
+  const tok2 = jwt.sign({ id: existing, role: 'user', kind: 'refresh' }, (process.env.JWT_SECRET || '') + '-refresh', { expiresIn: '7d' })
+  db.prepare('UPDATE users SET refresh_token = ? WHERE id = ?').run(tok2, existing)
+  let passed = false
+  requireProPage(
+    { headers: { cookie: `arkx_session=${tok2}` }, originalUrl: '/studio/' } as any,
+    { status() { return this }, set() { return this }, send() { return this }, redirect() { return this } } as any,
+    () => { passed = true },
+  )
+  assert.equal(passed, true, 'member existing tidak boleh terkena guard lisensi')
+})
+
+test('expired: studioEntitlement menolak walau plan masih pro', () => {
+  const id = 930004
+  makeExpiredMember(id)
+  const ent = studioEntitlement(id)
+  assert.equal(ent.ok, false)
+  assert.equal(ent.reason, 'license')
 })

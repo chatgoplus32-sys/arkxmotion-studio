@@ -13,6 +13,7 @@
 import { Request, Response, NextFunction } from 'express'
 import jwt from 'jsonwebtoken'
 import db from '../db.js'
+import { getLicenseState } from '../lib/license.js'
 
 const REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || (process.env.JWT_SECRET || '') + '-refresh'
 
@@ -57,6 +58,31 @@ a.sub{display:block;margin-top:14px;color:#5F6676;font-size:12px;text-decoration
 </body>
 </html>`
 
+const LICENSE_EXPIRED_PAGE = `<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lisensi Berakhir — ARKXMotion</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0A0B0E;color:#ECEEF3;font:15px/1.6 system-ui,sans-serif}
+.card{max-width:420px;background:#13151B;border:1px solid #22252E;border-radius:18px;padding:32px;text-align:center}
+h1{font-size:20px;margin:0 0 8px}
+p{color:#9AA1AF;margin:0 0 20px;font-size:14px}
+a.btn{display:inline-block;padding:12px 22px;border-radius:12px;text-decoration:none;font-weight:700;background:linear-gradient(180deg,#FF7C40,#EE5413);color:#fff}
+a.sub{display:block;margin-top:14px;color:#5F6676;font-size:12px;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="card">
+<h1>Lisensi bulanan berakhir</h1>
+<p>Masa lisensi 30 hari kamu sudah habis. Perpanjang lisensi untuk membuka kembali studio dan seluruh fitur generate. Saldo dan riwayat kamu tetap aman.</p>
+<a class="btn" href="/license">Perpanjang Lisensi</a>
+<a class="sub" href="/login">Ganti akun</a>
+</div>
+</body>
+</html>`
+
 export function requireProPage(req: Request, res: Response, next: NextFunction) {
   const raw = parseCookies(req)['arkx_session']
   const fail = () => res.redirect(302, '/login?next=' + encodeURIComponent(req.originalUrl || '/'))
@@ -72,6 +98,13 @@ export function requireProPage(req: Request, res: Response, next: NextFunction) 
     const isPro = row.role === 'admin' || row.plan === 'pro'
     if (!isPro) {
       res.status(403).set({ 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'Cache-Control': 'no-store' }).send(UPGRADE_PAGE)
+      return
+    }
+    // Member baru: plan boleh tetap 'pro', tapi akses mengikuti lisensi.
+    // Member existing (tanpa baris lisensi) selalu lolos — fail-open.
+    const lic = getLicenseState(payload.id)
+    if (lic.kind === 'MONTHLY_LICENSE' && !lic.isActive) {
+      res.status(403).set({ 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'Cache-Control': 'no-store' }).send(LICENSE_EXPIRED_PAGE)
       return
     }
     next()

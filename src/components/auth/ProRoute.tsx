@@ -21,12 +21,41 @@ const FEATURES = [
 export default function ProRoute({ children }: { children: ReactNode }) {
   const user = useAuthStore((s) => s.user)
   const isPro = user?.role === 'admin' || user?.plan === 'pro'
+  const licenseExpired = user?.license?.kind === 'MONTHLY_LICENSE' && user.license.isActive === false
   const [fee, setFee] = useState(DEFAULT_PRO_FEE)
+
+  useEffect(() => {
+    if (!licenseExpired) return
+    // Lisensi bisa berakhir kapan saja tanpa logout — segarkan status tiap
+    // menit supaya halaman yang sedang dibuka ikut terkunci.
+    const timer = setInterval(() => { void useAuthStore.getState().checkAuth?.() }, 60000)
+    return () => clearInterval(timer)
+  }, [licenseExpired])
 
   useEffect(() => {
     if (isPro) return
     getProFee().then(setFee).catch(() => {})
   }, [isPro])
+
+  if (licenseExpired) {
+    return (
+      <PageContent>
+        <PageHeader eyebrow="LISENSI BULANAN" title="Lisensi" highlight="Berakhir" desc="Masa lisensi 30 hari kamu sudah habis. Fitur generate terkunci sampai lisensi diperpanjang." />
+        <Section className="max-w-2xl mx-auto">
+          <div className="flex flex-col items-center text-center py-6">
+            <div className="h-16 w-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center mb-4"><Lock className="h-8 w-8" /></div>
+            <h2 className="text-xl font-display font-bold">Perpanjang lisensi untuk membuka kembali</h2>
+            <p className="text-sm text-muted-foreground mt-1.5 max-w-md">
+              Saldo, riwayat generate, dan riwayat transaksi kamu <b>tidak hilang</b>. Setelah pembayaran lisensi terdeteksi, semua fitur langsung aktif lagi.
+            </p>
+            <Link to="/license" className="mt-6">
+              <Button size="lg"><ArrowRight className="h-4 w-4" /> Buka Halaman Lisensi</Button>
+            </Link>
+          </div>
+        </Section>
+      </PageContent>
+    )
+  }
 
   if (isPro) return <>{children}</>
 

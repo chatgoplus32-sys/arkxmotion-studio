@@ -1,5 +1,6 @@
 import db from '../db.js'
 import { hasActiveUnlimited } from './nexabotMasterKey.js'
+import { getLicenseState } from './license.js'
 
 /**
  * AI ARKX AUTO Studio memakai kunci Gemini milik server.
@@ -94,7 +95,7 @@ export function resetStudioModelCooldown(): void {
 
 export type StudioEntitlement =
   | { ok: true; reason: 'admin' | 'pro' | 'unlimited' }
-  | { ok: false; reason: 'login' | 'pro' }
+  | { ok: false; reason: 'login' | 'pro' | 'license' }
 
 export function studioEntitlement(userId: number | undefined): StudioEntitlement {
   if (!userId) return { ok: false, reason: 'login' }
@@ -104,6 +105,10 @@ export function studioEntitlement(userId: number | undefined): StudioEntitlement
     | undefined
   if (!row) return { ok: false, reason: 'login' }
   if (row.role === 'admin') return { ok: true, reason: 'admin' }
+  // Member baru memakai lisensi: plan tetap 'pro' setelah bayar pertama, tapi
+  // akses Studio mengikuti masa aktif lisensi. Member existing fail-open.
+  const lic = getLicenseState(userId)
+  if (lic.kind === 'MONTHLY_LICENSE' && !lic.isActive) return { ok: false, reason: 'license' }
   if (row.plan === 'pro') return { ok: true, reason: 'pro' }
   if (hasActiveUnlimited(userId)) return { ok: true, reason: 'unlimited' }
   return { ok: false, reason: 'pro' }

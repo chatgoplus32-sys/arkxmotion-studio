@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import { Link } from 'react-router-dom'
 import { PageHeader, PageContent } from '@/components/layout'
@@ -68,7 +68,9 @@ function StatusBadge({ status }: { status: LicenseStatus['status'] }) {
 export default function LicensePage() {
   const user = useAuthStore((s) => s.user)
   const token = useAuthStore((s) => s.token)
+  const checkAuth = useAuthStore((s) => s.checkAuth)
   const addToast = useToastStore((s) => s.addToast)
+  const wasActiveRef = useRef<boolean | null>(null)
 
   const [status, setStatus] = useState<LicenseStatus | null>(null)
   const [loading, setLoading] = useState(true)
@@ -127,6 +129,14 @@ export default function LicensePage() {
     const timer = setInterval(loadStatus, 10000)
     return () => clearInterval(timer)
   }, [pendingPayment, loadStatus])
+
+  // Begitu pembayaran terdeteksi (pertama kali / perpanjangan), segarkan
+  // user dari server supaya ProRoute & sidebar langsung terbuka lagi tanpa
+  // logout/login — status lisensi ikut dibawa di /api/auth/me.
+  useEffect(() => {
+    if (status?.isActive && wasActiveRef.current === false) void checkAuth()
+    wasActiveRef.current = status?.isActive ?? null
+  }, [status?.isActive, checkAuth])
 
   const handleRetryQris = async () => {
     const paymentId = status?.payment?.id

@@ -54,6 +54,13 @@ function generateToken(): string {
   return crypto.randomBytes(32).toString('hex')
 }
 
+/** Status lisensi untuk klien — aditif, tidak mengubah field lama. */
+function licensePayloadForUser(userId: number, role: string) {
+  if (role === 'admin') return { kind: 'EXISTING', status: 'EXISTING', isActive: true, periodEnd: null }
+  const s = getLicenseState(userId)
+  return { kind: s.kind, status: s.status, isActive: s.isActive, periodEnd: s.periodEnd }
+}
+
 /**
  * Satu sumber kebenaran untuk alamat email. SQLite `=` bersifat case-sensitive,
  * jadi akun yang daftar dengan `Nama@Email.com` tidak pernah cocok dengan
@@ -302,6 +309,7 @@ router.post('/login', async (req, res: Response) => {
         approved: !!user.approved,
         plan: user.role === 'admin' ? 'pro' : ((user as any).plan || 'free'),
         proSince: (user as any).pro_since ?? null,
+        license: licensePayloadForUser(user.id, user.role),
       }
     })
   } catch (error) {
@@ -366,6 +374,7 @@ router.get('/me', authenticateToken, (req: AuthRequest, res: Response) => {
         approved: !!user.approved,
         plan: user.role === 'admin' ? 'pro' : ((user as any).plan || 'free'),
         proSince: (user as any).pro_since ?? null,
+        license: licensePayloadForUser(user.id, user.role),
       },
     })
   } catch (error) {
