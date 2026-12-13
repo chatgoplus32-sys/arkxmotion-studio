@@ -58,6 +58,22 @@ function SubSample({ style }: { style: string }) {
   return <span className="text-sm font-semibold text-muted-foreground">Off</span>
 }
 
+/** Gaya gambar yang diterima API YT Short ARKX Nxbot. Label mengikuti
+ *  picker resmi Nxbot; value harus tetap salah satu kode yang diizinkan
+ *  `IMAGE_STYLE_API` di server — kalau tidak, worker diam-diam memakai 'auto'.
+ */
+const IMAGE_STYLE_OPTIONS = [
+  { value: 'auto', label: 'Auto (follow my idea)' },
+  { value: 'documentary', label: 'Dark documentary' },
+  { value: 'anime', label: 'Anime' },
+  { value: '3d', label: '3D cartoon' },
+  { value: 'comic', label: 'Comic book' },
+  { value: 'watercolor', label: 'Watercolor' },
+  { value: 'neon', label: 'Cyberpunk neon' },
+  { value: 'flat', label: 'Minimal flat' },
+  { value: 'history', label: 'Historical painting' },
+] as const
+
 export default function ShortsStudioPage() {
   const token = useAuthStore((s) => s.token)
   const user = useAuthStore((s) => s.user)
@@ -378,15 +394,7 @@ export default function ShortsStudioPage() {
                   className="mt-1.5"
                   value={imageStyle}
                   onChange={(e) => setImageStyle(e.target.value)}
-                  options={[
-                    { value: 'auto', label: 'Auto (ikut ide)' },
-                    { value: 'cinematic photo', label: 'Sinematik' },
-                    { value: 'realistic photo', label: 'Realistis' },
-                    { value: 'anime illustration', label: 'Anime' },
-                    { value: '3d render', label: '3D Render' },
-                    { value: 'flat vector illustration', label: 'Flat Ilustrasi' },
-                    { value: 'product photography', label: 'Foto Produk' },
-                  ]}
+                  options={IMAGE_STYLE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
                   disabled={creating || !!berjalan}
                 />
               </div>
