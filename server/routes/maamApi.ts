@@ -43,6 +43,15 @@ import {
 import type { MaamAccount } from '../lib/maamTypes.js'
 import { fingerprintMaamSecret } from '../lib/maamCrypto.js'
 import { emailFromCookieHeader } from '../lib/maamEmail.js'
+import {
+  connectVpnProfile,
+  deleteVpnProfile,
+  disconnectVpnProfile,
+  listVpnProfiles,
+  saveVpnProfile,
+  singboxStatus,
+  testVpnProfile,
+} from '../lib/maamVpn.js'
 import { maamEnabled } from '../lib/maamConfig.js'
 import { UploadError } from '../lib/uploadGuards.js'
 import db from '../db.js'
@@ -667,6 +676,77 @@ router.get('/accounts/:id/proxy', (req: AuthRequest, res: Response) => {
       return res.json({ mode: 'pool', nodeCount: count })
     }
     res.json({ mode: 'direct' })
+  } catch (e) { fail(res, e) }
+})
+
+// ── VPN WireGuard ("Keamanan & Jaringan") ──────────────────────────────────
+// .conf diterima lalu DIENKRIPSI di server; respons tidak pernah memuat isi
+// .conf atau private key. Koneksi dijalankan sebagai proses lokal (sing-box).
+
+router.get('/vpn/profiles', (req: AuthRequest, res: Response) => {
+  try {
+    res.json({ profiles: listVpnProfiles(userId(req)), singbox: singboxStatus() })
+  } catch (e) { fail(res, e) }
+})
+
+router.post('/vpn/profiles', (req: AuthRequest, res: Response) => {
+  try {
+    const name = String(req.body?.name || '')
+    const conf = String(req.body?.conf || '')
+    if (!conf.trim()) return res.status(400).json({ error: 'Isi konfigurasi .conf WireGuard dulu' })
+    if (conf.length > 20000) return res.status(400).json({ error: 'Konfigurasi .conf terlalu besar' })
+    const profile = saveVpnProfile(userId(req), name, conf)
+    res.status(201).json({ profile })
+  } catch (e) {
+    if (e instanceof Error && !['not found', 'ACCOUNT_LIMIT'].includes(e.message) && !e.message.startsWith('MAAM')) {
+      return res.status(400).json({ error: e.message.slice(0, 200) })
+    }
+    fail(res, e)
+  }
+})
+
+router.delete('/vpn/profiles/:id', async (req: AuthRequest, res: Response) => {
+  try {
+    await deleteVpnProfile(userId(req), Number(req.params.id))
+    res.json({ ok: true })
+  } catch (e) { fail(res, e) }
+})
+
+router.post('/vpn/profiles/:id/connect', async (req: AuthRequest, res: Response) => {
+  try {
+    res.json({ profile: await connectVpnProfile(userId(req), Number(req.params.id)) })
+  } catch (e) {
+    if (e instanceof Error && e.message !== 'not found') return res.status(400).json({ error: e.message.slice(0, 300) })
+    fail(res, e)
+  }
+})
+
+router.post('/vpn/profiles/:id/disconnect', async (req: AuthRequest, res: Response) => {
+  try {
+    const profile = await disconnectVpnProfile(userId(req), Number(req.params.id))
+    res.json({ profile })
+  } catch (e) { fail(res, e) }
+})
+
+router.post('/vpn/profiles/:id/test', async (req: AuthRequest, res: Response) => {
+  try {
+    res.json(await testVpnProfile(userId(req), Number(req.params.id)))
+  } catch (e) { fail(res, e) }
+})
+
+// Bind akun ke profil VPN (null = lepas VPN).
+router.patch('/accounts/:id/vpn', (req: AuthRequest, res: Response) => {
+  try {
+    const uid = userId(req)
+    const id = Number(req.params.id)
+    ownedCheck(uid, id)
+    const profileId = req.body?.vpn_profile_id ? Number(req.body.vpn_profile_id) : null
+    if (profileId && !db.prepare('SELECT 1 FROM maam_vpn_profiles WHERE id = ? AND user_id = ?').get(profileId, uid)) {
+      return res.status(404).json({ error: 'Profil VPN tidak ditemukan' })
+    }
+    db.prepare('UPDATE maam_accounts SET vpn_profile_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?')
+      .run(profileId, id, uid)
+    res.json({ ok: true, vpnProfileId: profileId })
   } catch (e) { fail(res, e) }
 })
 

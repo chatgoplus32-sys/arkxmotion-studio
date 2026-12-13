@@ -170,6 +170,38 @@ export function ensureMaamTables(): void {
   `)
   db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_attachments_user ON maam_attachments(user_id)`)
 
+  // ── VPN WireGuard (Keamanan & Jaringan) ───────────────────────────────
+  // Konfigurasi .conf pengguna disimpan TERENKRIPSI (envelope MAAM, kunci
+  // MAAM_ENCRYPTION_KEY). Koneksi dijalankan sebagai proses lokal tanpa root:
+  // sing-box membuat HTTP inbound 127.0.0.1:<port> yang meneruskan ke peer
+  // WireGuard, lalu akun MAAM di-bind ke port itu. Private key TIDAK PERNAH
+  // dikembalikan ke klien dan file runtime dihapus setelah proses start.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS maam_vpn_profiles (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      name TEXT NOT NULL DEFAULT '',
+      kind TEXT NOT NULL DEFAULT 'wireguard' CHECK(kind IN ('wireguard')),
+      conf_enc TEXT NOT NULL,
+      key_fp TEXT NOT NULL DEFAULT '',
+      endpoint TEXT NOT NULL DEFAULT '',
+      addresses TEXT NOT NULL DEFAULT '',
+      allowed_ips TEXT NOT NULL DEFAULT '',
+      dns TEXT NOT NULL DEFAULT '',
+      mtu INTEGER,
+      socks_port INTEGER,
+      status TEXT NOT NULL DEFAULT 'disconnected' CHECK(status IN ('disconnected', 'connected', 'error')),
+      exit_ip TEXT NOT NULL DEFAULT '',
+      country_code TEXT NOT NULL DEFAULT '',
+      last_error TEXT NOT NULL DEFAULT '',
+      connected_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    )
+  `)
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_vpn_profiles_user ON maam_vpn_profiles(user_id)`)
+
   const secretCols = db.prepare('PRAGMA table_info(maam_secrets)').all() as { name: string }[]
   if (!secretCols.some((c) => c.name === 'key_fp')) {
     db.exec("ALTER TABLE maam_secrets ADD COLUMN key_fp TEXT NOT NULL DEFAULT ''")
@@ -180,6 +212,10 @@ export function ensureMaamTables(): void {
   }
   if (!accountCols.some((c) => c.name === 'instructions')) {
     db.exec("ALTER TABLE maam_accounts ADD COLUMN instructions TEXT NOT NULL DEFAULT ''")
+  }
+  // Akun bisa di-bind ke profil VPN WireGuard (diutamakan di atas proxy pool).
+  if (!accountCols.some((c) => c.name === 'vpn_profile_id')) {
+    db.exec('ALTER TABLE maam_accounts ADD COLUMN vpn_profile_id INTEGER')
   }
   const memberCols = db.prepare('PRAGMA table_info(maam_group_members)').all() as { name: string }[]
   if (!memberCols.some((c) => c.name === 'instructions')) {

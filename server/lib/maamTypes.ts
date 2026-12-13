@@ -14,6 +14,8 @@ export interface MaamAccount {
   cookie_expiry: string | null
   proxy_url: string | null
   proxy_pool_id: number | null
+  /** Profil VPN WireGuard yang dipakai akun ini (diutamakan di atas proxy). */
+  vpn_profile_id: number | null
   lightweight_chat: number
   active_agent: string | null
   role: string

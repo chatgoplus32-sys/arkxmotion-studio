@@ -10,6 +10,7 @@ import {
   proxyUrlHasCredentials,
 } from './maamCrypto.js'
 import type { MaamAccount } from './maamTypes.js'
+import { vpnLocalPort } from './maamVpn.js'
 
 ensureMaamTables()
 
@@ -121,6 +122,15 @@ export async function resolveMaamProxy(
   accountId: number,
 ): Promise<{ url: string; dispatcher?: ProxyAgent } | null> {
   const account = getMaamAccountRow(userId, accountId)
+  // VPN WireGuard (tab VPN) diutamakan: HTTP inbound lokal dari tunnel.
+  // Bila profil terputus, JANGAN fallback diam-diam ke direct/proxy lain —
+  // akun yang sengaja memakai VPN harus gagal jelas.
+  if (account.vpn_profile_id) {
+    const port = vpnLocalPort(account.vpn_profile_id, userId)
+    if (!port) throw new Error('VPN akun terputus — sambungkan dulu di tab VPN Multi-Agent')
+    const localUrl = `http://127.0.0.1:${port}`
+    return { url: localUrl, dispatcher: new ProxyAgent(localUrl) }
+  }
   if (account.proxy_url) {
     validateMaamProxyUrl(account.proxy_url)
     return { url: account.proxy_url, dispatcher: new ProxyAgent(account.proxy_url) }

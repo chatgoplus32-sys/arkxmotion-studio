@@ -4,19 +4,27 @@ import { useToastStore } from '@/stores/toastStore'
 import {
   addMaamProxyNode,
   bindMaamAccountProxy,
+  bindMaamAccountVpn,
+  connectMaamVpnProfile,
   createMaamProxyPool,
   deleteMaamProxyNode,
   deleteMaamProxyPool,
+  deleteMaamVpnProfile,
+  disconnectMaamVpnProfile,
   listMaamProxyPoolNodes,
   listMaamProxyPools,
+  listMaamVpnProfiles,
   ringkasLokasiProxy,
+  saveMaamVpnProfile,
   testMaamAccountVpn,
   testMaamProxyNode,
+  testMaamVpnProfile,
   type MaamProxyNode,
   type MaamProxyPool,
   type MaamStateAccount,
+  type MaamVpnProfile,
 } from '@/lib/maam'
-import { Globe2, Loader2, PlugZap, ShieldCheck, Trash2 } from 'lucide-react'
+import { ChevronRight, Globe2, Loader2, PlugZap, ShieldCheck, Trash2, Upload } from 'lucide-react'
 
 const PRESETS = ['VPN Singapore', 'VPN USA', 'VPN Canada']
 
@@ -36,6 +44,70 @@ export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]
   const [busy, setBusy] = useState(false)
   const [nodeTest, setNodeTest] = useState<Record<number, { loading?: boolean; text?: string; countryCode?: string }>>({})
   const [accountTest, setAccountTest] = useState<Record<number, { loading?: boolean; text?: string; countryCode?: string }>>({})
+
+  // ── VPN WireGuard ──────────────────────────────────────────────────────
+  const [vpnProfiles, setVpnProfiles] = useState<MaamVpnProfile[]>([])
+  const [singbox, setSingbox] = useState<{ available: boolean; bin: string } | null>(null)
+  const [vpnOpen, setVpnOpen] = useState(false)
+  const [vpnName, setVpnName] = useState('')
+  const [vpnConf, setVpnConf] = useState('')
+  const [vpnFile, setVpnFile] = useState('')
+  const [vpnBusy, setVpnBusy] = useState(false)
+  const [vpnTest, setVpnTest] = useState<Record<number, string>>({})
+
+  const reloadVpn = useCallback(async () => {
+    try {
+      const data = await listMaamVpnProfiles()
+      setVpnProfiles(data.profiles)
+      setSingbox(data.singbox)
+    } catch (e) {
+      addToast(e instanceof Error ? e.message : 'Gagal memuat VPN', 'error')
+    }
+  }, [addToast])
+
+  useEffect(() => { void reloadVpn() }, [reloadVpn])
+
+  const vpnAction = async (fn: () => Promise<unknown>, success?: string) => {
+    if (vpnBusy) return
+    setVpnBusy(true)
+    try {
+      await fn()
+      if (success) addToast(success, 'success')
+    } catch (e) {
+      addToast(e instanceof Error ? e.message : 'Aksi VPN gagal', 'error')
+    } finally {
+      setVpnBusy(false)
+      await reloadVpn()
+    }
+  }
+
+  const simpanConf = () => vpnAction(async () => {
+    await saveMaamVpnProfile(vpnName, vpnConf)
+    setVpnName('')
+    setVpnConf('')
+    setVpnFile('')
+  }, 'Konfigurasi VPN tersimpan terenkripsi')
+
+  const unggahConf = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]
+    e.target.value = ''
+    if (!f) return
+    if (f.size > 20000) { addToast('File .conf terlalu besar', 'error'); return }
+    const reader = new FileReader()
+    reader.onload = () => {
+      setVpnConf(typeof reader.result === 'string' ? reader.result : '')
+      setVpnFile(f.name)
+      if (!vpnName) setVpnName(f.name.replace(/\.conf$/i, '').slice(0, 60))
+    }
+    reader.readAsText(f)
+  }
+
+  const connectedProfile = vpnProfiles.find((p) => p.status === 'connected')
+  const vpnSummary = connectedProfile
+    ? `Tersambung · ${connectedProfile.exitIp || 'memeriksa IP…'}${connectedProfile.countryCode ? ` · ${connectedProfile.countryCode}` : ''}`
+    : vpnProfiles.length
+      ? 'Terputus · konfigurasi .conf tersimpan terenkripsi'
+      : 'Belum ada konfigurasi · unggah .conf'
 
   const reload = useCallback(async () => {
     try {
@@ -114,6 +186,11 @@ export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]
     onRefresh()
   }, poolId ? `Akun ${a.alias} diarahkan ke VPN pool` : `Akun ${a.alias} kembali direct`)
 
+  const bindVpnAkun = (a: MaamStateAccount, profileId: number | null) => run(async () => {
+    await bindMaamAccountVpn(a.id, profileId)
+    onRefresh()
+  }, profileId ? `Akun ${a.alias} memakai tunnel VPN` : `Akun ${a.alias} dilepas dari VPN`)
+
   const poolName = (id: number | null) => (id ? pools.find((p) => p.id === id)?.name || `Pool #${id}` : 'Direct (tanpa VPN)')
 
   return (
@@ -126,6 +203,117 @@ export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]
           Satu wadah untuk jalur keluar tiap akun agent. Isi pool dengan endpoint VPN/proxy (<code>http://</code> atau <code>socks5://</code>),
           uji IP &amp; negara keluar, lalu bind akun. Bila semua node pool gagal, koneksi diblokir (tidak pernah diam-diam direct).
         </div>
+      </div>
+
+      {/* Keamanan & Jaringan — VPN WireGuard */}
+      <div className="rounded-xl border border-border bg-card/40 p-4">
+        <div className="mb-2 text-sm font-medium">Keamanan &amp; Jaringan</div>
+        <button
+          type="button"
+          onClick={() => setVpnOpen((v) => !v)}
+          aria-expanded={vpnOpen}
+          className="flex w-full items-center gap-3 rounded-lg px-1 py-2 text-left transition hover:bg-secondary/40"
+        >
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
+            <ShieldCheck className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold">VPN WireGuard</div>
+            <div className="truncate text-[11px] text-muted-foreground">{vpnSummary}</div>
+          </div>
+          <ChevronRight className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${vpnOpen ? 'rotate-90' : ''}`} />
+        </button>
+
+        {vpnOpen && (
+          <div className="mt-2 space-y-3 border-t border-border/70 pt-3">
+            {singbox && !singbox.available && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-[11px] text-muted-foreground">
+                Binary <code>sing-box</code> belum tersedia di server (<code>{singbox.bin}</code>). Konfigurasi tetap bisa disimpan terenkripsi,
+                tetapi tombol Sambungkan akan gagal sampai sing-box dipasang di VPS atau <code>MAAM_SINGBOX_BIN</code> diisi.
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <input
+                value={vpnName}
+                onChange={(e) => setVpnName(e.target.value)}
+                placeholder="Nama konfigurasi (mis. WireGuard SG)"
+                className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+              />
+              <textarea
+                value={vpnConf}
+                onChange={(e) => setVpnConf(e.target.value)}
+                rows={5}
+                placeholder={'[Interface]\nPrivateKey = …\nAddress = 10.…/32\nDNS = 1.1.1.1\n\n[Peer]\nPublicKey = …\nEndpoint = host:51820\nAllowedIPs = 0.0.0.0/0, ::/0'}
+                className="w-full rounded-xl border border-input bg-background px-3 py-2 font-mono text-[11px]"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-secondary/40">
+                  <Upload className="h-3.5 w-3.5" /> Unggah .conf
+                  <input type="file" accept=".conf,.txt,text/plain" className="hidden" onChange={unggahConf} />
+                </label>
+                <span className="text-[11px] text-muted-foreground">{vpnFile || (vpnConf ? `${vpnConf.split('\n').length} baris siap disimpan` : 'Tempel atau unggah file .conf WireGuard')}</span>
+                <Button size="sm" onClick={simpanConf} disabled={vpnBusy || !vpnConf.trim()}>
+                  {vpnBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null} Simpan konfigurasi
+                </Button>
+              </div>
+            </div>
+
+            {vpnProfiles.length === 0 ? (
+              <div className="text-[11px] text-muted-foreground">Belum ada konfigurasi VPN tersimpan.</div>
+            ) : (
+              <div className="space-y-2">
+                {vpnProfiles.map((p) => (
+                  <div key={p.id} className="rounded-lg border border-border/70 p-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{p.name}</span>
+                      <Badge variant={p.status === 'connected' ? 'success' : p.status === 'error' ? 'warning' : 'outline'}>
+                        {p.status === 'connected' ? 'Tersambung' : p.status === 'error' ? 'Error' : 'Terputus'}
+                      </Badge>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-muted-foreground">
+                      {p.endpoint || 'endpoint tidak terbaca'} · {p.addresses[0] || 'address ?'} · .conf tersimpan terenkripsi
+                      {p.status === 'connected' && p.exitIp ? ` · IP ${p.exitIp}${p.countryCode ? ` (${p.countryCode})` : ''}` : ''}
+                    </div>
+                    {p.lastError && <div className="mt-1 text-[11px] text-amber-500">{p.lastError}</div>}
+                    {vpnTest[p.id] && <div className="mt-1 text-[11px] text-muted-foreground">{vpnTest[p.id]}</div>}
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {p.status === 'connected' ? (
+                        <Button size="sm" variant="outline" disabled={vpnBusy} onClick={() => vpnAction(async () => { await disconnectMaamVpnProfile(p.id) }, 'VPN diputuskan')}>
+                          Putuskan
+                        </Button>
+                      ) : (
+                        <Button size="sm" disabled={vpnBusy} onClick={() => vpnAction(async () => { await connectMaamVpnProfile(p.id) }, 'VPN tersambung')}>
+                          Sambungkan
+                        </Button>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={p.status !== 'connected' || vpnBusy}
+                        onClick={async () => {
+                          setVpnTest((x) => ({ ...x, [p.id]: 'Menguji…' }))
+                          try {
+                            const r = await testMaamVpnProfile(p.id)
+                            setVpnTest((x) => ({ ...x, [p.id]: r.ok ? `IP ${r.exitIp}${r.countryCode ? ` · ${r.countryCode}` : ''} · ${r.latencyMs} ms` : `Gagal: ${r.error || 'tidak diketahui'}` }))
+                          } catch (e: any) {
+                            setVpnTest((x) => ({ ...x, [p.id]: `Gagal: ${e?.message || e}` }))
+                          }
+                          await reloadVpn()
+                        }}
+                      >
+                        Uji IP
+                      </Button>
+                      <Button size="sm" variant="ghost" disabled={vpnBusy} onClick={() => vpnAction(async () => { await deleteMaamVpnProfile(p.id) }, 'Konfigurasi VPN dihapus')}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Akun → VPN */}
@@ -144,7 +332,11 @@ export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]
                 <div key={a.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 px-3 py-2">
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm">{a.alias}{a.email ? <span className="text-muted-foreground"> · {a.email}</span> : null}</div>
-                    <div className="text-[11px] text-muted-foreground">{poolName(a.proxy_pool_id)}</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {a.vpn_profile_id
+                        ? `VPN: ${vpnProfiles.find((p) => p.id === a.vpn_profile_id)?.name || `#${a.vpn_profile_id}`}`
+                        : poolName(a.proxy_pool_id)}
+                    </div>
                     {uji?.text && (
                       <div className={`mt-0.5 text-[11px] ${uji.countryCode === 'SG' ? 'text-success' : 'text-muted-foreground'}`}>
                         {uji.text}{uji.countryCode === 'SG' ? ' · Singapura ✓' : ''}
@@ -152,12 +344,24 @@ export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]
                     )}
                   </div>
                   <select
-                    value={a.proxy_pool_id ?? ''}
-                    onChange={(e) => bind(a, e.target.value ? Number(e.target.value) : null)}
+                    value={a.vpn_profile_id ?? ''}
+                    onChange={(e) => bindVpnAkun(a, e.target.value ? Number(e.target.value) : null)}
                     disabled={busy}
                     className="rounded-lg border border-input bg-background px-2 py-1.5 text-xs"
                   >
-                    <option value="">Direct (tanpa VPN)</option>
+                    <option value="">VPN: tidak dipakai</option>
+                    {vpnProfiles.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}{p.status === 'connected' ? ' ✓' : ' (terputus)'}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={a.proxy_pool_id ?? ''}
+                    onChange={(e) => bind(a, e.target.value ? Number(e.target.value) : null)}
+                    disabled={busy || !!a.vpn_profile_id}
+                    title={a.vpn_profile_id ? 'Lepas VPN dulu untuk memakai proxy pool' : 'Proxy pool (dipakai bila VPN tidak aktif)'}
+                    className="rounded-lg border border-input bg-background px-2 py-1.5 text-xs"
+                  >
+                    <option value="">Proxy: direct</option>
                     {pools.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </select>
                   <Button size="sm" variant="outline" disabled={uji?.loading} onClick={() => void tesAkun(a)}>

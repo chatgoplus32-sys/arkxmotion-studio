@@ -98,9 +98,22 @@ test('vpn-test: akun direct dilaporkan jujur, user lain 404, URL proxy tidak boc
   assert.ok(!JSON.stringify(direct.body).includes('rahasia'))
 
   // Binding pool lalu uji: URL/kredensial proxy tidak boleh muncul walau
-  // endpoint node tidak bisa dihubungi dari lingkungan test.
+  // endpoint node tidak bisa dihubungi. Fetch keluar di-stub (offline) supaya
+  // tes tidak bergantung jaringan dan tidak menggantung di suite paralel.
   await api(1, 'PATCH', '/api/maam/accounts/1/proxy', { proxy_pool_id: poolId })
-  const viaPool = await api(1, 'POST', '/api/maam/accounts/1/vpn-test')
+  const originalFetch = globalThis.fetch
+  // Hanya koneksi keluar (bukan server tes lokal) yang di-stub offline.
+  globalThis.fetch = ((input: any, init?: any) => {
+    const url = typeof input === 'string' ? input : input?.url || String(input)
+    if (url.includes('127.0.0.1') || url.includes('localhost')) return originalFetch(input, init)
+    throw new Error('offline test')
+  }) as typeof fetch
+  let viaPool
+  try {
+    viaPool = await api(1, 'POST', '/api/maam/accounts/1/vpn-test')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
   assert.equal(viaPool.status, 200)
   assert.equal(viaPool.body.mode, 'proxy')
   assert.ok(!JSON.stringify(viaPool.body).includes('rahasia'), 'password proxy tidak boleh bocor')

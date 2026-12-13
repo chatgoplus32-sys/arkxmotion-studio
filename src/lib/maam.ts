@@ -43,6 +43,8 @@ export interface MaamStateAccount {
   cookie_expiry: string | null
   proxy_url: string | null
   proxy_pool_id: number | null
+  /** Profil VPN WireGuard yang dipakai akun ini (diutamakan di atas proxy). */
+  vpn_profile_id: number | null
   lightweight_chat: number
   active_agent: string | null
   role: string
@@ -341,6 +343,69 @@ export interface MaamVpnTestResult extends MaamProxyTestResult {
 /** Uji IP keluar/negara akun sesuai VPN yang terpasang (tanpa membocorkan URL). */
 export async function testMaamAccountVpn(accountId: number): Promise<MaamVpnTestResult> {
   return request<MaamVpnTestResult>(`/accounts/${accountId}/vpn-test`, { method: 'POST' })
+}
+
+// ── VPN WireGuard (Keamanan & Jaringan) ─────────────────────────────────────
+
+export interface MaamVpnProfile {
+  id: number
+  name: string
+  kind: 'wireguard'
+  status: 'disconnected' | 'connected' | 'error'
+  endpoint: string
+  addresses: string[]
+  allowedIps: string[]
+  dns: string[]
+  mtu: number | null
+  socksPort: number | null
+  exitIp: string
+  countryCode: string
+  lastError: string
+  connectedAt: string | null
+  createdAt: string
+  hasConf: true
+}
+
+export interface MaamVpnTestOutcome {
+  ok: boolean
+  connected: boolean
+  exitIp?: string
+  country?: string
+  countryCode?: string
+  latencyMs: number
+  error?: string
+}
+
+export async function listMaamVpnProfiles(): Promise<{ profiles: MaamVpnProfile[]; singbox: { available: boolean; bin: string } }> {
+  return request('/vpn/profiles')
+}
+
+/** Simpan .conf WireGuard — server memvalidasi lalu menyimpannya terenkripsi. */
+export async function saveMaamVpnProfile(name: string, conf: string): Promise<MaamVpnProfile> {
+  const data = await request<{ profile: MaamVpnProfile }>('/vpn/profiles', { method: 'POST', body: JSON.stringify({ name, conf }) })
+  return data.profile
+}
+
+export async function deleteMaamVpnProfile(id: number): Promise<void> {
+  await request(`/vpn/profiles/${id}`, { method: 'DELETE' })
+}
+
+export async function connectMaamVpnProfile(id: number): Promise<MaamVpnProfile> {
+  const data = await request<{ profile: MaamVpnProfile }>(`/vpn/profiles/${id}/connect`, { method: 'POST' })
+  return data.profile
+}
+
+export async function disconnectMaamVpnProfile(id: number): Promise<MaamVpnProfile> {
+  const data = await request<{ profile: MaamVpnProfile }>(`/vpn/profiles/${id}/disconnect`, { method: 'POST' })
+  return data.profile
+}
+
+export async function testMaamVpnProfile(id: number): Promise<MaamVpnTestOutcome> {
+  return request<MaamVpnTestOutcome>(`/vpn/profiles/${id}/test`, { method: 'POST' })
+}
+
+export async function bindMaamAccountVpn(accountId: number, profileId: number | null): Promise<void> {
+  await request(`/accounts/${accountId}/vpn`, { method: 'PATCH', body: JSON.stringify({ vpn_profile_id: profileId }) })
 }
 
 export async function resolveMaamRunApproval(
