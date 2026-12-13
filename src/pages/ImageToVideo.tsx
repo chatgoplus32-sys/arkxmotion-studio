@@ -4257,9 +4257,9 @@ export default function ImageToVideoPage() {
                     />
                   </div>
                 )}
-                {(mullerModeOpts.durations.length > 1 || mullerModeOpts.resolutions.length > 0 || (mullerMetaAll?.aspects.length ?? 0) > 1) && (
+                {(mullerModeOpts.durations.length > 0 || mullerModeOpts.resolutions.length > 0 || (mullerMetaAll?.aspects.length ?? 0) > 0) && (
                   <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    {mullerModeOpts.durations.length > 1 && (
+                    {mullerModeOpts.durations.length > 0 && (
                       <div>
                         <Label>Durasi (detik)</Label>
                         <Select
@@ -4267,6 +4267,9 @@ export default function ImageToVideoPage() {
                           onChange={(e) => setMullerDuration(e.target.value)}
                           options={mullerModeOpts.durations.map((d) => ({ value: String(d), label: `${d} dtk · ~${formatRp(mullerVariantPrice(mullerObj, mullerModeSpec?.mode, d, mullerResolutionEff))}` }))}
                         />
+                        {mullerModeOpts.durations.length === 1 && (
+                          <p className="mt-1 text-[11px] text-muted-foreground">Model ini memakai durasi tetap {mullerModeOpts.durations[0]} dtk.</p>
+                        )}
                       </div>
                     )}
                     {mullerModeOpts.resolutions.length > 0 && (
@@ -4279,7 +4282,7 @@ export default function ImageToVideoPage() {
                         />
                       </div>
                     )}
-                    {(mullerMetaAll?.aspects.length ?? 0) > 1 && (
+                    {(mullerMetaAll?.aspects.length ?? 0) > 0 && (
                       <div>
                         <Label>Aspek Rasio</Label>
                         <Select

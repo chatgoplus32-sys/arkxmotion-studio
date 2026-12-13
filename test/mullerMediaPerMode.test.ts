@@ -37,3 +37,10 @@ test('Lip Sync: audio wajib/maks per mode dan reset saat ganti model', () => {
   assert.ok(s.includes('setAudio(null)'), 'audio dikosongkan saat ganti model')
   assert.ok(s.includes('audioDetik'), 'durasi audio ditampilkan/diisi')
 })
+
+test('pilihan durasi selalu tampil bila katalog punya durasi (termasuk satu pilihan)', () => {
+  const s = baca('../src/pages/ImageToVideo.tsx')
+  assert.ok(s.includes('mullerModeOpts.durations.length > 0'), 'dropdown durasi muncul untuk >=1 pilihan')
+  assert.ok(s.includes('Model ini memakai durasi tetap'), 'durasi tunggal dijelaskan, bukan disembunyikan')
+  assert.ok(s.includes('(mullerMetaAll?.aspects.length ?? 0) > 0'), 'aspek rasio tampil bila ada')
+})
