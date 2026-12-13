@@ -2,6 +2,7 @@ import type { MaamAccount, MaamCredential, MaamEvent, MaamStatus } from '../maam
 import type { MaamProtocol, MaamSendInput } from './index.js'
 import { maamSafeFetch, providerBase } from './http.js'
 import { dispatcherForAccount } from '../maamProxy.js'
+import { emailFromCredential, extractEmailFromUnknown } from '../maamEmail.js'
 
 const BASE = () => providerBase('xiaodou', 'https://api-normal.doubao.com')
 const APP_HEADERS = {
@@ -61,7 +62,11 @@ export const xiaodouProtocol: MaamProtocol = {
       const info = await get('/alice/user/launch/core', creds, dispatcher)
       if (!info?.data) return { auth: 'logged_out' }
       const quota = await get('/alice/commerce/sale/subscription/quota/summary/', creds, dispatcher)
-      return { auth: 'authenticated', quota: parseXiaodouQuota(quota) }
+      return {
+        auth: 'authenticated',
+        quota: parseXiaodouQuota(quota),
+        email: extractEmailFromUnknown(info) || emailFromCredential(creds),
+      }
     } catch (e) {
       return { auth: 'unknown', note: e instanceof Error ? e.message.slice(0, 160) : 'Gagal memuat status Xiaodou' }
     }

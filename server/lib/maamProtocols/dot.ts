@@ -4,6 +4,7 @@ import type { MaamAccount, MaamCredential, MaamEvent, MaamStatus } from '../maam
 import type { MaamProtocol, MaamSendInput } from './index.js'
 import { maamSafeFetch, providerBase } from './http.js'
 import { dispatcherForAccount } from '../maamProxy.js'
+import { emailFromCredential } from '../maamEmail.js'
 
 const BASE = () => providerBase('dot', 'https://auth.openai.com')
 
@@ -46,7 +47,12 @@ function oauth(creds: MaamCredential) {
 export const dotProtocol: MaamProtocol = {
   async status(_account: MaamAccount, creds: MaamCredential): Promise<MaamStatus> {
     if (!creds.oauth?.accessToken) return { auth: 'logged_out' }
-    return { auth: 'authenticated', quota: creds.oauth.expiresAt ? { expiresAt: creds.oauth.expiresAt } : null }
+    return {
+      auth: 'authenticated',
+      quota: creds.oauth.expiresAt ? { expiresAt: creds.oauth.expiresAt } : null,
+      // Email biasanya ada di claim access token OAuth.
+      email: emailFromCredential(creds),
+    }
   },
 
   async *send(account: MaamAccount, creds: MaamCredential, input: MaamSendInput): AsyncIterable<MaamEvent> {

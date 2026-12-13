@@ -41,6 +41,7 @@ import {
 } from '../lib/maamAttachments.js'
 import type { MaamAccount } from '../lib/maamTypes.js'
 import { fingerprintMaamSecret } from '../lib/maamCrypto.js'
+import { emailFromCookieHeader } from '../lib/maamEmail.js'
 import { maamEnabled } from '../lib/maamConfig.js'
 import { UploadError } from '../lib/uploadGuards.js'
 import db from '../db.js'
@@ -63,7 +64,7 @@ function refreshAccountStatusInBackground(uid: number, id: number): void {
       const account = getMaamAccountRow(uid, id)
       const creds = await getMaamCredentials(uid, id)
       const status = await protocolFor(account.provider).status(account, creds)
-      await saveMaamAccountStatus(uid, id, status.auth, (status.quota as MuseQuotaDetail | null) ?? null)
+      await saveMaamAccountStatus(uid, id, status.auth, (status.quota as MuseQuotaDetail | null) ?? null, status.email)
     } catch {
       // Abaikan — status tetap bisa diperbarui lewat Uji.
     }
@@ -292,8 +293,12 @@ router.post('/browser-capture', async (req: AuthRequest, res: Response) => {
        JOIN maam_accounts a ON a.id = s.account_id
        WHERE s.user_id = ? AND a.provider_id = ? AND s.kind = 'cookie' AND s.fingerprint = ?`,
     ).get(uid, provider, fingerprint) as { account_id: number } | undefined
+    // Email dibaca otomatis dari sesi yang baru ditangkap (claim JWT cookie
+    // atau cookie bernama email) — user tidak perlu mengetik apa pun.
+    const detectedEmail = emailFromCookieHeader(cookies)
     if (existing) {
       await saveMaamSecret(uid, existing.account_id, 'cookie', cookies)
+      if (detectedEmail) await updateMaamAccount(uid, existing.account_id, { email: detectedEmail })
       refreshAccountStatusInBackground(uid, existing.account_id)
       return res.json({ created: false, accountId: existing.account_id })
     }
@@ -301,14 +306,10 @@ router.post('/browser-capture', async (req: AuthRequest, res: Response) => {
       .replace(/[\u0000-\u001f]/g, '')
       .trim()
       .slice(0, 80) || 'Muse (Browser)'
-    const emailHint = String(req.body?.emailHint || '')
-      .replace(/[\u0000-\u001f]/g, '')
-      .trim()
-      .slice(0, 254)
     const account = await createMaamAccount(uid, {
       provider: provider as MaamProvider,
       alias,
-      email: emailHint || undefined,
+      email: detectedEmail || undefined,
     })
     await saveMaamSecret(uid, account.id, 'cookie', cookies)
     refreshAccountStatusInBackground(uid, account.id)
@@ -327,7 +328,7 @@ router.post('/accounts/:id/test', async (req: AuthRequest, res: Response) => {
     // Simpan hasil Uji supaya daftar akun menampilkan status + kuota terbaru.
     // Kegagalan simpan tidak menggagalkan respons Uji itu sendiri.
     try {
-      await saveMaamAccountStatus(uid, id, status.auth, (status.quota as MuseQuotaDetail | null) ?? null)
+      await saveMaamAccountStatus(uid, id, status.auth, (status.quota as MuseQuotaDetail | null) ?? null, status.email)
     } catch {
       // Abaikan — status tetap dikembalikan ke UI.
     }

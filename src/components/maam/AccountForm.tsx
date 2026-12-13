@@ -26,7 +26,6 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
   const addToast = useToastStore((s) => s.addToast)
   const [provider, setProvider] = useState<MaamProvider>('muse')
   const [alias, setAlias] = useState('')
-  const [email, setEmail] = useState('')
   const [role, setRole] = useState('')
   const [instructions, setInstructions] = useState('')
   const [timezone, setTimezone] = useState('')
@@ -51,7 +50,6 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
   // pesan DONE/FAILED dari ekstensi, alias yang diketik saat tombol diklik.
   const loginRequestRef = useRef<string | null>(null)
   const loginAliasRef = useRef('')
-  const loginEmailRef = useRef('')
   // onCreated dari parent bisa berganti antar render; effect pesan (sekali
   // pasang) harus selalu memanggil versi terbaru.
   const onCreatedRef = useRef(onCreated)
@@ -70,12 +68,7 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
   // (token ARKX tetap di halaman — ekstensi tidak pernah memegangnya).
   const finishBrowserLogin = async (cookies: string, count: number) => {
     try {
-      const res = await browserCaptureMaamCookies(
-        'muse',
-        cookies,
-        loginAliasRef.current || undefined,
-        loginEmailRef.current || undefined,
-      )
+      const res = await browserCaptureMaamCookies('muse', cookies, loginAliasRef.current || undefined)
       setSubmitStatus({
         kind: 'success',
         title: res.created ? 'Akun Muse ditambahkan lewat browser.' : 'Cookie akun Muse diperbarui.',
@@ -145,7 +138,6 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
     const requestId = createBrowserLoginRequestId()
     loginRequestRef.current = requestId
     loginAliasRef.current = alias.trim()
-    loginEmailRef.current = email.trim()
     setWaitingLogin(true)
     setSubmitStatus(null)
     window.postMessage(buildBrowserLoginStartMessage(requestId, alias.trim() || undefined), window.location.origin)
@@ -256,7 +248,7 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
     setSubmitStatus(null)
     try {
       const account = await createMaamAccount({
-        provider, alias: alias || provider, email: email.trim() || undefined,
+        provider, alias: alias || provider,
         role: role || undefined, instructions: instructions || undefined,
         timezone: timezone.trim() || undefined,
       })
@@ -293,7 +285,6 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
         detail: normalized ? 'Cookie tersimpan.' : 'Tanpa cookie — tambah cookie lewat daftar akun di bawah.',
       })
       setAlias('')
-      setEmail('')
       setRole('')
       setInstructions('')
       setTimezone('')
@@ -332,16 +323,6 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
             value={alias}
             onChange={(e) => setAlias(e.target.value)}
             placeholder="mis. email akun Muse"
-            className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
-          />
-        </label>
-        <label className="text-[11px] text-muted-foreground">
-          Email akun (opsional)
-          <input
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            type="email"
-            placeholder="mis. nama@email.com"
             className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
           />
         </label>

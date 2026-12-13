@@ -2,6 +2,7 @@ import type { MaamAccount, MaamCredential, MaamEvent, MaamStatus } from '../maam
 import type { MaamProtocol, MaamSendInput } from './index.js'
 import { maamSafeFetch, providerBase } from './http.js'
 import { dispatcherForAccount } from '../maamProxy.js'
+import { emailFromCredential, extractEmailFromUnknown } from '../maamEmail.js'
 
 const BASE = () => providerBase('hark', 'https://app.hark.com')
 
@@ -27,7 +28,7 @@ export const harkProtocol: MaamProtocol = {
       const session = await json('/auth/get-session', creds, undefined, dispatcher)
       if (!session?.ok) return { auth: 'logged_out' }
       const billing = await json('/billing/summary', creds, undefined, dispatcher)
-      return { auth: 'authenticated', quota: billing }
+      return { auth: 'authenticated', quota: billing, email: extractEmailFromUnknown(session) || emailFromCredential(creds) }
     } catch (e) {
       return { auth: 'unknown', note: e instanceof Error ? e.message.slice(0, 160) : 'Gagal memuat status Hark' }
     }

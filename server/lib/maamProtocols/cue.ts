@@ -3,6 +3,7 @@ import type { MaamAccount, MaamCredential, MaamEvent, MaamStatus } from '../maam
 import type { MaamProtocol, MaamSendInput } from './index.js'
 import { maamSafeFetch, providerBase } from './http.js'
 import { dispatcherForAccount } from '../maamProxy.js'
+import { emailFromCredential, extractEmailFromUnknown } from '../maamEmail.js'
 
 const BASE = () => providerBase('cue', 'https://api.manus.im')
 
@@ -67,7 +68,7 @@ export const cueProtocol: MaamProtocol = {
       const dispatcher = await dispatcherForAccount(account)
       const info = await rpc('user.v1.UserService', 'UserInfo', {}, creds, dispatcher)
       if (info?.error) return { auth: 'logged_out' }
-      return { auth: 'authenticated', quota: info }
+      return { auth: 'authenticated', quota: info, email: extractEmailFromUnknown(info) || emailFromCredential(creds) }
     } catch (e) {
       return { auth: 'unknown', note: e instanceof Error ? e.message.slice(0, 160) : 'Gagal memuat status Cue' }
     }

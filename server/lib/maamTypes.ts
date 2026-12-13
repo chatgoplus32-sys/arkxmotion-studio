@@ -40,6 +40,8 @@ export interface MaamStatus {
   quota?: unknown
   expiry?: string | null
   note?: string
+  /** Email akun hasil deteksi otomatis (provider/JWT) — null bila tidak ada. */
+  email?: string | null
 }
 
 export interface MaamEvent {

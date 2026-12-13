@@ -3,6 +3,7 @@ import type { MaamAccount, MaamCredential, MaamEvent, MaamStatus } from '../maam
 import type { MaamProtocol, MaamSendInput } from './index.js'
 import { dispatcherForAccount } from '../maamProxy.js'
 import { fetchMuseSubscription } from '../maamMuseQuota.js'
+import { emailFromCredential } from '../maamEmail.js'
 import { readMaamAttachmentBytes } from '../maamAttachments.js'
 import {
   buildMuseUploadRelPath,
@@ -401,6 +402,8 @@ export const museProtocol: MaamProtocol = {
         auth: 'authenticated',
         quota: sub.quota,
         note: sub.note,
+        // Endpoint Muse tidak mengembalikan email; coba dari claim JWT cookie.
+        email: emailFromCredential(creds),
       }
     } catch (e) {
       return { auth: 'unknown', note: `Tidak bisa memeriksa akun Muse: ${e instanceof Error ? e.message.slice(0, 100) : 'error'}` }

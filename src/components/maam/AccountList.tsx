@@ -2,7 +2,7 @@ import { useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
 import { Trash2, PlugZap, Mail } from 'lucide-react'
-import { deleteMaamAccount, saveMaamSecret, testMaamAccount, updateMaamAccountEmail, type MaamStateAccount } from '@/lib/maam'
+import { deleteMaamAccount, saveMaamSecret, testMaamAccount, type MaamStateAccount } from '@/lib/maam'
 import { formatMaamError } from '@/lib/maamApiError'
 import { MAX_COOKIE_FILE_BYTES, normalizeCookieInput, parseCookiePaste } from '@/lib/maamCookiePaste'
 import { formatQuotaExtra, formatQuotaReset, quotaRemainingPercent, quotaUsedPercent, timezoneShort } from '@/lib/maamQuota'
@@ -162,9 +162,6 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
   const addToast = useToastStore((s) => s.addToast)
   const [testing, setTesting] = useState<number | null>(null)
   const [result, setResult] = useState<Record<number, string>>({})
-  const [editingEmail, setEditingEmail] = useState<number | null>(null)
-  const [emailDraft, setEmailDraft] = useState('')
-  const [savingEmail, setSavingEmail] = useState(false)
 
   const runTest = async (id: number) => {
     setTesting(id)
@@ -187,21 +184,6 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
       onRefresh()
     } catch (e) {
       addToast(e instanceof Error ? e.message : 'Gagal menghapus akun', 'error')
-    }
-  }
-
-  const simpanEmail = async (id: number) => {
-    if (!emailDraft.trim()) return
-    setSavingEmail(true)
-    try {
-      await updateMaamAccountEmail(id, emailDraft)
-      addToast('Email akun tersimpan', 'success')
-      setEditingEmail(null)
-      onRefresh()
-    } catch (e) {
-      addToast(e instanceof Error ? e.message : 'Gagal menyimpan email', 'error')
-    } finally {
-      setSavingEmail(false)
     }
   }
 
@@ -237,42 +219,10 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
                     {LABELS[a.provider] || a.provider} · {a.has_secret ? 'Kredensial tersimpan' : 'Belum ada kredensial'}
                     {a.role ? ` · ${a.role}` : ''}
                   </div>
-                  {a.email ? (
+                  {a.email && (
                     <div className="mt-1 flex items-center gap-1.5 text-[12px] text-foreground/80" title={a.email}>
                       <Mail className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                       <span className="truncate">{a.email}</span>
-                      <button
-                        type="button"
-                        onClick={() => { setEditingEmail(a.id); setEmailDraft(a.email || '') }}
-                        className="text-[11px] text-primary hover:underline"
-                      >
-                        Ubah
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => { setEditingEmail(a.id); setEmailDraft('') }}
-                      className="mt-1 inline-flex items-center gap-1.5 text-[12px] text-primary hover:underline"
-                    >
-                      <Mail className="h-3.5 w-3.5" /> Tambahkan email akun
-                    </button>
-                  )}
-                  {editingEmail === a.id && (
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <input
-                        type="email"
-                        value={emailDraft}
-                        onChange={(e) => setEmailDraft(e.target.value)}
-                        placeholder="nama@email.com"
-                        className="min-w-0 flex-1 rounded-lg border border-input bg-background px-2 py-1.5 text-xs"
-                      />
-                      <Button size="sm" onClick={() => void simpanEmail(a.id)} disabled={savingEmail || !emailDraft.trim()}>
-                        {savingEmail ? 'Menyimpan…' : 'Simpan'}
-                      </Button>
-                      <Button size="sm" variant="outline" onClick={() => setEditingEmail(null)} disabled={savingEmail}>
-                        Batal
-                      </Button>
                     </div>
                   )}
                 </div>

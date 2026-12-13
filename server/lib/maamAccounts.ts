@@ -184,8 +184,18 @@ export async function saveMaamAccountStatus(
   id: number,
   auth: 'unknown' | 'authenticated' | 'logged_out',
   quota: MuseQuotaDetail | null,
+  detectedEmail?: string | null,
 ): Promise<void> {
   owned(userId, id)
+  // Email hasil deteksi otomatis (provider/JWT). Hanya menulis bila email
+  // ditemukan dan berbeda — kegagalan deteksi tidak pernah menghapus email
+  // yang sudah tersimpan.
+  const email = typeof detectedEmail === 'string' ? detectedEmail.trim().slice(0, 254) : ''
+  if (email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    db.prepare(
+      'UPDATE maam_accounts SET email = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND COALESCE(email, \'\') <> ?',
+    ).run(email, id, userId, email)
+  }
   if (quota) {
     db.prepare(
       `UPDATE maam_accounts SET auth_state = ?, quota_detail = ?, quota_text = ?, quota_percent = ?, updated_at = CURRENT_TIMESTAMP
