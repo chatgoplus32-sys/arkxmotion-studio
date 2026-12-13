@@ -74,6 +74,39 @@ const IMAGE_STYLE_OPTIONS = [
   { value: 'history', label: 'Historical painting' },
 ] as const
 
+/** Opsi Editing resmi Nxbot (dibaca dari bundle /yt-short-generator). */
+const FORMAT_OPTIONS = [
+  { value: 'portrait', label: 'Format · Portrait 9:16' },
+  { value: 'landscape', label: 'Format · Landscape 16:9' },
+] as const
+const MOTION_OPTIONS = [
+  { value: 'auto', label: 'Motion · Auto (Ken Burns mix)' },
+  { value: 'zoom_in', label: 'Motion · Slow zoom in' },
+  { value: 'zoom_out', label: 'Motion · Slow zoom out' },
+  { value: 'pan_left', label: 'Motion · Pan left' },
+  { value: 'pan_right', label: 'Motion · Pan right' },
+  { value: 'none', label: 'Motion · Static' },
+  { value: 'parallax_auto', label: 'Motion · 3D Auto mix' },
+  { value: 'parallax_orbit', label: 'Motion · 3D Orbit' },
+  { value: 'parallax_horizontal', label: 'Motion · 3D Slide sideways' },
+  { value: 'parallax_vertical', label: 'Motion · 3D Slide up/down' },
+  { value: 'parallax_sway', label: 'Motion · 3D Sway' },
+  { value: 'parallax_zoom', label: 'Motion · 3D Push in' },
+  { value: 'parallax_dolly', label: 'Motion · 3D Pull back' },
+] as const
+const TRANSITION_OPTIONS = [
+  { value: 'mix', label: 'Transition · Mixed (varied)' },
+  { value: 'fade', label: 'Transition · Crossfade' },
+  { value: 'slide', label: 'Transition · Slide' },
+  { value: 'zoom', label: 'Transition · Zoom' },
+  { value: 'wipe', label: 'Transition · Wipe' },
+  { value: 'circle', label: 'Transition · Circle reveal' },
+  { value: 'smooth', label: 'Transition · Smooth swipe' },
+  { value: 'glitch', label: 'Transition · Pixelate' },
+  { value: 'none', label: 'Transition · Hard cut' },
+] as const
+const SUB_COLORS = ['#FFD400', '#39FF14', '#00E5FF', '#FF3B6B', '#FFFFFF', '#FF8A00'] as const
+
 export default function ShortsStudioPage() {
   const token = useAuthStore((s) => s.token)
   const user = useAuthStore((s) => s.user)
@@ -91,7 +124,11 @@ export default function ShortsStudioPage() {
   const [voiceSpeed, setVoiceSpeed] = useState(1)
   const [subStyle, setSubStyle] = useState('karaoke')
   const [subPosition, setSubPosition] = useState('bottom')
-  const [motion, setMotion] = useState<'auto' | 'none'>('auto')
+  const [motion, setMotion] = useState('auto')
+  const [transition, setTransition] = useState('mix')
+  const [orientation, setOrientation] = useState<'portrait' | 'landscape'>('portrait')
+  const [subColor, setSubColor] = useState('#FFD400')
+  const [musicVolume, setMusicVolume] = useState(0.16)
   const [quality, setQuality] = useState(720)
   const [music, setMusic] = useState('auto')
 
@@ -181,6 +218,7 @@ export default function ShortsStudioPage() {
         topic: topic.trim(), seconds, voiceId, language, tone,
         source, scriptText: source === 'script' ? scriptText.trim() : undefined,
         scenes: sceneCount, imageStyle, voiceSpeed, subStyle, subPosition, motion, quality, music,
+        transition, orientation, subColor, musicVolume,
       })
       setJob(res.job)
       if (res.balance != null) setWallet((w) => (w ? { ...w, balance: res.balance! } : w))
@@ -459,21 +497,47 @@ export default function ShortsStudioPage() {
                   </>
                 )}
               </div>
-              <div>
-                <Label>Gerakan</Label>
-                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Gerakan kamera">
-                  {[{ value: 'auto', label: 'Auto' }, { value: 'none', label: 'Diam' }].map((o) => (
+              <div className="col-span-2">
+                <Label>Warna subtitle</Label>
+                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Warna subtitle">
+                  {SUB_COLORS.map((warna) => (
                     <button
-                      key={o.value}
+                      key={warna}
                       type="button"
-                      aria-pressed={motion === o.value}
-                      onClick={() => setMotion(o.value as 'auto' | 'none')}
-                      disabled={creating || !!berjalan}
-                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${motion === o.value ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border bg-card hover:border-orange-500/60'}`}
-                    >
-                      {o.label}
-                    </button>
+                      aria-label={`Warna subtitle ${warna}`}
+                      aria-pressed={subColor === warna}
+                      onClick={() => setSubColor(warna)}
+                      disabled={creating || !!berjalan || subStyle === 'none'}
+                      className={`h-6 w-6 rounded-full ring-2 transition disabled:opacity-40 ${subColor === warna ? 'ring-orange-400' : 'ring-transparent hover:ring-white/30'}`}
+                      style={{ background: warna }}
+                    />
                   ))}
+                </div>
+              </div>
+              <div className="col-span-2">
+                <Label>Format, gerakan &amp; transisi</Label>
+                <div className="mt-1.5 space-y-2">
+                  <Select
+                    aria-label="Format video"
+                    value={orientation}
+                    onChange={(e) => setOrientation(e.target.value as 'portrait' | 'landscape')}
+                    options={FORMAT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                    disabled={creating || !!berjalan}
+                  />
+                  <Select
+                    aria-label="Gerakan kamera"
+                    value={motion}
+                    onChange={(e) => setMotion(e.target.value)}
+                    options={MOTION_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                    disabled={creating || !!berjalan}
+                  />
+                  <Select
+                    aria-label="Transisi antar scene"
+                    value={transition}
+                    onChange={(e) => setTransition(e.target.value)}
+                    options={TRANSITION_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                    disabled={creating || !!berjalan}
+                  />
                 </div>
               </div>
               <div>
@@ -509,7 +573,25 @@ export default function ShortsStudioPage() {
                     </button>
                   ))}
                 </div>
-                <p className="mt-1 text-[11px] text-muted-foreground">Musik otomatis mengecil saat suara berbicara (ducking), volume 40%.</p>
+                {music !== 'none' && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <Label htmlFor="shorts-volume" className="shrink-0 text-[11px]">Volume</Label>
+                    <input
+                      id="shorts-volume"
+                      type="range"
+                      min={0.05}
+                      max={0.4}
+                      step={0.01}
+                      value={musicVolume}
+                      onChange={(e) => setMusicVolume(Number(e.target.value))}
+                      disabled={creating || !!berjalan}
+                      aria-label="Volume musik latar"
+                      className="h-6 min-w-0 flex-1 cursor-pointer accent-orange-500 disabled:opacity-50"
+                    />
+                    <span className="w-9 shrink-0 text-right text-[10px] tabular-nums text-muted-foreground">{Math.round(250 * musicVolume)}%</span>
+                  </div>
+                )}
+                <p className="mt-1 text-[11px] text-muted-foreground">Musik otomatis mengecil saat suara berbicara (ducking).</p>
               </div>
             </div>
           </Section>

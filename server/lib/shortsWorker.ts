@@ -53,18 +53,21 @@ export interface ShortsInput {
   /** Jumlah gambar/scene (3-15). */
   scenes?: number
   imageStyle?: string
+  orientation?: 'portrait' | 'landscape'
+  subColor?: string
+  musicVolume?: number
   /** Kecepatan voice 0,8-1,25. */
   voiceSpeed?: number
   /** karaoke|bold|box|neon|classic|none */
   subStyle?: string
   /** top|middle|bottom */
   subPosition?: string
-  motion?: 'auto' | 'none'
+  motion?: string
   quality?: number
   /** 'auto' atau gaya musik; 'none' = tanpa musik. */
   music?: string
-  /** 'smooth' = fade antar scene; 'cut' = potongan keras. */
-  transition?: 'smooth' | 'cut'
+  /** Value persis dari picker Nxbot; 'cut' lama masih diterima sebagai 'none'. */
+  transition?: string
   /** Diabaikan sejak API resmi (selalu gambar per scene + gerakan). */
   visual?: 'image' | 'video'
 }
@@ -175,7 +178,20 @@ const MUSIC_API: Record<string, string> = {
   auto: 'auto', epic: 'epic', lofi: 'lofi', pop: 'upbeat', upbeat: 'upbeat',
   dark: 'suspense', suspense: 'suspense', piano: 'piano', corporate: 'corporate', none: 'none',
 }
+/** Opsi Editing dari dashboard Nxbot yt-short-generator (dibaca dari bundle
+ *  resmi 13 Des 2026). Value harus persis diteruskan ke API — jangan ditebak
+ *  atau dipetakan ke 'auto'/'smooth' lagi. */
 const IMAGE_STYLE_API = new Set(['auto', 'cinematic', 'documentary', 'anime', '3d', 'comic', 'watercolor', 'neon', 'flat', 'history'])
+export const SHORTS_MOTION_API = new Set([
+  'auto', 'zoom_in', 'zoom_out', 'pan_left', 'pan_right', 'none',
+  'parallax_auto', 'parallax_orbit', 'parallax_horizontal', 'parallax_vertical',
+  'parallax_sway', 'parallax_zoom', 'parallax_dolly',
+])
+export const SHORTS_TRANSITION_API = new Set([
+  'mix', 'fade', 'slide', 'zoom', 'wipe', 'circle', 'smooth', 'glitch', 'none',
+])
+export const SHORTS_ORIENTATION_API = new Set(['portrait', 'landscape'])
+export const SHORTS_SUB_COLORS = ['#FFD400', '#39FF14', '#00E5FF', '#FF3B6B', '#FFFFFF', '#FF8A00'] as const
 
 export function payloadYtShort(input: ShortsInput & { scenes: number }): Record<string, unknown> {
   const source = input.source === 'script' ? 'script' : 'topic'
@@ -194,8 +210,13 @@ export function payloadYtShort(input: ShortsInput & { scenes: number }): Record<
       ? String(input.subStyle) : 'karaoke',
     subtitle_position: ['top', 'middle', 'bottom'].includes(String(input.subPosition))
       ? String(input.subPosition) : 'bottom',
-    motion: input.motion === 'none' ? 'none' : 'auto',
-    transition: input.transition === 'cut' ? 'none' : 'smooth',
+    motion: SHORTS_MOTION_API.has(String(input.motion || '')) ? String(input.motion) : 'auto',
+    // Kompatibilitas job lama: 'cut' → 'none', 'smooth' tetap, sisanya dari picker baru.
+    transition: String(input.transition) === 'cut' ? 'none'
+      : SHORTS_TRANSITION_API.has(String(input.transition || '')) ? String(input.transition) : 'mix',
+    orientation: SHORTS_ORIENTATION_API.has(String(input.orientation || '')) ? String(input.orientation) : 'portrait',
+    subtitle_color: SHORTS_SUB_COLORS.includes(String(input.subColor || '') as any) ? String(input.subColor) : '#FFD400',
+    music_volume: Math.min(0.4, Math.max(0.05, Number(input.musicVolume) || 0.16)),
     music: MUSIC_API[String(input.music || 'auto').toLowerCase()] || 'auto',
     resolution: Number(input.quality) === 1080 ? 1080 : 720,
   }
@@ -253,10 +274,14 @@ function scriptInput(row: JobRow): ShortsInput & { scenes: number } {
     voiceSpeed: Math.min(1.25, Math.max(0.8, Number(raw.voiceSpeed) || 1)),
     subStyle: ['karaoke', 'bold', 'box', 'neon', 'classic', 'none'].includes(style) ? style : 'karaoke',
     subPosition: ['top', 'middle', 'bottom'].includes(String(raw.subPosition)) ? String(raw.subPosition) : 'bottom',
-    motion: raw.motion === 'none' ? 'none' : 'auto',
+    motion: SHORTS_MOTION_API.has(String(raw.motion || '')) ? String(raw.motion) : 'auto',
     quality: Number(raw.quality) === 1080 ? 1080 : 720,
     music: String(raw.music || 'auto').slice(0, 40),
-    transition: raw.transition === 'cut' ? 'cut' : 'smooth',
+    orientation: SHORTS_ORIENTATION_API.has(String(raw.orientation || '')) ? String(raw.orientation) as 'portrait' | 'landscape' : 'portrait',
+    subColor: SHORTS_SUB_COLORS.includes(String(raw.subColor || '') as any) ? String(raw.subColor) : '#FFD400',
+    musicVolume: Math.min(0.4, Math.max(0.05, Number(raw.musicVolume) || 0.16)),
+    transition: String(raw.transition) === 'cut' ? 'cut'
+      : SHORTS_TRANSITION_API.has(String(raw.transition || '')) ? String(raw.transition) : 'mix',
     visual: raw.visual === 'video' ? 'video' : 'image',
   }
 }

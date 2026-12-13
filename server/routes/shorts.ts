@@ -11,7 +11,7 @@ import db from '../db.js'
 import { DISK_FILE_BASE, UPLOAD_DIR } from '../lib/mediaStorage.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { potongSaldoNexabotServer } from './nexabotWallet.js'
-import { kickShortsJob } from '../lib/shortsWorker.js'
+import { kickShortsJob, SHORTS_MOTION_API, SHORTS_TRANSITION_API, SHORTS_ORIENTATION_API, SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 import { listNexabotVoices } from '../lib/arkxNexabot.js'
 import { isAdminUser } from '../lib/nexabotChargeTicket.js'
 
@@ -85,10 +85,14 @@ router.post('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
   const voiceSpeed = Math.min(1.25, Math.max(0.8, Number(req.body?.voiceSpeed) || 1))
   const subStyle = ['karaoke', 'bold', 'box', 'neon', 'classic', 'none'].includes(String(req.body?.subStyle)) ? String(req.body?.subStyle) : 'karaoke'
   const subPosition = ['top', 'middle', 'bottom'].includes(String(req.body?.subPosition)) ? String(req.body?.subPosition) : 'bottom'
-  const motion = req.body?.motion === 'none' ? 'none' : 'auto'
+  const motion = SHORTS_MOTION_API.has(String(req.body?.motion || '')) ? String(req.body.motion) : 'auto'
   const quality = Number(req.body?.quality) === 1080 ? 1080 : 720
   const music = ['auto', 'none', 'epic', 'lofi', 'pop', 'dark', 'piano', 'corporate', 'upbeat', 'suspense'].includes(String(req.body?.music)) ? String(req.body?.music) : 'auto'
-  const transition = req.body?.transition === 'cut' ? 'cut' : 'smooth'
+  const transition = String(req.body?.transition) === 'cut' ? 'cut'
+    : SHORTS_TRANSITION_API.has(String(req.body?.transition || '')) ? String(req.body.transition) : 'mix'
+  const orientation = SHORTS_ORIENTATION_API.has(String(req.body?.orientation || '')) ? String(req.body.orientation) : 'portrait'
+  const subColor = SHORTS_SUB_COLORS.includes(String(req.body?.subColor || '') as any) ? String(req.body.subColor) : '#FFD400'
+  const musicVolume = Math.min(0.4, Math.max(0.05, Number(req.body?.musicVolume) || 0.16))
   const visual = req.body?.visual === 'video' ? 'video' : 'image'
 
   const aktif = db.prepare("SELECT id FROM shorts_job WHERE user_id = ? AND status IN ('queued','running') LIMIT 1").get(userId)
@@ -122,6 +126,7 @@ router.post('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
   ).run(userId, JSON.stringify({
     topic, seconds, voiceId, language, tone, source, scriptText, scenes, imageStyle,
     voiceSpeed, subStyle, subPosition, motion, quality, music, transition, visual,
+    orientation, subColor, musicVolume,
   }), usageId)
   const row = db.prepare('SELECT * FROM shorts_job WHERE id = ?').get(Number(info.lastInsertRowid))
   kickShortsJob(Number(info.lastInsertRowid))
