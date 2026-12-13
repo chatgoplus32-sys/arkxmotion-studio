@@ -57,7 +57,7 @@ import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/se
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet, type PosbotWallet } from '@/lib/posbotWallet'
 import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet, type DirghiWallet } from '@/lib/dirghiWallet'
 import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, type UniverseAiWallet } from '@/lib/universeaiWallet'
-import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerFamily, mullerFamilies, mullerModes, mullerModeMeta, mullerModelMeta, mullerModeOptions, mullerHargaMulai, mullerVariantPrice, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
+import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerFamily, mullerFamilies, deteksiDurasiMedia, mullerModes, mullerModeMeta, mullerModelMeta, mullerModeOptions, mullerHargaMulai, mullerVariantPrice, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
 import { isServerKey } from '@/lib/providerServerKey'
 import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
@@ -217,6 +217,7 @@ export default function ImageToVideoPage() {
   const [mullerImages, setMullerImages] = useState<Array<{ file: File; url: string }>>([])
   const [mullerVideo, setMullerVideo] = useState<{ file: File; url: string } | null>(null)
   const [mullerAudio, setMullerAudio] = useState<{ file: File; url: string } | null>(null)
+  const [mullerMediaDurasi, setMullerMediaDurasi] = useState<{ video?: number; audio?: number }>({})
   const [tplIdx, setTplIdx] = useState(0)
   const [prompt, setPrompt] = useState('')
   const [results, setResults] = useState<string[]>(() => {
@@ -886,6 +887,7 @@ export default function ImageToVideoPage() {
     setMullerImages([])
     setMullerVideo(null)
     setMullerAudio(null)
+    setMullerMediaDurasi({})
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMuller, mullerObj?.id])
 
@@ -2244,9 +2246,9 @@ export default function ImageToVideoPage() {
         }
         const mullerBody: Record<string, unknown> = { model: mullerObj.id, mode: mullerModeSpec.mode, send_to_telegram: false }
         if (prompt.trim()) mullerBody.prompt = prompt.trim()
-        if (mullerImageUrls.length) mullerBody.images = mullerImageUrls
-        if (mullerVideoUrl) mullerBody.video = mullerVideoUrl
-        if (mullerAudioUrl) mullerBody.audio = mullerAudioUrl
+        if (mullerImageUrls.length && mullerModeSpec.images.max > 0) mullerBody.images = mullerImageUrls.slice(0, mullerModeSpec.images.max)
+        if (mullerVideoUrl && (mullerModeSpec.video.required || mullerModeSpec.video.maxSeconds > 0)) mullerBody.video = mullerVideoUrl
+        if (mullerAudioUrl && (mullerModeSpec.audio.required || mullerModeSpec.audio.maxSeconds > 0)) mullerBody.audio = mullerAudioUrl
         if (mullerDurationEff != null) mullerBody.duration = mullerDurationEff
         if (mullerResolutionEff) mullerBody.resolution = mullerResolutionEff
         if (mullerAspect) mullerBody.aspect_ratio = mullerAspect
@@ -4231,7 +4233,21 @@ export default function ImageToVideoPage() {
                     <Label>Mode</Label>
                     <Select
                       value={mullerModeSpec?.mode || ''}
-                      onChange={(e) => { setMullerMode(e.target.value); setMullerDuration(''); setMullerResolution('') }}
+                      onChange={(e) => {
+                        const modeBaru = e.target.value
+                        setMullerMode(modeBaru)
+                        setMullerDuration('')
+                        setMullerResolution('')
+                        // Media milik mode lama tidak boleh terbawa ke mode baru:
+                        // buang yang tidak didukung (video/audio) & batasi foto.
+                        const specBaru = mullerModeMeta(mullerObj, modeBaru)
+                        if (specBaru) {
+                          setMullerImages((prev) => (specBaru.images.max === 0 ? [] : prev.slice(0, specBaru.images.max)))
+                          if (!specBaru.video.required && specBaru.video.maxSeconds === 0) setMullerVideo(null)
+                          if (!specBaru.audio.required && specBaru.audio.maxSeconds === 0) setMullerAudio(null)
+                          setMullerMediaDurasi({})
+                        }
+                      }}
                       options={mullerModes(mullerObj).map((mm) => ({ value: mm.mode, label: mm.label }))}
                     />
                   </div>
@@ -4327,10 +4343,18 @@ export default function ImageToVideoPage() {
                         </div>
                         <input
                           type="file" accept="video/*" hidden
-                          onChange={(e) => {
+                          onChange={async (e) => {
                             const f = e.target.files?.[0]
-                            if (f) setMullerVideo({ file: f, url: URL.createObjectURL(f) })
                             e.target.value = ''
+                            if (!f) return
+                            const maks = mullerModeSpec?.video.maxSeconds || 0
+                            const d = await deteksiDurasiMedia(f)
+                            if (maks && d && d > maks + 0.5) {
+                              addToast(`Video referensi ${Math.round(d)} dtk melebihi batas mode ini (maks ${maks} dtk)`, 'error')
+                              return
+                            }
+                            setMullerVideo({ file: f, url: URL.createObjectURL(f) })
+                            setMullerMediaDurasi((x) => ({ ...x, video: d ?? undefined }))
                           }}
                         />
                       </label>
@@ -4344,7 +4368,7 @@ export default function ImageToVideoPage() {
                     </div>
                     {mullerAudio ? (
                       <div className="relative rounded-2xl border border-border bg-card/40 px-3 py-2.5">
-                        <div className="text-xs truncate pr-10">{mullerAudio.file.name}</div>
+                        <div className="text-xs truncate pr-10">{mullerAudio.file.name}{mullerMediaDurasi.audio ? ` · ${Math.round(mullerMediaDurasi.audio)} dtk` : ''}</div>
                         <audio src={mullerAudio.url} controls className="w-full mt-1.5" />
                         <button type="button" onClick={() => setMullerAudio(null)} aria-label="Hapus audio" className="absolute top-2 right-2 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                       </div>
@@ -4357,10 +4381,18 @@ export default function ImageToVideoPage() {
                         </div>
                         <input
                           type="file" accept="audio/*" hidden
-                          onChange={(e) => {
+                          onChange={async (e) => {
                             const f = e.target.files?.[0]
-                            if (f) setMullerAudio({ file: f, url: URL.createObjectURL(f) })
                             e.target.value = ''
+                            if (!f) return
+                            const maks = mullerModeSpec?.audio.maxSeconds || 0
+                            const d = await deteksiDurasiMedia(f)
+                            if (maks && d && d > maks + 0.5) {
+                              addToast(`Audio referensi ${Math.round(d)} dtk melebihi batas mode ini (maks ${maks} dtk)`, 'error')
+                              return
+                            }
+                            setMullerAudio({ file: f, url: URL.createObjectURL(f) })
+                            setMullerMediaDurasi((x) => ({ ...x, audio: d ?? undefined }))
                           }}
                         />
                       </label>
