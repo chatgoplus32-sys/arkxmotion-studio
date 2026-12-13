@@ -105,6 +105,9 @@ test('segel: relay tetap ke host Muller, kunci server lewat providerMasterKey + 
   assert.ok(!relay.includes('muller_master_api_key'), 'relay tidak boleh membaca kunci server langsung')
   assert.match(relay, /decideCredential\('muller'/)
   assert.match(relay, /noteChargeTicketJob\('muller'/)
+  assert.match(relay, /RISET_SEGMEN/, 'relay riset harus ada')
+  assert.ok(fs.existsSync('src/pages/RisetTiktok.tsx'), 'halaman Riset TikTok harus ada')
+  assert.ok(fs.readFileSync('src/components/layout/Sidebar.tsx', 'utf8').includes("'/tools/riset-tiktok'"), 'menu Riset TikTok harus ada di sidebar')
   assert.match(fs.readFileSync('server/lib/providerMasterKey.ts', 'utf8'), /muller_master_api_key/)
   // Bukan menu sidebar: diakses dari kartu provider di Image to Video.
   const sidebar = fs.readFileSync('src/components/layout/Sidebar.tsx', 'utf8')
