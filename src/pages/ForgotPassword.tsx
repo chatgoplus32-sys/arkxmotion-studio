@@ -87,7 +87,7 @@ export default function ForgotPasswordPage() {
       <div className="min-h-screen bg-[#050816] text-white grid lg:grid-cols-[1.1fr_1fr]">
         {leftHero}
         <div className="relative flex items-center justify-center p-4 sm:p-8" style={{ background: 'radial-gradient(800px 500px at 70% 20%, rgba(0,168,255,0.12), transparent 60%), #050816' }}>
-          <div className="w-full max-w-[400px] rounded-[24px] border border-cyan-400/15 bg-[#0B1526]/80 p-6 text-center shadow-[0_0_60px_rgba(0,168,255,0.12)] backdrop-blur-xl sm:p-8 sm:text-left">
+          <div className="w-full max-w-[400px] rounded-[24px] border border-cyan-400/15 bg-[#0B1526]/80 p-6 text-center shadow-[0_0_60px_rgba(0,168,255,0.12)] backdrop-blur-md sm:backdrop-blur-xl sm:p-8 sm:text-left">
             <div className="flex flex-col items-center">
               <div className={`mb-4 grid h-16 w-16 place-items-center rounded-full border ${emailSent ? 'border-emerald-400/30 bg-emerald-500/10 shadow-[0_0_30px_rgba(34,197,94,0.25)]' : 'border-amber-400/30 bg-amber-500/10 shadow-[0_0_30px_rgba(245,158,11,0.25)]'}`}>
                 {emailSent ? <CheckCircle2 className="h-8 w-8 text-emerald-400" /> : <AlertCircle className="h-8 w-8 text-amber-400" />}
@@ -139,7 +139,7 @@ export default function ForgotPasswordPage() {
             <img src="/landing/arkx-logo-brand.webp" alt="ARKXMotion Studio" className="h-10 w-auto object-contain drop-shadow-[0_0_18px_rgba(0,168,255,0.45)]" />
           </div>
 
-          <div className="rounded-[24px] border border-cyan-400/15 bg-[#0B1526]/80 p-6 shadow-[0_0_60px_rgba(0,168,255,0.12)] backdrop-blur-xl sm:p-8">
+          <div className="rounded-[24px] border border-cyan-400/15 bg-[#0B1526]/80 p-6 shadow-[0_0_60px_rgba(0,168,255,0.12)] backdrop-blur-md sm:backdrop-blur-xl sm:p-8">
             <div className="mb-6">
               <div className="mb-3 grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-[#0066FF] to-[#00D4FF] shadow-[0_0_20px_rgba(0,168,255,0.4)]"><KeyRound className="h-5 w-5 text-black" /></div>
               <h2 className="text-[22px] font-black italic tracking-tight">Lupa <span className="bg-gradient-to-r from-[#00A8FF] to-cyan-300 bg-clip-text text-transparent">Password?</span></h2>

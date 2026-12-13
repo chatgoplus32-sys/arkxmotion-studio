@@ -87,7 +87,7 @@ export default function LoginPage() {
             <img src="/landing/arkx-logo-brand.webp" alt="ARKXMotion Studio" className="h-10 w-auto object-contain drop-shadow-[0_0_18px_rgba(0,168,255,0.45)]" />
           </div>
 
-          <div className="rounded-[24px] border border-cyan-400/15 bg-[#0B1526]/80 p-6 shadow-[0_0_60px_rgba(0,168,255,0.12)] backdrop-blur-xl sm:p-8">
+          <div className="rounded-[24px] border border-cyan-400/15 bg-[#0B1526]/80 p-6 shadow-[0_0_60px_rgba(0,168,255,0.12)] backdrop-blur-md sm:backdrop-blur-xl sm:p-8">
             <div className="mb-6">
               <h2 className="text-[22px] font-black italic tracking-tight">Welcome <span className="bg-gradient-to-r from-[#00A8FF] to-cyan-300 bg-clip-text text-transparent">Back</span></h2>
               <p className="mt-1 text-[13px] text-white/50">Masuk kembali ke studio AI creative kamu.</p>

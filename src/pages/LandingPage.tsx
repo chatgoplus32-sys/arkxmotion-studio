@@ -473,7 +473,7 @@ export default function LandingPage() {
     }
   }, [])
 
-  const glass = 'border-cyan-400/20 bg-slate-900/60 backdrop-blur-xl shadow-[0_0_30px_rgba(0,240,255,0.08)]'
+  const glass = 'border-cyan-400/20 bg-slate-900/60 backdrop-blur-md sm:backdrop-blur-xl shadow-[0_0_30px_rgba(0,240,255,0.08)]'
   const ctaUtama = 'group inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#0066FF] via-[#00C6FF] to-[#8B5CF6] px-6 py-3 text-[14px] sm:text-[15px] font-bold text-white shadow-[0_0_28px_rgba(0,102,255,0.45)] transition-all hover:shadow-[0_0_44px_rgba(0,198,255,0.6)] hover:-translate-y-0.5 active:translate-y-0'
 
   return (
@@ -490,7 +490,7 @@ export default function LandingPage() {
       `}</style>
 
       {/* ===================== A. STICKY GLASS NAVBAR ===================== */}
-      <nav className="fixed top-0 z-50 w-full border-b border-cyan-400/10 bg-[#050816]/70 backdrop-blur-2xl">
+      <nav className="fixed top-0 z-50 w-full border-b border-cyan-400/10 bg-[#050816]/70 backdrop-blur-lg sm:backdrop-blur-2xl">
         <div className="mx-auto flex h-[68px] max-w-[1240px] items-center justify-between px-5 sm:px-6">
           <Link to="/" className="flex shrink-0 items-center">
             <img src="/landing/arkx-logo-brand.webp" alt="ARKX Motion Studio" width={640} height={214} className="h-10 w-auto object-contain drop-shadow-[0_0_18px_rgba(0,198,255,0.35)]" />
@@ -498,7 +498,7 @@ export default function LandingPage() {
 
           <div className="hidden items-center gap-1 lg:flex">
             {NAV.map((n) => (
-              <a key={n.id} href={`#${n.id}`} className="group relative px-3 py-2 text-[13.5px] font-medium text-white/60 transition hover:text-white">
+              <a key={n.id} href={`#${n.id}`} aria-current={aktif === n.id ? 'location' : undefined} className="group relative px-3 py-2 text-[13.5px] font-medium text-white/60 transition hover:text-white">
                 {n.label}
                 <span className={`absolute -bottom-1 left-1/2 h-[2px] -translate-x-1/2 rounded-full bg-gradient-to-r from-[#0066FF] to-[#00F0FF] transition-all duration-300 ${aktif === n.id ? 'w-6 opacity-100 shadow-[0_0_10px_rgba(0,240,255,0.9)]' : 'w-0 opacity-0 group-hover:w-4 group-hover:opacity-70'}`} />
               </a>
@@ -527,10 +527,10 @@ export default function LandingPage() {
         </div>
 
         {mobileMenu && (
-          <div id="mobile-nav" className="border-t border-cyan-400/10 bg-[#050816]/95 px-5 py-4 backdrop-blur-2xl lg:hidden">
+          <div id="mobile-nav" className="border-t border-cyan-400/10 bg-[#050816]/95 px-5 py-4 backdrop-blur-lg sm:backdrop-blur-2xl lg:hidden">
             <div className="grid grid-cols-2 gap-1">
               {NAV.map((n) => (
-                <a key={n.id} href={`#${n.id}`} onClick={() => setMobileMenu(false)} className="rounded-xl px-3 py-2.5 text-sm text-white/75 transition hover:bg-cyan-400/10 hover:text-white">
+                <a key={n.id} href={`#${n.id}`} onClick={() => setMobileMenu(false)} aria-current={aktif === n.id ? 'location' : undefined} className={`rounded-xl px-3 py-2.5 text-sm transition ${aktif === n.id ? 'bg-cyan-400/10 font-semibold text-white' : 'text-white/75 hover:bg-cyan-400/10 hover:text-white'}`}>
                   {n.label}
                 </a>
               ))}
@@ -578,7 +578,7 @@ export default function LandingPage() {
                 Mulai Berkarya Sekarang
                 <ChevronRight className="h-[18px] w-[18px] transition-transform group-hover:translate-x-0.5" />
               </Link>
-              <a href="#demo" className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.05] px-6 py-3 text-[14px] font-semibold text-white/85 backdrop-blur-xl transition hover:border-cyan-400/40 hover:bg-white/[0.09] hover:text-white sm:text-[15px]">
+              <a href="#demo" className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.05] px-6 py-3 text-[14px] font-semibold text-white/85 backdrop-blur-md sm:backdrop-blur-xl transition hover:border-cyan-400/40 hover:bg-white/[0.09] hover:text-white sm:text-[15px]">
                 <Play className="h-[18px] w-[18px]" fill="currentColor" /> Lihat Demo
               </a>
             </div>
@@ -713,8 +713,8 @@ export default function LandingPage() {
           </div>
 
           <div className="mt-8 grid gap-3.5 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
-            {features.map((f) => (
-              <Link key={f.title} to={f.to} aria-label={`Coba ${f.title}`} className={`group relative rounded-[20px] ${glass} p-5 transition-all duration-300 hover:-translate-y-1 hover:border-cyan-300/45 hover:shadow-[0_14px_44px_rgba(0,240,255,0.14)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300 sm:p-6`}>
+            {features.map((f, i) => (
+              <Link key={f.title} to={f.to} aria-label={`Coba ${f.title}`} className={`group relative rounded-[20px] ${glass} p-5 transition-all duration-300 hover:-translate-y-1 hover:border-cyan-300/45 hover:shadow-[0_14px_44px_rgba(0,240,255,0.14)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300 sm:p-6 ${i === 0 ? 'lg:col-span-2' : ''}`}>
                 <div className={`grid h-11 w-11 place-items-center rounded-xl border border-white/5 bg-gradient-to-br ${f.gradient} transition-transform duration-300 group-hover:scale-110 sm:h-12 sm:w-12`}>
                   <svg className="h-5 w-5 text-cyan-300 sm:h-6 sm:w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6}><path strokeLinecap="round" strokeLinejoin="round" d={f.icon} /></svg>
                 </div>
@@ -769,7 +769,7 @@ export default function LandingPage() {
 
       {/* ===================== Tutorial: cara kerja + demo ===================== */}
       <section id="tutorial" className="scroll-mt-24 px-5 py-12 sm:px-6 sm:py-16">
-        <div className="mx-auto max-w-[1240px] rounded-[24px] border border-cyan-400/15 bg-slate-900/40 p-6 backdrop-blur-xl sm:rounded-[28px] sm:p-8 md:p-10">
+        <div className="mx-auto max-w-[1240px] rounded-[24px] border border-cyan-400/15 bg-slate-900/40 p-6 backdrop-blur-md sm:backdrop-blur-xl sm:rounded-[28px] sm:p-8 md:p-10">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div>
               <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-white/60">Tutorial</div>
@@ -828,7 +828,7 @@ export default function LandingPage() {
           </div>
           <div className="mt-10 grid gap-4 md:grid-cols-3 sm:gap-5">
             {pricing.map((p) => (
-              <div key={p.name} className={`relative flex flex-col rounded-[22px] border p-6 transition-all duration-300 hover:-translate-y-1 sm:rounded-[24px] sm:p-7 ${p.highlight ? 'border-cyan-400/40 bg-gradient-to-b from-[#0066FF]/18 to-slate-900/60 shadow-[0_18px_60px_rgba(0,102,255,0.25)] backdrop-blur-xl md:scale-[1.02]' : 'border-white/10 bg-slate-900/50 backdrop-blur-xl hover:border-cyan-400/30'}`}>
+              <div key={p.name} className={`relative flex flex-col rounded-[22px] border p-6 transition-all duration-300 hover:-translate-y-1 sm:rounded-[24px] sm:p-7 ${p.highlight ? 'border-cyan-400/40 bg-gradient-to-b from-[#0066FF]/18 to-slate-900/60 shadow-[0_18px_60px_rgba(0,102,255,0.25)] backdrop-blur-md sm:backdrop-blur-xl md:scale-[1.02]' : 'border-white/10 bg-slate-900/50 backdrop-blur-md sm:backdrop-blur-xl hover:border-cyan-400/30'}`}>
                 {p.highlight && <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-gradient-to-r from-[#0066FF] to-[#00F0FF] px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-white shadow-[0_0_20px_rgba(0,240,255,0.5)]">Paling Populer</div>}
                 <div className="text-sm font-semibold">{p.name}</div>
                 <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -858,7 +858,7 @@ export default function LandingPage() {
           {/* Blok ini SELALU dirender. CTA "Lihat Harga Provider" menuju anchor
               #provider-prices — kalau bloknya hilang saat fetch harga gagal,
               anchor itu jadi target hantu dan klik tidak melakukan apa-apa. */}
-          <div id="provider-prices" className="mt-10 scroll-mt-24 rounded-[22px] border border-white/10 bg-slate-900/50 p-5 backdrop-blur-xl">
+          <div id="provider-prices" className="mt-10 scroll-mt-24 rounded-[22px] border border-white/10 bg-slate-900/50 p-5 backdrop-blur-md sm:backdrop-blur-xl">
             <div className="mb-3 flex items-center gap-2 text-xs text-white/65 sm:text-[13px]">
               <span className={`h-1.5 w-1.5 rounded-full bg-cyan-300 ${providerPrices ? 'animate-pulse' : ''}`} />
               Harga provider — tarif aktif dari server
@@ -1011,7 +1011,7 @@ export default function LandingPage() {
       <section id="faq" className="scroll-mt-24 px-5 py-12 sm:px-6 sm:py-16">
         <div className="mx-auto max-w-[820px]">
           <h2 className="text-center text-[22px] font-black italic tracking-tight sm:text-[24px] md:text-[32px]">FAQ</h2>
-          <div className="mt-8 divide-y divide-white/5 overflow-hidden rounded-2xl border border-cyan-400/15 bg-slate-900/50 backdrop-blur-xl">
+          <div className="mt-8 divide-y divide-white/5 overflow-hidden rounded-2xl border border-cyan-400/15 bg-slate-900/50 backdrop-blur-md sm:backdrop-blur-xl">
             {faqs.map((f, i) => (
               <div key={f.q}>
                 <button

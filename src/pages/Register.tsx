@@ -249,7 +249,7 @@ export default function RegisterPage() {
       <div className="min-h-screen bg-[#050816] text-white grid lg:grid-cols-[1.1fr_1fr]">
         {heroLeft}
         <div className="relative flex items-center justify-center p-4 sm:p-8" style={{ background: 'radial-gradient(800px 500px at 70% 20%, rgba(0,168,255,0.12), transparent 60%), #050816' }}>
-          <div className="w-full max-w-[420px] rounded-[24px] border border-cyan-400/15 bg-[#0B1526]/80 p-6 text-center shadow-[0_0_60px_rgba(0,168,255,0.12)] backdrop-blur-xl sm:p-8">
+          <div className="w-full max-w-[420px] rounded-[24px] border border-cyan-400/15 bg-[#0B1526]/80 p-6 text-center shadow-[0_0_60px_rgba(0,168,255,0.12)] backdrop-blur-md sm:backdrop-blur-xl sm:p-8">
             <div className="flex flex-col items-center">
               <div className="mb-4 grid h-14 w-14 place-items-center rounded-full border border-emerald-400/30 bg-emerald-500/10 shadow-[0_0_30px_rgba(34,197,94,0.25)]"><CheckCircle className="h-7 w-7 text-emerald-400" /></div>
               <h2 className="text-[20px] font-black italic tracking-tight">
@@ -331,7 +331,7 @@ export default function RegisterPage() {
             <img src="/landing/arkx-logo-brand.webp" alt="ARKXMotion Studio" className="h-10 w-auto object-contain drop-shadow-[0_0_18px_rgba(0,168,255,0.45)]" />
           </div>
 
-          <div className="rounded-[24px] border border-cyan-400/15 bg-[#0B1526]/80 p-6 shadow-[0_0_60px_rgba(0,168,255,0.12)] backdrop-blur-xl sm:p-8">
+          <div className="rounded-[24px] border border-cyan-400/15 bg-[#0B1526]/80 p-6 shadow-[0_0_60px_rgba(0,168,255,0.12)] backdrop-blur-md sm:backdrop-blur-xl sm:p-8">
             <div className="mb-5">
               <h2 className="flex items-center gap-2 text-[22px] font-black italic tracking-tight"><UserPlus className="h-5 w-5 text-cyan-300" /> Buat <span className="bg-gradient-to-r from-[#00A8FF] to-cyan-300 bg-clip-text text-transparent">Akun</span></h2>
               <p className="mt-1 text-[13px] leading-relaxed text-white/50">Pembuatan akun gratis. Aktivasi lewat lisensi bulanan {formatRp(licenseFee)} per 30 hari; token generate dibeli terpisah sesuai pemakaian. Setelah membuat akun, lanjutkan pembayaran lisensi.</p>
