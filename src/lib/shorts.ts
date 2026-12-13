@@ -38,13 +38,16 @@ export interface ShortsInputPayload {
   scriptText?: string
   scenes?: number
   imageStyle?: string
+  orientation?: 'portrait' | 'landscape'
+  subColor?: string
+  musicVolume?: number
   voiceSpeed?: number
   subStyle?: string
   subPosition?: string
-  motion?: 'auto' | 'none'
+  motion?: string
   quality?: number
   music?: string
-  transition?: 'smooth' | 'cut'
+  transition?: string
   /** 'image' = gambar + Ken Burns; 'video' = video AI Nxbot t2v per scene. */
   visual?: 'image' | 'video'
 }

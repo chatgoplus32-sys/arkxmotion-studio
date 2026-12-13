@@ -70,6 +70,56 @@ test('pilihan IMG style Shorts mengikuti picker Nxbot & kode API yang diterima w
   }
 })
 
+test('efek Editing Shorts: Motion/Transition/Format/warna/volume sesuai Nxbot', () => {
+  const ui = fs.readFileSync('src/pages/ShortsStudio.tsx', 'utf8')
+  const pasangan: Array<[string, string]> = [
+    ['auto', 'Motion · Auto (Ken Burns mix)'],
+    ['zoom_in', 'Motion · Slow zoom in'],
+    ['zoom_out', 'Motion · Slow zoom out'],
+    ['pan_left', 'Motion · Pan left'],
+    ['pan_right', 'Motion · Pan right'],
+    ['none', 'Motion · Static'],
+    ['parallax_auto', 'Motion · 3D Auto mix'],
+    ['parallax_orbit', 'Motion · 3D Orbit'],
+    ['parallax_horizontal', 'Motion · 3D Slide sideways'],
+    ['parallax_vertical', 'Motion · 3D Slide up/down'],
+    ['parallax_sway', 'Motion · 3D Sway'],
+    ['parallax_zoom', 'Motion · 3D Push in'],
+    ['parallax_dolly', 'Motion · 3D Pull back'],
+    ['mix', 'Transition · Mixed (varied)'],
+    ['fade', 'Transition · Crossfade'],
+    ['slide', 'Transition · Slide'],
+    ['zoom', 'Transition · Zoom'],
+    ['wipe', 'Transition · Wipe'],
+    ['circle', 'Transition · Circle reveal'],
+    ['smooth', 'Transition · Smooth swipe'],
+    ['glitch', 'Transition · Pixelate'],
+    ['none', 'Transition · Hard cut'],
+    ['portrait', 'Format · Portrait 9:16'],
+    ['landscape', 'Format · Landscape 16:9'],
+  ]
+  for (const [kode, label] of pasangan) {
+    assert.ok(ui.includes(`{ value: '${kode}', label: '${label}' }`), `${kode} → ${label} harus ada di picker UI`)
+  }
+  for (const kode of ['auto', 'zoom_in', 'parallax_orbit', 'none']) {
+    assert.equal(payloadYtShort({ topic: 'x', scenes: 5, motion: kode } as never).motion, kode)
+  }
+  for (const kode of ['mix', 'fade', 'glitch', 'none']) {
+    assert.equal(payloadYtShort({ topic: 'x', scenes: 5, transition: kode } as never).transition, kode)
+  }
+  const p = payloadYtShort({
+    topic: 'x', scenes: 5, orientation: 'landscape', subColor: '#39FF14', musicVolume: 0.31,
+    motion: 'aneh', transition: 'aneh',
+  } as never)
+  assert.equal(p.orientation, 'landscape')
+  assert.equal(p.subtitle_color, '#39FF14')
+  assert.equal(p.music_volume, 0.31)
+  assert.equal(p.motion, 'auto', 'motion tak dikenal jatuh ke auto')
+  assert.equal(p.transition, 'mix', 'transisi tak dikenal jatuh ke mixed')
+  const clamp = payloadYtShort({ topic: 'x', scenes: 5, musicVolume: 99 } as never)
+  assert.equal(clamp.music_volume, 0.4)
+})
+
 test('payloadYtShort memetakan pilihan UI ke kontrak API resmi', () => {
   const p = payloadYtShort({
     topic: 'fakta lubang hitam', seconds: 45, voiceId: 'voice-1', language: 'Indonesia',
