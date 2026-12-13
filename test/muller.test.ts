@@ -115,7 +115,7 @@ test('segel: relay tetap ke host Muller, kunci server lewat providerMasterKey + 
   assert.ok(sidebar.includes("'/generate/lip-sync'"), 'menu Lip Sync harus ada di sidebar')
   assert.ok(!fs.existsSync('src/pages/MullerStudio.tsx'), 'halaman campur MullerStudio sudah dihapus — fitur tersebar ke halaman kanonis')
   const i2v = fs.readFileSync('src/pages/ImageToVideo.tsx', 'utf8')
-  assert.ok(i2v.includes("setProvider('muller')"), 'kartu Muller memilih provider di Image to Video')
+  assert.ok(i2v.includes("'universeai', 'muller']"), 'kartu Muller tersedia di Image to Video (model video)')
   assert.ok(!i2v.includes('to="/generate/muller"'), 'halaman campur lama tidak boleh dirujuk lagi')
 })
 

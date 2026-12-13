@@ -3920,23 +3920,6 @@ export default function ImageToVideoPage() {
         </p>
         <Link to="/generate/sml"><Button size="sm" variant="outline" className="min-h-[36px]">Buka ARKX SML</Button></Link>
       </div>
-      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-violet-500/25 bg-violet-500/10 px-3 py-2.5">
-        <span className="text-base" aria-hidden="true">🀄</span>
-        <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
-          <b className="text-foreground">ARKX Muller</b> (Kling, Seedance, Wan, Veo, MiniMax) punya tempat per model: video dari foto di halaman ini, gambar di <Link to="/generate/edit-image" className="font-medium text-primary hover:underline">Edit Image</Link>, gerak karakter di <Link to="/generate/motion" className="font-medium text-primary hover:underline">Motion Control</Link>, dan lip-sync di menu <Link to="/generate/lip-sync" className="font-medium text-primary hover:underline">Lip Sync</Link>.
-        </p>
-        <Button
-          size="sm"
-          variant="outline"
-          className="min-h-[36px]"
-          onClick={() => {
-            setProvider('muller')
-            document.getElementById('pilih-layanan')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-          }}
-        >
-          Buka ARKX Muller
-        </Button>
-      </div>
 
       {/* Provider Selection */}
       <Section
@@ -3961,6 +3944,7 @@ export default function ImageToVideoPage() {
             const isActive = provider === pid
             const ready = isProviderCardReady({
               pid, keys, nexabotServerReady, seaviServerReady, posbotServerReady, dirghiServerReady, universeAiServerReady,
+              mullerServerReady: !!mullerSaldo?.server_key?.available || mullerCatalog.length > 0,
             })
             const statusReason = pid === 'posbot' ? posbotServerReason : pid === 'dirghi' ? dirghiServerReason : pid === 'universeai' ? universeAiServerReason : null
             const statusLabel = providerStatusLabel({ ready, serverReason: statusReason })
@@ -3999,7 +3983,7 @@ export default function ImageToVideoPage() {
                   )}
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-2">
-                  <span className="text-[10px] text-muted-foreground">{providerModels.length} pilihan model</span>
+                  <span className="text-[10px] text-muted-foreground">{pid === 'muller' ? mullerCatalog.length : providerModels.length} pilihan model</span>
                   <span className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
                     ready
                       ? 'border-success/20 bg-success/10 text-success'
