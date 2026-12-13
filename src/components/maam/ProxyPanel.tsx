@@ -5,6 +5,8 @@ import { Trash2 } from 'lucide-react'
 import {
   addMaamProxyNode,
   bindMaamAccountProxy,
+  ringkasLokasiProxy,
+  testMaamProxyNode,
   createMaamProxyPool,
   deleteMaamProxyNode,
   deleteMaamProxyPool,
@@ -19,6 +21,7 @@ export function ProxyPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const addToast = useToastStore((s) => s.addToast)
   const [pools, setPools] = useState<MaamProxyPool[]>([])
   const [nodes, setNodes] = useState<MaamProxyNode[]>([])
+  const [uji, setUji] = useState<Record<number, { loading?: boolean; hasil?: string; negara?: string }>>({})
   const [name, setName] = useState('')
   const [poolId, setPoolId] = useState<number | ''>('')
   const [url, setUrl] = useState('')
@@ -107,8 +110,9 @@ export function ProxyPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         <Button onClick={create}>Buat Pool</Button>
         <Button variant="outline" onClick={() => buatAtauPilihPreset('VPN USA')}>Pool VPN USA</Button>
         <Button variant="outline" onClick={() => buatAtauPilihPreset('VPN Canada')}>Pool VPN Canada</Button>
+        <Button variant="outline" onClick={() => buatAtauPilihPreset('VPN Singapore')}>Pool VPN Singapore</Button>
       </div>
-      <div className="text-[11px] text-muted-foreground">Pool preset hanya wadah kelompok — isi node-nya dengan endpoint VPN/proxy negara itu (http:// atau socks5://), lalu Bind akun ke pool tersebut.</div>
+      <div className="text-[11px] text-muted-foreground">Pool preset hanya wadah kelompok — isi node-nya dengan endpoint VPN/proxy negara itu (http:// atau socks5://), klik <b>Tes</b> untuk memastikan IP keluar negara yang benar (mis. SG untuk Muse), lalu Bind akun ke pool tersebut.</div>
       {pools.length > 0 && (
         <div className="space-y-1">
           {pools.map((p) => (
@@ -134,8 +138,30 @@ export function ProxyPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           <div className="text-xs font-medium text-muted-foreground">Node di pool terpilih ({nodes.length})</div>
           {nodes.length === 0 && <div className="text-xs text-muted-foreground">Belum ada node.</div>}
           {nodes.map((n) => (
-            <div key={n.id} className="flex items-center gap-2 text-sm">
-              <span className="flex-1 truncate font-mono text-xs">{n.url}</span>
+            <div key={n.id} className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="min-w-0 flex-1 truncate font-mono text-xs">{n.url}</span>
+              {uji[n.id]?.hasil && (
+                <span className={`text-[10px] font-semibold ${uji[n.id]?.negara === 'SG' ? 'text-success' : uji[n.id]?.negara ? 'text-warning' : 'text-muted-foreground'}`}>
+                  {uji[n.id].hasil}{uji[n.id]?.negara === 'SG' ? ' · Singapura ✓' : ''}
+                </span>
+              )}
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={uji[n.id]?.loading}
+                onClick={async () => {
+                  setUji((x) => ({ ...x, [n.id]: { loading: true } }))
+                  try {
+                    const r = await testMaamProxyNode(n.id)
+                    setUji((x) => ({ ...x, [n.id]: { hasil: ringkasLokasiProxy(r), negara: r.countryCode } }))
+                  } catch (e: any) {
+                    setUji((x) => ({ ...x, [n.id]: { hasil: `Gagal: ${e?.message || e}` } }))
+                  }
+                }}
+                title="Uji koneksi dari server: IP keluar, negara, latensi"
+              >
+                {uji[n.id]?.loading ? 'Menguji…' : 'Tes'}
+              </Button>
               <Button size="sm" variant="ghost" onClick={() => hapusNode(n)} title="Hapus node">
                 <Trash2 className="h-3.5 w-3.5" /> Hapus
               </Button>

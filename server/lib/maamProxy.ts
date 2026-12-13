@@ -148,9 +148,27 @@ export async function dispatcherForAccount(account: MaamAccount): Promise<ProxyA
   return resolved?.dispatcher
 }
 
+/** Negara asal IP keluar (best-effort; jaringan terbatas -> kosong). */
+export async function negaraDariIp(ip: string, fetchFn: typeof fetch = fetch): Promise<{ country?: string; countryCode?: string }> {
+  if (!ip) return {}
+  try {
+    const res = await fetchFn(`https://ipapi.co/${encodeURIComponent(ip)}/json/`, { signal: AbortSignal.timeout(8000) })
+    if (!res.ok) return {}
+    const d: any = await res.json()
+    return {
+      country: String(d?.country_name || '') || undefined,
+      countryCode: String(d?.country_code || '') || undefined,
+    }
+  } catch {
+    return {}
+  }
+}
+
 export async function testMaamProxyNode(raw: string): Promise<{
   ok: boolean
   exitIp?: string
+  country?: string
+  countryCode?: string
   latencyMs: number
   error?: string
 }> {
@@ -160,7 +178,9 @@ export async function testMaamProxyNode(raw: string): Promise<{
     const agent = new ProxyAgent(raw)
     const res = await fetch('https://api.ipify.org?format=json', { dispatcher: agent as any } as RequestInit)
     const data = await res.json().catch(() => ({})) as any
-    return { ok: res.ok, exitIp: String(data?.ip || ''), latencyMs: Date.now() - started }
+    const exitIp = String(data?.ip || '')
+    const lokasi = res.ok ? await negaraDariIp(exitIp) : {}
+    return { ok: res.ok, exitIp, ...lokasi, latencyMs: Date.now() - started }
   } catch (e) {
     return { ok: false, latencyMs: Date.now() - started, error: e instanceof Error ? e.message.slice(0, 160) : 'Gagal' }
   }

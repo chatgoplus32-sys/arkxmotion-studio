@@ -298,6 +298,29 @@ export async function deleteMaamProxyNode(nodeId: number): Promise<void> {
   await request(`/proxy/nodes/${nodeId}`, { method: 'DELETE' })
 }
 
+export interface MaamProxyTestResult {
+  ok: boolean
+  exitIp?: string
+  country?: string
+  countryCode?: string
+  latencyMs: number
+  error?: string
+}
+
+/** Uji node proxy dari server: IP keluar, negara, latensi. */
+export async function testMaamProxyNode(nodeId: number): Promise<MaamProxyTestResult> {
+  return request<MaamProxyTestResult>(`/proxy/nodes/${nodeId}/test`, { method: 'POST' })
+}
+
+/** Ringkasan satu baris hasil uji proxy untuk UI. */
+export function ringkasLokasiProxy(r: MaamProxyTestResult | undefined): string {
+  if (!r) return ''
+  if (!r.ok) return `Gagal${r.error ? `: ${r.error}` : ''}`
+  const ip = r.exitIp || '?'
+  const negara = r.countryCode || r.country || ''
+  return `${ip}${negara ? ` · ${negara}` : ''} · ${r.latencyMs} ms`
+}
+
 export async function bindMaamAccountProxy(accountId: number, poolId: number | null): Promise<void> {
   await request(`/accounts/${accountId}/proxy`, { method: 'PATCH', body: JSON.stringify({ proxy_pool_id: poolId }) })
 }
