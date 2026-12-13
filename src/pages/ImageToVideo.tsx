@@ -57,7 +57,7 @@ import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/se
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet, type PosbotWallet } from '@/lib/posbotWallet'
 import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet, type DirghiWallet } from '@/lib/dirghiWallet'
 import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, type UniverseAiWallet } from '@/lib/universeaiWallet'
-import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerModes, mullerModeMeta, mullerModelMeta, mullerModeOptions, mullerHargaMulai, mullerVariantPrice, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
+import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerFamily, mullerFamilies, mullerModes, mullerModeMeta, mullerModelMeta, mullerModeOptions, mullerHargaMulai, mullerVariantPrice, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
 import { isServerKey } from '@/lib/providerServerKey'
 import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
@@ -210,6 +210,7 @@ export default function ImageToVideoPage() {
   const [posbotMode, setPosbotMode] = useState('')
   const [dirghiMode, setDirghiMode] = useState('')
   const [mullerMode, setMullerMode] = useState('')
+  const [mullerFamilyFilter, setMullerFamilyFilter] = useState('')
   const [mullerDuration, setMullerDuration] = useState('')
   const [mullerResolution, setMullerResolution] = useState('')
   const [mullerAspect, setMullerAspect] = useState('')
@@ -548,7 +549,10 @@ export default function ImageToVideoPage() {
   // angka di menu model ikut berubah tanpa reload.
   const models = useMemo(() => {
     if (provider === 'muller') {
-      return mullerCatalog.map((m) => ({ value: m.id, label: m.name || m.id, cr: mullerHargaMulai(m), provider: 'muller' as ProviderId, apiModel: m.id, upstreamModel: undefined }))
+      // Urut per keluarga lalu nama supaya daftar 30+ model tidak acak.
+      return mullerCatalog
+        .map((m) => ({ value: m.id, label: m.name || m.id, cr: mullerHargaMulai(m), provider: 'muller' as ProviderId, apiModel: m.id, upstreamModel: undefined, family: mullerFamily(m).key, familyLabel: mullerFamily(m).label }))
+        .sort((a, b) => a.familyLabel.localeCompare(b.familyLabel) || a.label.localeCompare(b.label))
     }
     const base = PROVIDER_MODELS[provider] || []
     if (provider !== 'posbot' && provider !== 'seavi' && provider !== 'dirghi') return base
@@ -3916,16 +3920,10 @@ export default function ImageToVideoPage() {
         </p>
         <Link to="/generate/sml"><Button size="sm" variant="outline" className="min-h-[36px]">Buka ARKX SML</Button></Link>
       </div>
-      <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-violet-500/25 bg-violet-500/10 px-3 py-2.5">
-        <span className="text-base" aria-hidden="true">🀄</span>
-        <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
-          <b className="text-foreground">ARKX Muller</b> (Kling, Seedance, Wan, Veo, MiniMax) tinggal di halaman ini — gambarnya ada di <Link to="/generate/edit-image" className="font-medium text-primary hover:underline">Edit Image</Link>, gerak karakternya di <Link to="/generate/motion" className="font-medium text-primary hover:underline">Motion Control</Link>, dan lip-sync di menu <Link to="/generate/lip-sync" className="font-medium text-primary hover:underline">Lip Sync</Link>.
-        </p>
-        <Button size="sm" variant="outline" className="min-h-[36px]" onClick={() => setProvider('muller')}>Buka ARKX Muller</Button>
-      </div>
 
       {/* Provider Selection */}
       <Section
+        id="pilih-layanan"
         title="1 · Pilih Layanan Video"
         sub="Tentukan layanan yang membuat video. Klik salah satu kartu — kartu bertanda centang berarti sedang dipakai."
       >
@@ -3946,6 +3944,7 @@ export default function ImageToVideoPage() {
             const isActive = provider === pid
             const ready = isProviderCardReady({
               pid, keys, nexabotServerReady, seaviServerReady, posbotServerReady, dirghiServerReady, universeAiServerReady,
+              mullerServerReady: !!mullerSaldo?.server_key?.available || mullerCatalog.length > 0,
             })
             const statusReason = pid === 'posbot' ? posbotServerReason : pid === 'dirghi' ? dirghiServerReason : pid === 'universeai' ? universeAiServerReason : null
             const statusLabel = providerStatusLabel({ ready, serverReason: statusReason })
@@ -3984,7 +3983,7 @@ export default function ImageToVideoPage() {
                   )}
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-2">
-                  <span className="text-[10px] text-muted-foreground">{providerModels.length} pilihan model</span>
+                  <span className="text-[10px] text-muted-foreground">{pid === 'muller' ? mullerCatalog.length : providerModels.length} pilihan model</span>
                   <span className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
                     ready
                       ? 'border-success/20 bg-success/10 text-success'
@@ -4912,7 +4911,7 @@ export default function ImageToVideoPage() {
                     <Select
                       value={model}
                       onChange={(e) => setModel(e.target.value)}
-                      options={models.map((m) => ({
+                      options={models.filter((m) => !mullerFamilyFilter || (m as any).family === mullerFamilyFilter || m.value === model).map((m) => ({
                         value: m.value,
                         label: provider === 'createpulse'
                           ? `${m.label} — Rp ${cpCost(m.apiModel).toLocaleString('id-ID')}`
@@ -4925,6 +4924,28 @@ export default function ImageToVideoPage() {
                               : `${m.label} — ${m.cr === 0 ? 'kuota' : '$' + (m.cr / 1000).toFixed(3)}`,
                       }))}
                     />
+                    {isMuller && mullerCatalog.length > 8 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Kelompok model ARKX Muller">
+                        <button type="button" onClick={() => setMullerFamilyFilter('')} aria-pressed={!mullerFamilyFilter} className={`min-h-[36px] rounded-lg border px-2.5 text-[11px] font-semibold transition ${!mullerFamilyFilter ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:text-foreground'}`}>
+                          Semua ({mullerCatalog.length})
+                        </button>
+                        {mullerFamilies(mullerCatalog).map((f) => (
+                          <button
+                            key={f.key}
+                            type="button"
+                            aria-pressed={mullerFamilyFilter === f.key}
+                            onClick={() => {
+                              setMullerFamilyFilter(f.key)
+                              const pertama = models.find((m) => (m as any).family === f.key)
+                              if (pertama) setModel(pertama.value)
+                            }}
+                            className={`min-h-[36px] rounded-lg border px-2.5 text-[11px] font-semibold transition ${mullerFamilyFilter === f.key ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:text-foreground'}`}
+                          >
+                            {f.label} ({f.count})
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {isDirghi && dirghiSpec && dirghiModeSpec && (
                       <div className="text-[11px] text-muted-foreground mt-1.5">
                         Mode <span className="text-foreground font-medium">{dirghiModeSpec.label}</span>

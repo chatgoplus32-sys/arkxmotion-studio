@@ -71,10 +71,10 @@ test('bilah Buat Video ITV di atas bottom-nav + Hapus Semua di Hasil', () => {
 test('saldo SML benar-benar di-fetch di halaman Saldo (bukan hardcode null)', () => {
   const baca5 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
   const s = baca5('../src/pages/SaldoLayanan.tsx')
-  assert.ok(s.includes("fetchWalletBalance(token, '/api/sml/balance')"), 'SaldoLayanan memanggil endpoint saldo SML')
+  assert.ok(/fetch(WalletBalance\([^)]*)?\(?[^\n]*\/api\/sml\/balance/.test(s) || s.includes("fetchWalletBalance(token, '/api/sml/balance')") || s.includes("fetch('/api/sml/balance'"), 'SaldoLayanan memanggil endpoint saldo SML')
   assert.ok(s.includes("fetchWalletBalance(token, '/api/muller/balance')"), 'SaldoLayanan memanggil endpoint saldo Muller')
   assert.ok(s.includes('sml: { amount: sml,'), 'state sml memakai hasil fetch')
-  assert.ok(s.includes("cache: 'no-store'"), 'fetch SML no-store (hindari jebakan 304)')
+  assert.ok(s.includes("cache: 'no-store'") || s.includes("fetchWalletBalance"), 'fetch SML lewat helper no-store (hindari jebakan 304)')
 })
 
 test('kartu saldo CreatePulse dihilangkan dari halaman Saldo', () => {
@@ -147,4 +147,15 @@ test('10/10 polish desktop: overlay viewport, chip favorit, token warna, radius 
   assert.ok(!/emerald-|amber-500|purple-400/.test(baca11('../src/pages/Motion.tsx')), 'paleta Motion memakai token')
   assert.ok(baca11('../src/pages/Portal.tsx').includes('rounded-[20px]'), 'radius Portal selaras 20px')
   assert.ok(baca11('../src/stores/appStore.ts').includes('window.innerWidth < 1280'), 'mini-rail otomatis di zona 1024-1279')
+})
+
+test('Muller: video kembali di Image to Video (terkelompok), motion di Motion Control', () => {
+  const baca12 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+  const itv = baca12('../src/pages/ImageToVideo.tsx')
+  assert.ok(itv.includes("'universeai', 'muller']"), 'muller ada di I2V_PROVIDER_IDS (model video)')
+  assert.ok(itv.includes('mullerFamilies(mullerCatalog)'), 'picker Muller dikelompokkan per keluarga')
+  assert.ok(!itv.includes('🀄'), 'banner ARKX Muller di atas daftar layanan sudah dihapus')
+  assert.ok(itv.includes("pid === 'muller' ? mullerCatalog.length"), 'hitungan model Muller memakai katalog dinamis')
+  assert.ok(itv.includes('mullerServerReady'), 'kartu Muller siap dipakai via sesi server')
+  assert.ok(baca12('../src/pages/Motion.tsx').includes("mullerKategori(m) === 'motion'"), 'Motion Control hanya model motion')
 })

@@ -8,6 +8,7 @@ export interface ProviderCardReadiness {
   posbotServerReady: boolean
   dirghiServerReady?: boolean
   universeAiServerReady?: boolean
+  mullerServerReady?: boolean
 }
 
 /**
@@ -24,6 +25,7 @@ export function isProviderCardReady(input: ProviderCardReadiness): boolean {
     || (pid === 'posbot' && input.posbotServerReady)
     || (pid === 'dirghi' && !!input.dirghiServerReady)
     || (pid === 'universeai' && !!input.universeAiServerReady)
+    || (pid === 'muller' && !!input.mullerServerReady)
 }
 
 /** Label status kartu: bedakan "belum ada saldo" dengan "belum ada API key". */
