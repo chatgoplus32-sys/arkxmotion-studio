@@ -309,7 +309,7 @@ async function req<T>(key: string, path: string, init?: { method?: string; body?
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
   })
   const data = await res.json().catch(() => null)
-  if (!res.ok || data?.ok === false) throw new Error(data?.error || `HTTP ${res.status}`)
+  if (!res.ok || data?.ok === false) throw new Error((typeof data?.error === 'string' ? data.error : data?.error?.message) || `HTTP ${res.status}`)
   return data as T
 }
 
@@ -424,4 +424,34 @@ export function deteksiDurasiMedia(file: File): Promise<number | null> {
     }
     el.src = url
   })
+}
+
+/** Potong wallet untuk satu ambil data riset (300 Kredit, kelipatan utk video multi-call). */
+export async function mullerResearchDeduct(
+  token: string,
+  amount = 300,
+): Promise<{ usage_id: number; deducted: number; balance: number }> {
+  const res = await fetch('/api/muller/deduct', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ model: 'riset', research: true, amount }),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
+  return data as { usage_id: number; deducted: number; balance: number }
+}
+
+/** Panggil endpoint Riset TikTok Shop lewat relay (kunci server). */
+export function mullerResearch(
+  key: string,
+  path: string,
+  opts?: { method?: string; params?: Record<string, string | number | undefined>; body?: unknown },
+): Promise<any> {
+  const qs = opts?.params
+    ? '?' + Object.entries(opts.params)
+        .filter(([, v]) => v !== undefined && v !== '')
+        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+        .join('&')
+    : ''
+  return req<any>(key, `/research${path}${qs}`, { method: opts?.method, body: opts?.body })
 }

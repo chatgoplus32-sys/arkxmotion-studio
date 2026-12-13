@@ -123,6 +123,24 @@ router.get('/balance', (req: Request, res: Response) => {
   void teruskan(req, res, '/balance', { method: 'GET' })
 })
 
+// ─── Riset TikTok Shop (/research/*) ────────────────────────────────────────
+// Semua segmen di-whitelist; query string diteruskan apa adanya. Pembayaran
+// riset ditanggung wallet ARKX Muller di halaman (deduct 300 Kredit/ambil
+// data, refund otomatis bila upstream menyatakan gratis/gagal), jadi relay
+// di sini cukup menyuntikkan kunci server (jalur non-consuming).
+const RISET_SEGMEN = ['products', 'creators', 'videos', 'lives', 'shops', 'detail', 'related', 'categories', 'resolve', 'prices', 'product-analysis', 'category-rank']
+for (const segmen of RISET_SEGMEN) {
+  router.get(`/research/${segmen}`, (req: Request, res: Response) => {
+    const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''
+    void teruskan(req, res, `/research/${segmen}${qs}`, { method: 'GET' })
+  })
+  router.post(`/research/${segmen}`, (req: Request, res: Response) => {
+    const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''
+    const body = req.body && typeof req.body === 'object' ? req.body : {}
+    void teruskan(req, res, `/research/${segmen}${qs}`, { method: 'POST', body })
+  })
+}
+
 /** Riwayat potongan kredit akun Muller member. */
 router.get('/ledger', (req: Request, res: Response) => {
   void teruskan(req, res, '/ledger', { method: 'GET' })

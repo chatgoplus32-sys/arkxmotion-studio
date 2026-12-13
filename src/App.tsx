@@ -119,6 +119,7 @@ const FeaturePausedPage = lazyWithRetry(() => import('@/pages/FeaturePaused'))
 const GeminiKeysPage = lazyWithRetry(() => import('@/pages/GeminiKeys'))
 const SmlStudioPage = lazyWithRetry(() => import('@/pages/SmlStudio'))
 const LipSyncPage = lazyWithRetry(() => import('@/pages/LipSync'))
+const RisetTiktokPage = lazyWithRetry(() => import('@/pages/RisetTiktok'))
 const MultiAgentPage = lazyWithRetry(() => import('@/pages/MultiAgent'))
 const GeminiToolsPage = lazyWithRetry(() => import('@/pages/GeminiTools'))
 const UpgradeProPage = lazyWithRetry(() => import('@/pages/UpgradePro'))
@@ -432,6 +433,7 @@ export default function App() {
                         <Route path="/generate/sml" element={<SmlStudioPage />} />
                         <Route path="/generate/muller" element={<Navigate to="/generate/image-to-video" replace />} />
                         <Route path="/generate/lip-sync" element={<LipSyncPage />} />
+                        <Route path="/tools/riset-tiktok" element={<RisetTiktokPage />} />
                         <Route path="/generate/multi-agent" element={<ProRoute><MultiAgentPage /></ProRoute>} />
                         <Route path="/generate/image" element={<TextToVideoPage />} />
                         <Route path="/generate/edit-image" element={<EditImagePage />} />

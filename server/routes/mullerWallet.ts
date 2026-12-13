@@ -94,10 +94,16 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
     const model = String(req.body?.model || '').trim().slice(0, 80)
     if (!model) return res.status(400).json({ error: 'Model ARKX Muller wajib diisi' })
     const units = 1
+    const riset = req.body?.research === true
     // Admin memakai akun server tanpa potongan (sama seperti provider lain).
     const admin = isAdminUser(userId)
     let cost = 0
-    if (!admin) {
+    if (!admin && riset) {
+      // Riset TikTok Shop: 300 Kredit per ambil data (video bisa >1 ambil —
+      // halaman mengirim kelipatan 300 dari field cost jawaban upstream).
+      const amt = Number(req.body?.amount)
+      cost = Number.isInteger(amt) && amt >= 300 && amt <= 3000 && amt % 300 === 0 ? amt : 300
+    } else if (!admin) {
       const harga = await hargaMuller({
         model,
         mode: req.body?.mode ? String(req.body.mode) : undefined,

@@ -66,6 +66,7 @@ const LABELS: Record<string, [string, string, boolean?]> = {
   '/generate/shorts': ['Shorts Studio', 'Buat'],
   '/generate/sml': ['ARKX SML', 'Buat'],
   '/generate/lip-sync': ['Lip Sync', 'Audio'],
+  '/tools/riset-tiktok': ['Riset TikTok Shop', 'Lainnya'],
   '/generate/video-edit': ['ARKX AUTO Studio', 'Buat'],
   '/generate/edit-video-auto-motion': ['Auto Motion (Gemini)', 'Buat'],
   '/admin/users': ['User Management', 'Admin'],
