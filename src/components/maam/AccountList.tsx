@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
-import { Trash2, PlugZap } from 'lucide-react'
+import { Trash2, PlugZap, Mail } from 'lucide-react'
 import { deleteMaamAccount, saveMaamSecret, testMaamAccount, type MaamStateAccount } from '@/lib/maam'
 import { formatMaamError } from '@/lib/maamApiError'
 import { MAX_COOKIE_FILE_BYTES, normalizeCookieInput, parseCookiePaste } from '@/lib/maamCookiePaste'
@@ -219,6 +219,12 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
                     {LABELS[a.provider] || a.provider} · {a.has_secret ? 'Kredensial tersimpan' : 'Belum ada kredensial'}
                     {a.role ? ` · ${a.role}` : ''}
                   </div>
+                  {a.email && (
+                    <div className="mt-1 flex items-center gap-1.5 text-[12px] text-foreground/80" title={a.email}>
+                      <Mail className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      <span className="truncate">{a.email}</span>
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-2">

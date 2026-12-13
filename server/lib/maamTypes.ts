@@ -5,6 +5,8 @@ export interface MaamAccount {
   user_id: number
   provider: MaamProvider
   alias: string
+  /** Email akun provider (bisa kosong bila use tidak mengisinya). */
+  email: string | null
   uuid: string
   status_auth: string
   quota_json: string | null

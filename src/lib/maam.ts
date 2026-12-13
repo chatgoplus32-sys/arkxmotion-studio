@@ -36,6 +36,7 @@ export interface MaamStateAccount {
   user_id: number
   provider: MaamProvider
   alias: string
+  email: string | null
   uuid: string
   status_auth: string
   timezone: string | null
@@ -71,6 +72,7 @@ export async function fetchMaamState(): Promise<{ enabled: boolean; accounts: Ma
 export async function createMaamAccount(input: {
   provider: MaamProvider
   alias: string
+  email?: string
   role?: string
   instructions?: string
   timezone?: string
@@ -97,10 +99,11 @@ export async function browserCaptureMaamCookies(
   provider: MaamProvider,
   cookies: string,
   aliasHint?: string,
+  emailHint?: string,
 ): Promise<{ created: boolean; accountId: number }> {
   return request('/browser-capture', {
     method: 'POST',
-    body: JSON.stringify({ provider, cookies, aliasHint: aliasHint || undefined }),
+    body: JSON.stringify({ provider, cookies, aliasHint: aliasHint || undefined, emailHint: emailHint || undefined }),
   })
 }
 

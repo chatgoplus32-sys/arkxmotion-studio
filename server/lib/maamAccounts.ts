@@ -23,6 +23,7 @@ interface AccountRow {
   user_id: number
   provider_id: string
   alias: string
+  email: string | null
   uuid: string
   auth_state: string
   quota_detail: string | null
@@ -48,6 +49,8 @@ function fromRow(row: AccountRow): MaamAccount {
     user_id: row.user_id,
     provider: row.provider_id as MaamProvider,
     alias: row.alias,
+    // Akun lama yang email-nya ditaruh di alias tetap terbaca.
+    email: row.email || (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.alias) ? row.alias : null),
     uuid: row.uuid,
     status_auth: row.auth_state,
     quota_json: row.quota_detail,
@@ -80,7 +83,7 @@ function publicOf(row: MaamAccount, hasSecret: boolean): MaamPublicAccount {
 }
 
 const COLUMNS =
-  'id, user_id, provider_id, alias, uuid, auth_state, quota_detail, timezone, cookie_expires_at_ms, proxy_url, proxy_pool_id, lightweight_chat, active_cue_agent_uid, role, instructions, created_at, updated_at'
+  'id, user_id, provider_id, alias, email, uuid, auth_state, quota_detail, timezone, cookie_expires_at_ms, proxy_url, proxy_pool_id, lightweight_chat, active_cue_agent_uid, role, instructions, created_at, updated_at'
 
 export function getMaamAccountRow(userId: number, id: number): MaamAccount {
   const row = db.prepare(`SELECT ${COLUMNS} FROM maam_accounts WHERE id = ? AND user_id = ?`)
@@ -110,7 +113,7 @@ export async function listMaamAccounts(userId: number): Promise<MaamPublicAccoun
 
 export async function createMaamAccount(
   userId: number,
-  input: { provider: MaamProvider; alias: string; uuid?: string; role?: string; instructions?: string; timezone?: string },
+  input: { provider: MaamProvider; alias: string; email?: string; uuid?: string; role?: string; instructions?: string; timezone?: string },
 ): Promise<MaamPublicAccount> {
   const count = (db.prepare('SELECT COUNT(*) AS n FROM maam_accounts WHERE user_id = ?')
     .get(userId) as { n: number }).n
@@ -118,11 +121,15 @@ export async function createMaamAccount(
   const uuid = input.uuid || randomUUID()
   const maxOrder = (db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM maam_accounts WHERE user_id = ?')
     .get(userId) as { m: number }).m
+  // Email eksplisit menang; bila tidak diisi tapi alias berbentuk email,
+  // simpan juga sebagai email (jalur akun lama / form satu kolom).
+  const email = String(input.email || '').trim().slice(0, 254) ||
+    (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(input.alias) ? input.alias : null)
   const result = db.prepare(
-    `INSERT INTO maam_accounts (user_id, provider_id, alias, uuid, auth_state, sort_order, role, instructions, timezone)
-     VALUES (?, ?, ?, ?, 'unknown', ?, ?, ?, ?)`,
+    `INSERT INTO maam_accounts (user_id, provider_id, alias, email, uuid, auth_state, sort_order, role, instructions, timezone)
+     VALUES (?, ?, ?, ?, ?, 'unknown', ?, ?, ?, ?)`,
   ).run(
-    userId, input.provider, input.alias, uuid, maxOrder + 1,
+    userId, input.provider, input.alias, email, uuid, maxOrder + 1,
     String(input.role || '').slice(0, 80),
     String(input.instructions || '').slice(0, 2000),
     String(input.timezone || '').trim().slice(0, 64) || null,
@@ -134,12 +141,16 @@ export async function createMaamAccount(
 export async function updateMaamAccount(
   userId: number,
   id: number,
-  patch: Partial<Pick<MaamAccount, 'alias' | 'proxy_url' | 'lightweight_chat' | 'active_agent' | 'role' | 'instructions' | 'timezone'>>,
+  patch: Partial<Pick<MaamAccount, 'alias' | 'email' | 'proxy_url' | 'lightweight_chat' | 'active_agent' | 'role' | 'instructions' | 'timezone'>>,
 ): Promise<MaamPublicAccount> {
   owned(userId, id)
   const sets: string[] = []
   const values: unknown[] = []
   if (patch.alias !== undefined) { sets.push('alias = ?'); values.push(patch.alias) }
+  if (patch.email !== undefined) {
+    sets.push('email = ?')
+    values.push(patch.email ? String(patch.email).trim().slice(0, 254) : null)
+  }
   if (patch.timezone !== undefined) { sets.push('timezone = ?'); values.push(patch.timezone ? String(patch.timezone).slice(0, 64) : null) }
   if (patch.proxy_url !== undefined) {
     if (patch.proxy_url) {

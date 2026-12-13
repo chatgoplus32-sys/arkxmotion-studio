@@ -2044,6 +2044,15 @@ if (!kolomMaamAccounts.some((c) => c.name === 'proxy_display')) {
   db.exec('ALTER TABLE maam_accounts ADD COLUMN proxy_display TEXT')
 }
 
+// Email akun agent: kolom sendiri supaya daftar Multi-Agent bisa menampilkan
+// email akun (alias dahulu sering diisi email, tapi tidak punya kolom khas).
+// Migrasi aditif + isi dari alias lama yang berbentuk email — akun existing
+// langsung menampilkan email tanpa harus diedit ulang.
+if (!kolomMaamAccounts.some((c) => c.name === 'email')) {
+  db.exec('ALTER TABLE maam_accounts ADD COLUMN email TEXT')
+  db.exec("UPDATE maam_accounts SET email = alias WHERE alias LIKE '%@%'")
+}
+
 // ─── License System V1 (khusus MEMBER BARU — additive, terpisah) ───────────
 // Addendum proteksi existing: modul ini TIDAK mengubah tabel/kolom existing.
 // Klasifikasi hidup di tabel sendiri; akun TANPA baris di license_memberships

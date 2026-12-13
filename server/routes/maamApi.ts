@@ -200,6 +200,7 @@ router.post('/accounts', async (req: AuthRequest, res: Response) => {
     const account = await createMaamAccount(userId(req), {
       provider: provider as MaamProvider,
       alias,
+      email: req.body?.email ? String(req.body.email).trim().slice(0, 254) : undefined,
       uuid: req.body?.uuid ? String(req.body.uuid).slice(0, 120) : undefined,
       role: req.body?.role ? String(req.body.role).slice(0, 80) : undefined,
       instructions: req.body?.instructions ? String(req.body.instructions).slice(0, 2000) : undefined,
@@ -212,7 +213,7 @@ router.post('/accounts', async (req: AuthRequest, res: Response) => {
 router.patch('/accounts/:id', async (req: AuthRequest, res: Response) => {
   try {
     const patch: Record<string, unknown> = {}
-    for (const key of ['alias', 'proxy_url', 'lightweight_chat', 'active_agent', 'role', 'instructions', 'timezone']) {
+    for (const key of ['alias', 'email', 'proxy_url', 'lightweight_chat', 'active_agent', 'role', 'instructions', 'timezone']) {
       if (req.body?.[key] !== undefined) patch[key] = req.body[key]
     }
     res.json(await updateMaamAccount(userId(req), Number(req.params.id), patch))
@@ -300,7 +301,15 @@ router.post('/browser-capture', async (req: AuthRequest, res: Response) => {
       .replace(/[\u0000-\u001f]/g, '')
       .trim()
       .slice(0, 80) || 'Muse (Browser)'
-    const account = await createMaamAccount(uid, { provider: provider as MaamProvider, alias })
+    const emailHint = String(req.body?.emailHint || '')
+      .replace(/[\u0000-\u001f]/g, '')
+      .trim()
+      .slice(0, 254)
+    const account = await createMaamAccount(uid, {
+      provider: provider as MaamProvider,
+      alias,
+      email: emailHint || undefined,
+    })
     await saveMaamSecret(uid, account.id, 'cookie', cookies)
     refreshAccountStatusInBackground(uid, account.id)
     res.status(201).json({ created: true, accountId: account.id })
