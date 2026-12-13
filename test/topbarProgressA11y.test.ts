@@ -148,11 +148,11 @@ test('10/10 polish desktop: overlay viewport, chip favorit, token warna, radius 
   assert.ok(baca11('../src/stores/appStore.ts').includes('window.innerWidth < 1280'), 'mini-rail otomatis di zona 1024-1279')
 })
 
-test('Muller: keluar dari picker Image to Video, tombol banner ke Motion Control', () => {
+test('Muller: video kembali di Image to Video (terkelompok), motion di Motion Control', () => {
   const baca12 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
   const itv = baca12('../src/pages/ImageToVideo.tsx')
-  assert.ok(!itv.includes("'dirghi', 'universeai', 'muller'"), 'muller tidak lagi di I2V_PROVIDER_IDS')
-  assert.ok(!itv.includes("setProvider('muller')"), 'tombol mati setProvider muller hilang')
-  assert.ok(itv.includes('Buka Motion Control'), 'tombol banner mengarah ke Motion Control')
-  assert.ok(baca12('../src/pages/Motion.tsx').includes("'muller'"), 'Motion Control tetap punya provider Muller')
+  assert.ok(itv.includes("'universeai', 'muller']"), 'muller ada di I2V_PROVIDER_IDS (model video)')
+  assert.ok(itv.includes('mullerFamilies(mullerCatalog)'), 'picker Muller dikelompokkan per keluarga')
+  assert.ok(itv.includes("document.getElementById('pilih-layanan')"), 'tombol banner benar-benar menggulir ke daftar layanan')
+  assert.ok(baca12('../src/pages/Motion.tsx').includes("mullerKategori(m) === 'motion'"), 'Motion Control hanya model motion')
 })

@@ -146,6 +146,51 @@ export function mullerModelMeta(m: MullerModel | null | undefined): {
   }
 }
 
+/** Keluarga model untuk pengelompokan UI (Kling, Seedance, Wan, …).
+ *  Urutan aturan penting: motion/lipsync/upscale dicek sebelum brand,
+ *  karena ada id gabungan seperti `kling-mc-*` dan `wan-motion-*`. */
+const MULLER_FAMILY_RULES: Array<[RegExp, string, string]> = [
+  [/^(mc-|motion-control|muller-motion|motion-pro|betamotion)|kling-mc|wan-motion/, 'motion', 'Motion Control'],
+  [/lipsync|lip-sync/, 'lipsync', 'Lip Sync'],
+  [/upscale|video-upscaler/, 'upscale', 'Upscale'],
+  [/face-swap/, 'face-swap', 'Face Swap'],
+  [/^kling/, 'kling', 'Kling'],
+  [/^seedance/, 'seedance', 'Seedance'],
+  [/^wan-/, 'wan', 'Wan'],
+  [/^veo/, 'veo', 'Veo'],
+  [/^minimax/, 'minimax', 'MiniMax'],
+  [/^happywan/, 'happywan', 'HappyWan'],
+  [/^grok/, 'grok', 'Grok'],
+  [/^omni/, 'omni', 'Omni'],
+  [/^muse/, 'muse', 'Muse'],
+  [/^nano-banana/, 'nano', 'Nano Banana'],
+  [/^gpt-image/, 'gpt-image', 'GPT Image'],
+  [/^seedream/, 'seedream', 'Seedream'],
+]
+
+export interface MullerFamily { key: string; label: string; count: number }
+
+export function mullerFamily(m: MullerModel | null | undefined): { key: string; label: string } {
+  const id = String(m?.id || '').toLowerCase()
+  const name = String(m?.name || m?.raw?.name || '').toLowerCase()
+  for (const [re, key, label] of MULLER_FAMILY_RULES) {
+    if (re.test(id) || re.test(name)) return { key, label }
+  }
+  return { key: 'lain', label: 'Lainnya' }
+}
+
+/** Daftar keluarga (dengan jumlah model) untuk chip filter, terbanyak dulu. */
+export function mullerFamilies(list: MullerModel[]): MullerFamily[] {
+  const map = new Map<string, MullerFamily>()
+  for (const m of list) {
+    const f = mullerFamily(m)
+    const row = map.get(f.key) || { ...f, count: 0 }
+    row.count++
+    map.set(f.key, row)
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+}
+
 export type MullerKategori = 'gambar' | 'video' | 'motion' | 'lipsync' | 'upscale-foto' | 'upscale-video' | 'face-swap'
 
 /**

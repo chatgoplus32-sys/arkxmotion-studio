@@ -118,3 +118,30 @@ test('segel: relay tetap ke host Muller, kunci server lewat providerMasterKey + 
   assert.ok(i2v.includes("setProvider('muller')"), 'kartu Muller memilih provider di Image to Video')
   assert.ok(!i2v.includes('to="/generate/muller"'), 'halaman campur lama tidak boleh dirujuk lagi')
 })
+
+test('setiap model Muller punya tempat: keluarga unik + kategori halaman', async () => {
+  const { mullerFamily, mullerFamilies, mullerKategori } = await import('../src/lib/muller.ts')
+  const model = (id: string, kind = '') => ({ id, kind, raw: { id, kind } }) as any
+  assert.equal(mullerFamily(model('kling-4-0')).key, 'kling')
+  assert.equal(mullerFamily(model('seedance-2-5')).key, 'seedance')
+  assert.equal(mullerFamily(model('wan-3-0')).key, 'wan')
+  assert.equal(mullerFamily(model('veo-3-1-lite-v7')).key, 'veo')
+  assert.equal(mullerFamily(model('minimax-h3-v2-20s-v8')).key, 'minimax')
+  // Id gabungan: motion menang atas brand.
+  assert.equal(mullerFamily(model('kling-mc-2-6-std-v8')).key, 'motion')
+  assert.equal(mullerFamily(model('mc-kling-2-6-pro-r3')).key, 'motion')
+  assert.equal(mullerFamily(model('wan-motion-15s-v11')).key, 'motion')
+  assert.equal(mullerFamily(model('lipsync-hd')).key, 'lipsync')
+  const fams = mullerFamilies([model('kling-4-0'), model('kling-3-0'), model('seedance-2-5')])
+  assert.equal(fams[0].key, 'kling')
+  assert.equal(fams[0].count, 2)
+  // Setiap kategori punya halaman tujuan (struktur penempatan).
+  const fs = await import('node:fs')
+  const baca = (rel: string) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8')
+  assert.ok(baca('../src/pages/ImageToVideo.tsx').includes("mullerKategori(m) === 'video'"), 'video → Image to Video')
+  assert.ok(baca('../src/pages/Motion.tsx').includes("mullerKategori(m) === 'motion'"), 'motion → Motion Control')
+  assert.ok(baca('../src/pages/EditImage.tsx').includes("'gambar', 'upscale-foto', 'face-swap'"), 'gambar/upscale-foto/face-swap → Edit Image')
+  assert.ok(baca('../src/pages/LipSync.tsx').includes("mullerKategori(m) === 'lipsync'"), 'lipsync → Lip Sync')
+  assert.ok(baca('../src/pages/UpscaleVideo.tsx').includes("mullerKategori(m) === 'upscale-video'"), 'upscale-video → Upscale Video')
+  assert.equal(mullerKategori(model('kling-4-0', 'video')), 'video')
+})
