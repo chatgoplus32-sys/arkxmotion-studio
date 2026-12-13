@@ -227,10 +227,10 @@ let shutdownHooked = false
 function hookShutdown(): void {
   if (shutdownHooked) return
   shutdownHooked = true
+  // HANYA event 'exit': memasang listener SIGTERM/SIGINT akan MENGGANTI
+  // perilaku default Node dan bisa membuat pm2/restart tidak bisa
+  // menghentikan server. 'exit' tidak mengubah semantik sinyal.
   process.once('exit', () => { for (const r of running.values()) killChild(r.child) })
-  for (const sig of ['SIGINT', 'SIGTERM'] as const) {
-    process.once(sig, () => { for (const r of running.values()) killChild(r.child) })
-  }
 }
 
 // ── Baris DB ─────────────────────────────────────────────────────────────
