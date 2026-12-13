@@ -1,4 +1,4 @@
-// ─── Test kebijakan timeout & retry proxy NexaBot (murni) ───────────────────
+// ─── Test kebijakan timeout & retry proxy ARKX Nxbot (murni) ───────────────────
 // Dipakai bersama oleh server/routes/nexabot.ts (lokal) dan
 // api/public/nexabot.ts (Vercel). Yang dikunci di sini: request READ-ONLY boleh
 // diulang, submit/generate TIDAK, dan Retry-After dari upstream dihormati tapi
@@ -255,7 +255,7 @@ test('submit tanpa retry: satu panggilan walau timeout', async () => {  const { 
       assert.ok(err instanceof NexabotUpstreamError)
       assert.equal(err.attempts, 1)
       assert.equal(err.timeout, true)
-      assert.match(err.message, /submit ke NexaBot/)
+      assert.match(err.message, /submit ke ARKX Nxbot/)
       return true
     },
   )

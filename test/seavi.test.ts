@@ -31,17 +31,17 @@ function withFetchStub<T>(impl: (url: string, init?: RequestInit) => SeaviStubRe
 
 // ── Spesifikasi model ────────────────────────────────────────────────────────
 
-test('SEAVI_MODELS: 16 model video/motion aktif (katalog 22 Nov 2026) dan spec kunci tersedia', () => {
-  assert.equal(Object.keys(SEAVI_MODELS).length, 16)
+test('SEAVI_MODELS: 17 model video/motion aktif (katalog 11 Des 2026) dan spec kunci tersedia', () => {
+  assert.equal(Object.keys(SEAVI_MODELS).length, 17)
   assert.ok(getSeaviSpec('seedance2_multi_s15'))
   assert.ok(getSeaviSpec('motion_control_v3_server19_15dtk'))
   assert.ok(getSeaviSpec('sora2_server10'))
-  // Katalog 22 Nov 2026 (probe GET /v1/models, 25 model): Seedance 2.5
-  // dicabut upstream. Server 16 & Server 23 MC juga tidak ada lagi.
+  // Katalog 11 Des 2026: seedance25_server10 muncul lagi di /v1/models.
+  // Server 16 & Server 23 MC serta Seedance 2.5 Server 19 tetap absen.
   assert.equal(getSeaviSpec('motion_control_v3_server16'), undefined)
   assert.equal(getSeaviSpec('motion_control_v3_server23_15dtk'), undefined)
   assert.equal(getSeaviSpec('seedance25_server19'), undefined)
-  assert.equal(getSeaviSpec('seedance25_server10'), undefined)
+  assert.equal(getSeaviSpec('seedance25_server10')?.tokens, 2)
   assert.equal(getSeaviSpec('happyhorse11_server23'), undefined)
   // Seedance 2 (maks 15 detik, 1 token) menggantikan Seedance 2.5.
   assert.deepEqual(getSeaviSpec('sd2_omni_s15')?.durations, [5, 10, 15])

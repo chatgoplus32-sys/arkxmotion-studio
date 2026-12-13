@@ -115,7 +115,7 @@ test('create gagal (jaringan): tercatat create_failed + alert admin, return null
   assert.equal(log.ref_id, id)
   assert.match(log.detail, /ECONNRESET/)
   const notif = db.prepare(
-    "SELECT title, message FROM notifications WHERE target='admins' AND title LIKE '%VelianPay%' ORDER BY id DESC LIMIT 1",
+    "SELECT title, message FROM notifications WHERE target='admins' AND title LIKE '%PayGateMe%' ORDER BY id DESC LIMIT 1",
   ).get() as { title: string; message: string } | undefined
   assert.ok(notif, 'admin harus dapat alert saat checkout gagal dibuat')
   assert.match(notif.message, /ECONNRESET/)

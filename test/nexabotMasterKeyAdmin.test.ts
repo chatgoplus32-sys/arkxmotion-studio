@@ -1,4 +1,4 @@
-// ─── Kunci induk NexaBot diatur admin dari dashboard ────────────────────────
+// ─── Kunci induk ARKX Nxbot diatur admin dari dashboard ────────────────────────
 //
 // Kunci ini adalah kredensial operator. Dua hal yang diuji di sini:
 //  1. Hanya admin yang boleh membaca status / menulis / menghapusnya, dan
@@ -305,7 +305,7 @@ test('Cek Kunci memvalidasi kunci tersimpan dan melaporkan kredit tanpa membocor
 
 // ── Sesi cookie didahulukan, kunci server jadi cadangan ─────────────────────
 //
-// Insiden 2026-10-28: sesi login NexaBot terlanjur ditempel ke slot API key,
+// Insiden 2026-10-28: sesi login ARKX Nxbot terlanjur ditempel ke slot API key,
 // relay mengirimnya sebagai `x-api-key`, upstream membalas 401, dan member baru
 // yang sudah top up saldo tidak bisa generate. Dua tes di bawah mengunci
 // perbaikan yang membuat satu kredensial yang salah tidak mematikan jalur
@@ -379,7 +379,7 @@ test('kredensial server yang ditolak upstream tidak menyalahkan member', async (
 
   const hasil = await submit()
   assert.equal(hasil.status, 401, JSON.stringify(hasil.json))
-  assert.match(String(hasil.json?.error), /Akses NexaBot milik server ditolak penyedia/i)
+  assert.match(String(hasil.json?.error), /Akses ARKX Nxbot milik server ditolak penyedia/i)
   assert.ok(
     !String(hasil.json?.error).includes('API key tidak valid'),
     'pesan upstream mentah diteruskan ke member',

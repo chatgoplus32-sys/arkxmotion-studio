@@ -71,7 +71,8 @@ test('bilah Buat Video ITV di atas bottom-nav + Hapus Semua di Hasil', () => {
 test('saldo SML benar-benar di-fetch di halaman Saldo (bukan hardcode null)', () => {
   const baca5 = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
   const s = baca5('../src/pages/SaldoLayanan.tsx')
-  assert.ok(s.includes("fetch('/api/sml/balance'"), 'SaldoLayanan memanggil endpoint saldo SML')
+  assert.ok(s.includes("fetchWalletBalance(token, '/api/sml/balance')"), 'SaldoLayanan memanggil endpoint saldo SML')
+  assert.ok(s.includes("fetchWalletBalance(token, '/api/muller/balance')"), 'SaldoLayanan memanggil endpoint saldo Muller')
   assert.ok(s.includes('sml: { amount: sml,'), 'state sml memakai hasil fetch')
   assert.ok(s.includes("cache: 'no-store'"), 'fetch SML no-store (hindari jebakan 304)')
 })

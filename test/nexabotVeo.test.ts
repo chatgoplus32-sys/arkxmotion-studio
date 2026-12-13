@@ -31,7 +31,8 @@ test('relay Veo terpasang: submit/job/download/save ke /api/v1/veo', () => {
     assert.ok(server.includes(frag), frag)
   }
   const katalog = baca('src/pages/image-to-video/constants.ts')
-  assert.ok(katalog.includes("'nb:veo_t2v'") && katalog.includes("'nb:veo_i2v'"))
+  // Veo 3.1 Nxbot sengaja dicabut dari picker (commit 0e13a49); relay tetap ada.
+  assert.ok(!katalog.includes("'nb:veo_t2v'") && !katalog.includes("'nb:veo_i2v'"))
 })
 
 test('paket Unlimited reguler membebaskan Veo 3.1 (gratis, tanpa potong saldo)', () => {
