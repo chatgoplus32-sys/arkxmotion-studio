@@ -11,8 +11,83 @@ import db from '../db.js'
 import { decideCredential } from '../lib/providerRelay.js'
 import { noteChargeTicketJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
+import { userIdFromToken } from '../lib/appToken.js'
+import { alertGenerateBerhasil } from '../lib/alerts.js'
 
 const router = Router()
+
+// Penanda notifikasi Telegram sekali per task Muller (polling berkali-kali
+// tidak boleh mengirim ulang notifikasi yang sama).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS generate_notified (
+    provider TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    user_id INTEGER,
+    model TEXT NOT NULL DEFAULT '',
+    notified INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (provider, job_id)
+  )
+`)
+
+/** Status task Muller yang berarti hasil sudah jadi. */
+export function statusTaskMullerSelesai(status: unknown): boolean {
+  return ['completed', 'succeeded', 'success', 'done', 'finished', 'ready'].includes(String(status || '').toLowerCase())
+}
+
+function appUserIdDariReq(req: Request): number | null {
+  const h = req.headers['x-app-token']
+  return userIdFromToken(Array.isArray(h) ? h[0] : (h as string | undefined))
+}
+
+/** Catat task Muller yang baru dibuat (untuk notifikasi saat selesai). */
+export function catatTaskMuller(opts: { jobId: string; userId: number | null; model: string }): void {
+  try {
+    db.prepare(
+      `INSERT INTO generate_notified (provider, job_id, user_id, model) VALUES ('muller', ?, ?, ?)
+       ON CONFLICT(provider, job_id) DO UPDATE SET model = CASE WHEN generate_notified.model = '' THEN excluded.model ELSE generate_notified.model END`,
+    ).run(opts.jobId, opts.userId, String(opts.model || '').slice(0, 120))
+  } catch (e) {
+    console.warn('[muller] catat task gagal:', (e as Error)?.message || e)
+  }
+}
+
+/**
+ * Notifikasi Telegram "GENERATE BERHASIL" untuk task Muller yang selesai.
+ * Dipanggil dari relay GET /tasks/:id (satu-satunya tempat semua halaman
+ * Muller melaporkan selesai). Idempoten: satu notifikasi per task.
+ */
+export function notifMullerSelesai(opts: {
+  jobId: string
+  userId: number | null
+  usageId: number | null
+}): boolean {
+  try {
+    const u = opts.usageId != null
+      ? db.prepare('SELECT user_id, model, cost FROM muller_usage WHERE id = ?').get(opts.usageId) as { user_id: number; model: string; cost: number } | undefined
+      : undefined
+    const userId = opts.userId ?? u?.user_id ?? null
+    if (!userId) return false
+    db.prepare("INSERT OR IGNORE INTO generate_notified (provider, job_id, user_id) VALUES ('muller', ?, ?)").run(opts.jobId, userId)
+    const klaim = db.prepare(
+      "UPDATE generate_notified SET notified = 1, user_id = COALESCE(user_id, ?) WHERE provider = 'muller' AND job_id = ? AND notified = 0",
+    ).run(userId, opts.jobId)
+    if (klaim.changes === 0) return false
+    const row = db.prepare("SELECT model FROM generate_notified WHERE provider = 'muller' AND job_id = ?").get(opts.jobId) as { model: string } | undefined
+    const harga = Number(u?.cost) > 0 ? `Rp ${Number(u?.cost).toLocaleString('id-ID')}` : 'Sesuai saldo/paket'
+    alertGenerateBerhasil({
+      userId,
+      trxId: opts.usageId != null ? `AM-${opts.usageId}` : `AM-${opts.jobId.slice(0, 8).toUpperCase()}`,
+      model: u?.model || row?.model || 'ARKX Muller',
+      hargaLabel: harga,
+    })
+    return true
+  } catch (e) {
+    console.warn('[muller] notif generate gagal:', (e as Error)?.message || e)
+    return false
+  }
+}
+
 const MULLER_BASE = (process.env.MULLER_BASE || 'https://mullerai.id/api/open/v1').replace(/\/+$/, '')
 
 function kunciKlien(req: Request): string {
@@ -70,6 +145,7 @@ async function teruskan(
     } else {
       if (upstream.ok && data?.ok !== false && jobId) {
         if (usageId != null) noteChargeTicketJob('muller', usageId, jobId)
+        if (jalur === '/tasks') catatTaskMuller({ jobId, userId: appUserIdDariReq(req), model: String((init.body as any)?.model || '') })
       } else if ((!upstream.ok || data?.ok === false) && upstream.status < 500) {
         // Ditolak pasti sebelum job dibuat → lepas tiket & kembalikan saldo.
         if (usageId != null) {
@@ -82,6 +158,12 @@ async function teruskan(
     // jadi tiket wallet member ikut dikembalikan (idempoten via status usage).
     if (init.method === 'GET' && jalur.startsWith('/tasks/')) {
       const stTask = String(data?.status ?? data?.data?.status ?? '').toLowerCase()
+      if (upstream.ok && statusTaskMullerSelesai(stTask)) {
+        // Semua halaman Muller (Image to Video, Motion, Edit Image, Lip Sync,
+        // Upscale) memantau lewat relay ini, jadi notifikasi cukup di sini.
+        const jid = decodeURIComponent(jalur.slice('/tasks/'.length))
+        notifMullerSelesai({ jobId: jid, userId: appUserIdDariReq(req), usageId })
+      }
       if (['failed', 'error', 'cancelled', 'canceled', 'timeout'].includes(stTask)) {
         try {
           const jid = decodeURIComponent(jalur.slice('/tasks/'.length))

@@ -348,7 +348,10 @@ async function req<T>(key: string, path: string, init?: { method?: string; body?
     method: init?.method || 'GET',
     headers: {
       'Content-Type': 'application/json',
-      ...(key ? { Authorization: `Bearer ${key}` } : { 'X-App-Token': useAuthStore.getState().token || '' }),
+      ...(key ? { Authorization: `Bearer ${key}` } : {}),
+      // Selalu sertakan identitas app (bila login): relay memakainya untuk
+      // notifikasi Telegram generate, termasuk saat memakai key pribadi.
+      ...(useAuthStore.getState().token ? { 'X-App-Token': useAuthStore.getState().token } : {}),
       ...(init?.chargeId ? { 'X-Provider-Charge': String(init.chargeId) } : {}),
     },
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
