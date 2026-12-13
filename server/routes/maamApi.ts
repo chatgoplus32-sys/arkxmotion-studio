@@ -18,6 +18,7 @@ import { createMaamGroup, deleteMaamGroup, listMaamDirectMessages, listMaamGroup
 import { resolveMaamApproval, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
 import {
   dispatcherForAccount,
+  resolveMaamProxy,
   testMaamProxyNode,
   validateMaamProxyUrl,
   encodeProxyUrlForStorage,
@@ -666,6 +667,24 @@ router.get('/accounts/:id/proxy', (req: AuthRequest, res: Response) => {
       return res.json({ mode: 'pool', nodeCount: count })
     }
     res.json({ mode: 'direct' })
+  } catch (e) { fail(res, e) }
+})
+
+// Uji koneksi VPN/proxy akun dari server: IP keluar, negara, latensi sesuai
+// pool yang ter-bind. URL proxy TIDAK pernah dikembalikan ke klien.
+router.post('/accounts/:id/vpn-test', async (req: AuthRequest, res: Response) => {
+  try {
+    const uid = userId(req)
+    const id = Number(req.params.id)
+    ownedCheck(uid, id)
+    let resolved: Awaited<ReturnType<typeof resolveMaamProxy>>
+    try {
+      resolved = await resolveMaamProxy(uid, id)
+    } catch (e) {
+      return res.json({ mode: 'proxy', ok: false, latencyMs: 0, error: e instanceof Error ? e.message.slice(0, 160) : 'Gagal' })
+    }
+    if (!resolved) return res.json({ mode: 'direct', ok: true, latencyMs: 0, note: 'Akun ini belum memakai VPN/proxy' })
+    res.json({ mode: 'proxy', ...(await testMaamProxyNode(resolved.url)) })
   } catch (e) { fail(res, e) }
 })
 

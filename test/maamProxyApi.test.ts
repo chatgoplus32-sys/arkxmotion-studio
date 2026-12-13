@@ -86,6 +86,31 @@ test('hapus pool: node ikut terhapus, akun jadi direct, user lain tidak bisa', a
   assert.equal((await api(1, 'DELETE', `/api/maam/proxy/pools/${poolId}`)).status, 404)
 })
 
+test('vpn-test: akun direct dilaporkan jujur, user lain 404, URL proxy tidak bocor', async () => {
+  const p = await api(1, 'POST', '/api/maam/proxy/pools', { name: 'PoolVpnTest' })
+  const poolId = p.body.id
+  await api(1, 'POST', `/api/maam/proxy/pools/${poolId}/nodes`, { url: 'http://user:rahasia@proxy.example:8080' })
+
+  // Akun tanpa binding: direct, tanpa memanggil jaringan.
+  const direct = await api(1, 'POST', '/api/maam/accounts/1/vpn-test')
+  assert.equal(direct.status, 200)
+  assert.equal(direct.body.mode, 'direct')
+  assert.ok(!JSON.stringify(direct.body).includes('rahasia'))
+
+  // Binding pool lalu uji: URL/kredensial proxy tidak boleh muncul walau
+  // endpoint node tidak bisa dihubungi dari lingkungan test.
+  await api(1, 'PATCH', '/api/maam/accounts/1/proxy', { proxy_pool_id: poolId })
+  const viaPool = await api(1, 'POST', '/api/maam/accounts/1/vpn-test')
+  assert.equal(viaPool.status, 200)
+  assert.equal(viaPool.body.mode, 'proxy')
+  assert.ok(!JSON.stringify(viaPool.body).includes('rahasia'), 'password proxy tidak boleh bocor')
+  assert.ok(!JSON.stringify(viaPool.body).includes('proxy.example'), 'host proxy tidak boleh bocor')
+
+  // Akun milik user lain tetap tidak bisa diakses.
+  assert.equal((await api(2, 'POST', '/api/maam/accounts/1/vpn-test')).status, 404)
+  await api(1, 'DELETE', `/api/maam/proxy/pools/${poolId}`)
+})
+
 test('MAAM_ENABLED=0: /state jujur false dan endpoint data 503 (bukan selalu aktif)', async () => {
   process.env.MAAM_ENABLED = '0'
   try {

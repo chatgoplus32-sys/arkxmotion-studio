@@ -333,6 +333,16 @@ export async function bindMaamAccountProxy(accountId: number, poolId: number | n
   await request(`/accounts/${accountId}/proxy`, { method: 'PATCH', body: JSON.stringify({ proxy_pool_id: poolId }) })
 }
 
+export interface MaamVpnTestResult extends MaamProxyTestResult {
+  mode: 'direct' | 'proxy'
+  note?: string
+}
+
+/** Uji IP keluar/negara akun sesuai VPN yang terpasang (tanpa membocorkan URL). */
+export async function testMaamAccountVpn(accountId: number): Promise<MaamVpnTestResult> {
+  return request<MaamVpnTestResult>(`/accounts/${accountId}/vpn-test`, { method: 'POST' })
+}
+
 export async function resolveMaamRunApproval(
   runId: string,
   approvalId: string,

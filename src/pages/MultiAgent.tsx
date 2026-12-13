@@ -7,9 +7,10 @@ import { AccountList } from '@/components/maam/AccountList'
 import { ChatPanel } from '@/components/maam/ChatPanel'
 import { GroupPanel } from '@/components/maam/GroupPanel'
 import { ProxyPanel } from '@/components/maam/ProxyPanel'
+import { VpnPanel } from '@/components/maam/VpnPanel'
 import { SyncPanel } from '@/components/maam/SyncPanel'
 
-const TABS = ['Akun', 'Chat', 'Grup', 'Proxy', 'Sync'] as const
+const TABS = ['Akun', 'Chat', 'Grup', 'VPN', 'Proxy', 'Sync'] as const
 type Tab = typeof TABS[number]
 
 export default function MultiAgentPage() {
@@ -75,6 +76,7 @@ export default function MultiAgentPage() {
           )}
           {tab === 'Chat' && <ChatPanel accounts={accounts} />}
           {tab === 'Grup' && <GroupPanel accounts={accounts} />}
+          {tab === 'VPN' && <VpnPanel accounts={accounts} onRefresh={load} />}
           {tab === 'Proxy' && <ProxyPanel accounts={accounts} />}
           {tab === 'Sync' && <SyncPanel />}
         </>
