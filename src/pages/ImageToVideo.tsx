@@ -73,7 +73,9 @@ import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadines
 const NEXABOT_DEFAULT_VOICE = 'Achernar'
 
 // Provider yang tampil di halaman Image to Video.
-const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi', 'universeai', 'muller']
+// ARKX Muller sengaja TIDAK di daftar ini: model motion-nya tinggal di
+// halaman Motion Control (menu khususnya), bukan di Image to Video.
+const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi', 'universeai']
 
 // Bahasa sehari-hari untuk pemilih provider — hindari istilah model/keys mentah.
 const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommended?: boolean }>> = {
@@ -3919,9 +3921,9 @@ export default function ImageToVideoPage() {
       <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-violet-500/25 bg-violet-500/10 px-3 py-2.5">
         <span className="text-base" aria-hidden="true">🀄</span>
         <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
-          <b className="text-foreground">ARKX Muller</b> (Kling, Seedance, Wan, Veo, MiniMax) tinggal di halaman ini — gambarnya ada di <Link to="/generate/edit-image" className="font-medium text-primary hover:underline">Edit Image</Link>, gerak karakternya di <Link to="/generate/motion" className="font-medium text-primary hover:underline">Motion Control</Link>, dan lip-sync di menu <Link to="/generate/lip-sync" className="font-medium text-primary hover:underline">Lip Sync</Link>.
+          <b className="text-foreground">ARKX Muller</b> (Kling, Seedance, Wan, Veo, MiniMax) punya halamannya masing-masing — gambarnya ada di <Link to="/generate/edit-image" className="font-medium text-primary hover:underline">Edit Image</Link>, gerak karakternya di <Link to="/generate/motion" className="font-medium text-primary hover:underline">Motion Control</Link>, dan lip-sync di menu <Link to="/generate/lip-sync" className="font-medium text-primary hover:underline">Lip Sync</Link>.
         </p>
-        <Button size="sm" variant="outline" className="min-h-[36px]" onClick={() => setProvider('muller')}>Buka ARKX Muller</Button>
+        <Link to="/generate/motion"><Button size="sm" variant="outline" className="min-h-[36px]">Buka Motion Control</Button></Link>
       </div>
 
       {/* Provider Selection */}
