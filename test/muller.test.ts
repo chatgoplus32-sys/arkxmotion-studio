@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
 const { normalizeMullerModels, mullerModelMeta, mullerModes, mullerModeMeta, mullerKategori, mullerTersedia, mullerHargaMulai, mullerTaskId, mullerOutputUrl, mullerStatus } = await import('../src/lib/muller.js')
+const { mullerJobId } = await import('../server/lib/mullerJobId.js')
 
 test('normalisasi /models: array polos, dibungkus models/data, string, buang kosong', () => {
   assert.deepEqual(normalizeMullerModels([{ id: 'kling-4-0', name: 'Kling 4.0', kind: 'video' }, 'wan-3-0', {}]).map((m) => m.id), ['kling-4-0', 'wan-3-0'])
@@ -94,6 +95,28 @@ test('ID task, URL hasil, dan status dari bentuk respons Muller', () => {
   assert.equal(mullerStatus({ status: 'completed' }), 'success')
   assert.equal(mullerStatus({ output: { url: 'https://cdn.x/v.mp4' } }), 'success')
   assert.equal(mullerStatus({ data: { status: 'failed' } }), 'failed')
+})
+
+test('relay & browser memakai prioritas ID task yang sama (top-level / data / task)', () => {
+  assert.equal(mullerJobId({ id: 'MLR-1' }), 'MLR-1')
+  assert.equal(mullerJobId({ data: { id: 'MLR-2' } }), 'MLR-2')
+  assert.equal(mullerJobId({ task_id: 'MLR-3' }), 'MLR-3')
+  assert.equal(mullerJobId({ data: { task: { id: 'MLR-4' } } }), 'MLR-4')
+  assert.equal(mullerJobId({ job_id: 'MLR-5' }), 'MLR-5')
+  assert.equal(mullerJobId({}), '')
+})
+
+test('riset berbayar: tiket dikirim, bukti hasil dicatat relay, refund klien diblokir', () => {
+  const relay = fs.readFileSync('server/routes/publicMuller.ts', 'utf8')
+  assert.match(relay, /RISET_BERBAYAR/)
+  assert.match(relay, /jalur\.startsWith\('\/research\/'\) && usageId != null/)
+  assert.match(relay, /noteChargeTicketJob\('muller', usageId, `riset:\$\{usageId\}`\)/)
+  const lib = fs.readFileSync('src/lib/muller.ts', 'utf8')
+  assert.match(lib, /chargeId: opts\?\.chargeId/)
+  const page = fs.readFileSync('src/pages/RisetTiktok.tsx', 'utf8')
+  assert.match(page, /chargeId: usageId/)
+  const wallet = fs.readFileSync('server/routes/mullerWallet.ts', 'utf8')
+  assert.match(wallet, /amt <= 30000/)
 })
 
 test('segel: relay tetap ke host Muller, kunci server lewat providerMasterKey + tiket wallet', () => {

@@ -1,7 +1,7 @@
-// ─── Submit NexaBot yang sabar menghadapi antrean ──────────────────────────
+// ─── Submit ARKX Nxbot yang sabar menghadapi antrean ──────────────────────────
 // Kesalahan lama: 429 membuat submit menyerah setelah ±5 detik (3 percobaan,
 // jeda 2s), padahal penyebabnya adalah beberapa member berbagi satu akun
-// NexaBot — keadaannya berlangsung puluhan detik, bukan sesaat. Sekarang
+// ARKX Nxbot — keadaannya berlangsung puluhan detik, bukan sesaat. Sekarang
 // relay mengantre (fase 1a) dan klien ikut bersabar (fase 1b).
 //
 // Yang tidak boleh berubah: 5xx/timeout TETAP sekali jalan, karena job bisa
@@ -85,7 +85,7 @@ test('429 biasa (rate limit upstream) tetap diulang dengan pesannya sendiri', as
   })
 
   assert.equal(hasil.ok, true)
-  assert.deepEqual(pesan, ['NexaBot membatasi permintaan (rate limit)'])
+  assert.deepEqual(pesan, ['ARKX Nxbot membatasi permintaan (rate limit)'])
 })
 
 test('Retry-After dari relay dipakai sebagai lama menunggu', async () => {
@@ -111,7 +111,7 @@ test('429 upstream biasa tetap dibatasi jumlah percobaan', async () => {
 
   await assert.rejects(
     () => submitNexabot({ mode: 't2v', prompt: 'satu' }, 'nxb_kunci', cepat),
-    /NexaBot membatasi permintaan \(rate limit\)/,
+    /ARKX Nxbot membatasi permintaan \(rate limit\)/,
   )
   assert.equal(calls.length, 4, 'nol job terbentuk — 429 selalu berarti upstream tidak menerima')
 })
@@ -150,7 +150,7 @@ test('5xx tetap sekali jalan: job bisa sudah terbentuk, kredit tidak boleh ganda
 
   await assert.rejects(
     () => submitNexabot({ mode: 't2v', prompt: 'satu' }, 'nxb_kunci', cepat),
-    /NexaBot HTTP 502/,
+    /ARKX Nxbot HTTP 502/,
   )
   assert.equal(calls.length, 1)
 })

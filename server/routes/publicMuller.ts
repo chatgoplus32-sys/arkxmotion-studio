@@ -6,6 +6,7 @@
 // kunci, dan meneruskan status + body upstream apa adanya.
 import { Router, Request, Response } from 'express'
 import crypto from 'node:crypto'
+import { mullerJobId } from '../lib/mullerJobId.js'
 import db from '../db.js'
 import { decideCredential } from '../lib/providerRelay.js'
 import { noteChargeTicketJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
@@ -53,14 +54,28 @@ async function teruskan(
     const teks = await upstream.text()
     let data: any = null
     try { data = teks ? JSON.parse(teks) : null } catch { /* teks mentah */ }
-    const jobId = String(data?.job_id || data?.id || '')
-    if (upstream.ok && data?.ok !== false && jobId) {
-      if (usageId != null) noteChargeTicketJob('muller', usageId, jobId)
-    } else if ((!upstream.ok || data?.ok === false) && upstream.status < 500) {
-      // Ditolak pasti sebelum job dibuat → lepas tiket & kembalikan saldo.
-      if (usageId != null) {
+    const jobId = mullerJobId(data)
+    if (jalur.startsWith('/research/') && usageId != null) {
+      // Riset tidak punya ID job. Bukti server bahwa data benar-benar diambil
+      // adalah `cost > 0` pada jawaban — setelah itu refund klien DITOLAK oleh
+      // refundGuard. Bila gratis/kosong/ditolak pasti, saldo langsung kembali
+      // dari server (tanpa mengandalkan browser yang masih terbuka).
+      const cost = Number(data?.cost)
+      if (upstream.ok && data?.ok !== false && cost > 0) {
+        noteChargeTicketJob('muller', usageId, `riset:${usageId}`)
+      } else if ((!upstream.ok || data?.ok === false || cost === 0) && upstream.status < 500) {
         releaseChargeTicket('muller', usageId)
         autoRefundUsage('muller_usage', 'muller_balance', usageId)
+      }
+    } else {
+      if (upstream.ok && data?.ok !== false && jobId) {
+        if (usageId != null) noteChargeTicketJob('muller', usageId, jobId)
+      } else if ((!upstream.ok || data?.ok === false) && upstream.status < 500) {
+        // Ditolak pasti sebelum job dibuat → lepas tiket & kembalikan saldo.
+        if (usageId != null) {
+          releaseChargeTicket('muller', usageId)
+          autoRefundUsage('muller_usage', 'muller_balance', usageId)
+        }
       }
     }
     // Task gagal terminal di upstream: kredit Muller direfund ke akun server,
@@ -124,20 +139,22 @@ router.get('/balance', (req: Request, res: Response) => {
 })
 
 // ─── Riset TikTok Shop (/research/*) ────────────────────────────────────────
-// Semua segmen di-whitelist; query string diteruskan apa adanya. Pembayaran
-// riset ditanggung wallet ARKX Muller di halaman (deduct 300 Kredit/ambil
-// data, refund otomatis bila upstream menyatakan gratis/gagal), jadi relay
-// di sini cukup menyuntikkan kunci server (jalur non-consuming).
+// Semua segmen di-whitelist; query string diteruskan apa adanya. Segmen
+// berbayar memakai jalur consuming: saldo sudah dipotong di wallet dan tiket
+// dikirim sebagai X-Provider-Charge. Relay yang mencatat bukti hasilnya —
+// bukan browser — yang menentukan apakah refund boleh done.
 const RISET_SEGMEN = ['products', 'creators', 'videos', 'lives', 'shops', 'detail', 'related', 'categories', 'resolve', 'prices', 'product-analysis', 'category-rank']
+const RISET_BERBAYAR = new Set(['products', 'creators', 'videos', 'lives', 'shops', 'detail', 'related', 'product-analysis'])
 for (const segmen of RISET_SEGMEN) {
+  const berbayar = RISET_BERBAYAR.has(segmen)
   router.get(`/research/${segmen}`, (req: Request, res: Response) => {
     const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''
-    void teruskan(req, res, `/research/${segmen}${qs}`, { method: 'GET' })
+    void teruskan(req, res, `/research/${segmen}${qs}`, { method: 'GET' }, berbayar)
   })
   router.post(`/research/${segmen}`, (req: Request, res: Response) => {
     const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''
     const body = req.body && typeof req.body === 'object' ? req.body : {}
-    void teruskan(req, res, `/research/${segmen}${qs}`, { method: 'POST', body })
+    void teruskan(req, res, `/research/${segmen}${qs}`, { method: 'POST', body }, berbayar)
   })
 }
 

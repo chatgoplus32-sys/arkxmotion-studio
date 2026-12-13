@@ -102,7 +102,7 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
       // Riset TikTok Shop: 300 Kredit per ambil data (video bisa >1 ambil —
       // halaman mengirim kelipatan 300 dari field cost jawaban upstream).
       const amt = Number(req.body?.amount)
-      cost = Number.isInteger(amt) && amt >= 300 && amt <= 3000 && amt % 300 === 0 ? amt : 300
+      cost = Number.isInteger(amt) && amt >= 300 && amt <= 30000 && amt % 300 === 0 ? amt : 300
     } else if (!admin) {
       const harga = await hargaMuller({
         model,

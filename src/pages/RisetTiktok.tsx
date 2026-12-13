@@ -197,7 +197,7 @@ export default function RisetTiktokPage() {
     setSaldo(potong.balance)
     const usageId = potong.usage_id
     try {
-      const data = await mullerResearch('', path, opts)
+      const data = await mullerResearch('', path, { ...opts, chargeId: usageId })
       const cost = Number(data?.cost)
       if (cost === 0) {
         await mullerRefund(token, usageId)

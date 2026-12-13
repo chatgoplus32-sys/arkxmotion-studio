@@ -1,15 +1,15 @@
-// ─── Sesi app kedaluwarsa di tengah poll ≠ kunci NexaBot mati ───────────────
+// ─── Sesi app kedaluwarsa di tengah poll ≠ kunci ARKX Nxbot mati ───────────────
 //
 // Log produksi 2026-11-01 (Seedance 30 detik, tab sempat dibekukan browser):
 //   08:02:47 Polling 7/120 …(8 menit tidak ada apa-apa)…
-//   08:10:39 ⚠️ Key "Session (cookie)" is invalid: NexaBot job tidak ditemukan
-//            atau gagal — NexaBot HTTP 400: {"ok":false,"error":"Kunci NexaBot
+//   08:10:39 ⚠️ Key "Session (cookie)" is invalid: ARKX Nxbot job tidak ditemukan
+//            atau gagal — ARKX Nxbot HTTP 400: {"ok":false,"error":"Kunci ARKX Nxbot
 //            milik server hanya untuk member yang login (Authorization: Bearer…
 //   08:10:39 🔄 Token invalid! Switching key #1 → submit job BARU (kredit ke-2)
 //
 // Access token app hidup 15 menit dan diperpanjang oleh tick di App.tsx; tab
 // beku = tick tidak jalan = token mati, sementara job-nya masih sehat. Relay
-// menjawab 400 tentang SESI APP, bukan tentang kunci NexaBot.
+// menjawab 400 tentang SESI APP, bukan tentang kunci ARKX Nxbot.
 //
 // Yang dikunci di sini:
 //  1. poll menyegarkan sesi lalu menanyakan job yang sama (satu job, satu kredit);
@@ -24,8 +24,8 @@ const FAST = { baseMs: 1, maxMs: 1, jitter: 0 }
 const IDENTITY_400 = {
   ok: false,
   error:
-    'Kunci NexaBot milik server hanya untuk member yang login (Authorization: Bearer <token app>). ' +
-    'Tanpa itu, pakai kunci NexaBot Anda sendiri lewat header X-Api-Key.',
+    'Kunci ARKX Nxbot milik server hanya untuk member yang login (Authorization: Bearer <token app>). ' +
+    'Tanpa itu, pakai kunci ARKX Nxbot Anda sendiri lewat header X-Api-Key.',
 }
 const QUEUED_JOB = { ok: true, job: { id: 'job-1', status: 'queued', mode: 'sfv', prompt: 'animasikan' } }
 const DONE_JOB = { ok: true, job: { id: 'job-1', status: 'done', mode: 'sfv', prompt: 'animasikan' } }
@@ -123,13 +123,13 @@ test('poll: tanpa refresh token → NexabotAppSessionError, dan kunci TIDAK diro
   )
   assert.ok(err instanceof NexabotAppSessionError, `harus NexabotAppSessionError, dapat ${err?.name}: ${err?.message}`)
   assert.match(err.message, /Sesi app kedaluwarsa/)
-  assert.match(err.message, /Kunci NexaBot Anda tidak bermasalah/)
+  assert.match(err.message, /Kunci ARKX Nxbot Anda tidak bermasalah/)
   // Inti regressi: pesan ini dulu cocok dengan pola "login" di detectTokenError,
   // sehingga withTokenRotation mengirim job BARU dengan kunci lain (0.2 cr ke-2)
   // dan meninggalkan video yang sudah jadi.
   assert.equal(isNexabotRotatableError(err), false, 'bukan alasan untuk rotasi kunci / submit ulang')
   // Kunci yang memang mati tetap dirotasi.
-  assert.equal(isNexabotRotatableError(new Error('NexaBot: API key tidak valid (401)')), true)
+  assert.equal(isNexabotRotatableError(new Error('ARKX Nxbot: API key tidak valid (401)')), true)
   assert.equal(calls.filter((c) => c.url.includes('/job/job-1')).length, 1, 'gagal cepat tanpa submit baru — sesi memang tidak bisa disegarkan')
 })
 

@@ -1,4 +1,4 @@
-// ─── Edit gambar NexaBot ber-referensi ───────────────────────────────────────
+// ─── Edit gambar ARKX Nxbot ber-referensi ───────────────────────────────────────
 // Bug: edit dengan foto referensi lewat jalur job /generate mode=img
 // menghasilkan karakter BERBEDA — `media` di sana tidak terbukti dipakai
 // upstream sebagai referensi, dan prompt mentah ("pakai kacamata") tidak
@@ -205,7 +205,7 @@ test('fallback mesin sinkron mati tetap membawa referensi + model yang sama', as
 
 test('/image 401 kunci server → fallback generator web berhasil, tiket sama dipakai ulang', async () => {
   langkah = [
-    { status: 401, body: { ok: false, error: 'Akses NexaBot milik server ditolak penyedia (bukan kredensial Anda). Saldo yang terpotong dikembalikan otomatis — hubungi admin.' } },
+    { status: 401, body: { ok: false, error: 'Akses ARKX Nxbot milik server ditolak penyedia (bukan kredensial Anda). Saldo yang terpotong dikembalikan otomatis — hubungi admin.' } },
     { status: 200, body: { ok: true, image: { id: 'img-3', url: 'https://cdn.nexabot.id/w.png' }, free: false, credit_cost: 0.5 } },
   ]
   const hasil = await generateNexabotImageResilient({
@@ -234,7 +234,7 @@ test('/image 400 tidak punya API key → fallback generator web (sesi cookie) be
   // 400 jelas — edit harus beralih ke generator web yang memakai sesi cookie,
   // bukan gagal langsung.
   langkah = [
-    { status: 400, body: { ok: false, error: 'Akun server NexaBot tidak punya API key (endpoint ini menolak sesi cookie)' } },
+    { status: 400, body: { ok: false, error: 'Akun server ARKX Nxbot tidak punya API key (endpoint ini menolak sesi cookie)' } },
     { status: 200, body: { ok: true, image: { id: 'img-4', url: 'https://cdn.nexabot.id/v.png' }, free: false, credit_cost: 0.5 } },
   ]
   const hasil = await generateNexabotImageResilient({
@@ -256,7 +256,7 @@ test('/image 400 tidak punya API key → fallback generator web (sesi cookie) be
 })
 
 test('/image 401 kunci server + generator web juga 401 → error dilempar, tanpa panggilan ketiga', async () => {
-  const body401 = { ok: false, error: 'Akses NexaBot milik server ditolak penyedia (bukan kredensial Anda). Saldo yang terpotong dikembalikan otomatis — hubungi admin.' }
+  const body401 = { ok: false, error: 'Akses ARKX Nxbot milik server ditolak penyedia (bukan kredensial Anda). Saldo yang terpotong dikembalikan otomatis — hubungi admin.' }
   langkah = [
     { status: 401, body: body401 },
     { status: 401, body: body401 },
@@ -295,7 +295,7 @@ test('generator web menjawab halaman HTML (404) → pesan bersih, tanpa HTML men
   assert.match(calls[0].url, /\/generators-image$/)
 })
 
-test('generator web timeout 524 (body kosong) → pesan jelas, bukan "NexaBot HTTP 524: "', async () => {
+test('generator web timeout 524 (body kosong) → pesan jelas, bukan "ARKX Nxbot HTTP 524: "', async () => {
   langkah = [
     { status: 524, body: '' },
   ]
@@ -307,9 +307,9 @@ test('generator web timeout 524 (body kosong) → pesan jelas, bukan "NexaBot HT
       references: [REF_1],
     }, { master: true, ticket: 42 }),
     (err: any) => {
-      assert.match(err.message, /server NexaBot timeout \(HTTP 524\)/)
+      assert.match(err.message, /server ARKX Nxbot timeout \(HTTP 524\)/)
       assert.match(err.message, /coba lagi/)
-      assert.doesNotMatch(err.message, /NexaBot HTTP 524: $/)
+      assert.doesNotMatch(err.message, /ARKX Nxbot HTTP 524: $/)
       return true
     },
   )
@@ -319,7 +319,7 @@ test('generator web timeout 524 (body kosong) → pesan jelas, bukan "NexaBot HT
 
 test('sesi app mati → AppSessionError, tanpa fallback', async () => {
   langkah = [
-    { status: 401, body: { ok: false, error: 'Login dulu untuk memakai NexaBot' } },
+    { status: 401, body: { ok: false, error: 'Login dulu untuk memakai ARKX Nxbot' } },
   ]
   await assert.rejects(
     generateNexabotImageResilient({
@@ -348,27 +348,27 @@ test('throttle 429 → ThrottleError, tanpa fallback', async () => {
 })
 
 test('isNexabotCredentialRejection: cocok untuk kelima pola, bukan untuk 402/503/mesin', () => {
-  assert.equal(isNexabotCredentialRejection('NexaBot: kunci server ditolak (HTTP 401)'), true)
-  assert.equal(isNexabotCredentialRejection('Akses NexaBot milik server ditolak penyedia (bukan kredensial Anda).'), true)
-  assert.equal(isNexabotCredentialRejection('NexaBot: API key tidak valid'), true)
-  assert.equal(isNexabotCredentialRejection('NexaBot: session cookie kedaluwarsa — login ulang di nexabot.id'), true)
-  assert.equal(isNexabotCredentialRejection('NexaBot HTTP 400: {"ok":false,"error":"Akun server NexaBot tidak punya API key (endpoint ini menolak sesi cookie)"}'), true)
-  assert.equal(isNexabotCredentialRejection('NexaBot: Kredit tidak cukup (perlu 0.1)'), false)
-  assert.equal(isNexabotCredentialRejection('NexaBot: mesin gambar sedang penuh'), false)
+  assert.equal(isNexabotCredentialRejection('ARKX Nxbot: kunci server ditolak (HTTP 401)'), true)
+  assert.equal(isNexabotCredentialRejection('Akses ARKX Nxbot milik server ditolak penyedia (bukan kredensial Anda).'), true)
+  assert.equal(isNexabotCredentialRejection('ARKX Nxbot: API key tidak valid'), true)
+  assert.equal(isNexabotCredentialRejection('ARKX Nxbot: session cookie kedaluwarsa — login ulang di nexabot.id'), true)
+  assert.equal(isNexabotCredentialRejection('ARKX Nxbot HTTP 400: {"ok":false,"error":"Akun server ARKX Nxbot tidak punya API key (endpoint ini menolak sesi cookie)"}'), true)
+  assert.equal(isNexabotCredentialRejection('ARKX Nxbot: Kredit tidak cukup (perlu 0.1)'), false)
+  assert.equal(isNexabotCredentialRejection('ARKX Nxbot: mesin gambar sedang penuh'), false)
   assert.equal(isNexabotCredentialRejection('image engine initialization failed (401).'), false)
   assert.equal(isNexabotCredentialRejection(null), false)
   assert.equal(isNexabotCredentialRejection(undefined), false)
 })
 
 test('isNexabotUpstreamTimeout: cocok untuk 524/TimeoutError, bukan untuk 402/503/mesin', () => {
-  assert.equal(isNexabotUpstreamTimeout('NexaBot: server NexaBot timeout (HTTP 524) — generate terlalu lama, coba lagi sebentar lagi'), true)
-  assert.equal(isNexabotUpstreamTimeout('NexaBot HTTP 524: <!DOCTYPE html>'), true)
+  assert.equal(isNexabotUpstreamTimeout('ARKX Nxbot: server ARKX Nxbot timeout (HTTP 524) — generate terlalu lama, coba lagi sebentar lagi'), true)
+  assert.equal(isNexabotUpstreamTimeout('ARKX Nxbot HTTP 524: <!DOCTYPE html>'), true)
   assert.equal(isNexabotUpstreamTimeout('The signal timed out.'), true)
   assert.equal(isNexabotUpstreamTimeout('TimeoutError'), true)
-  assert.equal(isNexabotUpstreamTimeout('NexaBot: Kredit tidak cukup (perlu 0.1)'), false)
-  assert.equal(isNexabotUpstreamTimeout('NexaBot: mesin gambar sedang penuh'), false)
+  assert.equal(isNexabotUpstreamTimeout('ARKX Nxbot: Kredit tidak cukup (perlu 0.1)'), false)
+  assert.equal(isNexabotUpstreamTimeout('ARKX Nxbot: mesin gambar sedang penuh'), false)
   assert.equal(isNexabotUpstreamTimeout('image engine initialization failed (401).'), false)
-  assert.equal(isNexabotUpstreamTimeout('NexaBot HTTP 500: internal error lain'), false)
+  assert.equal(isNexabotUpstreamTimeout('ARKX Nxbot HTTP 500: internal error lain'), false)
   assert.equal(isNexabotUpstreamTimeout(null), false)
   assert.equal(isNexabotUpstreamTimeout(undefined), false)
 })
@@ -385,7 +385,7 @@ test('/image 524 HTML Cloudflare → pesan bersih tanpa HTML mentah', async () =
       references: [REF_1],
     }, 'nxb_kunci'),
     (err: any) => {
-      assert.match(err.message, /server NexaBot timeout \(HTTP 524\)/)
+      assert.match(err.message, /server ARKX Nxbot timeout \(HTTP 524\)/)
       assert.doesNotMatch(err.message, /<!DOCTYPE|<html/)
       return true
     },

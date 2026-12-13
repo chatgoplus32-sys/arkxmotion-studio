@@ -1,4 +1,4 @@
-// ─── Test kebijakan retry NexaBot (murni, tanpa fetch/DOM) ──────────────────
+// ─── Test kebijakan retry ARKX Nxbot (murni, tanpa fetch/DOM) ──────────────────
 // Dipakai src/lib/nexabot.ts untuk memutuskan kapan sebuah respons upstream
 // diulang dan berapa lama menunggu. Salah di sini = job yang masih jalan
 // dibuang (fatal padahal transient) atau upstream dibombardir makin kencang.
@@ -45,7 +45,7 @@ test('pesan status membedakan rate limit, timeout, dan sesi mati', () => {
   assert.match(describeNexabotStatus(401), /ditolak/i)
   assert.match(describeNexabotStatus(402), /kredit/i)
   assert.match(describeNexabotStatus(404), /tidak ditemukan/i)
-  assert.equal(describeNexabotStatus(418), 'NexaBot HTTP 418')
+  assert.equal(describeNexabotStatus(418), 'ARKX Nxbot HTTP 418')
 })
 
 test('parseRetryAfterMs: detik, tanggal HTTP, dan nilai ngawur', () => {
@@ -126,7 +126,7 @@ test('submit 429 dari antrean relay pakai bahasa antrean, bukan bahasa rate limi
 })
 
 test('submit 429: Retry-After mengalahkan batas percobaan; tanpa anjuran, attempt terakhir menyerah', () => {
-  // Selama NexaBot memberi Retry-After dan anggaran masih ada, batas attempts
+  // Selama ARKX Nxbot memberi Retry-After dan anggaran masih ada, batas attempts
   // sengaja diabaikan — menyerah di attempt terakhir hanya karena angka akan
   // membuang jeda yang sebenarnya bisa ditunggu.
   const denganHeader = nexabotSubmit429Decision({

@@ -437,6 +437,8 @@ export const SEAVI_MODEL_TOKENS: Record<string, number> = {
   gemini_omni_server19: 2,
   kling4_server19: 2,
   motion_control_v3_server10_30dtk: 2,
+  // Kembali di /v1/models 11 Des 2026 — samakan dengan spec.tokens & picker UI.
+  seedance25_server10: 2,
   wan30_prime_server19: 2,
   wan30_server19: 2,
   wan3_server23: 2,

@@ -13,7 +13,7 @@
 //  - model yang diminta TIDAK dikirim ke generator web (endpointnya tidak
 //    menerima field model) — hasil mencatat model EFEKTIF (Nano Banana Pro
 //    2.1), karena kedua jalur edit ber-referensi selalu Pro 2.1 (dokumen
-//    resmi NexaBot Des 2026).
+//    resmi ARKX Nxbot Des 2026).
 import test, { afterEach, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { generateNexabotImageResilient, isNexabotImageEngineError } from '../src/lib/nexabot.js'
@@ -125,15 +125,15 @@ test('error 5xx tanpa ciri mesin tetap diteruskan tanpa fallback', async () => {
   langkah = [{ status: 500, body: { ok: false, error: 'internal error lain' } }]
   await assert.rejects(
     generateNexabotImageResilient({ prompt: 'x', model: 'nano_banana_2' }, 'nxb_kunci', { poll: pollCepat }),
-    /NexaBot HTTP 500/,
+    /ARKX Nxbot HTTP 500/,
   )
   assert.equal(calls.length, 1)
 })
 
 test('isNexabotImageEngineError mengenali variasi pesan mesin', () => {
-  assert.equal(isNexabotImageEngineError('NexaBot HTTP 502: {"error":"image engine initialization failed (401)."}'), true)
-  assert.equal(isNexabotImageEngineError('NexaBot HTTP 503: image engine is starting'), true)
-  assert.equal(isNexabotImageEngineError('NexaBot: Kredit tidak cukup (perlu 0.1)'), false)
+  assert.equal(isNexabotImageEngineError('ARKX Nxbot HTTP 502: {"error":"image engine initialization failed (401)."}'), true)
+  assert.equal(isNexabotImageEngineError('ARKX Nxbot HTTP 503: image engine is starting'), true)
+  assert.equal(isNexabotImageEngineError('ARKX Nxbot: Kredit tidak cukup (perlu 0.1)'), false)
   assert.equal(isNexabotImageEngineError(''), false)
   assert.equal(isNexabotImageEngineError(undefined), false)
 })

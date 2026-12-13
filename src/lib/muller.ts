@@ -490,7 +490,7 @@ export async function mullerResearchDeduct(
 export function mullerResearch(
   key: string,
   path: string,
-  opts?: { method?: string; params?: Record<string, string | number | undefined>; body?: unknown },
+  opts?: { method?: string; params?: Record<string, string | number | undefined>; body?: unknown; chargeId?: number },
 ): Promise<any> {
   const qs = opts?.params
     ? '?' + Object.entries(opts.params)
@@ -498,5 +498,5 @@ export function mullerResearch(
         .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
         .join('&')
     : ''
-  return req<any>(key, `/research${path}${qs}`, { method: opts?.method, body: opts?.body })
+  return req<any>(key, `/research${path}${qs}`, { method: opts?.method, body: opts?.body, chargeId: opts?.chargeId })
 }

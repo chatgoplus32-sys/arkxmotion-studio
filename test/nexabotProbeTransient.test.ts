@@ -1,4 +1,4 @@
-// ─── Test klasifikasi kegagalan probe NexaBot (fetch di-stub) ───────────────
+// ─── Test klasifikasi kegagalan probe ARKX Nxbot (fetch di-stub) ───────────────
 // Log produksi: /api/public/nexabot/credit & /session menjawab 504 (anggaran
 // proxy habis) atau klien abort karena timeout — dua-duanya masalah GATEWAY,
 // bukan key/cookie. Dulu keduanya dicap 'invalid' sehingga sesi Unlimited yang
@@ -46,7 +46,7 @@ test('saldo: 504 & timeout ditandai transient, 401 tidak', async () => {
   assert.equal(gateway.ok, false)
   assert.equal(gateway.transient, true, '504 dari proxy = masalah gateway')
   assert.equal(gateway.status, 504)
-  assert.match(gateway.error || '', /NexaBot/i)
+  assert.match(gateway.error || '', /ARKX Nxbot/i)
 
   queue.push(() => { throw timeoutError() })
   const timedOut = await checkNexabotBalance(API_KEY)
