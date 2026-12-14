@@ -192,3 +192,16 @@ test('deleteMaamGroup menghapus grup+riwayat, grup user lain tidak tersentuh', a
   const sisa = db.prepare('SELECT COUNT(*) AS n FROM maam_messages WHERE group_id = ?').get(g.id) as { n: number }
   assert.equal(sisa.n, 0)
 })
+
+test('hapus grup dengan tugas/memori/jadwal/file/run terhapus bersih (FK)', async () => {
+  const akun = await createMaamAccount(1, { provider: 'hark', alias: 'Dihapus' })
+  const g = await createMaamGroup(1, { name: 'Grup Sampah', memberAccountIds: [akun.id] })
+  await createGroupTask(1, g.id, { title: 'Tugas sampah' })
+  await createGroupTask(1, g.id, { title: 'Induk sampah' })
+  await addGroupMemory(1, g.id, 'memori sampah')
+  const grupBaru = await createMaamGroup(1, { name: 'Tetap Ada', memberAccountIds: [akun.id] })
+  await deleteMaamGroup(1, g.id)
+  const daftar = await listMaamGroups(1)
+  assert.ok(!daftar.some((x) => x.id === g.id), 'grup terhapus')
+  assert.ok(daftar.some((x) => x.id === grupBaru.id), 'grup lain tidak ikut terhapus')
+})

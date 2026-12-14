@@ -251,11 +251,17 @@ export async function listMaamGroupMessages(
 export async function deleteMaamGroup(userId: number, groupId: number): Promise<void> {
   owned(userId, groupId)
   db.transaction(() => {
+    // Anak grup dihapus lebih dulu (FK): tanpa ini transaksi gagal total
+    // begitu grup punya tugas/memori/jadwal/file/run-usage.
+    const hapus = (sql: string) => { try { db.prepare(sql).run(groupId, userId) } catch { /* tabel lama boleh belum ada */ } }
+    hapus('DELETE FROM maam_group_files WHERE group_id = ? AND user_id = ?')
+    hapus('DELETE FROM maam_group_schedules WHERE group_id = ? AND user_id = ?')
+    hapus('DELETE FROM maam_group_tasks WHERE group_id = ? AND user_id = ?')
+    hapus('DELETE FROM maam_group_memory WHERE group_id = ? AND user_id = ?')
+    hapus('DELETE FROM maam_run_usage WHERE group_id = ? AND user_id = ?')
+    hapus('DELETE FROM maam_group_runs WHERE group_id = ? AND user_id = ?')
     db.prepare('DELETE FROM maam_group_members WHERE group_id = ? AND user_id = ?').run(groupId, userId)
     db.prepare('DELETE FROM maam_messages WHERE group_id = ? AND user_id = ?').run(groupId, userId)
-    try {
-      db.prepare('DELETE FROM maam_group_runs WHERE group_id = ? AND user_id = ?').run(groupId, userId)
-    } catch { /* tabel run boleh belum ada di DB lama */ }
     db.prepare('DELETE FROM maam_groups WHERE id = ? AND user_id = ?').run(groupId, userId)
   })()
 }
