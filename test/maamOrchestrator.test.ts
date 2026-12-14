@@ -15,7 +15,7 @@ process.env.UPLOAD_DIR = path.join(TMP, 'uploads')
 const db = (await import('../server/db.ts')).default
 const { ensureMaamTables } = await import('../server/lib/maamDb.ts')
 const { createMaamAccount } = await import('../server/lib/maamAccounts.ts')
-const { appendMaamMessage, addGroupMemory, createMaamGroup, listMaamGroupMessages } = await import('../server/lib/maamGroups.ts')
+const { appendMaamMessage, addGroupMemory, createMaamGroup, createGroupTask, listGroupTasks, listMaamGroupMessages } = await import('../server/lib/maamGroups.ts')
 const { startGroupRun, subscribeRun, resolveMaamApproval, routeMembers, dangerousApprovalReason } = await import('../server/lib/maamOrchestrator.ts')
 
 after(() => {
@@ -508,6 +508,31 @@ test('auto-approve menahan aksi berbahaya sampai owner menyetujui manual', async
     new Promise((_, reject) => setTimeout(() => reject(new Error('run menggantung setelah approval manual')), 3000)),
   ])
   assert.deepEqual(resolved, ['ap-danger:reject'], 'keputusan owner yang diteruskan')
+})
+
+test('handoff server: run tertaut tugas -> status review & pemakaian per agen tercatat', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'Handoff' })
+  const g = await createMaamGroup(1, { name: 'GHandoff', memberAccountIds: [a1.id], workflow: 'parallel' })
+  const t = await createGroupTask(1, g.id, { title: 'Kerjakan halaman X', assigneeAccountId: a1.id })
+  const received: string[] = []
+  const { runId } = await startGroupRun(1, g.id, 'kerjakan tugas', { deps: fakeDeps(received), taskId: t.id })
+  await waitDone(runId)
+
+  const taskAfter = (await listGroupTasks(1, g.id)).find((x) => x.id === t.id)!
+  assert.equal(taskAfter.status, 'review', 'run selesai -> tugas pindah Review')
+
+  const run = db.prepare('SELECT id, task_id, status FROM maam_group_runs WHERE group_id = ? ORDER BY id DESC LIMIT 1').get(g.id) as any
+  assert.equal(run.task_id, t.id, 'run tertaut ke tugasnya')
+  assert.equal(run.status, 'done')
+  const usage = db.prepare('SELECT account_id, chars FROM maam_run_usage WHERE run_id = ?').all(run.id) as Array<{ account_id: number; chars: number }>
+  assert.equal(usage.length, 1)
+  assert.equal(usage[0]!.account_id, a1.id)
+  assert.ok(usage[0]!.chars > 0, 'karakter keluaran per agen tercatat')
+
+  // Tugas dari tim lain tidak bisa dipakai di run tim ini.
+  const g2 = await createMaamGroup(1, { name: 'GLain', memberAccountIds: [a1.id] })
+  const t2 = await createGroupTask(1, g2.id, { title: 'Tugas tim lain' })
+  await assert.rejects(() => startGroupRun(1, g.id, 'x', { deps: fakeDeps([]), taskId: t2.id }), /not found/)
 })
 
 test('a2a relay never exceeds maxRelayHops', async () => {

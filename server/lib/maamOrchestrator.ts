@@ -30,6 +30,8 @@ export interface GroupRunOptions {
   targetAccountId?: number
   /** Override batas waktu total run (test). Default RUN_TIMEOUT_MS. */
   runTimeoutMs?: number
+  /** Tugas papan yang dijalankan run ini: statusnya diperbarui server. */
+  taskId?: number
 }
 
 function withAttachments(prompt: string, attachments?: { name: string; url: string }[]): string {
@@ -448,10 +450,25 @@ export async function startGroupRun(
   const deps = options.deps || {}
   const workflow = options.workflow || group.workflow
   const maxHops = Math.max(1, Math.min(3, options.maxRelayHops ?? group.max_relay_hops))
+  // Tugas papan (opsional): wajib milik user & grup ini. Statusnya diperbarui
+  // server di sini juga, jadi tetap sinkron walau tab klien ditutup.
+  const taskId = options.taskId ? Number(options.taskId) : null
+  if (taskId) {
+    const task = db.prepare('SELECT id FROM maam_group_tasks WHERE id = ? AND user_id = ? AND group_id = ?')
+      .get(taskId, userId, groupId)
+    if (!task) throw new Error('not found')
+  }
+  const setTaskStatus = (status: string) => {
+    if (!taskId) return
+    try {
+      db.prepare('UPDATE maam_group_tasks SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?')
+        .run(status, taskId, userId)
+    } catch { /* status tugas best-effort, tidak menutupi hasil run */ }
+  }
   // Riwayat run bisa dibaca kembali dari UI: workflow + cuplikan perintah.
   const runDbId = Number(db.prepare(
-    'INSERT INTO maam_group_runs (user_id, group_id, status, workflow, prompt_preview) VALUES (?, ?, ?, ?, ?)',
-  ).run(userId, groupId, 'running', workflow, String(prompt || '').slice(0, 300)).lastInsertRowid)
+    'INSERT INTO maam_group_runs (user_id, group_id, status, workflow, prompt_preview, task_id) VALUES (?, ?, ?, ?, ?, ?)',
+  ).run(userId, groupId, 'running', workflow, String(prompt || '').slice(0, 300), taskId).lastInsertRowid)
   const append = deps.appendMessage || appendMaamMessage
   const tenggat = Date.now() + (options.runTimeoutMs ?? RUN_TIMEOUT_MS)
   const cekTenggat = () => {
@@ -463,8 +480,13 @@ export async function startGroupRun(
   const maxRunChars = Math.max(0, Number(group.max_run_chars ?? 60000) || 0)
   let charsUsed = 0
   const sisaAnggaran = () => (maxRunChars > 0 ? Math.max(0, maxRunChars - charsUsed) : 0)
-  const catatKeluaran = (out: string) => {
+  const catatKeluaran = (out: string, accountId: number) => {
     charsUsed += out.length
+    // Laporan biaya per agen per run (dibaca di Riwayat tim).
+    try {
+      db.prepare('INSERT INTO maam_run_usage (user_id, group_id, run_id, account_id, chars) VALUES (?, ?, ?, ?, ?)')
+        .run(userId, groupId, runDbId, accountId, out.length)
+    } catch { /* pencatatan pemakaian best-effort */ }
     if (maxRunChars > 0 && charsUsed > maxRunChars) {
       throw new Error(`Batas keluaran run tercapai (${maxRunChars.toLocaleString('id-ID')} karakter) — naikkan batas di Edit Tim bila perlu.`)
     }
@@ -477,6 +499,7 @@ export async function startGroupRun(
   const fullPrompt = memoriTim ? `Memori tim (keputusan/konvensi sebelumnya):\n${memoriTim}\n\n${taskPrompt}` : taskPrompt
   setImmediate(async () => {
     try {
+      setTaskStatus('doing')
       await append(userId, groupId, null, 'user', taskPrompt)
       const allMembers = group.members.map((id, idx) => ({
         account: accountOf(userId, id),
@@ -506,7 +529,7 @@ export async function startGroupRun(
           try {
             const out = await turnTerbatas(memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments, sisaAnggaran()))
             cekTenggat()
-            if (out) { catatKeluaran(out); await append(userId, groupId, m.account.id, 'agent', out) }
+            if (out) { catatKeluaran(out, m.account.id); await append(userId, groupId, m.account.id, 'agent', out) }
           } catch (e) {
             // Batas anggaran bukan kegagalan provider: fallback tidak menolong.
             if (e instanceof Error && e.message.startsWith('Batas keluaran')) throw e
@@ -526,7 +549,7 @@ export async function startGroupRun(
             })
             const out = await turnTerbatas(memberTurn(userId, cadangan.account, fullPrompt, deps, runId, cadangan, options.attachments, sisaAnggaran()))
             cekTenggat()
-            if (out) { catatKeluaran(out); await append(userId, groupId, cadangan.account.id, 'agent', out) }
+            if (out) { catatKeluaran(out, cadangan.account.id); await append(userId, groupId, cadangan.account.id, 'agent', out) }
           }
         }
       } else if (workflow === 'parallel') {
@@ -537,7 +560,7 @@ export async function startGroupRun(
           await Promise.all(members.slice(i, i + MAKS_PARALLEL_ANGGOTA).map(async (m) => {
             const out = await turnTerbatas(memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments, sisaAnggaran()))
             cekTenggat()
-            if (out) { catatKeluaran(out); await append(userId, groupId, m.account.id, 'agent', out) }
+            if (out) { catatKeluaran(out, m.account.id); await append(userId, groupId, m.account.id, 'agent', out) }
           }))
         }
       } else {
@@ -548,7 +571,7 @@ export async function startGroupRun(
           const out = await turnTerbatas(memberTurn(userId, members[i]!.account, current, deps, runId, members[i], options.attachments, sisaAnggaran()))
           cekTenggat()
           if (out) {
-            catatKeluaran(out)
+            catatKeluaran(out, members[i]!.account.id)
             await append(userId, groupId, members[i]!.account.id, 'agent', out)
             current = `${fullPrompt}\n\nKonteks sebelumnya:\n${out}`
           }
@@ -556,11 +579,15 @@ export async function startGroupRun(
       }
       db.prepare(`UPDATE maam_group_runs SET status = 'done', updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
         .run(runDbId)
+      // Hasil run siap diperiksa owner.
+      setTaskStatus('review')
     } catch (e) {
       try {
         db.prepare(`UPDATE maam_group_runs SET status = 'error', error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
           .run(e instanceof Error ? e.message.slice(0, 500) : 'Error', runDbId)
       } catch { /* status DB tidak boleh menutupi error asli */ }
+      // Run gagal: tugas kembali ke antrean, bukan tertahan "dikerjakan".
+      setTaskStatus('todo')
       emit(runId, { type: 'error', text: e instanceof Error ? e.message.slice(0, 160) : 'Error', at: Date.now() })
     } finally {
       emit(runId, { type: 'done', at: Date.now() })

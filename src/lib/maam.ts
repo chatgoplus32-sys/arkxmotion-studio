@@ -218,8 +218,12 @@ export interface MaamGroupRun {
   workflow: string
   promptPreview: string
   error: string
+  taskId: number | null
   createdAt: string
   updatedAt: string
+  /** Pemakaian karakter per agen pada run ini (laporan biaya tim). */
+  usage: { accountId: number; chars: number }[]
+  totalChars: number
 }
 
 export async function listMaamGroupRuns(groupId: number): Promise<MaamGroupRun[]> {
@@ -311,10 +315,11 @@ export async function sendGroupMessage(
   maxRelayHops?: number,
   attachmentIds?: number[],
   targetAccountId?: number,
+  taskId?: number,
 ): Promise<{ runId: string }> {
   return request(`/groups/${groupId}/messages`, {
     method: 'POST',
-    body: JSON.stringify({ prompt, workflow, maxRelayHops, attachmentIds, targetAccountId }),
+    body: JSON.stringify({ prompt, workflow, maxRelayHops, attachmentIds, targetAccountId, taskId }),
   })
 }
 

@@ -152,9 +152,14 @@ test('template tim: simpan susunan, buat tim baru darinya, riwayat run terbaca',
   await assert.rejects(() => instantiateGroupTemplate(2, tpl.id), /not found/)
 
   db.prepare("INSERT INTO maam_group_runs (user_id, group_id, status, workflow, prompt_preview) VALUES (1, ?, 'done', 'route', 'halo run')").run(g.id)
+  const runRow = db.prepare('SELECT id FROM maam_group_runs WHERE group_id = ? ORDER BY id DESC LIMIT 1').get(g.id) as { id: number }
+  db.prepare('INSERT INTO maam_run_usage (user_id, group_id, run_id, account_id, chars) VALUES (1, ?, ?, ?, ?)').run(g.id, runRow.id, a1.id, 120)
+  db.prepare('INSERT INTO maam_run_usage (user_id, group_id, run_id, account_id, chars) VALUES (1, ?, ?, ?, ?)').run(g.id, runRow.id, a1.id, 80)
   const runs = await listGroupRuns(1, g.id)
   assert.equal(runs[0]!.promptPreview, 'halo run')
   assert.equal(runs[0]!.status, 'done')
+  assert.equal(runs[0]!.totalChars, 200, 'pemakaian agen yang sama dijumlahkan')
+  assert.deepEqual(runs[0]!.usage, [{ accountId: a1.id, chars: 200 }])
   await assert.rejects(() => listGroupRuns(2, g.id), /not found/)
 })
 

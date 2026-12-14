@@ -312,6 +312,8 @@ export async function deleteGroupTask(userId: number, taskId: number): Promise<v
 
 // ── Riwayat run ────────────────────────────────────────────────────────────
 
+export interface GroupRunUsage { accountId: number; chars: number }
+
 export interface GroupRun {
   id: number
   groupId: number
@@ -319,22 +321,47 @@ export interface GroupRun {
   workflow: string
   promptPreview: string
   error: string
+  taskId: number | null
   createdAt: string
   updatedAt: string
+  /** Pemakaian karakter per agen pada run ini (laporan biaya tim). */
+  usage: GroupRunUsage[]
+  totalChars: number
 }
 
 export async function listGroupRuns(userId: number, groupId: number, limit = 50): Promise<GroupRun[]> {
   owned(userId, groupId)
   const rows = db.prepare(
-    'SELECT id, group_id, status, workflow, prompt_preview, error, created_at, updated_at FROM maam_group_runs WHERE user_id = ? AND group_id = ? ORDER BY id DESC LIMIT ?',
+    'SELECT id, group_id, status, workflow, prompt_preview, error, task_id, created_at, updated_at FROM maam_group_runs WHERE user_id = ? AND group_id = ? ORDER BY id DESC LIMIT ?',
   ).all(userId, groupId, Math.max(1, Math.min(200, limit))) as Array<{
-    id: number; group_id: number; status: string; workflow: string; prompt_preview: string; error: string; created_at: string; updated_at: string
+    id: number; group_id: number; status: string; workflow: string; prompt_preview: string; error: string
+    task_id: number | null; created_at: string; updated_at: string
   }>
-  return rows.map((r) => ({
-    id: r.id, groupId: r.group_id, status: r.status, workflow: r.workflow || '',
-    promptPreview: r.prompt_preview || '', error: r.error || '',
-    createdAt: r.created_at, updatedAt: r.updated_at,
-  }))
+
+  // Pemakaian per agen untuk run-run ini (satu query, bukan N+1).
+  const usageByRun = new Map<number, GroupRunUsage[]>()
+  if (rows.length > 0) {
+    const ids = rows.map((r) => r.id)
+    const usageRows = db.prepare(
+      `SELECT run_id, account_id, SUM(chars) AS chars FROM maam_run_usage
+       WHERE user_id = ? AND run_id IN (${ids.map(() => '?').join(', ')})
+       GROUP BY run_id, account_id ORDER BY run_id, chars DESC`,
+    ).all(userId, ...ids) as Array<{ run_id: number; account_id: number; chars: number }>
+    for (const u of usageRows) {
+      usageByRun.set(u.run_id, [...(usageByRun.get(u.run_id) || []), { accountId: u.account_id, chars: Number(u.chars) || 0 }])
+    }
+  }
+
+  return rows.map((r) => {
+    const usage = usageByRun.get(r.id) || []
+    return {
+      id: r.id, groupId: r.group_id, status: r.status, workflow: r.workflow || '',
+      promptPreview: r.prompt_preview || '', error: r.error || '',
+      taskId: r.task_id == null ? null : Number(r.task_id),
+      createdAt: r.created_at, updatedAt: r.updated_at,
+      usage, totalChars: usage.reduce((n, u) => n + u.chars, 0),
+    }
+  })
 }
 
 // ── Memori tim ────────────────────────────────────────────────────────────

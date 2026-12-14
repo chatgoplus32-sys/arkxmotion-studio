@@ -366,7 +366,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     try {
       const { runId } = await sendGroupMessage(
         gid, fullPrompt, effWorkflow, hops,
-        attachmentIds, targetAccountId,
+        attachmentIds, targetAccountId, snapshot?.taskId,
       )
       await streamMaamRun(runId, (e) => {
         const accId = e.accountId
@@ -418,10 +418,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         if (hist.length > 0) setMessages(toChatMsgs(hist))
       } catch { /* tampilkan versi live apa adanya */ }
       setAttachments((prev) => prev.filter((a) => !attachmentIds.includes(a.id)))
-      // Handoff selesai: tugas pindah ke kolom Review untuk diperiksa owner.
-      if (snapshot?.taskId) {
-        try { await updateMaamGroupTask(snapshot.taskId, { status: 'review' }) } catch { /* status best-effort */ }
-      }
+      // Status tugas (doing → review / error → todo) diperbarui SERVER pada run
+      // yang sama, jadi tetap benar walau tab ditutup. UI memuat ulang papan.
     } catch (e) {
       setMessages((prev) => [...prev, {
         key: `err-local-${Date.now()}`, kind: 'error',

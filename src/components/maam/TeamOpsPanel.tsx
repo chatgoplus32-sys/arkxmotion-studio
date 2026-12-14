@@ -183,7 +183,7 @@ export function TeamOpsPanel({
                             <button
                               type="button"
                               disabled={busy}
-                              onClick={() => { void onRunTask(t) }}
+                              onClick={async () => { await onRunTask(t); await load() }}
                               className="rounded border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary transition hover:bg-primary/20 disabled:opacity-40"
                             >
                               Kerjakan
@@ -256,10 +256,18 @@ export function TeamOpsPanel({
             {runs.length === 0 ? (
               <div className="text-xs text-muted-foreground">Belum ada run.</div>
             ) : runs.slice(0, 15).map((r) => (
-              <div key={r.id} className="flex flex-wrap items-center gap-2 border-b border-border/50 py-1.5 text-[11px] last:border-0">
-                <Badge variant={r.status === 'done' ? 'success' : r.status === 'running' ? 'outline' : 'warning'}>{r.status}</Badge>
-                <span className="text-muted-foreground">{r.workflow || 'grup'} · {formatDateTime(r.createdAt)}</span>
-                <span className="min-w-0 flex-1 truncate">{r.promptPreview || (r.error ? `Error: ${r.error}` : '')}</span>
+              <div key={r.id} className="border-b border-border/50 py-1.5 text-[11px] last:border-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={r.status === 'done' ? 'success' : r.status === 'running' ? 'outline' : 'warning'}>{r.status}</Badge>
+                  {r.taskId && <span className="rounded bg-secondary px-1.5 py-0.5">Tugas #{r.taskId}</span>}
+                  <span className="text-muted-foreground">{r.workflow || 'grup'} · {formatDateTime(r.createdAt)}</span>
+                  <span className="min-w-0 flex-1 truncate">{r.promptPreview || (r.error ? `Error: ${r.error}` : '')}</span>
+                </div>
+                <div className="mt-0.5 text-[10px] text-muted-foreground">
+                  {r.usage.length > 0
+                    ? `Biaya: ${r.totalChars.toLocaleString('id-ID')} karakter — ${r.usage.map((u) => `${aliasOf(u.accountId)} ${u.chars.toLocaleString('id-ID')}`).join(' · ')}`
+                    : 'Belum ada pemakaian tercatat'}
+                </div>
               </div>
             ))}
           </div>

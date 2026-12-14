@@ -284,9 +284,27 @@ export function ensureMaamTables(): void {
     ['workflow', "TEXT NOT NULL DEFAULT ''"],
     ['prompt_preview', "TEXT NOT NULL DEFAULT ''"],
     ['error', "TEXT NOT NULL DEFAULT ''"],
+    // Tugas papan yang dijalankan run ini: status tugas diperbarui server
+    // walau tab klien ditutup di tengah run.
+    ['task_id', 'INTEGER'],
   ] as const) {
     if (!runCols.some((c) => c.name === kolom)) db.exec(`ALTER TABLE maam_group_runs ADD COLUMN ${kolom} ${tipe}`)
   }
+
+  // Pemakaian per agen per run (karakter keluaran) — dasar laporan biaya tim.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS maam_run_usage (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      group_id INTEGER NOT NULL,
+      run_id INTEGER NOT NULL,
+      account_id INTEGER NOT NULL,
+      chars INTEGER NOT NULL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    )
+  `)
+  db.exec('CREATE INDEX IF NOT EXISTS idx_maam_run_usage_run ON maam_run_usage(run_id, user_id)')
 
   // Run yang masih 'running' dari proses sebelumnya pasti tertinggal
   // (kerja in-memory hilang saat restart) — tandai interrupted agar UI

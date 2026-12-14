@@ -653,6 +653,8 @@ router.post('/groups/:id/messages', async (req: AuthRequest, res: Response) => {
       maxRelayHops: req.body?.maxRelayHops ? Number(req.body.maxRelayHops) : undefined,
       attachments,
       targetAccountId: req.body?.targetAccountId ? Number(req.body.targetAccountId) : undefined,
+      // Handoff papan tugas: status tugas diperbarui server (doing → review).
+      taskId: req.body?.taskId ? Number(req.body.taskId) : undefined,
     })
     res.status(201).json(run)
   } catch (e) { fail(res, e) }
