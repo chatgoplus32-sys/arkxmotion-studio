@@ -29,6 +29,8 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
   const [role, setRole] = useState('')
   const [instructions, setInstructions] = useState('')
   const [timezone, setTimezone] = useState('')
+  const [dailyLimit, setDailyLimit] = useState(0)
+  const [quotaPause, setQuotaPause] = useState(0)
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
   const [pasteBusy, setPasteBusy] = useState(false)
@@ -251,6 +253,8 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
         provider, alias: alias || provider,
         role: role || undefined, instructions: instructions || undefined,
         timezone: timezone.trim() || undefined,
+        dailyLimit: Number(dailyLimit) || 0,
+        quotaPausePercent: Number(quotaPause) || 0,
       })
       // Normalisasi sekali lagi saat simpan: tempelan manual JSON/Netscape
       // yang lolos dari onPaste tetap tersimpan sebagai header.
@@ -288,6 +292,8 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
       setRole('')
       setInstructions('')
       setTimezone('')
+      setDailyLimit(0)
+      setQuotaPause(0)
       setSecret('')
       setFileName('')
       onCreated()
@@ -332,6 +338,30 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
             value={timezone}
             onChange={(e) => setTimezone(e.target.value)}
             placeholder="cth. Asia/Jakarta"
+            className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+          />
+        </label>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="text-[11px] text-muted-foreground">
+          Batas run/hari (0 = tanpa batas)
+          <input
+            type="number"
+            min={0}
+            max={10000}
+            value={dailyLimit}
+            onChange={(e) => setDailyLimit(Number(e.target.value) || 0)}
+            className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+          />
+        </label>
+        <label className="text-[11px] text-muted-foreground">
+          Jeda bila kuota ≥ % (0 = 100%)
+          <input
+            type="number"
+            min={0}
+            max={100}
+            value={quotaPause}
+            onChange={(e) => setQuotaPause(Number(e.target.value) || 0)}
             className="mt-1 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
           />
         </label>

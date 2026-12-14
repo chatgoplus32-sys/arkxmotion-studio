@@ -33,6 +33,8 @@ interface AccountRow {
   proxy_pool_id: string | null
   vpn_profile_id: number | null
   auto_approve: number
+  daily_limit: number
+  quota_pause_percent: number
   lightweight_chat: number
   active_cue_agent_uid: string | null
   role: string
@@ -62,6 +64,8 @@ function fromRow(row: AccountRow): MaamAccount {
     proxy_pool_id: row.proxy_pool_id == null || row.proxy_pool_id === '' ? null : Number(row.proxy_pool_id),
     vpn_profile_id: row.vpn_profile_id == null ? null : Number(row.vpn_profile_id),
     auto_approve: Number(row.auto_approve) ? 1 : 0,
+    daily_limit: Number(row.daily_limit) || 0,
+    quota_pause_percent: Number(row.quota_pause_percent) || 0,
     lightweight_chat: row.lightweight_chat,
     active_agent: row.active_cue_agent_uid,
     role: row.role || '',
@@ -87,7 +91,7 @@ function publicOf(row: MaamAccount, hasSecret: boolean): MaamPublicAccount {
 }
 
 const COLUMNS =
-  'id, user_id, provider_id, alias, email, uuid, auth_state, quota_detail, timezone, cookie_expires_at_ms, proxy_url, proxy_pool_id, vpn_profile_id, auto_approve, lightweight_chat, active_cue_agent_uid, role, instructions, created_at, updated_at'
+  'id, user_id, provider_id, alias, email, uuid, auth_state, quota_detail, timezone, cookie_expires_at_ms, proxy_url, proxy_pool_id, vpn_profile_id, auto_approve, daily_limit, quota_pause_percent, lightweight_chat, active_cue_agent_uid, role, instructions, created_at, updated_at'
 
 export function getMaamAccountRow(userId: number, id: number): MaamAccount {
   const row = db.prepare(`SELECT ${COLUMNS} FROM maam_accounts WHERE id = ? AND user_id = ?`)
@@ -117,7 +121,7 @@ export async function listMaamAccounts(userId: number): Promise<MaamPublicAccoun
 
 export async function createMaamAccount(
   userId: number,
-  input: { provider: MaamProvider; alias: string; email?: string; uuid?: string; role?: string; instructions?: string; timezone?: string },
+  input: { provider: MaamProvider; alias: string; email?: string; uuid?: string; role?: string; instructions?: string; timezone?: string; dailyLimit?: number; quotaPausePercent?: number },
 ): Promise<MaamPublicAccount> {
   const count = (db.prepare('SELECT COUNT(*) AS n FROM maam_accounts WHERE user_id = ?')
     .get(userId) as { n: number }).n
@@ -130,13 +134,15 @@ export async function createMaamAccount(
   const email = String(input.email || '').trim().slice(0, 254) ||
     (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(input.alias) ? input.alias : null)
   const result = db.prepare(
-    `INSERT INTO maam_accounts (user_id, provider_id, alias, email, uuid, auth_state, sort_order, role, instructions, timezone)
-     VALUES (?, ?, ?, ?, ?, 'unknown', ?, ?, ?, ?)`,
+    `INSERT INTO maam_accounts (user_id, provider_id, alias, email, uuid, auth_state, sort_order, role, instructions, timezone, daily_limit, quota_pause_percent)
+     VALUES (?, ?, ?, ?, ?, 'unknown', ?, ?, ?, ?, ?, ?)`,
   ).run(
     userId, input.provider, input.alias, email, uuid, maxOrder + 1,
     String(input.role || '').slice(0, 80),
     String(input.instructions || '').slice(0, 2000),
     String(input.timezone || '').trim().slice(0, 64) || null,
+    Math.max(0, Math.min(10000, Number(input.dailyLimit) || 0)),
+    Math.max(0, Math.min(100, Number(input.quotaPausePercent) || 0)),
   )
   maamAudit(userId, Number(result.lastInsertRowid), 'account.create')
   return publicOf(owned(userId, Number(result.lastInsertRowid)), false)
@@ -145,7 +151,7 @@ export async function createMaamAccount(
 export async function updateMaamAccount(
   userId: number,
   id: number,
-  patch: Partial<Pick<MaamAccount, 'alias' | 'email' | 'proxy_url' | 'lightweight_chat' | 'active_agent' | 'role' | 'instructions' | 'timezone'>>,
+  patch: Partial<Pick<MaamAccount, 'alias' | 'email' | 'proxy_url' | 'lightweight_chat' | 'active_agent' | 'role' | 'instructions' | 'timezone' | 'daily_limit' | 'quota_pause_percent'>>,
 ): Promise<MaamPublicAccount> {
   owned(userId, id)
   const sets: string[] = []
@@ -166,6 +172,8 @@ export async function updateMaamAccount(
   }
   if (patch.lightweight_chat !== undefined) { sets.push('lightweight_chat = ?'); values.push(patch.lightweight_chat) }
   if (patch.active_agent !== undefined) { sets.push('active_cue_agent_uid = ?'); values.push(patch.active_agent) }
+  if (patch.daily_limit !== undefined) { sets.push('daily_limit = ?'); values.push(Math.max(0, Math.min(10000, Number(patch.daily_limit) || 0))) }
+  if (patch.quota_pause_percent !== undefined) { sets.push('quota_pause_percent = ?'); values.push(Math.max(0, Math.min(100, Number(patch.quota_pause_percent) || 0))) }
   if (patch.role !== undefined) { sets.push('role = ?'); values.push(String(patch.role).slice(0, 80)) }
   if (patch.instructions !== undefined) { sets.push('instructions = ?'); values.push(String(patch.instructions).slice(0, 2000)) }
   if (sets.length > 0) {

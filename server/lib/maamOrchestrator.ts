@@ -3,6 +3,7 @@ import db from '../db.js'
 import { ensureMaamTables } from './maamDb.js'
 import { appendMaamMessage, groupMemoryForPrompt, type GroupRecord } from './maamGroups.js'
 import { getMaamAccountRow, getMaamCredentials, maamAudit } from './maamAccounts.js'
+import { beritahuRunGrup } from './maamNotify.js'
 import { protocolFor as defaultProtocolFor, type MaamProtocol } from './maamProtocols/index.js'
 import type { MaamAccount, MaamCredential, MaamEvent, MaamProvider } from './maamTypes.js'
 
@@ -338,12 +339,29 @@ export function dangerousApprovalReason(text?: string): string | null {
  * 'unknown' tetap dipertimbangkan (akun baru belum pernah diuji). Tidak ada
  * tebakan angka kuota palsu.
  */
-function memberUnusableReason(account: MaamAccount): string | null {
+function memberUnusableReason(account: MaamAccount, ambangGrup = 0): string | null {
   if (account.status_auth === 'logged_out') return 'sesi akun sudah logout'
   try {
     const q = account.quota_json ? JSON.parse(account.quota_json) : null
-    if (q && typeof q.plan_used_percent === 'number' && q.plan_used_percent >= 100) return 'kuota akun habis'
+    if (q && typeof q.plan_used_percent === 'number') {
+      // Ambang akun menang; kalau kosong pakai ambang tim; kalau dua-duanya
+      // kosong tetap 100% (perilaku lama).
+      const ambang = Math.min(100, Math.max(1,
+        Number(account.quota_pause_percent) || Number(ambangGrup) || 100))
+      if (q.plan_used_percent >= ambang) return `kuota akun ${q.plan_used_percent}% (batas jeda ${ambang}%)`
+    }
   } catch { /* quota_detail rusak -> anggap layak */ }
+  const limit = Math.max(0, Number(account.daily_limit) || 0)
+  if (limit > 0) {
+    try {
+      const n = (db.prepare(
+        `SELECT COUNT(*) AS n FROM maam_messages
+         WHERE account_id = ? AND role = 'agent'
+           AND date(created_at, '+7 hours') = date('now', '+7 hours')`,
+      ).get(account.id) as { n: number }).n
+      if (n >= limit) return `batas harian akun tercapai (${n}/${limit})`
+    } catch { /* hitung gagal -> jangan blokir */ }
+  }
   return null
 }
 
@@ -445,6 +463,19 @@ export async function startGroupRun(
   if (options.targetAccountId !== undefined && !group.members.includes(options.targetAccountId)) {
     throw new Error('not found')
   }
+  // Anggaran harian tim: hitung run yang sudah dimulai hari ini (WIB) sebelum
+  // membuat run baru, supaya jadwal otomatis pun berhenti saat batas tercapai.
+  const limitGrup = Math.max(0, Number(group.daily_run_limit) || 0)
+  if (limitGrup > 0) {
+    const dipakai = (db.prepare(
+      `SELECT COUNT(*) AS n FROM maam_group_runs
+       WHERE group_id = ? AND user_id = ?
+         AND date(created_at, '+7 hours') = date('now', '+7 hours')`,
+    ).get(groupId, userId) as { n: number }).n
+    if (dipakai >= limitGrup) {
+      throw new Error(`Batas run harian tim tercapai (${dipakai}/${limitGrup}) — naikkan di Edit Tim atau tunggu besok.`)
+    }
+  }
   const runId = randomUUID()
   runOwners.set(runId, userId)
   const deps = options.deps || {}
@@ -506,14 +537,34 @@ export async function startGroupRun(
         role: group.memberDetails[idx]?.role || '',
         instructions: group.memberDetails[idx]?.instructions || '',
       }))
+      // Jeda otomatis: akun logout, kuota melewati ambang, atau batas harian
+      // akun tercapai tidak dipanggil sama sekali.
+      const ambangGrup = Number(group.quota_pause_percent) || 0
+      const dijeda = allMembers
+        .map((m) => ({ m, alasan: memberUnusableReason(m.account, ambangGrup) }))
+        .filter((x): x is { m: typeof allMembers[number]; alasan: string } => !!x.alasan)
+      const dijedaIds = new Set(dijeda.map((x) => x.m.account.id))
+      const sehat = allMembers.filter((m) => !dijedaIds.has(m.account.id))
       const members = options.targetAccountId
-        ? allMembers.filter((m) => m.account.id === options.targetAccountId)
-        : allMembers
+        ? sehat.filter((m) => m.account.id === options.targetAccountId)
+        : sehat
+      for (const x of dijeda) {
+        emit(runId, {
+          type: 'status', accountId: x.m.account.id, alias: x.m.account.alias, provider: x.m.account.provider,
+          text: `Dilewati: ${x.alasan}`, at: Date.now(),
+        })
+      }
+      if (members.length === 0) {
+        throw new Error(
+          dijeda.length
+            ? `Semua anggota sedang dijeda: ${dijeda.map((x) => `${x.m.account.alias} (${x.alasan})`).join(', ')}`
+            : 'Grup tidak punya anggota yang bisa dipanggil',
+        )
+      }
       if (workflow === 'route') {
         // Lewati akun yang jelas tidak bisa dipanggil (logout / kuota habis).
         // Bila SEMUA tidak layak, tetap coba semua agar tidak diam total.
-        const sehat = members.filter((m) => !memberUnusableReason(m.account))
-        const pool = sehat.length > 0 ? sehat : members
+        const pool = members
         const picks = routeMembers(prompt, pool)
         for (const pick of picks) {
           const m = pick.member
@@ -581,6 +632,7 @@ export async function startGroupRun(
         .run(runDbId)
       // Hasil run siap diperiksa owner.
       setTaskStatus('review')
+      beritahuRunGrup({ userId, groupId, groupName: group.name, status: 'done', prompt })
     } catch (e) {
       try {
         db.prepare(`UPDATE maam_group_runs SET status = 'error', error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
@@ -588,7 +640,9 @@ export async function startGroupRun(
       } catch { /* status DB tidak boleh menutupi error asli */ }
       // Run gagal: tugas kembali ke antrean, bukan tertahan "dikerjakan".
       setTaskStatus('todo')
-      emit(runId, { type: 'error', text: e instanceof Error ? e.message.slice(0, 160) : 'Error', at: Date.now() })
+      const pesanError = e instanceof Error ? e.message : 'Error'
+      beritahuRunGrup({ userId, groupId, groupName: group.name, status: 'error', prompt, error: pesanError })
+      emit(runId, { type: 'error', text: pesanError.slice(0, 160), at: Date.now() })
     } finally {
       emit(runId, { type: 'done', at: Date.now() })
     }

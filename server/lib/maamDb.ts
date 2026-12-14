@@ -266,6 +266,13 @@ export function ensureMaamTables(): void {
   if (!accountCols.some((c) => c.name === 'auto_approve')) {
     db.exec('ALTER TABLE maam_accounts ADD COLUMN auto_approve INTEGER NOT NULL DEFAULT 0')
   }
+  // Batas harian per agen (0 = tanpa batas) dan ambang jeda kuota (0 = 100%).
+  if (!accountCols.some((c) => c.name === 'daily_limit')) {
+    db.exec('ALTER TABLE maam_accounts ADD COLUMN daily_limit INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!accountCols.some((c) => c.name === 'quota_pause_percent')) {
+    db.exec('ALTER TABLE maam_accounts ADD COLUMN quota_pause_percent INTEGER NOT NULL DEFAULT 0')
+  }
   const memberCols = db.prepare('PRAGMA table_info(maam_group_members)').all() as { name: string }[]
   if (!memberCols.some((c) => c.name === 'instructions')) {
     db.exec("ALTER TABLE maam_group_members ADD COLUMN instructions TEXT NOT NULL DEFAULT ''")
@@ -276,6 +283,14 @@ export function ensureMaamTables(): void {
   const groupCols = db.prepare('PRAGMA table_info(maam_groups)').all() as { name: string }[]
   if (!groupCols.some((c) => c.name === 'max_run_chars')) {
     db.exec('ALTER TABLE maam_groups ADD COLUMN max_run_chars INTEGER NOT NULL DEFAULT 60000')
+  }
+  // Anggaran harian tim (0 = tanpa batas) dan ambang jeda kuota anggota
+  // (0 = pakai aturan akun / default 100%).
+  if (!groupCols.some((c) => c.name === 'daily_run_limit')) {
+    db.exec('ALTER TABLE maam_groups ADD COLUMN daily_run_limit INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!groupCols.some((c) => c.name === 'quota_pause_percent')) {
+    db.exec('ALTER TABLE maam_groups ADD COLUMN quota_pause_percent INTEGER NOT NULL DEFAULT 0')
   }
 
   // Riwayat run: kolom ringkas untuk ditampilkan di UI (aditif).
@@ -305,6 +320,28 @@ export function ensureMaamTables(): void {
     )
   `)
   db.exec('CREATE INDEX IF NOT EXISTS idx_maam_run_usage_run ON maam_run_usage(run_id, user_id)')
+
+  // ── Jadwal otomatis tim ("karyawan AI" bekerja sendiri) ────────────────
+  // next_run_at = epoch ms (mudah dibandingkan), interval dalam menit.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS maam_group_schedules (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      group_id INTEGER NOT NULL,
+      prompt TEXT NOT NULL,
+      interval_minutes INTEGER NOT NULL DEFAULT 1440,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      next_run_at INTEGER NOT NULL,
+      last_run_at DATETIME,
+      last_status TEXT NOT NULL DEFAULT '',
+      last_error TEXT NOT NULL DEFAULT '',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id),
+      FOREIGN KEY (group_id) REFERENCES maam_groups(id)
+    )
+  `)
+  db.exec('CREATE INDEX IF NOT EXISTS idx_maam_group_schedules_due ON maam_group_schedules(enabled, next_run_at)')
 
   // Run yang masih 'running' dari proses sebelumnya pasti tertinggal
   // (kerja in-memory hilang saat restart) — tandai interrupted agar UI

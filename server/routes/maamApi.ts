@@ -37,6 +37,12 @@ import {
 } from '../lib/maamGroups.js'
 import { resolveMaamApproval, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
 import {
+  createMaamSchedule,
+  deleteMaamSchedule,
+  listMaamSchedules,
+  updateMaamSchedule,
+} from '../lib/maamScheduler.js'
+import {
   dispatcherForAccount,
   resolveMaamProxy,
   testMaamProxyNode,
@@ -236,6 +242,8 @@ router.post('/accounts', async (req: AuthRequest, res: Response) => {
       role: req.body?.role ? String(req.body.role).slice(0, 80) : undefined,
       instructions: req.body?.instructions ? String(req.body.instructions).slice(0, 2000) : undefined,
       timezone: req.body?.timezone ? String(req.body.timezone).trim().slice(0, 64) : undefined,
+      dailyLimit: req.body?.daily_limit !== undefined ? Number(req.body.daily_limit) : undefined,
+      quotaPausePercent: req.body?.quota_pause_percent !== undefined ? Number(req.body.quota_pause_percent) : undefined,
     })
     res.status(201).json(account)
   } catch (e) { fail(res, e) }
@@ -244,7 +252,7 @@ router.post('/accounts', async (req: AuthRequest, res: Response) => {
 router.patch('/accounts/:id', async (req: AuthRequest, res: Response) => {
   try {
     const patch: Record<string, unknown> = {}
-    for (const key of ['alias', 'email', 'proxy_url', 'lightweight_chat', 'active_agent', 'role', 'instructions', 'timezone']) {
+    for (const key of ['alias', 'email', 'proxy_url', 'lightweight_chat', 'active_agent', 'role', 'instructions', 'timezone', 'daily_limit', 'quota_pause_percent']) {
       if (req.body?.[key] !== undefined) patch[key] = req.body[key]
     }
     res.json(await updateMaamAccount(userId(req), Number(req.params.id), patch))
@@ -387,6 +395,8 @@ router.post('/groups', async (req: AuthRequest, res: Response) => {
       workflow: req.body?.workflow,
       maxRelayHops: req.body?.maxRelayHops ? Number(req.body.maxRelayHops) : undefined,
       maxRunChars: req.body?.maxRunChars !== undefined ? Number(req.body.maxRunChars) : undefined,
+      dailyRunLimit: req.body?.dailyRunLimit !== undefined ? Number(req.body.dailyRunLimit) : undefined,
+      quotaPausePercent: req.body?.quotaPausePercent !== undefined ? Number(req.body.quotaPausePercent) : undefined,
     })
     res.status(201).json(group)
   } catch (e) { fail(res, e) }
@@ -441,6 +451,48 @@ router.delete('/tasks/:id', async (req: AuthRequest, res: Response) => {
 router.get('/groups/:id/runs', async (req: AuthRequest, res: Response) => {
   try {
     res.json({ runs: await listGroupRuns(userId(req), Number(req.params.id)) })
+  } catch (e) { fail(res, e) }
+})
+
+// ── Jadwal otomatis tim ──────────────────────────────────────────────────
+router.get('/groups/:id/schedules', (req: AuthRequest, res: Response) => {
+  try {
+    res.json({ schedules: listMaamSchedules(userId(req), Number(req.params.id)) })
+  } catch (e) { fail(res, e) }
+})
+
+router.post('/groups/:id/schedules', (req: AuthRequest, res: Response) => {
+  try {
+    const schedule = createMaamSchedule(userId(req), Number(req.params.id), {
+      prompt: String(req.body?.prompt || ''),
+      intervalMinutes: req.body?.intervalMinutes !== undefined ? Number(req.body.intervalMinutes) : undefined,
+      enabled: req.body?.enabled !== undefined ? !!req.body.enabled : undefined,
+    })
+    res.status(201).json({ schedule })
+  } catch (e) {
+    if (e instanceof Error && e.message !== 'not found') return res.status(400).json({ error: e.message.slice(0, 200) })
+    fail(res, e)
+  }
+})
+
+router.patch('/schedules/:id', (req: AuthRequest, res: Response) => {
+  try {
+    const schedule = updateMaamSchedule(userId(req), Number(req.params.id), {
+      prompt: req.body?.prompt !== undefined ? String(req.body.prompt) : undefined,
+      intervalMinutes: req.body?.intervalMinutes !== undefined ? Number(req.body.intervalMinutes) : undefined,
+      enabled: req.body?.enabled !== undefined ? !!req.body.enabled : undefined,
+    })
+    res.json({ schedule })
+  } catch (e) {
+    if (e instanceof Error && e.message !== 'not found') return res.status(400).json({ error: e.message.slice(0, 200) })
+    fail(res, e)
+  }
+})
+
+router.delete('/schedules/:id', (req: AuthRequest, res: Response) => {
+  try {
+    deleteMaamSchedule(userId(req), Number(req.params.id))
+    res.json({ ok: true })
   } catch (e) { fail(res, e) }
 })
 
@@ -538,6 +590,8 @@ router.patch('/groups/:id', async (req: AuthRequest, res: Response) => {
       workflow: req.body?.workflow,
       maxRelayHops: req.body?.maxRelayHops !== undefined ? Number(req.body.maxRelayHops) : undefined,
       maxRunChars: req.body?.maxRunChars !== undefined ? Number(req.body.maxRunChars) : undefined,
+      dailyRunLimit: req.body?.dailyRunLimit !== undefined ? Number(req.body.dailyRunLimit) : undefined,
+      quotaPausePercent: req.body?.quotaPausePercent !== undefined ? Number(req.body.quotaPausePercent) : undefined,
       members: Array.isArray(req.body?.members)
         ? req.body.members.map((m: any) => ({
             accountId: Number(m.accountId),

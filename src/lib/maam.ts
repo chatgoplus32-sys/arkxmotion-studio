@@ -13,6 +13,10 @@ export interface MaamGroup {
   max_relay_hops: number
   /** Batas total karakter keluaran satu run (0 = tanpa batas). */
   max_run_chars?: number
+  /** Maks run per hari untuk tim (0 = tanpa batas). */
+  daily_run_limit?: number
+  /** Jeda anggota bila kuota provider >= persen ini (0 = aturan akun/100%). */
+  quota_pause_percent?: number
   members: number[]
   memberDetails?: { accountId: number; role: string; instructions: string }[]
 }
@@ -49,6 +53,10 @@ export interface MaamStateAccount {
   vpn_profile_id: number | null
   /** 1 = approval agen ini otomatis disetujui (tercatat di audit log). */
   auto_approve: number
+  /** Maks run per hari untuk agen ini (0 = tanpa batas). */
+  daily_limit: number
+  /** Jeda bila kuota provider >= persen ini (0 = 100%). */
+  quota_pause_percent: number
   lightweight_chat: number
   active_agent: string | null
   role: string
@@ -82,6 +90,10 @@ export async function createMaamAccount(input: {
   role?: string
   instructions?: string
   timezone?: string
+  /** Batas run harian agen ini (0 = tanpa batas). */
+  dailyLimit?: number
+  /** Jeda bila kuota provider >= persen ini (0 = 100%). */
+  quotaPausePercent?: number
 }): Promise<MaamStateAccount> {
   return request('/accounts', { method: 'POST', body: JSON.stringify(input) })
 }
@@ -155,6 +167,8 @@ export async function createMaamGroup(input: {
   workflow?: MaamGroup['workflow']
   maxRelayHops?: number
   maxRunChars?: number
+  dailyRunLimit?: number
+  quotaPausePercent?: number
 }): Promise<{ id: number }> {
   return request('/groups', { method: 'POST', body: JSON.stringify(input) })
 }
@@ -166,6 +180,8 @@ export async function updateMaamGroup(
     workflow?: MaamGroup['workflow']
     maxRelayHops?: number
     maxRunChars?: number
+    dailyRunLimit?: number
+    quotaPausePercent?: number
     members?: { accountId: number; role?: string; instructions?: string }[]
   },
 ): Promise<void> {
@@ -229,6 +245,45 @@ export interface MaamGroupRun {
 export async function listMaamGroupRuns(groupId: number): Promise<MaamGroupRun[]> {
   const data = await request<{ runs: MaamGroupRun[] }>(`/groups/${groupId}/runs`)
   return data.runs
+}
+
+// ── Jadwal otomatis tim ──────────────────────────────────────────────────
+export interface MaamSchedule {
+  id: number
+  groupId: number
+  groupName?: string
+  prompt: string
+  intervalMinutes: number
+  enabled: boolean
+  nextRunAt: number
+  lastRunAt: string | null
+  lastStatus: string
+  lastError: string
+}
+
+export async function listMaamSchedules(groupId: number): Promise<MaamSchedule[]> {
+  const data = await request<{ schedules: MaamSchedule[] }>(`/groups/${groupId}/schedules`)
+  return data.schedules
+}
+
+export async function createMaamSchedule(
+  groupId: number,
+  input: { prompt: string; intervalMinutes?: number; enabled?: boolean },
+): Promise<MaamSchedule> {
+  const data = await request<{ schedule: MaamSchedule }>(`/groups/${groupId}/schedules`, { method: 'POST', body: JSON.stringify(input) })
+  return data.schedule
+}
+
+export async function updateMaamSchedule(
+  scheduleId: number,
+  patch: { prompt?: string; intervalMinutes?: number; enabled?: boolean },
+): Promise<MaamSchedule> {
+  const data = await request<{ schedule: MaamSchedule }>(`/schedules/${scheduleId}`, { method: 'PATCH', body: JSON.stringify(patch) })
+  return data.schedule
+}
+
+export async function deleteMaamSchedule(scheduleId: number): Promise<void> {
+  await request(`/schedules/${scheduleId}`, { method: 'DELETE' })
 }
 
 export interface MaamGroupMemory { id: number; groupId: number; note: string; createdAt: string }

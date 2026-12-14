@@ -18,6 +18,10 @@ export interface MaamAccount {
   vpn_profile_id: number | null
   /** 1 = permintaan approval agen ini dijawab setuju otomatis (tercatat di audit log). */
   auto_approve: number
+  /** Maks run per hari untuk agen ini (0 = tanpa batas). */
+  daily_limit: number
+  /** Jeda otomatis bila kuota provider >= persen ini (0 = pakai 100%). */
+  quota_pause_percent: number
   lightweight_chat: number
   active_agent: string | null
   role: string

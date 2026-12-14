@@ -102,6 +102,7 @@ import featureRequestRoutes from './routes/featureRequests.js'
 import runninghubDailyClaimRoutes from './routes/runninghubDailyClaim.js'
 import { startRunningHubDailyClaimScheduler } from './lib/runninghubDailyClaim.js'
 import { startStuckChargeSweeper } from './lib/stuckChargeSweeper.js'
+import { startMaamScheduler } from './lib/maamScheduler.js'
 import { refreshStaleKieTokens, kiePoolRetireLowCredit } from './lib/kiePool.js'
 import paymentsRoutes from './routes/payments.js'
 import { startPaymentEmailWatcher } from './lib/paymentEmailWatcher.js'
@@ -533,6 +534,7 @@ startRunningHubDailyClaimScheduler()
 // dimatikan dengan QUEUE_WORKER=0. Job berkunci pribadi TIDAK dipoll worker
 // (kuncinya hanya ada di browser) — statusnya dilanjutkan alur resume klien.
 startQueueWorker()
+startMaamScheduler()
 
 // Worker antrean bulk Affiliate Automation: memproses run `running`/
 // `stopping` di server (bukan browser) dan melanjutkan run yang tertinggal

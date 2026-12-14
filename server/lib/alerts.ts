@@ -148,6 +148,30 @@ export function alertGenerateBerhasil(opts: {
   void kirimTelegramGenerate(text)
 }
 
+/**
+ * Notifikasi Telegram hasil run tim Multi-Agent (selesai / gagal).
+ * Dikirim ke bot generate yang sama dengan notifikasi generate.
+ */
+export function alertRunGrup(opts: {
+  groupName: string
+  status: 'done' | 'error'
+  prompt: string
+  error?: string
+}): void {
+  const tugas = String(opts.prompt || '').trim().replace(/\s+/g, ' ').slice(0, 120) || '-'
+  const text = [
+    opts.status === 'done' ? '🧠 RUN TIM SELESAI' : '🔴 RUN TIM GAGAL',
+    '———————————————',
+    `👥 Tim:  ${opts.groupName}`,
+    `📝 Tugas:  ${tugas}`,
+    ...(opts.status === 'error' ? [`❗ Error:  ${String(opts.error || 'run gagal').slice(0, 160)}`] : []),
+    `🗓️ Waktu:  ${formatWaktuWib()}`,
+    '———————————————',
+    'Buka ARKXMOTION STUDIO untuk meninjau hasilnya.',
+  ].join('\n')
+  void kirimTelegramGenerate(text)
+}
+
 async function kirimTelegramGenerate(text: string): Promise<void> {
   // Bot khusus generate bila dikonfigurasi, selain itu bot pembayaran.
   const botToken = (process.env.TELEGRAM_BOT_TOKEN_GENERATE || '').trim() || TELEGRAM_BOT_TOKEN()

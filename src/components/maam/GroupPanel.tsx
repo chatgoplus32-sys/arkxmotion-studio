@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
-import { ArrowLeft, ChevronDown, Download, Loader2, Search, Sparkles, Trash2, User, Users, X, Zap } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Clock3, Download, Loader2, Search, Sparkles, Trash2, User, Users, X, Zap } from 'lucide-react'
 import {
   createMaamGroup,
+  createMaamSchedule,
   deleteMaamGroup,
+  deleteMaamSchedule,
   exportGroupMarkdown,
   listMaamGroupMessages,
   listMaamGroups,
+  listMaamSchedules,
   resolveMaamRunApproval,
   sendGroupMessage,
   streamMaamRun,
@@ -15,10 +18,12 @@ import {
   updateMaamAccountRole,
   updateMaamGroup,
   updateMaamGroupTask,
+  updateMaamSchedule,
   type MaamAttachmentRef,
   type MaamGroup,
   type MaamGroupMessage,
   type MaamGroupTask,
+  type MaamSchedule,
   type MaamStateAccount,
 } from '@/lib/maam'
 import { ChatText } from './ChatText'
@@ -166,6 +171,13 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [editWorkflow, setEditWorkflow] = useState<MaamGroup['workflow']>('route')
   const [editHops, setEditHops] = useState(2)
   const [editMaxChars, setEditMaxChars] = useState(60000)
+  const [editDailyLimit, setEditDailyLimit] = useState(0)
+  const [editQuotaPause, setEditQuotaPause] = useState(0)
+  // Jadwal otomatis tim (karyawan AI bekerja sendiri).
+  const [schedules, setSchedules] = useState<MaamSchedule[]>([])
+  const [schPrompt, setSchPrompt] = useState('')
+  const [schInterval, setSchInterval] = useState(1440)
+  const [schBusy, setSchBusy] = useState(false)
   const [editMembers, setEditMembers] = useState<{ accountId: number; role: string; instructions: string }[]>([])
   const [savingEdit, setSavingEdit] = useState(false)
   const [addAccountId, setAddAccountId] = useState<number | ''>('')
@@ -226,6 +238,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     setEditWorkflow(selectedGroup.workflow)
     setEditHops(selectedGroup.max_relay_hops)
     setEditMaxChars(selectedGroup.max_run_chars ?? 60000)
+    setEditDailyLimit(selectedGroup.daily_run_limit ?? 0)
+    setEditQuotaPause(selectedGroup.quota_pause_percent ?? 0)
     setEditMembers(
       (selectedGroup.memberDetails?.length
         ? selectedGroup.memberDetails
@@ -234,6 +248,33 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedGroup?.id, groups])
+
+  const muatJadwal = async (gid: number | '') => {
+    if (!gid) { setSchedules([]); return }
+    try { setSchedules(await listMaamSchedules(Number(gid))) } catch { setSchedules([]) }
+  }
+  useEffect(() => { void muatJadwal(groupId) }, [groupId])
+
+  const tambahJadwal = async () => {
+    if (!groupId || !schPrompt.trim() || schBusy) return
+    setSchBusy(true)
+    try {
+      await createMaamSchedule(Number(groupId), { prompt: schPrompt.trim(), intervalMinutes: schInterval })
+      setSchPrompt('')
+      await muatJadwal(groupId)
+      addToast('Jadwal otomatis dibuat', 'success')
+    } catch (e) {
+      addToast(e instanceof Error ? e.message : 'Gagal membuat jadwal', 'error')
+    } finally { setSchBusy(false) }
+  }
+  const toggleJadwal = async (s: MaamSchedule) => {
+    try { await updateMaamSchedule(s.id, { enabled: !s.enabled }); await muatJadwal(groupId) }
+    catch (e) { addToast(e instanceof Error ? e.message : 'Gagal mengubah jadwal', 'error') }
+  }
+  const hapusJadwal = async (id: number) => {
+    try { await deleteMaamSchedule(id); await muatJadwal(groupId) }
+    catch (e) { addToast(e instanceof Error ? e.message : 'Gagal menghapus jadwal', 'error') }
+  }
 
   const simpanEditTim = async () => {
     if (!groupId || savingEdit) return
@@ -245,6 +286,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         workflow: editWorkflow,
         maxRelayHops: editHops,
         maxRunChars: Number(editMaxChars) || 0,
+        dailyRunLimit: Number(editDailyLimit) || 0,
+        quotaPausePercent: Number(editQuotaPause) || 0,
         members: editMembers.map((m) => ({
           accountId: m.accountId,
           role: m.role.trim().slice(0, 80),
@@ -660,6 +703,30 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
                 className="w-24 rounded border border-input bg-background px-1.5 py-0.5 text-xs"
               />
             </label>
+            <label className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs">
+              Run/hari
+              <input
+                type="number"
+                min={0}
+                max={1000}
+                value={editDailyLimit}
+                onChange={(e) => setEditDailyLimit(Number(e.target.value) || 0)}
+                aria-label="Batas run harian tim (0 = tanpa batas)"
+                className="w-14 rounded border border-input bg-background px-1.5 py-0.5 text-xs"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs">
+              Jeda kuota %
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={editQuotaPause}
+                onChange={(e) => setEditQuotaPause(Number(e.target.value) || 0)}
+                aria-label="Anggota dijeda bila kuota provider mencapai persen ini (0 = 100%)"
+                className="w-12 rounded border border-input bg-background px-1.5 py-0.5 text-xs"
+              />
+            </label>
           </div>
           <div className="space-y-2">
             {editMembers.map((m) => {
@@ -733,6 +800,62 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
             <span className="flex-1" />
             <Button onClick={simpanEditTim} loading={savingEdit}>Simpan Tim</Button>
           </div>
+        </div>
+      )}
+
+      {groupId && (
+        <div className="space-y-3 rounded-xl border border-border bg-card/40 p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Clock3 className="h-4 w-4 text-primary" />
+            <span className="text-sm font-medium">Jadwal Otomatis</span>
+            <Badge variant="outline">{schedules.filter((s) => s.enabled).length} aktif</Badge>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Tim berjalan sendiri sesuai interval. Ditunda 5 menit bila masih ada run berjalan; batas run harian dan jeda kuota tetap berlaku.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <input
+              value={schPrompt}
+              onChange={(e) => setSchPrompt(e.target.value)}
+              placeholder="Perintah run terjadwal…"
+              aria-label="Perintah jadwal otomatis"
+              className="min-w-0 flex-1 rounded-xl border border-input bg-background px-3 py-2 text-sm"
+            />
+            <select
+              value={schInterval}
+              onChange={(e) => setSchInterval(Number(e.target.value))}
+              aria-label="Interval jadwal"
+              className="rounded-xl border border-input bg-background px-3 py-2 text-sm"
+            >
+              <option value={60}>Tiap 1 jam</option>
+              <option value={360}>Tiap 6 jam</option>
+              <option value={720}>Tiap 12 jam</option>
+              <option value={1440}>Harian</option>
+              <option value={10080}>Mingguan</option>
+            </select>
+            <Button size="sm" onClick={tambahJadwal} disabled={!schPrompt.trim()} loading={schBusy}>Tambah</Button>
+          </div>
+          {schedules.length === 0 ? (
+            <div className="text-[11px] text-muted-foreground">Belum ada jadwal untuk tim ini.</div>
+          ) : (
+            <div className="space-y-2">
+              {schedules.map((s) => (
+                <div key={s.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-background/40 p-2.5 text-xs">
+                  <span className="min-w-0 flex-1">
+                    <span className={`block truncate font-medium ${s.enabled ? '' : 'text-muted-foreground line-through'}`}>{s.prompt}</span>
+                    <span className="block text-[10px] text-muted-foreground">
+                      tiap {s.intervalMinutes >= 1440 ? `${Math.round(s.intervalMinutes / 1440)} hari` : s.intervalMinutes >= 60 ? `${Math.round(s.intervalMinutes / 60)} jam` : `${s.intervalMinutes} menit`}
+                      {' · '}berikutnya {new Date(s.nextRunAt).toLocaleString('id-ID')}
+                      {s.lastStatus ? ` · terakhir: ${s.lastStatus}` : ''}
+                      {s.lastError ? ` (${s.lastError.slice(0, 60)})` : ''}
+                    </span>
+                  </span>
+                  <Button size="sm" variant="outline" onClick={() => void toggleJadwal(s)}>{s.enabled ? 'Jeda' : 'Aktifkan'}</Button>
+                  <Button size="sm" variant="outline" onClick={() => void hapusJadwal(s.id)} aria-label="Hapus jadwal"><Trash2 className="h-3 w-3" /></Button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

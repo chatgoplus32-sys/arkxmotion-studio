@@ -19,6 +19,10 @@ export interface GroupRecord {
   max_relay_hops: number
   /** Batas total karakter keluaran satu run (guard biaya); 0 = tanpa batas. */
   max_run_chars?: number
+  /** Maks run per hari untuk tim ini (0 = tanpa batas). */
+  daily_run_limit?: number
+  /** Jeda anggota bila kuota provider >= persen ini (0 = aturan akun/100%). */
+  quota_pause_percent?: number
   created_at: string
   updated_at: string
   members: number[]
@@ -64,16 +68,20 @@ export async function createMaamGroup(
     workflow?: MaamWorkflow
     maxRelayHops?: number
     maxRunChars?: number
+    dailyRunLimit?: number
+    quotaPausePercent?: number
   },
 ): Promise<{ id: number }> {
   const result = db.prepare(
-    `INSERT INTO maam_groups (user_id, name, workflow, max_relay_hops, max_run_chars) VALUES (?, ?, ?, ?, ?)`,
+    `INSERT INTO maam_groups (user_id, name, workflow, max_relay_hops, max_run_chars, daily_run_limit, quota_pause_percent) VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     userId,
     String(input.name || 'Grup').slice(0, 100),
     input.workflow || 'parallel',
     input.maxRelayHops ?? 2,
     clampMaxRunChars(input.maxRunChars),
+    Math.max(0, Math.min(1000, Number(input.dailyRunLimit) || 0)),
+    Math.max(0, Math.min(100, Number(input.quotaPausePercent) || 0)),
   )
   const id = Number(result.lastInsertRowid)
   const insertMember = db.prepare(
@@ -128,6 +136,8 @@ export async function updateMaamGroup(
     workflow?: MaamWorkflow
     maxRelayHops?: number
     maxRunChars?: number
+    dailyRunLimit?: number
+    quotaPausePercent?: number
     members?: { accountId: number; role?: string; instructions?: string }[]
   },
 ): Promise<void> {
@@ -142,6 +152,8 @@ export async function updateMaamGroup(
   if (input.workflow !== undefined) { sets.push('workflow = ?'); values.push(input.workflow) }
   if (input.maxRelayHops !== undefined) { sets.push('max_relay_hops = ?'); values.push(Math.max(1, Math.min(3, Number(input.maxRelayHops) || 2))) }
   if (input.maxRunChars !== undefined) { sets.push('max_run_chars = ?'); values.push(clampMaxRunChars(input.maxRunChars)) }
+  if (input.dailyRunLimit !== undefined) { sets.push('daily_run_limit = ?'); values.push(Math.max(0, Math.min(1000, Number(input.dailyRunLimit) || 0))) }
+  if (input.quotaPausePercent !== undefined) { sets.push('quota_pause_percent = ?'); values.push(Math.max(0, Math.min(100, Number(input.quotaPausePercent) || 0))) }
 
   const memberList = input.members
     ? input.members
