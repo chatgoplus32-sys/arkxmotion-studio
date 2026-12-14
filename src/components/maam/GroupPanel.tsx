@@ -195,6 +195,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [editMembers, setEditMembers] = useState<{ accountId: number; role: string; instructions: string }[]>([])
   const [savingEdit, setSavingEdit] = useState(false)
   const [addAccountId, setAddAccountId] = useState<number | ''>('')
+  const [museOpen, setMuseOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
   const [museRoles, setMuseRoles] = useState<Record<number, string>>({})
   const [memberInstructions, setMemberInstructions] = useState<Record<number, string>>({})
   const [rolePickerAccountId, setRolePickerAccountId] = useState<number | null>(null)
@@ -540,10 +542,20 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-primary/25 bg-primary/5 p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="text-sm font-medium">Tim Karyawan Muse AI</div>
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            aria-expanded={museOpen}
+            onClick={() => setMuseOpen((v) => !v)}
+            className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm font-medium"
+          >
+            <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${museOpen ? 'rotate-180' : ''}`} />
+            Tim Karyawan Muse AI
+          </button>
           <Badge variant="outline">{museAccounts.length} akun Muse</Badge>
         </div>
+        {museOpen && (
+          <>
         <div className="text-[11px] text-muted-foreground">
           Tambahkan puluhan akun Muse di tab Akun, tetapkan peran tiap akun, lalu buat tim di sini.
           Mode Route hanya memanggil agen yang perannya cocok dengan perintah — tugas terbagi, token hemat.
@@ -648,6 +660,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
             </Button>
           </>
         )}
+          </>
+        )}
       </div>
 
       <div className="rounded-xl border border-border bg-card/40 p-4 space-y-3">
@@ -683,9 +697,19 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       {groupId && selectedGroup && (
         <div className="space-y-3 rounded-xl border border-border bg-card/40 p-4">
           <div className="flex items-center justify-between gap-2">
-            <div className="text-sm font-medium">Edit Tim · {selectedGroup.name}</div>
+            <button
+              type="button"
+              aria-expanded={editOpen}
+              onClick={() => setEditOpen((v) => !v)}
+              className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm font-medium"
+            >
+              <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${editOpen ? 'rotate-180' : ''}`} />
+              <span className="truncate">Edit Tim · {selectedGroup.name}</span>
+            </button>
             <Badge variant="outline">{editMembers.length} anggota</Badge>
           </div>
+          {editOpen && (
+            <>
           <input
             value={editName}
             onChange={(e) => setEditName(e.target.value)}
@@ -852,6 +876,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
             <span className="flex-1" />
             <Button onClick={simpanEditTim} loading={savingEdit}>Simpan Tim</Button>
           </div>
+            </>
+          )}
         </div>
       )}
 

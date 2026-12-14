@@ -203,7 +203,7 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
         const tz = timezoneShort(a.timezone)
         return (
           <div key={a.id} className="rounded-xl border border-border bg-card/40 p-3">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0 flex items-center gap-3">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-semibold text-primary">
                   {(a.alias || a.provider).charAt(0).toUpperCase()}
@@ -227,7 +227,7 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
                   )}
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={a.status_auth === 'authenticated' ? 'success' : 'warning'}>{a.status_auth}</Badge>
                 <Button size="sm" variant="outline" onClick={() => runTest(a.id)} disabled={testing === a.id}>
                   <PlugZap className="h-3.5 w-3.5 mr-1" /> Uji
