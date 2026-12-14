@@ -55,7 +55,7 @@ function seedTicket(provider: string, usageId: number, userId: number, jobId: st
 }
 
 before(() => {
-  for (const id of [7301, 7302, 7303, 7304, 7305, 7306, 7307]) seedUser(id)
+  for (const id of [7301, 7302, 7303, 7304, 7305, 7306, 7307, 7308]) seedUser(id)
   seedBalance('posbot_balance', 7301, 1000)
   seedBalance('universeai_balance', 7302, 2000)
   seedBalance('muller_balance', 7303, 3000)
@@ -63,6 +63,7 @@ before(() => {
   seedBalance('posbot_balance', 7305, 5000)
   seedBalance('seavi_balance', 7306, 50)
   seedBalance('kie_balance', 7307, 800)
+  seedBalance('muse_balance', 7308, 600)
 })
 
 after(() => {
@@ -172,4 +173,16 @@ test('Kie AI: refund langsung saat status upstream gagal (tanpa menunggu sweeper
   // Idempoten: panggilan kedua tidak menggandakan.
   assert.equal(refundChargeTicketForJob('kie', 'kie-langsung-1').refunded, 0)
   assert.equal(bacaSaldo('kie_balance', 7307), 1170)
+})
+
+test('MuseAI video gagal (>2 jam) → saldo kembali lewat sweeper', async () => {
+  // muse_usage tidak punya kolom units (satu usage = satu generate).
+  const usageId = Number(
+    db.prepare("INSERT INTO muse_usage (user_id, model, cost, status) VALUES (?, 'muse-video', 400, 'used')").run(7308).lastInsertRowid,
+  )
+  seedTicket('muse', usageId, 7308, 'muse-gagal-1', 3 * JAM)
+  const hasil = await sweepStuckCharges(stub({ 'mu-selesai-1': 'completed', 'muse-gagal-1': 'failed' }))
+  assert.equal(hasil.refunded, 1)
+  assert.equal(bacaSaldo('muse_balance', 7308), 1000)
+  assert.equal((db.prepare('SELECT status FROM muse_usage WHERE id = ?').get(usageId) as any).status, 'refunded')
 })

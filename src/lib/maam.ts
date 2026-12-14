@@ -198,6 +198,8 @@ export interface MaamGroupTask {
   detail: string
   status: MaamTaskStatus
   assigneeAccountId: number | null
+  /** Tugas ini menunggu tugas itu selesai dulu. */
+  dependsOn: number | null
   createdAt: string
   updatedAt: string
 }
@@ -209,7 +211,7 @@ export async function listMaamGroupTasks(groupId: number): Promise<MaamGroupTask
 
 export async function createMaamGroupTask(
   groupId: number,
-  input: { title: string; detail?: string; assigneeAccountId?: number | null },
+  input: { title: string; detail?: string; assigneeAccountId?: number | null; dependsOn?: number | null },
 ): Promise<MaamGroupTask> {
   const data = await request<{ task: MaamGroupTask }>(`/groups/${groupId}/tasks`, { method: 'POST', body: JSON.stringify(input) })
   return data.task
@@ -217,7 +219,7 @@ export async function createMaamGroupTask(
 
 export async function updateMaamGroupTask(
   taskId: number,
-  patch: { title?: string; detail?: string; status?: MaamTaskStatus; assigneeAccountId?: number | null },
+  patch: { title?: string; detail?: string; status?: MaamTaskStatus; assigneeAccountId?: number | null; dependsOn?: number | null },
 ): Promise<MaamGroupTask> {
   const data = await request<{ task: MaamGroupTask }>(`/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify(patch) })
   return data.task
@@ -235,6 +237,8 @@ export interface MaamGroupRun {
   promptPreview: string
   error: string
   taskId: number | null
+  /** Ringkasan terminal: status · jumlah agen · total karakter. */
+  summary: string
   createdAt: string
   updatedAt: string
   /** Pemakaian karakter per agen pada run ini (laporan biaya tim). */
@@ -245,6 +249,34 @@ export interface MaamGroupRun {
 export async function listMaamGroupRuns(groupId: number): Promise<MaamGroupRun[]> {
   const data = await request<{ runs: MaamGroupRun[] }>(`/groups/${groupId}/runs`)
   return data.runs
+}
+
+// ── Workspace file tim ───────────────────────────────────────────────────
+export interface MaamGroupFile {
+  id: number
+  attachmentId: number
+  name: string
+  mime: string
+  size: number
+  url: string
+  createdAt: string
+}
+
+export async function listMaamGroupFiles(groupId: number): Promise<MaamGroupFile[]> {
+  const data = await request<{ files: MaamGroupFile[] }>(`/groups/${groupId}/files`)
+  return data.files
+}
+
+export async function addMaamGroupFile(groupId: number, attachmentId: number): Promise<MaamGroupFile> {
+  const data = await request<{ file: MaamGroupFile }>(`/groups/${groupId}/files`, {
+    method: 'POST',
+    body: JSON.stringify({ attachmentId }),
+  })
+  return data.file
+}
+
+export async function deleteMaamGroupFile(fileId: number): Promise<void> {
+  await request(`/group-files/${fileId}`, { method: 'DELETE' })
 }
 
 // ── Jadwal otomatis tim ──────────────────────────────────────────────────
@@ -286,15 +318,25 @@ export async function deleteMaamSchedule(scheduleId: number): Promise<void> {
   await request(`/schedules/${scheduleId}`, { method: 'DELETE' })
 }
 
-export interface MaamGroupMemory { id: number; groupId: number; note: string; createdAt: string }
+export interface MaamGroupMemory {
+  id: number
+  groupId: number
+  /** NULL = memori tim; angka = memori pribadi anggota. */
+  accountId: number | null
+  note: string
+  createdAt: string
+}
 
 export async function listMaamGroupMemory(groupId: number): Promise<MaamGroupMemory[]> {
   const data = await request<{ memory: MaamGroupMemory[] }>(`/groups/${groupId}/memory`)
   return data.memory
 }
 
-export async function addMaamGroupMemory(groupId: number, note: string): Promise<MaamGroupMemory> {
-  const data = await request<{ note: MaamGroupMemory }>(`/groups/${groupId}/memory`, { method: 'POST', body: JSON.stringify({ note }) })
+export async function addMaamGroupMemory(groupId: number, note: string, accountId?: number | null): Promise<MaamGroupMemory> {
+  const data = await request<{ note: MaamGroupMemory }>(`/groups/${groupId}/memory`, {
+    method: 'POST',
+    body: JSON.stringify({ note, ...(accountId != null ? { accountId } : {}) }),
+  })
   return data.note
 }
 

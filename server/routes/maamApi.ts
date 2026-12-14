@@ -35,7 +35,7 @@ import {
   updateMaamGroup,
   updateMaamWorkflow,
 } from '../lib/maamGroups.js'
-import { resolveMaamApproval, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
+import { resolveMaamApproval, routeMembers, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
 import {
   createMaamSchedule,
   deleteMaamSchedule,
@@ -60,6 +60,7 @@ import {
   SERVICE_DAEMON,
 } from '../lib/maamProtocols/museNoise.js'
 import { exportMaamBundle, importMaamBundle } from '../lib/maamSync.js'
+import { addGroupFile, listGroupFiles, removeGroupFile } from '../lib/maamGroupFiles.js'
 import {
   MAAM_ATTACHMENT_MAX_BYTES,
   listMaamAttachments,
@@ -411,10 +412,30 @@ router.get('/groups/:id/tasks', async (req: AuthRequest, res: Response) => {
 
 router.post('/groups/:id/tasks', async (req: AuthRequest, res: Response) => {
   try {
-    const task = await createGroupTask(userId(req), Number(req.params.id), {
+    const uid = userId(req)
+    const gid = Number(req.params.id)
+    // Auto-assign by role: tugas tanpa PIC diarahkan ke anggota yang perannya
+    // paling cocok dengan judul (router yang sama dengan run grup).
+    let assigneeAccountId = req.body?.assigneeAccountId ? Number(req.body.assigneeAccountId) : null
+    if (!assigneeAccountId) {
+      try {
+        const g = (await listMaamGroups(uid)).find((x) => x.id === gid)
+        if (g && g.members.length > 0) {
+          const pool = g.members.map((id, idx) => ({
+            account: getMaamAccountRow(uid, id),
+            role: g.memberDetails?.[idx]?.role || '',
+            instructions: g.memberDetails?.[idx]?.instructions || '',
+          }))
+          const picks = routeMembers(String(req.body?.title || ''), pool)
+          if (picks[0]) assigneeAccountId = picks[0].member.account.id
+        }
+      } catch { /* auto-assign best-effort; tugas tetap dibuat */ }
+    }
+    const task = await createGroupTask(uid, gid, {
       title: String(req.body?.title || ''),
       detail: req.body?.detail ? String(req.body.detail) : '',
-      assigneeAccountId: req.body?.assigneeAccountId ? Number(req.body.assigneeAccountId) : null,
+      assigneeAccountId,
+      dependsOn: req.body?.dependsOn ? Number(req.body.dependsOn) : null,
     })
     res.status(201).json({ task })
   } catch (e) {
@@ -431,6 +452,9 @@ router.patch('/tasks/:id', async (req: AuthRequest, res: Response) => {
       status: req.body?.status,
       assigneeAccountId: req.body?.assigneeAccountId !== undefined
         ? (req.body.assigneeAccountId ? Number(req.body.assigneeAccountId) : null)
+        : undefined,
+      dependsOn: req.body?.dependsOn !== undefined
+        ? (req.body.dependsOn ? Number(req.body.dependsOn) : null)
         : undefined,
     })
     res.json({ task })
@@ -451,6 +475,30 @@ router.delete('/tasks/:id', async (req: AuthRequest, res: Response) => {
 router.get('/groups/:id/runs', async (req: AuthRequest, res: Response) => {
   try {
     res.json({ runs: await listGroupRuns(userId(req), Number(req.params.id)) })
+  } catch (e) { fail(res, e) }
+})
+
+// ── Workspace file tim ────────────────────────────────────────────────────
+router.get('/groups/:id/files', (req: AuthRequest, res: Response) => {
+  try {
+    res.json({ files: listGroupFiles(userId(req), Number(req.params.id)) })
+  } catch (e) { fail(res, e) }
+})
+
+router.post('/groups/:id/files', (req: AuthRequest, res: Response) => {
+  try {
+    const file = addGroupFile(userId(req), Number(req.params.id), Number(req.body?.attachmentId))
+    res.status(201).json({ file })
+  } catch (e) {
+    if (e instanceof Error && e.message !== 'not found') return res.status(400).json({ error: e.message.slice(0, 200) })
+    fail(res, e)
+  }
+})
+
+router.delete('/group-files/:id', (req: AuthRequest, res: Response) => {
+  try {
+    removeGroupFile(userId(req), Number(req.params.id))
+    res.json({ ok: true })
   } catch (e) { fail(res, e) }
 })
 
@@ -505,7 +553,12 @@ router.get('/groups/:id/memory', async (req: AuthRequest, res: Response) => {
 
 router.post('/groups/:id/memory', async (req: AuthRequest, res: Response) => {
   try {
-    const note = await addGroupMemory(userId(req), Number(req.params.id), String(req.body?.note || ''))
+    const note = await addGroupMemory(
+      userId(req),
+      Number(req.params.id),
+      String(req.body?.note || ''),
+      req.body?.accountId != null ? Number(req.body.accountId) : null,
+    )
     res.status(201).json({ note })
   } catch (e) {
     if (e instanceof Error && e.message !== 'not found') return res.status(400).json({ error: e.message.slice(0, 200) })

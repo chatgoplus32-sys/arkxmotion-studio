@@ -220,6 +220,27 @@ export function ensureMaamTables(): void {
   `)
   db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_group_tasks_group ON maam_group_tasks(group_id, user_id, status)`)
 
+  // Workspace file tim: tautan lampiran (maam_attachments) ke grup.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS maam_group_files (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      group_id INTEGER NOT NULL,
+      attachment_id INTEGER NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(group_id, attachment_id),
+      FOREIGN KEY (user_id) REFERENCES users(id),
+      FOREIGN KEY (group_id) REFERENCES maam_groups(id)
+    )
+  `)
+  db.exec('CREATE INDEX IF NOT EXISTS idx_maam_group_files_group ON maam_group_files(group_id, user_id)')
+
+  // Ketergantungan tugas: tugas kedua menunggu yang pertama 'done'.
+  const taskCols = db.prepare('PRAGMA table_info(maam_group_tasks)').all() as { name: string }[]
+  if (!taskCols.some((c) => c.name === 'depends_on')) {
+    db.exec('ALTER TABLE maam_group_tasks ADD COLUMN depends_on INTEGER')
+  }
+
   // ── Memori tim: keputusan/konvensi yang otomatis ikut tiap run ─────────
   db.exec(`
     CREATE TABLE IF NOT EXISTS maam_group_memory (
@@ -273,6 +294,11 @@ export function ensureMaamTables(): void {
   if (!accountCols.some((c) => c.name === 'quota_pause_percent')) {
     db.exec('ALTER TABLE maam_accounts ADD COLUMN quota_pause_percent INTEGER NOT NULL DEFAULT 0')
   }
+  // Memori bisa milik tim (account_id NULL) atau satu anggota saja.
+  const memoryCols = db.prepare('PRAGMA table_info(maam_group_memory)').all() as { name: string }[]
+  if (!memoryCols.some((c) => c.name === 'account_id')) {
+    db.exec('ALTER TABLE maam_group_memory ADD COLUMN account_id INTEGER')
+  }
   const memberCols = db.prepare('PRAGMA table_info(maam_group_members)').all() as { name: string }[]
   if (!memberCols.some((c) => c.name === 'instructions')) {
     db.exec("ALTER TABLE maam_group_members ADD COLUMN instructions TEXT NOT NULL DEFAULT ''")
@@ -302,6 +328,9 @@ export function ensureMaamTables(): void {
     // Tugas papan yang dijalankan run ini: status tugas diperbarui server
     // walau tab klien ditutup di tengah run.
     ['task_id', 'INTEGER'],
+    // Ringkasan deterministik run (status · jumlah agen · karakter) untuk
+    // riwayat: tidak memanggil model lagi, jadi tidak menambah biaya.
+    ['summary', "TEXT NOT NULL DEFAULT ''"],
   ] as const) {
     if (!runCols.some((c) => c.name === kolom)) db.exec(`ALTER TABLE maam_group_runs ADD COLUMN ${kolom} ${tipe}`)
   }

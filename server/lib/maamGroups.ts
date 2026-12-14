@@ -253,20 +253,33 @@ export interface GroupTask {
   detail: string
   status: GroupTaskStatus
   assigneeAccountId: number | null
+  /** Tugas ini baru boleh dikerjakan setelah tugas itu selesai. */
+  dependsOn: number | null
   createdAt: string
   updatedAt: string
 }
 
 interface TaskRow {
   id: number; group_id: number; title: string; detail: string; status: string
-  assignee_account_id: number | null; created_at: string; updated_at: string
+  assignee_account_id: number | null; depends_on: number | null; created_at: string; updated_at: string
 }
 const taskOf = (r: TaskRow): GroupTask => ({
   id: r.id, groupId: r.group_id, title: r.title, detail: r.detail,
   status: r.status as GroupTaskStatus,
   assigneeAccountId: r.assignee_account_id == null ? null : Number(r.assignee_account_id),
+  dependsOn: r.depends_on == null ? null : Number(r.depends_on),
   createdAt: r.created_at, updatedAt: r.updated_at,
 })
+
+/** Pastikan tugas ketergantungan milik user & grup yang sama. */
+function validasiDependensi(userId: number, groupId: number, dependsOn: number | null | undefined): number | null {
+  if (dependsOn === null || dependsOn === undefined) return null
+  const dep = Number(dependsOn)
+  if (!Number.isInteger(dep) || dep <= 0) throw new Error('Tugas ketergantungan tidak valid')
+  const ada = db.prepare('SELECT 1 FROM maam_group_tasks WHERE id = ? AND user_id = ? AND group_id = ?').get(dep, userId, groupId)
+  if (!ada) throw new Error('Tugas ketergantungan tidak ditemukan di grup ini')
+  return dep
+}
 
 export async function listGroupTasks(userId: number, groupId: number): Promise<GroupTask[]> {
   owned(userId, groupId)
@@ -279,21 +292,22 @@ export async function listGroupTasks(userId: number, groupId: number): Promise<G
 export async function createGroupTask(
   userId: number,
   groupId: number,
-  input: { title: string; detail?: string; assigneeAccountId?: number | null },
+  input: { title: string; detail?: string; assigneeAccountId?: number | null; dependsOn?: number | null },
 ): Promise<GroupTask> {
   owned(userId, groupId)
   const title = String(input.title || '').trim().slice(0, 200)
   if (!title) throw new Error('Judul tugas wajib diisi')
+  const dependsOn = validasiDependensi(userId, groupId, input.dependsOn)
   const r = db.prepare(
-    'INSERT INTO maam_group_tasks (user_id, group_id, title, detail, assignee_account_id) VALUES (?, ?, ?, ?, ?)',
-  ).run(userId, groupId, title, String(input.detail || '').slice(0, 2000), input.assigneeAccountId ?? null)
+    'INSERT INTO maam_group_tasks (user_id, group_id, title, detail, assignee_account_id, depends_on) VALUES (?, ?, ?, ?, ?, ?)',
+  ).run(userId, groupId, title, String(input.detail || '').slice(0, 2000), input.assigneeAccountId ?? null, dependsOn)
   return taskOf(db.prepare('SELECT * FROM maam_group_tasks WHERE id = ?').get(Number(r.lastInsertRowid)) as TaskRow)
 }
 
 export async function updateGroupTask(
   userId: number,
   taskId: number,
-  patch: { title?: string; detail?: string; status?: GroupTaskStatus; assigneeAccountId?: number | null },
+  patch: { title?: string; detail?: string; status?: GroupTaskStatus; assigneeAccountId?: number | null; dependsOn?: number | null },
 ): Promise<GroupTask> {
   const row = db.prepare('SELECT * FROM maam_group_tasks WHERE id = ? AND user_id = ?').get(taskId, userId) as TaskRow | undefined
   if (!row) throw new Error('not found')
@@ -307,9 +321,30 @@ export async function updateGroupTask(
   if (patch.detail !== undefined) { sets.push('detail = ?'); values.push(String(patch.detail).slice(0, 2000)) }
   if (patch.status !== undefined) {
     if (!['todo', 'doing', 'review', 'done'].includes(patch.status)) throw new Error('Status tugas tidak valid')
+    // Ketergantungan ditegakkan di server: tugas yang belum selesai
+    // menghalangi tugas ini masuk doing/review/done.
+    const dep = row.depends_on
+    if (dep != null && patch.status !== 'todo') {
+      const induk = db.prepare('SELECT status FROM maam_group_tasks WHERE id = ? AND user_id = ?').get(Number(dep), userId) as { status: string } | undefined
+      if (!induk || induk.status !== 'done') {
+        throw new Error(`Tugas ini menunggu tugas #${dep} selesai dulu`)
+      }
+    }
     sets.push('status = ?'); values.push(patch.status)
   }
   if (patch.assigneeAccountId !== undefined) { sets.push('assignee_account_id = ?'); values.push(patch.assigneeAccountId) }
+  if (patch.dependsOn !== undefined) {
+    const dep = validasiDependensi(userId, row.group_id, patch.dependsOn)
+    if (dep === taskId) throw new Error('Tugas tidak boleh bergantung pada dirinya sendiri')
+    // Cegah siklus: telusuri rantai ketergantungan calon induk.
+    let walk = dep
+    for (let i = 0; walk != null && i < 50; i++) {
+      if (walk === taskId) throw new Error('Ketergantungan melingkar tidak diizinkan')
+      const next = db.prepare('SELECT depends_on FROM maam_group_tasks WHERE id = ? AND user_id = ?').get(walk, userId) as { depends_on: number | null } | undefined
+      walk = next?.depends_on == null ? null : Number(next.depends_on)
+    }
+    sets.push('depends_on = ?'); values.push(dep)
+  }
   if (sets.length > 0) {
     db.prepare(`UPDATE maam_group_tasks SET ${sets.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?`)
       .run(...values, taskId, userId)
@@ -318,8 +353,12 @@ export async function updateGroupTask(
 }
 
 export async function deleteGroupTask(userId: number, taskId: number): Promise<void> {
-  const r = db.prepare('DELETE FROM maam_group_tasks WHERE id = ? AND user_id = ?').run(taskId, userId)
-  if (r.changes === 0) throw new Error('not found')
+  db.transaction(() => {
+    const r = db.prepare('DELETE FROM maam_group_tasks WHERE id = ? AND user_id = ?').run(taskId, userId)
+    if (r.changes === 0) throw new Error('not found')
+    // Tugas yang menunggu tugas ini dilepas, bukan ikut terhapus.
+    db.prepare('UPDATE maam_group_tasks SET depends_on = NULL WHERE depends_on = ? AND user_id = ?').run(taskId, userId)
+  })()
 }
 
 // ── Riwayat run ────────────────────────────────────────────────────────────
@@ -336,6 +375,8 @@ export interface GroupRun {
   taskId: number | null
   createdAt: string
   updatedAt: string
+  /** Ringkasan terminal: status · jumlah agen · total karakter. */
+  summary: string
   /** Pemakaian karakter per agen pada run ini (laporan biaya tim). */
   usage: GroupRunUsage[]
   totalChars: number
@@ -344,10 +385,10 @@ export interface GroupRun {
 export async function listGroupRuns(userId: number, groupId: number, limit = 50): Promise<GroupRun[]> {
   owned(userId, groupId)
   const rows = db.prepare(
-    'SELECT id, group_id, status, workflow, prompt_preview, error, task_id, created_at, updated_at FROM maam_group_runs WHERE user_id = ? AND group_id = ? ORDER BY id DESC LIMIT ?',
+    'SELECT id, group_id, status, workflow, prompt_preview, error, task_id, summary, created_at, updated_at FROM maam_group_runs WHERE user_id = ? AND group_id = ? ORDER BY id DESC LIMIT ?',
   ).all(userId, groupId, Math.max(1, Math.min(200, limit))) as Array<{
     id: number; group_id: number; status: string; workflow: string; prompt_preview: string; error: string
-    task_id: number | null; created_at: string; updated_at: string
+    task_id: number | null; summary: string; created_at: string; updated_at: string
   }>
 
   // Pemakaian per agen untuk run-run ini (satu query, bukan N+1).
@@ -370,6 +411,7 @@ export async function listGroupRuns(userId: number, groupId: number, limit = 50)
       id: r.id, groupId: r.group_id, status: r.status, workflow: r.workflow || '',
       promptPreview: r.prompt_preview || '', error: r.error || '',
       taskId: r.task_id == null ? null : Number(r.task_id),
+      summary: r.summary || '',
       createdAt: r.created_at, updatedAt: r.updated_at,
       usage, totalChars: usage.reduce((n, u) => n + u.chars, 0),
     }
@@ -378,21 +420,26 @@ export async function listGroupRuns(userId: number, groupId: number, limit = 50)
 
 // ── Memori tim ────────────────────────────────────────────────────────────
 
-export interface GroupMemory { id: number; groupId: number; note: string; createdAt: string }
+export interface GroupMemory { id: number; groupId: number; /** NULL = memori tim; angka = milik anggota. */ accountId: number | null; note: string; createdAt: string }
 
 export async function listGroupMemory(userId: number, groupId: number): Promise<GroupMemory[]> {
   owned(userId, groupId)
-  const rows = db.prepare('SELECT id, group_id, note, created_at FROM maam_group_memory WHERE user_id = ? AND group_id = ? ORDER BY id ASC')
-    .all(userId, groupId) as Array<{ id: number; group_id: number; note: string; created_at: string }>
-  return rows.map((r) => ({ id: r.id, groupId: r.group_id, note: r.note, createdAt: r.created_at }))
+  const rows = db.prepare('SELECT id, group_id, account_id, note, created_at FROM maam_group_memory WHERE user_id = ? AND group_id = ? ORDER BY id ASC')
+    .all(userId, groupId) as Array<{ id: number; group_id: number; account_id: number | null; note: string; created_at: string }>
+  return rows.map((r) => ({ id: r.id, groupId: r.group_id, accountId: r.account_id == null ? null : Number(r.account_id), note: r.note, createdAt: r.created_at }))
 }
 
-export async function addGroupMemory(userId: number, groupId: number, noteRaw: string): Promise<GroupMemory> {
+export async function addGroupMemory(userId: number, groupId: number, noteRaw: string, accountId?: number | null): Promise<GroupMemory> {
   owned(userId, groupId)
   const note = String(noteRaw || '').trim().slice(0, 2000)
   if (!note) throw new Error('Catatan memori kosong')
-  const r = db.prepare('INSERT INTO maam_group_memory (user_id, group_id, note) VALUES (?, ?, ?)').run(userId, groupId, note)
-  return { id: Number(r.lastInsertRowid), groupId, note, createdAt: new Date().toISOString() }
+  const acc = accountId == null ? null : Number(accountId)
+  if (acc !== null) {
+    const milik = db.prepare('SELECT 1 FROM maam_group_members WHERE group_id = ? AND user_id = ? AND account_id = ?').get(groupId, userId, acc)
+    if (!milik) throw new Error('Akun bukan anggota grup ini')
+  }
+  const r = db.prepare('INSERT INTO maam_group_memory (user_id, group_id, account_id, note) VALUES (?, ?, ?, ?)').run(userId, groupId, acc, note)
+  return { id: Number(r.lastInsertRowid), groupId, accountId: acc, note, createdAt: new Date().toISOString() }
 }
 
 export async function deleteGroupMemory(userId: number, memoryId: number): Promise<void> {
@@ -402,8 +449,17 @@ export async function deleteGroupMemory(userId: number, memoryId: number): Promi
 
 /** Teks memori tim untuk konteks otomatis di setiap run ('' bila kosong). */
 export function groupMemoryForPrompt(userId: number, groupId: number, maxChars = 4000): string {
-  const rows = db.prepare('SELECT note FROM maam_group_memory WHERE user_id = ? AND group_id = ? ORDER BY id ASC')
+  const rows = db.prepare('SELECT note FROM maam_group_memory WHERE user_id = ? AND group_id = ? AND account_id IS NULL ORDER BY id ASC')
     .all(userId, groupId) as { note: string }[]
+  if (rows.length === 0) return ''
+  const text = rows.map((r, i) => `${i + 1}. ${r.note}`).join('\n')
+  return text.slice(0, maxChars)
+}
+
+/** Memori pribadi satu anggota ('' bila kosong) — ikut hanya di prompt agen itu. */
+export function memberMemoryForPrompt(userId: number, groupId: number, accountId: number, maxChars = 2000): string {
+  const rows = db.prepare('SELECT note FROM maam_group_memory WHERE user_id = ? AND group_id = ? AND account_id = ? ORDER BY id ASC')
+    .all(userId, groupId, accountId) as { note: string }[]
   if (rows.length === 0) return ''
   const text = rows.map((r, i) => `${i + 1}. ${r.note}`).join('\n')
   return text.slice(0, maxChars)

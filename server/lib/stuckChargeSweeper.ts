@@ -30,6 +30,7 @@ import { rhPoolTokenById, rhTaskTokenId } from './runninghubPool.js'
 import { pollDirghiJob, pollNexabotJob, pollPosbotJob, pollUniverseAiJob, type PollHasil } from './queueWorker.js'
 import { kieBodyCode, kiePoolCandidates, kiePoolTokenById, kieTaskTokenId } from './kiePool.js'
 import { kieTaskState } from './kieStatus.js'
+import { MuseApiError, museRequest } from './museAi.js'
 
 /** Umur minimum tiket sebelum diperiksa (2 jam = TTL tiket; generate normal sudah selesai). */
 export const STUCK_CHARGE_MAX_AGE_MS = (() => {
@@ -59,6 +60,7 @@ export type SweepProvider =
   | 'sml'
   | 'muller'
   | 'kie'
+  | 'muse'
 
 const SEAVI_UPSTREAM = (process.env.SEAVI_BASE || 'https://api.seavilabs.site/v1').replace(/\/+$/, '')
 const RUNNINGHUB_BASE = 'https://www.runninghub.ai'
@@ -143,6 +145,25 @@ export function findStuckChargeCandidates(now = Date.now()): StuckChargeCandidat
     updatedAt: number
   }>
   for (const r of nx) out.push({ provider: 'nexabot', ...r })
+
+  // MuseAI juga memakai provider_charge_ticket, tetapi bukan ServerKeyProvider
+  // (kredensialnya kunci operator Muse, bukan pool provider).
+  const muse = db.prepare(`
+    SELECT t.usage_id AS usageId, t.user_id AS userId, 1 AS maxJobs,
+           1 AS usedJobs, t.last_job_id AS lastJobId, t.updated_at AS updatedAt
+    FROM provider_charge_ticket t
+    JOIN muse_usage u ON u.id = t.usage_id
+    WHERE t.provider = 'muse' AND t.used_jobs > 0 AND t.last_job_id IS NOT NULL
+      AND t.updated_at < ? AND u.status = 'used'
+  `).all(batas) as Array<{
+    usageId: number
+    userId: number
+    maxJobs: number
+    usedJobs: number
+    lastJobId: string
+    updatedAt: number
+  }>
+  for (const r of muse) out.push({ provider: 'muse', ...r })
   return out
 }
 
@@ -280,6 +301,21 @@ export async function checkKieTask(taskId: string, fetchImpl: typeof fetch = fet
   }
 }
 
+/** Status video MuseAI lewat kunci operator (`/videos/{id}`). */
+export async function checkMuseVideoTask(taskId: string): Promise<UpstreamJobStatus> {
+  try {
+    const data: any = await museRequest(`/videos/${encodeURIComponent(taskId)}`, {}, { method: 'GET', timeoutMs: 60000 })
+    const status = String(data?.status || data?.data?.status || '').toLowerCase()
+    if (['succeeded', 'success', 'completed', 'complete', 'done', 'finished'].includes(status)) return 'completed'
+    if (['failed', 'error', 'cancelled', 'canceled', 'expired'].includes(status)) return 'failed'
+    if (['processing', 'running', 'queued', 'pending', 'waiting', 'in_progress'].includes(status) || !status) return 'running'
+    return 'unknown'
+  } catch (e) {
+    if (e instanceof MuseApiError && e.status === 404) return 'not-found'
+    return 'unknown'
+  }
+}
+
 /** Terjemahkan hasil poller queue ke status sweeper. */
 function dariPollHasil(h: PollHasil): UpstreamJobStatus {
   switch (h.keadaan) {
@@ -303,6 +339,7 @@ function checkerBawaan(provider: SweepProvider): (jobId: string) => Promise<Upst
     case 'muller': return (id) => checkMullerTask(id)
     case 'sml': return (id) => checkSmlJob(id)
     case 'kie': return (id) => checkKieTask(id)
+    case 'muse': return (id) => checkMuseVideoTask(id)
   }
 }
 
@@ -336,7 +373,9 @@ export async function sweepStuckCharges(deps: SweepDeps = {}): Promise<SweepSumm
       }
       const specTanpaJob = c.provider === 'nexabot'
         ? { usageTable: 'nexabot_usage', balanceTable: 'nexabot_balance' }
-        : PROVIDER_SPECS[c.provider as ServerKeyProvider]
+        : c.provider === 'muse'
+          ? { usageTable: 'muse_usage', balanceTable: 'muse_balance' }
+          : PROVIDER_SPECS[c.provider as ServerKeyProvider]
       const hasilTanpaJob = autoRefundUsage(specTanpaJob.usageTable, specTanpaJob.balanceTable, c.usageId)
       if (hasilTanpaJob.refunded) {
         summary.refunded += 1
@@ -358,7 +397,9 @@ export async function sweepStuckCharges(deps: SweepDeps = {}): Promise<SweepSumm
     if (status === 'failed' || status === 'not-found' || (batasKeras && status !== 'completed')) {
       const spec = c.provider === 'nexabot'
         ? { usageTable: 'nexabot_usage', balanceTable: 'nexabot_balance' }
-        : PROVIDER_SPECS[c.provider as ServerKeyProvider]
+        : c.provider === 'muse'
+          ? { usageTable: 'muse_usage', balanceTable: 'muse_balance' }
+          : PROVIDER_SPECS[c.provider as ServerKeyProvider]
       const hasil = autoRefundUsage(spec.usageTable, spec.balanceTable, c.usageId)
       if (hasil.refunded) {
         summary.refunded += 1

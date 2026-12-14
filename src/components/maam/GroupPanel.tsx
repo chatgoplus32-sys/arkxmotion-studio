@@ -26,6 +26,7 @@ import {
   type MaamSchedule,
   type MaamStateAccount,
 } from '@/lib/maam'
+import { MAAM_ROLE_LIBRARY } from '@/lib/maamRoleLibrary'
 import { ChatText } from './ChatText'
 import { TeamOpsPanel } from './TeamOpsPanel'
 
@@ -44,7 +45,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   xiaodou: 'Xiaodou',
 }
 
-const ROLE_PRESETS = [
+const BASE_ROLE_PRESETS = [
   'Koordinator / Tech Lead', 'Product & UX Analyst', 'Frontend Engineer', 'Backend Engineer',
   'DevOps / Release & Support', 'QA Tester', 'Reviewer', 'Peneliti', 'Penulis', 'Penerjemah',
   'Analis Data', 'Desainer', 'Koordinator', 'Programmer', 'Frontend Developer', 'Backend Developer', 'UI/UX Designer',
@@ -54,7 +55,7 @@ const ROLE_PRESETS = [
  * Template instruksi tetap per peran: dipilih saat peran dipakai, lalu BOLEH
  * diedit per anggota. Ini job desc bawaan "karyawan AI", bukan aturan kaku.
  */
-const ROLE_INSTRUCTIONS: Record<string, string> = {
+const BASE_ROLE_INSTRUCTIONS: Record<string, string> = {
   'Koordinator / Tech Lead':
     'Pecah tugas owner jadi sub-tugas jelas, tentukan siapa pelaksana tiap bagian, jaga konsistensi keputusan arsitektur, dan rangkum hasil akhir. Jangan mengerjakan detail teknis yang sudah bisa dikerjakan anggota lain; fokus pada koordinasi, prioritas, dan keputusan akhir.',
   'Product & UX Analyst':
@@ -69,6 +70,16 @@ const ROLE_INSTRUCTIONS: Record<string, string> = {
     'Susun kasus uji dari kriteria penerimaan (happy path + tepi + regresi), jalankan, dan laporkan hasilnya sebagai bukti: perintah, keluaran, status lulus/gagal. Laporkan kegagalan dengan langkah reproduksi, bukan opini.',
   Reviewer:
     'Tinjau hasil kerja orang lain dari sudut kebenaran, keamanan, kesederhanaan, dan kelengkapan. Beri temuan berprioritas (blocker/mayor/minor) dengan bukti kode/baris dan perbaikan konkret. Jangan memuji berlebihan; fokus pada yang harus berubah.',
+}
+
+/** Pustaka peran siap pakai digabung dengan daftar lama (tanpa duplikat). */
+const ROLE_PRESETS: string[] = Array.from(new Set([
+  ...BASE_ROLE_PRESETS,
+  ...MAAM_ROLE_LIBRARY.map((r) => r.role),
+]))
+const ROLE_INSTRUCTIONS: Record<string, string> = {
+  ...BASE_ROLE_INSTRUCTIONS,
+  ...Object.fromEntries(MAAM_ROLE_LIBRARY.map((r) => [r.role, r.instructions])),
 }
 
 interface ChatMsg {

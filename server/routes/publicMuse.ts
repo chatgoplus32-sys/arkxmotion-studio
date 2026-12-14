@@ -303,6 +303,16 @@ router.all('/', authenticateToken, async (req: AuthRequest, res: Response) => {
       const taskId = String(req.query.taskId || req.body?.taskId || '')
       if (!taskId || taskId.length > 200) return res.status(400).json({ ok: false, error: 'taskId wajib diisi' })
       const data = await museRequest(`/videos/${encodeURIComponent(taskId)}`, {}, { method: 'GET', timeoutMs: 60000 })
+      // Video yang sudah dipoll dan ternyata GAGAL final: kembalikan saldo
+      // sekarang, bukan menunggu sweeper. Idempoten dengan /refund.
+      const keadaan = String((data as any)?.status || '').toUpperCase()
+      if (['FAILED', 'ERROR', 'CANCELLED', 'CANCELED', 'EXPIRED'].includes(keadaan)) {
+        const row = db.prepare(
+          "SELECT usage_id FROM provider_charge_ticket WHERE provider = 'muse' AND last_job_id = ? ORDER BY updated_at DESC LIMIT 1",
+        ).get(taskId) as { usage_id: number } | undefined
+        const hasil = autoRefundUsage('muse_usage', 'muse_balance', row?.usage_id)
+        if (hasil.refunded) console.warn(`[muse-relay] video ${taskId} gagal di upstream (${keadaan}) — saldo dikembalikan otomatis: ${hasil.amount} unit`)
+      }
       return res.json({ ok: true, data })
     }
     return res.status(400).json({ ok: false, error: 'Aksi tidak dikenal' })

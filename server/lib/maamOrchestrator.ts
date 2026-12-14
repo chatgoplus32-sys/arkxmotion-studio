@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import db from '../db.js'
 import { ensureMaamTables } from './maamDb.js'
-import { appendMaamMessage, groupMemoryForPrompt, type GroupRecord } from './maamGroups.js'
+import { appendMaamMessage, groupMemoryForPrompt, memberMemoryForPrompt, type GroupRecord } from './maamGroups.js'
+import { groupFilesForPrompt } from './maamGroupFiles.js'
 import { getMaamAccountRow, getMaamCredentials, maamAudit } from './maamAccounts.js'
 import { beritahuRunGrup } from './maamNotify.js'
 import { protocolFor as defaultProtocolFor, type MaamProtocol } from './maamProtocols/index.js'
@@ -186,14 +187,32 @@ export async function denganBatasWaktu<T>(janji: Promise<T>, ms: number): Promis
   }
 }
 
-function memberPrompt(prompt: string, account: MaamAccount, member?: { role: string; instructions: string }): string {
+function memberPrompt(prompt: string, account: MaamAccount, member?: { role: string; instructions: string }, memory = ''): string {
   const role = (member?.role || account.role || '').trim()
   const instructions = (member?.instructions || account.instructions || '').trim()
+  const mem = memory.trim()
   const head = [
     role ? `Peran kamu: ${role}.` : '',
     instructions ? `Instruksi tetap: ${instructions}` : '',
+    mem ? `Memori kamu dari run sebelumnya:\n${mem}` : '',
   ].filter(Boolean).join(' ')
   return head ? `${head}\n\nTugas dari owner:\n${prompt}` : prompt
+}
+
+/**
+ * Skor keluaran untuk best-of-N di alur review. Heuristik murah (tanpa
+ * memanggil model lagi): panjang yang wajar, struktur (heading/bullet/kode)
+ * menambah, frasa menyerah/error mengurangi. Bukan penilaian sempurna —
+ * hanya membantu owner melihat mana yang paling siap dipakai.
+ */
+export function scoreOutput(text: string): number {
+  const t = String(text || '').trim()
+  if (!t) return 0
+  let skor = Math.min(t.length, 8000) / 100
+  if (/^#{1,3} /m.test(t) || /\n[-*] /.test(t)) skor += 6
+  if (/```/.test(t)) skor += 6
+  if (/\b(error|gagal|maaf, saya tidak bisa|tidak dapat menyelesaikan)\b/i.test(t)) skor -= 4
+  return Math.round(skor * 10) / 10
 }
 
 /**
@@ -374,8 +393,9 @@ async function memberTurn(
   member?: { role: string; instructions: string },
   attachments?: OrchestratorAttachment[],
   maxChars = 0,
+  memory = '',
 ): Promise<string> {
-  prompt = memberPrompt(prompt, account, member)
+  prompt = memberPrompt(prompt, account, member, memory)
   const protocol = (deps.protocolFor || defaultProtocolFor)(account.provider)
   const creds = deps.getCredentials
     ? await deps.getCredentials(userId, account.id)
@@ -489,6 +509,20 @@ export async function startGroupRun(
       .get(taskId, userId, groupId)
     if (!task) throw new Error('not found')
   }
+  // Diisi alur review setelah semua anggota menjawab (best-of-N).
+  let bestPick = ''
+  /** Ringkasan riwayat: status · agen yang menjawab · total karakter. */
+  const ringkasanRun = (status: string): string => {
+    try {
+      const rows = db.prepare(
+        'SELECT account_id, SUM(chars) AS chars FROM maam_run_usage WHERE user_id = ? AND run_id = ? GROUP BY account_id',
+      ).all(userId, runDbId) as Array<{ account_id: number; chars: number }>
+      const total = rows.reduce((n, r) => n + (Number(r.chars) || 0), 0)
+      return `${status} · ${rows.length} agen · ${total.toLocaleString('id-ID')} karakter${bestPick ? ` · pilihan: ${bestPick}` : ''}`
+    } catch {
+      return status
+    }
+  }
   const setTaskStatus = (status: string) => {
     if (!taskId) return
     try {
@@ -526,8 +560,13 @@ export async function startGroupRun(
   // Memori tim otomatis ikut sebagai konteks agen (bukan diketik ulang),
   // tetapi chat tetap menyimpan perintah asli owner agar mudah dibaca.
   const memoriTim = groupMemoryForPrompt(userId, groupId)
+  const berkasTim = groupFilesForPrompt(userId, groupId)
   const taskPrompt = withAttachments(prompt, options.attachments)
-  const fullPrompt = memoriTim ? `Memori tim (keputusan/konvensi sebelumnya):\n${memoriTim}\n\n${taskPrompt}` : taskPrompt
+  const konteksTim = [
+    memoriTim ? `Memori tim (keputusan/konvensi sebelumnya):\n${memoriTim}` : '',
+    berkasTim ? `File workspace tim (bisa dirujuk lewat URL):\n${berkasTim}` : '',
+  ].filter(Boolean).join('\n\n')
+  const fullPrompt = konteksTim ? `${konteksTim}\n\n${taskPrompt}` : taskPrompt
   setImmediate(async () => {
     try {
       setTaskStatus('doing')
@@ -578,7 +617,7 @@ export async function startGroupRun(
             at: Date.now(),
           })
           try {
-            const out = await turnTerbatas(memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments, sisaAnggaran()))
+            const out = await turnTerbatas(memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments, sisaAnggaran(), memberMemoryForPrompt(userId, groupId, m.account.id)))
             cekTenggat()
             if (out) { catatKeluaran(out, m.account.id); await append(userId, groupId, m.account.id, 'agent', out) }
           } catch (e) {
@@ -598,7 +637,7 @@ export async function startGroupRun(
               text: `Fallback dari ${m.account.alias} yang gagal (${e instanceof Error ? e.message.slice(0, 80) : 'error'})`,
               at: Date.now(),
             })
-            const out = await turnTerbatas(memberTurn(userId, cadangan.account, fullPrompt, deps, runId, cadangan, options.attachments, sisaAnggaran()))
+            const out = await turnTerbatas(memberTurn(userId, cadangan.account, fullPrompt, deps, runId, cadangan, options.attachments, sisaAnggaran(), memberMemoryForPrompt(userId, groupId, cadangan.account.id)))
             cekTenggat()
             if (out) { catatKeluaran(out, cadangan.account.id); await append(userId, groupId, cadangan.account.id, 'agent', out) }
           }
@@ -608,35 +647,79 @@ export async function startGroupRun(
         // semua akun provider dalam satu Promise.all raksasa.
         for (let i = 0; i < members.length; i += MAKS_PARALLEL_ANGGOTA) {
           cekTenggat()
-          await Promise.all(members.slice(i, i + MAKS_PARALLEL_ANGGOTA).map(async (m) => {
-            const out = await turnTerbatas(memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments, sisaAnggaran()))
+          // allSettled: satu agen gagal tidak menghapus hasil agen lain yang
+          // sudah selesai (dulu Promise.all membatalkan seluruh batch).
+          const batch = members.slice(i, i + MAKS_PARALLEL_ANGGOTA)
+          const hasil = await Promise.allSettled(batch.map(async (m) => {
+            const out = await turnTerbatas(memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments, sisaAnggaran(), memberMemoryForPrompt(userId, groupId, m.account.id)))
             cekTenggat()
             if (out) { catatKeluaran(out, m.account.id); await append(userId, groupId, m.account.id, 'agent', out) }
           }))
+          const gagal = hasil.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
+          for (const g of gagal) {
+            emit(runId, {
+              type: 'status',
+              text: `Anggota gagal: ${(g.reason as Error)?.message?.slice(0, 120) || 'error'}`,
+              at: Date.now(),
+            })
+          }
+          if (gagal.length === hasil.length) throw gagal[0].reason
         }
       } else {
         let current = fullPrompt
         const count = workflow === 'a2a_relay' ? Math.min(maxHops, members.length) : members.length
+        // Failover berurutan: anggota yang gagal diganti anggota sehat yang
+        // belum ikut menjawab di run ini.
+        const dipakai = new Set<number>()
+        const skorReview: { alias: string; skor: number }[] = []
         for (let i = 0; i < count; i++) {
           cekTenggat()
-          const out = await turnTerbatas(memberTurn(userId, members[i]!.account, current, deps, runId, members[i], options.attachments, sisaAnggaran()))
+          // Sudah menjawab sebagai cadangan untuk anggota lain → jangan dobel.
+          if (dipakai.has(members[i]!.account.id)) continue
+          let m = members[i]!
+          let out = ''
+          try {
+            out = await turnTerbatas(memberTurn(userId, m.account, current, deps, runId, m, options.attachments, sisaAnggaran(), memberMemoryForPrompt(userId, groupId, m.account.id)))
+          } catch (e) {
+            if (e instanceof Error && e.message.startsWith('Batas keluaran')) throw e
+            const cadangan = members.find((x) => x.account.id !== m.account.id && !dipakai.has(x.account.id))
+            if (!cadangan) throw e
+            emit(runId, {
+              type: 'status', accountId: cadangan.account.id, alias: cadangan.account.alias, provider: cadangan.account.provider,
+              text: `Failover dari ${m.account.alias} yang gagal (${(e as Error)?.message?.slice(0, 80) || 'error'})`,
+              at: Date.now(),
+            })
+            m = cadangan
+            out = await turnTerbatas(memberTurn(userId, m.account, current, deps, runId, m, options.attachments, sisaAnggaran(), memberMemoryForPrompt(userId, groupId, m.account.id)))
+          }
+          dipakai.add(m.account.id)
           cekTenggat()
           if (out) {
-            catatKeluaran(out, members[i]!.account.id)
-            await append(userId, groupId, members[i]!.account.id, 'agent', out)
+            catatKeluaran(out, m.account.id)
+            await append(userId, groupId, m.account.id, 'agent', out)
             current = `${fullPrompt}\n\nKonteks sebelumnya:\n${out}`
+            if (workflow === 'review') skorReview.push({ alias: m.account.alias, skor: scoreOutput(out) })
           }
         }
+        if (skorReview.length > 1) {
+          const urut = [...skorReview].sort((a, b) => b.skor - a.skor)
+          bestPick = urut[0].alias
+          emit(runId, {
+            type: 'status',
+            text: `Skor review (best-of-${skorReview.length}): ${urut.map((x) => `${x.alias} ${x.skor}`).join(' · ')} → pilihan: ${bestPick}`,
+            at: Date.now(),
+          })
+        }
       }
-      db.prepare(`UPDATE maam_group_runs SET status = 'done', updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
-        .run(runDbId)
+      db.prepare(`UPDATE maam_group_runs SET status = 'done', summary = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+        .run(ringkasanRun('selesai'), runDbId)
       // Hasil run siap diperiksa owner.
       setTaskStatus('review')
       beritahuRunGrup({ userId, groupId, groupName: group.name, status: 'done', prompt })
     } catch (e) {
       try {
-        db.prepare(`UPDATE maam_group_runs SET status = 'error', error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
-          .run(e instanceof Error ? e.message.slice(0, 500) : 'Error', runDbId)
+        db.prepare(`UPDATE maam_group_runs SET status = 'error', error = ?, summary = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+          .run(e instanceof Error ? e.message.slice(0, 500) : 'Error', ringkasanRun('gagal'), runDbId)
       } catch { /* status DB tidak boleh menutupi error asli */ }
       // Run gagal: tugas kembali ke antrean, bukan tertahan "dikerjakan".
       setTaskStatus('todo')
