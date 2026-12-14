@@ -202,6 +202,50 @@ export function ensureMaamTables(): void {
   `)
   db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_vpn_profiles_user ON maam_vpn_profiles(user_id)`)
 
+  // ── Papan tugas tim (handoff antar "karyawan AI") ─────────────────────
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS maam_group_tasks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      group_id INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      detail TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'todo' CHECK(status IN ('todo', 'doing', 'review', 'done')),
+      assignee_account_id INTEGER,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id),
+      FOREIGN KEY (group_id) REFERENCES maam_groups(id)
+    )
+  `)
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_group_tasks_group ON maam_group_tasks(group_id, user_id, status)`)
+
+  // ── Memori tim: keputusan/konvensi yang otomatis ikut tiap run ─────────
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS maam_group_memory (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      group_id INTEGER NOT NULL,
+      note TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id),
+      FOREIGN KEY (group_id) REFERENCES maam_groups(id)
+    )
+  `)
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_maam_group_memory_group ON maam_group_memory(group_id, user_id)`)
+
+  // ── Template tim: susunan anggota+peran+instruksi yang bisa dipakai ulang.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS maam_group_templates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      config TEXT NOT NULL DEFAULT '{}',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    )
+  `)
+
   const secretCols = db.prepare('PRAGMA table_info(maam_secrets)').all() as { name: string }[]
   if (!secretCols.some((c) => c.name === 'key_fp')) {
     db.exec("ALTER TABLE maam_secrets ADD COLUMN key_fp TEXT NOT NULL DEFAULT ''")
@@ -217,9 +261,24 @@ export function ensureMaamTables(): void {
   if (!accountCols.some((c) => c.name === 'vpn_profile_id')) {
     db.exec('ALTER TABLE maam_accounts ADD COLUMN vpn_profile_id INTEGER')
   }
+  // Auto-Approve per akun (default MATI). Bila hidup, permintaan approval agen
+  // itu dijawab setuju otomatis dan dicatat di maam_audit_log.
+  if (!accountCols.some((c) => c.name === 'auto_approve')) {
+    db.exec('ALTER TABLE maam_accounts ADD COLUMN auto_approve INTEGER NOT NULL DEFAULT 0')
+  }
   const memberCols = db.prepare('PRAGMA table_info(maam_group_members)').all() as { name: string }[]
   if (!memberCols.some((c) => c.name === 'instructions')) {
     db.exec("ALTER TABLE maam_group_members ADD COLUMN instructions TEXT NOT NULL DEFAULT ''")
+  }
+
+  // Riwayat run: kolom ringkas untuk ditampilkan di UI (aditif).
+  const runCols = db.prepare('PRAGMA table_info(maam_group_runs)').all() as { name: string }[]
+  for (const [kolom, tipe] of [
+    ['workflow', "TEXT NOT NULL DEFAULT ''"],
+    ['prompt_preview', "TEXT NOT NULL DEFAULT ''"],
+    ['error', "TEXT NOT NULL DEFAULT ''"],
+  ] as const) {
+    if (!runCols.some((c) => c.name === kolom)) db.exec(`ALTER TABLE maam_group_runs ADD COLUMN ${kolom} ${tipe}`)
   }
 
   // Run yang masih 'running' dari proses sebelumnya pasti tertinggal

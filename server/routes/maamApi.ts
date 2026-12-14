@@ -14,7 +14,27 @@ import type { MuseQuotaDetail } from '../lib/maamMuseQuota.js'
 import { dotPkce, exchangeDotCode } from '../lib/maamProtocols/dot.js'
 import { protocolFor } from '../lib/maamProtocols/index.js'
 import { getMaamAccountRow, getMaamCredentials } from '../lib/maamAccounts.js'
-import { createMaamGroup, deleteMaamGroup, listMaamDirectMessages, listMaamGroupMessages, listMaamGroups, updateMaamGroup, updateMaamWorkflow } from '../lib/maamGroups.js'
+import {
+  addGroupMemory,
+  createMaamGroup,
+  createGroupTask,
+  deleteGroupMemory,
+  deleteGroupTask,
+  deleteGroupTemplate,
+  deleteMaamGroup,
+  instantiateGroupTemplate,
+  listGroupMemory,
+  listGroupRuns,
+  listGroupTasks,
+  listGroupTemplates,
+  listMaamDirectMessages,
+  listMaamGroupMessages,
+  listMaamGroups,
+  saveGroupAsTemplate,
+  updateGroupTask,
+  updateMaamGroup,
+  updateMaamWorkflow,
+} from '../lib/maamGroups.js'
 import { resolveMaamApproval, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
 import {
   dispatcherForAccount,
@@ -368,6 +388,137 @@ router.post('/groups', async (req: AuthRequest, res: Response) => {
       maxRelayHops: req.body?.maxRelayHops ? Number(req.body.maxRelayHops) : undefined,
     })
     res.status(201).json(group)
+  } catch (e) { fail(res, e) }
+})
+
+// ── Papan tugas tim ────────────────────────────────────────────────────────
+router.get('/groups/:id/tasks', async (req: AuthRequest, res: Response) => {
+  try {
+    res.json({ tasks: await listGroupTasks(userId(req), Number(req.params.id)) })
+  } catch (e) { fail(res, e) }
+})
+
+router.post('/groups/:id/tasks', async (req: AuthRequest, res: Response) => {
+  try {
+    const task = await createGroupTask(userId(req), Number(req.params.id), {
+      title: String(req.body?.title || ''),
+      detail: req.body?.detail ? String(req.body.detail) : '',
+      assigneeAccountId: req.body?.assigneeAccountId ? Number(req.body.assigneeAccountId) : null,
+    })
+    res.status(201).json({ task })
+  } catch (e) {
+    if (e instanceof Error && e.message !== 'not found') return res.status(400).json({ error: e.message.slice(0, 200) })
+    fail(res, e)
+  }
+})
+
+router.patch('/tasks/:id', async (req: AuthRequest, res: Response) => {
+  try {
+    const task = await updateGroupTask(userId(req), Number(req.params.id), {
+      title: req.body?.title !== undefined ? String(req.body.title) : undefined,
+      detail: req.body?.detail !== undefined ? String(req.body.detail) : undefined,
+      status: req.body?.status,
+      assigneeAccountId: req.body?.assigneeAccountId !== undefined
+        ? (req.body.assigneeAccountId ? Number(req.body.assigneeAccountId) : null)
+        : undefined,
+    })
+    res.json({ task })
+  } catch (e) {
+    if (e instanceof Error && e.message !== 'not found') return res.status(400).json({ error: e.message.slice(0, 200) })
+    fail(res, e)
+  }
+})
+
+router.delete('/tasks/:id', async (req: AuthRequest, res: Response) => {
+  try {
+    await deleteGroupTask(userId(req), Number(req.params.id))
+    res.json({ ok: true })
+  } catch (e) { fail(res, e) }
+})
+
+// ── Riwayat run ───────────────────────────────────────────────────────────
+router.get('/groups/:id/runs', async (req: AuthRequest, res: Response) => {
+  try {
+    res.json({ runs: await listGroupRuns(userId(req), Number(req.params.id)) })
+  } catch (e) { fail(res, e) }
+})
+
+// ── Memori tim ───────────────────────────────────────────────────────────
+router.get('/groups/:id/memory', async (req: AuthRequest, res: Response) => {
+  try {
+    res.json({ memory: await listGroupMemory(userId(req), Number(req.params.id)) })
+  } catch (e) { fail(res, e) }
+})
+
+router.post('/groups/:id/memory', async (req: AuthRequest, res: Response) => {
+  try {
+    const note = await addGroupMemory(userId(req), Number(req.params.id), String(req.body?.note || ''))
+    res.status(201).json({ note })
+  } catch (e) {
+    if (e instanceof Error && e.message !== 'not found') return res.status(400).json({ error: e.message.slice(0, 200) })
+    fail(res, e)
+  }
+})
+
+router.delete('/memory/:id', async (req: AuthRequest, res: Response) => {
+  try {
+    await deleteGroupMemory(userId(req), Number(req.params.id))
+    res.json({ ok: true })
+  } catch (e) { fail(res, e) }
+})
+
+// ── Template tim ─────────────────────────────────────────────────────────
+router.get('/group-templates', async (req: AuthRequest, res: Response) => {
+  try {
+    res.json({ templates: await listGroupTemplates(userId(req)) })
+  } catch (e) { fail(res, e) }
+})
+
+router.post('/groups/:id/save-template', async (req: AuthRequest, res: Response) => {
+  try {
+    res.status(201).json(await saveGroupAsTemplate(userId(req), Number(req.params.id), req.body?.name ? String(req.body.name) : undefined))
+  } catch (e) { fail(res, e) }
+})
+
+router.post('/group-templates/:id/instantiate', async (req: AuthRequest, res: Response) => {
+  try {
+    const g = await instantiateGroupTemplate(userId(req), Number(req.params.id), req.body?.name ? String(req.body.name) : undefined)
+    res.status(201).json(g)
+  } catch (e) {
+    if (e instanceof Error && e.message !== 'not found') return res.status(400).json({ error: e.message.slice(0, 200) })
+    fail(res, e)
+  }
+})
+
+router.delete('/group-templates/:id', async (req: AuthRequest, res: Response) => {
+  try {
+    await deleteGroupTemplate(userId(req), Number(req.params.id))
+    res.json({ ok: true })
+  } catch (e) { fail(res, e) }
+})
+
+// ── Auto-Approve per akun ────────────────────────────────────────────────
+// Log jejak approval otomatis/manual terakhir (hanya milik user ini).
+router.get('/audit/recent', (req: AuthRequest, res: Response) => {
+  try {
+    const rows = db.prepare(
+      "SELECT id, account_id, action, created_at FROM maam_audit_log WHERE user_id = ? AND (action LIKE 'approval.%' OR action LIKE 'auto_approve.%') ORDER BY id DESC LIMIT 30",
+    ).all(userId(req)) as Array<{ id: number; account_id: number | null; action: string; created_at: string }>
+    res.json({ entries: rows.map((r) => ({ id: r.id, accountId: r.account_id, action: r.action, createdAt: r.created_at })) })
+  } catch (e) { fail(res, e) }
+})
+
+router.patch('/accounts/:id/auto-approve', (req: AuthRequest, res: Response) => {
+  try {
+    const uid = userId(req)
+    const id = Number(req.params.id)
+    ownedCheck(uid, id)
+    const enabled = req.body?.enabled === true || req.body?.enabled === 1 || req.body?.enabled === '1'
+    db.prepare('UPDATE maam_accounts SET auto_approve = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?')
+      .run(enabled ? 1 : 0, id, uid)
+    db.prepare('INSERT INTO maam_audit_log (user_id, account_id, action, ip) VALUES (?, ?, ?, ?)')
+      .run(uid, id, enabled ? 'auto_approve.enable' : 'auto_approve.disable', '')
+    res.json({ ok: true, autoApprove: enabled })
   } catch (e) { fail(res, e) }
 })
 

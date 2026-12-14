@@ -20,6 +20,7 @@ import {
   type MaamStateAccount,
 } from '@/lib/maam'
 import { ChatText } from './ChatText'
+import { TeamOpsPanel } from './TeamOpsPanel'
 
 const WORKFLOWS: { id: MaamGroup['workflow']; label: string }[] = [
   { id: 'parallel', label: 'Paralel' },
@@ -684,6 +685,10 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
             <Button onClick={simpanEditTim} loading={savingEdit}>Simpan Tim</Button>
           </div>
         </div>
+      )}
+
+      {groupId && (
+        <TeamOpsPanel groupId={Number(groupId)} accounts={accounts} onGroupChanged={load} />
       )}
 
       <div className="overflow-hidden rounded-xl border border-border bg-card/40">

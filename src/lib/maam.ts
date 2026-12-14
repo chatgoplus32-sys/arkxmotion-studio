@@ -45,6 +45,8 @@ export interface MaamStateAccount {
   proxy_pool_id: number | null
   /** Profil VPN WireGuard yang dipakai akun ini (diutamakan di atas proxy). */
   vpn_profile_id: number | null
+  /** 1 = approval agen ini otomatis disetujui (tercatat di audit log). */
+  auto_approve: number
   lightweight_chat: number
   active_agent: string | null
   role: string
@@ -164,6 +166,117 @@ export async function updateMaamGroup(
   },
 ): Promise<void> {
   await request(`/groups/${groupId}`, { method: 'PATCH', body: JSON.stringify(input) })
+}
+
+// ── Papan tugas, run, memori, template, auto-approve ──────────────────────
+
+export type MaamTaskStatus = 'todo' | 'doing' | 'review' | 'done'
+export interface MaamGroupTask {
+  id: number
+  groupId: number
+  title: string
+  detail: string
+  status: MaamTaskStatus
+  assigneeAccountId: number | null
+  createdAt: string
+  updatedAt: string
+}
+
+export async function listMaamGroupTasks(groupId: number): Promise<MaamGroupTask[]> {
+  const data = await request<{ tasks: MaamGroupTask[] }>(`/groups/${groupId}/tasks`)
+  return data.tasks
+}
+
+export async function createMaamGroupTask(
+  groupId: number,
+  input: { title: string; detail?: string; assigneeAccountId?: number | null },
+): Promise<MaamGroupTask> {
+  const data = await request<{ task: MaamGroupTask }>(`/groups/${groupId}/tasks`, { method: 'POST', body: JSON.stringify(input) })
+  return data.task
+}
+
+export async function updateMaamGroupTask(
+  taskId: number,
+  patch: { title?: string; detail?: string; status?: MaamTaskStatus; assigneeAccountId?: number | null },
+): Promise<MaamGroupTask> {
+  const data = await request<{ task: MaamGroupTask }>(`/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify(patch) })
+  return data.task
+}
+
+export async function deleteMaamGroupTask(taskId: number): Promise<void> {
+  await request(`/tasks/${taskId}`, { method: 'DELETE' })
+}
+
+export interface MaamGroupRun {
+  id: number
+  groupId: number
+  status: string
+  workflow: string
+  promptPreview: string
+  error: string
+  createdAt: string
+  updatedAt: string
+}
+
+export async function listMaamGroupRuns(groupId: number): Promise<MaamGroupRun[]> {
+  const data = await request<{ runs: MaamGroupRun[] }>(`/groups/${groupId}/runs`)
+  return data.runs
+}
+
+export interface MaamGroupMemory { id: number; groupId: number; note: string; createdAt: string }
+
+export async function listMaamGroupMemory(groupId: number): Promise<MaamGroupMemory[]> {
+  const data = await request<{ memory: MaamGroupMemory[] }>(`/groups/${groupId}/memory`)
+  return data.memory
+}
+
+export async function addMaamGroupMemory(groupId: number, note: string): Promise<MaamGroupMemory> {
+  const data = await request<{ note: MaamGroupMemory }>(`/groups/${groupId}/memory`, { method: 'POST', body: JSON.stringify({ note }) })
+  return data.note
+}
+
+export async function deleteMaamGroupMemory(memoryId: number): Promise<void> {
+  await request(`/memory/${memoryId}`, { method: 'DELETE' })
+}
+
+export interface MaamGroupTemplate {
+  id: number
+  name: string
+  config: {
+    name: string
+    workflow: MaamGroup['workflow']
+    maxRelayHops: number
+    members: { accountId: number; role: string; instructions: string }[]
+  }
+  createdAt: string
+}
+
+export async function listMaamGroupTemplates(): Promise<MaamGroupTemplate[]> {
+  const data = await request<{ templates: MaamGroupTemplate[] }>('/group-templates')
+  return data.templates
+}
+
+export async function saveMaamGroupTemplate(groupId: number, name?: string): Promise<{ id: number }> {
+  return request('/groups/' + groupId + '/save-template', { method: 'POST', body: JSON.stringify({ name }) })
+}
+
+export async function instantiateMaamGroupTemplate(templateId: number, name?: string): Promise<{ id: number }> {
+  return request(`/group-templates/${templateId}/instantiate`, { method: 'POST', body: JSON.stringify({ name }) })
+}
+
+export async function deleteMaamGroupTemplate(templateId: number): Promise<void> {
+  await request(`/group-templates/${templateId}`, { method: 'DELETE' })
+}
+
+export async function setMaamAccountAutoApprove(accountId: number, enabled: boolean): Promise<void> {
+  await request(`/accounts/${accountId}/auto-approve`, { method: 'PATCH', body: JSON.stringify({ enabled }) })
+}
+
+export interface MaamAuditEntry { id: number; accountId: number | null; action: string; createdAt: string }
+
+export async function listMaamApprovalLog(): Promise<MaamAuditEntry[]> {
+  const data = await request<{ entries: MaamAuditEntry[] }>('/audit/recent')
+  return data.entries
 }
 
 export interface MaamAttachmentRef {

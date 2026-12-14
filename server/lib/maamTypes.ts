@@ -16,6 +16,8 @@ export interface MaamAccount {
   proxy_pool_id: number | null
   /** Profil VPN WireGuard yang dipakai akun ini (diutamakan di atas proxy). */
   vpn_profile_id: number | null
+  /** 1 = permintaan approval agen ini dijawab setuju otomatis (tercatat di audit log). */
+  auto_approve: number
   lightweight_chat: number
   active_agent: string | null
   role: string

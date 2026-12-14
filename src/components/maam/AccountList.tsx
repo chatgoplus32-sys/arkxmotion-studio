@@ -2,7 +2,7 @@ import { useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
 import { Trash2, PlugZap, Mail } from 'lucide-react'
-import { deleteMaamAccount, saveMaamSecret, testMaamAccount, type MaamStateAccount } from '@/lib/maam'
+import { deleteMaamAccount, saveMaamSecret, setMaamAccountAutoApprove, testMaamAccount, type MaamStateAccount } from '@/lib/maam'
 import { formatMaamError } from '@/lib/maamApiError'
 import { MAX_COOKIE_FILE_BYTES, normalizeCookieInput, parseCookiePaste } from '@/lib/maamCookiePaste'
 import { formatQuotaExtra, formatQuotaReset, quotaRemainingPercent, quotaUsedPercent, timezoneShort } from '@/lib/maamQuota'
@@ -282,6 +282,30 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
                   : 'Belum ada cookie — tambah lewat tombol di bawah, lalu klik Uji untuk menampilkan paket dan limit.'}
               </div>
             )}
+
+            {/* Auto-Approve per akun (default mati) — setiap approval otomatis
+                dicatat di maam_audit_log dan tampil di tab Grup → Riwayat. */}
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+              <label className="inline-flex items-center gap-1.5 font-medium">
+                <input
+                  type="checkbox"
+                  checked={!!a.auto_approve}
+                  onChange={async (e) => {
+                    const enabled = e.target.checked
+                    try {
+                      await setMaamAccountAutoApprove(a.id, enabled)
+                      addToast(enabled ? 'Auto-approve aktif untuk akun ini' : 'Auto-approve dimatikan', 'success')
+                      onRefresh()
+                    } catch (err) {
+                      addToast(err instanceof Error ? err.message : 'Gagal mengubah auto-approve', 'error')
+                    }
+                  }}
+                  className="h-3.5 w-3.5"
+                />
+                Auto-approve
+              </label>
+              <span className="text-muted-foreground">Setujui permintaan agen ini otomatis (tercatat di log).</span>
+            </div>
 
             <AccountCookieForm account={a} onSaved={onRefresh} />
 

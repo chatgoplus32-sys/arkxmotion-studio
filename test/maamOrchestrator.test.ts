@@ -15,7 +15,7 @@ process.env.UPLOAD_DIR = path.join(TMP, 'uploads')
 const db = (await import('../server/db.ts')).default
 const { ensureMaamTables } = await import('../server/lib/maamDb.ts')
 const { createMaamAccount } = await import('../server/lib/maamAccounts.ts')
-const { appendMaamMessage, createMaamGroup, listMaamGroupMessages } = await import('../server/lib/maamGroups.ts')
+const { appendMaamMessage, addGroupMemory, createMaamGroup, listMaamGroupMessages } = await import('../server/lib/maamGroups.ts')
 const { startGroupRun, subscribeRun, resolveMaamApproval } = await import('../server/lib/maamOrchestrator.ts')
 
 after(() => {
@@ -321,6 +321,57 @@ test('approval: resolveApproval upstream gagal tidak menggantung turn', async ()
     new Promise((_, reject) => setTimeout(() => reject(new Error('run menggantung setelah approval gagal')), 3000)),
   ])
   assert.equal(panggilanSend, 2, 'turn lanjut ke ronde berikutnya meski resolve upstream gagal')
+})
+
+test('memori tim otomatis ikut sebagai konteks run (chat tetap perintah asli)', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'Mem' })
+  const g = await createMaamGroup(1, { name: 'GMem', memberAccountIds: [a1.id], workflow: 'parallel' })
+  await addGroupMemory(1, g.id, 'Konvensi: TypeScript strict, tanpa dependency baru')
+  const received: string[] = []
+  // Tanpa override appendMessage: pesan benar-benar tersimpan ke DB grup.
+  const deps = { ...fakeDeps(received), appendMessage: undefined }
+  const { runId } = await startGroupRun(1, g.id, 'kerjakan fitur', { deps })
+  await waitDone(runId)
+  assert.match(received[0]!, /Memori tim/)
+  assert.match(received[0]!, /TypeScript strict/)
+  const msgs = await listMaamGroupMessages(1, g.id)
+  const userMsg = msgs.find((m) => m.role === 'user')!
+  assert.equal(userMsg.text, 'kerjakan fitur', 'chat menyimpan perintah asli, bukan memori yang ditempel')
+})
+
+test('auto-approve per akun menyetujui otomatis dan tercatat di audit log', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'AutoAppr' })
+  db.prepare('UPDATE maam_accounts SET auto_approve = 1 WHERE id = ?').run(a1.id)
+  const g = await createMaamGroup(1, { name: 'GAuto', memberAccountIds: [a1.id], workflow: 'parallel' })
+  const resolved: string[] = []
+  let sendCount = 0
+  const deps: OrchestratorDeps = {
+    protocolFor: () => ({
+      async status() { return { auth: 'authenticated' as const } },
+      async *send() {
+        sendCount++
+        if (sendCount === 1) {
+          yield { type: 'approval' as const, approvalId: 'ap-auto', text: 'jalankan?', at: Date.now() }
+          return
+        }
+        yield { type: 'text' as const, text: 'lanjut', at: Date.now() }
+        yield { type: 'done' as const, at: Date.now() }
+      },
+      async resolveApproval(_a: any, _b: any, id: string, decision: string) { resolved.push(`${id}:${decision}`) },
+      async logout() {},
+    }),
+    getCredentials: async () => ({}),
+    appendMessage: async () => 1,
+  }
+  const { runId } = await startGroupRun(1, g.id, 'butuh approval otomatis', { deps })
+  await Promise.race([
+    waitDone(runId),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('auto-approve menggantung')), 3000)),
+  ])
+  assert.deepEqual(resolved, ['ap-auto:approve'], 'approval dijawab setuju tanpa menunggu owner')
+  assert.equal(sendCount, 2, 'ronde berikutnya tetap berjalan')
+  const audit = db.prepare("SELECT COUNT(*) AS n FROM maam_audit_log WHERE account_id = ? AND action = 'approval.auto'").get(a1.id) as { n: number }
+  assert.ok(audit.n >= 1, 'setiap auto-approve meninggalkan jejak audit')
 })
 
 test('a2a relay never exceeds maxRelayHops', async () => {

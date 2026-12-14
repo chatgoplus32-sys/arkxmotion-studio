@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import db from '../db.js'
 import { ensureMaamTables } from './maamDb.js'
-import { appendMaamMessage, type GroupRecord } from './maamGroups.js'
-import { getMaamAccountRow, getMaamCredentials } from './maamAccounts.js'
+import { appendMaamMessage, groupMemoryForPrompt, type GroupRecord } from './maamGroups.js'
+import { getMaamAccountRow, getMaamCredentials, maamAudit } from './maamAccounts.js'
 import { protocolFor as defaultProtocolFor, type MaamProtocol } from './maamProtocols/index.js'
 import type { MaamAccount, MaamCredential, MaamEvent, MaamProvider } from './maamTypes.js'
 
@@ -289,6 +289,15 @@ async function memberTurn(
       if (event.type === 'approval' && event.approvalId) {
         const approvalId = event.approvalId
         sawApproval = true
+        // Auto-Approve per akun (default MATI): setujui seketika tanpa
+        // menunggu owner, dan WAJIB meninggalkan jejak audit per akun.
+        if (account.auto_approve) {
+          try { await protocol.resolveApproval(account, creds, approvalId, 'approve') } catch { /* upstream bisa menolak */ }
+          try { maamAudit(userId, account.id, 'approval.auto', '') } catch { /* audit best-effort */ }
+          lastDecision = 'approve'
+          emit(runId, tag({ type: 'status', text: 'Auto-approve aktif — permintaan disetujui otomatis', at: Date.now() }))
+          continue
+        }
         // Daftarkan approval SEBELUM emit agar resolve dari subscriber tidak race.
         // Tunggu keputusan DI DALAM loop: generator provider tetap hidup
         // (stream yang sama dilanjutkan) — tidak ditutup lalu dibuka baru.
@@ -336,11 +345,13 @@ export async function startGroupRun(
   }
   const runId = randomUUID()
   runOwners.set(runId, userId)
-  const runDbId = Number(db.prepare('INSERT INTO maam_group_runs (user_id, group_id, status) VALUES (?, ?, ?)')
-    .run(userId, groupId, 'running').lastInsertRowid)
   const deps = options.deps || {}
   const workflow = options.workflow || group.workflow
   const maxHops = Math.max(1, Math.min(3, options.maxRelayHops ?? group.max_relay_hops))
+  // Riwayat run bisa dibaca kembali dari UI: workflow + cuplikan perintah.
+  const runDbId = Number(db.prepare(
+    'INSERT INTO maam_group_runs (user_id, group_id, status, workflow, prompt_preview) VALUES (?, ?, ?, ?, ?)',
+  ).run(userId, groupId, 'running', workflow, String(prompt || '').slice(0, 300)).lastInsertRowid)
   const append = deps.appendMessage || appendMaamMessage
   const tenggat = Date.now() + (options.runTimeoutMs ?? RUN_TIMEOUT_MS)
   const cekTenggat = () => {
@@ -348,10 +359,14 @@ export async function startGroupRun(
   }
   const turnTerbatas = (janji: Promise<string>) => denganBatasWaktu(janji, Math.max(0, tenggat - Date.now()))
 
-  const fullPrompt = withAttachments(prompt, options.attachments)
+  // Memori tim otomatis ikut sebagai konteks agen (bukan diketik ulang),
+  // tetapi chat tetap menyimpan perintah asli owner agar mudah dibaca.
+  const memoriTim = groupMemoryForPrompt(userId, groupId)
+  const taskPrompt = withAttachments(prompt, options.attachments)
+  const fullPrompt = memoriTim ? `Memori tim (keputusan/konvensi sebelumnya):\n${memoriTim}\n\n${taskPrompt}` : taskPrompt
   setImmediate(async () => {
     try {
-      await append(userId, groupId, null, 'user', fullPrompt)
+      await append(userId, groupId, null, 'user', taskPrompt)
       const allMembers = group.members.map((id, idx) => ({
         account: accountOf(userId, id),
         role: group.memberDetails[idx]?.role || '',
@@ -407,7 +422,8 @@ export async function startGroupRun(
         .run(runDbId)
     } catch (e) {
       try {
-        db.prepare(`UPDATE maam_group_runs SET status = 'error', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(runDbId)
+        db.prepare(`UPDATE maam_group_runs SET status = 'error', error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+          .run(e instanceof Error ? e.message.slice(0, 500) : 'Error', runDbId)
       } catch { /* status DB tidak boleh menutupi error asli */ }
       emit(runId, { type: 'error', text: e instanceof Error ? e.message.slice(0, 160) : 'Error', at: Date.now() })
     } finally {

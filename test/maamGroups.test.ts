@@ -20,6 +20,18 @@ const {
   updateMaamGroup,
   updateMaamWorkflow,
   appendMaamMessage,
+  addGroupMemory,
+  createGroupTask,
+  deleteGroupMemory,
+  deleteGroupTask,
+  groupMemoryForPrompt,
+  instantiateGroupTemplate,
+  listGroupMemory,
+  listGroupRuns,
+  listGroupTasks,
+  listGroupTemplates,
+  saveGroupAsTemplate,
+  updateGroupTask,
 } = await import('../server/lib/maamGroups.ts')
 const { createMaamAccount } = await import('../server/lib/maamAccounts.ts')
 
@@ -84,6 +96,66 @@ test('updateMaamGroup: nama, workflow, hop, dan susunan anggota+peran+instruksi'
   // Riwayat chat tidak tersentuh oleh edit tim.
   await appendMaamMessage(1, g.id, null, 'user', 'pesan lama tetap ada')
   assert.equal((await listMaamGroupMessages(1, g.id)).length, 1)
+})
+
+test('papan tugas: CRUD + isolasi user + handoff PIC', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'muse', alias: 'TaskA' })
+  const g = await createMaamGroup(1, { name: 'Tim Tugas', memberAccountIds: [a1.id] })
+  const t = await createGroupTask(1, g.id, { title: 'Buat halaman login', assigneeAccountId: a1.id })
+  assert.equal(t.status, 'todo')
+  assert.equal(t.assigneeAccountId, a1.id)
+
+  const doing = await updateGroupTask(1, t.id, { status: 'doing', assigneeAccountId: null })
+  assert.equal(doing.status, 'doing')
+  assert.equal(doing.assigneeAccountId, null)
+  assert.equal((await listGroupTasks(1, g.id))[0]!.title, 'Buat halaman login')
+
+  await assert.rejects(() => updateGroupTask(2, t.id, { status: 'done' }), /not found/)
+  await assert.rejects(() => updateGroupTask(1, t.id, { status: 'ngawur' as any }), /tidak valid/)
+  await deleteGroupTask(1, t.id)
+  assert.equal((await listGroupTasks(1, g.id)).length, 0)
+})
+
+test('memori tim tersimpan per grup dan jadi teks konteks run', async () => {
+  const g = await createMaamGroup(1, { name: 'Tim Memori' })
+  const m1 = await addGroupMemory(1, g.id, 'Stack: React + Express')
+  await addGroupMemory(1, g.id, 'Komit: feat/fix kecil')
+  assert.equal(groupMemoryForPrompt(1, g.id), '1. Stack: React + Express\n2. Komit: feat/fix kecil')
+  assert.equal((await listGroupMemory(1, g.id)).length, 2)
+  await assert.rejects(() => deleteGroupMemory(2, m1.id), /not found/)
+  await deleteGroupMemory(1, m1.id)
+  assert.equal((await listGroupMemory(1, g.id)).length, 1)
+  // Grup lain tidak melihat memori grup ini.
+  const g2 = await createMaamGroup(1, { name: 'Tim Lain' })
+  assert.equal(groupMemoryForPrompt(1, g2.id), '')
+})
+
+test('template tim: simpan susunan, buat tim baru darinya, riwayat run terbaca', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'TplA' })
+  const g = await createMaamGroup(1, {
+    name: 'Tim Template',
+    members: [{ accountId: a1.id, role: 'Frontend Engineer', instructions: 'fokus UI' }],
+    workflow: 'route',
+    maxRelayHops: 3,
+  })
+  await saveGroupAsTemplate(1, g.id, 'Template FE')
+  const tpl = (await listGroupTemplates(1)).find((t) => t.name === 'Template FE')!
+  assert.ok(tpl)
+  assert.equal(tpl.config.workflow, 'route')
+  assert.equal(tpl.config.maxRelayHops, 3)
+  assert.equal(tpl.config.members[0]!.role, 'Frontend Engineer')
+
+  const g2 = await instantiateGroupTemplate(1, tpl.id)
+  const grp2 = (await listMaamGroups(1)).find((x) => x.id === g2.id)!
+  assert.equal(grp2.members.length, 1)
+  assert.equal(grp2.memberDetails[0]!.instructions, 'fokus UI')
+  await assert.rejects(() => instantiateGroupTemplate(2, tpl.id), /not found/)
+
+  db.prepare("INSERT INTO maam_group_runs (user_id, group_id, status, workflow, prompt_preview) VALUES (1, ?, 'done', 'route', 'halo run')").run(g.id)
+  const runs = await listGroupRuns(1, g.id)
+  assert.equal(runs[0]!.promptPreview, 'halo run')
+  assert.equal(runs[0]!.status, 'done')
+  await assert.rejects(() => listGroupRuns(2, g.id), /not found/)
 })
 
 test('listMaamDirectMessages: riwayat chat langsung per akun, user lain ditolak', async () => {

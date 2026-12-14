@@ -32,6 +32,7 @@ interface AccountRow {
   proxy_url: string | null
   proxy_pool_id: string | null
   vpn_profile_id: number | null
+  auto_approve: number
   lightweight_chat: number
   active_cue_agent_uid: string | null
   role: string
@@ -60,6 +61,7 @@ function fromRow(row: AccountRow): MaamAccount {
     proxy_url: proxyUrl,
     proxy_pool_id: row.proxy_pool_id == null || row.proxy_pool_id === '' ? null : Number(row.proxy_pool_id),
     vpn_profile_id: row.vpn_profile_id == null ? null : Number(row.vpn_profile_id),
+    auto_approve: Number(row.auto_approve) ? 1 : 0,
     lightweight_chat: row.lightweight_chat,
     active_agent: row.active_cue_agent_uid,
     role: row.role || '',
@@ -85,7 +87,7 @@ function publicOf(row: MaamAccount, hasSecret: boolean): MaamPublicAccount {
 }
 
 const COLUMNS =
-  'id, user_id, provider_id, alias, email, uuid, auth_state, quota_detail, timezone, cookie_expires_at_ms, proxy_url, proxy_pool_id, vpn_profile_id, lightweight_chat, active_cue_agent_uid, role, instructions, created_at, updated_at'
+  'id, user_id, provider_id, alias, email, uuid, auth_state, quota_detail, timezone, cookie_expires_at_ms, proxy_url, proxy_pool_id, vpn_profile_id, auto_approve, lightweight_chat, active_cue_agent_uid, role, instructions, created_at, updated_at'
 
 export function getMaamAccountRow(userId: number, id: number): MaamAccount {
   const row = db.prepare(`SELECT ${COLUMNS} FROM maam_accounts WHERE id = ? AND user_id = ?`)
