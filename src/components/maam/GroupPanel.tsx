@@ -14,9 +14,11 @@ import {
   uploadMaamAttachment,
   updateMaamAccountRole,
   updateMaamGroup,
+  updateMaamGroupTask,
   type MaamAttachmentRef,
   type MaamGroup,
   type MaamGroupMessage,
+  type MaamGroupTask,
   type MaamStateAccount,
 } from '@/lib/maam'
 import { ChatText } from './ChatText'
@@ -134,6 +136,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     targetAccountId?: number
     attachmentIds: number[]
     contextText: string
+    /** Tugas papan yang dijalankan pesan ini (status otomatis setelah run). */
+    taskId?: number
   } | null>(null)
   const [target, setTarget] = useState<ChatTarget>('all')
   const [showSearch, setShowSearch] = useState(false)
@@ -414,6 +418,10 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         if (hist.length > 0) setMessages(toChatMsgs(hist))
       } catch { /* tampilkan versi live apa adanya */ }
       setAttachments((prev) => prev.filter((a) => !attachmentIds.includes(a.id)))
+      // Handoff selesai: tugas pindah ke kolom Review untuk diperiksa owner.
+      if (snapshot?.taskId) {
+        try { await updateMaamGroupTask(snapshot.taskId, { status: 'review' }) } catch { /* status best-effort */ }
+      }
     } catch (e) {
       setMessages((prev) => [...prev, {
         key: `err-local-${Date.now()}`, kind: 'error',
@@ -423,6 +431,34 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     setTypingIds([])
     setStatusByAccount({})
     setBusy(false)
+  }
+
+  /**
+   * Handoff papan tugas → chat: kirim tugas ke agen PIC (atau router peran
+   * bila tanpa PIC) sebagai perintah run, dengan status tugas doing → review.
+   */
+  const kerjakanTugas = async (task: MaamGroupTask) => {
+    if (!groupId) return
+    if (busy) {
+      addToast('Tunggu balasan sebelumnya selesai, lalu jalankan tugas ini lagi', 'info')
+      return
+    }
+    try { await updateMaamGroupTask(task.id, { status: 'doing' }) } catch { /* best-effort */ }
+    const text = [
+      `Tugas papan tim #${task.id}: ${task.title}`,
+      task.detail ? `Detail: ${task.detail}` : '',
+      '',
+      'Kerjakan tugas ini sampai tuntas. Akhiri dengan ringkasan hasil dan cara verifikasinya.',
+    ].filter(Boolean).join('\n')
+    await send({
+      text,
+      groupId: Number(groupId),
+      workflow: 'route',
+      targetAccountId: task.assigneeAccountId ?? undefined,
+      attachmentIds: [],
+      contextText: context,
+      taskId: task.id,
+    })
   }
 
   // Pesan yang diantrekan saat balasan sebelumnya masih berjalan terkirim
@@ -703,7 +739,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       )}
 
       {groupId && (
-        <TeamOpsPanel groupId={Number(groupId)} accounts={accounts} onGroupChanged={load} />
+        <TeamOpsPanel groupId={Number(groupId)} accounts={accounts} onGroupChanged={load} onRunTask={kerjakanTugas} />
       )}
 
       <div className="overflow-hidden rounded-xl border border-border bg-card/40">

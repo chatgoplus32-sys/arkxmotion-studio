@@ -23,7 +23,7 @@ import {
   type MaamStateAccount,
   type MaamTaskStatus,
 } from '@/lib/maam'
-import { Check, ClipboardList, History, Loader2, Plus, Trash2, Users } from 'lucide-react'
+import { ClipboardList, History, Loader2, Plus, Trash2, Users } from 'lucide-react'
 
 const OPS_TABS = ['Tugas', 'Memori', 'Riwayat', 'Template'] as const
 type OpsTab = typeof OPS_TABS[number]
@@ -47,10 +47,13 @@ export function TeamOpsPanel({
   groupId,
   accounts,
   onGroupChanged,
+  onRunTask,
 }: {
   groupId: number
   accounts: MaamStateAccount[]
   onGroupChanged?: () => void
+  /** Handoff: kirim tugas ini ke agen PIC lewat chat grup. */
+  onRunTask?: (task: MaamGroupTask) => Promise<void> | void
 }) {
   const addToast = useToastStore((s) => s.addToast)
   const [tab, setTab] = useState<OpsTab>('Tugas')
@@ -150,32 +153,67 @@ export function TeamOpsPanel({
               <Plus className="h-3.5 w-3.5" /> Tambah
             </Button>
           </div>
-          {tasks.length === 0 ? (
-            <div className="text-xs text-muted-foreground">Belum ada tugas tim.</div>
-          ) : tasks.map((t) => (
-            <div key={t.id} className="rounded-lg border border-border/70 p-2.5 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={`min-w-0 flex-1 ${t.status === 'done' ? 'line-through opacity-60' : ''}`}>{t.title}</span>
-                <Badge variant={t.status === 'done' ? 'success' : t.status === 'review' ? 'warning' : 'outline'}>{STATUS_LABEL[t.status]}</Badge>
-                <select
-                  value={t.assigneeAccountId ?? ''}
-                  aria-label={`PIC ${t.title}`}
-                  onChange={(e) => run(async () => { await updateMaamGroupTask(t.id, { assigneeAccountId: e.target.value ? Number(e.target.value) : null }) })}
-                  className="rounded-lg border border-input bg-background px-1.5 py-1 text-[11px]"
-                >
-                  <option value="">Tanpa PIC</option>
-                  {accounts.map((a) => <option key={a.id} value={a.id}>{a.alias}</option>)}
-                </select>
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => run(async () => { await updateMaamGroupTask(t.id, { status: NEXT_STATUS[t.status] }) })}>
-                  {t.status === 'review' ? <Check className="h-3.5 w-3.5" /> : null} {NEXT_STATUS[t.status] === 'done' ? 'Selesaikan' : `→ ${STATUS_LABEL[NEXT_STATUS[t.status]]}`}
-                </Button>
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(async () => { await deleteMaamGroupTask(t.id) })}>
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-              <div className="mt-1 text-[11px] text-muted-foreground">PIC: {aliasOf(t.assigneeAccountId)}</div>
-            </div>
-          ))}
+          {/* Kanban: satu kolom per status; kartu bisa di-handoff ke chat. */}
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {(['todo', 'doing', 'review', 'done'] as MaamTaskStatus[]).map((col) => {
+              const colTasks = tasks.filter((t) => t.status === col)
+              return (
+                <div key={col} className="min-w-[190px] flex-1 rounded-lg border border-border/70 bg-background/40 p-2">
+                  <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    <span>{STATUS_LABEL[col]}</span>
+                    <span>{colTasks.length}</span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {colTasks.length === 0 && <div className="text-[10px] text-muted-foreground/60">Kosong</div>}
+                    {colTasks.map((t) => (
+                      <div key={t.id} className="rounded-lg border border-border/60 bg-card/60 p-2 text-[11px]">
+                        <div className={t.status === 'done' ? 'line-through opacity-60' : ''}>{t.title}</div>
+                        {t.detail && <div className="mt-0.5 line-clamp-2 text-[10px] text-muted-foreground">{t.detail}</div>}
+                        <select
+                          value={t.assigneeAccountId ?? ''}
+                          aria-label={`PIC ${t.title}`}
+                          onChange={(e) => run(async () => { await updateMaamGroupTask(t.id, { assigneeAccountId: e.target.value ? Number(e.target.value) : null }) })}
+                          className="mt-1 w-full rounded border border-input bg-background px-1 py-0.5 text-[10px]"
+                        >
+                          <option value="">Tanpa PIC</option>
+                          {accounts.map((a) => <option key={a.id} value={a.id}>{a.alias}</option>)}
+                        </select>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {onRunTask && t.status !== 'done' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => { void onRunTask(t) }}
+                              className="rounded border border-primary/40 bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary transition hover:bg-primary/20 disabled:opacity-40"
+                            >
+                              Kerjakan
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => run(async () => { await updateMaamGroupTask(t.id, { status: NEXT_STATUS[t.status] }) })}
+                            className="rounded border border-border px-1.5 py-0.5 text-[10px] transition hover:bg-accent"
+                          >
+                            {NEXT_STATUS[t.status] === 'done' ? 'Selesai' : `→ ${STATUS_LABEL[NEXT_STATUS[t.status]]}`}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Hapus tugas"
+                            disabled={busy}
+                            onClick={() => run(async () => { await deleteMaamGroupTask(t.id) })}
+                            className="rounded border border-border px-1 py-0.5 text-red-500 transition hover:bg-red-500/10"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
         </div>
       )}
 
