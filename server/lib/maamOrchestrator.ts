@@ -39,6 +39,8 @@ export interface GroupRunOptions {
   chainDepth?: number
   /** Untuk estafet: mulai dari anggota ini, bukan anggota pertama. */
   mulaiDariAccountId?: number
+  /** Agen yang sudah jalan di rantai otomatis sebelumnya (anti putaran balik). */
+  chainUsedIds?: number[]
 }
 
 function withAttachments(prompt: string, attachments?: { name: string; url: string }[]): string {
@@ -272,6 +274,9 @@ function mentionedByRole(
   const p = prompt.toLowerCase()
   if (!p.includes('@')) return []
   return members.filter((m) => {
+    // Sebutan nama akun juga sah ("@rio", "@nyx") — roster memang mengajarkannya.
+    const alias = String(m.account.alias || '').trim().toLowerCase()
+    if (alias && p.includes(`@${alias}`)) return true
     const role = `${m.role} ${m.account.role}`.trim().toLowerCase()
     if (!role) return false
     if (p.includes(`@${role}`)) return true
@@ -315,6 +320,19 @@ export function handoffTarget(
     if (skor > skorTerbaik) { skorTerbaik = skor; terbaik = m }
   }
   return terbaik
+}
+
+/** Anggota berikutnya sesuai urutan tim setelah `lastAccountId` (pipeline). */
+export function pipelineBerikutnya<T extends { account: { id: number } }>(
+  members: T[],
+  lastAccountId: number,
+  usedIds: ReadonlySet<number> = new Set(),
+): T | null {
+  const idx = members.findIndex((x) => x.account.id === lastAccountId)
+  for (let i = idx + 1; i < members.length; i++) {
+    if (!usedIds.has(members[i].account.id)) return members[i]
+  }
+  return null
 }
 
 export function routeMembers(
@@ -616,9 +634,14 @@ export async function startGroupRun(
         .filter((x): x is { m: typeof allMembers[number]; alasan: string } => !!x.alasan)
       const dijedaIds = new Set(dijeda.map((x) => x.m.account.id))
       const sehat = allMembers.filter((m) => !dijedaIds.has(m.account.id))
-      const members = options.targetAccountId
+      let members = options.targetAccountId
         ? sehat.filter((m) => m.account.id === options.targetAccountId)
         : sehat
+      if (options.chainUsedIds?.length) {
+        const sudahJalan = new Set(options.chainUsedIds)
+        const sisaRantai = members.filter((m) => !sudahJalan.has(m.account.id))
+        if (sisaRantai.length > 0) members = sisaRantai
+      }
       for (const x of dijeda) {
         emit(runId, {
           type: 'status', accountId: x.m.account.id, alias: x.m.account.alias, provider: x.m.account.provider,
@@ -638,7 +661,7 @@ export async function startGroupRun(
         .map((x) => `- ${x.account.alias}: ${x.role || x.account.role || 'tanpa peran khusus'}`)
         .join('\n')
       const denganRoster = (akun: { alias: string }, teks: string) =>
-        `Tim kamu (sebut @nama atau @peran untuk mengoper tugas ke bagian lain, mis. "@design lanjutkan"):\n${roster}\nKamu: ${akun.alias}.\nBila bagianmu selesai dan ada bagian lain yang perlu lanjut, tulis di akhir jawabanmu: @peran tujuan.\n\n${teks}`
+        `Tim kamu (sebut @nama atau @peran hanya bila ingin melompat urutan, mis. "@design lanjutkan"):\n${roster}\nKamu: ${akun.alias}.\nKerjakan HANYA bagian sesuai peranmu. Bila tidak menyebut tujuan, sistem mengoper otomatis ke anggota berikutnya sesuai urutan tim.\n\n${teks}`
       if (workflow === 'route') {
         // Lewati akun yang jelas tidak bisa dipanggil (logout / kuota habis).
         // Bila SEMUA tidak layak, tetap coba semua agar tidak diam total.
@@ -758,24 +781,29 @@ export async function startGroupRun(
             current = `${fullPrompt}\n\nKonteks sebelumnya dari ${m.account.alias}:\n${out}`
           }
 
-          // ── Rantai otomatis penuh ──────────────────────────────────────
-          // Run estafet yang berakhir dengan permintaan ke bagian lain bisa
-          // melanjutkan sendiri: tugas lanjutan dibuat untuk agen tujuan lalu
-          // run baru dijalankan (atau menunggu approval). Dibatasi kedalaman,
-          // anggaran run harian, dan bisa dimatikan per tim.
+          // ── Rantai otomatis penuh (pipeline) ───────────────────────────
+          // Sistem yang mengoper, bukan agen: bila jawaban terakhir menyebut
+          // tujuan eksplisit (@nama/@peran) itu dipakai untuk melompat urutan;
+          // bila tidak, penerima diteruskan ke anggota berikutnya sesuai
+          // urutan tim. Tugas lanjutan dibuat lalu run berikutnya dijalankan
+          // (atau menunggu approval). Dibatasi kedalaman, anggaran run
+          // harian, dan bisa dimatikan per tim.
           if (terakhir && group.auto_chain) {
             const maks = Math.max(0, Math.min(10, Number(group.auto_chain_max) || 3))
             if (chainDepth < maks) {
-              const kandidat = members.filter((x) => x.account.id !== terakhir!.m.account.id)
-              // Hanya handoff eksplisit yang memicu rantai (bukan fallback router).
-              const target = handoffTarget(terakhir.out, kandidat)
+              const kandidat = members.filter((x) => !dipakai.has(x.account.id))
+              const eksplisit = handoffTarget(terakhir.out, kandidat)
+              // Tanpa arahan agen: lanjut ke tahap berikutnya sesuai urutan
+              // tim; berhenti bila agen terakhir memang tahap terakhir.
+              const deterministik = pipelineBerikutnya(members, terakhir.m.account.id, dipakai)
+              const target = eksplisit ?? deterministik
               if (target) {
                 const jabatan = target.role || target.account.role
                 const promptLanjutan =
                   `Lanjutan otomatis dari ${terakhir.m.account.alias}${(terakhir.m.role || terakhir.m.account.role) ? ` (${terakhir.m.role || terakhir.m.account.role})` : ''}.\n` +
                   `Tugas awal: ${String(prompt).slice(0, 1500)}\n\n` +
                   `Hasil terakhir:\n${terakhir.out.slice(0, 5000)}\n\n` +
-                  `Kerjakan bagianmu${jabatan ? ` sebagai ${jabatan}` : ''}, lalu sebut @peran bila butuh bagian lain.`
+                  `Kerjakan HANYA bagianmu${jabatan ? ` sebagai ${jabatan}` : ''}. Setelah selesai sistem mengoper otomatis ke tahap berikutnya.`
                 const tugas = await createGroupTask(userId, groupId, {
                   title: `Lanjutan: ${target.account.alias}`,
                   detail: promptLanjutan.slice(0, 2000),
@@ -798,6 +826,7 @@ export async function startGroupRun(
                     taskId: tugas.id,
                     chainDepth: chainDepth + 1,
                     mulaiDariAccountId: target.account.id,
+                    chainUsedIds: [...new Set([...(options.chainUsedIds || []), ...dipakai])],
                   }).catch((err) => console.error('[maam] rantai otomatis gagal:', (err as Error)?.message || err))
                 }
               }

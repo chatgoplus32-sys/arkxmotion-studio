@@ -796,7 +796,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
                 className="w-12 rounded border border-input bg-background px-1.5 py-0.5 text-xs"
               />
             </label>
-            <label className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs" title="Run estafet yang selesai dengan handoff otomatis membuat run lanjutan">
+            <label className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs" title="Pipeline otomatis: selesai satu tahap, sistem langsung mengoper ke agen berikutnya sesuai urutan tim">
               <input
                 type="checkbox"
                 checked={editAutoChain}

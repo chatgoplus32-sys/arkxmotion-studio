@@ -157,3 +157,21 @@ test('UI: satu klik membuat tim Muse estafet berantai + aturan estafet tersimpan
   assert.ok(ui.includes('autoChain: true'), 'rantai otomatis langsung aktif')
   assert.ok(ui.includes('Aturan estafet tim'), 'aturan estafet disimpan ke memori tim')
 })
+
+test('pipeline deterministik: tanpa @ sama sekali, sistem tetap mengoper berurutan', async () => {
+  const { g } = await siapkanGrup({ autoChain: true, autoChainMax: 5 })
+  const dipanggil: string[] = []
+  const deps = depsPercakapan(dipanggil, {
+    Rio: 'Bagian pertama selesai.',
+    Budi: 'Bagian kedua selesai.',
+    Sinta: 'Bagian terakhir selesai.',
+  })
+  const { runId } = await startGroupRun(1, g.id, 'pipeline', { deps })
+  await waitDone(runId)
+  await tungguSampai(
+    () => (db.prepare("SELECT COUNT(*) AS n FROM maam_group_runs WHERE group_id = ? AND status = 'running'").get(g.id) as { n: number }).n === 0 && jumlahRun(g.id) >= 3,
+    'semua tahap pipeline selesai',
+  )
+  assert.deepEqual(dipanggil, ['Rio', 'Budi', 'Sinta'], 'urutan tim diikuti tanpa perlu @peran')
+  assert.equal(jumlahRun(g.id), 3, 'satu run per tahap karena maxRelayHops=1')
+})
