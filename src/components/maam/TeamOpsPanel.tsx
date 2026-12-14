@@ -109,6 +109,46 @@ export function TeamOpsPanel({
         {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
       </div>
 
+      {/* Bar hasil project tim: proporsi tugas per status + persentase selesai. */}
+      {(() => {
+        const total = tasks.length
+        const done = tasks.filter((t) => t.status === 'done').length
+        const review = tasks.filter((t) => t.status === 'review').length
+        const doing = tasks.filter((t) => t.status === 'doing').length
+        const todo = tasks.filter((t) => t.status === 'todo').length
+        const pct = total > 0 ? Math.round((done / total) * 100) : 0
+        const seg = (n: number) => (total > 0 ? (n / total) * 100 : 0)
+        return (
+          <div className="mb-3 rounded-lg border border-border/70 bg-background/40 p-2.5">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="font-medium">Progres project</span>
+              <span className="tabular-nums text-muted-foreground">
+                {total > 0 ? `${done}/${total} selesai · ${pct}%` : 'Belum ada tugas'}
+              </span>
+            </div>
+            <div
+              className="mt-1.5 flex h-2 w-full overflow-hidden rounded-full bg-secondary"
+              role="progressbar"
+              aria-valuenow={pct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Progres hasil project tim"
+            >
+              <span className="bg-emerald-500 transition-[width]" style={{ width: `${seg(done)}%` }} />
+              <span className="bg-amber-500 transition-[width]" style={{ width: `${seg(review)}%` }} />
+              <span className="bg-sky-500 transition-[width]" style={{ width: `${seg(doing)}%` }} />
+              <span className="bg-muted-foreground/40 transition-[width]" style={{ width: `${seg(todo)}%` }} />
+            </div>
+            <div className="mt-1 flex flex-wrap gap-x-3 text-[10px] text-muted-foreground">
+              <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Selesai {done}</span>
+              <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-amber-500" /> Review {review}</span>
+              <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-sky-500" /> Dikerjakan {doing}</span>
+              <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-muted-foreground/40" /> Antre {todo}</span>
+            </div>
+          </div>
+        )
+      })()}
+
       <div className="mb-3 flex flex-wrap gap-1.5">
         {OPS_TABS.map((t) => (
           <button
