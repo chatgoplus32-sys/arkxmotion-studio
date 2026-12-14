@@ -318,6 +318,16 @@ export function ensureMaamTables(): void {
   if (!groupCols.some((c) => c.name === 'quota_pause_percent')) {
     db.exec('ALTER TABLE maam_groups ADD COLUMN quota_pause_percent INTEGER NOT NULL DEFAULT 0')
   }
+  // Rantai otomatis: run selesai + ada handoff → run lanjutan dibuat sendiri.
+  if (!groupCols.some((c) => c.name === 'auto_chain')) {
+    db.exec('ALTER TABLE maam_groups ADD COLUMN auto_chain INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!groupCols.some((c) => c.name === 'auto_chain_max')) {
+    db.exec('ALTER TABLE maam_groups ADD COLUMN auto_chain_max INTEGER NOT NULL DEFAULT 3')
+  }
+  if (!groupCols.some((c) => c.name === 'auto_chain_approval')) {
+    db.exec('ALTER TABLE maam_groups ADD COLUMN auto_chain_approval INTEGER NOT NULL DEFAULT 0')
+  }
 
   // Riwayat run: kolom ringkas untuk ditampilkan di UI (aditif).
   const runCols = db.prepare('PRAGMA table_info(maam_group_runs)').all() as { name: string }[]
@@ -331,6 +341,8 @@ export function ensureMaamTables(): void {
     // Ringkasan deterministik run (status · jumlah agen · karakter) untuk
     // riwayat: tidak memanggil model lagi, jadi tidak menambah biaya.
     ['summary', "TEXT NOT NULL DEFAULT ''"],
+    // Kedalaman rantai otomatis (0 = run biasa) untuk membatasi lanjutan.
+    ['chain_depth', 'INTEGER NOT NULL DEFAULT 0'],
   ] as const) {
     if (!runCols.some((c) => c.name === kolom)) db.exec(`ALTER TABLE maam_group_runs ADD COLUMN ${kolom} ${tipe}`)
   }

@@ -17,6 +17,10 @@ export interface MaamGroup {
   daily_run_limit?: number
   /** Jeda anggota bila kuota provider >= persen ini (0 = aturan akun/100%). */
   quota_pause_percent?: number
+  /** 1 = estafet yang selesai dengan handoff otomatis membuat run lanjutan. */
+  auto_chain?: number
+  auto_chain_max?: number
+  auto_chain_approval?: number
   members: number[]
   memberDetails?: { accountId: number; role: string; instructions: string }[]
 }
@@ -169,6 +173,9 @@ export async function createMaamGroup(input: {
   maxRunChars?: number
   dailyRunLimit?: number
   quotaPausePercent?: number
+  autoChain?: boolean
+  autoChainMax?: number
+  autoChainApproval?: boolean
 }): Promise<{ id: number }> {
   return request('/groups', { method: 'POST', body: JSON.stringify(input) })
 }
@@ -182,6 +189,9 @@ export async function updateMaamGroup(
     maxRunChars?: number
     dailyRunLimit?: number
     quotaPausePercent?: number
+    autoChain?: boolean
+    autoChainMax?: number
+    autoChainApproval?: boolean
     members?: { accountId: number; role?: string; instructions?: string }[]
   },
 ): Promise<void> {

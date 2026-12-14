@@ -398,6 +398,9 @@ router.post('/groups', async (req: AuthRequest, res: Response) => {
       maxRunChars: req.body?.maxRunChars !== undefined ? Number(req.body.maxRunChars) : undefined,
       dailyRunLimit: req.body?.dailyRunLimit !== undefined ? Number(req.body.dailyRunLimit) : undefined,
       quotaPausePercent: req.body?.quotaPausePercent !== undefined ? Number(req.body.quotaPausePercent) : undefined,
+      autoChain: req.body?.autoChain !== undefined ? !!req.body.autoChain : undefined,
+      autoChainMax: req.body?.autoChainMax !== undefined ? Number(req.body.autoChainMax) : undefined,
+      autoChainApproval: req.body?.autoChainApproval !== undefined ? !!req.body.autoChainApproval : undefined,
     })
     res.status(201).json(group)
   } catch (e) { fail(res, e) }
@@ -645,6 +648,9 @@ router.patch('/groups/:id', async (req: AuthRequest, res: Response) => {
       maxRunChars: req.body?.maxRunChars !== undefined ? Number(req.body.maxRunChars) : undefined,
       dailyRunLimit: req.body?.dailyRunLimit !== undefined ? Number(req.body.dailyRunLimit) : undefined,
       quotaPausePercent: req.body?.quotaPausePercent !== undefined ? Number(req.body.quotaPausePercent) : undefined,
+      autoChain: req.body?.autoChain !== undefined ? !!req.body.autoChain : undefined,
+      autoChainMax: req.body?.autoChainMax !== undefined ? Number(req.body.autoChainMax) : undefined,
+      autoChainApproval: req.body?.autoChainApproval !== undefined ? !!req.body.autoChainApproval : undefined,
       members: Array.isArray(req.body?.members)
         ? req.body.members.map((m: any) => ({
             accountId: Number(m.accountId),

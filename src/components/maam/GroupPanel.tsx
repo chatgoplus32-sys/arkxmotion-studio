@@ -184,6 +184,9 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [editMaxChars, setEditMaxChars] = useState(60000)
   const [editDailyLimit, setEditDailyLimit] = useState(0)
   const [editQuotaPause, setEditQuotaPause] = useState(0)
+  const [editAutoChain, setEditAutoChain] = useState(false)
+  const [editAutoChainMax, setEditAutoChainMax] = useState(3)
+  const [editAutoChainApproval, setEditAutoChainApproval] = useState(false)
   // Jadwal otomatis tim (karyawan AI bekerja sendiri).
   const [schedules, setSchedules] = useState<MaamSchedule[]>([])
   const [schPrompt, setSchPrompt] = useState('')
@@ -251,6 +254,9 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     setEditMaxChars(selectedGroup.max_run_chars ?? 60000)
     setEditDailyLimit(selectedGroup.daily_run_limit ?? 0)
     setEditQuotaPause(selectedGroup.quota_pause_percent ?? 0)
+    setEditAutoChain(!!selectedGroup.auto_chain)
+    setEditAutoChainMax(selectedGroup.auto_chain_max ?? 3)
+    setEditAutoChainApproval(!!selectedGroup.auto_chain_approval)
     setEditMembers(
       (selectedGroup.memberDetails?.length
         ? selectedGroup.memberDetails
@@ -299,6 +305,9 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         maxRunChars: Number(editMaxChars) || 0,
         dailyRunLimit: Number(editDailyLimit) || 0,
         quotaPausePercent: Number(editQuotaPause) || 0,
+        autoChain: editAutoChain,
+        autoChainMax: Number(editAutoChainMax) || 3,
+        autoChainApproval: editAutoChainApproval,
         members: editMembers.map((m) => ({
           accountId: m.accountId,
           role: m.role.trim().slice(0, 80),
@@ -738,6 +747,38 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
                 className="w-12 rounded border border-input bg-background px-1.5 py-0.5 text-xs"
               />
             </label>
+            <label className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs" title="Run estafet yang selesai dengan handoff otomatis membuat run lanjutan">
+              <input
+                type="checkbox"
+                checked={editAutoChain}
+                onChange={(e) => setEditAutoChain(e.target.checked)}
+              />
+              Rantai otomatis
+            </label>
+            {editAutoChain && (
+              <>
+                <label className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs">
+                  Maks lanjutan
+                  <input
+                    type="number"
+                    min={0}
+                    max={10}
+                    value={editAutoChainMax}
+                    onChange={(e) => setEditAutoChainMax(Number(e.target.value) || 0)}
+                    aria-label="Maks kedalaman rantai otomatis"
+                    className="w-12 rounded border border-input bg-background px-1.5 py-0.5 text-xs"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs" title="Lanjutan hanya dibuat sebagai tugas, menunggu owner menjalankannya">
+                  <input
+                    type="checkbox"
+                    checked={editAutoChainApproval}
+                    onChange={(e) => setEditAutoChainApproval(e.target.checked)}
+                  />
+                  Perlu approval
+                </label>
+              </>
+            )}
           </div>
           <div className="space-y-2">
             {editMembers.map((m) => {

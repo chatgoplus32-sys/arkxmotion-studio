@@ -23,6 +23,12 @@ export interface GroupRecord {
   daily_run_limit?: number
   /** Jeda anggota bila kuota provider >= persen ini (0 = aturan akun/100%). */
   quota_pause_percent?: number
+  /** 1 = run a2a yang selesai dengan handoff otomatis membuat run lanjutan. */
+  auto_chain?: number
+  /** Maks kedalaman rantai otomatis. */
+  auto_chain_max?: number
+  /** 1 = lanjutan hanya dibuat sebagai tugas, menunggu owner menjalankannya. */
+  auto_chain_approval?: number
   created_at: string
   updated_at: string
   members: number[]
@@ -70,10 +76,13 @@ export async function createMaamGroup(
     maxRunChars?: number
     dailyRunLimit?: number
     quotaPausePercent?: number
+    autoChain?: boolean
+    autoChainMax?: number
+    autoChainApproval?: boolean
   },
 ): Promise<{ id: number }> {
   const result = db.prepare(
-    `INSERT INTO maam_groups (user_id, name, workflow, max_relay_hops, max_run_chars, daily_run_limit, quota_pause_percent) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO maam_groups (user_id, name, workflow, max_relay_hops, max_run_chars, daily_run_limit, quota_pause_percent, auto_chain, auto_chain_max, auto_chain_approval) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     userId,
     String(input.name || 'Grup').slice(0, 100),
@@ -82,6 +91,9 @@ export async function createMaamGroup(
     clampMaxRunChars(input.maxRunChars),
     Math.max(0, Math.min(1000, Number(input.dailyRunLimit) || 0)),
     Math.max(0, Math.min(100, Number(input.quotaPausePercent) || 0)),
+    input.autoChain ? 1 : 0,
+    Math.max(0, Math.min(10, Number(input.autoChainMax) || 3)),
+    input.autoChainApproval ? 1 : 0,
   )
   const id = Number(result.lastInsertRowid)
   const insertMember = db.prepare(
@@ -138,6 +150,9 @@ export async function updateMaamGroup(
     maxRunChars?: number
     dailyRunLimit?: number
     quotaPausePercent?: number
+    autoChain?: boolean
+    autoChainMax?: number
+    autoChainApproval?: boolean
     members?: { accountId: number; role?: string; instructions?: string }[]
   },
 ): Promise<void> {
@@ -154,6 +169,9 @@ export async function updateMaamGroup(
   if (input.maxRunChars !== undefined) { sets.push('max_run_chars = ?'); values.push(clampMaxRunChars(input.maxRunChars)) }
   if (input.dailyRunLimit !== undefined) { sets.push('daily_run_limit = ?'); values.push(Math.max(0, Math.min(1000, Number(input.dailyRunLimit) || 0))) }
   if (input.quotaPausePercent !== undefined) { sets.push('quota_pause_percent = ?'); values.push(Math.max(0, Math.min(100, Number(input.quotaPausePercent) || 0))) }
+  if (input.autoChain !== undefined) { sets.push('auto_chain = ?'); values.push(input.autoChain ? 1 : 0) }
+  if (input.autoChainMax !== undefined) { sets.push('auto_chain_max = ?'); values.push(Math.max(0, Math.min(10, Number(input.autoChainMax) || 3))) }
+  if (input.autoChainApproval !== undefined) { sets.push('auto_chain_approval = ?'); values.push(input.autoChainApproval ? 1 : 0) }
 
   const memberList = input.members
     ? input.members

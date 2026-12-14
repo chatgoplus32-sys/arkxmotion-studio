@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import db from '../db.js'
 import { ensureMaamTables } from './maamDb.js'
-import { appendMaamMessage, groupMemoryForPrompt, memberMemoryForPrompt, type GroupRecord } from './maamGroups.js'
+import { appendMaamMessage, createGroupTask, groupMemoryForPrompt, memberMemoryForPrompt, type GroupRecord } from './maamGroups.js'
 import { groupFilesForPrompt } from './maamGroupFiles.js'
+import { createNotification } from './notifications.js'
 import { getMaamAccountRow, getMaamCredentials, maamAudit } from './maamAccounts.js'
 import { beritahuRunGrup } from './maamNotify.js'
 import { protocolFor as defaultProtocolFor, type MaamProtocol } from './maamProtocols/index.js'
@@ -34,6 +35,10 @@ export interface GroupRunOptions {
   runTimeoutMs?: number
   /** Tugas papan yang dijalankan run ini: statusnya diperbarui server. */
   taskId?: number
+  /** Kedalaman rantai otomatis (0 = run biasa); dibatasi auto_chain_max grup. */
+  chainDepth?: number
+  /** Untuk estafet: mulai dari anggota ini, bukan anggota pertama. */
+  mulaiDariAccountId?: number
 }
 
 function withAttachments(prompt: string, attachments?: { name: string; url: string }[]): string {
@@ -286,6 +291,32 @@ function mentionedByRole(
  *     koordinator (anggota pertama).
  * Setiap pilihan membawa `reason` yang ditampilkan di chat.
  */
+/**
+ * Penerima handoff yang EKSPLISIT: @nama/@peran, atau anggota dengan skor kata
+ * kunci tertinggi (>0). Berbeda dari routeMembers yang punya fallback "tim
+ * kecil panggil semua" — rantai otomatis tidak boleh lanjut hanya karena
+ * fallback itu, kalau tidak setiap run akan memicu run berikutnya tanpa akhir.
+ */
+export function handoffTarget(
+  prompt: string,
+  members: { account: MaamAccount; role: string; instructions: string }[],
+): { account: MaamAccount; role: string; instructions: string } | null {
+  if (members.length === 0) return null
+  const mentions = mentionedByRole(prompt, members)
+  if (mentions.length > 0) return mentions[0]
+  const words = new Set(prompt.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2))
+  let terbaik: { account: MaamAccount; role: string; instructions: string } | null = null
+  let skorTerbaik = 0
+  for (const m of members) {
+    const roleText = `${m.role} ${m.account.role}`.toLowerCase()
+    const haystack = expandRoleHaystack(roleText, `${roleText} ${m.instructions} ${m.account.instructions}`.toLowerCase())
+    let skor = 0
+    for (const w of words) if (haystack.includes(w)) skor++
+    if (skor > skorTerbaik) { skorTerbaik = skor; terbaik = m }
+  }
+  return terbaik
+}
+
 export function routeMembers(
   prompt: string,
   members: { account: MaamAccount; role: string; instructions: string }[],
@@ -531,9 +562,10 @@ export async function startGroupRun(
     } catch { /* status tugas best-effort, tidak menutupi hasil run */ }
   }
   // Riwayat run bisa dibaca kembali dari UI: workflow + cuplikan perintah.
+  const chainDepth = Math.max(0, Number(options.chainDepth) || 0)
   const runDbId = Number(db.prepare(
-    'INSERT INTO maam_group_runs (user_id, group_id, status, workflow, prompt_preview, task_id) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(userId, groupId, 'running', workflow, String(prompt || '').slice(0, 300), taskId).lastInsertRowid)
+    'INSERT INTO maam_group_runs (user_id, group_id, status, workflow, prompt_preview, task_id, chain_depth) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  ).run(userId, groupId, 'running', workflow, String(prompt || '').slice(0, 300), taskId, chainDepth).lastInsertRowid)
   const append = deps.appendMessage || appendMaamMessage
   const tenggat = Date.now() + (options.runTimeoutMs ?? RUN_TIMEOUT_MS)
   const cekTenggat = () => {
@@ -699,7 +731,8 @@ export async function startGroupRun(
           // Estafet dinamis: penerima berikut ditentukan dari jawaban agen
           // (@nama/@peran atau kata kunci tugas), fallback ke anggota berikut.
           let current = fullPrompt
-          let indeks = 0
+          let indeks = Math.max(0, members.findIndex((x) => x.account.id === options.mulaiDariAccountId))
+          let terakhir: { m: typeof members[number]; out: string } | null = null
           const batasHop = Math.min(maxHops, members.length)
           for (let hop = 0; hop < batasHop; hop++) {
             const awal = members[indeks]
@@ -711,6 +744,7 @@ export async function startGroupRun(
             if (!out) break
             catatKeluaran(out, m.account.id)
             await append(userId, groupId, m.account.id, 'agent', out)
+            terakhir = { m, out }
             const sisa = members.filter((x) => !dipakai.has(x.account.id))
             if (sisa.length === 0) break
             const pilih = routeMembers(out, sisa)[0]?.member
@@ -722,6 +756,52 @@ export async function startGroupRun(
             })
             indeks = members.indexOf(berikut)
             current = `${fullPrompt}\n\nKonteks sebelumnya dari ${m.account.alias}:\n${out}`
+          }
+
+          // ── Rantai otomatis penuh ──────────────────────────────────────
+          // Run estafet yang berakhir dengan permintaan ke bagian lain bisa
+          // melanjutkan sendiri: tugas lanjutan dibuat untuk agen tujuan lalu
+          // run baru dijalankan (atau menunggu approval). Dibatasi kedalaman,
+          // anggaran run harian, dan bisa dimatikan per tim.
+          if (terakhir && group.auto_chain) {
+            const maks = Math.max(0, Math.min(10, Number(group.auto_chain_max) || 3))
+            if (chainDepth < maks) {
+              const kandidat = members.filter((x) => x.account.id !== terakhir!.m.account.id)
+              // Hanya handoff eksplisit yang memicu rantai (bukan fallback router).
+              const target = handoffTarget(terakhir.out, kandidat)
+              if (target) {
+                const jabatan = target.role || target.account.role
+                const promptLanjutan =
+                  `Lanjutan otomatis dari ${terakhir.m.account.alias}${(terakhir.m.role || terakhir.m.account.role) ? ` (${terakhir.m.role || terakhir.m.account.role})` : ''}.\n` +
+                  `Tugas awal: ${String(prompt).slice(0, 1500)}\n\n` +
+                  `Hasil terakhir:\n${terakhir.out.slice(0, 5000)}\n\n` +
+                  `Kerjakan bagianmu${jabatan ? ` sebagai ${jabatan}` : ''}, lalu sebut @peran bila butuh bagian lain.`
+                const tugas = await createGroupTask(userId, groupId, {
+                  title: `Lanjutan: ${target.account.alias}`,
+                  detail: promptLanjutan.slice(0, 2000),
+                  assigneeAccountId: target.account.id,
+                  dependsOn: taskId,
+                })
+                if (group.auto_chain_approval) {
+                  createNotification({
+                    userId,
+                    type: 'info',
+                    title: `Lanjutan menunggu persetujuan: ${group.name}`,
+                    message: `Tugas #${tugas.id} untuk ${target.account.alias} siap dijalankan dari papan tugas.`,
+                    link: '/generate/multi-agent',
+                  })
+                  emit(runId, { type: 'status', text: `Auto-lanjut menunggu approval: tugas #${tugas.id} untuk ${target.account.alias}`, at: Date.now() })
+                } else {
+                  emit(runId, { type: 'status', text: `Auto-lanjut: ${target.account.alias}${jabatan ? ` (${jabatan})` : ''}`, at: Date.now() })
+                  void startGroupRun(userId, groupId, promptLanjutan, {
+                    deps,
+                    taskId: tugas.id,
+                    chainDepth: chainDepth + 1,
+                    mulaiDariAccountId: target.account.id,
+                  }).catch((err) => console.error('[maam] rantai otomatis gagal:', (err as Error)?.message || err))
+                }
+              }
+            }
           }
         } else {
           // Review: semua anggota menjawab berurutan, lalu best-of-N dipilih.
