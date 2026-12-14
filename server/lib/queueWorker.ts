@@ -67,6 +67,17 @@ const POLL_TIMEOUT_POSBOT_MS = 30_000
 const MAX_JOB_PER_TICK = 10
 /** 404 beruntun sebelum polling server dimatikan untuk job itu. */
 const MAX_POLL_MISSES = 3
+
+/**
+ * Umur maksimum job sebelum dianggap timeout. Generate katalog terlama
+ * puluhan menit; 24 jam berarti job itu tidak akan pernah selesai. Saat
+ * timeout, job ditandai failed lewat `terapkanTerminal` sehingga saldo
+ * member ikut dikembalikan (Nxbot/PSbot/Drghi/Studio).
+ */
+export const JOB_TIMEOUT_MS = (() => {
+  const n = Number(process.env.JOB_TIMEOUT_MS)
+  return Number.isFinite(n) && n >= 60 * 60 * 1000 ? Math.floor(n) : 24 * 60 * 60 * 1000
+})()
 /** Jeda antar job dalam satu tick supaya upstream tidak dihujani. */
 const ANTAR_JOB_MS = 300
 /** Bersihkan notifikasi lama maksimal 1x/jam. */
@@ -562,6 +573,31 @@ export function beritahuTransisiKlien(): number {
   return dibuat
 }
 
+/**
+ * Tutup job yang menggantung melewati batas waktu: tandai failed (transaksi
+ * `terapkanTerminal` sekaligus me-refund saldo yang terpotong) + notifikasi.
+ * Idempoten: job yang sudah failed/done tidak ikut.
+ */
+export function sweepTimedOutJobs(now = Date.now()): number {
+  const rows = db
+    .prepare(
+      `SELECT * FROM generation_job
+       WHERE status IN ('pending', 'processing') AND created_at < ?
+       ORDER BY created_at ASC LIMIT 50`,
+    )
+    .all(now - JOB_TIMEOUT_MS) as GenerationJobRow[]
+  let n = 0
+  for (const job of rows) {
+    try {
+      if (terapkanTerminal(job, 'failed', null, 'Timeout: job tidak selesai dalam batas waktu — saldo dikembalikan otomatis.')) n += 1
+    } catch (err) {
+      console.error('[queue-worker] gagal menutup job timeout', job.provider, job.job_id, (err as Error)?.message || err)
+    }
+  }
+  if (n > 0) console.warn(`[queue-worker] ${n} job melewati batas waktu -> failed + refund`)
+  return n
+}
+
 export interface TickRingkasan {
   dipoll: number
   selesai: number
@@ -590,6 +626,13 @@ export async function jalankanTickSekali(
     }
   } catch (err) {
     console.error('[queue-worker] prune notifikasi gagal:', (err as Error)?.message || err)
+  }
+
+  // Jalur 3: job yang menggantung melewati batas waktu.
+  try {
+    sweepTimedOutJobs()
+  } catch (err) {
+    console.error('[queue-worker] sweep timeout gagal:', (err as Error)?.message || err)
   }
 
   // Jalur 2: transisi yang dilaporkan klien.

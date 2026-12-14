@@ -27,9 +27,35 @@ import db from '../db.js'
 import { autoRefundUsage } from './autoRefund.js'
 import { masterKey, PROVIDER_SPECS, type ServerKeyProvider } from './providerMasterKey.js'
 import { rhPoolTokenById, rhTaskTokenId } from './runninghubPool.js'
+import { pollDirghiJob, pollNexabotJob, pollPosbotJob, pollUniverseAiJob, type PollHasil } from './queueWorker.js'
 
-/** Umur minimum tiket sebelum dianggap macet (24 jam). */
-export const STUCK_CHARGE_MAX_AGE_MS = 24 * 60 * 60 * 1000
+/** Umur minimum tiket sebelum diperiksa (2 jam = TTL tiket; generate normal sudah selesai). */
+export const STUCK_CHARGE_MAX_AGE_MS = (() => {
+  const n = Number(process.env.STUCK_CHARGE_MAX_AGE_MS)
+  return Number.isFinite(n) && n >= 60 * 60 * 1000 ? Math.floor(n) : 2 * 60 * 60 * 1000
+})()
+
+/**
+ * Batas keras: setelah ini job yang TIDAK terbukti selesai tetap direfund
+ * walau upstream masih bilang "running" atau tidak bisa dihubungi. Durasi
+ * generate terlama di katalog puluhan menit; 72 jam berarti job itu praktis
+ * mati dan member tidak boleh menunggu tanpa kepastian. Bisa diatur lewat env.
+ */
+export const STUCK_CHARGE_HARD_AGE_MS = (() => {
+  const n = Number(process.env.STUCK_CHARGE_HARD_AGE_MS)
+  return Number.isFinite(n) && n >= STUCK_CHARGE_MAX_AGE_MS ? Math.floor(n) : 72 * 60 * 60 * 1000
+})()
+
+/** Provider yang tiketnya disapu dari `provider_charge_ticket` (+ Nxbot terpisah). */
+export type SweepProvider =
+  | 'nexabot'
+  | 'seavi'
+  | 'posbot'
+  | 'runninghub'
+  | 'dirghi'
+  | 'universeai'
+  | 'sml'
+  | 'muller'
 
 const SEAVI_UPSTREAM = (process.env.SEAVI_BASE || 'https://api.seavilabs.site/v1').replace(/\/+$/, '')
 const RUNNINGHUB_BASE = 'https://www.runninghub.ai'
@@ -37,19 +63,19 @@ const RUNNINGHUB_BASE = 'https://www.runninghub.ai'
 export type UpstreamJobStatus = 'completed' | 'failed' | 'running' | 'unknown' | 'not-found'
 
 export interface StuckChargeCandidate {
-  provider: 'seavi' | 'runninghub'
+  provider: SweepProvider
   usageId: number
   userId: number
   maxJobs: number
   usedJobs: number
-  lastJobId: string
+  lastJobId: string | null
   updatedAt: number
 }
 
 export interface SweepSkipped {
   provider: string
   usageId: number
-  lastJobId: string
+  lastJobId: string | null
   reason: string
 }
 
@@ -65,6 +91,8 @@ type SweepDeps = {
   fetchImpl?: typeof fetch
   checkRunningHubTask?: (taskId: string) => Promise<UpstreamJobStatus>
   checkSeaviJob?: (jobId: string) => Promise<UpstreamJobStatus>
+  /** Pemeriksa generik per provider (dipakai test & provider baru). */
+  checkJob?: (provider: SweepProvider, jobId: string) => Promise<UpstreamJobStatus>
 }
 
 /**
@@ -74,25 +102,44 @@ type SweepDeps = {
 export function findStuckChargeCandidates(now = Date.now()): StuckChargeCandidate[] {
   const batas = now - STUCK_CHARGE_MAX_AGE_MS
   const out: StuckChargeCandidate[] = []
-  for (const provider of ['seavi', 'runninghub'] as const) {
+  const providerBertiket = ['seavi', 'posbot', 'runninghub', 'dirghi', 'universeai', 'sml', 'muller'] as const
+  for (const provider of providerBertiket) {
     const tabel = PROVIDER_SPECS[provider].usageTable
     const rows = db.prepare(`
       SELECT t.usage_id AS usageId, t.user_id AS userId, t.max_jobs AS maxJobs,
              t.used_jobs AS usedJobs, t.last_job_id AS lastJobId, t.updated_at AS updatedAt
       FROM provider_charge_ticket t
       JOIN ${tabel} u ON u.id = t.usage_id
-      WHERE t.provider = ? AND t.used_jobs > 0 AND t.last_job_id IS NOT NULL
+      WHERE t.provider = ? AND t.used_jobs > 0
         AND t.updated_at < ? AND u.status = 'used'
     `).all(provider, batas) as Array<{
       usageId: number
       userId: number
       maxJobs: number
       usedJobs: number
-      lastJobId: string
+      lastJobId: string | null
       updatedAt: number
     }>
     for (const r of rows) out.push({ provider, ...r })
   }
+
+  // ARKX Nxbot menyimpan tiketnya di tabel sendiri; satu tiket = satu job.
+  const nx = db.prepare(`
+    SELECT t.usage_id AS usageId, t.user_id AS userId, 1 AS maxJobs,
+           1 AS usedJobs, t.job_id AS lastJobId, t.updated_at AS updatedAt
+    FROM nexabot_charge_ticket t
+    JOIN nexabot_usage u ON u.id = t.usage_id
+    WHERE t.state IN ('consumed', 'reserved')
+      AND t.updated_at < ? AND u.status = 'used'
+  `).all(batas) as Array<{
+    usageId: number
+    userId: number
+    maxJobs: number
+    usedJobs: number
+    lastJobId: string | null
+    updatedAt: number
+  }>
+  for (const r of nx) out.push({ provider: 'nexabot', ...r })
   return out
 }
 
@@ -157,6 +204,80 @@ export async function checkSeaviJob(
   return 'unknown'
 }
 
+const MULLER_BASE = (process.env.MULLER_BASE || 'https://mullerai.id/api/open/v1').replace(/\/+$/, '')
+const SML_BASE = (process.env.SML_BASE || 'https://api.smlgen1.biz.id/sml-api/v1').replace(/\/+$/, '')
+
+/** Status teks upstream → keadaan yang bisa diputuskan (konservatif). */
+function dariStatusTeks(status: string): UpstreamJobStatus {
+  const t = status.trim().toLowerCase()
+  if (['completed', 'complete', 'success', 'succeeded', 'done', 'finished', 'ready'].includes(t)) return 'completed'
+  if (['failed', 'failure', 'error', 'cancelled', 'canceled', 'timeout', 'timed_out', 'expired'].includes(t)) return 'failed'
+  if (!t) return 'unknown'
+  if (['queued', 'running', 'pending', 'processing', 'starting', 'in_progress'].includes(t)) return 'running'
+  return 'unknown'
+}
+
+/** Status task ARKX Muller lewat kunci operator. */
+export async function checkMullerTask(taskId: string, fetchImpl: typeof fetch = fetch): Promise<UpstreamJobStatus> {
+  const kunci = masterKey('muller')
+  if (!kunci) return 'unknown'
+  try {
+    const res = await fetchImpl(`${MULLER_BASE}/tasks/${encodeURIComponent(taskId)}`, {
+      headers: { Authorization: `Bearer ${kunci}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(30000),
+    })
+    if (res.status === 404) return 'not-found'
+    if (!res.ok) return 'unknown'
+    const data: any = await res.json().catch(() => null)
+    return dariStatusTeks(String(data?.status ?? data?.data?.status ?? ''))
+  } catch {
+    return 'unknown'
+  }
+}
+
+/** Status job ARKX SML lewat kunci operator. */
+export async function checkSmlJob(jobId: string, fetchImpl: typeof fetch = fetch): Promise<UpstreamJobStatus> {
+  const kunci = masterKey('sml')
+  if (!kunci) return 'unknown'
+  try {
+    const res = await fetchImpl(`${SML_BASE}/status/${encodeURIComponent(jobId)}`, {
+      headers: { Authorization: `Bearer ${kunci}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(30000),
+    })
+    if (res.status === 404) return 'not-found'
+    if (!res.ok) return 'unknown'
+    const data: any = await res.json().catch(() => null)
+    return dariStatusTeks(String(data?.status ?? data?.data?.status ?? ''))
+  } catch {
+    return 'unknown'
+  }
+}
+
+/** Terjemahkan hasil poller queue ke status sweeper. */
+function dariPollHasil(h: PollHasil): UpstreamJobStatus {
+  switch (h.keadaan) {
+    case 'selesai': return 'completed'
+    case 'gagal': return 'failed'
+    case 'tidak-ditemukan': return 'not-found'
+    case 'berjalan': return 'running'
+    default: return 'unknown'
+  }
+}
+
+/** Pemeriksa bawaan per provider (dipakai bila test tidak menyuntik stub). */
+function checkerBawaan(provider: SweepProvider): (jobId: string) => Promise<UpstreamJobStatus> {
+  switch (provider) {
+    case 'seavi': return (id) => checkSeaviJob(id)
+    case 'runninghub': return (id) => checkRunningHubTask(id)
+    case 'posbot': return async (id) => dariPollHasil(await pollPosbotJob(id))
+    case 'dirghi': return async (id) => dariPollHasil(await pollDirghiJob(id))
+    case 'universeai': return async (id) => dariPollHasil(await pollUniverseAiJob(id))
+    case 'nexabot': return async (id) => dariPollHasil(await pollNexabotJob(id))
+    case 'muller': return (id) => checkMullerTask(id)
+    case 'sml': return (id) => checkSmlJob(id)
+  }
+}
+
 /** Satu putaran sweep: periksa kandidat macet, refund hanya yang pasti gagal. */
 export async function sweepStuckCharges(deps: SweepDeps = {}): Promise<SweepSummary> {
   const now = deps.now ?? Date.now()
@@ -174,16 +295,49 @@ export async function sweepStuckCharges(deps: SweepDeps = {}): Promise<SweepSumm
       console.log(`[stuck-charge] lewati ${c.provider} usage=${c.usageId} (multi-job, max_jobs=${c.maxJobs})`)
       continue
     }
-    const status = c.provider === 'runninghub' ? await checkRh(c.lastJobId) : await checkSeavi(c.lastJobId)
-    if (status === 'failed' || status === 'not-found') {
-      const spec = PROVIDER_SPECS[c.provider as ServerKeyProvider]
+    const umur = now - c.updatedAt
+    const batasKeras = umur >= STUCK_CHARGE_HARD_AGE_MS
+
+    // Tidak ada job id yang tercatat: submit tidak pernah dikonfirmasi.
+    // Jangan pernah refund cepat (bisa jadi job terbentuk tapi respons hilang);
+    // setelah batas keras, tidak ada bukti apa pun yang bisa dipelihara.
+    if (!c.lastJobId) {
+      if (!batasKeras) {
+        summary.skipped.push({ provider: c.provider, usageId: c.usageId, lastJobId: null, reason: 'tanpa-job-id' })
+        continue
+      }
+      const specTanpaJob = c.provider === 'nexabot'
+        ? { usageTable: 'nexabot_usage', balanceTable: 'nexabot_balance' }
+        : PROVIDER_SPECS[c.provider as ServerKeyProvider]
+      const hasilTanpaJob = autoRefundUsage(specTanpaJob.usageTable, specTanpaJob.balanceTable, c.usageId)
+      if (hasilTanpaJob.refunded) {
+        summary.refunded += 1
+        summary.refundedAmount += hasilTanpaJob.amount
+        console.warn(`[stuck-charge] refund ${c.provider} usage=${c.usageId} user=${c.userId} (tanpa job id, batas waktu keras) — ${hasilTanpaJob.amount} unit dikembalikan`)
+      } else {
+        summary.skipped.push({ provider: c.provider, usageId: c.usageId, lastJobId: null, reason: 'sudah-direfund' })
+      }
+      continue
+    }
+
+    const status = c.provider === 'runninghub'
+      ? await checkRh(c.lastJobId)
+      : c.provider === 'seavi'
+        ? await checkSeavi(c.lastJobId)
+        : deps.checkJob
+          ? await deps.checkJob(c.provider, c.lastJobId)
+          : await checkerBawaan(c.provider)(c.lastJobId)
+    if (status === 'failed' || status === 'not-found' || (batasKeras && status !== 'completed')) {
+      const spec = c.provider === 'nexabot'
+        ? { usageTable: 'nexabot_usage', balanceTable: 'nexabot_balance' }
+        : PROVIDER_SPECS[c.provider as ServerKeyProvider]
       const hasil = autoRefundUsage(spec.usageTable, spec.balanceTable, c.usageId)
       if (hasil.refunded) {
         summary.refunded += 1
         summary.refundedAmount += hasil.amount
         console.warn(
           `[stuck-charge] refund ${c.provider} usage=${c.usageId} user=${c.userId} ` +
-          `job=${c.lastJobId} (${status}) — ${hasil.amount} unit dikembalikan`,
+          `job=${c.lastJobId} (${status}${batasKeras && status !== 'failed' && status !== 'not-found' ? ', batas waktu keras' : ''}) — ${hasil.amount} unit dikembalikan`,
         )
       } else {
         summary.skipped.push({ provider: c.provider, usageId: c.usageId, lastJobId: c.lastJobId, reason: 'sudah-direfund' })
