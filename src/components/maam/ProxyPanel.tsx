@@ -17,7 +17,7 @@ import {
   type MaamStateAccount,
 } from '@/lib/maam'
 
-export function ProxyPanel({ accounts }: { accounts: MaamStateAccount[] }) {
+export function ProxyPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]; onRefresh?: () => void }) {
   const addToast = useToastStore((s) => s.addToast)
   const [pools, setPools] = useState<MaamProxyPool[]>([])
   const [nodes, setNodes] = useState<MaamProxyNode[]>([])
@@ -97,9 +97,17 @@ export function ProxyPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     if (!accountId) return
     try {
       await bindMaamAccountProxy(Number(accountId), poolId ? Number(poolId) : null)
-      addToast('Proxy akun diperbarui', 'success')
+      addToast(poolId ? 'Akun diarahkan ke pool proxy' : 'Binding proxy akun dilepas (direct)', 'success')
+      onRefresh?.()
     } catch (e) { addToast(e instanceof Error ? e.message : 'Gagal', 'error') }
   }
+
+  const akunTerpilih = accounts.find((a) => a.id === accountId)
+  const bindingSekarang = akunTerpilih?.vpn_profile_id
+    ? 'VPN WireGuard (tab VPN)'
+    : akunTerpilih?.proxy_pool_id
+      ? pools.find((p) => p.id === akunTerpilih.proxy_pool_id)?.name || `Pool #${akunTerpilih.proxy_pool_id}`
+      : 'direct (tanpa proxy)'
 
   return (
     <div className="space-y-4 rounded-xl border border-border bg-card/40 p-4">
@@ -125,7 +133,13 @@ export function ProxyPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           ))}
         </div>
       )}
-      <select value={poolId} onChange={(e) => setPoolId(e.target.value ? Number(e.target.value) : '')} className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm">
+      {pools.length === 0 && <div className="text-xs text-muted-foreground">Belum ada pool proxy. Buat pool dulu (atau pakai preset negara).</div>}
+      <select
+        value={poolId}
+        onChange={(e) => setPoolId(e.target.value ? Number(e.target.value) : '')}
+        aria-label="Pilih pool proxy"
+        className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+      >
         <option value="">Pilih pool…</option>
         {pools.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
@@ -169,12 +183,20 @@ export function ProxyPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           ))}
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
-        <select value={accountId} onChange={(e) => setAccountId(e.target.value ? Number(e.target.value) : '')} className="rounded-xl border border-input bg-background px-3 py-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          value={accountId}
+          onChange={(e) => setAccountId(e.target.value ? Number(e.target.value) : '')}
+          aria-label="Pilih akun untuk binding proxy"
+          className="rounded-xl border border-input bg-background px-3 py-2 text-sm"
+        >
           <option value="">Pilih akun…</option>
           {accounts.map((a) => <option key={a.id} value={a.id}>{a.alias}</option>)}
         </select>
-        <Button onClick={bind} disabled={!accountId}>Bind ke Pool</Button>
+        <Button onClick={bind} disabled={!accountId}>Simpan Binding (kosong = direct)</Button>
+        {akunTerpilih && (
+          <span className="text-[11px] text-muted-foreground">Sekarang: <b className="text-foreground">{bindingSekarang}</b></span>
+        )}
       </div>
     </div>
   )

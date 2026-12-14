@@ -130,7 +130,7 @@ export default function MultiAgentPage() {
             {tab === 'Chat' && <ChatPanel accounts={accounts} />}
             {tab === 'Grup' && <GroupPanel accounts={accounts} />}
             {tab === 'VPN' && <VpnPanel accounts={accounts} onRefresh={load} />}
-            {tab === 'Proxy' && <ProxyPanel accounts={accounts} />}
+            {tab === 'Proxy' && <ProxyPanel accounts={accounts} onRefresh={load} />}
             {tab === 'Sync' && <SyncPanel />}
           </div>
         </>

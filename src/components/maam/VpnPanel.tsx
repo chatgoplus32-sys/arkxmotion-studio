@@ -347,6 +347,7 @@ export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]
                     value={a.vpn_profile_id ?? ''}
                     onChange={(e) => bindVpnAkun(a, e.target.value ? Number(e.target.value) : null)}
                     disabled={busy}
+                    aria-label={`Pilih VPN untuk ${a.alias}`}
                     className="rounded-lg border border-input bg-background px-2 py-1.5 text-xs"
                   >
                     <option value="">VPN: tidak dipakai</option>
@@ -359,6 +360,7 @@ export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]
                     onChange={(e) => bind(a, e.target.value ? Number(e.target.value) : null)}
                     disabled={busy || !!a.vpn_profile_id}
                     title={a.vpn_profile_id ? 'Lepas VPN dulu untuk memakai proxy pool' : 'Proxy pool (dipakai bila VPN tidak aktif)'}
+                    aria-label={`Pilih pool proxy untuk ${a.alias}`}
                     className="rounded-lg border border-input bg-background px-2 py-1.5 text-xs"
                   >
                     <option value="">Proxy: direct</option>
@@ -384,7 +386,12 @@ export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]
         </div>
 
         <div className="mt-3 flex flex-wrap gap-2">
-          <select value={selectedPool} onChange={(e) => setSelectedPool(e.target.value ? Number(e.target.value) : '')} className="rounded-xl border border-input bg-background px-3 py-2 text-sm">
+          <select
+            value={selectedPool}
+            onChange={(e) => setSelectedPool(e.target.value ? Number(e.target.value) : '')}
+            aria-label="Pilih pool VPN"
+            className="rounded-xl border border-input bg-background px-3 py-2 text-sm"
+          >
             <option value="">Pilih pool…</option>
             {pools.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>

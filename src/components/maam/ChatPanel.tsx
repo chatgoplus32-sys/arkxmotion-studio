@@ -30,7 +30,7 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string; text?: string } | null>(null)
   const [attachments, setAttachments] = useState<MaamAttachmentRef[]>([])
 
-  const pickFiles = async (files: FileList | null) => {
+  const pickFiles = async (files: FileList | File[] | null) => {
     if (!files) return
     for (const file of Array.from(files)) {
       try {
@@ -58,13 +58,13 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     setLines((prev) => [...prev, `> ${text}`])
     try {
       const { runId } = await sendDirectMessage(targetAccountId, text, attachmentIds)
+      if (!snapshot) setPrompt('')
       await streamMaamRun(runId, (e) => {
         if (e.type === 'status' && e.text) setStatusText(e.text)
         if (e.type === 'text' && e.text) setLines((prev) => [...prev, e.text!])
         if (e.type === 'error' && e.text) setLines((prev) => [...prev, `Error: ${e.text}`])
         if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId, text: e.text })
       })
-      if (!snapshot) setPrompt('')
       setAttachments((prev) => prev.filter((a) => !attachmentIds.includes(a.id)))
       // Selaraskan dengan riwayat tersimpan (menutup celah event yang terlewat).
       try {
@@ -103,6 +103,11 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   return (
     <div className="space-y-3 rounded-xl border border-border bg-card/40 p-4">
       <div className="text-sm font-medium">Chat Langsung per Akun</div>
+      {accounts.length === 0 && (
+        <div className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">
+          Belum ada akun agent. Tambahkan dulu di tab Akun.
+        </div>
+      )}
       <select
         value={accountId}
         disabled={busy}
@@ -122,14 +127,28 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       <textarea
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
+        }}
         rows={3}
-        placeholder="Tulis pesan…"
-        className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+        placeholder="Tulis pesan… (Enter kirim, Shift+Enter baris baru)"
+        disabled={accounts.length === 0}
+        className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm disabled:opacity-50"
       />
       <div className="flex flex-wrap items-center gap-2">
         <label className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent">
           📎 Lampiran
-          <input type="file" multiple className="hidden" onChange={(e) => pickFiles(e.target.files)} />
+          <input
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              // Salin dulu lalu reset: file yang sama bisa dipilih ulang.
+              const files = Array.from(e.target.files || [])
+              e.target.value = ''
+              void pickFiles(files)
+            }}
+          />
         </label>
         {attachments.map((a) => (
           <span key={a.id} className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[11px]">
@@ -138,10 +157,10 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           </span>
         ))}
       </div>
-      {busy && statusText && (
+      {busy && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          <span className="truncate">{statusText}</span>
+          <span className="truncate">{statusText || 'Agen sedang bekerja…'}</span>
         </div>
       )}
       {queued && (
@@ -154,10 +173,18 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       {pendingApproval && (
         <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
           <span className="flex-1">Menunggu persetujuan{pendingApproval.text ? `: ${pendingApproval.text}` : ''} untuk melanjutkan.</span>
-          <Button size="sm" onClick={async () => { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'approve'); setPendingApproval(null) }}>
+          <Button size="sm" onClick={async () => {
+            try { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'approve') }
+            catch (e) { addToast(e instanceof Error ? e.message : 'Gagal menyetujui', 'error') }
+            setPendingApproval(null)
+          }}>
             Setujui
           </Button>
-          <Button size="sm" variant="outline" onClick={async () => { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'reject'); setPendingApproval(null) }}>
+          <Button size="sm" variant="outline" onClick={async () => {
+            try { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'reject') }
+            catch (e) { addToast(e instanceof Error ? e.message : 'Gagal menolak', 'error') }
+            setPendingApproval(null)
+          }}>
             Tolak
           </Button>
         </div>
