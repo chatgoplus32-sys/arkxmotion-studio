@@ -638,7 +638,7 @@ export async function startGroupRun(
         .map((x) => `- ${x.account.alias}: ${x.role || x.account.role || 'tanpa peran khusus'}`)
         .join('\n')
       const denganRoster = (akun: { alias: string }, teks: string) =>
-        `Tim kamu (sebut @nama atau @peran untuk mengoper tugas ke bagian lain):\n${roster}\nKamu: ${akun.alias}.\n\n${teks}`
+        `Tim kamu (sebut @nama atau @peran untuk mengoper tugas ke bagian lain, mis. "@design lanjutkan"):\n${roster}\nKamu: ${akun.alias}.\nBila bagianmu selesai dan ada bagian lain yang perlu lanjut, tulis di akhir jawabanmu: @peran tujuan.\n\n${teks}`
       if (workflow === 'route') {
         // Lewati akun yang jelas tidak bisa dipanggil (logout / kuota habis).
         // Bila SEMUA tidak layak, tetap coba semua agar tidak diam total.

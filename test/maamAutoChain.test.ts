@@ -149,3 +149,11 @@ test('default mati: tanpa auto_chain hanya satu run', async () => {
   await new Promise((r) => setTimeout(r, 200))
   assert.equal(jumlahRun(g.id), 1)
 })
+
+test('UI: satu klik membuat tim Muse estafet berantai + aturan estafet tersimpan', () => {
+  const ui = fs.readFileSync(new URL('../src/components/maam/GroupPanel.tsx', import.meta.url), 'utf8')
+  assert.ok(ui.includes("createMuseTeam('otomatis')"), 'tombol tim otomatis ada')
+  assert.ok(ui.includes("workflow: otomatis ? 'a2a_relay' : 'route'"), 'mode otomatis memakai estafet')
+  assert.ok(ui.includes('autoChain: true'), 'rantai otomatis langsung aktif')
+  assert.ok(ui.includes('Aturan estafet tim'), 'aturan estafet disimpan ke memori tim')
+})

@@ -3,6 +3,7 @@ import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
 import { ArrowLeft, ChevronDown, Clock3, Download, Loader2, Search, Sparkles, Trash2, User, Users, X, Zap } from 'lucide-react'
 import {
+  addMaamGroupMemory,
   createMaamGroup,
   createMaamSchedule,
   deleteMaamGroup,
@@ -204,17 +205,34 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
 
   const museAccounts = accounts.filter((a) => a.provider === 'muse')
 
-  const createMuseTeam = async () => {
+  const createMuseTeam = async (mode: 'route' | 'otomatis' = 'route') => {
+    const otomatis = mode === 'otomatis'
     try {
       const g = await createMaamGroup({
-        name: 'Tim Karyawan Muse',
+        name: otomatis ? 'Tim Karyawan Muse (Otomatis)' : 'Tim Karyawan Muse',
         members: museAccounts.map((a) => ({
           accountId: a.id,
           role: (museRoles[a.id]?.trim() || a.role?.trim() || 'Karyawan').slice(0, 80),
           instructions: (memberInstructions[a.id] ?? a.instructions ?? '').trim().slice(0, 2000) || undefined,
         })),
-        workflow: 'route',
+        workflow: otomatis ? 'a2a_relay' : 'route',
+        ...(otomatis ? {
+          maxRelayHops: Math.min(3, Math.max(1, museAccounts.length)),
+          autoChain: true,
+          autoChainMax: Math.min(10, Math.max(2, museAccounts.length)),
+          autoChainApproval: false,
+        } : {}),
       })
+      if (otomatis) {
+        // Aturan estafet ikut di setiap run lewat memori tim, supaya agen
+        // benar-benar mengoper ke bagian berikutnya saat selesai.
+        try {
+          await addMaamGroupMemory(
+            g.id,
+            'Aturan estafet tim: kerjakan bagianmu sesuai peran, lalu oper ke anggota berikutnya dengan menulis @peran di jawaban (mis. "@design lanjutkan"). Jangan berhenti selama masih ada bagian yang belum selesai.',
+          )
+        } catch { /* memori best-effort, grup tetap dibuat */ }
+      }
       // Simpan peran buatan sendiri ke akunnya agar tidak perlu diketik ulang
       // saat tim dibuat ulang. Kegagalan simpan peran tidak membatalkan grup.
       const roleSaveResults = await Promise.allSettled(
@@ -229,10 +247,12 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       addToast(
         failedRoleSaves > 0
           ? `Tim Muse dibuat, tetapi ${failedRoleSaves} peran akun gagal disimpan permanen`
-          : 'Tim Muse dibuat — tugas akan diarahkan per peran',
+          : otomatis
+            ? 'Tim Muse otomatis dibuat — agen bekerja berestafet sesuai peran'
+            : 'Tim Muse dibuat — tugas akan diarahkan per peran',
         failedRoleSaves > 0 ? 'error' : 'success',
       )
-      setWorkflow('route')
+      setWorkflow(otomatis ? 'a2a_relay' : 'route')
       setGroupId(g.id)
       load()
     } catch (e) {
@@ -655,9 +675,14 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
                 )
               })}
             </div>
-            <Button onClick={createMuseTeam} disabled={museAccounts.length === 0}>
-              Buat Grup Tim Muse (Route per Peran)
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={() => createMuseTeam('route')} disabled={museAccounts.length === 0}>
+                Buat Grup Tim Muse (Route per Peran)
+              </Button>
+              <Button variant="outline" onClick={() => createMuseTeam('otomatis')} disabled={museAccounts.length === 0}>
+                Buat Tim Otomatis (Estafet Berantai)
+              </Button>
+            </div>
           </>
         )}
           </>
