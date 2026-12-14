@@ -17,10 +17,23 @@ export interface GroupRecord {
   name: string
   workflow: MaamWorkflow
   max_relay_hops: number
+  /** Batas total karakter keluaran satu run (guard biaya); 0 = tanpa batas. */
+  max_run_chars?: number
   created_at: string
   updated_at: string
   members: number[]
   memberDetails: GroupMemberDetail[]
+}
+
+/**
+ * Batas karakter keluaran per run: 0 = tanpa batas, selain itu dijepit
+ * [5.000, 2.000.000]. Default 60.000 bila tidak diisi.
+ */
+export function clampMaxRunChars(value: unknown, fallback = 60000): number {
+  const n = Number(value)
+  if (!Number.isFinite(n) || n < 0) return fallback
+  if (n === 0) return 0
+  return Math.max(5000, Math.min(2_000_000, Math.round(n)))
 }
 
 function owned(userId: number, groupId: number): GroupRecord {
@@ -50,11 +63,18 @@ export async function createMaamGroup(
     members?: { accountId: number; role?: string; instructions?: string }[]
     workflow?: MaamWorkflow
     maxRelayHops?: number
+    maxRunChars?: number
   },
 ): Promise<{ id: number }> {
   const result = db.prepare(
-    `INSERT INTO maam_groups (user_id, name, workflow, max_relay_hops) VALUES (?, ?, ?, ?)`,
-  ).run(userId, String(input.name || 'Grup').slice(0, 100), input.workflow || 'parallel', input.maxRelayHops ?? 2)
+    `INSERT INTO maam_groups (user_id, name, workflow, max_relay_hops, max_run_chars) VALUES (?, ?, ?, ?, ?)`,
+  ).run(
+    userId,
+    String(input.name || 'Grup').slice(0, 100),
+    input.workflow || 'parallel',
+    input.maxRelayHops ?? 2,
+    clampMaxRunChars(input.maxRunChars),
+  )
   const id = Number(result.lastInsertRowid)
   const insertMember = db.prepare(
     'INSERT INTO maam_group_members (user_id, group_id, account_id, role, instructions) VALUES (?, ?, ?, ?, ?)',
@@ -107,6 +127,7 @@ export async function updateMaamGroup(
     name?: string
     workflow?: MaamWorkflow
     maxRelayHops?: number
+    maxRunChars?: number
     members?: { accountId: number; role?: string; instructions?: string }[]
   },
 ): Promise<void> {
@@ -120,6 +141,7 @@ export async function updateMaamGroup(
   }
   if (input.workflow !== undefined) { sets.push('workflow = ?'); values.push(input.workflow) }
   if (input.maxRelayHops !== undefined) { sets.push('max_relay_hops = ?'); values.push(Math.max(1, Math.min(3, Number(input.maxRelayHops) || 2))) }
+  if (input.maxRunChars !== undefined) { sets.push('max_run_chars = ?'); values.push(clampMaxRunChars(input.maxRunChars)) }
 
   const memberList = input.members
     ? input.members

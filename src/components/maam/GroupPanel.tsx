@@ -161,6 +161,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [editName, setEditName] = useState('')
   const [editWorkflow, setEditWorkflow] = useState<MaamGroup['workflow']>('route')
   const [editHops, setEditHops] = useState(2)
+  const [editMaxChars, setEditMaxChars] = useState(60000)
   const [editMembers, setEditMembers] = useState<{ accountId: number; role: string; instructions: string }[]>([])
   const [savingEdit, setSavingEdit] = useState(false)
   const [addAccountId, setAddAccountId] = useState<number | ''>('')
@@ -220,6 +221,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     setEditName(selectedGroup.name)
     setEditWorkflow(selectedGroup.workflow)
     setEditHops(selectedGroup.max_relay_hops)
+    setEditMaxChars(selectedGroup.max_run_chars ?? 60000)
     setEditMembers(
       (selectedGroup.memberDetails?.length
         ? selectedGroup.memberDetails
@@ -238,6 +240,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         name: editName.trim() || selectedGroup?.name,
         workflow: editWorkflow,
         maxRelayHops: editHops,
+        maxRunChars: Number(editMaxChars) || 0,
         members: editMembers.map((m) => ({
           accountId: m.accountId,
           role: m.role.trim().slice(0, 80),
@@ -611,6 +614,18 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
               <button type="button" aria-label="Kurangi hop" onClick={() => setEditHops((h) => Math.max(1, h - 1))} className="px-1">−</button>
               <button type="button" aria-label="Tambah hop" onClick={() => setEditHops((h) => Math.min(3, h + 1))} className="px-1">+</button>
             </span>
+            <label className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs">
+              Batas karakter/run
+              <input
+                type="number"
+                min={0}
+                step={5000}
+                value={editMaxChars}
+                onChange={(e) => setEditMaxChars(Number(e.target.value) || 0)}
+                aria-label="Batas karakter keluaran per run (0 = tanpa batas)"
+                className="w-24 rounded border border-input bg-background px-1.5 py-0.5 text-xs"
+              />
+            </label>
           </div>
           <div className="space-y-2">
             {editMembers.map((m) => {

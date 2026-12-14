@@ -271,6 +271,13 @@ export function ensureMaamTables(): void {
     db.exec("ALTER TABLE maam_group_members ADD COLUMN instructions TEXT NOT NULL DEFAULT ''")
   }
 
+  // Batas karakter keluaran per run (guard biaya/token). Default 60.000
+  // karakter (~15k token) cukup untuk satu putaran tim; admin bisa ubah per tim.
+  const groupCols = db.prepare('PRAGMA table_info(maam_groups)').all() as { name: string }[]
+  if (!groupCols.some((c) => c.name === 'max_run_chars')) {
+    db.exec('ALTER TABLE maam_groups ADD COLUMN max_run_chars INTEGER NOT NULL DEFAULT 60000')
+  }
+
   // Riwayat run: kolom ringkas untuk ditampilkan di UI (aditif).
   const runCols = db.prepare('PRAGMA table_info(maam_group_runs)').all() as { name: string }[]
   for (const [kolom, tipe] of [

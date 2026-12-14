@@ -225,27 +225,109 @@ function expandRoleHaystack(roleText: string, baseHaystack: string): string {
   return extra.length ? `${baseHaystack} ${extra.join(' ')}` : baseHaystack
 }
 
-function routeMembers(
+/** Maksimal anggota yang dipanggil satu perintah mode Route (guard biaya). */
+export const MAKS_ROUTE_ANGGOTA = 3
+
+export interface RoutePick {
+  member: { account: MaamAccount; role: string; instructions: string }
+  reason: string
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/** Anggota yang perannya disebut eksplisit lewat `@peran` (prioritas tertinggi). */
+function mentionedByRole(
   prompt: string,
   members: { account: MaamAccount; role: string; instructions: string }[],
 ): typeof members {
-  if (members.length === 0) return members
+  const p = prompt.toLowerCase()
+  if (!p.includes('@')) return []
+  return members.filter((m) => {
+    const role = `${m.role} ${m.account.role}`.trim().toLowerCase()
+    if (!role) return false
+    if (p.includes(`@${role}`)) return true
+    // `@frontend` cukup mencocokkan kata pertama peran "Frontend Engineer".
+    const tokens = role.split(/[^a-z0-9]+/).filter((t) => t.length > 2)
+    return tokens.some((t) => new RegExp(`@${escapeRegExp(t)}\\b`).test(p))
+  })
+}
+
+/**
+ * Pilih anggota untuk mode Route. Urutan keputusan:
+ *  1. `@peran` eksplisit → hanya peran itu (dibatasi MAKS_ROUTE_ANGGOTA).
+ *  2. Skor kata kunci peran/tugas/instruksi → urut skor tertinggi, lalu
+ *     diversifikasi provider (kalau ada provider lain) supaya satu provider
+ *     mati tidak mematikan seluruh tugas.
+ *  3. Tidak ada yang cocok → tim kecil dipanggil semua, tim besar cukup
+ *     koordinator (anggota pertama).
+ * Setiap pilihan membawa `reason` yang ditampilkan di chat.
+ */
+export function routeMembers(
+  prompt: string,
+  members: { account: MaamAccount; role: string; instructions: string }[],
+): RoutePick[] {
+  if (members.length === 0) return []
+
+  const mentions = mentionedByRole(prompt, members)
+  if (mentions.length > 0) {
+    return mentions.slice(0, MAKS_ROUTE_ANGGOTA).map((member) => ({ member, reason: 'disebut @peran' }))
+  }
+
   const words = new Set(prompt.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2))
   const scored = members
-    .map((m) => {
-      const roleText = `${m.role} ${m.account.role}`.toLowerCase()
-      const base = `${roleText} ${m.instructions} ${m.account.instructions}`.toLowerCase()
+    .map((member) => {
+      const roleText = `${member.role} ${member.account.role}`.toLowerCase()
+      const base = `${roleText} ${member.instructions} ${member.account.instructions}`.toLowerCase()
       const haystack = expandRoleHaystack(roleText, base)
-      let score = 0
-      for (const w of words) if (haystack.includes(w)) score++
-      return { m, score }
+      const matched: string[] = []
+      for (const w of words) if (haystack.includes(w)) matched.push(w)
+      return { member, score: matched.length, matched }
     })
     .filter((s) => s.score > 0)
-  if (scored.length > 0) return scored.map((s) => s.m)
-  // Tidak ada yang cocok: tim kecil (<=3) ditanya semua — fallback ke satu
-  // anggota pertama terasa seperti error/router rusak. Tim besar tetap
-  // hemat token dengan hanya memanggil koordinator (anggota pertama).
-  return members.length <= 3 ? members : [members[0]!]
+    .sort((a, b) => b.score - a.score)
+
+  if (scored.length > 0) {
+    // Diversifikasi provider: ambil skor tertinggi, lalu utamakan provider
+    // yang belum terpakai di pemilihan ini (bila ada).
+    const picked: typeof scored = []
+    const usedProviders = new Set<string>()
+    const rest = [...scored]
+    while (picked.length < MAKS_ROUTE_ANGGOTA && rest.length > 0) {
+      let idx = rest.findIndex((s) => !usedProviders.has(s.member.account.provider))
+      if (idx < 0) idx = 0
+      const [s] = rest.splice(idx, 1)
+      picked.push(s!)
+      usedProviders.add(s!.member.account.provider)
+    }
+    return picked.map((s) => ({
+      member: s.member,
+      reason: `cocok: ${s.matched.slice(0, 4).join(', ')}`,
+    }))
+  }
+
+  const fallback = members.length <= 3 ? members : [members[0]!]
+  return fallback.map((member) => ({ member, reason: 'tidak ada kata kunci cocok — fallback' }))
+}
+
+/**
+ * Alasan sebuah approval dianggap BERBAHAYA (auto-approve harus ditahan).
+ * Approval tanpa teks tidak dinyatakan berbahaya (perilaku lama), tetapi
+ * teks yang menyebut aksi destruktif/uang/produksi/kredensial selalu ditahan.
+ */
+export function dangerousApprovalReason(text?: string): string | null {
+  const t = String(text || '').toLowerCase()
+  if (!t.trim()) return null
+  const patterns: [RegExp, string][] = [
+    [/\b(hapus|delete|remove|drop|truncate|rm -rf|rm -r|format|wipe|destroy)\b/, 'menghapus data'],
+    [/\b(transfer|kirim uang|bayar|purchase|beli|top ?up|withdraw|tarik|refund)\b/, 'transaksi uang'],
+    [/\b(deploy|restart|reboot|shutdown|publish|push|merge|release|migrate|rollback)\b/, 'mengubah produksi'],
+    [/\b(password|reset password|revoke|rotate|secret|api key|token)\b/, 'kredensial'],
+    [/\b(kirim|send|email|post|tweet|broadcast|broadcast)\b/, 'mengirim ke pihak luar'],
+  ]
+  for (const [re, label] of patterns) if (re.test(t)) return label
+  return null
 }
 
 /**
@@ -271,6 +353,7 @@ async function memberTurn(
   runId: string,
   member?: { role: string; instructions: string },
   attachments?: OrchestratorAttachment[],
+  maxChars = 0,
 ): Promise<string> {
   prompt = memberPrompt(prompt, account, member)
   const protocol = (deps.protocolFor || defaultProtocolFor)(account.provider)
@@ -291,12 +374,23 @@ async function memberTurn(
         sawApproval = true
         // Auto-Approve per akun (default MATI): setujui seketika tanpa
         // menunggu owner, dan WAJIB meninggalkan jejak audit per akun.
+        // Guardrail: aksi berbahaya (hapus/uang/produksi/kredensial/kirim)
+        // TIDAK pernah di-auto-approve — tetap minta persetujuan manual.
         if (account.auto_approve) {
-          try { await protocol.resolveApproval(account, creds, approvalId, 'approve') } catch { /* upstream bisa menolak */ }
-          try { maamAudit(userId, account.id, 'approval.auto', '') } catch { /* audit best-effort */ }
-          lastDecision = 'approve'
-          emit(runId, tag({ type: 'status', text: 'Auto-approve aktif — permintaan disetujui otomatis', at: Date.now() }))
-          continue
+          const danger = dangerousApprovalReason(event.text)
+          if (!danger) {
+            try { await protocol.resolveApproval(account, creds, approvalId, 'approve') } catch { /* upstream bisa menolak */ }
+            try { maamAudit(userId, account.id, 'approval.auto', '') } catch { /* audit best-effort */ }
+            lastDecision = 'approve'
+            emit(runId, tag({ type: 'status', text: 'Auto-approve aktif — permintaan disetujui otomatis', at: Date.now() }))
+            continue
+          }
+          try { maamAudit(userId, account.id, 'approval.auto_blocked', '') } catch { /* audit best-effort */ }
+          emit(runId, tag({
+            type: 'status',
+            text: `Auto-approve DITAHAN: aksi berisiko (${danger}) butuh persetujuan manual`,
+            at: Date.now(),
+          }))
         }
         // Daftarkan approval SEBELUM emit agar resolve dari subscriber tidak race.
         // Tunggu keputusan DI DALAM loop: generator provider tetap hidup
@@ -323,7 +417,13 @@ async function memberTurn(
       }
       // `done` dari adapter menandai satu member, bukan akhir run — jangan diteruskan.
       if (event.type !== 'done') emit(runId, tag(event))
-      if (event.type === 'text' && event.text) text += event.text
+      if (event.type === 'text' && event.text) {
+        text += event.text
+        // Guard biaya: hentikan turn yang melewati sisa anggaran run.
+        if (maxChars > 0 && text.length > maxChars) {
+          throw new Error(`Batas keluaran run tercapai (${maxChars.toLocaleString('id-ID')} karakter) — naikkan batas di Edit Tim bila perlu.`)
+        }
+      }
     }
     if (!sawApproval) return text
     // Generator provider berakhir setelah approval (tidak bisa resume
@@ -359,6 +459,17 @@ export async function startGroupRun(
   }
   const turnTerbatas = (janji: Promise<string>) => denganBatasWaktu(janji, Math.max(0, tenggat - Date.now()))
 
+  // Anggaran keluaran per run (guard biaya/token). 0 = tanpa batas.
+  const maxRunChars = Math.max(0, Number(group.max_run_chars ?? 60000) || 0)
+  let charsUsed = 0
+  const sisaAnggaran = () => (maxRunChars > 0 ? Math.max(0, maxRunChars - charsUsed) : 0)
+  const catatKeluaran = (out: string) => {
+    charsUsed += out.length
+    if (maxRunChars > 0 && charsUsed > maxRunChars) {
+      throw new Error(`Batas keluaran run tercapai (${maxRunChars.toLocaleString('id-ID')} karakter) — naikkan batas di Edit Tim bila perlu.`)
+    }
+  }
+
   // Memori tim otomatis ikut sebagai konteks agen (bukan diketik ulang),
   // tetapi chat tetap menyimpan perintah asli owner agar mudah dibaca.
   const memoriTim = groupMemoryForPrompt(userId, groupId)
@@ -380,19 +491,43 @@ export async function startGroupRun(
         // Bila SEMUA tidak layak, tetap coba semua agar tidak diam total.
         const sehat = members.filter((m) => !memberUnusableReason(m.account))
         const pool = sehat.length > 0 ? sehat : members
-        for (const m of routeMembers(prompt, pool)) {
+        const picks = routeMembers(prompt, pool)
+        for (const pick of picks) {
+          const m = pick.member
           cekTenggat()
           emit(runId, {
             type: 'status',
             accountId: m.account.id,
             alias: m.account.alias,
             provider: m.account.provider,
-            text: m.role ? `Dipilih untuk peran: ${m.role}` : 'Dipilih oleh router',
+            text: `${m.role ? `Dipilih untuk peran: ${m.role}` : 'Dipilih oleh router'} (${pick.reason})`,
             at: Date.now(),
           })
-          const out = await turnTerbatas(memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments))
-          cekTenggat()
-          if (out) await append(userId, groupId, m.account.id, 'agent', out)
+          try {
+            const out = await turnTerbatas(memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments, sisaAnggaran()))
+            cekTenggat()
+            if (out) { catatKeluaran(out); await append(userId, groupId, m.account.id, 'agent', out) }
+          } catch (e) {
+            // Batas anggaran bukan kegagalan provider: fallback tidak menolong.
+            if (e instanceof Error && e.message.startsWith('Batas keluaran')) throw e
+            // Diversifikasi provider: satu akun gagal, tugas diambil anggota
+            // sehat lain yang belum dipilih pada perintah ini.
+            const cadangan = pool.find(
+              (x) => x.account.id !== m.account.id && !picks.some((p) => p.member.account.id === x.account.id),
+            )
+            if (!cadangan) throw e
+            emit(runId, {
+              type: 'status',
+              accountId: cadangan.account.id,
+              alias: cadangan.account.alias,
+              provider: cadangan.account.provider,
+              text: `Fallback dari ${m.account.alias} yang gagal (${e instanceof Error ? e.message.slice(0, 80) : 'error'})`,
+              at: Date.now(),
+            })
+            const out = await turnTerbatas(memberTurn(userId, cadangan.account, fullPrompt, deps, runId, cadangan, options.attachments, sisaAnggaran()))
+            cekTenggat()
+            if (out) { catatKeluaran(out); await append(userId, groupId, cadangan.account.id, 'agent', out) }
+          }
         }
       } else if (workflow === 'parallel') {
         // Batch MAKS_PARALLEL_ANGGOTA — grup besar tidak lagi menembaki
@@ -400,9 +535,9 @@ export async function startGroupRun(
         for (let i = 0; i < members.length; i += MAKS_PARALLEL_ANGGOTA) {
           cekTenggat()
           await Promise.all(members.slice(i, i + MAKS_PARALLEL_ANGGOTA).map(async (m) => {
-            const out = await turnTerbatas(memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments))
+            const out = await turnTerbatas(memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments, sisaAnggaran()))
             cekTenggat()
-            if (out) await append(userId, groupId, m.account.id, 'agent', out)
+            if (out) { catatKeluaran(out); await append(userId, groupId, m.account.id, 'agent', out) }
           }))
         }
       } else {
@@ -410,9 +545,10 @@ export async function startGroupRun(
         const count = workflow === 'a2a_relay' ? Math.min(maxHops, members.length) : members.length
         for (let i = 0; i < count; i++) {
           cekTenggat()
-          const out = await turnTerbatas(memberTurn(userId, members[i]!.account, current, deps, runId, members[i], options.attachments))
+          const out = await turnTerbatas(memberTurn(userId, members[i]!.account, current, deps, runId, members[i], options.attachments, sisaAnggaran()))
           cekTenggat()
           if (out) {
+            catatKeluaran(out)
             await append(userId, groupId, members[i]!.account.id, 'agent', out)
             current = `${fullPrompt}\n\nKonteks sebelumnya:\n${out}`
           }

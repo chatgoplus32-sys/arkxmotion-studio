@@ -386,6 +386,7 @@ router.post('/groups', async (req: AuthRequest, res: Response) => {
         : undefined,
       workflow: req.body?.workflow,
       maxRelayHops: req.body?.maxRelayHops ? Number(req.body.maxRelayHops) : undefined,
+      maxRunChars: req.body?.maxRunChars !== undefined ? Number(req.body.maxRunChars) : undefined,
     })
     res.status(201).json(group)
   } catch (e) { fail(res, e) }
@@ -536,6 +537,7 @@ router.patch('/groups/:id', async (req: AuthRequest, res: Response) => {
       name: req.body?.name !== undefined ? String(req.body.name) : undefined,
       workflow: req.body?.workflow,
       maxRelayHops: req.body?.maxRelayHops !== undefined ? Number(req.body.maxRelayHops) : undefined,
+      maxRunChars: req.body?.maxRunChars !== undefined ? Number(req.body.maxRunChars) : undefined,
       members: Array.isArray(req.body?.members)
         ? req.body.members.map((m: any) => ({
             accountId: Number(m.accountId),

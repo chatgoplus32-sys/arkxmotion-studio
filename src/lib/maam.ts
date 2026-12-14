@@ -11,6 +11,8 @@ export interface MaamGroup {
   name: string
   workflow: 'parallel' | 'review' | 'a2a_relay' | 'route'
   max_relay_hops: number
+  /** Batas total karakter keluaran satu run (0 = tanpa batas). */
+  max_run_chars?: number
   members: number[]
   memberDetails?: { accountId: number; role: string; instructions: string }[]
 }
@@ -152,6 +154,7 @@ export async function createMaamGroup(input: {
   members?: { accountId: number; role?: string; instructions?: string }[]
   workflow?: MaamGroup['workflow']
   maxRelayHops?: number
+  maxRunChars?: number
 }): Promise<{ id: number }> {
   return request('/groups', { method: 'POST', body: JSON.stringify(input) })
 }
@@ -162,6 +165,7 @@ export async function updateMaamGroup(
     name?: string
     workflow?: MaamGroup['workflow']
     maxRelayHops?: number
+    maxRunChars?: number
     members?: { accountId: number; role?: string; instructions?: string }[]
   },
 ): Promise<void> {

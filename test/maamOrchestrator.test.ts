@@ -16,7 +16,7 @@ const db = (await import('../server/db.ts')).default
 const { ensureMaamTables } = await import('../server/lib/maamDb.ts')
 const { createMaamAccount } = await import('../server/lib/maamAccounts.ts')
 const { appendMaamMessage, addGroupMemory, createMaamGroup, listMaamGroupMessages } = await import('../server/lib/maamGroups.ts')
-const { startGroupRun, subscribeRun, resolveMaamApproval } = await import('../server/lib/maamOrchestrator.ts')
+const { startGroupRun, subscribeRun, resolveMaamApproval, routeMembers, dangerousApprovalReason } = await import('../server/lib/maamOrchestrator.ts')
 
 after(() => {
   db.close()
@@ -372,6 +372,142 @@ test('auto-approve per akun menyetujui otomatis dan tercatat di audit log', asyn
   assert.equal(sendCount, 2, 'ronde berikutnya tetap berjalan')
   const audit = db.prepare("SELECT COUNT(*) AS n FROM maam_audit_log WHERE account_id = ? AND action = 'approval.auto'").get(a1.id) as { n: number }
   assert.ok(audit.n >= 1, 'setiap auto-approve meninggalkan jejak audit')
+})
+
+test('route: @peran diprioritaskan, alasan dicantumkan, jumlah dibatasi', () => {
+  const mk = (id: number, provider: MaamProvider, role: string) => ({
+    account: { id, provider, role: '', instructions: '' } as any,
+    role,
+    instructions: '',
+  })
+  const tim = [
+    mk(1, 'hark', 'Frontend Engineer'),
+    mk(2, 'cue', 'Backend Engineer'),
+    mk(3, 'muse', 'Frontend Engineer'),
+    mk(4, 'dot', 'DevOps / Release & Support'),
+    mk(5, 'xiaodou', 'QA Tester'),
+  ]
+  const picks = routeMembers('@frontend buat halaman login', tim)
+  assert.equal(picks.length, 2, 'hanya peran yang disebut')
+  assert.ok(picks.every((p) => p.member.role.includes('Frontend')))
+  assert.ok(picks.every((p) => p.reason === 'disebut @peran'))
+
+  const umum = routeMembers('deploy server produksi', tim)
+  assert.ok(umum.length <= 3, 'route dibatasi maksimal 3 anggota')
+  assert.match(umum[0]!.reason, /cocok:|fallback/)
+})
+
+test('dangerousApprovalReason: aksi destruktif/uang/produksi/kredensial ditahan', () => {
+  assert.equal(dangerousApprovalReason('hapus semua data'), 'menghapus data')
+  assert.equal(dangerousApprovalReason('transfer dana ke rekening'), 'transaksi uang')
+  assert.equal(dangerousApprovalReason('deploy ke produksi'), 'mengubah produksi')
+  assert.equal(dangerousApprovalReason('reset password admin'), 'kredensial')
+  assert.equal(dangerousApprovalReason('tulis ringkasan laporan'), null)
+  assert.equal(dangerousApprovalReason(''), null)
+})
+
+test('route fallback ke anggota sehat lain saat provider gagal', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'Gagal' })
+  const a2 = await createMaamAccount(1, { provider: 'cue', alias: 'Cadangan' })
+  const g = await createMaamGroup(1, {
+    name: 'GFallback',
+    members: [
+      { accountId: a1.id, role: 'Frontend Engineer' },
+      { accountId: a2.id, role: 'Backend Engineer' },
+    ],
+    workflow: 'route',
+  })
+  const called: string[] = []
+  const deps: OrchestratorDeps = {
+    protocolFor: (provider: MaamProvider) => ({
+      async status() { return { auth: 'authenticated' as const } },
+      async *send() {
+        called.push(provider)
+        if (provider === 'hark') throw new Error('provider hark down')
+        yield { type: 'text' as const, text: `output-${provider}`, at: Date.now() }
+        yield { type: 'done' as const, at: Date.now() }
+      },
+      async resolveApproval() {},
+      async logout() {},
+    }),
+    getCredentials: async () => ({}),
+    appendMessage: async () => 1,
+  }
+  const { runId } = await startGroupRun(1, g.id, 'frontend ui react', { deps })
+  await waitDone(runId)
+  assert.deepEqual(called, ['hark', 'cue'], 'gagal di hark lalu fallback ke cue')
+})
+
+test('batas keluaran run menghentikan agen boros & tercatat di riwayat', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'Boros' })
+  const g = await createMaamGroup(1, { name: 'GBudget', memberAccountIds: [a1.id], workflow: 'parallel', maxRunChars: 5000 })
+  const deps: OrchestratorDeps = {
+    protocolFor: () => ({
+      async status() { return { auth: 'authenticated' as const } },
+      async *send() {
+        yield { type: 'text' as const, text: 'x'.repeat(6000), at: Date.now() }
+        yield { type: 'done' as const, at: Date.now() }
+      },
+      async resolveApproval() {},
+      async logout() {},
+    }),
+    getCredentials: async () => ({}),
+    appendMessage: async () => 1,
+  }
+  const events: MaamEvent[] = []
+  const { runId } = await startGroupRun(1, g.id, 'tulis panjang', { deps })
+  await new Promise<void>((resolve) => {
+    const off = subscribeRun(runId, (e: MaamEvent) => {
+      events.push(e)
+      if (e.type === 'done') { off(); resolve() }
+    })
+  })
+  assert.ok(events.some((e) => e.type === 'error' && /Batas keluaran/.test(String(e.text))))
+  const run = db.prepare('SELECT status, error FROM maam_group_runs WHERE group_id = ? ORDER BY id DESC LIMIT 1').get(g.id) as any
+  assert.equal(run.status, 'error')
+  assert.match(run.error, /Batas keluaran/)
+})
+
+test('auto-approve menahan aksi berbahaya sampai owner menyetujui manual', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'Danger' })
+  db.prepare('UPDATE maam_accounts SET auto_approve = 1 WHERE id = ?').run(a1.id)
+  const g = await createMaamGroup(1, { name: 'GDanger', memberAccountIds: [a1.id], workflow: 'parallel' })
+  const resolved: string[] = []
+  let sendCount = 0
+  const deps: OrchestratorDeps = {
+    protocolFor: () => ({
+      async status() { return { auth: 'authenticated' as const } },
+      async *send() {
+        sendCount++
+        if (sendCount === 1) {
+          yield { type: 'approval' as const, approvalId: 'ap-danger', text: 'hapus semua data produksi', at: Date.now() }
+          return
+        }
+        yield { type: 'text' as const, text: 'lanjut', at: Date.now() }
+        yield { type: 'done' as const, at: Date.now() }
+      },
+      async resolveApproval(_a: any, _b: any, id: string, decision: string) { resolved.push(`${id}:${decision}`) },
+      async logout() {},
+    }),
+    getCredentials: async () => ({}),
+    appendMessage: async () => 1,
+  }
+  const { runId } = await startGroupRun(1, g.id, 'kerjakan sesuatu', { deps })
+  await new Promise<void>((resolve) => {
+    const off = subscribeRun(runId, (e: MaamEvent) => {
+      if (e.type === 'approval') { off(); resolve() }
+    }, 1)
+  })
+  await new Promise((r) => setTimeout(r, 150))
+  assert.deepEqual(resolved, [], 'aksi berbahaya TIDAK dijawab otomatis')
+  const blocked = db.prepare("SELECT COUNT(*) AS n FROM maam_audit_log WHERE account_id = ? AND action = 'approval.auto_blocked'").get(a1.id) as { n: number }
+  assert.ok(blocked.n >= 1, 'penahanan auto-approve tercatat')
+  await resolveMaamApproval(1, runId, 'ap-danger', 'reject')
+  await Promise.race([
+    waitDone(runId),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('run menggantung setelah approval manual')), 3000)),
+  ])
+  assert.deepEqual(resolved, ['ap-danger:reject'], 'keputusan owner yang diteruskan')
 })
 
 test('a2a relay never exceeds maxRelayHops', async () => {
