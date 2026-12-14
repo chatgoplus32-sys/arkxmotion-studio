@@ -13,6 +13,7 @@ import {
   streamMaamRun,
   uploadMaamAttachment,
   updateMaamAccountRole,
+  updateMaamGroup,
   type MaamAttachmentRef,
   type MaamGroup,
   type MaamGroupMessage,
@@ -36,9 +37,31 @@ const PROVIDER_LABELS: Record<string, string> = {
 }
 
 const ROLE_PRESETS = [
-  'Koordinator', 'Peneliti', 'Penulis', 'Programmer', 'Frontend Developer', 'Backend Developer',
-  'UI/UX Designer', 'Reviewer', 'QA Tester', 'Penerjemah', 'Analis Data', 'Desainer',
+  'Koordinator / Tech Lead', 'Product & UX Analyst', 'Frontend Engineer', 'Backend Engineer',
+  'DevOps / Release & Support', 'QA Tester', 'Reviewer', 'Peneliti', 'Penulis', 'Penerjemah',
+  'Analis Data', 'Desainer', 'Koordinator', 'Programmer', 'Frontend Developer', 'Backend Developer', 'UI/UX Designer',
 ]
+
+/**
+ * Template instruksi tetap per peran: dipilih saat peran dipakai, lalu BOLEH
+ * diedit per anggota. Ini job desc bawaan "karyawan AI", bukan aturan kaku.
+ */
+const ROLE_INSTRUCTIONS: Record<string, string> = {
+  'Koordinator / Tech Lead':
+    'Pecah tugas owner jadi sub-tugas jelas, tentukan siapa pelaksana tiap bagian, jaga konsistensi keputusan arsitektur, dan rangkum hasil akhir. Jangan mengerjakan detail teknis yang sudah bisa dikerjakan anggota lain; fokus pada koordinasi, prioritas, dan keputusan akhir.',
+  'Product & UX Analyst':
+    'Gali kebutuhan pengguna, tulis kriteria penerimaan (acceptance criteria), identifikasi risiko UX, dan usulkan alur/UI yang sederhana. Sertakan prioritas (must/should/nice) dan alasan berbasis data atau prinsip desain, bukan selera.',
+  'Frontend Engineer':
+    'Implementasikan UI sesuai kriteria penerimaan: komponen kecil dan reusable, aksesibel (semantik, keyboard, label ARIA), responsif mobile-first, dan tanpa dependency baru bila tidak perlu. Sertakan potongan kode lengkap dan jelaskan file yang berubah.',
+  'Backend Engineer':
+    'Implementasikan API/data layer dengan validasi input, otorisasi per user, transaksi DB yang atomik, dan penanganan error yang jelas. Jangan pernah mengekspos secret ke respons/log. Sertakan kode lengkap, migrasi aditif, dan cara verifikasi.',
+  'DevOps / Release & Support':
+    'Siapkan langkah build, deploy, verifikasi pasca-deploy, dan rollback. Utamakan perubahan aditif, cek kesehatan endpoint setelah rilis, dan dokumentasikan perintah yang aman dijalankan. Jangan merestart atau mengubah konfigurasi produksi tanpa bukti dan persetujuan.',
+  'QA Tester':
+    'Susun kasus uji dari kriteria penerimaan (happy path + tepi + regresi), jalankan, dan laporkan hasilnya sebagai bukti: perintah, keluaran, status lulus/gagal. Laporkan kegagalan dengan langkah reproduksi, bukan opini.',
+  Reviewer:
+    'Tinjau hasil kerja orang lain dari sudut kebenaran, keamanan, kesederhanaan, dan kelengkapan. Beri temuan berprioritas (blocker/mayor/minor) dengan bukti kode/baris dan perbaikan konkret. Jangan memuji berlebihan; fokus pada yang harus berubah.',
+}
 
 interface ChatMsg {
   key: string
@@ -133,7 +156,15 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       }
     }
   }
+  // Edit tim yang sudah ada (nama, workflow, hop, anggota, peran, instruksi).
+  const [editName, setEditName] = useState('')
+  const [editWorkflow, setEditWorkflow] = useState<MaamGroup['workflow']>('route')
+  const [editHops, setEditHops] = useState(2)
+  const [editMembers, setEditMembers] = useState<{ accountId: number; role: string; instructions: string }[]>([])
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [addAccountId, setAddAccountId] = useState<number | ''>('')
   const [museRoles, setMuseRoles] = useState<Record<number, string>>({})
+  const [memberInstructions, setMemberInstructions] = useState<Record<number, string>>({})
   const [rolePickerAccountId, setRolePickerAccountId] = useState<number | null>(null)
   const [customRoleDrafts, setCustomRoleDrafts] = useState<Record<number, string>>({})
 
@@ -146,7 +177,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         members: museAccounts.map((a) => ({
           accountId: a.id,
           role: (museRoles[a.id]?.trim() || a.role?.trim() || 'Karyawan').slice(0, 80),
-          instructions: a.instructions || undefined,
+          instructions: (memberInstructions[a.id] ?? a.instructions ?? '').trim().slice(0, 2000) || undefined,
         })),
         workflow: 'route',
       })
@@ -181,6 +212,45 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   useEffect(() => { load() }, [])
 
   const selectedGroup = groups.find((g) => g.id === groupId)
+
+  // Muat isi editor dari grup terpilih (termasuk setelah daftar dimuat ulang).
+  useEffect(() => {
+    if (!selectedGroup) return
+    setEditName(selectedGroup.name)
+    setEditWorkflow(selectedGroup.workflow)
+    setEditHops(selectedGroup.max_relay_hops)
+    setEditMembers(
+      (selectedGroup.memberDetails?.length
+        ? selectedGroup.memberDetails
+        : selectedGroup.members.map((id) => ({ accountId: id, role: '', instructions: '' }))
+      ).map((m) => ({ accountId: m.accountId, role: m.role || '', instructions: m.instructions || '' })),
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedGroup?.id, groups])
+
+  const simpanEditTim = async () => {
+    if (!groupId || savingEdit) return
+    if (editMembers.length === 0) { addToast('Tim harus punya minimal satu anggota', 'error'); return }
+    setSavingEdit(true)
+    try {
+      await updateMaamGroup(Number(groupId), {
+        name: editName.trim() || selectedGroup?.name,
+        workflow: editWorkflow,
+        maxRelayHops: editHops,
+        members: editMembers.map((m) => ({
+          accountId: m.accountId,
+          role: m.role.trim().slice(0, 80),
+          instructions: m.instructions.trim().slice(0, 2000),
+        })),
+      })
+      addToast('Tim diperbarui', 'success')
+      await load()
+    } catch (e) {
+      addToast(e instanceof Error ? e.message : 'Gagal menyimpan tim', 'error')
+    } finally {
+      setSavingEdit(false)
+    }
+  }
   const memberAccounts = (selectedGroup?.members ?? [])
     .map((id) => accounts.find((a) => a.id === id))
     .filter((a): a is MaamStateAccount => Boolean(a))
@@ -394,6 +464,16 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
                     ...prev,
                     [a.id]: draft ?? (role && !ROLE_PRESETS.includes(role.trim()) ? role : ''),
                   }))
+                  // Isi otomatis job desc dari template peran, TANPA menimpa
+                  // instruksi yang sudah diketik sendiri (hanya kosong/template lama).
+                  const tpl = ROLE_INSTRUCTIONS[role.trim()]
+                  if (tpl) {
+                    setMemberInstructions((prev) => {
+                      const cur = (prev[a.id] ?? a.instructions ?? '').trim()
+                      const isOldTemplate = Object.values(ROLE_INSTRUCTIONS).includes(cur)
+                      return !cur || isOldTemplate ? { ...prev, [a.id]: tpl } : prev
+                    })
+                  }
                 }
                 return (
                   <div key={a.id} className="space-y-2 rounded-xl border border-border bg-background/60 p-3 text-xs">
@@ -411,9 +491,15 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
                         <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${pickerOpen ? 'rotate-180' : ''}`} />
                       </button>
                     </div>
-                    <div className="truncate text-muted-foreground">
-                      {a.instructions?.slice(0, 80) || 'Tanpa instruksi tetap'}
-                    </div>
+                    <textarea
+                      value={memberInstructions[a.id] ?? a.instructions ?? ''}
+                      onChange={(e) => setMemberInstructions((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                      rows={2}
+                      maxLength={2000}
+                      placeholder={ROLE_INSTRUCTIONS[currentRole] || 'Instruksi tetap anggota ini (opsional)…'}
+                      aria-label={`Instruksi tetap ${a.alias}`}
+                      className="w-full resize-none rounded-lg border border-input bg-background px-2.5 py-2 text-[11px] text-foreground placeholder:text-muted-foreground"
+                    />
                     {pickerOpen && (
                       <div className="space-y-2">
                         <div className="flex flex-wrap gap-1.5">
@@ -491,6 +577,114 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         </div>
         <Button onClick={create} disabled={members.length === 0}>Buat Grup</Button>
       </div>
+
+      {/* Edit tim yang sudah dibuat: anggota, peran, dan job desc-nya. */}
+      {groupId && selectedGroup && (
+        <div className="space-y-3 rounded-xl border border-border bg-card/40 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-sm font-medium">Edit Tim · {selectedGroup.name}</div>
+            <Badge variant="outline">{editMembers.length} anggota</Badge>
+          </div>
+          <input
+            value={editName}
+            onChange={(e) => setEditName(e.target.value)}
+            placeholder="Nama tim"
+            aria-label="Nama tim"
+            className="w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+          />
+          <div className="flex flex-wrap gap-1.5">
+            {WORKFLOWS.map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                onClick={() => setEditWorkflow(w.id)}
+                className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                  editWorkflow === w.id ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground hover:bg-accent'
+                }`}
+              >
+                {w.label}
+              </button>
+            ))}
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-2.5 py-0.5 text-xs">
+              Maks hop {editHops}
+              <button type="button" aria-label="Kurangi hop" onClick={() => setEditHops((h) => Math.max(1, h - 1))} className="px-1">−</button>
+              <button type="button" aria-label="Tambah hop" onClick={() => setEditHops((h) => Math.min(3, h + 1))} className="px-1">+</button>
+            </span>
+          </div>
+          <div className="space-y-2">
+            {editMembers.map((m) => {
+              const acct = accounts.find((a) => a.id === m.accountId)
+              const tpl = ROLE_INSTRUCTIONS[m.role.trim()]
+              return (
+                <div key={m.accountId} className="space-y-2 rounded-lg border border-border p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-xs font-medium">{acct?.alias || `Akun #${m.accountId}`}</span>
+                    <button
+                      type="button"
+                      onClick={() => setEditMembers((prev) => prev.filter((x) => x.accountId !== m.accountId))}
+                      className="text-[11px] text-red-500 hover:underline"
+                    >
+                      Keluarkan
+                    </button>
+                  </div>
+                  <input
+                    value={m.role}
+                    onChange={(e) => setEditMembers((prev) => prev.map((x) => x.accountId === m.accountId ? { ...x, role: e.target.value } : x))}
+                    placeholder="Peran (mis. Frontend Engineer)"
+                    aria-label={`Peran ${acct?.alias || m.accountId}`}
+                    className="w-full rounded-lg border border-input bg-background px-2.5 py-1.5 text-xs"
+                  />
+                  <textarea
+                    value={m.instructions}
+                    onChange={(e) => setEditMembers((prev) => prev.map((x) => x.accountId === m.accountId ? { ...x, instructions: e.target.value } : x))}
+                    rows={2}
+                    maxLength={2000}
+                    placeholder="Instruksi tetap anggota ini…"
+                    aria-label={`Instruksi ${acct?.alias || m.accountId}`}
+                    className="w-full resize-none rounded-lg border border-input bg-background px-2.5 py-1.5 text-[11px]"
+                  />
+                  {tpl && m.instructions.trim() !== tpl && (
+                    <button
+                      type="button"
+                      onClick={() => setEditMembers((prev) => prev.map((x) => x.accountId === m.accountId ? { ...x, instructions: tpl } : x))}
+                      className="text-[11px] text-primary hover:underline"
+                    >
+                      Pakai template instruksi untuk peran ini
+                    </button>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={addAccountId}
+              onChange={(e) => setAddAccountId(e.target.value ? Number(e.target.value) : '')}
+              aria-label="Pilih akun untuk ditambahkan"
+              className="rounded-xl border border-input bg-background px-3 py-2 text-sm"
+            >
+              <option value="">Tambah anggota…</option>
+              {accounts.filter((a) => !editMembers.some((m) => m.accountId === a.id)).map((a) => (
+                <option key={a.id} value={a.id}>{a.alias}</option>
+              ))}
+            </select>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={addAccountId === ''}
+              onClick={() => {
+                if (addAccountId === '') return
+                setEditMembers((prev) => [...prev, { accountId: Number(addAccountId), role: '', instructions: '' }])
+                setAddAccountId('')
+              }}
+            >
+              Tambah
+            </Button>
+            <span className="flex-1" />
+            <Button onClick={simpanEditTim} loading={savingEdit}>Simpan Tim</Button>
+          </div>
+        </div>
+      )}
 
       <div className="overflow-hidden rounded-xl border border-border bg-card/40">
         {/* Header chat ala MAAM: kembali, nama grup, jumlah anggota, cari, ekspor */}

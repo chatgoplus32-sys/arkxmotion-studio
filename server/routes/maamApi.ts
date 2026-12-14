@@ -14,7 +14,7 @@ import type { MuseQuotaDetail } from '../lib/maamMuseQuota.js'
 import { dotPkce, exchangeDotCode } from '../lib/maamProtocols/dot.js'
 import { protocolFor } from '../lib/maamProtocols/index.js'
 import { getMaamAccountRow, getMaamCredentials } from '../lib/maamAccounts.js'
-import { createMaamGroup, deleteMaamGroup, listMaamDirectMessages, listMaamGroupMessages, listMaamGroups, updateMaamWorkflow } from '../lib/maamGroups.js'
+import { createMaamGroup, deleteMaamGroup, listMaamDirectMessages, listMaamGroupMessages, listMaamGroups, updateMaamGroup, updateMaamWorkflow } from '../lib/maamGroups.js'
 import { resolveMaamApproval, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
 import {
   dispatcherForAccount,
@@ -376,6 +376,28 @@ router.delete('/groups/:id', async (req: AuthRequest, res: Response) => {
     await deleteMaamGroup(userId(req), Number(req.params.id))
     res.json({ ok: true })
   } catch (e) { fail(res, e) }
+})
+
+// Edit grup: nama/workflow/hop/anggota (peran + instruksi tetap per anggota).
+router.patch('/groups/:id', async (req: AuthRequest, res: Response) => {
+  try {
+    await updateMaamGroup(userId(req), Number(req.params.id), {
+      name: req.body?.name !== undefined ? String(req.body.name) : undefined,
+      workflow: req.body?.workflow,
+      maxRelayHops: req.body?.maxRelayHops !== undefined ? Number(req.body.maxRelayHops) : undefined,
+      members: Array.isArray(req.body?.members)
+        ? req.body.members.map((m: any) => ({
+            accountId: Number(m.accountId),
+            role: m.role ? String(m.role).slice(0, 80) : '',
+            instructions: m.instructions ? String(m.instructions).slice(0, 2000) : '',
+          }))
+        : undefined,
+    })
+    res.json({ ok: true })
+  } catch (e) {
+    if (e instanceof Error && e.message !== 'not found') return res.status(400).json({ error: e.message.slice(0, 200) })
+    fail(res, e)
+  }
 })
 
 router.patch('/groups/:id/workflow', async (req: AuthRequest, res: Response) => {

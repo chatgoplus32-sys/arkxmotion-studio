@@ -65,6 +65,38 @@ test('review mode feeds prior output to next member', async () => {
   assert.match(received[1]!, /output-hark/)
 })
 
+test('route melewati akun logout/kuota habis dan menjelaskan alasan pemilihan', async () => {
+  const sehat = await createMaamAccount(1, { provider: 'hark', alias: 'Sehat', role: 'Programmer' })
+  const logout = await createMaamAccount(1, { provider: 'cue', alias: 'Logout', role: 'Programmer' })
+  const penuh = await createMaamAccount(1, { provider: 'dot', alias: 'KuotaHabis', role: 'Programmer' })
+  db.prepare("UPDATE maam_accounts SET auth_state = 'logged_out' WHERE id = ?").run(logout.id)
+  db.prepare('UPDATE maam_accounts SET quota_detail = ? WHERE id = ?')
+    .run(JSON.stringify({ plan_label: 'Pro', plan_used_percent: 100 }), penuh.id)
+
+  const g = await createMaamGroup(1, {
+    name: 'RouteSehat',
+    members: [
+      { accountId: logout.id, role: 'Programmer' },
+      { accountId: penuh.id, role: 'Programmer' },
+      { accountId: sehat.id, role: 'Programmer' },
+    ],
+    workflow: 'route',
+  })
+  const received: string[] = []
+  const events: MaamEvent[] = []
+  const { runId } = await startGroupRun(1, g.id, 'tulis kode react', { deps: fakeDeps(received) })
+  await new Promise<void>((resolve) => {
+    const off = subscribeRun(runId, (e: MaamEvent) => {
+      events.push(e)
+      if (e.type === 'done') { off(); resolve() }
+    })
+  })
+  assert.equal(received.length, 1, 'hanya akun sehat yang dipanggil')
+  const status = events.find((e) => e.type === 'status' && e.accountId === sehat.id)
+  assert.ok(status, 'status pemilihan dikirim')
+  assert.match(String(status!.text), /Dipilih untuk peran: Programmer/)
+})
+
 test('event stream membawa atribusi agen (accountId/alias/provider)', async () => {
   const a1 = await createMaamAccount(1, { provider: 'hark', alias: 'HarkTag' })
   const g = await createMaamGroup(1, { name: 'GT', memberAccountIds: [a1.id], workflow: 'parallel' })

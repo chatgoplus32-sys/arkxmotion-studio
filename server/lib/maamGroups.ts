@@ -95,6 +95,53 @@ export async function updateMaamWorkflow(
 }
 
 /**
+ * Edit grup yang sudah dibuat: nama, workflow, maks hop, dan/atau susunan
+ * anggota (peran + instruksi tetap per anggota). Bila `members` dikirim,
+ * daftar anggota DIGANTI utuh di dalam transaksi yang sama dengan update grup
+ * — tidak pernah setengah jadi. Riwayat pesan tidak disentuh.
+ */
+export async function updateMaamGroup(
+  userId: number,
+  groupId: number,
+  input: {
+    name?: string
+    workflow?: MaamWorkflow
+    maxRelayHops?: number
+    members?: { accountId: number; role?: string; instructions?: string }[]
+  },
+): Promise<void> {
+  owned(userId, groupId)
+  const sets: string[] = []
+  const values: unknown[] = []
+  if (input.name !== undefined) {
+    const name = String(input.name).trim().slice(0, 100)
+    if (!name) throw new Error('Nama grup tidak boleh kosong')
+    sets.push('name = ?'); values.push(name)
+  }
+  if (input.workflow !== undefined) { sets.push('workflow = ?'); values.push(input.workflow) }
+  if (input.maxRelayHops !== undefined) { sets.push('max_relay_hops = ?'); values.push(Math.max(1, Math.min(3, Number(input.maxRelayHops) || 2))) }
+
+  const memberList = input.members
+    ? input.members
+        .map((m) => ({ accountId: Number(m.accountId), role: String(m.role || '').slice(0, 80), instructions: String(m.instructions || '').slice(0, 2000) }))
+        .filter((m) => Number.isInteger(m.accountId) && m.accountId > 0)
+    : undefined
+  if (memberList && memberList.length === 0) throw new Error('Grup harus punya minimal satu anggota')
+
+  db.transaction(() => {
+    if (sets.length > 0) {
+      db.prepare(`UPDATE maam_groups SET ${sets.join(', ')}, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?`)
+        .run(...values, groupId, userId)
+    }
+    if (memberList) {
+      db.prepare('DELETE FROM maam_group_members WHERE group_id = ? AND user_id = ?').run(groupId, userId)
+      const ins = db.prepare('INSERT INTO maam_group_members (user_id, group_id, account_id, role, instructions) VALUES (?, ?, ?, ?, ?)')
+      for (const m of memberList) ins.run(userId, groupId, m.accountId, m.role, m.instructions)
+    }
+  })()
+}
+
+/**
  * Riwayat chat langsung ke satu akun (group_id NULL, account_id terisi di
  * kedua peran agar bisa difilter per akun).
  */

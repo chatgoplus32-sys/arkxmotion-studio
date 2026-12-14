@@ -17,6 +17,7 @@ const {
   listMaamDirectMessages,
   listMaamGroupMessages,
   listMaamGroups,
+  updateMaamGroup,
   updateMaamWorkflow,
   appendMaamMessage,
 } = await import('../server/lib/maamGroups.ts')
@@ -44,6 +45,45 @@ test('group CRUD is per-user', async () => {
   assert.equal(updated.workflow, 'review')
   assert.equal(updated.max_relay_hops, 2)
   await appendMaamMessage(1, g.id, null, 'user', 'halo')
+})
+
+test('updateMaamGroup: nama, workflow, hop, dan susunan anggota+peran+instruksi', async () => {
+  const a1 = await createMaamAccount(1, { provider: 'muse', alias: 'EditA' })
+  const a2 = await createMaamAccount(1, { provider: 'muse', alias: 'EditB' })
+  const g = await createMaamGroup(1, {
+    name: 'Tim Lama',
+    members: [{ accountId: a1.id, role: 'Frontend' }],
+    workflow: 'parallel',
+  })
+
+  await updateMaamGroup(1, g.id, {
+    name: 'Tim Baru',
+    workflow: 'route',
+    maxRelayHops: 3,
+    members: [
+      { accountId: a2.id, role: 'Backend Engineer', instructions: 'fokus API & DB' },
+      { accountId: a1.id, role: 'Frontend Engineer', instructions: 'fokus UI' },
+    ],
+  })
+
+  const grp = (await listMaamGroups(1)).find((x) => x.id === g.id)!
+  assert.equal(grp.name, 'Tim Baru')
+  assert.equal(grp.workflow, 'route')
+  assert.equal(grp.max_relay_hops, 3)
+  assert.deepEqual(grp.members, [a2.id, a1.id])
+  assert.deepEqual(grp.memberDetails, [
+    { accountId: a2.id, role: 'Backend Engineer', instructions: 'fokus API & DB' },
+    { accountId: a1.id, role: 'Frontend Engineer', instructions: 'fokus UI' },
+  ])
+
+  // Isolasi user & validasi: user lain 404, anggota kosong ditolak.
+  await assert.rejects(() => updateMaamGroup(2, g.id, { name: 'x' }), /not found/)
+  await assert.rejects(() => updateMaamGroup(1, g.id, { members: [] }), /minimal satu anggota/)
+  await assert.rejects(() => updateMaamGroup(1, g.id, { name: '   ' }), /tidak boleh kosong/)
+
+  // Riwayat chat tidak tersentuh oleh edit tim.
+  await appendMaamMessage(1, g.id, null, 'user', 'pesan lama tetap ada')
+  assert.equal((await listMaamGroupMessages(1, g.id)).length, 1)
 })
 
 test('listMaamDirectMessages: riwayat chat langsung per akun, user lain ditolak', async () => {

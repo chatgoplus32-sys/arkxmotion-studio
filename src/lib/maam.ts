@@ -154,6 +154,18 @@ export async function createMaamGroup(input: {
   return request('/groups', { method: 'POST', body: JSON.stringify(input) })
 }
 
+export async function updateMaamGroup(
+  groupId: number,
+  input: {
+    name?: string
+    workflow?: MaamGroup['workflow']
+    maxRelayHops?: number
+    members?: { accountId: number; role?: string; instructions?: string }[]
+  },
+): Promise<void> {
+  await request(`/groups/${groupId}`, { method: 'PATCH', body: JSON.stringify(input) })
+}
+
 export interface MaamAttachmentRef {
   id: number
   name: string

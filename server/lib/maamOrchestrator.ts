@@ -248,6 +248,21 @@ function routeMembers(
   return members.length <= 3 ? members : [members[0]!]
 }
 
+/**
+ * Kelayakan anggota untuk dipanggil router berdasarkan data yang SUDAH ada:
+ * sesi yang logout dan kuota yang sudah 100% terpakai dilewati. Status
+ * 'unknown' tetap dipertimbangkan (akun baru belum pernah diuji). Tidak ada
+ * tebakan angka kuota palsu.
+ */
+function memberUnusableReason(account: MaamAccount): string | null {
+  if (account.status_auth === 'logged_out') return 'sesi akun sudah logout'
+  try {
+    const q = account.quota_json ? JSON.parse(account.quota_json) : null
+    if (q && typeof q.plan_used_percent === 'number' && q.plan_used_percent >= 100) return 'kuota akun habis'
+  } catch { /* quota_detail rusak -> anggap layak */ }
+  return null
+}
+
 async function memberTurn(
   userId: number,
   account: MaamAccount,
@@ -346,8 +361,20 @@ export async function startGroupRun(
         ? allMembers.filter((m) => m.account.id === options.targetAccountId)
         : allMembers
       if (workflow === 'route') {
-        for (const m of routeMembers(prompt, members)) {
+        // Lewati akun yang jelas tidak bisa dipanggil (logout / kuota habis).
+        // Bila SEMUA tidak layak, tetap coba semua agar tidak diam total.
+        const sehat = members.filter((m) => !memberUnusableReason(m.account))
+        const pool = sehat.length > 0 ? sehat : members
+        for (const m of routeMembers(prompt, pool)) {
           cekTenggat()
+          emit(runId, {
+            type: 'status',
+            accountId: m.account.id,
+            alias: m.account.alias,
+            provider: m.account.provider,
+            text: m.role ? `Dipilih untuk peran: ${m.role}` : 'Dipilih oleh router',
+            at: Date.now(),
+          })
           const out = await turnTerbatas(memberTurn(userId, m.account, fullPrompt, deps, runId, m, options.attachments))
           cekTenggat()
           if (out) await append(userId, groupId, m.account.id, 'agent', out)
