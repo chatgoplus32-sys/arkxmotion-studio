@@ -28,6 +28,8 @@ import { autoRefundUsage } from './autoRefund.js'
 import { masterKey, PROVIDER_SPECS, type ServerKeyProvider } from './providerMasterKey.js'
 import { rhPoolTokenById, rhTaskTokenId } from './runninghubPool.js'
 import { pollDirghiJob, pollNexabotJob, pollPosbotJob, pollUniverseAiJob, type PollHasil } from './queueWorker.js'
+import { kieBodyCode, kiePoolCandidates, kiePoolTokenById, kieTaskTokenId } from './kiePool.js'
+import { kieTaskState } from './kieStatus.js'
 
 /** Umur minimum tiket sebelum diperiksa (2 jam = TTL tiket; generate normal sudah selesai). */
 export const STUCK_CHARGE_MAX_AGE_MS = (() => {
@@ -56,6 +58,7 @@ export type SweepProvider =
   | 'universeai'
   | 'sml'
   | 'muller'
+  | 'kie'
 
 const SEAVI_UPSTREAM = (process.env.SEAVI_BASE || 'https://api.seavilabs.site/v1').replace(/\/+$/, '')
 const RUNNINGHUB_BASE = 'https://www.runninghub.ai'
@@ -102,7 +105,7 @@ type SweepDeps = {
 export function findStuckChargeCandidates(now = Date.now()): StuckChargeCandidate[] {
   const batas = now - STUCK_CHARGE_MAX_AGE_MS
   const out: StuckChargeCandidate[] = []
-  const providerBertiket = ['seavi', 'posbot', 'runninghub', 'dirghi', 'universeai', 'sml', 'muller'] as const
+  const providerBertiket = ['seavi', 'posbot', 'runninghub', 'dirghi', 'universeai', 'sml', 'muller', 'kie'] as const
   for (const provider of providerBertiket) {
     const tabel = PROVIDER_SPECS[provider].usageTable
     const rows = db.prepare(`
@@ -253,6 +256,30 @@ export async function checkSmlJob(jobId: string, fetchImpl: typeof fetch = fetch
   }
 }
 
+const KIE_BASE = 'https://api.kie.ai/api/v1'
+
+/** Status task Kie AI lewat token pool pembuat task (afinitas DB) atau kandidat pertama. */
+export async function checkKieTask(taskId: string, fetchImpl: typeof fetch = fetch): Promise<UpstreamJobStatus> {
+  const tokenId = kieTaskTokenId(taskId)
+  const cand = (tokenId !== null ? kiePoolTokenById(tokenId, { allowUnusable: true }) : null) ?? kiePoolCandidates()[0] ?? null
+  if (!cand) return 'unknown'
+  try {
+    const res = await fetchImpl(`${KIE_BASE}/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`, {
+      headers: { Authorization: `Bearer ${cand.token}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(30000),
+    })
+    if (res.status === 404) return 'not-found'
+    if (!res.ok) return 'unknown'
+    const data: any = await res.json().catch(() => null)
+    const code = kieBodyCode(data)
+    if (code === 404) return 'not-found'
+    if (code !== null && code !== 200) return 'unknown'
+    return kieTaskState(data)
+  } catch {
+    return 'unknown'
+  }
+}
+
 /** Terjemahkan hasil poller queue ke status sweeper. */
 function dariPollHasil(h: PollHasil): UpstreamJobStatus {
   switch (h.keadaan) {
@@ -275,6 +302,7 @@ function checkerBawaan(provider: SweepProvider): (jobId: string) => Promise<Upst
     case 'nexabot': return async (id) => dariPollHasil(await pollNexabotJob(id))
     case 'muller': return (id) => checkMullerTask(id)
     case 'sml': return (id) => checkSmlJob(id)
+    case 'kie': return (id) => checkKieTask(id)
   }
 }
 

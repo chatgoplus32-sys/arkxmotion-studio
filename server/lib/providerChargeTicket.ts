@@ -1,5 +1,6 @@
 import db from '../db.js'
 import { PROVIDER_SPECS, type ServerKeyProvider } from './providerMasterKey.js'
+import { autoRefundUsage, type AutoRefundHasil } from './autoRefund.js'
 
 /**
  * Tiket pembayaran untuk jalur kunci server ARKX SV labs.
@@ -119,4 +120,17 @@ export function noteChargeTicketJob(provider: ServerKeyProvider, usageId: number
   } catch (error) {
     console.error(`[provider-ticket] gagal mencatat job ${provider}:`, error)
   }
+}
+
+/**
+ * Job yang tercatat di tiket ini sudah gagal final (dikonfirmasi status
+ * upstream) → kembalikan saldo sekarang, jangan menunggu sweeper.
+ * Idempoten: baris usage hanya bisa `used` sekali.
+ */
+export function refundChargeTicketForJob(provider: ServerKeyProvider, jobId: string): AutoRefundHasil {
+  const spec = PROVIDER_SPECS[provider]
+  const row = db
+    .prepare('SELECT usage_id FROM provider_charge_ticket WHERE provider = ? AND last_job_id = ? ORDER BY updated_at DESC LIMIT 1')
+    .get(provider, jobId) as { usage_id: number } | undefined
+  return autoRefundUsage(spec.usageTable, spec.balanceTable, row?.usage_id)
 }

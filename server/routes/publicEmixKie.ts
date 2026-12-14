@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express'
 import { userIdFromToken } from '../lib/appToken.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { isAdminUser, keyEligibility } from '../lib/providerMasterKey.js'
-import { claimChargeTicket, noteChargeTicketJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { claimChargeTicket, noteChargeTicketJob, refundChargeTicketForJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
 import {
   kieBodyCode,
@@ -14,6 +14,7 @@ import {
   kieTaskTokenId,
   type KiePoolCandidate,
 } from '../lib/kiePool.js'
+import { kieTaskState } from '../lib/kieStatus.js'
 
 const router = Router()
 router.use((_req, res, next) => {
@@ -434,6 +435,12 @@ router.post('/', async (req: Request, res: Response) => {
         return res.status(200).json({ ok: false, error: errorOf(data, upstream.status), data })
       }
       if (isServerKey && poolToken) kiePoolMarkSuccess(poolToken.id)
+      // Job yang sudah dipoll dan ternyata GAGAL final: kembalikan saldo
+      // sekarang, bukan menunggu sweeper. Idempoten dengan /refund.
+      if (isServerKey && kieTaskState(data) === 'failed') {
+        const hasil = refundChargeTicketForJob('kie', taskId)
+        if (hasil.refunded) console.warn(`[emixkie] task ${taskId} gagal di upstream — saldo dikembalikan otomatis: Rp ${hasil.amount}`)
+      }
       return res.json({ ok: true, data: data?.data || data })
     }
 

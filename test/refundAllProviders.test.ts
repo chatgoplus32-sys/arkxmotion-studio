@@ -20,6 +20,8 @@ process.env.ARKXMOTION_DB_PATH = DB_PATH
 const db = (await import('../server/db.js')).default as any
 const { sweepStuckCharges } = await import('../server/lib/stuckChargeSweeper.js')
 const { sweepTimedOutJobs } = await import('../server/lib/queueWorker.js')
+const { kieTaskState } = await import('../server/lib/kieStatus.js')
+const { refundChargeTicketForJob } = await import('../server/lib/providerChargeTicket.js')
 
 type StatusUpstream = 'completed' | 'failed' | 'running' | 'unknown' | 'not-found'
 const JAM = 60 * 60 * 1000
@@ -53,13 +55,14 @@ function seedTicket(provider: string, usageId: number, userId: number, jobId: st
 }
 
 before(() => {
-  for (const id of [7301, 7302, 7303, 7304, 7305, 7306]) seedUser(id)
+  for (const id of [7301, 7302, 7303, 7304, 7305, 7306, 7307]) seedUser(id)
   seedBalance('posbot_balance', 7301, 1000)
   seedBalance('universeai_balance', 7302, 2000)
   seedBalance('muller_balance', 7303, 3000)
   seedBalance('nexabot_balance', 7304, 4000)
   seedBalance('posbot_balance', 7305, 5000)
   seedBalance('seavi_balance', 7306, 50)
+  seedBalance('kie_balance', 7307, 800)
 })
 
 after(() => {
@@ -141,4 +144,32 @@ test('terpotong tapi tanpa job id: ditahan dulu, direfund saat batas keras', asy
   const keras = await sweepStuckCharges(stub({ 'mu-selesai-1': 'completed' }))
   assert.equal(keras.refunded, 1)
   assert.equal(bacaSaldo('seavi_balance', 7306), 52)
+})
+
+test('Kie AI: status task dipetakan konservatif', () => {
+  assert.equal(kieTaskState({ data: { state: 'success' } }), 'completed')
+  assert.equal(kieTaskState({ data: { state: 'fail' } }), 'failed')
+  assert.equal(kieTaskState({ data: { state: 'generating' } }), 'running')
+  assert.equal(kieTaskState({ data: { state: 'aneh-sekali' } }), 'unknown')
+  assert.equal(kieTaskState(null), 'unknown')
+})
+
+test('Kie AI gagal (>2 jam) → saldo kembali lewat sweeper', async () => {
+  const usageId = seedUsage('kie_usage', 7307, 250)
+  seedTicket('kie', usageId, 7307, 'kie-gagal-1', 3 * JAM)
+  const hasil = await sweepStuckCharges(stub({ 'mu-selesai-1': 'completed', 'kie-gagal-1': 'failed' }))
+  assert.equal(hasil.refunded, 1)
+  assert.equal(bacaSaldo('kie_balance', 7307), 1050)
+})
+
+test('Kie AI: refund langsung saat status upstream gagal (tanpa menunggu sweeper)', () => {
+  const usageId = seedUsage('kie_usage', 7307, 120)
+  seedTicket('kie', usageId, 7307, 'kie-langsung-1', 5 * 60 * 1000)
+  const hasil = refundChargeTicketForJob('kie', 'kie-langsung-1')
+  assert.equal(hasil.refunded, 1)
+  assert.equal(hasil.amount, 120)
+  assert.equal(bacaSaldo('kie_balance', 7307), 1170)
+  // Idempoten: panggilan kedua tidak menggandakan.
+  assert.equal(refundChargeTicketForJob('kie', 'kie-langsung-1').refunded, 0)
+  assert.equal(bacaSaldo('kie_balance', 7307), 1170)
 })
