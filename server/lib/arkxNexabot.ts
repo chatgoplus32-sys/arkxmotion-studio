@@ -35,6 +35,7 @@ import {
 } from '../../shared/arkxApi.js'
 import { serverAccounts, type ServerAccount } from './nexabotAccounts.js'
 import { getNexabotSubmitQueueConfig } from './nexabotQueueSettings.js'
+import { isNexabotStockEmptyText, logNexabotAkunKosong, logNexabotKreditKosong, logNexabotSemuaSibuk } from './nexabotStock.js'
 
 function nexabotBase(): string {
   return (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
@@ -693,6 +694,7 @@ export async function submitNexabotFeature(
 ): Promise<NexabotSubmitResult> {
   const list = candidates(validated.kind === 'image_sync', opts)
   if (list.length === 0) {
+    logNexabotAkunKosong(!!opts.cookieOnly)
     return opts.cookieOnly
       ? { ok: false, status: 503, code: 'SESSION_UNAVAILABLE', error: 'Session cookie ARKX Nxbot server belum diatur admin — bulk tidak bisa jalan tanpa fallback API key. Saldo direfund.' }
       : { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo direfund.' }
@@ -748,6 +750,11 @@ export async function submitNexabotFeature(
       }
       let data: any = null
       try { data = JSON.parse(text) } catch { /* body bukan JSON */ }
+      // Stok kredit/kuota akun ini habis → sebut jelas di log (bukan hanya
+      // error upstream mentah). 429 tetap dianggap sibuk, bukan stok kosong.
+      if (response.status === 402 || (response.status !== 429 && isNexabotStockEmptyText(text))) {
+        logNexabotKreditKosong(candidate.account.label, `${response.status} ${text}`)
+      }
       if (response.status >= 200 && response.status < 300 && data?.ok !== false) {
         const parsed = parseSubmitSuccess(request.kind, data, candidate)
         if (parsed) return parsed
@@ -786,6 +793,7 @@ export async function submitNexabotFeature(
   }
 
   if (sawBusy) {
+    logNexabotSemuaSibuk(list.length)
     return {
       ok: false, status: 429, code: 'MODEL_BUSY',
       error: 'Semua jalur ARKX Nxbot sedang menjalankan generate lain. Saldo direfund; coba lagi sebentar lagi.',
