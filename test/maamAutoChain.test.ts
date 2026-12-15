@@ -196,3 +196,33 @@ test('rantai tidak mati bila tugas induk dihapus di tengah jalan', async () => {
   )
   assert.ok(jumlahRun(g.id) >= 2, 'lanjutan tetap dibuat walau tugas induk hilang')
 })
+
+test('prompt lanjutan tidak berlapis dan meminta artefak dikirim di jawaban', async () => {
+  const { g } = await siapkanGrup({ autoChain: true, autoChainMax: 3 })
+  const prompts: string[] = []
+  const deps: OrchestratorDeps = {
+    protocolFor: () => ({
+      async status() { return { auth: 'authenticated' as const } },
+      async *send(_a: any, _c: any, input: { prompt: string }) {
+        prompts.push(input.prompt)
+        yield { type: 'text' as const, text: 'selesai, ini kodenya: const a = 1', at: Date.now() }
+        yield { type: 'done' as const, at: Date.now() }
+      },
+      async resolveApproval() {},
+      async logout() {},
+    }),
+    getCredentials: async () => ({}),
+  }
+  const { runId } = await startGroupRun(1, g.id, 'Buat web absensi', { deps })
+  await waitDone(runId)
+  await tungguSampai(
+    () => (db.prepare("SELECT COUNT(*) AS n FROM maam_group_runs WHERE group_id = ? AND status = 'running'").get(g.id) as any).n === 0 && jumlahRun(g.id) >= 2,
+    'lanjutan selesai',
+  )
+  const lanjutan = prompts.find((p) => p.includes('Tugas proyek (dari owner'))
+  assert.ok(lanjutan, 'ada prompt lanjutan')
+  assert.equal((lanjutan!.match(/Tugas proyek \(dari owner/g) || []).length, 1, 'tugas asli hanya muncul sekali (tidak berlapis)')
+  assert.ok(!lanjutan!.includes('Lanjutan otomatis dari'), 'tidak ada stack "Lanjutan otomatis" bertingkat')
+  assert.match(lanjutan!, /INI PERINTAH BARU/, 'agen diingatkan untuk mengerjakan, bukan mengira selesai')
+  assert.match(lanjutan!, /sertakan kode\/artefak/, 'agen diminta menyertakan artefak lintas workspace')
+})

@@ -41,6 +41,8 @@ export interface GroupRunOptions {
   mulaiDariAccountId?: number
   /** Agen yang sudah jalan di rantai otomatis sebelumnya (anti putaran balik). */
   chainUsedIds?: number[]
+  /** Tugas asli dari run pertama — supaya prompt lanjutan tidak berlapis. */
+  chainTask?: string
 }
 
 function withAttachments(prompt: string, attachments?: { name: string; url: string }[]): string {
@@ -784,6 +786,7 @@ export async function startGroupRun(
             current = `${fullPrompt}\n\nKonteks sebelumnya dari ${m.account.alias}:\n${out}`
           }
 
+          const tugasAsli = options.chainTask || String(prompt || '')
           // ── Rantai otomatis penuh (pipeline) ───────────────────────────
           // Sistem yang mengoper, bukan agen: bila jawaban terakhir menyebut
           // tujuan eksplisit (@nama/@peran) itu dipakai untuk melompat urutan;
@@ -803,10 +806,14 @@ export async function startGroupRun(
               if (target) {
                 const jabatan = target.role || target.account.role
                 const promptLanjutan =
-                  `Lanjutan otomatis dari ${terakhir.m.account.alias}${(terakhir.m.role || terakhir.m.account.role) ? ` (${terakhir.m.role || terakhir.m.account.role})` : ''}.\n` +
-                  `Tugas awal: ${String(prompt).slice(0, 1500)}\n\n` +
-                  `Hasil terakhir:\n${terakhir.out.slice(0, 5000)}\n\n` +
-                  `Kerjakan HANYA bagianmu${jabatan ? ` sebagai ${jabatan}` : ''}. Setelah selesai sistem mengoper otomatis ke tahap berikutnya.`
+                  `Tugas proyek (dari owner, sekali saja):\n${tugasAsli.slice(0, 1500)}\n\n` +
+                  `Tahapmu sekarang: ${jabatan || 'bagianmu'} setelah ${terakhir.m.account.alias}.\n` +
+                  `Hasil tahap sebelumnya (ringkasan):\n${terakhir.out.slice(0, 3000)}\n\n` +
+                  `INI PERINTAH BARU — jangan menganggap selesai hanya karena riwayat chat berisi laporan lama.\n` +
+                  `Kerjakan HANYA bagianmu${jabatan ? ` sebagai ${jabatan}` : ''}. ` +
+                  `Karena tiap akun punya workspace terpisah, sertakan kode/artefak yang dihasilkan LANGSUNG di jawabanmu ` +
+                  `(bukan hanya path lokal atau tautan ke workspace-mu) agar agen berikutnya bisa melanjutkan. ` +
+                  `Setelah selesai, sistem mengoper otomatis ke tahap berikutnya.`
                 // Dependensi opsional: tugas induk bisa saja sudah dihapus
                 // owner di tengah rantai. Jangan biarkan itu mematikan
                 // otomasi — buat tugas tanpa dependsOn bila induknya hilang.
@@ -840,6 +847,7 @@ export async function startGroupRun(
                     chainDepth: chainDepth + 1,
                     mulaiDariAccountId: target.account.id,
                     chainUsedIds: [...new Set([...(options.chainUsedIds || []), ...dipakai])],
+                    chainTask: tugasAsli,
                   }).catch((err) => console.error('[maam] rantai otomatis gagal:', (err as Error)?.message || err))
                 }
               }
