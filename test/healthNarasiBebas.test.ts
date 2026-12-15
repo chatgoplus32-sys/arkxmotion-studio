@@ -37,6 +37,15 @@ test('batch scene: dibuat & dipantau dari server, bisa disambung setelah reload'
   assert.ok(!PAGE.includes('Generate berurutan per scene'), 'teks lama "tab harus terbuka" harus hilang')
 })
 
+test('worker animasi: watermark dibersihkan & submit renderer ditolak diulang 3x', () => {
+  const worker = readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8')
+  assert.match(worker, /cleanVideoWatermark\(videoBuf\)/, 'hasil upstream harus dibersihkan sebelum disimpan')
+  assert.match(worker, /const MAKS_SUBMIT = 3/, 'batas retry submit harus 3 percobaan')
+  assert.match(worker, /submitBisaDiulang\(submit\)/, 'penolakan mesin render harus masuk jalur retry')
+  assert.match(worker, /ambiguous === true.*return false|ambiguous.*tidak boleh diulang/s, 'submit ambigu tidak boleh diulang (refund jalurnya)')
+  assert.match(worker, /cobaUlang\(3, async \(\) =>/, 'TTS 429/network harus diulang')
+})
+
 test('worker animasi server: potong per scene, refund, resume dari job tercatat', () => {
   const worker = readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8')
   assert.match(worker, /potongSaldoNexabotServer/, 'worker harus memotong wallet per scene')

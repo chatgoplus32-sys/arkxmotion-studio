@@ -42,6 +42,7 @@ import { gabungVideo, tempelSuaraVideo } from './ffmpegServer.js'
 import { ALLOWED_VOICES, DELIVERY, MAX_TEXT_CHARS, TTS_MODEL, mintaGeminiTts, wavDariJawabanTts } from './geminiTts.js'
 import { recordStudioUsage, studioGeminiKey } from './studioAi.js'
 import { buatAss } from './shortsWorker.js'
+import { cleanVideoWatermark } from './watermarkCleaner.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
 const APP_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
@@ -51,6 +52,37 @@ const MAKS_POLL_MS = 20 * 60 * 1000
 const POLL_GAGAL_MAKS = 12
 const SUBMIT_TENGGAT_MS = 10 * 60 * 1000
 const tidur = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)))
+
+/** Penolakan submit yang wajar dicoba ulang: mesin render menolak, sibuk,
+ *  atau error jaringan sesaat. 'ambiguous' TIDAK boleh diulang di sini sebab
+ *  job mungkin sudah terbentuk tanpa id — refund + gagal tetap jalurnya. */
+function submitBisaDiulang(submit: any): boolean {
+  if (!submit || submit.ok === true) return false
+  if (submit.ambiguous === true) return false
+  const kode = String(submit.code || '')
+  const pesan = String(submit.error || '').toLowerCase()
+  return kode === 'MODEL_BUSY'
+    || /ditolak mesin render|render.*ditolak|rate.?limit|429|timeout|sibuk|busy|temporarily|try again/i.test(pesan)
+}
+
+/** Jalan ulang fn sampai sukses atau percobaan habis (jeda misi bertambah). */
+export async function cobaUlang<T>(
+  percobaanMaks: number,
+  fn: () => Promise<T>,
+  jedaMs: (percobaan: number) => number = (n) => Math.min(15_000, 3_000 * 2 ** n),
+): Promise<T> {
+  let terakhir: any = null
+  for (let percobaan = 0; percobaan < percobaanMaks; percobaan++) {
+    try {
+      return await fn()
+    } catch (e: any) {
+      terakhir = e
+      if (percobaan >= percobaanMaks - 1) break
+      await tidur(jedaMs(percobaan))
+    }
+  }
+  throw terakhir
+}
 
 export interface AnimasiInput {
   scenes: Array<{ scene: number; role: string; voiceover: string; video_prompt: string }>
@@ -153,7 +185,7 @@ function refund(usageId: number | null | undefined): void {
 async function ambilMedia(url: string, label: string): Promise<{ media?: string; gagal?: string }> {
   if (!url) return {}
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(20_000) })
+    const res = await cobaUlang(2, () => fetch(url, { signal: AbortSignal.timeout(20_000) }))
     if (!res.ok) return { gagal: `${label} gagal diambil (HTTP ${res.status})` }
     const tipe = (res.headers.get('content-type') || '').split(';')[0].trim()
     const buf = Buffer.from(await res.arrayBuffer())
@@ -176,7 +208,11 @@ async function buatVoiceover(userId: number, text: string, voice: string, delive
   const apiKey = studioGeminiKey()
   if (!apiKey) throw new Error('TTS belum dikonfigurasi admin (kunci Gemini AI Studio kosong)')
   const mulai = Date.now()
-  const res = await mintaGeminiTts(apiKey, { text: text.slice(0, MAX_TEXT_CHARS), voice, delivery })
+  const res = await cobaUlang(3, async () => {
+    const r = await mintaGeminiTts(apiKey, { text: text.slice(0, MAX_TEXT_CHARS), voice, delivery })
+    if (r.status === 429 || r.status === 503) throw new Error(`TTS sibuk (HTTP ${r.status})`)
+    return r
+  })
   recordStudioUsage(userId, TTS_MODEL, 'tts', res.status, Date.now() - mulai)
   if (!res.ok) throw new Error(`TTS gagal (HTTP ${res.status})`)
   const wav = wavDariJawabanTts(await res.json().catch(() => null))
@@ -246,8 +282,12 @@ async function prosesScene(batch: BatchRow, scene: SceneRow, input: AnimasiInput
       }
 
       const tenggat = Date.now() + SUBMIT_TENGGAT_MS
+      const MAKS_SUBMIT = 3
       let submit = await submitNexabotOmniSession(validasi.payload)
-      while (submit.ok === false && submit.code === 'MODEL_BUSY') {
+      let percobaanSubmit = 1
+      while (submit.ok === false && (submit.code === 'MODEL_BUSY' || submitBisaDiulang(submit))) {
+        if (submit.code !== 'MODEL_BUSY' && percobaanSubmit >= MAKS_SUBMIT) break
+        percobaanSubmit += 1
         if (Date.now() > tenggat) {
           refund(usageId)
           throw new Error('Semua jalur ARKX Nxbot sibuk lebih dari 10 menit — saldo direfund, coba lagi nanti.')
@@ -317,6 +357,15 @@ async function prosesScene(batch: BatchRow, scene: SceneRow, input: AnimasiInput
       }
       videoBuf = Buffer.from(await res.arrayBuffer())
     }
+
+    // ── Bersihkan watermark upstream (pola Affiliate Automation) ──
+    // Hasil mentah dari ARKX Nxbot berwatermark — tanpa langkah ini tombol
+    // Unduh per scene menyerahkan video berwatermark. Gagal bersih BUKAN
+    // gagal scene: video sudah dibayar, simpan apa adanya.
+    try {
+      const bersih = await cleanVideoWatermark(videoBuf)
+      videoBuf = bersih.buffer
+    } catch { /* simpan video asli */ }
 
     // ── Suara, subtitle, musik (ffmpeg server) ──
     let akhirBuf = videoBuf
