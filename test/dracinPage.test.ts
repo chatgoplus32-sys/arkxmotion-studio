@@ -108,10 +108,13 @@ test('pemisahan: HealthAnimPage tidak lagi memuat Dracin', () => {
   assert.equal((HEALTH.match(/dracin/gi) || []).length, 0, 'HealthAnimPage masih memuat kata dracin')
   assert.ok(HEALTH.includes("useState<'topik' | 'narasi'>('topik')"), 'union mode harus kembali topik | narasi, default tetap topik')
   assert.ok(HEALTH.includes("useState<'topik' | 'narasi' | null>(null)"), 'union sumber scene harus kembali topik | narasi')
-  assert.ok(HEALTH.includes('buatVoiceoverNarasi(scene.voiceover, voiceScene)'), 'jalur TTS Narasi Bebas hilang')
+  // TTS Narasi Bebas kini di worker server (batch bisa ditinggal); preview
+  // suara di halaman tetap memakai buatVoiceoverNarasi lokal.
+  assert.ok(HEALTH.includes("fetch('/api/tts'"), 'jalur TTS Narasi Bebas hilang')
+  assert.ok(HEALTH.includes('buatVoiceoverNarasi('), 'preview suara Narasi Bebas hilang')
   assert.ok(HEALTH.includes('susunPromptVideoNarasiBebas(scene.video_prompt)'), 'prompt Narasi Bebas hilang')
   assert.ok(HEALTH.includes("fetch('/api/tts'"), 'endpoint TTS Narasi Bebas hilang')
-  assert.ok(HEALTH.includes('replaceVideoAudioFFmpeg('), 'tempel audio Narasi Bebas hilang')
+  assert.ok(readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8').includes('tempelSuaraVideo(videoBuf, wav'), 'tempel audio Narasi Bebas hilang')
   assert.ok(HEALTH.includes("omniMode === 'narasi' ? 'Buat Narasi & Prompt dulu untuk membuat video'"), 'label tombol video Narasi Bebas berubah')
   // Relay Gemini bersama tetap dipakai kedua halaman.
   assert.ok(HEALTH.includes("from '@/lib/geminiRelay'"), 'HealthAnimPage tidak memakai lib geminiRelay bersama')

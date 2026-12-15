@@ -32,6 +32,7 @@ import cronRoutes from './routes/cron.js'
 import syncTokensRoutes from './routes/syncTokens.js'
 import nexabotRoutes from './routes/nexabot.js'
 import shortsRoutes from './routes/shorts.js'
+import animasiRoutes from './routes/animasi.js'
 import publicSmlRoutes from './routes/publicSml.js'
 import publicMullerRoutes from './routes/publicMuller.js'
 import smlWalletRoutes from './routes/smlWallet.js'
@@ -46,6 +47,7 @@ import notificationsRoutes from './routes/notifications.js'
 import { startQueueWorker } from './lib/queueWorker.js'
 import { pulihkanShortsJobs } from './lib/shortsWorker.js'
 import { startAffiliateBulkWorker } from './lib/affiliateBulkWorker.js'
+import { startAnimasiWorker } from './lib/animasiWorker.js'
 import { startSocialPostingWorker } from './lib/socialPosting.js'
 import runninghubWalletRoutes from './routes/runninghubWallet.js'
 import kieWalletRoutes from './routes/kieWallet.js'
@@ -205,6 +207,7 @@ app.use('/api/cron', cronRoutes)
 app.use('/api/sync-tokens', syncTokensRoutes)
 app.use('/api/public/nexabot', nexabotRoutes)
 app.use('/api/shorts', shortsRoutes)
+app.use('/api/animasi', animasiRoutes)
 app.use('/api/public/sml', publicSmlRoutes)
 app.use('/api/public/muller', publicMullerRoutes)
 app.use('/api/sml', smlWalletRoutes)
@@ -541,6 +544,7 @@ startMaamScheduler()
 // setelah server restart. Tanpa gerbang env — run yang tertinggal harus
 // dilanjutkan di semua environment.
 startAffiliateBulkWorker()
+startAnimasiWorker()
 startSocialPostingWorker()
 pulihkanShortsJobs()
 
