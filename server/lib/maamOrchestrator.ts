@@ -4,6 +4,7 @@ import { ensureMaamTables } from './maamDb.js'
 import { appendMaamMessage, createGroupTask, groupMemoryForPrompt, memberMemoryForPrompt, type GroupRecord } from './maamGroups.js'
 import { groupFilesForPrompt } from './maamGroupFiles.js'
 import { createNotification } from './notifications.js'
+import { infoRepoUntukPrompt, simpanHasilAgen } from './maamRepo.js'
 import { getMaamAccountRow, getMaamCredentials, maamAudit } from './maamAccounts.js'
 import { beritahuRunGrup } from './maamNotify.js'
 import { protocolFor as defaultProtocolFor, type MaamProtocol } from './maamProtocols/index.js'
@@ -616,6 +617,7 @@ export async function startGroupRun(
   const taskPrompt = withAttachments(prompt, options.attachments)
   const konteksTim = [
     memoriTim ? `Memori tim (keputusan/konvensi sebelumnya):\n${memoriTim}` : '',
+    infoRepoUntukPrompt(groupId),
     berkasTim ? `File workspace tim (bisa dirujuk lewat URL):\n${berkasTim}` : '',
   ].filter(Boolean).join('\n\n')
   const fullPrompt = konteksTim ? `${konteksTim}\n\n${taskPrompt}` : taskPrompt
@@ -683,7 +685,11 @@ export async function startGroupRun(
           try {
             const out = await turnTerbatas(memberTurn(userId, m.account, denganRoster(m.account, fullPrompt), deps, runId, m, options.attachments, sisaAnggaran(), memberMemoryForPrompt(userId, groupId, m.account.id)))
             cekTenggat()
-            if (out) { catatKeluaran(out, m.account.id); await append(userId, groupId, m.account.id, 'agent', out) }
+            if (out) {
+              catatKeluaran(out, m.account.id)
+              await append(userId, groupId, m.account.id, 'agent', out)
+              simpanHasilAgen({ groupId, urutan: picks.indexOf(pick), alias: m.account.alias, peran: m.role || m.account.role, tugas: fullPrompt, hasil: out })
+            }
           } catch (e) {
             // Batas anggaran bukan kegagalan provider: fallback tidak menolong.
             if (e instanceof Error && e.message.startsWith('Batas keluaran')) throw e
@@ -703,7 +709,11 @@ export async function startGroupRun(
             })
             const out = await turnTerbatas(memberTurn(userId, cadangan.account, denganRoster(cadangan.account, fullPrompt), deps, runId, cadangan, options.attachments, sisaAnggaran(), memberMemoryForPrompt(userId, groupId, cadangan.account.id)))
             cekTenggat()
-            if (out) { catatKeluaran(out, cadangan.account.id); await append(userId, groupId, cadangan.account.id, 'agent', out) }
+            if (out) {
+              catatKeluaran(out, cadangan.account.id)
+              await append(userId, groupId, cadangan.account.id, 'agent', out)
+              simpanHasilAgen({ groupId, urutan: picks.indexOf(pick), alias: cadangan.account.alias, peran: cadangan.role || cadangan.account.role, tugas: fullPrompt, hasil: out })
+            }
           }
         }
       } else if (workflow === 'parallel') {
@@ -717,7 +727,11 @@ export async function startGroupRun(
           const hasil = await Promise.allSettled(batch.map(async (m) => {
             const out = await turnTerbatas(memberTurn(userId, m.account, denganRoster(m.account, fullPrompt), deps, runId, m, options.attachments, sisaAnggaran(), memberMemoryForPrompt(userId, groupId, m.account.id)))
             cekTenggat()
-            if (out) { catatKeluaran(out, m.account.id); await append(userId, groupId, m.account.id, 'agent', out) }
+            if (out) {
+              catatKeluaran(out, m.account.id)
+              await append(userId, groupId, m.account.id, 'agent', out)
+              simpanHasilAgen({ groupId, urutan: i, alias: m.account.alias, peran: m.role || m.account.role, tugas: fullPrompt, hasil: out })
+            }
           }))
           const gagal = hasil.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
           for (const g of gagal) {
@@ -770,6 +784,7 @@ export async function startGroupRun(
             if (!out) break
             catatKeluaran(out, m.account.id)
             await append(userId, groupId, m.account.id, 'agent', out)
+            simpanHasilAgen({ groupId, urutan: chainDepth, alias: m.account.alias, peran: m.role || m.account.role, tugas: current, hasil: out })
             terakhir = { m, out }
             const sisa = members.filter((x) => !dipakai.has(x.account.id))
             if (sisa.length === 0) break
@@ -866,6 +881,7 @@ export async function startGroupRun(
             if (out) {
               catatKeluaran(out, m.account.id)
               await append(userId, groupId, m.account.id, 'agent', out)
+              simpanHasilAgen({ groupId, urutan: i, alias: m.account.alias, peran: m.role || m.account.role, tugas: fullPrompt, hasil: out })
               current = `${fullPrompt}\n\nKonteks sebelumnya:\n${out}`
               skorReview.push({ alias: m.account.alias, skor: scoreOutput(out) })
             }
