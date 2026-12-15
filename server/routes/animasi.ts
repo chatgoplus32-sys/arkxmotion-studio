@@ -8,15 +8,33 @@
 // Saldo dipotong PER SCENE oleh worker (potongSaldoNexabotServer, sama seperti
 // jalur browser lama) — route ini tidak memotong apa pun saat batch dibuat,
 // jadi batch yang gagal validasi tidak pernah menagih member.
-import { Router, Response } from 'express'
+import { Router, Response, NextFunction } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
+import { getLicenseState } from '../lib/license.js'
 import { kickAnimasiBatch, type AnimasiInput } from '../lib/animasiWorker.js'
 import { ALLOWED_VOICES, DELIVERY } from '../lib/geminiTts.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 
 const router = Router()
 const MAKS_SCENE = 12
+
+/** Gerbang Pro server (halaman ARKX Animasi juga di belakang ProRoute).
+ *  Tanpa ini, akun free bisa memanggil API langsung dan melewati halaman. */
+function requireProAnimasi(req: AuthRequest, res: Response, next: NextFunction) {
+  const uid = req.user?.id
+  if (!uid) return res.status(401).json({ error: 'Login dulu.' })
+  const row = db.prepare('SELECT role, plan FROM users WHERE id = ?').get(uid) as { role: string; plan: string } | undefined
+  const isPro = row?.role === 'admin' || row?.plan === 'pro'
+  if (!isPro) {
+    return res.status(403).json({ error: 'pro_required', message: 'ARKX Animasi hanya untuk member Pro. Upgrade dulu untuk membuat batch.' })
+  }
+  const lic = getLicenseState(uid)
+  if (lic.kind === 'MONTHLY_LICENSE' && !lic.isActive) {
+    return res.status(403).json({ error: 'license_expired', message: 'Lisensi bulananmu sudah kedaluwarsa. Perpanjang lisensi untuk memakai ARKX Animasi.' })
+  }
+  next()
+}
 
 const teks = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 const urlHttps = (v: unknown): string => {
@@ -50,7 +68,7 @@ function batchMilik(id: number, userId: number): any | null {
   return (db.prepare('SELECT * FROM animasi_batch WHERE id = ? AND user_id = ?').get(id, userId) as any) || null
 }
 
-router.post('/batches', authenticateToken, (req: AuthRequest, res: Response) => {
+router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user!.id
     const aktif = db.prepare("SELECT id FROM animasi_batch WHERE user_id = ? AND status IN ('queued','running','stopping') LIMIT 1").get(userId)
@@ -113,18 +131,18 @@ router.post('/batches', authenticateToken, (req: AuthRequest, res: Response) => 
   }
 })
 
-router.get('/batches', authenticateToken, (req: AuthRequest, res: Response) => {
+router.get('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest, res: Response) => {
   const rows = db.prepare('SELECT * FROM animasi_batch WHERE user_id = ? ORDER BY id DESC LIMIT 20').all(req.user!.id) as any[]
   res.json({ batches: rows.map(publik) })
 })
 
-router.get('/batches/:id', authenticateToken, (req: AuthRequest, res: Response) => {
+router.get('/batches/:id', authenticateToken, requireProAnimasi, (req: AuthRequest, res: Response) => {
   const row = batchMilik(Number(req.params.id), req.user!.id)
   if (!row) return res.status(404).json({ error: 'Batch tidak ditemukan' })
   res.json({ batch: publik(row) })
 })
 
-router.post('/batches/:id/stop', authenticateToken, (req: AuthRequest, res: Response) => {
+router.post('/batches/:id/stop', authenticateToken, requireProAnimasi, (req: AuthRequest, res: Response) => {
   const id = Number(req.params.id)
   const row = batchMilik(id, req.user!.id)
   if (!row) return res.status(404).json({ error: 'Batch tidak ditemukan' })
@@ -133,7 +151,7 @@ router.post('/batches/:id/stop', authenticateToken, (req: AuthRequest, res: Resp
   res.json({ batch: publik(batchMilik(id, req.user!.id)) })
 })
 
-router.post('/batches/:id/retry-scene', authenticateToken, (req: AuthRequest, res: Response) => {
+router.post('/batches/:id/retry-scene', authenticateToken, requireProAnimasi, (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user!.id
     const id = Number(req.params.id)
