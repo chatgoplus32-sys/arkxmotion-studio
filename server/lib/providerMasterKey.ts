@@ -24,7 +24,7 @@ import db from '../db.js'
  * tanpa menyentuh VPS.
  */
 
-export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'universeai' | 'sml' | 'muller'
+export type ServerKeyProvider = 'seavi' | 'posbot' | 'runninghub' | 'clipper' | 'kie' | 'dirghi' | 'universeai' | 'sml' | 'muller' | 'createpulse'
 
 interface ProviderSpec {
   label: string
@@ -137,6 +137,18 @@ export const PROVIDER_SPECS: Record<ServerKeyProvider, ProviderSpec> = {
     envKey: 'UNIVERSEAI_MASTER_API_KEY',
     balanceTable: 'universeai_balance',
     usageTable: 'universeai_usage',
+  },
+  createpulse: {
+    label: 'CreatePulse',
+    msgName: 'CreatePulse',
+    unit: 'saldo',
+    keyNoun: 'API key CreatePulse',
+    // Relay-nya sendiri (routes/publicCreatepulse.ts) memakai masterKey()
+    // per request — dashboard menang atas env CREATEPULSE_API_KEY.
+    settingKey: 'createpulse_master_api_key',
+    envKey: 'CREATEPULSE_API_KEY',
+    balanceTable: 'createpulse_balance',
+    usageTable: 'createpulse_usage',
   },
 }
 
@@ -311,6 +323,7 @@ const DIRGHI_BASE = (process.env.DIRGHI_BASE || 'https://dirghi-studio.web.id').
 const UNIVERSEAI_BASE = (process.env.UNIVERSEAI_BASE || 'https://api.universeai.id/v1').replace(/\/+$/, '')
 const SML_BASE = (process.env.SML_BASE || 'https://api.smlgen1.biz.id/sml-api/v1').replace(/\/+$/, '')
 const MULLER_BASE = (process.env.MULLER_BASE || 'https://mullerai.id/api/open/v1').replace(/\/+$/, '')
+const CREATEPULSE_BASE = (process.env.CREATEPULSE_BASE || 'https://createpulse.online/api').replace(/\/+$/, '')
 
 function probeRequest(provider: ServerKeyProvider, kunci: string): { url: string; headers: Record<string, string> } {
   const headers = { Authorization: `Bearer ${kunci}`, Accept: 'application/json' }
@@ -321,6 +334,9 @@ function probeRequest(provider: ServerKeyProvider, kunci: string): { url: string
   if (provider === 'universeai') return { url: `${UNIVERSEAI_BASE}/balance`, headers }
   if (provider === 'sml') return { url: `${SML_BASE}/balance`, headers: { 'X-SML-Key': kunci, Accept: 'application/json' } }
   if (provider === 'muller') return { url: `${MULLER_BASE}/balance`, headers }
+  // CreatePulse tidak punya endpoint akun publik; status batch uji dipakai
+  // sebagai probe auth (batch tidak ada → 400/404, kunci ditolak → 401/403).
+  if (provider === 'createpulse') return { url: `${CREATEPULSE_BASE}/status?batchId=probe-ping`, headers: { 'X-API-Key': kunci, Accept: 'application/json' } }
   return { url: `${SEAVI_BASE}/balance`, headers }
 }
 
@@ -389,6 +405,11 @@ export async function checkMasterKey(provider: ServerKeyProvider, timeoutMs = 20
         status: res.status,
         error: `API key ditolak penyedia — buat kunci baru di dashboard ${providerLabel(provider)} lalu simpan ulang di sini`,
       }
+    }
+    // Probe CreatePulse menembak batch yang memang tidak ada: 400/404 di
+    // sini artinya kunci LULUS auth lalu gagal di lookup batch — valid.
+    if (provider === 'createpulse' && (res.status === 400 || res.status === 404)) {
+      return { ok: true, valid: true, status: res.status, detail: 'Kunci diterima upstream (batch uji memang tidak ada)' }
     }
     if (!res.ok) {
       return {
