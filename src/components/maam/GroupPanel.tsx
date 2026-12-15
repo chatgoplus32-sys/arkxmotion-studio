@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
-import { ArrowLeft, ChevronDown, Clock3, Download, Loader2, Search, Sparkles, Trash2, User, Users, X, Zap } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Clock3, Download, ExternalLink, Eye, Loader2, Monitor, Search, Sparkles, Trash2, User, Users, X, Zap } from 'lucide-react'
 import {
   addMaamGroupMemory,
   createMaamGroup,
@@ -85,7 +85,7 @@ const ROLE_INSTRUCTIONS: Record<string, string> = {
 
 interface ChatMsg {
   key: string
-  kind: 'user' | 'agent' | 'error'
+  kind: 'user' | 'agent' | 'error' | 'system'
   accountId?: number
   alias?: string
   provider?: string
@@ -193,6 +193,10 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [schPrompt, setSchPrompt] = useState('')
   const [schInterval, setSchInterval] = useState(1440)
   const [schBusy, setSchBusy] = useState(false)
+  // Kartu artifact web di ruang chat (seperti panel hasil di Muse).
+  const [webPreview, setWebPreview] = useState(false)
+  const [roomTab, setRoomTab] = useState<'obrolan' | 'web'>('obrolan')
+  const [webRefresh, setWebRefresh] = useState(0)
   const [editMembers, setEditMembers] = useState<{ accountId: number; role: string; instructions: string }[]>([])
   const [savingEdit, setSavingEdit] = useState(false)
   const [addAccountId, setAddAccountId] = useState<number | ''>('')
@@ -455,6 +459,16 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       )
       await streamMaamRun(runId, (e) => {
         const accId = e.accountId
+        if (e.type === 'status' && !accId && e.text && /Web staging siap dilihat/i.test(e.text)) {
+          setWebPreview(true)
+          setMessages((prev) => [...prev, {
+            key: `web-${Date.now()}-${prev.length}`,
+            kind: 'system' as const,
+            text: e.text!,
+            at: new Date().toISOString(),
+          }])
+          return
+        }
         if (e.type === 'status' && accId !== undefined) {
           setTypingIds((prev) => (prev.includes(accId) ? prev : [...prev, accId]))
           if (e.text) setStatusByAccount((prev) => ({ ...prev, [accId]: e.text! }))
@@ -1045,8 +1059,71 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           </select>
         </div>
 
+        {/* Tab ruang: obrolan / web (seperti tab di ruang Muse) */}
+        {groupId && (
+          <div className="mx-3 mt-3 flex gap-1.5 border-b border-border/70 pb-2">
+            {(['obrolan', 'web'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setRoomTab(t)}
+                aria-pressed={roomTab === t}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  roomTab === t ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:bg-accent'
+                }`}
+              >
+                {t === 'obrolan' ? 'Obrolan utama' : 'Web proyek'}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Kartu hasil web tim — dibuka langsung di ruang chat */}
+        {groupId && (
+          <div className="mx-3 mt-3 overflow-hidden rounded-xl border border-primary/25 bg-primary/5">
+            <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+              <Monitor className="h-4 w-4 shrink-0 text-primary" />
+              <span className="min-w-0 flex-1 truncate text-xs font-semibold">Web proyek tim</span>
+              <a
+                href={`/staging/${groupId}/`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary/40 px-2.5 text-[11px] font-semibold text-primary transition hover:bg-primary/10"
+              >
+                <ExternalLink className="h-3.5 w-3.5" /> Buka
+              </a>
+              <button
+                type="button"
+                onClick={() => setWebPreview((v) => !v)}
+                aria-expanded={webPreview}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-2.5 text-[11px] font-medium transition hover:bg-accent"
+              >
+                <Eye className="h-3.5 w-3.5" /> {webPreview ? 'Tutup' : 'Pratinjau'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setWebRefresh((n) => n + 1)}
+                title="Muat ulang pratinjau"
+                aria-label="Muat ulang pratinjau"
+                className="inline-flex min-h-9 items-center rounded-lg border border-border px-2.5 text-[11px] transition hover:bg-accent"
+              >
+                ↻
+              </button>
+            </div>
+            {(webPreview || roomTab === 'web') && (
+              <iframe
+                key={`${groupId}-${webRefresh}`}
+                src={`/staging/${groupId}/?v=${webRefresh}`}
+                title="Pratinjau web proyek tim"
+                className={`${roomTab === 'web' ? 'h-[28rem]' : 'h-72'} w-full border-0 bg-background`}
+                sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
+              />
+            )}
+          </div>
+        )}
+
         {/* Riwayat + balasan live */}
-        <div ref={scrollRef} className="h-96 space-y-3 overflow-y-auto px-3 py-3">
+        <div ref={scrollRef} className={`${roomTab === 'web' ? 'hidden' : 'h-96'} space-y-3 overflow-y-auto px-3 py-3`}>
           {!groupId ? (
             <div className="flex h-full items-center justify-center text-center text-sm text-muted-foreground">
               Pilih grup untuk mulai mengobrol.
@@ -1061,6 +1138,15 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
                 const tLabel = timeLabel(m.at)
                 const showTime = m.kind === 'user' && tLabel && tLabel !== lastTimeLabel
                 if (tLabel) lastTimeLabel = tLabel
+                if (m.kind === 'system') {
+                  return (
+                    <div key={m.key} className="flex justify-center">
+                      <div className="max-w-[90%] rounded-xl border border-primary/25 bg-primary/10 px-3 py-2 text-center text-xs text-primary">
+                        <ChatText text={m.text} />
+                      </div>
+                    </div>
+                  )
+                }
                 if (m.kind === 'user') {
                   return (
                     <div key={m.key}>

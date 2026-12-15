@@ -24,3 +24,12 @@ test('orchestrator memasang staging setelah artefak tersimpan', () => {
   const r = fs.readFileSync(new URL('../scripts/maam-staging-router.mjs', import.meta.url), 'utf8')
   assert.ok(r.includes("bagian[0] !== 'staging'"), 'router melayani /staging/<grup>/')
 })
+
+test('ruang chat punya tab Obrolan/Web dan kartu preview staging', () => {
+  const ui = fs.readFileSync(new URL('../src/components/maam/GroupPanel.tsx', import.meta.url), 'utf8')
+  assert.ok(ui.includes("'obrolan' | 'web'"), 'state tab ruang ada')
+  assert.ok(ui.includes('Obrolan utama'), 'tab obrolan sesuai ruang Muse')
+  assert.ok(ui.includes('Web proyek'), 'tab web ada')
+  assert.ok(ui.includes('/staging/${groupId}/'), 'iframe mengarah ke staging grup')
+  assert.ok(ui.includes('kind: \'user\' | \'agent\' | \'error\' | \'system\''), 'pesan sistem didukung')
+})
