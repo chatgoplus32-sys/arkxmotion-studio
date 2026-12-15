@@ -749,6 +749,44 @@ db.exec(`
     FOREIGN KEY (user_id) REFERENCES users(id)
   )
 `)
+// ─── Antrean batch ARKX Animasi (worker server) ────────────────────────────
+// Satu baris per batch (3/4/6 scene) + satu baris per scene supaya restart
+// server bisa melanjutkan poll job yang sudah tercatat, dan refund per scene
+// idempoten lewat usage_id.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS animasi_batch (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','stopping','done','failed','stopped')),
+    input_json TEXT NOT NULL,
+    merged_url TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS animasi_batch_scene (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id INTEGER NOT NULL,
+    idx INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','generating','done','error','stopped')),
+    usage_id INTEGER,
+    upstream_job_id TEXT NOT NULL DEFAULT '',
+    upstream_account_id TEXT NOT NULL DEFAULT '',
+    video_url TEXT NOT NULL DEFAULT '',
+    final_url TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(batch_id, idx),
+    FOREIGN KEY (batch_id) REFERENCES animasi_batch(id)
+  )
+`)
+db.exec(`CREATE INDEX IF NOT EXISTS idx_animasi_batch_user ON animasi_batch(user_id)`)
+db.exec(`CREATE INDEX IF NOT EXISTS idx_animasi_batch_scene_batch ON animasi_batch_scene(batch_id)`)
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS muller_usage (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

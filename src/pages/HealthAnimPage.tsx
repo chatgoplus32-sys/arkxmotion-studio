@@ -17,6 +17,7 @@ import { chargeNexabotWallet, refundNexabotWallet } from '@/lib/nexabotWallet';
 import { startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks';
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback';
 import { concatVideosFFmpeg, replaceVideoAudioFFmpeg } from '@/lib/ffmpeg-compress';
+import { uploadBlobToCdn } from '@/lib/cdn';
 import { fetchVideoFile } from '@/lib/videoChunks';
 import {
   potongVoiceoverOmni,
@@ -781,89 +782,6 @@ const HealthAnimTool = () => {
     setOmniConfirmOpen(true);
   };
 
-  // Satu job video dari sebuah prompt scene (charge → submit → poll → save).
-  // Mengurus saldonya sendiri: di-refund bila gagal.
-  const runOmniBatchScene = async (videoPrompt: string, onStatus: (msg: string) => void, karakterMedia?: string): Promise<{ url: string; jobId: string }> => {
-    const token = authToken;
-    if (!token) throw new Error('Login dulu untuk membuat video dengan saldo ARKX Nxbot.');
-    const admin = authUser?.role === 'admin';
-    let tiketPotong: number | null = null;
-    let jobTerakhir = '';
-    try {
-      if (!admin) {
-        onStatus('Memotong saldo ARKX Nxbot…');
-        const potong = await chargeNexabotWallet(token, karakterMedia ? 'i2v' : 't2v');
-        tiketPotong = potong.usageId ?? null;
-      }
-      const url = await runNexabotJobWithSessionFallback<string>(
-        async (auth, via) => {
-          onStatus(`Mengirim prompt scene ke ARKX Nxbot (${via})…`);
-          const submit = await runWithNexabotThrottleRetry(
-            () =>
-              submitNexabot(
-                {
-                  // Ada foto karakter → i2v ingredient agar karakter sama di
-                  // semua scene (Omni Lama tidak mendukung i2v, jadi jalur
-                  // karakter selalu Omni Flash).
-                  mode: karakterMedia ? 'i2v' : 't2v',
-                  prompt: videoPrompt,
-                  // Upstream: ratio 1 = 16:9, 2 = 9:16.
-                  ratio: omniAspectRatio === '9:16' ? 2 : 1,
-                  resolution: 720,
-                  duration: 15,
-                  ...(karakterMedia ? { media: [karakterMedia] } : {}),
-                  ...(!karakterMedia && omniBatchModel === 'omni_lama' ? { model: 'omni_lama' } : {})
-                },
-                auth,
-                {
-                  onRetry: ({ status, delayMs, message }) => {
-                    onStatus(`${message}${status ? ` (HTTP ${status})` : ''} — submit diulang dalam ${Math.ceil(delayMs / 1000)}s…`);
-                  }
-                }
-              ),
-            {
-              onThrottle: (waitSeconds) => onStatus(`Server ARKX Nxbot dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis…`),
-            }
-          );
-          if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'ARKX Nxbot gagal membuat job video.');
-          jobTerakhir = submit.jobId;
-
-          onStatus('Video sedang dibuat ARKX Nxbot (biasanya 1-3 menit)…');
-          await pollNexabotJob(
-            submit.jobId,
-            auth,
-            (msg) => onStatus(msg),
-            {
-              onRetry: ({ status, delayMs, message }) => {
-                onStatus(`${message}${status ? ` (HTTP ${status})` : ''} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s…`);
-              }
-            }
-          );
-
-          onStatus('Menyimpan video ke server…');
-          const saved = await saveNexabotResult(submit.jobId, auth, `arkx-health-${submit.jobId}.mp4`);
-          if (saved.ok && saved.url) return saved.url;
-
-          const unduh = await downloadNexabotResult(submit.jobId, auth);
-          if (!unduh.ok || !unduh.url) throw new Error(unduh.error || 'Hasil video ARKX Nxbot tidak bisa diunduh.');
-          return unduh.url;
-        },
-        {
-          master: true,
-          ticket: tiketPotong,
-          hooks: {
-            log: (msg, level) => console.log('[arkx-health/batch]', level || 'info', msg),
-            notify: () => {}
-          }
-        }
-      );
-      return { url, jobId: jobTerakhir };
-    } catch (error: any) {
-      if (tiketPotong != null && !admin) await refundNexabotWallet(token, tiketPotong).catch(() => null);
-      throw error;
-    }
-  };
-
   const mergeBatchVideos = async (urls: string[]) => {
     if (urls.length < 2) return;
     setMergingBatch(true);
@@ -1017,159 +935,117 @@ Aturan:
     }
   };
 
-  // Beberapa scene diproses PARALEL (batas OMNI_BATCH_CONCURRENCY) supaya
-  // batch 3/4/6 scene tidak menunggu 1-3 menit per scene secara berurutan
-  // seperti Affiliate Automation yang memakai beberapa pekerja sekaligus.
-  // Tiap scene tetap memotong & me-refund saldonya sendiri; antrean submit
-  // Nxbot (acquireNexabotSubmitSlot) yang menahan kiriman bila upstream
-  // dibatasi. Gabung otomatis bila SEMUA scene berhasil (termasuk retry).
-  //
-  // Voice-over TTS disiapkan SEBELUM video dibuat. Jadi bila TTS gagal,
-  // saldo video belum terpotong.
-  // - Narasi Bebas: /api/tts (Gemini) dengan voice + delivery natural yang
-  //   sama untuk semua scene.
-  const OMNI_BATCH_CONCURRENCY = 3;
-  /** Jalankan tugas per item dengan paling banyak `batas` pekerja sekaligus. */
-  const jalankanParalel = async <T,>(items: T[], batas: number, tugas: (item: T) => Promise<void>) => {
-    const antrean = [...items];
-    const pekerja = async () => {
-      while (antrean.length > 0) {
-        const item = antrean.shift() as T;
-        await tugas(item);
-      }
-    };
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(batas, items.length)) }, pekerja));
-  };
+  // ── Batch server: dibuat di /api/animasi, dipantau dari sini ─────────────
+  // Tab boleh ditutup; worker server melanjutkan. Progres dibaca ulang dari
+  // server tiap 3 detik, dan batch terakhir disambung lagi setelah reload.
+  const animasiBatchIdRef = useRef<number | null>(null);
+  const animasiPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  useEffect(() => () => { if (animasiPollRef.current) clearInterval(animasiPollRef.current); }, []);
 
-  const runOmniBatchLoop = async (indexes: number[], base: OmniBatchScene[]) => {
-    const total = omniScenes.length;
-    const next = base.map(b => ({ ...b }));
-    const pakaiSuaraTetap = omniScenesSource === 'narasi';
-    // Suara tetap hanya untuk mode narasi (satu voice TTS yang sama untuk
-    // semua scene).
-    const voiceTetap = omniScenesSource === 'narasi'
-      ? (omniBatchVoiceRef.current || omniNarasiVoice)
-      : null;
-    if (voiceTetap) {
-      omniBatchVoiceRef.current = voiceTetap;
-      setOmniBatchVoice(voiceTetap);
-    }
-    // Suara per scene: narasi = satu voice tetap.
-    const suaraUntukSceneBatch = (): NarasiVoiceId => voiceTetap as NarasiVoiceId;
-    const audioScene = new Map<number, File>();
-    // Foto karakter disiapkan (kompres + base64) sekali sebelum scene pertama
-    // dipotong saldonya; gagal di sini = belum ada potongan.
-    let karakterMedia: string | undefined;
-    if (pakaiSuaraTetap && omniKarakterFoto) {
+  const petakanSceneServer = (batch: any): OmniBatchScene[] =>
+    (batch.scenes || []).map((x: any, i: number) => ({
+      scene: batch.input?.scenes?.[i]?.scene ?? i + 1,
+      role: batch.input?.scenes?.[i]?.role ?? '',
+      status: x.status === 'done' ? 'done' : x.status === 'error' || x.status === 'stopped' ? 'error' : x.status === 'generating' ? 'running' : 'idle',
+      url: x.final_url || x.video_url || undefined,
+      error: x.error || undefined,
+    }));
+
+  const pantauBatchServer = (batchId: number) => {
+    if (animasiPollRef.current) clearInterval(animasiPollRef.current);
+    const tick = async () => {
       try {
-        if (omniKarakterMediaRef.current?.file === omniKarakterFoto) {
-          karakterMedia = omniKarakterMediaRef.current.dataUri;
+        const res = await fetch(`/api/animasi/batches/${batchId}`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        const data = await res.json().catch(() => null);
+        const batch = data?.batch;
+        if (!res.ok || !batch) throw new Error(data?.error || `HTTP ${res.status}`);
+        setOmniBatch(petakanSceneServer(batch));
+        const selesai = (batch.scenes || []).filter((x: any) => x.status === 'done').length;
+        const aktif = (batch.scenes || []).filter((x: any) => x.status === 'generating').length;
+        if (batch.status === 'queued' || batch.status === 'running' || batch.status === 'stopping') {
+          setOmniBatchStatus(batch.status === 'stopping'
+            ? 'Menghentikan batch di server…'
+            : `Berjalan di server: ${selesai}/${batch.scenes.length} scene selesai${aktif ? ` · ${aktif} sedang dibuat` : ''}. Tab boleh ditinggal.`);
+          return;
+        }
+        if (animasiPollRef.current) clearInterval(animasiPollRef.current);
+        animasiPollRef.current = null;
+        setLoadingOmniBatch(false);
+        if (batch.status === 'done' && batch.merged_url) {
+          setOmniMerged({ url: batch.merged_url, scenes: batch.scenes.length });
+          setOmniBatchStatus(`Gabungan ${batch.scenes.length} scene selesai di server — ${batch.scenes.length * 15} detik.`);
+          try { localStorage.removeItem('arkx-animasi.batchId'); } catch {}
+        } else if (batch.status === 'stopped') {
+          setOmniBatchStatus('Batch dihentikan. Scene yang belum jalan tidak ditagih; yang sudah jalan dibatalkan dari server.');
         } else {
-          setOmniBatchStatus('Menyiapkan foto karakter referensi…');
-          // fileToBase64 lokal membuang prefix data URI; media ARKX Nxbot butuh data URI utuh.
-          karakterMedia = `data:image/jpeg;base64,${await fileToBase64(await compressForApi(omniKarakterFoto))}`;
-          omniKarakterMediaRef.current = { file: omniKarakterFoto, dataUri: karakterMedia };
+          setAppError(batch.error || 'Batch selesai dengan kegagalan. Lihat scene yang error untuk mengulang.');
+          setOmniBatchStatus(`${selesai}/${batch.scenes.length} scene berhasil.`);
         }
       } catch (e: any) {
-        setAppError(`Foto karakter gagal disiapkan (${e?.message || e}). Hapus foto karakter atau coba foto lain.`);
-        setLoadingOmniBatch(false);
-        return;
+        setOmniBatchStatus(`Memantau server… (${e?.message || 'jaringan'})`);
       }
-    }
-    const taskId = startGenerationTask({
-      page: 'arkx-health',
-      model: 'Omni Flash 1.2 (video per scene)',
-      prompt: pakaiSuaraTetap ? (omniTema || omniNarasi.trim().slice(0, 200)) : omniIdea.trim(),
-      provider: 'nexabot',
-    });
-    try {
-      if (pakaiSuaraTetap) {
-        await jalankanParalel(indexes, OMNI_BATCH_CONCURRENCY, async (i) => {
-          const scene = omniScenes[i];
-          if (!scene) return;
-          next[i] = { ...next[i], status: 'running', error: undefined };
-          setOmniBatch([...next]);
-          const voiceScene = suaraUntukSceneBatch();
-          setOmniBatchStatus(`Scene ${i + 1}/${total}: menyiapkan suara narator tetap (${voiceScene}), natural…`);
-          try {
-            audioScene.set(i, await buatVoiceoverNarasi(scene.voiceover, voiceScene));
-            next[i] = { ...next[i], status: 'idle', error: undefined };
-          } catch (e: any) {
-            next[i] = {
-              ...next[i],
-              status: 'error',
-              error: e?.message || 'Voice-over tetap gagal dibuat.',
-            };
-          }
-          setOmniBatch([...next]);
-        });
-      }
-
-      await jalankanParalel(indexes, OMNI_BATCH_CONCURRENCY, async (i) => {
-        const scene = omniScenes[i];
-        if (!scene) return;
-        if (pakaiSuaraTetap && !audioScene.has(i)) return;
-        next[i] = { ...next[i], status: 'running', error: undefined };
-        setOmniBatch([...next]);
-        try {
-          const promptDasar = pakaiSuaraTetap
-            ? susunPromptVideoNarasiBebas(scene.video_prompt)
-            : buildOmniVideoPromptWithVoice(scene.video_prompt, scene.voiceover);
-          const promptVideo = karakterMedia ? pastikanKarakterKonsisten(promptDasar) : promptDasar;
-          const hasil = await runOmniBatchScene(
-            promptVideo,
-            (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
-            karakterMedia,
-          );
-          let url = hasil.url;
-          if (pakaiSuaraTetap) {
-            setOmniBatchStatus(`Scene ${i + 1}/${total}: menempel suara narator tetap…`);
-            try {
-              const berkasVideo = await fetchVideoFile(url, `scene_${i + 1}.mp4`);
-              const berkasBersuara = await replaceVideoAudioFFmpeg(
-                berkasVideo,
-                audioScene.get(i) as File,
-                15,
-                (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
-                {
-                  // Narasi Bebas memakai teks voiceover bila checkbox aktif.
-                  ...(omniSubtitle ? { subtitleText: potongVoiceoverOmni(scene.voiceover) } : {}),
-                  ...(omniMusik ? { musicFile: omniMusik, musicVolume: omniMusikVolume / 100 } : {}),
-                },
-              );
-              const urlBersuara = URL.createObjectURL(berkasBersuara);
-              omniBatchObjectUrlsRef.current.add(urlBersuara);
-              lupakanObjectUrlBatch(next[i].url);
-              url = urlBersuara;
-            } catch (e: any) {
-              // Video berbayar sudah jadi dan tersimpan; jangan buang hasilnya
-              // hanya karena mux lokal gagal. Beri tahu user apa adanya.
-              setAppError(`Video scene ${i + 1} berhasil dibuat, tetapi suara narator tetap gagal ditempel (${e?.message || e}). Hasil scene itu masih memakai audio bawaan video.`);
-            }
-          }
-          next[i] = { ...next[i], status: 'done', url, jobId: hasil.jobId, error: undefined };
-        } catch (e: any) {
-          next[i] = { ...next[i], status: 'error', error: e?.message || 'Gagal membuat video.' };
-        }
-        setOmniBatch([...next]);
-      });
-      const doneUrls = next.filter(b => b.status === 'done' && b.url).map(b => b.url as string);
-      if (doneUrls.length === total && total >= 2) {
-        await mergeBatchVideos(doneUrls);
-      } else if (doneUrls.length === total) {
-        setOmniBatchStatus('Scene selesai — unduh hasilnya di bawah.');
-      } else {
-        setOmniBatchStatus(`${doneUrls.length}/${total} scene berhasil. Ulangi scene yang gagal, atau gabungkan ${doneUrls.length} scene yang jadi (minimal 2).`);
-      }
-    } finally {
-      removeActiveTask(taskId);
-      setLoadingOmniBatch(false);
-    }
+    };
+    void tick();
+    animasiPollRef.current = setInterval(tick, 3000);
   };
+
+  const hentikanBatchServer = async () => {
+    const batchId = animasiBatchIdRef.current;
+    if (!batchId || !authToken) return;
+    setOmniBatchStatus('Menghentikan batch di server…');
+    try {
+      await fetch(`/api/animasi/batches/${batchId}/stop`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+    } catch { /* polling akan menangkap status stopping */ }
+  };
+
+  // Sambung batch terakhir setelah reload halaman.
+  useEffect(() => {
+    if (!authToken) return;
+    let tersimpan = '';
+    try { tersimpan = localStorage.getItem('arkx-animasi.batchId') || ''; } catch {}
+    const id = Number(tersimpan);
+    if (!id) return;
+    (async () => {
+      try {
+        const res = await fetch(`/api/animasi/batches/${id}`, { headers: { Authorization: `Bearer ${authToken}` } });
+        const data = await res.json().catch(() => null);
+        const batch = data?.batch;
+        if (!res.ok || !batch) return;
+        animasiBatchIdRef.current = id;
+        if (Array.isArray(batch.input?.scenes) && batch.input.scenes.length) {
+          setOmniScenes(batch.input.scenes.map((x: any, i: number) => ({
+            scene: x.scene ?? i + 1,
+            role: x.role || '',
+            voiceover: x.voiceover || '',
+            visual: x.visual || '',
+            video_prompt: x.video_prompt || '',
+          })));
+          setOmniScenesSource(batch.input.useFixedVoice ? 'narasi' : 'topik');
+        }
+        setOmniBatch(petakanSceneServer(batch));
+        if (batch.status === 'queued' || batch.status === 'running' || batch.status === 'stopping') {
+          setLoadingOmniBatch(true);
+          pantauBatchServer(id);
+        } else if (batch.status === 'done' && batch.merged_url) {
+          setOmniMerged({ url: batch.merged_url, scenes: batch.scenes.length });
+        }
+      } catch { /* resume gagal tidak boleh menghalangi halaman */ }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken]);
 
   const confirmOmniBatch = async () => {
     if (loadingOmniBatch) return;
     setOmniConfirmOpen(false);
+    if (!authToken) {
+      setAppError('Login dulu untuk membuat video dengan saldo ARKX Nxbot.');
+      return;
+    }
     setLoadingOmniBatch(true);
     setAppError('');
     clearOmniMerged();
@@ -1182,8 +1058,60 @@ Aturan:
     omniBatchVoiceRef.current = voiceBatch;
     setOmniBatchVoice(voiceBatch);
     setOmniBatch(omniScenes.map((s) => ({ scene: s.scene, role: s.role, status: 'idle' as const })));
-    const base = omniScenes.map((s) => ({ scene: s.scene, role: s.role, status: 'idle' as const }));
-    await runOmniBatchLoop(omniScenes.map((_, i) => i), base);
+    try {
+      setOmniBatchStatus('Menyiapkan foto karakter & musik…');
+      const pakaiSuaraTetap = omniScenesSource === 'narasi';
+      let karakterUrl = '';
+      if (omniKarakterFoto) {
+        const up = await uploadBlobToCdn(omniKarakterFoto, omniKarakterFoto.name);
+        if (!up.ok || !up.url) throw new Error(up.error || 'Foto karakter gagal diunggah.');
+        karakterUrl = up.url;
+      }
+      let musicUrl = '';
+      if (omniMusik) {
+        const up = await uploadBlobToCdn(omniMusik, omniMusik.name);
+        if (!up.ok || !up.url) throw new Error(up.error || 'Musik latar gagal diunggah.');
+        musicUrl = up.url;
+      }
+      const scenesToSend = omniScenes.map((scene) => {
+        const promptDasar = pakaiSuaraTetap
+          ? susunPromptVideoNarasiBebas(scene.video_prompt)
+          : buildOmniVideoPromptWithVoice(scene.video_prompt, scene.voiceover);
+        const promptVideo = karakterUrl ? pastikanKarakterKonsisten(promptDasar) : promptDasar;
+        return { scene: scene.scene, role: scene.role, voiceover: scene.voiceover, video_prompt: promptVideo };
+      });
+      setOmniBatchStatus('Membuat batch di server…');
+      const res = await fetch('/api/animasi/batches', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scenes: scenesToSend,
+          aspectRatio: omniAspectRatio,
+          model: omniBatchModel,
+          useFixedVoice: pakaiSuaraTetap,
+          voice: voiceBatch || '',
+          delivery: 'natural',
+          subtitle: pakaiSuaraTetap && omniSubtitle,
+          subStyle: 'karaoke',
+          subPosition: 'bottom',
+          subColor: '#FFD400',
+          musicUrl,
+          musicVolume: omniMusikVolume / 100,
+          karakterUrl,
+          duration: 15,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.batch) throw new Error(data?.error || `Gagal membuat batch (HTTP ${res.status})`);
+      const batchId = data.batch.id as number;
+      animasiBatchIdRef.current = batchId;
+      try { localStorage.setItem('arkx-animasi.batchId', String(batchId)); } catch {}
+      setOmniBatchStatus('Batch berjalan di server…');
+      pantauBatchServer(batchId);
+    } catch (e: any) {
+      setAppError(e?.message || 'Gagal memulai batch');
+      setLoadingOmniBatch(false);
+    }
   };
 
   // Salin materi affiliate ke Omni Flash batch (video per scene + gabung via
@@ -1276,11 +1204,30 @@ Produk: ${affiliateProductDesc || 'produk kesehatan'}`;
 
   const retryFailedScenes = async () => {
     if (loadingOmniBatch) return;
+    const batchId = animasiBatchIdRef.current;
+    if (!batchId || !authToken) {
+      setAppError('Batch server tidak ditemukan — buat ulang batch dari awal.');
+      return;
+    }
     const failedIdx = omniBatch.map((b, i) => (b.status === 'error' ? i : -1)).filter((i) => i >= 0);
     if (failedIdx.length === 0) return;
     setLoadingOmniBatch(true);
     setAppError('');
-    await runOmniBatchLoop(failedIdx, omniBatch);
+    try {
+      for (const idx of failedIdx) {
+        const res = await fetch(`/api/animasi/batches/${batchId}/retry-scene`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idx }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(data?.error || `Gagal mengulang scene ${idx + 1} (HTTP ${res.status})`);
+      }
+      pantauBatchServer(batchId);
+    } catch (e: any) {
+      setAppError(e?.message || 'Gagal mengulang scene gagal');
+      setLoadingOmniBatch(false);
+    }
   };
 
   // Pilihan 3/4/6 scene = narasi + prompt video tiap scene. Sejak tombol video
@@ -2132,7 +2079,7 @@ ATURAN MUTLAK:
                     </div>
                   )}
                   {loadingOmni && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniStatus}</p><p className="text-xs mt-2 leading-relaxed">Biarkan tab terbuka. Generasi bisa memerlukan beberapa menit; 15 detik adalah durasi hasil video. Tidak ada retry generasi otomatis.</p></div>}
-                  {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}</p><p className="text-xs mt-2 leading-relaxed">Beberapa scene diproses sekaligus (paralel); tiap scene = 1 potongan saldo. Setelah semua jadi, video digabung otomatis via ffmpeg. Biarkan tab terbuka.</p></div>}
+                  {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}</p><p className="text-xs mt-2 leading-relaxed">Batch berjalan di server — tab boleh ditutup, progres tersimpan dan bisa disambung lagi setelah reload. Tiap scene dipotong sendiri; yang gagal otomatis direfund.</p>{animasiBatchIdRef.current && <button type="button" onClick={() => void hentikanBatchServer()} className="mt-2 inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 text-xs font-bold text-rose-700 hover:bg-rose-50">Berhenti</button>}</div>}
                   <div className="mt-4 text-xs text-slate-500 leading-relaxed space-y-2">
                     <p>Video dibuat lewat <strong>relay ARKX Nxbot</strong> dengan kunci server; biayanya dipotong dari saldo ARKX Nxbot Anda per video (gratis bila paket Unlimited / admin). Jika narasi scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (N × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — narasi &amp; prompt scene disusun lewat <button onClick={() => { loadAiStatus(); setAiSettingsOpen(true); }} className="text-indigo-600 font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
                     <p>Setiap pembuatan video meminta konfirmasi dan memotong saldo satu kali; bila gagal, saldo dikembalikan otomatis. Hasil disimpan permanen di server. <a href="https://nexabot.id/api-docs" target="_blank" rel="noopener noreferrer" className="text-indigo-600 font-bold hover:text-indigo-800">Dokumentasi ARKX Nxbot ↗</a></p>
@@ -2237,7 +2184,7 @@ ATURAN MUTLAK:
                         <a href={omniMerged.url} download={`arkx-health-anim-${omniMerged.scenes}-scene-${omniMerged.scenes * 15}detik.mp4`} className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors"><Video className="w-4 h-4" /> Unduh MP4</a>
                       </div>
                       <div className="rounded-xl overflow-hidden bg-slate-900 border border-emerald-100 flex justify-center"><video src={omniMerged.url} controls playsInline preload="metadata" aria-label="Video gabungan semua scene" className="w-full max-h-[480px]" /></div>
-                      <p className="text-[11px] text-emerald-800/80 mt-2">Hasil gabungan tersimpan sementara di memori browser — unduh sebelum menutup tab.</p>
+                      <p className="text-[11px] text-emerald-800/80 mt-2">Hasil gabungan disimpan di server — tetap bisa diunduh setelah tab ditutup.</p>
                     </div>
                   )}
                   <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">

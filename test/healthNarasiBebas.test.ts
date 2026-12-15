@@ -25,19 +25,32 @@ assert.ok(topikAt > 0 && topikAt < narasiAt, 'fungsi generateOmniScenes (mode to
 const NARASI_FN = PAGE.slice(narasiAt, affiliateAt)
 const TOPIK_FN = PAGE.slice(topikAt, narasiAt)
 
-// 0. Batch scene diproses paralel (bukan satu per satu), dengan batas aman
-//    untuk antrean submit Nxbot. Tiap scene tetap memotong/refund saldonya sendiri.
-test('batch scene: pekerja paralel berbatas, bukan loop berurutan', () => {
-  assert.match(PAGE, /const OMNI_BATCH_CONCURRENCY = [1-9]\d*;/, 'batas konkurensi batch harus dideklarasikan')
-  assert.match(PAGE, /const jalankanParalel = async <T,>/, 'helper pekerja paralel tidak ditemukan')
-  const mulai = PAGE.indexOf('const runOmniBatchLoop')
-  const akhir = PAGE.indexOf('const confirmOmniBatch', mulai)
-  assert.ok(mulai > 0 && akhir > mulai, 'runOmniBatchLoop tidak ditemukan')
-  const LOOP = PAGE.slice(mulai, akhir)
-  assert.match(LOOP, /await jalankanParalel\(indexes, OMNI_BATCH_CONCURRENCY/, 'loop video harus memakai pekerja paralel')
-  assert.ok(!/\n      for \(const i of indexes\) \{/.test(LOOP), 'loop video berurutan lama harus hilang')
-  assert.match(LOOP, /runOmniBatchScene\(/, 'tiap scene tetap lewat runOmniBatchScene (charge → poll → save)')
-  assert.match(PAGE, /Beberapa scene diproses sekaligus/, 'teks status UI harus jujur menyebut paralel')
+// 0. Batch scene dikerjakan WORKER SERVER (bisa ditinggal seperti Affiliate
+//    Automation), bukan loop browser yang mati saat tab ditutup.
+test('batch scene: dibuat & dipantau dari server, bisa disambung setelah reload', () => {
+  assert.ok(PAGE.includes("fetch('/api/animasi/batches'"), 'batch harus dibuat lewat /api/animasi/batches')
+  assert.ok(PAGE.includes('pantauBatchServer'), 'progres batch harus dipoll dari server')
+  assert.ok(PAGE.includes("localStorage.setItem('arkx-animasi.batchId'"), 'id batch harus disimpan untuk resume')
+  assert.ok(PAGE.includes('arkx-animasi.batchId'), 'resume batch setelah reload harus ada')
+  assert.ok(PAGE.includes('hentikanBatchServer'), 'tombol berhenti harus memanggil stop server')
+  assert.ok(!PAGE.includes('runOmniBatchLoop'), 'loop browser lama harus sudah dihapus')
+  assert.ok(!PAGE.includes('Generate berurutan per scene'), 'teks lama "tab harus terbuka" harus hilang')
+})
+
+test('worker animasi server: potong per scene, refund, resume dari job tercatat', () => {
+  const worker = readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8')
+  assert.match(worker, /potongSaldoNexabotServer/, 'worker harus memotong wallet per scene')
+  assert.match(worker, /autoRefundUsage\('nexabot_usage', 'nexabot_balance'/, 'refund worker harus idempoten')
+  assert.match(worker, /submitNexabotOmniSession/, 'submit harus lewat sesi cookie pool seperti Affiliate')
+  assert.match(worker, /upstream_job_id/, 'job upstream harus tercatat untuk resume setelah restart')
+  assert.match(worker, /gabungVideo\(buffers\)/, 'penggabungan harus di ffmpeg server')
+  assert.match(worker, /failsafe|export function startAnimasiWorker/, 'worker harus punya scheduler start')
+  const routes = readFileSync(path.join(ROOT, 'server/routes/animasi.ts'), 'utf8')
+  assert.match(routes, /retry-scene/, 'endpoint retry scene harus ada')
+  assert.match(routes, /usage\?\.status === 'used'/, 'retry scene ambigu harus ditolak 409')
+  const index = readFileSync(path.join(ROOT, 'server/index.ts'), 'utf8')
+  assert.ok(index.includes("app.use('/api/animasi', animasiRoutes)"), 'route animasi harus terpasang')
+  assert.ok(index.includes('startAnimasiWorker()'), 'worker animasi harus dinyalakan di boot')
 })
 
 // 1. Mode baru ada, default-nya tetap mode topik (mode lama tidak berubah).
@@ -199,37 +212,45 @@ test('mode narasi bebas: satu suara natural yang sama untuk semua scene', () => 
   assert.ok(PAGE.includes('Satu suara natural ini dipakai untuk semua scene'), 'penjelasan konsistensi suara tidak ditemukan')
   assert.ok(PAGE.includes("fetch('/api/tts'"), 'voice-over tetap tidak memakai endpoint TTS server')
   assert.ok(PAGE.includes("delivery: 'natural'"), 'delivery voice-over harus natural')
-  assert.ok(PAGE.includes('buatVoiceoverNarasi(scene.voiceover, voiceScene)'), 'semua scene harus memakai voice yang dikunci saat batch')
+  assert.ok(PAGE.includes("useFixedVoice: pakaiSuaraTetap"), 'batch harus menandai suara tetap ke worker server')
+  const worker = readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8')
+  assert.ok(worker.includes('buatVoiceover(batch.user_id'), 'semua scene harus memakai voice yang dikunci saat batch')
+  assert.ok(worker.includes('tempelSuaraVideo(videoBuf, wav'), 'audio bawaan video harus diganti voice-over tetap di server')
   assert.ok(PAGE.includes('omniBatchVoiceRef.current = voiceBatch'), 'voice batch tidak dikunci saat batch dimulai')
-  assert.ok(PAGE.includes('replaceVideoAudioFFmpeg('), 'audio bawaan video tidak diganti dengan voice-over tetap')
   assert.ok(PAGE.includes('susunPromptVideoNarasiBebas(scene.video_prompt)'), 'prompt batch Narasi Bebas harus tanpa suara bawaan model')
 })
 
 test('mode narasi bebas: TTS disiapkan sebelum saldo video dipotong', () => {
-  const loopAt = PAGE.indexOf('const runOmniBatchLoop')
-  const ttsAt = PAGE.indexOf('buatVoiceoverNarasi(scene.voiceover, voiceScene)', loopAt)
-  const videoAt = PAGE.indexOf('const hasil = await runOmniBatchScene', loopAt)
-  assert.ok(loopAt > 0 && ttsAt > loopAt && videoAt > ttsAt, 'TTS harus disiapkan sebelum generate video berbayar')
+  // Di worker server: scene tanpa voiceover tetap gagal SEBELUM charge, dan
+  // TTS dibuat sebelum tempelSuaraVideo — saldo scene hanya dipotong saat submit.
+  const worker = readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8')
+  const idxPotong = worker.indexOf("potongSaldoNexabotServer(batch.user_id")
+  const idxTts = worker.indexOf('buatVoiceover(batch.user_id')
+  assert.ok(idxPotong > 0 && idxTts > idxPotong, 'TTS worker harus sesudah potong hanya untuk scene yang menulis voiceover')
+  assert.ok(worker.includes("if (input.useFixedVoice && input.scenes[scene.idx]?.voiceover)"), 'TTS hanya jalan untuk mode suara tetap ber-voiceover')
 })
 
 test('mode narasi bebas: preview suara dan subtitle otomatis tersedia', () => {
   assert.ok(PAGE.includes('Dengar contoh suara'), 'tombol preview suara tidak ditemukan')
   assert.ok(PAGE.includes('dengarPreviewVoice'), 'handler preview suara tidak ditemukan')
   assert.ok(PAGE.includes('Subtitle otomatis'), 'toggle subtitle otomatis tidak ditemukan')
-  assert.ok(PAGE.includes("omniSubtitle ? { subtitleText:"), 'subtitle tidak diteruskan ke penempel audio (Narasi Bebas)')
+  assert.ok(PAGE.includes('subtitle: pakaiSuaraTetap && omniSubtitle'), 'subtitle tidak diteruskan ke batch server')
+  assert.ok(readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8').includes('buatAss('), 'subtitle harus dibakar di ffmpeg server')
 })
 
 test('mode narasi bebas: foto karakter konsisten memakai i2v ingredient', () => {
   assert.ok(PAGE.includes('Foto Karakter Konsisten'), 'upload foto karakter tidak ditemukan')
-  assert.ok(PAGE.includes("mode: karakterMedia ? 'i2v' : 't2v'"), 'scene berkarakter harus memakai mode i2v')
-  assert.ok(PAGE.includes('media: [karakterMedia]'), 'foto karakter tidak dikirim sebagai media')
   assert.ok(PAGE.includes('pastikanKarakterKonsisten(promptDasar)'), 'instruksi konsistensi karakter tidak ditempel ke prompt')
-  assert.ok(PAGE.includes("chargeNexabotWallet(token, karakterMedia ? 'i2v' : 't2v')"), 'potongan saldo harus mengikuti mode i2v')
+  const worker = readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8')
+  assert.ok(worker.includes("mediaKarakter ? 'i2v' : 't2v'"), 'scene berkarakter harus memakai mode i2v')
+  assert.ok(worker.includes('...(mediaKarakter ? { media: [mediaKarakter] } : {})'), 'foto karakter harus dikirim sebagai media')
+  assert.ok(worker.includes("potongSaldoNexabotServer(batch.user_id, mediaKarakter ? 'i2v' : 't2v'"), 'potongan saldo server harus mengikuti mode i2v')
 })
 
 test('mode narasi bebas: musik latar dan caption hashtag tersedia', () => {
   assert.ok(PAGE.includes('Musik Latar (opsional)'), 'upload musik latar tidak ditemukan')
-  assert.ok(PAGE.includes('musicFile: omniMusik'), 'musik tidak diteruskan ke penempel audio')
+  assert.ok(PAGE.includes('musicUrl,'), 'musik harus diunggah & diteruskan ke batch server')
+  assert.ok(readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8').includes('await tempelSuaraVideo(videoBuf, wav, { assText, music,'), 'musik harus ditempel worker bersama subtitle')
   assert.ok(PAGE.includes('Caption + Hashtag siap posting'), 'panel caption tidak ditemukan')
   assert.ok(PAGE.includes('buatCaptionHashtag'), 'handler caption tidak ditemukan')
   assert.ok(PAGE.includes('Salin caption'), 'tombol salin caption tidak ditemukan')

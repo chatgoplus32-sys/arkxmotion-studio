@@ -12,32 +12,13 @@ import jwt from 'jsonwebtoken'
 import db from '../db.js'
 import { recordStudioUsage, studioDailyCap, studioGeminiKey, studioUsageToday } from '../lib/studioAi.js'
 import { getLicenseState } from '../lib/license.js'
+import { ALLOWED_VOICES, DELIVERY, MAX_TEXT_CHARS, TTS_MODEL, isWav, mintaGeminiTts, wavDariJawabanTts, wrapPcmAsWav } from '../lib/geminiTts.js'
 
 const router = Router()
 
 const REFRESH_SECRET =
   process.env.JWT_REFRESH_SECRET || (process.env.JWT_SECRET || '') + '-refresh'
 
-const ALLOWED_VOICES = new Set([
-  'Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede',
-  'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba',
-  'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar',
-  'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi',
-  'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat',
-])
-
-// Arah pembacaan TIDAK PERNAH jadi narasi — dipisah dari teks.
-const DELIVERY: Record<string, string> = {
-  natural: 'natural, clear, conversational',
-  warm: 'warm, friendly, sincere',
-  energetic: 'energetic, confident, lively',
-  calm: 'calm, gentle, unhurried',
-  professional: 'professional, clear, confident',
-  storytelling: 'expressive, engaging storytelling',
-}
-
-const TTS_MODEL = 'gemini-3.8-flash-tts'
-const MAX_TEXT_CHARS = 2500
 const RATE_WINDOW_MS = 10 * 60 * 1000
 const RATE_LIMIT = 6
 const rateBuckets = new Map<string, { start: number; count: number }>()
@@ -127,29 +108,6 @@ function jsonError(res: Response, status: number, code: string, extra?: Record<s
   res.status(status).setHeader('Cache-Control', 'no-store, private').json({ error: code, ...extra })
 }
 
-function isWav(bytes: Uint8Array): boolean {
-  return (
-    bytes.length >= 44 &&
-    String.fromCharCode(...bytes.subarray(0, 4)) === 'RIFF' &&
-    String.fromCharCode(...bytes.subarray(8, 12)) === 'WAVE'
-  )
-}
-
-function wrapPcmAsWav(pcm: Uint8Array, sampleRate = 24000): Uint8Array {
-  if (!pcm.length || pcm.length % 2) throw new Error('invalid-pcm')
-  const wav = new Uint8Array(44 + pcm.length)
-  const view = new DataView(wav.buffer)
-  const write = (offset: number, value: string) =>
-    [...value].forEach((char, index) => view.setUint8(offset + index, char.charCodeAt(0)))
-  write(0, 'RIFF'); view.setUint32(4, 36 + pcm.length, true); write(8, 'WAVE')
-  write(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true)
-  view.setUint16(22, 1, true); view.setUint32(24, sampleRate, true)
-  view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true)
-  view.setUint16(34, 16, true); write(36, 'data'); view.setUint32(40, pcm.length, true)
-  wav.set(pcm, 44)
-  return wav
-}
-
 // Status TTS — aman dipanggil tanpa auth (hanya boolean "configured").
 router.get('/tts/status', (_req, res: Response) => {
   res.setHeader('Cache-Control', 'no-store')
@@ -190,22 +148,7 @@ router.post('/tts', async (req, res: Response) => {
   const startedAt = Date.now()
   let upstream: globalThis.Response
   try {
-    upstream = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:generateContent`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text, speech_metadata: { style: DELIVERY[delivery] } }] }],
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            responseFormat: { audio: { mimeType: 'AUDIO_WAV', sampleRate: 24000 } },
-            speechConfig: { voiceConfig: { voice } },
-          },
-        }),
-        signal: AbortSignal.timeout(75000),
-      },
-    )
+    upstream = await mintaGeminiTts(apiKey, { text, voice, delivery })
   } catch (error) {
     recordStudioUsage(ctx.id, TTS_MODEL, 'tts', 0, Date.now() - startedAt)
     const name = (error as Error)?.name
@@ -233,34 +176,14 @@ router.post('/tts', async (req, res: Response) => {
   } catch {
     return jsonError(res, 502, 'tts_empty')
   }
-  const parts = response?.candidates?.[0]?.content?.parts || []
-  const audioPart = parts.find((part: any) => part?.inlineData?.data || part?.inline_data?.data)
-  const encoded = audioPart?.inlineData?.data || audioPart?.inline_data?.data
-  if (!encoded) return jsonError(res, 502, 'tts_empty')
-
-  try {
-    const binary = Buffer.from(encoded, 'base64')
-    let bytes: Uint8Array = new Uint8Array(binary)
-    const mime = String(
-      audioPart?.inlineData?.mimeType || audioPart?.inline_data?.mime_type || '',
-    ).toLowerCase()
-    if (!isWav(bytes) && /^audio\/(l16|pcm)(;|$)/.test(mime)) {
-      const rate = Number(mime.match(/rate=(\d+)/)?.[1] || 24000)
-      bytes = wrapPcmAsWav(
-        bytes,
-        [8000, 16000, 22050, 24000, 44100, 48000].includes(rate) ? rate : 24000,
-      )
-    }
-    if (!isWav(bytes)) return jsonError(res, 502, 'tts_format_invalid')
-    res.setHeader('Content-Type', 'audio/wav')
-    res.setHeader('Content-Length', String(bytes.byteLength))
-    res.setHeader('Cache-Control', 'no-store, private')
-    res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Content-Disposition', 'inline; filename="arkx-voice-over.wav"')
-    res.send(Buffer.from(bytes))
-  } catch {
-    return jsonError(res, 502, 'tts_format_invalid')
-  }
+  const wav = wavDariJawabanTts(response)
+  if (!wav) return jsonError(res, 502, 'tts_empty')
+  res.setHeader('Content-Type', 'audio/wav')
+  res.setHeader('Content-Length', String(wav.byteLength))
+  res.setHeader('Cache-Control', 'no-store, private')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Content-Disposition', 'inline; filename="arkx-voice-over.wav"')
+  res.send(wav)
 })
 
 export default router
