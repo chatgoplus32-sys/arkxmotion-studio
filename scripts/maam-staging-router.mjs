@@ -39,12 +39,15 @@ const server = http.createServer(async (req, res) => {
     const folder = path.join(ROOT, grup)
     if (!fs.existsSync(folder)) { res.writeHead(404); return res.end('project belum tersedia') }
 
-    // Aplikasi lokal (mis. backend Python) mengambil alih bila hidup.
+    const sisa = bagian.slice(2).join('/')
+    // Hanya endpoint API/health yang diteruskan ke aplikasi lokal; halaman
+    // utama tetap menampilkan daftar artefak agar bisa dibuka tanpa login.
+    const untukApp = /^(api\/|health|webhooks\/|docs)/.test(sisa)
     const portFile = path.join(folder, '.app-port')
-    if (fs.existsSync(portFile)) {
+    if (untukApp && fs.existsSync(portFile)) {
       const port = Number(fs.readFileSync(portFile, 'utf8'))
       if (port > 0) {
-        const target = `http://127.0.0.1:${port}/${aman(bagian.slice(2).join('/')) || ''}`
+        const target = `http://127.0.0.1:${port}/${aman(sisa) || ''}`
         const up = await fetch(target, {
           method: req.method,
           headers: { ...req.headers, host: `127.0.0.1:${port}` },
@@ -68,7 +71,17 @@ const server = http.createServer(async (req, res) => {
       const daftar = fs.readdirSync(folder).filter((f) => /\.html?$/i.test(f)).sort()
       if (daftar.length) file = path.join(folder, daftar[0])
     }
-    if (!fs.existsSync(file)) { res.writeHead(404); return res.end('halaman belum tersedia') }
+    if (!fs.existsSync(file)) {
+      // Tidak ada index.html: tampilkan daftar artefak proyek ini.
+      const semua = fs.readdirSync(folder).filter((f) => !f.startsWith('.')).sort()
+      const isi = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>STAGING · Grup ${grup}</title>` +
+        `<style>body{font:15px system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 18px;color:#e8f0ff;background:#080d18}h1{font-size:24px}a{color:#56ccff}.box{border:1px solid #1e3558;border-radius:12px;padding:14px;margin:10px 0;background:#0d1628}small{color:#8aa3c4}</style></head>` +
+        `<body><h1>Hasil proyek · Grup ${grup}</h1><p><small>Artifact otomatis dari 7 AI employees. Klik file untuk melihat isinya.</small></p>` +
+        semua.map((f) => `<div class="box"><a href="/staging/${grup}/${encodeURIComponent(f)}">${f}</a></div>`).join('') +
+        `</body></html>`
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+      return res.end(isi)
+    }
     const ext = path.extname(file).toLowerCase()
     res.writeHead(200, {
       'content-type': MIME[ext] || 'application/octet-stream',
