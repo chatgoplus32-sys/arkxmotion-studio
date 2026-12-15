@@ -86,28 +86,28 @@ const jumlahRun = (groupId: number) =>
   (db.prepare('SELECT COUNT(*) AS n FROM maam_group_runs WHERE group_id = ?').get(groupId) as { n: number }).n
 
 test('handoff memicu run lanjutan otomatis + tugas untuk agen tujuan', async () => {
-  const { g, sinta } = await siapkanGrup({ autoChain: true, autoChainMax: 2 })
+  const { g, budi } = await siapkanGrup({ autoChain: true, autoChainMax: 2 })
   const dipanggil: string[] = []
   const deps = depsPercakapan(dipanggil, {
     Rio: 'Coding selesai. @design tolong lanjutkan.',
-    Sinta: 'Design selesai.',
+    Budi: 'QA selesai.',
   })
   const { runId } = await startGroupRun(1, g.id, 'buat halaman', { deps })
   const events = await waitDone(runId)
-  assert.ok(events.some((e) => e.type === 'status' && /Auto-lanjut: Sinta \(Design\)/.test(String(e.text))), 'auto-lanjut diumumkan')
+  assert.ok(events.some((e) => e.type === 'status' && /Auto-lanjut: Budi \(QA\)/.test(String(e.text))), 'auto-lanjut mengikuti urutan')
 
   await tungguSampai(() => jumlahRun(g.id) >= 2, 'run lanjutan dibuat')
   await tungguSampai(
     () => (db.prepare("SELECT COUNT(*) AS n FROM maam_group_runs WHERE group_id = ? AND status = 'running'").get(g.id) as { n: number }).n === 0,
     'semua run selesai',
   )
-  assert.deepEqual(dipanggil, ['Rio', 'Sinta'])
+  assert.deepEqual(dipanggil, ['Rio', 'Budi', 'Sinta'], 'rantai berlanjut ke anggota berikutnya secara ketat')
   const tugas = await listGroupTasks(1, g.id)
-  assert.equal(tugas.length, 1)
-  assert.equal(tugas[0].title, 'Lanjutan: Sinta')
-  assert.equal(tugas[0].assigneeAccountId, sinta.id)
+  assert.ok(tugas.length >= 1)
+  assert.ok(tugas.some((t) => t.title === 'Lanjutan: Budi'), 'tugas lanjutan dibuat')
+  assert.equal(tugas.find((t) => t.title === 'Lanjutan: Budi')?.assigneeAccountId, budi.id)
   const lanjutan = db.prepare('SELECT chain_depth FROM maam_group_runs WHERE group_id = ? ORDER BY id DESC LIMIT 1').get(g.id)
-  assert.equal(Number(lanjutan.chain_depth), 1)
+  assert.ok(Number(lanjutan.chain_depth) >= 1)
 })
 
 test('mode approval: hanya tugas + notifikasi, run lanjutan tidak jalan', async () => {

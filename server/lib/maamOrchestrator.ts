@@ -756,6 +756,7 @@ export async function startGroupRun(
           let current = fullPrompt
           let indeks = Math.max(0, members.findIndex((x) => x.account.id === options.mulaiDariAccountId))
           let terakhir: { m: typeof members[number]; out: string } | null = null
+          let berikutTerakhir: typeof members[number] | null = null
           const batasHop = Math.min(maxHops, members.length)
           for (let hop = 0; hop < batasHop; hop++) {
             const awal = members[indeks]
@@ -770,14 +771,16 @@ export async function startGroupRun(
             terakhir = { m, out }
             const sisa = members.filter((x) => !dipakai.has(x.account.id))
             if (sisa.length === 0) break
-            const pilih = routeMembers(out, sisa)[0]?.member
-            const berikut = pilih ?? sisa[0]
+            // URUTAN DIKUNCI: penerima berikut selalu anggota pertama yang
+            // belum jalan di daftar tim. Isi jawaban agen tidak mengubahnya.
+            const berikut = sisa[0]
             emit(runId, {
               type: 'status', accountId: berikut.account.id, alias: berikut.account.alias, provider: berikut.account.provider,
               text: `Handoff: ${m.account.alias} → ${berikut.account.alias}${(berikut.role || berikut.account.role) ? ` (${berikut.role || berikut.account.role})` : ''}`,
               at: Date.now(),
             })
             indeks = members.indexOf(berikut)
+            berikutTerakhir = berikut
             current = `${fullPrompt}\n\nKonteks sebelumnya dari ${m.account.alias}:\n${out}`
           }
 
@@ -792,11 +795,11 @@ export async function startGroupRun(
             const maks = Math.max(0, Math.min(10, Number(group.auto_chain_max) || 3))
             if (chainDepth < maks) {
               const kandidat = members.filter((x) => !dipakai.has(x.account.id))
-              const eksplisit = handoffTarget(terakhir.out, kandidat)
-              // Tanpa arahan agen: lanjut ke tahap berikutnya sesuai urutan
-              // tim; berhenti bila agen terakhir memang tahap terakhir.
-              const deterministik = pipelineBerikutnya(members, terakhir.m.account.id, dipakai)
-              const target = eksplisit ?? deterministik
+              // URUTAN DIKUNCI: @peran/@nama dari jawaban agen TIDAK mengubah
+              // urutan; sistem lanjut ke anggota berikutnya di daftar tim.
+              const target = kandidat.includes(berikutTerakhir as never)
+                ? berikutTerakhir
+                : pipelineBerikutnya(members, terakhir.m.account.id, dipakai)
               if (target) {
                 const jabatan = target.role || target.account.role
                 const promptLanjutan =

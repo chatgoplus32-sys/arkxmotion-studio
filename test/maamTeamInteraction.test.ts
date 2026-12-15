@@ -91,7 +91,7 @@ test('roster: tiap agen tahu nama & bagian anggota lain serta dirinya', async ()
   assert.ok(prompts.some((p) => p.includes('Kamu: Sinta.')), 'Sinta tahu dirinya')
 })
 
-test('handoff: Rio selesai melempar ke Sinta (design), bukan urutan berikutnya', async () => {
+test('urutan dikunci: Rio selesai tetap lanjut Budi (QA), bukan lompat ke design', async () => {
   const rio = await createMaamAccount(1, { provider: 'muse', alias: 'Rio', role: 'Coding' })
   const budi = await createMaamAccount(1, { provider: 'cue', alias: 'Budi', role: 'QA' })
   const sinta = await createMaamAccount(1, { provider: 'hark', alias: 'Sinta', role: 'Design' })
@@ -105,14 +105,14 @@ test('handoff: Rio selesai melempar ke Sinta (design), bukan urutan berikutnya',
   const dipanggil: string[] = []
   const deps = depsPercakapan(dipanggil, {
     Rio: 'Bagian coding selesai. @design tolong lanjutkan tampilannya.',
-    Sinta: 'Design selesai.',
+    Budi: 'QA selesai.',
   })
   const { runId } = await startGroupRun(1, g.id, 'buat halaman', { deps })
   const events = await waitEvents(runId)
 
-  assert.deepEqual(dipanggil, ['Rio', 'Sinta'], 'Budi (QA) dilewati karena Rio meminta design')
+  assert.deepEqual(dipanggil, ['Rio', 'Budi'], 'urutan daftar dipakai, @design diabaikan')
   assert.ok(
-    events.some((e) => e.type === 'status' && /Handoff: Rio → Sinta \(Design\)/.test(String(e.text))),
-    'handoff diumumkan dengan jabatan tujuan',
+    events.some((e) => e.type === 'status' && /Handoff: Rio → Budi \(QA\)/.test(String(e.text))),
+    'handoff mengumumkan urutan yang dikunci',
   )
 })
