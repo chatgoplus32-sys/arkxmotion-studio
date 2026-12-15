@@ -4,7 +4,7 @@ import { ensureMaamTables } from './maamDb.js'
 import { appendMaamMessage, createGroupTask, groupMemoryForPrompt, memberMemoryForPrompt, type GroupRecord } from './maamGroups.js'
 import { groupFilesForPrompt } from './maamGroupFiles.js'
 import { createNotification } from './notifications.js'
-import { infoRepoUntukPrompt, simpanHasilAgen } from './maamRepo.js'
+import { infoRepoUntukPrompt, simpanArtefakAgen, simpanHasilAgen } from './maamRepo.js'
 import { getMaamAccountRow, getMaamCredentials, maamAudit } from './maamAccounts.js'
 import { beritahuRunGrup } from './maamNotify.js'
 import { protocolFor as defaultProtocolFor, type MaamProtocol } from './maamProtocols/index.js'
@@ -785,6 +785,21 @@ export async function startGroupRun(
             catatKeluaran(out, m.account.id)
             await append(userId, groupId, m.account.id, 'agent', out)
             simpanHasilAgen({ groupId, urutan: chainDepth, alias: m.account.alias, peran: m.role || m.account.role, tugas: current, hasil: out })
+            void simpanArtefakAgen({
+              userId,
+              groupId,
+              urutan: chainDepth,
+              alias: m.account.alias,
+              hasil: out,
+              fallbackAccountId: m.account.id,
+            }).then((a) => {
+              if (a.tersimpan.length) {
+                emit(runId, { type: 'status', text: `Artefak masuk repo: ${a.tersimpan.join(', ')}`, at: Date.now() })
+              }
+              if (a.gagal.length) {
+                emit(runId, { type: 'status', text: `Artefak gagal ditarik (${a.gagal.length} file) — tetap cek workspace asal`, at: Date.now() })
+              }
+            }).catch(() => { /* best-effort */ })
             terakhir = { m, out }
             const sisa = members.filter((x) => !dipakai.has(x.account.id))
             if (sisa.length === 0) break

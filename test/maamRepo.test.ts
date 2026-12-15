@@ -8,7 +8,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
-const { namaFileAgen, infoRepoUntukPrompt, simpanHasilAgen } = await import('../server/lib/maamRepo.js')
+const { namaFileAgen, infoRepoUntukPrompt, simpanHasilAgen, ekstrakPathWorkspace } = await import('../server/lib/maamRepo.js')
 
 test('nama file agen deterministik dan aman', () => {
   assert.equal(namaFileAgen(0, 'jerico'), '00-jerico.md')
@@ -40,4 +40,26 @@ test('orchestrator menyimpan hasil tiap agen ke repo', () => {
   const n = (s.match(/simpanHasilAgen\(/g) || []).length
   assert.ok(n >= 4, `pemanggilan simpanHasilAgen ada di jalur route/paralel/relay/review (${n})`)
   assert.ok(s.includes('infoRepoUntukPrompt(groupId)'), 'info repo masuk konteks prompt')
+})
+
+test('ekstrakPathWorkspace menangkap tautan media-proxy & path sandbox', () => {
+  const teks = [
+    ' 📎 [Arsitektur](/api/maam/media-proxy?accountId=28&path=workspace%2Fdesign%2Farsitektur.md)',
+    ' file: sandbox://workspace/team/rules.js',
+    ' duplikat: /api/maam/media-proxy?accountId=28&path=workspace%2Fdesign%2Farsitektur.md',
+    ' path jahat: /api/maam/media-proxy?accountId=28&path=workspace%2F..%2Frahasia.txt',
+  ].join('\n')
+  const hasil = ekstrakPathWorkspace(teks)
+  assert.ok(hasil.some((x) => x.accountId === 28 && x.rel === 'workspace/design/arsitektur.md'))
+  assert.ok(hasil.some((x) => x.accountId === 0 && x.rel === 'workspace/team/rules.js'))
+  assert.equal(hasil.filter((x) => x.rel.includes('rahasia')).length, 0, 'path traversal ditolak')
+  assert.equal(hasil.filter((x) => x.rel === 'workspace/design/arsitektur.md').length, 1, 'duplikat dibuang')
+})
+
+test('orchestrator menarik artefak asli dari jawaban agen', () => {
+  const s = fs.readFileSync(new URL('../server/lib/maamOrchestrator.ts', import.meta.url), 'utf8')
+  assert.ok(s.includes('simpanArtefakAgen('), 'pemanggilan penarik artefak ada')
+  assert.ok(s.includes('Artefak masuk repo'), 'keberhasilan artefak diumumkan')
+  const repo = fs.readFileSync(new URL('../server/lib/maamRepo.ts', import.meta.url), 'utf8')
+  assert.ok(repo.includes('readMuseFsFile'), 'file diambil lewat jalur workspace Muse yang sudah ada')
 })
