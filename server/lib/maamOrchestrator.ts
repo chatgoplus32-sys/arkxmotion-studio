@@ -5,6 +5,7 @@ import { appendMaamMessage, createGroupTask, groupMemoryForPrompt, memberMemoryF
 import { groupFilesForPrompt } from './maamGroupFiles.js'
 import { createNotification } from './notifications.js'
 import { infoRepoUntukPrompt, simpanArtefakAgen, simpanHasilAgen } from './maamRepo.js'
+import { pasangStaging } from './maamStaging.js'
 import { getMaamAccountRow, getMaamCredentials, maamAudit } from './maamAccounts.js'
 import { beritahuRunGrup } from './maamNotify.js'
 import { protocolFor as defaultProtocolFor, type MaamProtocol } from './maamProtocols/index.js'
@@ -798,6 +799,21 @@ export async function startGroupRun(
               }
               if (a.gagal.length) {
                 emit(runId, { type: 'status', text: `Artefak gagal ditarik (${a.gagal.length} file) — tetap cek workspace asal`, at: Date.now() })
+              }
+              if (a.tersimpan.length) {
+                const staging = pasangStaging(groupId)
+                if (staging) {
+                  emit(runId, { type: 'status', text: `Web staging siap dilihat: ${staging.url} (${staging.file} file)`, at: Date.now() })
+                  try {
+                    createNotification({
+                      userId,
+                      type: 'info',
+                      title: 'Web proyek siap dilihat',
+                      message: `${group.name}: ${staging.url}`,
+                      link: staging.url,
+                    })
+                  } catch { /* notifikasi best-effort */ }
+                }
               }
             }).catch(() => { /* best-effort */ })
             terakhir = { m, out }

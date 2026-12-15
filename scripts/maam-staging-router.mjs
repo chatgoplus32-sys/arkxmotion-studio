@@ -1,0 +1,86 @@
+/**
+ * Router staging MAAM: satu port untuk semua proyek tim.
+ * - /staging/<grup>/... → file statis di MAAM_STAGING_ROOT/<grup>/
+ * - bila ada .app-port → request dialihkan ke aplikasi lokal proyek itu.
+ */
+import http from 'node:http'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const ROOT = process.env.MAAM_STAGING_ROOT || '/opt/arkx-staging'
+const PORT = Number(process.env.MAAM_STAGING_PORT || 8890)
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8',
+  '.py': 'text/plain; charset=utf-8', '.md': 'text/markdown; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif',
+  '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2',
+}
+
+function aman(rel) {
+  const s = String(rel || '').replace(/^\/+/, '')
+  if (!s || s.includes('..') || s.includes('\0')) return null
+  return s
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url || '/', 'http://localhost')
+    const bagian = url.pathname.split('/').filter(Boolean)
+    if (bagian[0] !== 'staging' || !bagian[1]) {
+      res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('not found')
+    }
+    const grup = bagian[1].replace(/[^0-9]/g, '')
+    if (!grup) { res.writeHead(400); return res.end('invalid group') }
+    const folder = path.join(ROOT, grup)
+    if (!fs.existsSync(folder)) { res.writeHead(404); return res.end('project belum tersedia') }
+
+    // Aplikasi lokal (mis. backend Python) mengambil alih bila hidup.
+    const portFile = path.join(folder, '.app-port')
+    if (fs.existsSync(portFile)) {
+      const port = Number(fs.readFileSync(portFile, 'utf8'))
+      if (port > 0) {
+        const target = `http://127.0.0.1:${port}/${aman(bagian.slice(2).join('/')) || ''}`
+        const up = await fetch(target, {
+          method: req.method,
+          headers: { ...req.headers, host: `127.0.0.1:${port}` },
+          body: ['GET', 'HEAD'].includes(req.method) ? undefined : await new Promise((r) => {
+            const chunks = []
+            req.on('data', (c) => chunks.push(c))
+            req.on('end', () => r(Buffer.concat(chunks)))
+          }),
+        }).catch(() => null)
+        if (up) {
+          res.writeHead(up.status, Object.fromEntries(up.headers.entries()))
+          return res.end(Buffer.from(await up.arrayBuffer()))
+        }
+      }
+    }
+
+    let rel = aman(bagian.slice(2).join('/')) || 'index.html'
+    let file = path.join(folder, rel)
+    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(folder, 'index.html')
+    if (!fs.existsSync(file)) {
+      const daftar = fs.readdirSync(folder).filter((f) => /\.html?$/i.test(f)).sort()
+      if (daftar.length) file = path.join(folder, daftar[0])
+    }
+    if (!fs.existsSync(file)) { res.writeHead(404); return res.end('halaman belum tersedia') }
+    const ext = path.extname(file).toLowerCase()
+    res.writeHead(200, {
+      'content-type': MIME[ext] || 'application/octet-stream',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'strict-origin-when-cross-origin',
+      'content-security-policy': "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; img-src 'self' data: https:; connect-src 'self' https:",
+    })
+    fs.createReadStream(file).pipe(res)
+  } catch (e) {
+    res.writeHead(500); res.end(String(e?.message || e))
+  }
+})
+
+server.listen(PORT, () => console.log(`MAAM staging router listening on :${PORT}`))
