@@ -175,3 +175,24 @@ test('pipeline deterministik: tanpa @ sama sekali, sistem tetap mengoper berurut
   assert.deepEqual(dipanggil, ['Rio', 'Budi', 'Sinta'], 'urutan tim diikuti tanpa perlu @peran')
   assert.equal(jumlahRun(g.id), 3, 'satu run per tahap karena maxRelayHops=1')
 })
+
+test('rantai tidak mati bila tugas induk dihapus di tengah jalan', async () => {
+  const { g } = await siapkanGrup({ autoChain: true, autoChainMax: 3 })
+  const dipanggil: string[] = []
+  const deps = depsPercakapan(dipanggil, {
+    Rio: 'Bagian pertama selesai.',
+    Budi: 'Bagian kedua selesai.',
+    Sinta: 'Bagian terakhir selesai.',
+  })
+  // Hapus semua tugas sebelum rantai berjalan, mensimulasikan owner yang
+  // membersihkan papan tugas di tengah otomasi.
+  db.prepare('DELETE FROM maam_group_tasks WHERE group_id = ?').run(g.id)
+  const { runId } = await startGroupRun(1, g.id, 'uji induk hilang', { deps })
+  await waitDone(runId)
+  await tungguSampai(
+    () => db.prepare("SELECT COUNT(*) AS n FROM maam_group_runs WHERE group_id = ? AND status = 'error'").get(g.id).n === 0 &&
+      (db.prepare("SELECT COUNT(*) AS n FROM maam_group_runs WHERE group_id = ? AND status = 'running'").get(g.id).n === 0),
+    'rantai tetap selesai',
+  )
+  assert.ok(jumlahRun(g.id) >= 2, 'lanjutan tetap dibuat walau tugas induk hilang')
+})

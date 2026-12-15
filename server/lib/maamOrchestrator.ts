@@ -807,11 +807,21 @@ export async function startGroupRun(
                   `Tugas awal: ${String(prompt).slice(0, 1500)}\n\n` +
                   `Hasil terakhir:\n${terakhir.out.slice(0, 5000)}\n\n` +
                   `Kerjakan HANYA bagianmu${jabatan ? ` sebagai ${jabatan}` : ''}. Setelah selesai sistem mengoper otomatis ke tahap berikutnya.`
+                // Dependensi opsional: tugas induk bisa saja sudah dihapus
+                // owner di tengah rantai. Jangan biarkan itu mematikan
+                // otomasi — buat tugas tanpa dependsOn bila induknya hilang.
+                let dependsOn: number | null = taskId
+                if (dependsOn != null) {
+                  const indukAda = db.prepare(
+                    'SELECT 1 FROM maam_group_tasks WHERE id = ? AND user_id = ? AND group_id = ?',
+                  ).get(dependsOn, userId, groupId)
+                  if (!indukAda) dependsOn = null
+                }
                 const tugas = await createGroupTask(userId, groupId, {
                   title: `Lanjutan: ${target.account.alias}`,
                   detail: promptLanjutan.slice(0, 2000),
                   assigneeAccountId: target.account.id,
-                  dependsOn: taskId,
+                  dependsOn,
                 })
                 if (group.auto_chain_approval) {
                   createNotification({
