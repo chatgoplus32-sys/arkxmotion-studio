@@ -14,6 +14,7 @@ import {
   universeAiComboKey,
   universeAiModeDurations,
 } from '../../shared/universeaiSpec.js'
+import { pickUniverseAiTaskIds } from '../../shared/universeaiTaskId.js'
 
 const router = Router()
 const UNIVERSEAI_UPSTREAM = (process.env.UNIVERSEAI_BASE || 'https://api.universeai.id/v1').replace(/\/+$/, '')
@@ -279,22 +280,19 @@ router.post('/generate', async (req: Request, res: Response) => {
     settleTicket('universeai', keputusan.usageId, response.status, text)
     // `task_id` (id tugas untuk polling) DIDAHULUKAN atas `id` generik di
     // level mana pun: upstream bisa mengirim keduanya, dan memakai `id`
-    // pesanan membuat GET /tasks/<id> dijawab 400 selamanya.
-    const taskId =
-      data?.data?.task_id ??
-      data?.data?.taskId ??
-      data?.task_id ??
-      data?.taskId ??
-      data?.data?.id ??
-      data?.id
+    // pesanan membuat GET /tasks/<id> dijawab 400 selamanya. Semua kandidat
+    // disimpan sebagai kepemilikan supaya klien boleh mencoba id alternatif.
+    const taskIds = pickUniverseAiTaskIds(data)
+    const taskId = taskIds[0]
     if (response.ok && taskId) {
       if (userId) {
-        db.prepare('INSERT OR REPLACE INTO universeai_task_owner (task_id, user_id, usage_id) VALUES (?, ?, ?)')
-          .run(String(taskId), userId, keputusan.usageId)
+        const ins = db.prepare('INSERT OR REPLACE INTO universeai_task_owner (task_id, user_id, usage_id) VALUES (?, ?, ?)')
+        for (const id of taskIds) ins.run(id, userId, keputusan.usageId)
       }
       return res.status(response.status).json({
         success: true,
         task_id: String(taskId),
+        alt_task_ids: taskIds.slice(1),
         model: valid.value.apiModel,
         cost_rupiah: typeof data?.data?.cost_rupiah === 'number' ? data.data.cost_rupiah : undefined,
       })

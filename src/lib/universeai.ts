@@ -2,6 +2,7 @@
 // key; relay /api/public/universeai injects it after wallet charge ticket
 // checks (pola yang sama dengan ARKX Drghi di src/lib/dirghi.ts).
 import { relayAuthHeaders, SERVER_KEY } from './providerServerKey.js'
+import { pickUniverseAiTaskIds } from '../../shared/universeaiTaskId.js'
 import {
   UNIVERSEAI_MODELS,
   getUniverseAiPrice,
@@ -222,21 +223,23 @@ export function universeAiErrorMessage(status: number, data: any): string {
 
 export interface UniverseAiSubmitResult {
   taskId: string
+  /** Id lain dari respons yang sama (dicoba bila polling menolak id utama). */
+  altTaskIds?: string[]
   costRupiah?: number
 }
 
 export function parseUniverseAiSubmit(status: number, data: any): UniverseAiSubmitResult {
-  // Sama dengan server: `task_id` di level mana pun menang atas `id` generik.
-  const taskId =
-    data?.data?.task_id ??
-    data?.data?.taskId ??
-    data?.task_id ??
-    data?.taskId ??
-    data?.data?.id ??
-    data?.id
+  // Sama dengan server: id tugas berprioritas, id alternatif disimpan.
+  const ids = pickUniverseAiTaskIds(data)
+  const taskId = ids[0]
   if (status >= 200 && status < 300 && data?.success === true && taskId) {
+    const altFromServer = Array.isArray(data?.alt_task_ids)
+      ? data.alt_task_ids.map((x: unknown) => String(x)).filter((x: string) => x && x !== taskId)
+      : []
+    const altTaskIds = [...new Set([...altFromServer, ...ids.slice(1)])].slice(0, 4)
     return {
       taskId: String(taskId),
+      ...(altTaskIds.length ? { altTaskIds } : {}),
       costRupiah: typeof data?.cost_rupiah === 'number' ? data.cost_rupiah : undefined,
     }
   }
@@ -298,6 +301,8 @@ export interface UniverseAiPollOptions {
   intervalMs?: number
   maxTotalMs?: number
   signal?: AbortSignal
+  /** Id pengganti yang dicoba bila id utama ditolak upstream (400/404). */
+  altTaskIds?: string[]
 }
 
 export type UniverseAiTaskVerdict =
@@ -347,6 +352,10 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
       trackGenerationJob({ provider: 'universeai', jobId: taskId, credentialSource: 'server' })).catch(() => {})
   }
   let transient = 0
+  // Id tugas bisa lebih dari satu di respons submit. Bila upstream menolak id
+  // utama (400/401/403/404), coba id alternatif sebelum menyerah.
+  let activeId = taskId
+  const alternates = [...new Set(opts.altTaskIds || [])].filter((id) => id && id !== activeId)
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     if (opts.signal?.aborted) throw new Error('Dihentikan paksa lewat Settings (End Task)')
     if (attempt > 1) await sleep(intervalMs)
@@ -355,7 +364,7 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
     let res: Response
     let data: any
     try {
-      res = await fetch(`${UNIVERSEAI_PROXY}/status/${encodeURIComponent(taskId)}`, {
+      res = await fetch(`${UNIVERSEAI_PROXY}/status/${encodeURIComponent(activeId)}`, {
         headers: relayAuthHeaders(SERVER_KEY),
         signal: opts.signal,
       })
@@ -367,13 +376,22 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
       if (transient >= 8) break
       continue
     }
+    const detail = universeAiErrorMessage(res.status, data)
+    if (!res.ok && [400, 401, 403, 404].includes(res.status) && alternates.length > 0) {
+      const next = alternates.shift()!
+      opts.onLog?.(
+        `Poll ARKX Studio #${attempt}: id ${activeId.slice(0, 12)}… ditolak (HTTP ${res.status}${detail ? ` — ${detail}` : ''}); coba id alternatif ${next.slice(0, 12)}…`,
+        'warn',
+      )
+      activeId = next
+      continue
+    }
     if (res.status === 404 || res.status === 401 || res.status === 403) {
-      throw new UniverseAiMonitoringInterrupted(taskId, universeAiErrorMessage(res.status, data))
+      throw new UniverseAiMonitoringInterrupted(taskId, detail)
     }
     if (!res.ok) {
       transient++
       // Sertakan pesan upstream bila ada supaya 400 tidak buta seperti dulu.
-      const detail = universeAiErrorMessage(res.status, data)
       opts.onLog?.(`Poll ARKX Studio #${attempt}: HTTP ${res.status}${detail && detail !== `ARKX Studio HTTP ${res.status}` ? ` — ${detail}` : ''}`, 'warn')
       if (transient >= 8) break
       continue
@@ -381,10 +399,10 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
     transient = 0
     const verdict = parseUniverseAiTask(data)
     if (verdict.kind === 'success') {
-      const url = await materializeOutputUrl(taskId, verdict.url)
+      const url = await materializeOutputUrl(activeId, verdict.url)
       if (typeof window !== 'undefined') {
         void import('./jobTracking').then(({ finishGenerationJob }) =>
-          finishGenerationJob({ provider: 'universeai', jobId: taskId, status: 'done', resultUrl: url })).catch(() => {})
+          finishGenerationJob({ provider: 'universeai', jobId: activeId, status: 'done', resultUrl: url })).catch(() => {})
       }
       opts.onStatus?.('Done!', 100)
       return { url }
@@ -392,9 +410,9 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
     if (verdict.kind === 'failed') {
       if (typeof window !== 'undefined') {
         void import('./jobTracking').then(({ finishGenerationJob }) =>
-          finishGenerationJob({ provider: 'universeai', jobId: taskId, status: 'failed', error: verdict.message })).catch(() => {})
+          finishGenerationJob({ provider: 'universeai', jobId: activeId, status: 'failed', error: verdict.message })).catch(() => {})
       }
-      throw new UniverseAiJobFailed(taskId, verdict.message, verdict.code)
+      throw new UniverseAiJobFailed(activeId, verdict.message, verdict.code)
     }
     opts.onStatus?.('Memproses di ARKX Studio...', Math.min(95, 10 + attempt * 2))
     if (attempt % 6 === 0) opts.onLog?.('⏳ ARKX Studio masih memproses...', 'debug')
@@ -415,7 +433,7 @@ export async function generateWithUniverseAi(opts: UniverseAiGenerateOptions): P
   const submitted = await submitUniverseAiGeneration(built.payload, opts.chargeId)
   opts.onTaskId?.(submitted.taskId)
   opts.onLog?.(`✅ Job ARKX Studio dibuat ✓ ${submitted.taskId}`, 'success')
-  const result = await pollUniverseAiStatus(submitted.taskId, opts)
+  const result = await pollUniverseAiStatus(submitted.taskId, { ...opts, altTaskIds: submitted.altTaskIds })
   opts.onLog?.('✅ Video ARKX Studio selesai ✓', 'success')
   return result.url
 }

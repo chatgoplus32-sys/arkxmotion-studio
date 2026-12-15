@@ -27,7 +27,9 @@ import {
   getUniverseAiParsed,
   parseUniverseAiSubmit,
   parseUniverseAiTask,
+  pollUniverseAiStatus,
 } from '../src/lib/universeai.js'
+import { pickUniverseAiTaskIds } from '../shared/universeaiTaskId.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DB_PATH = path.join(__dirname, '..', 'data', 'test-universeai.db')
@@ -148,12 +150,43 @@ test('buildUniverseAiPayload: durasi/resolusi dari combo, validasi jumlah foto &
 test('parse submit/status klien', () => {
   assert.deepEqual(parseUniverseAiSubmit(201, { success: true, task_id: 't1', cost_rupiah: 540 }), { taskId: 't1', costRupiah: 540 })
   // task_id bersarang menang atas id generik (id pesanan bukan id tugas).
-  assert.equal(parseUniverseAiSubmit(201, { success: true, data: { id: 'order-1', task_id: 'task-9' } }).taskId, 'task-9')
+  const nested = parseUniverseAiSubmit(201, { success: true, data: { id: 'order-1', task_id: 'task-9' } })
+  assert.equal(nested.taskId, 'task-9')
+  assert.deepEqual(nested.altTaskIds, ['order-1'], 'id lain disimpan sebagai alternatif')
   assert.equal(parseUniverseAiSubmit(201, { success: true, data: { id: 'task-only' } }).taskId, 'task-only')
+  // job_id juga lebih spesifik daripada id generik.
+  assert.equal(pickUniverseAiTaskIds({ data: { id: 'order-1', job_id: 'job-7' } })[0], 'job-7')
   assert.throws(() => parseUniverseAiSubmit(402, { success: false, code: 'INSUFFICIENT_BALANCE' }), /tidak cukup/)
   assert.deepEqual(parseUniverseAiTask({ status: 'succeeded', output_url: 'https://b2.test/o.mp4' }), { kind: 'success', url: 'https://b2.test/o.mp4' })
   assert.equal(parseUniverseAiTask({ data: { status: 'processing' } }).kind, 'processing')
   assert.equal(parseUniverseAiTask({ status: 'failed', error_code: 'CONTENT_POLICY' }).kind, 'failed')
+})
+
+test('poll mencoba id alternatif saat id utama ditolak upstream', async () => {
+  const calls: string[] = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (input: any) => {
+    const url = String(input)
+    calls.push(url)
+    if (url.includes('/status/task-primary')) {
+      return Response.json({ status: 'error', success: false, error: 'API Key not found' }, { status: 400 })
+    }
+    return Response.json({ success: true, status: 'succeeded', output_url: 'https://b2.test/x.mp4' })
+  }) as typeof fetch
+  try {
+    const r = await pollUniverseAiStatus('task-primary', {
+      altTaskIds: ['order-1'],
+      intervalMs: 1, // dijepit server ke minimum 3 detik
+      maxTotalMs: 20000,
+      onLog: () => {},
+    })
+    assert.equal(r.url, 'https://b2.test/x.mp4')
+    assert.equal(calls.length, 2)
+    assert.match(calls[0]!, /status\/task-primary/)
+    assert.match(calls[1]!, /status\/order-1/, 'id alternatif dicoba setelah 400')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 })
 
 test('validateUniverseAiPayload server: default resolusi, tolak mode di luar MVP & field asing', () => {
@@ -263,6 +296,9 @@ test('relay: tiket combo tidak cocok ditolak; combo cocok diteruskan dengan Idem
   assert.equal(submitted.task_id, 'task-123', 'relay mengembalikan task_id, bukan id pesanan upstream')
   const owner = db.prepare('SELECT task_id FROM universeai_task_owner WHERE task_id = ?').get('task-123') as { task_id: string } | undefined
   assert.ok(owner, 'kepemilikan dicatat dengan task_id yang sama')
+  assert.deepEqual(submitted.alt_task_ids, ['order-123'], 'id lain dikirim sebagai alternatif')
+  const altOwner = db.prepare('SELECT task_id FROM universeai_task_owner WHERE task_id = ?').get('order-123') as { task_id: string } | undefined
+  assert.ok(altOwner, 'id alternatif juga tercatat agar status-nya boleh dipoll')
   const genCall = upstreamCalls.find((c) => c.path === '/v1/generate')
   assert.equal(genCall?.auth, 'Bearer uai_test_master')
   assert.equal(genCall?.idem, 'test-order-1')
