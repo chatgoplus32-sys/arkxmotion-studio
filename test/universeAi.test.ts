@@ -526,11 +526,22 @@ test('batas media per model sesuai spec upstream: Seedance, Kling 4, WAN, HappyW
   assert.equal(mode('seedance_official', 'image-to-video')?.maxImages, 15)
   assert.equal(mode('seedance_official', 'video-to-video')?.maxImages, 15)
   assert.equal(mode('seedance_flash_plus', 'image-to-video')?.maxImages, 10)
-  // Kling 4 Flash: subject tepat 1, i2v 2-9, fef tepat 2, v2v video wajib
+  // Kling 4 (eks "Kling 4 Flash"): subject tepat 1, i2v 2-9, v2v video wajib.
+  // first-end-frame DIHAPUS upstream — tidak boleh ada lagi di katalog.
   assert.deepEqual([mode('kling_40', 'subject')?.minImages, mode('kling_40', 'subject')?.maxImages], [1, 1])
   assert.deepEqual([mode('kling_40', 'image-to-video')?.minImages, mode('kling_40', 'image-to-video')?.maxImages], [2, 9])
-  assert.deepEqual([mode('kling_40', 'first-end-frame')?.minImages, mode('kling_40', 'first-end-frame')?.maxImages], [2, 2])
+  assert.equal(mode('kling_40', 'first-end-frame'), undefined, 'first-end-frame tidak tersedia lagi untuk Kling 4')
   assert.equal(mode('kling_40', 'video-to-video')?.video, 'required')
+
+  // Kling 4: durasi lama 20 dihapus; subject/i2v/t2v 15/30, v2v 14/29.
+  assert.deepEqual(mode('kling_40', 'subject')?.durations, ['15', '30'])
+  assert.deepEqual(mode('kling_40', 'text-to-video')?.durations, ['15', '30'])
+  assert.deepEqual(mode('kling_40', 'video-to-video')?.durations, ['14', '29'])
+  assert.equal(UNIVERSEAI_MODELS.kling_40.name, 'Kling 4')
+  assert.equal(UNIVERSEAI_MODELS.kling_40.durations.includes('20'), false)
+  assert.equal(getUniverseAiPrice('kling_40', 'image-to-video', '30', '1080p'), 13950)
+  assert.equal(getUniverseAiPrice('kling_40', 'video-to-video', '29', '720p'), 12600)
+  assert.equal(getUniverseAiPrice('kling_40', 'first-end-frame', '20', '720p'), null, 'combo lama tidak bisa lagi ditagih')
   assert.deepEqual([mode('kling4_720p', 'image-to-video')?.minImages, mode('kling4_720p', 'image-to-video')?.maxImages], [1, 10])
   // WAN: premium fef 0-2 + i2v 1-9 video opsional; ref 1-9; pro v2v durasi 14
   assert.deepEqual([mode('wan_30_std', 'first-end-frame')?.minImages, mode('wan_30_std', 'first-end-frame')?.maxImages], [0, 2])
