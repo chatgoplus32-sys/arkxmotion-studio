@@ -112,6 +112,43 @@ import {
  * `tokens` juga tidak ikut: itu stok token milik operator, bukan data member.
  * `token_orders` dihapus lebih dulu: ia juga memegang FK ke tokens(id).
  */
+/**
+ * Tabel yang SENGAJA dipertahankan saat member dihapus: jejak audit/atribusi
+ * historis. Daftar ini juga pelindung pembersihan otomatis di bawah.
+ */
+const USER_DATA_KEEP = new Set([
+  'nexabot_upstream_usage',
+  'studio_ai_usage',
+  'velianpay_payment',
+  'payment_verify_log',
+  'register_attempts',
+  'login_attempts',
+  // Stok token milik operator, bukan data member.
+  'tokens',
+])
+
+/**
+ * Semua tabel (selain allowlist) yang punya FOREIGN KEY ke users(id),
+ * beserta kolomnya. Pembersihan otomatis memakai ini supaya fitur BARU
+ * tidak lagi membuat hapus member gagal 500 (dulu selalu begitu untuk
+ * member yang punya saldo; sekarang juga terjadi karena lisensi/MAAM).
+ */
+function tabelBerFkKeUsers(): { table: string; columns: string[] }[] {
+  const tables = db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+  ).all() as { name: string }[]
+  const out: { table: string; columns: string[] }[] = []
+  for (const { name } of tables) {
+    // Nama berasal dari sqlite_master milik DB sendiri; tetap dijaga pola aman
+    // karena dipakai dalam string SQL (placeholder tidak bisa untuk identifier).
+    if (!/^[A-Za-z0-9_]+$/.test(name) || USER_DATA_KEEP.has(name)) continue
+    const fks = db.prepare(`PRAGMA foreign_key_list(${name})`).all() as { table: string; from: string }[]
+    const columns = [...new Set(fks.filter((f) => f.table === 'users').map((f) => f.from))]
+    if (columns.length > 0) out.push({ table: name, columns })
+  }
+  return out
+}
+
 const hapusUserBesertaData = db.transaction((userId: string) => {
   const anak = [
     'token_orders',
@@ -149,6 +186,8 @@ const hapusUserBesertaData = db.transaction((userId: string) => {
     'clipper_unlimited',
     'clipper_unlimited_usage',
     'generation_logs',
+    'affiliate_accounts',
+    'affiliate_withdrawals',
     'membership_payments',
     'pro_payments',
     'account_addon_payments',
@@ -160,11 +199,34 @@ const hapusUserBesertaData = db.transaction((userId: string) => {
     'nexabot_charge_ticket',
     'provider_charge_ticket',
   ]
+  // Komisi afiliasi tidak punya kolom user_id (dua FK: pemberi & penerima
+  // komisi) dan ber-FK ke membership_payments: WAJIB dihapus sebelum
+  // membership_payments di daftar `anak`.
+  db.prepare('DELETE FROM affiliate_commissions WHERE affiliate_user_id = ? OR referred_user_id = ?').run(userId, userId)
   for (const tabel of anak) {
     db.prepare(`DELETE FROM ${tabel} WHERE user_id = ?`).run(userId)
   }
   // Tautan add-on: hapus baik sebagai akun add-on maupun sebagai pemilik.
   db.prepare('DELETE FROM account_addon_links WHERE addon_user_id = ? OR owner_user_id = ?').run(userId, userId)
+
+  // Pembersihan otomatis sisanya (lisensi, MAAM, VPN, job, dll.). Beberapa
+  // pass karena urutan induk-anak tidak dijamin: hapus anak dulu, induk
+  // berhasil di pass berikutnya. Kegagalan satu tabel tidak menggagalkan
+  // yang lain.
+  const refs = tabelBerFkKeUsers()
+  for (let pass = 0; pass < 6; pass++) {
+    let progres = false
+    for (const { table, columns } of refs) {
+      for (const col of columns) {
+        try {
+          const r = db.prepare(`DELETE FROM ${table} WHERE ${col} = ?`).run(userId)
+          if (r.changes > 0) progres = true
+        } catch { /* FK anak belum terhapus — coba pass berikutnya */ }
+      }
+    }
+    if (!progres) break
+  }
+
   db.prepare('DELETE FROM users WHERE id = ?').run(userId)
 })
 

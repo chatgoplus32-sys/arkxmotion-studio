@@ -17,6 +17,7 @@ process.env.JWT_SECRET = JWT_SECRET
 
 const db = (await import('../server/db.js')).default as any
 const adminRoutes = (await import('../server/routes/admin.js')).default
+const { ensureMaamTables } = await import('../server/lib/maamDb.ts')
 
 const USER_ID = 1
 const ADMIN_ID = 2
@@ -50,6 +51,17 @@ const FK_TABLES = [
   'membership_payments',
   'pro_payments',
   'notifications',
+  // Fitur pasca-lisensi/MAAM: dulu tidak dibersihkan sehingga DELETE 500.
+  'license_memberships',
+  'license_payments',
+  'maam_accounts',
+  'maam_secrets',
+  'maam_groups',
+  'maam_group_members',
+  'maam_group_tasks',
+  'maam_group_memory',
+  'maam_vpn_profiles',
+  'maam_run_usage',
 ] as const
 
 const EXTRA_TABLES = [
@@ -84,6 +96,21 @@ function seedMember(userId: number, email: string) {
   db.prepare('INSERT INTO membership_payments (user_id, amount) VALUES (?, 250000)').run(userId)
   db.prepare('INSERT INTO pro_payments (user_id, amount) VALUES (?, 250000)').run(userId)
   db.prepare("INSERT INTO notifications (title, message, target, user_id) VALUES ('t', 'm', 'users', ?)").run(userId)
+  // Tabel fitur baru yang juga ber-FK ke users(id): lisensi (SEMUA pendaftar
+  // baru punya baris ini) dan akun Multi-Agent. Sebelum diperbaiki, DELETE
+  // user gagal 500 karena keduanya tidak ikut dibersihkan.
+  db.prepare("INSERT INTO license_memberships (user_id, kind, status) VALUES (?, 'MONTHLY_LICENSE', 'ACTIVE')").run(userId)
+  db.prepare("INSERT INTO license_payments (user_id, amount, status) VALUES (?, 75000, 'approved')").run(userId)
+  const acc = db.prepare("INSERT INTO maam_accounts (user_id, provider_id, alias, uuid) VALUES (?, 'hark', 'Akun Uji', ?)").run(userId, `uuid-${userId}`)
+  const accId = Number(acc.lastInsertRowid)
+  db.prepare("INSERT INTO maam_secrets (user_id, account_id, kind, ciphertext, iv, auth_tag) VALUES (?, ?, 'cookie', 'c', 'i', 't')").run(userId, accId)
+  const grp = db.prepare("INSERT INTO maam_groups (user_id, name) VALUES (?, 'Tim Uji')").run(userId)
+  const grpId = Number(grp.lastInsertRowid)
+  db.prepare('INSERT INTO maam_group_members (user_id, group_id, account_id) VALUES (?, ?, ?)').run(userId, grpId, accId)
+  db.prepare("INSERT INTO maam_group_tasks (user_id, group_id, title) VALUES (?, ?, 'Tugas Uji')").run(userId, grpId)
+  db.prepare("INSERT INTO maam_group_memory (user_id, group_id, note) VALUES (?, ?, 'catatan tim')").run(userId, grpId)
+  db.prepare("INSERT INTO maam_vpn_profiles (user_id, conf_enc) VALUES (?, 'v1:dummy')").run(userId)
+  db.prepare('INSERT INTO maam_run_usage (user_id, group_id, run_id, account_id, chars) VALUES (?, ?, 1, ?, 10)').run(userId, grpId, accId)
 
   db.prepare("INSERT INTO sync_token_queue (user_id, provider, token, created_at) VALUES (?, 'nexabot', 'q-token', 1)").run(userId)
   db.prepare("INSERT INTO runninghub_claim_token (user_id, token, created_at, updated_at) VALUES (?, 'rh-token', 1, 1)").run(userId)
@@ -104,6 +131,7 @@ async function api(method: string, path: string, opts: { token?: string } = {}) 
 }
 
 before(async () => {
+  ensureMaamTables()
   server = app.listen(0)
   await new Promise((resolve) => server.once('listening', resolve))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
