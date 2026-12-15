@@ -46,6 +46,19 @@ test('worker animasi: watermark dibersihkan & submit renderer ditolak diulang 3x
   assert.match(worker, /cobaUlang\(3, async \(\) =>/, 'TTS 429/network harus diulang')
 })
 
+test('route animasi: gerbang Pro server (bukan cuma ProRoute di UI)', () => {
+  const routes = readFileSync(path.join(ROOT, 'server/routes/animasi.ts'), 'utf8')
+  assert.match(routes, /function requireProAnimasi/, 'middleware Pro route animasi tidak ada')
+  assert.match(routes, /plan === 'pro'/, 'cek plan Pro tidak ada')
+  assert.match(routes, /MONTHLY_LICENSE/, 'cek lisensi bulanan tidak ada')
+  assert.match(routes, /pro_required/, 'respons pro_required tidak ada')
+  // Semua endpoint batch dipasang di belakang gerbang yang sama.
+  for (const rute of ["router.post('/batches'", "router.get('/batches'", "router.get('/batches/:id'", "router.post('/batches/:id/stop'", "router.post('/batches/:id/retry-scene'"]) {
+    const baris = routes.split('\n').find((l) => l.includes(rute)) || ''
+    assert.ok(baris.includes('requireProAnimasi'), `${rute} belum di belakang gerbang Pro`)
+  }
+})
+
 test('worker animasi server: potong per scene, refund, resume dari job tercatat', () => {
   const worker = readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8')
   assert.match(worker, /potongSaldoNexabotServer/, 'worker harus memotong wallet per scene')
