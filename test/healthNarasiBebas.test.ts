@@ -25,6 +25,21 @@ assert.ok(topikAt > 0 && topikAt < narasiAt, 'fungsi generateOmniScenes (mode to
 const NARASI_FN = PAGE.slice(narasiAt, affiliateAt)
 const TOPIK_FN = PAGE.slice(topikAt, narasiAt)
 
+// 0. Batch scene diproses paralel (bukan satu per satu), dengan batas aman
+//    untuk antrean submit Nxbot. Tiap scene tetap memotong/refund saldonya sendiri.
+test('batch scene: pekerja paralel berbatas, bukan loop berurutan', () => {
+  assert.match(PAGE, /const OMNI_BATCH_CONCURRENCY = [1-9]\d*;/, 'batas konkurensi batch harus dideklarasikan')
+  assert.match(PAGE, /const jalankanParalel = async <T,>/, 'helper pekerja paralel tidak ditemukan')
+  const mulai = PAGE.indexOf('const runOmniBatchLoop')
+  const akhir = PAGE.indexOf('const confirmOmniBatch', mulai)
+  assert.ok(mulai > 0 && akhir > mulai, 'runOmniBatchLoop tidak ditemukan')
+  const LOOP = PAGE.slice(mulai, akhir)
+  assert.match(LOOP, /await jalankanParalel\(indexes, OMNI_BATCH_CONCURRENCY/, 'loop video harus memakai pekerja paralel')
+  assert.ok(!/\n      for \(const i of indexes\) \{/.test(LOOP), 'loop video berurutan lama harus hilang')
+  assert.match(LOOP, /runOmniBatchScene\(/, 'tiap scene tetap lewat runOmniBatchScene (charge → poll → save)')
+  assert.match(PAGE, /Beberapa scene diproses sekaligus/, 'teks status UI harus jujur menyebut paralel')
+})
+
 // 1. Mode baru ada, default-nya tetap mode topik (mode lama tidak berubah).
 test('mode narasi bebas: ada toggle mode, default tetap topik', () => {
   assert.ok(PAGE.includes("useState<'topik' | 'narasi'>('topik')"), 'default mode harus topik')

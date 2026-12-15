@@ -1017,13 +1017,30 @@ Aturan:
     }
   };
 
-  // Loop berurutan atas index scene yang diminta; gabung otomatis bila SEMUA
-  // scene berhasil (termasuk hasil retry). State di-update papan ke papan.
+  // Beberapa scene diproses PARALEL (batas OMNI_BATCH_CONCURRENCY) supaya
+  // batch 3/4/6 scene tidak menunggu 1-3 menit per scene secara berurutan
+  // seperti Affiliate Automation yang memakai beberapa pekerja sekaligus.
+  // Tiap scene tetap memotong & me-refund saldonya sendiri; antrean submit
+  // Nxbot (acquireNexabotSubmitSlot) yang menahan kiriman bila upstream
+  // dibatasi. Gabung otomatis bila SEMUA scene berhasil (termasuk retry).
   //
   // Voice-over TTS disiapkan SEBELUM video dibuat. Jadi bila TTS gagal,
   // saldo video belum terpotong.
   // - Narasi Bebas: /api/tts (Gemini) dengan voice + delivery natural yang
   //   sama untuk semua scene.
+  const OMNI_BATCH_CONCURRENCY = 3;
+  /** Jalankan tugas per item dengan paling banyak `batas` pekerja sekaligus. */
+  const jalankanParalel = async <T,>(items: T[], batas: number, tugas: (item: T) => Promise<void>) => {
+    const antrean = [...items];
+    const pekerja = async () => {
+      while (antrean.length > 0) {
+        const item = antrean.shift() as T;
+        await tugas(item);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(batas, items.length)) }, pekerja));
+  };
+
   const runOmniBatchLoop = async (indexes: number[], base: OmniBatchScene[]) => {
     const total = omniScenes.length;
     const next = base.map(b => ({ ...b }));
@@ -1067,9 +1084,9 @@ Aturan:
     });
     try {
       if (pakaiSuaraTetap) {
-        for (const i of indexes) {
+        await jalankanParalel(indexes, OMNI_BATCH_CONCURRENCY, async (i) => {
           const scene = omniScenes[i];
-          if (!scene) continue;
+          if (!scene) return;
           next[i] = { ...next[i], status: 'running', error: undefined };
           setOmniBatch([...next]);
           const voiceScene = suaraUntukSceneBatch();
@@ -1085,13 +1102,13 @@ Aturan:
             };
           }
           setOmniBatch([...next]);
-        }
+        });
       }
 
-      for (const i of indexes) {
+      await jalankanParalel(indexes, OMNI_BATCH_CONCURRENCY, async (i) => {
         const scene = omniScenes[i];
-        if (!scene) continue;
-        if (pakaiSuaraTetap && !audioScene.has(i)) continue;
+        if (!scene) return;
+        if (pakaiSuaraTetap && !audioScene.has(i)) return;
         next[i] = { ...next[i], status: 'running', error: undefined };
         setOmniBatch([...next]);
         try {
@@ -1135,7 +1152,7 @@ Aturan:
           next[i] = { ...next[i], status: 'error', error: e?.message || 'Gagal membuat video.' };
         }
         setOmniBatch([...next]);
-      }
+      });
       const doneUrls = next.filter(b => b.status === 'done' && b.url).map(b => b.url as string);
       if (doneUrls.length === total && total >= 2) {
         await mergeBatchVideos(doneUrls);
@@ -2115,7 +2132,7 @@ ATURAN MUTLAK:
                     </div>
                   )}
                   {loadingOmni && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniStatus}</p><p className="text-xs mt-2 leading-relaxed">Biarkan tab terbuka. Generasi bisa memerlukan beberapa menit; 15 detik adalah durasi hasil video. Tidak ada retry generasi otomatis.</p></div>}
-                  {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}</p><p className="text-xs mt-2 leading-relaxed">Generate berurutan per scene; tiap scene = 1 potongan saldo. Setelah semua jadi, video digabung otomatis via ffmpeg. Biarkan tab terbuka.</p></div>}
+                  {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}</p><p className="text-xs mt-2 leading-relaxed">Beberapa scene diproses sekaligus (paralel); tiap scene = 1 potongan saldo. Setelah semua jadi, video digabung otomatis via ffmpeg. Biarkan tab terbuka.</p></div>}
                   <div className="mt-4 text-xs text-slate-500 leading-relaxed space-y-2">
                     <p>Video dibuat lewat <strong>relay ARKX Nxbot</strong> dengan kunci server; biayanya dipotong dari saldo ARKX Nxbot Anda per video (gratis bila paket Unlimited / admin). Jika narasi scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (N × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — narasi &amp; prompt scene disusun lewat <button onClick={() => { loadAiStatus(); setAiSettingsOpen(true); }} className="text-indigo-600 font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
                     <p>Setiap pembuatan video meminta konfirmasi dan memotong saldo satu kali; bila gagal, saldo dikembalikan otomatis. Hasil disimpan permanen di server. <a href="https://nexabot.id/api-docs" target="_blank" rel="noopener noreferrer" className="text-indigo-600 font-bold hover:text-indigo-800">Dokumentasi ARKX Nxbot ↗</a></p>
