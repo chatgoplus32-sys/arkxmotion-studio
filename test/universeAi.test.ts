@@ -189,6 +189,77 @@ test('poll mencoba id alternatif saat id utama ditolak upstream', async () => {
   }
 })
 
+test('poll menahan 400 API Key not found sebagai sementara lalu berhasil', async () => {
+  let calls = 0
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (input: any) => {
+    const url = String(input)
+    if (url.includes('127.0.0.1') || url.includes('localhost')) return originalFetch(input)
+    calls++
+    if (calls <= 2) {
+      return Response.json({ error: { code: 'INVALID_REQUEST', message: 'API Key not found' } }, { status: 400 })
+    }
+    return Response.json({ success: true, status: 'succeeded', output_url: 'https://b2.test/late.mp4' })
+  }) as typeof fetch
+  try {
+    const r = await pollUniverseAiStatus('task-lambat', { intervalMs: 3000, maxTotalMs: 120000, onLog: () => {} })
+    assert.equal(r.url, 'https://b2.test/late.mp4')
+    assert.equal(calls, 3, 'dua 400 awal ditahan sebagai sementara, ketiga berhasil')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('poll pulih dari token app kedaluwarsa di tengah jalan (refresh lalu lanjut)', async () => {
+  let calls = 0
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (input: any) => {
+    const url = String(input)
+    if (url.includes('127.0.0.1') || url.includes('localhost')) return originalFetch(input)
+    calls++
+    if (calls === 1) {
+      return Response.json(
+        { status: 'error', success: false, error: 'Kunci ARKX Studio milik server hanya untuk member yang login. Tanpa akun app, tempel API key ARKX Studio Anda sendiri lewat header Authorization.' },
+        { status: 401 },
+      )
+    }
+    return Response.json({ success: true, status: 'succeeded', output_url: 'https://b2.test/pulih.mp4' })
+  }) as typeof fetch
+  try {
+    const r = await pollUniverseAiStatus('task-token', { intervalMs: 3000, maxTotalMs: 60000, onLog: () => {} })
+    assert.equal(r.url, 'https://b2.test/pulih.mp4')
+    assert.equal(calls, 2, '401 identitas tidak mematikan pemantauan')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('appToken memprioritaskan token store dibanding localStorage basi', async () => {
+  const g = globalThis as any
+  const hadWindow = 'window' in g
+  const hadLs = 'localStorage' in g
+  const prevWindow = g.window
+  const prevLs = g.localStorage
+  const store = new Map<string, string>([['arkxmotion_token', 'token-stale-local']])
+  g.window = g
+  g.localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v) },
+    removeItem: (k: string) => { store.delete(k) },
+  }
+  try {
+    const { useAuthStore } = await import('../src/stores/authStore.ts')
+    const { appToken, relayAuthHeaders, SERVER_KEY } = await import('../src/lib/providerServerKey.ts')
+    useAuthStore.setState({ token: 'token-store-baru' })
+    assert.equal(appToken(), 'token-store-baru')
+    assert.equal(relayAuthHeaders(SERVER_KEY)['X-App-Token'], 'token-store-baru')
+    useAuthStore.setState({ token: null })
+  } finally {
+    if (hadWindow) g.window = prevWindow; else delete g.window
+    if (hadLs) g.localStorage = prevLs; else delete g.localStorage
+  }
+})
+
 test('validateUniverseAiPayload server: default resolusi, tolak mode di luar MVP & field asing', () => {
   const ok = validateUniverseAiPayload({
     model: 'seedance_official', mode: 'text-to-video', prompt: 'halaman', duration: '15', aspect: '9:16',

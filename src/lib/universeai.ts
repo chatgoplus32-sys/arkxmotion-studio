@@ -352,6 +352,7 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
       trackGenerationJob({ provider: 'universeai', jobId: taskId, credentialSource: 'server' })).catch(() => {})
   }
   let transient = 0
+  let keyMiss = 0
   // Id tugas bisa lebih dari satu di respons submit. Bila upstream menolak id
   // utama (400/401/403/404), coba id alternatif sebelum menyerah.
   let activeId = taskId
@@ -377,6 +378,19 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
       continue
     }
     const detail = universeAiErrorMessage(res.status, data)
+    // Token app berumur 15 menit: job panjang sering melewatinya di tengah
+    // polling. Relay menolak tanpa identitas — refresh lalu LANJUTKAN, jangan
+    // putuskan pemantauan (job upstream tetap berjalan).
+    if (res.status === 401 && /hanya untuk member yang login|member login|login dulu/i.test(detail)) {
+      keyMiss++
+      opts.onLog?.(`Poll ARKX Studio #${attempt}: sesi app berakhir di tengah jalan — menyegarkan token lalu lanjut`, 'warn')
+      if (keyMiss >= 4) break
+      try {
+        const { useAuthStore } = await import('../stores/authStore.js')
+        await useAuthStore.getState().refresh()
+      } catch { /* percobaan pollen berikutnya tetap mencoba */ }
+      continue
+    }
     if (!res.ok && [400, 401, 403, 404].includes(res.status) && alternates.length > 0) {
       const next = alternates.shift()!
       opts.onLog?.(
@@ -390,13 +404,32 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
       throw new UniverseAiMonitoringInterrupted(taskId, detail)
     }
     if (!res.ok) {
+      // "API Key not found" (400) sesaat setelah submit adalah gejala task
+      // yang belum terindeks di bawah key yang sama / lookup task upstream
+      // yang belum konsisten. Dokumen upstream: error sementara harus
+      // diulang 10–20 detik kemudian, task tetap berjalan. Jadi 400 bernada
+      // key/task ini diperlakukan sementara dengan anggaran sendiri (bukan
+      // transient jaringan) dan jeda lebih panjang sebelum percobaan lagi.
+      const notIndexedYet = res.status === 400 && /api key not found|task not found|not_found/i.test(detail)
+      if (notIndexedYet) {
+        keyMiss++
+        opts.onLog?.(
+          `Poll ARKX Studio #${attempt}: HTTP 400 — ${detail} (task belum terindeks, coba lagi)`,
+          'warn',
+        )
+        if (keyMiss >= 15) break
+        await sleep(Math.max(intervalMs, 10000))
+        continue
+      }
       transient++
-      // Sertakan pesan upstream bila ada supaya 400 tidak buta seperti dulu.
+      // Sertakan pesan upstream bila ada supaya tidak buta seperti dulu.
       opts.onLog?.(`Poll ARKX Studio #${attempt}: HTTP ${res.status}${detail && detail !== `ARKX Studio HTTP ${res.status}` ? ` — ${detail}` : ''}`, 'warn')
       if (transient >= 8) break
       continue
     }
+    keyMiss = 0
     transient = 0
+    keyMiss = 0
     const verdict = parseUniverseAiTask(data)
     if (verdict.kind === 'success') {
       const url = await materializeOutputUrl(activeId, verdict.url)
