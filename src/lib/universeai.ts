@@ -226,7 +226,14 @@ export interface UniverseAiSubmitResult {
 }
 
 export function parseUniverseAiSubmit(status: number, data: any): UniverseAiSubmitResult {
-  const taskId = data?.task_id ?? data?.taskId ?? data?.data?.id ?? data?.id
+  // Sama dengan server: `task_id` di level mana pun menang atas `id` generik.
+  const taskId =
+    data?.data?.task_id ??
+    data?.data?.taskId ??
+    data?.task_id ??
+    data?.taskId ??
+    data?.data?.id ??
+    data?.id
   if (status >= 200 && status < 300 && data?.success === true && taskId) {
     return {
       taskId: String(taskId),
@@ -365,7 +372,9 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
     }
     if (!res.ok) {
       transient++
-      opts.onLog?.(`Poll ARKX Studio #${attempt}: HTTP ${res.status}`, 'warn')
+      // Sertakan pesan upstream bila ada supaya 400 tidak buta seperti dulu.
+      const detail = universeAiErrorMessage(res.status, data)
+      opts.onLog?.(`Poll ARKX Studio #${attempt}: HTTP ${res.status}${detail && detail !== `ARKX Studio HTTP ${res.status}` ? ` — ${detail}` : ''}`, 'warn')
       if (transient >= 8) break
       continue
     }

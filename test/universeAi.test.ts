@@ -46,7 +46,9 @@ upstream.get('/v1/balance', (req, res) => {
 })
 upstream.post('/v1/generate', (req, res) => {
   upstreamCalls.push({ method: 'POST', path: '/v1/generate', auth: String(req.headers.authorization || ''), idem: String(req.headers['idempotency-key'] || '') })
-  res.status(201).json({ data: { id: 'task-123', status: 'processing', cost_rupiah: 180, credits: 2 } })
+  // Upstream nyata bisa mengirim id pesanan DAN task_id: polling wajib
+  // memakai task_id (dulu id pesanan -> GET /tasks/<id> selalu 400).
+  res.status(201).json({ data: { id: 'order-123', task_id: 'task-123', status: 'processing', cost_rupiah: 180, credits: 2 } })
 })
 upstream.get('/v1/tasks/:id', (req, res) => {
   res.json({ data: { id: req.params.id, status: 'succeeded', output_url: 'https://b2.example.test/out.mp4', cost_rupiah: 180 } })
@@ -145,6 +147,9 @@ test('buildUniverseAiPayload: durasi/resolusi dari combo, validasi jumlah foto &
 
 test('parse submit/status klien', () => {
   assert.deepEqual(parseUniverseAiSubmit(201, { success: true, task_id: 't1', cost_rupiah: 540 }), { taskId: 't1', costRupiah: 540 })
+  // task_id bersarang menang atas id generik (id pesanan bukan id tugas).
+  assert.equal(parseUniverseAiSubmit(201, { success: true, data: { id: 'order-1', task_id: 'task-9' } }).taskId, 'task-9')
+  assert.equal(parseUniverseAiSubmit(201, { success: true, data: { id: 'task-only' } }).taskId, 'task-only')
   assert.throws(() => parseUniverseAiSubmit(402, { success: false, code: 'INSUFFICIENT_BALANCE' }), /tidak cukup/)
   assert.deepEqual(parseUniverseAiTask({ status: 'succeeded', output_url: 'https://b2.test/o.mp4' }), { kind: 'success', url: 'https://b2.test/o.mp4' })
   assert.equal(parseUniverseAiTask({ data: { status: 'processing' } }).kind, 'processing')
@@ -255,7 +260,9 @@ test('relay: tiket combo tidak cocok ditolak; combo cocok diteruskan dengan Idem
   })
   assert.equal(okRes.status, 201, await okRes.clone().text())
   const submitted = await okRes.json()
-  assert.equal(submitted.task_id, 'task-123')
+  assert.equal(submitted.task_id, 'task-123', 'relay mengembalikan task_id, bukan id pesanan upstream')
+  const owner = db.prepare('SELECT task_id FROM universeai_task_owner WHERE task_id = ?').get('task-123') as { task_id: string } | undefined
+  assert.ok(owner, 'kepemilikan dicatat dengan task_id yang sama')
   const genCall = upstreamCalls.find((c) => c.path === '/v1/generate')
   assert.equal(genCall?.auth, 'Bearer uai_test_master')
   assert.equal(genCall?.idem, 'test-order-1')

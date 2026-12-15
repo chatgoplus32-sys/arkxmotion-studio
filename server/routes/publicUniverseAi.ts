@@ -277,7 +277,16 @@ router.post('/generate', async (req: Request, res: Response) => {
       headers: { 'Idempotency-Key': idempotencyKey },
     }, true)
     settleTicket('universeai', keputusan.usageId, response.status, text)
-    const taskId = data?.data?.id ?? data?.id
+    // `task_id` (id tugas untuk polling) DIDAHULUKAN atas `id` generik di
+    // level mana pun: upstream bisa mengirim keduanya, dan memakai `id`
+    // pesanan membuat GET /tasks/<id> dijawab 400 selamanya.
+    const taskId =
+      data?.data?.task_id ??
+      data?.data?.taskId ??
+      data?.task_id ??
+      data?.taskId ??
+      data?.data?.id ??
+      data?.id
     if (response.ok && taskId) {
       if (userId) {
         db.prepare('INSERT OR REPLACE INTO universeai_task_owner (task_id, user_id, usage_id) VALUES (?, ?, ?)')
