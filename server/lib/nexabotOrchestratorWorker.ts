@@ -10,6 +10,7 @@ import { lockForJob, recoverStaleLocks, releaseSessionLock, renewSessionLock } f
 import { browserAdapter } from './nexabotBrowserAdapter.js'
 import { apiAdapter } from './nexabotApiAdapter.js'
 import { createNotification } from './notifications.js'
+import { alertGenerateBerhasil } from './alerts.js'
 import { refundChargeForJob } from '../routes/nexabotWallet.js'
 import { cleanVideoIfVideo } from './watermarkCleaner.js'
 import { DISK_FILE_BASE, storeMedia } from './mediaStorage.js'
@@ -218,6 +219,19 @@ async function doPollInFlightJobs(): Promise<number> {
           markState(row.id, 'COMPLETED', { resultUrl: url })
           releaseJobLock(row.id)
           notify(Number(row.user_id), 'Generate selesai', `Job #${row.id} (${row.model}) sudah selesai. Hasilnya siap diunduh.`)
+          // Notifikasi Telegram "GENERATE BERHASIL" — jalur yang sama dengan
+          // relay save lama. Gagal di sini tidak boleh menggagalkan hasil.
+          try {
+            const u = row.charge_usage_id
+              ? db.prepare('SELECT id, cost FROM nexabot_usage WHERE id = ?').get(row.charge_usage_id) as { id: number; cost: number } | undefined
+              : undefined
+            alertGenerateBerhasil({
+              userId: Number(row.user_id),
+              trxId: u ? `AM-${u.id}` : `AM-${String(row.provider_job_id).slice(0, 8).toUpperCase()}`,
+              model: /veo/i.test(row.model) ? 'Veo (ARKX Nxbot)' : 'Omni Flash (ARKX Nxbot)',
+              hargaLabel: u ? (u.cost > 0 ? `Rp ${u.cost.toLocaleString('id-ID')}` : 'Paket Unlimited (Rp0)') : 'Sesuai saldo/paket',
+            })
+          } catch { /* notifikasi tidak boleh menggagalkan hasil */ }
           finished++
         } catch (e: any) {
           // Gagal unduh/bersihkan/simpan: coba lagi tick berikutnya, jangan

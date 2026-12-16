@@ -64,7 +64,11 @@ async function api(method: string, route: string, token?: string, body?: unknown
 
 const originalFetch = globalThis.fetch
 let upstream: () => Response = () => new Response('{"job_id":"up-w"}' , { status: 200 })
-globalThis.fetch = async (url: any, init: any) => (String(url).includes('127.0.0.1') ? originalFetch(url, init) : upstream())
+const fetchedUrls: string[] = []
+globalThis.fetch = async (url: any, init: any) => {
+  fetchedUrls.push(String(url))
+  return String(url).includes('127.0.0.1') ? originalFetch(url, init) : upstream()
+}
 
 after(async () => {
   globalThis.fetch = originalFetch
@@ -106,8 +110,15 @@ test('flag dimatikan: job PROCESSING tetap di-drain sampai terminal dan lock dil
   assert.ok(lock.getSessionLock(job.sessionId!))
 
   process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
+  process.env.TELEGRAM_BOT_TOKEN_GENERATE = 'test-bot-token'
+  process.env.TELEGRAM_CHAT_ID_GENERATE = '12345'
+  fetchedUrls.length = 0
   upstream = () => new Response('{"status":"completed","url":"https://cdn.example/hasil.mp4"}', { status: 200 })
   assert.equal(await worker.drainTick(), 1)
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.ok(fetchedUrls.some((u) => u.includes('api.telegram.org')), 'notifikasi Telegram harus dikirim saat hasil selesai')
+  delete process.env.TELEGRAM_BOT_TOKEN_GENERATE
+  delete process.env.TELEGRAM_CHAT_ID_GENERATE
   assert.equal(queue.getJob(jobId)!.queueStatus, 'COMPLETED')
   // Hasil disimpan permanen (bukan URL upstream mentah yang ber-watermark).
   assert.match(queue.getJob(jobId)!.resultUrl, /^https:\/\/app\.test\.local\/api\/public\/r2-file\//)
