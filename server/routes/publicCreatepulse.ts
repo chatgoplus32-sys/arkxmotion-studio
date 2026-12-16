@@ -3,7 +3,7 @@ import { Router, Request, Response, NextFunction } from 'express'
 import { callCreatepulseUpstream } from '../../shared/createpulseUpstream.js'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
-import { isAdminUser } from '../lib/providerMasterKey.js'
+import { isAdminUser, masterKey } from '../lib/providerMasterKey.js'
 import { isPrivateHostname } from '../lib/ssrfGuard.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
@@ -24,8 +24,16 @@ import { autoRefundUsage } from '../lib/autoRefund.js'
 //     tiap hop redirect divalidasi ulang) — sebelumnya URL apa pun dari
 //     pemanggil di-fetch lalu di-stream mentah (SSRF).
 const router = Router()
-const CP_API = 'https://createpulse.online/api'
-const ADMIN_CP_KEY = process.env.CREATEPULSE_API_KEY || ''
+const CP_API = (process.env.CREATEPULSE_BASE || 'https://createpulse.online/api').replace(/\/+$/, '')
+
+/**
+ * Kunci operator CreatePulse: dari System Settings (app_settings) dulu,
+ * lalu env CREATEPULSE_API_KEY. Dibaca per request supaya kunci yang
+ * disimpan admin di dashboard langsung berlaku tanpa restart.
+ */
+function createpulseServerKey(): string {
+  return masterKey('createpulse') || ''
+}
 
 /** Penanda "pakai kunci server" dari klien (src/lib/providerServerKey.ts). */
 const SERVER_KEY_SENTINEL = '__arkxmotion_server_key__'
@@ -211,7 +219,7 @@ router.all('/{*path}', (req: Request, res: Response, next: NextFunction) => {
           // Jalur BYO: kunci milik member — tidak ada uang operator yang dipakai.
           apiKey = keyMilikKlien
         } else {
-          apiKey = ADMIN_CP_KEY
+          apiKey = createpulseServerKey()
           if (!apiKey) {
             return res.status(400).json({ error: 'Kunci CreatePulse milik server belum diatur admin. Tempel API key CreatePulse Anda sendiri, atau hubungi admin.' })
           }
@@ -242,7 +250,7 @@ router.all('/{*path}', (req: Request, res: Response, next: NextFunction) => {
 
       if (action === 'status') {
         const batchId = req.query.batchId || req.body?.batchId
-        const apiKey = clientApiKey(req) || ADMIN_CP_KEY
+        const apiKey = clientApiKey(req) || createpulseServerKey()
         if (!apiKey) {
           return res.status(400).json({ error: 'Kunci CreatePulse milik server belum diatur admin. Tempel API key CreatePulse Anda sendiri, atau hubungi admin.' })
         }

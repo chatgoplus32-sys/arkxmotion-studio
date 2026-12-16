@@ -39,6 +39,10 @@ const CONSUMING_PATH: Record<ServerKeyProvider, RegExp> = {
   universeai: /^generate\/?$/,
   sml: /^render\/?$/,
   muller: /^tasks\/?$/,
+  // CreatePulse memakai relay sendiri (publicCreatepulse.ts, action
+  // generate/status/download) — pola ini tidak dipakai di sini, tapi entri
+  // harus ada supaya tipe ServerKeyProvider lengkap.
+  createpulse: /^$/,
 }
 
 export function isConsumingRequest(provider: ServerKeyProvider, method: string, subpath: string): boolean {

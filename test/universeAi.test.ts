@@ -27,7 +27,9 @@ import {
   getUniverseAiParsed,
   parseUniverseAiSubmit,
   parseUniverseAiTask,
+  pollUniverseAiStatus,
 } from '../src/lib/universeai.js'
+import { pickUniverseAiTaskIds } from '../shared/universeaiTaskId.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DB_PATH = path.join(__dirname, '..', 'data', 'test-universeai.db')
@@ -46,7 +48,9 @@ upstream.get('/v1/balance', (req, res) => {
 })
 upstream.post('/v1/generate', (req, res) => {
   upstreamCalls.push({ method: 'POST', path: '/v1/generate', auth: String(req.headers.authorization || ''), idem: String(req.headers['idempotency-key'] || '') })
-  res.status(201).json({ data: { id: 'task-123', status: 'processing', cost_rupiah: 180, credits: 2 } })
+  // Upstream nyata bisa mengirim id pesanan DAN task_id: polling wajib
+  // memakai task_id (dulu id pesanan -> GET /tasks/<id> selalu 400).
+  res.status(201).json({ data: { id: 'order-123', task_id: 'task-123', status: 'processing', cost_rupiah: 180, credits: 2 } })
 })
 upstream.get('/v1/tasks/:id', (req, res) => {
   res.json({ data: { id: req.params.id, status: 'succeeded', output_url: 'https://b2.example.test/out.mp4', cost_rupiah: 180 } })
@@ -145,6 +149,13 @@ test('buildUniverseAiPayload: durasi/resolusi dari combo, validasi jumlah foto &
 
 test('parse submit/status klien', () => {
   assert.deepEqual(parseUniverseAiSubmit(201, { success: true, task_id: 't1', cost_rupiah: 540 }), { taskId: 't1', costRupiah: 540 })
+  // task_id bersarang menang atas id generik (id pesanan bukan id tugas).
+  const nested = parseUniverseAiSubmit(201, { success: true, data: { id: 'order-1', task_id: 'task-9' } })
+  assert.equal(nested.taskId, 'task-9')
+  assert.deepEqual(nested.altTaskIds, ['order-1'], 'id lain disimpan sebagai alternatif')
+  assert.equal(parseUniverseAiSubmit(201, { success: true, data: { id: 'task-only' } }).taskId, 'task-only')
+  // job_id juga lebih spesifik daripada id generik.
+  assert.equal(pickUniverseAiTaskIds({ data: { id: 'order-1', job_id: 'job-7' } })[0], 'job-7')
   assert.throws(() => parseUniverseAiSubmit(402, { success: false, code: 'INSUFFICIENT_BALANCE' }), /tidak cukup/)
   assert.deepEqual(parseUniverseAiTask({ status: 'succeeded', output_url: 'https://b2.test/o.mp4' }), { kind: 'success', url: 'https://b2.test/o.mp4' })
   // Semua sinonim selesai + output_url tanpa status final juga sukses
@@ -157,6 +168,104 @@ test('parse submit/status klien', () => {
   assert.equal(parseUniverseAiTask({ status: 'processing', output_url: 'https://b2.test/o.mp4' }).kind, 'processing')
   assert.equal(parseUniverseAiTask({ data: { status: 'processing' } }).kind, 'processing')
   assert.equal(parseUniverseAiTask({ status: 'failed', error_code: 'CONTENT_POLICY' }).kind, 'failed')
+})
+
+test('poll mencoba id alternatif saat id utama ditolak upstream', async () => {
+  const calls: string[] = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (input: any) => {
+    const url = String(input)
+    calls.push(url)
+    if (url.includes('/status/task-primary')) {
+      return Response.json({ status: 'error', success: false, error: 'API Key not found' }, { status: 400 })
+    }
+    return Response.json({ success: true, status: 'succeeded', output_url: 'https://b2.test/x.mp4' })
+  }) as typeof fetch
+  try {
+    const r = await pollUniverseAiStatus('task-primary', {
+      altTaskIds: ['order-1'],
+      intervalMs: 1, // dijepit server ke minimum 3 detik
+      maxTotalMs: 20000,
+      onLog: () => {},
+    })
+    assert.equal(r.url, 'https://b2.test/x.mp4')
+    assert.equal(calls.length, 2)
+    assert.match(calls[0]!, /status\/task-primary/)
+    assert.match(calls[1]!, /status\/order-1/, 'id alternatif dicoba setelah 400')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('poll menahan 400 API Key not found sebagai sementara lalu berhasil', async () => {
+  let calls = 0
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (input: any) => {
+    const url = String(input)
+    if (url.includes('127.0.0.1') || url.includes('localhost')) return originalFetch(input)
+    calls++
+    if (calls <= 2) {
+      return Response.json({ error: { code: 'INVALID_REQUEST', message: 'API Key not found' } }, { status: 400 })
+    }
+    return Response.json({ success: true, status: 'succeeded', output_url: 'https://b2.test/late.mp4' })
+  }) as typeof fetch
+  try {
+    const r = await pollUniverseAiStatus('task-lambat', { intervalMs: 3000, maxTotalMs: 120000, onLog: () => {} })
+    assert.equal(r.url, 'https://b2.test/late.mp4')
+    assert.equal(calls, 3, 'dua 400 awal ditahan sebagai sementara, ketiga berhasil')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('poll pulih dari token app kedaluwarsa di tengah jalan (refresh lalu lanjut)', async () => {
+  let calls = 0
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (input: any) => {
+    const url = String(input)
+    if (url.includes('127.0.0.1') || url.includes('localhost')) return originalFetch(input)
+    calls++
+    if (calls === 1) {
+      return Response.json(
+        { status: 'error', success: false, error: 'Kunci ARKX Studio milik server hanya untuk member yang login. Tanpa akun app, tempel API key ARKX Studio Anda sendiri lewat header Authorization.' },
+        { status: 401 },
+      )
+    }
+    return Response.json({ success: true, status: 'succeeded', output_url: 'https://b2.test/pulih.mp4' })
+  }) as typeof fetch
+  try {
+    const r = await pollUniverseAiStatus('task-token', { intervalMs: 3000, maxTotalMs: 60000, onLog: () => {} })
+    assert.equal(r.url, 'https://b2.test/pulih.mp4')
+    assert.equal(calls, 2, '401 identitas tidak mematikan pemantauan')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('appToken memprioritaskan token store dibanding localStorage basi', async () => {
+  const g = globalThis as any
+  const hadWindow = 'window' in g
+  const hadLs = 'localStorage' in g
+  const prevWindow = g.window
+  const prevLs = g.localStorage
+  const store = new Map<string, string>([['arkxmotion_token', 'token-stale-local']])
+  g.window = g
+  g.localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => { store.set(k, v) },
+    removeItem: (k: string) => { store.delete(k) },
+  }
+  try {
+    const { useAuthStore } = await import('../src/stores/authStore.ts')
+    const { appToken, relayAuthHeaders, SERVER_KEY } = await import('../src/lib/providerServerKey.ts')
+    useAuthStore.setState({ token: 'token-store-baru' })
+    assert.equal(appToken(), 'token-store-baru')
+    assert.equal(relayAuthHeaders(SERVER_KEY)['X-App-Token'], 'token-store-baru')
+    useAuthStore.setState({ token: null })
+  } finally {
+    if (hadWindow) g.window = prevWindow; else delete g.window
+    if (hadLs) g.localStorage = prevLs; else delete g.localStorage
+  }
 })
 
 test('validateUniverseAiPayload server: default resolusi, tolak mode di luar MVP & field asing', () => {
@@ -263,7 +372,12 @@ test('relay: tiket combo tidak cocok ditolak; combo cocok diteruskan dengan Idem
   })
   assert.equal(okRes.status, 201, await okRes.clone().text())
   const submitted = await okRes.json()
-  assert.equal(submitted.task_id, 'task-123')
+  assert.equal(submitted.task_id, 'task-123', 'relay mengembalikan task_id, bukan id pesanan upstream')
+  const owner = db.prepare('SELECT task_id FROM universeai_task_owner WHERE task_id = ?').get('task-123') as { task_id: string } | undefined
+  assert.ok(owner, 'kepemilikan dicatat dengan task_id yang sama')
+  assert.deepEqual(submitted.alt_task_ids, ['order-123'], 'id lain dikirim sebagai alternatif')
+  const altOwner = db.prepare('SELECT task_id FROM universeai_task_owner WHERE task_id = ?').get('order-123') as { task_id: string } | undefined
+  assert.ok(altOwner, 'id alternatif juga tercatat agar status-nya boleh dipoll')
   const genCall = upstreamCalls.find((c) => c.path === '/v1/generate')
   assert.equal(genCall?.auth, 'Bearer uai_test_master')
   assert.equal(genCall?.idem, 'test-order-1')
@@ -491,11 +605,22 @@ test('batas media per model sesuai spec upstream: Seedance, Kling 4, WAN, HappyW
   assert.equal(mode('seedance_official', 'image-to-video')?.maxImages, 15)
   assert.equal(mode('seedance_official', 'video-to-video')?.maxImages, 15)
   assert.equal(mode('seedance_flash_plus', 'image-to-video')?.maxImages, 10)
-  // Kling 4 Flash: subject tepat 1, i2v 2-9, fef tepat 2, v2v video wajib
+  // Kling 4 (eks "Kling 4 Flash"): subject tepat 1, i2v 2-9, v2v video wajib.
+  // first-end-frame DIHAPUS upstream — tidak boleh ada lagi di katalog.
   assert.deepEqual([mode('kling_40', 'subject')?.minImages, mode('kling_40', 'subject')?.maxImages], [1, 1])
   assert.deepEqual([mode('kling_40', 'image-to-video')?.minImages, mode('kling_40', 'image-to-video')?.maxImages], [2, 9])
-  assert.deepEqual([mode('kling_40', 'first-end-frame')?.minImages, mode('kling_40', 'first-end-frame')?.maxImages], [2, 2])
+  assert.equal(mode('kling_40', 'first-end-frame'), undefined, 'first-end-frame tidak tersedia lagi untuk Kling 4')
   assert.equal(mode('kling_40', 'video-to-video')?.video, 'required')
+
+  // Kling 4: durasi lama 20 dihapus; subject/i2v/t2v 15/30, v2v 14/29.
+  assert.deepEqual(mode('kling_40', 'subject')?.durations, ['15', '30'])
+  assert.deepEqual(mode('kling_40', 'text-to-video')?.durations, ['15', '30'])
+  assert.deepEqual(mode('kling_40', 'video-to-video')?.durations, ['14', '29'])
+  assert.equal(UNIVERSEAI_MODELS.kling_40.name, 'Kling 4')
+  assert.equal(UNIVERSEAI_MODELS.kling_40.durations.includes('20'), false)
+  assert.equal(getUniverseAiPrice('kling_40', 'image-to-video', '30', '1080p'), 13950)
+  assert.equal(getUniverseAiPrice('kling_40', 'video-to-video', '29', '720p'), 12600)
+  assert.equal(getUniverseAiPrice('kling_40', 'first-end-frame', '20', '720p'), null, 'combo lama tidak bisa lagi ditagih')
   assert.deepEqual([mode('kling4_720p', 'image-to-video')?.minImages, mode('kling4_720p', 'image-to-video')?.maxImages], [1, 10])
   // WAN: premium fef 0-2 + i2v 1-9 video opsional; ref 1-9; pro v2v durasi 14
   assert.deepEqual([mode('wan_30_std', 'first-end-frame')?.minImages, mode('wan_30_std', 'first-end-frame')?.maxImages], [0, 2])

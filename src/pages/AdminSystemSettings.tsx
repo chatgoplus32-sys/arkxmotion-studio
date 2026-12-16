@@ -221,7 +221,7 @@ function ProviderServerKeySection({
   token,
   addToast,
 }: {
-  provider: 'seavi' | 'posbot' | 'clipper' | 'dirghi' | 'universeai' | 'sml' | 'muller'
+  provider: 'seavi' | 'posbot' | 'clipper' | 'dirghi' | 'universeai' | 'sml' | 'muller' | 'createpulse'
   label: string
   token: string | null
   addToast: (message: string, type?: 'success' | 'error' | 'info' | 'warning') => void
@@ -3294,6 +3294,7 @@ export default function AdminSystemSettings() {
         <ProviderServerKeySection provider="universeai" label="ARKX Studio" token={token} addToast={addToast} />
         <ProviderServerKeySection provider="sml" label="ARKX SML" token={token} addToast={addToast} />
         <ProviderServerKeySection provider="muller" label="ARKX Muller" token={token} addToast={addToast} />
+        <ProviderServerKeySection provider="createpulse" label="CreatePulse" token={token} addToast={addToast} />
 
         <MuseCredentialsSection token={token} addToast={addToast} />
 

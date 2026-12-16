@@ -7,10 +7,9 @@
 //
 // Nilai sentinel di bawah dipakai sebagai `apiKey` di lib provider: selama
 // berupa string biasa, header Authorization berisi kunci member seperti dulu.
-// Sengaja tanpa alias `@/`: modul ini ikut di-import lib klien yang dites
-// langsung lewat tsx (tanpa resolver alias Vite), dan tanpa store auth supaya
-// impor tidak menyentuh `localStorage` saat modul dimuat di Node.
 import type { ProviderKey } from '../stores/providerManager.js'
+import { useAuthStore } from '../stores/authStore.js'
+import { isTokenExpiring } from './sessionExpiry.js'
 
 /** Penanda "pakai kunci server" di parameter apiKey lib provider. */
 export const SERVER_KEY = '__arkxmotion_server_key__'
@@ -19,11 +18,15 @@ export function isServerKey(apiKey: string | null | undefined): boolean {
   return apiKey === SERVER_KEY
 }
 
-/** JWT app untuk relay. Null kalau sesi tidak ada / sudah dihapus. */
+/**
+ * JWT app untuk relay. Sumber kebenaran adalah store auth (selalu sinkron
+ * dengan refresh terakhir); localStorage hanya cadangan. Null kalau sesi
+ * tidak ada / sudah dihapus.
+ */
 export function appToken(): string | null {
   if (typeof window === 'undefined') return null
   try {
-    return localStorage.getItem('arkxmotion_token')
+    return useAuthStore.getState().token || localStorage.getItem('arkxmotion_token')
   } catch {
     return null
   }
@@ -38,12 +41,20 @@ export function appToken(): string | null {
  * Header `Authorization` sengaja TIDAK dikirim pada jalur server: relay
  * menganggap Authorization sebagai kunci member, dan kunci server tidak boleh
  * pernah menyentuh browser.
+ *
+ * Access token berumur 15 menit: bila token yang akan dikirim sudah mepet
+ * kedaluwarsa, refresh dipicu di latar (fire-and-forget) — pemanggil yang
+ * mengulang request berkala (polling job) otomatis memakai token baru pada
+ * percobaan berikutnya, tidak perlu menunggu siklus refresh global 30 detik.
  */
 export function relayAuthHeaders(apiKey: string, chargeId?: number | null): Record<string, string> {
   if (!isServerKey(apiKey)) {
     return apiKey ? { Authorization: `Bearer ${apiKey}` } : {}
   }
   const token = appToken()
+  if (isTokenExpiring(token)) {
+    void useAuthStore.getState().refreshIfExpiring().catch(() => {})
+  }
   const headers: Record<string, string> = {}
   if (token) headers['X-App-Token'] = token
   if (typeof chargeId === 'number' && chargeId > 0) headers['X-Provider-Charge'] = String(chargeId)
