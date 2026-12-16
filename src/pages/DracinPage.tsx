@@ -1055,7 +1055,7 @@ export default function DracinPage() {
       <PageHeader
         eyebrow="Drama Cina · 6 scene × 15 detik"
         title="Drama Cina"
-        desc="Pilih cerita, susun karakter, lalu Gemini menulis prompt video per adegan — lokasi dikunci, dialog ber-timestamp, lip sync otomatis dari model video (ARKX Nxbot Omni Flash 1.2)."
+        desc="Pilih cerita, susun karakter, lalu Gemini menulis alur & prompt video per adegan ala drama vertikal TikTok (hook, twist, cliffhanger) — dialog dan lip sync tetap Bahasa Indonesia otomatis dari model video (ARKX Nxbot Omni Flash 1.2)."
         actions={
           <button
             type="button"
@@ -1082,7 +1082,7 @@ export default function DracinPage() {
             <div>
               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-100 text-xs font-bold mb-4">NEXABOT · OMNI FLASH 1.2</div>
               <h2 className="text-2xl font-bold text-foreground mb-2">Drama Cina · 6 scene × 15 detik.</h2>
-              <p className="text-sm font-medium text-muted-foreground leading-relaxed">Pilih cerita, susun karakter, lalu Gemini menulis prompt video per adegan — lokasi dikunci, dialog ber-timestamp, lip sync otomatis dari model video (ARKX Nxbot Omni Flash 1.2).</p>
+              <p className="text-sm font-medium text-muted-foreground leading-relaxed">Pilih cerita, susun karakter, lalu Gemini menulis alur & prompt video per adegan ala drama vertikal TikTok (hook 3 detik, twist, cliffhanger tiap adegan) — dialog dan lip sync tetap Bahasa Indonesia otomatis dari model video (ARKX Nxbot Omni Flash 1.2).</p>
             </div>
             <div className="shrink-0 rounded-xl bg-primary/10 border border-indigo-100 px-5 py-3 text-center">
               <div className="text-3xl font-extrabold text-indigo-700">15<span className="text-sm ml-1">detik</span></div>

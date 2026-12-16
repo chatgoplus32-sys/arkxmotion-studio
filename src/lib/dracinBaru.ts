@@ -16,6 +16,9 @@
  *   mulut tertutup dan mata ke pembicara.
  * - Kontinuitas: tiap adegan mulai dari frame akhir (end state) adegan
  *   sebelumnya.
+ * - Ritme drama vertikal TikTok: hook 3 detik pertama, twist di tengah,
+ *   micro-cliffhanger di akhir tiap adegan — dialog/lip sync tetap
+ *   Bahasa Indonesia sehari-hari.
  * - Validasi + retry: beats harus kontigu, lines tidak tumpang tindih,
  *   pembicara harus anggota cast adegan itu, budget bicara tidak
  *   terlampaui; bila gagal, Gemini diminta perbaiki sekali.
@@ -196,7 +199,7 @@ export function susunPromptVideoDracinBaru(
   return [
     `HARD RULES: ONE continuous ${durasi}-second shot, aspect ratio ${rasio}. NO music of any kind. NO text on screen. NO repeated or looping action. The location never changes. Only the speaker's lips move.`,
     `SPOKEN LANGUAGE LOCK: every spoken word must be Bahasa Indonesia (Indonesian), with a natural Indonesian accent. NEVER speak Mandarin, Cantonese or any Chinese language, even though the characters and setting are Chinese. Chinese names are written on screen only; when spoken, pronounce them in Indonesian spelling.`,
-    `STYLE: photorealistic live-action Chinese drama, cinematic natural lighting, natural performance, stable camera, 24 fps.`,
+    `STYLE: photorealistic live-action Chinese drama, cinematic natural lighting, natural performance, stable camera, 24 fps. SHORT-DRAMA PACING (TikTok-style): hook in the first 3 seconds, expressive close framing, end on a held cliffhanger reaction.`,
     `REFERENCE IMAGES (upload in this order):\n${refs}\nKeep each character's face, hairstyle, body and outfit identical to their reference image in every frame. All characters are Han Chinese.`,
     `LOCATION (locked, identical in every scene at this location; do not change its layout, objects, colors or lighting): ${deskripsiLokasi}`,
     `ON SCREEN: only ${namaCast.join(' and ') || 'the cast'}. No other people anywhere in frame.`,
@@ -374,6 +377,20 @@ export interface DracinSeedIde {
   latar?: string
 }
 
+/**
+ * Gaya drama vertikal TikTok/Reels yang dipakai SEMUA prompt Gemini Dracin
+ * (ide, judul, rencana, scene): hook 3 detik pertama, twist di tengah,
+ * micro-cliffhanger di akhir tiap scene — tetapi seluruh dialog tetap
+ * Bahasa Indonesia sehari-hari untuk lip sync model video.
+ */
+const GAYA_TIKTOK_DRACIN = `GAYA DRAMA VERTIKAL TIKTOK (WAJIB — seperti drama Cina pendek di TikTok/Reels):
+- 3 detik pertama = HOOK: kalimat atau aksi paling mengejutkan dibuka langsung di depan mata, tanpa intro dan tanpa perkenalan tokoh yang lambat.
+- Tiap scene berakhir di micro-cliffhanger: pertanyaan menggantung, reveal kecil, telepon/pintu/benda yang terlihat, atau ekspresi tertahan tokoh — penonton harus ingin menekan lanjut.
+- Emosi besar dan terbaca dalam close-up: kaget, malu, marah, haru; reaksi pendengar terlihat jelas (mata melebar, mundur selangkah, menggenggam benda).
+- Twist di tengah cerita (scene 3–4) membalik makna kejadian sebelumnya; akhir membayar janji hook scene 1.
+- Konflik khas drama vertikal: salah paham, identitas/status tersembunyi, utang dan balas budi, pernikahan kontrak, pewaris yang menyembunyikan diri, pengkhianatan kecil — pilih yang kuat dimainkan dalam 6 scene hanya oleh 2–3 tokoh, tanpa kerumunan dan tanpa efek khusus berat.
+- Dialog Bahasa Indonesia sehari-hari: pendek, tajam, satu baris satu emosi, mudah diingat — bukan bahasa narasi atau bahasa formal/buku.`
+
 export function promptIdeCeritaDracin(seed?: DracinSeedIde): string {
   const seedTeks = seed && (seed.judul?.trim() || seed.konsep?.trim())
     ? `\nSatu judul/ide dari penonton menjadi TITIK BERANGKAT semua rekomendasi:
@@ -383,17 +400,19 @@ export function promptIdeCeritaDracin(seed?: DracinSeedIde): string {
 Tulis 10 rekomendasi VARIASI dari titik berangkat itu: pertahankan tema/judul inti penonton, bedakan sudut konflik, latar adegan, dan akhir ceritanya. Salah satu item boleh memakai judul penonton persis. Semua sinopsis tetap Bahasa Indonesia dan setiap judul diterjemahkan ke Bahasa Indonesia.\n`
     : ''
   return `Kamu penulis naskah drama mikro Cina (China) yang difilmkan dengan AI video, beberapa adegan pendek per cerita.
-Tulis 10 ide cerita yang BERBEDA.${seedTeks} Setiap ide harus:
+Tulis 10 ide cerita yang BERBEDA.${seedTeks}
+${GAYA_TIKTOK_DRACIN}
+Setiap ide harus:
 - sepenuhnya berlatar dan bertokoh Tionghoa: semua tokoh orang Han Chinese, hidup di Tiongkok masa kini atau di masa sejarah Tiongkok, tergantung genre. Sekitar setengah ide modern (pakaian kontemporer, ponsel, mobil, apartemen, kantor); jangan default ke drama kostum kuno;
 - pas sebagai cerita mini yang utuh dalam beberapa adegan pendek: satu konflik jelas, 2 atau 3 tokoh utama (tidak lebih dari 3, karena generator video hanya menerima 3 gambar referensi), 1 sampai 3 lokasi, tanpa kerumunan, tanpa tentara, tanpa efek khusus berat;
 - punya awal yang jelas, titik balik, dan akhir yang memuaskan.
 
 Field tiap cerita:
 - title_zh: judul Cina, 2 sampai 8 karakter
-- title: judul diterjemahkan ke Bahasa Indonesia
-- genre: genre dan era, Bahasa Indonesia, beberapa kata
+- title: judul diterjemahkan ke Bahasa Indonesia, catchy gaya TikTok (emosi + konflik, mudah diingat, maksimal ±6 kata)
+- genre: genre dan era, Bahasa Indonesia, beberapa kata, sebut trope khasnya bila ada (mis. "CEO dingin, pernikahan kontrak, modern")
 - setting_en: era dan tempat dalam Bahasa Inggris, 4 sampai 10 kata (contoh "Tang dynasty imperial palace, ancient China" atau "modern-day Shanghai, present day")
-- synopsis: tepat 2 kalimat Bahasa Indonesia: siapa tokoh utamanya dan konflik utamanya, tanpa membocorkan akhir cerita
+- synopsis: tepat 2 kalimat Bahasa Indonesia: kalimat pertama HOOK situasi paling mengejutkan (siapa tokohnya + konflik pemancingnya), kalimat kedua konflik utama dan janji twist-nya, tanpa membocorkan akhir cerita
 
 Balas hanya JSON: {"stories":[{"title_zh":"","title":"","genre":"","setting_en":"","synopsis":""}]} berisi 10 item.`
 }
@@ -414,6 +433,7 @@ Judul final WAJIB lahir dari benih itu: pertahankan tema inti penonton, rapikan 
     : '\nTidak ada benih dari penonton: buat tema cerita sendiri yang segar dan kuat untuk drama mikro, lalu judul lahir dari tema itu.\n'
   return `Kamu penulis judul drama mikro Cina (China) yang difilmkan dengan AI video.
 Buat SATU judul cerita yang menarik dan mudah diingat, lengkap dengan pasangan terjemahannya.${seedTeks}
+${GAYA_TIKTOK_DRACIN}
 Aturan:
 - Cerita sepenuhnya berlatar dan bertokoh Tionghoa: tokoh orang Han Chinese di Tiongkok masa kini atau masa sejarah Tiongkok sesuai genre; sekitar setengah peluang modern, jangan default ke drama kostum kuno.
 - Pas sebagai cerita mini utuh dalam 6 adegan pendek: satu konflik jelas, 2 atau 3 tokoh utama, 1 sampai 3 lokasi, tanpa kerumunan dan tanpa efek khusus berat.
@@ -421,7 +441,7 @@ Aturan:
 - title: judul diterjemahkan ke Bahasa Indonesia, catchy, maksimal ±6 kata.
 - genre: genre dan era, Bahasa Indonesia, beberapa kata.
 - setting_en: era dan tempat dalam Bahasa Inggris, 4 sampai 10 kata.
-- synopsis: tepat 2 kalimat Bahasa Indonesia: siapa tokoh utamanya dan konflik utamanya, tanpa membocorkan akhir cerita.
+- synopsis: tepat 2 kalimat Bahasa Indonesia: kalimat pertama HOOK situasi paling mengejutkan (siapa tokohnya + konflik pemancingnya), kalimat kedua konflik utama dan janji twist-nya, tanpa membocorkan akhir cerita.
 
 Balas hanya JSON: {"title_zh":"","title":"","genre":"","setting_en":"","synopsis":""}`
 }
@@ -464,16 +484,18 @@ CERITA: ${cerita.judulZh} / ${cerita.judul}. Setting: ${cerita.settingEn || ceri
 TOKOH:
 ${daftarTokoh}
 ${konteksLanjut}
-TUGAS: rencanakan cerita LENGKAP sebagai TEPAT ${DRACIN_JUMLAH_SCENE} scene. Tiap scene adalah SATU shot sinambung ${DRACIN_DURASI_SCENE} detik. Seluruh cerita harus diceritakan dan selesai dalam tepat ${DRACIN_JUMLAH_SCENE} scene: scene 1 mengait penonton, scene ${DRACIN_JUMLAH_SCENE} adalah akhir yang jelas dengan penutup (tanpa cliffhanger gantung, tanpa "bersambung" — kecuali ini episode lanjutan, maka scene ${DRACIN_JUMLAH_SCENE} boleh berakhir di cliffhanger untuk episode berikut). Alur: Scene 1 = Hook; Scene 2 = Pertemuan; Scene 3 = Konflik; Scene 4 = Salah Paham; Scene 5 = Pengakuan; Scene 6 = Cliffhanger/Penutup.
+${GAYA_TIKTOK_DRACIN}
+TUGAS: rencanakan cerita LENGKAP sebagai TEPAT ${DRACIN_JUMLAH_SCENE} scene. Tiap scene adalah SATU shot sinambung ${DRACIN_DURASI_SCENE} detik. Seluruh cerita harus terbayar (payoff) dalam tepat ${DRACIN_JUMLAH_SCENE} scene dengan ritme drama vertikal TikTok: Scene 1 = Hook dingin (cold open tepat di momen konflik paling mengejutkan — bukan perkenalan tokoh); Scene 2 = Eskalasi (tekanan naik, salah paham mengeras); Scene 3 = Twist (fakta/reveal kecil membalik keadaan); Scene 4 = Pecah emosi (konfrontasi, taruhan emosi tertinggi); Scene 5 = Pengakuan (kebenaran utama terbuka, emosi pecah); Scene 6 = Payoff + cliffhanger (janji hook scene 1 terbayar, lalu satu reveal/pertanyaan terakhir menggantung sebagai tombol lanjut episode berikutnya).
 
 ATURAN:
 - SEMUA dialog (lines[].text) WAJIB Bahasa Indonesia baku yang natural, dilarang aksara Han/Mandarin di lines[].text (nama tokoh pinyin boleh, tapi diucapkan gaya Indonesia). Cerita boleh berlatar Tiongkok; yang berbahasa Indonesia adalah dialog yang diucapkan model video.
 - "scenes" berisi tepat ${DRACIN_JUMLAH_SCENE} item, bernomor 1 sampai ${DRACIN_JUMLAH_SCENE}.
 - Satu scene adalah satu momen sederhana yang bisa dimainkan dalam ${DRACIN_DURASI_SCENE} detik: satu lokasi, satu beat aksi utama, maksimal 2 atau 3 baris dialog pendek. Tanpa lompatan waktu di dalam scene, tanpa montase, tanpa kerumunan. Hanya anggota cast yang tampil di layar.
+- Tiap "beat" WAJIB mengandung hook 3 detik pertama scene itu DAN micro-cliffhanger di akhir scene-nya (pertanyaan menggantung, reveal kecil, atau reaksi tertahan) — penonton TikTok harus paham situasinya dalam 3 detik dan penasaran di detik terakhir.
 - Lokasi sesedikit mungkin: 1 sampai 3. Deskripsikan tiap lokasi SEKALI di sini; dipakai ulang tanpa berubah oleh setiap scene di lokasi itu. Lokasi yang sama di waktu berbeda harus jadi entri lokasi sendiri.
 - location description_en: Bahasa Inggris, 50 sampai 80 kata, set fisik yang tetap: tata letak, arsitektur, bahan, warna, furnitur dan properti dengan posisi tetapnya, posisi jendela dan pintu, sumber dan kualitas cahaya, waktu, cuaca. Tanpa orang. Tanpa papan nama, gulungan, poster, buku, spanduk, atau layar bertulisan; benda seperti itu harus tidak ada atau kosong.
 - Usahakan setiap anggota cast dipakai minimal di satu scene.
-- "beat": apa yang terjadi dalam 1 atau 2 kalimat Bahasa Indonesia, memakai nama pinyin tokoh. "purpose": label 1 sampai 3 kata Bahasa Indonesia (contoh hook, pertemuan, konflik, salah paham, pengakuan, cliffhanger). Nama lokasi: nama singkat Bahasa Indonesia.
+- "beat": apa yang terjadi dalam 1 atau 2 kalimat Bahasa Indonesia, memakai nama pinyin tokoh, dibuka hook dan ditutup micro-cliffhanger scene itu. "purpose": label 1 sampai 3 kata Bahasa Indonesia mengikuti alur TikTok (contoh hook dingin, eskalasi, twist, pecah emosi, pengakuan, cliffhanger). Nama lokasi: nama singkat Bahasa Indonesia.
 
 Balas hanya JSON:
 {"logline":"satu kalimat Bahasa Indonesia","locations":[{"id":"L1","name":"","description_en":""}],"scenes":[{"no":1,"location_id":"L1","cast":["c1","c2"],"beat":"","purpose":""}]}`
@@ -504,6 +526,7 @@ export function promptSceneDracin(
 CERITA: ${cerita.judulZh} / ${cerita.judul}. Setting: ${cerita.settingEn || cerita.genre}. ${rencana.logline || ''}
 FORMAT VIDEO: rasio video mengikuti pilihan user (9:16 vertikal atau 16:9 landscape).
 BAHASA DIALOG: Bahasa Indonesia. Setiap baris dialog ditulis dalam bahasa ini saja.
+${GAYA_TIKTOK_DRACIN}
 
 TOKOH. Di setiap field teks Inggris, sebut tokoh HANYA dengan placeholder dalam kurung kurawal, contoh {c1}; sistem menggantinya dengan nama tokoh. Jangan tulis nama langsung.
 ${tokohTeks}
@@ -519,22 +542,22 @@ ${kontinuitas}
 
 Untuk tiap scene yang ditulis, kembalikan objek dengan field ini:
 - "no": nomor scene
-- "shot_en": satu kalimat: ukuran shot, sudut kamera, dan satu gerakan kamera sederhana atau "static camera"
+- "shot_en": satu kalimat: ukuran shot dengan wajah dekat kamera (utamakan close-up atau medium close-up setinggi mata, komposisi vertikal), sudut kamera, dan satu gerakan kamera sederhana atau "static camera"
 - "blocking_en": 1 atau 2 kalimat: posisi tiap tokoh di layar (kiri layar, kanan layar, depan, belakang), arah hadap, dan arah pandang. Sebut siapa bicara ke siapa dan pastikan arah pandang setiap pendengar mengarah ke pembicara.
-- "beats": 3 sampai 6 item {"start":0,"end":3,"en":"..."} yang nyambung dari 0 sampai tepat ${durasi}, masing-masing mendeskripsikan aksi yang terlihat dengan present tense sederhana
-- "lines": 0 sampai ${DRACIN_MAKS_BARIS_DIALOG} item {"who":"c1","start":1.0,"end":3.4,"text":"baris dialog Bahasa Indonesia","delivery_en":"nada bicara, contoh quiet and trembling"}
-- "end_state_en": frame akhir yang tepat: siapa di mana, postur dan ekspresi (scene berikutnya mulai dari sini)
+- "beats": 3 sampai 6 item {"start":0,"end":3,"en":"..."} yang nyambung dari 0 sampai tepat ${durasi}, masing-masing mendeskripsikan aksi yang terlihat dengan present tense sederhana. Beat pertama (0–3 dtk) adalah HOOK visual/verbal scene ini; beat terakhir berakhir di pose micro-cliffhanger yang ditahan.
+- "lines": 0 sampai ${DRACIN_MAKS_BARIS_DIALOG} item {"who":"c1","start":1.0,"end":3.4,"text":"baris dialog Bahasa Indonesia sehari-hari yang pendek dan tajam, satu baris satu emosi","delivery_en":"nada bicara, contoh quiet and trembling"}. Baris terakhir scene sebisa mungkin pertanyaan atau reveal yang menggantung.
+- "end_state_en": frame akhir yang tepat: siapa di mana, postur dan ekspresi micro-cliffhanger yang ditahan (scene berikutnya mulai dari sini)
 
 ATURAN:
-1. Tepat ${durasi} detik, tidak ada sisa. Beat pertama mulai di 0 dengan aksi sudah berjalan (tanpa fade-in, tanpa setup kosong). Beat terakhir berakhir di ${durasi} pada pose yang ditahan, tanpa fade-out, tanpa waktu kosong, tanpa aksi berulang atau looping.
+1. Tepat ${durasi} detik, tidak ada sisa. Beat pertama mulai di 0 dengan aksi sudah berjalan (tanpa fade-in, tanpa setup kosong) — 3 detik pertama adalah hook yang membuat penonton berhenti scroll. Beat terakhir berakhir di ${durasi} pada pose micro-cliffhanger yang ditahan, tanpa fade-out, tanpa waktu kosong, tanpa aksi berulang atau looping.
 2. Budget bicara: total waktu bicara maksimal ${DRACIN_MAKS_DETIK_BICARA} detik. Maksimal 2,5 kata per detik, sekitar ${DRACIN_MAKS_KATA_DIALOG} kata total. Jendela tiap baris harus cukup untuk panjangnya dibagi kecepatan itu ditambah 0,3 dtk. Baris tidak tumpang tindih dan berjarak minimal ${DRACIN_JEDA_MIN_ANTAR_BARIS} dtk. Tiap baris berakhir paling lambat ${durasi - 0.5} dtk.
 3. Satu pembicara dalam satu waktu. Pendengar mulutnya tertutup dan bereaksi hanya dengan mata, kepala, atau tangan.
 4. Hanya cast scene itu yang tampil: tidak ada orang lain, tanpa orang latar. Semua anggota cast tetap terlihat di frame selama shot, kecuali aksinya membuat mereka keluar.
 5. Untuk scene di lokasi yang sama, tiap tokoh tetap di sisi layar yang sama seperti scene sebelumnya di lokasi itu, kecuali aksinya memindahkan mereka (maka deskripsikan perpindahannya).
 6. Satu take: tanpa cut, tanpa transisi. Gerakan kamera yang boleh: static, slow push-in, slow pull-out, slow pan, gentle tracking.
 7. Deskripsikan hanya yang terlihat kamera, dengan kata kerja konkret sederhana. Tanpa metafora, tanpa musik atau sound design, tanpa tulisan atau teks di mana pun.
-8. Dialog adalah percakapan LANGSUNG antar tokoh — bukan narasi penjelasan, bukan penceritaan orang ketiga. Contoh yang benar: tokoh A bertanya "kamu lagi di mana", tokoh B menjawab "iya saya lagi di sini". Dilarang menulis kalimat seperti "Suatu hari, Nara bertemu Arka" atau "Arka adalah CEO muda yang dingin".
-9. Setiap scene mengikuti frame akhir sebelumnya, memenuhi beat di rencana, dan menjaga alur cerita. Scene ${total} harus menunjukkan penyelesaian akhir dengan jelas (atau cliffhanger bila ini episode lanjutan).${catatan ? `\n\nUPAYA SEBELUMNYA PUNYA MASALAH INI. PERBAIKI SEMUANYA:\n${catatan}` : ''}
+8. Dialog adalah percakapan LANGSUNG antar tokoh — bukan narasi penjelasan, bukan penceritaan orang ketiga. Contoh yang benar: tokoh A bertanya "kamu lagi di mana", tokoh B menjawab "iya saya lagi di sini". Dilarang menulis kalimat seperti "Suatu hari, Nara bertemu Arka" atau "Arka adalah CEO muda yang dingin". Bahasa dialognya Bahasa Indonesia sehari-hari yang pendek dan tajam (gaya TikTok), diucapkan langsung ke lawan bicara dengan reaksi pendengar yang jelas di beats.
+9. Setiap scene mengikuti frame akhir sebelumnya, memenuhi beat di rencana, dan menjaga alur cerita. Scene ${total} harus menunjukkan payoff penyelesaian dengan jelas PLUS micro-cliffhanger terakhir sebagai tombol lanjut episode berikutnya.${catatan ? `\n\nUPAYA SEBELUMNYA PUNYA MASALAH INI. PERBAIKI SEMUANYA:\n${catatan}` : ''}
 
 Balas hanya JSON: {"scenes":[...]}`
 }

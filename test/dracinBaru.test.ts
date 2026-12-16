@@ -15,6 +15,7 @@ import {
   normalisasiIdTokohDracin,
   promptIdeCeritaDracin,
   promptJudulOtomatisDracin,
+  promptRencanaDracin,
   promptSceneDracin,
   type DracinTokoh,
   type DracinLokasi,
@@ -306,6 +307,9 @@ test('bangun scene menormalisasi pembicara bernama menjadi id', () => {
 test('prompt ide cerita: satu judul/ide sendiri menjadi titik berangkat 10 rekomendasi', () => {
   const umum = promptIdeCeritaDracin()
   assert.ok(!umum.includes('TITIK BERANGKAT'), 'prompt umum tidak boleh membawa blok seed')
+  assert.ok(umum.includes('GAYA DRAMA VERTIKAL TIKTOK'), 'ide harus memakai gaya TikTok')
+  assert.ok(umum.includes('micro-cliffhanger'), 'ide harus menuntut cliffhanger ala TikTok')
+  assert.ok(umum.includes('HOOK situasi paling mengejutkan'), 'sinopsis harus membuka dengan hook')
   const seeded = promptIdeCeritaDracin({
     judul: 'Cinta di Kampung Halaman',
     judulCina: '乡下爱情',
@@ -321,6 +325,7 @@ test('prompt ide cerita: satu judul/ide sendiri menjadi titik berangkat 10 rekom
 test('prompt judul otomatis: satu judul dari Gemini, benih konsep penonton dihormati', () => {
   const umum = promptJudulOtomatisDracin()
   assert.ok(umum.includes('SATU judul'), 'prompt umum harus meminta tepat satu judul')
+  assert.ok(umum.includes('GAYA DRAMA VERTIKAL TIKTOK'), 'judul otomatis harus memakai gaya TikTok')
   assert.ok(umum.includes('"title_zh"'), 'prompt judul harus meminta title_zh')
   assert.ok(umum.includes('"synopsis"'), 'prompt judul harus meminta synopsis pengisi konsep')
   const seeded = promptJudulOtomatisDracin({
@@ -345,6 +350,30 @@ test('prompt tulis scene ke Gemini: dialog langsung, bukan narasi penjelasan', (
   assert.ok(prompt.includes('kamu lagi di mana'), 'contoh dialog langsung harus ada')
   assert.ok(prompt.includes('bukan narasi penjelasan'), 'narasi penjelasan harus dilarang')
   assert.ok(prompt.includes('Tepat 15 detik'), 'durasi 15 detik harus ditegaskan')
+  assert.ok(prompt.includes('3 detik pertama adalah hook'), 'scene harus membuka dengan hook 3 detik')
+  assert.ok(prompt.includes('micro-cliffhanger'), 'scene harus menutup dengan micro-cliffhanger')
+  assert.ok(prompt.includes('close-up'), 'shot harus dekat ke wajah ala drama vertikal')
+  assert.ok(prompt.includes('Bahasa Indonesia sehari-hari'), 'dialog/lip sync tetap Bahasa Indonesia sehari-hari')
+})
+
+test('prompt rencana: alur TikTok hook dingin → twist → payoff + cliffhanger', () => {
+  const prompt = promptRencanaDracin(
+    { judulZh: '测试', judul: 'Tes', genre: 'Romansa modern', settingEn: 'modern-day Shanghai', sinopsis: 'Hook: pewaris bertemu CEO.' },
+    TOKOH.slice(0, 2),
+  )
+  assert.ok(prompt.includes('GAYA DRAMA VERTIKAL TIKTOK'), 'rencana harus memakai gaya TikTok')
+  assert.ok(prompt.includes('Scene 1 = Hook dingin'), 'scene 1 harus cold-open hook')
+  assert.ok(prompt.includes('Scene 3 = Twist'), 'scene 3 harus twist')
+  assert.ok(prompt.includes('Scene 6 = Payoff + cliffhanger'), 'scene 6 harus payoff plus cliffhanger')
+  assert.ok(prompt.includes('micro-cliffhanger'), 'tiap beat harus menuntut micro-cliffhanger')
+  assert.ok(prompt.includes('Bahasa Indonesia'), 'alur tetap direncanakan untuk dialog Bahasa Indonesia')
+})
+
+test('prompt video final: pacing short-drama TikTok di STYLE', () => {
+  const prompt = susunPromptVideoDracinBaru(SCENE, LOKASI, TOKOH, '9:16')
+  assert.ok(prompt.includes('SHORT-DRAMA PACING (TikTok-style)'), 'prompt final harus membawa pacing TikTok')
+  assert.ok(prompt.includes('hook in the first 3 seconds'), 'prompt final harus membuka hook 3 detik')
+  assert.ok(prompt.includes('Bahasa Indonesia'), 'prompt final tetap mengunci dialog Bahasa Indonesia')
 })
 
 test('file dracinBaru: tidak ada pemisahan suara per tokoh', () => {
