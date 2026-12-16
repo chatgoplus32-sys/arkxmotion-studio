@@ -108,6 +108,33 @@ export async function waitForOrchestratorJob(
   }
 }
 
+/**
+ * Satu langkah untuk halaman mana pun: masukkan job ke antrean server lalu
+ * tunggu hasil.
+ * - `null` = orchestrator tidak aktif → halaman lanjut ke jalur lama.
+ * - `onEnqueued` dipanggil SETELAH job dibuat; halaman harus melepas tiket
+ *   saldonya karena charge/refund selanjutnya dipegang server.
+ * - Error setelah enqueue dilempar (job tetap diproses server), bukan fallback.
+ */
+export async function runOrchestratedNexabotJob(input: {
+  token: string | null
+  model: string
+  payload: unknown
+  chargeUsageId: number | null | undefined
+  onEnqueued: (jobId: number) => void
+  onProgress?: (job: OrchestratorJobView) => void
+}): Promise<string | null> {
+  if (!input.token || !input.chargeUsageId) return null
+  const enqueued = await enqueueOrchestratorJob(input.token, {
+    model: input.model,
+    payload: input.payload,
+    chargeUsageId: input.chargeUsageId,
+  })
+  if (!enqueued) return null
+  input.onEnqueued(enqueued.jobId)
+  return waitForOrchestratorJob(input.token, enqueued.jobId, { onProgress: input.onProgress })
+}
+
 /** Batalkan job yang masih QUEUED. */
 export async function cancelOrchestratorJob(token: string, jobId: number): Promise<boolean> {
   const res = await fetch(`/api/nexabot/activity/${jobId}/cancel`, {

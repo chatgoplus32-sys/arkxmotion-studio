@@ -33,6 +33,13 @@ test('route admin dan member terdaftar, /queue tetap ada', () => {
   assert.ok(app.includes('path="/queue"'))
 })
 
+test('Music Generator memakai helper orchestrator untuk jalur kunci server', () => {
+  const source = read('src/pages/MusicGenerator.tsx')
+  assert.ok(source.includes('runOrchestratedNexabotJob'))
+  assert.ok(source.includes('chargeUsageId'))
+  assert.ok(source.includes('viaMaster'))
+})
+
 test('halaman member tidak merender ID session', () => {
   const source = read('src/pages/MyGenerationActivity.tsx')
   for (const forbidden of ['NEXABOT_SESSION', 'sessionId', 'session_id']) {

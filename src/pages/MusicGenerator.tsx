@@ -116,6 +116,24 @@ export default function MusicGeneratorPage() {
         keyInfo: { id: string; name?: string; cookies?: string } | null,
         viaMaster = false
       ): Promise<string> => {
+          // Jalur orchestrator 4 session untuk kunci server. Saldo yang sudah
+          // dipotong halaman dipakai sebagai tiket (tanpa potong kedua).
+          if (viaMaster && authToken && nbChargeRef.current?.usageId) {
+            const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
+            const url = await runOrchestratedNexabotJob({
+              token: authToken,
+              model: 'music',
+              payload: { mode: 'music', prompt: promptText },
+              chargeUsageId: nbChargeRef.current.usageId,
+              onEnqueued: (jobId) => {
+                nbChargeRef.current = null
+                addLog(`[2/3] 🧵 Masuk antrean server job #${jobId}...`, 'info')
+                setStatusText('Menunggu session ARKX Nxbot...')
+              },
+              onProgress: (job) => setStatusText(`Antrean server: ${job.queueStatus}...`),
+            })
+            if (url) return url
+          }
           return await runNexabotJobWithSessionFallback<string>(
             async (auth, via) => {
               addLog(`[2/3] 🚀 Submit music via ${via}...`, 'info')

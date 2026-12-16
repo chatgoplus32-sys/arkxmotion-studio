@@ -79,6 +79,25 @@ test('job FAILED melempar pesan server', async () => {
   await assert.rejects(() => client.waitForOrchestratorJob('tok', 8, { intervalMs: 1 }), /saldo tidak cukup/)
 })
 
+test('runOrchestratedNexabotJob: fallback saat 503, lalu onEnqueued sekali saat job dibuat', async () => {
+  responder = () => json({ error: 'off' }, 503)
+  let enqueued = 0
+  const kosong = await client.runOrchestratedNexabotJob({
+    token: 'tok', model: 'music', payload: {}, chargeUsageId: 1, onEnqueued: () => enqueued++,
+  })
+  assert.equal(kosong, null)
+  assert.equal(enqueued, 0, 'tidak ada job → halaman tetap boleh fallback')
+
+  responder = (url) => url.endsWith('/api/nexabot/activity')
+    ? json({ jobId: 77, created: true }, 201)
+    : json({ job: { id: 77, model: 'music', queueStatus: 'COMPLETED', resultUrl: 'https://cdn.example/r.mp4', errorMessage: '', createdAt: 1, startedAt: 2, completedAt: 3 } })
+  const url = await client.runOrchestratedNexabotJob({
+    token: 'tok', model: 'music', payload: { mode: 'music' }, chargeUsageId: 1, onEnqueued: () => enqueued++,
+  })
+  assert.equal(url, 'https://cdn.example/r.mp4')
+  assert.equal(enqueued, 1)
+})
+
 test('cancel hanya mengirim POST ke job sendiri', async () => {
   responder = () => json({ ok: true })
   assert.equal(await client.cancelOrchestratorJob('tok', 9), true)
