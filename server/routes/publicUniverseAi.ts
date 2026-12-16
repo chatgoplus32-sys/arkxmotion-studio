@@ -7,6 +7,7 @@ import { releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { isAdminUser } from '../lib/providerMasterKey.js'
 import { userIdFromToken } from '../lib/appToken.js'
+import { alertGenerateBerhasil } from '../lib/alerts.js'
 import {
   UNIVERSEAI_MODELS,
   getUniverseAiModeSpec,
@@ -18,6 +19,60 @@ import { pickUniverseAiTaskIds } from '../../shared/universeaiTaskId.js'
 
 const router = Router()
 const UNIVERSEAI_UPSTREAM = (process.env.UNIVERSEAI_BASE || 'https://api.universeai.id/v1').replace(/\/+$/, '')
+
+// Respons status/balance relay TIDAK BOLEH di-cache browser/proxy: tanpa
+// header ini, polling menerima 304 (body kosong) berulang-ulang sesudah
+// respons pertama, sehingga job yang sudah selesai tetap terlihat
+// "masih memproses" selamanya (kasus nyata 15 Des 2026, task 5586969d).
+router.use((_req: Request, res: Response, next: any) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+  res.setHeader('Pragma', 'no-cache')
+  res.setHeader('Expires', '0')
+  next()
+})
+
+// Penanda notifikasi Telegram sekali per task (pola yang sama dengan Muller).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS generate_notified (
+    provider TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    user_id INTEGER,
+    model TEXT NOT NULL DEFAULT '',
+    notified INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (provider, job_id)
+  )
+`)
+
+const STATUS_SELESAI_UA = new Set(['succeeded', 'completed', 'complete', 'done', 'success', 'finished', 'ready'])
+
+/** Kirim notif Telegram "GENERATE BERHASIL" sekali per task selesai. */
+function notifUniverseAiSelesai(taskId: string): void {
+  try {
+    const owner = db.prepare('SELECT user_id, usage_id FROM universeai_task_owner WHERE task_id = ?').get(taskId) as
+      | { user_id: number; usage_id: number | null }
+      | undefined
+    if (!owner?.user_id) return
+    db.prepare("INSERT OR IGNORE INTO generate_notified (provider, job_id, user_id) VALUES ('universeai', ?, ?)").run(taskId, owner.user_id)
+    const klaim = db.prepare(
+      "UPDATE generate_notified SET notified = 1, user_id = COALESCE(user_id, ?) WHERE provider = 'universeai' AND job_id = ? AND notified = 0",
+    ).run(owner.user_id, taskId)
+    if (klaim.changes === 0) return
+    const usage = owner.usage_id != null
+      ? db.prepare('SELECT model, cost FROM universeai_usage WHERE id = ?').get(owner.usage_id) as { model: string; cost: number } | undefined
+      : undefined
+    const notifRow = db.prepare("SELECT model FROM generate_notified WHERE provider = 'universeai' AND job_id = ?").get(taskId) as { model: string } | undefined
+    const harga = Number(usage?.cost) > 0 ? `Rp ${Number(usage!.cost).toLocaleString('id-ID')}` : 'Sesuai saldo/paket'
+    alertGenerateBerhasil({
+      userId: owner.user_id,
+      trxId: owner.usage_id != null ? `AM-${owner.usage_id}` : `AM-${taskId.slice(0, 8).toUpperCase()}`,
+      model: usage?.model || notifRow?.model || 'ARKX Studio',
+      hargaLabel: harga,
+    })
+  } catch (e) {
+    console.warn('[universeai] notif generate gagal:', (e as Error)?.message || e)
+  }
+}
 
 const ALLOWED_FIELDS = new Set(['model', 'mode', 'prompt', 'images', 'video', 'audio', 'lyrics', 'instrumental', 'title', 'style', 'duration', 'resolution', 'aspect'])
 
@@ -288,6 +343,13 @@ router.post('/generate', async (req: Request, res: Response) => {
       if (userId) {
         const ins = db.prepare('INSERT OR REPLACE INTO universeai_task_owner (task_id, user_id, usage_id) VALUES (?, ?, ?)')
         for (const id of taskIds) ins.run(id, userId, keputusan.usageId)
+        try {
+          const insNotif = db.prepare(
+            `INSERT INTO generate_notified (provider, job_id, user_id, model) VALUES ('universeai', ?, ?, ?)
+             ON CONFLICT(provider, job_id) DO UPDATE SET model = CASE WHEN generate_notified.model = '' THEN excluded.model ELSE generate_notified.model END`,
+          )
+          for (const id of taskIds) insNotif.run(id, userId, String(valid.value.apiModel || '').slice(0, 120))
+        } catch { /* pencatatan notif opsional */ }
       }
       return res.status(response.status).json({
         success: true,
@@ -339,9 +401,13 @@ router.get('/status/:taskId', async (req: Request, res: Response) => {
       return res.status(response.status).json(sanitizeServerError(response.status, data, false))
     }
     const t = data?.data || data || {}
+    const statusMentah = String(t.status || 'processing')
+    if (STATUS_SELESAI_UA.has(statusMentah.toLowerCase()) && (t.output_url || t.output_expired === true)) {
+      notifUniverseAiSelesai(taskId)
+    }
     return res.json({
       success: true,
-      status: String(t.status || 'processing'),
+      status: statusMentah,
       output_url: t.output_url ?? null,
       error: t.error ?? null,
       error_code: t.error_code ?? null,

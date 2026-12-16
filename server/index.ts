@@ -33,6 +33,7 @@ import syncTokensRoutes from './routes/syncTokens.js'
 import nexabotRoutes from './routes/nexabot.js'
 import shortsRoutes from './routes/shorts.js'
 import animasiRoutes from './routes/animasi.js'
+import dracinRoutes from './routes/dracin.js'
 import publicSmlRoutes from './routes/publicSml.js'
 import publicMullerRoutes from './routes/publicMuller.js'
 import smlWalletRoutes from './routes/smlWallet.js'
@@ -208,6 +209,7 @@ app.use('/api/sync-tokens', syncTokensRoutes)
 app.use('/api/public/nexabot', nexabotRoutes)
 app.use('/api/shorts', shortsRoutes)
 app.use('/api/animasi', animasiRoutes)
+app.use('/api/dracin', dracinRoutes)
 app.use('/api/public/sml', publicSmlRoutes)
 app.use('/api/public/muller', publicMullerRoutes)
 app.use('/api/sml', smlWalletRoutes)

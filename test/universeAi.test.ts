@@ -158,6 +158,14 @@ test('parse submit/status klien', () => {
   assert.equal(pickUniverseAiTaskIds({ data: { id: 'order-1', job_id: 'job-7' } })[0], 'job-7')
   assert.throws(() => parseUniverseAiSubmit(402, { success: false, code: 'INSUFFICIENT_BALANCE' }), /tidak cukup/)
   assert.deepEqual(parseUniverseAiTask({ status: 'succeeded', output_url: 'https://b2.test/o.mp4' }), { kind: 'success', url: 'https://b2.test/o.mp4' })
+  // Semua sinonim selesai + output_url tanpa status final juga sukses
+  // (upstream nyata memakai 'succeeded', sinonim lain jangan sampai nyangkut).
+  for (const st of ['completed', 'done', 'success', 'finished', 'ready']) {
+    assert.deepEqual(parseUniverseAiTask({ data: { status: st, output_url: 'https://b2.test/o.mp4' } }), { kind: 'success', url: 'https://b2.test/o.mp4' }, st)
+  }
+  assert.deepEqual(parseUniverseAiTask({ output_url: 'https://b2.test/o.mp4' }), { kind: 'success', url: 'https://b2.test/o.mp4' })
+  assert.equal(parseUniverseAiTask({ status: 'cancelled' }).kind, 'failed')
+  assert.equal(parseUniverseAiTask({ status: 'processing', output_url: 'https://b2.test/o.mp4' }).kind, 'processing')
   assert.equal(parseUniverseAiTask({ data: { status: 'processing' } }).kind, 'processing')
   assert.equal(parseUniverseAiTask({ status: 'failed', error_code: 'CONTENT_POLICY' }).kind, 'failed')
 })
