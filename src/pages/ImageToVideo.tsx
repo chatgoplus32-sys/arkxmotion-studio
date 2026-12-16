@@ -3243,60 +3243,6 @@ export default function ImageToVideoPage() {
                 media.push(await fileToBase64(srcVideo))
               }
             }
-            // Jalur orchestrator multi-session: bila server punya empat session
-            // aktif, saldo yang SUDAH dipotong halaman ini dipakai sebagai tiket
-            // (server tidak memotong dua kali) dan server yang memilih session,
-            // memantau job, serta menyimpan hasilnya. 503 → kembali ke relay lama.
-            const isVeoModel = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
-            if (viaMaster && authToken && nbChargeRef.current) {
-              const { enqueueOrchestratorJob, waitForOrchestratorJob } = await import('@/lib/nexabotOrchestrator')
-              let enqueued: { jobId: number; created: boolean } | null = null
-              try {
-                enqueued = await enqueueOrchestratorJob(authToken, {
-                  model: apiModel,
-                  payload: isVeoModel
-                    ? {
-                        mode: apiModel === 'veo_i2v' ? 'i2v' : 't2v',
-                        prompt: prompt.trim(),
-                        duration: nbDuration,
-                        ratio: ratioParam,
-                        media: media.length > 0 ? media : undefined,
-                      }
-                    : {
-                        mode: nbMode,
-                        prompt: prompt.trim(),
-                        ratio: ratioParam,
-                        aspect: aspectParam,
-                        resolution: nbResolution,
-                        duration: nbDuration,
-                        voice: apiModel === 'tts' ? NEXABOT_DEFAULT_VOICE : undefined,
-                        media: media.length > 0 ? media : undefined,
-                        model: currentModel?.upstreamModel,
-                      },
-                  chargeUsageId: nbChargeRef.current,
-                })
-              } catch (e: any) {
-                addLog(`⚠️ Antrean server gagal (${e.message}) — kembali ke relay lama`, 'warn', 'nexabot')
-              }
-              if (enqueued) {
-                // Setelah ini refund/charge job dipegang server, bukan halaman.
-                nbChargeRef.current = null
-                addLog(`[2/3] 🧵 Masuk antrean server job #${enqueued.jobId} — menunggu session...`, 'info', 'nexabot')
-                setStatus((s) => ({ ...s, text: 'Menunggu session ARKX Nxbot...', pct: 18 }))
-                let statusTerakhir = ''
-                return await waitForOrchestratorJob(authToken, enqueued.jobId, {
-                  onProgress: (job) => {
-                    // Log hanya saat status berubah, bukan tiap 3 detik.
-                    if (job.queueStatus !== statusTerakhir) {
-                      statusTerakhir = job.queueStatus
-                      addLog(`🧵 Antrean server: ${job.queueStatus}`, 'debug', 'nexabot')
-                    }
-                    setStatus((s) => ({ ...s, text: `Antrean server: ${job.queueStatus}...`, pct: Math.min((s.pct || 15) + 2, 85) }))
-                  },
-                })
-              }
-            }
-
             // Jalur session → API key dengan pemulihan otomatis: kalau cookie
             // Unlimited kedaluwarsa di tengah job, helper mencoba ambil ulang
             // cookie (extension / penyimpanan) lalu mengulang job; kalau tetap
