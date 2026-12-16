@@ -218,6 +218,65 @@ test('poll menahan 400 API Key not found sebagai sementara lalu berhasil', async
   }
 })
 
+test('poll menahan banyak 400 belum terindeks tanpa spam log lalu berhasil', async () => {
+  let calls = 0
+  const logs: string[] = []
+  const statuses: Array<[string, number]> = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (input: any) => {
+    const url = String(input)
+    if (url.includes('127.0.0.1') || url.includes('localhost')) return originalFetch(input)
+    calls++
+    if (calls <= 20) {
+      return Response.json({ error: { code: 'INVALID_REQUEST', message: 'API Key not found (task belum terindeks, coba lagi)' } }, { status: 400 })
+    }
+    return Response.json({ success: true, status: 'succeeded', output_url: 'https://b2.test/late-indexed.mp4' })
+  }) as typeof fetch
+  try {
+    const r = await pollUniverseAiStatus('task-index-lambat', {
+      intervalMs: 3000,
+      maxTotalMs: 120000,
+      sleep: async () => {},
+      onLog: (msg) => logs.push(msg),
+      onStatus: (text, pct) => statuses.push([text, pct]),
+    })
+    assert.equal(r.url, 'https://b2.test/late-indexed.mp4')
+    assert.equal(calls, 21, '20 penolakan indeks awal tidak mematikan polling')
+    assert.ok(logs.length <= 5, `log 400 awal harus jarang, diterima ${logs.length}: ${logs.join(' | ')}`)
+    assert.ok(statuses.some(([text]) => text.includes('Menunggu task terindeks')), 'status harus menjelaskan fase indeks awal')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('poll berhenti pada batas 90 untuk 400 selang-seling (tidak berputar tanpa akhir)', async () => {
+  let calls = 0
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (input: any) => {
+    const url = String(input)
+    if (url.includes('127.0.0.1') || url.includes('localhost')) return originalFetch(input)
+    calls++
+    if (calls % 2 === 1) {
+      return Response.json({ error: { code: 'INVALID_REQUEST', message: 'API Key not found' } }, { status: 400 })
+    }
+    return Response.json({ success: true, status: 'processing' })
+  }) as typeof fetch
+  try {
+    await assert.rejects(
+      pollUniverseAiStatus('task-selalulambat', {
+        intervalMs: 3000,
+        maxTotalMs: 10 * 60 * 1000,
+        sleep: async () => {},
+        onLog: () => {},
+      }),
+      /Pemantauan ARKX Studio terputus/,
+    )
+    assert.ok(calls >= 90 && calls <= 183, `rentetan 400 harus berhenti di anggaran total, calls=${calls}`)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('poll pulih dari token app kedaluwarsa di tengah jalan (refresh lalu lanjut)', async () => {
   let calls = 0
   const originalFetch = globalThis.fetch

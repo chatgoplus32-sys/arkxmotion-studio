@@ -303,6 +303,9 @@ export interface UniverseAiPollOptions {
   signal?: AbortSignal
   /** Id pengganti yang dicoba bila id utama ditolak upstream (400/404). */
   altTaskIds?: string[]
+  /** Hanya untuk test: mengganti timer asli agar fase indeks awal bisa
+   *  disimulasikan tanpa menunggu menit sungguhan. */
+  sleep?: (ms: number) => Promise<void>
 }
 
 export type UniverseAiTaskVerdict =
@@ -348,6 +351,7 @@ async function materializeOutputUrl(taskId: string, url: string): Promise<string
 }
 
 export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollOptions = {}): Promise<{ url: string }> {
+  const tunggu = opts.sleep ?? sleep
   const intervalMs = Math.max(3000, opts.intervalMs ?? UNIVERSEAI_POLL_INTERVAL_MS)
   const maxTotalMs = opts.maxTotalMs ?? 30 * 60 * 1000
   const maxAttempts = Math.ceil(maxTotalMs / intervalMs) + 1
@@ -358,13 +362,21 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
   }
   let transient = 0
   let keyMiss = 0
+  let notIndexedMiss = 0
+  let sudahPollingLancar = false
   // Id tugas bisa lebih dari satu di respons submit. Bila upstream menolak id
   // utama (400/401/403/404), coba id alternatif sebelum menyerah.
   let activeId = taskId
   const alternates = [...new Set(opts.altTaskIds || [])].filter((id) => id && id !== activeId)
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  const batasPercobaan = () => {
+    const hitunganPercobaan = attempt
+    return hitunganPercobaan > maxAttempts
+  }
+  let attempt = 0
+  while (!batasPercobaan()) {
+    attempt += 1
     if (opts.signal?.aborted) throw new Error('Dihentikan paksa lewat Settings (End Task)')
-    if (attempt > 1) await sleep(intervalMs)
+    if (attempt > 1) await tunggu(intervalMs)
     if (opts.signal?.aborted) throw new Error('Dihentikan paksa lewat Settings (End Task)')
     if (Date.now() - started > maxTotalMs) break
     let res: Response
@@ -417,13 +429,28 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
       // transient jaringan) dan jeda lebih panjang sebelum percobaan lagi.
       const notIndexedYet = res.status === 400 && /api key not found|task not found|not_found/i.test(detail)
       if (notIndexedYet) {
-        keyMiss++
-        opts.onLog?.(
-          `Poll ARKX Studio #${attempt}: HTTP 400 — ${detail} (task belum terindeks, coba lagi)`,
-          'warn',
-        )
-        if (keyMiss >= 15) break
-        await sleep(Math.max(intervalMs, 10000))
+        // Task yang baru dibuat kadang belum bisa dilookup upstream selama
+        // puluhan detik. Ini bukan kegagalan generate: jangan habiskan
+        // anggaran percobaan normal, jangan spam log, dan izinkan jendela
+        // indeks awal yang lebih panjang selama total polling masih wajar.
+        notIndexedMiss += 1
+        // Status UI selalu diperbarui (max ~18 dtk sekali, bukan spam);
+        // baris lognya saja yang jarang. Berlaku juga sesudah polling sempat
+        // lancar, supaya rentetan 400 tidak terlihat beku di layar.
+        opts.onStatus?.('Menunggu task terindeks di ARKX Studio...', Math.min(25, 5 + notIndexedMiss))
+        const bolehLog = notIndexedMiss === 1 || notIndexedMiss % 6 === 0
+        if (bolehLog) {
+          opts.onLog?.(
+            `Poll ARKX Studio: task belum terindeks upstream — menunggu indeksnya muncul (${notIndexedMiss}/90)`,
+            'warn',
+          )
+        }
+        if (notIndexedMiss >= 90) break
+        // Jangan konsumsi attempt normal untuk penundaan indeks awal. Jeda
+        // 10 detik cukup untuk lookup upstream yang belum konsisten, tanpa
+        // membanjiri relay/UI.
+        attempt -= 1
+        await tunggu(Math.max(intervalMs, 10000))
         continue
       }
       transient++
@@ -432,9 +459,13 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
       if (transient >= 8) break
       continue
     }
+    // Respons HTTP sukses menandai polling sudah melewati fase indeks awal.
+    // notIndexedMiss TIDAK direset hanya karena satu respons sukses: 400
+    // sesekali sesudahnya tetap memakai anggaran yang sama dan berhenti
+    // pada batas 90, bukan berputar sampai maxTotalMs habis.
+    sudahPollingLancar = true
     keyMiss = 0
     transient = 0
-    keyMiss = 0
     const verdict = parseUniverseAiTask(data)
     if (verdict.kind === 'success') {
       const url = await materializeOutputUrl(activeId, verdict.url)
@@ -453,7 +484,7 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
       throw new UniverseAiJobFailed(activeId, verdict.message, verdict.code)
     }
     opts.onStatus?.('Memproses di ARKX Studio...', Math.min(95, 10 + attempt * 2))
-    if (attempt % 6 === 0) opts.onLog?.('⏳ ARKX Studio masih memproses...', 'debug')
+    if (sudahPollingLancar && attempt % 12 === 0) opts.onLog?.('⏳ ARKX Studio masih memproses...', 'debug')
   }
   throw new UniverseAiMonitoringInterrupted(taskId, `Pemantauan ARKX Studio terputus; job ${taskId} dapat dilanjutkan.`)
 }
