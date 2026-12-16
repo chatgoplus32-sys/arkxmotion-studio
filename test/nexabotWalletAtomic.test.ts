@@ -111,6 +111,25 @@ test('status PROCESSING berulang tidak memotong saldo lagi', () => {
   assert.equal(balance(), before)
 })
 
+test('member Unlimited tidak dipotong tapi job tetap diproses orchestrator', async () => {
+  db.prepare("UPDATE nexabot_global_job SET queue_status = 'CANCELLED' WHERE queue_status = 'QUEUED'").run()
+  db.prepare('UPDATE nexabot_session_lock SET lock_token = NULL, job_id = NULL, lease_until = NULL, heartbeat_at = NULL').run()
+  db.prepare(`INSERT INTO nexabot_topup (user_id, amount, kind, days, package_slug, status, started_at, expires_at)
+              VALUES (?, 35000, 'unlimited', 7, 'unlimited_weekly', 'approved', datetime('now'), datetime('now', '+7 days'))`).run(USER)
+  const sebelum = balance()
+  const potong = potongSaldoNexabotServer(USER, 'omni_flash')
+  assert.equal(potong.ok, true)
+  assert.equal((potong as any).hasil.deducted, 0, 'paket Unlimited → Rp 0')
+  assert.equal((potong as any).hasil.unlimited, true)
+  assert.equal(balance(), sebelum, 'saldo tidak berubah')
+  const usageId = (potong as any).hasil.usageId
+  upstream = () => new Response('{"job_id":"up-unlimited"}', { status: 200 })
+  const { jobId } = queue.enqueue({ userId: USER, model: 'omni_flash', idempotencyKey: 'unlimited-1', payload: { prompt: 'u' }, chargeUsageId: usageId })
+  assert.equal(await router.routeNextJob(), true)
+  assert.equal(queue.getJob(jobId)!.queueStatus, 'PROCESSING')
+  assert.equal(balance(), sebelum, 'tidak ada potongan setelah dispatch')
+})
+
 test('pemakaian upstream menyimpan session dan fingerprint, bukan cookie', () => {
   const token = jwt.sign({ id: USER, email: 'member@test.local', role: 'user' }, process.env.JWT_SECRET!)
   recordUpstreamUsage({
