@@ -190,7 +190,15 @@ export async function routeNextJob(): Promise<boolean> {
         if (usageId) refundChargeForJob(usageId)
         continue
       }
-      if (err && [400, 402, 404, 422].includes(err.status)) {
+      if (err?.status === 402) {
+        // Akun ini kehabisan kredit: hentikan session sampai admin top up /
+        // reauth, refund member, dan biarkan pool lain mencoba. Job tetap di
+        // antrean bila semua pool bermasalah.
+        setHealth(session.id, 'UNHEALTHY', 'NO_CREDIT')
+        if (usageId) refundChargeForJob(usageId)
+        continue
+      }
+      if (err && [400, 404, 422].includes(err.status)) {
         // Penolakan jelas sebelum job dibuat.
         if (usageId) refundChargeForJob(usageId)
         markState(job.id, 'FAILED', { errorMessage: safeErrorMessage(error) })

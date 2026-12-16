@@ -201,6 +201,25 @@ test('round robin ketat 1→2→3→4, FIFO saat penuh, dan pool yang selesai la
   assert.equal(queue.listByUser(106)[0].sessionId, SESSION_IDS[3])
 })
 
+test('402 menandai session UNHEALTHY dan job tetap di antrean', async () => {
+  freshState()
+  for (const id of SESSION_IDS.slice(0, 3)) setHealth(id, 'UNHEALTHY', 'AUTH_FAILURE')
+  setHealth(SESSION_IDS[3], 'VALID')
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (111, ?, ?, ?, ?, 1)').run('rr111@test.local', 'x', 'RR 111', 'user')
+  db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (111, 10000)').run()
+  const sebelum = (db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = 111').get() as any).balance
+  respond = () => new Response('{"error":"insufficient credit"}', { status: 402 })
+  const { jobId } = queue.enqueue({ userId: 111, model: 'omni_flash', idempotencyKey: 'no-credit', payload: {} })
+  assert.equal(await router.routeNextJob(), false)
+  const session = listSessions().find((s) => s.id === SESSION_IDS[3])!
+  assert.equal(session.healthStatus, 'UNHEALTHY')
+  assert.equal(session.lastErrorCode, 'NO_CREDIT')
+  assert.equal(queue.getJob(jobId)!.queueStatus, 'QUEUED', 'semua pool error → job dipertahankan')
+  assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = 111').get() as any).balance, sebelum, 'saldo tidak tertahan')
+  for (const id of SESSION_IDS) setHealth(id, 'VALID')
+  setAvailability(SESSION_IDS[3], true, false)
+})
+
 test('lock stale bisa dipulihkan setelah lease habis', () => {
   freshState()
   const token = 'tok-stale'
