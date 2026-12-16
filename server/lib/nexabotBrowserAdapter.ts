@@ -4,6 +4,7 @@ import { getSession } from './nexabotSessionManager.js'
 import {
   NEXABOT_ADAPTER_TIMEOUTS,
   NexabotAdapterError,
+  credentialMayServe,
   isTransientStatus,
   nexabotAuthHeaders,
   parseRetryAfter,
@@ -71,8 +72,12 @@ export const browserAdapter: NexabotAdapter = {
   async submit(input): Promise<{ providerJobId: string }> {
     const cookie = requireCookieSession(input.sessionId)
     if (!input.chargeToken) throw new NexabotAdapterError('chargeToken wajib untuk submit', { status: 0 })
+    const endpoint = input.endpoint || '/api/v1/generate'
+    if (!credentialMayServe('cookie', endpoint)) {
+      throw new NexabotAdapterError(`Endpoint ${endpoint} menolak sesi cookie`, { status: 0 })
+    }
     const response = await nexabotFetch(
-      `${baseUrl()}/api/v1/generate`,
+      `${baseUrl()}${endpoint}`,
       {
         method: 'POST',
         headers: {

@@ -13,6 +13,7 @@ import {
 import { probeSession } from '../lib/nexabotSessionHealth.js'
 import { orchestratorEnabled } from '../lib/nexabotOrchestratorWorker.js'
 import { getSessionLock } from '../lib/nexabotSessionLock.js'
+import { refundChargeForJob } from './nexabotWallet.js'
 import db from '../db.js'
 
 const router = Router()
@@ -42,6 +43,38 @@ function sessionStats(sessionId: string, concurrencyLimit: number) {
     failedJobs: Number(row?.failed || 0),
   }
 }
+
+/**
+ * Tiket saldo yang masih dipegang job gagal/ambigu. Admin melihat semuanya
+ * sebelum memutuskan refund — tidak ada refund otomatis di jalur ini.
+ */
+router.get('/tickets', (_req, res: Response) => {
+  const rows = db.prepare(
+    `SELECT t.usage_id, t.user_id, t.job_id, t.state, t.updated_at,
+            u.cost, u.status AS usage_status,
+            g.id AS global_job_id, g.queue_status, g.error_message
+     FROM nexabot_charge_ticket t
+     JOIN nexabot_usage u ON u.id = t.usage_id
+     LEFT JOIN nexabot_global_job g ON g.charge_usage_id = t.usage_id
+     WHERE t.state = 'reserved' AND u.status = 'used'
+     ORDER BY t.updated_at ASC LIMIT 200`,
+  ).all()
+  res.json({ tickets: rows })
+})
+
+/** Refund manual yang diaudit untuk satu tiket. Hanya admin yang bisa. */
+router.post('/tickets/:usageId/refund', (req: AuthRequest, res: Response) => {
+  const usageId = Number(req.params.usageId)
+  if (!Number.isInteger(usageId) || usageId <= 0) return res.status(400).json({ error: 'usageId tidak valid' })
+  const result = refundChargeForJob(usageId)
+  if (!result.ok) return res.status(409).json({ error: 'Tiket tidak bisa direfund (sudah dipakai upstream atau sudah direfund)' })
+  try {
+    db.prepare(
+      `INSERT INTO notifications (title, message, type, target, link) VALUES (?, ?, 'info', 'admins', ?)`,
+    ).run('Refund tiket Nexabot', `Admin ${req.user?.email || 'admin'} me-refund usage #${usageId}.`, '/admin/nexabot-sessions')
+  } catch { /* notifikasi opsional */ }
+  res.json({ ok: true })
+})
 
 router.get('/', (_req, res: Response) => {
   const sessions = listSessions().map((session) => ({

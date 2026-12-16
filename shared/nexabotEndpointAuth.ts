@@ -23,6 +23,8 @@ export interface NexabotAdapter {
     model: string
     payload: unknown
     chargeToken: string
+    /** Path upstream; default ditentukan adapter. */
+    endpoint?: string
   }): Promise<{ providerJobId: string }>
   pollStatus(providerJobId: string, sessionId: string): Promise<JobStatus>
   downloadResult(providerJobId: string, sessionId: string): Promise<string>

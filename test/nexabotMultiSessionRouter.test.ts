@@ -24,7 +24,7 @@ for (const [i, id] of SESSION_IDS.entries()) {
 }
 
 // Router memotong saldo saat dispatch; user uji butuh baris users + saldo cukup.
-for (let i = 1; i <= 5; i++) {
+for (let i = 1; i <= 7; i++) {
   db.prepare('INSERT INTO users (id, email, password, name, role, approved) VALUES (?, ?, ?, ?, ?, 1)').run(i, `router${i}@test.local`, 'x', `Router ${i}`, 'user')
   db.prepare('INSERT INTO nexabot_balance (user_id, balance) VALUES (?, 10000)').run(i)
 }
@@ -81,8 +81,9 @@ test('kapasitas sama → round-robin antar session', async () => {
     assert.equal(await router.routeNextJob(), true)
     const job = queue.getJob(jobId)!
     seen.push(String(job.sessionId))
-    // lepaskan slot supaya setiap putaran punya kapasitas sama
+    // lepas slot & tutup job supaya setiap putaran punya kapasitas sama
     lock.releaseSessionLock(job.sessionId!, lock.getSessionLock(job.sessionId!)!.lockToken!)
+    queue.markState(jobId, 'CANCELLED')
   }
   assert.ok(new Set(seen).size >= 2, `round-robin harus berganti session, dapat ${seen.join(',')}`)
 })
@@ -110,6 +111,30 @@ test('poll timeout tidak pernah memindahkan job yang sudah PROCESSING', async ()
   assert.equal(after.sessionId, before.sessionId)
   assert.equal(after.queueStatus, 'PROCESSING')
   assert.equal(after.providerJobId, 'up-9')
+})
+
+test('lock yang dipegang submit in-flight tidak bisa dicuri', async () => {
+  freshState()
+  respond = () => new Response('{"job_id":"up-lease"}', { status: 200 })
+  queue.enqueue({ userId: 6, model: 'omni_flash', idempotencyKey: 'lease-1', payload: {} })
+  assert.equal(await router.routeNextJob(), true)
+  const job = queue.listByUser(6)[0]
+  assert.equal(lock.acquireSessionLock(job.sessionId!, 'token-pencuri', 999), false, 'lease submit harus menutupi seluruh request')
+})
+
+test('error tak terduga saat dispatch tidak meninggalkan job ASSIGNED dengan saldo terpotong', async () => {
+  freshState()
+  const sebelum = (db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = 7').get() as any).balance
+  db.exec("CREATE TRIGGER boom_usage BEFORE INSERT ON nexabot_usage BEGIN SELECT RAISE(ABORT, 'boom'); END")
+  respond = () => new Response('{"job_id":"tidak-dipakai"}', { status: 200 })
+  const { jobId } = queue.enqueue({ userId: 7, model: 'omni_flash', idempotencyKey: 'boom-1', payload: {} })
+  await router.routeNextJob().catch(() => false)
+  db.exec('DROP TRIGGER boom_usage')
+  const job = queue.getJob(jobId)!
+  assert.notEqual(job.queueStatus, 'ASSIGNED', 'job tidak boleh tertinggal ASSIGNED')
+  assert.equal(job.queueStatus, 'FAILED')
+  assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = 7').get() as any).balance, sebelum)
+  assert.equal(lock.lockForJob(jobId), null, 'lock dilepas')
 })
 
 test('lock stale bisa dipulihkan setelah lease habis', () => {

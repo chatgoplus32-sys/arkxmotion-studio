@@ -17,7 +17,7 @@ process.env.JWT_SECRET = 'test-secret-orchestrator-wiring'
 process.env.NEXABOT_BASE = 'https://nexabot.id'
 
 const db = (await import('../server/db.js')).default as any
-const { SESSION_IDS, upsertSession, setHealth, getSession, listSessions } = await import('../server/lib/nexabotSessionManager.js')
+const { SESSION_IDS, upsertSession, setHealth, getSession } = await import('../server/lib/nexabotSessionManager.js')
 const queue = await import('../server/lib/nexabotGlobalQueue.js')
 const lock = await import('../server/lib/nexabotSessionLock.js')
 const router = await import('../server/lib/nexabotMultiSessionRouter.js')
@@ -141,6 +141,44 @@ test('aktivitas member hanya milik JWT yang bersangkutan', async () => {
   }
   const tanpaToken = await api('GET', '/api/nexabot/activity')
   assert.equal(tanpaToken.status, 401)
+})
+
+test('member bisa enqueue lewat API, idempoten, dan membatalkan job', async () => {
+  process.env.NEXABOT_ORCHESTRATOR_ENABLED = '1'
+  const body = { model: 'omni_flash', payload: { prompt: 'dari member' } }
+  const a = await api('POST', '/api/nexabot/activity', tokenFor(1, 'user'), body)
+  assert.equal(a.status, 201, a.text)
+  const b = await api('POST', '/api/nexabot/activity', tokenFor(1, 'user'), body)
+  assert.equal(b.status, 200)
+  assert.equal(b.json.jobId, a.json.jobId, 'klik ganda = job sama')
+  const cancel = await api('POST', `/api/nexabot/activity/${a.json.jobId}/cancel`, tokenFor(1, 'user'))
+  assert.equal(cancel.status, 200)
+  const other = await api('POST', `/api/nexabot/activity/${a.json.jobId}/cancel`, tokenFor(2, 'user'))
+  assert.equal(other.status, 404, 'job orang lain tidak bisa dibatalkan')
+  const c = await api('POST', '/api/nexabot/activity', tokenFor(1, 'user'), body)
+  assert.equal(c.status, 201, 'setelah job lama terminal, permintaan identik boleh jadi job baru')
+  assert.notEqual(c.json.jobId, a.json.jobId)
+  process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
+})
+
+test('enqueue ditolak saat flag mati', async () => {
+  process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
+  const res = await api('POST', '/api/nexabot/activity', tokenFor(1, 'user'), { model: 'omni_flash', payload: {} })
+  assert.equal(res.status, 503)
+})
+
+test('job yatim ASSIGNED dipulihkan jadi FAILED dan saldo dikembalikan', () => {
+  const userId = 3
+  db.prepare('UPDATE nexabot_balance SET balance = 10000 - 150 WHERE user_id = ?').run(userId)
+  const usage = db.prepare("INSERT INTO nexabot_usage (user_id, model, cost, status) VALUES (?, 'omni_flash', 150, 'used')").run(userId)
+  const usageId = Number(usage.lastInsertRowid)
+  db.prepare("INSERT INTO nexabot_charge_ticket (usage_id, user_id, route, state, created_at, updated_at) VALUES (?, ?, 'orchestrator', 'reserved', ?, ?)")
+    .run(usageId, userId, Date.now(), Date.now())
+  const { jobId } = queue.enqueue({ userId, model: 'omni_flash', idempotencyKey: 'orphan-1', payload: {} })
+  queue.markState(jobId, 'ASSIGNED', { sessionId: SESSION_IDS[0], chargeUsageId: usageId, startedAt: Date.now() - 10 * 60 * 1000 })
+  assert.equal(worker.recoverOrphanedJobs(), 1)
+  assert.equal(queue.getJob(jobId)!.queueStatus, 'FAILED')
+  assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(userId) as any).balance, 10000)
 })
 
 test('relay lama (kredensial pribadi member) tetap terpasang di server', () => {

@@ -26,6 +26,19 @@ export interface GlobalJob {
   idempotencyKey: string
   /** Permintaan generate asli member (prompt, media, opsi). */
   payload: unknown
+  /** usage_id saldo yang direservasi saat dispatch (untuk refund/rekonsiliasi). */
+  chargeUsageId: number | null
+}
+
+/** Batas per member (spec §6.8). */
+export const MEMBER_MAX_QUEUED = 10
+export const MEMBER_MAX_ACTIVE = 2
+
+export class QueueLimitError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'QueueLimitError'
+  }
 }
 
 /** Kolom yang boleh diubah lewat markState (selain queue_status). */
@@ -38,6 +51,7 @@ const PATCH_COLUMNS = {
   errorMessage: 'error_message',
   startedAt: 'started_at',
   completedAt: 'completed_at',
+  chargeUsageId: 'charge_usage_id',
 } as const
 
 const TERMINAL = new Set<QueueStatus>(['COMPLETED', 'FAILED', 'CANCELLED'])
@@ -61,6 +75,7 @@ function toJob(row: any): GlobalJob {
     errorMessage: row.error_message || '',
     idempotencyKey: row.idempotency_key,
     payload: row.payload_json ? (() => { try { return JSON.parse(row.payload_json) } catch { return null } })() : null,
+    chargeUsageId: row.charge_usage_id ?? null,
   }
 }
 
@@ -73,6 +88,15 @@ export function enqueue(input: {
 }): { jobId: number; created: boolean } {
   const existing = db.prepare('SELECT id FROM nexabot_global_job WHERE idempotency_key = ?').get(input.idempotencyKey) as { id: number } | undefined
   if (existing) return { jobId: existing.id, created: false }
+
+  // Batas per member dihitung saat enqueue (spec §6.8). Job yang sudah selesai
+  // tidak dihitung; yang dihitung hanya QUEUED.
+  const queued = (db.prepare(
+    "SELECT COUNT(*) AS n FROM nexabot_global_job WHERE user_id = ? AND queue_status = 'QUEUED'",
+  ).get(input.userId) as { n: number }).n
+  if (queued >= MEMBER_MAX_QUEUED) {
+    throw new QueueLimitError(`Batas ${MEMBER_MAX_QUEUED} job menunggu per member tercapai. Tunggu job lain selesai.`)
+  }
   try {
     const info = db.prepare(
       `INSERT INTO nexabot_global_job (user_id, model, priority, created_at, idempotency_key, payload_json)
@@ -95,12 +119,26 @@ export function enqueue(input: {
 /** Ambil job QUEUED paling penting; atomik lewat UPDATE bersyarat. */
 export function claimNext(): GlobalJob | null {
   const claim = db.transaction((): GlobalJob | null => {
+    // Adil per member: yang punya antrean tersedikit dilayani lebih dulu.
+    // Member dengan 2 job aktif dilewati supaya satu orang tidak memonopoli
+    // keempat slot. Prioritas admin tetap di atas.
     const row = db.prepare(
-      `SELECT * FROM nexabot_global_job
-       WHERE queue_status = 'QUEUED'
-       ORDER BY priority DESC, created_at ASC, id ASC
+      `WITH queued AS (
+         SELECT j.*,
+                (SELECT COUNT(*) FROM nexabot_global_job q
+                 WHERE q.user_id = j.user_id AND q.queue_status = 'QUEUED') AS member_queued
+         FROM nexabot_global_job j
+         WHERE j.queue_status = 'QUEUED'
+           AND j.user_id NOT IN (
+             SELECT user_id FROM nexabot_global_job
+             WHERE queue_status IN ('ASSIGNED', 'SUBMITTING', 'PROCESSING')
+             GROUP BY user_id HAVING COUNT(*) >= ?
+           )
+       )
+       SELECT * FROM queued
+       ORDER BY priority DESC, member_queued ASC, created_at ASC, id ASC
        LIMIT 1`,
-    ).get() as any
+    ).get(MEMBER_MAX_ACTIVE) as any
     if (!row) return null
     const info = db.prepare(
       `UPDATE nexabot_global_job SET queue_status = 'ASSIGNED', started_at = ?

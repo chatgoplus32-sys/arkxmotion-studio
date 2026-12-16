@@ -84,6 +84,42 @@ test('job tetap ada di disk setelah koneksi lain membaca ulang', () => {
   assert.equal(row.queue_status, 'ASSIGNED')
 })
 
+/** Kosongkan antrean tanpa memengaruhi test berikutnya. */
+function clearQueued() {
+  db.prepare("UPDATE nexabot_global_job SET queue_status = 'CANCELLED' WHERE queue_status = 'QUEUED'").run()
+}
+
+test('batas 10 job QUEUED per member', () => {
+  clearQueued()
+  for (let i = 0; i < 10; i++) queue.enqueue({ userId: 10, model: 'omni_flash', idempotencyKey: `cap-${i}` })
+  assert.throws(
+    () => queue.enqueue({ userId: 10, model: 'omni_flash', idempotencyKey: 'cap-x' }),
+    /batas|limit/i,
+  )
+  assert.equal(queue.enqueue({ userId: 11, model: 'omni_flash', idempotencyKey: 'cap-y' }).created, true)
+})
+
+test('adil: member dengan antrean tersedikit dilayani lebih dulu', () => {
+  clearQueued()
+  for (let i = 0; i < 5; i++) queue.enqueue({ userId: 20, model: 'omni_flash', idempotencyKey: `fair-a-${i}` })
+  for (let i = 0; i < 2; i++) queue.enqueue({ userId: 21, model: 'omni_flash', idempotencyKey: `fair-b-${i}` })
+  queue.enqueue({ userId: 22, model: 'omni_flash', idempotencyKey: 'fair-c-0' })
+  assert.equal(queue.claimNext()!.userId, 22, 'antrean 1 dilayani sebelum yang lebih panjang')
+  assert.equal(queue.claimNext()!.userId, 21, 'antrean 2 berikutnya')
+})
+
+test('maksimal 2 job aktif per member saat klaim', () => {
+  clearQueued()
+  for (const key of ['active-a', 'active-b', 'active-c']) {
+    queue.enqueue({ userId: 30, model: 'omni_flash', idempotencyKey: key })
+  }
+  queue.enqueue({ userId: 31, model: 'omni_flash', idempotencyKey: 'active-d' })
+  const claimed = [queue.claimNext()!.userId, queue.claimNext()!.userId, queue.claimNext()!.userId]
+  assert.equal(claimed.filter((u) => u === 30).length, 2, 'maksimal 2 job aktif per member')
+  assert.equal(claimed.filter((u) => u === 31).length, 1)
+  assert.equal(queue.claimNext(), null, 'job ketiga user 30 tetap menunggu')
+})
+
 after(() => {
   try { db.close() } catch { /* sudah tertutup */ }
   for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })

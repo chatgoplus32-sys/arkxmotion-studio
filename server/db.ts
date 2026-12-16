@@ -138,7 +138,9 @@ db.exec(`
     idempotency_key TEXT NOT NULL UNIQUE,
     -- Permintaan generate milik member (prompt, media, opsi) supaya bisa
     -- dikirim ulang oleh dispatcher, bukan hanya oleh tab yang masih terbuka.
-    payload_json TEXT NOT NULL DEFAULT ''
+    payload_json TEXT NOT NULL DEFAULT '',
+    -- usage_id saldo yang direservasi job ini (refund/rekonsiliasi admin).
+    charge_usage_id INTEGER
   );
 
   CREATE TABLE IF NOT EXISTS tokens (
@@ -185,6 +187,9 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_nexabot_global_session ON nexabot_global
 const globalJobColumns = db.prepare('PRAGMA table_info(nexabot_global_job)').all() as { name: string }[]
 if (!globalJobColumns.some((c) => c.name === 'payload_json')) {
   db.exec("ALTER TABLE nexabot_global_job ADD COLUMN payload_json TEXT NOT NULL DEFAULT ''")
+}
+if (!globalJobColumns.some((c) => c.name === 'charge_usage_id')) {
+  db.exec('ALTER TABLE nexabot_global_job ADD COLUMN charge_usage_id INTEGER')
 }
 
 const tokenColumns = db.prepare("PRAGMA table_info(tokens)").all() as { name: string }[]

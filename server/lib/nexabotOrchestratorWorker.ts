@@ -2,15 +2,16 @@
 // sedang berjalan. Seluruh loop hidup di balik NEXABOT_ORCHESTRATOR_ENABLED
 // (default mati) supaya relay lama tetap jadi jalur utama sampai diaktifkan.
 import db from '../db.js'
-import { markState } from './nexabotGlobalQueue.js'
+import { markState, type GlobalJob } from './nexabotGlobalQueue.js'
 import { routeNextJob } from './nexabotMultiSessionRouter.js'
 import { runHealthChecks } from './nexabotSessionHealth.js'
 import { getSession, setHealth } from './nexabotSessionManager.js'
-import { lockForJob, releaseSessionLock, renewSessionLock } from './nexabotSessionLock.js'
+import { lockForJob, recoverStaleLocks, releaseSessionLock, renewSessionLock } from './nexabotSessionLock.js'
 import { browserAdapter } from './nexabotBrowserAdapter.js'
 import { apiAdapter } from './nexabotApiAdapter.js'
 import { createNotification } from './notifications.js'
-import { NexabotAdapterError } from '../../shared/nexabotEndpointAuth.js'
+import { refundChargeForJob } from '../routes/nexabotWallet.js'
+import { NEXABOT_ADAPTER_TIMEOUTS, NexabotAdapterError } from '../../shared/nexabotEndpointAuth.js'
 
 /** Flag dibaca setiap tick supaya bisa dimatikan tanpa restart. */
 export function orchestratorEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -21,6 +22,10 @@ const MAX_DISPATCH_PER_TICK = 4
 const MAX_POLL_PER_TICK = 20
 /** Submit yang terputus (worker mati) tidak boleh diulang buta setelah ini. */
 const SUBMITTING_STALE_MS = 10 * 60 * 1000
+/** Job provider yang tidak kunjung terminal dipindah ke FAILED agar terlihat admin. */
+const PROCESSING_MAX_AGE_MS = 45 * 60 * 1000
+/** Job ASSIGNED yang kehilangan worker-nya dipulihkan setelah ini. */
+const ASSIGNED_ORPHAN_MS = 5 * 60 * 1000
 
 export async function dispatchTick(deps = { routeNextJob }): Promise<number> {
   if (!orchestratorEnabled()) return 0
@@ -35,18 +40,61 @@ function notify(userId: number, title: string, message: string): void {
   } catch { /* notifikasi tidak boleh menghentikan worker */ }
 }
 
+function notifyAdmin(title: string, message: string): void {
+  try {
+    db.prepare(
+      `INSERT INTO notifications (title, message, type, target, link) VALUES (?, ?, 'warning', 'admins', ?)`,
+    ).run(title, message, '/admin/nexabot-sessions')
+  } catch { /* abaikan */ }
+}
+
 function releaseJobLock(jobId: number): void {
   const held = lockForJob(jobId)
   if (held?.lockToken) releaseSessionLock(held.sessionId, held.lockToken)
 }
 
 /**
- * Poll semua job SUBMITTING/PROCESSING. Job yang sudah disubmit TIDAK PERNAH
- * dipindah session: polling memakai session yang tercatat di job.
- * Tetap berjalan saat flag dimatikan supaya job yang sudah jalan tuntas
- * (drain), bukan ditinggal.
+ * Pulihkan job yatim: worker mati di antara ASSIGNED/SUBMITTING dan submit.
+ * Uang yang sudah direservasi dikembalikan bila tiket belum dipakai upstream.
+ * Tidak pernah men-submit ulang job yang status submit-nya belum diketahui.
  */
-export async function pollInFlightJobs(): Promise<number> {
+export function recoverOrphanedJobs(now = Date.now()): number {
+  const staleLocks = recoverStaleLocks(now)
+  if (staleLocks) console.warn(`[nexabot-orchestrator] ${staleLocks} lock basi dilepas`)
+
+  const rows = db.prepare(
+    `SELECT * FROM nexabot_global_job
+     WHERE queue_status IN ('ASSIGNED', 'SUBMITTING')
+       AND started_at IS NOT NULL AND started_at < ?`,
+  ).all(now - ASSIGNED_ORPHAN_MS) as any[]
+
+  let recovered = 0
+  for (const row of rows) {
+    const held = lockForJob(row.id)
+    const leaseAlive = held?.leaseUntil && held.leaseUntil > now
+    if (leaseAlive) continue // masih dikerjakan proses ini
+
+    let refunded = false
+    if (row.charge_usage_id) {
+      const ticket = db.prepare('SELECT state FROM nexabot_charge_ticket WHERE usage_id = ?').get(row.charge_usage_id) as { state: string } | undefined
+      if (ticket?.state !== 'consumed') refunded = refundChargeForJob(Number(row.charge_usage_id)).ok
+    }
+    markState(row.id, 'FAILED', {
+      errorMessage: row.provider_job_id
+        ? 'Worker berhenti saat memantau job provider'
+        : 'Worker berhenti sebelum submit selesai — status upstream belum diketahui' + (refunded ? ' (saldo dikembalikan)' : ''),
+    })
+    releaseJobLock(row.id)
+    notifyAdmin(
+      'Job Nexabot yatim',
+      `Job #${row.id} dipulihkan menjadi FAILED setelah worker berhenti.${refunded ? ' Saldo sudah dikembalikan.' : row.charge_usage_id ? ' Periksa tiket saldo sebelum refund manual.' : ''}`,
+    )
+    recovered++
+  }
+  return recovered
+}
+
+async function doPollInFlightJobs(): Promise<number> {
   const rows = db.prepare(
     `SELECT * FROM nexabot_global_job
      WHERE queue_status IN ('SUBMITTING', 'PROCESSING')
@@ -79,7 +127,7 @@ export async function pollInFlightJobs(): Promise<number> {
     try {
       const status = await adapter.pollStatus(row.provider_job_id, session.id)
       const held = lockForJob(row.id)
-      if (held?.lockToken) renewSessionLock(held.sessionId, held.lockToken)
+      if (held?.lockToken) renewSessionLock(held.sessionId, held.lockToken, NEXABOT_ADAPTER_TIMEOUTS.poll + 60_000)
 
       if (status.state === 'completed') {
         const url = status.resultUrl || await adapter.downloadResult(row.provider_job_id, session.id)
@@ -91,6 +139,13 @@ export async function pollInFlightJobs(): Promise<number> {
         markState(row.id, 'FAILED', { errorMessage: status.error || 'Upstream melaporkan job gagal' })
         releaseJobLock(row.id)
         notify(Number(row.user_id), 'Generate gagal', `Job #${row.id} (${row.model}) gagal diproses. Hubungi admin bila saldo tidak kembali.`)
+        finished++
+      } else if (Date.now() - Number(row.started_at || 0) > PROCESSING_MAX_AGE_MS) {
+        // Provider tidak pernah terminal: lepas slot, tandai untuk admin.
+        // Tidak direfund otomatis karena job bisa saja masih jalan upstream.
+        markState(row.id, 'FAILED', { errorMessage: 'Job provider melewati batas waktu 45 menit — periksa upstream sebelum refund' })
+        releaseJobLock(row.id)
+        notifyAdmin('Job Nexabot timeout', `Job #${row.id} (${row.model}) tidak terminal dalam 45 menit. Cek provider lalu putuskan refund.`)
         finished++
       }
       // pending/processing: biarkan lock dipegang sampai terminal.
@@ -105,18 +160,42 @@ export async function pollInFlightJobs(): Promise<number> {
   return finished
 }
 
+// Satu rantai poll: tick berikutnya menunggu yang sekarang, supaya job yang
+// sama tidak diproses dua kali saat poll butuh lebih dari 2 detik.
+let pollInFlight: Promise<number> | null = null
+
+export function pollInFlightJobs(): Promise<number> {
+  if (pollInFlight) return pollInFlight
+  pollInFlight = doPollInFlightJobs().finally(() => { pollInFlight = null })
+  return pollInFlight
+}
+
 export async function drainTick(deps = { pollInFlightJobs }): Promise<number> {
   return deps.pollInFlightJobs()
 }
 
 /** Loop produksi. Mengembalikan fungsi berhenti untuk shutdown/test. */
 export function startNexabotOrchestrator(): () => void {
-  const dispatchTimer = setInterval(() => { void dispatchTick().catch((e) => console.error('[nexabot-orchestrator] dispatch:', e)) }, 2_000)
-  const drainTimer = setInterval(() => { void drainTick().catch((e) => console.error('[nexabot-orchestrator] drain:', e)) }, 2_000)
+  // Pulihkan sisa worker sebelumnya sebelum menerima job baru.
+  try { recoverOrphanedJobs() } catch (e) { console.error('[nexabot-orchestrator] recovery:', e) }
+
+  let dispatching = false
+  const dispatchTimer = setInterval(async () => {
+    if (dispatching) return
+    dispatching = true
+    try { await dispatchTick() } catch (e) { console.error('[nexabot-orchestrator] dispatch:', e) } finally { dispatching = false }
+  }, 2_000)
+
+  const drainTimer = setInterval(() => {
+    void drainTick().catch((e) => console.error('[nexabot-orchestrator] drain:', e))
+  }, 2_000)
+
   const healthTimer = setInterval(() => {
     if (!orchestratorEnabled()) return
+    try { recoverOrphanedJobs() } catch (e) { console.error('[nexabot-orchestrator] recovery:', e) }
     void runHealthChecks().catch((e) => console.error('[nexabot-orchestrator] health:', e))
   }, 60_000)
+
   for (const timer of [dispatchTimer, drainTimer, healthTimer]) timer.unref()
   return () => {
     clearInterval(dispatchTimer)
@@ -124,3 +203,5 @@ export function startNexabotOrchestrator(): () => void {
     clearInterval(healthTimer)
   }
 }
+
+export type { GlobalJob }

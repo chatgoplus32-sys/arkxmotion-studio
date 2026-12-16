@@ -4,6 +4,7 @@ import { getSession } from './nexabotSessionManager.js'
 import {
   NEXABOT_ADAPTER_TIMEOUTS,
   NexabotAdapterError,
+  credentialMayServe,
   nexabotAuthHeaders,
   type JobStatus,
   type NexabotAdapter,
@@ -12,13 +13,14 @@ import { errorFromResponse, jobStatusFromBody, nexabotFetch } from './nexabotBro
 
 const baseUrl = () => (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
 
+/**
+ * API key milik session. Akun cookie-primary boleh menyimpan API key sebagai
+ * cadangan (spec §7.1) untuk endpoint yang menolak cookie.
+ */
 function requireApiKeySession(sessionId: string): string {
   const session = getSession(sessionId)
   if (!session) throw new NexabotAdapterError(`Session ${sessionId} tidak ditemukan`, { status: 0 })
-  if (session.authenticationType !== 'api_key') {
-    throw new NexabotAdapterError(`Session ${sessionId} bukan sesi API key`, { status: 0 })
-  }
-  const key = session.apiKey || session.secret
+  const key = session.apiKey || (session.authenticationType === 'api_key' ? session.secret : '')
   if (!key) throw new NexabotAdapterError(`Session ${sessionId} tidak punya API key`, { status: 0 })
   return key
 }
@@ -31,8 +33,12 @@ export const apiAdapter: NexabotAdapter = {
   async submit(input): Promise<{ providerJobId: string }> {
     const apiKey = requireApiKeySession(input.sessionId)
     if (!input.chargeToken) throw new NexabotAdapterError('chargeToken wajib untuk submit', { status: 0 })
+    const endpoint = input.endpoint || '/api/v1/api'
+    if (!credentialMayServe('api_key', endpoint)) {
+      throw new NexabotAdapterError(`Endpoint ${endpoint} menolak API key`, { status: 0 })
+    }
     const response = await nexabotFetch(
-      `${baseUrl()}/api/v1/api`,
+      `${baseUrl()}${endpoint}`,
       {
         method: 'POST',
         headers: {

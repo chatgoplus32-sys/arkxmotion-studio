@@ -63,6 +63,17 @@ test('migrasi menghasilkan tepat empat session terenkripsi dan idempoten', () =>
   assert.ok(db.prepare("SELECT value FROM app_settings WHERE key = 'nexabot_sessions_migrated_at'").get())
 })
 
+test('kredensial rusak tidak pernah dipakai dan gagal jelas', () => {
+  db.prepare("UPDATE nexabot_session SET encrypted_credentials = 'bukan-payload' WHERE id = ?").run(manager.SESSION_IDS[1])
+  assert.throws(() => manager.getSession(manager.SESSION_IDS[1]), /kunci|key|dekripsi/i)
+})
+
+test('migrasi ulang tidak menimpa kredensial hasil reauth', () => {
+  manager.upsertSession({ id: manager.SESSION_IDS[0], label: 'Baru', authenticationType: 'cookie', secret: 'session=baru123' })
+  manager.migrateFromLegacyPool()
+  assert.equal(manager.getSession(manager.SESSION_IDS[0])!.secret, 'session=baru123')
+})
+
 test('migrasi gagal jelas bila akun kurang dari empat', () => {
   db.prepare("DELETE FROM nexabot_session").run()
   db.prepare("UPDATE app_settings SET value = ? WHERE key = 'nexabot_master_accounts'").run('[]')

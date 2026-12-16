@@ -46,12 +46,19 @@ function encryptionKey(): string {
 }
 
 function decode(row: any): Credentials {
+  let raw: string
   try {
-    const parsed = JSON.parse(decryptCredential(row.encrypted_credentials, encryptionKey()))
+    raw = decryptCredential(row.encrypted_credentials, encryptionKey())
+  } catch {
+    // Jangan pernah mengirim ciphertext sebagai kredensial: gagalkan jelas.
+    throw new Error(`Kredensial session ${row.id} tidak bisa didekripsi — periksa NEXABOT_SESSION_ENCRYPTION_KEY`)
+  }
+  try {
+    const parsed = JSON.parse(raw)
     return { secret: String(parsed?.secret || ''), apiKey: String(parsed?.apiKey || '') }
   } catch {
-    // Format lama satu kredensial: simpan sebagai secret.
-    return { secret: String(row.encrypted_credentials || ''), apiKey: '' }
+    // Format lama satu kredensial: seluruh nilai terdekripsi adalah secret.
+    return { secret: raw, apiKey: '' }
   }
 }
 
@@ -133,8 +140,13 @@ export function migrateFromLegacyPool(): number {
   const accounts = serverAccounts()
   if (accounts.length < 4) throw new Error('Migrasi butuh empat akun Nexabot yang sudah terdaftar')
   accounts.slice(0, 4).forEach((account, index) => {
+    const id = SESSION_IDS[index]
+    // Jangan menimpa session yang sudah ada: admin mungkin sudah melakukan
+    // reauth setelah migrasi pertama. Migrasi hanya mengisi yang kosong.
+    const existing = db.prepare('SELECT id FROM nexabot_session WHERE id = ?').get(id)
+    if (existing) return
     upsertSession({
-      id: SESSION_IDS[index],
+      id,
       label: account.label || `Akun ${index + 1}`,
       authenticationType: account.cookie ? 'cookie' : 'api_key',
       secret: account.cookie || account.apiKey || '',

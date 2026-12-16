@@ -8,7 +8,11 @@ import { claimNext, markState, type GlobalJob } from './nexabotGlobalQueue.js'
 import { acquireSessionLock, activeLockCount, releaseSessionLock } from './nexabotSessionLock.js'
 import { browserAdapter } from './nexabotBrowserAdapter.js'
 import { apiAdapter } from './nexabotApiAdapter.js'
-import { NexabotAdapterError } from '../../shared/nexabotEndpointAuth.js'
+import {
+  NEXABOT_ADAPTER_TIMEOUTS,
+  NexabotAdapterError,
+  credentialMayServe,
+} from '../../shared/nexabotEndpointAuth.js'
 import { consumeChargeTicket, reserveChargeForJob } from './nexabotChargeTicket.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { potongSaldoNexabotServer, refundChargeForJob } from '../routes/nexabotWallet.js'
@@ -16,11 +20,17 @@ import { potongSaldoNexabotServer, refundChargeForJob } from '../routes/nexabotW
 const RR_SETTING = 'nexabot_session_rr_cursor'
 
 /**
- * Model yang hanya dilayani jalur web (gambar generator web & Veo) butuh
- * session cookie. Model video Omni bisa lewat cookie atau API.
+ * Endpoint upstream untuk sebuah model, sesuai jenis auth session.
+ * Gambar: jalur web `/api/v1/generate` (cookie) atau API resmi
+ * `/api/v1/image` (API key). Veo hanya jalur web. Video Omni lewat
+ * `/api/v1/generate` (cookie) atau `/api/v1/api` (API key).
  */
-export function requiredAuthForModel(model: string): 'cookie' | 'either' {
-  return /^(nano_banana|gpt_image|mai_image|veo)/i.test(String(model || '')) ? 'cookie' : 'either'
+export function endpointForModel(model: string, authType: string): string {
+  const m = String(model || '')
+  const isApiKey = authType === 'api_key'
+  if (/^(nano_banana|gpt_image|mai_image)/i.test(m)) return isApiKey ? '/api/v1/image' : '/api/v1/generate'
+  if (/^veo/i.test(m)) return '/api/v1/veo'
+  return isApiKey ? '/api/v1/api' : '/api/v1/generate'
 }
 
 function readCursor(): string {
@@ -41,11 +51,12 @@ function availableSlots(session: SessionView, now = Date.now()): number {
 
 /** Session yang boleh menerima job, terurut: slot terbanyak lalu round-robin. */
 export function candidateSessions(model: string, now = Date.now()): SessionView[] {
-  const need = requiredAuthForModel(model)
   const eligible = listSessions().filter((s) => {
     if (!s.enabled || s.paused) return false
     if (!['VALID', 'DEGRADED'].includes(s.healthStatus)) return false
-    if (need === 'cookie' && s.authenticationType !== 'cookie') return false
+    // Endpoint yang menolak cookie tidak boleh dilayani session cookie, dst.
+    const kind = s.authenticationType === 'api_key' ? 'api_key' : 'cookie'
+    if (!credentialMayServe(kind, endpointForModel(model, s.authenticationType))) return false
     return availableSlots(s, now) > 0
   })
   const cursor = readCursor()
@@ -86,47 +97,53 @@ export async function routeNextJob(): Promise<boolean> {
 
   for (const session of candidates) {
     const token = crypto.randomUUID()
-    if (!acquireSessionLock(session.id, token, job.id)) continue
+    // Lease harus menutupi seluruh submit (timeout 180s) supaya session tidak
+    // dicuri job lain saat request masih berjalan.
+    if (!acquireSessionLock(session.id, token, job.id, NEXABOT_ADAPTER_TIMEOUTS.submit + 60_000)) continue
     markState(job.id, 'ASSIGNED', { sessionId: session.id })
 
     // Saldo direservasi SAAT DISPATCH, bukan saat enqueue: job yang menunggu
     // di antrean tidak menahan uang member.
     let usageId = 0
     let charged = 0
-    if (!isAdminUser(job.userId)) {
-      const potong = potongSaldoNexabotServer(job.userId, job.model, `orchestrator-${job.id}`)
-      if (potong.ok === false) {
-        releaseSessionLock(session.id, token)
-        markState(job.id, 'FAILED', { errorMessage: potong.error })
-        return false
-      }
-      usageId = potong.hasil.usageId
-      charged = potong.hasil.deducted
-      const reserved = reserveChargeForJob(job.userId, usageId, job.id)
-      if (!reserved.ok) {
-        refundChargeForJob(usageId)
-        releaseSessionLock(session.id, token)
-        markState(job.id, 'FAILED', { errorMessage: reserved.error || 'reservasi saldo gagal' })
-        return false
-      }
-    }
-
+    let providerJobId = ''
     const adapter = session.authenticationType === 'cookie' ? browserAdapter : apiAdapter
     try {
+      if (!isAdminUser(job.userId)) {
+        const potong = potongSaldoNexabotServer(job.userId, job.model, `orchestrator-${job.id}`)
+        if (potong.ok === false) {
+          releaseSessionLock(session.id, token)
+          markState(job.id, 'FAILED', { errorMessage: potong.error })
+          return false
+        }
+        usageId = potong.hasil.usageId
+        charged = potong.hasil.deducted
+        const reserved = reserveChargeForJob(job.userId, usageId, job.id)
+        if (!reserved.ok) throw new Error(reserved.error || 'reservasi saldo gagal')
+        markState(job.id, 'ASSIGNED', { chargeUsageId: usageId })
+      }
+
       markState(job.id, 'SUBMITTING')
-      const { providerJobId } = await adapter.submit({
+      const result = await adapter.submit({
         sessionId: session.id,
         model: job.model,
         payload: job.payload ?? {},
         chargeToken: usageId ? `usage-${usageId}` : `job-${job.id}`,
+        endpoint: endpointForModel(job.model, session.authenticationType),
       })
+      providerJobId = result.providerJobId
       if (usageId) consumeChargeTicket(usageId, providerJobId)
       markState(job.id, 'PROCESSING', { providerJobId, creditsCharged: charged })
       advanceCursor(session.id)
       return true
     } catch (error) {
-      releaseSessionLock(session.id, token)
       const err = error as NexabotAdapterError
+      releaseSessionLock(session.id, token)
+      if (providerJobId) {
+        // Submit sebenarnya berhasil; jangan pernah submit ulang.
+        markState(job.id, 'PROCESSING', { providerJobId })
+        return false
+      }
       if (err?.status === 401 || err?.status === 403) {
         // Kredensial session ini tidak sah: hentikan session, coba yang lain.
         // Upstream menolak → saldo aman untuk dikembalikan.
@@ -135,12 +152,21 @@ export async function routeNextJob(): Promise<boolean> {
         continue
       }
       if (err?.status === 429) {
-        // Upstream sibuk, job tidak dibuat: refund lalu session lain boleh coba.
+        // Upstream sibuk, job tidak dibuat. Ruling: refund di sini (bukan
+        // sekadar melepas reservasi) karena orchestrator tidak menyimpan
+        // usage yang sama antar percobaan; refund mencegah saldo tertahan.
         if (usageId) refundChargeForJob(usageId)
         continue
       }
       if (err && [400, 402, 404, 422].includes(err.status)) {
         // Penolakan jelas sebelum job dibuat.
+        if (usageId) refundChargeForJob(usageId)
+        markState(job.id, 'FAILED', { errorMessage: safeErrorMessage(error) })
+        return false
+      }
+      if (!err || !err.status) {
+        // Error tak terduga (bug lokal/DB): pastikan tidak ada job ASSIGNED
+        // dengan saldo terpotong. Submit tidak pernah berjalan.
         if (usageId) refundChargeForJob(usageId)
         markState(job.id, 'FAILED', { errorMessage: safeErrorMessage(error) })
         return false
