@@ -685,6 +685,26 @@ export default function EditImagePage() {
       addLog(`   ✓ Selesai!`, 'success')
     } else {
       const { submitNexabot, pollNexabotJob, downloadNexabotResult } = lib
+      // Orchestrator 4 session untuk jalur kunci server; fallback ke relay lama.
+      let urlOrkestrator: string | null = null
+      if (auth.master && nbChargeRef.current && authToken) {
+        const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
+        urlOrkestrator = await runOrchestratedNexabotJob({
+          token: authToken,
+          model: currentModel?.apiModel || 'gpt-image',
+          payload: { mode: 'img', prompt: prompt.trim() },
+          chargeUsageId: nbChargeRef.current,
+          onEnqueued: (jobId) => {
+            nbChargeRef.current = null
+            addLog(`   🧵 Masuk antrean server #${jobId}...`, 'info')
+          },
+          onProgress: (job) => addLog(`   Antrean server: ${job.queueStatus}...`, 'debug'),
+        })
+      }
+      if (urlOrkestrator) {
+        addLog(`   ✓ Selesai!`, 'success')
+        finalUrl = urlOrkestrator
+      } else {
       addLog(`[1/3] 📤 Submit job ke ARKX Nxbot (text to image)...`, 'info')
       const result = await submitNexabot({
         mode: 'img',
@@ -715,6 +735,7 @@ export default function EditImagePage() {
       }
       addLog(`   ✓ Selesai!`, 'success')
       finalUrl = dlResult.url
+      }
     }
 
     const item: GalleryItem = {
