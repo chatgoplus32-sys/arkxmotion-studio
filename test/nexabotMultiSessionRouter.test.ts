@@ -23,6 +23,12 @@ for (const [i, id] of SESSION_IDS.entries()) {
   setHealth(id, 'VALID')
 }
 
+// Router memotong saldo saat dispatch; user uji butuh baris users + saldo cukup.
+for (let i = 1; i <= 5; i++) {
+  db.prepare('INSERT INTO users (id, email, password, name, role, approved) VALUES (?, ?, ?, ?, ?, 1)').run(i, `router${i}@test.local`, 'x', `Router ${i}`, 'user')
+  db.prepare('INSERT INTO nexabot_balance (user_id, balance) VALUES (?, 10000)').run(i)
+}
+
 const calls: { url: string; init: any }[] = []
 let respond: () => Promise<Response> | Response = () => new Response('{"job_id":"up-1"}', { status: 200 })
 const originalFetch = globalThis.fetch
