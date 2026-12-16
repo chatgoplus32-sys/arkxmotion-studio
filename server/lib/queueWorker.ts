@@ -47,6 +47,7 @@ import {
   CLAIM_TTL_MS,
   RESUME_MAX_AGE_MS,
   TRACK_GRACE_MS,
+  kandidatUniverseAi,
 } from '../routes/generationJobs.js'
 /** Deteksi "job sudah berhenti" yang sama dengan relay ARKX Nxbot — satu sumber kebenaran. */
 import { isNexabotJobFinishedText } from '../../shared/nexabotProxy.js'
@@ -198,14 +199,16 @@ export async function pollDirghiJob(jobId: string, fetchFn: typeof fetch = fetch
   }
 }
 
+const STATUS_SELESAI_UNIVERSEAI = new Set(['succeeded', 'completed', 'complete', 'done', 'success', 'finished', 'ready'])
+const STATUS_GAGAL_UNIVERSEAI = new Set(['failed', 'error', 'cancelled', 'canceled'])
+const STATUS_BERJALAN_UNIVERSEAI = new Set(['processing', 'queued', 'pending', 'running', 'in_progress'])
+
 export function petakanStatusUniverseAi(data: unknown): PollHasil {
   if (!data || typeof data !== 'object') return { keadaan: 'sementara' }
-  const j = data as { status?: unknown; output_url?: unknown; error?: unknown; error_code?: unknown }
+  const j = data as { status?: unknown; output_url?: unknown; output_expired?: unknown; error?: unknown; error_code?: unknown }
   const status = typeof j.status === 'string' ? j.status.trim().toLowerCase() : ''
-  if (status === 'succeeded') {
-    return { keadaan: 'selesai', resultUrl: typeof j.output_url === 'string' ? j.output_url : null }
-  }
-  if (status === 'failed') {
+  const outputUrl = typeof j.output_url === 'string' && j.output_url.trim() ? j.output_url : null
+  if (STATUS_GAGAL_UNIVERSEAI.has(status)) {
     const pesan = typeof j.error === 'string' ? j.error : (j.error as { message?: unknown } | null)?.message
     return {
       keadaan: 'gagal',
@@ -213,6 +216,20 @@ export function petakanStatusUniverseAi(data: unknown): PollHasil {
         ? `ARKX Studio: ${pesan}`
         : `ARKX Studio: job gagal${j.error_code ? ` (${String(j.error_code)})` : ''}`,
     }
+  }
+  // Paritas dengan klien (parseUniverseAiTask) dan relay: semua sinonim
+  // selesai diterima, dan output_url yang sudah ada tanpa status final
+  // juga selesai. Hanya status berjalan yang menahan vonis selesai.
+  const terlihatSelesai = STATUS_SELESAI_UNIVERSEAI.has(status)
+    || (!!outputUrl && !STATUS_BERJALAN_UNIVERSEAI.has(status))
+  if (terlihatSelesai) {
+    if (outputUrl) return { keadaan: 'selesai', resultUrl: outputUrl }
+    if (j.output_expired === true) {
+      return { keadaan: 'gagal', error: 'ARKX Studio: hasil sudah kedaluwarsa sebelum sempat diunduh — saldo dikembalikan.' }
+    }
+    // Sukses menurut upstream tapi URL hasil belum muncul: tunggu tick
+    // berikut, JANGAN ditandai done tanpa URL (hasil akan hilang).
+    return { keadaan: 'sementara' }
   }
   if (!status) return { keadaan: 'sementara' }
   return { keadaan: 'berjalan' }
@@ -236,6 +253,42 @@ export async function pollUniverseAiJob(jobId: string, fetchFn: typeof fetch = f
   } catch {
     return { keadaan: 'sementara' }
   }
+}
+
+/**
+ * Poll semua kandidat ID satu submit ARKX Studio. ID utama bisa berupa ID
+ * pesanan yang ditolak upstream (400 selamanya) sementara ID alternatifnya
+ * task asli — tanpa ini worker menunggu sampai timeout lalu mem-failed-kan
+ * job yang sebenarnya selesai. Prioritas: selesai > gagal > berjalan >
+ * sementara > tidak-tersedia > tidak-ditemukan.
+ */
+export async function pollUniverseAiJobKandidat(
+  job: Pick<GenerationJobRow, 'job_id'>,
+  fetchFn: typeof fetch = fetch,
+): Promise<PollHasil> {
+  const kandidat = kandidatUniverseAi(job.job_id)
+  let gagal: PollHasil | null = null
+  let berjalan: PollHasil | null = null
+  let sementara: PollHasil | null = null
+  let tidakTersedia = false
+  for (const id of kandidat) {
+    let hasil: PollHasil
+    try {
+      hasil = await pollUniverseAiJob(id, fetchFn)
+    } catch {
+      hasil = { keadaan: 'sementara' }
+    }
+    if (hasil.keadaan === 'selesai') return hasil
+    if (hasil.keadaan === 'gagal' && !gagal) gagal = hasil
+    else if (hasil.keadaan === 'berjalan' && !berjalan) berjalan = hasil
+    else if (hasil.keadaan === 'sementara' && !sementara) sementara = hasil
+    else if (hasil.keadaan === 'tidak-tersedia') tidakTersedia = true
+  }
+  if (gagal) return gagal
+  if (berjalan) return berjalan
+  if (sementara) return sementara
+  if (tidakTersedia) return { keadaan: 'tidak-tersedia' }
+  return { keadaan: 'tidak-ditemukan' }
 }
 
 /**
@@ -359,7 +412,7 @@ async function pollUpstream(job: GenerationJobRow, fetchFn: typeof fetch): Promi
   if (job.provider === 'nexabot') return pollNexabotJob(job.job_id, fetchFn)
   if (job.provider === 'posbot') return pollPosbotJob(job.job_id, fetchFn)
   if (job.provider === 'dirghi') return pollDirghiJob(job.job_id, fetchFn)
-  if (job.provider === 'universeai') return pollUniverseAiJob(job.job_id, fetchFn)
+  if (job.provider === 'universeai') return pollUniverseAiJobKandidat(job, fetchFn)
   return { keadaan: 'sementara' }
 }
 
@@ -676,11 +729,26 @@ export async function jalankanTickSekali(
           ringkasan.selesai += 1
           try {
             const u = db.prepare('SELECT id, cost FROM nexabot_usage WHERE batch_id = ? ORDER BY id DESC LIMIT 1').get(job.job_id) as { id: number; cost: number } | undefined
+            // ARKX Studio: label model + trx dari owner/usage-nya sendiri
+            // (kolom model generation_job kosong untuk provider ini).
+            let trxId = u ? `AM-${u.id}` : `AM-${job.id}`
+            let modelLabel = job.model && job.model !== job.provider ? job.model : job.provider
+            let hargaLabel = u ? (u.cost > 0 ? `Rp ${u.cost.toLocaleString('id-ID')}` : 'Paket Unlimited (Rp0)') : 'Sesuai saldo/paket'
+            if (job.provider === 'universeai') {
+              const owner = db.prepare('SELECT usage_id FROM universeai_task_owner WHERE task_id = ?').get(job.job_id) as { usage_id?: number | null } | undefined
+              const usage = owner?.usage_id != null
+                ? db.prepare('SELECT id, cost FROM universeai_usage WHERE id = ?').get(owner.usage_id) as { id: number; cost: number } | undefined
+                : undefined
+              const notifRow = db.prepare("SELECT model FROM generate_notified WHERE provider = 'universeai' AND job_id = ?").get(job.job_id) as { model?: string } | undefined
+              if (usage) trxId = `AM-${usage.id}`
+              modelLabel = notifRow?.model || 'ARKX Studio'
+              if (usage) hargaLabel = usage.cost > 0 ? `Rp ${usage.cost.toLocaleString('id-ID')}` : 'Sesuai saldo/paket'
+            }
             alertGenerateBerhasil({
               userId: job.user_id,
-              trxId: u ? `AM-${u.id}` : `AM-${job.id}`,
-              model: job.model || job.provider,
-              hargaLabel: u ? (u.cost > 0 ? `Rp ${u.cost.toLocaleString('id-ID')}` : 'Paket Unlimited (Rp0)') : 'Sesuai saldo/paket',
+              trxId,
+              model: modelLabel,
+              hargaLabel,
             })
           } catch { /* notifikasi tidak boleh menggagalkan worker */ }
         }

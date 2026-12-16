@@ -31,6 +31,35 @@ export const TRACK_GRACE_MS = 90 * 1000
  */
 export const CLAIM_TTL_MS = 30 * 60 * 1000
 
+/**
+ * Semua kandidat ID task ARKX Studio untuk satu submit: ID utama yang
+ * tercatat di generation_job lebih dulu, lalu ID alternatif dari
+ * universeai_task_owner yang ditulis relay saat submit (usage_id sama;
+ * untuk admin tanpa usage_id, baris yang dibuat pada detik yang sama).
+ * Satu sumber kebenaran untuk resume klien dan queue worker — upstream
+ * kadang menolak ID utama (400) padahal ID alternatifnya yang asli.
+ */
+export function kandidatUniverseAi(jobId: string): string[] {
+  try {
+    const owner = db
+      .prepare('SELECT user_id, usage_id, created_at FROM universeai_task_owner WHERE task_id = ?')
+      .get(jobId) as { user_id: number; usage_id: number | null; created_at: string } | undefined
+    if (!owner) return [jobId]
+    const rows = db
+      .prepare(
+        `SELECT task_id FROM universeai_task_owner
+         WHERE user_id = ? AND task_id != ?
+           AND (((? IS NOT NULL) AND usage_id = ?)
+             OR ((? IS NULL) AND usage_id IS NULL AND created_at = ?))
+         ORDER BY created_at ASC, task_id ASC LIMIT 4`,
+      )
+      .all(owner.user_id, jobId, owner.usage_id, owner.usage_id, owner.usage_id, owner.created_at) as Array<{ task_id: string }>
+    return [jobId, ...rows.map((r) => r.task_id).filter((id) => id && id !== jobId)]
+  } catch {
+    return [jobId]
+  }
+}
+
 function userIdOf(req: AuthRequest, res: Response): number | null {
   const userId = req.user?.id
   if (!userId) {
@@ -95,7 +124,14 @@ router.get('/', (req: AuthRequest, res: Response) => {
          ORDER BY updated_at DESC LIMIT 20`,
       )
       .all(userId, now - RESUME_MAX_AGE_MS, now - TRACK_GRACE_MS, now - CLAIM_TTL_MS)
-    res.json({ ok: true, jobs: rows })
+    // ARKX Studio: ikutkan ID alternatif satu submit supaya resume bisa
+    // mencoba ID asli bila ID utama ditolak upstream (400/404).
+    const jobs = (rows as Array<Record<string, unknown>>).map((row) => {
+      if (row.provider !== 'universeai') return row
+      const alt = kandidatUniverseAi(String(row.job_id)).slice(1)
+      return alt.length ? { ...row, alt_task_ids: alt } : row
+    })
+    res.json({ ok: true, jobs })
   } catch (error: any) {
     console.error('[generation-jobs] list gagal:', error?.message || error)
     res.status(500).json({ error: 'Internal server error' })

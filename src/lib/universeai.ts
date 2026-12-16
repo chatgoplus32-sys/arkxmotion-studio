@@ -324,6 +324,13 @@ export function parseUniverseAiTask(data: any): UniverseAiTaskVerdict {
   // selesai bila output_url ada. output_url yang sudah ada tanpa status
   // final ikut diterima supaya generate tidak nyangkut "memproses" selamanya.
   const STATUS_SELESAI = ['succeeded', 'completed', 'complete', 'done', 'success', 'finished', 'ready']
+  // Kedaluwarsa tanpa URL hasil = gagal terminal, dicek sebelum cabang
+  // sukses agar status 'succeeded' + output_expired tidak jadi 'unknown'
+  // yang berputar sampai batas polling.
+  if (t.output_expired === true && !t.output_url
+    && !['failed', 'error', 'cancelled', 'canceled', 'processing', 'queued', 'pending'].includes(status)) {
+    return { kind: 'failed', code: 'OUTPUT_EXPIRED', message: 'Hasil ARKX Studio sudah kedaluwarsa sebelum sempat diunduh — saldo kembali.' }
+  }
   if (STATUS_SELESAI.includes(status) || (t.output_url && status !== 'failed' && status !== 'processing' && status !== 'queued' && status !== 'pending')) {
     return t.output_url ? { kind: 'success', url: String(t.output_url) } : { kind: 'unknown' }
   }
@@ -467,20 +474,27 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
     keyMiss = 0
     transient = 0
     const verdict = parseUniverseAiTask(data)
+    // Baris generation_job tercatat dengan ID utama (taskId). Bila polling
+    // akhirnya memakai ID alternatif, baris utama WAJIB ikut ditandai
+    // terminal — kalau hanya ID aktif yang ditandai, PATCH-nya 404 dan
+    // baris utama nyangkut pending sampai worker mem-failed-kannya.
+    const tandaiTerminal = (status: 'done' | 'failed', resultUrl?: string, error?: string) => {
+      if (typeof window === 'undefined') return
+      void import('./jobTracking').then(({ finishGenerationJob }) => {
+        const ids = [...new Set([taskId, activeId])]
+        for (const id of ids) {
+          void finishGenerationJob({ provider: 'universeai', jobId: id, status, resultUrl, error }).catch(() => {})
+        }
+      }).catch(() => {})
+    }
     if (verdict.kind === 'success') {
       const url = await materializeOutputUrl(activeId, verdict.url)
-      if (typeof window !== 'undefined') {
-        void import('./jobTracking').then(({ finishGenerationJob }) =>
-          finishGenerationJob({ provider: 'universeai', jobId: activeId, status: 'done', resultUrl: url })).catch(() => {})
-      }
+      tandaiTerminal('done', url)
       opts.onStatus?.('Done!', 100)
       return { url }
     }
     if (verdict.kind === 'failed') {
-      if (typeof window !== 'undefined') {
-        void import('./jobTracking').then(({ finishGenerationJob }) =>
-          finishGenerationJob({ provider: 'universeai', jobId: activeId, status: 'failed', error: verdict.message })).catch(() => {})
-      }
+      tandaiTerminal('failed', undefined, verdict.message)
       throw new UniverseAiJobFailed(activeId, verdict.message, verdict.code)
     }
     opts.onStatus?.('Memproses di ARKX Studio...', Math.min(95, 10 + attempt * 2))

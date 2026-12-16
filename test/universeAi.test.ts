@@ -68,13 +68,15 @@ const publicUniverseAi = (await import('../server/routes/publicUniverseAi.js')).
 const { QRIS_TABLES } = await import('../server/lib/qrisPayment.js')
 const { providerUnitCharge } = await import('../server/lib/providerPricing.js')
 const { PROVIDER_IDS } = await import('../server/lib/providerPricing.js')
-const { petakanStatusUniverseAi } = await import('../server/lib/queueWorker.js')
+const { petakanStatusUniverseAi, pollUniverseAiJobKandidat } = await import('../server/lib/queueWorker.js')
+const generationJobsRoutes = (await import('../server/routes/generationJobs.js')).default
 
 const app = express()
 app.use(express.json())
 app.use('/api/universeai-wallet', universeAiWalletRoutes)
 app.use('/api/admin/topup', adminTopupRoutes)
 app.use('/api/public/universeai', publicUniverseAi)
+app.use('/api/generation-jobs', generationJobsRoutes)
 let server: ReturnType<typeof app.listen>
 let base = ''
 const token = jwt.sign({ id: 1, email: 'universeai@test.local', role: 'user' }, JWT_SECRET)
@@ -168,6 +170,10 @@ test('parse submit/status klien', () => {
   assert.equal(parseUniverseAiTask({ status: 'processing', output_url: 'https://b2.test/o.mp4' }).kind, 'processing')
   assert.equal(parseUniverseAiTask({ data: { status: 'processing' } }).kind, 'processing')
   assert.equal(parseUniverseAiTask({ status: 'failed', error_code: 'CONTENT_POLICY' }).kind, 'failed')
+  // Output kedaluwarsa tanpa URL: gagal terminal yang jelas, bukan polling tanpa akhir.
+  const kedaluwarsa = parseUniverseAiTask({ status: 'succeeded', output_url: null, output_expired: true })
+  assert.equal(kedaluwarsa.kind, 'failed')
+  if (kedaluwarsa.kind === 'failed') assert.equal(kedaluwarsa.code, 'OUTPUT_EXPIRED')
 })
 
 test('poll mencoba id alternatif saat id utama ditolak upstream', async () => {
@@ -455,8 +461,50 @@ test('queueWorker memetakan status task ARKX Studio', () => {
     keadaan: 'selesai', resultUrl: 'https://b2.test/o.mp4',
   })
   assert.equal(petakanStatusUniverseAi({ status: 'failed', error: 'brok' }).keadaan, 'gagal')
+  assert.equal(petakanStatusUniverseAi({ status: 'cancelled' }).keadaan, 'gagal')
   assert.equal(petakanStatusUniverseAi({ status: 'processing' }).keadaan, 'berjalan')
   assert.equal(petakanStatusUniverseAi(null).keadaan, 'sementara')
+  // Paritas klien: sinonim selesai + output_url tanpa status final = selesai.
+  for (const st of ['completed', 'done', 'success', 'finished', 'ready']) {
+    assert.deepEqual(petakanStatusUniverseAi({ status: st, output_url: 'https://b2.test/o.mp4' }), {
+      keadaan: 'selesai', resultUrl: 'https://b2.test/o.mp4',
+    }, st)
+  }
+  assert.equal(petakanStatusUniverseAi({ output_url: 'https://b2.test/o.mp4' }).keadaan, 'selesai')
+  // Sukses tanpa URL hasil: JANGAN done (hasil hilang) — tunggu tick berikut.
+  assert.equal(petakanStatusUniverseAi({ status: 'succeeded', output_url: null }).keadaan, 'sementara')
+  assert.equal(petakanStatusUniverseAi({ status: 'completed', output_url: null }).keadaan, 'sementara')
+  assert.equal(petakanStatusUniverseAi({ status: 'succeeded', output_url: null, output_expired: true }).keadaan, 'gagal')
+})
+
+test('queueWorker poll kandidat: id utama 400, id alternatif selesai', async () => {
+  db.prepare(
+    "INSERT OR REPLACE INTO universeai_task_owner (task_id, user_id, usage_id, created_at) VALUES ('order-x', 1, NULL, '2026-12-16 01:00:00'), ('task-x', 1, NULL, '2026-12-16 01:00:00')",
+  ).run()
+  const fetchAlt = (async (input: any) => {
+    const url = String(input)
+    if (url.includes('order-x')) return Response.json({ error: { code: 'INVALID_REQUEST', message: 'API Key not found' } }, { status: 400 })
+    return Response.json({ data: { status: 'completed', output_url: 'https://b2.test/alt.mp4' } })
+  }) as typeof fetch
+  const hasil = await pollUniverseAiJobKandidat({ job_id: 'order-x' }, fetchAlt)
+  assert.deepEqual(hasil, { keadaan: 'selesai', resultUrl: 'https://b2.test/alt.mp4' })
+  // Semua kandidat menolak sementara → sementara (bukan failed).
+  const fetch400 = (async () => Response.json({ error: { message: 'API Key not found' } }, { status: 400 })) as typeof fetch
+  assert.equal((await pollUniverseAiJobKandidat({ job_id: 'order-x' }, fetch400)).keadaan, 'sementara')
+})
+
+test('generation-jobs memuat alt_task_ids ARKX Studio untuk resume', async () => {
+  const now = Date.now()
+  db.prepare(
+    `INSERT INTO generation_job (user_id, provider, job_id, page, prompt, status, credential_source, created_at, updated_at)
+     VALUES (1, 'universeai', 'order-x', 'image-to-video', '', 'pending', 'server', ?, ?)`,
+  ).run(now - 10 * 60 * 1000, now - 120 * 1000)
+  const res = await fetch(`${base}/api/generation-jobs`, { headers: { Authorization: `Bearer ${token}` } })
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  const job = (body.jobs || []).find((j: any) => j.job_id === 'order-x')
+  assert.ok(job, 'job order-x harus terdaftar untuk resume')
+  assert.deepEqual(job.alt_task_ids, ['task-x'])
 })
 
 test('buildUniverseAiPayload motion: tanpa prompt/aspect, video wajib', () => {

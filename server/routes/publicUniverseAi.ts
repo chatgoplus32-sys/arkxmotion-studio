@@ -402,7 +402,16 @@ router.get('/status/:taskId', async (req: Request, res: Response) => {
     }
     const t = data?.data || data || {}
     const statusMentah = String(t.status || 'processing')
-    if (STATUS_SELESAI_UA.has(statusMentah.toLowerCase()) && (t.output_url || t.output_expired === true)) {
+    // Notif "berhasil" hanya bila URL hasil benar-benar ada — output yang
+    // sudah kedaluwarsa tanpa URL bukan keberhasilan yang bisa dipakai
+    // ulang. Paritas dengan parseUniverseAiTask di klien.
+    const statusLower = statusMentah.toLowerCase()
+    const adaOutput = typeof t.output_url === 'string' && !!t.output_url
+    const terlihatSelesai = adaOutput && (
+      STATUS_SELESAI_UA.has(statusLower)
+      || !['failed', 'error', 'cancelled', 'canceled', 'processing', 'queued', 'pending', 'running'].includes(statusLower)
+    )
+    if (terlihatSelesai) {
       notifUniverseAiSelesai(taskId)
     }
     return res.json({

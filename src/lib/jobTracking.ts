@@ -194,7 +194,10 @@ export async function resumePendingGenerationJobs(): Promise<void> {
         tambahHasil(job, url)
       } else if (job.provider === 'universeai') {
         const { pollUniverseAiStatus } = await import('@/lib/universeai')
-        const { url } = await pollUniverseAiStatus(job.job_id, { maxTotalMs: 15 * 60 * 1000 })
+        const altTaskIds = Array.isArray(job.alt_task_ids)
+          ? job.alt_task_ids.map((x: unknown) => String(x)).filter(Boolean)
+          : []
+        const { url } = await pollUniverseAiStatus(job.job_id, { maxTotalMs: 15 * 60 * 1000, altTaskIds })
         dismissResumeFailure(job.job_id)
         tambahHasil(job, url)
       } else if (job.provider === 'posbot') {
@@ -240,7 +243,9 @@ export async function resumePendingGenerationJobs(): Promise<void> {
         })
       }
       await finishGenerationJob({
-        provider: job.provider === 'posbot' || job.provider === 'dirghi' ? job.provider : 'nexabot',
+        // ARKX Studio HARUS dikirim sebagai universeai — sebelumnya jatuh ke
+        // nexabot sehingga PATCH 404 dan job nyangkut pending selamanya.
+        provider: job.provider === 'posbot' || job.provider === 'dirghi' || job.provider === 'universeai' ? job.provider : 'nexabot',
         jobId: job.job_id,
         status: terminal ? 'failed' : 'pending',
         error: pesan,

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import ts from 'typescript'
 
-function harness() {
+function harness(jobOverride?: any) {
   let token: string | null = 'test'
   let tick: (() => Promise<void>) | undefined
   let visible = false
@@ -16,7 +16,8 @@ function harness() {
   let refunds = 0
   let failuresAdded = 0
   let failuresDismissed = 0
-  const job = { provider: 'nexabot', job_id: 'test-job', page: 'video-edit' }
+  let lastUniverseAiAlt: string[] | undefined
+  const job = jobOverride || { provider: 'nexabot', job_id: 'test-job', page: 'video-edit' }
   const exports: any = {}
   const modules: Record<string, any> = {
     '@/stores/authStore': { useAuthStore: { getState: () => ({ token, refresh: async () => false }) } },
@@ -35,6 +36,13 @@ function harness() {
       pollNexabotJob: async () => { polls++; if (failure) throw failure },
       saveNexabotResult: async () => ({ ok: true, url: '/test.mp4' }),
     },
+    '@/lib/universeai': {
+      pollUniverseAiStatus: async (_id: string, opts: any) => {
+        polls++; lastUniverseAiAlt = opts?.altTaskIds
+        if (failure) throw failure
+        return { url: '/ua.mp4' }
+      },
+    },
   }
   const source = readFileSync(new URL('../src/lib/jobTracking.ts', import.meta.url), 'utf8')
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
@@ -43,14 +51,14 @@ function harness() {
     localStorage: { getItem: () => token },
     window: { setInterval: (fn: any) => { tick = fn; return 1 }, clearInterval: () => {}, location: { pathname: '/video-edit' } },
     fetch: async (url: string, options: any) => {
-      if (options?.method === 'PATCH') { patches.push(JSON.parse(options.body)); return Response.json({ ok: true }) }
+      if (options?.method === 'PATCH') { patches.push(Object.assign(JSON.parse(options.body), { _url: String(url) })); return Response.json({ ok: true }) }
       if (url.includes('/claim/')) return Response.json({ claimed: true })
       if (url.includes('/refund')) { refunds++; return Response.json({ ok: true }) }
       lists++
       return Response.json({ jobs: visible ? [job] : [] })
     },
   })
-  return { api: exports, patches, get polls() { return polls }, get results() { return results }, get lists() { return lists }, get refunds() { return refunds },
+  return { api: exports, patches, get polls() { return polls }, get results() { return results }, get lists() { return lists }, get refunds() { return refunds }, get lastUniverseAiAlt() { return lastUniverseAiAlt },
     get failuresAdded() { return failuresAdded }, get failuresDismissed() { return failuresDismissed },
     setVisible: () => { visible = true }, setToken: (value: string | null) => { token = value },
     setFailure: (error: Error | null) => { failure = error },
@@ -107,4 +115,14 @@ test('job tidak ditemukan (404/TTL): failed, tidak notifikasi "Perlu diulang", t
   // Siklus berikutnya tidak boleh menambah notifikasi lagi.
   await h.api.resumePendingGenerationJobs()
   assert.equal(h.failuresAdded, 0)
+})
+
+test('resume ARKX Studio: alt_task_ids diteruskan dan PATCH memakai provider universeai', async () => {
+  const h = harness({ provider: 'universeai', job_id: 'ua-1', page: 'image-to-video', alt_task_ids: ['ua-alt'] })
+  h.setVisible()
+  h.setFailure(Object.assign(new Error('Generate ARKX Studio gagal di server model — saldo kembali.'), { name: 'UniverseAiJobFailed' }))
+  await h.api.resumePendingGenerationJobs()
+  assert.deepEqual(h.lastUniverseAiAlt, ['ua-alt'], 'ID alternatif satu submit harus diteruskan ke polling resume')
+  assert.equal(h.patches[0].status, 'failed')
+  assert.match(h.patches[0]._url, /\/universeai\/ua-1/, 'PATCH gagal terminal ARKX Studio tidak boleh jatuh ke provider nexabot')
 })
