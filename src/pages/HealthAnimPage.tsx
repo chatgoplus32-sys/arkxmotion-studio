@@ -686,6 +686,30 @@ const HealthAnimTool = () => {
       // 2/3 — submit + poll + simpan hasil, semuanya lewat relay ARKX Nxbot.
       const url = await runNexabotJobWithSessionFallback<string>(
         async (auth, via) => {
+          // Jalur orchestrator 4 session untuk kunci server: saldo yang sudah
+          // dipotong dipakai sebagai tiket (tanpa potong kedua).
+          if (auth.master && tiketPotong) {
+            const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
+            const url = await runOrchestratedNexabotJob({
+              token,
+              model: 't2v',
+              payload: {
+                mode: 't2v',
+                prompt: omniIdea.trim(),
+                ratio: omniAspectRatio === '9:16' ? 2 : 1,
+                resolution: 720,
+                duration: 15,
+              },
+              chargeUsageId: tiketPotong,
+              onEnqueued: (jobId) => {
+                tiketPotong = null
+                jobTerakhir = `orc-${jobId}`
+                setOmniStatus(`Masuk antrean server #${jobId}...`)
+              },
+              onProgress: (job) => setOmniStatus(`Antrean server: ${job.queueStatus}...`),
+            })
+            if (url) return url
+          }
           setOmniStatus(`Mengirim permintaan video ke ARKX Nxbot (${via})...`);
           const submit = await runWithNexabotThrottleRetry(
             () =>

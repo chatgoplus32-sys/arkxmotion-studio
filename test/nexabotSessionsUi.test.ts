@@ -40,6 +40,12 @@ test('Music Generator memakai helper orchestrator untuk jalur kunci server', () 
   assert.ok(source.includes('viaMaster'))
 })
 
+test('ARKX Animasi memakai helper orchestrator untuk jalur kunci server', () => {
+  const source = read('src/pages/HealthAnimPage.tsx')
+  assert.ok(source.includes('runOrchestratedNexabotJob'))
+  assert.ok(source.includes('auth.master'))
+})
+
 test('halaman member tidak merender ID session', () => {
   const source = read('src/pages/MyGenerationActivity.tsx')
   for (const forbidden of ['NEXABOT_SESSION', 'sessionId', 'session_id']) {
