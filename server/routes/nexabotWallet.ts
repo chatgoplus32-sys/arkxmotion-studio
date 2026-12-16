@@ -478,23 +478,51 @@ export function potongSaldoNexabotServer(
     }
   }
 
-  if (cost > 0) {
-    db.prepare('UPDATE nexabot_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(cost, walletUserId)
-  }
-  const insert = db.prepare('INSERT INTO nexabot_usage (user_id, model, cost, batch_id, status) VALUES (?, ?, ?, ?, ?)')
-    .run(walletUserId, model || '', cost, batchId || '', 'used')
-
-  const updated = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(walletUserId) as { balance: number }
-  return {
-    ok: true,
-    hasil: {
+  // Potong saldo dan catat usage dalam SATU transaksi: kalau insert gagal,
+  // saldo tidak boleh tetap berkurang tanpa baris usage yang bisa direfund.
+  const potong = db.transaction(() => {
+    if (cost > 0) {
+      db.prepare('UPDATE nexabot_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(cost, walletUserId)
+    }
+    const insert = db.prepare('INSERT INTO nexabot_usage (user_id, model, cost, batch_id, status) VALUES (?, ?, ?, ?, ?)')
+      .run(walletUserId, model || '', cost, batchId || '', 'used')
+    const updated = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(walletUserId) as { balance: number }
+    return {
       balance: updated.balance,
       deducted: cost,
       usageId: Number(insert.lastInsertRowid),
       unlimited: !!pkg,
       expiresAt: pkg?.expires_at || null,
-    },
-  }
+    }
+  })
+
+  return { ok: true, hasil: potong() }
+}
+
+/**
+ * Kembalikan saldo untuk satu usage milik orchestrator.
+ *
+ * Dipanggil HANYA saat submit pasti tidak membuat job (429/4xx/auth gagal).
+ * Tiket `consumed` berarti upstream sudah menerima job → tidak pernah direfund.
+ * Idempoten: baris usage hanya `used` sekali, jadi refund kedua no-op.
+ */
+export function refundChargeForJob(usageId: number): { ok: boolean } {
+  const refund = db.transaction(() => {
+    const usage = db.prepare("SELECT id, user_id, cost FROM nexabot_usage WHERE id = ? AND status = 'used'").get(usageId) as
+      | { id: number; user_id: number; cost: number }
+      | undefined
+    if (!usage) return { ok: false }
+    const ticket = db.prepare('SELECT state FROM nexabot_charge_ticket WHERE usage_id = ?').get(usageId) as { state: string } | undefined
+    if (ticket?.state === 'consumed') return { ok: false }
+    db.prepare("DELETE FROM nexabot_charge_ticket WHERE usage_id = ? AND state = 'reserved'").run(usageId)
+    const changed = db.prepare("UPDATE nexabot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usageId)
+    if (changed.changes === 0) return { ok: false }
+    if (usage.cost > 0) {
+      db.prepare('UPDATE nexabot_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(usage.cost, usage.user_id)
+    }
+    return { ok: true }
+  })
+  return refund()
 }
 
 router.post('/deduct', authenticateToken, (req: AuthRequest, res: Response) => {
@@ -566,15 +594,20 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
       })
     }
 
-    // Conditional update: dua panggilan bersamaan hanya satu yang berhasil
-    // mengkredit (pola ARKX Drghi).
-    const changed = db.prepare("UPDATE nexabot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
-    if (changed.changes === 0) return res.status(404).json({ error: 'Usage not found' })
-    // Usage dari paket Unlimited ber-cost 0 → tidak ada yang perlu dikembalikan,
-    // tapi tetap ditandai refunded supaya tidak dihitung sebagai generate sukses.
-    if (usage.cost > 0) {
-      db.prepare('UPDATE nexabot_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(usage.cost, walletUserId)
-    }
+    // Conditional update + kredit dalam satu transaksi: dua panggilan
+    // bersamaan hanya satu yang mengkredit (pola ARKX Drghi), dan status
+    // tidak pernah berubah tanpa saldo yang benar-benar kembali.
+    const refunded = db.transaction(() => {
+      const changed = db.prepare("UPDATE nexabot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
+      if (changed.changes === 0) return false
+      // Usage dari paket Unlimited ber-cost 0 → tidak ada yang perlu dikembalikan,
+      // tapi tetap ditandai refunded supaya tidak dihitung sebagai generate sukses.
+      if (usage.cost > 0) {
+        db.prepare('UPDATE nexabot_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(usage.cost, walletUserId)
+      }
+      return true
+    })()
+    if (!refunded) return res.status(404).json({ error: 'Usage not found' })
     logPaymentVerify({ source: 'nexabot-wallet', refTable: 'nexabot_usage', refId: usage.id, amount: usage.cost, action: 'client_refund' })
 
     const updated = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(walletUserId) as { balance: number }

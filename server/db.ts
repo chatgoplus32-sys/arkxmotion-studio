@@ -1321,6 +1321,10 @@ const kolomUsage = db.prepare('PRAGMA table_info(nexabot_upstream_usage)').all()
 if (!kolomUsage.some((c) => c.name === 'credential_source')) {
   db.exec("ALTER TABLE nexabot_upstream_usage ADD COLUMN credential_source TEXT NOT NULL DEFAULT ''")
 }
+// Session orchestrator yang menangani job (bukan kredensialnya) untuk laporan admin.
+if (!kolomUsage.some((c) => c.name === 'session_id')) {
+  db.exec('ALTER TABLE nexabot_upstream_usage ADD COLUMN session_id TEXT')
+}
 db.exec('CREATE INDEX IF NOT EXISTS idx_nxb_usage_source ON nexabot_upstream_usage(credential_source, created_at)')
 
 db.exec('CREATE INDEX IF NOT EXISTS idx_nxb_usage_user ON nexabot_upstream_usage(user_id, created_at)')

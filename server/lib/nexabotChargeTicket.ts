@@ -1,4 +1,5 @@
 import db from '../db.js'
+import { updateJob } from './nexabotGlobalQueue.js'
 
 /**
  * Tiket pembayaran untuk jalur kredensial server di relay ARKX Nxbot.
@@ -123,6 +124,47 @@ export function consumeChargeTicket(usageId: number, jobId: string | null): void
   } catch (error) {
     console.error('[nexabot-ticket] gagal menandai tiket terpakai:', error)
   }
+}
+
+/**
+ * Reservasi tiket untuk job orchestrator.
+ *
+ * Berbeda dari `reserveChargeTicket` (jalur relay lama): reservasi basi
+ * (> RESERVATION_TTL_MS) DILEPAS lalu dipasang ulang dengan `usage_id` yang
+ * sama, bukan ditolak. Pengguna tidak perlu generate ulang (dan tidak ada
+ * potongan baru) hanya karena satu job menunggu lebih lama dari TTL.
+ */
+export function reserveChargeForJob(userId: number, usageId: number, jobId: number): { ok: boolean; error?: string } {
+  const now = Date.now()
+  const result = db.transaction((): { ok: boolean; error?: string; cost?: number } => {
+    const usage = db.prepare(`
+      SELECT id, cost, status,
+             CAST((julianday('now') - julianday(created_at)) * 86400000 AS INTEGER) AS age_ms
+      FROM nexabot_usage WHERE id = ? AND user_id = ?
+    `).get(usageId, userId) as UsageRow | undefined
+    if (!usage) return { ok: false, error: 'Tiket pembayaran tidak ditemukan untuk akun ini.' }
+    if (usage.status !== 'used') return { ok: false, error: 'Tiket pembayaran sudah tidak berlaku (generate dibatalkan/direfund).' }
+    if (usage.age_ms > CHARGE_TICKET_TTL_MS) return { ok: false, error: 'Tiket pembayaran kedaluwarsa.' }
+
+    const tiket = db.prepare('SELECT state, updated_at FROM nexabot_charge_ticket WHERE usage_id = ?').get(usageId) as
+      | { state: string; updated_at: number }
+      | undefined
+    if (tiket?.state === 'consumed') return { ok: false, error: 'Tiket pembayaran ini sudah dipakai untuk job lain.' }
+    if (tiket && now - Number(tiket.updated_at) > RESERVATION_TTL_MS) {
+      db.prepare("DELETE FROM nexabot_charge_ticket WHERE usage_id = ? AND state = 'reserved'").run(usageId)
+    }
+    db.prepare(
+      `INSERT INTO nexabot_charge_ticket (usage_id, user_id, route, state, job_id, created_at, updated_at)
+       VALUES (?, ?, 'orchestrator', 'reserved', ?, ?, ?)
+       ON CONFLICT(usage_id) DO UPDATE SET
+         updated_at = excluded.updated_at, job_id = excluded.job_id, route = excluded.route`,
+    ).run(usageId, userId, String(jobId), now, now)
+    return { ok: true, cost: usage.cost }
+  })()
+
+  // Status job TIDAK diubah di sini: router yang memegang transisi status.
+  if (result.ok) updateJob(jobId, { creditsReserved: result.cost ?? 0 })
+  return { ok: result.ok, error: result.error }
 }
 
 /** Upstream jelas menolak sebelum membuat job (429/4xx): tiket boleh dipakai lagi. */

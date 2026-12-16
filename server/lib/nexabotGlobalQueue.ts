@@ -129,6 +129,21 @@ export function markState(jobId: number, status: QueueStatus, patch: Partial<Glo
   db.prepare(`UPDATE nexabot_global_job SET ${sets.join(', ')} WHERE id = ?`).run(...values)
 }
 
+/** Ubah kolom job tanpa menyentuh status antrean (dipakai reservasi wallet). */
+export function updateJob(jobId: number, patch: Partial<GlobalJob>): void {
+  const sets: string[] = []
+  const values: unknown[] = []
+  for (const [key, column] of Object.entries(PATCH_COLUMNS)) {
+    const value = (patch as any)[key]
+    if (value === undefined) continue
+    sets.push(`${column} = ?`)
+    values.push(value)
+  }
+  if (!sets.length) return
+  values.push(jobId)
+  db.prepare(`UPDATE nexabot_global_job SET ${sets.join(', ')} WHERE id = ?`).run(...values)
+}
+
 /** Batalkan hanya job milik user yang masih QUEUED. */
 export function cancelQueued(jobId: number, userId: number): boolean {
   const info = db.prepare(

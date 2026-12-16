@@ -106,13 +106,15 @@ export interface UpstreamUsageInput {
   bodyText: string
   /** Hasil resolusi relay; kalau tidak diberikan, diturunkan dari header. */
   credential?: ResolvedCredential | null
+  /** Session orchestrator yang menangani job (id saja, bukan kredensial). */
+  sessionId?: string | null
 }
 
 /**
  * Catat satu pemakaian upstream. Aman dipanggil kapan saja: kegagalan di sini
  * tidak pernah dilempar ke pemanggil.
  */
-export function recordUpstreamUsage({ req, route, statusCode, bodyText, credential }: UpstreamUsageInput): void {
+export function recordUpstreamUsage({ req, route, statusCode, bodyText, credential, sessionId }: UpstreamUsageInput): void {
   try {
     // Relay menyerahkan kredensial yang benar-benar dipakai (termasuk saat ia
     // menyuntikkan kunci induk). Fallback dari header tetap ada supaya pemanggil
@@ -139,8 +141,8 @@ export function recordUpstreamUsage({ req, route, statusCode, bodyText, credenti
 
     db.prepare(
       `INSERT INTO nexabot_upstream_usage
-         (user_id, route, credential_kind, credential_fingerprint, credential_source, status_code, cost_field, cost_value, evidence, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (user_id, route, credential_kind, credential_fingerprint, credential_source, status_code, cost_field, cost_value, evidence, created_at, session_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       walletUserId,
       route,
@@ -152,6 +154,7 @@ export function recordUpstreamUsage({ req, route, statusCode, bodyText, credenti
       biaya?.value ?? null,
       biaya?.evidence ?? null,
       Date.now(),
+      sessionId ?? null,
     )
   } catch (error) {
     console.error('[nexabot-upstream] gagal mencatat pemakaian:', error)
