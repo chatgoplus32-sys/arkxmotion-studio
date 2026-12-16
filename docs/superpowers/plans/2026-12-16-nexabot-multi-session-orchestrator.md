@@ -249,6 +249,19 @@ Typo pada Step 1 Task 6: `P AUSED` dibaca `PAUSED`. Gunakan `PAUSED` di test.
 
 ---
 
+## Langkah berikutnya (keputusan 4, batch gambar/voice)
+
+Halaman yang sudah pindah: Image to Video, Music Generator, ARKX Animasi, Voice Over, Edit Image (text-to-image).
+
+Adapter gambar perlu mendukung hasil **sinkron** (bukan hanya `job_id`):
+
+- `/api/generators/image` (cookie): `POST {prompt, refs, aspect, use_unlimited: true}` → respons berisi URL/id gambar.
+- `/api/v1/image` (API key): `POST {prompt, model, aspect|image_size, resolution, images:[...]}` → respons berisi URL gambar.
+- Kontrak `NexabotAdapter.submit` diperluas menjadi `{ providerJobId?: string; resultUrl?: string }`.
+- Router: bila `resultUrl` ada → unduh, `cleanVideoIfVideo`, `storeMedia`, lalu `COMPLETED` tanpa polling.
+- Halaman yang menunggu: Dracin, Travel Photo, Virtual Try-On, Upscaler (gambar); Clone Voice butuh multipart `/api/v1/voice/clone`.
+- TDD: test adapter (cookie tidak boleh ke endpoint API), test router untuk hasil sinkron, lalu migrasi halaman satu per satu.
+
 ## Self-review
 
 - Spec sections 1–6.12 tercakup Task 1–10: session manager (2), health (3), router/adapter (4,6), queue (5), concurrency (6), fair scheduling (6+5), wallet (7), UI (9), recovery (3,6,7), load test & rollout (10).
