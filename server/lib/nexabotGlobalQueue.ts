@@ -33,6 +33,13 @@ export interface GlobalJob {
 /** Batas per member (spec §6.8). */
 export const MEMBER_MAX_QUEUED = 10
 export const MEMBER_MAX_ACTIVE = 2
+
+/** Batas menunggu di antrean sebelum job digagalkan (default tetap 30 menit). */
+export const DEFAULT_QUEUE_MAX_WAIT_MINUTES = 30
+export function queueMaxWaitMs(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.NEXABOT_QUEUE_MAX_WAIT_MINUTES)
+  return (Number.isFinite(n) && n > 0 ? n : DEFAULT_QUEUE_MAX_WAIT_MINUTES) * 60_000
+}
 /**
  * Batas payload JSON (~10 MB). Media 6 MB setelah base64 masih muat, tapi
  * payload raksasa tidak boleh membengkakkan SQLite atau memori worker.

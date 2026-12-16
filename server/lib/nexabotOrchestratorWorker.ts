@@ -2,7 +2,7 @@
 // sedang berjalan. Seluruh loop hidup di balik NEXABOT_ORCHESTRATOR_ENABLED
 // (default mati) supaya relay lama tetap jadi jalur utama sampai diaktifkan.
 import db from '../db.js'
-import { markState, type GlobalJob } from './nexabotGlobalQueue.js'
+import { markState, queueMaxWaitMs, type GlobalJob } from './nexabotGlobalQueue.js'
 import { routeNextJob } from './nexabotMultiSessionRouter.js'
 import { runHealthChecks } from './nexabotSessionHealth.js'
 import { getSession, setHealth } from './nexabotSessionManager.js'
@@ -29,8 +29,7 @@ const SUBMITTING_STALE_MS = 10 * 60 * 1000
 const PROCESSING_MAX_AGE_MS = 45 * 60 * 1000
 /** Job ASSIGNED yang kehilangan worker-nya dipulihkan setelah ini. */
 const ASSIGNED_ORPHAN_MS = 5 * 60 * 1000
-/** Batas menunggu di antrean sebelum job digagalkan dan saldonya dikembalikan. */
-export const QUEUED_MAX_AGE_MS = 30 * 60 * 1000
+
 
 export async function dispatchTick(deps = { routeNextJob }): Promise<number> {
   if (!orchestratorEnabled()) return 0
@@ -104,13 +103,14 @@ export function recoverOrphanedJobs(now = Date.now()): number {
  * pesan jelas dan kembalikan saldo yang sudah dipotong halaman member.
  */
 export function expireStaleQueuedJobs(now = Date.now()): number {
+  const maxWaitMs = queueMaxWaitMs()
   const rows = db.prepare(
     `SELECT * FROM nexabot_global_job WHERE queue_status = 'QUEUED' AND created_at < ?`,
-  ).all(now - QUEUED_MAX_AGE_MS) as any[]
+  ).all(now - maxWaitMs) as any[]
   for (const row of rows) {
     if (row.charge_usage_id) refundChargeForJob(Number(row.charge_usage_id))
     markState(row.id, 'FAILED', {
-      errorMessage: 'Menunggu lebih dari 30 menit di antrean. Saldo sudah dikembalikan — silakan generate lagi.',
+      errorMessage: `Menunggu lebih dari ${Math.round(maxWaitMs / 60_000)} menit di antrean. Saldo sudah dikembalikan — silakan generate lagi.`,
     })
     notify(Number(row.user_id), 'Generate gagal', `Job #${row.id} menunggu terlalu lama di antrean. Saldo dikembalikan.`)
   }

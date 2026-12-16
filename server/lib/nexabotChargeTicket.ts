@@ -1,5 +1,5 @@
 import db from '../db.js'
-import { updateJob } from './nexabotGlobalQueue.js'
+import { queueMaxWaitMs, updateJob } from './nexabotGlobalQueue.js'
 
 /**
  * Tiket pembayaran untuk jalur kredensial server di relay ARKX Nxbot.
@@ -144,7 +144,11 @@ export function reserveChargeForJob(userId: number, usageId: number, jobId: numb
     `).get(usageId, userId) as UsageRow | undefined
     if (!usage) return { ok: false, error: 'Tiket pembayaran tidak ditemukan untuk akun ini.' }
     if (usage.status !== 'used') return { ok: false, error: 'Tiket pembayaran sudah tidak berlaku (generate dibatalkan/direfund).' }
-    if (usage.age_ms > CHARGE_TICKET_TTL_MS) return { ok: false, error: 'Tiket pembayaran kedaluwarsa.' }
+    // Tiket harus tetap sah selama job boleh menunggu di antrean (+ margin).
+    // Default tidak berubah: margin hanya dipakai bila batas antre dinaikkan.
+    const waitMs = queueMaxWaitMs()
+    const ttl = waitMs > CHARGE_TICKET_TTL_MS ? waitMs + 5 * 60_000 : CHARGE_TICKET_TTL_MS
+    if (usage.age_ms > ttl) return { ok: false, error: 'Tiket pembayaran kedaluwarsa.' }
 
     const tiket = db.prepare('SELECT state, updated_at FROM nexabot_charge_ticket WHERE usage_id = ?').get(usageId) as
       | { state: string; updated_at: number }

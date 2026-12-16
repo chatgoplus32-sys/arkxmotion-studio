@@ -130,6 +130,16 @@ test('member Unlimited tidak dipotong tapi job tetap diproses orchestrator', asy
   assert.equal(balance(), sebelum, 'tidak ada potongan setelah dispatch')
 })
 
+test('usage dari antrean panjang tetap bisa direservasi bila batas antre dinaikkan', () => {
+  const lama = db.prepare("INSERT INTO nexabot_usage (user_id, model, cost, status, created_at) VALUES (?, 'omni_flash', 150, 'used', datetime('now', '-31 minutes'))").run(USER)
+  assert.equal(reserveChargeForJob(USER, Number(lama.lastInsertRowid), 901).ok, false, 'default 30 menit menolak')
+
+  const lebihLama = db.prepare("INSERT INTO nexabot_usage (user_id, model, cost, status, created_at) VALUES (?, 'omni_flash', 150, 'used', datetime('now', '-60 minutes'))").run(USER)
+  process.env.NEXABOT_QUEUE_MAX_WAIT_MINUTES = '120'
+  assert.equal(reserveChargeForJob(USER, Number(lebihLama.lastInsertRowid), 902).ok, true, 'batas 120 menit mencakup antrean 60 menit')
+  delete process.env.NEXABOT_QUEUE_MAX_WAIT_MINUTES
+})
+
 test('pemakaian upstream menyimpan session dan fingerprint, bukan cookie', () => {
   const token = jwt.sign({ id: USER, email: 'member@test.local', role: 'user' }, process.env.JWT_SECRET!)
   recordUpstreamUsage({
