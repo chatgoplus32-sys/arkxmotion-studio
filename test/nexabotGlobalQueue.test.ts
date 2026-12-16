@@ -99,13 +99,13 @@ test('batas 10 job QUEUED per member', () => {
   assert.equal(queue.enqueue({ userId: 11, model: 'omni_flash', idempotencyKey: 'cap-y' }).created, true)
 })
 
-test('adil: member dengan antrean tersedikit dilayani lebih dulu', () => {
+test('FIFO: job tertua dilayani lebih dulu', () => {
   clearQueued()
   for (let i = 0; i < 5; i++) queue.enqueue({ userId: 20, model: 'omni_flash', idempotencyKey: `fair-a-${i}` })
   for (let i = 0; i < 2; i++) queue.enqueue({ userId: 21, model: 'omni_flash', idempotencyKey: `fair-b-${i}` })
   queue.enqueue({ userId: 22, model: 'omni_flash', idempotencyKey: 'fair-c-0' })
-  assert.equal(queue.claimNext()!.userId, 22, 'antrean 1 dilayani sebelum yang lebih panjang')
-  assert.equal(queue.claimNext()!.userId, 21, 'antrean 2 berikutnya')
+  assert.equal(queue.claimNext()!.userId, 20, 'job tertua (A) dilayani dulu')
+  assert.equal(queue.claimNext()!.userId, 20)
 })
 
 test('maksimal 2 job aktif per member saat klaim', () => {

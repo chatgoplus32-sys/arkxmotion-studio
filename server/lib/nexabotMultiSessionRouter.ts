@@ -20,7 +20,8 @@ import { consumeChargeTicket, reserveChargeForJob } from './nexabotChargeTicket.
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { potongSaldoNexabotServer, refundChargeForJob } from '../routes/nexabotWallet.js'
 
-const RR_SETTING = 'nexabot_session_rr_cursor'
+/** Pointer Round Robin: nomor pool (1..4) yang terakhir mendapat job. */
+const POOL_SETTING = 'last_assigned_pool'
 
 /**
  * Endpoint upstream untuk sebuah model, sesuai jenis auth session.
@@ -36,44 +37,48 @@ export function endpointForModel(model: string, authType: string): string {
   return isApiKey ? '/api/v1/api' : '/api/v1/generate'
 }
 
-function readCursor(): string {
-  const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(RR_SETTING) as { value: string } | undefined
-  return row?.value || ''
+function readPoolPointer(): number {
+  const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(POOL_SETTING) as { value: string } | undefined
+  const n = Number(row?.value)
+  return Number.isInteger(n) && n >= 1 && n <= 4 ? n : 0
 }
 
-function advanceCursor(sessionId: string): void {
+function advancePoolPointer(poolNumber: number): void {
   db.prepare(
     `INSERT INTO app_settings (key, value) VALUES (?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-  ).run(RR_SETTING, sessionId)
+  ).run(POOL_SETTING, String(poolNumber))
 }
 
 function availableSlots(session: SessionView, now = Date.now()): number {
   return Math.max(0, session.verifiedConcurrencyLimit - activeLockCount(session.id, now))
 }
 
-/** Session yang boleh menerima job, terurut: slot terbanyak lalu round-robin. */
+/**
+ * Session IDLE dalam urutan rotasi ketat 1→2→3→4→1, dimulai dari pool
+ * setelah `last_assigned_pool`. Pool yang penuh, dijeda, atau tidak sehat
+ * dilewati; pool lain tetap jalan.
+ */
 export function candidateSessions(model: string, now = Date.now()): SessionView[] {
-  const eligible = listSessions().filter((s) => {
-    if (!s.enabled || s.paused) return false
-    if (!['VALID', 'DEGRADED'].includes(s.healthStatus)) return false
+  const semua = listSessions()
+  const byId = new Map(semua.map((s) => [s.id, s]))
+  const order = semua.map((s) => s.id)
+  const pointer = readPoolPointer()
+  const hasil: SessionView[] = []
+  for (let step = 0; step < order.length; step++) {
+    // pointer 0 = belum pernah assign → mulai pool 1.
+    const idx = (pointer % order.length + step) % order.length
+    const session = byId.get(order[idx])
+    if (!session) continue
+    if (!session.enabled || session.paused) continue
+    if (!['VALID', 'DEGRADED'].includes(session.healthStatus)) continue
     // Endpoint yang menolak cookie tidak boleh dilayani session cookie, dst.
-    const kind = s.authenticationType === 'api_key' ? 'api_key' : 'cookie'
-    if (!credentialMayServe(kind, endpointForModel(model, s.authenticationType))) return false
-    return availableSlots(s, now) > 0
-  })
-  const cursor = readCursor()
-  const order = listSessions().map((s) => s.id)
-  const start = cursor ? (order.indexOf(cursor) + 1) % Math.max(order.length, 1) : 0
-  const rrRank = (id: string) => {
-    const i = order.indexOf(id)
-    return i < 0 ? order.length : (i - start + order.length) % order.length
+    const kind = session.authenticationType === 'api_key' ? 'api_key' : 'cookie'
+    if (!credentialMayServe(kind, endpointForModel(model, session.authenticationType))) continue
+    if (availableSlots(session, now) <= 0) continue
+    hasil.push(session)
   }
-  return eligible.sort((a, b) => {
-    const slots = availableSlots(b, now) - availableSlots(a, now)
-    if (slots !== 0) return slots
-    return rrRank(a.id) - rrRank(b.id)
-  })
+  return hasil
 }
 
 function safeErrorMessage(error: unknown): string {
@@ -160,7 +165,8 @@ export async function routeNextJob(): Promise<boolean> {
         })
       }
       markState(job.id, 'PROCESSING', { providerJobId, creditsCharged: charged })
-      advanceCursor(session.id)
+      const poolNumber = listSessions().map((s) => s.id).indexOf(session.id) + 1
+      if (poolNumber > 0) advancePoolPointer(poolNumber)
       return true
     } catch (error) {
       const err = error as NexabotAdapterError

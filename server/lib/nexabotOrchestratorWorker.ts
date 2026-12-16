@@ -187,7 +187,11 @@ export function startNexabotOrchestrator(): () => void {
   }, 2_000)
 
   const drainTimer = setInterval(() => {
-    void drainTick().catch((e) => console.error('[nexabot-orchestrator] drain:', e))
+    // Auto-rotate: begitu satu pool selesai, job tertua di antrean langsung
+    // dikirim ke pool yang baru kosong tanpa menunggu tick berikutnya.
+    void drainTick()
+      .then((finished) => (finished > 0 ? dispatchTick() : 0))
+      .catch((e) => console.error('[nexabot-orchestrator] drain:', e))
   }, 2_000)
 
   const healthTimer = setInterval(() => {

@@ -147,6 +147,60 @@ test('error tak terduga saat dispatch tidak meninggalkan job ASSIGNED dengan sal
   assert.equal(lock.lockForJob(jobId), null, 'lock dilepas')
 })
 
+test('round robin ketat 1→2→3→4, FIFO saat penuh, dan pool yang selesai langsung diisi', async () => {
+  freshState()
+  db.prepare("DELETE FROM app_settings WHERE key = 'last_assigned_pool'").run()
+  for (let i = 0; i < 10; i++) {
+    const userId = 101 + i
+    db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (?, ?, ?, ?, ?, 1)').run(userId, `rr${userId}@test.local`, 'x', `RR ${userId}`, 'user')
+    db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (?, 10000)').run(userId)
+    queue.enqueue({ userId, model: 'omni_flash', idempotencyKey: `rr-strict-${i}`, payload: { prompt: `rr-${i}` } })
+  }
+  respond = () => new Response('{"job_id":"up-rr"}', { status: 200 })
+
+  // 10 request bersamaan: 4 langsung diproses sesuai urutan pool 1..4.
+  for (let i = 0; i < 4; i++) assert.equal(await router.routeNextJob(), true)
+  assert.equal(await router.routeNextJob(), false, 'semua pool penuh → tetap di antrean, bukan ditolak')
+  const urutan = db.prepare(
+    "SELECT session_id FROM nexabot_global_job WHERE queue_status = 'PROCESSING' AND user_id BETWEEN 101 AND 110 ORDER BY id ASC",
+  ).all() as { session_id: string }[]
+  assert.deepEqual(urutan.map((r) => r.session_id), [...SESSION_IDS])
+
+  const selesaikan = (sessionId: string) => {
+    const job = db.prepare("SELECT id FROM nexabot_global_job WHERE session_id = ? AND queue_status = 'PROCESSING'").get(sessionId) as { id: number }
+    lock.releaseSessionLock(sessionId, lock.getSessionLock(sessionId)!.lockToken!)
+    queue.markState(job.id, 'COMPLETED')
+    return job.id
+  }
+
+  // Pool 2 selesai → job tertua (user 105) masuk Pool 2.
+  selesaikan(SESSION_IDS[1])
+  assert.equal(await router.routeNextJob(), true)
+  assert.equal(queue.listByUser(105)[0].sessionId, SESSION_IDS[1])
+
+  // Pool 4 selesai → job berikutnya (user 106) masuk Pool 4.
+  selesaikan(SESSION_IDS[3])
+  assert.equal(await router.routeNextJob(), true)
+  assert.equal(queue.listByUser(106)[0].sessionId, SESSION_IDS[3])
+
+  // Request baru saat pool 1 & 3 kosong (2 & 4 masih sibuk): pointer terakhir
+  // = 4, rotasi berikutnya pool 1.
+  selesaikan(SESSION_IDS[0])
+  selesaikan(SESSION_IDS[2])
+  db.prepare("UPDATE nexabot_global_job SET queue_status = 'CANCELLED' WHERE queue_status = 'QUEUED'").run()
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (200, ?, ?, ?, ?, 1)').run('rr200@test.local', 'x', 'RR 200', 'user')
+  db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (200, 10000)').run()
+  queue.enqueue({ userId: 200, model: 'omni_flash', idempotencyKey: 'rr-strict-new', payload: {} })
+  assert.equal(await router.routeNextJob(), true)
+  assert.equal(queue.listByUser(200)[0].sessionId, SESSION_IDS[0], 'mulai dari pool 1 sesuai pointer')
+
+  // Job yang sedang berjalan di pool 2 & 4 tidak terganggu.
+  assert.equal(queue.listByUser(105)[0].queueStatus, 'PROCESSING')
+  assert.equal(queue.listByUser(105)[0].sessionId, SESSION_IDS[1])
+  assert.equal(queue.listByUser(106)[0].queueStatus, 'PROCESSING')
+  assert.equal(queue.listByUser(106)[0].sessionId, SESSION_IDS[3])
+})
+
 test('lock stale bisa dipulihkan setelah lease habis', () => {
   freshState()
   const token = 'tok-stale'

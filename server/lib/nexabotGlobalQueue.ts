@@ -130,24 +130,18 @@ export function enqueue(input: {
 /** Ambil job QUEUED paling penting; atomik lewat UPDATE bersyarat. */
 export function claimNext(): GlobalJob | null {
   const claim = db.transaction((): GlobalJob | null => {
-    // Adil per member: yang punya antrean tersedikit dilayani lebih dulu.
-    // Member dengan 2 job aktif dilewati supaya satu orang tidak memonopoli
-    // keempat slot. Prioritas admin tetap di atas.
+    // FIFO: job tertua dilayani dulu (admin priority tetap di atas). Member
+    // dengan banyak job aktif dilewati supaya satu orang tidak memonopoli
+    // keempat pool; job mereka tetap menunggu, tidak dibuang.
     const row = db.prepare(
-      `WITH queued AS (
-         SELECT j.*,
-                (SELECT COUNT(*) FROM nexabot_global_job q
-                 WHERE q.user_id = j.user_id AND q.queue_status = 'QUEUED') AS member_queued
-         FROM nexabot_global_job j
-         WHERE j.queue_status = 'QUEUED'
-           AND j.user_id NOT IN (
-             SELECT user_id FROM nexabot_global_job
-             WHERE queue_status IN ('ASSIGNED', 'SUBMITTING', 'PROCESSING')
-             GROUP BY user_id HAVING COUNT(*) >= ?
-           )
-       )
-       SELECT * FROM queued
-       ORDER BY priority DESC, member_queued ASC, created_at ASC, id ASC
+      `SELECT * FROM nexabot_global_job
+       WHERE queue_status = 'QUEUED'
+         AND user_id NOT IN (
+           SELECT user_id FROM nexabot_global_job
+           WHERE queue_status IN ('ASSIGNED', 'SUBMITTING', 'PROCESSING')
+           GROUP BY user_id HAVING COUNT(*) >= ?
+         )
+       ORDER BY priority DESC, created_at ASC, id ASC
        LIMIT 1`,
     ).get(MEMBER_MAX_ACTIVE) as any
     if (!row) return null
