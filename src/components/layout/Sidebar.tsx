@@ -65,6 +65,7 @@ import {
   Film,
   Headphones,
   BookOpen,
+  Server,
 } from 'lucide-react'
 
 interface NavItem {
@@ -82,6 +83,7 @@ const mainNav: NavItem[] = [
   { label: 'Dashboard', desc: 'Ringkasan aktivitas & pintasan fitur', href: '/dashboard', icon: <LayoutDashboard className="h-4 w-4" /> },
   { label: 'Hasil Saya', desc: 'Semua hasil yang sudah kamu buat', href: '/hasil', icon: <Images className="h-4 w-4" /> },
   { label: 'Antrean Generate', desc: 'Proses pembuatan yang sedang berjalan', href: '/queue', icon: <ListOrdered className="h-4 w-4" /> },
+  { label: 'Aktivitas Generate', desc: 'Status job Nexabot kamu', href: '/my-generation-activity', icon: <Activity className="h-4 w-4" /> },
 ]
 
 const createNav: NavItem[] = [
@@ -267,6 +269,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
     { label: 'Activity Feed', href: '/admin/activity', icon: <History className="h-4 w-4" /> },
     { label: 'Credit Management', href: '/admin/credits', icon: <Coins className="h-4 w-4" /> },
     { label: 'Affiliate Admin', href: '/admin/affiliate', icon: <Share2 className="h-4 w-4" /> },
+    { label: 'Nexabot Sessions', href: '/admin/nexabot-sessions', icon: <Server className="h-4 w-4" /> },
     { label: 'System Settings', href: '/admin/settings', icon: <SlidersHorizontal className="h-4 w-4" /> },
     { label: 'System Health', href: '/admin/health', icon: <Activity className="h-4 w-4" /> },
     { label: 'Notifications', href: '/admin/notifications', icon: <Bell className="h-4 w-4" /> },

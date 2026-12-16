@@ -12,6 +12,8 @@ import {
 } from '../lib/nexabotSessionManager.js'
 import { probeSession } from '../lib/nexabotSessionHealth.js'
 import { orchestratorEnabled } from '../lib/nexabotOrchestratorWorker.js'
+import { getSessionLock } from '../lib/nexabotSessionLock.js'
+import db from '../db.js'
 
 const router = Router()
 router.use(authenticateToken, requireAdmin)
@@ -22,8 +24,31 @@ function isSessionId(id: string): boolean {
   return (SESSION_IDS as readonly string[]).includes(id)
 }
 
+/** Angka operasional per session untuk kartu admin (tanpa kredensial). */
+function sessionStats(sessionId: string, concurrencyLimit: number) {
+  const held = getSessionLock(sessionId)
+  const active = held?.leaseUntil && held.leaseUntil > Date.now() ? 1 : 0
+  const row = db.prepare(
+    `SELECT
+       SUM(CASE WHEN queue_status IN ('ASSIGNED','SUBMITTING','PROCESSING') THEN 1 ELSE 0 END) AS active,
+       SUM(CASE WHEN queue_status = 'COMPLETED' THEN 1 ELSE 0 END) AS completed,
+       SUM(CASE WHEN queue_status = 'FAILED' THEN 1 ELSE 0 END) AS failed
+     FROM nexabot_global_job WHERE session_id = ?`,
+  ).get(sessionId) as { active: number | null; completed: number | null; failed: number | null }
+  return {
+    availableSlots: Math.max(0, concurrencyLimit - active),
+    activeJobs: Number(row?.active || 0),
+    completedJobs: Number(row?.completed || 0),
+    failedJobs: Number(row?.failed || 0),
+  }
+}
+
 router.get('/', (_req, res: Response) => {
-  res.json({ sessions: listSessions(), orchestratorEnabled: orchestratorEnabled() })
+  const sessions = listSessions().map((session) => ({
+    ...session,
+    ...sessionStats(session.id, session.verifiedConcurrencyLimit),
+  }))
+  res.json({ sessions, orchestratorEnabled: orchestratorEnabled() })
 })
 
 router.post('/:id/:action', async (req: AuthRequest, res: Response) => {

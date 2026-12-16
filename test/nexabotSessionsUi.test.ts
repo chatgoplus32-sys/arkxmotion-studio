@@ -1,0 +1,41 @@
+// Task 9 — pemeriksaan sumber UI admin/member: tidak ada kredensial yang
+// dirender, route terdaftar, dan halaman member tidak menyebut session.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const root = path.join(__dirname, '..')
+const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8')
+
+test('halaman admin merender empat kartu dari SESSION_IDS dan enam aksi', () => {
+  const source = read('src/pages/AdminNexabotSessions.tsx')
+  assert.ok(source.includes('SESSION_IDS'))
+  assert.ok(source.includes('.map('), 'kartu dibuat dari daftar session')
+  for (const action of ['test', 'reauthenticate', 'enable', 'disable', 'pause', 'resume']) {
+    assert.ok(source.includes(`'${action}'`) || source.includes(`"${action}"`), `aksi ${action} harus ada`)
+  }
+})
+
+test('halaman admin tidak pernah merender kredensial', () => {
+  const source = read('src/pages/AdminNexabotSessions.tsx')
+  for (const forbidden of ['encrypted_credentials', 'cookie=', 'apiKey']) {
+    assert.ok(!source.includes(forbidden), `JSX tidak boleh memuat ${forbidden}`)
+  }
+})
+
+test('route admin dan member terdaftar, /queue tetap ada', () => {
+  const app = read('src/App.tsx')
+  assert.ok(app.includes('path="/admin/nexabot-sessions"'))
+  assert.ok(app.includes('path="/my-generation-activity"'))
+  assert.ok(app.includes('path="/queue"'))
+})
+
+test('halaman member tidak merender ID session', () => {
+  const source = read('src/pages/MyGenerationActivity.tsx')
+  for (const forbidden of ['NEXABOT_SESSION', 'sessionId', 'session_id']) {
+    assert.ok(!source.includes(forbidden), `halaman member tidak boleh memuat ${forbidden}`)
+  }
+})

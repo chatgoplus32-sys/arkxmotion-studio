@@ -131,6 +131,8 @@ const UpgradeProPage = lazyWithRetry(() => import('@/pages/UpgradePro'))
 const MetadataCleanerPage = lazyWithRetry(() => import('@/pages/MetadataCleaner'))
 const AdminNotificationsPage = lazyWithRetry(() => import('@/pages/AdminNotifications'))
 const QueuePage = lazyWithRetry(() => import('@/pages/Queue'))
+const MyGenerationActivityPage = lazyWithRetry(() => import('@/pages/MyGenerationActivity'))
+const AdminNexabotSessionsPage = lazyWithRetry(() => import('@/pages/AdminNexabotSessions'))
 const CreatePulseTopupPage = lazyWithRetry(() => import('@/pages/CreatePulseTopup'))
 const NexaBotTopupPage = lazyWithRetry(() => import('@/pages/NexaBotTopup'))
 const AddonAkunPage = lazyWithRetry(() => import('@/pages/AddonAkun'))
@@ -404,6 +406,7 @@ export default function App() {
                         <Route path="/dashboard" element={<DashboardPage />} />
                         <Route path="/hasil" element={<AssetsPage />} />
                         <Route path="/queue" element={<QueuePage />} />
+                        <Route path="/my-generation-activity" element={<MyGenerationActivityPage />} />
                         <Route path="/saldo" element={<SaldoLayananPage />} />
                         <Route path="/quick-start" element={<QuickStartPage />} />
                         <Route path="/command" element={<CommandPage />} />
@@ -486,6 +489,7 @@ export default function App() {
                         <Route path="/admin/activity" element={<AdminActivityPage />} />
                         <Route path="/admin/credits" element={<AdminCreditManagementPage />} />
                         <Route path="/admin/affiliate" element={<AdminAffiliatePage />} />
+                        <Route path="/admin/nexabot-sessions" element={<AdminNexabotSessionsPage />} />
                         <Route path="/admin/settings" element={<AdminSystemSettingsPage />} />
                         <Route path="/admin/health" element={<AdminSystemHealthPage />} />
                         <Route path="/admin/notifications" element={<AdminNotificationsPage />} />
