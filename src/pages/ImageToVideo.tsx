@@ -2218,6 +2218,7 @@ export default function ImageToVideoPage() {
           onLog: (msg, level) => addLog(msg, level as any, 'universeai'),
           onStatus: (text, pct) => setStatus((s) => ({ ...s, pct, text: `[ARKX Studio] ${text}` })),
         })
+        addLog(`[3/3] ✅ Video ARKX Studio selesai ✓`, 'success', 'universeai')
         setResults((prev) => prev.includes(videoUrl) ? prev : [videoUrl, ...prev])
         addResult({
           id: rid, url: videoUrl, prompt: prompt.trim() || '(no prompt)', date: new Date().toISOString(),

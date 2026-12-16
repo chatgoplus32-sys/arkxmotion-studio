@@ -176,6 +176,18 @@ test('parse submit/status klien', () => {
   if (kedaluwarsa.kind === 'failed') assert.equal(kedaluwarsa.code, 'OUTPUT_EXPIRED')
 })
 
+test('ImageToVideo: log selesai ARKX Studio dicatat sesudah poll berhasil', () => {
+  // Regresi nyata 16 Des 2026: generate selesai + notif terkirim, tetapi
+  // log panel berhenti di baris poll indeks terakhir karena cabang
+  // universeai tidak pernah mencatat baris selesai.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'pages', 'ImageToVideo.tsx'), 'utf8')
+  const branchIdx = src.indexOf("provider === 'universeai'")
+  const pollIdx = src.indexOf('pollUniverseAiStatus(taskId', branchIdx)
+  const doneIdx = src.indexOf('[3/3] ✅ Video ARKX Studio selesai', branchIdx)
+  assert.ok(branchIdx >= 0 && pollIdx > branchIdx, 'cabang universeai harus mem-poll status')
+  assert.ok(doneIdx > pollIdx, 'log selesai harus dicatat sesudah poll berhasil di cabang yang sama')
+})
+
 test('poll mencoba id alternatif saat id utama ditolak upstream', async () => {
   const calls: string[] = []
   const originalFetch = globalThis.fetch
