@@ -267,7 +267,7 @@ test('poll menahan banyak 400 belum terindeks tanpa spam log lalu berhasil', asy
   }
 })
 
-test('poll berhenti pada batas 90 untuk 400 selang-seling (tidak berputar tanpa akhir)', async () => {
+test('poll berhenti pada batas 180 untuk 400 selang-seling (tidak berputar tanpa akhir)', async () => {
   let calls = 0
   const originalFetch = globalThis.fetch
   globalThis.fetch = (async (input: any) => {
@@ -289,7 +289,7 @@ test('poll berhenti pada batas 90 untuk 400 selang-seling (tidak berputar tanpa 
       }),
       /Pemantauan ARKX Studio terputus/,
     )
-    assert.ok(calls >= 90 && calls <= 183, `rentetan 400 harus berhenti di anggaran total, calls=${calls}`)
+    assert.ok(calls >= 350 && calls <= 365, `rentetan 400 harus berhenti di anggaran indeks 180 (sekitar 359 panggilan berselang-seling), calls=${calls}`)
   } finally {
     globalThis.fetch = originalFetch
   }

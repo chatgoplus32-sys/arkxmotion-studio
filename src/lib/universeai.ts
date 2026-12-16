@@ -360,7 +360,14 @@ async function materializeOutputUrl(taskId: string, url: string): Promise<string
 export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollOptions = {}): Promise<{ url: string }> {
   const tunggu = opts.sleep ?? sleep
   const intervalMs = Math.max(3000, opts.intervalMs ?? UNIVERSEAI_POLL_INTERVAL_MS)
-  const maxTotalMs = opts.maxTotalMs ?? 30 * 60 * 1000
+  // Batas tunggu indeks upstream: lookup task di provider bisa blackout
+  // 4–22 menit pada task nyata (a8a73cf8: ±4 mnt; f71464e2: ±22 mnt;
+  // 82b20b92: ±19 mnt — anggaran lama 90×±10 dtk ≈17 mnt habis duluan
+  // sebelum task-nya sendiri selesai). 180×±10 dtk ≈31 mnt menutup
+  // blackout terburuk yang teramati dengan margin; default maxTotalMs
+  // dinaikkan ke 45 mnt agar jam dinding tidak memotong anggaran ini.
+  const TIDAK_TERINDEKS_MAKS = 180
+  const maxTotalMs = opts.maxTotalMs ?? 45 * 60 * 1000
   const maxAttempts = Math.ceil(maxTotalMs / intervalMs) + 1
   const started = Date.now()
   if (typeof window !== 'undefined') {
@@ -448,11 +455,11 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
         const bolehLog = notIndexedMiss === 1 || notIndexedMiss % 6 === 0
         if (bolehLog) {
           opts.onLog?.(
-            `Poll ARKX Studio: task belum terindeks upstream — menunggu indeksnya muncul (${notIndexedMiss}/90)`,
+            `Poll ARKX Studio: task belum terindeks upstream — menunggu indeksnya muncul (${notIndexedMiss}/${TIDAK_TERINDEKS_MAKS})`,
             'warn',
           )
         }
-        if (notIndexedMiss >= 90) break
+        if (notIndexedMiss >= TIDAK_TERINDEKS_MAKS) break
         // Jangan konsumsi attempt normal untuk penundaan indeks awal. Jeda
         // 10 detik cukup untuk lookup upstream yang belum konsisten, tanpa
         // membanjiri relay/UI.
@@ -469,7 +476,7 @@ export async function pollUniverseAiStatus(taskId: string, opts: UniverseAiPollO
     // Respons HTTP sukses menandai polling sudah melewati fase indeks awal.
     // notIndexedMiss TIDAK direset hanya karena satu respons sukses: 400
     // sesekali sesudahnya tetap memakai anggaran yang sama dan berhenti
-    // pada batas 90, bukan berputar sampai maxTotalMs habis.
+    // pada TIDAK_TERINDEKS_MAKS, bukan berputar sampai maxTotalMs habis.
     sudahPollingLancar = true
     keyMiss = 0
     transient = 0
