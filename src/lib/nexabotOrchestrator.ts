@@ -19,6 +19,16 @@ async function readJson(res: Response): Promise<any> {
   try { return await res.json() } catch { return null }
 }
 
+/** Error HTTP dengan status, supaya polling bisa bedakan sementara vs fatal. */
+export class OrchestratorHttpError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.name = 'OrchestratorHttpError'
+    this.status = status
+  }
+}
+
 /** Apakah server menjalankan orchestrator multi-session? */
 export async function fetchOrchestratorCapability(signal?: AbortSignal): Promise<boolean> {
   try {
@@ -51,9 +61,16 @@ export async function enqueueOrchestratorJob(
 }
 
 export async function getOrchestratorJob(token: string, jobId: number): Promise<OrchestratorJobView> {
-  const res = await fetch(`/api/nexabot/activity/${jobId}`, { headers: { Authorization: `Bearer ${token}` } })
+  let res: Response
+  try {
+    res = await fetch(`/api/nexabot/activity/${jobId}`, { headers: { Authorization: `Bearer ${token}` } })
+  } catch {
+    throw new OrchestratorHttpError('Tidak bisa terhubung ke server', 0)
+  }
   const data = await readJson(res)
-  if (!res.ok || !data?.job) throw new Error(data?.error || `Gagal memuat job (HTTP ${res.status})`)
+  if (!res.ok || !data?.job) {
+    throw new OrchestratorHttpError(data?.error || `Gagal memuat job (HTTP ${res.status})`, res.status)
+  }
   return data.job as OrchestratorJobView
 }
 
@@ -64,9 +81,22 @@ export async function waitForOrchestratorJob(
   opts: { intervalMs?: number; onProgress?: (job: OrchestratorJobView) => void; signal?: AbortSignal } = {},
 ): Promise<string> {
   const interval = Math.max(1, opts.intervalMs ?? 3000)
+  let transientFailures = 0
   for (;;) {
     if (opts.signal?.aborted) throw new DOMException('Dibatalkan', 'AbortError')
-    const job = await getOrchestratorJob(token, jobId)
+    let job: OrchestratorJobView
+    try {
+      job = await getOrchestratorJob(token, jobId)
+      transientFailures = 0
+    } catch (error) {
+      const status = (error as { status?: number })?.status
+      // 502/503/504/timeout biasa terjadi saat server restart deploy. Job di
+      // server tetap jalan, jadi tunggu dengan backoff, bukan menyerah.
+      const transient = status === 0 || status === 429 || (typeof status === 'number' && status >= 500)
+      if (!transient || ++transientFailures > 120) throw error
+      await new Promise((resolve) => setTimeout(resolve, Math.min(interval * transientFailures, 15_000)))
+      continue
+    }
     opts.onProgress?.(job)
     if (job.queueStatus === 'COMPLETED') {
       if (!job.resultUrl) throw new Error('Job selesai tanpa URL hasil')

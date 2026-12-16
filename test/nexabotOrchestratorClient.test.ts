@@ -62,6 +62,18 @@ test('menunggu job: polling sampai COMPLETED lalu mengembalikan resultUrl', asyn
   assert.ok(progress.includes('PROCESSING'))
 })
 
+test('502 saat polling ditunggu, bukan menggagalkan job', async () => {
+  let attempt = 0
+  responder = () => {
+    attempt++
+    if (attempt <= 2) return new Response('<html>bad gateway</html>', { status: 502 })
+    return json({ job: { id: 5, model: 'omni_flash', queueStatus: 'COMPLETED', resultUrl: 'https://cdn.example/a.mp4', errorMessage: '', createdAt: 1 } })
+  }
+  const url = await client.waitForOrchestratorJob('tok', 5, { intervalMs: 1 })
+  assert.equal(url, 'https://cdn.example/a.mp4')
+  assert.equal(attempt, 3)
+})
+
 test('job FAILED melempar pesan server', async () => {
   responder = () => json({ job: { id: 8, model: 'omni_flash', queueStatus: 'FAILED', resultUrl: '', errorMessage: 'saldo tidak cukup', createdAt: 1 } })
   await assert.rejects(() => client.waitForOrchestratorJob('tok', 8, { intervalMs: 1 }), /saldo tidak cukup/)

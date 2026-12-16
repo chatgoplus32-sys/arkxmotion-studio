@@ -190,11 +190,16 @@ export async function routeNextJob(): Promise<boolean> {
         markState(job.id, 'FAILED', { errorMessage: safeErrorMessage(error) })
         return false
       }
-      if (!err || !err.status) {
-        // Error tak terduga (bug lokal/DB): pastikan tidak ada job ASSIGNED
-        // dengan saldo terpotong. Submit tidak pernah berjalan.
+      if (!err || err.name !== 'NexabotAdapterError') {
+        // Error lokal (bug/DB): submit tidak pernah berjalan → refund aman.
         if (usageId) refundChargeForJob(usageId)
         markState(job.id, 'FAILED', { errorMessage: safeErrorMessage(error) })
+        return false
+      }
+      if (err.status === 0) {
+        // Koneksi putus/timeout saat submit: request bisa saja sudah diterima
+        // upstream. Jangan refund diam-diam; biarkan tiket untuk rekonsiliasi.
+        markState(job.id, 'FAILED', { errorMessage: 'Koneksi ke upstream hilang saat submit — status belum pasti, periksa sebelum refund' })
         return false
       }
       // Timeout/5xx ambigu: request bisa saja sudah diterima upstream. Jangan

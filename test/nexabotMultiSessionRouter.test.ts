@@ -106,14 +106,21 @@ test('submit sukses mencatat provider job id, payload, dan memegang lock', async
 })
 
 test('poll timeout tidak pernah memindahkan job yang sudah PROCESSING', async () => {
+  freshState()
   const before = queue.listByUser(4)[0]
   respond = () => { throw new DOMException('timeout', 'TimeoutError') }
-  queue.enqueue({ userId: 5, model: 'omni_flash', idempotencyKey: 'route-after', payload: { prompt: 'd' } })
+  const { jobId } = queue.enqueue({ userId: 5, model: 'omni_flash', idempotencyKey: 'route-after', payload: { prompt: 'd' } })
   await router.routeNextJob().catch(() => false)
   const after = queue.getJob(before.id)!
   assert.equal(after.sessionId, before.sessionId)
   assert.equal(after.queueStatus, 'PROCESSING')
   assert.equal(after.providerJobId, 'up-9')
+
+  // Timeout submit = status upstream ambigu: job gagal terlihat, tapi tiket
+  // TIDAK direfund diam-diam (butuh rekonsiliasi admin).
+  assert.equal(queue.getJob(jobId)!.queueStatus, 'FAILED')
+  const usage = db.prepare('SELECT status FROM nexabot_usage WHERE user_id = 5 ORDER BY id DESC LIMIT 1').get() as any
+  assert.equal(usage.status, 'used')
 })
 
 test('lock yang dipegang submit in-flight tidak bisa dicuri', async () => {

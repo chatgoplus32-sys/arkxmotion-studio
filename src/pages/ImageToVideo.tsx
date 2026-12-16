@@ -3283,9 +3283,14 @@ export default function ImageToVideoPage() {
                 nbChargeRef.current = null
                 addLog(`[2/3] 🧵 Masuk antrean server job #${enqueued.jobId} — menunggu session...`, 'info', 'nexabot')
                 setStatus((s) => ({ ...s, text: 'Menunggu session ARKX Nxbot...', pct: 18 }))
+                let statusTerakhir = ''
                 return await waitForOrchestratorJob(authToken, enqueued.jobId, {
                   onProgress: (job) => {
-                    addLog(`🧵 Antrean server: ${job.queueStatus}`, 'debug', 'nexabot')
+                    // Log hanya saat status berubah, bukan tiap 3 detik.
+                    if (job.queueStatus !== statusTerakhir) {
+                      statusTerakhir = job.queueStatus
+                      addLog(`🧵 Antrean server: ${job.queueStatus}`, 'debug', 'nexabot')
+                    }
                     setStatus((s) => ({ ...s, text: `Antrean server: ${job.queueStatus}...`, pct: Math.min((s.pct || 15) + 2, 85) }))
                   },
                 })
