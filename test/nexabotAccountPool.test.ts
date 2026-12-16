@@ -542,3 +542,22 @@ test('cookie sesi yang dikirim browser tapi milik pool: lane pool + wajib tiket'
   )
   assert.equal(baris[0].credential_source, 'master')
 })
+
+// ── Kredensial duplikat antar-slot (terakhir: mengubah state akun utama) ────
+
+test('akun tambahan berkredensial sama dengan akun utama tidak jadi lane ganda', async () => {
+  // Sesi yang sama tersimpan di slot lama DAN akun tambahan (kasus nyata di
+  // produksi: akun utama dan satu akun tambahan terbukti akun yang sama).
+  // Tanpa penggabungan, keduanya dihitung dua lane padahal kredensialnya satu —
+  // reservasi lane berbasis id akun, jadi dua submit bersamaan bisa memilih
+  // dua entri untuk kredensial yang sama.
+  const duplikat = await tambahAkun({ label: 'Duplikat Utama', apiKey: MASTER, cookie: 'session=pool-duplikat-777; x=1' })
+  assert.equal(duplikat.status, 200, JSON.stringify(duplikat.json))
+
+  const daftar = await daftarAkun()
+  const akun = daftar.json.accounts as any[]
+  assert.equal(akun.length, 3, 'kredensial duplikat digabung ke entri pertama, bukan entri baru (tetap utama + A + B)')
+  assert.equal(akun.some((x) => x.label === 'Duplikat Utama'), false)
+  const utama = akun.find((x) => x.id === 'utama')
+  assert.equal(utama.has_cookie, true, 'cookie dari entri duplikat digabung ke akun utama')
+})

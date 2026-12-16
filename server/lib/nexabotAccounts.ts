@@ -177,7 +177,34 @@ export function serverAccounts(): ServerAccount[] {
       legacy: false,
     })
   }
-  return hasil
+
+  // Kredensial yang sama tidak boleh muncul sebagai dua akun. Kasus nyatanya:
+  // sesi yang sama tersimpan di slot lama (akun utama) DAN sebagai akun
+  // tambahan. Tanpa penggabungan ini keduanya tampak seperti dua lane —
+  // reservasi lane di relay berbasis id akun, jadi dua submit bersamaan bisa
+  // memilih dua entri untuk kredensial yang sama dan berebut satu akun
+  // upstream. Entri duplikat digabung ke entri pertama (kredensial yang belum
+  // dimiliki diambil alih), sisanya dibuang.
+  const perKredensial = new Map<string, ServerAccount>()
+  const unik: ServerAccount[] = []
+  for (const akun of hasil) {
+    const jejak = [
+      akun.cookie ? `cookie:${akun.cookie}` : null,
+      akun.apiKey ? `key:${akun.apiKey}` : null,
+    ].filter((x): x is string => !!x)
+    const sudah = jejak.map((j) => perKredensial.get(j)).find(Boolean)
+    if (!sudah) {
+      unik.push(akun)
+      for (const j of jejak) perKredensial.set(j, akun)
+      continue
+    }
+    sudah.cookie = sudah.cookie || akun.cookie
+    sudah.apiKey = sudah.apiKey || akun.apiKey
+    for (const j of jejak) {
+      if (!perKredensial.has(j)) perKredensial.set(j, sudah)
+    }
+  }
+  return unik
 }
 
 export function serverAccountById(id: string): ServerAccount | null {
