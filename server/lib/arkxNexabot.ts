@@ -703,6 +703,8 @@ export async function submitNexabotFeature(
   let sawBusy = false
   let sawAuthReject = false
   let sawUnsupported = false
+  let sawStockEmpty = false
+  let rejected: { error: string } | null = null
 
   for (const candidate of list) {
     const request = requestFor(candidate, validated)
@@ -752,8 +754,13 @@ export async function submitNexabotFeature(
       try { data = JSON.parse(text) } catch { /* body bukan JSON */ }
       // Stok kredit/kuota akun ini habis → sebut jelas di log (bukan hanya
       // error upstream mentah). 429 tetap dianggap sibuk, bukan stok kosong.
+      // Akun yang kosong TIDAK boleh menggagalkan submit: lanjut ke kandidat
+      // berikutnya (kasus nyata batch Drama Cina 8, 16 Des 2026 — scene
+      // 4–6 gagal di akun 402 padahal akun unlimited lain tersedia).
       if (response.status === 402 || (response.status !== 429 && isNexabotStockEmptyText(text))) {
         logNexabotKreditKosong(candidate.account.label, `${response.status} ${text}`)
+        sawStockEmpty = true
+        continue
       }
       if (response.status >= 200 && response.status < 300 && data?.ok !== false) {
         const parsed = parseSubmitSuccess(request.kind, data, candidate)
@@ -780,24 +787,34 @@ export async function submitNexabotFeature(
         sawAuthReject = true
         continue
       }
-      // Sisa 4xx / ok:false eksplisit = penolakan pasti sebelum job dibuat.
-      return {
-        ok: false,
-        status: 502,
-        code: 'GENERATE_REJECTED',
+      // Sisa 4xx / ok:false eksplisit = penolakan pasti sebelum job dibuat
+      // UNTUK akun ini. Coba kandidat lain dulu — penolakan bisa spesifik
+      // akun/jalur (mode, kuota, cooldown terselubung); hanya bila semua
+      // kandidat menolak, vonisnya penolakan generate di bawah.
+      rejected = {
         error: safeUpstreamMessage(data, 'Generate ARKX Nxbot ditolak mesin render. Saldo direfund.'),
       }
+      continue
     } finally {
       slot.release()
     }
   }
 
+  if (rejected) {
+    return { ok: false, status: 502, code: 'GENERATE_REJECTED', error: rejected.error }
+  }
   if (sawBusy) {
     logNexabotSemuaSibuk(list.length)
     return {
       ok: false, status: 429, code: 'MODEL_BUSY',
       error: 'Semua jalur ARKX Nxbot sedang menjalankan generate lain. Saldo direfund; coba lagi sebentar lagi.',
       retryAfterSeconds: lastBusyRetry,
+    }
+  }
+  if (sawStockEmpty) {
+    return {
+      ok: false, status: 503, code: 'MODEL_UNAVAILABLE',
+      error: 'Semua akun ARKX Nxbot server kehabisan kredit — admin perlu top up akun. Saldo direfund.',
     }
   }
   if (opts.cookieOnly && sawAuthReject) {

@@ -599,6 +599,65 @@ test('bulk session-cookie only: akun API-key saja TIDAK dipakai sebagai fallback
   }
 })
 
+test('submit sesi: akun kredit kosong (402) dilewati ke akun berikutnya, bukan gagal total', async () => {
+  // Regresi nyata batch Drama Cina 8 (16 Des 2026): scene 4–6 ditolak di
+  // akun pertama yang kreditnya kosong padahal akun unlimited lain sehat —
+  // pesan aslinya pun tertutup jadi "ditolak mesin render" generik.
+  const kunciDikunci = ['nexabot_master_api_key', 'nexabot_master_cookie', 'nexabot_master_accounts'] as const
+  const simpanan = kunciDikunci.map((k) => db.prepare('SELECT value FROM app_settings WHERE key = ?').get(k) as { value: string } | undefined)
+  const pasangAkun = (semua: Array<{ id: string; cookie: string }>) => {
+    db.prepare(`DELETE FROM app_settings WHERE key IN (${kunciDikunci.map(() => '?').join(', ')})`).run(...kunciDikunci)
+    db.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('nexabot_master_accounts', ?, CURRENT_TIMESTAMP)")
+      .run(JSON.stringify(semua.map((a) => ({ id: a.id, label: a.id, cookie: a.cookie }))))
+  }
+  const akunKosong = { id: 'acc-kosong', cookie: 'session=kosong-123; cf_clearance=abc' }
+  const akunSehat = { id: 'acc-sehat', cookie: 'session=sehat-456; cf_clearance=def' }
+  let mode: 'semua402' | 'jatuhKeSehat' = 'semua402'
+  const seenCookies: string[] = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const cookie = new Headers(init?.headers).get('cookie') || ''
+    seenCookies.push(cookie)
+    if (cookie.includes('session=kosong') || mode === 'semua402') {
+      return new Response(JSON.stringify({ ok: false, error: 'Kredit tidak cukup. Silakan top up dulu.' }), {
+        status: 402, headers: { 'Content-Type': 'application/json' },
+      })
+    }
+    return new Response(JSON.stringify({ ok: true, job_id: 'job-fallback-1', status: 'processing' }), {
+      status: 202, headers: { 'Content-Type': 'application/json' },
+    })
+  }) as typeof fetch
+  try {
+    // Fase 1: semua akun 402 → gagal jujur menyebut kredit habis (bukan
+    // "ditolak mesin render"), tanpa menyentuh akun lain secara membabi buta.
+    pasangAkun([akunKosong, akunSehat])
+    const semuaHabis = await submitNexabotOmniSession({ mode: 'i2v', prompt: 'tes', ratio: 2, resolution: 720, duration: 5, aspect_ratio: '9:16', media: ['https://x.test/a.jpg'] } as any)
+    assert.equal(semuaHabis.ok, false)
+    if (!semuaHabis.ok) {
+      assert.equal(semuaHabis.code, 'MODEL_UNAVAILABLE')
+      assert.match(semuaHabis.error, /kehabisan kredit/)
+    }
+    assert.ok(seenCookies.length >= 2, 'kedua akun harus dicoba sebelum menyerah')
+
+    // Fase 2: akun pertama 402, akun kedua sehat → submit berhasil di akun kedua.
+    mode = 'jatuhKeSehat'
+    seenCookies.length = 0
+    const berhasil = await submitNexabotOmniSession({ mode: 'i2v', prompt: 'tes', ratio: 2, resolution: 720, duration: 5, aspect_ratio: '9:16', media: ['https://x.test/a.jpg'] } as any)
+    assert.equal(berhasil.ok, true)
+    if (berhasil.ok) {
+      assert.equal(berhasil.upstreamTaskId, 'job-fallback-1')
+      assert.equal(berhasil.accountId, 'acc-sehat')
+    }
+    assert.ok(seenCookies[0]?.includes('session=kosong'), `akun kosong dicoba dulu, teramati: ${seenCookies[0]}`)
+    assert.ok(seenCookies.some((c) => c.includes('session=sehat')), 'akun sehat dicoba sesudah 402')
+  } finally {
+    globalThis.fetch = originalFetch
+    db.prepare(`DELETE FROM app_settings WHERE key IN (${kunciDikunci.map(() => '?').join(', ')})`).run(...kunciDikunci)
+    const kembalikan = db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)")
+    kunciDikunci.forEach((k, i) => { if (simpanan[i]) kembalikan.run(k, simpanan[i]!.value) })
+  }
+})
+
 test('jedaPollBulkBerikutnya: cepat di awal, lalu kembali ke jeda dasar', () => {
   assert.equal(jedaPollBulkBerikutnya(0), 5_000)
   assert.equal(jedaPollBulkBerikutnya(44_000), 5_000)
