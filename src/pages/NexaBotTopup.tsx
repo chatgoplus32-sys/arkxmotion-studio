@@ -10,6 +10,7 @@ import {
   fetchNexabotWallet,
   nexabotPackageName,
   nexabotRemainingLabel,
+  nexabotUnlimitedSuccessRemark,
   isBoosterPackage,
   NEXABOT_BOOSTER_COMING_SOON,
   NEXABOT_BOOSTER_COMING_SOON_NOTE,
@@ -445,6 +446,28 @@ export default function NexaBotTopupPage() {
                 />
               )}
             </>
+          )}
+          {lunas && mode === 'package' && (
+            <div className="mx-auto mb-2 max-w-md rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-4 text-center">
+              {nexabotUnlimitedSuccessRemark(submitted?.days || pkg.days, isBoosterPackage(submitted?.package_slug || pkg.slug)).map((line, i) => (
+                <div
+                  key={i}
+                  className={
+                    i === 1
+                      ? 'text-base font-bold tracking-wide text-emerald-500'
+                      : line.startsWith('♾️')
+                        ? 'mt-2 text-sm font-semibold'
+                        : line.startsWith('⚠️')
+                          ? 'mt-2 text-xs leading-relaxed text-amber-500'
+                          : line.startsWith('Terima kasih')
+                            ? 'mt-2 text-sm font-medium'
+                            : 'text-emerald-500/60'
+                  }
+                >
+                  {line || ' '}
+                </div>
+              ))}
+            </div>
           )}
           <div className="text-center py-4">
             <div className="text-lg font-medium mb-1">
