@@ -172,3 +172,15 @@ test('dracin: judul, konsep, dan tokoh buatan sendiri bisa diketik pengguna', ()
   assert.ok(PAGE.includes('Buat 10 rekomendasi dari ide saya'), 'tombol rekomendasi dari ide sendiri tidak ditemukan')
   assert.ok(PAGE.includes('Ketuk kartu ini untuk memilih cerita'), 'kartu rekomendasi harus bisa diklik utuh')
 })
+
+// 11. Judul otomatis dari Gemini: satu klik mengisi form judul sendiri
+// (judul Cina + Indonesia), konsep/latar hanya mengisi bila kosong.
+test('dracin: tombol judul otomatis Gemini mengisi form judul sendiri', () => {
+  assert.ok(PAGE.includes('Judul otomatis dari Gemini'), 'tombol judul otomatis tidak ditemukan')
+  assert.ok(PAGE.includes('buatJudulOtomatisDracin'), 'handler judul otomatis tidak ditemukan')
+  assert.ok(DRACIN_FN.includes('promptJudulOtomatisDracin('), 'builder prompt judul otomatis tidak dipakai handler')
+  assert.ok(DRACIN_FN.includes('SKEMA_JUDUL_DRACIN'), 'skema judul otomatis tidak dipakai handler')
+  assert.ok(DRACIN_FN.includes('setJudulSendiri(judul)'), 'judul hasil Gemini tidak mengisi form judul')
+  assert.ok(DRACIN_FN.includes('if (sinopsis && !konsepSendiri.trim()) setKonsepSendiri(sinopsis)'), 'konsep ketikan sendiri tidak boleh ditimpa judul otomatis')
+  assert.ok(LIB.includes('export function promptJudulOtomatisDracin'), 'builder prompt judul otomatis tidak ada di dracinBaru')
+})

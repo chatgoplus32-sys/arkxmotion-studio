@@ -38,6 +38,7 @@ import {
   bangunSceneDracin,
   normalisasiCastDracin,
   promptIdeCeritaDracin,
+  promptJudulOtomatisDracin,
   promptTokohDracin,
   promptRencanaDracin,
   promptSceneDracin,
@@ -258,6 +259,17 @@ export default function DracinPage() {
     },
     required: ['stories'],
   };
+  const SKEMA_JUDUL_DRACIN = {
+    type: Type.OBJECT,
+    properties: {
+      title_zh: { type: Type.STRING },
+      title: { type: Type.STRING },
+      genre: { type: Type.STRING },
+      setting_en: { type: Type.STRING },
+      synopsis: { type: Type.STRING },
+    },
+    required: ['title_zh', 'title', 'genre', 'setting_en', 'synopsis'],
+  };
   const SKEMA_TOKOH_DRACIN = {
     type: Type.OBJECT,
     properties: {
@@ -445,6 +457,44 @@ export default function DracinPage() {
       settingEn: latarSendiri.trim() || 'modern-day Indonesia, present day',
       sinopsis,
     });
+  };
+
+  // Judul otomatis dari Gemini: satu pasang judul (Cina + Indonesia) yang
+  // mengisi form cerita sendiri — benihnya konsep/latar/judul yang sedang
+  // diketik pengguna bila ada. Hasilnya tetap bisa diedit sebelum dipakai;
+  // sinopsis hanya mengisi konsep bila kosong (ketikan sendiri tidak ditimpa).
+  const buatJudulOtomatisDracin = async () => {
+    if (loadingDracin) return;
+    setAppError('');
+    if (!cekKunciDracin()) return;
+    setLoadingDracin(true);
+    setDracinStatus('Membuat judul otomatis dari Gemini…');
+    try {
+      const parsed = await callGeminiAPI(
+        promptJudulOtomatisDracin({
+          judul: judulSendiri.trim(),
+          judulCina: judulCinaSendiri.trim(),
+          konsep: konsepSendiri.trim(),
+          latar: latarSendiri.trim(),
+        }),
+        'Kamu penulis judul drama mikro Cina. Output JSON sesuai skema.',
+        SKEMA_JUDUL_DRACIN,
+      );
+      const judul = String(parsed?.title || '').trim();
+      const judulZh = String(parsed?.title_zh || '').trim();
+      if (!judul) throw new Error('Gemini tidak mengembalikan judul. Coba lagi.');
+      setJudulSendiri(judul);
+      if (judulZh) setJudulCinaSendiri(judulZh);
+      const sinopsis = String(parsed?.synopsis || '').trim();
+      if (sinopsis && !konsepSendiri.trim()) setKonsepSendiri(sinopsis);
+      const setting = String(parsed?.setting_en || '').trim();
+      if (setting && !latarSendiri.trim()) setLatarSendiri(setting);
+    } catch (e) {
+      handleApiError(e, 'Gagal membuat judul otomatis Dracin.');
+    } finally {
+      setLoadingDracin(false);
+      setDracinStatus('');
+    }
   };
 
   // Tambah tokoh ketikan sendiri (maks 3). Penampilan/outfit awal dibuat
@@ -1093,7 +1143,14 @@ export default function DracinPage() {
                 </div>
                 <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Konsep / sinopsis saya (Bahasa Indonesia)</span><textarea value={konsepSendiri} onChange={e => setKonsepSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} rows={3} placeholder="Tulis konsep drama Cina versi Indonesia Anda: siapa tokohnya, konfliknya, dan akhir ceritanya. Narasi dan dialognya Bahasa Indonesia." className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground resize-y" /></label>
                 <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Latar (EN, opsional)</span><input type="text" value={latarSendiri} onChange={e => setLatarSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} placeholder="Kosongkan untuk modern-day Indonesia, present day" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
-                <button type="button" onClick={pakaiKonsepSendiriDracin} disabled={!judulSendiri.trim() || !konsepSendiri.trim() || loadingDracin || loadingOmniBatch} className="inline-flex touch-manipulation items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-sm font-bold px-4 py-2.5">Pakai judul &amp; konsep saya</button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={buatJudulOtomatisDracin} disabled={loadingDracin || loadingOmniBatch} className="inline-flex touch-manipulation items-center gap-2 rounded-xl border border-indigo-200 bg-card hover:bg-primary/10 disabled:bg-secondary disabled:text-muted-foreground text-indigo-700 text-sm font-bold px-4 py-2.5">
+                    {loadingDracin ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                    Judul otomatis dari Gemini
+                  </button>
+                  <button type="button" onClick={pakaiKonsepSendiriDracin} disabled={!judulSendiri.trim() || !konsepSendiri.trim() || loadingDracin || loadingOmniBatch} className="inline-flex touch-manipulation items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-sm font-bold px-4 py-2.5">Pakai judul &amp; konsep saya</button>
+                </div>
+                <p className="text-[11px] text-muted-foreground">Belum ada judul? Klik “Judul otomatis dari Gemini” — judul, konsep, dan latar terisi dari Gemini (benihnya dari isian di atas bila ada) dan tetap bisa diedit sebelum dipakai.</p>
               </div>
               {dracinCeritas.length > 0 && (
                 <div className="grid gap-2 mt-3">

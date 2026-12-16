@@ -14,6 +14,7 @@ import {
   normalisasiCastDracin,
   normalisasiIdTokohDracin,
   promptIdeCeritaDracin,
+  promptJudulOtomatisDracin,
   promptSceneDracin,
   type DracinTokoh,
   type DracinLokasi,
@@ -315,6 +316,21 @@ test('prompt ide cerita: satu judul/ide sendiri menjadi titik berangkat 10 rekom
   assert.ok(seeded.includes('Cinta di Kampung Halaman'))
   assert.ok(seeded.includes('Gadis desa bertemu pemuda kota'))
   assert.ok(seeded.includes('10 rekomendasi VARIASI'))
+})
+
+test('prompt judul otomatis: satu judul dari Gemini, benih konsep penonton dihormati', () => {
+  const umum = promptJudulOtomatisDracin()
+  assert.ok(umum.includes('SATU judul'), 'prompt umum harus meminta tepat satu judul')
+  assert.ok(umum.includes('"title_zh"'), 'prompt judul harus meminta title_zh')
+  assert.ok(umum.includes('"synopsis"'), 'prompt judul harus meminta synopsis pengisi konsep')
+  const seeded = promptJudulOtomatisDracin({
+    judul: 'Cinta di Kampung Halaman',
+    konsep: 'Gadis desa bertemu pemuda kota yang pulang kampung.',
+    latar: 'modern-day Indonesia, present day',
+  })
+  assert.ok(seeded.includes('Gadis desa bertemu pemuda kota'), 'konsep penonton harus masuk prompt')
+  assert.ok(seeded.includes('WAJIB lahir dari benih itu'), 'judul seeded harus lahir dari konsep penonton')
+  assert.ok(seeded.includes('modern-day Indonesia'), 'latar penonton harus masuk prompt')
 })
 
 test('prompt tulis scene ke Gemini: dialog langsung, bukan narasi penjelasan', () => {

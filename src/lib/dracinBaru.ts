@@ -398,6 +398,34 @@ Field tiap cerita:
 Balas hanya JSON: {"stories":[{"title_zh":"","title":"","genre":"","setting_en":"","synopsis":""}]} berisi 10 item.`
 }
 
+/**
+ * Satu judul otomatis dari Gemini untuk form "cerita saya": judul Cina +
+ * terjemahan Indonesia yang menarik, plus genre/setting/sinopsis singkat
+ * supaya form langsung bisa dipakai (tetap bisa diedit pengguna). Bila
+ * pengguna sudah mengetik konsep/latar/judul awal, itu menjadi benihnya.
+ */
+export function promptJudulOtomatisDracin(seed?: DracinSeedIde): string {
+  const seedTeks = seed && (seed.judul?.trim() || seed.konsep?.trim() || seed.latar?.trim())
+    ? `\nBenih dari penonton (bila ada):
+- Judul awal penonton: ${seed.judulCina?.trim() || ''}${seed.judulCina?.trim() && seed.judul?.trim() ? ' / ' : ''}${seed.judul?.trim() || '(belum ada — buat dari konsepnya)'}
+- Konsep penonton: ${seed.konsep?.trim() || '(belum ada konsep — buat konsep utuh dari judul/temanya)'}
+- Latar yang diminta: ${seed.latar?.trim() || 'modern-day Indonesia, present day'}
+Judul final WAJIB lahir dari benih itu: pertahankan tema inti penonton, rapikan bahasanya bila perlu, jangan mengganti cerita ke tema lain. Sinopsis tetap mengikuti konsep penonton.\n`
+    : '\nTidak ada benih dari penonton: buat tema cerita sendiri yang segar dan kuat untuk drama mikro, lalu judul lahir dari tema itu.\n'
+  return `Kamu penulis judul drama mikro Cina (China) yang difilmkan dengan AI video.
+Buat SATU judul cerita yang menarik dan mudah diingat, lengkap dengan pasangan terjemahannya.${seedTeks}
+Aturan:
+- Cerita sepenuhnya berlatar dan bertokoh Tionghoa: tokoh orang Han Chinese di Tiongkok masa kini atau masa sejarah Tiongkok sesuai genre; sekitar setengah peluang modern, jangan default ke drama kostum kuno.
+- Pas sebagai cerita mini utuh dalam 6 adegan pendek: satu konflik jelas, 2 atau 3 tokoh utama, 1 sampai 3 lokasi, tanpa kerumunan dan tanpa efek khusus berat.
+- title_zh: judul Cina, 2 sampai 8 karakter.
+- title: judul diterjemahkan ke Bahasa Indonesia, catchy, maksimal ±6 kata.
+- genre: genre dan era, Bahasa Indonesia, beberapa kata.
+- setting_en: era dan tempat dalam Bahasa Inggris, 4 sampai 10 kata.
+- synopsis: tepat 2 kalimat Bahasa Indonesia: siapa tokoh utamanya dan konflik utamanya, tanpa membocorkan akhir cerita.
+
+Balas hanya JSON: {"title_zh":"","title":"","genre":"","setting_en":"","synopsis":""}`
+}
+
 export function promptTokohDracin(cerita: DracinCerita): string {
   return `Kamu casting director drama mikro Cina (China) yang dibuat dengan AI video.
 CERITA: ${cerita.judulZh} / ${cerita.judul}. Setting: ${cerita.settingEn || cerita.genre}. ${cerita.sinopsis}
