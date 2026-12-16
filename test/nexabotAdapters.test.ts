@@ -126,6 +126,23 @@ test('poll memakai session yang menyimpan job, bukan session lain', async () => 
   assert.equal(calls[0].init.headers.Cookie, undefined)
 })
 
+test('status job dibaca dari bentuk upstream bersarang (job.status & job.storage_url)', async () => {
+  const { jobStatusFromBody } = await import('../server/lib/nexabotBrowserAdapter.js')
+  const done = jobStatusFromBody(JSON.stringify({
+    ok: true,
+    job: { id: 'x', status: 'done', has_file: true, storage_url: 'https://cdn.example/a.mp4' },
+  }))
+  assert.equal(done.state, 'completed')
+  assert.equal(done.resultUrl, 'https://cdn.example/a.mp4')
+
+  const processing = jobStatusFromBody(JSON.stringify({ ok: true, job: { id: 'y', status: 'processing' } }))
+  assert.equal(processing.state, 'processing')
+
+  const failed = jobStatusFromBody(JSON.stringify({ ok: true, job: { id: 'z', status: 'failed', error: 'boom' } }))
+  assert.equal(failed.state, 'failed')
+  assert.equal(failed.error, 'boom')
+})
+
 test('error upstream tidak membocorkan kredensial ke log', async () => {
   logs.length = 0
   nextResponse = { status: 500, body: '{"error":"boom"}' }

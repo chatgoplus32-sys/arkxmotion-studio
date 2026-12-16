@@ -52,14 +52,22 @@ export async function errorFromResponse(response: Response): Promise<NexabotAdap
   )
 }
 
+/**
+ * Bentuk respons upstream: `{"ok":true,"job":{"status":"done","storage_url":"…"}}`.
+ * Status dan URL ada di dalam `job`, bukan di level atas — membaca yang atas saja
+ * membuat job yang sudah selesai tampak PROCESSING selamanya.
+ */
 export function jobStatusFromBody(bodyText: string): JobStatus {
   let data: any = null
   try { data = JSON.parse(bodyText) } catch { /* bukan JSON */ }
-  const raw = String(data?.status ?? data?.state ?? '').toLowerCase()
-  const resultUrl: string | undefined = data?.url ?? data?.result_url ?? data?.video_url ?? data?.image_url ?? undefined
+  const job = data?.job ?? data?.data?.job ?? data?.data ?? data ?? {}
+  const raw = String(job.status ?? job.state ?? data?.status ?? '').toLowerCase()
+  const resultUrl: string | undefined =
+    job.storage_url ?? job.url ?? job.result_url ?? job.video_url ?? job.image_url ?? job.output?.url
+    ?? data?.url ?? data?.result_url ?? undefined
   if (['done', 'completed', 'success', 'succeeded'].includes(raw)) return { state: 'completed', resultUrl }
   if (['failed', 'error', 'cancelled', 'canceled'].includes(raw)) {
-    return { state: 'failed', error: String(data?.error ?? data?.message ?? raw) }
+    return { state: 'failed', error: String(job.error || job.message || raw) }
   }
   return { state: raw ? 'processing' : 'pending', resultUrl }
 }
