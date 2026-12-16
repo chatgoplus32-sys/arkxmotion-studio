@@ -10,6 +10,7 @@ import {
   parseRetryAfter,
   type JobStatus,
   type NexabotAdapter,
+  type NexabotSubmitResult,
 } from '../../shared/nexabotEndpointAuth.js'
 
 const baseUrl = () => (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
@@ -57,6 +58,12 @@ export async function errorFromResponse(response: Response): Promise<NexabotAdap
  * Status dan URL ada di dalam `job`, bukan di level atas — membaca yang atas saja
  * membuat job yang sudah selesai tampak PROCESSING selamanya.
  */
+/** URL hasil dari respons sinkron (gambar): beberapa bentuk yang pernah terlihat. */
+export function extractResultUrl(data: any): string | null {
+  const url = data?.image?.url ?? data?.url ?? data?.result_url ?? data?.data?.url ?? data?.data?.image?.url
+  return typeof url === 'string' && url.trim() ? url.trim() : null
+}
+
 export function jobStatusFromBody(bodyText: string): JobStatus {
   let data: any = null
   try { data = JSON.parse(bodyText) } catch { /* bukan JSON */ }
@@ -77,7 +84,7 @@ export const browserAdapter: NexabotAdapter = {
     requireCookieSession(sessionId)
   },
 
-  async submit(input): Promise<{ providerJobId: string }> {
+  async submit(input): Promise<NexabotSubmitResult> {
     const cookie = requireCookieSession(input.sessionId)
     if (!input.chargeToken) throw new NexabotAdapterError('chargeToken wajib untuk submit', { status: 0 })
     const endpoint = input.endpoint || '/api/v1/generate'
@@ -102,7 +109,11 @@ export const browserAdapter: NexabotAdapter = {
     let data: any = null
     try { data = JSON.parse(bodyText) } catch { /* bukan JSON */ }
     const id = data?.job_id ?? data?.id ?? data?.task_id
-    if (id == null) throw new NexabotAdapterError('Upstream tidak mengembalikan job id', { status: response.status })
+    if (id == null) {
+      const url = extractResultUrl(data)
+      if (url) return { resultUrl: url }
+      throw new NexabotAdapterError('Upstream tidak mengembalikan job id', { status: response.status })
+    }
     return { providerJobId: String(id).slice(0, 200) }
   },
 

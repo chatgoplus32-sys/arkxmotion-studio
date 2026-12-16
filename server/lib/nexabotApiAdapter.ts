@@ -8,8 +8,9 @@ import {
   nexabotAuthHeaders,
   type JobStatus,
   type NexabotAdapter,
+  type NexabotSubmitResult,
 } from '../../shared/nexabotEndpointAuth.js'
-import { errorFromResponse, jobStatusFromBody, nexabotFetch } from './nexabotBrowserAdapter.js'
+import { errorFromResponse, extractResultUrl, jobStatusFromBody, nexabotFetch } from './nexabotBrowserAdapter.js'
 
 const baseUrl = () => (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
 
@@ -30,7 +31,7 @@ export const apiAdapter: NexabotAdapter = {
     requireApiKeySession(sessionId)
   },
 
-  async submit(input): Promise<{ providerJobId: string }> {
+  async submit(input): Promise<NexabotSubmitResult> {
     const apiKey = requireApiKeySession(input.sessionId)
     if (!input.chargeToken) throw new NexabotAdapterError('chargeToken wajib untuk submit', { status: 0 })
     const endpoint = input.endpoint || '/api/v1/api'
@@ -55,7 +56,11 @@ export const apiAdapter: NexabotAdapter = {
     let data: any = null
     try { data = JSON.parse(bodyText) } catch { /* bukan JSON */ }
     const id = data?.job_id ?? data?.id ?? data?.task_id
-    if (id == null) throw new NexabotAdapterError('Upstream tidak mengembalikan job id', { status: response.status })
+    if (id == null) {
+      const url = extractResultUrl(data)
+      if (url) return { resultUrl: url }
+      throw new NexabotAdapterError('Upstream tidak mengembalikan job id', { status: response.status })
+    }
     return { providerJobId: String(id).slice(0, 200) }
   },
 

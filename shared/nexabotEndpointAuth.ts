@@ -16,6 +16,12 @@ export interface JobStatus {
   error?: string
 }
 
+/** Submit bisa menghasilkan job async atau hasil sinkron (endpoint gambar). */
+export interface NexabotSubmitResult {
+  providerJobId?: string
+  resultUrl?: string
+}
+
 export interface NexabotAdapter {
   authenticate(sessionId: string): Promise<void>
   submit(input: {
@@ -25,7 +31,7 @@ export interface NexabotAdapter {
     chargeToken: string
     /** Path upstream; default ditentukan adapter. */
     endpoint?: string
-  }): Promise<{ providerJobId: string }>
+  }): Promise<NexabotSubmitResult>
   pollStatus(providerJobId: string, sessionId: string): Promise<JobStatus>
   downloadResult(providerJobId: string, sessionId: string): Promise<string>
 }

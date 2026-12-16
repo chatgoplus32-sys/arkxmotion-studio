@@ -126,6 +126,20 @@ test('poll memakai session yang menyimpan job, bukan session lain', async () => 
   assert.equal(calls[0].init.headers.Cookie, undefined)
 })
 
+test('endpoint gambar sinkron mengembalikan resultUrl, bukan job id', async () => {
+  nextResponse = { status: 200, body: '{"image":{"url":"https://cdn.example/img.png"}}' }
+  calls.length = 0
+  const viaApi = await apiAdapter.submit({ sessionId: SESSION_IDS[1], model: 'nano_banana_2', payload: { prompt: 'x' }, chargeToken: 'u', endpoint: '/api/v1/image' })
+  assert.equal(viaApi.resultUrl, 'https://cdn.example/img.png')
+  assert.equal(viaApi.providerJobId, undefined)
+  assert.ok(calls[0].url.endsWith('/api/v1/image'))
+
+  calls.length = 0
+  const viaWeb = await browserAdapter.submit({ sessionId: SESSION_IDS[0], model: 'nano_banana_2', payload: { prompt: 'x', refs: ['r'], use_unlimited: true }, chargeToken: 'u', endpoint: '/api/generators/image' })
+  assert.equal(viaWeb.resultUrl, 'https://cdn.example/img.png')
+  assert.ok(calls[0].url.endsWith('/api/generators/image'))
+})
+
 test('status job dibaca dari bentuk upstream bersarang (job.status & job.storage_url)', async () => {
   const { jobStatusFromBody } = await import('../server/lib/nexabotBrowserAdapter.js')
   const done = jobStatusFromBody(JSON.stringify({
