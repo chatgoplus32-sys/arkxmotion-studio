@@ -11,8 +11,6 @@ import {
   Power, PowerOff, RefreshCw, ShieldCheck,
 } from 'lucide-react'
 
-const SESSION_IDS = ['NEXABOT_SESSION_1', 'NEXABOT_SESSION_2', 'NEXABOT_SESSION_3', 'NEXABOT_SESSION_4'] as const
-
 type SessionAction = 'test' | 'reauthenticate' | 'enable' | 'disable' | 'pause' | 'resume'
 
 interface SessionRow {
@@ -115,9 +113,9 @@ export default function AdminNexabotSessions() {
       )}
 
       <div className="grid gap-4 md:grid-cols-2">
-        {SESSION_IDS.map((id) => {
-          const session = sessions.find((s) => s.id === id)
-          const health = session?.healthStatus || 'UNKNOWN'
+        {sessions.map((session) => {
+          const id = session.id
+          const health = session.healthStatus || 'UNKNOWN'
           return (
             <div key={id} className="rounded-2xl border border-border bg-surface/60 p-5">
               <div className="mb-3 flex items-center justify-between gap-2">

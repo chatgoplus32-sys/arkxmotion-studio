@@ -10,10 +10,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const root = path.join(__dirname, '..')
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8')
 
-test('halaman admin merender empat kartu dari SESSION_IDS dan enam aksi', () => {
+test('halaman admin merender kartu dari data server (tanpa daftar ID duplikat) dan enam aksi', () => {
   const source = read('src/pages/AdminNexabotSessions.tsx')
-  assert.ok(source.includes('SESSION_IDS'))
-  assert.ok(source.includes('.map('), 'kartu dibuat dari daftar session')
+  assert.ok(!source.includes('NEXABOT_SESSION_'), 'ID session tidak diduplikasi di UI')
+  assert.ok(source.includes('sessions.map('), 'kartu dibuat dari respons server')
   for (const action of ['test', 'reauthenticate', 'enable', 'disable', 'pause', 'resume']) {
     assert.ok(source.includes(`'${action}'`) || source.includes(`"${action}"`), `aksi ${action} harus ada`)
   }
