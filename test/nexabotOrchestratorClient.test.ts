@@ -1,0 +1,76 @@
+// Klien frontend untuk antrean orchestrator Nexabot.
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+
+const originalFetch = globalThis.fetch
+after(() => { globalThis.fetch = originalFetch })
+
+const calls: { url: string; init: any }[] = []
+let responder: (url: string, init: any) => Response = () => new Response('{}', { status: 200 })
+
+globalThis.fetch = async (url: any, init: any) => {
+  calls.push({ url: String(url), init })
+  return responder(String(url), init)
+}
+
+const client = await import('../src/lib/nexabotOrchestrator.js')
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+test('capability dibaca publik; 503 berarti orchestrator tidak tersedia', async () => {
+  responder = () => json({ orchestrator: true })
+  assert.equal(await client.fetchOrchestratorCapability(), true)
+
+  responder = () => json({ error: 'Orkestrator multi-session belum aktif.' }, 503)
+  const hasil = await client.enqueueOrchestratorJob('tok', { model: 'omni_flash', payload: { prompt: 'x' } })
+  assert.equal(hasil, null, '503 → null supaya halaman bisa fallback ke relay lama')
+})
+
+test('enqueue mengirim model+payload dan mengembalikan jobId', async () => {
+  responder = () => json({ ok: true, jobId: 42, created: true }, 201)
+  const hasil = await client.enqueueOrchestratorJob('tok', { model: 'omni_flash', payload: { prompt: 'kucing' } })
+  assert.deepEqual(hasil, { jobId: 42, created: true })
+  const sent = calls.at(-1)!
+  assert.ok(sent.url.endsWith('/api/nexabot/activity'))
+  assert.equal(sent.init.headers.Authorization, 'Bearer tok')
+  assert.equal(JSON.parse(sent.init.body).model, 'omni_flash')
+})
+
+test('menunggu job: polling sampai COMPLETED lalu mengembalikan resultUrl', async () => {
+  let poll = 0
+  responder = () => {
+    poll++
+    return json({
+      job: {
+        id: 7,
+        model: 'omni_flash',
+        queueStatus: poll < 3 ? (poll === 1 ? 'QUEUED' : 'PROCESSING') : 'COMPLETED',
+        resultUrl: poll < 3 ? '' : 'https://cdn.example/hasil.mp4',
+        errorMessage: '',
+        createdAt: 1, startedAt: 2, completedAt: 3,
+      },
+    })
+  }
+  const progress: string[] = []
+  const url = await client.waitForOrchestratorJob('tok', 7, {
+    intervalMs: 1,
+    onProgress: (job: any) => progress.push(job.queueStatus),
+  })
+  assert.equal(url, 'https://cdn.example/hasil.mp4')
+  assert.ok(progress.includes('PROCESSING'))
+})
+
+test('job FAILED melempar pesan server', async () => {
+  responder = () => json({ job: { id: 8, model: 'omni_flash', queueStatus: 'FAILED', resultUrl: '', errorMessage: 'saldo tidak cukup', createdAt: 1 } })
+  await assert.rejects(() => client.waitForOrchestratorJob('tok', 8, { intervalMs: 1 }), /saldo tidak cukup/)
+})
+
+test('cancel hanya mengirim POST ke job sendiri', async () => {
+  responder = () => json({ ok: true })
+  assert.equal(await client.cancelOrchestratorJob('tok', 9), true)
+  const sent = calls.at(-1)!
+  assert.ok(sent.url.endsWith('/api/nexabot/activity/9/cancel'))
+  assert.equal(sent.init.method, 'POST')
+})

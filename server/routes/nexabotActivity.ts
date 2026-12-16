@@ -5,6 +5,8 @@ import { Router, type Response } from 'express'
 import { authenticateToken, type AuthRequest } from '../middleware/auth.js'
 import { cancelQueued, enqueue, getJob, listByUser, QueueLimitError } from '../lib/nexabotGlobalQueue.js'
 import { orchestratorEnabled } from '../lib/nexabotOrchestratorWorker.js'
+import { walletUserIdFor } from '../lib/effectiveWallet.js'
+import db from '../db.js'
 
 const router = Router()
 
@@ -20,6 +22,11 @@ function activityView(job: ReturnType<typeof listByUser>[number]) {
     completedAt: job.completedAt,
   }
 }
+
+/** Publik: halaman memakai ini untuk memilih jalur orchestrator atau relay lama. */
+router.get('/capabilities', (_req, res: Response) => {
+  res.json({ orchestrator: orchestratorEnabled() })
+})
 
 router.get('/', authenticateToken, (req: AuthRequest, res: Response) => {
   try {
@@ -49,13 +56,22 @@ router.post('/', authenticateToken, (req: AuthRequest, res: Response) => {
     }
 
     const userId = req.user.id
+    // Halaman member sudah memotong saldo dan memegang usage_id. Server hanya
+    // me-reserve tiket itu saat dispatch (tidak memotong dua kali). Tiket harus
+    // milik wallet user pemanggil.
+    const chargeUsageId = Number(req.body?.chargeUsageId) || 0
+    if (chargeUsageId) {
+      const owned = db.prepare("SELECT id FROM nexabot_usage WHERE id = ? AND user_id = ? AND status = 'used'")
+        .get(chargeUsageId, walletUserIdFor(userId))
+      if (!owned) return res.status(400).json({ error: 'chargeUsageId tidak valid untuk akun ini' })
+    }
     // Kunci idempoten diturunkan SERVER dari isi permintaan: klik ganda tidak
     // membuat dua job, dan klien tidak bisa memakai kunci milik orang lain.
     const fingerprint = crypto.createHash('sha256')
       .update(JSON.stringify({ userId, model, payload }))
       .digest('hex').slice(0, 24)
     let key = `member-${userId}-${fingerprint}`
-    let { jobId, created } = enqueue({ userId, model, payload, idempotencyKey: key })
+    let { jobId, created } = enqueue({ userId, model, payload, idempotencyKey: key, chargeUsageId: chargeUsageId || undefined })
     if (!created) {
       const prior = getJob(jobId)
       // Permintaan identik SETELAH job lama selesai = generate baru, bukan duplikat.
@@ -69,6 +85,22 @@ router.post('/', authenticateToken, (req: AuthRequest, res: Response) => {
     if (error instanceof QueueLimitError) return res.status(429).json({ error: error.message })
     console.error('[nexabot-activity] enqueue', error?.message || error)
     return res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/** Pantau satu job milik sendiri (dipoll halaman Generate). */
+router.get('/:id', authenticateToken, (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.user?.id) return res.status(401).json({ error: 'Access token required' })
+    const jobId = Number(req.params.id)
+    if (!Number.isInteger(jobId) || jobId <= 0) return res.status(400).json({ error: 'id tidak valid' })
+    const job = getJob(jobId)
+    // 404 juga untuk job orang lain: jangan bocorkan keberadaannya.
+    if (!job || job.userId !== req.user.id) return res.status(404).json({ error: 'Job tidak ditemukan' })
+    res.json({ job: activityView(job) })
+  } catch (error: any) {
+    console.error('[nexabot-activity] detail', error?.message || error)
+    res.status(500).json({ error: 'Internal server error' })
   }
 })
 

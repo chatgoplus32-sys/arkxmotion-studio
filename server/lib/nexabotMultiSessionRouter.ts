@@ -4,7 +4,8 @@
 import crypto from 'node:crypto'
 import db from '../db.js'
 import { listSessions, setHealth, type SessionView } from './nexabotSessionManager.js'
-import { claimNext, markState, type GlobalJob } from './nexabotGlobalQueue.js'
+import { claimNext, getJob, markState, type GlobalJob } from './nexabotGlobalQueue.js'
+import { walletUserIdFor } from './effectiveWallet.js'
 import { acquireSessionLock, activeLockCount, releaseSessionLock } from './nexabotSessionLock.js'
 import { browserAdapter } from './nexabotBrowserAdapter.js'
 import { apiAdapter } from './nexabotApiAdapter.js'
@@ -110,17 +111,27 @@ export async function routeNextJob(): Promise<boolean> {
     const adapter = session.authenticationType === 'cookie' ? browserAdapter : apiAdapter
     try {
       if (!isAdminUser(job.userId)) {
-        const potong = potongSaldoNexabotServer(job.userId, job.model, `orchestrator-${job.id}`)
-        if (potong.ok === false) {
-          releaseSessionLock(session.id, token)
-          markState(job.id, 'FAILED', { errorMessage: potong.error })
-          return false
+        if (job.chargeUsageId) {
+          // Halaman member sudah memotong saldo; jangan potong lagi. Cukup
+          // reservasi tiket itu (TTL 2 menit diperpanjang saat dipakai).
+          // usageId diisi dulu supaya kegagalan reservasi tetap me-refund.
+          usageId = job.chargeUsageId
+          const reserved = reserveChargeForJob(walletUserIdFor(job.userId), job.chargeUsageId, job.id)
+          if (!reserved.ok) throw new Error(reserved.error || 'reservasi saldo gagal')
+          charged = getJob(job.id)?.creditsReserved ?? 0
+        } else {
+          const potong = potongSaldoNexabotServer(job.userId, job.model, `orchestrator-${job.id}`)
+          if (potong.ok === false) {
+            releaseSessionLock(session.id, token)
+            markState(job.id, 'FAILED', { errorMessage: potong.error })
+            return false
+          }
+          usageId = potong.hasil.usageId
+          charged = potong.hasil.deducted
+          const reserved = reserveChargeForJob(walletUserIdFor(job.userId), usageId, job.id)
+          if (!reserved.ok) throw new Error(reserved.error || 'reservasi saldo gagal')
+          markState(job.id, 'ASSIGNED', { chargeUsageId: usageId })
         }
-        usageId = potong.hasil.usageId
-        charged = potong.hasil.deducted
-        const reserved = reserveChargeForJob(job.userId, usageId, job.id)
-        if (!reserved.ok) throw new Error(reserved.error || 'reservasi saldo gagal')
-        markState(job.id, 'ASSIGNED', { chargeUsageId: usageId })
       }
 
       markState(job.id, 'SUBMITTING')

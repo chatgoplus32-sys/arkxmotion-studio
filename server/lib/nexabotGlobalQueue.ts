@@ -85,6 +85,8 @@ export function enqueue(input: {
   priority?: number
   idempotencyKey: string
   payload?: unknown
+  /** usage_id yang sudah dipotong halaman member; server tinggal me-reserve. */
+  chargeUsageId?: number
 }): { jobId: number; created: boolean } {
   const existing = db.prepare('SELECT id FROM nexabot_global_job WHERE idempotency_key = ?').get(input.idempotencyKey) as { id: number } | undefined
   if (existing) return { jobId: existing.id, created: false }
@@ -99,11 +101,12 @@ export function enqueue(input: {
   }
   try {
     const info = db.prepare(
-      `INSERT INTO nexabot_global_job (user_id, model, priority, created_at, idempotency_key, payload_json)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO nexabot_global_job (user_id, model, priority, created_at, idempotency_key, payload_json, charge_usage_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       input.userId, input.model, input.priority ?? 0, Date.now(), input.idempotencyKey,
       input.payload === undefined ? '' : JSON.stringify(input.payload),
+      input.chargeUsageId ?? null,
     )
     return { jobId: Number(info.lastInsertRowid), created: true }
   } catch (e: any) {

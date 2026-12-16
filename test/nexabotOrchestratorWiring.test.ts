@@ -181,6 +181,43 @@ test('job yatim ASSIGNED dipulihkan jadi FAILED dan saldo dikembalikan', () => {
   assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(userId) as any).balance, 10000)
 })
 
+test('pantau satu job hanya untuk pemiliknya, dan capability bisa dibaca publik', async () => {
+  const own = queue.enqueue({ userId: 1, model: 'omni_flash', idempotencyKey: 'one-job-view', payload: {} })
+  const mine = await api('GET', `/api/nexabot/activity/${own.jobId}`, tokenFor(1, 'user'))
+  assert.equal(mine.status, 200, mine.text)
+  assert.equal(mine.json.job.id, own.jobId)
+  const orangLain = await api('GET', `/api/nexabot/activity/${own.jobId}`, tokenFor(2, 'user'))
+  assert.equal(orangLain.status, 404)
+  const cap = await api('GET', '/api/nexabot/activity/capabilities')
+  assert.equal(cap.status, 200)
+  assert.equal(typeof cap.json.orchestrator, 'boolean')
+})
+
+test('chargeUsageId dari halaman tidak dipotong dua kali saat dispatch', async () => {
+  process.env.NEXABOT_ORCHESTRATOR_ENABLED = '1'
+  db.prepare("UPDATE nexabot_global_job SET queue_status = 'CANCELLED' WHERE queue_status = 'QUEUED'").run()
+  upstream = () => new Response('{"job_id":"up-precharge"}', { status: 200 })
+  const userId = 3
+  db.prepare('UPDATE nexabot_balance SET balance = 1000 WHERE user_id = ?').run(userId)
+  const { potongSaldoNexabotServer } = await import('../server/routes/nexabotWallet.js')
+  const potong = potongSaldoNexabotServer(userId, 'omni_flash')
+  assert.equal(potong.ok, true)
+  const usageId = (potong as any).hasil.usageId
+  const setelahPotong = (db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(userId) as any).balance
+  assert.equal(setelahPotong, 850)
+
+  const res = await api('POST', '/api/nexabot/activity', tokenFor(3, 'user'), {
+    model: 'omni_flash', payload: { prompt: 'pre' }, chargeUsageId: usageId,
+  })
+  assert.equal(res.status, 201, res.text)
+  await worker.dispatchTick()
+  assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(userId) as any).balance, setelahPotong, 'tidak ada potongan kedua')
+  const job = queue.getJob(res.json.jobId)!
+  assert.equal(job.chargeUsageId, usageId)
+  assert.equal(job.queueStatus, 'PROCESSING')
+  process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
+})
+
 test('relay lama (kredensial pribadi member) tetap terpasang di server', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'server', 'index.ts'), 'utf8')
   assert.ok(source.includes("app.use('/api/public/nexabot', nexabotRoutes)"))
