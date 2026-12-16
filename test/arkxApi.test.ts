@@ -677,7 +677,13 @@ test('semua fitur NexaBot: validasi, charge, status/result per fitur', async () 
   assert.equal(lastNexabotBody.model, 'omni_lama')
   assert.equal(lastNexabotBody.mode, 'sfv')
   assert.equal(before - await balance(), 150)
-  await finishJob(lama.data.task_id)
+  const lamaSelesai = await finishJob(lama.data.task_id)
+  // Task video NexaBot: URL upstream TIDAK diserahkan ke partner (bisa diunduh
+  // mentah berwatermark) — partner diarahkan ke download_url yang membersihkan.
+  assert.equal(lamaSelesai.data.result_url, null, 'result_url upstream NexaBot harus disembunyikan')
+  assert.equal(lamaSelesai.data.download_url, `/api/v1/video/download/${lama.data.task_id}`)
+  const lamaResult = await call('GET', `/api/v1/video/result/${lama.data.task_id}`, { apiKey })
+  assert.equal(lamaResult.data.result_url, null, 'endpoint result juga tidak boleh membocorkan URL upstream')
 
   // Image premium sinkron: Rp150, langsung success + result_url.
   before = await balance()

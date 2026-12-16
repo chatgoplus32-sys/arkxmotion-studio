@@ -107,13 +107,30 @@ function publicPartner(p: ArkxPartnerRow) {
   }
 }
 
+/**
+ * Task video ARKX Nxbot (Omni/Veo): URL hasil upstream TIDAK PERNAH
+ * diserahkan ke partner — URL itu bisa diunduh langsung tanpa melewati
+ * watermark remover. Partner selalu diarahkan ke `download_url` kami yang
+ * mengunduh, MEMBERSIHKAN watermark, baru mengirim file sebagai attachment.
+ * (Gambar/musik/sinkron bukan video — tidak ada watermark video di sana,
+ * URL upstreamnya tetap boleh tampil seperti sebelumnya.)
+ */
+function nexabotVideoTask(t: ArkxTaskRow): boolean {
+  return t.provider === 'nexabot' && ((t.upstream_kind || 'job') === 'job')
+}
+
 function publicTaskResult(t: ArkxTaskRow): Record<string, unknown> | null {
   if (!t.result_data) return null
   try {
     const parsed = JSON.parse(t.result_data) as Record<string, unknown>
+    const sembunyikanUrl = nexabotVideoTask(t)
     const out: Record<string, unknown> = {}
     for (const [key, value] of Object.entries(parsed)) {
-      if (!key.startsWith('_') && value !== undefined) out[key] = value
+      if (key.startsWith('_') || value === undefined) continue
+      // URL upstream di dalam result untuk task video NexaBot disembunyikan
+      // dengan alasan yang sama seperti result_url di publicTask.
+      if (sembunyikanUrl && /url/i.test(key)) continue
+      out[key] = value
     }
     return Object.keys(out).length ? out : null
   } catch {
@@ -137,7 +154,7 @@ function publicTask(t: ArkxTaskRow) {
     model: t.model,
     provider: t.provider || 'dirghi',
     status: t.status,
-    result_url: t.status === 'success' && t.result_url ? t.result_url : null,
+    result_url: t.status === 'success' && t.result_url && !nexabotVideoTask(t) ? t.result_url : null,
     result: t.status === 'success' ? publicTaskResult(t) : null,
     download_url: taskHasDownload(t) ? `/api/v1/video/download/${t.id}` : null,
     error: t.status === 'failed' ? t.error || 'Generate gagal.' : null,
@@ -1593,7 +1610,7 @@ arkxApiExternalRoutes.get('/video/result/:taskId', externalAuth, async (req: Ark
     success: true,
     task_id: refreshed.id,
     status: 'success',
-    result_url: refreshed.result_url || null,
+    result_url: nexabotVideoTask(refreshed) ? null : refreshed.result_url || null,
     result: publicTaskResult(refreshed),
     download_url: taskHasDownload(refreshed) ? `/api/v1/video/download/${refreshed.id}` : null,
     charge_amount: refreshed.charge_amount,
