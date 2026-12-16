@@ -86,6 +86,55 @@ db.exec(`
     UNIQUE(user_id, provider, job_id)
   );
 
+  -- Orkestrator empat session Nexabot: satu baris per akun, kredensial terenkripsi.
+  CREATE TABLE IF NOT EXISTS nexabot_session (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL DEFAULT '',
+    authentication_type TEXT NOT NULL DEFAULT 'cookie',
+    encrypted_credentials TEXT NOT NULL DEFAULT '',
+    connection_status TEXT NOT NULL DEFAULT 'unknown',
+    health_status TEXT NOT NULL DEFAULT 'UNKNOWN',
+    verified_concurrency_limit INTEGER NOT NULL DEFAULT 1,
+    expiration_status TEXT NOT NULL DEFAULT 'unknown',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    paused INTEGER NOT NULL DEFAULT 0,
+    last_authenticated_at INTEGER,
+    last_success_at INTEGER,
+    last_error_at INTEGER,
+    last_error_code TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  -- Lock slot per session. Token unik + lease mencegah dua job memakai akun sama.
+  CREATE TABLE IF NOT EXISTS nexabot_session_lock (
+    session_id TEXT PRIMARY KEY,
+    lock_token TEXT,
+    job_id INTEGER,
+    lease_until INTEGER,
+    heartbeat_at INTEGER
+  );
+
+  -- Satu antrean global untuk semua job Nexabot (sumber kebenaran orchestrator).
+  CREATE TABLE IF NOT EXISTS nexabot_global_job (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'nexabot',
+    model TEXT NOT NULL DEFAULT '',
+    session_id TEXT,
+    provider_job_id TEXT NOT NULL DEFAULT '',
+    queue_status TEXT NOT NULL DEFAULT 'QUEUED',
+    credits_reserved INTEGER NOT NULL DEFAULT 0,
+    credits_charged INTEGER NOT NULL DEFAULT 0,
+    result_url TEXT NOT NULL DEFAULT '',
+    priority INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    started_at INTEGER,
+    completed_at INTEGER,
+    error_message TEXT NOT NULL DEFAULT '',
+    idempotency_key TEXT NOT NULL UNIQUE
+  );
+
   CREATE TABLE IF NOT EXISTS tokens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     provider TEXT NOT NULL CHECK(provider IN ('brain','weavy','wavespeed','roboneo','runninghub','framia','leonardo','createpulse','galleri5','oneover','firefly','riverside','nexabot')),
@@ -122,6 +171,9 @@ for (const [colName, colType] of GENERATION_JOB_COLUMNS) {
 db.exec('CREATE INDEX IF NOT EXISTS idx_generation_job_worker ON generation_job(credential_source, server_poll, status, updated_at)')
 db.exec('CREATE INDEX IF NOT EXISTS idx_generation_job_user_updated ON generation_job(user_id, updated_at DESC)')
 db.exec('CREATE INDEX IF NOT EXISTS idx_generation_job_notified ON generation_job(status, notified_at)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_nexabot_global_queue ON nexabot_global_job(queue_status, priority, created_at)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_nexabot_global_user ON nexabot_global_job(user_id, created_at DESC)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_nexabot_global_session ON nexabot_global_job(session_id)')
 
 const tokenColumns = db.prepare("PRAGMA table_info(tokens)").all() as { name: string }[]
 if (!tokenColumns.some(c => c.name === 'credits')) {
