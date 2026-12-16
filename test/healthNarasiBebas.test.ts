@@ -6,6 +6,7 @@ import path from 'node:path'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PAGE = readFileSync(path.join(ROOT, 'src/pages/HealthAnimPage.tsx'), 'utf8')
+const DRACIN_PAGE = readFileSync(path.join(ROOT, 'src/pages/DracinPage.tsx'), 'utf8')
 
 /**
  * Mode Narasi Bebas di ARKX Animasi (2026-12-05): tempel narasi apa
@@ -46,6 +47,14 @@ test('worker animasi: watermark dibersihkan & submit renderer ditolak diulang 3x
   assert.match(worker, /cobaUlang\(3, async \(\) =>/, 'TTS 429/network harus diulang')
 })
 
+test('relay universeai: no-store (anti 304) + notif telegram sekali per task', () => {
+  const relay = readFileSync(path.join(ROOT, 'server/routes/publicUniverseAi.ts'), 'utf8')
+  assert.match(relay, /Cache-Control.*no-store/, 'header no-store relay tidak ada')
+  assert.match(relay, /notifUniverseAiSelesai\(taskId\)/, 'notif selesai tidak dipanggil dari /status')
+  assert.match(relay, /alertGenerateBerhasil/, 'notif telegram tidak memakai helper bersama')
+  assert.match(relay, /generate_notified/, 'penanda notif sekali tidak ada')
+})
+
 test('route animasi: gerbang Pro server (bukan cuma ProRoute di UI)', () => {
   const routes = readFileSync(path.join(ROOT, 'server/routes/animasi.ts'), 'utf8')
   assert.match(routes, /function requireProAnimasi/, 'middleware Pro route animasi tidak ada')
@@ -57,6 +66,19 @@ test('route animasi: gerbang Pro server (bukan cuma ProRoute di UI)', () => {
     const baris = routes.split('\n').find((l) => l.includes(rute)) || ''
     assert.ok(baris.includes('requireProAnimasi'), `${rute} belum di belakang gerbang Pro`)
   }
+})
+
+test('dracin: batch ke server + sheet digenerate langsung (bukan cuma prompt)', () => {
+  assert.ok(DRACIN_PAGE.includes("fetch('/api/dracin/batches'"), 'batch Dracin harus dibuat ke server')
+  assert.ok(!DRACIN_PAGE.includes('runDracinBatchLoop'), 'loop browser Dracin harus hilang')
+  assert.ok(DRACIN_PAGE.includes('buatGambarSheetDracin'), 'generate sheet langsung harus ada')
+  assert.ok(DRACIN_PAGE.includes('generateNexabotImage'), 'sheet harus memakai generate gambar Nxbot')
+  assert.ok(DRACIN_PAGE.includes('Pakai sebagai foto referensi'), 'sheet jadi referensi harus ada')
+  const route = readFileSync(path.join(ROOT, 'server/routes/dracin.ts'), 'utf8')
+  assert.match(route, /requireProDracin/, 'route Dracin harus gerbang Pro')
+  assert.match(route, /mediaByScene/, 'media per scene harus didukung')
+  const index = readFileSync(path.join(ROOT, 'server/index.ts'), 'utf8')
+  assert.ok(index.includes("app.use('/api/dracin', dracinRoutes)"), 'route dracin harus terpasang')
 })
 
 test('worker animasi server: potong per scene, refund, resume dari job tercatat', () => {
@@ -249,7 +271,7 @@ test('mode narasi bebas: TTS disiapkan sebelum saldo video dipotong', () => {
   const idxPotong = worker.indexOf("potongSaldoNexabotServer(batch.user_id")
   const idxTts = worker.indexOf('buatVoiceover(batch.user_id')
   assert.ok(idxPotong > 0 && idxTts > idxPotong, 'TTS worker harus sesudah potong hanya untuk scene yang menulis voiceover')
-  assert.ok(worker.includes("if (input.useFixedVoice && input.scenes[scene.idx]?.voiceover)"), 'TTS hanya jalan untuk mode suara tetap ber-voiceover')
+  assert.ok(worker.includes("if (input.mode !== 'dracin' && input.useFixedVoice && input.scenes[scene.idx]?.voiceover)"), 'TTS hanya jalan untuk mode suara tetap ber-voiceover (dan tidak untuk Dracin)')
 })
 
 test('mode narasi bebas: preview suara dan subtitle otomatis tersedia', () => {

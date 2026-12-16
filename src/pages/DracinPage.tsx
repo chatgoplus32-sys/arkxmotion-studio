@@ -19,6 +19,7 @@ import {
   saveNexabotResult,
   submitNexabot,
   compressForApi,
+  generateNexabotImage,
 } from '@/lib/nexabot';
 import { fileToBase64 } from '@/lib/oneover';
 import { chargeNexabotWallet, refundNexabotWallet } from '@/lib/nexabotWallet';
@@ -26,6 +27,8 @@ import { startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks';
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback';
 import { concatVideosFFmpeg } from '@/lib/ffmpeg-compress';
 import { fetchVideoFile } from '@/lib/videoChunks';
+import { uploadBlobToCdn } from '@/lib/cdn';
+import { persistResultToR2 } from '@/lib/backgroundTasks';
 import { pastikanKarakterKonsisten } from '@/lib/omniScript';
 import {
   DRACIN_JUMLAH_SCENE,
@@ -107,6 +110,7 @@ export default function DracinPage() {
   const [dracinRencana, setDracinRencana] = useState<DracinRencana | null>(null);
   const [dracinScenes, setDracinScenes] = useState<DracinScene[]>([]);
   const [dracinSheets, setDracinSheets] = useState<{ tokoh: DracinTokoh; prompt: string }[]>([]);
+  const [dracinSheetImages, setDracinSheetImages] = useState<Record<string, { url: string; loading: boolean; error?: string }>>({});
   const [dracinEpisode, setDracinEpisode] = useState(1);
   // Cerita buatan sendiri: judul + konsep/sinopsis ketikan pengguna sendiri,
   // bukan hanya daftar ide dari Gemini.
@@ -558,6 +562,50 @@ export default function DracinPage() {
     setDracinSheets(dracinTokoh.map((t) => ({ tokoh: t, prompt: promptSheetKarakterDracin(t, dracinCerita) })));
   };
 
+  /** Generate character sheet langsung. Saldo ARKX Nxbot dipotong seperti
+   *  gambar biasa; gagal otomatis direfund tiketnya. */
+  const buatGambarSheetDracin = async (tokoh: DracinTokoh, prompt: string) => {
+    if (!authToken) { setAppError('Login dulu untuk membuat character sheet.'); return; }
+    const admin = authUser?.role === 'admin';
+    setDracinSheetImages((prev) => ({ ...prev, [tokoh.id]: { url: prev[tokoh.id]?.url || '', loading: true } }));
+    let tiket: number | null = null;
+    try {
+      if (!admin) {
+        const potong = await chargeNexabotWallet(authToken, 'img');
+        tiket = potong.usageId ?? null;
+      }
+      const url = await runNexabotJobWithSessionFallback<string>(
+        async (auth) => {
+          const hasil = await generateNexabotImage(
+            { prompt, model: 'nano_banana_2', aspect: '16:9', resolution: '1K' },
+            auth,
+          );
+          if (!hasil?.url) throw new Error('ARKX Nxbot tidak mengembalikan gambar sheet.');
+          return hasil.url;
+        },
+        {
+          master: true,
+          ticket: tiket,
+          hooks: { log: (msg, level) => console.log('[dracin/sheet]', level || 'info', msg), notify: () => {} },
+        },
+      );
+      let finalUrl = url;
+      try {
+        const dl = await fetch(url);
+        if (dl.ok) {
+          const blob = await dl.blob();
+          const up = await uploadBlobToCdn(new File([blob], `dracin-sheet-${tokoh.id}.png`, { type: blob.type || 'image/png' }), `dracin-sheet-${tokoh.id}.png`);
+          if (up.ok && up.url) finalUrl = up.url;
+        }
+      } catch { /* pakai URL upstream bila penyimpanan gagal */ }
+      persistResultToR2(`dracin-sheet-${tokoh.id}`, finalUrl);
+      setDracinSheetImages((prev) => ({ ...prev, [tokoh.id]: { url: finalUrl, loading: false } }));
+    } catch (e: any) {
+      if (tiket != null && !admin) await refundNexabotWallet(authToken, tiket).catch(() => null);
+      setDracinSheetImages((prev) => ({ ...prev, [tokoh.id]: { url: prev[tokoh.id]?.url || '', loading: false, error: e?.message || 'Gagal membuat sheet' } }));
+    }
+  };
+
   // Petakan scene Dracin ke pipeline scene (omniScenes): video_prompt sudah
   // final dari susunPromptVideoDracinBaru, voiceover hanya gabungan teks
   // dialog untuk label UI (bukan untuk TTS).
@@ -765,86 +813,8 @@ export default function DracinPage() {
 
   // Satu job video dari sebuah prompt scene (charge → submit → poll → save).
   // Mengurus saldonya sendiri: di-refund bila gagal.
-  const runDracinBatchScene = async (videoPrompt: string, onStatus: (msg: string) => void, karakterMedia?: string): Promise<{ url: string; jobId: string }> => {
-    const token = authToken;
-    if (!token) throw new Error('Login dulu untuk membuat video dengan saldo ARKX Nxbot.');
-    const admin = authUser?.role === 'admin';
-    let tiketPotong: number | null = null;
-    let jobTerakhir = '';
-    try {
-      if (!admin) {
-        onStatus('Memotong saldo ARKX Nxbot…');
-        const potong = await chargeNexabotWallet(token, karakterMedia ? 'i2v' : 't2v');
-        tiketPotong = potong.usageId ?? null;
-      }
-      const url = await runNexabotJobWithSessionFallback<string>(
-        async (auth, via) => {
-          onStatus(`Mengirim prompt scene ke ARKX Nxbot (${via})…`);
-          const submit = await runWithNexabotThrottleRetry(
-            () =>
-              submitNexabot(
-                {
-                  // Ada foto karakter → i2v ingredient agar karakter sama di
-                  // semua scene.
-                  mode: karakterMedia ? 'i2v' : 't2v',
-                  prompt: videoPrompt,
-                  // Upstream: ratio 1 = 16:9, 2 = 9:16.
-                  ratio: omniAspectRatio === '9:16' ? 2 : 1,
-                  resolution: 720,
-                  duration: 15,
-                  ...(karakterMedia ? { media: [karakterMedia] } : {}),
-                },
-                auth,
-                {
-                  onRetry: ({ status, delayMs, message }) => {
-                    onStatus(`${message}${status ? ` (HTTP ${status})` : ''} — submit diulang dalam ${Math.ceil(delayMs / 1000)}s…`);
-                  }
-                }
-              ),
-            {
-              onThrottle: (waitSeconds) => onStatus(`Server ARKX Nxbot dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis…`),
-            }
-          );
-          if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'ARKX Nxbot gagal membuat job video.');
-          jobTerakhir = submit.jobId;
-
-          onStatus('Video sedang dibuat ARKX Nxbot (biasanya 1-3 menit)…');
-          await pollNexabotJob(
-            submit.jobId,
-            auth,
-            (msg) => onStatus(msg),
-            {
-              onRetry: ({ status, delayMs, message }) => {
-                onStatus(`${message}${status ? ` (HTTP ${status})` : ''} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s…`);
-              }
-            }
-          );
-
-          onStatus('Menyimpan video ke server…');
-          const saved = await saveNexabotResult(submit.jobId, auth, `dracin-${submit.jobId}.mp4`);
-          if (saved.ok && saved.url) return saved.url;
-
-          const unduh = await downloadNexabotResult(submit.jobId, auth);
-          if (!unduh.ok || !unduh.url) throw new Error(unduh.error || 'Hasil video ARKX Nxbot tidak bisa diunduh.');
-          return unduh.url;
-        },
-        {
-          master: true,
-          ticket: tiketPotong,
-          hooks: {
-            log: (msg, level) => console.log('[dracin/batch]', level || 'info', msg),
-            notify: () => {}
-          }
-        }
-      );
-      return { url, jobId: jobTerakhir };
-    } catch (error: any) {
-      if (tiketPotong != null && !admin) await refundNexabotWallet(token, tiketPotong).catch(() => null);
-      throw error;
-    }
-  };
-
-  const mergeBatchVideos = async (urls: string[]) => {
+  // Gabung lokal (fallback bila tidak ada batch server / merge server gagal).
+  const mergeBatchVideosLokal = async (urls: string[]) => {
     if (urls.length < 2) return;
     setMergingBatch(true);
     setAppError('');
@@ -869,99 +839,165 @@ export default function DracinPage() {
     }
   };
 
-  // Loop berurutan atas index scene yang diminta; gabung otomatis bila SEMUA
-  // scene berhasil (termasuk hasil retry). State di-update papan ke papan.
-  const runDracinBatchLoop = async (indexes: number[], base: DracinBatchScene[]) => {
-    const total = omniScenes.length;
-    const next = base.map(b => ({ ...b }));
-    // Foto karakter disiapkan (kompres + base64) sekali sebelum scene pertama
-    // dipotong saldonya; gagal di sini = belum ada potongan. Dracin memakai
-    // foto yang sama sebagai ingredient i2v di semua scene.
-    let karakterMedia: string | undefined;
-    if (omniKarakterFoto) {
+  // ── Batch server Drama Cina (bisa ditinggal seperti ARKX Animasi) ─────────
+  const dracinBatchIdRef = useRef<number | null>(null);
+  const dracinPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  useEffect(() => () => { if (dracinPollRef.current) clearInterval(dracinPollRef.current); }, []);
+
+  const petakanSceneServerDracin = (batch: any): DracinBatchScene[] =>
+    (batch.scenes || []).map((x: any, i: number) => ({
+      scene: batch.input?.scenes?.[i]?.scene ?? i + 1,
+      role: batch.input?.scenes?.[i]?.role ?? '',
+      status: x.status === 'done' ? 'done' : x.status === 'error' || x.status === 'stopped' ? 'error' : x.status === 'generating' ? 'running' : 'idle',
+      url: x.final_url || x.video_url || undefined,
+      error: x.error || undefined,
+    }));
+
+  const pantauBatchServerDracin = (batchId: number) => {
+    if (dracinPollRef.current) clearInterval(dracinPollRef.current);
+    const tick = async () => {
       try {
-        if (omniKarakterMediaRef.current?.file === omniKarakterFoto) {
-          karakterMedia = omniKarakterMediaRef.current.dataUri;
+        const res = await fetch(`/api/dracin/batches/${batchId}`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        const data = await res.json().catch(() => null);
+        const batch = data?.batch;
+        if (!res.ok || !batch) throw new Error(data?.error || `HTTP ${res.status}`);
+        setOmniBatch(petakanSceneServerDracin(batch));
+        const selesai = (batch.scenes || []).filter((x: any) => x.status === 'done').length;
+        const aktif = (batch.scenes || []).filter((x: any) => x.status === 'generating').length;
+        if (batch.status === 'queued' || batch.status === 'running' || batch.status === 'stopping') {
+          setOmniBatchStatus(batch.status === 'stopping'
+            ? 'Menghentikan batch di server…'
+            : `Berjalan di server: ${selesai}/${batch.scenes.length} scene selesai${aktif ? ` · ${aktif} sedang dibuat` : ''}. Tab boleh ditutup.`);
+          return;
+        }
+        if (dracinPollRef.current) clearInterval(dracinPollRef.current);
+        dracinPollRef.current = null;
+        setLoadingOmniBatch(false);
+        if (batch.status === 'done' && batch.merged_url) {
+          setOmniMerged({ url: batch.merged_url, scenes: batch.scenes.length });
+          setOmniBatchStatus(`Gabungan ${batch.scenes.length} scene selesai di server — ${batch.scenes.length * 15} detik.`);
+          try { localStorage.removeItem('arkx-dracin.batchId'); } catch {}
+        } else if (batch.status === 'stopped') {
+          setOmniBatchStatus('Batch dihentikan. Scene yang belum jalan tidak ditagih.');
         } else {
-          setOmniBatchStatus('Menyiapkan foto karakter referensi…');
-          karakterMedia = await fileToBase64(await compressForApi(omniKarakterFoto));
-          omniKarakterMediaRef.current = { file: omniKarakterFoto, dataUri: karakterMedia };
+          setAppError(batch.error || 'Batch selesai dengan kegagalan. Lihat scene yang error untuk mengulang.');
+          setOmniBatchStatus(`${selesai}/${batch.scenes.length} scene berhasil.`);
         }
       } catch (e: any) {
-        setAppError(`Foto karakter gagal disiapkan (${e?.message || e}). Hapus foto karakter atau coba foto lain.`);
-        setLoadingOmniBatch(false);
-        return;
+        setOmniBatchStatus(`Memantau server… (${e?.message || 'jaringan'})`);
       }
-    }
-    const taskId = startGenerationTask({
-      page: 'dracin',
-      model: 'Omni Flash 1.2 (video per scene)',
-      prompt: dracinCerita?.judul || 'Dracin',
-      provider: 'nexabot',
-    });
+    };
+    void tick();
+    dracinPollRef.current = setInterval(tick, 3000);
+  };
+
+  const hentikanBatchDracin = async () => {
+    const batchId = dracinBatchIdRef.current;
+    if (!batchId || !authToken) return;
+    setOmniBatchStatus('Menghentikan batch di server…');
     try {
-      for (const i of indexes) {
-        const scene = omniScenes[i];
-        if (!scene) continue;
-        next[i] = { ...next[i], status: 'running', error: undefined };
-        setOmniBatch([...next]);
-        try {
-          // Prompt video sudah final (dialog + lip sync otomatis dari model
-          // video). Tanpa TTS, tanpa tempel audio, tanpa subtitle, tanpa
-          // musik — audio bawaan model dipertahankan.
-          const promptDasar = scene.video_prompt;
-          // Foto referensi hanya untuk tokoh pemiliknya: scene tanpa tokoh
-          // itu tidak boleh menerima wajah orang lain sebagai ingredient.
-          const castScene = dracinScenes[i]?.cast ?? [];
-          const karakterScene = karakterMedia && (!omniKarakterFotoUntuk || !dracinTokoh.length || castScene.includes(omniKarakterFotoUntuk))
-            ? karakterMedia
-            : undefined;
-          const promptVideo = karakterScene ? pastikanKarakterKonsisten(promptDasar) : promptDasar;
-          const hasil = await runDracinBatchScene(
-            promptVideo,
-            (m) => setOmniBatchStatus(`Scene ${i + 1}/${total}: ${m}`),
-            karakterScene,
-          );
-          next[i] = { ...next[i], status: 'done', url: hasil.url, jobId: hasil.jobId, error: undefined };
-        } catch (e: any) {
-          next[i] = { ...next[i], status: 'error', error: e?.message || 'Gagal membuat video.' };
-        }
-        setOmniBatch([...next]);
-      }
-      const doneUrls = next.filter(b => b.status === 'done' && b.url).map(b => b.url as string);
-      if (doneUrls.length === total && total >= 2) {
-        await mergeBatchVideos(doneUrls);
-      } else if (doneUrls.length === total) {
-        setOmniBatchStatus('Scene selesai — unduh hasilnya di bawah.');
-      } else {
-        setOmniBatchStatus(`${doneUrls.length}/${total} scene berhasil. Ulangi scene yang gagal, atau gabungkan ${doneUrls.length} scene yang jadi (minimal 2).`);
-      }
-    } finally {
-      removeActiveTask(taskId);
-      setLoadingOmniBatch(false);
-    }
+      await fetch(`/api/dracin/batches/${batchId}/stop`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+    } catch { /* polling menangkap status stopping */ }
   };
 
   const confirmDracinBatch = async () => {
     if (loadingOmniBatch) return;
     setOmniConfirmOpen(false);
+    if (!authToken) {
+      setAppError('Login dulu untuk membuat video dengan saldo ARKX Nxbot.');
+      return;
+    }
     setLoadingOmniBatch(true);
     setAppError('');
     clearOmniMerged();
     omniBatchObjectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
     omniBatchObjectUrlsRef.current.clear();
-    setOmniBatch(omniScenes.map((s) => ({ scene: s.scene, role: s.role, status: 'idle' as const })));
-    const base = omniScenes.map((s) => ({ scene: s.scene, role: s.role, status: 'idle' as const }));
-    await runDracinBatchLoop(omniScenes.map((_, i) => i), base);
+    setOmniBatch(omniScenes.map((sc) => ({ scene: sc.scene, role: sc.role, status: 'idle' as const })));
+    try {
+      // Foto referensi per tokoh diunggah sekali; scene hanya menerima foto
+      // tokoh yang ada di cast-nya (mediaByScene).
+      const fotoPerTokoh: Record<string, string> = {};
+      if (omniKarakterFoto) {
+        const up = await uploadBlobToCdn(omniKarakterFoto, omniKarakterFoto.name);
+        if (!up.ok || !up.url) throw new Error(up.error || 'Foto karakter gagal diunggah.');
+        const pemilik = omniKarakterFotoUntuk || dracinTokoh[0]?.id || '';
+        if (pemilik) fotoPerTokoh[pemilik] = up.url;
+      }
+      for (const [tokohId, img] of Object.entries(dracinSheetImages)) {
+        if (img?.url && !img.loading) fotoPerTokoh[tokohId] = fotoPerTokoh[tokohId] || img.url;
+      }
+      const mediaByScene = omniScenes.map((_, i) => {
+        const cast = dracinScenes[i]?.cast ?? [];
+        const perTokoh: Record<string, string> = {};
+        for (const tokohId of cast) {
+          if (fotoPerTokoh[tokohId]) perTokoh[tokohId] = fotoPerTokoh[tokohId];
+        }
+        if (!Object.keys(perTokoh).length && omniKarakterFotoUntuk && fotoPerTokoh[omniKarakterFotoUntuk]) {
+          perTokoh[omniKarakterFotoUntuk] = fotoPerTokoh[omniKarakterFotoUntuk];
+        }
+        return perTokoh;
+      });
+      setOmniBatchStatus('Membuat batch di server…');
+      const res = await fetch('/api/dracin/batches', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scenes: omniScenes.map((scene) => ({
+            scene: scene.scene,
+            role: scene.role,
+            voiceover: scene.voiceover,
+            video_prompt: scene.video_prompt,
+          })),
+          aspectRatio: omniAspectRatio,
+          model: 'omni_flash',
+          duration: 15,
+          mediaByScene,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.batch) throw new Error(data?.error || `Gagal membuat batch (HTTP ${res.status})`);
+      const batchId = data.batch.id as number;
+      dracinBatchIdRef.current = batchId;
+      try { localStorage.setItem('arkx-dracin.batchId', String(batchId)); } catch {}
+      setOmniBatchStatus('Batch berjalan di server…');
+      pantauBatchServerDracin(batchId);
+    } catch (e: any) {
+      setAppError(e?.message || 'Gagal memulai batch');
+      setLoadingOmniBatch(false);
+    }
   };
 
   const retryFailedScenes = async () => {
     if (loadingOmniBatch) return;
+    const batchId = dracinBatchIdRef.current;
+    if (!batchId || !authToken) {
+      setAppError('Batch server tidak ditemukan — buat ulang batch dari awal.');
+      return;
+    }
     const failedIdx = omniBatch.map((b, i) => (b.status === 'error' ? i : -1)).filter((i) => i >= 0);
     if (failedIdx.length === 0) return;
     setLoadingOmniBatch(true);
     setAppError('');
-    await runDracinBatchLoop(failedIdx, omniBatch);
+    try {
+      for (const idx of failedIdx) {
+        const res = await fetch(`/api/dracin/batches/${batchId}/retry-scene`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idx }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(data?.error || `Gagal mengulang scene ${idx + 1} (HTTP ${res.status})`);
+      }
+      pantauBatchServerDracin(batchId);
+    } catch (e: any) {
+      setAppError(e?.message || 'Gagal mengulang scene gagal');
+      setLoadingOmniBatch(false);
+    }
   };
 
   return (
@@ -1198,7 +1234,36 @@ export default function DracinPage() {
                     <div key={tokoh.id} className="rounded-xl border border-border bg-surface p-3">
                       <p className="text-sm font-extrabold text-foreground">{tokoh.nama} ({tokoh.namaZh})</p>
                       <p className="text-xs text-emerald-700 font-mono bg-emerald-50 p-3 rounded-xl border border-emerald-500/30 leading-relaxed mt-2 whitespace-pre-wrap">{prompt}</p>
-                      <div className="mt-2"><CopyButton text={prompt} label={`Copy prompt ${tokoh.nama}`} className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-4 py-2 rounded-xl" /></div>
+                      {dracinSheetImages[tokoh.id]?.url && (
+                        <img src={dracinSheetImages[tokoh.id]!.url} alt={`Character sheet ${tokoh.nama}`} className="mt-2 w-full rounded-lg border border-border" />
+                      )}
+                      {dracinSheetImages[tokoh.id]?.error && <p className="mt-1 text-[11px] text-rose-600">{dracinSheetImages[tokoh.id]!.error}</p>}
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <CopyButton text={prompt} label={`Copy prompt ${tokoh.nama}`} className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-4 py-2 rounded-xl" />
+                        <button type="button" onClick={() => void buatGambarSheetDracin(tokoh, prompt)} disabled={dracinSheetImages[tokoh.id]?.loading || !authToken} className="inline-flex items-center gap-2 rounded-xl border border-indigo-300 bg-white hover:bg-indigo-50 disabled:opacity-50 text-indigo-700 text-xs font-bold px-4 py-2">
+                          {dracinSheetImages[tokoh.id]?.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImageIcon className="w-3.5 h-3.5" />}
+                          {dracinSheetImages[tokoh.id]?.url ? 'Buat ulang gambar' : 'Generate sheet (ARKX Nxbot)'}
+                        </button>
+                        {dracinSheetImages[tokoh.id]?.url && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const r = await fetch(dracinSheetImages[tokoh.id]!.url);
+                                if (!r.ok) throw new Error('Gagal mengambil gambar sheet');
+                                const blob = await r.blob();
+                                const file = new File([blob], `sheet-${tokoh.id}.png`, { type: blob.type || 'image/png' });
+                                pilihOmniKarakterFoto(file);
+                                setOmniKarakterFotoUntuk(tokoh.id);
+                                setAppError('');
+                              } catch (e: any) { setAppError(e?.message || 'Gagal memakai sheet sebagai referensi'); }
+                            }}
+                            className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-700 text-xs font-bold px-4 py-2"
+                          >
+                            Pakai sebagai foto referensi {tokoh.nama}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1259,7 +1324,7 @@ export default function DracinPage() {
               )}
             </div>
           )}
-          {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-primary/10 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}</p><p className="text-xs mt-2 leading-relaxed">Generate berurutan per scene; tiap scene = 1 potongan saldo. Setelah semua jadi, video digabung otomatis via ffmpeg. Biarkan tab terbuka.</p></div>}
+          {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-primary/10 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}{dracinBatchIdRef.current && (loadingOmniBatch || mergingBatch) && <button type="button" onClick={() => void hentikanBatchDracin()} className="ml-2 inline-flex min-h-[28px] items-center rounded-lg border border-rose-300 bg-white px-2.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50">Berhenti</button>}</p><p className="text-xs mt-2 leading-relaxed">Batch berjalan di server — tab boleh ditutup, progres tersimpan dan bisa disambung lagi setelah reload. Tiap scene dipotong sendiri; yang gagal otomatis direfund.</p></div>}
           <div className="mt-4 text-xs text-muted-foreground leading-relaxed space-y-2">
             <p>Video dibuat lewat <strong>relay ARKX Nxbot</strong> dengan kunci server; biayanya dipotong dari saldo ARKX Nxbot Anda per video (gratis bila paket Unlimited / admin). Jika prompt video scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (6 × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — cerita &amp; prompt scene disusun lewat <button onClick={() => { void loadAiStatus(); setAiSettingsOpen(true); }} className="text-indigo-600 font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
             <p>Setiap pembuatan video meminta konfirmasi dan memotong saldo satu kali; bila gagal, saldo dikembalikan otomatis. Hasil disimpan permanen di server. <a href="https://nexabot.id/api-docs" target="_blank" rel="noopener noreferrer" className="text-indigo-600 font-bold hover:text-indigo-800">Dokumentasi ARKX Nxbot ↗</a></p>
@@ -1346,7 +1411,26 @@ export default function DracinPage() {
               </button>
             )}
             <button
-              onClick={() => mergeBatchVideos(omniBatch.filter(b => b.status === 'done' && b.url).map(b => b.url as string))}
+              onClick={async () => {
+                        const doneUrls = omniBatch.filter(b => b.status === 'done' && b.url).map(b => b.url as string);
+                        const batchId = dracinBatchIdRef.current;
+                        if (batchId && authToken && !(loadingOmniBatch || mergingBatch)) {
+                          setMergingBatch(true);
+                          try {
+                            const res = await fetch(`/api/dracin/batches/${batchId}/merge`, {
+                              method: 'POST',
+                              headers: { Authorization: `Bearer ${authToken}` },
+                            });
+                            const data = await res.json().catch(() => null);
+                            if (!res.ok || !data?.merged_url) throw new Error(data?.error || 'Gagal menggabung di server');
+                            setOmniMerged({ url: data.merged_url, scenes: data.batch?.scenes?.filter((x: any) => x.status === 'done').length ?? doneUrls.length });
+                          } catch (e: any) {
+                            setAppError(e?.message || 'Gagal menggabung di server');
+                          } finally { setMergingBatch(false); }
+                          return;
+                        }
+                        await mergeBatchVideosLokal(doneUrls);
+                      }}
               disabled={loadingOmniBatch || mergingBatch || omniBatch.filter(b => b.status === 'done' && b.url).length < 2}
               className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-xs font-bold rounded-xl transition-colors shadow-sm"
             >
@@ -1361,7 +1445,7 @@ export default function DracinPage() {
                 <a href={omniMerged.url} download={`dracin-anim-${omniMerged.scenes}-scene-${omniMerged.scenes * 15}detik.mp4`} className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors"><Video className="w-4 h-4" /> Unduh MP4</a>
               </div>
               <div className="rounded-xl overflow-hidden bg-slate-900 border border-emerald-500/30 flex justify-center"><video src={omniMerged.url} controls playsInline preload="metadata" aria-label="Video gabungan semua scene" className="w-full max-h-[480px]" /></div>
-              <p className="text-[11px] text-emerald-800/80 mt-2">Hasil gabungan tersimpan sementara di memori browser — unduh sebelum menutup tab.</p>
+              <p className="text-[11px] text-emerald-800/80 mt-2">Hasil gabungan disimpan di server — tetap bisa diunduh setelah tab ditutup.</p>
             </div>
           )}
           {omniMerged && (

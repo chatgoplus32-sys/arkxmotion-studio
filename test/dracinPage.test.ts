@@ -27,10 +27,10 @@ const RELAY = readFileSync(path.join(ROOT, 'src/lib/geminiRelay.ts'), 'utf8')
 
 // Potongan sumber per fungsi, supaya assert tidak salah sasaran.
 const dracinAt = PAGE.indexOf('// DRACIN — skema Gemini')
-const batchAt = PAGE.indexOf('// BATCH VIDEO — dracin-only')
-const loopAt = PAGE.indexOf('const runDracinBatchLoop')
+const batchAt = PAGE.indexOf('// ── Batch server Drama Cina')
+const loopAt = PAGE.indexOf('const confirmDracinBatch')
 assert.ok(dracinAt > 0 && dracinAt < batchAt, 'blok fungsi Dracin tidak ditemukan sebelum batch video')
-assert.ok(loopAt > 0 && loopAt < PAGE.indexOf('const confirmDracinBatch', loopAt), 'fungsi runDracinBatchLoop tidak ditemukan')
+assert.ok(loopAt > 0 && loopAt < PAGE.indexOf('const retryFailedScenes', loopAt), 'confirmDracinBatch tidak ditemukan')
 const DRACIN_FN = PAGE.slice(dracinAt, batchAt)
 const LOOP_FN = PAGE.slice(loopAt, PAGE.indexOf('const confirmDracinBatch', loopAt))
 
@@ -63,7 +63,7 @@ test('dracin: alur Gemini ide → tokoh → rencana → scene', () => {
 // 3. Batch Dracin: prompt final dipakai apa adanya — tanpa TTS, tanpa
 // tempel audio, tanpa subtitle, tanpa musik.
 test('dracin: batch tanpa TTS dan tanpa tempel audio', () => {
-  assert.ok(LOOP_FN.includes('const promptDasar = scene.video_prompt'), 'prompt Dracin harus dipakai apa adanya di batch')
+  assert.ok(PAGE.includes('video_prompt: scene.video_prompt,') || PAGE.includes('video_prompt: scene.video_prompt }'), 'prompt Dracin harus dikirim apa adanya ke batch server')
   assert.ok(!PAGE.includes("fetch('/api/tts'"), 'halaman Dracin tidak boleh memanggil endpoint TTS')
   assert.ok(!PAGE.includes('buatVoiceoverNarasi'), 'halaman Dracin tidak boleh memakai voiceover TTS')
   assert.ok(!PAGE.includes('replaceVideoAudioFFmpeg'), 'halaman Dracin tidak boleh menempel audio')
@@ -149,7 +149,7 @@ test('dracin audit: rasio dipetakan ulang, foto per tokoh, riwayat rencana+scene
   assert.ok(PAGE.includes('petakanSceneDracinKeOmni(dracinScenes, dracinRencana, rasio)'), 'prompt batch tidak dibangun ulang saat rasio berubah')
   assert.ok(!PAGE.includes('<select id="dracin-aspect"'), 'rasio tidak boleh memakai select native lagi')
   assert.ok(PAGE.includes('omniKarakterFotoUntuk'), 'target tokoh foto referensi tidak ditemukan')
-  assert.ok(PAGE.includes('castScene.includes(omniKarakterFotoUntuk)'), 'foto referensi harus hanya untuk scene yang memuat tokohnya')
+  assert.ok(PAGE.includes('for (const tokohId of cast)'), 'foto referensi harus hanya untuk scene yang memuat tokohnya (mediaByScene)')
   assert.ok(PAGE.includes('Foto ini hanya ditempel ke scene yang menampilkan tokoh pemiliknya'), 'label pemilik foto tidak ditemukan')
   assert.ok(PAGE.includes('rencana, scenes'), 'riwayat tidak menyimpan rencana+scene')
   assert.ok(PAGE.includes('tersimpan?.rencana'), 'restore tidak memulihkan rencana tersimpan')

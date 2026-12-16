@@ -304,11 +304,16 @@ export function parseUniverseAiTask(data: any): UniverseAiTaskVerdict {
     ? data.data
     : data
   const status = String(t?.status || '').toLowerCase()
-  if (status === 'succeeded') {
+  // Relay meneruskan status upstream apa adanya. Selain 'succeeded', upstream
+  // juga bisa menjawab 'completed'/'done'/'success' — semua harus dianggap
+  // selesai bila output_url ada. output_url yang sudah ada tanpa status
+  // final ikut diterima supaya generate tidak nyangkut "memproses" selamanya.
+  const STATUS_SELESAI = ['succeeded', 'completed', 'complete', 'done', 'success', 'finished', 'ready']
+  if (STATUS_SELESAI.includes(status) || (t.output_url && status !== 'failed' && status !== 'processing' && status !== 'queued' && status !== 'pending')) {
     return t.output_url ? { kind: 'success', url: String(t.output_url) } : { kind: 'unknown' }
   }
   if (status === 'processing' || status === 'queued' || status === 'pending') return { kind: 'processing' }
-  if (status === 'failed') {
+  if (status === 'failed' || status === 'error' || status === 'cancelled' || status === 'canceled') {
     const code = t.error_code ? String(t.error_code) : undefined
     const messages: Record<string, string> = {
       CONTENT_POLICY: 'Konten ditolak moderasi ARKX Studio — revisi prompt/foto, saldo kembali.',

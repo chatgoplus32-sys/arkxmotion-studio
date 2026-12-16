@@ -85,6 +85,8 @@ export async function cobaUlang<T>(
 }
 
 export interface AnimasiInput {
+  /** Per scene per karakter: mediaByScene[idx] = {c1: url, ...}. */
+  mediaByScene?: Array<Record<string, string>>
   scenes: Array<{ scene: number; role: string; voiceover: string; video_prompt: string }>
   aspectRatio: '9:16' | '16:9'
   model: 'omni_flash' | 'omni_lama'
@@ -99,6 +101,8 @@ export interface AnimasiInput {
   musicVolume: number
   karakterUrl: string
   duration: number
+  /** Drama Cina: konsistensi karakter selalu ditambahkan di prompt; tanpa TTS/subtitle. */
+  mode?: 'animasi' | 'dracin'
 }
 
 interface BatchRow {
@@ -143,6 +147,8 @@ function bacaInput(batch: BatchRow): AnimasiInput {
     musicVolume: Math.min(0.4, Math.max(0.05, Number(raw.musicVolume) || 0.16)),
     karakterUrl: String(raw.karakterUrl || ''),
     duration: Math.min(60, Math.max(5, Number(raw.duration) || 15)),
+    mode: raw.mode === 'dracin' ? 'dracin' : 'animasi',
+    mediaByScene: Array.isArray(raw.mediaByScene) ? raw.mediaByScene : undefined,
   }
 }
 
@@ -243,12 +249,20 @@ async function prosesScene(batch: BatchRow, scene: SceneRow, input: AnimasiInput
       return
     }
 
-    // Siapkan media karakter sekali per scene (dipakai saat submit).
+    // Siapkan media karakter untuk scene ini (dipakai saat submit).
+    // Drama Cina: foto per tokoh yang ada di cast scene ini saja.
     let mediaKarakter: string | undefined
-    if (!sudahPunyaJob && input.karakterUrl) {
-      const ambil = await ambilMedia(input.karakterUrl, 'Foto karakter')
-      if (ambil.gagal) throw new Error(ambil.gagal)
-      mediaKarakter = ambil.media
+    if (!sudahPunyaJob) {
+      const kandidatUrl = input.mode === 'dracin'
+        ? Object.values(input.mediaByScene?.[scene.idx] || {}).filter(Boolean)
+        : (input.karakterUrl ? [input.karakterUrl] : [])
+      for (const url of kandidatUrl) {
+        const ambil = await ambilMedia(url, 'Foto karakter')
+        if (ambil.gagal) throw new Error(ambil.gagal)
+        // Upstream menerima banyak gambar; di sini satu referensi per scene
+        // supaya wajah yang dilihatnya tidak ambigu antar tokoh.
+        if (ambil.media) { mediaKarakter = ambil.media; break }
+      }
     }
 
     if (!sudahPunyaJob) {
@@ -266,7 +280,10 @@ async function prosesScene(batch: BatchRow, scene: SceneRow, input: AnimasiInput
         }
       }
 
-      const prompt = input.scenes[scene.idx]?.video_prompt || ''
+      let prompt = input.scenes[scene.idx]?.video_prompt || ''
+      if (mediaKarakter && input.mode === 'dracin' && !/REFERENCE IMAGES|Keep each character/i.test(prompt)) {
+        prompt += '\n\nKeep every character\'s face, hairstyle, body and outfit identical to their reference image in every frame. All characters are Han Chinese.'
+      }
       const validasi = validateOmniFlashPayload({
         mode: mediaKarakter ? 'i2v' : 't2v',
         prompt,
@@ -368,8 +385,10 @@ async function prosesScene(batch: BatchRow, scene: SceneRow, input: AnimasiInput
     } catch { /* simpan video asli */ }
 
     // ── Suara, subtitle, musik (ffmpeg server) ──
+    // Drama Cina: audio bawaan model dipertahankan (dialog + lip sync dari
+    // model) — tidak ada TTS/subtitle/tempel audio.
     let akhirBuf = videoBuf
-    if (input.useFixedVoice && input.scenes[scene.idx]?.voiceover) {
+    if (input.mode !== 'dracin' && input.useFixedVoice && input.scenes[scene.idx]?.voiceover) {
       const wav = await buatVoiceover(batch.user_id, input.scenes[scene.idx].voiceover, input.voice, input.delivery)
       let assText: string | undefined
       if (input.subtitle && input.subStyle !== 'none') {
@@ -470,6 +489,19 @@ export function startAnimasiWorker(): void {
   setTimeout(() => jalankanTick(), 10_000).unref()
   setInterval(() => jalankanTick(), TICK_MS).unref()
   console.log('[animasi-worker] aktif — memproses batch ARKX Animasi di latar.')
+}
+
+/** Gabungkan scene doneyg jadi dari batch selesai/gagal (endpoint Gabungkan). */
+export async function gabungBatchSelesai(batchId: number): Promise<string> {
+  const semua = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(batchId) as SceneRow[]
+  const selesai = semua.filter((x) => x.status === 'done' && x.final_url)
+  if (selesai.length < 2) throw new Error('Minimal 2 scene selesai untuk digabung')
+  const buffers: Buffer[] = []
+  for (const x of selesai) buffers.push(await ambilBuffer(x.final_url))
+  const gabung = await gabungVideo(buffers)
+  const mergedUrl = await simpanVideo(gabung, 'animasi-batch-merged')
+  db.prepare("UPDATE animasi_batch SET merged_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(mergedUrl, batchId)
+  return mergedUrl
 }
 
 /** Picu pemrosesan segera setelah batch dibuat/di-retry. */
