@@ -18,6 +18,9 @@ const db = new Database(dbPath)
 
 db.pragma('journal_mode = WAL')
 db.pragma('foreign_keys = ON')
+// Antrean orchestrator memakai transaksi pendek; tunggu penulis lain sebentar
+// alih-alih langsung SQLITE_BUSY saat worker dan request admin bersamaan.
+db.pragma('busy_timeout = 5000')
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
