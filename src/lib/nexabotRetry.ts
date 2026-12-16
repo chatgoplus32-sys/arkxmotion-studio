@@ -46,6 +46,49 @@ export function describeNexabotStatus(status: number): string {
 }
 
 /**
+ * Terjemahkan error fetch mentah browser/undici jadi keterangan yang bisa
+ * dipahami user. Tanpa ini, koneksi yang putus sesaat muncul apa adanya
+ * sebagai "Failed to fetch" / "Load failed" / "NetworkError…" — member tidak
+ * tahu harus berbuat apa, padahal penyebabnya cukup satu: koneksi.
+ */
+export function describeNexabotFetchError(err: unknown): string {
+  const name = (err as { name?: string } | null)?.name || ''
+  const msg = err instanceof Error ? err.message : String((err as { message?: string } | null)?.message || err || '')
+  if (name === 'TimeoutError' || /timed?\s*out/i.test(msg)) {
+    return 'Permintaan ke server ARKX Nxbot timeout (server tidak sempat menjawab)'
+  }
+  if (/failed to fetch|load failed|networkerror|network error|fetch failed|terminated|socket/i.test(msg)) {
+    return 'Tidak bisa terhubung ke server ARKX Nxbot (koneksi internetmu mungkin terputus)'
+  }
+  return msg || 'Koneksi ke server ARKX Nxbot terputus'
+}
+
+/**
+ * Pesan final submit saat fetch gagal total. Submit TIDAK diulang otomatis
+ * pada kegagalan jaringan: job bisa saja sudah terbentuk di server sebelum
+ * koneksi putus, dan mengulang berarti kredit terpotong dua kali. User
+ * diberitahu jujur bahwa job belum tentu dibuat, lalu mencoba lagi manual.
+ */
+export function nexabotSubmitFetchErrorMessage(err: unknown): string {
+  return `ARKX Nxbot: ${describeNexabotFetchError(err)} saat submit — job belum tentu dibuat. Cek koneksi internetmu lalu coba lagi.`
+}
+
+/**
+ * Jaring pengaman di lapisan halaman: pesan error apa pun yang masih berupa
+ * error fetch mentah browser diterjemahkan, supaya toast/log tidak pernah
+ * menampilkan "Failed to fetch" telanjang ke user.
+ */
+export function friendlyFetchErrorMessage(message: string): string {
+  if (/failed to fetch|load failed|networkerror|network error|fetch failed/i.test(message)) {
+    return 'tidak bisa terhubung ke server (koneksi internetmu mungkin terputus)'
+  }
+  if (/signal timed out|timed?\s*out/i.test(message)) {
+    return 'permintaan ke server timeout (server tidak sempat menjawab)'
+  }
+  return message
+}
+
+/**
  * `Retry-After` boleh berupa jumlah detik ("30") atau tanggal HTTP. Mengembalikan
  * null kalau header tidak ada / tidak bisa dibaca.
  */

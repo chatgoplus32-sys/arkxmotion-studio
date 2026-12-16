@@ -65,6 +65,7 @@ import { formatRp } from '@/lib/payment'
 import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
 import { runNexabotJobWithSessionFallback } from './image-to-video/nexabotSessionFallback'
 import { runWithNexabotThrottleRetry, NexabotResultError } from '@/lib/nexabot'
+import { friendlyFetchErrorMessage } from '@/lib/nexabotRetry'
 import { nbMaxImages, nbValidateMedia } from '@/lib/nexabotMediaRules'
 import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadiness'
 
@@ -3841,13 +3842,14 @@ export default function ImageToVideoPage() {
             setMullerSaldo(segarMuller)
           }
         }
-       addLog(`❌ Error: ${err.message}`, 'error', provider)
-       addToast(`Video belum berhasil dibuat — ${err.message}. Coba lagi, atau hubungi admin bila terus berulang.`, 'error')
-       if (logId) logGenerationFailed(logId, err.message, Date.now() - startTime)
+       const keterangan = friendlyFetchErrorMessage(err.message).replace(/\.+$/, '')
+       addLog(`❌ Error: ${keterangan}`, 'error', provider)
+       addToast(`Video belum berhasil dibuat — ${keterangan}. Coba lagi, atau hubungi admin bila terus berulang.`, 'error')
+       if (logId) logGenerationFailed(logId, keterangan, Date.now() - startTime)
        if (['roboneo', 'framia', 'createpulse'].includes(provider)) {
          addLog('⚠️ Credit mungkin sudah terpotong oleh server provider. Hubungi provider untuk refund jika gagal.', 'warn', provider)
        }
-       setStatus((s) => ({ ...s, pct: 100, text: `❌ Error: ${err.message}` }))
+       setStatus((s) => ({ ...s, pct: 100, text: `❌ Error: ${keterangan}` }))
      } finally {
        clearInterval(timer)
        if (ephemeralTaskId) removeActiveTask(ephemeralTaskId)
