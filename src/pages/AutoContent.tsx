@@ -19,6 +19,7 @@ import { withTokenRotation, detectTokenError } from '@/lib/tokenRotation'
 import {
   compressForApi,
   downloadNexabotResult,
+  ensureNexabotResultCleaned,
   NexabotResultError,
   pollNexabotJob,
   runWithNexabotThrottleRetry,
@@ -35,7 +36,6 @@ import {
   refundNexabotWallet,
   type NexabotWallet,
 } from '@/lib/nexabotWallet'
-import { uploadBlobToCdn } from '@/lib/cdn'
 import { logGenerationComplete, logGenerationFailed, logGenerationStart } from '@/lib/generationLog'
 import { addResult, removeActiveTask, startGenerationTask } from '@/lib/backgroundTasks'
 import { usePageActive } from '@/hooks/usePageActive'
@@ -320,30 +320,28 @@ export default function AutoContentPage() {
             const saved = await saveNexabotResult(submit.jobId, auth, `nexabot-autocontent-${submit.jobId}.mp4`)
             if (saved.ok && saved.url) {
               addLog('[3/3] 📤 Hasil tersimpan permanen ✓', 'success')
+              if (saved.watermark?.applied) {
+                addLog(`[3/3] 🧽 Watermark sudah dibersihkan (${saved.watermark.via})`, 'success')
+              }
               return saved.url
             }
-            addLog(`[3/3] ⚠️ Simpan di server gagal (${saved.error}) — fallback unduh + unggah...`, 'warn')
+            addLog(`[3/3] ⚠️ Simpan di server gagal (${saved.error}) — fallback unduh + bersihkan + unggah...`, 'warn')
 
             const dl = await downloadNexabotResult(submit.jobId, auth)
             if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'ARKX Nxbot download gagal')
 
-            let finalUrl = dl.url
-            if (dl.url.startsWith('blob:')) {
-              try {
-                const blobRes = await fetch(dl.url)
-                const blob = await blobRes.blob()
-                const up = await uploadBlobToCdn(blob, `nexabot-autocontent-${submit.jobId}.mp4`, (pct) => {
-                  setStatusText(`Upload CDN ${pct}%...`)
-                })
-                if (up.ok && up.url) {
-                  finalUrl = up.url
-                  addLog('[3/3] 📤 Hasil tersimpan permanen ✓', 'success')
-                } else {
-                  addLog(`[3/3] ⚠️ Simpan permanen gagal (${up.error}), pakai URL sementara`, 'warn')
-                }
-              } catch (e: any) {
-                addLog(`[3/3] ⚠️ Simpan permanen gagal (${e.message}), pakai URL sementara`, 'warn')
-              }
+            // Hasil ARKX Nxbot wajib melewati watermark remover dulu — helper
+            // yang sama dengan jalur utama (bersihkan lalu unggah permanen).
+            setStatusText('Membersihkan watermark...')
+            const finalUrl = await ensureNexabotResultCleaned({
+              url: dl.url,
+              jobId: submit.jobId,
+              fileName: `nexabot-autocontent-${submit.jobId}.mp4`,
+              onNotice: (message, tone) =>
+                addLog(message, tone === 'warning' ? 'warn' : tone === 'success' ? 'success' : 'info'),
+            })
+            if (finalUrl !== dl.url) {
+              addLog('[3/3] 📤 Hasil tersimpan permanen ✓', 'success')
             }
             return finalUrl
           },

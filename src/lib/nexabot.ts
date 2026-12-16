@@ -12,6 +12,7 @@ import {
   nexabotSubmitFetchErrorMessage,
   type NexabotBackoffOptions,
 } from './nexabotRetry.js'
+import { cleanupPathLabel, type CleanupVia } from './watermark-labels.js'
 import { buildVoicePayload, DEFAULT_VOICE_SETTINGS, type VoiceFacets, type VoiceSettings } from './voiceGenerator.js'
 
 const NEXABOT_BASE = '/api/public/nexabot'
@@ -1484,21 +1485,165 @@ export async function saveNexabotResult(
     if (!res.ok || !data?.ok || !data?.url) {
       return { ok: false, error: data?.error || `Simpan gagal: HTTP ${res.status}` }
     }
+    // Server relay membersihkan watermark video sebelum menyimpan (jalur yang
+    // sama dengan bulk Affiliate Automation) — TAPI pembersih server bisa
+    // gagal diam-diam (`applied: false`, video asli tetap disimpan). Hasil
+    // ARKX Nxbot TIDAK BOLEH sampai ke member berwatermark: bila server belum
+    // membersihkan, bersihkan di browser sekarang — sebelum URL dicatat
+    // selesai di job tracking maupun dikembalikan ke halaman.
+    const watermarkServer = data.watermark && typeof data.watermark === 'object' ? data.watermark : undefined
+    let finalUrl = data.url
+    let watermark = watermarkServer
+    if (!watermarkServer?.applied && typeof window !== 'undefined') {
+      const outcome = await bersihkanHasilNexabotDiKlien({
+        url: data.url,
+        jobId,
+        fileName: filename,
+        permanent: true,
+        onNotice: (message, tone) => {
+          console[tone === 'warning' ? 'warn' : 'log'](`[nexabot] ${message}`)
+        },
+      })
+      finalUrl = outcome.url
+      if (outcome.cleaned) watermark = { applied: true, via: outcome.via }
+    }
     // Hasil sudah permanen di server → job tidak perlu dilanjutkan lagi.
     if (typeof window !== 'undefined') {
       void import('./jobTracking').then(({ finishGenerationJob }) =>
-        finishGenerationJob({ provider: 'nexabot', jobId, status: 'done', resultUrl: data.url })).catch(() => {})
+        finishGenerationJob({ provider: 'nexabot', jobId, status: 'done', resultUrl: finalUrl })).catch(() => {})
     }
     return {
       ok: true,
-      url: data.url,
-      // Server relay membersihkan watermark video sebelum menyimpan
-      // (jalur yang sama dengan bulk Affiliate Automation).
-      watermark: data.watermark && typeof data.watermark === 'object' ? data.watermark : undefined,
+      url: finalUrl,
+      watermark,
     }
   } catch (err: any) {
     return { ok: false, error: err?.message || String(err) }
   }
+}
+
+// ─── Pembersihan watermark sisi klien untuk hasil ARKX Nxbot ───────────────
+//
+// Hasil generate ARKX Nxbot (Omni/Veo) selalu melewati watermark remover
+// SEBELUM sampai ke member: jalur utama dibersihkan server relay saat
+// disimpan (saveNexabotResult), dan bila pembersih server gagal, fungsi di
+// bawah ini membersihkannya di browser dengan tangga yang sama (auto-watermark)
+// lalu mengunggah hasilnya. Gagal total di kedua lapis tetap mengembalikan
+// video asli + notice yang jelas — hasil yang sudah dibayar tidak boleh hilang,
+// tapi tidak pernah diam-diam berwatermark tanpa tercatat di log.
+
+export interface NexabotCleanDeps {
+  fetchBlob?: (url: string) => Promise<Blob>
+  clean?: (blob: Blob, fileName: string) => Promise<{ blob: Blob; via: string; frames: number }>
+  upload?: (blob: Blob, fileName: string) => Promise<{ ok: boolean; url?: string; error?: string }>
+}
+
+interface NexabotCleanOutcome {
+  url: string
+  cleaned: boolean
+  via: string
+  frames: number
+}
+
+function nexabotLooksVideo(fileNameOrUrl: string): boolean {
+  const bersih = (fileNameOrUrl || '').split(/[?#]/)[0].toLowerCase()
+  return /\.(mp4|mov|webm|m4v)$/.test(bersih)
+}
+
+async function bersihkanHasilNexabotDiKlien(opts: {
+  url: string
+  jobId: string
+  fileName?: string
+  /** URL sudah permanen di server — bila bersih gagal, kembalikan apa adanya. */
+  permanent?: boolean
+  onNotice?: (message: string, tone?: 'info' | 'warning' | 'success') => void
+  deps?: NexabotCleanDeps
+}): Promise<NexabotCleanOutcome> {
+  const { url, jobId, permanent } = opts
+  const fileName = opts.fileName || `nexabot-${jobId}.mp4`
+  if (!nexabotLooksVideo(fileName) && !nexabotLooksVideo(url)) {
+    return { url, cleaned: false, via: 'none', frames: 0 }
+  }
+  const notice = opts.onNotice || (() => {})
+  const fetchBlob = opts.deps?.fetchBlob || (async (u: string) => {
+    const r = await fetch(u)
+    if (!r.ok) throw new Error(`Unduh hasil gagal: HTTP ${r.status}`)
+    return r.blob()
+  })
+  const clean = opts.deps?.clean || (async (blob: Blob, name: string) => {
+    const { autoRemoveWatermarkFromVideo } = await import('./auto-watermark')
+    const bersih = await autoRemoveWatermarkFromVideo(
+      new File([blob], name, { type: blob.type || 'video/mp4' }),
+      {},
+    )
+    return { blob: bersih.blob, via: bersih.via, frames: bersih.frames }
+  })
+  const upload = opts.deps?.upload || (async (blob: Blob, name: string) => {
+    const { uploadBlobToCdn } = await import('./cdn')
+    return uploadBlobToCdn(blob, name)
+  })
+
+  notice('Watermark belum dibersihkan server — membersihkan hasil ARKX Nxbot di browser...', 'warning')
+  let blob: Blob
+  try {
+    blob = await fetchBlob(url)
+  } catch (e: any) {
+    notice(`Gagal mengambil hasil untuk dibersihkan (${e?.message || e}) — video asli tetap dipakai`, 'warning')
+    return { url, cleaned: false, via: 'none', frames: 0 }
+  }
+
+  let hasilBlob = blob
+  let cleaned = false
+  let via = 'none'
+  let frames = 0
+  try {
+    const bersih = await clean(blob, fileName)
+    hasilBlob = bersih.blob
+    cleaned = true
+    via = bersih.via
+    frames = bersih.frames
+  } catch (e: any) {
+    notice(`Pembersihan watermark gagal (${e?.message || e}) — video asli tetap dipakai`, 'warning')
+    if (permanent) return { url, cleaned: false, via: 'none', frames: 0 }
+  }
+
+  try {
+    const up = await upload(hasilBlob, fileName)
+    if (up.ok && up.url) {
+      if (cleaned) {
+        notice(`Watermark dibersihkan (${cleanupPathLabel(via as CleanupVia)}, ${frames} frame)`, 'success')
+      }
+      return { url: up.url, cleaned, via, frames }
+    }
+    notice(`Unggah hasil bersih gagal (${up.error || 'tidak diketahui'}) — memakai URL asli`, 'warning')
+  } catch (e: any) {
+    notice(`Unggah hasil bersih gagal (${e?.message || e}) — memakai URL asli`, 'warning')
+  }
+  return { url, cleaned: false, via: 'none', frames: 0 }
+}
+
+/**
+ * Jaminan hasil ARKX Nxbot bersih dari watermark untuk pemanggil: bila
+ * `watermarkApplied` true, URL dikembalikan apa adanya; selain itu hasil
+ * dibersihkan dulu (browser) lalu diunggah permanen. Kegagalan total
+ * mengembalikan URL asli dengan notice — tidak pernah melempar.
+ */
+export async function ensureNexabotResultCleaned(opts: {
+  url: string
+  watermarkApplied?: boolean
+  jobId: string
+  fileName?: string
+  /** URL sudah permanen — bila bersih gagal, jangan unggah ulang. */
+  permanent?: boolean
+  onNotice?: (message: string, tone?: 'info' | 'warning' | 'success') => void
+  deps?: NexabotCleanDeps
+}): Promise<string> {
+  if (opts.watermarkApplied) return opts.url
+  // Di luar browser (test Node) mesin watermark tidak bisa jalan — kecuali
+  // deps bersih/diunggah disuntikkan test.
+  if (typeof window === 'undefined' && !opts.deps) return opts.url
+  const outcome = await bersihkanHasilNexabotDiKlien(opts)
+  return outcome.url
 }
 
 // ═══════════════════════════════════════════════════════════════════

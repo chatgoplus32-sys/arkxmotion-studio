@@ -237,12 +237,16 @@ test('ImageToVideo: jalur fallback unduh-blob dibersihkan SEBELUM upload CDN', (
   const fb = src.indexOf('fallback unduh + unggah')
   assert.ok(fb >= 0, 'jalur fallback unduh ditemukan')
   const setelah = src.slice(fb)
-  const idxBersih = setelah.indexOf('autoRemoveWatermarkFromVideo')
-  const idxUpload = setelah.indexOf('uploadBlobToCdn(blob')
-  assert.ok(idxBersih >= 0, 'fallback membersihkan watermark')
-  assert.ok(idxUpload > idxBersih, 'pembersihan terjadi sebelum upload CDN')
+  // Pembersihan kini lewat helper bersama ensureNexabotResultCleaned
+  // (di dalamnya: bersih dulu, baru upload) — bukan blok manual di halaman.
+  assert.ok(setelah.includes('ensureNexabotResultCleaned'), 'fallback membersihkan watermark via helper')
   // Jalur utama tetap lewat relay save server (sudah dibersihkan di server).
   assert.ok(src.includes('saveNexabotResult(jobId, auth, hasilName'), 'jalur utama Animasi via saveNexabotResult')
+  // Dan saveNexabotResult sendiri membersihkan di browser bila server gagal
+  // (`applied: false`) — hasil tidak pernah sampai berwatermark tanpa dicoba bersih.
+  const nb = fs.readFileSync(new URL('../src/lib/nexabot.ts', import.meta.url), 'utf8')
+  const save = nb.slice(nb.indexOf('export async function saveNexabotResult'))
+  assert.ok(save.includes('bersihkanHasilNexabotDiKlien'), 'saveNexabotResult membersihkan di browser bila server tidak membersihkan')
 })
 
 test('cleanVideoWatermark: input rusak menghasilkan buffer asli (applied=false), bukan throw', async () => {

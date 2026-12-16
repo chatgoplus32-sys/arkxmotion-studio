@@ -64,7 +64,7 @@ import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
 import { formatRp } from '@/lib/payment'
 import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
 import { runNexabotJobWithSessionFallback } from './image-to-video/nexabotSessionFallback'
-import { runWithNexabotThrottleRetry, NexabotResultError } from '@/lib/nexabot'
+import { runWithNexabotThrottleRetry, NexabotResultError, ensureNexabotResultCleaned } from '@/lib/nexabot'
 import { friendlyFetchErrorMessage } from '@/lib/nexabotRetry'
 import { nbMaxImages, nbValidateMedia } from '@/lib/nexabotMediaRules'
 import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadiness'
@@ -3332,7 +3332,7 @@ export default function ImageToVideoPage() {
                   setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
                   addLog(`[3/3] 📤 Hasil tersimpan permanen ✓`, 'success', 'nexabot')
                   if (saved.watermark?.applied) {
-                    addLog(`[3/3] 🧽 Watermark sudah dibersihkan server (${saved.watermark.via === 'gemini-exact' ? 'exact Gemini' : 'blur region'})`, 'success', 'nexabot')
+                    addLog(`[3/3] 🧽 Watermark sudah dibersihkan (${saved.watermark.via === 'gemini-exact' ? 'exact Gemini' : saved.watermark.via})`, 'success', 'nexabot')
                   }
                   addLog(`[3/3] ✅ Selesai ✓ ${saved.url.slice(0, 60)}...`, 'success', 'nexabot')
                   return saved.url
@@ -3344,40 +3344,21 @@ export default function ImageToVideoPage() {
 
                 let finalUrl = dl.url
                 {
-                  // Fallback ini sebelumnya mengupload file mentah apa adanya —
-                  // satu-satunya jalur ARKX Nxbot yang masih berwatermark.
-                  // Samakan dengan jalur utama (dan bulk Affiliate): bersihkan
-                  // dulu di browser (tangga yang sama dengan tombol hapus
-                  // watermark manual), baru upload. Gagal bersih -> tetap
-                  // upload video asli + log, bukan menggagalkan hasil.
+                  // Fallback unduhan langsung: hasil WAJIB melewati watermark
+                  // remover juga — helper yang sama dengan jalur utama
+                  // (bersihkan di browser lalu unggah permanen; gagal bersih
+                  // tetap mengunggah video asli + log, bukan menggagalkan hasil).
                   try {
-                    let blob: Blob = dl.url.startsWith('blob:')
-                      ? await (await fetch(dl.url)).blob()
-                      : await fetchItemVideo(dl.url)
-                    try {
-                      setStatus((s) => ({ ...s, text: 'Membersihkan watermark...', pct: 92 }))
-                      const { autoRemoveWatermarkFromVideo } = await import('@/lib/auto-watermark')
-                      const bersih = await autoRemoveWatermarkFromVideo(
-                        new File([blob], hasilName, { type: blob.type || 'video/mp4' }),
-                        {
-                          onProgress: (stage) => setStatus((s) => ({ ...s, text: stage, pct: 92 })),
-                          onNotice: (message, tone) => addLog(message, tone === 'warning' ? 'warn' : 'info', 'nexabot'),
-                        },
-                      )
-                      blob = bersih.blob
-                      addLog(`[3/3] 🧽 Watermark dibersihkan (${cleanupPathLabel(bersih.via)}, ${bersih.frames} frame)`, 'success', 'nexabot')
-                    } catch (e: any) {
-                      addLog(`[3/3] ⚠️ Pembersihan watermark gagal (${e?.message || e}) — video asli diupload`, 'warn', 'nexabot')
-                    }
-                    const { uploadBlobToCdn } = await import('@/lib/cdn')
-                    const up = await uploadBlobToCdn(blob, hasilName, (pct) => {
-                      setStatus((s) => ({ ...s, text: `Upload CDN ${pct}%...`, pct: 90 + Math.round(pct / 10) }))
+                    setStatus((s) => ({ ...s, text: 'Membersihkan watermark...', pct: 92 }))
+                    finalUrl = await ensureNexabotResultCleaned({
+                      url: dl.url,
+                      jobId,
+                      fileName: hasilName,
+                      onNotice: (message, tone) =>
+                        addLog(message, tone === 'warning' ? 'warn' : tone === 'success' ? 'success' : 'info', 'nexabot'),
                     })
-                    if (up.ok && up.url) {
-                      finalUrl = up.url
+                    if (finalUrl !== dl.url) {
                       addLog(`[3/3] 📤 Hasil tersimpan permanen ✓`, 'success', 'nexabot')
-                    } else {
-                      addLog(`[3/3] ⚠️ Simpan permanen gagal (${up.error}), pakai URL sementara`, 'warn', 'nexabot')
                     }
                   } catch (e: any) {
                     addLog(`[3/3] ⚠️ Simpan permanen gagal (${e.message}), pakai URL sementara`, 'warn', 'nexabot')
