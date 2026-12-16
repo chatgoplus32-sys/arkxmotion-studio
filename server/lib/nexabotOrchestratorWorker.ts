@@ -155,7 +155,8 @@ async function finalizeCompletedJob(
   if (buffer.length > MAX_RESULT_BYTES) throw new NexabotAdapterError('Hasil upstream terlalu besar', { status: 413 })
 
   const ext = extForMime(mimeType)
-  let finalBuffer = buffer
+  // Buffer dari ArrayBufferLike vs ArrayBuffer dibedakan tipe TS; runtime sama.
+  let finalBuffer: Buffer = buffer
   let finalExt = ext
   let finalMime = mimeType
   try {
