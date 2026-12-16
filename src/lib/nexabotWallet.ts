@@ -63,6 +63,36 @@ export function isBoosterPackage(slug: string | null | undefined): boolean {
   return NEXABOT_BOOSTER_SLUGS.includes(String(slug || ''))
 }
 
+/** Label durasi paket untuk pesan sukses (7 hari → "1 Minggu", dst). */
+export function nexabotUnlimitedDurationLabel(days: number): string {
+  switch (days) {
+    case 1: return '1 Hari'
+    case 7: return '1 Minggu'
+    case 30: return '1 Bulan'
+    case 365: return '1 Tahun'
+    default: return `${days} Hari`
+  }
+}
+
+/**
+ * Remark sukses pembayaran paket Unlimited ARKX Nxbot — ditampilkan di
+ * langkah konfirmasi begitu pembayaran terverifikasi berhasil. Teksnya
+ * format pesan chat (garis pembatas ━), dirender per baris di UI.
+ */
+export function nexabotUnlimitedSuccessRemark(days: number, booster = false): string[] {
+  return [
+    '━━━━━━━━━━━━━━━━━━━━',
+    '✅ PEMBAYARAN BERHASIL',
+    '━━━━━━━━━━━━━━━━━━━━',
+    '',
+    `♾️ ${booster ? 'Premium Booster' : 'Unlimited'} ${nexabotUnlimitedDurationLabel(days)} aktif`,
+    '',
+    '⚠️ NO GARANSI — layanan/trik bisa mati kapan saja. Kami tidak bertanggung jawab. Harga murah ini hasil oprekan di belakang.',
+    '',
+    'Terima kasih! 🎉',
+  ]
+}
+
 /**
  * Cermin daftar server (shared/pricing.ts): mode yang dibebaskan Premium
  * Booster. `model` di sini adalah string yang sama dengan yang dikirim ke
