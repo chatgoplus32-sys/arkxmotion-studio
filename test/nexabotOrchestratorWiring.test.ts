@@ -218,6 +218,21 @@ test('chargeUsageId dari halaman tidak dipotong dua kali saat dispatch', async (
   process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
 })
 
+test('job menunggu lebih dari 30 menit digagalkan dan saldonya dikembalikan', () => {
+  const userId = 3
+  db.prepare('UPDATE nexabot_balance SET balance = 1000 WHERE user_id = ?').run(userId)
+  db.prepare('UPDATE nexabot_balance SET balance = balance - 150 WHERE user_id = ?').run(userId)
+  const usage = db.prepare("INSERT INTO nexabot_usage (user_id, model, cost, status) VALUES (?, 'omni_flash', 150, 'used')").run(userId)
+  const usageId = Number(usage.lastInsertRowid)
+  db.prepare("INSERT INTO nexabot_charge_ticket (usage_id, user_id, route, state, created_at, updated_at) VALUES (?, ?, 'orchestrator', 'reserved', ?, ?)")
+    .run(usageId, userId, Date.now(), Date.now())
+  const { jobId } = queue.enqueue({ userId, model: 'omni_flash', idempotencyKey: 'queued-expire', payload: {}, chargeUsageId: usageId })
+  db.prepare('UPDATE nexabot_global_job SET created_at = ? WHERE id = ?').run(Date.now() - 31 * 60 * 1000, jobId)
+  assert.equal(worker.expireStaleQueuedJobs(), 1)
+  assert.equal(queue.getJob(jobId)!.queueStatus, 'FAILED')
+  assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(userId) as any).balance, 1000)
+})
+
 test('relay lama (kredensial pribadi member) tetap terpasang di server', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'server', 'index.ts'), 'utf8')
   assert.ok(source.includes("app.use('/api/public/nexabot', nexabotRoutes)"))

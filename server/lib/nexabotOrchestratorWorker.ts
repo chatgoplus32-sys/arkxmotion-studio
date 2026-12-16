@@ -26,6 +26,8 @@ const SUBMITTING_STALE_MS = 10 * 60 * 1000
 const PROCESSING_MAX_AGE_MS = 45 * 60 * 1000
 /** Job ASSIGNED yang kehilangan worker-nya dipulihkan setelah ini. */
 const ASSIGNED_ORPHAN_MS = 5 * 60 * 1000
+/** Batas menunggu di antrean sebelum job digagalkan dan saldonya dikembalikan. */
+export const QUEUED_MAX_AGE_MS = 30 * 60 * 1000
 
 export async function dispatchTick(deps = { routeNextJob }): Promise<number> {
   if (!orchestratorEnabled()) return 0
@@ -92,6 +94,24 @@ export function recoverOrphanedJobs(now = Date.now()): number {
     recovered++
   }
   return recovered
+}
+
+/**
+ * Job yang menunggu > 30 menit tidak dibiarkan menggantung: gagalkan dengan
+ * pesan jelas dan kembalikan saldo yang sudah dipotong halaman member.
+ */
+export function expireStaleQueuedJobs(now = Date.now()): number {
+  const rows = db.prepare(
+    `SELECT * FROM nexabot_global_job WHERE queue_status = 'QUEUED' AND created_at < ?`,
+  ).all(now - QUEUED_MAX_AGE_MS) as any[]
+  for (const row of rows) {
+    if (row.charge_usage_id) refundChargeForJob(Number(row.charge_usage_id))
+    markState(row.id, 'FAILED', {
+      errorMessage: 'Menunggu lebih dari 30 menit di antrean. Saldo sudah dikembalikan — silakan generate lagi.',
+    })
+    notify(Number(row.user_id), 'Generate gagal', `Job #${row.id} menunggu terlalu lama di antrean. Saldo dikembalikan.`)
+  }
+  return rows.length
 }
 
 async function doPollInFlightJobs(): Promise<number> {
@@ -166,7 +186,12 @@ let pollInFlight: Promise<number> | null = null
 
 export function pollInFlightJobs(): Promise<number> {
   if (pollInFlight) return pollInFlight
-  pollInFlight = doPollInFlightJobs().finally(() => { pollInFlight = null })
+  pollInFlight = doPollInFlightJobs()
+    .then((finished) => {
+      try { expireStaleQueuedJobs() } catch (e) { console.error('[nexabot-orchestrator] expire:', e) }
+      return finished
+    })
+    .finally(() => { pollInFlight = null })
   return pollInFlight
 }
 
