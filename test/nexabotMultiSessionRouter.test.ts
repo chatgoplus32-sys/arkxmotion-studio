@@ -100,6 +100,9 @@ test('submit sukses mencatat provider job id, payload, dan memegang lock', async
   assert.ok(lock.getSessionLock(job.sessionId!)?.lockToken)
   const sent = calls.at(-1)!
   assert.ok(String(sent.init.body).includes('kucing oranye'), 'payload job harus diteruskan ke upstream')
+  const usage = db.prepare('SELECT session_id, credential_fingerprint FROM nexabot_upstream_usage ORDER BY id DESC LIMIT 1').get() as any
+  assert.equal(usage.session_id, job.sessionId)
+  assert.ok(usage.credential_fingerprint)
 })
 
 test('poll timeout tidak pernah memindahkan job yang sudah PROCESSING', async () => {

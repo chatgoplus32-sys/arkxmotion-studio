@@ -66,8 +66,14 @@ export default function MyGenerationActivity() {
 
   useEffect(() => {
     void muat()
-    const timer = setInterval(() => { void muat() }, 15_000)
-    return () => clearInterval(timer)
+    // Jangan membebani server saat tab tersembunyi; muat lagi saat terlihat.
+    const timer = setInterval(() => { if (!document.hidden) void muat() }, 15_000)
+    const onVisible = () => { if (!document.hidden) void muat() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [muat])
 
   return (

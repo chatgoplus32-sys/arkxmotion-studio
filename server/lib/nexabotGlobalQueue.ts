@@ -33,6 +33,11 @@ export interface GlobalJob {
 /** Batas per member (spec §6.8). */
 export const MEMBER_MAX_QUEUED = 10
 export const MEMBER_MAX_ACTIVE = 2
+/**
+ * Batas payload JSON (~10 MB). Media 6 MB setelah base64 masih muat, tapi
+ * payload raksasa tidak boleh membengkakkan SQLite atau memori worker.
+ */
+export const MAX_PAYLOAD_CHARS = 10_000_000
 
 export class QueueLimitError extends Error {
   constructor(message: string) {
@@ -99,14 +104,17 @@ export function enqueue(input: {
   if (queued >= MEMBER_MAX_QUEUED) {
     throw new QueueLimitError(`Batas ${MEMBER_MAX_QUEUED} job menunggu per member tercapai. Tunggu job lain selesai.`)
   }
+  const payloadJson = input.payload === undefined ? '' : JSON.stringify(input.payload)
+  if (payloadJson.length > MAX_PAYLOAD_CHARS) {
+    throw new QueueLimitError(`Payload terlalu besar (${payloadJson.length} karakter, maks ${MAX_PAYLOAD_CHARS}). Kurangi ukuran media.`)
+  }
   try {
     const info = db.prepare(
       `INSERT INTO nexabot_global_job (user_id, model, priority, created_at, idempotency_key, payload_json, charge_usage_id)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       input.userId, input.model, input.priority ?? 0, Date.now(), input.idempotencyKey,
-      input.payload === undefined ? '' : JSON.stringify(input.payload),
-      input.chargeUsageId ?? null,
+      payloadJson, input.chargeUsageId ?? null,
     )
     return { jobId: Number(info.lastInsertRowid), created: true }
   } catch (e: any) {

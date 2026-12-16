@@ -125,9 +125,16 @@ export function listSessions(): SessionView[] {
 }
 
 export function setHealth(id: string, status: string, code?: string): void {
-  db.prepare(
-    `UPDATE nexabot_session SET health_status = ?, last_error_code = ?, last_error_at = ?, updated_at = ? WHERE id = ?`,
-  ).run(status, code || null, code ? Date.now() : null, Date.now(), id)
+  if (code) {
+    db.prepare(
+      `UPDATE nexabot_session SET health_status = ?, last_error_code = ?, last_error_at = ?, updated_at = ? WHERE id = ?`,
+    ).run(status, code, Date.now(), Date.now(), id)
+    return
+  }
+  // Kesehatan pulih TIDAK menghapus riwayat error terakhir: kartu admin perlu
+  // menampilkan penyebab terakhir walau session sekarang sehat.
+  db.prepare('UPDATE nexabot_session SET health_status = ?, updated_at = ? WHERE id = ?')
+    .run(status, Date.now(), id)
 }
 
 export function setAvailability(id: string, enabled: boolean, paused: boolean): void {

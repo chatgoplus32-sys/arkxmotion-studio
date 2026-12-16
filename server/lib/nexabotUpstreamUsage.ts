@@ -131,32 +131,85 @@ export function recordUpstreamUsage({ req, route, statusCode, bodyText, credenti
       })()
     if (!kredensial) return // tanpa kredensial tidak ada kuota upstream yang terpakai
 
-    const biaya = extractCost(bodyText)
-
     // Pencatatan mengikuti wallet yang menanggung biaya: akun add-on mode
     // 'parent' ditulis ke akun utama, supaya batas harian (`underDailyCap`)
     // yang membaca tabel ini sejalan dengan gerbang kelayakan.
     const pengguna = userIdFromRequest(req)
     const walletUserId = pengguna == null ? null : walletUserIdFor(pengguna)
 
-    db.prepare(
-      `INSERT INTO nexabot_upstream_usage
-         (user_id, route, credential_kind, credential_fingerprint, credential_source, status_code, cost_field, cost_value, evidence, created_at, session_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
+    insertUpstreamUsage({
       walletUserId,
       route,
-      kredensial.kind,
-      credentialFingerprint(kredensial.kind, kredensial.secret),
-      kredensial.source,
+      kind: kredensial.kind,
+      secret: kredensial.secret,
+      source: kredensial.source,
       statusCode,
-      biaya?.field ?? null,
-      biaya?.value ?? null,
-      biaya?.evidence ?? null,
-      Date.now(),
-      sessionId ?? null,
-    )
+      bodyText,
+      sessionId: sessionId ?? null,
+    })
   } catch (error) {
     console.error('[nexabot-upstream] gagal mencatat pemakaian:', error)
+  }
+}
+
+interface UsageInsert {
+  walletUserId: number | null
+  route: string
+  kind: 'cookie' | 'api-key'
+  secret: string
+  source: string
+  statusCode: number
+  bodyText: string
+  sessionId: string | null
+}
+
+/** Satu-satunya tempat menulis baris pemakaian upstream (tanpa rahasia). */
+function insertUpstreamUsage(row: UsageInsert): void {
+  const biaya = extractCost(row.bodyText)
+  db.prepare(
+    `INSERT INTO nexabot_upstream_usage
+       (user_id, route, credential_kind, credential_fingerprint, credential_source, status_code, cost_field, cost_value, evidence, created_at, session_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    row.walletUserId,
+    row.route,
+    row.kind,
+    credentialFingerprint(row.kind, row.secret),
+    row.source,
+    row.statusCode,
+    biaya?.field ?? null,
+    biaya?.value ?? null,
+    biaya?.evidence ?? null,
+    Date.now(),
+    row.sessionId,
+  )
+}
+
+/**
+ * Catat pemakaian dari jalur orchestrator (tanpa objek Request relay).
+ * Menyimpan sidik jari + session_id saja, tidak pernah kredensialnya.
+ */
+export function recordSessionUsage(input: {
+  userId: number
+  sessionId: string
+  credentialKind: 'cookie' | 'api-key'
+  secret: string
+  statusCode: number
+  bodyText?: string
+  route?: ConsumingRoute
+}): void {
+  try {
+    insertUpstreamUsage({
+      walletUserId: walletUserIdFor(input.userId),
+      route: input.route ?? 'generate',
+      kind: input.credentialKind,
+      secret: input.secret,
+      source: 'master',
+      statusCode: input.statusCode,
+      bodyText: input.bodyText ?? '',
+      sessionId: input.sessionId,
+    })
+  } catch (error) {
+    console.error('[nexabot-upstream] gagal mencatat pemakaian session:', error)
   }
 }

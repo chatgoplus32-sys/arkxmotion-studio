@@ -120,6 +120,16 @@ test('maksimal 2 job aktif per member saat klaim', () => {
   assert.equal(queue.claimNext(), null, 'job ketiga user 30 tetap menunggu')
 })
 
+test('payload melebihi batas ditolak tanpa membuat baris', () => {
+  clearQueued()
+  const before = (db.prepare('SELECT COUNT(*) AS n FROM nexabot_global_job').get() as { n: number }).n
+  assert.throws(
+    () => queue.enqueue({ userId: 12, model: 'omni_flash', idempotencyKey: 'big-payload', payload: 'x'.repeat(queue.MAX_PAYLOAD_CHARS + 1) }),
+    /payload terlalu besar/i,
+  )
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM nexabot_global_job').get() as { n: number }).n, before)
+})
+
 after(() => {
   try { db.close() } catch { /* sudah tertutup */ }
   for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })

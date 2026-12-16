@@ -3,7 +3,8 @@
 // Job yang sudah disubmit tidak pernah dipindah session di sini.
 import crypto from 'node:crypto'
 import db from '../db.js'
-import { listSessions, setHealth, type SessionView } from './nexabotSessionManager.js'
+import { getSession, listSessions, setHealth, type SessionView } from './nexabotSessionManager.js'
+import { recordSessionUsage } from './nexabotUpstreamUsage.js'
 import { claimNext, getJob, markState, type GlobalJob } from './nexabotGlobalQueue.js'
 import { walletUserIdFor } from './effectiveWallet.js'
 import { acquireSessionLock, activeLockCount, releaseSessionLock } from './nexabotSessionLock.js'
@@ -12,6 +13,7 @@ import { apiAdapter } from './nexabotApiAdapter.js'
 import {
   NEXABOT_ADAPTER_TIMEOUTS,
   NexabotAdapterError,
+  authKindForEndpoint,
   credentialMayServe,
 } from '../../shared/nexabotEndpointAuth.js'
 import { consumeChargeTicket, reserveChargeForJob } from './nexabotChargeTicket.js'
@@ -135,15 +137,28 @@ export async function routeNextJob(): Promise<boolean> {
       }
 
       markState(job.id, 'SUBMITTING')
+      const endpoint = endpointForModel(job.model, session.authenticationType)
       const result = await adapter.submit({
         sessionId: session.id,
         model: job.model,
         payload: job.payload ?? {},
         chargeToken: usageId ? `usage-${usageId}` : `job-${job.id}`,
-        endpoint: endpointForModel(job.model, session.authenticationType),
+        endpoint,
       })
       providerJobId = result.providerJobId
       if (usageId) consumeChargeTicket(usageId, providerJobId)
+      // Laporan biaya upstream: session_id + sidik jari, bukan kredensial.
+      const stored = getSession(session.id)
+      if (stored) {
+        const kind = authKindForEndpoint(endpoint) === 'api_key' ? 'api-key' : 'cookie'
+        recordSessionUsage({
+          userId: job.userId,
+          sessionId: session.id,
+          credentialKind: kind,
+          secret: kind === 'api-key' ? (stored.apiKey || stored.secret) : stored.secret,
+          statusCode: 200,
+        })
+      }
       markState(job.id, 'PROCESSING', { providerJobId, creditsCharged: charged })
       advanceCursor(session.id)
       return true

@@ -42,11 +42,15 @@ test('empat ID session tersedia dan daftar admin tidak mengandung kredensial', (
   assert.equal(stored.apiKey, 'api-rahasia-123')
 })
 
-test('setHealth menyimpan status dan kode error', () => {
+test('setHealth menyimpan status dan kode error, riwayat tetap saat pulih', () => {
   manager.setHealth(manager.SESSION_IDS[0], 'UNHEALTHY', 'AUTH_FAILURE')
   const view = manager.listSessions().find((s) => s.id === manager.SESSION_IDS[0])!
   assert.equal(view.healthStatus, 'UNHEALTHY')
   assert.equal(view.lastErrorCode, 'AUTH_FAILURE')
+  manager.setHealth(manager.SESSION_IDS[0], 'VALID')
+  const pulih = manager.listSessions().find((s) => s.id === manager.SESSION_IDS[0])!
+  assert.equal(pulih.healthStatus, 'VALID')
+  assert.equal(pulih.lastErrorCode, 'AUTH_FAILURE', 'riwayat error terakhir tidak dihapus')
 })
 
 test('migrasi menghasilkan tepat empat session terenkripsi dan idempoten', () => {
