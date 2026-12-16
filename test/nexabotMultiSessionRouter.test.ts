@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { clearNexabotLanes, markNexabotJobFinished } from '../shared/nexabotProxy.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DB_PATH = path.join(__dirname, '..', 'data', 'test-nexabot-router.db')
@@ -13,7 +14,7 @@ process.env.NEXABOT_SESSION_ENCRYPTION_KEY = 'kunci-uji-32-byte-yang-cukup-panja
 process.env.NEXABOT_BASE = 'https://nexabot.id'
 
 const db = (await import('../server/db.js')).default as any
-const { SESSION_IDS, upsertSession, setHealth, setAvailability, listSessions } = await import('../server/lib/nexabotSessionManager.js')
+const { SESSION_IDS, upsertSession, setHealth, setAvailability, listSessions, getSession } = await import('../server/lib/nexabotSessionManager.js')
 const lock = await import('../server/lib/nexabotSessionLock.js')
 const queue = await import('../server/lib/nexabotGlobalQueue.js')
 const router = await import('../server/lib/nexabotMultiSessionRouter.js')
@@ -43,14 +44,15 @@ after(() => {
   for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })
 })
 
-/** Isolasi antar-test: antrean kosong dan semua slot bebas. */
-function freshState() {
+/** Isolasi antar-test: antrean kosong, slot & lane bebas. */
+async function freshState() {
   db.prepare("UPDATE nexabot_global_job SET queue_status = 'CANCELLED' WHERE queue_status = 'QUEUED'").run()
   db.prepare('UPDATE nexabot_session_lock SET lock_token = NULL, job_id = NULL, lease_until = NULL, heartbeat_at = NULL').run()
+  clearNexabotLanes()
 }
 
 test('session tanpa slot tidak menerima job', async () => {
-  freshState()
+  await freshState()
   for (const s of listSessions()) lock.acquireSessionLock(s.id, `tok-${s.id}`, 999)
   const { jobId } = queue.enqueue({ userId: 1, model: 'omni_flash', idempotencyKey: 'route-no-slot', payload: { prompt: 'a' } })
   assert.equal(await router.routeNextJob(), false)
@@ -59,7 +61,7 @@ test('session tanpa slot tidak menerima job', async () => {
 })
 
 test('session UNHEALTHY dan PAUSED dilewati', async () => {
-  freshState()
+  await freshState()
   setHealth(SESSION_IDS[1], 'UNHEALTHY', 'AUTH_FAILURE')
   setHealth(SESSION_IDS[2], 'UNHEALTHY', 'AUTH_FAILURE')
   setAvailability(SESSION_IDS[3], true, true)
@@ -74,7 +76,7 @@ test('session UNHEALTHY dan PAUSED dilewati', async () => {
 })
 
 test('kapasitas sama → round-robin antar session', async () => {
-  freshState()
+  await freshState()
   const seen: string[] = []
   for (let i = 0; i < 4; i++) {
     const { jobId } = queue.enqueue({ userId: 3, model: 'omni_flash', idempotencyKey: `rr-${i}`, payload: { prompt: 'c' } })
@@ -89,7 +91,7 @@ test('kapasitas sama → round-robin antar session', async () => {
 })
 
 test('submit sukses mencatat provider job id, payload, dan memegang lock', async () => {
-  freshState()
+  await freshState()
   respond = () => new Response('{"job_id":"up-9"}', { status: 200 })
   const { jobId } = queue.enqueue({ userId: 4, model: 'omni_flash', idempotencyKey: 'route-ok', payload: { prompt: 'kucing oranye' } })
   assert.equal(await router.routeNextJob(), true)
@@ -106,7 +108,7 @@ test('submit sukses mencatat provider job id, payload, dan memegang lock', async
 })
 
 test('poll timeout tidak pernah memindahkan job yang sudah PROCESSING', async () => {
-  freshState()
+  await freshState()
   const before = queue.listByUser(4)[0]
   respond = () => { throw new DOMException('timeout', 'TimeoutError') }
   const { jobId } = queue.enqueue({ userId: 5, model: 'omni_flash', idempotencyKey: 'route-after', payload: { prompt: 'd' } })
@@ -124,7 +126,7 @@ test('poll timeout tidak pernah memindahkan job yang sudah PROCESSING', async ()
 })
 
 test('lock yang dipegang submit in-flight tidak bisa dicuri', async () => {
-  freshState()
+  await freshState()
   respond = () => new Response('{"job_id":"up-lease"}', { status: 200 })
   queue.enqueue({ userId: 6, model: 'omni_flash', idempotencyKey: 'lease-1', payload: {} })
   assert.equal(await router.routeNextJob(), true)
@@ -133,7 +135,7 @@ test('lock yang dipegang submit in-flight tidak bisa dicuri', async () => {
 })
 
 test('error tak terduga saat dispatch tidak meninggalkan job ASSIGNED dengan saldo terpotong', async () => {
-  freshState()
+  await freshState()
   const sebelum = (db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = 7').get() as any).balance
   db.exec("CREATE TRIGGER boom_usage BEFORE INSERT ON nexabot_usage BEGIN SELECT RAISE(ABORT, 'boom'); END")
   respond = () => new Response('{"job_id":"tidak-dipakai"}', { status: 200 })
@@ -148,7 +150,7 @@ test('error tak terduga saat dispatch tidak meninggalkan job ASSIGNED dengan sal
 })
 
 test('round robin ketat 1→2→3→4, FIFO saat penuh, dan pool yang selesai langsung diisi', async () => {
-  freshState()
+  await freshState()
   db.prepare("DELETE FROM app_settings WHERE key = 'last_assigned_pool'").run()
   for (let i = 0; i < 10; i++) {
     const userId = 101 + i
@@ -156,7 +158,9 @@ test('round robin ketat 1→2→3→4, FIFO saat penuh, dan pool yang selesai la
     db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (?, 10000)').run(userId)
     queue.enqueue({ userId, model: 'omni_flash', idempotencyKey: `rr-strict-${i}`, payload: { prompt: `rr-${i}` } })
   }
-  respond = () => new Response('{"job_id":"up-rr"}', { status: 200 })
+  // Provider job id harus unik per job (lane dilepas berdasarkan id ini).
+  let rrSeq = 0
+  respond = () => new Response(JSON.stringify({ job_id: `up-rr-${++rrSeq}` }), { status: 200 })
 
   // 10 request bersamaan: 4 langsung diproses sesuai urutan pool 1..4.
   for (let i = 0; i < 4; i++) assert.equal(await router.routeNextJob(), true)
@@ -167,8 +171,10 @@ test('round robin ketat 1→2→3→4, FIFO saat penuh, dan pool yang selesai la
   assert.deepEqual(urutan.map((r) => r.session_id), [...SESSION_IDS])
 
   const selesaikan = (sessionId: string) => {
-    const job = db.prepare("SELECT id FROM nexabot_global_job WHERE session_id = ? AND queue_status = 'PROCESSING'").get(sessionId) as { id: number }
+    const job = db.prepare("SELECT id, provider_job_id FROM nexabot_global_job WHERE session_id = ? AND queue_status = 'PROCESSING' ORDER BY id DESC LIMIT 1").get(sessionId) as { id: number; provider_job_id: string }
     lock.releaseSessionLock(sessionId, lock.getSessionLock(sessionId)!.lockToken!)
+    // Seperti worker sungguhan: job terminal juga melepas lane bersama.
+    if (job.provider_job_id) markNexabotJobFinished(job.provider_job_id)
     queue.markState(job.id, 'COMPLETED')
     return job.id
   }
@@ -202,7 +208,7 @@ test('round robin ketat 1→2→3→4, FIFO saat penuh, dan pool yang selesai la
 })
 
 test('402 menandai session UNHEALTHY dan job tetap di antrean', async () => {
-  freshState()
+  await freshState()
   for (const id of SESSION_IDS.slice(0, 3)) setHealth(id, 'UNHEALTHY', 'AUTH_FAILURE')
   setHealth(SESSION_IDS[3], 'VALID')
   db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (111, ?, ?, ?, ?, 1)').run('rr111@test.local', 'x', 'RR 111', 'user')
@@ -220,8 +226,37 @@ test('402 menandai session UNHEALTHY dan job tetap di antrean', async () => {
   setAvailability(SESSION_IDS[3], true, false)
 })
 
-test('lock stale bisa dipulihkan setelah lease habis', () => {
-  freshState()
+test('lane lock bersama relay lama: session yang dipakai relay dilewati', async () => {
+  await freshState()
+  const { nexabotSubmitLaneKey, markNexabotJobRunning, markNexabotJobFinished, nexabotLaneBusy } = await import('../shared/nexabotProxy.js')
+  const session = getSession(SESSION_IDS[0])!
+  const laneKey = nexabotSubmitLaneKey({ kind: 'cookie', source: 'master', secret: session.secret })
+  for (const id of SESSION_IDS.slice(1)) setAvailability(id, true, true)
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (112, ?, ?, ?, ?, 1)').run('rr112@test.local', 'x', 'RR 112', 'user')
+  db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (112, 10000)').run()
+
+  markNexabotJobRunning(laneKey, 'job-relay-lama')
+  respond = () => new Response('{"job_id":"up-shared"}', { status: 200 })
+  const { jobId } = queue.enqueue({ userId: 112, model: 'omni_flash', idempotencyKey: 'shared-lane', payload: {} })
+  assert.equal(await router.routeNextJob(), false, 'satu-satunya session sedang dipakai relay lama')
+  assert.equal(queue.getJob(jobId)!.queueStatus, 'QUEUED')
+
+  markNexabotJobFinished('job-relay-lama')
+  assert.equal(await router.routeNextJob(), true)
+  const job = queue.getJob(jobId)!
+  assert.equal(job.sessionId, SESSION_IDS[0])
+  assert.equal(nexabotLaneBusy(laneKey).busy, true, 'lane kini dipegang job orchestrator')
+  assert.equal(nexabotLaneBusy(laneKey).jobId, job.providerJobId)
+
+  // Job terminal → lane dilepas untuk relay lama.
+  db.prepare("UPDATE nexabot_global_job SET queue_status = 'CANCELLED' WHERE id = ?").run(jobId)
+  const { markNexabotJobFinished: finish } = await import('../shared/nexabotProxy.js')
+  finish(job.providerJobId)
+  for (const id of SESSION_IDS.slice(1)) setAvailability(id, true, false)
+})
+
+test('lock stale bisa dipulihkan setelah lease habis', async () => {
+  await freshState()
   const token = 'tok-stale'
   assert.equal(lock.acquireSessionLock(SESSION_IDS[3], token, 1), true)
   assert.equal(lock.acquireSessionLock(SESSION_IDS[3], 'tok-baru', 2), false, 'lease masih hidup')
@@ -229,8 +264,8 @@ test('lock stale bisa dipulihkan setelah lease habis', () => {
   assert.equal(lock.acquireSessionLock(SESSION_IDS[3], 'tok-baru', 2), true)
 })
 
-test('release dengan token salah gagal dan tidak melepas lock', () => {
-  freshState()
+test('release dengan token salah gagal dan tidak melepas lock', async () => {
+  await freshState()
   assert.equal(lock.acquireSessionLock('NEXABOT_SESSION_TEST', 'token-benar', 7), true)
   assert.equal(lock.releaseSessionLock('NEXABOT_SESSION_TEST', 'token-salah'), false)
   assert.ok(lock.getSessionLock('NEXABOT_SESSION_TEST'))

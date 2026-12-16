@@ -3,7 +3,8 @@
 // (default mati) supaya relay lama tetap jadi jalur utama sampai diaktifkan.
 import db from '../db.js'
 import { markState, queueMaxWaitMs, type GlobalJob } from './nexabotGlobalQueue.js'
-import { routeNextJob } from './nexabotMultiSessionRouter.js'
+import { laneKeyForCredential, routeNextJob } from './nexabotMultiSessionRouter.js'
+import { markNexabotJobFinished, touchNexabotJob } from '../../shared/nexabotProxy.js'
 import { runHealthChecks } from './nexabotSessionHealth.js'
 import { getSession, setHealth } from './nexabotSessionManager.js'
 import { lockForJob, recoverStaleLocks, releaseSessionLock, renewSessionLock } from './nexabotSessionLock.js'
@@ -207,8 +208,11 @@ async function doPollInFlightJobs(): Promise<number> {
     }
 
     const adapter = session.authenticationType === 'cookie' ? browserAdapter : apiAdapter
+    const laneKey = laneKeyForCredential(session.authenticationType, session.secret, session.apiKey)
     try {
       const status = await adapter.pollStatus(row.provider_job_id, session.id)
+      // Job masih hidup → lane tetap dipegang (relay lama tidak boleh menyela).
+      if (laneKey) touchNexabotJob(row.provider_job_id)
       const held = lockForJob(row.id)
       if (held?.lockToken) renewSessionLock(held.sessionId, held.lockToken, NEXABOT_ADAPTER_TIMEOUTS.poll + 60_000)
 
@@ -218,6 +222,7 @@ async function doPollInFlightJobs(): Promise<number> {
           finalizeAttempts.delete(row.id)
           markState(row.id, 'COMPLETED', { resultUrl: url })
           releaseJobLock(row.id)
+          if (laneKey) markNexabotJobFinished(row.provider_job_id)
           notify(Number(row.user_id), 'Generate selesai', `Job #${row.id} (${row.model}) sudah selesai. Hasilnya siap diunduh.`)
           // Notifikasi Telegram "GENERATE BERHASIL" — jalur yang sama dengan
           // relay save lama. Gagal di sini tidak boleh menggagalkan hasil.
@@ -242,6 +247,7 @@ async function doPollInFlightJobs(): Promise<number> {
             finalizeAttempts.delete(row.id)
             markState(row.id, 'FAILED', { errorMessage: `Hasil gagal disimpan (${String(e?.message || e).slice(0, 120)})` })
             releaseJobLock(row.id)
+            if (laneKey) markNexabotJobFinished(row.provider_job_id)
             notifyAdmin('Hasil Nexabot gagal disimpan', `Job #${row.id} selesai di upstream tapi gagal diunduh/disimpan ${attempt}×.`)
           } else {
             console.warn(`[nexabot-orchestrator] finalisasi job #${row.id} gagal (percobaan ${attempt}):`, e?.message || e)
@@ -250,6 +256,7 @@ async function doPollInFlightJobs(): Promise<number> {
       } else if (status.state === 'failed') {
         markState(row.id, 'FAILED', { errorMessage: status.error || 'Upstream melaporkan job gagal' })
         releaseJobLock(row.id)
+        if (laneKey) markNexabotJobFinished(row.provider_job_id)
         notify(Number(row.user_id), 'Generate gagal', `Job #${row.id} (${row.model}) gagal diproses. Hubungi admin bila saldo tidak kembali.`)
         finished++
       } else if (Date.now() - Number(row.started_at || 0) > PROCESSING_MAX_AGE_MS) {
@@ -257,6 +264,7 @@ async function doPollInFlightJobs(): Promise<number> {
         // Tidak direfund otomatis karena job bisa saja masih jalan upstream.
         markState(row.id, 'FAILED', { errorMessage: 'Job provider melewati batas waktu 45 menit — periksa upstream sebelum refund' })
         releaseJobLock(row.id)
+        if (laneKey) markNexabotJobFinished(row.provider_job_id)
         notifyAdmin('Job Nexabot timeout', `Job #${row.id} (${row.model}) tidak terminal dalam 45 menit. Cek provider lalu putuskan refund.`)
         finished++
       }

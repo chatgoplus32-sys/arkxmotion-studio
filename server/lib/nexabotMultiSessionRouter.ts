@@ -16,6 +16,12 @@ import {
   authKindForEndpoint,
   credentialMayServe,
 } from '../../shared/nexabotEndpointAuth.js'
+import {
+  acquireNexabotSubmitSlot,
+  markNexabotJobRunning,
+  nexabotLaneBusy,
+  nexabotSubmitLaneKey,
+} from '../../shared/nexabotProxy.js'
 import { consumeChargeTicket, reserveChargeForJob } from './nexabotChargeTicket.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { potongSaldoNexabotServer, refundChargeForJob } from '../routes/nexabotWallet.js'
@@ -55,6 +61,23 @@ function availableSlots(session: SessionView, now = Date.now()): number {
 }
 
 /**
+ * Kunci lane yang SAMA dengan relay lama (shared/nexabotProxy). Dengan ini
+ * orchestrator dan relay tidak pernah memakai satu akun upstream bersamaan.
+ */
+export function laneKeyForCredential(authType: string, secret: string, apiKey?: string): string | null {
+  const kind = authType === 'api_key' ? 'api-key' : 'cookie'
+  const value = kind === 'api-key' ? (apiKey || secret) : secret
+  if (!value) return null
+  return nexabotSubmitLaneKey({ kind, source: 'master', secret: value })
+}
+
+function laneKeyForSession(session: SessionView): string | null {
+  const stored = getSession(session.id)
+  if (!stored) return null
+  return laneKeyForCredential(session.authenticationType, stored.secret, stored.apiKey)
+}
+
+/**
  * Session IDLE dalam urutan rotasi ketat 1→2→3→4→1, dimulai dari pool
  * setelah `last_assigned_pool`. Pool yang penuh, dijeda, atau tidak sehat
  * dilewati; pool lain tetap jalan.
@@ -76,6 +99,9 @@ export function candidateSessions(model: string, now = Date.now()): SessionView[
     const kind = session.authenticationType === 'api_key' ? 'api_key' : 'cookie'
     if (!credentialMayServe(kind, endpointForModel(model, session.authenticationType))) continue
     if (availableSlots(session, now) <= 0) continue
+    // Relay lama mungkin sedang memakai akun ini (lock in-process yang sama).
+    const laneKey = laneKeyForSession(session)
+    if (laneKey && nexabotLaneBusy(laneKey, now).busy) continue
     hasil.push(session)
   }
   return hasil
@@ -108,7 +134,15 @@ export async function routeNextJob(): Promise<boolean> {
     // Lease harus menutupi seluruh submit (timeout 180s) supaya session tidak
     // dicuri job lain saat request masih berjalan.
     if (!acquireSessionLock(session.id, token, job.id, NEXABOT_ADAPTER_TIMEOUTS.submit + 60_000)) continue
-    markState(job.id, 'ASSIGNED', { sessionId: session.id })
+
+    // Serialisasi request submit di lane yang sama dengan relay lama. Diambil
+    // SEBELUM reservasi saldo supaya `continue` tidak meninggalkan tiket yatim.
+    const laneKey = laneKeyForSession(session)
+    const slot = laneKey ? await acquireNexabotSubmitSlot(laneKey) : null
+    if (laneKey && !slot) {
+      releaseSessionLock(session.id, token)
+      continue
+    }
 
     // Saldo direservasi SAAT DISPATCH, bukan saat enqueue: job yang menunggu
     // di antrean tidak menahan uang member.
@@ -117,6 +151,10 @@ export async function routeNextJob(): Promise<boolean> {
     let providerJobId = ''
     const adapter = session.authenticationType === 'cookie' ? browserAdapter : apiAdapter
     try {
+      // Bisa berubah selama menunggu slot: relay sempat mengambil akun ini.
+      if (laneKey && nexabotLaneBusy(laneKey).busy) continue
+
+      markState(job.id, 'ASSIGNED', { sessionId: session.id })
       if (!isAdminUser(job.userId)) {
         if (job.chargeUsageId) {
           // Halaman member sudah memotong saldo; jangan potong lagi. Cukup
@@ -151,6 +189,9 @@ export async function routeNextJob(): Promise<boolean> {
         endpoint,
       })
       providerJobId = result.providerJobId
+      // Lane kini resmi dipegang job ini sampai terminal — relay lama ikut
+      // melihatnya dan tidak akan memakai akun yang sama.
+      if (laneKey) markNexabotJobRunning(laneKey, providerJobId)
       if (usageId) consumeChargeTicket(usageId, providerJobId)
       // Laporan biaya upstream: session_id + sidik jari, bukan kredensial.
       const stored = getSession(session.id)
@@ -221,6 +262,8 @@ export async function routeNextJob(): Promise<boolean> {
       // untuk rekonsiliasi admin, bukan direfund diam-diam.
       markState(job.id, 'FAILED', { errorMessage: safeErrorMessage(error) })
       return false
+    } finally {
+      slot?.release()
     }
   }
 
