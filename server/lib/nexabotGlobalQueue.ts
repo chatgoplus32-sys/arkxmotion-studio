@@ -24,6 +24,8 @@ export interface GlobalJob {
   completedAt: number | null
   errorMessage: string
   idempotencyKey: string
+  /** Permintaan generate asli member (prompt, media, opsi). */
+  payload: unknown
 }
 
 /** Kolom yang boleh diubah lewat markState (selain queue_status). */
@@ -58,6 +60,7 @@ function toJob(row: any): GlobalJob {
     completedAt: row.completed_at ?? null,
     errorMessage: row.error_message || '',
     idempotencyKey: row.idempotency_key,
+    payload: row.payload_json ? (() => { try { return JSON.parse(row.payload_json) } catch { return null } })() : null,
   }
 }
 
@@ -66,14 +69,18 @@ export function enqueue(input: {
   model: string
   priority?: number
   idempotencyKey: string
+  payload?: unknown
 }): { jobId: number; created: boolean } {
   const existing = db.prepare('SELECT id FROM nexabot_global_job WHERE idempotency_key = ?').get(input.idempotencyKey) as { id: number } | undefined
   if (existing) return { jobId: existing.id, created: false }
   try {
     const info = db.prepare(
-      `INSERT INTO nexabot_global_job (user_id, model, priority, created_at, idempotency_key)
-       VALUES (?, ?, ?, ?, ?)`,
-    ).run(input.userId, input.model, input.priority ?? 0, Date.now(), input.idempotencyKey)
+      `INSERT INTO nexabot_global_job (user_id, model, priority, created_at, idempotency_key, payload_json)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(
+      input.userId, input.model, input.priority ?? 0, Date.now(), input.idempotencyKey,
+      input.payload === undefined ? '' : JSON.stringify(input.payload),
+    )
     return { jobId: Number(info.lastInsertRowid), created: true }
   } catch (e: any) {
     // Balapan dua enqueue dengan kunci sama: UNIQUE menang sekali.

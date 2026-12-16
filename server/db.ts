@@ -135,7 +135,10 @@ db.exec(`
     started_at INTEGER,
     completed_at INTEGER,
     error_message TEXT NOT NULL DEFAULT '',
-    idempotency_key TEXT NOT NULL UNIQUE
+    idempotency_key TEXT NOT NULL UNIQUE,
+    -- Permintaan generate milik member (prompt, media, opsi) supaya bisa
+    -- dikirim ulang oleh dispatcher, bukan hanya oleh tab yang masih terbuka.
+    payload_json TEXT NOT NULL DEFAULT ''
   );
 
   CREATE TABLE IF NOT EXISTS tokens (
@@ -177,6 +180,12 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_generation_job_notified ON generation_jo
 db.exec('CREATE INDEX IF NOT EXISTS idx_nexabot_global_queue ON nexabot_global_job(queue_status, priority, created_at)')
 db.exec('CREATE INDEX IF NOT EXISTS idx_nexabot_global_user ON nexabot_global_job(user_id, created_at DESC)')
 db.exec('CREATE INDEX IF NOT EXISTS idx_nexabot_global_session ON nexabot_global_job(session_id)')
+// Kolom payload ditambahkan belakangan: DB produksi yang sudah berisi antrean
+// tidak perlu dibuat ulang.
+const globalJobColumns = db.prepare('PRAGMA table_info(nexabot_global_job)').all() as { name: string }[]
+if (!globalJobColumns.some((c) => c.name === 'payload_json')) {
+  db.exec("ALTER TABLE nexabot_global_job ADD COLUMN payload_json TEXT NOT NULL DEFAULT ''")
+}
 
 const tokenColumns = db.prepare("PRAGMA table_info(tokens)").all() as { name: string }[]
 if (!tokenColumns.some(c => c.name === 'credits')) {

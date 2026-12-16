@@ -1,0 +1,123 @@
+// Router multi-session Nexabot: memilih session sehat dengan slot terbesar,
+// round-robin saat kapasitas sama, lalu men-submit lewat adapter yang cocok.
+// Job yang sudah disubmit tidak pernah dipindah session di sini.
+import crypto from 'node:crypto'
+import db from '../db.js'
+import { listSessions, setHealth, type SessionView } from './nexabotSessionManager.js'
+import { claimNext, markState, type GlobalJob } from './nexabotGlobalQueue.js'
+import { acquireSessionLock, activeLockCount, releaseSessionLock } from './nexabotSessionLock.js'
+import { browserAdapter } from './nexabotBrowserAdapter.js'
+import { apiAdapter } from './nexabotApiAdapter.js'
+import { NexabotAdapterError } from '../../shared/nexabotEndpointAuth.js'
+
+const RR_SETTING = 'nexabot_session_rr_cursor'
+
+/**
+ * Model yang hanya dilayani jalur web (gambar generator web & Veo) butuh
+ * session cookie. Model video Omni bisa lewat cookie atau API.
+ */
+export function requiredAuthForModel(model: string): 'cookie' | 'either' {
+  return /^(nano_banana|gpt_image|mai_image|veo)/i.test(String(model || '')) ? 'cookie' : 'either'
+}
+
+function readCursor(): string {
+  const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(RR_SETTING) as { value: string } | undefined
+  return row?.value || ''
+}
+
+function advanceCursor(sessionId: string): void {
+  db.prepare(
+    `INSERT INTO app_settings (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+  ).run(RR_SETTING, sessionId)
+}
+
+function availableSlots(session: SessionView, now = Date.now()): number {
+  return Math.max(0, session.verifiedConcurrencyLimit - activeLockCount(session.id, now))
+}
+
+/** Session yang boleh menerima job, terurut: slot terbanyak lalu round-robin. */
+export function candidateSessions(model: string, now = Date.now()): SessionView[] {
+  const need = requiredAuthForModel(model)
+  const eligible = listSessions().filter((s) => {
+    if (!s.enabled || s.paused) return false
+    if (!['VALID', 'DEGRADED'].includes(s.healthStatus)) return false
+    if (need === 'cookie' && s.authenticationType !== 'cookie') return false
+    return availableSlots(s, now) > 0
+  })
+  const cursor = readCursor()
+  const order = listSessions().map((s) => s.id)
+  const start = cursor ? (order.indexOf(cursor) + 1) % Math.max(order.length, 1) : 0
+  const rrRank = (id: string) => {
+    const i = order.indexOf(id)
+    return i < 0 ? order.length : (i - start + order.length) % order.length
+  }
+  return eligible.sort((a, b) => {
+    const slots = availableSlots(b, now) - availableSlots(a, now)
+    if (slots !== 0) return slots
+    return rrRank(a.id) - rrRank(b.id)
+  })
+}
+
+function safeErrorMessage(error: unknown): string {
+  const err = error as NexabotAdapterError
+  if (err?.name === 'NexabotAdapterError') {
+    return `session error: HTTP ${err.status || 'koneksi'}${err.retryAfterSeconds ? ` (retry ${err.retryAfterSeconds}s)` : ''}`
+  }
+  return 'session error: kegagalan tak terduga'
+}
+
+/**
+ * Ambil satu job QUEUED dan coba kirim ke session yang tersedia.
+ * true = job berhasil disubmit dan kini PROCESSING.
+ */
+export async function routeNextJob(): Promise<boolean> {
+  const job: GlobalJob | null = claimNext()
+  if (!job) return false
+
+  const candidates = candidateSessions(job.model)
+  if (!candidates.length) {
+    markState(job.id, 'QUEUED', { startedAt: null, errorMessage: 'semua session sibuk/tidak tersedia' })
+    return false
+  }
+
+  for (const session of candidates) {
+    const token = crypto.randomUUID()
+    if (!acquireSessionLock(session.id, token, job.id)) continue
+    markState(job.id, 'ASSIGNED', { sessionId: session.id })
+
+    const adapter = session.authenticationType === 'cookie' ? browserAdapter : apiAdapter
+    try {
+      markState(job.id, 'SUBMITTING')
+      const { providerJobId } = await adapter.submit({
+        sessionId: session.id,
+        model: job.model,
+        payload: job.payload ?? {},
+        chargeToken: `job-${job.id}`,
+      })
+      markState(job.id, 'PROCESSING', { providerJobId })
+      advanceCursor(session.id)
+      return true
+    } catch (error) {
+      releaseSessionLock(session.id, token)
+      const err = error as NexabotAdapterError
+      if (err?.status === 401 || err?.status === 403) {
+        // Kredensial session ini tidak sah: hentikan session, coba yang lain.
+        setHealth(session.id, 'UNHEALTHY', 'AUTH_FAILURE')
+        continue
+      }
+      if (err?.status === 429) continue // upstream sibuk: session lain boleh mencoba
+      // Timeout/5xx ambigu: request bisa saja sudah diterima upstream. Jangan
+      // pernah submit ulang otomatis tanpa provider_job_id.
+      markState(job.id, 'FAILED', { errorMessage: safeErrorMessage(error) })
+      return false
+    }
+  }
+
+  markState(job.id, 'QUEUED', {
+    startedAt: null,
+    sessionId: null,
+    errorMessage: 'semua session sibuk/tidak tersedia',
+  })
+  return false
+}
