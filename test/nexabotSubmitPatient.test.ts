@@ -72,6 +72,25 @@ test('model non-default (omni_lama) ikut dikirim; default omni_flash tidak perna
   assert.equal(calls[2].body.model, undefined, "model 'omni_flash' sama dengan default — tidak ikut dikirim")
 })
 
+test('fetch submit gagal total: keterangan Indonesia yang jelas, TIDAK diulang otomatis', async () => {
+  let panggilanFetch = 0
+  globalThis.fetch = (async () => {
+    panggilanFetch++
+    throw new TypeError('Failed to fetch')
+  }) as typeof fetch
+
+  await assert.rejects(
+    submitNexabot({ mode: 't2v', prompt: 'kucing makan ikan hiu' }, 'nxb_kunci', cepat),
+    (err: any) => {
+      assert.match(String(err?.message), /Tidak bisa terhubung ke server ARKX Nxbot/)
+      assert.match(String(err?.message), /job belum tentu dibuat/)
+      assert.doesNotMatch(String(err?.message), /Failed to fetch/)
+      return true
+    },
+  )
+  assert.equal(panggilanFetch, 1, 'submit kegagalan jaringan tidak diulang: job bisa sudah terbentuk, kredit tidak boleh ganda')
+})
+
 test('429 biasa (rate limit upstream) tetap diulang dengan pesannya sendiri', async () => {
   const pesan: string[] = []
   langkah = [

@@ -13,6 +13,7 @@ import { restoreMotionAudio } from '@/lib/motionAudio'
 import { getRunningHubWorkflowId, submitRunningHubMotionControl, submitRunningHubUltraFastHD, submitRunningHubMotionApp, pollRunningHubTask, checkRunningHubBalance } from '@/lib/runninghub'
 import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
 import { formatRp } from '@/lib/payment'
+import { friendlyFetchErrorMessage } from '@/lib/nexabotRetry'
 import { getMarkastoolsCookies, runMarkasMotionControl, MARKAS_MOTION_MODELS } from '@/lib/markastools'
 import { getGalleri5AuthHeaders, submitGalleri5MotionControl, pollGalleri5MotionControl, isGalleri5ModelRestricted, getGalleri5ErrorMessage, GALLERI5_MOTION_MODELS, runGalleri5WithRotation } from '@/lib/galleri5'
 import { getMagnificApiKey, submitMagnificMotion, pollMagnificMotion, type MagnificMotionModel } from '@/lib/magnific'
@@ -3036,9 +3037,10 @@ export default function MotionPage() {
     }
 
      } catch (genErr: any) {
-      addLog(`Generation error: ${genErr.message}`, 'error')
-      addToast(`Video belum berhasil dibuat — ${genErr.message}. Coba lagi, atau hubungi admin bila terus berulang.`, 'error')
-      if (logId) logGenerationFailed(logId, genErr.message, Date.now() - startTime)
+      const keterangan = friendlyFetchErrorMessage(String(genErr?.message || genErr)).replace(/\.+$/, '')
+      addLog(`Generation error: ${keterangan}`, 'error')
+      addToast(`Video belum berhasil dibuat — ${keterangan}. Coba lagi, atau hubungi admin bila terus berulang.`, 'error')
+      if (logId) logGenerationFailed(logId, keterangan, Date.now() - startTime)
     } finally {
       if (ephemeralTaskId) removeActiveTask(ephemeralTaskId)
       if (generatingRef.current && successRef.current && !isGenerationStopped(ephemeralTaskId)) {

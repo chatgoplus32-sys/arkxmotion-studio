@@ -5,9 +5,11 @@ import {
   NEXABOT_SUBMIT_RETRY,
   describeNexabotStatus,
   isNexabotTransientStatus,
+  describeNexabotFetchError,
   nexabotHttpVerdict,
   nexabotRetryDelayMs,
   nexabotSubmit429Decision,
+  nexabotSubmitFetchErrorMessage,
   type NexabotBackoffOptions,
 } from './nexabotRetry.js'
 import { buildVoicePayload, DEFAULT_VOICE_SETTINGS, type VoiceFacets, type VoiceSettings } from './voiceGenerator.js'
@@ -870,15 +872,23 @@ export async function submitNexabot(
   let identitasDiperbarui = 0
   while (true) {
     attempt++
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders(auth),
-        ...(await appAuthHeadersFresh()),
-      },
-      body: JSON.stringify(body),
-    })
+    let res: Response
+    try {
+      res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders(auth),
+          ...(await appAuthHeadersFresh()),
+        },
+        body: JSON.stringify(body),
+      })
+    } catch (err) {
+      // Fetch gagal total (koneksi putus/timeout): jangan diulang otomatis —
+      // job bisa saja sudah terbentuk sebelum koneksi mati. Pesan mentah
+      // browser ("Failed to fetch") diterjemahkan jadi keterangan yang jelas.
+      throw new Error(nexabotSubmitFetchErrorMessage(err))
+    }
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '')
@@ -1004,11 +1014,16 @@ export async function submitNexabotVeo(
 
   const maxAttempts = Math.max(1, opts.maxAttempts ?? 24)
   for (let attempt = 1; ; attempt++) {
-    const res = await fetch(`${NEXABOT_BASE}/veo`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeaders(auth), ...(await appAuthHeadersFresh()) },
-      body: JSON.stringify(body),
-    })
+    let res: Response
+    try {
+      res = await fetch(`${NEXABOT_BASE}/veo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders(auth), ...(await appAuthHeadersFresh()) },
+        body: JSON.stringify(body),
+      })
+    } catch (err) {
+      throw new Error(nexabotSubmitFetchErrorMessage(err))
+    }
     if (!res.ok) {
       const errText = await res.text().catch(() => '')
       if (res.status === 429 && attempt < maxAttempts) {
@@ -1268,8 +1283,9 @@ export async function pollNexabotJob(
         headers: { ...authHeaders(auth), ...(await appAuthHeadersFresh()) },
       })
     } catch (err: any) {
-      // Jaringan/proxy putus — bukan berarti job-nya gagal.
-      retryLater({ status: null, message: err?.message || 'koneksi terputus' })
+      // Jaringan/proxy putus — bukan berarti job-nya gagal. Pesan lognya
+      // keterangan yang jelas, bukan "Failed to fetch" mentah dari browser.
+      retryLater({ status: null, message: describeNexabotFetchError(err) })
       continue
     }
 
@@ -1633,15 +1649,20 @@ export async function submitNexabotGptImage(
   let identitasDiperbarui = 0
   while (true) {
     attempt++
-    const res = await fetch(`${NEXABOT_BASE}/gpt-image`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...authHeaders(auth),
-        ...(await appAuthHeadersFresh()),
-      },
-      body: JSON.stringify(body),
-    })
+    let res: Response
+    try {
+      res = await fetch(`${NEXABOT_BASE}/gpt-image`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders(auth),
+          ...(await appAuthHeadersFresh()),
+        },
+        body: JSON.stringify(body),
+      })
+    } catch (err) {
+      throw new Error(nexabotSubmitFetchErrorMessage(err))
+    }
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '')

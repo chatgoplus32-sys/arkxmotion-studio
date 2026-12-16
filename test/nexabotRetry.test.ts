@@ -7,8 +7,11 @@ import assert from 'node:assert/strict'
 import {
   NEXABOT_SUBMIT_RETRY,
   NEXABOT_TRANSIENT_STATUSES,
+  describeNexabotFetchError,
   describeNexabotStatus,
+  friendlyFetchErrorMessage,
   isNexabotTransientStatus,
+  nexabotSubmitFetchErrorMessage,
   nexabotBackoffMs,
   nexabotHttpVerdict,
   nexabotRetryDelayMs,
@@ -46,6 +49,31 @@ test('pesan status membedakan rate limit, timeout, dan sesi mati', () => {
   assert.match(describeNexabotStatus(402), /kredit/i)
   assert.match(describeNexabotStatus(404), /tidak ditemukan/i)
   assert.equal(describeNexabotStatus(418), 'ARKX Nxbot HTTP 418')
+})
+
+test('error fetch mentah browser diterjemahkan jadi keterangan koneksi yang jelas', () => {
+  assert.match(describeNexabotFetchError(new TypeError('Failed to fetch')), /Tidak bisa terhubung ke server ARKX Nxbot/)
+  assert.match(describeNexabotFetchError(new Error('Load failed')), /Tidak bisa terhubung/)
+  assert.match(describeNexabotFetchError(new Error('NetworkError when attempting to fetch resource.')), /Tidak bisa terhubung/)
+  const timeout: any = new Error('The operation timed out')
+  timeout.name = 'TimeoutError'
+  assert.match(describeNexabotFetchError(timeout), /timeout/i)
+  assert.match(describeNexabotFetchError(new Error('signal timed out')), /timeout/i)
+  assert.equal(describeNexabotFetchError(new Error('pesan manusia biasa')), 'pesan manusia biasa')
+
+  const submitMsg = nexabotSubmitFetchErrorMessage(new TypeError('Failed to fetch'))
+  assert.match(submitMsg, /Tidak bisa terhubung ke server ARKX Nxbot/)
+  assert.match(submitMsg, /job belum tentu dibuat/)
+  assert.doesNotMatch(submitMsg, /Failed to fetch/)
+})
+
+test('jaring pengaman halaman: pesan mentah tidak pernah lolos ke toast', () => {
+  assert.equal(
+    friendlyFetchErrorMessage('Failed to fetch'),
+    'tidak bisa terhubung ke server (koneksi internetmu mungkin terputus)',
+  )
+  assert.match(friendlyFetchErrorMessage('signal timed out'), /timeout/i)
+  assert.equal(friendlyFetchErrorMessage('ARKX Nxbot: kredit tidak cukup'), 'ARKX Nxbot: kredit tidak cukup')
 })
 
 test('parseRetryAfterMs: detik, tanggal HTTP, dan nilai ngawur', () => {
