@@ -11,7 +11,9 @@ import { browserAdapter } from './nexabotBrowserAdapter.js'
 import { apiAdapter } from './nexabotApiAdapter.js'
 import { createNotification } from './notifications.js'
 import { refundChargeForJob } from '../routes/nexabotWallet.js'
-import { NEXABOT_ADAPTER_TIMEOUTS, NexabotAdapterError } from '../../shared/nexabotEndpointAuth.js'
+import { cleanVideoIfVideo } from './watermarkCleaner.js'
+import { DISK_FILE_BASE, storeMedia } from './mediaStorage.js'
+import { NEXABOT_ADAPTER_TIMEOUTS, NexabotAdapterError, type JobStatus, type NexabotAdapter } from '../../shared/nexabotEndpointAuth.js'
 
 /** Flag dibaca setiap tick supaya bisa dimatikan tanpa restart. */
 export function orchestratorEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -114,6 +116,65 @@ export function expireStaleQueuedJobs(now = Date.now()): number {
   return rows.length
 }
 
+const MAX_RESULT_BYTES = 200 * 1024 * 1024
+/** Percobaan finalisasi per job di proses ini (unduh/bersihkan/simpan). */
+const finalizeAttempts = new Map<number, number>()
+const MAX_FINALIZE_ATTEMPTS = 3
+
+function extForMime(mimeType: string): string {
+  const mime = mimeType.toLowerCase()
+  if (mime.includes('image/png')) return 'png'
+  if (mime.includes('image/jpeg')) return 'jpg'
+  if (mime.includes('image/webp')) return 'webp'
+  if (mime.includes('image/gif')) return 'gif'
+  if (mime.includes('audio/mpeg')) return 'mp3'
+  if (mime.includes('audio/wav')) return 'wav'
+  if (mime.includes('audio/')) return 'mp3'
+  return 'mp4'
+}
+
+/**
+ * Unduh hasil upstream, bersihkan watermark video, lalu simpan permanen.
+ * Ini yang membuat hasil member bersih seperti alur lama; tanpa ini video
+ * kembali dengan watermark provider.
+ */
+async function finalizeCompletedJob(
+  row: any,
+  session: { id: string },
+  adapter: NexabotAdapter,
+  status: JobStatus,
+): Promise<string> {
+  const sourceUrl = status.resultUrl || await adapter.downloadResult(row.provider_job_id, session.id)
+  const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(NEXABOT_ADAPTER_TIMEOUTS.download) })
+  if (!response.ok) {
+    throw new NexabotAdapterError(`Unduh hasil HTTP ${response.status}`, { status: response.status })
+  }
+  const mimeType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() || 'video/mp4'
+  const buffer = Buffer.from(await response.arrayBuffer())
+  if (buffer.length === 0) throw new NexabotAdapterError('Hasil upstream kosong', { status: 502 })
+  if (buffer.length > MAX_RESULT_BYTES) throw new NexabotAdapterError('Hasil upstream terlalu besar', { status: 413 })
+
+  const ext = extForMime(mimeType)
+  let finalBuffer = buffer
+  let finalExt = ext
+  let finalMime = mimeType
+  try {
+    const bersih = await cleanVideoIfVideo(buffer, mimeType, ext)
+    if (bersih.applied) {
+      finalBuffer = bersih.buffer
+      finalExt = 'mp4'
+      finalMime = 'video/mp4'
+    }
+  } catch (e: any) {
+    // Pembersih gagal tidak menggagalkan hasil: video asli tetap disimpan.
+    console.warn(`[nexabot-orchestrator] pembersihan watermark job #${row.id} gagal:`, e?.message || e)
+  }
+
+  const stored = await storeMedia(finalBuffer, { ext: finalExt, mimeType: finalMime })
+  const base = (process.env.APP_URL || 'http://localhost:6000').replace(/\/+$/, '')
+  return stored.cdnUrl || `${base}${DISK_FILE_BASE}/${stored.key}`
+}
+
 async function doPollInFlightJobs(): Promise<number> {
   const rows = db.prepare(
     `SELECT * FROM nexabot_global_job
@@ -150,11 +211,27 @@ async function doPollInFlightJobs(): Promise<number> {
       if (held?.lockToken) renewSessionLock(held.sessionId, held.lockToken, NEXABOT_ADAPTER_TIMEOUTS.poll + 60_000)
 
       if (status.state === 'completed') {
-        const url = status.resultUrl || await adapter.downloadResult(row.provider_job_id, session.id)
-        markState(row.id, 'COMPLETED', { resultUrl: url })
-        releaseJobLock(row.id)
-        notify(Number(row.user_id), 'Generate selesai', `Job #${row.id} (${row.model}) sudah selesai. Hasilnya siap diunduh.`)
-        finished++
+        try {
+          const url = await finalizeCompletedJob(row, session, adapter, status)
+          finalizeAttempts.delete(row.id)
+          markState(row.id, 'COMPLETED', { resultUrl: url })
+          releaseJobLock(row.id)
+          notify(Number(row.user_id), 'Generate selesai', `Job #${row.id} (${row.model}) sudah selesai. Hasilnya siap diunduh.`)
+          finished++
+        } catch (e: any) {
+          // Gagal unduh/bersihkan/simpan: coba lagi tick berikutnya, jangan
+          // kehilangan hasil. Setelah beberapa percobaan, laporkan gagal.
+          const attempt = (finalizeAttempts.get(row.id) || 0) + 1
+          finalizeAttempts.set(row.id, attempt)
+          if (attempt >= MAX_FINALIZE_ATTEMPTS) {
+            finalizeAttempts.delete(row.id)
+            markState(row.id, 'FAILED', { errorMessage: `Hasil gagal disimpan (${String(e?.message || e).slice(0, 120)})` })
+            releaseJobLock(row.id)
+            notifyAdmin('Hasil Nexabot gagal disimpan', `Job #${row.id} selesai di upstream tapi gagal diunduh/disimpan ${attempt}×.`)
+          } else {
+            console.warn(`[nexabot-orchestrator] finalisasi job #${row.id} gagal (percobaan ${attempt}):`, e?.message || e)
+          }
+        }
       } else if (status.state === 'failed') {
         markState(row.id, 'FAILED', { errorMessage: status.error || 'Upstream melaporkan job gagal' })
         releaseJobLock(row.id)

@@ -16,6 +16,10 @@ process.env.NEXABOT_SESSION_ENCRYPTION_KEY = 'kunci-uji-32-byte-yang-cukup-panja
 process.env.JWT_SECRET = 'test-secret-load'
 process.env.NEXABOT_BASE = 'https://nexabot.id'
 process.env.NEXABOT_ORCHESTRATOR_ENABLED = '1'
+process.env.APP_URL = 'https://app.test.local'
+const UPLOAD_DIR = path.join(__dirname, '..', 'data', 'test-uploads-load')
+fs.rmSync(UPLOAD_DIR, { recursive: true, force: true })
+process.env.UPLOAD_DIR = UPLOAD_DIR
 
 const db = (await import('../server/db.js')).default as any
 const { SESSION_IDS, upsertSession, setHealth } = await import('../server/lib/nexabotSessionManager.js')
@@ -37,6 +41,10 @@ const originalFetch = globalThis.fetch
 globalThis.fetch = async (url: any) => {
   const target = String(url)
   upstreamCalls.push(target)
+  // URL hasil (CDN) boleh diunduh saat finalisasi; generate tetap hanya Nexabot.
+  if (target.startsWith('https://cdn.example/')) {
+    return new Response('{"ok":true}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }
   assert.ok(target.startsWith('https://nexabot.id/'), `provider lain tidak boleh dipanggil: ${target}`)
   const jobMatch = target.match(/\/api\/v1\/jobs\/([^/]+)/)
   if (jobMatch) {
@@ -51,6 +59,7 @@ after(() => {
   globalThis.fetch = originalFetch
   try { db.close() } catch { /* sudah tertutup */ }
   for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })
+  fs.rmSync(UPLOAD_DIR, { recursive: true, force: true })
 })
 
 function resetState() {
@@ -106,9 +115,12 @@ async function runScenario(members: number, opts: { unhealthy?: string; midRunUn
 
   const jobs = db.prepare('SELECT * FROM nexabot_global_job ORDER BY id').all() as any[]
   assert.equal(jobs.length, members, 'semua job tercatat')
+  const resultUrls = new Set<string>()
   for (const job of jobs) {
     assert.equal(job.queue_status, 'COMPLETED', `job ${job.id} harus selesai`)
-    assert.equal(job.result_url, `https://cdn.example/${job.provider_job_id}.mp4`, `hasil job ${job.id} harus miliknya sendiri`)
+    assert.match(job.result_url, /^https:\/\/app\.test\.local\/api\/public\/r2-file\//, `hasil job ${job.id} harus tersimpan permanen`)
+    assert.ok(!resultUrls.has(job.result_url), `hasil job ${job.id} tidak boleh tertukar dengan job lain`)
+    resultUrls.add(job.result_url)
     assert.ok(job.session_id, `job ${job.id} punya session`)
   }
   if (opts.unhealthy) {

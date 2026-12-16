@@ -15,6 +15,10 @@ process.env.ARKXMOTION_DB_PATH = DB_PATH
 process.env.NEXABOT_SESSION_ENCRYPTION_KEY = 'kunci-uji-32-byte-yang-cukup-panjang!!'
 process.env.JWT_SECRET = 'test-secret-orchestrator-wiring'
 process.env.NEXABOT_BASE = 'https://nexabot.id'
+const UPLOAD_DIR = path.join(__dirname, '..', 'data', 'test-uploads-wiring')
+fs.rmSync(UPLOAD_DIR, { recursive: true, force: true })
+process.env.UPLOAD_DIR = UPLOAD_DIR
+process.env.APP_URL = 'https://app.test.local'
 
 const db = (await import('../server/db.js')).default as any
 const { SESSION_IDS, upsertSession, setHealth, getSession } = await import('../server/lib/nexabotSessionManager.js')
@@ -67,6 +71,7 @@ after(async () => {
   await new Promise((resolve) => server.close(resolve))
   try { db.close() } catch { /* sudah tertutup */ }
   for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })
+  fs.rmSync(UPLOAD_DIR, { recursive: true, force: true })
 })
 
 test('flag orchestrator default mati', () => {
@@ -104,7 +109,8 @@ test('flag dimatikan: job PROCESSING tetap di-drain sampai terminal dan lock dil
   upstream = () => new Response('{"status":"completed","url":"https://cdn.example/hasil.mp4"}', { status: 200 })
   assert.equal(await worker.drainTick(), 1)
   assert.equal(queue.getJob(jobId)!.queueStatus, 'COMPLETED')
-  assert.equal(queue.getJob(jobId)!.resultUrl, 'https://cdn.example/hasil.mp4')
+  // Hasil disimpan permanen (bukan URL upstream mentah yang ber-watermark).
+  assert.match(queue.getJob(jobId)!.resultUrl, /^https:\/\/app\.test\.local\/api\/public\/r2-file\//)
   assert.equal(lock.getSessionLock(job.sessionId!), null, 'slot dilepas setelah terminal')
 })
 
