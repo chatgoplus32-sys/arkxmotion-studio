@@ -1,0 +1,150 @@
+// Task 8 — wiring worker di balik feature flag dan API admin/member.
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import express from 'express'
+import jwt from 'jsonwebtoken'
+import type { AddressInfo } from 'node:net'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const DB_PATH = path.join(__dirname, '..', 'data', 'test-nexabot-orchestrator-wiring.db')
+for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })
+process.env.ARKXMOTION_DB_PATH = DB_PATH
+process.env.NEXABOT_SESSION_ENCRYPTION_KEY = 'kunci-uji-32-byte-yang-cukup-panjang!!'
+process.env.JWT_SECRET = 'test-secret-orchestrator-wiring'
+process.env.NEXABOT_BASE = 'https://nexabot.id'
+
+const db = (await import('../server/db.js')).default as any
+const { SESSION_IDS, upsertSession, setHealth, getSession, listSessions } = await import('../server/lib/nexabotSessionManager.js')
+const queue = await import('../server/lib/nexabotGlobalQueue.js')
+const lock = await import('../server/lib/nexabotSessionLock.js')
+const router = await import('../server/lib/nexabotMultiSessionRouter.js')
+const worker = await import('../server/lib/nexabotOrchestratorWorker.js')
+const adminRoutes = (await import('../server/routes/nexabotSessionsAdmin.js')).default
+const activityRoutes = (await import('../server/routes/nexabotActivity.js')).default
+
+for (const [id, email, role] of [[1, 'member@test.local', 'user'], [2, 'member2@test.local', 'user'], [3, 'admin@test.local', 'admin']] as const) {
+  db.prepare('INSERT INTO users (id, email, password, name, role, approved) VALUES (?, ?, ?, ?, ?, 1)').run(id, email, 'x', email, role)
+  db.prepare('INSERT INTO nexabot_balance (user_id, balance) VALUES (?, 10000)').run(id)
+}
+for (const id of SESSION_IDS) {
+  upsertSession({ id, label: id, authenticationType: 'cookie', secret: `session=${id}; theme=dark` })
+  setHealth(id, 'VALID')
+}
+
+const tokenFor = (id: number, role: string) => jwt.sign({ id, email: `u${id}@test.local`, role }, process.env.JWT_SECRET!)
+
+const app = express()
+app.use(express.json())
+app.use('/api/admin/nexabot/sessions', adminRoutes)
+app.use('/api/nexabot/activity', activityRoutes)
+let server: ReturnType<typeof app.listen>
+let base = ''
+server = app.listen(0)
+await new Promise((resolve) => server.once('listening', resolve))
+base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+
+async function api(method: string, route: string, token?: string, body?: unknown) {
+  const res = await fetch(`${base}${route}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await res.text()
+  let json: any = null
+  try { json = JSON.parse(text) } catch { /* bukan JSON */ }
+  return { status: res.status, json, text }
+}
+
+const originalFetch = globalThis.fetch
+let upstream: () => Response = () => new Response('{"job_id":"up-w"}' , { status: 200 })
+globalThis.fetch = async (url: any, init: any) => (String(url).includes('127.0.0.1') ? originalFetch(url, init) : upstream())
+
+after(async () => {
+  globalThis.fetch = originalFetch
+  await new Promise((resolve) => server.close(resolve))
+  try { db.close() } catch { /* sudah tertutup */ }
+  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })
+})
+
+test('flag orchestrator default mati', () => {
+  assert.equal(worker.orchestratorEnabled({}), false)
+  assert.equal(worker.orchestratorEnabled({ NEXABOT_ORCHESTRATOR_ENABLED: '0' }), false)
+  assert.equal(worker.orchestratorEnabled({ NEXABOT_ORCHESTRATOR_ENABLED: '1' }), true)
+  assert.equal(worker.orchestratorEnabled({ NEXABOT_ORCHESTRATOR_ENABLED: 'true' }), true)
+})
+
+test('flag mati: dispatch tidak dipanggil; flag nyala: dispatch sampai antrean kosong', async () => {
+  let calls = 0
+  const answers = [true, true, false]
+  const route = async () => { calls++; return answers[calls - 1] ?? false }
+
+  process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
+  assert.equal(await worker.dispatchTick({ routeNextJob: route }), 0)
+  assert.equal(calls, 0)
+
+  process.env.NEXABOT_ORCHESTRATOR_ENABLED = '1'
+  assert.equal(await worker.dispatchTick({ routeNextJob: route }), 2)
+  assert.equal(calls, 3)
+  process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
+})
+
+test('flag dimatikan: job PROCESSING tetap di-drain sampai terminal dan lock dilepas', async () => {
+  process.env.NEXABOT_ORCHESTRATOR_ENABLED = '1'
+  upstream = () => new Response('{"job_id":"up-drain"}', { status: 200 })
+  const { jobId } = queue.enqueue({ userId: 1, model: 'omni_flash', idempotencyKey: 'drain-1', payload: { prompt: 'z' } })
+  assert.equal(await router.routeNextJob(), true)
+  const job = queue.getJob(jobId)!
+  assert.equal(job.queueStatus, 'PROCESSING')
+  assert.ok(lock.getSessionLock(job.sessionId!))
+
+  process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
+  upstream = () => new Response('{"status":"completed","url":"https://cdn.example/hasil.mp4"}', { status: 200 })
+  assert.equal(await worker.drainTick(), 1)
+  assert.equal(queue.getJob(jobId)!.queueStatus, 'COMPLETED')
+  assert.equal(queue.getJob(jobId)!.resultUrl, 'https://cdn.example/hasil.mp4')
+  assert.equal(lock.getSessionLock(job.sessionId!), null, 'slot dilepas setelah terminal')
+})
+
+test('API admin: empat session tanpa kredensial; member ditolak', async () => {
+  const admin = await api('GET', '/api/admin/nexabot/sessions', tokenFor(3, 'admin'))
+  assert.equal(admin.status, 200)
+  assert.equal(admin.json.sessions.length, 4)
+  for (const forbidden of ['encrypted_credentials', 'session=NEXABOT', 'apiKey']) {
+    assert.ok(!admin.text.includes(forbidden), `respons tidak boleh memuat ${forbidden}`)
+  }
+  const member = await api('GET', '/api/admin/nexabot/sessions', tokenFor(1, 'user'))
+  assert.equal(member.status, 403)
+})
+
+test('reauth wajib menyebut sessionId yang cocok dengan path', async () => {
+  const tanpaId = await api('POST', `/api/admin/nexabot/sessions/${SESSION_IDS[0]}/reauthenticate`, tokenFor(3, 'admin'), { kind: 'cookie', secret: 'session=baru; x=1' })
+  assert.equal(tanpaId.status, 400)
+  const beda = await api('POST', `/api/admin/nexabot/sessions/${SESSION_IDS[0]}/reauthenticate`, tokenFor(3, 'admin'), { sessionId: SESSION_IDS[1], kind: 'cookie', secret: 'session=baru; x=1' })
+  assert.equal(beda.status, 400)
+  const benar = await api('POST', `/api/admin/nexabot/sessions/${SESSION_IDS[0]}/reauthenticate`, tokenFor(3, 'admin'), { sessionId: SESSION_IDS[0], kind: 'cookie', secret: 'session=baru; x=1' })
+  assert.equal(benar.status, 200, benar.text)
+  assert.equal(getSession(SESSION_IDS[0])!.secret, 'session=baru; x=1')
+  assert.ok(!benar.text.includes('session=baru'))
+})
+
+test('aktivitas member hanya milik JWT yang bersangkutan', async () => {
+  const milikOrangLain = queue.enqueue({ userId: 2, model: 'omni_flash', idempotencyKey: 'activity-2', payload: {} })
+  const res = await api('GET', '/api/nexabot/activity', tokenFor(1, 'user'))
+  assert.equal(res.status, 200)
+  assert.ok(res.json.jobs.length > 0)
+  assert.ok(!res.json.jobs.some((j: any) => j.id === milikOrangLain.jobId), 'job member lain tidak boleh tampil')
+  for (const job of res.json.jobs) {
+    assert.equal(job.sessionId, undefined, 'session tidak boleh ditampilkan ke member')
+  }
+  const tanpaToken = await api('GET', '/api/nexabot/activity')
+  assert.equal(tanpaToken.status, 401)
+})
+
+test('relay lama (kredensial pribadi member) tetap terpasang di server', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'server', 'index.ts'), 'utf8')
+  assert.ok(source.includes("app.use('/api/public/nexabot', nexabotRoutes)"))
+  assert.ok(source.includes('startNexabotOrchestrator()'))
+})

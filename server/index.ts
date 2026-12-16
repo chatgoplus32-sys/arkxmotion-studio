@@ -31,6 +31,8 @@ import { licenseGuard } from './middleware/licenseGuard.js'
 import cronRoutes from './routes/cron.js'
 import syncTokensRoutes from './routes/syncTokens.js'
 import nexabotRoutes from './routes/nexabot.js'
+import nexabotActivityRoutes from './routes/nexabotActivity.js'
+import nexabotSessionsAdminRoutes from './routes/nexabotSessionsAdmin.js'
 import shortsRoutes from './routes/shorts.js'
 import animasiRoutes from './routes/animasi.js'
 import dracinRoutes from './routes/dracin.js'
@@ -46,6 +48,7 @@ import posbotWalletRoutes from './routes/posbotWallet.js'
 import generationJobsRoutes from './routes/generationJobs.js'
 import notificationsRoutes from './routes/notifications.js'
 import { startQueueWorker } from './lib/queueWorker.js'
+import { startNexabotOrchestrator } from './lib/nexabotOrchestratorWorker.js'
 import { pulihkanShortsJobs } from './lib/shortsWorker.js'
 import { startAffiliateBulkWorker } from './lib/affiliateBulkWorker.js'
 import { startAnimasiWorker } from './lib/animasiWorker.js'
@@ -190,6 +193,7 @@ app.use('/api/maam', maamApiRoutes)
 app.use('/api/maam', maamRoutes)
 app.use('/api/feature-request', featureRequestRoutes)
 app.use('/api/provider-balance', saldoPenyediaRoutes)
+app.use('/api/admin/nexabot/sessions', nexabotSessionsAdminRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/admin/tokens', adminTokenRoutes)
 app.use('/api/admin/topup', adminTopupRoutes)
@@ -254,6 +258,9 @@ app.use(DISK_FILE_BASE, express.static(UPLOAD_DIR, { maxAge: '30d', immutable: t
 // Firefly + TikTok-download hidup di VPS (dulu hanya ada di stack Vercel).
 app.use('/api/public/firefly', publicFireflyRoutes)
 app.use('/api/public/tiktok-download', publicTiktokRoutes)
+// Sebelum wallet: router wallet tidak punya /activity, tapi memasangnya lebih
+// dulu membuat path ini tidak bergantung pada urutan rute wallet.
+app.use('/api/nexabot/activity', nexabotActivityRoutes)
 app.use('/api/nexabot', nexabotWalletRoutes)
 app.use('/api/seavi', seaviWalletRoutes)
 app.use('/api/posbot', posbotWalletRoutes)
@@ -539,6 +546,9 @@ startRunningHubDailyClaimScheduler()
 // dimatikan dengan QUEUE_WORKER=0. Job berkunci pribadi TIDAK dipoll worker
 // (kuncinya hanya ada di browser) — statusnya dilanjutkan alur resume klien.
 startQueueWorker()
+// Orchestrator empat session Nexabot. Default mati (NEXABOT_ORCHESTRATOR_ENABLED);
+// job yang sudah berjalan tetap dituntaskan saat flag dimatikan.
+startNexabotOrchestrator()
 startMaamScheduler()
 
 // Worker antrean bulk Affiliate Automation: memproses run `running`/
