@@ -41,6 +41,13 @@ import {
   NEXABOT_PRICE_FALLBACK,
   type NexabotWallet,
 } from '@/lib/nexabotWallet'
+import {
+  deleteElevenlabsVoice,
+  fetchElevenlabsConfigured,
+  fetchElevenlabsVoices,
+  submitElevenlabsTts,
+  submitElevenlabsVoiceClone,
+} from '@/lib/elevenlabs'
 
 // ── Clone Voice + ElevenLabs (nexabot.id) ───────────────────────────────────
 // Kontrak halaman nexabot.id/voice-generator (bundle live 3 Des 2026):
@@ -93,6 +100,7 @@ function bacaClonedTersimpan(cloned: NexabotVoiceOption[]): NexabotVoiceOption[]
         id: String(v.id),
         name: String(v.name || 'Cloned Voice'),
         provider: String(v.provider || 'elevenlabs'),
+        source: v.source === 'elevenlabs' ? 'elevenlabs' : 'nexabot',
         isCloned: true,
       }))
     return [...tambahan, ...cloned]
@@ -266,7 +274,10 @@ export default function CloneVoicePage() {
     try {
       const auth = await buildAuth()
       const { voices: list, facets: f } = await fetchNexabotVoiceLibrary(auth)
-      const gabung = bacaClonedTersimpan(list)
+      // Clone ElevenLabs langsung hidup di DB server (source='elevenlabs');
+      // gagal memuatnya tidak boleh menggagalkan daftar Nexabot.
+      const elVoices = await fetchElevenlabsVoices().catch(() => [] as NexabotVoiceOption[])
+      const gabung = bacaClonedTersimpan([...elVoices, ...list])
       setVoices(gabung)
       setFacets(voiceFacets(gabung, f))
       setSpeakerId((prev) => prev || gabung[0]?.id || '')
@@ -334,7 +345,8 @@ export default function CloneVoicePage() {
     if (!window.confirm(`Hapus voice clone "${v.name}"?`)) return
     setDeletingId(v.id)
     try {
-      await deleteNexabotVoice(v.id, await buildAuth())
+      if (v.source === 'elevenlabs') await deleteElevenlabsVoice(v.id)
+      else await deleteNexabotVoice(v.id, await buildAuth())
       const tersimpan = bacaClonedTersimpan([]).filter((x) => x.id !== v.id)
       try { localStorage.setItem(CLONED_KEY, JSON.stringify(tersimpan)) } catch { /* abaikan */ }
       setVoices((prev) => prev.filter((x) => x.id !== v.id))
@@ -459,15 +471,39 @@ export default function CloneVoicePage() {
           : `[1/3] 💰 Saldo terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success')
       }
 
-      const auth = await buildAuth()
-      if (auth.master) addLog('📡 Diproses lewat server', 'info')
       setStatusMsg('Meng-clone suara...')
-      addLog('[2/3] 🚀 Kirim sample ke ARKX Nxbot (Clone Voice)...', 'info')
-      const voice = await submitNexabotVoiceClone({
-        file,
-        name: name.trim(),
-        gender,
-      }, auth)
+      // ElevenLabs langsung didahulukan bila kunci operator terisi (engine
+      // clone Nexabot mati); Nexabot jadi cadangan bila jalur langsung gagal.
+      let voice: NexabotVoiceOption | null = null
+      if (await fetchElevenlabsConfigured()) {
+        try {
+          addLog('[2/3] 🚀 Kirim sample ke ElevenLabs langsung (Clone Voice)...', 'info')
+          voice = await submitElevenlabsVoiceClone(
+            { file, name: name.trim(), gender },
+            chargeRef.current,
+          )
+        } catch (elErr: any) {
+          addLog(`⚠️ ElevenLabs langsung gagal (${elErr.message}) — coba jalur ARKX Nxbot...`, 'warn')
+          // Tiket pertama sudah dilepas+refund server; jalur cadangan butuh
+          // potongan baru supaya tidak memakai tiket yang sudah refund.
+          if (!isAdmin && !coveredRef.current) {
+            const charge2 = await chargeNexabotWallet(authToken, 'tts')
+            chargeRef.current = charge2.usageId
+            coveredRef.current = charge2.unlimited
+            setWallet((w) => (w ? { ...w, balance: charge2.balance } : w))
+          }
+        }
+      }
+      if (!voice) {
+        const auth = await buildAuth()
+        if (auth.master) addLog('📡 Diproses lewat server', 'info')
+        addLog('[2/3] 🚀 Kirim sample ke ARKX Nxbot (Clone Voice)...', 'info')
+        voice = await submitNexabotVoiceClone({
+          file,
+          name: name.trim(),
+          gender,
+        }, auth)
+      }
 
       simpanClonedVoice(voice)
       addLog(`[3/3] ✅ Voice dibuat ✓ id=${voice.id || '-'}`, 'success')
@@ -527,16 +563,30 @@ export default function CloneVoicePage() {
           ? '🎟️ Paket aktif — generate ElevenLabs gratis'
           : `💰 Saldo terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success')
       }
-      const auth = await buildAuth()
-      if (auth.master) addLog('📡 Diproses lewat server', 'info')
       addLog(`🚀 Generate ElevenLabs (${selectedVoice ? voiceLabel(selectedVoice) : speakerId})...`, 'info')
-      const hasil = await submitNexabotElevenLabsResult({
-        speakerId,
-        text: elText.trim(),
-        languageCode: language,
-        model,
-        ...settings,
-      }, auth)
+      // Voice hasil clone ElevenLabs langsung hanya bisa di-TTS lewat jalur
+      // yang sama; voice Nexabot tetap lewat relay Nexabot.
+      const hasil = selectedVoice?.source === 'elevenlabs'
+        ? await submitElevenlabsTts({
+            speakerId,
+            text: elText.trim(),
+            model,
+            stability: settings.stability,
+            similarityBoost: settings.similarityBoost,
+            style: settings.style,
+            speed: settings.speed,
+          }, usageId)
+        : await (async () => {
+            const auth = await buildAuth()
+            if (auth.master) addLog('📡 Diproses lewat server', 'info')
+            return submitNexabotElevenLabsResult({
+              speakerId,
+              text: elText.trim(),
+              languageCode: language,
+              model,
+              ...settings,
+            }, auth)
+          })()
       setElUrl(hasil.url)
       setElTimestamps(hasil.timestamps)
       addLog('✅ Suara ElevenLabs selesai', 'success')

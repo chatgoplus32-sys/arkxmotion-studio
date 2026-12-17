@@ -2051,6 +2051,8 @@ export interface NexabotVoiceOption {
   style?: string
   sample?: string
   isCloned?: boolean
+  /** Rute asal voice: ID ElevenLabs langsung tidak boleh ke endpoint Nexabot. */
+  source?: 'nexabot' | 'elevenlabs'
   defaultModel?: string
   defaults?: Partial<VoiceSettings>
   features?: Partial<Record<keyof VoiceSettings, boolean>>
