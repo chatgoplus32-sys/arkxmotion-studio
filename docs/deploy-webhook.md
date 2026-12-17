@@ -99,3 +99,21 @@ Kalau commit tidak bergerak >15 menit setelah merge, cek
 jangan menyimpulkan deploy berhasil dari landing page saja.
 
 Catatan 17 Des 2026 22.45 WIB: owner meminta webhook deploy dipicu ulang setelah PR #231 (alur cerita Drama Cina) merge sebagai d27e986 sementara backend live masih 146e13d. Commit catatan ini adalah pemicu ulangnya; verifikasi tetap lewat `/api/health/deploy` (commit harus bergerak ke HEAD main terbaru) dan bundle Drama Cina live, bukan dari landing saja.
+
+## Dua merge berbarengan: deploy kedua bisa hilang (18 Des 2026)
+
+PR #239 (Muller) merge 06:15:37 WIB sebagai acd03cd dan PR #240 (Kie AI
+Seedream 5.0 Pro untuk Try-On/Travel Photo/Upscaler) merge 9 detik
+sesudahnya, 06:15:46 WIB, sebagai 0f519ae. Deploy pertama mendarat
+06:20 WIB dengan backend acd03cd — commit itu TIDAK mengandung PR #240
+karena merge-nya mendahului. Bundle live sesudahnya terbukti masih versi
+lama (chunk VirtualTryOn/Upscaler/TravelPhoto berisi "Nano Banana Pro
+2.1", nol "Seedream 5.0 Pro"), dan backend tidak bergerak lagi >15
+menit: webhook deploy kedua tampaknya terbuang selagi deploy pertama
+memegang lock, bukan antre.
+
+Pelajaran: jangan merge dua PR dalam hitungan detik. Setelah merge,
+tunggu `/api/health/deploy` menunjukkan commit merge itu live sebelum
+merge berikutnya. Bila backend tertinggal dari HEAD main >15 menit,
+picu ulang dengan merge kecil (seperti catatan ini) dan verifikasi
+commit + isi bundle fitur yang berubah, bukan landing saja.
