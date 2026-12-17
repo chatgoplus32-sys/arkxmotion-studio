@@ -209,6 +209,40 @@ export default function VirtualTryOnPage() {
           ? `The person in the first reference image is wearing the garment (outfit) shown in the second reference image. Keep the person's face, hair, pose, body shape, background and lighting from the first image unchanged — only change the upper garment to match the second image exactly (color, fabric, cut, pattern, logo). Photorealistic, high detail.${prompt.trim() ? ` Additional: ${prompt.trim()}` : ''}`
           : `Extract the garment worn by the person in the reference image as a clean flat-lay product photo on a neutral plain background, showing color, fabric, cut and details faithfully. Photorealistic product mockup.${prompt.trim() ? ` Additional: ${prompt.trim()}` : ''}`
         setTaskStatus('running')
+        // Orchestrator 4 session untuk jalur kunci server (fallback otomatis).
+        if (auth.master && nbChargeRef.current && authToken) {
+          const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
+          const url = await runOrchestratedNexabotJob({
+            token: authToken,
+            model: 'gpt-image',
+            payload: { prompt: fullPrompt, refs: references, aspect: gptAspect, use_unlimited: true },
+            chargeUsageId: nbChargeRef.current,
+            onEnqueued: (jobId) => {
+              nbChargeRef.current = null
+              setTaskId(`orc-${jobId}`)
+              addLog(`🧵 Masuk antrean server #${jobId}...`)
+            },
+            onProgress: (job) => addLog(`Antrean server: ${job.queueStatus}...`, 'info'),
+          })
+          if (url) {
+            setResultUrl(url)
+            setTaskStatus('success')
+            setProgress(100)
+            addLog('Selesai ✓', 'success')
+            addResult({
+              id: `orc-${Date.now()}`,
+              url,
+              prompt: prompt.trim().slice(0, 500),
+              date: new Date().toISOString(),
+              page: 'virtual-tryon',
+              kind: 'image',
+              provider: 'nexabot',
+              model: modelLabel,
+            })
+            addToast('✅ Virtual Try-On selesai! (ARKX Nxbot)', 'success')
+            return
+          }
+        }
         const submit = await runWithNexabotThrottleRetry(() => submitNexabotGptImage({
           prompt: fullPrompt,
           aspect: gptAspect,

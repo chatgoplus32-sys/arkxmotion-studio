@@ -64,6 +64,12 @@ test('Travel Photo memakai helper orchestrator untuk jalur kunci server', () => 
   assert.ok(source.includes('use_unlimited'))
 })
 
+test('Virtual Try-On memakai helper orchestrator untuk jalur kunci server', () => {
+  const source = read('src/pages/VirtualTryOn.tsx')
+  assert.ok(source.includes('runOrchestratedNexabotJob'))
+  assert.ok(source.includes('use_unlimited'))
+})
+
 test('halaman member tidak merender ID session', () => {
   const source = read('src/pages/MyGenerationActivity.tsx')
   for (const forbidden of ['NEXABOT_SESSION', 'sessionId', 'session_id']) {
