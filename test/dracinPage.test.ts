@@ -184,3 +184,12 @@ test('dracin: tombol judul otomatis Gemini mengisi form judul sendiri', () => {
   assert.ok(DRACIN_FN.includes('if (sinopsis && !konsepSendiri.trim()) setKonsepSendiri(sinopsis)'), 'konsep ketikan sendiri tidak boleh ditimpa judul otomatis')
   assert.ok(LIB.includes('export function promptJudulOtomatisDracin'), 'builder prompt judul otomatis tidak ada di dracinBaru')
 })
+
+test('alur cerita dracin: bible + konteks antar-batch + lokasi lanjutan dikunci', () => {
+  assert.ok(PAGE.includes('petakanRencanaDracin'), 'pemetaan rencana harus satu jalur untuk semua episode')
+  assert.ok(PAGE.includes('pertanyaan_inti'), 'skema rencana harus meminta bible cerita')
+  assert.ok(PAGE.includes('ringkasanSceneDracin(batch1)'), 'penulis scene 4-6 harus menerima ringkasan scene 1-3')
+  assert.ok(PAGE.includes('lokasiSebelumnya: dracinLokasi'), 'episode lanjutan harus meneruskan lokasi terkunci')
+  assert.ok(PAGE.includes('rencana.locations = dracinLokasi'), 'lokasi karangan Gemini di episode lanjutan harus diabaikan')
+  assert.ok(PAGE.includes('bibleSebelumnya: bibleRencanaDracin(dracinRencana)'), 'bible episode lalu harus diteruskan')
+})

@@ -79,14 +79,19 @@ const SCENE: DracinScene = {
 
 const RENCANA: DracinRencana = {
   logline: 'Pewaris yang disembunyikan bertemu CEO yang menyimpan surat keluarga.',
+  pertanyaanInti: 'Siapa pewaris sebenarnya dan kenapa surat itu disembunyikan?',
+  kebenaranTersembunyi: 'Lin Wan pewaris sebenarnya; Chen Hao tahu, Lin Wan belum tahu.',
+  janjiHook: 'Isi surat keluarga akan mengubah status Lin Wan.',
+  setupPayoff: 'Surat keluarga ditanam scene 1, jadi bukti pengakuan scene 5.',
+  payoff: 'Lin Wan mengambil alih perusahaan dan memilih tetap bersama Chen Hao.',
   locations: [LOKASI],
   scenes: [
-    { no: 1, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Lin Wan menatap Chen Hao di kafe.', purpose: 'Hook' },
-    { no: 2, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Chen Hao menyerahkan surat keluarga.', purpose: 'Pertemuan' },
-    { no: 3, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Lin Wan membaca isi surat dan marah.', purpose: 'Konflik' },
-    { no: 4, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Salah paham soal identitas Lin Wan.', purpose: 'Salah Paham' },
-    { no: 5, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Chen Hao mengaku menyembunyikan kebenaran.', purpose: 'Pengakuan' },
-    { no: 6, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Lin Wan pergi, meninggalkan surat di meja.', purpose: 'Cliffhanger' },
+    { no: 1, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Lin Wan menatap Chen Hao di kafe, surat keluarga di meja.', purpose: 'hook dingin', masuk: 'Lin Wan menuntut jawaban soal keluarganya.', infoBaru: 'Chen Hao menyimpan surat keluarga Lin Wan.', keluar: 'Lin Wan memegang surat, belum berani membuka.' },
+    { no: 2, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Chen Hao melarang Lin Wan membuka surat itu sekarang.', purpose: 'eskalasi', masuk: 'Lin Wan memegang surat, belum berani membuka.', infoBaru: 'Membuka surat sekarang membahayakan Lin Wan.', keluar: 'Lin Wan membuka surat karena merasa dibohongi.' },
+    { no: 3, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Isi surat membalik makna: nama Lin Wan adalah pewaris.', purpose: 'twist', masuk: 'Lin Wan membuka surat karena merasa dibohongi.', infoBaru: 'Nama Lin Wan tercatat sebagai pewaris.', keluar: 'Lin Wan menuduh Chen Hao merebut haknya.' },
+    { no: 4, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Konfrontasi: Lin Wan menuntut Chen Hao pergi.', purpose: 'konfrontasi', masuk: 'Lin Wan menuduh Chen Hao merebut haknya.', infoBaru: 'Chen Hao menolak pergi tanpa menjelaskan alasannya.', keluar: 'Lin Wan memberi pilihan: jujur sekarang atau selesai.' },
+    { no: 5, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Chen Hao mengaku menyembunyikan kebenaran demi melindungi Lin Wan.', purpose: 'pengakuan', masuk: 'Lin Wan memberi pilihan: jujur sekarang atau selesai.', infoBaru: 'Chen Hao menyembunyikan surat atas pesan ibu Lin Wan.', keluar: 'Lin Wan memutuskan mengambil haknya.' },
+    { no: 6, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Lin Wan menyatakan mengambil alih perusahaan, lalu telepon dewan masuk.', purpose: 'payoff cliffhanger', masuk: 'Lin Wan memutuskan mengambil haknya.', infoBaru: 'Dewan perusahaan menuntut Lin Wan datang malam ini.', keluar: 'Lin Wan menggenggam surat dan menatap Chen Hao.' },
   ],
 }
 
@@ -293,7 +298,7 @@ test('bangun scene menormalisasi pembicara bernama menjadi id', () => {
         { start: 0, end: 8, en: '{c1} looks up.' },
         { start: 8, end: 15, en: '{c2} steps closer.' },
       ],
-      lines: [{ who: 'Lin Wan', start: 1, end: 4, text: 'Kamu di mana?', delivery_en: 'quiet' }],
+      lines: [{ who: 'Lin Wan', start: 1, end: 4, text: 'Kamu di mana?', delivery_en: 'quiet' }, { who: 'c2', start: 5, end: 8, text: 'Aku di sini, menunggumu.', delivery_en: 'calm' }],
       end_state_en: '{c1} holds the letter.',
     },
     RENCANA.scenes[0],
@@ -362,9 +367,9 @@ test('prompt rencana: alur TikTok hook dingin → twist → payoff + cliffhanger
     TOKOH.slice(0, 2),
   )
   assert.ok(prompt.includes('GAYA DRAMA VERTIKAL TIKTOK'), 'rencana harus memakai gaya TikTok')
-  assert.ok(prompt.includes('Scene 1 = Hook dingin'), 'scene 1 harus cold-open hook')
-  assert.ok(prompt.includes('Scene 3 = Twist'), 'scene 3 harus twist')
-  assert.ok(prompt.includes('Scene 6 = Payoff + cliffhanger'), 'scene 6 harus payoff plus cliffhanger')
+  assert.ok(prompt.includes('Scene 1 = hook dingin'), 'scene 1 harus cold-open hook')
+  assert.ok(prompt.includes('Scene 3 = twist'), 'scene 3 harus twist')
+  assert.ok(prompt.includes('Scene 6 = payoff cliffhanger'), 'scene 6 harus payoff plus cliffhanger')
   assert.ok(prompt.includes('micro-cliffhanger'), 'tiap beat harus menuntut micro-cliffhanger')
   assert.ok(prompt.includes('Bahasa Indonesia'), 'alur tetap direncanakan untuk dialog Bahasa Indonesia')
 })
@@ -398,4 +403,66 @@ test('prompt video mengunci bahasa Indonesia walau settingnya drama Cina', () =>
   assert.ok(prompt.includes('SPOKEN LANGUAGE LOCK'), 'harus ada kunci bahasa')
   assert.match(prompt, /NEVER speak Mandarin/i)
   assert.match(prompt, /Chinese dialogue/i, 'negative prompt harus melarang dialog Cina')
+})
+
+test('alur cerita: rencana tanpa bible / rantai masuk-keluar ditolak', () => {
+  const tanpaBible = validasiRencanaDracin({ ...RENCANA, kebenaranTersembunyi: '', setupPayoff: '' }, TOKOH.slice(0, 2))
+  assert.ok(tanpaBible.some((m) => /kebenaran_tersembunyi kosong/.test(m)), `bible kosong harus ditolak: ${tanpaBible.join('; ')}`)
+  const tanpaRantai: DracinRencana = { ...RENCANA, scenes: RENCANA.scenes.map((sc) => sc.no === 3 ? { ...sc, masuk: '', infoBaru: '' } : sc) }
+  const m = validasiRencanaDracin(tanpaRantai, TOKOH.slice(0, 2))
+  assert.ok(m.some((x) => /scene 3: masuk kosong/.test(x)), `rantai putus harus ditolak: ${m.join('; ')}`)
+})
+
+test('alur cerita: purpose di luar urutan busur dan cast tunggal ditolak', () => {
+  const acak: DracinRencana = { ...RENCANA, scenes: RENCANA.scenes.map((sc) => sc.no === 3 ? { ...sc, purpose: 'romansa' } : sc) }
+  assert.ok(validasiRencanaDracin(acak, TOKOH.slice(0, 2)).some((m) => /purpose harus "twist"/.test(m)))
+  const tunggal: DracinRencana = { ...RENCANA, scenes: RENCANA.scenes.map((sc) => sc.no === 2 ? { ...sc, cast: ['c1'] } : sc) }
+  assert.ok(validasiRencanaDracin(tunggal, TOKOH.slice(0, 2)).some((m) => /cast minimal 2/.test(m)))
+})
+
+test('alur cerita: scene bisu / satu pembicara ditolak', () => {
+  const bisu: DracinScene = { ...SCENE, lines: [] }
+  assert.ok(validasiSceneDracin(bisu).some((m) => /dialog minimal 2 baris/.test(m)))
+  const monolog: DracinScene = { ...SCENE, lines: [
+    { who: 'c1', start: 1, end: 4, text: 'Aku harus pergi sekarang.', deliveryEn: '' },
+    { who: 'c1', start: 5, end: 8, text: 'Jangan ikuti aku lagi.', deliveryEn: '' },
+  ] }
+  assert.ok(validasiSceneDracin(monolog).some((m) => /minimal 2 pembicara/.test(m)))
+})
+
+test('alur cerita: prompt scene membawa sinopsis, bible, rantai, dan konteks sebelumnya', () => {
+  const prompt = promptSceneDracin(
+    { judulZh: '测试', judul: 'Tes', genre: 'Romansa modern', settingEn: 'modern-day Shanghai', sinopsis: 'Pewaris bertemu CEO penyimpan surat.' },
+    TOKOH.slice(0, 2), RENCANA, [4, 5, 6], SCENE.endStateEn, undefined,
+    'Scene 3 (twist): nama Lin Wan tercatat sebagai pewaris. Dialog: Lin Wan: "Jadi aku pewarisnya?"',
+  )
+  assert.ok(prompt.includes('Pewaris bertemu CEO penyimpan surat'), 'sinopsis harus sampai ke penulis scene')
+  assert.ok(prompt.includes('BIBLE CERITA'), 'bible harus dikunci ke penulis scene')
+  assert.ok(prompt.includes('kebenaran_tersembunyi') || prompt.includes('Kebenaran tersembunyi'), 'kebenaran tersembunyi harus dibawa')
+  assert.ok(prompt.includes('info_baru:'), 'jadwal info baru per scene harus dibawa')
+  assert.ok(prompt.includes('YANG SUDAH TERJADI DI SCENE SEBELUMNYA'), 'konteks batch sebelumnya harus dibawa')
+  assert.ok(prompt.includes('Jadi aku pewarisnya?'), 'dialog sebelumnya harus dibawa supaya reveal tidak diulang')
+  assert.ok(prompt.includes('jangan membuka kebenaran di luar jadwal'), 'reveal di luar jadwal harus dilarang')
+})
+
+test('alur cerita: prompt rencana menuntut sebab-akibat dan setup-payoff', () => {
+  const prompt = promptRencanaDracin(
+    { judulZh: '测试', judul: 'Tes', genre: 'Romansa modern', settingEn: 'modern-day Shanghai', sinopsis: 'Hook: pewaris bertemu CEO.' },
+    TOKOH.slice(0, 2),
+  )
+  for (const penanda of ['pertanyaan_inti', 'kebenaran_tersembunyi', 'janji_hook', 'setup_payoff', 'masuk', 'info_baru', 'keluar', 'SEBAB-AKIBAT']) {
+    assert.ok(prompt.includes(penanda), `prompt rencana harus memuat ${penanda}`)
+  }
+})
+
+test('alur cerita: episode lanjutan mengunci lokasi dan membawa ringkasan+bible lama', () => {
+  const prompt = promptRencanaDracin(
+    { judulZh: '测试', judul: 'Tes', genre: 'Romansa modern', settingEn: 'modern-day Shanghai', sinopsis: 'Pewaris bertemu CEO.' },
+    TOKOH.slice(0, 2),
+    { episodeSebelumnya: 1, akhirSebelumnya: SCENE.endStateEn, ringkasanSebelumnya: 'Scene 6: dewan menuntut Lin Wan datang malam ini.', lokasiSebelumnya: [LOKASI], bibleSebelumnya: '- Kebenaran tersembunyi: Lin Wan pewaris sebenarnya.' },
+  )
+  assert.ok(prompt.includes('LOKASI TERKUNCI'), 'lokasi lanjutan harus dikunci')
+  assert.ok(prompt.includes(LOKASI.descriptionEn), 'deskripsi lokasi lama harus dibawa persis')
+  assert.ok(prompt.includes('dewan menuntut Lin Wan datang'), 'ringkasan episode lalu harus dibawa')
+  assert.ok(prompt.includes('menjawab/membayar cliffhanger akhir episode sebelumnya'), 'scene 1 lanjutan harus membayar cliffhanger lama dulu')
 })

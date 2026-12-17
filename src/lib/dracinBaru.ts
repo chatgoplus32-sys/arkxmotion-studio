@@ -83,6 +83,12 @@ export interface DracinScene {
   cast: string[]
   beat: string
   purpose: string
+  /** Keadaan cerita saat masuk scene (lanjutan keluar scene sebelumnya). */
+  masuk?: string
+  /** Satu info baru yang hanya boleh terbuka di scene ini. */
+  infoBaru?: string
+  /** Keadaan/keputusan saat keluar scene — pintu masuk scene berikutnya. */
+  keluar?: string
   shotEn: string
   blockingEn: string
   beats: DracinBeat[]
@@ -96,13 +102,41 @@ export interface DracinRencanaScene {
   cast: string[]
   beat: string
   purpose: string
+  masuk: string
+  infoBaru: string
+  keluar: string
 }
 
+/**
+ * Bible cerita: dikunci SEKALI di rencana, lalu diteruskan ke penulis
+ * scene 1–3 maupun 4–6. Tanpa ini tiap batch mengarang rahasia/twist
+ * sendiri-sendiri — penyebab utama alur loncat dan reveal berulang.
+ */
 export interface DracinRencana {
   logline: string
+  /** Pertanyaan yang membuat penonton bertahan sampai scene 6. */
+  pertanyaanInti: string
+  /** Kebenaran sebenarnya + siapa yang sudah tahu / belum tahu. */
+  kebenaranTersembunyi: string
+  /** Janji hook scene 1 yang wajib dibayar di scene 6. */
+  janjiHook: string
+  /** Benda/fakta yang ditanam scene 1–2 lalu dibayar scene 5–6. */
+  setupPayoff: string
+  /** Akibat keputusan tokoh yang terlihat di akhir (bukan cuma tangisan). */
+  payoff: string
   locations: DracinLokasi[]
   scenes: DracinRencanaScene[]
 }
+
+/** Label purpose wajib per nomor scene — urutan busur cerita dikunci. */
+export const DRACIN_PURPOSE_SCENE = [
+  'hook dingin',
+  'eskalasi',
+  'twist',
+  'konfrontasi',
+  'pengakuan',
+  'payoff cliffhanger',
+] as const
 
 export function hitungKataDracin(teks: string): number {
   return String(teks || '').trim().split(/\s+/).filter(Boolean).length
@@ -223,7 +257,11 @@ export function validasiRencanaDracin(
   const lokasi = Array.isArray(rencana.locations) ? rencana.locations : []
   const scenes = Array.isArray(rencana.scenes) ? rencana.scenes : []
   if (!lokasi.length) masalah.push('locations kosong')
-  if (lokasi.length > 5) masalah.push('locations maksimal 5')
+  if (lokasi.length > 3) masalah.push('locations maksimal 3 (alur 90 detik tidak kuat pindah-pindah tempat)')
+  if (!String(rencana.logline || '').trim()) masalah.push('logline kosong')
+  for (const [field, label] of [['pertanyaanInti', 'pertanyaan_inti'], ['kebenaranTersembunyi', 'kebenaran_tersembunyi'], ['janjiHook', 'janji_hook'], ['setupPayoff', 'setup_payoff'], ['payoff', 'payoff']] as const) {
+    if (!String((rencana as any)[field] || '').trim()) masalah.push(`bible cerita: ${label} kosong`)
+  }
   lokasi.forEach((l) => {
     if (!l || !l.id || !String(l.descriptionEn || '').trim()) masalah.push('lokasi tanpa id atau description_en')
   })
@@ -247,6 +285,16 @@ export function validasiRencanaDracin(
       masalah.push(`scene ${i + 1}: cast tidak boleh duplikat`)
     }
     if (!s || !String(s.beat || '').trim()) masalah.push(`scene ${i + 1}: beat kosong`)
+    if (s && Array.isArray(s.cast) && s.cast.length < 2) {
+      masalah.push(`scene ${i + 1}: cast minimal 2 tokoh (scene satu orang berubah jadi monolog/narasi)`)
+    }
+    const purposeWajib = DRACIN_PURPOSE_SCENE[Number(s?.no) - 1]
+    if (purposeWajib && !String(s?.purpose || '').toLowerCase().includes(purposeWajib.split(' ')[0])) {
+      masalah.push(`scene ${s?.no}: purpose harus "${purposeWajib}", ada "${s?.purpose || ''}"`)
+    }
+    for (const [field, label] of [['masuk', 'masuk'], ['infoBaru', 'info_baru'], ['keluar', 'keluar']] as const) {
+      if (!String((s as any)?.[field] || '').trim()) masalah.push(`scene ${i + 1}: ${label} kosong (rantai sebab-akibat putus)`)
+    }
     ;(Array.isArray(s?.cast) ? s.cast : []).forEach((x) => dipakai.add(x))
   })
   tokoh.forEach((t) => {
@@ -280,6 +328,10 @@ export function validasiSceneDracin(
   }
   const lines = Array.isArray(scene.lines) ? scene.lines : []
   if (lines.length > DRACIN_MAKS_BARIS_DIALOG) masalah.push(`maksimal ${DRACIN_MAKS_BARIS_DIALOG} baris dialog`)
+  if (lines.length < 2) masalah.push('dialog minimal 2 baris (tanya-jawab/aksi-reaksi, bukan scene bisu atau monolog)')
+  if (new Set(lines.map((l) => l.who)).size < 2) masalah.push('dialog harus dari minimal 2 pembicara berbeda')
+  const totalKata = lines.reduce((n, l) => n + hitungKataDracin(l.text || ''), 0)
+  if (totalKata > DRACIN_MAKS_KATA_DIALOG) masalah.push(`dialog ${totalKata} kata, maksimal ${DRACIN_MAKS_KATA_DIALOG} kata per scene`)
   let terakhir = -1
   let totalBicara = 0
   lines.forEach((l, i) => {
@@ -356,6 +408,9 @@ export function bangunSceneDracin(
     cast: [...rencanaScene.cast],
     beat: rencanaScene.beat,
     purpose: rencanaScene.purpose,
+    masuk: rencanaScene.masuk,
+    infoBaru: rencanaScene.infoBaru,
+    keluar: rencanaScene.keluar,
     shotEn: String(mentah.shot_en || ''),
     blockingEn: String(mentah.blocking_en || ''),
     beats,
@@ -385,7 +440,8 @@ export interface DracinSeedIde {
  */
 const GAYA_TIKTOK_DRACIN = `GAYA DRAMA VERTIKAL TIKTOK (WAJIB — seperti drama Cina pendek di TikTok/Reels):
 - 3 detik pertama = HOOK: kalimat atau aksi paling mengejutkan dibuka langsung di depan mata, tanpa intro dan tanpa perkenalan tokoh yang lambat.
-- Tiap scene berakhir di micro-cliffhanger: pertanyaan menggantung, reveal kecil, telepon/pintu/benda yang terlihat, atau ekspresi tertahan tokoh — penonton harus ingin menekan lanjut.
+- Tiap scene berakhir di micro-cliffhanger yang LAHIR DARI AKIBAT scene itu (keputusan tokoh, info yang baru terbuka, benda setup yang berubah makna) — bukan telepon/pintu/orang datang acak yang tidak disiapkan sebelumnya, dan bukan pertanyaan baru sebelum pertanyaan scene sebelumnya dijawab atau dibayar sebagian.
+- SEBAB-AKIBAT WAJIB: tiap scene terjadi KARENA keputusan/info scene sebelumnya ("karena itu… tetapi…"), bukan "lalu tiba-tiba…". Satu scene hanya membuka SATU info baru; rahasia besar tidak dibuka dua kali dan tokoh tidak boleh tahu hal yang belum ia dengar/lihat di layar.
 - Emosi besar dan terbaca dalam close-up: kaget, malu, marah, haru; reaksi pendengar terlihat jelas (mata melebar, mundur selangkah, menggenggam benda).
 - Twist di tengah cerita (scene 3–4) membalik makna kejadian sebelumnya; akhir membayar janji hook scene 1.
 - Konflik khas drama vertikal: salah paham, identitas/status tersembunyi, utang dan balas budi, pernikahan kontrak, pewaris yang menyembunyikan diri, pengkhianatan kecil — pilih yang kuat dimainkan dalam 6 scene hanya oleh 2–3 tokoh, tanpa kerumunan dan tanpa efek khusus berat.
@@ -396,7 +452,7 @@ export function promptIdeCeritaDracin(seed?: DracinSeedIde): string {
     ? `\nSatu judul/ide dari penonton menjadi TITIK BERANGKAT semua rekomendasi:
 - Judul penonton: ${seed.judulCina?.trim() || ''}${seed.judulCina?.trim() && seed.judul?.trim() ? ' / ' : ''}${seed.judul?.trim() || '(belum ada judul)'}
 - Konsep penonton: ${seed.konsep?.trim() || '(belum ada konsep — kembangkan dari judulnya)'}
-- Latar yang diminta: ${seed.latar?.trim() || 'modern-day Indonesia, present day'}
+- Latar yang diminta: ${seed.latar?.trim() || 'modern-day Shanghai, present day'}
 Tulis 10 rekomendasi VARIASI dari titik berangkat itu: pertahankan tema/judul inti penonton, bedakan sudut konflik, latar adegan, dan akhir ceritanya. Salah satu item boleh memakai judul penonton persis. Semua sinopsis tetap Bahasa Indonesia dan setiap judul diterjemahkan ke Bahasa Indonesia.\n`
     : ''
   return `Kamu penulis naskah drama mikro Cina (China) yang difilmkan dengan AI video, beberapa adegan pendek per cerita.
@@ -405,7 +461,9 @@ ${GAYA_TIKTOK_DRACIN}
 Setiap ide harus:
 - sepenuhnya berlatar dan bertokoh Tionghoa: semua tokoh orang Han Chinese, hidup di Tiongkok masa kini atau di masa sejarah Tiongkok, tergantung genre. Sekitar setengah ide modern (pakaian kontemporer, ponsel, mobil, apartemen, kantor); jangan default ke drama kostum kuno;
 - pas sebagai cerita mini yang utuh dalam beberapa adegan pendek: satu konflik jelas, 2 atau 3 tokoh utama (tidak lebih dari 3, karena generator video hanya menerima 3 gambar referensi), 1 sampai 3 lokasi, tanpa kerumunan, tanpa tentara, tanpa efek khusus berat;
-- punya awal yang jelas, titik balik, dan akhir yang memuaskan.
+- punya awal yang jelas, titik balik, dan akhir yang memuaskan;
+- rahasia/twist-nya punya BUKTI VISUAL yang bisa ditunjukkan kamera (surat, cincin, foto, rekaman, tanda lahir, kunci) — bukan kebenaran yang hanya bisa dijelaskan lewat dialog panjang;
+- satu tokoh menginginkan sesuatu yang konkret dan tokoh lain menghalanginya karena alasan yang masuk akal, supaya konflik bergerak lewat keputusan tokoh, bukan kebetulan.
 
 Field tiap cerita:
 - title_zh: judul Cina, 2 sampai 8 karakter
@@ -428,7 +486,7 @@ export function promptJudulOtomatisDracin(seed?: DracinSeedIde): string {
     ? `\nBenih dari penonton (bila ada):
 - Judul awal penonton: ${seed.judulCina?.trim() || ''}${seed.judulCina?.trim() && seed.judul?.trim() ? ' / ' : ''}${seed.judul?.trim() || '(belum ada — buat dari konsepnya)'}
 - Konsep penonton: ${seed.konsep?.trim() || '(belum ada konsep — buat konsep utuh dari judul/temanya)'}
-- Latar yang diminta: ${seed.latar?.trim() || 'modern-day Indonesia, present day'}
+- Latar yang diminta: ${seed.latar?.trim() || 'modern-day Shanghai, present day'}
 Judul final WAJIB lahir dari benih itu: pertahankan tema inti penonton, rapikan bahasanya bila perlu, jangan mengganti cerita ke tema lain. Sinopsis tetap mengikuti konsep penonton.\n`
     : '\nTidak ada benih dari penonton: buat tema cerita sendiri yang segar dan kuat untuk drama mikro, lalu judul lahir dari tema itu.\n'
   return `Kamu penulis judul drama mikro Cina (China) yang difilmkan dengan AI video.
@@ -459,7 +517,7 @@ Aturan:
 Field tiap tokoh:
 - nama: nama dalam huruf pinyin tanpa tanda nada, nama keluarga dulu, contoh "Lin Wan"
 - nama_zh: nama Cina
-- peran: peran dalam cerita, Bahasa Indonesia, beberapa kata
+- peran: Bahasa Indonesia, satu frasa padat berisi hubungan dengan tokoh lain + yang ia inginkan + yang ia sembunyikan (contoh "istri kontrak yang ingin bebas, menyembunyikan bahwa ia pewaris sebenarnya") — ini mesin konfliknya, jangan hanya label pekerjaan
 - umur: angka
 - sifat: 3 atau 4 ciri khas singkat Bahasa Indonesia (kepribadian plus kebiasaan yang membuat tokoh mudah dikenali)
 - penampilan_en: Bahasa Inggris, 35 sampai 55 kata: bentuk wajah, mata, alis, hidung, bibir, warna kulit, gaya dan warna rambut, postur, kesan tinggi, satu tanda khas seperti tahi lalat atau bekas luka
@@ -471,34 +529,74 @@ Balas hanya JSON: {"characters":[{"nama":"","nama_zh":"","peran":"","umur":0,"si
 export function promptRencanaDracin(
   cerita: DracinCerita,
   tokoh: DracinTokoh[],
-  lanjutan?: { episodeSebelumnya: number; akhirSebelumnya: string },
+  lanjutan?: {
+    episodeSebelumnya: number
+    akhirSebelumnya: string
+    /** Ringkasan beat + dialog episode sebelumnya (bukan cuma frame akhir). */
+    ringkasanSebelumnya?: string
+    /** Lokasi episode sebelumnya — dikunci, pakai id persis. */
+    lokasiSebelumnya?: DracinLokasi[]
+    /** Bible episode sebelumnya supaya rahasia/payoff tidak di-reset. */
+    bibleSebelumnya?: string
+  },
 ): string {
   const daftarTokoh = tokoh
     .map((t) => `${t.id}: ${t.nama} (${t.namaZh}), ${t.umur} tahun, ${t.peran}. ${t.sifat.join(', ')}.`)
     .join('\n')
+  const lokasiKunci = lanjutan?.lokasiSebelumnya?.length
+    ? `
+LOKASI TERKUNCI dari episode sebelumnya — pakai id ini persis, JANGAN buat lokasi baru, dan kembalikan daftar locations yang sama persis:
+${lanjutan.lokasiSebelumnya.map((l) => `${l.id}: ${l.nama}. ${l.descriptionEn}`).join('\n')}
+`
+    : ''
   const konteksLanjut = lanjutan
-    ? `\nINI EPISODE LANJUTAN (Episode ${lanjutan.episodeSebelumnya + 1}). Judul, tokoh, dan lokasi DIKUNCI — jangan ubah tokoh, jangan tambah tokoh baru, jangan ubah lokasi. Cerita lanjut dari frame akhir episode sebelumnya: ${lanjutan.akhirSebelumnya}\n`
+    ? `
+INI EPISODE LANJUTAN (Episode ${lanjutan.episodeSebelumnya + 1}). Judul, tokoh, dan lokasi DIKUNCI — jangan ubah tokoh, jangan tambah tokoh baru, jangan ubah lokasi.
+${lanjutan.bibleSebelumnya ? `BIBLE EPISODE SEBELUMNYA (kebenaran dan janji ini tetap berlaku, jangan di-reset atau dibuka ulang seolah belum terjadi):
+${lanjutan.bibleSebelumnya}
+` : ''}${lanjutan.ringkasanSebelumnya ? `YANG SUDAH TERJADI (beat + dialog episode sebelumnya — penonton sudah melihat ini, jangan diulang sebagai info baru):
+${lanjutan.ringkasanSebelumnya}
+` : ''}Cerita lanjut dari frame akhir episode sebelumnya: ${lanjutan.akhirSebelumnya}
+Scene 1 episode ini WAJIB menjawab/membayar cliffhanger akhir episode sebelumnya di 3 detik pertama, baru membuka pertanyaan baru. Bible baru episode ini adalah kelanjutan bible lama: pertanyaan_inti boleh naik tingkat, tetapi kebenaran_tersembunyi tidak boleh bertentangan dengan yang sudah terbuka.
+`
     : ''
   return `Kamu head writer dan script supervisor drama mikro AI-video di Tiongkok.
 CERITA: ${cerita.judulZh} / ${cerita.judul}. Setting: ${cerita.settingEn || cerita.genre}. ${cerita.sinopsis}
 TOKOH:
 ${daftarTokoh}
-${konteksLanjut}
+${konteksLanjut}${lokasiKunci}
 ${GAYA_TIKTOK_DRACIN}
-TUGAS: rencanakan cerita LENGKAP sebagai TEPAT ${DRACIN_JUMLAH_SCENE} scene. Tiap scene adalah SATU shot sinambung ${DRACIN_DURASI_SCENE} detik. Seluruh cerita harus terbayar (payoff) dalam tepat ${DRACIN_JUMLAH_SCENE} scene dengan ritme drama vertikal TikTok: Scene 1 = Hook dingin (cold open tepat di momen konflik paling mengejutkan — bukan perkenalan tokoh); Scene 2 = Eskalasi (tekanan naik, salah paham mengeras); Scene 3 = Twist (fakta/reveal kecil membalik keadaan); Scene 4 = Pecah emosi (konfrontasi, taruhan emosi tertinggi); Scene 5 = Pengakuan (kebenaran utama terbuka, emosi pecah); Scene 6 = Payoff + cliffhanger (janji hook scene 1 terbayar, lalu satu reveal/pertanyaan terakhir menggantung sebagai tombol lanjut episode berikutnya).
+TUGAS: rencanakan cerita LENGKAP sebagai TEPAT ${DRACIN_JUMLAH_SCENE} scene. Tiap scene adalah SATU shot sinambung ${DRACIN_DURASI_SCENE} detik. Kunci dulu BIBLE CERITA-nya, baru pecah jadi scene — semua scene harus tunduk pada bible yang sama.
 
-ATURAN:
+BIBLE CERITA (wajib diisi sebelum scene, saling konsisten):
+- "pertanyaan_inti": satu pertanyaan yang membuat penonton bertahan sampai scene 6.
+- "kebenaran_tersembunyi": kebenaran sebenarnya DAN siapa yang sudah tahu / siapa yang belum tahu. Twist hanya boleh membuka kebenaran ini, bukan mengarang kebenaran lain di tengah jalan.
+- "janji_hook": janji yang dibuat hook scene 1 kepada penonton.
+- "setup_payoff": satu benda/fakta visual yang ditanam di scene 1–2 dan dibayar (berubah makna / jadi bukti) di scene 5–6.
+- "payoff": akibat keputusan tokoh utama yang TERLIHAT di akhir — hubungan berubah, status terbuka, pilihan diambil — bukan sekadar menangis atau pergi tanpa akibat.
+
+BUSUR ${DRACIN_JUMLAH_SCENE} SCENE (purpose wajib persis urutan ini):
+Scene 1 = hook dingin: buka tepat di momen konflik paling mengejutkan. Tokoh utama menginginkan sesuatu yang konkret, tokoh lain menghalangi. Tanam benda/fakta setup_payoff di sini. Akhiri dengan pertanyaan_inti yang jelas.
+Scene 2 = eskalasi: usaha tokoh utama gagal atau harganya naik KARENA kejadian scene 1. Satu info kecil baru membuat salah paham mengeras, lalu tokoh mengambil keputusan yang keliru/berisiko.
+Scene 3 = twist: fakta dari setup scene 1–2 membalik makna kejadian sebelumnya. Twist harus terasa mengejutkan tetapi adil — penonton bisa menunjuk petunjuknya di scene 1–2. Tokoh baru tahu SEBAGIAN kebenaran.
+Scene 4 = konfrontasi: akibat langsung twist. Tokoh berhadapan, taruhan emosi tertinggi, hubungan retak. Tidak ada info besar baru di sini — yang bergerak adalah pilihan sulitnya.
+Scene 5 = pengakuan: kebenaran_tersembunyi terbuka PENUH lewat bukti setup_payoff, bukan lewat ceramah. Tokoh yang menyembunyikan kebenaran mengaku dan tokoh utama mengambil keputusan.
+Scene 6 = payoff cliffhanger: janji_hook terbayar dan akibat keputusan scene 5 terlihat. Lalu SATU cliffhanger terakhir yang lahir dari payoff itu sendiri sebagai tombol lanjut episode berikutnya — bukan masalah acak baru.
+
+ATURAN RANTAI CERITA:
 - SEMUA dialog (lines[].text) WAJIB Bahasa Indonesia baku yang natural, dilarang aksara Han/Mandarin di lines[].text (nama tokoh pinyin boleh, tapi diucapkan gaya Indonesia). Cerita boleh berlatar Tiongkok; yang berbahasa Indonesia adalah dialog yang diucapkan model video.
-- "scenes" berisi tepat ${DRACIN_JUMLAH_SCENE} item, bernomor 1 sampai ${DRACIN_JUMLAH_SCENE}.
-- Satu scene adalah satu momen sederhana yang bisa dimainkan dalam ${DRACIN_DURASI_SCENE} detik: satu lokasi, satu beat aksi utama, maksimal 2 atau 3 baris dialog pendek. Tanpa lompatan waktu di dalam scene, tanpa montase, tanpa kerumunan. Hanya anggota cast yang tampil di layar.
-- Tiap "beat" WAJIB mengandung hook 3 detik pertama scene itu DAN micro-cliffhanger di akhir scene-nya (pertanyaan menggantung, reveal kecil, atau reaksi tertahan) — penonton TikTok harus paham situasinya dalam 3 detik dan penasaran di detik terakhir.
-- Lokasi sesedikit mungkin: 1 sampai 3. Deskripsikan tiap lokasi SEKALI di sini; dipakai ulang tanpa berubah oleh setiap scene di lokasi itu. Lokasi yang sama di waktu berbeda harus jadi entri lokasi sendiri.
+- "scenes" berisi tepat ${DRACIN_JUMLAH_SCENE} item, bernomor 1 sampai ${DRACIN_JUMLAH_SCENE}, purpose persis: ${DRACIN_PURPOSE_SCENE.join(' → ')}.
+- Tiap scene wajib punya "masuk" (keadaan cerita + pertanyaan yang dibawa dari scene sebelumnya), "info_baru" (SATU-SATUNYA info baru yang boleh terbuka di scene ini), dan "keluar" (keputusan/akibat yang menjadi pintu masuk scene berikutnya). "masuk" scene berikutnya harus melanjutkan "keluar" scene sebelumnya — tulis rantai itu secara eksplisit, jangan melompat.
+- Pertanyaan di akhir satu scene dijawab atau dibayar sebagian di awal scene berikutnya sebelum pertanyaan baru dibuka. Info yang sudah terbuka tidak boleh dibuka lagi seolah baru. Tokoh hanya boleh bertindak berdasarkan yang sudah ia dengar/lihat.
+- Satu scene adalah satu momen sederhana yang bisa dimainkan dalam ${DRACIN_DURASI_SCENE} detik: satu lokasi, satu beat aksi utama, 2 atau 3 baris dialog pendek dari minimal 2 pembicara. Tanpa lompatan waktu di dalam scene, tanpa montase, tanpa kerumunan. Hanya anggota cast yang tampil di layar, dan cast tiap scene minimal 2 tokoh.
+- Tiap "beat" WAJIB mengandung hook 3 detik pertama scene itu DAN micro-cliffhanger di akhir scene-nya yang lahir dari akibat scene itu — penonton TikTok harus paham situasinya dalam 3 detik dan penasaran di detik terakhir.
+- Lokasi sesedikit mungkin: 1 sampai 2 (maksimal 3). Pindah lokasi hanya bila "masuk" scene itu menjelaskan perpindahan tempat/waktunya; tokoh tidak boleh tiba-tiba berada di tempat lain tanpa sebab. Deskripsikan tiap lokasi SEKALI di sini; dipakai ulang tanpa berubah oleh setiap scene di lokasi itu. Lokasi yang sama di waktu berbeda harus jadi entri lokasi sendiri.
 - location description_en: Bahasa Inggris, 50 sampai 80 kata, set fisik yang tetap: tata letak, arsitektur, bahan, warna, furnitur dan properti dengan posisi tetapnya, posisi jendela dan pintu, sumber dan kualitas cahaya, waktu, cuaca. Tanpa orang. Tanpa papan nama, gulungan, poster, buku, spanduk, atau layar bertulisan; benda seperti itu harus tidak ada atau kosong.
 - Usahakan setiap anggota cast dipakai minimal di satu scene.
-- "beat": apa yang terjadi dalam 1 atau 2 kalimat Bahasa Indonesia, memakai nama pinyin tokoh, dibuka hook dan ditutup micro-cliffhanger scene itu. "purpose": label 1 sampai 3 kata Bahasa Indonesia mengikuti alur TikTok (contoh hook dingin, eskalasi, twist, pecah emosi, pengakuan, cliffhanger). Nama lokasi: nama singkat Bahasa Indonesia.
+- "beat": apa yang terjadi dalam 1 atau 2 kalimat Bahasa Indonesia, memakai nama pinyin tokoh, dibuka hook dan ditutup micro-cliffhanger scene itu. Nama lokasi: nama singkat Bahasa Indonesia.
 
 Balas hanya JSON:
-{"logline":"satu kalimat Bahasa Indonesia","locations":[{"id":"L1","name":"","description_en":""}],"scenes":[{"no":1,"location_id":"L1","cast":["c1","c2"],"beat":"","purpose":""}]}`
+{"logline":"satu kalimat Bahasa Indonesia","pertanyaan_inti":"","kebenaran_tersembunyi":"","janji_hook":"","setup_payoff":"","payoff":"","locations":[{"id":"L1","name":"","description_en":""}],"scenes":[{"no":1,"location_id":"L1","cast":["c1","c2"],"beat":"","purpose":"hook dingin","masuk":"","info_baru":"","keluar":""}]}`
 }
 
 export function promptSceneDracin(
@@ -508,11 +606,13 @@ export function promptSceneDracin(
   nomorScene: number[],
   akhirSebelumnya: string,
   catatan?: string,
+  /** Beat + dialog scene yang sudah ditulis (batch sebelumnya / episode lalu). */
+  konteksSebelumnya?: string,
 ): string {
   const total = DRACIN_JUMLAH_SCENE
   const durasi = DRACIN_DURASI_SCENE
   const rencanaTeks = rencana.scenes
-    .map((s) => `${s.no} | ${s.locationId} | ${s.cast.join(',')} | ${s.beat}`)
+    .map((s) => `${s.no} | ${s.locationId} | ${s.cast.join(',')} | purpose: ${s.purpose} | masuk: ${s.masuk || '-'} | info_baru: ${s.infoBaru || '-'} | keluar: ${s.keluar || '-'} | beat: ${s.beat}`)
     .join('\n')
   const lokasiTeks = rencana.locations.map((l) => `${l.id}: ${l.nama}. ${l.descriptionEn}`).join('\n')
   const tokohTeks = tokoh
@@ -521,10 +621,19 @@ export function promptSceneDracin(
   const kontinuitas = akhirSebelumnya
     ? `Scene ${nomorScene[0]} dimulai tepat setelah frame akhir scene sebelumnya: ${akhirSebelumnya}`
     : 'Tidak ada. Scene 1 membuka cerita.'
+  const bible = [
+    rencana.pertanyaanInti ? `- Pertanyaan inti: ${rencana.pertanyaanInti}` : '',
+    rencana.kebenaranTersembunyi ? `- Kebenaran tersembunyi (siapa tahu apa): ${rencana.kebenaranTersembunyi}` : '',
+    rencana.janjiHook ? `- Janji hook scene 1: ${rencana.janjiHook}` : '',
+    rencana.setupPayoff ? `- Setup → payoff: ${rencana.setupPayoff}` : '',
+    rencana.payoff ? `- Payoff akhir: ${rencana.payoff}` : '',
+  ].filter(Boolean).join('\n')
   return `Kamu menulis prompt produksi drama mikro Cina hasil AI. Setiap scene adalah SATU shot sinambung TEPAT ${durasi} detik. Tulis scene ${nomorScene.join(', ')} dari ${total} sekarang.
 
-CERITA: ${cerita.judulZh} / ${cerita.judul}. Setting: ${cerita.settingEn || cerita.genre}. ${rencana.logline || ''}
-FORMAT VIDEO: rasio video mengikuti pilihan user (9:16 vertikal atau 16:9 landscape).
+CERITA: ${cerita.judulZh} / ${cerita.judul}. Setting: ${cerita.settingEn || cerita.genre}. Sinopsis: ${cerita.sinopsis || ''} Logline: ${rencana.logline || ''}
+${bible ? `BIBLE CERITA (dikunci — jangan bertentangan, jangan membuka kebenaran di luar jadwal info_baru tiap scene):
+${bible}
+` : ''}FORMAT VIDEO: rasio video mengikuti pilihan user (9:16 vertikal atau 16:9 landscape).
 BAHASA DIALOG: Bahasa Indonesia. Setiap baris dialog ditulis dalam bahasa ini saja.
 ${GAYA_TIKTOK_DRACIN}
 
@@ -534,30 +643,37 @@ ${tokohTeks}
 LOKASI (sistem menyisipkan deskripsi tetap ini ke prompt; jangan deskripsikan ulang tempatnya):
 ${lokasiTeks}
 
-RENCANA CERITA YANG DISETUJUI (ikuti; nomor scene | lokasi | cast | beat):
+RENCANA CERITA YANG DISETUJUI (ikuti persis; nomor scene | lokasi | cast | purpose | masuk | info_baru | keluar | beat):
 ${rencanaTeks}
 
 KONTINUITAS:
 ${kontinuitas}
-
+${konteksSebelumnya ? `
+YANG SUDAH TERJADI DI SCENE SEBELUMNYA (beat + dialog yang sudah ditulis — penonton sudah mendengar ini):
+${konteksSebelumnya}
+Jangan mengulang reveal/dialog itu sebagai info baru, jangan membuat tokoh lupa atau baru tahu hal yang sudah ia dengar, dan jawab pertanyaan yang menggantung dari scene terakhir di atas pada awal scene pertamamu.
+` : ''}
 Untuk tiap scene yang ditulis, kembalikan objek dengan field ini:
 - "no": nomor scene
 - "shot_en": satu kalimat: ukuran shot dengan wajah dekat kamera (utamakan close-up atau medium close-up setinggi mata, komposisi vertikal), sudut kamera, dan satu gerakan kamera sederhana atau "static camera"
 - "blocking_en": 1 atau 2 kalimat: posisi tiap tokoh di layar (kiri layar, kanan layar, depan, belakang), arah hadap, dan arah pandang. Sebut siapa bicara ke siapa dan pastikan arah pandang setiap pendengar mengarah ke pembicara.
-- "beats": 3 sampai 6 item {"start":0,"end":3,"en":"..."} yang nyambung dari 0 sampai tepat ${durasi}, masing-masing mendeskripsikan aksi yang terlihat dengan present tense sederhana. Beat pertama (0–3 dtk) adalah HOOK visual/verbal scene ini; beat terakhir berakhir di pose micro-cliffhanger yang ditahan.
-- "lines": 0 sampai ${DRACIN_MAKS_BARIS_DIALOG} item {"who":"c1","start":1.0,"end":3.4,"text":"baris dialog Bahasa Indonesia sehari-hari yang pendek dan tajam, satu baris satu emosi","delivery_en":"nada bicara, contoh quiet and trembling"}. Baris terakhir scene sebisa mungkin pertanyaan atau reveal yang menggantung.
-- "end_state_en": frame akhir yang tepat: siapa di mana, postur dan ekspresi micro-cliffhanger yang ditahan (scene berikutnya mulai dari sini)
+- "beats": 3 sampai 6 item {"start":0,"end":3,"en":"..."} yang nyambung dari 0 sampai tepat ${durasi}, masing-masing mendeskripsikan aksi yang terlihat dengan present tense sederhana. Beat pertama (0–3 dtk) adalah HOOK visual/verbal scene ini sekaligus jawaban/reaksi atas akhir scene sebelumnya; beat terakhir berakhir di pose micro-cliffhanger yang ditahan.
+- "lines": 2 sampai ${DRACIN_MAKS_BARIS_DIALOG} item dari minimal 2 pembicara berbeda {"who":"c1","start":1.0,"end":3.4,"text":"baris dialog Bahasa Indonesia sehari-hari yang pendek dan tajam, satu baris satu emosi","delivery_en":"nada bicara, contoh quiet and trembling"}. Susun sebagai percakapan: baris pertama reaksi/jawaban atas scene sebelumnya, baris berikutnya info_baru atau keputusan scene ini, baris terakhir (bila ada) pertanyaan/reveal yang menggantung.
+- "end_state_en": frame akhir yang tepat: siapa di mana, memegang benda apa, postur dan ekspresi micro-cliffhanger yang ditahan (scene berikutnya mulai dari sini)
 
 ATURAN:
 1. Tepat ${durasi} detik, tidak ada sisa. Beat pertama mulai di 0 dengan aksi sudah berjalan (tanpa fade-in, tanpa setup kosong) — 3 detik pertama adalah hook yang membuat penonton berhenti scroll. Beat terakhir berakhir di ${durasi} pada pose micro-cliffhanger yang ditahan, tanpa fade-out, tanpa waktu kosong, tanpa aksi berulang atau looping.
 2. Budget bicara: total waktu bicara maksimal ${DRACIN_MAKS_DETIK_BICARA} detik. Maksimal 2,5 kata per detik, sekitar ${DRACIN_MAKS_KATA_DIALOG} kata total. Jendela tiap baris harus cukup untuk panjangnya dibagi kecepatan itu ditambah 0,3 dtk. Baris tidak tumpang tindih dan berjarak minimal ${DRACIN_JEDA_MIN_ANTAR_BARIS} dtk. Tiap baris berakhir paling lambat ${durasi - 0.5} dtk.
 3. Satu pembicara dalam satu waktu. Pendengar mulutnya tertutup dan bereaksi hanya dengan mata, kepala, atau tangan.
 4. Hanya cast scene itu yang tampil: tidak ada orang lain, tanpa orang latar. Semua anggota cast tetap terlihat di frame selama shot, kecuali aksinya membuat mereka keluar.
-5. Untuk scene di lokasi yang sama, tiap tokoh tetap di sisi layar yang sama seperti scene sebelumnya di lokasi itu, kecuali aksinya memindahkan mereka (maka deskripsikan perpindahannya).
+5. Untuk scene di lokasi yang sama, tiap tokoh tetap di sisi layar yang sama seperti scene sebelumnya di lokasi itu, kecuali aksinya memindahkan mereka (maka deskripsikan perpindahannya). Benda yang dipegang tokoh di akhir scene sebelumnya tetap di tangannya di awal scene ini, kecuali beats menunjukkan ia meletakkannya.
 6. Satu take: tanpa cut, tanpa transisi. Gerakan kamera yang boleh: static, slow push-in, slow pull-out, slow pan, gentle tracking.
 7. Deskripsikan hanya yang terlihat kamera, dengan kata kerja konkret sederhana. Tanpa metafora, tanpa musik atau sound design, tanpa tulisan atau teks di mana pun.
 8. Dialog adalah percakapan LANGSUNG antar tokoh — bukan narasi penjelasan, bukan penceritaan orang ketiga. Contoh yang benar: tokoh A bertanya "kamu lagi di mana", tokoh B menjawab "iya saya lagi di sini". Dilarang menulis kalimat seperti "Suatu hari, Nara bertemu Arka" atau "Arka adalah CEO muda yang dingin". Bahasa dialognya Bahasa Indonesia sehari-hari yang pendek dan tajam (gaya TikTok), diucapkan langsung ke lawan bicara dengan reaksi pendengar yang jelas di beats.
-9. Setiap scene mengikuti frame akhir sebelumnya, memenuhi beat di rencana, dan menjaga alur cerita. Scene ${total} harus menunjukkan payoff penyelesaian dengan jelas PLUS micro-cliffhanger terakhir sebagai tombol lanjut episode berikutnya.${catatan ? `\n\nUPAYA SEBELUMNYA PUNYA MASALAH INI. PERBAIKI SEMUANYA:\n${catatan}` : ''}
+9. Setiap scene mengikuti frame akhir sebelumnya, memenuhi masuk → info_baru → keluar di rencana, dan menjaga alur cerita. Hanya info_baru scene itu yang boleh terbuka; kebenaran besar jangan dibuka lebih awal dari jadwalnya dan jangan dibuka dua kali. Scene ${total} harus menunjukkan payoff penyelesaian dengan jelas PLUS micro-cliffhanger terakhir yang lahir dari payoff itu sebagai tombol lanjut episode berikutnya.${catatan ? `
+
+UPAYA SEBELUMNYA PUNYA MASALAH INI. PERBAIKI SEMUANYA:
+${catatan}` : ''}
 
 Balas hanya JSON: {"scenes":[...]}`
 }

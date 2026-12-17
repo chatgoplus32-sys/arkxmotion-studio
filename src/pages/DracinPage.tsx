@@ -296,6 +296,11 @@ export default function DracinPage() {
     type: Type.OBJECT,
     properties: {
       logline: { type: Type.STRING },
+      pertanyaan_inti: { type: Type.STRING },
+      kebenaran_tersembunyi: { type: Type.STRING },
+      janji_hook: { type: Type.STRING },
+      setup_payoff: { type: Type.STRING },
+      payoff: { type: Type.STRING },
       locations: {
         type: Type.ARRAY,
         items: {
@@ -318,12 +323,15 @@ export default function DracinPage() {
             cast: { type: Type.ARRAY, items: { type: Type.STRING } },
             beat: { type: Type.STRING },
             purpose: { type: Type.STRING },
+            masuk: { type: Type.STRING },
+            info_baru: { type: Type.STRING },
+            keluar: { type: Type.STRING },
           },
-          required: ['no', 'location_id', 'cast', 'beat', 'purpose'],
+          required: ['no', 'location_id', 'cast', 'beat', 'purpose', 'masuk', 'info_baru', 'keluar'],
         },
       },
     },
-    required: ['logline', 'locations', 'scenes'],
+    required: ['logline', 'pertanyaan_inti', 'kebenaran_tersembunyi', 'janji_hook', 'setup_payoff', 'payoff', 'locations', 'scenes'],
   };
   const SKEMA_SCENE_DRACIN = {
     type: Type.OBJECT,
@@ -684,12 +692,62 @@ export default function DracinPage() {
     if (dracinRencana && dracinScenes.length) petakanSceneDracinKeOmni(dracinScenes, dracinRencana, rasio);
   };
 
+  // Petakan jawaban rencana Gemini (bible + rantai masuk/info/keluar).
+  // Satu jalur untuk episode pertama maupun lanjutan — dulu episode
+  // lanjutan memetakan cast tanpa normalisasi nama→id.
+  const petakanRencanaDracin = (parsed: any): DracinRencana => ({
+    logline: String(parsed?.logline || ''),
+    pertanyaanInti: String(parsed?.pertanyaan_inti || ''),
+    kebenaranTersembunyi: String(parsed?.kebenaran_tersembunyi || ''),
+    janjiHook: String(parsed?.janji_hook || ''),
+    setupPayoff: String(parsed?.setup_payoff || ''),
+    payoff: String(parsed?.payoff || ''),
+    locations: (Array.isArray(parsed?.locations) ? parsed.locations : []).map((l: any) => ({
+      id: String(l?.id || ''),
+      nama: String(l?.name || ''),
+      descriptionEn: String(l?.description_en || ''),
+    })),
+    scenes: (Array.isArray(parsed?.scenes) ? parsed.scenes : []).map((sc: any) => ({
+      no: Number(sc?.no) || 0,
+      locationId: String(sc?.location_id || ''),
+      cast: normalisasiCastDracin(sc?.cast, dracinTokoh),
+      beat: String(sc?.beat || ''),
+      purpose: String(sc?.purpose || ''),
+      masuk: String(sc?.masuk || ''),
+      infoBaru: String(sc?.info_baru || ''),
+      keluar: String(sc?.keluar || ''),
+    })),
+  });
+
+  // Ringkasan yang sudah terjadi (beat + dialog + frame akhir) untuk
+  // penulis batch/episode berikutnya — tanpa ini scene 4–6 mengarang
+  // ulang reveal yang sudah dibuka scene 1–3.
+  const ringkasanSceneDracin = (scenes: DracinScene[]): string => scenes
+    .slice()
+    .sort((a, b) => a.no - b.no)
+    .map((sc) => {
+      const dialog = sc.lines.map((l) => {
+        const pembicara = dracinTokoh.find((t) => t.id === l.who);
+        return `${pembicara ? pembicara.nama : l.who}: "${l.text}"`;
+      }).join(' ');
+      return `Scene ${sc.no} (${sc.purpose}): ${sc.beat}${dialog ? ` Dialog: ${dialog}` : ''} Frame akhir: ${sc.endStateEn}`;
+    })
+    .join('\n');
+
+  const bibleRencanaDracin = (rencana: DracinRencana | null): string => !rencana ? '' : [
+    rencana.pertanyaanInti ? `- Pertanyaan inti: ${rencana.pertanyaanInti}` : '',
+    rencana.kebenaranTersembunyi ? `- Kebenaran tersembunyi: ${rencana.kebenaranTersembunyi}` : '',
+    rencana.janjiHook ? `- Janji hook: ${rencana.janjiHook}` : '',
+    rencana.setupPayoff ? `- Setup → payoff: ${rencana.setupPayoff}` : '',
+    rencana.payoff ? `- Payoff: ${rencana.payoff}` : '',
+  ].filter(Boolean).join('\n');
+
   // Tulis satu batch scene (maks 5) + validasi + ulang sekali bila ada
   // scene yang tidak valid, mengikuti pola BBU (writeScenes).
-  const tulisSceneDracinBatch = async (nomor: number[], rencana: DracinRencana, akhirSebelumnya: string): Promise<DracinScene[]> => {
+  const tulisSceneDracinBatch = async (nomor: number[], rencana: DracinRencana, akhirSebelumnya: string, konteksSebelumnya = ''): Promise<DracinScene[]> => {
     const tulisSekali = async (daftar: number[], catatan?: string, akhir = akhirSebelumnya) => {
       const parsed = await callGeminiAPI(
-        promptSceneDracin(dracinCerita as DracinCerita, dracinTokoh, rencana, daftar, akhir, catatan),
+        promptSceneDracin(dracinCerita as DracinCerita, dracinTokoh, rencana, daftar, akhir, catatan, konteksSebelumnya),
         'Kamu penulis prompt produksi drama mikro Cina hasil AI. Output JSON sesuai skema. Dialog HANYA Bahasa Indonesia, percakapan langsung antar tokoh, bukan narasi penjelasan.',
         SKEMA_SCENE_DRACIN,
       );
@@ -748,21 +806,7 @@ export default function DracinPage() {
       let rencana = dracinRencana;
       if (!rencana) {
         const parsed = await callGeminiAPI(promptRencanaDracin(dracinCerita, dracinTokoh), 'Kamu head writer drama mikro Cina hasil AI. Output JSON sesuai skema.', SKEMA_RENCANA_DRACIN);
-        const kandidat: DracinRencana = {
-          logline: String(parsed?.logline || ''),
-          locations: (Array.isArray(parsed?.locations) ? parsed.locations : []).map((l: any) => ({
-            id: String(l?.id || ''),
-            nama: String(l?.name || ''),
-            descriptionEn: String(l?.description_en || ''),
-          })),
-          scenes: (Array.isArray(parsed?.scenes) ? parsed.scenes : []).map((s: any) => ({
-            no: Number(s?.no) || 0,
-            locationId: String(s?.location_id || ''),
-            cast: normalisasiCastDracin(s?.cast, dracinTokoh),
-            beat: String(s?.beat || ''),
-            purpose: String(s?.purpose || ''),
-          })),
-        };
+        const kandidat = petakanRencanaDracin(parsed);
         const masalah = validasiRencanaDracin(kandidat, dracinTokoh);
         if (masalah.length) throw new Error(`Rencana cerita belum valid: ${masalah.slice(0, 3).join('; ')}`);
         rencana = kandidat;
@@ -773,7 +817,7 @@ export default function DracinPage() {
       const batch1 = await tulisSceneDracinBatch([1, 2, 3], rencana, '');
       setDracinStatus('Menulis scene 4–6…');
       const akhir3 = batch1.find((s) => s.no === 3)?.endStateEn || '';
-      const batch2 = await tulisSceneDracinBatch([4, 5, 6], rencana, akhir3);
+      const batch2 = await tulisSceneDracinBatch([4, 5, 6], rencana, akhir3, ringkasanSceneDracin(batch1));
       const semua = [...batch1, ...batch2].sort((a, b) => a.no - b.no);
       setDracinScenes(semua);
       petakanSceneDracinKeOmni(semua, rencana);
@@ -802,33 +846,29 @@ export default function DracinPage() {
     const episodeBaru = dracinEpisode + 1;
     setDracinStatus(`Menyusun rencana Episode ${episodeBaru}…`);
     try {
+      const ringkasanLalu = ringkasanSceneDracin(dracinScenes);
       const parsed = await callGeminiAPI(
-        promptRencanaDracin(dracinCerita, dracinTokoh, { episodeSebelumnya: dracinEpisode, akhirSebelumnya: terakhir.endStateEn }),
+        promptRencanaDracin(dracinCerita, dracinTokoh, {
+          episodeSebelumnya: dracinEpisode,
+          akhirSebelumnya: terakhir.endStateEn,
+          ringkasanSebelumnya: ringkasanLalu,
+          lokasiSebelumnya: dracinLokasi,
+          bibleSebelumnya: bibleRencanaDracin(dracinRencana),
+        }),
         'Kamu head writer drama mikro Cina hasil AI. Output JSON sesuai skema.',
         SKEMA_RENCANA_DRACIN,
       );
-      const rencana: DracinRencana = {
-        logline: String(parsed?.logline || ''),
-        locations: (Array.isArray(parsed?.locations) ? parsed.locations : []).map((l: any) => ({
-          id: String(l?.id || ''),
-          nama: String(l?.name || ''),
-          descriptionEn: String(l?.description_en || ''),
-        })),
-        scenes: (Array.isArray(parsed?.scenes) ? parsed.scenes : []).map((s: any) => ({
-          no: Number(s?.no) || 0,
-          locationId: String(s?.location_id || ''),
-          cast: Array.isArray(s?.cast) ? s.cast.map((x: any) => String(x)) : [],
-          beat: String(s?.beat || ''),
-          purpose: String(s?.purpose || ''),
-        })),
-      };
+      const rencana = petakanRencanaDracin(parsed);
+      // Lokasi benar-benar dikunci: abaikan lokasi karangan Gemini,
+      // pakai lokasi episode sebelumnya apa adanya.
+      if (dracinLokasi.length) rencana.locations = dracinLokasi;
       const masalah = validasiRencanaDracin(rencana, dracinTokoh);
       if (masalah.length) throw new Error(`Rencana episode lanjutan belum valid: ${masalah.slice(0, 3).join('; ')}`);
       setDracinRencana(rencana);
       setDracinLokasi(rencana.locations);
       setDracinStatus(`Menulis scene Episode ${episodeBaru}…`);
-      const batch1 = await tulisSceneDracinBatch([1, 2, 3], rencana, terakhir.endStateEn);
-      const batch2 = await tulisSceneDracinBatch([4, 5, 6], rencana, batch1.find((s) => s.no === 3)?.endStateEn || '');
+      const batch1 = await tulisSceneDracinBatch([1, 2, 3], rencana, terakhir.endStateEn, ringkasanLalu);
+      const batch2 = await tulisSceneDracinBatch([4, 5, 6], rencana, batch1.find((s) => s.no === 3)?.endStateEn || '', `${ringkasanLalu}\n${ringkasanSceneDracin(batch1)}`);
       const semua = [...batch1, ...batch2].sort((a, b) => a.no - b.no);
       setDracinScenes(semua);
       setDracinEpisode(episodeBaru);
