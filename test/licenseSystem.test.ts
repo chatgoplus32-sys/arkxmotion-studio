@@ -24,6 +24,12 @@ process.env.ALERT_WEBHOOK_URL = ''
 process.env.JWT_SECRET = 'test-secret-license-system'
 process.env.VELIANPAY_ENABLED = 'true'
 process.env.VELIANPAY_API_KEY = 'test-only'
+// Paksa jalur VelianPay: .env produksi berisi kunci PayGateMe yang akan
+// mengubah bentuk respons dan membuat test ini gagal secara semu.
+process.env.PAYGATEME_ENABLED = 'false'
+// requireProPage membaca secret refresh sekali saat impor — tetapkan nilai test
+// secara eksplisit supaya .env produksi tidak bocor ke test.
+process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-license-system'
 
 const { default: db } = await import('../server/db.js')
 const { classifyNewUser, getLicenseState, approveLicensePaymentRow, rejectLicensePaymentRow, setLicenseGuardEnabled, approveLifetimeUpgrade, listLifetimeCandidates, getLifetimeFee, setLifetimeFee } = await import('../server/lib/license.js')
@@ -365,7 +371,7 @@ test('expired: /auth/me & /auth/login mengirim status lisensi ke klien', async (
 test('expired: gerbang halaman studio menolak dengan halaman perpanjang', () => {
   const id = 930002
   makeExpiredMember(id)
-  const refresh = jwt.sign({ id, role: 'user', kind: 'refresh' }, (process.env.JWT_SECRET || '') + '-refresh', { expiresIn: '7d' })
+  const refresh = jwt.sign({ id, role: 'user', kind: 'refresh' }, process.env.JWT_REFRESH_SECRET!, { expiresIn: '7d' })
   db.prepare('UPDATE users SET refresh_token = ? WHERE id = ?').run(refresh, id)
   let statusCode = 0
   let body = ''
@@ -384,7 +390,7 @@ test('expired: gerbang halaman studio menolak dengan halaman perpanjang', () => 
   // Member existing dengan plan pro tetap lolos (tidak terkena aturan lisensi).
   const existing = 930003
   seedUser(existing, { plan: 'pro', approved: 1 })
-  const tok2 = jwt.sign({ id: existing, role: 'user', kind: 'refresh' }, (process.env.JWT_SECRET || '') + '-refresh', { expiresIn: '7d' })
+  const tok2 = jwt.sign({ id: existing, role: 'user', kind: 'refresh' }, process.env.JWT_REFRESH_SECRET!, { expiresIn: '7d' })
   db.prepare('UPDATE users SET refresh_token = ? WHERE id = ?').run(tok2, existing)
   let passed = false
   requireProPage(

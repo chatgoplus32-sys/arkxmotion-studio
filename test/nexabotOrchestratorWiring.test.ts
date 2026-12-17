@@ -245,7 +245,15 @@ test('job menunggu lebih dari 30 menit digagalkan dan saldonya dikembalikan', ()
     .run(usageId, userId, Date.now(), Date.now())
   const { jobId } = queue.enqueue({ userId, model: 'omni_flash', idempotencyKey: 'queued-expire', payload: {}, chargeUsageId: usageId })
   db.prepare('UPDATE nexabot_global_job SET created_at = ? WHERE id = ?').run(Date.now() - 31 * 60 * 1000, jobId)
-  assert.equal(worker.expireStaleQueuedJobs(), 1)
+  // .env produksi bisa berisi batas antre yang lebih longgar — tetapkan 30 di sini.
+  const original = process.env.NEXABOT_QUEUE_MAX_WAIT_MINUTES
+  process.env.NEXABOT_QUEUE_MAX_WAIT_MINUTES = '30'
+  try {
+    assert.equal(worker.expireStaleQueuedJobs(), 1)
+  } finally {
+    if (original === undefined) delete process.env.NEXABOT_QUEUE_MAX_WAIT_MINUTES
+    else process.env.NEXABOT_QUEUE_MAX_WAIT_MINUTES = original
+  }
   assert.equal(queue.getJob(jobId)!.queueStatus, 'FAILED')
   assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(userId) as any).balance, 1000)
 })

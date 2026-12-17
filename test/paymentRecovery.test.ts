@@ -5,6 +5,9 @@ process.env.ARKXMOTION_DB_PATH = ':memory:'
 process.env.ALERT_WEBHOOK_URL = ''
 process.env.VELIANPAY_ENABLED = 'true'
 process.env.VELIANPAY_API_KEY = 'test-only'
+// Paksa jalur VelianPay: kunci PayGateMe di .env produksi mengubah unwrap
+// status dan membuat panggilan status berulang yang tidak diharapkan test.
+process.env.PAYGATEME_ENABLED = 'false'
 const { default: db } = await import('../server/db.js')
 const { pollVelianpayPayments } = await import('../server/lib/velianpay.js')
 const originalFetch = globalThis.fetch

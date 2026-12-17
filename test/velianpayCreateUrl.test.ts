@@ -14,6 +14,9 @@ process.env.ALERT_WEBHOOK_URL = ''
 process.env.VELIANPAY_ENABLED = 'true'
 process.env.VELIANPAY_API_KEY = 'test-only'
 process.env.VELIANPAY_BASE_URL = 'https://velianpay.test'
+// Paksa jalur VelianPay: kunci PayGateMe di .env produksi akan mengubah
+// jalur create menjadi PayGateMe dengan bentuk respons berbeda.
+process.env.PAYGATEME_ENABLED = 'false'
 
 const realFetch = globalThis.fetch
 const { default: db } = await import('../server/db.js')

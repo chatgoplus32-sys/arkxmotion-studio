@@ -131,13 +131,20 @@ test('member Unlimited tidak dipotong tapi job tetap diproses orchestrator', asy
 })
 
 test('usage dari antrean panjang tetap bisa direservasi bila batas antre dinaikkan', () => {
-  const lama = db.prepare("INSERT INTO nexabot_usage (user_id, model, cost, status, created_at) VALUES (?, 'omni_flash', 150, 'used', datetime('now', '-31 minutes'))").run(USER)
-  assert.equal(reserveChargeForJob(USER, Number(lama.lastInsertRowid), 901).ok, false, 'default 30 menit menolak')
+  // .env produksi memuat batas antre asli (mis. 120) — test harus menetapkannya eksplisit.
+  const original = process.env.NEXABOT_QUEUE_MAX_WAIT_MINUTES
+  try {
+    delete process.env.NEXABOT_QUEUE_MAX_WAIT_MINUTES
+    const lama = db.prepare("INSERT INTO nexabot_usage (user_id, model, cost, status, created_at) VALUES (?, 'omni_flash', 150, 'used', datetime('now', '-31 minutes'))").run(USER)
+    assert.equal(reserveChargeForJob(USER, Number(lama.lastInsertRowid), 901).ok, false, 'default 30 menit menolak')
 
-  const lebihLama = db.prepare("INSERT INTO nexabot_usage (user_id, model, cost, status, created_at) VALUES (?, 'omni_flash', 150, 'used', datetime('now', '-60 minutes'))").run(USER)
-  process.env.NEXABOT_QUEUE_MAX_WAIT_MINUTES = '120'
-  assert.equal(reserveChargeForJob(USER, Number(lebihLama.lastInsertRowid), 902).ok, true, 'batas 120 menit mencakup antrean 60 menit')
-  delete process.env.NEXABOT_QUEUE_MAX_WAIT_MINUTES
+    const lebihLama = db.prepare("INSERT INTO nexabot_usage (user_id, model, cost, status, created_at) VALUES (?, 'omni_flash', 150, 'used', datetime('now', '-60 minutes'))").run(USER)
+    process.env.NEXABOT_QUEUE_MAX_WAIT_MINUTES = '120'
+    assert.equal(reserveChargeForJob(USER, Number(lebihLama.lastInsertRowid), 902).ok, true, 'batas 120 menit mencakup antrean 60 menit')
+  } finally {
+    if (original === undefined) delete process.env.NEXABOT_QUEUE_MAX_WAIT_MINUTES
+    else process.env.NEXABOT_QUEUE_MAX_WAIT_MINUTES = original
+  }
 })
 
 test('pemakaian upstream menyimpan session dan fingerprint, bukan cookie', () => {
