@@ -8,5 +8,11 @@ test('registry returns adapter for all providers and blocks bad host', async () 
     assert.equal(typeof adapter.status, 'function')
     assert.equal(typeof adapter.send, 'function')
   }
-  await assert.rejects(() => maamSafeFetch('https://example.com/api', {}, 'hark'), /host/i)
+  // Host di luar allowlist ditolak: pesan guard SSRF berbahasa Indonesia
+  // ("Alamat tujuan tidak diizinkan") bila DNS berhasil, atau pesan host
+  // dari resolver bila DNS gagal — keduanya penolakan yang sah.
+  await assert.rejects(
+    () => maamSafeFetch('https://example.com/api', {}, 'hark'),
+    /host|Alamat tujuan tidak diizinkan/i,
+  )
 })
