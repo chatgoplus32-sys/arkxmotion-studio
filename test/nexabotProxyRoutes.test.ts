@@ -730,7 +730,7 @@ test('/voice-clone: semua jalur gagal → error merangkum tiap jalur', async () 
     )
   }
   queue.push(
-    () => jsonResponse({ ok: false, error: 'Clone voice belum dikonfigurasi.' }, 503),
+    () => jsonResponse({ ok: false, error: 'Voice engine belum tersedia.' }, 503),
     () => jsonResponse({ ok: false, error: 'Clone voice belum dikonfigurasi.' }, 503),
   )
   try {
