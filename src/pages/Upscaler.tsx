@@ -245,7 +245,7 @@ export default function UpscalerPage() {
   async function handleRun() {
     if (rows.length === 0 || running) return
     if (provider === 'nexabot' && authToken && user?.role !== 'admin' && nbWallet && !nbFreeForModel && nbWallet.balance < (nbWallet.price ?? NEXABOT_PRICE_FALLBACK)) {
-      addToast(`Saldo ARKX Nxbot tidak cukup (${formatRp(nbWallet.balance)}). Top up / ambil paket dulu sebelum generate GPT Image.`, 'error')
+      addToast(`Saldo ARKX Nxbot tidak cukup (${formatRp(nbWallet.balance)}). Top up / ambil paket dulu sebelum generate gambar.`, 'error')
       return
     }
     setRunning(true)
@@ -317,7 +317,7 @@ export default function UpscalerPage() {
           if (!rotation.ok) throw new Error(rotation.error || 'RunningHub failed')
           url = rotation.result!
         } else if (provider === 'nexabot') {
-          const { submitNexabotGptImage, pollNexabotGptImage, downloadNexabotGptImage, runWithNexabotThrottleRetry, getNexabotApiKey, getNexabotCookies, compressForApi } = await import('@/lib/nexabot')
+          const { generateNexabotReferenceImage, runWithNexabotThrottleRetry, getNexabotApiKey, getNexabotCookies, compressForApi } = await import('@/lib/nexabot')
 
           // Satu tiket pemotongan saldo per gambar (member; admin bypass).
           let coveredByPackage = false
@@ -369,8 +369,8 @@ export default function UpscalerPage() {
             const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
             hasilOrk = await runOrchestratedNexabotJob({
               token: authToken,
-              model: 'gpt-image',
-              payload: { prompt: enhancePrompt, refs: [dataUrl], aspect, use_unlimited: true },
+              model: 'nano_banana_pro_2_1',
+              payload: { prompt: enhancePrompt, refs: [dataUrl], aspect: aspect === 1 ? '1:1' : aspect === 5 ? '9:16' : '16:9', use_unlimited: true },
               chargeUsageId: nbChargeTicket,
               onEnqueued: (jobId) => {
                 nbChargeTicket = null
@@ -382,25 +382,27 @@ export default function UpscalerPage() {
           }
           if (hasilOrk) url = hasilOrk
           if (!hasilOrk) {
-            const submit = await runWithNexabotThrottleRetry(() => submitNexabotGptImage({ prompt: enhancePrompt, aspect, references: [dataUrl] }, auth), {
+            // Jalur job /api/v1/gpt-image sudah mati upstream (404 HTML) —
+            // gambar ber-referensi kini lewat /image sinkron / generator web
+            // (Nano Banana Pro 2.1), sama seperti Edit Image.
+            const hasil = await runWithNexabotThrottleRetry(() => generateNexabotReferenceImage({ prompt: enhancePrompt, aspect, references: [dataUrl] }, auth, { onLog: (msg) => log(msg) }), {
               onThrottle: (s) => log(`⏳ throttle upstream — tunggu ${s}s lalu submit otomatis...`, 'warn'),
             })
-            if (!submit.ok || !submit.id) throw new Error(submit.error || 'Submit ARKX Nxbot GPT Image gagal')
-            taskTid = submit.id
-            log(`task ${submit.id.slice(0, 14)}… (biaya ${submit.cost ?? 0.1})`)
+            if (!hasil.url) throw new Error('Tidak ada gambar hasil ARKX Nxbot')
+            taskTid = `nb-${Date.now()}-${item.index}`
 
-            const job = await pollNexabotGptImage(submit.id, auth, (msg) => log(msg))
-            const imgs = (job.images || []).filter((im) => im && typeof im.url === 'string')
-            if (!imgs.length) throw new Error('Tidak ada gambar hasil GPT Image')
-
-            const dl = await downloadNexabotGptImage(imgs[0].url, auth)
-            if (!dl.ok || !dl.blob) throw new Error(`Unduh hasil gagal: ${dl.error || 'blob kosong'}`)
-
-            // URL relay butuh header auth → tak bisa dipakai <img>/galeri langsung.
-            // Unggah byte ke R2 untuk tautan http permanen; fallback blob untuk sesi ini saja.
-            const up = await uploadBlobToCdn(dl.blob, `gptimg-${submit.id}-${item.index}.jpg`)
-            if (up.ok && up.url) url = up.url
-            else { log(`penyimpanan R2 gagal (${up.error}) — pakai pratinjau sesi`, 'warn'); url = URL.createObjectURL(dl.blob) }
+            // Unggah byte hasil ke R2 untuk tautan http permanen; fallback
+            // URL hasil apa adanya (blob sesi / URL upstream).
+            url = hasil.url
+            try {
+              const dlRes = await fetch(hasil.url)
+              if (dlRes.ok) {
+                const blob = await dlRes.blob()
+                const up = await uploadBlobToCdn(blob, `nbimg-${taskTid}.jpg`)
+                if (up.ok && up.url) url = up.url
+                else log(`penyimpanan R2 gagal (${up.error}) — pakai URL hasil upstream`, 'warn')
+              }
+            } catch { /* pakai URL hasil upstream */ }
             nbChargeTicket = null // hasil jadi — saldo resmi terpakai, jangan di-refund
           }
         } else {
@@ -436,7 +438,7 @@ export default function UpscalerPage() {
           page: 'upscaler',
           kind: 'image',
           provider,
-          model: provider === 'magnific' ? 'Magnific Upscale' : provider === 'leonardo' ? 'Aurora Upscale' : provider === 'nexabot' ? 'AI Enhance via GPT Image 2.5' : 'AI Photo Enhancer',
+          model: provider === 'magnific' ? 'Magnific Upscale' : provider === 'leonardo' ? 'Aurora Upscale' : provider === 'nexabot' ? 'AI Enhance via Nano Banana Pro 2.1' : 'AI Photo Enhancer',
         }, { notify: false })
 
         const newItem: GalleryItem = {
@@ -659,7 +661,7 @@ export default function UpscalerPage() {
                   disabled={running}
                   options={[
                     // Opsi RunningHub disembunyikan sementara: provider KOID.
-                    { value: 'nexabot', label: 'AI Enhance via GPT Image 2.5 (ARKX Nxbot)' },
+                    { value: 'nexabot', label: 'AI Enhance via Nano Banana Pro 2.1 (ARKX Nxbot)' },
                   ].filter(o => (SERVER_MANAGED_PROVIDERS as readonly string[]).includes(o.value))}
                 />
 
@@ -682,7 +684,7 @@ export default function UpscalerPage() {
                 {provider === 'nexabot' && !hasNexabotAuth && (
                   <div className="flex items-center gap-2 text-xs text-blue-400 bg-blue-500/10 rounded-lg p-2 border border-blue-500/20">
                     <Key className="h-4 w-4" />
-                    <span>GPT Image 2.5 butuh login (saldo/paket ARKX Nxbot) atau API key ARKX Nxbot di <b>Kelola Token</b> → provider <b>ARKX Nxbot</b>.</span>
+                    <span>Nano Banana Pro 2.1 butuh login (saldo/paket ARKX Nxbot) atau API key ARKX Nxbot di <b>Kelola Token</b> → provider <b>ARKX Nxbot</b>.</span>
                   </div>
                 )}
 
@@ -772,7 +774,7 @@ export default function UpscalerPage() {
                   </>
                 )}
 
-                {/* ARKX Nxbot GPT Image Settings */}
+                {/* ARKX Nxbot Nano Banana Settings */}
                 {provider === 'nexabot' && (
                   <>
                     <Label>Aspect output</Label>
@@ -782,7 +784,7 @@ export default function UpscalerPage() {
                     <Textarea rows={3} value={nbPrompt} onChange={e => setNbPrompt(e.target.value)} disabled={running}
                       placeholder="Arahkan enhance, mis. 'keep skin texture natural, boost fabric detail'..." />
                     <p className="text-[11px] text-muted-foreground">
-                      GPT Image 2.5 (via ARKX Nxbot) menghasilkan ulang gambar dengan detil lebih tajam. Biaya ±0,1 kredit/gambar (0 bila paket Unlimited aktif). Aspect dikunci ke 1:1 / 16:9 / 9:16, jadi rasio non-standar akan di-crop.
+                      Nano Banana Pro 2.1 (via ARKX Nxbot) menghasilkan ulang gambar dengan detil lebih tajam. Biaya ±0,1 kredit/gambar (0 bila paket Unlimited aktif). Aspect dikunci ke 1:1 / 16:9 / 9:16, jadi rasio non-standar akan di-crop.
                     </p>
                     {nbWallet && user?.role !== 'admin' && (
                       <p className="text-[11px] text-muted-foreground">

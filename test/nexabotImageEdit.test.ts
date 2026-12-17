@@ -24,6 +24,7 @@ import {
   generateNexabotGeneratorsImage,
   generateNexabotImage,
   generateNexabotImageResilient,
+  generateNexabotReferenceImage,
   isNexabotCredentialRejection,
   isNexabotUpstreamTimeout,
   nexabotImageEditRoute,
@@ -464,4 +465,46 @@ test('/image 524 → job async gagal → error diteruskan, tanpa lanjut ke gener
     /job gagal: engine sibuk/,
   )
   assert.equal(calls.length, 3, 'tidak ada panggilan keempat ke generator web')
+})
+
+test('halaman fitur (tryon/travel/upscaler): referensi via /image sinkron, BUKAN job gpt-image mati', async () => {
+  // Insiden 18 Des 2026: Virtual Try-On gagal "ARKX Nxbot HTTP 404:
+  // <!DOCTYPE html>..." karena halaman menembak jalur job /api/v1/gpt-image
+  // yang sudah dihapus upstream. Helper pengganti harus memakai jalur hidup.
+  langkah = [
+    { status: 200, body: { ok: true, url: 'https://cdn.nexabot.id/tryon.png', model: 'nano_banana_pro_2_1', credit_cost: 0.5 } },
+  ]
+  const hasil = await generateNexabotReferenceImage({
+    prompt: 'person wearing garment from second image',
+    aspect: 5,
+    references: [REF_1, REF_2],
+  }, { master: true, ticket: 7 })
+
+  assert.equal(hasil.ok, true)
+  assert.equal(hasil.url, 'https://cdn.nexabot.id/tryon.png')
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].url, /\/image$/)
+  assert.doesNotMatch(calls[0].url, /gpt-image/)
+  assert.equal(calls[0].body.model, 'nano_banana_pro_2_1')
+  assert.equal(calls[0].body.aspect, '9:16', 'enum angka 5 dipetakan ke 9:16')
+  assert.deepEqual(calls[0].body.reference_images, [REF_1, REF_2])
+  assert.equal(calls[0].headers['X-Nexabot-Charge'], '7')
+})
+
+test('halaman fitur sesi cookie: referensi via generator web, aspect enum dipetakan', async () => {
+  langkah = [
+    { status: 200, body: { ok: true, image: { id: 'img-9', url: 'https://cdn.nexabot.id/travel.png' }, credit_cost: 0.5 } },
+  ]
+  const hasil = await generateNexabotReferenceImage({
+    prompt: 'same person traveling',
+    aspect: 1,
+    references: [REF_1],
+  }, { cookies: 'session=abc' })
+
+  assert.equal(hasil.ok, true)
+  assert.equal(hasil.viaGeneratorsImage, true)
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].url, /\/generators-image$/)
+  assert.equal(calls[0].body.aspect, '1:1', 'enum angka 1 dipetakan ke 1:1')
+  assert.deepEqual(calls[0].body.references, [REF_1])
 })

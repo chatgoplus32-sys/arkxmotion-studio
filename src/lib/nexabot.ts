@@ -2968,3 +2968,37 @@ export async function generateNexabotImageResilient(
     return { ...hasil, viaJobFallback: true }
   }
 }
+
+/**
+ * Gambar ber-referensi untuk halaman fitur (Virtual Try-On, Travel Photo,
+ * Upscaler) — pengganti jalur job /api/v1/gpt-image yang SUDAH MATI upstream
+ * (Des 2026: POST ke sana menjawab 404 halaman HTML Next.js, diverifikasi
+ * ulang 18 Des 2026; halaman /gpt-image-nya juga 404). Halaman-halaman itu
+ * dulu menembak submitNexabotGptImage langsung sehingga selalu gagal 404.
+ *
+ * Jalur yang hidup (sama seperti edit ber-referensi di EditImage):
+ * - sesi cookie → endpoint web /api/generators/image (`refs`);
+ * - API key / kunci server → /api/v1/image sinkron (`images`, model
+ *   nano_banana_pro_2_1) dengan fallback generator web / job async dari
+ *   generateNexabotImageResilient.
+ * Rasio memakai enum angka lama halaman (1 = 1:1, 2 = 16:9, 5 = 9:16) dan
+ * dipetakan ke string aspect kedua endpoint. Model efektif selalu Nano
+ * Banana Pro 2.1 — bukan GPT Image lagi.
+ */
+export async function generateNexabotReferenceImage(
+  params: { prompt: string; aspect?: NexabotGptImageAspect; references: string[] },
+  authOverride?: NexabotAuth | string,
+  opts: NexabotImageResilientOptions = {},
+): Promise<NexabotImageResult> {
+  const aspect = params.aspect === 1 ? '1:1' : params.aspect === 5 ? '9:16' : '16:9'
+  const auth = fillAuthFromStorage(normalizeAuth(authOverride))
+  const route = nexabotImageEditRoute(auth, params.references.length)
+  const imageParams: NexabotImageParams = {
+    prompt: params.prompt,
+    model: 'nano_banana_pro_2_1',
+    aspect,
+    references: params.references,
+  }
+  if (route === 'generators-image') return generateNexabotGeneratorsImage(imageParams, authOverride)
+  return generateNexabotImageResilient(imageParams, authOverride, opts)
+}
