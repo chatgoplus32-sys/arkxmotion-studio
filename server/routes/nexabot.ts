@@ -238,7 +238,7 @@ async function relayUpstream(
     for (const cadangan of daftarCadangan) {
       const sesiPenuh = isNexabotUpstreamBusyText(text)
       const belumDikonfigurasi =
-        !!opts.cobaCadanganSaatBelumDikonfigurasi && /belum dikonfigurasi/i.test(text)
+        !!opts.cobaCadanganSaatBelumDikonfigurasi && /belum dikonfigurasi|voice engine belum tersedia/i.test(text)
       const harusCobaCadangan =
         response.status === 401 ||
         response.status === 403 ||
@@ -994,7 +994,7 @@ function upstreamMenolakSebelumJob(status: number, bodyText: string): boolean {
   if ([400, 401, 402, 403, 404, 409, 422].includes(status)) return true
   // "… belum dikonfigurasi" adalah penolakan eksplisit sebelum job dibuat,
   // walau statusnya 503 — saldo member harus kembali, bukan menggantung.
-  return status === 503 && (/coba lagi dalam/i.test(bodyText) || /belum dikonfigurasi/i.test(bodyText))
+  return status === 503 && (/coba lagi dalam/i.test(bodyText) || /belum dikonfigurasi|voice engine belum tersedia/i.test(bodyText))
 }
 
 /** Catat hasil relay pada tiket: hanguskan kalau job dibuat, lepas kalau ditolak. */
