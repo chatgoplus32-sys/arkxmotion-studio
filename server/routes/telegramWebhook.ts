@@ -54,7 +54,41 @@ function menuKeyboard() {
   }
 }
 
+/** Chat yang sudah menekan /generate dan menunggu prompt berikutnya. */
+const awaitPrompt = new Map<number, number>()
+const AWAIT_PROMPT_TTL_MS = 10 * 60 * 1000
+
+/** Buat job dari prompt. Hanya untuk chat id yang tertaut. */
+async function jalankanGenerate(chatId: number, prompt: string): Promise<void> {
+  const user = db.prepare('SELECT id FROM users WHERE telegram_user_id = ?').get(String(chatId)) as { id: number } | undefined
+  if (!user) {
+    return sendMessage(chatId, 'Akun Telegram ini belum tertaut. Login di web, lalu hubungkan Telegram di pengaturan akun.', {
+      inline_keyboard: [[{ text: '🔐 Buka Login', web_app: { url: `${BASE()}/login` } }]],
+    })
+  }
+  try {
+    const { jobId } = enqueue({
+      userId: user.id,
+      model: 't2v',
+      payload: { mode: 't2v', prompt },
+      idempotencyKey: `tg-${chatId}-${Date.now()}`,
+    })
+    return sendMessage(chatId, `✅ Masuk antrean #${jobId}. Hasil muncul di ${BASE()}/my-generation-activity`)
+  } catch (error) {
+    const message = error instanceof QueueLimitError ? error.message : 'Antrean sedang tidak bisa menerima job. Coba lagi nanti.'
+    return sendMessage(chatId, message)
+  }
+}
+
 async function handleMessage(chatId: number, text: string): Promise<void> {
+  // Prompt lanjutan dari mode "Generate" di chat (bukan perintah).
+  const menunggu = awaitPrompt.get(chatId)
+  if (menunggu && Date.now() - menunggu < AWAIT_PROMPT_TTL_MS && text && !text.startsWith('/')) {
+    awaitPrompt.delete(chatId)
+    return jalankanGenerate(chatId, text)
+  }
+  if (text.startsWith('/')) awaitPrompt.delete(chatId)
+
   if (!text || text === '/start' || text === '/menu') {
     return sendMessage(
       chatId,
@@ -72,27 +106,11 @@ async function handleMessage(chatId: number, text: string): Promise<void> {
   if (text.startsWith('/generate')) {
     const prompt = text.replace(/^\/generate(@\w+)?\s*/i, '').trim()
     if (!prompt) {
-      return sendMessage(chatId, 'Format: /generate <prompt>. Contoh: /generate kucing astronot di bulan')
+      // Mode interaktif: pesan teks berikutnya dianggap prompt (TTL 10 menit).
+      awaitPrompt.set(chatId, Date.now())
+      return sendMessage(chatId, 'Kirim prompt video yang ingin dibuat. Contoh: kucing astronot di bulan')
     }
-    // Hanya akun yang chat id-nya sudah tertaut (tidak ada akun otomatis).
-    const user = db.prepare('SELECT id FROM users WHERE telegram_user_id = ?').get(String(chatId)) as { id: number } | undefined
-    if (!user) {
-      return sendMessage(chatId, 'Akun Telegram ini belum tertaut. Login di web, lalu hubungkan Telegram di pengaturan akun.', {
-        inline_keyboard: [[{ text: '🔐 Buka Login', web_app: { url: `${BASE()}/login` } }]],
-      })
-    }
-    try {
-      const { jobId } = enqueue({
-        userId: user.id,
-        model: 't2v',
-        payload: { mode: 't2v', prompt },
-        idempotencyKey: `tg-${chatId}-${Date.now()}`,
-      })
-      return sendMessage(chatId, `✅ Masuk antrean #${jobId}. Hasil muncul di ${BASE()}/my-generation-activity`)
-    } catch (error) {
-      const message = error instanceof QueueLimitError ? error.message : 'Antrean sedang tidak bisa menerima job. Coba lagi nanti.'
-      return sendMessage(chatId, message)
-    }
+    return jalankanGenerate(chatId, prompt)
   }
 
   return sendMessage(chatId, 'Perintah yang tersedia: /start, /menu, /login, /generate <prompt>', menuKeyboard())

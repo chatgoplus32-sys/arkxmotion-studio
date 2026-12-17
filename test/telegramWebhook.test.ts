@@ -96,6 +96,16 @@ test('/generate tanpa akun tertaut diminta login dulu', async () => {
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM nexabot_global_job').get() as { n: number }).n, 0)
 })
 
+test('/generate tanpa prompt lalu kirim prompt memulai job', async () => {
+  sent.length = 0
+  await update(pesan(555, '/generate'))
+  assert.match(String(sent[0].body.text), /kirim prompt/i)
+  await update(pesan(555, 'kucing menari di bulan'))
+  const job = db.prepare('SELECT payload_json FROM nexabot_global_job ORDER BY id DESC LIMIT 1').get() as any
+  assert.match(job.payload_json, /kucing menari di bulan/)
+  assert.match(String(sent[1].body.text), /antrean/i)
+})
+
 test('/generate dari chat tertaut masuk antrean', async () => {
   sent.length = 0
   assert.equal(await update(pesan(555, '/generate kucing astronot')), 200)
