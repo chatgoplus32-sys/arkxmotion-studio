@@ -181,7 +181,7 @@ export default function TravelPhotoPage() {
     }
 
     const isNb = provider === 'nexabot'
-    const modelLabel = isNb ? 'Travel Photo (ARKX Nxbot GPT Image)' : 'Qwen AI Travel Photo'
+    const modelLabel = isNb ? 'Travel Photo (ARKX Nxbot Nano Banana Pro 2.1)' : 'Qwen AI Travel Photo'
 
     setLoading(true)
     setError(null)
@@ -196,14 +196,14 @@ export default function TravelPhotoPage() {
       prompt: `${dest}${prompt.trim() ? ` · ${prompt.trim()}` : ''}`.slice(0, 500),
       provider,
     })
-    addLog(`Mulai Travel Photo via ${isNb ? 'ARKX Nxbot GPT Image' : 'RunningHub'}: ${(characterFile.size / 1024).toFixed(0)}KB ${characterFile.name}`)
+    addLog(`Mulai Travel Photo via ${isNb ? 'ARKX Nxbot Nano Banana Pro 2.1' : 'RunningHub'}: ${(characterFile.size / 1024).toFixed(0)}KB ${characterFile.name}`)
     addLog(`Destinasi: ${dest}`)
     if (prompt.trim()) addLog(`Prompt: ${prompt.trim().slice(0, 120)}`)
 
     try {
-      // ── Jalur ARKX Nxbot: GPT Image 2.5 (prompt + gambar referensi) ──
+      // ── Jalur ARKX Nxbot: Nano Banana Pro 2.1 (prompt + gambar referensi) ──
       if (isNb) {
-        const { submitNexabotGptImage, pollNexabotGptImage, downloadNexabotGptImage, runWithNexabotThrottleRetry } = await import('@/lib/nexabot')
+        const { generateNexabotReferenceImage, runWithNexabotThrottleRetry } = await import('@/lib/nexabot')
         if (authToken && user?.role !== 'admin') {
           const charge = await chargeNexabotWallet(authToken, 'gpt-image')
           nbChargeRef.current = charge.usageId
@@ -222,8 +222,8 @@ export default function TravelPhotoPage() {
           const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
           const url = await runOrchestratedNexabotJob({
             token: authToken,
-            model: 'gpt-image',
-            payload: { prompt: fullPrompt, refs: references, aspect: toGptAspect(aspectRatio), use_unlimited: true },
+            model: 'nano_banana_pro_2_1',
+            payload: { prompt: fullPrompt, refs: references, aspect: aspectRatio, use_unlimited: true },
             chargeUsageId: nbChargeRef.current,
             onEnqueued: (jobId) => {
               nbChargeRef.current = null
@@ -251,32 +251,20 @@ export default function TravelPhotoPage() {
             return
           }
         }
-        const submit = await runWithNexabotThrottleRetry(() => submitNexabotGptImage({
+        // Jalur job /api/v1/gpt-image sudah mati upstream (404 HTML) —
+        // gambar ber-referensi kini lewat /image sinkron / generator web
+        // (Nano Banana Pro 2.1), sama seperti Edit Image.
+        addLog('Mengirim ke ARKX Nxbot (Nano Banana Pro 2.1)...')
+        const hasil = await runWithNexabotThrottleRetry(() => generateNexabotReferenceImage({
           prompt: fullPrompt,
           aspect: toGptAspect(aspectRatio),
           references,
-        }, auth), {
+        }, auth, { onLog: (msg) => addLog(msg, 'info') }), {
           onThrottle: (waitSeconds) => addLog(`⏳ Server gambar ARKX Nxbot dibatasi upstream — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn'),
         })
-        if (!submit.ok || !submit.id) throw new Error(submit.error || 'Submit ARKX Nxbot gagal')
-        setTaskId(submit.id)
-        addLog(`TaskId: ${submit.id} (biaya ${submit.cost ?? 0.1} kredit)`, 'success')
-        const job = await pollNexabotGptImage(submit.id, auth, (msg) => addLog(msg, 'info'))
-        addLog(`Status: ${job.status}`, 'success')
-        const images = (job.images || []).filter((im) => im && typeof im.url === 'string')
-        if (!images.length) throw new Error('Tidak ada gambar yang dihasilkan')
-        addLog(`Mengunduh ${images.length} gambar...`)
-        const allUrls: string[] = []
-        for (let i = 0; i < images.length; i++) {
-          const dl = await downloadNexabotGptImage(images[i].url, auth)
-          if (!dl.ok || !dl.blob) {
-            addLog(`Gambar ${i + 1} gagal diunduh: ${dl.error}`, 'warn')
-            continue
-          }
-          allUrls.push(URL.createObjectURL(dl.blob))
-        }
-        if (!allUrls.length) throw new Error('Semua gambar gagal diunduh dari ARKX Nxbot')
-        const tid = submit.id || `travel-${Date.now()}`
+        if (!hasil.url) throw new Error('Tidak ada gambar yang dihasilkan')
+        const allUrls: string[] = [hasil.url]
+        const tid = `travel-${Date.now()}`
         setResultUrl(allUrls[0])
         setResultImages(allUrls)
         setTaskStatus('success')
@@ -425,7 +413,7 @@ export default function TravelPhotoPage() {
     <PageContent>
       <PageHeader
         title="🌍 Qwen AI Travel Photography"
-        desc="Ubah 1 foto karakter menjadi berbagai foto perjalanan realistis di beragam destinasi via ARKX Nxbot GPT Image 2.5."
+        desc="Ubah 1 foto karakter menjadi berbagai foto perjalanan realistis di beragam destinasi via ARKX Nxbot Nano Banana Pro 2.1."
       />
 
       {/* Feature badges */}
@@ -442,7 +430,7 @@ export default function TravelPhotoPage() {
           <button
             onClick={() => setProvider('nexabot')}
             className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${provider === 'nexabot' ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}
-          >🔮 ARKX Nxbot (GPT Image)</button>
+          >🔮 ARKX Nxbot (Nano Banana)</button>
         </div>
       </div>
 
@@ -453,7 +441,7 @@ export default function TravelPhotoPage() {
       )}
       {provider === 'nexabot' && (
         <div className="mb-6 p-4 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-300 text-sm">
-          🔮 Mode ARKX Nxbot memakai <strong>GPT Image 2.5</strong> — foto karakter jadi referensi, wajah dipertahankan lewat prompt. Butuh login saldo/paket atau API key ARKX Nxbot di Providers.
+          🔮 Mode ARKX Nxbot memakai <strong>Nano Banana Pro 2.1</strong> — foto karakter jadi referensi, wajah dipertahankan lewat prompt. Butuh login saldo/paket atau API key ARKX Nxbot di Providers.
         </div>
       )}
 
