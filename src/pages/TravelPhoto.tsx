@@ -217,6 +217,40 @@ export default function TravelPhotoPage() {
         const references = [await fileToDataUrl(characterFile)]
         const fullPrompt = `Keep the exact same person's face, identity, skin tone, hairstyle and outfit from the reference photo. Show this same person traveling in ${dest}, with natural pose and realistic cinematic travel photography, consistent lighting and proportions.${prompt.trim() ? ` Additional: ${prompt.trim()}` : ''}`
         setTaskStatus('running')
+        // Orchestrator 4 session untuk jalur kunci server (fallback otomatis).
+        if (auth.master && nbChargeRef.current && authToken) {
+          const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
+          const url = await runOrchestratedNexabotJob({
+            token: authToken,
+            model: 'gpt-image',
+            payload: { prompt: fullPrompt, refs: references, aspect: toGptAspect(aspectRatio), use_unlimited: true },
+            chargeUsageId: nbChargeRef.current,
+            onEnqueued: (jobId) => {
+              nbChargeRef.current = null
+              setTaskId(`orc-${jobId}`)
+              addLog(`🧵 Masuk antrean server #${jobId}...`)
+            },
+            onProgress: (job) => addLog(`Antrean server: ${job.queueStatus}...`, 'info'),
+          })
+          if (url) {
+            setResultUrl(url)
+            setResultImages([url])
+            setTaskStatus('success')
+            setProgress(100)
+            addResult({
+              id: `orc-${Date.now()}`,
+              url,
+              prompt: `${dest}${prompt.trim() ? ` · ${prompt.trim()}` : ''}`.slice(0, 500),
+              date: new Date().toISOString(),
+              page: 'travel-photo',
+              kind: 'image',
+              provider: 'nexabot',
+              model: modelLabel,
+            })
+            addToast('✅ Travel Photo selesai! (ARKX Nxbot)', 'success')
+            return
+          }
+        }
         const submit = await runWithNexabotThrottleRetry(() => submitNexabotGptImage({
           prompt: fullPrompt,
           aspect: toGptAspect(aspectRatio),
