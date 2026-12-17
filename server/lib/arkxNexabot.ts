@@ -771,6 +771,16 @@ export async function submitNexabotFeature(
           error: 'Respons mesin ARKX Nxbot tidak lengkap sehingga penerimaan submit belum terkonfirmasi. Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
         }
       }
+      if (/belum dikonfigurasi/i.test(text)) {
+        // Penolakan konfigurasi eksplisit (mis. jalur web clone voice menjawab
+        // "Clone voice belum dikonfigurasi."): pasti sebelum job dibuat walau
+        // statusnya 5xx, jadi kandidat/jalur berikutnya aman dicoba — endpoint
+        // API resmi clone voice bisa saja terkonfigurasi.
+        rejected = {
+          error: safeUpstreamMessage(data, 'Generate ARKX Nxbot ditolak mesin render. Saldo direfund.'),
+        }
+        continue
+      }
       if (response.status >= 500 || response.status === 408) {
         // 5xx/408 bisa terjadi sesudah job dibuat: ambiguous, berhenti di sini.
         return {

@@ -75,8 +75,10 @@ interface RelayHasil {
  * dalamnya), jadi slot tidak pernah menahan tempat untuk job kedua.
  *
  * Kalau kredensial SERVER ditolak upstream (401/403) dan ada kredensial server
- * lain, request diulang SEKALI dengan kredensial itu. Aman untuk submit: 401/403
- * berarti upstream menolak sebelum job dibuat, jadi tidak ada job/kredit ganda.
+ * lain, request diulang berurutan dengan kredensial cadangan itu. Aman untuk
+ * submit: 401/403 berarti upstream menolak sebelum job dibuat, jadi tidak ada
+ * job/kredit ganda. Rute tertentu juga boleh opt-in pindah cadangan saat
+ * upstream menjawab eksplisit "belum dikonfigurasi" (lihat opsi di bawah).
  */
 async function relayUpstream(
   res: Response,
@@ -103,7 +105,21 @@ async function relayUpstream(
       body?: string | Uint8Array<ArrayBuffer>
       /** Akun pemilik kredensial cadangan, untuk afinitas job. */
       accountId?: string
-    }
+    } | Array<{
+      headers: Record<string, string>
+      credential: ResolvedCredential
+      url?: string
+      body?: string | Uint8Array<ArrayBuffer>
+      accountId?: string
+    }>
+    /**
+     * true = jawaban eksplisit "… belum dikonfigurasi" dari upstream juga
+     * memicu percobaan cadangan berikutnya. Hanya untuk rute yang penolakan
+     * konfigurasinya pasti sebelum job/kredit dibuat (clone voice: jalur web
+     * menjawab begitu padahal endpoint API resminya terkonfigurasi) — rute
+     * lain tidak boleh diam-diam pindah jalur berbayar karena pesan ini.
+     */
+    cobaCadanganSaatBelumDikonfigurasi?: boolean
     /** Akun pool yang dipakai; job yang lahir dicatat milik akun ini. */
     accountId?: string
     /**
@@ -180,29 +196,35 @@ async function relayUpstream(
     // tidak lagi mematikan jalur generate selama sesi cookie masih sah.
     // 429 "sesi penuh" juga dipindah ke akun lain yang lane-nya bebas — ini
     // failover yang diminta: generate tidak menunggu jeda akun pertama.
-    const sesiPenuh = isNexabotUpstreamBusyText(text)
-    const harusCobaCadangan =
-      !!opts.cadangan &&
-      (response.status === 401 ||
+    const daftarCadangan = opts.cadangan
+      ? Array.isArray(opts.cadangan) ? opts.cadangan : [opts.cadangan]
+      : []
+    for (const cadangan of daftarCadangan) {
+      const sesiPenuh = isNexabotUpstreamBusyText(text)
+      const belumDikonfigurasi =
+        !!opts.cobaCadanganSaatBelumDikonfigurasi && /belum dikonfigurasi/i.test(text)
+      const harusCobaCadangan =
+        response.status === 401 ||
         response.status === 403 ||
-        (response.status === 429 && (jobAction || sesiPenuh)))
-    if (harusCobaCadangan) {
+        (response.status === 429 && (jobAction || sesiPenuh)) ||
+        belumDikonfigurasi
+      if (!harusCobaCadangan) break
       const jenis =
         response.status === 429
           ? 'akun Unlimited lain (sesi penuh)'
-          : opts.cadangan!.credential.kind === 'cookie'
+          : cadangan.credential.kind === 'cookie'
             ? 'sesi cookie server'
             : 'kunci server'
       console.warn(
-        `[nexabot-local] ${action}: sesi penuh/ditolak (HTTP ${response.status}) — pindah ke ${jenis}`,
+        `[nexabot-local] ${action}: ${belumDikonfigurasi ? 'jalur belum dikonfigurasi upstream' : 'sesi penuh/ditolak'} (HTTP ${response.status}) — pindah ke ${jenis}`,
       )
-      const ulang = await kirim(opts.cadangan!.headers, opts.cadangan!.url || url, opts.cadangan!.body)
+      const ulang = await kirim(cadangan.headers, cadangan.url || url, cadangan.body)
       response = ulang.response
       attempts = ulang.attempts
       shared = ulang.shared
       text = await response.text()
-      credential = opts.cadangan!.credential
-      akunTerpakai = opts.cadangan!.accountId ?? akunTerpakai
+      credential = cadangan.credential
+      akunTerpakai = cadangan.accountId ?? akunTerpakai
     }
 
     // Job baru yang sah MENGUNCI lane sampai selesai (akun Unlimited hanya
@@ -906,7 +928,9 @@ function estSecondsDari(bodyText: string): number | null {
 function upstreamMenolakSebelumJob(status: number, bodyText: string): boolean {
   if (status === 429) return false // ditangani di selesaikanTiket: lepas saja, jangan refund
   if ([400, 401, 402, 403, 404, 409, 422].includes(status)) return true
-  return status === 503 && /coba lagi dalam/i.test(bodyText)
+  // "… belum dikonfigurasi" adalah penolakan eksplisit sebelum job dibuat,
+  // walau statusnya 503 — saldo member harus kembali, bukan menggantung.
+  return status === 503 && (/coba lagi dalam/i.test(bodyText) || /belum dikonfigurasi/i.test(bodyText))
 }
 
 /** Catat hasil relay pada tiket: hanguskan kalau job dibuat, lepas kalau ditolak. */
@@ -1192,6 +1216,36 @@ router.post('/voice-clone', raw({ type: () => true, limit: '30mb' }), async (req
     ? { url: `${NEXABOT_BASE}/api/v1/voice/clone`, body: bodyApi }
     : { url: `${NEXABOT_BASE}/api/generators/voice/clone`, body: bodyWeb }
   const jalurUtama = jalurClone(auth.credential?.kind === 'api-key' ? 'api-key' : 'cookie')
+  // Jalur web (cookie) bisa menjawab "Clone voice belum dikonfigurasi."
+  // padahal endpoint API resmi POST /api/v1/voice/clone (x-api-key, field
+  // `file`, gratis) terkonfigurasi. Cadangan bawaan auth hanya satu
+  // kredensial — dan untuk akun cookie ia sering akun cookie lain, jadi
+  // jalur API tidak pernah dicoba. Untuk kredensial server, siapkan seluruh
+  // pool sebagai cadangan berurutan: semua API key dulu (jalur resmi clone),
+  // baru sesi cookie akun lain. Kredensial pribadi member tidak diganti
+  // kredensial server di sini.
+  const cadanganClone = auth.credential?.source === 'master'
+    ? (['api-key', 'cookie'] as const).flatMap((kind) =>
+        serverAccounts().flatMap((akun) => {
+          const secret = kind === 'api-key' ? akun.apiKey : akun.cookie
+          if (!secret || secret === auth.credential?.secret) return []
+          const credential: ResolvedCredential = { kind, source: 'master', secret }
+          return [{
+            headers: headersUntuk(credential),
+            credential,
+            accountId: akun.id,
+            ...jalurClone(kind),
+          }]
+        }),
+      ).filter((c, i, semua) =>
+        semua.findIndex((lain) => lain.credential.secret === c.credential.secret) === i,
+      )
+    : auth.cadangan
+      ? [{
+          ...auth.cadangan,
+          ...jalurClone(auth.cadangan.credential.kind),
+        }]
+      : undefined
   console.log(`[nexabot-local] POST ${new URL(jalurUtama.url).pathname} (${req.body.length} byte)`)
   const hasil = await relayUpstream(res, 'submit', jalurUtama.url, {
     method: 'POST',
@@ -1205,10 +1259,8 @@ router.post('/voice-clone', raw({ type: () => true, limit: '30mb' }), async (req
     kredensialServer: auth.credential?.source === 'master',
     credential: auth.credential,
     accountId: auth.accountId,
-    cadangan: auth.cadangan && {
-      ...auth.cadangan,
-      ...jalurClone(auth.cadangan.credential.kind),
-    },
+    cadangan: cadanganClone,
+    cobaCadanganSaatBelumDikonfigurasi: true,
   })
   lepasReservasi(auth.accountId)
   if (hasil) {
