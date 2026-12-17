@@ -73,6 +73,33 @@ export default function SettingsPage() {
     addToast('Notifikasi diaktifkan', 'success')
   }
 
+  const [linkingTelegram, setLinkingTelegram] = useState(false)
+
+  /** Tautkan chat Telegram (hanya bisa dari dalam Mini App, setelah login). */
+  const handleLinkTelegram = async () => {
+    const { getTelegramWebApp } = await import('@/lib/telegramWebApp')
+    const initData = getTelegramWebApp()?.initData || ''
+    if (!initData) {
+      addToast('Buka halaman ini dari Mini App Telegram (@ARKXMOTIONStdio_bot) untuk menautkan akun.', 'info')
+      return
+    }
+    setLinkingTelegram(true)
+    try {
+      const res = await fetch('/api/auth/telegram/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authStore.token}` },
+        body: JSON.stringify({ initData }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (res.ok) addToast('Akun Telegram berhasil dihubungkan', 'success')
+      else addToast(data.error || 'Gagal menghubungkan Telegram', 'error')
+    } catch {
+      addToast('Gagal menghubungkan Telegram', 'error')
+    } finally {
+      setLinkingTelegram(false)
+    }
+  }
+
   const handleChangePassword = async () => {
     if (!oldPassword || !newPassword || newPassword.length < 8) return
     setChangingPassword(true)
@@ -283,6 +310,19 @@ export default function SettingsPage() {
             <p className="text-[12px] text-muted-foreground">
               Export: Semua provider keys & routing settings → JSON file
             </p>
+          </div>
+        </Section>
+
+        <Section title="🔗 Telegram">
+          <div className="space-y-3">
+            <p className="text-[12px] text-muted-foreground">
+              Hubungkan akun Telegram-mu supaya bisa masuk ke ARKXMotion lewat bot
+              @ARKXMOTIONStdio_bot tanpa password. Penautan hanya bisa dilakukan dari dalam
+              Mini App Telegram, setelah kamu login di sini.
+            </p>
+            <Button variant="outline" onClick={() => void handleLinkTelegram()} loading={linkingTelegram}>
+              <Shield className="h-4 w-4" /> Hubungkan Akun Telegram
+            </Button>
           </div>
         </Section>
 

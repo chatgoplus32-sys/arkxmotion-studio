@@ -82,6 +82,12 @@ test('Edit Image jalur referensi memakai orchestrator', () => {
   assert.ok((source.match(/runOrchestratedNexabotJob/g) || []).length >= 2, 'T2I dan jalur referensi')
 })
 
+test('Settings punya tombol hubungkan Telegram lewat Mini App', () => {
+  const source = read('src/pages/Settings.tsx')
+  assert.ok(source.includes('/api/auth/telegram/link'))
+  assert.ok(source.includes('initData'))
+})
+
 test('halaman member tidak merender ID session', () => {
   const source = read('src/pages/MyGenerationActivity.tsx')
   for (const forbidden of ['NEXABOT_SESSION', 'sessionId', 'session_id']) {
