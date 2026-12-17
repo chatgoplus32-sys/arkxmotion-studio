@@ -397,10 +397,14 @@ async function prosesBlurRegion(
 ): Promise<void> {
   const cfg = detectWatermarkConfig(info.width, info.height)
   const pos = calculateWatermarkPosition(info.width, info.height, cfg)
-  const radius = Math.min(20, Math.max(8, Math.round(pos.width / 3)))
-  // boxblur=radius:power:chromaRadius:chromaPower — chroma dibatasi <=12
-  // oleh FFmpeg; radius luma lebih besar dari itu tetap diterima.
-  const chromaRadius = Math.min(12, radius)
+  // boxblur=radius:power:chromaRadius:chromaPower — radius harus lebih kecil
+  // dari setengah ukuran plane-nya, kalau tidak FFmpeg menolak encode
+  // (Invalid argument). Region kecil (mis. 48x48 untuk video 320x568):
+  // plane chroma yuv420p cuma 24x24, jadi chromaRadius 12 sudah terlalu
+  // besar; batasi dari ukuran region, bukan angka tetap.
+  const sisiTerkecil = Math.min(pos.width, pos.height)
+  const radius = Math.max(1, Math.min(20, Math.round(pos.width / 3), Math.floor(sisiTerkecil / 2) - 1))
+  const chromaRadius = Math.max(1, Math.min(12, radius, Math.floor(sisiTerkecil / 4) - 1))
   const filter = `[0:v]split=2[base][src];[src]crop=${pos.width}:${pos.height}:${pos.x}:${pos.y},boxblur=${radius}:1:${chromaRadius}:1[bl];[base][bl]overlay=${pos.x}:${pos.y}[v]`
   const args = [
     '-y', '-i', inFile,
