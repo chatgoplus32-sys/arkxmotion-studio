@@ -26,9 +26,14 @@ let server: ReturnType<typeof app.listen>
 let base = ''
 
 const sent: any[] = []
+let failNextTelegram = false
 const originalFetch = globalThis.fetch
 globalThis.fetch = async (url: any, init: any) => {
   if (String(url).includes('127.0.0.1')) return originalFetch(url, init)
+  if (failNextTelegram) {
+    failNextTelegram = false
+    throw new TypeError('fetch failed')
+  }
   sent.push({ url: String(url), body: JSON.parse(String(init?.body || '{}')) })
   return new Response('{"ok":true}', { status: 200 })
 }
@@ -74,6 +79,14 @@ test('/start membalas menu dengan tombol Mini App', async () => {
   const buttons = JSON.stringify(sent[0].body.reply_markup)
   assert.ok(buttons.includes('https://arkxmotion-studio.win/'))
   assert.ok(buttons.includes('/login'))
+})
+
+test('kegagalan sesaat dikirim ulang, bukan hilang', async () => {
+  sent.length = 0
+  failNextTelegram = true
+  assert.equal(await update(pesan(555, '/start')), 200)
+  assert.equal(sent.length, 1, 'percobaan kedua berhasil')
+  assert.equal(sent[0].body.chat_id, 555)
 })
 
 test('/generate tanpa akun tertaut diminta login dulu', async () => {

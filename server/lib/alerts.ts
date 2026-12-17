@@ -180,23 +180,28 @@ async function kirimTelegramGenerate(text: string): Promise<void> {
     console.log(`[alert:info] ${text}`)
     return
   }
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text,
-        disable_web_page_preview: true,
-        reply_markup: {
-          inline_keyboard: [[{ text: '✨ Buka Web ARKXMOTION STUDIO', url: 'https://arkxmotion-studio.win/' }]],
-        },
-      }),
-      signal: AbortSignal.timeout(10000),
-    })
-    if (!res.ok) console.error('[alert] Telegram generate gagal:', res.status, (await res.text()).slice(0, 200))
-  } catch (err: any) {
-    console.error('[alert] Telegram generate error:', err.message)
+  // Koneksi VPS→Telegram bisa gagal sesaat ("fetch failed"/timeout): retry sekali.
+  const body = JSON.stringify({
+    chat_id: chatId,
+    text,
+    disable_web_page_preview: true,
+    reply_markup: {
+      inline_keyboard: [[{ text: '✨ Buka Web ARKXMOTION STUDIO', url: 'https://arkxmotion-studio.win/' }]],
+    },
+  })
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        signal: AbortSignal.timeout(15000),
+      })
+      if (res.ok) return
+      console.error(`[alert] Telegram generate gagal (percobaan ${attempt}/2):`, res.status, (await res.text()).slice(0, 200))
+    } catch (err: any) {
+      console.error(`[alert] Telegram generate error (percobaan ${attempt}/2):`, err.message)
+    }
   }
 }
 

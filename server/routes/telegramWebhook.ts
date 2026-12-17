@@ -12,23 +12,33 @@ const router = Router()
 
 const BASE = () => (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
 
+/**
+ * Kirim balasan bot. Koneksi VPS→Telegram pernah gagal sesaat ("fetch failed"
+ * / timeout), jadi dicoba dua kali dengan timeout 15 detik: cukup untuk
+ * menyelamatkan satu hiccup tanpa membuat Telegram menunggu terlalu lama.
+ */
 async function sendMessage(chatId: number, text: string, keyboard?: unknown): Promise<void> {
   const token = process.env.TELEGRAM_BOT_TOKEN
   if (!token) return
-  try {
-    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text,
-        disable_web_page_preview: true,
-        ...(keyboard ? { reply_markup: keyboard } : {}),
-      }),
-      signal: AbortSignal.timeout(8000),
-    })
-  } catch (error: any) {
-    console.warn('[telegram-webhook] gagal mengirim balasan:', error?.message || error)
+  const body = JSON.stringify({
+    chat_id: chatId,
+    text,
+    disable_web_page_preview: true,
+    ...(keyboard ? { reply_markup: keyboard } : {}),
+  })
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        signal: AbortSignal.timeout(15_000),
+      })
+      if (res.ok) return
+      console.warn(`[telegram-webhook] Telegram HTTP ${res.status} (percobaan ${attempt}/2)`)
+    } catch (error: any) {
+      console.warn(`[telegram-webhook] gagal mengirim balasan (percobaan ${attempt}/2):`, error?.message || error)
+    }
   }
 }
 
