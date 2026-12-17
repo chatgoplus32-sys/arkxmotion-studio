@@ -9,11 +9,19 @@
 let reloaded = false
 
 export function initChunkErrorInterceptor() {
+  // Halaman stabil 15 detik tanpa error chunk -> reset hitungan reload,
+  // supaya kegagalan lama tidak menghukum sesi ini selamanya.
+  setTimeout(() => {
+    try { sessionStorage.removeItem('arkx.chunk-interceptor') } catch { /* abaikan */ }
+  }, 15_000)
+
   // Intercept failed script loads (dynamic imports)
   window.addEventListener('error', (event) => {
     // Only handle script loading errors
     const target = event.target as HTMLScriptElement
-    if (target && target.tagName === 'SCRIPT' && target.src) {
+    // Hanya script same-origin (chunk aplikasi). Script pihak ketiga
+    // (analytics/ads) yang gagal TIDAK boleh me-reload halaman.
+    if (target && target.tagName === 'SCRIPT' && target.src && target.src.startsWith(location.origin)) {
       console.warn('[ChunkInterceptor] Script load failed:', target.src)
       triggerReload()
     }
@@ -44,11 +52,16 @@ function triggerReload() {
     // First failure: simple reload
     console.warn('[ChunkInterceptor] First failure, reloading page...')
     setTimeout(() => location.reload(), 200)
-  } else {
+  } else if (count < 2) {
     // Second failure: cache-bust reload
     console.warn('[ChunkInterceptor] Second failure, cache-bust reload...')
     const url = new URL(location.href)
     url.searchParams.set('_cb', String(Date.now()))
     setTimeout(() => location.replace(url.toString()), 200)
+  } else {
+    // Sudah 2x reload di sesi ini dan chunk tetap gagal: berhenti.
+    // Tanpa batas ini halaman reload ?_cb= terus-menerus (loop ~5 detik
+    // teramati di produksi 2026-12-17) dan pengunjung tidak bisa klik apa pun.
+    console.warn('[ChunkInterceptor] Reload limit reached, not reloading again.')
   }
 }
