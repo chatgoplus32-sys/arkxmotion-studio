@@ -121,6 +121,14 @@ async function relayUpstream(
      * lain tidak boleh diam-diam pindah jalur berbayar karena pesan ini.
      */
     cobaCadanganSaatBelumDikonfigurasi?: boolean
+    /**
+     * true = bila semua percobaan gagal, error akhir merangkum hasil tiap
+     * jalur (jenis kredensial + HTTP + pesan upstream), bukan hanya jawaban
+     * percobaan terakhir. Tanpa ini kegagalan jalur API tertutup pesan
+     * cookie terakhir ("belum dikonfigurasi") dan admin tidak bisa tahu
+     * jalur mana yang sebenarnya menolak.
+     */
+    ringkasPercobaanGagal?: boolean
     /** Akun pool yang dipakai; job yang lahir dicatat milik akun ini. */
     accountId?: string
     /**
@@ -211,6 +219,22 @@ async function relayUpstream(
     const daftarCadangan = opts.cadangan
       ? Array.isArray(opts.cadangan) ? opts.cadangan : [opts.cadangan]
       : []
+    // Catatan tiap percobaan untuk ringkasan kegagalan (tanpa nilai kredensial).
+    const catatanPercobaan: Array<{ jalur: string; status: number; pesan: string }> = []
+    const catatPercobaan = () => {
+      if (!opts.ringkasPercobaanGagal) return
+      let pesan = ''
+      try {
+        const parsed = JSON.parse(text)
+        pesan = String(parsed?.error || parsed?.message || '')
+      } catch { /* body bukan JSON */ }
+      catatanPercobaan.push({
+        jalur: credential?.kind === 'api-key' ? 'API key' : 'cookie',
+        status: response.status,
+        pesan: (pesan || text).slice(0, 160),
+      })
+    }
+    catatPercobaan()
     for (const cadangan of daftarCadangan) {
       const sesiPenuh = isNexabotUpstreamBusyText(text)
       const belumDikonfigurasi =
@@ -238,6 +262,7 @@ async function relayUpstream(
       text = await response.text()
       credential = cadangan.credential
       akunTerpakai = cadangan.accountId ?? akunTerpakai
+      catatPercobaan()
     }
     tandaiBilaCookieDitolak()
 
@@ -286,6 +311,22 @@ async function relayUpstream(
       // Teruskan Retry-After upstream supaya klien menunggu sesuai anjuran mereka.
       ...nexabotRelayHeaders(response),
     })
+    // Semua jalur gagal dan ringkasan diminta: sebut hasil tiap jalur supaya
+    // admin bisa membedakan kunci ditolak, rate limit, dan upstream yang
+    // memang belum mengkonfigurasi fitur ini di kedua jalur. Status akhir
+    // dipertahankan (503 "belum dikonfigurasi" tetap memicu refund tiket).
+    const ringkasanGagal =
+      opts.ringkasPercobaanGagal && catatanPercobaan.length > 1 && response.status >= 400
+        ? JSON.stringify({
+            ok: false,
+            error:
+              'Semua jalur server gagal — ' +
+              catatanPercobaan
+                .map((c) => `${c.jalur}: HTTP ${c.status} ${c.pesan}`.trim())
+                .join(' · '),
+            attempts: catatanPercobaan,
+          })
+        : null
     res.end(ditolakKredensialServer
       ? JSON.stringify({
           ok: false,
@@ -296,10 +337,10 @@ async function relayUpstream(
               ? 'Saldo yang terpotong dikembalikan otomatis — hubungi admin.'
               : 'Coba lagi nanti; bila berulang, hubungi admin.'),
         })
-      : text)
+      : ringkasanGagal ?? text)
     // Dikembalikan supaya rute yang mengonsumsi kuota bisa mencatat biaya
     // upstream-nya tanpa membaca body untuk kedua kalinya.
-    return { status: response.status, text, credential }
+    return { status: response.status, text: ringkasanGagal ?? text, credential }
   } catch (err: any) {
     const upstream = err instanceof NexabotUpstreamError ? err : null
     // `cause` = alasan asli dari undici (ECONNRESET, UND_ERR_SOCKET, dst) yang
@@ -1238,20 +1279,18 @@ router.post('/voice-clone', raw({ type: () => true, limit: '30mb' }), async (req
   const jalurClone = (kind: 'cookie' | 'api-key') => kind === 'api-key'
     ? { url: `${NEXABOT_BASE}/api/v1/voice/clone`, body: bodyApi }
     : { url: `${NEXABOT_BASE}/api/generators/voice/clone`, body: bodyWeb }
-  const jalurUtama = jalurClone(auth.credential?.kind === 'api-key' ? 'api-key' : 'cookie')
-  // Jalur web (cookie) bisa menjawab "Clone voice belum dikonfigurasi."
-  // padahal endpoint API resmi POST /api/v1/voice/clone (x-api-key, field
-  // `file`, gratis) terkonfigurasi. Cadangan bawaan auth hanya satu
-  // kredensial — dan untuk akun cookie ia sering akun cookie lain, jadi
-  // jalur API tidak pernah dicoba. Untuk kredensial server, siapkan seluruh
-  // pool sebagai cadangan berurutan: semua API key dulu (jalur resmi clone),
-  // baru sesi cookie akun lain. Kredensial pribadi member tidak diganti
-  // kredensial server di sini.
-  const cadanganClone = auth.credential?.source === 'master'
+  // Jalur web (cookie) menjawab "Clone voice belum dikonfigurasi." padahal
+  // endpoint API resmi POST /api/v1/voice/clone (x-api-key, field `file`,
+  // gratis) adalah jalur clone yang terdokumentasi. Untuk kredensial
+  // server yang pool-nya punya API key, clone LANGSUNG lewat API key itu —
+  // bukan cookie dulu baru fallback — supaya satu-satunya jalur resmi tidak
+  // bergantung pada urutan failover. Cadangannya: API key pool lain, lalu
+  // sesi cookie. Kredensial pribadi member tidak diganti kredensial server.
+  const poolClone = auth.credential?.source === 'master'
     ? (['api-key', 'cookie'] as const).flatMap((kind) =>
         serverAccounts().flatMap((akun) => {
           const secret = kind === 'api-key' ? akun.apiKey : akun.cookie
-          if (!secret || secret === auth.credential?.secret) return []
+          if (!secret) return []
           if (kind === 'cookie' && cookieSedangDitolak(akun.id, secret)) return []
           const credential: ResolvedCredential = { kind, source: 'master', secret }
           return [{
@@ -1264,6 +1303,11 @@ router.post('/voice-clone', raw({ type: () => true, limit: '30mb' }), async (req
       ).filter((c, i, semua) =>
         semua.findIndex((lain) => lain.credential.secret === c.credential.secret) === i,
       )
+    : []
+  const utamaClone = poolClone[0] ?? null
+  const jalurUtama = utamaClone ?? jalurClone(auth.credential?.kind === 'api-key' ? 'api-key' : 'cookie')
+  const cadanganClone = utamaClone
+    ? poolClone.slice(1)
     : auth.cadangan
       ? [{
           ...auth.cadangan,
@@ -1274,17 +1318,18 @@ router.post('/voice-clone', raw({ type: () => true, limit: '30mb' }), async (req
   const hasil = await relayUpstream(res, 'submit', jalurUtama.url, {
     method: 'POST',
     headers: {
-      ...auth.headers,
+      ...(utamaClone ? utamaClone.headers : auth.headers),
       'Content-Type': String(req.headers['content-type'] || 'multipart/form-data'),
       'Accept': 'application/json',
     },
     body: jalurUtama.body,
   }, {
     kredensialServer: auth.credential?.source === 'master',
-    credential: auth.credential,
-    accountId: auth.accountId,
+    credential: utamaClone?.credential ?? auth.credential,
+    accountId: utamaClone?.accountId ?? auth.accountId,
     cadangan: cadanganClone,
     cobaCadanganSaatBelumDikonfigurasi: true,
+    ringkasPercobaanGagal: true,
   })
   lepasReservasi(auth.accountId)
   if (hasil) {
