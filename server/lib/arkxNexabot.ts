@@ -34,6 +34,7 @@ import {
   type ArkxApiOmniFlashMode,
 } from '../../shared/arkxApi.js'
 import { serverAccounts, type ServerAccount } from './nexabotAccounts.js'
+import { bersihkanTandaCookie, cookieSedangDitolak, tandaiCookieDitolak } from './nexabotCookieReject.js'
 import { getNexabotSubmitQueueConfig } from './nexabotQueueSettings.js'
 import { isNexabotStockEmptyText, logNexabotAkunKosong, logNexabotKreditKosong, logNexabotSemuaSibuk } from './nexabotStock.js'
 
@@ -53,7 +54,7 @@ interface Candidate {
   laneKey: string
 }
 
-function candidates(preferApiKey = false, opts: { cookieOnly?: boolean } = {}): Candidate[] {
+function candidates(preferApiKey = false, opts: { cookieOnly?: boolean; skipRejectedCookies?: boolean } = {}): Candidate[] {
   const accounts = [...serverAccounts()].sort((a, b) =>
     preferApiKey
       ? Number(!!b.apiKey) - Number(!!a.apiKey)
@@ -71,6 +72,10 @@ function candidates(preferApiKey = false, opts: { cookieOnly?: boolean } = {}): 
         : [['cookie', account.cookie], ['api-key', account.apiKey]]
     for (const [kind, secret] of ordered) {
       if (!secret) continue
+      // Sesi cookie yang baru ditolak (401/403) dilewati 30 menit di jalur
+      // submit/ketersediaan. candidateForAccount (poll/unduh afinitas job)
+      // TIDAK memakai opsi ini — job yang sudah lahir tetap lewat akunnya.
+      if (opts.skipRejectedCookies && kind === 'cookie' && cookieSedangDitolak(account.id, secret)) continue
       out.push({
         account,
         kind,
@@ -101,8 +106,11 @@ export type NexabotUpstreamKind = 'job' | 'gpt_image' | 'image_sync' | 'elevenla
 export function nexabotAvailability(kind: NexabotUpstreamKind = 'job', opts: { cookieOnly?: boolean } = {}):
   | { ok: true }
   | { ok: false; status: number; code: string; error: string; retryAfterSeconds?: number } {
-  const list = candidates(kind === 'image_sync', opts)
+  const list = candidates(kind === 'image_sync', { ...opts, skipRejectedCookies: true })
   if (list.length === 0) {
+    if (opts.cookieOnly && serverAccounts().some((a) => a.cookie)) {
+      return { ok: false, status: 503, code: 'SESSION_COOKIE_REJECTED', error: 'Session cookie ARKX Nxbot ditolak/kedaluwarsa — admin perlu memperbarui cookie sesi. Saldo tidak dipotong.' }
+    }
     return opts.cookieOnly
       ? { ok: false, status: 503, code: 'SESSION_UNAVAILABLE', error: 'Session cookie ARKX Nxbot server belum diatur admin. Saldo tidak dipotong.' }
       : { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo tidak dipotong.' }
@@ -692,9 +700,13 @@ export async function submitNexabotFeature(
   validated: ValidatedNexabot,
   opts: { cookieOnly?: boolean } = {},
 ): Promise<NexabotSubmitResult> {
-  const list = candidates(validated.kind === 'image_sync', opts)
+  const list = candidates(validated.kind === 'image_sync', { ...opts, skipRejectedCookies: true })
   if (list.length === 0) {
     logNexabotAkunKosong(!!opts.cookieOnly)
+    if (opts.cookieOnly && serverAccounts().some((a) => a.cookie)) {
+      // Ada cookie tapi semuanya sedang ditandai ditolak (30 menit).
+      return { ok: false, status: 503, code: 'SESSION_COOKIE_REJECTED', error: 'Session cookie ARKX Nxbot ditolak/kedaluwarsa — login ulang di nexabot.id lalu perbarui cookie sesi di Admin. Saldo direfund.' }
+    }
     return opts.cookieOnly
       ? { ok: false, status: 503, code: 'SESSION_UNAVAILABLE', error: 'Session cookie ARKX Nxbot server belum diatur admin — bulk tidak bisa jalan tanpa fallback API key. Saldo direfund.' }
       : { ok: false, status: 503, code: 'MODEL_UNAVAILABLE', error: 'Fitur ARKX Nxbot sedang tidak tersedia. Saldo direfund.' }
@@ -763,6 +775,7 @@ export async function submitNexabotFeature(
         continue
       }
       if (response.status >= 200 && response.status < 300 && data?.ok !== false) {
+        if (candidate.kind === 'cookie') bersihkanTandaCookie(candidate.account.id, candidate.secret)
         const parsed = parseSubmitSuccess(request.kind, data, candidate)
         if (parsed) return parsed
         // 2xx tapi bentuk tak dikenal / tanpa id-hasil: mungkin diterima.
@@ -785,6 +798,9 @@ export async function submitNexabotFeature(
       }
       if (response.status === 401 || response.status === 403) {
         sawAuthReject = true
+        // Hanya cookie sesi yang ditandai kedaluwarsa; penolakan API key
+        // bukan sesi mati. Tanda 30 menit + notifikasi admin sekali.
+        if (candidate.kind === 'cookie') tandaiCookieDitolak(candidate.account, candidate.secret)
         continue
       }
       // Sisa 4xx / ok:false eksplisit = penolakan pasti sebelum job dibuat

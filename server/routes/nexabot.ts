@@ -48,6 +48,7 @@ import { autoRefundUsage } from '../lib/autoRefund.js'
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
+import { cookieSedangDitolak, tandaiCookieDitolak } from '../lib/nexabotCookieReject.js'
 
 const router = Router()
 // Bisa diarahkan ke host lain: tes menembak upstream tiruan, dan operator bisa
@@ -186,6 +187,13 @@ async function relayUpstream(
       (response.status === 401 ||
         response.status === 403 ||
         (response.status === 429 && (jobAction || sesiPenuh)))
+    if (
+      jobAction && opts.kredensialServer && credential?.kind === 'cookie' && credential.source === 'master' &&
+      (response.status === 401 || response.status === 403) && opts.accountId
+    ) {
+      const akunDitolak = serverAccounts().find((a) => a.id === opts.accountId)
+      if (akunDitolak) tandaiCookieDitolak(akunDitolak, credential.secret)
+    }
     if (harusCobaCadangan) {
       const jenis =
         response.status === 429
@@ -203,6 +211,14 @@ async function relayUpstream(
       text = await response.text()
       credential = opts.cadangan!.credential
       akunTerpakai = opts.cadangan!.accountId ?? akunTerpakai
+    }
+
+    if (
+      jobAction && credential?.kind === 'cookie' && credential.source === 'master' &&
+      (response.status === 401 || response.status === 403) && akunTerpakai
+    ) {
+      const akunDitolak = serverAccounts().find((a) => a.id === akunTerpakai)
+      if (akunDitolak) tandaiCookieDitolak(akunDitolak, credential.secret)
     }
 
     // Job baru yang sah MENGUNCI lane sampai selesai (akun Unlimited hanya
@@ -462,8 +478,13 @@ function kredensialAkun(
   if (opts?.kunciSaja) {
     return akun.apiKey ? { kind: 'api-key', source: 'master', secret: akun.apiKey } : null
   }
-  if (akun.cookie) return { kind: 'cookie', source: 'master', secret: akun.cookie }
+  // Cookie yang sedang ditandai ditolak jangan dipilih bila akun punya
+  // API key sehat; cookie tetap jalan terakhir bila itu satu-satunya.
+  if (akun.cookie && !(akun.apiKey && cookieSedangDitolak(akun.id, akun.cookie))) {
+    return { kind: 'cookie', source: 'master', secret: akun.cookie }
+  }
   if (akun.apiKey) return { kind: 'api-key', source: 'master', secret: akun.apiKey }
+  if (akun.cookie) return { kind: 'cookie', source: 'master', secret: akun.cookie }
   return null
 }
 
@@ -500,7 +521,7 @@ function authDariAkun(
   const lain: ResolvedCredential | null =
     utama.kind === 'cookie' && akun.apiKey
       ? { kind: 'api-key', source: 'master', secret: akun.apiKey }
-      : utama.kind === 'api-key' && akun.cookie
+      : utama.kind === 'api-key' && akun.cookie && !cookieSedangDitolak(akun.id, akun.cookie)
         ? { kind: 'cookie', source: 'master', secret: akun.cookie }
         : null
 
@@ -513,6 +534,7 @@ function authDariAkun(
   if (!opts?.kunciSaja && utama.kind === 'cookie') {
     for (const calon of serverAccounts()) {
       if (calon.id === akun.id || !calon.cookie) continue
+      if (cookieSedangDitolak(calon.id, calon.cookie)) continue
       const kredensialCalon = kredensialAkun(calon, opts)
       if (!kredensialCalon) continue
       const sibuk = nexabotLaneBusy(nexabotSubmitLaneKey(kredensialCalon))
@@ -641,6 +663,9 @@ function pilihAkunServer(
   for (const akun of urut) {
     const kredensial = kredensialAkun(akun, opts)
     if (!kredensial) continue
+    // Sesi cookie yang baru ditolak dilewati untuk submit baru (30 menit);
+    // rute baca/afinitas job di atas tidak terpengaruh.
+    if (!opts.kunciSaja && kredensial.kind === 'cookie' && cookieSedangDitolak(akun.id, kredensial.secret)) continue
     if (laneDireservasi(akun.id)) continue
     adaYangBebasReservasi = true
     const sibuk = nexabotLaneBusy(nexabotSubmitLaneKey(kredensial))

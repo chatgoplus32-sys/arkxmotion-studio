@@ -8,6 +8,7 @@ import {
   looksLikeSessionCookie,
   masterDailyCap,
   masterKeyMode,
+  hasActiveUnlimited,
   memberMayUseMasterKey,
   underDailyCap,
   type Kelayakan,
@@ -391,6 +392,33 @@ export function serverCookieEligible(userId: number): Kelayakan {
   const cap = underDailyCap(walletUserId)
   if (!cap.ok) return cap
   return { ok: true, reason: masterDailyCap() > 0 ? `${izin.reason} · ${cap.reason}` : izin.reason }
+}
+
+/**
+ * Kelayakan khusus Affiliate Automation BULK: wajib Paket Unlimited aktif.
+ *
+ * Keputusan owner: bulk hanya jalan lewat sesi cookie Unlimited, jadi
+ * member bersaldo tanpa Unlimited TIDAK boleh memakai bulk — tidak
+ * bergantung mode NEXABOT_MASTER_KEY_MODE (unlimited vs
+ * unlimited-or-balance). Mode 'off' tetap dihormati sebagai kill switch
+ * operator. Jalur generate lain tetap memakai serverCookieEligible.
+ * Admin lolos; paket dibaca dari wallet induk; daily cap tetap berlaku.
+ */
+export function bulkCookieEligible(userId: number): Kelayakan {
+  if (masterKeyMode() === 'off') {
+    return { ok: false, reason: 'Kunci induk ARKX Nxbot dimatikan di server' }
+  }
+  if (!serverAccounts().some((a) => a.cookie)) {
+    return { ok: false, reason: 'Sesi Unlimited ARKX Nxbot milik server belum diatur admin' }
+  }
+  const walletUserId = walletUserIdFor(userId)
+  if (isAdminUser(userId)) return ADMIN_LOLOS
+  if (!hasActiveUnlimited(walletUserId)) {
+    return { ok: false, reason: 'Bulk Affiliate Automation wajib Paket Unlimited aktif' }
+  }
+  const cap = underDailyCap(walletUserId)
+  if (!cap.ok) return cap
+  return { ok: true, reason: masterDailyCap() > 0 ? `Paket Unlimited aktif · ${cap.reason}` : 'Paket Unlimited aktif' }
 }
 
 /** Kelayakan khusus jalur API key. */
