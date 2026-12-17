@@ -63,6 +63,12 @@ if (!columns.some(c => c.name === 'reset_expires')) {
 if (!columns.some(c => c.name === 'payment_token')) {
   db.exec('ALTER TABLE users ADD COLUMN payment_token TEXT')
 }
+// Login Telegram Mini App: chat id tertaut ke akun. NULL untuk akun biasa,
+// dan unik supaya satu chat tidak bisa menempel ke dua akun.
+if (!columns.some((c) => c.name === 'telegram_user_id')) {
+  db.exec('ALTER TABLE users ADD COLUMN telegram_user_id TEXT')
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_telegram_user ON users(telegram_user_id) WHERE telegram_user_id IS NOT NULL')
 
 db.exec(`
   -- Job ARKX Nxbot/ARKX PSbot yang bisa dilanjutkan setelah tab ditutup.

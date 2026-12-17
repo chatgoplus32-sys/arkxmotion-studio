@@ -7,6 +7,7 @@ import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { sendEmail, appUrl, allowDevMailLink } from '../mailer.js'
 import { findAddonProvisioning } from '../lib/effectiveWallet.js'
+import { validateInitData } from '../lib/telegramAuth.js'
 import { resolveArkxClientIp } from '../lib/arkxApi.js'
 import { assignReferralCode, resolveReferralCode } from '../lib/affiliate.js'
 import { classifyNewUser, getLicenseState } from '../lib/license.js'
@@ -314,6 +315,50 @@ router.post('/login', async (req, res: Response) => {
     })
   } catch (error) {
     console.error('Login error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+// ─── Login Telegram Mini App ─────────────────────────────────────────────
+// Hanya akun yang chat id Telegram-nya SUDAH tertaut. Tidak pernah membuat
+// akun baru dari Telegram (keputusan keamanan pemilik project).
+router.post('/telegram', (req, res: Response) => {
+  try {
+    const botToken = process.env.TELEGRAM_BOT_TOKEN || ''
+    if (!botToken) return res.status(503).json({ error: 'Login Telegram belum dikonfigurasi di server' })
+
+    const initData = String((req.body as any)?.initData || '')
+    const valid = validateInitData(initData, botToken)
+    if (valid.ok === false) return res.status(401).json({ error: 'Data Telegram tidak sah atau sudah kedaluwarsa' })
+
+    const user = db.prepare('SELECT * FROM users WHERE telegram_user_id = ?').get(valid.user.id) as UserRow | undefined
+    if (!user) {
+      return res.status(401).json({ error: 'Akun Telegram ini belum tertaut. Login dengan email, lalu hubungkan Telegram di pengaturan akun.' })
+    }
+    if (user.role !== 'admin' && !user.approved) {
+      return res.status(403).json({ error: 'Your account is pending admin approval' })
+    }
+
+    const token = signAccessToken(user as any)
+    const refreshToken = signRefreshToken(user as any)
+    const refreshExpires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+    db.prepare('UPDATE users SET refresh_token = ?, refresh_expires = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(refreshToken, refreshExpires, user.id)
+    res.cookie('arkx_session', refreshToken, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 7 * 24 * 60 * 60 * 1000 })
+    res.json({
+      token,
+      refreshToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        approved: !!user.approved,
+        plan: user.role === 'admin' ? 'pro' : ((user as any).plan || 'free'),
+        proSince: (user as any).pro_since ?? null,
+      },
+    })
+  } catch (error) {
+    console.error('Telegram login error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
