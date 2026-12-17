@@ -22,11 +22,10 @@ import assert from 'node:assert/strict'
 process.env.ARKXMOTION_DB_PATH = ':memory:'
 process.env.ALERT_WEBHOOK_URL = ''
 process.env.JWT_SECRET = 'test-secret-license-system'
-process.env.VELIANPAY_ENABLED = 'true'
-process.env.VELIANPAY_API_KEY = 'test-only'
+process.env.PAYGATEME_API_KEY = 'test-only'
+process.env.PAYGATEME_BASE_URL = 'https://payget.test'
 // Paksa jalur VelianPay: .env produksi berisi kunci PayGateMe yang akan
 // mengubah bentuk respons dan membuat test ini gagal secara semu.
-process.env.PAYGATEME_ENABLED = 'false'
 // requireProPage membaca secret refresh sekali saat impor — tetapkan nilai test
 // secara eksplisit supaya .env produksi tidak bocor ke test.
 process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-license-system'
@@ -78,8 +77,8 @@ function seedLicensePayment(userId: number, amount = 75000): number {
   ).run(userId, amount, code, total)
   const refId = Number(r.lastInsertRowid)
   db.prepare(
-    "INSERT INTO velianpay_payment (order_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount, status) VALUES (?, 'license_payments', ?, ?, ?, ?, ?, 'pending')",
-  ).run(`arkx_license_${refId}`, refId, userId, amount, code, total)
+    "INSERT INTO velianpay_payment (order_id, payment_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount, status) VALUES (?, ?, 'license_payments', ?, ?, ?, ?, ?, 'pending')",
+  ).run(`arkx_license_${refId}`, `pg-license-${refId}`, refId, userId, amount, code, total)
   return refId
 }
 
@@ -159,7 +158,7 @@ test('license_guard_enabled=0 meloloskan member baru pending (rollback)', () => 
 
 // ── Pembayaran lunas: aktif otomatis, existing tidak tersentuh ─────────────
 
-test('VelianPay lunas -> lisensi aktif 30 hari; plan & saldo wallet TIDAK berubah', async () => {
+test('PayGateMe lunas -> lisensi aktif 30 hari; plan & saldo wallet TIDAK berubah', async () => {
   // Saldo wallet existing member baru (dari top up lama) harus utuh.
   db.prepare('INSERT INTO nexabot_balance (user_id, balance) VALUES (?, 5000)').run(910003)
   const planBefore = (db.prepare('SELECT plan, approved FROM users WHERE id = 910003').get() as any)
@@ -208,8 +207,8 @@ test('top up wallet lunas: saldo naik, masa lisensi TIDAK berubah', async () => 
   ).run(910003, amount, total, code)
   const topupId = Number(r.lastInsertRowid)
   db.prepare(
-    "INSERT INTO velianpay_payment (order_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount, status) VALUES (?, 'nexabot_topup', ?, ?, ?, ?, ?, 'pending')",
-  ).run(`arkx_nexabot_${topupId}_license_test`, topupId, 910003, amount, code, total)
+    "INSERT INTO velianpay_payment (order_id, payment_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount, status) VALUES (?, ?, 'nexabot_topup', ?, ?, ?, ?, ?, 'pending')",
+  ).run(`arkx_nexabot_${topupId}_license_test`, `pg-nexabot-${topupId}`, topupId, 910003, amount, code, total)
 
   const poll = await pollVelianpayPayments()
   assert.ok(poll.paid >= 1)

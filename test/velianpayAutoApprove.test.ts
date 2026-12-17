@@ -1,5 +1,5 @@
 /**
- * SEGEL: semua jalur pembayaran QRIS VelianPay wajib auto-approve.
+ * SEGEL: semua jalur pembayaran QRIS PayGateMe wajib auto-approve.
  *
  * Kenapa tes ini ada: `approveTopupRef` menolak tabel yang tidak terdaftar
  * di `QRIS_TABLES` (action `unknown_table`) — satu `refTable` yang lupa
@@ -11,7 +11,7 @@
  *     dipakai), plus kolom QRIS + balance table lengkap di DB, plus tidak
  *     ada pemanggilan `createVelianpayPayment` dengan refTable dinamis.
  *  2. Perilaku — untuk SETIAP tabel di QRIS_TABLES: seed baris pending +
- *     checkout VelianPay, poll (jawaban API = lunas), status wajib
+ *     checkout PayGateMe, poll (jawaban API = lunas), status wajib
  *     `approved` dan efeknya nyata: saldo/token naik, plan Pro aktif,
  *     provider manual ditandai lunas — lalu poll ulang tidak boleh
  *     mengkredit dua kali.
@@ -32,8 +32,8 @@ import jwt from 'jsonwebtoken'
 
 process.env.ARKXMOTION_DB_PATH = ':memory:'
 process.env.ALERT_WEBHOOK_URL = ''
-process.env.VELIANPAY_ENABLED = 'true'
-process.env.VELIANPAY_API_KEY = 'test-only'
+process.env.PAYGATEME_API_KEY = 'test-only'
+process.env.PAYGATEME_BASE_URL = 'https://payget.test'
 process.env.JWT_SECRET = 'test-only-admin-topup'
 const { default: db } = await import('../server/db.js')
 const { QRIS_TABLES, approveTopupRef, nextUniqueCode } = await import('../server/lib/qrisPayment.js')
@@ -197,7 +197,7 @@ function seedUser(userId: number): void {
 }
 
 /**
- * Baris top-up pending + checkout VelianPay-nya, persis seperti yang dibuat
+ * Baris top-up pending + checkout PayGateMe-nya, persis seperti yang dibuat
  * route: `amount_total` = base + kode unik, `payable_amount` = yang wajib
  * dibayar (dan jadi nominal yang dikredit saat poll).
  */
@@ -227,9 +227,9 @@ function seedVelianpayPending(table: string, userId: number, extra: Record<strin
     .get(userId) as { id: number }
   const orderId = `arkx_${table}_${userId}_segel`
   db.prepare(
-    `INSERT INTO velianpay_payment (order_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
-  ).run(orderId, table, row.id, userId, amount, UNIQUE_CODE, payable)
+    `INSERT INTO velianpay_payment (order_id, payment_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+  ).run(orderId, `pg-${orderId}`, table, row.id, userId, amount, UNIQUE_CODE, payable)
   return { rowId: row.id, orderId, amount, payable }
 }
 
@@ -241,7 +241,7 @@ function balanceOf(table: string, userId: number): number {
 }
 
 QRIS_TABLES.forEach((t, i) => {
-  test(`VelianPay lunas → ${t.table} approve otomatis + efeknya nyata`, async () => {
+  test(`PayGateMe lunas → ${t.table} approve otomatis + efeknya nyata`, async () => {
     const extra = SEED_EXTRA[t.table]
     assert.ok(
       extra,
@@ -263,7 +263,7 @@ QRIS_TABLES.forEach((t, i) => {
     const pay = db
       .prepare('SELECT status FROM velianpay_payment WHERE order_id = ?')
       .get(seeded.orderId) as { status: string }
-    assert.equal(pay.status, 'paid', 'checkout VelianPay ditandai lunas')
+    assert.equal(pay.status, 'paid', 'checkout PayGateMe ditandai lunas')
 
     // Efek nyata per jenis tabel.
     if (t.table === 'membership_payments') {
@@ -389,7 +389,7 @@ test('tabel di luar QRIS_TABLES tetap ditolak (gerbang unknown_table)', () => {
 // ── 3. Regresi admin top-up: provider tak dikenal, transaksi, inject ──────
 //
 // Harness HTTP asli untuk router adminTopup. Memakai node:http (bukan fetch)
-// supaya mock fetch VelianPay di atas tidak ikut campur.
+// supaya mock fetch PayGateMe di atas tidak ikut campur.
 let adminServer: ReturnType<ReturnType<typeof express>['listen']> | undefined
 let adminPort = 0
 const adminToken = jwt.sign(

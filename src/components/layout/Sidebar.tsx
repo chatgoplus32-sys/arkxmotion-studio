@@ -136,7 +136,7 @@ const enhanceNav: NavItem[] = [
 const toolsNavBase: NavItem[] = [
   { label: 'Saldo Layanan', desc: 'Saldo, paket & riwayat pembayaran', href: '/saldo', icon: <Wallet className="h-4 w-4" /> },
   { label: 'Add-on Akun', desc: 'Email siap pakai untuk akun tambahan', href: '/addon-akun', icon: <MailPlus className="h-4 w-4" /> },
-  { label: 'Lisensi Bulanan', desc: 'Lisensi member baru (PayGateMe/VelianPay)', href: '/license', icon: <KeyRound className="h-4 w-4" /> },
+  { label: 'Lisensi Bulanan', desc: 'Lisensi member baru via PayGateMe', href: '/license', icon: <KeyRound className="h-4 w-4" /> },
   { label: 'Affiliate Tools', desc: 'Alat bantu untuk affiliate', href: '/tools/affiliate', icon: <Share2 className="h-4 w-4" /> },
   { label: 'Riset TikTok Shop', desc: 'Produk, kreator, video & live TikTok Shop yang sedang laku (ARKX Muller)', href: '/tools/riset-tiktok', icon: <Search className="h-4 w-4" /> },
 ]

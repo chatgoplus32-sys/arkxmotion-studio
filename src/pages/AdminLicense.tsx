@@ -363,7 +363,7 @@ export default function AdminLicensePage() {
                   <div className="min-w-0">
                     <div className="text-sm font-medium truncate">{p.name} <span className="text-muted-foreground font-normal">({p.email})</span></div>
                     <div className="text-xs text-muted-foreground">
-                      {formatRp(p.amount)} · {p.channel === 'PAYGATEME' ? 'PayGateMe' : 'VelianPay'} · {formatDateTime(p.createdAt)}{p.periodEnd ? ` · aktif s.d. ${formatDateTime(p.periodEnd)}` : ''}
+                      {formatRp(p.amount)} · {p.channel === 'PAYGATEME' ? 'PayGateMe merchant' : 'PayGateMe gateway'} · {formatDateTime(p.createdAt)}{p.periodEnd ? ` · aktif s.d. ${formatDateTime(p.periodEnd)}` : ''}
                     </div>
                     {p.adminNote && <div className="text-xs text-muted-foreground">Catatan admin: {p.adminNote}</div>}
                   </div>

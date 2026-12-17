@@ -6,7 +6,7 @@
  *  - Tanpa verifikasi tanda tangan, siapa pun yang tahu URL publik bisa
  *    memicu poller (minimal: banjir request). Yang lebih penting, body palsu
  *    { status: 'paid' } TIDAK boleh mengubah baris top-up — status sebenarnya
- *    selalu diambil dari API VelianPay.
+ *    selalu diambil dari API PayGateMe.
  *  - Tanda tangan dihitung dari BODY MENTAH memakai webhook secret (BUKAN API
  *    key) dan dibandingkan `crypto.timingSafeEqual`. Perbandingan panjang
  *    berbeda tidak boleh melempar (harus 401 rapi).
@@ -24,10 +24,9 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 process.env.ARKXMOTION_DB_PATH = ':memory:'
 process.env.ALERT_WEBHOOK_URL = ''
-process.env.VELIANPAY_ENABLED = 'true'
-process.env.VELIANPAY_API_KEY = 'test-only'
-process.env.VELIANPAY_BASE_URL = 'https://velianpay.test'
-process.env.VELIANPAY_WEBHOOK_SECRET = 'whsec-webhook-test'
+process.env.PAYGATEME_API_KEY = 'test-only'
+process.env.PAYGATEME_BASE_URL = 'https://payget.test'
+process.env.PAYGATEME_WEBHOOK_SECRET = 'whsec-webhook-test'
 
 const crypto = (await import('node:crypto')).default
 const http = (await import('node:http')).default
@@ -35,23 +34,23 @@ const express = (await import('express')).default
 const { default: db } = await import('../server/db.js')
 const { default: velianpayWebhookRoutes } = await import('../server/routes/velianpayWebhook.js')
 
-// API VelianPay selalu menjawab "pending" — body webhook (yang mungkin
+// API PayGateMe selalu menjawab "pending" — body webhook (yang mungkin
 // mengklaim "paid") TIDAK boleh dipercaya.
 let fetchCalls = 0
 const realFetch = globalThis.fetch
-// HANYA panggilan ke API VelianPay yang di-stub; request tes ke server kita
+// HANYA panggilan ke API PayGateMe yang di-stub; request tes ke server kita
 // memakai `realFetch` (kalau global fetch di-stub, request HTTP tes ikut palsu).
 globalThis.fetch = async () => {
   fetchCalls++
   return Response.json({ success: true, data: { status: 'pending' } })
 }
 
-// Seed satu pengajuan pending + checkout VelianPay pending supaya poller
+// Seed satu pengajuan pending + checkout PayGateMe pending supaya poller
 // benar-benar memanggil API status saat webhook valid.
 db.prepare("INSERT INTO users (id,email,password,name) VALUES (1,'wh1@example.test','x','Webhook Test')").run()
 db.prepare("INSERT INTO runninghub_topup (id,user_id,amount,status) VALUES (1,1,1000,'pending')").run()
 db.prepare(
-  "INSERT INTO velianpay_payment (order_id,ref_table,ref_id,user_id,base_amount,payable_amount,status) VALUES ('ref-wh-1','runninghub_topup',1,1,1000,1100,'pending')",
+  "INSERT INTO velianpay_payment (order_id,payment_id,ref_table,ref_id,user_id,base_amount,payable_amount,status) VALUES ('ref-wh-1','pg-wh-1','runninghub_topup',1,1,1000,1100,'pending')",
 ).run()
 
 const app = express()
@@ -90,7 +89,7 @@ test('tanpa header signature → 401 dan poller TIDAK dipanggil', async () => {
   fetchCalls = 0
   const res = await realFetch(URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: BODY })
   assert.equal(res.status, 401, 'request tanpa X-VelianPay-Signature harus ditolak')
-  assert.equal(fetchCalls, 0, 'request tak sah tidak boleh memicu poll ke API VelianPay')
+  assert.equal(fetchCalls, 0, 'request tak sah tidak boleh memicu poll ke API PayGateMe')
   assert.equal(topupStatus(), 'pending', 'top-up tidak berubah')
 })
 
@@ -128,7 +127,7 @@ test('signature benar → poller jalan, TAPI status palsu di body tidak mengkred
   const json = (await res.json()) as { ok: boolean; poll: { checked: number } }
   assert.equal(json.ok, true)
   assert.ok(json.poll.checked >= 1, 'webhook sah harus menjalankan satu siklus poll')
-  assert.ok(fetchCalls >= 1, 'poll harus bertanya ke API VelianPay')
+  assert.ok(fetchCalls >= 1, 'poll harus bertanya ke API PayGateMe')
 
   // Body mengklaim "paid", tapi API menjawab "pending" → TIDAK boleh dikredit.
   assert.equal(topupStatus(), 'pending', 'klaim lunas di body webhook tidak boleh dipercaya')

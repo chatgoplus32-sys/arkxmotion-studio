@@ -1,23 +1,31 @@
 /**
- * Konektor VelianPay — checkout QRIS dinamis + deteksi bayar otomatis.
+ * Konektor PayGateMe (gateway utama, payget.marilang.com) — checkout QRIS
+ * dinamis + deteksi bayar otomatis untuk semua top-up/membership/lisensi.
  *
- * Alur (sesuai dokumentasi merchant VelianPay, velianpay.my.id):
- *   1. Server POST /api/v1/orders { amount, callback_url, metadata.order_id }
- *      → dapat reference, final_amount, payment_link, qris_branded_image_url
- *   2. Baris top-up di-update ke final_amount (mis. Rp 50.137) —
- *      payment_link/qris_branded_image_url ditampilkan ke user.
- *   3. User bayar QRIS → VelianPay menandai PAID.
- *   4. VelianPay memanggil webhook merchant (POST /api/public/velianpay/webhook)
- *      DAN/ATAU kita polling GET /api/v1/orders/:reference tiap 2 menit.
- *   5. `pollVelianpayPayments` menyetujui baris: kredit saldo / tandai lunas
- *      + notifikasi — memakai mesin yang sama dengan jalur paste-mutasi.
+ * VelianPay SUDAH MATI TOTAL (konfirmasi owner 2026-12-18) dan tidak ada
+ * lagi jalur aktif yang memanggilnya: tidak ada fallback diam-diam saat
+ * PAYGATEME_API_KEY kosong. Nama file/fungsi/tabel (`velianpay.ts`,
+ * `velianpay_payment`, channel lisensi 'VELIANPAY', path webhook) adalah
+ * nama internal legacy yang dipertahankan karena menggantinya menyentuh
+ * skema DB + kontrak frontend; isinya murni PayGateMe.
  *
- * Catatan: `order_id` di tabel kita = `reference` dari VelianPay. Karena
- * provider yang menerbitkan reference, kita tidak menebak sendiri.
+ * Alur:
+ *   1. Server POST /v1/payments { reference, amount } ke PayGateMe
+ *      → payment id, pay_amount (termasuk kode pembeda), QR/checkout.
+ *   2. Baris pengajuan diselaraskan ke pay_amount; QR ditampilkan ke user.
+ *   3. Deteksi lunas: polling GET /v1/payments/:id tiap 5 detik (utama),
+ *      webhook dashboard PayGateMe ke /api/public/velianpay/webhook hanya
+ *      memicu poll (payload tidak dipercaya).
+ *   4. `pollVelianpayPayments` meng-approve persis sekali (kredit saldo /
+ *      aktivasi) memakai mesin yang sama dengan pencocok nominal.
  *
- * Fail-safe: bila API key kosong / VelianPay tidak bisa dihubungi, pengajuan
- * top-up TETAP jalan dengan kode unik lokal (perilaku sebelumnya); pembayaran
- * otomatis bisa diverifikasi lewat email/paste.
+ * Fail-safe: PAYGATEME_API_KEY kosong / gateway tidak terjangkau →
+ * checkout null, pengajuan tetap jalan dengan kode unik lokal dan bisa
+ * ter-approve lewat pencocok nominal (Android ingest/paste mutasi) atau
+ * approve admin — BUKAN checkout gateway mati yang menggantung.
+ * Baris checkout legacy VelianPay (payment_id kosong) tidak pernah
+ * ditanyakan ke gateway mana pun; nominalnya tetap bisa cocok lewat
+ * pencocok nominal/admin.
  *
  * Secret hanya dipakai server — tidak pernah dikirim ke browser.
  */
@@ -26,20 +34,13 @@ import QRCode from 'qrcode'
 import { approveTopupRef, logPaymentVerify, QRIS_TABLES } from './qrisPayment.js'
 import { alertInfo } from './alerts.js'
 
-const baseUrl = () => (process.env.VELIANPAY_BASE_URL || 'https://velianpay.my.id').replace(/\/+$/, '')
-const apiKey = () => (process.env.VELIANPAY_API_KEY || '').trim()
 const pgBaseUrl = () => (process.env.PAYGATEME_BASE_URL || 'https://payget.marilang.com').replace(/\/+$/, '')
 const pgApiKey = () => (process.env.PAYGATEME_API_KEY || '').trim()
 const pgEnabled = () => String(process.env.PAYGATEME_ENABLED || '').toLowerCase() !== 'false'
-const callbackUrl = () =>
-  (process.env.VELIANPAY_CALLBACK_URL || 'https://arkxmotion-studio.win/api/public/velianpay/webhook').trim()
-const enabled = () => String(process.env.VELIANPAY_ENABLED || '').toLowerCase() === 'true'
-
 export function velianpayReady(): boolean {
-  // PayGateMe adalah gateway utama (VelianPay koid sejak 12 Des 2026).
-  // VelianPay lama hanya dipakai bila key PayGateMe belum terpasang.
-  if (pgEnabled() && pgApiKey()) return true
-  return enabled() && !!apiKey()
+  // Hanya PayGateMe. VelianPay mati total — tidak ada fallback ke sana
+  // saat key PayGateMe kosong (fallback-nya QRIS manual/pencocok nominal).
+  return paygatemeReady()
 }
 
 function paygatemeReady(): boolean {
@@ -71,22 +72,6 @@ async function paygatemeRequest(path: string, init?: RequestInit): Promise<{ sta
   return { status: res.status, json }
 }
 
-async function velianpayRequest(path: string, init?: RequestInit): Promise<{ status: number; json: any }> {
-  const res = await fetch(`${baseUrl()}${path}`, {
-    ...init,
-    headers: {
-      'Authorization': `Bearer ${apiKey()}`,
-      'Content-Type': 'application/json',
-      ...(init?.headers || {}),
-    },
-    signal: AbortSignal.timeout(15000),
-  })
-  const text = await res.text()
-  let json: any = null
-  try { json = JSON.parse(text) } catch { json = { raw: text.slice(0, 300) } }
-  return { status: res.status, json }
-}
-
 /**
  * Hanya terima URL absolut http/https; selain itu kembalikan '' (string kosong).
  * Kolom `checkout_url`/`qris_image` berkontrak URL, jadi nilai tak sah seperti
@@ -105,9 +90,9 @@ function safeHttpUrl(raw: unknown): string {
 }
 
 /**
- * Alert admin saat pembuatan checkout VelianPay gagal — tanpa ini, kegagalan
+ * Alert admin saat pembuatan checkout PayGateMe gagal — tanpa ini, kegagalan
  * hanya terlihat setelah user komplain "QRIS belum siap". Di-throttle 60
- * detik global: VelianPay down akan menggagalkan banyak order berurutan,
+ * detik global: PayGateMe down akan menggagalkan banyak order berurutan,
  * dan notifikasi per order hanya mengubur notifikasi pertamanya.
  */
 let alertCreateTerakhirMs = 0
@@ -140,6 +125,9 @@ async function qrisImageDariGateway(raw: unknown): Promise<string> {
   const aman = safeHttpUrl(v)
   if (aman) return aman
   if (v.startsWith('data:image/')) return v
+  // Hanya payload EMV QRIS yang dirender jadi QR. String sampah dari field
+  // gambar gateway tidak boleh berubah jadi QR tak valid yang dipindai member.
+  if (!v.startsWith('000201')) return ''
   try {
     return await QRCode.toDataURL(v, { width: 480, margin: 2, errorCorrectionLevel: 'M' })
   } catch (e) {
@@ -161,12 +149,12 @@ function infoUserPending(userId: number): Record<string, string> {
 }
 
 /**
- * Buat pembayaran PayGateMe (pengganti VelianPay). Reference deterministik
+ * Buat pembayaran PayGateMe. Reference deterministik
  * per percobaan (`<tabel>-<id>-<suffix>`, maks 80 karakter) supaya retry
  * timeout dengan reference sama aman (200 dari gateway), sedangkan baris
  * velianpay_payment baru selalu bisa dibuat untuk percobaan berikutnya.
  * `pay_amount` dari gateway sudah termasuk kode pembeda — baris top-up
- * diselaraskan ke nominal itu, persis seperti jalur VelianPay sebelumnya.
+ * diselaraskan ke nominal itu.
  */
 async function createPaygatemePayment(opts: {
   refTable: string
@@ -196,16 +184,29 @@ async function createPaygatemePayment(opts: {
     const code = Math.max(0, payable - Math.round(opts.baseAmount))
     const qrisImage = await qrisImageDariGateway(data?.qris_image_url || data?.qris_url || data?.qr_url || data?.qris || data?.qr_string || data?.qr_code)
     const checkout = safeHttpUrl(data?.checkout_url || data?.payment_link || data?.payment_url || data?.url)
-    db.transaction(() => {
-      db.prepare(
+    const tersimpan = db.transaction((): boolean => {
+      const upd = db.prepare(
         `UPDATE ${opts.refTable} SET amount_total = ?, unique_code = ?, pay_ref = ?, updated_at = CURRENT_TIMESTAMP
           WHERE id = ? AND status = 'pending'`,
       ).run(payable, code, paymentId, opts.refId)
+      // Pengajuan sudah tidak pending (ter-approve/expired saat request
+      // berjalan): jangan lahirkan checkout yatim yang bisa dibayar tapi
+      // tidak pernah bisa di-approve.
+      if (upd.changes === 0) return false
       db.prepare(
         `INSERT INTO velianpay_payment (order_id, payment_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount, checkout_url, qris_image, status)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
       ).run(reference, paymentId, opts.refTable, opts.refId, opts.userId, Math.round(opts.baseAmount), code, payable, checkout, qrisImage)
+      return true
     })()
+    if (!tersimpan) {
+      logPaymentVerify({
+        source: 'velianpay', refTable: opts.refTable, refId: opts.refId,
+        amount: payable, action: 'create_skipped_not_pending',
+        detail: `PayGateMe ${paymentId} dibuat tetapi pengajuan sudah tidak pending — checkout tidak diterbitkan ke user`,
+      })
+      return null
+    }
     logPaymentVerify({
       source: 'velianpay', refTable: opts.refTable, refId: opts.refId, amount: payable,
       action: 'payment_created',
@@ -231,10 +232,32 @@ async function createPaygatemePayment(opts: {
   }
 }
 /**
- * Buat pembayaran gateway (PayGateMe utama, VelianPay fallback) untuk sebuah baris top-up yang baru diajukan.
- * Mengembalikan checkout (link + nominal bayar + QR) atau null bila gagal
- * (caller boleh lanjut dengan perilaku kode unik lokal).
+ * Buat pembayaran PayGateMe untuk sebuah baris pengajuan yang baru dibuat.
+ * Mengembalikan checkout (link + nominal bayar + QR) atau null bila gateway
+ * belum terkonfigurasi/gagal (caller lanjut dengan kode unik lokal/manual).
  */
+/**
+ * Checkout pending yang masih bisa dibayar untuk satu pengajuan.
+ * PayGateMe bisa mengembalikan QR saja tanpa checkout_url — checkout seperti
+ * itu TETAP sah dan wajib dipakai ulang. Membuat payment baru tiap refresh/
+ * tombol Coba lagi mengganti amount_total pengajuan dan membuat QR lama
+ * yang sudah terlanjur dibayar member jadi tidak cocok nominalnya.
+ */
+export function findReusableCheckout(refTable: string, refId: number): VelianpayPayment | undefined {
+  try {
+    const row = db.prepare(
+      `SELECT checkout_url, payable_amount, unique_code, qris_image
+         FROM velianpay_payment
+        WHERE ref_table = ? AND ref_id = ? AND status = 'pending'
+          AND (COALESCE(checkout_url, '') <> '' OR COALESCE(qris_image, '') <> '')
+        ORDER BY id DESC LIMIT 1`,
+    ).get(refTable, refId) as VelianpayPayment | undefined
+    return row && Number(row.payable_amount) > 0 ? row : undefined
+  } catch {
+    return undefined
+  }
+}
+
 export async function createVelianpayPayment(opts: {
   refTable: string
   refId: number
@@ -242,86 +265,21 @@ export async function createVelianpayPayment(opts: {
   baseAmount: number
   description: string
 }): Promise<VelianpayPayment | null> {
-  if (!velianpayReady()) return null
-  // Gateway utama: PayGateMe (marilang). VelianPay hanya fallback lama.
-  if (paygatemeReady()) {
-    return createPaygatemePayment({ refTable: opts.refTable, refId: opts.refId, userId: opts.userId, baseAmount: opts.baseAmount })
-  }
-
-  try {
-    const { status, json } = await velianpayRequest('/api/v1/orders', {
-      method: 'POST',
-      body: JSON.stringify({
-        amount: Math.round(opts.baseAmount),
-        callback_url: callbackUrl(),
-        metadata: { order_id: `${opts.refTable}:${opts.refId}` },
-      }),
-    })
-    const data = json?.data
-    const reference = String(data?.reference || '')
-    const payable = Number(data?.final_amount)
-    if (!json?.success || !reference || !Number.isFinite(payable) || payable <= 0) {
-      console.warn('[velianpay] create gagal:', status, JSON.stringify(json).slice(0, 300))
-      logPaymentVerify({
-        source: 'velianpay', refTable: opts.refTable, refId: opts.refId,
-        amount: Math.round(opts.baseAmount), action: 'create_failed',
-        detail: `HTTP ${status} ${JSON.stringify(json).slice(0, 300)}`,
-      })
-      alertCreateGagalVelianpay(opts, `HTTP ${status} ${JSON.stringify(json).slice(0, 200)}`)
-      return null
-    }
-    const code = Math.max(0, payable - Math.round(opts.baseAmount))
-    const checkout = safeHttpUrl(data?.payment_link)
-    const qrisImage = safeHttpUrl(data?.qris_branded_image_url || data?.qris_image_url)
-
-    // Selaraskan baris top-up dengan nominal VelianPay — parser paste-mutasi
-    // & tampilan "Bayar TEPAT" otomatis ikut benar.
-    db.transaction(() => {
-      db.prepare(
-        `UPDATE ${opts.refTable} SET amount_total = ?, unique_code = ?, pay_ref = ?, updated_at = CURRENT_TIMESTAMP
-          WHERE id = ? AND status = 'pending'`,
-      ).run(payable, code, reference, opts.refId)
-      db.prepare(
-        `INSERT INTO velianpay_payment (order_id, payment_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount, checkout_url, qris_image, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-      ).run(reference, '', opts.refTable, opts.refId, opts.userId, Math.round(opts.baseAmount), code, payable, checkout, qrisImage)
-    })()
-
-    logPaymentVerify({
-      source: 'velianpay',
-      refTable: opts.refTable,
-      refId: opts.refId,
-      amount: payable,
-      action: 'payment_created',
-      detail: `reference ${reference} → checkout ${checkout ? 'tersedia' : 'kosong'}`,
-    })
-    alertInfo('🧾 Pembayaran Baru di Web (menunggu bayar)', {
-      jenis: String(QRIS_TABLES.find((x) => x.table === opts.refTable)?.label || opts.refTable),
-      id: String(opts.refId),
-      nominal: `Rp ${Math.round(payable).toLocaleString('id-ID')}`,
-      ...infoUserPending(opts.userId),
-      gateway: 'VelianPay',
-    })
-    return { checkout_url: checkout, payable_amount: payable, unique_code: code, qris_image: qrisImage }
-  } catch (e: any) {
-    // Dulu cabang ini hanya console.warn — kegagalan jaringan/timeout ke
-    // VelianPay tidak tercatat sama sekali, jadi terlihat seperti "tidak
-    // pernah gagal" padahal user melihat QRIS belum siap.
-    console.warn('[velianpay] create error:', e?.message)
-    logPaymentVerify({
-      source: 'velianpay', refTable: opts.refTable, refId: opts.refId,
-      amount: Math.round(opts.baseAmount), action: 'create_failed',
-      detail: String(e?.message || e).slice(0, 300),
-    })
-    alertCreateGagalVelianpay(opts, String(e?.message || e))
-    return null
-  }
+  // Pakai ulang checkout pending yang masih bisa dibayar (QR dan/atau link)
+  // sebelum membuat payment gateway baru — double-submit/refresh tidak boleh
+  // melahirkan dua QR aktif untuk satu pengajuan.
+  const existing = findReusableCheckout(opts.refTable, opts.refId)
+  if (existing) return existing
+  // PayGateMe saja. Key kosong/gateway mati → null (panel QRIS manual +
+  // pencocok nominal), tidak pernah checkout VelianPay.
+  if (!paygatemeReady()) return null
+  return createPaygatemePayment({ refTable: opts.refTable, refId: opts.refId, userId: opts.userId, baseAmount: opts.baseAmount })
 }
 
 /** Status yang dianggap lunas oleh penyedia. `paid` adalah yang resmi;
  *  sinonim lain disiapkan karena API bisa mengganti istilah (success/
  *  settled/completed) tanpa kita tahu. */
-export const PAID_STATUSES = new Set(['paid', 'success', 'settled', 'completed', 'capture'])
+export const PAID_STATUSES = new Set(['paid', 'success', 'settled', 'completed', 'capture', 'lunas', 'sukses', 'berhasil', 'paid_success'])
 
 /**
  * Apakah respons order menyatakan lunas. `paid_at` ikut diperiksa: order
@@ -330,11 +288,12 @@ export const PAID_STATUSES = new Set(['paid', 'success', 'settled', 'completed',
  */
 export function isPaidStatus(d: any): boolean {
   if (!d) return false
-  if (d.paid_at) return true
-  return PAID_STATUSES.has(String(d.status || '').toLowerCase())
+  if (d.paid === true || d.is_paid === true) return true
+  if (d.paid_at || d.paidAt || d.payment_at || d.settled_at) return true
+  return PAID_STATUSES.has(String(d.status || d.state || d.payment_status || '').trim().toLowerCase())
 }
 /** Status terminal (checkout ditutup penyedia). */
-export const CLOSED_STATUSES = new Set(['expired', 'failed', 'cancelled', 'canceled'])
+export const CLOSED_STATUSES = new Set(['expired', 'expire', 'failed', 'cancelled', 'canceled', 'timeout', 'void', 'rejected', 'denied'])
 
 /**
  * Checkout ditutup penyedia TAPI baris top-up masih pending — kemungkinan
@@ -365,38 +324,80 @@ function alertCheckoutClosed(m: { ref_table: string; ref_id: number; payable_amo
   }
 }
 
-/** Status pembayaran dari API (sumber kebenaran — webhook hanya memicu). */
+/** Status pembayaran dari API PayGateMe (sumber kebenaran — webhook hanya memicu).
+ *
+ * Baris dengan `payment_id` adalah checkout PayGateMe. Baris tanpa
+ * payment_id adalah checkout legacy VelianPay yang sudah mati: TIDAK
+ * ditanyakan ke gateway mana pun (mengembalikan null) — pembayaran yang
+ * telanjur masuk tetap bisa ter-approve lewat pencocok nominal
+ * (Android ingest/paste mutasi) atau admin, karena amount_total-nya ada.
+ */
 export async function velianpayStatus(reference: string): Promise<any | null> {
-  if (paygatemeReady()) {
-    // order_id di tabel kita adalah reference PayGateMe; API status memakai
-    // id pembayaran gateway (`payment_id`), jadi cari dulu dari barisnya.
-    let paymentId = reference
-    try {
-      const row = db.prepare('SELECT payment_id FROM velianpay_payment WHERE order_id = ?').get(reference) as { payment_id: string } | undefined
-      if (row?.payment_id) paymentId = row.payment_id
-    } catch { /* tabel belum ada saat boot awal: pakai apa adanya */ }
-    try {
-      const { status, json } = await paygatemeRequest(`/v1/payments/${encodeURIComponent(paymentId)}`, { method: 'GET' })
-      if (status !== 200) return null
-      const d = json?.data || json
-      const st = String(d?.status || '').toLowerCase()
-      return {
-        status: st,
-        paid_at: st === 'paid' || PAID_STATUSES.has(st) ? (d?.paid_at || d?.updated_at || new Date().toISOString()) : (d?.paid_at || null),
-        pay_amount: d?.pay_amount,
-        id: d?.id || paymentId,
-      }
-    } catch {
-      return null
-    }
-  }
+  if (!paygatemeReady()) return null
+  let row: { payment_id: string } | undefined
   try {
-    const { status, json } = await velianpayRequest(`/api/v1/orders/${encodeURIComponent(reference)}`, { method: 'GET' })
-    if (status !== 200 || json?.success === false) return null
-    return json?.data || json || null
+    row = db.prepare('SELECT payment_id FROM velianpay_payment WHERE order_id = ?').get(reference) as { payment_id: string } | undefined
+  } catch { /* tabel belum ada saat boot awal */ }
+  if (row && !String(row.payment_id || '').trim()) return null
+  const paymentId = String(row?.payment_id || reference)
+  try {
+    const { status, json } = await paygatemeRequest(`/v1/payments/${encodeURIComponent(paymentId)}`, { method: 'GET' })
+    if (status !== 200) return null
+    const d = json?.data?.payment || json?.data?.transaction || json?.data || json?.payment || json
+    const st = String(d?.status || d?.state || d?.payment_status || '').trim().toLowerCase()
+    return {
+      status: st,
+      paid: d?.paid === true || d?.is_paid === true || undefined,
+      paid_at: PAID_STATUSES.has(st)
+        ? (d?.paid_at || d?.paidAt || d?.updated_at || new Date().toISOString())
+        : (d?.paid_at || d?.paidAt || null),
+      pay_amount: d?.pay_amount ?? d?.payable_amount ?? d?.final_amount ?? d?.paid_amount ?? d?.amount,
+      id: d?.id || d?.payment_id || paymentId,
+    }
   } catch {
     return null
   }
+}
+
+/**
+ * Nominal yang dilaporkan gateway saat lunas. Bila gateway melaporkan
+ * nominal DI BAWAH harga dasar pengajuan, itu bukan pembayaran penuh untuk
+ * pengajuan ini (salah petakan/parsial) — jangan approve, catat untuk
+ * rekonsiliasi admin. Selisih kode unik saja (base..payable) tetap diterima
+ * dan dikredit sebesar yang benar-benar dilaporkan.
+ */
+export function nominalLunasValid(
+  m: { ref_table: string; ref_id: number; payable_amount: number; base_amount?: number },
+  d: any,
+): number | null {
+  const payable = Number(m.payable_amount) || 0
+  const reported = Number(d?.pay_amount)
+  if (!Number.isFinite(reported) || reported <= 0) return payable
+  const base = Number(m.base_amount) || 0
+  if (base > 0 && reported < base) {
+    try {
+      const recent = db.prepare(
+        `SELECT 1 FROM payment_verify_log
+          WHERE ref_table = ? AND ref_id = ? AND action = 'amount_mismatch'
+            AND created_at >= datetime('now', '-1 hour') LIMIT 1`,
+      ).get(m.ref_table, m.ref_id)
+      if (!recent) {
+        logPaymentVerify({
+          source: 'velianpay', refTable: m.ref_table, refId: m.ref_id,
+          amount: reported, action: 'amount_mismatch',
+          detail: `Gateway melaporkan lunas Rp ${reported.toLocaleString('id-ID')} di bawah harga dasar Rp ${base.toLocaleString('id-ID')} (tagihan Rp ${payable.toLocaleString('id-ID')}) — tidak di-approve otomatis, perlu rekonsiliasi admin`,
+        })
+        db.prepare("INSERT INTO notifications (title, message, type, target) VALUES (?, ?, 'warning', 'admins')").run(
+          'Pembayaran PayGateMe nominal tidak cocok',
+          `${m.ref_table} #${m.ref_id}: gateway melaporkan Rp ${reported.toLocaleString('id-ID')}, harga dasar Rp ${base.toLocaleString('id-ID')}, tagihan Rp ${payable.toLocaleString('id-ID')}. Tidak di-approve otomatis — periksa mutasi lalu approve manual bila benar.`,
+        )
+      }
+    } catch (e) {
+      console.warn('[velianpay] catat amount mismatch gagal:', e)
+    }
+    return null
+  }
+  return Math.round(reported)
 }
 
 export interface VelianpayPollResult {
@@ -405,14 +406,27 @@ export interface VelianpayPollResult {
   closed: number
 }
 
-/** Sekali siklus: cek semua pembayaran VelianPay yang masih pending. */
-export async function pollVelianpayPayments(): Promise<VelianpayPollResult> {
+/** Sekali siklus: cek semua pembayaran PayGateMe yang masih pending. */
+let pollBerjalan = 0
+
+export async function pollVelianpayPayments(opts?: { orderId?: string }): Promise<VelianpayPollResult> {
   const result: VelianpayPollResult = { checked: 0, paid: 0, closed: 0 }
   if (!velianpayReady()) return result
-
-  const rows = db.prepare(
-    "SELECT * FROM velianpay_payment WHERE status = 'pending' AND (paid_at IS NOT NULL OR created_at >= datetime('now', '-7 days')) ORDER BY updated_at ASC, id ASC LIMIT 25",
-  ).all() as Array<{ id: number; order_id: string; ref_table: string; ref_id: number; payable_amount: number; payment_id: string; paid_at: string | null }>
+  // Siklus 5 detik bisa tumpang tindih dengan siklus sebelumnya (25 baris ×
+  // timeout gateway) dan dengan poll yang dipicu webhook. Approve memang
+  // idempoten, tapi tumpang tindih membuang kuota API dan memperlambat
+  // deteksi baris lain — satu siklus saja yang jalan, kecuali poll terarah
+  // dari webhook (satu order) yang selalu boleh menyela.
+  if (pollBerjalan > 0 && !opts?.orderId) return result
+  pollBerjalan++
+  try {
+  const rows = (opts?.orderId
+    ? db.prepare(
+        "SELECT * FROM velianpay_payment WHERE status = 'pending' AND order_id = ? LIMIT 1",
+      ).all(opts.orderId)
+    : db.prepare(
+        "SELECT * FROM velianpay_payment WHERE status = 'pending' AND (paid_at IS NOT NULL OR (COALESCE(payment_id, '') <> '' AND created_at >= datetime('now', '-7 days'))) ORDER BY updated_at ASC, id ASC LIMIT 25",
+      ).all()) as Array<{ id: number; order_id: string; ref_table: string; ref_id: number; payable_amount: number; base_amount: number; payment_id: string; paid_at: string | null }>
 
   for (const m of rows) {
     result.checked++
@@ -422,10 +436,12 @@ export async function pollVelianpayPayments(): Promise<VelianpayPollResult> {
     if (!st) continue
 
     if (isPaidStatus(d)) {
+      const nominal = m.paid_at ? (Number(m.payable_amount) || 0) : nominalLunasValid(m, d)
+      if (nominal === null) continue
       // Simpan bukti lunas sebelum kredit; kegagalan kredit tetap bisa direkonsiliasi tanpa memanggil provider lagi.
       db.prepare('UPDATE velianpay_payment SET paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP) WHERE id = ?').run(m.id)
       try {
-        const r = approveTopupRef(m.ref_table, m.ref_id, Number(m.payable_amount) || 0, {
+        const r = approveTopupRef(m.ref_table, m.ref_id, nominal, {
           source: 'velianpay',
           from: 'velianpay-api',
           subject: m.order_id,
@@ -443,12 +459,17 @@ export async function pollVelianpayPayments(): Promise<VelianpayPollResult> {
         })
       }
     } else if (CLOSED_STATUSES.has(st)) {
-      db.prepare('UPDATE velianpay_payment SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(st, m.id)
+      // Normalisasi sinonim status tutup ke nilai yang dikenal skema.
+      const closedStatus = ['expired', 'failed', 'cancelled', 'canceled'].includes(st) ? st : 'expired'
+      db.prepare('UPDATE velianpay_payment SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(closedStatus, m.id)
       result.closed++
       alertCheckoutClosed(m, st)
     }
   }
   return result
+  } finally {
+    pollBerjalan--
+  }
 }
 
 export interface VelianpayLateResult {
@@ -464,29 +485,35 @@ export interface VelianpayLateResult {
  * member membayar mendekati kedaluwarsa (atau webhook/provider terlambat),
  * baris sudah ditandai `expired` dan pembayaran lunasnya tidak pernah dilihat
  * lagi — uang masuk, saldo tidak. Fungsi ini memeriksa ulang baris yang baru
- * expired (<= 72 jam): bila VelianPay menyatakan lunas, pengajuan disetujui
+ * expired (<= 72 jam): bila PayGateMe menyatakan lunas, pengajuan disetujui
  * otomatis; kalau pengajuannya sudah tidak pending, admin dinotifikasi untuk
  * rekonsiliasi manual dan barisnya ditandai `paid_late` (tidak hilang).
  *
  * Dijalankan terpisah dari poller 2 menit (tiap 30 menit) supaya tidak
  * menambah panggilan API untuk baris lama. Mengembalikan ringkasan.
  */
+let latePollBerjalan = false
+
 export async function pollVelianpayLatePayments(): Promise<VelianpayLateResult> {
   const result: VelianpayLateResult = { checked: 0, late: 0, approved: 0 }
-  if (!velianpayReady()) return result
+  if (!velianpayReady() || latePollBerjalan) return result
+  latePollBerjalan = true
+  try {
   const rows = db.prepare(
     `SELECT * FROM velianpay_payment
       WHERE status IN ('expired', 'failed', 'cancelled', 'canceled')
+        AND COALESCE(payment_id, '') <> ''
         AND created_at >= datetime('now', '-72 hours')
       ORDER BY id DESC LIMIT 10`,
-  ).all() as Array<{ id: number; order_id: string; ref_table: string; ref_id: number; payable_amount: number }>
+  ).all() as Array<{ id: number; order_id: string; ref_table: string; ref_id: number; payable_amount: number; base_amount: number }>
 
   for (const m of rows) {
     result.checked++
     const d = await velianpayStatus(m.order_id)
     if (!isPaidStatus(d)) continue
+    const amount = nominalLunasValid(m, d)
+    if (amount === null) continue
     result.late++
-    const amount = Number(m.payable_amount) || 0
     const r = approveTopupRef(m.ref_table, m.ref_id, amount, {
       source: 'velianpay',
       from: 'velianpay-late',
@@ -511,29 +538,38 @@ export async function pollVelianpayLatePayments(): Promise<VelianpayLateResult> 
     }
   }
   return result
+  } finally {
+    latePollBerjalan = false
+  }
 }
 
 /** Poller internal tiap 2 menit — dipanggil dari server/index.ts. */
 export function startVelianpayPoller(): () => void {
   if (!velianpayReady()) {
-    console.log('[velianpay] Poller nonaktif — set VELIANPAY_ENABLED=true + VELIANPAY_API_KEY di .env.')
+    console.log('[paygateme] Poller nonaktif — set PAYGATEME_API_KEY di .env server (VelianPay sudah mati, tidak ada fallback gateway lain).')
     return () => {}
   }
   // 5 detik untuk PayGateMe (10 detik sebelumnya): auto-approve terasa cepat setelah gateway
   // mencatat lunas. (PayGateMe menyarankan 8–15 dtk; 5 dtk aman karena hanya baris pending yang dicek.) Murah karena poller hanya memeriksa baris pending
   // (maks 25) dan berhenti total kalau tidak ada. Bisa diatur lewat env
   // (batas bawah 5 detik; lebih cepat dari itu tidak berguna tanpa webhook
-  // karena API VelianPay sendiri yang mencatat lunas).
-  const intervalMs = Math.max(5_000, Number(process.env.PAYGATEME_POLL_MS || process.env.VELIANPAY_POLL_MS) || (paygatemeReady() ? 5_000 : 15_000))
+  // karena API PayGateMe sendiri yang mencatat lunas).
+  const intervalMs = Math.max(5_000, Number(process.env.PAYGATEME_POLL_MS) || 5_000)
   console.log(`[velianpay] Poller aktif — cek payment pending tiap ${Math.round(intervalMs / 1000)} detik.`)
   const timer = setInterval(() => {
     pollVelianpayPayments().catch((e) => console.warn('[velianpay] poll gagal:', e))
   }, intervalMs)
+  // Rekonsiliasi segera setelah boot: pembayaran yang lunas saat server
+  // restart/deploy tidak menunggu siklus interval pertama.
+  const first = setTimeout(() => {
+    pollVelianpayPayments().catch((e) => console.warn('[velianpay] poll awal gagal:', e))
+  }, 3_000)
+  first.unref?.()
   timer.unref?.()
   // Baris yang telanjur expired tapi ternyata dibayar: cek tiap 30 menit.
   const lateTimer = setInterval(() => {
     pollVelianpayLatePayments().catch((e) => console.warn('[velianpay] late poll gagal:', e))
   }, 30 * 60 * 1000)
   lateTimer.unref?.()
-  return () => { clearInterval(timer); clearInterval(lateTimer) }
+  return () => { clearInterval(timer); clearInterval(lateTimer); clearTimeout(first) }
 }

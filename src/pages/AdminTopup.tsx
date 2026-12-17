@@ -651,7 +651,7 @@ export default function AdminTopupPage() {
                 </>
               ) : (
                 <span className="text-amber-400">
-                  ⚠️ PayGateMe nonaktif — set <code>VELIANPAY_ENABLED=true</code> + <code>VELIANPAY_API_KEY</code> di .env lalu restart server.
+                  ⚠️ PayGateMe nonaktif — set <code>PAYGATEME_API_KEY</code> di .env server lalu restart. Tanpa itu checkout QRIS otomatis tidak dibuat (fallback QRIS manual/pencocok nominal). VelianPay sudah mati, jangan dipakai lagi.
                 </span>
               )}
             </div>

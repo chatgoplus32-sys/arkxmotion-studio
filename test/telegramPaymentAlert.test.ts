@@ -31,7 +31,8 @@ test('qrisPayment: satu alert terpusat di handleRow untuk semua tabel', () => {
 test('gateway: pembuatan pembayaran memicu notif pending', () => {
   const s = baca('../server/lib/velianpay.ts')
   assert.ok(s.includes('Pembayaran Baru di Web (menunggu bayar)'), 'notif pending ada di konektor gateway')
-  assert.ok((s.match(/Pembayaran Baru di Web/g) || []).length >= 2, 'notif pending untuk PayGateMe dan fallback VelianPay')
+  assert.equal((s.match(/Pembayaran Baru di Web/g) || []).length, 1, 'notif pending hanya PayGateMe — VelianPay mati, tidak ada fallback')
+  assert.ok(!s.includes("gateway: 'VelianPay'"), 'tidak ada notif gateway VelianPay')
   assert.ok(s.includes('infoUserPending'), 'notif pending harus menyertakan nama+email pembayar')
 })
 

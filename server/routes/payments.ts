@@ -7,7 +7,7 @@ import {
   paymentEmailReady,
 } from '../lib/paymentEmailWatcher.js'
 import { QRIS_TABLES, extractAmounts, matchIncomingAmount, approveTopupRef, logPaymentVerify } from '../lib/qrisPayment.js'
-import { velianpayReady, velianpayStatus, isPaidStatus, pollVelianpayPayments, createVelianpayPayment } from '../lib/velianpay.js'
+import { velianpayReady, velianpayStatus, isPaidStatus, pollVelianpayPayments, createVelianpayPayment, findReusableCheckout, nominalLunasValid } from '../lib/velianpay.js'
 import { getLicenseState } from '../lib/license.js'
 
 type VelianpayCheckout = {
@@ -22,14 +22,9 @@ type VelianpayCheckout = {
  * Dipakai ulang supaya halaman yang di-refresh tidak membuat order baru.
  */
 function findPendingCheckout(refTable: string, refId: number): VelianpayCheckout | undefined {
-  return db
-    .prepare(
-      `SELECT checkout_url, payable_amount, unique_code, qris_image
-         FROM velianpay_payment
-        WHERE ref_table = ? AND ref_id = ? AND status = 'pending'
-        ORDER BY id DESC LIMIT 1`,
-    )
-    .get(refTable, refId) as VelianpayCheckout | undefined
+  // PayGateMe bisa hanya memberi QR tanpa checkout_url — checkout QR-only
+  // tetap dipakai ulang, jangan buat payment baru tiap refresh.
+  return findReusableCheckout(refTable, refId)
 }
 
 /**
@@ -84,7 +79,7 @@ router.post('/check-now', authenticateToken, requireAdmin, async (_req: AuthRequ
     const bpReady = velianpayReady()
     const emailReady = paymentEmailReady()
     if (!bpReady && !emailReady) {
-      return res.status(400).json({ error: 'Belum ada jalur verifikasi aktif — set PAYGATEME_API_KEY / VELIANPAY_* atau PAYMENT_IMAP_* di .env' })
+      return res.status(400).json({ error: 'Belum ada jalur verifikasi aktif — set PAYGATEME_API_KEY (gateway utama) atau PAYMENT_IMAP_* di .env server' })
     }
     const velianpay = bpReady ? await pollVelianpayPayments() : null
     const email = emailReady ? await checkPaymentEmailOnce() : null
@@ -151,7 +146,7 @@ router.post('/match-text', authenticateToken, requireAdmin, (req: AuthRequest, r
 })
 
 /**
- * Siapkan (atau ambil ulang) QRIS VelianPay untuk pengajuan yang masih
+ * Siapkan (atau ambil ulang) QRIS PayGateMe untuk pengajuan yang masih
  * pending — tombol "Coba lagi" di halaman top up / pembayaran.
  *
  * Kenapa perlu: checkout pertama bisa gagal dibuat (jaringan/API VelianPay
@@ -177,7 +172,7 @@ router.post('/qris/recreate', authenticateToken, async (req: AuthRequest, res: R
     }
 
     const existing = findPendingCheckout(refTable, refId)
-    if (existing?.checkout_url) return res.json(existing)
+    if (existing?.checkout_url || existing?.qris_image) return res.json(existing)
 
     if (!velianpayReady()) {
       return res.status(503).json({ error: 'QRIS dinamis sedang tidak tersedia — hubungi admin' })
@@ -198,7 +193,7 @@ router.post('/qris/recreate', authenticateToken, async (req: AuthRequest, res: R
 })
 
 /**
- * QRIS VelianPay untuk pembayaran join Pro pada halaman status pendaftaran
+ * QRIS PayGateMe untuk pembayaran join Pro pada halaman status pendaftaran
  * (belum login, identitas = email). Mengembalikan checkout terbaru bila ada;
  * kalau belum pernah dibuat, dibuat sekarang. Hanya untuk akun yang masih
  * belum aktif — akun approved tidak punya tagihan pending.
@@ -226,7 +221,7 @@ router.post('/qris/membership', async (req, res: Response) => {
     if (!payment) return res.status(404).json({ error: 'Belum ada tagihan pembayaran yang menunggu' })
 
     const existing = findPendingCheckout('membership_payments', payment.id)
-    if (existing?.checkout_url) return res.json(existing)
+    if (existing?.checkout_url || existing?.qris_image) return res.json(existing)
 
     if (!velianpayReady()) {
       return res.status(503).json({ error: 'QRIS dinamis sedang tidak tersedia — hubungi admin' })
@@ -276,13 +271,16 @@ router.post(
         return res.status(400).json({ error: 'Pengajuan sudah diproses' })
       }
 
+      // Checkout terakhir apa pun status lokalnya: checkout yang sudah
+      // ditandai expired/failed oleh poller masih bisa ternyata lunas
+      // (bayar mepet kedaluwarsa) dan admin harus bisa memverifikasinya.
       const checkout = db.prepare(
-        'SELECT id, order_id, payable_amount FROM velianpay_payment WHERE ref_table = ? AND ref_id = ? AND status = ? ORDER BY id DESC LIMIT 1',
-      ).get(refTable, refId, 'pending') as
-        | { id: number; order_id: string; payable_amount: number }
+        'SELECT id, order_id, payable_amount, base_amount, status FROM velianpay_payment WHERE ref_table = ? AND ref_id = ? ORDER BY id DESC LIMIT 1',
+      ).get(refTable, refId) as
+        | { id: number; order_id: string; payable_amount: number; base_amount: number; status: string }
         | undefined
       if (!checkout) {
-        return res.status(404).json({ error: 'Checkout QRIS pending tidak ditemukan' })
+        return res.status(404).json({ error: 'Checkout QRIS tidak ditemukan' })
       }
 
       if (!velianpayReady()) {
@@ -299,7 +297,14 @@ router.post(
         })
       }
 
-      const r = approveTopupRef(refTable, refId, Number(checkout.payable_amount) || 0, {
+      const nominal = nominalLunasValid(
+        { ref_table: refTable, ref_id: refId, payable_amount: checkout.payable_amount, base_amount: checkout.base_amount },
+        d,
+      )
+      if (nominal === null) {
+        return res.status(400).json({ error: 'Nominal yang dilaporkan gateway di bawah harga dasar — perlu rekonsiliasi manual' })
+      }
+      const r = approveTopupRef(refTable, refId, nominal, {
         source: 'velianpay',
         from: 'velianpay-api-force-verify',
         subject: checkout.order_id,
@@ -309,7 +314,7 @@ router.post(
       }
 
       db.prepare(
-        "UPDATE velianpay_payment SET status = 'paid', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
+        "UPDATE velianpay_payment SET status = 'paid', paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
       ).run(checkout.id)
 
       return res.json({ verified: true, action: r.action, detail: r.detail })

@@ -70,7 +70,7 @@ router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response)
     })
 
     const topup = db.prepare('SELECT * FROM seavi_topup WHERE id = ?').get(refId)
-    res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS VelianPay, saldo masuk otomatis saat lunas' })
+    res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS PayGateMe, saldo masuk otomatis saat lunas' })
   } catch (error) {
     console.error('ARKX SV labs topup error:', error)
     res.status(500).json({ error: 'Internal server error' })

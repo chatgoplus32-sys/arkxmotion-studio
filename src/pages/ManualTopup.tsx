@@ -89,6 +89,15 @@ export default function ManualTopupPage() {
 
   useEffect(() => { load() }, [load])
 
+  // Auto-approve harus terlihat tanpa reload manual: selama ada pengajuan
+  // pending, muat ulang riwayat tiap 10 detik (pola halaman top-up lain).
+  const adaPending = requests.some((r) => r.status === 'pending')
+  useEffect(() => {
+    if (!adaPending) return
+    const timer = setInterval(() => { void load() }, 10000)
+    return () => clearInterval(timer)
+  }, [adaPending, load])
+
   const nominal = Math.round(Number(amount))
   const nominalValid = Number.isFinite(nominal) && nominal >= MANUAL_TOPUP_MIN && nominal <= MANUAL_TOPUP_MAX
 

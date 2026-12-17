@@ -4,7 +4,7 @@
  * MODE NOTIFIKASI SAJA (P0-11): watcher TIDAK PERNAH meng-approve
  * pembayaran dari email. Email yang cocok dengan baris pending hanya
  * dicatat di payment_verify_log (action `email_match_review`) + notifikasi
- * admin; approve tetap lewat jalur yang punya bukti kuat: poll API VelianPay
+ * admin; approve tetap lewat jalur yang punya bukti kuat: poll API PayGateMe
  * (tahu persis baris mana yang dibayar), /match-text admin, atau approve
  * admin manual.
  *
@@ -325,7 +325,7 @@ export function startPaymentEmailWatcher(): () => void {
     console.log('[payment-email] Nonaktif — isi PAYMENT_IMAP_* di .env untuk mengaktifkan pemantau email.')
     return () => {}
   }
-  console.log(`[payment-email] Aktif (mode notifikasi saja — email tidak pernah meng-approve; approve tetap manual/VelianPay) — memantau ${(process.env.PAYMENT_IMAP_USER || '').trim()} tiap ${POLL_MS / 60000} menit.`)
+  console.log(`[payment-email] Aktif (mode notifikasi saja — email tidak pernah meng-approve; approve tetap PayGateMe/manual) — memantau ${(process.env.PAYMENT_IMAP_USER || '').trim()} tiap ${POLL_MS / 60000} menit.`)
   const timer = setInterval(() => {
     checkPaymentEmailOnce().catch((e) => console.warn('[payment-email] Siklus gagal:', e))
   }, POLL_MS)
