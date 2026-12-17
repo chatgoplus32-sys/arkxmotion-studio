@@ -11,6 +11,7 @@ import db from '../db.js'
 import { decideCredential } from '../lib/providerRelay.js'
 import { noteChargeTicketJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
+import { biayaAkhirTaskMuller, settleMullerUsage } from '../lib/mullerSettle.js'
 import { userIdFromToken } from '../lib/appToken.js'
 import { alertGenerateBerhasil } from '../lib/alerts.js'
 
@@ -145,7 +146,17 @@ async function teruskan(
     } else {
       if (upstream.ok && data?.ok !== false && jobId) {
         if (usageId != null) noteChargeTicketJob('muller', usageId, jobId)
-        if (jalur === '/tasks') catatTaskMuller({ jobId, userId: appUserIdDariReq(req), model: String((init.body as any)?.model || '') })
+        if (jalur === '/tasks') {
+          catatTaskMuller({ jobId, userId: appUserIdDariReq(req), model: String((init.body as any)?.model || '') })
+          // cost jawaban order = jumlah yang ditahan/ditagih upstream. Bila
+          // beda dari potongan wallet (harga berubah di antara deduct dan
+          // order, tarif video acuan, changelog belum tercermin di /pricing),
+          // sesuaikan sekarang; settle estimate final menyusul saat selesai.
+          const costOrder = Number(data?.cost)
+          if (usageId != null && Number.isFinite(costOrder) && costOrder > 0) {
+            settleMullerUsage(usageId, costOrder)
+          }
+        }
       } else if ((!upstream.ok || data?.ok === false) && upstream.status < 500) {
         // Ditolak pasti sebelum job dibuat → lepas tiket & kembalikan saldo.
         if (usageId != null) {
@@ -160,9 +171,20 @@ async function teruskan(
       const stTask = String(data?.status ?? data?.data?.status ?? '').toLowerCase()
       if (upstream.ok && statusTaskMullerSelesai(stTask)) {
         // Semua halaman Muller (Image to Video, Motion, Edit Image, Lip Sync,
-        // Upscale) memantau lewat relay ini, jadi notifikasi cukup di sini.
+        // Upscale, Musik) memantau lewat relay ini, jadi notifikasi cukup di sini.
         const jid = decodeURIComponent(jalur.slice('/tasks/'.length))
-        notifMullerSelesai({ jobId: jid, userId: appUserIdDariReq(req), usageId })
+        // Polling tidak membawa tiket charge; usage ditemukan dari tiket job.
+        let usageTiket = usageId
+        if (usageTiket == null) {
+          try {
+            const rowTiket = db.prepare("SELECT usage_id FROM provider_charge_ticket WHERE provider = 'muller' AND last_job_id = ?").get(jid) as { usage_id: number } | undefined
+            usageTiket = rowTiket?.usage_id ?? null
+          } catch { /* settle/notif jalur lain tetap menangani */ }
+        }
+        // Harga estimate (±) & tarif video acuan: sesuaikan wallet member ke
+        // biaya akhir upstream sebelum notifikasi membaca harga usage.
+        settleMullerUsage(usageTiket, biayaAkhirTaskMuller(data))
+        notifMullerSelesai({ jobId: jid, userId: appUserIdDariReq(req), usageId: usageTiket })
       }
       if (['failed', 'error', 'cancelled', 'canceled', 'timeout'].includes(stTask)) {
         try {
@@ -193,13 +215,18 @@ router.get('/models', (req: Request, res: Response) => {
   void teruskan(req, res, '/models', { method: 'GET' })
 })
 
-/** Buat task (berbayar di akun Muller member). Body diteruskan apa adanya. */
+/** Buat task (berbayar di akun Muller member). */
 router.post('/tasks', (req: Request, res: Response) => {
-  const body = req.body && typeof req.body === 'object' ? req.body : {}
-  if (!body.model) {
+  const mentah = req.body && typeof req.body === 'object' ? req.body : {}
+  if (!mentah.model) {
     res.status(400).json({ ok: false, error: 'model wajib diisi' })
     return
   }
+  // Hasil generate member tidak boleh terkirim ke Telegram akun operator
+  // (bawaan upstream send_to_telegram=true). Halaman ARKX sudah mengirim
+  // false; relay memaksanya supaya jalur mana pun tidak bisa membocorkan
+  // hasil member ke Telegram yang tertaut ke kunci server.
+  const body = { ...mentah, send_to_telegram: false }
   // Idempotency-Key wajib di API Muller: pakai dari klien bila ada, kalau tidak
   // buat unik per request supaya kirim ulang tidak menagih dua kali.
   const idem = String((req.headers['idempotency-key'] as string | undefined) || req.headers['x-idempotency-key'] || crypto.randomUUID()).slice(0, 80)

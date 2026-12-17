@@ -98,6 +98,8 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
     // Admin memakai akun server tanpa potongan (sama seperti provider lain).
     const admin = isAdminUser(userId)
     let cost = 0
+    let estimate = false
+    let labelHarga = ''
     if (!admin && riset) {
       // Riset TikTok Shop: 300 Kredit per ambil data (video bisa >1 ambil —
       // halaman mengirim kelipatan 300 dari field cost jawaban upstream).
@@ -113,6 +115,11 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
       })
       if (!harga.ok) return res.status(400).json({ error: 'error' in harga ? harga.error : 'Harga model tidak terbaca' })
       cost = harga.price * units
+      // Harga estimate (±) hanya ditahan: kelebihan biaya akhir kembali ke
+      // wallet ini saat task selesai, kekurangan ditanggung operator
+      // (kebijakan owner 2026-12-18, lihat mullerSettle.ts).
+      estimate = harga.estimate
+      labelHarga = harga.label
     }
     ensureBalance(walletUserId)
     if (!admin) {
@@ -127,7 +134,7 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
     const insert = db.prepare(
       'INSERT INTO muller_usage (user_id, model, cost, units, batch_id, status) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(walletUserId, model, cost, units, String(req.body?.batch_id || ''), 'used')
-    res.json({ balance: ensureBalance(walletUserId), deducted: cost, usage_id: Number(insert.lastInsertRowid), admin })
+    res.json({ balance: ensureBalance(walletUserId), deducted: cost, usage_id: Number(insert.lastInsertRowid), admin, estimate, label: labelHarga })
   } catch (error) {
     console.error('ARKX Muller deduct error:', error)
     res.status(500).json({ error: 'Internal server error' })

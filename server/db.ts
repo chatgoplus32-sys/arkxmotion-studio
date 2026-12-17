@@ -871,10 +871,19 @@ db.exec(`
     units INTEGER NOT NULL DEFAULT 1,
     batch_id TEXT,
     status TEXT NOT NULL DEFAULT 'used' CHECK(status IN ('used', 'refunded')),
+    operator_shortfall INTEGER NOT NULL DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(id)
   )
 `)
+// Kekurangan settle estimate/r2v ditanggung operator (keputusan owner
+// 2026-12-18): dicatat di operator_shortfall, member tidak ditagih tambahan.
+// cost tetap jumlah yang benar-benar dibayar member (refund task gagal
+// mengembalikan cost penuh, jadi cost tidak boleh melebihi pembayaran member).
+const mullerUsageColumns = db.prepare('PRAGMA table_info(muller_usage)').all() as { name: string }[]
+if (!mullerUsageColumns.some((c) => c.name === 'operator_shortfall')) {
+  db.exec('ALTER TABLE muller_usage ADD COLUMN operator_shortfall INTEGER NOT NULL DEFAULT 0')
+}
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS dirghi_task_owner (

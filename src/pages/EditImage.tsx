@@ -22,7 +22,7 @@ import {
   UniverseAiJobFailed, UniverseAiSubmitError, formatUniverseAiRupiah, universeAiCatalogEntriesByKind,
 } from '@/lib/universeai'
 import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, type UniverseAiWallet } from '@/lib/universeaiWallet'
-import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerModeMeta, mullerModelMeta, mullerHargaMulai, mullerVariantPrice, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
+import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerModeMeta, mullerModelMeta, mullerHargaMulai, mullerVariantPrice, mullerEstimate, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
 import { normalizeImage } from '@/lib/roboneo'
 import { addBgLog, getLogs, addResult, removeResult, persistResultToR2, clearLogs as clearBgLogs, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
 import { startBackgroundPolling } from '@/lib/backgroundPolling'
@@ -273,7 +273,7 @@ export default function EditImagePage() {
   const filePickerRef = useRef<HTMLInputElement | null>(null)
 
   const editModels: ImageModelOption[] = provider === 'muller'
-    ? mullerCatalog.map((m) => ({ value: m.id, label: m.name || m.id, cr: mullerHargaMulai(m), apiModel: m.id }))
+    ? mullerCatalog.map((m) => ({ value: m.id, label: m.name || m.id, cr: mullerHargaMulai(m), apiModel: m.id, estimate: mullerEstimate(m) } as any))
     : ALL_MODELS[provider]
   const currentModel = editModels.find((m) => m.value === model) || editModels[0]
   // Semua model ARKX Nxbot kecuali jalur lama `nb:img` memakai endpoint premium
@@ -1112,7 +1112,7 @@ export default function EditImagePage() {
       usageId = potong.usage_id
       mullerChargeRef.current = usageId
       if (user?.role !== 'admin') {
-        addLog(`💰 Saldo ARKX Muller terpotong ${formatRp(potong.deducted)} ✓ sisa ${formatRp(potong.balance)}`, 'success')
+        addLog(`💰 Saldo ARKX Muller ${potong.estimate ? 'ditahan ±' : 'terpotong '}${formatRp(potong.deducted)}${potong.estimate ? ' (harga perkiraan — kelebihan biaya akhir dikembalikan otomatis, kekurangan ditanggung operator)' : ''} ✓ sisa ${formatRp(potong.balance)}`, 'success')
       } else {
         addLog('⚡ Admin mode — skip saldo', 'info')
       }
@@ -1612,7 +1612,7 @@ export default function EditImagePage() {
                               : provider === 'kie'
                                 ? `${m.label} — ${formatRp(kieImageModelCharge(kieWallet, (m as any).apiModel || ''))}/gambar`
                                 : provider === 'muller'
-                                  ? `${m.label} — mulai ${formatRp((m as any).cr)}/gambar (harga live Muller)`
+                                  ? `${m.label} — mulai ${(m as any).estimate ? '±' : ''}${formatRp((m as any).cr)}/gambar (harga live Muller${(m as any).estimate ? ', perkiraan — kelebihan dikembalikan, kekurangan ditanggung operator' : ''})`
                                   : provider === 'universeai'
                                   ? `${m.label} — mulai ${formatRp((m as any).cr)}/gambar`
                                   : `${m.label} — $${((m as any).cr / 1000).toFixed(3)}`,

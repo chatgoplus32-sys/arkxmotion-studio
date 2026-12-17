@@ -16,10 +16,12 @@ import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, 
 import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '@/lib/generationLog'
 import { addResult, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
 import { usePageActive } from '@/hooks/usePageActive'
+import MullerMusicSection from '@/pages/arkx-music/MullerMusicSection'
 
-// Menu khusus musik ARKX Studio (UniverseAI): Suno v6 Studio/Mini/Wild dan
-// Nonax Cover. Sengaja terpisah dari Music Generator (ARKX Nxbot) dan AI Music
-// Studio (ARKX PSbot) supaya rapi per provider.
+// Menu musik per provider dalam satu halaman: tab ARKX Studio (UniverseAI:
+// Suno v6 Studio/Mini/Wild dan Nonax Cover) dan tab ARKX Muller (Lyria,
+// harga per lagu dari katalog live Muller). Wallet tiap tab terpisah dan
+// dilabeli jelas supaya member tidak salah saldo.
 const UA_MODELS = universeAiCatalogEntriesByKind('audio')
 
 interface HistoryItem {
@@ -38,6 +40,7 @@ interface LogEntry {
 export default function ArkxMusicPage() {
   const addToast = useToastStore((s) => s.addToast)
   const { token: authToken, user } = useAuthStore()
+  const [providerTab, setProviderTab] = useState<'studio' | 'muller'>('studio')
 
   const [uaModel, setUaModel] = useState(UA_MODELS[0]?.value ?? '')
   const [prompt, setPrompt] = useState('')
@@ -214,10 +217,33 @@ export default function ArkxMusicPage() {
   return (
     <PageContent>
       <PageHeader
-        title="🎵 ARKX Studio Music"
-        desc="Buat lagu dengan Suno v6 (Studio/Mini/Wild) dan cover lagu dengan Nonax — bayar per generate pakai saldo Rupiah ARKX Studio, job gagal direfund otomatis."
+        title="🎵 ARKX Music"
+        desc="Buat lagu per provider: ARKX Studio (Suno v6 + Nonax Cover, saldo ARKX Studio) atau ARKX Muller (Lyria, harga live per lagu dari saldo Muller). Job gagal direfund otomatis."
       />
 
+      <div className="flex flex-wrap gap-2 mb-6" role="tablist" aria-label="Provider musik">
+        {([
+          { key: 'studio', label: '🎵 ARKX Studio (Suno)' },
+          { key: 'muller', label: '🎼 ARKX Muller (Lyria)' },
+        ] as const).map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={providerTab === t.key}
+            onClick={() => setProviderTab(t.key)}
+            className={`min-h-[40px] rounded-lg border px-4 text-sm font-semibold transition ${
+              providerTab === t.key
+                ? 'border-primary/40 bg-primary/10 text-primary'
+                : 'border-border text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {providerTab === 'muller' ? <MullerMusicSection /> : (<>
       <div className="flex flex-wrap gap-2 mb-6">
         {[
           '🎼 Lagu Lengkap + Vokal',
@@ -437,6 +463,7 @@ export default function ArkxMusicPage() {
           ))}
         </div>
       </Section>
+      </>)}
     </PageContent>
   )
 }

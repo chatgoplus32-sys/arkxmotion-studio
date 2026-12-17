@@ -154,12 +154,24 @@ const MULLER_FAMILY_RULES: Array<[RegExp, string, string]> = [
   [/lipsync|lip-sync/, 'lipsync', 'Lip Sync'],
   [/upscale|video-upscaler/, 'upscale', 'Upscale'],
   [/face-swap/, 'face-swap', 'Face Swap'],
+  // Musik (Lyria, kind=audio/per_song sejak 2026-12-14) — sebelum brand lain.
+  [/^lyria/, 'lyria', 'Lyria / Musik'],
   [/^kling/, 'kling', 'Kling'],
   [/^seedance/, 'seedance', 'Seedance'],
   [/^wan-/, 'wan', 'Wan'],
   [/^veo/, 'veo', 'Veo'],
   [/^minimax/, 'minimax', 'MiniMax'],
+  // Keluarga baru katalog Des 2026 (MAGI-2 16 Des; HappyHorse/Agnes/PixVerse/
+  // Genjutsu/Hailuo/LTX menyusul) — tanpa aturan ini semuanya jatuh ke Lainnya.
+  // ^magi di-anchor supaya tidak menangkap "imagine" (grok-imagine-*).
+  [/^magi/, 'magi', 'MAGI'],
+  [/^happyhorse/, 'happyhorse', 'HappyHorse'],
   [/^happywan/, 'happywan', 'HappyWan'],
+  [/^agnes/, 'agnes', 'Agnes'],
+  [/^pixverse/, 'pixverse', 'PixVerse'],
+  [/^genjutsu/, 'genjutsu', 'Genjutsu'],
+  [/^hailuo/, 'hailuo', 'Hailuo'],
+  [/^ltx/, 'ltx', 'LTX'],
   [/^grok/, 'grok', 'Grok'],
   [/^omni/, 'omni', 'Omni'],
   [/^muse/, 'muse', 'Muse'],
@@ -191,17 +203,21 @@ export function mullerFamilies(list: MullerModel[]): MullerFamily[] {
   return [...map.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
 }
 
-export type MullerKategori = 'gambar' | 'video' | 'motion' | 'lipsync' | 'upscale-foto' | 'upscale-video' | 'face-swap'
+export type MullerKategori = 'gambar' | 'video' | 'motion' | 'lipsync' | 'upscale-foto' | 'upscale-video' | 'face-swap' | 'musik'
 
 /**
  * Kategori penempatan fitur Muller di ARKX (sesuai situs & katalog resmi):
  * gambar → Edit Image, video → Image to Video, motion → Motion Control,
- * lipsync → menu Lip Sync, upscale-* → halaman upscale/edit masing-masing.
+ * lipsync → menu Lip Sync, upscale-* → halaman upscale/edit masing-masing,
+ * musik → seksi Lyria di halaman musik (hasil MP3, bukan video).
  */
 export function mullerKategori(m: MullerModel | null | undefined): MullerKategori {
   const id = String(m?.id || '').toLowerCase()
   const name = String(m?.name || m?.raw?.name || '').toLowerCase()
   const kind = String(m?.kind || m?.raw?.kind || '').toLowerCase()
+  // Musik dicek paling awal: kind=audio / billing=per_song (Lyria) dulu jatuh
+  // ke 'video' sehingga muncul di Image to Video dengan form yang salah.
+  if (kind === 'audio' || String(m?.raw?.billing || '') === 'per_song' || id.startsWith('lyria')) return 'musik'
   if (/lipsync|lip-sync|lip sync/.test(id) || /lipsync|lip-sync/.test(name)) return 'lipsync'
   if (id.includes('upscaler')) return 'upscale-video'
   if (kind === 'image' && id.startsWith('upscale')) return 'upscale-foto'
@@ -241,6 +257,20 @@ export function mullerHargaMulai(m: MullerModel | null | undefined): number {
   return best
 }
 
+/** Batas prompt API Muller (naik 5.000 → 20.000 sejak 2026-12-10; sebagian
+ *  model punya batas mesin lebih kecil dan ditolak upstream tanpa potongan). */
+export const MULLER_PROMPT_MAX = 20_000
+/** Batas lirik model musik Lyria (karakter). */
+export const MULLER_LYRICS_MAX = 3_500
+
+function variantCocok(v: any, duration?: number, resolution?: string): boolean {
+  if (v?.available === false) return false
+  if (duration != null && Number(v?.duration) !== Number(duration)) return false
+  // Resolusi katalog tidak konsisten kapitalnya ('1k' vs label '1K').
+  if (resolution && String(v?.resolution || '').toLowerCase() !== resolution.toLowerCase()) return false
+  return true
+}
+
 /** Harga variant yang cocok dengan mode/durasi/resolusi (0 bila tidak ada). */
 export function mullerVariantPrice(
   m: MullerModel | null | undefined,
@@ -254,14 +284,44 @@ export function mullerVariantPrice(
     if (!md || typeof md !== 'object') continue
     if (mode && String(md.mode) !== mode) continue
     for (const v of daftar(md.variants)) {
-      if ((v as any)?.available === false) continue
-      if (duration != null && Number((v as any)?.duration) !== Number(duration)) continue
-      if (resolution && String((v as any)?.resolution) !== resolution) continue
+      if (!variantCocok(v, duration, resolution)) continue
       const harga = Number((v as any)?.price)
       if (Number.isFinite(harga) && harga > 0 && (!best || harga < best)) best = harga
     }
   }
   return best
+}
+
+/**
+ * Jenis harga variant terpilih: 'estimate' berarti angka yang ditampilkan
+ * adalah perkiraan (±) — ditahan saat order lalu di-settle dari pemakaian
+ * nyata upstream (kelebihan kembali, kekurangan ditagih). UI wajib
+ * menampilkannya dengan ±, bukan sebagai harga pasti.
+ */
+export function mullerVariantPriceType(
+  m: MullerModel | null | undefined,
+  mode?: string,
+  duration?: number,
+  resolution?: string,
+): 'estimate' | 'fixed' | '' {
+  const raw = m?.raw || {}
+  for (const md of daftar(raw.modes)) {
+    if (!md || typeof md !== 'object') continue
+    if (mode && String(md.mode) !== mode) continue
+    for (const v of daftar(md.variants)) {
+      if (!variantCocok(v, duration, resolution)) continue
+      const t = String((v as any)?.price_type || '')
+      if (t === 'estimate' || t === 'fixed') return t
+    }
+  }
+  const modelType = String(raw.price_type || '')
+  return modelType === 'estimate' || modelType === 'fixed' ? modelType : ''
+}
+
+/** Model berharga perkiraan (untuk label ± di daftar model). */
+export function mullerEstimate(m: MullerModel | null | undefined): boolean {
+  if (String(m?.raw?.price_type || '') === 'estimate') return true
+  return mullerVariantPriceType(m) === 'estimate'
 }
 
 /** Pilihan durasi/resolusi untuk satu mode (dari variants katalog). */
@@ -322,8 +382,8 @@ export function mullerBiaya(data: any): { cost: number; refunded: number } {
 export function mullerOutputUrl(data: any): string {
   const d = data?.data ?? data
   const out = d?.output ?? d?.result ?? {}
-  const url = out?.url || out?.video_url || out?.image_url
-    || d?.output_url || d?.result_url || d?.video_url || d?.image_url || d?.url || ''
+  const url = out?.url || out?.video_url || out?.image_url || out?.audio_url
+    || d?.output_url || d?.result_url || d?.video_url || d?.image_url || d?.audio_url || d?.url || ''
   return /^https?:\/\//i.test(String(url)) ? String(url) : ''
 }
 
@@ -385,7 +445,7 @@ export async function mullerWallet(token: string): Promise<{ balance: number; se
 export async function mullerDeduct(
   token: string,
   input: { model: string; mode?: string; duration?: number; resolution?: string; mediaSeconds?: number },
-): Promise<{ usage_id: number; deducted: number; balance: number }> {
+): Promise<{ usage_id: number; deducted: number; balance: number; estimate?: boolean; label?: string }> {
   const res = await fetch('/api/muller/deduct', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -393,7 +453,7 @@ export async function mullerDeduct(
   })
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
-  return data as { usage_id: number; deducted: number; balance: number }
+  return data as { usage_id: number; deducted: number; balance: number; estimate?: boolean; label?: string }
 }
 
 /** Kembalikan tiket yang belum sempat jadi job. */
