@@ -14,6 +14,8 @@ import { persistResultToR2, addResult, startGenerationTask, removeActiveTask } f
 import { usePageActive } from '@/hooks/usePageActive'
 import { filterDuplicateImages } from '@/lib/imageSim'
 import { useRunninghubServerReady } from '@/lib/runninghubWallet'
+import { fetchKieWallet, chargeKieWallet, refundKieWallet, type KieWallet } from '@/lib/kieWallet'
+import { KIE_SEEDREAM_PRO_MODEL, kieImageModelCharge } from '@/lib/kieImage'
 
 interface HistoryItem {
   time: string
@@ -72,9 +74,10 @@ export default function TravelPhotoPage() {
   const [progress, setProgress] = useState(0)
   const [history, setHistory] = useState<HistoryItem[]>([])
   const [logs, setLogs] = useState<LogEntry[]>([])
-  const [provider, setProvider] = useState<'runninghub' | 'nexabot'>('nexabot')
+  const [provider, setProvider] = useState<'runninghub' | 'nexabot' | 'kie'>('kie')
   const { token: authToken, user } = useAuthStore()
   const [nbWallet, setNbWallet] = useState<NexabotWallet | null>(null)
+  const [kieWallet, setKieWallet] = useState<KieWallet | null>(null)
   const nbChargeRef = useRef<number | null>(null)
   const nbCoveredRef = useRef(false)
 
@@ -90,6 +93,14 @@ export default function TravelPhotoPage() {
     if (!authToken) { setNbWallet(null); return }
     fetchNexabotWallet(authToken).then((w) => { if (w) setNbWallet(w) }).catch(() => {})
   }, [authToken])
+
+  useEffect(() => {
+    if (!authToken) { setKieWallet(null); return }
+    fetchKieWallet(authToken).then((w) => { if (w) setKieWallet(w) }).catch(() => {})
+  }, [authToken])
+
+  // Tarif Seedream 5.0 Pro dari wallet Kie (default Rp 1.500/gambar).
+  const kieChargeNow = kieImageModelCharge(kieWallet, KIE_SEEDREAM_PRO_MODEL)
 
   /** Kredensial ARKX Nxbot untuk satu job gpt-image (mengikuti pola EditImage). */
   const buildNexabotAuth = async (): Promise<any> => {
@@ -175,13 +186,56 @@ export default function TravelPhotoPage() {
       addToast('⚠️ Masukkan nama lokasi tujuan!', 'warning')
       return
     }
-    if (provider === 'nexabot' && authToken && user?.role !== 'admin' && nbWallet && !nbFreeForModel && (nbWallet.balance < (nbWallet.price ?? NEXABOT_PRICE_FALLBACK))) {
+    // ── Keputusan jalur Kie SEBELUM charge apa pun ──
+    // Default fitur ini Seedream 5.0 Pro via Kie AI. Bila Kie belum siap
+    // (token pool server belum diisi admin, tidak ada API key Kie sendiri,
+    // atau saldo Kie kosong/kurang), generate ini dialihkan otomatis ke
+    // ARKX Nxbot supaya fitur tidak mati total — user diberi tahu lewat
+    // toast + log, dan pilihan provider ikut berpindah.
+    let effectiveProvider: 'runninghub' | 'nexabot' | 'kie' = provider
+    let kieRoute: 'own-key' | 'server' | null = null
+    let kieOwnKey = ''
+    let kieServerFallbackReady = false
+    let fallbackNote = ''
+    if (provider === 'kie') {
+      const [{ getEmixKieKey }, { decideKieSeedreamRoute, KIE_SEEDREAM_PRO_MODEL: seedreamModel, kieImageModelCharge: chargeFor }] = await Promise.all([
+        import('@/lib/emixKie'),
+        import('@/lib/kieImage'),
+      ])
+      kieOwnKey = getEmixKieKey('kie')
+      let wallet = kieWallet
+      if (authToken) {
+        const fresh = await fetchKieWallet(authToken).catch(() => null)
+        if (fresh) { wallet = fresh; setKieWallet(fresh) }
+      }
+      const decision = decideKieSeedreamRoute({
+        wallet,
+        hasOwnKey: !!kieOwnKey,
+        isAdmin: user?.role === 'admin',
+        charge: chargeFor(wallet, seedreamModel),
+      })
+      kieServerFallbackReady = !!wallet?.server_key?.available &&
+        (user?.role === 'admin' || (wallet?.balance ?? 0) >= chargeFor(wallet, seedreamModel))
+      if (decision.route === 'fallback-nexabot') {
+        effectiveProvider = 'nexabot'
+        setProvider('nexabot')
+        fallbackNote = `⚠️ Kie AI belum siap (${decision.reason}) — generate ini dialihkan otomatis ke ARKX Nxbot (Nano Banana Pro 2.1, ±Rp 150). Top up saldo Kie AI / isi token pool untuk memakai Seedream 5.0 Pro.`
+        addToast(fallbackNote, 'warning')
+      } else {
+        kieRoute = decision.route
+      }
+    }
+    if (effectiveProvider === 'nexabot' && authToken && user?.role !== 'admin' && nbWallet && !nbFreeForModel && (nbWallet.balance < (nbWallet.price ?? NEXABOT_PRICE_FALLBACK))) {
       addToast(`Saldo ARKX Nxbot tidak cukup (${formatRp(nbWallet.balance)}). Top up dulu di halaman ARKX Nxbot.`, 'error')
       return
     }
 
-    const isNb = provider === 'nexabot'
-    const modelLabel = isNb ? 'Travel Photo (ARKX Nxbot Nano Banana Pro 2.1)' : 'Qwen AI Travel Photo'
+    const isNb = effectiveProvider === 'nexabot'
+    const isKie = effectiveProvider === 'kie'
+    const modelLabel = isKie
+      ? 'Travel Photo (Seedream 5.0 Pro via Kie AI)'
+      : isNb ? 'Travel Photo (ARKX Nxbot Nano Banana Pro 2.1)' : 'Qwen AI Travel Photo'
+    const fullPrompt = `Keep the exact same person's face, identity, skin tone, hairstyle and outfit from the reference photo. Show this same person traveling in ${dest}, with natural pose and realistic cinematic travel photography, consistent lighting and proportions.${prompt.trim() ? ` Additional: ${prompt.trim()}` : ''}`
 
     setLoading(true)
     setError(null)
@@ -194,13 +248,65 @@ export default function TravelPhotoPage() {
       page: 'travel-photo',
       model: modelLabel,
       prompt: `${dest}${prompt.trim() ? ` · ${prompt.trim()}` : ''}`.slice(0, 500),
-      provider,
+      provider: effectiveProvider,
     })
-    addLog(`Mulai Travel Photo via ${isNb ? 'ARKX Nxbot Nano Banana Pro 2.1' : 'RunningHub'}: ${(characterFile.size / 1024).toFixed(0)}KB ${characterFile.name}`)
+    if (fallbackNote) addLog(fallbackNote, 'warn')
+    addLog(`Mulai Travel Photo via ${isKie ? 'Seedream 5.0 Pro via Kie AI' : isNb ? 'ARKX Nxbot Nano Banana Pro 2.1' : 'RunningHub'}: ${(characterFile.size / 1024).toFixed(0)}KB ${characterFile.name}`)
     addLog(`Destinasi: ${dest}`)
     if (prompt.trim()) addLog(`Prompt: ${prompt.trim().slice(0, 120)}`)
 
     try {
+      // ── Jalur Kie AI: Seedream 5.0 Pro image-to-image (default) ──
+      // quality basic (1K, 7 kredit upstream $0,035): cukup untuk foto
+      // travel dan margin tarif member Rp 1.500 tetap sehat; high (2K)
+      // menggandakan biaya upstream tanpa tarif member berbeda.
+      // aspectRatio halaman ini ('9:16'/'16:9'/'1:1'/'3:4'/'4:3'/'3:2'/'2:3')
+      // semuanya enum resmi Seedream, jadi diteruskan apa adanya.
+      if (isKie && kieRoute) {
+        const { generateKieSeedreamImage } = await import('@/lib/kieImage')
+        setTaskStatus('running')
+        const hasil = await generateKieSeedreamImage({
+          files: [characterFile],
+          prompt: fullPrompt,
+          aspectRatio,
+          quality: 'basic',
+          route: kieRoute,
+          ownKey: kieOwnKey,
+          serverFallbackReady: kieServerFallbackReady,
+          billing: authToken && user?.role !== 'admin'
+            ? {
+                charge: (model) => chargeKieWallet(authToken, model),
+                refund: (usageId) => refundKieWallet(authToken, { usage_id: usageId }),
+              }
+            : undefined,
+          onLog: (msg) => addLog(msg, 'info'),
+          onBalance: (balance) => setKieWallet((w) => (w ? { ...w, balance } : w)),
+        })
+        const tid = `travel-kie-${hasil.taskId.slice(0, 24)}`
+        setTaskId(hasil.taskId)
+        setResultUrl(hasil.url)
+        setResultImages([hasil.url])
+        setTaskStatus('success')
+        setProgress(100)
+        addLog('Selesai: 1 foto', 'success')
+        persistResultToR2(tid, hasil.url)
+        addResult({
+          id: tid,
+          url: hasil.url,
+          prompt: `${dest}${prompt.trim() ? ` · ${prompt.trim()}` : ''}`.slice(0, 500),
+          date: new Date().toISOString(),
+          page: 'travel-photo',
+          kind: 'image',
+          provider: 'kie',
+          model: modelLabel,
+        })
+        setHistory((prev) => [
+          { time: new Date().toLocaleTimeString('id-ID'), taskId: tid, status: '✅ Selesai', url: hasil.url },
+          ...prev,
+        ])
+        addToast('✅ Travel Photo selesai! (Seedream 5.0 Pro via Kie AI)', 'success')
+        return
+      }
       // ── Jalur ARKX Nxbot: Nano Banana Pro 2.1 (prompt + gambar referensi) ──
       if (isNb) {
         const { generateNexabotReferenceImage, runWithNexabotThrottleRetry } = await import('@/lib/nexabot')
@@ -215,7 +321,6 @@ export default function TravelPhotoPage() {
         }
         const auth = await buildNexabotAuth()
         const references = [await fileToDataUrl(characterFile)]
-        const fullPrompt = `Keep the exact same person's face, identity, skin tone, hairstyle and outfit from the reference photo. Show this same person traveling in ${dest}, with natural pose and realistic cinematic travel photography, consistent lighting and proportions.${prompt.trim() ? ` Additional: ${prompt.trim()}` : ''}`
         setTaskStatus('running')
         // Orchestrator 4 session untuk jalur kunci server (fallback otomatis).
         if (auth.master && nbChargeRef.current && authToken) {
@@ -374,7 +479,7 @@ export default function TravelPhotoPage() {
       ])
       addToast('✅ Travel Photo selesai!', 'success')
     } catch (e: any) {
-      if (provider === 'nexabot' && nbChargeRef.current && authToken) {
+      if (effectiveProvider === 'nexabot' && nbChargeRef.current && authToken) {
         const refundedBalance = await refundNexabotWallet(authToken, nbChargeRef.current)
         nbChargeRef.current = null
         if (refundedBalance != null) {
@@ -413,7 +518,7 @@ export default function TravelPhotoPage() {
     <PageContent>
       <PageHeader
         title="🌍 Qwen AI Travel Photography"
-        desc="Ubah 1 foto karakter menjadi berbagai foto perjalanan realistis di beragam destinasi via ARKX Nxbot Nano Banana Pro 2.1."
+        desc="Ubah 1 foto karakter menjadi foto perjalanan realistis di beragam destinasi via Seedream 5.0 Pro (Kie AI), atau ARKX Nxbot Nano Banana Pro 2.1."
       />
 
       {/* Feature badges */}
@@ -425,18 +530,29 @@ export default function TravelPhotoPage() {
 
       <div className="mb-4">
         <Label className="mb-2 block">Provider</Label>
-        <div className="flex gap-2 max-w-md">
+        <div className="flex gap-2 max-w-2xl flex-wrap">
           {/* Tombol RunningHub disembunyikan sementara: provider KOID. */}
+          <button
+            onClick={() => setProvider('kie')}
+            className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${provider === 'kie' ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}
+          >✨ Kie AI — Seedream 5.0 Pro ({formatRp(kieChargeNow)}/gambar)</button>
           <button
             onClick={() => setProvider('nexabot')}
             className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${provider === 'nexabot' ? 'bg-primary text-primary-foreground' : 'bg-surface-secondary text-muted-foreground hover:text-foreground'}`}
-          >🔮 ARKX Nxbot (Nano Banana)</button>
+          >🔮 ARKX Nxbot (Nano Banana, ±Rp 150)</button>
         </div>
       </div>
 
       {provider === 'runninghub' && !apiKey && !rhServerReady && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm">
           ⚠️ Provider RunningHub sudah tidak aktif — top up saldo Kie AI dulu (halaman <strong>Top Up Kie AI</strong>), atau tambahkan RunningHub API key di <strong>Providers</strong> untuk menggunakan fitur ini.
+        </div>
+      )}
+      {provider === 'kie' && (
+        <div className="mb-6 p-4 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-300 text-sm">
+          ✨ Mode Kie AI memakai <strong>Seedream 5.0 Pro</strong> (image-to-image, quality basic 1K) — tarif <strong>saldo Kie AI {formatRp(kieChargeNow)}/gambar</strong> (jauh di atas ARKX Nxbot ±Rp 150), atau gratis di ARKX bila memakai API key Kie AI sendiri.
+          {kieWallet && user?.role !== 'admin' ? <> Saldo Kie AI kamu: <strong>{formatRp(kieWallet.balance)}</strong>.</> : null}
+          {' '}Bila token pool Kie server belum tersedia dan saldo/API key Kie kosong, generate otomatis dialihkan ke ARKX Nxbot agar fitur tetap jalan.
         </div>
       )}
       {provider === 'nexabot' && (

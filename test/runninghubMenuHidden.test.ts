@@ -22,9 +22,11 @@ test('menu RunningHub-only disembunyikan dari sidebar, palette, command, dashboa
 })
 
 test('default provider menu campuran bukan RunningHub lagi', () => {
-  assert.ok(baca('src/pages/VirtualTryOn.tsx').includes("useState<TryOnProvider>('nexabot')"))
-  assert.ok(baca('src/pages/TravelPhoto.tsx').includes("useState<'runninghub' | 'nexabot'>('nexabot')"))
-  assert.ok(baca('src/pages/Upscaler.tsx').includes(">('nexabot')"))
+  // Sejak 2026-12-18 default Try-On/Travel/Upscaler = Kie AI Seedream 5.0
+  // Pro (permintaan owner), ARKX Nxbot tetap opsi/fallback.
+  assert.ok(baca('src/pages/VirtualTryOn.tsx').includes("useState<TryOnProvider>('kie')"))
+  assert.ok(baca('src/pages/TravelPhoto.tsx').includes("useState<'runninghub' | 'nexabot' | 'kie'>('kie')"))
+  assert.ok(baca('src/pages/Upscaler.tsx').includes(">('kie')"))
   assert.ok(!baca('src/pages/VirtualTryOn.tsx').includes("setProvider('runninghub')"))
   assert.ok(!baca('src/pages/TravelPhoto.tsx').includes("setProvider('runninghub')"))
   assert.ok(!baca('src/pages/EditImage.tsx').includes("label: 'RunningHub (Kontext)'"))

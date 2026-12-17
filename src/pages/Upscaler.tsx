@@ -18,6 +18,8 @@ import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotPr
 import { fetchRunninghubWallet, type RunninghubWallet } from '@/lib/runninghubWallet'
 import { formatRp } from '@/lib/payment'
 import { uploadBlobToCdn } from '@/lib/cdn'
+import { fetchKieWallet, chargeKieWallet, refundKieWallet, type KieWallet } from '@/lib/kieWallet'
+import { KIE_SEEDREAM_PRO_MODEL, kieImageModelCharge } from '@/lib/kieImage'
 
 const MAX_IMAGES = 50
 
@@ -111,8 +113,9 @@ export default function UpscalerPage() {
   const { keys, fetchMaintenance } = useProviderManager()
   const { token: authToken, user } = useAuthStore()
   const [nbWallet, setNbWallet] = useState<NexabotWallet | null>(null)
+  const [kieWallet, setKieWallet] = useState<KieWallet | null>(null)
 
-  const [provider, setProvider] = useState<'magnific' | 'leonardo' | 'runninghub' | 'nexabot'>('nexabot')
+  const [provider, setProvider] = useState<'magnific' | 'leonardo' | 'runninghub' | 'nexabot' | 'kie'>('kie')
   const [mode, setMode] = useState<'upscale' | 'enhance'>('upscale')
   const [rows, setRows] = useState<ImageRow[]>([])
   const [running, setRunning] = useState(false)
@@ -159,7 +162,9 @@ export default function UpscalerPage() {
   const nbFreeForModel = nexabotFreeForModel(nbWallet, 'gpt-image')
   const hasNexabotAuth = user?.role === 'admin' || hasNexabotKey || nexabotServerReady
   const canRun = rows.length > 0 && !running &&
-    ((provider === 'magnific' && !!magnificKey) || (provider === 'leonardo' && hasLeonardoKey) || (provider === 'runninghub' && (hasRunningHubKey || rhServerReady)) || (provider === 'nexabot' && hasNexabotAuth))
+    // Kie selalu boleh jalan: bila Kie belum siap, run dialihkan otomatis
+    // ke ARKX Nxbot (keputusan di handleRun, sebelum charge apa pun).
+    ((provider === 'magnific' && !!magnificKey) || (provider === 'leonardo' && hasLeonardoKey) || (provider === 'runninghub' && (hasRunningHubKey || rhServerReady)) || (provider === 'nexabot' && hasNexabotAuth) || provider === 'kie')
 
   const addLog = useCallback((msg: string, level: LogEntry['level'] = 'info') => {
     const time = new Date().toLocaleTimeString()
@@ -225,6 +230,14 @@ export default function UpscalerPage() {
   }, [authToken])
 
   useEffect(() => {
+    if (!authToken) { setKieWallet(null); return }
+    fetchKieWallet(authToken).then((w) => { if (w) setKieWallet(w) }).catch(() => {})
+  }, [authToken])
+
+  // Tarif Seedream 5.0 Pro dari wallet Kie (default Rp 1.500/gambar).
+  const kieChargeNow = kieImageModelCharge(kieWallet, KIE_SEEDREAM_PRO_MODEL)
+
+  useEffect(() => {
     if (!authToken) { setRhWallet(null); return }
     fetchRunninghubWallet(authToken).then((w) => { if (w) setRhWallet(w) }).catch(() => {})
   }, [authToken])
@@ -244,7 +257,48 @@ export default function UpscalerPage() {
 
   async function handleRun() {
     if (rows.length === 0 || running) return
-    if (provider === 'nexabot' && authToken && user?.role !== 'admin' && nbWallet && !nbFreeForModel && nbWallet.balance < (nbWallet.price ?? NEXABOT_PRICE_FALLBACK)) {
+    // ── Keputusan jalur Kie SEBELUM charge apa pun ──
+    // Default fitur ini Seedream 5.0 Pro via Kie AI. Bila Kie belum siap
+    // (token pool server belum diisi admin, tidak ada API key Kie sendiri,
+    // atau saldo Kie kosong/kurang untuk 1 gambar), seluruh run ini
+    // dialihkan otomatis ke ARKX Nxbot supaya fitur tidak mati total —
+    // user diberi tahu lewat toast + log, pilihan provider ikut berpindah.
+    // Saldo Kie yang cukup untuk sebagian gambar saja tetap jalan di Kie;
+    // gambar yang kehabisan saldo gagal per-baris dengan pesan jelas.
+    let effectiveProvider = provider
+    let kieRoute: 'own-key' | 'server' | null = null
+    let kieOwnKey = ''
+    let kieServerFallbackReady = false
+    let fallbackNote = ''
+    if (provider === 'kie') {
+      const [{ getEmixKieKey }, { decideKieSeedreamRoute, KIE_SEEDREAM_PRO_MODEL: seedreamModel, kieImageModelCharge: chargeFor }] = await Promise.all([
+        import('@/lib/emixKie'),
+        import('@/lib/kieImage'),
+      ])
+      kieOwnKey = getEmixKieKey('kie')
+      let wallet = kieWallet
+      if (authToken) {
+        const fresh = await fetchKieWallet(authToken).catch(() => null)
+        if (fresh) { wallet = fresh; setKieWallet(fresh) }
+      }
+      const decision = decideKieSeedreamRoute({
+        wallet,
+        hasOwnKey: !!kieOwnKey,
+        isAdmin: user?.role === 'admin',
+        charge: chargeFor(wallet, seedreamModel),
+      })
+      kieServerFallbackReady = !!wallet?.server_key?.available &&
+        (user?.role === 'admin' || (wallet?.balance ?? 0) >= chargeFor(wallet, seedreamModel))
+      if (decision.route === 'fallback-nexabot') {
+        effectiveProvider = 'nexabot'
+        setProvider('nexabot')
+        fallbackNote = `⚠️ Kie AI belum siap (${decision.reason}) — run ini dialihkan otomatis ke ARKX Nxbot (Nano Banana Pro 2.1, ±Rp 150/gambar). Top up saldo Kie AI / isi token pool untuk memakai Seedream 5.0 Pro.`
+        addToast(fallbackNote, 'warning')
+      } else {
+        kieRoute = decision.route
+      }
+    }
+    if (effectiveProvider === 'nexabot' && authToken && user?.role !== 'admin' && nbWallet && !nbFreeForModel && nbWallet.balance < (nbWallet.price ?? NEXABOT_PRICE_FALLBACK)) {
       addToast(`Saldo ARKX Nxbot tidak cukup (${formatRp(nbWallet.balance)}). Top up / ambil paket dulu sebelum generate gambar.`, 'error')
       return
     }
@@ -258,10 +312,11 @@ export default function UpscalerPage() {
     const runId = `upscale-${Date.now().toString(36)}`
     const trackId = startGenerationTask({
       page: 'upscaler',
-      model: `AI Upscaler · ${provider}`,
+      model: `AI Upscaler · ${effectiveProvider}`,
       prompt: `${rows.length} gambar · ${mode}`,
-      provider,
+      provider: effectiveProvider,
     })
+    if (fallbackNote) addLog(fallbackNote, 'warn')
 
     const Concurrency = 2
     const queue = rows.map((r, i) => ({ index: i, file: r.file }))
@@ -279,7 +334,7 @@ export default function UpscalerPage() {
         log('mulai...')
 
         let url: string
-        if (provider === 'magnific') {
+        if (effectiveProvider === 'magnific') {
           url = await runMagnificUpscale(item.file, mode, {
             scale_factor: magScale,
             engine: magEngine,
@@ -290,7 +345,7 @@ export default function UpscalerPage() {
             fractality: magFractality,
             prompt: magPrompt || undefined,
           }, (msg) => log(msg))
-        } else if (provider === 'runninghub') {
+        } else if (effectiveProvider === 'runninghub') {
           const rotation = await withTokenRotation<string>(
             'runninghub',
             async (token, keyInfo) => {
@@ -316,7 +371,7 @@ export default function UpscalerPage() {
           )
           if (!rotation.ok) throw new Error(rotation.error || 'RunningHub failed')
           url = rotation.result!
-        } else if (provider === 'nexabot') {
+        } else if (effectiveProvider === 'nexabot') {
           const { generateNexabotReferenceImage, runWithNexabotThrottleRetry, getNexabotApiKey, getNexabotCookies, compressForApi } = await import('@/lib/nexabot')
 
           // Satu tiket pemotongan saldo per gambar (member; admin bypass).
@@ -405,6 +460,45 @@ export default function UpscalerPage() {
             } catch { /* pakai URL hasil upstream */ }
             nbChargeTicket = null // hasil jadi — saldo resmi terpakai, jangan di-refund
           }
+        } else if (effectiveProvider === 'kie' && kieRoute) {
+          // Seedream 5.0 Pro via Kie AI — quality high (2K, 14 kredit
+          // upstream $0,07): upscaler memang mengejar resolusi/detil, dan
+          // basic (1K) bisa mengecilkan gambar besar. Tarif member tetap
+          // saldo Kie (default Rp 1.500/gambar) — margin lebih tipis dari
+          // basic, admin bisa menaikkan harga model di Harga Token & Wallet.
+          const { generateKieSeedreamImage, kieAspectFromGptAspect, kieAspectFromRatio } = await import('@/lib/kieImage')
+          const ratio = rows[item.index]?.ratio ?? 1
+          const aspectRatio = nbAspect === 'auto' ? kieAspectFromRatio(ratio) : kieAspectFromGptAspect(nbAspect)
+          const enhancePrompt = `Upscale and enhance this image: maximum sharpness and fine detail, remove noise and compression artifacts, refine textures, photorealistic and faithful to the original. Keep the exact subject, composition, colors, framing and aspect ratio — do not add, remove, or rearrange any object.${nbPrompt.trim() ? ` Additional: ${nbPrompt.trim()}` : ''}`
+          const hasil = await generateKieSeedreamImage({
+            files: [item.file],
+            prompt: enhancePrompt,
+            aspectRatio,
+            quality: 'high',
+            route: kieRoute,
+            ownKey: kieOwnKey,
+            serverFallbackReady: kieServerFallbackReady,
+            billing: authToken && user?.role !== 'admin'
+              ? {
+                  charge: (model) => chargeKieWallet(authToken, model),
+                  refund: (usageId) => refundKieWallet(authToken, { usage_id: usageId }),
+                }
+              : undefined,
+            onLog: (msg) => log(msg),
+            onBalance: (balance) => setKieWallet((w) => (w ? { ...w, balance } : w)),
+          })
+          taskTid = `kie-${hasil.taskId.slice(0, 24)}`
+          // Unggah byte hasil ke R2 untuk tautan permanen; fallback URL Kie.
+          url = hasil.url
+          try {
+            const dlRes = await fetch(hasil.url)
+            if (dlRes.ok) {
+              const blob = await dlRes.blob()
+              const up = await uploadBlobToCdn(blob, `kieimg-${taskTid}.png`)
+              if (up.ok && up.url) url = up.url
+              else log(`penyimpanan R2 gagal (${up.error}) — pakai URL hasil Kie AI`, 'warn')
+            }
+          } catch { /* pakai URL hasil Kie AI */ }
         } else {
           const rotation = await withTokenRotation<string>(
             'leonardo',
@@ -437,15 +531,15 @@ export default function UpscalerPage() {
           date: new Date().toISOString(),
           page: 'upscaler',
           kind: 'image',
-          provider,
-          model: provider === 'magnific' ? 'Magnific Upscale' : provider === 'leonardo' ? 'Aurora Upscale' : provider === 'nexabot' ? 'AI Enhance via Nano Banana Pro 2.1' : 'AI Photo Enhancer',
+          provider: effectiveProvider,
+          model: effectiveProvider === 'magnific' ? 'Magnific Upscale' : effectiveProvider === 'leonardo' ? 'Aurora Upscale' : effectiveProvider === 'nexabot' ? 'AI Enhance via Nano Banana Pro 2.1' : effectiveProvider === 'kie' ? 'AI Enhance via Seedream 5.0 Pro (Kie AI)' : 'AI Photo Enhancer',
         }, { notify: false })
 
         const newItem: GalleryItem = {
           id: Math.random().toString(36).slice(2),
           url,
           sourceName: item.file.name,
-          provider,
+          provider: effectiveProvider,
           mode,
           createdAt: new Date().toISOString(),
         }
@@ -460,7 +554,7 @@ export default function UpscalerPage() {
         completed++
         setProgress({ done: completed, total: rows.length })
         log(msg, 'error')
-        if (provider === 'nexabot' && nbChargeTicket && authToken) {
+        if (effectiveProvider === 'nexabot' && nbChargeTicket && authToken) {
           const refundedBalance = await refundNexabotWallet(authToken, nbChargeTicket).catch(() => null)
           nbChargeTicket = null
           if (refundedBalance != null) {
@@ -645,7 +739,7 @@ export default function UpscalerPage() {
         eyebrow="Generate"
         title="AI Upscaler &"
         highlight="Enhancer"
-        desc={`Magnific, Aurora Leonardo, atau AI Photo Enhancer via RunningHub. Bulk maksimum ${MAX_IMAGES} gambar sekaligus.`}
+        desc={`Seedream 5.0 Pro via Kie AI (default), atau AI Enhance via ARKX Nxbot Nano Banana Pro 2.1. Bulk maksimum ${MAX_IMAGES} gambar sekaligus.`}
       />
 
       <div className="flex flex-col gap-5">
@@ -661,8 +755,12 @@ export default function UpscalerPage() {
                   disabled={running}
                   options={[
                     // Opsi RunningHub disembunyikan sementara: provider KOID.
-                    { value: 'nexabot', label: 'AI Enhance via Nano Banana Pro 2.1 (ARKX Nxbot)' },
-                  ].filter(o => (SERVER_MANAGED_PROVIDERS as readonly string[]).includes(o.value))}
+                    // Kie bukan SERVER_MANAGED murni (member boleh API key
+                    // sendiri / saldo Kie), jadi ditambahkan eksplisit
+                    // seperti pola Edit Image.
+                    { value: 'kie', label: `AI Enhance via Seedream 5.0 Pro (Kie AI, ${formatRp(kieChargeNow)}/gambar)` },
+                    { value: 'nexabot', label: 'AI Enhance via Nano Banana Pro 2.1 (ARKX Nxbot, ±Rp 150/gambar)' },
+                  ].filter(o => ([...SERVER_MANAGED_PROVIDERS, 'kie'] as readonly string[]).includes(o.value))}
                 />
 
                 <MaintenanceBanner providerId={provider as any} />
@@ -789,6 +887,26 @@ export default function UpscalerPage() {
                     {nbWallet && user?.role !== 'admin' && (
                       <p className="text-[11px] text-muted-foreground">
                         Saldo ARKX Nxbot: <b>{formatRp(nbWallet.balance)}</b>{nbFreeForModel ? ' · generate ini dicakup paket (gratis)' : ` · ±${formatRp(nbWallet.price ?? NEXABOT_PRICE_FALLBACK)}/gambar`}
+                      </p>
+                    )}
+                  </>
+                )}
+
+                {/* Kie AI Seedream 5.0 Pro Settings */}
+                {provider === 'kie' && (
+                  <>
+                    <Label>Aspect output</Label>
+                    <Select value={String(nbAspect)} onChange={e => setNbAspect(e.target.value === 'auto' ? 'auto' : Number(e.target.value) as 1 | 2 | 5)} disabled={running}
+                      options={[{ value: 'auto', label: 'Auto (rasio Kie terdekat)' }, { value: '1', label: '1:1' }, { value: '2', label: '16:9' }, { value: '5', label: '9:16' }]} />
+                    <Label>Prompt tambahan (opsional)</Label>
+                    <Textarea rows={3} value={nbPrompt} onChange={e => setNbPrompt(e.target.value)} disabled={running}
+                      placeholder="Arahkan enhance, mis. 'keep skin texture natural, boost fabric detail'..." />
+                    <p className="text-[11px] text-muted-foreground">
+                      Seedream 5.0 Pro via Kie AI (quality high 2K) menghasilkan ulang gambar dengan detil lebih tajam. Tarif <b>saldo Kie AI {formatRp(kieChargeNow)}/gambar</b> (jauh di atas ARKX Nxbot ±Rp 150), atau gratis di ARKX bila memakai API key Kie AI sendiri. Bila token pool Kie server belum tersedia dan saldo/API key Kie kosong, run otomatis dialihkan ke ARKX Nxbot agar fitur tetap jalan.
+                    </p>
+                    {kieWallet && user?.role !== 'admin' && (
+                      <p className="text-[11px] text-muted-foreground">
+                        Saldo Kie AI: <b>{formatRp(kieWallet.balance)}</b> · {formatRp(kieChargeNow)}/gambar
                       </p>
                     )}
                   </>
