@@ -36,10 +36,16 @@ const POOL_SETTING = 'last_assigned_pool'
  * `/api/v1/image` (API key). Veo hanya jalur web. Video Omni lewat
  * `/api/v1/generate` (cookie) atau `/api/v1/api` (API key).
  */
-export function endpointForModel(model: string, authType: string): string {
+export function endpointForModel(model: string, authType: string, payload?: unknown): string {
   const m = String(model || '')
   const isApiKey = authType === 'api_key'
-  if (/^(nano_banana|gpt_image|mai_image)/i.test(m)) return isApiKey ? '/api/v1/image' : '/api/v1/generate'
+  if (/^(nano_banana|gpt_image|mai_image)/i.test(m)) {
+    if (isApiKey) return '/api/v1/image'
+    // Edit ber-referensi wajib lewat generator web; teks-ke-gambar lewat job.
+    const p = payload as any
+    const hasRefs = !!(p && ((Array.isArray(p.refs) && p.refs.length) || (Array.isArray(p.images) && p.images.length) || p.media))
+    return hasRefs ? '/api/generators/image' : '/api/v1/generate'
+  }
   if (/^veo/i.test(m)) return '/api/v1/veo'
   return isApiKey ? '/api/v1/api' : '/api/v1/generate'
 }
@@ -204,7 +210,7 @@ export async function routeNextJob(): Promise<boolean> {
       }
 
       markState(job.id, 'SUBMITTING')
-      const endpoint = endpointForModel(job.model, session.authenticationType)
+      const endpoint = endpointForModel(job.model, session.authenticationType, job.payload)
       const result = await adapter.submit({
         sessionId: session.id,
         model: job.model,

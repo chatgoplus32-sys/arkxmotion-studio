@@ -267,8 +267,10 @@ test('hasil sinkron (gambar) langsung disimpan dan job COMPLETED', async () => {
   respond = (url) => url.includes('cdn.example')
     ? new Response(Buffer.from('png-bytes'), { status: 200, headers: { 'Content-Type': 'image/png' } })
     : new Response('{"image":{"url":"https://cdn.example/img.png"}}', { status: 200 })
-  const { jobId } = queue.enqueue({ userId: 8, model: 'nano_banana_2', idempotencyKey: 'sync-img', payload: { prompt: 'x' } })
+  calls.length = 0
+  const { jobId } = queue.enqueue({ userId: 8, model: 'nano_banana_2', idempotencyKey: 'sync-img', payload: { prompt: 'x', refs: ['r'] } })
   assert.equal(await router.routeNextJob(), true)
+  assert.ok(calls[0].url.endsWith('/api/generators/image'), 'edit ber-referensi lewat generator web')
   const job = queue.getJob(jobId)!
   assert.equal(job.queueStatus, 'COMPLETED')
   assert.match(job.resultUrl, /^https:\/\/app\.test\.local\/api\/public\/r2-file\//)
