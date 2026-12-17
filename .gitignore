@@ -14,11 +14,14 @@ dist-ssr
 
 # Environment variables
 .env
+.env.*
+!.env.example
 .env.local
 .env.*.local
 
 # Database
 data/
+*.db
 server/*.db
 *.db-shm
 *.db-wal
