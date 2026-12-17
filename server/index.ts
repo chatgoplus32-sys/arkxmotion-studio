@@ -32,6 +32,7 @@ import cronRoutes from './routes/cron.js'
 import syncTokensRoutes from './routes/syncTokens.js'
 import nexabotRoutes from './routes/nexabot.js'
 import nexabotActivityRoutes from './routes/nexabotActivity.js'
+import telegramWebhookRoutes from './routes/telegramWebhook.js'
 import nexabotSessionsAdminRoutes from './routes/nexabotSessionsAdmin.js'
 import shortsRoutes from './routes/shorts.js'
 import animasiRoutes from './routes/animasi.js'
@@ -210,6 +211,7 @@ app.use('/api/membership', membershipRoutes)
 app.use('/api/license', licenseRoutes)
 app.use('/api/cron', cronRoutes)
 app.use('/api/sync-tokens', syncTokensRoutes)
+app.use('/api/telegram/webhook', telegramWebhookRoutes)
 app.use('/api/public/nexabot', nexabotRoutes)
 app.use('/api/shorts', shortsRoutes)
 app.use('/api/animasi', animasiRoutes)
