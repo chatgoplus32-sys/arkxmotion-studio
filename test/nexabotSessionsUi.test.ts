@@ -76,6 +76,12 @@ test('Upscaler memakai helper orchestrator untuk jalur kunci server', () => {
   assert.ok(source.includes('auth.master'))
 })
 
+test('Edit Image jalur referensi memakai orchestrator', () => {
+  const source = read('src/pages/EditImage.tsx')
+  assert.ok(source.includes('runNexabotReferenceEdit'))
+  assert.ok((source.match(/runOrchestratedNexabotJob/g) || []).length >= 2, 'T2I dan jalur referensi')
+})
+
 test('halaman member tidak merender ID session', () => {
   const source = read('src/pages/MyGenerationActivity.tsx')
   for (const forbidden of ['NEXABOT_SESSION', 'sessionId', 'session_id']) {

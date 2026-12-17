@@ -658,6 +658,29 @@ export default function EditImagePage() {
       }))
     }
     const promptEdit = lib.augmentNexabotImageEditPrompt(prompt.trim(), references.length)
+    // Orchestrator 4 session untuk jalur kunci server (fallback otomatis).
+    if (auth.master && nbChargeRef.current && authToken) {
+      const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
+      const url = await runOrchestratedNexabotJob({
+        token: authToken,
+        model: currentModel?.upstreamModel || 'nano_banana_2',
+        payload: {
+          prompt: promptEdit,
+          refs: references,
+          aspect: opts.aspect,
+          resolution: opts.resolution,
+          image_size: opts.imageSize,
+          use_unlimited: true,
+        },
+        chargeUsageId: nbChargeRef.current,
+        onEnqueued: (jobId) => {
+          nbChargeRef.current = null
+          addLog(`🧵 Masuk antrean server #${jobId}...`, 'info')
+        },
+        onProgress: (job) => addLog(`Antrean server: ${job.queueStatus}...`, 'debug'),
+      })
+      if (url) return { url }
+    }
     const route = lib.nexabotImageEditRoute(auth, references.length)
     const jalur = route === 'generators-image' ? 'generator web' : '/image sinkron'
     addLog(`[1/3] Edit Nano Banana Pro 2.1 (${references.length} referensi) via ${jalur}...`, 'info')
