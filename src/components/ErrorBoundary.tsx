@@ -43,7 +43,15 @@ export class ErrorBoundary extends Component<Props, State> {
   componentDidCatch(e: Error, info: any) {
     console.error('[ErrorBoundary]', e, info)
   }
-  componentDidMount() { sessionStorage.removeItem('arkx.chunk-reload') }
+  componentDidMount() {
+    // JANGAN hapus hitungan reload saat mount: itu me-reset batas 2x di
+    // setiap pemuatan halaman, sehingga chunk yang tetap gagal membuat
+    // halaman reload ?_cb= tanpa henti. Hapus hanya setelah halaman
+    // terbukti stabil 15 detik.
+    setTimeout(() => {
+      try { sessionStorage.removeItem('arkx.chunk-reload') } catch { /* abaikan */ }
+    }, 15_000)
+  }
   render() {
     if (this.state.hasError) {
       return (

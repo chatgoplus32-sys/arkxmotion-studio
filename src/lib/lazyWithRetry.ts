@@ -45,10 +45,22 @@ export function lazyWithRetry(
           return loader().catch(() => {
             // If retry also fails, trigger a full page reload with cache-bust
             if (attempt + 1 >= maxRetries) {
-              console.warn('[lazyWithRetry] All retries exhausted, forcing cache-bust reload')
-              const url = new URL(location.href)
-              url.searchParams.set('_cb', String(ts))
-              location.replace(url.toString())
+              // Guard sesi: cache-bust reload maksimal 1x per sesi tab.
+              // Tanpa guard, chunk yang tetap gagal membuat halaman
+              // reload ?_cb= tanpa henti setiap kali dimuat.
+              let already = false
+              try {
+                already = sessionStorage.getItem('arkx.lazy-reload') === '1'
+                if (!already) sessionStorage.setItem('arkx.lazy-reload', '1')
+              } catch { /* sessionStorage tidak tersedia: anggap belum */ }
+              if (already) {
+                console.warn('[lazyWithRetry] Cache-bust reload already tried this session, giving up.')
+              } else {
+                console.warn('[lazyWithRetry] All retries exhausted, forcing cache-bust reload')
+                const url = new URL(location.href)
+                url.searchParams.set('_cb', String(ts))
+                location.replace(url.toString())
+              }
             }
             throw error
           })
