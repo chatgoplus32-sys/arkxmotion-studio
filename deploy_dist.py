@@ -18,7 +18,7 @@ import time
 
 import paramiko
 
-from deploy_config import cfg, vps_config
+from deploy_config import cfg, verify_host_key, vps_config
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 LOCAL_DIST = os.path.join(ROOT, 'dist')
@@ -59,6 +59,7 @@ def deploy() -> None:
         conf['host'], port=conf['port'], username=conf['user'], password=conf['password'],
         timeout=60, allow_agent=False, look_for_keys=False, banner_timeout=60,
     )
+    verify_host_key(client)
     try:
         sftp = client.open_sftp()
         sftp.put(TAR_PATH, REMOTE_TAR)

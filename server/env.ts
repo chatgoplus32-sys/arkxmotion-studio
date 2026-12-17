@@ -30,6 +30,14 @@ import dns from 'node:dns'
 
 dotenv.config()
 
+// Fail-fast: tanpa JWT_SECRET, jalur refresh token memakai secret turunan
+// dari string kosong ('-refresh') yang diketahui publik. README/.env.example
+// sudah mengklaim server tidak start tanpa JWT_SECRET — tegakkan di sini,
+// sebelum modul lain membaca env. Test tidak memuat modul ini secara runtime.
+if (!process.env.JWT_SECRET?.trim()) {
+  throw new Error('JWT_SECRET env var is required — isi di .env (lihat .env.example)')
+}
+
 // IPv4 didahulukan untuk SEMUA koneksi keluar. VPS tidak punya IPv6 (kernel
 // menolak AF_INET6), sementara Cloudflare mengembalikan rekaman AAAA lebih dulu
 // — sejak Node 17 urutan default-nya 'verbatim', jadi Node menunggu koneksi
