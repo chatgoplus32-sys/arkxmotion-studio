@@ -4,8 +4,10 @@ import nodemailer from 'nodemailer'
  * Mailer untuk Vercel serverless — konfigurasi lewat env:
  *   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, MAIL_FROM, APP_URL
  *
- * Bila SMTP belum dikonfigurasi, email di-log ke console dan fungsi
- * mengembalikan { sent: false } — endpoint boleh menampilkan link langsung.
+ * Bila SMTP belum dikonfigurasi, fungsi mengembalikan { sent: false }.
+ * Isi email HANYA di-log di mode dev lokal (allowDevMailLink) — di produksi
+ * body bisa berisi link verifikasi/reset, jadi tidak boleh masuk log.
+ * Endpoint boleh menampilkan link langsung di mode dev.
  */
 export function isMailConfigured(): boolean {
   return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
@@ -19,8 +21,12 @@ export async function sendEmail(opts: {
 }): Promise<{ sent: boolean }> {
   if (!isMailConfigured()) {
     console.log(`[mailer] SMTP tidak dikonfigurasi — email TIDAK terkirim ke ${opts.to}`)
-    console.log(`[mailer] Subject: ${opts.subject}`)
-    console.log(`[mailer] Body:\n${opts.text}`)
+    if (allowDevMailLink()) {
+      console.log(`[mailer] Subject: ${opts.subject}`)
+      console.log(`[mailer] Body:\n${opts.text}`)
+    } else {
+      console.log('[mailer] Body tidak di-log di luar mode dev lokal (bisa berisi link verifikasi/reset).')
+    }
     return { sent: false }
   }
 

@@ -43,7 +43,8 @@ router.post('/', async (req: Request, res: Response) => {
   }
 
   try {
-    console.log('[velianpay-webhook] event diterima:', raw.toString('utf8').slice(0, 300))
+    // Jangan log payload mentah pembayaran; cukup ukuran body untuk jejak debug.
+    console.log(`[velianpay-webhook] event diterima (${raw.length} byte), memicu poll pembayaran`)
     const result = await pollVelianpayPayments()
     res.json({ ok: true, poll: result })
   } catch (error) {
