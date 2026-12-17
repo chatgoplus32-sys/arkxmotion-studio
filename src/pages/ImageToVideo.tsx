@@ -57,7 +57,7 @@ import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/se
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet, type PosbotWallet } from '@/lib/posbotWallet'
 import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet, type DirghiWallet } from '@/lib/dirghiWallet'
 import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, type UniverseAiWallet } from '@/lib/universeaiWallet'
-import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerFamily, mullerFamilies, deteksiDurasiMedia, mullerModes, mullerModeMeta, mullerModelMeta, mullerModeOptions, mullerHargaMulai, mullerVariantPrice, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
+import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerFamily, mullerFamilies, deteksiDurasiMedia, mullerModes, mullerModeMeta, mullerModelMeta, mullerModeOptions, mullerHargaMulai, mullerVariantPrice, mullerEstimate, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
 import { isServerKey } from '@/lib/providerServerKey'
 import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
@@ -553,7 +553,7 @@ export default function ImageToVideoPage() {
     if (provider === 'muller') {
       // Urut per keluarga lalu nama supaya daftar 30+ model tidak acak.
       return mullerCatalog
-        .map((m) => ({ value: m.id, label: m.name || m.id, cr: mullerHargaMulai(m), provider: 'muller' as ProviderId, apiModel: m.id, upstreamModel: undefined, family: mullerFamily(m).key, familyLabel: mullerFamily(m).label }))
+        .map((m) => ({ value: m.id, label: m.name || m.id, cr: mullerHargaMulai(m), provider: 'muller' as ProviderId, apiModel: m.id, upstreamModel: undefined, family: mullerFamily(m).key, familyLabel: mullerFamily(m).label, estimate: mullerEstimate(m) }))
         .sort((a, b) => a.familyLabel.localeCompare(b.familyLabel) || a.label.localeCompare(b.label))
     }
     const base = PROVIDER_MODELS[provider] || []
@@ -2266,7 +2266,7 @@ export default function ImageToVideoPage() {
         })
         mullerChargeRef.current = potong.usage_id
         if (user?.role !== 'admin') {
-          addLog(`[1/3] 💰 Saldo ARKX Muller terpotong ${formatRp(potong.deducted)} ✓ sisa ${formatRp(potong.balance)}`, 'success', 'muller')
+          addLog(`[1/3] 💰 Saldo ARKX Muller ${potong.estimate ? 'ditahan ±' : 'terpotong '}${formatRp(potong.deducted)}${potong.estimate ? ' (harga perkiraan — selisih biaya akhir dikembalikan/ditagih otomatis)' : ''} ✓ sisa ${formatRp(potong.balance)}`, 'success', 'muller')
         } else {
           addLog(`[1/3] ⚡ Admin mode — skip potongan saldo`, 'info', 'muller')
         }
@@ -4998,7 +4998,9 @@ export default function ImageToVideoPage() {
                         value: m.value,
                         label: provider === 'createpulse'
                           ? `${m.label} — Rp ${cpCost(m.apiModel).toLocaleString('id-ID')}`
-                          : provider === 'posbot' || provider === 'dirghi'
+                          : provider === 'muller'
+                            ? `${m.label} — mulai ${(m as any).estimate ? '±' : ''}Rp ${m.cr.toLocaleString('id-ID')}`
+                            : provider === 'posbot' || provider === 'dirghi'
                             ? `${m.label} — Rp ${m.cr.toLocaleString('id-ID')}`
                             : provider === 'runninghub'
                               ? `${m.label} — ${formatRp(rhModelPrice(rhPricing, m.apiModel === 'seedance2' ? 'submit-seedance2' : m.apiModel === 'seedance26' ? 'submit-seedance2.6' : 'submit-h3-i2v'))}/generate`

@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
-const { normalizeMullerModels, mullerModelMeta, mullerModes, mullerModeMeta, mullerKategori, mullerTersedia, mullerHargaMulai, mullerTaskId, mullerOutputUrl, mullerStatus } = await import('../src/lib/muller.js')
+const { normalizeMullerModels, mullerModelMeta, mullerModes, mullerModeMeta, mullerKategori, mullerTersedia, mullerHargaMulai, mullerVariantPrice, mullerVariantPriceType, mullerEstimate, mullerTaskId, mullerOutputUrl, mullerStatus } = await import('../src/lib/muller.js')
 const { mullerJobId } = await import('../server/lib/mullerJobId.js')
 
 test('normalisasi /models: array polos, dibungkus models/data, string, buang kosong', () => {
@@ -167,4 +167,53 @@ test('setiap model Muller punya tempat: keluarga unik + kategori halaman', async
   assert.ok(baca('../src/pages/LipSync.tsx').includes("mullerKategori(m) === 'lipsync'"), 'lipsync → Lip Sync')
   assert.ok(baca('../src/pages/UpscaleVideo.tsx').includes("mullerKategori(m) === 'upscale-video'"), 'upscale-video → Upscale Video')
   assert.equal(mullerKategori(model('kling-4-0', 'video')), 'video')
+})
+
+test('update Des 2026: Lyria musik, keluarga baru, estimate, resolusi 1K', async () => {
+  const { mullerFamily } = await import('../src/lib/muller.ts')
+  const model = (id: string, kind = '', extra: any = {}) => ({ id, kind, raw: { id, kind, ...extra } }) as any
+  // Lyria (kind=audio, per_song) tidak boleh masuk Image to Video.
+  assert.equal(mullerKategori(model('lyria-3-5-music-r6', 'audio', { billing: 'per_song' })), 'musik')
+  assert.equal(mullerKategori(model('lyria-clip-30s-r6', '', { billing: 'per_song' })), 'musik')
+  assert.equal(mullerFamily(model('lyria-3-5-music-r6')).key, 'lyria')
+  // Keluarga baru katalog live tidak jatuh ke Lainnya.
+  assert.equal(mullerFamily(model('magi-2')).key, 'magi')
+  assert.equal(mullerFamily(model('happyhorse-1-1')).key, 'happyhorse')
+  assert.equal(mullerFamily(model('agnes-video-2-5')).key, 'agnes')
+  assert.equal(mullerFamily(model('pixverse-v7-30s-v15')).key, 'pixverse')
+  assert.equal(mullerFamily(model('genjutsu-v16')).key, 'genjutsu')
+  assert.equal(mullerFamily(model('hailuo-2-3-pro-10s-v5')).key, 'hailuo')
+  assert.equal(mullerFamily(model('ltx-2-5-pro-10s-v5')).key, 'ltx')
+  // "imagine" bukan MAGI.
+  assert.equal(mullerFamily(model('grok-imagine-1-5-15s-v5')).key, 'grok')
+  assert.equal(mullerKategori(model('magi-2', 'video')), 'video')
+
+  // Harga estimate (±) terbaca dari variant/model; resolusi tidak peka kapital.
+  const nano = normalizeMullerModels([{
+    id: 'nano-banana-pro', kind: 'image', price_type: 'estimate',
+    modes: [{ mode: 'default', variants: [{ available: true, price: 875, resolution: '1k', price_type: 'estimate' }] }],
+  }])[0]
+  assert.equal(mullerVariantPrice(nano as any, 'default', undefined, '1K'), 875)
+  assert.equal(mullerVariantPriceType(nano as any, 'default', undefined, '1K'), 'estimate')
+  assert.equal(mullerEstimate(nano as any), true)
+  const v17 = normalizeMullerModels([{
+    id: 'gpt-image-2-v17', kind: 'image', price_type: 'fixed',
+    modes: [{ mode: 'default', variants: [{ available: true, price: 150, resolution: '1k', price_type: 'fixed' }] }],
+  }])[0]
+  assert.equal(mullerVariantPrice(v17 as any, 'default', undefined, '1K'), 150)
+  assert.equal(mullerEstimate(v17 as any), false)
+
+  // Hasil musik MP3 terbaca dari result_url/audio_url.
+  assert.equal(mullerOutputUrl({ result_url: 'https://cdn.x/lagu.mp3' }), 'https://cdn.x/lagu.mp3')
+  assert.equal(mullerOutputUrl({ output: { audio_url: 'https://cdn.x/lagu.mp3' } }), 'https://cdn.x/lagu.mp3')
+
+  // Penempatan musik + relay memaksa send_to_telegram=false.
+  const fs2 = await import('node:fs')
+  const baca = (rel: string) => fs2.readFileSync(new URL(rel, import.meta.url), 'utf8')
+  const musik = baca('../src/pages/arkx-music/MullerMusicSection.tsx')
+  assert.ok(musik.includes("mullerKategori(m) === 'musik'"), 'musik → seksi Lyria')
+  assert.ok(musik.includes('body.lyrics') && musik.includes('body.instrumental'), 'lyrics + instrumental dikirim')
+  assert.ok(baca('../src/pages/ArkxMusic.tsx').includes('MullerMusicSection'), 'tab Muller di halaman musik')
+  assert.ok(baca('../server/routes/publicMuller.ts').includes('send_to_telegram: false'), 'relay memaksa send_to_telegram false')
+  assert.ok(baca('../server/routes/publicMuller.ts').includes('settleMullerUsage'), 'relay settle biaya akhir')
 })

@@ -31,6 +31,7 @@ import { pollDirghiJob, pollNexabotJob, pollPosbotJob, pollUniverseAiJob, type P
 import { kieBodyCode, kiePoolCandidates, kiePoolTokenById, kieTaskTokenId } from './kiePool.js'
 import { kieTaskState } from './kieStatus.js'
 import { MuseApiError, museRequest } from './museAi.js'
+import { biayaAkhirTaskMuller, settleMullerUsage } from './mullerSettle.js'
 
 /** Umur minimum tiket sebelum diperiksa (2 jam = TTL tiket; generate normal sudah selesai). */
 export const STUCK_CHARGE_MAX_AGE_MS = (() => {
@@ -243,19 +244,30 @@ function dariStatusTeks(status: string): UpstreamJobStatus {
 
 /** Status task ARKX Muller lewat kunci operator. */
 export async function checkMullerTask(taskId: string, fetchImpl: typeof fetch = fetch): Promise<UpstreamJobStatus> {
+  return (await checkMullerTaskDetail(taskId, fetchImpl)).status
+}
+
+/** Status + biaya akhir task Muller (untuk settle estimate tiket macet). */
+export async function checkMullerTaskDetail(
+  taskId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ status: UpstreamJobStatus; biayaAkhir: number | null }> {
   const kunci = masterKey('muller')
-  if (!kunci) return 'unknown'
+  if (!kunci) return { status: 'unknown', biayaAkhir: null }
   try {
     const res = await fetchImpl(`${MULLER_BASE}/tasks/${encodeURIComponent(taskId)}`, {
       headers: { Authorization: `Bearer ${kunci}`, Accept: 'application/json' },
       signal: AbortSignal.timeout(30000),
     })
-    if (res.status === 404) return 'not-found'
-    if (!res.ok) return 'unknown'
+    if (res.status === 404) return { status: 'not-found', biayaAkhir: null }
+    if (!res.ok) return { status: 'unknown', biayaAkhir: null }
     const data: any = await res.json().catch(() => null)
-    return dariStatusTeks(String(data?.status ?? data?.data?.status ?? ''))
+    return {
+      status: dariStatusTeks(String(data?.status ?? data?.data?.status ?? '')),
+      biayaAkhir: biayaAkhirTaskMuller(data),
+    }
   } catch {
-    return 'unknown'
+    return { status: 'unknown', biayaAkhir: null }
   }
 }
 
@@ -387,13 +399,24 @@ export async function sweepStuckCharges(deps: SweepDeps = {}): Promise<SweepSumm
       continue
     }
 
+    let biayaAkhirMuller: number | null = null
     const status = c.provider === 'runninghub'
       ? await checkRh(c.lastJobId)
       : c.provider === 'seavi'
         ? await checkSeavi(c.lastJobId)
         : deps.checkJob
           ? await deps.checkJob(c.provider, c.lastJobId)
-          : await checkerBawaan(c.provider)(c.lastJobId)
+          : c.provider === 'muller'
+            ? await checkMullerTaskDetail(c.lastJobId, fetchImpl).then((d) => { biayaAkhirMuller = d.biayaAkhir; return d.status })
+            : await checkerBawaan(c.provider)(c.lastJobId)
+    // Task Muller selesai tapi tab member tertutup sebelum polling terakhir:
+    // rekonsiliasi selisih estimate/tarif acuan di sini (idempoten).
+    if (c.provider === 'muller' && status === 'completed' && biayaAkhirMuller != null) {
+      const hasilSettle = settleMullerUsage(c.usageId, biayaAkhirMuller)
+      if (hasilSettle.settled) {
+        console.log(`[stuck-charge] settle muller usage=${c.usageId} job=${c.lastJobId} diff=${hasilSettle.diff}`)
+      }
+    }
     if (status === 'failed' || status === 'not-found' || (batasKeras && status !== 'completed')) {
       const spec = c.provider === 'nexabot'
         ? { usageTable: 'nexabot_usage', balanceTable: 'nexabot_balance' }

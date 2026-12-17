@@ -114,7 +114,7 @@ const audioNav: NavItem[] = [
   { label: 'Music Generator', desc: 'Buat musik dari deskripsi teks', href: '/generate/music-generator', icon: <Music className="h-4 w-4" /> },
   { label: 'AI Music Studio', desc: 'Studio musik AI lengkap', href: '/generate/music-studio', icon: <ListMusic className="h-4 w-4" /> },
   { label: 'Suno Music', desc: 'Musik & lagu dengan Suno', href: '/generate/suno-music', icon: <AudioWaveform className="h-4 w-4" /> },
-  { label: 'ARKX Studio Music', desc: 'Musik orisinal ARKX Studio', href: '/generate/arkx-music', icon: <Headphones className="h-4 w-4" /> },
+  { label: 'ARKX Music', desc: 'Lagu Suno (ARKX Studio) & Lyria (ARKX Muller)', href: '/generate/arkx-music', icon: <Headphones className="h-4 w-4" /> },
 ]
 
 // Grup "ARKX PSbot AI" lama hanya berisi 1 item — dibubarkan. Kedua tool upscale
