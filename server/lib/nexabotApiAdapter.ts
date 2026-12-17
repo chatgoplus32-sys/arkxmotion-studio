@@ -26,6 +26,28 @@ function requireApiKeySession(sessionId: string): string {
   return key
 }
 
+/**
+ * Payload multipart yang bisa disimpan di antrean JSON: file dikirim sebagai
+ * data URL base64, lalu dibangun ulang menjadi FormData saat dispatch
+ * (dipakai voice clone yang butuh file audio).
+ */
+function multipartBody(payload: any): FormData | null {
+  const spec = payload?.multipart
+  if (!spec) return null
+  const form = new FormData()
+  for (const [key, value] of Object.entries(spec.fields || {})) form.append(key, String(value))
+  for (const file of spec.files || []) {
+    const match = String(file?.dataUrl || '').match(/^data:([^;]+);base64,(.*)$/)
+    if (!match) continue
+    form.append(
+      String(file.field),
+      new Blob([Buffer.from(match[2], 'base64')], { type: file.type || match[1] }),
+      String(file.filename || 'file'),
+    )
+  }
+  return form
+}
+
 export const apiAdapter: NexabotAdapter = {
   async authenticate(sessionId: string): Promise<void> {
     requireApiKeySession(sessionId)
@@ -38,16 +60,18 @@ export const apiAdapter: NexabotAdapter = {
     if (!credentialMayServe('api_key', endpoint)) {
       throw new NexabotAdapterError(`Endpoint ${endpoint} menolak API key`, { status: 0 })
     }
+    const form = multipartBody(input.payload)
     const response = await nexabotFetch(
       `${baseUrl()}${endpoint}`,
       {
         method: 'POST',
         headers: {
           ...nexabotAuthHeaders({ kind: 'api_key', secret: apiKey }, baseUrl()),
-          'Content-Type': 'application/json',
+          // FormData: boundary diatur fetch, jangan set Content-Type manual.
+          ...(form ? {} : { 'Content-Type': 'application/json' }),
           Accept: 'application/json',
         },
-        body: JSON.stringify({ ...(input.payload as object || {}), model: input.model }),
+        body: form ?? JSON.stringify({ ...(input.payload as object || {}), model: input.model }),
       },
       NEXABOT_ADAPTER_TIMEOUTS.submit,
     )

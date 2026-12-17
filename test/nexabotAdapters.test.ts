@@ -140,6 +140,29 @@ test('endpoint gambar sinkron mengembalikan resultUrl, bukan job id', async () =
   assert.ok(calls[0].url.endsWith('/api/generators/image'))
 })
 
+test('payload multipart (base64) dikirim sebagai FormData untuk voice clone', async () => {
+  calls.length = 0
+  nextResponse = { status: 200, body: '{"job_id":"up-voice"}' }
+  await apiAdapter.submit({
+    sessionId: SESSION_IDS[1],
+    model: 'tts',
+    chargeToken: 'u',
+    endpoint: '/api/v1/voice/clone',
+    payload: {
+      multipart: {
+        fields: { name: 'my-voice' },
+        files: [{ field: 'audio', filename: 'sampel.wav', type: 'audio/wav', dataUrl: `data:audio/wav;base64,${Buffer.from('wav-bytes').toString('base64')}` }],
+      },
+    },
+  })
+  const body = calls[0].init.body
+  assert.ok(body instanceof FormData, 'body harus FormData, bukan JSON')
+  assert.equal(calls[0].init.headers['Content-Type'], undefined, 'boundary diatur fetch, bukan manual')
+  assert.equal(calls[0].init.headers['x-api-key'], API_KEY)
+  assert.equal(body.get('name'), 'my-voice')
+  assert.equal((body.get('audio') as File).name, 'sampel.wav')
+})
+
 test('status job dibaca dari bentuk upstream bersarang (job.status & job.storage_url)', async () => {
   const { jobStatusFromBody } = await import('../server/lib/nexabotBrowserAdapter.js')
   const done = jobStatusFromBody(JSON.stringify({

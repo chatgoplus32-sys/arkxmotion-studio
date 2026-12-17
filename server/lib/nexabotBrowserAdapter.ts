@@ -28,7 +28,7 @@ function requireCookieSession(sessionId: string): string {
 /** Fetch ber-timeout dengan error terklasifikasi; tidak pernah me-log kredensial. */
 export async function nexabotFetch(
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string },
+  init: { method: string; headers: Record<string, string>; body?: string | FormData },
   timeoutMs: number,
 ): Promise<Response> {
   try {
