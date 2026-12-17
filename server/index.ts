@@ -118,6 +118,7 @@ import { startPaymentEmailWatcher } from './lib/paymentEmailWatcher.js'
 import paymentIngestRoutes from './routes/paymentIngest.js'
 import velianpayWebhookRoutes from './routes/velianpayWebhook.js'
 import { startVelianpayPoller } from './lib/velianpay.js'
+import { startPaygatemeLicensePoller } from './lib/paygateme.js'
 import affiliateRoutes from './routes/affiliate.js'
 import affiliateAutoRoutes from './routes/affiliateAuto.js'
 
@@ -148,7 +149,7 @@ const allowedOrigins = [
 // ke upstream, jadi tanpa batas siapa pun bisa membebani IP/bandwidth VPS.
 // Kunci IP memakai resolveArkxClientIp (entri XFF terakhir dari nginx lokal,
 // bukan entri pertama yang bisa dipalsukan). GET polling longgar, POST ketat.
-// Dikecualikan: webhook VelianPay (HMAC, pembayaran) dan aset watermark-engine.
+// Dikecualikan: webhook PayGateMe (HMAC, pembayaran; path legacy velianpay) dan aset watermark-engine.
 // Saklar darurat: PUBLIC_RATE_LIMIT=off.
 app.use('/api/public', (req, res, next) => {
   if (process.env.PUBLIC_RATE_LIMIT === 'off') return next()
@@ -195,7 +196,7 @@ app.use('/api/public/upload-catbox', publicUploadCatboxRoutes)
 // harus sebelum express.json() supaya body tidak dipotong parser.
 app.use('/api/public/markastools', markastoolsRoutes)
 
-// Webhook VelianPay (https://arkxmotion-studio.win/api/public/velianpay/webhook)
+// Webhook PayGateMe (https://arkxmotion-studio.win/api/public/velianpay/webhook — path legacy, isinya PayGateMe)
 // WAJIB sebelum express.json(): verifikasi HMAC butuh BODY MENTAH, jadi
 // express.raw menangkap Buffer utuh, bukan objek JSON yang sudah diparse.
 app.use('/api/public/velianpay/webhook', express.raw({ type: '*/*', limit: '256kb' }), velianpayWebhookRoutes)
@@ -238,7 +239,7 @@ app.use('/api/admin/topup', adminTopupRoutes)
 app.use('/api/payments', paymentsRoutes)
 // Companion Android (notifikasi bank/e-wallet → verifikasi otomatis QRIS).
 app.use('/api/payments/ingest', paymentIngestRoutes)
-// Webhook VelianPay di-mount di atas (sebelum express.json) supaya body mentah utuh.
+// Webhook PayGateMe di-mount di atas (sebelum express.json) supaya body mentah utuh.
 app.use('/api/tokens', tokenRoutes)
 app.use('/api/provider-topup', providerTopupRoutes)
 app.use('/api/createpulse', createpulseRoutes)
@@ -614,9 +615,14 @@ pulihkanShortsJobs()
 // Nonaktif (hanya mencetak catatan) kalau PAYMENT_IMAP_* belum diisi.
 startPaymentEmailWatcher()
 
-// Poller VelianPay: cek status payment pending tiap 2 menit (fallback bila
-// webhook belum/tidak sampai). Nonaktif bila VELIANPAY_ENABLED != 'true'.
+// Poller gateway utama PayGateMe (velianpay.ts): cek status payment pending
+// tiap 5 detik — jalur utama auto-approve. Nonaktif bila PAYGATEME_API_KEY
+// belum terpasang (VelianPay mati, tidak ada fallback gateway lain).
 startVelianpayPoller()
+
+// Rekonsiliasi lisensi channel PayGateMe sidecar: callback yang terlewat
+// tidak lagi menunggu user membuka halaman status lisensi.
+startPaygatemeLicensePoller()
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`[${isProd ? 'PROD' : 'DEV'}] Server running on http://0.0.0.0:${PORT}`)

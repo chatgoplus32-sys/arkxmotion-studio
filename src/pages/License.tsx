@@ -88,7 +88,7 @@ export default function LicensePage() {
   const paygatemeAvailable = !!status?.paygateme?.available
 
   // PayGateMe adalah channel utama lisensi begitu owner mengaktifkannya:
-  // jadikan pilihan awal (tetap bisa dipilih VelianPay secara eksplisit).
+  // jadikan pilihan awal (gateway utama PayGateMe tetap bisa dipilih eksplisit).
   useEffect(() => {
     if (paygatemeAvailable) setChannel('paygateme')
   }, [paygatemeAvailable])
@@ -403,7 +403,7 @@ export default function LicensePage() {
                       onClick={() => setChannel('paygateme')}
                       className={`rounded-lg border px-3 py-2 text-sm ${channel === 'paygateme' ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-400' : 'border-border bg-secondary/50 text-muted-foreground'}`}
                     >
-                      QRIS PayGateMe
+                      QRIS PayGateMe Merchant
                     </button>
                     <button
                       type="button"
@@ -411,13 +411,13 @@ export default function LicensePage() {
                       onClick={() => setChannel('velianpay')}
                       className={`rounded-lg border px-3 py-2 text-sm ${channel === 'velianpay' ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-400' : 'border-border bg-secondary/50 text-muted-foreground'}`}
                     >
-                      QRIS VelianPay
+                      QRIS PayGateMe Gateway
                     </button>
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-1">
                     {channel === 'paygateme'
                       ? 'QR dinamis dari merchant owner (GoPay/ShopeePay) — settlement terdeteksi realtime, lisensi aktif otomatis.'
-                      : 'Checkout QRIS VelianPay — settlement terdeteksi otomatis dari gateway.'}
+                      : 'Checkout QRIS PayGateMe gateway utama — settlement terdeteksi otomatis, lisensi aktif sendiri.'}
                   </p>
                 </div>
               )}

@@ -1,5 +1,5 @@
 /**
- * Pendaftaran baru → bayar QRIS VelianPay → akun langsung aktif TANPA admin.
+ * Pendaftaran baru → bayar QRIS PayGateMe → akun langsung aktif TANPA admin.
  *
  * Registrasi sengaja membuat `users.approved = 0` (gerbang login 403) plus
  * satu baris `membership_payments` pending. Begitu pembayaran terverifikasi,
@@ -7,10 +7,10 @@
  * terbuka dan fitur Pro langsung kepakai.
  *
  * Dua jalur verifikasi diuji di sini:
- *  1. poll API VelianPay (dipicu webhook / internal 2 menit) — status selalu
- *     dicek ke API VelianPay, body webhook tidak dipercaya;
+ *  1. poll API PayGateMe (dipicu webhook / internal 2 menit) — status selalu
+ *     dicek ke API PayGateMe, body webhook tidak dipercaya;
  *  2. pencocokan nominal `matchIncomingAmount` (email notifikasi bank /
- *     paste mutasi) — jalur fallback bila checkout VelianPay gagal.
+ *     paste mutasi) — jalur fallback bila checkout PayGateMe gagal.
  *
  * Kedua jalur memakai mesin yang sama: `handleRow` →
  * `approveMembershipPaymentRow`.
@@ -20,13 +20,13 @@ import assert from 'node:assert/strict'
 
 process.env.ARKXMOTION_DB_PATH = ':memory:'
 process.env.ALERT_WEBHOOK_URL = ''
-process.env.VELIANPAY_ENABLED = 'true'
-process.env.VELIANPAY_API_KEY = 'test-only'
+process.env.PAYGATEME_API_KEY = 'test-only'
+process.env.PAYGATEME_BASE_URL = 'https://payget.test'
 const { default: db } = await import('../server/db.js')
 const { pollVelianpayPayments } = await import('../server/lib/velianpay.js')
 const { matchIncomingAmount } = await import('../server/lib/qrisPayment.js')
 
-// API VelianPay selalu menjawab "lunas" — tes ini soal EFEK approve,
+// API PayGateMe selalu menjawab "lunas" — tes ini soal EFEK approve,
 // bukan soal parsing response provider.
 const originalFetch = globalThis.fetch
 globalThis.fetch = async () => Response.json({ success: true, data: { status: 'paid' } })
@@ -52,9 +52,9 @@ function seedRegistration(total: number, withVelianpay: boolean) {
   const payment = db.prepare('SELECT id FROM membership_payments WHERE user_id = ?').get(userId) as { id: number }
   if (withVelianpay) {
     db.prepare(
-      `INSERT INTO velianpay_payment (order_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount)
-       VALUES (?, 'membership_payments', ?, ?, ?, ?, ?)`,
-    ).run(`arkx_membership_${userId}`, payment.id, userId, FEE, uniqueCode, total)
+      `INSERT INTO velianpay_payment (order_id, payment_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount)
+       VALUES (?, ?, 'membership_payments', ?, ?, ?, ?, ?)`,
+    ).run(`arkx_membership_${userId}`, `pg-membership-${userId}`, payment.id, userId, FEE, uniqueCode, total)
   }
   return { userId, paymentId: payment.id }
 }
@@ -85,7 +85,7 @@ test('sebelum bayar: akun tetap terkunci (approved=0)', () => {
   assert.equal(u.plan, 'free')
 })
 
-test('poll VelianPay mengaktifkan akun registrasi tanpa sentuh admin', async () => {
+test('poll PayGateMe mengaktifkan akun registrasi tanpa sentuh admin', async () => {
   const { userId, paymentId } = seedRegistration(250412, true)
 
   const r = await pollVelianpayPayments()

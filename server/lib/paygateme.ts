@@ -19,6 +19,7 @@
  * dari env — tidak ada konfigurasi gateway existing yang diubah ke sini.
  */
 import db from '../db.js'
+import { approveLicensePaymentRow } from './license.js'
 
 const setting = (key: string): string => {
   try {
@@ -79,7 +80,7 @@ export interface PaygatemeAvailability {
 /**
  * PayGateMe tersedia HANYA bila owner mengaktifkan (app_settings) DAN salah
  * satu dari: sidecar terkonfigurasi (URL env) atau QRIS statis tersimpan.
- * Tanpa itu channel tidak pernah dipilih — default tetap VelianPay existing.
+ * Tanpa itu channel merchant tidak pernah dipilih — lisensi jatuh ke PayGateMe gateway utama (channel internal 'VELIANPAY'), bukan VelianPay yang sudah mati.
  */
 export function paygatemeAvailability(): PaygatemeAvailability {
   const sidecarConfigured = !!paygatemeSidecarUrl()
@@ -149,4 +150,75 @@ export async function getSidecarPayment(id: string): Promise<SidecarPayment | nu
     status: String(json.status || ''),
     expiresAt: json.expiresAt ? String(json.expiresAt) : undefined,
   }
+}
+
+// ── Rekonsiliasi latar sidecar ─────────────────────────────────────────────
+// Callback sidecar bisa terlewat (server restart, jaringan, secret belum
+// terpasang saat pembayaran lunas). Sebelumnya satu-satunya rekonsiliasi
+// adalah saat user membuka GET /api/license/status — lisensi yang sudah
+// dibayar bisa menggantung berhari-hari bila user tidak membuka halaman
+// itu. Poller ini memeriksa baris lisensi PAYGATEME pending langsung ke
+// sidecar dan mengaktifkan yang sudah lunas, tanpa menunggu user.
+
+export interface PaygatemeLicensePollResult {
+  checked: number
+  approved: number
+}
+
+let licensePollBerjalan = false
+
+export async function pollPaygatemeLicensePayments(): Promise<PaygatemeLicensePollResult> {
+  const result: PaygatemeLicensePollResult = { checked: 0, approved: 0 }
+  if (!paygatemeSidecarUrl() || licensePollBerjalan) return result
+  licensePollBerjalan = true
+  try {
+    const rows = db.prepare(
+      `SELECT id, pay_ref, amount_total FROM license_payments
+        WHERE status = 'pending' AND channel = 'PAYGATEME'
+          AND COALESCE(pay_ref, '') <> ''
+          AND created_at >= datetime('now', '-7 days')
+        ORDER BY id ASC LIMIT 25`,
+    ).all() as Array<{ id: number; pay_ref: string; amount_total: number | null }>
+    for (const row of rows) {
+      result.checked++
+      try {
+        const sidecar = await getSidecarPayment(row.pay_ref)
+        if (!sidecar || String(sidecar.status || '').trim().toLowerCase() !== 'paid') continue
+        // Nominal sidecar wajib sama dengan tagihan baris — status paid
+        // untuk nominal lain tidak boleh mengaktifkan lisensi ini.
+        if (row.amount_total && Math.round(sidecar.uniqueAmount) !== Math.round(row.amount_total)) {
+          console.warn(
+            `[paygateme] lisensi #${row.id} paid di sidecar tapi nominal ${sidecar.uniqueAmount} != tagihan ${row.amount_total} — tidak di-approve`,
+          )
+          continue
+        }
+        const r = approveLicensePaymentRow(row.id, 'paygateme', row.amount_total || sidecar.uniqueAmount || undefined)
+        if (r.ok) result.approved++
+      } catch (e) {
+        console.warn(`[paygateme] rekonsiliasi lisensi #${row.id} gagal (diulang siklus berikutnya):`, e)
+      }
+    }
+    return result
+  } finally {
+    licensePollBerjalan = false
+  }
+}
+
+/** Poller rekonsiliasi lisensi sidecar — dipanggil dari server/index.ts. */
+export function startPaygatemeLicensePoller(): () => void {
+  if (!paygatemeSidecarUrl()) {
+    console.log('[paygateme] Poller rekonsiliasi lisensi nonaktif — PAYGATEME_SIDECAR_URL belum diatur.')
+    return () => {}
+  }
+  const intervalMs = Math.max(5_000, Number(process.env.PAYGATEME_LICENSE_POLL_MS) || 15_000)
+  console.log(`[paygateme] Poller rekonsiliasi lisensi aktif — cek pembayaran sidecar pending tiap ${Math.round(intervalMs / 1000)} detik.`)
+  const timer = setInterval(() => {
+    pollPaygatemeLicensePayments().catch((e) => console.warn('[paygateme] poll lisensi gagal:', e))
+  }, intervalMs)
+  timer.unref?.()
+  const first = setTimeout(() => {
+    pollPaygatemeLicensePayments().catch((e) => console.warn('[paygateme] poll lisensi awal gagal:', e))
+  }, 5_000)
+  first.unref?.()
+  return () => { clearInterval(timer); clearTimeout(first) }
 }

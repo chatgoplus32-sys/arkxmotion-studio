@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { PageHeader, PageContent } from '@/components/layout'
 import { Section, Button, Badge, Input, Label } from '@/components/ui'
-import { VelianpayCheckoutButton } from '@/components/QrisPayment'
+import { VelianpayCheckoutButton, QrisPanel } from '@/components/QrisPayment'
 import { useAuthStore } from '@/stores/authStore'
-import { formatRp } from '@/lib/payment'
+import { formatRp, recreateVelianpayQris } from '@/lib/payment'
 import { Wallet, Loader2, RefreshCw } from 'lucide-react'
 
 interface TopupRow { id: number; amount: number; amount_total?: number; status: string; created_at: string }
@@ -19,6 +19,8 @@ export default function MullerTopupPage() {
   const [amount, setAmount] = useState('')
   const [topups, setTopups] = useState<TopupRow[]>([])
   const [checkout, setCheckout] = useState<Checkout | null>(null)
+  const [submitted, setSubmitted] = useState<{ id: number; amount_total?: number; amount: number } | null>(null)
+  const [qrRetrying, setQrRetrying] = useState(false)
   const [sukses, setSukses] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -46,10 +48,21 @@ export default function MullerTopupPage() {
   }, [topups, checkout])
 
   useEffect(() => {
-    if (!checkout) return
-    const t = setInterval(() => { void muat() }, 15000)
+    if (!checkout && !submitted) return
+    const t = setInterval(() => { void muat() }, 10000)
     return () => clearInterval(t)
-  }, [checkout, muat])
+  }, [checkout, submitted, muat])
+
+  // Checkout pertama gagal dibuat: siapkan ulang QRIS untuk pengajuan yang
+  // sama (tanpa baris baru), pola halaman top-up lain.
+  const cobaLagiQr = async () => {
+    if (!token || !submitted || qrRetrying) return
+    setQrRetrying(true)
+    try {
+      const bp = await recreateVelianpayQris(token, 'muller_topup', submitted.id)
+      if (bp) setCheckout({ ...bp, topupId: submitted.id })
+    } finally { setQrRetrying(false) }
+  }
 
   const ajukan = async () => {
     if (!token || busy) return
@@ -64,6 +77,7 @@ export default function MullerTopupPage() {
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
+      setSubmitted(data?.topup ? { id: data.topup.id, amount_total: data.topup.amount_total, amount: data.topup.amount } : null)
       setCheckout(data?.velianpay ? { ...data.velianpay, topupId: data?.topup?.id } : null)
       setAmount('')
       await muat()
@@ -103,12 +117,16 @@ export default function MullerTopupPage() {
               </div>
             </Section>
           )}
-          {checkout && (
+          {checkout ? (
             <Section title="Pembayaran" icon={<Wallet className="h-4 w-4" />}>
               <VelianpayCheckoutButton url={checkout.checkout_url} payable={checkout.payable_amount} image={checkout.qris_image} />
-              <p className="text-[11px] text-muted-foreground">Saldo masuk otomatis setelah pembayaran terverifikasi (cek tiap 15 detik).</p>
+              <p className="text-[11px] text-muted-foreground">Saldo masuk otomatis setelah pembayaran terverifikasi (cek tiap 10 detik).</p>
             </Section>
-          )}
+          ) : submitted ? (
+            <Section title="Pembayaran" icon={<Wallet className="h-4 w-4" />}>
+              <QrisPanel exactAmount={submitted.amount_total || submitted.amount} onRetry={() => void cobaLagiQr()} retrying={qrRetrying} />
+            </Section>
+          ) : null}
         </div>
 
         <div className="lg:col-span-7">

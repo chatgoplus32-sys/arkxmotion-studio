@@ -48,7 +48,7 @@ router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response)
       description: `Top up MuseAI — user #${userId}`,
     })
     const topup = db.prepare('SELECT * FROM muse_topup WHERE id = ?').get(refId)
-    res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS VelianPay, saldo otomatis masuk' })
+    res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS PayGateMe, saldo otomatis masuk' })
   } catch (error) {
     console.error('Muse topup error:', error)
     res.status(500).json({ error: 'Internal server error' })

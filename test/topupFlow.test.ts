@@ -27,21 +27,25 @@ for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: 
 process.env.ARKXMOTION_DB_PATH = DB_PATH
 const JWT_SECRET = 'test-secret-topup-flow'
 process.env.JWT_SECRET = JWT_SECRET
-process.env.VELIANPAY_ENABLED = 'true'
-process.env.VELIANPAY_API_KEY = 'test-key'
+process.env.PAYGATEME_API_KEY = 'test-only'
+process.env.PAYGATEME_BASE_URL = 'https://payget.test'
 
 const db = (await import('../server/db.js')).default as any
 const runninghubWalletRoutes = (await import('../server/routes/runninghubWallet.js')).default
 const providerTopupRoutes = (await import('../server/routes/providerTopup.js')).default
 const paymentsRoutes = (await import('../server/routes/payments.js')).default
 
-// VelianPay selalu menjawab "lunas" untuk panggilan API-nya; panggilan HTTP
-// ke server lokal sendiri tetap diteruskan ke fetch asli.
+// PayGateMe palsu: create mengembalikan payment + pay_amount berkode,
+// status selalu "lunas"; panggilan HTTP ke server lokal diteruskan asli.
 const originalFetch = globalThis.fetch
 globalThis.fetch = (async (input: any, init?: any) => {
   const url = String(typeof input === 'string' ? input : input?.url || '')
   if (url.startsWith('http://127.0.0.1')) return originalFetch(input, init)
-  return Response.json({ success: true, data: { status: 'paid' } })
+  if (init?.method === 'POST') {
+    const body = JSON.parse(String(init.body || '{}'))
+    return Response.json({ data: { id: 'pg-topupflow', pay_amount: Number(body.amount || 0) + 137, qris: '000201010212' } })
+  }
+  return Response.json({ data: { status: 'paid' } })
 }) as typeof fetch
 
 const userToken = (id: number) =>

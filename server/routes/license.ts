@@ -6,7 +6,7 @@
  *  - GET  /status            login: klasifikasi + pembayaran terakhir + checkout
  *  - POST /payment           login MONTHLY_LICENSE: ajukan pembayaran Rp75rb
  *                            (nominal DIKUNCI server ala membership.ts;
- *                            checkout VelianPay ref_table='license_payments',
+ *                            checkout PayGateMe ref_table='license_payments',
  *                            aktivasi otomatis oleh poller existing)
  *  - GET  /admin/payments    admin: antrean + riwayat pembayaran lisensi
  *  - POST /admin/payments/:id/approve   admin: approve manual (rekonsiliasi)
@@ -176,17 +176,35 @@ async function createLicensePaymentForUser(user: LicenseUserLite, requestedRaw: 
     const pending = db.prepare("SELECT id FROM license_payments WHERE user_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1").get(user.id) as { id: number } | undefined
     if (pending) {
       const row = db.prepare('SELECT * FROM license_payments WHERE id = ?').get(pending.id) as LicensePaymentRow
+      // Channel gateway utama: checkout yang gagal dibuat/expired tidak
+      // boleh membuat pendaftar stuck tanpa QR (halaman status tanpa login
+      // tidak punya tombol recreate ber-auth). Buat checkout baru untuk
+      // pengajuan yang sama; createVelianpayPayment memakai ulang checkout
+      // pending yang masih bisa dibayar.
+      if ((row.channel || 'VELIANPAY') === 'VELIANPAY') {
+        const velianpay = await createVelianpayPayment({
+          refTable: 'license_payments',
+          refId: row.id,
+          userId: user.id,
+          baseAmount: row.amount,
+          description: `Lisensi Bulanan — ${user.email}`,
+        })
+        const segar = db.prepare('SELECT * FROM license_payments WHERE id = ?').get(pending.id) as LicensePaymentRow
+        return { kind: 'created', channel: 'VELIANPAY', velianpay, payment: segar }
+      }
       return { kind: 'pending', payment: row }
     }
 
     const amount = getLicenseFee()
     const proofNote = String(proofNoteRaw || '').slice(0, 500)
 
-    // Pemilihan channel: body.channel eksplisit ('velianpay'|'paygateme')
-    // menang; tanpa pilihan, PayGateMe dipakai begitu owner mengaktifkannya,
-    // kalau tidak perilakunya persis channel VelianPay existing. Channel
-    // eksplisit yang belum terkonfigurasi ditolak terang-terangan — tidak
-    // pernah diam-diam membelokkan pembayaran ke rel lain.
+    // Pemilihan channel: body.channel eksplisit menang; tanpa pilihan,
+    // channel merchant PayGateMe (sidecar/native) dipakai begitu owner
+    // mengaktifkannya, kalau tidak lisensi tetap bisa dibayar lewat
+    // PayGateMe gateway utama (nilai channel internal legacy 'VELIANPAY' —
+    // VelianPay-nya sendiri sudah mati, checkout-nya murni PayGateMe).
+    // Channel eksplisit yang belum terkonfigurasi ditolak terang-terangan —
+    // tidak pernah diam-diam membelokkan pembayaran ke rel lain.
     const requested = String(requestedRaw || '').trim().toLowerCase()
     const pgm = paygatemeAvailability()
     let channel: 'VELIANPAY' | 'PAYGATEME'
@@ -195,7 +213,7 @@ async function createLicensePaymentForUser(user: LicenseUserLite, requestedRaw: 
         return { kind: 'error', status: 400, error: 'PayGateMe belum dikonfigurasi (aktifkan di Admin → Lisensi Member Baru / jalankan sidecar).' }
       }
       channel = 'PAYGATEME'
-    } else if (requested === 'velianpay') {
+    } else if (requested === 'velianpay' || requested === 'gateway') {
       channel = 'VELIANPAY'
     } else if (requested === '') {
       channel = pgm.available ? 'PAYGATEME' : 'VELIANPAY'
@@ -258,7 +276,7 @@ async function createLicensePaymentForUser(user: LicenseUserLite, requestedRaw: 
 
     db.prepare("INSERT INTO notifications (title, message, type, target) VALUES (?, ?, 'warning', 'admins')").run(
       'Pengajuan Lisensi Bulanan',
-      `${user.name} (${user.email}) mengajukan pembayaran lisensi ${formatRp(amount)} via ${channel === 'PAYGATEME' ? 'PayGateMe' : 'VelianPay'} — teraktivasi otomatis begitu lunas terdeteksi.`,
+      `${user.name} (${user.email}) mengajukan pembayaran lisensi ${formatRp(amount)} via ${channel === 'PAYGATEME' ? 'PayGateMe merchant' : 'PayGateMe gateway'} — teraktivasi otomatis begitu lunas terdeteksi.`,
     )
 
     return { kind: 'created', channel, velianpay, payment }
@@ -357,9 +375,21 @@ router.post('/paygateme/callback', (req, res: Response) => {
     if (!row) return res.status(404).json({ error: 'Pembayaran lisensi tidak ditemukan' })
     if (row.status === 'approved') return res.json({ ok: true, already: true })
     if (row.status !== 'pending') return res.status(400).json({ error: 'Pembayaran sudah diproses' })
+    // Callback sidecar hanya untuk baris channel PAYGATEME — baris gateway
+    // utama (VELIANPAY) lunas lewat poller gateway, bukan callback ini.
+    if (row.channel !== 'PAYGATEME') return res.status(400).json({ error: 'Pembayaran ini bukan channel PayGateMe sidecar' })
+    const sidecarIdAwal = String(body.paymentId || '').trim()
+    if (sidecarIdAwal && row.pay_ref && sidecarIdAwal !== row.pay_ref) {
+      return res.status(400).json({ error: 'Payment ID callback tidak cocok dengan pembayaran lisensi' })
+    }
 
     const reportedAmount = Number(body.uniqueAmount ?? body.amount)
-    if (Number.isFinite(reportedAmount) && reportedAmount > 0 && row.amount_total && Math.round(reportedAmount) !== Math.round(row.amount_total)) {
+    // Sidecar selalu melaporkan uniqueAmount; callback tanpa nominal tidak
+    // cukup bukti untuk mengaktifkan lisensi.
+    if (!Number.isFinite(reportedAmount) || reportedAmount <= 0 || !row.amount_total) {
+      return res.status(400).json({ error: 'Nominal callback tidak ada — lisensi tidak diaktifkan' })
+    }
+    if (Math.round(reportedAmount) !== Math.round(row.amount_total)) {
       try {
         db.prepare('INSERT INTO payment_verify_log (source, ref_table, ref_id, amount, action, detail) VALUES (?, ?, ?, ?, ?, ?)')
           .run('paygateme', 'license_payments', paymentId, Math.round(reportedAmount), 'callback_amount_mismatch', `Callback melaporkan ${Math.round(reportedAmount)}, baris menagih ${row.amount_total}`)

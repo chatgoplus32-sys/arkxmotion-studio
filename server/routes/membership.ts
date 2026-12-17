@@ -2,7 +2,7 @@ import { Router, Response } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { nextUniqueCode } from '../lib/qrisPayment.js'
-import { createVelianpayPayment } from '../lib/velianpay.js'
+import { createVelianpayPayment, findReusableCheckout } from '../lib/velianpay.js'
 import { effectiveWallet } from '../lib/effectiveWallet.js'
 import { getLicenseState } from '../lib/license.js'
 
@@ -90,7 +90,7 @@ function proPayload(user: ProUserRow) {
     proSince: user.pro_since,
     payment: payment
       ? (() => {
-          // Sertakan checkout VelianPay terbaru bila ada — gambar QR tetap
+          // Sertakan checkout PayGateMe terbaru bila ada — gambar QR tetap
           // tampil walau halaman di-refresh.
           const bp = db.prepare(
             "SELECT checkout_url, qris_image FROM velianpay_payment WHERE ref_table = 'pro_payments' AND ref_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
@@ -160,22 +160,33 @@ router.post('/payment', async (req, res: Response) => {
     }
 
     const pending = db.prepare(
-      "SELECT id, amount_total, unique_code FROM membership_payments WHERE user_id = ? AND status = 'pending'"
-    ).get(user.id) as { id: number; amount_total: number | null; unique_code: number | null } | undefined
+      "SELECT id, amount, amount_total, unique_code FROM membership_payments WHERE user_id = ? AND status = 'pending'"
+    ).get(user.id) as { id: number; amount: number; amount_total: number | null; unique_code: number | null } | undefined
     if (pending) {
       // Idempoten: panggilan berulang (mis. halaman dimuat ulang) mengembalikan
-      // data yang sama, bukan error — user perlu link & nominal yang sama.
-      const bp = db.prepare(
-        "SELECT checkout_url, payable_amount, unique_code, qris_image FROM velianpay_payment WHERE ref_table = 'membership_payments' AND ref_id = ? ORDER BY id DESC LIMIT 1",
-      ).get(pending.id) as { checkout_url: string; payable_amount: number; unique_code: number; qris_image?: string } | undefined
+      // checkout yang sama selama masih bisa dibayar. Checkout lama yang
+      // sudah expired/gagal dibuat TIDAK dikembalikan apa adanya — buat
+      // checkout baru untuk pengajuan yang sama supaya user tidak stuck
+      // dengan QR mati.
+      const bp = findReusableCheckout('membership_payments', pending.id)
+        ?? await createVelianpayPayment({
+          refTable: 'membership_payments',
+          refId: pending.id,
+          userId: user.id,
+          baseAmount: pending.amount || amt,
+          description: `Join Pro — ${user.email}`,
+        })
+      const segar = db.prepare(
+        'SELECT amount_total, unique_code FROM membership_payments WHERE id = ?',
+      ).get(pending.id) as { amount_total: number | null; unique_code: number | null } | undefined
       return res.json({
         ok: true,
         message: 'Pembayaranmu sudah tercatat — gunakan link/QR di bawah.',
         paymentId: pending.id,
         amount: amt,
-        amountTotal: pending.amount_total ?? amt,
-        uniqueCode: pending.unique_code,
-        velianpay: bp ? { checkout_url: bp.checkout_url, payable_amount: bp.payable_amount, unique_code: bp.unique_code, qris_image: bp.qris_image || '' } : null,
+        amountTotal: segar?.amount_total ?? pending.amount_total ?? amt,
+        uniqueCode: segar?.unique_code ?? pending.unique_code,
+        velianpay: bp,
         pending: true,
       })
     }
@@ -328,7 +339,7 @@ function parseAddonAccounts(raw: string | null | undefined): Array<{ email: stri
 }
 
 function addonPaymentPayload(p: AddonPaymentRow) {
-  // Sertakan checkout VelianPay terbaru bila ada — QR tetap tampil walau
+  // Sertakan checkout PayGateMe terbaru bila ada — QR tetap tampil walau
   // halaman di-refresh.
   const bp = db.prepare(
     "SELECT checkout_url, qris_image FROM velianpay_payment WHERE ref_table = 'account_addon_payments' AND ref_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",

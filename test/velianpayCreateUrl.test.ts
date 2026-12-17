@@ -1,22 +1,16 @@
 /**
- * SEGEL: `createVelianpayPayment` hanya menyimpan URL http/https yang sah ke
- * `checkout_url` / `qris_image`. Nilai tak sah dari API (mis. 'bukan-url'
- * atau data URI) disimpan sebagai '' — TANPA menggagalkan pembayaran.
- *
- * Kontrak kolom `checkout_url` dan `qris_image` adalah URL. Kalau nilai
- * sampah lolos, UI bisa menyisipkan data URI ke <img src> atau link rusak.
+ * SEGEL: create checkout PayGateMe hanya menyimpan nilai sah ke
+ * `checkout_url` (URL http/https) dan `qris_image` (URL gambar, data URI
+ * gambar, atau payload EMV QRIS yang dirender server). Nilai sampah dari
+ * API disimpan sebagai '' — TANPA menggagalkan pembayaran.
  */
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 
 process.env.ARKXMOTION_DB_PATH = ':memory:'
 process.env.ALERT_WEBHOOK_URL = ''
-process.env.VELIANPAY_ENABLED = 'true'
-process.env.VELIANPAY_API_KEY = 'test-only'
-process.env.VELIANPAY_BASE_URL = 'https://velianpay.test'
-// Paksa jalur VelianPay: kunci PayGateMe di .env produksi akan mengubah
-// jalur create menjadi PayGateMe dengan bentuk respons berbeda.
-process.env.PAYGATEME_ENABLED = 'false'
+process.env.PAYGATEME_API_KEY = 'test-only'
+process.env.PAYGATEME_BASE_URL = 'https://payget.test'
 
 const realFetch = globalThis.fetch
 const { default: db } = await import('../server/db.js')
@@ -25,7 +19,7 @@ const { createVelianpayPayment, isPaidStatus } = await import('../server/lib/vel
 // Data API dikendalikan per-tes lewat `apiData`; URL endpoint tak relevan.
 let apiData: Record<string, unknown> = {}
 globalThis.fetch = async () =>
-  Response.json({ success: true, data: { reference: 'ref-url-1', final_amount: 1100, ...apiData } })
+  Response.json({ data: { id: 'pg-url-1', pay_amount: 1100, ...apiData } })
 
 db.prepare("INSERT INTO users (id,email,password,name) VALUES (1,'url1@example.test','x','URL Test')").run()
 
@@ -35,10 +29,10 @@ function seedPendingTopup(): number {
   db.prepare("INSERT INTO runninghub_topup (id,user_id,amount,status) VALUES (?,1,1000,'pending')").run(topupId)
   return topupId
 }
-function payRow(orderId: string): { checkout_url: string; qris_image: string; payable_amount: number; unique_code: number } {
+function payRow(refId: number): { checkout_url: string; qris_image: string; payable_amount: number; unique_code: number } {
   return db
-    .prepare('SELECT checkout_url, qris_image, payable_amount, unique_code FROM velianpay_payment WHERE order_id = ?')
-    .get(orderId) as { checkout_url: string; qris_image: string; payable_amount: number; unique_code: number }
+    .prepare('SELECT checkout_url, qris_image, payable_amount, unique_code FROM velianpay_payment WHERE ref_id = ? ORDER BY id DESC LIMIT 1')
+    .get(refId) as { checkout_url: string; qris_image: string; payable_amount: number; unique_code: number }
 }
 
 after(() => {
@@ -49,52 +43,51 @@ after(() => {
 test('(a) URL valid lolos apa adanya, baris dibuat nominal benar', async () => {
   const id = seedPendingTopup()
   apiData = {
-    reference: 'ref-valid-1',
-    payment_link: 'https://pay.velianpay.test/abc?x=1',
-    qris_branded_image_url: 'https://cdn.velianpay.test/q.png',
+    payment_link: 'https://pay.payget.test/abc?x=1',
+    qris_image_url: 'https://cdn.payget.test/q.png',
   }
   const r = await createVelianpayPayment({ refTable: 'runninghub_topup', refId: id, userId: 1, baseAmount: 1000, description: 'test' })
   assert.ok(r, 'pembayaran harus dibuat')
-  assert.equal(r!.checkout_url, 'https://pay.velianpay.test/abc?x=1')
-  assert.equal(r!.qris_image, 'https://cdn.velianpay.test/q.png')
-  const row = payRow('ref-valid-1')
-  assert.equal(row.checkout_url, 'https://pay.velianpay.test/abc?x=1')
-  assert.equal(row.qris_image, 'https://cdn.velianpay.test/q.png')
+  assert.equal(r!.checkout_url, 'https://pay.payget.test/abc?x=1')
+  assert.equal(r!.qris_image, 'https://cdn.payget.test/q.png')
+  const row = payRow(id)
+  assert.equal(row.checkout_url, 'https://pay.payget.test/abc?x=1')
+  assert.equal(row.qris_image, 'https://cdn.payget.test/q.png')
   assert.equal(row.payable_amount, 1100)
   assert.equal(row.unique_code, 100)
 })
 
 test("(b) 'bukan-url' → checkout_url '' tapi baris tetap dibuat", async () => {
   const id = seedPendingTopup()
-  apiData = { reference: 'ref-bad-link', payment_link: 'bukan-url' }
+  apiData = { payment_link: 'bukan-url' }
   const r = await createVelianpayPayment({ refTable: 'runninghub_topup', refId: id, userId: 1, baseAmount: 1000, description: 'test' })
   assert.ok(r, 'field URL tak sah TIDAK boleh menggagalkan pembayaran')
   assert.equal(r!.checkout_url, '')
-  const row = payRow('ref-bad-link')
+  const row = payRow(id)
   assert.equal(row.checkout_url, '')
   assert.equal(row.payable_amount, 1100)
   assert.equal(row.unique_code, 100)
 })
 
-test('(c) data URI → qris_image menjadi string kosong', async () => {
+test('(c) data URI gambar dari PayGateMe diterima apa adanya (kontrak qris_image)', async () => {
   const id = seedPendingTopup()
-  apiData = { reference: 'ref-data-uri', qris_branded_image_url: 'data:image/png;base64,AAAA' }
+  apiData = { qris_image_url: 'data:image/png;base64,AAAA' }
   const r = await createVelianpayPayment({ refTable: 'runninghub_topup', refId: id, userId: 1, baseAmount: 1000, description: 'test' })
   assert.ok(r)
-  assert.equal(r!.qris_image, '')
-  const row = payRow('ref-data-uri')
-  assert.equal(row.qris_image, '')
+  assert.equal(r!.qris_image, 'data:image/png;base64,AAAA')
+  const row = payRow(id)
+  assert.equal(row.qris_image, 'data:image/png;base64,AAAA')
   assert.equal(row.payable_amount, 1100)
   assert.equal(row.unique_code, 100)
 })
 
 test('fallback qris_image_url juga divalidasi', async () => {
   const id = seedPendingTopup()
-  apiData = { reference: 'ref-fallback', qris_image_url: 'not a url at all' }
+  apiData = { qris_image_url: 'not a url at all' }
   const r = await createVelianpayPayment({ refTable: 'runninghub_topup', refId: id, userId: 1, baseAmount: 1000, description: 'test' })
   assert.ok(r)
   assert.equal(r!.qris_image, '')
-  assert.equal(payRow('ref-fallback').qris_image, '')
+  assert.equal(payRow(id).qris_image, '')
 })
 
 
@@ -108,7 +101,7 @@ test('create gagal (jaringan): tercatat create_failed + alert admin, return null
     assert.equal(r, null)
   } finally {
     globalThis.fetch = async () =>
-      Response.json({ success: true, data: { reference: 'ref-url-1', final_amount: 1100, ...apiData } })
+      Response.json({ data: { id: 'pg-url-1', pay_amount: 1100, ...apiData } })
   }
   const log = db.prepare(
     "SELECT ref_table, ref_id, detail FROM payment_verify_log WHERE source='velianpay' AND action='create_failed' ORDER BY id DESC LIMIT 1",

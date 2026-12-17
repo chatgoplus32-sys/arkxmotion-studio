@@ -3,11 +3,10 @@ import assert from 'node:assert/strict'
 
 process.env.ARKXMOTION_DB_PATH = ':memory:'
 process.env.ALERT_WEBHOOK_URL = ''
-process.env.VELIANPAY_ENABLED = 'true'
-process.env.VELIANPAY_API_KEY = 'test-only'
+process.env.PAYGATEME_API_KEY = 'test-only'
+process.env.PAYGATEME_BASE_URL = 'https://payget.test'
 // Paksa jalur VelianPay: kunci PayGateMe di .env produksi mengubah unwrap
 // status dan membuat panggilan status berulang yang tidak diharapkan test.
-process.env.PAYGATEME_ENABLED = 'false'
 // Alert Telegram membaca env saat dipanggil; kosongkan supaya panggilan
 // hitung test ("tanpa provider call") tidak ikut menghitung pesan alert.
 process.env.TELEGRAM_BOT_TOKEN = ''
@@ -26,7 +25,7 @@ after(() => { globalThis.fetch = originalFetch; db.close() })
 function seed(id: number, status = 'pending') {
   db.prepare("INSERT INTO users (id,email,password,name) VALUES (?,?,'x','Test')").run(id, `test${id}@example.test`)
   db.prepare('INSERT INTO runninghub_topup (id,user_id,amount,status) VALUES (?,?,1000,?)').run(id, id, status)
-  db.prepare("INSERT INTO velianpay_payment (order_id,ref_table,ref_id,user_id,base_amount,payable_amount) VALUES (?,'runninghub_topup',?,?,1000,1100)").run(`test-${id}`, id, id)
+  db.prepare("INSERT INTO velianpay_payment (order_id,payment_id,ref_table,ref_id,user_id,base_amount,payable_amount) VALUES (?,?,'runninghub_topup',?,?,1000,1100)").run(`test-${id}`, `pg-${id}`, id, id)
 }
 const payment = (id: number) => db.prepare('SELECT status,paid_at FROM velianpay_payment WHERE ref_id=?').get(id) as { status: string; paid_at: string | null }
 const balance = (id: number) => (db.prepare('SELECT balance FROM runninghub_balance WHERE user_id=?').get(id) as { balance: number } | undefined)?.balance || 0
