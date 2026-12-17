@@ -24,6 +24,8 @@ interface AuthState {
   isAuthenticated: boolean
   isLoading: boolean
   login: (email: string, password: string) => Promise<{ error?: string }>
+  /** Masuk lewat Mini App Telegram (hanya akun yang chat id-nya sudah tertaut). */
+  loginWithTelegram: (initData: string) => Promise<{ error?: string }>
   register: (email: string, password: string, name: string, referralCode?: string) => Promise<{ error?: string; needsApproval?: boolean; paymentToken?: string | null; addonLinked?: boolean }>
   logout: () => void
   checkAuth: () => Promise<void>
@@ -89,6 +91,26 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         : isNetworkError(e)
           ? 'Tidak bisa terhubung ke server. Periksa koneksi lalu coba lagi.'
           : 'Network error. Please try again.' }
+    }
+  },
+
+  loginWithTelegram: async (initData: string) => {
+    try {
+      const response = await fetch('/api/auth/telegram', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initData }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      })
+      if (!response.ok) return { error: await readErrorMessage(response, 'Login Telegram gagal') }
+      const data = await response.json()
+      if (!data?.token) return { error: 'Respons login Telegram tidak valid. Coba lagi.' }
+      localStorage.setItem(TOKEN_KEY, data.token)
+      if (data.refreshToken) localStorage.setItem(REFRESH_KEY, data.refreshToken)
+      set({ user: data.user, token: data.token, refreshToken: data.refreshToken ?? null, isAuthenticated: true })
+      return {}
+    } catch {
+      return { error: 'Tidak bisa terhubung ke server. Periksa koneksi lalu coba lagi.' }
     }
   },
 

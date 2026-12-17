@@ -88,6 +88,14 @@ test('Settings punya tombol hubungkan Telegram lewat Mini App', () => {
   assert.ok(source.includes('initData'))
 })
 
+test('Login menawarkan masuk dengan Telegram di dalam Mini App', () => {
+  const page = read('src/pages/Login.tsx')
+  assert.ok(page.includes('Masuk dengan Telegram'))
+  assert.ok(page.includes('loginWithTelegram'))
+  const store = read('src/stores/authStore.ts')
+  assert.ok(store.includes("'/api/auth/telegram'"))
+})
+
 test('halaman member tidak merender ID session', () => {
   const source = read('src/pages/MyGenerationActivity.tsx')
   for (const forbidden of ['NEXABOT_SESSION', 'sessionId', 'session_id']) {

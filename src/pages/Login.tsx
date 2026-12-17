@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { logAudit } from '@/lib/auditLog'
-import { LogIn, Mail, Lock, AlertCircle, Sparkles, ShieldCheck, Zap, Star, CheckCircle2 } from 'lucide-react'
+import { LogIn, Mail, Lock, AlertCircle, Sparkles, ShieldCheck, Zap, Star, CheckCircle2, Loader2, Send } from 'lucide-react'
 import { formatPublicCount, usePublicStats } from '@/lib/publicStats'
 import { PROVIDER_CONFIGS, HIDDEN_PROVIDERS } from '@/stores/providerManager'
 
@@ -19,10 +19,35 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+  const [telegramInitData, setTelegramInitData] = useState('')
+  const [telegramLoading, setTelegramLoading] = useState(false)
   const login = useAuthStore((state) => state.login)
+  const loginWithTelegram = useAuthStore((state) => state.loginWithTelegram)
   const addToast = useToastStore((state) => state.addToast)
   const navigate = useNavigate()
   const stats = usePublicStats()
+
+  // Di dalam Mini App Telegram tersedia initData → tawarkan login tanpa password.
+  useEffect(() => {
+    void import('@/lib/telegramWebApp').then(({ getTelegramWebApp }) => {
+      setTelegramInitData(getTelegramWebApp()?.initData || '')
+    })
+  }, [])
+
+  const handleTelegramLogin = async () => {
+    if (!telegramInitData) return
+    setError('')
+    setTelegramLoading(true)
+    const result = await loginWithTelegram(telegramInitData)
+    setTelegramLoading(false)
+    if (result.error) {
+      setError(result.error)
+      addToast(result.error, 'error')
+      return
+    }
+    addToast('Welcome back!', 'success')
+    navigate('/dashboard')
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -118,6 +143,23 @@ export default function LoginPage() {
                 <LogIn className="h-4 w-4" /> {isLoading ? 'Signing in…' : 'Sign In'}
               </button>
             </form>
+
+            {telegramInitData && (
+              <div className="mt-4">
+                <div className="mb-3 flex items-center gap-2 text-[11px] text-white/35">
+                  <span className="h-px flex-1 bg-white/10" /> atau <span className="h-px flex-1 bg-white/10" />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleTelegramLogin()}
+                  disabled={telegramLoading}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-cyan-400/30 bg-[#0B1526] py-3 text-sm font-bold text-cyan-200 transition hover:bg-cyan-400/10 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {telegramLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                  Masuk dengan Telegram
+                </button>
+              </div>
+            )}
 
             <div className="mt-4 text-center text-[13px]">
               <Link to="/forgot-password" className="font-medium text-cyan-300 hover:text-cyan-200">Lupa password?</Link>
