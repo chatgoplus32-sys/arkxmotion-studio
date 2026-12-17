@@ -26,7 +26,7 @@ process.env.VELIANPAY_ENABLED = 'true'
 process.env.VELIANPAY_API_KEY = 'test-only'
 
 const { default: db } = await import('../server/db.js')
-const { classifyNewUser, getLicenseState, approveLicensePaymentRow, rejectLicensePaymentRow, setLicenseGuardEnabled } = await import('../server/lib/license.js')
+const { classifyNewUser, getLicenseState, approveLicensePaymentRow, rejectLicensePaymentRow, setLicenseGuardEnabled, approveLifetimeUpgrade, listLifetimeCandidates, getLifetimeFee, setLifetimeFee } = await import('../server/lib/license.js')
 const { licenseGuard, isGuardedGenerateRequest } = await import('../server/middleware/licenseGuard.js')
 const { requireProPage } = await import('../server/middleware/requireProPage.js')
 const { studioEntitlement } = await import('../server/lib/studioAi.js')
@@ -401,4 +401,66 @@ test('expired: studioEntitlement menolak walau plan masih pro', () => {
   const ent = studioEntitlement(id)
   assert.equal(ent.ok, false)
   assert.equal(ent.reason, 'license')
+})
+
+// ── Upgrade Lifetime manual (pilihan admin, bayar manual ke admin) ───────────
+
+test('upgrade lifetime: MONTHLY_LICENSE berubah jadi LIFETIME selamanya + tercatat', () => {
+  setLifetimeFee(250000)
+  const uid = 940001
+  seedUser(uid, { plan: 'pro', approved: 1 })
+  classifyNewUser(uid)
+  assert.equal(approveLicensePaymentRow(seedLicensePayment(uid), 'manual').ok, true)
+  assert.equal(getLicenseState(uid).kind, 'MONTHLY_LICENSE')
+
+  const adminActor = 940010
+  seedUser(adminActor, { role: 'admin', plan: 'pro' })
+
+  const r = approveLifetimeUpgrade(uid, adminActor, {})
+  assert.equal(r.ok, true)
+  assert.equal(r.amount, 250000)
+
+  const state = getLicenseState(uid)
+  assert.equal(state.kind, 'LIFETIME')
+  assert.equal(state.isActive, true)
+  assert.equal(state.periodEnd, null)
+
+  const audit = db.prepare('SELECT * FROM lifetime_upgrades WHERE user_id = ?').get(uid) as
+    | { amount: number; admin_id: number }
+    | undefined
+  assert.ok(audit, 'upgrade wajib tercatat di lifetime_upgrades')
+  assert.equal(audit.amount, 250000)
+  assert.equal(audit.admin_id, adminActor)
+
+  // Approve kedua ditolak — tidak ada upgrade ganda.
+  const again = approveLifetimeUpgrade(uid, adminActor, {})
+  assert.equal(again.ok, false)
+  assert.equal(again.reason, 'sudah_lifetime')
+})
+
+test('upgrade lifetime: member existing & admin ditolak; kandidat hanya MONTHLY_LICENSE', () => {
+  const existingId = 940002
+  seedUser(existingId, { plan: 'pro', approved: 1 })
+  assert.equal(approveLifetimeUpgrade(existingId, 1, {}).ok, false)
+
+  const adminId = 940003
+  seedUser(adminId, { role: 'admin', plan: 'pro' })
+  classifyNewUser(adminId)
+  const adminAttempt = approveLifetimeUpgrade(adminId, 1, {})
+  assert.equal(adminAttempt.ok, false)
+  assert.equal(adminAttempt.reason, 'admin_dikecualikan')
+
+  const monthlyId = 940004
+  seedUser(monthlyId, { plan: 'pro', approved: 1 })
+  classifyNewUser(monthlyId)
+  const candidates = listLifetimeCandidates(`license${monthlyId}@`)
+  assert.equal(candidates.some((c) => c.userId === monthlyId), true)
+  assert.equal(candidates.some((c) => c.userId === existingId), false)
+})
+
+test('harga lifetime: default Rp250.000 dan bisa diubah', () => {
+  setLifetimeFee(300000)
+  assert.equal(getLifetimeFee(), 300000)
+  setLifetimeFee(250000)
+  assert.equal(getLifetimeFee(), 250000)
 })

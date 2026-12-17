@@ -2201,7 +2201,7 @@ if (!kolomMaamAccounts.some((c) => c.name === 'email')) {
 db.exec(`
   CREATE TABLE IF NOT EXISTS license_memberships (
     user_id INTEGER PRIMARY KEY,
-    kind TEXT NOT NULL DEFAULT 'MONTHLY_LICENSE' CHECK(kind IN ('EXISTING', 'MONTHLY_LICENSE')),
+    kind TEXT NOT NULL DEFAULT 'MONTHLY_LICENSE' CHECK(kind IN ('EXISTING', 'MONTHLY_LICENSE', 'LIFETIME')),
     status TEXT NOT NULL DEFAULT 'PENDING_PAYMENT' CHECK(status IN ('PENDING_PAYMENT', 'ACTIVE', 'EXPIRED')),
     period_start DATETIME,
     period_end DATETIME,
@@ -2211,6 +2211,55 @@ db.exec(`
   )
 `)
 db.exec('CREATE INDEX IF NOT EXISTS idx_license_memberships_kind ON license_memberships(kind, status)')
+// Migrasi: DB lama punya CHECK kind tanpa 'LIFETIME'. Rebuild dengan CHECK
+// dilebarkan (pola sama seperti affiliate_auto_daily_usage di atas) — hanya
+// jalan bila SQL tabel belum menyebut 'LIFETIME'; data dipertahankan.
+{
+  const baris = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'license_memberships'",
+  ).get() as { sql?: string } | undefined
+  if (baris?.sql && !baris.sql.includes("'LIFETIME'")) {
+    db.pragma('foreign_keys = OFF')
+    try {
+      db.transaction(() => {
+        db.exec(`
+          CREATE TABLE license_memberships_new (
+            user_id INTEGER PRIMARY KEY,
+            kind TEXT NOT NULL DEFAULT 'MONTHLY_LICENSE' CHECK(kind IN ('EXISTING', 'MONTHLY_LICENSE', 'LIFETIME')),
+            status TEXT NOT NULL DEFAULT 'PENDING_PAYMENT' CHECK(status IN ('PENDING_PAYMENT', 'ACTIVE', 'EXPIRED')),
+            period_start DATETIME,
+            period_end DATETIME,
+            classified_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (user_id) REFERENCES users(id)
+          );
+          INSERT INTO license_memberships_new (user_id, kind, status, period_start, period_end, classified_at, updated_at)
+          SELECT user_id, kind, status, period_start, period_end, classified_at, updated_at FROM license_memberships;
+          DROP TABLE license_memberships;
+          ALTER TABLE license_memberships_new RENAME TO license_memberships;
+          CREATE INDEX idx_license_memberships_kind ON license_memberships(kind, status);
+        `)
+      })()
+    } finally {
+      db.pragma('foreign_keys = ON')
+    }
+  }
+}
+// Audit upgrade Lifetime manual (admin approve setelah user bayar manual ke
+// admin, di luar gateway): satu baris per upgrade yang disetujui.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS lifetime_upgrades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    amount INTEGER NOT NULL,
+    admin_id INTEGER NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    FOREIGN KEY (admin_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_lifetime_upgrades_user ON lifetime_upgrades(user_id, created_at DESC)')
 
 // Pembayaran lisensi Rp75.000/30 hari — transaksi TERPISAH dari top up wallet.
 // Kolom unique_code/amount_total/paid_amount/paid_at/pay_ref sengaja sama

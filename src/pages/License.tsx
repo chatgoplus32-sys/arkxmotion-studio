@@ -21,6 +21,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Clock,
+  Infinity as InfinityIcon,
   KeyRound,
   Loader2,
   Lock,
@@ -177,6 +178,43 @@ export default function LicensePage() {
         <div className="flex items-center justify-center py-20">
           <Loader2 className="h-6 w-6 animate-spin text-primary" />
         </div>
+      </PageContent>
+    )
+  }
+
+  // Lifetime (upgrade manual admin): aktif selamanya, tidak ada perpanjangan.
+  if (status?.kind === 'LIFETIME') {
+    return (
+      <PageContent>
+        <PageHeader
+          eyebrow="LICENSE SYSTEM"
+          title="Lisensi"
+          highlight="Lifetime"
+          desc="Akun kamu sudah diupgrade admin ke Lifetime — tidak ada masa berlaku dan tidak perlu perpanjangan bulanan."
+        />
+        <Section className="max-w-2xl">
+          <div className="flex flex-col items-center text-center py-6">
+            <div className="h-16 w-16 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center mb-4">
+              <InfinityIcon className="h-8 w-8" />
+            </div>
+            <div className="text-xl font-display font-bold">Lifetime aktif — selamanya ♾️</div>
+            <p className="text-sm text-muted-foreground mt-1 max-w-md">
+              Lisensi bulanan kamu sudah diubah admin menjadi lifetime. Semua fitur generate terbuka permanen tanpa tanggal berakhir — saldo, riwayat, dan paket kamu tetap seperti sebelumnya.
+            </p>
+            <div className="mt-4">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[12px] font-medium bg-emerald-500/10 text-emerald-500">
+                <CheckCircle2 className="h-3 w-3" /> Lifetime aktif
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 mt-5">
+              <Link to="/dashboard">
+                <Button>
+                  Ke Dashboard <ArrowRight className="h-4 w-4" />
+                </Button>
+              </Link>
+            </div>
+          </div>
+        </Section>
       </PageContent>
     )
   }

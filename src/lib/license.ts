@@ -26,8 +26,8 @@ export interface LicensePayment {
 
 export interface LicenseStatus {
   ok: boolean
-  /** EXISTING = member lama/admin — tidak pernah ditagih lisensi. */
-  kind: 'EXISTING' | 'MONTHLY_LICENSE'
+  /** EXISTING = member lama/admin — tidak pernah ditagih lisensi. LIFETIME = upgrade manual admin, aktif selamanya. */
+  kind: 'EXISTING' | 'MONTHLY_LICENSE' | 'LIFETIME'
   status: 'EXISTING' | 'PENDING_PAYMENT' | 'ACTIVE' | 'EXPIRED'
   isActive: boolean
   isAdmin: boolean
@@ -87,14 +87,47 @@ export interface AdminLicensePayment extends LicensePayment {
   plan: string
 }
 
-export async function fetchAdminLicensePayments(token: string): Promise<{ fee: number; guardEnabled: boolean; paygateme?: LicenseStatus['paygateme']; paygatemeEnabledSetting?: boolean; paygatemeStaticConfigured?: boolean; payments: AdminLicensePayment[] }> {
+export async function fetchAdminLicensePayments(token: string): Promise<{ fee: number; lifetimeFee?: number; guardEnabled: boolean; paygateme?: LicenseStatus['paygateme']; paygatemeEnabledSetting?: boolean; paygatemeStaticConfigured?: boolean; payments: AdminLicensePayment[] }> {
   const res = await fetch('/api/license/admin/payments', {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(8000),
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.error || 'Gagal memuat pembayaran lisensi')
-  return data as { fee: number; guardEnabled: boolean; paygateme?: LicenseStatus['paygateme']; paygatemeEnabledSetting?: boolean; paygatemeStaticConfigured?: boolean; payments: AdminLicensePayment[] }
+  return data as { fee: number; lifetimeFee?: number; guardEnabled: boolean; paygateme?: LicenseStatus['paygateme']; paygatemeEnabledSetting?: boolean; paygatemeStaticConfigured?: boolean; payments: AdminLicensePayment[] }
+}
+
+export interface LifetimeCandidate {
+  userId: number
+  email: string
+  name: string
+  status: string
+  isActive: boolean
+  periodStart: string | null
+  periodEnd: string | null
+}
+
+/** Cari member MONTHLY_LICENSE yang bisa diupgrade manual ke lifetime. */
+export async function fetchLifetimeCandidates(token: string, q: string): Promise<{ fee: number; candidates: LifetimeCandidate[] }> {
+  const res = await fetch(`/api/license/admin/lifetime/candidates?q=${encodeURIComponent(q)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(8000),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || 'Gagal mencari kandidat lifetime')
+  return data as { fee: number; candidates: LifetimeCandidate[] }
+}
+
+/** Approve upgrade lifetime manual (pembayaran sudah diterima admin di luar sistem). */
+export async function adminApproveLifetime(token: string, userId: number, amount?: number, note?: string): Promise<{ message: string }> {
+  const res = await fetch('/api/license/admin/lifetime/approve', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ userId, amount, note }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data.error || 'Gagal approve lifetime')
+  return data as { message: string }
 }
 
 export async function adminApproveLicense(token: string, id: number): Promise<void> {
@@ -117,7 +150,7 @@ export async function adminRejectLicense(token: string, id: number, note: string
   if (!res.ok) throw new Error(data.error || 'Gagal menolak lisensi')
 }
 
-export async function adminUpdateLicenseSettings(token: string, patch: { fee?: number; guardEnabled?: boolean; paygatemeEnabled?: boolean; paygatemeStaticQris?: string }): Promise<{ fee: number; guardEnabled: boolean; paygateme?: LicenseStatus['paygateme'] }> {
+export async function adminUpdateLicenseSettings(token: string, patch: { fee?: number; lifetimeFee?: number; guardEnabled?: boolean; paygatemeEnabled?: boolean; paygatemeStaticQris?: string }): Promise<{ fee: number; lifetimeFee?: number; guardEnabled: boolean; paygateme?: LicenseStatus['paygateme'] }> {
   const res = await fetch('/api/license/admin/settings', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -125,5 +158,5 @@ export async function adminUpdateLicenseSettings(token: string, patch: { fee?: n
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.error || 'Gagal menyimpan pengaturan lisensi')
-  return data as { fee: number; guardEnabled: boolean }
+  return data as { fee: number; lifetimeFee?: number; guardEnabled: boolean }
 }

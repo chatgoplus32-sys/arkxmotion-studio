@@ -43,6 +43,25 @@ export function setLicenseFee(fee: number): void {
   ).run(String(Math.round(fee)))
 }
 
+/** Harga upgrade Lifetime manual (sekali bayar ke admin, di luar gateway). */
+export const LIFETIME_FEE_DEFAULT = 250000
+
+export function getLifetimeFee(): number {
+  try {
+    const row = db.prepare("SELECT value FROM app_settings WHERE key = 'lifetime_upgrade_fee'").get() as { value: string } | undefined
+    const fee = Number(row?.value)
+    return Number.isFinite(fee) && fee > 0 ? fee : LIFETIME_FEE_DEFAULT
+  } catch {
+    return LIFETIME_FEE_DEFAULT
+  }
+}
+
+export function setLifetimeFee(fee: number): void {
+  db.prepare(
+    "INSERT INTO app_settings (key, value, updated_at) VALUES ('lifetime_upgrade_fee', ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+  ).run(String(Math.round(fee)))
+}
+
 /** Saklar rollback: '0' = guard tidak memblokir siapa pun. Default aktif. */
 export function isLicenseGuardEnabled(): boolean {
   try {
@@ -79,7 +98,7 @@ function formatDbDate(d: Date): string {
 
 // ── Klasifikasi & status efektif ────────────────────────────────────────────
 
-export type LicenseKind = 'EXISTING' | 'MONTHLY_LICENSE'
+export type LicenseKind = 'EXISTING' | 'MONTHLY_LICENSE' | 'LIFETIME'
 
 export interface LicenseState {
   /** EXISTING bila tidak ada baris klasifikasi — termasuk semua akun lama. */
@@ -117,7 +136,14 @@ export function getLicenseState(userId: number): LicenseState {
   } catch {
     row = undefined
   }
-  if (!row || row.kind !== 'MONTHLY_LICENSE') {
+  if (!row) {
+    return { kind: 'EXISTING', status: 'EXISTING', isActive: true, periodStart: null, periodEnd: null }
+  }
+  // Lifetime (upgrade manual admin): aktif selamanya, tanpa period_end.
+  if (row.kind === 'LIFETIME') {
+    return { kind: 'LIFETIME', status: 'ACTIVE', isActive: true, periodStart: row.period_start, periodEnd: null }
+  }
+  if (row.kind !== 'MONTHLY_LICENSE') {
     return { kind: 'EXISTING', status: 'EXISTING', isActive: true, periodStart: null, periodEnd: null }
   }
   const end = parseDbDate(row.period_end)
@@ -246,6 +272,113 @@ export function approveLicensePaymentRow(id: number | string, source = 'manual',
 
   logLicenseVerify({ source, refId: pid, amount: paid, action: 'auto_activated', detail: `Lisensi aktif sampai ${endText}` })
   return { ok: true, email: payment.email, name: payment.name, userId: payment.user_id, periodEnd: endText }
+}
+
+export interface LifetimeUpgradeResult {
+  ok: boolean
+  reason?: string
+  userId?: number
+  amount?: number
+  email?: string
+  name?: string
+}
+
+export interface LifetimeCandidate {
+  userId: number
+  email: string
+  name: string
+  status: string
+  isActive: boolean
+  periodStart: string | null
+  periodEnd: string | null
+}
+
+/**
+ * Ubah member MONTHLY_LICENSE menjadi LIFETIME — upgrade MANUAL pilihan
+ * admin: user membayar langsung ke admin di luar gateway, admin approve di
+ * sini setelah pembayaran diterima. Sekali approve, kind berubah permanen
+ * menjadi LIFETIME (aktif selamanya, period_end NULL, guard tidak pernah
+ * mengunci). Hanya untuk akun yang memang sedang MONTHLY_LICENSE; member
+ * existing/admin ditolak. Setiap approve tercatat di lifetime_upgrades.
+ */
+export function approveLifetimeUpgrade(
+  userId: number,
+  adminUserId: number,
+  opts: { amount?: number; note?: string } = {},
+): LifetimeUpgradeResult {
+  const uid = Number(userId)
+  if (!Number.isInteger(uid) || uid <= 0) return { ok: false, reason: 'id_tidak_valid' }
+  const user = db.prepare('SELECT id, email, name, role FROM users WHERE id = ?').get(uid) as
+    | { id: number; email: string; name: string; role: string }
+    | undefined
+  if (!user) return { ok: false, reason: 'tidak_ditemukan' }
+  if (user.role === 'admin') return { ok: false, reason: 'admin_dikecualikan' }
+
+  const row = db.prepare('SELECT kind FROM license_memberships WHERE user_id = ?').get(uid) as
+    | { kind: string }
+    | undefined
+  if (!row || (row.kind !== 'MONTHLY_LICENSE' && row.kind !== 'LIFETIME')) {
+    return { ok: false, reason: 'bukan_monthly_license' }
+  }
+  if (row.kind === 'LIFETIME') return { ok: false, reason: 'sudah_lifetime' }
+
+  const amount = opts.amount && opts.amount > 0 ? Math.round(opts.amount) : getLifetimeFee()
+  let auditId = 0
+  try {
+    db.transaction(() => {
+      const upd = db.prepare(
+        "UPDATE license_memberships SET kind = 'LIFETIME', status = 'ACTIVE', period_end = NULL, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND kind = 'MONTHLY_LICENSE'",
+      ).run(uid)
+      if (!upd.changes) throw new Error('sudah_lifetime')
+      const ins = db.prepare('INSERT INTO lifetime_upgrades (user_id, amount, admin_id, note) VALUES (?, ?, ?, ?)')
+        .run(uid, amount, adminUserId, String(opts.note || '').trim().slice(0, 300))
+      auditId = Number(ins.lastInsertRowid)
+    })()
+  } catch (e: any) {
+    if (String(e?.message || '') === 'sudah_lifetime') return { ok: false, reason: 'sudah_lifetime' }
+    throw e
+  }
+
+  notifyUsers(
+    'Upgrade Lifetime Aktif ♾️',
+    'Lisensi bulanan kamu diubah menjadi LIFETIME oleh admin — tidak ada lagi masa berlaku atau perpanjangan. Semua fitur generate terbuka selamanya.',
+    'success',
+    uid,
+  )
+  try {
+    db.prepare(
+      'INSERT INTO payment_verify_log (source, ref_table, ref_id, amount, action, email_from, email_subject, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run('manual-admin', 'lifetime_upgrades', auditId, amount, 'lifetime_approved', '', '', `Upgrade lifetime ${user.name} (${user.email}) oleh admin #${adminUserId}`)
+  } catch (e) {
+    console.warn('[license] log lifetime gagal:', e)
+  }
+  return { ok: true, userId: uid, amount, email: user.email, name: user.name }
+}
+
+/** Kandidat upgrade lifetime: akun MONTHLY_LICENSE saja (cari email/nama/id). */
+export function listLifetimeCandidates(q: string, limit = 20): LifetimeCandidate[] {
+  const query = String(q || '').trim()
+  const lim = Math.min(50, Math.max(1, Math.floor(limit) || 20))
+  const rows = db.prepare(
+    `SELECT u.id, u.email, u.name
+       FROM license_memberships lm JOIN users u ON u.id = lm.user_id
+      WHERE lm.kind = 'MONTHLY_LICENSE'
+        AND (u.email LIKE ? OR u.name LIKE ? OR CAST(u.id AS TEXT) = ?)
+      ORDER BY lm.period_end ASC, u.id ASC
+      LIMIT ?`,
+  ).all(`%${query}%`, `%${query}%`, query, lim) as Array<{ id: number; email: string; name: string }>
+  return rows.map((r) => {
+    const state = getLicenseState(r.id)
+    return {
+      userId: r.id,
+      email: r.email,
+      name: r.name,
+      status: state.status,
+      isActive: state.isActive,
+      periodStart: state.periodStart,
+      periodEnd: state.periodEnd,
+    }
+  })
 }
 
 /** Tolak pembayaran lisensi pending (jalur manual admin). */

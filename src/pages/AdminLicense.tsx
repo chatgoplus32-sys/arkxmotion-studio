@@ -5,13 +5,16 @@ import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import {
   adminApproveLicense,
+  adminApproveLifetime,
   adminRejectLicense,
   adminUpdateLicenseSettings,
   fetchAdminLicensePayments,
+  fetchLifetimeCandidates,
   formatRp,
   type AdminLicensePayment,
+  type LifetimeCandidate,
 } from '@/lib/license'
-import { CheckCircle2, Clock, Loader2, RefreshCw, Save, XCircle } from 'lucide-react'
+import { CheckCircle2, Clock, Loader2, RefreshCw, Save, Search, XCircle } from 'lucide-react'
 
 function formatDateTime(value: string | null): string {
   if (!value) return '—'
@@ -57,6 +60,13 @@ export default function AdminLicensePage() {
   const [pgmStaticConfigured, setPgmStaticConfigured] = useState(false)
   const [pgmMode, setPgmMode] = useState<string | null>(null)
   const [pgmSaving, setPgmSaving] = useState(false)
+  const [lifetimeFee, setLifetimeFee] = useState(250000)
+  const [lifetimeFeeInput, setLifetimeFeeInput] = useState('250000')
+  const [ltQuery, setLtQuery] = useState('')
+  const [ltCandidates, setLtCandidates] = useState<LifetimeCandidate[]>([])
+  const [ltSearched, setLtSearched] = useState(false)
+  const [ltSearching, setLtSearching] = useState(false)
+  const [ltActionId, setLtActionId] = useState<number | null>(null)
 
   const load = useCallback(async () => {
     if (!token) { setLoading(false); return }
@@ -65,6 +75,10 @@ export default function AdminLicensePage() {
       setPayments(data.payments)
       setFee(data.fee)
       setFeeInput(String(data.fee))
+      if (data.lifetimeFee) {
+        setLifetimeFee(data.lifetimeFee)
+        setLifetimeFeeInput(String(data.lifetimeFee))
+      }
       setGuardEnabled(data.guardEnabled)
       setPgmEnabled(!!data.paygatemeEnabledSetting)
       setPgmStaticConfigured(!!data.paygatemeStaticConfigured)
@@ -123,6 +137,56 @@ export default function AdminLicensePage() {
       addToast(e?.message || 'Gagal menyimpan pengaturan', 'error')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleSaveLifetimeFee = async () => {
+    if (!token) return
+    const nextFee = Number(lifetimeFeeInput)
+    if (!Number.isFinite(nextFee) || nextFee <= 0) {
+      addToast('Harga lifetime tidak valid', 'error')
+      return
+    }
+    try {
+      const saved = await adminUpdateLicenseSettings(token, { lifetimeFee: nextFee })
+      if (saved.lifetimeFee) setLifetimeFee(saved.lifetimeFee)
+      addToast('Harga upgrade lifetime disimpan', 'success')
+    } catch (e: any) {
+      addToast(e?.message || 'Gagal menyimpan harga lifetime', 'error')
+    }
+  }
+
+  const handleSearchLifetime = useCallback(async () => {
+    if (!token) return
+    setLtSearching(true)
+    try {
+      const data = await fetchLifetimeCandidates(token, ltQuery)
+      setLifetimeFee(data.fee)
+      setLifetimeFeeInput(String(data.fee))
+      setLtCandidates(data.candidates)
+      setLtSearched(true)
+    } catch (e: any) {
+      addToast(e?.message || 'Gagal mencari kandidat lifetime', 'error')
+    } finally {
+      setLtSearching(false)
+    }
+  }, [token, ltQuery, addToast])
+
+  const handleApproveLifetime = async (c: LifetimeCandidate) => {
+    if (!token) return
+    const ok = window.confirm(
+      `Aktifkan LIFETIME permanen untuk ${c.name} (${c.email})?\n\nPastikan pembayaran manual ${formatRp(lifetimeFee)} sudah diterima admin. Statusnya berubah dari lisensi bulanan menjadi lifetime selamanya dan tidak bisa dibatalkan dari sini.`,
+    )
+    if (!ok) return
+    setLtActionId(c.userId)
+    try {
+      const r = await adminApproveLifetime(token, c.userId, lifetimeFee)
+      addToast(r.message, 'success')
+      await handleSearchLifetime()
+    } catch (e: any) {
+      addToast(e?.message || 'Gagal approve lifetime', 'error')
+    } finally {
+      setLtActionId(null)
     }
   }
 
@@ -196,6 +260,68 @@ export default function AdminLicensePage() {
           <p className="text-[11px] text-muted-foreground mt-3">
             Mematikan guard membuat semua member baru bisa generate lagi (lisensi tercatat tapi tidak memblokir) — jalur rollback darurat tanpa menyentuh gateway/provider existing.
           </p>
+        </Section>
+
+        <Section title="♾️ Upgrade Lifetime Manual" sub="Khusus user pilihan admin — user bayar manual ke admin dulu (di luar sistem), baru approve di sini. Status berubah dari lisensi bulanan menjadi lifetime selamanya.">
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <div>
+                <label htmlFor="lifetime-fee" className="block text-xs text-muted-foreground mb-1">Harga upgrade lifetime (Rp) — saat ini {formatRp(lifetimeFee)}</label>
+                <input
+                  id="lifetime-fee"
+                  type="number"
+                  min={1}
+                  value={lifetimeFeeInput}
+                  onChange={(e) => setLifetimeFeeInput(e.target.value)}
+                  className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary"
+                />
+              </div>
+              <Button variant="outline" onClick={handleSaveLifetimeFee}>
+                <Save className="h-4 w-4" /> Simpan Harga
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="flex-1 min-w-[220px]">
+                <label htmlFor="lifetime-search" className="block text-xs text-muted-foreground mb-1">Cari member lisensi bulanan (email / nama / ID)</label>
+                <input
+                  id="lifetime-search"
+                  type="text"
+                  value={ltQuery}
+                  onChange={(e) => setLtQuery(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') void handleSearchLifetime() }}
+                  placeholder="Ketik email atau nama member…"
+                  className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary"
+                />
+              </div>
+              <Button variant="outline" onClick={handleSearchLifetime} loading={ltSearching}>
+                <Search className="h-4 w-4" /> Cari
+              </Button>
+            </div>
+
+            {ltSearched && ltCandidates.length === 0 ? (
+              <p className="text-sm text-muted-foreground">Tidak ada member lisensi bulanan yang cocok.</p>
+            ) : (
+              <div className="space-y-3">
+                {ltCandidates.map((c) => (
+                  <div key={c.userId} className="rounded-xl border border-border bg-secondary/30 p-3 flex flex-wrap items-center gap-3 justify-between">
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium truncate">{c.name} <span className="text-muted-foreground font-normal">({c.email})</span></div>
+                      <div className="text-xs text-muted-foreground">
+                        #{c.userId} · {c.status === 'ACTIVE' && c.periodEnd ? `lisensi aktif s.d. ${formatDateTime(c.periodEnd)}` : c.status === 'EXPIRED' ? 'lisensi sudah berakhir' : 'belum bayar lisensi'}
+                      </div>
+                    </div>
+                    <Button size="sm" onClick={() => handleApproveLifetime(c)} loading={ltActionId === c.userId}>
+                      Approve Lifetime {formatRp(lifetimeFee)}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="text-[11px] text-muted-foreground">
+              Member existing dan admin tidak muncul di sini dan tidak perlu upgrade — mereka memang sudah bebas lisensi. Approve mencatat nominal + admin di riwayat upgrade.
+            </p>
+          </div>
         </Section>
 
         <Section title="📲 PayGateMe (QRIS merchant owner)" sub="Channel lisensi terpisah — gateway top-up existing tidak berubah">

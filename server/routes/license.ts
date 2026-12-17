@@ -25,10 +25,14 @@ import { createVelianpayPayment } from '../lib/velianpay.js'
 import {
   LICENSE_PERIOD_DAYS,
   approveLicensePaymentRow,
+  approveLifetimeUpgrade,
+  getLifetimeFee,
   getLicenseFee,
   getLicenseState,
   isLicenseGuardEnabled,
+  listLifetimeCandidates,
   rejectLicensePaymentRow,
+  setLifetimeFee,
   setLicenseFee,
   setLicenseGuardEnabled,
 } from '../lib/license.js'
@@ -102,6 +106,7 @@ function statusPayload(userId: number, role: string) {
     periodStart: state.periodStart,
     periodEnd: state.periodEnd,
     fee: getLicenseFee(),
+    lifetimeFee: getLifetimeFee(),
     periodDays: LICENSE_PERIOD_DAYS,
     guardEnabled: isLicenseGuardEnabled(),
     paygateme: paygatemeAvailability(),
@@ -390,6 +395,7 @@ router.get('/admin/payments', authenticateToken, requireAdmin, (_req: AuthReques
       fee: getLicenseFee(),
       guardEnabled: isLicenseGuardEnabled(),
       paygateme: paygatemeAvailability(),
+      lifetimeFee: getLifetimeFee(),
       paygatemeEnabledSetting: isPaygatemeEnabledSetting(),
       paygatemeStaticConfigured: !!getPaygatemeStaticQris(),
       payments: rows.map((r) => ({ ...paymentPayload(r), userId: r.user_id, email: r.email, name: r.name, role: r.role, plan: r.plan })),
@@ -423,13 +429,61 @@ router.post('/admin/payments/:id/reject', authenticateToken, requireAdmin, (req:
   }
 })
 
+// ── Upgrade Lifetime manual (pilihan admin, bayar manual ke admin) ─────────
+// Bukan self-service: tidak ada endpoint member untuk ini. Admin mencari
+// member MONTHLY_LICENSE, memastikan pembayaran manual sudah diterima, lalu
+// approve di sini — status berubah permanen menjadi LIFETIME.
+
+router.get('/admin/lifetime/candidates', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
+  try {
+    const q = String((req.query as any)?.q || '')
+    res.json({ ok: true, fee: getLifetimeFee(), candidates: listLifetimeCandidates(q) })
+  } catch (error) {
+    console.error('Admin lifetime candidates error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/admin/lifetime/approve', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
+  try {
+    const body = (req.body || {}) as { userId?: unknown; amount?: unknown; note?: unknown }
+    const amount = body.amount !== undefined ? Number(body.amount) : undefined
+    if (amount !== undefined && (!Number.isFinite(amount) || amount <= 0)) {
+      return res.status(400).json({ error: 'Nominal lifetime tidak valid' })
+    }
+    const r = approveLifetimeUpgrade(Number(body.userId), req.user!.id, {
+      amount,
+      note: String(body.note || ''),
+    })
+    if (!r.ok) {
+      const pesan: Record<string, string> = {
+        id_tidak_valid: 'User tidak valid',
+        tidak_ditemukan: 'User tidak ditemukan',
+        admin_dikecualikan: 'Akun admin tidak perlu lifetime',
+        bukan_monthly_license: 'User ini bukan member lisensi bulanan (existing/admin tidak bisa diupgrade dari sini)',
+        sudah_lifetime: 'User ini sudah lifetime',
+      }
+      return res.status(400).json({ error: pesan[r.reason || ''] || 'Upgrade lifetime gagal' })
+    }
+    res.json({ ok: true, message: `Lifetime ${r.name} aktif permanen (Rp ${r.amount?.toLocaleString('id-ID')}).`, userId: r.userId, amount: r.amount })
+  } catch (error) {
+    console.error('Admin lifetime approve error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
 router.post('/admin/settings', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
-    const body = (req.body || {}) as { fee?: unknown; guardEnabled?: unknown; paygatemeEnabled?: unknown; paygatemeStaticQris?: unknown }
+    const body = (req.body || {}) as { fee?: unknown; lifetimeFee?: unknown; guardEnabled?: unknown; paygatemeEnabled?: unknown; paygatemeStaticQris?: unknown }
     if (body.fee !== undefined) {
       const fee = Number(body.fee)
       if (!Number.isFinite(fee) || fee <= 0 || fee > 10000000) return res.status(400).json({ error: 'Harga lisensi tidak valid' })
       setLicenseFee(fee)
+    }
+    if (body.lifetimeFee !== undefined) {
+      const lifetimeFee = Number(body.lifetimeFee)
+      if (!Number.isFinite(lifetimeFee) || lifetimeFee <= 0 || lifetimeFee > 100000000) return res.status(400).json({ error: 'Harga lifetime tidak valid' })
+      setLifetimeFee(lifetimeFee)
     }
     if (body.guardEnabled !== undefined) {
       setLicenseGuardEnabled(body.guardEnabled === true || body.guardEnabled === '1')
@@ -448,6 +502,7 @@ router.post('/admin/settings', authenticateToken, requireAdmin, (req: AuthReques
     res.json({
       ok: true,
       fee: getLicenseFee(),
+      lifetimeFee: getLifetimeFee(),
       guardEnabled: isLicenseGuardEnabled(),
       paygateme: paygatemeAvailability(),
       paygatemeEnabledSetting: isPaygatemeEnabledSetting(),
