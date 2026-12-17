@@ -478,8 +478,13 @@ function kredensialAkun(
   if (opts?.kunciSaja) {
     return akun.apiKey ? { kind: 'api-key', source: 'master', secret: akun.apiKey } : null
   }
-  if (akun.cookie) return { kind: 'cookie', source: 'master', secret: akun.cookie }
+  // Cookie yang sedang ditandai ditolak jangan dipilih bila akun punya
+  // API key sehat; cookie tetap jalan terakhir bila itu satu-satunya.
+  if (akun.cookie && !(akun.apiKey && cookieSedangDitolak(akun.id, akun.cookie))) {
+    return { kind: 'cookie', source: 'master', secret: akun.cookie }
+  }
   if (akun.apiKey) return { kind: 'api-key', source: 'master', secret: akun.apiKey }
+  if (akun.cookie) return { kind: 'cookie', source: 'master', secret: akun.cookie }
   return null
 }
 
@@ -516,7 +521,7 @@ function authDariAkun(
   const lain: ResolvedCredential | null =
     utama.kind === 'cookie' && akun.apiKey
       ? { kind: 'api-key', source: 'master', secret: akun.apiKey }
-      : utama.kind === 'api-key' && akun.cookie
+      : utama.kind === 'api-key' && akun.cookie && !cookieSedangDitolak(akun.id, akun.cookie)
         ? { kind: 'cookie', source: 'master', secret: akun.cookie }
         : null
 
