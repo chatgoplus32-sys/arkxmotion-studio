@@ -15,7 +15,7 @@ import {
   durasiVideoAffiliate,
   BulkRunAktifError,
 } from '../lib/affiliateBulkWorker.js'
-import { serverCookieEligible } from '../lib/nexabotAccounts.js'
+import { bulkCookieEligible } from '../lib/nexabotAccounts.js'
 import {
   addSocialConnection, listSocialConnections, deleteSocialConnection,
   addScheduledPost, listScheduledPosts, deleteScheduledPost, getSocialConnectionFull, listPippitAccounts,
@@ -651,7 +651,7 @@ router.post('/campaigns/:id/bulk-start', authenticateToken, (req: AuthRequest, r
     // Preflight sesi cookie SEBELUM run dibuat: kalau belum diatur admin /
     // user tidak berhak, tolak sekarang dengan alasan jelas — bukan gagal
     // per varian setelah saldo terpotong (lalu direfund satu-satu).
-    const layak = serverCookieEligible(req.user!.id)
+    const layak = bulkCookieEligible(req.user!.id)
     if (!layak.ok) {
       return res.status(403).json({
         error: `${layak.reason} — bulk Affiliate Automation memakai session cookie ARKX Nxbot server (tanpa fallback API key).`,

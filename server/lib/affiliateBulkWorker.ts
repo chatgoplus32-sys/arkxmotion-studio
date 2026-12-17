@@ -21,7 +21,7 @@
 //   2. potong wallet (kecuali admin) lewat potongSaldoNexabotServer —
 //      pemotongan yang sama dengan POST /deduct, usage_id disimpan di job
 //      supaya resume bisa me-refund;
-//   3. cek kelayakan sesi cookie server (serverCookieEligible — aturan yang
+//   3. cek kelayakan bulk wajib Unlimited (bulkCookieEligible — aturan yang
 //      sama dengan relay jalur cookie) — tanpa ini, worker bisa memakai
 //      sesi Unlimited operator untuk member yang tidak berhak;
 //   4. submit HANYA lewat session cookie akun ARKX Nxbot di pool server
@@ -78,7 +78,7 @@ import {
   type NexabotStatusResult,
 } from './arkxNexabot.js'
 import { bulkConcurrencyEfektifSession } from './nexabotQueueSettings.js'
-import { serverCookieEligible } from './nexabotAccounts.js'
+import { bulkCookieEligible } from './nexabotAccounts.js'
 import { potongSaldoNexabotServer } from '../routes/nexabotWallet.js'
 import { autoRefundUsage } from './autoRefund.js'
 import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
@@ -559,7 +559,7 @@ export function buatDepsDefault(): BulkDeps {
     bersihkan: (buf) => cleanVideoWatermark(buf),
     simpan: simpanHasilDefault,
     ambilMedia: (url, label) => ambilMediaReferensi(url, label),
-    cekKelayakanKunci: (userId) => serverCookieEligible(userId),
+    cekKelayakanKunci: (userId) => bulkCookieEligible(userId),
     cekKetersediaan: () => nexabotOmniSessionAvailability(),
     konkurensi: bulkConcurrencyEfektifSession(),
     tidur: tidurNyata,
