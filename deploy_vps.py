@@ -15,7 +15,7 @@ import sys
 
 import paramiko
 
-from deploy_config import vps_config
+from deploy_config import verify_host_key, vps_config
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
@@ -31,6 +31,7 @@ print('🔗 Connecting to VPS...')
 c = paramiko.SSHClient()
 c.set_missing_host_key_policy(paramiko.AutoAddPolicy())
 c.connect(VPS_HOST, port=VPS_PORT, username=VPS_USER, password=VPS_PASS, timeout=15, allow_agent=False, look_for_keys=False)
+verify_host_key(c)
 print('  Connected ✓')
 
 if '--check' in sys.argv:

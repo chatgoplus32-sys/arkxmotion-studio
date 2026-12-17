@@ -22,6 +22,7 @@ import publicMuseRoutes from './routes/publicMuse.js'
 import adminTopupRoutes from './routes/adminTopup.js'
 import saldoPenyediaRoutes from './routes/saldoPenyedia.js'
 import { monitorMiddleware, getMetrics } from './lib/monitor.js'
+import { checkArkxRateLimit, resolveArkxClientIp } from './lib/arkxApi.js'
 import { alertError, checkHealth } from './lib/alerts.js'
 import { isMaamEncryptionConfigured } from './lib/maamCrypto.js'
 import generationLogRoutes from './routes/generationLogs.js'
@@ -142,6 +143,28 @@ const allowedOrigins = [
   ...extraOrigins,
 ]
 
+// Rate-limit relay publik (/api/public/*): relay meneruskan kredensial klien
+// ke upstream, jadi tanpa batas siapa pun bisa membebani IP/bandwidth VPS.
+// Kunci IP memakai resolveArkxClientIp (entri XFF terakhir dari nginx lokal,
+// bukan entri pertama yang bisa dipalsukan). GET polling longgar, POST ketat.
+// Dikecualikan: webhook VelianPay (HMAC, pembayaran) dan aset watermark-engine.
+// Saklar darurat: PUBLIC_RATE_LIMIT=off.
+app.use('/api/public', (req, res, next) => {
+  if (process.env.PUBLIC_RATE_LIMIT === 'off') return next()
+  if (req.path.startsWith('/velianpay/webhook') || req.path.startsWith('/watermark-engine')) return next()
+  const ip = resolveArkxClientIp(req.socket.remoteAddress, req.headers['x-forwarded-for'])
+  const isRead = req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS'
+  const { ok, retryAfterSeconds } = checkArkxRateLimit(
+    `public:${isRead ? 'read' : 'write'}:${ip}`,
+    isRead ? 600 : 120,
+  )
+  if (!ok) {
+    res.setHeader('Retry-After', String(retryAfterSeconds))
+    return res.status(429).json({ ok: false, error: 'Terlalu banyak permintaan, coba lagi sebentar lagi.' })
+  }
+  return next()
+})
+
 // Aset mesin watermark video (@pilio/gemini-watermark-remover) disajikan dari
 // node_modules: iframe engine jadi same-origin tanpa menambah ±44 MB aset ke
 // repo. Harus sebelum cors(): browser mengirim Origin untuk setiap import ES
@@ -174,10 +197,23 @@ app.use('/api/public/markastools', markastoolsRoutes)
 // Webhook VelianPay (https://arkxmotion-studio.win/api/public/velianpay/webhook)
 // WAJIB sebelum express.json(): verifikasi HMAC butuh BODY MENTAH, jadi
 // express.raw menangkap Buffer utuh, bukan objek JSON yang sudah diparse.
-app.use('/api/public/velianpay/webhook', express.raw({ type: '*/*' }), velianpayWebhookRoutes)
+app.use('/api/public/velianpay/webhook', express.raw({ type: '*/*', limit: '256kb' }), velianpayWebhookRoutes)
 
 app.use(monitorMiddleware)
-app.use(express.json({ limit: '50mb' }))
+// Parser JSON besar hanya untuk mount yang terbukti mengirim base64 besar
+// (lampiran MAAM maks 25 MB -> ±34 MB JSON; referensi media Nexabot beberapa
+// ref belasan juta char; relay base64 publik). Sisanya cukup limit global
+// yang jauh lebih kecil supaya permukaan DoS memori menyusut.
+app.use('/api/maam', express.json({ limit: '36mb' }))
+app.use('/api/public/nexabot', express.json({ limit: '32mb' }))
+for (const relayPath of [
+  '/api/public/emixkie', '/api/public/firefly', '/api/public/runninghub',
+  '/api/public/magnific', '/api/public/oneover', '/api/public/genspark-upload',
+  '/api/public/leonardo-upload', '/api/public/r2-upload',
+]) {
+  app.use(relayPath, express.json({ limit: '16mb' }))
+}
+app.use(express.json({ limit: '10mb' }))
 
 // License Guard (License System V1, khusus member MONTHLY_LICENSE): memeriksa
 // akses generate SEBELUM route mana pun di bawah berjalan. Member existing &
