@@ -69,6 +69,11 @@ export default function AffiliateToolsPage() {
   const [destination, setDestination] = useState('')
   const [note, setNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  // Presentasi komisi join mengikuti lisensi yang berlaku (join member baru
+  // sekarang lisensi pertama Rp75.000, bukan fee join lama Rp250.000).
+  const joinRate = data?.joinCommission?.rate ?? 25
+  const joinBase = data?.joinCommission?.baseAmount ?? 75000
+  const joinAmount = data?.joinCommission?.amount ?? Math.round((joinBase * joinRate) / 100)
 
   const referralLink = useMemo(() => {
     if (!data?.referralCode || typeof window === 'undefined') return ''
@@ -166,7 +171,7 @@ export default function AffiliateToolsPage() {
           <Section
             title="Link Afiliasi"
             icon={<Link2 className="h-4 w-4" />}
-            sub="Bagikan ke teman. Komisi 25% masuk setelah pembayaran join Pro mereka disetujui."
+            sub={`Bagikan ke teman. Komisi ${joinRate}% (${formatRp(joinAmount)}) masuk setelah pembayaran lisensi pertama mereka disetujui.`}
             right={<Badge variant="default">{data.referralCode}</Badge>}
           >
             <div className="space-y-3">
@@ -229,7 +234,7 @@ export default function AffiliateToolsPage() {
           </Section>
         </div>
 
-        <Section title="Riwayat Komisi" icon={<Banknote className="h-4 w-4" />} sub="25% dari biaya join Pro member yang kamu undang">
+        <Section title="Riwayat Komisi" icon={<Banknote className="h-4 w-4" />} sub={`${joinRate}% dari lisensi pertama member yang kamu undang (${formatRp(joinBase)})`}>
           {data.commissions.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">Belum ada komisi. Bagikan link afiliasi kamu untuk mulai.</p>
           ) : (
@@ -245,7 +250,7 @@ export default function AffiliateToolsPage() {
                 </thead>
                 <tbody>
                   {data.commissions.map((c) => (
-                    <tr key={c.id} className="border-b border-border/60 last:border-0">
+                    <tr key={`${c.source}-${c.id}-${c.createdAt}`} className="border-b border-border/60 last:border-0">
                       <td className="py-2.5 pr-3 text-muted-foreground">{formatDate(c.createdAt)}</td>
                       <td className="py-2.5 pr-3">{c.referredName}</td>
                       <td className="py-2.5 pr-3 text-muted-foreground">{c.rate}%</td>
@@ -303,11 +308,11 @@ export default function AffiliateToolsPage() {
         eyebrow="AFFILIATE TOOLS"
         title="Affiliate"
         highlight="Tools"
-        desc="Undang teman lewat link kamu. Setiap pembayaran join Pro dari link itu memberi komisi 25% ke saldo afiliasi — saldo terpisah yang bisa dicairkan ke DANA atau bank."
+        desc={`Undang teman lewat link kamu. Setiap member baru yang membayar lisensi pertama lewat link itu memberi komisi ${joinRate}% (${formatRp(joinAmount)}) ke saldo afiliasi — saldo terpisah yang bisa dicairkan ke DANA atau bank.`}
       />
       <div className="flex">
         <Badge variant="default" className="gap-1.5 px-3 py-1.5">
-          <Share2 className="h-3.5 w-3.5" /> Komisi 25% per join Pro
+          <Share2 className="h-3.5 w-3.5" /> Komisi {joinRate}% per member baru ({formatRp(joinAmount)} dari lisensi {formatRp(joinBase)})
         </Badge>
       </div>
       {body()}

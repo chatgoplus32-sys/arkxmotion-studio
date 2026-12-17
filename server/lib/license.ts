@@ -20,6 +20,7 @@
  */
 import db from '../db.js'
 import { sendEmail, appUrl } from '../mailer.js'
+import { creditCommissionForLicensePayment } from './affiliate.js'
 
 export const LICENSE_PERIOD_DAYS = 30
 export const LICENSE_FEE_DEFAULT = 75000
@@ -220,6 +221,15 @@ export function approveLicensePaymentRow(id: number | string, source = 'manual',
     db.prepare(
       "UPDATE users SET approved = 1, email_verified = 1, plan = 'pro', pro_since = COALESCE(pro_since, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND role <> 'admin'",
     ).run(payment.user_id)
+    // Komisi afiliasi 25% dari lisensi pertama (join member baru lewat
+    // referral) — di dalam transaksi yang sama supaya atomik; perpanjangan
+    // berikutnya tidak menghasilkan komisi (dijaga di fungsi komisi).
+    // Kegagalan komisi TIDAK boleh membatalkan aktivasi lisensi.
+    try {
+      creditCommissionForLicensePayment(pid, source)
+    } catch (e) {
+      console.warn('[affiliate] komisi lisensi gagal:', e)
+    }
   })()
 
   const endLabel = periodEnd.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })

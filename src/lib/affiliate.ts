@@ -31,6 +31,8 @@ export interface AffiliateData {
   totalReferrals: number
   commissions: AffiliateCommission[]
   withdrawals: AffiliateWithdrawal[]
+  /** Komisi per join member baru, dari harga lisensi yang berlaku sekarang. */
+  joinCommission?: { rate: number; baseAmount: number; amount: number }
 }
 
 export interface AdminWithdrawal extends AffiliateWithdrawal {

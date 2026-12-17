@@ -1,6 +1,9 @@
 /**
- * Afiliasi member — komisi 25% dari pembayaran join Pro yang datang lewat
- * link referral member lain. Saldo afiliasi TERPISAH dari saldo generate
+ * Afiliasi member — komisi 25% dari pembayaran JOIN member baru yang datang
+ * lewat link referral member lain: fee join lama (membership_payments)
+ * maupun lisensi pertama Rp75.000 (license_payments, pengganti join untuk
+ * member baru). Sekali per pembayaran join; perpanjangan lisensi berikutnya
+ * TIDAK menghasilkan komisi. Saldo afiliasi TERPISAH dari saldo generate
  * provider; pencairan diproses manual oleh admin.
  */
 import { randomInt } from 'node:crypto'
@@ -108,6 +111,77 @@ export function creditCommissionForPayment(paymentId: number, source: string): n
   return amount
 }
 
+/**
+ * Kredit komisi untuk pembayaran lisensi PERTAMA member baru (join via
+ * lisensi Rp75.000). Dipanggil dari dalam transaksi approveLicensePaymentRow
+ * SETELAH status pembayaran berubah approved, supaya hitungan "pembayaran
+ * approved pertama" akurat di transaksi yang sama. Perpanjangan (approved
+ * ke-2+) tidak menghasilkan komisi — komisi hanya per join, persis seperti
+ * fee join lama. UNIQUE license_payment_id mencegah dobel.
+ */
+export function creditCommissionForLicensePayment(licensePaymentId: number, source: string): number | null {
+  const payment = db.prepare(
+    `SELECT lp.id, lp.amount, lp.user_id, u.referred_by, u.name AS referred_name
+       FROM license_payments lp JOIN users u ON u.id = lp.user_id WHERE lp.id = ?`,
+  ).get(licensePaymentId) as { id: number; amount: number; user_id: number; referred_by: number | null; referred_name: string } | undefined
+  if (!payment?.referred_by || payment.referred_by === payment.user_id) return null
+
+  // Hanya pembayaran lisensi approved PERTAMA yang merupakan join. Approve
+  // dipanggil setelah UPDATE status di transaksi yang sama, jadi hitungan
+  // approved saat ini inklusif pembayaran ini.
+  const approvedCount = (db.prepare(
+    "SELECT COUNT(*) AS n FROM license_payments WHERE user_id = ? AND status = 'approved'",
+  ).get(payment.user_id) as { n: number }).n
+  if (approvedCount !== 1) return null
+
+  // Satu komisi join per member referral — jangan dobel dengan komisi fee
+  // join lama bila akun yang sama sempat membayar keduanya.
+  const sudahAda = db.prepare(
+    `SELECT
+       (SELECT COUNT(*) FROM affiliate_commissions WHERE referred_user_id = ?) AS a,
+       (SELECT COUNT(*) FROM affiliate_commissions_license WHERE referred_user_id = ?) AS b`,
+  ).get(payment.user_id, payment.user_id) as { a: number; b: number }
+  if (sudahAda.a > 0 || sudahAda.b > 0) return null
+
+  // Basis komisi = nominal lisensi (amount), BUKAN amount_total (+kode unik).
+  const amount = Math.round((payment.amount * AFFILIATE_RATE) / 100)
+  if (amount <= 0) return null
+
+  const inserted = db.prepare(
+    `INSERT OR IGNORE INTO affiliate_commissions_license
+       (affiliate_user_id, referred_user_id, license_payment_id, amount, rate, source)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(payment.referred_by, payment.user_id, payment.id, amount, AFFILIATE_RATE, source || 'manual')
+  if (!inserted.changes) return null
+
+  ensureAffiliateAccount(payment.referred_by)
+  db.prepare(
+    `UPDATE affiliate_accounts
+        SET balance = balance + ?, total_earned = total_earned + ?, updated_at = CURRENT_TIMESTAMP
+      WHERE user_id = ?`,
+  ).run(amount, amount, payment.referred_by)
+  try {
+    db.prepare(
+      "INSERT INTO notifications (title, message, type, target, user_id) VALUES (?, ?, 'success', 'users', ?)",
+    ).run(
+      'Komisi Afiliasi Masuk',
+      `Member ${payment.referred_name} bergabung lewat link kamu. Komisi Rp ${amount.toLocaleString('id-ID')} ditambahkan ke saldo afiliasi.`,
+      payment.referred_by,
+    )
+  } catch (e) {
+    console.warn('[affiliate] notifikasi gagal:', e)
+  }
+  logPaymentVerify({
+    source: 'affiliate',
+    refTable: 'license_payments',
+    refId: payment.id,
+    amount,
+    action: 'affiliate_commission',
+    detail: `Komisi ${AFFILIATE_RATE}% dari lisensi pertama ${payment.referred_name} untuk user #${payment.referred_by}`,
+  })
+  return amount
+}
+
 export function getAffiliateOverview(userId: number): AffiliateOverview {
   const code = assignReferralCode(userId)
   ensureAffiliateAccount(userId)
@@ -116,12 +190,25 @@ export function getAffiliateOverview(userId: number): AffiliateOverview {
     total_earned: number
     total_withdrawn: number
   }
-  const totalReferrals = (db.prepare('SELECT COUNT(*) AS n FROM affiliate_commissions WHERE affiliate_user_id = ?').get(userId) as { n: number }).n
-  const commissions = db.prepare(
-    `SELECT ac.id, ac.amount, ac.rate, ac.source, ac.created_at AS createdAt, u.name AS referredName
-       FROM affiliate_commissions ac JOIN users u ON u.id = ac.referred_user_id
-      WHERE ac.affiliate_user_id = ? ORDER BY ac.id DESC LIMIT 50`,
-  ).all(userId) as AffiliateOverview['commissions']
+  // Komisi fee join lama dan lisensi pertama sama-sama "join via link" —
+  // daftar & hitungannya digabung (urut terbaru), tabelnya terpisah.
+  const totalReferrals =
+    (db.prepare('SELECT COUNT(*) AS n FROM affiliate_commissions WHERE affiliate_user_id = ?').get(userId) as { n: number }).n +
+    (db.prepare('SELECT COUNT(*) AS n FROM affiliate_commissions_license WHERE affiliate_user_id = ?').get(userId) as { n: number }).n
+  const commissions = [
+    ...(db.prepare(
+      `SELECT ac.id, ac.amount, ac.rate, ac.source, ac.created_at AS createdAt, u.name AS referredName
+         FROM affiliate_commissions ac JOIN users u ON u.id = ac.referred_user_id
+        WHERE ac.affiliate_user_id = ? ORDER BY ac.id DESC LIMIT 50`,
+    ).all(userId) as AffiliateOverview['commissions']),
+    ...(db.prepare(
+      `SELECT ac.id, ac.amount, ac.rate, ac.source, ac.created_at AS createdAt, u.name AS referredName
+         FROM affiliate_commissions_license ac JOIN users u ON u.id = ac.referred_user_id
+        WHERE ac.affiliate_user_id = ? ORDER BY ac.id DESC LIMIT 50`,
+    ).all(userId) as AffiliateOverview['commissions']),
+  ]
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id - a.id)
+    .slice(0, 50)
   const withdrawals = db.prepare(
     `SELECT id, amount, destination, note, status, admin_note AS adminNote, created_at AS createdAt, processed_at AS processedAt
        FROM affiliate_withdrawals WHERE user_id = ? ORDER BY id DESC LIMIT 50`,

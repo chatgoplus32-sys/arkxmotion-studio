@@ -2,18 +2,30 @@ import { Router, Response } from 'express'
 import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth.js'
 import {
   AffiliateError,
+  AFFILIATE_RATE,
   getAffiliateOverview,
   requestWithdrawal,
   listAdminWithdrawals,
   processWithdrawal,
 } from '../lib/affiliate.js'
+import { getLicenseFee } from '../lib/license.js'
 
 const router = Router()
 
 /** Ringkasan afiliasi milik member yang login. */
 router.get('/me', authenticateToken, (req: AuthRequest, res: Response) => {
   try {
-    res.json(getAffiliateOverview(req.user!.id))
+    // Presentasi komisi join mengikuti harga lisensi yang berlaku sekarang
+    // (join member baru = lisensi pertama), bukan fee join lama.
+    const baseAmount = getLicenseFee()
+    res.json({
+      ...getAffiliateOverview(req.user!.id),
+      joinCommission: {
+        rate: AFFILIATE_RATE,
+        baseAmount,
+        amount: Math.round((baseAmount * AFFILIATE_RATE) / 100),
+      },
+    })
   } catch (error) {
     console.error('Affiliate me error:', error)
     res.status(500).json({ error: 'Gagal memuat data afiliasi' })

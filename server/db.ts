@@ -1442,6 +1442,27 @@ db.exec(`
 `)
 db.exec('CREATE INDEX IF NOT EXISTS idx_affiliate_commissions_user ON affiliate_commissions(affiliate_user_id, created_at DESC)')
 db.exec('CREATE INDEX IF NOT EXISTS idx_affiliate_commissions_referred ON affiliate_commissions(referred_user_id)')
+// Komisi afiliasi dari pembayaran LISENSI PERTAMA member baru (join via
+// lisensi Rp75.000 menggantikan fee join lama). Tabel terpisah karena
+// affiliate_commissions.payment_id ber-FK ke membership_payments; bentuknya
+// sama persis supaya overview bisa menggabungkan keduanya.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS affiliate_commissions_license (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    affiliate_user_id INTEGER NOT NULL,
+    referred_user_id INTEGER NOT NULL,
+    license_payment_id INTEGER NOT NULL UNIQUE,
+    amount INTEGER NOT NULL,
+    rate INTEGER NOT NULL DEFAULT 25,
+    source TEXT NOT NULL DEFAULT 'manual',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (affiliate_user_id) REFERENCES users(id),
+    FOREIGN KEY (referred_user_id) REFERENCES users(id),
+    FOREIGN KEY (license_payment_id) REFERENCES license_payments(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_affiliate_commissions_license_user ON affiliate_commissions_license(affiliate_user_id, created_at DESC)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_affiliate_commissions_license_referred ON affiliate_commissions_license(referred_user_id)')
 db.exec(`
   CREATE TABLE IF NOT EXISTS affiliate_withdrawals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

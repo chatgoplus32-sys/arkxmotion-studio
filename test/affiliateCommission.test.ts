@@ -33,6 +33,7 @@ const {
   resolveReferralCode,
 } = await import('../server/lib/affiliate.js')
 const { approveMembershipPaymentRow } = await import('../server/lib/membershipActivation.js')
+const { approveLicensePaymentRow } = await import('../server/lib/license.js')
 
 after(() => db.close())
 
@@ -51,6 +52,13 @@ function seedUser(opts: { referredBy?: number; referralCode?: string | null } = 
 
 function seedJoinPayment(userId: number, amount = 250000) {
   const res = db.prepare('INSERT INTO membership_payments (user_id, amount) VALUES (?, ?)').run(userId, amount)
+  return Number(res.lastInsertRowid)
+}
+
+function seedLicensePayment(userId: number, amount = 75000) {
+  const res = db.prepare(
+    "INSERT INTO license_payments (user_id, amount, amount_total, status) VALUES (?, ?, ?, 'pending')",
+  ).run(userId, amount, amount + 137)
   return Number(res.lastInsertRowid)
 }
 
@@ -176,4 +184,60 @@ test('pencairan: saldo dikunci, lunas/tolak konsisten, tidak bisa dobel proses',
   assert.equal(view.balance, 50000, 'saldo kembali setelah ditolak')
   assert.equal(view.totalWithdrawn, 50000)
   assert.equal(view.withdrawals[0].status, 'rejected')
+})
+
+// ── Join via lisensi (pengganti fee join lama untuk member baru) ─────────────
+
+test('statis: hook komisi lisensi ada di approveLicensePaymentRow', () => {
+  const license = read('server/lib/license.ts')
+  assert.match(license, /creditCommissionForLicensePayment\(pid, source\)/)
+  assert.match(license, /export function approveLicensePaymentRow[\s\S]*creditCommissionForLicensePayment/)
+})
+
+test('lisensi pertama member referral mengkredit 25% dari Rp75.000 sekali saja', () => {
+  const referrer = seedUser()
+  const referred = seedUser({ referredBy: referrer })
+  const paymentId = seedLicensePayment(referred, 75000)
+
+  const r = approveLicensePaymentRow(paymentId, 'velianpay')
+  assert.equal(r.ok, true)
+
+  const commission = db.prepare('SELECT * FROM affiliate_commissions_license WHERE license_payment_id = ?').get(paymentId) as
+    | { affiliate_user_id: number; amount: number; rate: number; source: string }
+    | undefined
+  assert.ok(commission, 'komisi lisensi wajib dibuat')
+  assert.equal(commission.affiliate_user_id, referrer)
+  assert.equal(commission.amount, 18750)
+  assert.equal(commission.rate, 25)
+  assert.equal(commission.source, 'velianpay')
+
+  const view = getAffiliateOverview(referrer)
+  assert.equal(view.balance, 18750)
+  assert.equal(view.totalReferrals, 1)
+  assert.equal(view.commissions[0]?.amount, 18750)
+
+  // Approve ulang tidak boleh menambah komisi.
+  assert.equal(approveLicensePaymentRow(paymentId, 'manual').ok, false)
+  assert.equal(getAffiliateOverview(referrer).balance, 18750)
+})
+
+test('perpanjangan lisensi (pembayaran approved ke-2) tidak menghasilkan komisi', () => {
+  const referrer = seedUser()
+  const referred = seedUser({ referredBy: referrer })
+
+  assert.equal(approveLicensePaymentRow(seedLicensePayment(referred, 75000), 'manual').ok, true)
+  assert.equal(getAffiliateOverview(referrer).balance, 18750)
+
+  assert.equal(approveLicensePaymentRow(seedLicensePayment(referred, 75000), 'manual').ok, true)
+  const view = getAffiliateOverview(referrer)
+  assert.equal(view.balance, 18750, 'perpanjangan tidak boleh mengkredit komisi lagi')
+  assert.equal(view.totalReferrals, 1)
+})
+
+test('member lisensi tanpa referrer tidak menghasilkan komisi', () => {
+  const user = seedUser()
+  const paymentId = seedLicensePayment(user, 75000)
+  assert.equal(approveLicensePaymentRow(paymentId, 'manual').ok, true)
+  const n = db.prepare('SELECT COUNT(*) AS n FROM affiliate_commissions_license WHERE referred_user_id = ?').get(user) as { n: number }
+  assert.equal(n.n, 0)
 })
