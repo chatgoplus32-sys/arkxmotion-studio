@@ -592,7 +592,7 @@ test('bulk session-cookie only: akun API-key saja TIDAK dipakai sebagai fallback
 
     // Preflight di route: bulk-start menolak sebelum run dibuat.
     const route = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
-    assert.ok(route.includes('serverCookieEligible(req.user!.id)'), 'bulk-start preflight eligibility sesi cookie')
+    assert.ok(route.includes('bulkCookieEligible(req.user!.id)'), 'bulk-start preflight wajib Unlimited + sesi cookie')
     assert.ok(route.includes('tanpa fallback API key'), 'pesan penolakan menyebut tanpa fallback API key')
   } finally {
     db.prepare("DELETE FROM app_settings WHERE key = 'nexabot_master_accounts'").run()
