@@ -97,3 +97,5 @@ deploy berhenti di gerbang, dan Clone Voice tetap dilayani kode lama.
 Kalau commit tidak bergerak >15 menit setelah merge, cek
 `journalctl -u arkx-deploy-webhook` di VPS untuk gerbang yang gagal;
 jangan menyimpulkan deploy berhasil dari landing page saja.
+
+Catatan 17 Des 2026 22.45 WIB: owner meminta webhook deploy dipicu ulang setelah PR #231 (alur cerita Drama Cina) merge sebagai d27e986 sementara backend live masih 146e13d. Commit catatan ini adalah pemicu ulangnya; verifikasi tetap lewat `/api/health/deploy` (commit harus bergerak ke HEAD main terbaru) dan bundle Drama Cina live, bukan dari landing saja.
