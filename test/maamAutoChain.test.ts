@@ -44,7 +44,9 @@ function waitDone(runId: string): Promise<MaamEvent[]> {
   })
 }
 
-async function tungguSampai(fn: () => boolean, label: string, ms = 8000): Promise<void> {
+// 30 detik: suite penuh berjalan paralel di VPS dan rantai MAAM bisa lebih
+// lambat dari 8 detik saat mesin sibuk (flaky 17 Des 2026).
+async function tungguSampai(fn: () => boolean, label: string, ms = 30000): Promise<void> {
   const t0 = Date.now()
   while (!fn()) {
     if (Date.now() - t0 > ms) throw new Error(`timeout menunggu ${label}`)
