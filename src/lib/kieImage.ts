@@ -450,3 +450,215 @@ export async function pollKieImageTask(
   }
   throw new Error('Kie AI: polling timeout (10 menit) — task mungkin masih berjalan, cek lagi nanti')
 }
+
+// ─── Seedream 5.0 Pro untuk fitur gambar (Try-On / Travel / Upscaler) ──────
+//
+// Tiga fitur gambar pindah default ke Kie AI Seedream 5.0 Pro
+// (`seedream/5-pro-image-to-image`, slug persis kontrak resmi Kie — sudah
+// ada di whitelist relay publicEmixKie + katalog harga KIE_MODEL_PRICES
+// Rp 1.500/gambar). Helper di bawah dipakai bersama ketiga halaman supaya
+// alur cek kesiapan → charge wallet → upload referensi → submit → poll →
+// refund saat gagal tidak diduplikasi per halaman (pola Edit Image).
+//
+// Harga upstream Pro: quality basic (1K) 7 kredit = $0,035, high (2K)
+// 14 kredit = $0,07, referensi tambahan 0,5 kredit. Harga member tetap
+// tarif wallet Kie (default Rp 1.500/gambar, bisa diubah admin) — jauh di
+// atas tarif ARKX Nxbot Rp 150, jadi label UI wajib menyebutnya eksplisit.
+
+/** Slug model Seedream 5.0 Pro image-to-image (kontrak resmi Kie AI). */
+export const KIE_SEEDREAM_PRO_MODEL: KieImageModelId = 'seedream/5-pro-image-to-image'
+
+/** Label jujur untuk UI: model + provider + harga saldo Kie default. */
+export const KIE_SEEDREAM_PRO_LABEL = 'Seedream 5.0 Pro via Kie AI'
+
+/** Enum aspect ARKX Nxbot (1 = 1:1, 2 = 16:9, 5 = 9:16) → aspect_ratio Kie. */
+export function kieAspectFromGptAspect(aspect: 1 | 2 | 5): KieImageAspect {
+  if (aspect === 1) return '1:1'
+  if (aspect === 2) return '16:9'
+  return '9:16'
+}
+
+/**
+ * Rasio lebar/tinggi gambar → aspect_ratio Kie terdekat (skala log, supaya
+ * potret dan lanskap simetris). Dipakai Upscaler mode auto agar rasio
+ * non-standar tidak dipaksa crop ke 1:1/16:9/9:16 saja.
+ */
+export function kieAspectFromRatio(ratio: number): KieImageAspect {
+  const r = Number.isFinite(ratio) && ratio > 0 ? ratio : 1
+  let best: KieImageAspect = '1:1'
+  let bestDiff = Infinity
+  for (const a of KIE_IMAGE_ASPECTS) {
+    const [w, h] = a.split(':').map(Number)
+    const diff = Math.abs(Math.log(r) - Math.log(w / h))
+    if (diff < bestDiff) {
+      bestDiff = diff
+      best = a
+    }
+  }
+  return best
+}
+
+export type KieSeedreamRoute = 'own-key' | 'server' | 'fallback-nexabot'
+
+export interface KieSeedreamDecision {
+  route: KieSeedreamRoute
+  /** Alasan berbahasa Indonesia untuk log/toast (terutama saat fallback). */
+  reason: string
+}
+
+/**
+ * Putuskan jalur generate Seedream SEBELUM ada pemotongan saldo:
+ * - kunci Kie milik member sendiri → 'own-key' (ditagih akun Kie member,
+ *   saldo ARKX tidak dipotong; pola Edit Image);
+ * - token pool server tersedia dan (admin atau saldo Kie cukup) → 'server'
+ *   (saldo Kie dipotong tarif wallet, default Rp 1.500);
+ * - selain itu → 'fallback-nexabot': fitur TIDAK mati total hanya karena
+ *   token pool Kie belum diisi admin / saldo Kie member kosong — halaman
+ *   mengalihkan generate ini ke ARKX Nxbot (Rp 150) dan memberi tahu user.
+ *   Fallback hanya di titik ini (sebelum charge); kegagalan di tengah
+ *   generate Kie tidak diam-diam mengulang ke provider lain (risiko
+ *   dobel charge) — saldo di-refund dan error ditampilkan apa adanya.
+ */
+export function decideKieSeedreamRoute(input: {
+  wallet: { balance?: number; server_key?: { available?: boolean } } | null | undefined
+  hasOwnKey: boolean
+  isAdmin?: boolean
+  /** Tarif Rp/gambar yang akan dipotong jalur server (dari wallet). */
+  charge: number
+}): KieSeedreamDecision {
+  if (input.hasOwnKey) {
+    return { route: 'own-key', reason: 'Memakai API key Kie AI milik sendiri' }
+  }
+  const serverAvailable = !!input.wallet?.server_key?.available
+  if (serverAvailable && input.isAdmin) {
+    return { route: 'server', reason: 'Admin — token pool Kie AI server, tanpa potongan saldo' }
+  }
+  const balance = Number(input.wallet?.balance) || 0
+  if (serverAvailable && balance >= input.charge) {
+    return { route: 'server', reason: 'Memakai token pool Kie AI server (saldo Kie AI dipotong)' }
+  }
+  if (!input.wallet) {
+    return {
+      route: 'fallback-nexabot',
+      reason: 'Saldo/token Kie AI belum terverifikasi (belum login atau wallet gagal dimuat) dan tidak ada API key Kie AI sendiri',
+    }
+  }
+  if (!serverAvailable) {
+    return {
+      route: 'fallback-nexabot',
+      reason: 'Token pool Kie AI server belum tersedia (belum diisi admin) dan tidak ada API key Kie AI sendiri, atau saldo Kie AI kosong',
+    }
+  }
+  return {
+    route: 'fallback-nexabot',
+    reason: `Saldo Kie AI tidak cukup untuk tarif Rp ${input.charge.toLocaleString('id-ID')}/gambar`,
+  }
+}
+
+/** Dependensi billing yang disuntik halaman (dari kieWallet) — helper ini
+ *  tidak mengimpor kieWallet supaya modul tetap ringan untuk test. */
+export interface KieSeedreamBilling {
+  charge: (model: string) => Promise<{ usageId?: number | null; deducted: number; balance: number }>
+  refund: (usageId: number) => Promise<number | null>
+}
+
+export interface KieSeedreamGenerateInput {
+  /** File referensi (1–10); diunggah jadi URL publik sebelum submit. */
+  files: File[]
+  prompt: string
+  aspectRatio: string
+  /** basic = 1K (7 kredit upstream), high = 2K (14 kredit). Default basic. */
+  quality?: KieImageQuality
+  route: 'own-key' | 'server'
+  /** API key Kie member (wajib untuk route 'own-key'). */
+  ownKey?: string
+  /**
+   * Boleh jatuh ke token pool server bila kunci member habis kredit
+   * (pola Edit Image). Hanya efektif bila server memang siap; billing
+   * (bila ada) dipotong saat fallback itu benar-benar dipakai.
+   */
+  serverFallbackReady?: boolean
+  /** Wajib untuk route 'server' member berbayar; kosong = admin (gratis). */
+  billing?: KieSeedreamBilling
+  onLog?: (msg: string) => void
+  /** Dipanggil tiap saldo Kie berubah (charge/refund) untuk update UI. */
+  onBalance?: (balance: number) => void
+}
+
+export interface KieSeedreamGenerateResult {
+  url: string
+  taskId: string
+}
+
+/**
+ * Satu generate Seedream 5.0 Pro penuh: (charge wallet bila jalur server
+ * berbayar) → upload referensi jadi URL publik → submit createTask lewat
+ * relay → poll recordInfo. Kegagalan di titik mana pun setelah charge
+ * me-refund tiket yang sama sebelum error diteruskan ke halaman.
+ */
+export async function generateKieSeedreamImage(
+  input: KieSeedreamGenerateInput,
+): Promise<KieSeedreamGenerateResult> {
+  const log = input.onLog || (() => {})
+  let chargeId: number | null = null
+  const doCharge = async (): Promise<number | null> => {
+    if (!input.billing) return null
+    const charge = await input.billing.charge(KIE_SEEDREAM_PRO_MODEL)
+    chargeId = charge.usageId ?? null
+    input.onBalance?.(charge.balance)
+    log(`💰 Saldo Kie AI terpotong Rp ${charge.deducted.toLocaleString('id-ID')} ✓ sisa Rp ${charge.balance.toLocaleString('id-ID')}`)
+    return chargeId
+  }
+  try {
+    if (input.route === 'server') await doCharge()
+    const apiKey = input.route === 'server' ? SERVER_KEY : String(input.ownKey || '')
+    if (!apiKey) {
+      throw new Error('Tidak ada API key Kie AI aktif dan kunci server belum tersedia — tambahkan API key di halaman Providers atau top up saldo Kie AI dulu.')
+    }
+    log(`[1/3] 🖼️ Mengunggah ${input.files.length} referensi...`)
+    const imageUrls: string[] = []
+    for (const file of input.files) {
+      const url = await uploadKieImageReference(file, apiKey, chargeId)
+      if (!/^https?:\/\//i.test(url)) throw new Error('URL referensi tidak valid untuk Kie AI')
+      imageUrls.push(url)
+    }
+    const payload = buildKieImagePayload({
+      model: KIE_SEEDREAM_PRO_MODEL,
+      prompt: input.prompt,
+      imageUrls,
+      aspectRatio: input.aspectRatio,
+      quality: input.quality || 'basic',
+      outputFormat: 'png',
+    })
+    log(`[2/3] 🚀 Submit ${KIE_SEEDREAM_PRO_LABEL} (${payload.input.quality === 'high' ? 'high 2K' : 'basic 1K'}, ${payload.input.aspect_ratio})...`)
+    const serverFallback = input.route === 'own-key' && input.serverFallbackReady
+      ? {
+          toServerKey: async () => {
+            log('🔄 Kunci Kie AI sendiri habis kredit — coba token server Kie AI...')
+            const ticket = await doCharge()
+            return { apiKey: SERVER_KEY, chargeId: ticket }
+          },
+        }
+      : undefined
+    const submitted = await submitKieImageTask(apiKey, payload, chargeId, serverFallback)
+    log(`   ✓ Task: ${submitted.taskId.slice(0, 24)}...`)
+    log('[3/3] ⏳ Polling status Kie AI (maks 10 menit)...')
+    const hasil = await pollKieImageTask(submitted.apiKey, submitted.taskId, {
+      chargeId: submitted.chargeId ?? chargeId,
+      onLog: (m) => log(`   ${m}`),
+    })
+    if (!hasil.imageUrl) throw new Error('Kie AI selesai tanpa URL gambar')
+    log('   ✓ Selesai!')
+    return { url: hasil.imageUrl, taskId: submitted.taskId }
+  } catch (err) {
+    if (chargeId && input.billing) {
+      const refunded = await input.billing.refund(chargeId).catch(() => null)
+      chargeId = null
+      if (refunded != null) {
+        input.onBalance?.(refunded)
+        log(`💸 Saldo Kie AI dikembalikan ✓ sisa Rp ${refunded.toLocaleString('id-ID')}`)
+      }
+    }
+    throw err
+  }
+}
