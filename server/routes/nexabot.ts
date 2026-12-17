@@ -48,6 +48,7 @@ import { autoRefundUsage } from '../lib/autoRefund.js'
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
+import { cookieSedangDitolak, tandaiCookieDitolak } from '../lib/nexabotCookieReject.js'
 
 const router = Router()
 // Bisa diarahkan ke host lain: tes menembak upstream tiruan, dan operator bisa
@@ -196,6 +197,17 @@ async function relayUpstream(
     // tidak lagi mematikan jalur generate selama sesi cookie masih sah.
     // 429 "sesi penuh" juga dipindah ke akun lain yang lane-nya bebas — ini
     // failover yang diminta: generate tidak menunggu jeda akun pertama.
+    // Sesi cookie server yang ditolak 401/403 ditandai 30 menit (PR #226),
+    // di setiap percobaan — bukan hanya percobaan utama/cadangan terakhir.
+    const tandaiBilaCookieDitolak = () => {
+      if (
+        jobAction && credential?.kind === 'cookie' && credential.source === 'master' &&
+        (response.status === 401 || response.status === 403) && akunTerpakai
+      ) {
+        const akunDitolak = serverAccounts().find((a) => a.id === akunTerpakai)
+        if (akunDitolak) tandaiCookieDitolak(akunDitolak, credential.secret)
+      }
+    }
     const daftarCadangan = opts.cadangan
       ? Array.isArray(opts.cadangan) ? opts.cadangan : [opts.cadangan]
       : []
@@ -209,6 +221,7 @@ async function relayUpstream(
         (response.status === 429 && (jobAction || sesiPenuh)) ||
         belumDikonfigurasi
       if (!harusCobaCadangan) break
+      tandaiBilaCookieDitolak()
       const jenis =
         response.status === 429
           ? 'akun Unlimited lain (sesi penuh)'
@@ -226,6 +239,7 @@ async function relayUpstream(
       credential = cadangan.credential
       akunTerpakai = cadangan.accountId ?? akunTerpakai
     }
+    tandaiBilaCookieDitolak()
 
     // Job baru yang sah MENGUNCI lane sampai selesai (akun Unlimited hanya
     // boleh satu job). Kalau upstream justru menolak karena masih ada job lain
@@ -484,8 +498,13 @@ function kredensialAkun(
   if (opts?.kunciSaja) {
     return akun.apiKey ? { kind: 'api-key', source: 'master', secret: akun.apiKey } : null
   }
-  if (akun.cookie) return { kind: 'cookie', source: 'master', secret: akun.cookie }
+  // Cookie yang sedang ditandai ditolak jangan dipilih bila akun punya
+  // API key sehat; cookie tetap jalan terakhir bila itu satu-satunya.
+  if (akun.cookie && !(akun.apiKey && cookieSedangDitolak(akun.id, akun.cookie))) {
+    return { kind: 'cookie', source: 'master', secret: akun.cookie }
+  }
   if (akun.apiKey) return { kind: 'api-key', source: 'master', secret: akun.apiKey }
+  if (akun.cookie) return { kind: 'cookie', source: 'master', secret: akun.cookie }
   return null
 }
 
@@ -522,7 +541,7 @@ function authDariAkun(
   const lain: ResolvedCredential | null =
     utama.kind === 'cookie' && akun.apiKey
       ? { kind: 'api-key', source: 'master', secret: akun.apiKey }
-      : utama.kind === 'api-key' && akun.cookie
+      : utama.kind === 'api-key' && akun.cookie && !cookieSedangDitolak(akun.id, akun.cookie)
         ? { kind: 'cookie', source: 'master', secret: akun.cookie }
         : null
 
@@ -535,6 +554,7 @@ function authDariAkun(
   if (!opts?.kunciSaja && utama.kind === 'cookie') {
     for (const calon of serverAccounts()) {
       if (calon.id === akun.id || !calon.cookie) continue
+      if (cookieSedangDitolak(calon.id, calon.cookie)) continue
       const kredensialCalon = kredensialAkun(calon, opts)
       if (!kredensialCalon) continue
       const sibuk = nexabotLaneBusy(nexabotSubmitLaneKey(kredensialCalon))
@@ -663,6 +683,9 @@ function pilihAkunServer(
   for (const akun of urut) {
     const kredensial = kredensialAkun(akun, opts)
     if (!kredensial) continue
+    // Sesi cookie yang baru ditolak dilewati untuk submit baru (30 menit);
+    // rute baca/afinitas job di atas tidak terpengaruh.
+    if (!opts.kunciSaja && kredensial.kind === 'cookie' && cookieSedangDitolak(akun.id, kredensial.secret)) continue
     if (laneDireservasi(akun.id)) continue
     adaYangBebasReservasi = true
     const sibuk = nexabotLaneBusy(nexabotSubmitLaneKey(kredensial))
@@ -1229,6 +1252,7 @@ router.post('/voice-clone', raw({ type: () => true, limit: '30mb' }), async (req
         serverAccounts().flatMap((akun) => {
           const secret = kind === 'api-key' ? akun.apiKey : akun.cookie
           if (!secret || secret === auth.credential?.secret) return []
+          if (kind === 'cookie' && cookieSedangDitolak(akun.id, secret)) return []
           const credential: ResolvedCredential = { kind, source: 'master', secret }
           return [{
             headers: headersUntuk(credential),
