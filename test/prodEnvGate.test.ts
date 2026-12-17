@@ -199,7 +199,8 @@ test('kontrak deploy webhook mendokumentasikan gerbang yang wajib dijalankan end
   assert.match(doc, /pm2 start ecosystem\.config\.cjs/, 'kontrak harus menyalakan dari berkas ecosystem')
   assert.match(doc, /check-prod-env\.sh/, 'kontrak harus menyebut gerbang 3a')
   assert.match(doc, /check-boot-backup\.sh/, 'kontrak harus menyebut gerbang 3')
-  assert.match(doc, /Belum terverifikasi/, 'kontrak harus jujur bahwa endpoint belum terverifikasi menjalankan gerbang ini')
+  assert.match(doc, /Status verifikasi/, 'kontrak harus menyatakan status verifikasi gerbang endpoint secara eksplisit')
+  assert.match(doc, /arkx-deploy\.sh/, 'kontrak harus menamai skrip deploy live yang menjalankan gerbang')
 })
 
 test('workflow deploy GitHub Actions sudah tidak ada (deploy lewat webhook)', () => {
