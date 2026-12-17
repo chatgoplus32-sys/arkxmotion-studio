@@ -12,6 +12,10 @@ for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: 
 process.env.ARKXMOTION_DB_PATH = DB_PATH
 process.env.NEXABOT_SESSION_ENCRYPTION_KEY = 'kunci-uji-32-byte-yang-cukup-panjang!!'
 process.env.NEXABOT_BASE = 'https://nexabot.id'
+process.env.APP_URL = 'https://app.test.local'
+const UPLOAD_DIR = path.join(__dirname, '..', 'data', 'test-uploads-router')
+fs.rmSync(UPLOAD_DIR, { recursive: true, force: true })
+process.env.UPLOAD_DIR = UPLOAD_DIR
 
 const db = (await import('../server/db.js')).default as any
 const { SESSION_IDS, upsertSession, setHealth, setAvailability, listSessions, getSession } = await import('../server/lib/nexabotSessionManager.js')
@@ -31,17 +35,18 @@ for (let i = 1; i <= 7; i++) {
 }
 
 const calls: { url: string; init: any }[] = []
-let respond: () => Promise<Response> | Response = () => new Response('{"job_id":"up-1"}', { status: 200 })
+let respond: (url: string) => Promise<Response> | Response = () => new Response('{"job_id":"up-1"}', { status: 200 })
 const originalFetch = globalThis.fetch
 globalThis.fetch = async (url: any, init: any) => {
   calls.push({ url: String(url), init })
-  return respond()
+  return respond(String(url))
 }
 
 after(() => {
   globalThis.fetch = originalFetch
   try { db.close() } catch { /* sudah tertutup */ }
   for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })
+  fs.rmSync(UPLOAD_DIR, { recursive: true, force: true })
 })
 
 /** Isolasi antar-test: antrean kosong, slot & lane bebas. */
@@ -253,6 +258,21 @@ test('lane lock bersama relay lama: session yang dipakai relay dilewati', async 
   const { markNexabotJobFinished: finish } = await import('../shared/nexabotProxy.js')
   finish(job.providerJobId)
   for (const id of SESSION_IDS.slice(1)) setAvailability(id, true, false)
+})
+
+test('hasil sinkron (gambar) langsung disimpan dan job COMPLETED', async () => {
+  await freshState()
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (8, ?, ?, ?, ?, 1)').run('router8@test.local', 'x', 'Router 8', 'user')
+  db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (8, 10000)').run()
+  respond = (url) => url.includes('cdn.example')
+    ? new Response(Buffer.from('png-bytes'), { status: 200, headers: { 'Content-Type': 'image/png' } })
+    : new Response('{"image":{"url":"https://cdn.example/img.png"}}', { status: 200 })
+  const { jobId } = queue.enqueue({ userId: 8, model: 'nano_banana_2', idempotencyKey: 'sync-img', payload: { prompt: 'x' } })
+  assert.equal(await router.routeNextJob(), true)
+  const job = queue.getJob(jobId)!
+  assert.equal(job.queueStatus, 'COMPLETED')
+  assert.match(job.resultUrl, /^https:\/\/app\.test\.local\/api\/public\/r2-file\//)
+  assert.equal(lock.getSessionLock(job.sessionId!), null, 'slot dilepas setelah hasil sinkron')
 })
 
 test('lock stale bisa dipulihkan setelah lease habis', async () => {

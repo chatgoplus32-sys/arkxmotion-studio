@@ -5,6 +5,7 @@ import crypto from 'node:crypto'
 import db from '../db.js'
 import { getSession, listSessions, setHealth, type SessionView } from './nexabotSessionManager.js'
 import { recordSessionUsage } from './nexabotUpstreamUsage.js'
+import { DISK_FILE_BASE, storeMedia } from './mediaStorage.js'
 import { claimNext, getJob, markState, type GlobalJob } from './nexabotGlobalQueue.js'
 import { walletUserIdFor } from './effectiveWallet.js'
 import { acquireSessionLock, activeLockCount, releaseSessionLock } from './nexabotSessionLock.js'
@@ -107,6 +108,29 @@ export function candidateSessions(model: string, now = Date.now()): SessionView[
   return hasil
 }
 
+/**
+ * Endpoint gambar (mis. /api/generators/image) menjawab URL hasil langsung,
+ * bukan job id. Unduh lalu simpan permanen supaya URL sementara upstream tidak
+ * hilang; tidak ada polling untuk kasus ini.
+ */
+async function persistSynchronousResult(resultUrl: string): Promise<string> {
+  const response = await fetch(resultUrl, { signal: AbortSignal.timeout(NEXABOT_ADAPTER_TIMEOUTS.download) })
+  if (!response.ok) {
+    throw new NexabotAdapterError(`Unduh hasil HTTP ${response.status}`, { status: response.status })
+  }
+  const mimeType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() || 'image/png'
+  const ext = mimeType.includes('jpeg') ? 'jpg'
+    : mimeType.includes('webp') ? 'webp'
+    : mimeType.includes('gif') ? 'gif'
+    : mimeType.includes('mp4') ? 'mp4'
+    : 'png'
+  const buffer = Buffer.from(await response.arrayBuffer())
+  if (!buffer.length) throw new NexabotAdapterError('Hasil sinkron kosong', { status: 502 })
+  const stored = await storeMedia(buffer, { ext, mimeType })
+  const base = (process.env.APP_URL || 'http://localhost:6000').replace(/\/+$/, '')
+  return stored.cdnUrl || `${base}${DISK_FILE_BASE}/${stored.key}`
+}
+
 function safeErrorMessage(error: unknown): string {
   const err = error as NexabotAdapterError
   if (err?.name === 'NexabotAdapterError') {
@@ -188,7 +212,16 @@ export async function routeNextJob(): Promise<boolean> {
         chargeToken: usageId ? `usage-${usageId}` : `job-${job.id}`,
         endpoint,
       })
-      providerJobId = result.providerJobId
+      if (result.resultUrl) {
+        // Hasil sinkron (gambar): simpan sekarang, tidak ada job untuk dipoll.
+        const storedUrl = await persistSynchronousResult(result.resultUrl)
+        if (usageId) consumeChargeTicket(usageId, `sync-${job.id}`)
+        markState(job.id, 'COMPLETED', { resultUrl: storedUrl, creditsCharged: charged })
+        releaseSessionLock(session.id, token)
+        return true
+      }
+      providerJobId = result.providerJobId || ''
+      if (!providerJobId) throw new NexabotAdapterError('Upstream tidak mengembalikan job id', { status: 502 })
       // Lane kini resmi dipegang job ini sampai terminal — relay lama ikut
       // melihatnya dan tidak akan memakai akun yang sama.
       if (laneKey) markNexabotJobRunning(laneKey, providerJobId)
