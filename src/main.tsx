@@ -8,6 +8,14 @@ import App from './App.tsx'
 // with fresh blob URLs by loading video data from IndexedDB.
 import { restoreIdbVideos, getActiveTasks } from '@/lib/backgroundTasks'
 import { startGenerationJobRecovery } from '@/lib/jobTracking'
+import { initTelegramWebApp } from '@/lib/telegramWebApp'
+
+// Mini App Telegram: siapkan viewport. initData disimpan untuk login Telegram
+// bila fitur itu diaktifkan (validasi wajib di server).
+const telegramApp = initTelegramWebApp()
+if (telegramApp.inTelegram) {
+  try { sessionStorage.setItem('arkx.telegram.initData', telegramApp.initData) } catch { /* mode privat */ }
+}
 
 restoreIdbVideos().then(() => {
   // Lanjutkan job ARKX Nxbot/ARKX PSbot yang tertinggal dari sesi sebelumnya (tab
