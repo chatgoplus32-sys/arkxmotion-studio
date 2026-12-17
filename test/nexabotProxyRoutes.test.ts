@@ -662,3 +662,53 @@ test('/voice-clone: API key memakai /api/v1/voice/clone dengan field file', asyn
   assert.match(String(bodies[0]), /name="file"/)
   assert.doesNotMatch(String(bodies[0]), /name="files"/)
 })
+
+// Regresi 17 Des 2026: clone lewat server berhenti di jalur web (cookie)
+// dengan "Clone voice belum dikonfigurasi." padahal endpoint API resmi
+// POST /api/v1/voice/clone terkonfigurasi. Relay harus pindah ke API key
+// pool (field `file`), bukan menyerahkan error itu ke member.
+test('/voice-clone: jalur web belum dikonfigurasi → pindah ke API key pool', async () => {
+  jalankanSql(
+    `INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (?, ?, 'x', 'uji', ?, 1)`,
+    9001, 'admin-uji@example.com', 'admin',
+  )
+  for (const [key, value] of [
+    ['nexabot_master_cookie', 'nexabot_session=sesi-server-uji.abc'],
+    ['nexabot_master_api_key', 'nxb_kunci_server_uji'],
+  ] as const) {
+    jalankanSql(
+      `INSERT INTO app_settings (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      key, value,
+    )
+  }
+  queue.push(
+    () => jsonResponse({ ok: false, error: 'Clone voice belum dikonfigurasi.' }, 503),
+    () => jsonResponse({ ok: true, voice: { voice_id: 'clone-2', name: 'Suara Clone' }, credit_cost: 0 }),
+  )
+  try {
+    resetNexabotLaneJobs()
+    const fd = new FormData()
+    fd.append('files', new Blob(['audio'], { type: 'audio/wav' }), 'sample.wav')
+    fd.append('name', 'Suara Clone')
+    fd.append('gender', 'female')
+    const token = jwt.sign({ id: 9001, role: 'admin' }, JWT_SECRET)
+    const res = await originalFetch(`${base}/api/public/nexabot/voice-clone`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: fd,
+    })
+    const body = await res.json()
+
+    assert.equal(res.status, 200, JSON.stringify(body))
+    assert.equal(body.voice.voice_id, 'clone-2')
+    assert.equal(calls.length, 2, 'jalur web dicoba dulu, lalu jalur API')
+    assert.match(calls[0], /\/api\/generators\/voice\/clone$/)
+    assert.match(calls[1], /\/api\/v1\/voice\/clone$/)
+    assert.match(String(bodies[1]), /name="file"/)
+    assert.doesNotMatch(String(bodies[1]), /name="files"/)
+  } finally {
+    jalankanSql(`DELETE FROM app_settings WHERE key IN ('nexabot_master_cookie', 'nexabot_master_api_key')`)
+    jalankanSql(`DELETE FROM users WHERE id = 9001`)
+  }
+})
