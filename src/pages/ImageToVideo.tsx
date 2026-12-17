@@ -2266,7 +2266,7 @@ export default function ImageToVideoPage() {
         })
         mullerChargeRef.current = potong.usage_id
         if (user?.role !== 'admin') {
-          addLog(`[1/3] 💰 Saldo ARKX Muller ${potong.estimate ? 'ditahan ±' : 'terpotong '}${formatRp(potong.deducted)}${potong.estimate ? ' (harga perkiraan — selisih biaya akhir dikembalikan/ditagih otomatis)' : ''} ✓ sisa ${formatRp(potong.balance)}`, 'success', 'muller')
+          addLog(`[1/3] 💰 Saldo ARKX Muller ${potong.estimate ? 'ditahan ±' : 'terpotong '}${formatRp(potong.deducted)}${potong.estimate ? ' (harga perkiraan — kelebihan biaya akhir dikembalikan otomatis, kekurangan ditanggung operator)' : ''} ✓ sisa ${formatRp(potong.balance)}`, 'success', 'muller')
         } else {
           addLog(`[1/3] ⚡ Admin mode — skip potongan saldo`, 'info', 'muller')
         }

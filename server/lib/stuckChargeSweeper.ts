@@ -414,7 +414,7 @@ export async function sweepStuckCharges(deps: SweepDeps = {}): Promise<SweepSumm
     if (c.provider === 'muller' && status === 'completed' && biayaAkhirMuller != null) {
       const hasilSettle = settleMullerUsage(c.usageId, biayaAkhirMuller)
       if (hasilSettle.settled) {
-        console.log(`[stuck-charge] settle muller usage=${c.usageId} job=${c.lastJobId} diff=${hasilSettle.diff}`)
+        console.log(`[stuck-charge] settle muller usage=${c.usageId} job=${c.lastJobId} refund=${hasilSettle.diff} shortfallOperator=${hasilSettle.operatorShortfall}`)
       }
     }
     if (status === 'failed' || status === 'not-found' || (batasKeras && status !== 'completed')) {

@@ -150,7 +150,7 @@ test('hargaMuller: estimate diteruskan, per_song apa adanya, V17 unavailable dit
   }
 })
 
-test('settle estimate: selisih kembali/ditagih sekali, idempoten, admin dilewati', () => {
+test('settle estimate: kelebihan kembali, kekurangan ditanggung operator, idempoten, admin dilewati', () => {
   // Biaya akhir hanya dari penanda settle/total, bukan cost polos.
   assert.equal(biayaAkhirTaskMuller({ status: 'succeeded', cost: 520, refunded: 22, billing: { price_type: 'estimate', held: 542, extra_charged: 0, settled: true } }), 520)
   assert.equal(biayaAkhirTaskMuller({ status: 'succeeded', cost: 1250, billing: { unit: 'per_second', total: 1250 } }), 1250)
@@ -162,16 +162,31 @@ test('settle estimate: selisih kembali/ditagih sekali, idempoten, admin dilewati
   const usage = db.prepare("INSERT INTO muller_usage (user_id, model, cost, units, status) VALUES (991, 'nano-banana-pro', 875, 1, 'used')").run()
   const usageId = Number(usage.lastInsertRowid)
   // Ditahan 875, biaya akhir 787 → 88 kembali, sekali saja.
-  assert.deepEqual(settleMullerUsage(usageId, 787), { settled: true, diff: 88 })
-  assert.deepEqual(settleMullerUsage(usageId, 787), { settled: false, diff: 0 })
+  assert.deepEqual(settleMullerUsage(usageId, 787), { settled: true, diff: 88, operatorShortfall: 0 })
+  assert.deepEqual(settleMullerUsage(usageId, 787), { settled: false, diff: 0, operatorShortfall: 0 })
   assert.equal(db.prepare('SELECT balance FROM muller_balance WHERE user_id = 991').get().balance, 10088)
   assert.equal(db.prepare('SELECT cost FROM muller_usage WHERE id = ?').get(usageId).cost, 787)
-  // Kekurangan ditagih tambahan.
-  assert.deepEqual(settleMullerUsage(usageId, 900), { settled: true, diff: -113 })
-  assert.equal(db.prepare('SELECT balance FROM muller_balance WHERE user_id = 991').get().balance, 9975)
+  // Biaya akhir ternyata 900 (> tahanan awal 875): kebijakan operator —
+  // member TIDAK ditagih tambahan, saldo tidak berubah, kekurangan tercatat.
+  assert.deepEqual(settleMullerUsage(usageId, 900), { settled: true, diff: 0, operatorShortfall: 113 })
+  assert.equal(db.prepare('SELECT balance FROM muller_balance WHERE user_id = 991').get().balance, 10088)
+  assert.equal(db.prepare('SELECT cost FROM muller_usage WHERE id = ?').get(usageId).cost, 787)
+  assert.equal(db.prepare('SELECT operator_shortfall FROM muller_usage WHERE id = ?').get(usageId).operator_shortfall, 113)
+  // Settle dobel dengan biaya akhir sama: tidak catat/log kedua.
+  assert.deepEqual(settleMullerUsage(usageId, 900), { settled: false, diff: 0, operatorShortfall: 0 })
+  const logShortfall = db.prepare(
+    "SELECT COUNT(*) AS n FROM payment_verify_log WHERE source = 'muller-settle' AND ref_id = ? AND action = 'operator_shortfall'",
+  ).get(usageId)
+  assert.equal(logShortfall.n, 1)
+  // Saldo kecil tidak pernah jadi negatif karena settle kekurangan.
+  const usage2 = db.prepare("INSERT INTO muller_usage (user_id, model, cost, units, status) VALUES (991, 'magi-2', 9173, 1, 'used')").run()
+  const usage2Id = Number(usage2.lastInsertRowid)
+  db.prepare('UPDATE muller_balance SET balance = 10 WHERE user_id = 991').run()
+  assert.deepEqual(settleMullerUsage(usage2Id, 12000), { settled: true, diff: 0, operatorShortfall: 2827 })
+  assert.equal(db.prepare('SELECT balance FROM muller_balance WHERE user_id = 991').get().balance, 10)
   // Usage admin (cost 0) tidak disentuh; usage refunded tidak di-settle.
   const adminUsage = db.prepare("INSERT INTO muller_usage (user_id, model, cost, units, status) VALUES (991, 'magi-2', 0, 1, 'used')").run()
-  assert.deepEqual(settleMullerUsage(Number(adminUsage.lastInsertRowid), 9173), { settled: false, diff: 0 })
+  assert.deepEqual(settleMullerUsage(Number(adminUsage.lastInsertRowid), 9173), { settled: false, diff: 0, operatorShortfall: 0 })
   db.prepare("UPDATE muller_usage SET status = 'refunded' WHERE id = ?").run(usageId)
-  assert.deepEqual(settleMullerUsage(usageId, 100), { settled: false, diff: 0 })
+  assert.deepEqual(settleMullerUsage(usageId, 100), { settled: false, diff: 0, operatorShortfall: 0 })
 })

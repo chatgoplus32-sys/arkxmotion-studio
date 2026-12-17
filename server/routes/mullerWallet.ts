@@ -115,8 +115,9 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
       })
       if (!harga.ok) return res.status(400).json({ error: 'error' in harga ? harga.error : 'Harga model tidak terbaca' })
       cost = harga.price * units
-      // Harga estimate (±) hanya ditahan: selisih settle upstream
-      // direkonsiliasi ke wallet ini saat task selesai (relay Muller).
+      // Harga estimate (±) hanya ditahan: kelebihan biaya akhir kembali ke
+      // wallet ini saat task selesai, kekurangan ditanggung operator
+      // (kebijakan owner 2026-12-18, lihat mullerSettle.ts).
       estimate = harga.estimate
       labelHarga = harga.label
     }

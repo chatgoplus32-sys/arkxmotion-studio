@@ -1112,7 +1112,7 @@ export default function EditImagePage() {
       usageId = potong.usage_id
       mullerChargeRef.current = usageId
       if (user?.role !== 'admin') {
-        addLog(`💰 Saldo ARKX Muller ${potong.estimate ? 'ditahan ±' : 'terpotong '}${formatRp(potong.deducted)}${potong.estimate ? ' (harga perkiraan — selisih biaya akhir dikembalikan/ditagih otomatis)' : ''} ✓ sisa ${formatRp(potong.balance)}`, 'success')
+        addLog(`💰 Saldo ARKX Muller ${potong.estimate ? 'ditahan ±' : 'terpotong '}${formatRp(potong.deducted)}${potong.estimate ? ' (harga perkiraan — kelebihan biaya akhir dikembalikan otomatis, kekurangan ditanggung operator)' : ''} ✓ sisa ${formatRp(potong.balance)}`, 'success')
       } else {
         addLog('⚡ Admin mode — skip saldo', 'info')
       }
@@ -1612,7 +1612,7 @@ export default function EditImagePage() {
                               : provider === 'kie'
                                 ? `${m.label} — ${formatRp(kieImageModelCharge(kieWallet, (m as any).apiModel || ''))}/gambar`
                                 : provider === 'muller'
-                                  ? `${m.label} — mulai ${(m as any).estimate ? '±' : ''}${formatRp((m as any).cr)}/gambar (harga live Muller${(m as any).estimate ? ', perkiraan — selisih settle dikembalikan/ditagih' : ''})`
+                                  ? `${m.label} — mulai ${(m as any).estimate ? '±' : ''}${formatRp((m as any).cr)}/gambar (harga live Muller${(m as any).estimate ? ', perkiraan — kelebihan dikembalikan, kekurangan ditanggung operator' : ''})`
                                   : provider === 'universeai'
                                   ? `${m.label} — mulai ${formatRp((m as any).cr)}/gambar`
                                   : `${m.label} — $${((m as any).cr / 1000).toFixed(3)}`,
