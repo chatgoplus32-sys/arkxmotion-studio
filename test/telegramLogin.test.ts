@@ -53,6 +53,8 @@ async function post(initData: string) {
   return { status: res.status, json }
 }
 
+let unlinkedToken = ''
+
 before(async () => {
   server = app.listen(0)
   await new Promise((resolve) => server.once('listening', resolve))
@@ -61,6 +63,13 @@ before(async () => {
   db.prepare("INSERT INTO users (email, password, name, role, approved, email_verified) VALUES (?, ?, 'Tertaut', 'user', 1, 1)").run('linked@test.local', hash)
   const user = db.prepare("SELECT id FROM users WHERE email = 'linked@test.local'").get() as { id: number }
   db.prepare('UPDATE users SET telegram_user_id = ? WHERE id = ?').run('987654321', user.id)
+
+  db.prepare("INSERT INTO users (email, password, name, role, approved, email_verified) VALUES (?, ?, 'Belum Tertaut', 'user', 1, 1)").run('unlinked@test.local', hash)
+  const res = await fetch(`${base}/api/auth/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'unlinked@test.local', password: 'rahasia123' }),
+  })
+  unlinkedToken = (await res.json()).token
 })
 
 after(async () => {
@@ -89,6 +98,25 @@ test('initData palsu ditolak', async () => {
   const params = new URLSearchParams(valid)
   params.set('user', JSON.stringify({ id: 987654321, first_name: 'Penyusup' }))
   assert.equal((await post(params.toString())).status, 401)
+})
+
+test('member yang login bisa menautkan Telegram lalu masuk lewat Telegram', async () => {
+  const link = await fetch(`${base}/api/auth/telegram/link`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${unlinkedToken}` },
+    body: JSON.stringify({ initData: initDataFor(555666777) }),
+  })
+  assert.equal(link.status, 200)
+  assert.equal((await post(initDataFor(555666777))).status, 200)
+})
+
+test('chat id yang sudah tertaut ke akun lain tidak bisa dipakai', async () => {
+  const link = await fetch(`${base}/api/auth/telegram/link`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${unlinkedToken}` },
+    body: JSON.stringify({ initData: initDataFor(987654321) }),
+  })
+  assert.equal(link.status, 409)
 })
 
 test('tanpa TELEGRAM_BOT_TOKEN rutenya menolak dengan jelas', async () => {

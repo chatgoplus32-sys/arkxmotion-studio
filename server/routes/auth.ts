@@ -363,6 +363,25 @@ router.post('/telegram', (req, res: Response) => {
   }
 })
 
+// Tautkan Telegram ke akun yang sedang login (sekali per chat id).
+router.post('/telegram/link', authenticateToken, (req: AuthRequest, res: Response) => {
+  try {
+    const botToken = process.env.TELEGRAM_BOT_TOKEN || ''
+    if (!botToken) return res.status(503).json({ error: 'Login Telegram belum dikonfigurasi di server' })
+    const valid = validateInitData(String((req.body as any)?.initData || ''), botToken)
+    if (valid.ok === false) return res.status(401).json({ error: 'Data Telegram tidak sah atau sudah kedaluwarsa' })
+
+    const userId = req.user!.id
+    const existing = db.prepare('SELECT id FROM users WHERE telegram_user_id = ? AND id <> ?').get(valid.user.id, userId) as { id: number } | undefined
+    if (existing) return res.status(409).json({ error: 'Akun Telegram ini sudah tertaut ke akun ARKX lain' })
+    db.prepare('UPDATE users SET telegram_user_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(valid.user.id, userId)
+    res.json({ ok: true })
+  } catch (error) {
+    console.error('Telegram link error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
 router.post('/refresh', (req, res: Response) => {
   try {
     const { refreshToken } = req.body || {}
