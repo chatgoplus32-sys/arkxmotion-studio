@@ -79,3 +79,21 @@ Jangan menghidupkan lagi workflow deploy GitHub Actions selama webhook
 aktif — satu push akan deploy dua kali (webhook + workflow) dan keduanya
 berebut me-restart `pm2`. Kalau suatu saat deploy kembali ke GitHub
 Actions, matikan dulu webhook di GitHub → Settings → Webhooks.
+
+## Verifikasi backend benar-benar berganti (17 Des 2026)
+
+Landing yang tampil baru TIDAK membuktikan backend ikut berganti: file
+frontend bisa berubah sementara proses lama tetap melayani API. Setelah
+merge ke `main`, selalu cek:
+
+```bash
+curl -s https://arkxmotion-studio.win/api/health/deploy
+```
+
+`commit` harus sama dengan HEAD `main` dan `startedAt` harus lebih baru
+dari waktu merge. Kejadian 17 Des 2026 malam: backend tetap commit
+146e13d (start 21:28 WIB) walau PR #225/#226/#228/#229 sudah merge —
+deploy berhenti di gerbang, dan Clone Voice tetap dilayani kode lama.
+Kalau commit tidak bergerak >15 menit setelah merge, cek
+`journalctl -u arkx-deploy-webhook` di VPS untuk gerbang yang gagal;
+jangan menyimpulkan deploy berhasil dari landing page saja.
