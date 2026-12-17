@@ -70,6 +70,12 @@ test('Virtual Try-On memakai helper orchestrator untuk jalur kunci server', () =
   assert.ok(source.includes('use_unlimited'))
 })
 
+test('Upscaler memakai helper orchestrator untuk jalur kunci server', () => {
+  const source = read('src/pages/Upscaler.tsx')
+  assert.ok(source.includes('runOrchestratedNexabotJob'))
+  assert.ok(source.includes('auth.master'))
+})
+
 test('halaman member tidak merender ID session', () => {
   const source = read('src/pages/MyGenerationActivity.tsx')
   for (const forbidden of ['NEXABOT_SESSION', 'sessionId', 'session_id']) {

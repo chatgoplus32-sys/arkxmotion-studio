@@ -363,26 +363,46 @@ export default function UpscalerPage() {
 
           const enhancePrompt = `Upscale and enhance this image: maximum sharpness and fine detail, remove noise and compression artifacts, refine textures, photorealistic and faithful to the original. Keep the exact subject, composition, colors, framing and aspect ratio — do not add, remove, or rearrange any object.${nbPrompt.trim() ? ` Additional: ${nbPrompt.trim()}` : ''}`
 
-          const submit = await runWithNexabotThrottleRetry(() => submitNexabotGptImage({ prompt: enhancePrompt, aspect, references: [dataUrl] }, auth), {
-            onThrottle: (s) => log(`⏳ throttle upstream — tunggu ${s}s lalu submit otomatis...`, 'warn'),
-          })
-          if (!submit.ok || !submit.id) throw new Error(submit.error || 'Submit ARKX Nxbot GPT Image gagal')
-          taskTid = submit.id
-          log(`task ${submit.id.slice(0, 14)}… (biaya ${submit.cost ?? 0.1})`)
+          // Orchestrator 4 session untuk jalur kunci server (fallback otomatis).
+          let hasilOrk: string | null = null
+          if (auth.master && nbChargeTicket && authToken) {
+            const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
+            hasilOrk = await runOrchestratedNexabotJob({
+              token: authToken,
+              model: 'gpt-image',
+              payload: { prompt: enhancePrompt, refs: [dataUrl], aspect, use_unlimited: true },
+              chargeUsageId: nbChargeTicket,
+              onEnqueued: (jobId) => {
+                nbChargeTicket = null
+                taskTid = `orc-${jobId}`
+                log(`🧵 masuk antrean server #${jobId}...`)
+              },
+              onProgress: (job) => log(`antrean server: ${job.queueStatus}...`),
+            })
+          }
+          if (hasilOrk) url = hasilOrk
+          if (!hasilOrk) {
+            const submit = await runWithNexabotThrottleRetry(() => submitNexabotGptImage({ prompt: enhancePrompt, aspect, references: [dataUrl] }, auth), {
+              onThrottle: (s) => log(`⏳ throttle upstream — tunggu ${s}s lalu submit otomatis...`, 'warn'),
+            })
+            if (!submit.ok || !submit.id) throw new Error(submit.error || 'Submit ARKX Nxbot GPT Image gagal')
+            taskTid = submit.id
+            log(`task ${submit.id.slice(0, 14)}… (biaya ${submit.cost ?? 0.1})`)
 
-          const job = await pollNexabotGptImage(submit.id, auth, (msg) => log(msg))
-          const imgs = (job.images || []).filter((im) => im && typeof im.url === 'string')
-          if (!imgs.length) throw new Error('Tidak ada gambar hasil GPT Image')
+            const job = await pollNexabotGptImage(submit.id, auth, (msg) => log(msg))
+            const imgs = (job.images || []).filter((im) => im && typeof im.url === 'string')
+            if (!imgs.length) throw new Error('Tidak ada gambar hasil GPT Image')
 
-          const dl = await downloadNexabotGptImage(imgs[0].url, auth)
-          if (!dl.ok || !dl.blob) throw new Error(`Unduh hasil gagal: ${dl.error || 'blob kosong'}`)
+            const dl = await downloadNexabotGptImage(imgs[0].url, auth)
+            if (!dl.ok || !dl.blob) throw new Error(`Unduh hasil gagal: ${dl.error || 'blob kosong'}`)
 
-          // URL relay butuh header auth → tak bisa dipakai <img>/galeri langsung.
-          // Unggah byte ke R2 untuk tautan http permanen; fallback blob untuk sesi ini saja.
-          const up = await uploadBlobToCdn(dl.blob, `gptimg-${submit.id}-${item.index}.jpg`)
-          if (up.ok && up.url) url = up.url
-          else { log(`penyimpanan R2 gagal (${up.error}) — pakai pratinjau sesi`, 'warn'); url = URL.createObjectURL(dl.blob) }
-          nbChargeTicket = null // hasil jadi — saldo resmi terpakai, jangan di-refund
+            // URL relay butuh header auth → tak bisa dipakai <img>/galeri langsung.
+            // Unggah byte ke R2 untuk tautan http permanen; fallback blob untuk sesi ini saja.
+            const up = await uploadBlobToCdn(dl.blob, `gptimg-${submit.id}-${item.index}.jpg`)
+            if (up.ok && up.url) url = up.url
+            else { log(`penyimpanan R2 gagal (${up.error}) — pakai pratinjau sesi`, 'warn'); url = URL.createObjectURL(dl.blob) }
+            nbChargeTicket = null // hasil jadi — saldo resmi terpakai, jangan di-refund
+          }
         } else {
           const rotation = await withTokenRotation<string>(
             'leonardo',
