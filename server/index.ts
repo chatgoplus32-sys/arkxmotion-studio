@@ -22,7 +22,7 @@ import publicMuseRoutes from './routes/publicMuse.js'
 import adminTopupRoutes from './routes/adminTopup.js'
 import saldoPenyediaRoutes from './routes/saldoPenyedia.js'
 import { monitorMiddleware, getMetrics } from './lib/monitor.js'
-import { checkHealth } from './lib/alerts.js'
+import { alertError, checkHealth } from './lib/alerts.js'
 import { isMaamEncryptionConfigured } from './lib/maamCrypto.js'
 import generationLogRoutes from './routes/generationLogs.js'
 import membershipRoutes from './routes/membership.js'
@@ -95,7 +95,7 @@ import publicRunninghubRoutes from './routes/publicRunninghub.js'
 import publicRunninghubWatermarkRoutes from './routes/publicRunninghubWatermark.js'
 import publicR2UploadRoutes from './routes/publicR2Upload.js'
 import watermarkEngineRoutes from './routes/watermarkEngine.js'
-import { UPLOAD_DIR, DISK_FILE_BASE, UPLOAD_RETENTION_DAYS, WATERMARK_CLEANED_DIR, pruneOldUploads, freeDiskBytes, mediaStorageMode } from './lib/mediaStorage.js'
+import { UPLOAD_DIR, DISK_FILE_BASE, UPLOAD_RETENTION_DAYS, WATERMARK_CLEANED_DIR, pruneOldUploads, freeDiskBytes, diskSpace, mediaStorageMode } from './lib/mediaStorage.js'
 import publicAutoClipRoutes from './routes/publicAutoClip.js'
 import publicFireflyRoutes from './routes/publicFirefly.js'
 import ttsRoutes from './routes/tts.js'
@@ -517,6 +517,16 @@ if (autoBackupEnabled) {
 if (UPLOAD_RETENTION_DAYS > 0) {
   const jalankanRetention = () => {
     const hasil = pruneOldUploads(UPLOAD_RETENTION_DAYS, [WATERMARK_CLEANED_DIR])
+    // Peringatan dini disk hampir penuh (R2 belum terpasang = uploads lokal).
+    // Di bawah 15% bebas, hasil generate mulai gagal disimpan.
+    const ruang = diskSpace(UPLOAD_DIR)
+    if (ruang && ruang.ratio < 0.15) {
+      alertError('Disk VPS hampir penuh', {
+        bebas: `${Math.round(ruang.freeBytes / 1048576)}MB (${(ruang.ratio * 100).toFixed(1)}%)`,
+        total: `${Math.round(ruang.totalBytes / 1073741824)}GB`,
+        mode: mediaStorageMode().backend,
+      })
+    }
     if (hasil.deleted || hasil.failed) {
       console.log(
         `[retention] hapus ${hasil.deleted} file > ${UPLOAD_RETENTION_DAYS} hari ` +

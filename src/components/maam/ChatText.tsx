@@ -40,7 +40,11 @@ function preparePopupWindow(): Window | null {
 function showPopupError(popup: Window | null, message: string): void {
   if (!popup || popup.closed) return
   try {
-    popup.document.body.innerHTML = `<p style="font-family:system-ui,sans-serif;padding:24px;color:#555">${message}</p>`
+    // textContent, bukan innerHTML: pesan error tidak boleh menjadi markup.
+    const p = popup.document.createElement('p')
+    p.style.cssText = 'font-family:system-ui,sans-serif;padding:24px;color:#555'
+    p.textContent = message
+    popup.document.body.replaceChildren(p)
   } catch { /* abaikan */ }
   setTimeout(() => { try { if (!popup.closed) popup.close() } catch { /* abaikan */ } }, 2500)
 }

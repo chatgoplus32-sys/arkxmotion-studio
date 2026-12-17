@@ -142,7 +142,12 @@ function safeErrorMessage(error: unknown): string {
   if (err?.name === 'NexabotAdapterError') {
     return `session error: HTTP ${err.status || 'koneksi'}${err.retryAfterSeconds ? ` (retry ${err.retryAfterSeconds}s)` : ''}`
   }
-  return 'session error: kegagalan tak terduga'
+  // Error lokal (DB/bug): sertakan nama + pesan singkat yang sudah disaring
+  // supaya bisa ditelusuri dari DB, tanpa membocorkan kredensial/prompt.
+  const e = error as { name?: string; code?: string; message?: string }
+  const message = String(e?.message || '').replace(/[A-Za-z0-9+/=_-]{30,}/g, '[redacted]').slice(0, 120)
+  const label = e?.code ? `${e.name || 'Error'} ${e.code}` : (e?.name || 'Error')
+  return `session error: ${label}${message ? `: ${message}` : ''}`
 }
 
 /**

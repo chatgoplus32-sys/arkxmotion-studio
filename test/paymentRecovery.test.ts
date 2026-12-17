@@ -8,6 +8,11 @@ process.env.VELIANPAY_API_KEY = 'test-only'
 // Paksa jalur VelianPay: kunci PayGateMe di .env produksi mengubah unwrap
 // status dan membuat panggilan status berulang yang tidak diharapkan test.
 process.env.PAYGATEME_ENABLED = 'false'
+// Alert Telegram membaca env saat dipanggil; kosongkan supaya panggilan
+// hitung test ("tanpa provider call") tidak ikut menghitung pesan alert.
+process.env.TELEGRAM_BOT_TOKEN = ''
+process.env.TELEGRAM_CHAT_ID = ''
+process.env.ALERT_TELEGRAM_CHAT_ID = ''
 const { default: db } = await import('../server/db.js')
 const { pollVelianpayPayments } = await import('../server/lib/velianpay.js')
 const originalFetch = globalThis.fetch

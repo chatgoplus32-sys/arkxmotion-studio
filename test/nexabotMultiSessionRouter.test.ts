@@ -150,6 +150,7 @@ test('error tak terduga saat dispatch tidak meninggalkan job ASSIGNED dengan sal
   const job = queue.getJob(jobId)!
   assert.notEqual(job.queueStatus, 'ASSIGNED', 'job tidak boleh tertinggal ASSIGNED')
   assert.equal(job.queueStatus, 'FAILED')
+  assert.match(job.errorMessage, /boom/, 'penyebab lokal harus tercatat, bukan generik')
   assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = 7').get() as any).balance, sebelum)
   assert.equal(lock.lockForJob(jobId), null, 'lock dilepas')
 })

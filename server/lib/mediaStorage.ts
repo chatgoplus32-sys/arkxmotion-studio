@@ -81,6 +81,20 @@ export function freeDiskBytes(dir = UPLOAD_DIR): number | null {
   }
 }
 
+/** Ruang disk folder penyimpanan: bebas, total, dan rasionya (untuk alert dini). */
+export function diskSpace(dir = UPLOAD_DIR): { freeBytes: number; totalBytes: number; ratio: number } | null {
+  try {
+    const st: any = (fs as any).statfsSync?.(dir)
+    if (!st || !st.bsize || !st.blocks) return null
+    const totalBytes = Number(st.blocks) * Number(st.bsize)
+    const freeBytes = Number(st.bavail) * Number(st.bsize)
+    if (!totalBytes) return null
+    return { freeBytes, totalBytes, ratio: freeBytes / totalBytes }
+  } catch {
+    return null
+  }
+}
+
 /**
  * Hapus file hasil generate yang lebih tua dari `maxAgeDays`.
  * Hanya file biasa di dalam UPLOAD_DIR (+ folder tambahan di `extraDirs`,

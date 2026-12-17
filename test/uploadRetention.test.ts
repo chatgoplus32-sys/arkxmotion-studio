@@ -17,7 +17,7 @@ process.env.WATERMARK_CLEANED_DIR = tmpWatermark
 
 test.after(bersihkanFolderTes)
 
-const { pruneOldUploads, WATERMARK_CLEANED_DIR } = await import('../server/lib/mediaStorage.js')
+const { pruneOldUploads, WATERMARK_CLEANED_DIR, diskSpace } = await import('../server/lib/mediaStorage.js')
 
 const hari = 24 * 60 * 60 * 1000
 
@@ -29,6 +29,15 @@ function buat(key: string, umurHari: number, isi = 'x'.repeat(32)) {
   fs.utimesSync(target, waktu, waktu)
   return target
 }
+
+test('diskSpace melaporkan ruang bebas dan rasio yang masuk akal', () => {
+  const ruang = diskSpace(tmp)
+  assert.ok(ruang, 'harus terbaca')
+  assert.ok(ruang!.totalBytes > 0)
+  assert.ok(ruang!.freeBytes >= 0 && ruang!.freeBytes <= ruang!.totalBytes)
+  assert.ok(ruang!.ratio >= 0 && ruang!.ratio <= 1)
+  assert.equal(diskSpace(path.join(tmp, 'tidak-ada')), null, 'folder tak dikenal → null, bukan throw')
+})
 
 test('file lebih tua dari batas dihapus, file baru disisakan', () => {
   const tua = buat('videos/tua.mp4', 5)
