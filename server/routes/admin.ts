@@ -34,6 +34,11 @@ import {
 } from '../lib/nexabotMasterKey.js'
 import { STUDIO_KEY_SETTING, studioDailyCap } from '../lib/studioAi.js'
 import {
+  ELEVENLABS_KEY_SETTING,
+  checkElevenlabsKey,
+  elevenlabsKeyStatus,
+} from '../lib/elevenlabsKey.js'
+import {
   MASTER_COOKIE_SETTING,
   checkMasterCookie,
   isValidCookie,
@@ -2085,6 +2090,60 @@ router.delete('/studio-ai/key', authenticateToken, requireAdmin, (_req: AuthRequ
   }
 })
 
+// ─── ElevenLabs langsung (Clone Voice/TTS tanpa Nexabot) ─────────────────
+// Kunci operator untuk relay /api/public/elevenlabs; pola sama dengan kunci
+// induk provider lain — status saja yang diekspos, nilai tidak pernah keluar.
+router.get('/elevenlabs/master-key', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
+  try {
+    res.json({ ok: true, ...elevenlabsKeyStatus() })
+  } catch (err: any) {
+    console.error('[admin-elevenlabs-master-key] error:', err.message)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.put('/elevenlabs/master-key', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
+  try {
+    const apiKey = String((req.body as any)?.apiKey || '').trim()
+    if (!apiKey) return res.status(400).json({ error: 'API key ElevenLabs kosong' })
+    db.prepare(
+      `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`,
+    ).run(ELEVENLABS_KEY_SETTING, apiKey)
+    console.log('[admin-elevenlabs-master-key] disimpan')
+    res.json({ ok: true, message: 'Kunci ElevenLabs disimpan', ...elevenlabsKeyStatus() })
+  } catch (err: any) {
+    console.error('[admin-elevenlabs-master-key] save error:', err.message)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.delete('/elevenlabs/master-key', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
+  try {
+    db.prepare('DELETE FROM app_settings WHERE key = ?').run(ELEVENLABS_KEY_SETTING)
+    const status = elevenlabsKeyStatus()
+    res.json({
+      ok: true,
+      message: status.source === 'env'
+        ? 'Kunci dashboard dihapus; kunci dari .env server masih aktif'
+        : 'Kunci ElevenLabs dihapus',
+      ...status,
+    })
+  } catch (err: any) {
+    console.error('[admin-elevenlabs-master-key] clear error:', err.message)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/elevenlabs/master-key/check', authenticateToken, requireAdmin, async (_req: AuthRequest, res: Response) => {
+  try {
+    res.json({ ok: true, check: await checkElevenlabsKey() })
+  } catch (err: any) {
+    console.error('[admin-elevenlabs-master-key] check error:', err.message)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
 // ─── MuseAI (MusangAPI) credentials (server-level) ───────────────────────
 router.get('/muse/credentials', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
   try { res.json({ ok: true, ...museStatus() }) }
@@ -2129,6 +2188,7 @@ router.get('/settings', authenticateToken, requireAdmin, (_req: AuthRequest, res
       // pengaturan umum.
       if (r.key === MASTER_KEY_SETTING || r.key === MASTER_COOKIE_SETTING || r.key === ACCOUNTS_SETTING) return
       if (r.key === STUDIO_KEY_SETTING) return
+      if (r.key === ELEVENLABS_KEY_SETTING) return
       if (PROVIDER_MASTER_SETTING_KEYS.includes(r.key)) return
       if (r.key === 'muse_api_key' || r.key === 'muse_api_base') return
       settings[r.key] = r.value
@@ -2163,6 +2223,7 @@ router.put('/settings', authenticateToken, requireAdmin, (req: AuthRequest, res:
         // pengaturan umum.
         if (key === MASTER_KEY_SETTING || key === MASTER_COOKIE_SETTING || key === ACCOUNTS_SETTING) continue
         if (key === STUDIO_KEY_SETTING) continue
+        if (key === ELEVENLABS_KEY_SETTING) continue
         if (PROVIDER_MASTER_SETTING_KEYS.includes(key)) continue
         if (key === 'muse_api_key' || key === 'muse_api_base') continue
         upsert.run(key, String(value))

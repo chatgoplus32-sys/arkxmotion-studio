@@ -1224,6 +1224,23 @@ db.exec(`
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
   )
 `)
+// Kepemilikan voice hasil clone (ElevenLabs langsung; provider membedakan
+// dari clone Nexabot supaya voice_id kedua sistem tidak tertukar).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS cloned_voices (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'elevenlabs',
+    provider_voice_id TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    deleted_at DATETIME,
+    UNIQUE(provider, provider_voice_id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_cloned_voices_user ON cloned_voices(user_id, provider, deleted_at)')
+
 // Harga join member baru: normal Rp 350.000, promo Rp 250.000. Keduanya bisa
 // diubah admin; `membership_fee` adalah nominal yang benar-benar ditagih.
 const originalFeeRow = db.prepare("SELECT value FROM app_settings WHERE key = 'membership_fee_original'").get() as { value: string } | undefined
