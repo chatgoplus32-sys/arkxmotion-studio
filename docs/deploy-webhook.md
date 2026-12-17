@@ -54,13 +54,24 @@ sama, sebelum proses produksi diganti:
    Skripnya tetap ada di repo ini; endpoint memanggilnya dari checkout
    di VPS.
 
-## ⚠️ Belum terverifikasi
+## Status verifikasi (17 Des 2026)
 
-Apakah endpoint webhook benar-benar menjalankan gerbang di atas
-**belum terverifikasi** — isi endpoint ada di VPS, bukan di repo ini.
-Jangan menganggap deploy aman sampai dicek: baca kode endpoint di VPS,
-atau uji dengan push yang sengaja menggagalkan test (di branch terpisah
-yang di-merge hanya untuk pengujian, jangan di `main` langsung).
+Endpoint live sudah diverifikasi dari VPS: service
+`arkx-deploy-webhook` (`/usr/local/bin/arkx-deploy-webhook.py`) memvalidasi
+HMAC `X-Hub-Signature-256` terhadap secret di `/etc/arkx-deploy/secret`,
+mengunci deploy dengan lock file, lalu menjalankan
+`/usr/local/bin/arkx-deploy.sh`.
+
+Skrip deploy itu kini menjalankan gerbang sesuai kontrak di atas:
+`npm test` penuh → `npm run build` + verifikasi bundle → smoke test di
+port alternatif dengan DB sementara → restart lewat ecosystem → tunggu
+health → `check-prod-env.sh` → `check-boot-backup.sh`. Backup skrip lama
+tersimpan di `/usr/local/bin/arkx-deploy.sh.bak.<epoch>` sebelum patch.
+
+Catatan: kegagalan test yang tidak terkait perubahan (mis. test MAAM yang
+timeout di bawah beban) akan membatalkan deploy sebelum restart — proses
+lama tetap melayani, jadi aman, tetapi deploy berikutnya menunggu perbaikan
+test tersebut.
 
 ## Jangan deploy ganda
 
