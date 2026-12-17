@@ -12,6 +12,7 @@ import ProRoute from '@/components/auth/ProRoute'
 import { ToastContainer } from '@/components/ui/Toast'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { lazyWithRetry } from '@/lib/lazyWithRetry'
+import { CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
 import { initChunkErrorInterceptor } from '@/lib/chunkInterceptor'
 import { useProviderManager } from '@/stores/providerManager'
 import { useToastStore } from '@/stores/toastStore'
@@ -423,7 +424,9 @@ export default function App() {
                         <Route path="/tools/metadata-cleaner" element={<MetadataCleanerPage />} />
                         <Route path="/generate/song-cover" element={<ProRoute><SongCoverPage /></ProRoute>} />
                         <Route path="/generate/voice-over" element={<VoiceOverPage />} />
-                        <Route path="/generate/clone-voice" element={<CloneVoicePage />} />
+                        {/* Clone Voice disembunyikan sementara: tautan lama tidak 404,
+                            tapi member tidak menabrak error engine. Kode tetap disimpan. */}
+                        <Route path="/generate/clone-voice" element={CLONE_VOICE_ENABLED ? <CloneVoicePage /> : <FeaturePausedPage title="Clone Voice sedang dinonaktifkan sementara" description="Fitur Clone Voice ditutup sementara. Voice yang sudah pernah kamu buat dan hasil generate sebelumnya tetap tersimpan." />} />
                         <Route path="/generate/music-generator" element={<MusicGeneratorPage />} />
                         <Route path="/generate/arkx-music" element={<ArkxMusicPage />} />
                         <Route path="/generate/music-studio" element={<MusicStudioPage />} />

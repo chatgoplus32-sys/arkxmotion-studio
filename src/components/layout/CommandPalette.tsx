@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { trackCmdUse, topFrequent } from '@/lib/cmdUsage'
+import { CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
 
 interface CmdItem {
   id: string
@@ -54,7 +55,10 @@ const COMMANDS: CmdItem[] = [
   { id: 'virtual-tryon', label: 'Virtual Try-On', keywords: ['tryon','baju','pakaian','fashion','model'], route: '/generate/virtual-tryon', icon: Shirt, group: 'Generate' },
   { id: 'travel-photo', label: 'Travel Photo', keywords: ['travel','wisata','liburan','destinasi','foto'], route: '/generate/travel-photo', icon: Globe, group: 'Generate' },
   { id: 'watermark-remover', label: 'Menghapus Watermark', keywords: ['watermark','hapus','tanda air','logo'], route: '/generate/watermark-remover', icon: Eraser, group: 'Generate' },
-  { id: 'clone-voice', label: 'Clone Voice', keywords: ['clone','voice','suara','vokal'], route: '/generate/clone-voice', icon: Mic, group: 'Generate' },
+  // Clone Voice disembunyikan sementara (CLONE_VOICE_ENABLED di lib/featureFlags).
+  ...(CLONE_VOICE_ENABLED
+    ? [{ id: 'clone-voice', label: 'Clone Voice', keywords: ['clone','voice','suara','vokal'], route: '/generate/clone-voice', icon: Mic, group: 'Generate' }]
+    : []),
   { id: 'video-edit', label: 'ARKX AUTO Studio', keywords: ['auto','studio','edit','video'], route: '/generate/video-edit', icon: Clapperboard, group: 'Generate', proOnly: true },
   { id: 'arkx-health', label: 'ARKX Animasi', keywords: ['health','animasi','kesehatan','video'], route: '/generate/arkx-health', icon: HeartPulse, group: 'Generate', proOnly: true },
   { id: 'dracin', label: 'Drama Cina', keywords: ['dracin','drama cina','cina','drama'], route: '/generate/dracin', icon: Drama, group: 'Generate', proOnly: true },
