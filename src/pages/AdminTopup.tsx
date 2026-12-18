@@ -56,6 +56,7 @@ interface PaymentStatus {
   ready: boolean
   velianpay?: {
     ready: boolean
+    provider?: string
     pending: number
     paid_24h: number
     last_created_at: string | null
