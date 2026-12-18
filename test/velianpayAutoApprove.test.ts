@@ -32,6 +32,9 @@ import jwt from 'jsonwebtoken'
 
 process.env.ARKXMOTION_DB_PATH = ':memory:'
 process.env.ALERT_WEBHOOK_URL = ''
+// Hermetic terhadap .env produksi: kunci QRISGate asli tidak boleh mengubah
+// jalur gateway yang diuji file ini.
+process.env.QRISGATE_API_KEY = ''
 process.env.PAYGATEME_API_KEY = 'test-only'
 process.env.PAYGATEME_BASE_URL = 'https://payget.test'
 process.env.JWT_SECRET = 'test-only-admin-topup'

@@ -18,7 +18,8 @@ for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: 
 process.env.ARKXMOTION_DB_PATH = DB_PATH
 process.env.JWT_SECRET = 'test-secret-tts'
 process.env.JWT_REFRESH_SECRET = 'test-refresh-tts'
-delete process.env.GEMINI_API_KEY
+// '' bukan delete: dotenv memuat lagi nilai .env bila variabel dihapus.
+process.env.GEMINI_API_KEY = ''
 
 const db = (await import('../server/db.js')).default as any
 const ttsRoutes = (await import('../server/routes/tts.js')).default

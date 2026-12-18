@@ -22,6 +22,9 @@ process.env.ARKXMOTION_DB_PATH = ':memory:'
 process.env.ALERT_WEBHOOK_URL = ''
 process.env.PAYGATEME_API_KEY = 'test-only'
 process.env.PAYGATEME_BASE_URL = 'https://payget.test'
+// Hermetic terhadap .env produksi: kunci QRISGate asli tidak boleh mengubah
+// jalur gateway yang diuji file ini.
+process.env.QRISGATE_API_KEY = ''
 const { default: db } = await import('../server/db.js')
 const { pollVelianpayPayments } = await import('../server/lib/velianpay.js')
 const { matchIncomingAmount } = await import('../server/lib/qrisPayment.js')

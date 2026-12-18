@@ -29,6 +29,9 @@ const JWT_SECRET = 'test-secret-topup-flow'
 process.env.JWT_SECRET = JWT_SECRET
 process.env.PAYGATEME_API_KEY = 'test-only'
 process.env.PAYGATEME_BASE_URL = 'https://payget.test'
+// Hermetic terhadap .env produksi: kunci QRISGate asli tidak boleh mengubah
+// jalur gateway yang diuji file ini.
+process.env.QRISGATE_API_KEY = ''
 
 const db = (await import('../server/db.js')).default as any
 const runninghubWalletRoutes = (await import('../server/routes/runninghubWallet.js')).default

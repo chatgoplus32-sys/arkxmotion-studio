@@ -24,6 +24,9 @@ process.env.ALERT_WEBHOOK_URL = ''
 process.env.JWT_SECRET = 'test-secret-license-system'
 process.env.PAYGATEME_API_KEY = 'test-only'
 process.env.PAYGATEME_BASE_URL = 'https://payget.test'
+// Hermetic terhadap .env produksi: kunci QRISGate asli tidak boleh mengubah
+// jalur gateway yang diuji file ini.
+process.env.QRISGATE_API_KEY = ''
 // Paksa jalur VelianPay: .env produksi berisi kunci PayGateMe yang akan
 // mengubah bentuk respons dan membuat test ini gagal secara semu.
 // requireProPage membaca secret refresh sekali saat impor — tetapkan nilai test

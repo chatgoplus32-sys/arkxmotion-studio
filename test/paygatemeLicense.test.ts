@@ -23,6 +23,10 @@ process.env.ALERT_WEBHOOK_URL = ''
 process.env.JWT_SECRET = 'test-secret-paygateme-license'
 process.env.PAYGATEME_SECRET = 'pgm-test-secret'
 process.env.VELIANPAY_ENABLED = 'false'
+// Hermetic terhadap .env produksi: mode native yang diuji di sini tidak boleh
+// berubah jadi sidecar/QRISGate hanya karena .env VPS terisi.
+process.env.PAYGATEME_SIDECAR_URL = ''
+process.env.QRISGATE_API_KEY = ''
 
 const { default: db } = await import('../server/db.js')
 const { crc16Ccitt, buildEmv, parseEmv, isValidQrisChecksum, staticToDynamicQris, validateStaticQris } = await import('../server/lib/paygatemeQris.js')

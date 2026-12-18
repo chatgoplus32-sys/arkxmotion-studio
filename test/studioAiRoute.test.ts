@@ -18,7 +18,8 @@ for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: 
 process.env.ARKXMOTION_DB_PATH = DB_PATH
 const JWT_SECRET = 'test-secret-studio-ai'
 process.env.JWT_SECRET = JWT_SECRET
-delete process.env.GEMINI_API_KEY
+// '' bukan delete: dotenv memuat lagi nilai .env bila variabel dihapus.
+process.env.GEMINI_API_KEY = ''
 
 const db = (await import('../server/db.js')).default as any
 const studioRoutes = (await import('../server/routes/studioAi.js')).default

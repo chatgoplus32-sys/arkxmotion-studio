@@ -18,6 +18,10 @@ process.env.ALERT_WEBHOOK_URL = ''
 process.env.JWT_SECRET = 'test-secret-license-join'
 process.env.PAYGATEME_SECRET = 'pgm-join-test-secret'
 process.env.VELIANPAY_ENABLED = 'false'
+// Hermetic terhadap .env produksi: mode native yang diuji tidak boleh
+// berubah jadi sidecar/QRISGate hanya karena .env VPS terisi.
+process.env.PAYGATEME_SIDECAR_URL = ''
+process.env.QRISGATE_API_KEY = ''
 
 const { default: db } = await import('../server/db.js')
 const { getLicenseState } = await import('../server/lib/license.js')

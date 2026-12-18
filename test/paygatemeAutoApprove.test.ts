@@ -30,6 +30,9 @@ process.env.VELIANPAY_BASE_URL = 'https://velian.test'
 process.env.PAYGATEME_SIDECAR_URL = 'http://sidecar.test'
 process.env.PAYGATEME_SECRET = 'sidecar-test-secret'
 process.env.PAYGATEME_WEBHOOK_SECRET = 'webhook-test-secret'
+// Hermetic terhadap .env produksi: kunci QRISGate asli tidak boleh mengubah
+// jalur gateway yang diuji file ini.
+process.env.QRISGATE_API_KEY = ''
 
 const { default: db } = await import('../server/db.js')
 const { createVelianpayPayment, pollVelianpayPayments, paygatemeSuspendedUntil } = await import('../server/lib/velianpay.js')

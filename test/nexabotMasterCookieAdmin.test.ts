@@ -30,8 +30,11 @@ process.env.ARKXMOTION_DB_PATH = DB_PATH
 const JWT_SECRET = 'test-secret-nexabot-cookie'
 process.env.JWT_SECRET = JWT_SECRET
 // Tidak ada fallback kunci/cookie dari env: file ini menguji jalur dashboard.
-delete process.env.NEXABOT_MASTER_API_KEY
-delete process.env.NEXABOT_MASTER_KEY_MODE
+// '' bukan delete: delete sebelum import membiarkan dotenv memuat lagi
+// nilai .env produksi — test ini wajib hermetic terhadap .env VPS.
+process.env.NEXABOT_MASTER_API_KEY = ''
+process.env.NEXABOT_MASTER_KEY_MODE = ''
+process.env.NEXABOT_MASTER_COOKIE = ''
 
 import { createRequire } from 'node:module'
 const requireRepo = createRequire(path.join(__dirname, '..', 'package.json'))

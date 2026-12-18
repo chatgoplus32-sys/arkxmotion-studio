@@ -28,7 +28,8 @@ process.env.ARKXMOTION_DB_PATH = DB_PATH
 const JWT_SECRET = 'test-secret-nexabot-admin'
 process.env.JWT_SECRET = JWT_SECRET
 // File ini menguji kunci dari dashboard, jadi tidak boleh ada fallback env.
-delete process.env.NEXABOT_MASTER_API_KEY
+// '' bukan delete: dotenv memuat lagi nilai .env produksi bila dihapus.
+process.env.NEXABOT_MASTER_API_KEY = ''
 
 import { createRequire } from 'node:module'
 const requireRepo = createRequire(path.join(__dirname, '..', 'package.json'))
