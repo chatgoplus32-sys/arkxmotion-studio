@@ -21,7 +21,7 @@ import crypto from 'node:crypto'
 import db from '../db.js'
 import { authenticateToken, requireAdmin, AuthRequest } from '../middleware/auth.js'
 import { nextUniqueCode } from '../lib/qrisPayment.js'
-import { createVelianpayPayment } from '../lib/velianpay.js'
+import { createVelianpayPayment, paygatemeSuspendedUntil } from '../lib/velianpay.js'
 import {
   LICENSE_PERIOD_DAYS,
   approveLicensePaymentRow,
@@ -107,6 +107,7 @@ function statusPayload(userId: number, role: string) {
     periodEnd: state.periodEnd,
     fee: getLicenseFee(),
     lifetimeFee: getLifetimeFee(),
+    gatewaySuspendedUntil: paygatemeSuspendedUntil(),
     periodDays: LICENSE_PERIOD_DAYS,
     guardEnabled: isLicenseGuardEnabled(),
     paygateme: paygatemeAvailability(),
@@ -145,7 +146,17 @@ async function reconcilePaygatemePayment(userId: number): Promise<void> {
 }
 
 router.get('/config', (_req, res: Response) => {
-  res.json({ ok: true, fee: getLicenseFee(), periodDays: LICENSE_PERIOD_DAYS, guardEnabled: isLicenseGuardEnabled(), paygateme: paygatemeAvailability() })
+  res.json({
+    ok: true,
+    fee: getLicenseFee(),
+    periodDays: LICENSE_PERIOD_DAYS,
+    guardEnabled: isLicenseGuardEnabled(),
+    paygateme: paygatemeAvailability(),
+    // Terisi ISO saat gateway utama PayGateMe sedang ditangguhkan gateway
+    // (circuit breaker anti-spam) — panel bayar member menampilkannya terus
+    // terang supaya tidak mengira checkout rusak permanen.
+    gatewaySuspendedUntil: paygatemeSuspendedUntil(),
+  })
 })
 
 router.get('/status', authenticateToken, async (req: AuthRequest, res: Response) => {

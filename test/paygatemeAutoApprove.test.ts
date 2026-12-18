@@ -14,6 +14,7 @@
  */
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import crypto from 'node:crypto'
 import express from 'express'
 import jwt from 'jsonwebtoken'
@@ -31,7 +32,7 @@ process.env.PAYGATEME_SECRET = 'sidecar-test-secret'
 process.env.PAYGATEME_WEBHOOK_SECRET = 'webhook-test-secret'
 
 const { default: db } = await import('../server/db.js')
-const { createVelianpayPayment, pollVelianpayPayments } = await import('../server/lib/velianpay.js')
+const { createVelianpayPayment, pollVelianpayPayments, paygatemeSuspendedUntil } = await import('../server/lib/velianpay.js')
 const { matchIncomingAmount } = await import('../server/lib/qrisPayment.js')
 const { pollPaygatemeLicensePayments } = await import('../server/lib/paygateme.js')
 const paymentsRoutes = (await import('../server/routes/payments.js')).default
@@ -345,4 +346,25 @@ test('circuit breaker suspensi: account_suspended aktif membuat create berhenti 
   } finally {
     db.prepare('DELETE FROM payment_verify_log WHERE id = ?').run(Number(log.lastInsertRowid))
   }
+})
+
+test('paygatemeSuspendedUntil: sampai masa depan terbaca untuk notice member, lampau = null', () => {
+  const sampai = new Date(Date.now() + 3_600_000).toISOString().replace(/\.\d+Z$/, 'Z')
+  const log = db.prepare(
+    "INSERT INTO payment_verify_log (source, ref_table, ref_id, amount, action, detail) VALUES ('velianpay', 'kie_topup', 930008, 60000, 'create_failed', ?)",
+  ).run(`PayGateMe HTTP 403 {"code":"account_suspended","error":"Akun ditangguhkan sampai ${sampai}. Jangan spam."}`)
+  try {
+    assert.equal(paygatemeSuspendedUntil(), sampai)
+  } finally {
+    db.prepare('DELETE FROM payment_verify_log WHERE id = ?').run(Number(log.lastInsertRowid))
+  }
+  assert.equal(paygatemeSuspendedUntil(), null)
+})
+
+test('segel sumber: config publik + QrisPanel menampilkan notice suspensi sampai jam X', () => {
+  const lic = readFileSync(new URL('../server/routes/license.ts', import.meta.url), 'utf8')
+  assert.match(lic, /gatewaySuspendedUntil: paygatemeSuspendedUntil\(\)/)
+  const panel = readFileSync(new URL('../src/components/QrisPayment.tsx', import.meta.url), 'utf8')
+  assert.match(panel, /gatewaySuspendedUntil/)
+  assert.match(panel, /sedang ditangguhkan sampai/)
 })

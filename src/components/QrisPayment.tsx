@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { ExternalLink, ArrowUpRight, QrCode, RefreshCw, MessageCircle } from 'lucide-react'
 import { adminWhatsappLink } from '@/lib/payment'
 
@@ -88,6 +89,22 @@ export function QrisPanel({
   retrying?: boolean
 }) {
   const nominal = exactAmount && exactAmount > 0 ? Math.round(exactAmount) : null
+  // Transparansi suspensi gateway: bila PayGateMe sedang menangguhkan akun
+  // (circuit breaker anti-spam), panel ini memberitahu member sampai kapan —
+  // supaya QRIS statis di bawah tidak dikira kerusakan permanen. Dibaca dari
+  // config publik; gagal ambil = tanpa notice (panel tetap berfungsi).
+  const [suspendedUntil, setSuspendedUntil] = useState<string | null>(null)
+  useEffect(() => {
+    let aktif = true
+    fetch('/api/license/config', { signal: AbortSignal.timeout(8000) })
+      .then((r) => r.json())
+      .then((data) => {
+        const until = typeof data?.gatewaySuspendedUntil === 'string' ? data.gatewaySuspendedUntil : null
+        if (aktif && until && new Date(until).getTime() > Date.now()) setSuspendedUntil(until)
+      })
+      .catch(() => {})
+    return () => { aktif = false }
+  }, [])
   // Path manual tetap aman: identitas pembayaran ada pada NOMINAL UNIK di atas
   // (kode unik per pengajuan), sama seperti jalur verifikasi email/paste.
   const manualLink = adminWhatsappLink(
@@ -104,6 +121,13 @@ export function QrisPanel({
         nominal unik pengajuanmu — pembayaran dicocokkan otomatis dari mutasi/email, atau
         dikonfirmasi admin bila perlu.
       </p>
+      {suspendedUntil && (
+        <p className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-300">
+          Gateway pembayaran (PayGateMe) sedang ditangguhkan sampai{' '}
+          <b>{new Date(suspendedUntil).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' })} WIB</b>{' '}
+          — QRIS dinamis mati sementara, bayar lewat QRIS statis di bawah dengan nominal TEPAT. Pembayaranmu tetap terverifikasi seperti biasa.
+        </p>
+      )}
       {nominal ? (
         <div className="mt-2 text-sm text-muted-foreground">
           Siap bayar: <b className="text-amber-400">TEPAT Rp {nominal.toLocaleString('id-ID')}</b>

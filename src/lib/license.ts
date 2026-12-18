@@ -36,21 +36,23 @@ export interface LicenseStatus {
   fee: number
   periodDays: number
   guardEnabled: boolean
+  /** ISO sampai kapan gateway utama PayGateMe ditangguhkan (null = normal). */
+  gatewaySuspendedUntil?: string | null
   paygateme?: { available: boolean; mode: 'sidecar' | 'native' | null; sidecarConfigured: boolean; staticConfigured: boolean }
   needsLicense: boolean
   payment: LicensePayment | null
 }
 
-export async function fetchLicenseConfig(): Promise<{ fee: number; periodDays: number; guardEnabled: boolean; paygateme?: LicenseStatus['paygateme'] }> {
+export async function fetchLicenseConfig(): Promise<{ fee: number; periodDays: number; guardEnabled: boolean; gatewaySuspendedUntil?: string | null; paygateme?: LicenseStatus['paygateme'] }> {
   try {
     const res = await fetch('/api/license/config', { signal: AbortSignal.timeout(8000) })
     const data = await res.json()
     const fee = Number(data?.fee)
-    if (Number.isFinite(fee) && fee > 0) return { fee, periodDays: Number(data.periodDays) || LICENSE_PERIOD_DAYS, guardEnabled: data.guardEnabled !== false, paygateme: data.paygateme }
+    if (Number.isFinite(fee) && fee > 0) return { fee, periodDays: Number(data.periodDays) || LICENSE_PERIOD_DAYS, guardEnabled: data.guardEnabled !== false, gatewaySuspendedUntil: typeof data?.gatewaySuspendedUntil === 'string' ? data.gatewaySuspendedUntil : null, paygateme: data.paygateme }
   } catch (e) {
     console.warn('[license] Failed to fetch license config:', e)
   }
-  return { fee: DEFAULT_LICENSE_FEE, periodDays: LICENSE_PERIOD_DAYS, guardEnabled: true }
+  return { fee: DEFAULT_LICENSE_FEE, periodDays: LICENSE_PERIOD_DAYS, guardEnabled: true, gatewaySuspendedUntil: null }
 }
 
 export async function fetchLicenseStatus(token: string): Promise<LicenseStatus> {
