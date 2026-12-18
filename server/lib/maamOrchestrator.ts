@@ -118,15 +118,20 @@ function emit(runId: string, event: MaamEvent): void {
   }
 }
 
+/** Pastikan run (bila pemiliknya diketahui) milik user ini — dipakai route
+ *  SSE untuk memeriksa SEBELUM header respons dikirim. */
+export function assertRunOwner(runId: string, userId: number): void {
+  const owner = runOwners.get(runId)
+  if (owner !== undefined && owner !== userId) throw new Error('forbidden')
+}
+
 export function subscribeRun(
   runId: string,
   cb: (e: MaamEvent) => void,
   userId?: number,
 ): () => void {
   const owner = runOwners.get(runId)
-  if (userId !== undefined && owner !== undefined && owner !== userId) {
-    throw new Error('forbidden')
-  }
+  if (userId !== undefined) assertRunOwner(runId, userId)
   const set = listeners.get(runId) || new Set<RunSubscriber>()
   const snapshot = [...(runEvents.get(runId) || [])]
   const sub: RunSubscriber = { cb, queue: snapshot, scheduled: false }

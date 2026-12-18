@@ -93,6 +93,7 @@ test('SSE stream rejects foreign user and closes unknown run', async () => {
   const { runId } = await run.json() as { runId: string }
   const foreign = await fetch(`${base}/api/maam/stream/${runId}`, { headers: { Authorization: `Bearer ${other}` } })
   assert.equal(foreign.status, 404)
+  assert.doesNotMatch(foreign.headers.get('content-type') || '', /text\/event-stream/, 'penolakan kepemilikan harus sebelum header SSE dikirim')
   void subscribeRun
   void startGroupRun
   void resolveMaamApproval

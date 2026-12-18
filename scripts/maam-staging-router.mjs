@@ -9,6 +9,7 @@ import path from 'node:path'
 
 const ROOT = process.env.MAAM_STAGING_ROOT || '/opt/arkx-staging'
 const PORT = Number(process.env.MAAM_STAGING_PORT || 8890)
+const HOST = process.env.MAAM_STAGING_HOST || '127.0.0.1'
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
@@ -25,6 +26,17 @@ function aman(rel) {
   const s = String(rel || '').replace(/^\/+/, '')
   if (!s || s.includes('..') || s.includes('\0')) return null
   return s
+}
+
+/** Target akhir (setelah symlink) wajib berada di dalam folder grup. */
+function dalamFolder(folder, file) {
+  try {
+    const root = fs.realpathSync(folder)
+    const target = fs.realpathSync(file)
+    return target === root || target.startsWith(root + path.sep)
+  } catch {
+    return false
+  }
 }
 
 const server = http.createServer(async (req, res) => {
@@ -82,6 +94,9 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
       return res.end(isi)
     }
+    if (!dalamFolder(folder, file)) {
+      res.writeHead(404, { 'content-type': 'text/plain' }); return res.end('not found')
+    }
     const ext = path.extname(file).toLowerCase()
     res.writeHead(200, {
       'content-type': MIME[ext] || 'application/octet-stream',
@@ -92,8 +107,11 @@ const server = http.createServer(async (req, res) => {
     })
     fs.createReadStream(file).pipe(res)
   } catch (e) {
-    res.writeHead(500); res.end(String(e?.message || e))
+    console.error('[maam-staging]', e?.message || e)
+    res.writeHead(500, { 'content-type': 'text/plain' }); res.end('internal error')
   }
 })
 
-server.listen(PORT, () => console.log(`MAAM staging router listening on :${PORT}`))
+// Hanya localhost: publik masuk lewat nginx (proxy_pass 127.0.0.1). Bind semua
+// interface sebelumnya membuka port ini langsung ke internet melewati nginx.
+server.listen(PORT, HOST, () => console.log(`MAAM staging router listening on ${HOST}:${PORT}`))

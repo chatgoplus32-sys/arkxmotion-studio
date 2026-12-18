@@ -35,7 +35,7 @@ import {
   updateMaamGroup,
   updateMaamWorkflow,
 } from '../lib/maamGroups.js'
-import { resolveMaamApproval, routeMembers, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
+import { assertRunOwner, resolveMaamApproval, routeMembers, startDirectRun, startGroupRun, subscribeRun } from '../lib/maamOrchestrator.js'
 import {
   createMaamSchedule,
   deleteMaamSchedule,
@@ -799,6 +799,9 @@ router.get('/stream/:runId', (req: AuthRequest, res: Response) => {
     off()
   }
   try {
+    // Cek kepemilikan SEBELUM header SSE dikirim: subscriber asing harus
+    // menerima respons error biasa (404), bukan stream 200 yang digantung.
+    assertRunOwner(String(req.params.runId), userId(req))
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'no-cache')
     res.setHeader('Connection', 'keep-alive')
