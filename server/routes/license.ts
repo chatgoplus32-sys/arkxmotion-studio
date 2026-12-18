@@ -130,6 +130,13 @@ async function reconcilePaygatemePayment(userId: number): Promise<void> {
   try {
     const sidecar = await getSidecarPayment(pending.pay_ref)
     if (sidecar?.status === 'paid') {
+      // Nominal sidecar wajib sama dengan tagihan baris (sama seperti poller
+      // latar di lib/paygateme.ts) — status paid untuk nominal lain tidak
+      // boleh mengaktifkan lisensi ini.
+      if (!pending.amount_total || !sidecar.uniqueAmount || Math.round(sidecar.uniqueAmount) !== Math.round(pending.amount_total)) {
+        console.warn(`[license] rekonsiliasi PayGateMe #${pending.id} dilewati — nominal sidecar ${sidecar.uniqueAmount} != tagihan ${pending.amount_total}`)
+        return
+      }
       approveLicensePaymentRow(pending.id, 'paygateme', pending.amount_total || undefined)
     }
   } catch (e) {

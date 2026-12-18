@@ -257,3 +257,92 @@ test('callback sidecar menolak baris channel lain dan callback tanpa nominal', a
   assert.equal(res2.status, 400)
   assert.equal((db.prepare('SELECT status FROM license_payments WHERE id = ?').get(pgmId) as any).status, 'pending')
 })
+
+// ── Anti-spam gateway (suspensi akun 18 Des 2026: "transaksi kadaluarsa
+// sampai ratusan") ──────────────────────────────────────────────────────────
+
+test('submit ganda lintas pengajuan: checkout pending user+nominal sama dipakai ulang, nominal lain tetap baru', async () => {
+  seedUser(930005)
+  const sebelum = createCount
+  const refA = seedTopup('sml_topup', 930005, 30000)
+  const first = await createVelianpayPayment({ refTable: 'sml_topup', refId: refA, userId: 930005, baseAmount: 30000, description: 'Top-up SML' })
+  assert.ok(first)
+  assert.equal(createCount, sebelum + 1)
+
+  // Pengajuan baru (baris topup baru seperti jalur saldo), user+nominal sama.
+  const refB = seedTopup('sml_topup', 930005, 30000)
+  const dup = await createVelianpayPayment({ refTable: 'sml_topup', refId: refB, userId: 930005, baseAmount: 30000, description: 'Top-up SML' })
+  assert.equal(dup?.payable_amount, first.payable_amount, 'checkout pengajuan pertama dipakai ulang')
+  assert.equal(createCount, sebelum + 1, 'tidak ada payment gateway baru untuk submit ganda')
+
+  // Nominal berbeda adalah niat beli berbeda — tetap payment baru.
+  const refC = seedTopup('sml_topup', 930005, 45000)
+  const beda = await createVelianpayPayment({ refTable: 'sml_topup', refId: refC, userId: 930005, baseAmount: 45000, description: 'Top-up SML' })
+  assert.ok(beda)
+  assert.notEqual(beda.payable_amount, first.payable_amount)
+  assert.equal(createCount, sebelum + 2)
+})
+
+test('webhook menerima signature hex kapital', async () => {
+  const refId = seedTopup('sml_topup', 930001, 25000)
+  db.prepare(
+    `INSERT INTO velianpay_payment (order_id, payment_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount, checkout_url, qris_image, status)
+     VALUES ('sml-hook-upper', 'pg-hook-upper', 'sml_topup', ?, 930001, 25000, 137, 25137, '', 'data:image/png;base64,x', 'pending')`,
+  ).run(refId)
+  statusByPaymentId.set('pg-hook-upper', { status: 'paid', pay_amount: 25137 })
+  const body = JSON.stringify({ reference: 'sml-hook-upper', status: 'paid' })
+  const sig = crypto.createHmac('sha256', 'webhook-test-secret').update(body).digest('hex').toUpperCase()
+  const ok = await fetch(`${BASE}/api/public/velianpay/webhook`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-paygateme-signature': sig },
+    body,
+  })
+  assert.equal(ok.status, 200)
+  assert.equal((db.prepare('SELECT status FROM sml_topup WHERE id = ?').get(refId) as any).status, 'approved')
+})
+
+test('rekonsiliasi pasif lisensi menolak nominal sidecar yang tidak sama dengan tagihan', async () => {
+  seedUser(930006)
+  const info = db.prepare(
+    `INSERT INTO license_payments (user_id, transaction_type, channel, amount, unique_code, amount_total, pay_ref, status)
+     VALUES (930006, 'LICENSE_PAYMENT', 'PAYGATEME', 75000, 137, 76000, 'sidecar-9', 'pending')`,
+  ).run()
+  const refId = Number(info.lastInsertRowid)
+  const res = await fetch(`${BASE}/api/license/status`, { headers: { Authorization: `Bearer ${tokenFor(930006)}` } })
+  assert.equal(res.status, 200)
+  // Mock sidecar melaporkan uniqueAmount 75137 (paid) — tagihan 76000, tidak boleh aktif.
+  assert.equal((db.prepare('SELECT status FROM license_payments WHERE id = ?').get(refId) as any).status, 'pending')
+})
+
+test('circuit breaker: kegagalan create <30 detik untuk pengajuan sama tidak mengetuk gateway lagi', async () => {
+  seedUser(930007)
+  const refId = seedTopup('kie_topup', 930007, 60000)
+  const log = db.prepare(
+    "INSERT INTO payment_verify_log (source, ref_table, ref_id, amount, action, detail) VALUES ('velianpay', 'kie_topup', ?, 60000, 'create_failed', 'PayGateMe HTTP 403 test')",
+  ).run(refId)
+  try {
+    const sebelum = createCount
+    const checkout = await createVelianpayPayment({ refTable: 'kie_topup', refId, userId: 930007, baseAmount: 60000, description: 'Top-up Kie' })
+    assert.equal(checkout, null, 'fallback manual, bukan payment baru')
+    assert.equal(createCount, sebelum, 'gateway tidak dipanggil dalam jendela backoff')
+  } finally {
+    db.prepare('DELETE FROM payment_verify_log WHERE id = ?').run(log.lastInsertRowid)
+  }
+})
+
+test('circuit breaker suspensi: account_suspended aktif membuat create berhenti tanpa memanggil gateway', async () => {
+  seedUser(930008)
+  const refId = seedTopup('kie_topup', 930008, 60000)
+  const sampai = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString().replace(/\.\d+Z$/, 'Z')
+  const log = db.prepare(
+    "INSERT INTO payment_verify_log (source, ref_table, ref_id, amount, action, detail) VALUES ('velianpay', 'kie_topup', ?, 60000, 'create_failed', ?)",
+  ).run(refId, `PayGateMe HTTP 403 {"code":"account_suspended","error":"Akun ditangguhkan sampai ${sampai}. Jangan spam."}`)
+  try {
+    const sebelum = createCount
+    const checkout = await createVelianpayPayment({ refTable: 'kie_topup', refId, userId: 930008, baseAmount: 60000, description: 'Top-up Kie' })
+    assert.equal(checkout, null)
+    assert.equal(createCount, sebelum, 'gateway tidak dipanggil selama suspensi')
+  } finally {
+    db.prepare('DELETE FROM payment_verify_log WHERE id = ?').run(Number(log.lastInsertRowid))
+  }
+})

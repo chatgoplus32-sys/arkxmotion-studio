@@ -7,7 +7,7 @@ import {
   paymentEmailReady,
 } from '../lib/paymentEmailWatcher.js'
 import { QRIS_TABLES, extractAmounts, matchIncomingAmount, approveTopupRef, logPaymentVerify } from '../lib/qrisPayment.js'
-import { velianpayReady, velianpayStatus, isPaidStatus, pollVelianpayPayments, createVelianpayPayment, findReusableCheckout, nominalLunasValid } from '../lib/velianpay.js'
+import { velianpayReady, velianpayStatus, isPaidStatus, pollVelianpayPayments, createVelianpayPayment, findReusableCheckout, nominalLunasValid, paygatemeSuspendedUntil } from '../lib/velianpay.js'
 import { getLicenseState } from '../lib/license.js'
 
 type VelianpayCheckout = {
@@ -65,6 +65,9 @@ router.get('/status', authenticateToken, requireAdmin, (_req: AuthRequest, res: 
       pending: bp.pending ?? 0,
       paid_24h: bp.paid_24h ?? 0,
       last_created_at: bp.last_created_at,
+      // Terisi ISO saat akun PayGateMe sedang ditangguhkan gateway (circuit
+      // breaker anti-spam aktif; checkout baru tidak dibuat sampai lewat).
+      suspended_until: paygatemeSuspendedUntil(),
     }
 
     res.json({ email, ready: paymentEmailReady(), velianpay, queues, unmatched_24h: unmatched.n })

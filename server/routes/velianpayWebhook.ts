@@ -31,7 +31,7 @@ function signatureValid(raw: Buffer, headers: Record<string, string | string[] |
   const header = headers['x-velianpay-signature'] || headers['x-paygateme-signature'] || headers['x-signature']
   const sig = Array.isArray(header) ? header[0] : header
   if (!secret || !sig) return false
-  const bersih = String(sig).trim().replace(/^sha256=/i, '')
+  const bersih = String(sig).trim().replace(/^sha256=/i, '').toLowerCase()
   const expected = crypto.createHmac('sha256', secret).update(raw).digest('hex')
   const a = Buffer.from(expected, 'utf8')
   const b = Buffer.from(bersih, 'utf8')

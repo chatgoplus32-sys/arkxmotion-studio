@@ -26,6 +26,12 @@ db.prepare("INSERT INTO users (id,email,password,name) VALUES (1,'url1@example.t
 let topupId = 0
 function seedPendingTopup(): number {
   topupId++
+  // Isolasi skenario: guard anti-spam gateway (18 Des 2026) memakai ulang
+  // checkout pending user+tabel+nominal yang sama lintas pengajuan — tanpa
+  // ini, skenario berikutnya menerima QR skenario sebelumnya. Tandai
+  // checkout skenario sebelumnya expired agar tiap tes menguji respons
+  // gateway-nya sendiri; perilaku reuse dikunci di paygatemeAutoApprove.test.
+  db.prepare("UPDATE velianpay_payment SET status = 'expired' WHERE ref_table = 'runninghub_topup' AND status = 'pending'").run()
   db.prepare("INSERT INTO runninghub_topup (id,user_id,amount,status) VALUES (?,1,1000,'pending')").run(topupId)
   return topupId
 }

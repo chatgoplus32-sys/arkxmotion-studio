@@ -47,6 +47,68 @@ function paygatemeReady(): boolean {
   return pgEnabled() && !!pgApiKey()
 }
 
+/**
+ * Sampai kapan akun PayGateMe ditangguhkan gateway, dibaca dari log kegagalan
+ * create terakhir yang memuat `account_suspended` ("...ditangguhkan sampai
+ * <ISO>"). Sumbernya DB (bukan memori) supaya jeda anti-spam ini bertahan
+ * melewati restart/deploy. Selama suspensi aktif, pembuatan checkout baru
+ * dihentikan total (return null → panel QRIS manual) — mengetuk gateway yang
+ * menangguhkan akun hanya memperpanjang spam yang melatarinya.
+ */
+export function paygatemeSuspendedUntil(): string | null {
+  try {
+    const row = db.prepare(
+      "SELECT detail FROM payment_verify_log WHERE action = 'create_failed' AND detail LIKE '%account_suspended%' ORDER BY id DESC LIMIT 1",
+    ).get() as { detail: string } | undefined
+    const m = /sampai\s+(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)/.exec(String(row?.detail || ''))
+    if (m && Date.parse(m[1]) > Date.now()) return m[1]
+  } catch { /* log belum ada — anggap tidak ditangguhkan */ }
+  return null
+}
+
+/** Kegagalan create untuk pengajuan yang sama dalam 30 detik terakhir. */
+function createGagalBaruIni(refTable: string, refId: number): boolean {
+  try {
+    const row = db.prepare(
+      `SELECT 1 AS ok FROM payment_verify_log
+        WHERE ref_table = ? AND ref_id = ? AND action = 'create_failed'
+          AND created_at >= datetime('now', '-30 seconds') LIMIT 1`,
+    ).get(refTable, refId)
+    return !!row
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Checkout pending milik user yang sama di tabel yang sama dengan nominal
+ * dasar yang sama (pengajuan berbeda, <10 menit). Dipakai ulang lintas
+ * pengajuan supaya submit ganda/refresh yang melahirkan baris topup baru
+ * tidak melahirkan payment gateway baru — pola inilah yang menumpuk
+ * transaksi kedaluwarsa hingga gateway menangguhkan akun (18 Des 2026).
+ */
+function findReusableCheckoutUserTable(
+  refTable: string,
+  refId: number,
+  userId: number,
+  baseAmount: number,
+): VelianpayPayment | undefined {
+  try {
+    const row = db.prepare(
+      `SELECT checkout_url, payable_amount, unique_code, qris_image
+         FROM velianpay_payment
+        WHERE ref_table = ? AND user_id = ? AND ref_id <> ? AND status = 'pending'
+          AND base_amount = ?
+          AND created_at >= datetime('now', '-10 minutes')
+          AND (COALESCE(checkout_url, '') <> '' OR COALESCE(qris_image, '') <> '')
+        ORDER BY id DESC LIMIT 1`,
+    ).get(refTable, userId, refId, Math.round(baseAmount)) as VelianpayPayment | undefined
+    return row && Number(row.payable_amount) > 0 ? row : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Bentuk checkout yang dikirim ke klien (kontrak frontend dibekukan). */
 export interface VelianpayPayment {
   checkout_url: string
@@ -149,10 +211,12 @@ function infoUserPending(userId: number): Record<string, string> {
 }
 
 /**
- * Buat pembayaran PayGateMe. Reference deterministik
- * per percobaan (`<tabel>-<id>-<suffix>`, maks 80 karakter) supaya retry
- * timeout dengan reference sama aman (200 dari gateway), sedangkan baris
- * velianpay_payment baru selalu bisa dibuat untuk percobaan berikutnya.
+ * Buat pembayaran PayGateMe. Reference deterministik per upaya tersimpan
+ * (`<tabel>-<id>-a<jumlah baris tersimpan>`, maks 80 karakter): retry setelah
+ * timeout SEBELUM baris tersimpan memakai reference yang sama (gateway
+ * menjawab payment yang sama, 200), sedangkan percobaan berikutnya setelah
+ * baris tersimpan memakai reference baru. Suffix timestamp lama justru
+ * mengalahkan dedupe ini — setiap retry melahirkan payment yatim baru.
  * `pay_amount` dari gateway sudah termasuk kode pembeda — baris top-up
  * diselaraskan ke nominal itu.
  */
@@ -162,7 +226,14 @@ async function createPaygatemePayment(opts: {
   userId: number
   baseAmount: number
 }): Promise<VelianpayPayment | null> {
-  const reference = `${opts.refTable}-${opts.refId}-${Date.now().toString(36)}`.slice(0, 80)
+  let upayaTersimpan = 0
+  try {
+    upayaTersimpan = Number(
+      (db.prepare('SELECT COUNT(*) AS c FROM velianpay_payment WHERE ref_table = ? AND ref_id = ?')
+        .get(opts.refTable, opts.refId) as { c: number }).c,
+    )
+  } catch { /* tabel belum ada saat boot awal */ }
+  const reference = `${opts.refTable}-${opts.refId}-a${upayaTersimpan}`.slice(0, 80)
   try {
     const { status, json } = await paygatemeRequest('/v1/payments', {
       method: 'POST',
@@ -270,9 +341,19 @@ export async function createVelianpayPayment(opts: {
   // melahirkan dua QR aktif untuk satu pengajuan.
   const existing = findReusableCheckout(opts.refTable, opts.refId)
   if (existing) return existing
+  // Submit ganda/refresh pada jalur topup saldo melahirkan baris pengajuan
+  // BARU (bukan checkout ulang untuk baris yang sama) — tanpa guard lintas
+  // pengajuan ini setiap klik adalah payment gateway baru yang akhirnya
+  // kedaluwarsa. Checkout pending user+nominal yang sama dipakai ulang.
+  const lintasPengajuan = findReusableCheckoutUserTable(opts.refTable, opts.refId, opts.userId, opts.baseAmount)
+  if (lintasPengajuan) return lintasPengajuan
   // PayGateMe saja. Key kosong/gateway mati → null (panel QRIS manual +
   // pencocok nominal), tidak pernah checkout VelianPay.
   if (!paygatemeReady()) return null
+  // Anti-spam gateway: akun sedang ditangguhkan, atau pengajuan ini baru saja
+  // gagal dibuat — jangan ketuk gateway lagi, caller jatuh ke QRIS manual.
+  if (paygatemeSuspendedUntil()) return null
+  if (createGagalBaruIni(opts.refTable, opts.refId)) return null
   return createPaygatemePayment({ refTable: opts.refTable, refId: opts.refId, userId: opts.userId, baseAmount: opts.baseAmount })
 }
 
