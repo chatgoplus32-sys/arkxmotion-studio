@@ -51,6 +51,17 @@ test('normalisasi draft/status: naskah, harga, video, caption, hashtags', () => 
   assert.equal(d.freeRevisionsLeft, 2)
   assert.equal(d.videoUrl, 'https://cdn.x/v.mp4')
   assert.deepEqual(d.hashtags, ['#fakta', '#viral'])
+  // Bentuk URL hasil lain + error.code upstream tidak boleh dibuang.
+  assert.equal(normalizeMullerScript({ status: 'completed', output_url: 'https://cdn.x/o.mp4' }).videoUrl, 'https://cdn.x/o.mp4')
+  assert.equal(normalizeMullerScript({ status: 'completed', result_url: 'https://cdn.x/r.mp4' }).videoUrl, 'https://cdn.x/r.mp4')
+  const gagal = normalizeMullerScript({
+    status: 'failed', error: { code: 'render_failed_uji', message: 'render meledak' },
+  })
+  assert.equal(gagal.errorCode, 'render_failed_uji')
+  assert.match(gagal.error, /render meledak/)
+  assert.match(gagal.error, /render_failed_uji/, 'kode error tampil bersama pesan')
+  const gagalTanpaPesan = normalizeMullerScript({ status: 'failed', error: { code: 'tanpa_pesan' } })
+  assert.equal(gagalTanpaPesan.errorCode, 'tanpa_pesan')
 })
 
 // ─── Integrasi relay + wallet dengan upstream Muller palsu ─────────────────
@@ -63,11 +74,13 @@ let statusUpstream = 'processing'
 let approveDitolak = false
 let urutanDraft = 0
 const panggilanUpstream: string[] = []
+const bodyUpstream: { url: string; body: any }[] = []
 const fetchAsli = globalThis.fetch
 globalThis.fetch = (async (url: any, init: any) => {
   const u = String(url)
   if (!u.includes('mullerai.id')) return fetchAsli(url, init)
   panggilanUpstream.push(`${init?.method || 'GET'} ${u}`)
+  bodyUpstream.push({ url: u, body: init?.body ? JSON.parse(String(init.body)) : null })
   const json = (status: number, body: any) => new Response(JSON.stringify(body), {
     status, headers: { 'Content-Type': 'application/json' },
   })
@@ -84,6 +97,7 @@ globalThis.fetch = (async (url: any, init: any) => {
   return json(200, {
     id: 'x', status: statusUpstream, price: 1500,
     ...(statusUpstream === 'completed' ? { video_url: 'https://cdn.x/hasil.mp4', caption: 'Cap', hashtags: ['#uji'] } : {}),
+    ...(statusUpstream === 'failed' ? { error: { code: 'render_failed_uji', message: 'render meledak' } } : {}),
   })
 }) as typeof fetch
 
@@ -245,10 +259,57 @@ test('admin Video Faceless: bypass saldo — deduct Rp0, approve langsung API se
   assert.equal(st.data.video_url, 'https://cdn.x/hasil.mp4')
 })
 
+test('only_mine tanpa media ditolak 400 sebelum upstream; approve kirim send_to_telegram:false; failed bawa error.code', async () => {
+  const saldoAwal = saldo(1)
+  const sebelum = panggilanUpstream.length
+  const tolak = await panggil('/api/public/muller/faceless/scripts', {
+    method: 'POST', token: tokenA,
+    body: { topic: 'fakta', duration: 60, ai: 'haiku', voice: 'arnold', type: 'fakta_unik', media_mode: 'only_mine' },
+  })
+  assert.equal(tolak.status, 400, JSON.stringify(tolak.data))
+  assert.match(String(tolak.data.error), /Hanya media saya/)
+  assert.equal(panggilanUpstream.length, sebelum, 'upstream tidak dipanggil: naskah tidak dibuat')
+  assert.equal(saldo(1), saldoAwal, 'saldo tidak dipotong')
+
+  // only_mine DENGAN media sah tetap diteruskan.
+  const denganMedia = await panggil('/api/public/muller/faceless/scripts', {
+    method: 'POST', token: tokenA,
+    body: {
+      topic: 'fakta', duration: 60, ai: 'haiku', voice: 'arnold', type: 'fakta_unik',
+      media_mode: 'only_mine', media: ['https://cdn.x/media-saya.mp4'],
+    },
+  })
+  assert.equal(denganMedia.status, 201, JSON.stringify(denganMedia.data))
+  const idBaru = denganMedia.data.id
+
+  const potong = await panggil('/api/muller/deduct', {
+    method: 'POST', token: tokenA,
+    body: { model: 'muller-faceless', script_service: 'faceless', script_id: idBaru },
+  })
+  assert.equal(potong.status, 200, JSON.stringify(potong.data))
+  const approve = await panggil(`/api/public/muller/faceless/scripts/${idBaru}/approve`, {
+    method: 'POST', token: tokenA, body: {}, charge: potong.data.usage_id,
+  })
+  assert.equal(approve.status, 200, JSON.stringify(approve.data))
+  const bodyApprove = [...bodyUpstream].reverse().find((b) => b.url.endsWith('/approve'))?.body
+  assert.deepEqual(bodyApprove, { send_to_telegram: false }, 'approve tidak boleh mengirim hasil ke Telegram operator')
+
+  statusUpstream = 'failed'
+  const st = await panggil(`/api/public/muller/faceless/${idBaru}`, { token: tokenA })
+  assert.equal(st.data.status, 'failed')
+  assert.equal(st.data.error?.code, 'render_failed_uji', 'error.code upstream diteruskan relay')
+  const ternormalisasi = normalizeMullerScript(st.data)
+  assert.equal(ternormalisasi.errorCode, 'render_failed_uji')
+  assert.match(ternormalisasi.error, /render_failed_uji/)
+  assert.equal(saldo(1), saldoAwal, 'render gagal: saldo kembali penuh')
+})
+
 test('segel sumber: consuming hanya approve, timeout naskah 180dtk, menu & route terdaftar', () => {
   const relay = readFileSync(new URL('../server/routes/publicMuller.ts', import.meta.url), 'utf8')
   assert.match(relay, /timeoutMs: 180_000/)
-  assert.match(relay, /scripts\/\$\{encodeURIComponent\(id\)\}\/approve`,\s*\n?\s*\{ method: 'POST', body: \{\} \}, true/)
+  assert.match(relay, /scripts\/\$\{encodeURIComponent\(id\)\}\/approve`,[\s\S]*?body: \{ send_to_telegram: false \} \}, true/)
+  assert.match(relay, /media_mode_only_mine_tanpa_media/, 'only_mine tanpa media ditolak server')
+  assert.match(relay, /render \$\{service\} \$\{id\} status=\$\{st\} code=/, 'log server memuat status failed + error.code')
   assert.ok(relay.includes('bolehAksesScriptMuller'), 'kepemilikan dicek relay')
   const appTsx = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
   assert.ok(appTsx.includes('/generate/faceless') && appTsx.includes('/generate/motion-grafis'))
@@ -259,6 +320,11 @@ test('segel sumber: consuming hanya approve, timeout naskah 180dtk, menu & route
   // Bypass admin di klien: saldoKurang tidak boleh memblokir approve admin.
   const halaman = readFileSync(new URL('../src/pages/MullerFacelessMotion.tsx', import.meta.url), 'utf8')
   assert.match(halaman, /saldoKurang = !isAdmin &&/, 'admin dibypass dari gerbang saldo di halaman Faceless/Motion')
+  assert.ok(!halaman.includes("{ value: 'only_mine'"), 'opsi only_mine tidak ditawarkan sampai upload media tersedia')
+  assert.match(halaman, /STATUS_RENDER_BERJALAN = \['processing', 'queued', 'rendering', 'pending'\]/)
+  assert.match(halaman, /STATUS_RENDER_BERJALAN\.includes\(d\.status\).*pantau/, 'restore resume polling status non-terminal')
+  const klien = readFileSync(new URL('../src/lib/muller.ts', import.meta.url), 'utf8')
+  assert.match(klien, /approve`, \{ method: 'POST', body: \{ send_to_telegram: false \}/, 'klien approve kirim send_to_telegram:false')
 })
 
 test.after(() => {
