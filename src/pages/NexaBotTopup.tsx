@@ -269,6 +269,11 @@ export default function NexaBotTopupPage() {
             {' '}— top up di nexabot.id/credits#premium-credit sebelum habis/kedaluwarsa.
           </div>
         )}
+        {wallet?.server_premium_credits === null && (
+          <div className="mt-2 text-[11px] text-amber-500">
+            Akun NexaBot server (upstream): saldo premium gagal dimuat — upstream sedang lambat, refresh lagi sebentar.
+          </div>
+        )}
 
         <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
           <span>Semua mode (t2v, sfv, i2v, r2v, extend, img, music, tts): <b className="text-foreground">{formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate</b></span>

@@ -293,7 +293,7 @@ export async function fetchNexabotWallet(token: string): Promise<NexabotWallet |
       premium_packs: Array.isArray(data.premium_packs) && data.premium_packs.length > 0
         ? data.premium_packs
         : NEXAVIDS_PREMIUM_PACK_FALLBACKS,
-      server_premium_credits: data.server_premium_credits ?? undefined,
+      server_premium_credits: 'server_premium_credits' in data ? data.server_premium_credits : undefined,
       // Build server lama belum mengirim `server_key`; anggap tidak tersedia
       // supaya UI tidak menawarkan jalur tanpa API key yang relay tolak.
       server_key: data.server_key ?? {

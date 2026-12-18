@@ -19,7 +19,7 @@ const { SESSION_IDS, upsertSession, setHealth } = await import('../server/lib/ne
 const queue = await import('../server/lib/nexabotGlobalQueue.js')
 const router = await import('../server/lib/nexabotMultiSessionRouter.js')
 const { reserveChargeForJob, RESERVATION_TTL_MS } = await import('../server/lib/nexabotChargeTicket.js')
-const { refundChargeForJob, potongSaldoNexabotServer } = await import('../server/routes/nexabotWallet.js')
+const { refundChargeForJob, potongSaldoNexabotServer, serverPremiumUpstream, _resetServerPremiumCacheForTest } = await import('../server/routes/nexabotWallet.js')
 const { recordUpstreamUsage } = await import('../server/lib/nexabotUpstreamUsage.js')
 
 const USER = 1
@@ -224,6 +224,24 @@ test('member Unlimited tetap membayar NexaVids dengan Premium Credit (tidak grat
   assert.equal(potong.hasil.premiumDeducted, 1)
   assert.equal(potong.hasil.deducted, 0)
   assert.equal(balance(), saldoSebelum)
+})
+
+test('saldo premium upstream: nilai sukses terakhir tidak tertimpa kegagalan fetch', async () => {
+  _resetServerPremiumCacheForTest()
+  try {
+    upstream = () => new Response(JSON.stringify({ premium_credit: { balance: 9.6, active: true, until: 1797757628184 } }), {
+      status: 200, headers: { 'Content-Type': 'application/json' },
+    })
+    const pertama = await serverPremiumUpstream()
+    assert.equal(pertama?.balance, 9.6)
+
+    upstream = () => new Response('bad gateway', { status: 504 })
+    const kedua = await serverPremiumUpstream()
+    assert.equal(kedua?.balance, 9.6, 'cache sukses tetap tampil saat upstream gagal')
+  } finally {
+    _resetServerPremiumCacheForTest()
+    upstream = () => new Response('{"job_id":"up-w1"}', { status: 200 })
+  }
 })
 
 test('lot Premium Credit yang sudah kedaluwarsa tidak terpakai dan tidak bisa direfund hidup lagi', () => {
