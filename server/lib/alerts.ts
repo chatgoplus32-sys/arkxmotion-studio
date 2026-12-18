@@ -23,8 +23,14 @@ const WEBHOOK_URL = process.env.ALERT_WEBHOOK_URL || ''
 const DI_DALAM_TEST = () =>
   !!process.env.NODE_TEST_CONTEXT && process.env.ARKXMOTION_TEST_ALLOW_ALERTS !== '1'
 
+// Bot pembayaran member (@ARKXNotife_bot): HANYA notifikasi transaksi member
+// asli yang ter-approve di web. Alert operasional server (disk, email watcher,
+// recovery) memakai bot alert terpisah bila diatur, supaya bot pembayaran
+// tidak pernah berisi pesan yang bukan dari aktivitas member.
 const TELEGRAM_BOT_TOKEN = () => (process.env.TELEGRAM_BOT_TOKEN || '').trim()
 const TELEGRAM_CHAT_ID = () => (process.env.TELEGRAM_CHAT_ID || process.env.ALERT_TELEGRAM_CHAT_ID || '').trim()
+const ALERT_TELEGRAM_BOT_TOKEN = () => (process.env.ALERT_TELEGRAM_BOT_TOKEN || '').trim()
+const ALERT_TELEGRAM_CHAT_ID = () => (process.env.ALERT_TELEGRAM_CHAT_ID || '').trim()
 const SERVER_NAME = process.env.SERVER_NAME || 'arkxmotion-studio'
 
 // Cooldown: don't spam same alert within 5 minutes
@@ -32,14 +38,20 @@ const cooldowns = new Map<string, number>()
 const COOLDOWN_MS = 5 * 60 * 1000
 
 // ── Send alert ────────────────────────────────────────────────
-async function sendAlert(title: string, message: string, level: 'error' | 'warn' | 'info' = 'error') {
+async function sendAlert(
+  title: string,
+  message: string,
+  level: 'error' | 'warn' | 'info' = 'error',
+  /** `pembayaran` = transaksi member (bot pembayaran); `operasional` = kesehatan server. */
+  jalur: 'pembayaran' | 'operasional' = 'operasional',
+) {
   if (DI_DALAM_TEST()) {
     console.log(`[alert:${level}] ${title}: ${message}`)
     return
   }
   // Prioritas 1: Telegram Bot API langsung ke chat admin.
-  const botToken = TELEGRAM_BOT_TOKEN()
-  const chatId = TELEGRAM_CHAT_ID()
+  const botToken = jalur === 'pembayaran' ? TELEGRAM_BOT_TOKEN() : ALERT_TELEGRAM_BOT_TOKEN()
+  const chatId = jalur === 'pembayaran' ? TELEGRAM_CHAT_ID() : ALERT_TELEGRAM_CHAT_ID()
   if (botToken && chatId) {
     const emoji = level === 'error' ? '🔴' : level === 'warn' ? '🟡' : '🟢'
     try {
@@ -254,7 +266,8 @@ export function alertInfo(title: string, details?: Record<string, any>) {
   const message = details
     ? Object.entries(details).map(([k, v]) => `• ${k}: ${v}`).join('\n')
     : 'No additional details'
-  sendAlert(title, message, 'info')
+  // Satu-satunya pengirim ke bot pembayaran: transaksi member ter-approve.
+  sendAlert(title, message, 'info', 'pembayaran')
 }
 
 export function alertError(title: string, details?: Record<string, any>) {
@@ -272,7 +285,7 @@ export function alertRecovery(title: string, details?: Record<string, any>) {
   const message = details
     ? Object.entries(details).map(([k, v]) => `• ${k}: ${v}`).join('\n')
     : 'Service recovered'
-  sendAlert(`✅ RECOVERED: ${title}`, message, 'info')
+  sendAlert(`✅ RECOVERED: ${title}`, message, 'info', 'operasional')
 }
 
 export function alertWarn(title: string, details?: Record<string, any>) {

@@ -79,6 +79,64 @@ test('notif generate: format screenshot (tersamar, WIB, footer, tombol web) + ho
   assert.ok(baca('../server/lib/alerts.ts').includes('Buka Web ARKXMOTION STUDIO'), 'tombol buka web ada')
 })
 
+test('bot pembayaran hanya menerima notif member: alert operasional tidak pernah ke bot itu', async () => {
+  // Opt-in eksplisit melewati guard test-runner supaya jalur pengiriman bisa
+  // diperiksa dengan fetch tiruan (tidak ada yang benar-benar dikirim).
+  const alerts = await import('../server/lib/alerts.ts')
+  const simpan = {
+    allow: process.env.ARKXMOTION_TEST_ALLOW_ALERTS,
+    tok: process.env.TELEGRAM_BOT_TOKEN,
+    chat: process.env.TELEGRAM_CHAT_ID,
+    alertTok: process.env.ALERT_TELEGRAM_BOT_TOKEN,
+    alertChat: process.env.ALERT_TELEGRAM_CHAT_ID,
+    hook: process.env.ALERT_WEBHOOK_URL,
+  }
+  const terkirim: string[] = []
+  const fetchAsli = globalThis.fetch
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = String(input)
+    if (url.includes('api.telegram.org')) terkirim.push(url)
+    return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+  try {
+    process.env.ARKXMOTION_TEST_ALLOW_ALERTS = '1'
+    process.env.TELEGRAM_BOT_TOKEN = '111111:payment-bot'
+    process.env.TELEGRAM_CHAT_ID = '999'
+    delete process.env.ALERT_TELEGRAM_BOT_TOKEN
+    delete process.env.ALERT_TELEGRAM_CHAT_ID
+    process.env.ALERT_WEBHOOK_URL = ''
+
+    alerts.alertInfo('💰 Pembayaran Masuk — ARKXMOTION STUDIO', { sumber: 'member' })
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(terkirim.length, 1, 'notif pembayaran member tetap ke bot pembayaran')
+    assert.match(terkirim[0], /payment-bot/)
+
+    terkirim.length = 0
+    alerts.alertError('Disk VPS hampir penuh', { disk: '90%' })
+    alerts.alertWarn('Email verifikasi gagal dicek', { host: 'imap' })
+    alerts.alertRecovery('Poller hidup')
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(terkirim.length, 0, 'alert operasional tidak boleh masuk ke bot pembayaran')
+
+    // Bila operator mengatur bot alert terpisah, alert operasional ke sana.
+    process.env.ALERT_TELEGRAM_BOT_TOKEN = '222222:ops-bot'
+    process.env.ALERT_TELEGRAM_CHAT_ID = '888'
+    alerts.alertRecovery('Poller hidup lagi')
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(terkirim.length, 1)
+    assert.match(terkirim[0], /ops-bot/)
+  } finally {
+    globalThis.fetch = fetchAsli
+    const set = (k: string, v: string | undefined) => { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+    set('ARKXMOTION_TEST_ALLOW_ALERTS', simpan.allow)
+    set('TELEGRAM_BOT_TOKEN', simpan.tok)
+    set('TELEGRAM_CHAT_ID', simpan.chat)
+    set('ALERT_TELEGRAM_BOT_TOKEN', simpan.alertTok)
+    set('ALERT_TELEGRAM_CHAT_ID', simpan.alertChat)
+    set('ALERT_WEBHOOK_URL', simpan.hook)
+  }
+})
+
 test('di dalam test runner alertInfo tidak mengirim ke Telegram sama sekali', async () => {
   // Gerbang deploy di VPS menjalankan npm test dengan .env produksi — tanpa
   // guard ini, pembayaran simulasi di test membanjiri bot produksi dengan
