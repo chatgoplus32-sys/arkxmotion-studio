@@ -328,6 +328,12 @@ function scriptBolehDiakses(req: Request, res: Response, service: MullerScriptSe
   return true
 }
 
+function kodeErrorUpstream(data: any): string {
+  const d = data?.data ?? data
+  const code = d?.error?.code ?? data?.error?.code ?? d?.error_code ?? data?.error_code ?? ''
+  return String(code || '').slice(0, 80)
+}
+
 function hargaDariDraft(data: any): number {
   const d = data?.data ?? data
   const price = Number(d?.price ?? d?.cost)
@@ -356,6 +362,23 @@ for (const service of ['faceless', 'motion'] as MullerScriptService[]) {
       res.status(400).json({ ok: false, error: 'Durasi harus 30, 60, atau 120 detik' })
       return
     }
+    // Media sendiri yang sah (id upl_…/link https) — dihitung sebelum
+    // validasi media_mode supaya only_mine tanpa media ditolak di sini,
+    // bukan gagal render sesudah saldo dipotong.
+    const mediaSah = Array.isArray(mentah.media)
+      ? mentah.media
+        .map((m: unknown) => String(m || '').trim())
+        .filter((m: string) => /^upl_[A-Za-z0-9_-]+$/.test(m) || /^https:\/\//i.test(m))
+        .slice(0, 13)
+      : []
+    if (service === 'faceless' && String(mentah.media_mode || '') === 'only_mine' && mediaSah.length === 0) {
+      res.status(400).json({
+        ok: false,
+        code: 'media_mode_only_mine_tanpa_media',
+        error: 'Mode "Hanya media saya" butuh media sendiri, tapi upload media belum tersedia di ARKX — pakai "Campuran stok Muller". Naskah tidak dibuat dan saldo tidak dipotong.',
+      })
+      return
+    }
     // Whitelist field kontrak Muller saja; media hanya id upl_…/link https.
     const body: Record<string, unknown> = { topic: topic.slice(0, 2000) }
     if (mentah.duration !== undefined) body.duration = duration
@@ -369,13 +392,7 @@ for (const service of ['faceless', 'motion'] as MullerScriptService[]) {
       if (mentah.style) body.style = String(mentah.style).slice(0, 40)
       if (mentah.news_context === true) body.news_context = true
     }
-    if (Array.isArray(mentah.media)) {
-      const media = mentah.media
-        .map((m: unknown) => String(m || '').trim())
-        .filter((m: string) => /^upl_[A-Za-z0-9_-]+$/.test(m) || /^https:\/\//i.test(m))
-        .slice(0, 13)
-      if (media.length) body.media = media
-    }
+    if (mediaSah.length) body.media = mediaSah
     const pemilik = pemilikDariReq(req)
     void teruskan(req, res, `/${service}/scripts`, { method: 'POST', body }, false, {
       timeoutMs: 180_000,
@@ -439,20 +456,30 @@ for (const service of ['faceless', 'motion'] as MullerScriptService[]) {
       }
     }
     void teruskan(req, res, `/${service}/scripts/${encodeURIComponent(id)}/approve`,
-      { method: 'POST', body: {} }, true, {
+      // Sama seperti /tasks: hasil member tidak boleh terkirim ke Telegram
+      // akun operator (bawaan upstream send_to_telegram=true).
+      { method: 'POST', body: { send_to_telegram: false } }, true, {
         timeoutMs: 120_000,
         onUpstream: ({ status, ok, data, usageId }) => {
           if (ok) {
+            // Jejak jalur bersama approve→status: id/status jawaban approve
+            // upstream (tanpa kunci/body) supaya gagal render berikutnya
+            // bisa ditelusuri dari log server, bukan ditebak.
+            const dApprove = data?.data ?? data
+            console.log(`[muller] approve ${service} ${id} diterima upstream HTTP ${status} id=${String(dApprove?.id || '-').slice(0, 60)} status=${String(dApprove?.status || '-').slice(0, 30)}`)
             tandaiScriptMuller(service, id, { status: 'processing', price: hargaDariDraft(data) })
             catatTaskMuller({ jobId: id, userId: pemilik.userId, model: `muller-${service}` })
             // Harga final = price draft; bila jawaban approve memuat biaya
             // berbeda, settle: kelebihan kembali, kekurangan operator.
             const biaya = hargaDariDraft(data)
             if (usageId != null && biaya > 0) settleMullerUsage(usageId, biaya)
-          } else if (status < 500 && usageId != null) {
-            // Ditolak pasti: teruskan sudah refund wallet; lepas kaitan tiket
-            // supaya member bisa deduct ulang untuk draft yang sama.
-            lepasTiketScriptMuller(usageId)
+          } else {
+            console.warn(`[muller] approve ${service} ${id} ditolak upstream HTTP ${status} code=${kodeErrorUpstream(data) || '-'}`)
+            if (status < 500 && usageId != null) {
+              // Ditolak pasti: teruskan sudah refund wallet; lepas kaitan tiket
+              // supaya member bisa deduct ulang untuk draft yang sama.
+              lepasTiketScriptMuller(usageId)
+            }
           }
         },
       })
@@ -464,8 +491,7 @@ for (const service of ['faceless', 'motion'] as MullerScriptService[]) {
     if (!scriptBolehDiakses(req, res, service, id)) return
     const pemilik = pemilikDariReq(req)
     void teruskan(req, res, `/${service}/${encodeURIComponent(id)}`, { method: 'GET' }, false, {
-      onUpstream: ({ ok, data }) => {
-        if (!ok) return
+      onUpstream: ({ data }) => {
         const st = String((data?.data ?? data)?.status || '').toLowerCase()
         if (!st) return
         tandaiScriptMuller(service, id, { status: st, price: hargaDariDraft(data) })
@@ -473,12 +499,19 @@ for (const service of ['faceless', 'motion'] as MullerScriptService[]) {
         if (statusTaskMullerSelesai(st)) {
           notifMullerSelesai({ jobId: id, userId: pemilik.userId ?? row?.user_id ?? null, usageId: row?.usage_id ?? null })
         }
-        if (['failed', 'error', 'cancelled', 'canceled', 'timeout', 'rejected'].includes(st) && row?.usage_id != null) {
-          // Gagal terminal: Kredit upstream kembali ke akun server, wallet
-          // member ikut dikembalikan (idempoten via status usage).
-          releaseChargeTicket('muller', row.usage_id)
-          autoRefundUsage('muller_usage', 'muller_balance', row.usage_id)
-          lepasTiketScriptMuller(row.usage_id)
+        if (['failed', 'error', 'cancelled', 'canceled', 'timeout', 'rejected'].includes(st)) {
+          // Sebab gagal harus terlihat operator: status + error.code upstream
+          // (tanpa kunci, tanpa body utuh).
+          const d = data?.data ?? data
+          const pesan = String(typeof d?.error === 'string' ? d.error : d?.error?.message ?? '').slice(0, 200)
+          console.warn(`[muller] render ${service} ${id} status=${st} code=${kodeErrorUpstream(data) || '-'}${pesan ? ` message=${pesan}` : ''}`)
+          if (row?.usage_id != null) {
+            // Gagal terminal: Kredit upstream kembali ke akun server, wallet
+            // member ikut dikembalikan (idempoten via status usage).
+            releaseChargeTicket('muller', row.usage_id)
+            autoRefundUsage('muller_usage', 'muller_balance', row.usage_id)
+            lepasTiketScriptMuller(row.usage_id)
+          }
         }
       },
     })

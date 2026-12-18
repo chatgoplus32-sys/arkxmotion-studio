@@ -49,6 +49,13 @@ const CADANGAN: Record<MullerScriptService, { jenis: string[]; voices: string[] 
 const AI_CADANGAN = ['gemini', 'haiku', 'sonnet', 'opus']
 
 const cantik = (v: string) => v.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+// Status render yang belum terminal — restore draft harus lanjut polling
+// untuk semuanya, bukan hanya 'processing'.
+const STATUS_RENDER_BERJALAN = ['processing', 'queued', 'rendering', 'pending']
+const pesanGagal = (d: MullerScriptDraft) => {
+  const dasar = d.error || 'Video gagal dibuat. Saldo Muller dikembalikan otomatis.'
+  return d.errorCode && !dasar.includes(d.errorCode) ? `${dasar} (kode: ${d.errorCode})` : dasar
+}
 const rp = (n: number) => `Rp ${n.toLocaleString('id-ID')}`
 const kePilihan = (list: string[]): MullerScriptChoice[] => list.map((v) => ({ value: v, label: cantik(v) }))
 
@@ -153,7 +160,7 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
         } else if (['failed', 'error', 'rejected'].includes(d.status)) {
           if (pollRef.current) window.clearInterval(pollRef.current)
           setFase('idle')
-          setError(d.error || 'Video gagal dibuat. Saldo Muller dikembalikan otomatis.')
+          setError(pesanGagal(d))
           void muatSaldo()
         } else if (Date.now() - mulai > 15 * 60_000) {
           if (pollRef.current) window.clearInterval(pollRef.current)
@@ -177,7 +184,7 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
         const d = normalizeMullerScript(data)
         if (d.id) {
           setDraft(d)
-          if (d.status === 'processing') pantau(d.id)
+          if (STATUS_RENDER_BERJALAN.includes(d.status)) pantau(d.id)
         }
       })
       .catch(() => localStorage.removeItem(`arkx-muller-script-${service}`))
@@ -192,7 +199,7 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
     setDraft(null)
     try {
       const body: Record<string, unknown> = { topic: topic.trim(), duration, ai, voice }
-      if (service === 'faceless') { body.type = jenis; body.media_mode = mediaMode }
+      if (service === 'faceless') { body.type = jenis; body.media_mode = mediaMode === 'only_mine' ? 'mix' : mediaMode }
       else {
         body.style = jenis
         if (newsContext) body.news_context = true
@@ -242,7 +249,7 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
       let jalan = false
       try {
         const d = normalizeMullerScript(await mullerScriptStatus(service, draft.id))
-        if (['processing', 'completed'].includes(d.status)) {
+        if ([...STATUS_RENDER_BERJALAN, 'completed'].includes(d.status)) {
           jalan = true
           setDraft((prev) => ({ ...(prev || d), ...d, lines: prev?.lines || d.lines }))
           pantau(draft.id)
@@ -383,7 +390,9 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
                   onChange={(e) => setMediaMode(e.target.value)}
                   options={[
                     { value: 'mix', label: 'Campuran stok Muller' },
-                    { value: 'only_mine', label: 'Hanya media saya' },
+                    // 'only_mine' (Hanya media saya) sengaja tidak ditawarkan
+                    // sampai upload media sendiri tersedia: tanpa media,
+                    // render pasti gagal upstream. Server juga menolaknya.
                   ]}
                 />
                 <p className="mt-1 text-[11px] text-muted-foreground">
@@ -499,7 +508,7 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
                   </>
                 )}
 
-                {draft.status === 'processing' && (
+                {STATUS_RENDER_BERJALAN.includes(draft.status) && (
                   <p className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin" /> Video sedang dibuat (±2–4 menit)…
                   </p>
@@ -538,7 +547,7 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
                 {['failed', 'error', 'rejected'].includes(draft.status) && (
                   <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{draft.error || 'Video gagal dibuat. Saldo Muller dikembalikan otomatis.'}</span>
+                    <span>{pesanGagal(draft)}</span>
                   </div>
                 )}
               </div>

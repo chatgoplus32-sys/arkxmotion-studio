@@ -417,7 +417,11 @@ async function req<T>(key: string, path: string, init?: { method?: string; body?
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
   })
   const data = await res.json().catch(() => null)
-  if (!res.ok || data?.ok === false) throw new Error((typeof data?.error === 'string' ? data.error : data?.error?.message) || `HTTP ${res.status}`)
+  if (!res.ok || data?.ok === false) {
+    const pesan = (typeof data?.error === 'string' ? data.error : data?.error?.message) || `HTTP ${res.status}`
+    const code = String(data?.error?.code ?? data?.data?.error?.code ?? data?.error_code ?? '')
+    throw new Error(code && !String(pesan).includes(code) ? `${pesan} (kode: ${code})` : pesan)
+  }
   return data as T
 }
 
@@ -696,6 +700,7 @@ export interface MullerScriptDraft {
   caption: string
   hashtags: string[]
   error: string
+  errorCode: string
   raw: any
 }
 
@@ -709,7 +714,12 @@ export function normalizeMullerScript(data: any): MullerScriptDraft {
   const hashtagsRaw = d.hashtags ?? d.tags
   const hashtags = (Array.isArray(hashtagsRaw) ? hashtagsRaw.map(String) : String(hashtagsRaw || '').split(/\s+/))
     .map((h) => h.trim()).filter(Boolean)
-  const videoUrl = String(d.video_url ?? d.output?.url ?? d.url ?? '')
+  const videoUrl = String(
+    d.video_url ?? d.output_url ?? d.result_url
+    ?? d.output?.url ?? d.output?.video_url ?? d.result?.url ?? d.url ?? '',
+  )
+  const errorCode = String(d.error?.code ?? data?.error?.code ?? d.error_code ?? data?.error_code ?? '')
+  const errorPesan = String(typeof d.error === 'string' ? d.error : d.error?.message ?? d.message ?? '')
   return {
     id: String(d.id ?? d.script_id ?? ''),
     status: String(d.status || '').toLowerCase(),
@@ -720,7 +730,12 @@ export function normalizeMullerScript(data: any): MullerScriptDraft {
     videoUrl: /^https?:\/\//i.test(videoUrl) ? videoUrl : '',
     caption: String(d.caption || ''),
     hashtags,
-    error: String(typeof d.error === 'string' ? d.error : d.error?.message ?? d.message ?? ''),
+    // error.code upstream ikut ditampilkan bersama pesan supaya sebab gagal
+    // render terlihat member/operator, bukan pesan generik saja.
+    error: errorPesan && errorCode && !errorPesan.includes(errorCode)
+      ? `${errorPesan} (kode: ${errorCode})`
+      : errorPesan,
+    errorCode,
     raw: d,
   }
 }
@@ -738,7 +753,7 @@ export function mullerReviseScript(service: MullerScriptService, id: string, ins
 }
 
 export function mullerApproveScript(service: MullerScriptService, id: string, chargeId?: number): Promise<any> {
-  return req<any>('', `/${service}/scripts/${encodeURIComponent(id)}/approve`, { method: 'POST', body: {}, chargeId })
+  return req<any>('', `/${service}/scripts/${encodeURIComponent(id)}/approve`, { method: 'POST', body: { send_to_telegram: false }, chargeId })
 }
 
 export function mullerScriptStatus(service: MullerScriptService, id: string): Promise<any> {
