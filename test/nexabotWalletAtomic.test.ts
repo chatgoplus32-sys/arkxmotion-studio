@@ -162,3 +162,80 @@ test('pemakaian upstream menyimpan session dan fingerprint, bukan cookie', () =>
   assert.ok(row.credential_fingerprint && row.credential_fingerprint.length > 0)
   assert.ok(!JSON.stringify(row).includes(COOKIE), 'cookie tidak boleh tersimpan')
 })
+
+// ─── Premium Credit NexaVids 2.0 ────────────────────────────────────────────
+
+const premiumUnitsAktif = () =>
+  (db.prepare(
+    `SELECT COALESCE(SUM(units_remaining), 0) AS units FROM nexabot_premium_lot
+     WHERE user_id = ? AND datetime(expires_at) > datetime('now')`,
+  ).get(USER) as { units: number }).units
+
+const tambahLotPremium = (units: number, kedaluwarsa: string) =>
+  Number(db.prepare(
+    "INSERT INTO nexabot_premium_lot (user_id, units_remaining, expires_at) VALUES (?, ?, datetime('now', ?))",
+  ).run(USER, units, kedaluwarsa).lastInsertRowid)
+
+test('deduct NexaVids memakai Premium Credit dulu (0,5 kredit), refund kembali sebagai kredit', () => {
+  tambahLotPremium(4, '+48 hours') // 2 kredit
+  const saldoSebelum = balance()
+  const potong = potongSaldoNexabotServer(USER, 'nexavids_t2v')
+  assert.equal(potong.ok, true)
+  if (potong.ok === false) return
+  assert.equal(potong.hasil.deducted, 0, 'saldo Rupiah tidak terpotong')
+  assert.equal(potong.hasil.premiumDeducted, 1, 'satu unit (0,5 kredit) terpotong')
+  assert.equal(potong.hasil.premiumCredits, 1.5)
+  assert.equal(balance(), saldoSebelum)
+  const usage = db.prepare('SELECT premium_credit, premium_lot_id FROM nexabot_usage WHERE id = ?').get(potong.hasil.usageId) as any
+  assert.equal(usage.premium_credit, 1)
+  assert.ok(usage.premium_lot_id > 0)
+
+  assert.equal(refundChargeForJob(potong.hasil.usageId).ok, true)
+  assert.equal(premiumUnitsAktif(), 4, 'unit kembali ke lot asal')
+  assert.equal(balance(), saldoSebelum, 'refund premium tidak menambah saldo Rupiah')
+  // Refund kedua no-op.
+  refundChargeForJob(potong.hasil.usageId)
+  assert.equal(premiumUnitsAktif(), 4)
+})
+
+test('deduct NexaVids tanpa kredit aktif jatuh ke saldo Rupiah Rp500', () => {
+  db.prepare('UPDATE nexabot_premium_lot SET units_remaining = 0 WHERE user_id = ?').run(USER)
+  const saldoSebelum = balance()
+  const potong = potongSaldoNexabotServer(USER, 'nexavids_i2v')
+  assert.equal(potong.ok, true)
+  if (potong.ok === false) return
+  assert.equal(potong.hasil.deducted, 500)
+  assert.equal(potong.hasil.premiumDeducted, 0)
+  assert.equal(balance(), saldoSebelum - 500)
+  assert.equal(refundChargeForJob(potong.hasil.usageId).ok, true)
+  assert.equal(balance(), saldoSebelum, 'refund Rupiah kembali seperti biasa')
+})
+
+test('member Unlimited tetap membayar NexaVids dengan Premium Credit (tidak gratis)', () => {
+  tambahLotPremium(2, '+48 hours')
+  db.prepare(
+    "INSERT INTO nexabot_topup (user_id, amount, kind, days, package_slug, status, expires_at) VALUES (?, 99000, 'unlimited', 30, 'unlimited_monthly', 'approved', datetime('now', '+30 days'))",
+  ).run(USER)
+  const saldoSebelum = balance()
+  const potong = potongSaldoNexabotServer(USER, 'nexavids_img')
+  assert.equal(potong.ok, true)
+  if (potong.ok === false) return
+  assert.equal(potong.hasil.unlimited, false, 'paket Unlimited tidak membebaskan NexaVids')
+  assert.equal(potong.hasil.premiumDeducted, 1)
+  assert.equal(potong.hasil.deducted, 0)
+  assert.equal(balance(), saldoSebelum)
+})
+
+test('lot Premium Credit yang sudah kedaluwarsa tidak terpakai dan tidak bisa direfund hidup lagi', () => {
+  db.prepare('UPDATE nexabot_premium_lot SET units_remaining = 0 WHERE user_id = ?').run(USER)
+  const lotMati = tambahLotPremium(2, '-1 hours')
+  assert.equal(premiumUnitsAktif(), 0, 'lot kedaluwarsa tidak dihitung saldo')
+  const saldoSebelum = balance()
+  const potong = potongSaldoNexabotServer(USER, 'nexavids_t2v')
+  assert.equal(potong.ok, true)
+  if (potong.ok === false) return
+  assert.equal(potong.hasil.premiumDeducted, 0, 'lot mati dilewati, jatuh ke Rupiah')
+  assert.equal(potong.hasil.deducted, 500)
+  assert.equal(balance(), saldoSebelum - 500)
+  void lotMati
+})

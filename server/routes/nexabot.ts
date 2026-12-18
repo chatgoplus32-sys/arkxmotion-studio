@@ -44,7 +44,7 @@ import {
   releaseChargeTicket,
   reserveChargeTicket,
 } from '../lib/nexabotChargeTicket.js'
-import { autoRefundUsage } from '../lib/autoRefund.js'
+import { refundNexabotUsageId } from '../lib/nexabotPremium.js'
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
@@ -1011,9 +1011,14 @@ function selesaikanTiket(usageId: number, status: number, bodyText: string): voi
     releaseChargeTicket(usageId)
     // Generate ini jelas tidak pernah membuat job — kembalikan saldonya langsung.
     // Idempoten dengan /refund: pemanggilan klien setelah ini = no-op.
-    const hasil = autoRefundUsage('nexabot_usage', 'nexabot_balance', usageId)
+    const hasil = refundNexabotUsageId(usageId)
     if (hasil.refunded) {
-      console.warn(`[nexabot-local] pre-job gagal (HTTP ${status}) — saldo dikembalikan otomatis: ${hasil.amount} unit`)
+      console.warn(
+        `[nexabot-local] pre-job gagal (HTTP ${status}) — dikembalikan otomatis: ` +
+        (hasil.premiumUnitsRestored > 0
+          ? `${hasil.premiumUnitsRestored / 2} Premium Credit`
+          : `${hasil.amount} unit`),
+      )
     }
   }
 }

@@ -194,6 +194,10 @@ export interface NexabotWallet {
    * Booster karena Booster tidak menggratiskan music/tts.
    */
   booster_unlimited?: NexabotUnlimited
+  /** Saldo Premium Credit NexaVids 2.0 (satuan kredit; 1 generate = 0,5). */
+  premium_credits?: number
+  /** Katalog paket Premium Credit NexaVids 2.0 versi server. */
+  premium_packs?: NexavidsPremiumPack[]
   /**
    * Kunci ARKX Nxbot milik server: member yang sudah top up (Unlimited aktif atau
    * saldo > 0) bisa generate tanpa menempel API key sendiri. `reason` adalah
@@ -219,13 +223,32 @@ export function nexabotPackageName(slug: string | null | undefined, days: number
   return plan ? `${plan.label} ${days} hari` : `Unlimited ${days} hari`
 }
 
+export interface NexavidsPremiumPack {
+  slug: string
+  credits: number
+  price: number
+}
+
+/** Cermin shared/pricing.ts NEXAVIDS_PREMIUM_PACKS (fallback UI sebelum server menjawab). */
+export const NEXAVIDS_PREMIUM_PACK_FALLBACKS: NexavidsPremiumPack[] = [
+  { slug: 'nexavids_2', credits: 2, price: 2000 },
+  { slug: 'nexavids_10', credits: 10, price: 10000 },
+  { slug: 'nexavids_24', credits: 24, price: 24000 },
+  { slug: 'nexavids_50', credits: 50, price: 50000 },
+  { slug: 'nexavids_100', credits: 100, price: 100000 },
+]
+
 export interface NexabotCharge {
   balance: number
-  /** 0 kalau paket Unlimited sedang aktif. */
+  /** 0 kalau paket Unlimited aktif atau dibayar Premium Credit. */
   deducted: number
   usageId: number | null
   unlimited: boolean
   expiresAt: string | null
+  /** Setengah kredit yang terpotong (0,5 = 1 unit) bila dibayar Premium Credit. */
+  premiumDeducted: number
+  /** Sisa Premium Credit sesudah potongan (satuan kredit). */
+  premiumCredits: number
 }
 
 const EMPTY_UNLIMITED: NexabotUnlimited = {
@@ -264,6 +287,10 @@ export async function fetchNexabotWallet(token: string): Promise<NexabotWallet |
       // Build server lama belum mengirim status Booster; tanpa field ini UI
       // tetap memakai status unlimited biasa.
       booster_unlimited: data.booster_unlimited || undefined,
+      premium_credits: typeof data.premium_credits === 'number' ? data.premium_credits : 0,
+      premium_packs: Array.isArray(data.premium_packs) && data.premium_packs.length > 0
+        ? data.premium_packs
+        : NEXAVIDS_PREMIUM_PACK_FALLBACKS,
       // Build server lama belum mengirim `server_key`; anggap tidak tersedia
       // supaya UI tidak menawarkan jalur tanpa API key yang relay tolak.
       server_key: data.server_key ?? {
@@ -304,6 +331,8 @@ export async function chargeNexabotWallet(token: string, model?: string, batchId
     usageId: data.usage_id ?? null,
     unlimited: !!data.unlimited,
     expiresAt: data.expires_at ?? null,
+    premiumDeducted: (data.premium_deducted ?? 0) / 2,
+    premiumCredits: data.premium_credits ?? 0,
   }
 }
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { nexabotPriceForModel, isBoosterModelName, isNexavidsModelName } from '../shared/pricing.ts'
+import { nexabotPriceForModel, isBoosterModelName, isNexavidsModelName, NEXAVIDS_PREMIUM_PACKS, NEXAVIDS_PREMIUM_CREDIT_PRICE, findNexavidsPremiumPack } from '../shared/pricing.ts'
 import { nexabotFreeForModel } from '../src/lib/nexabotWallet.ts'
 import { nbValidateMedia, nbMaxImages } from '../src/lib/nexabotMediaRules.ts'
 
@@ -35,12 +35,20 @@ test('relay Veo terpasang: submit/job/download/save ke /api/v1/veo', () => {
   assert.ok(!katalog.includes("'nb:veo_t2v'") && !katalog.includes("'nb:veo_i2v'"))
 })
 
-test('harga member NexaVids 2.0 Rp400/generate (0,4 Premium Credit pass-through)', () => {
+test('harga member NexaVids 2.0 Rp500/generate (0,5 Premium Credit pass-through)', () => {
+  assert.equal(NEXAVIDS_PREMIUM_CREDIT_PRICE, 500)
   for (const m of ['nexavids_t2v', 'nexavids_i2v', 'nexavids_r2v', 'nexavids_extend', 'nexavids_img']) {
-    assert.equal(nexabotPriceForModel(m, 150), 400, m)
+    assert.equal(nexabotPriceForModel(m, 150), 500, m)
     assert.ok(isNexavidsModelName(m), m)
   }
   assert.equal(isNexavidsModelName('t2v'), false)
+  // Paket topup: kelipatan Rp2.000, 1 kredit = Rp1.000 = 2 generate.
+  for (const p of NEXAVIDS_PREMIUM_PACKS) {
+    assert.equal(p.price, p.credits * 1000, p.slug)
+    assert.ok(p.price >= 2000 && p.price % 2000 === 0, p.slug)
+  }
+  assert.equal(findNexavidsPremiumPack('nexavids_24')?.credits, 24)
+  assert.equal(findNexavidsPremiumPack('bukan-paket'), null)
 })
 
 test('aturan media NexaVids: i2v 1-20 gambar, r2v 1-5 video, extend tepat 1 video', () => {

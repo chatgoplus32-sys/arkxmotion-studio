@@ -3107,10 +3107,12 @@ export default function ImageToVideoPage() {
           const charge = await chargeNexabotWallet(authToken, currentModel?.apiModel || 't2v')
           nbChargeRef.current = charge.usageId
           gratisKarenaPaket = charge.unlimited
-          setNbWallet((w) => (w ? { ...w, balance: charge.balance } : w))
-          addLog(charge.unlimited
-            ? `[1/3] 🎟️ ${nbWallet?.unlimited?.active ? 'Paket Unlimited' : 'Premium Booster'} aktif — generate ini gratis`
-            : `[1/3] 💰 Saldo terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success', 'nexabot')
+          setNbWallet((w) => (w ? { ...w, balance: charge.balance, premium_credits: charge.premiumCredits } : w))
+          addLog(charge.premiumDeducted > 0
+            ? `[1/3] 💎 Premium Credit NexaVids terpotong 0,5 ✓ sisa ${charge.premiumCredits} kredit`
+            : charge.unlimited
+              ? `[1/3] 🎟️ ${nbWallet?.unlimited?.active ? 'Paket Unlimited' : 'Premium Booster'} aktif — generate ini gratis`
+              : `[1/3] 💰 Saldo terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success', 'nexabot')
         } else if (currentUser?.role === 'admin') {
           addLog(`[1/3] ⚡ Admin mode — skip saldo`, 'info', 'nexabot')
         }

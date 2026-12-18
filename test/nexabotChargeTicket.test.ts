@@ -376,3 +376,37 @@ test('nexavids: submit sah memakai API key induk, tiket hangus dengan job_id', a
   assert.equal(tiketDb?.state, 'consumed')
   assert.ok(tiketDb?.job_id, 'job_id NexaVids tidak tercatat di tiket')
 })
+
+test('premium-topup: slug paket menentukan harga/kredit di server; approval mengkredit lot 48 jam', async () => {
+  const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${memberToken()}` }
+  const salahSlug = await fetch(`${base}/api/nexabot/premium-topup`, {
+    method: 'POST', headers, body: JSON.stringify({ slug: 'bukan-paket', amount: 2000 }),
+  })
+  assert.equal(salahSlug.status, 400)
+
+  const res = await fetch(`${base}/api/nexabot/premium-topup`, {
+    method: 'POST', headers, body: JSON.stringify({ slug: 'nexavids_24', amount: 2000, proof_note: 'uji' }),
+  })
+  assert.equal(res.status, 201, JSON.stringify(await res.clone().json().catch(() => null)))
+  const body = await res.json() as any
+  assert.equal(body.topup.amount, 24000, 'harga dari paket server, bukan amount kiriman klien')
+  assert.equal(body.topup.credits, 24)
+  assert.equal(body.topup.package_slug, 'nexavids_24')
+
+  // Pengajuan kedua saat masih pending ditolak.
+  const kedua = await fetch(`${base}/api/nexabot/premium-topup`, {
+    method: 'POST', headers, body: JSON.stringify({ slug: 'nexavids_10' }),
+  })
+  assert.equal(kedua.status, 400)
+
+  const { approveTopupRef } = await import('../server/lib/qrisPayment.js')
+  const hasil = approveTopupRef('nexabot_topup', body.topup.id, 24000, { source: 'test' })
+  assert.equal(hasil.action, 'auto_activated', JSON.stringify(hasil))
+  const lot = bacaSql<{ units_remaining: number; jam_sisa: number }>(
+    `SELECT units_remaining, (julianday(expires_at) - julianday('now')) * 24 AS jam_sisa
+     FROM nexabot_premium_lot WHERE user_id = ? ORDER BY id DESC LIMIT 1`,
+    MEMBER,
+  )[0]
+  assert.equal(lot.units_remaining, 48, '24 kredit = 48 unit setengah kredit')
+  assert.ok(lot.jam_sisa > 47.9 && lot.jam_sisa <= 48.01, `kedaluwarsa harus ±48 jam, dapat ${lot.jam_sisa}`)
+})

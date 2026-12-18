@@ -509,8 +509,10 @@ export default function EditImagePage() {
     // ARKX Nxbot: saldo dipotong di muka (server yang memutuskan gratis/tidak).
     // Cek awal hanya jalan kalau wallet sudah dimuat — wallet null berarti
     // masih muat, bukan saldo kosong, dan /deduct yang tetap jadi penentu.
-    if (provider === 'nexabot' && user?.role !== 'admin' && nbWallet && !nbFreeForCurrentModel && (nbWallet.balance < (nbWallet.price ?? NEXABOT_PRICE_FALLBACK))) {
-      addToast(`Saldo ARKX Nxbot tidak cukup (${formatRp(nbWallet.balance)}). Top up saldo atau ambil Premium Booster Rp 15.000/hari di halaman Booster.`, 'error')
+    if (provider === 'nexabot' && user?.role !== 'admin' && nbWallet && !nbFreeForCurrentModel
+      && !(String(currentModel?.apiModel || '').startsWith('nexavids_') && (nbWallet.premium_credits ?? 0) >= 0.5)
+      && (nbWallet.balance < (nbWallet.price ?? NEXABOT_PRICE_FALLBACK))) {
+      addToast(`Saldo ARKX Nxbot tidak cukup (${formatRp(nbWallet.balance)}). Top up saldo atau Premium Credit NexaVids di halaman Top Up ARKX Nxbot.`, 'error')
       return
     }
     // Kie AI: saldo dipotong di muka (server yang memutuskan harga).
@@ -548,10 +550,12 @@ export default function EditImagePage() {
           const charge = await chargeNexabotWallet(authToken, currentModel?.apiModel || 'gpt-image')
           nbChargeRef.current = charge.usageId
           nbCoveredRef.current = charge.unlimited
-          setNbWallet((w) => (w ? { ...w, balance: charge.balance } : w))
-          addLog(charge.unlimited
-            ? `🎟️ ${nbWallet?.unlimited?.active ? 'Paket Unlimited' : 'Premium Booster'} aktif — gambar ini gratis`
-            : `💰 Saldo ARKX Nxbot terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success')
+          setNbWallet((w) => (w ? { ...w, balance: charge.balance, premium_credits: charge.premiumCredits } : w))
+          addLog(charge.premiumDeducted > 0
+            ? `💎 Premium Credit NexaVids terpotong 0,5 ✓ sisa ${charge.premiumCredits} kredit`
+            : charge.unlimited
+              ? `🎟️ ${nbWallet?.unlimited?.active ? 'Paket Unlimited' : 'Premium Booster'} aktif — gambar ini gratis`
+              : `💰 Saldo ARKX Nxbot terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success')
         } else if (user?.role === 'admin') {
           addLog('⚡ Admin mode — skip saldo', 'info')
         }

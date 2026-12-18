@@ -16,6 +16,7 @@ import {
   NEXABOT_BOOSTER_COMING_SOON_NOTE,
   NEXABOT_PACKAGE_FALLBACKS,
   NEXABOT_PRICE_FALLBACK,
+  NEXAVIDS_PREMIUM_PACK_FALLBACKS,
   type NexabotWallet,
 } from '@/lib/nexabotWallet'
 
@@ -27,6 +28,8 @@ interface Topup {
   status: 'pending' | 'approved' | 'rejected'
   kind: 'balance' | 'unlimited'
   days: number
+  /** Jumlah Premium Credit untuk baris premium (nexavids_*), 0 untuk lainnya. */
+  credits?: number
   /** Varian paket yang dibeli (mist. unlimited_monthly) — kosong di data lama. */
   package_slug?: string
   expires_at: string | null
@@ -47,7 +50,8 @@ export default function NexaBotTopupPage() {
   const [proofNote, setProofNote] = useState('')
   const [loading, setLoading] = useState(false)
   const [topups, setTopups] = useState<Topup[]>([])
-  const [mode, setMode] = useState<'balance' | 'package'>('balance')
+  const [mode, setMode] = useState<'balance' | 'package' | 'premium'>('balance')
+  const [selectedPremiumSlug, setSelectedPremiumSlug] = useState('nexavids_10')
   const [step, setStep] = useState<'select' | 'pay' | 'confirm'>('select')
   const [submitted, setSubmitted] = useState<Topup | null>(null)
   const [velianpay, setVelianpay] = useState<{ checkout_url?: string; payable_amount?: number; qris_image?: string } | null>(null)
@@ -70,7 +74,11 @@ export default function NexaBotTopupPage() {
   const boosterPass = wallet?.booster_unlimited
   const sedangBooster = isBoosterPackage(pkg.slug)
   const namaPaketIni = sedangBooster ? `Premium Booster · ${pkg.days} hari` : `Unlimited ${pkg.label} · ${pkg.days} Hari`
-  const amount = mode === 'package' ? pkg.price : customAmount ? parseInt(customAmount, 10) || 0 : selectedAmount
+  const premiumPacks = wallet?.premium_packs?.length ? wallet.premium_packs : NEXAVIDS_PREMIUM_PACK_FALLBACKS
+  const premiumPack = premiumPacks.find((p) => p.slug === selectedPremiumSlug) || premiumPacks[0]
+  const premiumCredits = wallet?.premium_credits ?? 0
+  const pendingPremium = topups.some((t) => t.status === 'pending' && String(t.package_slug || '').startsWith('nexavids_'))
+  const amount = mode === 'package' ? pkg.price : mode === 'premium' ? premiumPack.price : customAmount ? parseInt(customAmount, 10) || 0 : selectedAmount
   // Antrian dihitung per kelas, sama seperti aturan server: pengajuan Bulanan
   // yang belum di-approve tidak boleh menyembunyikan tombol Beli Booster.
   const pendingPackage = topups.some(
@@ -120,7 +128,7 @@ export default function NexaBotTopupPage() {
   const statusDiajukan = submitted ? topups.find((t) => t.id === submitted.id)?.status ?? submitted.status : null
   const lunas = statusDiajukan === 'approved'
 
-  const submit = async (endpoint: 'topup' | 'package') => {
+  const submit = async (endpoint: 'topup' | 'package' | 'premium') => {
     if (endpoint === 'package' && sedangBooster && NEXABOT_BOOSTER_COMING_SOON) {
       addToast(NEXABOT_BOOSTER_COMING_SOON_NOTE, 'info')
       return
@@ -139,7 +147,9 @@ export default function NexaBotTopupPage() {
         body: JSON.stringify(
           endpoint === 'package'
             ? { slug: pkg.slug, proof_note: proofNote }
-            : { amount, proof_note: proofNote },
+            : endpoint === 'premium'
+              ? { slug: premiumPack.slug, proof_note: proofNote }
+              : { amount, proof_note: proofNote },
         ),
       })
       const data = await res.json()
@@ -151,7 +161,9 @@ export default function NexaBotTopupPage() {
         addToast(
           endpoint === 'package'
             ? `Paket ${pkg.label} ${pkg.days} hari diajukan — ${formatRp(pkg.price)}`
-            : `Topup ${formatRp(amount)} diajukan`,
+            : endpoint === 'premium'
+              ? `${premiumPack.credits} Premium Credit NexaVids diajukan — ${formatRp(premiumPack.price)}`
+              : `Topup ${formatRp(amount)} diajukan`,
           'success',
         )
         setStep('confirm')
@@ -164,6 +176,13 @@ export default function NexaBotTopupPage() {
       addToast('Network error', 'error')
     }
     setLoading(false)
+  }
+
+  const startPremium = (slug: string) => {
+    setSelectedPremiumSlug(slug)
+    setMode('premium')
+    setProofNote('')
+    setStep('pay')
   }
 
   const startPackage = (slug: string) => {
@@ -211,7 +230,9 @@ export default function NexaBotTopupPage() {
   const waLink = adminWhatsappLink(
     mode === 'package'
       ? `Halo admin, saya ingin beli Paket ARKX Nxbot ${namaPaketIni} (${formatRp(pkg.price)})`
-      : `Halo admin, saya ingin top up saldo ARKX Nxbot ${formatRp(amount)}`,
+      : mode === 'premium'
+        ? `Halo admin, saya ingin beli Premium Credit NexaVids 2.0 ${premiumPack.credits} kredit (${formatRp(premiumPack.price)})`
+        : `Halo admin, saya ingin top up saldo ARKX Nxbot ${formatRp(amount)}`,
   )
 
   return (
@@ -220,7 +241,7 @@ export default function NexaBotTopupPage() {
         eyebrow="ARKX Nxbot"
         title="Top Up &"
         highlight="Paket"
-        desc={`Saldo ${formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate, atau Unlimited semua mode mulai ${formatRp(hargaUnlimitedMulai)}${paketBooster.length ? ` — Premium Booster (Omni + GPT Image) ${formatRp(paketBooster[0].price)}/hari` : ''}`}
+        desc={`Saldo ${formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate, Unlimited semua mode mulai ${formatRp(hargaUnlimitedMulai)}${paketBooster.length ? ` — Premium Booster (Omni + GPT Image) ${formatRp(paketBooster[0].price)}/hari` : ''} — Premium Credit NexaVids 2.0 Rp500/generate (0,5 kredit)`}
       />
 
       {/* Saldo + status paket */}
@@ -237,6 +258,7 @@ export default function NexaBotTopupPage() {
 
         <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
           <span>Semua mode (t2v, sfv, i2v, r2v, extend, img, music, tts): <b className="text-foreground">{formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate</b></span>
+          <span>Premium Credit NexaVids: <b className="text-foreground">{premiumCredits.toLocaleString('id-ID')} kredit</b> (≈ {Math.floor(premiumCredits * 2)} generate)</span>
           {unlimited?.active && (
             <Badge variant="success">
               <Zap className="h-3 w-3 mr-1" />
@@ -334,6 +356,63 @@ export default function NexaBotTopupPage() {
         </div>
       </Section>
 
+      {/* Premium Credit — khusus NexaVids 2.0 (video & gambar) */}
+      <Section title="Premium Credit — NexaVids 2.0" sub="Hanya untuk NexaVids 2.0 video & gambar — 0,5 kredit per generate, kedaluwarsa 48 jam setelah topup lunas">
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+          <span>Saldo Premium Credit kamu: <b className="text-foreground">{premiumCredits.toLocaleString('id-ID')} kredit</b> (setara ±{Math.floor(premiumCredits * 2)} generate)</span>
+          <span>1 kredit = Rp1.000 · topup kelipatan Rp2.000 · terpisah dari saldo reguler</span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          {premiumPacks.map((p) => {
+            const selected = p.slug === premiumPack.slug
+            return (
+              <button
+                key={p.slug}
+                type="button"
+                onClick={() => setSelectedPremiumSlug(p.slug)}
+                className={`rounded-xl border-2 p-4 text-left transition-all ${
+                  selected ? 'border-primary bg-primary/5 shadow-sm' : 'border-border hover:border-primary/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold">{p.credits} kredit</span>
+                  <span className="text-[11px] text-muted-foreground">≈ {p.credits * 2}× generate</span>
+                </div>
+                <div className="mt-2 text-2xl font-bold text-primary">{formatRp(p.price)}</div>
+                <div className={`mt-2 text-[11px] font-medium ${selected ? 'text-primary' : 'text-transparent'}`}>✓ Dipilih</div>
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="mt-3 rounded-xl border-2 border-primary/40 bg-card/40 p-4 sm:p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 mb-1">
+                <Sparkles className="h-5 w-5 text-primary" />
+                <span className="font-bold text-lg">{premiumPack.credits} Premium Credit — NexaVids 2.0</span>
+              </div>
+              <div className="text-3xl font-bold text-primary">{formatRp(premiumPack.price)}</div>
+              <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
+                <li>• 1 kredit = {2} generate NexaVids (video atau gambar, 0,5 kredit/generate)</li>
+                <li>• Kedaluwarsa 48 jam setelah pembayaran lunas — pakai sebelum hangus</li>
+                <li>• Khusus NexaVids 2.0; tidak bisa dipakai generator lain dan tidak termasuk Paket Unlimited</li>
+                <li>• Pembelian tidak dapat direfund; kredit untuk generate yang gagal otomatis kembali selama masa berlaku</li>
+              </ul>
+            </div>
+            <div className="text-right">
+              {pendingPremium ? (
+                <Badge variant="warning"><Clock className="h-3 w-3 mr-1" /> Menunggu pembayaran</Badge>
+              ) : (
+                <Button onClick={() => startPremium(premiumPack.slug)}>
+                  Beli {premiumPack.credits} Premium Credit
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      </Section>
+
       {step === 'select' && (
         <Section title="Top Up Saldo" sub={`Minimal ${formatRp(wallet?.min_topup ?? 10000)}`}>
           <div className="grid grid-cols-3 gap-3 mb-4">
@@ -410,7 +489,7 @@ export default function NexaBotTopupPage() {
             <Button variant="outline" onClick={() => { setStep('select'); setMode('balance') }} className="flex-1">
               Kembali
             </Button>
-            <Button onClick={() => submit(mode === 'package' ? 'package' : 'topup')} disabled={loading} className="flex-1">
+            <Button onClick={() => submit(mode === 'package' ? 'package' : mode === 'premium' ? 'premium' : 'topup')} disabled={loading} className="flex-1">
               {loading ? 'Membuat pengajuan...' : 'Buat Pengajuan & Lanjut'}
             </Button>
           </div>
@@ -439,7 +518,7 @@ export default function NexaBotTopupPage() {
               <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
               {!(velianpay?.checkout_url || velianpay?.qris_image) && (
                 <QrisPanel
-                  amountLabel={`${mode === 'package' ? `${pkg.label}` : 'Top up saldo'} · ${formatRp(submitted.amount)}`}
+                  amountLabel={`${mode === 'package' ? `${pkg.label}` : mode === 'premium' ? `Premium Credit NexaVids ${submitted.credits || premiumPack.credits} kredit` : 'Top up saldo'} · ${formatRp(submitted.amount)}`}
                   exactAmount={submitted.amount_total ?? undefined}
                   onRetry={handleRetryQris}
                   retrying={qrRetrying}
@@ -472,17 +551,21 @@ export default function NexaBotTopupPage() {
           <div className="text-center py-4">
             <div className="text-lg font-medium mb-1">
               {lunas
-                ? mode === 'package' ? `Paket ${pkg.label} aktif` : 'Saldo Masuk!'
-                : mode === 'package' ? `Paket ${pkg.label} menunggu pembayaran` : 'Topup menunggu pembayaran'}
+                ? mode === 'package' ? `Paket ${pkg.label} aktif` : mode === 'premium' ? 'Premium Credit Masuk!' : 'Saldo Masuk!'
+                : mode === 'package' ? `Paket ${pkg.label} menunggu pembayaran` : mode === 'premium' ? 'Premium Credit menunggu pembayaran' : 'Topup menunggu pembayaran'}
             </div>
             <div className="text-sm text-muted-foreground mb-4">
               {lunas
                 ? mode === 'package'
                   ? 'Pembayaran terverifikasi otomatis — paket sudah aktif dan siap dipakai.'
-                  : 'Pembayaran terverifikasi otomatis dan saldo sudah ditambahkan — siap dipakai generate.'
+                  : mode === 'premium'
+                    ? 'Pembayaran terverifikasi otomatis — Premium Credit NexaVids sudah masuk dan berlaku 48 jam. Siap dipakai generate video/gambar NexaVids 2.0.'
+                    : 'Pembayaran terverifikasi otomatis dan saldo sudah ditambahkan — siap dipakai generate.'
                 : mode === 'package'
                   ? `Paket ${namaPaketIni} aktif setelah pembayaran terdeteksi (verifikasi otomatis).${sedangBooster ? ' Omni Flash 1.2 & GPT Image gratis; music/tts tetap memotong saldo.' : ''}`
-                  : 'Saldo masuk otomatis beberapa menit setelah transfer kamu terdeteksi. Halaman ini refresh otomatis.'}
+                  : mode === 'premium'
+                    ? 'Premium Credit masuk otomatis setelah pembayaran terdeteksi (berlaku 48 jam sejak lunas). Halaman ini refresh otomatis.'
+                    : 'Saldo masuk otomatis beberapa menit setelah transfer kamu terdeteksi. Halaman ini refresh otomatis.'}
               <br />Kalau sudah lebih dari 15 menit belum masuk, hubungi admin via WhatsApp.
             </div>
             <a
@@ -515,6 +598,11 @@ export default function NexaBotTopupPage() {
                     {t.kind === 'unlimited' && (
                       <Badge variant="default">
                         <Sparkles className="h-3 w-3 mr-1" /> Paket {nexabotPackageName(t.package_slug, t.days || pkg.days)}
+                      </Badge>
+                    )}
+                    {String(t.package_slug || '').startsWith('nexavids_') && (
+                      <Badge variant="default">
+                        <Sparkles className="h-3 w-3 mr-1" /> Premium Credit {t.credits || 0} kredit
                       </Badge>
                     )}
                   </div>

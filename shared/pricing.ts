@@ -246,15 +246,34 @@ export const NEXABOT_MODEL_PRICES: Record<string, number> = {
   // keputusan operator 6 Des 2026.
   veo_t2v: 100,
   veo_i2v: 100,
-  // NexaVids 2.0 (endpoint /api/v1/nexavids): 0,4 Premium Credit per
-  // generate ≈ Rp400 (1 Premium Credit = Rp1.000). Pass-through tanpa
-  // markup; TIDAK termasuk paket Unlimited/Booster (billing upstream
-  // khusus Premium Credit — ditegakkan di potongSaldoNexabotServer).
-  nexavids_t2v: 400,
-  nexavids_i2v: 400,
-  nexavids_r2v: 400,
-  nexavids_extend: 400,
-  nexavids_img: 400,
+  // NexaVids 2.0 (endpoint /api/v1/nexavids): 0,5 Premium Credit per
+  // generate (video maupun gambar) = Rp500 (1 Premium Credit = Rp1.000).
+  // Pass-through tanpa markup; TIDAK termasuk paket Unlimited/Booster
+  // (billing upstream khusus Premium Credit — ditegakkan di deduct).
+  nexavids_t2v: 500,
+  nexavids_i2v: 500,
+  nexavids_r2v: 500,
+  nexavids_extend: 500,
+  nexavids_img: 500,
+}
+
+/** Harga Rupiah satu generate NexaVids 2.0 (= 0,5 Premium Credit). */
+export const NEXAVIDS_PREMIUM_CREDIT_PRICE = 500
+/** Masa berlaku Premium Credit member per topup (jam). */
+export const NEXAVIDS_PREMIUM_EXPIRY_HOURS = 48
+
+/** Paket Premium Credit NexaVids 2.0 — 1 kredit = Rp1.000, topup kelipatan Rp2.000. */
+export const NEXAVIDS_PREMIUM_PACKS = [
+  { slug: 'nexavids_2', credits: 2, price: 2000 },
+  { slug: 'nexavids_10', credits: 10, price: 10000 },
+  { slug: 'nexavids_24', credits: 24, price: 24000 },
+  { slug: 'nexavids_50', credits: 50, price: 50000 },
+  { slug: 'nexavids_100', credits: 100, price: 100000 },
+] as const
+
+export function findNexavidsPremiumPack(slug: string | null | undefined) {
+  const s = String(slug || '').trim()
+  return NEXAVIDS_PREMIUM_PACKS.find((p) => p.slug === s) || null
 }
 
 /** Model NexaVids 2.0 (billing Premium Credit upstream, bukan kredit biasa). */

@@ -19,6 +19,7 @@
 import db from '../db.js'
 import { alertInfo } from './alerts.js'
 import { activateUnlimitedTopup } from './unlimitedActivation.js'
+import { kreditPremiumTopup } from './nexabotPremium.js'
 import { activateClipperUnlimited } from './clipperDb.js'
 import { approveMembershipPaymentRow, approveProPaymentRow, approveAddonPaymentRow } from './membershipActivation.js'
 import { arkxApiTopupCredit } from './arkxApi.js'
@@ -344,6 +345,9 @@ function handleRowJenis(
   if (t.table === 'nexabot_topup' && row.kind === 'unlimited') {
     return activateUnlimitedRef(t, row, paid, ref)
   }
+  if (t.table === 'nexabot_topup' && String(row.package_slug || '').startsWith('nexavids_')) {
+    return activatePremiumCreditRef(t, row, paid, ref)
+  }
   if (t.table === 'clipper_topup' && row.kind === 'unlimited') {
     return activateClipperRef(t, row, paid, ref)
   }
@@ -391,6 +395,41 @@ function activateUnlimitedRef(
     detail: `Paket ${act.name} aktif sampai ${act.expires_at}`,
   })
   return { action: 'auto_activated', table: t.table, id: row.id, detail: `Paket ${act.name} aktif sampai ${act.expires_at}` }
+}
+
+/** Kredit Premium Credit NexaVids otomatis saat pembayaran terverifikasi. */
+function activatePremiumCreditRef(
+  t: QrisTable,
+  row: PendingRow,
+  paid: number,
+  ref: IncomingRef,
+): { action: string; table: string; id: number; detail: string } {
+  const r = kreditPremiumTopup(row, `Aktif otomatis (${ref.source || 'email'}) — pembayaran Rp ${Math.round(paid).toLocaleString('id-ID')}`)
+  insertNotification(
+    'Premium Credit NexaVids Masuk ✅',
+    `${r.credits.toLocaleString('id-ID')} Premium Credit (berlaku 48 jam) sudah masuk — siap dipakai untuk NexaVids 2.0 video & gambar (0,5 kredit per generate).`,
+    'success',
+    'users',
+    row.user_id,
+  )
+  insertNotification(
+    '💰 Premium Credit NexaVids Masuk (auto)',
+    `${t.label} #${row.id} — ${r.credits} Premium Credit terverifikasi otomatis. Pembayaran Rp ${Math.round(paid).toLocaleString('id-ID')}.`,
+    'success',
+    'admins',
+    null,
+  )
+  logPaymentVerify({
+    source: ref.source || 'email',
+    refTable: t.table,
+    refId: row.id,
+    amount: paid,
+    action: 'auto_activated',
+    emailFrom: ref.from,
+    emailSubject: ref.subject,
+    detail: `${r.credits} Premium Credit NexaVids dikredit (lot 48 jam)`,
+  })
+  return { action: 'auto_activated', table: t.table, id: row.id, detail: `${r.credits} Premium Credit NexaVids dikredit` }
 }
 
 /** Aktivasi Paket Unlimited Clipper otomatis saat pembayaran terverifikasi. */

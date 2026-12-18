@@ -39,6 +39,8 @@ import {
   findNexabotPackage,
   isBoosterModelName,
   isNexavidsModelName,
+  findNexavidsPremiumPack,
+  NEXAVIDS_PREMIUM_PACKS,
   isRemovedNexabotModelName,
   parseNexabotPricing,
   validateNexabotPackageValue,
@@ -48,6 +50,14 @@ import {
   type NexabotPricingField,
 } from '../../shared/pricing.js'
 import { serverAccounts, serverCookieEligible, serverKeyEligible } from '../lib/nexabotAccounts.js'
+import {
+  premiumCredits,
+  premiumUnits,
+  consumePremiumUnit,
+  restorePremiumUnit,
+  refundNexabotUsageId,
+  NEXAVIDS_UNIT_PER_GENERATE,
+} from '../lib/nexabotPremium.js'
 import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
 import { canClientRefund } from '../lib/refundGuard.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
@@ -259,6 +269,10 @@ router.get('/balance', authenticateToken, (req: AuthRequest, res: Response) => {
       // sengaja tidak digabung ke `unlimited` — UI menampilkannya sebagai
       // "Booster" terpisah dengan daftar yang dibebaskannya.
       booster_unlimited: unlimitedPayload(getActivePackage(walletUserId, false)),
+      // Saldo Premium Credit khusus NexaVids 2.0 (dalam satuan kredit;
+      // 1 generate = 0,5 kredit) + katalog paket topup-nya.
+      premium_credits: premiumCredits(walletUserId),
+      premium_packs: NEXAVIDS_PREMIUM_PACKS,
       server_key: {
         available: kind !== null,
         reason: alasan,
@@ -394,6 +408,55 @@ router.post('/package', authenticateToken, async (req: AuthRequest, res: Respons
   }
 })
 
+/**
+ * Ajukan pembelian Premium Credit NexaVids 2.0 (video & gambar). Harga dan
+ * jumlah kredit ditentukan server dari slug paket; kredit masuk sebagai lot
+ * baru yang kedaluwarsa 48 jam setelah pembayaran lunas (kreditPremiumTopup).
+ * Pembelian tidak dapat direfund — kredit generate yang gagal tetap kembali
+ * otomatis lewat jalur refund usage biasa.
+ */
+router.post('/premium-topup', authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+
+    const { proof_note, slug } = req.body || {}
+    const pack = findNexavidsPremiumPack(slug)
+    if (!pack) {
+      return res.status(400).json({
+        error: `Paket Premium Credit tidak dikenal. Pilihan: ${NEXAVIDS_PREMIUM_PACKS.map((p) => p.slug).join(', ')}`,
+      })
+    }
+    const pending = db.prepare(
+      `SELECT id FROM nexabot_topup
+       WHERE user_id = ? AND status = 'pending' AND package_slug IN (${NEXAVIDS_PREMIUM_PACKS.map(() => '?').join(', ')})`,
+    ).get(userId, ...NEXAVIDS_PREMIUM_PACKS.map((p) => p.slug)) as { id: number } | undefined
+    if (pending) {
+      return res.status(400).json({ error: 'Masih ada pembelian Premium Credit NexaVids yang menunggu pembayaran' })
+    }
+
+    const { unique_code, amount_total } = nextUniqueCode(pack.price)
+    const result = db.prepare(
+      "INSERT INTO nexabot_topup (user_id, amount, kind, credits, package_slug, unique_code, amount_total, proof_note, status) VALUES (?, ?, 'balance', ?, ?, ?, ?, ?, 'pending')"
+    ).run(userId, pack.price, pack.credits, pack.slug, unique_code, amount_total, String(proof_note || '').slice(0, 500))
+    const refId = Number(result.lastInsertRowid)
+
+    const velianpay = await createVelianpayPayment({
+      refTable: 'nexabot_topup',
+      refId,
+      userId,
+      baseAmount: pack.price,
+      description: `Premium Credit NexaVids ${pack.credits} kredit — user #${userId}`,
+    })
+
+    const topup = db.prepare('SELECT * FROM nexabot_topup WHERE id = ?').get(refId)
+    res.status(201).json({ topup, velianpay, message: `Pembelian ${pack.credits} Premium Credit diajukan — bayar QRIS PayGateMe, kredit masuk otomatis saat lunas` })
+  } catch (error) {
+    console.error('ARKX Nxbot premium topup error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
 // Riwayat gabungan: top up saldo (kind='balance') & paket (kind='unlimited').
 router.get('/topups/mine', authenticateToken, (req: AuthRequest, res: Response) => {
   try {
@@ -419,6 +482,10 @@ export interface PotongSaldoHasil {
   usageId: number
   unlimited: boolean
   expiresAt: string | null
+  /** Unit Premium Credit yang terpotong (0 bila dibayar dari saldo Rupiah). */
+  premiumDeducted: number
+  /** Saldo Premium Credit tersisa sesudah potongan (satuan kredit). */
+  premiumCredits: number
 }
 
 export type PotongSaldo =
@@ -456,17 +523,21 @@ export function potongSaldoNexabotServer(
   // supaya jumlah generate per user tetap terlihat di riwayat/statistik.
   // Untuk Omni/GPT Image, Premium Booster juga dihitung; untuk music/tts
   // paket itu sengaja diabaikan server, bukan klien.
-  // NexaVids 2.0 dikecualikan total: billing upstream-nya Premium Credit
-  // khusus (0,4/generate), bukan kredit reguler/API Unlimited — paket
-  // member mana pun tidak menggratiskan model ini.
-  const pkg = isNexavidsModelName(model) ? undefined : getActivePackageForModel(walletUserId, model)
+  // NexaVids 2.0 dikecualikan total dari paket: billing upstream-nya
+  // Premium Credit khusus (0,5/generate), bukan kredit reguler/API
+  // Unlimited — paket member mana pun tidak menggratiskan model ini.
+  // NexaVids dibayar dari saldo Premium Credit bila ada, selain itu dari
+  // saldo Rupiah sebesar tarif modelnya (Rp500).
+  const nexavids = isNexavidsModelName(model)
+  const pkg = nexavids ? undefined : getActivePackageForModel(walletUserId, model)
 
   const gratisBooster = isBoosterModelName(model)
   const pricing = getNexabotPricing()
   // Model berharga khusus (mis. ElevenLabs 0,02 kredit) memakai tarifnya sendiri.
   const cost = pkg ? 0 : nexabotPriceForModel(model, pricing.price)
+  const punyaPremium = nexavids && premiumUnits(walletUserId) >= NEXAVIDS_UNIT_PER_GENERATE
 
-  if (balance < cost) {
+  if (!punyaPremium && balance < cost) {
     // Varian termurah yang MEMBEBASKAN MODE INI disebut supaya user punya
     // jalan keluar paling ringan. Booster tidak ditawarkan untuk music/tts —
     // ia tidak akan menggratiskan mode itu.
@@ -476,7 +547,7 @@ export function potongSaldoNexabotServer(
     return {
       ok: false,
       error: isNexavidsModelName(model)
-        ? `Saldo ARKX Nxbot tidak cukup (Rp ${balance.toLocaleString('id-ID')}). Butuh Rp ${cost.toLocaleString('id-ID')} — top up saldo dulu (NexaVids 2.0 tidak termasuk paket Unlimited).`
+        ? `Saldo ARKX Nxbot tidak cukup (Rp ${balance.toLocaleString('id-ID')}) dan tidak ada Premium Credit aktif. Butuh Rp ${cost.toLocaleString('id-ID')} atau 0,5 Premium Credit — top up saldo atau Premium Credit NexaVids di halaman Top Up ARKX Nxbot.`
         : `Saldo ARKX Nxbot tidak cukup (Rp ${balance.toLocaleString('id-ID')}). Butuh Rp ${cost.toLocaleString('id-ID')} — top up dulu atau ambil Paket ${entry.label} Rp ${entry.price.toLocaleString('id-ID')} / ${entry.days} hari.`,
       balance,
       required: cost,
@@ -487,18 +558,24 @@ export function potongSaldoNexabotServer(
   // Potong saldo dan catat usage dalam SATU transaksi: kalau insert gagal,
   // saldo tidak boleh tetap berkurang tanpa baris usage yang bisa direfund.
   const potong = db.transaction(() => {
-    if (cost > 0) {
+    let premiumLotId = 0
+    if (punyaPremium) {
+      premiumLotId = consumePremiumUnit(walletUserId) ?? 0
+    }
+    if (cost > 0 && !premiumLotId) {
       db.prepare('UPDATE nexabot_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(cost, walletUserId)
     }
-    const insert = db.prepare('INSERT INTO nexabot_usage (user_id, model, cost, batch_id, status) VALUES (?, ?, ?, ?, ?)')
-      .run(walletUserId, model || '', cost, batchId || '', 'used')
+    const insert = db.prepare('INSERT INTO nexabot_usage (user_id, model, cost, batch_id, status, premium_credit, premium_lot_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(walletUserId, model || '', cost, batchId || '', 'used', premiumLotId ? NEXAVIDS_UNIT_PER_GENERATE : 0, premiumLotId)
     const updated = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(walletUserId) as { balance: number }
     return {
       balance: updated.balance,
-      deducted: cost,
+      deducted: premiumLotId ? 0 : cost,
       usageId: Number(insert.lastInsertRowid),
       unlimited: !!pkg,
       expiresAt: pkg?.expires_at || null,
+      premiumDeducted: premiumLotId ? NEXAVIDS_UNIT_PER_GENERATE : 0,
+      premiumCredits: premiumCredits(walletUserId),
     }
   })
 
@@ -514,8 +591,8 @@ export function potongSaldoNexabotServer(
  */
 export function refundChargeForJob(usageId: number): { ok: boolean } {
   const refund = db.transaction(() => {
-    const usage = db.prepare("SELECT id, user_id, cost FROM nexabot_usage WHERE id = ? AND status = 'used'").get(usageId) as
-      | { id: number; user_id: number; cost: number }
+    const usage = db.prepare("SELECT id, user_id, cost, premium_credit, premium_lot_id FROM nexabot_usage WHERE id = ? AND status = 'used'").get(usageId) as
+      | { id: number; user_id: number; cost: number; premium_credit: number; premium_lot_id: number }
       | undefined
     if (!usage) return { ok: false }
     const ticket = db.prepare('SELECT state FROM nexabot_charge_ticket WHERE usage_id = ?').get(usageId) as { state: string } | undefined
@@ -523,7 +600,9 @@ export function refundChargeForJob(usageId: number): { ok: boolean } {
     db.prepare("DELETE FROM nexabot_charge_ticket WHERE usage_id = ? AND state = 'reserved'").run(usageId)
     const changed = db.prepare("UPDATE nexabot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usageId)
     if (changed.changes === 0) return { ok: false }
-    if (usage.cost > 0) {
+    if (Number(usage.premium_credit) > 0) {
+      restorePremiumUnit(Number(usage.premium_lot_id))
+    } else if (usage.cost > 0) {
       db.prepare('UPDATE nexabot_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(usage.cost, usage.user_id)
     }
     return { ok: true }
@@ -553,6 +632,8 @@ router.post('/deduct', authenticateToken, (req: AuthRequest, res: Response) => {
       usage_id: potong.hasil.usageId,
       unlimited: potong.hasil.unlimited,
       expires_at: potong.hasil.expiresAt,
+      premium_deducted: potong.hasil.premiumDeducted,
+      premium_credits: potong.hasil.premiumCredits,
     })
   } catch (error) {
     console.error('ARKX Nxbot deduct error:', error)
@@ -572,12 +653,13 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
 
     // Umur dihitung di SQL (UTC) supaya tidak bergantung pada zona waktu server
     // maupun format teks created_at.
-    const kolom = `id, cost, CAST((julianday('now') - julianday(created_at)) * 86400000 AS INTEGER) AS age_ms`
-    let usage
+    const kolom = `id, cost, premium_credit, premium_lot_id, CAST((julianday('now') - julianday(created_at)) * 86400000 AS INTEGER) AS age_ms`
+    type UsageRefund = { id: number; cost: number; premium_credit: number; premium_lot_id: number; age_ms: number }
+    let usage: UsageRefund | undefined
     if (usage_id) {
-      usage = db.prepare(`SELECT ${kolom} FROM nexabot_usage WHERE user_id = ? AND id = ? AND status = 'used'`).get(walletUserId, usage_id) as { id: number; cost: number; age_ms: number } | undefined
+      usage = db.prepare(`SELECT ${kolom} FROM nexabot_usage WHERE user_id = ? AND id = ? AND status = 'used'`).get(walletUserId, usage_id) as UsageRefund | undefined
     } else if (batch_id) {
-      usage = db.prepare(`SELECT ${kolom} FROM nexabot_usage WHERE user_id = ? AND batch_id = ? AND status = 'used'`).get(walletUserId, batch_id) as { id: number; cost: number; age_ms: number } | undefined
+      usage = db.prepare(`SELECT ${kolom} FROM nexabot_usage WHERE user_id = ? AND batch_id = ? AND status = 'used'`).get(walletUserId, batch_id) as UsageRefund | undefined
     }
 
     if (!usage) return res.status(404).json({ error: 'Usage not found' })
@@ -603,12 +685,17 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
     // Conditional update + kredit dalam satu transaksi: dua panggilan
     // bersamaan hanya satu yang mengkredit (pola ARKX Drghi), dan status
     // tidak pernah berubah tanpa saldo yang benar-benar kembali.
+    let premiumRestored = 0
     const refunded = db.transaction(() => {
       const changed = db.prepare("UPDATE nexabot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
       if (changed.changes === 0) return false
       // Usage dari paket Unlimited ber-cost 0 → tidak ada yang perlu dikembalikan,
       // tapi tetap ditandai refunded supaya tidak dihitung sebagai generate sukses.
-      if (usage.cost > 0) {
+      // Usage Premium Credit kembali sebagai kredit ke lot asalnya (bila lot
+      // masih aktif), bukan Rupiah.
+      if (Number(usage.premium_credit) > 0) {
+        if (restorePremiumUnit(Number(usage.premium_lot_id))) premiumRestored = Number(usage.premium_credit)
+      } else if (usage.cost > 0) {
         db.prepare('UPDATE nexabot_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(usage.cost, walletUserId)
       }
       return true
@@ -617,7 +704,12 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
     logPaymentVerify({ source: 'nexabot-wallet', refTable: 'nexabot_usage', refId: usage.id, amount: usage.cost, action: 'client_refund' })
 
     const updated = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(walletUserId) as { balance: number }
-    res.json({ balance: updated.balance, refunded: usage.cost })
+    res.json({
+      balance: updated.balance,
+      refunded: Number(usage.premium_credit) > 0 ? 0 : usage.cost,
+      premium_refunded_units: premiumRestored,
+      premium_credits: premiumCredits(walletUserId),
+    })
   } catch (error) {
     console.error('ARKX Nxbot refund error:', error)
     res.status(500).json({ error: 'Internal server error' })

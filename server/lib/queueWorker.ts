@@ -39,6 +39,7 @@ import { alertGenerateBerhasil } from './alerts.js'
 import { serverAccounts, type ServerAccount } from './nexabotAccounts.js'
 import { masterKey } from './providerMasterKey.js'
 import { autoRefundUsage } from './autoRefund.js'
+import { refundNexabotUsageId } from './nexabotPremium.js'
 import { buatNotifikasiJob, pruneOldNotifications } from './notifications.js'
 import { fetchNexabotOmniDownloadSession, fetchNexabotVeoDownloadSession } from './arkxNexabot.js'
 import { cleanVideoIfVideo, type CleanVideoResult } from './watermarkCleaner.js'
@@ -580,7 +581,9 @@ function terapkanTerminal(
     // (pola yang sama seperti dirghi_task_owner). Tanpa pasangan → no-op.
     if (job.provider === 'nexabot' && status === 'failed') {
       const ticket = db.prepare('SELECT usage_id FROM nexabot_charge_ticket WHERE job_id = ?').get(job.job_id) as { usage_id?: number } | undefined
-      autoRefundUsage('nexabot_usage', 'nexabot_balance', ticket?.usage_id)
+      // Sadar-sumber: usage NexaVids yang dibayar Premium Credit kembali
+      // sebagai kredit ke lot asalnya, bukan Rupiah.
+      refundNexabotUsageId(ticket?.usage_id)
     }
     if (job.provider === 'posbot' && status === 'failed') {
       const ticket = db.prepare("SELECT usage_id FROM provider_charge_ticket WHERE provider = 'posbot' AND last_job_id = ?").get(job.job_id) as { usage_id?: number } | undefined

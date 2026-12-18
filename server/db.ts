@@ -403,6 +403,30 @@ if (!nexabotTopupColumns.some(c => c.name === 'package_slug')) {
   db.exec("ALTER TABLE nexabot_topup ADD COLUMN package_slug TEXT NOT NULL DEFAULT ''")
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_nexabot_topup_active ON nexabot_topup(user_id, kind, status)')
+// Premium Credit NexaVids 2.0: saldo kredit terpisah (1 kredit = 1 generate
+// NexaVids video/gambar). Top up-nya tetap baris nexabot_topup dengan
+// package_slug nexavids_* dan kolom credits (kind tetap 'balance' supaya
+// CHECK lama tidak perlu dibangun ulang).
+if (!nexabotTopupColumns.some(c => c.name === 'credits')) {
+  db.exec('ALTER TABLE nexabot_topup ADD COLUMN credits INTEGER NOT NULL DEFAULT 0')
+}
+// Lot Premium Credit NexaVids 2.0: tiap topup menjadi satu lot yang
+// kedaluwarsa 48 jam setelah dikredit. Satuan internal = setengah kredit
+// (1 generate NexaVids = 0,5 kredit = 1 unit), pemakaian FIFO lot terdekat
+// kedaluwarsanya.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS nexabot_premium_lot (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    units_remaining INTEGER NOT NULL DEFAULT 0,
+    expires_at DATETIME NOT NULL,
+    source_topup_id INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_nexabot_premium_lot_user ON nexabot_premium_lot(user_id, expires_at)')
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS nexabot_usage (
@@ -416,6 +440,15 @@ db.exec(`
     FOREIGN KEY (user_id) REFERENCES users(id)
   )
 `)
+// Penanda sumber bayar per usage: 1 = dipotong dari saldo Premium Credit
+// (refundnya kembali ke kredit, bukan Rupiah), 0 = dari saldo Rupiah biasa.
+const nexabotUsageColumns = db.prepare("PRAGMA table_info(nexabot_usage)").all() as { name: string }[]
+if (!nexabotUsageColumns.some(c => c.name === 'premium_credit')) {
+  db.exec('ALTER TABLE nexabot_usage ADD COLUMN premium_credit INTEGER NOT NULL DEFAULT 0')
+}
+if (!nexabotUsageColumns.some(c => c.name === 'premium_lot_id')) {
+  db.exec('ALTER TABLE nexabot_usage ADD COLUMN premium_lot_id INTEGER NOT NULL DEFAULT 0')
+}
 
 // ─── Tiket pembayaran relay ARKX Nxbot ────────────────────────────────────────
 // Relay menyuntikkan kredensial server (kunci/sesi induk), jadi ia harus bisa
