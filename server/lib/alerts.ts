@@ -112,6 +112,22 @@ export function formatWaktuWib(d: Date = new Date()): string {
 }
 
 /**
+ * Identitas instance pengirim notifikasi generate. Notifikasi "GENERATE
+ * BERHASIL" hanya boleh keluar dari instance PRODUKSI
+ * (https://arkxmotion-studio.win): instance dev/staging yang menyalin .env
+ * produksi (token+chat Telegram ikut) sebelumnya bisa mengirim notifikasi
+ * yang tampak seperti transaksi member produksi padahal DB-nya lain
+ * (temuan 18 Des 2026). Gerbang: ARKX_INSTANCE eksplisit menang; tanpa itu
+ * hanya NODE_ENV=production (dipasang ecosystem PM2 produksi) yang lolos.
+ * Dibaca dari env saat dipanggil supaya bisa diuji dan diubah tanpa impor ulang.
+ */
+export function instanceGenerateProduksi(): boolean {
+  const inst = (process.env.ARKX_INSTANCE || '').trim().toLowerCase()
+  if (inst) return inst === 'production' || inst === 'prod'
+  return (process.env.NODE_ENV || '').trim().toLowerCase() === 'production'
+}
+
+/**
  * Notifikasi Telegram "GENERATE BERHASIL" untuk semua generate yang selesai
  * di ARKXMotion Studio (relay save, queue worker, bulk affiliate, Shorts).
  * Format mengikuti contoh reseller: Trx ID, Client tersamar, Model, Harga,
@@ -140,6 +156,7 @@ export function alertGenerateBerhasil(opts: {
     `🎬 Model:  ${opts.model}`,
     `💰 Harga:  ${opts.hargaLabel}`,
     '🔄 Status:  Selesai & Terkirim',
+    `🖥️ Instance:  ${SERVER_NAME}`,
     `🗓️ Waktu:  ${formatWaktuWib()}`,
     '———————————————',
     'Ingin join ARKXMOTION STUDIO juga?',
@@ -164,6 +181,7 @@ export function alertRunGrup(opts: {
     '———————————————',
     `👥 Tim:  ${opts.groupName}`,
     `📝 Tugas:  ${tugas}`,
+    `🖥️ Instance:  ${SERVER_NAME}`,
     ...(opts.status === 'error' ? [`❗ Error:  ${String(opts.error || 'run gagal').slice(0, 160)}`] : []),
     `🗓️ Waktu:  ${formatWaktuWib()}`,
     '———————————————',
@@ -173,6 +191,12 @@ export function alertRunGrup(opts: {
 }
 
 async function kirimTelegramGenerate(text: string): Promise<void> {
+  // Hanya instance produksi yang boleh mengirim notifikasi generate —
+  // instance dev/staging dengan .env salinan cukup mencatat ke log lokal.
+  if (!instanceGenerateProduksi()) {
+    console.log('[alert:info] notif generate dari instance non-produksi dilewati')
+    return
+  }
   // Bot khusus generate bila dikonfigurasi, selain itu bot pembayaran.
   const botToken = (process.env.TELEGRAM_BOT_TOKEN_GENERATE || '').trim() || TELEGRAM_BOT_TOKEN()
   const chatId = (process.env.TELEGRAM_CHAT_ID_GENERATE || '').trim() || TELEGRAM_CHAT_ID()

@@ -36,6 +36,29 @@ test('gateway: pembuatan checkout TIDAK memicu notif Telegram (belum ada transak
   assert.ok(!s.includes('infoUserPending'), 'helper notif pending ikut dihapus')
 })
 
+test('notif generate hanya dari instance produksi (ARKX_INSTANCE menang atas NODE_ENV)', async () => {
+  const alerts = await import('../server/lib/alerts.ts')
+  const simpan = { inst: process.env.ARKX_INSTANCE, nodeEnv: process.env.NODE_ENV }
+  try {
+    delete process.env.ARKX_INSTANCE
+    process.env.NODE_ENV = 'production'
+    assert.equal(alerts.instanceGenerateProduksi(), true, 'NODE_ENV production tanpa penanda eksplisit tetap boleh')
+    process.env.NODE_ENV = 'development'
+    assert.equal(alerts.instanceGenerateProduksi(), false, 'dev lokal dengan .env salinan tidak boleh mengirim')
+    process.env.ARKX_INSTANCE = 'staging'
+    process.env.NODE_ENV = 'production'
+    assert.equal(alerts.instanceGenerateProduksi(), false, 'penanda staging mengalahkan NODE_ENV')
+    process.env.ARKX_INSTANCE = 'production'
+    assert.equal(alerts.instanceGenerateProduksi(), true)
+  } finally {
+    if (simpan.inst === undefined) delete process.env.ARKX_INSTANCE; else process.env.ARKX_INSTANCE = simpan.inst
+    if (simpan.nodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = simpan.nodeEnv
+  }
+  const s = baca('../server/lib/alerts.ts')
+  assert.ok(s.includes('Instance:'), 'pesan generate wajib membawa penanda instance')
+  assert.ok(s.includes('instance non-produksi dilewati'), 'kirimTelegramGenerate harus tergate instance produksi')
+})
+
 test('notif generate: format screenshot (tersamar, WIB, footer, tombol web) + hook 4 jalur', async () => {
   const alerts = await import('../server/lib/alerts.ts')
   assert.equal(alerts.samarkanClient('admin@arkxmotion-studio.win'), 'ad****')
