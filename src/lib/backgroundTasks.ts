@@ -81,6 +81,8 @@ export type GenerationPage =
   | 'clipper'
   | 'watermark-remover'
   | 'metadata-cleaner'
+  | 'faceless'
+  | 'motion-grafis'
 
 export const GENERATION_PAGE_KIND: Record<GenerationPage, GenerationKind> = {
   motion: 'video',
@@ -112,6 +114,8 @@ export const GENERATION_PAGE_KIND: Record<GenerationPage, GenerationKind> = {
   clipper: 'video',
   'watermark-remover': 'video',
   'metadata-cleaner': 'video',
+  faceless: 'video',
+  'motion-grafis': 'video',
 }
 
 // Rute halaman untuk tiap jenis generasi. Dipakai header (tautan panel
@@ -147,6 +151,8 @@ export const GENERATION_PAGE_PATH: Record<GenerationPage, string> = {
   clipper: '/tools/clipper',
   'watermark-remover': '/generate/watermark-remover',
   'metadata-cleaner': '/tools/metadata-cleaner',
+  faceless: '/generate/faceless',
+  'motion-grafis': '/generate/motion-grafis',
 }
 
 export interface ActiveTask {

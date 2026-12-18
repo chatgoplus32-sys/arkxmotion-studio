@@ -563,3 +563,204 @@ export function mullerResearch(
     : ''
   return req<any>(key, `/research${path}${qs}`, { method: opts?.method, body: opts?.body, chargeId: opts?.chargeId })
 }
+
+// ─── Video Faceless & Motion Grafis (naskah dulu, bayar setelah setuju) ────
+// Layanan komposit Muller, bukan model /tasks: options → scripts (naskah
+// gratis) → revise (gratis terbatas) → approve (Kredit dipotong sebesar
+// price draft, render ±2–4 menit) → GET status completed/failed (gagal =
+// Kredit kembali otomatis). Bentuk options upstream bisa berubah, jadi
+// normalisasi di sini defensif: array/map, label/sample/extra price dibaca
+// dari beberapa nama field yang masuk akal, harga pasti selalu price draft.
+
+export type MullerScriptService = 'faceless' | 'motion'
+
+export interface MullerScriptChoice {
+  value: string
+  label: string
+  sample?: string
+  samplePoster?: string
+  extraPrice?: number
+  voices?: string[]
+}
+
+function pilihanDari(v: unknown): MullerScriptChoice[] {
+  if (Array.isArray(v)) {
+    return v.map((x: any): MullerScriptChoice => (typeof x === 'string'
+      ? { value: x, label: x }
+      : {
+          value: String(x?.value ?? x?.id ?? x?.key ?? x?.name ?? ''),
+          label: String(x?.label ?? x?.name ?? x?.title ?? x?.value ?? x?.id ?? ''),
+          sample: x?.sample || x?.sample_url || x?.sample_video || x?.preview || x?.preview_url || undefined,
+          samplePoster: x?.sample_poster || x?.poster || undefined,
+          extraPrice: Number(x?.extra_price ?? x?.style_extra_price) || undefined,
+          voices: Array.isArray(x?.voices_for_style) ? x.voices_for_style.map(String) : undefined,
+        })).filter((x) => !!x.value)
+  }
+  if (v && typeof v === 'object') {
+    return Object.entries(v as Record<string, any>).map(([value, x]: [string, any]): MullerScriptChoice => ({
+      value,
+      label: String((x && typeof x === 'object' ? x.label ?? x.name ?? x.title : x) || value),
+      sample: x?.sample || x?.sample_url || x?.sample_video || x?.preview || x?.preview_url || undefined,
+      samplePoster: x?.sample_poster || x?.poster || undefined,
+      extraPrice: Number(x?.extra_price ?? x?.style_extra_price) || undefined,
+      voices: Array.isArray(x?.voices_for_style) ? x.voices_for_style.map(String) : undefined,
+    }))
+  }
+  return []
+}
+
+export interface MullerScriptOptions {
+  types: MullerScriptChoice[]
+  styles: MullerScriptChoice[]
+  ais: MullerScriptChoice[]
+  voices: MullerScriptChoice[]
+  durations: number[]
+  newsContext: { extraPrice: Record<string, number>; stylesNotSupported: string[] } | null
+  raw: any
+}
+
+/** Normalisasi GET /{faceless,motion}/options (bentuk upstream defensif). */
+export function normalizeMullerScriptOptions(data: any): MullerScriptOptions {
+  const d = data?.data ?? data ?? {}
+  const nc = d.news_context && typeof d.news_context === 'object' ? d.news_context : null
+  const extra: Record<string, number> = {}
+  if (nc) {
+    if (typeof nc.extra_price === 'number') extra['*'] = nc.extra_price
+    else if (nc.extra_price && typeof nc.extra_price === 'object') {
+      for (const [k, v] of Object.entries(nc.extra_price)) extra[k] = Number(v) || 0
+    }
+  }
+  const durations = daftar(d.durations ?? d.duration)
+    .map((x: any) => Number(typeof x === 'object' && x ? x.duration ?? x.value : x))
+    .filter((n: number) => [30, 60, 120].includes(n))
+  return {
+    types: pilihanDari(d.types ?? d.type),
+    styles: pilihanDari(d.styles ?? d.style),
+    ais: pilihanDari(d.ai ?? d.ais ?? d.ai_models ?? d.models),
+    voices: pilihanDari(d.voices ?? d.voice),
+    durations: durations.length ? [...new Set(durations)].sort((a, b) => a - b) : [30, 60, 120],
+    newsContext: nc
+      ? { extraPrice: extra, stylesNotSupported: daftar(nc.styles_not_supported).map(String) }
+      : null,
+    raw: d,
+  }
+}
+
+/**
+ * Harga perkiraan sebelum naskah dibuat, dari options live. Bentuk prices
+ * upstream dicoba beberapa pola ({durasi:{ai:harga}}, {ai:{durasi:harga}},
+ * baris array). 0 = tidak terbaca — UI menampilkan harga pasti dari price
+ * draft sesudah naskah jadi, bukan mengarang angka.
+ */
+export function mullerScriptHargaOptions(options: any, duration: number, ai: string): number {
+  const d = options?.raw ?? options?.data ?? options ?? {}
+  const sumber = d.prices ?? d.pricing ?? d.price ?? d.tarif
+  const angka = (v: unknown) => {
+    const n = Number(v)
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : 0
+  }
+  if (Array.isArray(sumber)) {
+    for (const row of sumber) {
+      if (Number(row?.duration) === duration && String(row?.ai ?? row?.model ?? '') === ai) {
+        const p = angka(row?.price ?? row?.cost)
+        if (p) return p
+      }
+    }
+    return 0
+  }
+  if (sumber && typeof sumber === 'object') {
+    return angka(sumber[String(duration)]?.[ai])
+      || angka(sumber[ai]?.[String(duration)])
+      || angka(sumber[`${duration}_${ai}`])
+      || angka(sumber[duration])
+      || 0
+  }
+  return 0
+}
+
+/** Harga Faceless terverifikasi live 2026-12-18 (cadangan bila options
+ *  tidak memuat tabel harga; price draft tetap yang ditagih). */
+export const MULLER_FACELESS_HARGA: Record<number, Record<string, number>> = {
+  30: { gemini: 1000, haiku: 1000, sonnet: 1500, opus: 2000 },
+  60: { gemini: 1500, haiku: 1500, sonnet: 2000, opus: 2500 },
+  120: { gemini: 2500, haiku: 2500, sonnet: 3000, opus: 3500 },
+}
+
+export interface MullerScriptDraft {
+  id: string
+  status: string
+  price: number
+  lines: string[]
+  freeRevisionsLeft: number | null
+  videoUrl: string
+  caption: string
+  hashtags: string[]
+  error: string
+  raw: any
+}
+
+/** Normalisasi jawaban scripts/revise/approve/status kedua layanan. */
+export function normalizeMullerScript(data: any): MullerScriptDraft {
+  const d = data?.data ?? data ?? {}
+  const scriptRaw = d.script ?? d.lines ?? d.scenes ?? d.naskah
+  const lines = (Array.isArray(scriptRaw) ? scriptRaw : [])
+    .map((x: any) => String(typeof x === 'string' ? x : x?.text ?? x?.narration ?? x?.narasi ?? x?.line ?? x?.caption ?? '').trim())
+    .filter(Boolean)
+  const hashtagsRaw = d.hashtags ?? d.tags
+  const hashtags = (Array.isArray(hashtagsRaw) ? hashtagsRaw.map(String) : String(hashtagsRaw || '').split(/\s+/))
+    .map((h) => h.trim()).filter(Boolean)
+  const videoUrl = String(d.video_url ?? d.output?.url ?? d.url ?? '')
+  return {
+    id: String(d.id ?? d.script_id ?? ''),
+    status: String(d.status || '').toLowerCase(),
+    price: Number(d.price ?? d.cost) > 0 ? Math.round(Number(d.price ?? d.cost)) : 0,
+    lines,
+    freeRevisionsLeft: d.free_revisions_left === undefined || d.free_revisions_left === null
+      ? null : Number(d.free_revisions_left),
+    videoUrl: /^https?:\/\//i.test(videoUrl) ? videoUrl : '',
+    caption: String(d.caption || ''),
+    hashtags,
+    error: String(typeof d.error === 'string' ? d.error : d.error?.message ?? d.message ?? ''),
+    raw: d,
+  }
+}
+
+export function mullerScriptOptions(service: MullerScriptService): Promise<any> {
+  return req<any>('', `/${service}/options`)
+}
+
+export function mullerCreateScript(service: MullerScriptService, body: Record<string, unknown>): Promise<any> {
+  return req<any>('', `/${service}/scripts`, { method: 'POST', body })
+}
+
+export function mullerReviseScript(service: MullerScriptService, id: string, instruction: string): Promise<any> {
+  return req<any>('', `/${service}/scripts/${encodeURIComponent(id)}/revise`, { method: 'POST', body: { instruction } })
+}
+
+export function mullerApproveScript(service: MullerScriptService, id: string, chargeId?: number): Promise<any> {
+  return req<any>('', `/${service}/scripts/${encodeURIComponent(id)}/approve`, { method: 'POST', body: {}, chargeId })
+}
+
+export function mullerScriptStatus(service: MullerScriptService, id: string): Promise<any> {
+  return req<any>('', `/${service}/${encodeURIComponent(id)}`)
+}
+
+/**
+ * Potong wallet Muller sebesar price draft (harga ditentukan server dari
+ * draft tercatat, bukan angka dari browser). Tiket hasil hanya sah untuk
+ * approve draft ini.
+ */
+export async function mullerScriptDeduct(
+  token: string,
+  service: MullerScriptService,
+  scriptId: string,
+): Promise<{ usage_id: number; deducted: number; balance: number }> {
+  const res = await fetch('/api/muller/deduct', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ model: `muller-${service}`, script_service: service, script_id: scriptId }),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
+  return data as { usage_id: number; deducted: number; balance: number }
+}
