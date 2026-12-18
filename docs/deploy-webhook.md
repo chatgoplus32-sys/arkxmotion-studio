@@ -117,3 +117,20 @@ tunggu `/api/health/deploy` menunjukkan commit merge itu live sebelum
 merge berikutnya. Bila backend tertinggal dari HEAD main >15 menit,
 picu ulang dengan merge kecil (seperti catatan ini) dan verifikasi
 commit + isi bundle fitur yang berubah, bukan landing saja.
+
+## Kejadian 18 Des 2026 pagi: deploy terbuang lock dua kali
+
+Merge yang masuk saat deploy commit sebelumnya masih berjalan bisa
+terbuang oleh lock deploy (tidak antre), sehingga backend live tertinggal
+di commit lama walau PR sudah ter-merge di main:
+
+- PR #239/#240 merge berjarak 9 detik; deploy Kie Seedream (0f519ae)
+  terbuang, live diam di acd03cd sampai PR pemicu #241.
+- PR #243 (Faceless + Motion Grafis Muller, merge 3806d91 pukul
+  07.18 WIB) masuk saat deploy b0aeca6 berjalan; yang mendarat
+  b0aeca6 pukul 07.20 WIB dan live diam di situ.
+
+Pelajaran: merge satu per satu, tunggu /api/health/deploy berganti ke
+merge commit tersebut dan bundle live memuat perubahannya sebelum merge
+berikutnya. Bila deploy terbuang, picu ulang dengan PR docs kecil seperti
+ini — jangan mengira merge = live.
