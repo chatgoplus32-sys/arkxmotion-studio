@@ -192,6 +192,29 @@ test('polling status QRISGate PAID mengkredit sekali (jalur pollVelianpayPayment
   assert.equal(saldoMuller(950005), 80007)
 })
 
+test('auto-approve lisensi: polling QRISGate PAID mengaktifkan lisensi tanpa webhook', async () => {
+  const { classifyNewUser, getLicenseState } = await import('../server/lib/license.js')
+  seedUser(950006)
+  classifyNewUser(950006)
+  assert.equal(getLicenseState(950006).isActive, false)
+
+  const refId = (() => {
+    const info = db.prepare(
+      "INSERT INTO license_payments (user_id, channel, amount, unique_code, amount_total, status) VALUES (950006, 'VELIANPAY', 75000, 137, 75137, 'pending')",
+    ).run()
+    return Number(info.lastInsertRowid)
+  })()
+  const created = await createVelianpayPayment({ refTable: 'license_payments', refId, userId: 950006, baseAmount: 75000, description: 'Lisensi Bulanan — uji' })
+  assert.ok(created)
+  const rowPg = db.prepare("SELECT order_id, payment_id FROM velianpay_payment WHERE ref_table = 'license_payments' AND ref_id = ?").get(refId) as { order_id: string; payment_id: string }
+  assert.match(rowPg.order_id, /^qrisgate-/)
+  statusByTx.set(rowPg.payment_id, { status: 'PAID', total_amount: created.payable_amount })
+
+  const r = await pollVelianpayPayments({ orderId: rowPg.order_id })
+  assert.equal(r.paid, 1)
+  assert.equal(getLicenseState(950006).isActive, true, 'lisensi aktif otomatis dari polling QRISGate')
+})
+
 test('verifyQrisgateSignature: valid, prefix sha256=, tamper & format salah ditolak', () => {
   const raw = '{"event":"payment.paid"}'
   const ts = Math.floor(Date.now() / 1000)
