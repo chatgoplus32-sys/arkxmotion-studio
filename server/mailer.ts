@@ -24,6 +24,13 @@ export async function sendEmail(opts: {
   text: string
   html?: string
 }): Promise<{ sent: boolean; preview?: string }> {
+  // Di dalam test runner (termasuk gerbang deploy yang memuat .env produksi)
+  // email tidak pernah dikirim sungguhan — pembayaran simulasi di test tidak
+  // boleh mengarang email ke alamat uji dari akun SMTP produksi.
+  if (process.env.NODE_TEST_CONTEXT && process.env.ARKXMOTION_TEST_ALLOW_ALERTS !== '1') {
+    console.log(`[mailer] Dalam test runner — email TIDAK terkirim ke ${opts.to}`)
+    return { sent: false }
+  }
   if (!isMailConfigured()) {
     console.log(`[mailer] SMTP tidak dikonfigurasi — email TIDAK terkirim ke ${opts.to}`)
     if (allowDevMailLink()) {

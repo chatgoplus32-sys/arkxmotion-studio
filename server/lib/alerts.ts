@@ -16,6 +16,13 @@ import db from '../db.js'
 const WEBHOOK_URL = process.env.ALERT_WEBHOOK_URL || ''
 // Telegram Bot API langsung (jalur utama notifikasi pembayaran):
 // TELEGRAM_BOT_TOKEN dari @BotFather + TELEGRAM_CHAT_ID chat admin/group tujuan.
+// Di dalam test runner (npm test — termasuk gerbang deploy di VPS yang
+// memuat .env produksi) alert TIDAK PERNAH dikirim ke jaringan: pembayaran
+// simulasi di test tidak boleh membanjiri bot Telegram produksi dengan
+// notifikasi transaksi uji. Cukup dicatat ke log.
+const DI_DALAM_TEST = () =>
+  !!process.env.NODE_TEST_CONTEXT && process.env.ARKXMOTION_TEST_ALLOW_ALERTS !== '1'
+
 const TELEGRAM_BOT_TOKEN = () => (process.env.TELEGRAM_BOT_TOKEN || '').trim()
 const TELEGRAM_CHAT_ID = () => (process.env.TELEGRAM_CHAT_ID || process.env.ALERT_TELEGRAM_CHAT_ID || '').trim()
 const SERVER_NAME = process.env.SERVER_NAME || 'arkxmotion-studio'
@@ -26,6 +33,10 @@ const COOLDOWN_MS = 5 * 60 * 1000
 
 // ── Send alert ────────────────────────────────────────────────
 async function sendAlert(title: string, message: string, level: 'error' | 'warn' | 'info' = 'error') {
+  if (DI_DALAM_TEST()) {
+    console.log(`[alert:${level}] ${title}: ${message}`)
+    return
+  }
   // Prioritas 1: Telegram Bot API langsung ke chat admin.
   const botToken = TELEGRAM_BOT_TOKEN()
   const chatId = TELEGRAM_CHAT_ID()
@@ -191,6 +202,10 @@ export function alertRunGrup(opts: {
 }
 
 async function kirimTelegramGenerate(text: string): Promise<void> {
+  if (DI_DALAM_TEST()) {
+    console.log(`[alert:info] notif generate di dalam test runner dilewati`)
+    return
+  }
   // Hanya instance produksi yang boleh mengirim notifikasi generate —
   // instance dev/staging dengan .env salinan cukup mencatat ke log lokal.
   if (!instanceGenerateProduksi()) {

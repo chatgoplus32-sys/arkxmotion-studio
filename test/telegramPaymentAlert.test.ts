@@ -78,3 +78,56 @@ test('notif generate: format screenshot (tersamar, WIB, footer, tombol web) + ho
   assert.ok(baca('../server/lib/alerts.ts').includes('@ykkkkkoo'), 'footer ajakan @ykkkkkoo ada')
   assert.ok(baca('../server/lib/alerts.ts').includes('Buka Web ARKXMOTION STUDIO'), 'tombol buka web ada')
 })
+
+test('di dalam test runner alertInfo tidak mengirim ke Telegram sama sekali', async () => {
+  // Gerbang deploy di VPS menjalankan npm test dengan .env produksi — tanpa
+  // guard ini, pembayaran simulasi di test membanjiri bot produksi dengan
+  // notifikasi transaksi uji (kasus nyata 18 Des 2026).
+  assert.ok(process.env.NODE_TEST_CONTEXT, 'precondition: memang di dalam test runner')
+  const alerts = await import('../server/lib/alerts.ts')
+  const simpan = {
+    tok: process.env.TELEGRAM_BOT_TOKEN,
+    chat: process.env.TELEGRAM_CHAT_ID,
+    hook: process.env.ALERT_WEBHOOK_URL,
+  }
+  let panggilanTelegram = 0
+  const fetchAsli = globalThis.fetch
+  globalThis.fetch = (async (input: any, init?: any) => {
+    if (String(input).includes('api.telegram.org')) panggilanTelegram++
+    return fetchAsli(input, init)
+  }) as typeof fetch
+  try {
+    process.env.TELEGRAM_BOT_TOKEN = '123456789:AAuji-token-palsu'
+    process.env.TELEGRAM_CHAT_ID = '999999'
+    alerts.alertInfo('💰 Pembayaran Masuk — ARKXMOTION STUDIO', { sumber: 'uji' })
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(panggilanTelegram, 0, 'tidak boleh ada panggilan Telegram dari dalam test runner')
+  } finally {
+    globalThis.fetch = fetchAsli
+    if (simpan.tok === undefined) delete process.env.TELEGRAM_BOT_TOKEN; else process.env.TELEGRAM_BOT_TOKEN = simpan.tok
+    if (simpan.chat === undefined) delete process.env.TELEGRAM_CHAT_ID; else process.env.TELEGRAM_CHAT_ID = simpan.chat
+    if (simpan.hook === undefined) delete process.env.ALERT_WEBHOOK_URL; else process.env.ALERT_WEBHOOK_URL = simpan.hook
+  }
+})
+
+test('mailer di dalam test runner tidak mengirim email sungguhan', async () => {
+  assert.ok(process.env.NODE_TEST_CONTEXT, 'precondition: memang di dalam test runner')
+  const { sendEmail } = await import('../server/mailer.ts')
+  const simpan = {
+    host: process.env.SMTP_HOST,
+    user: process.env.SMTP_USER,
+    pass: process.env.SMTP_PASS,
+  }
+  try {
+    // SMTP terkonfigurasi penuh pun tidak boleh terkirim dari test runner.
+    process.env.SMTP_HOST = 'smtp.example.test'
+    process.env.SMTP_USER = 'uji'
+    process.env.SMTP_PASS = 'uji'
+    const r = await sendEmail({ to: 'siapa@test.dev', subject: 'uji', text: 'isi' })
+    assert.equal(r.sent, false)
+  } finally {
+    if (simpan.host === undefined) delete process.env.SMTP_HOST; else process.env.SMTP_HOST = simpan.host
+    if (simpan.user === undefined) delete process.env.SMTP_USER; else process.env.SMTP_USER = simpan.user
+    if (simpan.pass === undefined) delete process.env.SMTP_PASS; else process.env.SMTP_PASS = simpan.pass
+  }
+})
