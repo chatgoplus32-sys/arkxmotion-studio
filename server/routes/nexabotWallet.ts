@@ -238,39 +238,68 @@ function unlimitedPayload(pkg: PackageRow | undefined) {
 let cacheServerPremium: {
   at: number
   lastTry: number
+  loaded: boolean
   data: { balance: number; active: boolean; until: number | null } | null
-} = { at: 0, lastTry: 0, data: null }
+} = { at: 0, lastTry: 0, loaded: false, data: null }
+
+const SERVER_PREMIUM_CACHE_KEY = 'nexabot_server_premium_cache'
+
+/** Nilai sukses terakhir juga disimpan di app_settings supaya tetap tampil setelah restart/deploy. */
+function muatCachePremiumServer(): void {
+  if (cacheServerPremium.loaded) return
+  cacheServerPremium.loaded = true
+  try {
+    const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(SERVER_PREMIUM_CACHE_KEY) as { value: string } | undefined
+    const j = row?.value ? JSON.parse(row.value) : null
+    if (j && typeof j.balance === 'number') {
+      cacheServerPremium.data = { balance: j.balance, active: j.active !== false, until: typeof j.until === 'number' ? j.until : null }
+      cacheServerPremium.at = Number(j.fetched_at) || 0
+    }
+  } catch { /* cache persisten opsional */ }
+}
+
+function simpanCachePremiumServer(data: { balance: number; active: boolean; until: number | null }): void {
+  try {
+    db.prepare(
+      "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+    ).run(SERVER_PREMIUM_CACHE_KEY, JSON.stringify({ ...data, fetched_at: Date.now() }))
+  } catch { /* cache persisten opsional */ }
+}
 
 export async function serverPremiumUpstream(): Promise<{ balance: number; active: boolean; until: number | null } | null> {
+  muatCachePremiumServer()
   const now = Date.now()
   if (cacheServerPremium.data && now - cacheServerPremium.at < 60_000) return cacheServerPremium.data
-  if (!cacheServerPremium.data && now - cacheServerPremium.lastTry < 15_000) return null
-  if (cacheServerPremium.data && now - cacheServerPremium.lastTry < 15_000) return cacheServerPremium.data
+  if (now - cacheServerPremium.lastTry < 15_000) return cacheServerPremium.data
   cacheServerPremium.lastTry = now
   const key = serverAccounts().find((a) => !!a.apiKey)?.apiKey || null
   if (!key) return cacheServerPremium.data
-  try {
-    const base = (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
-    const res = await fetch(`${base}/api/v1/api/credit`, {
-      headers: { 'x-api-key': key, Accept: 'application/json' },
-      signal: AbortSignal.timeout(6000),
-    })
-    if (res.ok) {
-      const j = await res.json().catch(() => null) as any
-      const p = j?.premium_credit
-      if (p && typeof p.balance === 'number') {
-        const data = { balance: p.balance, active: p.active !== false, until: typeof p.until === 'number' ? p.until : null }
-        cacheServerPremium = { at: Date.now(), lastTry: cacheServerPremium.lastTry, data }
-        return data
+  const base = (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
+  for (let percobaan = 0; percobaan < 2; percobaan++) {
+    try {
+      const res = await fetch(`${base}/api/v1/api/credit`, {
+        headers: { 'x-api-key': key, Accept: 'application/json' },
+        signal: AbortSignal.timeout(10_000),
+      })
+      if (res.ok) {
+        const j = await res.json().catch(() => null) as any
+        const p = j?.premium_credit
+        if (p && typeof p.balance === 'number') {
+          const data = { balance: p.balance, active: p.active !== false, until: typeof p.until === 'number' ? p.until : null }
+          cacheServerPremium = { at: Date.now(), lastTry: cacheServerPremium.lastTry, loaded: true, data }
+          simpanCachePremiumServer(data)
+          return data
+        }
       }
-    }
-  } catch { /* jatuh ke nilai terakhir di bawah */ }
+    } catch { /* coba sekali lagi, lalu jatuh ke nilai terakhir */ }
+    if (percobaan === 0) await new Promise((r) => setTimeout(r, 1000))
+  }
   return cacheServerPremium.data
 }
 
-/** Test helper: kosongkan cache saldo premium server. */
+/** Test helper: kosongkan cache memori saldo premium server (cache persisten tetap, untuk uji muat ulang). */
 export function _resetServerPremiumCacheForTest(): void {
-  cacheServerPremium = { at: 0, lastTry: 0, data: null }
+  cacheServerPremium = { at: 0, lastTry: 0, loaded: false, data: null }
 }
 
 router.get('/balance', authenticateToken, async (req: AuthRequest, res: Response) => {

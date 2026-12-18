@@ -239,9 +239,15 @@ test('saldo premium upstream: nilai sukses terakhir tidak tertimpa kegagalan fet
     upstream = () => new Response('bad gateway', { status: 504 })
     const kedua = await serverPremiumUpstream()
     assert.equal(kedua?.balance, 9.6, 'cache sukses tetap tampil saat upstream gagal')
+
+    // Restart proses: cache memori kosong, nilai persisten tetap tampil.
+    _resetServerPremiumCacheForTest()
+    upstream = () => new Response('bad gateway', { status: 504 })
+    const ketiga = await serverPremiumUpstream()
+    assert.equal(ketiga?.balance, 9.6, 'nilai persisten dimuat ulang setelah cache memori kosong')
   } finally {
     _resetServerPremiumCacheForTest()
-    db.prepare("DELETE FROM app_settings WHERE key = 'nexabot_master_api_key'").run()
+    db.prepare("DELETE FROM app_settings WHERE key IN ('nexabot_master_api_key', 'nexabot_server_premium_cache')").run()
     upstream = () => new Response('{"job_id":"up-w1"}', { status: 200 })
   }
 })
