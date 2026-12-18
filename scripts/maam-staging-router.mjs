@@ -6,10 +6,38 @@
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
+import crypto from 'node:crypto'
 
 const ROOT = process.env.MAAM_STAGING_ROOT || '/opt/arkx-staging'
 const PORT = Number(process.env.MAAM_STAGING_PORT || 8890)
 const HOST = process.env.MAAM_STAGING_HOST || '127.0.0.1'
+
+// Secret token staging: env, atau file <ROOT>/.staging-secret (mode 600) supaya
+// restart PM2 tanpa env tidak membuka akses. Sama dengan MAAM_STAGING_SECRET
+// yang dipakai server aplikasi untuk membuat token. Tanpa secret: fail closed.
+const SECRET = (process.env.MAAM_STAGING_SECRET || (() => {
+  try { return fs.readFileSync(path.join(ROOT, '.staging-secret'), 'utf8') } catch { return '' }
+})()).trim()
+
+/** Token `<expUnix>.<hmac16>` per grup — paritas persis dengan server/lib/maamStaging.ts. */
+function tokenValid(grup, token) {
+  const m = /^(\d{10,})\.([0-9a-f]{32})$/.exec(String(token || ''))
+  if (!SECRET || !m) return false
+  const exp = Number(m[1])
+  if (exp * 1000 <= Date.now()) return false
+  const expected = crypto.createHmac('sha256', SECRET).update(`staging:${grup}:${exp}`).digest('hex').slice(0, 32)
+  const a = Buffer.from(expected)
+  const b = Buffer.from(m[2])
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
+
+function cookieValue(req, name) {
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=')
+    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim()
+  }
+  return ''
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
@@ -48,6 +76,27 @@ const server = http.createServer(async (req, res) => {
     }
     const grup = bagian[1].replace(/[^0-9]/g, '')
     if (!grup) { res.writeHead(400); return res.end('invalid group') }
+
+    // Token per grup: cookie HttpOnly (dipasang endpoint /api/maam/groups/:id/
+    // staging) atau ?t= sekali pakai yang langsung dijadikan cookie agar aset
+    // halaman (css/js/gambar) tetap terotorisasi. Fail closed tanpa secret.
+    if (!SECRET) {
+      res.writeHead(503, { 'content-type': 'text/plain' })
+      return res.end('staging belum dikonfigurasi')
+    }
+    const cookieName = `arkx_staging_${grup}`
+    const tQuery = url.searchParams.get('t') || ''
+    if (tQuery && tokenValid(grup, tQuery)) {
+      const exp = Number(tQuery.split('.')[0])
+      const maxAge = Math.max(0, exp - Math.floor(Date.now() / 1000))
+      const secure = url.protocol === 'https:' || String(req.headers['x-forwarded-proto'] || '').includes('https')
+      res.setHeader('Set-Cookie',
+        `${cookieName}=${tQuery}; Path=/staging/${grup}/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`)
+    } else if (!tokenValid(grup, cookieValue(req, cookieName))) {
+      res.writeHead(403, { 'content-type': 'text/plain', 'cache-control': 'no-store' })
+      return res.end('akses staging ditolak')
+    }
+
     const folder = path.join(ROOT, grup)
     if (!fs.existsSync(folder)) { res.writeHead(404); return res.end('project belum tersedia') }
 
@@ -91,7 +140,7 @@ const server = http.createServer(async (req, res) => {
         `<body><h1>Hasil proyek · Grup ${grup}</h1><p><small>Artifact otomatis dari 7 AI employees. Klik file untuk melihat isinya.</small></p>` +
         semua.map((f) => `<div class="box"><a href="/staging/${grup}/${encodeURIComponent(f)}">${f}</a></div>`).join('') +
         `</body></html>`
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' })
       return res.end(isi)
     }
     if (!dalamFolder(folder, file)) {
@@ -102,7 +151,8 @@ const server = http.createServer(async (req, res) => {
       'content-type': MIME[ext] || 'application/octet-stream',
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
-      'referrer-policy': 'strict-origin-when-cross-origin',
+      // no-referrer: URL ber-token tidak boleh bocor lewat Referer ke situs luar.
+      'referrer-policy': 'no-referrer',
       'content-security-policy': "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; img-src 'self' data: https:; connect-src 'self' https:",
     })
     fs.createReadStream(file).pipe(res)

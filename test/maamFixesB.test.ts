@@ -12,6 +12,7 @@ const DB_PATH = path.join(os.tmpdir(), `arkxmotion-maam-fixesB-${process.pid}-${
 process.env.ARKXMOTION_DB_PATH = DB_PATH
 process.env.JWT_SECRET = 'test-maam-fixesB'
 process.env.MAAM_ENABLED = '1'
+process.env.MAAM_STAGING_SECRET = 'test-staging-secret'
 
 const db = (await import('../server/db.js')).default
 const { ensureMaamTables } = await import('../server/lib/maamDb.js')
@@ -97,6 +98,25 @@ test('SSE stream rejects foreign user and closes unknown run', async () => {
   void subscribeRun
   void startGroupRun
   void resolveMaamApproval
+})
+
+test('endpoint staging grup: cookie HttpOnly + redirect; grup orang lain 404', async () => {
+  const token = jwt.sign({ id: 1, email: 'fixb1@test.local', role: 'user' }, 'test-maam-fixesB')
+  const other = jwt.sign({ id: 2, email: 'fixb2@test.local', role: 'user' }, 'test-maam-fixesB')
+  const a = await createMaamAccount(1, { provider: 'hark', alias: 'S' })
+  const g = await createMaamGroup(1, { name: 'GStaging', memberAccountIds: [a.id] })
+  const res = await fetch(`${base}/api/maam/groups/${g.id}/staging`, {
+    headers: { Authorization: `Bearer ${token}` },
+    redirect: 'manual',
+  })
+  assert.equal(res.status, 302)
+  assert.equal(res.headers.get('location'), `/staging/${g.id}/`)
+  const sc = res.headers.get('set-cookie') || ''
+  assert.match(sc, new RegExp(`arkx_staging_${g.id}=`), 'cookie token per grup dipasang')
+  assert.match(sc, /HttpOnly/)
+  assert.match(sc, /SameSite=Lax/)
+  const foreign = await fetch(`${base}/api/maam/groups/${g.id}/staging`, { headers: { Authorization: `Bearer ${other}` } })
+  assert.equal(foreign.status, 404, 'grup orang lain tidak boleh memberi token')
 })
 
 test('hark/cue OAuth callback does not store raw code as token', async () => {

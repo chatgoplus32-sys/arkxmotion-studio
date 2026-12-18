@@ -1085,7 +1085,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
               <Monitor className="h-4 w-4 shrink-0 text-primary" />
               <span className="min-w-0 flex-1 truncate text-xs font-semibold">Web proyek tim</span>
               <a
-                href={`/staging/${groupId}/`}
+                href={`/api/maam/groups/${groupId}/staging`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary/40 px-2.5 text-[11px] font-semibold text-primary transition hover:bg-primary/10"
@@ -1113,7 +1113,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
             {(webPreview || roomTab === 'web') && (
               <iframe
                 key={`${groupId}-${webRefresh}`}
-                src={`/staging/${groupId}/?v=${webRefresh}`}
+                src={`/api/maam/groups/${groupId}/staging?v=${webRefresh}`}
                 title="Pratinjau web proyek tim"
                 className={`${roomTab === 'web' ? 'h-[28rem]' : 'h-72'} w-full border-0 bg-background`}
                 sandbox="allow-same-origin allow-scripts allow-forms allow-popups"

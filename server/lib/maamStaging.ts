@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
 import db from '../db.js'
 
@@ -14,8 +15,41 @@ const REPO_DIR = (process.env.MAAM_REPO_DIR || '/opt/arkxmotion-ai-projects').tr
 const ROOT = (process.env.MAAM_STAGING_ROOT || '/opt/arkx-staging').trim()
 const PORT = (process.env.MAAM_STAGING_PORT || '8890').trim()
 
+// ─── Token akses staging per grup ──────────────────────────────────────────
+// URL /staging/<grup>/ sebelumnya publik dan ID grup berurutan, jadi siapa pun
+// bisa menebak dan melihat artefak grup lain. Token diturunkan HMAC dari
+// secret server (tidak disimpan di DB, tidak pernah dikirim selain di URL
+// berumur pendek / cookie HttpOnly). Router staging (scripts/
+// maam-staging-router.mjs) menghitung token yang sama dari secret yang sama.
+const TOKEN_TTL_MS = 24 * 60 * 60 * 1000
+
+function stagingSecret(): string {
+  return (process.env.MAAM_STAGING_SECRET || '').trim()
+}
+
+/** Token `<expUnix>.<hmac16>`; string kosong bila secret belum dikonfigurasi. */
+export function stagingToken(groupId: number, now = Date.now()): string {
+  const secret = stagingSecret()
+  if (!secret) return ''
+  const exp = Math.floor((now + TOKEN_TTL_MS) / 1000)
+  const sig = crypto.createHmac('sha256', secret).update(`staging:${groupId}:${exp}`).digest('hex').slice(0, 32)
+  return `${exp}.${sig}`
+}
+
+/** Validasi token (paritas persis dengan router staging). */
+export function stagingTokenValid(groupId: number, token: string, now = Date.now()): boolean {
+  const secret = stagingSecret()
+  const m = /^(\d{10,})\.([0-9a-f]{32})$/.exec(String(token || ''))
+  if (!secret || !m) return false
+  const exp = Number(m[1])
+  if (exp * 1000 <= now) return false
+  const expected = crypto.createHmac('sha256', secret).update(`staging:${groupId}:${exp}`).digest('hex').slice(0, 32)
+  return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(m[2]))
+}
+
 export function stagingUrl(groupId: number): string {
-  return `https://arkxmotion-studio.win/staging/${groupId}/`
+  const t = stagingToken(groupId)
+  return `https://arkxmotion-studio.win/staging/${groupId}/${t ? `?t=${t}` : ''}`
 }
 
 interface RunningApp { port: number; proc: ReturnType<typeof spawn> }

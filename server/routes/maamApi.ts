@@ -80,6 +80,7 @@ import {
   testVpnProfile,
 } from '../lib/maamVpn.js'
 import { maamEnabled } from '../lib/maamConfig.js'
+import { stagingToken } from '../lib/maamStaging.js'
 import { UploadError } from '../lib/uploadGuards.js'
 import db from '../db.js'
 
@@ -403,6 +404,29 @@ router.post('/groups', async (req: AuthRequest, res: Response) => {
       autoChainApproval: req.body?.autoChainApproval !== undefined ? !!req.body.autoChainApproval : undefined,
     })
     res.status(201).json(group)
+  } catch (e) { fail(res, e) }
+})
+
+// ── Akses web staging grup ────────────────────────────────────────────────
+// URL /staging/<grup>/ kini butuh token per grup (HMAC dari MAAM_STAGING_SECRET).
+// Endpoint ber-auth ini memasang cookie HttpOnly untuk path staging grup lalu
+// mengalihkan ke halaman aslinya — link & iframe tidak lagi bisa ditebak.
+router.get('/groups/:id/staging', (req: AuthRequest, res: Response) => {
+  try {
+    const groupId = Number(req.params.id)
+    const milik = db.prepare('SELECT 1 FROM maam_groups WHERE id = ? AND user_id = ?').get(groupId, userId(req))
+    if (!milik) return res.status(404).json({ error: 'Not found' })
+    const token = stagingToken(groupId)
+    if (!token) return res.status(503).json({ error: 'Staging belum dikonfigurasi di server' })
+    const https = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https' || req.secure
+    res.cookie(`arkx_staging_${groupId}`, token, {
+      httpOnly: true,
+      secure: https,
+      sameSite: 'lax',
+      path: `/staging/${groupId}/`,
+      maxAge: 24 * 60 * 60 * 1000,
+    })
+    res.redirect(302, `/staging/${groupId}/`)
   } catch (e) { fail(res, e) }
 })
 
