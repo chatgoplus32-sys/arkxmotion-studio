@@ -37,7 +37,6 @@ import {
   setLicenseGuardEnabled,
 } from '../lib/license.js'
 import {
-  createSidecarPayment,
   getPaygatemeStaticQris,
   getSidecarPayment,
   isPaygatemeEnabledSetting,
@@ -47,7 +46,8 @@ import {
   setPaygatemeEnabled,
   setPaygatemeStaticQris,
 } from '../lib/paygateme.js'
-import { staticToDynamicQris, validateStaticQris } from '../lib/paygatemeQris.js'
+import { validateStaticQris } from '../lib/paygatemeQris.js'
+import { qrisgateReady } from '../lib/qrisgate.js'
 
 const router = Router()
 
@@ -216,85 +216,34 @@ async function createLicensePaymentForUser(user: LicenseUserLite, requestedRaw: 
     const amount = getLicenseFee()
     const proofNote = String(proofNoteRaw || '').slice(0, 500)
 
-    // Pemilihan channel: body.channel eksplisit menang; tanpa pilihan,
-    // channel merchant PayGateMe (sidecar/native) dipakai begitu owner
-    // mengaktifkannya, kalau tidak lisensi tetap bisa dibayar lewat
-    // PayGateMe gateway utama (nilai channel internal legacy 'VELIANPAY' —
-    // VelianPay-nya sendiri sudah mati, checkout-nya murni PayGateMe).
-    // Channel eksplisit yang belum terkonfigurasi ditolak terang-terangan —
-    // tidak pernah diam-diam membelokkan pembayaran ke rel lain.
+    // QRISGate-only (keputusan owner): SEMUA pembayaran lisensi lewat gateway
+    // utama (QRISGate bila terkonfigurasi; nilai channel internal legacy
+    // 'VELIANPAY'). Channel merchant sidecar/native tidak lagi dipilih untuk
+    // pembayaran baru — callback/poller merchant lama tetap menangani baris
+    // PAYGATEME yang sudah terlanjur dibuat sebelum perubahan ini.
     const requested = String(requestedRaw || '').trim().toLowerCase()
-    const pgm = paygatemeAvailability()
-    let channel: 'VELIANPAY' | 'PAYGATEME'
-    if (requested === 'paygateme') {
-      if (!pgm.available) {
-        return { kind: 'error', status: 400, error: 'PayGateMe belum dikonfigurasi (aktifkan di Admin → Lisensi Member Baru / jalankan sidecar).' }
-      }
-      channel = 'PAYGATEME'
-    } else if (requested === 'velianpay' || requested === 'gateway') {
-      channel = 'VELIANPAY'
-    } else if (requested === '') {
-      channel = pgm.available ? 'PAYGATEME' : 'VELIANPAY'
-    } else {
+    if (!['', 'velianpay', 'gateway', 'paygateme'].includes(requested)) {
       return { kind: 'error', status: 400, error: 'Channel pembayaran tidak dikenal' }
     }
+    const channel = 'VELIANPAY' as const
 
-    let velianpay: Awaited<ReturnType<typeof createVelianpayPayment>> = null
-    let refId: number
-
-    if (channel === 'PAYGATEME' && pgm.mode === 'sidecar') {
-      // Sidecar yang mengalokasikan nominal unik + membuat QR (library
-      // PayGateMe), server ini hanya mencatat baris dengan reference stabil.
-      const inserted = db.prepare(
-        "INSERT INTO license_payments (user_id, transaction_type, channel, amount, status, proof_note) VALUES (?, 'LICENSE_PAYMENT', 'PAYGATEME', ?, 'pending', ?)",
-      ).run(user.id, amount, proofNote)
-      refId = Number(inserted.lastInsertRowid)
-      const reference = `license_payments:${refId}`
-      try {
-        const created = await createSidecarPayment(reference, amount)
-        db.prepare(
-          "UPDATE license_payments SET amount_total = ?, unique_code = ?, pay_ref = ?, gateway_ref = ?, qris_payload = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-        ).run(created.uniqueAmount, Math.max(0, created.uniqueAmount - amount), created.id, reference, created.qrString, refId)
-      } catch (e: any) {
-        db.prepare("UPDATE license_payments SET status = 'rejected', admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-          .run(`Sidecar PayGateMe tidak tersedia: ${String(e?.message || e).slice(0, 300)}`, refId)
-        console.error('License PayGateMe sidecar create error:', e)
-        return { kind: 'error', status: 502, error: 'Layanan QRIS PayGateMe sedang tidak tersedia. Coba lagi sebentar atau hubungi admin.' }
-      }
-    } else if (channel === 'PAYGATEME') {
-      // Native: QR dinamis dibuat lokal (port paket qris PayGateMe) dari QRIS
-      // statis merchant owner; settlement dicocokkan pencocok nominal existing.
-      let payload: string
-      try {
-        const { unique_code, amount_total } = nextUniqueCode(amount)
-        payload = staticToDynamicQris(getPaygatemeStaticQris(), amount_total)
-        const inserted = db.prepare(
-          "INSERT INTO license_payments (user_id, transaction_type, channel, qris_payload, amount, unique_code, amount_total, status, proof_note) VALUES (?, 'LICENSE_PAYMENT', 'PAYGATEME', ?, ?, ?, ?, 'pending', ?)",
-        ).run(user.id, payload, amount, unique_code, amount_total, proofNote)
-        refId = Number(inserted.lastInsertRowid)
-      } catch (e: any) {
-        console.error('License PayGateMe native QR error:', e)
-        return { kind: 'error', status: 500, error: 'QRIS PayGateMe belum bisa dibuat — periksa konfigurasi QRIS statis di Admin → Lisensi Member Baru.' }
-      }
-    } else {
-      const { unique_code, amount_total } = nextUniqueCode(amount)
-      const inserted = db.prepare(
-        "INSERT INTO license_payments (user_id, transaction_type, channel, amount, unique_code, amount_total, status, proof_note) VALUES (?, 'LICENSE_PAYMENT', 'VELIANPAY', ?, ?, ?, 'pending', ?)",
-      ).run(user.id, amount, unique_code, amount_total, proofNote)
-      refId = Number(inserted.lastInsertRowid)
-      velianpay = await createVelianpayPayment({
-        refTable: 'license_payments',
-        refId,
-        userId: user.id,
-        baseAmount: amount,
-        description: `Lisensi Bulanan — ${user.email}`,
-      })
-    }
+    const { unique_code, amount_total } = nextUniqueCode(amount)
+    const inserted = db.prepare(
+      "INSERT INTO license_payments (user_id, transaction_type, channel, amount, unique_code, amount_total, status, proof_note) VALUES (?, 'LICENSE_PAYMENT', 'VELIANPAY', ?, ?, ?, 'pending', ?)",
+    ).run(user.id, amount, unique_code, amount_total, proofNote)
+    const refId = Number(inserted.lastInsertRowid)
+    const velianpay = await createVelianpayPayment({
+      refTable: 'license_payments',
+      refId,
+      userId: user.id,
+      baseAmount: amount,
+      description: `Lisensi Bulanan — ${user.email}`,
+    })
     const payment = db.prepare('SELECT * FROM license_payments WHERE id = ?').get(refId) as LicensePaymentRow
 
     db.prepare("INSERT INTO notifications (title, message, type, target) VALUES (?, ?, 'warning', 'admins')").run(
       'Pengajuan Lisensi Bulanan',
-      `${user.name} (${user.email}) mengajukan pembayaran lisensi ${formatRp(amount)} via ${channel === 'PAYGATEME' ? 'PayGateMe merchant' : 'PayGateMe gateway'} — teraktivasi otomatis begitu lunas terdeteksi.`,
+      `${user.name} (${user.email}) mengajukan pembayaran lisensi ${formatRp(amount)} via ${qrisgateReady() ? 'QRISGate' : 'payment gateway'} — teraktivasi otomatis begitu lunas terdeteksi.`,
     )
 
     return { kind: 'created', channel, velianpay, payment }

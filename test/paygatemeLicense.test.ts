@@ -107,13 +107,14 @@ test('payload rusak (checksum) ditolak, nominal tidak positif ditolak, truncated
 seedUser(920001)
 classifyNewUser(920001)
 
-test('default: PayGateMe tidak tersedia dan permintaan eksplisit ditolak 400', async () => {
+test('default QRISGate-only: merchant tidak tersedia dan permintaan eksplisit tetap dibuatkan via gateway', async () => {
   const st = await call('/api/license/status', { token: tokenFor(920001) })
   assert.equal(st.status, 200)
   assert.equal(st.json.paygateme?.available, false)
   const pay = await call('/api/license/payment', { method: 'POST', token: tokenFor(920001), body: { channel: 'paygateme' } })
-  assert.equal(pay.status, 400)
-  assert.match(String(pay.json.error), /belum dikonfigurasi/)
+  assert.equal(pay.status, 201, JSON.stringify(pay.json))
+  assert.equal(pay.json.channel, 'VELIANPAY', 'permintaan merchant dialihkan ke gateway utama')
+  assert.equal(pay.json.payment.channel, 'VELIANPAY')
 })
 
 // ── Admin mengonfigurasi (validasi checksum di server) ─────────────────────
@@ -140,27 +141,28 @@ test('admin: QRIS statis rusak ditolak 400; yang valid tersimpan; enable -> mode
 
 // ── Mode native: pembuatan + callback ───────────────────────────────────────
 
-test('native: pembayaran PayGateMe membuat QR dinamis berkode unik, tanpa baris VelianPay', async () => {
-  const pay = await call('/api/license/payment', { method: 'POST', token: tokenFor(920001), body: { channel: 'paygateme' } })
+test('QRISGate-only: pembuatan pembayaran selalu channel gateway (merchant tidak lagi dipilih)', async () => {
+  seedUser(920006)
+  classifyNewUser(920006)
+  const pay = await call('/api/license/payment', { method: 'POST', token: tokenFor(920006), body: { channel: 'paygateme' } })
   assert.equal(pay.status, 201, JSON.stringify(pay.json))
-  assert.equal(pay.json.channel, 'PAYGATEME')
-  assert.equal(pay.json.payment.channel, 'PAYGATEME')
-  const payload = String(pay.json.payment.qrisPayload || '')
-  assert.ok(payload.length > 0, 'payload QR dinamis tersedia')
-  assert.equal(isValidQrisChecksum(payload), true)
-  const m = parseEmv(payload)
-  assert.equal(Number(m['54']), pay.json.payment.amountTotal, 'nominal QR = amount_total baris')
-  assert.equal(m['01'], '12')
-
-  const velian = db.prepare("SELECT COUNT(*) AS n FROM velianpay_payment WHERE ref_table = 'license_payments' AND ref_id = ?").get(pay.json.payment.id) as any
-  assert.equal(velian.n, 0, 'channel PayGateMe tidak boleh membuat checkout VelianPay')
-  ;(globalThis as any).__pgmNativePaymentId = pay.json.payment.id
-  ;(globalThis as any).__pgmNativeAmountTotal = pay.json.payment.amountTotal
+  assert.equal(pay.json.channel, 'VELIANPAY')
+  assert.equal(pay.json.payment.channel, 'VELIANPAY')
+  assert.ok(!pay.json.payment.qrisPayload, 'payload QR merchant lokal tidak lagi dibuat')
+  assert.ok(pay.json.payment.amountTotal > pay.json.payment.amount, 'nominal unik tercipta di baris pengajuan')
 })
 
-test('callback: secret salah 401, nominal salah 400 (tetap pending), benar -> lisensi aktif', async () => {
-  const id = (globalThis as any).__pgmNativePaymentId as number
-  const total = (globalThis as any).__pgmNativeAmountTotal as number
+test('callback legacy: baris PAYGATEME lama tetap bisa dilunasi callback merchant', async () => {
+  // Baris merchant yang terlanjur dibuat SEBELUM keputusan QRISGate-only:
+  // callback-nya tetap harus bekerja supaya pembayaran yang sudah terlanjur
+  // jalan tidak yatim.
+  seedUser(920007)
+  classifyNewUser(920007)
+  const ins = db.prepare(
+    "INSERT INTO license_payments (user_id, channel, amount, unique_code, amount_total, qris_payload, status) VALUES (920007, 'PAYGATEME', 75000, 137, 75137, 'legacy-payload', 'pending')",
+  ).run()
+  const id = Number(ins.lastInsertRowid)
+  const total = 75137
 
   const noSecret = await call('/api/license/paygateme/callback', { method: 'POST', body: { reference: `license_payments:${id}`, uniqueAmount: total } })
   assert.equal(noSecret.status, 401)
@@ -168,30 +170,26 @@ test('callback: secret salah 401, nominal salah 400 (tetap pending), benar -> li
   assert.equal(wrongSecret.status, 401)
   const wrongAmount = await call('/api/license/paygateme/callback', { method: 'POST', secret: 'pgm-test-secret', body: { reference: `license_payments:${id}`, uniqueAmount: total + 999 } })
   assert.equal(wrongAmount.status, 400)
-  assert.equal(getLicenseState(920001).isActive, false, 'nominal salah tidak boleh mengaktifkan')
+  assert.equal(getLicenseState(920007).isActive, false, 'nominal salah tidak boleh mengaktifkan')
 
   const ok = await call('/api/license/paygateme/callback', { method: 'POST', secret: 'pgm-test-secret', body: { reference: `license_payments:${id}`, uniqueAmount: total } })
   assert.equal(ok.status, 200, JSON.stringify(ok.json))
-  assert.equal(getLicenseState(920001).isActive, true)
-  assert.equal(getLicenseState(920001).status, 'ACTIVE')
+  assert.equal(getLicenseState(920007).isActive, true)
+  assert.equal(getLicenseState(920007).status, 'ACTIVE')
 })
 
 // ── Mode sidecar (creator) + rekonsiliasi status ────────────────────────────
 
-test('sidecar: pembuatan diteruskan ke sidecar PayGateMe; callback mengaktifkan', async () => {
-  // Stub sidecar persis kontrak services/paygateme-sidecar.
+test('sidecar tidak lagi dipilih: pembuatan selalu gateway, stub sidecar tidak dipanggil', async () => {
+  // QRISGate-only: meski PAYGATEME_SIDECAR_URL terisi, pembuatan pembayaran
+  // lisensi baru selalu lewat gateway utama — sidecar tidak ditembak.
+  let panggilanSidecar = 0
   const sidecar = express()
   sidecar.use(express.json())
-  sidecar.post('/payments', (req, res) => {
-    assert.equal(req.headers['x-paygateme-secret'], 'pgm-test-secret')
-    const { amount } = req.body as any
-    res.status(201).json({
-      id: 'pgm-sidecar-1', reference: (req.body as any).reference,
-      baseAmount: amount, uniqueAmount: amount + 77,
-      qrString: 'stub-dynamic-payload', status: 'pending',
-    })
+  sidecar.use((_req, res) => {
+    panggilanSidecar++
+    res.status(500).json({ error: 'tidak boleh dipanggil' })
   })
-  sidecar.get('/payments/:id', (_req, res) => res.json({ id: 'pgm-sidecar-1', status: 'paid' }))
   const sidecarServer = sidecar.listen(0, '127.0.0.1')
   await new Promise<void>((resolve) => sidecarServer.once('listening', () => resolve()))
   process.env.PAYGATEME_SIDECAR_URL = `http://127.0.0.1:${(sidecarServer.address() as any).port}`
@@ -201,33 +199,24 @@ test('sidecar: pembuatan diteruskan ke sidecar PayGateMe; callback mengaktifkan'
     classifyNewUser(920003)
     const pay = await call('/api/license/payment', { method: 'POST', token: tokenFor(920003), body: { channel: 'paygateme' } })
     assert.equal(pay.status, 201, JSON.stringify(pay.json))
-    assert.equal(pay.json.payment.amountTotal, 75077)
-    assert.equal(pay.json.payment.qrisPayload, 'stub-dynamic-payload')
-    const row = db.prepare('SELECT channel, pay_ref, gateway_ref FROM license_payments WHERE id = ?').get(pay.json.payment.id) as any
-    assert.equal(row.channel, 'PAYGATEME')
-    assert.equal(row.pay_ref, 'pgm-sidecar-1')
-    assert.equal(row.gateway_ref, `license_payments:${pay.json.payment.id}`)
-
-    const cb = await call('/api/license/paygateme/callback', {
-      method: 'POST', secret: 'pgm-test-secret',
-      body: { reference: `license_payments:${pay.json.payment.id}`, paymentId: 'pgm-sidecar-1', uniqueAmount: 75077 },
-    })
-    assert.equal(cb.status, 200)
-    assert.equal(getLicenseState(920003).isActive, true)
+    assert.equal(pay.json.channel, 'VELIANPAY')
+    assert.equal(pay.json.payment.channel, 'VELIANPAY')
+    assert.equal(panggilanSidecar, 0, 'sidecar merchant tidak boleh ditembak lagi')
   } finally {
     sidecarServer.close()
     ;(sidecarServer as any).closeAllConnections?.()
-    delete process.env.PAYGATEME_SIDECAR_URL
+    process.env.PAYGATEME_SIDECAR_URL = ''
   }
 })
 
-test('channel tak ditentukan mengikuti PayGateMe aktif; dimatikan -> VelianPay existing', async () => {
-  // Masih native+enabled dari test admin di atas, tanpa sidecar.
+test('channel tak ditentukan selalu gateway, apa pun status merchant', async () => {
+  // Merchant native+enabled dari test admin di atas tidak mengubah pilihan:
+  // QRISGate-only membuat default selalu channel gateway.
   seedUser(920004)
   classifyNewUser(920004)
   const asPgm = await call('/api/license/payment', { method: 'POST', token: tokenFor(920004), body: {} })
   assert.equal(asPgm.status, 201)
-  assert.equal(asPgm.json.channel, 'PAYGATEME', 'default lisensi = PayGateMe bila terkonfigurasi')
+  assert.equal(asPgm.json.channel, 'VELIANPAY', 'default lisensi selalu gateway (QRISGate-only)')
 
   const off = await call('/api/license/admin/settings', {
     method: 'POST', token: tokenFor(920002, 'admin'), body: { paygatemeEnabled: false },

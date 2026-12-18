@@ -113,27 +113,21 @@ test('member baru: fee join lama ditutup, lisensi jadi satu-satunya jalan join',
   assert.equal(login.json.user?.plan, 'pro')
 })
 
-test('member baru via PayGateMe native: QR dinamis -> callback -> akun aktif', async () => {
-  setPaygatemeStaticQris(buildEmv({
-    '00': '01', '01': '11', '26': '0012BR.COM.GOPAY00111111111111111111',
-    '52': '5912', '53': '360', '58': 'ID', '59': 'MERCHANT', '60': 'Bandung', '61': '40123',
-  }))
-  setPaygatemeEnabled(true)
-
+test('member baru via gateway QRISGate-only: pengajuan selalu channel gateway -> lunas -> akun aktif', async () => {
+  // QRISGate-only (keputusan owner): permintaan channel merchant sekalipun
+  // diarahkan ke gateway utama — tidak ada lagi pembuatan QR merchant lokal.
   await register('baru2@test.dev')
   const u2 = userByEmail('baru2@test.dev')
 
   // Halaman cek status memakai jalur email (tanpa token).
   const pay = await call('/api/license/payment-by-token', { email: 'baru2@test.dev', channel: 'paygateme' })
   assert.equal(pay.status, 201, JSON.stringify(pay.json))
-  assert.equal(pay.json.channel, 'PAYGATEME')
-  const m = parseEmv(pay.json.payment.qrisPayload)
-  assert.equal(Number(m['54']), pay.json.payment.amountTotal)
+  assert.equal(pay.json.channel, 'VELIANPAY', 'channel merchant tidak lagi dipilih untuk pembayaran baru')
+  assert.equal(pay.json.payment.channel, 'VELIANPAY')
+  assert.ok(pay.json.payment.amountTotal > pay.json.payment.amount, 'nominal unik tercipta di baris pengajuan')
 
-  const cb = await call('/api/license/paygateme/callback',
-    { reference: `license_payments:${pay.json.payment.id}`, uniqueAmount: pay.json.payment.amountTotal },
-    { 'x-paygateme-secret': 'pgm-join-test-secret' })
-  assert.equal(cb.status, 200, JSON.stringify(cb.json))
+  const matched = matchIncomingAmount(pay.json.payment.amountTotal, { source: 'email', from: 'bank@test.dev', subject: 'QRIS masuk' })
+  assert.equal(matched.action, 'auto_activated')
 
   const after2 = userByEmail('baru2@test.dev')
   assert.equal(after2.approved, 1)
