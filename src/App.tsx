@@ -149,6 +149,7 @@ const SmlTopupPage = lazyWithRetry(() => import('@/pages/SmlTopup'))
 const MullerTopupPage = lazyWithRetry(() => import('@/pages/MullerTopup'))
 const UniverseAiTopupPage = lazyWithRetry(() => import('@/pages/UniverseAiTopup'))
 const ArkxMusicPage = lazyWithRetry(() => import('@/pages/ArkxMusic'))
+const MullerFacelessMotionPage = lazyWithRetry(() => import('@/pages/MullerFacelessMotion'))
 const PortalPage = lazyWithRetry(() => import('@/pages/Portal'))
 const PortalDocsPage = lazyWithRetry(() => import('@/pages/PortalDocs'))
 const PortalDashboardPage = lazyWithRetry(() => import('@/pages/PortalDashboard'))
@@ -445,6 +446,8 @@ export default function App() {
                         <Route path="/tools/gemini-keys" element={<GeminiKeysPage />} />
                         <Route path="/generate/sml" element={<SmlStudioPage />} />
                         <Route path="/generate/muller" element={<Navigate to="/generate/image-to-video" replace />} />
+                        <Route path="/generate/faceless" element={<MullerFacelessMotionPage service="faceless" />} />
+                        <Route path="/generate/motion-grafis" element={<MullerFacelessMotionPage service="motion" />} />
                         <Route path="/generate/lip-sync" element={<LipSyncPage />} />
                         <Route path="/tools/riset-tiktok" element={<RisetTiktokPage />} />
                         <Route path="/generate/multi-agent" element={<ProRoute><MultiAgentPage /></ProRoute>} />

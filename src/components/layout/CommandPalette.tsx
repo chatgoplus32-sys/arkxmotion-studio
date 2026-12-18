@@ -66,6 +66,8 @@ const COMMANDS: CmdItem[] = [
   { id: 'sml-studio', label: 'ARKX SML', keywords: ['sml','wan','seedance','foto','video','audio','referensi'], route: '/generate/sml', icon: Clapperboard, group: 'Generate' },
   { id: 'lip-sync', label: 'Lip Sync (ARKX Muller)', keywords: ['lipsync','lip sync','bibir','bicara','audio','muller','wajah'], route: '/generate/lip-sync', icon: Clapperboard, group: 'Generate' },
   { id: 'riset-tiktok', label: 'Riset TikTok Shop (ARKX Muller)', keywords: ['riset','tiktok','tiktok shop','produk laris','kreator','kalodata','affiliate','muller'], route: '/tools/riset-tiktok', icon: Clapperboard, group: 'Generate' },
+  { id: 'faceless', label: 'Video Faceless (ARKX Muller)', keywords: ['faceless','narasi','naskah','tema','muller','motivasi','fakta'], route: '/generate/faceless', icon: Clapperboard, group: 'Generate' },
+  { id: 'motion-grafis', label: 'Motion Grafis (ARKX Muller)', keywords: ['motion grafis','animasi','tulisan','grafik','naskah','tema','muller','edukasi'], route: '/generate/motion-grafis', icon: Clapperboard, group: 'Generate' },
   { id: 'topup-createpulse', label: 'Top Up CreatePulse', keywords: ['topup','createpulse','saldo'], route: '/topup/createpulse', icon: Wallet, group: 'Top Up' },
   { id: 'topup-sml', label: 'Top Up ARKX SML', keywords: ['topup','sml','saldo','token'], route: '/topup/sml', icon: Wallet, group: 'Top Up' },
   { id: 'topup-muller', label: 'Top Up ARKX Muller', keywords: ['topup','muller','saldo','kredit'], route: '/topup/muller', icon: Wallet, group: 'Top Up' },

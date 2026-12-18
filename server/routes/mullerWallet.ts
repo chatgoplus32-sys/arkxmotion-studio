@@ -12,6 +12,7 @@ import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
 import { canClientRefund } from '../lib/refundGuard.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
+import { ambilScriptMuller, layananScriptMuller, lepasTiketScriptMuller, tandaiScriptMuller } from '../lib/mullerScripts.js'
 
 const router = Router()
 
@@ -95,12 +96,43 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
     if (!model) return res.status(400).json({ error: 'Model ARKX Muller wajib diisi' })
     const units = 1
     const riset = req.body?.research === true
+    // Video Faceless / Motion Grafis: potongan terikat draft naskah. Harga
+    // diambil dari price draft yang dicatat relay saat naskah ditulis —
+    // BUKAN angka dari klien — dan tiketnya hanya bisa dipakai approve
+    // draft itu (dicek relay). Model diisi server, bukan klien.
+    const scriptService = layananScriptMuller(req.body?.script_service)
+    const scriptId = String(req.body?.script_id || '').trim()
+    const script = scriptService && scriptId ? ambilScriptMuller(scriptService, scriptId) : undefined
+    if (req.body?.script_service !== undefined || req.body?.script_id !== undefined) {
+      if (!scriptService || !script || script.user_id !== walletUserId) {
+        return res.status(404).json({ error: 'Naskah tidak ditemukan' })
+      }
+      if (['processing', 'completed'].includes(script.status)) {
+        return res.status(409).json({ error: 'Naskah ini sudah disetujui' })
+      }
+      if (script.price <= 0) {
+        return res.status(400).json({ error: 'Harga naskah belum terbaca dari Muller — buat naskah ulang' })
+      }
+      if (script.usage_id != null) {
+        // Idempoten: deduct ulang draft yang sama (mis. jaringan putus)
+        // mengembalikan tiket yang sama, tidak memotong dua kali.
+        const lama = db.prepare("SELECT id, cost FROM muller_usage WHERE id = ? AND user_id = ? AND status = 'used'")
+          .get(script.usage_id, walletUserId) as { id: number; cost: number } | undefined
+        if (lama && lama.cost === script.price) {
+          return res.json({ balance: ensureBalance(walletUserId), deducted: lama.cost, usage_id: lama.id, admin: isAdminUser(userId), estimate: false, label: '' })
+        }
+        if (lama) return res.status(409).json({ error: 'Harga naskah berubah sesudah saldo dipotong — hubungi admin' })
+        tandaiScriptMuller(scriptService, scriptId, { usageId: null })
+      }
+    }
     // Admin memakai akun server tanpa potongan (sama seperti provider lain).
     const admin = isAdminUser(userId)
     let cost = 0
     let estimate = false
     let labelHarga = ''
-    if (!admin && riset) {
+    if (!admin && script) {
+      cost = script.price
+    } else if (!admin && riset) {
       // Riset TikTok Shop: 300 Kredit per ambil data (video bisa >1 ambil —
       // halaman mengirim kelipatan 300 dari field cost jawaban upstream).
       const amt = Number(req.body?.amount)
@@ -133,7 +165,10 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
     }
     const insert = db.prepare(
       'INSERT INTO muller_usage (user_id, model, cost, units, batch_id, status) VALUES (?, ?, ?, ?, ?, ?)',
-    ).run(walletUserId, model, cost, units, String(req.body?.batch_id || ''), 'used')
+    ).run(walletUserId, scriptService ? `muller-${scriptService}` : model, cost, units, String(req.body?.batch_id || ''), 'used')
+    if (scriptService && scriptId) {
+      tandaiScriptMuller(scriptService, scriptId, { usageId: Number(insert.lastInsertRowid) })
+    }
     res.json({ balance: ensureBalance(walletUserId), deducted: cost, usage_id: Number(insert.lastInsertRowid), admin, estimate, label: labelHarga })
   } catch (error) {
     console.error('ARKX Muller deduct error:', error)
@@ -175,6 +210,7 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
     ensureBalance(walletUserId)
     db.prepare('UPDATE muller_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
       .run(usage.cost, walletUserId)
+    lepasTiketScriptMuller(usage.id)
     logPaymentVerify({ source: 'muller-wallet', refTable: 'muller_usage', refId: usage.id, amount: usage.cost, action: 'client_refund' })
     res.json({ balance: ensureBalance(walletUserId), refunded: usage.cost })
   } catch (error) {

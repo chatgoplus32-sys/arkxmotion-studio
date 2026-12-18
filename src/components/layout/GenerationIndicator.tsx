@@ -45,6 +45,8 @@ const PAGE_META: Record<ActiveTask['page'], { href: string; label: string; icon:
   clipper: { href: '/tools/clipper', label: 'AI Video Clipper', icon: Clapperboard },
   'watermark-remover': { href: '/generate/watermark-remover', label: 'Watermark Remover', icon: Wand2 },
   'metadata-cleaner': { href: '/tools/metadata-cleaner', label: 'Metadata Cleaner', icon: Layers },
+  faceless: { href: '/generate/faceless', label: 'Video Faceless', icon: Clapperboard },
+  'motion-grafis': { href: '/generate/motion-grafis', label: 'Motion Grafis', icon: Film },
 }
 const FALLBACK_PAGE = { href: '/dashboard', label: 'Generasi', icon: Sparkles }
 

@@ -14,6 +14,12 @@ import { autoRefundUsage } from '../lib/autoRefund.js'
 import { biayaAkhirTaskMuller, settleMullerUsage } from '../lib/mullerSettle.js'
 import { userIdFromToken } from '../lib/appToken.js'
 import { alertGenerateBerhasil } from '../lib/alerts.js'
+import { isAdminUser } from '../lib/providerMasterKey.js'
+import { walletUserIdFor } from '../lib/effectiveWallet.js'
+import {
+  ambilScriptMuller, bolehAksesScriptMuller, catatScriptMuller,
+  lepasTiketScriptMuller, tandaiScriptMuller, type MullerScriptService,
+} from '../lib/mullerScripts.js'
 
 const router = Router()
 
@@ -100,12 +106,20 @@ function kunciKlien(req: Request): string {
   return m ? m[1].trim() : ''
 }
 
+interface TeruskanOpts {
+  /** Batas waktu upstream khusus (menulis naskah bisa 1–3 menit). */
+  timeoutMs?: number
+  /** Hook sesudah jawaban upstream terbaca (sebelum diteruskan ke klien). */
+  onUpstream?: (ctx: { status: number; ok: boolean; data: any; usageId: number | null }) => void
+}
+
 async function teruskan(
   req: Request,
   res: Response,
   jalur: string,
   init: { method: string; body?: unknown; idempotencyKey?: string },
   consuming = false,
+  opts?: TeruskanOpts,
 ): Promise<void> {
   const kunciMember = kunciKlien(req)
   const keputusan = decideCredential('muller', req, !!kunciMember, consuming)
@@ -125,7 +139,7 @@ async function teruskan(
         ...(init.idempotencyKey ? { 'Idempotency-Key': init.idempotencyKey } : {}),
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: AbortSignal.timeout(init.method === 'POST' ? 60_000 : 30_000),
+      signal: AbortSignal.timeout(opts?.timeoutMs ?? (init.method === 'POST' ? 60_000 : 30_000)),
     })
     const teks = await upstream.text()
     let data: any = null
@@ -196,6 +210,11 @@ async function teruskan(
           }
         } catch { /* refund jalur lain tetap menangani */ }
       }
+    }
+    try {
+      opts?.onUpstream?.({ status: upstream.status, ok: upstream.ok && data?.ok !== false, data, usageId })
+    } catch (e) {
+      console.warn('[muller] hook relay gagal:', (e as Error)?.message || e)
     }
     res.status(upstream.status)
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json')
@@ -271,5 +290,199 @@ for (const segmen of RISET_SEGMEN) {
 router.get('/ledger', (req: Request, res: Response) => {
   void teruskan(req, res, '/ledger', { method: 'GET' })
 })
+
+// ─── Video Faceless & Motion Grafis (/faceless/*, /motion/*) ───────────────
+// Layanan komposit naskah-dulu-bayar-kemudian (bukan model /tasks):
+// options/scripts/revise/status GRATIS upstream → tidak consuming, wallet
+// tidak dipotong. Approve consuming: wallet sudah dipotong sebesar price
+// draft (deduct terikat draft di mullerWallet) dan tiketnya wajib cocok
+// dengan draft ini; approve ditolak <500 → refund otomatis jalur teruskan;
+// status akhir failed → refund wallet (Kredit upstream kembali ke akun
+// server). Draft kunci server bersama dijaga pemetaan kepemilikan
+// (mullerScripts.ts): member lain tidak bisa lihat/revise/approve draft
+// orang lain; kunci member sendiri tetap diterima apa adanya.
+const SCRIPT_ID_RE = /^[A-Za-z0-9_.-]{1,100}$/
+
+function pemilikDariReq(req: Request): { userId: number | null; hasClientKey: boolean; isAdmin: boolean } {
+  const appId = appUserIdDariReq(req)
+  return {
+    // Wallet/tiket memakai wallet pemilik (akun add-on → induk), kepemilikan
+    // draft mengikuti wallet yang sama supaya deduct & approve selalu cocok.
+    userId: appId != null ? walletUserIdFor(appId) : null,
+    hasClientKey: !!kunciKlien(req),
+    isAdmin: appId != null && isAdminUser(appId),
+  }
+}
+
+function scriptBolehDiakses(req: Request, res: Response, service: MullerScriptService, id: string): boolean {
+  if (!SCRIPT_ID_RE.test(id)) {
+    res.status(400).json({ ok: false, error: 'ID naskah tidak valid' })
+    return false
+  }
+  const row = ambilScriptMuller(service, id)
+  if (!bolehAksesScriptMuller(row, pemilikDariReq(req))) {
+    // 404, bukan 403: keberadaan draft member lain tidak dibocorkan.
+    res.status(404).json({ ok: false, error: 'Naskah tidak ditemukan' })
+    return false
+  }
+  return true
+}
+
+function hargaDariDraft(data: any): number {
+  const d = data?.data ?? data
+  const price = Number(d?.price ?? d?.cost)
+  return Number.isFinite(price) && price > 0 ? Math.round(price) : 0
+}
+
+for (const service of ['faceless', 'motion'] as MullerScriptService[]) {
+  const label = service === 'faceless' ? 'Video Faceless' : 'Motion Grafis'
+
+  // Pilihan jenis/gaya, AI, suara + contoh, harga per durasi & AI (gratis).
+  router.get(`/${service}/options`, (req: Request, res: Response) => {
+    void teruskan(req, res, `/${service}/options`, { method: 'GET' })
+  })
+
+  // Tulis naskah (gratis, Kredit belum dipotong; bisa 1–3 menit terutama
+  // news_context/riset fakta → timeout khusus 180 detik).
+  router.post(`/${service}/scripts`, (req: Request, res: Response) => {
+    const mentah = req.body && typeof req.body === 'object' ? req.body : {}
+    const topic = String(mentah.topic || '').trim()
+    if (!topic) {
+      res.status(400).json({ ok: false, error: 'Topik wajib diisi' })
+      return
+    }
+    const duration = Number(mentah.duration)
+    if (mentah.duration !== undefined && ![30, 60, 120].includes(duration)) {
+      res.status(400).json({ ok: false, error: 'Durasi harus 30, 60, atau 120 detik' })
+      return
+    }
+    // Whitelist field kontrak Muller saja; media hanya id upl_…/link https.
+    const body: Record<string, unknown> = { topic: topic.slice(0, 2000) }
+    if (mentah.duration !== undefined) body.duration = duration
+    for (const f of ['ai', 'voice'] as const) {
+      if (mentah[f]) body[f] = String(mentah[f]).slice(0, 40)
+    }
+    if (service === 'faceless') {
+      if (mentah.type) body.type = String(mentah.type).slice(0, 40)
+      if (mentah.media_mode) body.media_mode = String(mentah.media_mode).slice(0, 20)
+    } else {
+      if (mentah.style) body.style = String(mentah.style).slice(0, 40)
+      if (mentah.news_context === true) body.news_context = true
+    }
+    if (Array.isArray(mentah.media)) {
+      const media = mentah.media
+        .map((m: unknown) => String(m || '').trim())
+        .filter((m: string) => /^upl_[A-Za-z0-9_-]+$/.test(m) || /^https:\/\//i.test(m))
+        .slice(0, 13)
+      if (media.length) body.media = media
+    }
+    const pemilik = pemilikDariReq(req)
+    void teruskan(req, res, `/${service}/scripts`, { method: 'POST', body }, false, {
+      timeoutMs: 180_000,
+      onUpstream: ({ ok, data }) => {
+        if (!ok) return
+        const id = mullerJobId(data)
+        if (id) {
+          catatScriptMuller({
+            service, scriptId: id, userId: pemilik.userId,
+            ownKey: pemilik.hasClientKey, price: hargaDariDraft(data),
+            status: String((data?.data ?? data)?.status || 'draft'),
+          })
+        }
+      },
+    })
+  })
+
+  // Ubah naskah (gratis terbatas upstream, free_revisions_left).
+  router.post(`/${service}/scripts/:id/revise`, (req: Request, res: Response) => {
+    const id = String(req.params.id || '')
+    if (!scriptBolehDiakses(req, res, service, id)) return
+    const instruction = String(req.body?.instruction || '').trim()
+    if (!instruction) {
+      res.status(400).json({ ok: false, error: 'Instruksi perubahan wajib diisi' })
+      return
+    }
+    const row = ambilScriptMuller(service, id)
+    if (row?.usage_id != null && row.status === 'draft') {
+      // Saldo sudah dipotong untuk harga draft ini; ubah naskah bisa mengubah
+      // harga dan membuat tiket tidak cocok. Selesaikan approve dulu.
+      res.status(409).json({ ok: false, error: 'Saldo sudah dipotong untuk naskah ini — setujui dulu atau tunggu refund sebelum mengubah naskah' })
+      return
+    }
+    void teruskan(req, res, `/${service}/scripts/${encodeURIComponent(id)}/revise`,
+      { method: 'POST', body: { instruction: instruction.slice(0, 2000) } }, false, {
+        timeoutMs: 180_000,
+        onUpstream: ({ ok, data }) => {
+          if (ok) tandaiScriptMuller(service, id, { price: hargaDariDraft(data), status: 'draft' })
+        },
+      })
+  })
+
+  // Setujui naskah → Kredit dipotong upstream sebesar price draft, render
+  // mulai. Consuming: tiket wallet wajib tiket draft ini persis (deduct
+  // terikat draft), bukan tiket order lain yang lebih murah.
+  router.post(`/${service}/scripts/:id/approve`, (req: Request, res: Response) => {
+    const id = String(req.params.id || '')
+    if (!scriptBolehDiakses(req, res, service, id)) return
+    const pemilik = pemilikDariReq(req)
+    const row = ambilScriptMuller(service, id)
+    if (row && ['processing', 'completed'].includes(row.status)) {
+      res.status(409).json({ ok: false, error: 'Naskah ini sudah disetujui dan sedang/sudah dibuat videonya' })
+      return
+    }
+    if (!pemilik.hasClientKey && !pemilik.isAdmin) {
+      const header = req.headers['x-provider-charge']
+      const tiket = Number(Array.isArray(header) ? header[0] : header)
+      if (!row || row.usage_id == null || tiket !== row.usage_id) {
+        res.status(402).json({ ok: false, error: `Saldo ARKX Muller belum dipotong untuk naskah ${label} ini` })
+        return
+      }
+    }
+    void teruskan(req, res, `/${service}/scripts/${encodeURIComponent(id)}/approve`,
+      { method: 'POST', body: {} }, true, {
+        timeoutMs: 120_000,
+        onUpstream: ({ status, ok, data, usageId }) => {
+          if (ok) {
+            tandaiScriptMuller(service, id, { status: 'processing', price: hargaDariDraft(data) })
+            catatTaskMuller({ jobId: id, userId: pemilik.userId, model: `muller-${service}` })
+            // Harga final = price draft; bila jawaban approve memuat biaya
+            // berbeda, settle: kelebihan kembali, kekurangan operator.
+            const biaya = hargaDariDraft(data)
+            if (usageId != null && biaya > 0) settleMullerUsage(usageId, biaya)
+          } else if (status < 500 && usageId != null) {
+            // Ditolak pasti: teruskan sudah refund wallet; lepas kaitan tiket
+            // supaya member bisa deduct ulang untuk draft yang sama.
+            lepasTiketScriptMuller(usageId)
+          }
+        },
+      })
+  })
+
+  // Status draft/processing/completed(video_url,caption,hashtags)/failed.
+  router.get(`/${service}/:id`, (req: Request, res: Response) => {
+    const id = String(req.params.id || '')
+    if (!scriptBolehDiakses(req, res, service, id)) return
+    const pemilik = pemilikDariReq(req)
+    void teruskan(req, res, `/${service}/${encodeURIComponent(id)}`, { method: 'GET' }, false, {
+      onUpstream: ({ ok, data }) => {
+        if (!ok) return
+        const st = String((data?.data ?? data)?.status || '').toLowerCase()
+        if (!st) return
+        tandaiScriptMuller(service, id, { status: st, price: hargaDariDraft(data) })
+        const row = ambilScriptMuller(service, id)
+        if (statusTaskMullerSelesai(st)) {
+          notifMullerSelesai({ jobId: id, userId: pemilik.userId ?? row?.user_id ?? null, usageId: row?.usage_id ?? null })
+        }
+        if (['failed', 'error', 'cancelled', 'canceled', 'timeout', 'rejected'].includes(st) && row?.usage_id != null) {
+          // Gagal terminal: Kredit upstream kembali ke akun server, wallet
+          // member ikut dikembalikan (idempoten via status usage).
+          releaseChargeTicket('muller', row.usage_id)
+          autoRefundUsage('muller_usage', 'muller_balance', row.usage_id)
+          lepasTiketScriptMuller(row.usage_id)
+        }
+      },
+    })
+  })
+}
 
 export default router

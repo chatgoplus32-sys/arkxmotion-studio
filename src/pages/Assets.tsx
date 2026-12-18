@@ -76,6 +76,8 @@ const RESULTS_PAGE_SOURCE: Record<CompletedResult['page'], string> = {
   clipper: 'AI Video Clipper',
   'watermark-remover': 'Watermark Remover',
   'metadata-cleaner': 'Metadata Cleaner',
+  faceless: 'Video Faceless',
+  'motion-grafis': 'Motion Grafis',
 }
 
 const UPSCALER_KEY = 'arkxmotion.upscaler.gallery'
