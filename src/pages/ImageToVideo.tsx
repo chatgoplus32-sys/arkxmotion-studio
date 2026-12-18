@@ -3286,7 +3286,6 @@ export default function ImageToVideoPage() {
                 media.push(await fileToBase64(srcVideo))
               }
             }
-            }
             // Jalur orchestrator multi-session: bila server punya empat session
             // aktif, saldo yang SUDAH dipotong halaman ini dipakai sebagai tiket
             // (server tidak memotong dua kali) dan server yang memilih session,
