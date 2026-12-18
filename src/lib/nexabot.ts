@@ -1056,6 +1056,93 @@ export async function submitNexabotVeo(
   }
 }
 
+export type NexabotNexavidsMode = 't2v' | 'i2v' | 'r2v' | 'extend' | 'img'
+
+export interface NexabotNexavidsParams {
+  mode: NexabotNexavidsMode
+  prompt: string
+  /** 9:16 | 16:9 | 1:1 | 4:3 | 3:4 | 21:9 | 2:3 | 3:2 (default video 16:9, img 1:1). */
+  aspectRatio?: string
+  /** Video saja: 4–30 detik (extend = tambahan). Diabaikan untuk img. */
+  durationSec?: number
+  /** Data URI gambar (i2v wajib 1–20; img/r2v/extend opsional). */
+  images?: string[]
+  /** Data URI video referensi (r2v wajib 1–5). */
+  referenceVideos?: string[]
+  /** Data URI video sumber (extend wajib). */
+  previousVideo?: string
+}
+
+/**
+ * Submit NexaVids 2.0 (endpoint khusus /api/v1/nexavids lewat relay
+ * /nexavids): Premium — 0,4 Premium Credit per generate, HANYA API key
+ * (kunci server / API key pribadi), sesi cookie tidak diterima. 429 aman
+ * diulang (belum ada job); selain itu tanpa retry (menghindari job ganda).
+ */
+export async function submitNexabotNexavids(
+  params: NexabotNexavidsParams,
+  authOverride?: NexabotAuth | string,
+  opts: NexabotRetryOptions = {}
+): Promise<NexabotSubmitResult> {
+  const auth = fillAuthFromStorage(normalizeAuth(authOverride))
+  const { apiKey, cookies } = normalizeValues(auth)
+  if (!apiKey && !auth.master) {
+    throw new Error(cookies
+      ? 'NexaVids 2.0 butuh API key ARKX Nxbot dengan Premium Credit — sesi cookie tidak diterima. Tambahkan API key di halaman Providers atau pakai kunci server.'
+      : 'ARKX Nxbot: tidak ada API key yang valid — cek halaman Providers')
+  }
+  const body: Record<string, any> = {
+    mode: params.mode,
+    prompt: params.prompt,
+    aspect_ratio: params.aspectRatio || (params.mode === 'img' ? '1:1' : '16:9'),
+  }
+  if (params.mode !== 'img') body.duration_sec = params.durationSec ?? 10
+  if (params.images?.length) body.images = params.images
+  if (params.referenceVideos?.length) body.reference_videos = params.referenceVideos
+  if (params.previousVideo) body.previous_video = params.previousVideo
+
+  const maxAttempts = Math.max(1, opts.maxAttempts ?? 24)
+  for (let attempt = 1; ; attempt++) {
+    let res: Response
+    try {
+      res = await fetch(`${NEXABOT_BASE}/nexavids`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders(auth), ...(await appAuthHeadersFresh()) },
+        body: JSON.stringify(body),
+      })
+    } catch (err) {
+      throw new Error(nexabotSubmitFetchErrorMessage(err))
+    }
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '')
+      if (res.status === 429 && attempt < maxAttempts) {
+        const retryAfter = Number(res.headers.get('retry-after'))
+        const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 5000
+        opts.onRetry?.({ attempt, status: 429, delayMs, message: jsonErrorMessage(errText) || 'slot NexaVids penuh / jeda submit' })
+        await sleep(delayMs)
+        continue
+      }
+      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || 'Premium Credit ARKX Nxbot tidak cukup atau sudah kedaluwarsa untuk NexaVids 2.0 (perlu 0,4 Premium Credit) — top up di nexabot.id/credits#premium-credit.')
+      if (res.status === 503) throw new Error(jsonErrorMessage(errText) || 'NexaVids 2.0 sedang tidak tersedia — coba lagi nanti, saldo tidak terpotong.')
+      throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot NexaVids HTTP ${res.status}: ${errText.slice(0, 200)}`)
+    }
+    const data = await res.json()
+    if (!data.ok) throw new Error(data.error || 'ARKX Nxbot NexaVids: submit gagal')
+    return {
+      ok: true,
+      jobId: data.job_id,
+      status: data.status,
+      downloadUrl: data.download_url,
+      creditCost: data.credit_cost,
+      creditBalance: data.premium_credit_balance,
+      estSeconds: data.est_seconds,
+      model: data.model,
+      modelLabel: data.model_label,
+      duration: data.duration_sec,
+    }
+  }
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // THROTTLE UPSTREAM (HTTP 503 "Server gambar sedang dibatasi upstream")
 // ═══════════════════════════════════════════════════════════════════

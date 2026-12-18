@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { nexabotPriceForModel, isBoosterModelName } from '../shared/pricing.ts'
+import { nexabotPriceForModel, isBoosterModelName, isNexavidsModelName } from '../shared/pricing.ts'
 import { nexabotFreeForModel } from '../src/lib/nexabotWallet.ts'
 import { nbValidateMedia, nbMaxImages } from '../src/lib/nexabotMediaRules.ts'
 
@@ -33,6 +33,49 @@ test('relay Veo terpasang: submit/job/download/save ke /api/v1/veo', () => {
   const katalog = baca('src/pages/image-to-video/constants.ts')
   // Veo 3.1 Nxbot sengaja dicabut dari picker (commit 0e13a49); relay tetap ada.
   assert.ok(!katalog.includes("'nb:veo_t2v'") && !katalog.includes("'nb:veo_i2v'"))
+})
+
+test('harga member NexaVids 2.0 Rp400/generate (0,4 Premium Credit pass-through)', () => {
+  for (const m of ['nexavids_t2v', 'nexavids_i2v', 'nexavids_r2v', 'nexavids_extend', 'nexavids_img']) {
+    assert.equal(nexabotPriceForModel(m, 150), 400, m)
+    assert.ok(isNexavidsModelName(m), m)
+  }
+  assert.equal(isNexavidsModelName('t2v'), false)
+})
+
+test('aturan media NexaVids: i2v 1-20 gambar, r2v 1-5 video, extend tepat 1 video', () => {
+  assert.equal(nbMaxImages('nexavids_i2v'), 20)
+  assert.equal(nbValidateMedia('nexavids_t2v', 0, 0), null)
+  assert.equal(nbValidateMedia('nexavids_i2v', 20, 0), null)
+  assert.ok(nbValidateMedia('nexavids_i2v', 0, 0))
+  assert.ok(nbValidateMedia('nexavids_i2v', 21, 0))
+  assert.equal(nbValidateMedia('nexavids_r2v', 2, 5), null)
+  assert.ok(nbValidateMedia('nexavids_r2v', 0, 0))
+  assert.ok(nbValidateMedia('nexavids_r2v', 0, 6))
+  assert.equal(nbValidateMedia('nexavids_extend', 0, 1), null)
+  assert.ok(nbValidateMedia('nexavids_extend', 0, 2))
+  assert.equal(nbValidateMedia('nexavids_img', 0, 0), null)
+})
+
+test('relay NexaVids terpasang: submit/job/download/save ke /api/v1/nexavids', () => {
+  const server = baca('server/routes/nexabot.ts')
+  for (const frag of ["router.post('/nexavids'", "router.get('/nexavids/job/:id'", "router.get('/nexavids/download/:id'", "router.post('/nexavids/save/:id'", '/api/v1/nexavids/']) {
+    assert.ok(server.includes(frag), frag)
+  }
+  const katalog = baca('src/pages/image-to-video/constants.ts')
+  for (const frag of ["'nb:nvx_t2v'", "'nb:nvx_i2v'", "'nb:nvx_r2v'", "'nb:nvx_extend'"]) {
+    assert.ok(katalog.includes(frag), frag)
+  }
+  const editImage = baca('src/pages/EditImage.tsx')
+  assert.ok(editImage.includes("'nb:nexavids_img'"), 'mode img NexaVids harus ada di Edit Image')
+})
+
+test('paket Unlimited/Booster TIDAK membebaskan NexaVids 2.0 (Premium Credit khusus)', () => {
+  const wallet: any = { unlimited: { active: true }, booster_unlimited: { active: true } }
+  assert.equal(nexabotFreeForModel(wallet, 'nexavids_t2v'), false)
+  assert.equal(nexabotFreeForModel(wallet, 'nexavids_i2v'), false)
+  assert.equal(nexabotFreeForModel(wallet, 'nexavids_img'), false)
+  assert.equal(isBoosterModelName('nexavids_t2v'), false)
 })
 
 test('paket Unlimited reguler membebaskan Veo 3.1 (gratis, tanpa potong saldo)', () => {

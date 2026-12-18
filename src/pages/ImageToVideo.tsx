@@ -631,10 +631,13 @@ export default function ImageToVideoPage() {
   const SD26_MAX_IMAGES = 5
   const isNbT2V = isNb && nbApiModel === 't2v'
   const isNbSFV = isNb && nbApiModel === 'sfv'
-  const isNbI2V = isNb && (nbApiModel === 'i2v' || nbApiModel === 'veo_i2v')
+  const isNbI2V = isNb && (nbApiModel === 'i2v' || nbApiModel === 'veo_i2v' || nbApiModel === 'nexavids_i2v')
   const isNbVeo = isNb && (nbApiModel === 'veo_t2v' || nbApiModel === 'veo_i2v')
-  const isNbR2V = isNb && nbApiModel === 'r2v'
+  const isNbR2V = isNb && (nbApiModel === 'r2v' || nbApiModel === 'nexavids_r2v')
   const isNbOmniFlash = isNbR2V
+  // NexaVids 2.0 Premium: apiModel nexavids_<mode> — mode efektifnya
+  // t2v/i2v/r2v/extend yang sama dengan jalur Omni di halaman ini.
+  const isNbNexavids = isNb && nbApiModel.startsWith('nexavids_')
   // Apakah generate mode ini sedang bebas potongan saldo? Unlimited reguler
   // membebaskan semua mode; Premium Booster membebaskan Omni Flash 1.2
   // (t2v/sfv/i2v/r2v/extend), Omni Lama 10s, dan GPT Image.
@@ -1009,7 +1012,7 @@ export default function ImageToVideoPage() {
   // Video referensi (r2v) dipertahankan — urutan refFiles selalu [gambar…, video?].
   const handleNbImagesChange = (files: FileList | null) => {
     if (!files || files.length === 0) return
-    const max = nbMaxImages(isNbVeo ? 'veo_i2v' : isNbI2V ? 'i2v' : 'sfv')
+    const max = nbMaxImages(isNbVeo ? 'veo_i2v' : nbApiModel === 'nexavids_i2v' ? 'nexavids_i2v' : isNbI2V ? 'i2v' : 'sfv')
     const imgs = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, max)
     if (imgs.length === 0) return
     const video = refFiles.find((f) => f.type.startsWith('video/')) || null
@@ -3134,7 +3137,7 @@ export default function ImageToVideoPage() {
             }
 
             const {
-              submitNexabot, submitNexabotVeo, pollNexabotJob, downloadNexabotResult, saveNexabotResult,
+              submitNexabot, submitNexabotVeo, submitNexabotNexavids, pollNexabotJob, downloadNexabotResult, saveNexabotResult,
             } = await import('@/lib/nexabot')
             const { fileToBase64 } = await import('@/lib/oneover')
             // ARKX Nxbot tidak punya parameter `model` di API-nya — yang menentukan hasil
@@ -3164,8 +3167,13 @@ export default function ImageToVideoPage() {
             // Durasi video dari dropdown kualitas — mode Google Vids
             // t2v/sfv/i2v/extend (docs nexabot.id/api-docs: default 15 detik,
             // rentang 1–60). r2v mengikuti video sumber, jadi tidak dikirim.
-            const nbDuration = apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
-              ? (Number(currentQuality?.duration) > 0 ? Number(currentQuality.duration) : 15)
+            // NexaVids 2.0: apiModel nexavids_<mode> — mode efektifnya sama
+            // dengan mode Omni di halaman ini, tapi submit/poll/simpan lewat
+            // endpoint khusus /nexavids (API key + Premium Credit).
+            const isNexavidsModel = (apiModel as string).startsWith('nexavids_')
+            const nvMode = isNexavidsModel ? (apiModel as string).slice('nexavids_'.length) : apiModel
+            const nbDuration = apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v' || isNexavidsModel
+              ? (Number(currentQuality?.duration) > 0 ? Number(currentQuality.duration) : isNexavidsModel ? 10 : 15)
               : undefined
 
             // Media input (base64 data URI) sesuai aturan tiap mode:
@@ -3182,7 +3190,7 @@ export default function ImageToVideoPage() {
             //   t2v tanpa media · sfv 1 gambar · i2v 1-5 gambar
             //   r2v video:1 + gambar opsional 0-1 · extend 1 video (mp4)
             type NbMode = import('@/lib/nexabot').NexabotMode
-            const nbMode: NbMode = (apiModel as NbMode) || 't2v'
+            const nbMode: NbMode = ((isNexavidsModel ? nvMode : apiModel) as NbMode) || 't2v'
             if (nbMode === 'sfv' && imageFiles.length !== 1) {
               throw new Error('Start Frame to Video butuh tepat 1 gambar — upload dulu di panel input.')
             }
@@ -3202,7 +3210,42 @@ export default function ImageToVideoPage() {
             //   r2v = media[0]=video + 1 gambar opsional (Omni Flash 1.2)
             //   extend = 1 video sumber (mp4) · t2v = tanpa media
             const media: string[] = []
-            {
+            // NexaVids memakai field media terpisah (images/reference_videos/
+            // previous_video), bukan array `media` Omni.
+            const nexImages: string[] = []
+            const nexRefVideos: string[] = []
+            let nexPrevVideo = ''
+            if (isNexavidsModel) {
+              const { compressForApi } = await import('@/lib/nexabot')
+              for (const f of imageFiles.slice(0, nbMaxImages(apiModel))) {
+                nexImages.push(await fileToBase64(await compressForApi(f)))
+              }
+              const videoFiles = refFiles.filter((f) => f.type.startsWith('video/'))
+              if (nvMode === 'r2v') {
+                for (const vf of videoFiles.slice(0, 5)) {
+                  addLog(`[2/3] 🎬 Menyiapkan video referensi (${(vf.size / 1024 / 1024).toFixed(1)}MB)...`, 'info', 'nexabot')
+                  const cv = await compressVideo(vf, 6, (msg, pct) => {
+                    setStatus((s) => ({ ...s, text: msg, pct: Math.min(pct || 0, 10) }))
+                  })
+                  if (cv.size > 6 * 1024 * 1024) {
+                    throw new Error(`Video referensi terlalu besar (${(cv.size / 1024 / 1024).toFixed(1)}MB setelah kompresi, maks 6MB). Potong durasinya lalu coba lagi.`)
+                  }
+                  nexRefVideos.push(await fileToBase64(cv))
+                }
+              } else if (nvMode === 'extend') {
+                const vf = videoFiles[0]
+                if (vf) {
+                  addLog(`[2/3] 🎬 Menyiapkan video sumber (${(vf.size / 1024 / 1024).toFixed(1)}MB)...`, 'info', 'nexabot')
+                  const cv = await compressVideo(vf, 6, (msg, pct) => {
+                    setStatus((s) => ({ ...s, text: msg, pct: Math.min(pct || 0, 10) }))
+                  })
+                  if (cv.size > 6 * 1024 * 1024) {
+                    throw new Error(`Video sumber terlalu besar (${(cv.size / 1024 / 1024).toFixed(1)}MB setelah kompresi, maks 6MB). Potong durasinya lalu coba lagi.`)
+                  }
+                  nexPrevVideo = await fileToBase64(cv)
+                }
+              }
+            } else {
               // ARKX Nxbot: kompres agresif agar payload JSON < 1MB
               // (normalizeImage terlalu longgar — bisa 4MB + base64 overhead = 413)
               const { compressForApi } = await import('@/lib/nexabot')
@@ -3243,12 +3286,15 @@ export default function ImageToVideoPage() {
                 media.push(await fileToBase64(srcVideo))
               }
             }
+            }
             // Jalur orchestrator multi-session: bila server punya empat session
             // aktif, saldo yang SUDAH dipotong halaman ini dipakai sebagai tiket
             // (server tidak memotong dua kali) dan server yang memilih session,
             // memantau job, serta menyimpan hasilnya. 503 → kembali ke relay lama.
             const isVeoModel = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
-            if (viaMaster && authToken && nbChargeRef.current) {
+            // NexaVids tidak lewat orchestrator session (endpoint khusus
+            // /nexavids + API key) — selalu jalur relay /nexavids di bawah.
+            if (viaMaster && authToken && nbChargeRef.current && !isNexavidsModel) {
               const { enqueueOrchestratorJob, waitForOrchestratorJob } = await import('@/lib/nexabotOrchestrator')
               let enqueued: { jobId: number; created: boolean } | null = null
               try {
@@ -3309,7 +3355,23 @@ export default function ImageToVideoPage() {
 
                 let jobId = ''
                 const isVeo = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
-                const submit = isVeo
+                const submit = isNexavidsModel
+                  ? await submitNexabotNexavids({
+                      mode: nvMode as 't2v' | 'i2v' | 'r2v' | 'extend' | 'img',
+                      prompt: prompt.trim(),
+                      aspectRatio: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:3', '3:2'].includes(ratio) ? ratio : '16:9',
+                      durationSec: nbDuration,
+                      images: nexImages.length > 0 ? nexImages : undefined,
+                      referenceVideos: nexRefVideos.length > 0 ? nexRefVideos : undefined,
+                      previousVideo: nexPrevVideo || undefined,
+                    }, auth, {
+                      onRetry: ({ attempt, delayMs, message }) => {
+                        const detik = Math.ceil(delayMs / 1000)
+                        addLog(`⏳ ${message} — submit NexaVids diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
+                        setStatus((s) => ({ ...s, text: `Mengantre di NexaVids 2.0 — ${detik}s...`, pct: 15 }))
+                      },
+                    })
+                  : isVeo
                   ? await submitNexabotVeo({
                       mode: apiModel === 'veo_i2v' ? 'i2v' : 't2v',
                       prompt: prompt.trim(),
@@ -3366,10 +3428,11 @@ export default function ImageToVideoPage() {
                   addLog(msg, 'debug', 'nexabot')
                   setStatus((s) => ({ ...s, text: msg, pct: Math.min((s.pct || 0) + 5, 85) }))
                 }, {
-                  path: isVeo ? `/veo/job/${jobId}` : undefined,
+                  path: isVeo ? `/veo/job/${jobId}` : isNexavidsModel ? `/nexavids/job/${jobId}` : undefined,
                   // Veo bisa antre jauh lebih lama dari estimasi 75 detik docs;
                   // 120 poll (~9 menit) terbukti timeout saat job masih jalan.
-                  ...(isVeo ? { maxAttempts: 300, maxTotalMs: 30 * 60 * 1000 } : {}),
+                  // NexaVids extend/r2v juga bisa 2–5 menit + antre lane.
+                  ...(isVeo || isNexavidsModel ? { maxAttempts: 300, maxTotalMs: 30 * 60 * 1000 } : {}),
                   // Poll status itu read-only, jadi hiccup upstream (proxy 504
                   // / rate limit) ditunggu dengan backoff, bukan menggagalkan job.
                   onRetry: ({ status, delayMs, message }) => {
@@ -3381,7 +3444,7 @@ export default function ImageToVideoPage() {
 
                 setStatus((s) => ({ ...s, pct: 90, text: 'Membersihkan watermark & menyimpan hasil...' }))
                 addLog(`[3/3] 📤 Menyimpan hasil permanen ke CDN (termasuk pembersihan watermark di server)...`, 'info', 'nexabot')
-                const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : undefined)
+                const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : isNexavidsModel ? `/nexavids/save/${jobId}` : undefined)
                 if (saved.ok && saved.url) {
                   setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
                   addLog(`[3/3] 📤 Hasil tersimpan permanen ✓`, 'success', 'nexabot')
@@ -3393,7 +3456,7 @@ export default function ImageToVideoPage() {
                 }
                 addLog(`[3/3] ⚠️ Simpan di server gagal (${saved.error}) — fallback unduh + unggah...`, 'warn', 'nexabot')
 
-                const dl = await downloadNexabotResult(jobId, auth, isVeo ? `/veo/download/${jobId}` : undefined)
+                const dl = await downloadNexabotResult(jobId, auth, isVeo ? `/veo/download/${jobId}` : isNexavidsModel ? `/nexavids/download/${jobId}` : undefined)
                 if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'ARKX Nxbot download gagal')
 
                 let finalUrl = dl.url
@@ -3423,7 +3486,8 @@ export default function ImageToVideoPage() {
                 return finalUrl
               },
               {
-                sessionCookies: keyInfo?.cookies,
+                // NexaVids hanya API key — jangan mulai dari sesi cookie.
+                sessionCookies: isNexavidsModel ? null : keyInfo?.cookies,
                 apiKey,
                 master: viaMaster,
                 // Bukti potong saldo: relay menolak kredensial server tanpa ini.
@@ -4750,13 +4814,17 @@ export default function ImageToVideoPage() {
             ) : isNb ? (
               /* ARKX Nxbot: input mengikuti 4 jenis video-generator */
               <Section title="Gambar / Video Input" sub={
-                isNbVeo ? (nbApiModel === 'veo_i2v' ? 'Veo 3.1 Image to Video — 1-3 gambar' : 'Veo 3.1 Text to Video — tanpa input media')
+                isNbNexavids ? (nbApiModel === 'nexavids_i2v' ? 'NexaVids 2.0 Image to Video — 1-20 gambar'
+                  : nbApiModel === 'nexavids_r2v' ? 'NexaVids 2.0 Reference Video — 1-5 video + gambar opsional'
+                  : nbApiModel === 'nexavids_extend' ? 'NexaVids 2.0 Extend — 1 video sumber (wajib) + gambar opsional'
+                  : 'NexaVids 2.0 Text to Video — tanpa input media')
+                : isNbVeo ? (nbApiModel === 'veo_i2v' ? 'Veo 3.1 Image to Video — 1-3 gambar' : 'Veo 3.1 Text to Video — tanpa input media')
                 : isNbT2V ? 'Text to Video — tanpa input media'
                 : isNbSFV ? 'Start Frame to Video — 1 gambar wajib'
                 : isNbI2V ? 'Ingredients to Video — 1-5 gambar'
                 : 'Reference Video to Video — 1 video (wajib) + 1 gambar (opsional)'
               }>
-                {!isNbT2V && nbApiModel !== 'veo_t2v' && (
+                {!isNbT2V && nbApiModel !== 'veo_t2v' && nbApiModel !== 'nexavids_t2v' && (
                   <>
                     <input ref={inputRef} type="file" accept="image/*" multiple={isNbI2V} hidden onChange={(e) => handleNbImagesChange(e.target.files)} />
                     {nbImageUrls.length > 0 ? (
@@ -4767,11 +4835,11 @@ export default function ImageToVideoPage() {
                             <button onClick={() => removeNbImage(i)} aria-label="Hapus gambar" className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                           </div>
                         ))}
-                        {isNbI2V && nbImageUrls.length < 3 && (
+                        {isNbI2V && nbImageUrls.length < nbMaxImages(nbApiModel) && (
                           <button onClick={() => inputRef.current?.click()} className="aspect-square rounded-xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center">
                             <div>
                               <div className="text-2xl">➕</div>
-                              <div className="text-[10px] mt-0.5">Tambah ({nbImageUrls.length}/3)</div>
+                              <div className="text-[10px] mt-0.5">Tambah ({nbImageUrls.length}/{nbMaxImages(nbApiModel)})</div>
                             </div>
                           </button>
                         )}
@@ -4781,7 +4849,7 @@ export default function ImageToVideoPage() {
                         <div>
                           <div className="text-3xl">🖼️</div>
                           <div className="text-sm mt-1">{isNbR2V ? 'Gambar pendamping (opsional)' : 'Tap atau tarik gambar (wajib)'}</div>
-                          <div className="text-[11px] text-muted-foreground">{isNbI2V ? '1-5 gambar · JPG / PNG / WEBP' : 'JPG / PNG / WEBP'}</div>
+                          <div className="text-[11px] text-muted-foreground">{isNbI2V ? (nbApiModel === 'nexavids_i2v' ? '1-20 gambar · JPG / PNG / WEBP' : '1-5 gambar · JPG / PNG / WEBP') : 'JPG / PNG / WEBP'}</div>
                         </div>
                       </button>
                     )}
@@ -4807,7 +4875,7 @@ export default function ImageToVideoPage() {
                     )}
                   </div>
                 )}
-                {isNbT2V && (
+                {(isNbT2V || nbApiModel === 'nexavids_t2v') && (
                   <div className="aspect-[9/16] rounded-2xl border border-dashed border-border/60 bg-card/20 grid place-items-center text-center px-4">
                     <div>
                       <div className="text-3xl">✍️</div>
@@ -4957,7 +5025,7 @@ export default function ImageToVideoPage() {
                     </div>
                   </button>
                 )}
-                {isNbOmniFlash && (
+                {(isNbOmniFlash || nbApiModel === 'nexavids_extend') && (
                   <div className="mt-3">
                     <input ref={videoRefInputRef} type="file" accept="video/*" hidden onChange={(e) => handleVideoRefChange(e.target.files)} />
                     <div className="text-[11px] text-muted-foreground mb-1.5">🎬 Video Referensi (wajib)</div>

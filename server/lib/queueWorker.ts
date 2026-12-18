@@ -350,6 +350,31 @@ export async function pollNexabotJob(
             return { keadaan: keadaanVeo }
           }
         } catch { /* jatuh ke hitungan miss di bawah */ }
+        // Job NexaVids 2.0 juga hidup di endpoint sendiri (/api/v1/nexavids)
+        // dan wajib API key akun ini — coba sebelum menyerah atas akun ini.
+        if (akun.apiKey) {
+          try {
+            const nv = await fetchFn(`${NEXABOT_BASE}/api/v1/nexavids/${encodeURIComponent(jobId)}`, {
+              method: 'GET',
+              headers: { 'x-api-key': akun.apiKey, Accept: 'application/json' },
+              signal: AbortSignal.timeout(POLL_TIMEOUT_NEXABOT_MS),
+            })
+            if (nv.ok) {
+              const data = await nv.json().catch(() => null) as any
+              const job = data?.job ?? data
+              const st = String(job?.status || '').toLowerCase()
+              if (['done', 'completed', 'success', 'succeeded'].includes(st)) {
+                const url = String(job?.video_url || job?.image_url || '').trim()
+                return { keadaan: 'selesai', resultUrl: url || null }
+              }
+              if (['failed', 'error', 'cancelled', 'canceled'].includes(st)) {
+                return { keadaan: 'gagal', error: `ARKX Nxbot NexaVids: ${String(job?.error || 'status failed')}` }
+              }
+              return { keadaan: 'berjalan' }
+            }
+            if (nv.status === 401 || nv.status === 403) continue
+          } catch { /* jatuh ke hitungan miss di bawah */ }
+        }
         lihat404 = true
         continue
       }

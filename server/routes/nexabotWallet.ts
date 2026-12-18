@@ -38,6 +38,7 @@ import {
   NEXABOT_PRICING_SETTING_KEYS,
   findNexabotPackage,
   isBoosterModelName,
+  isNexavidsModelName,
   isRemovedNexabotModelName,
   parseNexabotPricing,
   validateNexabotPackageValue,
@@ -455,7 +456,10 @@ export function potongSaldoNexabotServer(
   // supaya jumlah generate per user tetap terlihat di riwayat/statistik.
   // Untuk Omni/GPT Image, Premium Booster juga dihitung; untuk music/tts
   // paket itu sengaja diabaikan server, bukan klien.
-  const pkg = getActivePackageForModel(walletUserId, model)
+  // NexaVids 2.0 dikecualikan total: billing upstream-nya Premium Credit
+  // khusus (0,4/generate), bukan kredit reguler/API Unlimited — paket
+  // member mana pun tidak menggratiskan model ini.
+  const pkg = isNexavidsModelName(model) ? undefined : getActivePackageForModel(walletUserId, model)
 
   const gratisBooster = isBoosterModelName(model)
   const pricing = getNexabotPricing()
@@ -471,7 +475,9 @@ export function potongSaldoNexabotServer(
     const entry = daftar.reduce((a, b) => (b.price < a.price ? b : a), daftar[0])
     return {
       ok: false,
-      error: `Saldo ARKX Nxbot tidak cukup (Rp ${balance.toLocaleString('id-ID')}). Butuh Rp ${cost.toLocaleString('id-ID')} — top up dulu atau ambil Paket ${entry.label} Rp ${entry.price.toLocaleString('id-ID')} / ${entry.days} hari.`,
+      error: isNexavidsModelName(model)
+        ? `Saldo ARKX Nxbot tidak cukup (Rp ${balance.toLocaleString('id-ID')}). Butuh Rp ${cost.toLocaleString('id-ID')} — top up saldo dulu (NexaVids 2.0 tidak termasuk paket Unlimited).`
+        : `Saldo ARKX Nxbot tidak cukup (Rp ${balance.toLocaleString('id-ID')}). Butuh Rp ${cost.toLocaleString('id-ID')} — top up dulu atau ambil Paket ${entry.label} Rp ${entry.price.toLocaleString('id-ID')} / ${entry.days} hari.`,
       balance,
       required: cost,
       packages: pricing.packages,

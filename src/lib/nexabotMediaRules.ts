@@ -18,7 +18,7 @@ export interface NbMediaRule {
   maxVideos: number
 }
 
-export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo_t2v' | 'veo_i2v', NbMediaRule> = {
+export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo_t2v' | 'veo_i2v' | 'nexavids_t2v' | 'nexavids_i2v' | 'nexavids_r2v' | 'nexavids_extend' | 'nexavids_img', NbMediaRule> = {
   t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
   sfv: { minImages: 1, maxImages: 1, minVideos: 0, maxVideos: 0 },
   i2v: { minImages: 1, maxImages: 5, minVideos: 0, maxVideos: 0 },
@@ -30,6 +30,13 @@ export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo
   // Veo 3.1: t2v tanpa media, i2v 1-3 gambar (docs /api/v1/veo).
   veo_t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
   veo_i2v: { minImages: 1, maxImages: 3, minVideos: 0, maxVideos: 0 },
+  // NexaVids 2.0 (docs /api/v1/nexavids): i2v 1-20 gambar, r2v 1-5 video
+  // referensi + gambar opsional, extend tepat 1 video sumber + gambar opsional.
+  nexavids_t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
+  nexavids_i2v: { minImages: 1, maxImages: 20, minVideos: 0, maxVideos: 0 },
+  nexavids_r2v: { minImages: 0, maxImages: 20, minVideos: 1, maxVideos: 5 },
+  nexavids_extend: { minImages: 0, maxImages: 20, minVideos: 1, maxVideos: 1 },
+  nexavids_img: { minImages: 0, maxImages: 20, minVideos: 0, maxVideos: 0 },
 }
 
 export function nbMediaRule(mode: string): NbMediaRule {

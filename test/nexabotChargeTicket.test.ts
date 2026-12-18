@@ -327,3 +327,52 @@ test('usage Unlimited lama (cost 0) boleh dilabeli refund — tidak ada uang yan
   assert.equal(hasil.json?.refunded, 0)
   assert.equal(saldoOf(MEMBER), sebelum)
 })
+
+// ── NexaVids 2.0 ────────────────────────────────────────────────────────────
+
+async function nexavidsSubmit(headers: Record<string, string>, body: unknown) {
+  resetNexabotLaneJobs()
+  const res = await fetch(`${base}/api/public/nexabot/nexavids`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  })
+  return { status: res.status, json: (await res.json().catch(() => null)) as any }
+}
+
+test('nexavids: validasi body menolak sebelum upstream disentuh', async () => {
+  const sebelum = diterima.length
+  const tiket = potong(MEMBER, { cost: 400 })
+  const headers = { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiket) }
+
+  const tanpaPrompt = await nexavidsSubmit(headers, { mode: 't2v', prompt: '' })
+  assert.equal(tanpaPrompt.status, 400)
+  const durasiSalah = await nexavidsSubmit(headers, { mode: 't2v', prompt: 'tes', duration_sec: 60 })
+  assert.equal(durasiSalah.status, 400)
+  const i2vTanpaGambar = await nexavidsSubmit(headers, { mode: 'i2v', prompt: 'tes' })
+  assert.equal(i2vTanpaGambar.status, 400)
+  const extendDuaSumber = await nexavidsSubmit(headers, {
+    mode: 'extend', prompt: 'tes',
+    previous_video: 'data:video/mp4;base64,AAAA',
+    reference_videos: ['data:video/mp4;base64,AAAA'],
+  })
+  assert.equal(extendDuaSumber.status, 400)
+  assert.equal(diterima.length, sebelum, 'validasi yang gagal tidak boleh menyentuh upstream')
+})
+
+test('nexavids: submit sah memakai API key induk, tiket hangus dengan job_id', async () => {
+  const tiket = potong(MEMBER, { cost: 400 })
+  const hasil = await nexavidsSubmit(
+    { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiket) },
+    {
+      mode: 'i2v', prompt: 'tes nexavids', aspect_ratio: '9:16', duration_sec: 10,
+      images: ['data:image/png;base64,AAAA'],
+    },
+  )
+  assert.equal(hasil.status, 200, JSON.stringify(hasil.json))
+  assert.ok(terakhir().url.startsWith('/api/v1/nexavids'), `upstream yang dipanggil: ${terakhir().url}`)
+  assert.equal(terakhir().apiKey, MASTER, 'NexaVids wajib API key, bukan sesi cookie')
+  const tiketDb = statusTiket(tiket)
+  assert.equal(tiketDb?.state, 'consumed')
+  assert.ok(tiketDb?.job_id, 'job_id NexaVids tidak tercatat di tiket')
+})

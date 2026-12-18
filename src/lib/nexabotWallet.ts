@@ -108,6 +108,11 @@ export function isBoosterModelName(model: string | null | undefined): boolean {
   return NEXABOT_BOOSTER_OMNI_MODELS.includes(inti) || NEXABOT_BOOSTER_IMAGE_MODELS.includes(inti)
 }
 
+/** Cermin shared/pricing.ts: NexaVids 2.0 ditagih Premium Credit upstream — tidak pernah gratis oleh paket. */
+export function isNexavidsModelName(model: string | null | undefined): boolean {
+  return String(model || '').toLowerCase().startsWith('nexavids')
+}
+
 /** Keluarga yang dibebaskan Booster — satu sumber untuk semua copy UI. */
 export const NEXABOT_BOOSTER_COVERAGE = ['Omni Flash 1.2', 'Omni Lama 10s', 'GPT Image 2.5']
 
@@ -128,6 +133,7 @@ export const NEXABOT_BOOSTER_COMING_SOON_NOTE =
  * memutuskan lewat /deduct; ini hanya untuk tampilan (badge & copy).
  */
 export function nexabotFreeForModel(wallet: NexabotWallet | null | undefined, model: string): boolean {
+  if (isNexavidsModelName(model)) return false
   return !!wallet?.unlimited?.active || (isBoosterModelName(model) && !!wallet?.booster_unlimited?.active)
 }
 

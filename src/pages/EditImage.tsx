@@ -109,6 +109,9 @@ const NEXABOT_IMAGE_MODELS: ImageModelOption[] = [
   { value: 'nb:mai_image_2_5_pro', label: 'MAI Image 2.5 Pro (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'mai_image_25_pro' },
   // Jalur lama mode `img` tetap ada supaya tidak menghilangkan pilihan pengguna.
   { value: 'nb:img', label: '✨ GPT Image (ARKX Nxbot)', cr: 0.1, apiModel: 'img' },
+  // NexaVids 2.0 mode img (/api/v1/nexavids): 0,4 Premium Credit/gambar —
+  // harga member Rp400 (shared/pricing.ts nexavids_img), khusus API key.
+  { value: 'nb:nexavids_img', label: 'NexaVids 2.0 Image — Premium (ARKX Nxbot)', cr: 0.4, apiModel: 'nexavids_img', upstreamModel: 'nexavids_2_0' },
 ]
 
 const RUNNINGHUB_IMAGE_MODELS = [
@@ -812,7 +815,47 @@ export default function EditImagePage() {
     let creditCost: number | undefined
     let creditBalance: number | undefined
 
-    if (refFiles.length) {
+    if (nbUpstream === 'nexavids_2_0') {
+      // NexaVids 2.0 mode img: submit/poll/simpan lewat relay /nexavids
+      // (API key + Premium Credit). Referensi dikompresi jadi data URI.
+      const { submitNexabotNexavids, pollNexabotJob, saveNexabotResult } = lib
+      const references: string[] = []
+      for (const f of refFiles) {
+        const small = await lib.compressForApi(f, 1024, 0.72)
+        references.push(await new Promise<string>((resolve, reject) => {
+          const r = new FileReader()
+          r.onload = () => resolve(String(r.result))
+          r.onerror = () => reject(new Error('Gagal membaca file referensi'))
+          r.readAsDataURL(small)
+        }))
+      }
+      const nvAspect = ({
+        landscape_16_9: '16:9', square: '1:1', square_hd: '1:1',
+        portrait_4_3: '3:4', landscape_4_3: '4:3', portrait_16_9: '9:16', auto: '1:1',
+      } as Record<string, string>)[nbImageSize] || '1:1'
+      addLog(`[1/3] Submit NexaVids 2.0 Image (${references.length} referensi, ${nvAspect})...`, 'info')
+      const submitted = await submitNexabotNexavids({
+        mode: 'img',
+        prompt: prompt.trim(),
+        aspectRatio: nvAspect,
+        images: references.length > 0 ? references : undefined,
+      }, auth)
+      if (!submitted.ok || !submitted.jobId) throw new Error(submitted.error || 'Submit NexaVids gagal')
+      addLog(`   ✓ Job ID: ${submitted.jobId}`, 'success')
+      addLog(`[2/3] Polling status...`, 'info')
+      await pollNexabotJob(submitted.jobId, auth, (msg) => addLog(`   ${msg}`, 'debug'), {
+        path: `/nexavids/job/${submitted.jobId}`,
+        maxAttempts: 300,
+        maxTotalMs: 30 * 60 * 1000,
+      })
+      addLog(`[3/3] Menyimpan hasil permanen...`, 'info')
+      const saved = await saveNexabotResult(submitted.jobId, auth, `nexavids-${submitted.jobId}.png`, `/nexavids/save/${submitted.jobId}`)
+      if (!saved.ok || !saved.url) throw new Error(saved.error || 'Simpan hasil NexaVids gagal')
+      finalUrl = saved.url
+      creditCost = submitted.creditCost ?? 0.4
+      creditBalance = submitted.creditBalance
+      addLog(`   ✓ Selesai (NexaVids 2.0)`, 'success')
+    } else if (refFiles.length) {
       const hasil = await runNexabotReferenceEdit(lib, auth, {
         model: currentModel?.upstreamModel,
         aspect: nbIsNano ? nbAspect : undefined,

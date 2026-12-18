@@ -216,6 +216,29 @@ test('worker: finalisasi NexaBot jatuh ke unduhan Veo bila Omni menolak', async 
   assert.equal(bacaJob('nx-final-veo').result_url, 'https://bucket.test.r2.dev/veo-bersih.mp4')
 })
 
+test('worker: job NexaVids ditemukan di endpoint /nexavids bila /jobs dan Veo 404', async () => {
+  seedJob({ provider: 'nexabot', jobId: 'nx-nexavids-1', prompt: 'nexavids selesai' })
+  const { fn, panggilan } = fetchPalsu((url: string) => {
+    if (url.includes('/api/v1/nexavids/')) {
+      return { status: 200, body: { ok: true, job: { status: 'done', video_url: 'https://cdn.test/nexavids-hasil.mp4' } } }
+    }
+    return { status: 404, body: { ok: false, error: 'not found' } }
+  })
+  const deps = {
+    unduhOmni: async () => null,
+    unduhVeo: async () => null,
+    bersihkan: async (buf: Buffer) => ({ buffer: buf, applied: false, via: 'none' as const }),
+    simpan: async () => 'https://bucket.test.r2.dev/tidak-dipakai.mp4',
+  }
+  const hasil = await worker.jalankanTickSekali(fn, deps as any)
+  assert.equal(hasil.selesai, 1)
+  const job = bacaJob('nx-nexavids-1')
+  assert.equal(job.status, 'done')
+  assert.equal(job.result_url, 'https://cdn.test/nexavids-hasil.mp4')
+  const nvCall = (panggilan as any[]).find((p) => String(p.url || p).includes('/api/v1/nexavids/'))
+  assert.ok(nvCall, 'endpoint NexaVids harus dipanggil')
+})
+
 test('worker: finalisasi NexaBot gagal total → tetap done (resume klien bisa menyimpan)', async () => {
   seedJob({ provider: 'nexabot', jobId: 'nx-final-gagal', prompt: 'tetap done' })
   const { fn } = fetchPalsu(() => ({ status: 200, body: { job: { status: 'completed' } } }))

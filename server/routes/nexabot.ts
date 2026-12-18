@@ -2301,7 +2301,7 @@ async function simpanHasilJob(
       alertGenerateBerhasil({
         userId,
         trxId: u ? `AM-${u.id}` : `AM-${jobId.slice(0, 8).toUpperCase()}`,
-        model: upstreamUrl.includes('/veo/') ? 'Veo (ARKX Nxbot)' : 'Omni Flash (ARKX Nxbot)',
+        model: upstreamUrl.includes('/nexavids/') ? 'NexaVids 2.0 (ARKX Nxbot)' : upstreamUrl.includes('/veo/') ? 'Veo (ARKX Nxbot)' : 'Omni Flash (ARKX Nxbot)',
         hargaLabel: u ? (u.cost > 0 ? `Rp ${u.cost.toLocaleString('id-ID')}` : 'Paket Unlimited (Rp0)') : 'Sesuai saldo/paket',
       })
     } catch { /* notifikasi tidak boleh menggagalkan simpan */ }
@@ -2445,6 +2445,169 @@ router.get('/veo/download/:id', async (req: Request, res: Response) => {
 router.post('/veo/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')
   await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/veo/jobs/${jobId}/download`, { kunciSaja: serverAccounts().some((a) => !!a.apiKey) })
+})
+
+// ── NexaVids 2.0 (endpoint khusus /api/v1/nexavids, docs Nexvid) ──
+// Premium: 0,4 Premium Credit per generate (video maupun gambar), HANYA
+// via API key — sesi cookie Unlimited tidak diterima jalur ini. Harga
+// member Rp400/generate (shared/pricing.ts nexavids_*), tidak pernah
+// dibebaskan paket Unlimited/Booster (ditegakkan di /deduct). Mode:
+// t2v/i2v (s/d 20 gambar)/r2v (s/d 5 video referensi)/extend (1 video
+// sumber, duration_sec = tambahan)/img. Durasi video 4–30 detik.
+function nexavidsAuth(req: Request, opts: { membuatJob?: boolean; bacaSaja?: boolean; jobId?: string }): ResolvedUpstreamAuth {
+  return resolveUpstreamAuth(req, { ...opts, kunciSaja: true })
+}
+
+const NEXAVIDS_ASPECTS = new Set(['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:3', '3:2'])
+const NEXAVIDS_MODE_ALIASES: Record<string, string> = {
+  video: 't2v', image: 'img', text_to_video: 't2v', image_to_video: 'i2v',
+  v2v: 'r2v', video_to_video: 'r2v', continue: 'extend', text_to_image: 'img',
+}
+
+function dataUriVideoAtauGambarValid(v: unknown, prefix: string, maksKarakter: number): boolean {
+  return typeof v === 'string' && v.startsWith(prefix) && v.length <= maksKarakter
+}
+
+router.post('/nexavids', async (req: Request, res: Response) => {
+  const body = req.body ?? {}
+  const images: unknown[] = Array.isArray(body.images) ? body.images : typeof body.image === 'string' ? [body.image] : []
+  const referenceVideos: unknown[] = Array.isArray(body.reference_videos) ? body.reference_videos : []
+  const modeMentah = String(body.mode || '').trim().toLowerCase()
+  const mode = NEXAVIDS_MODE_ALIASES[modeMentah] || modeMentah
+    || (body.previous_video ? 'extend' : referenceVideos.length ? 'r2v' : images.length ? 'i2v' : 't2v')
+  if (!['t2v', 'i2v', 'r2v', 'extend', 'img'].includes(mode)) {
+    return res.status(400).json({ ok: false, error: 'Mode NexaVids 2.0 harus t2v, i2v, r2v, extend, atau img.' })
+  }
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+  if (!prompt || prompt.length > 2000) {
+    return res.status(400).json({ ok: false, error: 'Prompt NexaVids 2.0 wajib diisi, maks 2000 karakter.' })
+  }
+  let aspectRatio = typeof body.aspect_ratio === 'string' ? body.aspect_ratio.trim()
+    : typeof body.aspect === 'string' ? body.aspect.trim() : ''
+  if (!aspectRatio && (body.ratio === 1 || body.ratio === '1')) aspectRatio = '16:9'
+  if (!aspectRatio && (body.ratio === 2 || body.ratio === '2')) aspectRatio = '9:16'
+  if (!aspectRatio) aspectRatio = mode === 'img' ? '1:1' : '16:9'
+  if (!NEXAVIDS_ASPECTS.has(aspectRatio)) {
+    return res.status(400).json({ ok: false, error: 'Aspect ratio NexaVids 2.0 tidak valid (9:16, 16:9, 1:1, 4:3, 3:4, 21:9, 2:3, 3:2).' })
+  }
+  let durationSec = 10
+  if (mode !== 'img') {
+    const dur = Number(body.duration_sec ?? body.duration ?? 10)
+    if (!Number.isFinite(dur) || dur < 4 || dur > 30) {
+      return res.status(400).json({ ok: false, error: 'Durasi NexaVids 2.0 harus 4–30 detik.' })
+    }
+    durationSec = Math.round(dur)
+  }
+  if (images.length > 20 || !images.every((v) => dataUriVideoAtauGambarValid(v, 'data:image/', 11_500_000))) {
+    return res.status(400).json({ ok: false, error: 'NexaVids 2.0 menerima maks 20 gambar data URI (maks ±8 MB per gambar).' })
+  }
+  if (referenceVideos.length > 5 || !referenceVideos.every((v) => dataUriVideoAtauGambarValid(v, 'data:video/', 170_000_000))) {
+    return res.status(400).json({ ok: false, error: 'NexaVids 2.0 r2v menerima maks 5 video referensi data URI.' })
+  }
+  const previousVideo = typeof body.previous_video === 'string' && body.previous_video ? body.previous_video : ''
+  if (previousVideo && !dataUriVideoAtauGambarValid(previousVideo, 'data:video/', 170_000_000)) {
+    return res.status(400).json({ ok: false, error: 'Video sumber extend NexaVids 2.0 harus data URI video yang valid.' })
+  }
+  if (previousVideo && referenceVideos.length) {
+    return res.status(400).json({ ok: false, error: 'previous_video dan reference_videos tidak boleh dikirim bersamaan.' })
+  }
+  if (mode === 'i2v' && images.length < 1) {
+    return res.status(400).json({ ok: false, error: 'NexaVids 2.0 i2v butuh minimal 1 gambar referensi.' })
+  }
+  if (mode === 'r2v' && referenceVideos.length < 1) {
+    return res.status(400).json({ ok: false, error: 'NexaVids 2.0 r2v butuh minimal 1 video referensi.' })
+  }
+  if (mode === 'extend' && !previousVideo) {
+    return res.status(400).json({ ok: false, error: 'NexaVids 2.0 extend butuh 1 video sumber (previous_video).' })
+  }
+
+  const auth = nexavidsAuth(req, { membuatJob: true })
+  if (auth.antrean) {
+    return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
+  }
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'NexaVids 2.0 butuh API key ARKX Nxbot (sesi cookie tidak diterima) — admin perlu mengatur API key server atau member memakai API key sendiri dengan Premium Credit.' })
+  }
+  const tiket = tiketServer(req, auth, 'submit')
+  if (!tiket.ok) {
+    lepasReservasi(auth.accountId)
+    return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
+  }
+
+  const upstreamBody: Record<string, any> = { mode, prompt, aspect_ratio: aspectRatio }
+  if (mode !== 'img') upstreamBody.duration_sec = durationSec
+  if (mode !== 't2v' && images.length) upstreamBody.images = images
+  if (mode === 'r2v') upstreamBody.reference_videos = referenceVideos
+  if (mode === 'extend') upstreamBody.previous_video = previousVideo
+  console.log(`[nexabot-local] POST /api/v1/nexavids (mode: ${mode}${mode !== 'img' ? `, ${durationSec}s` : ''})`)
+  const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/v1/nexavids`, {
+    method: 'POST',
+    headers: { ...auth.headers, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify(upstreamBody),
+  }, {
+    kredensialServer: auth.credential?.source === 'master',
+    credential: auth.credential,
+    accountId: auth.accountId,
+    cadangan: auth.cadangan && {
+      ...auth.cadangan,
+      url: `${NEXABOT_BASE}/api/v1/nexavids`,
+      body: JSON.stringify(upstreamBody),
+    },
+  })
+  lepasReservasi(auth.accountId)
+  if (hasil) {
+    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    if (!hasil.antreanPenuh) recordUpstreamUsage({
+      req,
+      route: 'nexavids',
+      statusCode: hasil.status,
+      bodyText: hasil.text,
+      credential: auth.kredensialKlien && hasil.credential === auth.credential
+        ? auth.kredensialKlien
+        : hasil.credential,
+    })
+  }
+})
+
+router.get('/nexavids/job/:id', async (req: Request, res: Response) => {
+  const jobId = String(req.params.id || '')
+  const auth = nexavidsAuth(req, { bacaSaja: true, jobId })
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
+  }
+  if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
+  const hasil = await relayUpstream(res, 'job', `${NEXABOT_BASE}/api/v1/nexavids/${jobId}`, {
+    method: 'GET',
+    headers: { ...auth.headers, 'Accept': 'application/json' },
+  }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
+  if (!hasil) return
+  if (hasil.status === 404) {
+    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job nexavids ${jobId} hilang (404) — kunci lane dilepas`)
+    lupakanAkunJob(jobId)
+    return
+  }
+  if (hasil.status >= 200 && hasil.status < 300) {
+    if (isNexabotJobFinishedText(hasil.text)) {
+      if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job nexavids ${jobId} selesai — kunci lane dilepas`)
+    } else {
+      touchNexabotJob(jobId)
+    }
+  }
+})
+
+router.get('/nexavids/download/:id', async (req: Request, res: Response) => {
+  const jobId = String(req.params.id || '')
+  const auth = nexavidsAuth(req, { bacaSaja: true, jobId })
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
+  }
+  if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
+  await streamHasilJob(res, jobId, `${NEXABOT_BASE}/api/v1/nexavids/${jobId}/download`, `nexabot-nexavids-${jobId}.mp4`, auth.headers)
+})
+
+router.post('/nexavids/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
+  const jobId = String(req.params.id || '')
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/nexavids/${jobId}/download`, { kunciSaja: true })
 })
 
 // ── Daftar mode/model yang tersedia ─────────────────────────────────────
