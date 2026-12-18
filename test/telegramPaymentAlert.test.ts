@@ -1,8 +1,9 @@
 /**
- * SEGEL: notifikasi pembayaran Telegram terpusat — semua pembayaran lunas
- * lewat handleRow (qrisPayment) memicu SATU alertInfo, dan pembuatan
- * checkout memicu notif pending. Pengiriman memakai Telegram Bot API
- * (TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID) di alerts.ts.
+ * SEGEL: notifikasi pembayaran Telegram terpusat — semua pembayaran LUNAS
+ * lewat handleRow (qrisPayment) memicu SATU alertInfo. Pembuatan checkout
+ * (belum ada transaksi) TIDAK boleh memicu notif Telegram sama sekali.
+ * Pengiriman memakai Telegram Bot API (TELEGRAM_BOT_TOKEN +
+ * TELEGRAM_CHAT_ID) di alerts.ts.
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -28,12 +29,11 @@ test('qrisPayment: satu alert terpusat di handleRow untuk semua tabel', () => {
   assert.ok(s.includes('SELECT name, email FROM users'), 'identitas diambil dari tabel users')
 })
 
-test('gateway: pembuatan pembayaran memicu notif pending', () => {
+test('gateway: pembuatan checkout TIDAK memicu notif Telegram (belum ada transaksi)', () => {
   const s = baca('../server/lib/velianpay.ts')
-  assert.ok(s.includes('Pembayaran Baru di Web (menunggu bayar)'), 'notif pending ada di konektor gateway')
-  assert.equal((s.match(/Pembayaran Baru di Web/g) || []).length, 1, 'notif pending hanya PayGateMe — VelianPay mati, tidak ada fallback')
-  assert.ok(!s.includes("gateway: 'VelianPay'"), 'tidak ada notif gateway VelianPay')
-  assert.ok(s.includes('infoUserPending'), 'notif pending harus menyertakan nama+email pembayar')
+  assert.ok(!s.includes('Pembayaran Baru di Web'), 'notif pending dihapus — checkout dibuat bukan transaksi')
+  assert.equal((s.match(/alertInfo\(/g) || []).length, 0, 'konektor gateway tidak boleh mengirim alertInfo sama sekali')
+  assert.ok(!s.includes('infoUserPending'), 'helper notif pending ikut dihapus')
 })
 
 test('notif generate: format screenshot (tersamar, WIB, footer, tombol web) + hook 4 jalur', async () => {

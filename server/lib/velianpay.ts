@@ -32,7 +32,6 @@
 import db from '../db.js'
 import QRCode from 'qrcode'
 import { approveTopupRef, logPaymentVerify, QRIS_TABLES } from './qrisPayment.js'
-import { alertInfo } from './alerts.js'
 
 const pgBaseUrl = () => (process.env.PAYGATEME_BASE_URL || 'https://payget.marilang.com').replace(/\/+$/, '')
 const pgApiKey = () => (process.env.PAYGATEME_API_KEY || '').trim()
@@ -199,17 +198,6 @@ async function qrisImageDariGateway(raw: unknown): Promise<string> {
 }
 
 
-/** Nama + email pembayar untuk notif Telegram pembayaran baru. */
-function infoUserPending(userId: number): Record<string, string> {
-  const out: Record<string, string> = { user_id: String(userId) }
-  try {
-    const u = db.prepare('SELECT name, email FROM users WHERE id = ?').get(userId) as { name: string; email: string } | undefined
-    if (u?.name) out.nama = u.name
-    if (u?.email) out.email = u.email
-  } catch { /* notif tetap terkirim dengan user_id */ }
-  return out
-}
-
 /**
  * Buat pembayaran PayGateMe. Reference deterministik per upaya tersimpan
  * (`<tabel>-<id>-a<jumlah baris tersimpan>`, maks 80 karakter): retry setelah
@@ -283,13 +271,12 @@ async function createPaygatemePayment(opts: {
       action: 'payment_created',
       detail: `PayGateMe ${paymentId} reference ${reference} → QRIS ${qrisImage ? 'tersedia' : 'kosong'}`,
     })
-    alertInfo('🧾 Pembayaran Baru di Web (menunggu bayar)', {
-      jenis: String(QRIS_TABLES.find((x) => x.table === opts.refTable)?.label || opts.refTable),
-      id: String(opts.refId),
-      nominal: `Rp ${Math.round(payable).toLocaleString('id-ID')}`,
-      ...infoUserPending(opts.userId),
-      gateway: 'PayGateMe',
-    })
+    // Sengaja TANPA notifikasi Telegram di sini: checkout dibuat bukan
+    // transaksi — member bisa saja tidak jadi membayar, dan notif "pembayaran
+    // baru" untuk pembayaran yang kedaluwarsa hanya membingungkan admin
+    // (keluhan 18 Des 2026). Telegram hanya untuk yang LUNAS, terpusat di
+    // handleRow (qrisPayment). Aktivitas pending cukup tercatat di
+    // payment_verify_log + antrean admin web.
     return { checkout_url: checkout, payable_amount: payable, unique_code: code, qris_image: qrisImage }
   } catch (e: any) {
     console.warn('[paygateme] create error:', e?.message)
