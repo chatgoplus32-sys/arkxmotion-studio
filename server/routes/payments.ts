@@ -8,6 +8,7 @@ import {
 } from '../lib/paymentEmailWatcher.js'
 import { QRIS_TABLES, extractAmounts, matchIncomingAmount, approveTopupRef, logPaymentVerify } from '../lib/qrisPayment.js'
 import { velianpayReady, velianpayStatus, isPaidStatus, pollVelianpayPayments, createVelianpayPayment, findReusableCheckout, nominalLunasValid, paygatemeSuspendedUntil } from '../lib/velianpay.js'
+import { qrisgateReady } from '../lib/qrisgate.js'
 import { getLicenseState } from '../lib/license.js'
 
 type VelianpayCheckout = {
@@ -62,6 +63,8 @@ router.get('/status', authenticateToken, requireAdmin, (_req: AuthRequest, res: 
     ).get() as { pending: number | null; paid_24h: number | null; last_created_at: string | null }
     const velianpay = {
       ready: velianpayReady(),
+      // Nama gateway utama yang sedang dipakai (QRISGate bila terkonfigurasi).
+      provider: qrisgateReady() ? 'QRISGate' : 'PayGateMe',
       pending: bp.pending ?? 0,
       paid_24h: bp.paid_24h ?? 0,
       last_created_at: bp.last_created_at,

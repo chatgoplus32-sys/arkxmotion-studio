@@ -259,7 +259,7 @@ export default function AdminTopupPage() {
       const data = await res.json().catch(() => ({} as any))
       if (res.ok) {
         const parts: string[] = []
-        if (data.velianpay) parts.push(`PayGateMe: ${data.velianpay.checked ?? 0} dicek, ${data.velianpay.paid ?? 0} lunas`)
+        if (data.velianpay) parts.push(`Gateway: ${data.velianpay.checked ?? 0} dicek, ${data.velianpay.paid ?? 0} lunas`)
         if (data.email) parts.push(`Email: ${data.email.checked ?? 0} email, ${data.email.matched ?? 0} cocok`)
         addToast(parts.join(' · ') || 'Cek selesai', data.email?.error ? 'error' : 'success')
         fetchPayStatus()
@@ -632,7 +632,7 @@ export default function AdminTopupPage() {
 
       <Section
         title="🤖 Verifikasi Otomatis QRIS"
-        sub="Pembayaran QRIS disetujui otomatis lewat PayGateMe; email notifikasi bank/e-wallet jadi jalur cadangan"
+        sub={`Pembayaran QRIS disetujui otomatis lewat ${payStatus?.velianpay?.provider || 'QRISGate'}; email notifikasi bank/e-wallet jadi jalur cadangan`}
         right={
           <Button size="sm" onClick={handleCheckNow} disabled={payChecking || !(payStatus?.ready || payStatus?.velianpay?.ready)}>
             {payChecking ? 'Mengecek…' : 'Cek Pembayaran Sekarang'}
@@ -644,14 +644,14 @@ export default function AdminTopupPage() {
             <div className="text-sm flex flex-wrap items-center gap-x-3 gap-y-1">
               {payStatus.velianpay?.ready ? (
                 <>
-                  <span className="text-emerald-400 font-semibold">✅ PayGateMe aktif</span>
+                  <span className="text-emerald-400 font-semibold">✅ {payStatus.velianpay.provider || 'QRISGate'} aktif</span>
                   <span className="text-muted-foreground">
                     {payStatus.velianpay.paid_24h} lunas otomatis 24j · {payStatus.velianpay.pending} menunggu bayar
                   </span>
                 </>
               ) : (
                 <span className="text-amber-400">
-                  ⚠️ PayGateMe nonaktif — set <code>PAYGATEME_API_KEY</code> di .env server lalu restart. Tanpa itu checkout QRIS otomatis tidak dibuat (fallback QRIS manual/pencocok nominal). VelianPay sudah mati, jangan dipakai lagi.
+                  ⚠️ Gateway pembayaran utama nonaktif — set <code>QRISGATE_API_KEY</code> (utama) atau <code>PAYGATEME_API_KEY</code> di .env server lalu restart. Tanpa itu checkout QRIS otomatis tidak dibuat (fallback QRIS manual/pencocok nominal). VelianPay sudah mati, jangan dipakai lagi.
                 </span>
               )}
             </div>
