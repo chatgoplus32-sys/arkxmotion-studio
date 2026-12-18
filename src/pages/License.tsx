@@ -127,7 +127,7 @@ export default function LicensePage() {
   // pembayaran terdeteksi gateway, tanpa perlu muat ulang manual.
   useEffect(() => {
     if (!pendingPayment) return
-    const timer = setInterval(loadStatus, 10000)
+    const timer = setInterval(loadStatus, 3000)
     return () => clearInterval(timer)
   }, [pendingPayment, loadStatus])
 
@@ -377,7 +377,7 @@ export default function LicensePage() {
                 <div>
                   <div className="text-sm font-medium text-yellow-500">Menunggu pembayaran terdeteksi</div>
                   <p className="text-xs text-muted-foreground mt-1">
-                    Halaman ini mengecek status otomatis tiap 10 detik. Begitu lunas, lisensi langsung aktif 30 hari.
+                    Halaman ini mengecek status otomatis tiap 3 detik — tetap di halaman ini sampai status berubah lunas. Begitu lunas, lisensi langsung aktif 30 hari.
                   </p>
                 </div>
               </div>

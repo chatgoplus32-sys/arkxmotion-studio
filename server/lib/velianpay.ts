@@ -637,7 +637,12 @@ export function startVelianpayPoller(): () => void {
   // (maks 25) dan berhenti total kalau tidak ada. Bisa diatur lewat env
   // (batas bawah 5 detik; lebih cepat dari itu tidak berguna tanpa webhook
   // karena API PayGateMe sendiri yang mencatat lunas).
-  const intervalMs = Math.max(5_000, Number(process.env.PAYGATEME_POLL_MS) || 5_000)
+  // QRISGate: webhook = jalur utama (real-time); polling 3 detik sebagai
+  // jaring pengaman murah (endpoint status QRISGate ringan, maks 25 baris).
+  // PayGateMe-only tetap menghormati env dengan lantai 5 detik (saran gateway).
+  const intervalMs = qrisgateReady()
+    ? 3_000
+    : Math.max(5_000, Number(process.env.PAYGATEME_POLL_MS) || 5_000)
   console.log(`[velianpay] Poller aktif — cek payment pending tiap ${Math.round(intervalMs / 1000)} detik.`)
   const timer = setInterval(() => {
     pollVelianpayPayments().catch((e) => console.warn('[velianpay] poll gagal:', e))

@@ -111,7 +111,7 @@ export default function NexaBotTopupPage() {
     const timer = setInterval(() => {
       fetchBalance()
       fetchTopups()
-    }, 8000)
+    }, 3000)
     return () => clearInterval(timer)
   }, [adaPending, step, fetchBalance, fetchTopups])
 

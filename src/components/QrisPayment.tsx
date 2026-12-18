@@ -60,6 +60,9 @@ export function VelianpayCheckoutButton({ url, payable, image }: { url?: string 
             : `Buka halaman checkout ${labelGateway} lalu pindai QR di sana — jangan pakai QR dari tempat lain, karena nominalnya harus tepat untuk terdeteksi otomatis.`}
         </span>
       </div>
+      <div className="mx-4 mb-3 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-300">
+        ⚠️ Sudah scan QRIS? Jangan keluar dari halaman ini sampai status berubah LUNAS — pembayaran terdeteksi otomatis dalam hitungan detik.
+      </div>
     </div>
   )
 }
@@ -133,6 +136,9 @@ export function QrisPanel({
           — QRIS dinamis mati sementara, bayar lewat QRIS statis di bawah dengan nominal TEPAT. Pembayaranmu tetap terverifikasi seperti biasa.
         </p>
       )}
+      <p className="mt-2 rounded-lg border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-300">
+        ⚠️ Sudah scan QRIS? Jangan keluar dari halaman ini sampai status berubah LUNAS — pembayaran terdeteksi otomatis dalam hitungan detik.
+      </p>
       {nominal ? (
         <div className="mt-2 text-sm text-muted-foreground">
           Siap bayar: <b className="text-amber-400">TEPAT Rp {nominal.toLocaleString('id-ID')}</b>
