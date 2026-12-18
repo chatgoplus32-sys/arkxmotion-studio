@@ -86,7 +86,7 @@ export default function MullerTopupPage() {
 
   return (
     <PageContent>
-      <PageHeader eyebrow="SALDO LAYANAN" title="Top Up" highlight="ARKX Muller" desc="Isi saldo Rupiah ARKX Muller lewat QRIS PayGateMe." />
+      <PageHeader eyebrow="SALDO LAYANAN" title="Top Up" highlight="ARKX Muller" desc="Isi saldo Rupiah ARKX Muller lewat QRISGate." />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-5">

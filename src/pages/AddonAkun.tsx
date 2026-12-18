@@ -47,7 +47,7 @@ const BENEFITS = [
 ]
 
 const STEPS = [
-  { title: 'Klik Bayar Sekarang', desc: 'QRIS dinamis PayGateMe muncul dengan nominal TEPAT (harga + kode unik).' },
+  { title: 'Klik Bayar Sekarang', desc: 'QRIS dinamis QRISGate muncul dengan nominal TEPAT (harga + kode unik).' },
   { title: 'Scan & bayar', desc: 'Bayar nominal tepat lewat QRIS — pembayaran terverifikasi otomatis.' },
   { title: 'Terima 3 akun', desc: 'Periode add-on langsung aktif 30 hari; admin menyerahkan 3 akun email di halaman ini.' },
 ]
@@ -234,9 +234,9 @@ export default function AddonAkunPage() {
     if (bp) {
       setCheckoutUrl(bp.checkout_url ?? null)
       setCheckoutImage(bp.qris_image ?? null)
-      addToast('QRIS PayGateMe siap — bayar sesuai nominal', 'success')
+      addToast('QRISGate siap — bayar sesuai nominal', 'success')
     } else {
-      addToast('QRIS PayGateMe masih gagal disiapkan — coba lagi', 'error')
+      addToast('QRISGate masih gagal disiapkan — coba lagi', 'error')
     }
   }
 
@@ -259,7 +259,7 @@ export default function AddonAkunPage() {
         payment: data.payment,
       }))
       setNote('')
-      addToast('QRIS PayGateMe siap — selesaikan pembayaran, add-on aktif otomatis', 'success')
+      addToast('QRISGate siap — selesaikan pembayaran, add-on aktif otomatis', 'success')
     } catch (e: any) {
       addToast(e?.message || 'Gagal mengirim konfirmasi', 'error')
     } finally {
@@ -442,7 +442,7 @@ export default function AddonAkunPage() {
 
         <Section
           title="Pembayaran Add-on Akun"
-          sub="QRIS dinamis PayGateMe — nominal tepat, terverifikasi otomatis"
+          sub="QRIS dinamis QRISGate — nominal tepat, terverifikasi otomatis"
           right={<StatusBadge status={status?.payment?.status ?? 'none'} />}
         >
           <div className="flex items-baseline justify-between rounded-xl bg-secondary/50 border border-border px-4 py-3 mb-4">
@@ -532,7 +532,7 @@ export default function AddonAkunPage() {
 
               <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm">
                 <div className="flex items-center gap-2 font-semibold text-foreground mb-1">
-                  <QrCode className="h-4 w-4 text-primary" /> QRIS dinamis PayGateMe
+                  <QrCode className="h-4 w-4 text-primary" /> QRIS dinamis QRISGate
                 </div>
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   Pembayaran lewat QRIS dinamis: nominal TEPAT (harga Add-on + kode unik),

@@ -43,7 +43,7 @@ export default function RegisterPage() {
       .catch(() => {})
   }, [])
 
-  // Render payload QRIS dinamis PayGateMe menjadi gambar QR.
+  // Render payload QRIS dinamis QRISGate menjadi gambar QR.
   useEffect(() => {
     const payload = payFlow?.channel === 'PAYGATEME' ? payFlow.qrisPayload : null
     if (!payload) { setPgmQrDataUrl(null); return }
@@ -129,7 +129,7 @@ export default function RegisterPage() {
   const retryQris = async () => {
     if (qrRetrying || !paymentToken) return
     if (payFlow?.channel === 'PAYGATEME') {
-      addToast('QRIS PayGateMe sudah tampil di atas', 'success')
+      addToast('QRISGate sudah tampil di atas', 'success')
       return
     }
     setQrRetrying(true)
@@ -282,7 +282,7 @@ export default function RegisterPage() {
                 {payFlow?.channel === 'PAYGATEME' ? (
                   <div className="mb-3 flex flex-col items-center gap-2">
                     {pgmQrDataUrl ? (
-                      <img src={pgmQrDataUrl} alt="QRIS PayGateMe" className="rounded-xl bg-white p-2" width={220} height={220} />
+                      <img src={pgmQrDataUrl} alt="QRISGate" className="rounded-xl bg-white p-2" width={220} height={220} />
                     ) : payFlow.qrisPayload ? (
                       <code className="block max-w-full break-all rounded-lg bg-white/[0.04] p-2 text-[10px] text-white/60">{payFlow.qrisPayload}</code>
                     ) : null}

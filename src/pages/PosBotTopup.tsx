@@ -148,9 +148,9 @@ export default function PosBotTopupPage() {
     setQrRetrying(false)
     if (bp) {
       setVelianpay(bp)
-      addToast('QRIS PayGateMe siap — bayar sesuai nominal', 'success')
+      addToast('QRISGate siap — bayar sesuai nominal', 'success')
     } else {
-      addToast('QRIS PayGateMe masih gagal disiapkan — coba lagi', 'error')
+      addToast('QRISGate masih gagal disiapkan — coba lagi', 'error')
     }
   }
 
@@ -236,7 +236,7 @@ export default function PosBotTopupPage() {
 
       {step === 'pay' && (
         <Section
-          title="Pembayaran via QRIS PayGateMe"
+          title="Pembayaran via QRISGate"
           sub="Klik Bayar → checkout PayGateMe, nominal TEPAT & terverifikasi otomatis"
         >
           <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />

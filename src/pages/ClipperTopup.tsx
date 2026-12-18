@@ -125,9 +125,9 @@ export default function ClipperTopupPage() {
     setQrRetrying(false)
     if (bp) {
       setVelianpay(bp)
-      addToast('QRIS PayGateMe siap — bayar sesuai nominal', 'success')
+      addToast('QRISGate siap — bayar sesuai nominal', 'success')
     } else {
-      addToast('QRIS PayGateMe masih gagal disiapkan — coba lagi', 'error')
+      addToast('QRISGate masih gagal disiapkan — coba lagi', 'error')
     }
   }
 
@@ -257,7 +257,7 @@ export default function ClipperTopupPage() {
       )}
 
       {step === 'pay' && (
-        <Section title="Pembayaran via QRIS PayGateMe" sub="Nominal TEPAT & terverifikasi otomatis">
+        <Section title="Pembayaran via QRISGate" sub="Nominal TEPAT & terverifikasi otomatis">
           <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
 
           {!(velianpay?.checkout_url || velianpay?.qris_image) && (

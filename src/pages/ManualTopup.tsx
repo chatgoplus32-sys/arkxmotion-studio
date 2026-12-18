@@ -150,9 +150,9 @@ export default function ManualTopupPage() {
     setQrRetrying(false)
     if (bp) {
       setVelianpay(bp)
-      addToast('QRIS PayGateMe siap — bayar sesuai nominal', 'success')
+      addToast('QRISGate siap — bayar sesuai nominal', 'success')
     } else {
-      addToast('QRIS PayGateMe masih gagal disiapkan — coba lagi', 'error')
+      addToast('QRISGate masih gagal disiapkan — coba lagi', 'error')
     }
   }
 
@@ -167,7 +167,7 @@ export default function ManualTopupPage() {
 
       <div className="grid gap-4 lg:grid-cols-5">
         <div className="lg:col-span-3">
-          <Section title="📝 Ajukan Top Up Manual" sub="Pilih provider dan nominal, lalu bayar lewat QRIS PayGateMe.">
+          <Section title="📝 Ajukan Top Up Manual" sub="Pilih provider dan nominal, lalu bayar lewat QRISGate.">
             <div className="space-y-4">
               <div>
                 <label htmlFor="manual-provider" className="mb-1.5 block text-xs font-medium text-muted-foreground">

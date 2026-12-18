@@ -19,6 +19,11 @@ import { adminWhatsappLink } from '@/lib/payment'
 export function VelianpayCheckoutButton({ url, payable, image }: { url?: string | null; payable?: number | null; image?: string | null }) {
   if (!url && !image) return null
   const nominal = payable ? Math.round(payable).toLocaleString('id-ID') : null
+  // Label gateway mengikuti checkout aktual: QRISGate (host qrisgate.web.id /
+  // gambar data-URL dari API-nya) vs PayGateMe legacy (URL gambar https).
+  const labelGateway = (url && /qrisgate\.web\.id/i.test(url)) || (image && image.startsWith('data:image/'))
+    ? 'QRISGate'
+    : 'PayGateMe'
   return (
     <div className="mb-4 overflow-hidden rounded-xl border-2 border-emerald-500/50 bg-emerald-500/10 shadow-[0_0_24px_-6px_rgba(16,185,129,0.45)]">
       <div className="bg-emerald-500/15 px-4 pt-3 pb-2 text-center">
@@ -32,7 +37,7 @@ export function VelianpayCheckoutButton({ url, payable, image }: { url?: string 
         <div className="flex justify-center bg-white/95 px-4 py-4">
           <img
             src={image}
-            alt="QRIS PayGateMe — pindai untuk membayar"
+            alt={`QRIS ${labelGateway} — pindai untuk membayar`}
             className="h-56 w-56 rounded-lg object-contain"
           />
         </div>
@@ -44,7 +49,7 @@ export function VelianpayCheckoutButton({ url, payable, image }: { url?: string 
           rel="noopener noreferrer"
           className="flex items-center justify-center gap-2 bg-emerald-500 px-4 py-3 text-sm font-bold text-white transition hover:bg-emerald-400"
         >
-          <ExternalLink className="h-4 w-4" /> {image ? 'Buka halaman checkout PayGateMe' : 'Bayar via QRIS PayGateMe'} <ArrowUpRight className="h-4 w-4" />
+          <ExternalLink className="h-4 w-4" /> {image ? `Buka halaman checkout ${labelGateway}` : `Bayar via QRIS ${labelGateway}`} <ArrowUpRight className="h-4 w-4" />
         </a>
       )}
       <div className="flex items-start gap-2 px-4 py-2.5 text-[10px] leading-relaxed text-muted-foreground">
@@ -52,7 +57,7 @@ export function VelianpayCheckoutButton({ url, payable, image }: { url?: string 
         <span>
           {image
             ? 'Pindai QR di atas dengan aplikasi pembayaranmu. Nominal sudah unik untuk pengajuan ini — jangan dibulatkan atau diganti.'
-            : 'Buka halaman checkout PayGateMe lalu pindai QR di sana — jangan pakai QR dari tempat lain, karena nominalnya harus tepat untuk terdeteksi otomatis.'}
+            : `Buka halaman checkout ${labelGateway} lalu pindai QR di sana — jangan pakai QR dari tempat lain, karena nominalnya harus tepat untuk terdeteksi otomatis.`}
         </span>
       </div>
     </div>
@@ -123,7 +128,7 @@ export function QrisPanel({
       </p>
       {suspendedUntil && (
         <p className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-300">
-          Gateway pembayaran (PayGateMe) sedang ditangguhkan sampai{' '}
+          Checkout QRIS dinamis sedang ditangguhkan sampai{' '}
           <b>{new Date(suspendedUntil).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' })} WIB</b>{' '}
           — QRIS dinamis mati sementara, bayar lewat QRIS statis di bawah dengan nominal TEPAT. Pembayaranmu tetap terverifikasi seperti biasa.
         </p>

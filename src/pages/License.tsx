@@ -93,7 +93,7 @@ export default function LicensePage() {
     if (paygatemeAvailable) setChannel('paygateme')
   }, [paygatemeAvailable])
 
-  // Render payload QRIS dinamis PayGateMe menjadi gambar QR.
+  // Render payload QRIS dinamis QRISGate menjadi gambar QR.
   const pgmPayload = pendingPayment?.channel === 'PAYGATEME' ? pendingPayment.qrisPayload : null
   useEffect(() => {
     if (!pgmPayload) { setPgmQrDataUrl(null); return }
@@ -350,7 +350,7 @@ export default function LicensePage() {
                 {pendingPayment.channel === 'PAYGATEME' ? (
                   <div className="flex flex-col items-center gap-2">
                     {pgmQrDataUrl ? (
-                      <img src={pgmQrDataUrl} alt="QRIS PayGateMe" className="rounded-xl bg-white p-2" width={240} height={240} />
+                      <img src={pgmQrDataUrl} alt="QRISGate" className="rounded-xl bg-white p-2" width={240} height={240} />
                     ) : (
                       <code className="block max-w-full break-all rounded-lg bg-background/60 p-2 text-[11px] text-muted-foreground">{pendingPayment.qrisPayload}</code>
                     )}
@@ -411,13 +411,13 @@ export default function LicensePage() {
                       onClick={() => setChannel('velianpay')}
                       className={`rounded-lg border px-3 py-2 text-sm ${channel === 'velianpay' ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-400' : 'border-border bg-secondary/50 text-muted-foreground'}`}
                     >
-                      QRIS PayGateMe Gateway
+                      QRISGate (gateway utama)
                     </button>
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-1">
                     {channel === 'paygateme'
                       ? 'QR dinamis dari merchant owner (GoPay/ShopeePay) — settlement terdeteksi realtime, lisensi aktif otomatis.'
-                      : 'Checkout QRIS PayGateMe gateway utama — settlement terdeteksi otomatis, lisensi aktif sendiri.'}
+                      : 'Checkout QRISGate — settlement terdeteksi otomatis, lisensi aktif sendiri.'}
                   </p>
                 </div>
               )}
