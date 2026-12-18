@@ -198,6 +198,8 @@ export interface NexabotWallet {
   premium_credits?: number
   /** Katalog paket Premium Credit NexaVids 2.0 versi server. */
   premium_packs?: NexavidsPremiumPack[]
+  /** Admin saja: saldo Premium Credit akun NexaBot server di upstream. */
+  server_premium_credits?: { balance: number; active: boolean; until: number | null } | null
   /**
    * Kunci ARKX Nxbot milik server: member yang sudah top up (Unlimited aktif atau
    * saldo > 0) bisa generate tanpa menempel API key sendiri. `reason` adalah
@@ -291,6 +293,7 @@ export async function fetchNexabotWallet(token: string): Promise<NexabotWallet |
       premium_packs: Array.isArray(data.premium_packs) && data.premium_packs.length > 0
         ? data.premium_packs
         : NEXAVIDS_PREMIUM_PACK_FALLBACKS,
+      server_premium_credits: data.server_premium_credits ?? undefined,
       // Build server lama belum mengirim `server_key`; anggap tidak tersedia
       // supaya UI tidak menawarkan jalur tanpa API key yang relay tolak.
       server_key: data.server_key ?? {

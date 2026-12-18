@@ -410,3 +410,17 @@ test('premium-topup: slug paket menentukan harga/kredit di server; approval meng
   assert.equal(lot.units_remaining, 48, '24 kredit = 48 unit setengah kredit')
   assert.ok(lot.jam_sisa > 47.9 && lot.jam_sisa <= 48.01, `kedaluwarsa harus ±48 jam, dapat ${lot.jam_sisa}`)
 })
+
+test('wallet state: saldo premium upstream server hanya untuk admin', async () => {
+  const sebagai = async (token: string) => {
+    const res = await fetch(`${base}/api/nexabot/balance`, { headers: { Authorization: `Bearer ${token}` } })
+    assert.equal(res.status, 200, JSON.stringify(await res.clone().json().catch(() => null)))
+    return res.json() as Promise<any>
+  }
+  const admin = await sebagai(adminToken())
+  assert.ok('server_premium_credits' in admin, 'admin harus melihat saldo premium upstream server')
+  assert.equal(admin.premium_credits, 0, 'admin belum punya kredit member sendiri')
+  const member = await sebagai(memberToken())
+  assert.equal('server_premium_credits' in member, false, 'member biasa tidak melihat saldo upstream server')
+  assert.equal(member.premium_credits, 24, 'saldo kredit member dari lot uji di atas')
+})

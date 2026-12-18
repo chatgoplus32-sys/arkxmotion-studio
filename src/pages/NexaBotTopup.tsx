@@ -254,7 +254,21 @@ export default function NexaBotTopupPage() {
             <div className="text-xs text-muted-foreground">Saldo ARKX Nxbot</div>
             <div className="text-2xl font-bold">{formatRp(wallet?.balance ?? 0)}</div>
           </div>
+          <div className="ml-auto text-right">
+            <div className="text-xs text-muted-foreground">Premium Credit NexaVids (kamu)</div>
+            <div className="text-2xl font-bold text-primary">{premiumCredits.toLocaleString('id-ID')} <span className="text-sm font-medium">kredit</span></div>
+            <div className="text-[11px] text-muted-foreground">≈ {Math.floor(premiumCredits * 2)} generate · 48 jam per topup</div>
+          </div>
         </div>
+        {wallet?.server_premium_credits && (
+          <div className="mt-2 text-[11px] text-amber-500">
+            Akun NexaBot server (upstream): <b>{wallet.server_premium_credits.balance} cr</b>
+            {wallet.server_premium_credits.active
+              ? ` · aktif s/d ${wallet.server_premium_credits.until ? formatDate(new Date(wallet.server_premium_credits.until).toISOString()) : '-'}`
+              : ' · TIDAK aktif'}
+            {' '}— top up di nexabot.id/credits#premium-credit sebelum habis/kedaluwarsa.
+          </div>
+        )}
 
         <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
           <span>Semua mode (t2v, sfv, i2v, r2v, extend, img, music, tts): <b className="text-foreground">{formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate</b></span>

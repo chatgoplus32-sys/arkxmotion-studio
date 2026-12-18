@@ -1864,6 +1864,7 @@ export default function EditImagePage() {
                   ) : provider === 'nexabot' ? (
                     <>
                       <div>• 💰 {formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/gambar dari saldo ARKX Nxbot</div>
+                      <div>• 💎 Premium Credit NexaVids: <b>{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (khusus NexaVids 2.0, 0,5/generate — top up di halaman Top Up ARKX Nxbot)</div>
                       {nbWallet?.unlimited?.active ? (
                         <div>• ♾️ Unlimited aktif — gratis semua mode ({nexabotRemainingLabel(nbWallet.unlimited)})</div>
                       ) : nbFreeForCurrentModel ? (

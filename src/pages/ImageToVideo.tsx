@@ -4216,6 +4216,9 @@ export default function ImageToVideoPage() {
                 <div>Failed generations: <b className="text-success">auto-refunded</b></div>
               )}
             </div>
+            <div className="mt-2 text-[11px] text-muted-foreground">
+              💎 Premium Credit NexaVids: <b className="text-foreground">{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (≈ {Math.floor((nbWallet?.premium_credits ?? 0) * 2)} generate NexaVids 2.0 — khusus NexaVids, 0,5/generate)
+            </div>
             {user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK) && (
               <div className="mt-2 text-[11px]">
                 <a href="/topup/nexabot" className="text-primary hover:underline font-medium">

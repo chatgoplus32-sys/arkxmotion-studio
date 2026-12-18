@@ -50,6 +50,7 @@ import {
   type NexabotPricingField,
 } from '../../shared/pricing.js'
 import { serverAccounts, serverCookieEligible, serverKeyEligible } from '../lib/nexabotAccounts.js'
+import { isAdminUser } from '../lib/providerMasterKey.js'
 import {
   premiumCredits,
   premiumUnits,
@@ -227,7 +228,33 @@ function unlimitedPayload(pkg: PackageRow | undefined) {
   }
 }
 
-router.get('/balance', authenticateToken, (req: AuthRequest, res: Response) => {
+/** Saldo Premium Credit akun NexaBot server di upstream (cache 60 dtk). */
+let cacheServerPremium: { at: number; data: { balance: number; active: boolean; until: number | null } | null } = { at: 0, data: null }
+async function serverPremiumUpstream(): Promise<{ balance: number; active: boolean; until: number | null } | null> {
+  if (Date.now() - cacheServerPremium.at < 60_000) return cacheServerPremium.data
+  let data: { balance: number; active: boolean; until: number | null } | null = null
+  const key = serverAccounts().find((a) => !!a.apiKey)?.apiKey || null
+  if (key) {
+    try {
+      const base = (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
+      const res = await fetch(`${base}/api/v1/api/credit`, {
+        headers: { 'x-api-key': key, Accept: 'application/json' },
+        signal: AbortSignal.timeout(8000),
+      })
+      if (res.ok) {
+        const j = await res.json().catch(() => null) as any
+        const p = j?.premium_credit
+        if (p && typeof p.balance === 'number') {
+          data = { balance: p.balance, active: p.active !== false, until: typeof p.until === 'number' ? p.until : null }
+        }
+      }
+    } catch { /* tampilkan null; halaman tetap jalan */ }
+  }
+  cacheServerPremium = { at: Date.now(), data }
+  return data
+}
+
+router.get('/balance', authenticateToken, async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user?.id
     if (!userId) return res.status(401).json({ error: 'Unauthorized' })
@@ -273,6 +300,9 @@ router.get('/balance', authenticateToken, (req: AuthRequest, res: Response) => {
       // 1 generate = 0,5 kredit) + katalog paket topup-nya.
       premium_credits: premiumCredits(walletUserId),
       premium_packs: NEXAVIDS_PREMIUM_PACKS,
+      // Khusus admin: saldo Premium Credit akun NexaBot server di upstream,
+      // supaya operator tahu kapan harus top up lagi di nexabot.id.
+      ...(isAdminUser(userId) ? { server_premium_credits: await serverPremiumUpstream() } : {}),
       server_key: {
         available: kind !== null,
         reason: alasan,
