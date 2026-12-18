@@ -228,6 +228,7 @@ test('member Unlimited tetap membayar NexaVids dengan Premium Credit (tidak grat
 
 test('saldo premium upstream: nilai sukses terakhir tidak tertimpa kegagalan fetch', async () => {
   _resetServerPremiumCacheForTest()
+  db.prepare("INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('nexabot_master_api_key', 'kunci-uji-premium', CURRENT_TIMESTAMP)").run()
   try {
     upstream = () => new Response(JSON.stringify({ premium_credit: { balance: 9.6, active: true, until: 1797757628184 } }), {
       status: 200, headers: { 'Content-Type': 'application/json' },
@@ -240,6 +241,7 @@ test('saldo premium upstream: nilai sukses terakhir tidak tertimpa kegagalan fet
     assert.equal(kedua?.balance, 9.6, 'cache sukses tetap tampil saat upstream gagal')
   } finally {
     _resetServerPremiumCacheForTest()
+    db.prepare("DELETE FROM app_settings WHERE key = 'nexabot_master_api_key'").run()
     upstream = () => new Response('{"job_id":"up-w1"}', { status: 200 })
   }
 })
