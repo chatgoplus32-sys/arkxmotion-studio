@@ -29,6 +29,13 @@ test('qrisPayment: satu alert terpusat di handleRow untuk semua tabel', () => {
   assert.ok(s.includes('SELECT name, email FROM users'), 'identitas diambil dari tabel users')
 })
 
+test('bot pembayaran khusus pembayaran: generate tidak fallback ke token/chat pembayaran', () => {
+  const s = baca('../server/lib/alerts.ts')
+  assert.ok(!s.includes('|| TELEGRAM_BOT_TOKEN()'), 'generate tidak boleh fallback ke token bot pembayaran')
+  assert.ok(!s.includes('|| TELEGRAM_CHAT_ID()'), 'generate tidak boleh fallback ke chat pembayaran')
+  assert.ok(s.includes('TELEGRAM_BOT_TOKEN_GENERATE'), 'generate memakai token khususnya sendiri bila dikonfigurasi')
+})
+
 test('gateway: pembuatan checkout TIDAK memicu notif Telegram (belum ada transaksi)', () => {
   const s = baca('../server/lib/velianpay.ts')
   assert.ok(!s.includes('Pembayaran Baru di Web'), 'notif pending dihapus — checkout dibuat bukan transaksi')

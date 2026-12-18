@@ -197,9 +197,11 @@ async function kirimTelegramGenerate(text: string): Promise<void> {
     console.log('[alert:info] notif generate dari instance non-produksi dilewati')
     return
   }
-  // Bot khusus generate bila dikonfigurasi, selain itu bot pembayaran.
-  const botToken = (process.env.TELEGRAM_BOT_TOKEN_GENERATE || '').trim() || TELEGRAM_BOT_TOKEN()
-  const chatId = (process.env.TELEGRAM_CHAT_ID_GENERATE || '').trim() || TELEGRAM_CHAT_ID()
+  // Bot pembayaran (@ARKXNotife_bot) KHUSUS notifikasi pembayaran member —
+  // notif generate TIDAK PERNAH jatuh ke sana. Tanpa token+chat khusus
+  // generate, notif generate hanya dicatat ke log server.
+  const botToken = (process.env.TELEGRAM_BOT_TOKEN_GENERATE || '').trim()
+  const chatId = (process.env.TELEGRAM_CHAT_ID_GENERATE || '').trim()
   if (!botToken || !chatId) {
     console.log(`[alert:info] ${text}`)
     return
