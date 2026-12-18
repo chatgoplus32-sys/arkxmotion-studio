@@ -112,6 +112,9 @@ test('flag dimatikan: job PROCESSING tetap di-drain sampai terminal dan lock dil
   process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
   process.env.TELEGRAM_BOT_TOKEN_GENERATE = 'test-bot-token'
   process.env.TELEGRAM_CHAT_ID_GENERATE = '12345'
+  // Test ini mensimulasikan instance produksi — gerbang instance (alerts.ts)
+  // hanya mengizinkan notif generate dari ARKX_INSTANCE=production.
+  process.env.ARKX_INSTANCE = 'production'
   fetchedUrls.length = 0
   upstream = () => new Response('{"status":"completed","url":"https://cdn.example/hasil.mp4"}', { status: 200 })
   assert.equal(await worker.drainTick(), 1)
@@ -119,6 +122,7 @@ test('flag dimatikan: job PROCESSING tetap di-drain sampai terminal dan lock dil
   assert.ok(fetchedUrls.some((u) => u.includes('api.telegram.org')), 'notifikasi Telegram harus dikirim saat hasil selesai')
   delete process.env.TELEGRAM_BOT_TOKEN_GENERATE
   delete process.env.TELEGRAM_CHAT_ID_GENERATE
+  delete process.env.ARKX_INSTANCE
   assert.equal(queue.getJob(jobId)!.queueStatus, 'COMPLETED')
   // Hasil disimpan permanen (bukan URL upstream mentah yang ber-watermark).
   assert.match(queue.getJob(jobId)!.resultUrl, /^https:\/\/app\.test\.local\/api\/public\/r2-file\//)
