@@ -56,6 +56,7 @@ test('normalisasi draft/status: naskah, harga, video, caption, hashtags', () => 
 // ─── Integrasi relay + wallet dengan upstream Muller palsu ─────────────────
 db.prepare("INSERT INTO users (id, email, password, name, role, approved) VALUES (1, 'a@uji.local', 'x', 'A', 'user', 1)").run()
 db.prepare("INSERT INTO users (id, email, password, name, role, approved) VALUES (2, 'b@uji.local', 'x', 'B', 'user', 1)").run()
+db.prepare("INSERT INTO users (id, email, password, name, role, approved) VALUES (3, 'admin@uji.local', 'x', 'Admin', 'admin', 1)").run()
 db.prepare('INSERT INTO muller_balance (user_id, balance) VALUES (1, 10000), (2, 10000)').run()
 
 let statusUpstream = 'processing'
@@ -95,6 +96,7 @@ const alamat = server.address() as { port: number }
 const base = `http://127.0.0.1:${alamat.port}`
 const tokenA = jwt.sign({ id: 1, email: 'a@uji.local', role: 'user' }, process.env.JWT_SECRET)
 const tokenB = jwt.sign({ id: 2, email: 'b@uji.local', role: 'user' }, process.env.JWT_SECRET)
+const tokenAdmin = jwt.sign({ id: 3, email: 'admin@uji.local', role: 'admin' }, process.env.JWT_SECRET)
 
 async function panggil(path: string, opts: { method?: string; token?: string; body?: any; charge?: number } = {}) {
   const res = await fetchAsli(`${base}${path}`, {
@@ -204,6 +206,45 @@ test('approve ditolak upstream <500 → saldo kembali; render failed → saldo k
   assert.equal(saldo(1), 8500)
 })
 
+test('admin Video Faceless: bypass saldo — deduct Rp0, approve langsung API server', async () => {
+  // Naskah gratis seperti member.
+  const buat = await panggil('/api/public/muller/faceless/scripts', {
+    method: 'POST', token: tokenAdmin,
+    body: { topic: 'fakta laut dalam', duration: 60, ai: 'haiku', voice: 'arnold', type: 'fakta_unik', media_mode: 'mix' },
+  })
+  assert.equal(buat.status, 201)
+  const idAdmin = buat.data.id
+
+  // Saldo admin nol/tidak ada baris — deduct tetap lolos dengan potongan Rp0.
+  const potong = await panggil('/api/muller/deduct', {
+    method: 'POST', token: tokenAdmin,
+    body: { model: 'muller-faceless', script_service: 'faceless', script_id: idAdmin },
+  })
+  assert.equal(potong.status, 200, JSON.stringify(potong.data))
+  assert.equal(potong.data.deducted, 0)
+  assert.equal(potong.data.admin, true)
+  assert.equal(saldo(3), 0)
+
+  // Deduct ulang idempoten untuk admin (tiket Rp0) — tidak kena 409 harga berubah.
+  const potongLagi = await panggil('/api/muller/deduct', {
+    method: 'POST', token: tokenAdmin,
+    body: { model: 'muller-faceless', script_service: 'faceless', script_id: idAdmin },
+  })
+  assert.equal(potongLagi.status, 200, JSON.stringify(potongLagi.data))
+  assert.equal(potongLagi.data.usage_id, potong.data.usage_id)
+
+  const approve = await panggil(`/api/public/muller/faceless/scripts/${idAdmin}/approve`, {
+    method: 'POST', token: tokenAdmin, body: {}, charge: potong.data.usage_id,
+  })
+  assert.equal(approve.status, 200, JSON.stringify(approve.data))
+  assert.equal(saldo(3), 0, 'admin tidak pernah terpotong saldo')
+
+  statusUpstream = 'completed'
+  const st = await panggil(`/api/public/muller/faceless/${idAdmin}`, { token: tokenAdmin })
+  assert.equal(st.data.status, 'completed')
+  assert.equal(st.data.video_url, 'https://cdn.x/hasil.mp4')
+})
+
 test('segel sumber: consuming hanya approve, timeout naskah 180dtk, menu & route terdaftar', () => {
   const relay = readFileSync(new URL('../server/routes/publicMuller.ts', import.meta.url), 'utf8')
   assert.match(relay, /timeoutMs: 180_000/)
@@ -215,6 +256,9 @@ test('segel sumber: consuming hanya approve, timeout naskah 180dtk, menu & route
   assert.ok(sidebar.includes("href: '/generate/faceless'") && sidebar.includes("href: '/generate/motion-grafis'"))
   const palette = readFileSync(new URL('../src/components/layout/CommandPalette.tsx', import.meta.url), 'utf8')
   assert.ok(palette.includes("route: '/generate/faceless'") && palette.includes("route: '/generate/motion-grafis'"))
+  // Bypass admin di klien: saldoKurang tidak boleh memblokir approve admin.
+  const halaman = readFileSync(new URL('../src/pages/MullerFacelessMotion.tsx', import.meta.url), 'utf8')
+  assert.match(halaman, /saldoKurang = !isAdmin &&/, 'admin dibypass dari gerbang saldo di halaman Faceless/Motion')
 })
 
 test.after(() => {

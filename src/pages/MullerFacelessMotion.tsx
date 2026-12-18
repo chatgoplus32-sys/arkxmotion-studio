@@ -55,6 +55,10 @@ const kePilihan = (list: string[]): MullerScriptChoice[] => list.map((v) => ({ v
 export default function MullerFacelessMotionPage({ service }: { service: MullerScriptService }) {
   const navigate = useNavigate()
   const token = useAuthStore((s) => s.token)
+  const user = useAuthStore((s) => s.user)
+  // Admin bypass: langsung API server tanpa potongan saldo (seperti provider
+  // lain) — member tetap dipotong sesuai saldo wallet Muller miliknya.
+  const isAdmin = user?.role === 'admin'
   const info = LABEL[service]
 
   const [options, setOptions] = useState<MullerScriptOptions | null>(null)
@@ -278,7 +282,7 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
     )
   }
 
-  const saldoKurang = draft != null && draft.price > 0 && saldo != null && saldo < draft.price
+  const saldoKurang = !isAdmin && draft != null && draft.price > 0 && saldo != null && saldo < draft.price
   const newsTidakBisa = ai === 'gemini' || jenis === 'stickman'
     || (options?.newsContext?.stylesNotSupported || []).includes(jenis)
 
@@ -304,7 +308,7 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
           <Section title={`🎬 ${info.judul}`} icon={<Clapperboard className="h-4 w-4" />}>
             <div className="mb-3 flex items-center justify-between rounded-xl border border-border bg-surface/50 p-3 text-sm">
               <span className="text-muted-foreground">Saldo Muller (Kredit) <Link to="/topup/muller" className="ml-1 font-semibold text-primary hover:underline">Top Up</Link></span>
-              <span className="font-black tabular-nums">{saldo == null ? '—' : saldo.toLocaleString('id-ID')}</span>
+              <span className="font-black tabular-nums">{isAdmin ? 'Admin · tanpa potongan' : saldo == null ? '—' : saldo.toLocaleString('id-ID')}</span>
             </div>
 
             {optionsError && (
@@ -488,7 +492,9 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
                     >
                       {fase === 'menyetujui'
                         ? 'Menyetujui…'
-                        : `Setujui & Buat Video${draft.price ? ` — ${rp(draft.price)}` : ''}`}
+                        : isAdmin
+                          ? 'Setujui & Buat Video (Admin — API server)'
+                          : `Setujui & Buat Video${draft.price ? ` — ${rp(draft.price)}` : ''}`}
                     </Button>
                   </>
                 )}

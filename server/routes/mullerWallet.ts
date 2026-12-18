@@ -118,7 +118,9 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
         // mengembalikan tiket yang sama, tidak memotong dua kali.
         const lama = db.prepare("SELECT id, cost FROM muller_usage WHERE id = ? AND user_id = ? AND status = 'used'")
           .get(script.usage_id, walletUserId) as { id: number; cost: number } | undefined
-        if (lama && lama.cost === script.price) {
+        // Admin: tiket lama cost 0 (tanpa potongan) juga idempoten — tanpa ini
+        // deduct ulang admin selalu kena 409 "harga berubah" dan approve macet.
+        if (lama && (lama.cost === script.price || (isAdminUser(userId) && lama.cost === 0))) {
           return res.json({ balance: ensureBalance(walletUserId), deducted: lama.cost, usage_id: lama.id, admin: isAdminUser(userId), estimate: false, label: '' })
         }
         if (lama) return res.status(409).json({ error: 'Harga naskah berubah sesudah saldo dipotong — hubungi admin' })
