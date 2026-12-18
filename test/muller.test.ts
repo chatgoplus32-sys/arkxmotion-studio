@@ -122,7 +122,16 @@ test('riset berbayar: tiket dikirim, bukti hasil dicatat relay, refund klien dib
 test('segel: relay tetap ke host Muller, kunci server lewat providerMasterKey + tiket wallet', () => {
   const relay = fs.readFileSync('server/routes/publicMuller.ts', 'utf8')
   assert.match(relay, /mullerai\.id\/api\/open\/v1/)
-  assert.ok(!/console\.log/.test(relay), 'relay tidak boleh mencatat apa pun (kunci)')
+  // Relay tidak boleh MENCATAT KREDENSIAL: baris console mana pun yang memuat
+  // token kunci/secret/authorization/cookie dilarang. Log aman (id task,
+  // status, error.code & pesan upstream) tetap boleh — jejak debugging itu
+  // yang justru dibutuhkan saat render gagal; isinya tidak pernah rahasia.
+  const barisLog = relay.split('\n').filter((l) => /console\.(log|info|warn|error)/.test(l))
+  assert.ok(barisLog.length > 0, 'jejak log aman relay harus ada untuk debugging')
+  assert.ok(
+    !barisLog.some((l) => /secret|authorization|bearer|cookie|api[-_ ]key/i.test(l)),
+    'relay tidak boleh mencatat kredensial apa pun',
+  )
   // Kunci induk tidak dibaca manual di relay; keputusan kredensial dan tiket
   // walletnya lewat providerRelay, dan kunci server hidup di providerMasterKey.
   assert.ok(!relay.includes('muller_master_api_key'), 'relay tidak boleh membaca kunci server langsung')

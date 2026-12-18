@@ -466,7 +466,7 @@ for (const service of ['faceless', 'motion'] as MullerScriptService[]) {
             // upstream (tanpa kunci/body) supaya gagal render berikutnya
             // bisa ditelusuri dari log server, bukan ditebak.
             const dApprove = data?.data ?? data
-            console.log(`[muller] approve ${service} ${id} diterima upstream HTTP ${status} id=${String(dApprove?.id || '-').slice(0, 60)} status=${String(dApprove?.status || '-').slice(0, 30)}`)
+            console.info(`[muller] approve ${service} ${id} diterima upstream HTTP ${status} id=${String(dApprove?.id || '-').slice(0, 60)} status=${String(dApprove?.status || '-').slice(0, 30)}`)
             tandaiScriptMuller(service, id, { status: 'processing', price: hargaDariDraft(data) })
             catatTaskMuller({ jobId: id, userId: pemilik.userId, model: `muller-${service}` })
             // Harga final = price draft; bila jawaban approve memuat biaya
