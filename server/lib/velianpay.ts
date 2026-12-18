@@ -32,14 +32,16 @@
 import db from '../db.js'
 import QRCode from 'qrcode'
 import { approveTopupRef, logPaymentVerify, QRIS_TABLES } from './qrisPayment.js'
+import { createQrisgatePayment, qrisgateReady, qrisgateStatus, QRISGATE_ORDER_PREFIX } from './qrisgate.js'
 
 const pgBaseUrl = () => (process.env.PAYGATEME_BASE_URL || 'https://payget.marilang.com').replace(/\/+$/, '')
 const pgApiKey = () => (process.env.PAYGATEME_API_KEY || '').trim()
 const pgEnabled = () => String(process.env.PAYGATEME_ENABLED || '').toLowerCase() !== 'false'
 export function velianpayReady(): boolean {
-  // Hanya PayGateMe. VelianPay mati total — tidak ada fallback ke sana
-  // saat key PayGateMe kosong (fallback-nya QRIS manual/pencocok nominal).
-  return paygatemeReady()
+  // QRISGate didahulukan bila terkonfigurasi (dana langsung ke QRIS merchant
+  // owner); sisanya PayGateMe. VelianPay mati total — tidak ada fallback ke
+  // sana saat key kosong (fallback-nya QRIS manual/pencocok nominal).
+  return qrisgateReady() || paygatemeReady()
 }
 
 function paygatemeReady(): boolean {
@@ -334,6 +336,14 @@ export async function createVelianpayPayment(opts: {
   // kedaluwarsa. Checkout pending user+nominal yang sama dipakai ulang.
   const lintasPengajuan = findReusableCheckoutUserTable(opts.refTable, opts.refId, opts.userId, opts.baseAmount)
   if (lintasPengajuan) return lintasPengajuan
+  // QRISGate terkonfigurasi → didahulukan (pengganti gateway utama; checkout
+  // disimpan di tabel yang sama, approve/polling memakai mesin existing).
+  if (qrisgateReady()) {
+    return createQrisgatePayment({
+      refTable: opts.refTable, refId: opts.refId, userId: opts.userId,
+      baseAmount: opts.baseAmount, description: opts.description,
+    })
+  }
   // PayGateMe saja. Key kosong/gateway mati → null (panel QRIS manual +
   // pencocok nominal), tidak pernah checkout VelianPay.
   if (!paygatemeReady()) return null
@@ -401,11 +411,15 @@ function alertCheckoutClosed(m: { ref_table: string; ref_id: number; payable_amo
  * (Android ingest/paste mutasi) atau admin, karena amount_total-nya ada.
  */
 export async function velianpayStatus(reference: string): Promise<any | null> {
-  if (!paygatemeReady()) return null
   let row: { payment_id: string } | undefined
   try {
     row = db.prepare('SELECT payment_id FROM velianpay_payment WHERE order_id = ?').get(reference) as { payment_id: string } | undefined
   } catch { /* tabel belum ada saat boot awal */ }
+  // Checkout QRISGate: status dari API QRISGate (bukan PayGateMe).
+  if (reference.startsWith(QRISGATE_ORDER_PREFIX)) {
+    return row?.payment_id ? qrisgateStatus(row.payment_id) : null
+  }
+  if (!paygatemeReady()) return null
   if (row && !String(row.payment_id || '').trim()) return null
   const paymentId = String(row?.payment_id || reference)
   try {
@@ -509,9 +523,10 @@ export async function pollVelianpayPayments(opts?: { orderId?: string }): Promis
       // Simpan bukti lunas sebelum kredit; kegagalan kredit tetap bisa direkonsiliasi tanpa memanggil provider lagi.
       db.prepare('UPDATE velianpay_payment SET paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP) WHERE id = ?').run(m.id)
       try {
+        const dariQrisgate = m.order_id.startsWith(QRISGATE_ORDER_PREFIX)
         const r = approveTopupRef(m.ref_table, m.ref_id, nominal, {
-          source: 'velianpay',
-          from: 'velianpay-api',
+          source: dariQrisgate ? 'qrisgate' : 'velianpay',
+          from: dariQrisgate ? 'qrisgate-api' : 'velianpay-api',
           subject: m.order_id,
         })
         if (!['auto_approved', 'auto_activated', 'already_approved'].includes(r.action)) {

@@ -218,7 +218,7 @@ export function findPendingRowForAmount(
   return null
 }
 
-type IncomingRef = { from?: string; subject?: string; source?: 'email' | 'android' | 'paste' | 'velianpay' }
+type IncomingRef = { from?: string; subject?: string; source?: 'email' | 'android' | 'paste' | 'velianpay' | 'qrisgate' }
 
 /**
  * Approve baris top-up langsung dari identitas tabel+id (dipakai VelianPay:
@@ -307,7 +307,7 @@ function handleRow(
       id: String(hasil.id ?? row.id),
       nominal: `Rp ${Math.round(paid).toLocaleString('id-ID')}`,
       ...infoUserAlert(row),
-      sumber: ref.source === 'velianpay' ? 'PayGateMe' : ref.source || 'gateway',
+      sumber: ref.source === 'velianpay' ? 'PayGateMe' : ref.source === 'qrisgate' ? 'QRISGate' : ref.source || 'gateway',
       status: hasil.action === 'auto_activated' ? 'LUNAS — paket/akun aktif otomatis' : 'LUNAS — saldo dikredit otomatis',
       detail: hasil.detail,
     })
