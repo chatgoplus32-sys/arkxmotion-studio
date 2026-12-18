@@ -134,3 +134,13 @@ Pelajaran: merge satu per satu, tunggu /api/health/deploy berganti ke
 merge commit tersebut dan bundle live memuat perubahannya sebelum merge
 berikutnya. Bila deploy terbuang, picu ulang dengan PR docs kecil seperti
 ini — jangan mengira merge = live.
+
+## Kejadian 18 Des 2026 09.02 WIB: deploy PR #245 tidak mendarat
+
+PR #245 (perbaikan error.code Faceless/Motion Grafis) merge sebagai
+082df9f pukul 09.02 WIB, tetapi backend live tetap 968d531 sampai
+09.19 WIB — deploy tidak mendarat walau tidak ada merge lain yang
+berbarengan dan test sandbox PR tersebut hijau (2081/2081). Catatan
+ini adalah PR pemicu ulangnya; verifikasi lewat /api/health/deploy
+(commit harus berganti ke merge commit pemicu atau lebih baru) dan
+bundle live memuat perbaikan PR #245, bukan dari landing saja.
