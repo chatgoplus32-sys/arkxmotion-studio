@@ -469,7 +469,7 @@ test('premium-topup: slug paket menentukan harga/kredit di server; approval meng
      FROM nexabot_premium_lot WHERE user_id = ? ORDER BY id DESC LIMIT 1`,
     MEMBER,
   )[0]
-  assert.equal(lot.units_remaining, 48, '24 kredit = 48 unit setengah kredit')
+  assert.equal(lot.units_remaining, 96, '24 kredit = 96 unit seperempat kredit')
   assert.ok(lot.jam_sisa > 47.9 && lot.jam_sisa <= 48.01, `kedaluwarsa harus ±48 jam, dapat ${lot.jam_sisa}`)
 })
 

@@ -13,9 +13,12 @@
 import db from '../db.js'
 import { NEXAVIDS_PREMIUM_EXPIRY_HOURS } from '../../shared/pricing.js'
 
-export const NEXAVIDS_UNITS_PER_CREDIT = 2
+// Skala unit = SEPEREMPAT kredit (4 unit/credit): HappyWAN 15 dtk menagih
+// 0,75 kredit = 3 unit, tidak bisa direpresentasikan dengan setengah kredit.
+// Lot lama (skala setengah) dimigrasikan ×2 sekali di db.ts.
+export const NEXAVIDS_UNITS_PER_CREDIT = 4
 /** Unit yang dipotong untuk satu generate NexaVids (0,5 kredit). */
-export const NEXAVIDS_UNIT_PER_GENERATE = 1
+export const NEXAVIDS_UNIT_PER_GENERATE = 2
 
 interface LotRow {
   id: number

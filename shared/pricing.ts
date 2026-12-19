@@ -256,11 +256,10 @@ export const NEXABOT_MODEL_PRICES: Record<string, number> = {
   nexavids_extend: 500,
   nexavids_img: 500,
   // HappyWAN (endpoint /api/v1/happywan): billing upstream Premium Credit
-  // 0,5 (10 dtk) / 0,75 (15 dtk). Harga member: 10 dtk Rp500 (1 unit lot
-  // premium = setengah kredit), 15 dtk Rp1.000 (2 unit). Tidak termasuk
-  // paket Unlimited/Booster (billing premium khusus, sama seperti NexaVids).
+  // 0,5 (10 dtk) / 0,75 (15 dtk) = Rp500 / Rp750 pass-through tanpa markup.
+  // Tidak termasuk paket Unlimited/Booster (billing premium khusus).
   happywan: 500,
-  happywan_15s: 1000,
+  happywan_15s: 750,
 }
 
 /**
@@ -269,7 +268,9 @@ export const NEXABOT_MODEL_PRICES: Record<string, number> = {
  * ditagih 2 unit (1 kredit) karena lot hanya bilangan bulat setengah kredit.
  */
 export function premiumUnitsForModel(model: string | null | undefined): number {
-  return String(model || '').toLowerCase() === 'happywan_15s' ? 2 : 1
+  // 4 unit = 1 kredit: NexaVids & HappyWAN 10 dtk = 0,5 kredit (2 unit),
+  // HappyWAN 15 dtk = 0,75 kredit (3 unit) sesuai docs.
+  return String(model || '').toLowerCase() === 'happywan_15s' ? 3 : 2
 }
 
 /** Harga Rupiah satu generate NexaVids 2.0 (= 0,5 Premium Credit). */

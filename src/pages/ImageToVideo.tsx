@@ -3114,7 +3114,7 @@ export default function ImageToVideoPage() {
           gratisKarenaPaket = charge.unlimited
           setNbWallet((w) => (w ? { ...w, balance: charge.balance, premium_credits: charge.premiumCredits } : w))
           addLog(charge.premiumDeducted > 0
-            ? `[1/3] 💎 Premium Credit terpotong ${charge.premiumDeducted / 2} ✓ sisa ${charge.premiumCredits} kredit`
+            ? `[1/3] 💎 Premium Credit terpotong ${charge.premiumDeducted / 4} ✓ sisa ${charge.premiumCredits} kredit`
             : charge.unlimited
               ? `[1/3] 🎟️ ${nbWallet?.unlimited?.active ? 'Paket Unlimited' : 'Premium Booster'} aktif — generate ini gratis`
               : `[1/3] 💰 Saldo terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success', 'nexabot')

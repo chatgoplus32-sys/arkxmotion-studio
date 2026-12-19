@@ -2385,4 +2385,23 @@ if (!paygatemeEnabledRow) {
   db.prepare("INSERT INTO app_settings (key, value) VALUES ('paygateme_enabled', '0')").run()
 }
 
+// Migrasi skala unit Premium Credit: setengah kredit (2 unit/kredit) →
+// seperempat kredit (4 unit/kredit), supaya HappyWAN 15 detik bisa ditagih
+// tepat 0,75 kredit sesuai docs. Saldo lot lama dan catatan usage yang sudah
+// terpotong (untuk refund) dikalikan 2 SEKALI, ditandai di app_settings.
+{
+  const SKALA = '4'
+  const row = db.prepare("SELECT value FROM app_settings WHERE key = 'premium_units_scale'").get() as { value: string } | undefined
+  if ((row?.value || '') !== SKALA) {
+    db.transaction(() => {
+      db.prepare('UPDATE nexabot_premium_lot SET units_remaining = units_remaining * 2').run()
+      db.prepare('UPDATE nexabot_usage SET premium_credit = premium_credit * 2 WHERE premium_credit > 0').run()
+      db.prepare(
+        "INSERT INTO app_settings (key, value, updated_at) VALUES ('premium_units_scale', ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+      ).run(SKALA)
+    })()
+    console.log('[db] migrasi skala Premium Credit ke seperempat kredit selesai')
+  }
+}
+
 export default db

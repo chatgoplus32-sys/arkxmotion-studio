@@ -752,6 +752,16 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
       { value: '15', label: '+15 detik sambungan — NexaVids 2.0', mult: 1, duration: 15, cr: 0.4, resolution: '1080' },
       { value: '30', label: '+30 detik sambungan — NexaVids 2.0', mult: 1, duration: 30, cr: 0.4, resolution: '1080' },
     ],
+    // HappyWAN: 10 dtk = 0,5 Premium Credit (Rp500) · 15 dtk = 0,75 (Rp750).
+    // Resolusi tetap 480p dari upstream, jadi opsinya hanya durasi.
+    'nb:hw_t2v': [
+      { value: '10', label: '10 detik · 480p — Rp500', mult: 1, duration: 10, cr: 0.5, resolution: '480' },
+      { value: '15', label: '15 detik · 480p — Rp750', mult: 1, duration: 15, cr: 0.75, resolution: '480' },
+    ],
+    'nb:hw_i2v': [
+      { value: '10', label: '10 detik · 480p — Rp500', mult: 1, duration: 10, cr: 0.5, resolution: '480' },
+      { value: '15', label: '15 detik · 480p — Rp750', mult: 1, duration: 15, cr: 0.75, resolution: '480' },
+    ],
     // `default` = mode non-video (img/music/tts): 0,15 kredit per request.
     default: [
       { value: '720', label: '720p', mult: 1, duration: 0, cr: 0.15, resolution: '720' },

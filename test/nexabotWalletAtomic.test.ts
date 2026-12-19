@@ -177,25 +177,25 @@ const tambahLotPremium = (units: number, kedaluwarsa: string) =>
   ).run(USER, units, kedaluwarsa).lastInsertRowid)
 
 test('deduct NexaVids memakai Premium Credit dulu (0,5 kredit), refund kembali sebagai kredit', () => {
-  tambahLotPremium(4, '+48 hours') // 2 kredit
+  tambahLotPremium(8, '+48 hours') // 2 kredit (4 unit = 1 kredit)
   const saldoSebelum = balance()
   const potong = potongSaldoNexabotServer(USER, 'nexavids_t2v')
   assert.equal(potong.ok, true)
   if (potong.ok === false) return
   assert.equal(potong.hasil.deducted, 0, 'saldo Rupiah tidak terpotong')
-  assert.equal(potong.hasil.premiumDeducted, 1, 'satu unit (0,5 kredit) terpotong')
+  assert.equal(potong.hasil.premiumDeducted, 2, 'dua unit (0,5 kredit) terpotong')
   assert.equal(potong.hasil.premiumCredits, 1.5)
   assert.equal(balance(), saldoSebelum)
   const usage = db.prepare('SELECT premium_credit, premium_lot_id FROM nexabot_usage WHERE id = ?').get(potong.hasil.usageId) as any
-  assert.equal(usage.premium_credit, 1)
+  assert.equal(usage.premium_credit, 2)
   assert.ok(usage.premium_lot_id > 0)
 
   assert.equal(refundChargeForJob(potong.hasil.usageId).ok, true)
-  assert.equal(premiumUnitsAktif(), 4, 'unit kembali ke lot asal')
+  assert.equal(premiumUnitsAktif(), 8, 'unit kembali ke lot asal')
   assert.equal(balance(), saldoSebelum, 'refund premium tidak menambah saldo Rupiah')
   // Refund kedua no-op.
   refundChargeForJob(potong.hasil.usageId)
-  assert.equal(premiumUnitsAktif(), 4)
+  assert.equal(premiumUnitsAktif(), 8)
 })
 
 test('deduct NexaVids tanpa kredit aktif jatuh ke saldo Rupiah Rp500', () => {
@@ -221,7 +221,7 @@ test('member Unlimited tetap membayar NexaVids dengan Premium Credit (tidak grat
   assert.equal(potong.ok, true)
   if (potong.ok === false) return
   assert.equal(potong.hasil.unlimited, false, 'paket Unlimited tidak membebaskan NexaVids')
-  assert.equal(potong.hasil.premiumDeducted, 1)
+  assert.equal(potong.hasil.premiumDeducted, 2)
   assert.equal(potong.hasil.deducted, 0)
   assert.equal(balance(), saldoSebelum)
 })

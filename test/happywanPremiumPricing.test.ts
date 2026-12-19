@@ -22,11 +22,11 @@ test('happywan dikenali sebagai model premium, bukan paket Unlimited', () => {
   assert.equal(isPremiumCreditModelName('t2v'), false)
 })
 
-test('tarif member: 10 dtk Rp500 (1 unit), 15 dtk Rp1.000 (2 unit)', () => {
+test('tarif member: 10 dtk Rp500 (2 unit), 15 dtk Rp750 (3 unit)', () => {
   assert.equal(NEXABOT_MODEL_PRICES.happywan, 500)
-  assert.equal(NEXABOT_MODEL_PRICES.happywan_15s, 1000)
-  assert.equal(premiumUnitsForModel('happywan'), 1)
-  assert.equal(premiumUnitsForModel('happywan_15s'), 2)
+  assert.equal(NEXABOT_MODEL_PRICES.happywan_15s, 750)
+  assert.equal(premiumUnitsForModel('happywan'), 2)
+  assert.equal(premiumUnitsForModel('happywan_15s'), 3)
   // Model premium lain tidak berubah.
-  assert.equal(premiumUnitsForModel('nexavids_t2v'), 1)
+  assert.equal(premiumUnitsForModel('nexavids_t2v'), 2)
 })
