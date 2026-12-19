@@ -48,7 +48,7 @@ export default function MultiAgentPage() {
   useEffect(() => { load() }, [load])
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="Multi Agent"
         title="Account"

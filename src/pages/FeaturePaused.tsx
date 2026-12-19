@@ -6,7 +6,7 @@ import { PauseCircle } from 'lucide-react'
  *  Route tetap ada supaya tautan lama tidak 404, tapi tidak bisa dipakai. */
 export default function FeaturePausedPage({ title, description }: { title?: string; description?: string } = {}) {
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader eyebrow="ARKX STUDIO" title="Fitur" highlight="Dinonaktifkan" desc="Fitur ini sedang dinonaktifkan sementara." />
       <Section>
         <EmptyState

@@ -207,7 +207,7 @@ export default function Queue() {
   }
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="Antrean generasi"
         title="Antrean"

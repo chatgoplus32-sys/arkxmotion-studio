@@ -77,7 +77,7 @@ export default function MyGenerationActivity() {
   }, [muat])
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         title="My Generation Activity"
         desc="Status generate Nexabot kamu: antrean, proses, dan hasil."
