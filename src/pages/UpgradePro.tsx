@@ -174,7 +174,7 @@ export default function UpgradeProPage() {
 
   if (loading) {
     return (
-      <PageContent>
+      <PageContent width="narrow">
         <div className="flex items-center justify-center py-20">
           <Loader2 className="h-6 w-6 animate-spin text-primary" />
         </div>
@@ -184,7 +184,7 @@ export default function UpgradeProPage() {
 
   if (isPro) {
     return (
-      <PageContent>
+      <PageContent width="narrow">
         <PageHeader
           eyebrow="ARKXMOTION PRO"
           title="Akun Kamu"
@@ -219,7 +219,7 @@ export default function UpgradeProPage() {
   }
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="ARKXMOTION PRO"
         title="Upgrade"

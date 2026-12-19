@@ -154,7 +154,7 @@ export default function SeaviTopupPage() {
   }
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="ARKX SV labs"
         title="Top Up"

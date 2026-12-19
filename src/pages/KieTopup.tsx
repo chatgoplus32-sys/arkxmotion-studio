@@ -160,7 +160,7 @@ export default function KieTopupPage() {
   }
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="Kie AI"
         title="Top Up"

@@ -85,7 +85,7 @@ export default function SmlTopupPage() {
   }
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader eyebrow="SALDO LAYANAN" title="Top Up" highlight="ARKX SML" desc="Isi saldo Rupiah ARKX SML lewat QRIS PayGateMe." />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">

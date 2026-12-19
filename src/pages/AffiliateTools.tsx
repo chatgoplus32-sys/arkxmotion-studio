@@ -303,7 +303,7 @@ export default function AffiliateToolsPage() {
   }
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="AFFILIATE TOOLS"
         title="Affiliate"

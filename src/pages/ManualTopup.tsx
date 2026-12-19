@@ -157,7 +157,7 @@ export default function ManualTopupPage() {
   }
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="Marketplace"
         title="Top Up"

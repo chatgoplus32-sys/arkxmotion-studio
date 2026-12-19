@@ -158,7 +158,7 @@ export default function UniverseAiTopupPage() {
   }
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="ARKX Studio"
         title="Top Up"

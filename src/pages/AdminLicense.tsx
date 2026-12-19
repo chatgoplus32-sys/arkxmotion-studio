@@ -213,7 +213,7 @@ export default function AdminLicensePage() {
 
   if (loading) {
     return (
-      <PageContent>
+      <PageContent width="narrow">
         <div className="flex items-center justify-center py-20">
           <Loader2 className="h-6 w-6 animate-spin text-primary" />
         </div>
@@ -222,7 +222,7 @@ export default function AdminLicensePage() {
   }
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="ADMIN · LICENSE SYSTEM"
         title="Lisensi"

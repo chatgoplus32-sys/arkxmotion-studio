@@ -231,7 +231,7 @@ export default function SettingsPage() {
   const pageIcon = (page: string) => page==='motion' ? <Video className="h-3.5 w-3.5" /> : page==='image-to-video' ? <Zap className="h-3.5 w-3.5" /> : <Clock3 className="h-3.5 w-3.5" />
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="Configuration"
         title="Settings"

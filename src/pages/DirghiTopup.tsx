@@ -158,7 +158,7 @@ export default function DirghiTopupPage() {
   }
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="ARKX Drghi"
         title="Top Up"

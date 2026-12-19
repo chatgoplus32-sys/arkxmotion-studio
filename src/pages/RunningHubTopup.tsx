@@ -35,7 +35,7 @@ export default function RunningHubTopupPage() {
   useEffect(() => { fetchWallet() }, [fetchWallet])
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="RunningHub"
         title="Top Up"

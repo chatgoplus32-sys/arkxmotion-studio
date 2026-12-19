@@ -145,7 +145,7 @@ export default function CreatePulseTopupPage() {
   }
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="CreatePulse"
         title="Top Up"

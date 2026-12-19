@@ -68,7 +68,7 @@ export default function MuseTopupPage() {
       : <Badge variant="warning"><Clock className="mr-1 h-3 w-3" />Pending</Badge>
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader eyebrow="MUSEAI" title="Top Up" highlight="Saldo" desc="Isi saldo MuseAI untuk chat, gambar, dan video." />
       <div className="mb-5 rounded-2xl border border-primary/20 bg-primary/5 p-5">
         <div className="flex items-center gap-3">

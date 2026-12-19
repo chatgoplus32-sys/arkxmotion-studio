@@ -276,7 +276,7 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
 
   if (!token) {
     return (
-      <PageContent>
+      <PageContent width="narrow">
         <PageHeader title={`${info.judul} (ARKX Muller)`} desc={info.desc} />
         <Section>
           <EmptyState
@@ -294,7 +294,7 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
     || (options?.newsContext?.stylesNotSupported || []).includes(jenis)
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader title={`${info.judul} (ARKX Muller)`} desc={info.desc} />
 
       <div className="mb-5 flex gap-2">

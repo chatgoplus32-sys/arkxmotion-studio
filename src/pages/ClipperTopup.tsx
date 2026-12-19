@@ -142,7 +142,7 @@ export default function ClipperTopupPage() {
   const unlimitedQuotaPct = unlimited.daily_quota > 0 ? Math.round((unlimited.used_today / unlimited.daily_quota) * 100) : 0
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="Clipper"
         title="Top Up &"

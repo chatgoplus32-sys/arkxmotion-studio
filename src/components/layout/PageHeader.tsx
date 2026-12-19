@@ -61,14 +61,22 @@ const PageHeader = forwardRef<HTMLDivElement, PageHeaderProps>(
 
 PageHeader.displayName = 'PageHeader'
 
-interface PageContentProps extends HTMLAttributes<HTMLDivElement> {}
+interface PageContentProps extends HTMLAttributes<HTMLDivElement> {
+  /**
+   * `narrow` = kolom baca/form terpusat (maks 1024px) untuk halaman yang
+   * isinya form atau teks panjang; di monitor lebar halaman seperti itu
+   * melebar penuh sampai 1600px dan sulit dibaca. Default tetap lebar penuh
+   * untuk dashboard/tabel.
+   */
+  width?: 'default' | 'narrow'
+}
 
 const PageContent = forwardRef<HTMLDivElement, PageContentProps>(
-  ({ className, ...props }, ref) => {
+  ({ className, width = 'default', ...props }, ref) => {
     return (
       <div
         ref={ref}
-        className={cn('space-y-6', className)}
+        className={cn('space-y-6', width === 'narrow' && 'mx-auto w-full max-w-5xl', className)}
         {...props}
       />
     )

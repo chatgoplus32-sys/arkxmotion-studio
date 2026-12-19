@@ -163,7 +163,7 @@ export default function PosBotTopupPage() {
   }
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="ARKX PSbot"
         title="Top Up"

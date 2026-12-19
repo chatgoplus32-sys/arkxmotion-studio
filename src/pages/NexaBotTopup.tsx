@@ -236,7 +236,7 @@ export default function NexaBotTopupPage() {
   )
 
   return (
-    <PageContent>
+    <PageContent width="narrow">
       <PageHeader
         eyebrow="ARKX Nxbot"
         title="Top Up &"
