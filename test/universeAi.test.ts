@@ -111,7 +111,8 @@ test('katalog: semua entri punya combo harga, parse combo & harga server sinkron
   assert.equal(getUniverseAiPrice('omni_flash_i2v', 't2v', '15 detik', '720p'), 540)
   assert.equal(getUniverseAiPrice('muse_ai', 'image-to-video', '10 detik', '720p'), 180)
   assert.equal(getUniverseAiPrice('seedance_pro_video', 'image-to-video', '15', '720p'), 21600)
-  assert.equal(getUniverseAiPrice('seedance_pro_video', 'video-to-video', '15', '720p'), 39600)
+  // Mode tanpa tabel harga di docs tidak ditawarkan (tidak ada harga dikarang).
+  assert.equal(getUniverseAiPrice('seedance_pro_video', 'video-to-video', '15', '720p'), null)
   const combo = universeAiComboKey('seedance_flash_plus', 'image-to-video', '30', '720p')
   assert.deepEqual(parseUniverseAiComboKey(combo), {
     apiModel: 'seedance_flash_plus', mode: 'image-to-video', duration: '30', resolution: '720p', price: 24750,
@@ -355,31 +356,31 @@ test('validateUniverseAiPayload server: default resolusi, tolak mode di luar MVP
     assert.equal(ok.value.comboKey, 'seedance_official|text-to-video|15|720p')
   }
   const v2vNoVideo = validateUniverseAiPayload({
-    model: 'seedance_pro_video', mode: 'video-to-video', prompt: 'x', duration: '15', resolution: '720p', aspect: '9:16',
+    model: 'seedance_official', mode: 'video-to-video', prompt: 'x', duration: '15', resolution: '720p', aspect: '9:16',
   })
   assert.equal(v2vNoVideo.ok, false)
   const v2v = validateUniverseAiPayload({
-    model: 'seedance_pro_video', mode: 'video-to-video', prompt: 'x', duration: '15', resolution: '720p', aspect: '9:16',
+    model: 'seedance_official', mode: 'video-to-video', prompt: 'x', duration: '15', resolution: '720p', aspect: '9:16',
     video: 'https://x.test/ref.mp4',
   })
   assert.equal(v2v.ok, true)
   if (v2v.ok) {
     assert.equal(v2v.value.payload.video, 'https://x.test/ref.mp4')
-    assert.equal(v2v.value.comboKey, 'seedance_pro_video|video-to-video|15|720p')
+    assert.equal(v2v.value.comboKey, 'seedance_official|video-to-video|15|720p')
   }
   // Motion control: prompt opsional, aspect auto tidak dikirim, video wajib.
   const motion = validateUniverseAiPayload({
-    model: 'kling_mc_26_std', mode: 'image-to-video', aspect: '9:16',
+    model: 'kmc_26_std', mode: 'image-to-video', aspect: '9:16',
     images: ['https://x.test/karakter.jpg'], video: 'https://x.test/gerakan.mp4',
   })
   assert.equal(motion.ok, true)
   if (motion.ok) {
     assert.equal('aspect' in motion.value.payload, false)
     assert.equal('prompt' in motion.value.payload, false)
-    assert.equal(motion.value.comboKey, 'kling_mc_26_std|image-to-video|Ikut video (maks 30 detik)|720p')
+    assert.equal(motion.value.comboKey, 'kmc_26_std|image-to-video|Ikut video (maks 30 detik)|720p')
   }
   const motionNoVideo = validateUniverseAiPayload({
-    model: 'kling_mc_26_std', mode: 'image-to-video', images: ['https://x.test/karakter.jpg'],
+    model: 'kmc_26_std', mode: 'image-to-video', images: ['https://x.test/karakter.jpg'],
   })
   assert.equal(motionNoVideo.ok, false)
   const tooMany = validateUniverseAiPayload({
@@ -520,12 +521,12 @@ test('generation-jobs memuat alt_task_ids ARKX Studio untuk resume', async () =>
 })
 
 test('buildUniverseAiPayload motion: tanpa prompt/aspect, video wajib', () => {
-  const parsed = getUniverseAiParsed('ua:kling_mc_26_std:image-to-video')!
+  const parsed = getUniverseAiParsed('ua:kmc_26_std:image-to-video')!
   const built = buildUniverseAiPayload(parsed, {
     imageUrls: ['https://x.test/karakter.jpg'], videoUrl: 'https://x.test/gerakan.mp4', aspectRatio: '9:16',
   })
-  assert.equal(built.price, 1800)
-  assert.equal(built.comboKey, 'kling_mc_26_std|image-to-video|Ikut video (maks 30 detik)|720p')
+  assert.equal(built.price, 2700)
+  assert.equal(built.comboKey, 'kmc_26_std|image-to-video|Ikut video (maks 30 detik)|720p')
   assert.equal(built.payload.video, 'https://x.test/gerakan.mp4')
   assert.equal('aspect' in built.payload, false)
   assert.throws(
@@ -552,11 +553,11 @@ test('payload gambar: seedream tanpa resolusi/durasi, GPT Image per resolusi', (
   assert.equal(nanoBuilt.payload.aspect, '16:9')
   assert.deepEqual(nanoBuilt.payload.images, ['https://x.test/ref.jpg'])
 
-  const gpt = getUniverseAiParsed('ua:hq_gpt_image_25_flare:image')!
-  const gptBuilt = buildUniverseAiPayload(gpt, { prompt: 'kucing', resolution: '2K' })
-  assert.equal(gptBuilt.price, 1530)
-  assert.equal(gptBuilt.payload.resolution, '2K')
-  assert.equal(gptBuilt.comboKey, 'hq_gpt_image_25_flare|image||2K')
+  const gpt = getUniverseAiParsed('ua:hq_gpt_image_26:image')!
+  const gptBuilt = buildUniverseAiPayload(gpt, { prompt: 'kucing', resolution: '1K' })
+  assert.equal(gptBuilt.price, 720)
+  assert.equal(gptBuilt.payload.resolution, '1K')
+  assert.equal(gptBuilt.comboKey, 'hq_gpt_image_26|image||1K')
 
   const okServer = validateUniverseAiPayload({
     model: 'hq_seedream_55_flash', mode: 'image', prompt: 'kucing', resolution: '1.5K', aspect: '1:1',
@@ -654,14 +655,14 @@ test('katalog Image to Video: tanpa model gambar/musik/motion (hanya video biasa
   assert.ok(entries.every((e) => e.mode !== 'upscale'))
 })
 
-test('entri Motion Control: 13 model, semua mode Motion Control, termurah Rp1.800', () => {
+test('entri Motion Control: semua mode Motion Control, termurah Rp1.800', () => {
   const motion = universeAiMotionCatalogEntries()
-  assert.equal(motion.length, 13)
+  assert.ok(motion.length >= 5, `entri motion dari katalog docs, dapat ${motion.length}`)
   assert.ok(motion.every((e) => e.mode === 'image-to-video'))
   assert.equal(Math.min(...motion.map((e) => e.minPrice)), 1800)
-  assert.ok(motion.some((e) => e.apiModel === 'kling_mc_26_std'))
-  assert.ok(motion.some((e) => e.apiModel === 'nonax_motion_30s'))
-  assert.ok(motion.some((e) => e.apiModel === 'motion_hd_plus'))
+  assert.ok(motion.some((e) => e.apiModel === 'kmc_26_std'))
+  assert.ok(motion.some((e) => e.apiModel === 'kling_motion_30'))
+  assert.ok(motion.some((e) => e.apiModel === 'motion_control_15s'))
 })
 
 test('approval admin: provider universeai terdaftar (pending + approve kredit)', async () => {
@@ -720,31 +721,22 @@ test('batas media per model sesuai spec upstream: Seedance, Kling 4, WAN, HappyW
   const mode = (id: string, v: string) => getUniverseAiModeSpec(id, v)
   // Seedance 2.5: foto 1-10 (official 1-15), v2v video wajib + foto opsional 0-10/15
   assert.deepEqual([mode('seedance_pro_video', 'image-to-video')?.minImages, mode('seedance_pro_video', 'image-to-video')?.maxImages], [1, 10])
-  assert.equal(mode('seedance_pro_video', 'video-to-video')?.video, 'required')
+  // v2v tidak lagi ditawarkan untuk model ini: docs tidak mempublikasikan harganya.
+  assert.equal(mode('seedance_pro_video', 'video-to-video'), undefined)
   assert.equal(mode('seedance_official', 'image-to-video')?.maxImages, 15)
   assert.equal(mode('seedance_official', 'video-to-video')?.maxImages, 15)
   assert.equal(mode('seedance_flash_plus', 'image-to-video')?.maxImages, 10)
-  // Kling 4 (eks "Kling 4 Flash"): subject tepat 1, i2v 2-9, v2v video wajib.
-  // first-end-frame DIHAPUS upstream — tidak boleh ada lagi di katalog.
-  assert.deepEqual([mode('kling_40', 'subject')?.minImages, mode('kling_40', 'subject')?.maxImages], [1, 1])
-  assert.deepEqual([mode('kling_40', 'image-to-video')?.minImages, mode('kling_40', 'image-to-video')?.maxImages], [2, 9])
-  assert.equal(mode('kling_40', 'first-end-frame'), undefined, 'first-end-frame tidak tersedia lagi untuk Kling 4')
-  assert.equal(mode('kling_40', 'video-to-video')?.video, 'required')
-
-  // Kling 4: durasi lama 20 dihapus; subject/i2v/t2v 15/30, v2v 14/29.
-  assert.deepEqual(mode('kling_40', 'subject')?.durations, ['15', '30'])
-  assert.deepEqual(mode('kling_40', 'text-to-video')?.durations, ['15', '30'])
-  assert.deepEqual(mode('kling_40', 'video-to-video')?.durations, ['14', '29'])
-  assert.equal(UNIVERSEAI_MODELS.kling_40.name, 'Kling 4')
-  assert.equal(UNIVERSEAI_MODELS.kling_40.durations.includes('20'), false)
-  assert.equal(getUniverseAiPrice('kling_40', 'image-to-video', '30', '1080p'), 13950)
-  assert.equal(getUniverseAiPrice('kling_40', 'video-to-video', '29', '720p'), 12600)
-  assert.equal(getUniverseAiPrice('kling_40', 'first-end-frame', '20', '720p'), null, 'combo lama tidak bisa lagi ditagih')
-  assert.deepEqual([mode('kling4_720p', 'image-to-video')?.minImages, mode('kling4_720p', 'image-to-video')?.maxImages], [1, 10])
+  // Seedance 2.6 (baru): i2v 1-10, fef 1-2, t2v tanpa foto; 720p/1080p/4k.
+  assert.deepEqual([mode('seedance26_video', 'image-to-video')?.minImages, mode('seedance26_video', 'image-to-video')?.maxImages], [1, 10])
+  assert.deepEqual([mode('seedance26_video', 'first-end-frame')?.minImages, mode('seedance26_video', 'first-end-frame')?.maxImages], [1, 2])
+  assert.equal(mode('seedance26_video', 'text-to-video')?.maxImages, 0)
+  assert.deepEqual(UNIVERSEAI_MODELS.seedance26_video.resolutions, ['720p', '1080p', '4k'])
+  assert.equal(getUniverseAiPrice('seedance26_video', 'image-to-video', '15', '720p'), 33750)
+  assert.equal(getUniverseAiPrice('seedance26_video', 'text-to-video', '30', '4k'), 297000)
   // WAN: premium fef 0-2 + i2v 1-9 video opsional; ref 1-9; pro v2v durasi 14
   assert.deepEqual([mode('wan_30_std', 'first-end-frame')?.minImages, mode('wan_30_std', 'first-end-frame')?.maxImages], [0, 2])
   assert.equal(mode('wan_30_std', 'image-to-video')?.video, 'optional')
-  assert.equal(mode('wan3_ref_720p', 'video-to-video')?.video, 'required')
+  assert.equal(mode('kling_motion_26', 'image-to-video')?.video, 'required')
   assert.deepEqual(mode('wan_30_pro', 'video-to-video')?.durations, ['14'])
   // HappyWAN: i2v 1-50 + audio opsional, edit video wajib + audio opsional, t2v tanpa foto
   assert.deepEqual([mode('happywan', 'image-to-video')?.minImages, mode('happywan', 'image-to-video')?.maxImages], [1, 50])

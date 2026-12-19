@@ -221,7 +221,7 @@ const MOTION_RECOMMENDED_MODEL: Record<MotionProviderId | 'runninghub', string> 
   posbot: 'pb:motion_control_std',
   kie: 'kie:kling-2.6-motion',
   dirghi: 'dg:kling_3.0_mc_std',
-  universeai: 'ua:kling_mc_26_std:image-to-video',
+  universeai: 'ua:kmc_26_std:image-to-video',
   muller: 'mlr:muller-motion',
 }
 
