@@ -7,6 +7,29 @@ const R2_ACCESS_KEY_ID = process.env.R2_ACCESS_KEY_ID || ''
 const R2_SECRET_ACCESS_KEY = process.env.R2_SECRET_ACCESS_KEY || ''
 const R2_BUCKET_NAME = process.env.R2_BUCKET_NAME || ''
 const R2_PUBLIC_URL = process.env.R2_PUBLIC_URL || ''
+const APP_BASE_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
+
+/**
+ * Route penyaji objek R2 lewat server sendiri. Dipakai bila bucket tidak
+ * punya URL publik (Public Access r2.dev mati / tanpa custom domain):
+ * file tetap aman di cloud, browser cukup memutar dari domain aplikasi.
+ */
+export const R2_OBJECT_BASE = '/api/public/r2-object'
+
+/**
+ * URL baca untuk sebuah objek R2: URL publik bucket bila diatur, selain itu
+ * lewat proxy server kita (route publicR2Object) yang membaca dengan
+ * kredensial S3 di server.
+ */
+export function r2ObjectUrl(key: string): string {
+  if (R2_PUBLIC_URL) return `${R2_PUBLIC_URL.replace(/\/$/, '')}/${key}`
+  return `${APP_BASE_URL}${R2_OBJECT_BASE}/${key}`
+}
+
+/** Nama bucket efektif (dipakai route proxy; kosong = R2 tidak aktif). */
+export function r2BucketName(): string {
+  return R2_BUCKET_NAME
+}
 
 /** Folder fallback saat kredensial R2 belum diisi. */
 export const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads')
@@ -53,7 +76,7 @@ export function mediaStorageMode(): { backend: 'r2' | 'disk'; detail: string } {
     backend: 'r2',
     detail:
       `bucket "${R2_BUCKET_NAME}"` +
-      (R2_PUBLIC_URL ? ` · publik ${R2_PUBLIC_URL}` : ' · R2_PUBLIC_URL kosong (URL publik pakai r2.dev)'),
+      (R2_PUBLIC_URL ? ` · publik ${R2_PUBLIC_URL}` : ` · dibaca lewat ${R2_OBJECT_BASE} (tanpa URL publik)`),
   }
 }
 
@@ -154,18 +177,18 @@ export function diskPublicUrl(req: Pick<Request, 'headers' | 'secure'>, key: str
   return `${proto}://${host}${DISK_FILE_BASE}/${key}`
 }
 
-async function getR2Client(): Promise<any> {
+export async function getR2Client(): Promise<any> {
   if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET_NAME) return null
   try {
     // Dynamic import: file ini ESM (package.json "type":"module"), jadi `require`
     // TIDAK ada saat runtime.
-    const { S3Client, PutObjectCommand } = await import('@aws-sdk/client-s3')
+    const { S3Client, PutObjectCommand, GetObjectCommand } = await import('@aws-sdk/client-s3')
     const client = new S3Client({
       region: 'auto',
       endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
       credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
     })
-    return { client, PutObjectCommand }
+    return { client, PutObjectCommand, GetObjectCommand }
   } catch (err: any) {
     console.error('[media-storage] gagal memuat @aws-sdk/client-s3:', err?.message || err)
     return null
@@ -192,10 +215,7 @@ export async function storeMedia(
         Body: buffer,
         ContentType: opts.mimeType,
       }))
-      const cdnUrl = R2_PUBLIC_URL
-        ? `${R2_PUBLIC_URL.replace(/\/$/, '')}/${key}`
-        : `https://${R2_BUCKET_NAME}.${R2_ACCOUNT_ID}.r2.dev/${key}`
-      return { key, storage: 'r2', cdnUrl }
+      return { key, storage: 'r2', cdnUrl: r2ObjectUrl(key) }
     } catch (err: any) {
       console.error('[media-storage] R2 error:', err?.message || err)
     }

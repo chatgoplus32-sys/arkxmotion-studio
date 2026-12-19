@@ -96,8 +96,9 @@ import publicGensparkUploadRoutes from './routes/publicGensparkUpload.js'
 import publicRunninghubRoutes from './routes/publicRunninghub.js'
 import publicRunninghubWatermarkRoutes from './routes/publicRunninghubWatermark.js'
 import publicR2UploadRoutes from './routes/publicR2Upload.js'
+import publicR2ObjectRoutes from './routes/publicR2Object.js'
 import watermarkEngineRoutes from './routes/watermarkEngine.js'
-import { UPLOAD_DIR, DISK_FILE_BASE, UPLOAD_RETENTION_DAYS, WATERMARK_CLEANED_DIR, pruneOldUploads, freeDiskBytes, diskSpace, mediaStorageMode } from './lib/mediaStorage.js'
+import { UPLOAD_DIR, DISK_FILE_BASE, R2_OBJECT_BASE, UPLOAD_RETENTION_DAYS, WATERMARK_CLEANED_DIR, pruneOldUploads, freeDiskBytes, diskSpace, mediaStorageMode } from './lib/mediaStorage.js'
 import publicAutoClipRoutes from './routes/publicAutoClip.js'
 import publicFireflyRoutes from './routes/publicFirefly.js'
 import ttsRoutes from './routes/tts.js'
@@ -301,6 +302,9 @@ app.use('/api/public/r2-upload', publicR2UploadRoutes)
 // file hasil generator dilayani dari folder upload di disk via /api path
 // (nginx hanya me-proxy /api/* ke express; path lain menjawab file frontend).
 app.use(DISK_FILE_BASE, express.static(UPLOAD_DIR, { maxAge: '30d', immutable: true }))
+// Penyaji objek R2 lewat server sendiri (dipakai bila bucket tanpa URL publik):
+// hasil generate tetap di cloud, dibaca dengan kredensial S3 di server.
+app.use(R2_OBJECT_BASE, publicR2ObjectRoutes)
 // Firefly + TikTok-download hidup di VPS (dulu hanya ada di stack Vercel).
 app.use('/api/public/firefly', publicFireflyRoutes)
 app.use('/api/public/tiktok-download', publicTiktokRoutes)
