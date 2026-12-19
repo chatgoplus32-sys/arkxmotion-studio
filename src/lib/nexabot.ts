@@ -1150,6 +1150,106 @@ export async function submitNexabotNexavids(
   }
 }
 
+// ─── HappyWAN 2.0 (endpoint khusus /happywan) ──────────────────────────────
+// Premium Credit 0,5 (10 dtk) / 0,75 (15 dtk) upstream; member ditagih
+// Rp500/Rp1.000 lewat wallet (happywan / happywan_15s). Khusus API key.
+
+export type NexabotHappywanMode = 't2v' | 'i2v' | 'r2v' | 'v2v'
+
+export interface NexabotHappywanParams {
+  mode: NexabotHappywanMode
+  prompt?: string
+  /** 16:9 | 9:16 | 4:3 | 3:4 | 21:9 | 1:1 (t2v/r2v; default 16:9). */
+  aspectRatio?: string
+  /** 10 atau 15 detik (default 10). */
+  durationSec?: 10 | 15
+  /** i2v: frame pertama (data URI gambar). */
+  image?: string
+  /** i2v: frame akhir opsional. */
+  lastFrame?: string
+  /** v2v: video sumber (data URI video). */
+  video?: string
+  referenceImages?: string[]
+  referenceVideos?: string[]
+  referenceAudios?: string[]
+}
+
+/**
+ * Submit HappyWAN 2.0 (endpoint khusus /api/v1/happywan lewat relay
+ * /happywan): Premium Credit, HANYA API key (kunci server / API key pribadi),
+ * sesi cookie tidak diterima. 429 aman diulang (belum ada job).
+ */
+export async function submitNexabotHappywan(
+  params: NexabotHappywanParams,
+  authOverride?: NexabotAuth | string,
+  opts: NexabotRetryOptions = {}
+): Promise<NexabotSubmitResult> {
+  const auth = fillAuthFromStorage(normalizeAuth(authOverride))
+  const { apiKey, cookies } = normalizeValues(auth)
+  if (!apiKey && !auth.master) {
+    throw new Error(cookies
+      ? 'HappyWAN butuh API key ARKX Nxbot dengan Premium Credit — sesi cookie tidak diterima. Tambahkan API key di halaman Providers atau pakai kunci server.'
+      : 'ARKX Nxbot: tidak ada API key yang valid — cek halaman Providers')
+  }
+  const prompt = String(params.prompt || '').trim()
+  if (prompt.length > 4000) {
+    throw new Error(`HappyWAN: prompt ${prompt.length.toLocaleString('id-ID')} karakter — maksimal 4.000 karakter.`)
+  }
+  const body: Record<string, any> = {
+    mode: params.mode,
+    duration_sec: params.durationSec === 15 ? 15 : 10,
+  }
+  if (prompt) body.prompt = prompt
+  if (params.aspectRatio) body.aspect_ratio = params.aspectRatio
+  if (params.image) body.image = params.image
+  if (params.lastFrame) body.last_frame = params.lastFrame
+  if (params.video) body.video = params.video
+  if (params.referenceImages?.length) body.reference_images = params.referenceImages
+  if (params.referenceVideos?.length) body.reference_videos = params.referenceVideos
+  if (params.referenceAudios?.length) body.reference_audios = params.referenceAudios
+
+  const maxAttempts = Math.max(1, opts.maxAttempts ?? 24)
+  for (let attempt = 1; ; attempt++) {
+    let res: Response
+    try {
+      res = await fetch(`${NEXABOT_BASE}/happywan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders(auth), ...(await appAuthHeadersFresh()) },
+        body: JSON.stringify(body),
+      })
+    } catch (err) {
+      throw new Error(nexabotSubmitFetchErrorMessage(err))
+    }
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '')
+      if (res.status === 429 && attempt < maxAttempts) {
+        const retryAfter = Number(res.headers.get('retry-after'))
+        const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 5000
+        opts.onRetry?.({ attempt, status: 429, delayMs, message: jsonErrorMessage(errText) || 'slot HappyWAN penuh / jeda submit' })
+        await sleep(delayMs)
+        continue
+      }
+      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || 'Premium Credit ARKX Nxbot tidak cukup atau sudah kedaluwarsa untuk HappyWAN (0,5 untuk 10 dtk / 0,75 untuk 15 dtk) — top up di nexabot.id/credits#premium-credit.')
+      if (res.status === 503) throw new Error(jsonErrorMessage(errText) || 'HappyWAN sedang tidak tersedia — coba lagi nanti, saldo tidak terpotong.')
+      throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot HappyWAN HTTP ${res.status}: ${errText.slice(0, 200)}`)
+    }
+    const data = await res.json()
+    if (!data.ok) throw new Error(data.error || 'ARKX Nxbot HappyWAN: submit gagal')
+    return {
+      ok: true,
+      jobId: data.job_id,
+      status: data.status,
+      downloadUrl: data.download_url,
+      creditCost: data.credit_cost,
+      creditBalance: data.premium_credit_balance,
+      estSeconds: data.est_seconds,
+      model: data.model,
+      modelLabel: data.model_label,
+      duration: data.duration_sec,
+    }
+  }
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // THROTTLE UPSTREAM (HTTP 503 "Server gambar sedang dibatasi upstream")
 // ═══════════════════════════════════════════════════════════════════

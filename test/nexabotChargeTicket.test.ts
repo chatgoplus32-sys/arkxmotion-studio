@@ -372,6 +372,27 @@ test('nexavids: validasi body menolak sebelum upstream disentuh', async () => {
   assert.equal(diterima.length, sebelum, 'validasi yang gagal tidak boleh menyentuh upstream')
 })
 
+async function happywanSubmit(headers: Record<string, string>, body: unknown) {
+  const res = await fetch(`${base}/api/public/nexabot/happywan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  })
+  return { status: res.status, json: (await res.json().catch(() => null)) as any }
+}
+
+test('happywan: validasi body menolak sebelum upstream disentuh', async () => {
+  const sebelum = diterima.length
+  const headers = { Authorization: `Bearer ${memberToken()}` }
+  // Prompt > 4000 karakter (batas docs) ditolak tanpa memotong apa pun.
+  assert.equal((await happywanSubmit(headers, { mode: 't2v', prompt: 'x'.repeat(4001) })).status, 400)
+  assert.equal((await happywanSubmit(headers, { mode: 't2v' })).status, 400, 't2v wajib prompt')
+  assert.equal((await happywanSubmit(headers, { mode: 't2v', prompt: 'tes', duration_sec: 20 })).status, 400, 'durasi hanya 10/15')
+  assert.equal((await happywanSubmit(headers, { mode: 'v2v', prompt: 'tes' })).status, 400, 'v2v wajib video sumber')
+  assert.equal((await happywanSubmit(headers, { mode: 'i2v', prompt: 'tes' })).status, 400, 'i2v wajib gambar')
+  assert.equal(diterima.length, sebelum, 'validasi yang gagal tidak boleh menyentuh upstream')
+})
+
 test('nexavids: submit sah memakai API key induk, tiket hangus dengan job_id', async () => {
   const tiket = potong(MEMBER, { cost: 400 })
   const hasil = await nexavidsSubmit(

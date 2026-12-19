@@ -18,7 +18,7 @@ export interface NbMediaRule {
   maxVideos: number
 }
 
-export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo_t2v' | 'veo_i2v' | 'nexavids_t2v' | 'nexavids_i2v' | 'nexavids_r2v' | 'nexavids_extend' | 'nexavids_img', NbMediaRule> = {
+export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo_t2v' | 'veo_i2v' | 'nexavids_t2v' | 'nexavids_i2v' | 'nexavids_r2v' | 'nexavids_extend' | 'nexavids_img' | 'happywan_t2v' | 'happywan_i2v' | 'happywan_r2v' | 'happywan_v2v', NbMediaRule> = {
   t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
   sfv: { minImages: 1, maxImages: 1, minVideos: 0, maxVideos: 0 },
   i2v: { minImages: 1, maxImages: 5, minVideos: 0, maxVideos: 0 },
@@ -37,6 +37,13 @@ export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo
   nexavids_r2v: { minImages: 0, maxImages: 20, minVideos: 1, maxVideos: 5 },
   nexavids_extend: { minImages: 0, maxImages: 20, minVideos: 1, maxVideos: 1 },
   nexavids_img: { minImages: 0, maxImages: 20, minVideos: 0, maxVideos: 0 },
+  // HappyWAN 2.0 (docs /api/v1/happywan): i2v frame pertama + frame akhir
+  // opsional, r2v sampai 10 gambar / 5 video (+ audio lewat API), v2v tepat
+  // 1 video sumber + referensi opsional.
+  happywan_t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
+  happywan_i2v: { minImages: 1, maxImages: 2, minVideos: 0, maxVideos: 0 },
+  happywan_r2v: { minImages: 0, maxImages: 10, minVideos: 0, maxVideos: 5 },
+  happywan_v2v: { minImages: 0, maxImages: 10, minVideos: 1, maxVideos: 1 },
 }
 
 export function nbMediaRule(mode: string): NbMediaRule {

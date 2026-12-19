@@ -2656,6 +2656,190 @@ router.post('/nexavids/save/:id', authenticateToken, async (req: AuthRequest, re
   await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/nexavids/${jobId}/download`, { kunciSaja: true, pembersih: 'python' })
 })
 
+// ── HappyWAN 2.0 (endpoint khusus /api/v1/happywan, docs HappyWan) ──────
+// Premium Credit upstream 0,5 (10 dtk) / 0,75 (15 dtk) → member ditagih
+// happywan Rp500 / happywan_15s Rp1.000 (shared/pricing.ts). Khusus API key
+// (kunci server atau kunci member), sesi cookie tidak diterima.
+
+const HAPPYWAN_MODE_ALIASES: Record<string, string> = {
+  text_to_video: 't2v', image_to_video: 'i2v', reference_to_video: 'r2v', video_to_video: 'v2v',
+}
+const HAPPYWAN_ASPECTS = new Set(['16:9', '9:16', '4:3', '3:4', '21:9', '1:1'])
+const HAPPYWAN_MEDIA_MAKS = { gambar: 11_500_000, video: 170_000_000, audio: 42_000_000 } as const
+
+function happywanAuth(req: Request, opts: { membuatJob?: boolean; bacaSaja?: boolean; jobId?: string }): ResolvedUpstreamAuth {
+  // Sama seperti NexaVids: billing Premium Credit hanya lewat API key.
+  return resolveUpstreamAuth(req, { ...opts, kunciSaja: true })
+}
+
+router.post('/happywan', async (req: Request, res: Response) => {
+  const body = req.body ?? {}
+  const modeMentah = String(body.mode || '').trim().toLowerCase()
+  const mode = HAPPYWAN_MODE_ALIASES[modeMentah] || modeMentah
+    || (body.video ? 'v2v' : body.image || body.last_frame ? 'i2v'
+      : body.reference_images || body.reference_videos || body.reference_audios ? 'r2v' : 't2v')
+  if (!['t2v', 'i2v', 'r2v', 'v2v'].includes(mode)) {
+    return res.status(400).json({ ok: false, error: 'Mode HappyWAN harus t2v, i2v, r2v, atau v2v.' })
+  }
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+  if (prompt.length > 4000) {
+    return res.status(400).json({ ok: false, error: 'Prompt HappyWAN maks 4000 karakter.' })
+  }
+  if (mode === 't2v' && !prompt) {
+    return res.status(400).json({ ok: false, error: 'Prompt HappyWAN wajib diisi untuk t2v.' })
+  }
+  const dur = Number(body.duration_sec ?? body.duration ?? 10)
+  if (dur !== 10 && dur !== 15) {
+    return res.status(400).json({ ok: false, error: 'Durasi HappyWAN harus 10 atau 15 detik.' })
+  }
+  const durationSec = dur
+  let aspectRatio = typeof body.aspect_ratio === 'string' ? body.aspect_ratio.trim()
+    : typeof body.aspect === 'string' ? body.aspect.trim() : ''
+  if (!aspectRatio && (body.ratio === 1 || body.ratio === '1')) aspectRatio = '16:9'
+  if (!aspectRatio && (body.ratio === 2 || body.ratio === '2')) aspectRatio = '9:16'
+  if (!aspectRatio) aspectRatio = '16:9'
+  if ((mode === 't2v' || mode === 'r2v') && !HAPPYWAN_ASPECTS.has(aspectRatio)) {
+    return res.status(400).json({ ok: false, error: 'Aspect ratio HappyWAN tidak valid (16:9, 9:16, 4:3, 3:4, 21:9, 1:1).' })
+  }
+  const gambar: unknown[] = Array.isArray(body.reference_images) ? body.reference_images : Array.isArray(body.images) ? body.images : []
+  const videoRef: unknown[] = Array.isArray(body.reference_videos) ? body.reference_videos : []
+  const audioRef: unknown[] = Array.isArray(body.reference_audios) ? body.reference_audios : []
+  const image = typeof body.image === 'string' ? body.image : ''
+  const lastFrame = typeof body.last_frame === 'string' ? body.last_frame : ''
+  const video = typeof body.video === 'string' ? body.video : ''
+  const valid = (v: unknown, prefix: string, maks: number) => dataUriVideoAtauGambarValid(v, prefix, maks)
+  if (gambar.length > 10 || !gambar.every((v) => valid(v, 'data:image/', HAPPYWAN_MEDIA_MAKS.gambar))) {
+    return res.status(400).json({ ok: false, error: 'HappyWAN menerima maks 10 gambar data URI (±8 MB per gambar).' })
+  }
+  if (videoRef.length > 5 || !videoRef.every((v) => valid(v, 'data:video/', HAPPYWAN_MEDIA_MAKS.video))) {
+    return res.status(400).json({ ok: false, error: 'HappyWAN menerima maks 5 video referensi data URI.' })
+  }
+  if (audioRef.length > 5 || !audioRef.every((v) => valid(v, 'data:audio/', HAPPYWAN_MEDIA_MAKS.audio))) {
+    return res.status(400).json({ ok: false, error: 'HappyWAN menerima maks 5 audio referensi data URI.' })
+  }
+  if (image && !valid(image, 'data:image/', HAPPYWAN_MEDIA_MAKS.gambar)) {
+    return res.status(400).json({ ok: false, error: 'Gambar pertama HappyWAN harus data URI gambar yang valid.' })
+  }
+  if (lastFrame && !valid(lastFrame, 'data:image/', HAPPYWAN_MEDIA_MAKS.gambar)) {
+    return res.status(400).json({ ok: false, error: 'Frame akhir HappyWAN harus data URI gambar yang valid.' })
+  }
+  if (video && !valid(video, 'data:video/', HAPPYWAN_MEDIA_MAKS.video)) {
+    return res.status(400).json({ ok: false, error: 'Video sumber HappyWAN harus data URI video yang valid.' })
+  }
+  if (mode === 'i2v' && !image && gambar.length < 1) {
+    return res.status(400).json({ ok: false, error: 'HappyWAN i2v butuh 1 gambar frame pertama.' })
+  }
+  if (mode === 'v2v' && !video) {
+    return res.status(400).json({ ok: false, error: 'HappyWAN v2v butuh 1 video sumber.' })
+  }
+  if (mode === 'r2v' && gambar.length + videoRef.length + audioRef.length < 1) {
+    return res.status(400).json({ ok: false, error: 'HappyWAN r2v butuh minimal 1 media referensi.' })
+  }
+  if (lastFrame && mode === 'v2v') {
+    return res.status(400).json({ ok: false, error: 'last_frame tidak dipakai mode v2v.' })
+  }
+
+  const auth = happywanAuth(req, { membuatJob: true })
+  if (auth.antrean) {
+    return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
+  }
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'HappyWAN butuh API key ARKX Nxbot (sesi cookie tidak diterima) — admin perlu mengatur API key server atau member memakai API key sendiri dengan Premium Credit.' })
+  }
+  const model = durationSec === 15 ? 'happywan_15s' : 'happywan'
+  const tiket = tiketServer(req, auth, 'submit')
+  if (!tiket.ok) {
+    lepasReservasi(auth.accountId)
+    return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
+  }
+
+  const upstreamBody: Record<string, any> = { mode, duration_sec: durationSec }
+  if (prompt) upstreamBody.prompt = prompt
+  if (mode === 't2v' || mode === 'r2v') upstreamBody.aspect_ratio = aspectRatio
+  if (mode === 'i2v') {
+    if (image) upstreamBody.image = image
+    else if (gambar[0]) upstreamBody.image = gambar[0]
+    if (lastFrame) upstreamBody.last_frame = lastFrame
+    else if (gambar[1]) upstreamBody.last_frame = gambar[1]
+  }
+  if (mode === 'v2v') upstreamBody.video = video
+  if (mode === 'r2v' || mode === 'v2v') {
+    if (gambar.length) upstreamBody.reference_images = gambar
+    if (videoRef.length) upstreamBody.reference_videos = videoRef
+    if (audioRef.length) upstreamBody.reference_audios = audioRef
+  }
+  console.log(`[nexabot-local] POST /api/v1/happywan (mode: ${mode}, ${durationSec}s, ${model})`)
+  const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/v1/happywan`, {
+    method: 'POST',
+    headers: { ...auth.headers, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify(upstreamBody),
+  }, {
+    kredensialServer: auth.credential?.source === 'master',
+    credential: auth.credential,
+    accountId: auth.accountId,
+    cadangan: auth.cadangan && {
+      ...auth.cadangan,
+      url: `${NEXABOT_BASE}/api/v1/happywan`,
+      body: JSON.stringify(upstreamBody),
+    },
+  })
+  lepasReservasi(auth.accountId)
+  if (hasil) {
+    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    if (!hasil.antreanPenuh) recordUpstreamUsage({
+      req,
+      route: 'happywan',
+      statusCode: hasil.status,
+      bodyText: hasil.text,
+      credential: auth.kredensialKlien && hasil.credential === auth.credential
+        ? auth.kredensialKlien
+        : hasil.credential,
+    })
+  }
+})
+
+router.get('/happywan/job/:id', async (req: Request, res: Response) => {
+  const jobId = String(req.params.id || '')
+  const auth = happywanAuth(req, { bacaSaja: true, jobId })
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
+  }
+  if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
+  const hasil = await relayUpstream(res, 'job', `${NEXABOT_BASE}/api/v1/happywan/${jobId}`, {
+    method: 'GET',
+    headers: { ...auth.headers, 'Accept': 'application/json' },
+  }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
+  if (!hasil) return
+  if (hasil.status === 404) {
+    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job happywan ${jobId} hilang (404) — kunci lane dilepas`)
+    lupakanAkunJob(jobId)
+    return
+  }
+  if (hasil.status >= 200 && hasil.status < 300) {
+    if (isNexabotJobFinishedText(hasil.text)) {
+      if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job happywan ${jobId} selesai — kunci lane dilepas`)
+      if (isNexabotJobFailedText(hasil.text)) refundTiketJobGagal(jobId)
+    } else {
+      touchNexabotJob(jobId)
+    }
+  }
+})
+
+router.get('/happywan/download/:id', async (req: Request, res: Response) => {
+  const jobId = String(req.params.id || '')
+  const auth = happywanAuth(req, { bacaSaja: true, jobId })
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
+  }
+  if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
+  await streamHasilJob(res, jobId, `${NEXABOT_BASE}/api/v1/happywan/${jobId}/download`, `nexabot-happywan-${jobId}.mp4`, auth.headers)
+})
+
+router.post('/happywan/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
+  const jobId = String(req.params.id || '')
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/happywan/${jobId}/download`, { kunciSaja: true })
+})
+
 // ── Daftar mode/model yang tersedia ─────────────────────────────────────
 router.get('/modes', async (req: Request, res: Response) => {
   const auth = resolveUpstreamAuth(req, { bacaSaja: true })
