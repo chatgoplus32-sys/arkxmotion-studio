@@ -5,6 +5,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { MAX_UPLOAD_BYTES, resolveMediaType, takeUploadSlot } from '../lib/uploadGuards.js'
 import { diskPublicUrl, storeMedia } from '../lib/mediaStorage.js'
 import { cleanVideoIfVideo } from '../lib/watermarkCleaner.js'
+import { cleanVideoWithPython } from '../lib/watermarkPython.js'
 import db from '../db.js'
 import { alertGenerateBerhasil } from '../lib/alerts.js'
 import {
@@ -2234,7 +2235,7 @@ async function simpanHasilJob(
   res: Response,
   jobId: string,
   upstreamUrl: string,
-  opts: { kunciSaja?: boolean } = {},
+  opts: { kunciSaja?: boolean; pembersih?: 'standar' | 'python' } = {},
 ): Promise<Response | void> {
   const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId, kunciSaja: opts.kunciSaja })
   const userId = req.user?.id
@@ -2308,7 +2309,21 @@ async function simpanHasilJob(
     let mimeHasil = mimeType
     let watermark = { applied: false, via: 'none' as string }
     try {
-      const bersih = await cleanVideoIfVideo(bufferHasil, mimeType, ext)
+      // NexaVids: pembersih pipeline Python yang sama dengan jalur motion
+      // control RunningHub (lebih menyeluruh dari blur region). Bila pipeline
+      // tidak bisa jalan, jatuh ke pembersih standar di bawah.
+      const video = String(mimeType || '').startsWith('video/')
+      let bersih = opts.pembersih === 'python' && video
+        ? await cleanVideoWithPython(bufferHasil)
+        : null
+      if (bersih?.applied) {
+        console.log(`[nexabot-local] save ${jobId} watermark python: bersih (${bersih.buffer.length} bytes)`)
+      } else {
+        if (bersih && !bersih.applied && bersih.reason) {
+          console.warn(`[nexabot-local] save ${jobId} pipeline python tidak membersihkan (${bersih.reason}) — pakai pembersih standar`)
+        }
+        bersih = await cleanVideoIfVideo(bufferHasil, mimeType, ext)
+      }
       watermark = { applied: bersih.applied, via: bersih.via }
       if (bersih.applied) {
         bufferHasil = bersih.buffer
@@ -2638,7 +2653,7 @@ router.get('/nexavids/download/:id', async (req: Request, res: Response) => {
 
 router.post('/nexavids/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')
-  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/nexavids/${jobId}/download`, { kunciSaja: true })
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/nexavids/${jobId}/download`, { kunciSaja: true, pembersih: 'python' })
 })
 
 // ── Daftar mode/model yang tersedia ─────────────────────────────────────

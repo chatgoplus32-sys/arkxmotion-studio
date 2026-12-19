@@ -46,6 +46,13 @@ test('isBlockedResolvedAddress: loopback/RFC1918/link-local/metadata diblokir, p
   for (const good of ['8.8.8.8', '93.184.216.34', '2001:4860:4860::8888', '198.18.111.191']) {
     assert.equal(isBlockedResolvedAddress(good), false, good)
   }
+  // NAT64 64:ff9b::/96: dinilai dari IPv4 yang tertanam, bukan diblokir buta.
+  // 64:ff9b::2b98:947a = 43.152.148.122 (publik) → lolos.
+  assert.equal(isBlockedResolvedAddress('64:ff9b::2b98:947a'), false, 'NAT64 ke IP publik')
+  // 64:ff9b::7f00:1 = 127.0.0.1 dan 64:ff9b::a00:1 = 10.0.0.1 → tetap ditolak.
+  assert.equal(isBlockedResolvedAddress('64:ff9b::7f00:1'), true, 'NAT64 ke loopback')
+  assert.equal(isBlockedResolvedAddress('64:ff9b::a00:1'), true, 'NAT64 ke RFC1918')
+  assert.equal(isBlockedResolvedAddress('64:ff9b::a9fe:a9fe'), true, 'NAT64 ke metadata cloud')
 })
 
 test('assertAllowedFireflyUrl: host Adobe yang resolve ke publik → lolos', async () => {

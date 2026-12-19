@@ -117,11 +117,34 @@ blockedResolved.addAddress('::', 'ipv6')
 blockedResolved.addAddress('::1', 'ipv6')
 
 /** Benar bila alamat hasil resolve menunjuk ke jaringan privat/internal. */
+/**
+ * IPv4 yang tertanam di alamat NAT64 `64:ff9b::/96`, atau null.
+ *
+ * NAT64 menerjemahkan IPv6 → IPv4 apa pun, termasuk tujuan internal: menolak
+ * seluruh prefix memang aman tapi juga memblokir host publik yang sah (DNS
+ * operator seluler mengembalikan AAAA NAT64 untuk domain publik, menjadikan
+ * generate RunningHub 403 tanpa sebab). Jadi alamatnya dibongkar lalu IPv4
+ * di dalamnya diperiksa dengan daftar blokir yang sama.
+ */
+function ipv4DariNat64(address: string): string | null {
+  const bersih = address.toLowerCase()
+  if (!bersih.startsWith('64:ff9b::')) return null
+  const ekor = bersih.slice('64:ff9b::'.length).split(':')
+  if (ekor.length !== 2) return null
+  const hi = parseInt(ekor[0], 16)
+  const lo = parseInt(ekor[1], 16)
+  if (!Number.isFinite(hi) || !Number.isFinite(lo)) return null
+  return [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff].join('.')
+}
+
 export function isBlockedResolvedAddress(address: string): boolean {
   const family = isIP(address)
   if (family === 4) return blockedResolved.check(address, 'ipv4')
   if (family === 6) {
     if (/^::ffff:/i.test(address)) return true
+    // NAT64: yang menentukan aman/tidaknya adalah IPv4 tujuan aslinya.
+    const nat64 = ipv4DariNat64(address)
+    if (nat64) return blockedResolved.check(nat64, 'ipv4')
     return blockedResolved.check(address, 'ipv6')
   }
   return true
