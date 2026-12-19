@@ -230,3 +230,31 @@ test('channel tak ditentukan selalu gateway, apa pun status merchant', async () 
   assert.equal(asVelian.status, 201)
   assert.equal(asVelian.json.channel, 'VELIANPAY', 'dengan PayGateMe mati, perilaku lama persis')
 })
+
+test('label admin lisensi memakai QRISGate, bukan PayGateMe (label lama)', async () => {
+  const fs = await import('node:fs')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const src = fs.readFileSync(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src/pages/AdminLicense.tsx'),
+    'utf8',
+  )
+  for (const frag of [
+    'QRISGate (QRIS merchant owner)',
+    'Aktifkan QRISGate untuk pembayaran lisensi',
+    'Simpan QRISGate',
+    'QRISGate gateway',
+    'QRISGate merchant',
+  ]) {
+    assert.ok(src.includes(frag), frag)
+  }
+  for (const lama of [
+    'PayGateMe (QRIS merchant owner)',
+    'Aktifkan PayGateMe',
+    'Simpan PayGateMe',
+    'PayGateMe gateway',
+    'PayGateMe merchant',
+  ]) {
+    assert.ok(!src.includes(lama), lama)
+  }
+})

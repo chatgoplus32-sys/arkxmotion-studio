@@ -203,9 +203,9 @@ export default function AdminLicensePage() {
         setPgmStaticConfigured(true)
         setPgmStatic('')
       }
-      addToast('Pengaturan PayGateMe disimpan', 'success')
+      addToast('Pengaturan QRISGate disimpan', 'success')
     } catch (e: any) {
-      addToast(e?.message || 'Gagal menyimpan PayGateMe', 'error')
+      addToast(e?.message || 'Gagal menyimpan QRISGate', 'error')
     } finally {
       setPgmSaving(false)
     }
@@ -324,11 +324,11 @@ export default function AdminLicensePage() {
           </div>
         </Section>
 
-        <Section title="📲 PayGateMe (QRIS merchant owner)" sub="Channel lisensi terpisah — gateway top-up existing tidak berubah">
+        <Section title="📲 QRISGate (QRIS merchant owner)" sub="Channel lisensi terpisah — gateway top-up existing tidak berubah">
           <div className="space-y-3">
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={pgmEnabled} onChange={(e) => setPgmEnabled(e.target.checked)} className="h-4 w-4" />
-              Aktifkan PayGateMe untuk pembayaran lisensi member baru
+              Aktifkan QRISGate untuk pembayaran lisensi member baru
             </label>
             <div>
               <label htmlFor="pgm-static" className="block text-xs text-muted-foreground mb-1">
@@ -348,7 +348,7 @@ export default function AdminLicensePage() {
               </p>
             </div>
             <Button onClick={handleSavePaygateme} loading={pgmSaving}>
-              <Save className="h-4 w-4" /> Simpan PayGateMe
+              <Save className="h-4 w-4" /> Simpan QRISGate
             </Button>
           </div>
         </Section>
@@ -363,7 +363,7 @@ export default function AdminLicensePage() {
                   <div className="min-w-0">
                     <div className="text-sm font-medium truncate">{p.name} <span className="text-muted-foreground font-normal">({p.email})</span></div>
                     <div className="text-xs text-muted-foreground">
-                      {formatRp(p.amount)} · {p.channel === 'PAYGATEME' ? 'PayGateMe merchant' : 'PayGateMe gateway'} · {formatDateTime(p.createdAt)}{p.periodEnd ? ` · aktif s.d. ${formatDateTime(p.periodEnd)}` : ''}
+                      {formatRp(p.amount)} · {p.channel === 'PAYGATEME' ? 'QRISGate merchant' : 'QRISGate gateway'} · {formatDateTime(p.createdAt)}{p.periodEnd ? ` · aktif s.d. ${formatDateTime(p.periodEnd)}` : ''}
                     </div>
                     {p.adminNote && <div className="text-xs text-muted-foreground">Catatan admin: {p.adminNote}</div>}
                   </div>
