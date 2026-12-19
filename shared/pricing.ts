@@ -255,6 +255,21 @@ export const NEXABOT_MODEL_PRICES: Record<string, number> = {
   nexavids_r2v: 500,
   nexavids_extend: 500,
   nexavids_img: 500,
+  // HappyWAN (endpoint /api/v1/happywan): billing upstream Premium Credit
+  // 0,5 (10 dtk) / 0,75 (15 dtk). Harga member: 10 dtk Rp500 (1 unit lot
+  // premium = setengah kredit), 15 dtk Rp1.000 (2 unit). Tidak termasuk
+  // paket Unlimited/Booster (billing premium khusus, sama seperti NexaVids).
+  happywan: 500,
+  happywan_15s: 1000,
+}
+
+/**
+ * Jumlah unit Premium Credit yang dipotong untuk satu generate model premium
+ * (1 unit = setengah kredit). HappyWAN 15 detik = 0,75 kredit upstream →
+ * ditagih 2 unit (1 kredit) karena lot hanya bilangan bulat setengah kredit.
+ */
+export function premiumUnitsForModel(model: string | null | undefined): number {
+  return String(model || '').toLowerCase() === 'happywan_15s' ? 2 : 1
 }
 
 /** Harga Rupiah satu generate NexaVids 2.0 (= 0,5 Premium Credit). */
@@ -279,6 +294,16 @@ export function findNexavidsPremiumPack(slug: string | null | undefined) {
 /** Model NexaVids 2.0 (billing Premium Credit upstream, bukan kredit biasa). */
 export function isNexavidsModelName(model: string | null | undefined): boolean {
   return String(model || '').toLowerCase().startsWith('nexavids')
+}
+
+/** Model HappyWAN (billing Premium Credit upstream, bukan kredit biasa). */
+export function isHappywanModelName(model: string | null | undefined): boolean {
+  return String(model || '').toLowerCase().startsWith('happywan')
+}
+
+/** Model yang dibayar dengan Premium Credit (bukan kredit reguler/paket). */
+export function isPremiumCreditModelName(model: string | null | undefined): boolean {
+  return isNexavidsModelName(model) || isHappywanModelName(model)
 }
 
 /** Harga satu generate untuk model tertentu; fallback = tarif standar. */
