@@ -2484,8 +2484,9 @@ router.post('/nexavids', async (req: Request, res: Response) => {
     return res.status(400).json({ ok: false, error: 'Mode NexaVids 2.0 harus t2v, i2v, r2v, extend, atau img.' })
   }
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
-  if (!prompt || prompt.length > 2000) {
-    return res.status(400).json({ ok: false, error: 'Prompt NexaVids 2.0 wajib diisi, maks 2000 karakter.' })
+  // NexaVids 2.0 menerima prompt panjang sampai 12.000 karakter (docs resmi).
+  if (!prompt || prompt.length > 12000) {
+    return res.status(400).json({ ok: false, error: 'Prompt NexaVids 2.0 wajib diisi, maks 12000 karakter.' })
   }
   let aspectRatio = typeof body.aspect_ratio === 'string' ? body.aspect_ratio.trim()
     : typeof body.aspect === 'string' ? body.aspect.trim() : ''

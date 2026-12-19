@@ -1091,9 +1091,16 @@ export async function submitNexabotNexavids(
       ? 'NexaVids 2.0 butuh API key ARKX Nxbot dengan Premium Credit — sesi cookie tidak diterima. Tambahkan API key di halaman Providers atau pakai kunci server.'
       : 'ARKX Nxbot: tidak ada API key yang valid — cek halaman Providers')
   }
+  // Prompt NexaVids 2.0 maks 12.000 karakter (docs resmi) — gagal cepat di
+  // klien dengan pesan jelas, bukan ditolak relay setelah upload media.
+  const prompt = String(params.prompt || '').trim()
+  if (!prompt) throw new Error('NexaVids 2.0: prompt wajib diisi')
+  if (prompt.length > 12000) {
+    throw new Error(`NexaVids 2.0: prompt ${prompt.length.toLocaleString('id-ID')} karakter — maksimal 12.000 karakter.`)
+  }
   const body: Record<string, any> = {
     mode: params.mode,
-    prompt: params.prompt,
+    prompt,
     aspect_ratio: params.aspectRatio || (params.mode === 'img' ? '1:1' : '16:9'),
   }
   if (params.mode !== 'img') body.duration_sec = params.durationSec ?? 10

@@ -347,6 +347,9 @@ test('nexavids: validasi body menolak sebelum upstream disentuh', async () => {
 
   const tanpaPrompt = await nexavidsSubmit(headers, { mode: 't2v', prompt: '' })
   assert.equal(tanpaPrompt.status, 400)
+  // NexaVids 2.0 menerima prompt panjang sampai 12.000 karakter; di atas itu ditolak.
+  const promptPanjang = await nexavidsSubmit(headers, { mode: 't2v', prompt: 'x'.repeat(12001) })
+  assert.equal(promptPanjang.status, 400)
   const durasiSalah = await nexavidsSubmit(headers, { mode: 't2v', prompt: 'tes', duration_sec: 60 })
   assert.equal(durasiSalah.status, 400)
   const i2vTanpaGambar = await nexavidsSubmit(headers, { mode: 'i2v', prompt: 'tes' })
