@@ -10,42 +10,50 @@ interface PageHeaderProps extends HTMLAttributes<HTMLDivElement> {
   actions?: ReactNode
 }
 
+/**
+ * Kepala halaman semua halaman app.
+ *
+ * Desktop sengaja dibedakan dari mobile: di layar lebar judul memakai skala
+ * yang lebih besar dengan tracking ketat, deskripsi dibatasi kolom baca, dan
+ * aksi tetap rata kanan-atas (bukan turun ke bawah seperti di HP). Dekorasi
+ * gradien/blob lama dihapus — bahasa visualnya template, bukan produk; satu
+ * aksen hanya dipakai pada kata `highlight` dan garis tipis di bawah panel.
+ */
 const PageHeader = forwardRef<HTMLDivElement, PageHeaderProps>(
   ({ className, eyebrow, title, highlight, desc, actions, ...props }, ref) => {
     return (
       <div
         ref={ref}
         className={cn(
-          'panel relative mb-6 overflow-hidden bg-gradient-to-br from-surface via-card to-elevated p-5 shadow-[0_24px_70px_-44px_rgba(34,167,240,0.7)] sm:flex sm:items-center sm:justify-between sm:gap-4 sm:p-6',
+          'panel relative mb-6 overflow-hidden p-5 sm:mb-8 sm:p-6 lg:p-7',
+          'sm:flex sm:items-start sm:justify-between sm:gap-6',
           className,
         )}
         {...props}
       >
-        {/* Dekorasi gradient blob */}
-        <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-primary/15 blur-3xl" />
-        <div className="pointer-events-none absolute -left-10 bottom-0 h-32 w-32 rounded-full bg-violet/15 blur-3xl" />
-
         <div className="relative min-w-0">
           {eyebrow && (
-            <div className="eyebrow mb-2 flex items-center gap-1.5 text-primary/85">
-              <Sparkles className="h-3 w-3" />
+            <div className="mb-2 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-primary/85">
+              <Sparkles className="h-3 w-3" aria-hidden />
               {eyebrow}
             </div>
           )}
-          <h1 className="font-display text-[24px] font-black italic leading-[1.1] tracking-tight md:text-[30px]">
-            <span className="bg-gradient-to-r from-white via-foreground to-cyan bg-clip-text text-transparent">
-              {title}
-            </span>
-            {highlight && (
-              <span className="ml-2 bg-gradient-to-r from-primary to-violet bg-clip-text text-transparent">
-                {highlight}
-              </span>
-            )}
+          <h1 className="font-display text-[23px] font-black leading-[1.12] tracking-tight text-foreground sm:text-[26px] lg:text-[30px] lg:leading-[1.08] lg:tracking-[-0.03em]">
+            {title}
+            {highlight && <span className="ml-2 text-primary">{highlight}</span>}
           </h1>
-          {desc && <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-muted-foreground md:text-sm">{desc}</p>}
+          {desc && (
+            <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-muted-foreground md:text-sm lg:max-w-3xl">
+              {desc}
+            </p>
+          )}
         </div>
 
-        {actions && <div className="relative mt-4 flex shrink-0 flex-wrap items-center gap-2 sm:mt-0">{actions}</div>}
+        {actions && (
+          <div className="relative mt-4 flex shrink-0 flex-wrap items-center gap-2 sm:mt-1 sm:justify-end">
+            {actions}
+          </div>
+        )}
       </div>
     )
   },
