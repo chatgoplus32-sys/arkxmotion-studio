@@ -175,6 +175,10 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     { value: 'nb:nvx_i2v', label: '🧩 Image to Video (1-20 img) — NexaVids 2.0 Premium (ARKX Nxbot)', cr: 0.4, provider: 'nexabot', apiModel: 'nexavids_i2v', upstreamModel: 'nexavids' },
     { value: 'nb:nvx_r2v', label: '🎬 Reference Video to Video — NexaVids 2.0 Premium (ARKX Nxbot)', cr: 0.4, provider: 'nexabot', apiModel: 'nexavids_r2v', upstreamModel: 'nexavids' },
     { value: 'nb:nvx_extend', label: '⏩ Extend Video (1 video) — NexaVids 2.0 Premium (ARKX Nxbot)', cr: 0.4, provider: 'nexabot', apiModel: 'nexavids_extend', upstreamModel: 'nexavids' },
+    // HappyWAN (/api/v1/happywan): Premium Credit 0,5 (10 dtk) / 0,75 (15 dtk);
+    // member Rp500 / Rp1.000. Khusus API key, tidak termasuk paket Unlimited.
+    { value: 'nb:hw_t2v', label: '✍️ Text to Video (10/15 dtk) — HappyWAN (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'happywan_t2v', upstreamModel: 'happywan' },
+    { value: 'nb:hw_i2v', label: '🧩 Image to Video (1-2 img) — HappyWAN (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'happywan_i2v', upstreamModel: 'happywan' },
   ],
   // MarkasTools (ai.markastools.id): model Motion Control "Markasflow"
   // (MarkasFlow Motion HD/V2.5, Markas H3 Studio, Kling 2.6/V3, Seedance 2.0)
