@@ -13,6 +13,7 @@ import {
   acquireNexabotSubmitSlot,
   fetchNexabotUpstream,
   isNexabotJobAction,
+  isNexabotJobFailedText,
   isNexabotJobFinishedText,
   isNexabotNonIdempotentAction,
   isNexabotUpstreamBusyText,
@@ -1020,6 +1021,28 @@ function selesaikanTiket(usageId: number, status: number, bodyText: string): voi
           : `${hasil.amount} unit`),
       )
     }
+  }
+}
+
+/**
+ * Job gagal terminal di upstream (mis. "Generation took too long"): kredit
+ * upstream sudah dikembalikan penyedia, jadi tiket wallet member ikut
+ * dikembalikan di sisi server saat polling melihat kegagalan itu — tidak
+ * bergantung pada tab browser member yang masih terbuka. Idempoten:
+ * refundNexabotUsageId menolak usage yang sudah berstatus refunded.
+ */
+function refundTiketJobGagal(jobId: string): void {
+  try {
+    const tiket = db.prepare(
+      "SELECT usage_id FROM nexabot_charge_ticket WHERE job_id = ? AND state = 'consumed' ORDER BY updated_at DESC LIMIT 1",
+    ).get(jobId) as { usage_id: number } | undefined
+    if (!tiket?.usage_id) return
+    const r = refundNexabotUsageId(tiket.usage_id)
+    if (r.refunded) {
+      console.warn(`[nexabot-local] job ${jobId} gagal terminal — saldo member dikembalikan otomatis (usage ${tiket.usage_id})`)
+    }
+  } catch (e) {
+    console.warn('[nexabot-local] refund tiket job gagal:', e)
   }
 }
 
@@ -2049,6 +2072,7 @@ router.get('/job/:id', async (req: Request, res: Response) => {
       // Lane dilepas supaya member berikutnya boleh submit; afinitas akun TETAP
       // disimpan karena unduh/simpan hasil terjadi setelah titik ini.
       if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job ${jobId} selesai — kunci lane dilepas`)
+      if (isNexabotJobFailedText(hasil.text)) refundTiketJobGagal(jobId)
     } else {
       touchNexabotJob(jobId)
     }
@@ -2595,6 +2619,7 @@ router.get('/nexavids/job/:id', async (req: Request, res: Response) => {
   if (hasil.status >= 200 && hasil.status < 300) {
     if (isNexabotJobFinishedText(hasil.text)) {
       if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job nexavids ${jobId} selesai — kunci lane dilepas`)
+      if (isNexabotJobFailedText(hasil.text)) refundTiketJobGagal(jobId)
     } else {
       touchNexabotJob(jobId)
     }

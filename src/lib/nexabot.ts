@@ -1470,7 +1470,13 @@ export async function pollNexabotJob(
     }
 
     if (status === 'failed' || status === 'error' || status === 'cancelled' || status === 'canceled') {
-      throw Object.assign(new Error(`ARKX Nxbot job gagal: ${job.error || 'Unknown error'}`), { name: 'NexabotJobFailed' })
+      // Pesan upstream berbahasa Inggris dibiarkan mentah sebelumnya ("Generation
+      // took too long...") — diterjemahkan ke keterangan yang bisa ditindak.
+      const mentah = String(job.error || 'Unknown error')
+      const pesan = /took too long/i.test(mentah)
+        ? 'render terlalu lama dan dihentikan upstream (kredit premium/saldo sudah dikembalikan otomatis) — coba lagi, atau kurangi durasi / jumlah gambar'
+        : mentah
+      throw Object.assign(new Error(`ARKX Nxbot job gagal: ${pesan}`), { name: 'NexabotJobFailed' })
     }
   }
 

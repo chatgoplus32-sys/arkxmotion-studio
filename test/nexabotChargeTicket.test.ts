@@ -48,6 +48,8 @@ interface Panggilan { url: string; apiKey: string | null }
 const diterima: Panggilan[] = []
 /** Tes 429: upstream menolak SEBELUM job dibuat, lalu kembali normal. */
 let tolakSekali = false
+/** Status poll NexaVids: 'ok' (processing) atau 'failed' (gagal terminal). */
+let statusNexavids: 'ok' | 'failed' = 'ok'
 
 const upstream = http.createServer((req, res) => {
   req.on('data', () => {})
@@ -62,6 +64,13 @@ const upstream = http.createServer((req, res) => {
     }
     if ((req.url || '').startsWith('/api/v1/gpt-image')) {
       res.end(JSON.stringify({ ok: true, id: 'img-' + diterima.length }))
+      return
+    }
+    // Poll status NexaVids: bisa dibuat gagal terminal untuk menguji refund server.
+    if (/^\/api\/v1\/nexavids\/[^/]+$/.test(req.url || '') && req.method === 'GET') {
+      res.end(JSON.stringify(statusNexavids === 'failed'
+        ? { ok: true, status: 'failed', error: 'Generation took too long. Your premium credits have been refunded' }
+        : { ok: true, status: 'processing' }))
       return
     }
     res.end(JSON.stringify({ ok: true, job_id: 'job-' + diterima.length, credits: 0.15 }))
@@ -378,6 +387,35 @@ test('nexavids: submit sah memakai API key induk, tiket hangus dengan job_id', a
   const tiketDb = statusTiket(tiket)
   assert.equal(tiketDb?.state, 'consumed')
   assert.ok(tiketDb?.job_id, 'job_id NexaVids tidak tercatat di tiket')
+})
+
+test('nexavids: job gagal terminal di upstream → tiket member direfund server-side oleh polling', async () => {
+  // Kasus nyata: render >15 menit lalu upstream menghentikan ("Generation took
+  // too long", kredit premium dikembalikan). Refund tidak boleh bergantung tab
+  // browser member yang masih terbuka.
+  const tiket = potong(MEMBER, { cost: 400 })
+  const hasil = await nexavidsSubmit(
+    { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiket) },
+    { mode: 'i2v', prompt: 'uji refund gagal', aspect_ratio: '9:16', duration_sec: 10, images: ['data:image/png;base64,AAAA'] },
+  )
+  assert.equal(hasil.status, 200, JSON.stringify(hasil.json))
+  const jobId = statusTiket(tiket)?.job_id
+  assert.ok(jobId, 'job_id tercatat di tiket')
+  statusNexavids = 'failed'
+  try {
+    const poll = await fetch(`${base}/api/public/nexabot/nexavids/job/${jobId}`, {
+      headers: { Authorization: `Bearer ${memberToken()}` },
+    })
+    assert.equal(poll.status, 200)
+    const usage = bacaSql<{ status: string }>('SELECT status FROM nexabot_usage WHERE id = ?', tiket)[0]
+    assert.equal(usage.status, 'refunded', 'saldo member dikembalikan otomatis saat job gagal terminal')
+    // Polling ulang tidak me-refund dua kali (idempoten).
+    await fetch(`${base}/api/public/nexabot/nexavids/job/${jobId}`, { headers: { Authorization: `Bearer ${memberToken()}` } })
+    const usage2 = bacaSql<{ status: string }>('SELECT status FROM nexabot_usage WHERE id = ?', tiket)[0]
+    assert.equal(usage2.status, 'refunded')
+  } finally {
+    statusNexavids = 'ok'
+  }
 })
 
 test('premium-topup: slug paket menentukan harga/kredit di server; approval mengkredit lot 48 jam', async () => {

@@ -722,6 +722,21 @@ export function isNexabotJobFinishedText(text: string): boolean {
   }
 }
 
+/**
+ * Respons poll job yang menandakan job GAGAL terminal (bukan selesai sukses).
+ * Dipakai relay untuk mengembalikan tiket wallet member di sisi server, supaya
+ * refund tidak bergantung pada tab browser member yang masih terbuka.
+ */
+export function isNexabotJobFailedText(text: string): boolean {
+  try {
+    const data = JSON.parse(text)
+    const status = String(data?.job?.status ?? data?.status ?? '').trim().toLowerCase()
+    return ['failed', 'error', 'cancelled', 'canceled', 'completed_with_error'].includes(status)
+  } catch {
+    return false
+  }
+}
+
 /** Dipakai test: kosongkan seluruh catatan job/cooldown. */
 export function resetNexabotLaneJobs(): void {
   laneJobs.clear()
