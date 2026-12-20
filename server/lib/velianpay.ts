@@ -534,11 +534,19 @@ export async function pollVelianpayPayments(opts?: { orderId?: string }): Promis
         }
         const updated = db.prepare("UPDATE velianpay_payment SET status = 'paid', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'").run(m.id)
         result.paid += updated.changes
-      } catch {
+      } catch (e: any) {
+        // Error aslinya WAJIB tercatat: tanpa ini, kegagalan approval cuma
+        // terlihat sebagai approval_pending berulang tanpa sebab (kasus nyata
+        // topup Premium Credit 20 Des 2026 — pembayaran lunas berjam-jam
+        // tanpa kredit terbentuk dan log tidak menunjukkan alasannya).
+        console.error(
+          `[velianpay] approval gagal untuk ${m.ref_table} #${m.ref_id} (order ${m.order_id}):`,
+          String(e?.stack || e?.message || e).slice(0, 600),
+        )
         logPaymentVerify({
           source: 'velianpay', refTable: m.ref_table, refId: m.ref_id,
           amount: Number(m.payable_amount) || 0, action: 'approval_pending',
-          detail: 'Pembayaran lunas; kredit/aktivasi belum selesai. Periksa pengajuan; rekonsiliasi diulang otomatis.',
+          detail: `Pembayaran lunas; kredit/aktivasi belum selesai (${String(e?.message || e).slice(0, 160)}). Periksa pengajuan; rekonsiliasi diulang otomatis.`,
         })
       }
     } else if (CLOSED_STATUSES.has(st)) {
