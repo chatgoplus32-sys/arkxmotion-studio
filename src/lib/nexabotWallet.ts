@@ -293,10 +293,31 @@ function authHeaders(token: string) {
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
 }
 
+/**
+ * Token app segar untuk satu percobaan ulang sesudah 401: access token cuma
+ * hidup 15 menit dan halaman generate yang lama terbuka sering memegang
+ * token basi — pola yang sama dengan jalur submit Nexabot (segarkanSesiApp).
+ * Mengembalikan null bila sesi benar-benar mati (refresh ditolak juga),
+ * supaya pemanggil bisa memberi pesan login ulang yang benar.
+ */
+async function tokenSegarApp(tokenLama?: string): Promise<string | null> {
+  try {
+    const { getAppAuthToken } = await import('./cdn')
+    const segar = await getAppAuthToken()
+    return segar && segar !== tokenLama ? segar : segar || null
+  } catch {
+    return null
+  }
+}
+
 /** Ambil saldo + status paket. Null kalau request gagal (UI cukup pakai fallback). */
 export async function fetchNexabotWallet(token: string): Promise<NexabotWallet | null> {
   try {
-    const res = await fetch(`${API}/balance`, { headers: authHeaders(token) })
+    let res = await fetch(`${API}/balance`, { headers: authHeaders(token) })
+    if (res.status === 401) {
+      const segar = await tokenSegarApp(token)
+      if (segar) res = await fetch(`${API}/balance`, { headers: authHeaders(segar) })
+    }
     if (!res.ok) return null
     const data = await res.json()
     // Server baru mengirim `packages`; kalau tidak ada (build lama), pakai
@@ -340,13 +361,34 @@ export async function fetchNexabotWallet(token: string): Promise<NexabotWallet |
  * tahu detail paketnya. Throw kalau saldo tidak cukup.
  */
 export async function chargeNexabotWallet(token: string, model?: string, batchId?: string): Promise<NexabotCharge> {
-  const res = await fetch(`${API}/deduct`, {
+  let res = await fetch(`${API}/deduct`, {
     method: 'POST',
     headers: authHeaders(token),
     body: JSON.stringify({ model: model || '', batch_id: batchId || '' }),
   })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || 'Gagal memotong saldo ARKX Nxbot')
+  const dataAwal = await res.clone().json().catch(() => ({} as any))
+  if (res.status === 401 && !/saldo|premium credit/i.test(String(dataAwal?.error || ''))) {
+    // 401 dari middleware sesi (access token kedaluwarsa) — segarkan lalu
+    // ulangi deduct yang sama. Aman: deduct yang ditolak 401 tidak memotong
+    // apa pun, dan batch_id yang sama menjaga idempotensi percobaan ulang.
+    const segar = await tokenSegarApp(token)
+    if (segar) {
+      res = await fetch(`${API}/deduct`, {
+        method: 'POST',
+        headers: authHeaders(segar),
+        body: JSON.stringify({ model: model || '', batch_id: batchId || '' }),
+      })
+    }
+  }
+  const data = res.status === 401 ? dataAwal : await res.json().catch(() => ({}))
+  if (!res.ok) {
+    // Sesi yang benar-benar mati (refresh ikut ditolak) harus bilang begitu,
+    // bukan melempar "Invalid or expired token" mentah ke log generate.
+    if (res.status === 401) {
+      throw new Error('Sesi login sudah berakhir — silakan login ulang, lalu generate lagi. Saldo Anda aman, tidak ada potongan untuk percobaan ini.')
+    }
+    throw new Error(data.error || 'Gagal memotong saldo ARKX Nxbot')
+  }
   // Simpan pasangan potongan → jobId untuk jalur resume (refund otomatis bila job
   // gagal terminal saat aplikasi dibuka lagi). Best-effort.
   rememberPendingCharge('nexabot', {

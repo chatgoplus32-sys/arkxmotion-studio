@@ -583,3 +583,60 @@ test('Unlimited reguler + pass Booster: dua-duanya tampil, unlimited tetap yang 
   assert.equal(riwayat.body.unlimited.active, true)
   assert.equal(riwayat.body.booster_unlimited.active, true)
 })
+
+test('chargeNexabotWallet: 401 sesi basi disegarkan lalu deduct diulang; sesi mati pesannya jelas', async () => {
+  const { chargeNexabotWallet } = await import('../src/lib/nexabotWallet.ts')
+  setBalance(5000)
+  const saldoSebelum = getBalance()
+  const basi = jwt.sign({ id: USER_ID, email: 'user@test.local', role: 'user' }, JWT_SECRET, { expiresIn: -60 })
+  const segar = jwt.sign({ id: USER_ID, email: 'user@test.local', role: 'user' }, JWT_SECRET, { expiresIn: 900 })
+
+  const originalFetch = globalThis.fetch
+  const originalLocalStorage = (globalThis as any).localStorage
+  const seenAuth: string[] = []
+  let deductCalls = 0
+  // localStorage tiruan: getAppAuthToken (cdn) membaca token segar dari sini
+  // setelah refresh gagal — meniru store yang sudah diperbarui sesi lain.
+  ;(globalThis as any).localStorage = {
+    getItem: (k: string) => (k === 'arkxmotion_token' ? segar : null),
+    setItem: () => {},
+    removeItem: () => {},
+  }
+  globalThis.fetch = (async (input: any, init?: any) => {
+    const url = String(input)
+    const abs = url.startsWith('http') ? url : `${base}${url}`
+    const headers = new Headers(init?.headers)
+    seenAuth.push(headers.get('authorization') || '')
+    if (abs.endsWith('/api/nexabot/deduct')) deductCalls++
+    return originalFetch(abs, init)
+  }) as typeof fetch
+  try {
+    const ok = await chargeNexabotWallet(basi, 't2v')
+    assert.equal(ok.deducted, 150)
+    assert.equal(deductCalls, 2, 'deduct diulang sekali sesudah 401')
+    assert.ok(seenAuth[0]?.includes(basi), 'percobaan pertama memakai token argumen (basi)')
+    assert.ok(seenAuth.some((a) => a.includes(segar)), 'percobaan ulang memakai token segar')
+    assert.equal(getBalance(), saldoSebelum - 150, 'potongan hanya terjadi sekali')
+
+    // Sesi benar-benar mati (tidak ada token segar): pesan login ulang yang
+    // jelas, bukan "Invalid or expired token" mentah, dan saldo tak berubah.
+    ;(globalThis as any).localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
+    const { useAuthStore } = await import('../src/stores/authStore.ts')
+    const tokenStoreSebelumnya = useAuthStore.getState().token
+    useAuthStore.setState({ token: null, refreshToken: null })
+    try {
+    const saldo2 = getBalance()
+    await assert.rejects(
+      chargeNexabotWallet(basi, 't2v'),
+      (e: any) => /login ulang/i.test(String(e?.message || '')),
+    )
+    assert.equal(getBalance(), saldo2, 'deduct yang ditolak sesi tidak boleh memotong apa pun')
+    } finally {
+      useAuthStore.setState({ token: tokenStoreSebelumnya })
+    }
+  } finally {
+    globalThis.fetch = originalFetch
+    if (originalLocalStorage === undefined) delete (globalThis as any).localStorage
+    else (globalThis as any).localStorage = originalLocalStorage
+  }
+})
