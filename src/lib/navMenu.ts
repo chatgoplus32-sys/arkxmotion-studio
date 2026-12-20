@@ -42,7 +42,7 @@ export const NAV_ITEMS: NavMenuItem[] = [
   { label: 'Riwayat Generate', desc: 'Status pembuatan video kamu', href: '/my-generation-activity', icon: 'Activity', group: 'utama', keywords: ['aktivitas', 'riwayat', 'status', 'history'] },
   // Buat Video
   { label: 'Gambar Jadi Video', desc: 'Ubah foto/gambar menjadi video (Image to Video)', href: '/generate/image-to-video', icon: 'Image', group: 'video', keywords: ['image to video', 'foto jadi video', 'gambar bergerak', 'animasi foto', 'i2v', 'teks jadi video', 'buat video'] },
-  { label: 'Karakter Ikuti Gerakan', desc: 'Karakter bergerak mengikuti video contoh (Motion Control)', href: '/generate/motion', icon: 'Video', group: 'video', keywords: ['motion control', 'joget', 'menari', 'gerakan', 'dance'] },
+  { label: 'Motion Control', desc: 'Foto karakter bergerak mengikuti video contoh', href: '/generate/motion', icon: 'Video', group: 'video', keywords: ['motion control', 'karakter ikuti gerakan', 'joget', 'menari', 'gerakan', 'dance'] },
   { label: 'Video Pendek', desc: 'Video vertikal untuk TikTok/Reels/Shorts', href: '/generate/shorts', icon: 'Clapperboard', group: 'video', keywords: ['shorts', 'reels', 'tiktok', 'vertikal', 'shorts studio'] },
   { label: 'Drama Cina', desc: 'Buat video drama bersambung', href: '/generate/dracin', icon: 'Drama', group: 'video', pro: true, keywords: ['dracin', 'drama', 'sinetron'] },
   { label: 'Video Narasi Otomatis', desc: 'Video cerita dari tema, naskah dulu baru bayar', href: '/generate/faceless', icon: 'BookOpenText', group: 'video', keywords: ['faceless', 'narasi', 'cerita', 'tanpa wajah', 'motivasi', 'fakta'] },

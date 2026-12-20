@@ -148,7 +148,7 @@ function getRecentActivity(): RecentActivity[] {
 }
 
 const QUICK_TOOLS = [
-  { label: 'Karakter Ikuti Gerakan', desc: 'Karakter mengikuti video contoh', icon: <Scissors className="h-6 w-6" />, href: '/generate/motion', grad: 'from-sky-500 to-primary' },
+  { label: 'Motion Control', desc: 'Karakter mengikuti video contoh', icon: <Scissors className="h-6 w-6" />, href: '/generate/motion', grad: 'from-sky-500 to-primary' },
   { label: 'Coba Baju Virtual', desc: 'Lihat pakaian dipakai di foto', icon: <Shirt className="h-6 w-6" />, href: '/generate/virtual-tryon', grad: 'from-violet to-fuchsia-500' },
   { label: 'Edit Gambar', desc: 'Ubah & perbaiki gambar AI', icon: <Image className="h-6 w-6" />, href: '/generate/edit-image', grad: 'from-emerald-500 to-success' },
   { label: 'Video Lebih Tajam', desc: 'Kualitas naik HD/4K', icon: <ArrowUp className="h-6 w-6" />, href: '/generate/upscale-video', grad: 'from-primary to-cyan' },

@@ -37,7 +37,7 @@ export const PROVIDER_VISUALS: Record<string, ProviderVisual> = {
   kie: {
     icon: Clapperboard,
     accent: 'border-cyan-500/25 bg-cyan-500/10 text-cyan-400',
-    dipakai: 'Karakter Ikuti Gerakan (Motion Control Kling) — saldo Rupiah per generate.',
+    dipakai: 'Motion Control (Kling) — saldo Rupiah per generate.',
   },
   dirghi: {
     icon: Film,

@@ -41,7 +41,7 @@ const LABELS: Record<string, [string, string, boolean?]> = {
   '/generate/multi-agent': ['Tim AI', 'Buat Video', true],
   '/tools/weavy-bridge': ['Weavy Bridge', 'Lainnya'],
   '/manage/routing': ['Routing Provider', 'Pengaturan'],
-  '/generate/motion': ['Karakter Ikuti Gerakan', 'Buat Video'],
+  '/generate/motion': ['Motion Control', 'Buat Video'],
   '/generate/image-to-video': ['Gambar Jadi Video', 'Buat Video'],
   '/generate/image': ['Image Generator', 'Buat'],
   '/generate/edit-image': ['Edit Gambar', 'Buat Gambar & Edit'],

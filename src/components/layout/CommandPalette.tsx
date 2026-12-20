@@ -38,7 +38,7 @@ const COMMANDS: CmdItem[] = [
   { id: 'multi-agent', label: 'Multi Agent', keywords: ['multi','agent','akun','muse','hark','cue','dot','xiaodou','maam'], route: '/tools/multi-agent', icon: Users, group: 'Navigasi', proOnly: true },
   { id: 'clipper-topup', label: 'Top Up Clipper', keywords: ['topup','clipper','cuplik','saldo','unlimited','isi'], route: '/topup/clipper', icon: Wallet, group: 'Navigasi' },
   { id: 'plugins', label: 'Plugin', keywords: ['plugin','ekstensi','extension'], route: '/plugins', icon: Puzzle, group: 'Navigasi' },
-  { id: 'motion', label: 'Karakter Ikuti Gerakan (Motion Control)', keywords: ['motion','dance','gerakan','transfer'], route: '/generate/motion', icon: Video, group: 'Generate' },
+  { id: 'motion', label: 'Motion Control', keywords: ['motion','dance','gerakan','transfer','karakter ikuti gerakan'], route: '/generate/motion', icon: Video, group: 'Generate' },
   { id: 'gemini-keys', label: 'Kunci Gemini API', keywords: ['gemini','api key','google','ai studio','rotasi'], route: '/tools/gemini-keys', icon: KeyRound, group: 'Navigasi' },
   { id: 'shorts', label: 'Video Pendek (Shorts)', keywords: ['shorts','yt short','youtube','short','studio','nxbot'], route: '/generate/shorts', icon: Clapperboard, group: 'Generate' },
   { id: 'image-to-video', label: 'Gambar Jadi Video (Image to Video)', keywords: ['image','gambar','animate','foto'], route: '/generate/image-to-video', icon: Image, group: 'Generate' },

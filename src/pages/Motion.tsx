@@ -3144,8 +3144,8 @@ export default function MotionPage() {
       <PageContent>
         <PageHeader
           eyebrow="Buat Video"
-          title="Karakter Ikuti"
-        highlight="Gerakan"
+          title="Motion"
+        highlight="Control"
           desc="Karakter di fotomu bergerak mengikuti video contoh (Motion Control)."
         />
         <EmptyState icon={<Video className="h-10 w-10" />} title="Belum ada layanan yang bisa dipakai" description="Belum ada layanan video yang terhubung untuk akunmu. Hubungkan layanan AI atau isi saldo dulu, lalu kembali ke halaman ini." action={<div className="flex flex-wrap justify-center gap-2"><Link to="/providers"><Button size="sm">Hubungkan Layanan AI</Button></Link><Link to="/saldo"><Button size="sm" variant="outline">Top Up Saldo</Button></Link></div>} />
@@ -3157,8 +3157,8 @@ export default function MotionPage() {
     <PageContent>
       <PageHeader
         eyebrow="Buat Video"
-        title="Karakter Ikuti"
-        highlight="Gerakan"
+        title="Motion"
+        highlight="Control"
         desc="Karakter di fotomu bergerak mengikuti gerakan di video referensi."
       />
 

@@ -50,7 +50,7 @@ const SERVICES: ServiceDef[] = [
   {
     key: 'kie',
     label: 'Kie AI',
-    desc: 'Untuk Karakter Ikuti Gerakan (Motion Control Kling).',
+    desc: 'Untuk Motion Control (Kling).',
     href: '/topup/kie',
   },
   {
@@ -447,7 +447,7 @@ export default function SaldoLayananPage() {
           <b className="text-amber-400">Top up RunningHub sudah ditutup</b>
           <span className="text-muted-foreground">
             {' '}— layanan RunningHub sudah tidak aktif. Saldo lamamu sudah dipindah 1:1
-            ke saldo Kie AI, jadi top up dan buat Karakter Ikuti Gerakan dilanjutkan
+            ke saldo Kie AI, jadi top up dan buat Motion Control dilanjutkan
             di Kie AI (Rp 1.500/generate).
           </span>{' '}
           <Link to="/topup/kie" className="font-semibold text-primary hover:underline">
