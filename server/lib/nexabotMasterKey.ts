@@ -207,15 +207,34 @@ export function balanceOf(userId: number): number {
  */
 export function hasRecentPaidUsage(userId: number, withinMinutes = 15): boolean {
   const menit = Math.max(1, Math.floor(withinMinutes))
+  // Usage Premium Credit (cost 0, kolom premium_credit terisi) juga bukti
+  // bayar yang sah — tanpa ini member yang saldonya hanya Premium Credit
+  // ditolak relay setelah potongannya membuat saldo Rupiah tetap 0.
   const row = db
     .prepare(
       `SELECT 1 FROM nexabot_usage
-       WHERE user_id = ? AND status = 'used' AND cost > 0
+       WHERE user_id = ? AND status = 'used' AND (cost > 0 OR premium_credit > 0)
          AND created_at >= datetime('now', ?)
        LIMIT 1`,
     )
     .get(userId, `-${menit} minutes`)
   return !!row
+}
+
+/** Apakah member punya saldo Premium Credit aktif yang bisa dipakai generate premium? */
+export function hasActivePremiumCredit(userId: number): boolean {
+  try {
+    const row = db
+      .prepare(
+        `SELECT 1 FROM nexabot_premium_lot
+         WHERE user_id = ? AND units_remaining > 0 AND datetime(expires_at) > datetime('now')
+         LIMIT 1`,
+      )
+      .get(userId)
+    return !!row
+  } catch {
+    return false
+  }
 }
 
 /** Job yang sudah berjalan di kunci induk oleh member ini, sejak tengah malam UTC. */
@@ -263,6 +282,10 @@ export function memberMayUseMasterKey(userId: number): Kelayakan {
   // klien sebelum submit) — bukti potong terbaru berarti generate ini sudah
   // dibayar dan tetap boleh memakai kunci induk.
   if (hasRecentPaidUsage(userId)) return { ok: true, reason: 'Saldo baru dipotong untuk generate ini' }
+  // Member yang hanya top up Premium Credit (saldo Rupiah 0) tetap berhak
+  // memakai kunci/sesi server — kredit aktifnya sendiri adalah bukti bayar
+  // untuk model premium (NexaVids/HappyWAN/Seedance/Motion premium-web).
+  if (hasActivePremiumCredit(userId)) return { ok: true, reason: 'Saldo Premium Credit NexaVids tersedia' }
   return {
     ok: false,
     reason: 'Saldo ARKX Nxbot kosong dan tidak ada paket Unlimited aktif — top up dulu, atau pakai kunci ARKX Nxbot milik Anda sendiri',

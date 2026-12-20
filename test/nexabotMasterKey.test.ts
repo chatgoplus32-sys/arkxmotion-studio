@@ -200,6 +200,62 @@ test('saldo yang habis terpotong tepat sebelum submit tetap boleh memakai kunci 
   assert.equal(terakhir().apiKey, MASTER)
 })
 
+test('member hanya bersaldo Premium Credit (Rupiah 0) tetap boleh memakai kunci induk', async () => {
+  const PREMIUM_SAJA = 7005
+  jalankanSql(
+    `INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (?, ?, 'x', 'uji', 'user', 1)`,
+    PREMIUM_SAJA,
+    'premium-saja@test.local',
+  )
+  jalankanSql(`INSERT INTO nexabot_balance (user_id, balance) VALUES (?, 0)`, PREMIUM_SAJA)
+  jalankanSql(
+    `INSERT INTO nexabot_premium_lot (user_id, units_remaining, expires_at) VALUES (?, 10, datetime('now', '+48 hours'))`,
+    PREMIUM_SAJA,
+  )
+  // Tiket premium (cost 0): bukti bayarnya kredit, bukan Rupiah — jalur
+  // kelayakan yang diuji di sini murni saldo kredit aktifnya.
+  const infoTiket = jalankanSql(
+    `INSERT INTO nexabot_usage (user_id, model, cost, status, premium_credit) VALUES (?, 'nexavids_i2v', 0, 'used', 2)`,
+    PREMIUM_SAJA,
+  )
+  const tiket = String(infoTiket.lastInsertRowid)
+
+  const hasil = await submit({
+    Authorization: `Bearer ${tokenUntuk({ id: PREMIUM_SAJA, role: 'user' })}`,
+    'X-Nexabot-Charge': tiket,
+  })
+  assert.equal(hasil.status, 200, JSON.stringify(hasil.json))
+  assert.equal(terakhir().apiKey, MASTER)
+
+  const saldo = await fetch(`${base}/api/nexabot/balance`, {
+    headers: { Authorization: `Bearer ${tokenUntuk({ id: PREMIUM_SAJA, role: 'user' })}` },
+  })
+  const dataSaldo = (await saldo.json()) as any
+  assert.equal(dataSaldo.server_key.available, true, JSON.stringify(dataSaldo.server_key))
+  assert.match(String(dataSaldo.server_key.reason), /Premium Credit|Saldo baru dipotong/i)
+})
+
+test('usage Premium Credit terbaru (cost 0) juga bukti bayar untuk kunci induk', async () => {
+  const PREMIUM_POTONG = 7006
+  jalankanSql(
+    `INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (?, ?, 'x', 'uji', 'user', 1)`,
+    PREMIUM_POTONG,
+    'premium-potong@test.local',
+  )
+  jalankanSql(`INSERT INTO nexabot_balance (user_id, balance) VALUES (?, 0)`, PREMIUM_POTONG)
+  const info = jalankanSql(
+    `INSERT INTO nexabot_usage (user_id, model, cost, status, premium_credit, premium_lot_id) VALUES (?, 'nexavids_i2v', 0, 'used', 2, 1)`,
+    PREMIUM_POTONG,
+  )
+
+  const hasil = await submit({
+    Authorization: `Bearer ${tokenUntuk({ id: PREMIUM_POTONG, role: 'user' })}`,
+    'X-Nexabot-Charge': String(info.lastInsertRowid),
+  })
+  assert.equal(hasil.status, 200, JSON.stringify(hasil.json))
+  assert.equal(terakhir().apiKey, MASTER)
+})
+
 test('bukti potong lama tidak membuka kunci induk', async () => {
   const LAMA = 7004
   jalankanSql(
