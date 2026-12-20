@@ -40,9 +40,6 @@ test('ringkasLokasiProxy: format IP · negara · latensi', () => {
   assert.equal(ringkasLokasiProxy(undefined), '')
 })
 
-test('panel Proxy: preset VPN Singapore + tombol Tes per node', () => {
-  const s = fs.readFileSync(new URL('../src/components/maam/ProxyPanel.tsx', import.meta.url), 'utf8')
-  assert.ok(s.includes("'VPN Singapore'"), 'preset VPN Singapore ada')
-  assert.ok(s.includes('testMaamProxyNode'), 'tombol Tes memanggil pengujian server')
-  assert.ok(s.includes('Singapura ✓'), 'hasil SG ditandai jelas')
-})
+// Panel Proxy Pool sudah dihapus dari UI (20 Des 2026): poolnya kosong
+// dan jalur keluar akun memakai VPN WireGuard (tab VPN). Backend pool
+// tetap ada; segel UI-nya diganti pemeriksaan tab MultiAgent.

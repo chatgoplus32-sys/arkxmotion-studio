@@ -7,17 +7,15 @@ import { AccountForm } from '@/components/maam/AccountForm'
 import { AccountList } from '@/components/maam/AccountList'
 import { ChatPanel } from '@/components/maam/ChatPanel'
 import { GroupPanel } from '@/components/maam/GroupPanel'
-import { ProxyPanel } from '@/components/maam/ProxyPanel'
 import { VpnPanel } from '@/components/maam/VpnPanel'
 import { SyncPanel } from '@/components/maam/SyncPanel'
-import { AlertCircle, CheckCircle2, Globe, KeyRound, Loader2, MessageSquare, RefreshCw, Search, Shield, TriangleAlert, User, Users } from 'lucide-react'
+import { AlertCircle, CheckCircle2, KeyRound, Loader2, MessageSquare, RefreshCw, Search, Shield, TriangleAlert, User, Users } from 'lucide-react'
 
 const TABS = [
   { id: 'Akun', label: 'Akun', icon: User },
   { id: 'Chat', label: 'Chat', icon: MessageSquare },
   { id: 'Grup', label: 'Tim (Grup)', icon: Users },
   { id: 'VPN', label: 'VPN', icon: Shield },
-  { id: 'Proxy', label: 'Proxy', icon: Globe },
   { id: 'Sync', label: 'Sinkronisasi', icon: RefreshCw },
 ] as const
 type Tab = (typeof TABS)[number]['id']
@@ -224,7 +222,6 @@ export default function MultiAgentPage() {
             {tab === 'Chat' && <ChatPanel accounts={accounts} />}
             {tab === 'Grup' && <GroupPanel accounts={accounts} />}
             {tab === 'VPN' && <VpnPanel accounts={accounts} onRefresh={load} />}
-            {tab === 'Proxy' && <ProxyPanel accounts={accounts} onRefresh={load} />}
             {tab === 'Sync' && <SyncPanel />}
           </div>
         </>

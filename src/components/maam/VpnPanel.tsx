@@ -2,48 +2,33 @@ import { useCallback, useEffect, useState } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
 import {
-  addMaamProxyNode,
-  bindMaamAccountProxy,
   bindMaamAccountVpn,
   connectMaamVpnProfile,
-  createMaamProxyPool,
-  deleteMaamProxyNode,
-  deleteMaamProxyPool,
   deleteMaamVpnProfile,
   disconnectMaamVpnProfile,
-  listMaamProxyPoolNodes,
   listMaamProxyPools,
   listMaamVpnProfiles,
   ringkasLokasiProxy,
   saveMaamVpnProfile,
   testMaamAccountVpn,
-  testMaamProxyNode,
   testMaamVpnProfile,
-  type MaamProxyNode,
   type MaamProxyPool,
   type MaamStateAccount,
   type MaamVpnProfile,
 } from '@/lib/maam'
-import { maskProxyUrl } from '@/lib/maamSummary'
 import { ChevronRight, Globe2, Loader2, PlugZap, ShieldCheck, Trash2, Upload } from 'lucide-react'
 
-const PRESETS = ['VPN Singapore', 'VPN USA', 'VPN Canada']
-
 /**
- * Tab VPN Multi-Agent: satu wadah untuk mengatur "jalur keluar" tiap akun.
- * Memakai infrastruktur proxy/VPN existing (endpoint http:// atau socks5://,
- * pool per negara, pinning node stabil, failover tanpa direct). Fokus tab ini
- * adalah per-akun: akun mana lewat VPN mana, plus uji IP/negara keluar.
+ * Tab VPN Multi-Agent: jalur keluar tiap akun memakai VPN WireGuard
+ * (.conf → tunnel sing-box lokal). Menu pool proxy HTTP lama sudah
+ * dihapus dari UI (kosong/tidak terpakai; backend pool tetap ada).
  */
 export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]; onRefresh: () => void }) {
   const addToast = useToastStore((s) => s.addToast)
+  // Nama pool hanya untuk menampilkan binding lama (bila ada akun yang
+  // masih menunjuk pool) — menu poolnya sendiri sudah dihapus dari UI.
   const [pools, setPools] = useState<MaamProxyPool[]>([])
-  const [nodesByPool, setNodesByPool] = useState<Record<number, MaamProxyNode[]>>({})
-  const [newPoolName, setNewPoolName] = useState('')
-  const [selectedPool, setSelectedPool] = useState<number | ''>('')
-  const [nodeUrl, setNodeUrl] = useState('')
   const [busy, setBusy] = useState(false)
-  const [nodeTest, setNodeTest] = useState<Record<number, { loading?: boolean; text?: string; countryCode?: string }>>({})
   const [accountTest, setAccountTest] = useState<Record<number, { loading?: boolean; text?: string; countryCode?: string }>>({})
 
   // ── VPN WireGuard ──────────────────────────────────────────────────────
@@ -112,19 +97,9 @@ export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]
 
   const reload = useCallback(async () => {
     try {
-      const list = await listMaamProxyPools()
-      setPools(list)
-      const entries = await Promise.all(
-        list.map(async (p) => {
-          try { return [p.id, await listMaamProxyPoolNodes(p.id)] as const } catch { return [p.id, []] as const }
-        }),
-      )
-      setNodesByPool(Object.fromEntries(entries))
-      setSelectedPool((prev) => (prev === '' && list.length ? list[0]!.id : prev))
-    } catch (e) {
-      addToast(e instanceof Error ? e.message : 'Gagal memuat pool VPN', 'error')
-    }
-  }, [addToast])
+      setPools(await listMaamProxyPools())
+    } catch { /* nama pool hanya untuk label binding lama — jangan ganggu panel VPN */ }
+  }, [])
 
   useEffect(() => { void reload() }, [reload])
 
@@ -139,31 +114,6 @@ export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]
       addToast(e instanceof Error ? e.message : 'Gagal', 'error')
     } finally {
       setBusy(false)
-    }
-  }
-
-  const buatPool = (name: string) => run(async () => {
-    const existing = pools.find((p) => p.name.toLowerCase() === name.trim().toLowerCase())
-    if (existing) { setSelectedPool(existing.id); return }
-    const p = await createMaamProxyPool(name.trim())
-    setSelectedPool(p.id)
-  })
-
-  const tambahNode = () => {
-    if (!selectedPool || !nodeUrl.trim()) return
-    run(async () => {
-      await addMaamProxyNode(Number(selectedPool), nodeUrl.trim())
-      setNodeUrl('')
-    }, 'Endpoint VPN ditambahkan ke pool')
-  }
-
-  const tesNode = async (node: MaamProxyNode) => {
-    setNodeTest((x) => ({ ...x, [node.id]: { loading: true } }))
-    try {
-      const r = await testMaamProxyNode(node.id)
-      setNodeTest((x) => ({ ...x, [node.id]: { text: ringkasLokasiProxy(r), countryCode: r.countryCode } }))
-    } catch (e: any) {
-      setNodeTest((x) => ({ ...x, [node.id]: { text: `Gagal: ${e?.message || e}` } }))
     }
   }
 
@@ -182,11 +132,6 @@ export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]
     }
   }
 
-  const bind = (a: MaamStateAccount, poolId: number | null) => run(async () => {
-    await bindMaamAccountProxy(a.id, poolId)
-    onRefresh()
-  }, poolId ? `Akun ${a.alias} diarahkan ke VPN pool` : `Akun ${a.alias} kembali direct`)
-
   const bindVpnAkun = (a: MaamStateAccount, profileId: number | null) => run(async () => {
     await bindMaamAccountVpn(a.id, profileId)
     onRefresh()
@@ -201,8 +146,8 @@ export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]
           <ShieldCheck className="h-4 w-4 text-primary" /> VPN per Akun
         </div>
         <div className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-          Satu wadah untuk jalur keluar tiap akun agent. Isi pool dengan endpoint VPN/proxy (<code>http://</code>),
-          uji IP &amp; negara keluar, lalu bind akun. Bila semua node pool gagal, koneksi diblokir (tidak pernah diam-diam direct).
+          Jalur keluar tiap akun agent memakai VPN WireGuard di bawah: unggah .conf, sambungkan tunnel,
+          lalu bind akun ke VPN-nya. Bila tunnel putus, koneksi akun diblokir (tidak pernah diam-diam direct).
         </div>
       </div>
 
@@ -356,17 +301,6 @@ export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]
                       <option key={p.id} value={p.id}>{p.name}{p.status === 'connected' ? ' ✓' : ' (terputus)'}</option>
                     ))}
                   </select>
-                  <select
-                    value={a.proxy_pool_id ?? ''}
-                    onChange={(e) => bind(a, e.target.value ? Number(e.target.value) : null)}
-                    disabled={busy || !!a.vpn_profile_id}
-                    title={a.vpn_profile_id ? 'Lepas VPN dulu untuk memakai proxy pool' : 'Proxy pool (dipakai bila VPN tidak aktif)'}
-                    aria-label={`Pilih pool proxy untuk ${a.alias}`}
-                    className="rounded-lg border border-input bg-background px-2 py-1.5 text-xs"
-                  >
-                    <option value="">Proxy: direct</option>
-                    {pools.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </select>
                   <Button size="sm" variant="outline" disabled={uji?.loading} onClick={() => void tesAkun(a)}>
                     {uji?.loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlugZap className="h-3.5 w-3.5" />} Uji
                   </Button>
@@ -377,72 +311,6 @@ export function VpnPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]
         )}
       </div>
 
-      {/* Pool VPN */}
-      <div className="rounded-xl border border-border bg-card/40 p-4">
-        <div className="mb-2 text-sm font-medium">Pool VPN / Endpoint</div>
-        <div className="flex flex-wrap gap-2">
-          <input value={newPoolName} onChange={(e) => setNewPoolName(e.target.value)} placeholder="Nama pool baru" className="rounded-xl border border-input bg-background px-3 py-2 text-sm" />
-          <Button onClick={() => newPoolName.trim() && buatPool(newPoolName)} disabled={busy || !newPoolName.trim()}>Buat Pool</Button>
-          {PRESETS.map((p) => <Button key={p} variant="outline" onClick={() => buatPool(p)} disabled={busy}>{p}</Button>)}
-        </div>
-
-        <div className="mt-3 flex flex-wrap gap-2">
-          <select
-            value={selectedPool}
-            onChange={(e) => setSelectedPool(e.target.value ? Number(e.target.value) : '')}
-            aria-label="Pilih pool VPN"
-            className="rounded-xl border border-input bg-background px-3 py-2 text-sm"
-          >
-            <option value="">Pilih pool…</option>
-            {pools.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-          <input value={nodeUrl} onChange={(e) => setNodeUrl(e.target.value)} placeholder="http://user:pass@host:port" className="min-w-0 flex-1 rounded-xl border border-input bg-background px-3 py-2 text-sm" />
-          <Button onClick={tambahNode} disabled={busy || !selectedPool || !nodeUrl.trim()}>Tambah Endpoint</Button>
-        </div>
-
-        <div className="mt-3 space-y-3">
-          {pools.length === 0 && <div className="text-sm text-muted-foreground">Belum ada pool VPN.</div>}
-          {pools.map((p) => {
-            const nodes = nodesByPool[p.id] || []
-            return (
-              <div key={p.id} className="rounded-lg border border-border/70 p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="flex-1 truncate text-sm font-medium">{p.name}</span>
-                  <Badge variant="outline">{nodes.length} endpoint</Badge>
-                  <Button size="sm" variant="ghost" onClick={() => { if (window.confirm(`Hapus pool "${p.name}"? Semua endpoint di dalamnya ikut terhapus, dan akun yang menunjuk ke pool ini menjadi direct (tanpa proxy/VPN pool).`)) run(async () => { await deleteMaamProxyPool(p.id) }, 'Pool VPN dihapus') }} disabled={busy}>
-                    <Trash2 className="h-3.5 w-3.5" /> Hapus
-                  </Button>
-                </div>
-                {nodes.length === 0 ? (
-                  <div className="mt-1 text-[11px] text-muted-foreground">Belum ada endpoint di pool ini.</div>
-                ) : (
-                  <div className="mt-2 space-y-1">
-                    {nodes.map((n) => {
-                      const uji = nodeTest[n.id]
-                      return (
-                        <div key={n.id} className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{maskProxyUrl(n.url)}</span>
-                          {uji?.text && (
-                            <span className={`text-[10px] font-semibold ${uji.countryCode === 'SG' ? 'text-success' : uji.countryCode ? 'text-warning' : 'text-muted-foreground'}`}>
-                              {uji.text}{uji.countryCode === 'SG' ? ' · Singapura ✓' : ''}
-                            </span>
-                          )}
-                          <Button size="sm" variant="ghost" disabled={uji?.loading} onClick={() => void tesNode(n)}>
-                            {uji?.loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlugZap className="h-3.5 w-3.5" />} Tes
-                          </Button>
-                          <Button size="sm" variant="ghost" onClick={() => { if (window.confirm('Hapus endpoint ini dari pool?')) run(async () => { await deleteMaamProxyNode(n.id) }, 'Endpoint dihapus') }} disabled={busy}>
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      </div>
     </div>
   )
 }
