@@ -1,0 +1,78 @@
+// ─── Center-crop gambar ke rasio perintah (jaminan rasio i2v premium) ──────
+// Upstream premium i2v mengabaikan aspect_ratio dan mengikuti rasio frame
+// sumber (terbukti live 20 Des 2026). Helper server ini yang menjamin hasil
+// mengikuti perintah: frame landscape -> crop tengah 9:16, frame yang
+// sudah sesuai dibiarkan apa adanya, input rusak dibiarkan (generate tidak
+// boleh gagal hanya karena crop).
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import os from 'node:os'
+import path from 'node:path'
+import {
+  parseRasio,
+  rasioSudahSesuai,
+  areaCropTengah,
+  cropGambarKeRasio,
+} from '../server/lib/aspectCrop.ts'
+
+test('parseRasio: bentuk valid dan sampah ditolak', () => {
+  assert.deepEqual(parseRasio('9:16'), { w: 9, h: 16 })
+  assert.deepEqual(parseRasio('16:9'), { w: 16, h: 9 })
+  assert.equal(parseRasio(''), null)
+  assert.equal(parseRasio('9-16'), null)
+  assert.equal(parseRasio('0:16'), null)
+  assert.equal(parseRasio(undefined), null)
+})
+
+test('areaCropTengah: landscape ke 9:16 memotong samping tengah; sudah sesuai -> null', () => {
+  assert.deepEqual(areaCropTengah(1280, 720, { w: 9, h: 16 }), { x: 438, y: 0, w: 404, h: 720 })
+  assert.deepEqual(areaCropTengah(480, 854, { w: 9, h: 16 }), null)
+  assert.equal(rasioSudahSesuai(405, 720, { w: 9, h: 16 }), true)
+  assert.equal(rasioSudahSesuai(1280, 720, { w: 9, h: 16 }), false)
+  // Portrait ke landscape: potong atas/bawah tengah.
+  const p = areaCropTengah(720, 1280, { w: 16, h: 9 })
+  assert.ok(p && p.w === 720 && p.y > 0)
+})
+
+function buatDataUri(w: number, h: number): string {
+  const f = path.join(os.tmpdir(), `crop-uji-${w}x${h}.jpg`)
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=c=0x3355aa:s=${w}x${h}:d=1`, '-frames:v', '1', f, '-q:v', '3'])
+  return 'data:image/jpeg;base64,' + readFileSync(f).toString('base64')
+}
+
+function dimensiDataUri(uri: string): [number, number] {
+  const m = /^data:image\/[a-z]+;base64,(.*)$/s.exec(uri)
+  assert.ok(m, 'hasil harus data URI gambar')
+  const f = path.join(os.tmpdir(), `crop-hasil-${Date.now()}.jpg`)
+  writeFileSync(f, Buffer.from(m[1], 'base64'))
+  const out = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', f], { encoding: 'utf8' })
+  const [w, h] = out.trim().split(',').map(Number)
+  return [w, h]
+}
+
+test('cropGambarKeRasio: frame 16:9 menjadi 9:16; frame 9:16 dibiarkan; sampah dibiarkan', async () => {
+  const landscape = buatDataUri(1280, 720)
+  const hasil = await cropGambarKeRasio(landscape, '9:16')
+  const [w, h] = dimensiDataUri(hasil)
+  assert.equal(w, 404)
+  assert.equal(h, 720)
+  assert.ok(rasioSudahSesuai(w, h, { w: 9, h: 16 }))
+
+  const portrait = buatDataUri(405, 720)
+  const sama = await cropGambarKeRasio(portrait, '9:16')
+  assert.equal(sama, portrait, 'frame yang sudah sesuai rasio tidak boleh di-encode ulang')
+
+  assert.equal(await cropGambarKeRasio('bukan-data-uri', '9:16'), 'bukan-data-uri')
+  assert.equal(await cropGambarKeRasio(landscape, ''), landscape)
+  assert.equal(await cropGambarKeRasio(42 as unknown as string, '9:16'), '42')
+})
+
+test('segel sumber: ketiga route premium meng-crop frame i2v di server', () => {
+  const route = readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
+  assert.ok(route.includes("mode === 'i2v' && images.length ? await cropGambarListKeRasio(images, aspectRatio)"), 'route NexaVids harus meng-crop gambar i2v')
+  assert.ok(route.includes('await cropGambarKeRasio(frameAwalMentah, aspectRatio)'), 'route HappyWAN harus meng-crop frame awal i2v')
+  assert.ok(route.includes("mode === 'i2v' && gambar.length ? await cropGambarListKeRasio(gambar, aspectRatio)"), 'route premium-web harus meng-crop gambar i2v')
+  assert.ok(existsSync(new URL('../server/lib/aspectCrop.ts', import.meta.url)))
+})

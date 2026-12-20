@@ -57,6 +57,7 @@ import {
   reserveChargeTicket,
 } from '../lib/nexabotChargeTicket.js'
 import { refundNexabotUsageId } from '../lib/nexabotPremium.js'
+import { cropGambarKeRasio, cropGambarListKeRasio } from '../lib/aspectCrop.js'
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
@@ -2643,9 +2644,13 @@ router.post('/nexavids', async (req: Request, res: Response) => {
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
   }
 
+  // Jaminan rasio di server: upstream i2v premium mengikuti rasio frame
+  // sumber, jadi frame di-center-crop ke aspect_ratio perintah di sini —
+  // berlaku juga untuk klien yang tidak meng-crop di browser.
+  const imagesSiap = mode === 'i2v' && images.length ? await cropGambarListKeRasio(images, aspectRatio) : images
   const upstreamBody: Record<string, any> = { mode, prompt, aspect_ratio: aspectRatio }
   if (mode !== 'img') upstreamBody.duration_sec = durationSec
-  if (mode !== 't2v' && images.length) upstreamBody.images = images
+  if (mode !== 't2v' && imagesSiap.length) upstreamBody.images = imagesSiap
   if (mode === 'r2v') upstreamBody.reference_videos = referenceVideos
   if (mode === 'extend') upstreamBody.previous_video = previousVideo
   console.log(`[nexabot-local] POST /api/v1/nexavids (mode: ${mode}${mode !== 'img' ? `, ${durationSec}s` : ''})`)
@@ -2824,10 +2829,12 @@ router.post('/happywan', async (req: Request, res: Response) => {
   const upstreamBody: Record<string, any> = { mode, duration_sec: durationSec, aspect_ratio: aspectRatio }
   if (prompt) upstreamBody.prompt = prompt
   if (mode === 'i2v') {
-    if (image) upstreamBody.image = image
-    else if (gambar[0]) upstreamBody.image = gambar[0]
-    if (lastFrame) upstreamBody.last_frame = lastFrame
-    else if (gambar[1]) upstreamBody.last_frame = gambar[1]
+    // Jaminan rasio di server (lihat catatan NexaVids di atas): frame
+    // awal/akhir di-crop ke aspect_ratio perintah sebelum submit.
+    const frameAwalMentah = image || (gambar[0] as string | undefined)
+    const frameAkhirMentah = lastFrame || (gambar[1] as string | undefined)
+    if (frameAwalMentah) upstreamBody.image = await cropGambarKeRasio(frameAwalMentah, aspectRatio)
+    if (frameAkhirMentah) upstreamBody.last_frame = await cropGambarKeRasio(frameAkhirMentah, aspectRatio)
   }
   if (mode === 'v2v') upstreamBody.video = video
   if (mode === 'r2v' || mode === 'v2v') {
@@ -3232,7 +3239,11 @@ router.post('/premium-web', async (req: Request, res: Response) => {
   // use_unlimited true, tanpa duration/voice/aspect) — lihat
   // lib/nexabotPremiumWebBody.ts. Aspect klien diteruskan juga untuk Kling
   // agar ratio Landscape/Portrait-nya mengikuti pilihan member.
-  const media = [...videoRef, ...gambar]
+  // Jaminan rasio i2v di server (sama seperti NexaVids/HappyWAN di atas):
+  // frame awal/akhir di-crop ke aspect_ratio perintah sebelum submit,
+  // karena upstream premium-web mengikuti rasio frame sumber.
+  const gambarSiap = mode === 'i2v' && gambar.length ? await cropGambarListKeRasio(gambar, aspectRatio) : gambar
+  const media = [...videoRef, ...gambarSiap]
   const upstreamBody = premiumWebUpstreamBody({
     model,
     mode,
