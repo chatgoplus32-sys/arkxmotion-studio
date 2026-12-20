@@ -28,27 +28,33 @@ const MODEL_TAGIH = [
   'klingmotion3_motion',
 ]
 
-test('model jalur web dikenali premium: tarif member per model / 6 unit, cermin klien sepakat', () => {
-  // Tarif member (keputusan operator 20 Des 2026): HappyWAN 45s Rp2.500,
-  // Seedance 2.5 Flash Rp2.000, Kling Motion Control 3.0 tetap Rp1.500.
+test('model jalur web dikenali premium: tarif member per model / unit kredit per model, cermin klien sepakat', () => {
+  // Tarif member (keputusan operator 20 Des 2026): HappyWAN 45s Rp2.500 =
+  // 2,5 kredit (10 unit), Seedance 2.5 Flash Rp2.000 = 2 kredit (8 unit),
+  // Kling Motion Control 3.0 Rp1.500 = 1,5 kredit (6 unit). 1 kredit = Rp1.000.
   const tarifMember: Record<string, number> = {
     'happywan45_t2v': 2500, 'happywan45_i2v': 2500, 'happywan45_r2v': 2500,
     'seedance25flash_t2v': 2000, 'seedance25flash_i2v': 2000, 'seedance25flash_r2v': 2000,
     'klingmotion3_motion': 1500,
   }
+  const unitMember: Record<string, number> = {
+    'happywan45_t2v': 10, 'happywan45_i2v': 10, 'happywan45_r2v': 10,
+    'seedance25flash_t2v': 8, 'seedance25flash_i2v': 8, 'seedance25flash_r2v': 8,
+    'klingmotion3_motion': 6,
+  }
   for (const model of MODEL_TAGIH) {
     assert.equal(isPremiumWebModelName(model), true, model)
     assert.equal(isPremiumCreditModelName(model), true, model)
     assert.equal(NEXABOT_MODEL_PRICES[model], tarifMember[model], model)
-    assert.equal(premiumUnitsForModel(model), 6, model)
+    assert.equal(premiumUnitsForModel(model), unitMember[model], model)
     assert.equal(isPremiumWebKlien(model), true, model)
     assert.equal(isPremiumCreditKlien(model), true, model)
-    assert.equal(premiumUnitsKlien(model), 6, model)
+    assert.equal(premiumUnitsKlien(model), unitMember[model], model)
   }
   // Model lama tidak berubah.
   assert.equal(isPremiumWebModelName('happywan'), false)
   assert.equal(isPremiumWebModelName('nexavids_t2v'), false)
-  assert.equal(premiumUnitsForModel('happywan_15s'), 3)
+  assert.equal(premiumUnitsForModel('happywan_15s'), 6)
   assert.equal(premiumUnitsForModel('nexavids_t2v'), 2)
 })
 

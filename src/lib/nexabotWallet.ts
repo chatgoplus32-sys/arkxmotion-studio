@@ -131,9 +131,13 @@ export function isPremiumCreditModelName(model: string | null | undefined): bool
 
 /** Cermin shared/pricing.ts: unit Premium Credit per generate (4 unit = 1 kredit). */
 export function premiumUnitsForModel(model: string | null | undefined): number {
+  // Cermin shared/pricing.ts: potongan kredit mengikuti tarif Rupiah
+  // (Rp1.500 = 1,5 cr = 6 unit, Rp2.000 = 2 cr = 8 unit, Rp2.500 = 2,5 cr = 10 unit).
   const nama = String(model || '').toLowerCase()
-  if (nama === 'happywan_15s') return 3
-  if (isPremiumWebModelName(nama)) return 6
+  if (nama === 'happywan_15s') return 6
+  if (nama.startsWith('happywan45_')) return 10
+  if (nama.startsWith('seedance25flash_')) return 8
+  if (nama.startsWith('klingmotion3_')) return 6
   return 2
 }
 

@@ -776,22 +776,22 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
     // Model premium jalur web: durasi/resolusi tetap per model (Kling hanya
     // pilihan resolusi, durasi mengikuti video gerakan 3-15 detik).
     'nb:hw45_t2v': [
-      { value: '45', label: '45 detik · 480p — Rp2.500 (1,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
+      { value: '45', label: '45 detik · 480p — Rp2.500 (2,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
     ],
     'nb:hw45_i2v': [
-      { value: '45', label: '45 detik · 480p — Rp2.500 (1,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
+      { value: '45', label: '45 detik · 480p — Rp2.500 (2,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
     ],
     'nb:hw45_r2v': [
-      { value: '45', label: '45 detik · 480p — Rp2.500 (1,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
+      { value: '45', label: '45 detik · 480p — Rp2.500 (2,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
     ],
     'nb:sd25f_t2v': [
-      { value: '30', label: '30 detik · 480p — Rp2.000 (1,5 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
+      { value: '30', label: '30 detik · 480p — Rp2.000 (2 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
     ],
     'nb:sd25f_i2v': [
-      { value: '30', label: '30 detik · 480p — Rp2.000 (1,5 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
+      { value: '30', label: '30 detik · 480p — Rp2.000 (2 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
     ],
     'nb:sd25f_r2v': [
-      { value: '30', label: '30 detik · 480p — Rp2.000 (1,5 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
+      { value: '30', label: '30 detik · 480p — Rp2.000 (2 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
     ],
     'nb:klingmc3': [
       { value: '720p', label: '720p — lebih cepat · Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 0, cr: 1.5, resolution: '720p' },

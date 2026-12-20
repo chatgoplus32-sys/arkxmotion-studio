@@ -288,13 +288,16 @@ export const NEXABOT_MODEL_PRICES: Record<string, number> = {
  * ditagih 2 unit (1 kredit) karena lot hanya bilangan bulat setengah kredit.
  */
 export function premiumUnitsForModel(model: string | null | undefined): number {
-  // 4 unit = 1 kredit: NexaVids & HappyWAN 10 dtk = 0,5 kredit (2 unit),
-  // HappyWAN 15 dtk = 0,75 kredit (3 unit) sesuai docs, model premium jalur
-  // web (HappyWan 45s / Seedance 2.5 Flash / Kling Motion Control 3.0)
-  // = 1,5 kredit (6 unit).
+  // 4 unit = 1 kredit. Potongan kredit member mengikuti tarif Rupiahnya
+  // (1 kredit = Rp1.000): HappyWAN 15 dtk Rp1.500 = 1,5 kredit (6 unit),
+  // HappyWAN 45s Rp2.500 = 2,5 kredit (10 unit), Seedance 2.5 Flash
+  // Rp2.000 = 2 kredit (8 unit), Kling Motion Control 3.0 Rp1.500 = 1,5
+  // kredit (6 unit). NexaVids & HappyWAN 10 dtk = 0,5 kredit (2 unit).
   const nama = String(model || '').toLowerCase()
-  if (nama === 'happywan_15s') return 3
-  if (isPremiumWebModelName(nama)) return 6
+  if (nama === 'happywan_15s') return 6
+  if (nama.startsWith('happywan45_')) return 10
+  if (nama.startsWith('seedance25flash_')) return 8
+  if (nama.startsWith('klingmotion3_')) return 6
   return 2
 }
 
