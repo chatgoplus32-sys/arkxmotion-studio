@@ -50,10 +50,11 @@ test('SEAVI_MODELS: 17 model video/motion aktif (katalog 11 Des 2026) dan spec k
   assert.deepEqual(getSeaviSpec('seedance2_omni_server10')?.durations, [5, 10, 15])
   assert.deepEqual(getSeaviSpec('seedance2_mini_omni_server23')?.durations, [5, 10, 15])
   assert.equal(getSeaviSpec('seedance2_omni_server10')?.tokens, 2)
-  // Tidak ada durasi 30 detik di katalog live.
-  assert.deepEqual(getSeaviSpec('happywan_server19')?.durations, [5, 10, 15])
+  // Docs resmi 20 Des 2026: HappyWan s/d 45 detik, Wan Prime s/d 30 detik.
+  assert.deepEqual(getSeaviSpec('happywan_server19')?.durations, [5, 10, 15, 25, 30, 40, 45])
   assert.equal(getSeaviSpec('gemini_omni_12_server10')?.tokens, 2)
-  assert.deepEqual(getSeaviSpec('wan30_prime_server19')?.durations, [5, 10, 15])
+  assert.deepEqual(getSeaviSpec('wan30_prime_server19')?.durations, [5, 10, 15, 30])
+  assert.deepEqual(getSeaviSpec('seedance25_server10')?.durations, [5, 10, 15, 25, 30])
   assert.deepEqual(getSeaviSpec('grok_imagine_s15')?.durations, [5, 10, 15])
   // Model baru: Kling 2.5 Turbo — i2v, 5/10 detik, hanya 1 token.
   const turbo = getSeaviSpec('kling25_turbo_server23')
@@ -99,12 +100,12 @@ test('payload i2v: gambar 0 atau 2 ditolak', () => {
   )
 })
 
-test('payload multi: seedance2_multi_s15 menerima 1-3 gambar → image_urls', () => {
+test('payload multi: seedance2_multi_s15 menerima 1-2 gambar (docs resmi) → image_urls', () => {
   const spec = getSeaviSpec('seedance2_multi_s15')!
-  const p = buildSeaviPayload(spec, { imageUrls: ['a', 'b', 'c'], prompt: 'x' })
-  assert.deepEqual(p.input, { image_urls: ['a', 'b', 'c'] })
+  const p = buildSeaviPayload(spec, { imageUrls: ['a', 'b'], prompt: 'x' })
+  assert.deepEqual(p.input, { image_urls: ['a', 'b'] })
   assert.throws(() => buildSeaviPayload(spec, { imageUrls: [], prompt: 'x' }), /menerima|butuh/)
-  assert.throws(() => buildSeaviPayload(spec, { imageUrls: ['1', '2', '3', '4'], prompt: 'x' }), /menerima 1-3 gambar/)
+  assert.throws(() => buildSeaviPayload(spec, { imageUrls: ['1', '2', '3'], prompt: 'x' }), /menerima 1-2 gambar/)
 })
 
 // Sora 2 upstream MENOLAK t2v ("Missing required input: image_url") DAN
@@ -119,14 +120,14 @@ test('payload sora2: 1 gambar wajib → image_url, tanpa aspect_ratio', () => {
   assert.throws(() => buildSeaviPayload(spec, { prompt: 'tanpa gambar' }), /tepat 1 gambar/)
 })
 
-// Seedance 2 Omni (seedance2_omni_server10) menerima gambar 1-5 + video opsional (maks 1).
-test('payload multimodal: seedance2_omni_server10 gambar 1-5 + video 0-1', () => {
+// Seedance 2 Omni (seedance2_omni_server10) menerima gambar 1-9 + video opsional (maks 1) + audio.
+test('payload multimodal: seedance2_omni_server10 gambar 1-9 + video 0-1', () => {
   const spec = getSeaviSpec('seedance2_omni_server10')!
   assert.throws(
     () => buildSeaviPayload(spec, { imageUrls: ['a'], videoUrls: ['v1', 'v2'], prompt: 'x' }),
     /maksimal 1 video/,
   )
-  assert.throws(() => buildSeaviPayload(spec, { prompt: 'hanya prompt' }), /menerima 1-5 gambar/)
+  assert.throws(() => buildSeaviPayload(spec, { prompt: 'hanya prompt' }), /menerima 1-9 gambar/)
   const withVideo = buildSeaviPayload(spec, { imageUrls: ['a'], videoUrls: ['v1'], prompt: 'x' })
   assert.deepEqual(withVideo.input, { image_urls: ['a'], video_urls: ['v1'] })
 })
@@ -339,9 +340,8 @@ test('Seedream 4: maksimal 4 gambar referensi (schema upstream 1 Nov 2026)', () 
   assert.deepEqual(p.input, { image_urls: ['a.png'] })
 })
 
-// Upstream 5 Nov 2026 mempersempit video_urls Wan 3.0 Prime
-// menjadi SATU video (max_items 1); mengirim dua video ditolak 422.
-// happywan_server19 dicerminkan dari spek yang sama (2 token).
+// Upstream mempersempit video referensi menjadi SATU video_url
+// (docs resmi HappyWan: field video_url tunggal); dua video ditolak.
 test('model 2 token: HappyWan hanya menerima 1 video referensi + audio', () => {
   const spec = getSeaviSpec('happywan_server19')
   assert.ok(spec)
@@ -354,11 +354,11 @@ test('model 2 token: HappyWan hanya menerima 1 video referensi + audio', () => {
     duration: 10,
     aspectRatio: '9:16',
   })
-  assert.deepEqual(p.input, { image_urls: ['a.png'], video_urls: ['v1'], audio_url: 'a.mp3' })
+  assert.deepEqual(p.input, { image_urls: ['a.png'], video_url: 'v1', audio_url: 'a.mp3' })
   assert.equal(p.params.duration, 10)
   assert.throws(
     () => buildSeaviPayload(spec, { imageUrls: ['a'], videoUrls: ['v1', 'v2'], prompt: 'x' }),
-    /maksimal 1 video/,
+    /tepat 1 video/,
   )
 })
 
@@ -392,9 +392,9 @@ test('seavi_image_server15: 1-2 referensi, 3 ditolak', () => {
   )
 })
 
-// wan30_omni_server23 (22 Nov 2026): image_urls 1-10, prompt wajib ≤8000,
-// aspect 9:16/16:9/3:4/4:3, durasi 5/10, tanpa video dan audio.
-test('wan30_omni_server23: 1-10 gambar dengan durasi & aspek, video/audio ditolak', () => {
+// wan30_omni_server23 (docs resmi): image_urls 1-10, video_urls opsional
+// maks 2, prompt wajib ≤8000, aspect 9:16/16:9/3:4/4:3, durasi 5/10, tanpa audio.
+test('wan30_omni_server23: 1-10 gambar + maks 2 video, audio ditolak', () => {
   const spec = getSeaviSpec('wan30_omni_server23')!
   assert.equal(spec.tokens, 1)
   const p = buildSeaviPayload(spec, {
@@ -406,9 +406,15 @@ test('wan30_omni_server23: 1-10 gambar dengan durasi & aspek, video/audio ditola
   assert.deepEqual(p.input, { image_urls: ['https://x/1.jpg', 'https://x/2.jpg'] })
   assert.deepEqual(p.params, { prompt: 'animasi produk', aspect_ratio: '9:16', duration: 10 })
   assert.throws(() => buildSeaviPayload(spec, { prompt: 'x' }), /menerima 1-10 gambar/)
+  const withVideos = buildSeaviPayload(spec, { imageUrls: ['a'], videoUrls: ['v1', 'v2'], prompt: 'x' })
+  assert.deepEqual(withVideos.input, { image_urls: ['a'], video_urls: ['v1', 'v2'] })
   assert.throws(
-    () => buildSeaviPayload(spec, { imageUrls: ['a'], videoUrls: ['v'], prompt: 'x' }),
-    /tidak menerima video/,
+    () => buildSeaviPayload(spec, { imageUrls: ['a'], videoUrls: ['v1', 'v2', 'v3'], prompt: 'x' }),
+    /maksimal 2 video/,
+  )
+  assert.throws(
+    () => buildSeaviPayload(spec, { imageUrls: ['a'], audioUrl: 'a.mp3', prompt: 'x' }),
+    /tidak menerima audio/,
   )
 })
 

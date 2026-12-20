@@ -7,8 +7,13 @@
 // (masing-masing 2 token); sd2_omni_s15 & kling4_server19 sudah TIDAK
 // aktif dan dicabut. Harga token model lama tidak berubah. Catatan:
 // GET /v1/models saat audit membalas 524 (origin upstream timeout),
-// jadi spek model baru dicerminkan dari model saudara terdekatnya —
-// probe ulang wajib saat API pulih.
+// jadi spek awal model baru dicerminkan dari saudara terdekatnya; lalu
+// DIVERIFIKASI ulang dari docs resmi (docs-ai-seavi) di hari yang sama —
+// spek model baru + beberapa model lama (seedance25, wan30_prime,
+// grok_imagine_s15 multi 1-7, seedance2_multi maks 2, mini_omni maks 8
+// video tunggal, wan30_omni video maks 2) disamakan dengan docs.
+// Harga token tetap mengikuti dashboard akun (27 Aktif), bukan angka
+// generik di docs.
 // PERUBAHAN 22 Nov 2026 (hasil probe /v1/models — sinkronisasi penuh):
 //   • Seedance 2.5 (seedance25_server19/server10) DICABUT upstream — tidak ada
 //     lagi di /v1/models. Yang ada: seedance2_mini_omni_server23, sd2_omni_s15,
@@ -85,7 +90,22 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
   // ── Video generation: image to video ──
   kling3_server10: i2v('kling3_server10', 'Kling 3 · Server 10', 1, [6, 10], ['9:16', '16:9']),
   kling21pro_server10: i2v('kling21pro_server10', 'Kling 2.1 Pro · Server 10', 1, [5, 10], ['9:16', '16:9']),
-  grok_imagine_s15: i2v('grok_imagine_s15', 'Grok Imagine · Server 15', 1, [5, 10, 15], ['9:16', '16:9', '1:1', '4:3']),
+  // Docs resmi: Grok Imagine S15 = images_to_video 1-7 gambar, prompt ≤5000.
+  grok_imagine_s15: {
+    id: 'grok_imagine_s15',
+    label: 'Grok Imagine · Server 15',
+    category: 'video_generation',
+    inputType: 'images_to_video',
+    tokens: 1,
+    imageMode: 'multi',
+    imageMin: 1,
+    imageMax: 7,
+    videoMode: 'none',
+    durations: [5, 10, 15],
+    aspects: ['9:16', '16:9', '1:1', '4:3'],
+    promptMax: 5000,
+    promptRequired: true,
+  },
   // Sora 2: i2v — 1 gambar WAJIB (upstream menolak t2v: "Missing required
   // input: image_url") dan TANPA aspect_ratio ("Unsupported parameter:
   // aspect_ratio", terverifikasi 17 Okt 2026) — rasio mengikuti gambar sumber.
@@ -112,7 +132,7 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     tokens: 1,
     imageMode: 'multi',
     imageMin: 1,
-    imageMax: 3,
+    imageMax: 2,
     videoMode: 'none',
     durations: [5, 10, 15],
     aspects: ['9:16', '16:9', '1:1', '4:3'],
@@ -122,9 +142,8 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
   // ── Seedance 2 (live 22 Nov 2026) — durasi maks 15 detik ──
   // Seedance 2.5 (seedance25_*) sudah DICABUT upstream — tidak ada di /v1/models.
   // seedance2_omni_server10: pengganti sd2_omni_s15 (dashboard 20 Des 2026,
-  // 2 token). Spek dicerminkan dari sd2_omni_s15: multimodal images(1-5)+
-  // video(opsional) → video, prompt ≤5000, aspect 9:16/16:9/1:1/3:4/4:3,
-  // durasi 5/10/15.
+  // 2 token). Spek sesuai docs resmi: multimodal images(1-9)+video opsional
+  // (maks 1)+audio opsional → video, prompt ≤5000, durasi 5/10/15.
   seedance2_omni_server10: {
     id: 'seedance2_omni_server10',
     label: 'Seedance 2 Omni · Server 10',
@@ -133,17 +152,18 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     tokens: 2,
     imageMode: 'multi',
     imageMin: 1,
-    imageMax: 5,
+    imageMax: 9,
     videoMode: 'multi',
     videoMax: 1,
-    audio: false,
+    audio: true,
     durations: [5, 10, 15],
-    aspects: ['9:16', '16:9', '1:1', '4:3'],
+    aspects: ['9:16', '16:9', '1:1', '3:4', '4:3'],
     promptMax: 5000,
     promptRequired: true,
   },
-  // seedance2_mini_omni_server23: images(1-10)+audio+video opsional → video,
-  // prompt ≤7000, aspect 5 opsi, durasi 5/10/15, 1 token.
+  // seedance2_mini_omni_server23: docs resmi images(1-8)+video_url opsional
+  // (tunggal, tanpa audio) → video, prompt ≤7000, aspect 5 opsi, durasi
+  // 5/10/15, 1 token.
   seedance2_mini_omni_server23: {
     id: 'seedance2_mini_omni_server23',
     label: 'Seedance 2 Mini Omni · S23',
@@ -152,10 +172,10 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     tokens: 1,
     imageMode: 'multi',
     imageMin: 1,
-    imageMax: 10,
-    videoMode: 'multi',
+    imageMax: 8,
+    videoMode: 'single',
     videoMax: 1,
-    audio: true,
+    audio: false,
     durations: [5, 10, 15],
     aspects: ['9:16', '16:9', '1:1', '3:4', '4:3'],
     promptMax: 7000,
@@ -171,10 +191,12 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     imageMode: 'multi',
     imageMin: 1,
     imageMax: 20,
-    videoMode: 'none',
-    durations: [5, 10, 15],
+    videoMode: 'multi',
+    videoMax: 1,
+    audio: true,
+    durations: [5, 10, 15, 25, 30],
     aspects: ['9:16', '16:9', '1:1', '3:4', '4:3'],
-    promptMax: 2000,
+    promptMax: 20000,
     promptRequired: true,
   },
   wan30_server19: {
@@ -210,9 +232,9 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     promptMax: 20000,
     promptRequired: true,
   },
-  // gemini_omni_12_server10 (dashboard 20 Des 2026, 2 token): Gemini Omni
-  // 1.2 — spek dicerminkan persis dari gemini_omni_server19 sampai probe
-  // /v1/models bisa diulang.
+  // gemini_omni_12_server10 (dashboard + docs resmi 20 Des 2026, 2 token):
+  // Gemini Omni 1.2 — images 1-9, video_urls opsional maks 1 (beda dari
+  // Server 19 yang maks 3), audio opsional, durasi 5/10/15.
   gemini_omni_12_server10: {
     id: 'gemini_omni_12_server10',
     label: 'Gemini Omni 1.2 · Server 10',
@@ -223,7 +245,7 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     imageMin: 1,
     imageMax: 9,
     videoMode: 'multi',
-    videoMax: 3,
+    videoMax: 1,
     audio: true,
     durations: [5, 10, 15],
     aspects: ['9:16', '16:9', '1:1', '3:4', '4:3'],
@@ -232,10 +254,10 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
   },
 
   // ── Model baru 1 Nov 2026 — dua token per generate ──
-  // happywan_server19 (dashboard 20 Des 2026, 2 token) menggantikan
-  // kling4_server19 yang tidak lagi aktif. Spek dicerminkan dari
-  // wan30_prime_server19 (multimodal 1-10 gambar + maks 1 video + audio,
-  // durasi 5/10/15) sampai probe /v1/models bisa diulang.
+  // happywan_server19 (dashboard + docs resmi 20 Des 2026, 2 token)
+  // menggantikan kling4_server19 yang tidak lagi aktif. Spek docs:
+  // multimodal images 1-50 + video_url tunggal opsional + audio opsional,
+  // prompt opsional ≤24000, durasi bebas 5/10/15/25/30/40/45.
   happywan_server19: {
     id: 'happywan_server19',
     label: 'HappyWan · Server 19',
@@ -244,14 +266,14 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     tokens: 2,
     imageMode: 'multi',
     imageMin: 1,
-    imageMax: 10,
-    videoMode: 'multi',
-    videoMax: 1, // upstream 5 Nov 2026: video_urls max_items 1
+    imageMax: 50,
+    videoMode: 'single',
+    videoMax: 1,
     audio: true,
-    durations: [5, 10, 15],
+    durations: [5, 10, 15, 25, 30, 40, 45],
     aspects: ['9:16', '16:9', '1:1', '3:4', '4:3'],
-    promptMax: 17000,
-    promptRequired: true,
+    promptMax: 24000,
+    promptRequired: false,
   },
   wan30_prime_server19: {
     id: 'wan30_prime_server19',
@@ -265,8 +287,8 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     videoMode: 'multi',
     videoMax: 1, // upstream 5 Nov 2026: video_urls max_items 1
     audio: true,
-    // 22 Nov 2026: /v1/models durasi [5,10,15] — 30 detik tidak tersedia.
-    durations: [5, 10, 15],
+    // Docs resmi: durasi [5,10,15,30].
+    durations: [5, 10, 15, 30],
     aspects: ['9:16', '16:9', '1:1', '3:4', '4:3'],
     promptMax: 17000,
     promptRequired: true,
@@ -290,8 +312,9 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     promptRequired: true,
   },
   // ── Model baru 22 Nov 2026 (probe /v1/models) ──
-  // wan30_omni_server23: multimodal images(1-10) → video, prompt ≤8000,
-  // aspect 9:16/16:9/3:4/4:3, durasi 5/10, 1 token.
+  // wan30_omni_server23: docs resmi images(1-10) + video_urls opsional
+  // maks 2 → video, prompt ≤8000, aspect 9:16/16:9/3:4/4:3, durasi 5/10,
+  // 1 token.
   wan30_omni_server23: {
     id: 'wan30_omni_server23',
     label: 'Wan 3.0 Omni · Server 23',
@@ -301,7 +324,8 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     imageMode: 'multi',
     imageMin: 1,
     imageMax: 10,
-    videoMode: 'none',
+    videoMode: 'multi',
+    videoMax: 2,
     audio: false,
     durations: [5, 10],
     aspects: ['9:16', '16:9', '3:4', '4:3'],

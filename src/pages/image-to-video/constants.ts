@@ -140,17 +140,17 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     // BARU 11 Nov 2026: Kling 2.5 Turbo — paling cepat & hanya 1 token.
     { value: 'sv:kling25_turbo_server23', label: '⚡ Kling 2.5 Turbo · S23 — 5/10s, 1 token (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'kling25_turbo_server23' },
     // Multi-image / multimodal — Seedance 2 (Seedance 2.5 sudah dicabut 22 Nov)
-    { value: 'sv:seedance2_multi_s15', label: 'Seedance 2 Multi · S15 — 1-3 img (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'seedance2_multi_s15' },
-    { value: 'sv:seedance25_server10', label: 'Seedance 2.5 · S10 — 1-20 img · 5/10/15s (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'seedance25_server10' },
+    { value: 'sv:seedance2_multi_s15', label: 'Seedance 2 Multi · S15 — 1-2 img (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'seedance2_multi_s15' },
+    { value: 'sv:seedance25_server10', label: 'Seedance 2.5 · S10 — 1-20 img · 5–30s (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'seedance25_server10' },
     { value: 'sv:seedance2_omni_server10', label: 'Seedance 2 Omni · S10 — gambar+video, s/d 15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'seedance2_omni_server10' },
     { value: 'sv:seedance2_mini_omni_server23', label: 'Seedance 2 Mini Omni · S23 — gambar+audio, s/d 15s, 1 token (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'seedance2_mini_omni_server23' },
     { value: 'sv:wan30_server19', label: 'Wan 3.0 · S19 — audio, 5/10/15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'wan30_server19' },
     { value: 'sv:gemini_omni_server19', label: 'Gemini Omni · S19 — multi + audio, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'gemini_omni_server19' },
     // 22 Nov 2026: Kling 4.0 S19 durasi maks 15 detik (/v1/models).
-    { value: 'sv:happywan_server19', label: 'HappyWan · S19 — multi + audio, 5/10/15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'happywan_server19' },
+    { value: 'sv:happywan_server19', label: 'HappyWan · S19 — multi + audio, s/d 45s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'happywan_server19' },
     { value: 'sv:gemini_omni_12_server10', label: 'Gemini Omni 1.2 · S10 — multi + audio, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'gemini_omni_12_server10' },
     // 22 Nov 2026: Wan 3.0 Prime S19 durasi maks 15 detik.
-    { value: 'sv:wan30_prime_server19', label: 'Wan 3.0 Prime · S19 — multi + audio, s/d 15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'wan30_prime_server19' },
+    { value: 'sv:wan30_prime_server19', label: 'Wan 3.0 Prime · S19 — multi + audio, s/d 30s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'wan30_prime_server19' },
     // Model baru 22 Nov 2026 — 1 token.
     { value: 'sv:wan3_server23', label: 'Wan 3.0 · S23 — 1 img, 5/10/15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'wan3_server23' },
     { value: 'sv:wan30_omni_server23', label: 'Wan 3.0 Omni · S23 — gambar multi, 5/10s, 1 token (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'wan30_omni_server23' },
@@ -278,6 +278,8 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
       { value: 'd5', label: '5 detik', mult: 1, duration: 5, cr: 2 },
       { value: 'd10', label: '10 detik', mult: 1, duration: 10, cr: 2 },
       { value: 'd15', label: '15 detik', mult: 1, duration: 15, cr: 2 },
+      { value: 'd25', label: '25 detik', mult: 1, duration: 25, cr: 2 },
+      { value: 'd30', label: '30 detik', mult: 1, duration: 30, cr: 2 },
     ],
     'sv:seedance2_multi_s15': [
       { value: 'd5', label: '5 detik', mult: 1, duration: 5, cr: 1 },
@@ -312,6 +314,10 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
       { value: 'd5', label: '5 detik', mult: 1, duration: 5, cr: 2 },
       { value: 'd10', label: '10 detik', mult: 1, duration: 10, cr: 2 },
       { value: 'd15', label: '15 detik', mult: 1, duration: 15, cr: 2 },
+      { value: 'd25', label: '25 detik', mult: 1, duration: 25, cr: 2 },
+      { value: 'd30', label: '30 detik', mult: 1, duration: 30, cr: 2 },
+      { value: 'd40', label: '40 detik', mult: 1, duration: 40, cr: 2 },
+      { value: 'd45', label: '45 detik', mult: 1, duration: 45, cr: 2 },
     ],
     'sv:gemini_omni_12_server10': [
       { value: 'd5', label: '5 detik', mult: 1, duration: 5, cr: 2 },
@@ -322,6 +328,7 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
       { value: 'd5', label: '5 detik', mult: 1, duration: 5, cr: 2 },
       { value: 'd10', label: '10 detik', mult: 1, duration: 10, cr: 2 },
       { value: 'd15', label: '15 detik', mult: 1, duration: 15, cr: 2 },
+      { value: 'd30', label: '30 detik', mult: 1, duration: 30, cr: 2 },
     ],
     'sv:wan3_server23': [
       { value: 'd5', label: '5 detik', mult: 1, duration: 5, cr: 2 },
