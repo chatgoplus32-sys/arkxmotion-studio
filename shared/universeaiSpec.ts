@@ -1,7 +1,13 @@
 // ─── ARKX Studio (api.universeai.id/v1) — katalog model video MVP ────────────
 // Sumber kebenaran tunggal spesifikasi + harga untuk relay server, wallet,
 // dan katalog UI Image to Video. Harga & isian disalin dari GET /models live
-// (dicek 9 Des 2026, saldo akun operator). Upstream bisa berubah kapan saja
+// (dicek 9 Des 2026, saldo akun operator; audit ulang 20 Des 2026).
+// Audit 20 Des 2026: +hwlite, wan4v_std, wan4v_prime, wan3_ref_720p,
+// kling4_720p, seedance_2_15s (video biasa), kling_mc_26_pro, kmc_30_pro,
+// motion_control_std (Motion Control) — semua dari GET /models live;
+// nonax_video_v2 dari notice resmi API 20 Des 2026 (belum muncul di
+// /models saat audit). Harga model lama TIDAK berubah (tanpa drift).
+// Upstream bisa berubah kapan saja
 // (model maintenance hilang dari /models) — relay tetap menolak combo yang
 // tidak ada di katalog ini, dan error upstream diteruskan apa adanya.
 //
@@ -87,6 +93,8 @@ const hargaPer = (modes: string[], combos: Array<[string, string, number]>): Uni
 
 /** Durasi teks/foto/frame HappyWAN: 2–45 detik. */
 const HAPPY_DURATIONS = Array.from({ length: 44 }, (_, i) => String(i + 2))
+/** Durasi HappyWAN 4.0 Video (wan4v_*): bebas per detik, 4–45 detik. */
+const WAN4V_DURATIONS = Array.from({ length: 42 }, (_, i) => String(i + 4))
 /** Detik tertagih mode edit: 2× sumber (genap 2–90). */
 const EDIT_BILLED_DURATIONS = Array.from({ length: 45 }, (_, i) => String((i + 1) * 2))
 
@@ -190,6 +198,20 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     modes: [{ value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29', '30', '31', '32', '33', '34', '35', '36', '37', '38', '39', '40', '41', '42', '43', '44', '45'] }, { value: 'image-to-video', label: 'Reference to Video', minImages: 1, maxImages: 50, promptRequired: true, durations: ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29', '30', '31', '32', '33', '34', '35', '36', '37', '38', '39', '40', '41', '42', '43', '44', '45'], audio: 'optional' }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 1, maxImages: 2, promptRequired: true, durations: ['2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29', '30', '31', '32', '33', '34', '35', '36', '37', '38', '39', '40', '41', '42', '43', '44', '45'] }, { value: 'video-to-video', label: 'Edit Video', minImages: 0, maxImages: 50, promptRequired: true, durations: EDIT_BILLED_DURATIONS, video: 'required', audio: 'optional', aspectUsed: false }],
     prices: perSecondPrices(['text-to-video', 'image-to-video', 'first-end-frame', 'video-to-video'], [{ resolution: '480p', first: 8100, per: 1350 }, { resolution: '720p', first: 10800, per: 2700 }, { resolution: '1080p', first: 16200, per: 5400 }], 'video-to-video'),
   },
+  wan4v_std: {
+    id: 'wan4v_std', name: 'HappyWAN 4.0 Video', stable: false, promptMax: 20000,
+    durations: WAN4V_DURATIONS, resolutions: ['480p'], aspects: ['16:9', '9:16', '1:1', '21:9', '4:3', '3:4'],
+    defaults: { duration: '4', resolution: '480p', aspect: '16:9' }, sendDuration: true,
+    modes: [{ value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true }, { value: 'image-to-video', label: 'Reference to Video', minImages: 1, maxImages: 50, promptRequired: true, audio: 'optional' }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 1, maxImages: 2, promptRequired: true }],
+    prices: perSecondPrices(['text-to-video', 'image-to-video', 'first-end-frame'], [{ resolution: '480p', first: 6930, per: 720 }], '').filter((p) => Number(p.duration) >= 4),
+  },
+  wan4v_prime: {
+    id: 'wan4v_prime', name: 'HappyWAN 4.0 Video Prime', stable: false, promptMax: 20000,
+    durations: WAN4V_DURATIONS, resolutions: ['480p'], aspects: ['16:9', '9:16', '1:1', '21:9', '4:3', '3:4'],
+    defaults: { duration: '4', resolution: '480p', aspect: '16:9' }, sendDuration: true,
+    modes: [{ value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true }, { value: 'image-to-video', label: 'Reference to Video', minImages: 1, maxImages: 50, promptRequired: true, audio: 'optional' }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 1, maxImages: 2, promptRequired: true }],
+    prices: perSecondPrices(['text-to-video', 'image-to-video', 'first-end-frame'], [{ resolution: '480p', first: 8100, per: 1350 }], '').filter((p) => Number(p.duration) >= 4),
+  },
   wan4_promo: {
     id: 'wan4_promo', name: 'HappyWAN 4.0 Video Promo', stable: false, promptMax: 25000,
     durations: ['15', '30', '45'], resolutions: ['std', 'prime'], aspects: ['16:9', '9:16', '1:1'],
@@ -203,6 +225,13 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     defaults: { duration: '30', resolution: '480p', aspect: '9:16' }, sendDuration: false,
     modes: [{ value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['30'] }, { value: 'image-to-video', label: 'Reference to Video', minImages: 1, maxImages: 50, promptRequired: true, durations: ['30'] }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 1, maxImages: 2, promptRequired: true, durations: ['30'] }],
     prices: hargaPer(['text-to-video', 'image-to-video', 'first-end-frame'], [['30', '480p', 9900], ['30', '720p', 13500]]),
+  },
+  hwlite: {
+    id: 'hwlite', name: 'HappyWAN Promo 15s', stable: false, promptMax: 4000,
+    durations: ['15'], resolutions: ['480p'], aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'],
+    defaults: { duration: '15', resolution: '480p', aspect: '9:16' }, sendDuration: false,
+    modes: [{ value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true }, { value: 'image-to-video', label: 'Reference to Video', minImages: 1, maxImages: 10, promptRequired: true }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 1, maxImages: 2, promptRequired: true }, { value: 'video-to-video', label: 'Video to Video', minImages: 0, maxImages: 10, promptRequired: true, video: 'required' }],
+    prices: hargaPer(['text-to-video', 'image-to-video', 'first-end-frame', 'video-to-video'], [['15', '480p', 3150]]),
   },
   seedance_pro_30s: {
     id: 'seedance_pro_30s', name: 'Seedance 2.5 Flash', stable: false, promptMax: 15000,
@@ -239,6 +268,13 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     modes: [{ value: 'image-to-video', label: 'Image to Video', minImages: 1, maxImages: 9, promptRequired: true, durations: ['14'] }, { value: 'video-to-video', label: 'Video to Video', minImages: 1, maxImages: 9, promptRequired: true, durations: ['14'], video: 'required' }],
     prices: [...hargaPer(['image-to-video'], [['14', '480p', 4500]]), ...hargaPer(['video-to-video'], [['14', '480p', 5400]])],
   },
+  wan3_ref_720p: {
+    id: 'wan3_ref_720p', name: 'WAN 3.0 Reference 30s', stable: true, promptMax: 5000,
+    durations: ['30', '15'], resolutions: ['720p'], aspects: ['9:16', '16:9'],
+    defaults: { duration: '30', resolution: '720p', aspect: '9:16' }, sendDuration: false,
+    modes: [{ value: 'image-to-video', label: 'Foto ke Video', minImages: 1, maxImages: 9, promptRequired: true, durations: ['30'] }, { value: 'video-to-video', label: 'Video to Video', minImages: 0, maxImages: 9, promptRequired: true, durations: ['15'], video: 'required' }],
+    prices: [...hargaPer(['image-to-video'], [['30', '720p', 8100]]), ...hargaPer(['video-to-video'], [['15', '720p', 6750]])],
+  },
   wan30_prime_spicy: {
     id: 'wan30_prime_spicy', name: 'WAN 3.0 Prime Spicy', stable: false, promptMax: 15000,
     durations: ['20', '30'], resolutions: ['480p', '720p'], aspects: ['9:16', '16:9'],
@@ -252,6 +288,27 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     defaults: { duration: '15', resolution: '480p', aspect: '9:16' }, sendDuration: true,
     modes: [{ value: 'image-to-video', label: 'Foto ke Video', minImages: 1, maxImages: 10, promptRequired: true, durations: ['15', '30'] }],
     prices: hargaPer(['image-to-video'], [['15', '480p', 15300], ['30', '480p', 28800]]),
+  },
+  kling4_720p: {
+    id: 'kling4_720p', name: 'Kling 4.0', stable: false, promptMax: 5000,
+    durations: ['15', '20'], resolutions: ['720p'], aspects: ['9:16', '16:9'],
+    defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
+    modes: [{ value: 'image-to-video', label: 'Reference to Video', minImages: 1, maxImages: 10, promptRequired: true, durations: ['15'] }, { value: 'subject', label: 'Image to Video', minImages: 1, maxImages: 1, promptRequired: true, durations: ['15', '20'] }, { value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['20'] }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 2, maxImages: 2, promptRequired: true, durations: ['20'] }],
+    prices: [...hargaPer(['image-to-video'], [['15', '720p', 6300]]), ...hargaPer(['subject', 'text-to-video', 'first-end-frame'], [['20', '720p', 6300]])],
+  },
+  seedance_2_15s: {
+    id: 'seedance_2_15s', name: 'Seedance 2.0 15s', stable: false, promptMax: 2000,
+    durations: ['15'], resolutions: ['720p'], aspects: ['9:16', '16:9', '1:1', '4:3'],
+    defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: false,
+    modes: [{ value: 'image-to-video', label: 'Image to Video', minImages: 1, maxImages: 1, promptRequired: true, durations: ['15'] }],
+    prices: hargaPer(['image-to-video'], [['15', '720p', 3600]]),
+  },
+  kling_mc_26_pro: {
+    id: 'kling_mc_26_pro', name: 'Kling 2.6 MC Pro', stable: false, promptMax: 2000,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['1080p'], aspects: [],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '1080p', aspect: '' }, sendDuration: false,
+    modes: [{ value: 'image-to-video', label: 'Motion Control', minImages: 1, maxImages: 1, promptRequired: false, durations: ['Ikut video (maks 30 detik)'], video: 'required', aspectUsed: false }],
+    prices: hargaPer(['image-to-video'], [['Ikut video (maks 30 detik)', '1080p', 2250]]),
   },
   kmc_26_pro: {
     id: 'kmc_26_pro', name: 'Kling Motion 2.6 Pro', stable: false, promptMax: 2500,
@@ -274,12 +331,26 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     modes: [{ value: 'image-to-video', label: 'Motion Control', minImages: 1, maxImages: 1, promptRequired: false, durations: ['Ikut video (maks 30 detik)'], video: 'required', aspectUsed: false }],
     prices: hargaPer(['image-to-video'], [['Ikut video (maks 30 detik)', '720p', 2700]]),
   },
+  kmc_30_pro: {
+    id: 'kmc_30_pro', name: 'Kling Motion 3.0 Pro', stable: true, promptMax: 2500,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['1080p'], aspects: [],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '1080p', aspect: '' }, sendDuration: false,
+    modes: [{ value: 'image-to-video', label: 'Motion Control', minImages: 1, maxImages: 1, promptRequired: false, durations: ['Ikut video (maks 30 detik)'], video: 'required', aspectUsed: false }],
+    prices: hargaPer(['image-to-video'], [['Ikut video (maks 30 detik)', '1080p', 4500]]),
+  },
   motion_control_15s: {
     id: 'motion_control_15s', name: 'Motion Control 15s', stable: true, promptMax: 2000,
     durations: ['15 detik'], resolutions: ['720p'], aspects: ['9:16', '16:9'],
     defaults: { duration: '15 detik', resolution: '720p', aspect: '9:16' }, sendDuration: false,
     modes: [{ value: 'image-to-video', label: 'Motion Control', minImages: 1, maxImages: 1, promptRequired: false, durations: ['15 detik'], video: 'required' }],
     prices: hargaPer(['image-to-video'], [['15 detik', '720p', 1800]]),
+  },
+  motion_control_std: {
+    id: 'motion_control_std', name: 'Kling MC Std', stable: true, promptMax: 2000,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['720p'], aspects: [],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '720p', aspect: '' }, sendDuration: false,
+    modes: [{ value: 'image-to-video', label: 'Motion Control', minImages: 1, maxImages: 1, promptRequired: false, durations: ['Ikut video (maks 30 detik)'], video: 'required', aspectUsed: false }],
+    prices: hargaPer(['image-to-video'], [['Ikut video (maks 30 detik)', '720p', 2700]]),
   },
   mmx_h3_spicy: {
     id: 'mmx_h3_spicy', name: 'Minimax H3 Video', stable: false, promptMax: 5000,
@@ -315,6 +386,13 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     defaults: { duration: '10 detik', resolution: '720p', aspect: 'auto' }, sendDuration: false,
     modes: [{ value: 'image-to-video', label: 'Foto ke Video', minImages: 1, maxImages: 4, promptRequired: true, durations: ['10 detik'] }],
     prices: hargaPer(['image-to-video'], [['10 detik', '720p', 180]]),
+  },
+  nonax_video_v2: {
+    id: 'nonax_video_v2', name: 'Nonax Video v2', stable: false, promptMax: 12000,
+    durations: ['15', '30'], resolutions: ['720p'], aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'],
+    defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
+    modes: [{ value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true }, { value: 'image-to-video', label: 'Foto ke Video', minImages: 1, maxImages: 10, promptRequired: true }],
+    prices: hargaPer(['text-to-video', 'image-to-video'], [['15', '720p', 3000], ['30', '720p', 4500]]),
   },
   video_upscale: {
     id: 'video_upscale', name: 'Upscale Video', stable: false, promptMax: 2000,
