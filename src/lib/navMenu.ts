@@ -45,9 +45,9 @@ export const NAV_ITEMS: NavMenuItem[] = [
   { label: 'Karakter Ikuti Gerakan', desc: 'Karakter bergerak mengikuti video contoh (Motion Control)', href: '/generate/motion', icon: 'Video', group: 'video', keywords: ['motion control', 'joget', 'menari', 'gerakan', 'dance'] },
   { label: 'Video Pendek', desc: 'Video vertikal untuk TikTok/Reels/Shorts', href: '/generate/shorts', icon: 'Clapperboard', group: 'video', keywords: ['shorts', 'reels', 'tiktok', 'vertikal', 'shorts studio'] },
   { label: 'Drama Cina', desc: 'Buat video drama bersambung', href: '/generate/dracin', icon: 'Drama', group: 'video', pro: true, keywords: ['dracin', 'drama', 'sinetron'] },
-  { label: 'Video Narasi Otomatis', desc: 'Video cerita dari tema, naskah dulu baru bayar', href: '/generate/faceless', icon: 'Clapperboard', group: 'video', keywords: ['faceless', 'narasi', 'cerita', 'tanpa wajah', 'motivasi', 'fakta'] },
-  { label: 'Animasi Tulisan', desc: 'Animasi tulisan & grafik dari tema', href: '/generate/motion-grafis', icon: 'Film', group: 'video', keywords: ['motion grafis', 'tulisan bergerak', 'grafik', 'edukasi'] },
-  { label: 'Video Otomatis dari Ide', desc: 'Satu ide jadi video otomatis (AUTO Studio)', href: '/generate/video-edit', icon: 'Film', group: 'video', pro: true, keywords: ['auto studio', 'otomatis', 'edit video'] },
+  { label: 'Video Narasi Otomatis', desc: 'Video cerita dari tema, naskah dulu baru bayar', href: '/generate/faceless', icon: 'BookOpenText', group: 'video', keywords: ['faceless', 'narasi', 'cerita', 'tanpa wajah', 'motivasi', 'fakta'] },
+  { label: 'Animasi Tulisan', desc: 'Animasi tulisan & grafik dari tema', href: '/generate/motion-grafis', icon: 'Type', group: 'video', keywords: ['motion grafis', 'tulisan bergerak', 'grafik', 'edukasi'] },
+  { label: 'Video Otomatis dari Ide', desc: 'Satu ide jadi video otomatis (AUTO Studio)', href: '/generate/video-edit', icon: 'Rocket', group: 'video', pro: true, keywords: ['auto studio', 'otomatis', 'edit video'] },
   { label: 'Animasi dari Gambar', desc: 'Animasi dari gambar yang kamu unggah', href: '/generate/arkx-health', icon: 'HeartPulse', group: 'video', pro: true, keywords: ['arkx animasi', 'kesehatan', 'health'] },
   { label: 'Video Produk Massal', desc: 'Banyak video produk untuk jualan/afiliasi', href: '/generate/affiliate-automation', icon: 'Megaphone', group: 'video', pro: true, keywords: ['affiliate automation', 'produk', 'shopee', 'jualan', 'promosi'] },
   { label: 'Tim AI', desc: 'Beberapa AI bekerja bersama untuk kontenmu', href: '/generate/multi-agent', icon: 'Users', group: 'video', pro: true, keywords: ['multi agent', 'multi-agent', 'maam'] },
@@ -65,7 +65,7 @@ export const NAV_ITEMS: NavMenuItem[] = [
   ...(CLONE_VOICE_ENABLED
     ? [{ label: 'Tiru Suara Saya', desc: 'Duplikasi suaramu untuk dibaca AI (Clone Voice)', href: '/generate/clone-voice', icon: 'Mic', group: 'suara' as NavGroupId, keywords: ['clone voice', 'kloning suara'] }]
     : []),
-  { label: 'Foto Bisa Bicara', desc: 'Foto wajah berbicara mengikuti suara (Lip Sync)', href: '/generate/lip-sync', icon: 'Video', group: 'suara', keywords: ['lip sync', 'bibir', 'bicara', 'talking'] },
+  { label: 'Foto Bisa Bicara', desc: 'Foto wajah berbicara mengikuti suara (Lip Sync)', href: '/generate/lip-sync', icon: 'Speech', group: 'suara', keywords: ['lip sync', 'bibir', 'bicara', 'talking'] },
   { label: 'Buat Musik', desc: 'Musik dari deskripsi tulisan', href: '/generate/music-generator', icon: 'Music', group: 'suara', keywords: ['music generator', 'lagu', 'musik', 'backsound'] },
   { label: 'Studio Musik AI', desc: 'Studio musik AI lengkap', href: '/generate/music-studio', icon: 'ListMusic', group: 'suara', keywords: ['ai music studio', 'lagu', 'musik'] },
   { label: 'Lagu Suno', desc: 'Musik & lagu dengan Suno', href: '/generate/suno-music', icon: 'AudioWaveform', group: 'suara', keywords: ['suno music', 'lagu', 'musik'] },

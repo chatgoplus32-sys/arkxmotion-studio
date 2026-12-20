@@ -18,7 +18,7 @@ import {
   CheckCircle2, Gauge, ChevronRight,
   Play, Crown, Sparkles, Gift, Headphones, ArrowUpRight, Scissors,
   MessageCircle, ArrowUp, BookOpen, Shield, Film,
-  Send, X, Lock, Clapperboard, LayoutGrid, ChevronDown, Wallet, Images
+  Send, X, Lock, Clapperboard, LayoutGrid, ChevronDown, Wallet, Images, Shirt
 } from 'lucide-react'
 
 const STATUS_META: Record<string, { dot: string; label: string; text: string }> = {
@@ -149,7 +149,7 @@ function getRecentActivity(): RecentActivity[] {
 
 const QUICK_TOOLS = [
   { label: 'Karakter Ikuti Gerakan', desc: 'Karakter mengikuti video contoh', icon: <Scissors className="h-6 w-6" />, href: '/generate/motion', grad: 'from-sky-500 to-primary' },
-  { label: 'Gambar Jadi Video', desc: 'Foto jadi video sinematik', icon: <Video className="h-6 w-6" />, href: '/generate/image-to-video', grad: 'from-violet to-fuchsia-500' },
+  { label: 'Coba Baju Virtual', desc: 'Lihat pakaian dipakai di foto', icon: <Shirt className="h-6 w-6" />, href: '/generate/virtual-tryon', grad: 'from-violet to-fuchsia-500' },
   { label: 'Edit Gambar', desc: 'Ubah & perbaiki gambar AI', icon: <Image className="h-6 w-6" />, href: '/generate/edit-image', grad: 'from-emerald-500 to-success' },
   { label: 'Video Lebih Tajam', desc: 'Kualitas naik HD/4K', icon: <ArrowUp className="h-6 w-6" />, href: '/generate/upscale-video', grad: 'from-primary to-cyan' },
   { label: 'Suara Narasi', desc: 'Tulisan jadi suara', icon: <Headphones className="h-6 w-6" />, href: '/generate/voice-over', grad: 'from-primary to-violet' },
@@ -175,7 +175,7 @@ type HelpLink = { label: string; icon: React.ReactNode; href?: string; action?: 
 
 const HELP_LINKS: HelpLink[] = [
   { label: 'Pusat Bantuan', icon: <BookOpen className="h-4 w-4" />, href: '/quick-start' },
-  { label: 'Saldo Layanan', icon: <Coins className="h-4 w-4" />, href: '/saldo' },
+  { label: 'Saldo & Top Up', icon: <Coins className="h-4 w-4" />, href: '/saldo' },
   { label: 'Hubungi Support', icon: <MessageCircle className="h-4 w-4" />, href: adminWhatsappLink('Halo admin ARKXMotion, saya butuh bantuan') },
   { label: 'Request Fitur', icon: <Sparkles className="h-4 w-4" />, action: 'featureRequest' },
 ]
@@ -367,7 +367,7 @@ export default function DashboardPage() {
 
             <div className="flex flex-wrap items-center gap-2">
               <button onClick={() => navigate('/saldo')} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-border bg-elevated/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary px-4 text-[12px] font-semibold transition hover:border-primary/40 hover:bg-elevated">
-                <Coins className="h-4 w-4 text-warning" /> Saldo Layanan
+                <Coins className="h-4 w-4 text-warning" /> Top Up Saldo
               </button>
               <button onClick={() => navigate('/quick-start')} className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-border bg-background/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary px-4 text-[12px] font-semibold transition hover:border-primary/40 hover:bg-elevated/60">
                 <BookOpen className="h-4 w-4 text-primary" /> Tutorial
@@ -464,7 +464,7 @@ export default function DashboardPage() {
                 <span className="grid h-9 w-9 place-items-center rounded-xl brand-gradient text-white icon-glow"><Zap className="h-4 w-4" /></span>
                 <span className="text-sm font-bold">Mau buat apa hari ini?</span>
                 <button onClick={() => navigate('/quick-start')} className="ml-auto flex min-h-[44px] items-center px-2 gap-1 text-[10px] font-bold uppercase tracking-wider text-primary transition hover:text-cyan">
-                  Semua Mode <ChevronRight className="h-3 w-3" />
+                  Panduan <ChevronRight className="h-3 w-3" />
                 </button>
               </CardTitle>
             </CardHeader>
@@ -511,7 +511,7 @@ export default function DashboardPage() {
                   <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-border bg-background/40"><Clock3 className="h-6 w-6 text-muted-foreground/50" /></div>
                   <p className="mt-3 text-sm font-medium">Belum ada riwayat</p>
                   <p className="mt-1 text-xs text-muted-foreground">Generate pertamamu akan muncul di sini</p>
-                  <button onClick={() => navigate('/generate/motion')} className="mt-3 rounded-xl brand-gradient px-4 py-2 text-xs font-bold text-white transition hover:opacity-90">Mulai Generate</button>
+                  <button onClick={() => navigate('/generate/image-to-video')} className="mt-3 min-h-[44px] rounded-xl brand-gradient px-4 py-2 text-xs font-bold text-white transition hover:opacity-90">Buat Video Pertamamu</button>
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">

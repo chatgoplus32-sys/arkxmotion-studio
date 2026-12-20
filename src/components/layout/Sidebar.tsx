@@ -64,6 +64,10 @@ import {
   Film,
   Headphones,
   Server,
+  BookOpenText,
+  Type,
+  Rocket,
+  Speech,
 } from 'lucide-react'
 
 interface NavItem {
@@ -78,25 +82,27 @@ interface NavItem {
 }
 
 const ICONS: Record<string, ReactNode> = {
-  LayoutDashboard: <LayoutDashboard className="h-4 w-4" />, Images: <Images className="h-4 w-4" />,
-  ListOrdered: <ListOrdered className="h-4 w-4" />, Activity: <Activity className="h-4 w-4" />,
-  Image: <Image className="h-4 w-4" />, Video: <Video className="h-4 w-4" />,
-  Clapperboard: <Clapperboard className="h-4 w-4" />, Drama: <Drama className="h-4 w-4" />,
-  Film: <Film className="h-4 w-4" />, HeartPulse: <HeartPulse className="h-4 w-4" />,
-  Megaphone: <Megaphone className="h-4 w-4" />, Users: <Users className="h-4 w-4" />,
-  LayoutGrid: <LayoutGrid className="h-4 w-4" />, Sparkles: <Sparkles className="h-4 w-4" />,
-  ImagePlus: <ImagePlus className="h-4 w-4" />, Shirt: <Shirt className="h-4 w-4" />,
-  Globe: <Globe className="h-4 w-4" />, Eraser: <Eraser className="h-4 w-4" />,
-  ArrowUpFromLine: <ArrowUpFromLine className="h-4 w-4" />, Wand2: <Wand2 className="h-4 w-4" />,
-  Volume2: <Volume2 className="h-4 w-4" />, Mic: <Mic className="h-4 w-4" />,
-  Music: <Music className="h-4 w-4" />, ListMusic: <ListMusic className="h-4 w-4" />,
-  AudioWaveform: <AudioWaveform className="h-4 w-4" />, Headphones: <Headphones className="h-4 w-4" />,
-  Wallet: <Wallet className="h-4 w-4" />, KeyRound: <KeyRound className="h-4 w-4" />,
-  MailPlus: <MailPlus className="h-4 w-4" />, Share2: <Share2 className="h-4 w-4" />,
-  Search: <Search className="h-4 w-4" />, Gem: <Gem className="h-4 w-4" />,
-  FileCog: <FileCog className="h-4 w-4" />, Zap: <Zap className="h-4 w-4" />,
-  Key: <Key className="h-4 w-4" />, Settings: <Settings className="h-4 w-4" />,
-  Puzzle: <Puzzle className="h-4 w-4" />,
+  LayoutDashboard: <LayoutDashboard className="h-5 w-5" />, Images: <Images className="h-5 w-5" />,
+  ListOrdered: <ListOrdered className="h-5 w-5" />, Activity: <Activity className="h-5 w-5" />,
+  Image: <Image className="h-5 w-5" />, Video: <Video className="h-5 w-5" />,
+  Clapperboard: <Clapperboard className="h-5 w-5" />, Drama: <Drama className="h-5 w-5" />,
+  Film: <Film className="h-5 w-5" />, HeartPulse: <HeartPulse className="h-5 w-5" />,
+  Megaphone: <Megaphone className="h-5 w-5" />, Users: <Users className="h-5 w-5" />,
+  LayoutGrid: <LayoutGrid className="h-5 w-5" />, Sparkles: <Sparkles className="h-5 w-5" />,
+  ImagePlus: <ImagePlus className="h-5 w-5" />, Shirt: <Shirt className="h-5 w-5" />,
+  Globe: <Globe className="h-5 w-5" />, Eraser: <Eraser className="h-5 w-5" />,
+  ArrowUpFromLine: <ArrowUpFromLine className="h-5 w-5" />, Wand2: <Wand2 className="h-5 w-5" />,
+  Volume2: <Volume2 className="h-5 w-5" />, Mic: <Mic className="h-5 w-5" />,
+  Music: <Music className="h-5 w-5" />, ListMusic: <ListMusic className="h-5 w-5" />,
+  AudioWaveform: <AudioWaveform className="h-5 w-5" />, Headphones: <Headphones className="h-5 w-5" />,
+  Wallet: <Wallet className="h-5 w-5" />, KeyRound: <KeyRound className="h-5 w-5" />,
+  MailPlus: <MailPlus className="h-5 w-5" />, Share2: <Share2 className="h-5 w-5" />,
+  Search: <Search className="h-5 w-5" />, Gem: <Gem className="h-5 w-5" />,
+  FileCog: <FileCog className="h-5 w-5" />, Zap: <Zap className="h-5 w-5" />,
+  Key: <Key className="h-5 w-5" />, Settings: <Settings className="h-5 w-5" />,
+  Puzzle: <Puzzle className="h-5 w-5" />,
+  BookOpenText: <BookOpenText className="h-5 w-5" />, Type: <Type className="h-5 w-5" />,
+  Rocket: <Rocket className="h-5 w-5" />, Speech: <Speech className="h-5 w-5" />,
 }
 
 const toNavItem = (i: (typeof NAV_ITEMS)[number]): NavItem => ({

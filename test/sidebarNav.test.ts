@@ -94,9 +94,13 @@ test('dashboard: Quick Generate tetap menjadi satu-satunya blok shortcut', () =>
   assert.ok(DASHBOARD.includes('QUICK_TOOLS'), 'Blok shortcut hilang dari dashboard')
   assert.ok(DASHBOARD.includes('Mau buat apa hari ini?'), 'Judul awam dashboard hilang')
   assert.ok(DASHBOARD.includes('DASHBOARD_SHORTCUTS'), 'Kartu besar shortcut hilang')
-  for (const tool of ['Karakter Ikuti Gerakan', 'Gambar Jadi Video', 'Edit Gambar', 'Video Lebih Tajam', 'Suara Narasi', 'Foto Lebih Tajam', 'Buat Musik']) {
+  for (const tool of ['Karakter Ikuti Gerakan', 'Coba Baju Virtual', 'Edit Gambar', 'Video Lebih Tajam', 'Suara Narasi', 'Foto Lebih Tajam', 'Buat Musik']) {
     assert.ok(DASHBOARD.includes(`label: '${tool}'`), `Tool "${tool}" hilang dari Quick Generate`)
   }
+  // Gambar Jadi Video sudah jadi kartu besar shortcut — tidak diduplikasi
+  // lagi di grid "Fitur populer lainnya" agar member awam tidak bingung.
+  const quickTools = DASHBOARD.slice(DASHBOARD.indexOf('const QUICK_TOOLS'), DASHBOARD.indexOf('function timeAgo'))
+  assert.ok(!quickTools.includes("label: 'Gambar Jadi Video'"), 'Gambar Jadi Video terduplikasi di grid populer')
 })
 
 test('kartu ringkasan sejajar: baris nilai setinggi minimal tetap, nama paket lebih kecil', () => {

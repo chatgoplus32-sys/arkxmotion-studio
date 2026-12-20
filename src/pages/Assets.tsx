@@ -64,7 +64,7 @@ const RESULTS_PAGE_SOURCE: Record<CompletedResult['page'], string> = {
   'music-studio': 'AI Music Studio',
   'suno-music': 'Suno Music',
   'auto-content': 'Auto Content',
-  'image-studio': 'AI Image Studio',
+  'image-studio': 'Buat Gambar AI',
   'text-to-image': 'Image Generator',
   'clip-genius': 'Clip Genius',
   'video-edit': 'ARKX AUTO Studio',
@@ -676,14 +676,14 @@ export default function AssetsPage() {
   return (
     <PageContent>
       <PageHeader
-        eyebrow="Galeri"
+        eyebrow="Utama"
         title="Hasil"
-        highlight="Generasi"
-        desc="Semua gambar, video, dan audio yang kamu buat di ARKXMotion — cari, pratinjau, unduh, perbaiki suara hasil Motion Control, atau hapus dari satu tempat."
+        highlight="Saya"
+        desc="Semua video, gambar, dan audio yang sudah kamu buat — ketuk untuk melihat, lalu unduh dari sini."
         actions={(
-          <Button onClick={() => navigate('/generate/motion')}>
+          <Button onClick={() => navigate('/generate/image-to-video')}>
             <Sparkles className="h-4 w-4" />
-            Buat baru
+            Buat Video Baru
           </Button>
         )}
       />
@@ -777,11 +777,11 @@ export default function AssetsPage() {
           <EmptyState
             icon={<Database className="h-8 w-8" />}
             title="Belum ada hasil tersimpan"
-            description="Hasil dari semua fitur generate — video, gambar, dan audio — akan muncul otomatis di sini."
+            description="Kamu belum membuat apa pun. Buat video atau gambar pertamamu — hasilnya otomatis tersimpan di sini."
             action={(
               <div className="flex flex-wrap items-center justify-center gap-2">
-                <Button size="sm" onClick={() => navigate('/generate/motion')}>Motion Control</Button>
-                <Button size="sm" variant="outline" onClick={() => navigate('/generate/image-to-video')}>Image to Video</Button>
+                <Button size="sm" className="min-h-[44px]" onClick={() => navigate('/generate/image-to-video')}>Gambar Jadi Video</Button>
+                <Button size="sm" variant="outline" className="min-h-[44px]" onClick={() => navigate('/generate/image-studio')}>Buat Gambar AI</Button>
               </div>
             )}
           />

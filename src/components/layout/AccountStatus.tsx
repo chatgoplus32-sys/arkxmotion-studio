@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/authStore'
 import { formatRp } from '@/lib/payment'
+import { providerVisual } from '@/lib/providerVisual'
 import { cn } from '@/lib/utils'
 
 const WALLET_ROWS = [
@@ -225,8 +226,10 @@ export function AccountStatus() {
           ) : (
             <Wallet className="h-3.5 w-3.5 text-muted-foreground" />
           )}
-          {/* Di HP angka saldo disembunyikan (panel berisi detail lengkap) agar
-              baris aksi header tidak meluber di lebar ~360px. */}
+          {/* Di HP tampilkan label "Saldo" (bukan angka) agar member awam tahu
+              ikon dompet ini bisa diketuk untuk lihat saldo & top up, tanpa
+              membuat baris aksi header meluber di lebar ~360px. */}
+          <span className="text-xs font-semibold text-foreground sm:hidden">Saldo</span>
           <span className="hidden font-mono text-xs font-medium tabular-nums text-foreground sm:inline">{chipAmount}</span>
         </span>
         <ChevronDown className={cn('hidden h-3.5 w-3.5 text-muted-foreground transition-transform sm:block', open && 'rotate-180')} />
@@ -292,7 +295,7 @@ export function AccountStatus() {
 
           <div className="p-4">
             <div className="flex items-center justify-between">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Saldo layanan</p>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Saldo tiap layanan — ketuk untuk top up</p>
               <button
                 type="button"
                 onClick={() => load(true)}
@@ -321,13 +324,19 @@ export function AccountStatus() {
                     to={row.href}
                     onClick={() => setOpen(false)}
                     title={row.key === 'seavi' && value !== null ? `${value} token ≈ ${formatRp(value * wallets.tokenPrice)}` : row.label}
-                    className="group flex items-center gap-2.5 rounded-lg px-2 py-1.5 transition hover:bg-accent/60"
+                    className="group flex min-h-[44px] items-center gap-2.5 rounded-lg px-2 py-1.5 transition hover:bg-accent/60"
                   >
-                    <Wallet className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate text-xs">{row.label}</span>
+                    {(() => { const V = providerVisual(row.key); const Icon = V.icon; return (
+                      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg border ${V.accent}`}>
+                        <Icon className="h-3.5 w-3.5" />
+                      </span>
+                    ) })()}
+                    <span className="min-w-0 flex-1 truncate text-xs font-medium">{row.label}</span>
                     <span className="shrink-0 font-mono text-[11px] tabular-nums">{valueLabel}</span>
                     {!isAdmin && (
-                      <ArrowUpRight className="h-3 w-3 shrink-0 text-muted-foreground/40 transition group-hover:text-primary" />
+                      <span className="inline-flex shrink-0 items-center gap-0.5 text-[10px] font-semibold text-primary">
+                        Top up <ArrowUpRight className="h-3 w-3" />
+                      </span>
                     )}
                   </Link>
                 )
@@ -336,7 +345,7 @@ export function AccountStatus() {
 
             <div className="mt-3 rounded-lg bg-secondary/60 px-3 py-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium">Total saldo</span>
+                <span className="text-xs font-medium">Total semua saldo</span>
                 <span className="font-mono text-sm font-bold tabular-nums">
                   {loading ? '…' : allKnown ? formatRp(total) : '—'}
                 </span>
@@ -345,7 +354,7 @@ export function AccountStatus() {
                 {loading
                   ? 'Memuat saldo…'
                   : allKnown
-                    ? `ARKX SV labs dihitung ${formatRp(wallets.tokenPrice)}/token`
+                    ? `Saldo tiap layanan terpisah, tidak bisa digabung/dipindah · SV labs dihitung ${formatRp(wallets.tokenPrice)}/token`
                     : 'Sebagian saldo belum termuat'}
               </p>
             </div>
@@ -368,7 +377,7 @@ export function AccountStatus() {
               className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary/10 px-2 py-2 text-[11px] font-medium text-primary transition hover:bg-primary/15"
             >
               {isAdmin ? <ShoppingCart className="h-3.5 w-3.5" /> : <Wallet className="h-3.5 w-3.5" />}
-              {isAdmin ? 'Approve Top Up' : 'Saldo Layanan'}
+              {isAdmin ? 'Approve Top Up' : 'Top Up Saldo'}
             </Link>
             <Link
               to="/settings"

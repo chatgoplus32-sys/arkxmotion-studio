@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PageHeader, PageContent } from '@/components/layout'
 import { Section } from '@/components/ui'
@@ -12,9 +12,8 @@ import { fetchDirghiWallet } from '@/lib/dirghiWallet'
 import { fetchUniverseAiWallet } from '@/lib/universeaiWallet'
 import { fetchClipperWallet, formatClipperWib } from '@/lib/clipperWallet'
 import { cn } from '@/lib/utils'
-import {
-  ArrowUpRight, Bot, Clapperboard, Coins, Loader2, RefreshCw, Scissors, Wallet, Zap,
-} from 'lucide-react'
+import { ArrowUpRight, Loader2, RefreshCw } from 'lucide-react'
+import { providerVisual } from '@/lib/providerVisual'
 
 type ServiceKey = 'createpulse' | 'nexabot' | 'seavi' | 'posbot' | 'clipper' | 'kie' | 'dirghi' | 'universeai' | 'sml' | 'muller'
 
@@ -23,8 +22,6 @@ interface ServiceDef {
   label: string
   desc: string
   href: string
-  icon: ReactNode
-  accent: string
 }
 
 // Saldo ini benar-benar terpisah di server. Jangan pernah menjumlahkannya
@@ -35,66 +32,50 @@ const SERVICES: ServiceDef[] = [
   {
     key: 'nexabot',
     label: 'ARKX Nxbot',
-    desc: 'Generate video & audio ARKX Nxbot.',
+    desc: 'Paling umum dipakai pemula — video, audio, paket Unlimited & Premium Credit.',
     href: '/topup/nexabot',
-    icon: <Bot className="h-4 w-4" />,
-    accent: 'border-violet-500/25 bg-violet-500/10 text-violet-400',
   },
   {
     key: 'seavi',
     label: 'ARKX SV labs',
-    desc: 'Token ARKX SV labs — dibeli per paket, dipotong per generate.',
+    desc: 'Dibeli per paket token, dipotong per generate.',
     href: '/topup/seavi',
-    icon: <Coins className="h-4 w-4" />,
-    accent: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-400',
   },
   {
     key: 'posbot',
     label: 'ARKX PSbot',
-    desc: 'Saldo Rupiah ARKX PSbot — dipotong per generate sesuai tarif model.',
+    desc: 'Saldo Rupiah, dipotong per generate sesuai tarif model.',
     href: '/topup/posbot',
-    icon: <Wallet className="h-4 w-4" />,
-    accent: 'border-teal-500/25 bg-teal-500/10 text-teal-400',
   },
   {
     key: 'kie',
     label: 'Kie AI',
-    desc: 'Saldo Rupiah Kie AI — Motion Control Kling 2.6/3.0 & Aa2gen, dipotong per generate.',
+    desc: 'Untuk Karakter Ikuti Gerakan (Motion Control Kling).',
     href: '/topup/kie',
-    icon: <Clapperboard className="h-4 w-4" />,
-    accent: 'border-cyan-500/25 bg-cyan-500/10 text-cyan-400',
   },
   {
     key: 'dirghi',
     label: 'ARKX Drghi',
-    desc: 'Saldo Rupiah ARKX Drghi — Motion Rp1.500, model lain tarif kredit × Rp1.000.',
+    desc: 'Saldo Rupiah untuk model video ARKX Drghi.',
     href: '/topup/dirghi',
-    icon: <Clapperboard className="h-4 w-4" />,
-    accent: 'border-fuchsia-500/25 bg-fuchsia-500/10 text-fuchsia-400',
   },
   {
     key: 'sml',
     label: 'ARKX SML',
-    desc: 'Saldo Rupiah ARKX SML — WAN 3.0, Seedance 2.5 VIP, Happy WAN/Prime.',
+    desc: 'Saldo Rupiah untuk model WAN 3.0 & Seedance VIP.',
     href: '/topup/sml',
-    icon: <Clapperboard className="h-4 w-4" />,
-    accent: 'border-teal-500/25 bg-teal-500/10 text-teal-400',
   },
   {
     key: 'muller',
     label: 'ARKX Muller',
-    desc: 'Saldo Rupiah ARKX Muller — dipotong sebesar harga live Muller (1 Kredit = Rp1) per generate.',
+    desc: 'Saldo Rupiah, dipotong sebesar harga model yang dipilih.',
     href: '/topup/muller',
-    icon: <Clapperboard className="h-4 w-4" />,
-    accent: 'border-sky-500/25 bg-sky-500/10 text-sky-400',
   },
   {
     key: 'universeai',
     label: 'ARKX Studio',
-    desc: 'Saldo Rupiah ARKX Studio — video, gambar, musik & motion control, dipotong per combo sesuai harga provider (tanpa markup).',
+    desc: 'Saldo Rupiah untuk video, gambar & musik ARKX Studio.',
     href: '/topup/universeai',
-    icon: <Zap className="h-4 w-4" />,
-    accent: 'border-indigo-500/25 bg-indigo-500/10 text-indigo-400',
   },
 ]
 
@@ -442,21 +423,32 @@ export default function SaldoLayananPage() {
   return (
     <PageContent>
       <PageHeader
-        eyebrow="Akun"
-        title="Saldo"
-        highlight="Layanan"
+        eyebrow="Saldo & Paket"
+        title="Saldo &"
+        highlight="Top Up"
         desc={isAdmin
           ? 'Akun admin — angka dibaca langsung dari penyedia, bukan dari dompet internal.'
-          : 'Delapan dompet terpisah — saldo tiap layanan tidak digabung.'}
+          : 'Pilih layanan yang saldonya mau diisi. Tiap layanan punya saldo sendiri-sendiri.'}
       />
 
       {!isAdmin && (
+        <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara top up saldo">
+          <li><b className="text-foreground">1.</b> Pilih layanan sesuai model yang kamu pakai</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">2.</b> Klik tombol <b className="text-foreground">Top Up</b> di kartu layanan itu</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">3.</b> Pilih nominal/paket, lalu bayar</li>
+          <li className="w-full text-[11px]">⚠️ Saldo tiap layanan <b className="text-foreground">terpisah dan tidak bisa dipindah</b> — pastikan top up di layanan yang benar. Ragu? ARKX Nxbot adalah pilihan paling umum untuk pemula.</li>
+        </ol>
+      )}
+
+      {!isAdmin && (
         <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/5 px-4 py-3 text-sm leading-relaxed">
-          <b className="text-amber-400">Top up RunningHub dihentikan sementara</b>
+          <b className="text-amber-400">Top up RunningHub sudah ditutup</b>
           <span className="text-muted-foreground">
-            {' '}— provider RunningHub sudah tidak aktif (KOID). Saldo RunningHub kamu yang lama
-            dimigrasi 1:1 Rupiah ke saldo Kie AI, jadi top up dan generate Motion Control
-            dilanjutkan di Kie AI (Rp 1.500/generate).
+            {' '}— layanan RunningHub sudah tidak aktif. Saldo lamamu sudah dipindah 1:1
+            ke saldo Kie AI, jadi top up dan buat Karakter Ikuti Gerakan dilanjutkan
+            di Kie AI (Rp 1.500/generate).
           </span>{' '}
           <Link to="/topup/kie" className="font-semibold text-primary hover:underline">
             Top Up Kie AI →
@@ -465,10 +457,10 @@ export default function SaldoLayananPage() {
       )}
 
       <Section
-        title="💳 Saldo Layanan"
+        title="💳 Pilih Layanan yang Mau Diisi"
         sub={isAdmin
           ? 'Diambil dari penyedia tiap halaman dibuka (ARKX SV labs /v1/balance, ARKX Nxbot /api/v1/credits).'
-          : 'Nilai diambil langsung dari server tiap layanan.'}
+          : 'Angka di tiap kartu adalah saldo kamu saat ini di layanan itu.'}
         right={
           <button
             type="button"
@@ -500,17 +492,25 @@ export default function SaldoLayananPage() {
                 key={service.key}
                 className="flex flex-col rounded-2xl border border-border bg-background/40 p-4 transition hover:border-border/80"
               >
-                <div className="flex items-center gap-2">
-                  <span className={cn('grid h-8 w-8 place-items-center rounded-lg border', service.accent)}>
-                    {service.icon}
-                  </span>
+                <div className="flex items-center gap-2.5">
+                  {(() => { const V = providerVisual(service.key); const Icon = V.icon; return (
+                    <span className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-xl border', V.accent)}>
+                      <Icon className="h-5 w-5" />
+                    </span>
+                  ) })()}
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold">{service.label}</div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[15px] font-bold">{service.label}</span>
+                      {service.key === 'nexabot' && (
+                        <span className="rounded-full border border-success/20 bg-success/10 px-1.5 py-0.5 text-[9px] font-semibold text-success">Paling umum</span>
+                      )}
+                    </div>
                     <div className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                      {unitLabel(state.unit)}
+                      Saldo dalam {unitLabel(state.unit)}
                     </div>
                   </div>
                 </div>
+                <p className="mt-2.5 text-[11px] leading-snug text-muted-foreground">{providerVisual(service.key).dipakai}</p>
 
                 <div className="mt-3">
                   {loading && state.amount === null ? (
@@ -546,9 +546,9 @@ export default function SaldoLayananPage() {
                 {!state.provider && (
                   <Link
                     to={service.href}
-                    className="mt-auto flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-secondary/70 px-2 py-2 pt-3 text-xs font-medium text-foreground transition hover:bg-secondary"
+                    className="mt-auto flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg bg-primary/10 px-2 py-2 pt-3 text-[13px] font-bold text-primary transition hover:bg-primary/15"
                   >
-                    Top Up
+                    Top Up {service.label}
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </Link>
                 )}

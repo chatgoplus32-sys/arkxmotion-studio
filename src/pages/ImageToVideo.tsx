@@ -4133,18 +4133,20 @@ export default function ImageToVideoPage() {
   return (
     <PageContent>
       <PageHeader
-        eyebrow="Generate"
-        title="Image To"
+        eyebrow="Buat Video"
+        title="Gambar Jadi"
         highlight="Video"
-        desc="Ubah foto menjadi video. Unggah foto, tulis keinginanmu, lalu klik Buat Video."
+        desc="Ubah foto/gambar menjadi video, atau buat video dari tulisan saja. Ikuti langkah 1–4 di bawah, dari atas ke bawah."
       />
 
-      <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai Image to Video">
-        <li><b className="text-foreground">1.</b> Pilih layanan & unggah foto/video</li>
+      <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai Gambar Jadi Video">
+        <li><b className="text-foreground">1.</b> Pilih layanan</li>
         <li aria-hidden="true">→</li>
-        <li><b className="text-foreground">2.</b> Tulis deskripsi hasil yang kamu mau</li>
+        <li><b className="text-foreground">2.</b> Unggah foto/video (bila modelnya butuh)</li>
         <li aria-hidden="true">→</li>
-        <li><b className="text-foreground">3.</b> Klik <b className="text-foreground">Buat Video</b></li>
+        <li><b className="text-foreground">3.</b> Pilih model & tulis prompt</li>
+        <li aria-hidden="true">→</li>
+        <li><b className="text-foreground">4.</b> Klik <b className="text-foreground">Buat Video</b></li>
       </ol>
 
 
@@ -4405,7 +4407,7 @@ export default function ImageToVideoPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 [&>*]:min-w-[64px] sm:gap-5">
             {(provider === 'createpulse' || model === 'seedance-mini') ? (
               /* CreatePulse / Seedance Mini: Frames & References */
-              <Section title="Frames & References" sub="Start frame, end frame, dan referensi gambar (opsional)">
+              <Section title="2 · Unggah Foto" sub="Foto awal, foto akhir, dan gambar referensi (opsional)">
                 <input ref={startFrameRef} type="file" accept="image/*" hidden onChange={(e) => handleStartFrameChange(e.target.files)} />
                 <input ref={endFrameRef} type="file" accept="image/*" hidden onChange={(e) => handleEndFrameChange(e.target.files)} />
                 <input ref={refInputRef} type="file" accept="image/*" multiple hidden onChange={(e) => handleRefChange(e.target.files)} />
@@ -4479,7 +4481,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isMuller ? (
               <Section
-                title="Media Input ARKX Muller"
+                title="2 · Unggah Foto/Video — ARKX Muller"
                 sub={`${mullerModeSpec?.label || 'Video'} · ${mullerModeSpec ? (mullerModeSpec.images.max === 0 ? 'tanpa foto' : `${mullerModeSpec.images.min}-${mullerModeSpec.images.max} foto`) : ''}${mullerModeSpec?.video.required ? ' · video referensi wajib' : mullerModeSpec && mullerModeSpec.video.maxSeconds > 0 ? ' · video referensi opsional' : ''}${mullerModeSpec?.audio.required ? ' · audio referensi wajib' : mullerModeSpec && mullerModeSpec.audio.maxSeconds > 0 ? ' · audio referensi opsional' : ''} · harga live Muller per video`}
               >
                 {mullerObj && mullerModes(mullerObj).length > 1 && (
@@ -4668,7 +4670,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isDirghi ? (
               <Section
-                title="Media Input ARKX Drghi"
+                title="2 · Unggah Foto/Video — ARKX Drghi"
                 sub={`${dirghiModeSpec?.label || 'Video'} · ${dirghiImageMax === 0 ? 'tanpa foto' : `${dirghiImageMin}-${dirghiImageMax} foto`}${dirghiVideoMax > 0 ? ` · ${dirghiVideoRequired ? '1' : `0-${dirghiVideoMax}`} video referensi` : ''} · saldo ${formatRp(dirghiWallet?.balance ?? 0)}`}
               >
                 {dirghiSpec && dirghiSpec.modes.length > 1 && (
@@ -4751,7 +4753,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isUniverseAi ? (
               <Section
-                title="Media Input ARKX Studio"
+                title="2 · Unggah Foto/Video — ARKX Studio"
                 sub={`${universeAiParsed?.mode.label || 'Video'} · ${universeAiImageMax === 0 ? 'tanpa foto' : `${universeAiImageMin}-${universeAiImageMax} foto`}${universeAiVideoRequired ? ' · video wajib 1' : universeAiVideoOptional ? ' · video opsional maks 1' : ''}${universeAiAudioRequired ? ' · audio wajib 1' : universeAiAudioOptional ? ' · audio opsional maks 1' : ''} · saldo ${formatRp(universeAiWallet?.balance ?? 0)}`}
               >
                 {universeAiParsed && (
@@ -4880,7 +4882,7 @@ export default function ImageToVideoPage() {
             ) : isPosbot ? (
               /* ARKX PSbot: input mengikuti matriks mode model (T2V/I2V/SFV/F2F/R2V/V2V) */
               <Section
-                title="Media Input ARKX PSbot"
+                title="2 · Unggah Foto/Video — ARKX PSbot"
                 sub={`Mode: ${posbotModeSummary(posbotSpec!)}${posbotImageMax > 0
                   ? ` · ${posbotImageMax === 1 ? '1 gambar' : `${posbotImageMin}-${posbotImageMax} gambar`}`
                   : ' · tanpa gambar'}${posbotVideoOk ? ` · video referensi ${posbotSpec?.videoOptional ? 'opsional' : 'wajib'}` : ''}`}
@@ -4960,7 +4962,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isNb ? (
               /* ARKX Nxbot: input mengikuti 4 jenis video-generator */
-              <Section title="Gambar / Video Input" sub={
+              <Section title="2 · Unggah Foto/Video" sub={
                 isNbKlingMotion ? 'Kling Motion Control 3.0 — 1 gambar karakter + 1 video gerakan (3-30 dtk)'
                 : isNbPremiumWeb ? (nbApiModel.endsWith('_i2v') ? 'Image to Video Premium — 1-2 gambar (frame awal + akhir)'
                   : nbApiModel.endsWith('_r2v') ? `Reference to Video Premium — gambar/video referensi (maks total ${nbApiModel === 'happywan45_r2v' ? 20 : 10} lampiran)`
@@ -5038,7 +5040,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isSeavi ? (
               /* ARKX SV labs: gambar multi + video referensi mengikuti model */
-              <Section title="Media Input" sub={`Gambar: ${seaviImageMax === 0 ? 'tidak dipakai' : seaviImageMax === 1 ? '1 (wajib)' : `${seaviSpec?.imageMin ?? 0}-${seaviImageMax} (sesuai model)`}${seaviVideoMode !== 'none' ? ' · Video referensi didukung' : ''}`}>
+              <Section title="2 · Unggah Foto/Video — ARKX SV labs" sub={`Gambar: ${seaviImageMax === 0 ? 'tidak dipakai' : seaviImageMax === 1 ? '1 (wajib)' : `${seaviSpec?.imageMin ?? 0}-${seaviImageMax} (sesuai model)`}${seaviVideoMode !== 'none' ? ' · Video referensi didukung' : ''}`}>
                 <input ref={inputRef} type="file" accept="image/*" multiple={(seaviImageMax ?? 0) > 1} hidden onChange={(e) => handleSeaviImagesChange(e.target.files)} />
                 {nbImageUrls.length > 0 ? (
                   <div className="grid grid-cols-3 gap-2">
@@ -5126,7 +5128,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isRhSeedance26 ? (
               /* Seedance 2.6 Replica: 1-5 gambar referensi karakter + prompt storyboard */
-              <Section title={`🖼️ Referensi Karakter (${sd26Urls.length}/${SD26_MAX_IMAGES})`} sub="1-5 gambar referensi (wajib minimal 1) + prompt storyboard">
+              <Section title={`2 · Unggah Referensi Karakter (${sd26Urls.length}/${SD26_MAX_IMAGES})`} sub="1–5 gambar referensi (wajib minimal 1), lalu tulis prompt di langkah 3">
                 <input ref={sd26InputRef} type="file" accept="image/*" multiple hidden onChange={(e) => { handleSd26Change(e.target.files); e.target.value = '' }} />
                 {sd26Urls.length > 0 ? (
                   <div className="grid grid-cols-3 gap-2">
@@ -5157,7 +5159,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : (
               /* Default UI for other providers */
-              <Section title="Gambar / Video Input" sub="1 file (JPG / PNG / WEBP / MP4) — optional untuk text-to-video">
+              <Section title="2 · Unggah Foto/Video" sub="1 file (JPG / PNG / WEBP / MP4) — boleh kosong bila membuat video dari tulisan saja">
                 <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => handleFileChange(e.target.files)} />
                 {imgUrl ? (
                   <div className="relative aspect-[9/16] rounded-2xl overflow-hidden border border-border">
@@ -5201,7 +5203,7 @@ export default function ImageToVideoPage() {
 
             {/* Default Settings */}
             <div className="xl:col-span-2">
-              <Section title="2 · Pilih Model & Atur Video" sub="Pilih cara buat video, lalu ketuk kartu model yang kamu mau. Harga tiap model terlihat jelas di kartunya.">
+              <Section title="3 · Pilih Model, Tulis Prompt & Buat Video" sub="Pilih cara buat video, ketuk kartu model yang kamu mau (harga terlihat di kartunya), tulis prompt, lalu klik Buat Video.">
                 <ModelPicker
                   key={provider}
                   providerName={PROVIDER_CONFIGS[provider].name}
@@ -5302,11 +5304,11 @@ export default function ImageToVideoPage() {
             </div>
 
             <div className="mt-4">
-              <Label>Prompt</Label>
+              <Label>Tulis prompt — deskripsi video yang kamu mau</Label>
               <Textarea
                 rows={6}
                 className="min-h-[160px] resize-y text-[15px] leading-relaxed"
-                placeholder="Deskripsikan motion / kamera / suasana video..."
+                placeholder="Contoh: perempuan tersenyum sambil berjalan di pantai saat matahari terbenam, kamera bergerak pelan mendekat, suasana hangat..."
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
               />
@@ -5340,6 +5342,9 @@ export default function ImageToVideoPage() {
                 Perkiraan biaya: <b className="text-foreground font-mono">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' || provider === 'dirghi' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'runninghub' ? formatRp(rhCost) : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</b>
                 {provider !== 'createpulse' && <BalanceBadge provider={provider} required={totalCredits} />}
               </div>
+              {provider !== 'dirghi' && !prompt.trim() && !generating && (
+                <span className="text-xs text-warning">✏️ Tulis prompt dulu di kotak atas, baru tombol Buat Video bisa diklik.</span>
+              )}
               {!hasActiveKey && provider !== 'createpulse' && !pakaiKunciServer && (
                 <a
                   href="/providers"

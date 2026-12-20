@@ -33,7 +33,7 @@ const PAGE_META: Record<ActiveTask['page'], { href: string; label: string; icon:
   'music-studio': { href: '/generate/music-studio', label: 'AI Music Studio', icon: Music },
   'suno-music': { href: '/generate/suno-music', label: 'Suno Music', icon: Music },
   'auto-content': { href: '/generate/auto-content', label: 'Auto Content', icon: Sparkles },
-  'image-studio': { href: '/generate/image-studio', label: 'AI Image Studio', icon: ImageIcon },
+  'image-studio': { href: '/generate/image-studio', label: 'Buat Gambar AI', icon: ImageIcon },
   'text-to-image': { href: '/generate/image', label: 'Image Generator', icon: ImageIcon },
   'clip-genius': { href: '/tools/clip-genius', label: 'Clip Genius', icon: Layers },
   'video-edit': { href: '/generate/video-edit', label: 'ARKX AUTO Studio', icon: Clapperboard },

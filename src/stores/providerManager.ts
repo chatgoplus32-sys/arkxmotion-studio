@@ -175,7 +175,7 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
   muller: {
     id: 'muller',
     name: 'ARKX Muller',
-    icon: '🀄',
+    icon: '🧩',
     description: 'Muller AI Open API — video, gambar & alat foto (mullerai.id)',
     keyPlaceholder: 'Tempel API key Muller (mlr_live_…)',
     keyFormat: 'API key',
@@ -345,7 +345,7 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
   dirghi: {
     id: 'dirghi',
     name: 'ARKX Drghi',
-    icon: '🎞️',
+    icon: '🐲',
     description: 'Kling Motion Control, Grok, Wan 3.0, dan MiniMax H3 — API key diatur admin, member memakai saldo Rupiah',
     keyPlaceholder: 'Kredensial diatur admin di System Settings',
     keyFormat: 'Server-managed',
@@ -355,7 +355,7 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
   universeai: {
     id: 'universeai',
     name: 'ARKX Studio',
-    icon: '🌌',
+    icon: '🪐',
     description: 'Seedance 2.5, Wan 3.0, Kling 4, OmniFlash — API key diatur admin, member memakai saldo Rupiah',
     keyPlaceholder: 'Kredensial diatur admin di System Settings',
     keyFormat: 'Server-managed',

@@ -26,5 +26,5 @@ test('dashboard: detail penggunaan collapsible & statistik di bawah grid utama',
 
 test('motion & image-to-video: banner langkah awam', () => {
   assert.ok(baca('../src/pages/Motion.tsx').includes('Cara pakai Motion Control'), 'banner langkah Motion ada')
-  assert.ok(baca('../src/pages/ImageToVideo.tsx').includes('Cara pakai Image to Video'), 'banner langkah ImageToVideo ada')
+  assert.ok(baca('../src/pages/ImageToVideo.tsx').includes('Cara pakai Gambar Jadi Video'), 'banner langkah Gambar Jadi Video ada')
 })

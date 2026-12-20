@@ -108,7 +108,7 @@ export default function ImageStudioPage() {
 
   const runImage = async () => {
     if (!authToken) {
-      addToast('⚠️ Login dulu untuk memakai AI Image Studio.', 'warning')
+      addToast('⚠️ Login dulu untuk memakai Buat Gambar AI.', 'warning')
       return
     }
     if (!prompt.trim()) {
@@ -141,7 +141,7 @@ export default function ImageStudioPage() {
     const startTime = Date.now()
     const promptText = prompt.trim()
     const negativeText = negativePrompt.trim()
-    addLog(`🖼️ AI Image Studio — ${spec.label} · ${posbotModeSummary(spec)} (${formatPosbotRupiah(spec.price)})`, 'info')
+    addLog(`🖼️ Buat Gambar AI — ${spec.label} · ${posbotModeSummary(spec)} (${formatPosbotRupiah(spec.price)})`, 'info')
 
     try {
       // [1/3] Unggah gambar referensi → URL host (dipakai ARKX PSbot upstream).
@@ -212,7 +212,7 @@ export default function ImageStudioPage() {
                 }
               }
               if (detectTokenError('posbot', slotErr)) throw slotErr
-              return { error: slotErr?.message || 'AI Image Studio gagal' }
+              return { error: slotErr?.message || 'Buat Gambar AI gagal' }
             }
           },
           {
@@ -227,7 +227,7 @@ export default function ImageStudioPage() {
         )
 
         const outcome = rotation.ok ? rotation.result : undefined
-        if (!outcome?.url) throw new Error(outcome?.error || rotation.error || 'AI Image Studio gagal')
+        if (!outcome?.url) throw new Error(outcome?.error || rotation.error || 'Buat Gambar AI gagal')
 
         const url = outcome.url
         setResultUrl(url)
@@ -250,7 +250,7 @@ export default function ImageStudioPage() {
           ...prev,
         ])
         if (logId) logGenerationComplete(logId, { status: 'completed', result_url: url, duration_ms: Date.now() - startTime })
-        addToast('✅ AI Image Studio selesai!', 'success')
+        addToast('✅ Buat Gambar AI selesai!', 'success')
       } catch (e: any) {
         if (logId) logGenerationFailed(logId, e.message || 'Unknown error', Date.now() - startTime)
         throw e
@@ -259,7 +259,7 @@ export default function ImageStudioPage() {
       setTaskStatus('error')
       setError(e.message || 'Unknown error')
       addLog(`❌ Gagal: ${e.message || e}`, 'error')
-      addToast(`❌ ${e.message || 'AI Image Studio gagal'}`, 'error')
+      addToast(`❌ ${e.message || 'Buat Gambar AI gagal'}`, 'error')
     } finally {
       removeActiveTask(trackId)
       setLoading(false)
@@ -282,16 +282,26 @@ export default function ImageStudioPage() {
   return (
     <PageContent>
       <PageHeader
-        title="🖼️ AI Image Studio"
-        desc="Generate dan edit gambar resolusi tinggi memakai mesin ARKX PSbot — Nano Banana, GPT Image, Flux 2, Seedream, Qwen, Imagen 4, Grok. Tulis prompt, tambahkan gambar acuan bila perlu, lalu generate."
+        eyebrow="Buat Gambar & Edit"
+        title="Buat Gambar"
+        highlight="AI"
+        desc="Buat gambar baru dari tulisan, atau edit gambar yang sudah ada. Ikuti langkah 1–3: pilih model, tulis prompt, klik Buat Gambar. Saldo yang dipakai: ARKX PSbot."
       />
+
+      <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai Buat Gambar AI">
+        <li><b className="text-foreground">1.</b> Pilih model</li>
+        <li aria-hidden="true">→</li>
+        <li><b className="text-foreground">2.</b> Tulis prompt (gambar acuan bila perlu)</li>
+        <li aria-hidden="true">→</li>
+        <li><b className="text-foreground">3.</b> Klik <b className="text-foreground">Buat Gambar</b></li>
+      </ol>
 
       <div className="flex flex-wrap gap-2 mb-6">
         {[
-          '🖌️ Generate + Edit (I2I)',
+          '🖌️ Buat + Edit Gambar',
           '🎯 Resolusi sampai 4K',
-          '🔗 Hasil Permanen (CDN)',
-          `💠 ${formatPosbotRupiah(spec.price)}/task`,
+          '🔗 Hasil tersimpan permanen',
+          `💠 ${formatPosbotRupiah(spec.price)}/gambar`,
         ].map((badge) => (
           <span key={badge} className="px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-medium">{badge}</span>
         ))}
@@ -304,15 +314,16 @@ export default function ImageStudioPage() {
       )}
       {authToken && !isAdmin && wallet && (wallet.balance ?? 0) < spec.price && (
         <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 text-sm">
-          ⚠️ Saldo ARKX PSbot tidak cukup ({formatPosbotRupiah(wallet.balance ?? 0)}, butuh {formatPosbotRupiah(spec.price)}). Top up di halaman <strong>Top Up ARKX PSbot</strong>.
+          ⚠️ Saldo ARKX PSbot tidak cukup ({formatPosbotRupiah(wallet.balance ?? 0)}, butuh {formatPosbotRupiah(spec.price)}).{' '}
+          <a href="/topup/posbot" className="font-bold underline">Top Up ARKX PSbot sekarang →</a>
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left: Input */}
-        <Section title="📝 Input" className="!p-6">
+        <Section title="1–3 · Pilih Model, Tulis Prompt & Buat Gambar" className="!p-6">
           <div className="mb-4">
-            <Label className="mb-2 block">🎚️ Pilih Model</Label>
+            <Label className="mb-2 block">1 · Pilih model (harga terlihat di tiap kartu)</Label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
               {MODELS.map((m) => (
                 <button
@@ -334,12 +345,12 @@ export default function ImageStudioPage() {
           </div>
 
           <div className="mb-4">
-            <Label className="mb-2 block">✏️ Prompt</Label>
+            <Label className="mb-2 block">2 · Tulis prompt — gambar yang kamu mau</Label>
             <textarea
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               className="w-full h-28 px-3 py-2 rounded-lg bg-surface-secondary border border-border text-sm text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-2 focus:ring-primary/50"
-              placeholder="Contoh: potret sinematik seorang penjaga mercusuar saat badai, pencahayaan dramatis, 4K..."
+              placeholder="Contoh: kucing oren memakai kacamata hitam di pantai, gaya kartun lucu, warna cerah..."
             />
             <div className="mt-1 text-[11px] text-muted-foreground">{prompt.trim().length} / {spec.promptMax} karakter</div>
           </div>
@@ -426,7 +437,7 @@ export default function ImageStudioPage() {
         </Section>
 
         {/* Right: Output */}
-        <Section title="📤 Hasil" className="!p-6">
+        <Section title="📤 Hasil Gambar" sub="Gambar yang selesai dibuat muncul di sini, siap diunduh" className="!p-6">
           <div className="mb-4">
             {taskStatus === 'idle' && <span className="text-sm text-muted-foreground">Belum ada generate yang dijalankan.</span>}
             {taskStatus === 'submitting' && (
@@ -456,7 +467,7 @@ export default function ImageStudioPage() {
                 </div>
               </div>
             ) : (
-              <EmptyState icon={<ImageIcon className="h-12 w-12" />} title="Belum ada hasil" description="Pilih model, tulis prompt, lalu klik Buat Gambar." />
+              <EmptyState icon={<ImageIcon className="h-12 w-12" />} title="Belum ada hasil" description="Pilih model, tulis prompt, lalu klik Buat Gambar — hasilnya muncul di sini." />
             )}
           </div>
 

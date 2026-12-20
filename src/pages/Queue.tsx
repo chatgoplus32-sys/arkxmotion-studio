@@ -43,7 +43,7 @@ const PAGE_LABELS: Record<string, string> = {
   'music-generator': 'Music Generator',
   'music-studio': 'AI Music Studio',
   'suno-music': 'Suno Music',
-  'image-studio': 'AI Image Studio',
+  'image-studio': 'Buat Gambar AI',
   'text-to-image': 'Text to Image',
   'video-edit': 'ARKX AUTO Studio',
   'clip-genius': 'Clip Genius',

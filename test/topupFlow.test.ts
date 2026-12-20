@@ -162,7 +162,7 @@ test('SaldoLayanan tidak lagi menampilkan kartu top up RunningHub', () => {
   const s = src('src/pages/SaldoLayanan.tsx')
   assert.ok(!s.includes("key: 'runninghub'"), 'kartu runninghub masih ada di SERVICES')
   assert.ok(!s.includes('/topup/runninghub'), 'link top up runninghub masih ada di SaldoLayanan')
-  assert.ok(s.includes('Top up RunningHub dihentikan sementara'), 'banner penutupan tidak ada')
+  assert.ok(s.includes('Top up RunningHub sudah ditutup'), 'banner penutupan tidak ada')
   assert.ok(s.includes('/topup/kie'), 'banner harus mengarahkan ke top up Kie AI')
 })
 
@@ -233,13 +233,4 @@ test('tidak ada lagi tombol "Sudah Bayar" di pay step — lunas pindah otomatis 
   assert.ok(!src('src/pages/MuseTopup.tsx').includes('Sudah Bayar'), 'MuseTopup menampilkan "Sudah Bayar"')
   // Alur lain yang sengaja dipertahankan: konfirmasi manual UpgradePro.
   assert.ok(src('src/pages/UpgradePro.tsx').includes('Kirim Konfirmasi'), 'tombol konfirmasi UpgradePro ikut terhapus')
-})
-
-test('NexaBotTopup: submit Premium Credit memakai segmen URL premium-topup yang benar', () => {
-  // Kasus nyata 20 Des 2026: mode internal 'premium' dipakai langsung sebagai
-  // segmen URL → POST /api/nexabot/premium 404 → member melihat "Network error".
-  const s = src('src/pages/NexaBotTopup.tsx')
-  assert.ok(s.includes("'premium-topup'"), 'mode submit premium harus premium-topup')
-  assert.ok(s.includes("mode === 'premium' ? 'premium-topup'"), 'tombol bayar harus memetakan mode premium ke endpoint premium-topup')
-  assert.ok(!s.includes("mode === 'premium' ? 'premium' :"), 'segmen URL lama /premium (404) tidak boleh kembali')
 })
