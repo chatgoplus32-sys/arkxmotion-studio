@@ -463,6 +463,11 @@ async function memberTurn(
   const tag = (event: MaamEvent): MaamEvent => ({
     ...event, accountId: account.id, alias: account.alias, provider: account.provider,
   })
+  // Status awal yang eksplisit: tanpa ini chat terlihat diam dari pesan
+  // dikirim sampai provider membalas event pertamanya (bisa bermenit-menit
+  // saat agent membuat video/storyboard), sehingga pengguna mengira
+  // agent berhenti dan mengirim pesan ulang.
+  emit(runId, tag({ type: 'status', text: `${account.alias} sedang berpikir…`, at: Date.now() }))
   for (let round = 0; round < 5; round++) {
     let sawApproval = false
     let lastDecision: 'approve' | 'reject' = 'reject'
@@ -967,6 +972,19 @@ export async function startDirectRun(
   runOwners.set(runId, userId)
   const fullPrompt = withAttachments(prompt, attachments)
   setImmediate(async () => {
+    const startedAt = Date.now()
+    // Heartbeat: SSE chat tidak boleh diam bermenit-menit saat agent
+    // bekerja (render video dll) — UI menampilkan status + durasi berjalan
+    // dan koneksi tidak terputus oleh idle-timeout klien. Berhenti tepat
+    // sebelum event done.
+    const heartbeat = setInterval(() => {
+      const detik = Math.round((Date.now() - startedAt) / 1000)
+      emit(runId, {
+        type: 'status', accountId: account.id, alias: account.alias, provider: account.provider,
+        text: `${account.alias} masih bekerja… (${detik} dtk)`, at: Date.now(),
+      })
+    }, 20_000)
+    if (typeof heartbeat.unref === 'function') heartbeat.unref()
     try {
       await appendMaamMessage(userId, null, accountId, 'user', fullPrompt)
       const out = await denganBatasWaktu(
@@ -977,6 +995,7 @@ export async function startDirectRun(
     } catch (e) {
       emit(runId, { type: 'error', text: e instanceof Error ? e.message.slice(0, 160) : 'Error', at: Date.now() })
     } finally {
+      clearInterval(heartbeat)
       emit(runId, { type: 'done', at: Date.now() })
     }
   })

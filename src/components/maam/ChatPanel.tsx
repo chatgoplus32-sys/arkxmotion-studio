@@ -19,6 +19,35 @@ interface QueuedDirectMessage {
 }
 import { ChatText } from './ChatText'
 
+// Ingatan run yang sedang berjalan (per akun): bila halaman dimuat ulang
+// saat agent masih bekerja, indikator "sedang bekerja" muncul lagi dan
+// stream run yang sama disambung ulang (server memutar ulang event yang
+// terlewat) — pengguna tidak perlu bertanya ulang untuk tahu agent hidup.
+const ACTIVE_RUN_KEY = 'arkx-maam-active-run'
+interface ActiveRun { runId: string; accountId: number; startedAt: number }
+function loadActiveRun(): ActiveRun | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_RUN_KEY)
+    if (!raw) return null
+    const p = JSON.parse(raw) as ActiveRun
+    return p?.runId && p?.accountId ? p : null
+  } catch { return null }
+}
+function saveActiveRun(run: ActiveRun) {
+  try { localStorage.setItem(ACTIVE_RUN_KEY, JSON.stringify(run)) } catch { /* abaikan */ }
+}
+function clearActiveRun(runId?: string) {
+  try {
+    const cur = loadActiveRun()
+    if (!cur || !runId || cur.runId === runId) localStorage.removeItem(ACTIVE_RUN_KEY)
+  } catch { /* abaikan */ }
+}
+function formatElapsed(totalSec: number): string {
+  const m = Math.floor(totalSec / 60)
+  const s = totalSec % 60
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
 export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const addToast = useToastStore((s) => s.addToast)
   const [accountId, setAccountId] = useState<number | ''>('')
@@ -30,6 +59,24 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string; text?: string } | null>(null)
   const [attachments, setAttachments] = useState<MaamAttachmentRef[]>([])
   const abortRef = useRef<AbortController | null>(null)
+  const [runStartedAt, setRunStartedAt] = useState<number | null>(null)
+  const [elapsedSec, setElapsedSec] = useState(0)
+  const chatScrollRef = useRef<HTMLDivElement | null>(null)
+
+  // Jam berjalan selama agent bekerja — berhenti bersama run-nya.
+  useEffect(() => {
+    if (!busy || !runStartedAt) { setElapsedSec(0); return }
+    const tick = () => setElapsedSec(Math.max(0, Math.floor((Date.now() - runStartedAt) / 1000)))
+    tick()
+    const t = setInterval(tick, 1000)
+    return () => clearInterval(t)
+  }, [busy, runStartedAt])
+
+  // Selalu ikuti baris terbaru di dasar percakapan.
+  useEffect(() => {
+    const el = chatScrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [lines, busy, statusText])
 
   const pickFiles = async (files: FileList | File[] | null) => {
     if (!files) return
@@ -43,6 +90,13 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     }
   }
 
+  const handleRunEvent = (runIdForEvent: string, e: { type: string; text?: string; approvalId?: string }) => {
+    if (e.type === 'status' && e.text) setStatusText(e.text)
+    if (e.type === 'text' && e.text) setLines((prev) => [...prev, e.text!])
+    if (e.type === 'error' && e.text) setLines((prev) => [...prev, `Error: ${e.text}`])
+    if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId: runIdForEvent, approvalId: e.approvalId, text: e.text })
+  }
+
   const send = async (snapshot?: QueuedDirectMessage) => {
     const text = (snapshot?.text ?? prompt).trim()
     const targetAccountId = snapshot?.accountId ?? (accountId ? Number(accountId) : 0)
@@ -54,20 +108,20 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       return
     }
     const attachmentIds = snapshot?.attachmentIds ?? attachments.map((a) => a.id)
+    let sentRunId: string | null = null
     setBusy(true)
     setStatusText('')
     setLines((prev) => [...prev, `> ${text}`])
     try {
       const { runId } = await sendDirectMessage(targetAccountId, text, attachmentIds)
+      sentRunId = runId
+      const startedAt = Date.now()
+      saveActiveRun({ runId, accountId: targetAccountId, startedAt })
+      setRunStartedAt(startedAt)
       if (!snapshot) setPrompt('')
       const controller = new AbortController()
       abortRef.current = controller
-      await streamMaamRun(runId, (e) => {
-        if (e.type === 'status' && e.text) setStatusText(e.text)
-        if (e.type === 'text' && e.text) setLines((prev) => [...prev, e.text!])
-        if (e.type === 'error' && e.text) setLines((prev) => [...prev, `Error: ${e.text}`])
-        if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId, text: e.text })
-      }, { signal: controller.signal })
+      await streamMaamRun(runId, (e) => handleRunEvent(runId, e), { signal: controller.signal })
       setAttachments((prev) => prev.filter((a) => !attachmentIds.includes(a.id)))
       // Selaraskan dengan riwayat tersimpan (menutup celah event yang terlewat).
       try {
@@ -79,6 +133,8 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       else addToast(e instanceof Error ? e.message : 'Gagal mengirim pesan', 'error')
     }
     abortRef.current = null
+    if (sentRunId) clearActiveRun(sentRunId)
+    setRunStartedAt(null)
     setPendingApproval(null)
     setBusy(false)
     setStatusText('')
@@ -94,16 +150,53 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   }, [busy, queued])
 
   // Riwayat chat langsung dimuat dari server setiap akun dipilih —
-  // percakapan tidak hilang saat halaman dimuat ulang.
+  // percakapan tidak hilang saat halaman dimuat ulang. Bila ada ingatan
+  // run yang masih berjalan untuk akun ini, sambungkan ulang stream-nya
+  // (server memutar ulang event yang terlewat) dan tampilkan lagi
+  // indikator bekerjanya sampai run benar-benar selesai.
   useEffect(() => {
     if (!accountId) return
     let alive = true
+    let stoppedByCleanup = false
+    const controller = new AbortController()
     listMaamDirectMessages(Number(accountId))
       .then((msgs) => {
         if (alive && msgs.length) setLines(msgs.map((m) => (m.role === 'user' ? `> ${m.text}` : m.text)))
       })
       .catch(() => { /* riwayat gagal dimuat — chat live tetap jalan */ })
-    return () => { alive = false }
+    const mem = loadActiveRun()
+    if (mem && mem.accountId === Number(accountId)) {
+      abortRef.current = controller
+      setBusy(true)
+      setRunStartedAt(mem.startedAt)
+      setStatusText('Menyambung ulang run yang sedang berjalan…')
+      streamMaamRun(mem.runId, (e) => { if (alive) handleRunEvent(mem.runId, e) }, { signal: controller.signal })
+        .then(async () => {
+          if (stoppedByCleanup) return
+          clearActiveRun(mem.runId)
+          try {
+            const hist = await listMaamDirectMessages(mem.accountId)
+            if (!stoppedByCleanup && hist.length > 0) setLines(hist.map((m) => (m.role === 'user' ? `> ${m.text}` : m.text)))
+          } catch { /* tampilkan versi live apa adanya */ }
+        })
+        .catch(() => {
+          if (!stoppedByCleanup) clearActiveRun(mem.runId)
+        })
+        .finally(() => {
+          if (stoppedByCleanup) return
+          abortRef.current = null
+          setRunStartedAt(null)
+          setPendingApproval(null)
+          setBusy(false)
+          setStatusText('')
+        })
+    }
+    return () => {
+      alive = false
+      stoppedByCleanup = true
+      controller.abort()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId])
 
   return (
@@ -163,12 +256,8 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           </span>
         ))}
       </div>
-      {busy && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          <span className="truncate">{statusText || 'Agen sedang bekerja…'}</span>
-        </div>
-      )}
+      {/* Indikator bekerja kini di dalam daftar chat (lihat gelembung di
+          dasar percakapan) — satu sumber kebenaran dengan status run. */}
       {queued && (
         <div className="flex items-center gap-2 rounded-xl border border-blue-500/40 bg-blue-500/10 px-3 py-2 text-xs">
           <span className="min-w-0 flex-1 truncate">Antre: “{queued.text}” — terkirim otomatis setelah balasan selesai</span>
@@ -198,10 +287,18 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           </Button>
         </div>
       )}
-      <div className="max-h-80 space-y-1 overflow-auto rounded-xl bg-secondary/40 p-3 text-sm">
-        {lines.length === 0 ? <div className="text-muted-foreground">Belum ada percakapan.</div> : lines.map((line, i) => (
+      <div ref={chatScrollRef} className="max-h-80 space-y-1 overflow-auto rounded-xl bg-secondary/40 p-3 text-sm">
+        {lines.length === 0 && !busy ? <div className="text-muted-foreground">Belum ada percakapan.</div> : lines.map((line, i) => (
           <div key={i} className="whitespace-pre-wrap"><ChatText text={line} accountId={accountId ? Number(accountId) : undefined} /></div>
         ))}
+        {busy && (
+          <div className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs" aria-live="polite">
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
+            <span className="min-w-0 flex-1 truncate">{statusText || 'Agen sedang berpikir…'}</span>
+            <span className="animate-pulse text-primary" aria-hidden="true">●●●</span>
+            <span className="shrink-0 font-mono text-muted-foreground" title="Lama agent bekerja">{formatElapsed(elapsedSec)}</span>
+          </div>
+        )}
       </div>
     </div>
   )

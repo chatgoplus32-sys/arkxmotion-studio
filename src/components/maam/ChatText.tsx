@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { ExternalLink, FileText, Loader2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Download, ExternalLink, FileText, Loader2 } from 'lucide-react'
 import { parseChatTextSegments } from '@/lib/maamChatText'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
@@ -47,6 +47,135 @@ function showPopupError(popup: Window | null, message: string): void {
     popup.document.body.replaceChildren(p)
   } catch { /* abaikan */ }
   setTimeout(() => { try { if (!popup.closed) popup.close() } catch { /* abaikan */ } }, 2500)
+}
+
+type MediaKind = 'video' | 'image' | 'audio'
+
+const MEDIA_EXTS: Record<string, MediaKind> = {
+  mp4: 'video', webm: 'video', mov: 'video', m4v: 'video',
+  png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', avif: 'image',
+  mp3: 'audio', wav: 'audio', m4a: 'audio', ogg: 'audio',
+}
+
+/** Jenis media dari ekstensi path (URL asli maupun path proxy Muse). */
+function mediaKindOf(url: string): MediaKind | null {
+  const clean = url.split(/[?#]/)[0] || ''
+  const ext = clean.split('.').pop()?.toLowerCase() || ''
+  return MEDIA_EXTS[ext] || null
+}
+
+function mediaFilename(url: string): string {
+  try {
+    const p = decodeURIComponent(url.split(/[?#]/)[0] || '')
+    return p.split('/').filter(Boolean).pop() || 'media'
+  } catch {
+    return 'media'
+  }
+}
+
+/**
+ * Kartu media inline di dalam chat: video/gambar/audio langsung bisa
+ * diputar dari balasan agent (seperti di Muse), bukan sekadar tautan.
+ * Media Muse di-fetch terautentikasi lewat proxy (blob) karena host
+ * metaaivm tidak bisa dibuka langsung browser; media eksternal dimainkan
+ * langsung dari URL-nya. Keterangan kedaluwarsa ditampilkan apa adanya:
+ * file workspace Muse mengandalkan sesi akun, tautan eksternal bisa mati
+ * kapan saja — unduh adalah arsip permanennya.
+ */
+function MediaEmbed({ href, originalUrl, kind, isProxied }: { href: string; originalUrl: string; kind: MediaKind; isProxied: boolean }) {
+  const addToast = useToastStore((s) => s.addToast)
+  const [objUrl, setObjUrl] = useState<string | null>(null)
+  const [loading, setLoading] = useState(isProxied)
+  const [failed, setFailed] = useState(false)
+  const filename = mediaFilename(originalUrl)
+
+  useEffect(() => {
+    if (!isProxied) return
+    let alive = true
+    let created: string | null = null
+    ;(async () => {
+      try {
+        const res = await fetch(href, { headers: { Authorization: `Bearer ${useAuthStore.getState().token}` } })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const blob = await res.blob()
+        if (!alive) return
+        created = URL.createObjectURL(blob)
+        setObjUrl(created)
+      } catch {
+        if (alive) setFailed(true)
+      } finally {
+        if (alive) setLoading(false)
+      }
+    })()
+    return () => {
+      alive = false
+      if (created) URL.revokeObjectURL(created)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [href])
+
+  const download = async () => {
+    try {
+      if (objUrl) {
+        const a = document.createElement('a')
+        a.href = objUrl
+        a.download = filename
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        return
+      }
+      const res = await fetch(href)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const blob = await res.blob()
+      const u = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = u
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(u), 60_000)
+    } catch {
+      window.open(href, '_blank', 'noopener')
+    }
+  }
+
+  const src = isProxied ? objUrl : href
+  return (
+    <span className="my-2 block max-w-sm overflow-hidden rounded-xl border border-border bg-background/60">
+      {failed ? (
+        <span className="block px-3 py-2.5 text-xs text-muted-foreground">
+          Media gagal dimuat — tautan mungkin sudah kedaluwarsa atau sesi Muse berakhir.
+        </span>
+      ) : loading || (isProxied && !src) ? (
+        <span className="flex items-center gap-2 px-3 py-3 text-xs text-muted-foreground">
+          <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> Memuat media…
+        </span>
+      ) : kind === 'video' ? (
+        <video src={src || undefined} controls playsInline preload="metadata" className="max-h-72 w-full bg-black" />
+      ) : kind === 'image' ? (
+        <img src={src || undefined} alt={filename} className="max-h-72 w-full object-contain bg-black/20" />
+      ) : (
+        <audio src={src || undefined} controls preload="metadata" className="w-full px-2 py-1" />
+      )}
+      <span className="flex flex-wrap items-center gap-2 px-3 py-2">
+        <button
+          type="button"
+          onClick={() => void download()}
+          disabled={isProxied && !objUrl}
+          className="inline-flex min-h-9 items-center gap-1 rounded-md bg-primary/15 px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/25 disabled:opacity-50"
+        >
+          <Download className="h-3.5 w-3.5" /> Unduh / Simpan
+        </button>
+        <span className="text-[11px] leading-snug text-muted-foreground">
+          {isProxied
+            ? 'Media Muse — tampil dari workspace agent; unduh untuk arsip permanen.'
+            : 'Tautan eksternal bisa kedaluwarsa — unduh segera untuk menyimpan.'}
+        </span>
+      </span>
+    </span>
+  )
 }
 
 /** Render teks chat dengan tautan (markdown/URL polos) sebagai chip yang bisa diklik. */
@@ -104,6 +233,10 @@ export function ChatText({ text, accountId }: { text: string; accountId?: number
         const href = proxyHref(s.url, accountId)
         const isProxied = href.startsWith('/api/maam/media-proxy')
         const isOpening = openingHref === href
+        const mediaKind = mediaKindOf(s.url)
+        if (mediaKind) {
+          return <MediaEmbed key={i} href={href} originalUrl={s.url} kind={mediaKind} isProxied={isProxied} />
+        }
         return (
           <a
             key={i}
