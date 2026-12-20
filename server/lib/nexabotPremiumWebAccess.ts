@@ -389,3 +389,79 @@ export async function cekAksesPremiumAkun(
   cacheAkses.set(kunci, { at: now, status })
   return status
 }
+
+// ─── Ringkasan status per akun untuk panel admin ─────────────────────────
+
+/** Header sesi web nexabot.id (cookie login) — sama dengan relay premium-web. */
+export function nexabotSessionHeaders(cookie: string, base: string): Record<string, string> {
+  return {
+    Cookie: cookie,
+    Origin: base,
+    Referer: `${base}/`,
+    'User-Agent':
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    Accept: 'application/json, text/plain, */*',
+    'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+  }
+}
+
+export interface PremiumAccessAccountView {
+  id: string
+  label: string
+  legacy: boolean
+  /** Akun ini yang sedang ter-pin sebagai akun Premium Credit. */
+  pinned: boolean
+  state: PremiumAccessState
+  /** Saldo Premium Credit bila terbaca, null bila tidak. */
+  balance: number | null
+  /** Epoch ms masa aktif berakhir bila terbaca, null bila tidak. */
+  until: number | null
+  ringkas: string
+}
+
+/**
+ * Status Premium Credit semua akun server ber-cookie, paralel.
+ * Kegagalan cek satu akun menjadi state akun itu sendiri
+ * ('gagal-jaringan'/'ditolak'), tidak menggagalkan akun lain.
+ * Nilai cookie tidak pernah ikut ke hasil.
+ */
+export async function premiumAccessAccountViews(
+  daftar: Array<PremiumPinAccount & { legacy?: boolean }>,
+  opts: {
+    base: string
+    pinnedId?: string | null
+    segar?: boolean
+    fetchFn?: typeof fetch
+    now?: number
+    timeoutMs?: number
+  },
+): Promise<PremiumAccessAccountView[]> {
+  const berCookie = daftar.filter(
+    (a): a is PremiumPinAccount & { legacy?: boolean; cookie: string } => !!a.cookie,
+  )
+  return Promise.all(
+    berCookie.map(async (akun) => {
+      const akses = await cekAksesPremiumAkun(
+        { id: akun.id, label: akun.label, cookie: akun.cookie },
+        {
+          base: opts.base,
+          headers: nexabotSessionHeaders(akun.cookie, opts.base),
+          segar: opts.segar,
+          fetchFn: opts.fetchFn,
+          now: opts.now,
+          timeoutMs: opts.timeoutMs,
+        },
+      )
+      return {
+        id: akun.id,
+        label: akun.label,
+        legacy: !!akun.legacy,
+        pinned: !!opts.pinnedId && opts.pinnedId === akun.id,
+        state: akses.state,
+        balance: akses.balance ?? null,
+        until: akses.until ?? null,
+        ringkas: akses.ringkas,
+      }
+    }),
+  )
+}

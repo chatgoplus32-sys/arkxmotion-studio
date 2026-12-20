@@ -45,6 +45,7 @@ import {
   cekAksesPremiumAkun,
   lupakanCacheAksesPremium,
   pilihKandidatPremium,
+  premiumAccessAccountViews,
   type PremiumAccessStatus,
   type PremiumAccountCandidate,
 } from '../lib/nexabotPremiumWebAccess.js'
@@ -3320,24 +3321,11 @@ router.get('/premium-web/access', async (req: Request, res: Response) => {
   const userId = userIdFromRequest(req)
   if (userId && isAdminUser(userId)) {
     const pin = premiumAccountPin()
-    const akunCookie = serverAccounts().filter((a) => !!a.cookie)
-    const accounts = await Promise.all(
-      akunCookie.map(async (akun) => {
-        const akses = await cekAksesPremiumAkun(
-          { id: akun.id, label: akun.label, cookie: akun.cookie as string },
-          { base: NEXABOT_BASE, headers: sessionHeaders(akun.cookie as string), segar: true },
-        )
-        return {
-          id: akun.id,
-          label: akun.label,
-          pinned: pin.resolution.akun?.id === akun.id,
-          state: akses.state,
-          balance: akses.balance ?? null,
-          until: akses.until ?? null,
-          ringkas: akses.ringkas,
-        }
-      }),
-    )
+    const accounts = await premiumAccessAccountViews(serverAccounts(), {
+      base: NEXABOT_BASE,
+      pinnedId: pin.resolution.akun?.id ?? null,
+      segar: true,
+    })
     const aktif = accounts.filter((a) => a.state === 'aktif').length
     return res.json({
       ok: true,

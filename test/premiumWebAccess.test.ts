@@ -11,6 +11,7 @@ import {
   lupakanCacheAksesPremium,
   parsePremiumAccess,
   pilihKandidatPremium,
+  premiumAccessAccountViews,
   resolvePremiumPin,
   type PremiumAccessStatus,
   type PremiumAccountCandidate,
@@ -204,5 +205,64 @@ test('cek akses: 401 = ditolak, fetch melempar = gagal-jaringan', async () => {
     },
   )
   assert.equal(gagal.state, 'gagal-jaringan')
+  lupakanCacheAksesPremium()
+})
+
+test('status per akun admin: paralel, gagal satu akun tidak menggagalkan lain, tanpa cookie di hasil', async () => {
+  lupakanCacheAksesPremium()
+  const daftar = [
+    { id: 'legacy', label: 'Akun utama', cookie: 'sesi=nuallakoko', legacy: true },
+    { id: 'acc_2', label: 'NexaBot Unlimited #2', cookie: 'sesi=dua' },
+    { id: 'acc_3', label: 'NexaBot Unlimited #3', cookie: 'sesi=tiga' },
+    { id: 'acc_4', label: 'Tanpa cookie', cookie: null },
+  ]
+  const fetchFn = (async (_url: any, init: any) => {
+    const cookie = String(init?.headers?.Cookie || '')
+    if (cookie.includes('nuallakoko')) {
+      return Response.json({
+        ok: true,
+        access: { premium_credit: { balance: 11.2, active: true, until: BESOK } },
+        active: 0,
+      })
+    }
+    if (cookie.includes('dua')) return new Response('{}', { status: 401 })
+    throw new Error('fetch failed')
+  }) as typeof fetch
+  const views = await premiumAccessAccountViews(daftar, {
+    base: 'https://nexabot.id',
+    pinnedId: 'legacy',
+    segar: true,
+    fetchFn,
+    now: NOW,
+  })
+  assert.equal(views.length, 3, 'akun tanpa cookie dilewati')
+  assert.deepEqual(
+    views.map((v) => [v.label, v.state, v.balance, v.pinned]),
+    [
+      ['Akun utama', 'aktif', 11.2, true],
+      ['NexaBot Unlimited #2', 'ditolak', null, false],
+      ['NexaBot Unlimited #3', 'gagal-jaringan', null, false],
+    ],
+  )
+  assert.equal(views[0].until, BESOK)
+  assert.equal(views[0].legacy, true)
+  assert.ok(!JSON.stringify(views).includes('sesi='), 'nilai cookie tidak boleh keluar')
+  lupakanCacheAksesPremium()
+})
+
+test('status per akun admin: bentuk tak dikenal tampil apa adanya, saldo tidak dikarang', async () => {
+  lupakanCacheAksesPremium()
+  const views = await premiumAccessAccountViews(
+    [{ id: 'acc_z', label: 'Z', cookie: 'sesi=z' }],
+    {
+      base: 'https://nexabot.id',
+      segar: true,
+      now: NOW,
+      fetchFn: (async () => Response.json({ ok: true, access: { foo: 1 }, active: 0 })) as typeof fetch,
+    },
+  )
+  assert.equal(views[0].state, 'tidak-dikenali')
+  assert.equal(views[0].balance, null)
+  assert.match(views[0].ringkas, /tidak dikenali/)
   lupakanCacheAksesPremium()
 })

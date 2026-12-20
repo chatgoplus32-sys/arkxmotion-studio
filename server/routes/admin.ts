@@ -53,9 +53,11 @@ import {
   premiumAccountPin,
   removeServerAccount,
   serverAccountById,
+  serverAccounts,
   setPremiumAccountPin,
   updateServerAccount,
 } from '../lib/nexabotAccounts.js'
+import { premiumAccessAccountViews } from '../lib/nexabotPremiumWebAccess.js'
 import {
   PROVIDER_MASTER_SETTING_KEYS,
   checkMasterKey as checkProviderMasterKey,
@@ -941,6 +943,31 @@ router.get('/nexabot/master-accounts', authenticateToken, requireAdmin, (_req: A
 router.get('/nexabot/premium-account', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
   try {
     res.json({ ok: true, accounts: accountSummaries(), premium_account: premiumAccountView() })
+  } catch (error) {
+    tolakInputAkun(res, error)
+  }
+})
+
+// Status Premium Credit tiap akun server ber-cookie untuk pemilih pin:
+// admin perlu melihat akun mana yang saldonya aktif sebelum memilih pin
+// (pool live berisi "Akun utama" + akun Unlimited, tanpa label nuallakoko).
+// Cek paralel per akun dengan cache singkat existing; ?refresh=1 = cek
+// segar. Kegagalan satu akun menjadi state akun itu, bukan error panel.
+router.get('/nexabot/premium-account/status', authenticateToken, requireAdmin, async (req: AuthRequest, res: Response) => {
+  try {
+    const pin = premiumAccountPin()
+    const base = (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
+    const accounts = await premiumAccessAccountViews(serverAccounts(), {
+      base,
+      pinnedId: pin.resolution.akun?.id ?? null,
+      segar: req.query.refresh === '1' || req.query.refresh === 'true',
+    })
+    res.json({
+      ok: true,
+      checked_at: new Date().toISOString(),
+      accounts,
+      premium_account: premiumAccountView(),
+    })
   } catch (error) {
     tolakInputAkun(res, error)
   }

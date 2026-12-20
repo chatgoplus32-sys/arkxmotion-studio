@@ -504,6 +504,38 @@ interface PremiumAccountView {
   tidak_ketemu: boolean
 }
 
+interface PremiumAccessAccountView {
+  id: string
+  label: string
+  legacy: boolean
+  pinned: boolean
+  state: 'aktif' | 'tidak-aktif' | 'ditolak' | 'tidak-dikenali' | 'gagal-jaringan'
+  balance: number | null
+  until: number | null
+  ringkas: string
+}
+
+const PREMIUM_STATE_LABEL: Record<PremiumAccessAccountView['state'], string> = {
+  aktif: 'Premium Credit aktif',
+  'tidak-aktif': 'Premium Credit tidak aktif',
+  ditolak: 'Cookie ditolak',
+  'tidak-dikenali': 'Status tidak terbaca',
+  'gagal-jaringan': 'Gagal cek',
+}
+
+function formatSaldoPremium(balance: number): string {
+  return balance.toLocaleString('id-ID', { maximumFractionDigits: 2 })
+}
+
+function formatUntilPremium(until: number): string {
+  return new Date(until).toLocaleString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 interface PoolCheckView {
   ok: boolean
   transient?: boolean
@@ -532,6 +564,9 @@ function NexabotAccountPoolSection({
   const [loading, setLoading] = useState(true)
   const [premiumAccount, setPremiumAccount] = useState<PremiumAccountView | null>(null)
   const [savingPremium, setSavingPremium] = useState(false)
+  const [premiumStatus, setPremiumStatus] = useState<PremiumAccessAccountView[] | null>(null)
+  const [premiumStatusLoading, setPremiumStatusLoading] = useState(false)
+  const [premiumStatusError, setPremiumStatusError] = useState<string | null>(null)
 
   const fetchAccounts = useCallback(async () => {
     if (!token) return
@@ -550,6 +585,33 @@ function NexabotAccountPoolSection({
   }, [token])
 
   useEffect(() => { fetchAccounts() }, [fetchAccounts, refreshSignal])
+
+  // Status Premium Credit per akun ber-cookie: dimuat terpisah supaya panel
+  // tidak menunggu cek upstream; kegagalannya tidak menggagalkan daftar akun.
+  const fetchPremiumStatus = useCallback(async (segar = false) => {
+    if (!token) return
+    setPremiumStatusLoading(true)
+    try {
+      const res = await fetch(
+        `/api/admin/nexabot/premium-account/status${segar ? '?refresh=1' : ''}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      )
+      const data = await res.json().catch(() => null)
+      if (res.ok && Array.isArray(data?.accounts)) {
+        setPremiumStatus(data.accounts)
+        setPremiumStatusError(null)
+        if (data.premium_account) setPremiumAccount(data.premium_account)
+      } else {
+        setPremiumStatusError(data?.error || 'Gagal memuat status Premium Credit per akun')
+      }
+    } catch {
+      setPremiumStatusError('Gagal memuat status Premium Credit per akun')
+    } finally {
+      setPremiumStatusLoading(false)
+    }
+  }, [token])
+
+  useEffect(() => { fetchPremiumStatus() }, [fetchPremiumStatus, refreshSignal])
 
   const handleAdd = async () => {
     if (!token || saving) return
@@ -663,6 +725,7 @@ function NexabotAccountPoolSection({
       if (res.ok) {
         setPremiumAccount(data.premium_account ?? null)
         setAccounts(Array.isArray(data.accounts) ? data.accounts : accounts)
+        fetchPremiumStatus()
         addToast(
           data.premium_account?.label
             ? `Akun Premium Credit: "${data.premium_account.label}"`
@@ -710,9 +773,15 @@ function NexabotAccountPoolSection({
             onChange={(e) => handlePremiumAccount(e.target.value)}
           >
             <option value="">Otomatis — label mengandung &quot;nuallakoko&quot;</option>
-            {accounts.filter((a) => a.has_cookie).map((a) => (
-              <option key={a.id} value={a.id}>{a.label}{a.legacy ? ' (akun utama)' : ''}</option>
-            ))}
+            {accounts.filter((a) => a.has_cookie).map((a) => {
+              const st = premiumStatus?.find((s) => s.id === a.id)
+              const saldo = st?.state === 'aktif' && st.balance != null
+                ? ` — ${formatSaldoPremium(st.balance)} Premium Credit aktif`
+                : ''
+              return (
+                <option key={a.id} value={a.id}>{a.label}{a.legacy ? ' (akun utama)' : ''}{saldo}</option>
+              )
+            })}
             <option value="off">Tanpa pin — pilih akun ber-Premium Credit aktif</option>
           </select>
           <div className="mt-1.5 text-[11px] text-muted-foreground">
@@ -723,6 +792,72 @@ function NexabotAccountPoolSection({
                 : premiumAccount?.source === 'tanpa-pin'
                   ? 'Tanpa pin: relay memilih akun cookie yang Premium Credit-nya terkonfirmasi aktif.'
                   : `Akun ter-pin "${premiumAccount?.diminta || 'nuallakoko'}" tidak ditemukan di pool — beri label akun bersaldo mengandung nama itu, atau pilih akun di atas.`}
+          </div>
+
+          <div className="mt-3 border-t border-amber-500/20 pt-2.5">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-medium">Status Premium Credit per akun</span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="ml-auto"
+                onClick={() => fetchPremiumStatus(true)}
+                disabled={premiumStatusLoading}
+              >
+                <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${premiumStatusLoading ? 'animate-spin' : ''}`} />
+                {premiumStatusLoading ? 'Mengecek…' : 'Refresh status'}
+              </Button>
+            </div>
+            {premiumStatus === null && premiumStatusLoading ? (
+              <div className="mt-2 text-[11px] text-muted-foreground">Mengecek Premium Credit tiap akun…</div>
+            ) : premiumStatusError && !premiumStatus ? (
+              <div className="mt-2 text-[11px] text-amber-300">{premiumStatusError}</div>
+            ) : premiumStatus && premiumStatus.length === 0 ? (
+              <div className="mt-2 text-[11px] text-muted-foreground">Belum ada akun server ber-cookie.</div>
+            ) : premiumStatus ? (
+              <ul className="mt-2 space-y-1.5">
+                {premiumStatus.map((st) => (
+                  <li
+                    key={st.id}
+                    className={`flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                      st.state === 'aktif'
+                        ? 'border-emerald-500/30 bg-emerald-500/10'
+                        : 'border-border bg-card/40'
+                    }`}
+                  >
+                    <span className="font-medium">{st.label}</span>
+                    {st.legacy && <span className="text-muted-foreground">(akun utama)</span>}
+                    {st.pinned && (
+                      <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-px text-[10px] text-amber-300">
+                        ter-pin
+                      </span>
+                    )}
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[10px] ${
+                        st.state === 'aktif'
+                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                          : st.state === 'ditolak' || st.state === 'tidak-aktif'
+                            ? 'border-red-500/30 bg-red-500/10 text-red-300'
+                            : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                      }`}
+                    >
+                      {st.state === 'aktif' && <CheckCircle className="h-3 w-3" />}
+                      {PREMIUM_STATE_LABEL[st.state]}
+                      {st.balance != null && ` · ${formatSaldoPremium(st.balance)} kredit`}
+                    </span>
+                    {st.until != null && (
+                      <span className="text-muted-foreground">aktif s.d. {formatUntilPremium(st.until)}</span>
+                    )}
+                    {st.state !== 'aktif' && st.ringkas && (
+                      <span className="text-muted-foreground">{st.ringkas}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {premiumStatusError && premiumStatus && (
+              <div className="mt-1.5 text-[11px] text-amber-300">{premiumStatusError} (menampilkan hasil cek terakhir)</div>
+            )}
           </div>
         </div>
 
