@@ -468,6 +468,21 @@ async function memberTurn(
   // saat agent membuat video/storyboard), sehingga pengguna mengira
   // agent berhenti dan mengirim pesan ulang.
   emit(runId, tag({ type: 'status', text: `${account.alias} sedang berpikir…`, at: Date.now() }))
+  // Heartbeat per-turn: provider bisa diam bermenit-menit saat agent
+  // menjalankan perintah/render di lingkungannya (tidak ada event masuk)
+  // — tanpa ini chat terlihat berhenti dan pengguna bertanya ulang.
+  // Hanya dikirim bila 15 detik terakhir tidak ada event apa pun yang
+  // diteruskan, supaya tidak menimpa narasi aktivitas provider.
+  const turnStartedAt = Date.now()
+  let lastForwardedAt = turnStartedAt
+  const heartbeat = setInterval(() => {
+    if (Date.now() - lastForwardedAt >= 15_000) {
+      const detik = Math.round((Date.now() - turnStartedAt) / 1000)
+      emit(runId, tag({ type: 'status', text: `${account.alias} sedang bekerja… (${detik} dtk)`, at: Date.now() }))
+    }
+  }, 5000)
+  if (typeof heartbeat.unref === 'function') heartbeat.unref()
+  try {
   for (let round = 0; round < 5; round++) {
     let sawApproval = false
     let lastDecision: 'approve' | 'reject' = 'reject'
@@ -519,7 +534,7 @@ async function memberTurn(
         continue
       }
       // `done` dari adapter menandai satu member, bukan akhir run — jangan diteruskan.
-      if (event.type !== 'done') emit(runId, tag(event))
+      if (event.type !== 'done') { lastForwardedAt = Date.now(); emit(runId, tag(event)) }
       if (event.type === 'text' && event.text) {
         text += event.text
         // Guard biaya: hentikan turn yang melewati sisa anggaran run.
@@ -528,12 +543,16 @@ async function memberTurn(
         }
       }
     }
-    if (!sawApproval) return text
+    if (!sawApproval) { emit(runId, tag({ type: 'member-done', at: Date.now() })); return text }
     // Generator provider berakhir setelah approval (tidak bisa resume
     // stream yang sama): ronde berikutnya mengirim prompt lanjutan baru.
     currentPrompt = `${prompt}\n[Lanjutkan setelah approval: ${lastDecision}]`
   }
+  emit(runId, tag({ type: 'member-done', at: Date.now() }))
   return text
+  } finally {
+    clearInterval(heartbeat)
+  }
 }
 
 export async function startGroupRun(
@@ -972,19 +991,6 @@ export async function startDirectRun(
   runOwners.set(runId, userId)
   const fullPrompt = withAttachments(prompt, attachments)
   setImmediate(async () => {
-    const startedAt = Date.now()
-    // Heartbeat: SSE chat tidak boleh diam bermenit-menit saat agent
-    // bekerja (render video dll) — UI menampilkan status + durasi berjalan
-    // dan koneksi tidak terputus oleh idle-timeout klien. Berhenti tepat
-    // sebelum event done.
-    const heartbeat = setInterval(() => {
-      const detik = Math.round((Date.now() - startedAt) / 1000)
-      emit(runId, {
-        type: 'status', accountId: account.id, alias: account.alias, provider: account.provider,
-        text: `${account.alias} masih bekerja… (${detik} dtk)`, at: Date.now(),
-      })
-    }, 20_000)
-    if (typeof heartbeat.unref === 'function') heartbeat.unref()
     try {
       await appendMaamMessage(userId, null, accountId, 'user', fullPrompt)
       const out = await denganBatasWaktu(
@@ -995,7 +1001,6 @@ export async function startDirectRun(
     } catch (e) {
       emit(runId, { type: 'error', text: e instanceof Error ? e.message.slice(0, 160) : 'Error', at: Date.now() })
     } finally {
-      clearInterval(heartbeat)
       emit(runId, { type: 'done', at: Date.now() })
     }
   })

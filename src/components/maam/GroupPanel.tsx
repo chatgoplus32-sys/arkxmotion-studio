@@ -134,6 +134,28 @@ function Avatar({ alias, provider, tone = 'agent', pulse = false }: { alias: str
   )
 }
 
+// Ingatan run grup yang sedang berjalan: setelah reload halaman saat
+// agent masih bekerja, indikator hidup lagi dan stream disambung ulang.
+const GROUP_ACTIVE_RUN_KEY = 'arkx-maam-group-active-run'
+interface GroupActiveRun { runId: string; groupId: number; startedAt: number }
+function loadGroupActiveRun(): GroupActiveRun | null {
+  try {
+    const raw = localStorage.getItem(GROUP_ACTIVE_RUN_KEY)
+    if (!raw) return null
+    const p = JSON.parse(raw) as GroupActiveRun
+    return p?.runId && p?.groupId ? p : null
+  } catch { return null }
+}
+function saveGroupActiveRun(run: GroupActiveRun) {
+  try { localStorage.setItem(GROUP_ACTIVE_RUN_KEY, JSON.stringify(run)) } catch { /* abaikan */ }
+}
+function clearGroupActiveRun(runId?: string) {
+  try {
+    const cur = loadGroupActiveRun()
+    if (!cur || !runId || cur.runId === runId) localStorage.removeItem(GROUP_ACTIVE_RUN_KEY)
+  } catch { /* abaikan */ }
+}
+
 export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const addToast = useToastStore((s) => s.addToast)
   const [groups, setGroups] = useState<MaamGroup[]>([])
@@ -378,14 +400,65 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     }
   })
 
-  // Riwayat grup dimuat dari server setiap kali grup dipilih.
+  // Riwayat grup dimuat dari server setiap kali grup dipilih. Bila ada
+  // ingatan run grup yang masih berjalan, sambungkan ulang stream-nya:
+  // replay event server memunculkan lagi status/typing tiap agent, dan
+  // riwayat dimuat ulang begitu run selesai.
   useEffect(() => {
     if (!groupId) { setMessages([]); setTypingIds([]); return }
     let alive = true
-    listMaamGroupMessages(Number(groupId))
+    let stoppedByCleanup = false
+    const controller = new AbortController()
+    const gid = Number(groupId)
+    listMaamGroupMessages(gid)
       .then((msgs) => { if (alive) setMessages(toChatMsgs(msgs)) })
       .catch(() => { /* riwayat gagal dimuat — percakapan live tetap jalan */ })
-    return () => { alive = false }
+    const mem = loadGroupActiveRun()
+    if (mem && mem.groupId === gid) {
+      abortRef.current = controller
+      setBusy(true)
+      streamMaamRun(mem.runId, (e) => {
+        if (!alive || stoppedByCleanup) return
+        const accId = e.accountId
+        if (e.type === 'status' && accId !== undefined) {
+          setTypingIds((prev) => (prev.includes(accId) ? prev : [...prev, accId]))
+          if (e.text) setStatusByAccount((prev) => ({ ...prev, [accId]: e.text! }))
+        }
+        if ((e.type === 'member-done' || e.type === 'error') && accId !== undefined) {
+          setTypingIds((prev) => prev.filter((x) => x !== accId))
+          setStatusByAccount((prev) => {
+            const next = { ...prev }
+            delete next[accId]
+            return next
+          })
+        }
+        if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId: mem.runId, approvalId: e.approvalId, text: e.text })
+      }, { signal: controller.signal })
+        .then(async () => {
+          if (stoppedByCleanup) return
+          clearGroupActiveRun(mem.runId)
+          try {
+            const hist = await listMaamGroupMessages(gid)
+            if (!stoppedByCleanup && hist.length > 0) setMessages(toChatMsgs(hist))
+          } catch { /* tampilkan versi live apa adanya */ }
+        })
+        .catch(() => {
+          if (!stoppedByCleanup) clearGroupActiveRun(mem.runId)
+        })
+        .finally(() => {
+          if (stoppedByCleanup) return
+          abortRef.current = null
+          setPendingApproval(null)
+          setTypingIds([])
+          setStatusByAccount({})
+          setBusy(false)
+        })
+    }
+    return () => {
+      alive = false
+      stoppedByCleanup = true
+      controller.abort()
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupId])
 
@@ -470,6 +543,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     const targetMembers = targetAccountId !== undefined
       ? [targetAccountId]
       : memberAccounts.map((a) => a.id)
+    let sentRunId: string | null = null
     setBusy(true)
     setTypingIds(targetMembers)
     setStatusByAccount({})
@@ -483,6 +557,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         gid, fullPrompt, effWorkflow, hops,
         attachmentIds, targetAccountId, snapshot?.taskId,
       )
+      sentRunId = runId
+      saveGroupActiveRun({ runId, groupId: gid, startedAt: Date.now() })
       const controller = new AbortController()
       abortRef.current = controller
       await streamMaamRun(runId, (e) => {
@@ -501,13 +577,29 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           setTypingIds((prev) => (prev.includes(accId) ? prev : [...prev, accId]))
           if (e.text) setStatusByAccount((prev) => ({ ...prev, [accId]: e.text! }))
         }
-        if ((e.type === 'text' || e.type === 'error') && accId !== undefined) {
+        // Teks pertama BUKAN tanda agent selesai — agent bisa lanjut
+        // menjalankan perintah/render bermenit-menit sesudahnya tanpa
+        // event apa pun. Indikator bekerja hanya dilepas pada error atau
+        // sinyal member-done eksplisit dari server.
+        if (e.type === 'member-done' && accId !== undefined) {
           setTypingIds((prev) => prev.filter((x) => x !== accId))
           setStatusByAccount((prev) => {
             const next = { ...prev }
             delete next[accId]
             return next
           })
+        }
+        if (e.type === 'error' && accId !== undefined) {
+          setTypingIds((prev) => prev.filter((x) => x !== accId))
+          setStatusByAccount((prev) => {
+            const next = { ...prev }
+            delete next[accId]
+            return next
+          })
+        }
+        if (e.type === 'text' && accId !== undefined) {
+          setTypingIds((prev) => (prev.includes(accId) ? prev : [...prev, accId]))
+          setStatusByAccount((prev) => (prev[accId] ? prev : { ...prev, [accId]: `${e.alias || 'Agen'} sedang bekerja…` }))
         }
         if (e.type === 'text' && e.text) {
           const streamId = String(accId ?? 'x')
@@ -554,6 +646,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       }])
     }
     abortRef.current = null
+    if (sentRunId) clearGroupActiveRun(sentRunId)
     setPendingApproval(null)
     setTypingIds([])
     setStatusByAccount({})
