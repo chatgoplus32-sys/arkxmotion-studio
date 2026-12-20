@@ -1090,7 +1090,7 @@ router.post('/accounts/:id/vpn-test', async (req: AuthRequest, res: Response) =>
       return res.json({ mode: 'proxy', ok: false, latencyMs: 0, error: e instanceof Error ? e.message.slice(0, 160) : 'Gagal' })
     }
     if (!resolved) return res.json({ mode: 'direct', ok: true, latencyMs: 0, note: 'Akun ini belum memakai VPN/proxy' })
-    res.json({ mode: 'proxy', ...(await testMaamProxyNode(resolved.url)) })
+    res.json({ mode: 'proxy', ...(await testMaamProxyNode(resolved.url, { allowLocalTunnel: !!resolved.viaVpn })) })
   } catch (e) { fail(res, e) }
 })
 

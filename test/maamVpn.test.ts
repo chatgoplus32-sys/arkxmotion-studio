@@ -21,7 +21,8 @@ const db = (await import('../server/db.js')).default
 const { ensureMaamTables } = await import('../server/lib/maamDb.js')
 const { createMaamAccount } = await import('../server/lib/maamAccounts.js')
 const { parseWireguardConf, buildSingboxConfig, saveVpnProfile, listVpnProfiles, connectVpnProfile, disconnectVpnProfile, deleteVpnProfile } = await import('../server/lib/maamVpn.js')
-const { resolveMaamProxy } = await import('../server/lib/maamProxy.js')
+const { resolveMaamProxy, dispatcherForAccount, testMaamProxyNode } = await import('../server/lib/maamProxy.js')
+const { getMaamAccountRow } = await import('../server/lib/maamAccounts.js')
 
 ensureMaamTables()
 db.prepare('INSERT OR IGNORE INTO users (id, email, password, name) VALUES (?, ?, ?, ?)')
@@ -152,6 +153,15 @@ setTimeout(() => process.exit(0), 30000)
     db.prepare('UPDATE maam_accounts SET vpn_profile_id = ? WHERE id = ?').run(p.id, acc.id)
     const resolved = await resolveMaamProxy(1, acc.id)
     assert.equal(resolved?.url, `http://127.0.0.1:${conn.socksPort}`)
+    assert.equal(resolved?.viaVpn, true)
+    // Akun VPN-saja: dispatcher chat harus ada (bukan direct diam-diam).
+    assert.ok(await dispatcherForAccount(getMaamAccountRow(1, acc.id)))
+    // Uji tunnel lokal diizinkan hanya dengan bukti viaVpn; tanpa itu tetap
+    // diblokir sebagai alamat proxy lokal.
+    const ujiTunnel = await testMaamProxyNode(resolved!.url, { allowLocalTunnel: true })
+    assert.doesNotMatch(ujiTunnel.error || '', /tidak diizinkan/i)
+    const ujiTanpaBukti = await testMaamProxyNode(resolved!.url)
+    assert.match(ujiTanpaBukti.error || '', /tidak diizinkan/i)
 
     const disc = await disconnectVpnProfile(1, p.id)
     assert.equal(disc.status, 'disconnected')

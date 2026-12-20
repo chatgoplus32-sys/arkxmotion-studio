@@ -125,7 +125,7 @@ type ProxyRow = { id: number; url: string; fail_count: number; cooldown_until: n
 export async function resolveMaamProxy(
   userId: number,
   accountId: number,
-): Promise<{ url: string; dispatcher?: ProxyAgent } | null> {
+): Promise<{ url: string; dispatcher?: ProxyAgent; viaVpn?: boolean } | null> {
   const account = getMaamAccountRow(userId, accountId)
   // VPN WireGuard (tab VPN) diutamakan: HTTP inbound lokal dari tunnel.
   // Bila profil terputus, JANGAN fallback diam-diam ke direct/proxy lain —
@@ -134,7 +134,7 @@ export async function resolveMaamProxy(
     const port = vpnLocalPort(account.vpn_profile_id, userId)
     if (!port) throw new Error('VPN akun terputus — sambungkan dulu di tab VPN Multi-Agent')
     const localUrl = `http://127.0.0.1:${port}`
-    return { url: localUrl, dispatcher: new ProxyAgent(localUrl) }
+    return { url: localUrl, dispatcher: new ProxyAgent(localUrl), viaVpn: true }
   }
   if (account.proxy_url) {
     validateMaamProxyUrl(account.proxy_url)
@@ -158,7 +158,9 @@ export async function resolveMaamProxy(
 
 /** Dispatcher proxy untuk panggilan keluar sebuah akun; tanpa proxy -> undefined (direct). */
 export async function dispatcherForAccount(account: MaamAccount): Promise<ProxyAgent | undefined> {
-  if (!account.proxy_url && !account.proxy_pool_id) return undefined
+  // Akun VPN-saja (tanpa proxy_url/pool) tetap harus lewat tunnel — tanpa
+  // vpn_profile_id di cek ini, chat diam-diam keluar direct.
+  if (!account.proxy_url && !account.proxy_pool_id && !account.vpn_profile_id) return undefined
   const resolved = await resolveMaamProxy(account.user_id, account.id)
   return resolved?.dispatcher
 }
@@ -179,7 +181,7 @@ export async function negaraDariIp(ip: string, fetchFn: typeof fetch = fetch): P
   }
 }
 
-export async function testMaamProxyNode(raw: string): Promise<{
+export async function testMaamProxyNode(raw: string, opts?: { allowLocalTunnel?: boolean }): Promise<{
   ok: boolean
   exitIp?: string
   country?: string
@@ -189,7 +191,11 @@ export async function testMaamProxyNode(raw: string): Promise<{
 }> {
   const started = Date.now()
   try {
-    validateMaamProxyUrl(raw)
+    // Tunnel VPN internal memang 127.0.0.1:<port> — hanya boleh bila pemanggil
+    // membuktikan URL ini berasal dari resolveMaamProxy viaVpn, dan host-nya
+    // persis loopback itu. Proxy isian user tetap diblokir alamat lokal.
+    const parsed = parseMaamProxyUrl(raw)
+    if (!(opts?.allowLocalTunnel && parsed.host === '127.0.0.1')) validateMaamProxyUrl(raw)
     const agent = new ProxyAgent(raw)
     const res = await fetch('https://api.ipify.org?format=json', { dispatcher: agent as any } as RequestInit)
     const data = await res.json().catch(() => ({})) as any
