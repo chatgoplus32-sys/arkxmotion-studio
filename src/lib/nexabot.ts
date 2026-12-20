@@ -1402,6 +1402,51 @@ export function parseNexabotThrottleSeconds(errText: string): number | null {
   return null
 }
 
+/**
+ * Kegagalan job premium-web di tahap menyiapkan akun upstream: upstream
+ * menjawab "Generation failed. Your Premium Credit has been refunded"
+ * dalam hitungan detik sesudah submit diterima — terbukti sesaat dari
+ * backend (job yang sama persis berhasil beberapa menit kemudian, kasus
+ * nyata 20 Des 2026: seedance25flash t2v + happywan45 r2v tiga kali
+ * beruntun di akun yang sama). Job gagal seperti ini PASTI sudah
+ * dibatalkan upstream dan kredit Premium Credit-nya direfund, jadi submit
+ * ulang tidak menggandakan biaya; saldo member juga sudah dikembalikan
+ * relay lewat refundTiketJobGagal saat polling melihat status failed.
+ * Pesan spesifik lain (moderasi, media tidak valid, dsb.) TIDAK boleh
+ * diulang otomatis — tidak akan berubah hasilnya.
+ */
+export function nexabotPremiumWebTransientFailure(message: string | null | undefined): boolean {
+  const m = String(message || '')
+  return /generation failed\.\s*your premium credit has been refunded/i.test(m)
+}
+
+/** Jalan ulang `fn` bila gagal dengan kegagalan premium-web sesaat di atas (maks 3x submit, jeda 30 dtk). */
+export async function runWithNexabotPremiumRetry<T>(
+  fn: () => Promise<T>,
+  hooks?: {
+    onRetry?: (info: { attempt: number; delayMs: number; message: string }) => void
+    sleep?: (ms: number) => Promise<void>
+    maxAttempts?: number
+  }
+): Promise<T> {
+  const maxAttempts = Math.max(1, Math.min(3, hooks?.maxAttempts ?? 3))
+  const tunggu = hooks?.sleep ?? sleep
+  let terakhir: unknown = null
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn()
+    } catch (e: any) {
+      terakhir = e
+      const pesan = String(e?.message || '')
+      if (attempt >= maxAttempts || !nexabotPremiumWebTransientFailure(pesan)) throw e
+      const delayMs = 30_000
+      hooks?.onRetry?.({ attempt, delayMs, message: pesan })
+      await tunggu(delayMs)
+    }
+  }
+  throw terakhir
+}
+
 /** Error throttle dengan info tunggu — dipakai submit untuk retry terjadwal. */
 export class NexabotThrottleError extends Error {
   readonly waitSeconds: number

@@ -126,9 +126,11 @@ export function parsePremiumAccess(
   let until: number | undefined
   let flagAktif: boolean | undefined
   for (const o of kandidat) {
-    balance ??= angka(o.balance ?? o.premium_balance ?? o.premium_credit_balance ?? o.credits ?? o.credit)
-    until ??= waktuMs(o.until ?? o.expires_at ?? o.expiry ?? o.premium_until ?? o.active_until)
-    const flag = o.active ?? o.premium_active ?? o.is_active
+    // Bentuk live upstream: access.premiumBalance / premiumUntil / premiumActive
+    // (camelCase) — bukan balance/until snake_case seperti asumsi awal.
+    balance ??= angka(o.balance ?? o.premiumBalance ?? o.premium_balance ?? o.premium_credit_balance ?? o.credits ?? o.credit)
+    until ??= waktuMs(o.until ?? o.premiumUntil ?? o.expires_at ?? o.expiry ?? o.premium_until ?? o.active_until)
+    const flag = o.premiumActive ?? o.active ?? o.premium_active ?? o.is_active
     if (typeof flag === 'boolean') flagAktif ??= flag
   }
   const untilOut = until ?? null

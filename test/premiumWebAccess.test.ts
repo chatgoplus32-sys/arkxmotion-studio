@@ -250,6 +250,30 @@ test('status per akun admin: paralel, gagal satu akun tidak menggagalkan lain, t
   lupakanCacheAksesPremium()
 })
 
+test('parse akses bentuk LIVE upstream: premiumBalance/premiumUntil/premiumActive camelCase', () => {
+  // Respons live 20 Des 2026 dari /api/premium/access (akun utama):
+  const live = {
+    ok: true,
+    access: {
+      allowed: true, premiumActive: true, premiumBalance: 8.45, premiumUntil: 1797930428184,
+      minCost: 0.5,
+      models: [{ id: 'seedance25flash', label: 'Seedance 2.5 Flash · 30s 480p', minCost: 1.5, fixedCost: 1.5 }],
+    },
+    active: 0, unlimitedParallel: true,
+  }
+  const aktif = parsePremiumAccess(live, { now: 1797740000000 })
+  assert.equal(aktif.state, 'aktif')
+  assert.equal(aktif.balance, 8.45)
+  assert.equal(aktif.until, 1797930428184)
+
+  const mati = parsePremiumAccess(
+    { ok: true, access: { allowed: false, premiumActive: false, premiumBalance: 0, premiumUntil: null, minCost: 0.5 }, active: 0 },
+    { now: 1797740000000 },
+  )
+  assert.equal(mati.state, 'tidak-aktif')
+  assert.equal(mati.balance, 0)
+})
+
 test('status per akun admin: bentuk tak dikenal tampil apa adanya, saldo tidak dikarang', async () => {
   lupakanCacheAksesPremium()
   const views = await premiumAccessAccountViews(

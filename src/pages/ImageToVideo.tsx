@@ -3409,7 +3409,13 @@ export default function ImageToVideoPage() {
 
                 let jobId = ''
                 const isVeo = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
-                const submit = isPremiumWebModel
+                // Retry untuk kegagalan prepare-account sesaat premium-web
+                // (job gagal <±15 dtk dengan refund Premium Credit upstream):
+                // submit → poll → gagal → submit ulang otomatis dengan tiket
+                // saldo yang sama (relay sudah merefund usage yang gagal).
+                const { runWithNexabotPremiumRetry } = await import('@/lib/nexabot')
+                const jalankanSatuJobPremiumWeb = async () => {
+                const submitSatu = isPremiumWebModel
                   ? await submitNexabotPremiumWeb({
                       model: premiumWebUpstream,
                       mode: premiumWebMode as 't2v' | 'i2v' | 'r2v' | 'motion',
@@ -3506,8 +3512,8 @@ export default function ImageToVideoPage() {
                     setStatus((s) => ({ ...s, text: `Server gambar sibuk — menunggu ${waitSeconds}s (otomatis)...`, pct: 10 }))
                   },
                 })
-                if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'ARKX Nxbot submit gagal')
-                jobId = submit.jobId
+                if (!submitSatu.ok || !submitSatu.jobId) throw new Error(submitSatu.error || 'ARKX Nxbot submit gagal')
+                jobId = submitSatu.jobId
                 addLog(`✅ Task created ✓ id=${jobId.slice(0, 20)}...`, 'success', 'nexabot')
                 setStatus((s) => ({ ...s, text: 'Memproses di ARKX Nxbot...', pct: 30 }))
 
@@ -3572,6 +3578,16 @@ export default function ImageToVideoPage() {
                 setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
                 addLog(`[3/3] ✅ Selesai ✓ ${finalUrl.slice(0, 60)}...`, 'success', 'nexabot')
                 return finalUrl
+                }
+                const percobaanJob = isPremiumWebModel
+                  ? () => runWithNexabotPremiumRetry(jalankanSatuJobPremiumWeb, {
+                      onRetry: ({ attempt, message }) => {
+                        addLog(`⏳ Premium Generator gagal sesaat di upstream (${message}) — saldo sudah direfund otomatis, submit ulang otomatis (percobaan ${attempt + 1})...`, 'warn', 'nexabot')
+                        setStatus((s) => ({ ...s, text: 'Mengulang generate premium...', pct: 15 }))
+                      },
+                    })
+                  : jalankanSatuJobPremiumWeb
+                return await percobaanJob()
               },
               {
                 // NexaVids/HappyWAN hanya API key — jangan mulai dari sesi

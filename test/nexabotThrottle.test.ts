@@ -9,6 +9,8 @@ import {
   NexabotThrottleError,
   parseNexabotThrottleSeconds,
   runWithNexabotThrottleRetry,
+  nexabotPremiumWebTransientFailure,
+  runWithNexabotPremiumRetry,
 } from '../src/lib/nexabot.js'
 
 afterEach(() => {
@@ -76,4 +78,35 @@ test('runWithNexabotThrottleRetry: menyerah bila total menunggu melebihi batas',
     /masih dibatasi upstream/,
   )
   assert.equal(calls, 1)
+})
+
+test('retry premium-web: kegagalan refund generik sesaat diulang, lainnya tidak', async () => {
+  assert.equal(nexabotPremiumWebTransientFailure('ARKX Nxbot job gagal: Generation failed. Your Premium Credit has been refunded — please try again.'), true)
+  assert.equal(nexabotPremiumWebTransientFailure('ARKX Nxbot job gagal: konten ditolak moderasi'), false)
+  assert.equal(nexabotPremiumWebTransientFailure(null), false)
+
+  const waits: number[] = []
+  let calls = 0
+  const result = await runWithNexabotPremiumRetry(
+    async () => {
+      calls++
+      if (calls < 3) throw new Error('ARKX Nxbot job gagal: Generation failed. Your Premium Credit has been refunded — please try again.')
+      return 'berhasil'
+    },
+    { sleep: async (ms) => { waits.push(ms) } },
+  )
+  assert.equal(result, 'berhasil')
+  assert.equal(calls, 3)
+  assert.deepEqual(waits, [30_000, 30_000])
+
+  // Error non-transien langsung dilempar tanpa retry.
+  let calls2 = 0
+  await assert.rejects(
+    runWithNexabotPremiumRetry(
+      async () => { calls2++; throw new Error('ARKX Nxbot job gagal: prompt ditolak') },
+      { sleep: async () => {} },
+    ),
+    /prompt ditolak/,
+  )
+  assert.equal(calls2, 1)
 })
