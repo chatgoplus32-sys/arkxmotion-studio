@@ -1602,8 +1602,9 @@ export default function ImageToVideoPage() {
     addLog(`🚀 Mulai generate video`, 'info', provider)
     addLog(`   Provider: ${PROVIDER_CONFIGS[provider].name}`, 'debug', provider)
     addLog(`   Model: ${currentModel?.label || model}`, 'debug', provider)
+    const resolusiLog = String(currentQuality?.resolution || '720')
     addLog(provider === 'nexabot'
-      ? `   Rasio: ${ratio} | Resolusi: ${currentQuality?.resolution || '720'}p`
+      ? `   Rasio: ${ratio} | Resolusi: ${resolusiLog.endsWith('p') ? resolusiLog : `${resolusiLog}p`}`
       : `   Rasio: ${ratio} | Durasi: ${currentQuality?.duration || 5}s`, 'debug', provider)
     addLog(`   Prompt: "${prompt.trim().slice(0, 80)}${prompt.trim().length > 80 ? '...' : ''}"`, 'debug', provider)
 
@@ -3154,7 +3155,11 @@ export default function ImageToVideoPage() {
             // runNexabotJobWithSessionFallback() di bawah.
             const sessionMode = !!keyInfo?.cookies
             if (viaMaster) {
-              addLog('🏦 Memakai kunci ARKX Nxbot milik server — akses member terverifikasi, tanpa API key pribadi', 'info', 'nexabot')
+              // Model premium jalur web memakai sesi cookie akun server
+              // (ter-pin akun Premium Credit), bukan kunci/API key server.
+              addLog(isPremiumWebModelName(String(currentModel?.apiModel || ''))
+                ? '🏦 Memakai sesi cookie akun Premium Credit milik server — akses member terverifikasi, tanpa API key pribadi'
+                : '🏦 Memakai kunci ARKX Nxbot milik server — akses member terverifikasi, tanpa API key pribadi', 'info', 'nexabot')
             } else {
               addLog(sessionMode
                 ? `🍪 Trying session key: ${keyInfo?.name || keyInfo?.id} (Unlimited) → /api/v1/generate`
@@ -3206,9 +3211,13 @@ export default function ImageToVideoPage() {
               : apiModel
             const nvMode = isNexavidsModel ? (apiModel as string).slice('nexavids_'.length) : apiModel
             const hwMode = isHappywanModel ? (apiModel as string).slice('happywan_'.length) : apiModel
-            const nbDuration = apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v' || isNexavidsModel || isHappywanModel || isPremiumWebModel
-              ? (Number(currentQuality?.duration) > 0 ? Number(currentQuality.duration) : isNexavidsModel || isHappywanModel ? 10 : 15)
-              : undefined
+            // Kling Motion Control: durasi mengikuti video gerakan (3-15 dtk),
+            // quality-nya duration 0 — jangan diisi 15 seolah durasi tetap.
+            const nbDuration = isPremiumWebModel && premiumWebMode === 'motion'
+              ? undefined
+              : apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v' || isNexavidsModel || isHappywanModel || isPremiumWebModel
+                ? (Number(currentQuality?.duration) > 0 ? Number(currentQuality.duration) : isNexavidsModel || isHappywanModel ? 10 : 15)
+                : undefined
 
             // Media input (base64 data URI) sesuai aturan tiap mode:
             //  • sfv: 1 gambar start frame · i2v: 1-3 gambar ingredient
@@ -3389,7 +3398,7 @@ export default function ImageToVideoPage() {
             // lengkap dengan notifikasi toast + log.
             return await runNexabotJobWithSessionFallback<string>(
               async (auth, via) => {
-                addLog(`[2/3] 🚀 Submitting to ARKX Nxbot ${apiModel}${nbDuration ? ` · ${nbDuration} detik` : ''} via ${via}...`, 'info', 'nexabot')
+                addLog(`[2/3] 🚀 Submitting to ARKX Nxbot ${apiModel}${nbDuration ? ` · ${nbDuration} detik` : isPremiumWebModel && premiumWebMode === 'motion' ? ' · durasi mengikuti video gerakan (3–15 detik)' : ''} via ${via}...`, 'info', 'nexabot')
                 setStatus((s) => ({ ...s, text: `Submit ARKX Nxbot ${apiModel}...`, pct: 15 }))
 
                 let jobId = ''

@@ -19,6 +19,10 @@ import {
   memberMayUseMasterCookie,
   parseCookieInput,
 } from './nexabotMasterCookie.js'
+import {
+  resolvePremiumPin,
+  type PremiumPinResolution,
+} from './nexabotPremiumWebAccess.js'
 
 /**
  * Pool akun ARKX Nxbot milik operator.
@@ -44,6 +48,14 @@ import {
  */
 
 export const ACCOUNTS_SETTING = 'nexabot_master_accounts'
+
+/**
+ * Pin akun Premium Credit: akun server yang cookie-nya dipakai generate
+ * premium jalur web. Nilai = id akun pool, label akun, atau "off" (tanpa
+ * pin). Kosong = cari label "nuallakoko". Env NEXABOT_PREMIUM_ACCOUNT
+ * mengalahkan setting ini.
+ */
+export const PREMIUM_ACCOUNT_SETTING = 'nexabot_premium_account'
 
 /** Batas wajar: lebih dari ini berarti ada yang salah, bukan kebutuhan nyata. */
 const MAKS_AKUN = 20
@@ -220,6 +232,55 @@ export function accountSummaries(): AccountSummary[] {
     has_cookie: !!a.cookie,
     legacy: a.legacy,
   }))
+}
+
+export interface PremiumAccountPinView {
+  /** Nilai setting admin tersimpan (id/label/"off"), null = otomatis. */
+  setting: string | null
+  /** Nilai env NEXABOT_PREMIUM_ACCOUNT bila terpasang (mengalahkan setting). */
+  env: string | null
+  /** Hasil resolusi terhadap pool saat ini. */
+  resolution: PremiumPinResolution<ServerAccount>
+}
+
+/** Pin akun Premium Credit yang berlaku sekarang (env > setting > label nuallakoko). */
+export function premiumAccountPin(): PremiumAccountPinView {
+  const setting = readSetting(PREMIUM_ACCOUNT_SETTING)
+  const env = (process.env.NEXABOT_PREMIUM_ACCOUNT || '').trim() || null
+  return {
+    setting,
+    env,
+    resolution: resolvePremiumPin(serverAccounts(), { setting, env }),
+  }
+}
+
+/**
+ * Simpan pin akun Premium Credit. `null`/kosong = kembali otomatis
+ * (label nuallakoko); "off" = tanpa pin. Nilai selain itu harus menunjuk
+ * akun pool yang ada (id atau label) — salah ketik ditolak di sini, bukan
+ * saat member generate.
+ */
+export function setPremiumAccountPin(value: string | null): PremiumAccountPinView {
+  const nilai = String(value ?? '').trim().slice(0, 80)
+  if (!nilai) {
+    try {
+      db.prepare('DELETE FROM app_settings WHERE key = ?').run(PREMIUM_ACCOUNT_SETTING)
+    } catch { /* setting opsional */ }
+    return premiumAccountPin()
+  }
+  if (!/^(off|none|-)$/i.test(nilai)) {
+    const hasil = resolvePremiumPin(serverAccounts(), { setting: nilai })
+    if (!hasil.akun) {
+      throw new AccountInputError(
+        `Akun "${nilai}" tidak ditemukan di pool akun server. Pilih akun yang ada, atau kosongkan untuk otomatis (label nuallakoko).`,
+      )
+    }
+    // Simpan id-nya supaya ganti label akun tidak memutus pin.
+    writeSetting(PREMIUM_ACCOUNT_SETTING, hasil.akun.id)
+    return premiumAccountPin()
+  }
+  writeSetting(PREMIUM_ACCOUNT_SETTING, 'off')
+  return premiumAccountPin()
 }
 
 /** Apakah nilai dari klien sebenarnya kredensial server (kunci atau cookie). */

@@ -35,11 +35,19 @@ import {
   type NexabotSubmitSlot,
 } from '../../shared/nexabotProxy.js'
 import {
+  premiumAccountPin,
   serverAccounts,
   serverCredentialEligibility,
   serverSecrets,
   type ServerAccount,
 } from '../lib/nexabotAccounts.js'
+import {
+  cekAksesPremiumAkun,
+  lupakanCacheAksesPremium,
+  pilihKandidatPremium,
+  type PremiumAccessStatus,
+  type PremiumAccountCandidate,
+} from '../lib/nexabotPremiumWebAccess.js'
 import {
   consumeChargeTicket,
   isAdminUser,
@@ -131,6 +139,12 @@ async function relayUpstream(
      * jalur mana yang sebenarnya menolak.
      */
     ringkasPercobaanGagal?: boolean
+    /**
+     * Catatan tambahan yang ditempel ke pesan error JSON upstream (mis. label
+     * akun server yang dipakai saat Premium Credit ditolak). Menerima akun
+     * yang benar-benar dipakai percobaan terakhir.
+     */
+    tambahanPesanError?: (status: number, text: string, accountId?: string) => string | null
     /** Akun pool yang dipakai; job yang lahir dicatat milik akun ini. */
     accountId?: string
     /**
@@ -329,6 +343,24 @@ async function relayUpstream(
             attempts: catatanPercobaan,
           })
         : null
+    // Catatan rute (mis. label akun premium) ditempel ke error JSON upstream
+    // supaya admin tahu akun mana yang menolak, tanpa mengubah statusnya.
+    let bodyUpstream = ringkasanGagal ?? text
+    if (!ditolakKredensialServer && response.status >= 400 && opts.tambahanPesanError) {
+      const catatan = opts.tambahanPesanError(response.status, text, akunTerpakai)
+      if (catatan) {
+        try {
+          const parsed = JSON.parse(bodyUpstream)
+          if (parsed && typeof parsed === 'object') {
+            const pesan = String(parsed.error || parsed.message || '')
+            if (pesan && !pesan.includes(catatan)) {
+              parsed.error = `${pesan} (${catatan})`
+              bodyUpstream = JSON.stringify(parsed)
+            }
+          }
+        } catch { /* body bukan JSON: teruskan apa adanya */ }
+      }
+    }
     res.end(ditolakKredensialServer
       ? JSON.stringify({
           ok: false,
@@ -339,7 +371,7 @@ async function relayUpstream(
               ? 'Saldo yang terpotong dikembalikan otomatis — hubungi admin.'
               : 'Coba lagi nanti; bila berulang, hubungi admin.'),
         })
-      : ringkasanGagal ?? text)
+      : bodyUpstream)
     // Dikembalikan supaya rute yang mengonsumsi kuota bisa mencatat biaya
     // upstream-nya tanpa membaca body untuk kedua kalinya.
     return { status: response.status, text: ringkasanGagal ?? text, credential }
@@ -480,9 +512,13 @@ interface ResolvedUpstreamAuth {
     credential: ResolvedCredential
     /** Akun pemilik kredensial cadangan, untuk afinitas job. */
     accountId?: string
+    /** Label akun cadangan (untuk log; bukan rahasia). */
+    labelAkun?: string
   }
   /** Akun pool yang dipakai (untuk mengingat akun asal sebuah job). */
   accountId?: string
+  /** Label akun pool terpilih (untuk log/diagnostik; bukan rahasia). */
+  labelAkun?: string
   /** true = semua akun server sedang dipakai; route menjawab 429 antrean. */
   antrean?: boolean
   /**
@@ -585,6 +621,7 @@ function authDariAkun(
       headers: headersUntuk(utama),
       credential: utama,
       accountId: akun.id,
+      labelAkun: akun.label,
       cadangan: cadanganKunciPool(utama.secret),
     }
   }
@@ -602,7 +639,7 @@ function authDariAkun(
   // "Jeda mode unlimited"). Cari akun cookie lain yang lane-nya bebas, supaya
   // generate bisa pindah ke akun Unlimited kedua tanpa menunggu jeda akun pertama.
   let cadanganAkun: ResolvedUpstreamAuth['cadangan'] = lain
-    ? { headers: headersUntuk(lain), credential: lain, accountId: akun.id }
+    ? { headers: headersUntuk(lain), credential: lain, accountId: akun.id, labelAkun: akun.label }
     : undefined
   if (!opts?.kunciSaja && utama.kind === 'cookie') {
     for (const calon of serverAccounts()) {
@@ -616,6 +653,7 @@ function authDariAkun(
         headers: headersUntuk(kredensialCalon),
         credential: kredensialCalon,
         accountId: calon.id,
+        labelAkun: calon.label,
       }
       break
     }
@@ -624,6 +662,7 @@ function authDariAkun(
     headers: headersUntuk(utama),
     credential: utama,
     accountId: akun.id,
+    labelAkun: akun.label,
     cadangan: cadanganAkun,
   }
 }
@@ -2915,6 +2954,190 @@ function premiumWebAuth(req: Request, opts: { membuatJob?: boolean; bacaSaja?: b
   return resolveUpstreamAuth(req, { ...opts, cookieSaja: true })
 }
 
+interface HasilAuthPremiumWeb {
+  auth?: ResolvedUpstreamAuth
+  status?: number
+  error?: string
+  queued?: boolean
+  /** Label akun server terpilih (log + pesan error; bukan rahasia). */
+  labelAkun?: string
+}
+
+/** Kandidat cek akses satu akun cookie server. */
+async function kandidatPremiumWeb(
+  akun: ServerAccount,
+  accountIdReservasiSendiri?: string,
+): Promise<PremiumAccountCandidate<ServerAccount>> {
+  const cookie = akun.cookie as string
+  const akses = await cekAksesPremiumAkun(
+    { id: akun.id, label: akun.label, cookie },
+    { base: NEXABOT_BASE, headers: sessionHeaders(cookie) },
+  )
+  const kredensial = kredensialAkun(akun, { cookieSaja: true })
+  const sibuk = kredensial ? nexabotLaneBusy(nexabotSubmitLaneKey(kredensial)).busy : true
+  return {
+    akun,
+    akses,
+    laneBebas: !sibuk && (!laneDireservasi(akun.id) || akun.id === accountIdReservasiSendiri),
+    cookieDitolak: cookieSedangDitolak(akun.id, cookie),
+  }
+}
+
+function ringkasAksesPremium(akses: PremiumAccessStatus): string {
+  return `${akses.state} (${akses.ringkas})`
+}
+
+/**
+ * Auth submit premium-web dengan pin akun Premium Credit + cek akses.
+ *
+ * Kredensial server TIDAK boleh mendarat di akun pool mana pun yang kebetulan
+ * bebas: saldo yang terpotong adalah Premium Credit akun itu. Urutannya:
+ * cookie pribadi member (pilihan member sendiri, tidak diganti/diblokir) →
+ * akun ter-pin (setting admin/env, default label "nuallakoko") → bila pin
+ * dimatikan admin, akun cookie dengan akses premium terkonfirmasi aktif.
+ * Akun ter-pin yang tidak ketemu/tidak ber-cookie/premium tidak aktif =
+ * gagal jelas SEBELUM tiket, tanpa diam-diam memakai saldo akun lain.
+ * Failover cadangan ke akun lain juga dimatikan saat pin aktif: 429 lane
+ * sibuk dijawab antrean, bukan pindah akun.
+ */
+async function authPremiumWebSubmit(req: Request, model: string, mode: string): Promise<HasilAuthPremiumWeb> {
+  const cookieKlien = req.headers['x-nexabot-cookie']
+  const cookiePribadi =
+    typeof cookieKlien === 'string' && cookieKlien.trim() && !serverSecrets().has(cookieKlien.trim())
+  const awal = premiumWebAuth(req, { membuatJob: true })
+  if (cookiePribadi || awal.credential?.source === 'own-cookie') {
+    console.log(`[nexabot-local] premium-web submit ${model}/${mode}: cookie pribadi member (tanpa pin akun server)`)
+    return { auth: awal, labelAkun: 'cookie pribadi member' }
+  }
+  // Izin kredensial server / tidak ada cookie sama sekali: pesan existing,
+  // jangan bocorkan daftar akun ke yang tidak berhak.
+  if (!awal.antrean && Object.keys(awal.headers).length === 0) return { auth: awal }
+
+  const pin = premiumAccountPin()
+  const akunCookie = serverAccounts().filter((a) => !!a.cookie)
+  const lepasAwal = () => lepasReservasi(awal.accountId)
+
+  if (pin.resolution.source !== 'tanpa-pin') {
+    const sumber =
+      pin.resolution.source === 'env'
+        ? 'pin env NEXABOT_PREMIUM_ACCOUNT'
+        : pin.resolution.source === 'setting'
+          ? 'pin setting admin'
+          : 'pin label default'
+    if (!pin.resolution.akun) {
+      lepasAwal()
+      const daftar = akunCookie.map((a) => `"${a.label}"`).join(', ') || '(tidak ada akun ber-cookie)'
+      console.error(
+        `[nexabot-local] premium-web submit ${model}/${mode}: akun Premium Credit ter-pin "${pin.resolution.diminta}" (${sumber}) tidak ditemukan di pool ${daftar}`,
+      )
+      return {
+        status: 503,
+        error:
+          `Akun Premium Credit ter-pin "${pin.resolution.diminta}" tidak ditemukan di pool akun server ` +
+          `(akun ber-cookie: ${daftar}). Beri label akun Nexabot bersaldo Premium Credit mengandung ` +
+          `"${pin.resolution.diminta}", atau atur pin Akun Premium Credit di panel admin. Saldo belum terpotong untuk percobaan ini.`,
+      }
+    }
+    const akun = pin.resolution.akun
+    if (!akun.cookie) {
+      lepasAwal()
+      console.error(
+        `[nexabot-local] premium-web submit ${model}/${mode}: akun ter-pin "${akun.label}" (${sumber}) tidak punya sesi cookie`,
+      )
+      return {
+        status: 503,
+        error:
+          `Akun Premium Credit ter-pin "${akun.label}" belum punya sesi cookie di server — ` +
+          'model premium jalur web hanya menerima cookie. Pasang cookie sesi akun itu di panel admin. Saldo belum terpotong untuk percobaan ini.',
+        labelAkun: akun.label,
+      }
+    }
+    const kandidat = await kandidatPremiumWeb(akun, awal.accountId)
+    console.log(
+      `[nexabot-local] premium-web submit ${model}/${mode}: akun ter-pin "${akun.label}" (${sumber}), ` +
+      `akses premium ${ringkasAksesPremium(kandidat.akses)}`,
+    )
+    if (kandidat.cookieDitolak || kandidat.akses.state === 'tidak-aktif' || kandidat.akses.state === 'ditolak') {
+      lepasAwal()
+      return {
+        status: 402,
+        error:
+          `Premium Credit akun server ter-pin "${akun.label}" tidak aktif (${kandidat.akses.ringkas}). ` +
+          'Top up Premium Credit di akun itu (nexabot.id/credits#premium-credit) atau perbarui cookie sesinya — ' +
+          'generate tidak dialihkan ke akun lain. Saldo belum terpotong untuk percobaan ini.',
+        labelAkun: akun.label,
+      }
+    }
+    if (kandidat.akses.state !== 'aktif') {
+      console.warn(
+        `[nexabot-local] premium-web: cek akses akun ter-pin "${akun.label}" ${ringkasAksesPremium(kandidat.akses)} — ` +
+        'tetap submit ke akun ter-pin, upstream yang memutuskan',
+      )
+    }
+    if (awal.accountId && awal.accountId !== akun.id) lepasAwal()
+    if (laneDireservasi(akun.id) && awal.accountId !== akun.id) {
+      return {
+        status: 429,
+        queued: true,
+        error: `Akun Premium Credit ter-pin "${akun.label}" sedang dipakai generate lain — permintaan diulang otomatis sebentar lagi.`,
+        labelAkun: akun.label,
+      }
+    }
+    reservasiAkun(akun.id)
+    const auth = authDariAkun(akun, { cookieSaja: true })
+    // Pin berarti tidak ada failover ke saldo akun lain (401/403/429 sekalipun).
+    auth.cadangan = undefined
+    if (awal.kredensialKlien) auth.kredensialKlien = awal.kredensialKlien
+    return { auth, labelAkun: akun.label }
+  }
+
+  // Tanpa pin (admin mematikan): pilih akun cookie berakses premium aktif.
+  const kandidat = await Promise.all(akunCookie.map((a) => kandidatPremiumWeb(a, awal.accountId)))
+  const pilihan = pilihKandidatPremium(kandidat)
+  for (const lewat of pilihan.dilewati) {
+    console.log(`[nexabot-local] premium-web: akun "${lewat.label}" dilewati — ${lewat.alasan}`)
+  }
+  if (!pilihan.kandidat) {
+    lepasAwal()
+    const daftar = kandidat.map((k) => `"${k.akun.label}" (${ringkasAksesPremium(k.akses)})`).join(', ')
+    console.error(`[nexabot-local] premium-web submit ${model}/${mode}: tidak ada akun server ber-Premium Credit aktif: ${daftar}`)
+    return {
+      status: 402,
+      error:
+        `Tidak ada akun server yang Premium Credit-nya aktif (dicek: ${daftar || 'tidak ada akun ber-cookie'}). ` +
+        'Pasang cookie sesi akun Nexabot bersaldo Premium Credit atau top up di akun server — saldo belum terpotong untuk percobaan ini.',
+    }
+  }
+  const terpilih = pilihan.kandidat
+  console.log(
+    `[nexabot-local] premium-web submit ${model}/${mode}: akun "${terpilih.akun.label}" dipilih (${pilihan.mode}), ` +
+    `akses premium ${ringkasAksesPremium(terpilih.akses)}`,
+  )
+  if (awal.accountId && awal.accountId !== terpilih.akun.id) lepasAwal()
+  if (laneDireservasi(terpilih.akun.id) && awal.accountId !== terpilih.akun.id) {
+    return {
+      status: 429,
+      queued: true,
+      error: `Akun server "${terpilih.akun.label}" sedang dipakai generate lain — permintaan diulang otomatis sebentar lagi.`,
+      labelAkun: terpilih.akun.label,
+    }
+  }
+  reservasiAkun(terpilih.akun.id)
+  const auth = authDariAkun(terpilih.akun, { cookieSaja: true })
+  // Cadangan failover hanya akun lain yang juga layak premium, bukan pool bebas.
+  const cadangan = pilihKandidatPremium(kandidat.filter((k) => k.akun.id !== terpilih.akun.id)).kandidat
+  auth.cadangan = cadangan
+    ? {
+        headers: sessionHeaders(cadangan.akun.cookie as string),
+        credential: { kind: 'cookie', source: 'master', secret: cadangan.akun.cookie as string },
+        accountId: cadangan.akun.id,
+        labelAkun: cadangan.akun.label,
+      }
+    : undefined
+  if (awal.kredensialKlien) auth.kredensialKlien = awal.kredensialKlien
+  return { auth, labelAkun: terpilih.akun.label }
+}
+
 router.post('/premium-web', async (req: Request, res: Response) => {
   const body = req.body ?? {}
   const model = String(body.model || '').trim().toLowerCase()
@@ -2972,7 +3195,15 @@ router.post('/premium-web', async (req: Request, res: Response) => {
     }
   }
 
-  const auth = premiumWebAuth(req, { membuatJob: true })
+  const hasilAuth = await authPremiumWebSubmit(req, model, mode)
+  if (!hasilAuth.auth) {
+    return res.status(hasilAuth.status ?? 503).json({
+      ok: false,
+      ...(hasilAuth.queued ? { queued: true, retry_after_seconds: 30 } : {}),
+      error: hasilAuth.error || 'Akun Premium Credit server belum siap.',
+    })
+  }
+  const auth = hasilAuth.auth
   if (auth.antrean) {
     return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
   }
@@ -2994,7 +3225,9 @@ router.post('/premium-web', async (req: Request, res: Response) => {
   if (spec.aspects.length) upstreamBody.aspect_ratio = aspectRatio
   if (resolution) upstreamBody.resolution = resolution
   if (spec.durasi) upstreamBody.duration = spec.durasi
-  console.log(`[nexabot-local] POST /api/premium/generate (model: ${model}, mode: ${mode})`)
+  console.log(
+    `[nexabot-local] POST /api/premium/generate (model: ${model}, mode: ${mode}, akun: "${hasilAuth.labelAkun || auth.labelAkun || 'tidak diketahui'}")`,
+  )
   const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/premium/generate`, {
     method: 'POST',
     headers: { ...auth.headers, 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -3007,6 +3240,20 @@ router.post('/premium-web', async (req: Request, res: Response) => {
       ...auth.cadangan,
       url: `${NEXABOT_BASE}/api/premium/generate`,
       body: JSON.stringify(upstreamBody),
+    },
+    // Penolakan Premium Credit upstream menyebut akun yang dipakai supaya
+    // admin langsung tahu cookie akun mana yang saldonya bermasalah.
+    tambahanPesanError: (status, text, accountId) => {
+      if (!/premium credit/i.test(text)) return null
+      const label =
+        serverAccounts().find((a) => a.id === accountId)?.label ||
+        hasilAuth.labelAkun ||
+        auth.labelAkun
+      if (accountId) lupakanCacheAksesPremium(accountId)
+      console.error(
+        `[nexabot-local] premium-web ditolak upstream (HTTP ${status}) di akun "${label || 'tidak diketahui'}": ${text.slice(0, 200)}`,
+      )
+      return label ? `akun server yang dipakai: "${label}"` : null
     },
   })
   lepasReservasi(auth.accountId)
@@ -3067,6 +3314,47 @@ router.post('/premium-web/save/:id', authenticateToken, async (req: AuthRequest,
 })
 
 router.get('/premium-web/access', async (req: Request, res: Response) => {
+  // Admin: ringkasan akses premium SEMUA akun server ber-cookie + pin yang
+  // berlaku, supaya akun mana yang saldonya aktif kelihatan tanpa menebak.
+  // Bentuk {ok, access, active} dipertahankan; detail per akun di `accounts`.
+  const userId = userIdFromRequest(req)
+  if (userId && isAdminUser(userId)) {
+    const pin = premiumAccountPin()
+    const akunCookie = serverAccounts().filter((a) => !!a.cookie)
+    const accounts = await Promise.all(
+      akunCookie.map(async (akun) => {
+        const akses = await cekAksesPremiumAkun(
+          { id: akun.id, label: akun.label, cookie: akun.cookie as string },
+          { base: NEXABOT_BASE, headers: sessionHeaders(akun.cookie as string), segar: true },
+        )
+        return {
+          id: akun.id,
+          label: akun.label,
+          pinned: pin.resolution.akun?.id === akun.id,
+          state: akses.state,
+          balance: akses.balance ?? null,
+          until: akses.until ?? null,
+          ringkas: akses.ringkas,
+        }
+      }),
+    )
+    const aktif = accounts.filter((a) => a.state === 'aktif').length
+    return res.json({
+      ok: true,
+      active: aktif,
+      access: { accounts },
+      accounts,
+      premium_account: {
+        setting: pin.setting,
+        env: pin.env,
+        source: pin.resolution.source,
+        diminta: pin.resolution.diminta,
+        account_id: pin.resolution.akun?.id ?? null,
+        label: pin.resolution.akun?.label ?? null,
+        tidak_ketemu: pin.resolution.tidakKetemu,
+      },
+    })
+  }
   const auth = premiumWebAuth(req, { bacaSaja: true })
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Model premium jalur web butuh sesi cookie ARKX Nxbot (API key tidak diterima).' })

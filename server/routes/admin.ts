@@ -50,8 +50,10 @@ import {
   AccountInputError,
   accountSummaries,
   addServerAccount,
+  premiumAccountPin,
   removeServerAccount,
   serverAccountById,
+  setPremiumAccountPin,
   updateServerAccount,
 } from '../lib/nexabotAccounts.js'
 import {
@@ -911,9 +913,48 @@ function tolakInputAkun(res: Response, error: unknown) {
   return res.status(500).json({ error: 'Internal server error' })
 }
 
+function premiumAccountView() {
+  const pin = premiumAccountPin()
+  return {
+    setting: pin.setting,
+    env: pin.env,
+    source: pin.resolution.source,
+    diminta: pin.resolution.diminta,
+    account_id: pin.resolution.akun?.id ?? null,
+    label: pin.resolution.akun?.label ?? null,
+    has_cookie: !!pin.resolution.akun?.cookie,
+    tidak_ketemu: pin.resolution.tidakKetemu,
+  }
+}
+
 router.get('/nexabot/master-accounts', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
   try {
-    res.json({ ok: true, accounts: accountSummaries() })
+    res.json({ ok: true, accounts: accountSummaries(), premium_account: premiumAccountView() })
+  } catch (error) {
+    tolakInputAkun(res, error)
+  }
+})
+
+// Pin akun Premium Credit: generate premium jalur web otomatis memakai
+// cookie akun ini (default: label mengandung "nuallakoko"). Body:
+// {account_id: "<id akun>" | "off" | null} — null = kembali otomatis.
+router.get('/nexabot/premium-account', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
+  try {
+    res.json({ ok: true, accounts: accountSummaries(), premium_account: premiumAccountView() })
+  } catch (error) {
+    tolakInputAkun(res, error)
+  }
+})
+
+router.put('/nexabot/premium-account', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
+  try {
+    const nilai = req.body?.account_id ?? req.body?.accountId ?? req.body?.value ?? null
+    setPremiumAccountPin(nilai == null ? null : String(nilai))
+    const view = premiumAccountView()
+    console.log(
+      `[admin-nexabot-premium-account] pin Premium Credit: ${view.label ? `"${view.label}"` : view.source} (${view.source})`,
+    )
+    res.json({ ok: true, accounts: accountSummaries(), premium_account: view })
   } catch (error) {
     tolakInputAkun(res, error)
   }

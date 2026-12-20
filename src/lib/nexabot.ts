@@ -1300,7 +1300,7 @@ export async function submitNexabotPremiumWeb(
   const label = PREMIUM_WEB_LABEL[params.model]
   if (!cookies && !auth.master) {
     throw new Error(apiKey
-      ? `${label} butuh sesi cookie ARKX Nxbot — API key tidak diterima model premium jalur web. Pakai cookie sesi di halaman Providers atau generate lewat kunci server (top up Premium Credit).`
+      ? `${label} butuh sesi cookie ARKX Nxbot — API key tidak diterima model premium jalur web. Pakai cookie sesi di halaman Providers atau generate lewat sesi cookie akun Premium Credit milik server (top up Premium Credit).`
       : 'ARKX Nxbot: tidak ada sesi cookie yang valid — cek halaman Providers')
   }
   const prompt = String(params.prompt || '').trim()

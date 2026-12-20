@@ -158,7 +158,14 @@ export async function runNexabotJobWithSessionFallback<T>(
 
   // Tanpa cookie: kunci server (member terverifikasi relay) atau API key pribadi.
   if (!sessionCookies) {
-    if (opts.master) return run({ master: true, ticket }, 'kunci server (potong saldo ARKX Nxbot)')
+    if (opts.master) {
+      return run(
+        { master: true, ticket },
+        opts.cookieSaja
+          ? 'sesi cookie akun Premium Credit server (potong Premium Credit)'
+          : 'kunci server (potong saldo ARKX Nxbot)',
+      )
+    }
     return run({ apiKey }, 'API key (pay-as-you-go)')
   }
 
@@ -194,7 +201,7 @@ export async function runNexabotJobWithSessionFallback<T>(
 
     if (opts.cookieSaja) {
       throw new Error(
-        `Sesi cookie ARKX Nxbot kedaluwarsa dan model premium jalur web tidak menerima API key — login ulang di nexabot.id lalu paste cookie baru, atau generate lewat kunci server. ${recovered.note}`
+        `Sesi cookie ARKX Nxbot kedaluwarsa dan model premium jalur web tidak menerima API key — login ulang di nexabot.id lalu paste cookie baru, atau generate lewat sesi cookie akun Premium Credit milik server. ${recovered.note}`
       )
     }
     if (!apiKey) {

@@ -493,6 +493,17 @@ interface PoolAccount {
   legacy: boolean
 }
 
+interface PremiumAccountView {
+  setting: string | null
+  env: string | null
+  source: 'setting' | 'env' | 'label-default' | 'tanpa-pin'
+  diminta: string
+  account_id: string | null
+  label: string | null
+  has_cookie: boolean
+  tidak_ketemu: boolean
+}
+
 interface PoolCheckView {
   ok: boolean
   transient?: boolean
@@ -519,6 +530,8 @@ function NexabotAccountPoolSection({
   const [checks, setChecks] = useState<Record<string, PoolCheckView>>({})
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [premiumAccount, setPremiumAccount] = useState<PremiumAccountView | null>(null)
+  const [savingPremium, setSavingPremium] = useState(false)
 
   const fetchAccounts = useCallback(async () => {
     if (!token) return
@@ -530,6 +543,7 @@ function NexabotAccountPoolSection({
       if (!res.ok) return
       const data = await res.json()
       setAccounts(Array.isArray(data.accounts) ? data.accounts : [])
+      setPremiumAccount(data.premium_account ?? null)
     } catch { /* biarkan daftar lama kalau request gagal */ } finally {
       setLoading(false)
     }
@@ -636,6 +650,35 @@ function NexabotAccountPoolSection({
     }
   }
 
+  const handlePremiumAccount = async (value: string) => {
+    if (!token || savingPremium) return
+    setSavingPremium(true)
+    try {
+      const res = await fetch('/api/admin/nexabot/premium-account', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ account_id: value === '' ? null : value }),
+      })
+      const data = await res.json()
+      if (res.ok) {
+        setPremiumAccount(data.premium_account ?? null)
+        setAccounts(Array.isArray(data.accounts) ? data.accounts : accounts)
+        addToast(
+          data.premium_account?.label
+            ? `Akun Premium Credit: "${data.premium_account.label}"`
+            : 'Pin akun Premium Credit diperbarui',
+          'success',
+        )
+      } else {
+        addToast(data.error || 'Gagal menyimpan pin akun Premium Credit', 'error')
+      }
+    } catch {
+      addToast('Gagal menyimpan pin akun Premium Credit', 'error')
+    } finally {
+      setSavingPremium(false)
+    }
+  }
+
   return (
     <Section
       title="Akun ARKX Nxbot Tambahan"
@@ -648,6 +691,40 @@ function NexabotAccountPoolSection({
           paralel. Akun dicoba lewat sesi cookie lebih dulu; kalau tidak ada, lewat API key. Nilai kunci/sesi
           tidak pernah ditampilkan lagi dan tidak pernah dikirim ke browser.
         </p>
+
+        <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5">
+          <label className="block text-[12px] font-medium" htmlFor="nexabot-premium-account">
+            Akun Premium Credit (cookie)
+          </label>
+          <p className="mt-1 text-[11px] text-muted-foreground leading-relaxed">
+            Generate premium jalur web (HappyWan 45s, Seedance 2.5 Flash, Kling Motion Control 3.0) otomatis
+            memakai sesi cookie akun ini — bukan akun pool yang kebetulan bebas. Otomatis mencari label
+            mengandung &quot;nuallakoko&quot;. Bila akun ter-pin tidak ada / Premium Credit-nya tidak aktif,
+            generate gagal dengan pesan jelas, tidak dialihkan ke saldo akun lain.
+          </p>
+          <select
+            id="nexabot-premium-account"
+            className="mt-2 w-full px-3 py-2 rounded-lg border border-border bg-card text-sm"
+            value={premiumAccount?.setting ?? ''}
+            disabled={savingPremium || !!premiumAccount?.env}
+            onChange={(e) => handlePremiumAccount(e.target.value)}
+          >
+            <option value="">Otomatis — label mengandung &quot;nuallakoko&quot;</option>
+            {accounts.filter((a) => a.has_cookie).map((a) => (
+              <option key={a.id} value={a.id}>{a.label}{a.legacy ? ' (akun utama)' : ''}</option>
+            ))}
+            <option value="off">Tanpa pin — pilih akun ber-Premium Credit aktif</option>
+          </select>
+          <div className="mt-1.5 text-[11px] text-muted-foreground">
+            {premiumAccount?.env
+              ? `Dikunci env NEXABOT_PREMIUM_ACCOUNT="${premiumAccount.env}" — ubah lewat env server.`
+              : premiumAccount?.label
+                ? `Ter-pin: "${premiumAccount.label}"${premiumAccount.has_cookie ? '' : ' — BELUM punya sesi cookie!'} (${premiumAccount.source})`
+                : premiumAccount?.source === 'tanpa-pin'
+                  ? 'Tanpa pin: relay memilih akun cookie yang Premium Credit-nya terkonfirmasi aktif.'
+                  : `Akun ter-pin "${premiumAccount?.diminta || 'nuallakoko'}" tidak ditemukan di pool — beri label akun bersaldo mengandung nama itu, atau pilih akun di atas.`}
+          </div>
+        </div>
 
         {loading && accounts.length === 0 ? (
           <div className="mt-3 text-[12px] text-muted-foreground">Memuat daftar akun…</div>
