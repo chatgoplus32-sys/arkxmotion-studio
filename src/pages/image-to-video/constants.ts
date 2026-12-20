@@ -176,11 +176,12 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     { value: 'nb:nvx_r2v', label: '🎬 Reference Video to Video — NexaVids 2.0 Premium (ARKX Nxbot)', cr: 0.4, provider: 'nexabot', apiModel: 'nexavids_r2v', upstreamModel: 'nexavids' },
     { value: 'nb:nvx_extend', label: '⏩ Extend Video (1 video) — NexaVids 2.0 Premium (ARKX Nxbot)', cr: 0.4, provider: 'nexabot', apiModel: 'nexavids_extend', upstreamModel: 'nexavids' },
     // HappyWAN (/api/v1/happywan): Premium Credit 0,5 (10 dtk) / 0,75 (15 dtk);
-    // member Rp500 / Rp1.000. Khusus API key, tidak termasuk paket Unlimited.
+    // member Rp500 / Rp1.500. Khusus API key, tidak termasuk paket Unlimited.
     { value: 'nb:hw_t2v', label: '✍️ Text to Video (10/15 dtk) — HappyWAN (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'happywan_t2v', upstreamModel: 'happywan' },
     { value: 'nb:hw_i2v', label: '🧩 Image to Video (1-2 img) — HappyWAN (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'happywan_i2v', upstreamModel: 'happywan' },
     // Model premium jalur web Premium Generator (/api/premium/generate, sesi
-    // cookie): 1,5 Premium Credit = Rp1.500/generate, tidak termasuk paket
+    // cookie): upstream 1,5 Premium Credit; tarif member HappyWAN 45s
+    // Rp2.500, Seedance Rp2.000, Kling Rp1.500. Tidak termasuk paket
     // Unlimited. apiModel = nama tagih <model>_<mode> (shared/pricing.ts).
     { value: 'nb:hw45_t2v', label: '✍️ Text to Video 45 dtk — HappyWan 45s 480p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'happywan45_t2v', upstreamModel: 'happywan45' },
     { value: 'nb:hw45_i2v', label: '🧩 Image to Video 45 dtk (1-2 img) — HappyWan 45s 480p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'happywan45_i2v', upstreamModel: 'happywan45' },
@@ -762,35 +763,35 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
       { value: '15', label: '+15 detik sambungan — NexaVids 2.0', mult: 1, duration: 15, cr: 0.4, resolution: '1080' },
       { value: '30', label: '+30 detik sambungan — NexaVids 2.0', mult: 1, duration: 30, cr: 0.4, resolution: '1080' },
     ],
-    // HappyWAN: 10 dtk = 0,5 Premium Credit (Rp500) · 15 dtk = 0,75 (Rp750).
+    // HappyWAN: 10 dtk = 0,5 Premium Credit (Rp500) · 15 dtk = 0,75 upstream, tarif member Rp1.500.
     // Resolusi tetap 480p dari upstream, jadi opsinya hanya durasi.
     'nb:hw_t2v': [
       { value: '10', label: '10 detik · 480p — Rp500', mult: 1, duration: 10, cr: 0.5, resolution: '480' },
-      { value: '15', label: '15 detik · 480p — Rp750', mult: 1, duration: 15, cr: 0.75, resolution: '480' },
+      { value: '15', label: '15 detik · 480p — Rp1.500', mult: 1, duration: 15, cr: 0.75, resolution: '480' },
     ],
     'nb:hw_i2v': [
       { value: '10', label: '10 detik · 480p — Rp500', mult: 1, duration: 10, cr: 0.5, resolution: '480' },
-      { value: '15', label: '15 detik · 480p — Rp750', mult: 1, duration: 15, cr: 0.75, resolution: '480' },
+      { value: '15', label: '15 detik · 480p — Rp1.500', mult: 1, duration: 15, cr: 0.75, resolution: '480' },
     ],
     // Model premium jalur web: durasi/resolusi tetap per model (Kling hanya
     // pilihan resolusi, durasi mengikuti video gerakan 3-15 detik).
     'nb:hw45_t2v': [
-      { value: '45', label: '45 detik · 480p — Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
+      { value: '45', label: '45 detik · 480p — Rp2.500 (1,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
     ],
     'nb:hw45_i2v': [
-      { value: '45', label: '45 detik · 480p — Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
+      { value: '45', label: '45 detik · 480p — Rp2.500 (1,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
     ],
     'nb:hw45_r2v': [
-      { value: '45', label: '45 detik · 480p — Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
+      { value: '45', label: '45 detik · 480p — Rp2.500 (1,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
     ],
     'nb:sd25f_t2v': [
-      { value: '30', label: '30 detik · 480p — Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
+      { value: '30', label: '30 detik · 480p — Rp2.000 (1,5 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
     ],
     'nb:sd25f_i2v': [
-      { value: '30', label: '30 detik · 480p — Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
+      { value: '30', label: '30 detik · 480p — Rp2.000 (1,5 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
     ],
     'nb:sd25f_r2v': [
-      { value: '30', label: '30 detik · 480p — Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
+      { value: '30', label: '30 detik · 480p — Rp2.000 (1,5 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
     ],
     'nb:klingmc3': [
       { value: '720p', label: '720p — lebih cepat · Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 0, cr: 1.5, resolution: '720p' },

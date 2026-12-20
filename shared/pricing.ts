@@ -262,22 +262,23 @@ export const NEXABOT_MODEL_PRICES: Record<string, number> = {
   nexavids_extend: 500,
   nexavids_img: 500,
   // HappyWAN (endpoint /api/v1/happywan): billing upstream Premium Credit
-  // 0,5 (10 dtk) / 0,75 (15 dtk) = Rp500 / Rp750 pass-through tanpa markup.
-  // Tidak termasuk paket Unlimited/Booster (billing premium khusus).
+  // 0,5 (10 dtk) / 0,75 (15 dtk). Tarif member: Rp500 / Rp1.500 (keputusan
+  // operator 20 Des 2026). Tidak termasuk paket Unlimited/Booster.
   happywan: 500,
-  happywan_15s: 750,
+  happywan_15s: 1500,
   // Model premium jalur web Premium Generator (POST /api/premium/generate,
-  // sesi cookie): HappyWan 45s 480p, Seedance 2.5 Flash 30s 480p, dan
-  // Kling Motion Control 3.0 — masing-masing 1,5 Premium Credit upstream
-  // = Rp1.500 pass-through tanpa markup. Nama tagih = apiModel katalog
-  // (<model>_<mode>) supaya /deduct, UI, dan relay sepakat. Tidak termasuk
-  // paket Unlimited/Booster (billing premium khusus).
-  happywan45_t2v: 1500,
-  happywan45_i2v: 1500,
-  happywan45_r2v: 1500,
-  seedance25flash_t2v: 1500,
-  seedance25flash_i2v: 1500,
-  seedance25flash_r2v: 1500,
+  // sesi cookie): HappyWan 45s 480p dan Kling Motion Control 3.0 = 1,5
+  // Premium Credit upstream; Seedance 2.5 Flash 30s 480p juga 1,5 upstream.
+  // Tarif member (keputusan operator 20 Des 2026): HappyWAN 45s Rp2.500,
+  // Seedance 2.5 Flash Rp2.000, Kling tetap Rp1.500. Nama tagih = apiModel
+  // katalog (<model>_<mode>) supaya /deduct, UI, dan relay sepakat. Tidak
+  // termasuk paket Unlimited/Booster (billing premium khusus).
+  happywan45_t2v: 2500,
+  happywan45_i2v: 2500,
+  happywan45_r2v: 2500,
+  seedance25flash_t2v: 2000,
+  seedance25flash_i2v: 2000,
+  seedance25flash_r2v: 2000,
   klingmotion3_motion: 1500,
 }
 

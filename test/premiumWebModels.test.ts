@@ -28,11 +28,18 @@ const MODEL_TAGIH = [
   'klingmotion3_motion',
 ]
 
-test('model jalur web dikenali premium: Rp1.500 / 6 unit, cermin klien sepakat', () => {
+test('model jalur web dikenali premium: tarif member per model / 6 unit, cermin klien sepakat', () => {
+  // Tarif member (keputusan operator 20 Des 2026): HappyWAN 45s Rp2.500,
+  // Seedance 2.5 Flash Rp2.000, Kling Motion Control 3.0 tetap Rp1.500.
+  const tarifMember: Record<string, number> = {
+    'happywan45_t2v': 2500, 'happywan45_i2v': 2500, 'happywan45_r2v': 2500,
+    'seedance25flash_t2v': 2000, 'seedance25flash_i2v': 2000, 'seedance25flash_r2v': 2000,
+    'klingmotion3_motion': 1500,
+  }
   for (const model of MODEL_TAGIH) {
     assert.equal(isPremiumWebModelName(model), true, model)
     assert.equal(isPremiumCreditModelName(model), true, model)
-    assert.equal(NEXABOT_MODEL_PRICES[model], 1500, model)
+    assert.equal(NEXABOT_MODEL_PRICES[model], tarifMember[model], model)
     assert.equal(premiumUnitsForModel(model), 6, model)
     assert.equal(isPremiumWebKlien(model), true, model)
     assert.equal(isPremiumCreditKlien(model), true, model)
@@ -80,7 +87,7 @@ test('aturan media: i2v 1-2 gambar, r2v total terbatas, motion tepat 1+1', () =>
   assert.match(String(nbValidateMedia('klingmotion3_motion', 2, 1)), /tepat 1 gambar/)
 })
 
-test('katalog UI: entri per mode + opsi kualitas Rp1.500', () => {
+test('katalog UI: entri per mode + opsi kualitas sesuai tarif member', () => {
   const katalog = PROVIDER_MODELS.nexabot
   const byApi = new Map(katalog.map((m) => [m.apiModel, m]))
   for (const model of MODEL_TAGIH) {
