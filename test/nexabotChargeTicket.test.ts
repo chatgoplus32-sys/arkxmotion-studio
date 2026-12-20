@@ -44,7 +44,7 @@ const Database = requireRepo('better-sqlite3') as new (file: string) => any
 const MASTER = process.env.NEXABOT_MASTER_API_KEY
 const KUNCI_SENDIRI = 'kunci-pribadi-member-tiket'
 
-interface Panggilan { url: string; apiKey: string | null }
+interface Panggilan { url: string; apiKey: string | null; body?: string }
 const diterima: Panggilan[] = []
 /** Tes 429: upstream menolak SEBELUM job dibuat, lalu kembali normal. */
 let tolakSekali = false
@@ -52,9 +52,10 @@ let tolakSekali = false
 let statusNexavids: 'ok' | 'failed' = 'ok'
 
 const upstream = http.createServer((req, res) => {
-  req.on('data', () => {})
+  const chunks: Buffer[] = []
+  req.on('data', (c) => chunks.push(Buffer.from(c as any)))
   req.on('end', () => {
-    diterima.push({ url: req.url || '', apiKey: (req.headers['x-api-key'] as string) || null })
+    diterima.push({ url: req.url || '', apiKey: (req.headers['x-api-key'] as string) || null, body: Buffer.concat(chunks).toString() })
     res.setHeader('Content-Type', 'application/json')
     if (tolakSekali) {
       tolakSekali = false
@@ -391,6 +392,24 @@ test('happywan: validasi body menolak sebelum upstream disentuh', async () => {
   assert.equal((await happywanSubmit(headers, { mode: 'v2v', prompt: 'tes' })).status, 400, 'v2v wajib video sumber')
   assert.equal((await happywanSubmit(headers, { mode: 'i2v', prompt: 'tes' })).status, 400, 'i2v wajib gambar')
   assert.equal(diterima.length, sebelum, 'validasi yang gagal tidak boleh menyentuh upstream')
+})
+
+test('happywan i2v: aspect_ratio perintah diteruskan ke upstream (bukan rasio frame sumber)', async () => {
+  // Kasus nyata 20 Des 2026: job i2v 15 dtk dengan perintah 9:16 menghasilkan
+  // 612x668 karena relay hanya mengirim aspect_ratio untuk t2v/r2v.
+  const tiket = potong(MEMBER, { cost: 1000 })
+  const hasil = await happywanSubmit(
+    { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiket) },
+    {
+      mode: 'i2v', prompt: 'uji rasio', duration_sec: 15, aspect_ratio: '9:16',
+      image: 'data:image/png;base64,AAAA',
+    },
+  )
+  assert.equal(hasil.status, 200, JSON.stringify(hasil.json))
+  assert.ok(terakhir().url.startsWith('/api/v1/happywan'), `upstream yang dipanggil: ${terakhir().url}`)
+  const bodyUpstream = JSON.parse(terakhir().body || '{}')
+  assert.equal(bodyUpstream.aspect_ratio, '9:16', 'aspect_ratio harus diteruskan juga untuk mode i2v')
+  assert.equal(bodyUpstream.duration_sec, 15)
 })
 
 test('nexavids: submit sah memakai API key induk, tiket hangus dengan job_id', async () => {

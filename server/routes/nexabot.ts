@@ -2761,7 +2761,11 @@ router.post('/happywan', async (req: Request, res: Response) => {
   if (!aspectRatio && (body.ratio === 1 || body.ratio === '1')) aspectRatio = '16:9'
   if (!aspectRatio && (body.ratio === 2 || body.ratio === '2')) aspectRatio = '9:16'
   if (!aspectRatio) aspectRatio = '16:9'
-  if ((mode === 't2v' || mode === 'r2v') && !HAPPYWAN_ASPECTS.has(aspectRatio)) {
+  // Rasio wajib dihormati semua mode bertraulis eksplisit maupun tanpa:
+  // upstream mengabaikan aspect_ratio di mode i2v/v2v bila tidak dikirim
+  // (hasil mengikutu rasio frame sumber — kasus nyata 20 Des 2026: i2v
+  // + aspect_ratio 9:16 menghasilkan 612x668).
+  if (!HAPPYWAN_ASPECTS.has(aspectRatio)) {
     return res.status(400).json({ ok: false, error: 'Aspect ratio HappyWAN tidak valid (16:9, 9:16, 4:3, 3:4, 21:9, 1:1).' })
   }
   const gambar: unknown[] = Array.isArray(body.reference_images) ? body.reference_images : Array.isArray(body.images) ? body.images : []
@@ -2816,9 +2820,8 @@ router.post('/happywan', async (req: Request, res: Response) => {
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
   }
 
-  const upstreamBody: Record<string, any> = { mode, duration_sec: durationSec }
+  const upstreamBody: Record<string, any> = { mode, duration_sec: durationSec, aspect_ratio: aspectRatio }
   if (prompt) upstreamBody.prompt = prompt
-  if (mode === 't2v' || mode === 'r2v') upstreamBody.aspect_ratio = aspectRatio
   if (mode === 'i2v') {
     if (image) upstreamBody.image = image
     else if (gambar[0]) upstreamBody.image = gambar[0]
@@ -2900,7 +2903,10 @@ router.get('/happywan/download/:id', async (req: Request, res: Response) => {
 
 router.post('/happywan/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')
-  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/happywan/${jobId}/download`, { kunciSaja: true })
+  // Pembersih Python yang sama dengan NexaVids: pembersih standar gagal
+  // mendeteksi watermark Gemini pada frame 480p HappyWAN (kasus nyata
+  // 20 Des 2026: via tercatat gemini-exact tapi logo hitam masih terlihat).
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/happywan/${jobId}/download`, { kunciSaja: true, pembersih: 'python' })
 })
 
 // ── Model premium jalur web Premium Generator ───────────────────────────
