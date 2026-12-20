@@ -197,12 +197,14 @@ export async function testMaamProxyNode(raw: string, opts?: { allowLocalTunnel?:
     const parsed = parseMaamProxyUrl(raw)
     if (!(opts?.allowLocalTunnel && parsed.host === '127.0.0.1')) validateMaamProxyUrl(raw)
     const agent = new ProxyAgent(raw)
-    const res = await fetch('https://api.ipify.org?format=json', { dispatcher: agent as any } as RequestInit)
+    const res = await fetch('https://api.ipify.org?format=json', { dispatcher: agent as any, signal: AbortSignal.timeout(15000) } as RequestInit)
     const data = await res.json().catch(() => ({})) as any
     const exitIp = String(data?.ip || '')
     const lokasi = res.ok ? await negaraDariIp(exitIp) : {}
     return { ok: res.ok, exitIp, ...lokasi, latencyMs: Date.now() - started }
   } catch (e) {
-    return { ok: false, latencyMs: Date.now() - started, error: e instanceof Error ? e.message.slice(0, 160) : 'Gagal' }
+    const cause = (e as { cause?: { code?: string; message?: string } })?.cause
+    const sebab = cause?.code || cause?.message || (e instanceof Error ? e.message : 'Gagal')
+    return { ok: false, latencyMs: Date.now() - started, error: `Trafik tidak keluar lewat proxy/VPN (${sebab})`.slice(0, 300) }
   }
 }

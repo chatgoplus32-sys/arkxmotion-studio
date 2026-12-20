@@ -172,6 +172,12 @@ export function buildSingboxConfig(conf: WireguardConf, listenPort: number): Rec
       }),
       final: 'wg-dns',
     }
+    // Cadangan DNS publik (tetap lewat tunnel): DNS internal .conf yang mati
+    // tidak boleh membuat semua request gagal resolve padahal tunnel hidup.
+    const servers = (config.dns as { servers: Record<string, unknown>[] }).servers
+    if (!servers.some((srv) => srv.server === '1.1.1.1')) {
+      servers.push({ type: 'udp', tag: 'wg-dns-fallback', server: '1.1.1.1', detour: 'wg-out' })
+    }
   }
   return config
 }
@@ -182,6 +188,7 @@ interface RunningVpn {
   child: ChildProcess
   port: number
   startedAt: number
+  stderrTail: () => string
 }
 
 const running = new Map<number, RunningVpn>()
@@ -410,7 +417,7 @@ export async function connectVpnProfile(userId: number, id: number): Promise<Vpn
     try { fs.unlinkSync(cfgPath) } catch { /* sudah hilang */ }
   }
 
-  running.set(id, { child, port, startedAt: Date.now() })
+  running.set(id, { child, port, startedAt: Date.now(), stderrTail: () => stderr })
   hookShutdown()
   db.prepare(
     "UPDATE maam_vpn_profiles SET status = 'connected', socks_port = ?, last_error = '', connected_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
@@ -452,7 +459,15 @@ export async function testVpnProfile(userId: number, id: number): Promise<{
   const started = Date.now()
   try {
     const agent = new ProxyAgent(`http://127.0.0.1:${run.port}`)
-    const res = await fetch('https://api.ipify.org?format=json', { dispatcher: agent } as RequestInit)
+    let res: Response | null = null
+    let lastErr: unknown = null
+    for (const url of ['https://api.ipify.org?format=json', 'https://api64.ipify.org?format=json']) {
+      try {
+        res = await fetch(url, { dispatcher: agent, signal: AbortSignal.timeout(15000) } as RequestInit)
+        break
+      } catch (e) { lastErr = e }
+    }
+    if (!res) throw lastErr instanceof Error ? lastErr : new Error('Gagal menguji VPN')
     const data = (await res.json().catch(() => ({}))) as { ip?: string }
     const exitIp = String(data?.ip || '')
     let country = ''
@@ -469,11 +484,16 @@ export async function testVpnProfile(userId: number, id: number): Promise<{
       .run(exitIp, countryCode, id)
     return { ok: res.ok, connected: true, exitIp, country, countryCode, latencyMs: Date.now() - started }
   } catch (e) {
+    // undici menyembunyikan sebab asli di e.cause ("fetch failed" saja tidak
+    // memberi tahu apa-apa) — tampilkan kode/pesan cause + ekor log sing-box.
+    const cause = (e as { cause?: { code?: string; message?: string } })?.cause
+    const sebab = cause?.code || cause?.message || (e instanceof Error ? e.message : 'Gagal menguji VPN')
+    const log = run.stderrTail().trim().split('\n').filter(Boolean).slice(-2).join(' | ')
     return {
       ok: false,
       connected: true,
       latencyMs: Date.now() - started,
-      error: e instanceof Error ? e.message.slice(0, 160) : 'Gagal menguji VPN',
+      error: `Tunnel tersambung lokal tapi trafik tidak keluar (${sebab}). Biasanya handshake WireGuard gagal: .conf kedaluwarsa/kunci tidak cocok, endpoint tidak terjangkau, atau UDP keluar diblokir VPS.${log ? ` Log sing-box: ${log.slice(-220)}` : ''}`.slice(0, 500),
     }
   }
 }
