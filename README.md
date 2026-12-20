@@ -116,3 +116,5 @@ Verifikasi dengan `curl -I https://arkxmotion-studio.win/` — harus ada
 `Strict-Transport-Security`, `Content-Security-Policy`, `Referrer-Policy`, dan
 `Permissions-Policy`. URL yang tidak dikenal juga harus mengembalikan status
 404 (bukan 200).
+
+<!-- deploy retrigger 2026-12-20 -->
