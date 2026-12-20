@@ -1,5 +1,7 @@
 import { ReactNode } from 'react'
-import { PanelLeftClose, PanelLeft, Search, ChevronRight, Sparkles } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { PanelLeftClose, PanelLeft, Search, ChevronRight } from 'lucide-react'
+import { BrandLogo } from './BrandLogo'
 import { Button } from '@/components/ui/Button'
 import { NotificationPanel } from '@/components/ui/NotificationPanel'
 import { ThemeToggle } from '@/components/ui/ThemeToggle'
@@ -37,13 +39,16 @@ export function Header({ title, section, subtitle, actions, collapsed, onToggleS
           {collapsed ? <PanelLeft className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
         </Button>
 
-        {/* Saat sidebar tersembunyi, header yang menyimpan identitas brand. */}
-        <span className="flex items-center gap-2 lg:hidden">
-          <span className="arkx-brand-mark grid h-7 w-7 shrink-0 place-items-center rounded-[9px] text-[#050510]">
-            <Sparkles className="h-3.5 w-3.5" />
-          </span>
-          <span className="brand-text hidden text-[11px] font-black sm:inline">ARKXMOTION</span>
-        </span>
+        {/* Saat sidebar tersembunyi, header yang menyimpan identitas brand:
+            satu logo saja — ikon A di HP sempit, wordmark utuh mulai sm. */}
+        <Link
+          to="/dashboard"
+          aria-label="ARKXMotion Studio — ke Beranda"
+          className="flex min-h-11 shrink-0 items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary lg:hidden"
+        >
+          <BrandLogo variant="mark" className="h-7 w-7 sm:hidden" />
+          <BrandLogo className="hidden h-7 sm:block" />
+        </Link>
 
         {title ? (
           <>

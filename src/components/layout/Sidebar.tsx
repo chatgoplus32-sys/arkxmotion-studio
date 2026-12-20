@@ -2,6 +2,7 @@ import { ReactNode, useState, useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { NAV_GROUPS, NAV_ITEMS, itemsInGroup, searchNav, type NavGroupId } from '@/lib/navMenu'
+import { BrandLogo } from './BrandLogo'
 import { trackCmdUse, topFrequent } from '@/lib/cmdUsage'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
@@ -350,7 +351,14 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
       <div className={cn('relative flex min-h-16 shrink-0 items-center border-b border-border/70 px-4 py-1', mini && 'justify-center px-2')}>
         {mini ? (
           <div className="flex w-full flex-col items-center gap-1">
-            <img src="/favicon-64.png" alt="ARKXMotion" className="h-7 w-7 object-contain" />
+            <Link
+              to="/dashboard"
+              onClick={() => onClose?.()}
+              aria-label="ARKXMotion Studio — ke Beranda"
+              className="grid min-h-11 min-w-11 place-items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <BrandLogo variant="mark" className="h-7 w-7" />
+            </Link>
             <button
               onClick={() => onToggleMini?.()}
               className="grid min-h-[36px] w-11 place-items-center rounded-md border border-border bg-elevated text-muted-foreground transition hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
@@ -362,13 +370,15 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
           </div>
         ) : (
           <>
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 icon-glow">
-              <img src="/favicon-64.png" alt="" className="h-7 w-7 object-contain" />
-            </span>
-            <div className="ml-2.5 min-w-0">
-              <img src="/landing/arkx-logo-brand.webp" alt="ARKXMotion Studio" className="sidebar-brand-logo h-6 w-auto max-w-[132px] object-contain" />
-              <div className="mt-0.5 text-[9px] font-black uppercase tracking-[0.24em] text-muted-foreground">Studio</div>
-            </div>
+            {/* Satu logo saja: wordmark sudah memuat ikon A + ARKXMOTION + STUDIO. */}
+            <Link
+              to="/dashboard"
+              onClick={() => onClose?.()}
+              aria-label="ARKXMotion Studio — ke Beranda"
+              className="flex min-h-11 min-w-0 items-center rounded-lg pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <BrandLogo className="h-9 max-w-[168px]" />
+            </Link>
             <button
               onClick={() => onToggleMini?.()}
               className="ml-auto hidden h-7 w-7 shrink-0 place-items-center rounded-lg border border-border/70 bg-elevated/60 text-muted-foreground transition hover:border-primary/35 hover:text-primary lg:grid"
