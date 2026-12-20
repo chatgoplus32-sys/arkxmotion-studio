@@ -5219,8 +5219,10 @@ export default function ImageToVideoPage() {
                       ? `Rp ${cpCost(m.apiModel).toLocaleString('id-ID')}`
                       : provider === 'muller'
                         ? `mulai ${(m as any).estimate ? '±' : ''}Rp ${m.cr.toLocaleString('id-ID')}`
-                        : provider === 'posbot' || provider === 'dirghi' || provider === 'universeai'
-                          ? `Rp ${m.cr.toLocaleString('id-ID')}`
+                        : provider === 'universeai'
+                          ? `mulai Rp ${m.cr.toLocaleString('id-ID')}`
+                          : provider === 'posbot' || provider === 'dirghi'
+                            ? `Rp ${m.cr.toLocaleString('id-ID')}`
                           : provider === 'runninghub'
                             ? `${formatRp(rhModelPrice(rhPricing, m.apiModel === 'seedance2' ? 'submit-seedance2' : m.apiModel === 'seedance26' ? 'submit-seedance2.6' : 'submit-h3-i2v'))}/video`
                             : provider === 'seavi'
@@ -5228,6 +5230,18 @@ export default function ImageToVideoPage() {
                               : provider === 'nexabot'
                                 ? `${String(nexabotMemberCredit(m)).replace('.', ',')} kredit`
                                 : m.cr === 0 ? 'kuota' : '$' + (m.cr / 1000).toFixed(3),
+                    detail: provider === 'universeai'
+                      ? (() => {
+                          const p = getUniverseAiParsed(m.value)
+                          if (!p) return undefined
+                          const img = p.mode.maxImages === 0
+                            ? 'tanpa foto'
+                            : p.mode.minImages === p.mode.maxImages
+                              ? `${p.mode.minImages} foto`
+                              : `${p.mode.minImages}-${p.mode.maxImages} foto`
+                          return `${p.mode.label} · ${img} · ${p.spec.resolutions.join('/')}`
+                        })()
+                      : undefined,
                   }))}
                 />
                 <button type="button" onClick={() => setShowAdvanced((v) => !v)} aria-expanded={showAdvanced} className="mb-3 mt-4 flex min-h-[48px] w-full flex-wrap items-center gap-2 rounded-xl border border-border bg-background/40 px-3.5 py-2 text-left text-sm transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">

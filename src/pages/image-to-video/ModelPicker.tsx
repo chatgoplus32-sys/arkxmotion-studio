@@ -4,6 +4,7 @@ import {
   CATEGORY_LABELS,
   categoryGroups,
   cheapestModelValue,
+  familyGroups,
   filterModels,
   presentModel,
   type ModelCategory,
@@ -14,6 +15,8 @@ import {
 export interface PickerModelOption extends PickerModel {
   /** Label harga siap tampil dari halaman (mis. "Rp1.500", "1 token"). */
   priceLabel: string
+  /** Keterangan singkat opsional dari halaman (mis. "1-10 foto · 720p"). */
+  detail?: string
 }
 
 interface Props {
@@ -31,18 +34,31 @@ const PAGE_SIZE = 8
  * Value yang dipilih persis sama seperti dropdown lama.
  */
 export default function ModelPicker({ providerName, models, selectedValue, onSelect }: Props) {
-  const [category, setCategory] = useState<ModelCategory | 'semua'>('semua')
+  // Halaman ini Image to Video: mulai dari "Dari Gambar" bila ada, supaya
+  // pemula langsung melihat model foto→video, bukan daftar campur semua.
+  const [category, setCategory] = useState<ModelCategory | 'semua'>(
+    () => (categoryGroups(models).some((g) => g.category === 'gambar') ? 'gambar' : 'semua'),
+  )
+  const [family, setFamily] = useState('')
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<ModelSort>('rekomendasi')
   const [showAll, setShowAll] = useState(false)
 
   const groups = useMemo(() => categoryGroups(models), [models])
+  const families = useMemo(() => familyGroups(models), [models])
   const cheapest = useMemo(() => cheapestModelValue(models), [models])
   const filtered = useMemo(
-    () => filterModels(models, { category, search, sort }),
-    [models, category, search, sort],
+    () => filterModels(models, { category, search, sort, family: family || undefined }),
+    [models, category, search, sort, family],
   )
-  const visible = showAll || search ? filtered : filtered.slice(0, PAGE_SIZE)
+  const visible = (() => {
+    if (showAll || search) return filtered
+    const head = filtered.slice(0, PAGE_SIZE)
+    // Model yang sedang terpilih selalu ikut terlihat di daftar pendek.
+    const sel = filtered.find((m) => m.value === selectedValue)
+    if (sel && !head.some((m) => m.value === sel.value)) head[head.length - 1] = sel
+    return head
+  })()
   const selected = models.find((m) => m.value === selectedValue)
   const selectedPresentation = selected ? presentModel(selected) : null
 
@@ -99,6 +115,38 @@ export default function ModelPicker({ providerName, models, selectedValue, onSel
                 </button>
               )
             })}
+          </div>
+        </div>
+      )}
+
+      {/* Kelompok keluarga model (Seedance, Kling, WAN, …) */}
+      {families.length > 1 && (
+        <div className="mb-3">
+          <div className="mb-2 text-sm font-semibold">Kelompok model</div>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kelompok model">
+            <button
+              type="button"
+              aria-pressed={!family}
+              onClick={() => setFamily('')}
+              className={`min-h-[40px] rounded-lg border px-2.5 text-xs font-semibold transition ${
+                !family ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Semua kelompok
+            </button>
+            {families.map((f) => (
+              <button
+                key={f.family}
+                type="button"
+                aria-pressed={family === f.family}
+                onClick={() => setFamily(family === f.family ? '' : f.family)}
+                className={`min-h-[40px] rounded-lg border px-2.5 text-xs font-semibold transition ${
+                  family === f.family ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {f.family} ({f.count})
+              </button>
+            ))}
           </div>
         </div>
       )}
@@ -175,8 +223,8 @@ export default function ModelPicker({ providerName, models, selectedValue, onSel
                   <span className="min-w-0 flex-1">
                     <span className="block text-[15px] font-semibold leading-snug">{p.name}</span>
                     <span className="mt-0.5 block text-xs text-muted-foreground">
-                      {CATEGORY_LABELS[p.category].icon} {CATEGORY_LABELS[p.category].label}
-                      {m.familyLabel ? ` · ${m.familyLabel}` : ''}
+                      {CATEGORY_LABELS[p.category].icon} {CATEGORY_LABELS[p.category].label} · {p.family}
+                      {m.detail ? ` · ${m.detail}` : ''}
                     </span>
                   </span>
                   {active && (

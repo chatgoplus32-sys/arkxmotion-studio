@@ -25,6 +25,8 @@ export interface ModelPresentation {
   /** Nama bersih tanpa emoji, tanpa nama provider berulang, tanpa awalan mode. */
   name: string
   category: ModelCategory
+  /** Keluarga model polos (Seedance, Kling, WAN, …) untuk chip kelompok. */
+  family: string
   badges: string[]
   premium: boolean
 }
@@ -40,9 +42,25 @@ export function cleanModelLabel(label: string): string {
     .trim()
 }
 
+/** Mode ARKX Studio terkunci di value `ua:<apiModel>:<mode>` — lebih akurat dari label. */
+export function universeAiModeOf(value: string): string | null {
+  return /^ua:[^:]+:(.+)$/.exec(String(value || '').trim())?.[1] || null
+}
+
 export function modelCategory(model: PickerModel): ModelCategory {
   const text = `${model.label} ${model.apiModel || ''} ${model.value}`.toLowerCase()
   if (/motion control|klingmc|_motion\b/.test(text)) return 'motion'
+  // ARKX Studio: kategori dari mode aslinya, bukan kata di label (label
+  // "Reference to Video" di sana tetap berarti dari gambar, dan
+  // "Teks ke Video" tidak boleh jatuh ke kategori gambar).
+  const uaMode = universeAiModeOf(model.value)
+  if (uaMode) {
+    if (uaMode === 'text-to-video' || uaMode === 't2v') return 'teks'
+    if (uaMode === 'extend') return 'perpanjang'
+    if (uaMode === 'video-to-video') return /edit/i.test(model.label) ? 'perpanjang' : 'referensi'
+    if (uaMode === 'r2v') return 'referensi'
+    return 'gambar'
+  }
   if (/extend|perpanjang|video_edit|edit video|omni-flash-edit/.test(text)) return 'perpanjang'
   if (/reference|r2v|ref-to|ref2v|multi|ingredients/.test(text)) return 'referensi'
   if (/text to video|t2v|dari teks/.test(text)) return 'teks'
@@ -65,15 +83,44 @@ export function modelBadges(model: PickerModel): string[] {
   return [...new Set(badges)].slice(0, 4)
 }
 
+/** Keluarga model dari kata kunci nama/id — dipakai untuk chip kelompok. */
+export function modelFamily(model: PickerModel): string {
+  if (model.familyLabel) return model.familyLabel
+  const hay = `${model.apiModel || ''} ${model.label} ${model.value}`.toLowerCase()
+  if (/seedance/.test(hay)) return 'Seedance'
+  if (/happywan|happy wan|hwlite|wan4/.test(hay)) return 'HappyWAN'
+  if (/kling/.test(hay)) return 'Kling'
+  if (/wan/.test(hay)) return 'WAN'
+  if (/grok/.test(hay)) return 'Grok'
+  if (/sora/.test(hay)) return 'Sora'
+  if (/minimax|mmx_h3/.test(hay)) return 'MiniMax'
+  if (/omni/.test(hay)) return 'Omni Flash'
+  if (/veo/.test(hay)) return 'Veo'
+  if (/muse/.test(hay)) return 'MuseAI'
+  if (/magi/.test(hay)) return 'MAGI'
+  if (/nonax/.test(hay)) return 'Nonax'
+  return 'Lainnya'
+}
+
+const MODE_PHRASE_PREFIX = /^(text to video|start frame|ingredients|image to video|reference|extend|motion control|perpanjang|dari teks|dari gambar)\b/i
+
 export function presentModel(model: PickerModel): ModelPresentation {
   const cleaned = cleanModelLabel(model.label)
-  // Label ARKX Nxbot berbentuk "Mode — Nama Model": mode jadi kategori,
-  // nama modelnya saja yang ditampilkan besar.
   const parts = cleaned.split(' — ')
-  const name = parts.length > 1 ? parts.slice(1).join(' — ').trim() : cleaned
+  let name: string
+  if (universeAiModeOf(model.value) || !MODE_PHRASE_PREFIX.test(parts[0] || '')) {
+    // ARKX Studio: "Nama Model — Mode" (nama model di depan).
+    // Provider lain tanpa awalan mode: bagian depan adalah nama modelnya
+    // (mis. "Kling 3 · S10 — 6/10s" → "Kling 3").
+    name = (parts[0] || cleaned).replace(/·\s*S\d+\b/g, '').replace(/\s{2,}/g, ' ').trim()
+  } else {
+    // Label ARKX Nxbot berbentuk "Mode — Nama Model".
+    name = parts.slice(1).join(' — ').trim()
+  }
   return {
     name: name || cleaned,
     category: modelCategory(model),
+    family: modelFamily(model),
     badges: modelBadges(model),
     premium: /premium/i.test(model.label),
   }
@@ -97,16 +144,34 @@ export function categoryGroups(models: PickerModel[]): CategoryGroup[] {
 
 export type ModelSort = 'rekomendasi' | 'termurah'
 
+export interface FamilyGroup {
+  family: string
+  count: number
+}
+
+/** Kelompok keluarga model yang benar-benar ada, terbanyak dulu. */
+export function familyGroups(models: PickerModel[]): FamilyGroup[] {
+  const counts = new Map<string, number>()
+  for (const m of models) {
+    const f = modelFamily(m)
+    counts.set(f, (counts.get(f) || 0) + 1)
+  }
+  return [...counts.entries()]
+    .map(([family, count]) => ({ family, count }))
+    .sort((a, b) => b.count - a.count || a.family.localeCompare(b.family))
+}
+
 export function filterModels<T extends PickerModel>(
   models: T[],
-  opts: { category?: ModelCategory | 'semua'; search?: string; sort?: ModelSort },
+  opts: { category?: ModelCategory | 'semua'; search?: string; sort?: ModelSort; family?: string },
 ): T[] {
   const q = (opts.search || '').trim().toLowerCase()
   const out = models.filter((m) => {
     if (opts.category && opts.category !== 'semua' && modelCategory(m) !== opts.category) return false
+    if (opts.family && modelFamily(m) !== opts.family) return false
     if (!q) return true
     const p = presentModel(m)
-    const haystack = `${m.label} ${p.name} ${CATEGORY_LABELS[p.category].label} ${m.familyLabel || ''}`.toLowerCase()
+    const haystack = `${m.label} ${p.name} ${CATEGORY_LABELS[p.category].label} ${p.family}`.toLowerCase()
     return q.split(/\s+/).every((word) => haystack.includes(word))
   })
   if (opts.sort === 'termurah') return [...out].sort((a, b) => a.cr - b.cr)
