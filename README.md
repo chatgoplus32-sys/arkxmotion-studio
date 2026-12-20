@@ -118,3 +118,4 @@ Verifikasi dengan `curl -I https://arkxmotion-studio.win/` — harus ada
 404 (bukan 200).
 
 <!-- deploy retrigger 2026-12-20 -->
+<!-- deploy retrigger logo 2026-12-20 -->
