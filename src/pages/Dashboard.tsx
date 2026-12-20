@@ -11,13 +11,14 @@ import { adminWhatsappLink } from '@/lib/payment'
 import { checkAllProviderHealth, HEALTH_PROVIDERS, ProviderHealth } from '@/lib/providerHealth'
 import { getAppAuthToken } from '@/lib/cdn'
 import { useToastStore } from '@/stores/toastStore'
+import { DASHBOARD_SHORTCUTS } from '@/lib/navMenu'
 import {
   Video, Image, Zap, Wand2, ArrowRight, Music,
   BarChart3, Target, Clock3, Coins, RefreshCw, Loader2,
   CheckCircle2, Gauge, ChevronRight,
   Play, Crown, Sparkles, Gift, Headphones, ArrowUpRight, Scissors,
   MessageCircle, ArrowUp, BookOpen, Shield, Film,
-  Send, X, Lock, Clapperboard, LayoutGrid, ChevronDown
+  Send, X, Lock, Clapperboard, LayoutGrid, ChevronDown, Wallet, Images
 } from 'lucide-react'
 
 const STATUS_META: Record<string, { dot: string; label: string; text: string }> = {
@@ -147,15 +148,15 @@ function getRecentActivity(): RecentActivity[] {
 }
 
 const QUICK_TOOLS = [
-  { label: 'Motion Control', desc: 'Video gerakan → karakter AI', icon: <Scissors className="h-6 w-6" />, href: '/generate/motion', grad: 'from-sky-500 to-primary' },
-  { label: 'Image to Video', desc: 'Foto jadi video sinematik', icon: <Video className="h-6 w-6" />, href: '/generate/image-to-video', grad: 'from-violet to-fuchsia-500' },
-  { label: 'Edit Image', desc: 'Edit gambar dengan AI', icon: <Image className="h-6 w-6" />, href: '/generate/edit-image', grad: 'from-emerald-500 to-success' },
-  { label: 'Video Upscale', desc: '4K / HD · 30 fps', icon: <ArrowUp className="h-6 w-6" />, href: '/generate/upscale-video', grad: 'from-primary to-cyan' },
-  { label: 'Voice Over', desc: 'AI voice · podcast & karaoke', icon: <Headphones className="h-6 w-6" />, href: '/generate/voice-over', grad: 'from-primary to-violet' },
-  { label: 'AI Upscaler', desc: 'Upscale & retouch foto', icon: <Wand2 className="h-6 w-6" />, href: '/generate/upscaler', grad: 'from-violet to-purple-400' },
-  { label: 'Music Generator', desc: 'Buat musik dengan AI', icon: <Music className="h-6 w-6" />, href: '/generate/music-generator', grad: 'from-amber-500 to-warning' },
-  { label: 'Shorts Studio', desc: 'Video pendek vertikal', icon: <Clapperboard className="h-6 w-6" />, href: '/generate/shorts', grad: 'from-pink-500 to-rose-500' },
-  { label: 'Auto Content', desc: 'Konten terjadwal otomatis', icon: <LayoutGrid className="h-6 w-6" />, href: '/generate/auto-content', grad: 'from-teal-500 to-emerald-500' },
+  { label: 'Karakter Ikuti Gerakan', desc: 'Karakter mengikuti video contoh', icon: <Scissors className="h-6 w-6" />, href: '/generate/motion', grad: 'from-sky-500 to-primary' },
+  { label: 'Gambar Jadi Video', desc: 'Foto jadi video sinematik', icon: <Video className="h-6 w-6" />, href: '/generate/image-to-video', grad: 'from-violet to-fuchsia-500' },
+  { label: 'Edit Gambar', desc: 'Ubah & perbaiki gambar AI', icon: <Image className="h-6 w-6" />, href: '/generate/edit-image', grad: 'from-emerald-500 to-success' },
+  { label: 'Video Lebih Tajam', desc: 'Kualitas naik HD/4K', icon: <ArrowUp className="h-6 w-6" />, href: '/generate/upscale-video', grad: 'from-primary to-cyan' },
+  { label: 'Suara Narasi', desc: 'Tulisan jadi suara', icon: <Headphones className="h-6 w-6" />, href: '/generate/voice-over', grad: 'from-primary to-violet' },
+  { label: 'Foto Lebih Tajam', desc: 'Foto lebih jernih & detail', icon: <Wand2 className="h-6 w-6" />, href: '/generate/upscaler', grad: 'from-violet to-purple-400' },
+  { label: 'Buat Musik', desc: 'Musik dari deskripsi', icon: <Music className="h-6 w-6" />, href: '/generate/music-generator', grad: 'from-amber-500 to-warning' },
+  { label: 'Video Pendek', desc: 'Vertikal untuk TikTok/Reels', icon: <Clapperboard className="h-6 w-6" />, href: '/generate/shorts', grad: 'from-pink-500 to-rose-500' },
+  { label: 'Konten Otomatis', desc: 'Konten terjadwal otomatis', icon: <LayoutGrid className="h-6 w-6" />, href: '/generate/auto-content', grad: 'from-teal-500 to-emerald-500' },
 ]
 
 function timeAgo(iso: string): string {
@@ -461,13 +462,28 @@ export default function DashboardPage() {
             <CardHeader className="pb-3">
               <CardTitle className="flex items-center gap-3">
                 <span className="grid h-9 w-9 place-items-center rounded-xl brand-gradient text-white icon-glow"><Zap className="h-4 w-4" /></span>
-                <span className="text-sm font-bold">Quick Generate</span>
+                <span className="text-sm font-bold">Mau buat apa hari ini?</span>
                 <button onClick={() => navigate('/quick-start')} className="ml-auto flex min-h-[44px] items-center px-2 gap-1 text-[10px] font-bold uppercase tracking-wider text-primary transition hover:text-cyan">
                   Semua Mode <ChevronRight className="h-3 w-3" />
                 </button>
               </CardTitle>
             </CardHeader>
             <CardContent>
+              <div className="mb-3 grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                {DASHBOARD_SHORTCUTS.map((sc) => {
+                  const ShortcutIcon = { Video, Sparkles, Wallet, Images }[sc.icon as 'Video' | 'Sparkles' | 'Wallet' | 'Images'] ?? Video
+                  return (
+                    <button key={sc.href} onClick={() => navigate(sc.href)} className="flex min-h-[76px] items-center gap-3 rounded-2xl border border-primary/25 bg-primary/[0.07] p-3 text-left transition hover:border-primary/50 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl brand-gradient text-white icon-glow"><ShortcutIcon className="h-5 w-5" /></span>
+                      <span className="min-w-0">
+                        <span className="block text-[13px] font-bold leading-tight">{sc.label}</span>
+                        <span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground">{sc.desc}</span>
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Fitur populer lainnya</p>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 {QUICK_TOOLS.map((tool) => (
                   <button key={tool.label} onClick={() => navigate(tool.href)} className="group relative overflow-hidden rounded-2xl border border-border bg-background/40 p-3 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-elevated/70 hover:shadow-[0_14px_36px_-20px_rgba(34,167,240,0.9)]">

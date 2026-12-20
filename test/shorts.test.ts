@@ -187,8 +187,8 @@ test('segel: route memotong wallet yt_short, worker API resmi + bersih watermark
     assert.ok(halaman.includes(needle), `halaman Shorts kehilangan kontrol: ${needle}`)
   }
   assert.ok(!halaman.includes('SHORTS_COMING_SOON'), 'halaman tidak lagi menampilkan Coming Soon')
-  const sidebar = fs.readFileSync('src/components/layout/Sidebar.tsx', 'utf8')
-  assert.ok(sidebar.includes("'/generate/shorts'"), 'menu Shorts Studio harus terdaftar')
+  const sidebar = fs.readFileSync('src/lib/navMenu.ts', 'utf8')
+  assert.ok(sidebar.includes("'/generate/shorts'"), 'menu Video Pendek harus terdaftar')
   assert.doesNotMatch(sidebar, /href: '\/generate\/shorts'[^}]*comingSoon/, 'menu Shorts tidak lagi bertanda Soon')
   const lib = fs.readFileSync('src/lib/shorts.ts', 'utf8')
   assert.match(lib, /SHORTS_COMING_SOON = false/)

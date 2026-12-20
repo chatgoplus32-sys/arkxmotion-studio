@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom'
-import { LayoutDashboard, Images, Wallet, Menu, Clapperboard } from 'lucide-react'
+import { LayoutDashboard, Images, Menu, Clapperboard, Sparkles, type LucideIcon } from 'lucide-react'
+import { BOTTOM_NAV } from '@/lib/navMenu'
 import { Sidebar, Header } from '@/components/layout'
 import { KeepAliveRoutes } from '@/components/layout/KeepAliveRoutes'
 import CommandPalette from '@/components/layout/CommandPalette'
@@ -37,12 +38,8 @@ import NotFoundPage from '@/pages/NotFound'
 function MobileBottomNav() {
   const { pathname } = useLocation()
   const { mobileNavOpen, toggleMobileNav } = useAppStore()
-  const items = [
-    { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { to: '/generate/image-to-video', label: 'Buat', icon: Clapperboard },
-    { to: '/hasil', label: 'Hasil', icon: Images },
-    { to: '/saldo', label: 'Saldo', icon: Wallet },
-  ]
+  const bottomIcons: Record<string, LucideIcon> = { LayoutDashboard, Clapperboard, Sparkles, Images }
+  const items = BOTTOM_NAV.map((i) => ({ to: i.href, label: i.label, icon: bottomIcons[i.icon] ?? LayoutDashboard }))
   return (
     <nav aria-label="Navigasi bawah" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border/80 bg-surface/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden">
       <span className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary/50 to-transparent" aria-hidden />
@@ -66,7 +63,7 @@ function MobileBottomNav() {
         <span className={cn('grid h-7 w-12 place-items-center rounded-full transition-all duration-200', mobileNavOpen ? 'bg-primary/15 shadow-[0_0_18px_-6px_rgba(34,167,240,0.85)]' : 'group-hover:bg-accent/60')}>
           <Menu className="h-[18px] w-[18px]" />
         </span>
-        Menu
+        Semua Menu
       </button>
     </nav>
   )

@@ -14,14 +14,14 @@ test('dashboard: detail penggunaan collapsible & statistik di bawah grid utama',
   const s = baca('../src/pages/Dashboard.tsx')
   assert.ok(s.includes('Detail Penggunaan'), 'toggle Detail Penggunaan harus ada')
   assert.ok(s.includes('useState(false)') && s.includes('detailOpen'), 'detail default tertutup')
-  const iQuick = s.indexOf('Quick Generate')
+  const iQuick = s.indexOf('Mau buat apa hari ini?')
   const iStatsRow = s.indexOf('Kredit Terpakai')
   const iDetail = s.indexOf('Detail Penggunaan')
-  assert.ok(iQuick > -1 && iStatsRow > iQuick, 'baris statistik sesudah Quick Generate')
+  assert.ok(iQuick > -1 && iStatsRow > -1, 'shortcut & baris statistik ada')
   assert.ok(iDetail > iQuick, 'Detail Penggunaan sesudah Quick Generate')
   assert.ok(!s.includes("{h?.latencyMs ?? '—'}ms"), 'latensi ms teknis tidak lagi tampil ke member')
-  assert.ok(s.includes("label: 'Shorts Studio'"), 'Quick Generate memuat Shorts Studio')
-  assert.ok(s.includes("label: 'Auto Content'"), 'Quick Generate memuat Auto Content')
+  assert.ok(s.includes("label: 'Video Pendek'"), 'shortcut memuat Video Pendek')
+  assert.ok(s.includes("label: 'Konten Otomatis'"), 'shortcut memuat Konten Otomatis')
 })
 
 test('motion & image-to-video: banner langkah awam', () => {

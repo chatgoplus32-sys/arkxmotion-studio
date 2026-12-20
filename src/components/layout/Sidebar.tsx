@@ -1,7 +1,7 @@
 import { ReactNode, useState, useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { cn } from '@/lib/utils'
-import { CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
+import { NAV_GROUPS, NAV_ITEMS, itemsInGroup, searchNav, type NavGroupId } from '@/lib/navMenu'
 import { trackCmdUse, topFrequent } from '@/lib/cmdUsage'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
@@ -51,11 +51,9 @@ import {
   Megaphone,
   MailPlus,
   Share2,
-  Scissors,
   ListOrdered,
   ChevronsLeft,
   ChevronsRight,
-  ChevronRight,
   ChevronDown,
   Banknote,
   History,
@@ -65,7 +63,6 @@ import {
   Sparkles,
   Film,
   Headphones,
-  BookOpen,
   Server,
 } from 'lucide-react'
 
@@ -80,77 +77,32 @@ interface NavItem {
   pro?: boolean
 }
 
-const mainNav: NavItem[] = [
-  { label: 'Dashboard', desc: 'Ringkasan aktivitas & pintasan fitur', href: '/dashboard', icon: <LayoutDashboard className="h-4 w-4" /> },
-  { label: 'Hasil Saya', desc: 'Semua hasil yang sudah kamu buat', href: '/hasil', icon: <Images className="h-4 w-4" /> },
-  { label: 'Antrean Generate', desc: 'Proses pembuatan yang sedang berjalan', href: '/queue', icon: <ListOrdered className="h-4 w-4" /> },
-  { label: 'Aktivitas Generate', desc: 'Status job Nexabot kamu', href: '/my-generation-activity', icon: <Activity className="h-4 w-4" /> },
-]
+const ICONS: Record<string, ReactNode> = {
+  LayoutDashboard: <LayoutDashboard className="h-4 w-4" />, Images: <Images className="h-4 w-4" />,
+  ListOrdered: <ListOrdered className="h-4 w-4" />, Activity: <Activity className="h-4 w-4" />,
+  Image: <Image className="h-4 w-4" />, Video: <Video className="h-4 w-4" />,
+  Clapperboard: <Clapperboard className="h-4 w-4" />, Drama: <Drama className="h-4 w-4" />,
+  Film: <Film className="h-4 w-4" />, HeartPulse: <HeartPulse className="h-4 w-4" />,
+  Megaphone: <Megaphone className="h-4 w-4" />, Users: <Users className="h-4 w-4" />,
+  LayoutGrid: <LayoutGrid className="h-4 w-4" />, Sparkles: <Sparkles className="h-4 w-4" />,
+  ImagePlus: <ImagePlus className="h-4 w-4" />, Shirt: <Shirt className="h-4 w-4" />,
+  Globe: <Globe className="h-4 w-4" />, Eraser: <Eraser className="h-4 w-4" />,
+  ArrowUpFromLine: <ArrowUpFromLine className="h-4 w-4" />, Wand2: <Wand2 className="h-4 w-4" />,
+  Volume2: <Volume2 className="h-4 w-4" />, Mic: <Mic className="h-4 w-4" />,
+  Music: <Music className="h-4 w-4" />, ListMusic: <ListMusic className="h-4 w-4" />,
+  AudioWaveform: <AudioWaveform className="h-4 w-4" />, Headphones: <Headphones className="h-4 w-4" />,
+  Wallet: <Wallet className="h-4 w-4" />, KeyRound: <KeyRound className="h-4 w-4" />,
+  MailPlus: <MailPlus className="h-4 w-4" />, Share2: <Share2 className="h-4 w-4" />,
+  Search: <Search className="h-4 w-4" />, Gem: <Gem className="h-4 w-4" />,
+  FileCog: <FileCog className="h-4 w-4" />, Zap: <Zap className="h-4 w-4" />,
+  Key: <Key className="h-4 w-4" />, Settings: <Settings className="h-4 w-4" />,
+  Puzzle: <Puzzle className="h-4 w-4" />,
+}
 
-const createNav: NavItem[] = [
-  { label: 'Drama Cina', desc: 'Buat video drama bersambung', href: '/generate/dracin', icon: <Drama className="h-4 w-4" />, pro: true },
-  { label: 'Motion Control', desc: 'Karakter bergerak mengikuti video referensi', href: '/generate/motion', icon: <Video className="h-4 w-4" /> },
-  { label: 'Shorts Studio', desc: 'Video pendek vertikal untuk Shorts/Reels', href: '/generate/shorts', icon: <Clapperboard className="h-4 w-4" /> },
-  { label: 'Image to Video', desc: 'Ubah foto menjadi video', href: '/generate/image-to-video', icon: <Image className="h-4 w-4" /> },
-  { label: 'Video Faceless', desc: 'Video narasi dari tema, naskah dulu baru bayar (ARKX Muller)', href: '/generate/faceless', icon: <Clapperboard className="h-4 w-4" /> },
-  { label: 'Motion Grafis', desc: 'Animasi tulisan & grafik dari tema (ARKX Muller)', href: '/generate/motion-grafis', icon: <Film className="h-4 w-4" /> },
-  { label: 'AI Image Studio', desc: 'Buat gambar dari teks', href: '/generate/image-studio', icon: <Sparkles className="h-4 w-4" /> },
-  { label: 'ARKX AUTO Studio', desc: 'Video otomatis dari satu ide', href: '/generate/video-edit', icon: <Film className="h-4 w-4" />, pro: true },
-  { label: 'ARKX Animasi', desc: 'Animasi dari gambar yang kamu unggah', href: '/generate/arkx-health', icon: <HeartPulse className="h-4 w-4" />, pro: true },
-  { label: 'ARKX Affiliate Automation', desc: 'Video produk massal untuk afiliasi', href: '/generate/affiliate-automation', icon: <Megaphone className="h-4 w-4" />, pro: true },
-  { label: 'Multi-Agent', desc: 'Beberapa AI bekerja bersama untuk kontenmu', href: '/generate/multi-agent', icon: <Users className="h-4 w-4" />, pro: true },
-  { label: 'Edit Image', desc: 'Ubah & perbaiki gambar dengan AI', href: '/generate/edit-image', icon: <ImagePlus className="h-4 w-4" /> },
-  { label: 'Virtual Try-On', desc: 'Coba pakaian secara virtual di foto', href: '/generate/virtual-tryon', icon: <Shirt className="h-4 w-4" /> },
-  { label: 'Travel Photo', desc: 'Foto perjalanan sinematik dari potretmu', href: '/generate/travel-photo', icon: <Globe className="h-4 w-4" /> },
-  { label: 'Auto Content', desc: 'Konten terjadwal, dibuat otomatis', href: '/generate/auto-content', icon: <LayoutGrid className="h-4 w-4" /> },
-]
-
-const audioNav: NavItem[] = [
-  // AI Song Cover & H3 Music Avatar disembunyikan sementara: hanya RunningHub (KOID).
-  { label: 'Voice Over', desc: 'Ubah teks menjadi suara narasi', href: '/generate/voice-over', icon: <Volume2 className="h-4 w-4" /> },
-  // Clone Voice disembunyikan sementara (CLONE_VOICE_ENABLED di lib/featureFlags).
-  ...(CLONE_VOICE_ENABLED
-    ? [{ label: 'Clone Voice', desc: 'Duplikasi suaramu untuk dibaca AI', href: '/generate/clone-voice', icon: <Mic className="h-4 w-4" /> }]
-    : []),
-  { label: 'Lip Sync', desc: 'Foto wajah berbicara mengikuti audio (ARKX Muller)', href: '/generate/lip-sync', icon: <Video className="h-4 w-4" /> },
-  { label: 'Music Generator', desc: 'Buat musik dari deskripsi teks', href: '/generate/music-generator', icon: <Music className="h-4 w-4" /> },
-  { label: 'AI Music Studio', desc: 'Studio musik AI lengkap', href: '/generate/music-studio', icon: <ListMusic className="h-4 w-4" /> },
-  { label: 'Suno Music', desc: 'Musik & lagu dengan Suno', href: '/generate/suno-music', icon: <AudioWaveform className="h-4 w-4" /> },
-  { label: 'ARKX Music', desc: 'Lagu Suno (ARKX Studio) & Lyria (ARKX Muller)', href: '/generate/arkx-music', icon: <Headphones className="h-4 w-4" /> },
-]
-
-// Grup "ARKX PSbot AI" lama hanya berisi 1 item — dibubarkan. Kedua tool upscale
-// video (RunningHub & ARKX PSbot) fungsinya sama tapi provider & harganya beda,
-// jadi keduanya tinggal di sini dengan label yang menyebut providernya,
-// bukan dua label nyaris identik ("Video Upscaler" vs "Upscale Video").
-const enhanceNav: NavItem[] = [
-  { label: 'Menghapus Watermark', desc: 'Bersihkan watermark dari video/gambar', href: '/generate/watermark-remover', icon: <Eraser className="h-4 w-4" /> },
-  // Video Upscale (RunningHub) disembunyikan sementara: provider KOID, pakai ARKX PSbot.
-  { label: 'Tingkatkan Kualitas Video', desc: 'Video jadi lebih tajam (hingga HD/4K)', href: '/generate/upscale-video', icon: <ArrowUpFromLine className="h-4 w-4" /> },
-  { label: 'Tingkatkan Kualitas Foto', desc: 'Foto jadi lebih tajam & detail', href: '/generate/upscaler', icon: <Wand2 className="h-4 w-4" /> },
-  { label: 'Gemini Tools', desc: 'Alat bantu AI Gemini lainnya', href: '/tools/gemini-tools', icon: <Gem className="h-4 w-4" />, pro: true },
-  { label: 'Bersihkan Metadata', desc: 'Hapus info tersembunyi dari file', href: '/tools/metadata-cleaner', icon: <FileCog className="h-4 w-4" /> },
-]
-
-// Top up per layanan diakses dari panel saldo di header & halaman Saldo Layanan.
-// Premium Booster dan Token Bank tidak dijual → menu mati dihapus.
-// Item harian untuk semua member.
-const toolsNavBase: NavItem[] = [
-  { label: 'Saldo Layanan', desc: 'Saldo, paket & riwayat pembayaran', href: '/saldo', icon: <Wallet className="h-4 w-4" /> },
-  { label: 'Add-on Akun', desc: 'Email siap pakai untuk akun tambahan', href: '/addon-akun', icon: <MailPlus className="h-4 w-4" /> },
-  { label: 'Lisensi Bulanan', desc: 'Lisensi member baru via PayGateMe', href: '/license', icon: <KeyRound className="h-4 w-4" /> },
-  { label: 'Affiliate Tools', desc: 'Alat bantu untuk affiliate', href: '/tools/affiliate', icon: <Share2 className="h-4 w-4" /> },
-  { label: 'Riset TikTok Shop', desc: 'Produk, kreator, video & live TikTok Shop yang sedang laku (ARKX Muller)', href: '/tools/riset-tiktok', icon: <Search className="h-4 w-4" /> },
-]
-
-// Item teknis: digabung ke grup "Lanjutan" yang default tertutup supaya
-// member awam tidak kewalahan — tetap satu klik untuk yang butuh.
-const advancedNav: NavItem[] = [
-  { label: 'Akun Layanan AI', desc: 'Hubungkan akun AI (token/API key) milikmu', href: '/providers', icon: <Zap className="h-4 w-4" /> },
-  { label: 'Kunci Gemini API', desc: 'API key Gemini pribadi', href: '/tools/gemini-keys', icon: <Key className="h-4 w-4" /> },
-  { label: 'Pengaturan', desc: 'Profil & pengaturan akun', href: '/settings', icon: <Settings className="h-4 w-4" /> },
-  { label: 'Plugin', desc: 'Plugin & ekstensi tambahan', href: '/plugins', icon: <Puzzle className="h-4 w-4" /> },
-]
+const toNavItem = (i: (typeof NAV_ITEMS)[number]): NavItem => ({
+  label: i.label, desc: i.desc, href: i.href, pro: i.pro,
+  icon: ICONS[i.icon] ?? <LayoutGrid className="h-4 w-4" />,
+})
 
 interface SidebarProps {
   collapsed?: boolean
@@ -169,16 +121,21 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
   const [adminSystemOpen, setAdminSystemOpen] = useState<boolean>(() => {
     try { return localStorage.getItem('arkxmotion.sidebar.adminSystemOpen') === '1' } catch { return false }
   })
-  const [advancedOpen, setAdvancedOpen] = useState<boolean>(() => {
-    try { return localStorage.getItem('arkxmotion.sidebar.advancedOpen') === '1' } catch { return false }
+  // Grup menu member bisa dilipat; pilihan tersimpan. Default: Utama &
+  // Buat Video terbuka, sisanya tertutup agar drawer tidak terlalu panjang.
+  const [groupOpen, setGroupOpen] = useState<Partial<Record<NavGroupId, boolean>>>(() => {
+    try { return JSON.parse(localStorage.getItem('arkxmotion.sidebar.groupOpen') || '{}') } catch { return {} }
   })
-  const toggleAdvanced = () => {
-    setAdvancedOpen((v) => {
-      const next = !v
-      try { localStorage.setItem('arkxmotion.sidebar.advancedOpen', next ? '1' : '0') } catch { /* abaikan */ }
+  const isGroupOpen = (id: NavGroupId) =>
+    groupOpen[id] ?? NAV_GROUPS.find((g) => g.id === id)?.defaultOpen ?? false
+  const toggleGroup = (id: NavGroupId) => {
+    setGroupOpen((prev) => {
+      const next = { ...prev, [id]: !(prev[id] ?? NAV_GROUPS.find((g) => g.id === id)?.defaultOpen ?? false) }
+      try { localStorage.setItem('arkxmotion.sidebar.groupOpen', JSON.stringify(next)) } catch { /* abaikan */ }
       return next
     })
   }
+  const [menuQuery, setMenuQuery] = useState('')
   const toggleAdminSystem = () => {
     setAdminSystemOpen((v) => {
       const next = !v
@@ -209,8 +166,8 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
     item.href === '/providers' && syncUnread > 0
       ? { ...item, badge: syncUnread > 99 ? '99+' : String(syncUnread) }
       : item
-  const toolsNav = toolsNavBase.map(withSyncBadge)
-  const advancedNavShown = advancedNav.map(withSyncBadge)
+  const memberNav = NAV_ITEMS.map(toNavItem).map(withSyncBadge)
+  const searchResults = menuQuery.trim() ? searchNav(menuQuery).map(toNavItem).map(withSyncBadge) : null
 
   const handleLogout = () => {
     logout()
@@ -281,7 +238,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
     { label: 'Notifications', href: '/admin/notifications', icon: <Bell className="h-4 w-4" /> },
   ]
 
-  const allNavItems = [...mainNav, ...createNav, ...audioNav, ...enhanceNav, ...toolsNav, ...advancedNavShown, ...adminNav, ...adminSystemNav]
+  const allNavItems = [...memberNav, ...adminNav, ...adminSystemNav]
   const byHref = new Map(allNavItems.map((i) => [i.href, i]))
   const frequentItems = topFrequent(6).map((href) => byHref.get(href)).filter(Boolean) as NavItem[]
 
@@ -458,12 +415,41 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
             </div>
           </div>
         )}
-        {renderNavGroup(mainNav)}
-        {renderNavGroup(createNav, 'Buat')}
-        {renderNavGroup(audioNav, 'Audio')}
-        {renderNavGroup(enhanceNav, 'Sempurnakan')}
-        {renderNavGroup(toolsNav, 'Akun & Saldo')}
-        {renderNavGroup(advancedNavShown, 'Lanjutan', { collapsible: true, open: advancedOpen, onToggle: toggleAdvanced })}
+        {!mini && (
+          <div className="px-1 pb-1 pt-2">
+            <label className="sr-only" htmlFor="cari-menu">Cari menu</label>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+              <input
+                id="cari-menu"
+                type="search"
+                value={menuQuery}
+                onChange={(e) => setMenuQuery(e.target.value)}
+                placeholder="Cari menu… mis. isi saldo, suara"
+                className="min-h-[48px] w-full rounded-xl border border-border bg-elevated/60 pl-9 pr-3 text-[13px] text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              />
+            </div>
+          </div>
+        )}
+        {searchResults ? (
+          searchResults.length > 0 ? (
+            renderNavGroup(searchResults, `Hasil cari (${searchResults.length})`)
+          ) : (
+            <p className="px-3 py-4 text-[12px] leading-relaxed text-muted-foreground">
+              Menu “{menuQuery}” tidak ketemu. Coba kata lain, mis. “video”, “gambar”, “saldo”, atau “suara”.
+            </p>
+          )
+        ) : (
+          NAV_GROUPS.map((g) => {
+            const items = itemsInGroup(g.id).map(toNavItem).map(withSyncBadge)
+            const hasActive = items.some((i) => isActive(i.href))
+            return (
+              <div key={g.id}>
+                {renderNavGroup(items, g.label, { collapsible: true, open: isGroupOpen(g.id) || hasActive, onToggle: () => toggleGroup(g.id) })}
+              </div>
+            )
+          })
+        )}
         {user?.role === 'admin' && renderNavGroup(adminNav, 'Admin')}
         {user?.role === 'admin' && renderNavGroup(adminSystemNav, 'Admin · Sistem', { collapsible: true, open: adminSystemOpen, onToggle: toggleAdminSystem })}
       </nav>

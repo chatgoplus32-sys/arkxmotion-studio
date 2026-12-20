@@ -76,7 +76,7 @@ test('segel: Affiliate Automation memakai rotasi key pribadi + menu Gemini Keys 
   assert.match(halaman, /putarGemini\(/)
   assert.match(halaman, /kunciGeminiPribadi\(\)/)
   assert.match(halaman, /if \(!hasil\) \{\n          const res = await fetch\('\/api\/public\/studio-ai/)
-  const sidebar = fs.readFileSync('src/components/layout/Sidebar.tsx', 'utf8')
+  const sidebar = fs.readFileSync('src/lib/navMenu.ts', 'utf8')
   assert.ok(sidebar.includes("'/tools/gemini-keys'"))
   const menu = fs.readFileSync('src/pages/GeminiKeys.tsx', 'utf8')
   assert.ok(menu.includes('addKey(\'gemini\''))

@@ -17,9 +17,9 @@ test('flag CLONE_VOICE_ENABLED mati', () => {
 })
 
 test('menu Sidebar dan CommandPalette menyembunyikan Clone Voice saat flag mati', () => {
-  for (const file of ['src/components/layout/Sidebar.tsx', 'src/components/layout/CommandPalette.tsx']) {
+  for (const file of ['src/lib/navMenu.ts', 'src/components/layout/CommandPalette.tsx']) {
     const src = read(file)
-    assert.ok(src.includes("from '@/lib/featureFlags'"), `${file} mengimpor flag`)
+    assert.ok(src.includes('featureFlags'), `${file} mengimpor flag`)
     assert.match(src, /CLONE_VOICE_ENABLED\s*\n?\s*\?/, `${file} menggerbangi item Clone Voice dengan flag`)
   }
 })

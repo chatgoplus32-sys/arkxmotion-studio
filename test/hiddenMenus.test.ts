@@ -6,6 +6,7 @@ import path from 'node:path'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SIDEBAR = readFileSync(path.join(ROOT, 'src/components/layout/Sidebar.tsx'), 'utf8')
+const NAVMENU = readFileSync(path.join(ROOT, 'src/lib/navMenu.ts'), 'utf8')
 const PALETTE = readFileSync(path.join(ROOT, 'src/components/layout/CommandPalette.tsx'), 'utf8')
 const LANDING = readFileSync(path.join(ROOT, 'src/pages/LandingPage.tsx'), 'utf8')
 const ROUTE_META = readFileSync(path.join(ROOT, 'src/lib/routeMeta.ts'), 'utf8')
@@ -79,9 +80,9 @@ test('komponen chat MAAM tidak memakai dangerouslySetInnerHTML', () => {
 })
 
 test('menu Multi Agent terdaftar sebagai Pro di sidebar, palette, dan metadata', () => {
-  assert.ok(SIDEBAR.includes("label: 'Multi-Agent'"))
-  assert.ok(SIDEBAR.includes("href: '/generate/multi-agent'"))
-  assert.ok(SIDEBAR.includes('pro: true'))
+  assert.ok(NAVMENU.includes("label: 'Tim AI'"))
+  assert.ok(NAVMENU.includes("href: '/generate/multi-agent'"))
+  assert.ok(NAVMENU.includes('pro: true'))
   assert.ok(PALETTE.includes("route: '/tools/multi-agent'"))
   assert.ok(PALETTE.includes('proOnly: true'))
   assert.ok(ROUTE_META.includes("'/tools/multi-agent': ['Multi Agent', 'Buat', true]"))

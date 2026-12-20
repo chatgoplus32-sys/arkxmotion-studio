@@ -43,7 +43,7 @@ test('palette memuat route yatim & label selaras sidebar', () => {
     assert.ok(pal.includes(`route: '${r}'`), `palette harus memuat ${r}`)
   }
   assert.ok(pal.includes("label: 'Hasil Saya'"), 'palette Hasil Saya')
-  assert.ok(pal.includes("label: 'Pengaturan'"), 'palette Pengaturan')
+  assert.ok(pal.includes("label: 'Pengaturan Akun'"), 'palette Pengaturan Akun')
 })
 
 test('ProgressBar bersama berlabel & ITV pengaturan tambahan', () => {

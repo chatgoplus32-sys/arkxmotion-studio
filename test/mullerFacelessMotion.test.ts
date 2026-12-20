@@ -313,7 +313,7 @@ test('segel sumber: consuming hanya approve, timeout naskah 180dtk, menu & route
   assert.ok(relay.includes('bolehAksesScriptMuller'), 'kepemilikan dicek relay')
   const appTsx = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
   assert.ok(appTsx.includes('/generate/faceless') && appTsx.includes('/generate/motion-grafis'))
-  const sidebar = readFileSync(new URL('../src/components/layout/Sidebar.tsx', import.meta.url), 'utf8')
+  const sidebar = readFileSync(new URL('../src/lib/navMenu.ts', import.meta.url), 'utf8')
   assert.ok(sidebar.includes("href: '/generate/faceless'") && sidebar.includes("href: '/generate/motion-grafis'"))
   const palette = readFileSync(new URL('../src/components/layout/CommandPalette.tsx', import.meta.url), 'utf8')
   assert.ok(palette.includes("route: '/generate/faceless'") && palette.includes("route: '/generate/motion-grafis'"))

@@ -10,6 +10,9 @@ const SIDEBAR = readFileSync(path.join(ROOT, 'src/components/layout/Sidebar.tsx'
 const DASHBOARD = readFileSync(path.join(ROOT, 'src/pages/Dashboard.tsx'), 'utf8')
 const PALETTE = readFileSync(path.join(ROOT, 'src/components/layout/CommandPalette.tsx'), 'utf8')
 const APP = readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8')
+// Menu member kini bersumber tunggal di src/lib/navMenu.ts (rombak mobile
+// 2026-12-20); admin tetap di Sidebar.tsx.
+const NAVMENU = readFileSync(path.join(ROOT, 'src/lib/navMenu.ts'), 'utf8')
 
 /**
  * Prioritas #2 audit UI 2026-12-05: sidebar 50+ item sulit di-scan, dua tool
@@ -18,7 +21,8 @@ const APP = readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8')
  */
 
 function sidebarHrefs(): string[] {
-  return [...SIDEBAR.matchAll(/href: '([^']+)'/g)].map((m) => m[1]).filter((h) => h.startsWith('/'))
+  const itemsOnly = NAVMENU.slice(NAVMENU.indexOf('export const NAV_ITEMS'), NAVMENU.indexOf('export const BOTTOM_NAV'))
+  return [...(itemsOnly + SIDEBAR).matchAll(/href: '([^']+)'/g)].map((m) => m[1]).filter((h) => h.startsWith('/'))
 }
 
 function appRoutes(): Set<string> {
@@ -47,10 +51,10 @@ test('grup satu item "PosBot AI" sudah dibubarkan', () => {
 })
 
 test('upscale video ARKX PSbot tampil, RunningHub disembunyikan sementara (KOID)', () => {
-  for (const src of [SIDEBAR, PALETTE]) {
+  for (const src of [SIDEBAR, PALETTE, NAVMENU]) {
     assert.ok(!src.includes("label: 'Video Upscale (RunningHub)'"), 'Menu Video Upscale RunningHub harus disembunyikan')
-    assert.ok(src.includes('Tingkatkan Kualitas Video'), 'Label "Tingkatkan Kualitas Video" hilang')
   }
+  assert.ok(NAVMENU.includes('Video Lebih Tajam'), 'Label awam "Video Lebih Tajam" hilang')
   assert.ok(!SIDEBAR.includes("label: 'Video Upscaler'"), 'Label ambigu "Video Upscaler" masih ada di sidebar')
   assert.ok(!SIDEBAR.includes("label: 'Upscale Video',"), 'Label ambigu "Upscale Video" masih ada di sidebar')
   assert.ok(!SIDEBAR.includes('Upscale Video (ARKX PSbot)'), 'Label jargon provider di menu harus diganti label awam')
@@ -87,9 +91,10 @@ test('dashboard: shortcut hero dan kartu "Mulai 3 Langkah" sudah dihapus', () =>
 })
 
 test('dashboard: Quick Generate tetap menjadi satu-satunya blok shortcut', () => {
-  assert.ok(DASHBOARD.includes('QUICK_TOOLS'), 'Blok Quick Generate hilang dari dashboard')
-  assert.ok(DASHBOARD.includes('Quick Generate'), 'Judul "Quick Generate" hilang')
-  for (const tool of ['Motion Control', 'Image to Video', 'Edit Image', 'Video Upscale', 'Voice Over', 'AI Upscaler', 'Music Generator']) {
+  assert.ok(DASHBOARD.includes('QUICK_TOOLS'), 'Blok shortcut hilang dari dashboard')
+  assert.ok(DASHBOARD.includes('Mau buat apa hari ini?'), 'Judul awam dashboard hilang')
+  assert.ok(DASHBOARD.includes('DASHBOARD_SHORTCUTS'), 'Kartu besar shortcut hilang')
+  for (const tool of ['Karakter Ikuti Gerakan', 'Gambar Jadi Video', 'Edit Gambar', 'Video Lebih Tajam', 'Suara Narasi', 'Foto Lebih Tajam', 'Buat Musik']) {
     assert.ok(DASHBOARD.includes(`label: '${tool}'`), `Tool "${tool}" hilang dari Quick Generate`)
   }
 })
@@ -100,10 +105,10 @@ test('kartu ringkasan sejajar: baris nilai setinggi minimal tetap, nama paket le
 })
 
 test('routeMeta sejalan dengan sidebar (label & grup)', () => {
-  assert.deepEqual(getRouteInfo('/generate/dracin'), { label: 'Drama Cina', section: 'Buat' })
-  assert.deepEqual(getRouteInfo('/generate/video-upscaler'), { label: 'Tingkatkan Kualitas Video', section: 'Sempurnakan' })
+  assert.deepEqual(getRouteInfo('/generate/dracin'), { label: 'Drama Cina', section: 'Buat Video' })
+  assert.deepEqual(getRouteInfo('/generate/image-to-video'), { label: 'Gambar Jadi Video', section: 'Buat Video' })
   assert.deepEqual(getRouteInfo('/admin/affiliate'), { label: 'Affiliate Admin', section: 'Admin' })
-  assert.equal(getRouteInfo('/generate/auto-content').section, 'Buat')
-  assert.equal(getRouteInfo('/generate/h3-music-avatar').section, 'Audio')
-  assert.equal(getRouteInfo('/tools/clipper').section, 'Buat')
+  assert.equal(getRouteInfo('/generate/auto-content').section, 'Buat Video')
+  assert.equal(getRouteInfo('/generate/voice-over').section, 'Suara & Musik')
+  assert.equal(getRouteInfo('/saldo').section, 'Saldo & Paket')
 })

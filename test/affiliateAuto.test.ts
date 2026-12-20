@@ -101,7 +101,7 @@ test('route, menu, dan halaman affiliate automation terpasang', () => {
   assert.match(baca('server/index.ts'), /\/api\/affiliate-auto/)
   assert.match(baca('src/App.tsx'), /\/generate\/affiliate-automation/)
   assert.match(baca('src/App.tsx'), /ProRoute><AffiliateAutomationPage/)
-  assert.match(baca('src/components/layout/Sidebar.tsx'), /ARKX Affiliate Automation/)
+  assert.match(baca('src/lib/navMenu.ts'), /Video Produk Massal/)
   assert.match(baca('src/components/layout/CommandPalette.tsx'), /affiliate-automation/)
   assert.match(baca('src/lib/routeMeta.ts'), /affiliate-automation/)
   // Menu affiliate lama tidak diganggu.
