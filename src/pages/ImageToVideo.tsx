@@ -51,13 +51,15 @@ import type { NexabotSessionInfo } from '@/lib/nexabot'
 import { PROVIDER_MODELS, QUALITY_OPTIONS, RATIOS, MODEL_RATIO_RESTRICTIONS, TEMPLATES, CREATEPULSE_API } from './image-to-video/constants'
 
 import VideoPlayer from './image-to-video/VideoPlayer'
+import ModelPicker from './image-to-video/ModelPicker'
+import { priceRangeLabel } from './image-to-video/modelPicker'
 import { nexabotPathPill } from './image-to-video/nexabotPathPill'
 import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRemainingLabel, nexabotFreeForModel, nexabotPreferServerKey, isPremiumCreditModelName, isPremiumWebModelName, premiumUnitsForModel, NEXABOT_PRICE_FALLBACK, NEXABOT_BOOSTER_COMING_SOON, type NexabotWallet } from '@/lib/nexabotWallet'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet, type PosbotWallet } from '@/lib/posbotWallet'
 import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet, type DirghiWallet } from '@/lib/dirghiWallet'
 import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, type UniverseAiWallet } from '@/lib/universeaiWallet'
-import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerFamily, mullerFamilies, deteksiDurasiMedia, mullerModes, mullerModeMeta, mullerModelMeta, mullerModeOptions, mullerHargaMulai, mullerVariantPrice, mullerEstimate, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
+import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerFamily, deteksiDurasiMedia, mullerModes, mullerModeMeta, mullerModelMeta, mullerModeOptions, mullerHargaMulai, mullerVariantPrice, mullerEstimate, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
 import { isServerKey } from '@/lib/providerServerKey'
 import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
@@ -78,13 +80,21 @@ const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi', 
 
 // Bahasa sehari-hari untuk pemilih provider — hindari istilah model/keys mentah.
 const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommended?: boolean }>> = {
-  createpulse: { tagline: 'Tanpa API key sendiri — generate pakai saldo CreatePulse (wajib login).', recommended: true },
-  nexabot: { tagline: 'Bayar per video dengan saldo ARKX Nxbot atau Paket Unlimited.' },
-  runninghub: { tagline: 'Workflow populer: Seedance dan MiniMax H3 — bayar pakai saldo app (top up) atau API key sendiri.' },
-  seavi: { tagline: 'Image to video & multimodal — tanpa API key kalau token ARKX SV labs sudah diisi.' },
-  posbot: { tagline: 'Bayar pakai saldo Rupiah ARKX PSbot — 29 model video (T2V · I2V · SFV · F2F · R2V/V2V), API key pb_live_… dari bot Telegram.' },
-  dirghi: { tagline: 'Server-managed — top up saldo Rupiah ARKX Drghi, tanpa API key member. 10 model Ready: Grok, Wan 3.0, Wan Ref, dan MiniMax H3.' },
-  universeai: { tagline: 'Server-managed — top up saldo Rupiah ARKX Studio. Seedance 2.5, Wan 3.0, Kling 4, OmniFlash & MuseAI per combo durasi/resolusi.' },
+  nexabot: { tagline: 'Paling mudah untuk pemula — dari teks, gambar, referensi, sampai video panjang 45 detik.', recommended: true },
+  seavi: { tagline: 'Banyak model populer (Kling, Seedance, Wan) — bayar pakai token, 1–2 token per video.' },
+  posbot: { tagline: 'Pilihan model terbanyak — bayar pakai saldo Rupiah, harga jelas per video.' },
+  dirghi: { tagline: 'Model siap pakai (Grok, Wan, MiniMax) — top up saldo Rupiah, tanpa ribet.' },
+  universeai: { tagline: 'Model premium terbaru (Seedance, Wan, Kling) — bayar saldo Rupiah per video.' },
+  muller: { tagline: 'Katalog model video lengkap — bayar saldo Rupiah, harga mulai terlihat di tiap model.' },
+}
+
+// Kredit yang ditampilkan ke member untuk model ARKX Nxbot. Model premium
+// jalur web: `cr` katalog = kredit upstream (1,5), sedangkan tarif member
+// mengikuti Rupiahnya (HappyWAN 45s 2,5 cr, Seedance 2 cr, Kling 1,5 cr —
+// premiumUnitsForModel). Kartu model & kisaran harga provider harus memakai
+// angka member ini, bukan angka upstream.
+function nexabotMemberCredit(m: { cr: number; apiModel?: string }): number {
+  return isPremiumWebModelName(m.apiModel) ? premiumUnitsForModel(m.apiModel) / 4 : m.cr
 }
 
 export default function ImageToVideoPage() {
@@ -211,7 +221,6 @@ export default function ImageToVideoPage() {
   const [posbotMode, setPosbotMode] = useState('')
   const [dirghiMode, setDirghiMode] = useState('')
   const [mullerMode, setMullerMode] = useState('')
-  const [mullerFamilyFilter, setMullerFamilyFilter] = useState('')
   const [mullerDuration, setMullerDuration] = useState('')
   const [mullerResolution, setMullerResolution] = useState('')
   const [mullerAspect, setMullerAspect] = useState('')
@@ -687,7 +696,16 @@ export default function ImageToVideoPage() {
   const totalCredits = currentModel ? (currentQuality?.cr ?? Math.round(currentModel.cr * (currentQuality?.mult || 1))) : 0
   // ARKX Nxbot: tampilkan kredit sebagai desimal (0.3 cr Omni Flash 1.2 / 0.2 cr
   // Omni Lama 10s), bukan bulatkan ke 0
-  const displayCredits = provider === 'nexabot' ? (totalCredits || 0.3) : totalCredits
+  // Model premium: cr katalog/opsi = kredit upstream; yang ditampilkan ke
+  // member adalah tarif membernya (HappyWAN 45s 2,5 cr, Seedance 2 cr,
+  // Kling 1,5 cr, HappyWAN 15 dtk 1,5 cr).
+  const displayCredits = provider === 'nexabot'
+    ? (isNbPremiumWeb
+      ? premiumUnitsForModel(nbApiModel) / 4
+      : nbApiModel.startsWith('happywan_') && currentQuality?.value === '15'
+        ? premiumUnitsForModel('happywan_15s') / 4
+        : (totalCredits || 0.3))
+    : totalCredits
   // Mode yang sudah dibebaskan paket JANGAN menampilkan harga kredit upstream
   // (mis. 0,2 cr Omni Lama): itu biaya akun server, bukan tagihan member. Tanpa
   // ini user membaca "Est. Cost 0.2 cr" padahal saldo rupiahnya tidak tersentuh.
@@ -4148,9 +4166,9 @@ export default function ImageToVideoPage() {
         <div className="mb-3 flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2.5">
           <span className="text-base leading-none">💡</span>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            <b className="text-foreground">Baru pertama kali?</b> Pilih <b className="text-foreground">💜 CreatePulse</b> — sudah diatur admin, jadi tidak perlu API key.
-            <b className="text-foreground"> ARKX Nxbot</b>, <b className="text-foreground">ARKX SV labs</b>,  <b className="text-foreground">ARKX PSbot</b>, dan <b className="text-foreground">ARKX Drghi</b> juga bisa dipakai tanpa API key kalau saldo/token layanan itu sudah diisi.
-            Layanan lain perlu API key yang ditambahkan di menu <Link to="/providers" className="font-medium text-primary hover:underline">Providers</Link>.
+            <b className="text-foreground">Baru pertama kali?</b> Pilih <b className="text-foreground">ARKX Nxbot</b> yang bertanda "Disarankan" — tinggal top up saldo, tidak perlu API key sendiri.
+            Semua layanan di bawah bisa dipakai tanpa API key pribadi selama saldo/token layanan itu sudah diisi.
+            Kartu bertanda <b className="text-foreground">Siap dipakai</b> berarti saldonya sudah cukup untuk mulai.
           </p>
         </div>
 
@@ -4201,7 +4219,24 @@ export default function ImageToVideoPage() {
                   )}
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-2">
-                  <span className="text-[10px] text-muted-foreground">{pid === 'muller' ? mullerCatalog.length : providerModels.length} pilihan model</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {pid === 'muller' ? mullerCatalog.length : providerModels.length} pilihan model
+                    {(() => {
+                      const range = priceRangeLabel(
+                        pid === 'muller'
+                          ? mullerCatalog.map((m) => ({ value: m.id, label: m.name || m.id, cr: mullerHargaMulai(m) }))
+                          : pid === 'nexabot'
+                            ? providerModels.map((m) => ({ ...m, cr: nexabotMemberCredit(m) }))
+                            : providerModels,
+                        (cr) => pid === 'seavi'
+                          ? `${cr} token`
+                          : pid === 'nexabot'
+                            ? `${String(cr).replace('.', ',')} kredit`
+                            : formatRp(cr),
+                      )
+                      return range ? <> · <b className="text-foreground">{range}</b>/video</> : null
+                    })()}
+                  </span>
                   <span className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
                     ready
                       ? 'border-success/20 bg-success/10 text-success'
@@ -5166,55 +5201,40 @@ export default function ImageToVideoPage() {
 
             {/* Default Settings */}
             <div className="xl:col-span-2">
-              <Section title="2 · Atur Video">
-                <button type="button" onClick={() => setShowAdvanced((v) => !v)} aria-expanded={showAdvanced} className="mb-3 flex min-h-[44px] w-full flex-wrap items-center gap-2 rounded-xl border border-border bg-background/40 px-3 py-2 text-left text-xs transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                  <span className="font-bold text-foreground">Pengaturan lanjutan</span>
-                  <span className="text-muted-foreground">{models.find((m) => m.value === model)?.label || 'model default'} · rasio {ratio}</span>
-                  <span className="ml-auto text-primary">{showAdvanced ? 'Sembunyikan' : 'Tampilkan'}</span>
+              <Section title="2 · Pilih Model & Atur Video" sub="Pilih cara buat video, lalu ketuk kartu model yang kamu mau. Harga tiap model terlihat jelas di kartunya.">
+                <ModelPicker
+                  key={provider}
+                  providerName={PROVIDER_CONFIGS[provider].name}
+                  selectedValue={model}
+                  onSelect={setModel}
+                  models={models.map((m) => ({
+                    value: m.value,
+                    label: m.label,
+                    cr: provider === 'nexabot' ? nexabotMemberCredit(m) : m.cr,
+                    apiModel: m.apiModel,
+                    familyLabel: (m as any).familyLabel,
+                    priceLabel: provider === 'createpulse'
+                      ? `Rp ${cpCost(m.apiModel).toLocaleString('id-ID')}`
+                      : provider === 'muller'
+                        ? `mulai ${(m as any).estimate ? '±' : ''}Rp ${m.cr.toLocaleString('id-ID')}`
+                        : provider === 'posbot' || provider === 'dirghi' || provider === 'universeai'
+                          ? `Rp ${m.cr.toLocaleString('id-ID')}`
+                          : provider === 'runninghub'
+                            ? `${formatRp(rhModelPrice(rhPricing, m.apiModel === 'seedance2' ? 'submit-seedance2' : m.apiModel === 'seedance26' ? 'submit-seedance2.6' : 'submit-h3-i2v'))}/video`
+                            : provider === 'seavi'
+                              ? `${m.cr} token`
+                              : provider === 'nexabot'
+                                ? `${String(nexabotMemberCredit(m)).replace('.', ',')} kredit`
+                                : m.cr === 0 ? 'kuota' : '$' + (m.cr / 1000).toFixed(3),
+                  }))}
+                />
+                <button type="button" onClick={() => setShowAdvanced((v) => !v)} aria-expanded={showAdvanced} className="mb-3 mt-4 flex min-h-[48px] w-full flex-wrap items-center gap-2 rounded-xl border border-border bg-background/40 px-3.5 py-2 text-left text-sm transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  <span className="font-bold text-foreground">Pengaturan tambahan</span>
+                  <span className="text-muted-foreground">rasio {ratio} · durasi/resolusi · template prompt</span>
+                  <span className="ml-auto font-semibold text-primary">{showAdvanced ? 'Sembunyikan' : 'Tampilkan'}</span>
                 </button>
                 <div className={`${showAdvanced ? 'grid' : 'hidden'} grid-cols-1 lg:grid-cols-2 gap-4`}>
                   <div>
-                    <Label>Model AI ({PROVIDER_CONFIGS[provider].name})</Label>
-                    <Select
-                      value={model}
-                      onChange={(e) => setModel(e.target.value)}
-                      options={models.filter((m) => !mullerFamilyFilter || (m as any).family === mullerFamilyFilter || m.value === model).map((m) => ({
-                        value: m.value,
-                        label: provider === 'createpulse'
-                          ? `${m.label} — Rp ${cpCost(m.apiModel).toLocaleString('id-ID')}`
-                          : provider === 'muller'
-                            ? `${m.label} — mulai ${(m as any).estimate ? '±' : ''}Rp ${m.cr.toLocaleString('id-ID')}`
-                            : provider === 'posbot' || provider === 'dirghi'
-                            ? `${m.label} — Rp ${m.cr.toLocaleString('id-ID')}`
-                            : provider === 'runninghub'
-                              ? `${m.label} — ${formatRp(rhModelPrice(rhPricing, m.apiModel === 'seedance2' ? 'submit-seedance2' : m.apiModel === 'seedance26' ? 'submit-seedance2.6' : 'submit-h3-i2v'))}/generate`
-                            : provider === 'seavi'
-                              ? `${m.label} — ${m.cr} token`
-                              : `${m.label} — ${m.cr === 0 ? 'kuota' : '$' + (m.cr / 1000).toFixed(3)}`,
-                      }))}
-                    />
-                    {isMuller && mullerCatalog.length > 8 && (
-                      <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Kelompok model ARKX Muller">
-                        <button type="button" onClick={() => setMullerFamilyFilter('')} aria-pressed={!mullerFamilyFilter} className={`min-h-[36px] rounded-lg border px-2.5 text-[11px] font-semibold transition ${!mullerFamilyFilter ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:text-foreground'}`}>
-                          Semua ({mullerCatalog.length})
-                        </button>
-                        {mullerFamilies(mullerCatalog).map((f) => (
-                          <button
-                            key={f.key}
-                            type="button"
-                            aria-pressed={mullerFamilyFilter === f.key}
-                            onClick={() => {
-                              setMullerFamilyFilter(f.key)
-                              const pertama = models.find((m) => (m as any).family === f.key)
-                              if (pertama) setModel(pertama.value)
-                            }}
-                            className={`min-h-[36px] rounded-lg border px-2.5 text-[11px] font-semibold transition ${mullerFamilyFilter === f.key ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:text-foreground'}`}
-                          >
-                            {f.label} ({f.count})
-                          </button>
-                        ))}
-                      </div>
-                    )}
                     {isDirghi && dirghiSpec && dirghiModeSpec && (
                       <div className="text-[11px] text-muted-foreground mt-1.5">
                         Mode <span className="text-foreground font-medium">{dirghiModeSpec.label}</span>
@@ -5292,6 +5312,13 @@ export default function ImageToVideoPage() {
               />
             </div>
 
+            {currentModel && (
+              <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-sm" aria-live="polite">
+                <span className="text-muted-foreground">Siap dibuat dengan</span>
+                <b>{PROVIDER_CONFIGS[provider].icon} {PROVIDER_CONFIGS[provider].name}</b>
+                <span className="text-muted-foreground">· {currentModel.label.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\s]+/u, '')} · rasio {ratio}</span>
+              </div>
+            )}
             <div className="flex items-center gap-3 mt-4 flex-wrap">
               <Button
                 onClick={() => setShowPreview(true)}

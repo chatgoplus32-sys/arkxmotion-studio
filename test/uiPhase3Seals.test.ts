@@ -2,7 +2,7 @@
  * SEGEL fase-3 audit UI: CTA berbahasa awam konsisten, error generate
  * memberi jalan keluar, judul seksi tanpa emoji, palette memuat route
  * SML & topup yang dulu yatim, ProgressBar bersama berlabel, dan
- * ImageToVideo membungkus parameter teknis dalam "Pengaturan lanjutan".
+ * ImageToVideo pemilih model kartu ramah pemula + parameter teknis dalam "Pengaturan tambahan".
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -46,10 +46,11 @@ test('palette memuat route yatim & label selaras sidebar', () => {
   assert.ok(pal.includes("label: 'Pengaturan'"), 'palette Pengaturan')
 })
 
-test('ProgressBar bersama berlabel & ITV pengaturan lanjutan', () => {
+test('ProgressBar bersama berlabel & ITV pengaturan tambahan', () => {
   assert.ok(baca('../src/components/ui/ProgressBar.tsx').includes('aria-label={label'), 'ProgressBar punya aria-label')
   const itv = baca('../src/pages/ImageToVideo.tsx')
-  assert.ok(itv.includes('Pengaturan lanjutan'), 'ITV punya Pengaturan lanjutan')
+  assert.ok(itv.includes('Pengaturan tambahan'), 'ITV punya Pengaturan tambahan')
+  assert.ok(itv.includes('<ModelPicker'), 'ITV pemilih model kartu selalu terlihat')
   assert.ok(itv.includes('showAdvanced'), 'ITV state showAdvanced ada')
 })
 
