@@ -162,7 +162,7 @@ export default function NexaBotTopupPage() {
           endpoint === 'package'
             ? `Paket ${pkg.label} ${pkg.days} hari diajukan — ${formatRp(pkg.price)}`
             : endpoint === 'premium'
-              ? `${premiumPack.credits} Premium Credit NexaVids diajukan — ${formatRp(premiumPack.price)}`
+              ? `${premiumPack.credits} Premium Credit diajukan — ${formatRp(premiumPack.price)}`
               : `Topup ${formatRp(amount)} diajukan`,
           'success',
         )
@@ -231,7 +231,7 @@ export default function NexaBotTopupPage() {
     mode === 'package'
       ? `Halo admin, saya ingin beli Paket ARKX Nxbot ${namaPaketIni} (${formatRp(pkg.price)})`
       : mode === 'premium'
-        ? `Halo admin, saya ingin beli Premium Credit NexaVids 2.0 ${premiumPack.credits} kredit (${formatRp(premiumPack.price)})`
+        ? `Halo admin, saya ingin beli Premium Credit ${premiumPack.credits} kredit (${formatRp(premiumPack.price)})`
         : `Halo admin, saya ingin top up saldo ARKX Nxbot ${formatRp(amount)}`,
   )
 
@@ -241,7 +241,7 @@ export default function NexaBotTopupPage() {
         eyebrow="ARKX Nxbot"
         title="Top Up &"
         highlight="Paket"
-        desc={`Saldo ${formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate, Unlimited semua mode mulai ${formatRp(hargaUnlimitedMulai)}${paketBooster.length ? ` — Premium Booster (Omni + GPT Image) ${formatRp(paketBooster[0].price)}/hari` : ''} — Premium Credit NexaVids 2.0 Rp500/generate (0,5 kredit)`}
+        desc={`Saldo ${formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate, Unlimited semua mode mulai ${formatRp(hargaUnlimitedMulai)}${paketBooster.length ? ` — Premium Booster (Omni + GPT Image) ${formatRp(paketBooster[0].price)}/hari` : ''} — Premium Credit model premium Rp500–Rp1.500/generate (0,5–1,5 kredit)`}
       />
 
       {/* Saldo + status paket */}
@@ -255,7 +255,7 @@ export default function NexaBotTopupPage() {
             <div className="text-2xl font-bold">{formatRp(wallet?.balance ?? 0)}</div>
           </div>
           <div className="ml-auto text-right">
-            <div className="text-xs text-muted-foreground">Premium Credit NexaVids (kamu)</div>
+            <div className="text-xs text-muted-foreground">Premium Credit (kamu)</div>
             <div className="text-2xl font-bold text-primary">{premiumCredits.toLocaleString('id-ID')} <span className="text-sm font-medium">kredit</span></div>
             <div className="text-[11px] text-muted-foreground">≈ {Math.floor(premiumCredits * 2)} generate · 48 jam per topup</div>
           </div>
@@ -277,7 +277,7 @@ export default function NexaBotTopupPage() {
 
         <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
           <span>Semua mode (t2v, sfv, i2v, r2v, extend, img, music, tts): <b className="text-foreground">{formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate</b></span>
-          <span>Premium Credit NexaVids: <b className="text-foreground">{premiumCredits.toLocaleString('id-ID')} kredit</b> (≈ {Math.floor(premiumCredits * 2)} generate)</span>
+          <span>Premium Credit: <b className="text-foreground">{premiumCredits.toLocaleString('id-ID')} kredit</b> (model premium 0,5–1,5 kredit/generate)</span>
           {unlimited?.active && (
             <Badge variant="success">
               <Zap className="h-3 w-3 mr-1" />
@@ -375,10 +375,10 @@ export default function NexaBotTopupPage() {
         </div>
       </Section>
 
-      {/* Premium Credit — khusus NexaVids 2.0 (video & gambar) */}
-      <Section title="Premium Credit — NexaVids 2.0" sub="Hanya untuk NexaVids 2.0 video & gambar — 0,5 kredit per generate, kedaluwarsa 48 jam setelah topup lunas">
+      {/* Premium Credit — model premium (NexaVids/HappyWAN/jalur web) */}
+      <Section title="Premium Credit — Model Premium" sub="Untuk NexaVids 2.0 & HappyWAN (0,5–0,75 kredit/generate) serta HappyWan 45s, Seedance 2.5 Flash & Kling Motion Control 3.0 (1,5 kredit/generate) — kedaluwarsa 48 jam setelah topup lunas">
         <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-          <span>Saldo Premium Credit kamu: <b className="text-foreground">{premiumCredits.toLocaleString('id-ID')} kredit</b> (setara ±{Math.floor(premiumCredits * 2)} generate)</span>
+          <span>Saldo Premium Credit kamu: <b className="text-foreground">{premiumCredits.toLocaleString('id-ID')} kredit</b></span>
           <span>1 kredit = Rp1.000 · topup kelipatan Rp2.000 · terpisah dari saldo reguler</span>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -395,7 +395,7 @@ export default function NexaBotTopupPage() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-bold">{p.credits} kredit</span>
-                  <span className="text-[11px] text-muted-foreground">≈ {p.credits * 2}× generate</span>
+                  <span className="text-[11px] text-muted-foreground">0,5–1,5 kredit/generate</span>
                 </div>
                 <div className="mt-2 text-2xl font-bold text-primary">{formatRp(p.price)}</div>
                 <div className={`mt-2 text-[11px] font-medium ${selected ? 'text-primary' : 'text-transparent'}`}>✓ Dipilih</div>
@@ -409,13 +409,13 @@ export default function NexaBotTopupPage() {
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <Sparkles className="h-5 w-5 text-primary" />
-                <span className="font-bold text-lg">{premiumPack.credits} Premium Credit — NexaVids 2.0</span>
+                <span className="font-bold text-lg">{premiumPack.credits} Premium Credit — Model Premium</span>
               </div>
               <div className="text-3xl font-bold text-primary">{formatRp(premiumPack.price)}</div>
               <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
-                <li>• 1 kredit = {2} generate NexaVids (video atau gambar, 0,5 kredit/generate)</li>
+                <li>• 1 kredit = Rp1.000 — NexaVids 2.0/HappyWAN 0,5–0,75 kredit/generate, HappyWan 45s/Seedance 2.5 Flash/Kling Motion Control 3.0 1,5 kredit/generate</li>
                 <li>• Kedaluwarsa 48 jam setelah pembayaran lunas — pakai sebelum hangus</li>
-                <li>• Khusus NexaVids 2.0; tidak bisa dipakai generator lain dan tidak termasuk Paket Unlimited</li>
+                <li>• Khusus model premium di atas; tidak bisa dipakai generator reguler dan tidak termasuk Paket Unlimited</li>
                 <li>• Pembelian tidak dapat direfund; kredit untuk generate yang gagal otomatis kembali selama masa berlaku</li>
               </ul>
             </div>
@@ -537,7 +537,7 @@ export default function NexaBotTopupPage() {
               <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
               {!(velianpay?.checkout_url || velianpay?.qris_image) && (
                 <QrisPanel
-                  amountLabel={`${mode === 'package' ? `${pkg.label}` : mode === 'premium' ? `Premium Credit NexaVids ${submitted.credits || premiumPack.credits} kredit` : 'Top up saldo'} · ${formatRp(submitted.amount)}`}
+                  amountLabel={`${mode === 'package' ? `${pkg.label}` : mode === 'premium' ? `Premium Credit ${submitted.credits || premiumPack.credits} kredit` : 'Top up saldo'} · ${formatRp(submitted.amount)}`}
                   exactAmount={submitted.amount_total ?? undefined}
                   onRetry={handleRetryQris}
                   retrying={qrRetrying}
@@ -578,7 +578,7 @@ export default function NexaBotTopupPage() {
                 ? mode === 'package'
                   ? 'Pembayaran terverifikasi otomatis — paket sudah aktif dan siap dipakai.'
                   : mode === 'premium'
-                    ? 'Pembayaran terverifikasi otomatis — Premium Credit NexaVids sudah masuk dan berlaku 48 jam. Siap dipakai generate video/gambar NexaVids 2.0.'
+                    ? 'Pembayaran terverifikasi otomatis — Premium Credit sudah masuk dan berlaku 48 jam. Siap dipakai generate model premium (NexaVids 2.0, HappyWAN, HappyWan 45s, Seedance 2.5 Flash, Kling Motion Control 3.0).'
                     : 'Pembayaran terverifikasi otomatis dan saldo sudah ditambahkan — siap dipakai generate.'
                 : mode === 'package'
                   ? `Paket ${namaPaketIni} aktif setelah pembayaran terdeteksi (verifikasi otomatis).${sedangBooster ? ' Omni Flash 1.2 & GPT Image gratis; music/tts tetap memotong saldo.' : ''}`

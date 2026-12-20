@@ -536,10 +536,15 @@ function bolehBacaDenganKunciInduk(req: Request): { ok: boolean; reason: string 
  */
 function kredensialAkun(
   akun: ServerAccount,
-  opts?: { kunciSaja?: boolean },
+  opts?: { kunciSaja?: boolean; cookieSaja?: boolean },
 ): ResolvedCredential | null {
   if (opts?.kunciSaja) {
     return akun.apiKey ? { kind: 'api-key', source: 'master', secret: akun.apiKey } : null
+  }
+  // Kebalikannya untuk endpoint web Premium Generator (/api/premium/*):
+  // hanya sesi cookie yang diterima, API key tidak boleh dikirim ke sana.
+  if (opts?.cookieSaja) {
+    return akun.cookie ? { kind: 'cookie', source: 'master', secret: akun.cookie } : null
   }
   // Cookie yang sedang ditandai ditolak jangan dipilih bila akun punya
   // API key sehat; cookie tetap jalan terakhir bila itu satu-satunya.
@@ -558,7 +563,7 @@ function headersUntuk(kredensial: ResolvedCredential): Record<string, string> {
 /** Kredensial server yang disuntikkan relay — klien tidak pernah melihat nilainya. */
 function authDariAkun(
   akun: ServerAccount,
-  opts?: { kunciSaja?: boolean },
+  opts?: { kunciSaja?: boolean; cookieSaja?: boolean },
 ): ResolvedUpstreamAuth {
   const utama = kredensialAkun(akun, opts)
   if (!utama) {
@@ -567,7 +572,9 @@ function authDariAkun(
       credential: null,
       error: opts?.kunciSaja
         ? 'Akun server ARKX Nxbot tidak punya API key (endpoint ini menolak sesi cookie)'
-        : 'Akun server ARKX Nxbot tidak punya kunci atau sesi',
+        : opts?.cookieSaja
+          ? 'Model premium jalur web butuh sesi cookie ARKX Nxbot — akun server belum punya sesi cookie (API key tidak diterima endpoint ini). Admin perlu memasang cookie sesi akun server atau member memakai cookie sesinya sendiri.'
+          : 'Akun server ARKX Nxbot tidak punya kunci atau sesi',
     }
   }
   // Pada jalur khusus kunci, cookie bukan cadangan: endpointnya menolak sesi.
@@ -581,8 +588,11 @@ function authDariAkun(
       cadangan: cadanganKunciPool(utama.secret),
     }
   }
-  const lain: ResolvedCredential | null =
-    utama.kind === 'cookie' && akun.apiKey
+  // Jalur cookieSaja: API key akun yang sama BUKAN cadangan (endpoint web
+  // menolaknya) — cadangannya hanya sesi cookie akun pool lain di bawah.
+  const lain: ResolvedCredential | null = opts?.cookieSaja
+    ? null
+    : utama.kind === 'cookie' && akun.apiKey
       ? { kind: 'api-key', source: 'master', secret: akun.apiKey }
       : utama.kind === 'api-key' && akun.cookie && !cookieSedangDitolak(akun.id, akun.cookie)
         ? { kind: 'cookie', source: 'master', secret: akun.cookie }
@@ -702,7 +712,7 @@ function lepasReservasi(accountId?: string | null) {
  */
 function pilihAkunServer(
   daftar: ServerAccount[],
-  opts: { membuatJob?: boolean; jobId?: string; kunciSaja?: boolean },
+  opts: { membuatJob?: boolean; jobId?: string; kunciSaja?: boolean; cookieSaja?: boolean },
 ): ServerAccount | null {
   if (opts.jobId) {
     const pemilik = akunJob.get(opts.jobId)
@@ -773,7 +783,7 @@ function pilihAkunServer(
  */
 function resolveUpstreamAuth(
   req: Request,
-  opts: { bacaSaja?: boolean; membuatJob?: boolean; jobId?: string; kunciSaja?: boolean } = {},
+  opts: { bacaSaja?: boolean; membuatJob?: boolean; jobId?: string; kunciSaja?: boolean; cookieSaja?: boolean } = {},
 ): ResolvedUpstreamAuth {
   const rahasiaServer = serverSecrets()
 
@@ -796,7 +806,7 @@ function resolveUpstreamAuth(
     // Endpoint khusus kunci tidak bisa dilayani sesi cookie, jadi kredensialnya
     // tetap diambil dari pool (kunci akun), bukan ditempel apa adanya.
     if (opts.membuatJob || opts.kunciSaja) return authDariPool(req, opts)
-    return authJobAffinity(opts.jobId) ?? {
+    return authJobAffinity(opts.jobId, { cookieSaja: opts.cookieSaja }) ?? {
       headers: sessionHeaders(cookies),
       credential: { kind: 'cookie', source: 'master', secret: cookies },
     }
@@ -811,7 +821,10 @@ function resolveUpstreamAuth(
       // "kunci ini masih di browser" tetap dicatat lewat `kredensialKlien`.
       const izin = izinKredensialServer(req, opts)
       if (!izin.ok) return { headers: {}, credential: null, error: izin.reason }
-      if (opts.membuatJob) {
+      if (opts.membuatJob || opts.cookieSaja) {
+        // Jalur cookieSaja: kunci server yang dikirim klien tidak pernah
+        // diteruskan ke endpoint web — kredensialnya diambil dari pool
+        // (sesi cookie akun server), sama seperti submit biasa.
         const hasil = authDariPool(req, opts)
         return hasil.credential
           ? { ...hasil, kredensialKlien: { kind: 'api-key', source: 'client-master', secret: kunci } }
@@ -821,10 +834,19 @@ function resolveUpstreamAuth(
       // selain itu pakai kunci yang dikirim klien (cek saldo harus membaca akun
       // yang kuncinya memang dia pegang). Kunci yang sudah dicabut di ARKX Nxbot
       // tidak boleh memutus cek saldo: relay mencoba kunci pool lain.
-      return authJobAffinity(opts.jobId, { kunciSaja: opts.kunciSaja }) ?? {
+      return authJobAffinity(opts.jobId, { kunciSaja: opts.kunciSaja, cookieSaja: opts.cookieSaja }) ?? {
         headers: { 'x-api-key': kunci },
         credential: { kind: 'api-key', source: 'client-master', secret: kunci },
         cadangan: cadanganKunciPool(kunci),
+      }
+    }
+    // API key pribadi tidak diterima endpoint web Premium Generator —
+    // jangan diteruskan; beri pesan jelas supaya member tahu jalurnya.
+    if (opts.cookieSaja) {
+      return {
+        headers: {},
+        credential: null,
+        error: 'Model premium jalur web butuh sesi cookie ARKX Nxbot — API key tidak diterima endpoint ini. Pakai cookie sesi sendiri di halaman Providers atau generate lewat kunci server (top up Premium Credit).',
       }
     }
     return { headers: { 'x-api-key': kunci }, credential: { kind: 'api-key', source: 'own-key', secret: kunci } }
@@ -842,7 +864,7 @@ function resolveUpstreamAuth(
  */
 function authJobAffinity(
   jobId?: string,
-  opts?: { kunciSaja?: boolean },
+  opts?: { kunciSaja?: boolean; cookieSaja?: boolean },
 ): ResolvedUpstreamAuth | null {
   if (!jobId) return null
   const akunId = akunJob.get(jobId)
@@ -879,7 +901,7 @@ function cadanganKunciPool(kecuali: string): ResolvedUpstreamAuth['cadangan'] {
  */
 function authDariPool(
   req: Request,
-  opts: { bacaSaja?: boolean; membuatJob?: boolean; jobId?: string; kunciSaja?: boolean },
+  opts: { bacaSaja?: boolean; membuatJob?: boolean; jobId?: string; kunciSaja?: boolean; cookieSaja?: boolean },
 ): ResolvedUpstreamAuth {
   const daftar = serverAccounts()
   if (daftar.length === 0) {
@@ -1018,7 +1040,7 @@ function selesaikanTiket(usageId: number, status: number, bodyText: string): voi
       console.warn(
         `[nexabot-local] pre-job gagal (HTTP ${status}) — dikembalikan otomatis: ` +
         (hasil.premiumUnitsRestored > 0
-          ? `${hasil.premiumUnitsRestored / 2} Premium Credit`
+          ? `${hasil.premiumUnitsRestored / 4} Premium Credit`
           : `${hasil.amount} unit`),
       )
     }
@@ -2235,9 +2257,9 @@ async function simpanHasilJob(
   res: Response,
   jobId: string,
   upstreamUrl: string,
-  opts: { kunciSaja?: boolean; pembersih?: 'standar' | 'python' } = {},
+  opts: { kunciSaja?: boolean; cookieSaja?: boolean; pembersih?: 'standar' | 'python' } = {},
 ): Promise<Response | void> {
-  const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId, kunciSaja: opts.kunciSaja })
+  const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId, kunciSaja: opts.kunciSaja, cookieSaja: opts.cookieSaja })
   const userId = req.user?.id
   if (!userId) {
     return res.status(401).json({ ok: false, error: 'Login dulu untuk menyimpan hasil.' })
@@ -2838,6 +2860,221 @@ router.get('/happywan/download/:id', async (req: Request, res: Response) => {
 router.post('/happywan/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')
   await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/happywan/${jobId}/download`, { kunciSaja: true })
+})
+
+// ── Model premium jalur web Premium Generator ───────────────────────────
+// HappyWan 45s 480p, Seedance 2.5 Flash 30s 480p, Kling Motion Control 3.0
+// belum punya endpoint API resmi (docs /developers tidak menyebutnya), jadi
+// relay memakai endpoint web yang sama dengan halaman Premium Generator:
+//   POST /api/premium/generate {model, mode, prompt, telegram_id:"web",
+//     media:[dataURI...] (video sebelum gambar), aspect_ratio, resolution,
+//     duration, use_unlimited} -> {ok, job_id, est_seconds, retry_after_sec?}
+//   GET  /api/premium/jobs/{id} -> {ok, job:{status, error, storage_url,...}}
+//   GET  /api/premium/jobs/{id}/download · GET /api/premium/access
+// Auth-nya SESI COOKIE (akun server/member), bukan API key — kebalikan
+// NexaVids/HappyWAN. Billing member tetap Premium Credit: 1,5 kredit
+// upstream = Rp1.500 / 6 unit (shared/pricing.ts), tiket + refund mengikuti
+// mekanisme yang sama. Kontrak ini hasil recon bundle publik 20 Des 2026
+// dan belum teruji live; endpoint web bisa berubah tanpa pengumuman.
+
+interface PremiumWebSpec {
+  label: string
+  modes: string[]
+  promptMaks: number
+  durasi?: number
+  resolusiTetap?: string
+  aspects: string[]
+  /** Batas lampiran total r2v yang teramati di web (lebih ketat dari bundle). */
+  r2vTotalMaks?: number
+  r2vGambarMaks?: number
+  r2vVideoMaks?: number
+}
+
+const PREMIUM_WEB_MODELS: Record<string, PremiumWebSpec> = {
+  happywan45: {
+    label: 'HappyWan 45s 480p', modes: ['t2v', 'i2v', 'r2v'], promptMaks: 20000,
+    durasi: 45, resolusiTetap: '480p',
+    aspects: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+    r2vTotalMaks: 20, r2vGambarMaks: 20, r2vVideoMaks: 5,
+  },
+  seedance25flash: {
+    label: 'Seedance 2.5 Flash 30s 480p', modes: ['t2v', 'i2v', 'r2v'], promptMaks: 30000,
+    durasi: 30, resolusiTetap: '480p',
+    aspects: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
+    r2vTotalMaks: 10, r2vGambarMaks: 10, r2vVideoMaks: 5,
+  },
+  klingmotion3: {
+    label: 'Kling Motion Control 3.0', modes: ['motion'], promptMaks: 2500,
+    aspects: [],
+  },
+}
+
+const PREMIUM_WEB_MEDIA_MAKS = { gambar: 11_500_000, video: 170_000_000 } as const
+
+function premiumWebAuth(req: Request, opts: { membuatJob?: boolean; bacaSaja?: boolean; jobId?: string }): ResolvedUpstreamAuth {
+  return resolveUpstreamAuth(req, { ...opts, cookieSaja: true })
+}
+
+router.post('/premium-web', async (req: Request, res: Response) => {
+  const body = req.body ?? {}
+  const model = String(body.model || '').trim().toLowerCase()
+  const spec = PREMIUM_WEB_MODELS[model]
+  if (!spec) {
+    return res.status(400).json({ ok: false, error: 'Model premium jalur web harus happywan45, seedance25flash, atau klingmotion3.' })
+  }
+  const mode = String(body.mode || '').trim().toLowerCase() || (model === 'klingmotion3' ? 'motion' : 't2v')
+  if (!spec.modes.includes(mode)) {
+    return res.status(400).json({ ok: false, error: `Mode ${spec.label} harus ${spec.modes.join(', ')}.` })
+  }
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+  if (!prompt || prompt.length > spec.promptMaks) {
+    return res.status(400).json({ ok: false, error: `Prompt ${spec.label} wajib diisi, maks ${spec.promptMaks.toLocaleString('id-ID')} karakter.` })
+  }
+  const gambar: unknown[] = Array.isArray(body.images) ? body.images : typeof body.image === 'string' ? [body.image] : []
+  const videoRef: unknown[] = Array.isArray(body.reference_videos) ? body.reference_videos
+    : typeof body.video === 'string' ? [body.video] : []
+  const valid = (v: unknown, prefix: string, maks: number) => dataUriVideoAtauGambarValid(v, prefix, maks)
+  if (!gambar.every((v) => valid(v, 'data:image/', PREMIUM_WEB_MEDIA_MAKS.gambar))) {
+    return res.status(400).json({ ok: false, error: `${spec.label} menerima gambar data URI yang valid (maks ±8 MB per gambar).` })
+  }
+  if (!videoRef.every((v) => valid(v, 'data:video/', PREMIUM_WEB_MEDIA_MAKS.video))) {
+    return res.status(400).json({ ok: false, error: `${spec.label} menerima video data URI yang valid.` })
+  }
+  if (mode === 't2v' && (gambar.length || videoRef.length)) {
+    return res.status(400).json({ ok: false, error: `${spec.label} t2v tidak menerima media input.` })
+  }
+  if (mode === 'i2v' && (gambar.length < 1 || gambar.length > 2 || videoRef.length)) {
+    return res.status(400).json({ ok: false, error: `${spec.label} i2v butuh 1-2 gambar (frame awal + akhir), tanpa video.` })
+  }
+  if (mode === 'r2v') {
+    const total = gambar.length + videoRef.length
+    if (total < 1) {
+      return res.status(400).json({ ok: false, error: `${spec.label} r2v butuh minimal 1 media referensi (gambar/video).` })
+    }
+    if (gambar.length > (spec.r2vGambarMaks ?? 0) || videoRef.length > (spec.r2vVideoMaks ?? 0) || total > (spec.r2vTotalMaks ?? 0)) {
+      return res.status(400).json({ ok: false, error: `${spec.label} r2v menerima maks total ${spec.r2vTotalMaks} lampiran (gambar maks ${spec.r2vGambarMaks}, video maks ${spec.r2vVideoMaks}).` })
+    }
+  }
+  if (mode === 'motion' && (gambar.length !== 1 || videoRef.length !== 1)) {
+    return res.status(400).json({ ok: false, error: 'Kling Motion Control 3.0 butuh tepat 1 gambar karakter + 1 video gerakan.' })
+  }
+  let aspectRatio = typeof body.aspect_ratio === 'string' ? body.aspect_ratio.trim()
+    : typeof body.aspect === 'string' ? body.aspect.trim() : ''
+  if (!aspectRatio) aspectRatio = '16:9'
+  if (spec.aspects.length && !spec.aspects.includes(aspectRatio)) {
+    return res.status(400).json({ ok: false, error: `Aspect ratio ${spec.label} tidak valid (${spec.aspects.join(', ')}).` })
+  }
+  let resolution = spec.resolusiTetap || ''
+  if (model === 'klingmotion3') {
+    resolution = String(body.resolution || '720p').trim().toLowerCase()
+    if (resolution !== '720p' && resolution !== '1080p') {
+      return res.status(400).json({ ok: false, error: 'Resolusi Kling Motion Control 3.0 harus 720p atau 1080p.' })
+    }
+  }
+
+  const auth = premiumWebAuth(req, { membuatJob: true })
+  if (auth.antrean) {
+    return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
+  }
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Model premium jalur web butuh sesi cookie ARKX Nxbot (API key tidak diterima).' })
+  }
+  const tiket = tiketServer(req, auth, 'submit')
+  if (!tiket.ok) {
+    lepasReservasi(auth.accountId)
+    return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
+  }
+
+  // Urutan media mengikuti composer web: video sebelum gambar.
+  const media = [...videoRef, ...gambar]
+  const upstreamBody: Record<string, any> = {
+    model, mode, prompt, telegram_id: 'web', use_unlimited: false,
+  }
+  if (media.length) upstreamBody.media = media
+  if (spec.aspects.length) upstreamBody.aspect_ratio = aspectRatio
+  if (resolution) upstreamBody.resolution = resolution
+  if (spec.durasi) upstreamBody.duration = spec.durasi
+  console.log(`[nexabot-local] POST /api/premium/generate (model: ${model}, mode: ${mode})`)
+  const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/premium/generate`, {
+    method: 'POST',
+    headers: { ...auth.headers, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify(upstreamBody),
+  }, {
+    kredensialServer: auth.credential?.source === 'master',
+    credential: auth.credential,
+    accountId: auth.accountId,
+    cadangan: auth.cadangan && {
+      ...auth.cadangan,
+      url: `${NEXABOT_BASE}/api/premium/generate`,
+      body: JSON.stringify(upstreamBody),
+    },
+  })
+  lepasReservasi(auth.accountId)
+  if (hasil) {
+    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    if (!hasil.antreanPenuh) recordUpstreamUsage({
+      req,
+      route: 'premium-web',
+      statusCode: hasil.status,
+      bodyText: hasil.text,
+      credential: auth.kredensialKlien && hasil.credential === auth.credential
+        ? auth.kredensialKlien
+        : hasil.credential,
+    })
+  }
+})
+
+router.get('/premium-web/job/:id', async (req: Request, res: Response) => {
+  const jobId = String(req.params.id || '')
+  const auth = premiumWebAuth(req, { bacaSaja: true, jobId })
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Model premium jalur web butuh sesi cookie ARKX Nxbot (API key tidak diterima).' })
+  }
+  if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
+  const hasil = await relayUpstream(res, 'job', `${NEXABOT_BASE}/api/premium/jobs/${jobId}`, {
+    method: 'GET',
+    headers: { ...auth.headers, 'Accept': 'application/json' },
+  }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
+  if (!hasil) return
+  if (hasil.status === 404) {
+    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job premium-web ${jobId} hilang (404) — kunci lane dilepas`)
+    lupakanAkunJob(jobId)
+    return
+  }
+  if (hasil.status >= 200 && hasil.status < 300) {
+    if (isNexabotJobFinishedText(hasil.text)) {
+      if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job premium-web ${jobId} selesai — kunci lane dilepas`)
+      if (isNexabotJobFailedText(hasil.text)) refundTiketJobGagal(jobId)
+    } else {
+      touchNexabotJob(jobId)
+    }
+  }
+})
+
+router.get('/premium-web/download/:id', async (req: Request, res: Response) => {
+  const jobId = String(req.params.id || '')
+  const auth = premiumWebAuth(req, { bacaSaja: true, jobId })
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Model premium jalur web butuh sesi cookie ARKX Nxbot (API key tidak diterima).' })
+  }
+  if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
+  await streamHasilJob(res, jobId, `${NEXABOT_BASE}/api/premium/jobs/${jobId}/download`, `nexabot-premium-${jobId}.mp4`, auth.headers)
+})
+
+router.post('/premium-web/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
+  const jobId = String(req.params.id || '')
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/premium/jobs/${jobId}/download`, { cookieSaja: true })
+})
+
+router.get('/premium-web/access', async (req: Request, res: Response) => {
+  const auth = premiumWebAuth(req, { bacaSaja: true })
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Model premium jalur web butuh sesi cookie ARKX Nxbot (API key tidak diterima).' })
+  }
+  await relayUpstream(res, 'job', `${NEXABOT_BASE}/api/premium/access`, {
+    method: 'GET',
+    headers: { ...auth.headers, 'Accept': 'application/json' },
+  }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
 })
 
 // ── Daftar mode/model yang tersedia ─────────────────────────────────────

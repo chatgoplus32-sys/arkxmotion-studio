@@ -52,7 +52,7 @@ import { PROVIDER_MODELS, QUALITY_OPTIONS, RATIOS, MODEL_RATIO_RESTRICTIONS, TEM
 
 import VideoPlayer from './image-to-video/VideoPlayer'
 import { nexabotPathPill } from './image-to-video/nexabotPathPill'
-import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRemainingLabel, nexabotFreeForModel, nexabotPreferServerKey, NEXABOT_PRICE_FALLBACK, NEXABOT_BOOSTER_COMING_SOON, type NexabotWallet } from '@/lib/nexabotWallet'
+import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRemainingLabel, nexabotFreeForModel, nexabotPreferServerKey, isPremiumCreditModelName, isPremiumWebModelName, premiumUnitsForModel, NEXABOT_PRICE_FALLBACK, NEXABOT_BOOSTER_COMING_SOON, type NexabotWallet } from '@/lib/nexabotWallet'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet, type PosbotWallet } from '@/lib/posbotWallet'
 import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet, type DirghiWallet } from '@/lib/dirghiWallet'
@@ -631,10 +631,15 @@ export default function ImageToVideoPage() {
   const SD26_MAX_IMAGES = 5
   const isNbT2V = isNb && nbApiModel === 't2v'
   const isNbSFV = isNb && nbApiModel === 'sfv'
-  const isNbI2V = isNb && (nbApiModel === 'i2v' || nbApiModel === 'veo_i2v' || nbApiModel === 'nexavids_i2v')
+  const isNbI2V = isNb && (nbApiModel === 'i2v' || nbApiModel === 'veo_i2v' || nbApiModel === 'nexavids_i2v' || nbApiModel === 'happywan45_i2v' || nbApiModel === 'seedance25flash_i2v')
   const isNbVeo = isNb && (nbApiModel === 'veo_t2v' || nbApiModel === 'veo_i2v')
-  const isNbR2V = isNb && (nbApiModel === 'r2v' || nbApiModel === 'nexavids_r2v')
-  const isNbOmniFlash = isNbR2V
+  const isNbR2V = isNb && (nbApiModel === 'r2v' || nbApiModel === 'nexavids_r2v' || nbApiModel === 'happywan45_r2v' || nbApiModel === 'seedance25flash_r2v')
+  const isNbOmniFlash = isNb && nbApiModel === 'r2v'
+  // Model premium jalur web Premium Generator (sesi cookie, 1,5 Premium
+  // Credit): HappyWan 45s / Seedance 2.5 Flash / Kling Motion Control 3.0.
+  const isNbPremiumWeb = isNb && isPremiumWebModelName(nbApiModel)
+  const isNbKlingMotion = isNb && nbApiModel === 'klingmotion3_motion'
+  const isNbPremiumWebT2V = isNbPremiumWeb && nbApiModel.endsWith('_t2v')
   // NexaVids 2.0 Premium: apiModel nexavids_<mode> — mode efektifnya
   // t2v/i2v/r2v/extend yang sama dengan jalur Omni di halaman ini.
   const isNbNexavids = isNb && nbApiModel.startsWith('nexavids_')
@@ -1012,7 +1017,7 @@ export default function ImageToVideoPage() {
   // Video referensi (r2v) dipertahankan — urutan refFiles selalu [gambar…, video?].
   const handleNbImagesChange = (files: FileList | null) => {
     if (!files || files.length === 0) return
-    const max = nbMaxImages(isNbVeo ? 'veo_i2v' : nbApiModel === 'nexavids_i2v' ? 'nexavids_i2v' : isNbI2V ? 'i2v' : 'sfv')
+    const max = nbMaxImages(nbApiModel) || 1
     const imgs = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, max)
     if (imgs.length === 0) return
     const video = refFiles.find((f) => f.type.startsWith('video/')) || null
@@ -1366,7 +1371,12 @@ export default function ImageToVideoPage() {
     if (provider === 'createpulse' && !authToken) return 'Login dulu untuk memakai CreatePulse'
     if (provider === 'createpulse' && user?.role !== 'admin' && cpBalance < cpCost(currentModel?.apiModel)) return 'Saldo CreatePulse tidak cukup. Top up minimal Rp 10.000'
     // ARKX Nxbot: paket aktif untuk mode ini = gratis, jadi cek saldo hanya saat tidak aktif.
-    if (provider === 'nexabot' && user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK))
+    if (provider === 'nexabot' && user?.role !== 'admin' && !nbFreeForCurrentMode
+      // Model Premium Credit boleh dibayar dari saldo Premium Credit ATAU
+      // saldo Rupiah sebesar tarif modelnya — jangan blokir hanya karena
+      // saldo Rupiah di bawah tarif generate reguler.
+      && !(isPremiumCreditModelName(nbApiModel) && ((nbWallet?.premium_credits ?? 0) >= premiumUnitsForModel(nbApiModel) / 4 || (nbWallet?.balance ?? 0) >= premiumUnitsForModel(nbApiModel) * 250))
+      && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK))
       // Booster sedang tidak dijual: jangan mengarahkan member ke paket yang
       // tombolnya mati. Paket Unlimited semua mode tetap mencakup Omni + GPT Image.
       return NEXABOT_BOOSTER_COMING_SOON
@@ -1474,6 +1484,14 @@ export default function ImageToVideoPage() {
       const nbVideo = refFiles.find((f) => f.type.startsWith('video/'))
       const nbMediaErr = nbValidateMedia(nbMode, nbImages.length, nbVideo ? 1 : 0)
       if (nbMediaErr) return nbMediaErr
+      // r2v jalur web: minimal 1 media + batas lampiran total (struct aturan
+      // media tidak bisa menyatakan "total", relay menegakkan hal yang sama).
+      if (nbMode === 'happywan45_r2v' || nbMode === 'seedance25flash_r2v') {
+        const totalMaks = nbMode === 'happywan45_r2v' ? 20 : 10
+        const total = nbImages.length + (nbVideo ? 1 : 0)
+        if (total < 1) return 'Reference to Video butuh minimal 1 media referensi (gambar/video) — upload dulu di panel input.'
+        if (total > totalMaks) return `Reference to Video menerima maks total ${totalMaks} lampiran (sekarang ${total}).`
+      }
     }
     return null
   }
@@ -3114,7 +3132,7 @@ export default function ImageToVideoPage() {
           gratisKarenaPaket = charge.unlimited
           setNbWallet((w) => (w ? { ...w, balance: charge.balance, premium_credits: charge.premiumCredits } : w))
           addLog(charge.premiumDeducted > 0
-            ? `[1/3] 💎 Premium Credit terpotong ${charge.premiumDeducted / 4} ✓ sisa ${charge.premiumCredits} kredit`
+            ? `[1/3] 💎 Premium Credit terpotong ${charge.premiumDeducted.toLocaleString('id-ID')} ✓ sisa ${charge.premiumCredits} kredit`
             : charge.unlimited
               ? `[1/3] 🎟️ ${nbWallet?.unlimited?.active ? 'Paket Unlimited' : 'Premium Booster'} aktif — generate ini gratis`
               : `[1/3] 💰 Saldo terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success', 'nexabot')
@@ -3144,7 +3162,7 @@ export default function ImageToVideoPage() {
             }
 
             const {
-              submitNexabot, submitNexabotVeo, submitNexabotNexavids, submitNexabotHappywan, pollNexabotJob, downloadNexabotResult, saveNexabotResult,
+              submitNexabot, submitNexabotVeo, submitNexabotNexavids, submitNexabotHappywan, submitNexabotPremiumWeb, pollNexabotJob, downloadNexabotResult, saveNexabotResult,
             } = await import('@/lib/nexabot')
             const { fileToBase64 } = await import('@/lib/oneover')
             // ARKX Nxbot tidak punya parameter `model` di API-nya — yang menentukan hasil
@@ -3179,9 +3197,16 @@ export default function ImageToVideoPage() {
             // endpoint khusus /nexavids (API key + Premium Credit).
             const isNexavidsModel = (apiModel as string).startsWith('nexavids_')
             const isHappywanModel = (apiModel as string).startsWith('happywan_')
+            // Model premium jalur web: apiModel <model>_<mode>, upstreamModel
+            // adalah id model web-nya (happywan45/seedance25flash/klingmotion3).
+            const isPremiumWebModel = isPremiumWebModelName(apiModel as string)
+            const premiumWebUpstream = (currentModel?.upstreamModel || '') as 'happywan45' | 'seedance25flash' | 'klingmotion3'
+            const premiumWebMode = isPremiumWebModel
+              ? (apiModel as string).slice(premiumWebUpstream.length + 1)
+              : apiModel
             const nvMode = isNexavidsModel ? (apiModel as string).slice('nexavids_'.length) : apiModel
             const hwMode = isHappywanModel ? (apiModel as string).slice('happywan_'.length) : apiModel
-            const nbDuration = apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v' || isNexavidsModel || isHappywanModel
+            const nbDuration = apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v' || isNexavidsModel || isHappywanModel || isPremiumWebModel
               ? (Number(currentQuality?.duration) > 0 ? Number(currentQuality.duration) : isNexavidsModel || isHappywanModel ? 10 : 15)
               : undefined
 
@@ -3199,7 +3224,7 @@ export default function ImageToVideoPage() {
             //   t2v tanpa media · sfv 1 gambar · i2v 1-5 gambar
             //   r2v video:1 + gambar opsional 0-1 · extend 1 video (mp4)
             type NbMode = import('@/lib/nexabot').NexabotMode
-            const nbMode: NbMode = ((isNexavidsModel ? nvMode : isHappywanModel ? hwMode : apiModel) as NbMode) || 't2v'
+            const nbMode: NbMode = ((isNexavidsModel ? nvMode : isHappywanModel ? hwMode : isPremiumWebModel ? premiumWebMode : apiModel) as NbMode) || 't2v'
             if (nbMode === 'sfv' && imageFiles.length !== 1) {
               throw new Error('Start Frame to Video butuh tepat 1 gambar — upload dulu di panel input.')
             }
@@ -3207,8 +3232,14 @@ export default function ImageToVideoPage() {
               const errMedia = nbValidateMedia(apiModel, imageFiles.length, 0)
               if (errMedia) throw new Error(errMedia)
             }
-            if (nbMode === 'r2v' && !videoFile) {
+            if (nbMode === 'r2v' && !videoFile && !isPremiumWebModel) {
               throw new Error('Reference Video to Video butuh 1 video referensi — upload dulu di panel input.')
+            }
+            if (isPremiumWebModel && premiumWebMode === 'r2v' && imageFiles.length === 0 && !videoFile) {
+              throw new Error('Reference to Video butuh minimal 1 media referensi (gambar/video) — upload dulu di panel input.')
+            }
+            if (isPremiumWebModel && premiumWebMode === 'motion' && (imageFiles.length !== 1 || !videoFile)) {
+              throw new Error('Kling Motion Control 3.0 butuh tepat 1 gambar karakter + 1 video gerakan — upload dulu di panel input.')
             }
             if (nbMode === 'extend' && !videoFile) {
               throw new Error('Extend Video butuh 1 video sumber (mp4) — upload dulu di panel input.')
@@ -3224,13 +3255,13 @@ export default function ImageToVideoPage() {
             const nexImages: string[] = []
             const nexRefVideos: string[] = []
             let nexPrevVideo = ''
-            if (isNexavidsModel || isHappywanModel) {
+            if (isNexavidsModel || isHappywanModel || isPremiumWebModel) {
               const { compressForApi } = await import('@/lib/nexabot')
               for (const f of imageFiles.slice(0, nbMaxImages(apiModel))) {
                 nexImages.push(await fileToBase64(await compressForApi(f)))
               }
               const videoFiles = refFiles.filter((f) => f.type.startsWith('video/'))
-              if (nvMode === 'r2v') {
+              if (nvMode === 'r2v' || (isPremiumWebModel && (premiumWebMode === 'r2v' || premiumWebMode === 'motion'))) {
                 for (const vf of videoFiles.slice(0, 5)) {
                   addLog(`[2/3] 🎬 Menyiapkan video referensi (${(vf.size / 1024 / 1024).toFixed(1)}MB)...`, 'info', 'nexabot')
                   const cv = await compressVideo(vf, 6, (msg, pct) => {
@@ -3302,7 +3333,7 @@ export default function ImageToVideoPage() {
             const isVeoModel = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
             // NexaVids tidak lewat orchestrator session (endpoint khusus
             // /nexavids + API key) — selalu jalur relay /nexavids di bawah.
-            if (viaMaster && authToken && nbChargeRef.current && !isNexavidsModel && !isHappywanModel) {
+            if (viaMaster && authToken && nbChargeRef.current && !isNexavidsModel && !isHappywanModel && !isPremiumWebModel) {
               const { enqueueOrchestratorJob, waitForOrchestratorJob } = await import('@/lib/nexabotOrchestrator')
               let enqueued: { jobId: number; created: boolean } | null = null
               try {
@@ -3363,7 +3394,26 @@ export default function ImageToVideoPage() {
 
                 let jobId = ''
                 const isVeo = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
-                const submit = isHappywanModel
+                const submit = isPremiumWebModel
+                  ? await submitNexabotPremiumWeb({
+                      model: premiumWebUpstream,
+                      mode: premiumWebMode as 't2v' | 'i2v' | 'r2v' | 'motion',
+                      prompt: prompt.trim(),
+                      aspectRatio: premiumWebUpstream === 'klingmotion3' ? undefined
+                        : ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'].includes(ratio) ? ratio : '16:9',
+                      resolution: premiumWebUpstream === 'klingmotion3'
+                        ? (currentQuality?.resolution === '1080p' ? '1080p' : '720p')
+                        : undefined,
+                      images: nexImages.length > 0 ? nexImages : undefined,
+                      referenceVideos: nexRefVideos.length > 0 ? nexRefVideos : undefined,
+                    }, auth, {
+                      onRetry: ({ attempt, delayMs, message }) => {
+                        const detik = Math.ceil(delayMs / 1000)
+                        addLog(`⏳ ${message} — submit premium jalur web diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
+                        setStatus((s) => ({ ...s, text: `Mengantre di Premium Generator — ${detik}s...`, pct: 15 }))
+                      },
+                    })
+                  : isHappywanModel
                   ? await submitNexabotHappywan({
                       mode: hwMode as 't2v' | 'i2v' | 'r2v' | 'v2v',
                       prompt: prompt.trim(),
@@ -3451,11 +3501,11 @@ export default function ImageToVideoPage() {
                   addLog(msg, 'debug', 'nexabot')
                   setStatus((s) => ({ ...s, text: msg, pct: Math.min((s.pct || 0) + 5, 85) }))
                 }, {
-                  path: isVeo ? `/veo/job/${jobId}` : isHappywanModel ? `/happywan/job/${jobId}` : isNexavidsModel ? `/nexavids/job/${jobId}` : undefined,
+                  path: isVeo ? `/veo/job/${jobId}` : isPremiumWebModel ? `/premium-web/job/${jobId}` : isHappywanModel ? `/happywan/job/${jobId}` : isNexavidsModel ? `/nexavids/job/${jobId}` : undefined,
                   // Veo bisa antre jauh lebih lama dari estimasi 75 detik docs;
                   // 120 poll (~9 menit) terbukti timeout saat job masih jalan.
                   // NexaVids extend/r2v juga bisa 2–5 menit + antre lane.
-                  ...(isVeo || isNexavidsModel || isHappywanModel ? { maxAttempts: 300, maxTotalMs: 30 * 60 * 1000 } : {}),
+                  ...(isVeo || isNexavidsModel || isHappywanModel || isPremiumWebModel ? { maxAttempts: 300, maxTotalMs: 30 * 60 * 1000 } : {}),
                   // Poll status itu read-only, jadi hiccup upstream (proxy 504
                   // / rate limit) ditunggu dengan backoff, bukan menggagalkan job.
                   onRetry: ({ status, delayMs, message }) => {
@@ -3467,7 +3517,7 @@ export default function ImageToVideoPage() {
 
                 setStatus((s) => ({ ...s, pct: 90, text: 'Membersihkan watermark & menyimpan hasil...' }))
                 addLog(`[3/3] 📤 Menyimpan hasil permanen ke CDN (termasuk pembersihan watermark di server)...`, 'info', 'nexabot')
-                const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : isHappywanModel ? `/happywan/save/${jobId}` : isNexavidsModel ? `/nexavids/save/${jobId}` : undefined)
+                const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : isPremiumWebModel ? `/premium-web/save/${jobId}` : isHappywanModel ? `/happywan/save/${jobId}` : isNexavidsModel ? `/nexavids/save/${jobId}` : undefined)
                 if (saved.ok && saved.url) {
                   setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
                   addLog(`[3/3] 📤 Hasil tersimpan permanen ✓`, 'success', 'nexabot')
@@ -3479,7 +3529,7 @@ export default function ImageToVideoPage() {
                 }
                 addLog(`[3/3] ⚠️ Simpan di server gagal (${saved.error}) — fallback unduh + unggah...`, 'warn', 'nexabot')
 
-                const dl = await downloadNexabotResult(jobId, auth, isVeo ? `/veo/download/${jobId}` : isHappywanModel ? `/happywan/download/${jobId}` : isNexavidsModel ? `/nexavids/download/${jobId}` : undefined)
+                const dl = await downloadNexabotResult(jobId, auth, isVeo ? `/veo/download/${jobId}` : isPremiumWebModel ? `/premium-web/download/${jobId}` : isHappywanModel ? `/happywan/download/${jobId}` : isNexavidsModel ? `/nexavids/download/${jobId}` : undefined)
                 if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'ARKX Nxbot download gagal')
 
                 let finalUrl = dl.url
@@ -3509,9 +3559,12 @@ export default function ImageToVideoPage() {
                 return finalUrl
               },
               {
-                // NexaVids hanya API key — jangan mulai dari sesi cookie.
+                // NexaVids/HappyWAN hanya API key — jangan mulai dari sesi
+                // cookie. Model premium jalur web kebalikannya: hanya sesi
+                // cookie, fallback API key dimatikan (endpoint web menolaknya).
                 sessionCookies: isNexavidsModel || isHappywanModel ? null : keyInfo?.cookies,
-                apiKey,
+                apiKey: isPremiumWebModel ? null : apiKey,
+                cookieSaja: isPremiumWebModel,
                 master: viaMaster,
                 // Bukti potong saldo: relay menolak kredensial server tanpa ini.
                 ticket: nbChargeRef.current,
@@ -4239,7 +4292,7 @@ export default function ImageToVideoPage() {
               )}
             </div>
             <div className="mt-2 text-[11px] text-muted-foreground">
-              💎 Premium Credit NexaVids: <b className="text-foreground">{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (≈ {Math.floor((nbWallet?.premium_credits ?? 0) * 2)} generate NexaVids 2.0 — khusus NexaVids, 0,5/generate)
+              💎 Premium Credit: <b className="text-foreground">{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (NexaVids 2.0 & HappyWAN 0,5–0,75/generate · HappyWan 45s, Seedance 2.5 Flash & Kling Motion Control 3.0 1,5/generate)
             </div>
             {user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK) && (
               <div className="mt-2 text-[11px]">
@@ -4840,7 +4893,11 @@ export default function ImageToVideoPage() {
             ) : isNb ? (
               /* ARKX Nxbot: input mengikuti 4 jenis video-generator */
               <Section title="Gambar / Video Input" sub={
-                isNbNexavids ? (nbApiModel === 'nexavids_i2v' ? 'NexaVids 2.0 Image to Video — 1-20 gambar'
+                isNbKlingMotion ? 'Kling Motion Control 3.0 — 1 gambar karakter + 1 video gerakan (3-30 dtk)'
+                : isNbPremiumWeb ? (nbApiModel.endsWith('_i2v') ? 'Image to Video Premium — 1-2 gambar (frame awal + akhir)'
+                  : nbApiModel.endsWith('_r2v') ? `Reference to Video Premium — gambar/video referensi (maks total ${nbApiModel === 'happywan45_r2v' ? 20 : 10} lampiran)`
+                  : 'Text to Video Premium — tanpa input media')
+                : isNbNexavids ? (nbApiModel === 'nexavids_i2v' ? 'NexaVids 2.0 Image to Video — 1-20 gambar'
                   : nbApiModel === 'nexavids_r2v' ? 'NexaVids 2.0 Reference Video — 1-5 video + gambar opsional'
                   : nbApiModel === 'nexavids_extend' ? 'NexaVids 2.0 Extend — 1 video sumber (wajib) + gambar opsional'
                   : 'NexaVids 2.0 Text to Video — tanpa input media')
@@ -4850,9 +4907,9 @@ export default function ImageToVideoPage() {
                 : isNbI2V ? 'Ingredients to Video — 1-5 gambar'
                 : 'Reference Video to Video — 1 video (wajib) + 1 gambar (opsional)'
               }>
-                {!isNbT2V && nbApiModel !== 'veo_t2v' && nbApiModel !== 'nexavids_t2v' && nbApiModel !== 'happywan_t2v' && (
+                {!isNbT2V && nbApiModel !== 'veo_t2v' && nbApiModel !== 'nexavids_t2v' && nbApiModel !== 'happywan_t2v' && !isNbPremiumWebT2V && (
                   <>
-                    <input ref={inputRef} type="file" accept="image/*" multiple={isNbI2V || nbApiModel === 'happywan_i2v'} hidden onChange={(e) => handleNbImagesChange(e.target.files)} />
+                    <input ref={inputRef} type="file" accept="image/*" multiple={isNbI2V || nbApiModel === 'happywan_i2v' || nbApiModel.endsWith('_r2v')} hidden onChange={(e) => handleNbImagesChange(e.target.files)} />
                     {nbImageUrls.length > 0 ? (
                       <div className="grid grid-cols-3 gap-2">
                         {nbImageUrls.map((u, i) => (
@@ -4861,7 +4918,7 @@ export default function ImageToVideoPage() {
                             <button onClick={() => removeNbImage(i)} aria-label="Hapus gambar" className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                           </div>
                         ))}
-                        {(isNbI2V || nbApiModel === 'happywan_i2v') && nbImageUrls.length < nbMaxImages(nbApiModel) && (
+                        {(isNbI2V || nbApiModel === 'happywan_i2v' || nbApiModel.endsWith('_r2v')) && nbImageUrls.length < nbMaxImages(nbApiModel) && (
                           <button onClick={() => inputRef.current?.click()} className="aspect-square rounded-xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center">
                             <div>
                               <div className="text-2xl">➕</div>
@@ -4874,17 +4931,17 @@ export default function ImageToVideoPage() {
                       <button onClick={() => inputRef.current?.click()} className="w-full aspect-[9/16] rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">
                         <div>
                           <div className="text-3xl">🖼️</div>
-                          <div className="text-sm mt-1">{isNbR2V ? 'Gambar pendamping (opsional)' : 'Tap atau tarik gambar (wajib)'}</div>
-                          <div className="text-[11px] text-muted-foreground">{isNbI2V ? (nbApiModel === 'nexavids_i2v' ? '1-20 gambar · JPG / PNG / WEBP' : '1-5 gambar · JPG / PNG / WEBP') : nbApiModel === 'happywan_i2v' ? '1-2 gambar (frame awal + akhir) · JPG / PNG / WEBP' : 'JPG / PNG / WEBP'}</div>
+                          <div className="text-sm mt-1">{isNbKlingMotion ? 'Gambar karakter (wajib)' : isNbR2V ? 'Gambar pendamping (opsional)' : 'Tap atau tarik gambar (wajib)'}</div>
+                          <div className="text-[11px] text-muted-foreground">{isNbKlingMotion ? '1 gambar karakter, badan atas terlihat jelas · JPG / PNG' : isNbPremiumWeb ? (nbApiModel.endsWith('_i2v') ? '1-2 gambar (frame awal + akhir) · JPG / PNG / WEBP' : 'Gambar referensi opsional · JPG / PNG / WEBP') : isNbI2V ? (nbApiModel === 'nexavids_i2v' ? '1-20 gambar · JPG / PNG / WEBP' : '1-5 gambar · JPG / PNG / WEBP') : nbApiModel === 'happywan_i2v' ? '1-2 gambar (frame awal + akhir) · JPG / PNG / WEBP' : 'JPG / PNG / WEBP'}</div>
                         </div>
                       </button>
                     )}
                   </>
                 )}
-                {isNbR2V && (
+                {(isNbR2V || isNbKlingMotion) && (
                   <div className="mt-3">
                     <input ref={videoRefInputRef} type="file" accept="video/*" hidden onChange={(e) => handleVideoRefChange(e.target.files)} />
-                    <div className="text-[11px] text-muted-foreground mb-1.5">🎬 Video Referensi (wajib)</div>
+                    <div className="text-[11px] text-muted-foreground mb-1.5">{isNbKlingMotion ? '🎬 Video Gerakan (wajib, 3-30 dtk)' : isNbPremiumWeb ? '🎬 Video Referensi (opsional)' : '🎬 Video Referensi (wajib)'}</div>
                     {nbVideoUrl ? (
                       <div className="relative aspect-video rounded-2xl overflow-hidden border border-border">
                         <video src={nbVideoUrl} className="w-full h-full object-cover" controls />
@@ -4894,14 +4951,14 @@ export default function ImageToVideoPage() {
                       <button onClick={() => videoRefInputRef.current?.click()} className="w-full aspect-video rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">
                         <div>
                           <div className="text-3xl">🎬</div>
-                          <div className="text-sm mt-1">Tap untuk upload video referensi (wajib)</div>
+                          <div className="text-sm mt-1">{isNbKlingMotion ? 'Tap untuk upload video gerakan (wajib)' : isNbPremiumWeb ? 'Tap untuk upload video referensi (opsional)' : 'Tap untuk upload video referensi (wajib)'}</div>
                           <div className="text-[11px] text-muted-foreground">MP4 / WEBM / MOV</div>
                         </div>
                       </button>
                     )}
                   </div>
                 )}
-                {(isNbT2V || nbApiModel === 'nexavids_t2v' || nbApiModel === 'happywan_t2v') && (
+                {(isNbT2V || nbApiModel === 'nexavids_t2v' || nbApiModel === 'happywan_t2v' || isNbPremiumWebT2V) && (
                   <div className="aspect-[9/16] rounded-2xl border border-dashed border-border/60 bg-card/20 grid place-items-center text-center px-4">
                     <div>
                       <div className="text-3xl">✍️</div>

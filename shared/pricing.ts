@@ -190,7 +190,13 @@ export function isScopedPackage(slug: string | null | undefined): boolean {
  * Riwayat usage lama tidak diubah.
  */
 export function isRemovedNexabotModelName(model: string | null | undefined): boolean {
-  return /nexadance|seedance/i.test(String(model || ''))
+  const mentah = String(model || '').toLowerCase()
+  const inti = mentah.includes(':') ? (mentah.split(':').pop() || '') : mentah
+  // Seedance 2.5 Flash jalur web Premium Generator adalah model AKTIF
+  // (seedance25flash_<mode>) — pengecualian sempit ini tidak membuka model
+  // seedance lama yang memang sudah dihapus upstream.
+  if (/^seedance25flash(_|$)/.test(inti)) return false
+  return /nexadance|seedance/i.test(mentah)
 }
 
 /**
@@ -260,6 +266,19 @@ export const NEXABOT_MODEL_PRICES: Record<string, number> = {
   // Tidak termasuk paket Unlimited/Booster (billing premium khusus).
   happywan: 500,
   happywan_15s: 750,
+  // Model premium jalur web Premium Generator (POST /api/premium/generate,
+  // sesi cookie): HappyWan 45s 480p, Seedance 2.5 Flash 30s 480p, dan
+  // Kling Motion Control 3.0 — masing-masing 1,5 Premium Credit upstream
+  // = Rp1.500 pass-through tanpa markup. Nama tagih = apiModel katalog
+  // (<model>_<mode>) supaya /deduct, UI, dan relay sepakat. Tidak termasuk
+  // paket Unlimited/Booster (billing premium khusus).
+  happywan45_t2v: 1500,
+  happywan45_i2v: 1500,
+  happywan45_r2v: 1500,
+  seedance25flash_t2v: 1500,
+  seedance25flash_i2v: 1500,
+  seedance25flash_r2v: 1500,
+  klingmotion3_motion: 1500,
 }
 
 /**
@@ -269,8 +288,13 @@ export const NEXABOT_MODEL_PRICES: Record<string, number> = {
  */
 export function premiumUnitsForModel(model: string | null | undefined): number {
   // 4 unit = 1 kredit: NexaVids & HappyWAN 10 dtk = 0,5 kredit (2 unit),
-  // HappyWAN 15 dtk = 0,75 kredit (3 unit) sesuai docs.
-  return String(model || '').toLowerCase() === 'happywan_15s' ? 3 : 2
+  // HappyWAN 15 dtk = 0,75 kredit (3 unit) sesuai docs, model premium jalur
+  // web (HappyWan 45s / Seedance 2.5 Flash / Kling Motion Control 3.0)
+  // = 1,5 kredit (6 unit).
+  const nama = String(model || '').toLowerCase()
+  if (nama === 'happywan_15s') return 3
+  if (isPremiumWebModelName(nama)) return 6
+  return 2
 }
 
 /** Harga Rupiah satu generate NexaVids 2.0 (= 0,5 Premium Credit). */
@@ -302,9 +326,21 @@ export function isHappywanModelName(model: string | null | undefined): boolean {
   return String(model || '').toLowerCase().startsWith('happywan')
 }
 
+/**
+ * Model premium jalur web Premium Generator (belum ada endpoint API resmi):
+ * HappyWan 45s, Seedance 2.5 Flash 30s, Kling Motion Control 3.0.
+ * Nama tagihnya <model>_<mode> (happywan45_t2v, seedance25flash_r2v,
+ * klingmotion3_motion); relay meneruskannya ke POST /api/premium/generate
+ * dengan sesi cookie.
+ */
+export function isPremiumWebModelName(model: string | null | undefined): boolean {
+  const nama = String(model || '').toLowerCase()
+  return nama.startsWith('happywan45_') || nama.startsWith('seedance25flash_') || nama.startsWith('klingmotion3_')
+}
+
 /** Model yang dibayar dengan Premium Credit (bukan kredit reguler/paket). */
 export function isPremiumCreditModelName(model: string | null | undefined): boolean {
-  return isNexavidsModelName(model) || isHappywanModelName(model)
+  return isNexavidsModelName(model) || isHappywanModelName(model) || isPremiumWebModelName(model)
 }
 
 /** Harga satu generate untuk model tertentu; fallback = tarif standar. */

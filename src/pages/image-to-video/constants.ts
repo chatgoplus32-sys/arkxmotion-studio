@@ -179,6 +179,16 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     // member Rp500 / Rp1.000. Khusus API key, tidak termasuk paket Unlimited.
     { value: 'nb:hw_t2v', label: '✍️ Text to Video (10/15 dtk) — HappyWAN (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'happywan_t2v', upstreamModel: 'happywan' },
     { value: 'nb:hw_i2v', label: '🧩 Image to Video (1-2 img) — HappyWAN (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'happywan_i2v', upstreamModel: 'happywan' },
+    // Model premium jalur web Premium Generator (/api/premium/generate, sesi
+    // cookie): 1,5 Premium Credit = Rp1.500/generate, tidak termasuk paket
+    // Unlimited. apiModel = nama tagih <model>_<mode> (shared/pricing.ts).
+    { value: 'nb:hw45_t2v', label: '✍️ Text to Video 45 dtk — HappyWan 45s 480p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'happywan45_t2v', upstreamModel: 'happywan45' },
+    { value: 'nb:hw45_i2v', label: '🧩 Image to Video 45 dtk (1-2 img) — HappyWan 45s 480p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'happywan45_i2v', upstreamModel: 'happywan45' },
+    { value: 'nb:hw45_r2v', label: '🎬 Reference to Video 45 dtk — HappyWan 45s 480p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'happywan45_r2v', upstreamModel: 'happywan45' },
+    { value: 'nb:sd25f_t2v', label: '✍️ Text to Video 30 dtk — Seedance 2.5 Flash 480p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'seedance25flash_t2v', upstreamModel: 'seedance25flash' },
+    { value: 'nb:sd25f_i2v', label: '🧩 Image to Video 30 dtk (1-2 img) — Seedance 2.5 Flash 480p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'seedance25flash_i2v', upstreamModel: 'seedance25flash' },
+    { value: 'nb:sd25f_r2v', label: '🎬 Reference to Video 30 dtk — Seedance 2.5 Flash 480p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'seedance25flash_r2v', upstreamModel: 'seedance25flash' },
+    { value: 'nb:klingmc3', label: '🎭 Motion Control (1 gambar + 1 video) — Kling Motion Control 3.0 Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'klingmotion3_motion', upstreamModel: 'klingmotion3' },
   ],
   // MarkasTools (ai.markastools.id): model Motion Control "Markasflow"
   // (MarkasFlow Motion HD/V2.5, Markas H3 Studio, Kling 2.6/V3, Seedance 2.0)
@@ -762,6 +772,30 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
       { value: '10', label: '10 detik · 480p — Rp500', mult: 1, duration: 10, cr: 0.5, resolution: '480' },
       { value: '15', label: '15 detik · 480p — Rp750', mult: 1, duration: 15, cr: 0.75, resolution: '480' },
     ],
+    // Model premium jalur web: durasi/resolusi tetap per model (Kling hanya
+    // pilihan resolusi, durasi mengikuti video gerakan 3-15 detik).
+    'nb:hw45_t2v': [
+      { value: '45', label: '45 detik · 480p — Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
+    ],
+    'nb:hw45_i2v': [
+      { value: '45', label: '45 detik · 480p — Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
+    ],
+    'nb:hw45_r2v': [
+      { value: '45', label: '45 detik · 480p — Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 45, cr: 1.5, resolution: '480' },
+    ],
+    'nb:sd25f_t2v': [
+      { value: '30', label: '30 detik · 480p — Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
+    ],
+    'nb:sd25f_i2v': [
+      { value: '30', label: '30 detik · 480p — Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
+    ],
+    'nb:sd25f_r2v': [
+      { value: '30', label: '30 detik · 480p — Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 30, cr: 1.5, resolution: '480' },
+    ],
+    'nb:klingmc3': [
+      { value: '720p', label: '720p — lebih cepat · Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 0, cr: 1.5, resolution: '720p' },
+      { value: '1080p', label: '1080p — lebih tajam, proses lebih lama · Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 0, cr: 1.5, resolution: '1080p' },
+    ],
     // `default` = mode non-video (img/music/tts): 0,15 kredit per request.
     default: [
       { value: '720', label: '720p', mult: 1, duration: 0, cr: 0.15, resolution: '720' },
@@ -890,6 +924,15 @@ export const MODEL_RATIO_RESTRICTIONS: Record<string, string[]> = {
   i2v: ['16:9', '9:16'],
   r2v: ['16:9', '9:16'],
   extend: ['16:9', '9:16'],
+  // Model premium jalur web: aspek upstream 21:9/16:9/4:3/1:1/3:4/9:16,
+  // disaring ke RATIOS halaman. Kling Motion Control tanpa aspek (auto) —
+  // pemilih rasio tidak berpengaruh untuk model itu.
+  happywan45_t2v: ['16:9', '9:16', '1:1', '4:3'],
+  happywan45_i2v: ['16:9', '9:16', '1:1', '4:3'],
+  happywan45_r2v: ['16:9', '9:16', '1:1', '4:3'],
+  seedance25flash_t2v: ['16:9', '9:16', '1:1', '4:3'],
+  seedance25flash_i2v: ['16:9', '9:16', '1:1', '4:3'],
+  seedance25flash_r2v: ['16:9', '9:16', '1:1', '4:3'],
   // ARKX PSbot: video hanya menerima 9:16 / 16:9 / 1:1 (4:3 akan di-snap upstream).
   ...Object.fromEntries([
     'grok_imagine_2_15s', 'grok_imagine_2_30s', 'grok_imagine_15_video_720p',

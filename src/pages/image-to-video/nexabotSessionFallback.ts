@@ -135,6 +135,12 @@ export async function runNexabotJobWithSessionFallback<T>(
      */
     master?: boolean
     /**
+     * Model premium jalur web: hanya sesi cookie yang diterima upstream.
+     * Bila sesi mati dan recovery gagal, berhenti dengan pesan jelas —
+     * jangan pernah beralih ke API key (endpoint web menolaknya).
+     */
+    cookieSaja?: boolean
+    /**
      * `usage_id` potongan saldo untuk generate ini. Dikirim sebagai
      * X-Nexabot-Charge supaya relay mau memakai kredensial server; satu tiket
      * hanya untuk satu job.
@@ -186,6 +192,11 @@ export async function runNexabotJobWithSessionFallback<T>(
       hooks.log(`🍪 Ambil ulang cookie gagal: ${recovered.note}`, 'warn', 'nexabot')
     }
 
+    if (opts.cookieSaja) {
+      throw new Error(
+        `Sesi cookie ARKX Nxbot kedaluwarsa dan model premium jalur web tidak menerima API key — login ulang di nexabot.id lalu paste cookie baru, atau generate lewat kunci server. ${recovered.note}`
+      )
+    }
     if (!apiKey) {
       throw new Error(
         `Sesi Unlimited ARKX Nxbot kedaluwarsa dan key ini tidak punya API key (nxb_…) untuk fallback pay-as-you-go. ${recovered.note}`

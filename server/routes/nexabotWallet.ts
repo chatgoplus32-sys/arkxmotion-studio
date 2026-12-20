@@ -628,7 +628,7 @@ export function potongSaldoNexabotServer(
     return {
       ok: false,
       error: premiumModel
-        ? `Saldo ARKX Nxbot tidak cukup (Rp ${balance.toLocaleString('id-ID')}) dan tidak ada Premium Credit aktif. Butuh Rp ${cost.toLocaleString('id-ID')} atau ${unitButuh === 1 ? '0,5' : '1'} Premium Credit — top up saldo atau Premium Credit di halaman Top Up ARKX Nxbot.`
+        ? `Saldo ARKX Nxbot tidak cukup (Rp ${balance.toLocaleString('id-ID')}) dan tidak ada Premium Credit aktif. Butuh Rp ${cost.toLocaleString('id-ID')} atau ${(unitButuh / 4).toLocaleString('id-ID')} Premium Credit — top up saldo atau Premium Credit di halaman Top Up ARKX Nxbot.`
         : `Saldo ARKX Nxbot tidak cukup (Rp ${balance.toLocaleString('id-ID')}). Butuh Rp ${cost.toLocaleString('id-ID')} — top up dulu atau ambil Paket ${entry.label} Rp ${entry.price.toLocaleString('id-ID')} / ${entry.days} hari.`,
       balance,
       required: cost,

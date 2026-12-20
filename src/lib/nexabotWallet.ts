@@ -113,6 +113,30 @@ export function isNexavidsModelName(model: string | null | undefined): boolean {
   return String(model || '').toLowerCase().startsWith('nexavids')
 }
 
+/**
+ * Cermin shared/pricing.ts: model premium jalur web Premium Generator
+ * (HappyWan 45s / Seedance 2.5 Flash / Kling Motion Control 3.0) —
+ * 1,5 Premium Credit per generate, sesi cookie, bukan API key.
+ */
+export function isPremiumWebModelName(model: string | null | undefined): boolean {
+  const nama = String(model || '').toLowerCase()
+  return nama.startsWith('happywan45_') || nama.startsWith('seedance25flash_') || nama.startsWith('klingmotion3_')
+}
+
+/** Cermin shared/pricing.ts: semua model berbayar Premium Credit. */
+export function isPremiumCreditModelName(model: string | null | undefined): boolean {
+  const nama = String(model || '').toLowerCase()
+  return nama.startsWith('nexavids') || nama.startsWith('happywan') || isPremiumWebModelName(nama)
+}
+
+/** Cermin shared/pricing.ts: unit Premium Credit per generate (4 unit = 1 kredit). */
+export function premiumUnitsForModel(model: string | null | undefined): number {
+  const nama = String(model || '').toLowerCase()
+  if (nama === 'happywan_15s') return 3
+  if (isPremiumWebModelName(nama)) return 6
+  return 2
+}
+
 /** Keluarga yang dibebaskan Booster — satu sumber untuk semua copy UI. */
 export const NEXABOT_BOOSTER_COVERAGE = ['Omni Flash 1.2', 'Omni Lama 10s', 'GPT Image 2.5']
 
@@ -133,7 +157,9 @@ export const NEXABOT_BOOSTER_COMING_SOON_NOTE =
  * memutuskan lewat /deduct; ini hanya untuk tampilan (badge & copy).
  */
 export function nexabotFreeForModel(wallet: NexabotWallet | null | undefined, model: string): boolean {
-  if (isNexavidsModelName(model)) return false
+  // Model Premium Credit (NexaVids/HappyWAN/jalur web) tidak pernah gratis
+  // oleh paket Unlimited/Booster — server menegakkan hal yang sama di /deduct.
+  if (isPremiumCreditModelName(model)) return false
   return !!wallet?.unlimited?.active || (isBoosterModelName(model) && !!wallet?.booster_unlimited?.active)
 }
 
@@ -194,9 +220,9 @@ export interface NexabotWallet {
    * Booster karena Booster tidak menggratiskan music/tts.
    */
   booster_unlimited?: NexabotUnlimited
-  /** Saldo Premium Credit NexaVids 2.0 (satuan kredit; 1 generate = 0,5). */
+  /** Saldo Premium Credit model premium (satuan kredit; 0,5–1,5 per generate). */
   premium_credits?: number
-  /** Katalog paket Premium Credit NexaVids 2.0 versi server. */
+  /** Katalog paket Premium Credit versi server. */
   premium_packs?: NexavidsPremiumPack[]
   /** Admin saja: saldo Premium Credit akun NexaBot server di upstream. */
   server_premium_credits?: { balance: number; active: boolean; until: number | null } | null
@@ -334,7 +360,8 @@ export async function chargeNexabotWallet(token: string, model?: string, batchId
     usageId: data.usage_id ?? null,
     unlimited: !!data.unlimited,
     expiresAt: data.expires_at ?? null,
-    premiumDeducted: (data.premium_deducted ?? 0) / 2,
+    // Server mengirim unit seperempat kredit (4 unit = 1 kredit).
+    premiumDeducted: (data.premium_deducted ?? 0) / 4,
     premiumCredits: data.premium_credits ?? 0,
   }
 }

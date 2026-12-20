@@ -1250,6 +1250,117 @@ export async function submitNexabotHappywan(
   }
 }
 
+// ─── Model premium jalur web Premium Generator (relay /premium-web) ────
+// HappyWan 45s 480p, Seedance 2.5 Flash 30s 480p, Kling Motion Control 3.0:
+// belum ada endpoint API resmi, jadi relay meneruskan ke endpoint web
+// /api/premium/generate dengan SESI COOKIE (akun server/member) — API key
+// tidak diterima. Billing member 1,5 Premium Credit = Rp1.500.
+
+export type NexabotPremiumWebModel = 'happywan45' | 'seedance25flash' | 'klingmotion3'
+export type NexabotPremiumWebMode = 't2v' | 'i2v' | 'r2v' | 'motion'
+
+export interface NexabotPremiumWebParams {
+  model: NexabotPremiumWebModel
+  mode: NexabotPremiumWebMode
+  prompt: string
+  /** 16:9 | 9:16 | 1:1 | 4:3 | 3:4 | 21:9 (happywan45/seedance; default 16:9). */
+  aspectRatio?: string
+  /** Kling Motion Control saja: 720p (default) atau 1080p. */
+  resolution?: '720p' | '1080p'
+  /** Data URI gambar (i2v 1-2; r2v opsional; motion tepat 1 gambar karakter). */
+  images?: string[]
+  /** Data URI video (r2v opsional; motion tepat 1 video gerakan). */
+  referenceVideos?: string[]
+}
+
+const PREMIUM_WEB_PROMPT_MAKS: Record<NexabotPremiumWebModel, number> = {
+  happywan45: 20000,
+  seedance25flash: 30000,
+  klingmotion3: 2500,
+}
+
+const PREMIUM_WEB_LABEL: Record<NexabotPremiumWebModel, string> = {
+  happywan45: 'HappyWan 45s 480p',
+  seedance25flash: 'Seedance 2.5 Flash 30s 480p',
+  klingmotion3: 'Kling Motion Control 3.0',
+}
+
+/**
+ * Submit model premium jalur web lewat relay /premium-web. Hanya sesi
+ * cookie (master server atau cookie member) — API key pribadi ditolak
+ * relay dengan pesan jelas. 429 aman diulang (belum ada job).
+ */
+export async function submitNexabotPremiumWeb(
+  params: NexabotPremiumWebParams,
+  authOverride?: NexabotAuth | string,
+  opts: NexabotRetryOptions = {}
+): Promise<NexabotSubmitResult> {
+  const auth = fillAuthFromStorage(normalizeAuth(authOverride))
+  const { apiKey, cookies } = normalizeValues(auth)
+  const label = PREMIUM_WEB_LABEL[params.model]
+  if (!cookies && !auth.master) {
+    throw new Error(apiKey
+      ? `${label} butuh sesi cookie ARKX Nxbot — API key tidak diterima model premium jalur web. Pakai cookie sesi di halaman Providers atau generate lewat kunci server (top up Premium Credit).`
+      : 'ARKX Nxbot: tidak ada sesi cookie yang valid — cek halaman Providers')
+  }
+  const prompt = String(params.prompt || '').trim()
+  if (!prompt) throw new Error(`${label}: prompt wajib diisi`)
+  const promptMaks = PREMIUM_WEB_PROMPT_MAKS[params.model]
+  if (prompt.length > promptMaks) {
+    throw new Error(`${label}: prompt ${prompt.length.toLocaleString('id-ID')} karakter — maksimal ${promptMaks.toLocaleString('id-ID')} karakter.`)
+  }
+  const body: Record<string, any> = {
+    model: params.model,
+    mode: params.mode,
+    prompt,
+  }
+  if (params.aspectRatio) body.aspect_ratio = params.aspectRatio
+  if (params.resolution) body.resolution = params.resolution
+  if (params.images?.length) body.images = params.images
+  if (params.referenceVideos?.length) body.reference_videos = params.referenceVideos
+
+  const maxAttempts = Math.max(1, opts.maxAttempts ?? 24)
+  for (let attempt = 1; ; attempt++) {
+    let res: Response
+    try {
+      res = await fetch(`${NEXABOT_BASE}/premium-web`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders(auth), ...(await appAuthHeadersFresh()) },
+        body: JSON.stringify(body),
+      })
+    } catch (err) {
+      throw new Error(nexabotSubmitFetchErrorMessage(err))
+    }
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '')
+      if (res.status === 429 && attempt < maxAttempts) {
+        const retryAfter = Number(res.headers.get('retry-after'))
+        const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 5000
+        opts.onRetry?.({ attempt, status: 429, delayMs, message: jsonErrorMessage(errText) || `slot ${label} penuh / jeda submit` })
+        await sleep(delayMs)
+        continue
+      }
+      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || `Premium Credit ARKX Nxbot tidak cukup atau sudah kedaluwarsa untuk ${label} (perlu 1,5 Premium Credit) — top up di nexabot.id/credits#premium-credit.`)
+      if (res.status === 503) throw new Error(jsonErrorMessage(errText) || `${label} sedang tidak tersedia — coba lagi nanti, saldo tidak terpotong.`)
+      throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot ${label} HTTP ${res.status}: ${errText.slice(0, 200)}`)
+    }
+    const data = await res.json()
+    if (!data.ok) throw new Error(data.error || `ARKX Nxbot ${label}: submit gagal`)
+    return {
+      ok: true,
+      jobId: data.job_id,
+      status: data.status,
+      downloadUrl: data.download_url,
+      creditCost: data.credit_cost,
+      creditBalance: data.premium_credit_balance,
+      estSeconds: data.est_seconds,
+      model: data.model,
+      modelLabel: data.model_label,
+      duration: data.duration_sec ?? data.duration,
+    }
+  }
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // THROTTLE UPSTREAM (HTTP 503 "Server gambar sedang dibatasi upstream")
 // ═══════════════════════════════════════════════════════════════════

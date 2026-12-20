@@ -1,0 +1,99 @@
+// ─── Model premium jalur web Premium Generator ───────────────────────────
+// HappyWan 45s 480p, Seedance 2.5 Flash 30s 480p, Kling Motion Control 3.0:
+// 1,5 Premium Credit upstream = Rp1.500 / 6 unit seperempat kredit, sesi
+// cookie (bukan API key), tidak dibebaskan paket. Yang dikunci di sini:
+// pengenalan model premium, tarif + unit, pengecualian seedance25flash dari
+// daftar model terhapus, aturan media, cermin klien, dan katalog UI.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  NEXABOT_MODEL_PRICES,
+  isPremiumCreditModelName,
+  isPremiumWebModelName,
+  isRemovedNexabotModelName,
+  premiumUnitsForModel,
+} from '../shared/pricing.ts'
+import {
+  isPremiumCreditModelName as isPremiumCreditKlien,
+  isPremiumWebModelName as isPremiumWebKlien,
+  nexabotFreeForModel,
+  premiumUnitsForModel as premiumUnitsKlien,
+} from '../src/lib/nexabotWallet.ts'
+import { NB_MEDIA_RULES, nbValidateMedia } from '../src/lib/nexabotMediaRules.ts'
+import { PROVIDER_MODELS, QUALITY_OPTIONS } from '../src/pages/image-to-video/constants.ts'
+
+const MODEL_TAGIH = [
+  'happywan45_t2v', 'happywan45_i2v', 'happywan45_r2v',
+  'seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v',
+  'klingmotion3_motion',
+]
+
+test('model jalur web dikenali premium: Rp1.500 / 6 unit, cermin klien sepakat', () => {
+  for (const model of MODEL_TAGIH) {
+    assert.equal(isPremiumWebModelName(model), true, model)
+    assert.equal(isPremiumCreditModelName(model), true, model)
+    assert.equal(NEXABOT_MODEL_PRICES[model], 1500, model)
+    assert.equal(premiumUnitsForModel(model), 6, model)
+    assert.equal(isPremiumWebKlien(model), true, model)
+    assert.equal(isPremiumCreditKlien(model), true, model)
+    assert.equal(premiumUnitsKlien(model), 6, model)
+  }
+  // Model lama tidak berubah.
+  assert.equal(isPremiumWebModelName('happywan'), false)
+  assert.equal(isPremiumWebModelName('nexavids_t2v'), false)
+  assert.equal(premiumUnitsForModel('happywan_15s'), 3)
+  assert.equal(premiumUnitsForModel('nexavids_t2v'), 2)
+})
+
+test('seedance25flash aktif dikecualikan, seedance lama tetap terhapus', () => {
+  for (const model of ['seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v', 'nb:seedance25flash_r2v']) {
+    assert.equal(isRemovedNexabotModelName(model), false, model)
+  }
+  for (const model of ['seedance', 'seedance-2.5', 'seedance25', 'seedance25_30s', 'nexadance', 'nb:seedance']) {
+    assert.equal(isRemovedNexabotModelName(model), true, model)
+  }
+})
+
+test('paket Unlimited tidak menggratiskan model premium jalur web', () => {
+  const wallet: any = {
+    balance: 0,
+    unlimited: { active: true },
+    booster_unlimited: { active: true },
+  }
+  for (const model of MODEL_TAGIH) {
+    assert.equal(nexabotFreeForModel(wallet, model), false, model)
+  }
+  assert.equal(nexabotFreeForModel(wallet, 't2v'), true)
+})
+
+test('aturan media: i2v 1-2 gambar, r2v total terbatas, motion tepat 1+1', () => {
+  assert.deepEqual(NB_MEDIA_RULES.happywan45_t2v, { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 })
+  assert.equal(nbValidateMedia('happywan45_i2v', 2, 0), null)
+  assert.match(String(nbValidateMedia('happywan45_i2v', 3, 0)), /1-2/)
+  assert.equal(nbValidateMedia('seedance25flash_i2v', 1, 0), null)
+  assert.equal(nbValidateMedia('happywan45_r2v', 19, 1), null)
+  assert.match(String(nbValidateMedia('happywan45_r2v', 21, 0)), /0-20/)
+  assert.equal(nbValidateMedia('seedance25flash_r2v', 9, 1), null)
+  assert.match(String(nbValidateMedia('seedance25flash_r2v', 11, 0)), /0-10/)
+  assert.equal(nbValidateMedia('klingmotion3_motion', 1, 1), null)
+  assert.match(String(nbValidateMedia('klingmotion3_motion', 1, 0)), /video/)
+  assert.match(String(nbValidateMedia('klingmotion3_motion', 2, 1)), /tepat 1 gambar/)
+})
+
+test('katalog UI: entri per mode + opsi kualitas Rp1.500', () => {
+  const katalog = PROVIDER_MODELS.nexabot
+  const byApi = new Map(katalog.map((m) => [m.apiModel, m]))
+  for (const model of MODEL_TAGIH) {
+    const entri = byApi.get(model)
+    assert.ok(entri, `katalog harus memuat ${model}`)
+    assert.equal(entri.cr, 1.5, model)
+    const kualitas = QUALITY_OPTIONS.nexabot[entri.value]
+    assert.ok(kualitas?.length, `opsi kualitas ${entri.value}`)
+    assert.ok(kualitas.every((q) => q.cr === 1.5), model)
+  }
+  assert.equal(byApi.get('happywan45_t2v')?.upstreamModel, 'happywan45')
+  assert.equal(byApi.get('seedance25flash_r2v')?.upstreamModel, 'seedance25flash')
+  assert.equal(byApi.get('klingmotion3_motion')?.upstreamModel, 'klingmotion3')
+  const kling = QUALITY_OPTIONS.nexabot[byApi.get('klingmotion3_motion')!.value]
+  assert.deepEqual(kling.map((q) => q.resolution), ['720p', '1080p'])
+})

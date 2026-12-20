@@ -18,7 +18,7 @@ export interface NbMediaRule {
   maxVideos: number
 }
 
-export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo_t2v' | 'veo_i2v' | 'nexavids_t2v' | 'nexavids_i2v' | 'nexavids_r2v' | 'nexavids_extend' | 'nexavids_img' | 'happywan_t2v' | 'happywan_i2v' | 'happywan_r2v' | 'happywan_v2v', NbMediaRule> = {
+export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo_t2v' | 'veo_i2v' | 'nexavids_t2v' | 'nexavids_i2v' | 'nexavids_r2v' | 'nexavids_extend' | 'nexavids_img' | 'happywan_t2v' | 'happywan_i2v' | 'happywan_r2v' | 'happywan_v2v' | 'happywan45_t2v' | 'happywan45_i2v' | 'happywan45_r2v' | 'seedance25flash_t2v' | 'seedance25flash_i2v' | 'seedance25flash_r2v' | 'klingmotion3_motion', NbMediaRule> = {
   t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
   sfv: { minImages: 1, maxImages: 1, minVideos: 0, maxVideos: 0 },
   i2v: { minImages: 1, maxImages: 5, minVideos: 0, maxVideos: 0 },
@@ -44,6 +44,20 @@ export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo
   happywan_i2v: { minImages: 1, maxImages: 2, minVideos: 0, maxVideos: 0 },
   happywan_r2v: { minImages: 0, maxImages: 10, minVideos: 0, maxVideos: 5 },
   happywan_v2v: { minImages: 0, maxImages: 10, minVideos: 1, maxVideos: 1 },
+  // Model premium jalur web Premium Generator (recon bundle 20 Des 2026):
+  // i2v frame awal + akhir (1-2 gambar). r2v mengikuti batas lampiran TOTAL
+  // yang teramati di web (HappyWan 45s maks 20, Seedance maks 10) — lebih
+  // ketat dari batas per-jenis di bundle (50/10 gambar, 10/5 video) supaya
+  // payload data URI tetap masuk akal; minimal 1 media ditegakkan terpisah
+  // di halaman + relay karena struct ini tidak bisa menyatakan "total".
+  happywan45_t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
+  happywan45_i2v: { minImages: 1, maxImages: 2, minVideos: 0, maxVideos: 0 },
+  happywan45_r2v: { minImages: 0, maxImages: 20, minVideos: 0, maxVideos: 5 },
+  seedance25flash_t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
+  seedance25flash_i2v: { minImages: 1, maxImages: 2, minVideos: 0, maxVideos: 0 },
+  seedance25flash_r2v: { minImages: 0, maxImages: 10, minVideos: 0, maxVideos: 5 },
+  // Kling Motion Control 3.0: tepat 1 gambar karakter + 1 video gerakan.
+  klingmotion3_motion: { minImages: 1, maxImages: 1, minVideos: 1, maxVideos: 1 },
 }
 
 export function nbMediaRule(mode: string): NbMediaRule {
