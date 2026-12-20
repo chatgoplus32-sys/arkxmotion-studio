@@ -389,7 +389,7 @@ export default function MotionPage() {
   // Saldo Rupiah wallet ARKX PSbot user (deduct per slot saat generate).
   const [posbotBalance, setPosbotBalance] = useState<number | null>(null)
   // Saldo Rupiah wallet Kie AI user (deduct per slot saat generate lewat token server).
-  const [kieWallet, setKieWallet] = useState<{ balance: number; charge?: number } | null>(null)
+  const [kieWallet, setKieWallet] = useState<{ balance: number; charge?: number; models?: Record<string, number> } | null>(null)
   const [dirghiBalance, setDirghiBalance] = useState<number | null>(null)
   const [dirghiServerReason, setDirghiServerReason] = useState<string | null>(null)
   const [universeAiBalance, setUniverseAiBalance] = useState<number | null>(null)
@@ -433,7 +433,7 @@ export default function MotionPage() {
     if (!authToken) return
     let alive = true
     fetchKieWallet(authToken)
-      .then((w) => { if (alive && w) setKieWallet({ balance: w.balance, charge: w.charge }) })
+      .then((w) => { if (alive && w) setKieWallet({ balance: w.balance, charge: w.charge, models: w.models }) })
       .catch(() => {})
     return () => { alive = false }
   }, [provider, authToken])
@@ -602,8 +602,13 @@ export default function MotionPage() {
   const rhCurrentAction = RH_KEY_TO_ACTION[modelKey] ?? 'motion-control'
   const rhCurrentCost = provider === 'runninghub' ? rhModelPrice(rhPricing, rhCurrentAction) : 0
   const rhTotalCost = rhCurrentCost * filledSlots
-  // Harga Kie AI efektif dari wallet (default Rp 1.500/generate).
-  const kieCurrentCost = provider === 'kie' ? (kieWallet?.charge ?? 1500) : 0
+  // Harga Kie AI efektif PER MODEL: katalog wallet (override System
+  // Settings dari /balance) → override publik → flat wallet → Rp1.500.
+  // Kunci katalog server tanpa prefix provider (mis. 'kling-3.0-motion'),
+  // key menu berprefix 'kie:' — overrideFor menormalkannya.
+  const kieSlug = String(modelKey || '').includes(':') ? String(modelKey).split(':').pop() || '' : String(modelKey || '')
+  const kieModelCost = kieWallet?.models?.[kieSlug] ?? overrideFor('kie', kieSlug)
+  const kieCurrentCost = provider === 'kie' ? (kieModelCost ?? kieWallet?.charge ?? 1500) : 0
   const kieTotalCost = kieCurrentCost * filledSlots
 
   const addSlot = () => {
@@ -3293,7 +3298,11 @@ export default function MotionPage() {
                   onChange={(e) => setModelKey(e.target.value)}
                   options={[...currentProvider.models]
                     .sort((a, b) => Number(b.key === recommendedModelKey) - Number(a.key === recommendedModelKey))
-                    .map((m) => ({ value: m.key, label: motionModelLabel(provider as MotionProviderId, m, rhPricing, kieWallet?.charge) }))}
+                    .map((m) => ({
+                      value: m.key,
+                      label: motionModelLabel(provider as MotionProviderId, m, rhPricing,
+                        kieWallet?.models?.[String(m.key).split(':').pop() || m.key] ?? overrideFor('kie', m.key) ?? kieWallet?.charge),
+                    }))}
                 />
               </div>
 

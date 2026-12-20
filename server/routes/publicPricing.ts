@@ -50,6 +50,7 @@ export function buildPublicPricing() {
   const muse = getProviderPricing('muse')
   const dirghi = getProviderPricing('dirghi')
   const universeai = getProviderPricing('universeai')
+  const kie = getProviderPricing('kie')
 
   const createpulseModels = { ...createpulse.catalog }
   const museModels = { ...muse.catalog }
@@ -131,7 +132,14 @@ export function buildPublicPricing() {
         name: 'Kie AI',
         min_topup: KIE_MIN_TOPUP,
         max_topup: KIE_TOPUP_MAX,
-        flat_generate: KIE_CHARGE,
+        // Harga efektif per model dari System Settings (override admin sudah
+        // diterapkan getProviderPricing) — halaman Motion membacanya supaya
+        // label harga mengikuti perubahan admin tanpa reload di server.
+        // `flat_generate` dipertahankan untuk klien lama (= tarif default).
+        flat_generate: kie.default ?? KIE_CHARGE,
+        default_charge: kie.default,
+        price_range: rentang([kie.default ?? KIE_CHARGE, ...Object.values(kie.catalog)]),
+        models: { ...kie.catalog },
         presets: [...KIE_TOPUP_PRESETS],
       },
       clipper: {

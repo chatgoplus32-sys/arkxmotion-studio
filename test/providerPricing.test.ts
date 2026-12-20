@@ -7,7 +7,7 @@
 // test-*.db ada di dalam folder data/ yang sudah gitignored.
 import test, { after, before, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
+import fs, { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -191,6 +191,29 @@ test('CreatePulse: override model & default ikut ke endpoint publik', () => {
   assert.ok(cp.price_range.min <= Math.min(...Object.values(cp.models)))
   assert.equal(cp.price_range.max, 7777)
   assert.equal(providerUnitCharge('createpulse', CP_MODEL), 7777)
+})
+
+test('Kie Motion Control: override harga ikut ke endpoint publik per model (menu Motion membacanya)', () => {
+  // Kasus nyata: admin mengubah harga Motion Control Kie di System Settings,
+  // tapi endpoint publik hanya mengirim flat konstanta dan cermin klien
+  // tidak punya provider kie — label menu Motion tidak pernah berubah.
+  setProviderPricing('kie', { models: { 'kling-3.0-motion': 2500, 'aa2-motion': 2000 } })
+  const pub = buildPublicPricing().providers.kie
+  assert.equal(pub.models['kling-3.0-motion'], 2500)
+  assert.equal(pub.models['aa2-motion'], 2000)
+  assert.equal(pub.models['kling-2.6-motion'], 1500)
+  assert.equal(pub.default_charge, 1500)
+  assert.equal(pub.flat_generate, 1500)
+  assert.ok(pub.price_range.max >= 2500)
+
+  // Halaman Motion memakai katalog wallet + overrideFor('kie', ...) untuk
+  // label dropdown dan total — kunci segel sumbernya.
+  const motion = readFileSync(new URL('../src/pages/Motion.tsx', import.meta.url), 'utf8')
+  assert.ok(motion.includes("kieWallet?.models?.[kieSlug]"), 'harga menu Motion harus membaca katalog per model dari wallet')
+  assert.ok(motion.includes("overrideFor('kie', kieSlug)"), 'harga menu Motion harus membaca override publik Kie')
+  const eff = readFileSync(new URL('../src/lib/effectivePricing.ts', import.meta.url), 'utf8')
+  assert.ok(eff.includes("'kie'"), 'cermin harga klien harus mengenal provider kie')
+  assert.ok(eff.includes('kie: parseProvider(providers.kie'), 'cermin harga klien harus mem-parse kie dari /api/public/pricing')
 })
 
 test('nilai null menghapus override → kembali ke katalog kode', () => {
