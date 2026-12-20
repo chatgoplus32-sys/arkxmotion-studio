@@ -18,23 +18,36 @@ interface BundlePayload {
   secrets: Record<string, unknown>[]
   groups: Record<string, unknown>[]
   messages: Record<string, unknown>[]
+  groupMembers?: Record<string, unknown>[]
 }
 
 export async function exportMaamBundle(
   userId: number,
   passphrase: string,
-  _options?: { includeProxy?: boolean },
+  options?: { includeProxy?: boolean },
 ): Promise<{ filename: string; bytes: Buffer; accountCount: number }> {
   // Bundle berisi ciphertext secret semua akun — passphrase pendek (dulu
   // minimal 4) bisa di-brute-force offline. Import tetap menerima passphrase
   // berapa pun panjangnya supaya bundle lama tetap bisa dibuka.
   if (String(passphrase).length < 12) throw new Error('Passphrase minimal 12 karakter')
+  const accountRows = db.prepare('SELECT * FROM maam_accounts WHERE user_id = ?').all(userId) as Record<string, unknown>[]
+  // Checkbox "Sertakan konfigurasi proxy" harus jujur: tanpa centang,
+  // kolom proxy tidak ikut bundle sama sekali.
+  if (!options?.includeProxy) {
+    for (const a of accountRows) {
+      delete a.proxy_url
+      delete a.proxy_display
+      delete a.proxy_pool_id
+    }
+  }
   const payload: BundlePayload = {
-    accounts: db.prepare('SELECT * FROM maam_accounts WHERE user_id = ?').all(userId) as Record<string, unknown>[],
+    accounts: accountRows,
     secrets: db.prepare('SELECT account_id, kind, ciphertext, iv, auth_tag, fingerprint, key_fp FROM maam_secrets WHERE user_id = ?')
       .all(userId) as Record<string, unknown>[],
     groups: db.prepare('SELECT * FROM maam_groups WHERE user_id = ?').all(userId) as Record<string, unknown>[],
     messages: db.prepare('SELECT group_id, role, text FROM maam_messages WHERE user_id = ?').all(userId) as Record<string, unknown>[],
+    groupMembers: db.prepare('SELECT group_id, account_id, role, instructions FROM maam_group_members WHERE user_id = ?')
+      .all(userId) as Record<string, unknown>[],
   }
   const salt = randomBytes(16)
   const nonce = randomBytes(12)
@@ -98,6 +111,7 @@ export async function importMaamBundle(
 
   const conflicts: string[] = []
   const groupIdMap = new Map<number, number>()
+  const accountIdMap = new Map<number, number>()
   let accounts = 0
   db.transaction(() => {
     // Batas yang sama dengan createMaamAccount (100/user) — import bundle
@@ -105,8 +119,14 @@ export async function importMaamBundle(
     let totalAkun = (db.prepare('SELECT COUNT(*) AS n FROM maam_accounts WHERE user_id = ?').get(userId) as { n: number }).n
     for (const a of payload.accounts) {
       const uuid = String(a.uuid || '')
-      if (uuid && db.prepare('SELECT 1 FROM maam_accounts WHERE user_id = ? AND uuid = ?').get(userId, uuid)) {
+      const existing = uuid
+        ? db.prepare('SELECT id FROM maam_accounts WHERE user_id = ? AND uuid = ?').get(userId, uuid) as { id: number } | undefined
+        : undefined
+      if (existing) {
         conflicts.push(uuid)
+        // Akun yang sudah ada tetap dipetakan agar anggota grup hasil
+        // import menunjuk akun yang benar, bukan hilang.
+        if (a.id != null) accountIdMap.set(Number(a.id), existing.id)
         continue
       }
       const providerId = String(a.provider_id || a.provider || 'muse')
@@ -114,8 +134,8 @@ export async function importMaamBundle(
       const quotaDetail = a.quota_detail ?? a.quota_json ?? null
       const cookieMs = a.cookie_expires_at_ms ?? (a.cookie_expiry ? Date.parse(String(a.cookie_expiry)) : null)
       const result = db.prepare(
-        `INSERT INTO maam_accounts (user_id, provider_id, alias, uuid, auth_state, quota_detail, cookie_expires_at_ms, proxy_url, proxy_display, proxy_pool_id, lightweight_chat, active_cue_agent_uid, role, instructions, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        `INSERT INTO maam_accounts (user_id, provider_id, alias, uuid, auth_state, quota_detail, cookie_expires_at_ms, proxy_url, proxy_display, proxy_pool_id, lightweight_chat, active_cue_agent_uid, role, instructions, sort_order, email, timezone, daily_limit, quota_pause_percent, auto_approve)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
       ).run(
         userId, providerId, String(a.alias || ''), uuid, authState,
         quotaDetail == null ? null : String(quotaDetail),
@@ -126,8 +146,14 @@ export async function importMaamBundle(
         Number(a.lightweight_chat || 0),
         (a.active_cue_agent_uid ?? a.active_agent) == null ? null : String(a.active_cue_agent_uid ?? a.active_agent),
         String(a.role || ''), String(a.instructions || ''),
+        a.email == null ? null : String(a.email),
+        a.timezone == null ? null : String(a.timezone),
+        Number(a.daily_limit || 0),
+        Number(a.quota_pause_percent || 0),
+        Number(a.auto_approve || 0),
       )
       const newId = Number(result.lastInsertRowid)
+      if (a.id != null) accountIdMap.set(Number(a.id), newId)
       accounts++
       totalAkun++
       if (totalAkun > 100) throw new Error('ACCOUNT_LIMIT')
@@ -143,6 +169,13 @@ export async function importMaamBundle(
         `INSERT INTO maam_groups (user_id, name, workflow, max_relay_hops) VALUES (?, ?, ?, ?)`,
       ).run(userId, String(g.name || 'Grup'), String(g.workflow || 'parallel'), Number(g.max_relay_hops || 2))
       groupIdMap.set(Number(g.id), Number(result.lastInsertRowid))
+      for (const member of (payload.groupMembers || []).filter((x) => Number(x.group_id) === Number(g.id))) {
+        const newAccountId = accountIdMap.get(Number(member.account_id))
+        if (!newAccountId) continue
+        db.prepare(
+          `INSERT INTO maam_group_members (user_id, group_id, account_id, role, instructions) VALUES (?, ?, ?, ?, ?)`,
+        ).run(userId, Number(result.lastInsertRowid), newAccountId, String(member.role || ''), String(member.instructions || ''))
+      }
       for (const m of payload.messages.filter((x) => Number(x.group_id) === Number(g.id))) {
         db.prepare(
           `INSERT INTO maam_messages (user_id, group_id, account_id, role, text) VALUES (?, ?, ?, ?, ?)`,

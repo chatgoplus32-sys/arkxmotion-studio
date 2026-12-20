@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
@@ -29,6 +29,7 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [statusText, setStatusText] = useState('')
   const [pendingApproval, setPendingApproval] = useState<{ runId: string; approvalId: string; text?: string } | null>(null)
   const [attachments, setAttachments] = useState<MaamAttachmentRef[]>([])
+  const abortRef = useRef<AbortController | null>(null)
 
   const pickFiles = async (files: FileList | File[] | null) => {
     if (!files) return
@@ -59,12 +60,14 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     try {
       const { runId } = await sendDirectMessage(targetAccountId, text, attachmentIds)
       if (!snapshot) setPrompt('')
+      const controller = new AbortController()
+      abortRef.current = controller
       await streamMaamRun(runId, (e) => {
         if (e.type === 'status' && e.text) setStatusText(e.text)
         if (e.type === 'text' && e.text) setLines((prev) => [...prev, e.text!])
         if (e.type === 'error' && e.text) setLines((prev) => [...prev, `Error: ${e.text}`])
         if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId, text: e.text })
-      })
+      }, { signal: controller.signal })
       setAttachments((prev) => prev.filter((a) => !attachmentIds.includes(a.id)))
       // Selaraskan dengan riwayat tersimpan (menutup celah event yang terlewat).
       try {
@@ -72,8 +75,11 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         if (hist.length > 0) setLines(hist.map((m) => (m.role === 'user' ? `> ${m.text}` : m.text)))
       } catch { /* tampilkan versi live apa adanya */ }
     } catch (e) {
-      addToast(e instanceof Error ? e.message : 'Gagal mengirim pesan', 'error')
+      if (e instanceof Error && e.name === 'AbortError') addToast('Balasan dihentikan — agen mungkin masih bekerja di server, cek riwayat nanti.', 'info')
+      else addToast(e instanceof Error ? e.message : 'Gagal mengirim pesan', 'error')
     }
+    abortRef.current = null
+    setPendingApproval(null)
     setBusy(false)
     setStatusText('')
   }
@@ -169,21 +175,24 @@ export function ChatPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           <button type="button" aria-label="Batalkan pesan antrean" onClick={() => setQueued(null)}>✕</button>
         </div>
       )}
-      <Button onClick={() => void send()} disabled={!accountId || !prompt.trim()}>{busy ? 'Antrekan' : 'Kirim'}</Button>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => void send()} disabled={!accountId || !prompt.trim()}>{busy ? 'Antrekan' : 'Kirim'}</Button>
+        {busy && (
+          <Button variant="outline" onClick={() => abortRef.current?.abort()}>Stop menunggu balasan</Button>
+        )}
+      </div>
       {pendingApproval && (
         <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
           <span className="flex-1">Menunggu persetujuan{pendingApproval.text ? `: ${pendingApproval.text}` : ''} untuk melanjutkan.</span>
           <Button size="sm" onClick={async () => {
-            try { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'approve') }
-            catch (e) { addToast(e instanceof Error ? e.message : 'Gagal menyetujui', 'error') }
-            setPendingApproval(null)
+            try { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'approve'); setPendingApproval(null) }
+            catch (e) { addToast(e instanceof Error ? e.message : 'Gagal menyetujui — coba lagi', 'error') }
           }}>
             Setujui
           </Button>
           <Button size="sm" variant="outline" onClick={async () => {
-            try { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'reject') }
-            catch (e) { addToast(e instanceof Error ? e.message : 'Gagal menolak', 'error') }
-            setPendingApproval(null)
+            try { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'reject'); setPendingApproval(null) }
+            catch (e) { addToast(e instanceof Error ? e.message : 'Gagal menolak — coba lagi', 'error') }
           }}>
             Tolak
           </Button>

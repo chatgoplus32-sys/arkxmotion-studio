@@ -16,6 +16,7 @@ import {
   type MaamProxyPool,
   type MaamStateAccount,
 } from '@/lib/maam'
+import { maskProxyUrl } from '@/lib/maamSummary'
 
 export function ProxyPanel({ accounts, onRefresh }: { accounts: MaamStateAccount[]; onRefresh?: () => void }) {
   const addToast = useToastStore((s) => s.addToast)
@@ -26,9 +27,11 @@ export function ProxyPanel({ accounts, onRefresh }: { accounts: MaamStateAccount
   const [poolId, setPoolId] = useState<number | ''>('')
   const [url, setUrl] = useState('')
   const [accountId, setAccountId] = useState<number | ''>('')
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   const load = async () => {
-    try { setPools(await listMaamProxyPools()) } catch { /* kosong */ }
+    try { setPools(await listMaamProxyPools()); setLoadError(null) }
+    catch (e) { setLoadError(e instanceof Error ? e.message : 'Gagal memuat pool proxy') }
   }
   useEffect(() => { load() }, [])
 
@@ -86,6 +89,7 @@ export function ProxyPanel({ accounts, onRefresh }: { accounts: MaamStateAccount
   }
 
   const hapusNode = async (n: MaamProxyNode) => {
+    if (!window.confirm('Hapus node proxy ini dari pool?')) return
     try {
       await deleteMaamProxyNode(n.id)
       addToast('Node dihapus', 'success')
@@ -112,7 +116,13 @@ export function ProxyPanel({ accounts, onRefresh }: { accounts: MaamStateAccount
   return (
     <div className="space-y-4 rounded-xl border border-border bg-card/40 p-4">
       <div className="text-sm font-medium">Proxy Pool per Akun</div>
-      <div className="text-[11px] text-muted-foreground">Mendukung http:// dan socks5://. Format VMess/Trojan/Hysteria tidak didukung di web.</div>
+      {loadError && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs">
+          <span className="min-w-0 flex-1">Gagal memuat pool proxy: {loadError}. Daftar di bawah mungkin tidak lengkap — jangan buat pool baru dulu.</span>
+          <Button size="sm" variant="outline" onClick={load}>Coba lagi</Button>
+        </div>
+      )}
+      <div className="text-[11px] text-muted-foreground">Mendukung http:// saja. Format socks5/VMess/Trojan/Hysteria tidak didukung di web.</div>
       <div className="flex flex-wrap gap-2">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama pool" className="rounded-xl border border-input bg-background px-3 py-2 text-sm" />
         <Button onClick={create}>Buat Pool</Button>
@@ -120,7 +130,7 @@ export function ProxyPanel({ accounts, onRefresh }: { accounts: MaamStateAccount
         <Button variant="outline" onClick={() => buatAtauPilihPreset('VPN Canada')}>Pool VPN Canada</Button>
         <Button variant="outline" onClick={() => buatAtauPilihPreset('VPN Singapore')}>Pool VPN Singapore</Button>
       </div>
-      <div className="text-[11px] text-muted-foreground">Pool preset hanya wadah kelompok — isi node-nya dengan endpoint VPN/proxy negara itu (http:// atau socks5://), klik <b>Tes</b> untuk memastikan IP keluar negara yang benar (mis. SG untuk Muse), lalu Bind akun ke pool tersebut.</div>
+      <div className="text-[11px] text-muted-foreground">Pool preset hanya wadah kelompok — isi node-nya dengan endpoint VPN/proxy negara itu (http://), klik <b>Tes</b> untuk memastikan IP keluar negara yang benar (mis. SG untuk Muse), lalu Bind akun ke pool tersebut.</div>
       {pools.length > 0 && (
         <div className="space-y-1">
           {pools.map((p) => (
@@ -133,7 +143,7 @@ export function ProxyPanel({ accounts, onRefresh }: { accounts: MaamStateAccount
           ))}
         </div>
       )}
-      {pools.length === 0 && <div className="text-xs text-muted-foreground">Belum ada pool proxy. Buat pool dulu (atau pakai preset negara).</div>}
+      {pools.length === 0 && !loadError && <div className="text-xs text-muted-foreground">Belum ada pool proxy. Buat pool dulu (atau pakai preset negara).</div>}
       <select
         value={poolId}
         onChange={(e) => setPoolId(e.target.value ? Number(e.target.value) : '')}
@@ -144,7 +154,7 @@ export function ProxyPanel({ accounts, onRefresh }: { accounts: MaamStateAccount
         {pools.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
       <div className="flex flex-wrap gap-2">
-        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://user:pass@host:port atau socks5://…" className="flex-1 rounded-xl border border-input bg-background px-3 py-2 text-sm" />
+        <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="http://user:pass@host:port" className="flex-1 rounded-xl border border-input bg-background px-3 py-2 text-sm" />
         <Button onClick={addNode} disabled={!poolId}>Tambah Node</Button>
       </div>
       {poolId !== '' && (
@@ -153,7 +163,7 @@ export function ProxyPanel({ accounts, onRefresh }: { accounts: MaamStateAccount
           {nodes.length === 0 && <div className="text-xs text-muted-foreground">Belum ada node.</div>}
           {nodes.map((n) => (
             <div key={n.id} className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="min-w-0 flex-1 truncate font-mono text-xs">{n.url}</span>
+              <span className="min-w-0 flex-1 truncate font-mono text-xs">{maskProxyUrl(n.url)}</span>
               {uji[n.id]?.hasil && (
                 <span className={`text-[10px] font-semibold ${uji[n.id]?.negara === 'SG' ? 'text-success' : uji[n.id]?.negara ? 'text-warning' : 'text-muted-foreground'}`}>
                   {uji[n.id].hasil}{uji[n.id]?.negara === 'SG' ? ' · Singapura ✓' : ''}

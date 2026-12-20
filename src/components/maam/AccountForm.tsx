@@ -342,6 +342,11 @@ export function AccountForm({ onCreated }: { onCreated: () => void }) {
           />
         </label>
       </div>
+      {provider === 'dot' && (
+        <div className="rounded-xl border border-blue-500/40 bg-blue-500/10 p-3 text-xs text-muted-foreground">
+          ChatGPT / Dot tidak memakai cookie. Buat akunnya dulu di sini, lalu klik <b>Login ChatGPT</b> pada akun itu di daftar akun untuk menghubungkannya.
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-[11px] text-muted-foreground">
           Batas run/hari (0 = tanpa batas)

@@ -9,6 +9,7 @@
 import db from '../db.js'
 import { ensureMaamTables } from './maamDb.js'
 import { startGroupRun } from './maamOrchestrator.js'
+import { maamEnabled } from './maamConfig.js'
 
 ensureMaamTables()
 
@@ -151,6 +152,8 @@ export async function runDueSchedules(
   now = Date.now(),
   deps: { startRun?: typeof startGroupRun } = {},
 ): Promise<SchedulerTickResult> {
+  // Fitur dimatikan admin = jadwal ikut berhenti, bukan jalan diam-diam.
+  if (!maamEnabled()) return { started: 0, skipped: 0, failed: 0 }
   const rows = db.prepare(
     `SELECT id, user_id, group_id, prompt, interval_minutes
      FROM maam_group_schedules

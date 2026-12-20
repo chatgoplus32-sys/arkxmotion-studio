@@ -90,18 +90,24 @@ export function TeamOpsPanel({
   // Cakupan memori: tim (semua agen) atau pribadi satu anggota.
   const [memoryScope, setMemoryScope] = useState<'team' | number>('team')
 
+  const [loadFailed, setLoadFailed] = useState(0)
   const load = useCallback(async () => {
     setLoading(true)
+    let failed = 0
+    const guard = async <T,>(p: Promise<T>, fallback: T): Promise<T> => {
+      try { return await p } catch { failed += 1; return fallback }
+    }
     try {
       const [t, r, m, f, tp, a] = await Promise.all([
-        listMaamGroupTasks(groupId).catch(() => []),
-        listMaamGroupRuns(groupId).catch(() => []),
-        listMaamGroupMemory(groupId).catch(() => []),
-        listMaamGroupFiles(groupId).catch(() => []),
-        listMaamGroupTemplates().catch(() => []),
-        listMaamApprovalLog().catch(() => []),
+        guard(listMaamGroupTasks(groupId), []),
+        guard(listMaamGroupRuns(groupId), []),
+        guard(listMaamGroupMemory(groupId), []),
+        guard(listMaamGroupFiles(groupId), []),
+        guard(listMaamGroupTemplates(), []),
+        guard(listMaamApprovalLog(), []),
       ])
       setTasks(t); setRuns(r); setMemory(m); setGroupFiles(f); setTemplates(tp); setAudit(a)
+      setLoadFailed(failed)
     } finally {
       setLoading(false)
     }
@@ -151,6 +157,12 @@ export function TeamOpsPanel({
         <div className="flex items-center gap-2 text-sm font-medium"><ClipboardList className="h-4 w-4 text-primary" /> Operasional Tim</div>
         {loading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
       </div>
+      {loadFailed > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-xs">
+          <span className="min-w-0 flex-1">Sebagian data operasional gagal dimuat ({loadFailed} bagian) — daftar kosong di bawah belum tentu benar-benar kosong.</span>
+          <Button size="sm" variant="outline" onClick={() => void load()}>Coba lagi</Button>
+        </div>
+      )}
 
       {/* Bar hasil project tim: proporsi tugas per status + persentase selesai. */}
       {(() => {

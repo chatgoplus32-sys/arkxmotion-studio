@@ -14,6 +14,7 @@ import path from 'node:path'
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'arkxmotion-maam-sched-'))
 process.env.ARKXMOTION_DB_PATH = path.join(TMP, 'test.db')
+process.env.MAAM_ENABLED = '1'
 
 const db = (await import('../server/db.ts')).default as any
 const { ensureMaamTables } = await import('../server/lib/maamDb.ts')

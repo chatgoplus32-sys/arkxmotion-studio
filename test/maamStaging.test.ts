@@ -49,6 +49,7 @@ test('ruang chat punya tab Obrolan/Web dan kartu preview staging', () => {
   assert.ok(ui.includes("'obrolan' | 'web'"), 'state tab ruang ada')
   assert.ok(ui.includes('Obrolan utama'), 'tab obrolan sesuai ruang Muse')
   assert.ok(ui.includes('Web proyek'), 'tab web ada')
-  assert.ok(ui.includes('/api/maam/groups/${groupId}/staging'), 'iframe/link lewat endpoint token, bukan URL staging publik')
+  assert.ok(ui.includes('authorizeMaamStaging'), 'cookie staging diminta lewat fetch ber-Bearer, bukan href/iframe langsung yang selalu 401')
+  assert.ok(!ui.includes('href={`/api/maam/groups/${groupId}/staging`}'), 'tidak ada link langsung ke endpoint API staging')
   assert.ok(ui.includes('kind: \'user\' | \'agent\' | \'error\' | \'system\''), 'pesan sistem didukung')
 })

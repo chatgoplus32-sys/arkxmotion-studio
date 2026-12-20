@@ -4,6 +4,7 @@ import { useToastStore } from '@/stores/toastStore'
 import { ArrowLeft, ChevronDown, Clock3, Download, ExternalLink, Eye, Loader2, Monitor, Search, Sparkles, Trash2, User, Users, X, Zap } from 'lucide-react'
 import {
   addMaamGroupMemory,
+  authorizeMaamStaging,
   createMaamGroup,
   createMaamSchedule,
   deleteMaamGroup,
@@ -166,6 +167,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   // Bubble streaming per akun: di mode paralel teks dua agen berselang-seling,
   // jadi penggabungan harus per-accountId, bukan hanya bubble terakhir.
   const streamingKeysRef = useRef<Record<string, string>>({})
+  const abortRef = useRef<AbortController | null>(null)
 
   const pickFiles = async (files: FileList | null) => {
     if (!files) return
@@ -197,6 +199,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [webPreview, setWebPreview] = useState(false)
   const [roomTab, setRoomTab] = useState<'obrolan' | 'web'>('obrolan')
   const [webRefresh, setWebRefresh] = useState(0)
+  const [stagingUrl, setStagingUrl] = useState<string | null>(null)
+  const [stagingError, setStagingError] = useState<string | null>(null)
   const [editMembers, setEditMembers] = useState<{ accountId: number; role: string; instructions: string }[]>([])
   const [savingEdit, setSavingEdit] = useState(false)
   const [addAccountId, setAddAccountId] = useState<number | ''>('')
@@ -206,10 +210,13 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
   const [memberInstructions, setMemberInstructions] = useState<Record<number, string>>({})
   const [rolePickerAccountId, setRolePickerAccountId] = useState<number | null>(null)
   const [customRoleDrafts, setCustomRoleDrafts] = useState<Record<number, string>>({})
+  const [creating, setCreating] = useState(false)
 
   const museAccounts = accounts.filter((a) => a.provider === 'muse')
 
   const createMuseTeam = async (mode: 'route' | 'otomatis' = 'route') => {
+    if (creating) return
+    setCreating(true)
     const otomatis = mode === 'otomatis'
     try {
       const g = await createMaamGroup({
@@ -261,11 +268,14 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       load()
     } catch (e) {
       addToast(e instanceof Error ? e.message : 'Gagal membuat tim Muse', 'error')
+    } finally {
+      setCreating(false)
     }
   }
 
   const load = async () => {
-    try { setGroups(await listMaamGroups()) } catch { /* biarkan kosong */ }
+    try { setGroups(await listMaamGroups()) }
+    catch (e) { addToast(e instanceof Error ? `Gagal memuat daftar tim: ${e.message}` : 'Gagal memuat daftar tim', 'error') }
   }
   useEffect(() => { load() }, [])
 
@@ -384,7 +394,21 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
     if (el) el.scrollTop = el.scrollHeight
   }, [messages, typingIds])
 
+  // Pratinjau web: pasang cookie staging lewat fetch ber-Bearer dulu —
+  // iframe/href langsung ke endpoint API selalu 401 (tanpa header auth).
+  useEffect(() => {
+    if (!groupId || !(webPreview || roomTab === 'web')) return
+    let alive = true
+    setStagingError(null)
+    authorizeMaamStaging(Number(groupId))
+      .then((url) => { if (alive) setStagingUrl(url) })
+      .catch((e) => { if (alive) setStagingError(e instanceof Error ? e.message : 'Web proyek belum bisa dibuka') })
+    return () => { alive = false }
+  }, [groupId, webPreview, roomTab, webRefresh])
+
   const create = async () => {
+    if (creating) return
+    setCreating(true)
     try {
       const g = await createMaamGroup({ name: name || 'Grup Baru', memberAccountIds: members, workflow, maxRelayHops: hops })
       addToast('Grup dibuat', 'success')
@@ -393,6 +417,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       load()
     } catch (e) {
       addToast(e instanceof Error ? e.message : 'Gagal membuat grup', 'error')
+    } finally {
+      setCreating(false)
     }
   }
 
@@ -457,6 +483,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         gid, fullPrompt, effWorkflow, hops,
         attachmentIds, targetAccountId, snapshot?.taskId,
       )
+      const controller = new AbortController()
+      abortRef.current = controller
       await streamMaamRun(runId, (e) => {
         const accId = e.accountId
         if (e.type === 'status' && !accId && e.text && /Web staging siap dilihat/i.test(e.text)) {
@@ -509,7 +537,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           }])
         }
         if (e.type === 'approval' && e.approvalId) setPendingApproval({ runId, approvalId: e.approvalId, text: e.text })
-      })
+      }, { signal: controller.signal })
       // Selaraskan dengan riwayat tersimpan di server: menutup celah event
       // yang terlewat bila koneksi sempat putus di tengah jalan.
       try {
@@ -525,6 +553,8 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         text: e instanceof Error ? e.message : 'Gagal mengirim pesan grup',
       }])
     }
+    abortRef.current = null
+    setPendingApproval(null)
     setTypingIds([])
     setStatusByAccount({})
     setBusy(false)
@@ -690,11 +720,11 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
               })}
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button onClick={() => createMuseTeam('route')} disabled={museAccounts.length === 0}>
-                Buat Grup Tim Muse (Route per Peran)
+              <Button onClick={() => createMuseTeam('route')} disabled={museAccounts.length === 0 || creating}>
+                {creating ? 'Membuat…' : 'Buat Grup Tim Muse'} (Route per Peran)
               </Button>
-              <Button variant="outline" onClick={() => createMuseTeam('otomatis')} disabled={museAccounts.length === 0}>
-                Buat Tim Otomatis (Estafet Berantai)
+              <Button variant="outline" onClick={() => createMuseTeam('otomatis')} disabled={museAccounts.length === 0 || creating}>
+                {creating ? 'Membuat…' : 'Buat Tim Otomatis'} (Estafet Berantai)
               </Button>
             </div>
           </>
@@ -724,12 +754,12 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">Maks hop: {hops}</Badge>
+          <Badge variant="outline">Maksimal oper antar-agen: {hops}×</Badge>
           <button type="button" onClick={() => setHops(Math.max(1, hops - 1))} className="rounded-lg border border-border px-2 text-xs">−</button>
           <button type="button" onClick={() => setHops(Math.min(3, hops + 1))} className="rounded-lg border border-border px-2 text-xs">+</button>
           <span className="text-[11px] text-muted-foreground">Mode chat dipilih dari pill di bawah saat mengirim.</span>
         </div>
-        <Button onClick={create} disabled={members.length === 0}>Buat Grup</Button>
+        <Button onClick={create} disabled={members.length === 0 || creating}>{creating ? 'Membuat…' : 'Buat Grup'}</Button>
       </div>
 
       {/* Edit tim yang sudah dibuat: anggota, peran, dan job desc-nya. */}
@@ -977,7 +1007,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
       )}
 
       {groupId && (
-        <TeamOpsPanel groupId={Number(groupId)} accounts={accounts} onGroupChanged={load} onRunTask={kerjakanTugas} />
+        <TeamOpsPanel groupId={Number(groupId)} accounts={memberAccounts} onGroupChanged={load} onRunTask={kerjakanTugas} />
       )}
 
       <div className="overflow-hidden rounded-xl border border-border bg-card/40">
@@ -1008,7 +1038,7 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
             type="button"
             aria-label="Ekspor .md"
             title="Ekspor .md"
-            onClick={() => groupId && exportGroupMarkdown(Number(groupId))}
+            onClick={() => { if (groupId) exportGroupMarkdown(Number(groupId)).catch((e) => addToast(e instanceof Error ? e.message : 'Gagal mengekspor', 'error')) }}
             disabled={!groupId}
             className="rounded-full border border-border p-2 transition hover:bg-accent disabled:opacity-40"
           >
@@ -1084,14 +1114,20 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
             <div className="flex flex-wrap items-center gap-2 px-3 py-2">
               <Monitor className="h-4 w-4 shrink-0 text-primary" />
               <span className="min-w-0 flex-1 truncate text-xs font-semibold">Web proyek tim</span>
-              <a
-                href={`/api/maam/groups/${groupId}/staging`}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const url = await authorizeMaamStaging(Number(groupId))
+                    window.open(url, '_blank', 'noopener,noreferrer')
+                  } catch (e) {
+                    addToast(e instanceof Error ? e.message : 'Web proyek belum bisa dibuka', 'error')
+                  }
+                }}
                 className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary/40 px-2.5 text-[11px] font-semibold text-primary transition hover:bg-primary/10"
               >
                 <ExternalLink className="h-3.5 w-3.5" /> Buka
-              </a>
+              </button>
               <button
                 type="button"
                 onClick={() => setWebPreview((v) => !v)}
@@ -1110,10 +1146,15 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
                 ↻
               </button>
             </div>
-            {(webPreview || roomTab === 'web') && (
+            {(webPreview || roomTab === 'web') && stagingError && (
+              <div className="border-t border-border px-3 py-3 text-xs text-muted-foreground">
+                Web proyek belum bisa dibuka: {stagingError}. Mungkin tim belum membuat web proyek, atau staging belum dikonfigurasi admin.
+              </div>
+            )}
+            {(webPreview || roomTab === 'web') && stagingUrl && !stagingError && (
               <iframe
                 key={`${groupId}-${webRefresh}`}
-                src={`/api/maam/groups/${groupId}/staging?v=${webRefresh}`}
+                src={`${stagingUrl}?v=${webRefresh}`}
                 title="Pratinjau web proyek tim"
                 className={`${roomTab === 'web' ? 'h-[28rem]' : 'h-72'} w-full border-0 bg-background`}
                 sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
@@ -1226,10 +1267,10 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
         {pendingApproval && (
           <div className="mx-3 mt-2 flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
             <span className="flex-1">Menunggu persetujuan{pendingApproval.text ? `: ${pendingApproval.text}` : ''} untuk melanjutkan.</span>
-            <Button size="sm" onClick={async () => { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'approve'); setPendingApproval(null) }}>
+            <Button size="sm" onClick={async () => { try { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'approve'); setPendingApproval(null) } catch (e) { addToast(e instanceof Error ? e.message : 'Gagal menyetujui — coba lagi', 'error') } }}>
               Setujui
             </Button>
-            <Button size="sm" variant="outline" onClick={async () => { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'reject'); setPendingApproval(null) }}>
+            <Button size="sm" variant="outline" onClick={async () => { try { await resolveMaamRunApproval(pendingApproval.runId, pendingApproval.approvalId, 'reject'); setPendingApproval(null) } catch (e) { addToast(e instanceof Error ? e.message : 'Gagal menolak — coba lagi', 'error') } }}>
               Tolak
             </Button>
           </div>
@@ -1336,6 +1377,15 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
           >
             {busy ? 'Antrekan' : 'Kirim'}
           </button>
+          {busy && (
+            <button
+              type="button"
+              onClick={() => abortRef.current?.abort()}
+              className="shrink-0 rounded-full border border-border px-4 py-2.5 text-sm font-medium transition hover:bg-accent"
+            >
+              Stop
+            </button>
+          )}
         </div>
       </div>
     </div>

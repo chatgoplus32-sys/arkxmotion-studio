@@ -57,6 +57,11 @@ export function parseMaamProxyUrl(raw: string): ParsedProxy {
 
 export function validateMaamProxyUrl(raw: string): void {
   const parsed = parseMaamProxyUrl(raw)
+  // undici ProxyAgent tidak bisa menjalankan socks5 — tolak di depan dengan
+  // alasan jelas, bukan diterima lalu Tes/chat selalu gagal.
+  if (parsed.protocol === 'socks5') {
+    throw new Error('Proxy socks5 belum didukung di web — pakai endpoint http:// (mis. http://user:pass@host:port)')
+  }
   if (isBlockedIp(parsed.host)) throw new Error('Alamat proxy tidak diizinkan')
 }
 

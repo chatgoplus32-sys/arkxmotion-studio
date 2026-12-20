@@ -77,13 +77,23 @@ function headers() {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API}${path}`, { ...init, headers: { ...headers(), ...(init?.headers || {}) } })
+  // Timeout 30 detik: server menggantung tidak boleh membuat spinner abadi.
+  const signal = init?.signal ?? (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(30_000) : undefined)
+  let res: Response
+  try {
+    res = await fetch(`${API}${path}`, { ...init, signal, headers: { ...headers(), ...(init?.headers || {}) } })
+  } catch (e) {
+    if (e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError')) {
+      throw new Error('Server Tim AI tidak merespons dalam 30 detik — periksa koneksi lalu coba lagi.')
+    }
+    throw e
+  }
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw maamErrorFromResponse(res.status, data)
   return data as T
 }
 
-export async function fetchMaamState(): Promise<{ enabled: boolean; accounts: MaamStateAccount[] }> {
+export async function fetchMaamState(): Promise<{ enabled: boolean; encryptionConfigured?: boolean; accounts: MaamStateAccount[] }> {
   return request('/state')
 }
 
@@ -463,23 +473,37 @@ export interface MaamRunEvent {
 export async function streamMaamRun(
   runId: string,
   onEvent: (event: MaamRunEvent) => void,
+  options?: { signal?: AbortSignal; idleTimeoutMs?: number },
 ): Promise<void> {
   let sawDone = false
   let lastSeq = 0
   const MAX_ATTEMPTS = 6
+  const idleTimeoutMs = options?.idleTimeoutMs ?? 120_000
   for (let attempt = 0; attempt < MAX_ATTEMPTS && !sawDone; attempt++) {
+    if (options?.signal?.aborted) throw new DOMException('Dihentikan pengguna', 'AbortError')
+    const controller = new AbortController()
+    const onExternalAbort = () => controller.abort()
+    options?.signal?.addEventListener('abort', onExternalAbort, { once: true })
+    let idleTimer: ReturnType<typeof setTimeout> | null = null
+    const armIdle = () => {
+      if (idleTimer) clearTimeout(idleTimer)
+      idleTimer = setTimeout(() => controller.abort(), idleTimeoutMs)
+    }
     try {
+      armIdle()
       const res = await fetch(`${API}/stream/${runId}`, {
         headers: { Authorization: `Bearer ${useAuthStore.getState().token}` },
+        signal: controller.signal,
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const reader = res.body?.getReader()
-      if (!reader) return
+      if (!reader) throw new Error('Stream balasan tidak tersedia dari server.')
       const decoder = new TextDecoder()
       let buffer = ''
       for (;;) {
         const { done, value } = await reader.read()
         if (done) break
+        armIdle()
         buffer += decoder.decode(value, { stream: true })
         const chunks = buffer.split('\n\n')
         buffer = chunks.pop() || ''
@@ -499,12 +523,22 @@ export async function streamMaamRun(
         }
         if (sawDone) break
       }
+      try { await reader.cancel() } catch { /* sudah tertutup */ }
     } catch (e) {
-      if (attempt === MAX_ATTEMPTS - 1) throw e
+      if (options?.signal?.aborted) throw new DOMException('Dihentikan pengguna', 'AbortError')
+      if (attempt === MAX_ATTEMPTS - 1) {
+        throw new Error('Koneksi balasan terputus dan tidak bisa disambung ulang — periksa riwayat chat, lalu kirim ulang bila perlu.')
+      }
+    } finally {
+      if (idleTimer) clearTimeout(idleTimer)
+      options?.signal?.removeEventListener('abort', onExternalAbort)
     }
     if (!sawDone && attempt < MAX_ATTEMPTS - 1) {
       await new Promise((r) => setTimeout(r, 1500))
     }
+  }
+  if (!sawDone) {
+    throw new Error('Balasan berhenti sebelum selesai — periksa riwayat chat, lalu kirim ulang bila perlu.')
   }
 }
 
@@ -673,11 +707,40 @@ export async function exportGroupMarkdown(groupId: number): Promise<void> {
   const res = await fetch(`${API}/groups/${groupId}/export.md`, {
     headers: { Authorization: `Bearer ${useAuthStore.getState().token}` },
   })
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw maamErrorFromResponse(res.status, data)
+  }
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
   a.download = `maam-group-${groupId}.md`
   a.click()
-  URL.revokeObjectURL(url)
+  // Revoke ditunda: revoke langsung bisa menggagalkan unduhan di sebagian browser.
+  setTimeout(() => URL.revokeObjectURL(url), 4000)
+}
+
+/**
+ * Minta cookie akses staging grup lewat fetch ber-Bearer. Link/iframe biasa
+ * tidak bisa mengirim header Authorization (token di localStorage), jadi
+ * href langsung ke /api/maam/groups/:id/staging selalu 401. Setelah cookie
+ * HttpOnly terpasang, iframe/tab cukup membuka /staging/:id/ langsung.
+ */
+export async function authorizeMaamStaging(groupId: number): Promise<string> {
+  const res = await fetch(`${API}/groups/${groupId}/staging`, {
+    headers: { Authorization: `Bearer ${useAuthStore.getState().token}` },
+    credentials: 'include',
+  })
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw maamErrorFromResponse(res.status, data)
+  }
+  return `/staging/${groupId}/`
+}
+
+/** Mulai login OAuth Dot/ChatGPT untuk akun yang sudah dibuat. */
+export async function startMaamDotOAuth(accountId: number): Promise<string> {
+  const data = await request<{ url: string }>(`/oauth/dot/start?account_id=${accountId}&format=json`)
+  return data.url
 }

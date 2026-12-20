@@ -56,3 +56,25 @@ test('export passphrase pendek ditolak; import menghormati batas 100 akun/user',
   const total = (db.prepare('SELECT COUNT(*) n FROM maam_accounts WHERE user_id = 2').get() as { n: number }).n
   assert.equal(total, 100)
 })
+
+test('sync: anggota grup ikut ter-import; includeProxy=false membuang konfigurasi proxy', async () => {
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name) VALUES (?, ?, ?, ?)')
+    .run(3, 'sync3@test.local', 'x', 'Test')
+  db.prepare("UPDATE maam_accounts SET proxy_url = 'http://user:pass@1.2.3.4:8080' WHERE id = ?").run(accountId)
+  const grp = db.prepare("INSERT INTO maam_groups (user_id, name, workflow) VALUES (1, 'Tim Sync', 'parallel')").run()
+  const groupId = Number(grp.lastInsertRowid)
+  db.prepare('INSERT INTO maam_group_members (user_id, group_id, account_id, role) VALUES (1, ?, ?, ?)')
+    .run(groupId, accountId, 'Penulis')
+
+  const bundle = await exportMaamBundle(1, 'rahasia-kuat-123', { includeProxy: false })
+  const res = await importMaamBundle(3, bundle.bytes, 'rahasia-kuat-123')
+  assert.ok(res.groups >= 1)
+  const members = db.prepare(
+    `SELECT m.role FROM maam_group_members m JOIN maam_groups g ON g.id = m.group_id
+     WHERE m.user_id = 3 AND g.name = 'Tim Sync'`,
+  ).all() as { role: string }[]
+  assert.equal(members.length, 1)
+  assert.equal(members[0].role, 'Penulis')
+  const imported = db.prepare("SELECT proxy_url FROM maam_accounts WHERE user_id = 3 AND uuid = 'uuid-sync'").get() as { proxy_url: string | null }
+  assert.equal(imported.proxy_url, null)
+})

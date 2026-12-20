@@ -93,3 +93,15 @@ test('maam fail(): kunci enkripsi tidak valid → 500 dengan kode + request-id, 
   const ok = await apiAs(1, 'POST', `/api/maam/accounts/${id}/secrets`, { kind: 'cookie', value: 'sessionid=x' })
   assert.equal(ok.status, 200)
 })
+
+test('buat akun: field camelCase form (dailyLimit/quotaPausePercent) tidak terbuang; state melaporkan enkripsi', async () => {
+  const created = await apiAs(1, 'POST', '/api/maam/accounts', {
+    provider: 'hark', alias: 'BatasHarian', dailyLimit: 7, quotaPausePercent: 80,
+  })
+  assert.equal(created.status, 201)
+  assert.equal(created.body.daily_limit, 7)
+  assert.equal(created.body.quota_pause_percent, 80)
+  const state = await apiAs(1, 'GET', '/api/maam/state')
+  assert.equal(state.body.enabled, true)
+  assert.equal(state.body.encryptionConfigured, true)
+})

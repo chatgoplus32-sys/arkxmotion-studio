@@ -2,10 +2,11 @@ import { useRef, useState, type ChangeEvent, type ClipboardEvent } from 'react'
 import { Button, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
 import { Trash2, PlugZap, Mail } from 'lucide-react'
-import { deleteMaamAccount, saveMaamSecret, setMaamAccountAutoApprove, testMaamAccount, type MaamStateAccount } from '@/lib/maam'
+import { deleteMaamAccount, saveMaamSecret, setMaamAccountAutoApprove, startMaamDotOAuth, testMaamAccount, type MaamStateAccount } from '@/lib/maam'
 import { formatMaamError } from '@/lib/maamApiError'
 import { MAX_COOKIE_FILE_BYTES, normalizeCookieInput, parseCookiePaste } from '@/lib/maamCookiePaste'
 import { formatQuotaExtra, formatQuotaReset, quotaRemainingPercent, quotaUsedPercent, timezoneShort } from '@/lib/maamQuota'
+import { maamStatusLabel } from '@/lib/maamSummary'
 
 const LABELS: Record<string, string> = {
   muse: 'Muse / Meta',
@@ -161,6 +162,8 @@ function AccountCookieForm({ account, onSaved }: { account: MaamStateAccount; on
 export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccount[]; onRefresh: () => void }) {
   const addToast = useToastStore((s) => s.addToast)
   const [testing, setTesting] = useState<number | null>(null)
+  const [deleting, setDeleting] = useState<number | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<number | null>(null)
   const [result, setResult] = useState<Record<number, string>>({})
 
   const runTest = async (id: number) => {
@@ -178,17 +181,25 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
   }
 
   const remove = async (id: number) => {
+    setDeleting(id)
     try {
       await deleteMaamAccount(id)
       addToast('Akun dihapus', 'success')
+      setConfirmDelete(null)
       onRefresh()
     } catch (e) {
       addToast(e instanceof Error ? e.message : 'Gagal menghapus akun', 'error')
+    } finally {
+      setDeleting(null)
     }
   }
 
   if (accounts.length === 0) {
-    return <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">Belum ada akun agent.</div>
+    return (
+      <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+        Belum ada akun. Tambahkan akun pertamamu lewat formulir “Tambah Akun” di atas, simpan kredensialnya, lalu klik Uji.
+      </div>
+    )
   }
 
   return (
@@ -228,13 +239,46 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant={a.status_auth === 'authenticated' ? 'success' : 'warning'}>{a.status_auth}</Badge>
+                <Badge variant={maamStatusLabel(a.status_auth) === 'Terhubung' ? 'success' : 'warning'}>{maamStatusLabel(a.status_auth)}</Badge>
                 <Button size="sm" variant="outline" onClick={() => runTest(a.id)} disabled={testing === a.id}>
                   <PlugZap className="h-3.5 w-3.5 mr-1" /> Uji
                 </Button>
-                <Button size="sm" variant="destructive" onClick={() => remove(a.id)}>
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
+                {a.provider === 'dot' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      try {
+                        window.location.href = await startMaamDotOAuth(a.id)
+                      } catch (e) {
+                        addToast(e instanceof Error ? e.message : 'Gagal memulai login ChatGPT', 'error')
+                      }
+                    }}
+                  >
+                    Login ChatGPT
+                  </Button>
+                )}
+                {confirmDelete === a.id ? (
+                  <>
+                    <span className="text-[11px] font-medium text-destructive">Hapus akun ini?</span>
+                    <Button size="sm" variant="destructive" onClick={() => remove(a.id)} disabled={deleting === a.id}>
+                      {deleting === a.id ? 'Menghapus…' : 'Ya, hapus'}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => setConfirmDelete(null)} disabled={deleting === a.id}>
+                      Batal
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => setConfirmDelete(a.id)}
+                    aria-label={`Hapus akun ${a.alias}`}
+                    title={`Hapus akun ${a.alias}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                )}
               </div>
             </div>
 
@@ -292,6 +336,7 @@ export function AccountList({ accounts, onRefresh }: { accounts: MaamStateAccoun
                   checked={!!a.auto_approve}
                   onChange={async (e) => {
                     const enabled = e.target.checked
+                    if (enabled && !window.confirm(`Aktifkan auto-approve untuk ${a.alias}? Permintaan agen ini akan disetujui otomatis tanpa ditanya dulu (tetap tercatat di log).`)) return
                     try {
                       await setMaamAccountAutoApprove(a.id, enabled)
                       addToast(enabled ? 'Auto-approve aktif untuk akun ini' : 'Auto-approve dimatikan', 'success')

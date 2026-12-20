@@ -68,7 +68,7 @@ import {
   saveMaamAttachment,
 } from '../lib/maamAttachments.js'
 import type { MaamAccount } from '../lib/maamTypes.js'
-import { fingerprintMaamSecret } from '../lib/maamCrypto.js'
+import { fingerprintMaamSecret, isMaamEncryptionConfigured } from '../lib/maamCrypto.js'
 import { emailFromCookieHeader } from '../lib/maamEmail.js'
 import {
   connectVpnProfile,
@@ -135,6 +135,9 @@ function fail(res: Response, error: unknown): Response {
   }
   if (error instanceof UploadError) {
     return res.status(error.status).json({ error: error.message, code: 'UPLOAD_REJECTED', requestId })
+  }
+  if (error instanceof Error && /^(Proxy |Port proxy|Alamat proxy|Passphrase|Bundle|Ukuran bundle|Iterations|Batas run|Jadwal|Nama |Provider |Nilai secret|Cookie|Format )/.test(error.message)) {
+    return res.status(400).json({ error: error.message, code: 'VALIDATION_ERROR', requestId })
   }
   const code = maamErrorCode(error)
   if (code) {
@@ -209,8 +212,8 @@ router.get('/state', async (req: AuthRequest, res: Response) => {
   try {
     // Satu-satunya endpoint yang menjawab saat fitur nonaktif (UI menampilkan
     // panel "belum aktif" dari flag ini) — sisanya digerbang di bawah.
-    if (!maamEnabled()) return res.json({ enabled: false, accounts: [] })
-    res.json({ enabled: true, accounts: await listMaamAccounts(userId(req)) })
+    if (!maamEnabled()) return res.json({ enabled: false, encryptionConfigured: isMaamEncryptionConfigured(), accounts: [] })
+    res.json({ enabled: true, encryptionConfigured: isMaamEncryptionConfigured(), accounts: await listMaamAccounts(userId(req)) })
   } catch (e) { fail(res, e) }
 })
 
@@ -244,8 +247,12 @@ router.post('/accounts', async (req: AuthRequest, res: Response) => {
       role: req.body?.role ? String(req.body.role).slice(0, 80) : undefined,
       instructions: req.body?.instructions ? String(req.body.instructions).slice(0, 2000) : undefined,
       timezone: req.body?.timezone ? String(req.body.timezone).trim().slice(0, 64) : undefined,
-      dailyLimit: req.body?.daily_limit !== undefined ? Number(req.body.daily_limit) : undefined,
-      quotaPausePercent: req.body?.quota_pause_percent !== undefined ? Number(req.body.quota_pause_percent) : undefined,
+      // Frontend mengirim camelCase (dailyLimit/quotaPausePercent); terima
+      // keduanya agar batas yang diisi di form tidak diam-diam terbuang.
+      dailyLimit: req.body?.daily_limit !== undefined ? Number(req.body.daily_limit)
+        : req.body?.dailyLimit !== undefined ? Number(req.body.dailyLimit) : undefined,
+      quotaPausePercent: req.body?.quota_pause_percent !== undefined ? Number(req.body.quota_pause_percent)
+        : req.body?.quotaPausePercent !== undefined ? Number(req.body.quotaPausePercent) : undefined,
     })
     res.status(201).json(account)
   } catch (e) { fail(res, e) }
@@ -301,10 +308,12 @@ router.get('/oauth/:provider/start', (req: AuthRequest, res: Response) => {
     if (provider === 'dot') {
       const clientId = process.env.MAAM_DOT_CLIENT_ID || 'app_EMoamEEZEWlj'
       const redirect = encodeURIComponent(`${process.env.APP_URL || ''}/api/maam/oauth/dot/callback`)
-      return res.redirect(
-        `https://auth.openai.com/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}` +
-        `&redirect_uri=${redirect}&state=${state}&code_challenge=${challenge}&code_challenge_method=S256`,
-      )
+      const url = `https://auth.openai.com/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}` +
+        `&redirect_uri=${redirect}&state=${state}&code_challenge=${challenge}&code_challenge_method=S256`
+      // UI memanggil endpoint ini dengan Bearer lalu menavigasi ke url —
+      // membuka URL endpoint langsung di browser tidak membawa token (401).
+      if (String(req.query.format || '') === 'json') return res.json({ url })
+      return res.redirect(url)
     }
     const official = provider === 'cue' ? 'https://cue.im/login' : 'https://app.hark.com/login'
     res.redirect(`${official}?state=${encodeURIComponent(state)}`)
