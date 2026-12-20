@@ -128,7 +128,7 @@ export default function NexaBotTopupPage() {
   const statusDiajukan = submitted ? topups.find((t) => t.id === submitted.id)?.status ?? submitted.status : null
   const lunas = statusDiajukan === 'approved'
 
-  const submit = async (endpoint: 'topup' | 'package' | 'premium') => {
+  const submit = async (endpoint: 'topup' | 'package' | 'premium-topup') => {
     if (endpoint === 'package' && sedangBooster && NEXABOT_BOOSTER_COMING_SOON) {
       addToast(NEXABOT_BOOSTER_COMING_SOON_NOTE, 'info')
       return
@@ -147,7 +147,7 @@ export default function NexaBotTopupPage() {
         body: JSON.stringify(
           endpoint === 'package'
             ? { slug: pkg.slug, proof_note: proofNote }
-            : endpoint === 'premium'
+            : endpoint === 'premium-topup'
               ? { slug: premiumPack.slug, proof_note: proofNote }
               : { amount, proof_note: proofNote },
         ),
@@ -161,7 +161,7 @@ export default function NexaBotTopupPage() {
         addToast(
           endpoint === 'package'
             ? `Paket ${pkg.label} ${pkg.days} hari diajukan — ${formatRp(pkg.price)}`
-            : endpoint === 'premium'
+            : endpoint === 'premium-topup'
               ? `${premiumPack.credits} Premium Credit diajukan — ${formatRp(premiumPack.price)}`
               : `Topup ${formatRp(amount)} diajukan`,
           'success',
@@ -508,7 +508,7 @@ export default function NexaBotTopupPage() {
             <Button variant="outline" onClick={() => { setStep('select'); setMode('balance') }} className="flex-1">
               Kembali
             </Button>
-            <Button onClick={() => submit(mode === 'package' ? 'package' : mode === 'premium' ? 'premium' : 'topup')} disabled={loading} className="flex-1">
+            <Button onClick={() => submit(mode === 'package' ? 'package' : mode === 'premium' ? 'premium-topup' : 'topup')} disabled={loading} className="flex-1">
               {loading ? 'Membuat pengajuan...' : 'Buat Pengajuan & Lanjut'}
             </Button>
           </div>
