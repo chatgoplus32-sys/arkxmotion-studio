@@ -53,7 +53,9 @@ export interface MaamStatus {
 }
 
 export interface MaamEvent {
-  type: 'text' | 'status' | 'approval' | 'error' | 'done'
+  // 'member-done': satu giliran agent selesai (bukan akhir run) — UI grup
+  // melepas indikator bekerjanya hanya pada sinyal ini, bukan pada teks pertama.
+  type: 'text' | 'status' | 'approval' | 'error' | 'done' | 'member-done'
   text?: string
   approvalId?: string
   at: number
