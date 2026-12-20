@@ -442,6 +442,41 @@ export async function disconnectVpnProfile(userId: number, id: number): Promise<
  * Uji IP keluar/negara lewat tunnel profil. Bila profil belum tersambung:
  * kembalikan status apa adanya tanpa memanggil jaringan.
  */
+/**
+ * Ambil IP keluar lewat dispatcher (proxy/tunnel). Endpoint ipify HTTPS
+ * bisa macet dari tunnel tertentu (teramati pada profil FREE: HTTPS ke
+ * api.ipify.org timeout, padahal HTTP ke sana + HTTPS ke situs lain
+ * jalan) — jadi ada rangkaian cadangan echo-IP. HTTP polos hanya dipakai
+ * untuk echo IP (tidak ada data sensitif), dan hanya bila HTTPS gagal.
+ */
+export async function fetchExitIpViaDispatcher(dispatcher: unknown): Promise<string> {
+  const probes: Array<{ url: string; json: boolean }> = [
+    { url: 'https://api.ipify.org?format=json', json: true },
+    { url: 'http://api.ipify.org?format=json', json: true },
+    { url: 'https://icanhazip.com', json: false },
+    { url: 'https://ifconfig.me/ip', json: false },
+    { url: 'https://api64.ipify.org?format=json', json: true },
+  ]
+  let lastErr: unknown = null
+  for (const probe of probes) {
+    try {
+      const res = await fetch(probe.url, { dispatcher, signal: AbortSignal.timeout(12_000) } as RequestInit)
+      if (!res.ok) continue
+      let ip = ''
+      if (probe.json) {
+        const d = (await res.json().catch(() => ({}))) as { ip?: string }
+        ip = String(d?.ip || '').trim()
+      } else {
+        ip = ((await res.text()).trim().split(/\s+/)[0] || '').trim()
+      }
+      if (ip && net.isIP(ip)) return ip
+    } catch (e) {
+      lastErr = e
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Semua endpoint echo-IP gagal')
+}
+
 export async function testVpnProfile(userId: number, id: number): Promise<{
   ok: boolean
   connected: boolean
@@ -459,20 +494,10 @@ export async function testVpnProfile(userId: number, id: number): Promise<{
   const started = Date.now()
   try {
     const agent = new ProxyAgent(`http://127.0.0.1:${run.port}`)
-    let res: Response | null = null
-    let lastErr: unknown = null
-    for (const url of ['https://api.ipify.org?format=json', 'https://api64.ipify.org?format=json']) {
-      try {
-        res = await fetch(url, { dispatcher: agent, signal: AbortSignal.timeout(15000) } as RequestInit)
-        break
-      } catch (e) { lastErr = e }
-    }
-    if (!res) throw lastErr instanceof Error ? lastErr : new Error('Gagal menguji VPN')
-    const data = (await res.json().catch(() => ({}))) as { ip?: string }
-    const exitIp = String(data?.ip || '')
+    const exitIp = await fetchExitIpViaDispatcher(agent)
     let country = ''
     let countryCode = ''
-    if (res.ok && exitIp) {
+    {
       try {
         const geo = await fetch(`https://ipapi.co/${encodeURIComponent(exitIp)}/json/`, { signal: AbortSignal.timeout(8000) })
         const g = (await geo.json()) as { country_name?: string; country_code?: string }
@@ -482,7 +507,7 @@ export async function testVpnProfile(userId: number, id: number): Promise<{
     }
     db.prepare('UPDATE maam_vpn_profiles SET exit_ip = ?, country_code = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
       .run(exitIp, countryCode, id)
-    return { ok: res.ok, connected: true, exitIp, country, countryCode, latencyMs: Date.now() - started }
+    return { ok: true, connected: true, exitIp, country, countryCode, latencyMs: Date.now() - started }
   } catch (e) {
     // undici menyembunyikan sebab asli di e.cause ("fetch failed" saja tidak
     // memberi tahu apa-apa) — tampilkan kode/pesan cause + ekor log sing-box.

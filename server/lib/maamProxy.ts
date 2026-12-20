@@ -10,7 +10,7 @@ import {
   proxyUrlHasCredentials,
 } from './maamCrypto.js'
 import type { MaamAccount } from './maamTypes.js'
-import { vpnLocalPort } from './maamVpn.js'
+import { fetchExitIpViaDispatcher, vpnLocalPort } from './maamVpn.js'
 
 ensureMaamTables()
 
@@ -197,11 +197,9 @@ export async function testMaamProxyNode(raw: string, opts?: { allowLocalTunnel?:
     const parsed = parseMaamProxyUrl(raw)
     if (!(opts?.allowLocalTunnel && parsed.host === '127.0.0.1')) validateMaamProxyUrl(raw)
     const agent = new ProxyAgent(raw)
-    const res = await fetch('https://api.ipify.org?format=json', { dispatcher: agent as any, signal: AbortSignal.timeout(15000) } as RequestInit)
-    const data = await res.json().catch(() => ({})) as any
-    const exitIp = String(data?.ip || '')
-    const lokasi = res.ok ? await negaraDariIp(exitIp) : {}
-    return { ok: res.ok, exitIp, ...lokasi, latencyMs: Date.now() - started }
+    const exitIp = await fetchExitIpViaDispatcher(agent)
+    const lokasi = await negaraDariIp(exitIp)
+    return { ok: true, exitIp, ...lokasi, latencyMs: Date.now() - started }
   } catch (e) {
     const cause = (e as { cause?: { code?: string; message?: string } })?.cause
     const sebab = cause?.code || cause?.message || (e instanceof Error ? e.message : 'Gagal')
