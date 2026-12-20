@@ -49,6 +49,7 @@ import {
   type PremiumAccessStatus,
   type PremiumAccountCandidate,
 } from '../lib/nexabotPremiumWebAccess.js'
+import { premiumWebUpstreamBody } from '../lib/nexabotPremiumWebBody.js'
 import {
   consumeChargeTicket,
   isAdminUser,
@@ -2906,9 +2907,11 @@ router.post('/happywan/save/:id', authenticateToken, async (req: AuthRequest, re
 // HappyWan 45s 480p, Seedance 2.5 Flash 30s 480p, Kling Motion Control 3.0
 // belum punya endpoint API resmi (docs /developers tidak menyebutnya), jadi
 // relay memakai endpoint web yang sama dengan halaman Premium Generator:
-//   POST /api/premium/generate {model, mode, prompt, telegram_id:"web",
-//     media:[dataURI...] (video sebelum gambar), aspect_ratio, resolution,
-//     duration, use_unlimited} -> {ok, job_id, est_seconds, retry_after_sec?}
+//   POST /api/premium/generate {mode, prompt, telegram_id:"web",
+//     media:[dataURI...] (selalu array, video sebelum gambar), ratio:1,
+//     aspect_ratio? (bukan Kling), resolution:720|1080 (angka),
+//     use_unlimited:true, model} -> {ok, job_id, est_seconds, retry_after_sec?}
+//   Bentuk body persis composer web: lihat lib/nexabotPremiumWebBody.ts.
 //   GET  /api/premium/jobs/{id} -> {ok, job:{status, error, storage_url,...}}
 //   GET  /api/premium/jobs/{id}/download · GET /api/premium/access
 // Auth-nya SESI COOKIE (akun server/member), bukan API key — kebalikan
@@ -3217,21 +3220,34 @@ router.post('/premium-web', async (req: Request, res: Response) => {
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
   }
 
-  // Urutan media mengikuti composer web: video sebelum gambar.
+  // Urutan media mengikuti composer web: video sebelum gambar. Bentuk body
+  // meniru composer web persis (media selalu array, ratio, resolution angka,
+  // use_unlimited true, tanpa duration/voice/aspect) — lihat
+  // lib/nexabotPremiumWebBody.ts. Aspect klien diteruskan juga untuk Kling
+  // agar ratio Landscape/Portrait-nya mengikuti pilihan member.
   const media = [...videoRef, ...gambar]
-  const upstreamBody: Record<string, any> = {
-    model, mode, prompt, telegram_id: 'web', use_unlimited: false,
-  }
-  if (media.length) upstreamBody.media = media
-  if (spec.aspects.length) upstreamBody.aspect_ratio = aspectRatio
-  if (resolution) upstreamBody.resolution = resolution
-  if (spec.durasi) upstreamBody.duration = spec.durasi
+  const upstreamBody = premiumWebUpstreamBody({
+    model,
+    mode,
+    prompt,
+    media,
+    aspectRatio,
+    resolution,
+  })
   console.log(
     `[nexabot-local] POST /api/premium/generate (model: ${model}, mode: ${mode}, akun: "${hasilAuth.labelAkun || auth.labelAkun || 'tidak diketahui'}")`,
   )
+  // Fetch same-origin web hanya memasang Content-Type; browser menambahkan
+  // cookie/origin/referer halaman Premium Generator/UA. Samakan referer-nya.
+  const headerPremiumWeb = (headers: Record<string, string>) => ({
+    ...headers,
+    'Referer': `${NEXABOT_BASE}/premium-generator`,
+    'Content-Type': 'application/json',
+    'Accept': 'application/json',
+  })
   const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/premium/generate`, {
     method: 'POST',
-    headers: { ...auth.headers, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    headers: headerPremiumWeb(auth.headers),
     body: JSON.stringify(upstreamBody),
   }, {
     kredensialServer: auth.credential?.source === 'master',
@@ -3239,6 +3255,7 @@ router.post('/premium-web', async (req: Request, res: Response) => {
     accountId: auth.accountId,
     cadangan: auth.cadangan && {
       ...auth.cadangan,
+      headers: headerPremiumWeb(auth.cadangan.headers),
       url: `${NEXABOT_BASE}/api/premium/generate`,
       body: JSON.stringify(upstreamBody),
     },
