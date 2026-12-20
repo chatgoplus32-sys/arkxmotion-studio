@@ -2372,9 +2372,10 @@ async function simpanHasilJob(
     let mimeHasil = mimeType
     let watermark = { applied: false, via: 'none' as string }
     try {
-      // NexaVids: pembersih pipeline Python yang sama dengan jalur motion
-      // control RunningHub (lebih menyeluruh dari blur region). Bila pipeline
-      // tidak bisa jalan, jatuh ke pembersih standar di bawah.
+      // NexaVids/HappyWAN/premium-web: pembersih pipeline Python yang sama
+      // dengan jalur motion control RunningHub (lebih menyeluruh dari blur
+      // region dan dari exact Gemini pada frame 480p). Bila pipeline tidak
+      // bisa jalan, jatuh ke pembersih standar di bawah.
       const video = String(mimeType || '').startsWith('video/')
       let bersih = opts.pembersih === 'python' && video
         ? await cleanVideoWithPython(bufferHasil)
@@ -3334,7 +3335,10 @@ router.get('/premium-web/download/:id', async (req: Request, res: Response) => {
 
 router.post('/premium-web/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')
-  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/premium/jobs/${jobId}/download`, { cookieSaja: true })
+  // Pembersih Python yang sama dengan HappyWAN 15 dtk/NexaVids: pembersih
+  // standar tercatat gemini-exact pada frame 480p jalur premium-web, tapi
+  // logo masih terlihat (kasus nyata HappyWAN 45s, 20 Des 2026).
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/premium/jobs/${jobId}/download`, { cookieSaja: true, pembersih: 'python' })
 })
 
 router.get('/premium-web/access', async (req: Request, res: Response) => {
