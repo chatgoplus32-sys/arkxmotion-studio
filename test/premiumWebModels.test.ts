@@ -110,3 +110,19 @@ test('katalog UI: entri per mode + opsi kualitas sesuai tarif member', () => {
   const kling = QUALITY_OPTIONS.nexabot[byApi.get('klingmotion3_motion')!.value]
   assert.deepEqual(kling.map((q) => q.resolution), ['720p', '1080p'])
 })
+
+test('katalog NexaVids: harga tampil = tarif billing member (0,5 kredit/Rp500)', () => {
+  // Docs upstream menulis 0,4 Premium Credit, tapi billing member memotong
+  // premiumUnitsForModel = 2 unit = 0,5 kredit (Rp500). Kartu model & opsi
+  // durasi tidak boleh menampilkan 0,4 — member akan merasa ditagih lebih.
+  const katalog = PROVIDER_MODELS.nexabot
+  for (const model of ['nexavids_t2v', 'nexavids_i2v', 'nexavids_r2v', 'nexavids_extend']) {
+    const entri = katalog.find((m) => m.apiModel === model)
+    assert.ok(entri, `katalog harus memuat ${model}`)
+    assert.equal(entri.cr, premiumUnitsForModel(model) / 4, model)
+    assert.equal(NEXABOT_MODEL_PRICES[model], 500, model)
+    const kualitas = QUALITY_OPTIONS.nexabot[entri.value]
+    assert.ok(kualitas?.length, `opsi kualitas ${entri.value}`)
+    assert.ok(kualitas.every((q) => q.cr === entri.cr), model)
+  }
+})

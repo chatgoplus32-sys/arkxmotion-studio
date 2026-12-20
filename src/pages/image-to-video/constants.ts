@@ -168,13 +168,14 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     // (tanpa field ini upstream mengira ini omni_flash).
     { value: 'nb:lama_t2v', label: '✍️ Text to Video — Omni Lama 10s (ARKX Nxbot)', cr: 0.2, provider: 'nexabot', apiModel: 't2v', upstreamModel: 'omni_lama' },
     { value: 'nb:lama_sfv', label: '🖼️ Start Frame to Video — Omni Lama 10s (ARKX Nxbot)', cr: 0.2, provider: 'nexabot', apiModel: 'sfv', upstreamModel: 'omni_lama' },
-    // NexaVids 2.0 Premium (/api/v1/nexavids): 0,4 Premium Credit per
-    // generate — harga member Rp400 (shared/pricing.ts nexavids_*), khusus
+    // NexaVids 2.0 Premium (/api/v1/nexavids): tarif member 0,5 Premium
+    // Credit per generate = Rp500 (shared/pricing.ts nexavids_*; docs upstream
+    // menulis 0,4, tapi billing member memotong 2 unit = 0,5), khusus
     // API key, tidak termasuk paket Unlimited. Durasi 4–30 detik.
-    { value: 'nb:nvx_t2v', label: '✍️ Text to Video — NexaVids 2.0 Premium (ARKX Nxbot)', cr: 0.4, provider: 'nexabot', apiModel: 'nexavids_t2v', upstreamModel: 'nexavids' },
-    { value: 'nb:nvx_i2v', label: '🧩 Image to Video (1-20 img) — NexaVids 2.0 Premium (ARKX Nxbot)', cr: 0.4, provider: 'nexabot', apiModel: 'nexavids_i2v', upstreamModel: 'nexavids' },
-    { value: 'nb:nvx_r2v', label: '🎬 Reference Video to Video — NexaVids 2.0 Premium (ARKX Nxbot)', cr: 0.4, provider: 'nexabot', apiModel: 'nexavids_r2v', upstreamModel: 'nexavids' },
-    { value: 'nb:nvx_extend', label: '⏩ Extend Video (1 video) — NexaVids 2.0 Premium (ARKX Nxbot)', cr: 0.4, provider: 'nexabot', apiModel: 'nexavids_extend', upstreamModel: 'nexavids' },
+    { value: 'nb:nvx_t2v', label: '✍️ Text to Video — NexaVids 2.0 Premium (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'nexavids_t2v', upstreamModel: 'nexavids' },
+    { value: 'nb:nvx_i2v', label: '🧩 Image to Video (1-20 img) — NexaVids 2.0 Premium (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'nexavids_i2v', upstreamModel: 'nexavids' },
+    { value: 'nb:nvx_r2v', label: '🎬 Reference Video to Video — NexaVids 2.0 Premium (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'nexavids_r2v', upstreamModel: 'nexavids' },
+    { value: 'nb:nvx_extend', label: '⏩ Extend Video (1 video) — NexaVids 2.0 Premium (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'nexavids_extend', upstreamModel: 'nexavids' },
     // HappyWAN (/api/v1/happywan): Premium Credit 0,5 (10 dtk) / 0,75 (15 dtk);
     // member Rp500 / Rp1.500. Khusus API key, tidak termasuk paket Unlimited.
     { value: 'nb:hw_t2v', label: '✍️ Text to Video (10/15 dtk) — HappyWAN (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'happywan_t2v', upstreamModel: 'happywan' },
@@ -742,26 +743,26 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
     // resolusi — opsi hanya pilihan durasi. r2v/extend memakai duration_sec
     // yang sama (extend = tambahan di atas video sumber).
     'nb:nvx_t2v': [
-      { value: '10', label: '10 detik — NexaVids 2.0', mult: 1, duration: 10, cr: 0.4, resolution: '720' },
-      { value: '15', label: '15 detik — NexaVids 2.0', mult: 1, duration: 15, cr: 0.4, resolution: '720' },
-      { value: '30', label: '30 detik — NexaVids 2.0', mult: 1, duration: 30, cr: 0.4, resolution: '720' },
-      { value: '5', label: '5 detik — NexaVids 2.0', mult: 1, duration: 5, cr: 0.4, resolution: '720' },
+      { value: '10', label: '10 detik — NexaVids 2.0', mult: 1, duration: 10, cr: 0.5, resolution: '720' },
+      { value: '15', label: '15 detik — NexaVids 2.0', mult: 1, duration: 15, cr: 0.5, resolution: '720' },
+      { value: '30', label: '30 detik — NexaVids 2.0', mult: 1, duration: 30, cr: 0.5, resolution: '720' },
+      { value: '5', label: '5 detik — NexaVids 2.0', mult: 1, duration: 5, cr: 0.5, resolution: '720' },
     ],
     'nb:nvx_i2v': [
-      { value: '10', label: '10 detik — NexaVids 2.0', mult: 1, duration: 10, cr: 0.4, resolution: '720' },
-      { value: '15', label: '15 detik — NexaVids 2.0', mult: 1, duration: 15, cr: 0.4, resolution: '720' },
-      { value: '30', label: '30 detik — NexaVids 2.0', mult: 1, duration: 30, cr: 0.4, resolution: '720' },
-      { value: '5', label: '5 detik — NexaVids 2.0', mult: 1, duration: 5, cr: 0.4, resolution: '720' },
+      { value: '10', label: '10 detik — NexaVids 2.0', mult: 1, duration: 10, cr: 0.5, resolution: '720' },
+      { value: '15', label: '15 detik — NexaVids 2.0', mult: 1, duration: 15, cr: 0.5, resolution: '720' },
+      { value: '30', label: '30 detik — NexaVids 2.0', mult: 1, duration: 30, cr: 0.5, resolution: '720' },
+      { value: '5', label: '5 detik — NexaVids 2.0', mult: 1, duration: 5, cr: 0.5, resolution: '720' },
     ],
     'nb:nvx_r2v': [
-      { value: '10', label: '10 detik hasil — NexaVids 2.0', mult: 1, duration: 10, cr: 0.4, resolution: '720' },
-      { value: '15', label: '15 detik hasil — NexaVids 2.0', mult: 1, duration: 15, cr: 0.4, resolution: '720' },
-      { value: '30', label: '30 detik hasil — NexaVids 2.0', mult: 1, duration: 30, cr: 0.4, resolution: '720' },
+      { value: '10', label: '10 detik hasil — NexaVids 2.0', mult: 1, duration: 10, cr: 0.5, resolution: '720' },
+      { value: '15', label: '15 detik hasil — NexaVids 2.0', mult: 1, duration: 15, cr: 0.5, resolution: '720' },
+      { value: '30', label: '30 detik hasil — NexaVids 2.0', mult: 1, duration: 30, cr: 0.5, resolution: '720' },
     ],
     'nb:nvx_extend': [
-      { value: '10', label: '+10 detik sambungan — NexaVids 2.0', mult: 1, duration: 10, cr: 0.4, resolution: '1080' },
-      { value: '15', label: '+15 detik sambungan — NexaVids 2.0', mult: 1, duration: 15, cr: 0.4, resolution: '1080' },
-      { value: '30', label: '+30 detik sambungan — NexaVids 2.0', mult: 1, duration: 30, cr: 0.4, resolution: '1080' },
+      { value: '10', label: '+10 detik sambungan — NexaVids 2.0', mult: 1, duration: 10, cr: 0.5, resolution: '1080' },
+      { value: '15', label: '+15 detik sambungan — NexaVids 2.0', mult: 1, duration: 15, cr: 0.5, resolution: '1080' },
+      { value: '30', label: '+30 detik sambungan — NexaVids 2.0', mult: 1, duration: 30, cr: 0.5, resolution: '1080' },
     ],
     // HappyWAN: 10 dtk = 0,5 Premium Credit (Rp500) · 15 dtk = 0,75 upstream, tarif member Rp1.500.
     // Resolusi tetap 480p dari upstream, jadi opsinya hanya durasi.

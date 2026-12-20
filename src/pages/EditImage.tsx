@@ -109,9 +109,9 @@ const NEXABOT_IMAGE_MODELS: ImageModelOption[] = [
   { value: 'nb:mai_image_2_5_pro', label: 'MAI Image 2.5 Pro (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'mai_image_25_pro' },
   // Jalur lama mode `img` tetap ada supaya tidak menghilangkan pilihan pengguna.
   { value: 'nb:img', label: '✨ GPT Image (ARKX Nxbot)', cr: 0.1, apiModel: 'img' },
-  // NexaVids 2.0 mode img (/api/v1/nexavids): 0,4 Premium Credit/gambar —
-  // harga member Rp400 (shared/pricing.ts nexavids_img), khusus API key.
-  { value: 'nb:nexavids_img', label: 'NexaVids 2.0 Image — Premium (ARKX Nxbot)', cr: 0.4, apiModel: 'nexavids_img', upstreamModel: 'nexavids_2_0' },
+  // NexaVids 2.0 mode img (/api/v1/nexavids): tarif member 0,5 Premium
+  // Credit/gambar = Rp500 (shared/pricing.ts nexavids_img), khusus API key.
+  { value: 'nb:nexavids_img', label: 'NexaVids 2.0 Image — Premium (ARKX Nxbot)', cr: 0.5, apiModel: 'nexavids_img', upstreamModel: 'nexavids_2_0' },
 ]
 
 const RUNNINGHUB_IMAGE_MODELS = [
@@ -1649,7 +1649,9 @@ export default function EditImagePage() {
                     return {
                       value: m.value,
                       label: provider === 'nexabot'
-                        ? `${m.label} — ${formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/gambar`
+                        ? String((m as any).apiModel || '').startsWith('nexavids_')
+                          ? `${m.label} — 0,5 Premium Credit/gambar (Rp500)`
+                          : `${m.label} — ${formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/gambar`
                         : provider === 'runninghub'
                           ? `${m.label} — ${formatRp(rhModelPrice(rhPricing, 'submit-image-edit'))}/gambar`
                           : provider === 'freebeat'
@@ -1866,7 +1868,7 @@ export default function EditImagePage() {
                       <div>• 💰 {formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/gambar dari saldo ARKX Nxbot</div>
                       <div>• 💎 Premium Credit NexaVids: <b>{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (khusus NexaVids 2.0, 0,5/generate — top up di halaman Top Up ARKX Nxbot)</div>
                       {nbWallet?.unlimited?.active ? (
-                        <div>• ♾️ Unlimited aktif — gratis semua mode ({nexabotRemainingLabel(nbWallet.unlimited)})</div>
+                        <div>• ♾️ Unlimited aktif — gratis model reguler ({nexabotRemainingLabel(nbWallet.unlimited)}); NexaVids 2.0 tetap 0,5 Premium Credit/generate</div>
                       ) : nbFreeForCurrentModel ? (
                         <div>• 🚀 Premium Booster aktif — GPT Image unlimited ({nexabotRemainingLabel(nbWallet?.booster_unlimited)})</div>
                       ) : (
