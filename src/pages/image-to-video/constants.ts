@@ -142,12 +142,13 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     // Multi-image / multimodal — Seedance 2 (Seedance 2.5 sudah dicabut 22 Nov)
     { value: 'sv:seedance2_multi_s15', label: 'Seedance 2 Multi · S15 — 1-3 img (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'seedance2_multi_s15' },
     { value: 'sv:seedance25_server10', label: 'Seedance 2.5 · S10 — 1-20 img · 5/10/15s (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'seedance25_server10' },
-    { value: 'sv:sd2_omni_s15', label: 'Seedance 2 Omni · S15 — gambar+video, s/d 15s, 1 token (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'sd2_omni_s15' },
+    { value: 'sv:seedance2_omni_server10', label: 'Seedance 2 Omni · S10 — gambar+video, s/d 15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'seedance2_omni_server10' },
     { value: 'sv:seedance2_mini_omni_server23', label: 'Seedance 2 Mini Omni · S23 — gambar+audio, s/d 15s, 1 token (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'seedance2_mini_omni_server23' },
     { value: 'sv:wan30_server19', label: 'Wan 3.0 · S19 — audio, 5/10/15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'wan30_server19' },
     { value: 'sv:gemini_omni_server19', label: 'Gemini Omni · S19 — multi + audio, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'gemini_omni_server19' },
     // 22 Nov 2026: Kling 4.0 S19 durasi maks 15 detik (/v1/models).
-    { value: 'sv:kling4_server19', label: 'Kling 4.0 · S19 — multi + audio, s/d 15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'kling4_server19' },
+    { value: 'sv:happywan_server19', label: 'HappyWan · S19 — multi + audio, 5/10/15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'happywan_server19' },
+    { value: 'sv:gemini_omni_12_server10', label: 'Gemini Omni 1.2 · S10 — multi + audio, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'gemini_omni_12_server10' },
     // 22 Nov 2026: Wan 3.0 Prime S19 durasi maks 15 detik.
     { value: 'sv:wan30_prime_server19', label: 'Wan 3.0 Prime · S19 — multi + audio, s/d 15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'wan30_prime_server19' },
     // Model baru 22 Nov 2026 — 1 token.
@@ -287,10 +288,10 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
       { value: 'd5', label: '5 detik', mult: 1, duration: 5, cr: 1 },
       { value: 'd10', label: '10 detik', mult: 1, duration: 10, cr: 1 },
     ],
-    'sv:sd2_omni_s15': [
-      { value: 'd5', label: '5 detik', mult: 1, duration: 5, cr: 1 },
-      { value: 'd10', label: '10 detik', mult: 1, duration: 10, cr: 1 },
-      { value: 'd15', label: '15 detik', mult: 1, duration: 15, cr: 1 },
+    'sv:seedance2_omni_server10': [
+      { value: 'd5', label: '5 detik', mult: 1, duration: 5, cr: 2 },
+      { value: 'd10', label: '10 detik', mult: 1, duration: 10, cr: 2 },
+      { value: 'd15', label: '15 detik', mult: 1, duration: 15, cr: 2 },
     ],
     'sv:seedance2_mini_omni_server23': [
       { value: 'd5', label: '5 detik', mult: 1, duration: 5, cr: 1 },
@@ -307,7 +308,12 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
       { value: 'd10', label: '10 detik', mult: 1, duration: 10, cr: 2 },
       { value: 'd15', label: '15 detik', mult: 1, duration: 15, cr: 2 },
     ],
-    'sv:kling4_server19': [
+    'sv:happywan_server19': [
+      { value: 'd5', label: '5 detik', mult: 1, duration: 5, cr: 2 },
+      { value: 'd10', label: '10 detik', mult: 1, duration: 10, cr: 2 },
+      { value: 'd15', label: '15 detik', mult: 1, duration: 15, cr: 2 },
+    ],
+    'sv:gemini_omni_12_server10': [
       { value: 'd5', label: '5 detik', mult: 1, duration: 5, cr: 2 },
       { value: 'd10', label: '10 detik', mult: 1, duration: 10, cr: 2 },
       { value: 'd15', label: '15 detik', mult: 1, duration: 15, cr: 2 },
@@ -913,7 +919,9 @@ export const MODEL_RATIO_RESTRICTIONS: Record<string, string[]> = {
   grok_imagine_s15: ['9:16', '16:9', '1:1', '4:3'],
   sora2_server10: [], // Sora 2: tanpa aspect_ratio — rasio mengikuti gambar sumber
   seedance2_multi_s15: ['9:16', '16:9', '1:1', '4:3'],
-  sd2_omni_s15: ['9:16', '16:9', '1:1', '4:3'],
+  seedance2_omni_server10: ['9:16', '16:9', '1:1', '4:3'],
+  gemini_omni_12_server10: ['9:16', '16:9', '1:1', '4:3'],
+  happywan_server19: ['9:16', '16:9', '1:1', '4:3'],
   seedance2_mini_omni_server23: ['9:16', '16:9', '1:1', '3:4', '4:3'],
   wan30_server19: [],
   wan30_omni_server23: ['9:16', '16:9', '3:4', '4:3'],

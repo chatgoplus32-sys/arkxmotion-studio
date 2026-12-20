@@ -2,6 +2,13 @@
 // Kontrak terverifikasi dari docs resmi + probe nyata (submit 202 → poll progress → result.url).
 // Katalog = probe langsung GET /v1/models 22 Nov 2026 (25 model);
 // diperbarui 11 Des 2026: seedance25_server10 kembali muncul di /v1/models.
+// Audit 20 Des 2026 dari dashboard resmi (27 model Aktif): BARU
+// gemini_omni_12_server10, happywan_server19, seedance2_omni_server10
+// (masing-masing 2 token); sd2_omni_s15 & kling4_server19 sudah TIDAK
+// aktif dan dicabut. Harga token model lama tidak berubah. Catatan:
+// GET /v1/models saat audit membalas 524 (origin upstream timeout),
+// jadi spek model baru dicerminkan dari model saudara terdekatnya —
+// probe ulang wajib saat API pulih.
 // PERUBAHAN 22 Nov 2026 (hasil probe /v1/models — sinkronisasi penuh):
 //   • Seedance 2.5 (seedance25_server19/server10) DICABUT upstream — tidak ada
 //     lagi di /v1/models. Yang ada: seedance2_mini_omni_server23, sd2_omni_s15,
@@ -114,14 +121,16 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
   },
   // ── Seedance 2 (live 22 Nov 2026) — durasi maks 15 detik ──
   // Seedance 2.5 (seedance25_*) sudah DICABUT upstream — tidak ada di /v1/models.
-  // sd2_omni_s15: multimodal images(1-5)+video(opsional) → video, prompt ≤5000,
-  // aspect 9:16/16:9/1:1/3:4/4:3, durasi 5/10/15, 1 token.
-  sd2_omni_s15: {
-    id: 'sd2_omni_s15',
-    label: 'Seedance 2 Omni · S15',
+  // seedance2_omni_server10: pengganti sd2_omni_s15 (dashboard 20 Des 2026,
+  // 2 token). Spek dicerminkan dari sd2_omni_s15: multimodal images(1-5)+
+  // video(opsional) → video, prompt ≤5000, aspect 9:16/16:9/1:1/3:4/4:3,
+  // durasi 5/10/15.
+  seedance2_omni_server10: {
+    id: 'seedance2_omni_server10',
+    label: 'Seedance 2 Omni · Server 10',
     category: 'video_generation',
     inputType: 'multimodal_to_video',
-    tokens: 1,
+    tokens: 2,
     imageMode: 'multi',
     imageMin: 1,
     imageMax: 5,
@@ -201,11 +210,35 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     promptMax: 20000,
     promptRequired: true,
   },
+  // gemini_omni_12_server10 (dashboard 20 Des 2026, 2 token): Gemini Omni
+  // 1.2 — spek dicerminkan persis dari gemini_omni_server19 sampai probe
+  // /v1/models bisa diulang.
+  gemini_omni_12_server10: {
+    id: 'gemini_omni_12_server10',
+    label: 'Gemini Omni 1.2 · Server 10',
+    category: 'video_generation',
+    inputType: 'multimodal_to_video',
+    tokens: 2,
+    imageMode: 'multi',
+    imageMin: 1,
+    imageMax: 9,
+    videoMode: 'multi',
+    videoMax: 3,
+    audio: true,
+    durations: [5, 10, 15],
+    aspects: ['9:16', '16:9', '1:1', '3:4', '4:3'],
+    promptMax: 20000,
+    promptRequired: true,
+  },
 
   // ── Model baru 1 Nov 2026 — dua token per generate ──
-  kling4_server19: {
-    id: 'kling4_server19',
-    label: 'Kling 4.0 · Server 19',
+  // happywan_server19 (dashboard 20 Des 2026, 2 token) menggantikan
+  // kling4_server19 yang tidak lagi aktif. Spek dicerminkan dari
+  // wan30_prime_server19 (multimodal 1-10 gambar + maks 1 video + audio,
+  // durasi 5/10/15) sampai probe /v1/models bisa diulang.
+  happywan_server19: {
+    id: 'happywan_server19',
+    label: 'HappyWan · Server 19',
     category: 'video_generation',
     inputType: 'multimodal_to_video',
     tokens: 2,
@@ -215,10 +248,9 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     videoMode: 'multi',
     videoMax: 1, // upstream 5 Nov 2026: video_urls max_items 1
     audio: true,
-    // 22 Nov 2026: /v1/models durasi [5,10,15] — 30 detik tidak tersedia.
     durations: [5, 10, 15],
     aspects: ['9:16', '16:9', '1:1', '3:4', '4:3'],
-    promptMax: 20000,
+    promptMax: 17000,
     promptRequired: true,
   },
   wan30_prime_server19: {

@@ -32,7 +32,7 @@ function withFetchStub<T>(impl: (url: string, init?: RequestInit) => SeaviStubRe
 // ── Spesifikasi model ────────────────────────────────────────────────────────
 
 test('SEAVI_MODELS: 17 model video/motion aktif (katalog 11 Des 2026) dan spec kunci tersedia', () => {
-  assert.equal(Object.keys(SEAVI_MODELS).length, 17)
+  assert.equal(Object.keys(SEAVI_MODELS).length, 18)
   assert.ok(getSeaviSpec('seedance2_multi_s15'))
   assert.ok(getSeaviSpec('motion_control_v3_server19_15dtk'))
   assert.ok(getSeaviSpec('sora2_server10'))
@@ -43,12 +43,16 @@ test('SEAVI_MODELS: 17 model video/motion aktif (katalog 11 Des 2026) dan spec k
   assert.equal(getSeaviSpec('seedance25_server19'), undefined)
   assert.equal(getSeaviSpec('seedance25_server10')?.tokens, 2)
   assert.equal(getSeaviSpec('happyhorse11_server23'), undefined)
-  // Seedance 2 (maks 15 detik, 1 token) menggantikan Seedance 2.5.
-  assert.deepEqual(getSeaviSpec('sd2_omni_s15')?.durations, [5, 10, 15])
+  // Seedance 2 Omni pindah ke Server 10 (2 token, dashboard 20 Des 2026);
+  // sd2_omni_s15 & kling4_server19 sudah tidak aktif dan dicabut.
+  assert.equal(getSeaviSpec('sd2_omni_s15'), undefined)
+  assert.equal(getSeaviSpec('kling4_server19'), undefined)
+  assert.deepEqual(getSeaviSpec('seedance2_omni_server10')?.durations, [5, 10, 15])
   assert.deepEqual(getSeaviSpec('seedance2_mini_omni_server23')?.durations, [5, 10, 15])
-  assert.equal(getSeaviSpec('sd2_omni_s15')?.tokens, 1)
+  assert.equal(getSeaviSpec('seedance2_omni_server10')?.tokens, 2)
   // Tidak ada durasi 30 detik di katalog live.
-  assert.deepEqual(getSeaviSpec('kling4_server19')?.durations, [5, 10, 15])
+  assert.deepEqual(getSeaviSpec('happywan_server19')?.durations, [5, 10, 15])
+  assert.equal(getSeaviSpec('gemini_omni_12_server10')?.tokens, 2)
   assert.deepEqual(getSeaviSpec('wan30_prime_server19')?.durations, [5, 10, 15])
   assert.deepEqual(getSeaviSpec('grok_imagine_s15')?.durations, [5, 10, 15])
   // Model baru: Kling 2.5 Turbo — i2v, 5/10 detik, hanya 1 token.
@@ -59,7 +63,7 @@ test('SEAVI_MODELS: 17 model video/motion aktif (katalog 11 Des 2026) dan spec k
   assert.deepEqual(turbo?.aspects, [])
   assert.deepEqual(getSeaviSpec('wan30_omni_server23')?.durations, [5, 10])
   assert.equal(getSeaviSpec('wan30_omni_server23')?.tokens, 1)
-  assert.equal(getSeaviSpec('kling4_server19')?.tokens, 2)
+  assert.equal(getSeaviSpec('happywan_server19')?.tokens, 2)
   assert.equal(getSeaviSpec('wan30_prime_server19')?.tokens, 2)
   assert.equal(getSeaviSpec('gemini_omni_server19')?.tokens, 2)
   assert.equal(getSeaviSpec('wan30_server19')?.tokens, 2)
@@ -115,9 +119,9 @@ test('payload sora2: 1 gambar wajib → image_url, tanpa aspect_ratio', () => {
   assert.throws(() => buildSeaviPayload(spec, { prompt: 'tanpa gambar' }), /tepat 1 gambar/)
 })
 
-// Seedance 2 Omni (sd2_omni_s15) menerima gambar 1-5 + video opsional (maks 1).
-test('payload multimodal: sd2_omni_s15 gambar 1-5 + video 0-1', () => {
-  const spec = getSeaviSpec('sd2_omni_s15')!
+// Seedance 2 Omni (seedance2_omni_server10) menerima gambar 1-5 + video opsional (maks 1).
+test('payload multimodal: seedance2_omni_server10 gambar 1-5 + video 0-1', () => {
+  const spec = getSeaviSpec('seedance2_omni_server10')!
   assert.throws(
     () => buildSeaviPayload(spec, { imageUrls: ['a'], videoUrls: ['v1', 'v2'], prompt: 'x' }),
     /maksimal 1 video/,
@@ -335,10 +339,11 @@ test('Seedream 4: maksimal 4 gambar referensi (schema upstream 1 Nov 2026)', () 
   assert.deepEqual(p.input, { image_urls: ['a.png'] })
 })
 
-// Upstream 5 Nov 2026 mempersempit video_urls Kling 4.0 dan Wan 3.0 Prime
+// Upstream 5 Nov 2026 mempersempit video_urls Wan 3.0 Prime
 // menjadi SATU video (max_items 1); mengirim dua video ditolak 422.
-test('model 2 token: Kling 4.0 hanya menerima 1 video referensi + audio', () => {
-  const spec = getSeaviSpec('kling4_server19')
+// happywan_server19 dicerminkan dari spek yang sama (2 token).
+test('model 2 token: HappyWan hanya menerima 1 video referensi + audio', () => {
+  const spec = getSeaviSpec('happywan_server19')
   assert.ok(spec)
   assert.equal(spec.tokens, 2)
   const p = buildSeaviPayload(spec, {

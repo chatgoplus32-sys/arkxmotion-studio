@@ -537,16 +537,19 @@ export const SEAVI_PACKAGES: SeaviPackagePlan[] = [
 export const SEAVI_DEFAULT_CHARGE = 1
 
 /**
- * Bobot token per model id ARKX SV labs (tanpa prefix `sv:`), sesuai katalog live
- * /v1/models 22 Nov 2026 (25 model): 19 model 1 token, 6 model 2 token. Hanya
- * bobot yang BEDA dari SEAVI_DEFAULT_CHARGE yang didaftar (kontrak
- * /api/public/pricing); model 1 token jatuh ke default. Cermin `spec.tokens`
- * di src/lib/seavi.ts — tes kontrak silang menjaga keduanya tetap sama.
+ * Bobot token per model id ARKX SV labs (tanpa prefix `sv:`), sesuai katalog
+ * dashboard resmi 20 Des 2026 (27 model Aktif): 9 model 2 token di bawah,
+ * sisanya 1 token. Hanya bobot yang BEDA dari SEAVI_DEFAULT_CHARGE yang
+ * didaftar (kontrak /api/public/pricing); model 1 token jatuh ke default.
+ * Cermin `spec.tokens` di src/lib/seavi.ts — tes kontrak silang menjaga
+ * keduanya tetap sama.
  */
 export const SEAVI_MODEL_TOKENS: Record<string, number> = {
+  gemini_omni_12_server10: 2,
   gemini_omni_server19: 2,
-  kling4_server19: 2,
+  happywan_server19: 2,
   motion_control_v3_server10_30dtk: 2,
+  seedance2_omni_server10: 2,
   // Kembali di /v1/models 11 Des 2026 — samakan dengan spec.tokens & picker UI.
   seedance25_server10: 2,
   wan30_prime_server19: 2,

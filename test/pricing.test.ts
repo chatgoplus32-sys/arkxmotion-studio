@@ -284,8 +284,8 @@ test('findSeaviPackage: slug dikenal / kosong / asing', () => {
 })
 
 test('getSeaviCharge: model 1 token & 2 token sesuai katalog, default 1 token', () => {
-  // Katalog Seavi 22 Nov 2026 (/v1/models, 25 model): 19 model 1 token,
-  // 6 model 2 token. Seedance 2.5 & HappyHorse sudah dicabut upstream.
+  // Katalog Seavi dashboard 20 Des 2026 (27 model Aktif): 18 model 1 token,
+  // 9 model 2 token. sd2_omni_s15 & kling4_server19 sudah dicabut upstream.
   for (const id of [
     'motion_control_v3_server19_15dtk',
     'kling3_server10',
@@ -293,7 +293,6 @@ test('getSeaviCharge: model 1 token & 2 token sesuai katalog, default 1 token', 
     'grok_imagine_s15',
     'sora2_server10',
     'seedance2_multi_s15',
-    'sd2_omni_s15',
     'seedance2_mini_omni_server23',
     'kling25_turbo_server23',
     'wan30_omni_server23',
@@ -307,10 +306,13 @@ test('getSeaviCharge: model 1 token & 2 token sesuai katalog, default 1 token', 
   ]) {
     assert.equal(getSeaviCharge(id), 1, `${id} harus 1 token`)
   }
-  // Katalog 22 Nov 2026: enam model menagih 2 token.
+  // Dashboard 20 Des 2026: sembilan model menagih 2 token.
   for (const id of [
+    'gemini_omni_12_server10',
     'gemini_omni_server19',
-    'kling4_server19',
+    'happywan_server19',
+    'seedance2_omni_server10',
+    'seedance25_server10',
     'motion_control_v3_server10_30dtk',
     'wan30_prime_server19',
     'wan30_server19',
