@@ -42,6 +42,15 @@ test('presentModel: nama bersih, kategori, badge, premium', () => {
   assert.ok(i2v.badges.includes('1-5 gambar'))
 })
 
+test('presentModel: HappyWAN ARKX Nxbot terdeteksi Premium walau label tanpa kata Premium', () => {
+  const hw = presentModel({ value: 'nb:hw_i2v', label: '🧩 Image to Video (1-2 img) — HappyWAN (ARKX Nxbot)', cr: 0.5, apiModel: 'happywan_i2v' })
+  assert.equal(hw.premium, true)
+  assert.equal(hw.name, 'HappyWAN Premium')
+  // Negatif: HappyWAN provider token/Rupiah BUKAN Premium Credit Nxbot.
+  assert.equal(presentModel({ value: 'sv:happywan_server19', label: 'HappyWan · S19 — multi + audio, 2 token (ARKX SV labs)', cr: 2, apiModel: 'happywan_server19' }).premium, false)
+  assert.equal(presentModel({ value: 'ua:happywan:image-to-video', label: 'HappyWAN 4.0 — Reference to Video (ARKX Studio)', cr: 6930, apiModel: 'happywan' }).premium, false)
+})
+
 test('modelCategory untuk label generik provider lain', () => {
   assert.equal(modelCategory({ value: 'sv:x', label: 'Kling 3 · S10 — 6/10s (ARKX SV labs)', cr: 1 }), 'gambar')
   assert.equal(modelCategory({ value: 'pb:x', label: 'Seedance 2.5 R2V Pro · 30 dtk', cr: 6000 }), 'referensi')

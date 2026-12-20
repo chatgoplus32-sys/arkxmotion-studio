@@ -117,12 +117,23 @@ export function presentModel(model: PickerModel): ModelPresentation {
     // Label ARKX Nxbot berbentuk "Mode — Nama Model".
     name = parts.slice(1).join(' — ').trim()
   }
+  // Badge Premium: label ber kata "Premium" ATAU model ARKX Nxbot yang
+  // memang ditagih Premium Credit (nexavids*, happywan* termasuk
+  // happywan45_*, seedance25flash_*, klingmotion3_* — cermin
+  // isPremiumCreditModelName di nexabotWallet). HappyWAN API labelnya
+  // tanpa kata "Premium" sehingga dulu tidak terdeteksi. Dibatasi ke
+  // value `nb:` supaya HappyWAN provider lain (token/Rupiah) tidak ikut.
+  const apiLower = String(model.apiModel || '').toLowerCase()
+  const isNbPremiumCredit = model.value.startsWith('nb:')
+    && (apiLower.startsWith('nexavids') || apiLower.startsWith('happywan') || apiLower.startsWith('seedance25flash') || apiLower.startsWith('klingmotion3'))
+  const premium = /premium/i.test(model.label) || isNbPremiumCredit
+  if (isNbPremiumCredit && name && !/premium/i.test(name)) name = `${name} Premium`
   return {
     name: name || cleaned,
     category: modelCategory(model),
     family: modelFamily(model),
     badges: modelBadges(model),
-    premium: /premium/i.test(model.label),
+    premium,
   }
 }
 
