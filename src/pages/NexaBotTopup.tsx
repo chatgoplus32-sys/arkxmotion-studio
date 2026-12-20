@@ -3,12 +3,20 @@ import { PageHeader, PageContent } from '@/components/layout'
 import { Section, Button, Badge } from '@/components/ui'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
-import { Wallet, Clock, CheckCircle, XCircle, ExternalLink, Sparkles, Zap } from 'lucide-react'
+import { Clock, CheckCircle, XCircle, ExternalLink, Infinity as InfinityIcon, Gem, Coins, AlertTriangle, ArrowRight } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import {
+  PREMIUM_MODEL_TARIFFS,
+  estimatePremiumGenerates,
+  formatCredit,
+  buildTopupSummary,
+  historyKindLabel,
+  type TopupKind,
+} from '@/pages/nexabot-topup/topupGuide'
 import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/payment'
 import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
 import {
   fetchNexabotWallet,
-  nexabotPackageName,
   nexabotRemainingLabel,
   nexabotUnlimitedSuccessRemark,
   isBoosterPackage,
@@ -58,6 +66,9 @@ export default function NexaBotTopupPage() {
   const [qrRetrying, setQrRetrying] = useState(false)
   // Varian paket yang sedang dipilih user (Mingguan/Bulanan/Tahunan).
   const [selectedSlug, setSelectedSlug] = useState<string>(NEXABOT_PACKAGE_FALLBACKS[0].slug)
+  // Pengaman salah pilih: member harus menyatakan paham jenis yang dibeli
+  // sebelum pengajuan pembayaran dibuat.
+  const [paham, setPaham] = useState(false)
 
   const API = '/api/nexabot'
   const headers = useMemo(() => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }), [token])
@@ -68,9 +79,6 @@ export default function NexaBotTopupPage() {
   // Premium Booster (ber-scope) membebaskan Omni + GPT Image;
   // server yang memutus tagihan, halaman ini hanya memisahkan label & antrian
   // per kelas.
-  const paketSemuaMode = packages.filter((p) => !isBoosterPackage(p.slug))
-  const paketBooster = packages.filter((p) => isBoosterPackage(p.slug))
-  const hargaUnlimitedMulai = Math.min(...paketSemuaMode.map((p) => p.price))
   const boosterPass = wallet?.booster_unlimited
   const sedangBooster = isBoosterPackage(pkg.slug)
   const namaPaketIni = sedangBooster ? `Premium Booster · ${pkg.days} hari` : `Unlimited ${pkg.label} · ${pkg.days} Hari`
@@ -81,6 +89,16 @@ export default function NexaBotTopupPage() {
   const amount = mode === 'package' ? pkg.price : mode === 'premium' ? premiumPack.price : customAmount ? parseInt(customAmount, 10) || 0 : selectedAmount
   // Antrian dihitung per kelas, sama seperti aturan server: pengajuan Bulanan
   // yang belum di-approve tidak boleh menyembunyikan tombol Beli Booster.
+  const ringkasan = buildTopupSummary({
+    kind: mode,
+    price: amount,
+    amount,
+    days: pkg.days,
+    credits: premiumPack.credits,
+    packageLabel: pkg.label,
+    booster: sedangBooster,
+    pricePerGenerate: wallet?.price ?? NEXABOT_PRICE_FALLBACK,
+  })
   const pendingPackage = topups.some(
     (t) => t.kind === 'unlimited' && t.status === 'pending'
       && isBoosterPackage(t.package_slug) === sedangBooster,
@@ -182,6 +200,7 @@ export default function NexaBotTopupPage() {
     setSelectedPremiumSlug(slug)
     setMode('premium')
     setProofNote('')
+    setPaham(false)
     setStep('pay')
   }
 
@@ -193,6 +212,7 @@ export default function NexaBotTopupPage() {
     setSelectedSlug(slug)
     setMode('package')
     setProofNote('')
+    setPaham(false)
     setStep('pay')
   }
 
@@ -213,9 +233,9 @@ export default function NexaBotTopupPage() {
 
   const getStatusBadge = (status: string) => {
     switch (status) {
-      case 'approved': return <Badge variant="success"><CheckCircle className="h-3 w-3 mr-1" /> Disetujui</Badge>
+      case 'approved': return <Badge variant="success"><CheckCircle className="h-3 w-3 mr-1" /> Berhasil</Badge>
       case 'rejected': return <Badge variant="destructive"><XCircle className="h-3 w-3 mr-1" /> Ditolak</Badge>
-      default: return <Badge variant="warning"><Clock className="h-3 w-3 mr-1" /> Pending</Badge>
+      default: return <Badge variant="warning"><Clock className="h-3 w-3 mr-1" /> Menunggu pembayaran</Badge>
     }
   }
 
@@ -235,263 +255,311 @@ export default function NexaBotTopupPage() {
         : `Halo admin, saya ingin top up saldo ARKX Nxbot ${formatRp(amount)}`,
   )
 
+  const jenisKartu: Array<{
+    kind: TopupKind
+    icon: React.ReactNode
+    judul: string
+    untuk: string
+    contoh: string
+    status: string
+  }> = [
+    {
+      kind: 'balance',
+      icon: <Coins className="h-6 w-6" />,
+      judul: 'Saldo Rupiah',
+      untuk: 'Bayar per generate. Cocok kalau generate sesekali.',
+      contoh: `Generate reguler ${formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/kali; model premium juga bisa dibayar dari saldo ini sesuai tarifnya.`,
+      status: `Saldo kamu sekarang: ${formatRp(wallet?.balance ?? 0)}`,
+    },
+    {
+      kind: 'package',
+      icon: <InfinityIcon className="h-6 w-6" />,
+      judul: 'Paket Unlimited',
+      untuk: 'Generate model reguler tanpa potong saldo selama masa aktif. Cocok kalau generate tiap hari.',
+      contoh: 'Model premium tetap berbayar Premium Credit/saldo — tidak termasuk paket ini.',
+      status: unlimited?.active
+        ? `Aktif sampai ${formatDate(unlimited.expires_at)} (sisa ${nexabotRemainingLabel(unlimited)})`
+        : boosterPass?.active
+          ? `Premium Booster aktif sampai ${formatDate(boosterPass.expires_at)}`
+          : 'Belum ada paket aktif',
+    },
+    {
+      kind: 'premium',
+      icon: <Gem className="h-6 w-6" />,
+      judul: 'Premium Credit',
+      untuk: 'Khusus model premium: NexaVids 2.0, HappyWAN, HappyWan 45 detik, Seedance 2.5 Flash, Kling Motion Control 3.0.',
+      contoh: 'Hangus 48 jam setelah lunas — beli secukupnya untuk dipakai sekarang.',
+      status: `Premium Credit kamu sekarang: ${formatCredit(premiumCredits)} kredit`,
+    },
+  ]
+
+  const labelDibeli = submitted
+    ? historyKindLabel(submitted)
+    : ringkasan.title
+
   return (
     <PageContent width="narrow">
       <PageHeader
         eyebrow="ARKX Nxbot"
         title="Top Up &"
         highlight="Paket"
-        desc={`Saldo ${formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate, Unlimited semua mode mulai ${formatRp(hargaUnlimitedMulai)}${paketBooster.length ? ` — Premium Booster (Omni + GPT Image) ${formatRp(paketBooster[0].price)}/hari` : ''} — Premium Credit model premium Rp500–Rp1.500/generate (0,5–1,5 kredit)`}
+        desc="Ada 3 jenis pembelian yang berbeda: Saldo Rupiah, Paket Unlimited, dan Premium Credit. Pilih yang sesuai kebutuhanmu — jangan sampai salah beli."
       />
 
-      {/* Saldo + status paket */}
-      <div className="rounded-2xl border border-primary/20 bg-primary/5 p-5 mb-5">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl bg-primary/10 grid place-items-center">
-            <Wallet className="h-6 w-6 text-primary" />
-          </div>
-          <div>
-            <div className="text-xs text-muted-foreground">Saldo ARKX Nxbot</div>
-            <div className="text-2xl font-bold">{formatRp(wallet?.balance ?? 0)}</div>
-          </div>
-          <div className="ml-auto text-right">
-            <div className="text-xs text-muted-foreground">Premium Credit (kamu)</div>
-            <div className="text-2xl font-bold text-primary">{premiumCredits.toLocaleString('id-ID')} <span className="text-sm font-medium">kredit</span></div>
-            <div className="text-[11px] text-muted-foreground">≈ {Math.floor(premiumCredits * 2)} generate · 48 jam per topup</div>
+      {/* Saldo terpisah per jenis */}
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-5">
+        <div className="rounded-2xl border border-border bg-card/40 p-3 sm:p-4">
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Coins className="h-3.5 w-3.5" /> Saldo Rupiah</div>
+          <div className="mt-1 text-lg sm:text-2xl font-bold">{formatRp(wallet?.balance ?? 0)}</div>
+          <div className="text-[11px] text-muted-foreground">{formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate reguler</div>
+        </div>
+        <div className="rounded-2xl border border-border bg-card/40 p-3 sm:p-4">
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><InfinityIcon className="h-3.5 w-3.5" /> Unlimited</div>
+          <div className="mt-1 text-lg sm:text-2xl font-bold">{unlimited?.active ? 'Aktif' : boosterPass?.active ? 'Booster' : 'Tidak aktif'}</div>
+          <div className="text-[11px] text-muted-foreground">
+            {unlimited?.active
+              ? `s/d ${formatDate(unlimited.expires_at)}`
+              : boosterPass?.active
+                ? `Booster s/d ${formatDate(boosterPass.expires_at)}`
+                : 'Model reguler memotong saldo'}
           </div>
         </div>
-        {wallet?.server_premium_credits && (
-          <div className="mt-2 text-[11px] text-amber-500">
-            Akun NexaBot server (upstream): <b>{wallet.server_premium_credits.balance} cr</b>
-            {wallet.server_premium_credits.active
-              ? ` · aktif s/d ${wallet.server_premium_credits.until ? formatDate(new Date(wallet.server_premium_credits.until).toISOString()) : '-'}`
-              : ' · TIDAK aktif'}
-            {' '}— top up di nexabot.id/credits#premium-credit sebelum habis/kedaluwarsa.
-          </div>
-        )}
-        {wallet?.server_premium_credits === null && (
-          <div className="mt-2 text-[11px] text-amber-500">
-            Akun NexaBot server (upstream): saldo premium gagal dimuat — upstream sedang lambat, refresh lagi sebentar.
-          </div>
-        )}
-
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-          <span>Semua mode (t2v, sfv, i2v, r2v, extend, img, music, tts): <b className="text-foreground">{formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate</b></span>
-          <span>Premium Credit: <b className="text-foreground">{premiumCredits.toLocaleString('id-ID')} kredit</b> (model premium 0,5–1,5 kredit/generate)</span>
-          {unlimited?.active && (
-            <Badge variant="success">
-              <Zap className="h-3 w-3 mr-1" />
-              Unlimited aktif · sisa {nexabotRemainingLabel(unlimited)}
-            </Badge>
-          )}
-          {!unlimited?.active && boosterPass?.active && (
-            <Badge variant="success">
-              <Zap className="h-3 w-3 mr-1" />
-              Premium Booster aktif · sisa {nexabotRemainingLabel(boosterPass)}
-            </Badge>
-          )}
+        <div className="rounded-2xl border border-primary/30 bg-primary/5 p-3 sm:p-4">
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Gem className="h-3.5 w-3.5" /> Premium Credit</div>
+          <div className="mt-1 text-lg sm:text-2xl font-bold text-primary">{formatCredit(premiumCredits)} <span className="text-sm font-medium">kredit</span></div>
+          <div className="text-[11px] text-muted-foreground">Khusus model premium · hangus 48 jam per topup</div>
         </div>
-        {unlimited?.active && (
-          <div className="mt-2 text-[11px] text-emerald-500">
-            Paket Unlimited berlaku sampai {formatDate(unlimited.expires_at)} — generate tidak memotong saldo sampai waktu itu.
-          </div>
-        )}
-        {!unlimited?.active && boosterPass?.active && (
-          <div className="mt-2 text-[11px] text-emerald-500">
-            Premium Booster berlaku sampai {formatDate(boosterPass.expires_at)} — Omni Flash 1.2 &amp; GPT Image gratis,
-            music/tts tetap memotong {formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate.
-          </div>
-        )}
       </div>
-
-      {/* Paket Unlimited — semua varian dari server, bisa dipilih user */}
-      <Section title="Paket Unlimited" sub="Pilih masa berlaku — paket reguler membebaskan semua mode, Premium Booster membebaskan Omni + GPT Image">
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {packages.map((p) => {
-            const selected = p.slug === pkg.slug
-            const booster = isBoosterPackage(p.slug)
-            return (
-              <button
-                key={p.slug}
-                type="button"
-                onClick={() => setSelectedSlug(p.slug)}
-                className={`rounded-xl border-2 p-4 text-left transition-all ${
-                  selected ? 'border-primary bg-primary/5 shadow-sm' : 'border-border hover:border-primary/40'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold">{p.label}</span>
-                  <span className="text-[11px] text-muted-foreground">{p.days} hari</span>
-                </div>
-                <div className="mt-2 text-2xl font-bold text-primary">{formatRp(p.price)}</div>
-                <div className="text-[11px] text-muted-foreground">
-                  {booster ? 'Omni + GPT Image' : 'Semua mode ARKX Nxbot'}
-                  {' · '}≈ {formatRp(Math.round(p.price / Math.max(1, p.days)))}/hari
-                </div>
-                <div className={`mt-2 text-[11px] font-medium ${booster && NEXABOT_BOOSTER_COMING_SOON ? 'text-amber-500' : selected ? 'text-primary' : 'text-transparent'}`}>
-                  {booster && NEXABOT_BOOSTER_COMING_SOON ? 'Coming soon' : '✓ Dipilih'}
-                </div>
-              </button>
-            )
-          })}
+      {wallet?.server_premium_credits !== undefined && (
+        <div className="mb-5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-500">
+          <b>Admin:</b> Premium Credit akun NexaBot server (upstream):{' '}
+          {wallet.server_premium_credits
+            ? <>{wallet.server_premium_credits.balance} cr{wallet.server_premium_credits.active
+                ? ` · aktif s/d ${wallet.server_premium_credits.until ? formatDate(new Date(wallet.server_premium_credits.until).toISOString()) : '-'}`
+                : ' · TIDAK aktif'} — top up di nexabot.id/credits#premium-credit sebelum habis.</>
+            : 'gagal dimuat — upstream sedang lambat, refresh lagi sebentar.'}
         </div>
-
-        <div className="mt-3 rounded-xl border-2 border-primary/40 bg-card/40 p-4 sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <Sparkles className="h-5 w-5 text-primary" />
-                <span className="font-bold text-lg">{namaPaketIni}</span>
-              </div>
-              <div className="text-3xl font-bold text-primary">{formatRp(pkg.price)}</div>
-              <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
-                {sedangBooster ? (
-                  <>
-                    <li>• Omni Flash 1.2 &amp; GPT Image tanpa batas selama masa berlaku</li>
-                    <li>• Music dan TTS tetap {formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate dari saldo</li>
-                    <li>• Bisa dipakai bersamaan dengan Paket Unlimited reguler</li>
-                  </>
-                ) : (
-                  <>
-                    <li>• Semua mode & model ARKX Nxbot tanpa batas</li>
-                    <li>• Saldo Rp tetap utuh (tidak terpotong) selama paket aktif</li>
-                    <li>• Beli lagi saat masih aktif? Masa berlakunya ditumpuk</li>
-                  </>
-                )}
-              </ul>
-            </div>
-            <div className="text-right">
-              {pendingPackage ? (
-                <Badge variant="warning"><Clock className="h-3 w-3 mr-1" /> Menunggu approval</Badge>
-              ) : sedangBooster && NEXABOT_BOOSTER_COMING_SOON ? (
-                <Button disabled title={NEXABOT_BOOSTER_COMING_SOON_NOTE}>Coming soon · belum dijual</Button>
-              ) : (
-                <Button onClick={() => startPackage(pkg.slug)}>
-                  {(sedangBooster ? boosterPass?.active : unlimited?.active) ? `Perpanjang ${pkg.label}` : `Beli Paket ${pkg.label}`}
-                </Button>
-              )}
-            </div>
-          </div>
-        </div>
-      </Section>
-
-      {/* Premium Credit — model premium (NexaVids/HappyWAN/jalur web) */}
-      <Section title="Premium Credit — Model Premium" sub="Untuk NexaVids 2.0 & HappyWAN (0,5–0,75 kredit/generate) serta HappyWan 45s, Seedance 2.5 Flash & Kling Motion Control 3.0 (1,5 kredit/generate) — kedaluwarsa 48 jam setelah topup lunas">
-        <div className="mb-3 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-          <span>Saldo Premium Credit kamu: <b className="text-foreground">{premiumCredits.toLocaleString('id-ID')} kredit</b></span>
-          <span>1 kredit = Rp1.000 · topup kelipatan Rp2.000 · terpisah dari saldo reguler</span>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          {premiumPacks.map((p) => {
-            const selected = p.slug === premiumPack.slug
-            return (
-              <button
-                key={p.slug}
-                type="button"
-                onClick={() => setSelectedPremiumSlug(p.slug)}
-                className={`rounded-xl border-2 p-4 text-left transition-all ${
-                  selected ? 'border-primary bg-primary/5 shadow-sm' : 'border-border hover:border-primary/40'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold">{p.credits} kredit</span>
-                  <span className="text-[11px] text-muted-foreground">0,5–1,5 kredit/generate</span>
-                </div>
-                <div className="mt-2 text-2xl font-bold text-primary">{formatRp(p.price)}</div>
-                <div className={`mt-2 text-[11px] font-medium ${selected ? 'text-primary' : 'text-transparent'}`}>✓ Dipilih</div>
-              </button>
-            )
-          })}
-        </div>
-
-        <div className="mt-3 rounded-xl border-2 border-primary/40 bg-card/40 p-4 sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 mb-1">
-                <Sparkles className="h-5 w-5 text-primary" />
-                <span className="font-bold text-lg">{premiumPack.credits} Premium Credit — Model Premium</span>
-              </div>
-              <div className="text-3xl font-bold text-primary">{formatRp(premiumPack.price)}</div>
-              <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
-                <li>• 1 kredit = Rp1.000 — NexaVids 2.0/HappyWAN 0,5–0,75 kredit/generate, HappyWan 45s/Seedance 2.5 Flash/Kling Motion Control 3.0 1,5 kredit/generate</li>
-                <li>• Kedaluwarsa 48 jam setelah pembayaran lunas — pakai sebelum hangus</li>
-                <li>• Khusus model premium di atas; tidak bisa dipakai generator reguler dan tidak termasuk Paket Unlimited</li>
-                <li>• Pembelian tidak dapat direfund; kredit untuk generate yang gagal otomatis kembali selama masa berlaku</li>
-              </ul>
-            </div>
-            <div className="text-right">
-              {pendingPremium ? (
-                <Badge variant="warning"><Clock className="h-3 w-3 mr-1" /> Menunggu pembayaran</Badge>
-              ) : (
-                <Button onClick={() => startPremium(premiumPack.slug)}>
-                  Beli {premiumPack.credits} Premium Credit
-                </Button>
-              )}
-            </div>
-          </div>
-        </div>
-      </Section>
+      )}
 
       {step === 'select' && (
-        <Section title="Top Up Saldo" sub={`Minimal ${formatRp(wallet?.min_topup ?? 10000)}`}>
-          <div className="grid grid-cols-3 gap-3 mb-4">
-            {NOMINALS.map((n) => (
-              <button
-                key={n}
-                onClick={() => { setMode('balance'); setSelectedAmount(n); setCustomAmount('') }}
-                className={`p-4 rounded-xl border-2 transition-all text-center ${
-                  mode === 'balance' && selectedAmount === n && !customAmount
-                    ? 'border-primary bg-primary/5 shadow-sm'
-                    : 'border-border hover:border-primary/30'
-                }`}
+        <>
+          <Section title="1. Mau beli apa?" sub="Ketiganya berbeda dan tidak bisa saling menggantikan. Baca keterangan tiap kartu sebelum memilih.">
+            <div className="grid gap-3">
+              {jenisKartu.map((j) => {
+                const aktif = mode === j.kind
+                return (
+                  <button
+                    key={j.kind}
+                    type="button"
+                    onClick={() => setMode(j.kind)}
+                    aria-pressed={aktif}
+                    className={`flex gap-3 rounded-2xl border-2 p-4 text-left transition-all min-h-[88px] ${
+                      aktif ? 'border-primary bg-primary/5 shadow-sm' : 'border-border hover:border-primary/40'
+                    }`}
+                  >
+                    <div className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl ${aktif ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}`}>
+                      {j.icon}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold">{j.judul}</span>
+                        {aktif && <Badge variant="default">✓ Dipilih</Badge>}
+                      </div>
+                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{j.untuk}</p>
+                      <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{j.contoh}</p>
+                      <p className="mt-1 text-[11px] font-medium text-foreground">{j.status}</p>
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          </Section>
+
+          {mode === 'package' && (
+            <Section title="2. Pilih masa Paket Unlimited" sub="Paket reguler membebaskan model reguler. Premium Booster hanya Omni + GPT Image. Model premium tidak termasuk.">
+              <div className="grid sm:grid-cols-2 gap-3">
+                {packages.map((p) => {
+                  const selected = p.slug === pkg.slug
+                  const booster = isBoosterPackage(p.slug)
+                  const belumDijual = booster && NEXABOT_BOOSTER_COMING_SOON
+                  return (
+                    <button
+                      key={p.slug}
+                      type="button"
+                      disabled={belumDijual}
+                      onClick={() => setSelectedSlug(p.slug)}
+                      aria-pressed={selected}
+                      className={`rounded-xl border-2 p-4 text-left transition-all min-h-[96px] ${
+                        belumDijual ? 'border-border opacity-60' : selected ? 'border-primary bg-primary/5 shadow-sm' : 'border-border hover:border-primary/40'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold">{booster ? 'Premium Booster' : 'Unlimited'} {p.label}</span>
+                        <span className="text-[11px] text-muted-foreground">{p.days} hari</span>
+                      </div>
+                      <div className="mt-2 text-2xl font-bold text-primary">{formatRp(p.price)}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {booster ? 'Omni + GPT Image saja' : 'Semua model reguler ARKX Nxbot'}
+                        {' · '}≈ {formatRp(Math.round(p.price / Math.max(1, p.days)))}/hari
+                      </div>
+                      <div className={`mt-2 text-[11px] font-medium ${belumDijual ? 'text-amber-500' : selected ? 'text-primary' : 'text-transparent'}`}>
+                        {belumDijual ? 'Coming soon · belum dijual' : '✓ Dipilih'}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="mt-3 rounded-xl border border-border bg-card/40 p-4 text-xs leading-relaxed text-muted-foreground">
+                {sedangBooster ? (
+                  <>Omni Flash 1.2 &amp; GPT Image tanpa batas selama masa berlaku. Music/TTS tetap {formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate dari saldo.</>
+                ) : (
+                  <>Generate model reguler tanpa potong saldo selama {pkg.days} hari. Saldo Rupiah tetap utuh. Beli lagi saat masih aktif, masa berlakunya ditumpuk.</>
+                )}
+                {' '}Model premium tetap berbayar Premium Credit/saldo.
+              </div>
+              {pendingPackage ? (
+                <div className="mt-3"><Badge variant="warning"><Clock className="h-3 w-3 mr-1" /> Ada pembelian paket sejenis yang menunggu pembayaran — selesaikan dulu di Riwayat bawah</Badge></div>
+              ) : (
+                <Button onClick={() => startPackage(pkg.slug)} className="mt-4 w-full min-h-[48px]">
+                  Lanjut: {(sedangBooster ? boosterPass?.active : unlimited?.active) ? 'Perpanjang' : 'Beli'} {namaPaketIni} · {formatRp(pkg.price)}
+                  <ArrowRight className="h-4 w-4 ml-1" />
+                </Button>
+              )}
+            </Section>
+          )}
+
+          {mode === 'premium' && (
+            <Section title="2. Pilih jumlah Premium Credit" sub="1 kredit = Rp1.000. Hangus 48 jam setelah pembayaran lunas — beli secukupnya.">
+              <div className="mb-3 rounded-xl border border-border bg-card/40 p-3 text-xs leading-relaxed text-muted-foreground">
+                <div className="font-semibold text-foreground mb-1">Tarif model premium per generate:</div>
+                <div className="flex flex-wrap gap-x-3 gap-y-1">
+                  {PREMIUM_MODEL_TARIFFS.map((t) => (
+                    <span key={t.name}>{t.name}: <b className="text-foreground">{formatCredit(t.credits)} kredit</b></span>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {premiumPacks.map((p) => {
+                  const selected = p.slug === premiumPack.slug
+                  return (
+                    <button
+                      key={p.slug}
+                      type="button"
+                      onClick={() => setSelectedPremiumSlug(p.slug)}
+                      aria-pressed={selected}
+                      className={`rounded-xl border-2 p-4 text-left transition-all min-h-[104px] ${
+                        selected ? 'border-primary bg-primary/5 shadow-sm' : 'border-border hover:border-primary/40'
+                      }`}
+                    >
+                      <div className="font-bold">{p.credits} kredit</div>
+                      <div className="mt-1 text-2xl font-bold text-primary">{formatRp(p.price)}</div>
+                      <div className="text-[11px] text-muted-foreground">{estimatePremiumGenerates(p.credits).label} model premium</div>
+                      <div className={`mt-2 text-[11px] font-medium ${selected ? 'text-primary' : 'text-transparent'}`}>✓ Dipilih</div>
+                    </button>
+                  )
+                })}
+              </div>
+              <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+                <span>Premium Credit <b>hangus 48 jam</b> setelah lunas dan pembelian tidak dapat direfund. Kredit untuk generate yang gagal otomatis kembali selama masa berlaku.</span>
+              </div>
+              {pendingPremium ? (
+                <div className="mt-3"><Badge variant="warning"><Clock className="h-3 w-3 mr-1" /> Ada pembelian Premium Credit yang menunggu pembayaran — selesaikan dulu di Riwayat bawah</Badge></div>
+              ) : (
+                <Button onClick={() => startPremium(premiumPack.slug)} className="mt-4 w-full min-h-[48px]">
+                  Lanjut: Beli {premiumPack.credits} Premium Credit · {formatRp(premiumPack.price)}
+                  <ArrowRight className="h-4 w-4 ml-1" />
+                </Button>
+              )}
+            </Section>
+          )}
+
+          {mode === 'balance' && (
+            <Section title="2. Pilih nominal Saldo Rupiah" sub={`Minimal ${formatRp(wallet?.min_topup ?? 10000)}. Saldo terpotong per generate, tidak hangus mengikuti masa paket.`}>
+              <div className="grid grid-cols-3 gap-3 mb-4">
+                {NOMINALS.map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => { setSelectedAmount(n); setCustomAmount('') }}
+                    aria-pressed={selectedAmount === n && !customAmount}
+                    className={`p-4 rounded-xl border-2 transition-all text-center min-h-[76px] ${
+                      selectedAmount === n && !customAmount
+                        ? 'border-primary bg-primary/5 shadow-sm'
+                        : 'border-border hover:border-primary/30'
+                    }`}
+                  >
+                    <div className="text-base sm:text-lg font-bold">{formatRp(n)}</div>
+                    <div className="text-[11px] text-muted-foreground">±{Math.floor(n / (wallet?.price ?? NEXABOT_PRICE_FALLBACK))}× generate reguler</div>
+                  </button>
+                ))}
+              </div>
+              <div className="mb-4">
+                <label className="text-sm font-medium mb-1 block">Atau nominal lain (min {formatRp(wallet?.min_topup ?? 10000)})</label>
+                <input
+                  type="number"
+                  value={customAmount}
+                  onChange={(e) => setCustomAmount(e.target.value)}
+                  placeholder="Masukkan nominal..."
+                  className="flex h-11 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+                />
+                {customAmount && amount < (wallet?.min_topup ?? 10000) && (
+                  <p className="mt-1 text-xs text-destructive">Nominal masih di bawah minimal {formatRp(wallet?.min_topup ?? 10000)}.</p>
+                )}
+              </div>
+              <Button
+                onClick={() => { setPaham(false); setStep('pay') }}
+                disabled={loading || amount < (wallet?.min_topup ?? 10000)}
+                className="w-full min-h-[48px]"
               >
-                <div className="text-lg font-bold">{formatRp(n)}</div>
-              </button>
-            ))}
-          </div>
-          <div className="mb-4">
-            <label className="text-sm font-medium mb-1 block">Atau nominal lain (min {formatRp(wallet?.min_topup ?? 10000)})</label>
-            <input
-              type="number"
-              value={customAmount}
-              onChange={(e) => { setMode('balance'); setCustomAmount(e.target.value) }}
-              placeholder="Masukkan nominal..."
-              className="flex h-10 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
-            />
-          </div>
-          <div className="mb-4">
-            <label className="text-sm font-medium mb-1 block">Catatan (opsional)</label>
-            <input
-              type="text"
-              value={proofNote}
-              onChange={(e) => setProofNote(e.target.value)}
-              placeholder="Contoh: an. Ahmad"
-              className="flex h-10 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
-            />
-          </div>
-          <Button onClick={() => setStep('pay')} disabled={loading} className="w-full">
-            Lanjut Bayar {formatRp(amount)}
-          </Button>
-        </Section>
+                Lanjut: Top up Saldo {formatRp(amount)}
+                <ArrowRight className="h-4 w-4 ml-1" />
+              </Button>
+            </Section>
+          )}
+        </>
       )}
 
       {step === 'pay' && (
-        <Section
-          title="Buat Pengajuan"
-          sub="QRIS PayGateMe — nominal tepat (termasuk kode unik) muncul di langkah berikutnya"
-        >
-          {/* Nominal TEPAT (dengan kode unik) baru diketahui setelah pengajuan
-              dibuat di server, jadi QRIS PayGateMe tampil di langkah berikutnya.
-              Membayar nominal bulat di langkah ini tidak akan cocok dengan
-              notifikasi bank dan verifikasi otomatisnya gagal. */}
+        <Section title="3. Periksa sebelum bayar" sub="Pastikan jenisnya sudah benar — ini yang akan kamu dapat setelah pembayaran lunas.">
+          <div className="rounded-2xl border-2 border-primary/40 bg-primary/5 p-4 sm:p-5 mb-4">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{ringkasan.kindLabel}</div>
+            <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
+              <span className="text-lg font-bold">{ringkasan.title}</span>
+              <span className="text-2xl font-bold text-primary">{formatRp(amount)}</span>
+            </div>
+            <p className="mt-2 text-sm leading-relaxed">{ringkasan.gets}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{ringkasan.expiry}</p>
+            <ul className="mt-3 space-y-1.5">
+              {ringkasan.warnings.map((w) => (
+                <li key={w} className="flex items-start gap-2 text-xs leading-relaxed text-amber-500">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" /> <span>{w}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 mb-4 text-sm">
             <div className="font-semibold text-amber-400 mb-1">⚠️ Jangan transfer dulu</div>
             <p className="text-xs text-muted-foreground leading-relaxed">
               Setelah tombol <b>Buat Pengajuan</b> ditekan, kamu akan dapat <b>nominal TEPAT</b>
-              (termasuk kode unik, mis. {formatRp(amount + 137)}) yang dicocokkan otomatis dengan
-              notifikasi transfer dari bank/e-wallet kamu. Bayar segitu — jangan dibulatkan.
+              (termasuk kode unik, mis. {formatRp(amount + 137)}) + QRIS yang dicocokkan otomatis.
+              Bayar segitu — jangan dibulatkan, jangan transfer ke nominal lain.
             </p>
           </div>
+
+          <label className="mb-4 flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-card/40 p-3 text-sm leading-relaxed">
+            <input
+              type="checkbox"
+              checked={paham}
+              onChange={(e) => setPaham(e.target.checked)}
+              className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
+            />
+            <span>
+              Saya paham saya membeli <b>{ringkasan.kindLabel}</b> ({ringkasan.title}) seharga <b>{formatRp(amount)}</b>,
+              bukan jenis lainnya.
+            </span>
+          </label>
 
           <div className="mb-4">
             <label className="text-sm font-medium mb-1 block">Catatan (opsional)</label>
@@ -500,18 +568,23 @@ export default function NexaBotTopupPage() {
               value={proofNote}
               onChange={(e) => setProofNote(e.target.value)}
               placeholder="Contoh: an. Ahmad"
-              className="flex h-10 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
+              className="flex h-11 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
             />
           </div>
 
           <div className="flex gap-3">
-            <Button variant="outline" onClick={() => { setStep('select'); setMode('balance') }} className="flex-1">
+            <Button variant="outline" onClick={() => setStep('select')} className="flex-1 min-h-[48px]">
               Kembali
             </Button>
-            <Button onClick={() => submit(mode === 'package' ? 'package' : mode === 'premium' ? 'premium-topup' : 'topup')} disabled={loading} className="flex-1">
-              {loading ? 'Membuat pengajuan...' : 'Buat Pengajuan & Lanjut'}
+            <Button
+              onClick={() => submit(mode === 'package' ? 'package' : mode === 'premium' ? 'premium-topup' : 'topup')}
+              disabled={loading || !paham}
+              className="flex-1 min-h-[48px]"
+            >
+              {loading ? 'Membuat pengajuan...' : `Buat Pengajuan ${formatRp(amount)}`}
             </Button>
           </div>
+          {!paham && <p className="mt-2 text-center text-[11px] text-muted-foreground">Centang pernyataan paham di atas untuk melanjutkan.</p>}
 
           <div className="mt-4 text-center">
             <a
@@ -521,7 +594,7 @@ export default function NexaBotTopupPage() {
               className="inline-flex items-center gap-2 text-sm text-emerald-500 hover:underline"
             >
               <ExternalLink className="h-4 w-4" />
-              Hubungi Admin via WhatsApp
+              Bingung? Hubungi Admin via WhatsApp
             </a>
           </div>
         </Section>
@@ -532,12 +605,17 @@ export default function NexaBotTopupPage() {
           title={lunas ? 'Pembayaran Terverifikasi' : 'Selesaikan Pembayaran'}
           sub={lunas ? 'Pembayaran diterima — halaman ini memperbarui sendiri' : 'Bayar TEPAT nominal di bawah — verifikasi berjalan otomatis'}
         >
+          <div className="mb-4 rounded-xl border border-border bg-card/40 px-4 py-3 text-center">
+            <div className="text-[11px] uppercase tracking-wide text-muted-foreground">Yang kamu beli</div>
+            <div className="font-bold">{labelDibeli}</div>
+            {submitted && <div className="text-xs text-muted-foreground">Harga {formatRp(submitted.amount)}{submitted.amount_total ? ` · bayar tepat ${formatRp(submitted.amount_total)}` : ''}</div>}
+          </div>
           {submitted && !lunas && (
             <>
               <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
               {!(velianpay?.checkout_url || velianpay?.qris_image) && (
                 <QrisPanel
-                  amountLabel={`${mode === 'package' ? `${pkg.label}` : mode === 'premium' ? `Premium Credit ${submitted.credits || premiumPack.credits} kredit` : 'Top up saldo'} · ${formatRp(submitted.amount)}`}
+                  amountLabel={`${labelDibeli} · ${formatRp(submitted.amount)}`}
                   exactAmount={submitted.amount_total ?? undefined}
                   onRetry={handleRetryQris}
                   retrying={qrRetrying}
@@ -562,7 +640,7 @@ export default function NexaBotTopupPage() {
                             : 'text-emerald-500/60'
                   }
                 >
-                  {line || ' '}
+                  {line || ' '}
                 </div>
               ))}
             </div>
@@ -571,63 +649,62 @@ export default function NexaBotTopupPage() {
             <div className="text-lg font-medium mb-1">
               {lunas
                 ? mode === 'package' ? `Paket ${pkg.label} aktif` : mode === 'premium' ? 'Premium Credit Masuk!' : 'Saldo Masuk!'
-                : mode === 'package' ? `Paket ${pkg.label} menunggu pembayaran` : mode === 'premium' ? 'Premium Credit menunggu pembayaran' : 'Topup menunggu pembayaran'}
+                : `${labelDibeli} menunggu pembayaran`}
             </div>
             <div className="text-sm text-muted-foreground mb-4">
               {lunas
                 ? mode === 'package'
                   ? 'Pembayaran terverifikasi otomatis — paket sudah aktif dan siap dipakai.'
                   : mode === 'premium'
-                    ? 'Pembayaran terverifikasi otomatis — Premium Credit sudah masuk dan berlaku 48 jam. Siap dipakai generate model premium (NexaVids 2.0, HappyWAN, HappyWan 45s, Seedance 2.5 Flash, Kling Motion Control 3.0).'
-                    : 'Pembayaran terverifikasi otomatis dan saldo sudah ditambahkan — siap dipakai generate.'
+                    ? `Pembayaran terverifikasi otomatis — Premium Credit sekarang ${formatCredit(premiumCredits)} kredit, berlaku 48 jam sejak lunas. Pakai sebelum hangus ya.`
+                    : `Pembayaran terverifikasi otomatis — saldo sekarang ${formatRp(wallet?.balance ?? 0)}, siap dipakai generate.`
                 : mode === 'package'
                   ? `Paket ${namaPaketIni} aktif setelah pembayaran terdeteksi (verifikasi otomatis).${sedangBooster ? ' Omni Flash 1.2 & GPT Image gratis; music/tts tetap memotong saldo.' : ''}`
                   : mode === 'premium'
-                    ? 'Premium Credit masuk otomatis setelah pembayaran terdeteksi (berlaku 48 jam sejak lunas). Halaman ini refresh otomatis.'
-                    : 'Saldo masuk otomatis beberapa menit setelah transfer kamu terdeteksi. Halaman ini refresh otomatis.'}
+                    ? 'Premium Credit masuk otomatis setelah pembayaran terdeteksi (berlaku 48 jam sejak lunas). Halaman ini refresh otomatis — jangan buat pengajuan baru.'
+                    : 'Saldo masuk otomatis beberapa menit setelah transfer kamu terdeteksi. Halaman ini refresh otomatis — jangan buat pengajuan baru.'}
               <br />Kalau sudah lebih dari 15 menit belum masuk, hubungi admin via WhatsApp.
             </div>
-            <a
-              href={waLink}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500/10 text-emerald-500 text-sm font-medium hover:bg-emerald-500/20 transition"
-            >
-              <ExternalLink className="h-4 w-4" />
-              Konfirmasi via WhatsApp
-            </a>
-            <div className="mt-4">
-              <Button variant="outline" onClick={() => { setStep('select'); setMode('balance'); fetchBalance(); fetchTopups() }}>
-                {lunas ? 'Lihat Saldo' : 'Kembali'}
+            <div className="flex flex-wrap justify-center gap-2">
+              {lunas && (
+                <Link to="/generate/image-to-video" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition">
+                  Mulai Generate Video
+                </Link>
+              )}
+              <a
+                href={waLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500/10 text-emerald-500 text-sm font-medium hover:bg-emerald-500/20 transition"
+              >
+                <ExternalLink className="h-4 w-4" />
+                Konfirmasi via WhatsApp
+              </a>
+              <Button variant="outline" onClick={() => { setStep('select'); fetchBalance(); fetchTopups() }}>
+                {lunas ? 'Lihat Saldo & Beli Lagi' : 'Kembali'}
               </Button>
             </div>
           </div>
         </Section>
       )}
 
-      {/* Riwayat gabungan: top up saldo & paket */}
+      {/* Riwayat gabungan: top up saldo, paket & premium credit */}
       {topups.length > 0 && (
-        <Section title="Riwayat" sub="Top up saldo & pembelian paket">
+        <Section title="Riwayat Pembelian" sub="Saldo Rupiah, Paket Unlimited & Premium Credit — perhatikan label jenisnya">
           <div className="space-y-2">
             {topups.slice(0, 10).map((t) => (
-              <div key={t.id} className="flex items-center justify-between p-3 rounded-xl border border-border bg-card/30">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium">{formatRp(t.amount)}</span>
-                    {t.kind === 'unlimited' && (
-                      <Badge variant="default">
-                        <Sparkles className="h-3 w-3 mr-1" /> Paket {nexabotPackageName(t.package_slug, t.days || pkg.days)}
-                      </Badge>
-                    )}
-                    {String(t.package_slug || '').startsWith('nexavids_') && (
-                      <Badge variant="default">
-                        <Sparkles className="h-3 w-3 mr-1" /> Premium Credit {t.credits || 0} kredit
-                      </Badge>
-                    )}
+              <div key={t.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-card/30">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-semibold">{historyKindLabel(t)}</span>
+                    <span className="text-sm text-muted-foreground">{formatRp(t.amount)}</span>
+                    {t.status === 'pending' && t.amount_total ? (
+                      <span className="text-[11px] text-amber-500">bayar tepat {formatRp(t.amount_total)}</span>
+                    ) : null}
                   </div>
                   <div className="text-[11px] text-muted-foreground">
                     {formatDate(t.created_at)}
-                    {t.kind === 'unlimited' && t.status === 'approved' && t.expires_at && ` · berlaku s/d ${formatDate(t.expires_at)}`}
+                    {t.status === 'approved' && t.expires_at && ` · berlaku s/d ${formatDate(t.expires_at)}`}
                   </div>
                   {t.admin_note && (
                     <div className="text-[11px] text-muted-foreground italic">{t.admin_note}</div>
