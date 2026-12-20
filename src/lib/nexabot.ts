@@ -1966,24 +1966,44 @@ export async function ensureNexabotResultCleaned(opts: {
 export async function compressForApi(
   file: File,
   maxLongestPx = 768,
-  quality = 0.6
+  quality = 0.6,
+  opts: { aspectRatio?: string } = {}
 ): Promise<File> {
   const blob = await new Promise<Blob>((resolve, reject) => {
     const img = new Image()
     img.onload = () => {
       URL.revokeObjectURL(img.src)
       let { width, height } = img
-      // Scale down if needed
-      if (width > maxLongestPx || height > maxLongestPx) {
-        const scale = maxLongestPx / Math.max(width, height)
-        width = Math.round(width * scale)
-        height = Math.round(height * scale)
+      // Center-crop ke rasio perintah bila diminta — upstream HappyWAN i2v
+      // mengabaikan aspect_ratio dan memakai rasio frame sumber (kasus nyata
+      // 20 Des 2026: perintah 9:16 menghasilkan 612x668 / 854x480 landscape).
+      let sx = 0, sy = 0, sw = width, sh = height
+      const target = (opts.aspectRatio || '').split('/').map(Number)
+      if (target.length === 2 && target[0] > 0 && target[1] > 0 && width > 0 && height > 0) {
+        const rasioTarget = target[0] / target[1]
+        const rasioSumber = width / height
+        if (Math.abs(rasioSumber - rasioTarget) / rasioTarget > 0.01) {
+          if (rasioSumber > rasioTarget) {
+            sw = Math.round(height * rasioTarget)
+            sx = Math.round((width - sw) / 2)
+          } else {
+            sh = Math.round(width / rasioTarget)
+            sy = Math.round((height - sh) / 2)
+          }
+        }
+      }
+      // Scale down if needed (dari area crop, bukan frame penuh)
+      let outW = sw, outH = sh
+      if (outW > maxLongestPx || outH > maxLongestPx) {
+        const scale = maxLongestPx / Math.max(outW, outH)
+        outW = Math.round(outW * scale)
+        outH = Math.round(outH * scale)
       }
       const canvas = document.createElement('canvas')
-      canvas.width = width
-      canvas.height = height
+      canvas.width = outW
+      canvas.height = outH
       const ctx = canvas.getContext('2d')!
-      ctx.drawImage(img, 0, 0, width, height)
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH)
       canvas.toBlob((b) => {
         if (b) resolve(b)
         else reject(new Error('Canvas toBlob failed'))
