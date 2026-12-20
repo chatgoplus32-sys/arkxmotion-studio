@@ -3268,11 +3268,13 @@ export default function ImageToVideoPage() {
               const { compressForApi } = await import('@/lib/nexabot')
               const hwAspect = ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'].includes(ratio) ? ratio : undefined
               for (const f of imageFiles.slice(0, nbMaxImages(apiModel))) {
-                // HappyWAN i2v: upstream mengikuti rasio frame sumber, jadi
-                // frame di-crop ke rasio perintah sebelum submit.
+                // HappyWAN i2v + premium-web i2v (HappyWAN 45s/Seedance):
+                // upstream mengikuti rasio frame sumber, jadi frame di-crop
+                // ke rasio perintah sebelum submit.
                 nexImages.push(await fileToBase64(await compressForApi(
                   f, 768, 0.6,
-                  isHappywanModel && (hwMode === 'i2v') ? { aspectRatio: hwAspect } : {},
+                  (isHappywanModel && hwMode === 'i2v') || (isPremiumWebModel && premiumWebMode === 'i2v')
+                    ? { aspectRatio: hwAspect } : {},
                 )))
               }
               const videoFiles = refFiles.filter((f) => f.type.startsWith('video/'))
