@@ -123,7 +123,7 @@ export function parseWireguardConf(raw: string): WireguardConf {
 // ── Konfigurasi sing-box ───────────────────────────────────────────────────
 
 /**
- * Bangun konfigurasi sing-box (>= 1.11, skema endpoint WireGuard) dengan HTTP
+ * Bangun konfigurasi sing-box (>= 1.11, skema endpoint WireGuard + DNS format baru) dengan HTTP
  * inbound lokal. Fungsi murni supaya bisa diuji tanpa binary.
  */
 export function buildSingboxConfig(conf: WireguardConf, listenPort: number): Record<string, unknown> {
@@ -152,7 +152,26 @@ export function buildSingboxConfig(conf: WireguardConf, listenPort: number): Rec
     route: { final: 'wg-out' },
   }
   if (conf.dns.length) {
-    config.dns = { servers: [{ tag: 'wg-dns', address: conf.dns[0], detour: 'wg-out' }] }
+    // Format DNS server sing-box >= 1.12 (legacy {address} dihapus di 1.14):
+    // { type: 'udp', tag, server, detour }. DNS dari .conf WireGuard umumnya
+    // IP polos; skema/port eksplisit bila ada tetap dihormati.
+    config.dns = {
+      servers: conf.dns.map((raw, i) => {
+        const m = raw.trim().match(/^(?:(udp|tcp|tls|https):\/\/)?(\[[^\]]+\]|[^:/]+)(?::(\d+))?(\/.*)?$/)
+        const type = m?.[1] ?? 'udp'
+        const server = (m?.[2] ?? raw.trim()).replace(/^\[|\]$/g, '')
+        const port = m?.[3] ? Number(m[3]) : undefined
+        return {
+          type,
+          tag: i === 0 ? 'wg-dns' : `wg-dns-${i + 1}`,
+          server,
+          ...(port ? { server_port: port } : {}),
+          ...(type === 'https' && m?.[4] ? { path: m[4] } : {}),
+          detour: 'wg-out',
+        }
+      }),
+      final: 'wg-dns',
+    }
   }
   return config
 }

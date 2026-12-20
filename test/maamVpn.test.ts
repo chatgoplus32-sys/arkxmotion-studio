@@ -82,6 +82,18 @@ test('konfigurasi sing-box: HTTP inbound lokal + endpoint WireGuard + route fina
   assert.equal(cfg.endpoints[0].peers[0].pre_shared_key, 'PSK-XYZ-XYZ-XYZ=')
   assert.equal(cfg.route.final, 'wg-out')
   assert.equal(cfg.dns.servers[0].detour, 'wg-out')
+  // Format DNS sing-box >= 1.12: type+server, BUKAN legacy address (dihapus 1.14)
+  assert.deepEqual(cfg.dns.servers[0], { type: 'udp', tag: 'wg-dns', server: '1.1.1.1', detour: 'wg-out' })
+  assert.equal(cfg.dns.final, 'wg-dns')
+})
+
+test('konfigurasi sing-box: DNS skema/port/IPv6 dipetakan ke format baru', () => {
+  const conf = parseWireguardConf(CONF)
+  conf.dns = ['tls://9.9.9.9', '8.8.8.8:5353', '[2606:4700:4700::1111]']
+  const cfg = buildSingboxConfig(conf, 20999) as any
+  assert.deepEqual(cfg.dns.servers[0], { type: 'tls', tag: 'wg-dns', server: '9.9.9.9', detour: 'wg-out' })
+  assert.deepEqual(cfg.dns.servers[1], { type: 'udp', tag: 'wg-dns-2', server: '8.8.8.8', server_port: 5353, detour: 'wg-out' })
+  assert.deepEqual(cfg.dns.servers[2], { type: 'udp', tag: 'wg-dns-3', server: '2606:4700:4700::1111', detour: 'wg-out' })
 })
 
 test('.conf tersimpan terenkripsi & tidak pernah dikembalikan ke klien', () => {
