@@ -2735,10 +2735,16 @@ router.post('/nexavids/save/:id', authenticateToken, async (req: AuthRequest, re
   await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'python' })
 })
 
-// ── HappyWAN 2.0 (endpoint khusus /api/v1/happywan, docs HappyWan) ──────
+// ── HappyWAN 2.0 (model "happywan" di POST /api/v1/premium) ─────────────
 // Premium Credit upstream 0,5 (10 dtk) / 0,75 (15 dtk) → member ditagih
 // happywan Rp500 / happywan_15s Rp1.000 (shared/pricing.ts). Khusus API key
 // (kunci server atau kunci member), sesi cookie tidak diterima.
+//
+// Endpoint lama /api/v1/happywan SUDAH DIHAPUS upstream (404 HTML SPA,
+// terkonfirmasi 21 Des 2026). Penggantinya API Premium Generator terpadu
+// (docs nexabot.id): POST /api/v1/premium {model:"happywan"},
+// poll GET /api/v1/premium/:id, unduh /api/v1/premium/:id/download.
+// Mode upstream: t2v, i2v, r2v (v2v tidak ada lagi di docs/options).
 
 const HAPPYWAN_MODE_ALIASES: Record<string, string> = {
   text_to_video: 't2v', image_to_video: 'i2v', reference_to_video: 'r2v', video_to_video: 'v2v',
@@ -2831,12 +2837,15 @@ router.post('/happywan', async (req: Request, res: Response) => {
   }
   const model = durationSec === 15 ? 'happywan_15s' : 'happywan'
   const tiket = tiketServer(req, auth, 'submit')
+  // v2v tidak ada di API Premium Generator (opsi resmi hanya t2v/i2v/r2v) —
+  // video sumber dikirim sebagai media referensi r2v, bukan ditolak diam-diam.
+  const modeUpstream = mode === 'v2v' ? 'r2v' : mode
   if (!tiket.ok) {
     lepasReservasi(auth.accountId)
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
   }
 
-  const upstreamBody: Record<string, any> = { mode, duration_sec: durationSec, aspect_ratio: aspectRatio }
+  const upstreamBody: Record<string, any> = { model: 'happywan', mode: modeUpstream, duration_sec: durationSec, aspect_ratio: aspectRatio }
   if (prompt) upstreamBody.prompt = prompt
   if (mode === 'i2v') {
     // Jaminan rasio di server (lihat catatan NexaVids di atas): frame
@@ -2846,14 +2855,14 @@ router.post('/happywan', async (req: Request, res: Response) => {
     if (frameAwalMentah) upstreamBody.image = await cropGambarKeRasio(frameAwalMentah, aspectRatio)
     if (frameAkhirMentah) upstreamBody.last_frame = await cropGambarKeRasio(frameAkhirMentah, aspectRatio)
   }
-  if (mode === 'v2v') upstreamBody.video = video
-  if (mode === 'r2v' || mode === 'v2v') {
+  if (mode === 'v2v') upstreamBody.reference_videos = [video, ...videoRef]
+  if (mode === 'r2v') {
     if (gambar.length) upstreamBody.reference_images = gambar
     if (videoRef.length) upstreamBody.reference_videos = videoRef
     if (audioRef.length) upstreamBody.reference_audios = audioRef
   }
-  console.log(`[nexabot-local] POST /api/v1/happywan (mode: ${mode}, ${durationSec}s, ${model})`)
-  const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/v1/happywan`, {
+  console.log(`[nexabot-local] POST /api/v1/premium (model: happywan, mode: ${modeUpstream}, ${durationSec}s, ${model})`)
+  const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/v1/premium`, {
     method: 'POST',
     headers: { ...auth.headers, 'Content-Type': 'application/json', 'Accept': 'application/json' },
     body: JSON.stringify(upstreamBody),
@@ -2863,7 +2872,7 @@ router.post('/happywan', async (req: Request, res: Response) => {
     accountId: auth.accountId,
     cadangan: auth.cadangan && {
       ...auth.cadangan,
-      url: `${NEXABOT_BASE}/api/v1/happywan`,
+      url: `${NEXABOT_BASE}/api/v1/premium`,
       body: JSON.stringify(upstreamBody),
     },
   })
@@ -2889,7 +2898,7 @@ router.get('/happywan/job/:id', async (req: Request, res: Response) => {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
   if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
-  const hasil = await relayUpstream(res, 'job', `${NEXABOT_BASE}/api/v1/happywan/${jobId}`, {
+  const hasil = await relayUpstream(res, 'job', `${NEXABOT_BASE}/api/v1/premium/${jobId}`, {
     method: 'GET',
     headers: { ...auth.headers, 'Accept': 'application/json' },
   }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
@@ -2916,7 +2925,7 @@ router.get('/happywan/download/:id', async (req: Request, res: Response) => {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
   if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
-  await streamHasilJob(res, jobId, `${NEXABOT_BASE}/api/v1/happywan/${jobId}/download`, `nexabot-happywan-${jobId}.mp4`, auth.headers)
+  await streamHasilJob(res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, `nexabot-happywan-${jobId}.mp4`, auth.headers)
 })
 
 router.post('/happywan/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
@@ -2924,7 +2933,7 @@ router.post('/happywan/save/:id', authenticateToken, async (req: AuthRequest, re
   // Pembersih Python yang sama dengan NexaVids: pembersih standar gagal
   // mendeteksi watermark Gemini pada frame 480p HappyWAN (kasus nyata
   // 20 Des 2026: via tercatat gemini-exact tapi logo hitam masih terlihat).
-  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/happywan/${jobId}/download`, { kunciSaja: true, pembersih: 'python' })
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'python' })
 })
 
 // ── Model premium jalur web Premium Generator ───────────────────────────

@@ -1,5 +1,5 @@
 // ─── HappyWAN: billing Premium Credit (ARKX Nxbot) ─────────────────────────
-// Docs /api/v1/happywan: 0,5 premium credit (10 dtk) / 0,75 (15 dtk), hanya
+// Docs Premium Generator (/api/v1/premium, model happywan): 0,5 premium credit (10 dtk) / 0,75 (15 dtk), hanya
 // Premium Credit, refund otomatis bila gagal. Yang dikunci di sini: model
 // dikenali sebagai premium, tarif member 10s/15s, dan unit lot yang dipotong
 // (lot premium = setengah kredit → 15 dtk = 2 unit).

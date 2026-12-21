@@ -406,8 +406,10 @@ test('happywan i2v: aspect_ratio perintah diteruskan ke upstream (bukan rasio fr
     },
   )
   assert.equal(hasil.status, 200, JSON.stringify(hasil.json))
-  assert.ok(terakhir().url.startsWith('/api/v1/happywan'), `upstream yang dipanggil: ${terakhir().url}`)
+  assert.equal(terakhir().url, '/api/v1/premium', `upstream yang dipanggil: ${terakhir().url}`)
   const bodyUpstream = JSON.parse(terakhir().body || '{}')
+  assert.equal(bodyUpstream.model, 'happywan')
+  assert.equal(bodyUpstream.mode, 'i2v')
   assert.equal(bodyUpstream.aspect_ratio, '9:16', 'aspect_ratio harus diteruskan juga untuk mode i2v')
   assert.equal(bodyUpstream.duration_sec, 15)
 })
