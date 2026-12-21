@@ -1572,9 +1572,9 @@ export async function pollNexabotJob(
   jobId: string,
   authOverride: NexabotAuth | string,
   onProgress?: (msg: string) => void,
-  opts: NexabotRetryOptions & { maxTotalMs?: number; path?: string } = {}
+  opts: NexabotRetryOptions & { maxTotalMs?: number; path?: string; stuckMs?: number } = {}
 ): Promise<NexabotJob> {
-  const { maxAttempts = 120, baseMs = 3000, maxMs = 15000, maxTotalMs = 20 * 60 * 1000, path, random, onRetry } = opts
+  const { maxAttempts = 120, baseMs = 3000, maxMs = 15000, maxTotalMs = 20 * 60 * 1000, stuckMs = 8 * 60 * 1000, path, random, onRetry } = opts
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
   if (!apiKey && !cookies && !auth.master) throw new Error('ARKX Nxbot: tidak ada API key / cookie session yang valid')
@@ -1599,6 +1599,12 @@ export async function pollNexabotJob(
   let delayMs = baseMs
   let lastStatus = ''
   let lastProgress = ''
+  // Deteksi macet: tahap+progres yang sama persis selama stuckMs tanpa
+  // kemajuan apa pun (kasus nyata 21 Des 2026: HappyWAN upstream macet di
+  // "Submitting to model…" ±24 menit sampai upstream menyerah). Poll yang
+  // berhasil (200) sebelumnya tidak pernah memeriksa batas apa pun.
+  let stuckKey = ''
+  let stuckSince = startedAt
 
   /** Satu kegagalan transient: tunggu lalu lanjut, atau menyerah kalau kebanyakan. */
   const retryLater = (info: { status: number | null; message: string; retryAfterHeader?: string | null }) => {
@@ -1725,6 +1731,22 @@ export async function pollNexabotJob(
         console.log(`[nexabot] Payload job selesai tanpa URL hasil — unduhan lewat /download/${jobId}`)
       }
       return job
+    }
+
+    // Macet = status+tahap+progres identik terus-menerus. Progres "81%"
+    // yang berubah me-reset timer; teks tahap statis ("Submitting to
+    // model…") yang tidak berubah selama stuckMs dianggap berhenti.
+    const progressKey = `${status}|${String((job as any).stage || '')}|${lastProgress}`
+    if (progressKey !== stuckKey) {
+      stuckKey = progressKey
+      stuckSince = Date.now()
+    } else if (Date.now() - stuckSince >= stuckMs) {
+      throw Object.assign(new Error(
+        `ARKX Nxbot job macet di tahap "${lastProgress || String((job as any).stage || status)}" selama ${Math.round((Date.now() - stuckSince) / 1000)}s tanpa kemajuan (job ${jobId.slice(0, 8)}…) — upstream kemungkinan bermasalah. Kredit direfund otomatis bila job gagal di upstream; coba lagi nanti.`,
+      ), { name: 'NexabotJobFailed' })
+    }
+    if (Date.now() - startedAt > maxTotalMs) {
+      throw new Error(`ARKX Nxbot polling timeout (${Math.round((Date.now() - startedAt) / 1000)}s) — cek status job ${jobId} di nexabot.id.`)
     }
 
     if (status === 'failed' || status === 'error' || status === 'cancelled' || status === 'canceled') {

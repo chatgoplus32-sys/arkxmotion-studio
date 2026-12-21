@@ -188,6 +188,27 @@ test('poll: 504 terus-menerus menyerah dengan pesan yang jelas (bukan menggantun
   assert.equal(calls.length, 12, 'berhenti setelah 12 kegagalan berturut-turut')
 })
 
+test('poll: tahap sama terus tanpa kemajuan → berhenti sebagai macet (bukan menunggu upstream ±24 menit)', async () => {
+  const stuck = () => jsonResponse({ ok: true, job: { id: 'job-stuck', status: 'processing', stage: 'submitting', progress: 'Submitting to model…', mode: 'i2v' } })
+  for (let i = 0; i < 200; i++) queue.push(stuck)
+
+  await assert.rejects(
+    () => pollNexabotJob('job-stuck', AUTH, undefined, { ...FAST, stuckMs: 40 }),
+    /macet di tahap "Submitting to model…"/,
+  )
+  assert.ok(calls.length < 200, 'harus berhenti jauh sebelum antrean respons habis')
+})
+
+test('poll: progres berubah terus (mis. persen naik) me-reset deteksi macet sampai done', async () => {
+  for (let p = 1; p <= 30; p++) {
+    queue.push(() => jsonResponse({ ok: true, job: { id: 'job-1', status: 'processing', stage: 'processing', progress: `Processing model… ${p * 3}%`, mode: 'sfv' } }))
+  }
+  queue.push(() => jsonResponse(DONE_JOB))
+
+  const job = await pollNexabotJob('job-1', AUTH, undefined, { ...FAST, stuckMs: 40 })
+  assert.equal(job.status, 'done')
+})
+
 test('poll: batas waktu total dihormati', async () => {
   always(() => jsonResponse({ ok: false, error: 'timeout' }, 504))
 
