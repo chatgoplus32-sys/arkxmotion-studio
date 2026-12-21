@@ -97,8 +97,8 @@ const NEXABOT_IMAGE_MODELS: ImageModelOption[] = [
   { value: 'nb:nano_banana_pro_2_1', label: 'Nano Banana Pro 2.1 (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana_pro_2_1' },
   { value: 'nb:nano_banana', label: 'Nano Banana (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'nano_banana' },
   { value: 'nb:gpt_image_2', label: 'GPT Image 2 (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2' },
-  { value: 'nb:gpt_image_2_5_flare', label: 'GPT Image 2.5 Flare (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2_5_flare' },
-  { value: 'nb:gpt_image_2_5_sunburst', label: 'GPT Image 2.5 Sunburst (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2_5_sunburst' },
+  { value: 'nb:gpt_image_2_5_flare', label: 'GPT Image 2.5 Flare — Teks + Edit Gambar (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2_5_flare' },
+  { value: 'nb:gpt_image_2_5_sunburst', label: 'GPT Image 2.5 Sunburst — Teks + Edit Gambar (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'gpt_image_2_5_sunburst' },
   // Id model MAI milik nexabot.id memakai bentuk mai_image_25/26 tanpa
   // underscore di versi minornya (mai_image_25_pro, bukan mai_image_2_5_pro).
   // Bentuk lama membuat upstream menjawab 404 (ditemukan 15 Nov 2026 dengan
@@ -636,18 +636,14 @@ export default function EditImagePage() {
   }
 
   /**
-   * Edit gambar ARKX Nxbot BER-REFERENSI lewat jalur yang terbukti membawa
-   * referensi ke upstream: /api/v1/image (referensi sebagai `images`) atau
-   * endpoint web /api/generators/image (`refs`) — dipilih dari kredensial
-   * (lihat nexabotImageEditRoute). Jalur job /generate mode=img TIDAK dipakai
-   * di sini: `media`-nya tidak terbukti dipakai upstream sebagai referensi,
-   * dan prompt mentah tanpa penjaga identitas membuat hasilnya jadi karakter
-   * lain. Prompt diaugmentasi penjaga identitas; billing tetap satu tiket
-   * yang sama (auth membawa ticket dari /deduct) dan refund saat gagal tetap
-   * jalan lewat catch handleGenerate. Catatan: kedua jalur selalu memakai
-   * Nano Banana Pro 2.1 — generator web memang begitu, dan /image sinkron
-   * dipetakan ke nano_banana_pro_2_1 di generateNexabotImageResilient
-   * (dokumen resmi Des 2026).
+   * Edit gambar ARKX Nxbot BER-REFERENSI dengan model yang dipilih member.
+   * Nano memakai Nano Banana Pro 2.1; GPT Image/MAI (termasuk GPT Image 2.5
+   * Flare/Sunburst) diteruskan sebagai model edit ke /api/v1/image bersama
+   * referensi `images`, atau ke jalur job mode=img bila kredensialnya cookie
+   * (generator web selalu Nano, jadi tidak boleh dipakai untuk GPT/MAI).
+   * Prompt diaugmentasi penjaga identitas; billing tetap satu tiket yang
+   * sama (auth membawa ticket dari /deduct) dan refund saat gagal tetap
+   * jalan lewat catch handleGenerate.
    */
   const runNexabotReferenceEdit = async (
     lib: any,
@@ -688,12 +684,16 @@ export default function EditImagePage() {
       })
       if (url) return { url }
     }
-    const route = lib.nexabotImageEditRoute(auth, references.length)
-    const jalur = route === 'generators-image' ? 'generator web' : '/image sinkron'
-    addLog(`[1/3] Edit Nano Banana Pro 2.1 (${references.length} referensi) via ${jalur}...`, 'info')
+    const modelEdit = opts.model || currentModel?.upstreamModel || 'nano_banana_2'
+    const route = lib.nexabotImageEditRoute(auth, references.length, modelEdit)
+    const jalur = route === 'generators-image' ? 'generator web' : route === 'image-job' ? 'jalur job edit' : '/image sinkron'
+    const labelEdit = lib.nexabotImageFamily(modelEdit) === 'nano' ? 'Nano Banana Pro 2.1' : currentModel.label
+    addLog(`[1/3] Edit gambar dengan ${labelEdit} (${references.length} referensi) via ${jalur}...`, 'info')
     const hasil = await lib.runWithNexabotThrottleRetry(() => (route === 'generators-image'
-      ? lib.generateNexabotGeneratorsImage({ prompt: promptEdit, model: opts.model, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth)
-      : lib.generateNexabotImageResilient({ prompt: promptEdit, model: opts.model, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth, { onLog: (m: string) => addLog(m, 'debug') })), {
+      ? lib.generateNexabotGeneratorsImage({ prompt: promptEdit, model: modelEdit, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth)
+      : route === 'image-job'
+        ? lib.generateNexabotImageJobExperiment({ prompt: promptEdit, model: modelEdit, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth, { onLog: (m: string) => addLog(m, 'debug') })
+        : lib.generateNexabotImageResilient({ prompt: promptEdit, model: modelEdit, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth, { onLog: (m: string) => addLog(m, 'debug') })), {
       onThrottle: (waitSeconds: number) => {
         addLog(`Antrean generate ARKX Nxbot penuh — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
       },
@@ -1946,7 +1946,7 @@ export default function EditImagePage() {
           <div className="lg:col-span-2 space-y-5">
             <Section
               title={isGpt25 || provider === 'universeai' || provider === 'muller' ? '🖼️ Gambar Referensi (Opsional)' : provider === 'nexabot' || isFreebeat ? '🖼️ Gambar (Opsional)' : '🖼️ Gambar Input'}
-              sub={isGpt25 ? 'Hingga 10 gambar — acuan karakter & gaya untuk image generator premium ARKX Nxbot' : provider === 'universeai' ? 'Opsional — kosongkan untuk text-to-image, upload untuk edit dari referensi' : provider === 'muller' ? 'Sesuai model Muller: kosongkan untuk text-to-image, upload untuk edit/upscale/face swap' : provider === 'nexabot' ? 'Hingga 10 gambar — model premium ARKX Nxbot menerima referensi langsung' : isFreebeat ? 'Upload 1 gambar untuk mode edit — kosongkan untuk Text to Image' : 'Upload 1 gambar untuk diedit'}
+              sub={isGpt25 ? 'Kosongkan untuk text-to-image; upload hingga 10 gambar untuk edit dengan model yang dipilih'  : provider === 'universeai' ? 'Opsional — kosongkan untuk text-to-image, upload untuk edit dari referensi' : provider === 'muller' ? 'Sesuai model Muller: kosongkan untuk text-to-image, upload untuk edit/upscale/face swap' : provider === 'nexabot' ? 'Hingga 10 gambar — model premium ARKX Nxbot menerima referensi langsung' : isFreebeat ? 'Upload 1 gambar untuk mode edit — kosongkan untuk Text to Image' : 'Upload 1 gambar untuk diedit'}
               right={
                 <button
                   onClick={() => (isGpt25 ? refPickerRef.current : filePickerRef.current)?.click()}
@@ -2010,7 +2010,7 @@ export default function EditImagePage() {
                       )}
                     </div>
                   )}
-                  <div className="text-xs text-muted-foreground">Referensi <b>{refUrls.length}/10</b> — opsional; gambar dipadatkan dulu sebelum dikirim</div>
+                  <div className="text-xs text-muted-foreground">Referensi <b>{refUrls.length}/10</b> — ada gambar = mode edit model terpilih; kosong = text-to-image</div>
                 </div>
               ) : !imgUrl ? (
                 <button

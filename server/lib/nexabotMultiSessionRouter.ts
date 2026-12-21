@@ -41,13 +41,82 @@ export function endpointForModel(model: string, authType: string, payload?: unkn
   const isApiKey = authType === 'api_key'
   if (/^(nano_banana|gpt_image|mai_image)/i.test(m)) {
     if (isApiKey) return '/api/v1/image'
-    // Edit ber-referensi wajib lewat generator web; teks-ke-gambar lewat job.
     const p = payload as any
     const hasRefs = !!(p && ((Array.isArray(p.refs) && p.refs.length) || (Array.isArray(p.images) && p.images.length) || p.media))
-    return hasRefs ? '/api/generators/image' : '/api/v1/generate'
+    // Generator web selalu Nano Banana Pro 2.1. Hanya edit Nano yang boleh
+    // ke sana; GPT Image/MAI (termasuk GPT Image 2.5) harus tetap modelnya
+    // sendiri lewat job mode=img + referensi.
+    if (hasRefs && /^nano_banana/i.test(m)) return '/api/generators/image'
+    return '/api/v1/generate'
   }
   if (/^veo/i.test(m)) return '/api/v1/veo'
   return isApiKey ? '/api/v1/api' : '/api/v1/generate'
+}
+
+const IMAGE_SIZES = new Set(['landscape_4_3', 'landscape_16_9', 'square_hd', 'square', 'portrait_4_3', 'portrait_16_9', 'auto'])
+
+/**
+ * Normalisasi payload gambar orchestrator ke kontrak endpoint tujuan.
+ *
+ * Payload dari halaman member memakai nama internal (`refs`, `aspect`,
+ * `image_size`, `use_unlimited`) untuk semua jalur. Tanpa normalisasi ini:
+ * - session API key mengirim `refs` ke /api/v1/image (upstream membaca
+ *   `images`) sehingga gambar upload diabaikan dan hasilnya text-to-image;
+ * - session cookie GPT Image 2.5 jatuh ke generator web Nano.
+ * Fungsi ini memastikan referensi benar-benar ikut sebagai input edit dan
+ * model GPT/MAI tidak diganti diam-diam.
+ */
+export function payloadForNexabotEndpoint(model: string, payload: unknown, endpoint: string): Record<string, unknown> {
+  const p = (payload && typeof payload === 'object' ? payload : {}) as Record<string, any>
+  if (!/^(nano_banana|gpt_image|mai_image)/i.test(model)) return { ...p }
+  const rawRefs = Array.isArray(p.refs) ? p.refs
+    : Array.isArray(p.images) ? p.images
+      : Array.isArray(p.reference_images) ? p.reference_images
+        : Array.isArray(p.media) ? p.media : []
+  const refs = rawRefs.filter((r: unknown) => typeof r === 'string' && r).slice(0, 10)
+  const prompt = typeof p.prompt === 'string' ? p.prompt : ''
+  const isNano = /^nano_banana/i.test(model)
+
+  if (endpoint === '/api/v1/image') {
+    // Edit Nano dipetakan ke Pro 2.1; GPT/MAI dipertahankan apa adanya.
+    const modelEfektif = isNano && refs.length ? 'nano_banana_pro_2_1' : model
+    const body: Record<string, unknown> = { prompt, model: modelEfektif }
+    if (isNano) {
+      body.aspect = typeof p.aspect === 'string' && p.aspect ? p.aspect : 'auto'
+      if (!refs.length && ['nano_banana_2', 'nano_banana_pro'].includes(model) && typeof p.resolution === 'string' && p.resolution) {
+        body.resolution = p.resolution
+      }
+    } else {
+      body.image_size = typeof p.image_size === 'string' && IMAGE_SIZES.has(p.image_size) ? p.image_size : 'landscape_4_3'
+    }
+    if (refs.length) body.images = refs
+    return body
+  }
+
+  if (endpoint === '/api/generators/image') {
+    return {
+      prompt,
+      refs,
+      aspect: typeof p.aspect === 'string' && p.aspect ? p.aspect : 'auto',
+      use_unlimited: true,
+    }
+  }
+
+  if (endpoint === '/api/v1/generate') {
+    const aspectText = typeof p.aspect === 'string' ? p.aspect : ''
+    const sizeText = typeof p.image_size === 'string' ? p.image_size : ''
+    const aspect = typeof p.aspect === 'number' ? p.aspect
+      : /^(1:1|4:5|5:4|square|square_hd)$/.test(aspectText || sizeText) ? 1
+        : /^(9:16|3:4|2:3|1:4|1:8|portrait_4_3|portrait_16_9)$/.test(aspectText || sizeText) ? 5 : 2
+    const body: Record<string, unknown> = { mode: 'img', prompt, model, aspect }
+    if (refs.length) {
+      body.media = refs
+      body.images = refs
+    }
+    return body
+  }
+
+  return { ...p }
 }
 
 function readPoolPointer(): number {
@@ -216,10 +285,11 @@ export async function routeNextJob(): Promise<boolean> {
 
       markState(job.id, 'SUBMITTING')
       const endpoint = endpointForModel(job.model, session.authenticationType, job.payload)
+      const payloadUpstream = payloadForNexabotEndpoint(job.model, job.payload ?? {}, endpoint)
       const result = await adapter.submit({
         sessionId: session.id,
-        model: job.model,
-        payload: job.payload ?? {},
+        model: typeof payloadUpstream.model === 'string' && payloadUpstream.model ? payloadUpstream.model : job.model,
+        payload: payloadUpstream,
         chargeToken: usageId ? `usage-${usageId}` : `job-${job.id}`,
         endpoint,
       })

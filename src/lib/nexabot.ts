@@ -2806,10 +2806,11 @@ export async function deleteNexabotVoice(
 // ═══════════════════════════════════════════════════════════════
 // Image Generator premium — dokumentasi publik nexabot.id (per 16 Nov 2026)
 // + dokumen resmi POST /api/v1/image (Des 2026, dari Isabella):
-// endpoint ini ADALAH Nano Banana Pro 2.1 (model nano_banana_pro_2_1),
-// sinkron 30–60 detik, 0,5 kredit/gambar, auth API key saja.
-// Edit ber-referensi KUNCINYA Pro 2.1 — text-to-image bebas model apa saja
-// (jalur job). Referensi dikirim upstream sebagai `images` (alias `refs`).
+// endpoint sinkron ini auth API key saja. Edit ber-referensi keluarga Nano
+// dipetakan ke Nano Banana Pro 2.1, sedangkan GPT Image/MAI (termasuk GPT
+// Image 2.5 Flare/Sunburst) dipertahankan sebagai model edit yang dipilih:
+// model + `image_size` + referensi `images` (alias `refs`) dikirim apa adanya.
+// Text-to-image bebas model apa saja lewat jalur job.
 //
 // POST /api/v1/image (sinkron): menunggu sampai gambar jadi, TIDAK ada
 // job_id/poll/download terpisah — respons berisi url akhir. 0,1 kredit per
@@ -2844,6 +2845,20 @@ export type NexabotImageModel = (typeof NEXABOT_PREMIUM_IMAGE_MODELS)[number]
 /** Keluarga parameter model: nano (aspect/resolution) vs gpt/mai (image_size). */
 export function nexabotImageFamily(model: string | undefined | null): 'nano' | 'gpt-mai' {
   return model && (NANO_IMAGE_MODELS as readonly string[]).includes(model) ? 'nano' : 'gpt-mai'
+}
+
+/**
+ * Model efektif untuk edit ber-referensi.
+ *
+ * Keluarga Nano tetap memakai Nano Banana Pro 2.1 (jalur edit resmi yang
+ * sudah terbukti menjaga identitas). GPT Image/MAI TIDAK boleh diam-diam
+ * diganti Nano: GPT Image 2.5 Flare/Sunburst memang model generate + edit,
+ * jadi id yang dipilih member diteruskan ke /api/v1/image bersama referensi.
+ */
+export function nexabotImageEditEffectiveModel(model: string | undefined | null): string {
+  const dipilih = String(model || '').trim()
+  if (!dipilih || nexabotImageFamily(dipilih) === 'nano') return 'nano_banana_pro_2_1'
+  return dipilih
 }
 
 export interface NexabotImageParams {
@@ -2916,25 +2931,28 @@ export function augmentNexabotImageEditPrompt(prompt: string, refCount: number):
  *
  * - Tanpa referensi → 'legacy-job': jalur job /generate mode=img yang lama
  *   (text-to-image sudah bagus di sana, jangan diubah).
- * - Referensi + sesi cookie sendiri → 'generators-image': endpoint sinkron
- *   /api/v1/image menolak cookie upstream (401), sedangkan endpoint web
- *   /api/generators/image (dipakai halaman nexabot.id/image-generator)
- *   menerima cookie dan membawa `refs`.
+ * - Referensi Nano + sesi cookie sendiri → 'generators-image': endpoint
+ *   sinkron /api/v1/image menolak cookie upstream (401), sedangkan endpoint
+ *   web /api/generators/image menerima cookie dan membawa `refs`.
+ * - Referensi GPT Image/MAI + sesi cookie sendiri → 'image-job': generator
+ *   web selalu Nano Banana Pro 2.1, jadi memakainya akan mengganti model
+ *   pilihan member. Jalur job mode=img menerima cookie, id model GPT/MAI,
+ *   dan referensi sebagai `media` + `images`.
  * - Referensi + API key sendiri / kunci server → 'image-sync': /api/v1/image
  *   (kunci server disuntikkan relay dari pool; referensi diteruskan relay
- *   sebagai `images` sesuai dokumen resmi). Endpoint ini Nano Banana Pro
- *   2.1 — model yang dipilih dipetakan ke nano_banana_pro_2_1 di
- *   generateNexabotImageResilient. Bila /image menolak kredensial, fungsi
- *   itu beralih ke 'generators-image' sebagai fallback.
+ *   sebagai `images`). Nano dipetakan ke Pro 2.1; GPT Image/MAI dipertahankan.
  */
-export type NexabotImageEditRoute = 'image-sync' | 'generators-image' | 'legacy-job'
+export type NexabotImageEditRoute = 'image-sync' | 'generators-image' | 'image-job' | 'legacy-job'
 
 export function nexabotImageEditRoute(
   auth: { apiKey?: string | null; cookies?: string | null; master?: boolean; ticket?: number | string | null },
   refCount: number,
+  model?: string | null,
 ): NexabotImageEditRoute {
   if (refCount <= 0) return 'legacy-job'
-  if (auth.cookies && !auth.master) return 'generators-image'
+  if (auth.cookies && !auth.master) {
+    return model && nexabotImageFamily(model) === 'gpt-mai' ? 'image-job' : 'generators-image'
+  }
   return 'image-sync'
 }
 
@@ -3258,7 +3276,9 @@ export async function generateNexabotGeneratorsImage(
   return {
     ok: true,
     url: String(url),
-    model: params.model || 'nano_banana_2',
+    // Endpoint web ini tidak menerima pilihan model: edit ber-referensi
+    // selalu dilayani Nano Banana Pro 2.1, jadi hasil dicatat apa adanya.
+    model: 'nano_banana_pro_2_1',
     creditCost: data.credit_cost,
     creditBalance: data.credit_balance,
     viaGeneratorsImage: true,
@@ -3282,8 +3302,10 @@ export async function generateNexabotGeneratorsImage(
  * atau mengabaikannya — hasilnya HARUS diperiksa manusia (apakah wajah di
  * foto referensi dipertahankan). Kalau hasilnya karakter berbeda, berarti
  * jalur job memang tidak bisa edit ber-referensi dan eksperimen ini gagal.
- * Submit TANPA model (contoh curl dokumen mode img tidak mengirim model;
- * upstream default omni_flash). Tiket yang sama dipakai ulang: percobaan
+ * Submit model GPT Image/MAI yang dipilih (mis. GPT Image 2.5) supaya edit
+ * tidak jatuh ke model lain; keluarga Nano tetap tanpa model (upstream
+ * default omni_flash, sama seperti perilaku lama). Tiket yang sama dipakai
+ * ulang: percobaan
  * /image yang 524 tidak menghanguskan tiket (5xx tidak consume/release di
  * relay), jadi klaim ulang di rute 'submit' sah — tapi tagihan job
  * (~0,15–0,3 kr bila upstream menagih) BISA nambah di atas apa pun yang
@@ -3300,10 +3322,12 @@ export async function generateNexabotImageJobExperiment(
 ): Promise<NexabotImageResult> {
   const onLog = opts.onLog
   const referensi = (params.references || []).slice(0, 10)
+  const modelJob = params.model && nexabotImageFamily(params.model) === 'gpt-mai' ? params.model : undefined
   const submitted = await submitNexabot({
     mode: 'img',
     prompt: params.prompt,
     aspect: nexabotAspectToGptImage(params.aspect, params.imageSize),
+    ...(modelJob ? { model: modelJob } : {}),
     ...(referensi.length ? { media: referensi, images: referensi } : {}),
   }, authOverride)
   if (!submitted.ok || !submitted.jobId) {
@@ -3321,7 +3345,7 @@ export async function generateNexabotImageJobExperiment(
   return {
     ok: true,
     url: dl.url,
-    model: submitted.model || 'omni_flash',
+    model: submitted.model || modelJob || 'omni_flash',
     creditCost: submitted.creditCost,
     creditBalance: submitted.creditBalance,
     viaJobExperiment: true,
@@ -3330,9 +3354,12 @@ export async function generateNexabotImageJobExperiment(
 
 /**
  * generateNexabotImage + fallback otomatis:
- * - mesin sinkron mati / kredensial ditolak → endpoint web /api/generators/image
- *   (seperti sebelumnya);
- * - timeout upstream (HTTP 524) → jalur job async EKSPERIMEN dengan `images`
+ * - Nano: mesin sinkron mati / kredensial ditolak → endpoint web
+ *   /api/generators/image (sama-sama Nano Banana Pro 2.1);
+ * - GPT Image/MAI: mesin sinkron mati / kredensial ditolak → jalur job
+ *   mode=img dengan model yang sama + referensi, BUKAN generator web yang
+ *   akan mengganti model menjadi Nano;
+ * - timeout upstream (HTTP 524) → jalur job async dengan `images`
  *   (generateNexabotImageJobExperiment) — generator web sama-sama sinkron
  *   dan sama-sama 524, jadi bukan fallback yang masuk akal di sini.
  * Throttle & sesi app diteruskan apa adanya supaya pemanggil
@@ -3344,11 +3371,10 @@ export async function generateNexabotImageResilient(
   opts: NexabotImageResilientOptions = {},
 ): Promise<NexabotImageResult> {
   const onLog = opts.onLog
-  // Dokumen resmi ARKX Nxbot (Des 2026): POST /api/v1/image ADALAH Nano Banana
-  // Pro 2.1 — edit ber-referensi kuncinya model ini. Model yang dipilih di
-  // halaman Edit Image dipetakan ke sini supaya edit tidak 400 bila upstream
-  // memvalidasi model; jalur generator web juga selalu Pro 2.1.
-  const paramsEfektif = { ...params, model: 'nano_banana_pro_2_1' }
+  // Nano dipetakan ke Pro 2.1; GPT Image/MAI (termasuk GPT Image 2.5)
+  // dipertahankan supaya upload gambar benar-benar diedit model pilihan.
+  const modelEfektif = nexabotImageEditEffectiveModel(params.model)
+  const paramsEfektif = { ...params, model: modelEfektif }
   try {
     return await generateNexabotImage(paramsEfektif, authOverride)
   } catch (err: any) {
@@ -3365,11 +3391,16 @@ export async function generateNexabotImageResilient(
     const kredensialDitolak = isNexabotCredentialRejection(err?.message)
     if (!mesinMati && !kredensialDitolak) throw err
 
-    // Tiket/deduksi yang sama dipakai ulang secara sah di jalur fallback
-    // (authOverride yang sama diteruskan ke generateNexabotGeneratorsImage) —
+    // Tiket/deduksi yang sama dipakai ulang secara sah di jalur fallback —
     // tidak ada potongan kedua; refund saat gagal tetap jalan di pemanggil.
-    // Model yang diminta tidak dipakai di jalur web (selalu Nano Banana
-    // Pro 2.1) — ditulis jujur di log supaya tidak dikira model tetap.
+    if (nexabotImageFamily(modelEfektif) === 'gpt-mai') {
+      onLog?.(mesinMati
+        ? `⚠️ Mesin /api/v1/image mati (${String(err?.message || '').slice(0, 90)}) — beralih ke jalur job edit ${modelEfektif}...`
+        : `⚠️ /api/v1/image menolak kredensial (${String(err?.message || '').slice(0, 90)}) — beralih ke jalur job edit ${modelEfektif}...`)
+      const hasil = await generateNexabotImageJobExperiment(paramsEfektif, authOverride, opts)
+      return { ...hasil, viaJobFallback: true }
+    }
+
     onLog?.(mesinMati
       ? `⚠️ Mesin /api/v1/image mati (${String(err?.message || '').slice(0, 90)}) — beralih ke generator web (Nano Banana Pro 2.1)...`
       : `⚠️ /api/v1/image menolak kredensial (${String(err?.message || '').slice(0, 90)}) — beralih ke generator web (Nano Banana Pro 2.1)...`)
@@ -3402,7 +3433,7 @@ export async function generateNexabotReferenceImage(
 ): Promise<NexabotImageResult> {
   const aspect = params.aspect === 1 ? '1:1' : params.aspect === 5 ? '9:16' : '16:9'
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
-  const route = nexabotImageEditRoute(auth, params.references.length)
+  const route = nexabotImageEditRoute(auth, params.references.length, 'nano_banana_pro_2_1')
   const imageParams: NexabotImageParams = {
     prompt: params.prompt,
     model: 'nano_banana_pro_2_1',

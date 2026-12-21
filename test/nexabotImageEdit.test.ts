@@ -27,6 +27,7 @@ import {
   generateNexabotReferenceImage,
   isNexabotCredentialRejection,
   isNexabotUpstreamTimeout,
+  nexabotImageEditEffectiveModel,
   nexabotImageEditRoute,
   NexabotAppSessionError,
   NexabotThrottleError,
@@ -94,6 +95,10 @@ test('routing edit: cookie → generator web, API key/master → /image sinkron,
   assert.equal(nexabotImageEditRoute({ apiKey: 'nxb_kunci' }, 0), 'legacy-job')
   assert.equal(nexabotImageEditRoute({ cookies: 'session=abc' }, 0), 'legacy-job')
   assert.equal(nexabotImageEditRoute({ master: true, ticket: 42 }, 0), 'legacy-job')
+  assert.equal(nexabotImageEditRoute({ cookies: 'session=abc' }, 1, 'gpt_image_2_5_flare'), 'image-job', 'GPT Image 2.5 cookie tidak boleh jatuh ke generator web Nano')
+  assert.equal(nexabotImageEditRoute({ cookies: 'session=abc' }, 1, 'nano_banana_2'), 'generators-image')
+  assert.equal(nexabotImageEditEffectiveModel('gpt_image_2_5_sunburst'), 'gpt_image_2_5_sunburst')
+  assert.equal(nexabotImageEditEffectiveModel('nano_banana_2'), 'nano_banana_pro_2_1')
 })
 
 test('edit ber-referensi via /image sinkron dipetakan ke nano_banana_pro_2_1', async () => {
@@ -121,9 +126,9 @@ test('edit ber-referensi via /image sinkron dipetakan ke nano_banana_pro_2_1', a
   assert.equal(calls[0].body.resolution, undefined, 'Pro 2.1 tidak memakai resolution')
 })
 
-test('edit ber-referensi: model gpt/mai pun dipetakan ke Pro 2.1; aspect di luar enum dijepit ke auto', async () => {
+test('edit ber-referensi GPT Image 2.5: model dipertahankan, gambar ikut sebagai reference_images', async () => {
   langkah = [
-    { status: 200, body: { ok: true, url: 'https://cdn.nexabot.id/x.png', model: 'nano_banana_pro_2_1', credit_cost: 0.5, credit_balance: 9.9 } },
+    { status: 200, body: { ok: true, url: 'https://cdn.nexabot.id/x.png', model: 'gpt_image_2_5_sunburst', credit_cost: 0.1, credit_balance: 9.9 } },
   ]
   const hasil = await generateNexabotImageResilient({
     prompt: augmentNexabotImageEditPrompt('pakai kacamata', 1),
@@ -134,11 +139,60 @@ test('edit ber-referensi: model gpt/mai pun dipetakan ke Pro 2.1; aspect di luar
   }, 'nxb_kunci')
 
   assert.equal(hasil.ok, true)
+  assert.equal(hasil.model, 'gpt_image_2_5_sunburst')
   assert.equal(calls.length, 1)
   assert.match(calls[0].url, /\/image$/)
-  assert.equal(calls[0].body.model, 'nano_banana_pro_2_1', 'model apa pun dipetakan ke Pro 2.1')
-  assert.equal(calls[0].body.aspect, 'auto', '21:9 di luar enum dokumen Pro 2.1 → auto')
-  assert.equal(calls[0].body.image_size, undefined, 'Pro 2.1 keluarga nano, bukan image_size')
+  assert.equal(calls[0].body.model, 'gpt_image_2_5_sunburst', 'GPT Image 2.5 tidak diganti Nano Banana')
+  assert.deepEqual(calls[0].body.reference_images, [REF_1], 'gambar upload adalah input edit, bukan text-to-image')
+  assert.equal(calls[0].body.aspect, undefined, 'GPT Image memakai image_size, bukan aspect Nano')
+  assert.equal(calls[0].body.image_size, 'square')
+})
+
+test('edit GPT Image 2.5 sesi cookie: jalur job membawa model + media/images', async () => {
+  langkah = [
+    { status: 200, body: { ok: true, job_id: 'job-gpt25-edit', status: 'queued', credit_cost: 0.1, model: 'gpt_image_2_5_flare' } },
+    { status: 200, body: { ok: true, job: { status: 'done' } }, contentType: 'application/json' },
+    { status: 200, body: 'PNGDATA', contentType: 'image/png' },
+  ]
+  const { generateNexabotImageJobExperiment } = await import('../src/lib/nexabot.js')
+  const hasil = await generateNexabotImageJobExperiment({
+    prompt: augmentNexabotImageEditPrompt('ganti latar jadi pantai', 1),
+    model: 'gpt_image_2_5_flare',
+    imageSize: 'portrait_16_9',
+    references: [REF_1],
+  }, { cookies: 'session=abc' }, { poll: pollCepat })
+
+  assert.equal(hasil.ok, true)
+  assert.equal(hasil.model, 'gpt_image_2_5_flare')
+  assert.match(calls[0].url, /\/generate$/)
+  assert.equal(calls[0].body.mode, 'img')
+  assert.equal(calls[0].body.model, 'gpt_image_2_5_flare')
+  assert.deepEqual(calls[0].body.media, [REF_1])
+  assert.deepEqual(calls[0].body.images, [REF_1])
+  assert.equal(calls[0].body.aspect, 5)
+})
+
+test('fallback GPT Image 2.5 saat /image mati: tetap job model sama, bukan generator Nano', async () => {
+  langkah = [
+    { status: 502, body: { ok: false, error: 'image engine initialization failed (401).', refunded: true } },
+    { status: 200, body: { ok: true, job_id: 'job-gpt25-fallback', status: 'queued', credit_cost: 0.1, model: 'gpt_image_2_5_flare' } },
+    { status: 200, body: { ok: true, job: { status: 'done' } }, contentType: 'application/json' },
+    { status: 200, body: 'PNGDATA', contentType: 'image/png' },
+  ]
+  const hasil = await generateNexabotImageResilient({
+    prompt: augmentNexabotImageEditPrompt('pakai kacamata', 1),
+    model: 'gpt_image_2_5_flare',
+    imageSize: 'square',
+    references: [REF_1],
+  }, 'nxb_kunci', { poll: pollCepat })
+
+  assert.equal(hasil.ok, true)
+  assert.equal(hasil.model, 'gpt_image_2_5_flare')
+  assert.equal(hasil.viaGeneratorsImage, undefined)
+  assert.equal(calls.length, 4)
+  assert.match(calls[1].url, /\/submit$/)
+  assert.equal(calls[1].body.model, 'gpt_image_2_5_flare')
+  assert.deepEqual(calls[1].body.images, [REF_1])
 })
 
 test('edit ber-referensi sesi cookie via generator web membawa refs + aspect', async () => {

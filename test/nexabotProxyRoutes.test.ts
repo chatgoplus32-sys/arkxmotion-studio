@@ -437,6 +437,24 @@ test('/image: nano_banana_pro_2_1 diterima; aspect 21:9 dijepit ke auto (enum do
   assert.deepEqual(bodies[0].images, ['data:image/png;base64,AAA'])
 })
 
+test('/image: GPT Image 2.5 edit meneruskan model + image_size + images', async () => {
+  queue.push(() => jsonResponse({ ok: true, image: { url: 'https://cdn.nexabot.id/gpt25.png' }, model: 'gpt_image_2_5_flare', credit_cost: 0.1, balance: 24.25 }))
+  const res = await post('/api/public/nexabot/image', {
+    prompt: 'Ganti latar jadi pantai',
+    model: 'gpt_image_2_5_flare',
+    image_size: 'portrait_16_9',
+    reference_images: ['data:image/png;base64,AAA'],
+  }, { 'X-Api-Key': 'nxb_test' })
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.equal(calls.length, 1)
+  assert.match(calls[0], /\/api\/v1\/image$/)
+  assert.equal(bodies[0].model, 'gpt_image_2_5_flare')
+  assert.equal(bodies[0].image_size, 'portrait_16_9')
+  assert.deepEqual(bodies[0].images, ['data:image/png;base64,AAA'])
+  assert.equal(bodies[0].aspect, undefined)
+  assert.equal(bodies[0].reference_images, undefined)
+})
+
 test('/submit: images diteruskan ke upstream bersama media (eksperimen edit referensi)', async () => {
   // EKSPERIMEN Des 2026: jalur job async mode=img membawa referensi sebagai
   // `images` (+ `media`) saat /image sinkron timeout 524. Relay tidak boleh

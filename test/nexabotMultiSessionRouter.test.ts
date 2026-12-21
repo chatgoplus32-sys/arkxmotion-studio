@@ -295,3 +295,27 @@ test('release dengan token salah gagal dan tidak melepas lock', async () => {
   assert.equal(lock.releaseSessionLock('NEXABOT_SESSION_TEST', 'token-benar'), true)
   assert.equal(lock.getSessionLock('NEXABOT_SESSION_TEST'), null)
 })
+
+
+test('GPT Image 2.5 edit: endpoint + payload mempertahankan model dan referensi', async () => {
+  const payload = { prompt: 'ganti latar', refs: ['data:image/png;base64,AAA'], image_size: 'portrait_16_9', use_unlimited: true }
+  assert.equal(router.endpointForModel('gpt_image_2_5_flare', 'cookie', payload), '/api/v1/generate', 'cookie GPT tidak jatuh ke generator web Nano')
+  assert.equal(router.endpointForModel('gpt_image_2_5_flare', 'api_key', payload), '/api/v1/image')
+  assert.equal(router.endpointForModel('nano_banana_2', 'cookie', payload), '/api/generators/image')
+
+  assert.deepEqual(
+    router.payloadForNexabotEndpoint('gpt_image_2_5_flare', payload, '/api/v1/image'),
+    { prompt: 'ganti latar', model: 'gpt_image_2_5_flare', image_size: 'portrait_16_9', images: ['data:image/png;base64,AAA'] },
+    'API key: refs internal menjadi images upstream',
+  )
+  assert.deepEqual(
+    router.payloadForNexabotEndpoint('gpt_image_2_5_flare', payload, '/api/v1/generate'),
+    { mode: 'img', prompt: 'ganti latar', model: 'gpt_image_2_5_flare', aspect: 5, media: ['data:image/png;base64,AAA'], images: ['data:image/png;base64,AAA'] },
+    'cookie: job edit membawa model + gambar input',
+  )
+  assert.deepEqual(
+    router.payloadForNexabotEndpoint('nano_banana_2', { prompt: 'x', refs: ['r'], aspect: '9:16' }, '/api/v1/image'),
+    { prompt: 'x', model: 'nano_banana_pro_2_1', aspect: '9:16', images: ['r'] },
+    'edit Nano tetap Pro 2.1',
+  )
+})
