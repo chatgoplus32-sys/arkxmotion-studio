@@ -31,6 +31,12 @@ beforeEach(() => {
         { address: '10.0.0.5', family: 4 },
       ]
     }
+    // Host sah di-stub ke IP publik tetap: test yang bergantung DNS asli
+    // gagal acak saat resolver VPS/CI sedang tidak menjawab (deploy
+    // terblokir karena "Domain tidak dapat di-resolve", bukan bug kode).
+    if (host === 'firefly-3p.ff.adobe.io' || host === 'rh-hk-images.xiaoyaoyou.com') {
+      return [{ address: '93.184.216.34', family: 4 }]
+    }
     return (originalLookup as any)(host, opts)
   }
 })
