@@ -3286,6 +3286,16 @@ router.post('/premium-web', async (req: Request, res: Response) => {
     // Penolakan Premium Credit upstream menyebut akun yang dipakai supaya
     // admin langsung tahu cookie akun mana yang saldonya bermasalah.
     tambahanPesanError: (status, text, accountId) => {
+      // Sejak 21 Des 2026 (~04:25 UTC) endpoint web premium upstream menolak
+      // semua model magnific (happywan45/seedance25flash/seedance26flash/
+      // klingmotion3) dengan validasi "model must be one of: happywan,
+      // nexavids" — terkonfirmasi langsung ke upstream (body composer web
+      // maupun format terpadu sama-sama ditolak). Terjemahkan ke pesan
+      // yang jelas untuk pengguna/member, bukan teks validasi mentah.
+      if (/model must be one of/i.test(text)) {
+        console.error(`[nexabot-local] premium-web ditolak upstream (HTTP ${status}, model=${model}): ${text.slice(0, 200)}`)
+        return `Model premium ${spec.label} sedang tidak tersedia di upstream nexabot.id (jalur premium-web berubah) — coba lagi nanti.`
+      }
       if (!/premium credit/i.test(text)) return null
       const label =
         serverAccounts().find((a) => a.id === accountId)?.label ||
