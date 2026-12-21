@@ -488,9 +488,11 @@ export default function SaldoLayananPage() {
                   : service.desc
 
             return (
-              <div
+              <Link
                 key={service.key}
-                className="flex flex-col rounded-2xl border border-border bg-background/40 p-4 transition hover:border-border/80"
+                to={service.href}
+                aria-label={`Top up ${service.label}`}
+                className="flex flex-col rounded-2xl border border-border bg-background/40 p-4 transition hover:border-primary/40 hover:bg-accent/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <div className="flex items-center gap-2.5">
                   {(() => { const V = providerVisual(service.key); const Icon = V.icon; return (
@@ -543,16 +545,15 @@ export default function SaldoLayananPage() {
                   )}
                 </div>
 
-                {!state.provider && (
-                  <Link
-                    to={service.href}
-                    className="mt-auto flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg bg-primary/10 px-2 py-2 pt-3 text-[13px] font-bold text-primary transition hover:bg-primary/15"
-                  >
-                    Top Up {service.label}
-                    <ArrowUpRight className="h-3.5 w-3.5" />
-                  </Link>
-                )}
-              </div>
+                {/* Seluruh kartu adalah Link ke halaman topup provider ini —
+                    tombol di bawah hanya penanda visual (Link bersarang tidak valid).
+                    Dulu tombol/klik disembunyikan untuk admin (state.provider),
+                    sehingga kartu provider tidak bisa diklik sama sekali. */}
+                <span className="mt-auto flex min-h-[48px] items-center justify-center gap-1.5 rounded-lg bg-primary/10 px-2 py-2 pt-3 text-[13px] font-bold text-primary">
+                  Top Up {service.label}
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </span>
+              </Link>
             )
           })}
         </div>
