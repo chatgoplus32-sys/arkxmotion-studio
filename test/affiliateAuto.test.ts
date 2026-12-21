@@ -49,6 +49,11 @@ test('URL gambar/karakter wajib https', () => {
 test('result_url selesai hanya dari sumber yang diizinkan', () => {
   assert.equal(resultUrlValid('https://bucket.abc123.r2.dev/video.mp4'), true)
   assert.equal(resultUrlValid('/api/public/r2-file/abc.mp4'), true)
+  // Bentuk worker bulk saat ini: objek R2 lewat proxy aplikasi
+  // (mediaStorage.r2ObjectUrl) — absolut di host aplikasi dan relatif.
+  assert.equal(resultUrlValid('https://arkxmotion-studio.win/api/public/r2-object/affiliate-auto/x.mp4'), true)
+  assert.equal(resultUrlValid('/api/public/r2-object/affiliate-auto/x.mp4'), true)
+  assert.equal(resultUrlValid('https://evil.com/api/public/r2-object/x.mp4'), false)
   // URL blob: DITOLAK — hanya hidup di tab browser yang mengunduhnya;
   // varian tidak boleh ditandai done dengan URL yang hilang saat refresh.
   assert.equal(resultUrlValid('blob:https://arkxmotion-studio.win/abc'), false)

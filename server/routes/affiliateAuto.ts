@@ -593,7 +593,7 @@ const APP_HOSTS = new Set(
 )
 export function resultUrlValid(url: string): boolean {
   if (!url) return false
-  if (url.startsWith('/api/public/r2-file/')) return true
+  if (url.startsWith('/api/public/r2-file/') || url.startsWith('/api/public/r2-object/')) return true
   try {
     const u = new URL(url)
     if (u.protocol !== 'https:') return false
@@ -601,7 +601,12 @@ export function resultUrlValid(url: string): boolean {
     // URL absolut milik aplikasi sendiri (bentuk yang dikembalikan endpoint
     // simpan relay: https://<host-aplikasi>/api/public/r2-file/<key>) — dulu
     // ditolak padahal file-nya sudah tersimpan permanen di server.
-    if (u.pathname.startsWith('/api/public/r2-file/') && (APP_HOSTS.has(host) || host.endsWith('.arkxmotion-studio.win'))) return true
+    // Jalur /api/public/r2-object/ adalah wajah yang sama untuk objek R2
+    // tanpa URL publik (mediaStorage.r2ObjectUrl) — worker bulk menulis
+    // bentuk ini, jadi validator WAJIB mengakuinya (bug 21 Des 2026: semua
+    // varian run terakhir gagal "URL hasil tidak valid" padahal video
+    // sudah tersimpan di R2).
+    if ((u.pathname.startsWith('/api/public/r2-file/') || u.pathname.startsWith('/api/public/r2-object/')) && (APP_HOSTS.has(host) || host.endsWith('.arkxmotion-studio.win'))) return true
     if (host.endsWith('.r2.dev')) return true
     if (R2_PUBLIC_HOST && host === R2_PUBLIC_HOST) return true
     return false
