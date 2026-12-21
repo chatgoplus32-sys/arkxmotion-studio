@@ -120,7 +120,7 @@ export function isNexavidsModelName(model: string | null | undefined): boolean {
  */
 export function isPremiumWebModelName(model: string | null | undefined): boolean {
   const nama = String(model || '').toLowerCase()
-  return nama.startsWith('happywan45_') || nama.startsWith('seedance25flash_') || nama.startsWith('klingmotion3_')
+  return nama.startsWith('happywan45_') || nama.startsWith('seedance25flash_') || nama.startsWith('seedance26flash_') || nama.startsWith('klingmotion3_')
 }
 
 /** Cermin shared/pricing.ts: semua model berbayar Premium Credit. */
@@ -136,7 +136,7 @@ export function premiumUnitsForModel(model: string | null | undefined): number {
   const nama = String(model || '').toLowerCase()
   if (nama === 'happywan_15s') return 6
   if (nama.startsWith('happywan45_')) return 10
-  if (nama.startsWith('seedance25flash_')) return 8
+  if (nama.startsWith('seedance25flash_') || nama.startsWith('seedance26flash_')) return 8
   if (nama.startsWith('klingmotion3_')) return 6
   return 2
 }

@@ -25,6 +25,7 @@ import { PROVIDER_MODELS, QUALITY_OPTIONS } from '../src/pages/image-to-video/co
 const MODEL_TAGIH = [
   'happywan45_t2v', 'happywan45_i2v', 'happywan45_r2v',
   'seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v',
+  'seedance26flash_t2v', 'seedance26flash_i2v', 'seedance26flash_r2v',
   'klingmotion3_motion',
 ]
 
@@ -35,11 +36,13 @@ test('model jalur web dikenali premium: tarif member per model / unit kredit per
   const tarifMember: Record<string, number> = {
     'happywan45_t2v': 2500, 'happywan45_i2v': 2500, 'happywan45_r2v': 2500,
     'seedance25flash_t2v': 2000, 'seedance25flash_i2v': 2000, 'seedance25flash_r2v': 2000,
+    'seedance26flash_t2v': 2000, 'seedance26flash_i2v': 2000, 'seedance26flash_r2v': 2000,
     'klingmotion3_motion': 1500,
   }
   const unitMember: Record<string, number> = {
     'happywan45_t2v': 10, 'happywan45_i2v': 10, 'happywan45_r2v': 10,
     'seedance25flash_t2v': 8, 'seedance25flash_i2v': 8, 'seedance25flash_r2v': 8,
+    'seedance26flash_t2v': 8, 'seedance26flash_i2v': 8, 'seedance26flash_r2v': 8,
     'klingmotion3_motion': 6,
   }
   for (const model of MODEL_TAGIH) {
@@ -59,7 +62,7 @@ test('model jalur web dikenali premium: tarif member per model / unit kredit per
 })
 
 test('seedance25flash aktif dikecualikan, seedance lama tetap terhapus', () => {
-  for (const model of ['seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v', 'nb:seedance25flash_r2v']) {
+  for (const model of ['seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v', 'nb:seedance25flash_r2v', 'seedance26flash_t2v', 'seedance26flash_i2v', 'seedance26flash_r2v', 'nb:seedance26flash_r2v']) {
     assert.equal(isRemovedNexabotModelName(model), false, model)
   }
   for (const model of ['seedance', 'seedance-2.5', 'seedance25', 'seedance25_30s', 'nexadance', 'nb:seedance']) {
@@ -88,6 +91,8 @@ test('aturan media: i2v 1-2 gambar, r2v total terbatas, motion tepat 1+1', () =>
   assert.match(String(nbValidateMedia('happywan45_r2v', 21, 0)), /0-20/)
   assert.equal(nbValidateMedia('seedance25flash_r2v', 9, 1), null)
   assert.match(String(nbValidateMedia('seedance25flash_r2v', 11, 0)), /0-10/)
+  assert.equal(nbValidateMedia('seedance26flash_i2v', 1, 0), null)
+  assert.match(String(nbValidateMedia('seedance26flash_r2v', 11, 0)), /0-10/)
   assert.equal(nbValidateMedia('klingmotion3_motion', 1, 1), null)
   assert.match(String(nbValidateMedia('klingmotion3_motion', 1, 0)), /video/)
   assert.match(String(nbValidateMedia('klingmotion3_motion', 2, 1)), /tepat 1 gambar/)
@@ -106,6 +111,7 @@ test('katalog UI: entri per mode + opsi kualitas sesuai tarif member', () => {
   }
   assert.equal(byApi.get('happywan45_t2v')?.upstreamModel, 'happywan45')
   assert.equal(byApi.get('seedance25flash_r2v')?.upstreamModel, 'seedance25flash')
+  assert.equal(byApi.get('seedance26flash_r2v')?.upstreamModel, 'seedance26flash')
   assert.equal(byApi.get('klingmotion3_motion')?.upstreamModel, 'klingmotion3')
   const kling = QUALITY_OPTIONS.nexabot[byApi.get('klingmotion3_motion')!.value]
   assert.deepEqual(kling.map((q) => q.resolution), ['720p', '1080p'])

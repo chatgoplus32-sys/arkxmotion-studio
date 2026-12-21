@@ -29,6 +29,18 @@ test('seedance25flash t2v: media array kosong, ratio 1, resolution angka 720, ta
   assert.equal('aspect' in body, false)
 })
 
+test('seedance26flash i2v: aspect_ratio ikut seperti 2.5 Flash, resolution angka 720, tanpa duration', () => {
+  const body = premiumWebUpstreamBody({
+    model: 'seedance26flash', mode: 'i2v', prompt: 'Storyboard produk',
+    media: ['data:image/png;base64,AAA'], aspectRatio: '9:16',
+  })
+  assert.equal(body.model, 'seedance26flash')
+  assert.equal(body.aspect_ratio, '9:16')
+  assert.equal(body.ratio, 1)
+  assert.equal(body.resolution, 720)
+  assert.equal('duration' in body, false)
+})
+
 test('happywan45 r2v: media diteruskan apa adanya, aspect_ratio ikut, resolution tetap 720', () => {
   const media = ['data:video/mp4;base64,AAA', 'data:image/png;base64,BBB']
   const body = premiumWebUpstreamBody({

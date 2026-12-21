@@ -2960,6 +2960,12 @@ const PREMIUM_WEB_MODELS: Record<string, PremiumWebSpec> = {
     aspects: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
     r2vTotalMaks: 10, r2vGambarMaks: 10, r2vVideoMaks: 5,
   },
+  seedance26flash: {
+    label: 'Seedance 2.6 25s 720p', modes: ['t2v', 'i2v', 'r2v'], promptMaks: 30000,
+    durasi: 25, resolusiTetap: '720p',
+    aspects: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
+    r2vTotalMaks: 10, r2vGambarMaks: 10, r2vVideoMaks: 5,
+  },
   klingmotion3: {
     label: 'Kling Motion Control 3.0', modes: ['motion'], promptMaks: 2500,
     aspects: [],
@@ -3161,7 +3167,7 @@ router.post('/premium-web', async (req: Request, res: Response) => {
   const model = String(body.model || '').trim().toLowerCase()
   const spec = PREMIUM_WEB_MODELS[model]
   if (!spec) {
-    return res.status(400).json({ ok: false, error: 'Model premium jalur web harus happywan45, seedance25flash, atau klingmotion3.' })
+    return res.status(400).json({ ok: false, error: 'Model premium jalur web harus happywan45, seedance25flash, seedance26flash, atau klingmotion3.' })
   }
   const mode = String(body.mode || '').trim().toLowerCase() || (model === 'klingmotion3' ? 'motion' : 't2v')
   if (!spec.modes.includes(mode)) {

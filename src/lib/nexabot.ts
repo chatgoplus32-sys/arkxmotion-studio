@@ -1256,7 +1256,7 @@ export async function submitNexabotHappywan(
 // /api/premium/generate dengan SESI COOKIE (akun server/member) — API key
 // tidak diterima. Billing member 1,5 Premium Credit = Rp1.500.
 
-export type NexabotPremiumWebModel = 'happywan45' | 'seedance25flash' | 'klingmotion3'
+export type NexabotPremiumWebModel = 'happywan45' | 'seedance25flash' | 'seedance26flash' | 'klingmotion3'
 export type NexabotPremiumWebMode = 't2v' | 'i2v' | 'r2v' | 'motion'
 
 export interface NexabotPremiumWebParams {
@@ -1276,12 +1276,14 @@ export interface NexabotPremiumWebParams {
 const PREMIUM_WEB_PROMPT_MAKS: Record<NexabotPremiumWebModel, number> = {
   happywan45: 20000,
   seedance25flash: 30000,
+  seedance26flash: 30000,
   klingmotion3: 2500,
 }
 
 const PREMIUM_WEB_LABEL: Record<NexabotPremiumWebModel, string> = {
   happywan45: 'HappyWan 45s 480p',
   seedance25flash: 'Seedance 2.5 Flash 30s 480p',
+  seedance26flash: 'Seedance 2.6 25s 720p',
   klingmotion3: 'Kling Motion Control 3.0',
 }
 

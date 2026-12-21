@@ -195,7 +195,7 @@ export function isRemovedNexabotModelName(model: string | null | undefined): boo
   // Seedance 2.5 Flash jalur web Premium Generator adalah model AKTIF
   // (seedance25flash_<mode>) — pengecualian sempit ini tidak membuka model
   // seedance lama yang memang sudah dihapus upstream.
-  if (/^seedance25flash(_|$)/.test(inti)) return false
+  if (/^seedance(25|26)flash(_|$)/.test(inti)) return false
   return /nexadance|seedance/i.test(mentah)
 }
 
@@ -279,6 +279,11 @@ export const NEXABOT_MODEL_PRICES: Record<string, number> = {
   seedance25flash_t2v: 2000,
   seedance25flash_i2v: 2000,
   seedance25flash_r2v: 2000,
+  // Seedance 2.6 (docs + /options live nexabot.id, 21 Des 2026): 25s 720p,
+  // 1,5 Premium Credit upstream — tarif member mengikuti 2.5 Flash (Rp2.000).
+  seedance26flash_t2v: 2000,
+  seedance26flash_i2v: 2000,
+  seedance26flash_r2v: 2000,
   klingmotion3_motion: 1500,
 }
 
@@ -296,7 +301,7 @@ export function premiumUnitsForModel(model: string | null | undefined): number {
   const nama = String(model || '').toLowerCase()
   if (nama === 'happywan_15s') return 6
   if (nama.startsWith('happywan45_')) return 10
-  if (nama.startsWith('seedance25flash_')) return 8
+  if (nama.startsWith('seedance25flash_') || nama.startsWith('seedance26flash_')) return 8
   if (nama.startsWith('klingmotion3_')) return 6
   return 2
 }
@@ -339,7 +344,7 @@ export function isHappywanModelName(model: string | null | undefined): boolean {
  */
 export function isPremiumWebModelName(model: string | null | undefined): boolean {
   const nama = String(model || '').toLowerCase()
-  return nama.startsWith('happywan45_') || nama.startsWith('seedance25flash_') || nama.startsWith('klingmotion3_')
+  return nama.startsWith('happywan45_') || nama.startsWith('seedance25flash_') || nama.startsWith('seedance26flash_') || nama.startsWith('klingmotion3_')
 }
 
 /** Model yang dibayar dengan Premium Credit (bukan kredit reguler/paket). */

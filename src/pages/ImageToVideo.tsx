@@ -640,9 +640,9 @@ export default function ImageToVideoPage() {
   const SD26_MAX_IMAGES = 5
   const isNbT2V = isNb && nbApiModel === 't2v'
   const isNbSFV = isNb && nbApiModel === 'sfv'
-  const isNbI2V = isNb && (nbApiModel === 'i2v' || nbApiModel === 'veo_i2v' || nbApiModel === 'nexavids_i2v' || nbApiModel === 'happywan45_i2v' || nbApiModel === 'seedance25flash_i2v')
+  const isNbI2V = isNb && (nbApiModel === 'i2v' || nbApiModel === 'veo_i2v' || nbApiModel === 'nexavids_i2v' || nbApiModel === 'happywan45_i2v' || nbApiModel === 'seedance25flash_i2v' || nbApiModel === 'seedance26flash_i2v')
   const isNbVeo = isNb && (nbApiModel === 'veo_t2v' || nbApiModel === 'veo_i2v')
-  const isNbR2V = isNb && (nbApiModel === 'r2v' || nbApiModel === 'nexavids_r2v' || nbApiModel === 'happywan45_r2v' || nbApiModel === 'seedance25flash_r2v')
+  const isNbR2V = isNb && (nbApiModel === 'r2v' || nbApiModel === 'nexavids_r2v' || nbApiModel === 'happywan45_r2v' || nbApiModel === 'seedance25flash_r2v' || nbApiModel === 'seedance26flash_r2v')
   const isNbOmniFlash = isNb && nbApiModel === 'r2v'
   // Model premium jalur web Premium Generator (sesi cookie, 1,5 Premium
   // Credit): HappyWan 45s / Seedance 2.5 Flash / Kling Motion Control 3.0.
@@ -1504,7 +1504,7 @@ export default function ImageToVideoPage() {
       if (nbMediaErr) return nbMediaErr
       // r2v jalur web: minimal 1 media + batas lampiran total (struct aturan
       // media tidak bisa menyatakan "total", relay menegakkan hal yang sama).
-      if (nbMode === 'happywan45_r2v' || nbMode === 'seedance25flash_r2v') {
+      if (nbMode === 'happywan45_r2v' || nbMode === 'seedance25flash_r2v' || nbMode === 'seedance26flash_r2v') {
         const totalMaks = nbMode === 'happywan45_r2v' ? 20 : 10
         const total = nbImages.length + (nbVideo ? 1 : 0)
         if (total < 1) return 'Reference to Video butuh minimal 1 media referensi (gambar/video) — upload dulu di panel input.'
@@ -3223,7 +3223,7 @@ export default function ImageToVideoPage() {
             // Model premium jalur web: apiModel <model>_<mode>, upstreamModel
             // adalah id model web-nya (happywan45/seedance25flash/klingmotion3).
             const isPremiumWebModel = isPremiumWebModelName(apiModel as string)
-            const premiumWebUpstream = (currentModel?.upstreamModel || '') as 'happywan45' | 'seedance25flash' | 'klingmotion3'
+            const premiumWebUpstream = (currentModel?.upstreamModel || '') as 'happywan45' | 'seedance25flash' | 'seedance26flash' | 'klingmotion3'
             const premiumWebMode = isPremiumWebModel
               ? (apiModel as string).slice(premiumWebUpstream.length + 1)
               : apiModel
@@ -4362,7 +4362,7 @@ export default function ImageToVideoPage() {
               )}
             </div>
             <div className="mt-2 text-[11px] text-muted-foreground">
-              💎 Premium Credit: <b className="text-foreground">{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (NexaVids 2.0 & HappyWAN 0,5–0,75/generate · HappyWan 45s, Seedance 2.5 Flash & Kling Motion Control 3.0 1,5/generate)
+              💎 Premium Credit: <b className="text-foreground">{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (NexaVids 2.0 & HappyWAN 0,5–0,75/generate · HappyWan 45s, Seedance 2.5 Flash, Seedance 2.6 & Kling Motion Control 3.0 1,5/generate)
             </div>
             {user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK) && (
               <div className="mt-2 text-[11px]">

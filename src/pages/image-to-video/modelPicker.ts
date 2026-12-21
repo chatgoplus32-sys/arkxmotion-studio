@@ -125,7 +125,7 @@ export function presentModel(model: PickerModel): ModelPresentation {
   // value `nb:` supaya HappyWAN provider lain (token/Rupiah) tidak ikut.
   const apiLower = String(model.apiModel || '').toLowerCase()
   const isNbPremiumCredit = model.value.startsWith('nb:')
-    && (apiLower.startsWith('nexavids') || apiLower.startsWith('happywan') || apiLower.startsWith('seedance25flash') || apiLower.startsWith('klingmotion3'))
+    && (apiLower.startsWith('nexavids') || apiLower.startsWith('happywan') || apiLower.startsWith('seedance25flash') || apiLower.startsWith('seedance26flash') || apiLower.startsWith('klingmotion3'))
   const premium = /premium/i.test(model.label) || isNbPremiumCredit
   if (isNbPremiumCredit && name && !/premium/i.test(name)) name = `${name} Premium`
   return {

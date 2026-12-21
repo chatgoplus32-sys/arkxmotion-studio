@@ -41,7 +41,7 @@ export interface PremiumWebBodyInput {
   resolution?: string
 }
 
-const MODEL_DENGAN_ASPECT_RATIO = new Set(['happywan45', 'seedance25flash'])
+const MODEL_DENGAN_ASPECT_RATIO = new Set(['happywan45', 'seedance25flash', 'seedance26flash'])
 const ASPECT_PORTRAIT = new Set(['9:16', '3:4'])
 
 export function premiumWebUpstreamBody(input: PremiumWebBodyInput): Record<string, unknown> {
