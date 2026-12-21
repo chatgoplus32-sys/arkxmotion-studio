@@ -209,6 +209,33 @@ test('poll: progres berubah terus (mis. persen naik) me-reset deteksi macet samp
   assert.equal(job.status, 'done')
 })
 
+test('poll: siklus teks submit upstream (Trying↔Submitting↔Waking) terdeteksi macet', async () => {
+  // Kasus nyata 21 Des 2026 (NexaVids): teks berganti terus antar-tahap
+  // pengiriman tanpa pernah masuk render selama 41 menit. Deteksi lama
+  // (kunci teks persis) tidak menangkap ini karena teks selalu berubah.
+  const texts = ['Trying to submit...', 'Submitting to NexaVids...', 'Waking account VM...', 'Server busy — auto retrying...', 'Trying to submit (retry 2)...']
+  for (let i = 0; i < 200; i++) {
+    const t = texts[i % texts.length]!
+    queue.push(() => jsonResponse({ ok: true, job: { id: 'job-loop', status: 'processing', stage: 'submitting', progress: t, mode: 'i2v' } }))
+  }
+
+  await assert.rejects(
+    () => pollNexabotJob('job-loop', AUTH, undefined, { ...FAST, stuckMs: 40 }),
+    /macet di tahap/,
+  )
+  assert.ok(calls.length < 200, 'harus berhenti jauh sebelum antrean respons habis')
+})
+
+test('poll: batas waktu total juga ditegakkan pada respons sukses (200 processing)', async () => {
+  always(() => jsonResponse({ ok: true, job: { id: 'job-1', status: 'processing', stage: 'processing', progress: 'Processing model… 10%', mode: 'sfv' } }))
+
+  await assert.rejects(
+    () => pollNexabotJob('job-1', AUTH, undefined, { ...FAST, maxTotalMs: 0 }),
+    /polling timeout/,
+  )
+  assert.equal(calls.length, 1)
+})
+
 test('poll: batas waktu total dihormati', async () => {
   always(() => jsonResponse({ ok: false, error: 'timeout' }, 504))
 

@@ -1733,17 +1733,27 @@ export async function pollNexabotJob(
       return job
     }
 
-    // Macet = status+tahap+progres identik terus-menerus. Progres "81%"
-    // yang berubah me-reset timer; teks tahap statis ("Submitting to
-    // model…") yang tidak berubah selama stuckMs dianggap berhenti.
-    const progressKey = `${status}|${String((job as any).stage || '')}|${lastProgress}`
-    if (progressKey !== stuckKey) {
-      stuckKey = progressKey
+    // Macet = tidak pernah keluar dari kelompok tahap pengiriman
+    // (preparing/uploading/submitting/"trying to submit"/"waking
+    // account"/"server busy") selama stuckMs. Teks-teks itu satu kelompok:
+    // upstream yang berputar di antaranya (kasus nyata 21 Des 2026:
+    // NexaVids 41 menit tanpa masuk render) tidak me-reset timer, tapi
+    // progres render yang berubah ("Processing model… 81%") selalu
+    // me-reset — jadi job sah yang sedang me-render tidak kena.
+    const loopText = `${String((job as any).stage || '')} ${lastProgress}`.toLowerCase()
+    const inSubmitLoop = /trying to submit|submitting|waking account|server busy|auto retrying|preparing|uploading|waiting/.test(loopText)
+    if (inSubmitLoop) {
+      if (stuckKey !== 'submit-loop') {
+        stuckKey = 'submit-loop'
+        stuckSince = Date.now()
+      } else if (Date.now() - stuckSince >= stuckMs) {
+        throw Object.assign(new Error(
+          `ARKX Nxbot job macet di tahap "${lastProgress || String((job as any).stage || status)}" selama ${Math.round((Date.now() - stuckSince) / 1000)}s tanpa masuk ke render (job ${jobId.slice(0, 8)}…) — upstream kemungkinan bermasalah. Kredit direfund otomatis bila job gagal di upstream; coba lagi nanti.`,
+        ), { name: 'NexabotJobFailed' })
+      }
+    } else {
+      stuckKey = ''
       stuckSince = Date.now()
-    } else if (Date.now() - stuckSince >= stuckMs) {
-      throw Object.assign(new Error(
-        `ARKX Nxbot job macet di tahap "${lastProgress || String((job as any).stage || status)}" selama ${Math.round((Date.now() - stuckSince) / 1000)}s tanpa kemajuan (job ${jobId.slice(0, 8)}…) — upstream kemungkinan bermasalah. Kredit direfund otomatis bila job gagal di upstream; coba lagi nanti.`,
-      ), { name: 'NexabotJobFailed' })
     }
     if (Date.now() - startedAt > maxTotalMs) {
       throw new Error(`ARKX Nxbot polling timeout (${Math.round((Date.now() - startedAt) / 1000)}s) — cek status job ${jobId} di nexabot.id.`)
