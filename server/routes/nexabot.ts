@@ -1968,6 +1968,39 @@ router.post('/image', async (req: Request, res: Response) => {
     const isHttps = /^https:\/\/\S+$/i.test(ref) && ref.length <= 4096
     if (isDataUri || isHttps) refs.push(ref)
   }
+  // Upstream /api/v1/image MENOLAK referensi URL https — live 21 Des 2026:
+  // "Reference must be a PNG, JPG or WEBP image (data URI)." Klien GPT
+  // mengirim URL CDN (upload dulu supaya payload kecil), jadi relay yang
+  // mengunduhnya di server lalu meneruskan data URI. Gagal unduh/format =
+  // 400 jelas di relay, bukan error mentah dari upstream.
+  for (let i = 0; i < refs.length; i++) {
+    const ref = refs[i]!
+    if (ref.startsWith('data:')) continue
+    let host = ''
+    try { host = new URL(ref).hostname.toLowerCase() } catch { host = '' }
+    if (!host || /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[::1\]|::1)$/i.test(host)) {
+      return res.status(400).json({ ok: false, error: 'Referensi gambar tidak valid (URL host lokal tidak diizinkan).' })
+    }
+    try {
+      const r = await fetch(ref, { signal: AbortSignal.timeout(20_000), redirect: 'follow' })
+      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      const buf = Buffer.from(await r.arrayBuffer())
+      if (buf.length === 0 || buf.length > 12_000_000) throw new Error('ukuran tidak valid')
+      const sniffed = buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47
+        ? 'image/png'
+        : buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff
+          ? 'image/jpeg'
+          : buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP'
+            ? 'image/webp'
+            : ''
+      const ct = (r.headers.get('content-type') || '').split(';')[0]!.trim().toLowerCase()
+      const mime = sniffed || (['image/png', 'image/jpeg', 'image/webp'].includes(ct) ? ct : '')
+      if (!mime) throw new Error('format bukan PNG/JPG/WEBP')
+      refs[i] = `data:${mime};base64,${buf.toString('base64')}`
+    } catch (e) {
+      return res.status(400).json({ ok: false, error: `Referensi gambar gagal dimuat dari URL-nya (${e instanceof Error ? e.message : 'gagal'}) — unggah ulang gambarnya lalu coba lagi.` })
+    }
+  }
   if (refs.length) {
     // Semua alias dikirim: live GPT Image 2.5 pernah mengabaikan referensi
     // bila hanya satu nama field yang dipakai (hasil text-to-image).

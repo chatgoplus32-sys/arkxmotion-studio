@@ -459,6 +459,40 @@ test('/image: GPT Image 2.5 edit meneruskan model + image_size + images', async 
   assert.deepEqual(bodies[0].references, ['data:image/png;base64,AAA'])
 })
 
+test('/image: referensi URL https diubah relay menjadi data URI sebelum ke upstream', async () => {
+  // Live 21 Des 2026: upstream menolak URL dengan "Reference must be a
+  // PNG, JPG or WEBP image (data URI)". Klien GPT mengirim URL CDN, jadi
+  // relay wajib mengunduh + mengubahnya ke data URI.
+  const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+  queue.push(
+    () => new Response(pngBytes, { status: 200, headers: { 'Content-Type': 'image/png' } }),
+    () => jsonResponse({ ok: true, image: { url: 'https://cdn.nexabot.id/gpt25.png' }, model: 'gpt_image_2_5_sunburst', credit_cost: 0.1, balance: 24.25 }),
+  )
+  const res = await post('/api/public/nexabot/image', {
+    prompt: 'Buat pakai kacamata',
+    model: 'gpt_image_2_5_sunburst',
+    reference_images: ['https://cdn.example/ref.png'],
+  }, { 'X-Api-Key': 'nxb_test' })
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  assert.equal(calls.length, 2, 'fetch CDN dulu, lalu submit upstream')
+  assert.match(calls[1]!, /\/api\/v1\/image$/)
+  const expected = `data:image/png;base64,${Buffer.from(pngBytes).toString('base64')}`
+  assert.deepEqual(bodies[1].images, [expected])
+  assert.deepEqual(bodies[1].reference_images, [expected])
+})
+
+test('/image: referensi URL gagal dimuat → 400 jelas di relay, upstream tidak dipanggil', async () => {
+  queue.push(() => new Response('not found', { status: 404 }))
+  const res = await post('/api/public/nexabot/image', {
+    prompt: 'Buat pakai kacamata',
+    model: 'gpt_image_2_5_sunburst',
+    reference_images: ['https://cdn.example/hilang.png'],
+  }, { 'X-Api-Key': 'nxb_test' })
+  assert.equal(res.status, 400)
+  assert.match(String(res.body.error), /gagal dimuat dari URL-nya/)
+  assert.equal(calls.length, 1, 'hanya fetch CDN yang gagal — upstream tidak dipanggil')
+})
+
 test('/submit: images diteruskan ke upstream bersama media (eksperimen edit referensi)', async () => {
   // EKSPERIMEN Des 2026: jalur job async mode=img membawa referensi sebagai
   // `images` (+ `media`) saat /image sinkron timeout 524. Relay tidak boleh
