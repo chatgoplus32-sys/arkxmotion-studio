@@ -44,7 +44,7 @@ const Database = requireRepo('better-sqlite3') as new (file: string) => any
 const MASTER = process.env.NEXABOT_MASTER_API_KEY
 const KUNCI_SENDIRI = 'kunci-pribadi-member-tiket'
 
-interface Panggilan { url: string; apiKey: string | null; body?: string }
+interface Panggilan { url: string; apiKey: string | null; cookie?: string | null; body?: string }
 const diterima: Panggilan[] = []
 /** Tes 429: upstream menolak SEBELUM job dibuat, lalu kembali normal. */
 let tolakSekali = false
@@ -55,7 +55,7 @@ const upstream = http.createServer((req, res) => {
   const chunks: Buffer[] = []
   req.on('data', (c) => chunks.push(Buffer.from(c as any)))
   req.on('end', () => {
-    diterima.push({ url: req.url || '', apiKey: (req.headers['x-api-key'] as string) || null, body: Buffer.concat(chunks).toString() })
+    diterima.push({ url: req.url || '', apiKey: (req.headers['x-api-key'] as string) || null, cookie: (req.headers.cookie as string) || null, body: Buffer.concat(chunks).toString() })
     res.setHeader('Content-Type', 'application/json')
     if (tolakSekali) {
       tolakSekali = false
@@ -63,12 +63,17 @@ const upstream = http.createServer((req, res) => {
       res.end(JSON.stringify({ ok: false, error: 'rate limited' }))
       return
     }
+    // Cek akses Premium Credit akun cookie server (jalur premium-web/nexavids).
+    if ((req.url || '').startsWith('/api/premium/access')) {
+      res.end(JSON.stringify({ ok: true, access: { premiumActive: true, premiumBalance: 10 }, active: 1 }))
+      return
+    }
     if ((req.url || '').startsWith('/api/v1/gpt-image')) {
       res.end(JSON.stringify({ ok: true, id: 'img-' + diterima.length }))
       return
     }
     // Poll status NexaVids: bisa dibuat gagal terminal untuk menguji refund server.
-    if (/^\/api\/v1\/nexavids\/[^/]+$/.test(req.url || '') && req.method === 'GET') {
+    if (/^\/api\/premium\/jobs\/[^/]+$/.test(req.url || '') && req.method === 'GET') {
       res.end(JSON.stringify(statusNexavids === 'failed'
         ? { ok: true, status: 'failed', error: 'Generation took too long. Your premium credits have been refunded' }
         : { ok: true, status: 'processing' }))
@@ -340,6 +345,22 @@ test('usage Unlimited lama (cost 0) boleh dilabeli refund — tidak ada uang yan
 
 // ── NexaVids 2.0 ────────────────────────────────────────────────────────────
 
+// Akun cookie server berpinned Premium Credit untuk jalur premium
+// (nexavids sekarang lewat /api/premium/generate dengan cookie, bukan
+// API key — endpoint /api/v1/nexavids sudah dihapus upstream). Dipasang
+// hanya untuk blok test nexavids supaya pilihan kredensial test tiket
+// generik di atasnya tidak berubah.
+function pasangAkunCookiePremium() {
+  jalankanSql(
+    `INSERT INTO app_settings (key, value) VALUES ('nexabot_master_accounts', ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    JSON.stringify([{ id: 'acc-premium-uji', label: 'nuallakoko', cookie: 'session=tiket-uji' }]),
+  )
+}
+function lepasAkunCookiePremium() {
+  jalankanSql(`DELETE FROM app_settings WHERE key = 'nexabot_master_accounts'`)
+}
+
 async function nexavidsSubmit(headers: Record<string, string>, body: unknown) {
   resetNexabotLaneJobs()
   const res = await fetch(`${base}/api/public/nexabot/nexavids`, {
@@ -412,7 +433,8 @@ test('happywan i2v: aspect_ratio perintah diteruskan ke upstream (bukan rasio fr
   assert.equal(bodyUpstream.duration_sec, 15)
 })
 
-test('nexavids: submit sah memakai API key induk, tiket hangus dengan job_id', async () => {
+test('nexavids: submit sah memakai cookie akun premium ter-pin ke /api/premium/generate, tiket hangus dengan job_id', async () => {
+  pasangAkunCookiePremium()
   const tiket = potong(MEMBER, { cost: 400 })
   const hasil = await nexavidsSubmit(
     { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiket) },
@@ -422,8 +444,13 @@ test('nexavids: submit sah memakai API key induk, tiket hangus dengan job_id', a
     },
   )
   assert.equal(hasil.status, 200, JSON.stringify(hasil.json))
-  assert.ok(terakhir().url.startsWith('/api/v1/nexavids'), `upstream yang dipanggil: ${terakhir().url}`)
-  assert.equal(terakhir().apiKey, MASTER, 'NexaVids wajib API key, bukan sesi cookie')
+  assert.equal(terakhir().url, '/api/premium/generate', `upstream yang dipanggil: ${terakhir().url}`)
+  assert.ok((terakhir().cookie || '').includes('session=tiket-uji'), 'NexaVids jalur premium memakai cookie akun ter-pin')
+  const bodyUpstream = JSON.parse(terakhir().body || '{}')
+  assert.equal(bodyUpstream.model, 'nexavids')
+  assert.equal(bodyUpstream.aspect_ratio, '9:16')
+  assert.equal(bodyUpstream.duration, 10)
+  assert.deepEqual(bodyUpstream.media, ['data:image/png;base64,AAAA'])
   const tiketDb = statusTiket(tiket)
   assert.equal(tiketDb?.state, 'consumed')
   assert.ok(tiketDb?.job_id, 'job_id NexaVids tidak tercatat di tiket')
@@ -455,6 +482,7 @@ test('nexavids: job gagal terminal di upstream → tiket member direfund server-
     assert.equal(usage2.status, 'refunded')
   } finally {
     statusNexavids = 'ok'
+    lepasAkunCookiePremium()
   }
 })
 

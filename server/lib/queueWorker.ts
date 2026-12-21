@@ -351,13 +351,14 @@ export async function pollNexabotJob(
             return { keadaan: keadaanVeo }
           }
         } catch { /* jatuh ke hitungan miss di bawah */ }
-        // Job NexaVids 2.0 juga hidup di endpoint sendiri (/api/v1/nexavids)
-        // dan wajib API key akun ini — coba sebelum menyerah atas akun ini.
-        if (akun.apiKey) {
+        // Job NexaVids 2.0 dibuat lewat POST /api/premium/generate (model
+        // "nexavids") — hidupnya di /api/premium/jobs/:id dengan cookie akun
+        // pembuatnya. Endpoint lama /api/v1/nexavids sudah 404 upstream.
+        {
           try {
-            const nv = await fetchFn(`${NEXABOT_BASE}/api/v1/nexavids/${encodeURIComponent(jobId)}`, {
+            const nv = await fetchFn(`${NEXABOT_BASE}/api/premium/jobs/${encodeURIComponent(jobId)}`, {
               method: 'GET',
-              headers: { 'x-api-key': akun.apiKey, Accept: 'application/json' },
+              headers: { ...headers, Accept: 'application/json' },
               signal: AbortSignal.timeout(POLL_TIMEOUT_NEXABOT_MS),
             })
             if (nv.ok) {

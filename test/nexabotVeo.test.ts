@@ -65,9 +65,9 @@ test('aturan media NexaVids: i2v 1-20 gambar, r2v 1-5 video, extend tepat 1 vide
   assert.equal(nbValidateMedia('nexavids_img', 0, 0), null)
 })
 
-test('relay NexaVids terpasang: submit/job/download/save ke /api/v1/nexavids', () => {
+test('relay NexaVids terpasang: submit/job/download/save ke /api/premium (model nexavids)', () => {
   const server = baca('server/routes/nexabot.ts')
-  for (const frag of ["router.post('/nexavids'", "router.get('/nexavids/job/:id'", "router.get('/nexavids/download/:id'", "router.post('/nexavids/save/:id'", '/api/v1/nexavids/']) {
+  for (const frag of ["router.post('/nexavids'", "router.get('/nexavids/job/:id'", "router.get('/nexavids/download/:id'", "router.post('/nexavids/save/:id'", '/api/premium/generate', '/api/premium/jobs/']) {
     assert.ok(server.includes(frag), frag)
   }
   const katalog = baca('src/pages/image-to-video/constants.ts')
