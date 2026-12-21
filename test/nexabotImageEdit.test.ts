@@ -31,8 +31,17 @@ import {
   nexabotImageEditRoute,
   NexabotAppSessionError,
   NexabotThrottleError,
+  sniffWebImageMime,
   submitNexabot,
 } from '../src/lib/nexabot.js'
+
+test('sniffWebImageMime: PNG/JPEG/WebP terdeteksi dari magic bytes, HEIC tidak', () => {
+  assert.equal(sniffWebImageMime(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d])), 'image/png')
+  assert.equal(sniffWebImageMime(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), 'image/jpeg')
+  assert.equal(sniffWebImageMime(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])), 'image/webp')
+  // HEIC (ftypheic) bukan format web yang bisa dilewatkan apa adanya.
+  assert.equal(sniffWebImageMime(new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63])), null)
+})
 
 const originalFetch = globalThis.fetch
 const originalObjectURL = (URL as any).createObjectURL

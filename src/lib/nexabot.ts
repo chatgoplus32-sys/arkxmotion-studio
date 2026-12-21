@@ -2048,16 +2048,58 @@ export async function ensureNexabotResultCleaned(opts: {
 // so raw image must be <500KB → base64 <667KB → JSON body <1MB
 // ═══════════════════════════════════════════════════════════════════
 
+/** Deteksi mime gambar web aman dari magic bytes (PNG/JPEG/WebP). */
+export function sniffWebImageMime(head: Uint8Array): string | null {
+  if (head.length >= 4 && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) return 'image/png'
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return 'image/jpeg'
+  if (head.length >= 12
+    && head[0] === 0x52 && head[1] === 0x49 && head[2] === 0x46 && head[3] === 0x46
+    && head[8] === 0x57 && head[9] === 0x45 && head[10] === 0x42 && head[11] === 0x50) return 'image/webp'
+  return null
+}
+
+/** Muat file gambar sebagai drawable: elemen Image dulu, lalu createImageBitmap. */
+async function loadDrawableImage(file: File): Promise<{ source: CanvasImageSource & { width: number; height: number }; cleanup: () => void }> {
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('Image load failed'))
+      el.src = URL.createObjectURL(file)
+    })
+    return { source: img, cleanup: () => URL.revokeObjectURL(img.src) }
+  } catch {
+    const bmp = await createImageBitmap(file)
+    return { source: bmp as CanvasImageSource & { width: number; height: number }, cleanup: () => bmp.close() }
+  }
+}
+
 export async function compressForApi(
   file: File,
   maxLongestPx = 768,
   quality = 0.6,
   opts: { aspectRatio?: string } = {}
 ): Promise<File> {
+  let drawable: { source: CanvasImageSource & { width: number; height: number }; cleanup: () => void }
+  try {
+    drawable = await loadDrawableImage(file)
+  } catch {
+    // Browser tidak bisa men-decode file ini (mis. HEIC/AVIF dari galeri).
+    // Bila isinya ternyata sudah PNG/JPG/WEBP (magic bytes) dan ukurannya
+    // masuk akal untuk payload API, lewatkan apa adanya; selain itu gagal
+    // dengan penjelasan format — bukan "Image load failed" mentah.
+    try {
+      const head = new Uint8Array(await file.slice(0, 12).arrayBuffer())
+      if (sniffWebImageMime(head) && file.size <= 12_000_000) return file
+    } catch { /* lanjut ke error format di bawah */ }
+    throw new Error(
+      `Gambar "${file.name}" tidak bisa dibaca browser (format ${file.type || 'tidak dikenal'}). `
+      + 'Ubah dulu ke JPG atau PNG — misalnya buka di galeri/editor lalu simpan ulang — lalu coba lagi.',
+    )
+  }
   const blob = await new Promise<Blob>((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => {
-      URL.revokeObjectURL(img.src)
+    const img = drawable.source
+    try {
       let { width, height } = img
       // Center-crop ke rasio perintah bila diminta — upstream HappyWAN i2v
       // mengabaikan aspect_ratio dan memakai rasio frame sumber (kasus nyata
@@ -2093,9 +2135,11 @@ export async function compressForApi(
         if (b) resolve(b)
         else reject(new Error('Canvas toBlob failed'))
       }, 'image/jpeg', quality)
+    } catch (e) {
+      reject(e instanceof Error ? e : new Error('Gambar gagal diproses'))
+    } finally {
+      drawable.cleanup()
     }
-    img.onerror = () => { reject(new Error('Image load failed')) }
-    img.src = URL.createObjectURL(file)
   })
 
   const result = new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), {
