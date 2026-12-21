@@ -615,13 +615,55 @@ function notifGenerateSelesai(userId: number, variantId: number, usageId: number
   } catch { /* notifikasi tidak boleh menggagalkan bulk */ }
 }
 
-function selesaikanVarian(variantId: number, userId: number, resultUrl: string): boolean {
+/**
+ * Heartbeat varian yang sedang digenerate worker ini. Tanpa ini,
+ * `updated_at` varian membeku sejak klaim: tunggu lane (≤10 mnt) + poll
+ * (≤20 mnt) + unduh/bersihkan bisa melewati 30 menit, lalu
+ * pulihkanVarianMacet (dipanggil tiap GET campaign) menandainya 'failed'
+ * saat worker masih jalan — dan hasil yang sudah dibayar terbuang.
+ */
+function sentuhVarianGenerating(variantId: number, userId: number): void {
+  db.prepare(
+    `UPDATE affiliate_auto_variant SET updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND user_id = ? AND status = 'generating'`,
+  ).run(variantId, userId)
+}
+
+function selesaikanVarian(
+  variantId: number,
+  userId: number,
+  resultUrl: string,
+  kepemilikan?: { runId: number; jobId: string },
+): boolean {
   if (!resultUrlValid(resultUrl)) return false
   const info = db.prepare(
     `UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = '', updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND user_id = ? AND status = 'generating'`,
   ).run(resultUrl, variantId, userId)
-  return info.changes > 0
+  if (info.changes > 0) return true
+  // Penyelamatan hasil yang sudah dibayar/dihasilkan: varian bisa terlanjur
+  // ditandai 'failed' (mis. pulihkanVarianMacet saat unduh/bersihkan lama)
+  // padahal baris job run ini masih 'running' dengan upstream job yang sama.
+  // Hanya dalam kepemilikan itu ia boleh dipulihkan failed -> done; varian
+  // yang sudah 'done' milik jalur lain tidak pernah ditimpa.
+  if (!kepemilikan) return false
+  const job = ambilJobBulk(kepemilikan.runId, variantId)
+  if (!job || job.status !== 'running' || job.upstream_job_id !== kepemilikan.jobId) return false
+  const pulih = db.prepare(
+    `UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = '', updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND user_id = ? AND status = 'failed'`,
+  ).run(resultUrl, variantId, userId)
+  return pulih.changes > 0
+}
+
+/** Ringkasan URL aman untuk pesan error/log: host + path saja, tanpa query. */
+function ringkasUrlHasil(url: string): string {
+  try {
+    const u = new URL(url)
+    return `${u.hostname}${u.pathname}`.slice(0, 120)
+  } catch {
+    return url.startsWith('/') ? url.slice(0, 120) : '(bukan URL)'
+  }
 }
 
 /** Baca body Response jadi Buffer dengan batas ukuran (cermin relay /save). */
@@ -877,14 +919,16 @@ export async function prosesSatuVarianBulk(
 
     // Submit yang langsung selesai (hasil sinkron) — tanpa poll.
     if (submit.completed && submit.resultUrl) {
-      const ok = selesaikanVarian(variant.id, userId, submit.resultUrl)
+      const ok = selesaikanVarian(variant.id, userId, submit.resultUrl, { runId, jobId })
       if (ok) notifGenerateSelesai(userId, variant.id, usageId)
       if (ok) {
         tambahLogBulkRun(runId, `Selesai: ${label}`)
         return 'selesai'
       }
       deps.refund(usageId)
-      gagalkanVarian(variant.id, userId, 'Varian berubah di tengah generate — hasil tersimpan tapi status tidak bisa ditulis.')
+      gagalkanVarian(variant.id, userId, resultUrlValid(submit.resultUrl)
+        ? 'Varian berubah di tengah generate — hasil tersimpan tapi status tidak bisa ditulis.'
+        : `URL hasil tidak valid (${ringkasUrlHasil(submit.resultUrl)}) — status varian tidak bisa ditulis.`)
       return 'gagal'
     }
   }
@@ -907,6 +951,9 @@ export async function prosesSatuVarianBulk(
       status = { state: 'unknown' }
     }
     if (status.state === 'success') {
+      // Unduhan + pembersihan bisa lama — segarkan varian dulu supaya
+      // tidak ditandai macet oleh pembaca lain di tengah jalan.
+      sentuhVarianGenerating(variant.id, userId)
       // Unduhan dibatasi 2 bersamaan di seluruh proses — tiap video
       // ditahan penuh di memori, jadi unduhan tidak boleh ikut
       // konkurensi varian (N besar + video 200 MB = OOM).
@@ -934,8 +981,12 @@ export async function prosesSatuVarianBulk(
           tambahLogBulkRun(runId, `Pembersih watermark gagal (${String(e?.message || e).slice(0, 120)}) — video asli disimpan: ${label}`)
         }
         const url = await deps.simpan(buf, `affiliate-auto-${jobId}.mp4`)
-        if (!selesaikanVarian(variant.id, userId, url)) {
-          throw new Error(`URL hasil tidak valid atau varian berubah di tengah generate (job ${jobId}).`)
+        if (!selesaikanVarian(variant.id, userId, url, { runId, jobId })) {
+          // Bedakan dua sebabnya di pesan/log — sebelumnya keduanya digabung
+          // jadi satu kalimat sehingga tidak bisa ditriage dari laporan user.
+          throw new Error(resultUrlValid(url)
+            ? `Status varian berubah di tengah generate dan tidak bisa dipulihkan (job ${jobId}).`
+            : `URL hasil tidak valid (${ringkasUrlHasil(url)}) (job ${jobId}).`)
         }
         notifGenerateSelesai(userId, variant.id, usageId)
         tambahLogBulkRun(runId, `Selesai: ${label}`)
@@ -963,6 +1014,7 @@ export async function prosesSatuVarianBulk(
       return 'gagal'
     }
     sentuhBulkRun(runId)
+    sentuhVarianGenerating(variant.id, userId)
     await deps.tidur(jedaPollBulkBerikutnya(Date.now() - mulaiPoll, deps.jedaPollMs))
   }
 }

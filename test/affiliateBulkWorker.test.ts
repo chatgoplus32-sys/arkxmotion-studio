@@ -705,3 +705,31 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
   })
   assert.ok(tanpaKarakter.includes('voiceover narrates the script above word for word'), 'tanpa karakter: voiceover eksplisit')
 })
+
+test('reclaim hasil: varian terlanjur failed saat bersihkan -> done tanpa refund', async () => {
+  const { userId, campaignId, ids } = seedCampaign(1)
+  const run = buatBulkRun(userId, campaignId, 1)
+  const { deps, calls } = depsStub({
+    bersihkan: async (buf: Buffer) => {
+      // Tirukan pulihkanVarianMacet di tengah unduh/bersihkan.
+      db.prepare("UPDATE affiliate_auto_variant SET status='failed', error='Generate terhenti (tab ditutup / koneksi putus) — silakan Retry.' WHERE id=?").run(ids[0])
+      return { buffer: buf, applied: true, via: 'blur-region' as const }
+    },
+  })
+  await prosesBulkRun(run.id, deps)
+  assert.equal(varianDb(ids[0]).status, 'done')
+  assert.equal(varianDb(ids[0]).result_url, 'https://bucket.test.r2.dev/video.mp4')
+  assert.deepEqual(calls.refund, [])
+})
+
+test('url hasil tidak valid: pesan membedakan sebab, varian failed + refund', async () => {
+  const { userId, campaignId, ids } = seedCampaign(1)
+  const run = buatBulkRun(userId, campaignId, 1)
+  const { deps, calls } = depsStub({
+    simpan: async () => 'https://cdn.nexabot.example/video.mp4?token=secret',
+  })
+  await prosesBulkRun(run.id, deps)
+  assert.equal(varianDb(ids[0]).status, 'failed')
+  assert.match(varianDb(ids[0]).error, /URL hasil tidak valid \(cdn\.nexabot\.example\/video\.mp4\)/)
+  assert.equal(calls.refund.length, 1)
+})
