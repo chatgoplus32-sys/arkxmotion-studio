@@ -17,6 +17,19 @@ export interface ModelOption {
   upstreamModel?: string
 }
 
+/**
+ * Model ARKX Nxbot yang disembunyikan sementara dari katalog member karena
+ * upstream-nya sedang koid (keputusan operator 21 Des 2026): HappyWan 45s,
+ * Seedance 2.5 Flash, dan Seedance 2.6 — semua mode t2v/i2v/r2v.
+ * Entri katalog, tarif, dan jalur backend sengaja tetap ada; untuk
+ * menampilkan lagi cukup kosongkan set ini.
+ */
+export const MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA = new Set([
+  'happywan45_t2v', 'happywan45_i2v', 'happywan45_r2v',
+  'seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v',
+  'seedance26flash_t2v', 'seedance26flash_i2v', 'seedance26flash_r2v',
+])
+
 export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
   sml: [],
   muller: [],
@@ -155,7 +168,7 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     { value: 'sv:wan3_server23', label: 'Wan 3.0 · S23 — 1 img, 5/10/15s, 2 token (ARKX SV labs)', cr: 2, provider: 'seavi', apiModel: 'wan3_server23' },
     { value: 'sv:wan30_omni_server23', label: 'Wan 3.0 Omni · S23 — gambar multi, 5/10s, 1 token (ARKX SV labs)', cr: 1, provider: 'seavi', apiModel: 'wan30_omni_server23' },
   ],
-  nexabot: [
+  nexabot: ([
     // Model video: omni_flash (Omni Flash 1.2, 0,3 kredit) dan omni_lama
     // (Omni Lama 10s, 0,2 kredit). Default upstream untuk mode video
     // = omni_flash, jadi lima mode di bawah memakai model itu.
@@ -195,7 +208,7 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     { value: 'nb:sd26f_i2v', label: '🧩 Image to Video 25 dtk (1-2 img) — Seedance 2.6 720p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'seedance26flash_i2v', upstreamModel: 'seedance26flash' },
     { value: 'nb:sd26f_r2v', label: '🎬 Reference to Video 25 dtk — Seedance 2.6 720p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'seedance26flash_r2v', upstreamModel: 'seedance26flash' },
     { value: 'nb:klingmc3', label: '🎭 Motion Control (1 gambar + 1 video) — Kling Motion Control 3.0 Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'klingmotion3_motion', upstreamModel: 'klingmotion3' },
-  ],
+  ] as ModelOption[]).filter((m) => !MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.has(m.apiModel || '')),
   // MarkasTools (ai.markastools.id): model Motion Control "Markasflow"
   // (MarkasFlow Motion HD/V2.5, Markas H3 Studio, Kling 2.6/V3, Seedance 2.0)
   // dipesan lewat /api/order/generate memakai session cookie — dipasang

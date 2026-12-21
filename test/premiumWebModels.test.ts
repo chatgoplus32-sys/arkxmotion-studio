@@ -20,7 +20,7 @@ import {
   premiumUnitsForModel as premiumUnitsKlien,
 } from '../src/lib/nexabotWallet.ts'
 import { NB_MEDIA_RULES, nbValidateMedia } from '../src/lib/nexabotMediaRules.ts'
-import { PROVIDER_MODELS, QUALITY_OPTIONS } from '../src/pages/image-to-video/constants.ts'
+import { MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA, PROVIDER_MODELS, QUALITY_OPTIONS } from '../src/pages/image-to-video/constants.ts'
 
 const MODEL_TAGIH = [
   'happywan45_t2v', 'happywan45_i2v', 'happywan45_r2v',
@@ -98,10 +98,22 @@ test('aturan media: i2v 1-2 gambar, r2v total terbatas, motion tepat 1+1', () =>
   assert.match(String(nbValidateMedia('klingmotion3_motion', 2, 1)), /tepat 1 gambar/)
 })
 
-test('katalog UI: entri per mode + opsi kualitas sesuai tarif member', () => {
+test('katalog UI: model koid disembunyikan sementara, Kling tetap tampil', () => {
+  // Keputusan operator 21 Des 2026: HappyWan 45s, Seedance 2.5 Flash, dan
+  // Seedance 2.6 upstream-nya koid — semua mode disembunyikan dari katalog
+  // member. Tarif/backend tetap ada supaya gampang ditampilkan lagi.
+  const disembunyikan = [
+    'happywan45_t2v', 'happywan45_i2v', 'happywan45_r2v',
+    'seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v',
+    'seedance26flash_t2v', 'seedance26flash_i2v', 'seedance26flash_r2v',
+  ]
+  assert.deepEqual([...MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA].sort(), [...disembunyikan].sort())
   const katalog = PROVIDER_MODELS.nexabot
   const byApi = new Map(katalog.map((m) => [m.apiModel, m]))
-  for (const model of MODEL_TAGIH) {
+  for (const model of disembunyikan) {
+    assert.equal(byApi.has(model), false, `katalog tidak boleh memuat ${model}`)
+  }
+  for (const model of MODEL_TAGIH.filter((m) => !MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.has(m))) {
     const entri = byApi.get(model)
     assert.ok(entri, `katalog harus memuat ${model}`)
     assert.equal(entri.cr, 1.5, model)
@@ -109,9 +121,6 @@ test('katalog UI: entri per mode + opsi kualitas sesuai tarif member', () => {
     assert.ok(kualitas?.length, `opsi kualitas ${entri.value}`)
     assert.ok(kualitas.every((q) => q.cr === 1.5), model)
   }
-  assert.equal(byApi.get('happywan45_t2v')?.upstreamModel, 'happywan45')
-  assert.equal(byApi.get('seedance25flash_r2v')?.upstreamModel, 'seedance25flash')
-  assert.equal(byApi.get('seedance26flash_r2v')?.upstreamModel, 'seedance26flash')
   assert.equal(byApi.get('klingmotion3_motion')?.upstreamModel, 'klingmotion3')
   const kling = QUALITY_OPTIONS.nexabot[byApi.get('klingmotion3_motion')!.value]
   assert.deepEqual(kling.map((q) => q.resolution), ['720p', '1080p'])
