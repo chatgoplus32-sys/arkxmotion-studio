@@ -2556,7 +2556,7 @@ router.post('/veo/save/:id', authenticateToken, async (req: AuthRequest, res: Re
   await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/veo/jobs/${jobId}/download`, { kunciSaja: serverAccounts().some((a) => !!a.apiKey) })
 })
 
-// ── NexaVids 2.0 (model "nexavids" di POST /api/premium/generate) ──
+// ── NexaVids 2.0 (model "nexavids" di POST /api/v1/premium) ──
 // Premium: 0,5 Premium Credit per generate (video maupun gambar). Harga
 // member Rp400/generate (shared/pricing.ts nexavids_*), tidak pernah
 // dibebaskan paket Unlimited/Booster (ditegakkan di /deduct). Mode:
@@ -2564,14 +2564,14 @@ router.post('/veo/save/:id', authenticateToken, async (req: AuthRequest, res: Re
 // sumber, duration_sec = tambahan)/img. Durasi video 4–30 detik.
 //
 // Endpoint lama /api/v1/nexavids SUDAH DIHAPUS upstream (404 HTML SPA,
-// terkonfirmasi 21 Des 2026) — sama seperti /api/v1/happywan. Satu-satunya
-// jalur yang hidup adalah generator premium web: POST /api/premium/generate
-// dengan {model:"nexavids", ...} dan sesi cookie (seperti premium-web di
-// bawah), poll GET /api/premium/jobs/:id, unduh .../download. Auth submit
-// memakai authPremiumWebSubmit (cookie pribadi member → akun ter-pin
-// ber-Premium Credit), bukan API key.
+// terkonfirmasi 21 Des 2026) — sama seperti /api/v1/happywan. Penggantinya
+// API Premium Generator terpadu: POST /api/v1/premium {model:"nexavids"},
+// poll GET /api/v1/premium/:id, unduh /api/v1/premium/:id/download
+// (docs nexabot.id Premium Generator, 21 Des 2026). Tetap API key
+// (x-api-key) dan dibayar Premium Credit, jadi jalur tiket/saldo member
+// tidak berubah.
 function nexavidsAuth(req: Request, opts: { membuatJob?: boolean; bacaSaja?: boolean; jobId?: string }): ResolvedUpstreamAuth {
-  return resolveUpstreamAuth(req, { ...opts, cookieSaja: true })
+  return resolveUpstreamAuth(req, { ...opts, kunciSaja: true })
 }
 
 const NEXAVIDS_ASPECTS = new Set(['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:3', '3:2'])
@@ -2638,22 +2638,12 @@ router.post('/nexavids', async (req: Request, res: Response) => {
     return res.status(400).json({ ok: false, error: 'NexaVids 2.0 extend butuh 1 video sumber (previous_video).' })
   }
 
-  // Auth submit jalur premium web: cookie pribadi member bila ada, selain
-  // itu akun cookie server ter-pin ber-Premium Credit (cek akses + pin).
-  const hasilAuth = await authPremiumWebSubmit(req, 'nexavids', mode)
-  if (!hasilAuth.auth) {
-    return res.status(hasilAuth.status ?? 503).json({
-      ok: false,
-      ...(hasilAuth.queued ? { queued: true, retry_after_seconds: 30 } : {}),
-      error: hasilAuth.error || 'Akun Premium Credit server belum siap.',
-    })
-  }
-  const auth = hasilAuth.auth
+  const auth = nexavidsAuth(req, { membuatJob: true })
   if (auth.antrean) {
     return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
   }
   if (Object.keys(auth.headers).length === 0) {
-    return res.status(400).json({ ok: false, error: auth.error || 'NexaVids 2.0 jalur web butuh sesi cookie ARKX Nxbot — admin perlu mengatur cookie akun server ber-Premium Credit di panel admin.' })
+    return res.status(400).json({ ok: false, error: auth.error || 'NexaVids 2.0 butuh API key ARKX Nxbot dengan Premium Credit (x-api-key) — admin perlu mengatur API key server atau member memakai API key sendiri.' })
   }
   const tiket = tiketServer(req, auth, 'submit')
   if (!tiket.ok) {
@@ -2665,38 +2655,18 @@ router.post('/nexavids', async (req: Request, res: Response) => {
   // sumber, jadi frame di-center-crop ke aspect_ratio perintah di sini —
   // berlaku juga untuk klien yang tidak meng-crop di browser.
   const imagesSiap = mode === 'i2v' && images.length ? await cropGambarListKeRasio(images, aspectRatio) : images
-  // Body meniru composer web Premium Generator persis (chunk 5592 publik):
-  // {mode, prompt, telegram_id, media (video sebelum gambar), ratio,
-  // aspect_ratio, resolution, duration, use_unlimited, model}. Model
-  // nexavids punya aspectRatios + durationModes t2v/i2v/r2v/extend dan
-  // showResolution mati, jadi ratio tetap 1 dan resolution 720.
-  const mediaPremium: unknown[] = mode === 'extend'
-    ? [previousVideo]
-    : [...referenceVideos, ...imagesSiap]
-  const upstreamBody: Record<string, any> = {
-    mode,
-    prompt,
-    telegram_id: 'web',
-    media: mediaPremium,
-    ratio: 1,
-    aspect_ratio: aspectRatio,
-    ...(mode === 'img' ? { aspect: aspectRatio } : {}),
-    ...(mode !== 'img' ? { resolution: 720, duration: durationSec } : {}),
-    use_unlimited: true,
-    model: 'nexavids',
-  }
-  console.log(`[nexabot-local] POST /api/premium/generate (model: nexavids, mode: ${mode}${mode !== 'img' ? `, ${durationSec}s` : ''})`)
-  // Fetch same-origin web memasang cookie/origin/referer halaman Premium
-  // Generator — samakan referer-nya seperti jalur premium-web.
-  const headerNexavidsPremium = (headers: Record<string, string>) => ({
-    ...headers,
-    'Referer': `${NEXABOT_BASE}/premium-generator`,
-    'Content-Type': 'application/json',
-    'Accept': 'application/json',
-  })
-  const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/premium/generate`, {
+  // Bentuk body mengikuti docs Premium Generator (POST /api/v1/premium):
+  // model + mode + prompt + aspect_ratio + duration_sec, media lewat field
+  // bernama (images / reference_videos / previous_video).
+  const upstreamBody: Record<string, any> = { model: 'nexavids', mode, prompt, aspect_ratio: aspectRatio }
+  if (mode !== 'img') upstreamBody.duration_sec = durationSec
+  if (mode !== 't2v' && imagesSiap.length) upstreamBody.images = imagesSiap
+  if (mode === 'r2v') upstreamBody.reference_videos = referenceVideos
+  if (mode === 'extend') upstreamBody.previous_video = previousVideo
+  console.log(`[nexabot-local] POST /api/v1/premium (model: nexavids, mode: ${mode}${mode !== 'img' ? `, ${durationSec}s` : ''})`)
+  const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/v1/premium`, {
     method: 'POST',
-    headers: headerNexavidsPremium(auth.headers),
+    headers: { ...auth.headers, 'Content-Type': 'application/json', 'Accept': 'application/json' },
     body: JSON.stringify(upstreamBody),
   }, {
     kredensialServer: auth.credential?.source === 'master',
@@ -2704,8 +2674,7 @@ router.post('/nexavids', async (req: Request, res: Response) => {
     accountId: auth.accountId,
     cadangan: auth.cadangan && {
       ...auth.cadangan,
-      headers: headerNexavidsPremium(auth.cadangan.headers),
-      url: `${NEXABOT_BASE}/api/premium/generate`,
+      url: `${NEXABOT_BASE}/api/v1/premium`,
       body: JSON.stringify(upstreamBody),
     },
   })
@@ -2731,7 +2700,7 @@ router.get('/nexavids/job/:id', async (req: Request, res: Response) => {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
   if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
-  const hasil = await relayUpstream(res, 'job', `${NEXABOT_BASE}/api/premium/jobs/${jobId}`, {
+  const hasil = await relayUpstream(res, 'job', `${NEXABOT_BASE}/api/v1/premium/${jobId}`, {
     method: 'GET',
     headers: { ...auth.headers, 'Accept': 'application/json' },
   }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
@@ -2758,12 +2727,12 @@ router.get('/nexavids/download/:id', async (req: Request, res: Response) => {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
   if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
-  await streamHasilJob(res, jobId, `${NEXABOT_BASE}/api/premium/jobs/${jobId}/download`, `nexabot-nexavids-${jobId}.mp4`, auth.headers)
+  await streamHasilJob(res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, `nexabot-nexavids-${jobId}.mp4`, auth.headers)
 })
 
 router.post('/nexavids/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')
-  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/premium/jobs/${jobId}/download`, { cookieSaja: true, pembersih: 'python' })
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'python' })
 })
 
 // ── HappyWAN 2.0 (endpoint khusus /api/v1/happywan, docs HappyWan) ──────
