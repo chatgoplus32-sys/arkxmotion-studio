@@ -533,9 +533,11 @@ function requestFor(candidate: Candidate, validated: ValidatedNexabot): Upstream
   }
   if (validated.kind === 'image_sync') {
     if (candidate.kind === 'api-key') {
+      const refsApi = Array.isArray(p.reference_images) ? p.reference_images : []
+      const bodyApi = refsApi.length ? { ...p, images: refsApi, refs: refsApi, references: refsApi } : p
       return {
         url: `${base}/api/v1/image`,
-        body: JSON.stringify(p),
+        body: JSON.stringify(bodyApi),
         contentType: 'application/json',
         action: 'image',
         kind: 'image_sync',
@@ -545,6 +547,8 @@ function requestFor(candidate: Candidate, validated: ValidatedNexabot): Upstream
     // mode=img yang sama dengan member (menghormati Unlimited). Referensi URL
     // https tidak bisa diteruskan jalur ini.
     const refs = Array.isArray(p.reference_images) ? (p.reference_images as string[]) : []
+    // Edit GPT/MAI via cookie job mengabaikan referensi; hanya API key.
+    if (refs.length && /^(gpt_image|mai_image)/i.test(String(p.model || ''))) return null
     if (refs.some((r) => !r.startsWith('data:'))) return null
     const aspectText = String(p.aspect || '')
     const sizeText = String(p.image_size || '')
@@ -557,7 +561,13 @@ function requestFor(candidate: Candidate, validated: ValidatedNexabot): Upstream
       model: p.model,
       aspect,
     }
-    if (refs.length) body.media = refs
+    if (refs.length) {
+      body.media = refs
+      body.images = refs
+      body.refs = refs
+      body.reference_images = refs
+      body.references = refs
+    }
     return {
       url: `${base}/api/v1/generate`,
       body: JSON.stringify(body),

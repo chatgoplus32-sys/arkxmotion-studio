@@ -765,6 +765,9 @@ export interface NexabotSubmitParams {
    * ada — jadi dites apakah upstream menghormatinya.
    */
   images?: string[]
+  refs?: string[]
+  reference_images?: string[]
+  references?: string[]
   /** 720 | 1080 — hanya mode video (t2v/sfv/i2v/r2v); lihat GET /api/v1/modes.
    *  Extend SELALU 1080p — parameter resolution diabaikan upstream. */
   resolution?: number
@@ -842,6 +845,9 @@ export async function submitNexabot(
   // mode img sebagai `images`, bersama `media` — salah satu yang dihormati
   // upstream. Hanya dikirim bila ada isinya.
   if (params.images?.length) body.images = params.images
+  if (params.refs?.length) body.refs = params.refs
+  if (params.reference_images?.length) body.reference_images = params.reference_images
+  if (params.references?.length) body.references = params.references
   // Resolusi video (720|1080) — mode video saja; img/music/tts menolaknya.
   if (params.resolution !== undefined && ['t2v', 'sfv', 'i2v', 'r2v'].includes(params.mode)) {
     body.resolution = params.resolution
@@ -2921,9 +2927,9 @@ export function augmentNexabotImageEditPrompt(prompt: string, refCount: number):
   const indonesia =
     /\b(pakai|tambahkan|tambah|ubah|ganti|jadikan|buatkan|bikin|dengan|seorang|pria|wanita|laki-laki|perempuan|foto|wajah|rambut|kacamata|baju|topi|senyum|berdiri|duduk|tolong|jangan|tetap|persis|aslinya|orang|anak|bayi|kakek|nenek)\b/i.test(teks)
   if (indonesia) {
-    return `Pertahankan wajah, identitas, dan penampilan orang pada ${jamakId} persis seperti aslinya. Hanya ubah sesuai perintah berikut dan jangan mengubah orangnya menjadi orang lain: ${teks}`
+    return `EDIT gambar referensi terlampir, jangan membuat gambar baru dari teks saja. Pertahankan subjek utama, wajah, identitas, penampilan, dan komposisi ${jamakId} persis seperti aslinya kecuali bagian yang diminta berubah. Hanya ubah sesuai perintah berikut dan jangan mengubah orangnya menjadi orang lain: ${teks}`
   }
-  return `Keep the face, identity, and appearance of the person in the ${jamakEn} exactly as they are. Only change what the following instruction asks for, and do not turn them into a different person: ${teks}`
+  return `EDIT the attached reference image; do not create a new image from text alone. Keep the main subject, face, identity, appearance, and composition of the ${jamakEn} exactly as they are except for the requested change. Only change what the following instruction asks for, and do not turn them into a different person: ${teks}`
 }
 
 /**
@@ -2934,10 +2940,11 @@ export function augmentNexabotImageEditPrompt(prompt: string, refCount: number):
  * - Referensi Nano + sesi cookie sendiri → 'generators-image': endpoint
  *   sinkron /api/v1/image menolak cookie upstream (401), sedangkan endpoint
  *   web /api/generators/image menerima cookie dan membawa `refs`.
- * - Referensi GPT Image/MAI + sesi cookie sendiri → 'image-job': generator
- *   web selalu Nano Banana Pro 2.1, jadi memakainya akan mengganti model
- *   pilihan member. Jalur job mode=img menerima cookie, id model GPT/MAI,
- *   dan referensi sebagai `media` + `images`.
+ * - Referensi GPT Image/MAI + sesi cookie sendiri → 'image-sync': generator
+ *   web selalu Nano Banana Pro 2.1 dan jalur job mode=img terbukti bisa
+ *   mengabaikan referensi (hasil seperti text-to-image), jadi edit GPT/MAI
+ *   dipaksa ke /api/v1/image sinkron. generateNexabotImageResilient
+ *   mengganti auth cookie menjadi kunci server + tiket yang sama.
  * - Referensi + API key sendiri / kunci server → 'image-sync': /api/v1/image
  *   (kunci server disuntikkan relay dari pool; referensi diteruskan relay
  *   sebagai `images`). Nano dipetakan ke Pro 2.1; GPT Image/MAI dipertahankan.
@@ -2951,7 +2958,7 @@ export function nexabotImageEditRoute(
 ): NexabotImageEditRoute {
   if (refCount <= 0) return 'legacy-job'
   if (auth.cookies && !auth.master) {
-    return model && nexabotImageFamily(model) === 'gpt-mai' ? 'image-job' : 'generators-image'
+    return model && nexabotImageFamily(model) === 'gpt-mai' ? 'image-sync' : 'generators-image'
   }
   return 'image-sync'
 }
@@ -2978,7 +2985,15 @@ export async function generateNexabotImage(
     body.image_size = params.imageSize && (IMAGE_SIZES as readonly string[]).includes(params.imageSize) ? params.imageSize : 'landscape_4_3'
   }
   if (params.references?.length) {
-    body.reference_images = params.references.slice(0, 10)
+    const refs = params.references.slice(0, 10)
+    // Kirim semua nama alias yang pernah dipakai dokumen/upstream. Live
+    // 21 Des 2026: GPT Image 2.5 dengan satu nama field saja menghasilkan
+    // gambar seperti text-to-image (referensi diabaikan), jadi jangan
+    // bergantung pada satu alias.
+    body.images = refs
+    body.refs = refs
+    body.reference_images = refs
+    body.references = refs
   }
 
   console.log(`[nexabot] Image submit (model: ${model}, refs: ${(body.reference_images as string[] | undefined)?.length || 0})`)
@@ -3328,7 +3343,7 @@ export async function generateNexabotImageJobExperiment(
     prompt: params.prompt,
     aspect: nexabotAspectToGptImage(params.aspect, params.imageSize),
     ...(modelJob ? { model: modelJob } : {}),
-    ...(referensi.length ? { media: referensi, images: referensi } : {}),
+    ...(referensi.length ? { media: referensi, images: referensi, refs: referensi, reference_images: referensi, references: referensi } : {}),
   }, authOverride)
   if (!submitted.ok || !submitted.jobId) {
     throw new Error('ARKX Nxbot: submit job gambar gagal')
@@ -3375,14 +3390,23 @@ export async function generateNexabotImageResilient(
   // dipertahankan supaya upload gambar benar-benar diedit model pilihan.
   const modelEfektif = nexabotImageEditEffectiveModel(params.model)
   const paramsEfektif = { ...params, model: modelEfektif }
+  const authAwal = fillAuthFromStorage(normalizeAuth(authOverride))
+  const editGptBerReferensi = nexabotImageFamily(modelEfektif) === 'gpt-mai' && !!params.references?.length
+  // Cookie tidak bisa /api/v1/image dan jalur job mode=img mengabaikan
+  // referensi GPT (live: hasil seperti text-to-image). Pakai kunci server
+  // relay + tiket member yang sama; jangan diam-diam jatuh ke job/Nano.
+  const authEfektif = editGptBerReferensi && authAwal.cookies && !authAwal.master
+    ? { master: true, ticket: authAwal.ticket }
+    : authOverride
   try {
-    return await generateNexabotImage(paramsEfektif, authOverride)
+    return await generateNexabotImage(paramsEfektif, authEfektif)
   } catch (err: any) {
     if (err instanceof NexabotAppSessionError || err instanceof NexabotThrottleError) throw err
     // Timeout upstream (524): coba jalur job async EKSPERIMEN. Tiket yang
     // sama dipakai ulang (authOverride yang sama diteruskan) — percobaan
     // /image yang 524 tidak menghanguskan tiket di relay.
     if (isNexabotUpstreamTimeout(err?.message)) {
+      if (editGptBerReferensi) throw err
       onLog?.(`⚠️ /api/v1/image timeout (${String(err?.message || '').slice(0, 90)}) — mencoba jalur job async (eksperimen images)...`)
       const hasil = await generateNexabotImageJobExperiment(paramsEfektif, authOverride, opts)
       return { ...hasil, viaJobFallback: true }
@@ -3393,12 +3417,11 @@ export async function generateNexabotImageResilient(
 
     // Tiket/deduksi yang sama dipakai ulang secara sah di jalur fallback —
     // tidak ada potongan kedua; refund saat gagal tetap jalan di pemanggil.
-    if (nexabotImageFamily(modelEfektif) === 'gpt-mai') {
-      onLog?.(mesinMati
-        ? `⚠️ Mesin /api/v1/image mati (${String(err?.message || '').slice(0, 90)}) — beralih ke jalur job edit ${modelEfektif}...`
-        : `⚠️ /api/v1/image menolak kredensial (${String(err?.message || '').slice(0, 90)}) — beralih ke jalur job edit ${modelEfektif}...`)
-      const hasil = await generateNexabotImageJobExperiment(paramsEfektif, authOverride, opts)
-      return { ...hasil, viaJobFallback: true }
+    if (editGptBerReferensi) {
+      // Jangan fallback ke job mode=img: upstream mengabaikan referensi di
+      // sana dan hasilnya text-to-image. Gagal jelas lebih baik daripada
+      // hasil salah yang tetap memotong saldo.
+      throw err
     }
 
     onLog?.(mesinMati

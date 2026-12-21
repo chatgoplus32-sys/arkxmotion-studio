@@ -89,14 +89,23 @@ export function payloadForNexabotEndpoint(model: string, payload: unknown, endpo
     } else {
       body.image_size = typeof p.image_size === 'string' && IMAGE_SIZES.has(p.image_size) ? p.image_size : 'landscape_4_3'
     }
-    if (refs.length) body.images = refs
+    if (refs.length) {
+      body.images = refs
+      body.refs = refs
+      body.reference_images = refs
+      body.references = refs
+    }
     return body
   }
 
   if (endpoint === '/api/generators/image') {
     return {
+      engine: 'flow',
       prompt,
       refs,
+      references: refs,
+      images: refs,
+      reference_images: refs,
       aspect: typeof p.aspect === 'string' && p.aspect ? p.aspect : 'auto',
       use_unlimited: true,
     }
@@ -112,6 +121,9 @@ export function payloadForNexabotEndpoint(model: string, payload: unknown, endpo
     if (refs.length) {
       body.media = refs
       body.images = refs
+      body.refs = refs
+      body.reference_images = refs
+      body.references = refs
     }
     return body
   }
@@ -158,7 +170,7 @@ function laneKeyForSession(session: SessionView): string | null {
  * setelah `last_assigned_pool`. Pool yang penuh, dijeda, atau tidak sehat
  * dilewati; pool lain tetap jalan.
  */
-export function candidateSessions(model: string, now = Date.now()): SessionView[] {
+export function candidateSessions(model: string, now = Date.now(), payload?: unknown): SessionView[] {
   const semua = listSessions()
   const byId = new Map(semua.map((s) => [s.id, s]))
   const order = semua.map((s) => s.id)
@@ -173,7 +185,12 @@ export function candidateSessions(model: string, now = Date.now()): SessionView[
     if (!['VALID', 'DEGRADED'].includes(session.healthStatus)) continue
     // Endpoint yang menolak cookie tidak boleh dilayani session cookie, dst.
     const kind = session.authenticationType === 'api_key' ? 'api_key' : 'cookie'
-    if (!credentialMayServe(kind, endpointForModel(model, session.authenticationType))) continue
+    // Edit GPT/MAI ber-referensi hanya boleh session API key (/api/v1/image).
+    // Session cookie jatuh ke job mode=img yang mengabaikan referensi.
+    const p = payload as any
+    const hasRefs = !!(p && ((Array.isArray(p.refs) && p.refs.length) || (Array.isArray(p.images) && p.images.length) || p.media))
+    if (hasRefs && /^(gpt_image|mai_image)/i.test(model) && kind !== 'api_key') continue
+    if (!credentialMayServe(kind, endpointForModel(model, session.authenticationType, payload))) continue
     if (availableSlots(session, now) <= 0) continue
     // Relay lama mungkin sedang memakai akun ini (lock in-process yang sama).
     const laneKey = laneKeyForSession(session)
@@ -227,7 +244,7 @@ export async function routeNextJob(): Promise<boolean> {
   const job: GlobalJob | null = claimNext()
   if (!job) return false
 
-  const candidates = candidateSessions(job.model)
+  const candidates = candidateSessions(job.model, Date.now(), job.payload)
   if (!candidates.length) {
     markState(job.id, 'QUEUED', { startedAt: null, errorMessage: 'semua session sibuk/tidak tersedia' })
     return false

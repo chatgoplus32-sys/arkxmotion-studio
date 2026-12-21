@@ -1534,6 +1534,9 @@ router.post('/submit', async (req: Request, res: Response) => {
   // generateNexabotImageJobExperiment di src/lib/nexabot.ts). Dikirim
   // bersama `media` supaya salah satu yang dihormati upstream.
   if (Array.isArray(body.images)) upstreamBody.images = body.images.slice(0, 10)
+  if (Array.isArray(body.refs)) upstreamBody.refs = body.refs.slice(0, 10)
+  if (Array.isArray(body.reference_images)) upstreamBody.reference_images = body.reference_images.slice(0, 10)
+  if (Array.isArray(body.references)) upstreamBody.references = body.references.slice(0, 10)
   // Resolusi video 720|1080 (mode video; lihat /api/v1/modes).
   if (body.resolution !== undefined) upstreamBody.resolution = body.resolution
   // Durasi video (detik) — mode Google Vids t2v/sfv/i2v/extend (docs
@@ -1642,6 +1645,9 @@ router.post('/generate', async (req: Request, res: Response) => {
   // EKSPERIMEN Des 2026: referensi mode img sebagai `images` (sama seperti
   // rute /submit — lihat generateNexabotImageJobExperiment).
   if (Array.isArray(body.images)) upstreamBody.images = body.images.slice(0, 10)
+  if (Array.isArray(body.refs)) upstreamBody.refs = body.refs.slice(0, 10)
+  if (Array.isArray(body.reference_images)) upstreamBody.reference_images = body.reference_images.slice(0, 10)
+  if (Array.isArray(body.references)) upstreamBody.references = body.references.slice(0, 10)
   // Resolusi video 720|1080 (mode video; lihat /api/v1/modes).
   if (body.resolution !== undefined) upstreamBody.resolution = body.resolution
   // Durasi video (detik) — mode Google Vids t2v/sfv/i2v/extend (docs
@@ -1798,7 +1804,7 @@ router.post('/generators-image', async (req: Request, res: Response) => {
 
   // `references` (nama klien ARKX) atau `refs` (nama halaman web) — sama-sama
   // data URI / URL https, maksimum 10 seperti halaman web-nya.
-  const rawRefs = Array.isArray(body.references) ? body.references : (Array.isArray(body.refs) ? body.refs : [])
+  const rawRefs = Array.isArray(body.references) ? body.references : Array.isArray(body.refs) ? body.refs : Array.isArray(body.images) ? body.images : Array.isArray(body.reference_images) ? body.reference_images : []
   const refs: string[] = []
   for (const ref of rawRefs) {
     if (refs.length >= 10) break
@@ -1816,8 +1822,12 @@ router.post('/generators-image', async (req: Request, res: Response) => {
   // use_unlimited mengikuti halaman web (default true): sesi cookie pool
   // adalah akun Unlimited; kredensial API key tidak memakai jalur ini.
   const upstreamBody: Record<string, unknown> = {
+    engine: 'flow',
     prompt,
     refs,
+    references: refs,
+    images: refs,
+    reference_images: refs,
     aspect,
     use_unlimited: auth.credential?.kind === 'cookie',
   }
@@ -1949,7 +1959,7 @@ router.post('/image', async (req: Request, res: Response) => {
 
   // `references` (nama lama klien) juga diterima, dipetakan ke dokumentasi:
   // upstream resmi memakai `images` (alias `refs`) — BUKAN `reference_images`.
-  const rawRefs = Array.isArray(body.reference_images) ? body.reference_images : (Array.isArray(body.references) ? body.references : [])
+  const rawRefs = Array.isArray(body.reference_images) ? body.reference_images : Array.isArray(body.references) ? body.references : Array.isArray(body.images) ? body.images : Array.isArray(body.refs) ? body.refs : []
   const refs: string[] = []
   for (const ref of rawRefs) {
     if (refs.length >= 10) break
@@ -1958,7 +1968,14 @@ router.post('/image', async (req: Request, res: Response) => {
     const isHttps = /^https:\/\/\S+$/i.test(ref) && ref.length <= 4096
     if (isDataUri || isHttps) refs.push(ref)
   }
-  if (refs.length) upstreamBody.images = refs
+  if (refs.length) {
+    // Semua alias dikirim: live GPT Image 2.5 pernah mengabaikan referensi
+    // bila hanya satu nama field yang dipakai (hasil text-to-image).
+    upstreamBody.images = refs
+    upstreamBody.refs = refs
+    upstreamBody.reference_images = refs
+    upstreamBody.references = refs
+  }
 
   console.log(`[nexabot-local] POST /api/v1/image (model: ${modelRaw}, refs: ${refs.length})`)
 

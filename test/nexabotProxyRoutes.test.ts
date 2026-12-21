@@ -405,7 +405,7 @@ test('/gpt-image: 429 upstream diteruskan tanpa membuat job', async () => {
 // Regresi Des 2026: relay mengirim sesi cookie pool ke /api/v1/image (401
 // "API key tidak valid") dan referensi sebagai `reference_images` — dua-duanya
 // tidak sesuai dokumen resmi, jadi edit ber-referensi tidak pernah berhasil.
-test('/image: referensi diteruskan sebagai `images`, bukan `reference_images`', async () => {
+test('/image: referensi diteruskan sebagai semua alias images/refs/reference_images/references', async () => {
   queue.push(() => jsonResponse({ ok: true, image: { url: 'https://cdn.nexabot.id/x.png' }, model: 'nano_banana_pro_2_1', credit_cost: 0.5, balance: 24.25 }))
   const res = await post('/api/public/nexabot/image', {
     prompt: 'Buat pakai kacamata',
@@ -418,7 +418,9 @@ test('/image: referensi diteruskan sebagai `images`, bukan `reference_images`', 
   assert.equal(calls.length, 1)
   assert.match(calls[0], /\/api\/v1\/image$/)
   assert.deepEqual(bodies[0].images, ['data:image/png;base64,AAA'])
-  assert.equal(bodies[0].reference_images, undefined, 'nama param lama tidak boleh ikut terkirim')
+  assert.deepEqual(bodies[0].reference_images, ['data:image/png;base64,AAA'])
+  assert.deepEqual(bodies[0].refs, ['data:image/png;base64,AAA'])
+  assert.deepEqual(bodies[0].references, ['data:image/png;base64,AAA'])
 })
 
 test('/image: nano_banana_pro_2_1 diterima; aspect 21:9 dijepit ke auto (enum dokumen)', async () => {
@@ -452,7 +454,9 @@ test('/image: GPT Image 2.5 edit meneruskan model + image_size + images', async 
   assert.equal(bodies[0].image_size, 'portrait_16_9')
   assert.deepEqual(bodies[0].images, ['data:image/png;base64,AAA'])
   assert.equal(bodies[0].aspect, undefined)
-  assert.equal(bodies[0].reference_images, undefined)
+  assert.deepEqual(bodies[0].reference_images, ['data:image/png;base64,AAA'])
+  assert.deepEqual(bodies[0].refs, ['data:image/png;base64,AAA'])
+  assert.deepEqual(bodies[0].references, ['data:image/png;base64,AAA'])
 })
 
 test('/submit: images diteruskan ke upstream bersama media (eksperimen edit referensi)', async () => {

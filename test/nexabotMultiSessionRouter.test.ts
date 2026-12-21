@@ -305,17 +305,17 @@ test('GPT Image 2.5 edit: endpoint + payload mempertahankan model dan referensi'
 
   assert.deepEqual(
     router.payloadForNexabotEndpoint('gpt_image_2_5_flare', payload, '/api/v1/image'),
-    { prompt: 'ganti latar', model: 'gpt_image_2_5_flare', image_size: 'portrait_16_9', images: ['data:image/png;base64,AAA'] },
+    { prompt: 'ganti latar', model: 'gpt_image_2_5_flare', image_size: 'portrait_16_9', images: ['data:image/png;base64,AAA'], refs: ['data:image/png;base64,AAA'], reference_images: ['data:image/png;base64,AAA'], references: ['data:image/png;base64,AAA'] },
     'API key: refs internal menjadi images upstream',
   )
   assert.deepEqual(
     router.payloadForNexabotEndpoint('gpt_image_2_5_flare', payload, '/api/v1/generate'),
-    { mode: 'img', prompt: 'ganti latar', model: 'gpt_image_2_5_flare', aspect: 5, media: ['data:image/png;base64,AAA'], images: ['data:image/png;base64,AAA'] },
+    { mode: 'img', prompt: 'ganti latar', model: 'gpt_image_2_5_flare', aspect: 5, media: ['data:image/png;base64,AAA'], images: ['data:image/png;base64,AAA'], refs: ['data:image/png;base64,AAA'], reference_images: ['data:image/png;base64,AAA'], references: ['data:image/png;base64,AAA'] },
     'cookie: job edit membawa model + gambar input',
   )
   assert.deepEqual(
     router.payloadForNexabotEndpoint('nano_banana_2', { prompt: 'x', refs: ['r'], aspect: '9:16' }, '/api/v1/image'),
-    { prompt: 'x', model: 'nano_banana_pro_2_1', aspect: '9:16', images: ['r'] },
+    { prompt: 'x', model: 'nano_banana_pro_2_1', aspect: '9:16', images: ['r'], refs: ['r'], reference_images: ['r'], references: ['r'] },
     'edit Nano tetap Pro 2.1',
   )
 })

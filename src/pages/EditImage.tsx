@@ -650,9 +650,23 @@ export default function EditImagePage() {
     auth: any,
     opts: { model?: string; aspect?: string; resolution?: string; imageSize?: string },
   ) => {
+    const modelAwal = opts.model || currentModel?.upstreamModel || 'nano_banana_2'
+    const editGpt = lib.nexabotImageFamily(modelAwal) === 'gpt-mai'
     const references: string[] = []
     for (const f of refFiles) {
       const small = await lib.compressForApi(f, 1024, 0.72)
+      // GPT Image/MAI upstream bisa mengabaikan data URI dan menghasilkan
+      // text-to-image. Upload dulu ke CDN ARKX dan kirim URL https publik;
+      // data URI hanya cadangan bila upload gagal.
+      if (editGpt) {
+        const { uploadBlobToCdn } = await import('@/lib/cdn')
+        const uploaded = await uploadBlobToCdn(small, small.name || `gpt-ref-${Date.now()}.jpg`).catch(() => ({ ok: false as const, error: 'upload gagal' }))
+        if (uploaded.ok && uploaded.url) {
+          references.push(uploaded.url)
+          continue
+        }
+        addLog('Upload referensi ke CDN gagal — memakai data URI sebagai cadangan...', 'warn')
+      }
       references.push(await new Promise<string>((resolve, reject) => {
         const r = new FileReader()
         r.onload = () => resolve(String(r.result))
@@ -686,14 +700,12 @@ export default function EditImagePage() {
     }
     const modelEdit = opts.model || currentModel?.upstreamModel || 'nano_banana_2'
     const route = lib.nexabotImageEditRoute(auth, references.length, modelEdit)
-    const jalur = route === 'generators-image' ? 'generator web' : route === 'image-job' ? 'jalur job edit' : '/image sinkron'
+    const jalur = route === 'generators-image' ? 'generator web' : '/image sinkron'
     const labelEdit = lib.nexabotImageFamily(modelEdit) === 'nano' ? 'Nano Banana Pro 2.1' : currentModel.label
     addLog(`[1/3] Edit gambar dengan ${labelEdit} (${references.length} referensi) via ${jalur}...`, 'info')
     const hasil = await lib.runWithNexabotThrottleRetry(() => (route === 'generators-image'
       ? lib.generateNexabotGeneratorsImage({ prompt: promptEdit, model: modelEdit, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth)
-      : route === 'image-job'
-        ? lib.generateNexabotImageJobExperiment({ prompt: promptEdit, model: modelEdit, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth, { onLog: (m: string) => addLog(m, 'debug') })
-        : lib.generateNexabotImageResilient({ prompt: promptEdit, model: modelEdit, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth, { onLog: (m: string) => addLog(m, 'debug') })), {
+      : lib.generateNexabotImageResilient({ prompt: promptEdit, model: modelEdit, aspect: opts.aspect, resolution: opts.resolution, imageSize: opts.imageSize, references }, auth, { onLog: (m: string) => addLog(m, 'debug') })), {
       onThrottle: (waitSeconds: number) => {
         addLog(`Antrean generate ARKX Nxbot penuh — menunggu ${waitSeconds}s lalu submit otomatis...`, 'warn')
       },
