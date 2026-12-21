@@ -389,7 +389,7 @@ export default function MotionPage() {
   // Saldo Rupiah wallet ARKX PSbot user (deduct per slot saat generate).
   const [posbotBalance, setPosbotBalance] = useState<number | null>(null)
   // Saldo Rupiah wallet Kie AI user (deduct per slot saat generate lewat token server).
-  const [kieWallet, setKieWallet] = useState<{ balance: number; charge?: number } | null>(null)
+  const [kieWallet, setKieWallet] = useState<{ balance: number; charge?: number; models?: Record<string, number> } | null>(null)
   const [dirghiBalance, setDirghiBalance] = useState<number | null>(null)
   const [dirghiServerReason, setDirghiServerReason] = useState<string | null>(null)
   const [universeAiBalance, setUniverseAiBalance] = useState<number | null>(null)
@@ -433,7 +433,7 @@ export default function MotionPage() {
     if (!authToken) return
     let alive = true
     fetchKieWallet(authToken)
-      .then((w) => { if (alive && w) setKieWallet({ balance: w.balance, charge: w.charge }) })
+      .then((w) => { if (alive && w) setKieWallet({ balance: w.balance, charge: w.charge, models: w.models }) })
       .catch(() => {})
     return () => { alive = false }
   }, [provider, authToken])
@@ -602,8 +602,13 @@ export default function MotionPage() {
   const rhCurrentAction = RH_KEY_TO_ACTION[modelKey] ?? 'motion-control'
   const rhCurrentCost = provider === 'runninghub' ? rhModelPrice(rhPricing, rhCurrentAction) : 0
   const rhTotalCost = rhCurrentCost * filledSlots
-  // Harga Kie AI efektif dari wallet (default Rp 1.500/generate).
-  const kieCurrentCost = provider === 'kie' ? (kieWallet?.charge ?? 1500) : 0
+  // Harga Kie AI efektif per model: katalog wallet (override admin sudah
+  // diterapkan server) → override publik → charge default → Rp 1.500.
+  // Slug = kunci model tanpa prefix `kie:` (sama dengan kunci katalog).
+  const kieSlug = modelKey.startsWith('kie:') ? modelKey.slice('kie:'.length) : ''
+  const kieCurrentCost = provider === 'kie'
+    ? (kieWallet?.models?.[kieSlug] ?? overrideFor('kie', kieSlug) ?? kieWallet?.charge ?? 1500)
+    : 0
   const kieTotalCost = kieCurrentCost * filledSlots
 
   const addSlot = () => {
