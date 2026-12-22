@@ -695,11 +695,14 @@ test('submit sesi: akun kredit kosong (402) dilewati ke akun berikutnya, bukan g
 })
 
 test('jedaPollBulkBerikutnya: cepat di awal, lalu kembali ke jeda dasar', () => {
-  assert.equal(jedaPollBulkBerikutnya(0), 5_000)
-  assert.equal(jedaPollBulkBerikutnya(44_000), 5_000)
-  assert.equal(jedaPollBulkBerikutnya(45_000), 10_000)
-  assert.equal(jedaPollBulkBerikutnya(149_000), 10_000)
-  assert.equal(jedaPollBulkBerikutnya(150_000), BULK_JEDA_POLL_MS)
+  assert.equal(jedaPollBulkBerikutnya(0), 3_000)
+  assert.equal(jedaPollBulkBerikutnya(44_000), 3_000)
+  assert.equal(jedaPollBulkBerikutnya(59_000), 3_000)
+  assert.equal(jedaPollBulkBerikutnya(60_000), 6_000)
+  assert.equal(jedaPollBulkBerikutnya(149_000), 6_000)
+  assert.equal(jedaPollBulkBerikutnya(179_000), 6_000)
+  assert.equal(jedaPollBulkBerikutnya(180_000), BULK_JEDA_POLL_MS)
+  assert.equal(BULK_JEDA_POLL_MS, 10_000)
   // Jeda dasar dari deps (mis. stub test 0) tidak pernah dinaikkan.
   assert.equal(jedaPollBulkBerikutnya(0, 0), 0)
   assert.equal(jedaPollBulkBerikutnya(60_000, 3_000), 3_000)

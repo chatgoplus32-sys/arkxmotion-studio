@@ -94,19 +94,20 @@ import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
-/** Jeda antar poll status ARKX Nxbot (frontend memakai backoff 3-15 detik). */
-export const BULK_JEDA_POLL_MS = 15_000
+/** Jeda antar poll status ARKX Nxbot (setelah tahap awal yang rapat). */
+export const BULK_JEDA_POLL_MS = 10_000
 
 /**
  * Jeda poll adaptif: video pendek sering selesai jauh di bawah 1 menit,
  * jadi menunggu 15 detik penuh setelah job selesai hanya menambah jeda
- * mati rata-rata ~7 detik per video. Awal poll tiap 5 detik (45 detik
- * pertama), lalu 10 detik, lalu jeda dasar — beban ke upstream tetap kecil
- * karena yang dicek hanya status job sendiri.
+ * mati rata-rata ~7 detik per video. Diperketat 22 Des 2026: 3 detik di
+ * menit pertama, 6 detik sampai 3 menit, lalu jeda dasar 10 detik —
+ * deteksi selesai lebih cepat ±4 detik per video, beban upstream tetap
+ * kecil karena yang dicek hanya status job sendiri.
  */
 export function jedaPollBulkBerikutnya(msBerlalu: number, jedaDasar: number = BULK_JEDA_POLL_MS): number {
-  if (msBerlalu < 45_000) return Math.min(5_000, jedaDasar)
-  if (msBerlalu < 150_000) return Math.min(10_000, jedaDasar)
+  if (msBerlalu < 60_000) return Math.min(3_000, jedaDasar)
+  if (msBerlalu < 180_000) return Math.min(6_000, jedaDasar)
   return jedaDasar
 }
 /** Batas poll satu varian — sama dengan polling frontend (20 menit). */
@@ -116,10 +117,11 @@ export const BULK_MAKS_POLL_MS = 20 * 60 * 1000
  *  macet tidak boleh menahan slot konkurensi selamanya. */
 export const BULK_MAKS_TUNGGU_LANE_MS = 10 * 60 * 1000
 /** Unduhan + pembersihan video bersamaan — tiap video ditahan penuh di
- *  memori (maks 200 MB) plus satu proses FFmpeg. 3 bersamaan tetap jauh di
- *  bawah anggaran VPS 10 GB, dan tidak lagi jadi titik sempit saat 4 lane
- *  cookie selesai hampir bersamaan. */
-export const BULK_MAKS_UNDUH_BERSAMAAN = 3
+ *  memori (maks 200 MB secara teori; video affiliate nyata ±5-15 MB) plus
+ *  satu proses FFmpeg. 4 bersamaan sejajar jumlah lane cookie pool agar
+ *  unduh/bersih tidak lagi jadi titik sempit saat semua lane selesai
+ *  hampir bersamaan (22 Des 2026; VPS 6 CPU / 10 GB memadai). */
+export const BULK_MAKS_UNDUH_BERSAMAAN = 4
 /** Batas umur satu run sebelum dihentikan paksa. */
 export const BULK_MAKS_RUN_MS = 12 * 60 * 60 * 1000
 /** Jeda tick worker yang mengecek run aktif. */
@@ -753,7 +755,9 @@ type HasilTungguLane = 'bebas' | 'tenggat' | 'berhenti'
 
 /**
  * Tunggu sampai ada lane ARKX Nxbot bebas (cekKetersediaan), sampai tenggat.
- * Jeda tiap putaran mengikuti retryAfterSeconds upstream (5–60 detik).
+ * Jeda tiap putaran mengikuti retryAfterSeconds upstream, dibatasi
+ * 3–20 detik (22 Des 2026: cap 60 detik lama membuat varian menunggu
+ * penuh padahal lane sudah bebas).
  * Dipakai SEBELUM potong saldo dan saat submit mengembalikan MODEL_BUSY —
  * di kedua titik varian menunggu, bukan gagal. Kembalikan 'berhenti' bila
  * run diminta berhenti di tengah menunggu.
@@ -764,7 +768,7 @@ async function tungguLaneBebas(deps: BulkDeps, runId: number, tenggat: number): 
     if (cek.ok) return 'bebas'
     if (runHarusBerhenti(runId)) return 'berhenti'
     if (Date.now() >= tenggat) return 'tenggat'
-    const jedaMs = Math.min(Math.max((cek.retryAfterSeconds ?? 15) * 1000, 5000), 60000)
+    const jedaMs = Math.min(Math.max((cek.retryAfterSeconds ?? 15) * 1000, 3000), 20000)
     await deps.tidur(jedaMs)
   }
 }
