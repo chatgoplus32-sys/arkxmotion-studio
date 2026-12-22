@@ -302,6 +302,7 @@ export interface VarianBulk {
   campaign_id: number
   hook: string
   script: string
+  cta: string
   video_prompt: string
   status: string
   result_url: string
