@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, narasiKepanjangan, estimasiDetikBaca, outfitUntukUrutan } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, estimasiDetikBaca, outfitUntukUrutan } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -629,7 +629,9 @@ export default function AffiliateAutomationPage() {
       return
     }
     if (antiOverclaim) {
-      const klaim = deteksiOverclaim(v.script, v.cta)
+      const prodGuard = products.find((p) => p.id === camp?.product_id)
+      const konteksGuard = prodGuard ? `${prodGuard.name} ${prodGuard.description || ''} ${prodGuard.category || ''}` : ''
+      const klaim = deteksiOverclaimDenganProduk([v.script, v.cta], konteksGuard)
       if (klaim.length) {
         toast(`Script mengandung klaim berlebihan (${klaim.join(', ')}) — perbaiki script/CTA dulu (atau matikan Anti Overclaim bila memang disengaja)`, 'error')
         return
@@ -667,9 +669,12 @@ export default function AffiliateAutomationPage() {
       return
     }
     if (antiOverclaim) {
-      const klaimBulk = antre.filter((v) => deteksiOverclaim(v.script, v.cta).length > 0)
+      const campBulk = campaigns.find((c) => c.id === campaignId)
+      const prodBulk = products.find((p) => p.id === campBulk?.product_id)
+      const konteksBulk = prodBulk ? `${prodBulk.name} ${prodBulk.description || ''} ${prodBulk.category || ''}` : ''
+      const klaimBulk = antre.filter((v) => deteksiOverclaimDenganProduk([v.script, v.cta], konteksBulk).length > 0)
       if (klaimBulk.length) {
-        const contoh = deteksiOverclaim(klaimBulk[0]!.script, klaimBulk[0]!.cta).join(', ')
+        const contoh = deteksiOverclaimDenganProduk([klaimBulk[0]!.script, klaimBulk[0]!.cta], konteksBulk).join(', ')
         toast(`${klaimBulk.length} varian mengandung klaim berlebihan (${contoh}) — perbaiki script/CTA dulu (atau matikan Anti Overclaim bila memang disengaja)`, 'error')
         return
       }
@@ -1034,7 +1039,9 @@ export default function AffiliateAutomationPage() {
                 <Megaphone className="h-4 w-4" /><span className="text-sm font-semibold">Varian {i + 1}</span>
                 <Badge>{v.status}</Badge>
                 {(() => {
-                  const klaim = deteksiOverclaim(v.hook, v.script, v.cta, v.caption, v.hashtags)
+                  const prodBadge = products.find((p) => p.id === campaigns.find((c) => c.id === v.campaign_id)?.product_id)
+                  const konteksBadge = prodBadge ? `${prodBadge.name} ${prodBadge.description || ''} ${prodBadge.category || ''}` : ''
+                  const klaim = deteksiOverclaimDenganProduk([v.hook, v.script, v.cta, v.caption, v.hashtags], konteksBadge)
                   return klaim.length > 0 ? (
                     <span
                       className="inline-flex items-center gap-1 rounded-full border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-bold text-amber-400"

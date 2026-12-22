@@ -4,7 +4,7 @@
 
 // Deteksi + aturan anti-overclaim tinggal bersama server di modul shared
 // supaya pola klien dan worker tidak pernah meleset satu sama lain.
-export { aturanAntiOverclaim, deteksiOverclaim } from '../../shared/affiliateOverclaim.js'
+export { aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk } from '../../shared/affiliateOverclaim.js'
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 
 export interface ReferensiAffiliate {

@@ -90,7 +90,7 @@ import {
   resultUrlValid,
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
-import { deteksiOverclaim } from '../../shared/affiliateOverclaim.js'
+import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
@@ -849,7 +849,7 @@ export async function prosesSatuVarianBulk(
     // Peringatan overclaim di log run (tidak memblokir — toggle Anti
     // Overclaim adalah pilihan operator di UI; server mencatat supaya
     // varian berisiko terlihat di audit, bukan lolos diam-diam).
-    const klaimOc: string[] = deteksiOverclaim(variant.hook, variant.script, variant.cta, variant.caption, variant.hashtags)
+    const klaimOc: string[] = deteksiOverclaimDenganProduk([variant.hook, variant.script, variant.cta, variant.caption, variant.hashtags], `${product.name} ${product.description || ''}`)
     if (klaimOc.length) {
       tambahLogBulkRun(runId, `⚠ Overclaim terdeteksi (${klaimOc.join(', ')}): ${label}`)
     }

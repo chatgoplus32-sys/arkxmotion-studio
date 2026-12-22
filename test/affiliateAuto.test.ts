@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
 import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, narasiKepanjangan, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../src/lib/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../src/lib/affiliateAuto.ts'
 
 after(() => bersihkanTempDb())
 
@@ -570,6 +570,20 @@ test('deteksi overclaim: klaim angka/tempo/dokter/terlaris/aman-rentan tidak mel
   assert.ok(aturan.includes('berjangka waktu') && aturan.includes('dokter'), 'aturan prompt harus menyebut janji tempo + dukungan dokter')
 })
 
+test('sertifikat yang tertulis di data produk tidak memblokir; yang tidak tertulis tetap terdeteksi', () => {
+  // Kasus nyata 22 Des 2026: produk "Sertifikasi: Halal" dengan script
+  // "bersertifikat halal" — klaim berdasar data, bukan karangan.
+  assert.equal(sertifikatTerdukungOlehProduk('Kue ini bersertifikat halal dan enak', 'Kue lapis. Sertifikasi: Halal. Ukuran 16 cm'), true)
+  assert.deepEqual(deteksiOverclaimDenganProduk(['bersertifikat halal, rasanya enak'], 'Sertifikasi: Halal'), [])
+  assert.equal(sertifikatTerdukungOlehProduk('Sudah terdaftar BPOM', 'Lotion wajah dengan izin BPOM resmi'), true)
+  // Tidak tertulis di produk → tetap terdeteksi.
+  assert.ok(deteksiOverclaimDenganProduk(['Sudah terdaftar BPOM'], 'Kue enak rumahan').includes('izin/sertifikat'))
+  assert.ok(deteksiOverclaimDenganProduk(['Bersertifikat halal'], 'Kue enak rumahan').includes('izin/sertifikat'))
+  // Script hanya menyebut "bersertifikat" tanpa jenis: produk yang
+  // mencantumkan sertifikasi apa pun mendukungnya.
+  assert.equal(sertifikatTerdukungOlehProduk('Sudah bersertifikat, tenang saja', 'Produk dengan sertifikasi halal resmi'), true)
+})
+
 test('halaman affiliate memakai panduan durasi + tombol anti overclaim', () => {
   const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
   const halaman = baca('src/pages/AffiliateAutomation.tsx')
@@ -577,7 +591,7 @@ test('halaman affiliate memakai panduan durasi + tombol anti overclaim', () => {
   assert.match(halaman, /antiOverclaim \? \[aturanAntiOverclaim\(\)\] : \[\]/)
   assert.match(halaman, /setAntiOverclaim\(\(v\) => !v\)/)
   assert.match(halaman, /Anti Overclaim \{antiOverclaim \? 'ON' : 'OFF'\}/)
-  assert.match(halaman, /deteksiOverclaim\(v\.hook, v\.script, v\.cta, v\.caption, v\.hashtags\)/)
+  assert.match(halaman, /deteksiOverclaimDenganProduk\(\[v\.hook, v\.script, v\.cta, v\.caption, v\.hashtags\]/)
   assert.match(halaman, /Narasi \{durasi\} dtk · maks \{maksKataScriptAffiliate\(durasi\)\} kata/)
 })
 

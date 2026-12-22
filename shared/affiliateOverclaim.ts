@@ -56,3 +56,37 @@ export function deteksiOverclaim(...teks: (string | null | undefined)[]): string
   }
   return hasil
 }
+
+const TOKEN_SERTIFIKAT = ['bpom', 'fda', 'halal'] as const
+
+/**
+ * Apakah klaim sertifikat di script/CTA didukung data produk? Sertifikat
+ * yang memang tertulis di deskripsi produk (mis. "Sertifikasi: Halal",
+ * "Terdaftar di BPOM") adalah klaim berdasar data — memblokirnya adalah
+ * false positive (kasus nyata 22 Des 2026: script "bersertifikat halal"
+ * untuk produk yang deskripsinya mencantumkan sertifikasi Halal).
+ * Token jenis sertifikat yang disebut script harus muncul di teks produk;
+ * bila script hanya bilang "bersertifikat" tanpa jenis, cukup produk
+ * menyebut sertifikasi apa pun.
+ */
+export function sertifikatTerdukungOlehProduk(teksScriptCta: string, teksProduk: string): boolean {
+  const script = teksScriptCta || ''
+  const produk = teksProduk || ''
+  const disebut = TOKEN_SERTIFIKAT.filter((t) => new RegExp(`\\b${t}\\b`, 'i').test(script))
+  if (disebut.length) return disebut.every((t) => new RegExp(`\\b${t}\\b`, 'i').test(produk))
+  if (/\b(bersertifikat|tersertifikasi)\b/i.test(script)) return /\b(sertifikasi|halal|bpom|fda)\b/i.test(produk)
+  return false
+}
+
+/** deteksiOverclaim dengan pengecualian sertifikat terdukung data produk. */
+export function deteksiOverclaimDenganProduk(
+  teks: (string | null | undefined)[],
+  konteksProduk: string,
+): string[] {
+  const hasil = deteksiOverclaim(...teks)
+  if (hasil.includes('izin/sertifikat') && konteksProduk
+    && sertifikatTerdukungOlehProduk(teks.filter(Boolean).join(' '), konteksProduk)) {
+    return hasil.filter((l) => l !== 'izin/sertifikat')
+  }
+  return hasil
+}
