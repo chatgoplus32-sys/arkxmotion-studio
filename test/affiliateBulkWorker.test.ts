@@ -122,6 +122,8 @@ test('prompt server sama dengan prompt frontend untuk semua kombinasi referensi'
   for (const [adaKarakter, adaProduk] of [[true, true], [true, false], [false, true], [false, false]] as const) {
     const opts = { ...dasar, adaKarakter, adaProduk }
     assert.equal(promptKonsistensiAffiliateServer(opts), promptKonsistensiAffiliate(opts))
+    const dgnOutfit = { ...opts, outfit: 'Kemeja putih kasual, di taman pagi hari' }
+    assert.equal(promptKonsistensiAffiliateServer(dgnOutfit), promptKonsistensiAffiliate(dgnOutfit), 'paritas prompt outfit klien/server')
   }
 })
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
 import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, narasiKepanjangan, estimasiDetikBaca } from '../src/lib/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, narasiKepanjangan, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../src/lib/affiliateAuto.ts'
 
 after(() => bersihkanTempDb())
 
@@ -141,6 +141,27 @@ test('prompt konsistensi menyesuaikan foto referensi', () => {
   assert.doesNotMatch(produkSaja, /FIRST reference/)
   const tanpa = promptKonsistensiAffiliate({ ...dasar, adaKarakter: false, adaProduk: false })
   assert.doesNotMatch(tanpa, /CONSISTENCY/)
+})
+
+test('prompt outfit: ganti kostum+nuansa per varian, wajah/produk tetap konsisten', () => {
+  const dasar = { videoPrompt: 'A man holds perfume', script: 'Wangi banget', namaProduk: 'Parfum X', deskripsiProduk: 'botol hitam 50ml' }
+  const outfit = 'Blazer krem elegan, di kafe modern sore hari'
+  const p = promptKonsistensiAffiliate({ ...dasar, adaKarakter: true, adaProduk: true, outfit })
+  assert.ok(p.includes(`OUTFIT & NUANCE: ${outfit}`), 'baris outfit harus ada')
+  assert.ok(p.includes('ignore the outfit in the reference photo'), 'pakaian foto referensi harus diabaikan')
+  assert.ok(p.includes('same face, hairstyle, skin tone.'), 'wajah tetap dikunci tanpa klausa outfit lama')
+  assert.ok(!p.includes('skin tone, and outfit.'), 'klausa outfit lama tidak boleh muncul saat outfit diganti')
+  // Tanpa outfit: perilaku lama persis.
+  const polos = promptKonsistensiAffiliate({ ...dasar, adaKarakter: true, adaProduk: true })
+  assert.ok(polos.includes('skin tone, and outfit.'))
+  assert.ok(!polos.includes('OUTFIT & NUANCE'))
+})
+
+test('outfitUntukUrutan: preset bergilir deterministik', () => {
+  assert.equal(outfitUntukUrutan(0), DAFTAR_OUTFIT_PRESET_AFFILIATE[0])
+  assert.equal(outfitUntukUrutan(1), DAFTAR_OUTFIT_PRESET_AFFILIATE[1])
+  assert.equal(outfitUntukUrutan(DAFTAR_OUTFIT_PRESET_AFFILIATE.length), DAFTAR_OUTFIT_PRESET_AFFILIATE[0])
+  assert.equal(outfitUntukUrutan(-1), DAFTAR_OUTFIT_PRESET_AFFILIATE[DAFTAR_OUTFIT_PRESET_AFFILIATE.length - 1])
 })
 
 test('antrean bulk hanya varian belum selesai', () => {

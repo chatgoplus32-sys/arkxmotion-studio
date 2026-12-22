@@ -442,13 +442,13 @@ router.post('/campaigns/:id/scripts', authenticateToken, (req: AuthRequest, res:
   const batasScript = batasScriptError(req.user!.id, variants.length)
   if (batasScript) return res.status(batasScript.status).json({ error: batasScript.error })
   const insert = db.prepare(
-    `INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, script, cta, caption, hashtags, video_prompt, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft')`,
+    `INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, script, cta, outfit, caption, hashtags, video_prompt, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')`,
   )
   const ids: number[] = []
   const tx = db.transaction(() => {
     for (const v of variants) {
-      const info = insert.run(req.user!.id, id, teks(v?.hook, 500), teks(v?.script, 3000), teks(v?.cta, 500),
+      const info = insert.run(req.user!.id, id, teks(v?.hook, 500), teks(v?.script, 3000), teks(v?.cta, 500), teks(v?.outfit, 300),
         teks(v?.caption, 3000), teks(v?.hashtags, 1000), teks(v?.video_prompt, 3000))
       ids.push(Number(info.lastInsertRowid))
     }
@@ -481,13 +481,14 @@ router.patch('/variants/:id', authenticateToken, (req: AuthRequest, res: Respons
     return res.status(400).json({ error: "Status varian tidak valid (klien hanya boleh draft/queued/failed; 'done' dan 'generating' ditulis server)" })
   }
   db.prepare(
-    `UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ?, caption = ?, hashtags = ?,
+    `UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ?, outfit = ?, caption = ?, hashtags = ?,
        video_prompt = ?, status = ?, error = ?, updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND user_id = ?`,
   ).run(
     req.body?.hook === undefined ? milik.hook : teks(req.body.hook, 500),
     req.body?.script === undefined ? milik.script : teks(req.body.script, 3000),
     req.body?.cta === undefined ? milik.cta : teks(req.body.cta, 500),
+    req.body?.outfit === undefined ? (milik.outfit ?? '') : teks(req.body.outfit, 300),
     req.body?.caption === undefined ? milik.caption : teks(req.body.caption, 3000),
     req.body?.hashtags === undefined ? milik.hashtags : teks(req.body.hashtags, 1000),
     req.body?.video_prompt === undefined ? milik.video_prompt : teks(req.body.video_prompt, 3000),

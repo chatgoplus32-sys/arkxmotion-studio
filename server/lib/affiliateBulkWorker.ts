@@ -303,6 +303,7 @@ export interface VarianBulk {
   hook: string
   script: string
   cta: string
+  outfit: string
   video_prompt: string
   status: string
   result_url: string
@@ -461,25 +462,30 @@ export function promptKonsistensiAffiliateServer(opts: {
   namaProduk: string
   deskripsiProduk?: string
   catatanKarakter?: string
+  outfit?: string
   adaKarakter: boolean
   adaProduk: boolean
 }): string {
+  const outfit = (opts.outfit || '').trim()
   const baris: string[] = [opts.videoPrompt.trim()]
   if (opts.adaKarakter && opts.adaProduk) {
     baris.push(
-      'CONSISTENCY: The person in the video must be exactly the same person as in the FIRST reference photo — same face, hairstyle, skin tone, and outfit. ' +
+      'CONSISTENCY: The person in the video must be exactly the same person as in the FIRST reference photo — same face, hairstyle, skin tone' + (outfit ? '.' : ', and outfit.') + ' ' +
       'The product must be exactly the same product as in the SECOND reference photo — same bottle/packaging shape, label, logo, and colors. ' +
       'Do not redesign, replace, or morph the product; keep it clearly visible and unchanged in every frame.',
     )
   } else if (opts.adaKarakter) {
     baris.push(
-      'CONSISTENCY: The person in the video must be exactly the same person as in the reference photo — same face, hairstyle, skin tone, and outfit in every frame.',
+      'CONSISTENCY: The person in the video must be exactly the same person as in the reference photo — same face, hairstyle, skin tone' + (outfit ? '.' : ', and outfit in every frame.'),
     )
   } else if (opts.adaProduk) {
     baris.push(
       'CONSISTENCY: The product must be exactly the same product as in the reference photo — same bottle/packaging shape, label, logo, and colors. ' +
       'Do not redesign, replace, or morph the product; keep it clearly visible and unchanged in every frame.',
     )
+  }
+  if (outfit) {
+    baris.push(`OUTFIT & NUANCE: ${outfit} — the character's clothing MUST be changed to this outfit (ignore the outfit in the reference photo; keep her face and identity exactly the same), and the scene, lighting and mood must follow this description. The product stays exactly the same.`)
   }
   baris.push(`Product: ${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`)
   if (opts.catatanKarakter) baris.push(`Character note: ${opts.catatanKarakter}`)
@@ -894,6 +900,7 @@ export async function prosesSatuVarianBulk(
     const prompt = promptKonsistensiAffiliateServer({
       videoPrompt: variant.video_prompt,
       script: variant.script,
+      outfit: variant.outfit,
       namaProduk: product.name || 'produk',
       deskripsiProduk: product.description,
       catatanKarakter: campaign.character_note,

@@ -2018,6 +2018,7 @@ db.exec(`
     hook TEXT NOT NULL DEFAULT '',
     script TEXT NOT NULL DEFAULT '',
     cta TEXT NOT NULL DEFAULT '',
+    outfit TEXT NOT NULL DEFAULT '',
     caption TEXT NOT NULL DEFAULT '',
     hashtags TEXT NOT NULL DEFAULT '',
     video_prompt TEXT NOT NULL DEFAULT '',
@@ -2145,6 +2146,14 @@ if (!kolomCampaign.some((c) => c.name === 'video_duration')) {
 // Campaign lama yang terlanjur tersimpan 20/30 detik (ditolak Omni Flash)
 // dinormalisasi ke 15 sekali jalan; idempoten.
 db.exec('UPDATE affiliate_auto_campaign SET video_duration = 15 WHERE video_duration NOT IN (5, 10, 15)')
+
+// Outfit & nuansa per varian (fitur ganti kostum bulk, 22 Des 2026): DB lama
+// belum punya kolomnya — CREATE TABLE di blok affiliate sudah memuatnya
+// untuk instalasi baru.
+const kolomVarian = db.prepare('PRAGMA table_info(affiliate_auto_variant)').all() as { name: string }[]
+if (!kolomVarian.some((c) => c.name === 'outfit')) {
+  db.exec("ALTER TABLE affiliate_auto_variant ADD COLUMN outfit TEXT NOT NULL DEFAULT ''")
+}
 
 // Migrasi P1-1 (audit 7 Des 2026): tabel affiliate_auto_daily_usage di DB
 // lama punya CHECK(jenis IN ('video')) yang menolak baris 'script', dan

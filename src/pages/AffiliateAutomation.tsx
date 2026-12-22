@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, narasiKepanjangan, estimasiDetikBaca } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, narasiKepanjangan, estimasiDetikBaca, outfitUntukUrutan } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -23,7 +23,7 @@ import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateC
 
 interface Product { id: number; url: string; marketplace: string; name: string; description: string; price: string; image_url: string; category: string; affiliate_url: string }
 interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; video_duration?: number; product_name?: string; product_image_url?: string; variant_count?: number }
-interface Variant { id: number; campaign_id: number; hook: string; script: string; cta: string; caption: string; hashtags: string; video_prompt: string; status: string; result_url: string; error: string; updated_at?: string }
+interface Variant { id: number; campaign_id: number; hook: string; script: string; cta: string; outfit: string; caption: string; hashtags: string; video_prompt: string; status: string; result_url: string; error: string; updated_at?: string }
 interface SocialConnection { id: number; platform: string; label: string; external_id: string; created_at: string }
 interface ScheduledPost { id: number; variant_id: number; platform: string; caption: string; scheduled_at: string; status: string; posted_url: string; error: string; attempts: number }
 interface BulkRun { id: number; status: string; total: number; selesai: number; berhasil: number; gagal: number; log_lines: string[]; error: string }
@@ -537,6 +537,7 @@ export default function AffiliateAutomationPage() {
       const promptVideo = promptKonsistensiAffiliate({
         videoPrompt: v.video_prompt,
         script: v.script,
+        outfit: v.outfit,
         namaProduk: prod?.name || 'produk',
         deskripsiProduk: prod?.description,
         catatanKarakter: camp?.character_note,
@@ -684,6 +685,26 @@ export default function AffiliateAutomationPage() {
     } catch (e: any) {
       toast(e.message || 'Gagal memulai antrean bulk', 'error')
       aturBusy(''); setAntrean(null)
+    }
+  }
+
+  // Isi outfit & nuansa berbeda (bergilir dari preset) untuk semua varian
+  // antrean: karakter + produk tetap konsisten, kostum/tempat tiap video
+  // berubah. User tetap bisa mengedit field Outfit per varian sesudahnya.
+  const variasikanOutfitSemua = async () => {
+    if (!token || busyRef.current || !campaignId) return
+    const antre = varianAntrean(variants)
+    if (!antre.length) { toast('Tidak ada varian yang perlu digenerate', 'info'); return }
+    if (!window.confirm(`Isi outfit & nuansa berbeda untuk ${antre.length} varian (bergilir dari preset)? Karakter dan produk tetap sama; pakaian dan tempatnya berubah tiap video. Outfit yang sudah terisi akan ditimpa.`)) return
+    aturBusy('outfit')
+    try {
+      for (let i = 0; i < antre.length; i++) {
+        await simpanEditVarian(antre[i]!, { outfit: outfitUntukUrutan(i) })
+      }
+      toast(`${antre.length} varian diberi outfit & nuansa bergilir — cek/edit per varian sebelum generate`, 'success')
+      await muatVarian(campaignId)
+    } finally {
+      aturBusy('')
     }
   }
 
@@ -948,10 +969,16 @@ export default function AffiliateAutomationPage() {
           </Button>
           {!campaignId && <span className="text-xs text-muted-foreground">Pilih campaign dulu.</span>}
           {campaignId && varianAntrean(variants).length > 0 && (
-            <Button onClick={generateSemuaAntrean} disabled={!!busy}>
-              {busy === 'antrean' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListVideo className="h-4 w-4" />}
-              Generate semua varian (antrean {varianAntrean(variants).length})
-            </Button>
+            <>
+              <Button onClick={generateSemuaAntrean} disabled={!!busy}>
+                {busy === 'antrean' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListVideo className="h-4 w-4" />}
+                Generate semua varian (antrean {varianAntrean(variants).length})
+              </Button>
+              <Button variant="outline" onClick={variasikanOutfitSemua} disabled={!!busy} title="Isi outfit & nuansa berbeda (bergilir) untuk semua varian antrean">
+                {busy === 'outfit' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                Variasikan outfit ({varianAntrean(variants).length})
+              </Button>
+            </>
           )}
           {campaignId && jumlahVideoSiapUnduh > 0 && (
             <Button onClick={downloadSemuaVideo} disabled={!!busy}>
@@ -1028,6 +1055,7 @@ export default function AffiliateAutomationPage() {
               </div>
               <div><Label>Hook</Label><Input defaultValue={v.hook} disabled={!!busy} onBlur={(e) => e.target.value !== v.hook && void simpanEditVarian(v, { hook: e.target.value })} /></div>
               <div><Label>Script voiceover</Label><textarea className={inputCls} rows={2} defaultValue={v.script} disabled={!!busy} onBlur={(e) => e.target.value !== v.script && void simpanEditVarian(v, { script: e.target.value })} /></div>
+              <div><Label>Outfit &amp; nuansa (opsional — kosongkan untuk pakai outfit foto referensi)</Label><Input defaultValue={v.outfit || ''} disabled={!!busy} placeholder="mis. Blazer krem elegan, di kafe modern sore hari" onBlur={(e) => e.target.value !== (v.outfit || '') && void simpanEditVarian(v, { outfit: e.target.value })} /></div>
               <div><Label>Caption</Label><textarea className={inputCls} rows={2} defaultValue={v.caption} disabled={!!busy} onBlur={(e) => e.target.value !== v.caption && void simpanEditVarian(v, { caption: e.target.value })} /></div>
               <p className="text-xs text-muted-foreground">{v.hashtags}</p>
               {v.error && <p className="text-xs text-destructive">{v.error}</p>}

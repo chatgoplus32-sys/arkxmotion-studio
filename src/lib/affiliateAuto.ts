@@ -28,25 +28,31 @@ export function promptKonsistensiAffiliate(opts: {
   namaProduk: string
   deskripsiProduk?: string
   catatanKarakter?: string
+  /** Ganti outfit & nuansa per varian (kosong = pakai outfit foto referensi). */
+  outfit?: string
   adaKarakter: boolean
   adaProduk: boolean
 }): string {
+  const outfit = (opts.outfit || '').trim()
   const baris: string[] = [opts.videoPrompt.trim()]
   if (opts.adaKarakter && opts.adaProduk) {
     baris.push(
-      'CONSISTENCY: The person in the video must be exactly the same person as in the FIRST reference photo — same face, hairstyle, skin tone, and outfit. ' +
+      'CONSISTENCY: The person in the video must be exactly the same person as in the FIRST reference photo — same face, hairstyle, skin tone' + (outfit ? '.' : ', and outfit.') + ' ' +
       'The product must be exactly the same product as in the SECOND reference photo — same bottle/packaging shape, label, logo, and colors. ' +
       'Do not redesign, replace, or morph the product; keep it clearly visible and unchanged in every frame.',
     )
   } else if (opts.adaKarakter) {
     baris.push(
-      'CONSISTENCY: The person in the video must be exactly the same person as in the reference photo — same face, hairstyle, skin tone, and outfit in every frame.',
+      'CONSISTENCY: The person in the video must be exactly the same person as in the reference photo — same face, hairstyle, skin tone' + (outfit ? '.' : ', and outfit in every frame.'),
     )
   } else if (opts.adaProduk) {
     baris.push(
       'CONSISTENCY: The product must be exactly the same product as in the reference photo — same bottle/packaging shape, label, logo, and colors. ' +
       'Do not redesign, replace, or morph the product; keep it clearly visible and unchanged in every frame.',
     )
+  }
+  if (outfit) {
+    baris.push(`OUTFIT & NUANCE: ${outfit} — the character's clothing MUST be changed to this outfit (ignore the outfit in the reference photo; keep her face and identity exactly the same), and the scene, lighting and mood must follow this description. The product stays exactly the same.`)
   }
   baris.push(`Product: ${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`)
   if (opts.catatanKarakter) baris.push(`Character note: ${opts.catatanKarakter}`)
@@ -61,6 +67,33 @@ export function promptKonsistensiAffiliate(opts: {
     )
   }
   return baris.filter(Boolean).join('\n')
+}
+
+/**
+ * Preset outfit & nuansa untuk variasi bulk: satu karakter + produk yang
+ * sama, tetapi kostum dan suasana/tempat berbeda di tiap video. Dipakai
+ * tombol "Variasikan outfit" — user tetap bisa mengedit per varian.
+ */
+export const DAFTAR_OUTFIT_PRESET_AFFILIATE: string[] = [
+  'Kemeja putih kasual rapi, di kamar terang nuansa pagi yang hangat',
+  'Kaos santai dan celana jeans, di kafe modern siang hari',
+  'Blazer krem elegan, di jalan kota sore hari dengan lampu hangat',
+  'Dress midi bunga lembut, di taman bunga cerah pagi hari',
+  'Sweater rajut pastel hangat, di ruang tamu cozy sore hari',
+  'Kemeja denim santai, di pantai terang siang hari',
+  'Blouse satin elegan dan rok plisket, di pusat perbelanjaan modern',
+  'Hoodie oversize nyaman, di kamar kos nuansa malam yang hangat',
+  'Atasan batik modern, di teras rumah sore hari',
+  'Gaun simple warna pastel, di pesta taman sore hari',
+  'Kemeja lengan pendek tropis, di pasar tradisional cerah siang hari',
+  'Jaket kulit dan kaos hitam, di jalanan kota malam hari dengan lampu neon',
+]
+
+/** Preset outfit untuk urutan varian ke-`index` (0-based, berputar). */
+export function outfitUntukUrutan(index: number): string {
+  const n = DAFTAR_OUTFIT_PRESET_AFFILIATE.length
+  const i = ((Math.floor(index) % n) + n) % n
+  return DAFTAR_OUTFIT_PRESET_AFFILIATE[i]!
 }
 
 /** Varian `generating` dianggap macet kalau lebih tua dari ini (menit). */
