@@ -93,6 +93,11 @@ import {
   psbotRatioHint, psbotRatioLabel, psbotValidate,
 } from '@/lib/psbotUx'
 import type { PosbotMode } from '@/lib/posbot'
+import {
+  DRGHI_GROUPS, drghiCaraPakai, drghiDefaultMode, drghiInputBadges,
+  drghiMetaOfValue, drghiModeButuh, drghiModeLimits, drghiModeMetaOf,
+  drghiModelsInGroup, drghiRatioHint, drghiRatioLabel, drghiValidate,
+} from '@/lib/drghiUx'
 
 // Voice default untuk mode Voice Over ARKX Nxbot — salah satu nama dari daftar
 // voice resmi ARKX Nxbot (GET /api/v1/modes → voices).
@@ -106,7 +111,7 @@ const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommen
   nexabot: { tagline: 'Paling mudah untuk pemula — Omni Flash dari teks, foto, bahan gambar, referensi video, sampai lanjutkan video.', recommended: true },
   seavi: { tagline: 'Banyak model populer (Kling, Seedance, Wan) — bayar pakai token, 1–2 token per video.' },
   posbot: { tagline: 'Banyak pilihan model (Grok, Seedance, Wan, Kling, Omni Flash) — bayar saldo Rupiah per video, harga jelas di tiap model.' },
-  dirghi: { tagline: 'Model siap pakai (Grok, Wan, MiniMax) — top up saldo Rupiah, tanpa ribet.' },
+  dirghi: { tagline: 'Grok, Wan video panjang, dan MiniMax H3 5 cara pakai — bayar saldo Rupiah per video, harga jelas di tiap model.' },
   universeai: { tagline: 'Model premium terbaru (Seedance, Wan, Kling) — bayar saldo Rupiah per video.' },
   muller: { tagline: 'Katalog model video lengkap — bayar saldo Rupiah, harga mulai terlihat di tiap model.' },
 }
@@ -267,6 +272,7 @@ export default function ImageToVideoPage() {
   const [posbotMode, setPosbotMode] = useState('')
   const [svSearch, setSvSearch] = useState('')
   const [psSearch, setPsSearch] = useState('')
+  const [dgSearch, setDgSearch] = useState('')
   const [dirghiMode, setDirghiMode] = useState('')
   const [mullerMode, setMullerMode] = useState('')
   const [mullerDuration, setMullerDuration] = useState('')
@@ -822,6 +828,29 @@ export default function ImageToVideoPage() {
   const psCounts = { images: psImageFiles.length, videos: psVideoFiles.length, audios: psAudioFiles.length }
   const psValidationError = psMeta ? psbotValidate(psMeta, psMode, prompt, psCounts) : null
   const psSaldoCukup = !psMeta || user?.role === 'admin' || !authToken || (posbotWallet?.balance ?? 0) >= psMeta.price
+  // ── ARKX Drghi (jalur Biasa) ───────────────────────────────────────
+  // Ritme: pilih model AI → kebutuhan/mode → ukuran/durasi →
+  // lampirkan → prompt → periksa & buat. Hanya hidup di jalur Biasa +
+  // provider dirghi + value katalog Drghi; provider lain, Nxbot, SV
+  // labs, PSbot, dan jalur Premium memakai alur masing-masing.
+  const dgMeta = !isPremiumJalur && isDirghi ? drghiMetaOfValue(model, dirghiSpec) : null
+  const isDrghiUx = !!dgMeta
+  const dgMode: string = dgMeta
+    ? (dgMeta.modes.some((m) => m.id === dirghiMode) ? dirghiMode : drghiDefaultMode(dgMeta))
+    : 'i2v'
+  const dgLimits = dgMeta ? drghiModeLimits(dgMeta, dgMode) : null
+  const dgImageFiles = refFiles.filter((f) => f.type.startsWith('image/'))
+  const dgVideoFiles = refFiles.filter((f) => f.type.startsWith('video/'))
+  const dgAudioFiles = refFiles.filter((f) => f.type.startsWith('audio/'))
+  const dgCounts = { images: dgImageFiles.length, videos: dgVideoFiles.length, audios: dgAudioFiles.length }
+  const dgValidationError = dgMeta ? drghiValidate(dgMeta, dgMode, prompt, dgCounts) : null
+  // Drghi server-managed: wajib login, saldo Rupiah dipotong per model.
+  const dgSaldoKurang = !!dgMeta && user?.role !== 'admin' && !!authToken && !!dirghiWallet && dirghiWallet.balance < dgMeta.price
+  const dgDurasiLabel = dgMeta
+    ? dgMeta.durations.length > 0
+      ? `${currentQuality?.duration ?? 15} detik`
+      : dgMeta.durationLabel.replace(' dtk', ' detik')
+    : '—'
   const universeAiEffectiveDuration = universeAiIsEdit ? (universeAiBilledSeconds ?? undefined) : currentQuality?.duration
 
   const totalCredits = currentModel ? (currentQuality?.cr ?? Math.round(currentModel.cr * (currentQuality?.mult || 1))) : 0
@@ -1493,6 +1522,70 @@ export default function ImageToVideoPage() {
     setRefFiles(kept)
   }
 
+  // ── ARKX Drghi: pilih model → mode → lampiran per jenis ───────────
+  // Ganti model/mode memangkas media yang tidak diterima mode tujuan
+  // DENGAN toast; urutan refFiles [gambar…, video…] dipertahankan.
+  // Audio tidak pernah diterima model video Drghi di halaman ini.
+  const pangkasLampiranDg = (target: NonNullable<typeof dgMeta>, mode: string) => {
+    const lim = drghiModeLimits(target, mode)
+    const imgs = refFiles.filter((f) => f.type.startsWith('image/')).slice(0, lim.maxImages)
+    const vids = refFiles.filter((f) => f.type.startsWith('video/')).slice(0, lim.maxVideos)
+    const kept = [...imgs, ...vids]
+    if (kept.length !== refFiles.length) {
+      setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+      setRefFiles(kept)
+      addToast(`Lampiran disesuaikan dengan ${target.label} mode ${drghiModeMetaOf(target, mode).labelId} (${kept.length} file dipertahankan, sisanya dilepas)`, 'info')
+    }
+  }
+
+  const pilihDgModel = (value: string) => {
+    const target = drghiMetaOfValue(value)
+    if (!target || value === model) return
+    const mode = drghiDefaultMode(target)
+    setModel(value)
+    setDirghiMode(mode)
+    if (target.aspects.length > 0 && !target.aspects.includes(ratio)) {
+      setRatio(target.aspects.includes('9:16') ? '9:16' : target.aspects[0])
+    }
+    // MiniMax H3: durasi pilihan 5/10/15 (default 15, sama dengan
+    // payload); model lain durasinya terkunci ('fixed').
+    setQuality(target.durations.length > 0 ? `d${target.durations.includes(15) ? 15 : target.durations[0]}` : 'fixed')
+    pangkasLampiranDg(target, mode)
+  }
+
+  const pilihDgMode = (mode: string) => {
+    if (!dgMeta || mode === dgMode) return
+    setDirghiMode(mode)
+    pangkasLampiranDg(dgMeta, mode)
+  }
+
+  // Lampiran Drghi per jenis: "Tambah" benar-benar menambah sampai
+  // batas mode; kelebihan/salah jenis ditolak dengan alasan jelas.
+  const handleDgAttach = (kind: 'image' | 'video', files: FileList | null) => {
+    if (!files?.length || !dgMeta || !dgLimits) return
+    const maks = kind === 'image' ? dgLimits.maxImages : dgLimits.maxVideos
+    const namaJenis = kind === 'image' ? 'foto' : 'video referensi'
+    const imgs = [...dgImageFiles]
+    const vids = [...dgVideoFiles]
+    const tujuan = kind === 'image' ? imgs : vids
+    let ditolak = ''
+    for (const f of Array.from(files)) {
+      if (!f.type.startsWith(`${kind}/`)) {
+        if (!ditolak) ditolak = `File "${f.name}" bukan ${namaJenis}.`
+      } else if (tujuan.length < maks) {
+        tujuan.push(f)
+      } else if (!ditolak) {
+        ditolak = maks === 0
+          ? `Mode ${drghiModeMetaOf(dgMeta, dgMode).labelId} tidak memakai ${namaJenis}.`
+          : `${dgMeta.label} mode ${drghiModeMetaOf(dgMeta, dgMode).labelId} menerima maks ${maks} ${namaJenis}. Hapus dulu yang lama bila mau ganti.`
+      }
+    }
+    if (ditolak) addToast(ditolak, 'error')
+    const kept = [...imgs, ...vids]
+    setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+    setRefFiles(kept)
+  }
+
   // Extend dari kartu hasil Nxbot: ambil file hasil lewat jalur unduh
   // yang sudah ada (langsung → proxy same-origin), jadikan video sumber
   // mode Lanjutkan Video. Gagal ambil = tetap diantar ke mode Extend
@@ -1909,6 +2002,10 @@ export default function ImageToVideoPage() {
       if (!authToken) return 'Login dulu untuk memakai ARKX Drghi (server-managed, tanpa API key member).'
       if (dirghiAmbiguousRef.current) return 'Submit ARKX Drghi sebelumnya belum jelas hasilnya. Jangan generate ulang dulu — hubungi admin agar task/saldo dicek.'
       if (!dirghiSpec || !dirghiModeSpec) return 'Model ARKX Drghi tidak dikenal'
+      // Panel Drghi: validasi yang sama dengan alasan di dekat tombol
+      // (media per mode dari pool lampirannya sendiri, sebelum saldo
+      // Rupiah dipotong). Builder di bawah tetap gerbang akhir.
+      if (isDrghiUx && dgValidationError) return dgValidationError
       try {
         buildDirghiPayload(dirghiSpec, {
           mode: dirghiModeSpec.id,
@@ -4745,6 +4842,24 @@ export default function ImageToVideoPage() {
           <li aria-hidden="true">→</li>
           <li><b className="text-foreground">8.</b> Periksa &amp; klik <b className="text-foreground">Buat Video</b></li>
         </ol>
+      ) : isDrghiUx ? (
+        <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai ARKX Drghi">
+          <li><b className="text-foreground">1.</b> Pilih jalur Biasa</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">2.</b> Layanan ARKX Drghi</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">3.</b> Pilih model AI</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">4.</b> Baca kebutuhan model</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">5.</b> Atur ukuran &amp; durasi</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">6.</b> Lampirkan</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">7.</b> Tulis prompt</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">8.</b> Periksa &amp; klik <b className="text-foreground">Buat Video</b></li>
+        </ol>
       ) : isOmniNxbot ? (
         <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai Omni Flash ARKX Nxbot">
           <li><b className="text-foreground">1.</b> Pilih jalur Biasa</li>
@@ -4950,6 +5065,8 @@ export default function ImageToVideoPage() {
                       <>16 model AI · <b className="text-foreground">1–2 token</b>/video</>
                     ) : pid === 'posbot' ? (
                       <>29 model AI · <b className="text-foreground">Rp1.000–6.000</b>/video</>
+                    ) : pid === 'dirghi' ? (
+                      <>10 model AI · <b className="text-foreground">Rp1.000–3.500</b>/video</>
                     ) : (<>
                     {pid === 'muller' ? mullerCatalog.length : providerModels.length} pilihan model
                     {(() => {
@@ -5150,6 +5267,35 @@ export default function ImageToVideoPage() {
               <div className="mt-2 text-[11px]">
                 <a href="/topup/posbot" className="text-primary hover:underline font-medium">
                   Top Up Saldo ARKX PSbot →
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ARKX Drghi Pricing Info — wallet Rupiah per model */}
+        {provider === 'dirghi' && (
+          <div className="mt-3 p-3 rounded-xl border border-primary/20 bg-primary/5">
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-xs font-medium text-primary">
+                🐲 ARKX Drghi {user?.role === 'admin' ? '(Admin — Free)' : `— ${dgMeta ? formatRp(dgMeta.price) : 'Rp1.000–3.500'}/generate`}
+              </div>
+              {user?.role !== 'admin' && authToken && (
+                <div className="text-xs">
+                  Saldo: <b className={`font-bold ${!dgSaldoKurang ? 'text-success' : 'text-destructive'}`}>
+                    {dirghiWallet ? formatRp(dirghiWallet.balance) : '…'}
+                  </b>
+                </div>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
+              <div>Model ARKX Drghi: <b className="text-foreground">Rp1.000–3.500 per generate</b> (harga tiap model tertera di kartunya, langkah 3)</div>
+              {user?.role !== 'admin' && <div>Generate gagal: <b className="text-success">saldo kembali otomatis</b></div>}
+            </div>
+            {user?.role !== 'admin' && authToken && dgSaldoKurang && (
+              <div className="mt-2 text-[11px]">
+                <a href="/topup/dirghi" className="text-primary hover:underline font-medium">
+                  Top Up Saldo ARKX Drghi →
                 </a>
               </div>
             )}
@@ -6622,7 +6768,478 @@ export default function ImageToVideoPage() {
         </div>
       )}
 
-      {!isOmniNxbot && !isSvLabs && !isPsbot && (
+      {isDrghiUx && dgMeta && dgLimits && (
+        <div id="drghi-ux" className="space-y-4">
+          <Section
+            title="3 · Pilih Model AI"
+            sub="Ketuk satu kartu model. Kelompoknya disusun dari cara pakainya; harga Rupiah tiap model tertera di kartunya dan tetap sama untuk model itu."
+          >
+            <div className="mb-3">
+              <Label>Cari model</Label>
+              <input
+                type="search"
+                value={dgSearch}
+                onChange={(e) => setDgSearch(e.target.value)}
+                placeholder="Ketik nama model, mis. Grok, Wan, MiniMax, referensi, panjang..."
+                aria-label="Cari model ARKX Drghi"
+                className="min-h-[48px] w-full rounded-xl border border-border bg-background/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-primary/60"
+              />
+            </div>
+            {DRGHI_GROUPS.map((group) => {
+              const q = dgSearch.trim().toLowerCase()
+              const groupModels = drghiModelsInGroup(group.id).filter((m) => {
+                if (!q) return true
+                const hay = `${m.label} ${m.pembeda} ${group.label} ${drghiInputBadges(m).join(' ')} ${formatRp(m.price)} ${m.durationLabel} ${m.resolution}`.toLowerCase()
+                return q.split(/\s+/).every((w) => hay.includes(w))
+              })
+              if (groupModels.length === 0) return null
+              return (
+                <div key={group.id} className="mb-4 last:mb-0">
+                  <div className="text-sm font-bold">{group.label}</div>
+                  <p className="mb-2 text-[11px] leading-relaxed text-muted-foreground">{group.desc}</p>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3" role="group" aria-label={group.label}>
+                    {groupModels.map((m) => {
+                      const active = m.value === model
+                      const hargaTampil = active ? dgMeta.price : m.price
+                      return (
+                        <button
+                          key={m.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => pilihDgModel(m.value)}
+                          className={`flex min-h-[118px] flex-col rounded-2xl border-2 p-3.5 text-left transition-all ${
+                            active
+                              ? 'border-primary bg-primary/5 shadow-sm'
+                              : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card/60'
+                          }`}
+                        >
+                          <span className="flex items-start gap-2">
+                            <span className="min-w-0 flex-1">
+                              <span className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[15px] font-bold leading-snug">{m.label}</span>
+                                {m.badge && (
+                                  <span className="rounded-full border border-success/20 bg-success/10 px-1.5 py-0.5 text-[9px] font-semibold text-success">{m.badge}</span>
+                                )}
+                              </span>
+                              <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">{m.pembeda}</span>
+                            </span>
+                            {active && (
+                              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground" title="Sedang dipakai">
+                                <Check className="h-3.5 w-3.5" />
+                              </span>
+                            )}
+                          </span>
+                          <span className="mt-2 flex flex-wrap gap-1">
+                            {drghiInputBadges(m).map((b) => (
+                              <span key={b} className="rounded-full border border-border bg-background/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">{b}</span>
+                            ))}
+                            <span className="rounded-full border border-border bg-background/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">⏱️ {m.durationLabel.replace(' dtk', ' detik')} · {m.resolution}</span>
+                          </span>
+                          <span className={`mt-auto pt-2 text-[12px] font-semibold ${active ? 'text-foreground' : 'text-muted-foreground'}`}>
+                            {active ? '✓ Sedang dipakai · ' : ''}Biaya {formatRp(hargaTampil)} per generate
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })}
+            {dgSearch.trim() && DRGHI_GROUPS.every((g) => drghiModelsInGroup(g.id).every((m) => {
+              const q = dgSearch.trim().toLowerCase()
+              const hay = `${m.label} ${m.pembeda} ${g.label} ${drghiInputBadges(m).join(' ')} ${formatRp(m.price)} ${m.durationLabel} ${m.resolution}`.toLowerCase()
+              return !q.split(/\s+/).every((w) => hay.includes(w))
+            })) && (
+              <p className="rounded-xl border border-dashed border-border/60 bg-card/20 px-4 py-5 text-center text-sm text-muted-foreground">
+                Tidak ada model yang cocok dengan “{dgSearch}”. Hapus kata pencariannya untuk melihat semua 10 model.
+              </p>
+            )}
+          </Section>
+
+          <Section
+            title="4 · Kebutuhan model ini"
+            sub={`Cara pakai ${dgMeta.label} — siapkan ini dulu, baru lampirkan di langkah 6.`}
+          >
+            <div className="flex flex-wrap gap-1.5">
+              {drghiInputBadges(dgMeta).map((b) => (
+                <span key={b} className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium">{b}</span>
+              ))}
+              <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+                Biaya {formatRp(dgMeta.price)} per generate
+              </span>
+            </div>
+            <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted-foreground">
+              {drghiCaraPakai(dgMeta, dgMode).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+            {dgMeta.modes.length > 1 && (
+              <div className="mt-4">
+                <Label>Pilih cara pakai model ini</Label>
+                <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3" role="group" aria-label={`Cara pakai ${dgMeta.label}`}>
+                  {dgMeta.modes.map((modeSpec) => {
+                    const mm = drghiModeMetaOf(dgMeta, modeSpec.id)
+                    const aktif = modeSpec.id === dgMode
+                    return (
+                      <button
+                        key={modeSpec.id}
+                        type="button"
+                        aria-pressed={aktif}
+                        onClick={() => pilihDgMode(modeSpec.id)}
+                        className={`flex min-h-[104px] flex-col rounded-2xl border-2 p-3.5 text-left transition-all ${
+                          aktif
+                            ? 'border-primary bg-primary/5 shadow-sm'
+                            : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card/60'
+                        }`}
+                      >
+                        <span className="flex items-start gap-2">
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-bold leading-snug">{mm.labelId}</span>
+                            <span className="block text-[10px] text-muted-foreground">{mm.labelEn}</span>
+                          </span>
+                          {aktif && (
+                            <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground" title="Cara pakai sedang dipakai">
+                              <Check className="h-3 w-3" />
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-2 block text-[11px] leading-relaxed text-muted-foreground">{mm.desc}</span>
+                        <span className={`mt-auto pt-2 text-[11px] font-semibold ${aktif ? 'text-foreground' : 'text-muted-foreground'}`}>
+                          {aktif ? '✓ Cara ini yang dipakai · ' : ''}{drghiModeButuh(dgMeta, modeSpec.id)}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </Section>
+
+          <Section
+            title="5 · Atur ukuran & durasi"
+            sub="Hanya pilihan yang benar-benar didukung model ini yang ditampilkan."
+          >
+            <div className="space-y-4">
+              <div>
+                <Label>Bentuk video</Label>
+                <div className="flex flex-wrap gap-2" role="group" aria-label={`Rasio video ${dgMeta.label}`}>
+                  {dgMeta.aspects.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      aria-pressed={ratio === r}
+                      onClick={() => setRatio(r)}
+                      className={`min-h-[52px] rounded-xl border-2 px-3.5 py-2 text-left transition ${ratio === r ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                    >
+                      <span className="block text-sm font-semibold">{drghiRatioLabel(r)}</span>
+                      <span className="block text-[11px] text-muted-foreground">{drghiRatioHint(r)}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <Label>Durasi &amp; kualitas</Label>
+                {dgMeta.durations.length > 0 ? (
+                  <>
+                    <div className="flex flex-wrap gap-2" role="group" aria-label={`Durasi video ${dgMeta.label}`}>
+                      {dgMeta.durations.map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          aria-pressed={currentQuality?.duration === d}
+                          onClick={() => setQuality(`d${d}`)}
+                          className={`min-h-[52px] rounded-xl border-2 px-3.5 py-2 text-left transition ${currentQuality?.duration === d ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                        >
+                          <span className="block text-sm font-semibold">{d} detik</span>
+                          <span className="block text-[11px] text-muted-foreground">{dgMeta.resolution} · {formatRp(dgMeta.price)}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                      Resolusi <b className="text-foreground">{dgMeta.resolution}</b> terkunci untuk model ini — mau resolusi lain, pilih kartu MiniMax H3 yang lain di langkah 3. Harga sama untuk semua durasi.
+                    </p>
+                  </>
+                ) : (
+                  <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                    Durasi <b className="text-foreground">{dgDurasiLabel}</b>
+                    {' '}· <b className="text-foreground">{dgMeta.resolution}</b>
+                    {' '}— terkunci untuk model ini, tidak bisa diubah. Biaya tetap {formatRp(dgMeta.price)}.
+                  </p>
+                )}
+              </div>
+            </div>
+          </Section>
+
+          <Section
+            title="6 · Lampirkan"
+            sub={dgLimits.maxImages === 0 && dgLimits.maxVideos === 0
+              ? `${dgMeta.label} mode ${drghiModeMetaOf(dgMeta, dgMode).labelId} tidak perlu upload — langsung tulis prompt di langkah 7.`
+              : `${dgMeta.label} mode ${drghiModeMetaOf(dgMeta, dgMode).labelId}: ${drghiModeButuh(dgMeta, dgMode)}. Tombol Tambah benar-benar menambah, bukan mengganti.`}
+          >
+            <input ref={inputRef} type="file" accept="image/*" multiple={dgLimits.maxImages > 1} hidden onChange={(e) => { handleDgAttach('image', e.target.files); e.target.value = '' }} />
+            <input ref={videoRefInputRef} type="file" accept="video/*" multiple={dgLimits.maxVideos > 1} hidden onChange={(e) => { handleDgAttach('video', e.target.files); e.target.value = '' }} />
+            {dgLimits.maxImages === 0 && dgLimits.maxVideos === 0 ? (
+              <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                Mode ini <b className="text-foreground">tidak perlu upload</b>. Lanjut ke langkah 7 untuk menulis prompt.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {dgLimits.maxImages > 0 && (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                        📷 FOTO {dgCounts.images}/{dgLimits.maxImages}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {dgLimits.minImages === 0
+                          ? `Opsional maks ${dgLimits.maxImages} foto`
+                          : dgLimits.maxImages === 1
+                            ? 'Wajib tepat 1 foto'
+                            : dgLimits.minImages === dgLimits.maxImages
+                              ? `Wajib tepat ${dgLimits.maxImages} foto`
+                              : `Wajib ${dgLimits.minImages}–${dgLimits.maxImages} foto`} · JPG / PNG / WEBP
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                      {dgImageFiles.map((f, n) => {
+                        const i = refFiles.indexOf(f)
+                        return (
+                          <div key={`${f.name}-${i}`} className="relative aspect-square overflow-hidden rounded-xl border border-border bg-black/40">
+                            <img src={refUrls[i]} alt={`Foto ${n + 1}`} className="h-full w-full object-cover" />
+                            <span className="absolute bottom-1 left-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              {dgMode === 'first_last' ? (n === 0 ? 'Foto awal' : 'Foto akhir') : `Foto ${n + 1}`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removeRef(i)}
+                              aria-label={`Hapus foto ${n + 1}`}
+                              className="absolute right-1 top-1 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-base leading-none text-white transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                            >×</button>
+                          </div>
+                        )
+                      })}
+                      {dgCounts.images < dgLimits.maxImages && (
+                        <button
+                          type="button"
+                          onClick={() => inputRef.current?.click()}
+                          aria-label="Tambah foto"
+                          className="aspect-square rounded-xl border border-dashed border-primary/50 bg-primary/5 text-center transition hover:border-primary/70"
+                        >
+                          <div className="text-3xl leading-none">+</div>
+                          <div className="mt-1 text-[10px] text-muted-foreground">Tambah foto</div>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {dgLimits.maxVideos > 0 && (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                        🎬 {dgMode === 'video_edit' ? 'VIDEO YANG DIEDIT' : 'VIDEO REFERENSI'} {dgCounts.videos}/{dgLimits.maxVideos}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {dgLimits.video === 'required' ? 'Wajib 1 video' : `Opsional maks ${dgLimits.maxVideos} video`} · MP4 / WEBM / MOV
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {dgVideoFiles.map((f, n) => {
+                        const i = refFiles.indexOf(f)
+                        return (
+                          <div key={`${f.name}-${i}`} className="relative aspect-video overflow-hidden rounded-xl border border-border bg-black/40">
+                            <video src={refUrls[i]} className="h-full w-full object-cover" muted playsInline preload="metadata" />
+                            <span className="absolute bottom-1 left-1 max-w-[80%] truncate rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              Video {n + 1} · {f.name}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removeRef(i)}
+                              aria-label={`Hapus video referensi ${n + 1}`}
+                              className="absolute right-1 top-1 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-base leading-none text-white transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                            >×</button>
+                          </div>
+                        )
+                      })}
+                      {dgCounts.videos < dgLimits.maxVideos && (
+                        <button
+                          type="button"
+                          onClick={() => videoRefInputRef.current?.click()}
+                          aria-label="Tambah video referensi"
+                          className="aspect-video rounded-xl border border-dashed border-primary/50 bg-primary/5 text-center transition hover:border-primary/70"
+                        >
+                          <div className="text-3xl leading-none">+</div>
+                          <div className="mt-1 text-[10px] text-muted-foreground">Tambah video referensi</div>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </Section>
+
+          <Section
+            title="7 · Tulis perintah (prompt)"
+            sub="Prompt boleh dikosongkan untuk model Drghi — isi bila mau mengarahkan hasil videonya."
+          >
+            <div className="flex items-center justify-between gap-2">
+              <Label>Deskripsi video (boleh dikosongkan)</Label>
+              {dgMeta.promptMax > 0 && (
+                <span className="text-[11px] tabular-nums text-muted-foreground" aria-live="polite">
+                  {prompt.length.toLocaleString('id-ID')}/{dgMeta.promptMax.toLocaleString('id-ID')}
+                </span>
+              )}
+            </div>
+            <Textarea
+              rows={6}
+              className="min-h-[160px] resize-y text-[15px] leading-relaxed"
+              placeholder={dgMeta.promptPlaceholder}
+              value={prompt}
+              maxLength={dgMeta.promptMax > 0 ? dgMeta.promptMax : undefined}
+              onChange={(e) => setPrompt(e.target.value)}
+            />
+          </Section>
+
+          <Section
+            title="8 · Periksa & buat video"
+            sub="Cek ringkasannya dulu. Kalau sudah benar, klik Buat Video."
+          >
+            <div className="rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-sm" aria-live="polite">
+              <span className="text-muted-foreground">
+                Kamu memakai: <b className="text-foreground">ARKX Drghi · {dgMeta.label}</b>
+                {' '}· {drghiModeMetaOf(dgMeta, dgMode).labelId}
+                {' '}· durasi {dgDurasiLabel}
+                {' '}· {dgMeta.resolution}
+                {' '}· {drghiRatioLabel(ratio)}
+                {' '}· lampiran {dgCounts.images} foto
+                {dgLimits.maxVideos > 0 ? `, ${dgCounts.videos} video` : ''}
+                {' '}· Biaya <b className="text-foreground">{formatRp(dgMeta.price)}</b>
+                {user?.role === 'admin'
+                  ? <> · <b className="text-success">Admin — gratis</b></>
+                  : authToken
+                    ? <>{' '}· Saldo Drghi kamu {dirghiWallet ? formatRp(dirghiWallet.balance) : '…'}{dirghiWallet ? `, sisa setelah generate ${formatRp(Math.max(0, dirghiWallet.balance - dgMeta.price))}` : ''}</>
+                    : <> · login dulu untuk memakai ARKX Drghi</>}
+                {dgSaldoKurang && (
+                  <>
+                    {' '}· <b className="text-warning">saldo belum cukup</b>{' '}
+                    <a href="/topup/dirghi" className="font-semibold text-primary hover:underline">Top up saldo Drghi →</a>
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Button
+                onClick={() => setShowPreview(true)}
+                disabled={generating || !!dgValidationError || dgSaldoKurang || !authToken}
+                className="w-full sm:w-auto"
+              >
+                {generating ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Sedang membuat…
+                  </>
+                ) : (
+                  <>
+                    <Rocket className="h-4 w-4" />
+                    Buat Video · {formatRp(dgMeta.price)}
+                  </>
+                )}
+              </Button>
+              {dgValidationError && !generating ? (
+                <span className="text-xs text-warning" role="status">⚠️ Belum bisa dibuat: {dgValidationError}</span>
+              ) : !authToken && !generating ? (
+                <span className="text-xs text-warning" role="status">⚠️ Login dulu untuk memakai ARKX Drghi.</span>
+              ) : dgSaldoKurang && !generating ? (
+                <span className="text-xs text-warning" role="status">
+                  ⚠️ Saldo ARKX Drghi belum cukup ({dirghiWallet ? formatRp(dirghiWallet.balance) : '…'}, butuh {formatRp(dgMeta.price)}).{' '}
+                  <a href="/topup/dirghi" className="font-semibold text-primary hover:underline">Top up dulu →</a>
+                </span>
+              ) : null}
+            </div>
+
+            {status.show && (
+              <div className="mt-4 rounded-xl border border-border/70 bg-card/40 p-3">
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <span>{status.text}</span>
+                  <span className="font-mono text-muted-foreground">{status.time}</span>
+                </div>
+                <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.pct} className="h-1 overflow-hidden rounded-full bg-border">
+                  <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
+                </div>
+                {!generating && status.pct === 100 && results.length > 0 && (
+                  <Button size="sm" className="mt-3 w-full" onClick={handleGenerate}>
+                    <Rocket className="h-4 w-4" /> Generate Lagi
+                  </Button>
+                )}
+              </div>
+            )}
+          </Section>
+
+          {showPreview && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm" onClick={() => setShowPreview(false)}>
+              <div className="w-[min(480px,92%)] rounded-2xl border border-border bg-card p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="mb-4 flex items-center justify-between">
+                  <h3 className="font-display text-base font-semibold">Konfirmasi Generate</h3>
+                  <button onClick={() => setShowPreview(false)} className="rounded-lg p-1 transition hover:bg-muted">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="space-y-3 text-sm">
+                  <div className="space-y-2 rounded-xl border border-border bg-background/50 p-3">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Layanan</span>
+                      <span className="font-medium">ARKX Drghi</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Model AI</span>
+                      <span className="font-medium">{dgMeta.label}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Cara pakai</span>
+                      <span className="font-medium">{drghiModeMetaOf(dgMeta, dgMode).labelId}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Bentuk</span>
+                      <span className="font-medium">{drghiRatioLabel(ratio)}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Durasi</span>
+                      <span className="font-medium">{dgDurasiLabel} · {dgMeta.resolution}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Lampiran</span>
+                      <span className="font-medium">
+                        {dgCounts.images} foto{dgLimits.maxVideos > 0 ? `, ${dgCounts.videos} video` : ''}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Biaya</span>
+                      <span className="font-medium text-primary">{user?.role === 'admin' ? 'Admin — gratis' : formatRp(dgMeta.price)}</span>
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-border bg-background/50 p-3">
+                    <div className="mb-1 text-xs text-muted-foreground">Prompt</div>
+                    <div className="max-h-24 overflow-y-auto break-words text-sm">
+                      {prompt.trim() || '(tanpa prompt)'}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-5 flex gap-3">
+                  <Button variant="outline" className="flex-1" onClick={() => setShowPreview(false)}>
+                    Batal
+                  </Button>
+                  <Button className="flex-1" onClick={() => { setShowPreview(false); handleGenerate() }}>
+                    <Rocket className="h-4 w-4" /> Generate Sekarang
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && (
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 [&>*]:min-w-[64px] sm:gap-5">
             {(provider === 'createpulse' || model === 'seedance-mini') ? (
               /* CreatePulse / Seedance Mini: Frames & References */
