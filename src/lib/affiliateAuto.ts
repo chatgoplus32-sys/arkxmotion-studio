@@ -53,11 +53,11 @@ export function promptKonsistensiAffiliate(opts: {
   baris.push(`Voiceover script (spoken naturally): "${opts.script}"`)
   if (opts.adaKarakter) {
     baris.push(
-      'SPEAKING: The character is on screen facing the camera for the whole video, holding/showing the product, and speaks the voiceover script above herself in Indonesian, word for word. Her mouth visibly articulates every word in natural lip-sync with the spoken lines. She does not turn her back to the camera; keep her face clearly visible while speaking. No other dialogue.',
+      'SPEAKING: The character is on screen facing the camera for the whole video, holding/showing the product, and speaks the voiceover script above herself in Indonesian, word for word. Her mouth visibly articulates every word in natural lip-sync with the spoken lines. She does not turn her back to the camera; keep her face clearly visible while speaking. Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. No other dialogue.',
     )
   } else {
     baris.push(
-      'SPEAKING: A clear Indonesian voiceover narrates the script above word for word, naturally paced to the video duration. The voice is the only speech track.',
+      'SPEAKING: A clear Indonesian voiceover narrates the script above word for word, naturally paced to the video duration and FINISHED completely before the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. The voice is the only speech track.',
     )
   }
   return baris.filter(Boolean).join('\n')
@@ -91,25 +91,29 @@ export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
 }
 
 /**
- * Kecepatan baca narasi Indonesia yang aman untuk TTS (kata/detik).
+ * Kecepatan baca narasi Indonesia yang aman (kata/detik).
  * 2,2 kata/detik (33 kata / 15 dtk) ternyata terlalu padat: hasil video
- * 15 detik memotong kata terakhir. 1,8 kata/detik menyisakan jeda napas
- * dan bagian CTA tetap terdengar utuh.
+ * 15 detik memotong kata terakhir. 1,8 kata/detik masih mepet karena
+ * pacing bicara model video sendiri tidak bisa dikontrol (jeda antar
+ * beat + artikulasi lipsync). 1,5 kata/detik menyisakan ruang napas
+ * nyata supaya script+CTA selesai SEBELUM detik terakhir — tidak ada
+ * narasi terpotong (keputusan operator 22 Des 2026).
  */
-export const KATA_PER_DETIK_NARASI = 1.8
+export const KATA_PER_DETIK_NARASI = 1.5
 
 /**
  * Batas kata script voiceover untuk satu durasi video (konservatif supaya
- * TIDAK ADA kata terpotong): 5 detik → 9 kata, 10 detik → 18 kata,
- * 15 detik → 27 kata. Input di luar daftar (mis. 20/30 lama) dinormalisasi
- * dulu ke 15, jadi skrip tidak pernah dibuat lebih panjang dari video
- * yang benar-benar bisa digenerate.
+ * TIDAK ADA kata terpotong): 5 detik → 7 kata, 10 detik → 15 kata,
+ * 15 detik → 22 kata (lantai, tidak dibulatkan ke atas). Input di luar
+ * daftar (mis. 20/30 lama) dinormalisasi dulu ke 15, jadi skrip tidak
+ * pernah dibuat lebih panjang dari video yang benar-benar bisa
+ * digenerate.
  */
 export function maksKataScriptAffiliate(durasiDetik: number): number {
-  return Math.round(KATA_PER_DETIK_NARASI * durasiVideoAffiliate(durasiDetik))
+  return Math.max(1, Math.floor(KATA_PER_DETIK_NARASI * durasiVideoAffiliate(durasiDetik)))
 }
 
-/** Perkiraan detik yang dibutuhkan untuk membacakan narasi (1,8 kata/detik). */
+/** Perkiraan detik yang dibutuhkan untuk membacakan narasi (1,5 kata/detik). */
 export function estimasiDetikBaca(teks: string): number {
   const kata = String(teks || '').trim().split(/\s+/).filter(Boolean).length
   return Math.round((kata / KATA_PER_DETIK_NARASI) * 10) / 10
@@ -165,7 +169,7 @@ export function panduanNarasiAffiliate(style: string, durasiDetik: number): stri
   const cta = Math.max(3, Math.round(kata * 0.18))
   const inti = kata - hook - cta
   return [
-    `DURASI: video ${d} detik. Script voiceover MAKSIMAL ${kata} kata (1,8 kata/detik, bahasa Indonesia) — WAJIB selesai sebelum detik terakhir supaya TIDAK ADA kata yang terpotong. Kalimat terakhir harus utuh, bukan menggantung.`,
+    `DURASI: video ${d} detik. Script voiceover MAKSIMAL ${kata} kata (1,5 kata/detik, bahasa Indonesia) — WAJIB selesai sebelum detik terakhir supaya TIDAK ADA kata yang terpotong. Kalimat terakhir harus utuh, bukan menggantung.`,
     `STRUKTUR ${d} DETIK: ${beatNarasi(d)}. Frasa antar beat harus nyambung (ada jembatan kalimat), tidak melompat topik.`,
     `TOTAL kata yang DIUCAPKAN = script + CTA ≤ ${kata}. Ini anggaran gabungan: kalau script memakai ${kata - cta} kata, CTA maks ${cta} kata. Jangan melebihi.`,
     `JATAH KATA per bagian: hook ≤ ${hook} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script — jangan diulang di tempat lain), inti ≤ ${inti} kata, CTA ≤ ${cta} kata (1 kalimat). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat.`,

@@ -619,6 +619,14 @@ export default function AffiliateAutomationPage() {
   const generateVideo = async (v: Variant) => {
     if (!token || busyRef.current) return
     const camp = campaigns.find((c) => c.id === v.campaign_id)
+    // Kunci keras: narasi (script+CTA) yang melebihi anggaran kata untuk
+    // durasi video pasti terpotong di hasil — jangan generate dulu.
+    const durCamp = durasiVideoAffiliate(camp?.video_duration)
+    const lebih = narasiKepanjangan(v.script, durCamp, v.cta)
+    if (lebih) {
+      toast(`Narasi kepanjangan: ${lebih.kata} kata (maks ${lebih.maks} untuk video ${durCamp} detik) — persingkat script/CTA dulu sebelum generate`, 'error')
+      return
+    }
     const prod = products.find((p) => p.id === camp?.product_id)
     aturBusy(`video-${v.id}`)
     const taskId = startGenerationTask({ page: 'affiliate-automation', model: 'Omni Flash 1.2', prompt: v.hook || v.video_prompt, provider: 'nexabot' })
@@ -642,6 +650,14 @@ export default function AffiliateAutomationPage() {
     if (!token || busyRef.current || !campaignId) return
     const antre = varianAntrean(variants)
     if (!antre.length) { toast('Tidak ada varian yang perlu digenerate', 'success'); return }
+    // Kunci keras bulk: satu varian kepanjangan menghentikan start supaya
+    // tidak ada saldo terpotong untuk narasi yang pasti terpotong.
+    const durBulk = durasiVideoAffiliate(campaigns.find((c) => c.id === campaignId)?.video_duration)
+    const kepanjangan = antre.filter((v) => narasiKepanjangan(v.script, durBulk, v.cta))
+    if (kepanjangan.length) {
+      toast(`${kepanjangan.length} varian narasinya kepanjangan untuk video ${durBulk} detik (maks ${maksKataScriptAffiliate(durBulk)} kata script+CTA) — persingkat dulu, lalu mulai antrean`, 'error')
+      return
+    }
     const admin = user?.role === 'admin'
     // P2-1: estimasi jujur — kalau paket Unlimited/Booster menanggung mode
     // ini, biayanya Rp0 (server memang tidak memotong; dulu angka estimasi

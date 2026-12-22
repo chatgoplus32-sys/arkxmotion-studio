@@ -446,20 +446,20 @@ test('durasi video affiliate: pilihan 5/10/15 (Omni Flash menolak 20/30), normal
   assert.equal(durasiVideoAffiliate('20'), 15)
   assert.equal(durasiVideoAffiliate(25), 15)
   assert.equal(durasiVideoAffiliate(undefined), 15)
-  // ~150 kata/menit, 33 kata untuk 15 detik — skala proporsional.
-  // 1,8 kata/detik: konservatif supaya narasi tidak terpotong di akhir video.
-  assert.equal(maksKataScriptAffiliate(5), 9)
-  assert.equal(maksKataScriptAffiliate(10), 18)
-  assert.equal(maksKataScriptAffiliate(15), 27)
-  assert.equal(maksKataScriptAffiliate(20), 27)
-  assert.equal(maksKataScriptAffiliate(30), 27)
-  assert.equal(maksKataScriptAffiliate(99), 27)
-  assert.equal(estimasiDetikBaca('satu dua tiga empat lima enam tujuh delapan sembilan'), 5)
+  // Budget 22 Des 2026: 1,5 kata/detik (lantai) — pacing model video tidak
+  // bisa dikontrol, jadi script+CTA harus selesai SEBELUM detik terakhir.
+  assert.equal(maksKataScriptAffiliate(5), 7)
+  assert.equal(maksKataScriptAffiliate(10), 15)
+  assert.equal(maksKataScriptAffiliate(15), 22)
+  assert.equal(maksKataScriptAffiliate(20), 22)
+  assert.equal(maksKataScriptAffiliate(30), 22)
+  assert.equal(maksKataScriptAffiliate(99), 22)
+  assert.equal(estimasiDetikBaca('satu dua tiga empat lima enam tujuh delapan sembilan'), 6)
   assert.equal(narasiKepanjangan('satu dua tiga', 15), null)
-  // CTA ikut dihitung: 28 kata script + 5 CTA = 33 > 27.
+  // CTA ikut dihitung: 28 kata script + 4 CTA = 32 > 22.
   const lebih = narasiKepanjangan(Array.from({ length: 28 }, (_, i) => 'kata' + i).join(' '), 15, 'beli sekarang di keranjang')
   assert.ok(lebih)
-  assert.deepEqual([lebih!.kata, lebih!.maks, lebih!.kelebihan], [32, 27, 5])
+  assert.deepEqual([lebih!.kata, lebih!.maks, lebih!.kelebihan], [32, 22, 10])
 })
 
 test('route campaign menyimpan dan mengubah durasi video', () => {
@@ -494,7 +494,7 @@ test('input Jumlah varian: kosong dibiarkan saat diketik, bukan Number("") jadi 
 test('narasi affiliate mengikuti durasi video dan gaya konten', () => {
   const n15 = panduanNarasiAffiliate('UGC Product', 15)
   assert.ok(n15.includes('15 detik'))
-  assert.ok(n15.includes('27 kata'), 'batas kata 15 dtk harus 27')
+  assert.ok(n15.includes('22 kata'), 'batas kata 15 dtk harus 22')
   assert.ok(n15.includes('script + CTA'), 'anggaran harus gabungan script+CTA')
   assert.ok(n15.includes('kalimat pertama script'), 'hook tidak boleh diulang')
   assert.ok(n15.includes('0-3 dtk hook'))
@@ -503,7 +503,7 @@ test('narasi affiliate mengikuti durasi video dan gaya konten', () => {
   assert.ok(n15.includes('nyambung'), 'harus meminta frasa antar beat nyambung')
   // Gaya lain dapat panduan berbeda, durasi lain diskalakan.
   const demo = panduanNarasiAffiliate('Product Demo', 10)
-  assert.ok(demo.includes('10 detik') && demo.includes('18 kata'))
+  assert.ok(demo.includes('10 detik') && demo.includes('15 kata'))
   assert.ok(demo.includes('langkah demi langkah'))
   assert.notEqual(demo, panduanNarasiAffiliate('Storytelling', 10))
   // Durasi lama 20/30 dinormalisasi ke 15.

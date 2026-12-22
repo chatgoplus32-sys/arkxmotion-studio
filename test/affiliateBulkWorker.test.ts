@@ -12,6 +12,7 @@ import {
   ambilBulkRunAktifCampaign,
   mintaBerhentiBulkRun,
   klaimVarianBulk,
+  narasiKepanjanganServer,
   prosesBulkRun,
   bacaBulkRunUntukKlien,
   durasiVideoAffiliate,
@@ -230,6 +231,15 @@ test('durasiVideoAffiliate: hanya 5/10/15 yang lolos, sisanya default 15', () =>
   assert.equal(durasiVideoAffiliate(undefined), 15)
   assert.equal(durasiVideoAffiliate(null), 15)
   assert.equal(durasiVideoAffiliate('tiga puluh'), 15)
+})
+
+test('narasiKepanjanganServer: cermin budget 1,5 kata/detik (22 kata @15 dtk termasuk CTA)', () => {
+  const pas = Array.from({ length: 18 }, () => 'kata').join(' ')
+  const cta = 'beli sekarang di keranjang'
+  assert.equal(narasiKepanjanganServer(pas, cta, 15), null, '18+4=22 kata pas di batas')
+  const lebih = narasiKepanjanganServer(`${pas} tambahan`, cta, 15)
+  assert.deepEqual(lebih, { kata: 23, maks: 22 })
+  assert.deepEqual(narasiKepanjanganServer(pas, cta, 10), { kata: 22, maks: 15 })
 })
 
 test('hasil generate dibersihkan dari watermark sebelum disimpan sebagai done', async () => {

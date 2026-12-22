@@ -153,6 +153,24 @@ export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
   return (DURASI_VIDEO_AFFILIATE as readonly number[]).includes(n) ? (n as DurasiVideoAffiliate) : 15
 }
 
+/**
+ * Cermin batas kata narasi di src/lib/affiliateAuto.ts (server tidak
+ * mengimpor lib frontend; paritas dijaga test): 1,5 kata/detik, lantai —
+ * 15 detik → maks 22 kata termasuk CTA. Varian yang melebihi batas
+ * digagalkan worker SEBELUM klaim/potong saldo supaya tidak ada narasi
+ * yang terpotong di video jadi.
+ */
+export const KATA_PER_DETIK_NARASI_SERVER = 1.5
+export function narasiKepanjanganServer(
+  script: string,
+  cta: string,
+  durasiDetik: number,
+): { kata: number; maks: number } | null {
+  const kata = `${script || ''} ${cta || ''}`.trim().split(/\s+/).filter(Boolean).length
+  const maks = Math.max(1, Math.floor(KATA_PER_DETIK_NARASI_SERVER * durasiVideoAffiliate(durasiDetik)))
+  return kata > maks ? { kata, maks } : null
+}
+
 const tidurNyata = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 export interface BulkRunRow {
@@ -467,11 +485,11 @@ export function promptKonsistensiAffiliateServer(opts: {
   baris.push(`Voiceover script (spoken naturally): "${opts.script}"`)
   if (opts.adaKarakter) {
     baris.push(
-      'SPEAKING: The character is on screen facing the camera for the whole video, holding/showing the product, and speaks the voiceover script above herself in Indonesian, word for word. Her mouth visibly articulates every word in natural lip-sync with the spoken lines. She does not turn her back to the camera; keep her face clearly visible while speaking. No other dialogue.',
+      'SPEAKING: The character is on screen facing the camera for the whole video, holding/showing the product, and speaks the voiceover script above herself in Indonesian, word for word. Her mouth visibly articulates every word in natural lip-sync with the spoken lines. She does not turn her back to the camera; keep her face clearly visible while speaking. Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. No other dialogue.',
     )
   } else {
     baris.push(
-      'SPEAKING: A clear Indonesian voiceover narrates the script above word for word, naturally paced to the video duration. The voice is the only speech track.',
+      'SPEAKING: A clear Indonesian voiceover narrates the script above word for word, naturally paced to the video duration and FINISHED completely before the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. The voice is the only speech track.',
     )
   }
   return baris.filter(Boolean).join('\n')
@@ -811,6 +829,18 @@ export async function prosesSatuVarianBulk(
         }
         gagalkanVarian(variant.id, userId, 'Generate sebelumnya macet — dicoba ulang oleh antrean.')
       }
+    }
+    // Validasi panjang narasi SEBELUM klaim (cap) & potong saldo: script
+    // + CTA yang melebihi anggaran kata untuk durasi video pasti
+    // terpotong di hasil — gagalkan sekarang dengan pesan yang bisa
+    // ditindak (persingkat script/CTA lalu Retry), tanpa memotong saldo.
+    const durasiVarian = durasiVideoAffiliate(campaign.video_duration)
+    const narasiLebih = narasiKepanjanganServer(variant.script, variant.cta, durasiVarian)
+    if (narasiLebih) {
+      const pesan = `Narasi kepanjangan: ${narasiLebih.kata} kata (maks ${narasiLebih.maks} untuk video ${durasiVarian} detik) — persingkat script/CTA lalu Retry.`
+      gagalkanVarian(variant.id, userId, pesan)
+      tambahLogBulkRun(runId, `Gagal: ${label} — ${pesan}`)
+      return 'gagal'
     }
     const klaim = klaimVarianBulk(userId, variant.id)
     if (klaim.ok === false) {
