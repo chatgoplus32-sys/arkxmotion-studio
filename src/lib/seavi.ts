@@ -41,6 +41,9 @@ export interface SeaviModelSpec {
   imageMax?: number
   videoMode: 'none' | 'single' | 'multi'
   videoMax?: number
+  /** videoMode 'single' tapi video_url opsional menurut docs (Mini Omni,
+   *  HappyWan) — beda dari Motion Control yang videonya wajib. */
+  videoOptional?: boolean
   audio?: boolean
   durations?: number[]
   aspects?: string[] // kosong = parameter aspect_ratio tidak ada di model ini
@@ -174,6 +177,7 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     imageMin: 1,
     imageMax: 8,
     videoMode: 'single',
+    videoOptional: true,
     videoMax: 1,
     audio: false,
     durations: [5, 10, 15],
@@ -268,6 +272,7 @@ export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
     imageMin: 1,
     imageMax: 50,
     videoMode: 'single',
+    videoOptional: true,
     videoMax: 1,
     audio: true,
     durations: [5, 10, 15, 25, 30, 40, 45],
@@ -448,8 +453,10 @@ export function buildSeaviPayload(spec: SeaviModelSpec, media: SeaviPayloadInput
 
   // video
   if (spec.videoMode === 'single') {
-    if (videos.length !== 1) {
-      throw new Error(`${spec.label} membutuhkan tepat 1 video referensi (diterima: ${videos.length})`)
+    if (spec.videoOptional ? videos.length > 1 : videos.length !== 1) {
+      throw new Error(spec.videoOptional
+        ? `${spec.label} maksimal 1 video referensi (diterima: ${videos.length})`
+        : `${spec.label} membutuhkan tepat 1 video referensi (diterima: ${videos.length})`)
     }
   } else if (spec.videoMode === 'multi') {
     const max = spec.videoMax ?? 0

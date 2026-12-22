@@ -356,9 +356,10 @@ test('model 2 token: HappyWan hanya menerima 1 video referensi + audio', () => {
   })
   assert.deepEqual(p.input, { image_urls: ['a.png'], video_url: 'v1', audio_url: 'a.mp3' })
   assert.equal(p.params.duration, 10)
+  // Video HappyWan opsional (docs: video_url tunggal opsional) — dua video ditolak.
   assert.throws(
     () => buildSeaviPayload(spec, { imageUrls: ['a'], videoUrls: ['v1', 'v2'], prompt: 'x' }),
-    /tepat 1 video/,
+    /maksimal 1 video/,
   )
 })
 

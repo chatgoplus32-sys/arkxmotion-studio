@@ -83,6 +83,10 @@ import {
   omniNxbotParseQuality, omniNxbotQualityValue, omniNxbotValidate, omniNxbotValueFor,
   type OmniNxbotCostKind, type OmniNxbotMode, type OmniNxbotModelId,
 } from '@/lib/omniflashNxbot'
+import {
+  SVLABS_GROUPS, svlabsCaraPakai, svlabsInputBadges, svlabsMetaOfValue,
+  svlabsModelsInGroup, svlabsRatioHint, svlabsRatioLabel, svlabsValidate,
+} from '@/lib/svlabsUx'
 
 // Voice default untuk mode Voice Over ARKX Nxbot — salah satu nama dari daftar
 // voice resmi ARKX Nxbot (GET /api/v1/modes → voices).
@@ -255,6 +259,7 @@ export default function ImageToVideoPage() {
   const [omniExtendBusyId, setOmniExtendBusyId] = useState<string | null>(null)
   // ARKX PSbot: mode aktif (t2v/i2v/sfv/f2f/r2v) untuk model yang mendukung >1 mode.
   const [posbotMode, setPosbotMode] = useState('')
+  const [svSearch, setSvSearch] = useState('')
   const [dirghiMode, setDirghiMode] = useState('')
   const [mullerMode, setMullerMode] = useState('')
   const [mullerDuration, setMullerDuration] = useState('')
@@ -773,6 +778,20 @@ export default function ImageToVideoPage() {
     return opts
   }, [provider, model, ratio, hasImgFile])
   const currentQuality = qualityOptions.find((q) => q.value === quality) || qualityOptions[0]
+  // ── ARKX SV labs (jalur Biasa) ─────────────────────────────────────
+  // Ritme: pilih model AI → kebutuhan model → ukuran/durasi →
+  // lampirkan → prompt → periksa & buat. Hanya hidup di jalur Biasa +
+  // provider seavi + value katalog SV labs; provider lain, Nxbot, dan
+  // jalur Premium memakai alur masing-masing persis seperti sebelumnya.
+  const svMeta = !isPremiumJalur && isSeavi ? svlabsMetaOfValue(model, seaviSpec) : null
+  const isSvLabs = !!svMeta
+  const svImageFiles = refFiles.filter((f) => f.type.startsWith('image/'))
+  const svVideoFiles = refFiles.filter((f) => f.type.startsWith('video/'))
+  const svAudioFiles = refFiles.filter((f) => f.type.startsWith('audio/'))
+  const svCounts = { images: svImageFiles.length, videos: svVideoFiles.length, audios: svAudioFiles.length }
+  const svValidationError = svMeta ? svlabsValidate(svMeta, prompt, svCounts) : null
+  const svTokenCukup = !svMeta || user?.role === 'admin' || !authToken || (seaviTokens ?? 0) >= svMeta.tokens
+  const svDurasiLabel = currentQuality?.duration ? `${currentQuality.duration} detik` : '—'
   const universeAiEffectiveDuration = universeAiIsEdit ? (universeAiBilledSeconds ?? undefined) : currentQuality?.duration
 
   const totalCredits = currentModel ? (currentQuality?.cr ?? Math.round(currentModel.cr * (currentQuality?.mult || 1))) : 0
@@ -1327,6 +1346,60 @@ export default function ImageToVideoPage() {
     setRefFiles(kept)
   }
 
+
+  // ── ARKX SV labs: pilih model → lampiran per jenis ────────────────
+  // Ganti model memangkas media yang tidak diterima model tujuan
+  // DENGAN toast; urutan refFiles [gambar…, video…, audio?] dipertahankan.
+  const pilihSvModel = (value: string) => {
+    const target = svlabsMetaOfValue(value)
+    if (!target || value === model) return
+    setModel(value)
+    if (target.aspects.length > 0 && !target.aspects.includes(ratio)) {
+      setRatio(target.aspects.includes('9:16') ? '9:16' : target.aspects[0])
+    }
+    const opts = QUALITY_OPTIONS.seavi[value] || []
+    const samaDurasi = opts.find((q) => q.duration === currentQuality?.duration)
+    if (samaDurasi) setQuality(samaDurasi.value)
+    else if (opts[0]) setQuality(opts[0].value)
+    const imgs = refFiles.filter((f) => f.type.startsWith('image/')).slice(0, target.maxImages)
+    const vids = refFiles.filter((f) => f.type.startsWith('video/')).slice(0, target.maxVideos)
+    const auds = target.audio ? refFiles.filter((f) => f.type.startsWith('audio/')).slice(0, 1) : []
+    const kept = [...imgs, ...vids, ...auds]
+    if (kept.length !== refFiles.length) {
+      setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+      setRefFiles(kept)
+      addToast(`Lampiran disesuaikan dengan ${target.label} (${kept.length} file dipertahankan, sisanya dilepas)`, 'info')
+    }
+  }
+
+  // Lampiran SV labs per jenis: "Tambah" benar-benar menambah sampai
+  // batas model; kelebihan/salah jenis ditolak dengan alasan jelas.
+  const handleSvAttach = (kind: 'image' | 'video' | 'audio', files: FileList | null) => {
+    if (!files?.length || !svMeta) return
+    const maks = kind === 'image' ? svMeta.maxImages : kind === 'video' ? svMeta.maxVideos : svMeta.audio ? 1 : 0
+    const namaJenis = kind === 'image' ? 'foto' : kind === 'video' ? 'video referensi' : 'audio referensi'
+    const imgs = [...svImageFiles]
+    const vids = [...svVideoFiles]
+    const auds = [...svAudioFiles]
+    const tujuan = kind === 'image' ? imgs : kind === 'video' ? vids : auds
+    let ditolak = ''
+    for (const f of Array.from(files)) {
+      if (!f.type.startsWith(`${kind}/`)) {
+        if (!ditolak) ditolak = `File "${f.name}" bukan ${namaJenis}.`
+      } else if (tujuan.length < maks) {
+        tujuan.push(f)
+      } else if (!ditolak) {
+        ditolak = maks === 0
+          ? `${svMeta.label} tidak memakai ${namaJenis}.`
+          : `${svMeta.label} menerima maks ${maks} ${namaJenis}. Hapus dulu yang lama bila mau ganti.`
+      }
+    }
+    if (ditolak) addToast(ditolak, 'error')
+    const kept = [...imgs, ...vids, ...auds]
+    setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+    setRefFiles(kept)
+  }
+
   // Extend dari kartu hasil Nxbot: ambil file hasil lewat jalur unduh
   // yang sudah ada (langsung → proxy same-origin), jadikan video sumber
   // mode Lanjutkan Video. Gagal ambil = tetap diantar ke mode Extend
@@ -1674,7 +1747,7 @@ export default function ImageToVideoPage() {
   }
 
   const validateGenerate = (): string | null => {
-    if (provider !== 'dirghi' && !(provider === 'nexabot' && model === 'nb:extend') && !(provider === 'universeai' && universeAiParsed && !universeAiParsed.mode.promptRequired) && !(provider === 'muller' && mullerModeSpec && mullerModeSpec.prompt !== 'required') && !prompt.trim()) return 'Prompt harus diisi'
+    if (provider !== 'dirghi' && !(provider === 'seavi' && seaviSpec?.promptRequired === false) && !(provider === 'nexabot' && model === 'nb:extend') && !(provider === 'universeai' && universeAiParsed && !universeAiParsed.mode.promptRequired) && !(provider === 'muller' && mullerModeSpec && mullerModeSpec.prompt !== 'required') && !prompt.trim()) return 'Prompt harus diisi'
     if (!hasActiveKey && !pakaiKunciServer && provider !== 'roboneo' && provider !== 'createpulse')
       return `Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider].name}`
     if (provider === 'createpulse' && !authToken) return 'Login dulu untuk memakai CreatePulse'
@@ -1697,6 +1770,9 @@ export default function ImageToVideoPage() {
       return `Token ARKX SV labs tidak cukup (${seaviTokens ?? 0} token, butuh ${seaviSpec.tokens} token). Top up di halaman Top Up ARKX SV labs (Rp 3.400 = 2 token).`
     if (provider === 'roboneo' && !imgFile) return 'Roboneo membutuhkan gambar input'
     if (provider === 'seavi' && seaviSpec) {
+      // Panel SV labs: validasi yang sama dengan alasan di dekat tombol
+      // (media hanya dari pool lampirannya sendiri, sebelum token dipotong).
+      if (isSvLabs) return svValidationError
       const imgs = refFiles.filter((f) => f.type.startsWith('image/')).length
       const vids = refFiles.filter((f) => f.type.startsWith('video/')).length
       if (seaviSpec.imageMode === 'single' && imgs !== 1) return `${seaviSpec.label} membutuhkan tepat 1 gambar`
@@ -1704,7 +1780,8 @@ export default function ImageToVideoPage() {
         if (imgs < (seaviSpec.imageMin ?? 0)) return `${seaviSpec.label} butuh minimal ${seaviSpec.imageMin} gambar`
         if (imgs > (seaviSpec.imageMax ?? 0)) return `${seaviSpec.label} maksimal ${seaviSpec.imageMax} gambar`
       }
-      if (seaviSpec.videoMode === 'single' && vids !== 1) return `${seaviSpec.label} membutuhkan tepat 1 video referensi`
+      if (seaviSpec.videoMode === 'single' && !seaviSpec.videoOptional && vids !== 1) return `${seaviSpec.label} membutuhkan tepat 1 video referensi`
+      if (seaviSpec.videoMode === 'single' && seaviSpec.videoOptional && vids > 1) return `${seaviSpec.label} maksimal 1 video referensi`
       if (seaviSpec.videoMode === 'multi' && vids > (seaviSpec.videoMax ?? 0)) return `${seaviSpec.label} maksimal ${seaviSpec.videoMax} video`
       if (seaviSpec.promptRequired === true && !prompt.trim()) return 'Prompt wajib diisi'
     }
@@ -2175,13 +2252,15 @@ export default function ImageToVideoPage() {
           seaviImageUrls.push(u)
           addLog(`[1/3] ✅ Gambar terunggah ✓ ${u.slice(0, 60)}...`, 'success', 'seavi')
         }
-        const videoFile = seaviSpec.videoMode !== 'none' ? refFiles.find((f) => f.type.startsWith('video/')) : undefined
-        if (videoFile) {
+        const videoFiles = seaviSpec.videoMode === 'none'
+          ? []
+          : refFiles.filter((f) => f.type.startsWith('video/')).slice(0, seaviSpec.videoMax ?? 1)
+        for (const videoFile of videoFiles) {
           const vu = await uploadToCatbox(videoFile)
-          seaviVideoUrls = [vu]
+          seaviVideoUrls.push(vu)
           addLog(`[1/3] ✅ Video referensi terunggah ✓`, 'success', 'seavi')
         }
-        const audioFile = refFiles.find((f) => f.type.startsWith('audio/'))
+        const audioFile = seaviSpec.audio ? refFiles.find((f) => f.type.startsWith('audio/')) : undefined
         if (audioFile) {
           seaviAudioUrl = await uploadToCatbox(audioFile)
           addLog(`[1/3] ✅ Audio terunggah ✓`, 'success', 'seavi')
@@ -4533,6 +4612,24 @@ export default function ImageToVideoPage() {
           <li aria-hidden="true">→</li>
           <li><b className="text-foreground">4.</b> Atur ukuran & durasi, klik <b className="text-foreground">Generate</b></li>
         </ol>
+      ) : isSvLabs ? (
+        <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai ARKX SV labs">
+          <li><b className="text-foreground">1.</b> Pilih jalur Biasa</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">2.</b> Layanan ARKX SV labs</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">3.</b> Pilih model AI</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">4.</b> Baca kebutuhan model</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">5.</b> Atur ukuran &amp; durasi</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">6.</b> Lampirkan</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">7.</b> Tulis prompt</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">8.</b> Periksa &amp; klik <b className="text-foreground">Buat Video</b></li>
+        </ol>
       ) : isOmniNxbot ? (
         <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai Omni Flash ARKX Nxbot">
           <li><b className="text-foreground">1.</b> Pilih jalur Biasa</li>
@@ -4734,6 +4831,8 @@ export default function ImageToVideoPage() {
                   <span className="text-[11px] text-muted-foreground">
                     {pid === 'nexabot' ? (
                       <>2 model AI · <b className="text-foreground">{formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/video</b> atau gratis Paket Unlimited</>
+                    ) : pid === 'seavi' ? (
+                      <>16 model AI · <b className="text-foreground">1–2 token</b>/video</>
                     ) : (<>
                     {pid === 'muller' ? mullerCatalog.length : providerModels.length} pilihan model
                     {(() => {
@@ -4741,9 +4840,7 @@ export default function ImageToVideoPage() {
                         pid === 'muller'
                           ? mullerCatalog.map((m) => ({ value: m.id, label: m.name || m.id, cr: mullerHargaMulai(m) }))
                           : providerModels,
-                        (cr) => pid === 'seavi'
-                          ? `${cr} token`
-                          : formatRp(cr),
+                        (cr) => formatRp(cr),
                       )
                       return range ? <> · <b className="text-foreground">{range}</b>/video</> : null
                     })()}
@@ -4889,7 +4986,7 @@ export default function ImageToVideoPage() {
           <div className="mt-3 p-3 rounded-xl border border-primary/20 bg-primary/5">
             <div className="flex items-center justify-between mb-2">
               <div className="text-xs font-medium text-primary">
-                🌌 ARKX SV labs {user?.role === 'admin' ? '(Admin — Free)' : `— ${seaviSpec ? `${seaviSpec.tokens} token` : '1 token'}/generate`}
+                🌌 ARKX SV labs {user?.role === 'admin' ? '(Admin — Free)' : `— ${seaviSpec ? `${seaviSpec.tokens} token` : '1–2 token'}/generate`}
               </div>
               {user?.role !== 'admin' && authToken && (
                 <div className="text-xs">
@@ -4900,7 +4997,7 @@ export default function ImageToVideoPage() {
               )}
             </div>
             <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
-              <div>Semua model ARKX SV labs: <b className="text-foreground">1 token per generate</b></div>
+              <div>Model ARKX SV labs: <b className="text-foreground">1–2 token per generate</b> (biaya tiap model tertera di kartunya, langkah 3)</div>
               {user?.role !== 'admin' && <div>Failed generations: <b className="text-success">auto-refunded</b></div>}
             </div>
             {user?.role !== 'admin' && authToken && (seaviTokens ?? 0) < (seaviSpec?.tokens ?? 1) && (
@@ -5470,7 +5567,460 @@ export default function ImageToVideoPage() {
         </div>
       )}
 
-      {!isOmniNxbot && (
+      {/* ── ARKX SV labs (jalur Biasa): ritme berurutan model AI →
+          kebutuhan model → ukuran/durasi → lampirkan → prompt →
+          periksa & buat. Provider lain, Nxbot, dan jalur Premium
+          tidak memakai tumpukan ini. ── */}
+      {isSvLabs && svMeta && (
+        <div id="svlabs-ux" className="space-y-4">
+          <Section
+            title="3 · Pilih Model AI"
+            sub="Ketuk satu kartu model. Kelompoknya disusun dari yang paling sederhana; biaya token tiap model tertera di kartunya dan tetap sama berapa pun durasinya."
+          >
+            <div className="mb-3">
+              <Label>Cari model</Label>
+              <input
+                type="search"
+                value={svSearch}
+                onChange={(e) => setSvSearch(e.target.value)}
+                placeholder="Ketik nama model, mis. Kling, Seedance, Wan, audio, panjang..."
+                aria-label="Cari model ARKX SV labs"
+                className="min-h-[48px] w-full rounded-xl border border-border bg-background/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-primary/60"
+              />
+            </div>
+            {SVLABS_GROUPS.map((group) => {
+              const q = svSearch.trim().toLowerCase()
+              const groupModels = svlabsModelsInGroup(group.id).filter((m) => {
+                if (!q) return true
+                const hay = `${m.label} ${m.pembeda} ${group.label} ${svlabsInputBadges(m).join(' ')} ${m.tokens} token`.toLowerCase()
+                return q.split(/\s+/).every((w) => hay.includes(w))
+              })
+              if (groupModels.length === 0) return null
+              return (
+                <div key={group.id} className="mb-4 last:mb-0">
+                  <div className="text-sm font-bold">{group.label}</div>
+                  <p className="mb-2 text-[11px] leading-relaxed text-muted-foreground">{group.desc}</p>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3" role="group" aria-label={group.label}>
+                    {groupModels.map((m) => {
+                      const active = m.value === model
+                      const tokensTampil = active ? svMeta.tokens : m.tokens
+                      const durasiTampil = m.durations.length > 0
+                        ? m.durations.length === 1
+                          ? `${m.durations[0]} detik`
+                          : `${Math.min(...m.durations)}–${Math.max(...m.durations)} detik`
+                        : ''
+                      return (
+                        <button
+                          key={m.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => pilihSvModel(m.value)}
+                          className={`flex min-h-[118px] flex-col rounded-2xl border-2 p-3.5 text-left transition-all ${
+                            active
+                              ? 'border-primary bg-primary/5 shadow-sm'
+                              : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card/60'
+                          }`}
+                        >
+                          <span className="flex items-start gap-2">
+                            <span className="min-w-0 flex-1">
+                              <span className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[15px] font-bold leading-snug">{m.label}</span>
+                                {m.badge && (
+                                  <span className="rounded-full border border-success/20 bg-success/10 px-1.5 py-0.5 text-[9px] font-semibold text-success">{m.badge}</span>
+                                )}
+                              </span>
+                              <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">{m.pembeda}</span>
+                            </span>
+                            {active && (
+                              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground" title="Sedang dipakai">
+                                <Check className="h-3.5 w-3.5" />
+                              </span>
+                            )}
+                          </span>
+                          <span className="mt-2 flex flex-wrap gap-1">
+                            {svlabsInputBadges(m).map((b) => (
+                              <span key={b} className="rounded-full border border-border bg-background/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">{b}</span>
+                            ))}
+                            {durasiTampil && (
+                              <span className="rounded-full border border-border bg-background/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">⏱️ {durasiTampil}</span>
+                            )}
+                          </span>
+                          <span className={`mt-auto pt-2 text-[12px] font-semibold ${active ? 'text-foreground' : 'text-muted-foreground'}`}>
+                            {active ? '✓ Sedang dipakai · ' : ''}Biaya {tokensTampil} token per generate
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })}
+            {svSearch.trim() && SVLABS_GROUPS.every((g) => svlabsModelsInGroup(g.id).every((m) => {
+              const q = svSearch.trim().toLowerCase()
+              const hay = `${m.label} ${m.pembeda} ${g.label} ${svlabsInputBadges(m).join(' ')} ${m.tokens} token`.toLowerCase()
+              return !q.split(/\s+/).every((w) => hay.includes(w))
+            })) && (
+              <p className="rounded-xl border border-dashed border-border/60 bg-card/20 px-4 py-5 text-center text-sm text-muted-foreground">
+                Tidak ada model yang cocok dengan “{svSearch}”. Hapus kata pencariannya untuk melihat semua 16 model.
+              </p>
+            )}
+          </Section>
+
+          <Section
+            title="4 · Kebutuhan model ini"
+            sub={`Cara pakai ${svMeta.label} — siapkan ini dulu, baru lampirkan di langkah 6.`}
+          >
+            <div className="flex flex-wrap gap-1.5">
+              {svlabsInputBadges(svMeta).map((b) => (
+                <span key={b} className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium">{b}</span>
+              ))}
+              <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+                Biaya {svMeta.tokens} token per generate
+              </span>
+            </div>
+            <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted-foreground">
+              {svlabsCaraPakai(svMeta).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </Section>
+
+          <Section
+            title="5 · Atur ukuran & durasi"
+            sub="Hanya pilihan yang benar-benar didukung model ini yang ditampilkan. Biaya token tetap sama berapa pun durasinya."
+          >
+            <div className="space-y-4">
+              <div>
+                <Label>Bentuk video</Label>
+                {svMeta.aspects.length === 0 ? (
+                  <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                    Ukuran mengikuti <b className="text-foreground">foto yang kamu upload</b> — model ini tidak punya pilihan rasio.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2" role="group" aria-label={`Rasio video ${svMeta.label}`}>
+                    {svMeta.aspects.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        aria-pressed={ratio === r}
+                        onClick={() => setRatio(r)}
+                        className={`min-h-[52px] rounded-xl border-2 px-3.5 py-2 text-left transition ${ratio === r ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                      >
+                        <span className="block text-sm font-semibold">{svlabsRatioLabel(r)}</span>
+                        <span className="block text-[11px] text-muted-foreground">{svlabsRatioHint(r)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div>
+                <Label>Durasi video</Label>
+                {qualityOptions.length <= 1 ? (
+                  <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                    Durasi model ini tetap <b className="text-foreground">{svDurasiLabel}</b> — tidak bisa diubah.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2" role="group" aria-label={`Durasi video ${svMeta.label}`}>
+                    {qualityOptions.map((q) => (
+                      <button
+                        key={q.value}
+                        type="button"
+                        aria-pressed={quality === q.value}
+                        onClick={() => setQuality(q.value)}
+                        className={`min-h-[52px] rounded-xl border-2 px-3.5 py-2 text-left transition ${quality === q.value ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                      >
+                        <span className="block text-sm font-semibold">{q.duration} detik</span>
+                        <span className="block text-[11px] text-muted-foreground">Biaya tetap {svMeta.tokens} token</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </Section>
+
+          <Section
+            title="6 · Lampirkan"
+            sub={`${svMeta.label}: foto ${svMeta.minImages}–${svMeta.maxImages} wajib${svMeta.maxVideos > 0 ? ` · video referensi opsional maks ${svMeta.maxVideos}` : ''}${svMeta.audio ? ' · audio referensi opsional maks 1' : ''}. Tombol Tambah benar-benar menambah, bukan mengganti.`}
+          >
+            <input ref={inputRef} type="file" accept="image/*" multiple={svMeta.maxImages > 1} hidden onChange={(e) => { handleSvAttach('image', e.target.files); e.target.value = '' }} />
+            <input ref={videoRefInputRef} type="file" accept="video/*" multiple={svMeta.maxVideos > 1} hidden onChange={(e) => { handleSvAttach('video', e.target.files); e.target.value = '' }} />
+            <input ref={seaviAudioInputRef} type="file" accept="audio/*" hidden onChange={(e) => { handleSvAttach('audio', e.target.files); e.target.value = '' }} />
+            <div className="space-y-4">
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                    📷 FOTO {svCounts.images}/{svMeta.maxImages}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {svMeta.maxImages === 1 ? 'Wajib tepat 1 foto' : `Wajib ${svMeta.minImages}–${svMeta.maxImages} foto`} · JPG / PNG / WEBP
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                  {svImageFiles.map((f, n) => {
+                    const i = refFiles.indexOf(f)
+                    return (
+                      <div key={`${f.name}-${i}`} className="relative aspect-square overflow-hidden rounded-xl border border-border bg-black/40">
+                        <img src={refUrls[i]} alt={`Foto ${n + 1}`} className="h-full w-full object-cover" />
+                        <span className="absolute bottom-1 left-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">Foto {n + 1}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeRef(i)}
+                          aria-label={`Hapus foto ${n + 1}`}
+                          className="absolute right-1 top-1 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-base leading-none text-white transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                        >×</button>
+                      </div>
+                    )
+                  })}
+                  {svCounts.images < svMeta.maxImages && (
+                    <button
+                      type="button"
+                      onClick={() => inputRef.current?.click()}
+                      aria-label="Tambah foto"
+                      className="aspect-square rounded-xl border border-dashed border-primary/50 bg-primary/5 text-center transition hover:border-primary/70"
+                    >
+                      <div className="text-3xl leading-none">+</div>
+                      <div className="mt-1 text-[10px] text-muted-foreground">Tambah foto</div>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {svMeta.maxVideos > 0 && (
+                <div>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                      🎬 VIDEO REFERENSI {svCounts.videos}/{svMeta.maxVideos}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">Opsional · MP4 / WEBM / MOV</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {svVideoFiles.map((f, n) => {
+                      const i = refFiles.indexOf(f)
+                      return (
+                        <div key={`${f.name}-${i}`} className="relative aspect-video overflow-hidden rounded-xl border border-border bg-black/40">
+                          <video src={refUrls[i]} className="h-full w-full object-cover" muted playsInline preload="metadata" />
+                          <span className="absolute bottom-1 left-1 max-w-[80%] truncate rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                            Video {n + 1} · {f.name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removeRef(i)}
+                            aria-label={`Hapus video referensi ${n + 1}`}
+                            className="absolute right-1 top-1 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-base leading-none text-white transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                          >×</button>
+                        </div>
+                      )
+                    })}
+                    {svCounts.videos < svMeta.maxVideos && (
+                      <button
+                        type="button"
+                        onClick={() => videoRefInputRef.current?.click()}
+                        aria-label="Tambah video referensi"
+                        className="aspect-video rounded-xl border border-dashed border-primary/50 bg-primary/5 text-center transition hover:border-primary/70"
+                      >
+                        <div className="text-3xl leading-none">+</div>
+                        <div className="mt-1 text-[10px] text-muted-foreground">Tambah video (opsional)</div>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {svMeta.audio && (
+                <div>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                      🎵 AUDIO REFERENSI {svCounts.audios}/1
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">Opsional · MP3 / WAV / M4A</span>
+                  </div>
+                  {svAudioFiles.length > 0 ? (
+                    <div className="flex items-center gap-2 rounded-2xl border border-border bg-card/40 p-3">
+                      <audio src={refUrls[refFiles.indexOf(svAudioFiles[0])]} controls className="h-9 w-full" />
+                      <span className="max-w-[140px] truncate text-[11px] text-muted-foreground">{svAudioFiles[0].name}</span>
+                      <button
+                        type="button"
+                        onClick={() => removeRef(refFiles.indexOf(svAudioFiles[0]))}
+                        aria-label="Hapus audio referensi"
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-black/60 text-base leading-none text-white transition hover:bg-black/80"
+                      >×</button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => seaviAudioInputRef.current?.click()}
+                      aria-label="Tambah audio referensi"
+                      className="flex w-full items-center gap-3 rounded-2xl border border-dashed border-primary/50 bg-primary/5 px-4 py-3 text-left transition hover:border-primary/70"
+                    >
+                      <span className="text-2xl">🎵</span>
+                      <span>
+                        <span className="block text-sm">Tambah audio referensi (opsional)</span>
+                        <span className="block text-[11px] text-muted-foreground">Jadi panduan suara/musik video</span>
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </Section>
+
+          <Section
+            title="7 · Tulis perintah (prompt)"
+            sub={svMeta.promptOptional
+              ? 'Prompt boleh dikosongkan untuk model ini — isi bila mau mengarahkan hasil videonya.'
+              : 'Tulis deskripsi video yang kamu mau, sesederhana mungkin.'}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <Label>{svMeta.promptOptional ? 'Deskripsi video (boleh dikosongkan)' : 'Deskripsi video yang kamu mau'}</Label>
+              {svMeta.promptMax > 0 && (
+                <span className="text-[11px] tabular-nums text-muted-foreground" aria-live="polite">
+                  {prompt.length.toLocaleString('id-ID')}/{svMeta.promptMax.toLocaleString('id-ID')}
+                </span>
+              )}
+            </div>
+            <Textarea
+              rows={6}
+              className="min-h-[160px] resize-y text-[15px] leading-relaxed"
+              placeholder={svMeta.promptPlaceholder}
+              value={prompt}
+              maxLength={svMeta.promptMax > 0 ? svMeta.promptMax : undefined}
+              onChange={(e) => setPrompt(e.target.value)}
+            />
+          </Section>
+
+          <Section
+            title="8 · Periksa & buat video"
+            sub="Cek ringkasannya dulu. Kalau sudah benar, klik Buat Video."
+          >
+            <div className="rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-sm" aria-live="polite">
+              <span className="text-muted-foreground">
+                Kamu memakai: <b className="text-foreground">ARKX SV labs · {svMeta.label}</b>
+                {' '}· durasi {svDurasiLabel}
+                {' '}· {svMeta.aspects.length > 0 ? svlabsRatioLabel(ratio) : 'ukuran mengikuti foto'}
+                {' '}· lampiran {svCounts.images} foto
+                {svMeta.maxVideos > 0 ? `, ${svCounts.videos} video` : ''}
+                {svMeta.audio ? `, ${svCounts.audios} audio` : ''}
+                {' '}· Biaya <b className="text-foreground">{svMeta.tokens} token</b>
+                {user?.role === 'admin'
+                  ? <> · <b className="text-success">Admin — gratis</b></>
+                  : authToken
+                    ? <>{' '}· Token kamu {seaviTokens ?? '…'} token{typeof seaviTokens === 'number' ? `, sisa setelah generate ${Math.max(0, seaviTokens - svMeta.tokens)} token` : ''}</>
+                    : <> · memakai API key sendiri</>}
+                {!svTokenCukup && (
+                  <>
+                    {' '}· <b className="text-warning">token belum cukup</b>{' '}
+                    <a href="/topup/seavi" className="font-semibold text-primary hover:underline">Top up token (Rp 3.400 = 2 token) →</a>
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Button
+                onClick={() => setShowPreview(true)}
+                disabled={generating || !!svValidationError || !svTokenCukup}
+                className="w-full sm:w-auto"
+              >
+                {generating ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Sedang membuat…
+                  </>
+                ) : (
+                  <>
+                    <Rocket className="h-4 w-4" />
+                    Buat Video · {svMeta.tokens} token
+                  </>
+                )}
+              </Button>
+              {svValidationError && !generating ? (
+                <span className="text-xs text-warning" role="status">⚠️ Belum bisa dibuat: {svValidationError}</span>
+              ) : !svTokenCukup && !generating ? (
+                <span className="text-xs text-warning" role="status">
+                  ⚠️ Token ARKX SV labs belum cukup ({seaviTokens ?? 0} token, butuh {svMeta.tokens} token).{' '}
+                  <a href="/topup/seavi" className="font-semibold text-primary hover:underline">Top up dulu →</a>
+                </span>
+              ) : null}
+            </div>
+
+            {status.show && (
+              <div className="mt-4 rounded-xl border border-border/70 bg-card/40 p-3">
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <span>{status.text}</span>
+                  <span className="font-mono text-muted-foreground">{status.time}</span>
+                </div>
+                <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.pct} className="h-1 overflow-hidden rounded-full bg-border">
+                  <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
+                </div>
+                {!generating && status.pct === 100 && results.length > 0 && (
+                  <Button size="sm" className="mt-3 w-full" onClick={handleGenerate}>
+                    <Rocket className="h-4 w-4" /> Generate Lagi
+                  </Button>
+                )}
+              </div>
+            )}
+          </Section>
+
+          {showPreview && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm" onClick={() => setShowPreview(false)}>
+              <div className="w-[min(480px,92%)] rounded-2xl border border-border bg-card p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="mb-4 flex items-center justify-between">
+                  <h3 className="font-display text-base font-semibold">Konfirmasi Generate</h3>
+                  <button onClick={() => setShowPreview(false)} className="rounded-lg p-1 transition hover:bg-muted">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="space-y-3 text-sm">
+                  <div className="space-y-2 rounded-xl border border-border bg-background/50 p-3">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Layanan</span>
+                      <span className="font-medium">ARKX SV labs</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Model AI</span>
+                      <span className="font-medium">{svMeta.label}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Bentuk</span>
+                      <span className="font-medium">{svMeta.aspects.length > 0 ? svlabsRatioLabel(ratio) : 'Mengikuti foto'}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Durasi</span>
+                      <span className="font-medium">{svDurasiLabel}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Lampiran</span>
+                      <span className="font-medium">
+                        {svCounts.images} foto{svMeta.maxVideos > 0 ? `, ${svCounts.videos} video` : ''}{svMeta.audio ? `, ${svCounts.audios} audio` : ''}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Biaya</span>
+                      <span className="font-medium text-primary">{user?.role === 'admin' ? 'Admin — gratis' : `${svMeta.tokens} token`}</span>
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-border bg-background/50 p-3">
+                    <div className="mb-1 text-xs text-muted-foreground">Prompt</div>
+                    <div className="max-h-24 overflow-y-auto break-words text-sm">
+                      {prompt.trim() || '(tanpa prompt)'}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-5 flex gap-3">
+                  <Button variant="outline" className="flex-1" onClick={() => setShowPreview(false)}>
+                    Batal
+                  </Button>
+                  <Button className="flex-1" onClick={() => { setShowPreview(false); handleGenerate() }}>
+                    <Rocket className="h-4 w-4" /> Generate Sekarang
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!isOmniNxbot && !isSvLabs && (
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 [&>*]:min-w-[64px] sm:gap-5">
             {(provider === 'createpulse' || model === 'seedance-mini') ? (
               /* CreatePulse / Seedance Mini: Frames & References */
