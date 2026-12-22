@@ -128,7 +128,9 @@ export function buildDirghiPayload(modelSpec: DirghiModelSpec, input: DirghiPayl
   if (modelSpec.sendMode) {
     payload.mode = mode.id
     payload.resolution = modelSpec.resolution
-    payload.duration = String(input.duration ?? 15)
+    // Default = durasi pertama yang memang didukung model, bukan angka 15
+    // yang kebetulan cocok untuk MiniMax.
+    payload.duration = String(input.duration ?? modelSpec.durations?.[0] ?? 15)
   }
   if (modelSpec.category === 'motion') {
     payload.image_url = images[0]

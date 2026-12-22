@@ -198,6 +198,8 @@ test('payload MiniMax H3 semua mode + durasi/resolusi/prompt', () => {
     mode: 'multi_ref', videoUrls: [1, 2, 3, 4].map(vid),
   }), /maksimal 3 video/)
   assert.throws(() => buildDirghiPayload(spec, { mode: 'free_creation', duration: 7 }), /5\/10\/15/)
+  // Tanpa durasi dipilih, default = durasi pertama yang didukung model.
+  assert.equal(buildDirghiPayload(spec, { mode: 'free_creation', prompt: 'bebas' }).duration, '5')
   assert.throws(() => buildDirghiPayload(spec, { mode: 'free_creation', prompt: 'x'.repeat(5001) }), /5000/)
   assert.throws(() => buildDirghiPayload(spec, { mode: 'subject_ref', imageUrls: [img()] }), /tidak tersedia/)
   assert.throws(() => buildDirghiPayload(spec, { mode: 'free_creation', aspectRatio: '1:1' }), /Rasio/)
@@ -394,4 +396,17 @@ test('relay menolak tiket model murah untuk submit model mahal', async () => {
     "SELECT used_jobs FROM provider_charge_ticket WHERE provider = 'dirghi' AND usage_id = ?",
   ).get(Number(usage.lastInsertRowid)) as { used_jobs: number }
   assert.equal(ticket.used_jobs, 0, 'klaim mismatch dilepas, bukan hangus')
+})
+
+test('chip durasi halaman Drghi = durasi, tarif & resolusi spesifikasi model (satu sumber)', async () => {
+  const { QUALITY_OPTIONS } = await import('../src/pages/image-to-video/constants.ts')
+  for (const m of dirghiModelsByCategory('video')) {
+    const opts = QUALITY_OPTIONS.dirghi[`dg:${m.id}`] || []
+    const durasi = m.durations?.length ? m.durations : [Number.parseInt(m.durationLabel) || 15]
+    assert.deepEqual(opts.map((q) => q.duration), durasi, `${m.id}: chip durasi = spec`)
+    for (const q of opts) {
+      assert.equal(q.cr, m.price, `${m.id}: tarif chip = harga spec`)
+      assert.equal(q.resolution, m.resolution, `${m.id}: resolusi chip = spec`)
+    }
+  }
 })
