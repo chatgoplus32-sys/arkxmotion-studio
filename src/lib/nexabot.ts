@@ -2895,6 +2895,12 @@ export async function submitNexabotElevenLabsResult(
   authOverride?: NexabotAuth | string,
 ): Promise<NexabotElevenLabsResult> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
+  // Upstream nexabot.id sering membalas 502/504 sesaat (teramati berulang
+  // 22 Des 2026): generate yang gagal transient dicoba ulang otomatis
+  // maks 3x dengan jeda naik — tarif upstream voice hanya 0,02 kredit dan
+  // gagal upstream direfund otomatis, jadi retry jauh lebih murah daripada
+  // menyerah di percobaan pertama.
+  const cobaSekali = async (): Promise<NexabotElevenLabsResult> => {
   const res = await fetch(`${NEXABOT_BASE}/elevenlabs`, {
     method: 'POST',
     headers: {
@@ -2933,7 +2939,7 @@ export async function submitNexabotElevenLabsResult(
   let data: any
   try { data = JSON.parse(text) } catch { data = null }
   if (!res.ok || !data || data.ok === false) {
-    throw new Error(data?.error || pesanGagalUpstream(res.status, text))
+    throw Object.assign(new Error(data?.error || pesanGagalUpstream(res.status, text)), { status: res.status })
   }
   const hasil = data.result || data
   const url = String(hasil.audioUrl || hasil.audio_url || hasil.url || '')
@@ -2952,6 +2958,21 @@ export async function submitNexabotElevenLabsResult(
       ? (hasil.duration ?? data.duration)
       : undefined,
   }
+  }
+  let errorTerakhir: any = null
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await cobaSekali()
+    } catch (e: any) {
+      errorTerakhir = e
+      const status = Number(e?.status || 0)
+      const transient = [429, 500, 502, 503, 504].includes(status)
+        || /fetch failed|Failed to fetch|network|timed out|timeout|gangguan/i.test(String(e?.message || ''))
+      if (!transient || attempt === 2) throw e
+      await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
+    }
+  }
+  throw errorTerakhir
 }
 
 /** Teks → suara ElevenLabs. Mengembalikan URL audio hasil. */

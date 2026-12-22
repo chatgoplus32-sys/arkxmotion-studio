@@ -1280,24 +1280,41 @@ router.get('/voices', async (req: Request, res: Response) => {
 
   let statusTerakhir = 0
   let teksTerakhir = ''
-  for (const k of kandidatUnik) {
-    try {
-      const r = await fetch(k.url, { method: 'GET', headers: k.headers })
-      const teks = await r.text()
-      statusTerakhir = r.status
-      teksTerakhir = teks
-      if (r.ok) {
-        if (!modeNexaVoice) {
-          try { tulisCacheVoices(JSON.parse(teks)) } catch { /* bentuk tak terduga */ }
+  // Upstream nexabot.id tidak stabil berulang (502/504/fetch failed
+  // sepanjang 22 Des 2026): bila satu putaran penuh kandidat gagal secara
+  // transient, daftar suara (GET idempotent) diulang sekali setelah jeda
+  // singkat sebelum menyerah ke cache/error — halaman Voice Over tidak
+  // langsung kosong hanya karena satu lonjakan upstream.
+  for (let putaran = 0; putaran < 2; putaran++) {
+    for (const k of kandidatUnik) {
+      try {
+        const r = await fetch(k.url, { method: 'GET', headers: k.headers })
+        const teks = await r.text()
+        statusTerakhir = r.status
+        teksTerakhir = teks
+        if (r.ok) {
+          if (!modeNexaVoice) {
+            try { tulisCacheVoices(JSON.parse(teks)) } catch { /* bentuk tak terduga */ }
+          }
+          console.log(`[nexabot-local] modes ${r.status} (${k.label}): ${teks.slice(0, 120)}`)
+          return res.status(r.status).type('application/json').send(teks)
         }
         console.log(`[nexabot-local] modes ${r.status} (${k.label}): ${teks.slice(0, 120)}`)
-        return res.status(r.status).type('application/json').send(teks)
+      } catch (e: any) {
+        statusTerakhir = 0
+        teksTerakhir = e?.message || 'network error'
+        console.log(`[nexabot-local] modes gagal (${k.label}): ${String(teksTerakhir).slice(0, 120)}`)
       }
-      console.log(`[nexabot-local] modes ${r.status} (${k.label}): ${teks.slice(0, 120)}`)
-    } catch (e: any) {
-      teksTerakhir = e?.message || 'network error'
-      console.log(`[nexabot-local] modes gagal (${k.label}): ${String(teksTerakhir).slice(0, 120)}`)
     }
+    const transient = statusTerakhir === 0
+      || [429, 500, 502, 503, 504].includes(statusTerakhir)
+      || /fetch failed|network|timeout|timed out/i.test(teksTerakhir)
+    if (putaran === 0 && transient && kandidatUnik.length > 0) {
+      console.log('[nexabot-local] modes: semua kandidat gagal transient — diulang sekali lagi')
+      await new Promise((r) => setTimeout(r, 1500))
+      continue
+    }
+    break
   }
 
   const pesan = `Daftar suara upstream menolak (HTTP ${statusTerakhir || 502}): ${teksTerakhir.slice(0, 160)}`
