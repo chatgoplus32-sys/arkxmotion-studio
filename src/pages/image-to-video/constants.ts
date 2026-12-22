@@ -20,9 +20,10 @@ export interface ModelOption {
 /**
  * Model ARKX Nxbot yang disembunyikan sementara dari katalog member karena
  * upstream-nya sedang koid (keputusan operator 21–22 Des 2026): HappyWan 45s,
- * Seedance 2.5 Flash, Seedance 2.6 — semua mode t2v/i2v/r2v — dan Kling
+ * Seedance 2.5 Flash, Seedance 2.6 — semua mode t2v/i2v/r2v — Kling
  * Motion Control 3.0 (ditambahkan 22 Des 2026, endpoint premium-web
- * upstream menolak semua model magnific).
+ * upstream menolak semua model magnific), dan HappyWAN 10/15 detik
+ * (ditambahkan 22 Des 2026 malam; yang tersisa tampil hanya ARKXVids 2.0).
  * Entri katalog, tarif, dan jalur backend sengaja tetap ada; untuk
  * menampilkan lagi cukup kosongkan set ini.
  */
@@ -31,6 +32,7 @@ export const MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA = new Set([
   'seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v',
   'seedance26flash_t2v', 'seedance26flash_i2v', 'seedance26flash_r2v',
   'klingmotion3_motion',
+  'happywan_t2v', 'happywan_i2v',
 ])
 
 export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {

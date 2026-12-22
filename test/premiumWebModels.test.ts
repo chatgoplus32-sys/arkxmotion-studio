@@ -100,14 +100,16 @@ test('aturan media: i2v 1-2 gambar, r2v total terbatas, motion tepat 1+1', () =>
 
 test('katalog UI: model koid disembunyikan sementara, termasuk Kling (22 Des 2026)', () => {
   // Keputusan operator 21–22 Des 2026: HappyWan 45s, Seedance 2.5 Flash,
-  // Seedance 2.6, dan Kling Motion Control 3.0 upstream-nya koid — semua
-  // disembunyikan dari katalog member. Tarif/backend tetap ada supaya
+  // Seedance 2.6, Kling Motion Control 3.0, dan HappyWAN 10/15 detik
+  // upstream-nya koid — semua disembunyikan dari katalog member, yang
+  // tersisa tampil hanya ARKXVids 2.0. Tarif/backend tetap ada supaya
   // gampang ditampilkan lagi.
   const disembunyikan = [
     'happywan45_t2v', 'happywan45_i2v', 'happywan45_r2v',
     'seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v',
     'seedance26flash_t2v', 'seedance26flash_i2v', 'seedance26flash_r2v',
     'klingmotion3_motion',
+    'happywan_t2v', 'happywan_i2v',
   ]
   assert.deepEqual([...MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA].sort(), [...disembunyikan].sort())
   const katalog = PROVIDER_MODELS.nexabot
