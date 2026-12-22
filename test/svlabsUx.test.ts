@@ -18,11 +18,10 @@ import {
   svlabsModelsInGroup,
   svlabsValidate,
 } from '../src/lib/svlabsUx.ts'
-import { buildSeaviPayload, getSeaviSpec } from '../src/lib/seavi.ts'
+import { buildSeaviPayload, getSeaviSpec, seaviDurationOptions } from '../src/lib/seavi.ts'
 import {
   MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA,
   PROVIDER_MODELS,
-  QUALITY_OPTIONS,
 } from '../src/pages/image-to-video/constants.ts'
 
 const PAGE = readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
@@ -74,13 +73,13 @@ test('aturan lampiran + token tiap model mengikuti spec katalog (bukan karangan)
   const tokens = SVLABS_CATALOG.map((m) => svlabsMetaOfValue(m.value)!.tokens)
   assert.equal(tokens.filter((t) => t === 1).length, 8)
   assert.equal(tokens.filter((t) => t === 2).length, 8)
-  // Durasi chip halaman tidak mengarang di luar spec.
+  // Chip durasi halaman diturunkan dari spec model provider: sama persis,
+  // tidak ada durasi karangan dan tidak ada model yang kehilangan pilihannya.
   for (const m of SVLABS_CATALOG) {
     const meta = svlabsMetaOfValue(m.value)!
-    for (const q of QUALITY_OPTIONS.seavi[m.value] || []) {
-      assert.ok(meta.durations.includes(q.duration), `${m.value} durasi ${q.duration} di luar spec`)
-      assert.equal(q.cr, meta.tokens, `${m.value} cr opsi durasi`)
-    }
+    const opts = seaviDurationOptions(meta.spec)
+    assert.deepEqual(opts.map((q) => q.duration), meta.durations, `${m.value} chip durasi = spec`)
+    for (const q of opts) assert.equal(q.cr, meta.tokens, `${m.value} cr opsi durasi`)
   }
 })
 

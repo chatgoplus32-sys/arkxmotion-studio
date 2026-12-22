@@ -10,6 +10,7 @@ import {
   generateSeaviImage,
   getSeaviSpec,
   pollSeaviStatus,
+  seaviDurationOptions,
   SEAVI_IMAGE_MODELS,
   SEAVI_MODELS,
   submitSeaviGeneration,
@@ -89,6 +90,33 @@ test('payload i2v: 1 gambar → image_url + params lengkap', () => {
     input: { image_url: 'https://x/cat.png' },
     params: { prompt: 'zoom lambat', aspect_ratio: '9:16', duration: 10 },
   })
+})
+
+test('payload i2v: durasi di luar kapasitas model ditolak, bukan dibuang diam-diam', () => {
+  const spec = getSeaviSpec('kling3_server10')! // durasi [6, 10]
+  assert.throws(
+    () => buildSeaviPayload(spec, { imageUrls: ['a'], prompt: 'x', duration: 15 }),
+    /hanya mendukung durasi 6\/10 detik \(dipilih: 15 detik\)/,
+  )
+  const p = buildSeaviPayload(spec, { imageUrls: ['a'], prompt: 'x', duration: 6 })
+  assert.equal(p.params.duration, 6)
+  // Model tanpa batas durasi tetap boleh mengirim durasi apa pun (upstream
+  // yang memutuskan); model dengan daftar durasi dan tanpa durasi terkirim
+  // tetap jalan dengan default upstream.
+  const tanpaDurasi = buildSeaviPayload(spec, { imageUrls: ['a'], prompt: 'x' })
+  assert.equal((tanpaDurasi.params as any).duration, undefined)
+})
+
+test('seaviDurationOptions: chip durasi diturunkan persis dari spec model', () => {
+  for (const id of Object.keys(SEAVI_MODELS)) {
+    const spec = SEAVI_MODELS[id]!
+    assert.deepEqual(
+      seaviDurationOptions(spec).map((q) => q.duration),
+      spec.durations ?? [],
+      `${id}: chip durasi harus sama dengan spec`,
+    )
+    for (const q of seaviDurationOptions(spec)) assert.equal(q.cr, spec.tokens)
+  }
 })
 
 test('payload i2v: gambar 0 atau 2 ditolak', () => {

@@ -6,7 +6,7 @@ import { Image, Upload, Rocket, Loader2, Trash2, Key, ExternalLink, Download, X,
 import { Link } from 'react-router-dom'
 import { Swipeable } from '@/components/Swipeable'
 import { useProviderManager, PROVIDER_CONFIGS, ProviderId, SERVER_MANAGED_PROVIDERS } from '@/stores/providerManager'
-import { getSeaviSpec, generateWithSeavi, fetchSeaviBalance, buildSeaviPayload } from '@/lib/seavi'
+import { getSeaviSpec, generateWithSeavi, fetchSeaviBalance, buildSeaviPayload, seaviDurationOptions } from '@/lib/seavi'
 import { downloadExternalViaProxy } from '@/lib/downloadExternal'
 import { buildPosbotPayload, getPosbotSpec, submitPosbotGeneration, pollPosbotStatus, PosbotJobFailed, POSBOT_MODE_LABELS, posbotModeSummary } from '@/lib/posbot'
 import { buildDirghiPayload, getDirghiSpec, submitDirghiGeneration, pollDirghiStatus, DirghiJobFailed, DirghiSubmitError } from '@/lib/dirghi'
@@ -775,8 +775,14 @@ export default function ImageToVideoPage() {
     if (provider === 'firefly' && model.includes('veo') && hasImgFile) {
       opts = opts.filter((q) => q.duration === 8)
     }
+    // ARKX SV labs: opsi durasi SELALU dari spesifikasi model provider (satu
+    // sumber) — bukan daftar duplikat di katalog yang bisa melenceng.
+    if (provider === 'seavi' && seaviSpec) {
+      const dariSpec = seaviDurationOptions(seaviSpec)
+      if (dariSpec.length > 0) opts = dariSpec
+    }
     return opts
-  }, [provider, model, ratio, hasImgFile])
+  }, [provider, model, ratio, hasImgFile, seaviSpec])
   const currentQuality = qualityOptions.find((q) => q.value === quality) || qualityOptions[0]
   // ── ARKX SV labs (jalur Biasa) ─────────────────────────────────────
   // Ritme: pilih model AI → kebutuhan model → ukuran/durasi →
@@ -1357,7 +1363,7 @@ export default function ImageToVideoPage() {
     if (target.aspects.length > 0 && !target.aspects.includes(ratio)) {
       setRatio(target.aspects.includes('9:16') ? '9:16' : target.aspects[0])
     }
-    const opts = QUALITY_OPTIONS.seavi[value] || []
+    const opts = seaviDurationOptions(target.spec)
     const samaDurasi = opts.find((q) => q.duration === currentQuality?.duration)
     if (samaDurasi) setQuality(samaDurasi.value)
     else if (opts[0]) setQuality(opts[0].value)

@@ -417,6 +417,21 @@ export function listSeaviModelIds(): string[] {
   return Object.keys(SEAVI_MODELS)
 }
 
+/**
+ * Opsi durasi halaman untuk satu model, diturunkan langsung dari spesifikasi
+ * provider (`spec.durations`) supaya tidak ada daftar duplikat yang bisa
+ * melenceng dari kemampuan model sebenarnya.
+ */
+export function seaviDurationOptions(spec: SeaviModelSpec): Array<{ value: string; label: string; mult: number; duration: number; cr: number }> {
+  return (spec.durations ?? []).map((d) => ({
+    value: `d${d}`,
+    label: `${d} detik`,
+    mult: 1,
+    duration: d,
+    cr: spec.tokens,
+  }))
+}
+
 export interface SeaviPayloadInput {
   imageUrls?: string[]
   videoUrls?: string[]
@@ -503,7 +518,12 @@ export function buildSeaviPayload(spec: SeaviModelSpec, media: SeaviPayloadInput
   if (spec.aspects && spec.aspects.length > 0 && media.aspectRatio && spec.aspects.includes(media.aspectRatio)) {
     params.aspect_ratio = media.aspectRatio
   }
-  if (spec.durations && spec.durations.length > 0 && media.duration && spec.durations.includes(media.duration)) {
+  if (spec.durations && spec.durations.length > 0 && media.duration) {
+    // Durasi yang tidak didukung model TIDAK boleh dibuang diam-diam (upstream
+    // lalu memakai default-nya sendiri dan hasilnya beda dari pilihan member).
+    if (!spec.durations.includes(media.duration)) {
+      throw new Error(`${spec.label} hanya mendukung durasi ${spec.durations.join('/')} detik (dipilih: ${media.duration} detik)`)
+    }
     params.duration = media.duration
   }
 
