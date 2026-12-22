@@ -2754,6 +2754,8 @@ export interface NexabotElevenLabsResult {
   voiceId?: string
   creditCost?: number
   creditBalance?: number
+  /** Durasi audio (detik) dari respons NexaVoice 2.0, bila dikirim upstream. */
+  duration?: number
 }
 
 /** Normalisasi timestamp kata dari respons voice API v1 / web. */
@@ -2813,6 +2815,22 @@ export interface NexabotElevenLabsParams {
   similarityBoost?: number
   speed?: number
   pitch?: number
+  /** NexaVoice 2.0: nama/kode bahasa output, mis. "indonesian", "english". */
+  language?: string
+  /** NexaVoice 2.0: trait vokal, mis. "female, young adult, high pitch, whisper". */
+  instruct?: string
+  /** NexaVoice 2.0: broadcast | cinematic | podcast | warm | bright | raw. */
+  effectPreset?: string
+  /** NexaVoice 2.0: langkah kualitas 8–64 (default 32). */
+  numStep?: number
+  /** NexaVoice 2.0: 0.5–4 (default 2). */
+  guidanceScale?: number
+  /** NexaVoice 2.0: 0–1 (default 0.1). */
+  tShift?: number
+  /** NexaVoice 2.0: seed tetap untuk hasil yang bisa diulang. */
+  seed?: number
+  /** NexaVoice 2.0: target durasi dalam detik (opsional). */
+  duration?: number
 }
 
 /** Teks → suara ElevenLabs. Mengembalikan URL audio hasil. */
@@ -2828,19 +2846,31 @@ export async function submitNexabotElevenLabsResult(
       ...authHeaders(auth),
       ...(await appAuthHeadersFresh()),
     },
-    body: JSON.stringify(buildVoicePayload({
-      text: params.text,
-      speakerId: params.speakerId,
-      languageCode: params.languageCode || 'id-id',
-      model: params.model || 'eleven_v4',
-      settings: {
-        style: params.style ?? DEFAULT_VOICE_SETTINGS.style,
-        stability: params.stability ?? DEFAULT_VOICE_SETTINGS.stability,
-        similarityBoost: params.similarityBoost ?? DEFAULT_VOICE_SETTINGS.similarityBoost,
-        speed: params.speed ?? DEFAULT_VOICE_SETTINGS.speed,
-        pitch: params.pitch ?? DEFAULT_VOICE_SETTINGS.pitch,
-      },
-    })),
+    body: JSON.stringify((() => {
+      const payload = buildVoicePayload({
+        text: params.text,
+        speakerId: params.speakerId,
+        languageCode: params.languageCode || 'id-id',
+        model: params.model || 'eleven_v4',
+        settings: {
+          style: params.style ?? DEFAULT_VOICE_SETTINGS.style,
+          stability: params.stability ?? DEFAULT_VOICE_SETTINGS.stability,
+          similarityBoost: params.similarityBoost ?? DEFAULT_VOICE_SETTINGS.similarityBoost,
+          speed: params.speed ?? DEFAULT_VOICE_SETTINGS.speed,
+          pitch: params.pitch ?? DEFAULT_VOICE_SETTINGS.pitch,
+        },
+      })
+      // Parameter NexaVoice 2.0 — hanya jalur API key di relay yang memakainya.
+      if (params.language) payload.language = params.language
+      if (params.instruct) payload.instruct = params.instruct
+      if (params.effectPreset) payload.effect_preset = params.effectPreset
+      if (params.numStep != null) payload.num_step = params.numStep
+      if (params.guidanceScale != null) payload.guidance_scale = params.guidanceScale
+      if (params.tShift != null) payload.t_shift = params.tShift
+      if (params.seed != null) payload.seed = params.seed
+      if (params.duration != null) payload.duration = params.duration
+      return payload
+    })()),
   })
 
   const text = await res.text().catch(() => '')
@@ -2861,6 +2891,9 @@ export async function submitNexabotElevenLabsResult(
       : undefined,
     creditBalance: typeof (hasil.credit_balance ?? data.credit_balance) === 'number'
       ? (hasil.credit_balance ?? data.credit_balance)
+      : undefined,
+    duration: typeof (hasil.duration ?? data.duration) === 'number'
+      ? (hasil.duration ?? data.duration)
       : undefined,
   }
 }

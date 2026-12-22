@@ -660,6 +660,12 @@ test('/elevenlabs: API key memakai POST /api/v1/voice dan timestamps diteruskan'
     similarityBoost: 0.75,
     speed: 1.1,
     pitch: 0,
+    instruct: 'female, cheerful',
+    effect_preset: 'podcast',
+    num_step: 99,
+    guidance_scale: 2.5,
+    t_shift: 0.2,
+    seed: 42,
   }, { 'X-Api-Key': 'nxb_test' })
 
   assert.equal(res.status, 200)
@@ -668,8 +674,15 @@ test('/elevenlabs: API key memakai POST /api/v1/voice dan timestamps diteruskan'
   assert.deepEqual(bodies[0], {
     text: 'Halo dunia',
     voice_id: 'voice-1',
+    language: 'indonesian',
     language_code: 'id-ID',
     speed: 1.1,
+    instruct: 'female, cheerful',
+    effect_preset: 'podcast',
+    num_step: 64,
+    guidance_scale: 2.5,
+    t_shift: 0.2,
+    seed: 42,
   })
 })
 

@@ -1285,15 +1285,37 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
     typeof v === 'number' && Number.isFinite(v) ? v : fallback
   const bahasaWeb = String(body.languageCode || 'id-id')
   const bahasaApi = bahasaWeb.replace(/-([a-z]{2})$/i, (_m, wilayah: string) => `-${wilayah.toUpperCase()}`)
+  // NexaVoice 2.0 (POST /api/v1/voice): parameter tuning diteruskan apa adanya
+  // bila klien mengirimnya — language berupa nama/kode (default indonesian),
+  // sisanya divalidasi ke rentang dokumentasi upstream.
+  const namaBahasa = String(body.language || '').trim().slice(0, 40)
+    || ({ id: 'indonesian', en: 'english', ja: 'japanese', ko: 'korean', zh: 'chinese', ar: 'arabic', ms: 'malay', es: 'spanish', fr: 'french', de: 'german' } as Record<string, string>)[bahasaWeb.split('-')[0].toLowerCase()]
+    || 'indonesian'
+  const bodyNexaVoice: Record<string, unknown> = {
+    text: teks,
+    voice_id: speakerId,
+    language: namaBahasa,
+    language_code: bahasaApi,
+    speed: angka(body.speed, 1),
+  }
+  const instruct = String(body.instruct || '').trim()
+  if (instruct) bodyNexaVoice.instruct = instruct.slice(0, 500)
+  const preset = String(body.effect_preset || body.effectPreset || '')
+  if (['broadcast', 'cinematic', 'podcast', 'warm', 'bright', 'raw'].includes(preset)) bodyNexaVoice.effect_preset = preset
+  const numStep = Number(body.num_step ?? body.numStep)
+  if (Number.isFinite(numStep) && body.num_step !== undefined) bodyNexaVoice.num_step = Math.min(64, Math.max(8, Math.round(numStep)))
+  const guidance = Number(body.guidance_scale ?? body.guidanceScale)
+  if (Number.isFinite(guidance) && body.guidance_scale !== undefined) bodyNexaVoice.guidance_scale = Math.min(4, Math.max(0.5, guidance))
+  const tShift = Number(body.t_shift ?? body.tShift)
+  if (Number.isFinite(tShift) && body.t_shift !== undefined) bodyNexaVoice.t_shift = Math.min(1, Math.max(0, tShift))
+  const seed = Number(body.seed)
+  if (body.seed !== undefined && Number.isFinite(seed) && seed >= 0) bodyNexaVoice.seed = Math.trunc(seed)
+  const durasiTarget = Number(body.duration)
+  if (Number.isFinite(durasiTarget) && durasiTarget > 0) bodyNexaVoice.duration = Math.min(1200, durasiTarget)
   const jalurVoice = (kind: 'cookie' | 'api-key') => kind === 'api-key'
     ? {
         url: `${NEXABOT_BASE}/api/v1/voice`,
-        body: JSON.stringify({
-          text: teks,
-          voice_id: speakerId,
-          language_code: bahasaApi,
-          speed: angka(body.speed, 1),
-        }),
+        body: JSON.stringify(bodyNexaVoice),
       }
     : {
         url: `${NEXABOT_BASE}/api/generators/voice`,
