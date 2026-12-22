@@ -9,6 +9,7 @@
 // overrideFor() mengembalikan undefined selama cache kosong — pemanggil
 // jangan menebak harga, pakai fallback kode apa adanya.
 import { useEffect, useState } from 'react'
+import { kieModelKey } from '../../shared/pricing'
 
 export type EffProvider = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'dirghi' | 'kie'
 
@@ -89,7 +90,10 @@ export function overrideFor(provider: EffProvider, model?: string | null): numbe
   const id = (() => {
     const raw = String(model || '').trim()
     if (!raw) return null
-    return raw.includes(':') ? raw.split(':').pop() || raw : raw
+    const tanpaPrefix = raw.includes(':') ? raw.split(':').pop() || raw : raw
+    // Kie: id upstream (`kling-2.6/motion-control`) → kunci katalog
+    // (`kling-2.6-motion`) supaya override admin terbaca di UI juga.
+    return provider === 'kie' ? kieModelKey(tanpaPrefix) : tanpaPrefix
   })()
   if (id && Object.prototype.hasOwnProperty.call(c.models, id)) return c.models[id]
   return c.defaultCharge

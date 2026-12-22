@@ -20,6 +20,8 @@ import {
   SEAVI_MODEL_TOKENS,
   getPosbotCharge,
   getSeaviCharge,
+  getKieCharge,
+  KIE_MODEL_PRICES,
 } from '../shared/pricing.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -180,6 +182,21 @@ test('Kie: setting harga rusak di app_settings → fallback katalog, bukan crash
   assert.equal(providerUnitCharge('kie', 'seedream/5-pro-image-to-image'), 1500)
   assert.equal(providerUnitCharge('kie', 'seedream/5-flash-image-to-image'), 1500)
   assert.equal(getProviderPricing('kie').catalog['seedream/5-pro-image-to-image'], 1500)
+})
+
+test('Kie Motion Control: id upstream garis miring memakai override kunci katalog (Rp1.000 benar-benar dipotong)', () => {
+  // Kasus nyata 23 Des 2026: admin set Rp1.000 untuk `kling-2.6-motion`, tapi
+  // relay menagih dengan id upstream `kling-2.6/motion-control` sehingga
+  // override tidak pernah cocok dan tagihan tetap Rp1.500.
+  setProviderPricing('kie', { models: { 'kling-2.6-motion': 1000, 'kling-3.0-motion': 1000 } })
+  for (const id of ['kling-2.6/motion-control', 'kie:kling-2.6/motion-control', 'kling-2.6-motion']) {
+    assert.equal(providerUnitCharge('kie', id), 1000, `charge ${id}`)
+  }
+  assert.equal(providerUnitCharge('kie', 'kling-3.0/motion-control'), 1000)
+  // getKieCharge (shared) hanya katalog statis — override admin dibaca providerUnitCharge.
+  assert.equal(getKieCharge('kling-2.6/motion-control'), KIE_MODEL_PRICES['kling-2.6-motion'])
+  // Model lain tidak ikut berubah.
+  assert.equal(providerUnitCharge('kie', 'seedream/5-pro-image-to-image'), 1500)
 })
 
 test('CreatePulse: override model & default ikut ke endpoint publik', () => {

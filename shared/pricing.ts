@@ -823,9 +823,27 @@ export const KIE_MODEL_PRICES: Record<string, number> = {
 /** Tarif default Rp per generate Kie AI (dipakai untuk model yang tidak tercantum). */
 export const KIE_CHARGE = 1500
 
+/**
+ * Id model Kie upstream → kunci katalog harga (prefix `kie:` dibuang).
+ * Upstream memakai id ber-garis miring (`kling-2.6/motion-control`) sedangkan
+ * katalog/override admin memakai garis strip (`kling-2.6-motion`). Tanpa
+ * penyamaan ini override admin tidak pernah cocok saat menagih (kasus nyata
+ * 23 Des 2026: admin set Rp1.000, tagihan tetap Rp1.500).
+ */
+const KIE_MODEL_ALIASES: Record<string, string> = {
+  'kling-2.6/motion-control': 'kling-2.6-motion',
+  'kling-3.0/motion-control': 'kling-3.0-motion',
+}
+
+export function kieModelKey(model?: string | null): string {
+  const raw = String(model || '').trim()
+  const id = raw.includes(':') ? (raw.split(':').pop() || raw) : raw
+  return KIE_MODEL_ALIASES[id] ?? id
+}
+
 /** Biaya satu generate Kie AI dalam Rupiah (model tidak dikenali → tarif default). */
-export function getKieCharge(_model?: string): number {
-  return KIE_CHARGE
+export function getKieCharge(model?: string): number {
+  return KIE_MODEL_PRICES[kieModelKey(model)] ?? KIE_CHARGE
 }
 
 // ── Clipper (cuplik.online) ────────────────────────────────────────────────

@@ -31,6 +31,7 @@ import {
   RUNNINGHUB_MODEL_PRICES,
   RUNNINGHUB_CHARGE,
   KIE_MODEL_PRICES,
+  kieModelKey,
   KIE_CHARGE,
   CREATEPULSE_MODEL_PRICES,
   CREATEPULSE_DEFAULT_PRICE,
@@ -157,7 +158,9 @@ export function providerUnitCharge(provider: ProviderId, model?: string | null):
   if (spec.kind === 'flat') {
     return bounded(cfg.flat ?? cfg.default ?? spec.default, provider, spec.default)
   }
-  const id = idModel(model)
+  // Kie: id upstream ber-garis miring (`kling-2.6/motion-control`) harus
+  // disamakan ke kunci katalog (`kling-2.6-motion`) agar override admin cocok.
+  const id = provider === 'kie' ? kieModelKey(model) : idModel(model)
   if (id && cfg.models && Object.prototype.hasOwnProperty.call(cfg.models, id)) {
     const override = cfg.models[id]
     if (override != null) return bounded(override, provider, spec.models[id] ?? spec.default)
