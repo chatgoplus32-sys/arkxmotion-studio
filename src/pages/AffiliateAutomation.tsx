@@ -538,6 +538,7 @@ export default function AffiliateAutomationPage() {
         videoPrompt: v.video_prompt,
         script: v.script,
         cta: v.cta,
+        durationSeconds: durasiVideoAffiliate(camp?.video_duration),
         outfit: v.outfit,
         namaProduk: prod?.name || 'produk',
         deskripsiProduk: prod?.description,

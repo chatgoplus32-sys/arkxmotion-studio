@@ -33,6 +33,8 @@ export function promptKonsistensiAffiliate(opts: {
   /** CTA ikut DIUCAPKAN: anggaran narasi menghitung script+CTA, jadi lip-sync
    *  juga harus mencakup keduanya agar narasi tidak berhenti sebelum CTA. */
   cta?: string
+  /** Panjang video (detik): diberitahukan ke model agar temponya pas. */
+  durationSeconds?: number
   namaProduk: string
   deskripsiProduk?: string
   catatanKarakter?: string
@@ -71,8 +73,13 @@ export function promptKonsistensiAffiliate(opts: {
   // mengucapkan script+CTA kata per kata (diverifikasi lewat transkripsi).
   const narasiUcapan = [opts.script.trim(), (opts.cta || '').trim()].filter(Boolean).join(' ')
   baris.push(`SAY EXACTLY THIS, word for word, and NOTHING else: "${narasiUcapan}"`)
+  const durasi = Number(opts.durationSeconds)
+  const infoDurasi = Number.isFinite(durasi) && durasi > 0
+    ? `The video is exactly ${durasi} seconds long. Pace the speech so ALL lines fit naturally within ${durasi} seconds. `
+    : ''
   baris.push(
     'Rules: do not improvise, do not paraphrase, do not add or remove words, no other dialogue, no extra sentences. '
+    + infoDurasi
     + (opts.adaKarakter
       ? 'The character faces the camera the whole time, holding/showing the product, and her mouth visibly articulates every word in natural lip-sync with these lines. '
       : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')

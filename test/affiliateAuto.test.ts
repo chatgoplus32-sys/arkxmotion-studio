@@ -131,7 +131,8 @@ test('urutan media i2v: karakter dulu, produk kedua', () => {
 
 test('prompt konsistensi: narasi yang diucapkan = script LALU CTA (sesuai lip-sync)', () => {
   const dasar = { videoPrompt: 'A man holds perfume', script: 'Wangi banget tahan lama', cta: 'Beli sekarang di toko kami', namaProduk: 'Parfum X' }
-  const p = promptKonsistensiAffiliate({ ...dasar, adaKarakter: true, adaProduk: false })
+  const p = promptKonsistensiAffiliate({ ...dasar, adaKarakter: true, adaProduk: false, durationSeconds: 15 })
+  assert.ok(p.includes('The video is exactly 15 seconds long'), 'durasi video harus disebut ke model agar tempo pas')
   // Satu baris ucapan berisi keduanya, urut script dulu baru CTA.
   assert.ok(p.includes('"Wangi banget tahan lama Beli sekarang di toko kami"'), 'script+CTA harus diucapkan utuh')
   assert.ok(p.indexOf('Wangi banget') < p.indexOf('Beli sekarang'), 'urutan script lalu CTA')
