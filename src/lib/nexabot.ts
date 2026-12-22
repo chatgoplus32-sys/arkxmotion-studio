@@ -2105,6 +2105,29 @@ export async function ensureNexabotResultCleaned(opts: {
 // so raw image must be <500KB → base64 <667KB → JSON body <1MB
 // ═══════════════════════════════════════════════════════════════════
 
+/**
+ * Nama wadah gambar dari magic bytes untuk pesan yang jelas saat browser
+ * menolak men-decode: HEIC/HEIF dari galeri HP sering bernama `.jpg`
+ * padahal isinya HEVC, dan AVIF/BMP/TIFF juga tidak selalu terbaca.
+ */
+export function sniffImageContainer(head: Uint8Array): string | null {
+  const ascii = (from: number, len: number) =>
+    Array.from(head.slice(from, from + len)).map((b) => String.fromCharCode(b)).join('')
+  if (head.length >= 12 && ascii(4, 4) === 'ftyp') {
+    const brand = ascii(8, 4)
+    if (['heic', 'heix', 'hevc', 'hevx'].includes(brand)) return 'HEIC'
+    if (brand === 'mif1' || brand === 'msf1' || brand === 'heif') return 'HEIF'
+    if (brand === 'avif' || brand === 'avis') return 'AVIF'
+    return 'MP4/HEIF'
+  }
+  if (head.length >= 2 && head[0] === 0x42 && head[1] === 0x4d) return 'BMP'
+  if (head.length >= 4
+    && ((head[0] === 0x49 && head[1] === 0x49 && head[2] === 0x2a) || (head[0] === 0x4d && head[1] === 0x4d)))
+    return 'TIFF'
+  if (head.length >= 3 && head[0] === 0x47 && head[1] === 0x49 && head[2] === 0x46) return 'GIF'
+  return null
+}
+
 /** Deteksi mime gambar web aman dari magic bytes (PNG/JPEG/WebP). */
 export function sniffWebImageMime(head: Uint8Array): string | null {
   if (head.length >= 4 && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) return 'image/png'
@@ -2142,15 +2165,33 @@ export async function compressForApi(
     drawable = await loadDrawableImage(file)
   } catch {
     // Browser tidak bisa men-decode file ini (mis. HEIC/AVIF dari galeri).
-    // Bila isinya ternyata sudah PNG/JPG/WEBP (magic bytes) dan ukurannya
-    // masuk akal untuk payload API, lewatkan apa adanya; selain itu gagal
-    // dengan penjelasan format — bukan "Image load failed" mentah.
+    // 1) Bila isinya ternyata sudah PNG/JPG/WEBP (magic bytes) dan ukurannya
+    //    masuk akal untuk payload API, lewatkan apa adanya.
+    let head = new Uint8Array()
+    try { head = new Uint8Array(await file.slice(0, 12).arrayBuffer()) } catch { /* abaikan */ }
+    if (sniffWebImageMime(head) && file.size <= 12_000_000) return file
+    // 2) Selain itu konversi di server lewat relay (ffmpeg bisa HEIC/AVIF/dll),
+    //    sekalian crop ke rasio perintah bila diminta.
     try {
-      const head = new Uint8Array(await file.slice(0, 12).arrayBuffer())
-      if (sniffWebImageMime(head) && file.size <= 12_000_000) return file
+      const res = await fetch(`${NEXABOT_BASE}/convert-image${opts.aspectRatio ? `?aspect=${encodeURIComponent(opts.aspectRatio)}` : ''}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream', ...(await appAuthHeadersFresh()) },
+        body: file,
+      })
+      const data: any = await res.json().catch(() => null)
+      const m = /^data:image\/jpeg;base64,(.+)$/s.exec(String(data?.dataUri || ''))
+      if (res.ok && data?.ok && m) {
+        const bytes = Uint8Array.from(atob(m[1]), (c) => c.charCodeAt(0))
+        const hasil = new File([bytes], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' })
+        console.log(`[nexabot] compressForApi: ${file.name} dikonversi server → ${hasil.name} (${(hasil.size / 1024).toFixed(0)}KB)`)
+        return hasil
+      }
     } catch { /* lanjut ke error format di bawah */ }
+    // 3) Gagal semua: sebut format SEBENARNYA (isi file), bukan hanya mime
+    //    yang diklaim ekstensinya.
+    const jenis = sniffImageContainer(head)
     throw new Error(
-      `Gambar "${file.name}" tidak bisa dibaca browser (format ${file.type || 'tidak dikenal'}). `
+      `Gambar "${file.name}" tidak bisa dibaca (${jenis ? `isinya ${jenis} walau ekstensinya ${file.type || 'tidak dikenal'}` : `format ${file.type || 'tidak dikenal'}`}). `
       + 'Ubah dulu ke JPG atau PNG — misalnya buka di galeri/editor lalu simpan ulang — lalu coba lagi.',
     )
   }

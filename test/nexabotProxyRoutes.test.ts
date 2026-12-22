@@ -639,6 +639,38 @@ test('/voices: API key memakai GET /api/v1/voices', async () => {
   assert.match(calls[0], /\/api\/v1\/voices$/)
 })
 
+test('/convert-image: gambar apa pun dikonversi server ke JPEG (fallback HEIC browser)', async () => {
+  // PNG 64x36 valid (cukup besar untuk crop 9:16) — ffmpeg server bisa
+  // membacanya; file HEIC/AVIF dari galeri HP lewat jalur yang sama walau
+  // browser tidak bisa men-decode-nya.
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAEAAAAAkCAIAAAC2bqvFAAAACXBIWXMAAAABAAAAAQBPJcTWAAAATUlEQVR4nO3PQQ0AMBCEwPWv+R6VQUhJEDDsNnW8oAF5vKABebygAXm8oAF5vKABebygAXm8oAF5vKABebygAXm8oAF5vKABebzg94EHe2vceYUb2uQAAAAASUVORK5CYII=',
+    'base64',
+  )
+  const token = jwt.sign({ id: 9001, role: 'admin' }, JWT_SECRET)
+  const res = await originalFetch(`${base}/api/public/nexabot/convert-image?aspect=9:16`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream' },
+    body: png,
+  })
+  const body: any = await res.json()
+  assert.equal(res.status, 200)
+  assert.equal(body.ok, true)
+  assert.match(String(body.dataUri), /^data:image\/jpeg;base64,/)
+})
+
+test('/convert-image: data tak terbaca → 422 dengan penjelasan, bukan crash', async () => {
+  const token = jwt.sign({ id: 9001, role: 'admin' }, JWT_SECRET)
+  const res = await originalFetch(`${base}/api/public/nexabot/convert-image`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/octet-stream' },
+    body: Buffer.from('bukan gambar sama sekali'),
+  })
+  const body: any = await res.json()
+  assert.equal(res.status, 422)
+  assert.match(String(body.error), /tidak bisa dikonversi/)
+})
+
 test('/elevenlabs: API key memakai POST /api/v1/voice dan timestamps diteruskan', async () => {
   queue.push(() => jsonResponse({
     ok: true,

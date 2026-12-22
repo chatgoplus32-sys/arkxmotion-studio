@@ -134,3 +134,36 @@ export async function cropGambarListKeRasio(
   }
   return hasil
 }
+
+/**
+ * Normalisasi gambar apa pun yang bisa dibaca ffmpeg (HEIC dari galeri HP,
+ * AVIF, BMP, TIFF, …) menjadi JPEG, opsional di-center-crop ke rasio target.
+ * Dipakai jalur i2v: browser tidak bisa men-decode HEIC, sedangkan server
+ * punya ffmpeg. Mengembalikan null bila gambar tidak terbaca sama sekali.
+ */
+export async function normalisasiGambarKeJpeg(
+  buf: Buffer,
+  aspectRatio?: string | null,
+): Promise<Buffer | null> {
+  if (!buf.length) return null
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-norm-'))
+  const masuk = path.join(dir, 'masuk.img')
+  const keluar = path.join(dir, 'keluar.jpg')
+  try {
+    fs.writeFileSync(masuk, buf)
+    const ukuran = await probeGambar(masuk)
+    if (!ukuran) return null
+    const target = parseRasio(aspectRatio)
+    const area = target ? areaCropTengah(ukuran.width, ukuran.height, target) : null
+    const args = ['-v', 'error', '-y', '-i', masuk]
+    if (area) args.push('-vf', `crop=${area.w}:${area.h}:${area.x}:${area.y}`)
+    args.push('-frames:v', '1', '-q:v', '3', keluar)
+    await jalankanProses('ffmpeg', args)
+    const hasil = fs.readFileSync(keluar)
+    return hasil.length ? hasil : null
+  } catch {
+    return null
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}

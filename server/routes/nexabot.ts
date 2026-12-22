@@ -57,7 +57,7 @@ import {
   reserveChargeTicket,
 } from '../lib/nexabotChargeTicket.js'
 import { refundNexabotUsageId } from '../lib/nexabotPremium.js'
-import { cropGambarKeRasio, cropGambarListKeRasio } from '../lib/aspectCrop.js'
+import { cropGambarKeRasio, cropGambarListKeRasio, normalisasiGambarKeJpeg } from '../lib/aspectCrop.js'
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
@@ -1320,6 +1320,20 @@ router.get('/voices', async (req: Request, res: Response) => {
   const pesan = `Daftar suara upstream menolak (HTTP ${statusTerakhir || 502}): ${teksTerakhir.slice(0, 160)}`
   if (kirimCadangan(pesan)) return
   return res.status(statusTerakhir || 502).json({ ok: false, error: pesan })
+})
+
+// Konversi gambar ke JPEG untuk jalur i2v: file galeri HP (HEIC/AVIF/…) tidak
+// bisa di-decode browser, sedangkan ffmpeg server bisa. Body = file mentah.
+// Rasio target (opsional) lewat ?aspect=16:9 agar sekalian di-center-crop.
+router.post('/convert-image', authenticateToken, raw({ type: () => true, limit: '30mb' }), async (req: AuthRequest, res: Response) => {
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+    return res.status(400).json({ ok: false, error: 'Body gambar kosong' })
+  }
+  const hasil = await normalisasiGambarKeJpeg(req.body, String(req.query.aspect || ''))
+  if (!hasil) {
+    return res.status(422).json({ ok: false, error: 'Gambar tidak bisa dikonversi di server (format tidak dikenali ffmpeg) — simpan ulang sebagai JPG/PNG lalu coba lagi.' })
+  }
+  return res.json({ ok: true, dataUri: `data:image/jpeg;base64,${hasil.toString('base64')}` })
 })
 
 // Hapus voice hasil clone (gratis upstream, tanpa tiket wallet):
