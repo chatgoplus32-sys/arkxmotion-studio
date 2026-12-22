@@ -90,6 +90,7 @@ import {
   resultUrlValid,
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
+import { deteksiOverclaim } from '../../shared/affiliateOverclaim.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
 /** Jeda antar poll status ARKX Nxbot (frontend memakai backoff 3-15 detik). */
@@ -304,6 +305,8 @@ export interface VarianBulk {
   script: string
   cta: string
   outfit: string
+  caption: string
+  hashtags: string
   video_prompt: string
   status: string
   result_url: string
@@ -842,6 +845,13 @@ export async function prosesSatuVarianBulk(
     // terpotong di hasil — gagalkan sekarang dengan pesan yang bisa
     // ditindak (persingkat script/CTA lalu Retry), tanpa memotong saldo.
     const durasiVarian = durasiVideoAffiliate(campaign.video_duration)
+    // Peringatan overclaim di log run (tidak memblokir — toggle Anti
+    // Overclaim adalah pilihan operator di UI; server mencatat supaya
+    // varian berisiko terlihat di audit, bukan lolos diam-diam).
+    const klaimOc: string[] = deteksiOverclaim(variant.hook, variant.script, variant.cta, variant.caption, variant.hashtags)
+    if (klaimOc.length) {
+      tambahLogBulkRun(runId, `⚠ Overclaim terdeteksi (${klaimOc.join(', ')}): ${label}`)
+    }
     const narasiLebih = narasiKepanjanganServer(variant.script, variant.cta, durasiVarian)
     if (narasiLebih) {
       const pesan = `Narasi kepanjangan: ${narasiLebih.kata} kata (maks ${narasiLebih.maks} untuk video ${durasiVarian} detik) — persingkat script/CTA lalu Retry.`

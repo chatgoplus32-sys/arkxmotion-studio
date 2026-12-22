@@ -628,6 +628,13 @@ export default function AffiliateAutomationPage() {
       toast(`Narasi kepanjangan: ${lebih.kata} kata (maks ${lebih.maks} untuk video ${durCamp} detik) — persingkat script/CTA dulu sebelum generate`, 'error')
       return
     }
+    if (antiOverclaim) {
+      const klaim = deteksiOverclaim(v.script, v.cta)
+      if (klaim.length) {
+        toast(`Script mengandung klaim berlebihan (${klaim.join(', ')}) — perbaiki script/CTA dulu (atau matikan Anti Overclaim bila memang disengaja)`, 'error')
+        return
+      }
+    }
     const prod = products.find((p) => p.id === camp?.product_id)
     aturBusy(`video-${v.id}`)
     const taskId = startGenerationTask({ page: 'affiliate-automation', model: 'Omni Flash 1.2', prompt: v.hook || v.video_prompt, provider: 'nexabot' })
@@ -658,6 +665,14 @@ export default function AffiliateAutomationPage() {
     if (kepanjangan.length) {
       toast(`${kepanjangan.length} varian narasinya kepanjangan untuk video ${durBulk} detik (maks ${maksKataScriptAffiliate(durBulk)} kata script+CTA) — persingkat dulu, lalu mulai antrean`, 'error')
       return
+    }
+    if (antiOverclaim) {
+      const klaimBulk = antre.filter((v) => deteksiOverclaim(v.script, v.cta).length > 0)
+      if (klaimBulk.length) {
+        const contoh = deteksiOverclaim(klaimBulk[0]!.script, klaimBulk[0]!.cta).join(', ')
+        toast(`${klaimBulk.length} varian mengandung klaim berlebihan (${contoh}) — perbaiki script/CTA dulu (atau matikan Anti Overclaim bila memang disengaja)`, 'error')
+        return
+      }
     }
     const admin = user?.role === 'admin'
     // P2-1: estimasi jujur — kalau paket Unlimited/Booster menanggung mode
@@ -1019,7 +1034,7 @@ export default function AffiliateAutomationPage() {
                 <Megaphone className="h-4 w-4" /><span className="text-sm font-semibold">Varian {i + 1}</span>
                 <Badge>{v.status}</Badge>
                 {(() => {
-                  const klaim = deteksiOverclaim(v.hook, v.script, v.caption)
+                  const klaim = deteksiOverclaim(v.hook, v.script, v.cta, v.caption, v.hashtags)
                   return klaim.length > 0 ? (
                     <span
                       className="inline-flex items-center gap-1 rounded-full border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-[11px] font-bold text-amber-400"

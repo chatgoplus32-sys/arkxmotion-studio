@@ -546,6 +546,30 @@ test('anti overclaim: aturan prompt + deteksi klaim berlebihan', () => {
   assert.equal(deteksiOverclaim('100%!', '100% lagi').filter((k) => k === '100%').length, 1)
 })
 
+test('deteksi overclaim: klaim angka/tempo/dokter/terlaris/aman-rentan tidak meleset, kalimat aman tidak ter-flag', () => {
+  const ada = (teks: string, label: string) =>
+    assert.ok(deteksiOverclaim(teks).includes(label), `${label} harus terdeteksi di: ${teks}`)
+  ada('Turun 5 kg dalam sebulan!', 'klaim angka hasil')
+  ada('Flek hilang dalam 3 hari pemakaian', 'janji berjangka waktu')
+  ada('Hasil terlihat cerah dalam 7 hari', 'janji berjangka waktu')
+  ada('Sudah jadi rekomendasi dokter kulit', 'dukungan dokter/ahli')
+  ada('Aman untuk ibu hamil dan menyusui', 'klaim aman')
+  ada('Terbukti ampuh menghilangkan noda', 'terbukti ampuh')
+  ada('Hasil permanen tanpa kambuh', 'hasil permanen')
+  ada('Produk terlaris minggu ini', 'terlaris/best seller')
+  ada('Menghilangkan jerawat membandel', 'klaim menghilangkan')
+  ada('Clinically proven hasil nyata', 'klaim Inggris')
+  ada('Tanpa perlu diet dan olahraga keras', 'tanpa risiko')
+  ada('Khasiat ajaib dari bahan alami', 'klaim ajaib')
+  // Negatif: kalimat wajar tidak boleh ikut ter-flag.
+  assert.deepEqual(deteksiOverclaim('Aman dipakai sehari-hari untuk kulit kering'), [])
+  assert.deepEqual(deteksiOverclaim('Pesanan dikirim dalam 3 hari kerja'), [])
+  assert.deepEqual(deteksiOverclaim('Membantu melembabkan kulit wajah'), [])
+  // Aturan prompt ikut menyebut kategori baru.
+  const aturan = aturanAntiOverclaim()
+  assert.ok(aturan.includes('berjangka waktu') && aturan.includes('dokter'), 'aturan prompt harus menyebut janji tempo + dukungan dokter')
+})
+
 test('halaman affiliate memakai panduan durasi + tombol anti overclaim', () => {
   const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
   const halaman = baca('src/pages/AffiliateAutomation.tsx')
@@ -553,7 +577,7 @@ test('halaman affiliate memakai panduan durasi + tombol anti overclaim', () => {
   assert.match(halaman, /antiOverclaim \? \[aturanAntiOverclaim\(\)\] : \[\]/)
   assert.match(halaman, /setAntiOverclaim\(\(v\) => !v\)/)
   assert.match(halaman, /Anti Overclaim \{antiOverclaim \? 'ON' : 'OFF'\}/)
-  assert.match(halaman, /deteksiOverclaim\(v\.hook, v\.script, v\.caption\)/)
+  assert.match(halaman, /deteksiOverclaim\(v\.hook, v\.script, v\.cta, v\.caption, v\.hashtags\)/)
   assert.match(halaman, /Narasi \{durasi\} dtk · maks \{maksKataScriptAffiliate\(durasi\)\} kata/)
 })
 

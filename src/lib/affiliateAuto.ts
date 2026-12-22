@@ -2,6 +2,10 @@
 // prompt konsistensi karakter + produk. Dipisah dari halaman supaya bisa
 // dites tanpa browser.
 
+// Deteksi + aturan anti-overclaim tinggal bersama server di modul shared
+// supaya pola klien dan worker tidak pernah meleset satu sama lain.
+export { aturanAntiOverclaim, deteksiOverclaim } from '../../shared/affiliateOverclaim.js'
+
 export interface ReferensiAffiliate {
   /** Data URI foto karakter/model (subjek utama) bila berhasil diambil. */
   karakter?: string
@@ -210,47 +214,6 @@ export function panduanNarasiAffiliate(style: string, durasiDetik: number): stri
     `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.`,
     'Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau").',
   ].join('\n')
-}
-
-/** Aturan anti-overclaim yang ditempel ke prompt saat fitur diaktifkan. */
-export function aturanAntiOverclaim(): string {
-  return [
-    'ATURAN ANTI OVERCLAIM (wajib dipatuhi):',
-    '1. DILARANG klaim medis/garansi yang tidak tertulis di data produk: menyembuhkan, mengobati, sembuh, pasti ampuh, tanpa efek samping.',
-    '2. DILARANG superlatif absolut: 100%, dijamin, terbaik, nomor 1, termurah, tercepat, satu-satunya.',
-    '3. DILARANG mengarang testimoni, rating, jumlah pembeli, sertifikasi (BPOM/FDA), diskon, atau garansi.',
-    '4. Gunakan bahasa berhati-hati: "membantu", "dirancang untuk", "cocok untuk", "bisa jadi pilihan".',
-    '5. Hasil harus realistis: tanpa janji instan (langsung kurus/putih/sembuh) dan tanpa menakut-nakuti berlebihan.',
-  ].join(' ')
-}
-
-/** Pola klaim berlebihan (label tampilan + regex) untuk menandai varian. */
-const POLA_OVERCLAIM: { label: string; re: RegExp }[] = [
-  { label: '100%', re: /\b100(?:\s?%|\s?persen)/gi },
-  { label: 'dijamin/garansi', re: /\b(dijamin|terjamin|garansi|jaminan)\b/gi },
-  { label: 'janji pasti', re: /\bpasti\s+(sembuh|kurus|putih|berhasil|cocok|aman|harga)\b/gi },
-  { label: 'klaim medis', re: /\b(menyembuhkan|mengobati|sembuh|obat|penawar)\b/gi },
-  { label: 'tanpa risiko', re: /\b(tanpa\s+efek\s+samping|tanpa\s+risiko|0\s+risiko)\b/gi },
-  { label: 'superlatif', re: /\b(terbaik|nomor\s?1|no\.?\s?1|tercepat|termurah|terbesar|satu-satunya|paling\s+\w+)\b/gi },
-  { label: 'klaim instan', re: /\b(instan|seketika|langsung\s+(sembuh|kurus|putih|cerah))\b/gi },
-  { label: 'izin/sertifikat', re: /\b(bpom|fda|tersertifikasi|bersertifikat)\b/gi },
-  { label: 'diskon karangan', re: /\b(diskon\s+\d+\s?%|gratis\s+ongkir|harga\s+termurah)\b/gi },
-]
-
-/**
- * Deteksi klaim berlebihan di hook/script/caption. Mengembalikan label
- * unik (mis. ['100%', 'klaim medis']) untuk ditampilkan sebagai peringatan.
- * Tidak memblokir apa pun: member tetap bisa mengedit sendiri.
- */
-export function deteksiOverclaim(...teks: (string | null | undefined)[]): string[] {
-  const isi = teks.filter(Boolean).join(' \n ')
-  if (!isi) return []
-  const hasil: string[] = []
-  for (const { label, re } of POLA_OVERCLAIM) {
-    re.lastIndex = 0
-    if (re.test(isi)) hasil.push(label)
-  }
-  return hasil
 }
 
 /** Parse datetime SQLite (YYYY-MM-DD HH:MM:SS, UTC) jadi epoch ms. */
