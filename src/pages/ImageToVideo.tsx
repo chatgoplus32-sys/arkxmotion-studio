@@ -77,6 +77,12 @@ import {
   type ArkxvidsJalur, type ArkxvidsMode,
 } from '@/lib/arkxvids'
 import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadiness'
+import {
+  OMNI_NXBOT_DURATION, OMNI_NXBOT_MODELS, OMNI_NXBOT_MODES, omniNxbotCostLabel,
+  omniNxbotModeFor, omniNxbotModeMeta, omniNxbotModelMeta, omniNxbotOfValue,
+  omniNxbotParseQuality, omniNxbotQualityValue, omniNxbotValidate, omniNxbotValueFor,
+  type OmniNxbotCostKind, type OmniNxbotMode, type OmniNxbotModelId,
+} from '@/lib/omniflashNxbot'
 
 // Voice default untuk mode Voice Over ARKX Nxbot — salah satu nama dari daftar
 // voice resmi ARKX Nxbot (GET /api/v1/modes → voices).
@@ -87,7 +93,7 @@ const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi', 
 
 // Bahasa sehari-hari untuk pemilih provider — hindari istilah model/keys mentah.
 const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommended?: boolean }>> = {
-  nexabot: { tagline: 'Paling mudah untuk pemula — dari teks, gambar, referensi, sampai video panjang 45 detik.', recommended: true },
+  nexabot: { tagline: 'Paling mudah untuk pemula — Omni Flash dari teks, foto, bahan gambar, referensi video, sampai lanjutkan video.', recommended: true },
   seavi: { tagline: 'Banyak model populer (Kling, Seedance, Wan) — bayar pakai token, 1–2 token per video.' },
   posbot: { tagline: 'Pilihan model terbanyak — bayar pakai saldo Rupiah, harga jelas per video.' },
   dirghi: { tagline: 'Model siap pakai (Grok, Wan, MiniMax) — top up saldo Rupiah, tanpa ribet.' },
@@ -245,6 +251,8 @@ export default function ImageToVideoPage() {
   // video dan hilang di mode Generate Image — seperti Premium Generator.
   const [nvDuration, setNvDuration] = useState<number>(ARKXVIDS_DURATION.default)
   const nvAttachRef = useRef<HTMLInputElement>(null)
+  const omniAttachRef = useRef<HTMLInputElement>(null)
+  const [omniExtendBusyId, setOmniExtendBusyId] = useState<string | null>(null)
   // ARKX PSbot: mode aktif (t2v/i2v/sfv/f2f/r2v) untuk model yang mendukung >1 mode.
   const [posbotMode, setPosbotMode] = useState('')
   const [dirghiMode, setDirghiMode] = useState('')
@@ -697,6 +705,35 @@ export default function ImageToVideoPage() {
   const nvSaldoPremium = nbWallet?.premium_credits ?? 0
   const nvSaldoRupiah = nbWallet?.balance ?? 0
   const nvSaldoCukup = user?.role === 'admin' || nvSaldoPremium >= 0.5 || nvSaldoRupiah >= 500
+  // ── Omni Flash khusus ARKX Nxbot (jalur Biasa) ─────────────────────
+  // Ritme: pilih model AI → mode → ukuran/kualitas → lampirkan →
+  // prompt → periksa & buat. Hanya hidup di jalur Biasa + provider
+  // nexabot + value katalog Omni; provider lain & jalur Premium
+  // memakai alur lama persis seperti sebelumnya.
+  const omniOf = !isPremiumJalur && isNb ? omniNxbotOfValue(model) : null
+  const isOmniNxbot = !!omniOf
+  const omniModelId: OmniNxbotModelId = omniOf?.modelId || 'flash'
+  const omniMode: OmniNxbotMode = omniOf?.mode || 't2v'
+  const omniModelMeta = omniNxbotModelMeta(omniModelId)
+  const omniMeta = omniNxbotModeMeta(omniMode)
+  const omniImageFiles = refFiles.filter((f) => f.type.startsWith('image/'))
+  const omniVideoFiles = refFiles.filter((f) => f.type.startsWith('video/'))
+  const omniQualityParsed = omniNxbotParseQuality(quality)
+  const omniHargaRp = nbWallet?.price ?? NEXABOT_PRICE_FALLBACK
+  const omniCostKind: OmniNxbotCostKind = user?.role === 'admin'
+    ? 'admin'
+    : nexabotFreeForModel(nbWallet, nbApiModel)
+      ? 'unlimited'
+      : !authToken && (keys.nexabot?.some((k) => k.status !== 'invalid' && k.status !== 'expired') || false)
+        ? 'api-key-sendiri'
+        : 'saldo'
+  const omniCostLabel = omniCostKind === 'unlimited' && !nbWallet?.unlimited?.active
+    ? 'Gratis · Premium Booster'
+    : omniNxbotCostLabel(omniCostKind, omniHargaRp)
+  const omniSaldoCukup = omniCostKind !== 'saldo' || (nbWallet?.balance ?? 0) >= omniHargaRp
+  const omniValidationError = isOmniNxbot
+    ? omniNxbotValidate(omniMode, prompt, omniImageFiles.length, omniVideoFiles.length)
+    : null
   // Apakah generate mode ini sedang bebas potongan saldo? Unlimited reguler
   // membebaskan semua mode; Premium Booster membebaskan Omni Flash 1.2
   // (t2v/sfv/i2v/r2v/extend), Omni Lama 10s, dan GPT Image.
@@ -1223,6 +1260,114 @@ export default function ImageToVideoPage() {
     setRefFiles(kept)
   }
 
+
+  // ── Omni Flash ARKX Nxbot: pilih model → mode → lampiran ──────────
+  // Ganti model/mode memangkas media yang tidak diterima mode tujuan
+  // DENGAN toast; urutan refFiles [gambar…, video?] dipertahankan.
+  const pangkasLampiranOmni = (mode: OmniNxbotMode) => {
+    const meta = omniNxbotModeMeta(mode)
+    const imgs = refFiles.filter((f) => f.type.startsWith('image/')).slice(0, meta.maxImages)
+    const vids = refFiles.filter((f) => f.type.startsWith('video/')).slice(0, meta.maxVideos)
+    const kept = [...imgs, ...vids]
+    if (kept.length !== refFiles.length) {
+      setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+      setRefFiles(kept)
+      addToast(`Lampiran disesuaikan dengan mode ${meta.labelId} (${kept.length} file dipertahankan, sisanya dilepas)`, 'info')
+    }
+  }
+
+  const pilihOmniModelMode = (modelId: OmniNxbotModelId, mode: OmniNxbotMode) => {
+    const modeEff = omniNxbotModeFor(modelId, mode)
+    const parsed = omniNxbotParseQuality(quality)
+    setModel(omniNxbotValueFor(modelId, modeEff))
+    setQuality(omniNxbotQualityValue(modelId, modeEff, parsed.duration, parsed.resolution))
+    pangkasLampiranOmni(modeEff)
+  }
+
+  const pilihOmniModel = (modelId: OmniNxbotModelId) => {
+    if (modelId === omniModelId) return
+    const modeEff = omniNxbotModeFor(modelId, omniMode)
+    pilihOmniModelMode(modelId, omniMode)
+    addToast(modeEff !== omniMode
+      ? `${omniNxbotModelMeta(modelId).label} hanya punya mode Video dari Teks & Foto Awal Jadi Video — mode diganti ke ${omniNxbotModeMeta(modeEff).labelId}.`
+      : `Model ${omniNxbotModelMeta(modelId).label} dipilih. Lanjut pilih mau buat apa di langkah 4.`, 'info')
+  }
+
+  const pilihOmniMode = (mode: OmniNxbotMode) => {
+    if (mode === omniMode) return
+    pilihOmniModelMode(omniModelId, mode)
+  }
+
+  // Satu pool lampiran Omni: gambar + video dibatasi per jenis sesuai
+  // mode. "Tambah" benar-benar menambah; kelebihan/salah jenis ditolak
+  // dengan alasan jelas, bukan dipotong diam-diam.
+  const handleOmniAttach = (files: FileList | null) => {
+    if (!files?.length) return
+    const imgs = [...omniImageFiles]
+    const vids = [...omniVideoFiles]
+    let ditolak = ''
+    for (const f of Array.from(files)) {
+      if (f.type.startsWith('image/') && imgs.length < omniMeta.maxImages) imgs.push(f)
+      else if (f.type.startsWith('video/') && vids.length < omniMeta.maxVideos) vids.push(f)
+      else if (!ditolak) {
+        ditolak = f.type.startsWith('image/')
+          ? omniMeta.maxImages === 0
+            ? `Mode ${omniMeta.labelId} tidak memakai foto.`
+            : `Mode ${omniMeta.labelId} menerima maks ${omniMeta.maxImages} foto.`
+          : f.type.startsWith('video/')
+            ? omniMeta.maxVideos === 0
+              ? `Mode ${omniMeta.labelId} tidak memakai video.`
+              : `Mode ${omniMeta.labelId} menerima maks ${omniMeta.maxVideos} video.`
+            : `File "${f.name}" tidak didukung — pakai foto (JPG/PNG/WEBP) atau video (MP4/MOV/WEBM).`
+      }
+    }
+    if (ditolak) addToast(ditolak, 'error')
+    const kept = [...imgs, ...vids]
+    setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+    setRefFiles(kept)
+  }
+
+  // Extend dari kartu hasil Nxbot: ambil file hasil lewat jalur unduh
+  // yang sudah ada (langsung → proxy same-origin), jadikan video sumber
+  // mode Lanjutkan Video. Gagal ambil = tetap diantar ke mode Extend
+  // dengan instruksi unduh manual + upload sendiri. Tidak ada charge
+  // di langkah ini.
+  const extendDariHasilOmni = async (item: { id: string; url: string; prompt?: string; ratio?: string }) => {
+    if (omniExtendBusyId) return
+    setOmniExtendBusyId(item.id)
+    const keModeExtend = (file: File | null) => {
+      if (isPremiumJalur) {
+        biasaTerakhirRef.current = { provider: 'nexabot', model: 'nb:extend', ratio: item.ratio === '9:16' || item.ratio === '16:9' ? item.ratio : '9:16', quality: '15-1080' }
+        pilihJalur('biasa')
+      }
+      setProvider('nexabot')
+      setModel('nb:extend')
+      setQuality('15-1080')
+      if (item.ratio === '9:16' || item.ratio === '16:9') setRatio(item.ratio)
+      if (file) {
+        setRefFiles([file])
+        setRefUrls([URL.createObjectURL(file)])
+      } else {
+        setRefFiles([])
+        setRefUrls([])
+      }
+      setPrompt('')
+      document.getElementById('omni-nxbot')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+    try {
+      const blob = await fetchItemVideo(item.url)
+      if (blob.size < 1024) throw new Error('file hasil kosong')
+      const file = new File([blob], `${nameHintFor(item.prompt)}-extend.mp4`, { type: blob.type || 'video/mp4' })
+      keModeExtend(file)
+      addToast('Video hasil sudah jadi video sumber di mode Lanjutkan Video. Tulis prompt kelanjutannya (boleh dikosongkan), lalu Generate.', 'success')
+    } catch {
+      keModeExtend(null)
+      addToast('Video hasil belum bisa diambil otomatis. Unduh dulu videonya dari kartu hasil, lalu upload sendiri di langkah 6 mode Lanjutkan Video.', 'error')
+    } finally {
+      setOmniExtendBusyId(null)
+    }
+  }
+
   const handleAudioRefChange = (files: FileList | null) => {
     const file = files?.[0]
     if (!file || !file.type.startsWith('audio/')) return
@@ -1529,7 +1674,7 @@ export default function ImageToVideoPage() {
   }
 
   const validateGenerate = (): string | null => {
-    if (provider !== 'dirghi' && !(provider === 'universeai' && universeAiParsed && !universeAiParsed.mode.promptRequired) && !(provider === 'muller' && mullerModeSpec && mullerModeSpec.prompt !== 'required') && !prompt.trim()) return 'Prompt harus diisi'
+    if (provider !== 'dirghi' && !(provider === 'nexabot' && model === 'nb:extend') && !(provider === 'universeai' && universeAiParsed && !universeAiParsed.mode.promptRequired) && !(provider === 'muller' && mullerModeSpec && mullerModeSpec.prompt !== 'required') && !prompt.trim()) return 'Prompt harus diisi'
     if (!hasActiveKey && !pakaiKunciServer && provider !== 'roboneo' && provider !== 'createpulse')
       return `Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider].name}`
     if (provider === 'createpulse' && !authToken) return 'Login dulu untuk memakai CreatePulse'
@@ -1647,6 +1792,9 @@ export default function ImageToVideoPage() {
       // ARKXVids 2.0: validasi penuh (prompt 12.000, media per mode, ukuran
       // file) dari pool lampirannya sendiri — sebelum saldo dipotong.
       if (isNbNexavids) return nvValidationError
+      // Omni Nxbot: media hanya dari pool lampirannya sendiri (refFiles) —
+      // imgFile/startFrameFile milik provider lain tidak boleh ikut terhitung.
+      if (isOmniNxbot) return omniValidationError
       const nbImages = [imgFile, startFrameFile, ...refFiles].filter((f): f is File => !!f && f.type.startsWith('image/'))
       const nbVideo = refFiles.find((f) => f.type.startsWith('video/'))
       const nbMediaErr = nbValidateMedia(nbMode, nbImages.length, nbVideo ? 1 : 0)
@@ -3325,6 +3473,35 @@ export default function ImageToVideoPage() {
           }
         }
 
+        // Omni Flash Nxbot: validasi + kompresi + encode media SELESAI
+        // sebelum saldo dipotong — kegagalan media tidak boleh terjadi
+        // setelah member membayar. Hasil encode dipakai runNexabotJob.
+        let omniMediaSiap: string[] | null = null
+        if (isOmniNxbot) {
+          const { compressForApi } = await import('@/lib/nexabot')
+          const { fileToBase64 } = await import('@/lib/oneover')
+          const siap: string[] = []
+          const kompresVideoOmni = async (vf: File, label: string) => {
+            addLog(`[1/3] 🎬 Menyiapkan ${label} (${(vf.size / 1024 / 1024).toFixed(1)}MB)...`, 'info', 'nexabot')
+            const cv = await compressVideo(vf, 6, (msg, pct) => {
+              setStatus((st) => ({ ...st, text: msg, pct: Math.min(pct || 0, 10) }))
+            })
+            if (cv.size > 6 * 1024 * 1024) {
+              throw new Error(`${label} masih terlalu besar setelah kompresi (${(cv.size / 1024 / 1024).toFixed(1)}MB, maks 6MB). Potong durasinya lalu coba lagi — saldo belum dipotong.`)
+            }
+            return fileToBase64(cv)
+          }
+          if (omniMode === 'sfv' || omniMode === 'i2v') {
+            for (const f of omniImageFiles) siap.push(await fileToBase64(await compressForApi(f)))
+          } else if (omniMode === 'r2v') {
+            if (omniVideoFiles[0]) siap.push(await kompresVideoOmni(omniVideoFiles[0], 'video referensi'))
+            if (omniImageFiles[0]) siap.push(await fileToBase64(await compressForApi(omniImageFiles[0])))
+          } else if (omniMode === 'extend') {
+            if (omniVideoFiles[0]) siap.push(await kompresVideoOmni(omniVideoFiles[0], 'video sumber'))
+          }
+          omniMediaSiap = siap
+        }
+
         let gratisKarenaPaket = false
         if (authToken && currentUser?.role !== 'admin') {
           // Model premium bertarif per durasi (HappyWAN 10/15 dtk) ditagih
@@ -3512,6 +3689,9 @@ export default function ImageToVideoPage() {
                   nexPrevVideo = await fileToBase64(cv)
                 }
               }
+            } else if (omniMediaSiap) {
+              // Sudah dikompresi + di-encode sebelum charge di atas.
+              media.push(...omniMediaSiap)
             } else {
               // ARKX Nxbot: kompres agresif agar payload JSON < 1MB
               // (normalizeImage terlalu longgar — bisa 4MB + base64 overhead = 413)
@@ -4353,6 +4533,24 @@ export default function ImageToVideoPage() {
           <li aria-hidden="true">→</li>
           <li><b className="text-foreground">4.</b> Atur ukuran & durasi, klik <b className="text-foreground">Generate</b></li>
         </ol>
+      ) : isOmniNxbot ? (
+        <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai Omni Flash ARKX Nxbot">
+          <li><b className="text-foreground">1.</b> Pilih jalur Biasa</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">2.</b> Layanan ARKX Nxbot</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">3.</b> Pilih model AI</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">4.</b> Pilih mau buat apa</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">5.</b> Atur ukuran &amp; kualitas</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">6.</b> Lampirkan</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">7.</b> Tulis prompt</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">8.</b> Periksa &amp; klik <b className="text-foreground">Buat Video</b></li>
+        </ol>
       ) : (
         <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai Gambar Jadi Video">
           <li><b className="text-foreground">1.</b> Pilih jalur (Biasa / Premium)</li>
@@ -4534,22 +4732,22 @@ export default function ImageToVideoPage() {
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <span className="text-[11px] text-muted-foreground">
-                    {pid === 'muller' ? mullerCatalog.length : pid === 'nexabot' ? providerModels.filter((m) => !String(m.apiModel || '').startsWith('nexavids_')).length : providerModels.length} pilihan model
+                    {pid === 'nexabot' ? (
+                      <>2 model AI · <b className="text-foreground">{formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/video</b> atau gratis Paket Unlimited</>
+                    ) : (<>
+                    {pid === 'muller' ? mullerCatalog.length : providerModels.length} pilihan model
                     {(() => {
                       const range = priceRangeLabel(
                         pid === 'muller'
                           ? mullerCatalog.map((m) => ({ value: m.id, label: m.name || m.id, cr: mullerHargaMulai(m) }))
-                          : pid === 'nexabot'
-                            ? providerModels.filter((m) => !String(m.apiModel || '').startsWith('nexavids_')).map((m) => ({ ...m, cr: nexabotMemberCredit(m) }))
-                            : providerModels,
+                          : providerModels,
                         (cr) => pid === 'seavi'
                           ? `${cr} token`
-                          : pid === 'nexabot'
-                            ? `${String(cr).replace('.', ',')} kredit`
-                            : formatRp(cr),
+                          : formatRp(cr),
                       )
                       return range ? <> · <b className="text-foreground">{range}</b>/video</> : null
                     })()}
+                    </>)}
                   </span>
                   <span className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
                     ready
@@ -4674,7 +4872,7 @@ export default function ImageToVideoPage() {
               )}
             </div>
             <div className="mt-2 text-[11px] text-muted-foreground">
-              💎 Premium Credit: <b className="text-foreground">{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (khusus jalur ◆ Premium ARKXVids 2.0 di langkah 1, 0,5/generate · model premium lain 0,5–1,5/generate)
+              💎 Premium Credit: <b className="text-foreground">{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (khusus jalur ◆ Premium ARKXVids 2.0 di langkah 1, 0,5/generate)
             </div>
             {user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK) && (
               <div className="mt-2 text-[11px]">
@@ -4810,6 +5008,469 @@ export default function ImageToVideoPage() {
         </Section>
       )}
 
+      {/* ── Omni Flash khusus ARKX Nxbot (jalur Biasa): ritme berurutan
+          model AI → mode → ukuran/kualitas → lampirkan → prompt →
+          periksa & buat. Provider lain & jalur Premium tidak memakai
+          tumpukan ini. ── */}
+      {isOmniNxbot && (
+        <div id="omni-nxbot" className="space-y-4">
+          <Section
+            title="3 · Pilih Model AI"
+            sub="Ketuk model yang mau dipakai. Omni Flash 1.2 adalah model utama; Omni Lama varian lama yang lebih murah."
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="group" aria-label="Pilih model AI ARKX Nxbot">
+              {OMNI_NXBOT_MODELS.map((m) => {
+                const active = m.id === omniModelId
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => pilihOmniModel(m.id)}
+                    className={`flex min-h-[104px] flex-col rounded-2xl border-2 p-4 text-left transition-all ${
+                      active
+                        ? 'border-primary bg-primary/5 shadow-sm'
+                        : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card/60'
+                    }`}
+                  >
+                    <span className="flex items-start gap-3">
+                      <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-background/60 text-2xl">{m.icon}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-base font-bold">{m.label}</span>
+                          {m.badge && (
+                            <span className="rounded-full border border-success/20 bg-success/10 px-1.5 py-0.5 text-[9px] font-semibold text-success">{m.badge}</span>
+                          )}
+                        </span>
+                        <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{m.desc}</span>
+                        <span className="mt-1 block text-[11px] text-muted-foreground">
+                          Biaya: <b className="text-foreground">{omniCostLabel}</b> per generate
+                        </span>
+                      </span>
+                      {active && (
+                        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground" title="Sedang dipakai">
+                          <Check className="h-3.5 w-3.5" />
+                        </span>
+                      )}
+                    </span>
+                    <span className={`mt-3 inline-flex w-fit items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${active ? 'border-primary/30 bg-primary/10 text-foreground' : 'border-border text-muted-foreground'}`}>
+                      {active ? '✓ Sedang dipakai' : 'Ketuk untuk pakai model ini'}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </Section>
+
+          <Section
+            title="4 · Pilih mau buat apa"
+            sub={`Mode ${omniModelMeta.label}. Ketuk satu kartu — lampiran di langkah 6 mengikuti mode yang dipilih di sini.`}
+          >
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="group" aria-label={`Pilih mode ${omniModelMeta.label}`}>
+              {OMNI_NXBOT_MODES.filter((m) => omniModelMeta.modes.includes(m.mode)).map((m) => {
+                const active = m.mode === omniMode
+                return (
+                  <button
+                    key={m.mode}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => pilihOmniMode(m.mode)}
+                    className={`min-h-[84px] rounded-2xl border-2 p-3.5 text-left transition-all ${
+                      active
+                        ? 'border-primary bg-primary/5 shadow-sm'
+                        : 'border-border bg-card/30 hover:border-primary/40 hover:bg-card/60'
+                    }`}
+                  >
+                    <span className="flex items-start gap-2.5">
+                      <span aria-hidden="true" className="text-2xl leading-none">{m.icon}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[15px] font-bold leading-snug">{m.labelId}</span>
+                        <span className="block text-[11px] text-muted-foreground">{m.label}</span>
+                        <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{m.desc}</span>
+                      </span>
+                      {active && (
+                        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground" title="Mode sedang dipakai">
+                          <Check className="h-3.5 w-3.5" />
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+            {omniModelId === 'lama' && (
+              <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
+                Omni Lama hanya punya 2 mode di atas. Mau Bahan Gambar, Referensi Video, atau Lanjutkan Video?
+                Ganti model ke <b className="text-foreground">Omni Flash 1.2</b> di langkah 3.
+              </p>
+            )}
+          </Section>
+
+          <Section
+            title="5 · Atur ukuran & kualitas"
+            sub="Pilih bentuk video, ketajaman, dan durasinya. Biaya tetap sama berapa pun durasinya."
+          >
+            <div className="space-y-4">
+              <div>
+                <Label>Bentuk video</Label>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Orientasi video Omni Flash">
+                  {[
+                    { value: '16:9', label: 'Lebar 16:9 (Landscape)', hint: 'YouTube / layar lebar' },
+                    { value: '9:16', label: 'Tegak 9:16 (Portrait)', hint: 'Reels / TikTok / Shorts' },
+                  ].map((o) => (
+                    <button
+                      key={o.value}
+                      type="button"
+                      aria-pressed={ratio === o.value}
+                      onClick={() => setRatio(o.value)}
+                      className={`min-h-[52px] rounded-xl border-2 px-3.5 py-2 text-left transition ${ratio === o.value ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                    >
+                      <span className="block text-sm font-semibold">{o.label}</span>
+                      <span className="block text-[11px] text-muted-foreground">{o.hint}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <Label>Ketajaman (resolusi)</Label>
+                {omniMode === 'extend' ? (
+                  <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                    Hasil Lanjutkan Video selalu <b className="text-foreground">1080p</b> — tidak perlu dipilih.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="Resolusi video Omni Flash">
+                    {[
+                      { value: '720', label: '720p', hint: 'Lebih cepat' },
+                      { value: '1080', label: '1080p', hint: 'Lebih tajam, proses lebih lama' },
+                    ].map((r) => (
+                      <button
+                        key={r.value}
+                        type="button"
+                        aria-pressed={omniQualityParsed.resolution === r.value}
+                        onClick={() => setQuality(omniNxbotQualityValue(omniModelId, omniMode, omniQualityParsed.duration, r.value))}
+                        className={`min-h-[52px] rounded-xl border-2 px-3.5 py-2 text-left transition ${omniQualityParsed.resolution === r.value ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                      >
+                        <span className="block text-sm font-semibold">{r.label}</span>
+                        <span className="block text-[11px] text-muted-foreground">{r.hint}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <Label>{omniMode === 'extend' ? 'Durasi tambahan' : 'Durasi'}</Label>
+                  {omniModelId === 'flash' && omniMode !== 'r2v' && (
+                    <span className="rounded-full border border-primary/30 bg-background/60 px-2 py-0.5 text-[11px] font-semibold">
+                      {omniQualityParsed.duration} detik
+                    </span>
+                  )}
+                </div>
+                {omniModelId === 'lama' ? (
+                  <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                    Omni Lama durasinya tetap <b className="text-foreground">10 detik</b> — tidak bisa diubah.
+                  </p>
+                ) : omniMode === 'r2v' ? (
+                  <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                    Durasi mengikuti <b className="text-foreground">video referensi</b> yang kamu lampirkan di langkah 6 — tidak perlu diatur.
+                  </p>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label="Kurangi durasi 1 detik"
+                        disabled={omniQualityParsed.duration <= OMNI_NXBOT_DURATION.min}
+                        onClick={() => setQuality(omniNxbotQualityValue(omniModelId, omniMode, omniQualityParsed.duration - 1, omniQualityParsed.resolution))}
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card/40 text-lg font-bold transition hover:border-primary/50 disabled:opacity-40"
+                      >−</button>
+                      <input
+                        type="range"
+                        aria-label="Durasi video dalam detik"
+                        min={OMNI_NXBOT_DURATION.min}
+                        max={OMNI_NXBOT_DURATION.max}
+                        step={1}
+                        value={omniQualityParsed.duration}
+                        onChange={(e) => setQuality(omniNxbotQualityValue(omniModelId, omniMode, Number(e.target.value), omniQualityParsed.resolution))}
+                        className="w-full accent-primary"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Tambah durasi 1 detik"
+                        disabled={omniQualityParsed.duration >= OMNI_NXBOT_DURATION.max}
+                        onClick={() => setQuality(omniNxbotQualityValue(omniModelId, omniMode, omniQualityParsed.duration + 1, omniQualityParsed.resolution))}
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card/40 text-lg font-bold transition hover:border-primary/50 disabled:opacity-40"
+                      >+</button>
+                    </div>
+                    <div className="flex justify-between text-[10px] text-muted-foreground">
+                      <span>{OMNI_NXBOT_DURATION.min} detik</span>
+                      <span>Biaya tetap {omniCostLabel} berapa pun durasinya</span>
+                      <span>{OMNI_NXBOT_DURATION.max} detik</span>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </Section>
+
+          <Section
+            title="6 · Lampirkan"
+            sub={omniMode === 't2v'
+              ? 'Mode Video dari Teks tidak perlu upload — langsung tulis prompt di langkah 7.'
+              : `${omniMeta.labelId} — ${omniMeta.desc}.`}
+          >
+            {omniMode === 't2v' ? (
+              <div className="rounded-2xl border border-dashed border-border/60 bg-card/20 px-4 py-6 text-center">
+                <div className="text-3xl">✍️</div>
+                <div className="mt-1 text-sm text-muted-foreground">Mode ini tidak perlu upload.</div>
+                <div className="text-[11px] text-muted-foreground">Ganti mode di langkah 4 kalau mau pakai foto/video.</div>
+              </div>
+            ) : (
+              <>
+                <input
+                  ref={omniAttachRef}
+                  type="file"
+                  accept={omniMeta.maxVideos > 0 && omniMeta.maxImages > 0 ? 'image/*,video/*' : omniMeta.maxVideos > 0 ? 'video/*' : 'image/*'}
+                  multiple={omniMeta.attachMax > 1}
+                  hidden
+                  onChange={(e) => { handleOmniAttach(e.target.files); e.target.value = '' }}
+                />
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                    ATTACH {refFiles.length}/{omniMeta.attachMax}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {omniMeta.maxImages > 0 ? `${omniImageFiles.length}/${omniMeta.maxImages} foto` : ''}
+                    {omniMeta.maxImages > 0 && omniMeta.maxVideos > 0 ? ' · ' : ''}
+                    {omniMeta.maxVideos > 0 ? `${omniVideoFiles.length}/${omniMeta.maxVideos} video` : ''}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {refFiles.map((f, i) => {
+                    const isVideo = f.type.startsWith('video/')
+                    const nomor = refFiles.slice(0, i + 1).filter((x) => x.type.startsWith('video/') === isVideo).length
+                    return (
+                      <div key={`${f.name}-${i}`} className="relative aspect-square overflow-hidden rounded-xl border border-border bg-black/40">
+                        {isVideo
+                          ? <video src={refUrls[i]} className="h-full w-full object-cover" muted playsInline preload="metadata" />
+                          : <img src={refUrls[i]} alt={`Foto ${nomor}`} className="h-full w-full object-cover" />}
+                        <span className="absolute bottom-1 left-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                          {isVideo ? `Video ${nomor}` : `Foto ${nomor}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeRef(i)}
+                          aria-label={`Hapus ${isVideo ? 'video' : 'foto'} ${nomor}`}
+                          className="absolute right-1 top-1 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-base leading-none text-white transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                        >×</button>
+                      </div>
+                    )
+                  })}
+                  {refFiles.length < omniMeta.attachMax && (
+                    <button
+                      type="button"
+                      onClick={() => omniAttachRef.current?.click()}
+                      aria-label={omniMeta.maxVideos > 0 && omniMeta.maxImages > 0 ? 'Tambah foto atau video' : omniMeta.maxVideos > 0 ? 'Tambah video' : 'Tambah foto'}
+                      className="aspect-square rounded-xl border border-dashed border-primary/50 bg-primary/5 text-center transition hover:border-primary/70"
+                    >
+                      <div className="text-3xl leading-none">+</div>
+                      <div className="mt-1 text-[10px] text-muted-foreground">
+                        {omniMode === 'r2v' ? 'Video / foto' : omniMeta.maxVideos > 0 ? 'Video' : 'Foto'}
+                      </div>
+                    </button>
+                  )}
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                  {omniMode === 'sfv' && 'Wajib tepat 1 foto — foto ini jadi gambar awal videonya. Ketuk × untuk menghapus, lalu tambah foto lain bila mau ganti.'}
+                  {omniMode === 'i2v' && 'Wajib 1–5 foto bahan. Tombol + menambah foto, bukan mengganti yang sudah ada.'}
+                  {omniMode === 'r2v' && 'Wajib 1 video referensi (gerakannya ditiru) + boleh tambah 1 foto pendamping. Total maks 2 lampiran.'}
+                  {omniMode === 'extend' && 'Wajib tepat 1 video sumber yang mau dilanjutkan. Hasilnya selalu 1080p. Bisa juga mulai dari tombol "Lanjutkan Video (Extend)" di kartu hasil di galeri bawah.'}
+                  {' '}Foto/video dikompresi otomatis agar muat dikirim (video maks ±6 MB setelah kompresi).
+                </p>
+              </>
+            )}
+          </Section>
+
+          <Section
+            title="7 · Tulis perintah (prompt)"
+            sub={omniMeta.promptOptional
+              ? 'Prompt kelanjutan boleh dikosongkan — AI melanjutkan videonya sendiri. Isi bila mau mengarahkan kelanjutannya.'
+              : 'Tulis deskripsi video yang kamu mau, sesederhana mungkin.'}
+          >
+            <Label>
+              {omniMeta.promptOptional ? 'Prompt kelanjutan (boleh dikosongkan)' : 'Deskripsi video yang kamu mau'}
+            </Label>
+            <Textarea
+              rows={6}
+              className="min-h-[160px] resize-y text-[15px] leading-relaxed"
+              placeholder={omniMeta.promptPlaceholder}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+            />
+          </Section>
+
+          <Section
+            title="8 · Periksa & buat video"
+            sub="Cek ringkasannya dulu. Kalau sudah benar, klik Buat Video."
+          >
+            <div className="rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-sm" aria-live="polite">
+              <span className="text-muted-foreground">
+                Kamu memakai: <b className="text-foreground">ARKX Nxbot · {omniModelMeta.label}</b>
+                {' '}· {omniMeta.labelId} ({omniMeta.label})
+                {' '}· {ratio === '9:16' ? 'Tegak 9:16 (Portrait)' : 'Lebar 16:9 (Landscape)'}
+                {' '}· {omniMode === 'extend' ? '1080p' : `${omniQualityParsed.resolution}p`}
+                {' '}· {omniModelId === 'lama' ? 'durasi tetap 10 detik' : omniMode === 'r2v' ? 'durasi mengikuti video referensi' : `durasi ${omniMode === 'extend' ? '+' : ''}${omniQualityParsed.duration} detik`}
+                {' '}· lampiran {refFiles.length}
+                {' '}· Biaya <b className="text-foreground">{omniCostLabel}</b>
+                {omniCostKind === 'saldo' && (
+                  <>{' '}· Saldo kamu {formatRp(nbWallet?.balance ?? 0)}</>
+                )}
+                {omniCostKind === 'unlimited' && nbWallet?.unlimited?.active && (
+                  <>{' '}· sisa paket {nexabotRemainingLabel(nbWallet.unlimited)}</>
+                )}
+                {!omniSaldoCukup && (
+                  <>
+                    {' '}· <b className="text-warning">saldo belum cukup</b>{' '}
+                    <a href="/topup/nexabot" className="font-semibold text-primary hover:underline">Top up saldo ARKX Nxbot →</a>
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Button
+                onClick={() => setShowPreview(true)}
+                disabled={generating || !!omniValidationError || !omniSaldoCukup}
+                className="w-full sm:w-auto"
+              >
+                {generating ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Sedang membuat…
+                  </>
+                ) : (
+                  <>
+                    <Rocket className="h-4 w-4" />
+                    Buat Video · {omniCostLabel}
+                  </>
+                )}
+              </Button>
+              {omniValidationError && !generating ? (
+                <span className="text-xs text-warning" role="status">⚠️ Belum bisa dibuat: {omniValidationError}</span>
+              ) : !omniSaldoCukup && !generating ? (
+                <span className="text-xs text-warning" role="status">
+                  ⚠️ Saldo ARKX Nxbot belum cukup ({formatRp(nbWallet?.balance ?? 0)}, butuh {formatRp(omniHargaRp)}).{' '}
+                  <a href="/topup/nexabot" className="font-semibold text-primary hover:underline">Top up dulu →</a>
+                </span>
+              ) : null}
+            </div>
+
+            {status.show && (
+              <div className="mt-4 rounded-xl border border-border/70 bg-card/40 p-3">
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <span>{status.text}</span>
+                  <span className="font-mono text-muted-foreground">{status.time}</span>
+                </div>
+                <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.pct} className="h-1 overflow-hidden rounded-full bg-border">
+                  <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
+                </div>
+                {!generating && status.pct === 100 && results.length > 0 && (
+                  <Button size="sm" className="mt-3 w-full" onClick={handleGenerate}>
+                    <Rocket className="h-4 w-4" /> Generate Lagi
+                  </Button>
+                )}
+              </div>
+            )}
+          </Section>
+
+          {showPreview && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm" onClick={() => setShowPreview(false)}>
+              <div className="w-[min(480px,92%)] rounded-2xl border border-border bg-card p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="mb-4 flex items-center justify-between">
+                  <h3 className="font-display text-base font-semibold">Konfirmasi Generate</h3>
+                  <button onClick={() => setShowPreview(false)} className="rounded-lg p-1 transition hover:bg-muted">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="space-y-3 text-sm">
+                  <div className="space-y-2 rounded-xl border border-border bg-background/50 p-3">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Layanan</span>
+                      <span className="font-medium">ARKX Nxbot</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Model AI</span>
+                      <span className="font-medium">{omniModelMeta.label}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Mode</span>
+                      <span className="font-medium">{omniMeta.labelId} ({omniMeta.label})</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Bentuk</span>
+                      <span className="font-medium">{ratio === '9:16' ? 'Tegak 9:16 (Portrait)' : 'Lebar 16:9 (Landscape)'}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Durasi</span>
+                      <span className="font-medium">
+                        {omniModelId === 'lama'
+                          ? 'Tetap 10 detik'
+                          : omniMode === 'r2v'
+                            ? 'Mengikuti video referensi'
+                            : `${omniMode === 'extend' ? '+' : ''}${omniQualityParsed.duration} detik`}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Lampiran</span>
+                      <span className="font-medium">{refFiles.length} file</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Biaya</span>
+                      <span className="font-medium text-primary">{omniCostLabel}</span>
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-border bg-background/50 p-3">
+                    <div className="mb-1 text-xs text-muted-foreground">Prompt</div>
+                    <div className="max-h-24 overflow-y-auto break-words text-sm">
+                      {prompt.trim() || '(tanpa prompt — AI melanjutkan video sendiri)'}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-5 flex gap-3">
+                  <Button variant="outline" className="flex-1" onClick={() => setShowPreview(false)}>
+                    Batal
+                  </Button>
+                  <Button className="flex-1" onClick={() => { setShowPreview(false); handleGenerate() }}>
+                    <Rocket className="h-4 w-4" /> Generate Sekarang
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {compressDialog && (
+            <div role="dialog" aria-modal="true" aria-live="polite" className="fixed inset-0 z-[80] flex items-center justify-center bg-background/70 px-4 backdrop-blur-sm">
+              <div className="w-[min(360px,90%)] rounded-2xl border border-primary/40 bg-card/95 p-5 shadow-2xl shadow-primary/20">
+                <div className="flex items-center gap-3">
+                  <Loader2 className="h-5 w-5 shrink-0 animate-spin text-primary" />
+                  <div className="font-display text-sm text-foreground">Mengompres file.</div>
+                </div>
+                <div className="mt-3 break-words text-xs text-muted-foreground">{compressDialog.msg}</div>
+                <div role="progressbar" aria-label="Kemajuan mengompres file" aria-valuemin={0} aria-valuemax={100} aria-valuenow={typeof compressDialog.pct === 'number' ? Math.max(0, Math.min(100, compressDialog.pct)) : undefined} className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className={`h-full bg-primary transition-all ${typeof compressDialog.pct === 'number' ? '' : 'animate-pulse'}`}
+                    style={{ width: typeof compressDialog.pct === 'number' ? `${Math.max(0, Math.min(100, compressDialog.pct))}%` : '100%' }}
+                  />
+                </div>
+                <div className="mt-3 text-center text-[10px] uppercase tracking-widest text-muted-foreground">Mohon tunggu sampai proses selesai</div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!isOmniNxbot && (
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 [&>*]:min-w-[64px] sm:gap-5">
             {(provider === 'createpulse' || model === 'seedance-mini') ? (
               /* CreatePulse / Seedance Mini: Frames & References */
@@ -6093,6 +6754,7 @@ export default function ImageToVideoPage() {
         </div>
       )}
        </div>
+      )}
 
       {/* Logs */}
       {logs.length > 0 && (
@@ -6297,6 +6959,22 @@ export default function ImageToVideoPage() {
                             </>
                           ) : (
                             <><Eraser className="h-3 w-3" /> Hapus Watermark &amp; Download</>
+                          )}
+                        </button>
+                      </div>
+                      )}
+                      {item.provider === 'nexabot' && /Omni Flash 1\.2|Omni Lama/.test(item.model || '') && !/\.(jpe?g|png|webp)(\?|$)/i.test(item.url) && (
+                      <div className="mt-1.5">
+                        <button
+                          onClick={() => extendDariHasilOmni(item)}
+                          disabled={omniExtendBusyId === item.id}
+                          title="Jadikan video ini sumber mode Lanjutkan Video (Extend) Omni Flash"
+                          className="w-full inline-flex items-center justify-center gap-1 rounded-lg border border-primary/30 bg-primary/5 hover:bg-primary/10 px-3 py-1.5 text-[11px] font-medium text-primary transition disabled:opacity-70"
+                        >
+                          {omniExtendBusyId === item.id ? (
+                            <><Loader2 className="h-3 w-3 animate-spin" /> Mengambil video hasil…</>
+                          ) : (
+                            <>⏩ Lanjutkan Video (Extend)</>
                           )}
                         </button>
                       </div>

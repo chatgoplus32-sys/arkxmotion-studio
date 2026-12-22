@@ -730,41 +730,32 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
     // `resolution` 720|1080. `duration` 15 detik adalah opsi pertama (= default
     // upstream). r2v TIDAK punya parameter durasi (mengikuti video sumber) —
     // opsinya tetap pilihan resolusi saja.
-    'nb:t2v': [
-      { value: '15-720', label: '15 detik · 720p — cepat', mult: 1, duration: 15, cr: 0.3, resolution: '720' },
-      { value: '15-1080', label: '15 detik · 1080p — lebih tajam, proses lebih lama', mult: 1, duration: 15, cr: 0.3, resolution: '1080' },
-      { value: '10-720', label: '10 detik · 720p', mult: 1, duration: 10, cr: 0.3, resolution: '720' },
-      { value: '10-1080', label: '10 detik · 1080p', mult: 1, duration: 10, cr: 0.3, resolution: '1080' },
-      { value: '5-720', label: '5 detik · 720p', mult: 1, duration: 5, cr: 0.3, resolution: '720' },
-      { value: '5-1080', label: '5 detik · 1080p', mult: 1, duration: 5, cr: 0.3, resolution: '1080' },
-    ],
-    'nb:sfv': [
-      { value: '15-720', label: '15 detik · 720p — cepat', mult: 1, duration: 15, cr: 0.3, resolution: '720' },
-      { value: '15-1080', label: '15 detik · 1080p — lebih tajam, proses lebih lama', mult: 1, duration: 15, cr: 0.3, resolution: '1080' },
-      { value: '10-720', label: '10 detik · 720p', mult: 1, duration: 10, cr: 0.3, resolution: '720' },
-      { value: '10-1080', label: '10 detik · 1080p', mult: 1, duration: 10, cr: 0.3, resolution: '1080' },
-      { value: '5-720', label: '5 detik · 720p', mult: 1, duration: 5, cr: 0.3, resolution: '720' },
-      { value: '5-1080', label: '5 detik · 1080p', mult: 1, duration: 5, cr: 0.3, resolution: '1080' },
-    ],
-    'nb:i2v': [
-      { value: '15-720', label: '15 detik · 720p — cepat', mult: 1, duration: 15, cr: 0.3, resolution: '720' },
-      { value: '15-1080', label: '15 detik · 1080p — lebih tajam, proses lebih lama', mult: 1, duration: 15, cr: 0.3, resolution: '1080' },
-      { value: '10-720', label: '10 detik · 720p', mult: 1, duration: 10, cr: 0.3, resolution: '720' },
-      { value: '10-1080', label: '10 detik · 1080p', mult: 1, duration: 10, cr: 0.3, resolution: '1080' },
-      { value: '5-720', label: '5 detik · 720p', mult: 1, duration: 5, cr: 0.3, resolution: '720' },
-      { value: '5-1080', label: '5 detik · 1080p', mult: 1, duration: 5, cr: 0.3, resolution: '1080' },
-    ],
+    // Omni Flash 1.2 t2v/sfv/i2v: slider durasi 3–15 detik step 1
+    // (default 15) × resolusi 720p/1080p. Opsi pertama = default.
+    // `cr` tetap 0,3 (kredit upstream, bukan potongan wallet member).
+    ...Object.fromEntries(
+      (['nb:t2v', 'nb:sfv', 'nb:i2v'] as const).map((value) => [
+        value,
+        [15, ...Array.from({ length: 13 }, (_, i) => 3 + i).filter((d) => d !== 15)].flatMap((duration) => [
+          { value: `${duration}-720`, label: `${duration} detik · 720p${duration === 15 ? ' — cepat' : ''}`, mult: 1, duration, cr: 0.3, resolution: '720' },
+          { value: `${duration}-1080`, label: `${duration} detik · 1080p${duration === 15 ? ' — lebih tajam, proses lebih lama' : ''}`, mult: 1, duration, cr: 0.3, resolution: '1080' },
+        ]),
+      ]),
+    ),
     'nb:r2v': [
       { value: '720', label: '720p — cepat', mult: 1, duration: 0, cr: 0.3, resolution: '720' },
       { value: '1080', label: '1080p — lebih tajam, proses lebih lama', mult: 1, duration: 0, cr: 0.3, resolution: '1080' },
     ],
     // Extend: hasil SELALU 1080p — upstream mengabaikan `resolution`, jadi
-    // opsinya hanya pilihan durasi (15 detik = default upstream).
-    'nb:extend': [
-      { value: '15-1080', label: '15 detik · 1080p — otomatis (hasil selalu 1080p)', mult: 1, duration: 15, cr: 0.3, resolution: '1080' },
-      { value: '10-1080', label: '10 detik · 1080p — otomatis (hasil selalu 1080p)', mult: 1, duration: 10, cr: 0.3, resolution: '1080' },
-      { value: '5-1080', label: '5 detik · 1080p — otomatis (hasil selalu 1080p)', mult: 1, duration: 5, cr: 0.3, resolution: '1080' },
-    ],
+    // opsinya hanya pilihan durasi 3–15 detik (15 detik = default upstream).
+    'nb:extend': [15, ...Array.from({ length: 13 }, (_, i) => 3 + i).filter((d) => d !== 15)].map((duration) => ({
+      value: `${duration}-1080`,
+      label: `${duration} detik · 1080p — otomatis (hasil selalu 1080p)`,
+      mult: 1,
+      duration,
+      cr: 0.3,
+      resolution: '1080',
+    })),
     // Omni Lama 10s: durasi tetap 10 detik, 720p/1080p, 0,2 kredit per video.
     // Dua opsi (resolusi saja) supaya dropdown tidak menawarkan durasi yang
     // ditolak upstream; `cr` dipakai untuk label biaya upstream.
