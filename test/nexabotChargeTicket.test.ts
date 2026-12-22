@@ -412,6 +412,9 @@ test('happywan i2v: aspect_ratio perintah diteruskan ke upstream (bukan rasio fr
   assert.equal(bodyUpstream.mode, 'i2v')
   assert.equal(bodyUpstream.aspect_ratio, '9:16', 'aspect_ratio harus diteruskan juga untuk mode i2v')
   assert.equal(bodyUpstream.duration_sec, 15)
+  // Live 22 Des 2026: upstream happywan hanya membaca `duration` —
+  // duration_sec saja menghasilkan job 10 detik di upstream.
+  assert.equal(bodyUpstream.duration, 15)
 })
 
 test('nexavids: submit sah memakai API key induk ke /api/v1/premium, tiket hangus dengan job_id', async () => {

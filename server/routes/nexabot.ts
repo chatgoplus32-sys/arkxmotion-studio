@@ -2899,7 +2899,12 @@ router.post('/happywan', async (req: Request, res: Response) => {
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
   }
 
-  const upstreamBody: Record<string, any> = { model: 'happywan', mode: modeUpstream, duration_sec: durationSec, aspect_ratio: aspectRatio }
+  // Live 22 Des 2026: handler happywan di /api/v1/premium membaca field
+  // `duration` (15 terbaca → duration_sec 15 & tarif 0,75), sedangkan
+  // `duration_sec` saja DIABAIKAN (upstream membalas duration_sec 10 &
+  // tarif 0,5). Kirim keduanya: `duration` yang menentukan untuk
+  // happywan, `duration_sec` untuk konsistensi format.
+  const upstreamBody: Record<string, any> = { model: 'happywan', mode: modeUpstream, duration: durationSec, duration_sec: durationSec, aspect_ratio: aspectRatio }
   if (prompt) upstreamBody.prompt = prompt
   if (mode === 'i2v') {
     // Jaminan rasio di server (lihat catatan NexaVids di atas): frame
