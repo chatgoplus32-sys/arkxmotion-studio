@@ -172,7 +172,7 @@ test('segel sumber: ritme PSbot berurutan, grid lama + Nxbot + SV labs + Premium
   // dirender untuk PSbot, Nxbot, maupun SV labs.
   assert.match(PAGE, /const psMeta = !isPremiumJalur && isPosbot \? psbotMetaOfValue\(model, posbotSpec\) : null/)
   assert.match(PAGE, /\{isPsbot && psMeta && psLimits && \(/)
-  assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && \(/)
+  assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && \(/)
   // Ritme Nxbot, SV labs, dan panel Premium tetap ada.
   assert.match(PAGE, /id="omni-nxbot"/)
   assert.match(PAGE, /id="svlabs-ux"/)

@@ -207,7 +207,7 @@ test('segel sumber: ritme Drghi berurutan, grid lama + provider lain + Premium u
   // dirender untuk Nxbot/SV labs/PSbot/Drghi.
   assert.match(PAGE, /const dgMeta = !isPremiumJalur && isDirghi \? drghiMetaOfValue\(model, dirghiSpec\) : null/)
   assert.match(PAGE, /\{isDrghiUx && dgMeta && dgLimits && \(/)
-  assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && \(/)
+  assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && \(/)
   // Kartu layanan + panel saldo jujur, top up rute yang ada.
   assert.ok(PAGE.includes('10 model AI · <b className="text-foreground">Rp1.000–3.500</b>/video'))
   assert.ok(PAGE.includes('href="/topup/dirghi"'))

@@ -98,6 +98,14 @@ import {
   drghiMetaOfValue, drghiModeButuh, drghiModeLimits, drghiModeMetaOf,
   drghiModelsInGroup, drghiRatioHint, drghiRatioLabel, drghiValidate,
 } from '@/lib/drghiUx'
+import {
+  STUDIO_FILTERS, STUDIO_GROUPS, studioAspects, studioCaraPakai,
+  studioCatalog, studioComboPilihan, studioDefaultMode, studioDurations,
+  studioHargaPasti, studioInputBadges, studioLolosFilter, studioMetaOfValue,
+  studioModeButuh, studioModeLimits, studioModeMetaOf, studioModelsInGroup,
+  studioPerSecondRate, studioRatioHint, studioRatioLabel, studioResolutions,
+  studioValidate, studioValueFor, type StudioFilterId,
+} from '@/lib/studioUx'
 
 // Voice default untuk mode Voice Over ARKX Nxbot — salah satu nama dari daftar
 // voice resmi ARKX Nxbot (GET /api/v1/modes → voices).
@@ -112,7 +120,7 @@ const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommen
   seavi: { tagline: 'Banyak model populer (Kling, Seedance, Wan) — bayar pakai token, 1–2 token per video.' },
   posbot: { tagline: 'Banyak pilihan model (Grok, Seedance, Wan, Kling, Omni Flash) — bayar saldo Rupiah per video, harga jelas di tiap model.' },
   dirghi: { tagline: 'Grok, Wan video panjang, dan MiniMax H3 5 cara pakai — bayar saldo Rupiah per video, harga jelas di tiap model.' },
-  universeai: { tagline: 'Model premium terbaru (Seedance, Wan, Kling) — bayar saldo Rupiah per video.' },
+  universeai: { tagline: '31 model (Seedance, HappyWAN, Wan, Kling, OmniFlash) — bayar saldo Rupiah, harga persis tampil sebelum generate.' },
   muller: { tagline: 'Katalog model video lengkap — bayar saldo Rupiah, harga mulai terlihat di tiap model.' },
 }
 
@@ -273,6 +281,8 @@ export default function ImageToVideoPage() {
   const [svSearch, setSvSearch] = useState('')
   const [psSearch, setPsSearch] = useState('')
   const [dgSearch, setDgSearch] = useState('')
+  const [stSearch, setStSearch] = useState('')
+  const [stFilter, setStFilter] = useState<StudioFilterId>('semua')
   const [dirghiMode, setDirghiMode] = useState('')
   const [mullerMode, setMullerMode] = useState('')
   const [mullerDuration, setMullerDuration] = useState('')
@@ -851,6 +861,42 @@ export default function ImageToVideoPage() {
       ? `${currentQuality?.duration ?? 15} detik`
       : dgMeta.durationLabel.replace(' dtk', ' detik')
     : '—'
+  // ── ARKX Studio (jalur Biasa) ──────────────────────────────────────
+  // Ritme: pilih model AI → cara pakai/mode → ukuran/durasi/resolusi →
+  // lampirkan → prompt → periksa & buat. Hanya hidup di jalur Biasa +
+  // provider universeai + value katalog Studio; provider lain, Nxbot,
+  // SV labs, PSbot, Drghi, dan jalur Premium memakai alur masing-masing.
+  // Foto utama (imgFile) ikut terhitung sebagai foto pertama, sama
+  // seperti submit/validasi lama; audio dari slot audio Studio sendiri.
+  const stParsed = !isPremiumJalur && isUniverseAi ? studioMetaOfValue(model) : null
+  const isStudioUx = !!stParsed
+  const stMeta = stParsed?.meta ?? null
+  const stMode: string = stParsed?.mode.value ?? 'image-to-video'
+  const stLimits = stMeta ? studioModeLimits(stMeta, stMode) : null
+  const stImageFiles = refFiles.filter((f) => f.type.startsWith('image/'))
+  const stVideoFiles = refFiles.filter((f) => f.type.startsWith('video/'))
+  const stCounts = {
+    images: stImageFiles.length + (imgFile ? 1 : 0),
+    videos: stVideoFiles.length,
+    audios: universeAiAudioFile ? 1 : 0,
+  }
+  const stCombo = stMeta ? studioComboPilihan(stMeta, stMode, quality, universeAiBilledSeconds) : null
+  const stHargaPasti = stMeta ? studioHargaPasti(stMeta, stMode, universeAiBilledSeconds) : true
+  const stValidationError = stMeta
+    ? studioValidate(stMeta, stMode, prompt, stCounts, { ratio, billedSeconds: universeAiBilledSeconds })
+    : null
+  // Studio server-managed: wajib login, saldo Rupiah dipotong per combo.
+  const stSaldoKurang = !!stMeta && !!stCombo && stHargaPasti && user?.role !== 'admin'
+    && !!authToken && !!universeAiWallet && universeAiWallet.balance < stCombo.price
+  const stDurasiLabel = stCombo
+    ? stCombo.isEdit
+      ? universeAiBilledSeconds != null
+        ? `ikut video sumber (${universeAiBilledSeconds} detik tertagih)`
+        : 'ikut video sumber (2× durasi sumber)'
+      : /^\d+$/.test(stCombo.duration)
+        ? `${stCombo.duration} detik`
+        : stCombo.duration
+    : '—'
   const universeAiEffectiveDuration = universeAiIsEdit ? (universeAiBilledSeconds ?? undefined) : currentQuality?.duration
 
   const totalCredits = currentModel ? (currentQuality?.cr ?? Math.round(currentModel.cr * (currentQuality?.mult || 1))) : 0
@@ -913,10 +959,13 @@ export default function ImageToVideoPage() {
   }, [isVeoI2V, ratio])
 
   useEffect(() => {
+    // ARKX Studio: rasio mengikuti spec model (termasuk 3:4/21:9 yang
+    // tidak ada di RATIOS halaman) — pembatas lama tidak boleh menimpanya.
+    if (isStudioUx) return
     if (modelRestrictions && !modelRestrictions.includes(ratio)) {
       setRatio(modelRestrictions[0])
     }
-  }, [modelRestrictions, ratio])
+  }, [modelRestrictions, ratio, isStudioUx])
 
   // ARKX SV labs: buang media referensi yang tidak didukung model aktif supaya state
   // lama (dari model lain) tidak memicu error lokal saat submit.
@@ -1586,6 +1635,107 @@ export default function ImageToVideoPage() {
     setRefFiles(kept)
   }
 
+  // ── ARKX Studio: pilih model → mode → lampiran per jenis ──────────
+  // Ganti model/mode memangkas media yang tidak diterima mode tujuan
+  // DENGAN toast; urutan refFiles [gambar…, video…] dipertahankan,
+  // foto utama (imgFile) terhitung foto pertama, audio di slotnya
+  // sendiri (universeAiAudioFile) seperti submit lama.
+  const pangkasLampiranSt = (target: NonNullable<typeof stMeta>, mode: string) => {
+    const lim = studioModeLimits(target, mode)
+    let berubah = false
+    if (imgFile && lim.maxImages === 0) {
+      setImgFile(null)
+      setImgUrl(null)
+      berubah = true
+    }
+    const ruangFotoRef = Math.max(0, lim.maxImages - (imgFile && lim.maxImages > 0 ? 1 : 0))
+    const imgs = refFiles.filter((f) => f.type.startsWith('image/')).slice(0, ruangFotoRef)
+    const vids = refFiles.filter((f) => f.type.startsWith('video/')).slice(0, lim.maxVideos)
+    const kept = [...imgs, ...vids]
+    if (kept.length !== refFiles.length) {
+      setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+      setRefFiles(kept)
+      berubah = true
+    }
+    if (universeAiAudioFile && lim.maxAudios === 0) {
+      setUniverseAiAudioFile(null)
+      berubah = true
+    }
+    if (berubah) {
+      addToast(`Lampiran disesuaikan dengan ${target.label} mode ${studioModeMetaOf(target, mode).labelId} (yang tidak diterima mode ini dilepas)`, 'info')
+    }
+  }
+
+  const sesuaikanRasioSt = (target: NonNullable<typeof stMeta>, mode: string) => {
+    const aspects = studioAspects(target, mode)
+    if (aspects.length > 0 && !aspects.includes(ratio)) {
+      setRatio(aspects.includes('9:16') ? '9:16' : aspects[0])
+    }
+  }
+
+  const pilihStModel = (apiModel: string) => {
+    const target = studioCatalog().find((m) => m.apiModel === apiModel)
+    if (!target || target.apiModel === stMeta?.apiModel) return
+    const mode = studioDefaultMode(target)
+    setModel(studioValueFor(target.apiModel, mode))
+    const combo = studioComboPilihan(target, mode, '', null)
+    if (combo) setQuality(combo.qualityValue)
+    sesuaikanRasioSt(target, mode)
+    pangkasLampiranSt(target, mode)
+  }
+
+  const pilihStMode = (mode: string) => {
+    if (!stMeta || mode === stMode) return
+    setModel(studioValueFor(stMeta.apiModel, mode))
+    const combo = studioComboPilihan(stMeta, mode, quality, universeAiBilledSeconds)
+    if (combo) setQuality(combo.qualityValue)
+    sesuaikanRasioSt(stMeta, mode)
+    pangkasLampiranSt(stMeta, mode)
+  }
+
+  // Lampiran Studio per jenis: "Tambah" benar-benar menambah sampai
+  // batas mode; kelebihan/salah jenis ditolak dengan alasan jelas.
+  const handleStAttach = (kind: 'image' | 'video' | 'audio', files: FileList | null) => {
+    if (!files?.length || !stMeta || !stLimits) return
+    const namaJenis = kind === 'image' ? 'foto' : kind === 'video' ? 'video referensi' : 'audio referensi'
+    if (kind === 'audio') {
+      const f = Array.from(files)[0]
+      if (!f.type.startsWith('audio/')) {
+        addToast(`File "${f.name}" bukan audio referensi.`, 'error')
+      } else if (stLimits.maxAudios === 0) {
+        addToast(`Mode ${studioModeMetaOf(stMeta, stMode).labelId} tidak memakai audio referensi.`, 'error')
+      } else if (universeAiAudioFile) {
+        addToast(`${stMeta.label} menerima maks 1 audio referensi. Hapus dulu yang lama bila mau ganti.`, 'error')
+      } else {
+        setUniverseAiAudioFile(f)
+      }
+      return
+    }
+    const maks = kind === 'image' ? stLimits.maxImages : stLimits.maxVideos
+    const imgs = [...stImageFiles]
+    const vids = [...stVideoFiles]
+    const tujuan = kind === 'image' ? imgs : vids
+    // Foto utama terhitung satu slot foto.
+    let terpakai = tujuan.length + (kind === 'image' && imgFile ? 1 : 0)
+    let ditolak = ''
+    for (const f of Array.from(files)) {
+      if (!f.type.startsWith(`${kind}/`)) {
+        if (!ditolak) ditolak = `File "${f.name}" bukan ${namaJenis}.`
+      } else if (terpakai < maks) {
+        tujuan.push(f)
+        terpakai++
+      } else if (!ditolak) {
+        ditolak = maks === 0
+          ? `Mode ${studioModeMetaOf(stMeta, stMode).labelId} tidak memakai ${namaJenis}.`
+          : `${stMeta.label} mode ${studioModeMetaOf(stMeta, stMode).labelId} menerima maks ${maks} ${namaJenis}. Hapus dulu yang lama bila mau ganti.`
+      }
+    }
+    if (ditolak) addToast(ditolak, 'error')
+    const kept = [...imgs, ...vids]
+    setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+    setRefFiles(kept)
+  }
+
   // Extend dari kartu hasil Nxbot: ambil file hasil lewat jalur unduh
   // yang sudah ada (langsung → proxy same-origin), jadikan video sumber
   // mode Lanjutkan Video. Gagal ambil = tetap diantar ke mode Extend
@@ -2022,6 +2172,10 @@ export default function ImageToVideoPage() {
     if (provider === 'universeai') {
       if (!authToken) return 'Login dulu untuk memakai ARKX Studio (server-managed, tanpa API key member).'
       if (!universeAiParsed) return 'Model ARKX Studio tidak dikenal'
+      // Panel Studio: validasi yang sama dengan alasan di dekat tombol
+      // (media per mode dari pool lampirannya sendiri, sebelum saldo
+      // Rupiah dipotong). Builder di bawah tetap gerbang akhir.
+      if (isStudioUx && stValidationError) return stValidationError
       let built: ReturnType<typeof buildUniverseAiPayload>
       try {
         if (universeAiIsEdit && universeAiBilledSeconds == null) {
@@ -4861,6 +5015,24 @@ export default function ImageToVideoPage() {
           <li aria-hidden="true">→</li>
           <li><b className="text-foreground">8.</b> Periksa &amp; klik <b className="text-foreground">Buat Video</b></li>
         </ol>
+      ) : isStudioUx ? (
+        <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai ARKX Studio">
+          <li><b className="text-foreground">1.</b> Pilih jalur Biasa</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">2.</b> Layanan ARKX Studio</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">3.</b> Pilih model AI</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">4.</b> Baca kebutuhan model</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">5.</b> Atur ukuran &amp; durasi</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">6.</b> Lampirkan</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">7.</b> Tulis prompt</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">8.</b> Periksa &amp; klik <b className="text-foreground">Buat Video</b></li>
+        </ol>
       ) : isOmniNxbot ? (
         <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai Omni Flash ARKX Nxbot">
           <li><b className="text-foreground">1.</b> Pilih jalur Biasa</li>
@@ -5068,6 +5240,8 @@ export default function ImageToVideoPage() {
                       <>29 model AI · <b className="text-foreground">Rp1.000–6.000</b>/video</>
                     ) : pid === 'dirghi' ? (
                       <>10 model AI · <b className="text-foreground">Rp1.000–3.500</b>/video</>
+                    ) : pid === 'universeai' ? (
+                      <>31 model AI · <b className="text-foreground">mulai Rp180</b>/video</>
                     ) : (<>
                     {pid === 'muller' ? mullerCatalog.length : providerModels.length} pilihan model
                     {(() => {
@@ -5297,6 +5471,35 @@ export default function ImageToVideoPage() {
               <div className="mt-2 text-[11px]">
                 <a href="/topup/dirghi" className="text-primary hover:underline font-medium">
                   Top Up Saldo ARKX Drghi →
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ARKX Studio Pricing Info — wallet Rupiah per combo model/mode/durasi/resolusi */}
+        {provider === 'universeai' && (
+          <div className="mt-3 p-3 rounded-xl border border-primary/20 bg-primary/5">
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-xs font-medium text-primary">
+                🪐 ARKX Studio {user?.role === 'admin' ? '(Admin — Free)' : `— ${stCombo ? `${stHargaPasti ? '' : 'mulai '}${formatRp(stCombo.price)}` : 'mulai Rp180'}/generate`}
+              </div>
+              {user?.role !== 'admin' && authToken && (
+                <div className="text-xs">
+                  Saldo: <b className={`font-bold ${!stSaldoKurang ? 'text-success' : 'text-destructive'}`}>
+                    {universeAiWallet ? formatRp(universeAiWallet.balance) : '…'}
+                  </b>
+                </div>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
+              <div>31 model AI · <b className="text-foreground">mulai Rp180 per generate</b> (harga persis tiap model/durasi/resolusi tertera di langkah 3–5, totalnya di langkah 8)</div>
+              {user?.role !== 'admin' && <div>Generate gagal: <b className="text-success">saldo kembali otomatis</b></div>}
+            </div>
+            {user?.role !== 'admin' && authToken && stSaldoKurang && (
+              <div className="mt-2 text-[11px]">
+                <a href="/topup/universeai" className="text-primary hover:underline font-medium">
+                  Top Up Saldo ARKX Studio →
                 </a>
               </div>
             )}
@@ -7240,7 +7443,641 @@ export default function ImageToVideoPage() {
         </div>
       )}
 
-      {!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && (
+            {isStudioUx && stMeta && stLimits && stCombo && (
+        <div id="studio-ux" className="space-y-4">
+          <Section
+            title="3 · Pilih Model AI"
+            sub="Ketuk satu kartu model. 31 model dikelompokkan per keluarga; harga di kartu adalah harga mulai model itu — harga persisnya mengikuti cara pakai, durasi, dan resolusi yang kamu pilih, dan totalnya selalu tampil sebelum generate."
+          >
+            <div className="mb-3">
+              <Label>Cari model</Label>
+              <input
+                type="search"
+                value={stSearch}
+                onChange={(e) => setStSearch(e.target.value)}
+                placeholder="Ketik nama model, mis. Seedance, HappyWAN, Wan, Kling, Omni, murah..."
+                aria-label="Cari model ARKX Studio"
+                className="min-h-[48px] w-full rounded-xl border border-border bg-background/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-primary/60"
+              />
+            </div>
+            <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Saring model menurut kebutuhan">
+              {STUDIO_FILTERS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={stFilter === f.id}
+                  onClick={() => setStFilter(f.id)}
+                  className={`min-h-[44px] rounded-full border-2 px-3.5 py-1.5 text-[12px] font-semibold transition ${stFilter === f.id ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            {STUDIO_GROUPS.map((group) => {
+              const q = stSearch.trim().toLowerCase()
+              const groupModels = studioModelsInGroup(group.id).filter((m) => {
+                if (!studioLolosFilter(m, stFilter)) return false
+                if (!q) return true
+                const hay = `${m.label} ${m.pembeda} ${group.label} ${studioInputBadges(m).join(' ')} ${m.modes.map((md) => studioModeMetaOf(m, md.value).labelId).join(' ')} ${formatRp(m.minPrice)} ${m.minPrice <= 1000 ? 'murah' : ''}`.toLowerCase()
+                return q.split(/\s+/).every((w) => hay.includes(w))
+              })
+              if (groupModels.length === 0) return null
+              return (
+                <div key={group.id} className="mb-4 last:mb-0">
+                  <div className="text-sm font-bold">{group.label}</div>
+                  <p className="mb-2 text-[11px] leading-relaxed text-muted-foreground">{group.desc}</p>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3" role="group" aria-label={group.label}>
+                    {groupModels.map((m) => {
+                      const active = m.apiModel === stMeta.apiModel
+                      return (
+                        <button
+                          key={m.apiModel}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => pilihStModel(m.apiModel)}
+                          className={`flex min-h-[118px] flex-col rounded-2xl border-2 p-3.5 text-left transition-all ${
+                            active
+                              ? 'border-primary bg-primary/5 shadow-sm'
+                              : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card/60'
+                          }`}
+                        >
+                          <span className="flex items-start gap-2">
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-[15px] font-bold leading-snug">{m.label}</span>
+                              <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">{m.pembeda}</span>
+                            </span>
+                            {active && (
+                              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground" title="Sedang dipakai">
+                                <Check className="h-3.5 w-3.5" />
+                              </span>
+                            )}
+                          </span>
+                          <span className="mt-2 flex flex-wrap gap-1">
+                            {studioInputBadges(m).map((b) => (
+                              <span key={b} className="rounded-full border border-border bg-background/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">{b}</span>
+                            ))}
+                          </span>
+                          <span className={`mt-auto pt-2 text-[12px] font-semibold ${active ? 'text-foreground' : 'text-muted-foreground'}`}>
+                            {active ? '✓ Sedang dipakai · ' : ''}
+                            {m.minPrice === m.maxPrice
+                              ? `Biaya ${formatRp(m.minPrice)} per generate`
+                              : `Biaya mulai ${formatRp(m.minPrice)} per generate`}
+                            {m.perDetik ? ' · tarif per detik' : ''}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })}
+            {STUDIO_GROUPS.every((g) => studioModelsInGroup(g.id).every((m) => {
+              if (!studioLolosFilter(m, stFilter)) return true
+              const q = stSearch.trim().toLowerCase()
+              if (!q) return false
+              const hay = `${m.label} ${m.pembeda} ${g.label} ${studioInputBadges(m).join(' ')} ${m.modes.map((md) => studioModeMetaOf(m, md.value).labelId).join(' ')} ${formatRp(m.minPrice)} ${m.minPrice <= 1000 ? 'murah' : ''}`.toLowerCase()
+              return !q.split(/\s+/).every((w) => hay.includes(w))
+            })) && (
+              <p className="rounded-xl border border-dashed border-border/60 bg-card/20 px-4 py-5 text-center text-sm text-muted-foreground">
+                Tidak ada model yang cocok. Hapus kata pencarian / ganti saringannya untuk melihat semua 31 model.
+              </p>
+            )}
+          </Section>
+
+          <Section
+            title="4 · Kebutuhan model ini"
+            sub={`Cara pakai ${stMeta.label} — siapkan ini dulu, baru lampirkan di langkah 6.`}
+          >
+            <div className="flex flex-wrap gap-1.5">
+              {studioInputBadges(stMeta).map((b) => (
+                <span key={b} className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium">{b}</span>
+              ))}
+              <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+                {stMeta.minPrice === stMeta.maxPrice
+                  ? `Biaya ${formatRp(stMeta.minPrice)} per generate`
+                  : `Biaya mulai ${formatRp(stMeta.minPrice)} per generate`}
+              </span>
+            </div>
+            <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted-foreground">
+              {studioCaraPakai(stMeta, stMode).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+            {stMeta.modes.length > 1 && (
+              <div className="mt-4">
+                <Label>Pilih cara pakai model ini</Label>
+                <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4" role="group" aria-label={`Cara pakai ${stMeta.label}`}>
+                  {stMeta.modes.map((modeSpec) => {
+                    const mm = studioModeMetaOf(stMeta, modeSpec.value)
+                    const aktif = modeSpec.value === stMode
+                    const comboMode = studioComboPilihan(stMeta, modeSpec.value, '', null)
+                    return (
+                      <button
+                        key={modeSpec.value}
+                        type="button"
+                        aria-pressed={aktif}
+                        onClick={() => pilihStMode(modeSpec.value)}
+                        className={`flex min-h-[104px] flex-col rounded-2xl border-2 p-3.5 text-left transition-all ${
+                          aktif
+                            ? 'border-primary bg-primary/5 shadow-sm'
+                            : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card/60'
+                        }`}
+                      >
+                        <span className="flex items-start gap-2">
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-bold leading-snug">{mm.labelId}</span>
+                            <span className="block text-[10px] text-muted-foreground">{mm.labelEn}</span>
+                          </span>
+                          {aktif && (
+                            <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground" title="Cara pakai sedang dipakai">
+                              <Check className="h-3 w-3" />
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-2 block text-[11px] leading-relaxed text-muted-foreground">{mm.desc}</span>
+                        <span className={`mt-auto pt-2 text-[11px] font-semibold ${aktif ? 'text-foreground' : 'text-muted-foreground'}`}>
+                          {aktif ? '✓ Cara ini yang dipakai · ' : ''}{studioModeButuh(stMeta, modeSpec.value)}
+                          {comboMode ? ` · mulai ${formatRp(Math.min(...stMeta.spec.prices.filter((p) => p.mode === modeSpec.value).map((p) => p.price)))}` : ''}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </Section>
+
+          <Section
+            title="5 · Atur ukuran & durasi"
+            sub="Hanya pilihan yang benar-benar didukung model ini yang ditampilkan. Harga mengikuti durasi & resolusi yang dipilih."
+          >
+            <div className="space-y-4">
+              <div>
+                <Label>Bentuk video</Label>
+                {studioAspects(stMeta, stMode).length === 0 ? (
+                  <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                    Bentuk video <b className="text-foreground">mengikuti video/foto sumber</b> — tidak perlu diatur untuk mode ini.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2" role="group" aria-label={`Rasio video ${stMeta.label}`}>
+                    {studioAspects(stMeta, stMode).map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        aria-pressed={ratio === r}
+                        onClick={() => setRatio(r)}
+                        className={`min-h-[52px] rounded-xl border-2 px-3.5 py-2 text-left transition ${ratio === r ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                      >
+                        <span className="block text-sm font-semibold">{studioRatioLabel(r)}</span>
+                        <span className="block text-[11px] text-muted-foreground">{studioRatioHint(r)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div>
+                <Label>Durasi &amp; kualitas</Label>
+                {(() => {
+                  const resolutions = studioResolutions(stMeta, stMode)
+                  const durations = studioDurations(stMeta, stMode)
+                  const numerik = durations.filter((d) => /^\d+$/.test(d)).map(Number)
+                  const rate = studioPerSecondRate(stMeta.spec, stMode, stCombo.resolution)
+                  const comboUntuk = (duration: string, resolution: string) =>
+                    stMeta.spec.prices.find((p) => p.mode === stMode && p.duration === duration && p.resolution === resolution)
+                  return (
+                    <div className="space-y-3">
+                      {resolutions.length > 1 && (
+                        <div className="flex flex-wrap gap-2" role="group" aria-label={`Resolusi video ${stMeta.label}`}>
+                          {resolutions.map((res) => {
+                            const combo = stCombo.isEdit
+                              ? null
+                              : comboUntuk(stCombo.duration, res)
+                                || stMeta.spec.prices.find((p) => p.mode === stMode && p.resolution === res)
+                            const hargaRes = stCombo.isEdit
+                              ? Math.min(...stMeta.spec.prices.filter((p) => p.mode === stMode && p.resolution === res).map((p) => p.price))
+                              : combo?.price
+                            return (
+                              <button
+                                key={res}
+                                type="button"
+                                aria-pressed={stCombo.resolution === res}
+                                onClick={() => setQuality(stCombo.isEdit ? `edit|${res}` : `${combo?.duration}|${res}`)}
+                                className={`min-h-[52px] rounded-xl border-2 px-3.5 py-2 text-left transition ${stCombo.resolution === res ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                              >
+                                <span className="block text-sm font-semibold">{res}</span>
+                                <span className="block text-[11px] text-muted-foreground">
+                                  {hargaRes != null ? `${stCombo.isEdit ? 'mulai ' : ''}${formatRp(hargaRes)}` : ''}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )}
+                      {stCombo.isEdit ? (
+                        <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                          Durasi hasil <b className="text-foreground">mengikuti video sumber</b> · {stCombo.resolution}.
+                          Harga dihitung dari detik tertagih = 2× durasi sumber (dibulatkan ke atas, maks 45 detik sumber)
+                          {rate ? <>: {rate.firstSeconds} detik tertagih pertama {formatRp(rate.firstPrice)}, lalu +{formatRp(rate.perSecond)}/detik tertagih</> : null}.
+                          {universeAiBilledSeconds != null
+                            ? <> Video kamu: <b className="text-foreground">{universeAiBilledSeconds} detik tertagih · total {formatRp(stCombo.price)}</b>.</>
+                            : ' Lampirkan videonya di langkah 6 untuk melihat total pastinya.'}
+                        </p>
+                      ) : numerik.length > 6 ? (
+                        <div>
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-sm font-semibold">{stCombo.duration} detik · {stCombo.resolution}</span>
+                            <span className="text-sm font-semibold text-primary">{formatRp(stCombo.price)}</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={Math.min(...numerik)}
+                            max={Math.max(...numerik)}
+                            step={1}
+                            value={Number(stCombo.duration) || Math.min(...numerik)}
+                            onChange={(e) => setQuality(`${e.target.value}|${stCombo.resolution}`)}
+                            aria-label={`Durasi video ${stMeta.label} dalam detik`}
+                            className="mt-2 w-full accent-primary"
+                          />
+                          <div className="flex justify-between text-[11px] text-muted-foreground">
+                            <span>{Math.min(...numerik)} detik</span>
+                            <span>{Math.max(...numerik)} detik</span>
+                          </div>
+                          {rate && (
+                            <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                              Tarif per detik {stCombo.resolution}: {rate.firstSeconds} detik pertama {formatRp(rate.firstPrice)}, lalu +{formatRp(rate.perSecond)}/detik berikutnya. Geser untuk mengubah durasi — totalnya ikut berubah.
+                            </p>
+                          )}
+                        </div>
+                      ) : durations.length > 1 ? (
+                        <div className="flex flex-wrap gap-2" role="group" aria-label={`Durasi video ${stMeta.label}`}>
+                          {durations.map((d) => {
+                            const combo = comboUntuk(d, stCombo.resolution)
+                              || stMeta.spec.prices.find((p) => p.mode === stMode && p.duration === d)
+                            if (!combo) return null
+                            const aktif = stCombo.duration === d && stCombo.resolution === combo.resolution
+                            return (
+                              <button
+                                key={d}
+                                type="button"
+                                aria-pressed={aktif}
+                                onClick={() => setQuality(`${d}|${combo.resolution}`)}
+                                className={`min-h-[52px] rounded-xl border-2 px-3.5 py-2 text-left transition ${aktif ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                              >
+                                <span className="block text-sm font-semibold">{/^\d+$/.test(d) ? `${d} detik` : d}</span>
+                                <span className="block text-[11px] text-muted-foreground">{combo.resolution} · {formatRp(combo.price)}</span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      ) : (
+                        <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                          Durasi <b className="text-foreground">{stDurasiLabel}</b>
+                          {stCombo.resolution ? <> · <b className="text-foreground">{stCombo.resolution}</b></> : null}
+                          {' '}— terkunci untuk mode ini, tidak bisa diubah. Biaya {formatRp(stCombo.price)}.
+                        </p>
+                      )}
+                    </div>
+                  )
+                })()}
+              </div>
+            </div>
+          </Section>
+
+          <Section
+            title="6 · Lampirkan"
+            sub={stLimits.maxImages === 0 && stLimits.maxVideos === 0 && stLimits.maxAudios === 0
+              ? `${stMeta.label} mode ${studioModeMetaOf(stMeta, stMode).labelId} tidak perlu upload — langsung tulis prompt di langkah 7.`
+              : `${stMeta.label} mode ${studioModeMetaOf(stMeta, stMode).labelId}: ${studioModeButuh(stMeta, stMode)}. Tombol Tambah benar-benar menambah, bukan mengganti.`}
+          >
+            <input ref={inputRef} type="file" accept="image/*" multiple={stLimits.maxImages > 1} hidden onChange={(e) => { handleStAttach('image', e.target.files); e.target.value = '' }} />
+            <input ref={videoRefInputRef} type="file" accept="video/*" hidden onChange={(e) => { handleStAttach('video', e.target.files); e.target.value = '' }} />
+            <input ref={universeAiAudioInputRef} type="file" accept="audio/*" hidden onChange={(e) => { handleStAttach('audio', e.target.files); e.target.value = '' }} />
+            {stLimits.maxImages === 0 && stLimits.maxVideos === 0 && stLimits.maxAudios === 0 ? (
+              <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                Mode ini <b className="text-foreground">tidak perlu upload</b>. Lanjut ke langkah 7 untuk menulis prompt.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {stLimits.maxImages > 0 && (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                        📷 FOTO {stCounts.images}/{stLimits.maxImages}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {stLimits.minImages === 0
+                          ? `Opsional maks ${stLimits.maxImages} foto`
+                          : stLimits.maxImages === 1
+                            ? 'Wajib tepat 1 foto'
+                            : stLimits.minImages === stLimits.maxImages
+                              ? `Wajib tepat ${stLimits.maxImages} foto`
+                              : `Wajib ${stLimits.minImages}–${stLimits.maxImages} foto`} · JPG / PNG / WEBP
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                      {imgFile && imgUrl && (
+                        <div className="relative aspect-square overflow-hidden rounded-xl border border-border bg-black/40">
+                          <img src={imgUrl} alt="Foto 1" className="h-full w-full object-cover" />
+                          <span className="absolute bottom-1 left-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                            {stMode === 'first-end-frame' ? 'Foto awal' : 'Foto 1'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => { setImgFile(null); setImgUrl(null) }}
+                            aria-label="Hapus foto 1"
+                            className="absolute right-1 top-1 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-base leading-none text-white transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                          >×</button>
+                        </div>
+                      )}
+                      {stImageFiles.map((f, n) => {
+                        const i = refFiles.indexOf(f)
+                        const nomor = n + 1 + (imgFile ? 1 : 0)
+                        return (
+                          <div key={`${f.name}-${i}`} className="relative aspect-square overflow-hidden rounded-xl border border-border bg-black/40">
+                            <img src={refUrls[i]} alt={`Foto ${nomor}`} className="h-full w-full object-cover" />
+                            <span className="absolute bottom-1 left-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              {stMode === 'first-end-frame'
+                                ? (nomor === 1 ? 'Foto awal' : 'Foto akhir')
+                                : `Foto ${nomor}`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removeRef(i)}
+                              aria-label={`Hapus foto ${nomor}`}
+                              className="absolute right-1 top-1 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-base leading-none text-white transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                            >×</button>
+                          </div>
+                        )
+                      })}
+                      {stCounts.images < stLimits.maxImages && (
+                        <button
+                          type="button"
+                          onClick={() => inputRef.current?.click()}
+                          aria-label="Tambah foto"
+                          className="aspect-square rounded-xl border border-dashed border-primary/50 bg-primary/5 text-center transition hover:border-primary/70"
+                        >
+                          <div className="text-3xl leading-none">+</div>
+                          <div className="mt-1 text-[10px] text-muted-foreground">Tambah foto</div>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {stLimits.maxVideos > 0 && (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                        🎬 {stMeta.spec.editMode === stMode ? 'VIDEO YANG DIEDIT' : stMode === 'extend' ? 'VIDEO YANG DILANJUTKAN' : 'VIDEO REFERENSI'} {stCounts.videos}/{stLimits.maxVideos}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {stLimits.video === 'required' ? 'Wajib 1 video' : 'Opsional maks 1 video'} · MP4 / WEBM / MOV
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {stVideoFiles.map((f, n) => {
+                        const i = refFiles.indexOf(f)
+                        return (
+                          <div key={`${f.name}-${i}`} className="relative aspect-video overflow-hidden rounded-xl border border-border bg-black/40">
+                            <video src={refUrls[i]} className="h-full w-full object-cover" muted playsInline preload="metadata" />
+                            <span className="absolute bottom-1 left-1 max-w-[80%] truncate rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              Video {n + 1} · {f.name}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removeRef(i)}
+                              aria-label={`Hapus video referensi ${n + 1}`}
+                              className="absolute right-1 top-1 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-base leading-none text-white transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                            >×</button>
+                          </div>
+                        )
+                      })}
+                      {stCounts.videos < stLimits.maxVideos && (
+                        <button
+                          type="button"
+                          onClick={() => videoRefInputRef.current?.click()}
+                          aria-label="Tambah video referensi"
+                          className="aspect-video rounded-xl border border-dashed border-primary/50 bg-primary/5 text-center transition hover:border-primary/70"
+                        >
+                          <div className="text-3xl leading-none">+</div>
+                          <div className="mt-1 text-[10px] text-muted-foreground">Tambah video referensi</div>
+                        </button>
+                      )}
+                    </div>
+                    {stMeta.spec.editMode === stMode && stCounts.videos > 0 && (
+                      <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                        {universeAiBilledSeconds != null
+                          ? <>Detik tertagih: <b className="text-foreground">{universeAiBilledSeconds} detik</b> (2× durasi sumber) · total <b className="text-foreground">{formatRp(stCombo.price)}</b> di {stCombo.resolution}.</>
+                          : 'Mengukur durasi video untuk menghitung harga edit…'}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {stLimits.maxAudios > 0 && (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                        🎵 AUDIO REFERENSI {stCounts.audios}/{stLimits.maxAudios}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {stLimits.audio === 'required' ? 'Wajib 1 audio' : 'Opsional maks 1 audio'} · MP3 / WAV / M4A
+                      </span>
+                    </div>
+                    {universeAiAudioFile ? (
+                      <div className="rounded-lg border border-border bg-card/40 p-3">
+                        <div className="mb-2 flex items-center gap-2">
+                          <Music className="h-4 w-4 shrink-0 text-muted-foreground" />
+                          <span className="flex-1 truncate text-xs text-muted-foreground">{universeAiAudioFile.name} ({(universeAiAudioFile.size / 1024 / 1024).toFixed(1)}MB)</span>
+                          <button type="button" onClick={() => setUniverseAiAudioFile(null)} className="grid h-10 w-10 place-items-center rounded-full transition hover:bg-destructive/80" aria-label="Hapus audio">
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <audio src={URL.createObjectURL(universeAiAudioFile)} controls className="w-full" />
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => universeAiAudioInputRef.current?.click()}
+                        aria-label="Tambah audio referensi"
+                        className="w-full rounded-xl border border-dashed border-primary/50 bg-primary/5 px-4 py-3 text-center transition hover:border-primary/70"
+                      >
+                        <div className="text-sm">Tap untuk upload <b>audio referensi</b></div>
+                        <div className="text-[11px] text-muted-foreground">MP3 / WAV / M4A · maks 1 file</div>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </Section>
+
+          <Section
+            title="7 · Tulis perintah (prompt)"
+            sub={stLimits.promptRequired
+              ? 'Prompt wajib diisi untuk mode ini — jelaskan video yang kamu mau.'
+              : 'Prompt boleh dikosongkan untuk mode ini — isi bila mau mengarahkan hasil videonya.'}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <Label>{stLimits.promptRequired ? 'Deskripsi video yang kamu mau' : 'Deskripsi video (boleh dikosongkan)'}</Label>
+              {stMeta.promptMax > 0 && (
+                <span className="text-[11px] tabular-nums text-muted-foreground" aria-live="polite">
+                  {prompt.length.toLocaleString('id-ID')}/{stMeta.promptMax.toLocaleString('id-ID')}
+                </span>
+              )}
+            </div>
+            <Textarea
+              rows={6}
+              className="min-h-[160px] resize-y text-[15px] leading-relaxed"
+              placeholder={stMeta.promptPlaceholder}
+              value={prompt}
+              maxLength={stMeta.promptMax > 0 ? stMeta.promptMax : undefined}
+              onChange={(e) => setPrompt(e.target.value)}
+            />
+          </Section>
+
+          <Section
+            title="8 · Periksa & buat video"
+            sub="Cek ringkasannya dulu. Kalau sudah benar, klik Buat Video."
+          >
+            <div className="rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-sm" aria-live="polite">
+              <span className="text-muted-foreground">
+                Kamu memakai: <b className="text-foreground">ARKX Studio · {stMeta.label}</b>
+                {' '}· {studioModeMetaOf(stMeta, stMode).labelId}
+                {' '}· durasi {stDurasiLabel}
+                {stCombo.resolution ? <> · {stCombo.resolution}</> : null}
+                {studioAspects(stMeta, stMode).length > 0 ? <> · {studioRatioLabel(ratio)}</> : null}
+                {' '}· lampiran {stCounts.images} foto
+                {stLimits.maxVideos > 0 ? `, ${stCounts.videos} video` : ''}
+                {stLimits.maxAudios > 0 ? `, ${stCounts.audios} audio` : ''}
+                {' '}· Biaya <b className="text-foreground">{stHargaPasti ? formatRp(stCombo.price) : `mulai ${formatRp(stCombo.price)} (total pasti setelah video dilampirkan)`}</b>
+                {user?.role === 'admin'
+                  ? <> · <b className="text-success">Admin — gratis</b></>
+                  : authToken
+                    ? <>{' '}· Saldo Studio kamu {universeAiWallet ? formatRp(universeAiWallet.balance) : '…'}{universeAiWallet && stHargaPasti ? `, sisa setelah generate ${formatRp(Math.max(0, universeAiWallet.balance - stCombo.price))}` : ''}</>
+                    : <> · login dulu untuk memakai ARKX Studio</>}
+                {stSaldoKurang && (
+                  <>
+                    {' '}· <b className="text-warning">saldo belum cukup</b>{' '}
+                    <a href="/topup/universeai" className="font-semibold text-primary hover:underline">Top up saldo Studio →</a>
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Button
+                onClick={() => setShowPreview(true)}
+                disabled={generating || !!stValidationError || stSaldoKurang || !authToken}
+                className="w-full sm:w-auto"
+              >
+                {generating ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Sedang membuat…
+                  </>
+                ) : (
+                  <>
+                    <Rocket className="h-4 w-4" />
+                    Buat Video · {stHargaPasti ? formatRp(stCombo.price) : `mulai ${formatRp(stCombo.price)}`}
+                  </>
+                )}
+              </Button>
+              {stValidationError && !generating ? (
+                <span className="text-xs text-warning" role="status">⚠️ Belum bisa dibuat: {stValidationError}</span>
+              ) : !authToken && !generating ? (
+                <span className="text-xs text-warning" role="status">⚠️ Login dulu untuk memakai ARKX Studio.</span>
+              ) : stSaldoKurang && !generating ? (
+                <span className="text-xs text-warning" role="status">
+                  ⚠️ Saldo ARKX Studio belum cukup ({universeAiWallet ? formatRp(universeAiWallet.balance) : '…'}, butuh {formatRp(stCombo.price)}).{' '}
+                  <a href="/topup/universeai" className="font-semibold text-primary hover:underline">Top up dulu →</a>
+                </span>
+              ) : null}
+            </div>
+
+            {status.show && (
+              <div className="mt-4 rounded-xl border border-border/70 bg-card/40 p-3">
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <span>{status.text}</span>
+                  <span className="font-mono text-muted-foreground">{status.time}</span>
+                </div>
+                <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.pct} className="h-1 overflow-hidden rounded-full bg-border">
+                  <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
+                </div>
+                {!generating && status.pct === 100 && results.length > 0 && (
+                  <Button size="sm" className="mt-3 w-full" onClick={handleGenerate}>
+                    <Rocket className="h-4 w-4" /> Generate Lagi
+                  </Button>
+                )}
+              </div>
+            )}
+          </Section>
+
+          {showPreview && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm" onClick={() => setShowPreview(false)}>
+              <div className="w-[min(480px,92%)] rounded-2xl border border-border bg-card p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="mb-4 flex items-center justify-between">
+                  <h3 className="font-display text-base font-semibold">Konfirmasi Generate</h3>
+                  <button onClick={() => setShowPreview(false)} className="rounded-lg p-1 transition hover:bg-muted">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="space-y-3 text-sm">
+                  <div className="space-y-2 rounded-xl border border-border bg-background/50 p-3">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Layanan</span>
+                      <span className="font-medium">ARKX Studio</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Model AI</span>
+                      <span className="font-medium">{stMeta.label}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Cara pakai</span>
+                      <span className="font-medium">{studioModeMetaOf(stMeta, stMode).labelId}</span>
+                    </div>
+                    {studioAspects(stMeta, stMode).length > 0 && (
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">Bentuk</span>
+                        <span className="font-medium">{studioRatioLabel(ratio)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Durasi</span>
+                      <span className="font-medium">{stDurasiLabel}{stCombo.resolution ? ` · ${stCombo.resolution}` : ''}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Lampiran</span>
+                      <span className="font-medium">
+                        {stCounts.images} foto{stLimits.maxVideos > 0 ? `, ${stCounts.videos} video` : ''}{stLimits.maxAudios > 0 ? `, ${stCounts.audios} audio` : ''}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Biaya</span>
+                      <span className="font-medium text-primary">{user?.role === 'admin' ? 'Admin — gratis' : stHargaPasti ? formatRp(stCombo.price) : `mulai ${formatRp(stCombo.price)}`}</span>
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-border bg-background/50 p-3">
+                    <div className="mb-1 text-xs text-muted-foreground">Prompt</div>
+                    <div className="max-h-24 overflow-y-auto break-words text-sm">
+                      {prompt.trim() || '(tanpa prompt)'}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-5 flex gap-3">
+                  <Button variant="outline" className="flex-1" onClick={() => setShowPreview(false)}>
+                    Batal
+                  </Button>
+                  <Button className="flex-1" onClick={() => { setShowPreview(false); handleGenerate() }}>
+                    <Rocket className="h-4 w-4" /> Generate Sekarang
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && (
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 [&>*]:min-w-[64px] sm:gap-5">
             {(provider === 'createpulse' || model === 'seedance-mini') ? (
               /* CreatePulse / Seedance Mini: Frames & References */
