@@ -16,6 +16,8 @@ import {
   ARKXVIDS_PRICE_RP,
   ARKXVIDS_PROMPT_MAX,
   ARKXVIDS_RATIOS,
+  arkxvidsIsModelValue,
+  arkxvidsJalurAwal,
   arkxvidsModeMeta,
   arkxvidsModeOfApiModel,
   arkxvidsPayloadError,
@@ -163,4 +165,68 @@ test('teks basi 0,4/Rp400 ARKXVids tidak ada lagi di jalur submit', () => {
     const src = readFileSync(new URL(rel, import.meta.url), 'utf8')
     assert.ok(!/0,4 Premium Credit|Rp400\/generate/.test(src), `${rel} masih menyebut harga basi`)
   }
+})
+
+test('jalur terpisah: default Biasa, Premium hanya via kartu/deep-link sah', () => {
+  assert.equal(arkxvidsJalurAwal(''), 'biasa')
+  assert.equal(arkxvidsJalurAwal('?foo=bar'), 'biasa')
+  assert.equal(arkxvidsJalurAwal('?jalur=biasa'), 'biasa')
+  assert.equal(arkxvidsJalurAwal('?jalur=premium'), 'premium')
+  assert.equal(arkxvidsJalurAwal('?model=arkxvids'), 'premium')
+  assert.equal(arkxvidsIsModelValue('nb:nvx_extend'), true)
+  assert.equal(arkxvidsIsModelValue('nb:t2v'), false)
+  assert.equal(arkxvidsIsModelValue(''), false)
+  // Label mode bahasa Indonesia untuk kartu besar member pemula.
+  assert.deepEqual(
+    ARKXVIDS_MODES.map((m) => m.labelId),
+    ['Video dari Teks', 'Gambar Jadi Video', 'Video Referensi', 'Lanjutkan Video', 'Buat Gambar'],
+  )
+})
+
+test('segel sumber dua jalur: kartu Biasa/Premium, picker biasa tanpa ARKXVids, panel premium terpisah', () => {
+  const page = readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
+  for (const frag of [
+    // Langkah pertama: dua kartu jalur besar yang jelas.
+    '1 · Mau pakai jalur yang mana?',
+    'Model Video Biasa',
+    'Pilihan umum',
+    'ARKXVids 2.0 Premium',
+    'PAKET PREMIUM',
+    '0,5 Premium Credit (Rp500) per generate',
+    'bukan Paket Unlimited',
+    'Sedang dipakai',
+    'pilihJalur',
+    'arkxvidsJalurAwal',
+    // Alur biasa tetap utuh.
+    '2 · Pilih Layanan Video',
+    '4 · Pilih Model, Tulis Prompt & Buat Video',
+    '<ModelPicker',
+    'Buat Video',
+    // Panel premium bernomor sederhana + jalan kembali.
+    '1 · Pilih mau buat apa',
+    '2 · Lampirkan gambar/video',
+    '3 · Tulis perintah (prompt)',
+    '4 · Atur ukuran',
+    '← Ganti jalur / kembali ke Model Biasa',
+    'Kamu memakai:',
+    'Top up Premium Credit / saldo',
+    'tidak gratis oleh Paket Unlimited',
+  ]) {
+    assert.ok(page.includes(frag), `UI dua jalur kehilangan: ${frag}`)
+  }
+  // Picker jalur biasa mengeluarkan ARKXVids seluruhnya (tidak ada duplikat).
+  assert.ok(
+    page.includes("models.filter((m) => !String(m.apiModel || '').startsWith('nexavids_'))"),
+    'picker jalur biasa harus menyaring keluar entri nexavids_*',
+  )
+  assert.ok(!page.includes("'nb:nvx_t2v'))"), 'kartu ARKXVids lama di picker biasa tidak boleh kembali')
+  // Kontrol jalur biasa (provider + picker) hanya tampil di jalur biasa.
+  assert.ok(page.includes('{!isPremiumJalur && ('), 'kontrol jalur biasa harus disembunyikan di jalur Premium')
+  assert.ok(page.includes('{isPremiumJalur && ('), 'panel Premium hanya tampil di jalur Premium')
+  // Mode dipilih lewat kartu besar berlabel Indonesia, bukan dropdown campur.
+  assert.ok(page.includes('{m.labelId}'), 'kartu mode harus berlabel Indonesia')
+  assert.ok(!page.includes('options={ARKXVIDS_MODES.map'), 'dropdown mode lama tidak boleh kembali')
+  // Pindah jalur mengingat pilihan terakhir + prompt tidak dihapus.
+  assert.ok(page.includes('biasaTerakhirRef'), 'pilihan jalur biasa terakhir harus diingat')
+  assert.ok(page.includes('nvRatioTerakhirRef'), 'rasio premium terakhir harus diingat')
 })

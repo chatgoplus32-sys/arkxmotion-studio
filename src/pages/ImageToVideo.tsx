@@ -71,9 +71,10 @@ import { friendlyFetchErrorMessage } from '@/lib/nexabotRetry'
 import { nbMaxImages, nbValidateMedia } from '@/lib/nexabotMediaRules'
 import {
   ARKXVIDS_DURATION, ARKXVIDS_MEDIA_LIMITS, ARKXVIDS_MODES, ARKXVIDS_PROMPT_MAX,
-  ARKXVIDS_PROMPT_PLACEHOLDER, ARKXVIDS_RATIOS, arkxvidsFileKind, arkxvidsModeMeta,
-  arkxvidsModeOfApiModel, arkxvidsPayloadError, arkxvidsValidate, arkxvidsVideoTargetMb,
-  type ArkxvidsMode,
+  ARKXVIDS_PROMPT_PLACEHOLDER, ARKXVIDS_RATIOS, arkxvidsFileKind, arkxvidsIsModelValue,
+  arkxvidsJalurAwal, arkxvidsModeMeta, arkxvidsModeOfApiModel, arkxvidsPayloadError,
+  arkxvidsValidate, arkxvidsVideoTargetMb,
+  type ArkxvidsJalur, type ArkxvidsMode,
 } from '@/lib/arkxvids'
 import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadiness'
 
@@ -215,14 +216,31 @@ export default function ImageToVideoPage() {
   // Provider default: ikuti routing user, tapi jatuh ke provider pertama yang
   // terlihat bila routing menunjuk provider yang disembunyikan.
   const I2V_VISIBLE_FALLBACK: ProviderId = I2V_PROVIDER_IDS[0]
-  const [provider, setProvider] = useState<ProviderId>(
-    (I2V_PROVIDER_IDS as readonly string[]).includes(routing['image-to-video'] || '')
-      ? routing['image-to-video']
-      : I2V_VISIBLE_FALLBACK
-  )
-  const [model, setModel] = useState('')
-  const [ratio, setRatio] = useState('9:16')
-  const [quality, setQuality] = useState('std')
+  const providerBiasaAwal: ProviderId = (I2V_PROVIDER_IDS as readonly string[]).includes(routing['image-to-video'] || '')
+    ? routing['image-to-video']
+    : I2V_VISIBLE_FALLBACK
+  // ── Dua jalur yang tegas terpisah ─────────────────────────────────────
+  // ARKXVids 2.0 adalah PAKET PREMIUM dengan bar sendiri; model lain tetap
+  // di jalur biasa persis seperti sebelumnya. Default halaman dibuka =
+  // jalur biasa, kecuali deep-link sah (?jalur=premium / ?model=arkxvids).
+  // Mode premium tetap dikodekan sebagai model katalog nb:nvx_<mode> +
+  // provider nexabot supaya logika generate/billing yang sudah terbukti
+  // tidak berubah — yang dipisah hanya tampilan & cara memilihnya.
+  const [jalur, setJalur] = useState<ArkxvidsJalur>(() =>
+    arkxvidsJalurAwal(typeof window !== 'undefined' ? window.location.search : ''))
+  const isPremiumJalur = jalur === 'premium'
+  // Mode premium terakhir yang dipilih member (bertahan saat bolak-balik jalur).
+  const [nvMode, setNvMode] = useState<ArkxvidsMode>('t2v')
+  // Pilihan jalur biasa terakhir (provider/model/rasio/kualitas) + rasio
+  // premium terakhir, supaya pindah jalur tidak mengacak pilihan member.
+  const biasaTerakhirRef = useRef<{ provider: ProviderId; model: string; ratio: string; quality: string }>({
+    provider: providerBiasaAwal, model: '', ratio: '9:16', quality: 'std',
+  })
+  const nvRatioTerakhirRef = useRef('16:9')
+  const [provider, setProvider] = useState<ProviderId>(isPremiumJalur ? 'nexabot' : providerBiasaAwal)
+  const [model, setModel] = useState(isPremiumJalur ? 'nb:nvx_t2v' : '')
+  const [ratio, setRatio] = useState(isPremiumJalur ? '16:9' : '9:16')
+  const [quality, setQuality] = useState(isPremiumJalur ? String(ARKXVIDS_DURATION.default) : 'std')
   // ARKXVids 2.0: durasi slider 4–30 detik (default 10), bertahan antar mode
   // video dan hilang di mode Generate Image — seperti Premium Generator.
   const [nvDuration, setNvDuration] = useState<number>(ARKXVIDS_DURATION.default)
@@ -661,7 +679,9 @@ export default function ImageToVideoPage() {
   const isNbPremiumWebT2V = isNbPremiumWeb && nbApiModel.endsWith('_t2v')
   // NexaVids 2.0 Premium: apiModel nexavids_<mode> — mode efektifnya
   // t2v/i2v/r2v/extend yang sama dengan jalur Omni di halaman ini.
-  const isNbNexavids = isNb && nbApiModel.startsWith('nexavids_')
+  // Panel premium hanya hidup di jalur Premium — di jalur biasa entri
+  // ARKXVids tidak tampil di picker mana pun (lihat filter ModelPicker).
+  const isNbNexavids = isPremiumJalur && isNb && nbApiModel.startsWith('nexavids_')
   // ARKXVids 2.0: satu model, mode aktif dari apiModel katalog (nexavids_*).
   const nvModeUi: ArkxvidsMode = arkxvidsModeOfApiModel(nbApiModel) || 't2v'
   const nvMeta = arkxvidsModeMeta(nvModeUi)
@@ -672,6 +692,11 @@ export default function ImageToVideoPage() {
   const nvValidationError = isNbNexavids
     ? arkxvidsValidate(nvModeUi, prompt, nvImageFiles, nvVideoFiles)
     : null
+  // Saldo jalur Premium: dibayar Premium Credit 0,5 ATAU saldo Rupiah Rp500
+  // (logika billing yang ada) — bukan gratis oleh Paket Unlimited/Booster.
+  const nvSaldoPremium = nbWallet?.premium_credits ?? 0
+  const nvSaldoRupiah = nbWallet?.balance ?? 0
+  const nvSaldoCukup = user?.role === 'admin' || nvSaldoPremium >= 0.5 || nvSaldoRupiah >= 500
   // Apakah generate mode ini sedang bebas potongan saldo? Unlimited reguler
   // membebaskan semua mode; Premium Booster membebaskan Omni Flash 1.2
   // (t2v/sfv/i2v/r2v/extend), Omni Lama 10s, dan GPT Image.
@@ -1097,15 +1122,59 @@ export default function ImageToVideoPage() {
     }
   }
 
-  // ── ARKXVids 2.0: satu kartu model, mode dipilih di panel ──────────────
-  // Pemilih model menampilkan SATU kartu ARKXVids (bukan 5 entri mode);
-  // memilihnya saat mode lain aktif mempertahankan mode yang sedang dipakai.
-  const handleSelectModel = (value: string) => {
-    if (value.startsWith('nb:nvx_')) {
-      if (isNbNexavids) return
-      setModel('nb:nvx_t2v')
-      setRatio('16:9')
+  // ── Pindah jalur Biasa ⇄ Premium ───────────────────────────────────────
+  // Prompt yang sudah diketik TIDAK dihapus. Pilihan terakhir tiap jalur
+  // (provider/model biasa, mode + rasio premium) diingat dan dipulihkan.
+  // Lampiran yang tidak diterima jalur/mode tujuan dipangkas DENGAN
+  // pemberitahuan, tidak hilang diam-diam.
+  const pangkasLampiranUntukMode = (mode: ArkxvidsMode) => {
+    const meta = arkxvidsModeMeta(mode)
+    const imgs = refFiles.filter((f) => f.type.startsWith('image/')).slice(0, meta.maxImages)
+    const vids = refFiles.filter((f) => f.type.startsWith('video/')).slice(0, meta.maxVideos)
+    const kept = [...imgs, ...vids]
+    if (kept.length !== refFiles.length) {
+      setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+      setRefFiles(kept)
+      addToast(`Lampiran disesuaikan dengan mode ${meta.labelId} (${kept.length} file dipertahankan, sisanya dilepas)`, 'info')
+    }
+  }
+
+  const pilihJalur = (tujuan: ArkxvidsJalur) => {
+    if (tujuan === jalur) return
+    if (tujuan === 'premium') {
+      // Simpan pilihan jalur biasa apa adanya untuk dipulihkan nanti.
+      biasaTerakhirRef.current = { provider, model, ratio, quality }
+      const meta = arkxvidsModeMeta(nvMode)
+      setJalur('premium')
+      setProvider('nexabot')
+      setModel(meta.modelValue)
+      setRatio(nvMode === 'img' ? '1:1' : nvRatioTerakhirRef.current)
       setQuality(String(nvDuration))
+      pangkasLampiranUntukMode(nvMode)
+      addToast('Jalur Premium: ARKXVids 2.0 — biaya 0,5 Premium Credit (Rp500) per generate, bukan Paket Unlimited.', 'info')
+    } else {
+      nvRatioTerakhirRef.current = ratio
+      const biasa = biasaTerakhirRef.current
+      setJalur('biasa')
+      setProvider(biasa.provider)
+      // Model biasa terakhir dipulihkan; bila belum pernah memilih (atau
+      // entah bagaimana menunjuk ARKXVids), kosongkan agar efek model
+      // memilih model pertama provider itu — bukan ARKXVids.
+      setModel(arkxvidsIsModelValue(biasa.model) ? '' : biasa.model)
+      setRatio(biasa.ratio)
+      setQuality(biasa.quality)
+      addToast(refFiles.length > 0
+        ? 'Jalur Model Video Biasa — lampiranmu tetap terbawa, cek di langkah 3 dan sesuaikan dengan model yang dipilih.'
+        : 'Jalur Model Video Biasa — semua layanan & model seperti sebelumnya.', 'info')
+    }
+  }
+
+  // Picker jalur biasa tidak pernah berisi ARKXVids; handler ini hanya
+  // untuk model biasa. (Bila value premium entah bagaimana masuk, arahkan
+  // ke jalur Premium-nya, bukan diam-diam mencampur panel.)
+  const handleSelectModel = (value: string) => {
+    if (arkxvidsIsModelValue(value)) {
+      pilihJalur('premium')
       return
     }
     setModel(value)
@@ -1114,22 +1183,19 @@ export default function ImageToVideoPage() {
   const handleArkxvidsMode = (mode: ArkxvidsMode) => {
     const meta = arkxvidsModeMeta(mode)
     const sebelumnya = nvModeUi
+    setNvMode(mode)
     setModel(meta.modelValue)
-    // Rasio otomatis seperti upstream: masuk Generate Image → 1:1, kembali
-    // ke mode video → 16:9. Antar mode video rasio pilihan member bertahan.
-    if (mode === 'img') setRatio('1:1')
-    else if (sebelumnya === 'img') setRatio('16:9')
+    // Rasio otomatis seperti upstream: masuk Buat Gambar → 1:1, kembali
+    // ke mode video → rasio video terakhir. Antar mode video bertahan.
+    if (mode === 'img') {
+      if (sebelumnya !== 'img') nvRatioTerakhirRef.current = ratio
+      setRatio('1:1')
+    } else if (sebelumnya === 'img') setRatio(nvRatioTerakhirRef.current)
     if (mode !== 'img') setQuality(String(nvDuration))
     // Pangkas lampiran yang tidak diterima mode baru (urutan [gambar, video]
-    // dipertahankan) supaya tidak ada media terlarang yang ikut terkirim.
-    const imgs = refFiles.filter((f) => f.type.startsWith('image/')).slice(0, meta.maxImages)
-    const vids = refFiles.filter((f) => f.type.startsWith('video/')).slice(0, meta.maxVideos)
-    const kept = [...imgs, ...vids]
-    if (kept.length !== refFiles.length) {
-      setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
-      setRefFiles(kept)
-      addToast(`Lampiran disesuaikan dengan mode ${meta.label} (${kept.length} file dipertahankan)`, 'info')
-    }
+    // dipertahankan) dengan pemberitahuan, supaya tidak ada media terlarang
+    // yang ikut terkirim dan tidak ada file hilang diam-diam.
+    pangkasLampiranUntukMode(mode)
   }
 
   // Satu pool lampiran tombol "+": gambar + video campur, dibatasi per jenis
@@ -1145,9 +1211,9 @@ export default function ImageToVideoPage() {
       else if (kind === 'video' && vids.length < nvMeta.maxVideos) vids.push(f)
       else if (!ditolak) {
         ditolak = kind === 'image'
-          ? `Mode ${nvMeta.label} menerima maks ${nvMeta.maxImages} gambar.`
+          ? `Mode ${nvMeta.labelId} menerima maks ${nvMeta.maxImages} gambar.`
           : kind === 'video'
-            ? `Mode ${nvMeta.label} menerima maks ${nvMeta.maxVideos} video.`
+            ? `Mode ${nvMeta.labelId} menerima maks ${nvMeta.maxVideos} video.`
             : `File "${f.name}" tidak didukung — pakai gambar (JPG/PNG/WEBP) atau video (MP4/MOV/WEBM).`
       }
     }
@@ -4268,21 +4334,35 @@ export default function ImageToVideoPage() {
         eyebrow="Buat Video"
         title="Gambar Jadi"
         highlight="Video"
-        desc="Ubah foto/gambar menjadi video, atau buat video dari tulisan saja. Ikuti langkah 1–4 di bawah, dari atas ke bawah."
+        desc="Ubah foto/gambar menjadi video, atau buat video dari tulisan saja. Pertama pilih jalurnya di bawah — Model Video Biasa atau Paket Premium ARKXVids 2.0 — lalu ikuti langkahnya dari atas ke bawah."
       />
 
-      <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai Gambar Jadi Video">
-        <li><b className="text-foreground">1.</b> Pilih layanan</li>
-        <li aria-hidden="true">→</li>
-        <li><b className="text-foreground">2.</b> Unggah foto/video (bila modelnya butuh)</li>
-        <li aria-hidden="true">→</li>
-        <li><b className="text-foreground">3.</b> Pilih model & tulis prompt</li>
-        <li aria-hidden="true">→</li>
-        <li><b className="text-foreground">4.</b> Klik <b className="text-foreground">Buat Video</b></li>
-      </ol>
+      {isPremiumJalur ? (
+        <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai ARKXVids 2.0 Premium">
+          <li><b className="text-foreground">◆ Premium:</b> 1. Pilih mau buat apa</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">2.</b> Lampirkan gambar/video (bila mode butuh)</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">3.</b> Tulis prompt</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">4.</b> Atur ukuran & durasi, klik <b className="text-foreground">Generate</b></li>
+        </ol>
+      ) : (
+        <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai Gambar Jadi Video">
+          <li><b className="text-foreground">1.</b> Pilih jalur (Biasa / Premium)</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">2.</b> Pilih layanan</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">3.</b> Unggah foto/video (bila modelnya butuh)</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">4.</b> Pilih model, tulis prompt, klik <b className="text-foreground">Buat Video</b></li>
+        </ol>
+      )}
 
 
-      {/* ARKX SML punya halaman sendiri (foto + video + audio referensi), tidak diduplikasi di sini. */}
+      {/* ARKX SML punya halaman sendiri (foto + video + audio referensi), tidak diduplikasi di sini.
+          Di jalur Premium banner ini disembunyikan agar tidak membingungkan. */}
+      {!isPremiumJalur && (
       <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-cyan-500/25 bg-cyan-500/10 px-3 py-2.5">
         <span className="text-base" aria-hidden="true">🎞️</span>
         <p className="min-w-0 flex-1 text-xs leading-relaxed text-muted-foreground">
@@ -4290,11 +4370,105 @@ export default function ImageToVideoPage() {
         </p>
         <Link to="/generate/sml"><Button size="sm" variant="outline" className="min-h-[36px]">Buka ARKX SML</Button></Link>
       </div>
+      )}
 
-      {/* Provider Selection */}
+      {/* ── Langkah pertama: pilih jalur. ARKXVids 2.0 = PAKET PREMIUM
+          dengan bar sendiri, terpisah tegas dari model biasa supaya member
+          pemula tidak bingung dan tidak salah kira soal biaya. ── */}
+      <Section
+        id="pilih-jalur"
+        title="1 · Mau pakai jalur yang mana?"
+        sub="Ketuk salah satu kartu besar di bawah. Kartu bertanda centang + tulisan 'Sedang dipakai' berarti jalur itu yang aktif. Bisa pindah jalur kapan saja — prompt yang sudah diketik tidak hilang."
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="group" aria-label="Pilih jalur: Model Video Biasa atau ARKXVids 2.0 Premium">
+          <button
+            type="button"
+            onClick={() => pilihJalur('biasa')}
+            aria-pressed={!isPremiumJalur}
+            className={`flex min-h-[132px] flex-col rounded-2xl border-2 p-4 text-left transition-all ${
+              !isPremiumJalur
+                ? 'border-primary bg-primary/5 shadow-sm'
+                : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card/60'
+            }`}
+          >
+            <span className="flex items-start gap-3">
+              <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-background/60 text-2xl">🎬</span>
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-base font-bold">Model Video Biasa</span>
+                  <span className="rounded-full border border-success/20 bg-success/10 px-1.5 py-0.5 text-[9px] font-semibold text-success">Pilihan umum</span>
+                </span>
+                <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                  Semua layanan &amp; model seperti sebelumnya. Biaya mengikuti model yang dipilih
+                  (saldo, token, atau Paket Unlimited sesuai layanannya).
+                </span>
+              </span>
+              {!isPremiumJalur && (
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground" title="Sedang dipakai">
+                  <Check className="h-3.5 w-3.5" />
+                </span>
+              )}
+            </span>
+            <span className={`mt-3 inline-flex w-fit items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${!isPremiumJalur ? 'border-primary/30 bg-primary/10 text-foreground' : 'border-border text-muted-foreground'}`}>
+              {!isPremiumJalur ? '✓ Sedang dipakai' : 'Ketuk untuk pakai jalur ini'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => pilihJalur('premium')}
+            aria-pressed={isPremiumJalur}
+            className={`flex min-h-[132px] flex-col rounded-2xl border-2 p-4 text-left transition-all ${
+              isPremiumJalur
+                ? 'border-amber-400 bg-amber-400/10 shadow-sm'
+                : 'border-amber-400/40 bg-amber-400/5 hover:-translate-y-0.5 hover:border-amber-400/70'
+            }`}
+          >
+            <span className="flex items-start gap-3">
+              <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-amber-400/40 bg-background/60 text-2xl">◆</span>
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-base font-bold">ARKXVids 2.0 Premium</span>
+                  <span className="rounded-full border border-amber-400/50 bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-amber-600 dark:text-amber-300">PAKET PREMIUM</span>
+                </span>
+                <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                  Video &amp; gambar dalam satu model, 5 mode, durasi sampai 30 detik.
+                </span>
+                <span className="mt-1.5 block text-xs font-semibold text-foreground">
+                  0,5 Premium Credit (Rp500) per generate — <span className="text-amber-600 dark:text-amber-300">bukan Paket Unlimited</span>
+                </span>
+                {nbWallet && (
+                  <span className="mt-1 block text-[11px] text-muted-foreground">
+                    💎 Saldo Premium Credit kamu: <b className="text-foreground">{nvSaldoPremium.toLocaleString('id-ID')} kredit</b>
+                    {' '}· saldo Rupiah {formatRp(nvSaldoRupiah)}
+                  </span>
+                )}
+              </span>
+              {isPremiumJalur && (
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-amber-400 text-black" title="Sedang dipakai">
+                  <Check className="h-3.5 w-3.5" />
+                </span>
+              )}
+            </span>
+            <span className={`mt-3 inline-flex w-fit items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${isPremiumJalur ? 'border-amber-400/60 bg-amber-400/20 text-foreground' : 'border-amber-400/40 text-muted-foreground'}`}>
+              {isPremiumJalur ? '✓ Sedang dipakai' : 'Ketuk untuk pakai jalur Premium'}
+            </span>
+          </button>
+        </div>
+        <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
+          Bingung? Kalau baru pertama kali, pakai <b className="text-foreground">Model Video Biasa</b> dulu.
+          Jalur <b className="text-foreground">Premium</b> hanya untuk ARKXVids 2.0 dan selalu berbayar
+          0,5 Premium Credit (atau saldo Rupiah Rp500) per generate — tidak gratis oleh Paket Unlimited.
+        </p>
+      </Section>
+
+      {/* Provider Selection — hanya jalur Biasa. Di jalur Premium semua
+          kontrol ini disembunyikan agar tidak bertabrakan dengan panel
+          ARKXVids. */}
+      {!isPremiumJalur && (
       <Section
         id="pilih-layanan"
-        title="1 · Pilih Layanan Video"
+        title="2 · Pilih Layanan Video"
         sub="Tentukan layanan yang membuat video. Klik salah satu kartu — kartu bertanda centang berarti sedang dipakai."
       >
         <div className="mb-3 flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2.5">
@@ -4354,13 +4528,13 @@ export default function ImageToVideoPage() {
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <span className="text-[11px] text-muted-foreground">
-                    {pid === 'muller' ? mullerCatalog.length : pid === 'nexabot' ? providerModels.length - 4 : providerModels.length} pilihan model
+                    {pid === 'muller' ? mullerCatalog.length : pid === 'nexabot' ? providerModels.filter((m) => !String(m.apiModel || '').startsWith('nexavids_')).length : providerModels.length} pilihan model
                     {(() => {
                       const range = priceRangeLabel(
                         pid === 'muller'
                           ? mullerCatalog.map((m) => ({ value: m.id, label: m.name || m.id, cr: mullerHargaMulai(m) }))
                           : pid === 'nexabot'
-                            ? providerModels.map((m) => ({ ...m, cr: nexabotMemberCredit(m) }))
+                            ? providerModels.filter((m) => !String(m.apiModel || '').startsWith('nexavids_')).map((m) => ({ ...m, cr: nexabotMemberCredit(m) }))
                             : providerModels,
                         (cr) => pid === 'seavi'
                           ? `${cr} token`
@@ -4494,7 +4668,7 @@ export default function ImageToVideoPage() {
               )}
             </div>
             <div className="mt-2 text-[11px] text-muted-foreground">
-              💎 Premium Credit: <b className="text-foreground">{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (ARKXVids 2.0 0,5/generate video & gambar · model premium lain 0,5–1,5/generate)
+              💎 Premium Credit: <b className="text-foreground">{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (khusus jalur ◆ Premium ARKXVids 2.0 di langkah 1, 0,5/generate · model premium lain 0,5–1,5/generate)
             </div>
             {user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK) && (
               <div className="mt-2 text-[11px]">
@@ -4535,11 +4709,105 @@ export default function ImageToVideoPage() {
           </div>
         )}
       </Section>
+      )}
+
+      {/* ── Jalur Premium: hanya panel ARKXVids, tanpa kontrol jalur biasa ── */}
+      {isPremiumJalur && (
+        <Section
+          id="arkxvids-premium"
+          title="◆ ARKXVids 2.0 Premium — 1 · Pilih mau buat apa"
+          sub="Ketuk satu kartu mode di bawah. Setelah itu lampirkan gambar/video bila modenya butuh (langkah 2), tulis prompt (langkah 3), atur ukuran & durasi (langkah 4), lalu Generate."
+        >
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <span className="rounded-full border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-600 dark:text-amber-300">PAKET PREMIUM</span>
+            <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] font-medium">
+              Video &amp; image · 0,5 Premium Credit (Rp500)
+            </span>
+            <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+              💎 Saldo Premium: <b className="text-foreground">{nvSaldoPremium.toLocaleString('id-ID')} kredit</b>
+              {' '}· saldo Rupiah {formatRp(nvSaldoRupiah)}
+            </span>
+            <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground" aria-live="polite">
+              ◷ {generating ? 1 : 0} running
+            </span>
+            <button
+              type="button"
+              onClick={() => pilihJalur('biasa')}
+              className="ml-auto min-h-[44px] rounded-xl border border-border bg-background/60 px-3 py-2 text-xs font-semibold transition hover:border-primary/40"
+            >
+              ← Ganti jalur / kembali ke Model Biasa
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-5" role="group" aria-label="Pilih mode ARKXVids 2.0 Premium">
+            {ARKXVIDS_MODES.map((m) => {
+              const aktif = nvModeUi === m.mode
+              const ikon = m.mode === 't2v' ? '✍️' : m.mode === 'i2v' ? '🧩' : m.mode === 'r2v' ? '🎬' : m.mode === 'extend' ? '⏩' : '🖼️'
+              const butuh = m.mode === 't2v'
+                ? 'Tanpa lampiran'
+                : m.mode === 'i2v'
+                  ? 'Butuh 1–20 gambar'
+                  : m.mode === 'r2v'
+                    ? 'Butuh 1–5 video referensi'
+                    : m.mode === 'extend'
+                      ? 'Butuh 1 video yang mau dilanjutkan'
+                      : 'Gambar referensi opsional (0–20)'
+              return (
+                <button
+                  key={m.mode}
+                  type="button"
+                  onClick={() => handleArkxvidsMode(m.mode)}
+                  aria-pressed={aktif}
+                  className={`flex min-h-[124px] flex-col rounded-2xl border-2 p-3.5 text-left transition-all ${
+                    aktif
+                      ? 'border-amber-400 bg-amber-400/10 shadow-sm'
+                      : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-amber-400/50 hover:bg-card/60'
+                  }`}
+                >
+                  <span className="flex items-start gap-2">
+                    <span aria-hidden="true" className="text-2xl leading-none">{ikon}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-bold leading-snug">{m.labelId}</span>
+                      <span className="block text-[10px] text-muted-foreground">{m.label}</span>
+                    </span>
+                    {aktif && (
+                      <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-amber-400 text-black" title="Mode sedang dipakai">
+                        <Check className="h-3 w-3" />
+                      </span>
+                    )}
+                  </span>
+                  <span className="mt-2 block text-[11px] leading-relaxed text-muted-foreground">{m.desc}</span>
+                  <span className={`mt-auto pt-2 text-[11px] font-semibold ${aktif ? 'text-foreground' : 'text-muted-foreground'}`}>
+                    {aktif ? '✓ Mode ini yang dipakai · ' : ''}{butuh}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="mt-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground" role="note">
+            <b className="text-foreground">Soal biaya, biar tidak salah paham:</b> setiap Generate di jalur ini
+            memotong <b className="text-foreground">0,5 Premium Credit</b> dari saldo Premium kamu — kalau saldo
+            Premium tidak cukup, dipotong dari <b className="text-foreground">saldo Rupiah Rp500</b>.
+            Jalur ini <b className="text-foreground">tidak gratis oleh Paket Unlimited / Premium Booster</b>.
+            Biaya tetap sama berapa pun durasinya (4–30 detik), dan kalau generate gagal, potongannya
+            <b className="text-foreground"> kembali otomatis</b>.
+            {!nvSaldoCukup && (
+              <>
+                {' '}<b className="text-warning">Saldo kamu belum cukup untuk 1× generate.</b>{' '}
+                <a href="/topup/nexabot" className="font-semibold text-primary hover:underline">
+                  Top up Premium Credit / saldo ARKX Nxbot →
+                </a>
+              </>
+            )}
+          </div>
+        </Section>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 [&>*]:min-w-[64px] sm:gap-5">
             {(provider === 'createpulse' || model === 'seedance-mini') ? (
               /* CreatePulse / Seedance Mini: Frames & References */
-              <Section title="2 · Unggah Foto" sub="Foto awal, foto akhir, dan gambar referensi (opsional)">
+              <Section title="3 · Unggah Foto" sub="Foto awal, foto akhir, dan gambar referensi (opsional)">
                 <input ref={startFrameRef} type="file" accept="image/*" hidden onChange={(e) => handleStartFrameChange(e.target.files)} />
                 <input ref={endFrameRef} type="file" accept="image/*" hidden onChange={(e) => handleEndFrameChange(e.target.files)} />
                 <input ref={refInputRef} type="file" accept="image/*" multiple hidden onChange={(e) => handleRefChange(e.target.files)} />
@@ -4613,7 +4881,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isMuller ? (
               <Section
-                title="2 · Unggah Foto/Video — ARKX Muller"
+                title="3 · Unggah Foto/Video — ARKX Muller"
                 sub={`${mullerModeSpec?.label || 'Video'} · ${mullerModeSpec ? (mullerModeSpec.images.max === 0 ? 'tanpa foto' : `${mullerModeSpec.images.min}-${mullerModeSpec.images.max} foto`) : ''}${mullerModeSpec?.video.required ? ' · video referensi wajib' : mullerModeSpec && mullerModeSpec.video.maxSeconds > 0 ? ' · video referensi opsional' : ''}${mullerModeSpec?.audio.required ? ' · audio referensi wajib' : mullerModeSpec && mullerModeSpec.audio.maxSeconds > 0 ? ' · audio referensi opsional' : ''} · harga live Muller per video`}
               >
                 {mullerObj && mullerModes(mullerObj).length > 1 && (
@@ -4802,7 +5070,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isDirghi ? (
               <Section
-                title="2 · Unggah Foto/Video — ARKX Drghi"
+                title="3 · Unggah Foto/Video — ARKX Drghi"
                 sub={`${dirghiModeSpec?.label || 'Video'} · ${dirghiImageMax === 0 ? 'tanpa foto' : `${dirghiImageMin}-${dirghiImageMax} foto`}${dirghiVideoMax > 0 ? ` · ${dirghiVideoRequired ? '1' : `0-${dirghiVideoMax}`} video referensi` : ''} · saldo ${formatRp(dirghiWallet?.balance ?? 0)}`}
               >
                 {dirghiSpec && dirghiSpec.modes.length > 1 && (
@@ -4885,7 +5153,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isUniverseAi ? (
               <Section
-                title="2 · Unggah Foto/Video — ARKX Studio"
+                title="3 · Unggah Foto/Video — ARKX Studio"
                 sub={`${universeAiParsed?.mode.label || 'Video'} · ${universeAiImageMax === 0 ? 'tanpa foto' : `${universeAiImageMin}-${universeAiImageMax} foto`}${universeAiVideoRequired ? ' · video wajib 1' : universeAiVideoOptional ? ' · video opsional maks 1' : ''}${universeAiAudioRequired ? ' · audio wajib 1' : universeAiAudioOptional ? ' · audio opsional maks 1' : ''} · saldo ${formatRp(universeAiWallet?.balance ?? 0)}`}
               >
                 {universeAiParsed && (
@@ -5014,7 +5282,7 @@ export default function ImageToVideoPage() {
             ) : isPosbot ? (
               /* ARKX PSbot: input mengikuti matriks mode model (T2V/I2V/SFV/F2F/R2V/V2V) */
               <Section
-                title="2 · Unggah Foto/Video — ARKX PSbot"
+                title="3 · Unggah Foto/Video — ARKX PSbot"
                 sub={`Mode: ${posbotModeSummary(posbotSpec!)}${posbotImageMax > 0
                   ? ` · ${posbotImageMax === 1 ? '1 gambar' : `${posbotImageMin}-${posbotImageMax} gambar`}`
                   : ' · tanpa gambar'}${posbotVideoOk ? ` · video referensi ${posbotSpec?.videoOptional ? 'opsional' : 'wajib'}` : ''}`}
@@ -5096,17 +5364,17 @@ export default function ImageToVideoPage() {
               /* ARKXVids 2.0: satu pool lampiran tombol + seperti Premium
                  Generator — thumbnail bernomor supaya @Image1/@Video1 jelas. */
               <Section
-                title={`2 · Lampiran — ARKXVids 2.0`}
+                title="2 · Lampirkan gambar/video"
                 sub={nvModeUi === 't2v'
-                  ? 'Text to Video — tanpa lampiran, cukup tulis prompt di langkah 3'
-                  : `${nvMeta.label} — ${nvMeta.desc}`}
+                  ? 'Video dari Teks — tanpa lampiran, cukup tulis prompt di langkah 3'
+                  : `${nvMeta.labelId} (${nvMeta.label}) — ${nvMeta.desc}`}
               >
                 {nvModeUi === 't2v' ? (
                   <div className="aspect-[9/16] rounded-2xl border border-dashed border-border/60 bg-card/20 grid place-items-center text-center px-4">
                     <div>
                       <div className="text-3xl">✍️</div>
-                      <div className="text-sm mt-1 text-muted-foreground">Text to Video — cukup tulis prompt</div>
-                      <div className="text-[11px] text-muted-foreground">Ganti mode di langkah 3 kalau mau pakai gambar/video</div>
+                      <div className="text-sm mt-1 text-muted-foreground">Video dari Teks — cukup tulis prompt</div>
+                      <div className="text-[11px] text-muted-foreground">Ganti mode di langkah 1 di atas kalau mau pakai gambar/video</div>
                     </div>
                   </div>
                 ) : (
@@ -5177,7 +5445,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isNb ? (
               /* ARKX Nxbot: input mengikuti 4 jenis video-generator */
-              <Section title="2 · Unggah Foto/Video" sub={
+              <Section title="3 · Unggah Foto/Video" sub={
                 isNbKlingMotion ? 'Kling Motion Control 3.0 — 1 gambar karakter + 1 video gerakan (3-30 dtk)'
                 : isNbPremiumWeb ? (nbApiModel.endsWith('_i2v') ? 'Image to Video Premium — 1-2 gambar (frame awal + akhir)'
                   : nbApiModel.endsWith('_r2v') ? `Reference to Video Premium — gambar/video referensi (maks total ${nbApiModel === 'happywan45_r2v' ? 20 : 10} lampiran)`
@@ -5255,7 +5523,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isSeavi ? (
               /* ARKX SV labs: gambar multi + video referensi mengikuti model */
-              <Section title="2 · Unggah Foto/Video — ARKX SV labs" sub={`Gambar: ${seaviImageMax === 0 ? 'tidak dipakai' : seaviImageMax === 1 ? '1 (wajib)' : `${seaviSpec?.imageMin ?? 0}-${seaviImageMax} (sesuai model)`}${seaviVideoMode !== 'none' ? ' · Video referensi didukung' : ''}`}>
+              <Section title="3 · Unggah Foto/Video — ARKX SV labs" sub={`Gambar: ${seaviImageMax === 0 ? 'tidak dipakai' : seaviImageMax === 1 ? '1 (wajib)' : `${seaviSpec?.imageMin ?? 0}-${seaviImageMax} (sesuai model)`}${seaviVideoMode !== 'none' ? ' · Video referensi didukung' : ''}`}>
                 <input ref={inputRef} type="file" accept="image/*" multiple={(seaviImageMax ?? 0) > 1} hidden onChange={(e) => handleSeaviImagesChange(e.target.files)} />
                 {nbImageUrls.length > 0 ? (
                   <div className="grid grid-cols-3 gap-2">
@@ -5343,7 +5611,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isRhSeedance26 ? (
               /* Seedance 2.6 Replica: 1-5 gambar referensi karakter + prompt storyboard */
-              <Section title={`2 · Unggah Referensi Karakter (${sd26Urls.length}/${SD26_MAX_IMAGES})`} sub="1–5 gambar referensi (wajib minimal 1), lalu tulis prompt di langkah 3">
+              <Section title={`3 · Unggah Referensi Karakter (${sd26Urls.length}/${SD26_MAX_IMAGES})`} sub="1–5 gambar referensi (wajib minimal 1), lalu tulis prompt di langkah 4">
                 <input ref={sd26InputRef} type="file" accept="image/*" multiple hidden onChange={(e) => { handleSd26Change(e.target.files); e.target.value = '' }} />
                 {sd26Urls.length > 0 ? (
                   <div className="grid grid-cols-3 gap-2">
@@ -5374,7 +5642,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : (
               /* Default UI for other providers */
-              <Section title="2 · Unggah Foto/Video" sub="1 file (JPG / PNG / WEBP / MP4) — boleh kosong bila membuat video dari tulisan saja">
+              <Section title="3 · Unggah Foto/Video" sub="1 file (JPG / PNG / WEBP / MP4) — boleh kosong bila membuat video dari tulisan saja">
                 <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => handleFileChange(e.target.files)} />
                 {imgUrl ? (
                   <div className="relative aspect-[9/16] rounded-2xl overflow-hidden border border-border">
@@ -5418,20 +5686,26 @@ export default function ImageToVideoPage() {
 
             {/* Default Settings */}
             <div className="xl:col-span-2">
-              <Section title="3 · Pilih Model, Tulis Prompt & Buat Video" sub="Pilih cara buat video, ketuk kartu model yang kamu mau (harga terlihat di kartunya), tulis prompt, lalu klik Buat Video.">
+              <Section
+                title={isPremiumJalur ? '3 · Tulis perintah (prompt)' : '4 · Pilih Model, Tulis Prompt & Buat Video'}
+                sub={isPremiumJalur
+                  ? 'Tulis deskripsi hasil yang kamu mau. Sebut lampiran dengan @Image1 / @Video1 sesuai nomornya. Setelah itu atur ukuran & durasi di langkah 4.'
+                  : 'Pilih cara buat video, ketuk kartu model yang kamu mau (harga terlihat di kartunya), tulis prompt, lalu klik Buat Video. ARKXVids 2.0 Premium tidak ada di daftar ini — pakai kartu jalur Premium di langkah 1.'}
+              >
+                {!isPremiumJalur && (
                 <ModelPicker
                   key={provider}
                   providerName={PROVIDER_CONFIGS[provider].name}
                   selectedValue={model}
                   onSelect={handleSelectModel}
                   models={(provider === 'nexabot'
-                    ? models.filter((m) => !String(m.apiModel || '').startsWith('nexavids_') || m.value === (isNbNexavids ? model : 'nb:nvx_t2v'))
+                    // Jalur biasa: entri ARKXVids (nexavids_*) dikeluarkan
+                    // seluruhnya — rumahnya hanya di jalur Premium.
+                    ? models.filter((m) => !String(m.apiModel || '').startsWith('nexavids_'))
                     : models
                   ).map((m) => ({
                     value: m.value,
-                    label: String(m.apiModel || '').startsWith('nexavids_')
-                      ? '🎬 ARKXVids 2.0 Premium (ARKX Nxbot)'
-                      : m.label,
+                    label: m.label,
                     cr: provider === 'nexabot' ? nexabotMemberCredit(m) : m.cr,
                     apiModel: m.apiModel,
                     familyLabel: (m as any).familyLabel,
@@ -5450,9 +5724,7 @@ export default function ImageToVideoPage() {
                               : provider === 'nexabot'
                                 ? `${String(nexabotMemberCredit(m)).replace('.', ',')} kredit`
                                 : m.cr === 0 ? 'kuota' : '$' + (m.cr / 1000).toFixed(3),
-                    detail: String(m.apiModel || '').startsWith('nexavids_')
-                      ? 'Video & gambar · 5 mode: teks, gambar, referensi video, extend, gambar'
-                      : provider === 'universeai'
+                    detail: provider === 'universeai'
                       ? (() => {
                           const p = getUniverseAiParsed(m.value)
                           if (!p) return undefined
@@ -5466,90 +5738,6 @@ export default function ImageToVideoPage() {
                       : undefined,
                   }))}
                 />
-                {isNbNexavids && (
-                  <div className="mt-4 space-y-4 rounded-2xl border border-primary/30 bg-primary/5 p-3.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <b className="text-sm">ARKXVids 2.0 Premium</b>
-                      <span className="rounded-full border border-primary/30 bg-background/60 px-2 py-0.5 text-[11px] font-medium">
-                        Video &amp; image · 0,5 Premium Credit (Rp500)
-                      </span>
-                      <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
-                        💎 Saldo Premium: <b className="text-foreground">{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b>
-                      </span>
-                      <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground" aria-live="polite">
-                        ◷ {generating ? 1 : 0} running
-                      </span>
-                    </div>
-                    <div>
-                      <Label>Mode</Label>
-                      <Select
-                        value={nvModeUi}
-                        onChange={(e) => handleArkxvidsMode(e.target.value as ArkxvidsMode)}
-                        options={ARKXVIDS_MODES.map((m) => ({ value: m.mode, label: `${m.label} — ${m.desc}` }))}
-                      />
-                      <p className="mt-1.5 text-[11px] text-muted-foreground">
-                        {nvMeta.desc}. Lampiran diatur di langkah 2
-                        {nvMeta.attachMax > 0 ? ` (ATTACH ${refFiles.length}/${nvMeta.attachMax})` : ''}.
-                        Biaya tetap 0,5 Premium Credit berapa pun durasinya; gagal = saldo kembali otomatis.
-                      </p>
-                    </div>
-                    <div>
-                      <Label>Aspek Rasio</Label>
-                      <div className="flex flex-wrap gap-2" role="group" aria-label="Aspek rasio ARKXVids">
-                        {ARKXVIDS_RATIOS.map((r) => (
-                          <button
-                            key={r}
-                            type="button"
-                            aria-pressed={ratio === r}
-                            onClick={() => setRatio(r)}
-                            className={`min-h-[44px] rounded-xl border-2 px-3.5 py-2 text-sm font-semibold transition ${ratio === r ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
-                          >
-                            {r}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    {nvModeUi !== 'img' && (
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <Label>{nvModeUi === 'extend' ? 'Durasi tambahan' : 'Durasi'}</Label>
-                          <span className="rounded-full border border-primary/30 bg-background/60 px-2 py-0.5 text-[11px] font-semibold">
-                            {nvModeUi === 'extend' ? `+${nvDuration}s` : `${nvDuration}s`}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            aria-label="Kurangi durasi 1 detik"
-                            disabled={nvDuration <= ARKXVIDS_DURATION.min}
-                            onClick={() => { const d = Math.max(ARKXVIDS_DURATION.min, nvDuration - 1); setNvDuration(d); setQuality(String(d)) }}
-                            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card/40 text-lg font-bold transition hover:border-primary/40 disabled:opacity-40"
-                          >−</button>
-                          <input
-                            type="range"
-                            aria-label="Durasi video dalam detik"
-                            min={ARKXVIDS_DURATION.min}
-                            max={ARKXVIDS_DURATION.max}
-                            step={1}
-                            value={nvDuration}
-                            onChange={(e) => { const d = Number(e.target.value); setNvDuration(d); setQuality(String(d)) }}
-                            className="w-full accent-primary"
-                          />
-                          <button
-                            type="button"
-                            aria-label="Tambah durasi 1 detik"
-                            disabled={nvDuration >= ARKXVIDS_DURATION.max}
-                            onClick={() => { const d = Math.min(ARKXVIDS_DURATION.max, nvDuration + 1); setNvDuration(d); setQuality(String(d)) }}
-                            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card/40 text-lg font-bold transition hover:border-primary/40 disabled:opacity-40"
-                          >+</button>
-                        </div>
-                        <div className="flex justify-between text-[10px] text-muted-foreground">
-                          <span>{ARKXVIDS_DURATION.min} detik</span>
-                          <span>{ARKXVIDS_DURATION.max} detik</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
                 )}
                 {!isNbNexavids && (
                 <button type="button" onClick={() => setShowAdvanced((v) => !v)} aria-expanded={showAdvanced} className="mb-3 mt-4 flex min-h-[48px] w-full flex-wrap items-center gap-2 rounded-xl border border-border bg-background/40 px-3.5 py-2 text-left text-sm transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
@@ -5628,7 +5816,7 @@ export default function ImageToVideoPage() {
 
             <div className="mt-4">
               <div className="flex items-center justify-between gap-2">
-                <Label>{isNbNexavids && nvModeUi === 'img' ? 'Tulis prompt — deskripsi gambar yang kamu mau' : 'Tulis prompt — deskripsi video yang kamu mau'}</Label>
+                <Label>{isNbNexavids ? (nvModeUi === 'img' ? 'Deskripsi gambar yang kamu mau' : 'Deskripsi video yang kamu mau') : 'Tulis prompt — deskripsi video yang kamu mau'}</Label>
                 {isNbNexavids && (
                   <span className="text-[11px] tabular-nums text-muted-foreground" aria-live="polite">
                     {prompt.length.toLocaleString('id-ID')}/{ARKXVIDS_PROMPT_MAX.toLocaleString('id-ID')}
@@ -5647,11 +5835,94 @@ export default function ImageToVideoPage() {
               />
             </div>
 
+            {isNbNexavids && (
+              <div className="mt-5 space-y-4 rounded-2xl border border-amber-400/30 bg-amber-400/5 p-3.5">
+                <b className="text-sm">4 · Atur ukuran{nvModeUi !== 'img' ? ' & durasi' : ''}</b>
+                <div>
+                  <Label>Ukuran (aspek rasio)</Label>
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="Aspek rasio ARKXVids">
+                    {ARKXVIDS_RATIOS.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        aria-pressed={ratio === r}
+                        onClick={() => setRatio(r)}
+                        className={`min-h-[44px] rounded-xl border-2 px-3.5 py-2 text-sm font-semibold transition ${ratio === r ? 'border-amber-400 bg-amber-400/15 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-amber-400/50'}`}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-muted-foreground">
+                    9:16 = tegak (Reels/TikTok) · 16:9 = lebar (YouTube) · 1:1 = kotak.
+                  </p>
+                </div>
+                {nvModeUi !== 'img' && (
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <Label>{nvModeUi === 'extend' ? 'Durasi tambahan' : 'Durasi'}</Label>
+                      <span className="rounded-full border border-amber-400/40 bg-background/60 px-2 py-0.5 text-[11px] font-semibold">
+                        {nvModeUi === 'extend' ? `+${nvDuration}s` : `${nvDuration}s`}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        aria-label="Kurangi durasi 1 detik"
+                        disabled={nvDuration <= ARKXVIDS_DURATION.min}
+                        onClick={() => { const d = Math.max(ARKXVIDS_DURATION.min, nvDuration - 1); setNvDuration(d); setQuality(String(d)) }}
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card/40 text-lg font-bold transition hover:border-amber-400/50 disabled:opacity-40"
+                      >−</button>
+                      <input
+                        type="range"
+                        aria-label="Durasi video dalam detik"
+                        min={ARKXVIDS_DURATION.min}
+                        max={ARKXVIDS_DURATION.max}
+                        step={1}
+                        value={nvDuration}
+                        onChange={(e) => { const d = Number(e.target.value); setNvDuration(d); setQuality(String(d)) }}
+                        className="w-full accent-primary"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Tambah durasi 1 detik"
+                        disabled={nvDuration >= ARKXVIDS_DURATION.max}
+                        onClick={() => { const d = Math.min(ARKXVIDS_DURATION.max, nvDuration + 1); setNvDuration(d); setQuality(String(d)) }}
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card/40 text-lg font-bold transition hover:border-amber-400/50 disabled:opacity-40"
+                      >+</button>
+                    </div>
+                    <div className="flex justify-between text-[10px] text-muted-foreground">
+                      <span>{ARKXVIDS_DURATION.min} detik</span>
+                      <span>Biaya tetap 0,5 Premium Credit berapa pun durasinya</span>
+                      <span>{ARKXVIDS_DURATION.max} detik</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {currentModel && (
               <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-sm" aria-live="polite">
-                <span className="text-muted-foreground">Siap dibuat dengan</span>
-                <b>{PROVIDER_CONFIGS[provider].icon} {PROVIDER_CONFIGS[provider].name}</b>
-                <span className="text-muted-foreground">· {isNbNexavids ? `ARKXVids 2.0 Premium · ${nvMeta.label}` : currentModel.label.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\s]+/u, '')} · rasio {ratio}{isNbNexavids && nvModeUi !== 'img' ? ` · ${nvModeUi === 'extend' ? '+' : ''}${nvDuration} detik` : ''}</span>
+                {isNbNexavids ? (
+                  <span className="text-muted-foreground">
+                    Kamu memakai: <b className="text-foreground">◆ ARKXVids 2.0 Premium</b> · {nvMeta.labelId} ({nvMeta.label})
+                    {' '}· rasio {ratio}{nvModeUi !== 'img' ? ` · durasi ${nvModeUi === 'extend' ? '+' : ''}${nvDuration} detik` : ' · gambar'}
+                    {' '}· Biaya <b className="text-foreground">0,5 Premium Credit (Rp500)</b>
+                    {' '}· Saldo Premium kamu {nvSaldoPremium.toLocaleString('id-ID')} kredit, saldo Rupiah {formatRp(nvSaldoRupiah)}
+                    {!nvSaldoCukup && (
+                      <>
+                        {' '}· <b className="text-warning">saldo belum cukup</b>{' '}
+                        <a href="/topup/nexabot" className="font-semibold text-primary hover:underline">Top up Premium Credit / saldo →</a>
+                      </>
+                    )}
+                  </span>
+                ) : (
+                  <>
+                    <span className="text-muted-foreground">Siap dibuat dengan</span>
+                    <b>{PROVIDER_CONFIGS[provider].icon} {PROVIDER_CONFIGS[provider].name}</b>
+                    <span className="text-muted-foreground">· {currentModel.label.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\s]+/u, '')} · rasio {ratio}</span>
+                  </>
+                )}
               </div>
             )}
             <div className="flex items-center gap-3 mt-4 flex-wrap">
@@ -5679,7 +5950,12 @@ export default function ImageToVideoPage() {
                 {provider !== 'createpulse' && <BalanceBadge provider={provider} required={totalCredits} />}
               </div>
               {isNbNexavids && nvValidationError && !generating ? (
-                <span className="text-xs text-warning" role="status">⚠️ {nvValidationError}</span>
+                <span className="text-xs text-warning" role="status">⚠️ Belum bisa Generate: {nvValidationError}</span>
+              ) : isNbNexavids && !nvSaldoCukup && !generating ? (
+                <span className="text-xs text-warning" role="status">
+                  ⚠️ Saldo Premium Credit / Rupiah belum cukup untuk 0,5 Premium Credit (Rp500).{' '}
+                  <a href="/topup/nexabot" className="font-semibold text-primary hover:underline">Top up dulu →</a>
+                </span>
               ) : provider !== 'dirghi' && !prompt.trim() && !generating && (
                 <span className="text-xs text-warning">✏️ Tulis prompt dulu di kotak atas, baru tombol Buat Video bisa diklik.</span>
               )}
@@ -5777,7 +6053,7 @@ export default function ImageToVideoPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Model</span>
-                  <span className="font-medium">{isNbNexavids ? `ARKXVids 2.0 Premium · ${nvMeta.label}` : currentModel?.label || model}</span>
+                  <span className="font-medium">{isNbNexavids ? `◆ ARKXVids 2.0 Premium · ${nvMeta.labelId} (${nvMeta.label})` : currentModel?.label || model}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Rasio</span>

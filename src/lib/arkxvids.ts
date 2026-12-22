@@ -15,6 +15,8 @@ export interface ArkxvidsModeMeta {
   mode: ArkxvidsMode
   /** Nama mode seperti upstream (Inggris) — member mengenalinya dari sana. */
   label: string
+  /** Nama mode bahasa Indonesia sederhana — label utama kartu mode. */
+  labelId: string
   /** Penjelasan singkat bahasa Indonesia untuk member pemula. */
   desc: string
   /** Value katalog halaman generate video untuk mode ini. */
@@ -31,27 +33,27 @@ export interface ArkxvidsModeMeta {
 
 export const ARKXVIDS_MODES: ArkxvidsModeMeta[] = [
   {
-    mode: 't2v', label: 'Text to Video', desc: 'Buat video dari tulisan saja, tanpa unggah media',
+    mode: 't2v', label: 'Text to Video', labelId: 'Video dari Teks', desc: 'Buat video dari tulisan saja, tanpa unggah media',
     modelValue: 'nb:nvx_t2v', apiModel: 'nexavids_t2v',
     minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0, attachMax: 0,
   },
   {
-    mode: 'i2v', label: 'Image to Video', desc: 'Animasikan 1–20 gambar menjadi video',
+    mode: 'i2v', label: 'Image to Video', labelId: 'Gambar Jadi Video', desc: 'Animasikan 1–20 gambar menjadi video',
     modelValue: 'nb:nvx_i2v', apiModel: 'nexavids_i2v',
     minImages: 1, maxImages: 20, minVideos: 0, maxVideos: 0, attachMax: 20,
   },
   {
-    mode: 'r2v', label: 'Video Reference to Video', desc: 'Pakai s.d. 5 video + 20 gambar sebagai referensi (@Video1, @Image1)',
+    mode: 'r2v', label: 'Video Reference to Video', labelId: 'Video Referensi', desc: 'Pakai s.d. 5 video + 20 gambar sebagai referensi (@Video1, @Image1)',
     modelValue: 'nb:nvx_r2v', apiModel: 'nexavids_r2v',
     minImages: 0, maxImages: 20, minVideos: 1, maxVideos: 5, attachMax: 25,
   },
   {
-    mode: 'extend', label: 'Extend Video', desc: 'Lanjutkan 1 video yang sudah ada (+ s.d. 20 gambar)',
+    mode: 'extend', label: 'Extend Video', labelId: 'Lanjutkan Video', desc: 'Lanjutkan 1 video yang sudah ada (+ s.d. 20 gambar)',
     modelValue: 'nb:nvx_extend', apiModel: 'nexavids_extend',
     minImages: 0, maxImages: 20, minVideos: 1, maxVideos: 1, attachMax: 21,
   },
   {
-    mode: 'img', label: 'Generate Image', desc: 'Buat gambar dari prompt (0–20 gambar referensi)',
+    mode: 'img', label: 'Generate Image', labelId: 'Buat Gambar', desc: 'Buat gambar dari prompt (0–20 gambar referensi)',
     modelValue: 'nb:nvx_img', apiModel: 'nexavids_img',
     minImages: 0, maxImages: 20, minVideos: 0, maxVideos: 0, attachMax: 20,
   },
@@ -154,24 +156,24 @@ export function arkxvidsValidate(
   }
   if (images.length < meta.minImages) {
     return mode === 'i2v'
-      ? 'Mode Image to Video butuh minimal 1 gambar — tambahkan lewat tombol + di panel lampiran.'
-      : `Mode ${meta.label} butuh minimal ${meta.minImages} gambar.`
+      ? 'Mode Gambar Jadi Video butuh minimal 1 gambar — tambahkan lewat tombol + di panel lampiran.'
+      : `Mode ${meta.labelId} butuh minimal ${meta.minImages} gambar.`
   }
   if (images.length > meta.maxImages) {
     return meta.maxImages === 0
-      ? `Mode ${meta.label} tidak memakai gambar — hapus lampiran gambar atau ganti mode.`
+      ? `Mode ${meta.labelId} tidak memakai gambar — hapus lampiran gambar atau ganti mode.`
       : `Maksimal ${meta.maxImages} gambar (sekarang ${images.length}) — hapus kelebihannya.`
   }
   if (videos.length < meta.minVideos) {
     return mode === 'extend'
-      ? 'Mode Extend Video butuh 1 video sumber yang mau dilanjutkan — tambahkan lewat tombol + di panel lampiran.'
-      : 'Mode Video Reference butuh minimal 1 video referensi — tambahkan lewat tombol + di panel lampiran.'
+      ? 'Mode Lanjutkan Video butuh 1 video sumber yang mau dilanjutkan — tambahkan lewat tombol + di panel lampiran.'
+      : 'Mode Video Referensi butuh minimal 1 video referensi — tambahkan lewat tombol + di panel lampiran.'
   }
   if (videos.length > meta.maxVideos) {
     return meta.maxVideos === 0
-      ? `Mode ${meta.label} tidak memakai video — hapus lampiran video atau ganti mode.`
+      ? `Mode ${meta.labelId} tidak memakai video — hapus lampiran video atau ganti mode.`
       : mode === 'extend'
-        ? 'Mode Extend hanya menerima tepat 1 video sumber — hapus video kelebihannya.'
+        ? 'Mode Lanjutkan Video hanya menerima tepat 1 video sumber — hapus video kelebihannya.'
         : `Maksimal ${meta.maxVideos} video referensi (sekarang ${videos.length}) — hapus kelebihannya.`
   }
   for (const f of images) {
@@ -202,4 +204,30 @@ export function arkxvidsPayloadError(dataUris: string[]): string | null {
   const total = dataUris.reduce((sum, uri) => sum + uri.length, 0)
   if (total <= ARKXVIDS_MEDIA_LIMITS.totalDataUriMaxChars) return null
   return 'Total lampiran terlalu besar untuk dikirim sekaligus — kurangi jumlah/ukuran gambar atau video, lalu coba lagi. Saldo belum dipotong.'
+}
+
+/**
+ * Jalur halaman Image to Video: ARKXVids 2.0 adalah PAKET PREMIUM dengan
+ * bar sendiri, terpisah dari model biasa, supaya member pemula tidak bingung
+ * memilih dan tidak salah mengira biayanya termasuk Paket Unlimited.
+ * Default selalu jalur biasa; jalur premium hanya terbuka bila member
+ * mengetuk kartu Premium-nya, atau lewat deep-link sah
+ * (`?jalur=premium` / `?model=arkxvids`).
+ */
+export type ArkxvidsJalur = 'biasa' | 'premium'
+
+export function arkxvidsJalurAwal(search: string): ArkxvidsJalur {
+  try {
+    const q = new URLSearchParams(String(search || '').replace(/^\?/, ''))
+    const jalur = (q.get('jalur') || '').toLowerCase()
+    const model = (q.get('model') || '').toLowerCase()
+    if (jalur === 'premium' || jalur === 'arkxvids') return 'premium'
+    if (model === 'arkxvids' || model === 'arkxvids-2.0' || model === 'premium') return 'premium'
+  } catch { /* query rusak = jalur biasa */ }
+  return 'biasa'
+}
+
+/** Value katalog mode ARKXVids (`nb:nvx_*`) — tidak boleh tampil di picker jalur biasa. */
+export function arkxvidsIsModelValue(value: string | undefined | null): boolean {
+  return /^nb:nvx_(t2v|i2v|r2v|extend|img)$/.test(String(value || ''))
 }
