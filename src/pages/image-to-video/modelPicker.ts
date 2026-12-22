@@ -109,7 +109,11 @@ export function presentModel(model: PickerModel): ModelPresentation {
   const cleaned = cleanModelLabel(model.label)
   const parts = cleaned.split(' — ')
   let name: string
-  if (universeAiModeOf(model.value) || !MODE_PHRASE_PREFIX.test(parts[0] || '')) {
+  // Awalan mode bisa didahului emoji yang tidak ikut ter-strip regex emoji
+  // (mis. "⏩ Extend Video …") — buang simbol di depan sebelum dites supaya
+  // nama modelnya (bagian sesudah "—") yang tampil, bukan frasa modenya.
+  const firstPart = (parts[0] || '').replace(/^[^\p{L}\p{N}]+/u, '')
+  if (universeAiModeOf(model.value) || !MODE_PHRASE_PREFIX.test(firstPart)) {
     // ARKX Studio: "Nama Model — Mode" (nama model di depan).
     // Provider lain tanpa awalan mode: bagian depan adalah nama modelnya
     // (mis. "Kling 3 · S10 — 6/10s" → "Kling 3").

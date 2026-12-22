@@ -42,6 +42,13 @@ test('presentModel: nama bersih, kategori, badge, premium', () => {
   assert.ok(i2v.badges.includes('1-5 gambar'))
 })
 
+test('presentModel: kartu Extend ARKXVids menampilkan nama model, bukan frasa mode beremoji', () => {
+  const ext = presentModel({ value: 'nb:nvx_extend', label: '⏩ Extend Video (1 video) — ARKXVids 2.0 Premium (ARKX Nxbot)', cr: 0.5, apiModel: 'nexavids_extend' })
+  assert.equal(ext.name, 'ARKXVids 2.0 Premium')
+  assert.equal(ext.premium, true)
+  assert.equal(ext.family, 'ARKXVids')
+})
+
 test('presentModel: HappyWAN ARKX Nxbot terdeteksi Premium walau label tanpa kata Premium', () => {
   const hw = presentModel({ value: 'nb:hw_i2v', label: '🧩 Image to Video (1-2 img) — HappyWAN (ARKX Nxbot)', cr: 0.5, apiModel: 'happywan_i2v' })
   assert.equal(hw.premium, true)
