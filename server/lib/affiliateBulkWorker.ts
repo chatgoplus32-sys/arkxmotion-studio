@@ -91,6 +91,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaim } from '../../shared/affiliateOverclaim.js'
+import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
 /** Jeda antar poll status ARKX Nxbot (frontend memakai backoff 3-15 detik). */
@@ -858,6 +859,20 @@ export async function prosesSatuVarianBulk(
       gagalkanVarian(variant.id, userId, pesan)
       tambahLogBulkRun(runId, `Gagal: ${label} — ${pesan}`)
       return 'gagal'
+    }
+    // Outfit otomatis untuk bulk: varian yang outfit-nya masih kosong
+    // diisi preset bergilir (deterministik per id varian) dan disimpan,
+    // supaya tiap video dalam satu run berkostum/bernuansa berbeda
+    // tanpa user harus menekan "Variasikan outfit" dulu. Outfit yang
+    // sudah diisi manual/tombol variasikan TIDAK ditimpa.
+    if (!variant.outfit?.trim()) {
+      const preset = outfitUntukUrutan(variant.id)
+      db.prepare(
+        `UPDATE affiliate_auto_variant SET outfit = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND user_id = ? AND (outfit IS NULL OR trim(outfit) = '')`,
+      ).run(preset, variant.id, userId)
+      variant.outfit = preset
+      tambahLogBulkRun(runId, `Outfit otomatis: ${preset} — ${label}`)
     }
     const klaim = klaimVarianBulk(userId, variant.id)
     if (klaim.ok === false) {

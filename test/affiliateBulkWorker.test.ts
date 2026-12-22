@@ -259,6 +259,30 @@ test('hasil generate dibersihkan dari watermark sebelum disimpan sebagai done', 
   assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('Watermark dibersihkan (exact Gemini)')))
 })
 
+test('outfit otomatis bulk: varian kosong diisi preset bergilir, outfit manual tidak ditimpa', async () => {
+  const { userId, campaignId, ids } = seedCampaign(3)
+  // Varian tengah diisi manual — harus bertahan persis.
+  db.prepare('UPDATE affiliate_auto_variant SET outfit = ? WHERE id = ?').run('Outfit manual khusus', ids[1])
+  const run = buatBulkRun(userId, campaignId, 3)
+  const prompts: string[] = []
+  const { deps } = depsStub({
+    submit: async (payload: any) => {
+      prompts.push(String(payload?.prompt || ''))
+      return { ok: true, upstreamTaskId: `job-outfit-${prompts.length}`, accountId: 'acc-1', upstreamKind: 'job' }
+    },
+  })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.berhasil, 3)
+  for (let i = 0; i < 3; i++) {
+    const v = varianDb(ids[i])
+    assert.ok(v.outfit, `outfit varian ${ids[i]} harus terisi`)
+    assert.ok(prompts[i]?.includes(`OUTFIT & NUANCE: ${v.outfit}`), `prompt submit varian ${i} harus memakai outfit tersimpan`)
+  }
+  assert.equal(varianDb(ids[1]).outfit, 'Outfit manual khusus')
+  assert.notEqual(varianDb(ids[0]).outfit, varianDb(ids[2]).outfit, 'preset varian kosong harus bergilir berbeda')
+})
+
 test('pembersih watermark gagal: video asli tetap disimpan, varian tetap done', async () => {
   const { userId, campaignId, ids } = seedCampaign(1)
   const run = buatBulkRun(userId, campaignId, 1)
