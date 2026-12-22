@@ -734,7 +734,8 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
     adaProduk: true,
   })
   assert.ok(dgnKarakter.includes('lip-sync'), 'prompt dengan karakter wajib menyebut lip-sync')
-  assert.ok(dgnKarakter.includes('speaks the voiceover script above herself'), 'karakter diminta bicara sendiri')
+  assert.ok(dgnKarakter.includes('SAY EXACTLY THIS, word for word'), 'ucapan harus dikunci persis')
+  assert.ok(dgnKarakter.includes('"Lapar tapi mager keluar? Ambil Fukumi saja."'), 'script harus dikutip utuh')
   const tanpaKarakter = promptKonsistensiAffiliateServer({
     videoPrompt: 'Vertical 9:16 video. Product on table.',
     script: 'Narasi produk ini bagus.',
@@ -742,7 +743,8 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
     adaKarakter: false,
     adaProduk: true,
   })
-  assert.ok(tanpaKarakter.includes('voiceover narrates the script above word for word'), 'tanpa karakter: voiceover eksplisit')
+  assert.ok(tanpaKarakter.includes('voiceover speaks these lines'), 'tanpa karakter: voiceover eksplisit')
+  assert.ok(tanpaKarakter.includes('SAY EXACTLY THIS, word for word'), 'tanpa karakter: ucapan tetap dikunci persis')
 })
 
 test('reclaim hasil: varian terlanjur failed saat bersihkan -> done tanpa refund', async () => {

@@ -64,17 +64,20 @@ export function promptKonsistensiAffiliate(opts: {
   }
   baris.push(`Product: ${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`)
   if (opts.catatanKarakter) baris.push(`Character note: ${opts.catatanKarakter}`)
+  // Ucapan dikunci PERSIS di akhir prompt (paling diingat model): percobaan
+  // nyata 23 Des 2026 menunjukkan instruksi "speaks the script" yang halus
+  // diabaikan Omni Flash 1.2 — ia mengarang narasi sendiri dan bicara sampai
+  // detik terakhir. Dengan bentuk tegas ini (dan tanpa blok parafrase), model
+  // mengucapkan script+CTA kata per kata (diverifikasi lewat transkripsi).
   const narasiUcapan = [opts.script.trim(), (opts.cta || '').trim()].filter(Boolean).join(' ')
-  baris.push(`Voiceover script (spoken naturally, script then CTA): "${narasiUcapan}"`)
-  if (opts.adaKarakter) {
-    baris.push(
-      'SPEAKING: The character is on screen facing the camera for the whole video, holding/showing the product, and speaks the voiceover script above herself in Indonesian, word for word. Her mouth visibly articulates every word in natural lip-sync with the spoken lines. She does not turn her back to the camera; keep her face clearly visible while speaking. Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. No other dialogue.',
-    )
-  } else {
-    baris.push(
-      'SPEAKING: A clear Indonesian voiceover narrates the script above word for word, naturally paced to the video duration and FINISHED completely before the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. The voice is the only speech track.',
-    )
-  }
+  baris.push(`SAY EXACTLY THIS, word for word, and NOTHING else: "${narasiUcapan}"`)
+  baris.push(
+    'Rules: do not improvise, do not paraphrase, do not add or remove words, no other dialogue, no extra sentences. '
+    + (opts.adaKarakter
+      ? 'The character faces the camera the whole time, holding/showing the product, and her mouth visibly articulates every word in natural lip-sync with these lines. '
+      : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
+    + 'Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. Background music optional but must stay quiet under the voice.',
+  )
   return baris.filter(Boolean).join('\n')
 }
 
