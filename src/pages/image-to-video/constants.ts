@@ -187,14 +187,17 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     // (tanpa field ini upstream mengira ini omni_flash).
     { value: 'nb:lama_t2v', label: '✍️ Text to Video — Omni Lama 10s (ARKX Nxbot)', cr: 0.2, provider: 'nexabot', apiModel: 't2v', upstreamModel: 'omni_lama' },
     { value: 'nb:lama_sfv', label: '🖼️ Start Frame to Video — Omni Lama 10s (ARKX Nxbot)', cr: 0.2, provider: 'nexabot', apiModel: 'sfv', upstreamModel: 'omni_lama' },
-    // ARKXVids 2.0 Premium (/api/v1/nexavids): tarif member 0,5 Premium
-    // Credit per generate = Rp500 (shared/pricing.ts nexavids_*; docs upstream
-    // menulis 0,4, tapi billing member memotong 2 unit = 0,5), khusus
-    // API key, tidak termasuk paket Unlimited. Durasi 4–30 detik.
+    // ARKXVids 2.0 Premium (POST /api/v1/premium, model nexavids): tarif
+    // member 0,5 Premium Credit per generate = Rp500 (shared/pricing.ts
+    // nexavids_*), khusus API key, tidak termasuk paket Unlimited. Satu
+    // model dengan pemilih mode di panel (src/lib/arkxvids.ts) — entri per
+    // mode di sini adalah jangkar billing/kualitasnya, bukan 5 model
+    // terpisah di pemilih. Durasi video 4–30 detik.
     { value: 'nb:nvx_t2v', label: '✍️ Text to Video — ARKXVids 2.0 Premium (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'nexavids_t2v', upstreamModel: 'nexavids' },
     { value: 'nb:nvx_i2v', label: '🧩 Image to Video (1-20 img) — ARKXVids 2.0 Premium (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'nexavids_i2v', upstreamModel: 'nexavids' },
     { value: 'nb:nvx_r2v', label: '🎬 Reference Video to Video — ARKXVids 2.0 Premium (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'nexavids_r2v', upstreamModel: 'nexavids' },
     { value: 'nb:nvx_extend', label: '⏩ Extend Video (1 video) — ARKXVids 2.0 Premium (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'nexavids_extend', upstreamModel: 'nexavids' },
+    { value: 'nb:nvx_img', label: '🖼️ Generate Image — ARKXVids 2.0 Premium (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'nexavids_img', upstreamModel: 'nexavids' },
     // HappyWAN (/api/v1/happywan): Premium Credit 0,5 (10 dtk) / 0,75 (15 dtk);
     // member Rp500 / Rp1.500. Khusus API key, tidak termasuk paket Unlimited.
     { value: 'nb:hw_t2v', label: '✍️ Text to Video (10/15 dtk) — HappyWAN (ARKX Nxbot)', cr: 0.5, provider: 'nexabot', apiModel: 'happywan_t2v', upstreamModel: 'happywan' },
@@ -773,30 +776,26 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
       { value: '10-720', label: '10 detik · 720p — model omni_lama', mult: 1, duration: 10, cr: 0.2, resolution: '720' },
       { value: '10-1080', label: '10 detik · 1080p — model omni_lama', mult: 1, duration: 10, cr: 0.2, resolution: '1080' },
     ],
-    // ARKXVids 2.0: durasi 4–30 detik (default 10), tanpa parameter
-    // resolusi — opsi hanya pilihan durasi. r2v/extend memakai duration_sec
-    // yang sama (extend = tambahan di atas video sumber).
-    'nb:nvx_t2v': [
-      { value: '10', label: '10 detik — ARKXVids 2.0', mult: 1, duration: 10, cr: 0.5, resolution: '720' },
-      { value: '15', label: '15 detik — ARKXVids 2.0', mult: 1, duration: 15, cr: 0.5, resolution: '720' },
-      { value: '30', label: '30 detik — ARKXVids 2.0', mult: 1, duration: 30, cr: 0.5, resolution: '720' },
-      { value: '5', label: '5 detik — ARKXVids 2.0', mult: 1, duration: 5, cr: 0.5, resolution: '720' },
-    ],
-    'nb:nvx_i2v': [
-      { value: '10', label: '10 detik — ARKXVids 2.0', mult: 1, duration: 10, cr: 0.5, resolution: '720' },
-      { value: '15', label: '15 detik — ARKXVids 2.0', mult: 1, duration: 15, cr: 0.5, resolution: '720' },
-      { value: '30', label: '30 detik — ARKXVids 2.0', mult: 1, duration: 30, cr: 0.5, resolution: '720' },
-      { value: '5', label: '5 detik — ARKXVids 2.0', mult: 1, duration: 5, cr: 0.5, resolution: '720' },
-    ],
-    'nb:nvx_r2v': [
-      { value: '10', label: '10 detik hasil — ARKXVids 2.0', mult: 1, duration: 10, cr: 0.5, resolution: '720' },
-      { value: '15', label: '15 detik hasil — ARKXVids 2.0', mult: 1, duration: 15, cr: 0.5, resolution: '720' },
-      { value: '30', label: '30 detik hasil — ARKXVids 2.0', mult: 1, duration: 30, cr: 0.5, resolution: '720' },
-    ],
-    'nb:nvx_extend': [
-      { value: '10', label: '+10 detik sambungan — ARKXVids 2.0', mult: 1, duration: 10, cr: 0.5, resolution: '1080' },
-      { value: '15', label: '+15 detik sambungan — ARKXVids 2.0', mult: 1, duration: 15, cr: 0.5, resolution: '1080' },
-      { value: '30', label: '+30 detik sambungan — ARKXVids 2.0', mult: 1, duration: 30, cr: 0.5, resolution: '1080' },
+    // ARKXVids 2.0: durasi 4–30 detik step 1 (default 10) lewat slider di
+    // panel, tanpa parameter resolusi. Opsi di sini cermin slider itu
+    // (value = detik) supaya biaya/durasi yang terbaca halaman selalu sama
+    // dengan yang dikirim; biaya flat 0,5 berapa pun durasinya.
+    ...Object.fromEntries(
+      (['nb:nvx_t2v', 'nb:nvx_i2v', 'nb:nvx_r2v', 'nb:nvx_extend'] as const).map((value) => [
+        value,
+        [10, ...Array.from({ length: 27 }, (_, i) => 4 + i).filter((d) => d !== 10)].map((duration) => ({
+          value: String(duration),
+          label: value === 'nb:nvx_extend'
+            ? `+${duration} detik sambungan — ARKXVids 2.0`
+            : `${duration} detik — ARKXVids 2.0`,
+          mult: 1,
+          duration,
+          cr: 0.5,
+        })),
+      ]),
+    ),
+    'nb:nvx_img': [
+      { value: 'img', label: 'Gambar — ARKXVids 2.0', mult: 1, duration: 0, cr: 0.5 },
     ],
     // HappyWAN: 10 dtk = 0,5 Premium Credit (Rp500) · 15 dtk = 0,75 upstream, tarif member Rp1.500.
     // Resolusi tetap 480p dari upstream, jadi opsinya hanya durasi.
@@ -983,6 +982,12 @@ export const MODEL_RATIO_RESTRICTIONS: Record<string, string[]> = {
   seedance26flash_t2v: ['16:9', '9:16', '1:1', '4:3'],
   seedance26flash_i2v: ['16:9', '9:16', '1:1', '4:3'],
   seedance26flash_r2v: ['16:9', '9:16', '1:1', '4:3'],
+  // ARKXVids 2.0: 8 rasio Premium Generator, urutan chip upstream.
+  nexavids_t2v: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:3', '3:2'],
+  nexavids_i2v: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:3', '3:2'],
+  nexavids_r2v: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:3', '3:2'],
+  nexavids_extend: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:3', '3:2'],
+  nexavids_img: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:3', '3:2'],
   // ARKX PSbot: video hanya menerima 9:16 / 16:9 / 1:1 (4:3 akan di-snap upstream).
   ...Object.fromEntries([
     'grok_imagine_2_15s', 'grok_imagine_2_30s', 'grok_imagine_15_video_720p',

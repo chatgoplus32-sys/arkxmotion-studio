@@ -27,6 +27,7 @@ import { normalizeImage } from '@/lib/roboneo'
 import { addBgLog, getLogs, addResult, removeResult, persistResultToR2, clearLogs as clearBgLogs, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
 import { startBackgroundPolling } from '@/lib/backgroundPolling'
 import { loadVideoBlob } from '@/lib/videoStorage'
+import { ARKXVIDS_MEDIA_LIMITS, ARKXVIDS_PROMPT_MAX, ARKXVIDS_RATIOS, arkxvidsPayloadError } from '@/lib/arkxvids'
 
 type EditProvider = 'riverside' | 'nexabot' | 'runninghub' | 'seavi' | 'freebeat' | 'kie' | 'universeai' | 'muller'
 
@@ -109,7 +110,7 @@ const NEXABOT_IMAGE_MODELS: ImageModelOption[] = [
   { value: 'nb:mai_image_2_5_pro', label: 'MAI Image 2.5 Pro (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'mai_image_25_pro' },
   // Jalur lama mode `img` tetap ada supaya tidak menghilangkan pilihan pengguna.
   { value: 'nb:img', label: '✨ GPT Image (ARKX Nxbot)', cr: 0.1, apiModel: 'img' },
-  // ARKXVids 2.0 mode img (/api/v1/nexavids): tarif member 0,5 Premium
+  // ARKXVids 2.0 mode img (POST /api/v1/premium): tarif member 0,5 Premium
   // Credit/gambar = Rp500 (shared/pricing.ts nexavids_img), khusus API key.
   { value: 'nb:nexavids_img', label: 'ARKXVids 2.0 Image — Premium (ARKX Nxbot)', cr: 0.5, apiModel: 'nexavids_img', upstreamModel: 'nexavids_2_0' },
 ]
@@ -284,6 +285,10 @@ export default function EditImagePage() {
   // parameter yang dikirim: nano_banana_* (aspect/resolution) vs gpt/mai (image_size).
   const isGpt25 = provider === 'nexabot' && model !== 'nb:img'
   const nbUpstream = currentModel?.upstreamModel || ''
+  // ARKXVids 2.0 mode Generate Image: referensi s.d. 20 (model gambar lain
+  // tetap 10), 8 rasio Premium Generator, prompt maks 12.000.
+  const isArkxvidsImg = provider === 'nexabot' && nbUpstream === 'nexavids_2_0'
+  const refMax = isArkxvidsImg ? 20 : 10
   const nbIsNano = isGpt25 && NB_NANO_MODELS.includes(nbUpstream)
   const nbHasResolution = nbIsNano && (nbUpstream === 'nano_banana_2' || nbUpstream === 'nano_banana_pro')
   const nbAspectOptions = NB_NANO_NANO2.includes(nbUpstream) ? NB_ASPECTS_NANO2 : nbUpstream === 'nano_banana_pro_2_1' ? NB_ASPECTS_PRO21 : NB_ASPECTS_STANDARD
@@ -444,7 +449,7 @@ export default function EditImagePage() {
 
   const addRefFiles = (files: FileList | null) => {
     if (!files?.length) return
-    const incoming = Array.from(files).slice(0, Math.max(0, 10 - refFiles.length))
+    const incoming = Array.from(files).slice(0, Math.max(0, refMax - refFiles.length))
     if (!incoming.length) return
     setRefFiles((prev) => [...prev, ...incoming])
     setRefUrls((prev) => [...prev, ...incoming.map((f) => URL.createObjectURL(f))])
@@ -498,6 +503,14 @@ export default function EditImagePage() {
   }
 
   const handleGenerate = async () => {
+    if (isArkxvidsImg && prompt.trim().length > ARKXVIDS_PROMPT_MAX) {
+      addToast(`Prompt ${prompt.trim().length.toLocaleString('id-ID')} karakter — maksimal 12.000 karakter untuk ARKXVids 2.0.`, 'error')
+      return
+    }
+    if (isArkxvidsImg && refFiles.length > 20) {
+      addToast(`ARKXVids 2.0 menerima maks 20 gambar referensi (sekarang ${refFiles.length}).`, 'error')
+      return
+    }
     if (!prompt.trim() && !(isMuller && !mullerPromptRequired)) {
       addToast('Prompt harus diisi', 'error')
       return
@@ -836,8 +849,8 @@ export default function EditImagePage() {
       // (API key + Premium Credit). Referensi dikompresi jadi data URI.
       const { submitNexabotNexavids, pollNexabotJob, saveNexabotResult } = lib
       const references: string[] = []
-      for (const f of refFiles) {
-        const small = await lib.compressForApi(f, 1024, 0.72)
+      for (const f of refFiles.slice(0, 20)) {
+        const small = await lib.compressForApi(f, ARKXVIDS_MEDIA_LIMITS.imageMaxPx, ARKXVIDS_MEDIA_LIMITS.imageQuality)
         references.push(await new Promise<string>((resolve, reject) => {
           const r = new FileReader()
           r.onload = () => resolve(String(r.result))
@@ -845,10 +858,9 @@ export default function EditImagePage() {
           r.readAsDataURL(small)
         }))
       }
-      const nvAspect = ({
-        landscape_16_9: '16:9', square: '1:1', square_hd: '1:1',
-        portrait_4_3: '3:4', landscape_4_3: '4:3', portrait_16_9: '9:16', auto: '1:1',
-      } as Record<string, string>)[nbImageSize] || '1:1'
+      const payloadErr = arkxvidsPayloadError(references)
+      if (payloadErr) throw new Error(payloadErr)
+      const nvAspect = (ARKXVIDS_RATIOS as readonly string[]).includes(nbAspect) ? nbAspect : '1:1'
       addLog(`[1/3] Submit ARKXVids 2.0 Image (${references.length} referensi, ${nvAspect})...`, 'info')
       const submitted = await submitNexabotNexavids({
         mode: 'img',
@@ -868,7 +880,7 @@ export default function EditImagePage() {
       const saved = await saveNexabotResult(submitted.jobId, auth, `nexavids-${submitted.jobId}.png`, `/nexavids/save/${submitted.jobId}`)
       if (!saved.ok || !saved.url) throw new Error(saved.error || 'Simpan hasil ARKXVids gagal')
       finalUrl = saved.url
-      creditCost = submitted.creditCost ?? 0.4
+      creditCost = submitted.creditCost ?? 0.5
       creditBalance = submitted.creditBalance
       addLog(`   ✓ Selesai (ARKXVids 2.0)`, 'success')
     } else if (refFiles.length) {
@@ -1786,7 +1798,28 @@ export default function EditImagePage() {
                   </>
                 )}
 
-                {isGpt25 && !nbIsNano && (
+                {isArkxvidsImg && (
+                  <div className="space-y-2">
+                    <Label>Aspek Rasio</Label>
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Aspek rasio ARKXVids">
+                      {ARKXVIDS_RATIOS.map((v) => (
+                        <button
+                          key={v}
+                          type="button"
+                          disabled={generating}
+                          aria-pressed={nbAspect === v}
+                          onClick={() => setNbAspect(v)}
+                          className={`px-4 py-2 rounded-xl text-sm font-semibold border transition-all ${nbAspect === v ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:bg-accent/40'}`}
+                        >
+                          {v}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">ARKXVids 2.0 Generate Image — 0,5 Premium Credit (Rp500) per gambar, referensi s.d. 20 gambar.</p>
+                  </div>
+                )}
+
+                {isGpt25 && !nbIsNano && !isArkxvidsImg && (
                   <div className="space-y-2">
                     <Label>Ukuran gambar</Label>
                     <div className="flex flex-wrap gap-2">
@@ -1858,13 +1891,23 @@ export default function EditImagePage() {
                   </>
                 )}
 
-                <Label>Prompt</Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label>Prompt</Label>
+                  {isArkxvidsImg && (
+                    <span className="text-[11px] tabular-nums text-muted-foreground" aria-live="polite">
+                      {prompt.length.toLocaleString('id-ID')}/{ARKXVIDS_PROMPT_MAX.toLocaleString('id-ID')}
+                    </span>
+                  )}
+                </div>
                 <Textarea
                   rows={4}
                   value={prompt}
+                  maxLength={isArkxvidsImg ? ARKXVIDS_PROMPT_MAX : undefined}
                   onChange={(e) => setPrompt(e.target.value)}
                   disabled={generating}
-                  placeholder={provider === 'nexabot'
+                  placeholder={isArkxvidsImg
+                    ? 'Deskripsikan gambar yang diinginkan… sebut referensi sebagai @Image1, @Image2, dst.'
+                    : provider === 'nexabot'
                     ? 'Deskripsikan gambar yang diinginkan — mis. "kucing berdiri di atas bulan", "potret wanita di taman bunga"...'
                     : 'Deskripsikan edit yang diinginkan — mis. "ubah latar jadi studio neon", "buat versi kartun", "tambah cahaya dramatis"...'
                   }
@@ -1958,7 +2001,7 @@ export default function EditImagePage() {
           <div className="lg:col-span-2 space-y-5">
             <Section
               title={isGpt25 || provider === 'universeai' || provider === 'muller' ? '🖼️ Gambar Referensi (Opsional)' : provider === 'nexabot' || isFreebeat ? '🖼️ Gambar (Opsional)' : '🖼️ Gambar Input'}
-              sub={isGpt25 ? 'Kosongkan untuk text-to-image; upload hingga 10 gambar untuk edit dengan model yang dipilih'  : provider === 'universeai' ? 'Opsional — kosongkan untuk text-to-image, upload untuk edit dari referensi' : provider === 'muller' ? 'Sesuai model Muller: kosongkan untuk text-to-image, upload untuk edit/upscale/face swap' : provider === 'nexabot' ? 'Hingga 10 gambar — model premium ARKX Nxbot menerima referensi langsung' : isFreebeat ? 'Upload 1 gambar untuk mode edit — kosongkan untuk Text to Image' : 'Upload 1 gambar untuk diedit'}
+              sub={isArkxvidsImg ? 'Kosongkan untuk buat gambar dari prompt; upload hingga 20 gambar referensi (@Image1, @Image2, dst.)' : isGpt25 ? 'Kosongkan untuk text-to-image; upload hingga 10 gambar untuk edit dengan model yang dipilih'  : provider === 'universeai' ? 'Opsional — kosongkan untuk text-to-image, upload untuk edit dari referensi' : provider === 'muller' ? 'Sesuai model Muller: kosongkan untuk text-to-image, upload untuk edit/upscale/face swap' : provider === 'nexabot' ? 'Hingga 10 gambar — model premium ARKX Nxbot menerima referensi langsung' : isFreebeat ? 'Upload 1 gambar untuk mode edit — kosongkan untuk Text to Image' : 'Upload 1 gambar untuk diedit'}
               right={
                 <button
                   onClick={() => (isGpt25 ? refPickerRef.current : filePickerRef.current)?.click()}
@@ -1991,7 +2034,7 @@ export default function EditImagePage() {
                       className="w-full p-10 text-sm text-muted-foreground border border-dashed border-border rounded-xl hover:bg-accent/30 transition-all"
                     >
                       <ImagePlus className="h-8 w-8 mx-auto mb-2 opacity-60" />
-                      Belum ada gambar referensi — tap untuk pilih (0/10)
+                      Belum ada gambar referensi — tap untuk pilih (0/{refMax})
                     </button>
                   ) : (
                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
@@ -2010,7 +2053,7 @@ export default function EditImagePage() {
                           )}
                         </div>
                       ))}
-                      {refUrls.length < 10 && (
+                      {refUrls.length < refMax && (
                         <button
                           onClick={() => refPickerRef.current?.click()}
                           disabled={generating}
@@ -2022,7 +2065,7 @@ export default function EditImagePage() {
                       )}
                     </div>
                   )}
-                  <div className="text-xs text-muted-foreground">Referensi <b>{refUrls.length}/10</b> — ada gambar = mode edit model terpilih; kosong = text-to-image</div>
+                  <div className="text-xs text-muted-foreground">Referensi <b>{refUrls.length}/{refMax}</b> — ada gambar = mode edit model terpilih; kosong = text-to-image</div>
                 </div>
               ) : !imgUrl ? (
                 <button

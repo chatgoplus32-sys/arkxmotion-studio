@@ -69,6 +69,12 @@ import { runNexabotJobWithSessionFallback } from './image-to-video/nexabotSessio
 import { runWithNexabotThrottleRetry, NexabotResultError, ensureNexabotResultCleaned } from '@/lib/nexabot'
 import { friendlyFetchErrorMessage } from '@/lib/nexabotRetry'
 import { nbMaxImages, nbValidateMedia } from '@/lib/nexabotMediaRules'
+import {
+  ARKXVIDS_DURATION, ARKXVIDS_MEDIA_LIMITS, ARKXVIDS_MODES, ARKXVIDS_PROMPT_MAX,
+  ARKXVIDS_PROMPT_PLACEHOLDER, ARKXVIDS_RATIOS, arkxvidsFileKind, arkxvidsModeMeta,
+  arkxvidsModeOfApiModel, arkxvidsPayloadError, arkxvidsValidate, arkxvidsVideoTargetMb,
+  type ArkxvidsMode,
+} from '@/lib/arkxvids'
 import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadiness'
 
 // Voice default untuk mode Voice Over ARKX Nxbot — salah satu nama dari daftar
@@ -217,6 +223,10 @@ export default function ImageToVideoPage() {
   const [model, setModel] = useState('')
   const [ratio, setRatio] = useState('9:16')
   const [quality, setQuality] = useState('std')
+  // ARKXVids 2.0: durasi slider 4–30 detik (default 10), bertahan antar mode
+  // video dan hilang di mode Generate Image — seperti Premium Generator.
+  const [nvDuration, setNvDuration] = useState<number>(ARKXVIDS_DURATION.default)
+  const nvAttachRef = useRef<HTMLInputElement>(null)
   // ARKX PSbot: mode aktif (t2v/i2v/sfv/f2f/r2v) untuk model yang mendukung >1 mode.
   const [posbotMode, setPosbotMode] = useState('')
   const [dirghiMode, setDirghiMode] = useState('')
@@ -652,6 +662,16 @@ export default function ImageToVideoPage() {
   // NexaVids 2.0 Premium: apiModel nexavids_<mode> — mode efektifnya
   // t2v/i2v/r2v/extend yang sama dengan jalur Omni di halaman ini.
   const isNbNexavids = isNb && nbApiModel.startsWith('nexavids_')
+  // ARKXVids 2.0: satu model, mode aktif dari apiModel katalog (nexavids_*).
+  const nvModeUi: ArkxvidsMode = arkxvidsModeOfApiModel(nbApiModel) || 't2v'
+  const nvMeta = arkxvidsModeMeta(nvModeUi)
+  const nvImageFiles = refFiles.filter((f) => f.type.startsWith('image/'))
+  const nvVideoFiles = refFiles.filter((f) => f.type.startsWith('video/'))
+  // Alasan generate belum bisa jalan (prompt/media) — tampil di dekat tombol
+  // Generate dan memblokir klik, jauh sebelum saldo dipotong.
+  const nvValidationError = isNbNexavids
+    ? arkxvidsValidate(nvModeUi, prompt, nvImageFiles, nvVideoFiles)
+    : null
   // Apakah generate mode ini sedang bebas potongan saldo? Unlimited reguler
   // membebaskan semua mode; Premium Booster membebaskan Omni Flash 1.2
   // (t2v/sfv/i2v/r2v/extend), Omni Lama 10s, dan GPT Image.
@@ -710,7 +730,7 @@ export default function ImageToVideoPage() {
   // (mis. 0,2 cr Omni Lama): itu biaya akun server, bukan tagihan member. Tanpa
   // ini user membaca "Est. Cost 0.2 cr" padahal saldo rupiahnya tidak tersentuh.
   const nbCostLabel = provider === 'nexabot'
-    ? (nbFreeForCurrentMode ? 'Rp 0 · gratis' : `${displayCredits} cr`)
+    ? (isNbNexavids ? '0,5 Premium Credit (Rp500)' : nbFreeForCurrentMode ? 'Rp 0 · gratis' : `${displayCredits} cr`)
     : null
 
   const providerKeyCount = keys[provider]?.length || 0
@@ -1075,6 +1095,66 @@ export default function ImageToVideoPage() {
       setRefFiles((prev) => [...prev.slice(0, pos), file, ...prev.slice(pos)])
       setRefUrls((prev) => [...prev.slice(0, pos), url, ...prev.slice(pos)])
     }
+  }
+
+  // ── ARKXVids 2.0: satu kartu model, mode dipilih di panel ──────────────
+  // Pemilih model menampilkan SATU kartu ARKXVids (bukan 5 entri mode);
+  // memilihnya saat mode lain aktif mempertahankan mode yang sedang dipakai.
+  const handleSelectModel = (value: string) => {
+    if (value.startsWith('nb:nvx_')) {
+      if (isNbNexavids) return
+      setModel('nb:nvx_t2v')
+      setRatio('16:9')
+      setQuality(String(nvDuration))
+      return
+    }
+    setModel(value)
+  }
+
+  const handleArkxvidsMode = (mode: ArkxvidsMode) => {
+    const meta = arkxvidsModeMeta(mode)
+    const sebelumnya = nvModeUi
+    setModel(meta.modelValue)
+    // Rasio otomatis seperti upstream: masuk Generate Image → 1:1, kembali
+    // ke mode video → 16:9. Antar mode video rasio pilihan member bertahan.
+    if (mode === 'img') setRatio('1:1')
+    else if (sebelumnya === 'img') setRatio('16:9')
+    if (mode !== 'img') setQuality(String(nvDuration))
+    // Pangkas lampiran yang tidak diterima mode baru (urutan [gambar, video]
+    // dipertahankan) supaya tidak ada media terlarang yang ikut terkirim.
+    const imgs = refFiles.filter((f) => f.type.startsWith('image/')).slice(0, meta.maxImages)
+    const vids = refFiles.filter((f) => f.type.startsWith('video/')).slice(0, meta.maxVideos)
+    const kept = [...imgs, ...vids]
+    if (kept.length !== refFiles.length) {
+      setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+      setRefFiles(kept)
+      addToast(`Lampiran disesuaikan dengan mode ${meta.label} (${kept.length} file dipertahankan)`, 'info')
+    }
+  }
+
+  // Satu pool lampiran tombol "+": gambar + video campur, dibatasi per jenis
+  // sesuai mode. Kelebihan/jenis salah ditolak dengan alasan, bukan dibuang diam-diam.
+  const handleArkxvidsAttach = (files: FileList | null) => {
+    if (!files?.length) return
+    const imgs = [...nvImageFiles]
+    const vids = [...nvVideoFiles]
+    let ditolak = ''
+    for (const f of Array.from(files)) {
+      const kind = arkxvidsFileKind(f)
+      if (kind === 'image' && imgs.length < nvMeta.maxImages) imgs.push(f)
+      else if (kind === 'video' && vids.length < nvMeta.maxVideos) vids.push(f)
+      else if (!ditolak) {
+        ditolak = kind === 'image'
+          ? `Mode ${nvMeta.label} menerima maks ${nvMeta.maxImages} gambar.`
+          : kind === 'video'
+            ? `Mode ${nvMeta.label} menerima maks ${nvMeta.maxVideos} video.`
+            : `File "${f.name}" tidak didukung — pakai gambar (JPG/PNG/WEBP) atau video (MP4/MOV/WEBM).`
+      }
+    }
+    if (ditolak) addToast(ditolak, 'error')
+    const kept = [...imgs, ...vids]
+    setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+    setRefFiles(kept)
   }
 
   const handleAudioRefChange = (files: FileList | null) => {
@@ -1498,6 +1578,9 @@ export default function ImageToVideoPage() {
       : 'RunningHub H3 I2V membutuhkan gambar input'
     if (provider === 'nexabot') {
       const nbMode = currentModel?.apiModel
+      // ARKXVids 2.0: validasi penuh (prompt 12.000, media per mode, ukuran
+      // file) dari pool lampirannya sendiri — sebelum saldo dipotong.
+      if (isNbNexavids) return nvValidationError
       const nbImages = [imgFile, startFrameFile, ...refFiles].filter((f): f is File => !!f && f.type.startsWith('image/'))
       const nbVideo = refFiles.find((f) => f.type.startsWith('video/'))
       const nbMediaErr = nbValidateMedia(nbMode, nbImages.length, nbVideo ? 1 : 0)
@@ -1621,9 +1704,11 @@ export default function ImageToVideoPage() {
     addLog(`   Provider: ${PROVIDER_CONFIGS[provider].name}`, 'debug', provider)
     addLog(`   Model: ${currentModel?.label || model}`, 'debug', provider)
     const resolusiLog = String(currentQuality?.resolution || '720')
-    addLog(provider === 'nexabot'
-      ? `   Rasio: ${ratio} | Resolusi: ${resolusiLog.endsWith('p') ? resolusiLog : `${resolusiLog}p`}`
-      : `   Rasio: ${ratio} | Durasi: ${currentQuality?.duration || 5}s`, 'debug', provider)
+    addLog(isNbNexavids
+      ? `   Rasio: ${ratio} | Mode: ${nvMeta.label}${nvModeUi === 'img' ? '' : ` | Durasi: ${nvDuration}s`} | Biaya: 0,5 Premium Credit (Rp500)`
+      : provider === 'nexabot'
+        ? `   Rasio: ${ratio} | Resolusi: ${resolusiLog.endsWith('p') ? resolusiLog : `${resolusiLog}p`}`
+        : `   Rasio: ${ratio} | Durasi: ${currentQuality?.duration || 5}s`, 'debug', provider)
     addLog(`   Prompt: "${prompt.trim().slice(0, 80)}${prompt.trim().length > 80 ? '...' : ''}"`, 'debug', provider)
 
     const currentUser = useAuthStore.getState().user
@@ -3139,6 +3224,41 @@ export default function ImageToVideoPage() {
         // Jalur kredensial selalu server bila relay siap (session pool
         // operator — lihat nexabotPreferServerKey); `gratisKarenaPaket` di
         // sini hanya untuk pesan log billing.
+        // ARKXVids 2.0: media dikompresi, di-encode, dan dijaga total
+        // payload-nya SEBELUM saldo dipotong — kegagalan media (terlalu
+        // besar/format salah) tidak boleh terjadi setelah member membayar.
+        // Hasil encode dipakai ulang oleh runNexabotJob di bawah.
+        let nvMediaSiap: { images: string[]; referenceVideos: string[]; previousVideo: string } | null = null
+        if (isNbNexavids) {
+          const { compressForApi } = await import('@/lib/nexabot')
+          const { fileToBase64 } = await import('@/lib/oneover')
+          const images: string[] = []
+          for (const f of nvImageFiles) {
+            images.push(await fileToBase64(await compressForApi(
+              f, ARKXVIDS_MEDIA_LIMITS.imageMaxPx, ARKXVIDS_MEDIA_LIMITS.imageQuality,
+            )))
+          }
+          const targetMb = arkxvidsVideoTargetMb(nvVideoFiles.length)
+          const videos: string[] = []
+          for (const vf of nvVideoFiles) {
+            addLog(`[1/3] 🎬 Menyiapkan video (${(vf.size / 1024 / 1024).toFixed(1)}MB → maks ±${targetMb}MB)...`, 'info', 'nexabot')
+            const cv = await compressVideo(vf, targetMb, (msg, pct) => {
+              setStatus((st) => ({ ...st, text: msg, pct: Math.min(pct || 0, 10) }))
+            })
+            if (cv.size > targetMb * 1024 * 1024) {
+              throw new Error(`Video "${vf.name}" masih terlalu besar setelah kompresi (${(cv.size / 1024 / 1024).toFixed(1)}MB, maks ±${targetMb}MB untuk mode ini). Potong durasinya lalu coba lagi — saldo belum dipotong.`)
+            }
+            videos.push(await fileToBase64(cv))
+          }
+          const payloadErr = arkxvidsPayloadError([...images, ...videos])
+          if (payloadErr) throw new Error(payloadErr)
+          nvMediaSiap = {
+            images,
+            referenceVideos: nvModeUi === 'r2v' ? videos : [],
+            previousVideo: nvModeUi === 'extend' ? (videos[0] || '') : '',
+          }
+        }
+
         let gratisKarenaPaket = false
         if (authToken && currentUser?.role !== 'admin') {
           // Model premium bertarif per durasi (HappyWAN 10/15 dtk) ditagih
@@ -3233,9 +3353,11 @@ export default function ImageToVideoPage() {
             // quality-nya duration 0 — jangan diisi 15 seolah durasi tetap.
             const nbDuration = isPremiumWebModel && premiumWebMode === 'motion'
               ? undefined
-              : apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v' || isNexavidsModel || isHappywanModel || isPremiumWebModel
-                ? (Number(currentQuality?.duration) > 0 ? Number(currentQuality.duration) : isNexavidsModel || isHappywanModel ? 10 : 15)
-                : undefined
+              : isNexavidsModel
+                ? (nvMode === 'img' ? undefined : nvDuration)
+                : apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v' || isHappywanModel || isPremiumWebModel
+                  ? (Number(currentQuality?.duration) > 0 ? Number(currentQuality.duration) : isHappywanModel ? 10 : 15)
+                  : undefined
 
             // Media input (base64 data URI) sesuai aturan tiap mode:
             //  • sfv: 1 gambar start frame · i2v: 1-3 gambar ingredient
@@ -3282,7 +3404,11 @@ export default function ImageToVideoPage() {
             const nexImages: string[] = []
             const nexRefVideos: string[] = []
             let nexPrevVideo = ''
-            if (isNexavidsModel || isHappywanModel || isPremiumWebModel) {
+            if (isNexavidsModel && nvMediaSiap) {
+              nexImages.push(...nvMediaSiap.images)
+              nexRefVideos.push(...nvMediaSiap.referenceVideos)
+              nexPrevVideo = nvMediaSiap.previousVideo
+            } else if (isHappywanModel || isPremiumWebModel) {
               const { compressForApi } = await import('@/lib/nexabot')
               const hwAspect = ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'].includes(ratio) ? ratio : undefined
               for (const f of imageFiles.slice(0, nbMaxImages(apiModel))) {
@@ -3537,7 +3663,7 @@ export default function ImageToVideoPage() {
                 addLog(`✅ Task created ✓ id=${jobId.slice(0, 20)}...`, 'success', 'nexabot')
                 setStatus((s) => ({ ...s, text: 'Memproses di ARKX Nxbot...', pct: 30 }))
 
-                const hasilName = `nexabot-${jobId}.mp4`
+                const hasilName = isNexavidsModel && nvMode === 'img' ? `nexabot-${jobId}.jpg` : `nexabot-${jobId}.mp4`
                 await pollNexabotJob(jobId, auth, (msg) => {
                   addLog(msg, 'debug', 'nexabot')
                   setStatus((s) => ({ ...s, text: msg, pct: Math.min((s.pct || 0) + 5, 85) }))
@@ -3574,6 +3700,12 @@ export default function ImageToVideoPage() {
                 if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'ARKX Nxbot download gagal')
 
                 let finalUrl = dl.url
+                if (isNexavidsModel && nvMode === 'img') {
+                  // Hasil gambar: tidak ada watermark video yang dibersihkan.
+                  setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
+                  addLog(`[3/3] ✅ Gambar selesai ✓ ${finalUrl.slice(0, 60)}...`, 'success', 'nexabot')
+                  return finalUrl
+                }
                 {
                   // Fallback unduhan langsung: hasil WAJIB melewati watermark
                   // remover juga — helper yang sama dengan jalur utama
@@ -4222,7 +4354,7 @@ export default function ImageToVideoPage() {
                 </div>
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <span className="text-[11px] text-muted-foreground">
-                    {pid === 'muller' ? mullerCatalog.length : providerModels.length} pilihan model
+                    {pid === 'muller' ? mullerCatalog.length : pid === 'nexabot' ? providerModels.length - 4 : providerModels.length} pilihan model
                     {(() => {
                       const range = priceRangeLabel(
                         pid === 'muller'
@@ -4362,7 +4494,7 @@ export default function ImageToVideoPage() {
               )}
             </div>
             <div className="mt-2 text-[11px] text-muted-foreground">
-              💎 Premium Credit: <b className="text-foreground">{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (NexaVids 2.0 & HappyWAN 0,5–0,75/generate · HappyWan 45s, Seedance 2.5 Flash, Seedance 2.6 & Kling Motion Control 3.0 1,5/generate)
+              💎 Premium Credit: <b className="text-foreground">{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (ARKXVids 2.0 0,5/generate video & gambar · model premium lain 0,5–1,5/generate)
             </div>
             {user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK) && (
               <div className="mt-2 text-[11px]">
@@ -4960,6 +5092,89 @@ export default function ImageToVideoPage() {
                   </div>
                 )}
               </Section>
+            ) : isNbNexavids ? (
+              /* ARKXVids 2.0: satu pool lampiran tombol + seperti Premium
+                 Generator — thumbnail bernomor supaya @Image1/@Video1 jelas. */
+              <Section
+                title={`2 · Lampiran — ARKXVids 2.0`}
+                sub={nvModeUi === 't2v'
+                  ? 'Text to Video — tanpa lampiran, cukup tulis prompt di langkah 3'
+                  : `${nvMeta.label} — ${nvMeta.desc}`}
+              >
+                {nvModeUi === 't2v' ? (
+                  <div className="aspect-[9/16] rounded-2xl border border-dashed border-border/60 bg-card/20 grid place-items-center text-center px-4">
+                    <div>
+                      <div className="text-3xl">✍️</div>
+                      <div className="text-sm mt-1 text-muted-foreground">Text to Video — cukup tulis prompt</div>
+                      <div className="text-[11px] text-muted-foreground">Ganti mode di langkah 3 kalau mau pakai gambar/video</div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <input
+                      ref={nvAttachRef}
+                      type="file"
+                      accept={nvMeta.maxVideos > 0 ? 'image/*,video/*' : 'image/*'}
+                      multiple
+                      hidden
+                      onChange={(e) => { handleArkxvidsAttach(e.target.files); e.target.value = '' }}
+                    />
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                        ATTACH {refFiles.length}/{nvMeta.attachMax}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {nvImageFiles.length}/{nvMeta.maxImages} gambar
+                        {nvMeta.maxVideos > 0 ? ` · ${nvVideoFiles.length}/${nvMeta.maxVideos} video` : ''}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {refFiles.map((f, i) => {
+                        const isVideo = f.type.startsWith('video/')
+                        const nomor = refFiles.slice(0, i + 1).filter((x) => x.type.startsWith('video/') === isVideo).length
+                        return (
+                          <div key={`${f.name}-${i}`} className="relative aspect-square rounded-xl overflow-hidden border border-border bg-black/40">
+                            {isVideo
+                              ? <video src={refUrls[i]} className="w-full h-full object-cover" muted playsInline preload="metadata" />
+                              : <img src={refUrls[i]} alt={`Gambar ${nomor}`} className="w-full h-full object-cover" />}
+                            <span className="absolute bottom-1 left-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              {isVideo ? `Video ${nomor} · @Video${nomor}` : `Gambar ${nomor} · @Image${nomor}`}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removeRef(i)}
+                              aria-label={`Hapus ${isVideo ? 'video' : 'gambar'} ${nomor}`}
+                              className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                            >×</button>
+                          </div>
+                        )
+                      })}
+                      {refFiles.length < nvMeta.attachMax && (
+                        <button
+                          type="button"
+                          onClick={() => nvAttachRef.current?.click()}
+                          aria-label={nvMeta.maxVideos > 0 ? 'Tambah gambar atau video' : 'Tambah gambar'}
+                          className="aspect-square rounded-xl border border-dashed border-primary/50 bg-primary/5 grid place-items-center hover:border-primary/70 transition text-center"
+                        >
+                          <div>
+                            <div className="text-3xl leading-none">+</div>
+                            <div className="text-[10px] mt-1 text-muted-foreground">
+                              {nvMeta.maxVideos > 0 ? 'Gambar / video' : 'Gambar'}
+                            </div>
+                          </div>
+                        </button>
+                      )}
+                    </div>
+                    <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                      {nvModeUi === 'i2v' && 'Wajib 1–20 gambar. Gambar pertama jadi frame awal; sebut di prompt sebagai @Image1, @Image2, dst.'}
+                      {nvModeUi === 'r2v' && 'Wajib 1–5 video referensi, gambar opsional s.d. 20. Sebut di prompt sebagai @Video1, @Video2 dan @Image1, dst.'}
+                      {nvModeUi === 'extend' && 'Wajib tepat 1 video sumber yang mau dilanjutkan, gambar opsional s.d. 20. Prompt cukup tulis yang terjadi selanjutnya.'}
+                      {nvModeUi === 'img' && 'Gambar referensi opsional s.d. 20 — kosongkan untuk buat gambar dari prompt saja.'}
+                      {' '}Gambar dikompresi otomatis (maks 1280px); video dikompresi maks ±{arkxvidsVideoTargetMb(Math.max(1, nvVideoFiles.length))} MB per file agar muat dikirim.
+                    </p>
+                  </>
+                )}
+              </Section>
             ) : isNb ? (
               /* ARKX Nxbot: input mengikuti 4 jenis video-generator */
               <Section title="2 · Unggah Foto/Video" sub={
@@ -5208,10 +5423,15 @@ export default function ImageToVideoPage() {
                   key={provider}
                   providerName={PROVIDER_CONFIGS[provider].name}
                   selectedValue={model}
-                  onSelect={setModel}
-                  models={models.map((m) => ({
+                  onSelect={handleSelectModel}
+                  models={(provider === 'nexabot'
+                    ? models.filter((m) => !String(m.apiModel || '').startsWith('nexavids_') || m.value === (isNbNexavids ? model : 'nb:nvx_t2v'))
+                    : models
+                  ).map((m) => ({
                     value: m.value,
-                    label: m.label,
+                    label: String(m.apiModel || '').startsWith('nexavids_')
+                      ? '🎬 ARKXVids 2.0 Premium (ARKX Nxbot)'
+                      : m.label,
                     cr: provider === 'nexabot' ? nexabotMemberCredit(m) : m.cr,
                     apiModel: m.apiModel,
                     familyLabel: (m as any).familyLabel,
@@ -5230,7 +5450,9 @@ export default function ImageToVideoPage() {
                               : provider === 'nexabot'
                                 ? `${String(nexabotMemberCredit(m)).replace('.', ',')} kredit`
                                 : m.cr === 0 ? 'kuota' : '$' + (m.cr / 1000).toFixed(3),
-                    detail: provider === 'universeai'
+                    detail: String(m.apiModel || '').startsWith('nexavids_')
+                      ? 'Video & gambar · 5 mode: teks, gambar, referensi video, extend, gambar'
+                      : provider === 'universeai'
                       ? (() => {
                           const p = getUniverseAiParsed(m.value)
                           if (!p) return undefined
@@ -5244,12 +5466,99 @@ export default function ImageToVideoPage() {
                       : undefined,
                   }))}
                 />
+                {isNbNexavids && (
+                  <div className="mt-4 space-y-4 rounded-2xl border border-primary/30 bg-primary/5 p-3.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <b className="text-sm">ARKXVids 2.0 Premium</b>
+                      <span className="rounded-full border border-primary/30 bg-background/60 px-2 py-0.5 text-[11px] font-medium">
+                        Video &amp; image · 0,5 Premium Credit (Rp500)
+                      </span>
+                      <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+                        💎 Saldo Premium: <b className="text-foreground">{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b>
+                      </span>
+                      <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground" aria-live="polite">
+                        ◷ {generating ? 1 : 0} running
+                      </span>
+                    </div>
+                    <div>
+                      <Label>Mode</Label>
+                      <Select
+                        value={nvModeUi}
+                        onChange={(e) => handleArkxvidsMode(e.target.value as ArkxvidsMode)}
+                        options={ARKXVIDS_MODES.map((m) => ({ value: m.mode, label: `${m.label} — ${m.desc}` }))}
+                      />
+                      <p className="mt-1.5 text-[11px] text-muted-foreground">
+                        {nvMeta.desc}. Lampiran diatur di langkah 2
+                        {nvMeta.attachMax > 0 ? ` (ATTACH ${refFiles.length}/${nvMeta.attachMax})` : ''}.
+                        Biaya tetap 0,5 Premium Credit berapa pun durasinya; gagal = saldo kembali otomatis.
+                      </p>
+                    </div>
+                    <div>
+                      <Label>Aspek Rasio</Label>
+                      <div className="flex flex-wrap gap-2" role="group" aria-label="Aspek rasio ARKXVids">
+                        {ARKXVIDS_RATIOS.map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            aria-pressed={ratio === r}
+                            onClick={() => setRatio(r)}
+                            className={`min-h-[44px] rounded-xl border-2 px-3.5 py-2 text-sm font-semibold transition ${ratio === r ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                          >
+                            {r}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {nvModeUi !== 'img' && (
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <Label>{nvModeUi === 'extend' ? 'Durasi tambahan' : 'Durasi'}</Label>
+                          <span className="rounded-full border border-primary/30 bg-background/60 px-2 py-0.5 text-[11px] font-semibold">
+                            {nvModeUi === 'extend' ? `+${nvDuration}s` : `${nvDuration}s`}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            aria-label="Kurangi durasi 1 detik"
+                            disabled={nvDuration <= ARKXVIDS_DURATION.min}
+                            onClick={() => { const d = Math.max(ARKXVIDS_DURATION.min, nvDuration - 1); setNvDuration(d); setQuality(String(d)) }}
+                            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card/40 text-lg font-bold transition hover:border-primary/40 disabled:opacity-40"
+                          >−</button>
+                          <input
+                            type="range"
+                            aria-label="Durasi video dalam detik"
+                            min={ARKXVIDS_DURATION.min}
+                            max={ARKXVIDS_DURATION.max}
+                            step={1}
+                            value={nvDuration}
+                            onChange={(e) => { const d = Number(e.target.value); setNvDuration(d); setQuality(String(d)) }}
+                            className="w-full accent-primary"
+                          />
+                          <button
+                            type="button"
+                            aria-label="Tambah durasi 1 detik"
+                            disabled={nvDuration >= ARKXVIDS_DURATION.max}
+                            onClick={() => { const d = Math.min(ARKXVIDS_DURATION.max, nvDuration + 1); setNvDuration(d); setQuality(String(d)) }}
+                            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card/40 text-lg font-bold transition hover:border-primary/40 disabled:opacity-40"
+                          >+</button>
+                        </div>
+                        <div className="flex justify-between text-[10px] text-muted-foreground">
+                          <span>{ARKXVIDS_DURATION.min} detik</span>
+                          <span>{ARKXVIDS_DURATION.max} detik</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {!isNbNexavids && (
                 <button type="button" onClick={() => setShowAdvanced((v) => !v)} aria-expanded={showAdvanced} className="mb-3 mt-4 flex min-h-[48px] w-full flex-wrap items-center gap-2 rounded-xl border border-border bg-background/40 px-3.5 py-2 text-left text-sm transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                   <span className="font-bold text-foreground">Pengaturan tambahan</span>
                   <span className="text-muted-foreground">rasio {ratio} · durasi/resolusi · template prompt</span>
                   <span className="ml-auto font-semibold text-primary">{showAdvanced ? 'Sembunyikan' : 'Tampilkan'}</span>
                 </button>
-                <div className={`${showAdvanced ? 'grid' : 'hidden'} grid-cols-1 lg:grid-cols-2 gap-4`}>
+                )}
+                <div className={`${showAdvanced && !isNbNexavids ? 'grid' : 'hidden'} grid-cols-1 lg:grid-cols-2 gap-4`}>
                   <div>
                     {isDirghi && dirghiSpec && dirghiModeSpec && (
                       <div className="text-[11px] text-muted-foreground mt-1.5">
@@ -5318,12 +5627,22 @@ export default function ImageToVideoPage() {
             </div>
 
             <div className="mt-4">
-              <Label>Tulis prompt — deskripsi video yang kamu mau</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label>{isNbNexavids && nvModeUi === 'img' ? 'Tulis prompt — deskripsi gambar yang kamu mau' : 'Tulis prompt — deskripsi video yang kamu mau'}</Label>
+                {isNbNexavids && (
+                  <span className="text-[11px] tabular-nums text-muted-foreground" aria-live="polite">
+                    {prompt.length.toLocaleString('id-ID')}/{ARKXVIDS_PROMPT_MAX.toLocaleString('id-ID')}
+                  </span>
+                )}
+              </div>
               <Textarea
                 rows={6}
                 className="min-h-[160px] resize-y text-[15px] leading-relaxed"
-                placeholder="Contoh: perempuan tersenyum sambil berjalan di pantai saat matahari terbenam, kamera bergerak pelan mendekat, suasana hangat..."
+                placeholder={isNbNexavids
+                  ? ARKXVIDS_PROMPT_PLACEHOLDER
+                  : 'Contoh: perempuan tersenyum sambil berjalan di pantai saat matahari terbenam, kamera bergerak pelan mendekat, suasana hangat...'}
                 value={prompt}
+                maxLength={isNbNexavids ? ARKXVIDS_PROMPT_MAX : undefined}
                 onChange={(e) => setPrompt(e.target.value)}
               />
             </div>
@@ -5332,19 +5651,22 @@ export default function ImageToVideoPage() {
               <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-sm" aria-live="polite">
                 <span className="text-muted-foreground">Siap dibuat dengan</span>
                 <b>{PROVIDER_CONFIGS[provider].icon} {PROVIDER_CONFIGS[provider].name}</b>
-                <span className="text-muted-foreground">· {currentModel.label.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\s]+/u, '')} · rasio {ratio}</span>
+                <span className="text-muted-foreground">· {isNbNexavids ? `ARKXVids 2.0 Premium · ${nvMeta.label}` : currentModel.label.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\s]+/u, '')} · rasio {ratio}{isNbNexavids && nvModeUi !== 'img' ? ` · ${nvModeUi === 'extend' ? '+' : ''}${nvDuration} detik` : ''}</span>
               </div>
             )}
             <div className="flex items-center gap-3 mt-4 flex-wrap">
               <Button
                 onClick={() => setShowPreview(true)}
-                disabled={(provider !== 'dirghi' && !prompt.trim()) || generating || posbotUnresolved || dirghiUnresolved}
+                disabled={(provider !== 'dirghi' && !prompt.trim()) || generating || posbotUnresolved || dirghiUnresolved || !!nvValidationError}
+                className={isNbNexavids ? 'w-full sm:w-auto' : undefined}
               >
                 {generating ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Sedang membuat…
                   </>
+                ) : isNbNexavids ? (
+                  <>✦ Generate | 0,5 Premium Credit (Rp500)</>
                 ) : (
                   <>
                     <Rocket className="h-4 w-4" />
@@ -5356,7 +5678,9 @@ export default function ImageToVideoPage() {
                 Perkiraan biaya: <b className="text-foreground font-mono">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' || provider === 'dirghi' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'runninghub' ? formatRp(rhCost) : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</b>
                 {provider !== 'createpulse' && <BalanceBadge provider={provider} required={totalCredits} />}
               </div>
-              {provider !== 'dirghi' && !prompt.trim() && !generating && (
+              {isNbNexavids && nvValidationError && !generating ? (
+                <span className="text-xs text-warning" role="status">⚠️ {nvValidationError}</span>
+              ) : provider !== 'dirghi' && !prompt.trim() && !generating && (
                 <span className="text-xs text-warning">✏️ Tulis prompt dulu di kotak atas, baru tombol Buat Video bisa diklik.</span>
               )}
               {!hasActiveKey && provider !== 'createpulse' && !pakaiKunciServer && (
@@ -5453,7 +5777,7 @@ export default function ImageToVideoPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Model</span>
-                  <span className="font-medium">{currentModel?.label || model}</span>
+                  <span className="font-medium">{isNbNexavids ? `ARKXVids 2.0 Premium · ${nvMeta.label}` : currentModel?.label || model}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Rasio</span>
@@ -5461,7 +5785,7 @@ export default function ImageToVideoPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Durasi</span>
-                  <span className="font-medium">{currentQuality?.duration || '?'}s</span>
+                  <span className="font-medium">{isNbNexavids ? (nvModeUi === 'img' ? 'Gambar (tanpa durasi)' : `${nvModeUi === 'extend' ? '+' : ''}${nvDuration}s`) : `${currentQuality?.duration || '?'}s`}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Est. Cost</span>
@@ -5609,7 +5933,9 @@ export default function ImageToVideoPage() {
                   rightAction={{ icon: <Download className="h-4 w-4" />, label: 'Download', color: 'emerald' }}
                 >
                   <div className="relative rounded-xl border border-border bg-black/40">
-                    <VideoPlayer directUrl={directUrl} proxyFallback={proxyFallback} rawUrl={item.url} ratio={item.ratio} />
+                    {/nexavids_img|Generate Image/i.test(item.model || '') || /\.(jpe?g|png|webp)(\?|$)/i.test(item.url)
+                      ? <img src={directUrl} alt={item.prompt?.slice(0, 80) || 'Hasil gambar ARKXVids 2.0'} className="w-full h-auto object-contain bg-black/40" loading="lazy" />
+                      : <VideoPlayer directUrl={directUrl} proxyFallback={proxyFallback} rawUrl={item.url} ratio={item.ratio} />}
                     <div className="p-2 flex flex-col gap-1.5">
                       {item.inputImageUrl && !item.inputImageUrl.startsWith('blob:') && (
                         <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
@@ -5674,6 +6000,7 @@ export default function ImageToVideoPage() {
                           </button>
                         )}
                       </div>
+                      {!/nexavids_img|Generate Image/i.test(item.model || '') && !/\.(jpe?g|png|webp)(\?|$)/i.test(item.url) && (
                       <div className="mt-1.5">
                         <button
                           onClick={() => handleRemoveWatermark(item)}
@@ -5691,6 +6018,7 @@ export default function ImageToVideoPage() {
                           )}
                         </button>
                       </div>
+                      )}
                       {wmRefused[item.id] && (
                         <div className="mt-1.5">
                           <button

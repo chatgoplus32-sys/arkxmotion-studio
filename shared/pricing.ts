@@ -252,7 +252,7 @@ export const NEXABOT_MODEL_PRICES: Record<string, number> = {
   // keputusan operator 6 Des 2026.
   veo_t2v: 100,
   veo_i2v: 100,
-  // NexaVids 2.0 (endpoint /api/v1/nexavids): 0,5 Premium Credit per
+  // ARKXVids 2.0 (POST /api/v1/premium, model nexavids): 0,5 Premium Credit per
   // generate (video maupun gambar) = Rp500 (1 Premium Credit = Rp1.000).
   // Pass-through tanpa markup; TIDAK termasuk paket Unlimited/Booster
   // (billing upstream khusus Premium Credit — ditegakkan di deduct).

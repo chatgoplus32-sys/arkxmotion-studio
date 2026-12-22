@@ -1080,8 +1080,8 @@ export interface NexabotNexavidsParams {
 }
 
 /**
- * Submit ARKXVids 2.0 (endpoint khusus /api/v1/nexavids lewat relay
- * /nexavids): Premium — 0,4 Premium Credit per generate, HANYA API key
+ * Submit ARKXVids 2.0 (POST /api/v1/premium model nexavids lewat relay
+ * /nexavids): Premium — 0,5 Premium Credit per generate, HANYA API key
  * (kunci server / API key pribadi), sesi cookie tidak diterima. 429 aman
  * diulang (belum ada job); selain itu tanpa retry (menghindari job ganda).
  */
@@ -1103,6 +1103,20 @@ export async function submitNexabotNexavids(
   if (!prompt) throw new Error('ARKXVids 2.0: prompt wajib diisi')
   if (prompt.length > 12000) {
     throw new Error(`ARKXVids 2.0: prompt ${prompt.length.toLocaleString('id-ID')} karakter — maksimal 12.000 karakter.`)
+  }
+  // Kombinasi media terlarang ditolak di klien juga — jangan sampai lampiran
+  // dibuang diam-diam di relay/upstream.
+  if (params.mode === 't2v' && (params.images?.length || params.referenceVideos?.length || params.previousVideo)) {
+    throw new Error('ARKXVids 2.0 mode t2v tidak menerima lampiran — pakai mode i2v/r2v/extend/img untuk media.')
+  }
+  if ((params.mode === 'i2v' || params.mode === 'img') && (params.referenceVideos?.length || params.previousVideo)) {
+    throw new Error(`ARKXVids 2.0 mode ${params.mode} tidak menerima video — pakai mode r2v/extend.`)
+  }
+  if (params.mode === 'extend' && params.referenceVideos?.length) {
+    throw new Error('ARKXVids 2.0 mode extend hanya 1 video sumber (previous_video), tanpa video referensi.')
+  }
+  if (params.mode === 'r2v' && params.previousVideo) {
+    throw new Error('ARKXVids 2.0 mode r2v tidak menerima previous_video — pakai mode extend.')
   }
   const body: Record<string, any> = {
     mode: params.mode,
@@ -1135,7 +1149,7 @@ export async function submitNexabotNexavids(
         await sleep(delayMs)
         continue
       }
-      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || 'Premium Credit ARKX Nxbot tidak cukup atau sudah kedaluwarsa untuk ARKXVids 2.0 (perlu 0,4 Premium Credit) — top up di nexabot.id/credits#premium-credit.')
+      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || 'Premium Credit ARKX Nxbot tidak cukup atau sudah kedaluwarsa untuk ARKXVids 2.0 (perlu 0,5 Premium Credit) — top up di nexabot.id/credits#premium-credit.')
       if (res.status === 503) throw new Error(jsonErrorMessage(errText) || 'ARKXVids 2.0 sedang tidak tersedia — coba lagi nanti, saldo tidak terpotong.')
       throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot ARKXVids HTTP ${res.status}: ${errText.slice(0, 200)}`)
     }

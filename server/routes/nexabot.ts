@@ -156,6 +156,14 @@ async function relayUpstream(
      * dipakai bila pengulangan dijamin tidak memotong dua kali.
      */
     policy?: Partial<NexabotProxyPolicy>
+    /**
+     * true = submit Premium Generator yang upstream-nya unlimited parallel
+     * (ARKXVids 2.0 /api/v1/premium): tidak ditahan kunci lane 1 job/akun,
+     * tidak mengambil slot antrean submit, dan job-nya tidak mengunci lane
+     * model lain. HANYA rute /nexavids yang boleh menyalakannya — model
+     * Unlimited lain tetap 1 job per akun.
+     */
+    parallelPremium?: boolean
   } = {},
 ): Promise<RelayHasil | null> {
   const { label } = NEXABOT_PROXY_POLICY[action]
@@ -166,9 +174,9 @@ async function relayUpstream(
   // hanya boleh menjalankan SATU job. Lane yang masih memegang job ditahan di
   // sini — tanpa ini submit ke-2..10 menembus antrean, ditolak ARKX Nxbot, lalu
   // klien menyerah.
-  const jobAction = isNexabotJobAction(action)
+  const jobAction = isNexabotJobAction(action) && !opts.parallelPremium
   const laneKey = nexabotSubmitLaneKey(opts.credential)
-  if (isNexabotNonIdempotentAction(action)) {
+  if (isNexabotNonIdempotentAction(action) && !opts.parallelPremium) {
     if (jobAction) {
       const sibuk = nexabotLaneBusy(laneKey)
       if (sibuk.busy) {
@@ -754,7 +762,7 @@ function lepasReservasi(accountId?: string | null) {
  */
 function pilihAkunServer(
   daftar: ServerAccount[],
-  opts: { membuatJob?: boolean; jobId?: string; kunciSaja?: boolean; cookieSaja?: boolean },
+  opts: { membuatJob?: boolean; jobId?: string; kunciSaja?: boolean; cookieSaja?: boolean; parallelPremium?: boolean },
 ): ServerAccount | null {
   if (opts.jobId) {
     const pemilik = akunJob.get(opts.jobId)
@@ -771,6 +779,13 @@ function pilihAkunServer(
     ? [...daftar].sort((a, b) => Number(!!b.apiKey) - Number(!!a.apiKey))
     : [...daftar].sort((a, b) => Number(!!b.cookie) - Number(!!a.cookie))
   if (!opts.membuatJob) return urut[0] ?? null
+
+  // Premium Generator unlimited parallel (ARKXVids 2.0): akun pertama yang
+  // punya kredensial langsung dipakai — tanpa reservasi dan tanpa melihat
+  // lane sibuk, supaya submit berikutnya tidak ditahan 429 antrean.
+  if (opts.parallelPremium) {
+    return urut.find((akun) => kredensialAkun(akun, opts)) ?? urut[0] ?? null
+  }
 
   let cadangan: ServerAccount | null = null
   let sisaTerpendek = Number.POSITIVE_INFINITY
@@ -825,7 +840,7 @@ function pilihAkunServer(
  */
 function resolveUpstreamAuth(
   req: Request,
-  opts: { bacaSaja?: boolean; membuatJob?: boolean; jobId?: string; kunciSaja?: boolean; cookieSaja?: boolean } = {},
+  opts: { bacaSaja?: boolean; membuatJob?: boolean; jobId?: string; kunciSaja?: boolean; cookieSaja?: boolean; parallelPremium?: boolean } = {},
 ): ResolvedUpstreamAuth {
   const rahasiaServer = serverSecrets()
 
@@ -943,7 +958,7 @@ function cadanganKunciPool(kecuali: string): ResolvedUpstreamAuth['cadangan'] {
  */
 function authDariPool(
   req: Request,
-  opts: { bacaSaja?: boolean; membuatJob?: boolean; jobId?: string; kunciSaja?: boolean; cookieSaja?: boolean },
+  opts: { bacaSaja?: boolean; membuatJob?: boolean; jobId?: string; kunciSaja?: boolean; cookieSaja?: boolean; parallelPremium?: boolean },
 ): ResolvedUpstreamAuth {
   const daftar = serverAccounts()
   if (daftar.length === 0) {
@@ -2750,12 +2765,15 @@ router.post('/veo/save/:id', authenticateToken, async (req: AuthRequest, res: Re
   await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/veo/jobs/${jobId}/download`, { kunciSaja: serverAccounts().some((a) => !!a.apiKey) })
 })
 
-// ── NexaVids 2.0 (model "nexavids" di POST /api/v1/premium) ──
+// ── ARKXVids 2.0 (model "nexavids" di POST /api/v1/premium) ──
 // Premium: 0,5 Premium Credit per generate (video maupun gambar). Harga
-// member Rp400/generate (shared/pricing.ts nexavids_*), tidak pernah
+// member Rp500/generate (shared/pricing.ts nexavids_*), tidak pernah
 // dibebaskan paket Unlimited/Booster (ditegakkan di /deduct). Mode:
-// t2v/i2v (s/d 20 gambar)/r2v (s/d 5 video referensi)/extend (1 video
-// sumber, duration_sec = tambahan)/img. Durasi video 4–30 detik.
+// t2v/i2v (1–20 gambar)/r2v (1–5 video referensi + s/d 20 gambar)/extend
+// (tepat 1 video sumber + s/d 20 gambar, duration_sec = tambahan)/img
+// (0–20 gambar). Durasi video 4–30 detik, prompt maks 12.000 karakter.
+// Upstream unlimited parallel: submit rute ini TIDAK ditahan kunci lane
+// 1 job/akun (parallelPremium) — model Unlimited lain tetap terkunci.
 //
 // Endpoint lama /api/v1/nexavids SUDAH DIHAPUS upstream (404 HTML SPA,
 // terkonfirmasi 21 Des 2026) — sama seperti /api/v1/happywan. Penggantinya
@@ -2765,7 +2783,7 @@ router.post('/veo/save/:id', authenticateToken, async (req: AuthRequest, res: Re
 // (x-api-key) dan dibayar Premium Credit, jadi jalur tiket/saldo member
 // tidak berubah.
 function nexavidsAuth(req: Request, opts: { membuatJob?: boolean; bacaSaja?: boolean; jobId?: string }): ResolvedUpstreamAuth {
-  return resolveUpstreamAuth(req, { ...opts, kunciSaja: true })
+  return resolveUpstreamAuth(req, { ...opts, kunciSaja: true, parallelPremium: !!opts.membuatJob })
 }
 
 const NEXAVIDS_ASPECTS = new Set(['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:3', '3:2'])
@@ -2776,6 +2794,19 @@ const NEXAVIDS_MODE_ALIASES: Record<string, string> = {
 
 function dataUriVideoAtauGambarValid(v: unknown, prefix: string, maksKarakter: number): boolean {
   return typeof v === 'string' && v.startsWith(prefix) && v.length <= maksKarakter
+}
+
+// MIME media yang diterima docs Premium Generator (kompatibilitas wajar:
+// image/jpg ikut diterima karena sebagian klien mengirimnya).
+const NEXAVIDS_IMAGE_MIME = /^data:image\/(jpeg|jpg|png|webp|gif|avif|heic|heif);base64,/i
+const NEXAVIDS_VIDEO_MIME = /^data:video\/(mp4|quicktime|webm|x-m4v|x-matroska);base64,/i
+// Relay menerima body JSON maks 32 MB (server/index.ts), jadi total data URI
+// media dijaga di bawah itu — klaim video 120 MB upstream tidak realistis
+// lewat jalur base64 JSON ini dan ditolak jelas di sini, bukan 413 mentah.
+const NEXAVIDS_TOTAL_MEDIA_MAKS_KARAKTER = 30_000_000
+
+function dataUriMediaValid(v: unknown, pola: RegExp, maksKarakter: number): boolean {
+  return typeof v === 'string' && pola.test(v) && v.length <= maksKarakter
 }
 
 router.post('/nexavids', async (req: Request, res: Response) => {
@@ -2809,27 +2840,43 @@ router.post('/nexavids', async (req: Request, res: Response) => {
     }
     durationSec = Math.round(dur)
   }
-  if (images.length > 20 || !images.every((v) => dataUriVideoAtauGambarValid(v, 'data:image/', 11_500_000))) {
-    return res.status(400).json({ ok: false, error: 'NexaVids 2.0 menerima maks 20 gambar data URI (maks ±8 MB per gambar).' })
+  if (images.length > 20 || !images.every((v) => dataUriMediaValid(v, NEXAVIDS_IMAGE_MIME, 11_500_000))) {
+    return res.status(400).json({ ok: false, error: 'ARKXVids 2.0 menerima maks 20 gambar data URI JPG/PNG/WEBP/GIF/AVIF/HEIC (maks ±8 MB per gambar).' })
   }
-  if (referenceVideos.length > 5 || !referenceVideos.every((v) => dataUriVideoAtauGambarValid(v, 'data:video/', 170_000_000))) {
-    return res.status(400).json({ ok: false, error: 'NexaVids 2.0 r2v menerima maks 5 video referensi data URI.' })
+  if (referenceVideos.length > 5 || !referenceVideos.every((v) => dataUriMediaValid(v, NEXAVIDS_VIDEO_MIME, 28_000_000))) {
+    return res.status(400).json({ ok: false, error: 'ARKXVids 2.0 r2v menerima maks 5 video referensi data URI MP4/MOV/WEBM/M4V/MKV.' })
   }
   const previousVideo = typeof body.previous_video === 'string' && body.previous_video ? body.previous_video : ''
-  if (previousVideo && !dataUriVideoAtauGambarValid(previousVideo, 'data:video/', 170_000_000)) {
-    return res.status(400).json({ ok: false, error: 'Video sumber extend NexaVids 2.0 harus data URI video yang valid.' })
+  if (previousVideo && !dataUriMediaValid(previousVideo, NEXAVIDS_VIDEO_MIME, 28_000_000)) {
+    return res.status(400).json({ ok: false, error: 'Video sumber extend ARKXVids 2.0 harus data URI video MP4/MOV/WEBM/M4V/MKV yang valid.' })
   }
-  if (previousVideo && referenceVideos.length) {
-    return res.status(400).json({ ok: false, error: 'previous_video dan reference_videos tidak boleh dikirim bersamaan.' })
+  const totalMediaKarakter = [...images, ...referenceVideos, previousVideo]
+    .reduce((sum, v) => sum + (typeof v === 'string' ? v.length : 0), 0)
+  if (totalMediaKarakter > NEXAVIDS_TOTAL_MEDIA_MAKS_KARAKTER) {
+    return res.status(400).json({ ok: false, error: 'Total lampiran ARKXVids 2.0 terlalu besar untuk dikirim sekaligus — kurangi jumlah/ukuran gambar atau video, lalu coba lagi.' })
+  }
+  // Kombinasi media terlarang ditolak jelas, tidak dibuang diam-diam:
+  // member harus tahu lampirannya tidak dipakai, bukan mengira ikut terkirim.
+  if (mode === 't2v' && (images.length || referenceVideos.length || previousVideo)) {
+    return res.status(400).json({ ok: false, error: 'ARKXVids 2.0 mode t2v tidak menerima lampiran — pakai mode i2v/r2v/extend/img untuk media.' })
+  }
+  if ((mode === 'i2v' || mode === 'img') && (referenceVideos.length || previousVideo)) {
+    return res.status(400).json({ ok: false, error: `ARKXVids 2.0 mode ${mode} tidak menerima video — pakai mode r2v untuk video referensi atau extend untuk melanjutkan video.` })
+  }
+  if (mode === 'r2v' && previousVideo) {
+    return res.status(400).json({ ok: false, error: 'ARKXVids 2.0 mode r2v tidak menerima previous_video — pakai mode extend untuk melanjutkan video.' })
+  }
+  if (mode === 'extend' && referenceVideos.length) {
+    return res.status(400).json({ ok: false, error: 'previous_video dan reference_videos tidak boleh dikirim bersamaan — mode extend hanya 1 video sumber.' })
   }
   if (mode === 'i2v' && images.length < 1) {
-    return res.status(400).json({ ok: false, error: 'NexaVids 2.0 i2v butuh minimal 1 gambar referensi.' })
+    return res.status(400).json({ ok: false, error: 'ARKXVids 2.0 i2v butuh minimal 1 gambar referensi.' })
   }
   if (mode === 'r2v' && referenceVideos.length < 1) {
-    return res.status(400).json({ ok: false, error: 'NexaVids 2.0 r2v butuh minimal 1 video referensi.' })
+    return res.status(400).json({ ok: false, error: 'ARKXVids 2.0 r2v butuh minimal 1 video referensi.' })
   }
   if (mode === 'extend' && !previousVideo) {
-    return res.status(400).json({ ok: false, error: 'NexaVids 2.0 extend butuh 1 video sumber (previous_video).' })
+    return res.status(400).json({ ok: false, error: 'ARKXVids 2.0 extend butuh tepat 1 video sumber (previous_video).' })
   }
 
   const auth = nexavidsAuth(req, { membuatJob: true })
@@ -2863,6 +2910,8 @@ router.post('/nexavids', async (req: Request, res: Response) => {
     headers: { ...auth.headers, 'Content-Type': 'application/json', 'Accept': 'application/json' },
     body: JSON.stringify(upstreamBody),
   }, {
+    // Unlimited parallel upstream: jangan tahan di kunci lane 1 job/akun.
+    parallelPremium: true,
     kredensialServer: auth.credential?.source === 'master',
     credential: auth.credential,
     accountId: auth.accountId,

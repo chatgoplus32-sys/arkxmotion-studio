@@ -30,7 +30,7 @@ export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo
   // Veo 3.1: t2v tanpa media, i2v 1-3 gambar (docs /api/v1/veo).
   veo_t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
   veo_i2v: { minImages: 1, maxImages: 3, minVideos: 0, maxVideos: 0 },
-  // NexaVids 2.0 (docs /api/v1/nexavids): i2v 1-20 gambar, r2v 1-5 video
+  // ARKXVids 2.0 (docs Premium Generator /api/v1/premium): i2v 1-20 gambar, r2v 1-5 video
   // referensi + gambar opsional, extend tepat 1 video sumber + gambar opsional.
   nexavids_t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
   nexavids_i2v: { minImages: 1, maxImages: 20, minVideos: 0, maxVideos: 0 },

@@ -469,6 +469,103 @@ test('nexavids: job gagal terminal di upstream → tiket member direfund server-
   }
 })
 
+test('nexavids: kombinasi media terlarang + MIME asing ditolak 400 sebelum upstream', async () => {
+  const sebelum = diterima.length
+  const tiket = potong(MEMBER, { cost: 500 })
+  const headers = { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiket) }
+  const img = 'data:image/png;base64,AAAA'
+  const vid = 'data:video/mp4;base64,AAAA'
+  // t2v dengan lampiran, i2v/img dengan video, r2v dengan previous_video:
+  // dulu dibuang diam-diam, sekarang ditolak jelas.
+  assert.equal((await nexavidsSubmit(headers, { mode: 't2v', prompt: 'tes', images: [img] })).status, 400)
+  assert.equal((await nexavidsSubmit(headers, { mode: 'i2v', prompt: 'tes', images: [img], reference_videos: [vid] })).status, 400)
+  assert.equal((await nexavidsSubmit(headers, { mode: 'img', prompt: 'tes', previous_video: vid })).status, 400)
+  assert.equal((await nexavidsSubmit(headers, { mode: 'r2v', prompt: 'tes', reference_videos: [vid], previous_video: vid })).status, 400)
+  // MIME di luar whitelist docs (gambar .bmp, video .avi) ditolak.
+  assert.equal((await nexavidsSubmit(headers, { mode: 'i2v', prompt: 'tes', images: ['data:image/bmp;base64,AAAA'] })).status, 400)
+  assert.equal((await nexavidsSubmit(headers, { mode: 'r2v', prompt: 'tes', reference_videos: ['data:video/x-msvideo;base64,AAAA'] })).status, 400)
+  assert.equal(diterima.length, sebelum, 'kombinasi terlarang tidak boleh menyentuh upstream')
+})
+
+test('nexavids r2v/extend/img: payload multi-video, previous_video, dan img tanpa durasi diteruskan', async () => {
+  const img = 'data:image/jpeg;base64,AAAA'
+  const vid = 'data:video/mp4;base64,AAAA'
+
+  const tiketR2v = potong(MEMBER, { cost: 500 })
+  const r2v = await nexavidsSubmit(
+    { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiketR2v) },
+    {
+      mode: 'r2v', prompt: 'gabungkan @Video1 dan @Video2 dengan @Image1',
+      aspect_ratio: '21:9', duration_sec: 30,
+      images: [img, img], reference_videos: [vid, vid, vid, vid, vid],
+    },
+  )
+  assert.equal(r2v.status, 200, JSON.stringify(r2v.json))
+  let body = JSON.parse(terakhir().body || '{}')
+  assert.equal(body.mode, 'r2v')
+  assert.equal(body.aspect_ratio, '21:9')
+  assert.equal(body.duration_sec, 30)
+  assert.equal(body.reference_videos.length, 5, 'r2v multi-video sungguhan harus sampai upstream')
+  assert.equal(body.images.length, 2)
+  assert.equal(body.previous_video, undefined)
+
+  const tiketExt = potong(MEMBER, { cost: 500 })
+  const ext = await nexavidsSubmit(
+    { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiketExt) },
+    { mode: 'extend', prompt: 'dia lalu berlari', aspect_ratio: '9:16', duration_sec: 4, images: [img], previous_video: vid },
+  )
+  assert.equal(ext.status, 200, JSON.stringify(ext.json))
+  body = JSON.parse(terakhir().body || '{}')
+  assert.equal(body.mode, 'extend')
+  assert.equal(body.previous_video, vid)
+  assert.equal(body.reference_videos, undefined)
+  assert.equal(body.duration_sec, 4)
+
+  const tiketImg = potong(MEMBER, { cost: 500 })
+  const hasilImg = await nexavidsSubmit(
+    { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiketImg) },
+    { mode: 'img', prompt: 'poster film', aspect_ratio: '2:3', images: [img] },
+  )
+  assert.equal(hasilImg.status, 200, JSON.stringify(hasilImg.json))
+  body = JSON.parse(terakhir().body || '{}')
+  assert.equal(body.mode, 'img')
+  assert.equal(body.aspect_ratio, '2:3')
+  assert.equal(body.duration_sec, undefined, 'mode img tidak mengirim durasi')
+})
+
+test('nexavids parallel: dua submit premium berurutan sama-sama jalan; model Unlimited tetap 1 job/akun', async () => {
+  // Tanpa reset lane di antara submit: upstream Premium Generator unlimited
+  // parallel, jadi job ARKXVids pertama yang masih berjalan tidak boleh
+  // menahan submit kedua di relay kita.
+  resetNexabotLaneJobs()
+  const mentah = async (path: string, body: unknown, tiket: number) => {
+    const res = await fetch(`${base}${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${memberToken()}`,
+        'X-Nexabot-Charge': String(tiket),
+      },
+      body: JSON.stringify(body),
+    })
+    return { status: res.status, json: (await res.json().catch(() => null)) as any }
+  }
+  const pertama = await mentah('/api/public/nexabot/nexavids', { mode: 't2v', prompt: 'parallel satu', duration_sec: 10 }, potong(MEMBER, { cost: 500 }))
+  assert.equal(pertama.status, 200, JSON.stringify(pertama.json))
+  const kedua = await mentah('/api/public/nexabot/nexavids', { mode: 't2v', prompt: 'parallel dua', duration_sec: 10 }, potong(MEMBER, { cost: 500 }))
+  assert.equal(kedua.status, 200, `submit premium kedua ditahan lane: ${JSON.stringify(kedua.json)}`)
+  assert.notEqual(pertama.json?.job_id, kedua.json?.job_id)
+
+  // Model Unlimited (Omni) tetap terkunci 1 job per akun: submit kedua
+  // selama job pertama berjalan dijawab 429 antrean oleh relay.
+  resetNexabotLaneJobs()
+  const omni1 = await mentah('/api/public/nexabot/submit', { mode: 't2v', prompt: 'omni satu' }, potong(MEMBER))
+  assert.equal(omni1.status, 200, JSON.stringify(omni1.json))
+  const omni2 = await mentah('/api/public/nexabot/submit', { mode: 't2v', prompt: 'omni dua' }, potong(MEMBER))
+  assert.equal(omni2.status, 429, `Omni kedua harus ditahan lane: ${JSON.stringify(omni2.json)}`)
+  resetNexabotLaneJobs()
+})
+
 test('premium-topup: slug paket menentukan harga/kredit di server; approval mengkredit lot 48 jam', async () => {
   const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${memberToken()}` }
   const salahSlug = await fetch(`${base}/api/nexabot/premium-topup`, {
