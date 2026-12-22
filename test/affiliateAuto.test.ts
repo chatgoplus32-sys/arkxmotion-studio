@@ -129,6 +129,17 @@ test('urutan media i2v: karakter dulu, produk kedua', () => {
   assert.deepEqual(urutanMediaAffiliate({}), [])
 })
 
+test('prompt konsistensi: narasi yang diucapkan = script LALU CTA (sesuai lip-sync)', () => {
+  const dasar = { videoPrompt: 'A man holds perfume', script: 'Wangi banget tahan lama', cta: 'Beli sekarang di toko kami', namaProduk: 'Parfum X' }
+  const p = promptKonsistensiAffiliate({ ...dasar, adaKarakter: true, adaProduk: false })
+  // Satu baris ucapan berisi keduanya, urut script dulu baru CTA.
+  assert.ok(p.includes('"Wangi banget tahan lama Beli sekarang di toko kami"'), 'script+CTA harus diucapkan utuh')
+  assert.ok(p.indexOf('Wangi banget') < p.indexOf('Beli sekarang'), 'urutan script lalu CTA')
+  // Tanpa CTA: perilaku lama persis (script saja).
+  const tanpaCta = promptKonsistensiAffiliate({ ...dasar, cta: '', adaKarakter: true, adaProduk: false })
+  assert.ok(tanpaCta.includes('"Wangi banget tahan lama"'))
+})
+
 test('prompt konsistensi menyesuaikan foto referensi', () => {
   const dasar = { videoPrompt: 'A man holds perfume', script: 'Wangi banget', namaProduk: 'Parfum X', deskripsiProduk: 'botol hitam 50ml' }
   const dua = promptKonsistensiAffiliate({ ...dasar, adaKarakter: true, adaProduk: true })

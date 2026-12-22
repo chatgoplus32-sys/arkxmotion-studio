@@ -30,6 +30,9 @@ export function urutanMediaAffiliate(ref: ReferensiAffiliate): string[] {
 export function promptKonsistensiAffiliate(opts: {
   videoPrompt: string
   script: string
+  /** CTA ikut DIUCAPKAN: anggaran narasi menghitung script+CTA, jadi lip-sync
+   *  juga harus mencakup keduanya agar narasi tidak berhenti sebelum CTA. */
+  cta?: string
   namaProduk: string
   deskripsiProduk?: string
   catatanKarakter?: string
@@ -61,7 +64,8 @@ export function promptKonsistensiAffiliate(opts: {
   }
   baris.push(`Product: ${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`)
   if (opts.catatanKarakter) baris.push(`Character note: ${opts.catatanKarakter}`)
-  baris.push(`Voiceover script (spoken naturally): "${opts.script}"`)
+  const narasiUcapan = [opts.script.trim(), (opts.cta || '').trim()].filter(Boolean).join(' ')
+  baris.push(`Voiceover script (spoken naturally, script then CTA): "${narasiUcapan}"`)
   if (opts.adaKarakter) {
     baris.push(
       'SPEAKING: The character is on screen facing the camera for the whole video, holding/showing the product, and speaks the voiceover script above herself in Indonesian, word for word. Her mouth visibly articulates every word in natural lip-sync with the spoken lines. She does not turn her back to the camera; keep her face clearly visible while speaking. Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. No other dialogue.',

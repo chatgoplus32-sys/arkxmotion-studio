@@ -537,6 +537,7 @@ export default function AffiliateAutomationPage() {
       const promptVideo = promptKonsistensiAffiliate({
         videoPrompt: v.video_prompt,
         script: v.script,
+        cta: v.cta,
         outfit: v.outfit,
         namaProduk: prod?.name || 'produk',
         deskripsiProduk: prod?.description,

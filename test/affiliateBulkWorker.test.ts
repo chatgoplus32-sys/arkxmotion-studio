@@ -118,7 +118,7 @@ test('pilihVarianBulkRun sama dengan varianAntrean frontend', () => {
 })
 
 test('prompt server sama dengan prompt frontend untuk semua kombinasi referensi', () => {
-  const dasar = { videoPrompt: 'Video vertikal produk', script: 'Coba parfum ini', namaProduk: 'Parfum FYNE', deskripsiProduk: 'Wangi segar', catatanKarakter: 'Model Yogi' }
+  const dasar = { videoPrompt: 'Video vertikal produk', script: 'Coba parfum ini', cta: 'Beli sekarang', namaProduk: 'Parfum FYNE', deskripsiProduk: 'Wangi segar', catatanKarakter: 'Model Yogi' }
   for (const [adaKarakter, adaProduk] of [[true, true], [true, false], [false, true], [false, false]] as const) {
     const opts = { ...dasar, adaKarakter, adaProduk }
     assert.equal(promptKonsistensiAffiliateServer(opts), promptKonsistensiAffiliate(opts))
