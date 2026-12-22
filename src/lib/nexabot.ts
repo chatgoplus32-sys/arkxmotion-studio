@@ -1578,9 +1578,9 @@ export async function pollNexabotJob(
   jobId: string,
   authOverride: NexabotAuth | string,
   onProgress?: (msg: string) => void,
-  opts: NexabotRetryOptions & { maxTotalMs?: number; path?: string; stuckMs?: number } = {}
+  opts: NexabotRetryOptions & { maxTotalMs?: number; path?: string; stuckMs?: number; maksRegresiRender?: number } = {}
 ): Promise<NexabotJob> {
-  const { maxAttempts = 120, baseMs = 3000, maxMs = 15000, maxTotalMs = 20 * 60 * 1000, stuckMs = 8 * 60 * 1000, path, random, onRetry } = opts
+  const { maxAttempts = 120, baseMs = 3000, maxMs = 15000, maxTotalMs = 20 * 60 * 1000, stuckMs = 8 * 60 * 1000, maksRegresiRender = 3, path, random, onRetry } = opts
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
   if (!apiKey && !cookies && !auth.master) throw new Error('ARKX Nxbot: tidak ada API key / cookie session yang valid')
@@ -1611,6 +1611,15 @@ export async function pollNexabotJob(
   // berhasil (200) sebelumnya tidak pernah memeriksa batas apa pun.
   let stuckKey = ''
   let stuckSince = startedAt
+  // Regresi render: job sudah masuk render ("Processing model…") lalu balik
+  // lagi ke tahap submit/waking — upstream mengulang job dari awal, bukan
+  // maju. Kasus nyata 22 Des 2026 (NexaVids i2v 30s): Processing→Waking→
+  // Submitting berputar 4× selama ±11 menit sampai upstream membunuh job
+  // ("Generation took too long"). Timer macet di bawah selalu ter-reset
+  // tiap teks berubah, jadi pola ini lolos sampai timeout upstream.
+  let pernahRender = false
+  let regresiRender = 0
+  let pollSebelumnyaSubmitLoop = false
 
   /** Satu kegagalan transient: tunggu lalu lanjut, atau menyerah kalau kebanyakan. */
   const retryLater = (info: { status: number | null; message: string; retryAfterHeader?: string | null }) => {
@@ -1749,6 +1758,19 @@ export async function pollNexabotJob(
     const loopText = `${String((job as any).stage || '')} ${lastProgress}`.toLowerCase()
     const inSubmitLoop = /trying to submit|submitting|waking account|server busy|auto retrying|preparing|uploading|waiting/.test(loopText)
     if (inSubmitLoop) {
+      // Baru saja mundur dari render ke submit-loop = satu regresi. Tiga kali
+      // regresi berarti upstream mengulang job ini dari awal terus-menerus
+      // (kasus nyata 22 Des 2026 di atas) — berhenti lewat jalur refund yang
+      // sama seperti deteksi macet, bukan menunggu upstream membunuh job.
+      if (pernahRender && !pollSebelumnyaSubmitLoop) {
+        regresiRender++
+        if (regresiRender >= maksRegresiRender) {
+          throw Object.assign(new Error(
+            `ARKX Nxbot job berputar mengulang submit/render ${regresiRender}× tanpa selesai (terakhir di tahap "${lastProgress || String((job as any).stage || status)}", job ${jobId.slice(0, 8)}…) — upstream kemungkinan mengulang job ini dari awal. Kredit direfund otomatis bila job gagal di upstream; coba lagi nanti, atau kurangi durasi / jumlah gambar.`,
+          ), { name: 'NexabotJobFailed' })
+        }
+      }
+      pollSebelumnyaSubmitLoop = true
       if (stuckKey !== 'submit-loop') {
         stuckKey = 'submit-loop'
         stuckSince = Date.now()
@@ -1758,6 +1780,8 @@ export async function pollNexabotJob(
         ), { name: 'NexabotJobFailed' })
       }
     } else {
+      if (/processing|rendering|generating/.test(loopText)) pernahRender = true
+      pollSebelumnyaSubmitLoop = false
       stuckKey = ''
       stuckSince = Date.now()
     }

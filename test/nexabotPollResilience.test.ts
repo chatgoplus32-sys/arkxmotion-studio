@@ -226,6 +226,39 @@ test('poll: siklus teks submit upstream (Trying↔Submitting↔Waking) terdeteks
   assert.ok(calls.length < 200, 'harus berhenti jauh sebelum antrean respons habis')
 })
 
+test('poll: render mundur ke submit/waking berulang kali → berhenti sebagai berputar mengulang (kasus nyata 22 Des 2026)', async () => {
+  // NexaVids i2v 30s nyata: Processing model ↔ Waking account VM /
+  // Submitting to NexaVids berputar 4× ±11 menit sampai upstream membunuh
+  // job ("Generation took too long"). Timer macet selalu ter-reset oleh
+  // teks "Processing model", jadi pola ini butuh deteksi regresi sendiri:
+  // sudah pernah render, lalu mundur ke submit-loop = 1 regresi.
+  const render = () => jsonResponse({ ok: true, job: { id: 'job-cycle', status: 'processing', stage: 'processing', progress: 'Processing model…', mode: 'i2v' } })
+  const waking = () => jsonResponse({ ok: true, job: { id: 'job-cycle', status: 'processing', stage: 'waking_vm', progress: 'Waking account VM...', mode: 'i2v' } })
+  const submitting = () => jsonResponse({ ok: true, job: { id: 'job-cycle', status: 'processing', stage: 'submitting', progress: 'Submitting to NexaVids...', mode: 'i2v' } })
+  for (let r = 0; r < 6; r++) {
+    for (let i = 0; i < 6; i++) queue.push(render)
+    for (let i = 0; i < 3; i++) queue.push(r % 2 ? submitting : waking)
+  }
+
+  await assert.rejects(
+    () => pollNexabotJob('job-cycle', AUTH, undefined, { ...FAST }),
+    /berputar mengulang submit\/render 3×/,
+  )
+  assert.ok(calls.length < 54, 'harus berhenti jauh sebelum antrean pola habis (54 respons)')
+})
+
+test('poll: satu regresi render sesekali tidak menggagalkan job yang akhirnya selesai', async () => {
+  const render = () => jsonResponse({ ok: true, job: { id: 'job-1', status: 'processing', stage: 'processing', progress: 'Processing model…', mode: 'i2v' } })
+  const waking = () => jsonResponse({ ok: true, job: { id: 'job-1', status: 'processing', stage: 'waking_vm', progress: 'Waking account VM...', mode: 'i2v' } })
+  for (let i = 0; i < 5; i++) queue.push(render)
+  for (let i = 0; i < 2; i++) queue.push(waking)
+  for (let i = 0; i < 5; i++) queue.push(render)
+  queue.push(() => jsonResponse(DONE_JOB))
+
+  const job = await pollNexabotJob('job-1', AUTH, undefined, { ...FAST })
+  assert.equal(job.status, 'done')
+})
+
 test('poll: batas waktu total juga ditegakkan pada respons sukses (200 processing)', async () => {
   always(() => jsonResponse({ ok: true, job: { id: 'job-1', status: 'processing', stage: 'processing', progress: 'Processing model… 10%', mode: 'sfv' } }))
 
