@@ -8,10 +8,10 @@
  * generate. Urutan ini tidak boleh kebalik (upload dulu baru pilih
  * model).
  *
- * Katalog halaman berisi 77 entri (model × mode) dari 31 model video
+ * Katalog halaman berisi 83 entri (model × mode) dari 33 model video
  * biasa — model gambar/musik, Motion Control, dan Upscale tinggal di
  * halamannya masing-masing (lihat `universeAiImageToVideoCatalogEntries`
- * di shared/universeaiSpec.ts). Di sini 31 model itu ditata per
+ * di shared/universeaiSpec.ts). Di sini 33 model itu ditata per
  * keluarga supaya pemula tidak tenggelam; mode dipilih di langkah 4
  * dan tetap mengkodekan value katalog yang sama persis
  * (`ua:<apiModel>:<mode>`).
@@ -62,12 +62,12 @@ export const STUDIO_GROUPS: StudioGroup[] = [
   {
     id: 'kling-minimax',
     label: '🎞️ Kling & MiniMax',
-    desc: 'Kling 4.0 dan MiniMax H3: teks, foto, subjek konsisten, dan frame awal+akhir.',
+    desc: 'Kling 4.0/4.5 dan MiniMax H3: teks, foto, subjek konsisten, dan frame awal+akhir.',
   },
   {
     id: 'lainnya',
     label: '✨ Lainnya',
-    desc: 'OmniFlash, MuseAI, MAGI 2, dan Nonax — termasuk yang paling murah di ARKX Studio.',
+    desc: 'PixVerse V7, OmniFlash, MuseAI, MAGI 2, dan Nonax — termasuk yang paling murah di ARKX Studio.',
   },
 ]
 
@@ -76,7 +76,7 @@ export function studioGroupOf(apiModel: string): StudioGroupId {
   if (apiModel.startsWith('seedance')) return 'seedance'
   if (apiModel === 'happywan' || apiModel === 'hwlite' || apiModel.startsWith('wan4')) return 'happywan'
   if (apiModel.startsWith('wan_30') || apiModel.startsWith('wan3') || apiModel.startsWith('wan30')) return 'wan'
-  if (apiModel.startsWith('kling') || apiModel.startsWith('mmx') || apiModel.startsWith('minimax')) return 'kling-minimax'
+  if (apiModel.startsWith('kling') || apiModel.startsWith('k45') || apiModel.startsWith('mmx') || apiModel.startsWith('minimax')) return 'kling-minimax'
   return 'lainnya'
 }
 
@@ -160,9 +160,9 @@ function metaDariSpec(spec: UniverseAiModelSpec, modes: UniverseAiModeSpec[]): S
 }
 
 /**
- * 31 model video ARKX Studio di halaman ini, urutan kelompok keluarga
+ * 33 model video ARKX Studio di halaman ini, urutan kelompok keluarga
  * lalu harga mulai termurah. Diturunkan dari entri katalog halaman
- * (77 model×mode) supaya tidak ada model yang hilang/bertambah diam-diam.
+ * (83 model×mode) supaya tidak ada model yang hilang/bertambah diam-diam.
  */
 export function studioCatalog(): StudioModelMeta[] {
   const entries = universeAiImageToVideoCatalogEntries()
@@ -245,8 +245,14 @@ export function studioModeMetaOf(meta: StudioModelMeta, mode: string): StudioMod
         ? { mode: m.value, labelId: 'Foto Awal + Akhir', labelEn, desc: 'Tepat 2 foto: foto pertama jadi awal video, foto kedua jadi akhirnya.' }
         : { mode: m.value, labelId: 'Foto Awal + Akhir', labelEn, desc: '1–2 foto: foto pertama jadi awal video, foto kedua (bila ada) jadi akhirnya.' }
     case 'subject':
+      if (meta.apiModel === 'pixverse_v7') {
+        return { mode: m.value, labelId: 'Subjek (1 foto)', labelEn, desc: 'Tepat 1 foto subjek (orang/produk) yang jadi pemeran utama videonya.' }
+      }
       return { mode: m.value, labelId: 'Subjek Konsisten', labelEn, desc: 'Tepat 1 foto subjek (orang/produk) yang jadi pemeran utama videonya.' }
     case 'video-to-video':
+      if (meta.apiModel === 'pixverse_v7') {
+        return { mode: m.value, labelId: 'Edit Video (video acuan)', labelEn, desc: 'Upload 1 video acuan yang mau diubah mengikuti prompt, boleh ditambah foto referensi sampai 10.' }
+      }
       return { mode: m.value, labelId: 'Video Referensi Jadi Video', labelEn, desc: 'Gerakan/gaya video referensi jadi panduan, subjeknya dari foto kamu.' }
     case 'extend':
       return { mode: m.value, labelId: 'Lanjutkan Video', labelEn, desc: 'Upload 1 video, hasilnya kelanjutan dari video itu. Prompt boleh dikosongkan.' }

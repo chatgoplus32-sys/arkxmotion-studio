@@ -7,6 +7,9 @@
 // motion_control_std (Motion Control) — semua dari GET /models live;
 // nonax_video_v2 dari notice resmi API 20 Des 2026 (belum muncul di
 // /models saat audit). Harga model lama TIDAK berubah (tanpa drift).
+// Audit 23 Des 2026: +k45_video (Kling 4.5) dan +pixverse_v7 (PixVerse
+// V7) dari docs resmi api.universeai.id/v1/docs.md (rilis 21 Des 2026) —
+// mode/durasi/aspek/harga combo apa adanya dari docs, tanpa markup.
 // Upstream bisa berubah kapan saja
 // (model maintenance hilang dari /models) — relay tetap menolak combo yang
 // tidak ada di katalog ini, dan error upstream diteruskan apa adanya.
@@ -296,6 +299,13 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     modes: [{ value: 'image-to-video', label: 'Reference to Video', minImages: 1, maxImages: 10, promptRequired: true, durations: ['15'] }, { value: 'subject', label: 'Image to Video', minImages: 1, maxImages: 1, promptRequired: true, durations: ['15', '20'] }, { value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['20'] }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 2, maxImages: 2, promptRequired: true, durations: ['20'] }],
     prices: [...hargaPer(['image-to-video'], [['15', '720p', 6300]]), ...hargaPer(['subject', 'text-to-video', 'first-end-frame'], [['20', '720p', 6300]])],
   },
+  k45_video: {
+    id: 'k45_video', name: 'Kling 4.5', stable: false, promptMax: 50000,
+    durations: ['15', '30', '45'], resolutions: ['480p'], aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'],
+    defaults: { duration: '15', resolution: '480p', aspect: '9:16' }, sendDuration: true,
+    modes: [{ value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['15', '30', '45'] }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 1, maxImages: 2, promptRequired: true, durations: ['15', '30', '45'] }],
+    prices: hargaPer(['text-to-video', 'first-end-frame'], [['15', '480p', 6840], ['30', '480p', 9630], ['45', '480p', 12330]]),
+  },
   seedance_2_15s: {
     id: 'seedance_2_15s', name: 'Seedance 2.0 15s', stable: false, promptMax: 2000,
     durations: ['15'], resolutions: ['720p'], aspects: ['9:16', '16:9', '1:1', '4:3'],
@@ -393,6 +403,13 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
     modes: [{ value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true }, { value: 'image-to-video', label: 'Foto ke Video', minImages: 1, maxImages: 10, promptRequired: true }],
     prices: hargaPer(['text-to-video', 'image-to-video'], [['15', '720p', 3000], ['30', '720p', 4500]]),
+  },
+  pixverse_v7: {
+    id: 'pixverse_v7', name: 'PixVerse V7', stable: false, promptMax: 20000,
+    durations: ['15', '30', '60'], resolutions: ['720p'], aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'],
+    defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
+    modes: [{ value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['15', '30', '60'] }, { value: 'subject', label: 'Subjek', minImages: 1, maxImages: 1, promptRequired: true, durations: ['15', '30', '60'] }, { value: 'image-to-video', label: 'Reference to Video', minImages: 1, maxImages: 10, promptRequired: true, durations: ['15', '30', '60'] }, { value: 'video-to-video', label: 'Video ke Video', minImages: 0, maxImages: 10, promptRequired: true, durations: ['15', '30'], video: 'required' }],
+    prices: [...hargaPer(['text-to-video', 'subject', 'image-to-video'], [['15', '720p', 4950], ['30', '720p', 6750], ['60', '720p', 9450]]), ...hargaPer(['video-to-video'], [['15', '720p', 6750], ['30', '720p', 9450]])],
   },
   video_upscale: {
     id: 'video_upscale', name: 'Upscale Video', stable: false, promptMax: 2000,

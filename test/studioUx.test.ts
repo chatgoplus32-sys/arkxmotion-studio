@@ -2,7 +2,7 @@
 // Ritme Citra: pilih model AI → cara pakai/mode → ukuran/durasi/resolusi
 // → lampirkan → prompt → periksa & buat. Provider lain (Nxbot, SV labs,
 // PSbot, Drghi, Muller), jalur ARKXVids Premium, backend/billing/tarif
-// tidak diganggu. Yang dikunci: 31 model (77 entri model×mode katalog
+// tidak diganggu. Yang dikunci: 33 model (83 entri model×mode katalog
 // halaman) berkelompok keluarga + filter kemampuan, harga kartu/combo =
 // tarif spec yang ditagih wallet (termasuk per-detik HappyWAN dan edit
 // 2× durasi sumber), aturan lampiran/mode cermin buildUniverseAiPayload,
@@ -42,18 +42,19 @@ import {
 const PAGE = readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
 const metaOf = (apiModel: string, mode: string) => studioMetaOfValue(studioValueFor(apiModel, mode))!
 
-test('katalog Studio: 31 model, 77 entri model×mode sama persis katalog halaman', () => {
+test('katalog Studio: 33 model, 83 entri model×mode sama persis katalog halaman', () => {
   const catalog = studioCatalog()
-  assert.equal(catalog.length, 31)
-  assert.equal(PROVIDER_MODELS.universeai.length, 77)
+  assert.equal(catalog.length, 33)
+  assert.equal(PROVIDER_MODELS.universeai.length, 83)
   // Setiap entri katalog halaman terwakili tepat satu model+mode di panel,
   // dan sebaliknya — tidak ada model hilang/bertambah diam-diam.
   const dariPanel = catalog.flatMap((m) => m.modes.map((md) => studioValueFor(m.apiModel, md.value))).sort()
   assert.deepEqual(dariPanel, PROVIDER_MODELS.universeai.map((m) => m.value).sort())
-  // Kelompok keluarga: Seedance 9, HappyWAN 7, Wan 7, Kling&MiniMax 3, Lainnya 5.
+  // Kelompok keluarga: Seedance 9, HappyWAN 7, Wan 7, Kling&MiniMax 4
+  // (Kling 4.5 masuk sini), Lainnya 6 (PixVerse V7 keluarga baru).
   assert.deepEqual(
     STUDIO_GROUPS.map((g) => studioModelsInGroup(g.id).length),
-    [9, 7, 7, 3, 5],
+    [9, 7, 7, 4, 6],
   )
   // Nama tampil tidak ada yang sama persis.
   const labels = catalog.map((m) => m.label)
@@ -123,6 +124,83 @@ test('harga kartu/combo = tarif spec yang ditagih (sampel tiap kelompok)', () =>
   assert.equal(metaOf('muse_ai', 'image-to-video').meta.minPrice, 180)
   assert.equal(metaOf('omni_flash_i2v', 't2v').meta.minPrice, 540)
   assert.equal(Math.min(...studioCatalog().map((m) => m.minPrice)), 180)
+})
+
+test('model baru 21 Des 2026: Kling 4.5 + PixVerse V7 (kelompok/mode/harga/lampiran)', () => {
+  // Kling 4.5 masuk Kling & MiniMax; PixVerse V7 keluarga baru di Lainnya.
+  const kling45 = metaOf('k45_video', 'text-to-video').meta
+  assert.equal(kling45.group, 'kling-minimax')
+  assert.equal(kling45.label, 'Kling 4.5')
+  assert.equal(kling45.minPrice, 6840)
+  assert.equal(kling45.promptMax, 50000)
+  assert.deepEqual(kling45.aspects, ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'])
+  assert.deepEqual(kling45.modes.map((m) => studioModeMetaOf(kling45, m.value).labelId),
+    ['Video dari Teks', 'Foto Awal + Akhir'])
+  assert.deepEqual(studioModeLimits(kling45, 'first-end-frame'),
+    { minImages: 1, maxImages: 2, video: 'none', maxVideos: 0, audio: 'none', maxAudios: 0, promptRequired: true })
+  // Harga combo upstream apa adanya (tanpa markup), resolusi otomatis 480p.
+  for (const mode of ['text-to-video', 'first-end-frame']) {
+    assert.deepEqual(studioCombos(kling45, mode).map((c) => [c.duration, c.resolution, c.price]),
+      [['15', '480p', 6840], ['30', '480p', 9630], ['45', '480p', 12330]])
+  }
+  assert.equal(kling45.perDetik, false)
+
+  const pix = metaOf('pixverse_v7', 'text-to-video').meta
+  assert.equal(pix.group, 'lainnya')
+  assert.equal(pix.label, 'PixVerse V7')
+  assert.equal(pix.minPrice, 4950)
+  assert.equal(pix.promptMax, 20000)
+  assert.deepEqual(pix.aspects, ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'])
+  assert.deepEqual(pix.modes.map((m) => studioModeMetaOf(pix, m.value).labelId),
+    ['Video dari Teks', 'Subjek (1 foto)', 'Foto Referensi Jadi Video', 'Edit Video (video acuan)'])
+  assert.deepEqual(studioModeLimits(pix, 'subject'),
+    { minImages: 1, maxImages: 1, video: 'none', maxVideos: 0, audio: 'none', maxAudios: 0, promptRequired: true })
+  assert.deepEqual(studioModeLimits(pix, 'image-to-video'),
+    { minImages: 1, maxImages: 10, video: 'none', maxVideos: 0, audio: 'none', maxAudios: 0, promptRequired: true })
+  assert.deepEqual(studioModeLimits(pix, 'video-to-video'),
+    { minImages: 0, maxImages: 10, video: 'required', maxVideos: 1, audio: 'none', maxAudios: 0, promptRequired: true })
+  for (const mode of ['text-to-video', 'subject', 'image-to-video']) {
+    assert.deepEqual(studioCombos(pix, mode).map((c) => [c.duration, c.resolution, c.price]),
+      [['15', '720p', 4950], ['30', '720p', 6750], ['60', '720p', 9450]])
+  }
+  assert.deepEqual(studioCombos(pix, 'video-to-video').map((c) => [c.duration, c.resolution, c.price]),
+    [['15', '720p', 6750], ['30', '720p', 9450]])
+  assert.equal(pix.perDetik, false)
+
+  // Payload submit: model/mode/duration/aspect/resolution/media benar,
+  // harga builder = combo yang ditampilkan.
+  const img = (n: number) => Array.from({ length: n }, (_, i) => `https://x/${i}.jpg`)
+  const k45 = buildUniverseAiPayload(getUniverseAiParsed('ua:k45_video:first-end-frame')!, {
+    prompt: 'kamera mendekat', imageUrls: img(2), aspectRatio: '21:9', duration: 45, resolution: '480p',
+  })
+  assert.deepEqual(k45.payload, {
+    model: 'k45_video', mode: 'first-end-frame', resolution: '480p',
+    prompt: 'kamera mendekat', aspect: '21:9', images: img(2), duration: '45',
+  })
+  assert.equal(k45.price, 12330)
+  assert.equal(k45.comboKey, 'k45_video|first-end-frame|45|480p')
+  const pixV2v = buildUniverseAiPayload(getUniverseAiParsed('ua:pixverse_v7:video-to-video')!, {
+    prompt: 'ubah jadi anime', videoUrl: 'https://x/v.mp4', aspectRatio: '9:16', duration: 30, resolution: '720p',
+  })
+  assert.deepEqual(pixV2v.payload, {
+    model: 'pixverse_v7', mode: 'video-to-video', resolution: '720p',
+    prompt: 'ubah jadi anime', aspect: '9:16', video: 'https://x/v.mp4', duration: '30',
+  })
+  assert.equal(pixV2v.price, 9450)
+  // Batas lampiran builder = batas UI.
+  assert.throws(() => buildUniverseAiPayload(getUniverseAiParsed('ua:pixverse_v7:subject')!, {
+    prompt: 'x', imageUrls: img(2), aspectRatio: '9:16', duration: 15, resolution: '720p',
+  }), /membutuhkan 1-1 foto/)
+  assert.throws(() => buildUniverseAiPayload(getUniverseAiParsed('ua:pixverse_v7:video-to-video')!, {
+    prompt: 'x', aspectRatio: '9:16', duration: 15, resolution: '720p',
+  }), /membutuhkan 1 video referensi/)
+  assert.throws(() => buildUniverseAiPayload(getUniverseAiParsed('ua:k45_video:text-to-video')!, {
+    prompt: 'x', imageUrls: img(1), aspectRatio: '9:16', duration: 15, resolution: '480p',
+  }), /membutuhkan 0-0 foto/)
+  // Validasi sebelum charge + promptMax per model.
+  assert.equal(studioValidate(pix, 'subject', 'orang tersenyum', { images: 1, videos: 0, audios: 0 }, { ratio: '3:4' }), null)
+  assert.match(studioValidate(pix, 'video-to-video', 'edit', { images: 0, videos: 0, audios: 0 })!, /1 video referensi/)
+  assert.match(studioValidate(kling45, 'text-to-video', 'x'.repeat(50001), { images: 0, videos: 0, audios: 0 })!, /maks 50\.000/)
 })
 
 test('per-detik HappyWAN + edit 2× sumber: rincian dan total dari combo harga', () => {
@@ -268,7 +346,7 @@ test('segel sumber: ritme Studio berurutan, grid lama + provider lain + Premium 
   assert.match(PAGE, /\{isStudioUx && stMeta && stLimits && stCombo && \(/)
   assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && \(/)
   // Kartu layanan + panel saldo jujur, top up rute yang ada.
-  assert.ok(PAGE.includes('31 model AI · <b className="text-foreground">mulai Rp180</b>/video'))
+  assert.ok(PAGE.includes('33 model AI · <b className="text-foreground">mulai Rp180</b>/video'))
   assert.ok(PAGE.includes('href="/topup/universeai"'))
   assert.ok(PAGE.includes('Top Up Saldo ARKX Studio →'))
   // Validasi panel dipakai validateGenerate sebelum charge; builder tetap gerbang.

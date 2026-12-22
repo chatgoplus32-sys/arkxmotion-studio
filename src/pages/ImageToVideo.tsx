@@ -126,7 +126,7 @@ const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommen
   seavi: { tagline: 'Banyak model populer (Kling, Seedance, Wan) — bayar pakai token, 1–2 token per video.' },
   posbot: { tagline: 'Banyak pilihan model (Grok, Seedance, Wan, Kling, Omni Flash) — bayar saldo Rupiah per video, harga jelas di tiap model.' },
   dirghi: { tagline: 'Grok, Wan video panjang, dan MiniMax H3 5 cara pakai — bayar saldo Rupiah per video, harga jelas di tiap model.' },
-  universeai: { tagline: '31 model (Seedance, HappyWAN, Wan, Kling, OmniFlash) — bayar saldo Rupiah, harga persis tampil sebelum generate.' },
+  universeai: { tagline: '33 model (Seedance, HappyWAN, Wan, Kling, PixVerse, OmniFlash) — bayar saldo Rupiah, harga persis tampil sebelum generate.' },
   muller: { tagline: 'Katalog model video live dari Muller — bayar saldo Rupiah, harga terlihat di tiap model sebelum generate.' },
 }
 
@@ -5408,7 +5408,7 @@ export default function ImageToVideoPage() {
                     ) : pid === 'dirghi' ? (
                       <>10 model AI · <b className="text-foreground">Rp1.000–3.500</b>/video</>
                     ) : pid === 'universeai' ? (
-                      <>31 model AI · <b className="text-foreground">mulai Rp180</b>/video</>
+                      <>33 model AI · <b className="text-foreground">mulai Rp180</b>/video</>
                     ) : pid === 'muller' ? (
                       mullerCatalog.length > 0 ? (
                         <>{mullerCatalog.length} model AI katalog live{muKatalogMinPrice > 0 ? <> · <b className="text-foreground">mulai {formatRp(muKatalogMinPrice)}</b>/video</> : <> · <b className="text-foreground">saldo Rupiah</b>/video</>}</>
@@ -5661,7 +5661,7 @@ export default function ImageToVideoPage() {
               )}
             </div>
             <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
-              <div>31 model AI · <b className="text-foreground">mulai Rp180 per generate</b> (harga persis tiap model/durasi/resolusi tertera di langkah 3–5, totalnya di langkah 8)</div>
+              <div>33 model AI · <b className="text-foreground">mulai Rp180 per generate</b> (harga persis tiap model/durasi/resolusi tertera di langkah 3–5, totalnya di langkah 8)</div>
               {user?.role !== 'admin' && <div>Generate gagal: <b className="text-success">saldo kembali otomatis</b></div>}
             </div>
             {user?.role !== 'admin' && authToken && stSaldoKurang && (
@@ -7644,7 +7644,7 @@ export default function ImageToVideoPage() {
         <div id="studio-ux" className="space-y-4">
           <Section
             title="3 · Pilih Model AI"
-            sub="Ketuk satu kartu model. 31 model dikelompokkan per keluarga; harga di kartu adalah harga mulai model itu — harga persisnya mengikuti cara pakai, durasi, dan resolusi yang kamu pilih, dan totalnya selalu tampil sebelum generate."
+            sub="Ketuk satu kartu model. 33 model dikelompokkan per keluarga; harga di kartu adalah harga mulai model itu — harga persisnya mengikuti cara pakai, durasi, dan resolusi yang kamu pilih, dan totalnya selalu tampil sebelum generate."
           >
             <div className="mb-3">
               <Label>Cari model</Label>
@@ -7736,7 +7736,7 @@ export default function ImageToVideoPage() {
               return !q.split(/\s+/).every((w) => hay.includes(w))
             })) && (
               <p className="rounded-xl border border-dashed border-border/60 bg-card/20 px-4 py-5 text-center text-sm text-muted-foreground">
-                Tidak ada model yang cocok. Hapus kata pencarian / ganti saringannya untuk melihat semua 31 model.
+                Tidak ada model yang cocok. Hapus kata pencarian / ganti saringannya untuk melihat semua 33 model.
               </p>
             )}
           </Section>
