@@ -2382,16 +2382,20 @@ async function simpanHasilJob(
         }
         lupakanAkunJob(jobId)
       }
+      // Body HTML (halaman error Cloudflare upstream) jangan diteruskan
+      // mentah ke klien — ringkas jadi penanda saja.
+      const ringkas = errText.trim().startsWith('<') ? '(respons HTML upstream)' : errText.slice(0, 200)
       return res.status(upstreamRes.status === 404 ? 404 : 502).json({
         ok: false,
-        error: `ARKX Nxbot menolak unduhan: HTTP ${upstreamRes.status} ${errText.slice(0, 200)}`,
+        error: `ARKX Nxbot menolak unduhan: HTTP ${upstreamRes.status} ${ringkas}`,
       })
     }
 
     const contentType = upstreamRes.headers.get('content-type') || ''
     if (contentType.includes('application/json')) {
       const errText = await upstreamRes.text().catch(() => '')
-      return res.status(502).json({ ok: false, error: `ARKX Nxbot tidak mengirim file: ${errText.slice(0, 200)}` })
+      const ringkas = errText.trim().startsWith('<') ? '(respons HTML upstream)' : errText.slice(0, 200)
+      return res.status(502).json({ ok: false, error: `ARKX Nxbot tidak mengirim file: ${ringkas}` })
     }
 
     const { mimeType, ext } = resolveMediaType(contentType, String(req.body?.filename || ''))

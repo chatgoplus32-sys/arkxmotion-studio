@@ -1807,41 +1807,60 @@ export async function downloadNexabotResult(
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
   if (!apiKey && !cookies && !auth.master) return { ok: false, error: 'ARKX Nxbot: tidak ada API key / cookie session yang valid' }
-  try {
-    const res = await fetch(`${NEXABOT_BASE}${path ?? `/download/${jobId}`}`, {
-      method: 'GET',
-      headers: { ...authHeaders(auth), ...(await appAuthHeadersFresh()) },
-    })
+  // Unduh hasil yang sudah jadi: 502 sesaat di endpoint unduh upstream
+  // pernah menggagalkan video yang sudah selesai me-render (live 22 Des
+  // 2026) — ulangi beberapa kali untuk kegagalan 5xx/jaringan; body HTML
+  // halaman error jangan ditumpahkan mentah ke UI.
+  let lastError = 'Download gagal'
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(`${NEXABOT_BASE}${path ?? `/download/${jobId}`}`, {
+        method: 'GET',
+        headers: { ...authHeaders(auth), ...(await appAuthHeadersFresh()) },
+      })
 
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '')
-      const alasan = auth.master ? jsonErrorMessage(errText) : null
-      return { ok: false, error: alasan || `Download gagal: HTTP ${res.status} ${errText.slice(0, 200)}` }
-    }
-
-    const contentType = res.headers.get('content-type') || ''
-
-    // ARKX Nxbot download endpoint returns binary video directly (not JSON)
-    if (contentType.includes('application/json')) {
-      // Legacy: JSON response with URL
-      const data = await res.json()
-      if (!data.ok) {
-        return { ok: false, error: data.error || 'Download gagal' }
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '')
+        const alasan = auth.master ? jsonErrorMessage(errText) : null
+        const ringkas = errText.trim().startsWith('<') ? '(respons HTML upstream)' : errText.slice(0, 200)
+        lastError = alasan || `Download gagal: HTTP ${res.status} ${ringkas}`
+        if (res.status >= 500 && attempt < 2) {
+          await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
+          continue
+        }
+        return { ok: false, error: lastError }
       }
-      return { ok: true, url: data.url }
+
+      const contentType = res.headers.get('content-type') || ''
+
+      // ARKX Nxbot download endpoint returns binary video directly (not JSON)
+      if (contentType.includes('application/json')) {
+        // Legacy: JSON response with URL
+        const data = await res.json()
+        if (!data.ok) {
+          return { ok: false, error: data.error || 'Download gagal' }
+        }
+        return { ok: true, url: data.url }
+      }
+
+      // Binary response — use blob URL directly for preview & download
+      // (external hosting services unreliable: CORS, tmpfiles returns HTML, etc.)
+      const blob = await res.blob()
+      console.log(`[nexabot] Downloaded ${blob.size} bytes as ${contentType}`)
+
+      const blobUrl = URL.createObjectURL(blob)
+      console.log(`[nexabot] Created blob URL for preview: ${blobUrl.slice(0, 60)}...`)
+      return { ok: true, url: blobUrl, blobUrl }
+    } catch (err: any) {
+      lastError = err?.message || 'Download error'
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
+        continue
+      }
+      return { ok: false, error: lastError }
     }
-
-    // Binary response — use blob URL directly for preview & download
-    // (external hosting services unreliable: CORS, tmpfiles returns HTML, etc.)
-    const blob = await res.blob()
-    console.log(`[nexabot] Downloaded ${blob.size} bytes as ${contentType}`)
-
-    const blobUrl = URL.createObjectURL(blob)
-    console.log(`[nexabot] Created blob URL for preview: ${blobUrl.slice(0, 60)}...`)
-    return { ok: true, url: blobUrl, blobUrl }
-  } catch (err: any) {
-    return { ok: false, error: err.message || 'Download error' }
   }
+  return { ok: false, error: lastError }
 }
 
 /**

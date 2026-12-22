@@ -80,7 +80,11 @@ export const NEXABOT_PROXY_POLICY: Record<NexabotProxyAction, NexabotProxyPolicy
   // (≈10–60 detik, tulis HTTP timeout ≥ 5 menit). Satu percobaan — request
   // sudah memotong 0,1 cr di sisi upstream saat gambar jadi.
   'image': { timeoutMs: 300_000, attempts: 1, label: 'generate gambar' },
-  download: { timeoutMs: 180_000, attempts: 1, label: 'unduh hasil' },
+  // Unduh hasil: read-only (job sudah dibayar & selesai) — 502 sesaat
+  // upstream downloadendpoint pernah menggagalkan penyimpanan video yang
+  // sudah jadi (live 22 Des 2026: simpan + fallback unduh sama-sama kena
+  // 502 HTML). Mengulang GET tidak memotong apa pun, jadi 3 percobaan.
+  download: { timeoutMs: 180_000, attempts: 3, label: 'unduh hasil' },
   // Jalur cadangan (path yang tidak dikenali): tetap diberi timeout supaya tidak
   // menggantung tanpa batas, tapi tanpa retry karena isinya tidak diketahui.
   generic: { timeoutMs: 180_000, attempts: 1, label: 'proxy ARKX Nxbot' },
