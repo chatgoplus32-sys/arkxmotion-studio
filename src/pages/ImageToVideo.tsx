@@ -3738,7 +3738,13 @@ export default function ImageToVideoPage() {
                   // Veo bisa antre jauh lebih lama dari estimasi 75 detik docs;
                   // 120 poll (~9 menit) terbukti timeout saat job masih jalan.
                   // NexaVids extend/r2v juga bisa 2–5 menit + antre lane.
-                  ...(isVeo || isNexavidsModel || isHappywanModel || isPremiumWebModel ? { maxAttempts: 300, maxTotalMs: 30 * 60 * 1000 } : {}),
+                  // stuckMs 5 menit khusus jalur premium: upstream membunuh job
+                  // yang berputar di tahap submit/waking setelah ±11 menit
+                  // (kasus nyata 22 Des 2026), jadi hentikan lebih awal lewat
+                  // jalur refund yang sama alih-alih menunggu upstream.
+                  ...(isVeo || isNexavidsModel || isHappywanModel || isPremiumWebModel
+                    ? { maxAttempts: 300, maxTotalMs: 30 * 60 * 1000, stuckMs: 5 * 60 * 1000 }
+                    : {}),
                   // Poll status itu read-only, jadi hiccup upstream (proxy 504
                   // / rate limit) ditunggu dengan backoff, bukan menggagalkan job.
                   onRetry: ({ status, delayMs, message }) => {
