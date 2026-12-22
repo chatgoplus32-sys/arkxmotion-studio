@@ -231,6 +231,11 @@ test('Kie Motion Control: override harga ikut ke endpoint publik per model (menu
   const eff = readFileSync(new URL('../src/lib/effectivePricing.ts', import.meta.url), 'utf8')
   assert.ok(eff.includes("'kie'"), 'cermin harga klien harus mengenal provider kie')
   assert.ok(eff.includes('kie: parseProvider(providers.kie'), 'cermin harga klien harus mem-parse kie dari /api/public/pricing')
+  // Label dropdown tiap model Kie memakai harga per model (katalog wallet +
+  // override), bukan satu harga default yang sama untuk semua model.
+  assert.ok(motion.includes("providerId !== 'kie'"), 'withEffectivePrices harus mengenal provider kie')
+  assert.ok(motion.includes('kieWallet?.models'), 'harga model Kie di dropdown harus dari katalog wallet')
+  assert.ok(!motion.includes('kiePrice ?? 1500'), 'label Kie tidak boleh memakai satu harga default')
 })
 
 test('nilai null menghapus override → kembali ke katalog kode', () => {

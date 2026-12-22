@@ -271,11 +271,20 @@ const SIMPLE_MODEL_LABELS: Record<string, string> = {
   'dg:kling_3.0_mc_pro': 'Kling MC 3.0 Pro · 1080p · 30 detik',
 }
 
-/** Terapkan override harga admin ke daftar model ARKX SV labs/ARKX PSbot di menu ini. */
-function withEffectivePrices<M extends { key: string; cr: number }>(providerId: string, models: M[]): M[] {
-  if (providerId !== 'seavi' && providerId !== 'posbot' && providerId !== 'dirghi') return models
+/** Terapkan override harga admin ke daftar model ARKX SV labs/ARKX PSbot/Kie di menu ini. */
+function withEffectivePrices<M extends { key: string; cr: number }>(
+  providerId: string,
+  models: M[],
+  kieModels?: Record<string, number>,
+): M[] {
+  if (providerId !== 'seavi' && providerId !== 'posbot' && providerId !== 'dirghi' && providerId !== 'kie') return models
   return models.map((m) => {
-    const ov = overrideFor(providerId as 'seavi' | 'posbot' | 'dirghi', m.key.split(':')[1])
+    const slug = m.key.split(':')[1] || ''
+    // Kie: katalog wallet sudah berisi override admin per model; overrideFor
+    // hanya cadangan saat wallet belum dimuat.
+    const ov = providerId === 'kie'
+      ? (kieModels?.[slug] ?? overrideFor('kie', slug))
+      : overrideFor(providerId as 'seavi' | 'posbot' | 'dirghi', slug)
     return ov == null ? m : { ...m, cr: ov }
   })
 }
@@ -284,7 +293,6 @@ function motionModelLabel(
   providerId: MotionProviderId,
   model: { key: string; label: string; cr: number },
   rhPricing?: { models: Record<string, number>; defaultCharge: number },
-  kiePrice?: number,
 ): string {
   const name = SIMPLE_MODEL_LABELS[model.key] || model.label
   const rhAction = RH_KEY_TO_ACTION[model.key]
@@ -298,7 +306,7 @@ function motionModelLabel(
       : (providerId as string) === 'runninghub'
         ? `${formatRp(rhPrice)}/generate`
         : providerId === 'kie'
-          ? `${formatRp(kiePrice ?? 1500)}/generate`
+          ? `${formatRp(model.cr)}/generate`
           : (providerId as string) === 'markastools'
             ? 'langganan MarkasTools'
             : `${model.cr} kredit`
@@ -581,7 +589,7 @@ export default function MotionPage() {
   const currentProviderRaw = provider === 'muller'
     ? { name: 'ARKX Muller', models: mullerCatalog.map((m) => ({ key: `mlr:${m.id}`, label: m.name || m.id, cr: mullerHargaMulai(m) })) }
     : currentProviderRawBase
-  const currentProvider = { ...currentProviderRaw, models: withEffectivePrices(provider, currentProviderRaw.models) }
+  const currentProvider = { ...currentProviderRaw, models: withEffectivePrices(provider, currentProviderRaw.models, kieWallet?.models) }
   const recommendedModelKey = MOTION_RECOMMENDED_MODEL[provider as MotionProviderId] || ''
   const currentModel = currentProvider.models.find((m) => m.key === modelKey) || currentProvider.models[0]
   const isOmni = modelKey === 'rn:google-omni'
@@ -3298,7 +3306,7 @@ export default function MotionPage() {
                   onChange={(e) => setModelKey(e.target.value)}
                   options={[...currentProvider.models]
                     .sort((a, b) => Number(b.key === recommendedModelKey) - Number(a.key === recommendedModelKey))
-                    .map((m) => ({ value: m.key, label: motionModelLabel(provider as MotionProviderId, m, rhPricing, kieWallet?.charge) }))}
+                    .map((m) => ({ value: m.key, label: motionModelLabel(provider as MotionProviderId, m, rhPricing) }))}
                 />
               </div>
 
