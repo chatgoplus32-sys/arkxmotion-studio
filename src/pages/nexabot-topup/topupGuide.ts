@@ -9,7 +9,7 @@ export type TopupKind = 'balance' | 'package' | 'premium'
 
 /** Tarif Premium Credit per generate (cermin shared/pricing.ts premiumUnitsForModel/4). */
 export const PREMIUM_MODEL_TARIFFS: Array<{ name: string; credits: number }> = [
-  { name: 'NexaVids 2.0', credits: 0.5 },
+  { name: 'ARKXVids 2.0', credits: 0.5 },
   { name: 'HappyWAN 10 detik', credits: 0.5 },
   { name: 'HappyWAN 15 detik', credits: 1.5 },
   { name: 'Kling Motion Control 3.0', credits: 1.5 },
@@ -59,7 +59,7 @@ export function buildTopupSummary(input: TopupSummaryInput): TopupSummary {
       gets: `Saldo Premium Credit bertambah ${formatCredit(credits)} kredit (${estimatePremiumGenerates(credits).label} model premium).`,
       expiry: 'Berlaku 48 jam sejak pembayaran lunas — sisa yang tidak terpakai hangus.',
       warnings: [
-        'Premium Credit hanya untuk model premium (NexaVids 2.0, HappyWAN, HappyWan 45 detik, Seedance 2.5 Flash, Kling Motion Control 3.0).',
+        'Premium Credit hanya untuk model premium (ARKXVids 2.0, HappyWAN, HappyWan 45 detik, Seedance 2.5 Flash, Kling Motion Control 3.0).',
         'Ini BUKAN saldo Rupiah dan BUKAN Paket Unlimited.',
         'Beli secukupnya: kredit hangus 48 jam setelah lunas dan pembelian tidak dapat direfund.',
       ],
@@ -76,7 +76,7 @@ export function buildTopupSummary(input: TopupSummaryInput): TopupSummary {
       expiry: `Masa aktif ${days} hari sejak pembayaran lunas${days > 1 ? '; beli lagi saat masih aktif, masa berlakunya ditumpuk' : ''}.`,
       warnings: [
         'Paket ini TIDAK menambah saldo Rupiah dan TIDAK menambah Premium Credit.',
-        'Model premium (NexaVids 2.0, HappyWAN, HappyWan 45 detik, Seedance 2.5 Flash, Kling Motion Control 3.0) tetap berbayar Premium Credit/saldo — tidak gratis dari paket ini.',
+        'Model premium (ARKXVids 2.0, HappyWAN, HappyWan 45 detik, Seedance 2.5 Flash, Kling Motion Control 3.0) tetap berbayar Premium Credit/saldo — tidak gratis dari paket ini.',
       ],
     }
   }

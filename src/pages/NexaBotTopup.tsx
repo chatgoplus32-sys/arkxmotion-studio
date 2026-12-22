@@ -287,7 +287,7 @@ export default function NexaBotTopupPage() {
       kind: 'premium',
       icon: <Gem className="h-6 w-6" />,
       judul: 'Premium Credit',
-      untuk: 'Khusus model premium: NexaVids 2.0, HappyWAN, HappyWan 45 detik, Seedance 2.5 Flash, Kling Motion Control 3.0.',
+      untuk: 'Khusus model premium: ARKXVids 2.0, HappyWAN, HappyWan 45 detik, Seedance 2.5 Flash, Kling Motion Control 3.0.',
       contoh: 'Hangus 48 jam setelah lunas — beli secukupnya untuk dipakai sekarang.',
       status: `Premium Credit kamu sekarang: ${formatCredit(premiumCredits)} kredit`,
     },

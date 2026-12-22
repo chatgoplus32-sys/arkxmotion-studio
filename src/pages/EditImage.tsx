@@ -109,9 +109,9 @@ const NEXABOT_IMAGE_MODELS: ImageModelOption[] = [
   { value: 'nb:mai_image_2_5_pro', label: 'MAI Image 2.5 Pro (ARKX Nxbot)', cr: 0.1, apiModel: 'gpt-image', upstreamModel: 'mai_image_25_pro' },
   // Jalur lama mode `img` tetap ada supaya tidak menghilangkan pilihan pengguna.
   { value: 'nb:img', label: '✨ GPT Image (ARKX Nxbot)', cr: 0.1, apiModel: 'img' },
-  // NexaVids 2.0 mode img (/api/v1/nexavids): tarif member 0,5 Premium
+  // ARKXVids 2.0 mode img (/api/v1/nexavids): tarif member 0,5 Premium
   // Credit/gambar = Rp500 (shared/pricing.ts nexavids_img), khusus API key.
-  { value: 'nb:nexavids_img', label: 'NexaVids 2.0 Image — Premium (ARKX Nxbot)', cr: 0.5, apiModel: 'nexavids_img', upstreamModel: 'nexavids_2_0' },
+  { value: 'nb:nexavids_img', label: 'ARKXVids 2.0 Image — Premium (ARKX Nxbot)', cr: 0.5, apiModel: 'nexavids_img', upstreamModel: 'nexavids_2_0' },
 ]
 
 const RUNNINGHUB_IMAGE_MODELS = [
@@ -512,7 +512,7 @@ export default function EditImagePage() {
     if (provider === 'nexabot' && user?.role !== 'admin' && nbWallet && !nbFreeForCurrentModel
       && !(String(currentModel?.apiModel || '').startsWith('nexavids_') && (nbWallet.premium_credits ?? 0) >= 0.5)
       && (nbWallet.balance < (nbWallet.price ?? NEXABOT_PRICE_FALLBACK))) {
-      addToast(`Saldo ARKX Nxbot tidak cukup (${formatRp(nbWallet.balance)}). Top up saldo atau Premium Credit NexaVids di halaman Top Up ARKX Nxbot.`, 'error')
+      addToast(`Saldo ARKX Nxbot tidak cukup (${formatRp(nbWallet.balance)}). Top up saldo atau Premium Credit ARKXVids di halaman Top Up ARKX Nxbot.`, 'error')
       return
     }
     // Kie AI: saldo dipotong di muka (server yang memutuskan harga).
@@ -552,7 +552,7 @@ export default function EditImagePage() {
           nbCoveredRef.current = charge.unlimited
           setNbWallet((w) => (w ? { ...w, balance: charge.balance, premium_credits: charge.premiumCredits } : w))
           addLog(charge.premiumDeducted > 0
-            ? `💎 Premium Credit NexaVids terpotong 0,5 ✓ sisa ${charge.premiumCredits} kredit`
+            ? `💎 Premium Credit ARKXVids terpotong 0,5 ✓ sisa ${charge.premiumCredits} kredit`
             : charge.unlimited
               ? `🎟️ ${nbWallet?.unlimited?.active ? 'Paket Unlimited' : 'Premium Booster'} aktif — gambar ini gratis`
               : `💰 Saldo ARKX Nxbot terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success')
@@ -832,7 +832,7 @@ export default function EditImagePage() {
     let creditBalance: number | undefined
 
     if (nbUpstream === 'nexavids_2_0') {
-      // NexaVids 2.0 mode img: submit/poll/simpan lewat relay /nexavids
+      // ARKXVids 2.0 mode img: submit/poll/simpan lewat relay /nexavids
       // (API key + Premium Credit). Referensi dikompresi jadi data URI.
       const { submitNexabotNexavids, pollNexabotJob, saveNexabotResult } = lib
       const references: string[] = []
@@ -849,14 +849,14 @@ export default function EditImagePage() {
         landscape_16_9: '16:9', square: '1:1', square_hd: '1:1',
         portrait_4_3: '3:4', landscape_4_3: '4:3', portrait_16_9: '9:16', auto: '1:1',
       } as Record<string, string>)[nbImageSize] || '1:1'
-      addLog(`[1/3] Submit NexaVids 2.0 Image (${references.length} referensi, ${nvAspect})...`, 'info')
+      addLog(`[1/3] Submit ARKXVids 2.0 Image (${references.length} referensi, ${nvAspect})...`, 'info')
       const submitted = await submitNexabotNexavids({
         mode: 'img',
         prompt: prompt.trim(),
         aspectRatio: nvAspect,
         images: references.length > 0 ? references : undefined,
       }, auth)
-      if (!submitted.ok || !submitted.jobId) throw new Error(submitted.error || 'Submit NexaVids gagal')
+      if (!submitted.ok || !submitted.jobId) throw new Error(submitted.error || 'Submit ARKXVids gagal')
       addLog(`   ✓ Job ID: ${submitted.jobId}`, 'success')
       addLog(`[2/3] Polling status...`, 'info')
       await pollNexabotJob(submitted.jobId, auth, (msg) => addLog(`   ${msg}`, 'debug'), {
@@ -866,11 +866,11 @@ export default function EditImagePage() {
       })
       addLog(`[3/3] Menyimpan hasil permanen...`, 'info')
       const saved = await saveNexabotResult(submitted.jobId, auth, `nexavids-${submitted.jobId}.png`, `/nexavids/save/${submitted.jobId}`)
-      if (!saved.ok || !saved.url) throw new Error(saved.error || 'Simpan hasil NexaVids gagal')
+      if (!saved.ok || !saved.url) throw new Error(saved.error || 'Simpan hasil ARKXVids gagal')
       finalUrl = saved.url
       creditCost = submitted.creditCost ?? 0.4
       creditBalance = submitted.creditBalance
-      addLog(`   ✓ Selesai (NexaVids 2.0)`, 'success')
+      addLog(`   ✓ Selesai (ARKXVids 2.0)`, 'success')
     } else if (refFiles.length) {
       const hasil = await runNexabotReferenceEdit(lib, auth, {
         model: currentModel?.upstreamModel,
@@ -1878,9 +1878,9 @@ export default function EditImagePage() {
                   ) : provider === 'nexabot' ? (
                     <>
                       <div>• 💰 {formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/gambar dari saldo ARKX Nxbot</div>
-                      <div>• 💎 Premium Credit NexaVids: <b>{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (khusus NexaVids 2.0, 0,5/generate — top up di halaman Top Up ARKX Nxbot)</div>
+                      <div>• 💎 Premium Credit ARKXVids: <b>{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (khusus ARKXVids 2.0, 0,5/generate — top up di halaman Top Up ARKX Nxbot)</div>
                       {nbWallet?.unlimited?.active ? (
-                        <div>• ♾️ Unlimited aktif — gratis model reguler ({nexabotRemainingLabel(nbWallet.unlimited)}); NexaVids 2.0 tetap 0,5 Premium Credit/generate</div>
+                        <div>• ♾️ Unlimited aktif — gratis model reguler ({nexabotRemainingLabel(nbWallet.unlimited)}); ARKXVids 2.0 tetap 0,5 Premium Credit/generate</div>
                       ) : nbFreeForCurrentModel ? (
                         <div>• 🚀 Premium Booster aktif — GPT Image unlimited ({nexabotRemainingLabel(nbWallet?.booster_unlimited)})</div>
                       ) : (

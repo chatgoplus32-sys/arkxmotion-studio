@@ -1080,7 +1080,7 @@ export interface NexabotNexavidsParams {
 }
 
 /**
- * Submit NexaVids 2.0 (endpoint khusus /api/v1/nexavids lewat relay
+ * Submit ARKXVids 2.0 (endpoint khusus /api/v1/nexavids lewat relay
  * /nexavids): Premium — 0,4 Premium Credit per generate, HANYA API key
  * (kunci server / API key pribadi), sesi cookie tidak diterima. 429 aman
  * diulang (belum ada job); selain itu tanpa retry (menghindari job ganda).
@@ -1094,15 +1094,15 @@ export async function submitNexabotNexavids(
   const { apiKey, cookies } = normalizeValues(auth)
   if (!apiKey && !auth.master) {
     throw new Error(cookies
-      ? 'NexaVids 2.0 butuh API key ARKX Nxbot dengan Premium Credit — sesi cookie tidak diterima. Tambahkan API key di halaman Providers atau pakai kunci server.'
+      ? 'ARKXVids 2.0 butuh API key ARKX Nxbot dengan Premium Credit — sesi cookie tidak diterima. Tambahkan API key di halaman Providers atau pakai kunci server.'
       : 'ARKX Nxbot: tidak ada API key yang valid — cek halaman Providers')
   }
-  // Prompt NexaVids 2.0 maks 12.000 karakter (docs resmi) — gagal cepat di
+  // Prompt ARKXVids 2.0 maks 12.000 karakter (docs resmi) — gagal cepat di
   // klien dengan pesan jelas, bukan ditolak relay setelah upload media.
   const prompt = String(params.prompt || '').trim()
-  if (!prompt) throw new Error('NexaVids 2.0: prompt wajib diisi')
+  if (!prompt) throw new Error('ARKXVids 2.0: prompt wajib diisi')
   if (prompt.length > 12000) {
-    throw new Error(`NexaVids 2.0: prompt ${prompt.length.toLocaleString('id-ID')} karakter — maksimal 12.000 karakter.`)
+    throw new Error(`ARKXVids 2.0: prompt ${prompt.length.toLocaleString('id-ID')} karakter — maksimal 12.000 karakter.`)
   }
   const body: Record<string, any> = {
     mode: params.mode,
@@ -1131,16 +1131,16 @@ export async function submitNexabotNexavids(
       if (res.status === 429 && attempt < maxAttempts) {
         const retryAfter = Number(res.headers.get('retry-after'))
         const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 5000
-        opts.onRetry?.({ attempt, status: 429, delayMs, message: jsonErrorMessage(errText) || 'slot NexaVids penuh / jeda submit' })
+        opts.onRetry?.({ attempt, status: 429, delayMs, message: jsonErrorMessage(errText) || 'slot ARKXVids penuh / jeda submit' })
         await sleep(delayMs)
         continue
       }
-      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || 'Premium Credit ARKX Nxbot tidak cukup atau sudah kedaluwarsa untuk NexaVids 2.0 (perlu 0,4 Premium Credit) — top up di nexabot.id/credits#premium-credit.')
-      if (res.status === 503) throw new Error(jsonErrorMessage(errText) || 'NexaVids 2.0 sedang tidak tersedia — coba lagi nanti, saldo tidak terpotong.')
-      throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot NexaVids HTTP ${res.status}: ${errText.slice(0, 200)}`)
+      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || 'Premium Credit ARKX Nxbot tidak cukup atau sudah kedaluwarsa untuk ARKXVids 2.0 (perlu 0,4 Premium Credit) — top up di nexabot.id/credits#premium-credit.')
+      if (res.status === 503) throw new Error(jsonErrorMessage(errText) || 'ARKXVids 2.0 sedang tidak tersedia — coba lagi nanti, saldo tidak terpotong.')
+      throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot ARKXVids HTTP ${res.status}: ${errText.slice(0, 200)}`)
     }
     const data = await res.json()
-    if (!data.ok) throw new Error(data.error || 'ARKX Nxbot NexaVids: submit gagal')
+    if (!data.ok) throw new Error(data.error || 'ARKX Nxbot ARKXVids: submit gagal')
     return {
       ok: true,
       jobId: data.job_id,
@@ -1743,7 +1743,7 @@ export async function pollNexabotJob(
     // (preparing/uploading/submitting/"trying to submit"/"waking
     // account"/"server busy") selama stuckMs. Teks-teks itu satu kelompok:
     // upstream yang berputar di antaranya (kasus nyata 21 Des 2026:
-    // NexaVids 41 menit tanpa masuk render) tidak me-reset timer, tapi
+    // ARKXVids 41 menit tanpa masuk render) tidak me-reset timer, tapi
     // progres render yang berubah ("Processing model… 81%") selalu
     // me-reset — jadi job sah yang sedang me-render tidak kena.
     const loopText = `${String((job as any).stage || '')} ${lastProgress}`.toLowerCase()

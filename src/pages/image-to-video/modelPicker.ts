@@ -87,6 +87,7 @@ export function modelBadges(model: PickerModel): string[] {
 export function modelFamily(model: PickerModel): string {
   if (model.familyLabel) return model.familyLabel
   const hay = `${model.apiModel || ''} ${model.label} ${model.value}`.toLowerCase()
+  if (/nexavids|arkxvids/.test(hay)) return 'ARKXVids'
   if (/seedance/.test(hay)) return 'Seedance'
   if (/happywan|happy wan|hwlite|wan4/.test(hay)) return 'HappyWAN'
   if (/kling/.test(hay)) return 'Kling'
