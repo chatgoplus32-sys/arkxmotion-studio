@@ -397,6 +397,19 @@ export function mullerStatus(data: any): 'processing' | 'success' | 'failed' {
   return 'processing'
 }
 
+/**
+ * Pesan error Muller yang bisa ditindak. `insufficient_balance` datang dari
+ * AKUN MULLER DI SERVER (satuan Kredit) — bukan wallet Rp member — dan model
+ * video-acuan ditagih per detik video acuan (minimal 4 detik), jadi saldo bisa
+ * "ada" tapi tidak cukup untuk satu task. Dijelaskan supaya tidak bingung.
+ */
+export function mullerPesanError(pesan: string, code: string): string {
+  const dasar = code && !pesan.includes(code) ? `${pesan} (kode: ${code})` : pesan
+  if (code !== 'insufficient_balance') return dasar
+  return `${dasar} Saldo yang kurang adalah saldo akun ARKX Muller di server (Kredit), bukan saldo wallet Rp Anda. `
+    + 'Model video acuan ditagih per detik video acuan (minimal 4 detik) — perpendek video acuan, turunkan resolusi, atau top up akun Muller server.'
+}
+
 /** Pesan error task (jika ada). */
 export function mullerError(data: any): string {
   const d = data?.data ?? data
@@ -420,7 +433,7 @@ async function req<T>(key: string, path: string, init?: { method?: string; body?
   if (!res.ok || data?.ok === false) {
     const pesan = (typeof data?.error === 'string' ? data.error : data?.error?.message) || `HTTP ${res.status}`
     const code = String(data?.error?.code ?? data?.data?.error?.code ?? data?.error_code ?? '')
-    throw new Error(code && !String(pesan).includes(code) ? `${pesan} (kode: ${code})` : pesan)
+    throw new Error(mullerPesanError(pesan, code))
   }
   return data as T
 }

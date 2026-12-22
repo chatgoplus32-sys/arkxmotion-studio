@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
-const { normalizeMullerModels, mullerModelMeta, mullerModes, mullerModeMeta, mullerKategori, mullerTersedia, mullerHargaMulai, mullerVariantPrice, mullerVariantPriceType, mullerEstimate, mullerTaskId, mullerOutputUrl, mullerStatus } = await import('../src/lib/muller.js')
+const { normalizeMullerModels, mullerModelMeta, mullerModes, mullerModeMeta, mullerKategori, mullerTersedia, mullerHargaMulai, mullerVariantPrice, mullerVariantPriceType, mullerEstimate, mullerTaskId, mullerOutputUrl, mullerStatus, mullerPesanError } = await import('../src/lib/muller.js')
 const { mullerJobId } = await import('../server/lib/mullerJobId.js')
 
 test('normalisasi /models: array polos, dibungkus models/data, string, buang kosong', () => {
@@ -225,4 +225,14 @@ test('update Des 2026: Lyria musik, keluarga baru, estimate, resolusi 1K', async
   assert.ok(baca('../src/pages/ArkxMusic.tsx').includes('MullerMusicSection'), 'tab Muller di halaman musik')
   assert.ok(baca('../server/routes/publicMuller.ts').includes('send_to_telegram: false'), 'relay memaksa send_to_telegram false')
   assert.ok(baca('../server/routes/publicMuller.ts').includes('settleMullerUsage'), 'relay settle biaya akhir')
+})
+
+test('pesan insufficient_balance menjelaskan Kredit akun server vs wallet Rp + tagihan per detik', () => {
+  const p = mullerPesanError('Saldo tidak mencukupi untuk memproses permintaan ini.', 'insufficient_balance')
+  assert.match(p, /kode: insufficient_balance/)
+  assert.match(p, /akun ARKX Muller di server \(Kredit\), bukan saldo wallet Rp/)
+  assert.match(p, /per detik video acuan \(minimal 4 detik\)/)
+  // Kode lain tidak diubah: pesan + kode apa adanya.
+  assert.equal(mullerPesanError('Model tidak ditemukan', 'model_not_found'), 'Model tidak ditemukan (kode: model_not_found)')
+  assert.equal(mullerPesanError('Sudah berisi insufficient_balance', 'insufficient_balance').includes('(kode: insufficient_balance)'), false)
 })
