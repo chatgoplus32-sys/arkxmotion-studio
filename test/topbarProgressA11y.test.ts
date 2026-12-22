@@ -156,7 +156,7 @@ test('Muller: video kembali di Image to Video (terkelompok), motion di Motion Co
   assert.ok(itv.includes('familyLabel: (m as any).familyLabel'), 'picker Muller menampilkan keluarga model')
   assert.ok(itv.includes('<ModelPicker'), 'pemilih model kartu ramah pemula dipakai')
   assert.ok(!itv.includes('🀄'), 'banner ARKX Muller di atas daftar layanan sudah dihapus')
-  assert.ok(itv.includes("pid === 'muller' ? mullerCatalog.length"), 'hitungan model Muller memakai katalog dinamis')
+  assert.ok(itv.includes('model AI katalog live'), 'hitungan model Muller memakai katalog dinamis')
   assert.ok(itv.includes('mullerServerReady'), 'kartu Muller siap dipakai via sesi server')
   assert.ok(baca12('../src/pages/Motion.tsx').includes("mullerKategori(m) === 'motion'"), 'Motion Control hanya model motion')
 })

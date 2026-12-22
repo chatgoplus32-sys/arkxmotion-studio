@@ -263,10 +263,10 @@ test('segel sumber: ritme Studio berurutan, grid lama + provider lain + Premium 
     if (i > 0) assert.ok(langkah[i] > langkah[i - 1], `langkah ${i + 3} setelah langkah ${i + 2}`)
   }
   // Gerbang provider: panel hanya jalur Biasa + universeai; grid lama
-  // tidak dirender untuk Nxbot/SV labs/PSbot/Drghi/Studio (Muller tetap).
+  // tidak dirender untuk Nxbot/SV labs/PSbot/Drghi/Studio/Muller.
   assert.match(PAGE, /const stParsed = !isPremiumJalur && isUniverseAi \? studioMetaOfValue\(model\) : null/)
   assert.match(PAGE, /\{isStudioUx && stMeta && stLimits && stCombo && \(/)
-  assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && \(/)
+  assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && \(/)
   // Kartu layanan + panel saldo jujur, top up rute yang ada.
   assert.ok(PAGE.includes('31 model AI · <b className="text-foreground">mulai Rp180</b>/video'))
   assert.ok(PAGE.includes('href="/topup/universeai"'))

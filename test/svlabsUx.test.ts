@@ -155,7 +155,7 @@ test('segel sumber: ritme SV labs berurutan, grid lama + Nxbot + Premium utuh', 
   // dirender untuk SV labs maupun Nxbot.
   assert.match(PAGE, /const svMeta = !isPremiumJalur && isSeavi \? svlabsMetaOfValue\(model, seaviSpec\) : null/)
   assert.match(PAGE, /\{isSvLabs && svMeta && \(/)
-  assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && \(/)
+  assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && \(/)
   // Ritme Nxbot + panel Premium tetap ada.
   assert.match(PAGE, /id="omni-nxbot"/)
   assert.match(PAGE, /ARKXVids 2\.0 Premium — 1 · Pilih mau buat apa/)

@@ -164,7 +164,7 @@ test('segel sumber: ritme Omni berurutan model→mode→pengaturan→lampiran→
 test('segel pemisahan: Omni hanya jalur Biasa + Nxbot; provider lain & Premium utuh', () => {
   assert.ok(PAGE.includes("const omniOf = !isPremiumJalur && isNb ? omniNxbotOfValue(model) : null"))
   assert.ok(PAGE.includes('{isOmniNxbot && ('))
-  assert.ok(PAGE.includes('{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && ('), 'grid lama hanya untuk provider selain Nxbot/SV labs/PSbot/Drghi/Studio')
+  assert.ok(PAGE.includes('{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && ('), 'grid lama hanya untuk provider selain Nxbot/SV labs/PSbot/Drghi/Studio/Muller')
   // Alur lama provider lain tetap ada persis.
   for (const segel of [
     '3 · Unggah Foto/Video — ARKX SV labs',

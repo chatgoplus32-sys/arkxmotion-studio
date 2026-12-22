@@ -60,6 +60,12 @@ import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet, type PosbotW
 import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet, type DirghiWallet } from '@/lib/dirghiWallet'
 import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, type UniverseAiWallet } from '@/lib/universeaiWallet'
 import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerFamily, deteksiDurasiMedia, mullerModes, mullerModeMeta, mullerModelMeta, mullerModeOptions, mullerHargaMulai, mullerVariantPrice, mullerEstimate, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
+import {
+  MULLER_FILTERS, mullerUxCaraPakai, mullerUxCocok, mullerUxGroups,
+  mullerUxHarga, mullerUxInputBadges, mullerUxModeButuh, mullerUxModeLimits,
+  mullerUxModeMetaOf, mullerUxModeMinPrice, mullerUxModeOptions,
+  mullerUxRatioHint, mullerUxRatioLabel, mullerUxValidate, type MullerFilterId,
+} from '@/lib/mullerUx'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
 import { isServerKey } from '@/lib/providerServerKey'
 import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
@@ -121,7 +127,7 @@ const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommen
   posbot: { tagline: 'Banyak pilihan model (Grok, Seedance, Wan, Kling, Omni Flash) — bayar saldo Rupiah per video, harga jelas di tiap model.' },
   dirghi: { tagline: 'Grok, Wan video panjang, dan MiniMax H3 5 cara pakai — bayar saldo Rupiah per video, harga jelas di tiap model.' },
   universeai: { tagline: '31 model (Seedance, HappyWAN, Wan, Kling, OmniFlash) — bayar saldo Rupiah, harga persis tampil sebelum generate.' },
-  muller: { tagline: 'Katalog model video lengkap — bayar saldo Rupiah, harga mulai terlihat di tiap model.' },
+  muller: { tagline: 'Katalog model video live dari Muller — bayar saldo Rupiah, harga terlihat di tiap model sebelum generate.' },
 }
 
 // Kredit yang ditampilkan ke member untuk model ARKX Nxbot. Model premium
@@ -210,6 +216,10 @@ export default function ImageToVideoPage() {
   // ARKX Muller (server-managed): katalog video live + wallet Rupiah (harga live Muller).
   const [mullerSaldo, setMullerSaldo] = useState<{ balance: number; server_key?: { available: boolean; reason?: string } } | null>(null)
   const [mullerCatalog, setMullerCatalog] = useState<MullerModel[]>([])
+  // Keadaan katalog live Muller untuk panel langkah 3: loading/kosong/
+  // gagal ditampilkan jujur (dengan tombol coba lagi), bukan halaman rusak.
+  const [mullerCatalogStatus, setMullerCatalogStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const [mullerCatalogTick, setMullerCatalogTick] = useState(0)
   const mullerChargeRef = useRef<number | null>(null)
   const dirghiChargeRef = useRef<string | null>(null)
   const dirghiChargeIdRef = useRef<number | null>(null)
@@ -283,6 +293,8 @@ export default function ImageToVideoPage() {
   const [dgSearch, setDgSearch] = useState('')
   const [stSearch, setStSearch] = useState('')
   const [stFilter, setStFilter] = useState<StudioFilterId>('semua')
+  const [muSearch, setMuSearch] = useState('')
+  const [muFilter, setMuFilter] = useState<MullerFilterId>('semua')
   const [dirghiMode, setDirghiMode] = useState('')
   const [mullerMode, setMullerMode] = useState('')
   const [mullerDuration, setMullerDuration] = useState('')
@@ -898,6 +910,40 @@ export default function ImageToVideoPage() {
         : stCombo.duration
     : '—'
   const universeAiEffectiveDuration = universeAiIsEdit ? (universeAiBilledSeconds ?? undefined) : currentQuality?.duration
+  // ── ARKX Muller (jalur Biasa) ──────────────────────────────────────
+  // Ritme: pilih model AI → cara pakai/mode → ukuran/durasi/resolusi →
+  // lampirkan → prompt → periksa & buat. Katalognya dinamis dari relay:
+  // model/mode/batas media/harga dibaca dari data runtime yang sama
+  // dengan submit lama; provider lain dan jalur Premium tidak disentuh.
+  // Media Muller tetap di state-nya sendiri (mullerImages/Video/Audio)
+  // seperti submit/recovery yang sudah terbukti.
+  const isMullerUx = !isPremiumJalur && isMuller
+  const muGroups = useMemo(() => mullerUxGroups(mullerCatalog), [mullerCatalog])
+  const muMeta = isMullerUx && mullerObj
+    ? muGroups.flatMap((g) => g.models).find((m) => m.id === mullerObj.id) ?? null
+    : null
+  const muMode: string = mullerModeSpec?.mode ?? ''
+  const muLimits = muMeta && muMode ? mullerUxModeLimits(muMeta, muMode) : null
+  const muHarga = muMeta && muMode
+    ? mullerUxHarga(muMeta, muMode, mullerDurationEff, mullerResolutionEff)
+    : { price: 0, estimate: false }
+  const muCounts = {
+    images: mullerImages.length,
+    videos: mullerVideo ? 1 : 0,
+    audios: mullerAudio ? 1 : 0,
+  }
+  const muValidationError = muMeta && muMode
+    ? mullerUxValidate(muMeta, muMode, prompt, muCounts, {
+        videoSeconds: mullerMediaDurasi.video,
+        audioSeconds: mullerMediaDurasi.audio,
+      })
+    : null
+  // Muller server-managed: wajib login, saldo Rupiah dipotong harga live.
+  const muSaldoKurang = !!muMeta && muHarga.price > 0 && user?.role !== 'admin'
+    && !!authToken && !!mullerSaldo && mullerSaldo.balance < muHarga.price
+  const muDurasiLabel = mullerDurationEff != null ? `${mullerDurationEff} detik` : 'mengikuti model'
+  const muKatalogHarga = mullerCatalog.map((m) => mullerHargaMulai(m)).filter((h) => h > 0)
+  const muKatalogMinPrice = muKatalogHarga.length > 0 ? Math.min(...muKatalogHarga) : 0
 
   const totalCredits = currentModel ? (currentQuality?.cr ?? Math.round(currentModel.cr * (currentQuality?.mult || 1))) : 0
   // ARKX Nxbot: tampilkan kredit sebagai desimal (0.3 cr Omni Flash 1.2 / 0.2 cr
@@ -1106,12 +1152,18 @@ export default function ImageToVideoPage() {
   }, [provider, authToken])
 
   useEffect(() => {
-    if (provider !== 'muller' || !authToken) return
+    if (provider !== 'muller') return
+    if (!authToken) { setMullerCatalogStatus('idle'); return }
+    let live = true
+    setMullerCatalogStatus('loading')
     mullerModels('').then((d) => {
+      if (!live) return
       setMullerCatalog(normalizeMullerModels(d).filter((m) => mullerTersedia(m) && mullerKategori(m) === 'video'))
-    }).catch(() => {})
+      setMullerCatalogStatus('ready')
+    }).catch(() => { if (live) setMullerCatalogStatus('error') })
     mullerWallet(authToken).then((w) => setMullerSaldo(w)).catch(() => {})
-  }, [provider, authToken])
+    return () => { live = false }
+  }, [provider, authToken, mullerCatalogTick])
 
   // Ganti model Muller: mode/durasi/resolusi ikut default katalog, media dikosongkan.
   useEffect(() => {
@@ -1736,6 +1788,99 @@ export default function ImageToVideoPage() {
     setRefFiles(kept)
   }
 
+
+  // ── ARKX Muller: pilih model → mode → lampiran per jenis ──────────
+  // Ganti model mengosongkan media (efek model Muller yang ada) dengan
+  // toast; ganti mode memangkas media yang tidak diterima mode tujuan
+  // DENGAN toast. State media Muller sendiri tidak berubah bentuknya.
+  const pilihMuModel = (id: string) => {
+    if (!id || id === mullerObj?.id) return
+    if (mullerImages.length > 0 || mullerVideo || mullerAudio) {
+      addToast('Lampiran dikosongkan karena ganti model — lampirkan lagi sesuai kebutuhan model baru di langkah 6.', 'info')
+    }
+    setModel(id)
+  }
+
+  const pilihMuMode = (mode: string) => {
+    if (!muMeta || mode === muMode) return
+    const lim = mullerUxModeLimits(muMeta, mode)
+    setMullerMode(mode)
+    setMullerDuration('')
+    setMullerResolution('')
+    if (!lim) return
+    let berubah = false
+    if (mullerImages.length > lim.maxImages) {
+      setMullerImages((prev) => prev.slice(0, lim.maxImages))
+      berubah = true
+    }
+    if (mullerVideo && lim.maxVideos === 0) { setMullerVideo(null); berubah = true }
+    if (mullerAudio && lim.maxAudios === 0) { setMullerAudio(null); berubah = true }
+    if (berubah) {
+      setMullerMediaDurasi({})
+      addToast(`Lampiran disesuaikan dengan mode ${mullerUxModeMetaOf(muMeta, mode).labelId} (yang tidak diterima mode ini dilepas)`, 'info')
+    }
+  }
+
+  // Lampiran Muller per jenis: "Tambah" benar-benar menambah sampai
+  // batas mode katalog; kelebihan/salah jenis/durasi media di luar
+  // batas ditolak dengan alasan jelas (sama seperti panel lama).
+  const handleMuAttach = async (kind: 'image' | 'video' | 'audio', files: FileList | null) => {
+    if (!files?.length || !muMeta || !muLimits) return
+    const namaJenis = kind === 'image' ? 'foto' : kind === 'video' ? 'video referensi' : 'audio referensi'
+    const modeLabel = mullerUxModeMetaOf(muMeta, muMode).labelId
+    if (kind === 'image') {
+      const tujuan = [...mullerImages]
+      let ditolak = ''
+      for (const f of Array.from(files)) {
+        if (!f.type.startsWith('image/')) {
+          if (!ditolak) ditolak = `File "${f.name}" bukan foto.`
+        } else if (tujuan.length < muLimits.maxImages) {
+          tujuan.push({ file: f, url: URL.createObjectURL(f) })
+        } else if (!ditolak) {
+          ditolak = muLimits.maxImages === 0
+            ? `Mode ${modeLabel} tidak memakai foto.`
+            : `${muMeta.label} mode ${modeLabel} menerima maks ${muLimits.maxImages} foto. Hapus dulu yang lama bila mau ganti.`
+        }
+      }
+      if (ditolak) addToast(ditolak, 'error')
+      setMullerImages(tujuan)
+      return
+    }
+    const f = Array.from(files)[0]
+    if (!f.type.startsWith(`${kind}/`)) {
+      addToast(`File "${f.name}" bukan ${namaJenis}.`, 'error')
+      return
+    }
+    const maks = kind === 'video' ? muLimits.maxVideos : muLimits.maxAudios
+    const sudahAda = kind === 'video' ? !!mullerVideo : !!mullerAudio
+    if (maks === 0) {
+      addToast(`Mode ${modeLabel} tidak memakai ${namaJenis}.`, 'error')
+      return
+    }
+    if (sudahAda) {
+      addToast(`${muMeta.label} menerima maks 1 ${namaJenis}. Hapus dulu yang lama bila mau ganti.`, 'error')
+      return
+    }
+    const d = await deteksiDurasiMedia(f)
+    const maksDetik = kind === 'video' ? muLimits.videoMaxSeconds : muLimits.audioMaxSeconds
+    const minDetik = kind === 'video' ? muLimits.videoMinSeconds : 0
+    if (maksDetik && d && d > maksDetik + 0.5) {
+      addToast(`${kind === 'video' ? 'Video' : 'Audio'} referensi ${Math.round(d)} dtk melebihi batas mode ini (maks ${maksDetik} dtk)`, 'error')
+      return
+    }
+    if (minDetik && d && d + 0.5 < minDetik) {
+      addToast(`Video referensi ${Math.round(d)} dtk terlalu pendek untuk mode ini (min ${minDetik} dtk)`, 'error')
+      return
+    }
+    if (kind === 'video') {
+      setMullerVideo({ file: f, url: URL.createObjectURL(f) })
+      setMullerMediaDurasi((x) => ({ ...x, video: d ?? undefined }))
+    } else {
+      setMullerAudio({ file: f, url: URL.createObjectURL(f) })
+      setMullerMediaDurasi((x) => ({ ...x, audio: d ?? undefined }))
+    }
+  }
+
   // Extend dari kartu hasil Nxbot: ambil file hasil lewat jalur unduh
   // yang sudah ada (langsung → proxy same-origin), jadikan video sumber
   // mode Lanjutkan Video. Gagal ambil = tetap diantar ke mode Extend
@@ -2198,6 +2343,10 @@ export default function ImageToVideoPage() {
     if (provider === 'muller') {
       if (!authToken) return 'Login dulu untuk memakai ARKX Muller (server-managed, tanpa API key member).'
       if (!mullerObj || !mullerModeSpec) return 'Model ARKX Muller tidak dikenal — muat ulang katalog'
+      // Panel Muller: validasi yang sama dengan alasan di dekat tombol
+      // (media per mode katalog live, sebelum saldo Rupiah dipotong).
+      // Pemeriksaan lama di bawah + deduct server tetap gerbang akhir.
+      if (isMullerUx && muValidationError) return muValidationError
       if (mullerModeSpec.prompt === 'required' && !prompt.trim()) return 'Prompt wajib diisi untuk model ini'
       if (mullerImages.length < mullerModeSpec.images.min) return `Mode ${mullerModeSpec.label} butuh minimal ${mullerModeSpec.images.min} foto`
       if (mullerModeSpec.images.max > 0 && mullerImages.length > mullerModeSpec.images.max) return `Mode ${mullerModeSpec.label} maksimal ${mullerModeSpec.images.max} foto`
@@ -5033,6 +5182,24 @@ export default function ImageToVideoPage() {
           <li aria-hidden="true">→</li>
           <li><b className="text-foreground">8.</b> Periksa &amp; klik <b className="text-foreground">Buat Video</b></li>
         </ol>
+      ) : isMullerUx ? (
+        <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai ARKX Muller">
+          <li><b className="text-foreground">1.</b> Pilih jalur Biasa</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">2.</b> Layanan ARKX Muller</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">3.</b> Pilih model AI</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">4.</b> Baca kebutuhan model</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">5.</b> Atur ukuran &amp; durasi</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">6.</b> Lampirkan</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">7.</b> Tulis prompt</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">8.</b> Periksa &amp; klik <b className="text-foreground">Buat Video</b></li>
+        </ol>
       ) : isOmniNxbot ? (
         <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai Omni Flash ARKX Nxbot">
           <li><b className="text-foreground">1.</b> Pilih jalur Biasa</li>
@@ -5242,15 +5409,16 @@ export default function ImageToVideoPage() {
                       <>10 model AI · <b className="text-foreground">Rp1.000–3.500</b>/video</>
                     ) : pid === 'universeai' ? (
                       <>31 model AI · <b className="text-foreground">mulai Rp180</b>/video</>
-                    ) : (<>
-                    {pid === 'muller' ? mullerCatalog.length : providerModels.length} pilihan model
-                    {(() => {
-                      const range = priceRangeLabel(
-                        pid === 'muller'
-                          ? mullerCatalog.map((m) => ({ value: m.id, label: m.name || m.id, cr: mullerHargaMulai(m) }))
-                          : providerModels,
-                        (cr) => formatRp(cr),
+                    ) : pid === 'muller' ? (
+                      mullerCatalog.length > 0 ? (
+                        <>{mullerCatalog.length} model AI katalog live{muKatalogMinPrice > 0 ? <> · <b className="text-foreground">mulai {formatRp(muKatalogMinPrice)}</b>/video</> : <> · <b className="text-foreground">saldo Rupiah</b>/video</>}</>
+                      ) : (
+                        <>Katalog model live · <b className="text-foreground">saldo Rupiah</b>/video</>
                       )
+                    ) : (<>
+                    {providerModels.length} pilihan model
+                    {(() => {
+                      const range = priceRangeLabel(providerModels, (cr) => formatRp(cr))
                       return range ? <> · <b className="text-foreground">{range}</b>/video</> : null
                     })()}
                     </>)}
@@ -5500,6 +5668,35 @@ export default function ImageToVideoPage() {
               <div className="mt-2 text-[11px]">
                 <a href="/topup/universeai" className="text-primary hover:underline font-medium">
                   Top Up Saldo ARKX Studio →
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ARKX Muller Pricing Info — wallet Rupiah, harga katalog live per variant */}
+        {provider === 'muller' && (
+          <div className="mt-3 p-3 rounded-xl border border-primary/20 bg-primary/5">
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-xs font-medium text-primary">
+                🧩 ARKX Muller {user?.role === 'admin' ? '(Admin — Free)' : muHarga.price > 0 ? `— ${muHarga.estimate ? '±' : ''}${formatRp(muHarga.price)}/generate` : '— harga katalog live per model'}
+              </div>
+              {user?.role !== 'admin' && authToken && (
+                <div className="text-xs">
+                  Saldo: <b className={`font-bold ${!muSaldoKurang ? 'text-success' : 'text-destructive'}`}>
+                    {mullerSaldo ? formatRp(mullerSaldo.balance) : '…'}
+                  </b>
+                </div>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
+              <div>Katalog live Muller{mullerCatalog.length > 0 ? <> · <b className="text-foreground">{mullerCatalog.length} model video</b></> : ''} (harga tiap model tertera di kartunya, langkah 3; tanda ± = perkiraan, kelebihan dikembalikan otomatis)</div>
+              {user?.role !== 'admin' && <div>Generate gagal: <b className="text-success">saldo kembali otomatis</b></div>}
+            </div>
+            {user?.role !== 'admin' && authToken && muSaldoKurang && (
+              <div className="mt-2 text-[11px]">
+                <a href="/topup/muller" className="text-primary hover:underline font-medium">
+                  Top Up Saldo ARKX Muller →
                 </a>
               </div>
             )}
@@ -8077,7 +8274,649 @@ export default function ImageToVideoPage() {
         </div>
       )}
 
-      {!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && (
+                  {isMullerUx && (
+        <div id="muller-ux" className="space-y-4">
+          <Section
+            title="3 · Pilih Model AI"
+            sub="Ketuk satu kartu model. Modelnya datang dari katalog live Muller dan dikelompokkan per keluarga; harga di kartu adalah harga mulai model itu — harga persisnya mengikuti cara pakai, durasi, dan resolusi yang kamu pilih, dan totalnya selalu tampil sebelum generate. Tanda ± berarti harga perkiraan."
+          >
+            {!authToken ? (
+              <p className="rounded-xl border border-dashed border-border/60 bg-card/20 px-4 py-5 text-center text-sm text-muted-foreground">
+                Login dulu untuk memakai ARKX Muller — katalog model live dan saldo Rupiahmu dimuat setelah login. Atau pilih layanan lain di langkah 2.
+              </p>
+            ) : mullerCatalogStatus === 'loading' || mullerCatalogStatus === 'idle' ? (
+              <p className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-border/60 bg-card/20 px-4 py-5 text-center text-sm text-muted-foreground" role="status">
+                <Loader2 className="h-4 w-4 animate-spin" /> Memuat katalog model live Muller…
+              </p>
+            ) : mullerCatalogStatus === 'error' ? (
+              <div className="rounded-xl border border-dashed border-border/60 bg-card/20 px-4 py-5 text-center">
+                <p className="text-sm text-muted-foreground">
+                  Katalog model Muller belum bisa dimuat. Coba lagi sebentar lagi, atau pilih layanan lain di langkah 2 supaya tetap bisa generate.
+                </p>
+                <Button size="sm" variant="outline" className="mt-3 min-h-[44px]" onClick={() => setMullerCatalogTick((v) => v + 1)}>
+                  Coba muat katalog lagi
+                </Button>
+              </div>
+            ) : mullerCatalog.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border/60 bg-card/20 px-4 py-5 text-center">
+                <p className="text-sm text-muted-foreground">
+                  Katalog live Muller sedang tidak menyediakan model video. Coba muat lagi sebentar lagi, atau pilih layanan lain di langkah 2.
+                </p>
+                <Button size="sm" variant="outline" className="mt-3 min-h-[44px]" onClick={() => setMullerCatalogTick((v) => v + 1)}>
+                  Coba muat katalog lagi
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="mb-3">
+                  <Label>Cari model</Label>
+                  <input
+                    type="search"
+                    value={muSearch}
+                    onChange={(e) => setMuSearch(e.target.value)}
+                    placeholder="Ketik nama model, mis. Kling, Seedance, Wan, Veo, murah..."
+                    aria-label="Cari model ARKX Muller"
+                    className="min-h-[48px] w-full rounded-xl border border-border bg-background/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-primary/60"
+                  />
+                </div>
+                <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Saring model menurut kebutuhan">
+                  {MULLER_FILTERS.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      aria-pressed={muFilter === f.id}
+                      onClick={() => setMuFilter(f.id)}
+                      className={`min-h-[44px] rounded-full border-2 px-3.5 py-1.5 text-[12px] font-semibold transition ${muFilter === f.id ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                {muGroups.map((group) => {
+                  const groupModels = group.models.filter((m) => mullerUxCocok(m, muSearch, muFilter))
+                  if (groupModels.length === 0) return null
+                  return (
+                    <div key={group.key} className="mb-4 last:mb-0">
+                      <div className="text-sm font-bold">{group.label}</div>
+                      <p className="mb-2 text-[11px] leading-relaxed text-muted-foreground">{group.desc}</p>
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3" role="group" aria-label={group.label}>
+                        {groupModels.map((m) => {
+                          const active = m.id === muMeta?.id
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => pilihMuModel(m.id)}
+                              className={`flex min-h-[118px] flex-col rounded-2xl border-2 p-3.5 text-left transition-all ${
+                                active
+                                  ? 'border-primary bg-primary/5 shadow-sm'
+                                  : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card/60'
+                              }`}
+                            >
+                              <span className="flex items-start gap-2">
+                                <span className="min-w-0 flex-1">
+                                  <span className="block text-[15px] font-bold leading-snug">{m.label}</span>
+                                  <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">{m.pembeda}</span>
+                                </span>
+                                {active && (
+                                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground" title="Sedang dipakai">
+                                    <Check className="h-3.5 w-3.5" />
+                                  </span>
+                                )}
+                              </span>
+                              <span className="mt-2 flex flex-wrap gap-1">
+                                {mullerUxInputBadges(m).map((b) => (
+                                  <span key={b} className="rounded-full border border-border bg-background/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">{b}</span>
+                                ))}
+                              </span>
+                              <span className={`mt-auto pt-2 text-[12px] font-semibold ${active ? 'text-foreground' : 'text-muted-foreground'}`}>
+                                {active ? '✓ Sedang dipakai · ' : ''}
+                                {m.minPrice > 0
+                                  ? m.minPrice === m.maxPrice
+                                    ? `Biaya ${m.estimate ? '±' : ''}${formatRp(m.minPrice)} per generate`
+                                    : `Biaya mulai ${m.estimate ? '±' : ''}${formatRp(m.minPrice)} per generate`
+                                  : 'Harga mengikuti katalog live saat generate'}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })}
+                {muGroups.every((g) => g.models.every((m) => !mullerUxCocok(m, muSearch, muFilter))) && (
+                  <p className="rounded-xl border border-dashed border-border/60 bg-card/20 px-4 py-5 text-center text-sm text-muted-foreground">
+                    Tidak ada model yang cocok. Hapus kata pencarian / ganti saringannya untuk melihat semua {mullerCatalog.length} model katalog live.
+                  </p>
+                )}
+              </>
+            )}
+          </Section>
+
+          <Section
+            title="4 · Kebutuhan model ini"
+            sub={muMeta ? `Cara pakai ${muMeta.label} — siapkan ini dulu, baru lampirkan di langkah 6.` : 'Pilih model dulu di langkah 3 — kebutuhan modelnya tampil di sini.'}
+          >
+            {!muMeta || !muLimits ? (
+              <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                Belum ada model terpilih. Selesaikan langkah 3 dulu.
+              </p>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-1.5">
+                  {mullerUxInputBadges(muMeta).map((b) => (
+                    <span key={b} className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium">{b}</span>
+                  ))}
+                  <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+                    {muMeta.minPrice > 0
+                      ? muMeta.minPrice === muMeta.maxPrice
+                        ? `Biaya ${muMeta.estimate ? '±' : ''}${formatRp(muMeta.minPrice)} per generate`
+                        : `Biaya mulai ${muMeta.estimate ? '±' : ''}${formatRp(muMeta.minPrice)} per generate`
+                      : 'Harga mengikuti katalog live saat generate'}
+                  </span>
+                </div>
+                <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted-foreground">
+                  {mullerUxCaraPakai(muMeta, muMode).map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+                {muMeta.modes.length > 1 && (
+                  <div className="mt-4">
+                    <Label>Pilih cara pakai model ini</Label>
+                    <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4" role="group" aria-label={`Cara pakai ${muMeta.label}`}>
+                      {muMeta.modes.map((modeSpec) => {
+                        const mm = mullerUxModeMetaOf(muMeta, modeSpec.mode)
+                        const aktif = modeSpec.mode === muMode
+                        const hargaMode = mullerUxModeMinPrice(muMeta, modeSpec.mode)
+                        return (
+                          <button
+                            key={modeSpec.mode}
+                            type="button"
+                            aria-pressed={aktif}
+                            onClick={() => pilihMuMode(modeSpec.mode)}
+                            className={`flex min-h-[104px] flex-col rounded-2xl border-2 p-3.5 text-left transition-all ${
+                              aktif
+                                ? 'border-primary bg-primary/5 shadow-sm'
+                                : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card/60'
+                            }`}
+                          >
+                            <span className="flex items-start gap-2">
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-sm font-bold leading-snug">{mm.labelId}</span>
+                                {mm.labelKatalog !== mm.labelId && (
+                                  <span className="block text-[10px] text-muted-foreground">{mm.labelKatalog}</span>
+                                )}
+                              </span>
+                              {aktif && (
+                                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground" title="Cara pakai sedang dipakai">
+                                  <Check className="h-3 w-3" />
+                                </span>
+                              )}
+                            </span>
+                            <span className="mt-2 block text-[11px] leading-relaxed text-muted-foreground">{mm.desc}</span>
+                            <span className={`mt-auto pt-2 text-[11px] font-semibold ${aktif ? 'text-foreground' : 'text-muted-foreground'}`}>
+                              {aktif ? '✓ Cara ini yang dipakai · ' : ''}{mullerUxModeButuh(muMeta, modeSpec.mode)}
+                              {hargaMode > 0 ? ` · mulai ${muMeta.estimate ? '±' : ''}${formatRp(hargaMode)}` : ''}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </Section>
+
+          <Section
+            title="5 · Atur ukuran & durasi"
+            sub="Hanya pilihan yang benar-benar diberikan katalog live untuk model ini yang ditampilkan. Harga mengikuti durasi & resolusi yang dipilih."
+          >
+            {!muMeta || !muLimits ? (
+              <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                Belum ada model terpilih. Selesaikan langkah 3 dulu.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                <div>
+                  <Label>Bentuk video</Label>
+                  {muMeta.aspects.length === 0 ? (
+                    <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                      Bentuk video <b className="text-foreground">mengikuti model katalog live</b> — tidak perlu diatur untuk model ini.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2" role="group" aria-label={`Rasio video ${muMeta.label}`}>
+                      <button
+                        type="button"
+                        aria-pressed={mullerAspect === ''}
+                        onClick={() => setMullerAspect('')}
+                        className={`min-h-[52px] rounded-xl border-2 px-3.5 py-2 text-left transition ${mullerAspect === '' ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                      >
+                        <span className="block text-sm font-semibold">Default model</span>
+                        <span className="block text-[11px] text-muted-foreground">Mengikuti bawaan katalog</span>
+                      </button>
+                      {muMeta.aspects.map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          aria-pressed={mullerAspect === r}
+                          onClick={() => setMullerAspect(r)}
+                          className={`min-h-[52px] rounded-xl border-2 px-3.5 py-2 text-left transition ${mullerAspect === r ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                        >
+                          <span className="block text-sm font-semibold">{mullerUxRatioLabel(r)}</span>
+                          <span className="block text-[11px] text-muted-foreground">{mullerUxRatioHint(r)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <Label>Durasi &amp; kualitas</Label>
+                  {(() => {
+                    const opts = mullerUxModeOptions(muMeta, muMode)
+                    if (opts.durations.length === 0 && opts.resolutions.length === 0) {
+                      return (
+                        <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                          Durasi dan resolusi <b className="text-foreground">mengikuti model katalog live</b> — tidak ada pilihan yang perlu diatur.
+                          {muHarga.price > 0 ? <> Biaya {muHarga.estimate ? '±' : ''}{formatRp(muHarga.price)}.</> : null}
+                        </p>
+                      )
+                    }
+                    return (
+                      <div className="space-y-3">
+                        {opts.resolutions.length > 1 ? (
+                          <div className="flex flex-wrap gap-2" role="group" aria-label={`Resolusi video ${muMeta.label}`}>
+                            {opts.resolutions.map((res) => {
+                              const h = mullerUxHarga(muMeta, muMode, mullerDurationEff, res)
+                              return (
+                                <button
+                                  key={res}
+                                  type="button"
+                                  aria-pressed={mullerResolutionEff === res}
+                                  onClick={() => setMullerResolution(res)}
+                                  className={`min-h-[52px] rounded-xl border-2 px-3.5 py-2 text-left transition ${mullerResolutionEff === res ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                                >
+                                  <span className="block text-sm font-semibold">{res}</span>
+                                  <span className="block text-[11px] text-muted-foreground">
+                                    {h.price > 0 ? `${h.estimate ? '±' : ''}${formatRp(h.price)}` : ''}
+                                  </span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        ) : opts.resolutions.length === 1 ? (
+                          <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                            Resolusi <b className="text-foreground">{opts.resolutions[0]}</b> — terkunci untuk mode ini, tidak bisa diubah.
+                          </p>
+                        ) : null}
+                        {opts.durations.length > 1 ? (
+                          <div className="flex flex-wrap gap-2" role="group" aria-label={`Durasi video ${muMeta.label}`}>
+                            {opts.durations.map((d) => {
+                              const h = mullerUxHarga(muMeta, muMode, d, mullerResolutionEff)
+                              return (
+                                <button
+                                  key={d}
+                                  type="button"
+                                  aria-pressed={mullerDurationEff === d}
+                                  onClick={() => setMullerDuration(String(d))}
+                                  className={`min-h-[52px] rounded-xl border-2 px-3.5 py-2 text-left transition ${mullerDurationEff === d ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                                >
+                                  <span className="block text-sm font-semibold">{d} detik</span>
+                                  <span className="block text-[11px] text-muted-foreground">
+                                    {mullerResolutionEff ? `${mullerResolutionEff} · ` : ''}{h.price > 0 ? `${h.estimate ? '±' : ''}${formatRp(h.price)}` : ''}
+                                  </span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        ) : opts.durations.length === 1 ? (
+                          <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                            Durasi <b className="text-foreground">{opts.durations[0]} detik</b>
+                            {mullerResolutionEff ? <> · <b className="text-foreground">{mullerResolutionEff}</b></> : null}
+                            {' '}— terkunci untuk mode ini, tidak bisa diubah.
+                            {muHarga.price > 0 ? <> Biaya {muHarga.estimate ? '±' : ''}{formatRp(muHarga.price)}.</> : null}
+                          </p>
+                        ) : null}
+                      </div>
+                    )
+                  })()}
+                </div>
+              </div>
+            )}
+          </Section>
+
+          <Section
+            title="6 · Lampirkan"
+            sub={!muMeta || !muLimits
+              ? 'Pilih model dulu di langkah 3 — lampirannya mengikuti kebutuhan model itu.'
+              : muLimits.maxImages === 0 && muLimits.maxVideos === 0 && muLimits.maxAudios === 0
+                ? `${muMeta.label} mode ${mullerUxModeMetaOf(muMeta, muMode).labelId} tidak perlu upload — langsung tulis prompt di langkah 7.`
+                : `${muMeta.label} mode ${mullerUxModeMetaOf(muMeta, muMode).labelId}: ${mullerUxModeButuh(muMeta, muMode)}. Tombol Tambah benar-benar menambah, bukan mengganti.`}
+          >
+            {!muMeta || !muLimits ? (
+              <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                Belum ada model terpilih. Selesaikan langkah 3 dulu.
+              </p>
+            ) : muLimits.maxImages === 0 && muLimits.maxVideos === 0 && muLimits.maxAudios === 0 ? (
+              <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                Mode ini <b className="text-foreground">tidak perlu upload</b>. Lanjut ke langkah 7 untuk menulis prompt.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {muLimits.maxImages > 0 && (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                        📷 FOTO {muCounts.images}/{muLimits.maxImages}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {muLimits.minImages === 0
+                          ? `Opsional maks ${muLimits.maxImages} foto`
+                          : muLimits.maxImages === 1
+                            ? 'Wajib tepat 1 foto'
+                            : muLimits.minImages === muLimits.maxImages
+                              ? `Wajib tepat ${muLimits.maxImages} foto`
+                              : `Wajib ${muLimits.minImages}–${muLimits.maxImages} foto`} · JPG / PNG / WEBP
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                      {mullerImages.map((it, i) => (
+                        <div key={`${it.file.name}-${i}`} className="relative aspect-square overflow-hidden rounded-xl border border-border bg-black/40">
+                          <img src={it.url} alt={`Foto ${i + 1}`} className="h-full w-full object-cover" />
+                          <span className="absolute bottom-1 left-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                            Foto {i + 1}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setMullerImages((prev) => prev.filter((_, x) => x !== i))}
+                            aria-label={`Hapus foto ${i + 1}`}
+                            className="absolute right-1 top-1 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-base leading-none text-white transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                          >×</button>
+                        </div>
+                      ))}
+                      {muCounts.images < muLimits.maxImages && (
+                        <label className="grid aspect-square cursor-pointer place-items-center rounded-xl border border-dashed border-primary/50 bg-primary/5 text-center transition hover:border-primary/70">
+                          <span>
+                            <span className="block text-3xl leading-none">+</span>
+                            <span className="mt-1 block text-[10px] text-muted-foreground">Tambah foto</span>
+                          </span>
+                          <input
+                            type="file" accept="image/*" multiple={muLimits.maxImages > 1} hidden
+                            aria-label="Tambah foto"
+                            onChange={(e) => { handleMuAttach('image', e.target.files); e.target.value = '' }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {muLimits.maxVideos > 0 && (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                        🎬 VIDEO REFERENSI {muCounts.videos}/{muLimits.maxVideos}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {muLimits.video === 'required' ? 'Wajib 1 video' : 'Opsional maks 1 video'}
+                        {muLimits.videoMaxSeconds ? ` · maks ${muLimits.videoMaxSeconds} dtk` : ''}
+                        {muLimits.videoMinSeconds ? ` · min ${muLimits.videoMinSeconds} dtk` : ''} · MP4 / WEBM / MOV
+                      </span>
+                    </div>
+                    {mullerVideo ? (
+                      <div className="relative aspect-video overflow-hidden rounded-xl border border-border bg-black/40">
+                        <video src={mullerVideo.url} className="h-full w-full object-cover" controls />
+                        <span className="absolute bottom-1 left-1 max-w-[80%] truncate rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                          Video 1 · {mullerVideo.file.name}{mullerMediaDurasi.video ? ` · ${Math.round(mullerMediaDurasi.video)} dtk` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => { setMullerVideo(null); setMullerMediaDurasi((x) => ({ ...x, video: undefined })) }}
+                          aria-label="Hapus video referensi"
+                          className="absolute right-1 top-1 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-base leading-none text-white transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                        >×</button>
+                      </div>
+                    ) : (
+                      <label className="grid aspect-video cursor-pointer place-items-center rounded-xl border border-dashed border-primary/50 bg-primary/5 px-4 text-center transition hover:border-primary/70">
+                        <span>
+                          <span className="block text-3xl leading-none">+</span>
+                          <span className="mt-1 block text-[11px] text-muted-foreground">Tambah video referensi</span>
+                        </span>
+                        <input
+                          type="file" accept="video/*" hidden
+                          aria-label="Tambah video referensi"
+                          onChange={(e) => { handleMuAttach('video', e.target.files); e.target.value = '' }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                )}
+
+                {muLimits.maxAudios > 0 && (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                        🎵 AUDIO REFERENSI {muCounts.audios}/{muLimits.maxAudios}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {muLimits.audio === 'required' ? 'Wajib 1 audio' : 'Opsional maks 1 audio'}
+                        {muLimits.audioMaxSeconds ? ` · maks ${muLimits.audioMaxSeconds} dtk` : ''} · MP3 / WAV / M4A
+                      </span>
+                    </div>
+                    {mullerAudio ? (
+                      <div className="relative rounded-xl border border-border bg-card/40 px-3 py-2.5">
+                        <div className="truncate pr-10 text-xs">{mullerAudio.file.name}{mullerMediaDurasi.audio ? ` · ${Math.round(mullerMediaDurasi.audio)} dtk` : ''}</div>
+                        <audio src={mullerAudio.url} controls className="mt-1.5 w-full" />
+                        <button
+                          type="button"
+                          onClick={() => { setMullerAudio(null); setMullerMediaDurasi((x) => ({ ...x, audio: undefined })) }}
+                          aria-label="Hapus audio referensi"
+                          className="absolute right-2 top-2 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-base leading-none text-white transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                        >×</button>
+                      </div>
+                    ) : (
+                      <label className="block cursor-pointer rounded-xl border border-dashed border-primary/50 bg-primary/5 px-4 py-3 text-center transition hover:border-primary/70">
+                        <span className="block text-sm">Tap untuk upload <b>audio referensi</b></span>
+                        <span className="block text-[11px] text-muted-foreground">MP3 / WAV / M4A · maks 1 file</span>
+                        <input
+                          type="file" accept="audio/*" hidden
+                          aria-label="Tambah audio referensi"
+                          onChange={(e) => { handleMuAttach('audio', e.target.files); e.target.value = '' }}
+                        />
+                      </label>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </Section>
+
+          <Section
+            title="7 · Tulis perintah (prompt)"
+            sub={!muMeta || !muLimits
+              ? 'Pilih model dulu di langkah 3.'
+              : muLimits.prompt === 'required'
+                ? 'Prompt wajib diisi untuk mode ini — jelaskan video yang kamu mau.'
+                : muLimits.prompt === 'not_used'
+                  ? 'Mode ini tidak memakai prompt — boleh langsung ke langkah 8.'
+                  : 'Prompt boleh dikosongkan untuk mode ini — isi bila mau mengarahkan hasil videonya.'}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <Label>{muLimits?.prompt === 'required' ? 'Deskripsi video yang kamu mau' : 'Deskripsi video (boleh dikosongkan)'}</Label>
+              {muMeta && (
+                <span className="text-[11px] tabular-nums text-muted-foreground" aria-live="polite">
+                  {prompt.length.toLocaleString('id-ID')}/{muMeta.promptMax.toLocaleString('id-ID')}
+                </span>
+              )}
+            </div>
+            <Textarea
+              rows={6}
+              className="min-h-[160px] resize-y text-[15px] leading-relaxed"
+              placeholder={muMeta?.promptPlaceholder || 'Contoh: perempuan tersenyum sambil berjalan di pantai saat matahari terbenam, kamera bergerak pelan mendekat, suasana hangat...'}
+              value={prompt}
+              maxLength={muMeta?.promptMax}
+              onChange={(e) => setPrompt(e.target.value)}
+            />
+          </Section>
+
+          <Section
+            title="8 · Periksa & buat video"
+            sub="Cek ringkasannya dulu. Kalau sudah benar, klik Buat Video."
+          >
+            <div className="rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-sm" aria-live="polite">
+              <span className="text-muted-foreground">
+                {muMeta && muLimits ? (
+                  <>
+                    Kamu memakai: <b className="text-foreground">ARKX Muller · {muMeta.label}</b>
+                    {' '}· {mullerUxModeMetaOf(muMeta, muMode).labelId}
+                    {' '}· durasi {muDurasiLabel}
+                    {mullerResolutionEff ? <> · {mullerResolutionEff}</> : null}
+                    {mullerAspect ? <> · {mullerUxRatioLabel(mullerAspect)}</> : null}
+                    {' '}· lampiran {muCounts.images} foto
+                    {muLimits.maxVideos > 0 ? `, ${muCounts.videos} video` : ''}
+                    {muLimits.maxAudios > 0 ? `, ${muCounts.audios} audio` : ''}
+                    {' '}· Biaya <b className="text-foreground">{muHarga.price > 0 ? `${muHarga.estimate ? '±' : ''}${formatRp(muHarga.price)}${muHarga.estimate ? ' (perkiraan)' : ''}` : 'mengikuti katalog live saat generate'}</b>
+                  </>
+                ) : (
+                  <>Belum ada model terpilih — selesaikan langkah 3 dulu.</>
+                )}
+                {user?.role === 'admin'
+                  ? <> · <b className="text-success">Admin — gratis</b></>
+                  : authToken
+                    ? <>{' '}· Saldo Muller kamu {mullerSaldo ? formatRp(mullerSaldo.balance) : '…'}{mullerSaldo && muHarga.price > 0 ? `, sisa setelah generate ${formatRp(Math.max(0, mullerSaldo.balance - muHarga.price))}` : ''}</>
+                    : <> · login dulu untuk memakai ARKX Muller</>}
+                {muSaldoKurang && (
+                  <>
+                    {' '}· <b className="text-warning">saldo belum cukup</b>{' '}
+                    <a href="/topup/muller" className="font-semibold text-primary hover:underline">Top up saldo Muller →</a>
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Button
+                onClick={() => setShowPreview(true)}
+                disabled={generating || !muMeta || !!muValidationError || muSaldoKurang || !authToken}
+                className="w-full sm:w-auto"
+              >
+                {generating ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Sedang membuat…
+                  </>
+                ) : (
+                  <>
+                    <Rocket className="h-4 w-4" />
+                    Buat Video{muHarga.price > 0 ? ` · ${muHarga.estimate ? '±' : ''}${formatRp(muHarga.price)}` : ''}
+                  </>
+                )}
+              </Button>
+              {!authToken && !generating ? (
+                <span className="text-xs text-warning" role="status">⚠️ Login dulu untuk memakai ARKX Muller.</span>
+              ) : mullerCatalogStatus === 'loading' && !generating ? (
+                <span className="text-xs text-warning" role="status">⚠️ Katalog model live sedang dimuat — tunggu sebentar.</span>
+              ) : mullerCatalogStatus === 'error' && !generating ? (
+                <span className="text-xs text-warning" role="status">⚠️ Katalog model belum bisa dimuat — coba lagi di langkah 3, atau pilih layanan lain di langkah 2.</span>
+              ) : !muMeta && !generating ? (
+                <span className="text-xs text-warning" role="status">⚠️ Pilih model dulu di langkah 3.</span>
+              ) : muValidationError && !generating ? (
+                <span className="text-xs text-warning" role="status">⚠️ Belum bisa dibuat: {muValidationError}</span>
+              ) : muSaldoKurang && !generating ? (
+                <span className="text-xs text-warning" role="status">
+                  ⚠️ Saldo ARKX Muller belum cukup ({mullerSaldo ? formatRp(mullerSaldo.balance) : '…'}, butuh {muHarga.estimate ? '±' : ''}{formatRp(muHarga.price)}).{' '}
+                  <a href="/topup/muller" className="font-semibold text-primary hover:underline">Top up dulu →</a>
+                </span>
+              ) : null}
+            </div>
+
+            {status.show && (
+              <div className="mt-4 rounded-xl border border-border/70 bg-card/40 p-3">
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <span>{status.text}</span>
+                  <span className="font-mono text-muted-foreground">{status.time}</span>
+                </div>
+                <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.pct} className="h-1 overflow-hidden rounded-full bg-border">
+                  <div
+                    className="h-full bg-primary transition-all"
+                    style={{ width: `${status.pct}%` }}
+                  />
+                </div>
+                {!generating && status.pct === 100 && results.length > 0 && (
+                  <Button size="sm" className="mt-3 w-full" onClick={handleGenerate}>
+                    <Rocket className="h-4 w-4" /> Generate Lagi
+                  </Button>
+                )}
+              </div>
+            )}
+          </Section>
+
+          {showPreview && muMeta && muLimits && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm" onClick={() => setShowPreview(false)}>
+              <div className="w-[min(480px,92%)] rounded-2xl border border-border bg-card p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="mb-4 flex items-center justify-between">
+                  <h3 className="font-display text-base font-semibold">Konfirmasi Generate</h3>
+                  <button onClick={() => setShowPreview(false)} className="rounded-lg p-1 transition hover:bg-muted">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="space-y-3 text-sm">
+                  <div className="space-y-2 rounded-xl border border-border bg-background/50 p-3">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Layanan</span>
+                      <span className="font-medium">ARKX Muller</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Model AI</span>
+                      <span className="font-medium">{muMeta.label}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Cara pakai</span>
+                      <span className="font-medium">{mullerUxModeMetaOf(muMeta, muMode).labelId}</span>
+                    </div>
+                    {mullerAspect && (
+                      <div className="flex justify-between gap-3">
+                        <span className="text-muted-foreground">Bentuk</span>
+                        <span className="font-medium">{mullerUxRatioLabel(mullerAspect)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Durasi</span>
+                      <span className="font-medium">{muDurasiLabel}{mullerResolutionEff ? ` · ${mullerResolutionEff}` : ''}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Lampiran</span>
+                      <span className="font-medium">
+                        {muCounts.images} foto{muLimits.maxVideos > 0 ? `, ${muCounts.videos} video` : ''}{muLimits.maxAudios > 0 ? `, ${muCounts.audios} audio` : ''}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Biaya</span>
+                      <span className="font-medium text-primary">{user?.role === 'admin' ? 'Admin — gratis' : muHarga.price > 0 ? `${muHarga.estimate ? '±' : ''}${formatRp(muHarga.price)}${muHarga.estimate ? ' (perkiraan)' : ''}` : 'mengikuti katalog live'}</span>
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-border bg-background/50 p-3">
+                    <div className="mb-1 text-xs text-muted-foreground">Prompt</div>
+                    <div className="max-h-24 overflow-y-auto break-words text-sm">
+                      {prompt.trim() || '(tanpa prompt)'}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-5 flex gap-3">
+                  <Button variant="outline" className="flex-1" onClick={() => setShowPreview(false)}>
+                    Batal
+                  </Button>
+                  <Button className="flex-1" onClick={() => { setShowPreview(false); handleGenerate() }}>
+                    <Rocket className="h-4 w-4" /> Generate Sekarang
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && (
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 [&>*]:min-w-[64px] sm:gap-5">
             {(provider === 'createpulse' || model === 'seedance-mini') ? (
               /* CreatePulse / Seedance Mini: Frames & References */
