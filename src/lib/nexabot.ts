@@ -2554,6 +2554,16 @@ export interface NexabotVoiceOption {
   style?: string
   sample?: string
   isCloned?: boolean
+  /** NexaVoice 2.0: demo | clone | designed | … dari GET /api/v1/voices. */
+  kind?: string
+  /** NexaVoice 2.0: sample_url pratinjau (sering null di upstream). */
+  sampleUrl?: string
+  /** NexaVoice 2.0: bahasa suara (tunggal); languages [] = semua bahasa. */
+  language?: string
+  /** NexaVoice 2.0: trait vokal bawaan suara. */
+  instruct?: string
+  description?: string
+  traits?: string[]
   /** Rute asal voice: ID ElevenLabs langsung tidak boleh ke endpoint Nexabot. */
   source?: 'nexabot' | 'elevenlabs'
   defaultModel?: string
@@ -2570,6 +2580,7 @@ const POLA_ID_VOICE = /^[A-Za-z0-9_-]{16,}$/
 
 /** Daftar voice terakhir yang berhasil dimuat (cadangan saat sesi habis). */
 const NEXABOT_VOICES_CACHE = 'arkxmotion.nexabot.voiceList'
+const NEXAVOICE_VOICES_CACHE = 'arkxmotion.nexavoice.voiceList'
 
 /** Pesan ramah untuk penolakan relay/upstream, termasuk halaman HTML 502. */
 function pesanGagalUpstream(status: number, text: string): string {
@@ -2622,7 +2633,14 @@ function voiceDariUpstream(v: any): NexabotVoiceOption {
   if (v.languages) hasil.languages = list(v.languages)
   if (v.style) hasil.style = String(v.style)
   if (v.sample) hasil.sample = String(v.sample)
+  if (v.sample_url || v.sampleUrl) hasil.sampleUrl = String(v.sample_url || v.sampleUrl)
+  if (v.kind) hasil.kind = String(v.kind)
+  if (v.language) hasil.language = String(v.language)
+  if (v.instruct) hasil.instruct = String(v.instruct)
+  if (v.description) hasil.description = String(v.description)
+  if (v.traits) hasil.traits = Array.isArray(v.traits) ? list(v.traits) : [String(v.traits)]
   if (typeof v.isCloned === 'boolean') hasil.isCloned = v.isCloned
+  else if (['clone', 'cloned', 'custom'].includes(String(v.kind || '').toLowerCase())) hasil.isCloned = true
   if (v.defaultModel) hasil.defaultModel = String(v.defaultModel)
   const defaults: Partial<VoiceSettings> = {}
   for (const k of ['style', 'stability', 'similarityBoost', 'speed', 'pitch'] as const) {
@@ -2643,22 +2661,37 @@ export interface NexabotVoiceLibrary {
   facets: VoiceFacets | null
 }
 
+export interface NexabotVoiceLibraryQuery {
+  /** true = daftar NexaVoice 2.0 (GET /api/v1/voices lewat relay, API key dulu). */
+  nexavoice?: boolean
+  q?: string
+  gender?: string
+  custom?: boolean
+}
+
 export async function fetchNexabotVoiceLibrary(
   authOverride?: NexabotAuth | string,
+  query?: NexabotVoiceLibraryQuery,
 ): Promise<NexabotVoiceLibrary> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   // Daftar terakhir yang berhasil disimpan di browser: `/voices` butuh sesi web
   // ARKX Nxbot, jadi tanpa cadangan ini pemilih suara jadi kosong begitu sesi
   // kedaluwarsa.
+  const kunciCache = query?.nexavoice ? NEXAVOICE_VOICES_CACHE : NEXABOT_VOICES_CACHE
   const bacaCache = (): NexabotVoiceOption[] => {
     try {
-      const raw = localStorage.getItem(NEXABOT_VOICES_CACHE)
+      const raw = localStorage.getItem(kunciCache)
       const list = raw ? JSON.parse(raw) : []
       return Array.isArray(list) ? list : []
     } catch { return [] }
   }
   try {
-    const res = await fetch(`${NEXABOT_BASE}/voices`, {
+    const qs = new URLSearchParams()
+    if (query?.nexavoice) qs.set('source', 'nexavoice')
+    if (query?.q) qs.set('q', query.q)
+    if (query?.gender) qs.set('gender', query.gender)
+    if (query?.custom) qs.set('custom', '1')
+    const res = await fetch(`${NEXABOT_BASE}/voices${qs.size ? `?${qs}` : ''}`, {
       headers: { ...authHeaders(auth), ...(await appAuthHeadersFresh()) },
     })
     const text = await res.text().catch(() => '')
@@ -2675,7 +2708,7 @@ export async function fetchNexabotVoiceLibrary(
       .map(voiceDariUpstream)
       .filter((v: NexabotVoiceOption) => v.id && v.name)
     if (hasil.length > 0) {
-      try { localStorage.setItem(NEXABOT_VOICES_CACHE, JSON.stringify(hasil)) } catch { /* kuota penuh */ }
+      try { localStorage.setItem(kunciCache, JSON.stringify(hasil)) } catch { /* kuota penuh */ }
     }
     const f = data.facets || {}
     const facets: VoiceFacets = {
@@ -2703,6 +2736,10 @@ export interface NexabotVoiceCloneParams {
   file: File | Blob
   name: string
   gender: 'female' | 'male' | string
+  /** NexaVoice 2.0: transkrip sample (kosong = auto-transcribe upstream). */
+  refText?: string
+  /** NexaVoice 2.0: bahasa sample, mis. "Indonesian" (default Auto). */
+  language?: string
 }
 
 /** Clone voice dari sample audio (multipart, sama seperti halaman upstream). */
@@ -2716,6 +2753,8 @@ export async function submitNexabotVoiceClone(
   fd.append('files', params.file, namaFile)
   fd.append('name', params.name)
   fd.append('gender', params.gender)
+  if (params.refText?.trim()) fd.append('ref_text', params.refText.trim())
+  if (params.language?.trim()) fd.append('language', params.language.trim())
 
   const res = await fetch(`${NEXABOT_BASE}/voice-clone`, {
     method: 'POST',
@@ -2738,7 +2777,10 @@ export async function submitNexabotVoiceClone(
   return {
     id,
     name: bacaNamaVoice(v, params.name),
-    provider: String(v.provider || 'ElevenLabs'),
+    provider: String(v.provider || 'NexaVoice 2.0'),
+    gender: v.gender ? String(v.gender) : params.gender,
+    kind: String(v.kind || 'clone'),
+    isCloned: true,
   }
 }
 
@@ -2906,7 +2948,7 @@ export async function submitNexabotElevenLabs(
   return (await submitNexabotElevenLabsResult(params, authOverride)).url
 }
 
-/** Hapus voice hasil clone — DELETE /api/generators/voices/:id di upstream. */
+/** Hapus voice hasil clone — relay memilih DELETE /api/v1/voice/clone (API key) atau /api/generators/voices/:id (cookie). */
 export async function deleteNexabotVoice(
   voiceId: string,
   authOverride?: NexabotAuth | string,

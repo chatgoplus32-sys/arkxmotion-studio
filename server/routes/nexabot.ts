@@ -1166,7 +1166,22 @@ router.get('/voices', async (req: Request, res: Response) => {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key / X-Nexabot-Cookie header' })
   }
 
+  // Mode NexaVoice 2.0 (halaman Voice Over): daftar resmi GET /api/v1/voices
+  // (demo + clone/desain milik akun API key). Jalur ini WAJIB API key dulu —
+  // daftar web /api/generators/voices tidak berisi voice clone NexaVoice.
+  // Query q/gender/custom diteruskan apa adanya; API key tidak ke browser.
+  const modeNexaVoice = String(req.query.source || '') === 'nexavoice'
+  const qsNexaVoice = new URLSearchParams()
+  for (const kunci of ['q', 'gender', 'custom'] as const) {
+    const nilai = String(req.query[kunci] || '').trim().slice(0, 120)
+    if (nilai) qsNexaVoice.set(kunci, nilai)
+  }
+  const urlNexaVoice = `${NEXABOT_BASE}/api/v1/voices${qsNexaVoice.size ? `?${qsNexaVoice}` : ''}`
+
   const kirimCadangan = (alasan: string) => {
+    // Cache web tidak dipakai untuk NexaVoice: isinya daftar stok web,
+    // bukan demo/clone NexaVoice — mengembalikannya menyesatkan UI.
+    if (modeNexaVoice) return false
     const cache = bacaCacheVoices()
     if (!cache) return false
     res.status(200).json({ ...cache, stale: true, warning: alasan })
@@ -1184,40 +1199,82 @@ router.get('/voices', async (req: Request, res: Response) => {
       return null
     }
   })()
-  if (cookieServer) {
+  if (modeNexaVoice) {
+    // Kredensial klien API key pribadi didahulukan (clone miliknya sendiri);
+    // kredensial server memakai API key pool (clone tersimpan di akun server).
+    if (auth.credential?.kind === 'api-key' && auth.credential.source === 'own-key') {
+      kandidat.push({ label: 'API key klien', headers: { ...auth.headers, 'Accept': 'application/json' }, url: urlNexaVoice })
+    }
+    if (auth.credential?.source === 'master' || auth.credential?.source === 'client-master') {
+      for (const akun of serverAccounts()) {
+        if (!akun.apiKey) continue
+        kandidat.push({
+          label: 'API key server',
+          headers: { 'x-api-key': akun.apiKey, 'Accept': 'application/json' },
+          url: urlNexaVoice,
+        })
+      }
+    }
+    if (kandidat.length === 0 && auth.credential?.kind === 'api-key') {
+      kandidat.push({ label: 'kredensial klien', headers: { ...auth.headers, 'Accept': 'application/json' }, url: urlNexaVoice })
+    }
+    // Cookie (klien/server) hanya cadangan terakhir: daftar web-nya tidak
+    // berisi clone NexaVoice, tapi lebih baik daripada daftar kosong.
+    if (auth.credential?.kind === 'cookie') {
+      kandidat.push({
+        label: 'cookie klien',
+        headers: { ...auth.headers, 'Accept': 'application/json' },
+        url: `${NEXABOT_BASE}/api/generators/voices`,
+      })
+    }
+    if (cookieServer) {
+      kandidat.push({
+        label: 'cookie server',
+        headers: sessionHeaders(cookieServer),
+        url: `${NEXABOT_BASE}/api/generators/voices`,
+      })
+    }
+  } else {
+    if (cookieServer) {
+      kandidat.push({
+        label: 'cookie server',
+        headers: sessionHeaders(cookieServer),
+        url: `${NEXABOT_BASE}/api/generators/voices`,
+      })
+    }
     kandidat.push({
-      label: 'cookie server',
-      headers: sessionHeaders(cookieServer),
-      url: `${NEXABOT_BASE}/api/generators/voices`,
-    })
-  }
-  kandidat.push({
-    label: 'kredensial klien',
-    headers: { ...auth.headers, 'Accept': 'application/json' },
-    url: auth.credential?.kind === 'api-key'
-      ? `${NEXABOT_BASE}/api/v1/voices`
-      : `${NEXABOT_BASE}/api/generators/voices`,
-  })
-  if (auth.cadangan) {
-    kandidat.push({
-      label: 'kredensial cadangan',
-      headers: { ...auth.cadangan.headers, 'Accept': 'application/json' },
-      url: auth.cadangan.credential.kind === 'api-key'
-        ? `${NEXABOT_BASE}/api/v1/voices`
+      label: 'kredensial klien',
+      headers: { ...auth.headers, 'Accept': 'application/json' },
+      url: auth.credential?.kind === 'api-key'
+        ? urlNexaVoice
         : `${NEXABOT_BASE}/api/generators/voices`,
     })
+    if (auth.cadangan) {
+      kandidat.push({
+        label: 'kredensial cadangan',
+        headers: { ...auth.cadangan.headers, 'Accept': 'application/json' },
+        url: auth.cadangan.credential.kind === 'api-key'
+          ? urlNexaVoice
+          : `${NEXABOT_BASE}/api/generators/voices`,
+      })
+    }
   }
+  // Kandidat API key pool bisa dobel (akun sama) — dedupe per header kunci.
+  const kandidatUnik = kandidat.filter((k, i, semua) =>
+    semua.findIndex((lain) => lain.url === k.url && lain.headers['x-api-key'] === k.headers['x-api-key'] && lain.headers.Cookie === k.headers.Cookie) === i)
 
   let statusTerakhir = 0
   let teksTerakhir = ''
-  for (const k of kandidat) {
+  for (const k of kandidatUnik) {
     try {
       const r = await fetch(k.url, { method: 'GET', headers: k.headers })
       const teks = await r.text()
       statusTerakhir = r.status
       teksTerakhir = teks
       if (r.ok) {
-        try { tulisCacheVoices(JSON.parse(teks)) } catch { /* bentuk tak terduga */ }
+        if (!modeNexaVoice) {
+          try { tulisCacheVoices(JSON.parse(teks)) } catch { /* bentuk tak terduga */ }
+        }
         console.log(`[nexabot-local] modes ${r.status} (${k.label}): ${teks.slice(0, 120)}`)
         return res.status(r.status).type('application/json').send(teks)
       }
@@ -1233,7 +1290,12 @@ router.get('/voices', async (req: Request, res: Response) => {
   return res.status(statusTerakhir || 502).json({ ok: false, error: pesan })
 })
 
-// Hapus voice hasil clone: DELETE /api/generators/voices/:id (bundle live).
+// Hapus voice hasil clone (gratis upstream, tanpa tiket wallet):
+//   API key → DELETE /api/v1/voice/clone?voice_id=… (resmi NexaVoice 2.0)
+//   cookie  → DELETE /api/generators/voices/:id (bundle web)
+// Kredensial server: clone NexaVoice lahir di akun API key pool, jadi API
+// key pool dicoba berurutan (akun pemilik tidak diketahui relay), cookie
+// web terakhir. Voice library bersama ditolak upstream sendiri.
 router.delete('/voices/:id', async (req: Request, res: Response) => {
   const auth = resolveUpstreamAuth(req, { membuatJob: true })
   if (Object.keys(auth.headers).length === 0) {
@@ -1241,15 +1303,44 @@ router.delete('/voices/:id', async (req: Request, res: Response) => {
   }
   const id = String(req.params.id || '').trim()
   if (!id) return res.status(400).json({ ok: false, error: 'Voice ID wajib diisi' })
+  if (id === 'demo0001') {
+    return res.status(400).json({ ok: false, error: 'Demo Voice tidak bisa dihapus.' })
+  }
 
-  const hasil = await relayUpstream(res, 'generic', `${NEXABOT_BASE}/api/generators/voices/${encodeURIComponent(id)}`, {
+  const urlApi = `${NEXABOT_BASE}/api/v1/voice/clone?voice_id=${encodeURIComponent(id)}`
+  const urlWeb = `${NEXABOT_BASE}/api/generators/voices/${encodeURIComponent(id)}`
+  const jalurHapus = (kind: 'cookie' | 'api-key') => (kind === 'api-key' ? urlApi : urlWeb)
+
+  const poolHapus = auth.credential?.source === 'master'
+    ? (['api-key', 'cookie'] as const).flatMap((kind) =>
+        serverAccounts().flatMap((akun) => {
+          const secret = kind === 'api-key' ? akun.apiKey : akun.cookie
+          if (!secret) return []
+          if (kind === 'cookie' && cookieSedangDitolak(akun.id, secret)) return []
+          const credential: ResolvedCredential = { kind, source: 'master', secret }
+          return [{ headers: headersUntuk(credential), credential, accountId: akun.id, url: jalurHapus(kind) }]
+        }),
+      ).filter((c, i, semua) =>
+        semua.findIndex((lain) => lain.credential.secret === c.credential.secret) === i,
+      )
+    : []
+  const utamaHapus = poolHapus[0] ?? null
+
+  const hasil = await relayUpstream(res, 'generic',
+    utamaHapus?.url ?? jalurHapus(auth.credential?.kind === 'api-key' ? 'api-key' : 'cookie'), {
     method: 'DELETE',
-    headers: { ...auth.headers, 'Accept': 'application/json' },
+    headers: { ...(utamaHapus ? utamaHapus.headers : auth.headers), 'Accept': 'application/json' },
   }, {
     kredensialServer: auth.credential?.source === 'master',
-    credential: auth.credential,
-    accountId: auth.accountId,
-    cadangan: auth.cadangan,
+    credential: utamaHapus?.credential ?? auth.credential,
+    accountId: utamaHapus?.accountId ?? auth.accountId,
+    cadangan: utamaHapus
+      ? poolHapus.slice(1)
+      : auth.cadangan && { ...auth.cadangan, url: jalurHapus(auth.cadangan.credential.kind) },
+    // Akun pool yang bukan pemilik clone menjawab penolakan eksplisit
+    // sebelum apa pun terhapus — aman lanjut ke akun berikutnya.
+    cobaCadanganSaatBelumDikonfigurasi: true,
+    ringkasPercobaanGagal: true,
   })
   if (hasil) return res.status(200).json({ ok: true })
 })
@@ -1296,18 +1387,18 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
     voice_id: speakerId,
     language: namaBahasa,
     language_code: bahasaApi,
-    speed: angka(body.speed, 1),
+    speed: Math.min(4, Math.max(0.25, angka(body.speed, 1))),
   }
   const instruct = String(body.instruct || '').trim()
   if (instruct) bodyNexaVoice.instruct = instruct.slice(0, 500)
   const preset = String(body.effect_preset || body.effectPreset || '')
   if (['broadcast', 'cinematic', 'podcast', 'warm', 'bright', 'raw'].includes(preset)) bodyNexaVoice.effect_preset = preset
   const numStep = Number(body.num_step ?? body.numStep)
-  if (Number.isFinite(numStep) && body.num_step !== undefined) bodyNexaVoice.num_step = Math.min(64, Math.max(8, Math.round(numStep)))
+  if (Number.isFinite(numStep) && (body.num_step !== undefined || body.numStep !== undefined)) bodyNexaVoice.num_step = Math.min(64, Math.max(8, Math.round(numStep)))
   const guidance = Number(body.guidance_scale ?? body.guidanceScale)
-  if (Number.isFinite(guidance) && body.guidance_scale !== undefined) bodyNexaVoice.guidance_scale = Math.min(4, Math.max(0.5, guidance))
+  if (Number.isFinite(guidance) && (body.guidance_scale !== undefined || body.guidanceScale !== undefined)) bodyNexaVoice.guidance_scale = Math.min(4, Math.max(0.5, guidance))
   const tShift = Number(body.t_shift ?? body.tShift)
-  if (Number.isFinite(tShift) && body.t_shift !== undefined) bodyNexaVoice.t_shift = Math.min(1, Math.max(0, tShift))
+  if (Number.isFinite(tShift) && (body.t_shift !== undefined || body.tShift !== undefined)) bodyNexaVoice.t_shift = Math.min(1, Math.max(0, tShift))
   const seed = Number(body.seed)
   if (body.seed !== undefined && Number.isFinite(seed) && seed >= 0) bodyNexaVoice.seed = Math.trunc(seed)
   const durasiTarget = Number(body.duration)
@@ -1331,24 +1422,51 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
           pitch: angka(body.pitch, 0),
         }),
       }
-  const jalurUtama = jalurVoice(auth.credential?.kind === 'api-key' ? 'api-key' : 'cookie')
+  // Parameter NexaVoice 2.0 (language/instruct/effect/advanced) hanya
+  // dimengerti endpoint API resmi POST /api/v1/voice. Untuk kredensial
+  // server, API key pool didahulukan — sama seperti clone — supaya
+  // parameter itu benar-benar sampai upstream, bukan hilang di jalur web.
+  // Tanpa parameter NexaVoice (halaman Clone Voice/ElevenLabs lama),
+  // urutan kredensial tidak berubah.
+  const adaParamNexaVoice = ['language', 'instruct', 'effect_preset', 'effectPreset',
+    'num_step', 'numStep', 'guidance_scale', 'guidanceScale', 't_shift', 'tShift',
+    'seed', 'duration'].some((k) => body[k] !== undefined && body[k] !== '')
+  const poolVoice = adaParamNexaVoice && auth.credential?.source === 'master'
+    ? (['api-key', 'cookie'] as const).flatMap((kind) =>
+        serverAccounts().flatMap((akun) => {
+          const secret = kind === 'api-key' ? akun.apiKey : akun.cookie
+          if (!secret) return []
+          if (kind === 'cookie' && cookieSedangDitolak(akun.id, secret)) return []
+          const credential: ResolvedCredential = { kind, source: 'master', secret }
+          return [{ headers: headersUntuk(credential), credential, accountId: akun.id, ...jalurVoice(kind) }]
+        }),
+      ).filter((c, i, semua) =>
+        semua.findIndex((lain) => lain.credential.secret === c.credential.secret) === i,
+      )
+    : []
+  const utamaVoice = poolVoice[0] ?? null
+  const jalurUtama = utamaVoice ?? jalurVoice(auth.credential?.kind === 'api-key' ? 'api-key' : 'cookie')
   console.log(`[nexabot-local] POST ${new URL(jalurUtama.url).pathname} (speaker: ${speakerId.slice(0, 40)}, ${teks.length} karakter)`)
   const hasil = await relayUpstream(res, 'submit', jalurUtama.url, {
     method: 'POST',
     headers: {
-      ...auth.headers,
+      ...(utamaVoice ? utamaVoice.headers : auth.headers),
       'Content-Type': 'application/json',
       'Accept': 'application/json',
     },
     body: jalurUtama.body,
   }, {
     kredensialServer: auth.credential?.source === 'master',
-    credential: auth.credential,
-    accountId: auth.accountId,
-    cadangan: auth.cadangan && {
-      ...auth.cadangan,
-      ...jalurVoice(auth.cadangan.credential.kind),
-    },
+    credential: utamaVoice?.credential ?? auth.credential,
+    accountId: utamaVoice?.accountId ?? auth.accountId,
+    cadangan: utamaVoice
+      ? poolVoice.slice(1)
+      : auth.cadangan && {
+          ...auth.cadangan,
+          ...jalurVoice(auth.cadangan.credential.kind),
+        },
+    cobaCadanganSaatBelumDikonfigurasi: adaParamNexaVoice,
+    ringkasPercobaanGagal: adaParamNexaVoice,
   })
   lepasReservasi(auth.accountId)
   if (hasil) {
