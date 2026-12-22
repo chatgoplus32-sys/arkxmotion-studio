@@ -98,14 +98,16 @@ test('aturan media: i2v 1-2 gambar, r2v total terbatas, motion tepat 1+1', () =>
   assert.match(String(nbValidateMedia('klingmotion3_motion', 2, 1)), /tepat 1 gambar/)
 })
 
-test('katalog UI: model koid disembunyikan sementara, Kling tetap tampil', () => {
-  // Keputusan operator 21 Des 2026: HappyWan 45s, Seedance 2.5 Flash, dan
-  // Seedance 2.6 upstream-nya koid — semua mode disembunyikan dari katalog
-  // member. Tarif/backend tetap ada supaya gampang ditampilkan lagi.
+test('katalog UI: model koid disembunyikan sementara, termasuk Kling (22 Des 2026)', () => {
+  // Keputusan operator 21–22 Des 2026: HappyWan 45s, Seedance 2.5 Flash,
+  // Seedance 2.6, dan Kling Motion Control 3.0 upstream-nya koid — semua
+  // disembunyikan dari katalog member. Tarif/backend tetap ada supaya
+  // gampang ditampilkan lagi.
   const disembunyikan = [
     'happywan45_t2v', 'happywan45_i2v', 'happywan45_r2v',
     'seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v',
     'seedance26flash_t2v', 'seedance26flash_i2v', 'seedance26flash_r2v',
+    'klingmotion3_motion',
   ]
   assert.deepEqual([...MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA].sort(), [...disembunyikan].sort())
   const katalog = PROVIDER_MODELS.nexabot
@@ -121,8 +123,10 @@ test('katalog UI: model koid disembunyikan sementara, Kling tetap tampil', () =>
     assert.ok(kualitas?.length, `opsi kualitas ${entri.value}`)
     assert.ok(kualitas.every((q) => q.cr === 1.5), model)
   }
-  assert.equal(byApi.get('klingmotion3_motion')?.upstreamModel, 'klingmotion3')
-  const kling = QUALITY_OPTIONS.nexabot[byApi.get('klingmotion3_motion')!.value]
+  // Kling ikut disembunyikan (22 Des 2026); opsi kualitasnya tetap ada di
+  // katalog kualitas supaya tinggal mengosongkan set saat upstream pulih.
+  assert.equal(byApi.has('klingmotion3_motion'), false)
+  const kling = QUALITY_OPTIONS.nexabot['nb:klingmc3']
   assert.deepEqual(kling.map((q) => q.resolution), ['720p', '1080p'])
 })
 
