@@ -87,6 +87,12 @@ import {
   SVLABS_GROUPS, svlabsCaraPakai, svlabsInputBadges, svlabsMetaOfValue,
   svlabsModelsInGroup, svlabsRatioHint, svlabsRatioLabel, svlabsValidate,
 } from '@/lib/svlabsUx'
+import {
+  PSBOT_GROUPS, PSBOT_MODE_META, psbotCaraPakai, psbotDefaultMode,
+  psbotInputBadges, psbotMetaOfValue, psbotModeLimits, psbotModelsInGroup,
+  psbotRatioHint, psbotRatioLabel, psbotValidate,
+} from '@/lib/psbotUx'
+import type { PosbotMode } from '@/lib/posbot'
 
 // Voice default untuk mode Voice Over ARKX Nxbot — salah satu nama dari daftar
 // voice resmi ARKX Nxbot (GET /api/v1/modes → voices).
@@ -99,7 +105,7 @@ const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi', 
 const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommended?: boolean }>> = {
   nexabot: { tagline: 'Paling mudah untuk pemula — Omni Flash dari teks, foto, bahan gambar, referensi video, sampai lanjutkan video.', recommended: true },
   seavi: { tagline: 'Banyak model populer (Kling, Seedance, Wan) — bayar pakai token, 1–2 token per video.' },
-  posbot: { tagline: 'Pilihan model terbanyak — bayar pakai saldo Rupiah, harga jelas per video.' },
+  posbot: { tagline: 'Banyak pilihan model (Grok, Seedance, Wan, Kling, Omni Flash) — bayar saldo Rupiah per video, harga jelas di tiap model.' },
   dirghi: { tagline: 'Model siap pakai (Grok, Wan, MiniMax) — top up saldo Rupiah, tanpa ribet.' },
   universeai: { tagline: 'Model premium terbaru (Seedance, Wan, Kling) — bayar saldo Rupiah per video.' },
   muller: { tagline: 'Katalog model video lengkap — bayar saldo Rupiah, harga mulai terlihat di tiap model.' },
@@ -260,6 +266,7 @@ export default function ImageToVideoPage() {
   // ARKX PSbot: mode aktif (t2v/i2v/sfv/f2f/r2v) untuk model yang mendukung >1 mode.
   const [posbotMode, setPosbotMode] = useState('')
   const [svSearch, setSvSearch] = useState('')
+  const [psSearch, setPsSearch] = useState('')
   const [dirghiMode, setDirghiMode] = useState('')
   const [mullerMode, setMullerMode] = useState('')
   const [mullerDuration, setMullerDuration] = useState('')
@@ -798,6 +805,23 @@ export default function ImageToVideoPage() {
   const svValidationError = svMeta ? svlabsValidate(svMeta, prompt, svCounts) : null
   const svTokenCukup = !svMeta || user?.role === 'admin' || !authToken || (seaviTokens ?? 0) >= svMeta.tokens
   const svDurasiLabel = currentQuality?.duration ? `${currentQuality.duration} detik` : '—'
+  // ── ARKX PSbot (jalur Biasa) ───────────────────────────────────────
+  // Ritme: pilih model AI → kebutuhan/mode → ukuran/durasi →
+  // lampirkan → prompt → periksa & buat. Hanya hidup di jalur Biasa +
+  // provider posbot + value katalog PSbot; provider lain, Nxbot, SV
+  // labs, dan jalur Premium memakai alur masing-masing.
+  const psMeta = !isPremiumJalur && isPosbot ? psbotMetaOfValue(model, posbotSpec) : null
+  const isPsbot = !!psMeta
+  const psMode: PosbotMode = psMeta
+    ? (psMeta.modes.includes(posbotMode as PosbotMode) ? posbotMode as PosbotMode : psbotDefaultMode(psMeta))
+    : 'i2v'
+  const psLimits = psMeta ? psbotModeLimits(psMeta, psMode) : null
+  const psImageFiles = refFiles.filter((f) => f.type.startsWith('image/'))
+  const psVideoFiles = refFiles.filter((f) => f.type.startsWith('video/'))
+  const psAudioFiles = refFiles.filter((f) => f.type.startsWith('audio/'))
+  const psCounts = { images: psImageFiles.length, videos: psVideoFiles.length, audios: psAudioFiles.length }
+  const psValidationError = psMeta ? psbotValidate(psMeta, psMode, prompt, psCounts) : null
+  const psSaldoCukup = !psMeta || user?.role === 'admin' || !authToken || (posbotWallet?.balance ?? 0) >= psMeta.price
   const universeAiEffectiveDuration = universeAiIsEdit ? (universeAiBilledSeconds ?? undefined) : currentQuality?.duration
 
   const totalCredits = currentModel ? (currentQuality?.cr ?? Math.round(currentModel.cr * (currentQuality?.mult || 1))) : 0
@@ -889,16 +913,15 @@ export default function ImageToVideoPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider, seaviSpec])
 
-  // ARKX PSbot: mode default mengikuti matriks model (R2V diutamakan untuk model
-  // r2v, lalu I2V); media yang tidak didukung model aktif dibuang.
+  // ARKX PSbot: mode default mengikuti ritme baru (model r2v → Referensi
+  // Video; model bisa t2v → Video dari Teks yang paling mudah; sisanya
+  // mode pertama model itu); media yang tidak didukung model aktif dibuang.
   // Invariant urutan refFiles tetap [gambar..., video?, audio?].
   useEffect(() => {
     if (!isPosbot || !posbotSpec) { setPosbotMode(''); return }
     const modes = posbotSpec.modes ?? []
-    const preferred = ['r2v', 'sfv', 'f2f', 'i2v', 't2v'] as const
-    const next = posbotSpec.category === 'r2v'
-      ? (modes.find((m) => m === 'r2v') || modes[0] || '')
-      : (preferred.find((m) => modes.includes(m)) || modes[0] || '')
+    const psTarget = psbotMetaOfValue(`pb:${posbotSpec.id}`, posbotSpec)
+    const next = psTarget ? psbotDefaultMode(psTarget) : (modes[0] || '')
     setPosbotMode((prev) => (modes.length > 1 && (modes as string[]).includes(prev) ? prev : next))
 
     const videoOk = posbotSpec.videoMode !== 'none'
@@ -1406,6 +1429,70 @@ export default function ImageToVideoPage() {
     setRefFiles(kept)
   }
 
+  // ── ARKX PSbot: pilih model → mode → lampiran per jenis ───────────
+  // Ganti model/mode memangkas media yang tidak diterima mode tujuan
+  // DENGAN toast; urutan refFiles [gambar…, video?] dipertahankan.
+  // Audio tidak pernah diterima model video PSbot di halaman ini.
+  const pangkasLampiranPs = (target: NonNullable<typeof psMeta>, mode: PosbotMode) => {
+    const lim = psbotModeLimits(target, mode)
+    const imgs = refFiles.filter((f) => f.type.startsWith('image/')).slice(0, lim.maxImages)
+    const vids = lim.video === 'required'
+      ? refFiles.filter((f) => f.type.startsWith('video/')).slice(0, 1)
+      : []
+    const kept = [...imgs, ...vids]
+    if (kept.length !== refFiles.length) {
+      setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+      setRefFiles(kept)
+      addToast(`Lampiran disesuaikan dengan ${target.label} mode ${PSBOT_MODE_META[mode]?.labelId ?? mode} (${kept.length} file dipertahankan, sisanya dilepas)`, 'info')
+    }
+  }
+
+  const pilihPsModel = (value: string) => {
+    const target = psbotMetaOfValue(value)
+    if (!target || value === model) return
+    const mode = psbotDefaultMode(target)
+    setModel(value)
+    setPosbotMode(mode)
+    if (target.aspects.length > 0 && !target.aspects.includes(ratio)) {
+      setRatio(target.aspects.includes('9:16') ? '9:16' : target.aspects[0])
+    }
+    setQuality('fixed')
+    pangkasLampiranPs(target, mode)
+  }
+
+  const pilihPsMode = (mode: PosbotMode) => {
+    if (!psMeta || mode === psMode) return
+    setPosbotMode(mode)
+    pangkasLampiranPs(psMeta, mode)
+  }
+
+  // Lampiran PSbot per jenis: "Tambah" benar-benar menambah sampai
+  // batas mode; kelebihan/salah jenis ditolak dengan alasan jelas.
+  const handlePsAttach = (kind: 'image' | 'video', files: FileList | null) => {
+    if (!files?.length || !psMeta || !psLimits) return
+    const maks = kind === 'image' ? psLimits.maxImages : psLimits.video === 'required' ? 1 : 0
+    const namaJenis = kind === 'image' ? 'foto' : 'video referensi'
+    const imgs = [...psImageFiles]
+    const vids = [...psVideoFiles]
+    const tujuan = kind === 'image' ? imgs : vids
+    let ditolak = ''
+    for (const f of Array.from(files)) {
+      if (!f.type.startsWith(`${kind}/`)) {
+        if (!ditolak) ditolak = `File "${f.name}" bukan ${namaJenis}.`
+      } else if (tujuan.length < maks) {
+        tujuan.push(f)
+      } else if (!ditolak) {
+        ditolak = maks === 0
+          ? `Mode ${PSBOT_MODE_META[psMode]?.labelId ?? psMode} tidak memakai ${namaJenis}.`
+          : `${psMeta.label} mode ${PSBOT_MODE_META[psMode]?.labelId ?? psMode} menerima maks ${maks} ${namaJenis}. Hapus dulu yang lama bila mau ganti.`
+      }
+    }
+    if (ditolak) addToast(ditolak, 'error')
+    const kept = [...imgs, ...vids]
+    setRefUrls(kept.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+    setRefFiles(kept)
+  }
+
   // Extend dari kartu hasil Nxbot: ambil file hasil lewat jalur unduh
   // yang sudah ada (langsung → proxy same-origin), jadikan video sumber
   // mode Lanjutkan Video. Gagal ambil = tetap diantar ke mode Extend
@@ -1753,7 +1840,7 @@ export default function ImageToVideoPage() {
   }
 
   const validateGenerate = (): string | null => {
-    if (provider !== 'dirghi' && !(provider === 'seavi' && seaviSpec?.promptRequired === false) && !(provider === 'nexabot' && model === 'nb:extend') && !(provider === 'universeai' && universeAiParsed && !universeAiParsed.mode.promptRequired) && !(provider === 'muller' && mullerModeSpec && mullerModeSpec.prompt !== 'required') && !prompt.trim()) return 'Prompt harus diisi'
+    if (provider !== 'dirghi' && !(provider === 'seavi' && seaviSpec?.promptRequired === false) && !(provider === 'posbot' && posbotSpec?.promptRequired === false) && !(provider === 'nexabot' && model === 'nb:extend') && !(provider === 'universeai' && universeAiParsed && !universeAiParsed.mode.promptRequired) && !(provider === 'muller' && mullerModeSpec && mullerModeSpec.prompt !== 'required') && !prompt.trim()) return 'Prompt harus diisi'
     if (!hasActiveKey && !pakaiKunciServer && provider !== 'roboneo' && provider !== 'createpulse')
       return `Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider].name}`
     if (provider === 'createpulse' && !authToken) return 'Login dulu untuk memakai CreatePulse'
@@ -1792,6 +1879,10 @@ export default function ImageToVideoPage() {
       if (seaviSpec.promptRequired === true && !prompt.trim()) return 'Prompt wajib diisi'
     }
     if (provider === 'posbot' && posbotSpec) {
+      // Panel PSbot: validasi yang sama dengan alasan di dekat tombol
+      // (media per mode dari pool lampirannya sendiri, sebelum saldo
+      // Rupiah dipotong). Builder di bawah tetap gerbang akhir.
+      if (isPsbot && psValidationError) return psValidationError
       // Validasi lewat builder yang sama dengan submit: gambar multi, video
       // referensi, dan syarat per mode (t2v/sfv/i2v/f2f/r2v) dicek sebelum
       // ARKX PSbot memotong saldo Rupiah.
@@ -4636,6 +4727,24 @@ export default function ImageToVideoPage() {
           <li aria-hidden="true">→</li>
           <li><b className="text-foreground">8.</b> Periksa &amp; klik <b className="text-foreground">Buat Video</b></li>
         </ol>
+      ) : isPsbot ? (
+        <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai ARKX PSbot">
+          <li><b className="text-foreground">1.</b> Pilih jalur Biasa</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">2.</b> Layanan ARKX PSbot</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">3.</b> Pilih model AI</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">4.</b> Baca kebutuhan model</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">5.</b> Atur ukuran &amp; durasi</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">6.</b> Lampirkan</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">7.</b> Tulis prompt</li>
+          <li aria-hidden="true">→</li>
+          <li><b className="text-foreground">8.</b> Periksa &amp; klik <b className="text-foreground">Buat Video</b></li>
+        </ol>
       ) : isOmniNxbot ? (
         <ol className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[12px] text-muted-foreground" aria-label="Cara pakai Omni Flash ARKX Nxbot">
           <li><b className="text-foreground">1.</b> Pilih jalur Biasa</li>
@@ -4839,6 +4948,8 @@ export default function ImageToVideoPage() {
                       <>2 model AI · <b className="text-foreground">{formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/video</b> atau gratis Paket Unlimited</>
                     ) : pid === 'seavi' ? (
                       <>16 model AI · <b className="text-foreground">1–2 token</b>/video</>
+                    ) : pid === 'posbot' ? (
+                      <>29 model AI · <b className="text-foreground">Rp1.000–6.000</b>/video</>
                     ) : (<>
                     {pid === 'muller' ? mullerCatalog.length : providerModels.length} pilihan model
                     {(() => {
@@ -5010,6 +5121,35 @@ export default function ImageToVideoPage() {
               <div className="mt-2 text-[11px]">
                 <a href="/topup/seavi" className="text-primary hover:underline font-medium">
                   Top Up Token (Rp 3.400 = 2 token) →
+                </a>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ARKX PSbot Pricing Info — wallet Rupiah per model */}
+        {provider === 'posbot' && (
+          <div className="mt-3 p-3 rounded-xl border border-primary/20 bg-primary/5">
+            <div className="flex items-center justify-between mb-2">
+              <div className="text-xs font-medium text-primary">
+                🤖 ARKX PSbot {user?.role === 'admin' ? '(Admin — Free)' : `— ${psMeta ? formatRp(psMeta.price) : 'Rp1.000–6.000'}/generate`}
+              </div>
+              {user?.role !== 'admin' && authToken && (
+                <div className="text-xs">
+                  Saldo: <b className={`font-bold ${psSaldoCukup ? 'text-success' : 'text-destructive'}`}>
+                    {posbotWallet ? formatRp(posbotWallet.balance) : '…'}
+                  </b>
+                </div>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
+              <div>Model ARKX PSbot: <b className="text-foreground">Rp1.000–6.000 per generate</b> (harga tiap model tertera di kartunya, langkah 3)</div>
+              {user?.role !== 'admin' && <div>Generate gagal: <b className="text-success">saldo kembali otomatis</b></div>}
+            </div>
+            {user?.role !== 'admin' && authToken && !psSaldoCukup && (
+              <div className="mt-2 text-[11px]">
+                <a href="/topup/posbot" className="text-primary hover:underline font-medium">
+                  Top Up Saldo ARKX PSbot →
                 </a>
               </div>
             )}
@@ -6026,7 +6166,463 @@ export default function ImageToVideoPage() {
         </div>
       )}
 
-      {!isOmniNxbot && !isSvLabs && (
+      {isPsbot && psMeta && psLimits && (
+        <div id="psbot-ux" className="space-y-4">
+          <Section
+            title="3 · Pilih Model AI"
+            sub="Ketuk satu kartu model. Kelompoknya disusun dari cara pakainya; harga Rupiah tiap model tertera di kartunya dan tetap sama untuk model itu."
+          >
+            <div className="mb-3">
+              <Label>Cari model</Label>
+              <input
+                type="search"
+                value={psSearch}
+                onChange={(e) => setPsSearch(e.target.value)}
+                placeholder="Ketik nama model, mis. Grok, Seedance, Wan, Kling, Omni, referensi..."
+                aria-label="Cari model ARKX PSbot"
+                className="min-h-[48px] w-full rounded-xl border border-border bg-background/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-primary/60"
+              />
+            </div>
+            {PSBOT_GROUPS.map((group) => {
+              const q = psSearch.trim().toLowerCase()
+              const groupModels = psbotModelsInGroup(group.id).filter((m) => {
+                if (!q) return true
+                const hay = `${m.label} ${m.pembeda} ${group.label} ${psbotInputBadges(m).join(' ')} ${formatRp(m.price)} ${m.duration} detik`.toLowerCase()
+                return q.split(/\s+/).every((w) => hay.includes(w))
+              })
+              if (groupModels.length === 0) return null
+              return (
+                <div key={group.id} className="mb-4 last:mb-0">
+                  <div className="text-sm font-bold">{group.label}</div>
+                  <p className="mb-2 text-[11px] leading-relaxed text-muted-foreground">{group.desc}</p>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3" role="group" aria-label={group.label}>
+                    {groupModels.map((m) => {
+                      const active = m.value === model
+                      const hargaTampil = active ? psMeta.price : m.price
+                      return (
+                        <button
+                          key={m.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => pilihPsModel(m.value)}
+                          className={`flex min-h-[118px] flex-col rounded-2xl border-2 p-3.5 text-left transition-all ${
+                            active
+                              ? 'border-primary bg-primary/5 shadow-sm'
+                              : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card/60'
+                          }`}
+                        >
+                          <span className="flex items-start gap-2">
+                            <span className="min-w-0 flex-1">
+                              <span className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[15px] font-bold leading-snug">{m.label}</span>
+                                {m.badge && (
+                                  <span className="rounded-full border border-success/20 bg-success/10 px-1.5 py-0.5 text-[9px] font-semibold text-success">{m.badge}</span>
+                                )}
+                              </span>
+                              <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">{m.pembeda}</span>
+                            </span>
+                            {active && (
+                              <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground" title="Sedang dipakai">
+                                <Check className="h-3.5 w-3.5" />
+                              </span>
+                            )}
+                          </span>
+                          <span className="mt-2 flex flex-wrap gap-1">
+                            {psbotInputBadges(m).map((b) => (
+                              <span key={b} className="rounded-full border border-border bg-background/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">{b}</span>
+                            ))}
+                            <span className="rounded-full border border-border bg-background/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">⏱️ {m.duration} detik{m.resolution ? ` · ${m.resolution}` : ''}</span>
+                          </span>
+                          <span className={`mt-auto pt-2 text-[12px] font-semibold ${active ? 'text-foreground' : 'text-muted-foreground'}`}>
+                            {active ? '✓ Sedang dipakai · ' : ''}Biaya {formatRp(hargaTampil)} per generate
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )
+            })}
+            {psSearch.trim() && PSBOT_GROUPS.every((g) => psbotModelsInGroup(g.id).every((m) => {
+              const q = psSearch.trim().toLowerCase()
+              const hay = `${m.label} ${m.pembeda} ${g.label} ${psbotInputBadges(m).join(' ')} ${formatRp(m.price)} ${m.duration} detik`.toLowerCase()
+              return !q.split(/\s+/).every((w) => hay.includes(w))
+            })) && (
+              <p className="rounded-xl border border-dashed border-border/60 bg-card/20 px-4 py-5 text-center text-sm text-muted-foreground">
+                Tidak ada model yang cocok dengan “{psSearch}”. Hapus kata pencariannya untuk melihat semua 29 model.
+              </p>
+            )}
+          </Section>
+
+          <Section
+            title="4 · Kebutuhan model ini"
+            sub={`Cara pakai ${psMeta.label} — siapkan ini dulu, baru lampirkan di langkah 6.`}
+          >
+            <div className="flex flex-wrap gap-1.5">
+              {psbotInputBadges(psMeta).map((b) => (
+                <span key={b} className="rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-medium">{b}</span>
+              ))}
+              <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+                Biaya {formatRp(psMeta.price)} per generate
+              </span>
+            </div>
+            <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-muted-foreground">
+              {psbotCaraPakai(psMeta, psMode).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+            {psMeta.modes.length > 1 && (
+              <div className="mt-4">
+                <Label>Pilih cara pakai model ini</Label>
+                <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4" role="group" aria-label={`Cara pakai ${psMeta.label}`}>
+                  {psMeta.modes.map((mode) => {
+                    const mm = PSBOT_MODE_META[mode]
+                    const aktif = mode === psMode
+                    const lim = psbotModeLimits(psMeta, mode)
+                    const butuh = mode === 't2v'
+                      ? 'Tanpa lampiran'
+                      : lim.video === 'required'
+                        ? `1 video + ${lim.minImages === 0 ? `0–${lim.maxImages}` : lim.maxImages === 1 ? '1' : `${lim.minImages}–${lim.maxImages}`} foto`
+                        : lim.maxImages === 1
+                          ? 'Tepat 1 foto'
+                          : `${lim.minImages}–${lim.maxImages} foto`
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={aktif}
+                        onClick={() => pilihPsMode(mode)}
+                        className={`flex min-h-[104px] flex-col rounded-2xl border-2 p-3.5 text-left transition-all ${
+                          aktif
+                            ? 'border-primary bg-primary/5 shadow-sm'
+                            : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card/60'
+                        }`}
+                      >
+                        <span className="flex items-start gap-2">
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-bold leading-snug">{mm?.labelId ?? mode}</span>
+                            <span className="block text-[10px] text-muted-foreground">{mm?.labelEn}</span>
+                          </span>
+                          {aktif && (
+                            <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground" title="Cara pakai sedang dipakai">
+                              <Check className="h-3 w-3" />
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-2 block text-[11px] leading-relaxed text-muted-foreground">{mm?.desc}</span>
+                        <span className={`mt-auto pt-2 text-[11px] font-semibold ${aktif ? 'text-foreground' : 'text-muted-foreground'}`}>
+                          {aktif ? '✓ Cara ini yang dipakai · ' : ''}{butuh}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </Section>
+
+          <Section
+            title="5 · Atur ukuran & durasi"
+            sub="Hanya pilihan yang benar-benar didukung model ini yang ditampilkan. Durasi dan harga model ini tetap."
+          >
+            <div className="space-y-4">
+              <div>
+                <Label>Bentuk video</Label>
+                {psMeta.aspects.length === 0 ? (
+                  <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                    Ukuran mengikuti <b className="text-foreground">model/foto yang kamu upload</b> — model ini tidak punya pilihan rasio yang dikirim.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2" role="group" aria-label={`Rasio video ${psMeta.label}`}>
+                    {psMeta.aspects.map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        aria-pressed={ratio === r}
+                        onClick={() => setRatio(r)}
+                        className={`min-h-[52px] rounded-xl border-2 px-3.5 py-2 text-left transition ${ratio === r ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-primary/40'}`}
+                      >
+                        <span className="block text-sm font-semibold">{psbotRatioLabel(r)}</span>
+                        <span className="block text-[11px] text-muted-foreground">{psbotRatioHint(r)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div>
+                <Label>Durasi &amp; kualitas</Label>
+                <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                  Durasi tetap <b className="text-foreground">{psMeta.duration} detik</b>
+                  {psMeta.resolution ? <> · <b className="text-foreground">{psMeta.resolution}</b></> : null}
+                  {' '}— terkunci untuk model ini, tidak bisa diubah. Biaya tetap {formatRp(psMeta.price)}.
+                </p>
+              </div>
+            </div>
+          </Section>
+          <Section
+            title="6 · Lampirkan"
+            sub={psLimits.maxImages === 0 && psLimits.video === 'none'
+              ? `${psMeta.label} mode ${PSBOT_MODE_META[psMode]?.labelId ?? psMode} tidak perlu upload — langsung tulis prompt di langkah 7.`
+              : `${psMeta.label} mode ${PSBOT_MODE_META[psMode]?.labelId ?? psMode}: ${psLimits.maxImages > 0 ? `foto ${psLimits.minImages}–${psLimits.maxImages}` : 'tanpa foto'}${psLimits.video === 'required' ? ' · 1 video referensi wajib' : ''}. Tombol Tambah benar-benar menambah, bukan mengganti.`}
+          >
+            <input ref={inputRef} type="file" accept="image/*" multiple={psLimits.maxImages > 1} hidden onChange={(e) => { handlePsAttach('image', e.target.files); e.target.value = '' }} />
+            <input ref={videoRefInputRef} type="file" accept="video/*" hidden onChange={(e) => { handlePsAttach('video', e.target.files); e.target.value = '' }} />
+            {psLimits.maxImages === 0 && psLimits.video === 'none' ? (
+              <p className="rounded-xl border border-border bg-background/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+                Mode ini <b className="text-foreground">tidak perlu upload</b>. Lanjut ke langkah 7 untuk menulis prompt.
+              </p>
+            ) : (
+              <div className="space-y-4">
+                {psLimits.maxImages > 0 && (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                        📷 FOTO {psCounts.images}/{psLimits.maxImages}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {psLimits.minImages === 0
+                          ? `Opsional maks ${psLimits.maxImages} foto`
+                          : psLimits.maxImages === 1
+                            ? 'Wajib tepat 1 foto'
+                            : `Wajib ${psLimits.minImages}–${psLimits.maxImages} foto`} · JPG / PNG / WEBP
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                      {psImageFiles.map((f, n) => {
+                        const i = refFiles.indexOf(f)
+                        return (
+                          <div key={`${f.name}-${i}`} className="relative aspect-square overflow-hidden rounded-xl border border-border bg-black/40">
+                            <img src={refUrls[i]} alt={`Foto ${n + 1}`} className="h-full w-full object-cover" />
+                            <span className="absolute bottom-1 left-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">Foto {n + 1}</span>
+                            <button
+                              type="button"
+                              onClick={() => removeRef(i)}
+                              aria-label={`Hapus foto ${n + 1}`}
+                              className="absolute right-1 top-1 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-base leading-none text-white transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                            >×</button>
+                          </div>
+                        )
+                      })}
+                      {psCounts.images < psLimits.maxImages && (
+                        <button
+                          type="button"
+                          onClick={() => inputRef.current?.click()}
+                          aria-label="Tambah foto"
+                          className="aspect-square rounded-xl border border-dashed border-primary/50 bg-primary/5 text-center transition hover:border-primary/70"
+                        >
+                          <div className="text-3xl leading-none">+</div>
+                          <div className="mt-1 text-[10px] text-muted-foreground">Tambah foto</div>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {psLimits.video === 'required' && (
+                  <div>
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">
+                        🎬 VIDEO REFERENSI {psCounts.videos}/1
+                      </span>
+                      <span className="text-[11px] text-muted-foreground">Wajib 1 video · MP4 / WEBM / MOV</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {psVideoFiles.map((f, n) => {
+                        const i = refFiles.indexOf(f)
+                        return (
+                          <div key={`${f.name}-${i}`} className="relative aspect-video overflow-hidden rounded-xl border border-border bg-black/40">
+                            <video src={refUrls[i]} className="h-full w-full object-cover" muted playsInline preload="metadata" />
+                            <span className="absolute bottom-1 left-1 max-w-[80%] truncate rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                              Video {n + 1} · {f.name}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => removeRef(i)}
+                              aria-label={`Hapus video referensi ${n + 1}`}
+                              className="absolute right-1 top-1 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-base leading-none text-white transition hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                            >×</button>
+                          </div>
+                        )
+                      })}
+                      {psCounts.videos < 1 && (
+                        <button
+                          type="button"
+                          onClick={() => videoRefInputRef.current?.click()}
+                          aria-label="Tambah video referensi"
+                          className="aspect-video rounded-xl border border-dashed border-primary/50 bg-primary/5 text-center transition hover:border-primary/70"
+                        >
+                          <div className="text-3xl leading-none">+</div>
+                          <div className="mt-1 text-[10px] text-muted-foreground">Tambah video referensi</div>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </Section>
+
+          <Section
+            title="7 · Tulis perintah (prompt)"
+            sub={psMeta.promptRequired
+              ? 'Tulis deskripsi video yang kamu mau, sesederhana mungkin.'
+              : 'Prompt boleh dikosongkan untuk model ini — isi bila mau mengarahkan hasil videonya.'}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <Label>{psMeta.promptRequired ? 'Deskripsi video yang kamu mau' : 'Deskripsi video (boleh dikosongkan)'}</Label>
+              {psMeta.promptMax > 0 && (
+                <span className="text-[11px] tabular-nums text-muted-foreground" aria-live="polite">
+                  {prompt.length.toLocaleString('id-ID')}/{psMeta.promptMax.toLocaleString('id-ID')}
+                </span>
+              )}
+            </div>
+            <Textarea
+              rows={6}
+              className="min-h-[160px] resize-y text-[15px] leading-relaxed"
+              placeholder={psMeta.promptPlaceholder}
+              value={prompt}
+              maxLength={psMeta.promptMax > 0 ? psMeta.promptMax : undefined}
+              onChange={(e) => setPrompt(e.target.value)}
+            />
+          </Section>
+
+          <Section
+            title="8 · Periksa & buat video"
+            sub="Cek ringkasannya dulu. Kalau sudah benar, klik Buat Video."
+          >
+            <div className="rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-sm" aria-live="polite">
+              <span className="text-muted-foreground">
+                Kamu memakai: <b className="text-foreground">ARKX PSbot · {psMeta.label}</b>
+                {' '}· {PSBOT_MODE_META[psMode]?.labelId ?? psMode}
+                {' '}· durasi tetap {psMeta.duration} detik
+                {psMeta.resolution ? ` · ${psMeta.resolution}` : ''}
+                {' '}· {psMeta.aspects.length > 0 ? psbotRatioLabel(ratio) : 'ukuran mengikuti model/foto'}
+                {' '}· lampiran {psCounts.images} foto
+                {psLimits.video === 'required' ? `, ${psCounts.videos} video` : ''}
+                {' '}· Biaya <b className="text-foreground">{formatRp(psMeta.price)}</b>
+                {user?.role === 'admin'
+                  ? <> · <b className="text-success">Admin — gratis</b></>
+                  : authToken
+                    ? <>{' '}· Saldo PSbot kamu {posbotWallet ? formatRp(posbotWallet.balance) : '…'}{posbotWallet ? `, sisa setelah generate ${formatRp(Math.max(0, posbotWallet.balance - psMeta.price))}` : ''}</>
+                    : <> · memakai API key sendiri</>}
+                {!psSaldoCukup && (
+                  <>
+                    {' '}· <b className="text-warning">saldo belum cukup</b>{' '}
+                    <a href="/topup/posbot" className="font-semibold text-primary hover:underline">Top up saldo PSbot →</a>
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Button
+                onClick={() => setShowPreview(true)}
+                disabled={generating || !!psValidationError || !psSaldoCukup}
+                className="w-full sm:w-auto"
+              >
+                {generating ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Sedang membuat…
+                  </>
+                ) : (
+                  <>
+                    <Rocket className="h-4 w-4" />
+                    Buat Video · {formatRp(psMeta.price)}
+                  </>
+                )}
+              </Button>
+              {psValidationError && !generating ? (
+                <span className="text-xs text-warning" role="status">⚠️ Belum bisa dibuat: {psValidationError}</span>
+              ) : !psSaldoCukup && !generating ? (
+                <span className="text-xs text-warning" role="status">
+                  ⚠️ Saldo ARKX PSbot belum cukup ({posbotWallet ? formatRp(posbotWallet.balance) : '…'}, butuh {formatRp(psMeta.price)}).{' '}
+                  <a href="/topup/posbot" className="font-semibold text-primary hover:underline">Top up dulu →</a>
+                </span>
+              ) : null}
+            </div>
+
+            {status.show && (
+              <div className="mt-4 rounded-xl border border-border/70 bg-card/40 p-3">
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <span>{status.text}</span>
+                  <span className="font-mono text-muted-foreground">{status.time}</span>
+                </div>
+                <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.pct} className="h-1 overflow-hidden rounded-full bg-border">
+                  <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
+                </div>
+                {!generating && status.pct === 100 && results.length > 0 && (
+                  <Button size="sm" className="mt-3 w-full" onClick={handleGenerate}>
+                    <Rocket className="h-4 w-4" /> Generate Lagi
+                  </Button>
+                )}
+              </div>
+            )}
+          </Section>
+
+          {showPreview && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm" onClick={() => setShowPreview(false)}>
+              <div className="w-[min(480px,92%)] rounded-2xl border border-border bg-card p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                <div className="mb-4 flex items-center justify-between">
+                  <h3 className="font-display text-base font-semibold">Konfirmasi Generate</h3>
+                  <button onClick={() => setShowPreview(false)} className="rounded-lg p-1 transition hover:bg-muted">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="space-y-3 text-sm">
+                  <div className="space-y-2 rounded-xl border border-border bg-background/50 p-3">
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Layanan</span>
+                      <span className="font-medium">ARKX PSbot</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Model AI</span>
+                      <span className="font-medium">{psMeta.label}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Cara pakai</span>
+                      <span className="font-medium">{PSBOT_MODE_META[psMode]?.labelId ?? psMode}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Bentuk</span>
+                      <span className="font-medium">{psMeta.aspects.length > 0 ? psbotRatioLabel(ratio) : 'Mengikuti model/foto'}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Durasi</span>
+                      <span className="font-medium">Tetap {psMeta.duration} detik{psMeta.resolution ? ` · ${psMeta.resolution}` : ''}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Lampiran</span>
+                      <span className="font-medium">
+                        {psCounts.images} foto{psLimits.video === 'required' ? `, ${psCounts.videos} video` : ''}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span className="text-muted-foreground">Biaya</span>
+                      <span className="font-medium text-primary">{user?.role === 'admin' ? 'Admin — gratis' : formatRp(psMeta.price)}</span>
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-border bg-background/50 p-3">
+                    <div className="mb-1 text-xs text-muted-foreground">Prompt</div>
+                    <div className="max-h-24 overflow-y-auto break-words text-sm">
+                      {prompt.trim() || '(tanpa prompt)'}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-5 flex gap-3">
+                  <Button variant="outline" className="flex-1" onClick={() => setShowPreview(false)}>
+                    Batal
+                  </Button>
+                  <Button className="flex-1" onClick={() => { setShowPreview(false); handleGenerate() }}>
+                    <Rocket className="h-4 w-4" /> Generate Sekarang
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!isOmniNxbot && !isSvLabs && !isPsbot && (
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 [&>*]:min-w-[64px] sm:gap-5">
             {(provider === 'createpulse' || model === 'seedance-mini') ? (
               /* CreatePulse / Seedance Mini: Frames & References */
