@@ -218,6 +218,31 @@ test('kontrak: harga katalog klien == tarif potongan server (getPosbotCharge)', 
 
 // ── buildPosbotPayload: video ──────────────────────────────────────────────
 
+test('payload: durasi tak didukung model yang menerima duration ditolak, bukan dibuang diam-diam', () => {
+  const spec = getPosbotSpec('kling_30_std')! // motionSpec sendDuration, durations [10,15,30]
+  assert.equal(spec.sendDuration, true)
+  assert.throws(
+    () => buildPosbotPayload(spec, { imageUrl: 'i', videoUrl: 'v', duration: 25 }),
+    /hanya mendukung durasi 10\/15\/30 detik \(dipilih: 25 detik\)/,
+  )
+  assert.equal(buildPosbotPayload(spec, { imageUrl: 'i', videoUrl: 'v', duration: 30 }).duration, 30)
+  // Model dengan durasi tetap (sendDuration false) tetap boleh diberi durasi
+  // informasi dari halaman tanpa dikirim ke upstream.
+  const tetap = getPosbotSpec('omni_flash_i2v')!
+  assert.equal(buildPosbotPayload(tetap, { imageUrl: 'a', prompt: 'x', duration: 99 }).duration, undefined)
+})
+
+test('chip durasi halaman PSbot = durasi & tarif spesifikasi model (satu sumber)', async () => {
+  const { PROVIDER_MODELS, QUALITY_OPTIONS } = await import('../src/pages/image-to-video/constants.ts')
+  for (const m of PROVIDER_MODELS.posbot) {
+    const spec = POSBOT_MODELS[m.apiModel || '']!
+    assert.ok(spec, `${m.value}: spec harus ada`)
+    const opts = QUALITY_OPTIONS.posbot[m.value] || []
+    assert.deepEqual(opts.map((q) => q.duration), spec.durations, `${m.value}: chip durasi = spec`)
+    for (const q of opts) assert.equal(q.cr, spec.price, `${m.value}: tarif chip = harga spec`)
+  }
+})
+
 test('payload i2v: gambar + prompt, aspek di luar daftar diabaikan', () => {
   const spec = getPosbotSpec('omni_flash_i2v')!
   const body = buildPosbotPayload(spec, { imageUrl: 'https://x/a.jpg', prompt: 'kamera maju', aspectRatio: '1:1' })
@@ -346,10 +371,13 @@ test('motion: butuh gambar + video, prompt opsional, negative prompt diteruskan'
   assert.equal('prompt' in buildPosbotPayload(spec, { imageUrl: 'i', videoUrl: 'v' }), false)
 })
 
-test('motion Kling 3.0: duration hanya dikirim bila termasuk pilihan', () => {
+test('motion Kling 3.0: duration divalidasi terhadap pilihan model', () => {
   const spec = getPosbotSpec('kling_30_std')!
   assert.equal(buildPosbotPayload(spec, { imageUrl: 'i', videoUrl: 'v', duration: 30 }).duration, 30)
-  assert.equal(buildPosbotPayload(spec, { imageUrl: 'i', videoUrl: 'v', duration: 25 }).duration, undefined)
+  assert.throws(
+    () => buildPosbotPayload(spec, { imageUrl: 'i', videoUrl: 'v', duration: 25 }),
+    /hanya mendukung durasi/,
+  )
   const beta = getPosbotSpec('betamotion_hd')!
   assert.equal(buildPosbotPayload(beta, { imageUrl: 'i', videoUrl: 'v', duration: 30 }).duration, undefined)
 })

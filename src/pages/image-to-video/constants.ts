@@ -1,6 +1,7 @@
 import type { ProviderId } from '@/stores/providerManager'
 import { LEONARDO_VIDEO_MODELS } from '@/lib/leonardo-video'
 import { dirghiModelsByCategory } from '@/lib/dirghi'
+import { POSBOT_MODELS } from '@/lib/posbot'
 import { UNIVERSEAI_MODELS, universeAiImageToVideoCatalogEntries } from '../../../shared/universeaiSpec'
 
 export interface ModelOption {
@@ -761,48 +762,22 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
   // /api/order/generate — dipasang bersama lib markastools.ts).
   markastools: {},
   freebeat: {},
-  // Durasi ARKX PSbot terkunci per model; harga = tarif developer dalam Rupiah.
+  // Durasi & tarif ARKX PSbot diturunkan dari spesifikasi model (POSBOT_MODELS)
+  // untuk setiap model di katalog halaman ini — bukan tabel duplikat yang bisa
+  // melenceng dari durasi/harga sebenarnya (satu sumber kebenaran).
   posbot: (() => {
-    const rows: Array<[string, number, number]> = [
-      ['grok_imagine_2_15s', 2500, 15],
-      ['grok_imagine_2_30s', 4000, 30],
-      ['grok_imagine_15_video_720p', 1500, 15],
-      ['betagrok_15s', 2000, 15],
-      ['s2_seedance_25_30s', 6000, 30],
-      ['seedance_25_30s_strict', 6000, 30],
-      ['seedance_20_15s', 5000, 15],
-      ['seedance_20_mini', 2500, 15],
-      ['wan_30_hd', 3000, 15],
-      ['wan3_hd_15s', 3000, 15],
-      ['wan3_hd_30s', 4500, 30],
-      ['wan_remix_720p', 2500, 15],
-      ['minimax_h3', 2500, 15],
-      ['minimax_h3_720p', 1500, 15],
-      ['kling_25_turbo', 2500, 10],
-      ['kling_26_pro_1080p', 3000, 10],
-      ['kling_30_turbo', 3000, 15],
-      ['omni_flash_sfv', 1000, 10],
-      ['omni_flash_i2v', 1000, 10],
-      ['omni_flash_11_720p', 1000, 10],
-      ['omni_flash_12_1080p', 1000, 15],
-      ['omni_flash_t2v', 1000, 10],
-      ['omni_flash_r2v', 1000, 10],
-      ['seedance_25_30s_r2v', 6000, 30],
-      ['seedance_25_30s_strict_r2v', 6000, 30],
-      ['seedance_20_mini_r2v', 3000, 15],
-      ['kling_30_omni_r2v', 3500, 15],
-      ['wan_30_r2v', 3000, 15],
-      ['minimax_h3_r2v', 2500, 15],
-    ]
     const out: Record<string, Array<{ value: string; label: string; mult: number; duration: number; cr?: number }>> = {}
-    for (const [id, price, duration] of rows) {
-      out[`pb:${id}`] = [{
-        value: 'fixed',
-        label: `${duration} detik · Rp ${price.toLocaleString('id-ID')}`,
+    for (const m of PROVIDER_MODELS.posbot) {
+      const spec = POSBOT_MODELS[m.apiModel || '']
+      const durations = spec?.durations ?? []
+      if (!spec || durations.length === 0) continue
+      out[`pb:${spec.id}`] = durations.map((duration) => ({
+        value: durations.length === 1 ? 'fixed' : `d${duration}`,
+        label: `${duration} detik · Rp ${spec.price.toLocaleString('id-ID')}`,
         mult: 1,
         duration,
-        cr: price,
-      }]
+        cr: spec.price,
+      }))
     }
     return out
   })(),

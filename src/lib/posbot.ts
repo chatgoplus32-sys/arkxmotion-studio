@@ -685,7 +685,12 @@ export function buildPosbotPayload(spec: PosbotModelSpec, media: PosbotPayloadIn
   // Hanya model yang memang menerima parameter `mode` upstream (lihat
   // PosbotModelSpec.sendMode); model lain cukup memakai mode untuk validasi.
   if (mode && spec.sendMode && spec.modes?.includes(mode)) body.mode = mode
-  if (spec.sendDuration && media.duration && spec.durations?.includes(media.duration)) {
+  if (spec.sendDuration && media.duration) {
+    // Durasi yang tidak didukung model TIDAK boleh dibuang diam-diam: upstream
+    // lalu memakai default-nya sendiri dan hasilnya beda dari pilihan member.
+    if (spec.durations?.length && !spec.durations.includes(media.duration)) {
+      throw new Error(`${spec.label} hanya mendukung durasi ${spec.durations.join('/')} detik (dipilih: ${media.duration} detik)`)
+    }
     body.duration = media.duration
   }
   if (spec.lyrics && media.lyrics) body.lyrics = media.lyrics

@@ -1987,6 +1987,7 @@ export default function ImageToVideoPage() {
           audioUrl: refFiles.some((f) => f.type.startsWith('audio/')) ? 'local-audio' : undefined,
           prompt: prompt.trim(),
           aspectRatio: ratio,
+          duration: currentQuality?.duration,
           mode: posbotMode || undefined,
         })
       } catch (e: any) {
