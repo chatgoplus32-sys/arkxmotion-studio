@@ -308,6 +308,17 @@ test('poll: status failed dari upstream → error job gagal', async () => {
   await assert.rejects(() => pollNexabotJob('job-1', AUTH, undefined, FAST), /prompt ditolak/)
 })
 
+test('poll: ditolak filter keamanan → keterangan Indonesia + info refund', async () => {
+  queue.push(() => jsonResponse({
+    ok: true,
+    job: { id: 'job-1', status: 'failed', mode: 'extend', prompt: 'x', error: 'Content was rejected by the safety filter. The prompt and/or photo/video was considered to contain disallowed elements. Credits are refunded automatically' },
+  }))
+  await assert.rejects(
+    () => pollNexabotJob('job-1', AUTH, undefined, FAST),
+    /ditolak filter keamanan upstream.*dikembalikan otomatis/,
+  )
+})
+
 test('poll: gagal render dengan kredit direfund → keterangan Indonesia yang bisa ditindak', async () => {
   queue.push(() => jsonResponse({
     ok: true,

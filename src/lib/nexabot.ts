@@ -1909,6 +1909,8 @@ export async function pollNexabotJob(
       const mentah = String(job.error || 'Unknown error')
       const pesan = /took too long/i.test(mentah)
         ? 'render terlalu lama dan dihentikan upstream (kredit premium/saldo sudah dikembalikan otomatis) — coba lagi, atau kurangi durasi / jumlah gambar'
+        : /rejected by the safety filter/i.test(mentah)
+          ? 'konten ditolak filter keamanan upstream (paling sering: wajah/identitas orang jelas terlihat, anak-anak, konten 18+, kekerasan, atau karakter/merek berhak cipta) dan kredit sudah dikembalikan otomatis — coba video/gambar atau prompt lain'
         : /generation failed\.?\s*your premium credit has been refunded/i.test(mentah)
           ? 'render gagal di upstream dan kredit Premium sudah dikembalikan otomatis (bukan potongan Anda) — coba lagi dengan durasi lebih pendek atau audio dimatikan; mode bergambar sedang bermasalah di upstream'
           : mentah
