@@ -388,7 +388,13 @@ function validateTts(body: Record<string, unknown>): Validation {
 function validateElevenLabs(body: Record<string, unknown>): Validation {
   const unknown = rejectUnknown(
     body,
-    ['model', 'text', 'speaker_id', 'language_code', 'elevenlabs_model', 'style', 'stability', 'similarity_boost', 'speed', 'pitch'],
+    // Parameter NexaVoice 2.0 (POST /api/v1/voice) yang sudah dipahami relay:
+    // language/instruct/effect_preset/num_step/guidance_scale/t_shift/seed/
+    // duration. Tanpa didaftarkan di sini, worker server (mis. Shorts) tidak
+    // bisa meminta jalur API resmi yang mendukungnya.
+    ['model', 'text', 'speaker_id', 'language_code', 'language', 'instruct', 'effect_preset',
+      'num_step', 'guidance_scale', 't_shift', 'seed', 'duration',
+      'elevenlabs_model', 'style', 'stability', 'similarity_boost', 'speed', 'pitch'],
     'nexabot_elevenlabs',
   )
   if (unknown) return bad(unknown)

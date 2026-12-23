@@ -415,10 +415,14 @@ async function proses(id: number): Promise<void> {
     const perScene = Math.max(8, Math.round(65 / script.scenes.length))
     const audio: string[] = []
     for (let i = 0; i < script.scenes.length; i++) {
+      // `language` membuat relay memilih jalur API resmi NexaVoice
+      // (POST /api/v1/voice) yang mendukung parameter ini dan terbukti
+      // jalan, bukan endpoint web /api/generators/voice yang bisa 500.
       const buf = await jalankanNexabot('nexabot_elevenlabs', {
         text: script.scenes[i].narration,
         speaker_id: input.voiceId,
         language_code: 'id-id',
+        language: String(input.language || 'indonesian').toLowerCase(),
         speed: input.voiceSpeed,
       })
       audio[i] = `audio-${i}.mp3`
