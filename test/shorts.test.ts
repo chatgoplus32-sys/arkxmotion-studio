@@ -54,7 +54,9 @@ test('segel: route memotong wallet yt_short, worker refund saat gagal, ada rute 
   assert.match(route, /jobs\/:id\/download/)
   const worker = fs.readFileSync('server/lib/shortsWorker.ts', 'utf8')
   assert.match(worker, /autoRefundUsage\('nexabot_usage', 'nexabot_balance'/)
-  assert.match(worker, /jalankanNexabot\('nexabot_elevenlabs'/)
+  assert.match(worker, /jalankanNexabotTahanGangguan\('nexabot_elevenlabs'/)
+  // Gangguan sesaat upstream (cooldown/5xx) diulang otomatis, bukan menggagalkan short.
+  assert.match(worker, /cooldown\|temporarily unavailable/)
   assert.match(worker, /jalankanNexabot\('nexabot_image'/)
   assert.match(worker, /exec\('ffmpeg'/)
   assert.match(worker, /sidechaincompress/, 'musik harus ducking saat voice berbunyi')

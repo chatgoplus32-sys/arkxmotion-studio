@@ -268,6 +268,35 @@ async function jalankanNexabot(modelId: string, payload: Record<string, unknown>
   throw new Error('Waktu tunggu ARKX Nxbot habis')
 }
 
+/**
+ * Ulangi langkah Nxbot yang gagal SESAAAT (cooldown akun kreatif upstream,
+ * 502/503/504, timeout, koneksi putus, submit belum terkonfirmasi). Upstream
+ * 23 Des 2026 membalas "All creative accounts are temporarily unavailable
+ * (cooldown)" secara berkala; tanpa retry, satu short yang utuh langsung
+ * gagal hanya karena jendela cooldown. Saldo selalu direfund upstream bila
+ * submit tidak menghasilkan job.
+ */
+async function jalankanNexabotTahanGangguan(
+  modelId: string,
+  payload: Record<string, unknown>,
+  label: string,
+  maks = 5,
+): Promise<Buffer> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await jalankanNexabot(modelId, payload)
+    } catch (e: any) {
+      const pesan = String(e?.message || e)
+      const transient = /cooldown|temporarily unavailable|belum terkonfirmasi|502|503|504|timeout|ECONNRESET|fetch failed/i.test(pesan)
+      if (!transient || attempt >= maks) throw e
+      const jeda = Math.min(120_000, 20_000 * attempt)
+      console.warn(`[shorts] ${label} gagal sesaat (${pesan.slice(0, 100)}) — ulang ${attempt + 1}/${maks} dalam ${Math.round(jeda / 1000)}s`)
+      await tidur(jeda)
+    }
+  }
+}
+
+
 // ── 4. ffmpeg ─────────────────────────────────────────────────────────────
 async function durasiAudio(file: string): Promise<number> {
   const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file])
@@ -418,13 +447,13 @@ async function proses(id: number): Promise<void> {
       // `language` membuat relay memilih jalur API resmi NexaVoice
       // (POST /api/v1/voice) yang mendukung parameter ini dan terbukti
       // jalan, bukan endpoint web /api/generators/voice yang bisa 500.
-      const buf = await jalankanNexabot('nexabot_elevenlabs', {
+      const buf = await jalankanNexabotTahanGangguan('nexabot_elevenlabs', {
         text: script.scenes[i].narration,
         speaker_id: input.voiceId,
         language_code: 'id-id',
         language: String(input.language || 'indonesian').toLowerCase(),
         speed: input.voiceSpeed,
-      })
+      }, 'Voice-over', 5)
       audio[i] = `audio-${i}.mp3`
       fs.writeFileSync(path.join(dir, audio[i]), buf)
       setJob(id, { progress: 15 + perScene * (i + 1), stage: `Voice-over ${i + 1}/${script.scenes.length}` })
@@ -437,14 +466,14 @@ async function proses(id: number): Promise<void> {
       if (pakaiVideo) {
         // Durasi video mengikuti panjang voice-over scene (dipotong lagi saat rakit).
         const dur = Math.min(60, Math.max(5, Math.ceil(await durasiAudio(path.join(dir, audio[i])))))
-        const buf = await jalankanNexabot('omni_flash', {
+        const buf = await jalankanNexabotTahanGangguan('omni_flash', {
           model: 'omni_flash',
           mode: 't2v',
           prompt: `${script.scenes[i].imagePrompt}. Vertical 9:16 short, natural cinematic camera motion.`,
           aspect_ratio: '9:16',
           resolution: input.quality === 1080 ? 1080 : 720,
           duration: dur,
-        })
+        }, 'Video scene', 3)
         visuals[i] = { video: `vid-${i}.mp4` }
         fs.writeFileSync(path.join(dir, visuals[i].video!), buf)
       } else {
