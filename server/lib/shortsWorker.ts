@@ -341,7 +341,7 @@ export function buatAss(
   return header.join('\n') + '\n'
 }
 
-async function rakitVideo(
+export async function rakitVideo(
   dir: string,
   scenes: { image?: string; video?: string; audio: string; narration: string }[],
   opts: { width: number; height: number; motion?: string; subStyle: string; subPosition: string; subColor?: string; musicVolume?: number; musik?: string | null; transition?: 'smooth' | 'cut' },

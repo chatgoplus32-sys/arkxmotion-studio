@@ -74,3 +74,25 @@ test('segel: route memotong wallet yt_short, worker refund saat gagal, ada rute 
   assert.match(routeSoon, /SHORTS_ENABLED/)
   assert.match(routeSoon, /503/)
 })
+
+test('rakit video: video AI lebih pendek dari narasi dipadding, hasil = panjang audio', async () => {
+  const { rakitVideo } = await import('../server/lib/shortsWorker.js')
+  const { execFileSync } = await import('node:child_process')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shorts-rakit-'))
+  try {
+    // Video 1 detik, audio 2 detik: tanpa tpad, -shortest akan memotong suara.
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=360x640:d=1', '-r', '30', path.join(dir, 'v.mp4')])
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', path.join(dir, 'a.wav')])
+    const hasil = await rakitVideo(
+      dir,
+      [{ video: 'v.mp4', audio: 'a.wav', narration: 'Halo dunia uji padding' }],
+      { width: 360, height: 640, subStyle: 'karaoke', subPosition: 'bottom', subColor: '#39FF14', transition: 'cut' },
+    )
+    assert.ok(hasil.buffer.length > 1000, 'hasil mp4 harus ada isinya')
+    assert.ok(Math.abs(hasil.seconds - 2) < 0.4, `durasi mengikuti narasi (${hasil.seconds}s)`)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
