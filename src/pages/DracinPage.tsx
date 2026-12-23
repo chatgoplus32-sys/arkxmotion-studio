@@ -195,6 +195,13 @@ export default function DracinPage() {
   // Tokoh pemilik foto referensi: foto hanya ditempel ke scene yang memuat
   // tokoh ini (kosong = semua scene, perilaku lama).
   const [omniKarakterFotoUntuk, setOmniKarakterFotoUntuk] = useState('');
+  // Sheet yang sudah jadi OTOMATIS terpasang sebagai referensi tokohnya;
+  // daftar ini hanya tokoh yang referensinya dilepas manual oleh member.
+  const [dracinReferensiNonaktif, setDracinReferensiNonaktif] = useState<string[]>([]);
+  // Scene yang sudah valid disimpan antar-tekanan tombol: bila satu scene
+  // gagal repair, scene lain yang sudah bagus tidak ditulis ulang dari nol
+  // (live Episode 1: 4 kali tekan ulang sebelum berhasil).
+  const dracinSceneCacheRef = useRef(new Map<string, DracinScene>());
   const [omniKarakterPreview, setOmniKarakterPreview] = useState('');
   const omniKarakterPreviewRef = useRef('');
   const omniKarakterMediaRef = useRef<{ file: File; dataUri: string } | null>(null);
@@ -849,18 +856,35 @@ export default function DracinPage() {
       });
       return { jadi, gagal, catatanBaru };
     };
-    // Repair HANYA scene yang gagal, sampai 3 percobaan perbaikan, dengan
-    // umpan balik aturan spesifik yang dilanggar. Bukti live 2026-12-23:
-    // satu kali repair seluruh batch tidak cukup untuk output Gemini nyata.
-    let jadi = (await tulisSekali(nomor));
-    const terkumpul = [...jadi.jadi];
-    for (let percobaan = 0; percobaan < 3 && jadi.gagal.length; percobaan++) {
+    // Repair HANYA scene yang gagal, sampai 5 percobaan perbaikan internal
+    // dengan umpan balik aturan spesifik — member tidak boleh disuruh
+    // menekan ulang (live Episode 1 2026-12-24: gagal validasi 4 kali
+    // berturut-turut sebelum berhasil). Scene yang sudah valid di-cache
+    // antar-tekanan berdasarkan rencana+episode, jadi tekanan berikutnya
+    // hanya menulis scene yang memang belum jadi.
+    const kunciCache = (no: number) => [
+      dracinCerita?.judul || '', dracinEpisode,
+      dracinTokoh.map((t) => t.nama).join('|'),
+      rencana.logline, rencana.scenes.find((x) => x.no === no)?.beat || '', no,
+    ].join('::');
+    const dariCache = nomor
+      .map((no) => dracinSceneCacheRef.current.get(kunciCache(no)))
+      .filter((x): x is DracinScene => Boolean(x) && !validasiSceneDracin(x).length);
+    const belumAda = nomor.filter((no) => !dariCache.some((x) => x.no === no));
+    let jadi = belumAda.length
+      ? await tulisSekali(belumAda)
+      : { jadi: [] as DracinScene[], gagal: [] as number[], catatanBaru: [] as string[] };
+    const terkumpul = [...dariCache, ...jadi.jadi];
+    jadi.jadi.forEach((x) => dracinSceneCacheRef.current.set(kunciCache(x.no), x));
+    for (let percobaan = 0; percobaan < 5 && jadi.gagal.length; percobaan++) {
+      setDracinStatus(`Memperbaiki scene ${jadi.gagal.join(', ')} otomatis (${percobaan + 1}/5)…`);
       const gagalPertama = Math.min(...jadi.gagal);
       const retryAkhir = [...terkumpul]
         .filter((s) => s.no < gagalPertama)
         .sort((a, b) => b.no - a.no)[0]?.endStateEn || akhirSebelumnya;
       jadi = await tulisSekali(jadi.gagal, jadi.catatanBaru.join('\n'), retryAkhir);
       terkumpul.push(...jadi.jadi);
+      jadi.jadi.forEach((x) => dracinSceneCacheRef.current.set(kunciCache(x.no), x));
     }
     if (jadi.gagal.length) {
       throw new Error(`Prompt video belum bisa dibuat — ${jadi.catatanBaru.join(' | ')}. Tekan "Buat prompt video" lagi, atau ubah sedikit judul/tokohnya.`);
@@ -884,11 +908,19 @@ export default function DracinPage() {
     try {
       let rencana = dracinRencana;
       if (!rencana) {
-        const parsed = await callGeminiAPI(promptRencanaDracin(dracinCerita, dracinTokoh), 'Kamu head writer drama pendek Indonesia ala dracin TikTok. Output JSON sesuai skema.', SKEMA_RENCANA_DRACIN);
-        const kandidat = petakanRencanaDracin(parsed);
-        const masalah = validasiRencanaDracin(kandidat, dracinTokoh);
-        if (masalah.length) throw new Error(`Rencana cerita belum valid: ${masalah.slice(0, 3).join('; ')}`);
-        rencana = kandidat;
+        // Rencana tidak valid direpair internal sampai 3 kali, bukan
+        // langsung dilempar ke member sebagai error tekan-ulang.
+        let catatanRencana: string | undefined;
+        for (let percobaan = 0; percobaan < 3 && !rencana; percobaan++) {
+          if (percobaan) setDracinStatus(`Memperbaiki rencana episode otomatis (${percobaan}/3)…`);
+          const parsed = await callGeminiAPI(promptRencanaDracin(dracinCerita, dracinTokoh, undefined, catatanRencana), 'Kamu head writer drama pendek Indonesia ala dracin TikTok. Output JSON sesuai skema.', SKEMA_RENCANA_DRACIN);
+          const kandidat = petakanRencanaDracin(parsed);
+          const masalah = validasiRencanaDracin(kandidat, dracinTokoh);
+          if (!masalah.length) rencana = kandidat;
+          else if (percobaan === 2) throw new Error(`Rencana cerita belum valid: ${masalah.slice(0, 3).join('; ')}`);
+          else catatanRencana = masalah.join('\n');
+        }
+        if (!rencana) throw new Error('Rencana cerita belum bisa dibuat.');
         setDracinRencana(rencana);
         setDracinLokasi(rencana.locations);
       }
@@ -1099,7 +1131,9 @@ export default function DracinPage() {
         if (pemilik) fotoPerTokoh[pemilik] = up.url;
       }
       for (const [tokohId, img] of Object.entries(dracinSheetImages)) {
-        if (img?.url && !img.loading) fotoPerTokoh[tokohId] = fotoPerTokoh[tokohId] || img.url;
+        if (img?.url && !img.loading && !dracinReferensiNonaktif.includes(tokohId)) {
+          fotoPerTokoh[tokohId] = fotoPerTokoh[tokohId] || img.url;
+        }
       }
       const mediaByScene = omniScenes.map((_, i) => {
         const cast = dracinScenes[i]?.cast ?? [];
@@ -1468,7 +1502,7 @@ export default function DracinPage() {
                 <ImageIcon className="w-4 h-4" />
                 {dracinSheets.length ? 'Buat ulang prompt sheet' : 'Buat prompt character sheet'}
               </button>
-              <p className="text-[11px] text-muted-foreground mt-1.5 leading-relaxed">Satu prompt untuk satu gambar 16:9 per karakter. Buat gambarnya, simpan, lalu upload sebagai foto referensi di pengaturan langkah 5 di atas.</p>
+              <p className="text-[11px] text-muted-foreground mt-1.5 leading-relaxed">Satu prompt untuk satu gambar 16:9 per karakter. Sheet yang sudah jadi otomatis terpasang sebagai foto referensi tokohnya saat generate episode (bisa dilepas per tokoh).</p>
               {dracinSheets.length > 0 && (
                 <div className="grid gap-2 mt-3">
                   {dracinSheets.map(({ tokoh, prompt }) => (
@@ -1489,25 +1523,26 @@ export default function DracinPage() {
                               ? 'Coba lagi'
                               : dracinSheetImages[tokoh.id]?.url ? 'Buat ulang gambar' : 'Generate sheet (ARKX Nxbot)'}
                         </button>
-                        {dracinSheetImages[tokoh.id]?.url && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                const r = await fetch(dracinSheetImages[tokoh.id]!.url);
-                                if (!r.ok) throw new Error('Gagal mengambil gambar sheet');
-                                const blob = await r.blob();
-                                const file = new File([blob], `sheet-${tokoh.id}.png`, { type: blob.type || 'image/png' });
-                                pilihOmniKarakterFoto(file);
-                                setOmniKarakterFotoUntuk(tokoh.id);
+                        {dracinSheetImages[tokoh.id]?.url && (() => {
+                          const terpasang = !dracinReferensiNonaktif.includes(tokoh.id);
+                          return (
+                            <button
+                              type="button"
+                              aria-pressed={terpasang}
+                              onClick={() => {
+                                setDracinReferensiNonaktif((prev) => terpasang
+                                  ? [...prev, tokoh.id]
+                                  : prev.filter((x) => x !== tokoh.id));
                                 setAppError('');
-                              } catch (e: any) { setAppError(e?.message || 'Gagal memakai sheet sebagai referensi'); }
-                            }}
-                            className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-700 text-xs font-bold px-4 py-2"
-                          >
-                            Pakai sebagai foto referensi {tokoh.nama}
-                          </button>
-                        )}
+                              }}
+                              className={`inline-flex items-center gap-2 rounded-xl border text-xs font-bold px-4 py-2 ${terpasang ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700' : 'border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-700'}`}
+                            >
+                              {terpasang
+                                ? `✓ Referensi ${tokoh.nama} terpasang — ketuk untuk melepas`
+                                : `Pakai sebagai foto referensi ${tokoh.nama}`}
+                            </button>
+                          );
+                        })()}
                       </div>
                     </div>
                   ))}

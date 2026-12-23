@@ -250,24 +250,27 @@ async function prosesScene(batch: BatchRow, scene: SceneRow, input: AnimasiInput
     }
 
     // Siapkan media karakter untuk scene ini (dipakai saat submit).
-    // Drama Cina: foto per tokoh yang ada di cast scene ini saja.
-    let mediaKarakter: string | undefined
+    // Drama Cina: SEMUA character sheet tokoh cast scene ini dikirim
+    // (mode i2v menerima 1-5 gambar ingredients, urutan = urutan cast di
+    // prompt REFERENCE IMAGES). Dulu hanya gambar pertama yang dikirim
+    // lalu break — tokoh lain tanpa referensi, wajah/busana berubah antar
+    // scene (bukti frame Episode 1 live 2026-12-24).
+    const mediaKarakter: string[] = []
     if (!sudahPunyaJob) {
       const kandidatUrl = input.mode === 'dracin'
         ? Object.values(input.mediaByScene?.[scene.idx] || {}).filter(Boolean)
         : (input.karakterUrl ? [input.karakterUrl] : [])
-      for (const url of kandidatUrl) {
+      for (const url of kandidatUrl.slice(0, 5)) {
         const ambil = await ambilMedia(url, 'Foto karakter')
         if (ambil.gagal) throw new Error(ambil.gagal)
-        // Upstream menerima banyak gambar; di sini satu referensi per scene
-        // supaya wajah yang dilihatnya tidak ambigu antar tokoh.
-        if (ambil.media) { mediaKarakter = ambil.media; break }
+        if (ambil.media) mediaKarakter.push(ambil.media)
       }
     }
+    const adaMediaKarakter = mediaKarakter.length > 0
 
     if (!sudahPunyaJob) {
       if (!usageId && !admin) {
-        const potong = potongSaldoNexabotServer(batch.user_id, mediaKarakter ? 'i2v' : 't2v', 'animasi')
+        const potong = potongSaldoNexabotServer(batch.user_id, adaMediaKarakter ? 'i2v' : 't2v', 'animasi')
         if (potong.ok === false) throw new Error(potong.error)
         usageId = potong.hasil.usageId
         simpanScene(scene.id, { usage_id: usageId })
@@ -281,17 +284,17 @@ async function prosesScene(batch: BatchRow, scene: SceneRow, input: AnimasiInput
       }
 
       let prompt = input.scenes[scene.idx]?.video_prompt || ''
-      if (mediaKarakter && input.mode === 'dracin' && !/REFERENCE IMAGES|Keep each character/i.test(prompt)) {
-        prompt += '\n\nKeep every character\'s face, hairstyle, body and outfit identical to their reference image in every frame. All characters are Han Chinese.'
+      if (adaMediaKarakter && input.mode === 'dracin' && !/REFERENCE IMAGES|Keep each character/i.test(prompt)) {
+        prompt += '\n\nCONTINUITY LOCK: keep every character\'s face, hairstyle, body and outfit identical to their character-sheet reference image in every frame and every scene, unless the story explicitly plans a costume change. All characters are Indonesian. NO burned-in text, timecode, timestamp, name labels, lower thirds, HUD, fps counter, camera overlay or watermark anywhere in frame.'
       }
       const validasi = validateOmniFlashPayload({
-        mode: mediaKarakter ? 'i2v' : 't2v',
+        mode: adaMediaKarakter ? 'i2v' : 't2v',
         prompt,
         aspect_ratio: input.aspectRatio,
         resolution: 720,
         duration: input.duration,
-        ...(mediaKarakter ? { media: [mediaKarakter] } : {}),
-        ...(!mediaKarakter && input.model === 'omni_lama' ? { model: 'omni_lama' } : {}),
+        ...(adaMediaKarakter ? { media: mediaKarakter } : {}),
+        ...(!adaMediaKarakter && input.model === 'omni_lama' ? { model: 'omni_lama' } : {}),
       })
       if (validasi.ok === false) {
         refund(usageId)

@@ -235,7 +235,7 @@ export function gantiPlaceholderTokoh(teks: string, tokoh: DracinTokoh[]): strin
 }
 
 const NEGATIVE_PROMPT_DRACIN = (setting: string): string =>
-  `NEGATIVE PROMPT (strict): loud music over dialogue, singing, lyrics; Mandarin or Chinese speech, foreign-language dialogue; text, subtitles, captions, titles, logos, watermarks, readable signs or paper with writing, letters or numbers anywhere in frame; extra people, background people, crowds, any character not listed for this scene; wrong speaker, a listener whose lips move, characters' lips moving during narrator voiceover, two people talking at once; face, hairstyle or outfit changing between frames, characters swapping faces, non-Indonesian people, East Asian drama costumes or Chinese palace/office sets; location change, objects appearing or vanishing; jump cuts, transitions, fade in, fade out, black frames; repeated actions, looping, freezing, morphing, glitches; distorted faces, deformed hands, extra fingers, blurry, cartoon, anime, CGI look; clothing or objects that do not belong to ${setting}.`
+  `NEGATIVE PROMPT (strict): loud music over dialogue, singing, lyrics; Mandarin or Chinese speech, foreign-language dialogue; text, subtitles, captions, titles, logos, watermarks, burned-in text, timecode, timestamp, frame counter, fps counter, name labels, lower thirds, HUD, camera/recording overlay, readable signs or paper with writing, letters or numbers anywhere in frame; extra people, background people, crowds, any character not listed for this scene; wrong speaker, a listener whose lips move, characters' lips moving during narrator voiceover, two people talking at once; face, hairstyle or outfit changing between frames, characters swapping faces, non-Indonesian people, East Asian drama costumes or Chinese palace/office sets; location change, objects appearing or vanishing; jump cuts, transitions, fade in, fade out, black frames; repeated actions, looping, freezing, morphing, glitches; distorted faces, deformed hands, extra fingers, blurry, cartoon, anime, CGI look; clothing or objects that do not belong to ${setting}.`
 
 /**
  * Susun prompt video Dracin dari data scene yang sudah tervalidasi.
@@ -276,10 +276,11 @@ export function susunPromptVideoDracinBaru(
     : `NARRATOR VOICEOVER: none in this scene.`
   const deskripsiLokasi = lokasi ? lokasi.descriptionEn : ''
   return [
-    `HARD RULES: ONE continuous ${durasi}-second shot, aspect ratio ${rasio}. NO text or subtitles on screen. NO repeated or looping action. The location never changes. Only the current speaker's lips move; during narrator voiceover all mouths stay closed.`,
+    `HARD RULES: ONE continuous ${durasi}-second shot, aspect ratio ${rasio}. NO text or subtitles on screen — absolutely NO burned-in text, timecode, timestamp, name labels, lower thirds, HUD, fps counter, camera overlay or watermark in any frame. NO repeated or looping action. The location never changes. Only the current speaker's lips move; during narrator voiceover all mouths stay closed.`,
+    `CONTINUITY LOCK (same in EVERY scene of this episode): each character keeps the EXACT same face, hairstyle, hair color, body and outfit as their character-sheet reference image — no costume change, no hairstyle change, no face change between scenes, unless the story plan explicitly says the character changes clothes and the action shows it. The location stays exactly the locked location of this scene; do not move to a different place, room or background without a story reason written in the action timeline.`,
     `SPOKEN LANGUAGE LOCK: every spoken word — dialogue AND narrator voiceover — must be Bahasa Indonesia with a natural Indonesian accent. All characters are Indonesian people in Indonesia.`,
     `STYLE: photorealistic live-action Indonesian vertical short drama (drama pendek Indonesia ala TikTok/Reels), big readable emotions, expressive close-ups, cinematic natural lighting, stable camera, 24 fps. SHORT-DRAMA PACING: crisis hook in the first 3 seconds, one plot turn in this scene, end on a held cliffhanger reaction. Scene emotion: ${scene.emosi || 'intense'}. Visible physical action (not just talking): ${scene.aksi || 'characters act, react and move with purpose'}. Plot turn: ${scene.turn || scene.purpose}.`,
-    `REFERENCE IMAGES (upload in this order):\n${refs}\nKeep each character's face, hairstyle, body and outfit identical to their reference image in every frame. All characters are Indonesian.`,
+    `REFERENCE IMAGES (upload in this order):\n${refs}\nThe reference images are uploaded in the order listed above, one character sheet per cast member. Keep each character's face, hairstyle, body and outfit identical to THEIR OWN reference image in every frame and every scene — never swap faces, outfits or hairstyles between characters. All characters are Indonesian.`,
     `LOCATION (locked, identical in every scene at this location; do not change its layout, objects, colors or lighting): ${deskripsiLokasi}`,
     `ON SCREEN: only ${namaCast.join(' and ') || 'the cast'}. No other people anywhere in frame.`,
     `SHOT: ${ganti(scene.shotEn)} Single take, no cuts, no transitions, no fade in or fade out.`,
@@ -352,6 +353,69 @@ export function validasiRencanaDracin(
   return masalah
 }
 
+
+/**
+ * Rapikan tanda baca ganda hasil Gemini ("!.", "?.", "..", spasi sebelum
+ * tanda baca). Hal sepele seperti ini pernah menggagalkan validasi live
+ * Episode 1 (2026-12-24) dan memaksa member menekan ulang — sekarang
+ * dinormalisasi deterministik, bukan ditolak.
+ */
+export function rapikanTandaBacaDracin(teks: string): string {
+  return String(teks || '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([,.!?…])/g, '$1')
+    .replace(/([!?])\.+/g, '$1')
+    .replace(/\.{2,}/g, '…')
+    .replace(/([,.!?…])\1+/g, '$1')
+    .trim()
+}
+
+/**
+ * Narasi/dialog META yang memecah dinding keempat: menyebut Part 2,
+ * episode berikutnya, atau mengajak penonton menyaksikan. Bukti live
+ * Episode 1: narasi Scene 6 "Saksikan kehancuran total keluarga Bima di
+ * Part 2!" — cliffhanger harus tetap di dalam cerita; urusan lanjut part
+ * ditangani UI, bukan narator/tokoh.
+ */
+export const DRACIN_POLA_META = /\b(part|episode|babak)\s*(2|dua|berikutnya|selanjutnya)\b|\bsaksikan\b|\btonton\b|\blanjut(?:kan)?\s+(?:ke\s+)?(?:part|episode)\b|\bepisode\s+berikutnya\b/i
+
+/** Kalimat cliffhanger dalam-cerita pengganti narasi meta. */
+export const DRACIN_NARASI_CLIFFHANGER_AMAN = 'Malam itu juga, satu rahasia terakhir menunggu dibuka.'
+
+/**
+ * Buang kalimat meta dari narasi; bila seluruh narasi meta, ganti dengan
+ * cliffhanger dalam-cerita yang aman. Deterministik: member tidak perlu
+ * menekan ulang hanya karena narator menyebut Part 2.
+ */
+export function bersihkanNarasiMetaDracin(teks: string): string {
+  const bersih = rapikanTandaBacaDracin(teks)
+  if (!DRACIN_POLA_META.test(bersih)) return bersih
+  const kalimat = bersih.split(/(?<=[.!?…])\s+/).filter((k) => k.trim() && !DRACIN_POLA_META.test(k))
+  return kalimat.length ? kalimat.join(' ') : DRACIN_NARASI_CLIFFHANGER_AMAN
+}
+
+const KATA_MENGGANTUNG_DRACIN = new Set([
+  'yang', 'dan', 'atau', 'tapi', 'tetapi', 'karena', 'untuk', 'dengan',
+  'di', 'ke', 'dari', 'pada', 'adalah', 'akan', 'sudah', 'belum', 'tidak',
+  'bukan', 'ini', 'itu', 'saya', 'kamu', 'aku', 'dia', 'mereka', 'kita',
+  'kalian', 'yakin', 'kalau', 'jika', 'saat', 'ketika', 'agar', 'supaya',
+  'oleh', 'sebagai', 'dalam', 'atas', 'tentang', 'seperti', 'jadi',
+])
+
+/**
+ * Dialog/narasi TERPOTONG: tidak berakhir tanda akhir kalimat, atau
+ * berakhir kata menggantung. Bukti live Episode 1 Scene 1: Rina hanya
+ * "Kalian yakin" (12,9–14 dtk) — kalimat tidak selesai sampai ke video.
+ */
+export function teksMenggantungDracin(teks: string): boolean {
+  const t = rapikanTandaBacaDracin(teks)
+  if (!t) return true
+  if (!/[.!?…]["'”’)]?$/.test(t)) return true
+  const kata = t.replace(/[.!?…"'”’)]+$/g, '').split(/\s+/).filter(Boolean)
+  const terakhir = (kata[kata.length - 1] || '').toLowerCase()
+  return kata.length <= 3 && KATA_MENGGANTUNG_DRACIN.has(terakhir)
+}
+
 /** Validasi satu scene: beats kontigu 0→15, lines tidak tumpang tindih, budget bicara. */
 export function validasiSceneDracin(
   scene: DracinScene | null | undefined,
@@ -374,6 +438,8 @@ export function validasiSceneDracin(
   narasi.forEach((n, i) => {
     if (!String(n.text || '').trim()) masalah.push(`narasi ${i + 1}: teks kosong`)
     if (!(Number(n.start) >= 0 && Number(n.end) > Number(n.start) && Number(n.end) <= durasi)) masalah.push(`narasi ${i + 1}: waktu harus di dalam 0-${durasi} detik`)
+    if (DRACIN_POLA_META.test(String(n.text || ''))) masalah.push(`narasi ${i + 1}: narator dilarang menyebut Part 2/episode berikutnya atau mengajak menyaksikan — cliffhanger harus di dalam cerita`)
+    if (String(n.text || '').trim() && teksMenggantungDracin(n.text)) masalah.push(`narasi ${i + 1}: kalimat terpotong/menggantung, lengkapi sampai tanda akhir kalimat`)
   })
   const beats = Array.isArray(scene.beats) ? scene.beats : []
   if (beats.length < 2 || beats.length > 6) masalah.push(`beats harus 2 sampai 6 item, ada ${beats.length}`)
@@ -402,6 +468,8 @@ export function validasiSceneDracin(
     const butuh = kata / 2.5
     if (!cast.includes(l.who)) masalah.push(`baris ${i + 1}: pembicara ${l.who} bukan anggota cast adegan ini`)
     if (!String(l.text || '').trim()) masalah.push(`baris ${i + 1}: teks kosong`)
+    if (String(l.text || '').trim() && teksMenggantungDracin(l.text)) masalah.push(`baris ${i + 1}: dialog terpotong/menggantung ("${String(l.text).trim()}") — lengkapi jadi kalimat utuh bertanda akhir`)
+    if (DRACIN_POLA_META.test(String(l.text || ''))) masalah.push(`baris ${i + 1}: tokoh dilarang menyebut Part 2/episode berikutnya — tetap di dalam cerita`)
     if (/[\u4e00-\u9fff]/.test(String(l.text || ''))) masalah.push(`baris ${i + 1}: dialog wajib Bahasa Indonesia (ada aksara Cina)`)
     if (!(mulai >= 0 && selesai > mulai && selesai <= durasi - 0.5)) {
       masalah.push(`baris ${i + 1}: waktu harus 0 <= mulai < selesai <= ${durasi - 0.5}`)
@@ -418,6 +486,13 @@ export function validasiSceneDracin(
   narasi.forEach((n, i) => {
     if (lines.some((l) => Number(n.start) < Number(l.end) && Number(l.start) < Number(n.end))) {
       masalah.push(`narasi ${i + 1}: tumpang tindih dialog (mulut tokoh harus tertutup saat narasi)`)
+    } else if (lines.some((l) => {
+      const jeda = Number(n.start) >= Number(l.end)
+        ? Number(n.start) - Number(l.end)
+        : Number(l.start) - Number(n.end)
+      return jeda < DRACIN_JEDA_MIN_ANTAR_BARIS - 0.01
+    })) {
+      masalah.push(`narasi ${i + 1}: jeda ke dialog terdekat kurang dari ${DRACIN_JEDA_MIN_ANTAR_BARIS} detik`)
     }
   })
   if (totalBicara > DRACIN_MAKS_DETIK_BICARA + 0.3) {
@@ -431,8 +506,24 @@ export function validasiSceneDracin(
   return masalah
 }
 
-const potongKataDracin = (teks: string, maks: number): string =>
-  String(teks || '').trim().split(/\s+/).filter(Boolean).slice(0, Math.max(0, maks)).join(' ')
+const potongKataDracin = (teks: string, maks: number): string => {
+  const kata = rapikanTandaBacaDracin(teks).split(/\s+/).filter(Boolean)
+  if (kata.length <= maks) return kata.join(' ')
+  const potong = kata.slice(0, Math.max(0, maks))
+  // Potong di batas kalimat terakhir supaya tidak lahir dialog terpotong
+  // ("Kalian yakin" tanpa kelanjutan). Bila tidak ada batas kalimat,
+  // kembalikan potongan apa adanya — validasi menggantung yang menolaknya
+  // dan repair Gemini yang melengkapinya.
+  for (let i = potong.length - 1; i >= 1; i--) {
+    if (/[.!?…]$/.test(potong[i])) return potong.slice(0, i + 1).join(' ')
+  }
+  // Potongan KITA sendiri ditutup rapi: buang kata menggantung di ujung,
+  // lalu akhiri titik. Dialog asli yang memang terpotong (tidak dipotong
+  // di sini) tetap tanpa tanda akhir dan ditolak validasi untuk direpair.
+  const rapi = [...potong]
+  while (rapi.length > 2 && KATA_MENGGANTUNG_DRACIN.has(rapi[rapi.length - 1].toLowerCase().replace(/[,;:]$/, ''))) rapi.pop()
+  return rapi.join(' ').replace(/[,;:]$/, '') + '.'
+}
 
 /**
  * Normalisasi deterministik output Gemini yang NYARIS valid — akar Error A
@@ -469,14 +560,14 @@ export function normalisasiSceneDracin(scene: DracinScene, durasi: number = DRAC
     .reduce((n, x) => n + hitungKataDracin(x?.text || ''), 0))
   let sisaKataDialog = Math.max(8, Math.min(
     DRACIN_MAKS_KATA_DIALOG,
-    Math.floor((12.2 - kataNarasiAwal / 2.5) * 2.5),
+    Math.floor((11.8 - kataNarasiAwal / 2.5) * 2.5),
   ))
   const lines = (Array.isArray(scene.lines) ? scene.lines : [])
     .filter((l) => l && String(l.text || '').trim())
     .sort((a, b) => Number(a.start) - Number(b.start))
     .slice(0, DRACIN_MAKS_BARIS_DIALOG)
     .map((l) => {
-      const text = potongKataDracin(l.text, sisaKataDialog)
+      const text = potongKataDracin(rapikanTandaBacaDracin(l.text), sisaKataDialog)
       sisaKataDialog -= hitungKataDracin(text)
       return { ...l, text }
     })
@@ -487,7 +578,7 @@ export function normalisasiSceneDracin(scene: DracinScene, durasi: number = DRAC
     .sort((a, b) => Number(a.start) - Number(b.start))
     .slice(0, 2)
     .map((n) => {
-      const text = potongKataDracin(n.text, sisaKataNarasi)
+      const text = potongKataDracin(bersihkanNarasiMetaDracin(n.text), sisaKataNarasi)
       sisaKataNarasi -= hitungKataDracin(text)
       return { ...n, text }
     })
@@ -500,7 +591,9 @@ export function normalisasiSceneDracin(scene: DracinScene, durasi: number = DRAC
     ...narasi.map((n, indeks) => ({ jenis: 'narasi' as const, indeks, startAsli: Number(n.start) || 0, kata: hitungKataDracin(n.text) })),
   ].sort((a, b) => a.startAsli - b.startAsli)
   const batasAkhir = durasi - 0.5
-  const jedaSesudah = (s: Suara, berikut?: Suara) => (s.jenis === 'dialog' && berikut?.jenis === 'dialog' ? DRACIN_JEDA_MIN_ANTAR_BARIS : 0.2)
+  // Jeda minimum 0,4 dtk untuk SEMUA pasangan suara, termasuk sesudah
+  // narator (live Episode 1: jeda narator terlalu pendek ikut menggagalkan).
+  const jedaSesudah = (_s: Suara, berikut?: Suara) => (berikut ? DRACIN_JEDA_MIN_ANTAR_BARIS : 0)
   let kursor = antrean.length ? Math.min(Math.max(0, antrean[0].startAsli), 1) : 0
   antrean.forEach((s, i) => {
     const butuh = s.kata / 2.5 + (s.jenis === 'dialog' ? 0.3 : 0.1)
@@ -585,7 +678,7 @@ export interface DracinSeedIde {
 const GAYA_TIKTOK_DRACIN = `GAYA DRAMA PENDEK VERTIKAL (WAJIB — alur drama Cina TikTok/Reels, versi Indonesia):
 - Tokoh orang Indonesia, nama Indonesia, latar Indonesia (Jakarta/kota Indonesia: kantor, rumah mertua, kos, warung, rumah sakit, pengadilan, gala perusahaan). Dialog + narasi voice over Bahasa Indonesia.
 - Mesin cerita: balas dendam + pembalikan status/kelas + identitas tersembunyi. Trope: istri dihina ternyata pewaris/CEO, suami miskin ternyata miliarder, menantu diremehkan ternyata pemilik perusahaan, pernikahan kontrak CEO dingin, mertua jahat, dokumen/warisan, tes DNA, rekaman bukti.
-- Episode 6 scene x 15 detik: S1 cold open hook 0-3 detik penghinaan/krisis di tengah kejadian (BUKAN perkenalan) + narasi hook; S2 tekanan naik; S3 turn pertama bukti/info baru; S4 power flip kecil; S5 konfrontasi emosi puncak (tamparan meja, dokumen, rekaman, identitas nyaris terbongkar); S6 cliffhanger besar berhenti SEBELUM jawaban + narasi penutup mengajak Part 2.
+- Episode 6 scene x 15 detik: S1 cold open hook 0-3 detik penghinaan/krisis di tengah kejadian (BUKAN perkenalan) + narasi hook; S2 tekanan naik; S3 turn pertama bukti/info baru; S4 power flip kecil; S5 konfrontasi emosi puncak (tamparan meja, dokumen, rekaman, identitas nyaris terbongkar); S6 cliffhanger besar berhenti SEBELUM jawaban + narasi penutup DI DALAM cerita (pertanyaan/ancaman, mis. "Malam itu juga, satu rahasia terakhir menunggu dibuka.") — narator/tokoh DILARANG menyebut Part 2, episode berikutnya, atau mengajak menyaksikan; lanjut part urusan UI.
 - Tiap scene: satu turn, tujuan emosi jelas, AKSI FISIK terlihat (berdiri, menampar meja, menyobek kontrak, menunjukkan ponsel/dokumen, berlutut, pergi, menahan tangan), reaksi close-up, properti penanda status (kontrak, cincin, kartu, ponsel, mobil, seragam vs jas). Scene yang cuma orang ngomong = GAGAL.
 - NARASI VOICE OVER Bahasa Indonesia wajib: narator membuka hook, menjembatani info/lompatan, menutup cliffhanger. Dialog tokoh pendek tajam sehari-hari, satu baris satu emosi.
 - Sebab-akibat wajib, satu info baru per scene, rahasia tidak dibuka dua kali, tokoh hanya tahu yang sudah ia lihat/dengar.`
@@ -650,6 +743,7 @@ export function promptRencanaDracin(
     /** Bible episode sebelumnya supaya rahasia/payoff tidak di-reset. */
     bibleSebelumnya?: string
   },
+  catatan?: string,
 ): string {
   const daftarTokoh = tokoh
     .map((t) => `${t.id}: ${t.nama}, ${t.umur} tahun, ${t.peran}. ${t.sifat.join(', ')}.`)
@@ -697,7 +791,7 @@ Scene 2 = tekanan naik: harga naik karena scene 1, tokoh terpojok, keputusan ber
 Scene 3 = turn bukti: bukti/info baru membalik makna; tokoh tahu sebagian rahasia.
 Scene 4 = power flip: pembalikan kecil, yang menghina mulai goyah, status bergeser terlihat.
 Scene 5 = konfrontasi puncak: emosi tertinggi, dokumen/rekaman/identitas nyaris terbongkar penuh.
-Scene 6 = cliffhanger part 2: janji hook terbayar sebagian, lalu cliffhanger_akhir berhenti SEBELUM reaksi/jawaban + narasi penutup Part 2.
+Scene 6 = cliffhanger part 2: janji hook terbayar sebagian, lalu cliffhanger_akhir berhenti SEBELUM reaksi/jawaban + narasi penutup cliffhanger di dalam cerita (tanpa menyebut Part 2/episode berikutnya).
 Tiap scene wajib "emosi" (tujuan emosi), "aksi" (aksi fisik terlihat, bukan cuma ngomong), "turn" (satu pembalikan scene itu).
 
 ATURAN RANTAI CERITA:
@@ -712,6 +806,7 @@ ATURAN RANTAI CERITA:
 - Usahakan setiap anggota cast dipakai minimal di satu scene.
 - "beat": apa yang terjadi dalam 1 atau 2 kalimat Bahasa Indonesia, memakai nama tokoh, dibuka hook dan ditutup micro-cliffhanger scene itu. Nama lokasi: nama singkat Bahasa Indonesia.
 
+${catatan ? `\nUPAYA SEBELUMNYA PUNYA MASALAH INI. PERBAIKI SEMUANYA:\n${catatan}\n` : ''}
 Balas hanya JSON:
 {"logline":"satu kalimat Bahasa Indonesia","premis_trope":"","rahasia":"","penghinaan":"","taruhan":"","cliffhanger_akhir":"","pertanyaan_inti":"","kebenaran_tersembunyi":"","janji_hook":"","setup_payoff":"","payoff":"","locations":[{"id":"L1","name":"","description_en":""}],"scenes":[{"no":1,"location_id":"L1","cast":["c1","c2"],"beat":"","purpose":"hook penghinaan","emosi":"","aksi":"","turn":"","masuk":"","info_baru":"","keluar":""}]}`
 }
@@ -775,11 +870,11 @@ Untuk tiap scene yang ditulis, kembalikan objek dengan field ini:
 - "shot_en": satu kalimat: ukuran shot dengan wajah dekat kamera (utamakan close-up atau medium close-up setinggi mata, komposisi vertikal), sudut kamera, dan satu gerakan kamera sederhana atau "static camera"
 - "blocking_en": 1 atau 2 kalimat: posisi tiap tokoh di layar (kiri layar, kanan layar, depan, belakang), arah hadap, dan arah pandang. Sebut siapa bicara ke siapa dan pastikan arah pandang setiap pendengar mengarah ke pembicara.
 - "beats": 3 sampai 6 item {"start":0,"end":3,"en":"..."} yang nyambung dari 0 sampai tepat ${durasi}, masing-masing mendeskripsikan aksi yang terlihat dengan present tense sederhana. Beat pertama (0–3 dtk) adalah HOOK visual/verbal scene ini sekaligus jawaban/reaksi atas akhir scene sebelumnya; beat terakhir berakhir di pose micro-cliffhanger yang ditahan.
-- "lines": 2 sampai ${DRACIN_MAKS_BARIS_DIALOG} item dari minimal 2 pembicara berbeda {"who":"c1","start":1.0,"end":3.4,"text":"baris dialog Bahasa Indonesia sehari-hari yang pendek dan tajam, satu baris satu emosi","delivery_en":"nada bicara, contoh quiet and trembling"}. Susun sebagai percakapan: baris pertama reaksi/jawaban atas scene sebelumnya, baris berikutnya info_baru atau keputusan scene ini, baris terakhir (bila ada) pertanyaan/reveal yang menggantung.
+- "lines": 2 sampai ${DRACIN_MAKS_BARIS_DIALOG} item dari minimal 2 pembicara berbeda {"who":"c1","start":1.0,"end":3.4,"text":"baris dialog Bahasa Indonesia sehari-hari yang pendek dan tajam, satu baris satu emosi, KALIMAT UTUH berakhir . ! atau ? — dilarang dialog terpotong/menggantung seperti \"Kalian yakin\" tanpa kelanjutan, dan dilarang tanda baca ganda seperti !.","delivery_en":"nada bicara, contoh quiet and trembling"}. Susun sebagai percakapan: baris pertama reaksi/jawaban atas scene sebelumnya, baris berikutnya info_baru atau keputusan scene ini, baris terakhir (bila ada) pertanyaan/reveal yang menggantung.
 - "emosi": tujuan emosi scene (dari rencana)
 - "aksi": aksi fisik utama terlihat (dari rencana, diperjelas)
 - "turn": pembalikan scene ini (dari rencana)
-- "narasi": 1 sampai 2 item {"start":0,"end":2.5,"text":"narasi voice over Bahasa Indonesia"} — scene 1 narasi hook pembuka, scene 6 narasi penutup cliffhanger Part 2, scene lain menjembatani info. Maks total 20 kata, TIDAK tumpang tindih dialog, mulut semua tokoh tertutup saat narasi.
+- "narasi": 1 sampai 2 item {"start":0,"end":2.5,"text":"narasi voice over Bahasa Indonesia"} — scene 1 narasi hook pembuka, scene 6 narasi penutup cliffhanger DI DALAM cerita (pertanyaan/ancaman yang belum terjawab, DILARANG menyebut Part 2/episode berikutnya/saksikan), scene lain menjembatani info. Narator BOLEH menyebut nama tokoh (mis. "Bu Ratna tersenyum dingin.") — itu wajar dan tidak perlu dihindari. Maks total 20 kata, TIDAK tumpang tindih dialog, mulut semua tokoh tertutup saat narasi.
 - "end_state_en": frame akhir yang tepat: siapa di mana, memegang benda apa, postur dan ekspresi micro-cliffhanger yang ditahan (scene berikutnya mulai dari sini)
 
 ATURAN:
@@ -788,11 +883,12 @@ ATURAN:
    TEMPLATE WAKTU AMAN (ikuti pola angka ini persis, sesuaikan isi saja): beats 0-3, 3-7, 7-11, 11-15; narasi 0-2,4 (maks 6 kata); dialog baris 1: 2,8-6,0 (maks 8 kata), baris 2: 6,4-9,6 (maks 8 kata), baris 3 bila ada: 10,0-13,2 (maks 8 kata). Narasi kedua bila ada taruh 13,6-14,4 (maks 2 kata) atau gabungkan ke narasi pertama. Jangan mengarang timestamp lain.
 3. Satu pembicara dalam satu waktu. Pendengar mulutnya tertutup dan bereaksi hanya dengan mata, kepala, atau tangan.
 4. Hanya cast scene itu yang tampil: tidak ada orang lain, tanpa orang latar. Semua anggota cast tetap terlihat di frame selama shot, kecuali aksinya membuat mereka keluar.
-5. Untuk scene di lokasi yang sama, tiap tokoh tetap di sisi layar yang sama seperti scene sebelumnya di lokasi itu, kecuali aksinya memindahkan mereka (maka deskripsikan perpindahannya). Benda yang dipegang tokoh di akhir scene sebelumnya tetap di tangannya di awal scene ini, kecuali beats menunjukkan ia meletakkannya.
-6. Satu take: tanpa cut, tanpa transisi. Gerakan kamera yang boleh: static, slow push-in, slow pull-out, slow pan, gentle tracking.
-7. Deskripsikan hanya yang terlihat kamera, kata kerja konkret, AKSI FISIK wajib terlihat tiap beat (bukan cuma berdiri ngomong): menampar meja, menyobek, menunjukkan ponsel/dokumen, berlutut, pergi, menahan tangan, reaksi close-up. Tanpa tulisan/teks di frame.
-8. Dialog percakapan LANGSUNG pendek tajam antar tokoh. Narasi voice over TERPISAH di field narasi (narator, bukan tokoh): gaya dracin, mis. "Tiga tahun ia dihina di rumah itu. Malam ini, semua berubah." Narasi tidak menggantikan aksi/dialog, hanya hook/jembatan/cliffhanger.
-9. Setiap scene mengikuti frame akhir sebelumnya, memenuhi masuk → info_baru → keluar di rencana, dan menjaga alur cerita. Hanya info_baru scene itu yang boleh terbuka; kebenaran besar jangan dibuka lebih awal dari jadwalnya dan jangan dibuka dua kali. Scene ${total} harus menunjukkan payoff penyelesaian dengan jelas PLUS micro-cliffhanger terakhir yang lahir dari payoff itu sebagai tombol lanjut episode berikutnya.${catatan ? `
+5. KONTINUITAS WAJIB: wajah, rambut, dan BUSANA tiap tokoh sama persis di semua scene mengikuti character sheet — dilarang mengganti busana/rambut/wajah antar scene kecuali rencana cerita memang merencanakan ganti busana dan beat menyebutkannya. Lokasi terkunci sesuai rencana; dilarang pindah tempat/ruangan/latar tanpa alasan cerita di beat. Dilarang teks overlay, timecode, label nama, watermark di frame.
+6. Untuk scene di lokasi yang sama, tiap tokoh tetap di sisi layar yang sama seperti scene sebelumnya di lokasi itu, kecuali aksinya memindahkan mereka (maka deskripsikan perpindahannya). Benda yang dipegang tokoh di akhir scene sebelumnya tetap di tangannya di awal scene ini, kecuali beats menunjukkan ia meletakkannya.
+7. Satu take: tanpa cut, tanpa transisi. Gerakan kamera yang boleh: static, slow push-in, slow pull-out, slow pan, gentle tracking.
+8. Deskripsikan hanya yang terlihat kamera, kata kerja konkret, AKSI FISIK wajib terlihat tiap beat (bukan cuma berdiri ngomong): menampar meja, menyobek, menunjukkan ponsel/dokumen, berlutut, pergi, menahan tangan, reaksi close-up. Tanpa tulisan/teks di frame.
+9. Dialog percakapan LANGSUNG pendek tajam antar tokoh. Narasi voice over TERPISAH di field narasi (narator, bukan tokoh): gaya dracin, mis. "Tiga tahun ia dihina di rumah itu. Malam ini, semua berubah." Narasi tidak menggantikan aksi/dialog, hanya hook/jembatan/cliffhanger.
+10. Setiap scene mengikuti frame akhir sebelumnya, memenuhi masuk → info_baru → keluar di rencana, dan menjaga alur cerita. Hanya info_baru scene itu yang boleh terbuka; kebenaran besar jangan dibuka lebih awal dari jadwalnya dan jangan dibuka dua kali. Scene ${total} harus menunjukkan payoff penyelesaian dengan jelas PLUS micro-cliffhanger terakhir yang lahir dari payoff itu sebagai tombol lanjut episode berikutnya.${catatan ? `
 
 UPAYA SEBELUMNYA PUNYA MASALAH INI. PERBAIKI SEMUANYA:
 ${catatan}` : ''}

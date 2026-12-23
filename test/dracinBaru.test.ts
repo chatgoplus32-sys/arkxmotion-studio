@@ -581,10 +581,136 @@ test('normalisasi: output Gemini berantakan Scene 1-2 jadi valid (fixture kegaga
   assert.equal(scene.beats[scene.beats.length - 1].end, 15)
 })
 
-test('repair scene: hanya yang gagal, 3 percobaan, alasan spesifik', () => {
+test('repair scene: hanya yang gagal, 5 percobaan internal, alasan spesifik', () => {
   const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
-  assert.ok(page.includes('percobaan < 3'), 'repair sampai 3 percobaan')
+  assert.ok(page.includes('percobaan < 5'), 'repair internal sampai 5 percobaan')
   assert.ok(page.includes('tulisSekali(jadi.gagal'), 'repair hanya scene yang gagal')
   assert.ok(page.includes('jadi.catatanBaru.join'), 'error akhir menyebut alasan spesifik')
   assert.ok(!page.includes('masih belum valid setelah diperbaiki'), 'pesan generik lama harus hilang')
+})
+
+test('revisi Episode 1: 4 error validasi live ternormalisasi tanpa tekan ulang', () => {
+  const tokohEp1: DracinTokoh[] = [
+    { ...TOKOH[0], nama: 'Rina', peran: 'Istri dihina ternyata pewaris' },
+    { ...TOKOH[1], nama: 'Bima', peran: 'Suami arogan' },
+    { ...TOKOH[2], nama: 'Bu Ratna', peran: 'Ibu mertua kejam' },
+  ]
+  // Scene 6 dialog tumpang tindih + narasi meta Part 2.
+  const s6 = bangunSceneDracin({
+    no: 6,
+    beats: [{ start: 0, end: 7, en: '{c2} kneels and grabs {c1} feet.' }, { start: 7, end: 15, en: '{c1} holds an eviction letter, cold stare.' }],
+    lines: [
+      { who: 'c2', start: 2, end: 6, text: 'Rina, tolong maafkan aku!', delivery_en: 'begging' },
+      { who: 'c1', start: 4, end: 8, text: 'Rumah ini milikku, dan kalian adalah pengemis.', delivery_en: 'cold' },
+    ],
+    narasi: [{ start: 10, end: 14, text: 'Saksikan kehancuran total keluarga Bima di Part 2!' }],
+    emosi: 'tegang', aksi: 'berlutut memegang kaki', turn: 'surat pengusiran',
+  }, { ...RENCANA.scenes[5], cast: ['c1', 'c2', 'c3'] }, tokohEp1)
+  assert.ok(s6)
+  assert.deepEqual(validasiSceneDracin(s6), [], 'overlap + meta harus ternormalisasi valid')
+  assert.ok(!/part 2|saksikan/i.test(s6.narasi![0].text), 'narasi meta Part 2 harus dibersihkan')
+  assert.ok(s6.narasi![0].text.length > 10, 'narasi cliffhanger dalam-cerita pengganti harus ada')
+
+  // Scene 1 narator menyebut nama tokoh "Bu Ratna" — wajar, tidak ditolak.
+  const s1 = bangunSceneDracin({
+    no: 1,
+    beats: [{ start: 0, end: 7, en: '{c3} pours wash water over {c1} dress.' }, { start: 7, end: 15, en: '{c1} stands soaked, guests staring.' }],
+    lines: [
+      { who: 'c3', start: 3, end: 6.5, text: 'Parasit miskin seperti kamu, tidak pantas di keluarga ini!', delivery_en: 'shouting' },
+      { who: 'c1', start: 7, end: 10, text: 'Suatu hari Ibu akan menyesal.', delivery_en: 'trembling' },
+    ],
+    narasi: [{ start: 0, end: 2.4, text: 'Bu Ratna tersenyum dingin malam itu.' }],
+    emosi: 'malu', aksi: 'menyiram air cucian', turn: 'penghinaan di depan tamu',
+  }, { ...RENCANA.scenes[0], cast: ['c1', 'c3'] }, tokohEp1)
+  assert.ok(s1)
+  assert.deepEqual(validasiSceneDracin(s1), [], 'narator menyebut nama tokoh tidak boleh menggagalkan')
+
+  // Scene 5 dialog diakhiri "!." — dirapikan, bukan ditolak.
+  const s5 = bangunSceneDracin({
+    no: 5,
+    beats: [{ start: 0, end: 7, en: '{c1} climbs the stage and takes the microphone.' }, { start: 7, end: 15, en: '{c2} falls to his knees.' }],
+    lines: [
+      { who: 'c1', start: 3, end: 7, text: 'Mulai malam ini perusahaan ini akan segera dilikuidasi!.', delivery_en: 'firm' },
+      { who: 'c2', start: 8, end: 11, text: 'Tidak mungkin, ini pasti bohong?', delivery_en: 'shocked' },
+    ],
+    narasi: [{ start: 0, end: 2.4, text: 'Semua mata tertuju padanya.' }],
+    emosi: 'puncak', aksi: 'naik panggung pegang mikrofon', turn: 'likuidasi diumumkan',
+  }, RENCANA.scenes[4], tokohEp1)
+  assert.ok(s5)
+  assert.deepEqual(validasiSceneDracin(s5), [], 'tanda baca ganda harus ternormalisasi valid')
+  assert.ok(s5.lines.every((l) => !/[!?]\./.test(l.text)), 'tanda baca ganda harus hilang')
+
+  // Scene 2 jeda setelah narator terlalu pendek — dijadwal ulang >= 0,4 dtk.
+  const s2 = bangunSceneDracin({
+    no: 2,
+    beats: [{ start: 0, end: 7, en: '{c2} snatches the envelope from {c1}.' }, { start: 7, end: 15, en: '{c1} reaches for it, blocked.' }],
+    lines: [
+      { who: 'c2', start: 2.5, end: 5, text: 'Amplop ini bukan untukmu!', delivery_en: 'cold' },
+      { who: 'c1', start: 6, end: 9, text: 'Kembalikan, itu hak saya.', delivery_en: 'firm' },
+    ],
+    narasi: [{ start: 0, end: 2.4, text: 'Tekanan datang bertubi-tubi.' }],
+    emosi: 'terpojok', aksi: 'merebut amplop', turn: 'amplop dirampas',
+  }, RENCANA.scenes[1], tokohEp1)
+  assert.ok(s2)
+  assert.deepEqual(validasiSceneDracin(s2), [], 'jeda narator pendek harus ternormalisasi valid')
+  const jedaNarator = s2.lines[0].start - s2.narasi![0].end
+  assert.ok(jedaNarator >= 0.39, `jeda sesudah narator harus >= 0,4 dtk, dapat ${jedaNarator}`)
+})
+
+test('revisi Episode 1: dialog terpotong ditolak, narasi meta ditolak mentah', () => {
+  const terpotong: DracinScene = {
+    ...SCENE,
+    lines: [
+      { who: 'c2', start: 1, end: 5, text: 'Parasit miskin seperti kamu, tidak pantas di keluarga ini!', deliveryEn: '' },
+      { who: 'c1', start: 12.9, end: 14, text: 'Kalian yakin', deliveryEn: '' },
+    ],
+  }
+  assert.ok(validasiSceneDracin(terpotong).some((m) => /dialog terpotong/.test(m)), 'dialog "Kalian yakin" harus ditolak untuk direpair')
+  const meta: DracinScene = { ...SCENE, narasi: [{ start: 10.5, end: 13, text: 'Saksikan kehancuran total keluarga Bima di Part 2!' }] }
+  assert.ok(validasiSceneDracin(meta).some((m) => /Part 2/.test(m)), 'narasi meta mentah harus ditolak')
+  const prompt = promptSceneDracin(
+    { judul: 'Istri Miskin yang Kubuang Ternyata Pewaris Tunggal', genre: 'Balas dendam', settingEn: 'modern Jakarta', sinopsis: 'Istri dihina ternyata pewaris.' },
+    TOKOH.slice(0, 2), RENCANA, [6], '',
+  )
+  assert.ok(prompt.includes('DILARANG menyebut Part 2'), 'prompt scene harus melarang narasi meta')
+  assert.ok(prompt.includes('KALIMAT UTUH'), 'prompt scene harus menuntut dialog utuh')
+  assert.ok(prompt.includes('Narator BOLEH menyebut nama tokoh'), 'prompt harus melonggarkan nama tokoh di narasi')
+})
+
+test('revisi Episode 1: repair internal 5x + cache scene + rencana direpair', () => {
+  const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
+  assert.ok(page.includes('percobaan < 5'), 'repair scene internal sampai 5 percobaan')
+  assert.ok(page.includes('dracinSceneCacheRef'), 'scene valid harus di-cache antar-tekanan')
+  assert.ok(page.includes('Memperbaiki scene'), 'status repair internal harus terlihat member')
+  assert.ok(page.includes('Memperbaiki rencana episode otomatis'), 'rencana tidak valid direpair internal')
+  assert.ok(page.includes('catatanRencana'), 'catatan masalah rencana diteruskan ke repair')
+})
+
+test('revisi Episode 1: referensi sheet terpasang jelas + bisa dilepas', () => {
+  const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
+  assert.ok(page.includes('terpasang — ketuk untuk melepas'), 'status referensi terpasang harus eksplisit')
+  assert.ok(page.includes('aria-pressed={terpasang}'), 'tombol referensi harus toggle terakses')
+  assert.ok(page.includes('dracinReferensiNonaktif.includes(tokohId)'), 'batch harus menghormati referensi yang dilepas')
+  assert.ok(page.includes('otomatis terpasang sebagai foto referensi'), 'member harus tahu sheet otomatis terpasang')
+})
+
+test('kontinuitas: prompt kunci wajah/busana/lokasi + larangan overlay/timecode', () => {
+  const prompt = susunPromptVideoDracinBaru(SCENE, LOKASI, TOKOH, '9:16')
+  assert.ok(prompt.includes('CONTINUITY LOCK'), 'kunci kontinuitas harus ada di tiap scene')
+  assert.ok(/same face, hairstyle, hair color, body and outfit/.test(prompt), 'wajah/rambut/busana sama persis')
+  assert.ok(/unless the story plan explicitly says the character changes clothes/.test(prompt), 'ganti busana hanya bila direncanakan cerita')
+  assert.ok(/do not move to a different place/.test(prompt), 'lokasi tidak boleh pindah tanpa alasan')
+  assert.ok(prompt.includes('NO burned-in text, timecode, timestamp, name labels'), 'larangan overlay/timecode/label nama')
+  assert.ok(/timecode.*name labels.*lower thirds.*HUD.*fps counter/.test(prompt), 'negative prompt harus menyebut overlay/timecode/label')
+  assert.ok(prompt.includes('one character sheet per cast member'), 'urutan referensi per tokoh cast harus jelas')
+})
+
+test('kontinuitas: worker mengirim SEMUA sheet cast ke payload i2v', () => {
+  const worker = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../server/lib/animasiWorker.ts'), 'utf8')
+  assert.ok(worker.includes('mediaKarakter.push(ambil.media)'), 'semua sheet cast harus dikumpulkan')
+  assert.ok(!worker.includes('mediaKarakter = ambil.media; break'), 'berhenti di gambar pertama harus hilang')
+  assert.ok(worker.includes('media: mediaKarakter'), 'payload harus membawa semua media referensi')
+  assert.ok(worker.includes("mode: adaMediaKarakter ? 'i2v' : 't2v'"), 'mode i2v bila ada referensi')
+  assert.ok(!worker.includes('All characters are Han Chinese'), 'fallback lama Han Chinese harus hilang')
+  assert.ok(worker.includes('CONTINUITY LOCK'), 'fallback worker harus mengunci kontinuitas Indonesia')
 })

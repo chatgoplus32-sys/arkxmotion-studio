@@ -59,7 +59,7 @@ test('dracin: halaman sendiri panel 6 langkah versi Indonesia', () => {
 test('dracin: alur Gemini ide → tokoh → rencana → scene', () => {
   assert.ok(DRACIN_FN.includes('promptIdeCeritaDracin(seed)'), 'builder ide cerita tidak dipakai dengan seed')
   assert.ok(DRACIN_FN.includes('promptTokohDracin(dracinCerita)'), 'builder tokoh tidak dipakai')
-  assert.ok(DRACIN_FN.includes('promptRencanaDracin(dracinCerita, dracinTokoh)'), 'builder rencana tidak dipakai')
+  assert.ok(DRACIN_FN.includes('promptRencanaDracin(dracinCerita, dracinTokoh, undefined, catatanRencana)'), 'builder rencana tidak dipakai')
   assert.ok(DRACIN_FN.includes('promptSceneDracin('), 'builder tulis scene tidak dipakai')
   assert.ok(DRACIN_FN.includes('validasiRencanaDracin('), 'rencana tidak divalidasi sebelum dipakai')
   assert.ok(DRACIN_FN.includes('validasiSceneDracin(scene)'), 'scene tidak divalidasi sebelum dipakai')
