@@ -172,11 +172,11 @@ test('segel sumber: ritme PSbot berurutan, grid lama + Nxbot + SV labs + Premium
   // dirender untuk PSbot, Nxbot, maupun SV labs.
   assert.match(PAGE, /const psMeta = !isPremiumJalur && isPosbot \? psbotMetaOfValue\(model, posbotSpec\) : null/)
   assert.match(PAGE, /\{isPsbot && psMeta && psLimits && \(/)
-  assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && \(/)
+  assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && !isSd25Premium && \(/)
   // Ritme Nxbot, SV labs, dan panel Premium tetap ada.
   assert.match(PAGE, /id="omni-nxbot"/)
   assert.match(PAGE, /id="svlabs-ux"/)
-  assert.match(PAGE, /ARKXVids 2\.0 Premium — 1 · Pilih mau buat apa/)
+  assert.match(PAGE, /◆ 2 · Pilih mau buat apa/)
   // Kartu provider + panel saldo jujur, klaim "terbanyak" hilang.
   assert.match(PAGE, /29 model AI · <b className="text-foreground">Rp1\.000–6\.000<\/b>\/video/)
   assert.doesNotMatch(PAGE, /Pilihan model terbanyak/)

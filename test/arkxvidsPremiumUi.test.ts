@@ -130,7 +130,7 @@ test('segel sumber panel video: satu kartu, pemilih mode, pool ATTACH, slider, t
   const page = readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
   for (const frag of [
     'ARKXVids 2.0 Premium',
-    'Video &amp; image · 0,5 Premium Credit (Rp500)',
+    '5 mode · 0,5 Premium Credit (Rp500)/generate',
     'ATTACH {refFiles.length}/{nvMeta.attachMax}',
     '@Video${nomor}',
     '@Image${nomor}',
@@ -202,11 +202,14 @@ test('segel sumber dua jalur: kartu Biasa/Premium, picker biasa tanpa ARKXVids, 
     '4 · Pilih Model, Tulis Prompt & Buat Video',
     '<ModelPicker',
     'Buat Video',
-    // Panel premium bernomor sederhana + jalan kembali.
-    '1 · Pilih mau buat apa',
-    '2 · Lampirkan gambar/video',
-    '3 · Tulis perintah (prompt)',
-    '4 · Atur ukuran',
+    // Panel premium bernomor 1–6 (model → mode → ukuran → lampiran →
+    // prompt → ringkasan) + jalan kembali.
+    '◆ 1 · Pilih Model Premium',
+    '◆ 2 · Pilih mau buat apa',
+    '◆ 3 · Atur ukuran',
+    '◆ 4 · Lampirkan gambar/video',
+    "'◆ 5 · Tulis prompt'",
+    '◆ 6 · Periksa ringkasan',
     '← Ganti jalur / kembali ke Model Biasa',
     'Kamu memakai:',
     'Top up Premium Credit / saldo',

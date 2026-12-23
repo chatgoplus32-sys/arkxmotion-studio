@@ -165,7 +165,7 @@ test('segel sumber: ritme Omni berurutan model→mode→pengaturan→lampiran→
 test('segel pemisahan: Omni hanya jalur Biasa + Nxbot; provider lain & Premium utuh', () => {
   assert.ok(PAGE.includes("const omniOf = !isPremiumJalur && isNb ? omniNxbotOfValue(model) : null"))
   assert.ok(PAGE.includes('{isOmniNxbot && ('))
-  assert.ok(PAGE.includes('{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && ('), 'grid lama hanya untuk provider selain Nxbot/SV labs/PSbot/Drghi/Studio/Muller')
+  assert.ok(PAGE.includes('{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && !isSd25Premium && ('), 'grid lama hanya untuk provider selain Nxbot/SV labs/PSbot/Drghi/Studio/Muller')
   // Alur lama provider lain tetap ada persis.
   for (const segel of [
     '3 · Unggah Foto/Video — ARKX SV labs',
@@ -176,8 +176,8 @@ test('segel pemisahan: Omni hanya jalur Biasa + Nxbot; provider lain & Premium u
     '4 · Pilih Model, Tulis Prompt & Buat Video',
     'Pengaturan tambahan',
     // Jalur Premium ARKXVids tetap terpisah.
-    '◆ ARKXVids 2.0 Premium — 1 · Pilih mau buat apa',
-    '2 · Lampirkan gambar/video',
+    '◆ 2 · Pilih mau buat apa',
+    '◆ 4 · Lampirkan gambar/video',
     '✦ Generate | 0,5 Premium Credit (Rp500)',
   ]) {
     assert.ok(PAGE.includes(segel), `segel alur lama/Premium hilang: ${segel}`)

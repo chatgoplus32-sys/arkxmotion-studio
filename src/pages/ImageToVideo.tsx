@@ -286,6 +286,13 @@ export default function ImageToVideoPage() {
   // Jalur Premium kini punya dua model: ARKXVids 2.0 (default) dan Seedance
   // 2.5 Flash (API Premium resmi, relay /seedance25flash).
   const [premiumModel, setPremiumModel] = useState<'arkxvids' | 'seedance'>('arkxvids')
+  // Pilihan terakhir tiap model premium (mode/rasio/kualitas) supaya ganti
+  // model premium tidak mengacak pilihan member; prompt satu state bersama
+  // dan tidak pernah dihapus saat ganti model/jalur.
+  const premiumModelTerakhirRef = useRef<'arkxvids' | 'seedance'>('arkxvids')
+  const sd25TerakhirRef = useRef<{ model: string; ratio: string; quality: string }>({
+    model: 'nb:sd25f_t2v', ratio: '16:9', quality: '',
+  })
   const [sd25Audio, setSd25Audio] = useState(true)
   const nvAttachRef = useRef<HTMLInputElement>(null)
   const omniAttachRef = useRef<HTMLInputElement>(null)
@@ -830,6 +837,18 @@ export default function ImageToVideoPage() {
   const sd25PremiumDurations = sd25PremiumOpts
     .filter((q) => String(q.resolution || '480') === sd25PremiumRes)
     .map((q) => q.duration)
+  const isSd25Premium = isPremiumJalur && premiumModel === 'seedance'
+  const sd25ModeUi = model === 'nb:sd25f_i2v' ? 'i2v' : model === 'nb:sd25f_r2v' ? 'r2v' : 't2v'
+  const sd25ImageCount = refFiles.filter((f) => f.type.startsWith('image/')).length
+  const sd25SaldoCukup = user?.role === 'admin' || nvSaldoPremium >= 2 || nvSaldoRupiah >= 2000
+  // Alasan belum bisa generate Seedance — tampil di ringkasan langkah 6,
+  // sebelum saldo dipotong (validasi submit tetap di validateGenerate).
+  const sd25ValidationError = !isSd25Premium ? null
+    : !prompt.trim() ? 'Tulis prompt dulu di langkah 5.'
+    : prompt.trim().length > 2500 ? 'Prompt maksimal 2.500 karakter — pendekkan dulu di langkah 5.'
+    : sd25ModeUi !== 't2v' && sd25ImageCount < 1 ? 'Mode ini butuh minimal 1 gambar — lampirkan di langkah 4.'
+    : sd25ModeUi !== 't2v' && sd25ImageCount > 10 ? 'Maksimal 10 gambar — kurangi lampiran di langkah 4.'
+    : null
   // ── ARKX SV labs (jalur Biasa) ─────────────────────────────────────
   // Ritme: pilih model AI → kebutuhan model → ukuran/durasi →
   // lampirkan → prompt → periksa & buat. Hanya hidup di jalur Biasa +
@@ -1371,14 +1390,24 @@ export default function ImageToVideoPage() {
       // Simpan pilihan jalur biasa apa adanya untuk dipulihkan nanti.
       biasaTerakhirRef.current = { provider, model, ratio, quality }
       const meta = arkxvidsModeMeta(nvMode)
+      const modelPremiumTerakhir = premiumModelTerakhirRef.current
       setJalur('premium')
-      setPremiumModel('arkxvids')
+      setPremiumModel(modelPremiumTerakhir)
       setProvider('nexabot')
-      setModel(meta.modelValue)
-      setRatio(nvMode === 'img' ? '1:1' : nvRatioTerakhirRef.current)
-      setQuality(String(nvDuration))
-      pangkasLampiranUntukMode(nvMode)
-      addToast('Jalur Premium: ARKXVids 2.0 — biaya 0,5 Premium Credit (Rp500) per generate, bukan Paket Unlimited.', 'info')
+      if (modelPremiumTerakhir === 'seedance') {
+        const sd = sd25TerakhirRef.current
+        setModel(sd.model)
+        setRatio(sd.ratio)
+        const opt = (QUALITY_OPTIONS.nexabot[sd.model] || []).find((q) => q.value === sd.quality)
+          || (QUALITY_OPTIONS.nexabot[sd.model] || [])[0]
+        if (opt) setQuality(opt.value)
+      } else {
+        setModel(meta.modelValue)
+        setRatio(nvMode === 'img' ? '1:1' : nvRatioTerakhirRef.current)
+        setQuality(String(nvDuration))
+        pangkasLampiranUntukMode(nvMode)
+      }
+      addToast('Jalur Paket Premium — berbayar Premium Credit per generate, bukan Paket Unlimited. Ikuti langkah 1–6 berurutan.', 'info')
     } else {
       nvRatioTerakhirRef.current = ratio
       const biasa = biasaTerakhirRef.current
@@ -1408,17 +1437,38 @@ export default function ImageToVideoPage() {
   }
 
   const pilihModelPremium = (m: 'arkxvids' | 'seedance') => {
+    if (m === premiumModel) return
+    // Simpan pilihan model yang ditinggalkan, pulihkan pilihan terakhir
+    // model tujuan. Prompt tidak disentuh (satu state bersama).
+    if (premiumModel === 'seedance') {
+      sd25TerakhirRef.current = { model, ratio, quality }
+    } else if (nvMode !== 'img') {
+      nvRatioTerakhirRef.current = ratio
+    }
+    premiumModelTerakhirRef.current = m
     setPremiumModel(m)
     setProvider('nexabot')
     if (m === 'seedance') {
-      setModel('nb:sd25f_t2v')
-      const opt = (QUALITY_OPTIONS.nexabot['nb:sd25f_t2v'] || [])[0]
+      const sd = sd25TerakhirRef.current
+      setModel(sd.model)
+      setRatio(sd.ratio)
+      const opt = (QUALITY_OPTIONS.nexabot[sd.model] || []).find((q) => q.value === sd.quality)
+        || (QUALITY_OPTIONS.nexabot[sd.model] || [])[0]
       if (opt) setQuality(opt.value)
-      setRatio('16:9')
+      // Lampiran Seedance hanya gambar (maks 10); video ARKXVids dilepas
+      // dengan pemberitahuan, gambar dipertahankan.
+      const imgs = refFiles.filter((f) => f.type.startsWith('image/')).slice(0, 10)
+      if (imgs.length !== refFiles.length) {
+        setRefUrls(imgs.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+        setRefFiles(imgs)
+        addToast(`Lampiran disesuaikan untuk Seedance 2.5 Flash (${imgs.length} gambar dipertahankan, sisanya dilepas)`, 'info')
+      }
     } else {
-      setModel('nb:nvx_t2v')
-      setQuality(String(ARKXVIDS_DURATION.default))
-      setRatio('16:9')
+      const meta = arkxvidsModeMeta(nvMode)
+      setModel(meta.modelValue)
+      setQuality(String(nvDuration))
+      setRatio(nvMode === 'img' ? '1:1' : nvRatioTerakhirRef.current)
+      pangkasLampiranUntukMode(nvMode)
     }
   }
 
@@ -5775,8 +5825,8 @@ export default function ImageToVideoPage() {
       {/* ── Jalur Premium: pilih model premium (ARKXVids 2.0 / Seedance 2.5 Flash) ── */}
       {isPremiumJalur && (
         <Section
-          title="◆ Pilih Model Premium"
-          sub="Dua model Premium Credit. ARKXVids 2.0 punya 5 mode lengkap; Seedance 2.5 Flash untuk video cepat 4–25 detik dengan pilihan 480p/720p dan audio."
+          title="◆ 1 · Pilih Model Premium"
+          sub="Langkah pertama di Paket Premium: ketuk modelnya dulu, baru lanjut berurutan ke mode (2), ukuran & durasi (3), lampiran (4), prompt (5), lalu periksa biaya (6). Jangan lompat-lompat."
         >
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="group" aria-label="Pilih model premium">
             {([
@@ -5811,90 +5861,69 @@ export default function ImageToVideoPage() {
         </Section>
       )}
 
-      {/* ── Jalur Premium · Seedance 2.5 Flash (API Premium resmi) ── */}
+      {isPremiumJalur && (
+        <div className="-mt-2 mb-4 flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-600 dark:text-amber-300">PAKET PREMIUM</span>
+          <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
+            💎 Saldo Premium: <b className="text-foreground">{nvSaldoPremium.toLocaleString('id-ID')} kredit</b> · saldo Rupiah {formatRp(nvSaldoRupiah)} · bukan Paket Unlimited
+          </span>
+          <button
+            type="button"
+            onClick={() => pilihJalur('biasa')}
+            className="ml-auto min-h-[44px] rounded-xl border border-border bg-background/60 px-3 py-2 text-xs font-semibold transition hover:border-primary/40"
+          >
+            ← Ganti jalur / kembali ke Model Biasa
+          </button>
+        </div>
+      )}
+
+      {/* ── Jalur Premium · Seedance 2.5 Flash (API Premium resmi).
+          Ritme sama dengan ARKXVids: 2 mode → 3 ukuran & durasi →
+          4 lampiran → 5 prompt (SATU kotak) → 6 ringkasan & generate.
+          Grid umum di bawah disembunyikan untuk model ini supaya tidak
+          ada prompt/upload/tombol generate kedua. ── */}
       {isPremiumJalur && premiumModel === 'seedance' && (
-        <Section
-          id="seedance-premium"
-          title="◆ Seedance 2.5 Flash Premium — 1 · Pilih mau buat apa"
-          sub="Pilih mode, lampirkan gambar bila perlu, tulis prompt, atur rasio/durasi/resolusi/audio, lalu Generate."
-        >
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-600 dark:text-amber-300">PAKET PREMIUM</span>
-            <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] font-medium">Video · 2 Premium Credit (Rp2.000)</span>
-            <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
-              💎 Saldo Premium: <b className="text-foreground">{nvSaldoPremium.toLocaleString('id-ID')} kredit</b> · saldo Rupiah {formatRp(nvSaldoRupiah)}
-            </span>
-            <button
-              type="button"
-              onClick={() => pilihJalur('biasa')}
-              className="ml-auto min-h-[44px] rounded-xl border border-border bg-background/60 px-3 py-2 text-xs font-semibold transition hover:border-primary/40"
-            >
-              ← Ganti jalur / kembali ke Model Biasa
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3" role="group" aria-label="Pilih mode Seedance 2.5 Flash">
-            {([
-              { mode: 't2v', ikon: '✍️', label: 'Text to Video', desc: 'Teks saja jadi video.', butuh: 'Tanpa lampiran' },
-              { mode: 'i2v', ikon: '🧩', label: 'Image to Video', desc: 'Gambar pertama jadi adegan awal.', butuh: 'Butuh 1–10 gambar' },
-              { mode: 'r2v', ikon: '🎬', label: 'Reference to Video', desc: 'Gambar referensi menjaga subjek/gaya.', butuh: 'Butuh 1–10 gambar' },
-            ] as const).map((m) => {
-              const aktif = model === `nb:sd25f_${m.mode}`
-              return (
-                <button
-                  key={m.mode}
-                  type="button"
-                  onClick={() => pilihSd25Mode(m.mode)}
-                  aria-pressed={aktif}
-                  className={`flex min-h-[104px] flex-col rounded-2xl border-2 p-3.5 text-left transition-all ${
-                    aktif ? 'border-amber-400 bg-amber-400/10 shadow-sm' : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-amber-400/50 hover:bg-card/60'
-                  }`}
-                >
-                  <span className="flex items-start gap-2">
-                    <span aria-hidden="true" className="text-2xl leading-none">{m.ikon}</span>
-                    <span className="min-w-0 flex-1 block text-sm font-bold leading-snug">{m.label}</span>
-                    {aktif && <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-amber-400 text-black"><Check className="h-3 w-3" /></span>}
-                  </span>
-                  <span className="mt-2 block text-[11px] leading-relaxed text-muted-foreground">{m.desc}</span>
-                  <span className={`mt-auto pt-2 text-[11px] font-semibold ${aktif ? 'text-foreground' : 'text-muted-foreground'}`}>{aktif ? '✓ Mode ini yang dipakai · ' : ''}{m.butuh}</span>
-                </button>
-              )
-            })}
-          </div>
-
-          {(model === 'nb:sd25f_i2v' || model === 'nb:sd25f_r2v') && (
-            <div className="mt-4">
-              <Label className="mb-2 block">🖼️ Gambar referensi <span className="text-muted-foreground font-normal">(1–10 · JPG/PNG/WEBP)</span></Label>
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={(e) => { handleNbImagesChange(e.target.files); e.currentTarget.value = '' }}
-                className="block w-full text-xs text-muted-foreground file:mr-3 file:rounded-lg file:border-0 file:bg-amber-400/20 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-foreground"
-              />
-              {refUrls.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {refFiles.map((f, i) => (
-                    <div key={`${f.name}-${i}`} className="relative">
-                      <img src={refUrls[i]} alt={f.name} className="h-16 w-16 rounded-lg object-cover border border-border" />
-                      <button
-                        type="button"
-                        onClick={() => removeNbImage(i)}
-                        className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/80 text-white"
-                        title={`Hapus ${f.name}`}
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
+        <div id="seedance-premium" className="space-y-4">
+          <Section
+            title="◆ 2 · Pilih mau buat apa"
+            sub="Seedance 2.5 Flash — ketuk satu kartu mode. Setelah itu atur ukuran & durasi (langkah 3), lampirkan gambar bila modenya butuh (langkah 4), tulis prompt (langkah 5), lalu periksa biaya (langkah 6)."
+          >
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3" role="group" aria-label="Pilih mode Seedance 2.5 Flash">
+              {([
+                { mode: 't2v', ikon: '✍️', label: 'Video dari Teks', desc: 'Teks saja jadi video.', butuh: 'Tanpa lampiran' },
+                { mode: 'i2v', ikon: '🧩', label: 'Foto Jadi Video', desc: 'Gambar pertama jadi adegan awal.', butuh: 'Butuh 1–10 gambar' },
+                { mode: 'r2v', ikon: '🎬', label: 'Referensi Gambar', desc: 'Gambar referensi menjaga subjek/gaya.', butuh: 'Butuh 1–10 gambar' },
+              ] as const).map((m) => {
+                const aktif = sd25ModeUi === m.mode
+                return (
+                  <button
+                    key={m.mode}
+                    type="button"
+                    onClick={() => pilihSd25Mode(m.mode)}
+                    aria-pressed={aktif}
+                    className={`flex min-h-[104px] flex-col rounded-2xl border-2 p-3.5 text-left transition-all ${
+                      aktif ? 'border-amber-400 bg-amber-400/10 shadow-sm' : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-amber-400/50 hover:bg-card/60'
+                    }`}
+                  >
+                    <span className="flex items-start gap-2">
+                      <span aria-hidden="true" className="text-2xl leading-none">{m.ikon}</span>
+                      <span className="min-w-0 flex-1 block text-sm font-bold leading-snug">{m.label}</span>
+                      {aktif && <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-amber-400 text-black"><Check className="h-3 w-3" /></span>}
+                    </span>
+                    <span className="mt-2 block text-[11px] leading-relaxed text-muted-foreground">{m.desc}</span>
+                    <span className={`mt-auto pt-2 text-[11px] font-semibold ${aktif ? 'text-foreground' : 'text-muted-foreground'}`}>{aktif ? '✓ Mode ini yang dipakai · ' : ''}{m.butuh}</span>
+                  </button>
+                )
+              })}
             </div>
-          )}
+          </Section>
 
-          <div className="mt-4">
+          <Section
+            title="◆ 3 · Atur ukuran & durasi"
+            sub="Pilih rasio, resolusi, dan durasi dulu sebelum lampiran dan prompt. Biaya tetap 2 Premium Credit (Rp2.000) berapa pun pilihannya."
+          >
             <Label className="mb-2 block">📐 Rasio Video</Label>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Rasio Seedance 2.5 Flash">
               {['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', '9:21'].map((r) => (
                 <button
                   key={r}
@@ -5907,91 +5936,164 @@ export default function ImageToVideoPage() {
                 </button>
               ))}
             </div>
-          </div>
+            <p className="mt-1.5 text-[11px] text-muted-foreground">9:16 = tegak (Reels/TikTok) · 16:9 = lebar (YouTube) · 1:1 = kotak.</p>
 
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <Label className="mb-2 block">🖥️ Resolusi</Label>
-              <select
-                value={sd25PremiumRes}
-                onChange={(e) => pilihSd25Kualitas(Number(currentQuality?.duration || sd25PremiumDurations[0] || 10), e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-border bg-card/40 px-3 text-sm"
-              >
-                {sd25PremiumResolutions.map((r) => (
-                  <option key={r} value={r}>{r}p{r === '720' ? ' (maks 12 dtk)' : ' (sampai 25 dtk)'}</option>
-                ))}
-              </select>
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <Label className="mb-2 block">🖥️ Resolusi</Label>
+                <select
+                  value={sd25PremiumRes}
+                  onChange={(e) => pilihSd25Kualitas(Number(currentQuality?.duration || sd25PremiumDurations[0] || 10), e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl border border-border bg-card/40 px-3 text-sm"
+                >
+                  {sd25PremiumResolutions.map((r) => (
+                    <option key={r} value={r}>{r}p{r === '720' ? ' (maks 12 dtk)' : ' (sampai 25 dtk)'}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <Label className="mb-2 block">⏱️ Durasi</Label>
+                <select
+                  value={String(currentQuality?.duration || '')}
+                  onChange={(e) => pilihSd25Kualitas(Number(e.target.value), sd25PremiumRes)}
+                  className="min-h-[44px] w-full rounded-xl border border-border bg-card/40 px-3 text-sm"
+                >
+                  {sd25PremiumDurations.map((d) => (
+                    <option key={d} value={d}>{d} detik</option>
+                  ))}
+                </select>
+              </div>
             </div>
-            <div>
-              <Label className="mb-2 block">⏱️ Durasi</Label>
-              <select
-                value={String(currentQuality?.duration || '')}
-                onChange={(e) => pilihSd25Kualitas(Number(e.target.value), sd25PremiumRes)}
-                className="min-h-[44px] w-full rounded-xl border border-border bg-card/40 px-3 text-sm"
-              >
-                {sd25PremiumDurations.map((d) => (
-                  <option key={d} value={d}>{d} detik</option>
-                ))}
-              </select>
+
+            <label className="mt-4 flex min-h-[44px] items-center gap-2 text-sm">
+              <input type="checkbox" checked={sd25Audio} onChange={(e) => setSd25Audio(e.target.checked)} className="h-4 w-4 accent-amber-400" />
+              Audio hasil (suara) diaktifkan
+            </label>
+          </Section>
+
+          <Section
+            title="◆ 4 · Lampirkan gambar"
+            sub={sd25ModeUi === 't2v'
+              ? 'Mode Video dari Teks tidak perlu lampiran — langsung tulis prompt di langkah 5.'
+              : `Mode ini butuh 1–10 gambar. Sekarang terpasang ${sd25ImageCount}/10 gambar.`}
+          >
+            {sd25ModeUi === 't2v' ? (
+              <div className="rounded-2xl border border-dashed border-border/60 bg-card/20 px-4 py-6 text-center">
+                <div className="text-3xl">✍️</div>
+                <div className="mt-1 text-sm text-muted-foreground">Video dari Teks — tanpa lampiran, cukup tulis prompt di langkah 5.</div>
+              </div>
+            ) : (
+              <>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">GAMBAR {sd25ImageCount}/10</span>
+                  <span className="text-[11px] text-muted-foreground">JPG/PNG/WEBP · sebut di prompt sebagai @Image1, @Image2, dst.</span>
+                </div>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={(e) => { handleNbImagesChange(e.target.files); e.currentTarget.value = '' }}
+                  className="block w-full text-xs text-muted-foreground file:mr-3 file:rounded-lg file:border-0 file:bg-amber-400/20 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-foreground"
+                />
+                {refUrls.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {refFiles.map((f, i) => (
+                      <div key={`${f.name}-${i}`} className="relative">
+                        <img src={refUrls[i]} alt={f.name} className="h-16 w-16 rounded-lg object-cover border border-border" />
+                        <span className="absolute bottom-1 left-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">@Image{i + 1}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeNbImage(i)}
+                          className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/80 text-white"
+                          title={`Hapus ${f.name}`}
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </Section>
+
+          <Section
+            title="◆ 5 · Tulis prompt"
+            sub="Satu kotak prompt saja untuk Seedance — inilah yang dikirim saat Generate. Jelaskan video yang kamu mau; untuk mode gambar, jelaskan gerakannya dan sebut @Image1, @Image2 sesuai nomor gambar."
+          >
+            <div className="flex items-center justify-between gap-2">
+              <Label>Deskripsi video yang kamu mau</Label>
+              <span className="text-[11px] tabular-nums text-muted-foreground" aria-live="polite">
+                {prompt.length.toLocaleString('id-ID')}/2.500
+              </span>
             </div>
-          </div>
-
-          <label className="mt-4 flex min-h-[44px] items-center gap-2 text-sm">
-            <input type="checkbox" checked={sd25Audio} onChange={(e) => setSd25Audio(e.target.checked)} className="h-4 w-4 accent-amber-400" />
-            Audio hasil (suara) diaktifkan
-          </label>
-
-          <div className="mt-4">
-            <Label className="mb-2 block">✏️ Prompt</Label>
             <textarea
               value={prompt}
+              maxLength={2500}
               onChange={(e) => setPrompt(e.target.value)}
-              className="h-32 w-full resize-none rounded-xl border border-border bg-card/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400/50"
-              placeholder="Tulis deskripsi hasil yang kamu mau. Untuk i2v, jelaskan gerakannya; untuk r2v, sebut @Image1, @Image2 sesuai urutan gambar."
+              className="mt-2 h-32 w-full resize-none rounded-xl border border-border bg-card/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400/50"
+              placeholder="Contoh: perempuan tersenyum sambil berjalan di pantai saat matahari terbenam, kamera bergerak pelan mendekat, suasana hangat..."
             />
-            <div className="mt-1 text-[11px] text-muted-foreground">{prompt.trim().length} / 2.500 karakter</div>
-          </div>
+          </Section>
 
-          <Button
-            onClick={handleGenerate}
-            disabled={generating || !prompt.trim()}
-            className="mt-4 w-full"
-            size="lg"
+          <Section
+            title="◆ 6 · Periksa ringkasan & buat"
+            sub="Cek sekali lagi, lalu Generate. Kalau generate gagal, potongannya kembali otomatis."
           >
-            {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Rocket className="h-4 w-4 mr-2" />}
-            {generating ? 'Memproses…' : '🚀 Generate Seedance 2.5 Flash'}
-          </Button>
-        </Section>
+            <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 px-3.5 py-3 text-sm leading-relaxed" aria-live="polite">
+              <span className="text-muted-foreground">
+                Kamu memakai: <b className="text-foreground">◆ Seedance 2.5 Flash Premium</b>
+                {' '}· {sd25ModeUi === 't2v' ? 'Video dari Teks' : sd25ModeUi === 'i2v' ? 'Foto Jadi Video' : 'Referensi Gambar'}
+                {' '}· rasio {ratio} · {sd25PremiumRes}p · {currentQuality?.duration || '?'} detik
+                {' '}· audio {sd25Audio ? 'aktif' : 'nonaktif'}
+                {sd25ModeUi !== 't2v' ? ` · ${sd25ImageCount} gambar` : ''}
+                {' '}· Biaya <b className="text-foreground">2 Premium Credit (Rp2.000)</b>
+                {' '}· Saldo Premium kamu {nvSaldoPremium.toLocaleString('id-ID')} kredit, saldo Rupiah {formatRp(nvSaldoRupiah)}
+              </span>
+              <div className="mt-2 border-t border-border/60 pt-2">
+                <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">PROMPT</span>
+                <p className="mt-0.5 whitespace-pre-wrap break-words text-sm">{prompt.trim() || '(belum ditulis — isi di langkah 5)'}</p>
+              </div>
+            </div>
+            <Button
+              onClick={handleGenerate}
+              disabled={generating || !!sd25ValidationError}
+              className="mt-4 w-full"
+              size="lg"
+            >
+              {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Rocket className="h-4 w-4 mr-2" />}
+              {generating ? 'Memproses…' : '🚀 Generate Seedance 2.5 Flash · 2 Premium Credit (Rp2.000)'}
+            </Button>
+            {sd25ValidationError && !generating ? (
+              <p className="mt-2 text-xs text-warning" role="status">⚠️ Belum bisa Generate: {sd25ValidationError}</p>
+            ) : !sd25SaldoCukup && !generating ? (
+              <p className="mt-2 text-xs text-warning" role="status">
+                ⚠️ Saldo Premium Credit / Rupiah belum cukup untuk 2 Premium Credit (Rp2.000).{' '}
+                <a href="/topup/nexabot" className="font-semibold text-primary hover:underline">Top up dulu →</a>
+              </p>
+            ) : null}
+            {status.show && (
+              <div className="mt-4 rounded-xl border border-border/70 bg-card/40 p-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span>{status.text}</span>
+                  <span className="font-mono text-muted-foreground">{status.time}</span>
+                </div>
+                <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.pct} className="mt-1 h-1 overflow-hidden rounded-full bg-border">
+                  <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
+                </div>
+              </div>
+            )}
+          </Section>
+        </div>
       )}
 
       {/* ── Jalur Premium: hanya panel ARKXVids, tanpa kontrol jalur biasa ── */}
       {isPremiumJalur && premiumModel === 'arkxvids' && (
         <Section
           id="arkxvids-premium"
-          title="◆ ARKXVids 2.0 Premium — 1 · Pilih mau buat apa"
-          sub="Ketuk satu kartu mode di bawah. Setelah itu lampirkan gambar/video bila modenya butuh (langkah 2), tulis prompt (langkah 3), atur ukuran & durasi (langkah 4), lalu Generate."
+          title="◆ 2 · Pilih mau buat apa"
+          sub="ARKXVids 2.0 — ketuk satu kartu mode. Setelah itu atur ukuran & durasi (langkah 3), lampirkan gambar/video bila modenya butuh (langkah 4), tulis prompt (langkah 5), lalu periksa biaya (langkah 6)."
         >
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-600 dark:text-amber-300">PAKET PREMIUM</span>
-            <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] font-medium">
-              Video &amp; image · 0,5 Premium Credit (Rp500)
-            </span>
-            <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
-              💎 Saldo Premium: <b className="text-foreground">{nvSaldoPremium.toLocaleString('id-ID')} kredit</b>
-              {' '}· saldo Rupiah {formatRp(nvSaldoRupiah)}
-            </span>
-            <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground" aria-live="polite">
-              ◷ {generating ? 1 : 0} running
-            </span>
-            <button
-              type="button"
-              onClick={() => pilihJalur('biasa')}
-              className="ml-auto min-h-[44px] rounded-xl border border-border bg-background/60 px-3 py-2 text-xs font-semibold transition hover:border-primary/40"
-            >
-              ← Ganti jalur / kembali ke Model Biasa
-            </button>
-          </div>
-
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-5" role="group" aria-label="Pilih mode ARKXVids 2.0 Premium">
             {ARKXVIDS_MODES.map((m) => {
               const aktif = nvModeUi === m.mode
@@ -6053,6 +6155,76 @@ export default function ImageToVideoPage() {
                 </a>
               </>
             )}
+          </div>
+        </Section>
+      )}
+
+      {isPremiumJalur && premiumModel === 'arkxvids' && (
+        <Section
+          title={`◆ 3 · Atur ukuran${nvModeUi !== 'img' ? ' & durasi' : ''}`}
+          sub="Pilih rasio dan durasi dulu sebelum lampiran dan prompt. Biaya tetap 0,5 Premium Credit (Rp500) berapa pun durasinya."
+        >
+          <div className="space-y-4">
+              <div>
+                <Label>Ukuran (aspek rasio)</Label>
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Aspek rasio ARKXVids">
+                  {ARKXVIDS_RATIOS.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      aria-pressed={ratio === r}
+                      onClick={() => setRatio(r)}
+                      className={`min-h-[44px] rounded-xl border-2 px-3.5 py-2 text-sm font-semibold transition ${ratio === r ? 'border-amber-400 bg-amber-400/15 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-amber-400/50'}`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[11px] text-muted-foreground">
+                  9:16 = tegak (Reels/TikTok) · 16:9 = lebar (YouTube) · 1:1 = kotak.
+                </p>
+              </div>
+              {nvModeUi !== 'img' && (
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label>{nvModeUi === 'extend' ? 'Durasi tambahan' : 'Durasi'}</Label>
+                    <span className="rounded-full border border-amber-400/40 bg-background/60 px-2 py-0.5 text-[11px] font-semibold">
+                      {nvModeUi === 'extend' ? `+${nvDuration}s` : `${nvDuration}s`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Kurangi durasi 1 detik"
+                      disabled={nvDuration <= ARKXVIDS_DURATION.min}
+                      onClick={() => { const d = Math.max(ARKXVIDS_DURATION.min, nvDuration - 1); setNvDuration(d); setQuality(String(d)) }}
+                      className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card/40 text-lg font-bold transition hover:border-amber-400/50 disabled:opacity-40"
+                    >−</button>
+                    <input
+                      type="range"
+                      aria-label="Durasi video dalam detik"
+                      min={ARKXVIDS_DURATION.min}
+                      max={ARKXVIDS_DURATION.max}
+                      step={1}
+                      value={nvDuration}
+                      onChange={(e) => { const d = Number(e.target.value); setNvDuration(d); setQuality(String(d)) }}
+                      className="w-full accent-primary"
+                    />
+                    <button
+                      type="button"
+                      aria-label="Tambah durasi 1 detik"
+                      disabled={nvDuration >= ARKXVIDS_DURATION.max}
+                      onClick={() => { const d = Math.min(ARKXVIDS_DURATION.max, nvDuration + 1); setNvDuration(d); setQuality(String(d)) }}
+                      className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card/40 text-lg font-bold transition hover:border-amber-400/50 disabled:opacity-40"
+                    >+</button>
+                  </div>
+                  <div className="flex justify-between text-[10px] text-muted-foreground">
+                    <span>{ARKXVIDS_DURATION.min} detik</span>
+                    <span>Biaya tetap 0,5 Premium Credit berapa pun durasinya</span>
+                    <span>{ARKXVIDS_DURATION.max} detik</span>
+                  </div>
+                </div>
+              )}
           </div>
         </Section>
       )}
@@ -9175,7 +9347,7 @@ export default function ImageToVideoPage() {
         </div>
       )}
 
-      {!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && (
+      {!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && !isSd25Premium && (
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 [&>*]:min-w-[64px] sm:gap-5">
             {(provider === 'createpulse' || model === 'seedance-mini') ? (
               /* CreatePulse / Seedance Mini: Frames & References */
@@ -9736,9 +9908,9 @@ export default function ImageToVideoPage() {
               /* ARKXVids 2.0: satu pool lampiran tombol + seperti Premium
                  Generator — thumbnail bernomor supaya @Image1/@Video1 jelas. */
               <Section
-                title="2 · Lampirkan gambar/video"
+                title="◆ 4 · Lampirkan gambar/video"
                 sub={nvModeUi === 't2v'
-                  ? 'Video dari Teks — tanpa lampiran, cukup tulis prompt di langkah 3'
+                  ? 'Video dari Teks — tanpa lampiran, cukup tulis prompt di langkah 5'
                   : `${nvMeta.labelId} (${nvMeta.label}) — ${nvMeta.desc}`}
               >
                 {nvModeUi === 't2v' ? (
@@ -9746,7 +9918,7 @@ export default function ImageToVideoPage() {
                     <div>
                       <div className="text-3xl">✍️</div>
                       <div className="text-sm mt-1 text-muted-foreground">Video dari Teks — cukup tulis prompt</div>
-                      <div className="text-[11px] text-muted-foreground">Ganti mode di langkah 1 di atas kalau mau pakai gambar/video</div>
+                      <div className="text-[11px] text-muted-foreground">Ganti mode di langkah 2 di atas kalau mau pakai gambar/video</div>
                     </div>
                   </div>
                 ) : (
@@ -10059,9 +10231,9 @@ export default function ImageToVideoPage() {
             {/* Default Settings */}
             <div className="xl:col-span-2">
               <Section
-                title={isPremiumJalur ? '3 · Tulis perintah (prompt)' : '4 · Pilih Model, Tulis Prompt & Buat Video'}
+                title={isPremiumJalur ? '◆ 5 · Tulis prompt' : '4 · Pilih Model, Tulis Prompt & Buat Video'}
                 sub={isPremiumJalur
-                  ? 'Tulis deskripsi hasil yang kamu mau. Sebut lampiran dengan @Image1 / @Video1 sesuai nomornya. Setelah itu atur ukuran & durasi di langkah 4.'
+                  ? 'Satu kotak prompt saja untuk ARKXVids — inilah yang dikirim saat Generate. Sebut lampiran dengan @Image1 / @Video1 sesuai nomornya, lalu periksa ringkasan biaya di langkah 6 di bawah.'
                   : 'Pilih cara buat video, ketuk kartu model yang kamu mau (harga terlihat di kartunya), tulis prompt, lalu klik Buat Video. ARKXVids 2.0 Premium tidak ada di daftar ini — pakai kartu jalur Premium di langkah 1.'}
               >
                 {!isPremiumJalur && (
@@ -10208,71 +10380,11 @@ export default function ImageToVideoPage() {
             </div>
 
             {isNbNexavids && (
-              <div className="mt-5 space-y-4 rounded-2xl border border-amber-400/30 bg-amber-400/5 p-3.5">
-                <b className="text-sm">4 · Atur ukuran{nvModeUi !== 'img' ? ' & durasi' : ''}</b>
-                <div>
-                  <Label>Ukuran (aspek rasio)</Label>
-                  <div className="flex flex-wrap gap-2" role="group" aria-label="Aspek rasio ARKXVids">
-                    {ARKXVIDS_RATIOS.map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        aria-pressed={ratio === r}
-                        onClick={() => setRatio(r)}
-                        className={`min-h-[44px] rounded-xl border-2 px-3.5 py-2 text-sm font-semibold transition ${ratio === r ? 'border-amber-400 bg-amber-400/15 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-amber-400/50'}`}
-                      >
-                        {r}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="mt-1.5 text-[11px] text-muted-foreground">
-                    9:16 = tegak (Reels/TikTok) · 16:9 = lebar (YouTube) · 1:1 = kotak.
-                  </p>
-                </div>
-                {nvModeUi !== 'img' && (
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <Label>{nvModeUi === 'extend' ? 'Durasi tambahan' : 'Durasi'}</Label>
-                      <span className="rounded-full border border-amber-400/40 bg-background/60 px-2 py-0.5 text-[11px] font-semibold">
-                        {nvModeUi === 'extend' ? `+${nvDuration}s` : `${nvDuration}s`}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        aria-label="Kurangi durasi 1 detik"
-                        disabled={nvDuration <= ARKXVIDS_DURATION.min}
-                        onClick={() => { const d = Math.max(ARKXVIDS_DURATION.min, nvDuration - 1); setNvDuration(d); setQuality(String(d)) }}
-                        className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card/40 text-lg font-bold transition hover:border-amber-400/50 disabled:opacity-40"
-                      >−</button>
-                      <input
-                        type="range"
-                        aria-label="Durasi video dalam detik"
-                        min={ARKXVIDS_DURATION.min}
-                        max={ARKXVIDS_DURATION.max}
-                        step={1}
-                        value={nvDuration}
-                        onChange={(e) => { const d = Number(e.target.value); setNvDuration(d); setQuality(String(d)) }}
-                        className="w-full accent-primary"
-                      />
-                      <button
-                        type="button"
-                        aria-label="Tambah durasi 1 detik"
-                        disabled={nvDuration >= ARKXVIDS_DURATION.max}
-                        onClick={() => { const d = Math.min(ARKXVIDS_DURATION.max, nvDuration + 1); setNvDuration(d); setQuality(String(d)) }}
-                        className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card/40 text-lg font-bold transition hover:border-amber-400/50 disabled:opacity-40"
-                      >+</button>
-                    </div>
-                    <div className="flex justify-between text-[10px] text-muted-foreground">
-                      <span>{ARKXVIDS_DURATION.min} detik</span>
-                      <span>Biaya tetap 0,5 Premium Credit berapa pun durasinya</span>
-                      <span>{ARKXVIDS_DURATION.max} detik</span>
-                    </div>
-                  </div>
-                )}
+              <div className="mt-6">
+                <b className="text-sm">◆ 6 · Periksa ringkasan &amp; buat</b>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">Cek sekali lagi, lalu Generate. Kalau generate gagal, potongannya kembali otomatis.</p>
               </div>
             )}
-
             {currentModel && (
               <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-sm" aria-live="polite">
                 {isNbNexavids ? (

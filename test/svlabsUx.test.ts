@@ -155,10 +155,10 @@ test('segel sumber: ritme SV labs berurutan, grid lama + Nxbot + Premium utuh', 
   // dirender untuk SV labs maupun Nxbot.
   assert.match(PAGE, /const svMeta = !isPremiumJalur && isSeavi \? svlabsMetaOfValue\(model, seaviSpec\) : null/)
   assert.match(PAGE, /\{isSvLabs && svMeta && \(/)
-  assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && \(/)
+  assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && !isSd25Premium && \(/)
   // Ritme Nxbot + panel Premium tetap ada.
   assert.match(PAGE, /id="omni-nxbot"/)
-  assert.match(PAGE, /ARKXVids 2\.0 Premium — 1 · Pilih mau buat apa/)
+  assert.match(PAGE, /◆ 2 · Pilih mau buat apa/)
   // Kartu provider + panel harga jujur 1–2 token, klaim lama hilang.
   assert.match(PAGE, /16 model AI · <b className="text-foreground">1–2 token<\/b>\/video/)
   assert.doesNotMatch(PAGE, /Semua model ARKX SV labs: <b className="text-foreground">1 token per generate<\/b>/)

@@ -251,7 +251,7 @@ test('segel sumber: ritme Muller berurutan, katalog live jujur, provider lain + 
   // dirender untuk Nxbot/SV labs/PSbot/Drghi/Studio/Muller.
   assert.match(PAGE, /const isMullerUx = !isPremiumJalur && isMuller/)
   assert.match(PAGE, /\{isMullerUx && \(/)
-  assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && \(/)
+  assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && !isSd25Premium && \(/)
   // Katalog runtime: keadaan loading/kosong/gagal + coba lagi jujur.
   assert.ok(PAGE.includes("mullerCatalogStatus === 'loading'"))
   assert.ok(PAGE.includes("mullerCatalogStatus === 'error'"))
