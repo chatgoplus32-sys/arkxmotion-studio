@@ -144,7 +144,7 @@ function scriptInput(row: JobRow): ShortsInput & { scenes: number } {
     motion: raw.motion === 'none' ? 'none' : 'auto',
     quality: Number(raw.quality) === 1080 ? 1080 : 720,
     music: String(raw.music || 'auto').slice(0, 40),
-    transition: raw.transition === 'cut' || raw.transition === 'none' ? 'cut' : 'smooth',
+    transition: ['cut', 'none'].includes(String(raw.transition)) ? 'cut' : 'smooth',
     // Omni Flash 1.2 per scene adalah jalur bawaan (diminta operator 23 Des
     // 2026); 'image' tetap bisa dipilih lewat input.visual bila dikirim.
     visual: raw.visual === 'image' ? 'image' : 'video',
@@ -476,14 +476,14 @@ async function proses(id: number): Promise<void> {
     const hasilRakit = await rakitVideo(
       dir,
       script.scenes.map((s, i) => ({ ...visuals[i], audio: audio[i], narration: s.narration })),
-      (() => {
-        const pendek = input.quality === 1080 ? 1080 : 720
-        const panjang = input.quality === 1080 ? 1920 : 1280
-        return input.orientation === 'landscape'
-          ? { width: panjang, height: pendek }
-          : { width: pendek, height: panjang }
-      })(),
       {
+        ...(() => {
+          const pendek = input.quality === 1080 ? 1080 : 720
+          const panjang = input.quality === 1080 ? 1920 : 1280
+          return input.orientation === 'landscape'
+            ? { width: panjang, height: pendek }
+            : { width: pendek, height: panjang }
+        })(),
         motion: input.motion, subStyle: input.subStyle || 'karaoke', subPosition: input.subPosition || 'bottom',
         subColor: input.subColor, musicVolume: input.musicVolume, musik, transition: input.transition || 'smooth',
       },
