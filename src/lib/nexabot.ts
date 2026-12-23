@@ -1910,7 +1910,7 @@ export async function pollNexabotJob(
       const pesan = /took too long/i.test(mentah)
         ? 'render terlalu lama dan dihentikan upstream (kredit premium/saldo sudah dikembalikan otomatis) — coba lagi, atau kurangi durasi / jumlah gambar'
         : /generation failed\.?\s*your premium credit has been refunded/i.test(mentah)
-          ? 'render gagal di upstream dan kredit Premium sudah dikembalikan otomatis (bukan potongan Anda) — coba lagi; bila berulang, turunkan durasi / jumlah gambar, atau pakai mode Text to Video (23 Des 2026: t2v Seedance terverifikasi jalan, mode bergambar sedang bermasalah di upstream)'
+          ? 'render gagal di upstream dan kredit Premium sudah dikembalikan otomatis (bukan potongan Anda) — coba lagi dengan durasi lebih pendek atau audio dimatikan; mode bergambar sedang bermasalah di upstream'
           : mentah
       throw Object.assign(new Error(`ARKX Nxbot job gagal: ${pesan}`), { name: 'NexabotJobFailed' })
     }

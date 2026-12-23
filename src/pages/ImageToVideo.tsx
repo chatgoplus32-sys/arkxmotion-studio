@@ -293,7 +293,10 @@ export default function ImageToVideoPage() {
   const sd25TerakhirRef = useRef<{ model: string; ratio: string; quality: string }>({
     model: 'nb:sd25f_t2v', ratio: '16:9', quality: '',
   })
-  const [sd25Audio, setSd25Audio] = useState(true)
+  // Default audio MATI: uji live 23 Des 2026 menunjukkan t2v 25 dtk dengan audio
+  // aktif gagal di upstream, sedangkan audio mati sukses (kredit selalu direfund bila
+  // gagal). Toggle tetap tersedia bila member mau mencoba.
+  const [sd25Audio, setSd25Audio] = useState(false)
   const nvAttachRef = useRef<HTMLInputElement>(null)
   const omniAttachRef = useRef<HTMLInputElement>(null)
   const [omniExtendBusyId, setOmniExtendBusyId] = useState<string | null>(null)
@@ -5967,7 +5970,7 @@ export default function ImageToVideoPage() {
 
             <label className="mt-4 flex min-h-[44px] items-center gap-2 text-sm">
               <input type="checkbox" checked={sd25Audio} onChange={(e) => setSd25Audio(e.target.checked)} className="h-4 w-4 accent-amber-400" />
-              Audio hasil (suara) diaktifkan
+              Audio hasil (suara) diaktifkan <span className="text-[11px] text-muted-foreground">— biarkan mati bila render gagal berulang</span>
             </label>
           </Section>
 
