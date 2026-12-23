@@ -271,5 +271,5 @@ test('segel sumber: ritme Muller berurutan, katalog live jujur, provider lain + 
   assert.ok(PAGE.includes('id="studio-ux"'))
   assert.ok(PAGE.includes('ARKXVids 2.0 Premium'))
   // Hide-list Nxbot tidak dihidupkan.
-  assert.equal(MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.size, 12)
+  assert.equal(MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.size, 9)
 })

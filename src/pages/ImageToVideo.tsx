@@ -4125,7 +4125,7 @@ export default function ImageToVideoPage() {
             }
 
             const {
-              submitNexabot, submitNexabotVeo, submitNexabotNexavids, submitNexabotHappywan, submitNexabotPremiumWeb, pollNexabotJob, downloadNexabotResult, saveNexabotResult,
+              submitNexabot, submitNexabotVeo, submitNexabotNexavids, submitNexabotHappywan, submitNexabotSeedance25Flash, submitNexabotPremiumWeb, pollNexabotJob, downloadNexabotResult, saveNexabotResult,
             } = await import('@/lib/nexabot')
             const { fileToBase64 } = await import('@/lib/oneover')
             // ARKX Nxbot tidak punya parameter `model` di API-nya — yang menentukan hasil
@@ -4160,6 +4160,10 @@ export default function ImageToVideoPage() {
             // endpoint khusus /nexavids (API key + Premium Credit).
             const isNexavidsModel = (apiModel as string).startsWith('nexavids_')
             const isHappywanModel = (apiModel as string).startsWith('happywan_')
+            // Seedance 2.5 Flash: apiModel seedance25flash_<mode> lewat API
+            // Premium resmi (relay /seedance25flash), bukan jalur web lagi.
+            const isSeedance25FlashModel = (apiModel as string).startsWith('seedance25flash_')
+            const sdMode = isSeedance25FlashModel ? (apiModel as string).slice('seedance25flash_'.length) : apiModel
             // Model premium jalur web: apiModel <model>_<mode>, upstreamModel
             // adalah id model web-nya (happywan45/seedance25flash/klingmotion3).
             const isPremiumWebModel = isPremiumWebModelName(apiModel as string)
@@ -4175,8 +4179,8 @@ export default function ImageToVideoPage() {
               ? undefined
               : isNexavidsModel
                 ? (nvMode === 'img' ? undefined : nvDuration)
-                : apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v' || isHappywanModel || isPremiumWebModel
-                  ? (Number(currentQuality?.duration) > 0 ? Number(currentQuality.duration) : isHappywanModel ? 10 : 15)
+                : apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v' || isHappywanModel || isSeedance25FlashModel || isPremiumWebModel
+                  ? (Number(currentQuality?.duration) > 0 ? Number(currentQuality.duration) : isHappywanModel || isSeedance25FlashModel ? 10 : 15)
                   : undefined
 
             // Media input (base64 data URI) sesuai aturan tiap mode:
@@ -4193,7 +4197,7 @@ export default function ImageToVideoPage() {
             //   t2v tanpa media · sfv 1 gambar · i2v 1-5 gambar
             //   r2v video:1 + gambar opsional 0-1 · extend 1 video (mp4)
             type NbMode = import('@/lib/nexabot').NexabotMode
-            const nbMode: NbMode = ((isNexavidsModel ? nvMode : isHappywanModel ? hwMode : isPremiumWebModel ? premiumWebMode : apiModel) as NbMode) || 't2v'
+            const nbMode: NbMode = ((isNexavidsModel ? nvMode : isHappywanModel ? hwMode : isSeedance25FlashModel ? sdMode : isPremiumWebModel ? premiumWebMode : apiModel) as NbMode) || 't2v'
             if (nbMode === 'sfv' && imageFiles.length !== 1) {
               throw new Error('Start Frame to Video butuh tepat 1 gambar — upload dulu di panel input.')
             }
@@ -4201,8 +4205,11 @@ export default function ImageToVideoPage() {
               const errMedia = nbValidateMedia(apiModel, imageFiles.length, 0)
               if (errMedia) throw new Error(errMedia)
             }
-            if (nbMode === 'r2v' && !videoFile && !isPremiumWebModel) {
+            if (nbMode === 'r2v' && !videoFile && !isPremiumWebModel && !isSeedance25FlashModel) {
               throw new Error('Reference Video to Video butuh 1 video referensi — upload dulu di panel input.')
+            }
+            if (isSeedance25FlashModel && (sdMode === 'i2v' || sdMode === 'r2v') && imageFiles.length === 0) {
+              throw new Error('Seedance 2.5 Flash butuh minimal 1 gambar referensi — upload dulu di panel input.')
             }
             if (isPremiumWebModel && premiumWebMode === 'r2v' && imageFiles.length === 0 && !videoFile) {
               throw new Error('Reference to Video butuh minimal 1 media referensi (gambar/video) — upload dulu di panel input.')
@@ -4228,7 +4235,7 @@ export default function ImageToVideoPage() {
               nexImages.push(...nvMediaSiap.images)
               nexRefVideos.push(...nvMediaSiap.referenceVideos)
               nexPrevVideo = nvMediaSiap.previousVideo
-            } else if (isHappywanModel || isPremiumWebModel) {
+            } else if (isHappywanModel || isSeedance25FlashModel || isPremiumWebModel) {
               const { compressForApi } = await import('@/lib/nexabot')
               const hwAspect = ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'].includes(ratio) ? ratio : undefined
               for (const f of imageFiles.slice(0, nbMaxImages(apiModel))) {
@@ -4237,7 +4244,7 @@ export default function ImageToVideoPage() {
                 // ke rasio perintah sebelum submit.
                 nexImages.push(await fileToBase64(await compressForApi(
                   f, 768, 0.6,
-                  (isHappywanModel && hwMode === 'i2v') || (isPremiumWebModel && premiumWebMode === 'i2v')
+                  (isHappywanModel && hwMode === 'i2v') || (isSeedance25FlashModel && sdMode === 'i2v') || (isPremiumWebModel && premiumWebMode === 'i2v')
                     ? { aspectRatio: hwAspect } : {},
                 )))
               }
@@ -4317,7 +4324,7 @@ export default function ImageToVideoPage() {
             const isVeoModel = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
             // NexaVids tidak lewat orchestrator session (endpoint khusus
             // /nexavids + API key) — selalu jalur relay /nexavids di bawah.
-            if (viaMaster && authToken && nbChargeRef.current && !isNexavidsModel && !isHappywanModel && !isPremiumWebModel) {
+            if (viaMaster && authToken && nbChargeRef.current && !isNexavidsModel && !isHappywanModel && !isSeedance25FlashModel && !isPremiumWebModel) {
               const { enqueueOrchestratorJob, waitForOrchestratorJob } = await import('@/lib/nexabotOrchestrator')
               let enqueued: { jobId: number; created: boolean } | null = null
               try {
@@ -4401,6 +4408,21 @@ export default function ImageToVideoPage() {
                         const detik = Math.ceil(delayMs / 1000)
                         addLog(`⏳ ${message} — submit premium jalur web diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
                         setStatus((s) => ({ ...s, text: `Mengantre di Premium Generator — ${detik}s...`, pct: 15 }))
+                      },
+                    })
+                  : isSeedance25FlashModel
+                  ? await submitNexabotSeedance25Flash({
+                      mode: sdMode as 't2v' | 'i2v' | 'r2v',
+                      prompt: prompt.trim(),
+                      aspectRatio: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', '9:21'].includes(ratio) ? ratio : '16:9',
+                      durationSec: nbDuration ?? 10,
+                      resolution: currentQuality?.resolution === '720p' ? '720p' : '480p',
+                      images: nexImages.length > 0 ? nexImages : undefined,
+                    }, auth, {
+                      onRetry: ({ attempt, delayMs, message }) => {
+                        const detik = Math.ceil(delayMs / 1000)
+                        addLog(`⏳ ${message} — submit Seedance diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
+                        setStatus((s) => ({ ...s, text: `Mengantre di Seedance 2.5 Flash — ${detik}s...`, pct: 15 }))
                       },
                     })
                   : isHappywanModel
@@ -4491,7 +4513,7 @@ export default function ImageToVideoPage() {
                   addLog(msg, 'debug', 'nexabot')
                   setStatus((s) => ({ ...s, text: msg, pct: Math.min((s.pct || 0) + 5, 85) }))
                 }, {
-                  path: isVeo ? `/veo/job/${jobId}` : isPremiumWebModel ? `/premium-web/job/${jobId}` : isHappywanModel ? `/happywan/job/${jobId}` : isNexavidsModel ? `/nexavids/job/${jobId}` : undefined,
+                  path: isVeo ? `/veo/job/${jobId}` : isPremiumWebModel ? `/premium-web/job/${jobId}` : isHappywanModel ? `/happywan/job/${jobId}` : isSeedance25FlashModel ? `/seedance25flash/job/${jobId}` : isNexavidsModel ? `/nexavids/job/${jobId}` : undefined,
                   // Veo bisa antre jauh lebih lama dari estimasi 75 detik docs;
                   // 120 poll (~9 menit) terbukti timeout saat job masih jalan.
                   // NexaVids extend/r2v juga bisa 2–5 menit + antre lane.
@@ -4499,7 +4521,7 @@ export default function ImageToVideoPage() {
                   // yang berputar di tahap submit/waking setelah ±11 menit
                   // (kasus nyata 22 Des 2026), jadi hentikan lebih awal lewat
                   // jalur refund yang sama alih-alih menunggu upstream.
-                  ...(isVeo || isNexavidsModel || isHappywanModel || isPremiumWebModel
+                  ...(isVeo || isNexavidsModel || isHappywanModel || isSeedance25FlashModel || isPremiumWebModel
                     ? { maxAttempts: 300, maxTotalMs: 30 * 60 * 1000, stuckMs: 5 * 60 * 1000 }
                     : {}),
                   // Poll status itu read-only, jadi hiccup upstream (proxy 504
@@ -4513,7 +4535,7 @@ export default function ImageToVideoPage() {
 
                 setStatus((s) => ({ ...s, pct: 90, text: 'Membersihkan watermark & menyimpan hasil...' }))
                 addLog(`[3/3] 📤 Menyimpan hasil permanen ke CDN (termasuk pembersihan watermark di server)...`, 'info', 'nexabot')
-                const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : isPremiumWebModel ? `/premium-web/save/${jobId}` : isHappywanModel ? `/happywan/save/${jobId}` : isNexavidsModel ? `/nexavids/save/${jobId}` : undefined)
+                const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : isPremiumWebModel ? `/premium-web/save/${jobId}` : isHappywanModel ? `/happywan/save/${jobId}` : isSeedance25FlashModel ? `/seedance25flash/save/${jobId}` : isNexavidsModel ? `/nexavids/save/${jobId}` : undefined)
                 if (saved.ok && saved.url) {
                   setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
                   addLog(`[3/3] 📤 Hasil tersimpan permanen ✓`, 'success', 'nexabot')
@@ -4525,7 +4547,7 @@ export default function ImageToVideoPage() {
                 }
                 addLog(`[3/3] ⚠️ Simpan di server gagal (${saved.error}) — fallback unduh + unggah...`, 'warn', 'nexabot')
 
-                const dl = await downloadNexabotResult(jobId, auth, isVeo ? `/veo/download/${jobId}` : isPremiumWebModel ? `/premium-web/download/${jobId}` : isHappywanModel ? `/happywan/download/${jobId}` : isNexavidsModel ? `/nexavids/download/${jobId}` : undefined)
+                const dl = await downloadNexabotResult(jobId, auth, isVeo ? `/veo/download/${jobId}` : isPremiumWebModel ? `/premium-web/download/${jobId}` : isHappywanModel ? `/happywan/download/${jobId}` : isSeedance25FlashModel ? `/seedance25flash/download/${jobId}` : isNexavidsModel ? `/nexavids/download/${jobId}` : undefined)
                 if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'ARKX Nxbot download gagal')
 
                 let finalUrl = dl.url

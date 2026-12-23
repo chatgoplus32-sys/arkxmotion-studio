@@ -120,13 +120,20 @@ export function isNexavidsModelName(model: string | null | undefined): boolean {
  */
 export function isPremiumWebModelName(model: string | null | undefined): boolean {
   const nama = String(model || '').toLowerCase()
-  return nama.startsWith('happywan45_') || nama.startsWith('seedance25flash_') || nama.startsWith('seedance26flash_') || nama.startsWith('klingmotion3_')
+  // Seedance 2.5 Flash TIDAK lagi di sini: sejak 23 Des 2026 ia memakai API
+  // Premium Generator resmi (relay /seedance25flash, API key) seperti HappyWAN.
+  return nama.startsWith('happywan45_') || nama.startsWith('seedance26flash_') || nama.startsWith('klingmotion3_')
+}
+
+/** Cermin shared/pricing.ts: model Seedance 2.5 Flash (API Premium resmi). */
+export function isSeedance25FlashModelName(model: string | null | undefined): boolean {
+  return String(model || '').toLowerCase().startsWith('seedance25flash_')
 }
 
 /** Cermin shared/pricing.ts: semua model berbayar Premium Credit. */
 export function isPremiumCreditModelName(model: string | null | undefined): boolean {
   const nama = String(model || '').toLowerCase()
-  return nama.startsWith('nexavids') || nama.startsWith('happywan') || isPremiumWebModelName(nama)
+  return nama.startsWith('nexavids') || nama.startsWith('happywan') || isSeedance25FlashModelName(nama) || isPremiumWebModelName(nama)
 }
 
 /** Cermin shared/pricing.ts: unit Premium Credit per generate (4 unit = 1 kredit). */

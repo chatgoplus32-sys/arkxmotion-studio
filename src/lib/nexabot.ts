@@ -1270,6 +1270,106 @@ export async function submitNexabotHappywan(
   }
 }
 
+// ─── Seedance 2.5 Flash (endpoint khusus /seedance25flash) ────────────────
+// Docs resmi 23 Des 2026 (POST /api/v1/premium, model seedance25flash):
+// 1 Premium Credit per video; member ditagih Rp2.000 (2 kredit) lewat wallet
+// (seedance25flash_<mode>). Mode t2v/i2v/r2v, 4–25 detik (720p maks 12),
+// 480p/720p, audio opsional, HANYA gambar (maks 10). Khusus API key.
+
+export type NexabotSeedance25FlashMode = 't2v' | 'i2v' | 'r2v'
+
+export interface NexabotSeedance25FlashParams {
+  mode: NexabotSeedance25FlashMode
+  prompt: string
+  /** 16:9 | 9:16 | 1:1 | 4:3 | 3:4 | 21:9 | 9:21 | adaptive (default 16:9). */
+  aspectRatio?: string
+  /** 4–25 detik (default 10; 720p maks 12). */
+  durationSec?: number
+  /** 480p | 720p (default 480p). */
+  resolution?: '480p' | '720p'
+  /** Audio hasil (default true di upstream). */
+  audio?: boolean
+  /** i2v/r2v: gambar referensi (data URI gambar, maks 10). */
+  images?: string[]
+}
+
+/**
+ * Submit Seedance 2.5 Flash lewat relay /seedance25flash (API Premium
+ * Generator resmi). Premium Credit, HANYA API key. 429 aman diulang (belum
+ * ada job).
+ */
+export async function submitNexabotSeedance25Flash(
+  params: NexabotSeedance25FlashParams,
+  authOverride?: NexabotAuth | string,
+  opts: NexabotRetryOptions = {}
+): Promise<NexabotSubmitResult> {
+  const auth = fillAuthFromStorage(normalizeAuth(authOverride))
+  const { apiKey, cookies } = normalizeValues(auth)
+  if (!apiKey && !auth.master) {
+    throw new Error(cookies
+      ? 'Seedance 2.5 Flash butuh API key ARKX Nxbot dengan Premium Credit — sesi cookie tidak diterima. Tambahkan API key di halaman Providers atau pakai kunci server.'
+      : 'ARKX Nxbot: tidak ada API key yang valid — cek halaman Providers')
+  }
+  const prompt = String(params.prompt || '').trim()
+  if (!prompt) throw new Error('Seedance 2.5 Flash: prompt wajib diisi.')
+  if (prompt.length > 2500) {
+    throw new Error(`Seedance 2.5 Flash: prompt ${prompt.length.toLocaleString('id-ID')} karakter — maksimal 2.500 karakter.`)
+  }
+  const durasi = Math.round(Number(params.durationSec ?? 10))
+  if (!Number.isFinite(durasi) || durasi < 4 || durasi > 25) throw new Error('Seedance 2.5 Flash: durasi harus 4–25 detik.')
+  if (params.resolution === '720p' && durasi > 12) throw new Error('Seedance 2.5 Flash: 720p maksimal 12 detik (480p sampai 25 detik).')
+  const body: Record<string, any> = {
+    mode: params.mode,
+    prompt,
+    duration_sec: durasi,
+    resolution: params.resolution || '480p',
+  }
+  if (params.aspectRatio) body.aspect_ratio = params.aspectRatio
+  if (params.audio !== undefined) body.audio = params.audio
+  if (params.images?.length) body.images = params.images
+
+  const maxAttempts = Math.max(1, opts.maxAttempts ?? 24)
+  for (let attempt = 1; ; attempt++) {
+    let res: Response
+    try {
+      res = await fetch(`${NEXABOT_BASE}/seedance25flash`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders(auth), ...(await appAuthHeadersFresh()) },
+        body: JSON.stringify(body),
+      })
+    } catch (err) {
+      throw new Error(nexabotSubmitFetchErrorMessage(err))
+    }
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '')
+      if (res.status === 429 && attempt < maxAttempts) {
+        const retryAfter = Number(res.headers.get('retry-after'))
+        const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 5000
+        opts.onRetry?.({ attempt, status: 429, delayMs, message: jsonErrorMessage(errText) || 'slot Seedance penuh / jeda submit' })
+        await sleep(delayMs)
+        continue
+      }
+      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || 'Premium Credit ARKX Nxbot tidak cukup atau sudah kedaluwarsa untuk Seedance 2.5 Flash (1 kredit) — top up di nexabot.id/credits#premium-credit.')
+      if (res.status === 503) throw new Error(jsonErrorMessage(errText) || 'Seedance 2.5 Flash sedang tidak tersedia — coba lagi nanti, saldo tidak terpotong.')
+      throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot Seedance 2.5 Flash HTTP ${res.status}: ${errText.slice(0, 200)}`)
+    }
+    const data = await res.json()
+    if (!data.ok) throw new Error(data.error || 'ARKX Nxbot Seedance 2.5 Flash: submit gagal')
+    return {
+      ok: true,
+      jobId: data.job_id,
+      status: data.status,
+      downloadUrl: data.download_url,
+      creditCost: data.credit_cost,
+      creditBalance: data.premium_credit_balance,
+      estSeconds: data.est_seconds,
+      model: data.model,
+      modelLabel: data.model_label,
+      duration: data.duration_sec,
+    }
+  }
+}
+
 // ─── Model premium jalur web Premium Generator (relay /premium-web) ────
 // HappyWan 45s 480p, Seedance 2.5 Flash 30s 480p, Kling Motion Control 3.0:
 // belum ada endpoint API resmi, jadi relay meneruskan ke endpoint web

@@ -219,5 +219,5 @@ test('segel sumber: ritme Drghi berurutan, grid lama + provider lain + Premium u
   assert.ok(PAGE.includes('id="psbot-ux"') || PAGE.includes('ARKX PSbot'))
   assert.ok(PAGE.includes('ARKXVids 2.0 Premium'))
   // Hide-list Nxbot tidak dihidupkan.
-  assert.equal(MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.size, 12)
+  assert.equal(MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.size, 9)
 })

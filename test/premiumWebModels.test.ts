@@ -46,11 +46,14 @@ test('model jalur web dikenali premium: tarif member per model / unit kredit per
     'klingmotion3_motion': 6,
   }
   for (const model of MODEL_TAGIH) {
-    assert.equal(isPremiumWebModelName(model), true, model)
+    // Sejak 23 Des 2026 Seedance 2.5 Flash memakai API Premium resmi
+    // (bukan jalur web lagi) tapi TETAP model Premium Credit.
+    const web = !model.startsWith('seedance25flash_')
+    assert.equal(isPremiumWebModelName(model), web, model)
     assert.equal(isPremiumCreditModelName(model), true, model)
     assert.equal(NEXABOT_MODEL_PRICES[model], tarifMember[model], model)
     assert.equal(premiumUnitsForModel(model), unitMember[model], model)
-    assert.equal(isPremiumWebKlien(model), true, model)
+    assert.equal(isPremiumWebKlien(model), web, model)
     assert.equal(isPremiumCreditKlien(model), true, model)
     assert.equal(premiumUnitsKlien(model), unitMember[model], model)
   }
@@ -89,8 +92,10 @@ test('aturan media: i2v 1-2 gambar, r2v total terbatas, motion tepat 1+1', () =>
   assert.equal(nbValidateMedia('seedance25flash_i2v', 1, 0), null)
   assert.equal(nbValidateMedia('happywan45_r2v', 19, 1), null)
   assert.match(String(nbValidateMedia('happywan45_r2v', 21, 0)), /0-20/)
-  assert.equal(nbValidateMedia('seedance25flash_r2v', 9, 1), null)
-  assert.match(String(nbValidateMedia('seedance25flash_r2v', 11, 0)), /0-10/)
+  // Seedance 2.5 Flash (API Premium resmi): gambar saja, i2v/r2v 1-10.
+  assert.equal(nbValidateMedia('seedance25flash_r2v', 9, 0), null)
+  assert.match(String(nbValidateMedia('seedance25flash_r2v', 9, 1)), /video/)
+  assert.match(String(nbValidateMedia('seedance25flash_r2v', 11, 0)), /1-10/)
   assert.equal(nbValidateMedia('seedance26flash_i2v', 1, 0), null)
   assert.match(String(nbValidateMedia('seedance26flash_r2v', 11, 0)), /0-10/)
   assert.equal(nbValidateMedia('klingmotion3_motion', 1, 1), null)
@@ -106,7 +111,6 @@ test('katalog UI: model koid disembunyikan sementara, termasuk Kling (22 Des 202
   // gampang ditampilkan lagi.
   const disembunyikan = [
     'happywan45_t2v', 'happywan45_i2v', 'happywan45_r2v',
-    'seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v',
     'seedance26flash_t2v', 'seedance26flash_i2v', 'seedance26flash_r2v',
     'klingmotion3_motion',
     'happywan_t2v', 'happywan_i2v',
@@ -120,10 +124,11 @@ test('katalog UI: model koid disembunyikan sementara, termasuk Kling (22 Des 202
   for (const model of MODEL_TAGIH.filter((m) => !MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.has(m))) {
     const entri = byApi.get(model)
     assert.ok(entri, `katalog harus memuat ${model}`)
-    assert.equal(entri.cr, 1.5, model)
+    // Seedance 2.5 Flash kini ditagih API Premium: Rp2.000 = 2 kredit.
+    assert.equal(entri.cr, model.startsWith('seedance25flash_') ? 2 : 1.5, model)
     const kualitas = QUALITY_OPTIONS.nexabot[entri.value]
     assert.ok(kualitas?.length, `opsi kualitas ${entri.value}`)
-    assert.ok(kualitas.every((q) => q.cr === 1.5), model)
+    assert.ok(kualitas.every((q) => q.cr === (model.startsWith('seedance25flash_') ? 2 : 1.5)), model)
   }
   // Kling ikut disembunyikan (22 Des 2026); opsi kualitasnya tetap ada di
   // katalog kualitas supaya tinggal mengosongkan set saat upstream pulih.

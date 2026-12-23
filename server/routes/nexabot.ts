@@ -3224,6 +3224,165 @@ router.post('/happywan/save/:id', authenticateToken, async (req: AuthRequest, re
   await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'python' })
 })
 
+// ── Seedance 2.5 Flash (model "seedance25flash" di POST /api/v1/premium) ──
+// Docs resmi 23 Des 2026: 1 Premium Credit per video, mode t2v/i2v/r2v,
+// durasi 4–25 detik (default 10; 480p maks 25, 720p maks 12), resolusi
+// 480p/720p, audio opsional (default true), HANYA gambar (maks 10 × 8 MB).
+// Poll/unduh/simpan sama dengan model Premium Generator lain:
+// GET /api/v1/premium/:id dan /api/v1/premium/:id/download.
+
+const SEEDANCE25FLASH_ASPECTS = new Set(['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', '9:21', 'adaptive'])
+const SEEDANCE25FLASH_MEDIA_MAKS = 11_500_000
+
+function seedance25flashAuth(req: Request, opts: { membuatJob?: boolean; bacaSaja?: boolean; jobId?: string }): ResolvedUpstreamAuth {
+  // Billing Premium Credit hanya lewat API key (sama seperti HappyWAN/NexaVids).
+  return resolveUpstreamAuth(req, { ...opts, kunciSaja: true })
+}
+
+router.post('/seedance25flash', async (req: Request, res: Response) => {
+  const body = req.body ?? {}
+  const mode = String(body.mode || 't2v').trim().toLowerCase()
+  if (!['t2v', 'i2v', 'r2v'].includes(mode)) {
+    return res.status(400).json({ ok: false, error: 'Mode Seedance 2.5 Flash harus t2v, i2v, atau r2v.' })
+  }
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+  if (!prompt) return res.status(400).json({ ok: false, error: 'Prompt Seedance 2.5 Flash wajib diisi.' })
+  if (prompt.length > 2500) return res.status(400).json({ ok: false, error: 'Prompt Seedance 2.5 Flash maks 2500 karakter.' })
+
+  const resolusiMentah = String(body.resolution || '480p').trim().toLowerCase()
+  const resolution = resolusiMentah === '720' || resolusiMentah === '720p' ? '720p' : '480p'
+  const dur = Number(body.duration_sec ?? body.duration ?? 10)
+  if (!Number.isFinite(dur) || dur < 4 || dur > 25) {
+    return res.status(400).json({ ok: false, error: 'Durasi Seedance 2.5 Flash harus 4–25 detik.' })
+  }
+  const durationSec = Math.round(dur)
+  if (resolution === '720p' && durationSec > 12) {
+    return res.status(400).json({ ok: false, error: 'Seedance 2.5 Flash 720p maksimal 12 detik (480p sampai 25 detik).' })
+  }
+  let aspectRatio = typeof body.aspect_ratio === 'string' ? body.aspect_ratio.trim() : ''
+  if (!aspectRatio && (body.ratio === 1 || body.ratio === '1')) aspectRatio = '16:9'
+  if (!aspectRatio && (body.ratio === 2 || body.ratio === '2')) aspectRatio = '9:16'
+  if (!aspectRatio) aspectRatio = '16:9'
+  if (!SEEDANCE25FLASH_ASPECTS.has(aspectRatio)) {
+    return res.status(400).json({ ok: false, error: 'Aspect ratio Seedance 2.5 Flash tidak valid (16:9, 9:16, 1:1, 4:3, 3:4, 21:9, 9:21, adaptive).' })
+  }
+
+  const gambar: unknown[] = Array.isArray(body.images) ? body.images
+    : Array.isArray(body.media) ? body.media
+      : Array.isArray(body.reference_images) ? body.reference_images : []
+  if (gambar.length > 10 || !gambar.every((v) => dataUriVideoAtauGambarValid(v, 'data:image/', SEEDANCE25FLASH_MEDIA_MAKS))) {
+    return res.status(400).json({ ok: false, error: 'Seedance 2.5 Flash menerima maks 10 gambar data URI (±8 MB per gambar).' })
+  }
+  if ((mode === 'i2v' || mode === 'r2v') && gambar.length < 1) {
+    return res.status(400).json({ ok: false, error: `Seedance 2.5 Flash ${mode} butuh minimal 1 gambar referensi.` })
+  }
+  if (mode === 't2v' && gambar.length > 0) {
+    // Tidak ditolak keras: gambar tetap diteruskan sebagai referensi; mode
+    // t2v tanpa gambar adalah bentuk murninya.
+  }
+  const audioMentah = body.audio ?? body.generate_audio
+  const audio = audioMentah === undefined ? true : !(audioMentah === false || audioMentah === 'false' || audioMentah === 0)
+
+  const auth = seedance25flashAuth(req, { membuatJob: true })
+  if (auth.antrean) {
+    return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
+  }
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Seedance 2.5 Flash butuh API key ARKX Nxbot (sesi cookie tidak diterima) — admin perlu mengatur API key server atau member memakai API key sendiri dengan Premium Credit.' })
+  }
+  const tiket = tiketServer(req, auth, 'submit')
+  if (!tiket.ok) {
+    lepasReservasi(auth.accountId)
+    return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
+  }
+
+  const upstreamBody: Record<string, any> = {
+    model: 'seedance25flash',
+    mode,
+    prompt,
+    aspect_ratio: aspectRatio,
+    // Docs menerima `duration` maupun `duration_sec`; kirim keduanya agar
+    // tidak bergantung pada satu alias (pelajaran dari HappyWAN).
+    duration: durationSec,
+    duration_sec: durationSec,
+    resolution,
+    audio,
+  }
+  if (gambar.length) upstreamBody.images = gambar
+  console.log(`[nexabot-local] POST /api/v1/premium (model: seedance25flash, mode: ${mode}, ${durationSec}s ${resolution}, ${gambar.length} gambar)`)
+  const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/v1/premium`, {
+    method: 'POST',
+    headers: { ...auth.headers, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify(upstreamBody),
+  }, {
+    kredensialServer: auth.credential?.source === 'master',
+    credential: auth.credential,
+    accountId: auth.accountId,
+    cadangan: auth.cadangan && {
+      ...auth.cadangan,
+      url: `${NEXABOT_BASE}/api/v1/premium`,
+      body: JSON.stringify(upstreamBody),
+    },
+  })
+  lepasReservasi(auth.accountId)
+  if (hasil) {
+    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    if (!hasil.antreanPenuh) recordUpstreamUsage({
+      req,
+      route: 'seedance25flash',
+      statusCode: hasil.status,
+      bodyText: hasil.text,
+      credential: auth.kredensialKlien && hasil.credential === auth.credential
+        ? auth.kredensialKlien
+        : hasil.credential,
+    })
+  }
+})
+
+router.get('/seedance25flash/job/:id', async (req: Request, res: Response) => {
+  const jobId = String(req.params.id || '')
+  const auth = seedance25flashAuth(req, { bacaSaja: true, jobId })
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
+  }
+  if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
+  const hasil = await relayUpstream(res, 'job', `${NEXABOT_BASE}/api/v1/premium/${jobId}`, {
+    method: 'GET',
+    headers: { ...auth.headers, 'Accept': 'application/json' },
+  }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
+  if (!hasil) return
+  if (hasil.status === 404) {
+    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job seedance25flash ${jobId} hilang (404) — kunci lane dilepas`)
+    lupakanAkunJob(jobId)
+    return
+  }
+  if (hasil.status >= 200 && hasil.status < 300) {
+    if (isNexabotJobFinishedText(hasil.text)) {
+      if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job seedance25flash ${jobId} selesai — kunci lane dilepas`)
+      if (isNexabotJobFailedText(hasil.text)) refundTiketJobGagal(jobId)
+    } else {
+      touchNexabotJob(jobId)
+    }
+  }
+})
+
+router.get('/seedance25flash/download/:id', async (req: Request, res: Response) => {
+  const jobId = String(req.params.id || '')
+  const auth = seedance25flashAuth(req, { bacaSaja: true, jobId })
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
+  }
+  if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
+  await streamHasilJob(res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, `nexabot-seedance25flash-${jobId}.mp4`, auth.headers)
+})
+
+router.post('/seedance25flash/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
+  const jobId = String(req.params.id || '')
+  // Pembersih Python yang sama dengan NexaVids/HappyWAN.
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'python' })
+})
+
+
 // ── Model premium jalur web Premium Generator ───────────────────────────
 // HappyWan 45s 480p, Seedance 2.5 Flash 30s 480p, Kling Motion Control 3.0
 // belum punya endpoint API resmi (docs /developers tidak menyebutnya), jadi

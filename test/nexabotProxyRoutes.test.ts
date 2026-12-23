@@ -671,6 +671,31 @@ test('/convert-image: data tak terbaca → 422 dengan penjelasan, bukan crash', 
   assert.match(String(body.error), /tidak bisa dikonversi/)
 })
 
+test('/seedance25flash: submit ke /api/v1/premium dengan parameter docs', async () => {
+  queue.push(() => jsonResponse({ ok: true, job_id: 'job-sd25', status: 'queued', model: 'seedance25flash', credit_cost: 1 }))
+  const img = 'data:image/jpeg;base64,' + 'A'.repeat(64)
+  const res = await post('/api/public/nexabot/seedance25flash', {
+    mode: 'i2v', prompt: 'karakter melambai', duration_sec: 10, resolution: '720p', aspect_ratio: '9:16', audio: false, images: [img],
+  }, { 'X-Api-Key': 'nxb_test' })
+  assert.equal(res.status, 200)
+  assert.equal(res.body.job_id, 'job-sd25')
+  assert.match(calls[0], /\/api\/v1\/premium$/)
+  assert.deepEqual(bodies[0], {
+    model: 'seedance25flash', mode: 'i2v', prompt: 'karakter melambai',
+    aspect_ratio: '9:16', duration: 10, duration_sec: 10, resolution: '720p', audio: false, images: [img],
+  })
+})
+
+test('/seedance25flash: durasi 720p > 12 dtk dan gambar > 10 ditolak sebelum upstream', async () => {
+  const img = 'data:image/jpeg;base64,' + 'A'.repeat(64)
+  const lama = await post('/api/public/nexabot/seedance25flash', { mode: 't2v', prompt: 'x', duration_sec: 15, resolution: '720p' }, { 'X-Api-Key': 'nxb_test' })
+  assert.equal(lama.status, 400)
+  assert.match(String(lama.body.error), /720p maksimal 12 detik/)
+  const banyak = await post('/api/public/nexabot/seedance25flash', { mode: 'r2v', prompt: 'x', images: Array.from({ length: 11 }, () => img) }, { 'X-Api-Key': 'nxb_test' })
+  assert.equal(banyak.status, 400)
+  assert.equal(calls.length, 0)
+})
+
 test('/elevenlabs: API key memakai POST /api/v1/voice dan timestamps diteruskan', async () => {
   queue.push(() => jsonResponse({
     ok: true,

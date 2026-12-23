@@ -187,6 +187,6 @@ test('segel sumber: ritme PSbot berurutan, grid lama + Nxbot + SV labs + Premium
   // Prompt opsional model PSbot tidak lagi diblokir validasi global.
   assert.match(PAGE, /provider === 'posbot' && posbotSpec\?\.promptRequired === false/)
   // Hide-list Nxbot + filter ARKXVids tidak berubah.
-  assert.equal(MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.size, 12)
+  assert.equal(MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.size, 9)
   assert.match(PAGE, /nexavids_/)
 })

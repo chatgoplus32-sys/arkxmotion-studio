@@ -53,9 +53,11 @@ export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo
   happywan45_t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
   happywan45_i2v: { minImages: 1, maxImages: 2, minVideos: 0, maxVideos: 0 },
   happywan45_r2v: { minImages: 0, maxImages: 20, minVideos: 0, maxVideos: 5 },
+  // Seedance 2.5 Flash (docs Premium Generator 23 Des 2026): HANYA gambar,
+  // i2v/r2v 1-10 gambar, tanpa video referensi.
   seedance25flash_t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
-  seedance25flash_i2v: { minImages: 1, maxImages: 2, minVideos: 0, maxVideos: 0 },
-  seedance25flash_r2v: { minImages: 0, maxImages: 10, minVideos: 0, maxVideos: 5 },
+  seedance25flash_i2v: { minImages: 1, maxImages: 10, minVideos: 0, maxVideos: 0 },
+  seedance25flash_r2v: { minImages: 1, maxImages: 10, minVideos: 0, maxVideos: 0 },
   seedance26flash_t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
   seedance26flash_i2v: { minImages: 1, maxImages: 2, minVideos: 0, maxVideos: 0 },
   seedance26flash_r2v: { minImages: 0, maxImages: 10, minVideos: 0, maxVideos: 5 },

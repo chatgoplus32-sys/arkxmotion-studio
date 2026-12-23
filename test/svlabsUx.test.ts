@@ -169,6 +169,6 @@ test('segel sumber: ritme SV labs berurutan, grid lama + Nxbot + Premium utuh', 
   // Submit mengirim semua video sampai batas spec (bukan hanya pertama).
   assert.match(PAGE, /refFiles\.filter\(\(f\) => f\.type\.startsWith\('video\/'\)\)\.slice\(0, seaviSpec\.videoMax \?\? 1\)/)
   // Hide-list Nxbot + filter ARKXVids tidak berubah.
-  assert.equal(MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.size, 12)
+  assert.equal(MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.size, 9)
   assert.match(PAGE, /nexavids_/)
 })

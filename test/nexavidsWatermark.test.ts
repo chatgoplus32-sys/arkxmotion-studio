@@ -61,6 +61,8 @@ test('segel sumber: simpan NexaVids memakai pembersih python + fallback standar'
   // HappyWAN, tapi logo masih terlihat — pipeline python yang membersihkan).
   assert.ok(route.includes("/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'python' }"), 'simpan HappyWAN harus meminta pembersih python')
   assert.ok(route.includes("/api/premium/jobs/${jobId}/download`, { cookieSaja: true, pembersih: 'python' }"), 'simpan premium-web (HappyWAN 45s/Seedance) harus meminta pembersih python yang sama')
-  assert.equal((route.match(/pembersih: 'python'/g) || []).length, 3)
+  // 4 sejak 23 Des 2026: Seedance 2.5 Flash juga lewat API Premium resmi.
+  assert.ok(route.includes("/seedance25flash/save/:id"), 'route simpan Seedance 2.5 Flash ada')
+  assert.equal((route.match(/pembersih: 'python'/g) || []).length, 4)
   assert.ok(existsSync(new URL('../server/lib/watermarkPython.ts', import.meta.url)))
 })

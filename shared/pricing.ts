@@ -344,12 +344,19 @@ export function isHappywanModelName(model: string | null | undefined): boolean {
  */
 export function isPremiumWebModelName(model: string | null | undefined): boolean {
   const nama = String(model || '').toLowerCase()
-  return nama.startsWith('happywan45_') || nama.startsWith('seedance25flash_') || nama.startsWith('seedance26flash_') || nama.startsWith('klingmotion3_')
+  // Seedance 2.5 Flash TIDAK lagi di sini: sejak 23 Des 2026 ia memakai API
+  // Premium Generator resmi (relay /seedance25flash, API key) seperti HappyWAN.
+  return nama.startsWith('happywan45_') || nama.startsWith('seedance26flash_') || nama.startsWith('klingmotion3_')
+}
+
+/** Model Seedance 2.5 Flash (API Premium resmi, relay /seedance25flash). */
+export function isSeedance25FlashModelName(model: string | null | undefined): boolean {
+  return String(model || '').toLowerCase().startsWith('seedance25flash_')
 }
 
 /** Model yang dibayar dengan Premium Credit (bukan kredit reguler/paket). */
 export function isPremiumCreditModelName(model: string | null | undefined): boolean {
-  return isNexavidsModelName(model) || isHappywanModelName(model) || isPremiumWebModelName(model)
+  return isNexavidsModelName(model) || isHappywanModelName(model) || isSeedance25FlashModelName(model) || isPremiumWebModelName(model)
 }
 
 /** Harga satu generate untuk model tertentu; fallback = tarif standar. */
