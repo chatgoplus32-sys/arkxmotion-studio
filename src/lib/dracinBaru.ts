@@ -48,6 +48,70 @@ export const DRACIN_TOLERANSI_BEAT = 0.11
  */
 export const DRACIN_MODEL_SHEET = 'gpt_image_2'
 
+/** Sheet cast yang sudah jadi + tokoh yang referensinya dilepas manual.
+ *  Disimpan persisten (localStorage) supaya reload tidak menghilangkan
+ *  thumbnail/status terpasang — live 2026-12-24 generate ulang berjalan
+ *  tanpa referensi sheet dan visualnya datar (kafe ngobrol, cast berubah). */
+export interface DracinSheetTersimpan {
+  images: Record<string, string>
+  nonaktif: string[]
+}
+
+export function parseSheetTersimpanDracin(raw: unknown): DracinSheetTersimpan {
+  const kosong: DracinSheetTersimpan = { images: {}, nonaktif: [] }
+  try {
+    const data = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (!data || typeof data !== 'object') return kosong
+    const images: Record<string, string> = {}
+    for (const [id, url] of Object.entries((data as any).images || {})) {
+      if (/^c[123]$/.test(id) && typeof url === 'string' && /^https:\/\//i.test(url)) images[id] = url
+    }
+    const nonaktif = (Array.isArray((data as any).nonaktif) ? (data as any).nonaktif : [])
+      .filter((id: unknown): id is string => typeof id === 'string' && /^c[123]$/.test(id) && Boolean(images[id]))
+    return { images, nonaktif: [...new Set<string>(nonaktif)] }
+  } catch {
+    return kosong
+  }
+}
+
+/** Payload media per scene: SEMUA sheet cast scene itu (urutan cast),
+ *  kecuali yang dilepas manual; foto manual tokoh menimpa sheet tokohnya.
+ *  `kurang` = nama tokoh cast yang belum punya referensi terpasang. */
+export function mediaSheetPerSceneDracin(
+  scenes: Array<{ cast?: string[] }>,
+  tokoh: Array<{ id: string; nama: string }>,
+  images: Record<string, { url?: string; loading?: boolean } | string>,
+  nonaktif: string[],
+  fotoManual: Record<string, string> = {},
+): { mediaByScene: Array<Record<string, string>>; kurang: string[] } {
+  const urlSheet = (id: string): string => {
+    const img = images[id]
+    if (!img) return ''
+    if (typeof img === 'string') return img
+    return img.url && !img.loading ? img.url : ''
+  }
+  const kurang = new Set<string>()
+  const mediaByScene = scenes.map((scene) => {
+    const perTokoh: Record<string, string> = {}
+    for (const tokohId of scene.cast ?? []) {
+      const url = fotoManual[tokohId] || (!nonaktif.includes(tokohId) ? urlSheet(tokohId) : '')
+      if (url) perTokoh[tokohId] = url
+      else kurang.add(tokoh.find((t) => t.id === tokohId)?.nama || tokohId)
+    }
+    return perTokoh
+  })
+  return { mediaByScene, kurang: [...kurang] }
+}
+
+/** Token sesi kedaluwarsa di tengah batch → pesan Indonesia + arahan
+ *  login ulang; batch server tidak hilang dan scene selesai tidak
+ *  ditagih ulang. Null bila bukan error token. */
+export function pesanTokenKedaluwarsaDracin(error: unknown): string | null {
+  const teks = String((error as any)?.message || error || '')
+  if (!/invalid or expired token|token.*(expired|invalid|kedaluwarsa)|unauthorized|http 401/i.test(teks)) return null
+  return 'Sesi login kedaluwarsa di tengah batch. Login ulang — batch di server tetap berjalan, panel progres akan tersambung lagi otomatis dan scene yang sudah selesai tidak ditagih ulang.'
+}
+
 export interface DracinCerita {
   /** Legacy data lama; alur baru tidak memakainya. */
   judulZh?: string
@@ -234,8 +298,8 @@ export function gantiPlaceholderTokoh(teks: string, tokoh: DracinTokoh[]): strin
   })
 }
 
-const NEGATIVE_PROMPT_DRACIN = (setting: string): string =>
-  `NEGATIVE PROMPT (strict): loud music over dialogue, singing, lyrics; Mandarin or Chinese speech, foreign-language dialogue; text, subtitles, captions, titles, logos, watermarks, burned-in text, timecode, timestamp, frame counter, fps counter, name labels, lower thirds, HUD, camera/recording overlay, readable signs or paper with writing, letters or numbers anywhere in frame; extra people, background people, crowds, any character not listed for this scene; wrong speaker, a listener whose lips move, characters' lips moving during narrator voiceover, two people talking at once; face, hairstyle or outfit changing between frames, characters swapping faces, non-Indonesian people, East Asian drama costumes or Chinese palace/office sets; location change, objects appearing or vanishing; jump cuts, transitions, fade in, fade out, black frames; repeated actions, looping, freezing, morphing, glitches; distorted faces, deformed hands, extra fingers, blurry, cartoon, anime, CGI look; clothing or objects that do not belong to ${setting}.`
+const NEGATIVE_PROMPT_DRACIN = (setting: string, antiKafe: boolean): string =>
+  `NEGATIVE PROMPT (strict): loud music over dialogue, singing, lyrics; Mandarin or Chinese speech, foreign-language dialogue; text, subtitles, captions, titles, logos, watermarks, burned-in text, timecode, timestamp, frame counter, fps counter, name labels, lower thirds, HUD, camera/recording overlay, readable signs or paper with writing, letters or numbers anywhere in frame; extra people, background people, crowds, any character not listed for this scene; wrong speaker, a listener whose lips move, characters' lips moving during narrator voiceover, two people talking at once; face, hairstyle or outfit changing between frames, characters swapping faces, non-Indonesian people, East Asian drama costumes or Chinese palace/office sets; location change, objects appearing or vanishing; jump cuts, transitions, fade in, fade out, black frames; repeated actions, looping, freezing, morphing, glitches; distorted faces, deformed hands, extra fingers, blurry, cartoon, anime, CGI look; clothing or objects that do not belong to ${setting}.${antiKafe ? ' NO cafe, NO coffee shop, NO warung kopi, NO calm cafe conversation, NO smiling relaxed chat across a small table, NO coffee cups, NO cozy casual sitting-and-talking scene — this is a staged confrontation, not a friendly chat.' : ''}`
 
 /**
  * Susun prompt video Dracin dari data scene yang sudah tervalidasi.
@@ -275,14 +339,24 @@ export function susunPromptVideoDracinBaru(
       (scene.narasi || []).map((n) => `${formatDetik(n.start)}–${formatDetik(n.end)} s: narrator says: "${n.text}"`).join('\n')
     : `NARRATOR VOICEOVER: none in this scene.`
   const deskripsiLokasi = lokasi ? lokasi.descriptionEn : ''
+  const namaLokasi = lokasi?.nama || 'the locked location'
+  // Kafe hanya boleh bila rencana memang di kafe/warung kopi; selain itu
+  // dilarang eksplisit — live 2026-12-24 ballroom hotel berubah jadi
+  // pasangan ngobrol santai di kafe tiap scene.
+  const rencanaDiKafe = /cafe|coffee shop|warung kopi|kedai kopi|kafe/i.test(`${namaLokasi} ${deskripsiLokasi}`)
+  const aksiFisik = scene.aksi || 'characters act, react and move with purpose'
+  const emosiScene = scene.emosi || 'intense'
   return [
+    // Kalimat pertama = PANGGUNG: lokasi + aksi fisik + emosi, kunci
+    // lokasi diulang — model membaca awal prompt paling kuat.
+    `SCENE STAGE (first frame, non-negotiable): inside ${namaLokasi} — ${deskripsiLokasi} ${namaCast.join(' and ') || 'The cast'} are ALL on screen together in ${namaLokasi} from the very first frame, mid-action: ${aksiFisik}. Raw emotion on every face: ${emosiScene}. This is a staged short-drama confrontation in ${namaLokasi}, NOT a calm conversation${rencanaDiKafe ? '' : ' and NOT a cafe or coffee-shop chat'}. Within the first 3 seconds the planned physical action is already visible and the camera pushes into expressive close-up reaction faces. Nobody sits smiling and chatting; every character is standing, moving, reacting or confronting as planned.`,
     `HARD RULES: ONE continuous ${durasi}-second shot, aspect ratio ${rasio}. NO text or subtitles on screen — absolutely NO burned-in text, timecode, timestamp, name labels, lower thirds, HUD, fps counter, camera overlay or watermark in any frame. NO repeated or looping action. The location never changes. Only the current speaker's lips move; during narrator voiceover all mouths stay closed.`,
     `CONTINUITY LOCK (same in EVERY scene of this episode): each character keeps the EXACT same face, hairstyle, hair color, body and outfit as their character-sheet reference image — no costume change, no hairstyle change, no face change between scenes, unless the story plan explicitly says the character changes clothes and the action shows it. The location stays exactly the locked location of this scene; do not move to a different place, room or background without a story reason written in the action timeline.`,
     `SPOKEN LANGUAGE LOCK: every spoken word — dialogue AND narrator voiceover — must be Bahasa Indonesia with a natural Indonesian accent. All characters are Indonesian people in Indonesia.`,
     `STYLE: photorealistic live-action Indonesian vertical short drama (drama pendek Indonesia ala TikTok/Reels), big readable emotions, expressive close-ups, cinematic natural lighting, stable camera, 24 fps. SHORT-DRAMA PACING: crisis hook in the first 3 seconds, one plot turn in this scene, end on a held cliffhanger reaction. Scene emotion: ${scene.emosi || 'intense'}. Visible physical action (not just talking): ${scene.aksi || 'characters act, react and move with purpose'}. Plot turn: ${scene.turn || scene.purpose}.`,
     `REFERENCE IMAGES (upload in this order):\n${refs}\nThe reference images are uploaded in the order listed above, one character sheet per cast member. Keep each character's face, hairstyle, body and outfit identical to THEIR OWN reference image in every frame and every scene — never swap faces, outfits or hairstyles between characters. All characters are Indonesian.`,
-    `LOCATION (locked, identical in every scene at this location; do not change its layout, objects, colors or lighting): ${deskripsiLokasi}`,
-    `ON SCREEN: only ${namaCast.join(' and ') || 'the cast'}. No other people anywhere in frame.`,
+    `LOCATION (locked, identical in every scene at this location; do not change its layout, objects, colors or lighting): ${namaLokasi} — ${deskripsiLokasi} Keep ${namaLokasi} unmistakably visible in the background of every shot; never replace it with a cafe, living room or generic interior.`,
+    `ON SCREEN: only ${namaCast.join(' and ') || 'the cast'} — and ALL of them must appear in this scene from the first 3 seconds; no cast member may be missing, hidden or replaced. No other people anywhere in frame.`,
     `SHOT: ${ganti(scene.shotEn)} Single take, no cuts, no transitions, no fade in or fade out.`,
     `STAGING: ${ganti(scene.blockingEn)}`,
     `ACTION TIMELINE (exactly ${durasi} seconds; starts mid-action, ends on a held pose, no idle time left over):\n` +
@@ -290,7 +364,7 @@ export function susunPromptVideoDracinBaru(
     dialog,
     narasi,
     `AUDIO: spoken dialogue and narrator voiceover above, soft natural sounds, PLUS a soft dramatic Indonesian short-drama background score (gentle tense piano and strings, emotional swell at the turn) kept well below the voices. No singing, no lyrics.`,
-    NEGATIVE_PROMPT_DRACIN('modern Indonesia'),
+    NEGATIVE_PROMPT_DRACIN('modern Indonesia', !rencanaDiKafe),
   ].join('\n\n')
 }
 

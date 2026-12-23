@@ -21,6 +21,9 @@ import {
   promptRencanaDracin,
   promptSceneDracin,
   pesanErrorSheetDracin,
+  parseSheetTersimpanDracin,
+  mediaSheetPerSceneDracin,
+  pesanTokenKedaluwarsaDracin,
   DRACIN_MODEL_SHEET,
   type DracinTokoh,
   type DracinLokasi,
@@ -690,7 +693,7 @@ test('revisi Episode 1: referensi sheet terpasang jelas + bisa dilepas', () => {
   const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
   assert.ok(page.includes('terpasang — ketuk untuk melepas'), 'status referensi terpasang harus eksplisit')
   assert.ok(page.includes('aria-pressed={terpasang}'), 'tombol referensi harus toggle terakses')
-  assert.ok(page.includes('dracinReferensiNonaktif.includes(tokohId)'), 'batch harus menghormati referensi yang dilepas')
+  assert.ok(page.includes('mediaSheetPerSceneDracin('), 'batch harus memakai helper payload sheet (menghormati referensi yang dilepas)')
   assert.ok(page.includes('otomatis terpasang sebagai foto referensi'), 'member harus tahu sheet otomatis terpasang')
 })
 
@@ -713,4 +716,82 @@ test('kontinuitas: worker mengirim SEMUA sheet cast ke payload i2v', () => {
   assert.ok(worker.includes("mode: adaMediaKarakter ? 'i2v' : 't2v'"), 'mode i2v bila ada referensi')
   assert.ok(!worker.includes('All characters are Han Chinese'), 'fallback lama Han Chinese harus hilang')
   assert.ok(worker.includes('CONTINUITY LOCK'), 'fallback worker harus mengunci kontinuitas Indonesia')
+})
+
+test('revisi2: sheet tersimpan persisten diparse aman (reload pulih)', () => {
+  const pulih = parseSheetTersimpanDracin(JSON.stringify({
+    images: { c1: 'https://cdn.example/rina.png', c2: 'https://cdn.example/bima.png', c9: 'https://cdn.example/x.png', c3: 'javascript:alert(1)' },
+    nonaktif: ['c2', 'c3', 'ngawur'],
+  }))
+  assert.deepEqual(pulih.images, { c1: 'https://cdn.example/rina.png', c2: 'https://cdn.example/bima.png' })
+  assert.deepEqual(pulih.nonaktif, ['c2'], 'nonaktif hanya tokoh yang sheet-nya ada')
+  assert.deepEqual(parseSheetTersimpanDracin('rusak{'), { images: {}, nonaktif: [] })
+  assert.deepEqual(parseSheetTersimpanDracin(null), { images: {}, nonaktif: [] })
+})
+
+test('revisi2: payload media = SEMUA sheet cast per scene, kurang terdeteksi', () => {
+  const { mediaByScene, kurang } = mediaSheetPerSceneDracin(
+    [{ cast: ['c1', 'c2', 'c3'] }, { cast: ['c1', 'c3'] }],
+    TOKOH,
+    { c1: { url: 'https://cdn.example/sari.png', loading: false }, c2: { url: 'https://cdn.example/rizky.png', loading: false } },
+    [],
+  )
+  assert.deepEqual(mediaByScene[0], { c1: 'https://cdn.example/sari.png', c2: 'https://cdn.example/rizky.png' })
+  assert.deepEqual(mediaByScene[1], { c1: 'https://cdn.example/sari.png' })
+  assert.deepEqual(kurang, ['Nadia'], 'tokoh cast tanpa sheet harus terdeteksi untuk peringatan')
+  const dilepas = mediaSheetPerSceneDracin([{ cast: ['c1'] }], TOKOH, { c1: 'https://cdn.example/sari.png' }, ['c1'])
+  assert.deepEqual(dilepas.mediaByScene, [{}], 'referensi dilepas manual tidak dikirim')
+  assert.deepEqual(dilepas.kurang, ['Sari'])
+  const manual = mediaSheetPerSceneDracin([{ cast: ['c1'] }], TOKOH, {}, [], { c1: 'https://cdn.example/foto.jpg' })
+  assert.deepEqual(manual.mediaByScene, [{ c1: 'https://cdn.example/foto.jpg' }], 'foto manual tokoh menimpa sheet')
+  assert.deepEqual(manual.kurang, [])
+})
+
+test('revisi2: prompt membuka dengan panggung lokasi+aksi+emosi, anti-kafe', () => {
+  const ballroom: DracinLokasi = {
+    id: 'L9', nama: 'Ballroom Hotel Mewah',
+    descriptionEn: 'A grand luxury hotel ballroom in Jakarta with crystal chandeliers, round reception tables, a raised stage with a microphone stand and gold curtains.',
+  }
+  const sceneBallroom: DracinScene = {
+    ...SCENE, locationId: 'L9', cast: ['c1', 'c2', 'c3'],
+    emosi: 'malu dan marah meledak', aksi: 'Bu Ratna menyiram air ke Sari dan mengusirnya dari panggung',
+  }
+  const prompt = susunPromptVideoDracinBaru(sceneBallroom, ballroom, TOKOH, '9:16')
+  const barisPertama = prompt.split('\n\n')[0]
+  assert.ok(barisPertama.startsWith('SCENE STAGE'), 'kalimat pertama harus panggung, bukan aturan teknis')
+  assert.ok(barisPertama.includes('Ballroom Hotel Mewah'), 'lokasi di kalimat pertama')
+  assert.ok(barisPertama.includes('menyiram air'), 'aksi fisik di kalimat pertama')
+  assert.ok(barisPertama.includes('malu dan marah meledak'), 'emosi di kalimat pertama')
+  assert.ok(prompt.includes('ALL of them must appear'), 'semua cast wajib tampil')
+  assert.ok(prompt.includes('first 3 seconds'), 'aksi terlihat di 3 detik pertama')
+  assert.ok(prompt.includes('close-up reaction'), 'close-up reaksi emosi dituntut')
+  assert.ok(prompt.includes('NO cafe, NO coffee shop, NO warung kopi'), 'anti-kafe di negative prompt')
+  assert.ok(prompt.includes('calm cafe conversation'), 'larangan ngobrol kafe tenang')
+  assert.ok(prompt.includes('coffee cups'), 'larangan cangkir kopi bila tidak direncanakan')
+  assert.ok((prompt.match(/Ballroom Hotel Mewah/g) || []).length >= 3, 'kunci lokasi diulang')
+  // Rencana memang di kafe: anti-kafe tidak boleh muncul.
+  const promptKafe = susunPromptVideoDracinBaru(SCENE, LOKASI, TOKOH, '9:16')
+  assert.ok(!promptKafe.includes('NO cafe, NO coffee shop'), 'rencana kafe tidak dilarang kafe')
+})
+
+test('revisi2: token kedaluwarsa diterjemahkan + batch tersambung lagi', () => {
+  const pesan = pesanTokenKedaluwarsaDracin(new Error('Invalid or expired token'))
+  assert.ok(pesan && pesan.includes('Sesi login kedaluwarsa'), 'pesan token harus Indonesia')
+  assert.ok(pesan!.includes('Login ulang'), 'arahan login ulang')
+  assert.ok(pesan!.includes('tidak ditagih ulang'), 'scene selesai tidak ditagih ulang')
+  assert.equal(pesanTokenKedaluwarsaDracin(new Error('jaringan putus')), null)
+  const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
+  assert.ok(page.includes("localStorage.getItem('arkx-dracin.batchId')"), 'id batch persisten dibaca untuk pemulihan')
+  assert.ok(page.includes('pantauBatchServerDracin(batchId)'), 'panel batch disambung lagi')
+  assert.ok(page.includes('}, [authToken]);'), 'pemulihan jalan lagi setelah login ulang (token berubah)')
+  assert.ok(page.includes('pesanTokenKedaluwarsaDracin(e)'), 'error polling token diterjemahkan')
+})
+
+test('revisi2: persistensi sheet + peringatan sebelum generate di halaman', () => {
+  const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
+  assert.ok(page.includes('arkxHealthDracinSheets'), 'sheet disimpan persisten')
+  assert.ok(page.includes('parseSheetTersimpanDracin(localStorage.getItem(KUNCI_SHEET_DRACIN))'), 'sheet dipulihkan setelah reload')
+  assert.ok(page.includes('simpanSheetDracin(berikut, dracinReferensiNonaktif)'), 'sheet baru langsung disimpan')
+  assert.ok(page.includes('Character sheet belum terpasang untuk'), 'peringatan sheet kurang sebelum generate')
+  assert.ok(page.includes('sheetKurangDracin'), 'daftar tokoh kurang dihitung dari helper payload yang sama')
 })

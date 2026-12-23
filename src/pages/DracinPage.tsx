@@ -44,6 +44,9 @@ import {
   promptSceneDracin,
   promptSheetKarakterDracin,
   pesanErrorSheetDracin,
+  parseSheetTersimpanDracin,
+  mediaSheetPerSceneDracin,
+  pesanTokenKedaluwarsaDracin,
   DRACIN_MODEL_SHEET,
   type DracinCerita,
   type DracinTokoh,
@@ -64,6 +67,17 @@ import { useAuthStore } from '@/stores/authStore';
 import { Sparkles, Loader2, Check, X, ArrowRight, Video, AlertCircle, Image as ImageIcon, List, Upload, KeyRound, Lock } from 'lucide-react';
 
 interface DracinBatchScene { scene: number; role: string; status: 'idle' | 'running' | 'done' | 'error'; url?: string; jobId?: string; error?: string }
+
+// Sheet cast + status referensi persisten antar reload — tanpa ini
+// generate ulang berjalan tanpa referensi (visual datar, cast berubah).
+const KUNCI_SHEET_DRACIN = 'arkxHealthDracinSheets';
+const simpanSheetDracin = (images: Record<string, { url: string; loading: boolean }>, nonaktif: string[]) => {
+  try {
+    const urls: Record<string, string> = {};
+    for (const [id, img] of Object.entries(images)) if (img?.url && !img.loading) urls[id] = img.url;
+    localStorage.setItem(KUNCI_SHEET_DRACIN, JSON.stringify({ images: urls, nonaktif }));
+  } catch { /* penyimpanan lokal opsional */ }
+};
 
 export default function DracinPage() {
   const authToken = useAuthStore((state) => state.token);
@@ -143,6 +157,19 @@ export default function DracinPage() {
       if (tersimpan?.cerita && Array.isArray(tersimpan?.tokoh) && tersimpan.tokoh.length) {
         setDracinCerita(tersimpan.cerita);
         setDracinTokoh(tersimpan.tokoh);
+        // Sheet + status referensi terpasang dipulihkan: thumbnail tampil
+        // lagi di Langkah 5 dan generate memakai sheet cast yang sama.
+        const sheetPulih = parseSheetTersimpanDracin(localStorage.getItem(KUNCI_SHEET_DRACIN));
+        if (Object.keys(sheetPulih.images).length) {
+          setDracinSheetImages(Object.fromEntries(
+            Object.entries(sheetPulih.images).map(([id, url]) => [id, { url, loading: false }]),
+          ));
+          setDracinReferensiNonaktif(sheetPulih.nonaktif);
+          setDracinSheets((tersimpan.tokoh as DracinTokoh[]).map((t) => ({
+            tokoh: t,
+            prompt: promptSheetKarakterDracin(t, tersimpan.cerita),
+          })));
+        }
         if (Array.isArray(tersimpan?.lokasi)) setDracinLokasi(tersimpan.lokasi);
         if (Number.isFinite(Number(tersimpan?.episode))) setDracinEpisode(Math.max(1, Number(tersimpan.episode)));
         // Prompt yang sudah jadi ikut dipulihkan supaya tidak perlu menulis
@@ -482,6 +509,9 @@ export default function DracinPage() {
     setDracinRencana(null);
     setDracinScenes([]);
     setDracinSheets([]);
+    setDracinSheetImages({});
+    setDracinReferensiNonaktif([]);
+    try { localStorage.removeItem(KUNCI_SHEET_DRACIN); } catch { /* opsional */ }
     setDracinEpisode(1);
     setOmniScenes([]);
     setOmniBatch([]);
@@ -721,7 +751,11 @@ export default function DracinPage() {
       } catch { /* pakai URL upstream bila penyimpanan gagal */ }
       persistResultToR2(`dracin-sheet-${tokoh.id}`, finalUrl);
       clearInterval(detakSheet);
-      setDracinSheetImages((prev) => ({ ...prev, [tokoh.id]: { url: finalUrl, loading: false } }));
+      setDracinSheetImages((prev) => {
+        const berikut = { ...prev, [tokoh.id]: { url: finalUrl, loading: false } };
+        simpanSheetDracin(berikut, dracinReferensiNonaktif);
+        return berikut;
+      });
     } catch (e: any) {
       // Refund dulu, baru member boleh "Coba lagi" manual. Tanpa retry
       // otomatis: charge sheet tanpa batch_id idempoten, mengulang otomatis
@@ -1069,6 +1103,7 @@ export default function DracinPage() {
         const selesai = (batch.scenes || []).filter((x: any) => x.status === 'done').length;
         const aktif = (batch.scenes || []).filter((x: any) => x.status === 'generating').length;
         if (batch.status === 'queued' || batch.status === 'running' || batch.status === 'stopping') {
+          setLoadingOmniBatch(true);
           setOmniBatchStatus(batch.status === 'stopping'
             ? 'Menghentikan batch di server…'
             : `Berjalan di server: ${selesai}/${batch.scenes.length} scene selesai${aktif ? ` · ${aktif} sedang dibuat` : ''}. Tab boleh ditutup.`);
@@ -1088,7 +1123,12 @@ export default function DracinPage() {
           setOmniBatchStatus(`${selesai}/${batch.scenes.length} scene berhasil.`);
         }
       } catch (e: any) {
-        setOmniBatchStatus(`Memantau server… (${e?.message || 'jaringan'})`);
+        // Token kedaluwarsa: batch server TIDAK hilang — status Indonesia
+        // + arahan login ulang; polling lanjut dan tersambung lagi begitu
+        // token baru masuk (effect pemulihan di bawah). Scene selesai
+        // tidak ditagih ulang.
+        const pesanToken = pesanTokenKedaluwarsaDracin(e);
+        setOmniBatchStatus(pesanToken || `Memantau server… (${e?.message || 'jaringan'})`);
       }
     };
     void tick();
@@ -1130,22 +1170,17 @@ export default function DracinPage() {
         const pemilik = omniKarakterFotoUntuk || dracinTokoh[0]?.id || '';
         if (pemilik) fotoPerTokoh[pemilik] = up.url;
       }
-      for (const [tokohId, img] of Object.entries(dracinSheetImages)) {
-        if (img?.url && !img.loading && !dracinReferensiNonaktif.includes(tokohId)) {
-          fotoPerTokoh[tokohId] = fotoPerTokoh[tokohId] || img.url;
-        }
-      }
-      const mediaByScene = omniScenes.map((_, i) => {
-        const cast = dracinScenes[i]?.cast ?? [];
-        const perTokoh: Record<string, string> = {};
-        for (const tokohId of cast) {
-          if (fotoPerTokoh[tokohId]) perTokoh[tokohId] = fotoPerTokoh[tokohId];
-        }
-        if (!Object.keys(perTokoh).length && omniKarakterFotoUntuk && fotoPerTokoh[omniKarakterFotoUntuk]) {
-          perTokoh[omniKarakterFotoUntuk] = fotoPerTokoh[omniKarakterFotoUntuk];
-        }
-        return perTokoh;
-      });
+      // SEMUA sheet cast tiap scene dikirim (urutan cast); foto manual
+      // tokoh menimpa sheet tokohnya. Helper yang sama dipakai peringatan
+      // "sheet belum terpasang" di modal, jadi yang diperingatkan =
+      // yang benar-benar dikirim.
+      const { mediaByScene } = mediaSheetPerSceneDracin(
+        omniScenes.map((_, i) => ({ cast: dracinScenes[i]?.cast ?? [] })),
+        dracinTokoh,
+        dracinSheetImages,
+        dracinReferensiNonaktif,
+        fotoPerTokoh,
+      );
       setOmniBatchStatus('Membuat batch di server…');
       const res = await fetch('/api/dracin/batches', {
         method: 'POST',
@@ -1203,6 +1238,39 @@ export default function DracinPage() {
       setLoadingOmniBatch(false);
     }
   };
+
+  // Pemulihan batch: id batch persisten di localStorage; panel +
+  // progres disambung lagi setelah reload DAN setelah login ulang
+  // (authToken berubah → pantau ulang dengan token baru). Dulu batch
+  // hilang setelah login ulang dan generate harus diulang dari awal
+  // (risiko charge ganda).
+  useEffect(() => {
+    if (!authToken) return;
+    let batchId = dracinBatchIdRef.current;
+    if (!batchId) {
+      try {
+        const tersimpan = Number(localStorage.getItem('arkx-dracin.batchId'));
+        if (Number.isFinite(tersimpan) && tersimpan > 0) batchId = tersimpan;
+      } catch { /* opsional */ }
+    }
+    if (batchId) {
+      dracinBatchIdRef.current = batchId;
+      pantauBatchServerDracin(batchId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken]);
+
+  // Tokoh cast yang belum punya sheet/foto referensi terpasang —
+  // diperingatkan jelas sebelum generate, bukan diam-diam tanpa referensi.
+  const sheetKurangDracin = omniScenes.length
+    ? mediaSheetPerSceneDracin(
+      omniScenes.map((_, i) => ({ cast: dracinScenes[i]?.cast ?? [] })),
+      dracinTokoh,
+      dracinSheetImages,
+      dracinReferensiNonaktif,
+      omniKarakterFoto && omniKarakterFotoUntuk ? { [omniKarakterFotoUntuk]: 'foto-manual' } : {},
+    ).kurang
+    : [];
 
   return (
     <PageContent>
@@ -1530,9 +1598,13 @@ export default function DracinPage() {
                               type="button"
                               aria-pressed={terpasang}
                               onClick={() => {
-                                setDracinReferensiNonaktif((prev) => terpasang
-                                  ? [...prev, tokoh.id]
-                                  : prev.filter((x) => x !== tokoh.id));
+                                setDracinReferensiNonaktif((prev) => {
+                                  const berikut = terpasang
+                                    ? [...prev, tokoh.id]
+                                    : prev.filter((x) => x !== tokoh.id);
+                                  simpanSheetDracin(dracinSheetImages, berikut);
+                                  return berikut;
+                                });
                                 setAppError('');
                               }}
                               className={`inline-flex items-center gap-2 rounded-xl border text-xs font-bold px-4 py-2 ${terpasang ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700' : 'border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-700'}`}
@@ -1707,6 +1779,11 @@ export default function DracinPage() {
             <div className="flex items-start justify-between gap-4 mb-4"><h3 id="dracin-confirm-title" className="text-xl font-bold text-foreground">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-muted-foreground hover:bg-secondary"><X className="w-5 h-5" /></button></div>
             <p id="dracin-confirm-note" className="text-sm text-muted-foreground leading-relaxed mb-5">Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat ARKX Nxbot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya dipotong dari <strong>saldo ARKX Nxbot</strong> Anda <strong>per video</strong> (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal. Audio & lip sync berasal dari model video (Omni Flash 1.2) — tanpa TTS terpisah dan tanpa kuota Google untuk suara.</p>
             <dl className="bg-surface border border-border rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Model</dt><dd className="font-bold text-foreground text-xs">ARKX Nxbot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Output</dt><dd className="font-bold text-foreground">{omniScenes.length} video · {omniScenes.length * 15} detik (digabung jadi 1)</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Format</dt><dd className="font-bold text-foreground">{omniAspectRatio} · 720p</dd></div></dl>
+            {sheetKurangDracin.length > 0 && (
+              <p role="alert" className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2.5 leading-relaxed mb-4">
+                ⚠️ Character sheet belum terpasang untuk: {sheetKurangDracin.join(', ')}. Tanpa sheet, wajah/busana tokoh bisa berubah tiap scene dan emosi konfrontasi melemah. Buat sheet-nya dulu di Langkah 5, atau lanjut tetap tanpa referensi untuk tokoh itu.
+              </p>
+            )}
             <p className="text-xs text-muted-foreground leading-relaxed mb-6">Topik dikirim ke ARKX Nxbot memakai kunci server. Tidak ada permintaan sebelum Anda menekan tombol lanjut di bawah, dan submit tidak diulang otomatis setelah job terbentuk.</p>
             <div className="flex flex-col sm:flex-row gap-3"><button onClick={() => setOmniConfirmOpen(false)} className="px-4 py-3 border border-border rounded-xl text-muted-foreground hover:bg-surface font-bold">Batal</button><button onClick={() => void confirmDracinBatch()} className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">{`Lanjutkan · Buat ${omniScenes.length} Scene`}</button></div>
           </section>

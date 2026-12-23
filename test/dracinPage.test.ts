@@ -153,7 +153,7 @@ test('dracin audit: rasio dipetakan ulang, foto per tokoh, riwayat rencana+scene
   assert.ok(PAGE.includes('petakanSceneDracinKeOmni(dracinScenes, dracinRencana, rasio)'), 'prompt batch tidak dibangun ulang saat rasio berubah')
   assert.ok(!PAGE.includes('<select id="dracin-aspect"'), 'rasio tidak boleh memakai select native lagi')
   assert.ok(PAGE.includes('omniKarakterFotoUntuk'), 'target tokoh foto referensi tidak ditemukan')
-  assert.ok(PAGE.includes('for (const tokohId of cast)'), 'foto referensi harus hanya untuk scene yang memuat tokohnya (mediaByScene)')
+  assert.ok(PAGE.includes('mediaSheetPerSceneDracin('), 'foto referensi harus hanya untuk scene yang memuat tokohnya (mediaByScene via helper teruji)')
   assert.ok(PAGE.includes('Foto ini hanya ditempel ke scene yang menampilkan tokoh pemiliknya'), 'label pemilik foto tidak ditemukan')
   assert.ok(PAGE.includes('rencana, scenes'), 'riwayat tidak menyimpan rencana+scene')
   assert.ok(PAGE.includes('tersimpan?.rencana'), 'restore tidak memulihkan rencana tersimpan')
