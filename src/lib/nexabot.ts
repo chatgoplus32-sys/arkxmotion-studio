@@ -1909,7 +1909,9 @@ export async function pollNexabotJob(
       const mentah = String(job.error || 'Unknown error')
       const pesan = /took too long/i.test(mentah)
         ? 'render terlalu lama dan dihentikan upstream (kredit premium/saldo sudah dikembalikan otomatis) — coba lagi, atau kurangi durasi / jumlah gambar'
-        : mentah
+        : /generation failed\.?\s*your premium credit has been refunded/i.test(mentah)
+          ? 'render gagal di upstream dan kredit Premium sudah dikembalikan otomatis (bukan potongan Anda) — coba lagi; bila berulang, turunkan durasi atau jumlah gambar'
+          : mentah
       throw Object.assign(new Error(`ARKX Nxbot job gagal: ${pesan}`), { name: 'NexabotJobFailed' })
     }
   }

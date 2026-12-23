@@ -308,6 +308,18 @@ test('poll: status failed dari upstream → error job gagal', async () => {
   await assert.rejects(() => pollNexabotJob('job-1', AUTH, undefined, FAST), /prompt ditolak/)
 })
 
+test('poll: gagal render dengan kredit direfund → keterangan Indonesia yang bisa ditindak', async () => {
+  queue.push(() => jsonResponse({
+    ok: true,
+    job: { id: 'job-1', status: 'failed', mode: 'i2v', prompt: 'x', error: 'Seedance 2.5 Flash generation failed. Your Premium Credit has been refunded' },
+  }))
+
+  await assert.rejects(
+    () => pollNexabotJob('job-1', AUTH, undefined, FAST),
+    /render gagal di upstream dan kredit Premium sudah dikembalikan otomatis/,
+  )
+})
+
 // ── Submit: 429 diulang, tapi 5xx TIDAK (hindari job ganda) ────────────────
 
 test('submit: 429 lalu sukses → job dibuat sekali, retry dilaporkan', async () => {
