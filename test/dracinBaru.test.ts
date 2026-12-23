@@ -1,4 +1,4 @@
-// Seal mesin Dracin versi Indonesia + sheet + validasi scene.
+// Seal mesin Dracin versi Indonesia + sheet GPT Image + validasi scene.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
