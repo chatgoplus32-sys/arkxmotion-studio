@@ -33,7 +33,7 @@ export { userIdFromRequest }
  */
 
 /** Rute yang mengonsumsi kuota upstream. Poll job/health/credit sengaja tidak. */
-export type ConsumingRoute = 'generate' | 'submit' | 'gpt-image' | 'generators-image' | 'image' | 'voice-clone' | 'veo' | 'nexavids' | 'happywan' | 'premium-web'
+export type ConsumingRoute = 'generate' | 'submit' | 'gpt-image' | 'generators-image' | 'image' | 'voice-clone' | 'veo' | 'nexavids' | 'happywan' | 'seedance25flash' | 'premium-web'
 
 const EVIDENCE_MAX = 300
 
