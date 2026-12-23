@@ -234,6 +234,19 @@ test('tiket kedaluwarsa (lebih dari 30 menit) ditolak', async () => {
   assert.match(String(hasil.json?.error), /kedaluwarsa/i)
 })
 
+test('reservasi basi dilepas lalu dipasang ulang (bukan menolak retry)', async () => {
+  const tiket = potong(MEMBER)
+  const basi = Date.now() - 60 * 60 * 1000
+  jalankanSql(
+    `INSERT INTO nexabot_charge_ticket (usage_id, user_id, route, state, created_at, updated_at)
+     VALUES (?, ?, 'submit', 'reserved', ?, ?)`,
+    tiket, MEMBER, basi, basi,
+  )
+  const hasil = await submit({ Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiket) })
+  assert.equal(hasil.status, 200, JSON.stringify(hasil.json))
+  assert.equal(statusTiket(tiket)?.state, 'consumed', 'tiket basi dipakai ulang lalu hangus setelah job')
+})
+
 test('usage yang sudah direfund tidak bisa dipakai sebagai tiket', async () => {
   const tiket = potong(MEMBER, { status: 'refunded' })
   const hasil = await submit({ Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiket) })

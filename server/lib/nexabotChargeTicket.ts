@@ -105,10 +105,16 @@ export function reserveChargeTicket(userId: number, rawUsageId: unknown, route: 
   }
 
   if (now - tiket.updated_at > RESERVATION_TTL_MS) {
-    return {
-      ok: false,
-      reason: 'Tiket pembayaran ini tertahan percobaan sebelumnya yang tidak menghasilkan job — coba generate sekali lagi.',
-    }
+    // Reservasi basi (percobaan sebelumnya tidak menghasilkan job): LEPAS lalu
+    // pasang ulang, bukan menolak. Dulu pesannya menyuruh "coba sekali lagi"
+    // padahal percobaan berikutnya ditolak dengan alasan yang sama persis.
+    // reserveChargeForJob (jalur orchestrator) sudah berperilaku begini.
+    db.prepare("DELETE FROM nexabot_charge_ticket WHERE usage_id = ? AND state = 'reserved'").run(usageId)
+    db.prepare(
+      `INSERT INTO nexabot_charge_ticket (usage_id, user_id, route, state, created_at, updated_at)
+       VALUES (?, ?, ?, 'reserved', ?, ?)`,
+    ).run(usageId, userId, route, now, now)
+    return { ok: true, usageId }
   }
   // Percobaan ulang yang sah (mis. upstream membalas 429): perpanjang reservasi.
   db.prepare('UPDATE nexabot_charge_ticket SET updated_at = ?, route = ? WHERE usage_id = ?').run(now, route, usageId)
