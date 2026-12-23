@@ -352,6 +352,19 @@ test('nexabotVideoModelError: allowlist omni_flash/omni_lama', () => {
   assert.match(String(nexabotVideoModelError(42)), /tidak valid/)
 })
 
+test('nexabotVideoModelError mode img: model gambar Nano diterima, ngawur ditolak', () => {
+  // Sheet Dracin memakai nano_banana_pro_2_1 lewat job async mode img —
+  // live 24 Des 2026 ditolak validator karena allowlist ketinggalan model ini.
+  assert.equal(nexabotVideoModelError('nano_banana_pro_2_1', { allowImage: true }), null)
+  assert.equal(nexabotVideoModelError('nano_banana_2_lite', { allowImage: true }), null)
+  assert.equal(nexabotVideoModelError('nano_banana_2', { allowImage: true }), null)
+  // Tanpa allowImage (mode video) model gambar tetap ditolak.
+  assert.match(String(nexabotVideoModelError('nano_banana_pro_2_1')), /omni_flash atau omni_lama/)
+  // Model ngawur di mode img ditolak dengan daftar model gambar.
+  assert.match(String(nexabotVideoModelError('model_ngawur', { allowImage: true })), /Model gambar tidak valid/)
+  assert.match(String(nexabotVideoModelError('model_ngawur', { allowImage: true })), /nano_banana_pro_2_1/)
+})
+
 test('nexabotWebModelId: menerjemahkan id API → id web; default tidak dikirim', () => {
   assert.equal(nexabotWebModelId('omni_lama'), 'vertex_omni_flash')
   // Default web juga omni_flash → field model tidak boleh dikirim sama sekali.

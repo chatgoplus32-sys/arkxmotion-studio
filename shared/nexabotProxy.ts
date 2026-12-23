@@ -97,6 +97,7 @@ export const NEXABOT_VIDEO_MODELS = ['omni_flash', 'omni_lama'] as const
 /** Id model gambar yang diterima /api/v1/generate mode=img (jalur Unlimited). */
 export const NEXABOT_IMAGE_MODELS = [
   'nano_banana', 'nano_banana_lite', 'nano_banana_pro', 'nano_banana_2',
+  'nano_banana_2_lite', 'nano_banana_pro_2_1',
   'gpt_image_2', 'gpt_image_2_5_flare', 'gpt_image_2_5_sunburst',
   'mai_image_25', 'mai_image_25_pro', 'mai_image_26', 'mai_image_26_flash',
 ] as const
@@ -114,6 +115,9 @@ export function nexabotVideoModelError(model: unknown, opts?: { allowImage?: boo
   if (model === undefined || model === null || model === '') return null
   if (typeof model === 'string' && (NEXABOT_VIDEO_MODELS as readonly string[]).includes(model)) return null
   if (opts?.allowImage && typeof model === 'string' && (NEXABOT_IMAGE_MODELS as readonly string[]).includes(model)) return null
+  if (opts?.allowImage) {
+    return `Model gambar tidak valid: ${JSON.stringify(model)}. Pilih salah satu dari: ${NEXABOT_IMAGE_MODELS.join(', ')}.`
+  }
   return `Model tidak valid: ${JSON.stringify(model)}. Pilih omni_flash atau omni_lama.`
 }
 

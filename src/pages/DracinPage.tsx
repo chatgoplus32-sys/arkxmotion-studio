@@ -674,9 +674,10 @@ export default function DracinPage() {
         const potong = await chargeNexabotWallet(authToken, 'img');
         tiket = potong.usageId ?? null;
       }
-      // Jalur job ASYNC mode img (submit → poll → download), sama seperti
-      // text-to-image EditImage yang terbukti. Jalur sinkron /api/v1/image
-      // kena HTTP 524 Cloudflare (~100 detik) untuk Pro 2.1 — live
+      // Jalur job ASYNC mode img (submit → poll → download) model GPT
+      // Image 2 (DRACIN_MODEL_SHEET; arahan Citra: jangan Nano Banana),
+      // sama seperti text-to-image EditImage yang terbukti. Jalur sinkron
+      // /api/v1/image kena HTTP 524 Cloudflare (~100 detik) — live
       // 2026-12-23 sheet putus >2 menit & retry 37 detik tanpa hasil.
       const url = await runNexabotJobWithSessionFallback<string>(
         async (auth) => {

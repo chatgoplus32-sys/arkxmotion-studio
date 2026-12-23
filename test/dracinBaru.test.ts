@@ -520,11 +520,13 @@ test('sheet: halaman refund dulu, pesan diterjemahkan, tombol Coba lagi', () => 
   assert.ok(page.includes('pakai URL upstream bila penyimpanan gagal'))
 })
 
-test('sheet: model yang diterima API gambar, tanpa resolution, error JSON bersih', () => {
-  assert.equal(DRACIN_MODEL_SHEET, 'nano_banana_pro_2_1')
+test('sheet: GPT Image 2, tanpa Nano Banana, error JSON bersih', () => {
+  assert.equal(DRACIN_MODEL_SHEET, 'gpt_image_2')
   const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
   assert.ok(page.includes('model: DRACIN_MODEL_SHEET'), 'sheet harus memakai model yang diterima API')
-  assert.ok(!page.includes("model: 'nano_banana_2'"), 'nano_banana_2 ditolak API gambar (HTTP 400 live)')
+  assert.ok(!page.includes('nano_banana'), 'sheet tidak boleh Nano Banana (arahan Citra 2026-12-24)')
+  const lib = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/lib/dracinBaru.ts'), 'utf8')
+  assert.ok(!lib.includes('nano_banana'), 'tidak ada fallback Nano Banana di lib Dracin')
   const pesan = pesanErrorSheetDracin(
     new Error('ARKX Nxbot HTTP 400: {"ok":false,"error":"model harus salah satu dari: nano_banana_pro_2_1, nexavids."}'),
     { tiketTerpotong: true, refundBerhasil: true },
@@ -535,7 +537,7 @@ test('sheet: model yang diterima API gambar, tanpa resolution, error JSON bersih
 
 test('sheet: jalur job async mode img, tahap + waktu berjalan, error jujur', () => {
   const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
-  // Sinkron /api/v1/image kena 524 Cloudflare untuk Pro 2.1 (live 2026-12-23):
+  // Sinkron /api/v1/image kena 524 Cloudflare (live 2026-12-23):
   // sheet wajib job async submit -> poll -> download seperti EditImage.
   assert.ok(page.includes("submitNexabot(") && page.includes("{ mode: 'img', prompt, model: DRACIN_MODEL_SHEET, aspect: 2 }"))
   assert.ok(page.includes('pollNexabotJob(submitted.jobId'))

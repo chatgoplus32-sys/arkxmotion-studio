@@ -310,6 +310,33 @@ test('/generate: model di luar daftar juga ditolak 400 tanpa menyentuh upstream'
   assert.equal(calls.length, 0)
 })
 
+test('/submit mode img: gpt_image_2 diterima & diteruskan (sheet Dracin)', async () => {
+  const bodies: any[] = []
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = (async (_input: any, init?: any) => {
+    bodies.push(JSON.parse(String(init?.body ?? '{}')))
+    return jsonResponse({ ok: true, job_id: 'job-sheet', status: 'queued' })
+  }) as typeof fetch
+  try {
+    const res = await post('/api/public/nexabot/submit', {
+      mode: 'img', prompt: 'character sheet', model: 'gpt_image_2', aspect: 2,
+    }, { 'X-Api-Key': 'nxb_test' })
+    assert.equal(res.status, 200)
+    assert.equal(bodies[0].model, 'gpt_image_2')
+    assert.equal(bodies[0].mode, 'img')
+    assert.equal(bodies[0].aspect, 2)
+  } finally {
+    globalThis.fetch = prevFetch
+  }
+})
+
+test('/submit mode img: model ngawur ditolak 400 sebelum upstream', async () => {
+  const res = await post('/api/public/nexabot/submit', { mode: 'img', prompt: 'x', model: 'model_ngawur' }, { 'X-Api-Key': 'nxb_test' })
+  assert.equal(res.status, 400)
+  assert.match(res.body.error, /Model gambar tidak valid/)
+  assert.equal(calls.length, 0)
+})
+
 test('/generate: timeout TIDAK diulang (hindari job & kredit ganda)', async () => {
   queue.push(() => { throw timeoutError() })
 

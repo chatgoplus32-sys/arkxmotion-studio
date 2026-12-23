@@ -38,13 +38,15 @@ export const DRACIN_JEDA_MIN_ANTAR_BARIS = 0.4
 /** Toleransi kontiguitas beats, mengikuti BBU (0,11 detik). */
 export const DRACIN_TOLERANSI_BEAT = 0.11
 /**
- * Model gambar character sheet yang DITERIMA API gambar ARKX Nxbot saat ini.
- * Bukti live 2026-12-23: 'nano_banana_2' ditolak HTTP 400
- * ("model harus salah satu dari: nano_banana_pro_2_1, nexavids").
- * Pro 2.1 menerima aspect enum (termasuk 16:9) TANPA resolution —
- * jangan kirim resolution untuk model ini. Charge member tetap 'img'.
+ * Model gambar character sheet: GPT Image 2 (arahan Citra 2026-12-24
+ * "Pakai gpt img bikin gambar lancar. Jangan nano banana").
+ * Id persis dari katalog EditImage ARKX Nxbot ('GPT Image 2', 0,1 cr,
+ * upstreamModel 'gpt_image_2') dan termasuk allowlist relay mode img
+ * (NEXABOT_IMAGE_MODELS). Jalur job async submit→poll→download,
+ * aspect 2 = 16:9. Charge member tetap 'img'. TIDAK ada fallback
+ * ke model Nano Banana dalam bentuk apa pun.
  */
-export const DRACIN_MODEL_SHEET = 'nano_banana_pro_2_1'
+export const DRACIN_MODEL_SHEET = 'gpt_image_2'
 
 export interface DracinCerita {
   /** Legacy data lama; alur baru tidak memakainya. */
