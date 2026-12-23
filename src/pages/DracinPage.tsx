@@ -45,6 +45,7 @@ import {
   promptSceneDracin,
   promptSheetKarakterDracin,
   pesanErrorSheetDracin,
+  DRACIN_MODEL_SHEET,
   type DracinCerita,
   type DracinTokoh,
   type DracinLokasi,
@@ -660,7 +661,9 @@ export default function DracinPage() {
       const url = await runNexabotJobWithSessionFallback<string>(
         async (auth) => {
           const hasil = await generateNexabotImage(
-            { prompt, model: 'nano_banana_2', aspect: '16:9', resolution: '1K' },
+            // Model yang diterima API gambar saat ini (nano_banana_2 ditolak
+            // HTTP 400 live 2026-12-23). Pro 2.1: aspect saja, tanpa resolution.
+            { prompt, model: DRACIN_MODEL_SHEET, aspect: '16:9' },
             auth,
           );
           if (!hasil?.url) throw new Error('ARKX Nxbot tidak mengembalikan gambar sheet.');
@@ -816,19 +819,23 @@ export default function DracinPage() {
       });
       return { jadi, gagal, catatanBaru };
     };
-    const pertama = await tulisSekali(nomor);
-    if (!pertama.gagal.length) return pertama.jadi.sort((a, b) => a.no - b.no);
-    // Retry scene lanjutan harus mulai dari frame akhir scene sebelumnya
-    // yang berhasil di percobaan pertama, bukan dari awal batch.
-    const gagalPertama = Math.min(...pertama.gagal);
-    const retryAkhir = [...pertama.jadi]
-      .filter((s) => s.no < gagalPertama)
-      .sort((a, b) => b.no - a.no)[0]?.endStateEn || akhirSebelumnya;
-    const kedua = await tulisSekali(pertama.gagal, pertama.catatanBaru.join('\n'), retryAkhir);
-    if (kedua.gagal.length) {
-      throw new Error(`Scene ${kedua.gagal.join(', ')} masih belum valid setelah diperbaiki — tekan "Buat prompt video" lagi.`);
+    // Repair HANYA scene yang gagal, sampai 3 percobaan perbaikan, dengan
+    // umpan balik aturan spesifik yang dilanggar. Bukti live 2026-12-23:
+    // satu kali repair seluruh batch tidak cukup untuk output Gemini nyata.
+    let jadi = (await tulisSekali(nomor));
+    const terkumpul = [...jadi.jadi];
+    for (let percobaan = 0; percobaan < 3 && jadi.gagal.length; percobaan++) {
+      const gagalPertama = Math.min(...jadi.gagal);
+      const retryAkhir = [...terkumpul]
+        .filter((s) => s.no < gagalPertama)
+        .sort((a, b) => b.no - a.no)[0]?.endStateEn || akhirSebelumnya;
+      jadi = await tulisSekali(jadi.gagal, jadi.catatanBaru.join('\n'), retryAkhir);
+      terkumpul.push(...jadi.jadi);
     }
-    return [...pertama.jadi, ...kedua.jadi].sort((a, b) => a.no - b.no);
+    if (jadi.gagal.length) {
+      throw new Error(`Prompt video belum bisa dibuat — ${jadi.catatanBaru.join(' | ')}. Tekan "Buat prompt video" lagi, atau ubah sedikit judul/tokohnya.`);
+    }
+    return terkumpul.sort((a, b) => a.no - b.no);
   };
 
   const buatSceneDracin = async () => {

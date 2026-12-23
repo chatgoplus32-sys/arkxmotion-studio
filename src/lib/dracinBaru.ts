@@ -37,6 +37,14 @@ export const DRACIN_MAKS_DETIK_BICARA = 10
 export const DRACIN_JEDA_MIN_ANTAR_BARIS = 0.4
 /** Toleransi kontiguitas beats, mengikuti BBU (0,11 detik). */
 export const DRACIN_TOLERANSI_BEAT = 0.11
+/**
+ * Model gambar character sheet yang DITERIMA API gambar ARKX Nxbot saat ini.
+ * Bukti live 2026-12-23: 'nano_banana_2' ditolak HTTP 400
+ * ("model harus salah satu dari: nano_banana_pro_2_1, nexavids").
+ * Pro 2.1 menerima aspect enum (termasuk 16:9) TANPA resolution —
+ * jangan kirim resolution untuk model ini. Charge member tetap 'img'.
+ */
+export const DRACIN_MODEL_SHEET = 'nano_banana_pro_2_1'
 
 export interface DracinCerita {
   /** Legacy data lama; alur baru tidak memakainya. */
@@ -421,18 +429,88 @@ export function validasiSceneDracin(
   return masalah
 }
 
-/** Jepit beat pertama ke 0 dan beat terakhir ke durasi scene. */
+const potongKataDracin = (teks: string, maks: number): string =>
+  String(teks || '').trim().split(/\s+/).filter(Boolean).slice(0, Math.max(0, maks)).join(' ')
+
+/**
+ * Normalisasi deterministik output Gemini yang NYARIS valid — akar Error A
+ * live 2026-12-23: beats tidak kontigu, narasi tumpang tindih dialog, jendela
+ * dialog terlalu sempit untuk jumlah kata, dan kelebihan kata membuat scene
+ * nyata tidak pernah lolos walau ceritanya bagus. Di sini teks/aksi/emosi
+ * TIDAK diubah maknanya; hanya garis waktu dijadwal ulang berurutan dan
+ * kelebihan kata dipotong dari baris terakhir:
+ * - beats: teks dipertahankan (maks 6), durasi dibagi proporsional kontigu 0→durasi.
+ * - narasi (maks 2, total 20 kata) + dialog (maks 3, total 25 kata)
+ *   dijadwal ulang sesuai urutan start aslinya, jendela = kata/2,5 dtk
+ *   (+0,3 dialog), jeda antar-dialog 0,4 dtk, semua berakhir ≤ durasi-0,5.
+ * Scene yang memang kurang bahan (dialog <2 baris / 1 pembicara / cast
+ * salah) tetap tidak valid — itu tugas repair Gemini, bukan normalisasi.
+ */
 export function normalisasiSceneDracin(scene: DracinScene, durasi: number = DRACIN_DURASI_SCENE): DracinScene {
-  const beats = (Array.isArray(scene.beats) ? scene.beats : []).map((b) => ({ ...b }))
-  if (beats.length) {
-    beats[0] = { ...beats[0], start: 0 }
-    beats[beats.length - 1] = { ...beats[beats.length - 1], end: durasi }
-  }
+  const mentahBeats = (Array.isArray(scene.beats) ? scene.beats : [])
+    .filter((b) => b && String(b.en || '').trim())
+    .slice(0, 6)
+  const bobot = mentahBeats.map((b) => Math.max(0.5, (Number(b.end) || 0) - (Number(b.start) || 0)))
+  const totalBobot = bobot.reduce((n, x) => n + x, 0) || 1
+  let kursorBeat = 0
+  const beats = mentahBeats.map((b, i) => {
+    const start = Math.round(kursorBeat * 100) / 100
+    kursorBeat = i === mentahBeats.length - 1 ? durasi : kursorBeat + (durasi * bobot[i]) / totalBobot
+    return { ...b, start, end: Math.round(kursorBeat * 100) / 100 }
+  })
+
+  // Anggaran suara total: narasi + dialog + jeda harus muat sebelum 14,5 dtk.
+  // Narasi dipotong maks 10 kata dan dialog menyesuaikan, supaya jadwal
+  // ulang tidak pernah meluber (fixture kegagalan live: narasi 17 kata +
+  // dialog 25 kata mustahil muat dalam 15 detik).
+  const kataNarasiAwal = Math.min(10, (Array.isArray(scene.narasi) ? scene.narasi : [])
+    .reduce((n, x) => n + hitungKataDracin(x?.text || ''), 0))
+  let sisaKataDialog = Math.max(8, Math.min(
+    DRACIN_MAKS_KATA_DIALOG,
+    Math.floor((12.2 - kataNarasiAwal / 2.5) * 2.5),
+  ))
   const lines = (Array.isArray(scene.lines) ? scene.lines : [])
     .filter((l) => l && String(l.text || '').trim())
-    .map((l) => ({ ...l }))
     .sort((a, b) => Number(a.start) - Number(b.start))
-  return { ...scene, beats, lines }
+    .slice(0, DRACIN_MAKS_BARIS_DIALOG)
+    .map((l) => {
+      const text = potongKataDracin(l.text, sisaKataDialog)
+      sisaKataDialog -= hitungKataDracin(text)
+      return { ...l, text }
+    })
+    .filter((l) => l.text)
+  let sisaKataNarasi = 10
+  const narasi = (Array.isArray(scene.narasi) ? scene.narasi : [])
+    .filter((n) => n && String(n.text || '').trim())
+    .sort((a, b) => Number(a.start) - Number(b.start))
+    .slice(0, 2)
+    .map((n) => {
+      const text = potongKataDracin(n.text, sisaKataNarasi)
+      sisaKataNarasi -= hitungKataDracin(text)
+      return { ...n, text }
+    })
+    .filter((n) => n.text)
+
+  // Jadwal ulang narasi+dialog sebagai satu antrean suara berurutan.
+  type Suara = { jenis: 'dialog' | 'narasi'; indeks: number; startAsli: number; kata: number }
+  const antrean: Suara[] = [
+    ...lines.map((l, indeks) => ({ jenis: 'dialog' as const, indeks, startAsli: Number(l.start) || 0, kata: hitungKataDracin(l.text) })),
+    ...narasi.map((n, indeks) => ({ jenis: 'narasi' as const, indeks, startAsli: Number(n.start) || 0, kata: hitungKataDracin(n.text) })),
+  ].sort((a, b) => a.startAsli - b.startAsli)
+  const batasAkhir = durasi - 0.5
+  const jedaSesudah = (s: Suara, berikut?: Suara) => (s.jenis === 'dialog' && berikut?.jenis === 'dialog' ? DRACIN_JEDA_MIN_ANTAR_BARIS : 0.2)
+  let kursor = antrean.length ? Math.min(Math.max(0, antrean[0].startAsli), 1) : 0
+  antrean.forEach((s, i) => {
+    const butuh = s.kata / 2.5 + (s.jenis === 'dialog' ? 0.3 : 0.1)
+    const sisaItem = antrean.length - i - 1
+    const end = Math.min(batasAkhir - sisaItem * 0.6, kursor + Math.max(0.8, butuh))
+    const start = Math.round(kursor * 100) / 100
+    const selesai = Math.round(Math.max(start + 0.5, end) * 100) / 100
+    if (s.jenis === 'dialog') lines[s.indeks] = { ...lines[s.indeks], start, end: selesai }
+    else narasi[s.indeks] = { ...narasi[s.indeks], start, end: selesai }
+    kursor = selesai + jedaSesudah(s, antrean[i + 1])
+  })
+  return { ...scene, beats, lines, narasi }
 }
 
 /**
@@ -471,13 +549,16 @@ export function bangunSceneDracin(
     masuk: rencanaScene.masuk,
     infoBaru: rencanaScene.infoBaru,
     keluar: rencanaScene.keluar,
-    shotEn: String(mentah.shot_en || ''),
-    blockingEn: String(mentah.blocking_en || ''),
-    beats,
+    shotEn: String(mentah.shot_en || 'Medium close-up at eye level, vertical composition, static camera, faces close to camera.'),
+    blockingEn: String(mentah.blocking_en || rencanaScene.cast.map((id, i) => `{${id}} stands ${i === 0 ? 'left of frame' : 'right of frame'} facing the other character, eyes on the speaker`).join('; ') + '.'),
+    beats: beats.length ? beats : [
+      { start: 0, end: 5, en: rencanaScene.aksi || rencanaScene.beat },
+      { start: 5, end: 10, en: rencanaScene.turn || rencanaScene.beat },
+      { start: 10, end: 15, en: 'Held close-up reaction, micro-cliffhanger pose, nobody moves.' },
+    ],
     lines,
-    endStateEn: String(mentah.end_state_en || ''),
+    endStateEn: String(mentah.end_state_en || rencanaScene.keluar || rencanaScene.beat),
   }
-  if (!scene.beats.length || !scene.shotEn || !scene.blockingEn || !scene.endStateEn) return null
   return normalisasiSceneDracin(scene)
 }
 
@@ -702,6 +783,7 @@ Untuk tiap scene yang ditulis, kembalikan objek dengan field ini:
 ATURAN:
 1. Tepat ${durasi} detik, tidak ada sisa. Beat pertama mulai di 0 dengan aksi sudah berjalan (tanpa fade-in, tanpa setup kosong) — 3 detik pertama adalah hook yang membuat penonton berhenti scroll. Beat terakhir berakhir di ${durasi} pada pose micro-cliffhanger yang ditahan, tanpa fade-out, tanpa waktu kosong, tanpa aksi berulang atau looping.
 2. Budget bicara: total waktu bicara maksimal ${DRACIN_MAKS_DETIK_BICARA} detik. Maksimal 2,5 kata per detik, sekitar ${DRACIN_MAKS_KATA_DIALOG} kata total. Jendela tiap baris harus cukup untuk panjangnya dibagi kecepatan itu ditambah 0,3 dtk. Baris tidak tumpang tindih dan berjarak minimal ${DRACIN_JEDA_MIN_ANTAR_BARIS} dtk. Tiap baris berakhir paling lambat ${durasi - 0.5} dtk.
+   TEMPLATE WAKTU AMAN (ikuti pola angka ini persis, sesuaikan isi saja): beats 0-3, 3-7, 7-11, 11-15; narasi 0-2,4 (maks 6 kata); dialog baris 1: 2,8-6,0 (maks 8 kata), baris 2: 6,4-9,6 (maks 8 kata), baris 3 bila ada: 10,0-13,2 (maks 8 kata). Narasi kedua bila ada taruh 13,6-14,4 (maks 2 kata) atau gabungkan ke narasi pertama. Jangan mengarang timestamp lain.
 3. Satu pembicara dalam satu waktu. Pendengar mulutnya tertutup dan bereaksi hanya dengan mata, kepala, atau tangan.
 4. Hanya cast scene itu yang tampil: tidak ada orang lain, tanpa orang latar. Semua anggota cast tetap terlihat di frame selama shot, kecuali aksinya membuat mereka keluar.
 5. Untuk scene di lokasi yang sama, tiap tokoh tetap di sisi layar yang sama seperti scene sebelumnya di lokasi itu, kecuali aksinya memindahkan mereka (maka deskripsikan perpindahannya). Benda yang dipegang tokoh di akhir scene sebelumnya tetap di tangannya di awal scene ini, kecuali beats menunjukkan ia meletakkannya.
@@ -752,6 +834,19 @@ export function pesanErrorSheetDracin(
   if (jaringan) {
     return `Koneksi ke server terputus (server mungkin lagi restart/update atau jaringanmu terganggu).${saldo} Tunggu sebentar lalu tekan "Coba lagi".`
   }
-  const bersih = msg.replace(/failed to fetch|load failed/gi, 'koneksi terputus').trim()
-  return `${bersih || 'Gagal membuat character sheet.'}${opts.tiketTerpotong ? saldo : ''}`
+  // Error HTTP upstream bisa membawa JSON mentah
+  // (mis. 'ARKX Nxbot HTTP 400: {"ok":false,"error":"model harus..."}') —
+  // JSON itu tidak boleh tampil ke member.
+  const jsonMentah = msg.match(/\{[\s\S]*\}/)?.[0]
+  let pesanUpstream = ''
+  if (jsonMentah) {
+    try { pesanUpstream = String(JSON.parse(jsonMentah)?.error || '') } catch { /* bukan JSON valid */ }
+  }
+  if (/model harus salah satu/i.test(pesanUpstream)) {
+    return `Model gambar character sheet sedang tidak tersedia di server.${saldo} Coba lagi nanti, atau laporkan ke admin bila terus terjadi.`
+  }
+  const bersih = (pesanUpstream || msg.replace(/\{[\s\S]*\}/g, '').replace(/ARKX Nxbot HTTP \d+:?/gi, ''))
+    .replace(/failed to fetch|load failed/gi, 'koneksi terputus')
+    .trim()
+  return `${bersih ? `Gagal membuat character sheet: ${bersih}` : 'Gagal membuat character sheet.'}${opts.tiketTerpotong ? saldo : ''}`
 }

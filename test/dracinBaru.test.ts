@@ -20,6 +20,7 @@ import {
   promptRencanaDracin,
   promptSceneDracin,
   pesanErrorSheetDracin,
+  DRACIN_MODEL_SHEET,
   type DracinTokoh,
   type DracinLokasi,
   type DracinScene,
@@ -269,7 +270,7 @@ test('validasi rencana: nomor scene duplikat dan id lokasi duplikat ditolak', ()
   assert.ok(m3.some((m) => /cast tidak boleh duplikat/.test(m)), `cast duplikat harus ditolak, dapat: ${m3.join('; ')}`)
 })
 
-test('bangun scene dari jawaban Gemini: data lengkap jadi scene, data kosong null', () => {
+test('bangun scene dari jawaban Gemini: data lengkap jadi scene, data kosong tetap tidak valid', () => {
   const jadi = bangunSceneDracin(
     {
       no: 1,
@@ -290,7 +291,10 @@ test('bangun scene dari jawaban Gemini: data lengkap jadi scene, data kosong nul
   assert.equal(jadi?.locationId, 'L1')
   assert.deepEqual(jadi?.cast, ['c1', 'c2'])
   assert.equal(bangunSceneDracin(null, RENCANA.scenes[0]), null)
-  assert.equal(bangunSceneDracin({ no: 1 }, RENCANA.scenes[0]), null)
+  // Scene kosong kini dilengkapi dari rencana (shot/beats/end_state) tapi
+  // tetap TIDAK valid tanpa dialog+narasi — repair Gemini yang mengisinya.
+  const kosong = bangunSceneDracin({ no: 1 }, RENCANA.scenes[0])
+  assert.ok(kosong && validasiSceneDracin(kosong).length > 0)
 })
 
 test('normalisasi cast: nama tokoh dari Gemini dipetakan ke id', () => {
@@ -513,4 +517,53 @@ test('sheet: halaman refund dulu, pesan diterjemahkan, tombol Coba lagi', () => 
   assert.ok(page.includes('Membuat sheet ${tokoh.nama}'))
   // Fetch hasil gambar gagal tidak menggagalkan sheet (fallback URL upstream).
   assert.ok(page.includes('pakai URL upstream bila penyimpanan gagal'))
+})
+
+test('sheet: model yang diterima API gambar, tanpa resolution, error JSON bersih', () => {
+  assert.equal(DRACIN_MODEL_SHEET, 'nano_banana_pro_2_1')
+  const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
+  assert.ok(page.includes('model: DRACIN_MODEL_SHEET'), 'sheet harus memakai model yang diterima API')
+  assert.ok(!page.includes("model: 'nano_banana_2'"), 'nano_banana_2 ditolak API gambar (HTTP 400 live)')
+  const pesan = pesanErrorSheetDracin(
+    new Error('ARKX Nxbot HTTP 400: {"ok":false,"error":"model harus salah satu dari: nano_banana_pro_2_1, nexavids."}'),
+    { tiketTerpotong: true, refundBerhasil: true },
+  )
+  assert.ok(!pesan.includes('{') && !pesan.includes('HTTP 400'), `JSON mentah tidak boleh tampil: ${pesan}`)
+  assert.ok(/tidak tersedia/.test(pesan) && /sudah dikembalikan/.test(pesan))
+})
+
+test('normalisasi: output Gemini berantakan Scene 1-2 jadi valid (fixture kegagalan live)', () => {
+  // Meniru kegagalan live 2026-12-23: beats tidak kontigu, narasi tumpang
+  // tindih dialog, jendela dialog sempit, dialog+narasi kelebihan kata,
+  // shot/blocking/end_state kosong.
+  const mentah = {
+    no: 2,
+    beats: [
+      { start: 0.4, end: 3.1, en: '{c2} slams the table and points at {c1}.' },
+      { start: 3.8, end: 8.2, en: '{c1} clutches her bag, tears falling, backing away.' },
+      { start: 8.9, end: 13.5, en: '{c2} throws a contract onto the floor.' },
+    ],
+    lines: [
+      { who: 'Rizky', start: 1.0, end: 2.0, text: 'Kamu itu cuma tukang cuci, jangan mimpi jadi pemilik perusahaan ini, paham tidak kamu?', delivery_en: 'shouting' },
+      { who: 'Sari', start: 2.2, end: 3.0, text: 'Suatu hari Bapak akan menyesal menghina saya seperti ini di depan semua orang.', delivery_en: 'trembling' },
+      { who: 'Rizky', start: 12.0, end: 14.9, text: 'Pergi dari rumah ini sekarang juga!', delivery_en: 'cold' },
+    ],
+    narasi: [
+      { start: 0.5, end: 4.5, text: 'Tiga tahun Siska dihina mertuanya setiap hari tanpa pernah melawan sekalipun di rumah itu.' },
+    ],
+    emosi: '', aksi: '', turn: '',
+  }
+  const scene = bangunSceneDracin(mentah, RENCANA.scenes[1], TOKOH)
+  assert.ok(scene, 'scene berantakan tetap harus terbangun')
+  assert.deepEqual(validasiSceneDracin(scene), [], 'normalisasi harus meloloskan scene nyata')
+  assert.equal(scene.beats[0].start, 0)
+  assert.equal(scene.beats[scene.beats.length - 1].end, 15)
+})
+
+test('repair scene: hanya yang gagal, 3 percobaan, alasan spesifik', () => {
+  const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
+  assert.ok(page.includes('percobaan < 3'), 'repair sampai 3 percobaan')
+  assert.ok(page.includes('tulisSekali(jadi.gagal'), 'repair hanya scene yang gagal')
+  assert.ok(page.includes('jadi.catatanBaru.join'), 'error akhir menyebut alasan spesifik')
+  assert.ok(!page.includes('masih belum valid setelah diperbaiki'), 'pesan generik lama harus hilang')
 })
