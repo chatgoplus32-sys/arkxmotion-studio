@@ -122,9 +122,9 @@ test('katalog Biasa Nxbot tetap 7 entri Omni; model tersembunyi tidak dihidupkan
   const biasa = PROVIDER_MODELS.nexabot
     .filter((m) => !String(m.apiModel || '').startsWith('nexavids_'))
     .map((m) => m.value)
-  // 23 Des 2026: Seedance 2.5 Flash dihidupkan lewat API Premium resmi.
-  assert.deepEqual(biasa, ['nb:t2v', 'nb:sfv', 'nb:i2v', 'nb:r2v', 'nb:extend', 'nb:lama_t2v', 'nb:lama_sfv', 'nb:sd25f_t2v', 'nb:sd25f_i2v', 'nb:sd25f_r2v'])
-  assert.equal(MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.size, 9)
+  // 23 Des 2026: Seedance 2.5 Flash disembunyikan lagi (upstream gagal render).
+  assert.deepEqual(biasa, ['nb:t2v', 'nb:sfv', 'nb:i2v', 'nb:r2v', 'nb:extend', 'nb:lama_t2v', 'nb:lama_sfv'])
+  assert.equal(MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.size, 12)
   assert.ok(!PAGE.includes('video panjang 45 detik'), 'tagline Nxbot tidak lagi menjanjikan 45 detik')
 })
 

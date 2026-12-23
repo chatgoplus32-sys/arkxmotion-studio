@@ -286,6 +286,9 @@ export default function ImageToVideoPage() {
   // Jalur Premium kini punya dua model: ARKXVids 2.0 (default) dan Seedance
   // 2.5 Flash (API Premium resmi, relay /seedance25flash).
   const [premiumModel, setPremiumModel] = useState<'arkxvids' | 'seedance'>('arkxvids')
+  // Seedance premium hanya ditawarkan bila entri katalognya tampil — bisa
+  // disembunyikan sementara saat upstream bermasalah (MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA).
+  const sd25PremiumTersedia = PROVIDER_MODELS.nexabot.some((m) => String(m.apiModel || '').startsWith('seedance25flash_'))
   // Pilihan terakhir tiap model premium (mode/rasio/kualitas) supaya ganti
   // model premium tidak mengacak pilihan member; prompt satu state bersama
   // dan tidak pernah dihapus saat ganti model/jalur.
@@ -1438,6 +1441,16 @@ export default function ImageToVideoPage() {
     }
     setModel(value)
   }
+
+  useEffect(() => {
+    if (!isPremiumJalur || premiumModel !== 'seedance' || sd25PremiumTersedia) return
+    setPremiumModel('arkxvids')
+    setProvider('nexabot')
+    setModel('nb:nvx_t2v')
+    setQuality(String(ARKXVIDS_DURATION.default))
+    setRatio('16:9')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPremiumJalur, premiumModel, sd25PremiumTersedia])
 
   const pilihModelPremium = (m: 'arkxvids' | 'seedance') => {
     if (m === premiumModel) return
@@ -5835,7 +5848,7 @@ export default function ImageToVideoPage() {
             {([
               { id: 'arkxvids', nama: 'ARKXVids 2.0', ket: '5 mode · 0,5 Premium Credit (Rp500)/generate', ikon: '🎬' },
               { id: 'seedance', nama: 'Seedance 2.5 Flash', ket: 't2v/i2v/r2v · 4–25 dtk · 480p/720p · audio · 2 Premium Credit (Rp2.000)/generate', ikon: '⚡' },
-            ] as const).map((m) => {
+            ] as const).filter((m) => m.id !== 'seedance' || sd25PremiumTersedia).map((m) => {
               const aktif = premiumModel === m.id
               return (
                 <button
@@ -5885,7 +5898,7 @@ export default function ImageToVideoPage() {
           4 lampiran → 5 prompt (SATU kotak) → 6 ringkasan & generate.
           Grid umum di bawah disembunyikan untuk model ini supaya tidak
           ada prompt/upload/tombol generate kedua. ── */}
-      {isPremiumJalur && premiumModel === 'seedance' && (
+      {isPremiumJalur && premiumModel === 'seedance' && sd25PremiumTersedia && (
         <div id="seedance-premium" className="space-y-4">
           <Section
             title="◆ 2 · Pilih mau buat apa"

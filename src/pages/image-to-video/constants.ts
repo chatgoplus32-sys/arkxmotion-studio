@@ -30,6 +30,10 @@ export interface ModelOption {
  */
 export const MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA = new Set([
   'happywan45_t2v', 'happywan45_i2v', 'happywan45_r2v',
+  // 23 Des 2026: Seedance 2.5 Flash di upstream koid gagal render berulang
+  // (i2v & t2v panjang, kredit selalu direfund) — disembunyikan sementara,
+  // katalog/tarif/route tetap ada untuk dihidupkan lagi.
+  'seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v',
   'seedance26flash_t2v', 'seedance26flash_i2v', 'seedance26flash_r2v',
   'klingmotion3_motion',
   'happywan_t2v', 'happywan_i2v',

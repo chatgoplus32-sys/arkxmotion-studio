@@ -111,6 +111,7 @@ test('katalog UI: model koid disembunyikan sementara, termasuk Kling (22 Des 202
   // gampang ditampilkan lagi.
   const disembunyikan = [
     'happywan45_t2v', 'happywan45_i2v', 'happywan45_r2v',
+    'seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v',
     'seedance26flash_t2v', 'seedance26flash_i2v', 'seedance26flash_r2v',
     'klingmotion3_motion',
     'happywan_t2v', 'happywan_i2v',
