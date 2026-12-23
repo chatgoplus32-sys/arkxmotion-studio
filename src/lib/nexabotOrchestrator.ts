@@ -102,7 +102,15 @@ export async function waitForOrchestratorJob(
       if (!job.resultUrl) throw new Error('Job selesai tanpa URL hasil')
       return job.resultUrl
     }
-    if (job.queueStatus === 'FAILED') throw new Error(job.errorMessage || 'Job gagal diproses')
+    if (job.queueStatus === 'FAILED') {
+      const pesan = String(job.errorMessage || 'Job gagal diproses')
+      // Tiket yang sudah direfund sebelum submit bukan kerusakan yang perlu
+      // ditakuti member: tidak ada potongan yang hangus, cukup ulangi.
+      if (/Tiket pembayaran sudah tidak berlaku/i.test(pesan)) {
+        throw new Error('Pembayaran job ini sudah dikembalikan (refund) sebelum dikirim ke ARKX Nxbot, jadi tidak ada potongan saldo. Silakan generate ulang.')
+      }
+      throw new Error(pesan)
+    }
     if (job.queueStatus === 'CANCELLED') throw new Error('Job dibatalkan')
     await new Promise((resolve) => setTimeout(resolve, interval))
   }

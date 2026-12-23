@@ -81,6 +81,17 @@ test('periodic recovery discovers jobs after grace and after login', async () =>
   stop()
 })
 
+test('job yang dipantau server (server_poll=1) tidak dipoll/refund browser', async () => {
+  // Kasus nyata 23 Des 2026: job extend di antrean server, lalu browser ikut
+  // mem-poll dan me-refund potongan yang sedang dipakai server → job gagal
+  // dengan "Tiket pembayaran sudah tidak berlaku".
+  const h = harness({ provider: 'nexabot', job_id: 'server-job', page: 'video-edit', server_poll: 1 })
+  h.setVisible()
+  await h.api.resumePendingGenerationJobs()
+  assert.equal(h.polls, 0, 'browser tidak boleh mem-poll job milik server')
+  assert.equal(h.refunds, 0, 'browser tidak boleh me-refund job milik server')
+})
+
 test('network interruption releases job as pending and can resume successfully', async () => {
   const h = harness()
   h.setVisible()

@@ -116,7 +116,7 @@ router.get('/', (req: AuthRequest, res: Response) => {
     const now = Date.now()
     const rows = db
       .prepare(
-        `SELECT id, provider, job_id, page, prompt, status, result_url, created_at, updated_at
+        `SELECT id, provider, job_id, page, prompt, status, result_url, server_poll, created_at, updated_at
          FROM generation_job
          WHERE user_id = ? AND updated_at > ?
            AND updated_at <= ?

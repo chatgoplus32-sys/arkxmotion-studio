@@ -79,6 +79,14 @@ test('job FAILED melempar pesan server', async () => {
   await assert.rejects(() => client.waitForOrchestratorJob('tok', 8, { intervalMs: 1 }), /saldo tidak cukup/)
 })
 
+test('job FAILED karena tiket sudah direfund → pesan jelas, bukan "session error"', async () => {
+  responder = () => json({ job: { id: 9, model: 'extend', queueStatus: 'FAILED', resultUrl: '', errorMessage: 'session error: Error: Tiket pembayaran sudah tidak berlaku (generate dibatalkan/direfund).', createdAt: 1 } })
+  await assert.rejects(
+    () => client.waitForOrchestratorJob('tok', 9, { intervalMs: 1 }),
+    /sudah dikembalikan \(refund\) sebelum dikirim ke ARKX Nxbot, jadi tidak ada potongan saldo/,
+  )
+})
+
 test('runOrchestratedNexabotJob: fallback saat 503, lalu onEnqueued sekali saat job dibuat', async () => {
   responder = () => json({ error: 'off' }, 503)
   let enqueued = 0

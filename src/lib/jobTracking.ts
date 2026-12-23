@@ -162,6 +162,11 @@ export async function resumePendingGenerationJobs(): Promise<void> {
   } catch { return }
 
   for (const job of jobs) {
+    // Job yang dipantau server (server_poll=1) bukan urusan browser: server
+    // yang poll, simpan, dan refund. Browser ikut mem-poll bisa me-refund
+    // potongan yang justru sedang dipakai antrean server (kasus nyata
+    // 23 Des 2026: extend gagal "Tiket pembayaran sudah tidak berlaku").
+    if (Number(job.server_poll) === 1) continue
     const key = keyOf(job.provider, job.job_id)
     if (aktif.has(key)) continue
     aktif.add(key)
