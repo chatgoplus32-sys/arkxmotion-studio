@@ -6,6 +6,8 @@ import path from 'node:path'
 import {
   DRACIN_DURASI_SCENE,
   DRACIN_JUMLAH_SCENE,
+  DRACIN_TROPE_KATALOG,
+  promptTokohDracin,
   susunPromptVideoDracinBaru,
   validasiRencanaDracin,
   validasiSceneDracin,
@@ -32,37 +34,41 @@ import {
 
 const TOKOH: DracinTokoh[] = [
   {
-    id: 'c1', nama: 'Lin Wan', namaZh: '林晚', peran: 'Pewaris konglomerat', umur: 24,
+    id: 'c1', nama: 'Sari', peran: 'Pewaris konglomerat', umur: 24,
     sifat: ['tegas', 'penyayang'],
-    penampilanEn: 'A 24-year-old Han Chinese woman with an oval face, large dark eyes, straight black shoulder-length hair, fair skin and a slim build.',
+    penampilanEn: 'A 24-year-old Indonesian woman with an oval face, large dark eyes, straight black shoulder-length hair, warm brown skin and a slim build.',
     outfitEn: 'A beige wool coat over a white blouse, dark trousers and low heels.',
   },
   {
-    id: 'c2', nama: 'Chen Hao', namaZh: '陈浩', peran: 'CEO dingin', umur: 28,
+    id: 'c2', nama: 'Rizky', peran: 'CEO dingin', umur: 28,
     sifat: ['dingin', 'protektif'],
-    penampilanEn: 'A 28-year-old Han Chinese man with a square jaw, sharp eyes, short black hair, tall and broad-shouldered.',
+    penampilanEn: 'A 28-year-old Indonesian man with a square jaw, sharp eyes, short black hair, tall and broad-shouldered.',
     outfitEn: 'A dark navy tailored suit, white shirt, no tie, black leather shoes.',
   },
   {
-    id: 'c3', nama: 'Mei Ling', namaZh: '梅玲', peran: 'Sahabat Lin Wan', umur: 23,
+    id: 'c3', nama: 'Nadia', peran: 'Sahabat Sari', umur: 23,
     sifat: ['ceria', 'setia'],
-    penampilanEn: 'A 23-year-old Han Chinese woman with a round face, bright eyes, long wavy black hair and a warm smile.',
+    penampilanEn: 'A 23-year-old Indonesian woman with a round face, bright eyes, long wavy black hair and a warm smile.',
     outfitEn: 'A red knitted sweater, blue jeans and white sneakers.',
   },
 ]
 
 const LOKASI: DracinLokasi = {
   id: 'L1',
-  nama: 'Kafe Senja',
-  descriptionEn: 'A small cozy cafe in Shanghai with warm wooden tables, a glass window facing the street, soft evening light through the glass, and a counter with jars of coffee beans at the back.',
+  nama: 'Kafe Senja Jakarta',
+  descriptionEn: 'A small cozy cafe in Jakarta with warm wooden tables, a glass window facing the street, soft evening light through the glass, and a counter with jars of coffee beans at the back.',
 }
 
 const SCENE: DracinScene = {
   no: 1,
   locationId: 'L1',
   cast: ['c1', 'c2'],
-  beat: 'Lin Wan menatap Chen Hao di kafe.',
-  purpose: 'Hook',
+  beat: 'Sari menatap Rizky di kafe.',
+  purpose: 'hook penghinaan',
+  emosi: 'malu berubah marah',
+  aksi: 'menampar meja dan membuka surat warisan',
+  turn: 'surat membuktikan Sari pewaris',
+  narasi: [{ start: 10.5, end: 13, text: 'Tiga tahun ia dihina. Malam ini semua berubah.' }],
   shotEn: 'Medium two-shot, eye level, slow push-in.',
   blockingEn: '{c1} sits screen-left facing {c2}, who stands screen-right and looks at {c1}.',
   beats: [
@@ -78,20 +84,25 @@ const SCENE: DracinScene = {
 }
 
 const RENCANA: DracinRencana = {
+  premisTrope: 'Istri dihina ternyata pewaris perusahaan keluarga.',
+  rahasia: 'Sari pewaris sebenarnya; Rizky tahu, Sari belum tahu.',
+  penghinaan: 'Rizky meremehkan Sari di depan keluarga soal surat warisan.',
+  taruhan: 'Status, perusahaan keluarga, dan pernikahan mereka.',
+  cliffhangerAkhir: 'Dewan menuntut Sari datang malam ini — siapa yang menunggu di sana?',
   logline: 'Pewaris yang disembunyikan bertemu CEO yang menyimpan surat keluarga.',
   pertanyaanInti: 'Siapa pewaris sebenarnya dan kenapa surat itu disembunyikan?',
-  kebenaranTersembunyi: 'Lin Wan pewaris sebenarnya; Chen Hao tahu, Lin Wan belum tahu.',
-  janjiHook: 'Isi surat keluarga akan mengubah status Lin Wan.',
+  kebenaranTersembunyi: 'Sari pewaris sebenarnya; Rizky tahu, Sari belum tahu.',
+  janjiHook: 'Isi surat keluarga akan mengubah status Sari.',
   setupPayoff: 'Surat keluarga ditanam scene 1, jadi bukti pengakuan scene 5.',
-  payoff: 'Lin Wan mengambil alih perusahaan dan memilih tetap bersama Chen Hao.',
+  payoff: 'Sari mengambil alih perusahaan dan memilih tetap bersama Rizky.',
   locations: [LOKASI],
   scenes: [
-    { no: 1, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Lin Wan menatap Chen Hao di kafe, surat keluarga di meja.', purpose: 'hook dingin', masuk: 'Lin Wan menuntut jawaban soal keluarganya.', infoBaru: 'Chen Hao menyimpan surat keluarga Lin Wan.', keluar: 'Lin Wan memegang surat, belum berani membuka.' },
-    { no: 2, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Chen Hao melarang Lin Wan membuka surat itu sekarang.', purpose: 'eskalasi', masuk: 'Lin Wan memegang surat, belum berani membuka.', infoBaru: 'Membuka surat sekarang membahayakan Lin Wan.', keluar: 'Lin Wan membuka surat karena merasa dibohongi.' },
-    { no: 3, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Isi surat membalik makna: nama Lin Wan adalah pewaris.', purpose: 'twist', masuk: 'Lin Wan membuka surat karena merasa dibohongi.', infoBaru: 'Nama Lin Wan tercatat sebagai pewaris.', keluar: 'Lin Wan menuduh Chen Hao merebut haknya.' },
-    { no: 4, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Konfrontasi: Lin Wan menuntut Chen Hao pergi.', purpose: 'konfrontasi', masuk: 'Lin Wan menuduh Chen Hao merebut haknya.', infoBaru: 'Chen Hao menolak pergi tanpa menjelaskan alasannya.', keluar: 'Lin Wan memberi pilihan: jujur sekarang atau selesai.' },
-    { no: 5, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Chen Hao mengaku menyembunyikan kebenaran demi melindungi Lin Wan.', purpose: 'pengakuan', masuk: 'Lin Wan memberi pilihan: jujur sekarang atau selesai.', infoBaru: 'Chen Hao menyembunyikan surat atas pesan ibu Lin Wan.', keluar: 'Lin Wan memutuskan mengambil haknya.' },
-    { no: 6, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Lin Wan menyatakan mengambil alih perusahaan, lalu telepon dewan masuk.', purpose: 'payoff cliffhanger', masuk: 'Lin Wan memutuskan mengambil haknya.', infoBaru: 'Dewan perusahaan menuntut Lin Wan datang malam ini.', keluar: 'Lin Wan menggenggam surat dan menatap Chen Hao.' },
+    { no: 1, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Sari menatap Rizky di kafe, surat keluarga di meja.', purpose: 'hook penghinaan', emosi: 'malu dan marah', aksi: 'menampar meja dan menunjukkan surat', turn: 'surat keluarga muncul', masuk: 'Sari menuntut jawaban soal keluarganya.', infoBaru: 'Rizky menyimpan surat keluarga Sari.', keluar: 'Sari memegang surat, belum berani membuka.' },
+    { no: 2, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Rizky melarang Sari membuka surat itu sekarang.', purpose: 'tekanan naik', emosi: 'terpojok', aksi: 'menahan tangan Sari', turn: 'harga membuka surat naik', masuk: 'Sari memegang surat, belum berani membuka.', infoBaru: 'Membuka surat sekarang membahayakan Sari.', keluar: 'Sari membuka surat karena merasa dibohongi.' },
+    { no: 3, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Isi surat membalik makna: nama Sari adalah pewaris.', purpose: 'turn bukti', emosi: 'kaget', aksi: 'membuka surat di depan Rizky', turn: 'nama Sari pewaris', masuk: 'Sari membuka surat karena merasa dibohongi.', infoBaru: 'Nama Sari tercatat sebagai pewaris.', keluar: 'Sari menuduh Rizky merebut haknya.' },
+    { no: 4, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Konfrontasi: Sari menuntut Rizky pergi.', purpose: 'power flip', emosi: 'marah berbalik berani', aksi: 'berdiri dan menunjuk pintu', turn: 'Sari berbalik menguasai ruangan', masuk: 'Sari menuduh Rizky merebut haknya.', infoBaru: 'Rizky menolak pergi tanpa menjelaskan alasannya.', keluar: 'Sari memberi pilihan: jujur sekarang atau selesai.' },
+    { no: 5, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Rizky mengaku menyembunyikan kebenaran demi melindungi Sari.', purpose: 'konfrontasi puncak', emosi: 'haru dan marah', aksi: 'menunjukkan rekaman di ponsel', turn: 'identitas nyaris terbongkar penuh', masuk: 'Sari memberi pilihan: jujur sekarang atau selesai.', infoBaru: 'Rizky menyembunyikan surat atas pesan ibu Sari.', keluar: 'Sari memutuskan mengambil haknya.' },
+    { no: 6, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Sari menyatakan mengambil alih perusahaan, lalu telepon dewan masuk.', purpose: 'cliffhanger part 2', emosi: 'tegang', aksi: 'menggenggam surat dan pergi', turn: 'dewan menuntut datang malam ini', masuk: 'Sari memutuskan mengambil haknya.', infoBaru: 'Dewan perusahaan menuntut Sari datang malam ini.', keluar: 'Sari menggenggam surat dan menatap Rizky.' },
   ],
 }
 
@@ -110,7 +121,7 @@ test('prompt video: deskripsi lokasi disalin verbatim (lokasi terkunci)', () => 
 
 test('prompt video: dialog ber-timestamp + aturan pembicara, tanpa video bisu', () => {
   const prompt = susunPromptVideoDracinBaru(SCENE, LOKASI, TOKOH, '9:16')
-  assert.ok(prompt.includes('1–4 s: Lin Wan speaks'), 'baris dialog harus ber-timestamp')
+  assert.ok(prompt.includes('1–4 s: Sari speaks'), 'baris dialog harus ber-timestamp')
   assert.ok(prompt.includes('Kamu lagi di mana selama ini?'), 'teks dialog harus masuk prompt')
   assert.ok(prompt.includes('SPEAKER RULE'), 'aturan pembicara harus ada')
   assert.ok(prompt.includes("only that speaker's lips move"), 'hanya pembicara yang bibirnya bergerak')
@@ -121,18 +132,21 @@ test('prompt video: dialog ber-timestamp + aturan pembicara, tanpa video bisu', 
 
 test('prompt video: hanya tokoh cast adegan itu yang disebut', () => {
   const prompt = susunPromptVideoDracinBaru(SCENE, LOKASI, TOKOH, '9:16')
-  assert.ok(prompt.includes('Lin Wan'), 'tokoh cast harus disebut')
-  assert.ok(prompt.includes('Chen Hao'), 'tokoh cast harus disebut')
-  assert.ok(!prompt.includes('Mei Ling'), 'tokoh di luar cast tidak boleh muncul')
+  assert.ok(prompt.includes('Sari'), 'tokoh cast harus disebut')
+  assert.ok(prompt.includes('Rizky'), 'tokoh cast harus disebut')
+  assert.ok(!prompt.includes('Nadia'), 'tokoh di luar cast tidak boleh muncul')
   assert.ok(!prompt.includes('{c3}'), 'placeholder tokoh luar cast tidak boleh muncul')
-  assert.ok(prompt.includes('ON SCREEN: only Lin Wan and Chen Hao'), 'hanya cast yang tampil di layar')
+  assert.ok(prompt.includes('ON SCREEN: only Sari and Rizky'), 'hanya cast yang tampil di layar')
 })
 
-test('prompt video: ada negative prompt + audio hanya dialog dan suara alam', () => {
+test('prompt video: negative prompt + musik dramatis lembut boleh, subtitle dilarang', () => {
   const prompt = susunPromptVideoDracinBaru(SCENE, LOKASI, TOKOH, '9:16')
   assert.ok(prompt.includes('NEGATIVE PROMPT'), 'negative prompt harus ada')
-  assert.ok(prompt.includes('ABSOLUTELY NO MUSIC'), 'musik harus dilarang keras')
-  assert.ok(prompt.includes('AUDIO: only the spoken lines above'), 'audio hanya dialog + suara alam')
+  assert.ok(prompt.includes('soft dramatic Indonesian short-drama background score'), 'musik dramatis lembut harus boleh')
+  assert.ok(!prompt.includes('ABSOLUTELY NO MUSIC'), 'larangan musik total lama harus dicabut')
+  assert.ok(prompt.includes('subtitles'), 'subtitle tetap dilarang di negative prompt')
+  assert.ok(prompt.includes('NARRATOR VOICEOVER'), 'narasi voice over harus masuk prompt')
+  assert.ok(prompt.includes('Tiga tahun ia dihina'), 'teks narasi harus masuk prompt')
 })
 
 test('prompt video idempoten: input sama selalu hasil sama', () => {
@@ -172,7 +186,7 @@ test('validasi scene: dialog tumpang tindih ditolak', () => {
 test('validasi scene: pembicara di luar cast ditolak', () => {
   const rusak: DracinScene = {
     ...SCENE,
-    lines: [{ who: 'c3', start: 1, end: 4, text: 'Aku Mei Ling.', deliveryEn: '' }],
+    lines: [{ who: 'c3', start: 1, end: 4, text: 'Aku Nadia.', deliveryEn: '' }],
   }
   const masalah = validasiSceneDracin(rusak)
   assert.ok(masalah.some((m) => /bukan anggota cast/.test(m)), `pembicara luar cast harus ditolak, dapat: ${masalah.join('; ')}`)
@@ -219,7 +233,7 @@ test('validasi rencana: jumlah scene bukan 6 ditolak', () => {
 
 test('validasi rencana: tokoh tidak dipakai di scene mana pun ditolak', () => {
   const masalah = validasiRencanaDracin(RENCANA, TOKOH)
-  assert.ok(masalah.some((m) => /Mei Ling.*tidak dipakai/.test(m)), `tokoh tak terpakai harus ditolak, dapat: ${masalah.join('; ')}`)
+  assert.ok(masalah.some((m) => /Nadia.*tidak dipakai/.test(m)), `tokoh tak terpakai harus ditolak, dapat: ${masalah.join('; ')}`)
 })
 
 test('validasi rencana: lokasi scene tidak ada ditolak', () => {
@@ -265,6 +279,7 @@ test('bangun scene dari jawaban Gemini: data lengkap jadi scene, data kosong nul
         { start: 5, end: 15, en: '{c2} places a letter on the table.' },
       ],
       lines: [{ who: 'c1', start: 1, end: 4, text: 'Kamu lagi di mana?', delivery_en: 'quiet' }],
+      emosi: 'kaget', aksi: 'membuka surat', turn: 'pewaris terbongkar', narasi: [{ start: 10.5, end: 13, text: 'Malam ini semua berubah.' }],
       end_state_en: '{c1} holds the letter.',
     },
     RENCANA.scenes[0],
@@ -277,13 +292,13 @@ test('bangun scene dari jawaban Gemini: data lengkap jadi scene, data kosong nul
   assert.equal(bangunSceneDracin({ no: 1 }, RENCANA.scenes[0]), null)
 })
 
-test('normalisasi cast: nama/nama Cina dari Gemini dipetakan ke id tokoh', () => {
-  assert.equal(normalisasiIdTokohDracin('Lin Wan', TOKOH), 'c1')
-  assert.equal(normalisasiIdTokohDracin('linwan', TOKOH), 'c1')
-  assert.equal(normalisasiIdTokohDracin('陈浩', TOKOH), 'c2')
+test('normalisasi cast: nama tokoh dari Gemini dipetakan ke id', () => {
+  assert.equal(normalisasiIdTokohDracin('Sari', TOKOH), 'c1')
+  assert.equal(normalisasiIdTokohDracin('sari', TOKOH), 'c1')
+  assert.equal(normalisasiIdTokohDracin('Rizky', TOKOH), 'c2')
   assert.equal(normalisasiIdTokohDracin('c3', TOKOH), 'c3')
   assert.equal(normalisasiIdTokohDracin('Orang Asing', TOKOH), 'Orang Asing')
-  assert.deepEqual(normalisasiCastDracin(['Lin Wan', 'c2', '林晚', 'Chen Hao'], TOKOH), ['c1', 'c2'])
+  assert.deepEqual(normalisasiCastDracin(['Sari', 'c2', 'Sari', 'Rizky'], TOKOH), ['c1', 'c2'])
   assert.deepEqual(normalisasiCastDracin('c1,c2', TOKOH), ['c1', 'c2'])
   assert.deepEqual(normalisasiCastDracin(null, TOKOH), [])
 })
@@ -298,7 +313,8 @@ test('bangun scene menormalisasi pembicara bernama menjadi id', () => {
         { start: 0, end: 8, en: '{c1} looks up.' },
         { start: 8, end: 15, en: '{c2} steps closer.' },
       ],
-      lines: [{ who: 'Lin Wan', start: 1, end: 4, text: 'Kamu di mana?', delivery_en: 'quiet' }, { who: 'c2', start: 5, end: 8, text: 'Aku di sini, menunggumu.', delivery_en: 'calm' }],
+      lines: [{ who: 'Sari', start: 1, end: 4, text: 'Kamu di mana?', delivery_en: 'quiet' }, { who: 'c2', start: 5, end: 8, text: 'Aku di sini, menunggumu.', delivery_en: 'calm' }],
+      emosi: 'kaget', aksi: 'membuka surat', turn: 'pewaris terbongkar', narasi: [{ start: 10.5, end: 13, text: 'Malam ini semua berubah.' }],
       end_state_en: '{c1} holds the letter.',
     },
     RENCANA.scenes[0],
@@ -309,75 +325,64 @@ test('bangun scene menormalisasi pembicara bernama menjadi id', () => {
   assert.deepEqual(validasiSceneDracin(scene!), [])
 })
 
-test('prompt ide cerita: satu judul/ide sendiri menjadi titik berangkat 10 rekomendasi', () => {
+test('prompt ide cerita: kata kunci menjadi 10 judul teratas versi Indonesia', () => {
   const umum = promptIdeCeritaDracin()
-  assert.ok(!umum.includes('TITIK BERANGKAT'), 'prompt umum tidak boleh membawa blok seed')
-  assert.ok(umum.includes('GAYA DRAMA VERTIKAL TIKTOK'), 'ide harus memakai gaya TikTok')
-  assert.ok(umum.includes('micro-cliffhanger'), 'ide harus menuntut cliffhanger ala TikTok')
-  assert.ok(umum.includes('HOOK situasi paling mengejutkan'), 'sinopsis harus membuka dengan hook')
-  const seeded = promptIdeCeritaDracin({
-    judul: 'Cinta di Kampung Halaman',
-    judulCina: '乡下爱情',
-    konsep: 'Gadis desa bertemu pemuda kota yang pulang kampung.',
-    latar: 'modern-day Indonesia, present day',
-  })
-  assert.ok(seeded.includes('TITIK BERANGKAT'))
-  assert.ok(seeded.includes('Cinta di Kampung Halaman'))
-  assert.ok(seeded.includes('Gadis desa bertemu pemuda kota'))
-  assert.ok(seeded.includes('10 rekomendasi VARIASI'))
+  assert.ok(!umum.includes('KATA KUNCI / CONTOH'), 'prompt umum tidak boleh membawa kata kunci')
+  assert.ok(umum.includes('10 PILIHAN JUDUL TERATAS'), 'harus meminta 10 judul teratas')
+  assert.ok(umum.includes('janji_emosi'), 'judul harus membawa janji emosi')
+  assert.ok(umum.includes('tokoh & latar Indonesia') || umum.includes('Tokoh orang Indonesia'), 'konsep Indonesia harus ditegaskan')
+  const seeded = promptIdeCeritaDracin({ kataKunci: 'istri dihina mertua ternyata pewaris' })
+  assert.ok(seeded.includes('KATA KUNCI'))
+  assert.ok(seeded.includes('istri dihina mertua ternyata pewaris'))
+  assert.ok(seeded.includes('tepat 10 item'))
 })
 
 test('prompt judul otomatis: satu judul dari Gemini, benih konsep penonton dihormati', () => {
   const umum = promptJudulOtomatisDracin()
   assert.ok(umum.includes('SATU judul'), 'prompt umum harus meminta tepat satu judul')
-  assert.ok(umum.includes('GAYA DRAMA VERTIKAL TIKTOK'), 'judul otomatis harus memakai gaya TikTok')
-  assert.ok(umum.includes('"title_zh"'), 'prompt judul harus meminta title_zh')
+  assert.ok(umum.includes('ala drama Cina TikTok'), 'judul otomatis harus ala dracin')
+  assert.ok(!umum.includes('title_zh'), 'judul Cina tidak boleh diminta lagi')
   assert.ok(umum.includes('"synopsis"'), 'prompt judul harus meminta synopsis pengisi konsep')
-  const seeded = promptJudulOtomatisDracin({
-    judul: 'Cinta di Kampung Halaman',
-    konsep: 'Gadis desa bertemu pemuda kota yang pulang kampung.',
-    latar: 'modern-day Indonesia, present day',
-  })
-  assert.ok(seeded.includes('Gadis desa bertemu pemuda kota'), 'konsep penonton harus masuk prompt')
-  assert.ok(seeded.includes('WAJIB lahir dari benih itu'), 'judul seeded harus lahir dari konsep penonton')
-  assert.ok(seeded.includes('modern-day Indonesia'), 'latar penonton harus masuk prompt')
+  const seeded = promptJudulOtomatisDracin({ kataKunci: 'CEO kontrak dingin' })
+  assert.ok(seeded.includes('CEO kontrak dingin'), 'kata kunci harus masuk prompt')
+  assert.ok(seeded.includes('jangan ganti tema'), 'judul harus lahir dari kata kunci')
 })
 
-test('prompt tulis scene ke Gemini: dialog langsung, bukan narasi penjelasan', () => {
+test('prompt tulis scene ke Gemini: dialog langsung + narasi voice over + aksi fisik', () => {
   const prompt = promptSceneDracin(
-    { judulZh: '测试', judul: 'Tes', genre: 'Romansa modern', settingEn: 'modern-day Shanghai', sinopsis: 'Pewaris bertemu CEO.' },
+    { judul: 'Istri yang Kuhina Ternyata Pewaris', trope: 'istri dihina, pewaris tersembunyi', genre: 'Balas dendam modern', settingEn: 'modern Jakarta office', sinopsis: 'Pewaris bertemu CEO.' },
     TOKOH.slice(0, 2),
     RENCANA,
     [1],
     '',
   )
-  assert.ok(prompt.includes('percakapan LANGSUNG antar tokoh'), 'dialog harus percakapan langsung')
-  assert.ok(prompt.includes('kamu lagi di mana'), 'contoh dialog langsung harus ada')
-  assert.ok(prompt.includes('bukan narasi penjelasan'), 'narasi penjelasan harus dilarang')
+  assert.ok(prompt.includes('Dialog percakapan LANGSUNG'), 'dialog harus percakapan langsung')
+  assert.ok(prompt.includes('narasi voice over'), 'narasi VO harus diminta')
+  assert.ok(prompt.includes('AKSI FISIK wajib'), 'aksi fisik harus wajib')
   assert.ok(prompt.includes('Tepat 15 detik'), 'durasi 15 detik harus ditegaskan')
   assert.ok(prompt.includes('3 detik pertama adalah hook'), 'scene harus membuka dengan hook 3 detik')
-  assert.ok(prompt.includes('micro-cliffhanger'), 'scene harus menutup dengan micro-cliffhanger')
+  assert.ok(prompt.includes('cliffhanger'), 'scene harus menutup dengan cliffhanger')
   assert.ok(prompt.includes('close-up'), 'shot harus dekat ke wajah ala drama vertikal')
   assert.ok(prompt.includes('Bahasa Indonesia sehari-hari'), 'dialog/lip sync tetap Bahasa Indonesia sehari-hari')
 })
 
-test('prompt rencana: alur TikTok hook dingin → twist → payoff + cliffhanger', () => {
+test('prompt rencana: arc hook penghinaan → turn → power flip → cliffhanger part 2', () => {
   const prompt = promptRencanaDracin(
-    { judulZh: '测试', judul: 'Tes', genre: 'Romansa modern', settingEn: 'modern-day Shanghai', sinopsis: 'Hook: pewaris bertemu CEO.' },
+    { judul: 'Istri yang Kuhina Ternyata Pewaris', trope: 'istri dihina, pewaris tersembunyi', genre: 'Balas dendam modern', settingEn: 'modern Jakarta office', sinopsis: 'Hook: pewaris bertemu CEO.' },
     TOKOH.slice(0, 2),
   )
-  assert.ok(prompt.includes('GAYA DRAMA VERTIKAL TIKTOK'), 'rencana harus memakai gaya TikTok')
-  assert.ok(prompt.includes('Scene 1 = hook dingin'), 'scene 1 harus cold-open hook')
-  assert.ok(prompt.includes('Scene 3 = twist'), 'scene 3 harus twist')
-  assert.ok(prompt.includes('Scene 6 = payoff cliffhanger'), 'scene 6 harus payoff plus cliffhanger')
-  assert.ok(prompt.includes('micro-cliffhanger'), 'tiap beat harus menuntut micro-cliffhanger')
+  assert.ok(prompt.includes('Scene 1 = hook penghinaan'), 'scene 1 hook penghinaan')
+  assert.ok(prompt.includes('Scene 3 = turn bukti'), 'scene 3 turn bukti')
+  assert.ok(prompt.includes('Scene 4 = power flip'), 'scene 4 power flip')
+  assert.ok(prompt.includes('Scene 6 = cliffhanger part 2'), 'scene 6 cliffhanger part 2')
+  assert.ok(prompt.includes('premis_trope') && prompt.includes('penghinaan') && prompt.includes('taruhan'), 'bible trope/penghinaan/taruhan harus diminta')
   assert.ok(prompt.includes('Bahasa Indonesia'), 'alur tetap direncanakan untuk dialog Bahasa Indonesia')
 })
 
 test('prompt video final: pacing short-drama TikTok di STYLE', () => {
   const prompt = susunPromptVideoDracinBaru(SCENE, LOKASI, TOKOH, '9:16')
-  assert.ok(prompt.includes('SHORT-DRAMA PACING (TikTok-style)'), 'prompt final harus membawa pacing TikTok')
-  assert.ok(prompt.includes('hook in the first 3 seconds'), 'prompt final harus membuka hook 3 detik')
+  assert.ok(prompt.includes('Indonesian vertical short drama'), 'prompt final drama pendek Indonesia')
+  assert.ok(prompt.includes('crisis hook in the first 3 seconds'), 'prompt final harus membuka hook 3 detik')
   assert.ok(prompt.includes('Bahasa Indonesia'), 'prompt final tetap mengunci dialog Bahasa Indonesia')
 })
 
@@ -398,11 +403,11 @@ test('validasi scene: dialog beraksara Cina ditolak (wajib Bahasa Indonesia)', (
   assert.ok(masalah.some((m) => /aksara Cina/.test(m)), `dialog Mandarin harus ditolak, dapat: ${masalah.join('; ')}`)
 })
 
-test('prompt video mengunci bahasa Indonesia walau settingnya drama Cina', () => {
+test('prompt video mengunci bahasa Indonesia dan tokoh Indonesia', () => {
   const prompt = susunPromptVideoDracinBaru(SCENE, LOKASI, TOKOH, '9:16')
   assert.ok(prompt.includes('SPOKEN LANGUAGE LOCK'), 'harus ada kunci bahasa')
-  assert.match(prompt, /NEVER speak Mandarin/i)
-  assert.match(prompt, /Chinese dialogue/i, 'negative prompt harus melarang dialog Cina')
+  assert.match(prompt, /All characters are Indonesian/i)
+  assert.match(prompt, /Mandarin or Chinese speech/i, 'negative prompt harus melarang dialog Cina')
 })
 
 test('alur cerita: rencana tanpa bible / rantai masuk-keluar ditolak', () => {
@@ -415,7 +420,7 @@ test('alur cerita: rencana tanpa bible / rantai masuk-keluar ditolak', () => {
 
 test('alur cerita: purpose di luar urutan busur dan cast tunggal ditolak', () => {
   const acak: DracinRencana = { ...RENCANA, scenes: RENCANA.scenes.map((sc) => sc.no === 3 ? { ...sc, purpose: 'romansa' } : sc) }
-  assert.ok(validasiRencanaDracin(acak, TOKOH.slice(0, 2)).some((m) => /purpose harus "twist"/.test(m)))
+  assert.ok(validasiRencanaDracin(acak, TOKOH.slice(0, 2)).some((m) => /purpose harus "turn bukti"/.test(m)))
   const tunggal: DracinRencana = { ...RENCANA, scenes: RENCANA.scenes.map((sc) => sc.no === 2 ? { ...sc, cast: ['c1'] } : sc) }
   assert.ok(validasiRencanaDracin(tunggal, TOKOH.slice(0, 2)).some((m) => /cast minimal 2/.test(m)))
 })
@@ -432,9 +437,9 @@ test('alur cerita: scene bisu / satu pembicara ditolak', () => {
 
 test('alur cerita: prompt scene membawa sinopsis, bible, rantai, dan konteks sebelumnya', () => {
   const prompt = promptSceneDracin(
-    { judulZh: '测试', judul: 'Tes', genre: 'Romansa modern', settingEn: 'modern-day Shanghai', sinopsis: 'Pewaris bertemu CEO penyimpan surat.' },
+    { judul: 'Istri yang Kuhina Ternyata Pewaris', trope: 'istri dihina, pewaris tersembunyi', genre: 'Balas dendam modern', settingEn: 'modern Jakarta office', sinopsis: 'Pewaris bertemu CEO penyimpan surat.' },
     TOKOH.slice(0, 2), RENCANA, [4, 5, 6], SCENE.endStateEn, undefined,
-    'Scene 3 (twist): nama Lin Wan tercatat sebagai pewaris. Dialog: Lin Wan: "Jadi aku pewarisnya?"',
+    'Scene 3 (turn bukti): nama Sari tercatat sebagai pewaris. Dialog: Sari: "Jadi aku pewarisnya?"',
   )
   assert.ok(prompt.includes('Pewaris bertemu CEO penyimpan surat'), 'sinopsis harus sampai ke penulis scene')
   assert.ok(prompt.includes('BIBLE CERITA'), 'bible harus dikunci ke penulis scene')
@@ -447,22 +452,38 @@ test('alur cerita: prompt scene membawa sinopsis, bible, rantai, dan konteks seb
 
 test('alur cerita: prompt rencana menuntut sebab-akibat dan setup-payoff', () => {
   const prompt = promptRencanaDracin(
-    { judulZh: '测试', judul: 'Tes', genre: 'Romansa modern', settingEn: 'modern-day Shanghai', sinopsis: 'Hook: pewaris bertemu CEO.' },
+    { judul: 'Istri yang Kuhina Ternyata Pewaris', trope: 'istri dihina, pewaris tersembunyi', genre: 'Balas dendam modern', settingEn: 'modern Jakarta office', sinopsis: 'Hook: pewaris bertemu CEO.' },
     TOKOH.slice(0, 2),
   )
-  for (const penanda of ['pertanyaan_inti', 'kebenaran_tersembunyi', 'janji_hook', 'setup_payoff', 'masuk', 'info_baru', 'keluar', 'SEBAB-AKIBAT']) {
+  for (const penanda of ['premis_trope', 'rahasia', 'penghinaan', 'taruhan', 'cliffhanger_akhir', 'pertanyaan_inti', 'kebenaran_tersembunyi', 'janji_hook', 'setup_payoff', 'emosi', 'aksi', 'turn', 'masuk', 'info_baru', 'keluar', 'Sebab-akibat']) {
     assert.ok(prompt.includes(penanda), `prompt rencana harus memuat ${penanda}`)
   }
 })
 
 test('alur cerita: episode lanjutan mengunci lokasi dan membawa ringkasan+bible lama', () => {
   const prompt = promptRencanaDracin(
-    { judulZh: '测试', judul: 'Tes', genre: 'Romansa modern', settingEn: 'modern-day Shanghai', sinopsis: 'Pewaris bertemu CEO.' },
+    { judul: 'Istri yang Kuhina Ternyata Pewaris', trope: 'istri dihina, pewaris tersembunyi', genre: 'Balas dendam modern', settingEn: 'modern Jakarta office', sinopsis: 'Pewaris bertemu CEO.' },
     TOKOH.slice(0, 2),
-    { episodeSebelumnya: 1, akhirSebelumnya: SCENE.endStateEn, ringkasanSebelumnya: 'Scene 6: dewan menuntut Lin Wan datang malam ini.', lokasiSebelumnya: [LOKASI], bibleSebelumnya: '- Kebenaran tersembunyi: Lin Wan pewaris sebenarnya.' },
+    { episodeSebelumnya: 1, akhirSebelumnya: SCENE.endStateEn, ringkasanSebelumnya: 'Scene 6: dewan menuntut Sari datang malam ini.', lokasiSebelumnya: [LOKASI], bibleSebelumnya: '- Kebenaran tersembunyi: Sari pewaris sebenarnya.' },
   )
   assert.ok(prompt.includes('LOKASI TERKUNCI'), 'lokasi lanjutan harus dikunci')
   assert.ok(prompt.includes(LOKASI.descriptionEn), 'deskripsi lokasi lama harus dibawa persis')
-  assert.ok(prompt.includes('dewan menuntut Lin Wan datang'), 'ringkasan episode lalu harus dibawa')
+  assert.ok(prompt.includes('dewan menuntut Sari datang'), 'ringkasan episode lalu harus dibawa')
   assert.ok(prompt.includes('menjawab/membayar cliffhanger akhir episode sebelumnya'), 'scene 1 lanjutan harus membayar cliffhanger lama dulu')
+})
+
+test('konsep Indonesia: katalog trope 10 + tokoh Indonesia + validasi anti cuma-ngomong', () => {
+  assert.equal(DRACIN_TROPE_KATALOG.length, 10)
+  const tokohPrompt = promptTokohDracin({ judul: 'Suami Miskinku Ternyata CEO', genre: 'Balas dendam', settingEn: 'modern Jakarta office', sinopsis: 'Suami diremehkan ternyata CEO.' })
+  assert.ok(tokohPrompt.includes('tokoh utama Indonesia'))
+  assert.ok(!tokohPrompt.includes('Han Chinese'))
+  const tanpaNarasi = validasiSceneDracin({ ...SCENE, narasi: [] })
+  assert.ok(tanpaNarasi.some((m) => /narasi voice over kosong/.test(m)))
+  const tanpaAksi = validasiSceneDracin({ ...SCENE, aksi: '', turn: '', emosi: '' })
+  assert.ok(tanpaAksi.some((m) => /aksi fisik kosong/.test(m)))
+  assert.ok(tanpaAksi.some((m) => /turn kosong/.test(m)))
+  const tumpang = validasiSceneDracin({ ...SCENE, narasi: [{ start: 2, end: 4, text: 'Ia dihina bertahun-tahun.' }] })
+  assert.ok(tumpang.some((m) => /tumpang tindih dialog/.test(m)))
+  const rencanaTanpaEmosi: DracinRencana = { ...RENCANA, scenes: RENCANA.scenes.map((sc) => sc.no === 1 ? { ...sc, emosi: '', aksi: '', turn: '' } : sc) }
+  assert.ok(validasiRencanaDracin(rencanaTanpaEmosi, TOKOH.slice(0, 2)).some((m) => /scene 1: emosi kosong/.test(m)))
 })

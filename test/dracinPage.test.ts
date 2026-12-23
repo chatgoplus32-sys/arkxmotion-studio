@@ -35,16 +35,23 @@ const DRACIN_FN = PAGE.slice(dracinAt, batchAt)
 const LOOP_FN = PAGE.slice(loopAt, PAGE.indexOf('const confirmDracinBatch', loopAt))
 
 // 1. Halaman baru ada: header sendiri + panel 5 langkah ala BBU.
-test('dracin: halaman sendiri dengan panel 5 langkah ala BBU', () => {
+test('dracin: halaman sendiri panel 6 langkah versi Indonesia', () => {
   assert.ok(PAGE.includes('Drama Cina'), 'judul Drama Cina tidak ditemukan')
   assert.ok(PAGE.includes('6 scene × 15 detik'), 'penanda 6 scene × 15 detik tidak ditemukan')
-  for (const langkah of ['Langkah 1 · Cerita', 'Langkah 2 · Karakter (maks 3)', 'Langkah 3 · Pengaturan', 'Langkah 4 · Character Sheet', 'Langkah 5 · Prompt Video (6 scene)']) {
+  for (const langkah of ['Langkah 1 · Kata Kunci / Trope', 'Langkah 2 · Pilih Judul (10 teratas)', 'Langkah 3 · Tokoh Indonesia (maks 3)', 'Langkah 4 · Rencana Episode & Prompt Video (arc 6 scene)', 'Langkah 5 · Character Sheet', 'Langkah 6 · Generate Episode (6 scene × 15 detik)']) {
     assert.ok(PAGE.includes(langkah), `langkah "${langkah}" tidak ditemukan`)
   }
-  assert.ok(PAGE.includes('Buat 10 cerita'), 'tombol buat 10 cerita tidak ditemukan')
+  // Urutan TAMPIL di JSX harus 1→6: Rencana Episode (4) sebelum Character
+  // Sheet/pengaturan (5), bukan kebalik seperti urutan JSX lama.
+  const urutanTampil = ['Langkah 1 · Kata Kunci / Trope', 'Langkah 2 · Pilih Judul (10 teratas)', 'Langkah 3 · Tokoh Indonesia (maks 3)', 'Langkah 4 · Rencana Episode & Prompt Video (arc 6 scene)', 'Langkah 5 · Character Sheet & Foto Referensi — Pengaturan', 'Langkah 6 · Generate Episode (6 scene × 15 detik)'].map((s) => PAGE.indexOf(s))
+  assert.ok(urutanTampil.every((pos) => pos >= 0), 'judul langkah untuk cek urutan tampil tidak lengkap')
+  assert.deepEqual([...urutanTampil].sort((a, b) => a - b), urutanTampil, 'urutan tampil langkah Dracin kebalik (harus 1-2-3-4-5-6)')
+  assert.ok(PAGE.includes('Carikan 10 judul teratas dari kata kunci saya'), 'tombol 10 judul dari kata kunci tidak ditemukan')
+  assert.ok(PAGE.includes('DRACIN_TROPE_KATALOG'), 'katalog trope tidak dipakai')
+  assert.ok(PAGE.includes('kataKunciDracin'), 'input kata kunci tidak ditemukan')
   assert.ok(PAGE.includes('Buat karakter otomatis'), 'tombol buat karakter tidak ditemukan')
   assert.ok(PAGE.includes('Buat prompt character sheet'), 'tombol character sheet tidak ditemukan')
-  assert.ok(PAGE.includes('Buat prompt video 6 scene'), 'tombol buat prompt video tidak ditemukan')
+  assert.ok(PAGE.includes('Buat rencana episode & prompt 6 scene'), 'tombol rencana episode tidak ditemukan')
 })
 
 // 2. Alur Gemini Dracin: ide → tokoh → rencana → tulis scene + validasi + retry.
@@ -88,7 +95,7 @@ test('dracin: dialog konfirmasi menyebut audio dari model', () => {
 
 // 5. Lanjut episode: judul + tokoh + lokasi dikunci, lanjut dari frame akhir.
 test('dracin: lanjut episode dari frame akhir episode sebelumnya', () => {
-  assert.ok(PAGE.includes('Lanjut Episode Berikutnya'), 'tombol lanjut episode tidak ditemukan')
+  assert.ok(PAGE.includes('Lanjut Part'), 'tombol lanjut Part tidak ditemukan')
   assert.ok(PAGE.includes('lanjutEpisodeDracin'), 'handler lanjut episode tidak ditemukan')
   assert.ok(DRACIN_FN.includes('episodeSebelumnya'), 'konteks episode sebelumnya tidak diteruskan ke rencana lanjutan')
   assert.ok(DRACIN_FN.includes('akhirSebelumnya'), 'frame akhir episode sebelumnya tidak diteruskan')
@@ -165,8 +172,8 @@ test('dracin: judul, konsep, dan tokoh buatan sendiri bisa diketik pengguna', ()
   assert.ok(PAGE.includes('tambahTokohManualDracin'), 'handler tambah tokoh manual tidak ditemukan')
   assert.ok(PAGE.includes('hapusTokohDracin'), 'hapus tokoh manual tidak ditemukan')
   assert.ok(PAGE.includes("modern-day Indonesia, present day"), 'latar default versi Indonesia tidak ditemukan')
-  assert.ok(PAGE.includes('Buat 10 rekomendasi dari ide saya'), 'tombol rekomendasi dari ide sendiri tidak ditemukan')
-  assert.ok(PAGE.includes('Ketuk kartu ini untuk memilih cerita'), 'kartu rekomendasi harus bisa diklik utuh')
+  assert.ok(PAGE.includes('Ketuk untuk memilih judul ini'), 'kartu judul harus bisa diklik utuh')
+  assert.ok(PAGE.includes('Janji emosi:'), 'kartu judul harus menampilkan janji emosi')
 })
 
 // 11. Judul otomatis dari Gemini: satu klik mengisi form judul sendiri
