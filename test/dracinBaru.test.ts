@@ -507,7 +507,7 @@ test('sheet: error jaringan diterjemahkan, tidak pernah Failed to fetch mentah',
   const sebelumCharge = pesanErrorSheetDracin(new TypeError('Failed to fetch'), { tiketTerpotong: false, refundBerhasil: null })
   assert.ok(/Saldo tidak terpotong/.test(sebelumCharge))
   const abort = pesanErrorSheetDracin(Object.assign(new Error('aborted'), { name: 'AbortError' }), { tiketTerpotong: false, refundBerhasil: null })
-  assert.ok(/Koneksi ke server terputus/.test(abort))
+  assert.ok(/timeout di server/.test(abort) && !/restart/.test(abort.replace('bukan server restart', '')), abort)
 })
 
 test('sheet: halaman refund dulu, pesan diterjemahkan, tombol Coba lagi', () => {
@@ -531,6 +531,24 @@ test('sheet: model yang diterima API gambar, tanpa resolution, error JSON bersih
   )
   assert.ok(!pesan.includes('{') && !pesan.includes('HTTP 400'), `JSON mentah tidak boleh tampil: ${pesan}`)
   assert.ok(/tidak tersedia/.test(pesan) && /sudah dikembalikan/.test(pesan))
+})
+
+test('sheet: jalur job async mode img, tahap + waktu berjalan, error jujur', () => {
+  const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
+  // Sinkron /api/v1/image kena 524 Cloudflare untuk Pro 2.1 (live 2026-12-23):
+  // sheet wajib job async submit -> poll -> download seperti EditImage.
+  assert.ok(page.includes("submitNexabot(") && page.includes("{ mode: 'img', prompt, model: DRACIN_MODEL_SHEET, aspect: 2 }"))
+  assert.ok(page.includes('pollNexabotJob(submitted.jobId'))
+  assert.ok(page.includes('downloadNexabotResult(submitted.jobId'))
+  assert.ok(!page.includes('generateNexabotImage('), 'jalur sinkron tidak boleh dipakai sheet')
+  assert.ok(page.includes('Menunggu hasil sheet') && page.includes('detik'))
+  // Timeout vs koneksi vs upstream dibedakan, alasan upstream bersih tampil.
+  const timeout = pesanErrorSheetDracin(new Error('ARKX Nxbot HTTP 524: timeout'), { tiketTerpotong: false, refundBerhasil: null })
+  assert.ok(/timeout di server/.test(timeout) && !/Koneksi ke server terputus/.test(timeout), timeout)
+  const upstream = pesanErrorSheetDracin(new Error('ARKX Nxbot HTTP 400: {"ok":false,"error":"prompt ditolak filter"}'), { tiketTerpotong: true, refundBerhasil: true })
+  assert.ok(/prompt ditolak filter/.test(upstream) && !upstream.includes('{'), upstream)
+  // Error Langkah 4 tampil inline dekat tombol, bukan hanya banner atas.
+  assert.ok(page.includes('dracinPromptError') && page.includes('setDracinPromptError(String(e?.message'))
 })
 
 test('normalisasi: output Gemini berantakan Scene 1-2 jadi valid (fixture kegagalan live)', () => {

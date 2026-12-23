@@ -823,14 +823,20 @@ export function pesanErrorSheetDracin(
 ): string {
   const name = (err as { name?: string } | null)?.name || ''
   const msg = err instanceof Error ? err.message : String((err as { message?: string } | null)?.message || err || '')
-  const jaringan = name === 'AbortError' || name === 'TimeoutError'
-    || /failed to fetch|load failed|networkerror|network error|fetch failed|terminated|socket|timed?\s*out|signal timed out/i.test(msg)
-    || /HTTP (502|503|504|522|524)\b/.test(msg)
+  // Timeout upstream (524 Cloudflare ~100 dtk / abort klien) BEDA dari
+  // koneksi putus: server tidak restart, generate-nya yang terlalu lama.
+  const timeout = name === 'AbortError' || name === 'TimeoutError'
+    || /HTTP 524\b|timed?\s*out|signal timed out|server ARKX Nxbot timeout/i.test(msg)
+  const jaringan = !timeout && (/failed to fetch|load failed|networkerror|network error|fetch failed|terminated|socket/i.test(msg)
+    || /HTTP (502|503|504|522)\b/.test(msg))
   const saldo = opts.tiketTerpotong
     ? (opts.refundBerhasil
       ? ' Saldo yang terpotong sudah dikembalikan.'
       : ' Bila saldo sempat terpotong, pengembaliannya diproses otomatis — cek saldo sebelum mencoba lagi.')
     : ' Saldo tidak terpotong untuk percobaan ini.'
+  if (timeout) {
+    return `Generate sheet terlalu lama dan timeout di server (bukan server restart).${saldo} Tekan "Coba lagi" — jalur job async tidak kena batas ini.`
+  }
   if (jaringan) {
     return `Koneksi ke server terputus (server mungkin lagi restart/update atau jaringanmu terganggu).${saldo} Tunggu sebentar lalu tekan "Coba lagi".`
   }

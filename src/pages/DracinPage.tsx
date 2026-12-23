@@ -19,7 +19,6 @@ import {
   saveNexabotResult,
   submitNexabot,
   compressForApi,
-  generateNexabotImage,
 } from '@/lib/nexabot';
 import { fileToBase64 } from '@/lib/oneover';
 import { chargeNexabotWallet, refundNexabotWallet } from '@/lib/nexabotWallet';
@@ -114,7 +113,7 @@ export default function DracinPage() {
   const [dracinRencana, setDracinRencana] = useState<DracinRencana | null>(null);
   const [dracinScenes, setDracinScenes] = useState<DracinScene[]>([]);
   const [dracinSheets, setDracinSheets] = useState<{ tokoh: DracinTokoh; prompt: string }[]>([]);
-  const [dracinSheetImages, setDracinSheetImages] = useState<Record<string, { url: string; loading: boolean; error?: string }>>({});
+  const [dracinSheetImages, setDracinSheetImages] = useState<Record<string, { url: string; loading: boolean; error?: string; tahap?: string }>>({});
   const [dracinEpisode, setDracinEpisode] = useState(1);
   // Cerita buatan sendiri: judul + konsep/sinopsis ketikan pengguna sendiri,
   // bukan hanya daftar ide dari Gemini.
@@ -128,6 +127,10 @@ export default function DracinPage() {
   const [peranTokohManual, setPeranTokohManual] = useState('');
   const [loadingDracin, setLoadingDracin] = useState(false);
   const [dracinStatus, setDracinStatus] = useState('');
+  // Error Langkah 4 ditampilkan inline di dekat tombolnya — banner atas
+  // halaman sering di luar layar saat member di Langkah 4 (live 2026-12-23:
+  // kegagalan pertama tidak terlihat alasannya).
+  const [dracinPromptError, setDracinPromptError] = useState('');
   // Pulihkan episode Dracin terakhir (judul + tokoh + lokasi) supaya
   // "Lanjut Episode Berikutnya" tetap bisa dipakai setelah reload.
   // Key dipertahankan dari halaman lama (arkxHealthDracinBaru) supaya
@@ -651,23 +654,47 @@ export default function DracinPage() {
   const buatGambarSheetDracin = async (tokoh: DracinTokoh, prompt: string) => {
     if (!authToken) { setAppError('Login dulu untuk membuat character sheet.'); return; }
     const admin = authUser?.role === 'admin';
-    setDracinSheetImages((prev) => ({ ...prev, [tokoh.id]: { url: prev[tokoh.id]?.url || '', loading: true } }));
+    const mulaiSheet = Date.now();
+    const setTahap = (tahap: string) => setDracinSheetImages((prev) => ({
+      ...prev,
+      [tokoh.id]: { url: prev[tokoh.id]?.url || '', loading: true, tahap: `${tahap} · ${Math.round((Date.now() - mulaiSheet) / 1000)} detik` },
+    }));
+    setTahap('Mengirim sheet');
+    const detakSheet = setInterval(() => {
+      setDracinSheetImages((prev) => {
+        const kini = prev[tokoh.id];
+        if (!kini?.loading) return prev;
+        const dasar = (kini.tahap || 'Membuat sheet').replace(/ · \d+ detik$/, '');
+        return { ...prev, [tokoh.id]: { ...kini, tahap: `${dasar} · ${Math.round((Date.now() - mulaiSheet) / 1000)} detik` } };
+      });
+    }, 1000);
     let tiket: number | null = null;
     try {
       if (!admin) {
         const potong = await chargeNexabotWallet(authToken, 'img');
         tiket = potong.usageId ?? null;
       }
+      // Jalur job ASYNC mode img (submit → poll → download), sama seperti
+      // text-to-image EditImage yang terbukti. Jalur sinkron /api/v1/image
+      // kena HTTP 524 Cloudflare (~100 detik) untuk Pro 2.1 — live
+      // 2026-12-23 sheet putus >2 menit & retry 37 detik tanpa hasil.
       const url = await runNexabotJobWithSessionFallback<string>(
         async (auth) => {
-          const hasil = await generateNexabotImage(
-            // Model yang diterima API gambar saat ini (nano_banana_2 ditolak
-            // HTTP 400 live 2026-12-23). Pro 2.1: aspect saja, tanpa resolution.
-            { prompt, model: DRACIN_MODEL_SHEET, aspect: '16:9' },
+          setTahap('Mengirim sheet');
+          const submitted = await submitNexabot(
+            { mode: 'img', prompt, model: DRACIN_MODEL_SHEET, aspect: 2 },
             auth,
           );
-          if (!hasil?.url) throw new Error('ARKX Nxbot tidak mengembalikan gambar sheet.');
-          return hasil.url;
+          if (!submitted.ok || !submitted.jobId) {
+            throw new Error(submitted.error || 'Submit sheet gagal');
+          }
+          setTahap('Menunggu hasil sheet');
+          const job = await pollNexabotJob(submitted.jobId, auth, () => setTahap('Menunggu hasil sheet'));
+          if (job.status === 'failed') throw new Error(job.error || 'Job sheet gagal');
+          setTahap('Mengunduh sheet');
+          const dl = await downloadNexabotResult(submitted.jobId, auth);
+          if (!dl.ok || !dl.url) throw new Error(dl.error || 'Download sheet gagal');
+          return dl.url;
         },
         {
           master: true,
@@ -685,6 +712,7 @@ export default function DracinPage() {
         }
       } catch { /* pakai URL upstream bila penyimpanan gagal */ }
       persistResultToR2(`dracin-sheet-${tokoh.id}`, finalUrl);
+      clearInterval(detakSheet);
       setDracinSheetImages((prev) => ({ ...prev, [tokoh.id]: { url: finalUrl, loading: false } }));
     } catch (e: any) {
       // Refund dulu, baru member boleh "Coba lagi" manual. Tanpa retry
@@ -694,6 +722,7 @@ export default function DracinPage() {
       if (tiket != null && !admin) {
         refundBerhasil = (await refundNexabotWallet(authToken, tiket).catch(() => null)) != null;
       }
+      clearInterval(detakSheet);
       const pesan = pesanErrorSheetDracin(e, { tiketTerpotong: tiket != null && !admin, refundBerhasil });
       setDracinSheetImages((prev) => ({ ...prev, [tokoh.id]: { url: prev[tokoh.id]?.url || '', loading: false, error: pesan } }));
     }
@@ -845,6 +874,7 @@ export default function DracinPage() {
       return;
     }
     setAppError('');
+    setDracinPromptError('');
     if (!cekKunciDracin()) return;
     setLoadingDracin(true);
     const mulai = Date.now();
@@ -870,7 +900,8 @@ export default function DracinPage() {
       setDracinScenes(semua);
       petakanSceneDracinKeOmni(semua, rencana);
       simpanRiwayatDracin(dracinCerita, dracinTokoh, rencana.locations, dracinEpisode, rencana, semua);
-    } catch (e) {
+    } catch (e: any) {
+      setDracinPromptError(String(e?.message || 'Gagal membuat prompt video Dracin.'));
       handleApiError(e, 'Gagal membuat prompt video Dracin.');
     } finally {
       clearInterval(detak);
@@ -1324,6 +1355,9 @@ export default function DracinPage() {
                 {loadingDracin ? <Loader2 className="w-4 h-4 animate-spin" /> : <List className="w-4 h-4" />}
                 {loadingDracin ? (dracinStatus || 'Menyusun…') : dracinScenes.length ? 'Buat ulang rencana & prompt 6 scene' : 'Buat rencana episode & prompt 6 scene'}
               </button>
+              {dracinPromptError && !loadingDracin && (
+                <p className="mt-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">{dracinPromptError}</p>
+              )}
               {dracinRencana && (
                 <div className="mt-2 rounded-xl border border-indigo-100 bg-primary/10 p-3 text-xs leading-relaxed text-muted-foreground">
                   <p>Inti cerita: <strong className="text-foreground">{dracinRencana.logline}</strong></p>
@@ -1449,7 +1483,7 @@ export default function DracinPage() {
                         <button type="button" onClick={() => void buatGambarSheetDracin(tokoh, prompt)} disabled={dracinSheetImages[tokoh.id]?.loading || !authToken} className="inline-flex items-center gap-2 rounded-xl border border-indigo-300 bg-white hover:bg-indigo-50 disabled:opacity-50 text-indigo-700 text-xs font-bold px-4 py-2">
                           {dracinSheetImages[tokoh.id]?.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImageIcon className="w-3.5 h-3.5" />}
                           {dracinSheetImages[tokoh.id]?.loading
-                            ? `Membuat sheet ${tokoh.nama}…`
+                            ? (dracinSheetImages[tokoh.id]?.tahap || `Membuat sheet ${tokoh.nama}…`)
                             : dracinSheetImages[tokoh.id]?.error
                               ? 'Coba lagi'
                               : dracinSheetImages[tokoh.id]?.url ? 'Buat ulang gambar' : 'Generate sheet (ARKX Nxbot)'}
