@@ -1,3 +1,4 @@
+// Seal alur halaman Dracin versi Indonesia (langkah 1-6, urutan tampil).
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
